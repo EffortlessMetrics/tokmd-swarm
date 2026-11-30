@@ -35,7 +35,10 @@ const DEFAULT_ARCHIVE_ROOT: &str = "repo";
 ///   (default `"repo"`).
 /// * `archive_limits` — an optional object overriding any of the conservative
 ///   ingestion caps (`max_entry_size`, `max_total_size`, `max_entries`,
-///   `max_ratio`); omitted fields keep the engine defaults.
+///   `max_ratio`); omitted fields keep the engine defaults. A supplied value
+///   may only **tighten** a cap: each field is clamped to the engine default,
+///   so options can never raise a cap above the conservative default and
+///   disable the zip-bomb defense for an untrusted archive.
 ///
 /// # Arguments
 ///
@@ -124,12 +127,15 @@ fn parse_archive_limits(args: &Value) -> Result<ArchiveLimits, TokmdError> {
         Some(_) => return Err(TokmdError::invalid_field("archive_limits", "a JSON object")),
     };
 
-    Ok(ArchiveLimits {
-        max_entry_size: parse_optional_u64(obj, "max_entry_size")?
-            .unwrap_or(defaults.max_entry_size),
-        max_total_size: parse_optional_u64(obj, "max_total_size")?
-            .unwrap_or(defaults.max_total_size),
-        max_entries: parse_optional_usize(obj, "max_entries")?.unwrap_or(defaults.max_entries),
-        max_ratio: parse_optional_u64(obj, "max_ratio")?.unwrap_or(defaults.max_ratio),
-    })
+    // Clamp every requested value to the conservative engine default so a
+    // supplied limit can only tighten a cap. Raising a cap through caller
+    // options would disable the per-entry inflation bound and the
+    // compression-ratio guard, defeating the zip-bomb defense for an
+    // untrusted archive.
+    Ok(ArchiveLimits::tightened(
+        parse_optional_u64(obj, "max_entry_size")?.unwrap_or(defaults.max_entry_size),
+        parse_optional_u64(obj, "max_total_size")?.unwrap_or(defaults.max_total_size),
+        parse_optional_usize(obj, "max_entries")?.unwrap_or(defaults.max_entries),
+        parse_optional_u64(obj, "max_ratio")?.unwrap_or(defaults.max_ratio),
+    ))
 }

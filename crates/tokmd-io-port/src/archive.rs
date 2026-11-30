@@ -34,6 +34,13 @@ use crate::{MemFs, RepoSnapshot, SnapshotError};
 /// All limits have conservative defaults (see [`ArchiveLimits::default`]).
 /// Callers may tighten them freely; relaxing a limit is a security-relevant
 /// choice that the caller takes on explicitly.
+///
+/// The defaults are a **floor**, not merely a starting point. A caller that
+/// accepts limit values from an untrusted source must use
+/// [`ArchiveLimits::tightened`], which clamps every field to the default so a
+/// supplied value can only lower a cap. Relaxing a cap through
+/// caller-supplied values is what [`ArchiveLimits::default`] plus an explicit
+/// in-process `ArchiveLimits` literal is for.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct ArchiveLimits {
     /// Maximum uncompressed size of any single admitted entry, in bytes.
@@ -60,6 +67,34 @@ impl Default for ArchiveLimits {
             max_total_size: 1024 * 1024 * 1024,
             max_entries: 65_536,
             max_ratio: 100,
+        }
+    }
+}
+
+impl ArchiveLimits {
+    /// Clamp caller-supplied limits so they can only tighten the defaults.
+    ///
+    /// Each field is taken as the minimum of the requested value and the
+    /// default for that field. A caller that forwards untrusted limit values
+    /// therefore cannot raise a cap above the conservative default, which
+    /// would otherwise disable the per-entry inflation bound and the
+    /// compression-ratio guard that defends against decompression bombs.
+    ///
+    /// [`Self::max_entry_size`] is additionally clamped to at least one byte
+    /// so a zero value cannot produce a read ceiling that rejects every
+    /// entry before the ratio guard is consulted.
+    pub fn tightened(
+        max_entry_size: u64,
+        max_total_size: u64,
+        max_entries: usize,
+        max_ratio: u64,
+    ) -> Self {
+        let defaults = Self::default();
+        Self {
+            max_entry_size: max_entry_size.min(defaults.max_entry_size).max(1),
+            max_total_size: max_total_size.min(defaults.max_total_size),
+            max_entries: max_entries.min(defaults.max_entries),
+            max_ratio: max_ratio.min(defaults.max_ratio),
         }
     }
 }
@@ -563,6 +598,29 @@ mod tests {
 
     fn limits() -> ArchiveLimits {
         ArchiveLimits::default()
+    }
+
+    #[test]
+    fn tightened_clamps_every_field_to_the_default() {
+        let defaults = ArchiveLimits::default();
+        let relaxed = ArchiveLimits::tightened(u64::MAX, u64::MAX, usize::MAX, u64::MAX);
+        assert_eq!(relaxed, defaults);
+    }
+
+    #[test]
+    fn tightened_keeps_a_smaller_requested_value() {
+        let tightened = ArchiveLimits::tightened(1024, 2048, 4, 10);
+        assert_eq!(tightened.max_entry_size, 1024);
+        assert_eq!(tightened.max_total_size, 2048);
+        assert_eq!(tightened.max_entries, 4);
+        assert_eq!(tightened.max_ratio, 10);
+    }
+
+    #[test]
+    fn tightened_never_yields_a_zero_entry_ceiling() {
+        let tightened = ArchiveLimits::tightened(0, 0, 0, 0);
+        assert!(tightened.max_entry_size >= 1);
+        assert_eq!(tightened.max_entries, 0);
     }
 
     #[test]
