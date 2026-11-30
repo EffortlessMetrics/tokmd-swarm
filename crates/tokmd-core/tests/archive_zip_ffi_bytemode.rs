@@ -342,6 +342,85 @@ fn byte_mode_rejects_malformed_archive() -> Result<(), BoxedError> {
     Ok(())
 }
 
+/// A caller-supplied `archive_limits` value may only tighten a cap. Raising a
+/// cap (for example to `u64::MAX`) must not disable the compression-ratio
+/// guard, which is what defends against a decompression bomb.
+#[test]
+fn byte_mode_archive_limits_cannot_relax_the_ratio_guard() -> Result<(), BoxedError> {
+    let deflated = SimpleFileOptions::default().compression_method(CompressionMethod::Deflated);
+    let payload = vec![0u8; 8 * 1024 * 1024];
+    let bytes = build_zip(|writer| {
+        writer.start_file("bomb.bin", deflated)?;
+        writer.write_all(&payload)?;
+        Ok(())
+    })?;
+
+    let options = json!({
+        "lang": { "files": true },
+        "archive_limits": {
+            "max_entry_size": u64::MAX,
+            "max_total_size": u64::MAX,
+            "max_entries": 1_000_000,
+            "max_ratio": u64::MAX
+        }
+    })
+    .to_string();
+
+    let envelope = parse_envelope(&run_json_bytes("lang", &options, &bytes))?;
+    assert_eq!(
+        envelope["ok"],
+        json!(false),
+        "relaxed archive limits must not admit a decompression bomb"
+    );
+    assert!(
+        envelope.get("data").is_none() || envelope["data"].is_null(),
+        "a rejected archive must not produce a receipt"
+    );
+    Ok(())
+}
+
+/// The same clamp applies when only the ratio guard is relaxed.
+#[test]
+fn byte_mode_archive_limits_cannot_relax_the_ratio_guard_alone() -> Result<(), BoxedError> {
+    let deflated = SimpleFileOptions::default().compression_method(CompressionMethod::Deflated);
+    let payload = vec![0u8; 8 * 1024 * 1024];
+    let bytes = build_zip(|writer| {
+        writer.start_file("bomb.bin", deflated)?;
+        writer.write_all(&payload)?;
+        Ok(())
+    })?;
+
+    let options = json!({
+        "lang": { "files": true },
+        "archive_limits": { "max_ratio": u64::MAX }
+    })
+    .to_string();
+
+    let envelope = parse_envelope(&run_json_bytes("lang", &options, &bytes))?;
+    assert_eq!(
+        envelope["ok"],
+        json!(false),
+        "a relaxed ratio cap must not admit a decompression bomb"
+    );
+    Ok(())
+}
+
+/// Tightening remains supported: a smaller per-entry cap still fails closed.
+#[test]
+fn byte_mode_archive_limits_may_tighten_the_entry_cap() -> Result<(), BoxedError> {
+    let bytes = fixture_zip()?;
+    let options =
+        json!({ "lang": { "files": true }, "archive_limits": { "max_entry_size": 1 } }).to_string();
+
+    let envelope = parse_envelope(&run_json_bytes("lang", &options, &bytes))?;
+    assert_eq!(
+        envelope["ok"],
+        json!(false),
+        "tightening the per-entry cap must still fail closed"
+    );
+    Ok(())
+}
+
 #[test]
 fn byte_mode_enforces_archive_limits() -> Result<(), BoxedError> {
     let bytes = fixture_zip()?;
