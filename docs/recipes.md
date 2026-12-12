@@ -79,10 +79,14 @@ the Markdown report explains why. File content, Git history and name-based
 reports such as topics are omitted. For full analysis, use a separate private
 run without redaction.
 
-Hashes are deterministic and may preserve common file extensions. Review the
-files before sharing. Redaction leaves unrelated files alone. If a directory
-already contains `analysis.json` or `analysis.md`, include `--analysis` to
-replace both reports or choose another directory.
+Redaction preserves common file extensions. The hashes are deterministic.
+The integrity signature still identifies the original inventory, so it can
+link reports from the same scan. It does not checksum the redacted JSONL.
+
+Review the files before sharing. If a directory already contains
+`analysis.json` or `analysis.md`, include `--analysis` to replace both reports
+or choose another directory. Unrelated files stay in place. A failed run can
+leave older artifacts behind, so share only the files from a successful run.
 
 ## 3. Quick Health Check with Analysis
 
