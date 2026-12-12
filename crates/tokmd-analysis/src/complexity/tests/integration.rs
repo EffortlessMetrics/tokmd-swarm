@@ -713,6 +713,43 @@ fn coverage_for_unselected_inventory_has_no_grade() -> anyhow::Result<()> {
 }
 
 #[test]
+fn coverage_zero_byte_limits_only_report_unavailable() -> anyhow::Result<()> {
+    let (dir, paths) = write_temp_files(&[("file.rs", "fn run() {}\n")]);
+    let export = make_export(vec![make_row("file.rs", ".", "Rust", 1)]);
+    for (max_bytes, max_file_bytes, label) in [
+        (Some(0), None, "max_bytes=0"),
+        (None, Some(0), "max_file_bytes=0"),
+    ] {
+        let limits = AnalysisLimits {
+            max_bytes,
+            max_file_bytes,
+            ..default_limits()
+        };
+        let report = build_complexity_report(dir.path(), &paths, &export, &limits, false)?;
+        let coverage = report
+            .coverage
+            .ok_or_else(|| anyhow::anyhow!("missing coverage"))?;
+        let warnings = super::super::complexity_warnings(&coverage, &limits);
+        assert_eq!(coverage.status, ComplexityCoverageStatus::Unavailable);
+        assert!(
+            warnings.iter().any(|warning| warning.contains(label)),
+            "{warnings:?}"
+        );
+        assert!(
+            warnings
+                .iter()
+                .any(|warning| warning.contains("unavailable")),
+            "{warnings:?}"
+        );
+        assert!(
+            warnings.iter().all(|warning| !warning.contains("partial")),
+            "{warnings:?}"
+        );
+    }
+    Ok(())
+}
+
+#[test]
 fn coverage_distinguishes_exact_file_cap_from_clip_and_zero_cap() -> anyhow::Result<()> {
     let source = "fn a() {}\n";
     let (dir, paths) = write_temp_files(&[("a.rs", source)]);
