@@ -722,3 +722,49 @@ fn in_memory_file_limit_selects_sorted_paths_without_changing_totals_or_source_o
     }
     Ok(())
 }
+
+#[cfg(feature = "analysis")]
+#[test]
+fn extensionless_sdk_files_never_inherit_a_host_shebang() -> Result<()> {
+    use anyhow::Context;
+    let dir = tempfile::tempdir()?;
+    for name in ["inventorytask", "plain"] {
+        for parent in ["__tokmd_in_memory_detection__", "tools"] {
+            write_file(
+                dir.path(),
+                &format!("{parent}/{name}"),
+                "#!/usr/bin/env bash\necho host\n",
+            );
+        }
+    }
+    let inputs = [
+        InMemoryFile::new(
+            "tools/inventorytask",
+            "#!/usr/bin/env ruby\nputs 'supplied'\n",
+        ),
+        InMemoryFile::new("tools/plain", "no interpreter\n"),
+    ];
+    with_current_dir(dir.path(), || -> Result<()> {
+        let export =
+            export_workflow_from_inputs(&inputs, &scan_options(), &ExportSettings::default())?;
+        assert_eq!(export.data.rows.len(), 1);
+        let row = export.data.rows.first().context("missing script")?;
+        assert_eq!(row.path, "tools/inventorytask");
+        assert_eq!(row.lang, "Ruby");
+        for preset in ["receipt", "health", "supply"] {
+            let receipt = analyze_workflow_from_inputs(
+                &inputs,
+                &scan_options(),
+                &AnalyzeSettings {
+                    preset: preset.into(),
+                    git: Some(false),
+                    ..Default::default()
+                },
+            )?;
+            let report = receipt.derived.context("missing inventory")?;
+            assert_eq!(report.totals.files, 1, "{preset}");
+            assert_eq!(report.totals.code, 1, "{preset}");
+        }
+        Ok(())
+    })
+}

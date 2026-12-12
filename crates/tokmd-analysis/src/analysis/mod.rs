@@ -148,7 +148,10 @@ fn analyze_input(
     // caller paths. SDK files live under a private temporary directory.
     let (file_root, selected) = match input {
         Input::Scanned(scan) => (std::path::Path::new("."), Some(scan.files())),
-        Input::Materialized(files) => (files.root(), Some(files.paths())),
+        Input::Materialized(files) => (
+            files.root().unwrap_or(ctx.root.as_path()),
+            Some(files.paths()),
+        ),
         _ => (ctx.root.as_path(), None),
     };
     let replay;

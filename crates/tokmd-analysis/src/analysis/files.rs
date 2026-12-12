@@ -78,7 +78,9 @@ pub(super) fn collect_required_files<'a>(
 
     #[cfg(feature = "walk")]
     {
-        if !has_host_root(root) {
+        // A known empty selection needs no directory. It must never fall
+        // back to discovery or lose the empty file reports.
+        if !has_host_root(root) && selected.is_none() {
             push_warning_once(warnings, ROOTLESS_FILE_ANALYSIS_WARNING);
             return None;
         }

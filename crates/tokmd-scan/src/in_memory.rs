@@ -202,6 +202,12 @@ impl<'a> LogicalFiles<'a> {
     /// Write only the requested prefix, ordered independently of input order.
     /// An ignore file is data here. Never apply it to this selection again.
     pub fn materialize(self, limit: Option<usize>) -> Result<MaterializedFiles> {
+        if limit == Some(0) || self.paths.is_empty() {
+            return Ok(MaterializedFiles {
+                root: None,
+                paths: Vec::new(),
+            });
+        }
         let mut entries: Vec<_> = self.paths.into_iter().zip(self.inputs).collect();
         if let Some(limit) = limit.filter(|&n| n < entries.len()) {
             entries.select_nth_unstable_by(limit, |a, b| a.0.cmp(&b.0));
@@ -214,20 +220,24 @@ impl<'a> LogicalFiles<'a> {
                 .map(|(path, input)| (path.as_path(), input.bytes.as_slice())),
         )?;
         let paths = entries.into_iter().map(|(path, _)| path).collect();
-        Ok(MaterializedFiles { root, paths })
+        Ok(MaterializedFiles {
+            root: Some(root),
+            paths,
+        })
     }
 }
 
 /// The temporary root and its exact file list share one lifetime. A temporary
 /// root provides file bytes only and carries no repository identity.
 pub struct MaterializedFiles {
-    root: tempfile::TempDir,
+    root: Option<tempfile::TempDir>,
     paths: Vec<PathBuf>,
 }
 
 impl MaterializedFiles {
-    pub fn root(&self) -> &Path {
-        self.root.path()
+    /// An empty selection needs neither a directory nor host file access.
+    pub fn root(&self) -> Option<&Path> {
+        self.root.as_ref().map(tempfile::TempDir::path)
     }
 
     pub fn paths(&self) -> &[PathBuf] {

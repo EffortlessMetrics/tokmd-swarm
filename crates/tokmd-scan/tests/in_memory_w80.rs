@@ -161,7 +161,10 @@ fn materialized_analysis_only_writes_the_sorted_prefix_and_cleans_it_up() -> Res
     );
 
     let selected = files.materialize(Some(1))?;
-    let root = selected.root().to_path_buf();
+    let root = selected
+        .root()
+        .ok_or_else(|| anyhow::anyhow!("missing materialized file root"))?
+        .to_path_buf();
     assert_eq!(selected.paths(), [PathBuf::from("a.rs")]);
     assert_eq!(std::fs::read_to_string(root.join("a.rs"))?, "fn a() {}\n");
     assert_eq!(std::fs::read_dir(&root)?.count(), 1);
@@ -170,6 +173,7 @@ fn materialized_analysis_only_writes_the_sorted_prefix_and_cleans_it_up() -> Res
 
     let empty = LogicalFiles::new(&inputs)?.materialize(Some(0))?;
     assert!(empty.paths().is_empty());
-    assert_eq!(std::fs::read_dir(empty.root())?.count(), 0);
+    assert!(empty.root().is_none());
+    assert!(LogicalFiles::new(&[])?.materialize(None)?.root().is_none());
     Ok(())
 }
