@@ -3,6 +3,7 @@
 use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result, ensure};
+use tokmd_scan::exclude::destination_path;
 use tokmd_types::ContextFileRow;
 
 use super::render::bundle_source_path;
@@ -65,32 +66,6 @@ fn check_leaf(path: &Path) -> Result<Option<FileId>> {
     }
     #[cfg(not(unix))]
     Ok(Some(path.canonicalize()?))
-}
-
-// Resolve existing parent aliases even when the bundle directory is new.
-fn destination_path(path: &Path) -> Result<PathBuf> {
-    let absolute = std::path::absolute(path)?;
-    for ancestor in absolute.ancestors() {
-        match ancestor.canonicalize() {
-            Ok(parent) => {
-                let missing = absolute.strip_prefix(ancestor)?;
-                ensure!(
-                    !missing
-                        .components()
-                        .any(|part| part == std::path::Component::ParentDir),
-                    "Cannot resolve .. through a missing directory in {}. Use a direct output path",
-                    path.display()
-                );
-                return Ok(parent.join(missing));
-            }
-            Err(err) if err.kind() == std::io::ErrorKind::NotFound && !ancestor.is_symlink() => {}
-            Err(err) => {
-                return Err(err)
-                    .with_context(|| format!("Failed to resolve output path: {}", path.display()));
-            }
-        }
-    }
-    Ok(absolute)
 }
 
 pub(crate) fn bundle_artifacts(dir: &Path) -> [PathBuf; 3] {
