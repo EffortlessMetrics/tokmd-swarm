@@ -638,6 +638,7 @@ fn file_policy_changes_select_the_walk_and_its_invariant() -> Result<()> {
     let checker = "xtask/src/tasks/file_policy.rs";
     for paths in [
         vec![checker],
+        vec!["xtask/tests/support/git.rs"],
         vec![
             checker,
             "policy/non-rust-allowlist.toml",
