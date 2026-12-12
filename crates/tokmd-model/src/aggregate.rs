@@ -120,11 +120,7 @@ pub fn create_module_report_from_rows(
     let mut total_bytes = 0;
     let mut total_tokens = 0;
 
-    let parent_paths: BTreeSet<&str> = file_rows
-        .iter()
-        .filter(|row| row.kind == FileKind::Parent)
-        .map(|row| row.path.as_str())
-        .collect();
+    let parent_paths = crate::rows::parent_paths_from_rows(file_rows);
 
     for r in file_rows {
         // Parent rows already summarize their embedded languages. Child detail
@@ -174,7 +170,7 @@ pub fn create_module_report_from_rows(
         rows.push(other);
     }
 
-    let total_files = unique_parent_file_count_from_rows(file_rows);
+    let total_files = parent_paths.len();
 
     let total = Totals {
         code: total_code,

@@ -1,4 +1,4 @@
-//! Module totals must count each physical file once, including its embedded code.
+//! Module totals must include embedded code exactly once per parent row.
 
 use std::path::Path;
 
@@ -12,7 +12,7 @@ use tokmd_types::{ChildIncludeMode, ChildrenMode, FileKind};
 const MIXED: &[u8] = b"<html>\n<script>\nconst answer = 42;\n</script>\n<style>\nbody { color: red; }\n</style>\n</html>\n";
 
 #[test]
-fn embedded_module_totals_match_language_and_parent_only_totals() {
+fn embedded_module_totals_match_language_and_parent_only_totals() -> serde_json::Result<()> {
     let rows = collect_in_memory_file_rows(
         &[
             InMemoryRowInput::new(Path::new("web/index.html"), MIXED),
@@ -34,12 +34,12 @@ fn embedded_module_totals_match_language_and_parent_only_totals() {
     let collapsed = create_lang_report_from_rows(&rows, 0, true, ChildrenMode::Collapse);
     let separated = create_lang_report_from_rows(&rows, 0, true, ChildrenMode::Separate);
     assert_eq!(
-        serde_json::to_value(&collapsed.total).unwrap(),
-        serde_json::to_value(&expected.total).unwrap()
+        serde_json::to_value(&collapsed.total)?,
+        serde_json::to_value(&expected.total)?
     );
     assert_eq!(
-        serde_json::to_value(&separated.total).unwrap(),
-        serde_json::to_value(&expected.total).unwrap()
+        serde_json::to_value(&separated.total)?,
+        serde_json::to_value(&expected.total)?
     );
 
     for top in [0, 1] {
@@ -50,8 +50,8 @@ fn embedded_module_totals_match_language_and_parent_only_totals() {
             assert_eq!(actual.total.lines, 9);
             assert_eq!(actual.total.files, 2);
             assert_eq!(
-                serde_json::to_value(&actual.total).unwrap(),
-                serde_json::to_value(&expected.total).unwrap()
+                serde_json::to_value(&actual.total)?,
+                serde_json::to_value(&expected.total)?
             );
             assert_eq!(
                 actual.rows.iter().map(|r| r.code).sum::<usize>(),
@@ -75,12 +75,13 @@ fn embedded_module_totals_match_language_and_parent_only_totals() {
             );
             if top == 0 {
                 assert_eq!(
-                    serde_json::to_value(&actual.rows).unwrap(),
-                    serde_json::to_value(&expected.rows).unwrap()
+                    serde_json::to_value(&actual.rows)?,
+                    serde_json::to_value(&expected.rows)?
                 );
             }
         }
     }
+    Ok(())
 }
 
 #[test]
@@ -96,12 +97,12 @@ fn filesystem_module_totals_are_independent_of_child_detail() -> std::io::Result
     assert_eq!(separate.total.lines, 8);
     assert_eq!(separate.total.files, 1);
     assert_eq!(
-        serde_json::to_value(&separate.total).unwrap(),
-        serde_json::to_value(&parents.total).unwrap()
+        serde_json::to_value(&separate.total)?,
+        serde_json::to_value(&parents.total)?
     );
     assert_eq!(
-        serde_json::to_value(&separate.rows).unwrap(),
-        serde_json::to_value(&parents.rows).unwrap()
+        serde_json::to_value(&separate.rows)?,
+        serde_json::to_value(&parents.rows)?
     );
     Ok(())
 }
