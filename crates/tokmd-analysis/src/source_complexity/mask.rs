@@ -119,10 +119,9 @@ fn is_escaped(chars: &[char], i: usize) -> bool {
 }
 
 fn starts_char_literal(chars: &[char], i: usize) -> bool {
-    matches!(
-        (chars.get(i + 1), chars.get(i + 2), chars.get(i + 3)),
-        (Some('\\'), Some(_), Some('\'')) | (Some(_), Some('\''), _)
-    )
+    // A backslash introduces an escape of variable width, including
+    // Unicode escapes with braces. A lifetime cannot begin this way.
+    chars.get(i + 1) == Some(&'\\') || chars.get(i + 2) == Some(&'\'')
 }
 
 fn raw_string_opens_at(chars: &[char], i: usize) -> Option<(usize, usize)> {

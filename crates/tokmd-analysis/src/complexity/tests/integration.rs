@@ -553,7 +553,8 @@ fn branchy(x: i32, y: bool) -> i32 {
 }
 
 #[test]
-fn rust_strings_and_comments_preserve_function_boundaries_and_nesting() {
+fn rust_strings_and_comments_preserve_function_boundaries_and_nesting() -> anyhow::Result<()> {
+    use anyhow::Context;
     let code = r##"fn first() {
     let marker = '{';
     let close = "}";
@@ -578,15 +579,16 @@ fn fake() { {
     )]);
     for detail in [false, true] {
         let report =
-            build_complexity_report(dir.path(), &paths, &export, &default_limits(), detail)
-                .expect("complexity report");
+            build_complexity_report(dir.path(), &paths, &export, &default_limits(), detail)?;
         assert_eq!(report.total_functions, 2);
         assert_eq!(report.max_function_length, 9);
         assert_eq!(report.max_nesting_depth, Some(2));
-        let file = &report.files[0];
+        let [file] = report.files.as_slice() else {
+            anyhow::bail!("expected exactly one file");
+        };
         assert_eq!(file.max_nesting, Some(2));
         if detail {
-            let functions = file.functions.as_ref().expect("details requested");
+            let functions = file.functions.as_ref().context("details requested")?;
             let spans = functions
                 .iter()
                 .map(|f| (f.name.as_str(), f.line_start, f.line_end, f.max_nesting))
@@ -599,4 +601,5 @@ fn fake() { {
             assert!(file.functions.is_none());
         }
     }
+    Ok(())
 }

@@ -23,6 +23,7 @@ pub(in crate::complexity) fn visit_rust_functions(
     let mut mask = RustCodeMask::default();
     let mut pending = None;
     let mut depth = 0usize;
+    let mut header_depth = 0usize;
 
     for (index, line) in lines.iter().enumerate() {
         let code = mask.code_only_line(line);
@@ -34,7 +35,16 @@ pub(in crate::complexity) fn visit_rust_functions(
         }
         for byte in code.bytes() {
             match byte {
-                b'{' => depth += 1,
+                // A semicolon in an array type belongs to the signature.
+                b'(' | b'[' if depth == 0 => header_depth += 1,
+                b')' | b']' if depth == 0 => header_depth = header_depth.saturating_sub(1),
+                b';' if depth == 0 && header_depth == 0 => {
+                    if let Some((start, signature)) = pending.take() {
+                        visit(start, None, &signature);
+                    }
+                    break;
+                }
+                b'{' if header_depth == 0 => depth += 1,
                 b'}' if depth > 0 => {
                     depth -= 1;
                     if depth == 0 {
@@ -46,12 +56,6 @@ pub(in crate::complexity) fn visit_rust_functions(
                 }
                 _ => {}
             }
-        }
-        if depth == 0
-            && code.trim_end().ends_with(';')
-            && let Some((start, signature)) = pending.take()
-        {
-            visit(start, None, &signature);
         }
     }
     if let Some((start, signature)) = pending {

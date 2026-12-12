@@ -599,3 +599,32 @@ fn test_extract_function_details_dispatches_languages() {
     // Unknown language returns no details (matches the `_ => Vec::new()` arm).
     assert!(extract_function_details("brainfuck", "+++.\n").is_empty());
 }
+
+#[test]
+fn rust_detail_uses_parameters_after_a_leading_comment() {
+    let functions = extract_function_details("Rust", "/* ) */ pub(crate) fn f(a: u8, b: u8) {}");
+    let result: Vec<_> = functions
+        .iter()
+        .map(|f| (f.name.as_str(), f.param_count))
+        .collect();
+    assert_eq!(result, [("f", Some(2))]);
+}
+
+#[test]
+fn rust_declarations_and_multiline_array_signatures_are_distinct() {
+    let code = "trait T {\n    fn declared();\n    fn f(x: [u8;\n        2]) {\n    }\n}";
+    let lines: Vec<_> = code.lines().collect();
+    assert_eq!(count_rust_functions(&lines), (2, 3));
+    assert_eq!(detect_fn_spans_rust(&lines), [(2, 4, "f".to_owned())]);
+}
+
+#[test]
+fn rust_detail_keeps_multiline_comment_context() {
+    let text = "/*\n    { */ fn f() {}";
+    let functions = extract_function_details("rust", text);
+    let result: Vec<_> = functions
+        .iter()
+        .map(|f| (f.name.as_str(), f.line_start, f.max_nesting))
+        .collect();
+    assert_eq!(result, [("f", 2, Some(1))]);
+}

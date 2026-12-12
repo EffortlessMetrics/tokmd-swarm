@@ -17,8 +17,19 @@ pub(super) use python::detect_fn_spans_python;
 pub(super) use rust::detect_fn_spans_rust;
 
 pub(super) fn extract_function_details(lang: &str, text: &str) -> Vec<FunctionComplexityDetail> {
-    let lines: Vec<&str> = text.lines().collect();
     let mapped_lang = map_language_for_complexity(lang);
+    // Mask in file order before taking slices. A function can start on the
+    // same line as the closing delimiter of a multiline comment.
+    let rust_lines = (mapped_lang == "rust").then(|| {
+        let mut mask = crate::source_complexity::RustCodeMask::default();
+        text.lines()
+            .map(|line| mask.code_only_line(line))
+            .collect::<Vec<_>>()
+    });
+    let lines: Vec<&str> = match &rust_lines {
+        Some(code) => code.iter().map(|line| line.as_ref()).collect(),
+        None => text.lines().collect(),
+    };
 
     let fn_spans: Vec<(usize, usize, String)> = match lang.to_lowercase().as_str() {
         "rust" => detect_fn_spans_rust(&lines),
@@ -31,9 +42,11 @@ pub(super) fn extract_function_details(lang: &str, text: &str) -> Vec<FunctionCo
 
     fn_spans
         .into_iter()
-        .map(|(start, end, name)| {
-            let length = end.saturating_sub(start) + 1;
-            let fn_text = lines[start..=end.min(lines.len() - 1)].join("\n");
+        .filter_map(|(start, end, name)| {
+            let body = lines.get(start..=end)?;
+            let signature = *body.first()?;
+            let length = body.len();
+            let fn_text = body.join("\n");
             let cyclomatic = estimate_cyclomatic_inline(mapped_lang, &fn_text);
 
             let cognitive_result =
@@ -48,9 +61,16 @@ pub(super) fn extract_function_details(lang: &str, text: &str) -> Vec<FunctionCo
                 None
             };
 
-            let param_count = count_params(lines.get(start).unwrap_or(&""));
+            let signature = if mapped_lang == "rust" {
+                signature
+                    .split_once("fn ")
+                    .map_or(signature, |(_, tail)| tail)
+            } else {
+                signature
+            };
+            let param_count = count_params(signature);
 
-            FunctionComplexityDetail {
+            Some(FunctionComplexityDetail {
                 name,
                 line_start: start + 1,
                 line_end: end + 1,
@@ -63,7 +83,7 @@ pub(super) fn extract_function_details(lang: &str, text: &str) -> Vec<FunctionCo
                 } else {
                     None
                 },
-            }
+            })
         })
         .collect()
 }
@@ -88,13 +108,10 @@ fn find_brace_end_at(lines: &[&str], start_line: usize) -> Option<usize> {
 }
 
 fn count_params(line: &str) -> usize {
-    if let Some(open) = line.find('(')
-        && let Some(close) = line.find(')')
+    if let Some((_, rest)) = line.split_once('(')
+        && let Some((params, _)) = rest.split_once(')')
+        && !params.trim().is_empty()
     {
-        let params = line[open + 1..close].trim();
-        if params.is_empty() {
-            return 0;
-        }
         return params.split(',').count();
     }
     0

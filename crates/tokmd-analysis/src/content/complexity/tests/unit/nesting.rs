@@ -184,3 +184,9 @@ fn nesting_max_depth_lines_tracked() {
         }
     }
 }
+
+#[test]
+fn nesting_rust_distinguishes_unicode_escapes_from_lifetimes() {
+    let result = analyze_nesting_depth(r"fn f<'a>(v: &'a str) { let _ = '\u{7b}'; }", "Rust");
+    assert_eq!(result.max_depth, 1);
+}

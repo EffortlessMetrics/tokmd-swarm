@@ -44,6 +44,7 @@ impl Default for NestingAnalysis {
 ///
 /// ```rust
 #[doc = include_str!("examples/nesting.rs")]
+/// # show_numbers();
 /// ```
 pub fn analyze_nesting_depth(content: &str, language: &str) -> NestingAnalysis {
     let lang = language.to_lowercase();

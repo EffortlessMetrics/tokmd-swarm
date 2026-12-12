@@ -113531,44 +113531,6 @@ line = 67
 column = 21
 
 [[allow]]
-id = "panic-5993"
-path = "crates/tokmd-analysis/src/complexity/details.rs"
-family = "range_indexing"
-classification = "production"
-owner = "tokmd-analysis"
-explanation = "receipted baseline debt; remove or make fallible before expiry"
-expires = "2026-12-31"
-
-[allow.selector]
-kind = "indexing"
-container = "count_params"
-callee = "[]"
-receiver_fingerprint = "line[open + 1 .. close]"
-
-[allow.last_seen]
-line = 94
-column = 21
-
-[[allow]]
-id = "panic-5994"
-path = "crates/tokmd-analysis/src/complexity/details.rs"
-family = "range_indexing"
-classification = "production"
-owner = "tokmd-analysis"
-explanation = "receipted baseline debt; remove or make fallible before expiry"
-expires = "2026-12-31"
-
-[allow.selector]
-kind = "indexing"
-container = "extract_function_details::<closure-0>"
-callee = "[]"
-receiver_fingerprint = "lines[start ..= end . min (lines . len () - 1)]"
-
-[allow.last_seen]
-line = 36
-column = 26
-
-[[allow]]
 id = "panic-6002"
 path = "crates/tokmd-analysis/src/complexity/functions.rs"
 family = "element_indexing"
