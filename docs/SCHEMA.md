@@ -239,6 +239,18 @@ flag means the state remains unverified, including when readback fails after
 a write. Only `status: passed` with all five flags true establishes completion.
 These operator receipts leave the product's public schemas unchanged.
 
+### Stable alias promotion
+
+`release-alias-promotion.json` uses `tokmd.release_alias_promotion.v2`.
+It binds the verified release run, attempt, tag, source commit and tree,
+container digest and finalization reference to a separate promotion run,
+attempt and workflow source. `before`, `v1_before`, `attempted` and `verified`
+distinguish observed targets, attempted writes and confirmed readbacks.
+A null minor in `before` records verified absence under the explicit
+`create_minor` option for a patch-zero release.
+`overall` is `failed`, `partial` or `passed`. A partial result includes recovery
+instructions. The final job and artifact upload must both succeed.
+
 ## Publication receipt
 
 `cargo xtask publish --receipt <path>` writes

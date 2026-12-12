@@ -1046,3 +1046,21 @@ surface = "release"
 classification = "test"
 reason = "Validate the exact publisher, registry and consumer evidence before stable finalization."
 covered_by = ["python3 -m unittest scripts/release_finalization_test.py"]
+
+[[allow]]
+glob = "scripts/release_promotion.py"
+kind = "tooling"
+owner = "release/publish"
+surface = "release"
+classification = "production"
+reason = "Protect the single stable alias writer with exact release evidence and forward-only checks."
+covered_by = ["python3 -m unittest scripts/release_promotion_test.py"]
+
+[[allow]]
+glob = "scripts/release_promotion_test.py"
+kind = "tooling"
+owner = "release/publish"
+surface = "release"
+classification = "test"
+reason = "Protect the single stable alias writer with exact release evidence and forward-only checks."
+covered_by = ["python3 -m unittest scripts/release_promotion_test.py"]

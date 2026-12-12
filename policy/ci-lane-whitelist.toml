@@ -1035,26 +1035,6 @@ review_after     = "2026-08-05"
 expires          = "2027-02-05"
 
 [[lane]]
-id               = "release_promote_aliases"
-workflow         = ".github/workflows/release.yml"
-job              = "Promote stable aliases"
-kind             = "release"
-tier             = "deep"
-default_pr       = false
-blocking         = true
-runner           = "ubuntu_latest"
-base_lem         = 4
-owner            = "release/publish"
-intent           = "Move v1 and mutable GHCR aliases only after exact release, crate, container, and Action gates pass."
-failure_mode     = "Mutable consumer aliases move before the release surfaces are proven."
-proof_obligation = "Require finalized stable release, exact-container verification, and exact-tag Action verification before moving aliases."
-evidence         = ["release workflow logs", "GitHub tag ref", "GHCR manifest tags"]
-allowed_triggers = ["push"]
-duplicate_of     = []
-review_after     = "2026-08-02"
-expires          = "2027-02-02"
-
-[[lane]]
 id               = "test_action_main"
 workflow         = ".github/workflows/test-action.yml"
 job              = "${{ github.event_name == 'pull_request' && (github.event.action != 'labeled' || github.event.label.name != 'ci:qualify') && 'Observation - ' || '' }}Test tokmd-receipt Action"
@@ -1375,9 +1355,9 @@ base_lem         = 5
 owner            = "release/publish"
 intent           = "Promote mutable GHCR and Action aliases only after an exact published stable digest is verified."
 failure_mode     = "A mutable release alias moves to an unverified or incorrect artifact."
-proof_obligation = "Verify the supplied exact release digest, promote and recheck GHCR aliases, then move v1 to the resolved release commit."
-evidence         = ["workflow logs", "GHCR manifest tags", "GitHub tag ref"]
+proof_obligation = "Require the protected dispatch, exact tag-run evidence, current inventory and digest. Check ancestry before writes, verify GHCR aliases and then verify the forward-only v1 update."
+evidence         = ["release-alias-promotion.json", "GHCR manifest tags", "GitHub tag ref"]
 allowed_triggers = ["workflow_dispatch"]
-duplicate_of     = ["release_promote_aliases"]
+duplicate_of     = []
 review_after     = "2026-08-04"
 expires          = "2027-02-04"

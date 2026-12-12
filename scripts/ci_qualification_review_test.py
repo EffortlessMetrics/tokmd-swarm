@@ -46,10 +46,17 @@ class ReviewRegressions(unittest.TestCase):
 
     def test_control_suite_uses_the_action_runtime_without_a_node_path_prerequisite(self):
         source = (ROOT / '.github/workflows/ci.yml').read_text()
-        body = block(source, 'Test qualification controls')
-        pin = re.search(r'uses: (actions/github-script@[a-f0-9]{40})', body)
-        self.assertIsNotNone(pin, 'mandatory control tests need an explicit action runtime')
-        self.assertIn(pin.group(1), (ROOT / '.github/workflows/release.yml').read_text())
+        required = [job for name, job in jobs(source) if name == 'tokmd-rust-result']
+        self.assertEqual(len(required), 1)
+        steps = re.split(r'(?m)^      - ', required[0])[1:]
+        controls = [step for step in steps if step.startswith('name: Test qualification controls\n')]
+        self.assertEqual(len(controls), 1)
+        body = controls[0]
+        # Alias promotion no longer runs github-script in release.yml.
+        # Check the full runtime reference on the step that launches the tests.
+        runtimes = re.findall(r"""(?m)^        (?:uses|'uses'|"uses")[ \t]*:(.*)$""", body)
+        self.assertEqual(len(runtimes), 1, 'mandatory control tests need one explicit action runtime')
+        self.assertRegex(runtimes[0], r'^[ \t]+actions/github-script@[a-f0-9]{40}(?:[ \t]+#.*)?[ \t]*$')
         program = textwrap.dedent(body.split('script: |\n', 1)[1])
         bindir = self.root / 'no-node-on-path'
         bindir.mkdir()

@@ -27,6 +27,26 @@ Stable releases:
 - may publish crates.io artifacts
 - may publish stable Docker aliases (including semver/latest rules)
 
+### Stable alias authority
+
+The tag workflow stops after verified finalization. Only an authorized
+dispatch of `promote-release-aliases.yml` from protected publication main
+may move stable aliases. This job runs under `release-promotion` with global
+serialization. It verifies the environment's deployment policy, the exact
+successful tag run and attempt, all release receipts, fresh registry inventory,
+the current latest Release, digest and forward ancestry before writing.
+
+GHCR updates the major, major.minor and latest aliases in that order by
+immutable digest. The Action `v1` ref follows only after anonymous container
+readback. These writes cannot form an atomic operation across services.
+A failure can leave partial progress. The operator must read back the live
+targets and can resume the same verified release after rechecking authority.
+A later release takes precedence over repair of an older alias.
+
+A patch-zero release may create a missing minor alias only by explicit
+dispatch input after proving its absence in the public registry. Ordinary
+patch releases require all aliases to exist.
+
 ## Consequences
 
 - Prevents RC channel leakage into stable consumption paths.
