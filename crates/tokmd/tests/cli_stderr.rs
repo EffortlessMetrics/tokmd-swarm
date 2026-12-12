@@ -37,7 +37,9 @@ fn check_outputs(args: &[&str], message: &str, artifact: &str) -> Result<()> {
             );
         }
         let bytes = fs::read(dir.path().join(artifact))?;
-        assert!(!bytes.is_empty());
+        if artifact == ".tokeignore" {
+            assert!(std::str::from_utf8(&bytes)?.contains("# .tokeignore"));
+        }
         if artifact.ends_with(".json") {
             let json: serde_json::Value = serde_json::from_slice(&bytes)?;
             if artifact == "baseline.json" {
@@ -81,4 +83,28 @@ fn baseline_survives_failed_stderr() -> Result<()> {
 #[test]
 fn init_survives_failed_stderr() -> Result<()> {
     check_outputs(&["init", "--non-interactive"], "Initialized", ".tokeignore")
+}
+
+#[test]
+fn broken_stderr_does_not_hide_a_real_file_error() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let path = dir.path().join(".tokeignore");
+    fs::write(&path, "user settings")?;
+    let (read, write) = io::pipe()?;
+    drop(read);
+    let output = Command::new(env!("CARGO_BIN_EXE_tokmd"))
+        .current_dir(dir.path())
+        .args([
+            "--no-progress",
+            "--config",
+            "none",
+            "init",
+            "--non-interactive",
+        ])
+        .stderr(write)
+        .output()?;
+    assert_eq!(output.status.code(), Some(1));
+    assert!(output.stdout.is_empty());
+    assert_eq!(fs::read(path)?, b"user settings");
+    Ok(())
 }
