@@ -42,7 +42,14 @@ The following fields are required in `manifest.json`:
 
 `excluded_paths[].reason` uses stable reason codes for deterministic filtering:
 
-- `output_dir` — the handoff output directory itself
+- `output_dir` — a dedicated handoff output directory
+- `output_file` — an individual generated artifact when a scan input is inside the output directory or is the directory itself
+
+Paths are relative to the first scan root, or its parent for a file input. A destination on another Windows volume retains its absolute path. The scanner excludes the exact physical destinations. Names containing glob characters and matching basenames in other directories remain distinct.
+
+If later runs omit optional link flags, a shared-root scan also excludes recognized handoff link receipts left by earlier runs. This check only reads regular files up to 1 MiB at the three link receipt names. It checks the matching schema and external link metadata. Explicitly selected files take precedence. The inactive receipts stay on disk and do not appear as artifacts in the new manifest.
+
+Handoff checks the planned writes against explicitly selected files and linked evidence before it creates any payload. Use a separate output directory when a handoff would overwrite its own inputs, including a linked review packet manifest. Links into the private staging directory are rejected. Output and link paths must be valid UTF-8. A literal backslash in a Unix link path remains part of the filename. The work order only reads regular files for evidence summaries. Missing or non-regular evidence at a distinct path can still be linked without a summary.
 
 ## Artifacts
 
