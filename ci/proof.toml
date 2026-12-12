@@ -944,6 +944,24 @@ mutation = true
 coverage = true
 
 [[scope]]
+name = "scan_completeness"
+kind = "rust"
+paths = [
+  "crates/tokmd-scan/src/completeness.rs",
+  "crates/tokmd-scan/src/ignore_patterns.rs",
+  "crates/tokmd-scan/src/lib.rs",
+  "crates/tokmd/tests/cli_scan_directory_errors.rs",
+  "crates/tokmd/tests/cli_scan_incomplete_output.rs",
+]
+packages = ["tokmd-scan", "tokmd"]
+proof = [
+  "cargo test --locked -p tokmd-scan --lib complete_scan --verbose",
+  "cargo test --locked -p tokmd --test cli_scan_directory_errors --test cli_scan_incomplete_output --verbose",
+]
+mutation = true
+coverage = true
+
+[[scope]]
 name = "git_subprocess_boundary"
 kind = "rust"
 paths = [
