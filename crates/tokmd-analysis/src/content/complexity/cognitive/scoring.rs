@@ -3,15 +3,21 @@
 //! This module owns the heuristic control-flow, nesting, logical-sequence, and
 //! labeled-jump scoring rules used by the cognitive complexity estimator.
 
+use super::super::rust::RustControlFlow;
 use super::super::shared::{count_keyword, is_comment_line};
 
 /// Calculate cognitive complexity for function lines.
-pub(super) fn calculate_cognitive_complexity(lines: &[&str], lang: &str) -> usize {
+pub(in crate::content::complexity) fn calculate_cognitive_complexity(
+    lines: &[&str],
+    lang: &str,
+) -> usize {
     let mut complexity = 0usize;
     let mut nesting_depth = 0usize;
     let mut in_logical_sequence = false;
 
-    for line in lines {
+    let mut rust = RustControlFlow::default();
+    let mut lines = lines.iter();
+    while let Some(line) = lines.next() {
         let trimmed = line.trim();
 
         // Skip comments
@@ -24,7 +30,11 @@ pub(super) fn calculate_cognitive_complexity(lines: &[&str], lang: &str) -> usiz
         let closes = count_structure_closes(trimmed, lang);
 
         // Add complexity for control structures with nesting penalty
-        let control_structures = count_control_structures(trimmed, lang);
+        let control_structures = if matches!(lang, "rust" | "rs") {
+            rust.count(trimmed, lines.as_slice())
+        } else {
+            count_control_structures(trimmed, lang)
+        };
         for _ in 0..control_structures {
             complexity += 1 + nesting_depth;
         }
@@ -53,19 +63,6 @@ fn count_control_structures(line: &str, lang: &str) -> usize {
     let mut count = 0;
 
     match lang {
-        "rust" | "rs" => {
-            // Count standalone if (not else if, which is already counted as one)
-            if line.contains("if ") && !line.contains("else if ") {
-                count += line.matches("if ").count();
-            }
-            if line.contains("else if ") {
-                count += line.matches("else if ").count();
-            }
-            count += count_keyword(line, "match ");
-            count += count_keyword(line, "for ");
-            count += count_keyword(line, "while ");
-            count += count_keyword(line, "loop ");
-        }
         "python" | "py" => {
             count += count_keyword(line, "if ");
             count += count_keyword(line, "elif ");

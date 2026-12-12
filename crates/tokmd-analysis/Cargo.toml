@@ -45,6 +45,7 @@ path = "examples/ast_shadow_perf.rs"
 required-features = ["ast"]
 
 [dependencies]
+unicode-ident = "1.0.24"
 anyhow.workspace = true
 blake3.workspace = true
 serde_json.workspace = true

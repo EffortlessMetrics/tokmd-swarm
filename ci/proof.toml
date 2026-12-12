@@ -335,6 +335,11 @@ paths = [
 ]
 packages = ["tokmd-core"]
 proof = [
+  "cargo clippy --locked -p tokmd-core --no-default-features --lib -- -D warnings",
+  "cargo check --locked -p tokmd-core --no-default-features --features analysis --lib",
+  "cargo test --locked -p tokmd-core --no-default-features --features archive-zip --doc",
+  "cargo test --locked -p tokmd-core --no-default-features --features archive-zip --test archive_zip_ffi_bytemode --verbose",
+  "cargo check --locked -p tokmd-core --no-default-features --features cockpit --lib",
   "cargo test -p tokmd-core lang_workflow --verbose",
   "cargo test -p tokmd-core module_workflow --verbose",
   "cargo test -p tokmd-core export_workflow --verbose",
@@ -1156,6 +1161,7 @@ paths = [
   "crates/tokmd/src/analysis_utils.rs",
   "crates/tokmd/src/cli/**",
   "crates/tokmd/src/commands/**",
+  "crates/tokmd/src/interactive/**",
   "crates/tokmd/src/lib.rs",
   "crates/tokmd/src/config.rs",
   "crates/tokmd/src/config/**",
@@ -1167,6 +1173,7 @@ paths = [
   "fixtures/progress-events/**",
   "crates/tokmd/tests/cli_*.rs",
   "crates/tokmd/tests/integration.rs",
+  "crates/tokmd/tests/support/cli_output.rs",
   "crates/tokmd/tests/evidence_packet_*.rs",
   "crates/tokmd/tests/packet_*.rs",
   "crates/tokmd/tests/root_option_contract_w107.rs",
@@ -1194,7 +1201,7 @@ paths = [
 packages = ["tokmd"]
 proof = [
   "cargo test -p tokmd analysis_explain --verbose",
-  "cargo test -p tokmd --test cli_*stdout* --locked --verbose",
+  "cargo test -p tokmd --test cli_*stdout* --test cli_stderr --locked --verbose",
   "cargo test -p tokmd --test cli_snapshot_golden --verbose",
   "cargo test --locked -p tokmd --test integration --verbose",
   "cargo test -p tokmd --test cli_e2e --verbose",
@@ -1309,7 +1316,7 @@ proof = [
   "cargo test -p tokmd-cockpit --verbose",
   "cargo test -p tokmd-core --features cockpit --test cockpit_workflow --verbose",
   "cargo test -p tokmd-types cockpit --verbose",
-  "cargo test -p tokmd --test cockpit_integration --verbose",
+  "cargo test --locked -p tokmd --test cockpit_integration --test cockpit_paths --verbose",
 ]
 mutation = true
 coverage = true
@@ -1317,11 +1324,18 @@ coverage = true
 [[scope]]
 name = "review_packet_verifier"
 kind = "rust"
-paths = ["xtask/src/tasks/review_packet_check.rs"]
+paths = [
+  "xtask/Cargo.toml",
+  "xtask/src/cli.rs",
+  "xtask/src/main.rs",
+  "xtask/src/tasks/mod.rs",
+  "xtask/src/tasks/review_packet_check.rs",
+  "xtask/src/tasks/review_packet_check/**",
+]
 packages = ["xtask", "tokmd-cockpit"]
 proof = [
-  "cargo test -p xtask review_packet --verbose",
-  "cargo test -p tokmd-cockpit review_packet --verbose",
+  "cargo test --locked -p xtask --bin xtask review_packet --verbose",
+  "cargo test --locked -p tokmd-cockpit --test bdd --verbose",
 ]
 reason = "The Rust-owned review packet verifier guards the cockpit review-packet artifact contract without changing cockpit receipt semantics."
 mutation = false
@@ -1621,6 +1635,7 @@ coverage = false
 name = "file_policy"
 kind = "non_rust"
 paths = [
+  "xtask/tests/support/git.rs",
   "xtask/src/tasks/file_policy.rs",
   "_fix_branch.ps1",
   "run_checks.ps1",
@@ -1686,6 +1701,7 @@ paths = [
   "policy/ci-risk-packs.toml",
 ]
 proof = [
+  "cargo test --locked -p xtask --bin xtask tasks::ci_plan::tests::ffi_size_parsers_select_native_and_wasm_checks -- --exact",
   "cargo xtask proof-policy --check",
 ]
 reason = "PR Plan policy data: risk-pack routing and the LEM-aware advisory plan."

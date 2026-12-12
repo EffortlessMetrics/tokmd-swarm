@@ -448,6 +448,10 @@ fn array_len(value: &serde_json::Value, key: &str) -> Result<usize> {
 }
 
 fn require_proof_once(paths: &[&str], owner: &str, command: &str) -> Result<()> {
+    require_proofs_once(paths, owner, &[command])
+}
+
+fn require_proofs_once(paths: &[&str], owner: &str, expected: &[&str]) -> Result<()> {
     let report = affected_fixture(paths, &workspace_root()?.join("ci/proof.toml"))?;
     ensure!(
         array_len(&report, "unknown_files")? == 0,
@@ -459,15 +463,38 @@ fn require_proof_once(paths: &[&str], owner: &str, command: &str) -> Result<()> 
         .get("proof")
         .and_then(serde_json::Value::as_array)
         .context("proof commands")?;
-    ensure!(
-        commands
-            .iter()
-            .filter(|value| value.as_str() == Some(command))
-            .count()
-            == 1,
-        "{owner} must select {command} once for {paths:?}"
-    );
+    for &command in expected {
+        ensure!(
+            commands
+                .iter()
+                .filter(|value| value.as_str() == Some(command))
+                .count()
+                == 1,
+            "{owner} must select {command} once for {paths:?}"
+        );
+    }
     Ok(())
+}
+
+#[test]
+fn affected_core_ffi_parsers_check_standalone_feature_builds() -> Result<()> {
+    let paths = [
+        "crates/tokmd-core/src/ffi/parse.rs",
+        "crates/tokmd-core/src/ffi/settings_parse.rs",
+        "crates/tokmd-core/src/ffi/byte_mode.rs",
+        "crates/tokmd-core/tests/archive_zip_ffi_bytemode.rs",
+    ];
+    require_proofs_once(
+        &paths,
+        "tokmd_core_ffi",
+        &[
+            "cargo clippy --locked -p tokmd-core --no-default-features --lib -- -D warnings",
+            "cargo check --locked -p tokmd-core --no-default-features --features analysis --lib",
+            "cargo test --locked -p tokmd-core --no-default-features --features archive-zip --doc",
+            "cargo test --locked -p tokmd-core --no-default-features --features archive-zip --test archive_zip_ffi_bytemode --verbose",
+            "cargo check --locked -p tokmd-core --no-default-features --features cockpit --lib",
+        ],
+    )
 }
 
 #[test]
@@ -481,6 +508,31 @@ fn affected_cli_recovery_and_determinism_select_their_analysis_tests() -> Result
         require_proof_once(&[path], "tokmd_cli", command)?;
     }
     require_proof_once(&paths, "tokmd_cli", command)
+}
+
+#[test]
+fn affected_packet_sources_and_dispatch_select_the_verifier_and_producer() -> Result<()> {
+    let paths = [
+        "xtask/Cargo.toml",
+        "xtask/src/cli.rs",
+        "xtask/src/main.rs",
+        "xtask/src/tasks/mod.rs",
+        "xtask/src/tasks/review_packet_check.rs",
+        "xtask/src/tasks/review_packet_check/files.rs",
+    ];
+    let scope = "review_packet_verifier";
+    for path in paths {
+        require_proof_once(
+            &[path],
+            scope,
+            "cargo test --locked -p xtask --bin xtask review_packet --verbose",
+        )?;
+    }
+    require_proof_once(
+        &paths,
+        scope,
+        "cargo test --locked -p tokmd-cockpit --test bdd --verbose",
+    )
 }
 
 // A scope match alone can still select zero of the tests in a changed
@@ -687,6 +739,7 @@ fn file_policy_changes_select_the_walk_and_its_invariant() -> Result<()> {
     let checker = "xtask/src/tasks/file_policy.rs";
     for paths in [
         vec![checker],
+        vec!["xtask/tests/support/git.rs"],
         vec![
             checker,
             "policy/non-rust-allowlist.toml",
