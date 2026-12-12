@@ -2,155 +2,144 @@
 
 use std::borrow::Cow;
 
-/// Masks Rust source spans that should not contribute to complexity.
+#[derive(Default)]
+enum Span {
+    #[default]
+    Code,
+    BlockComment(usize),
+    RawString(usize),
+    Quoted(char),
+}
+
+/// Tracks the one span that can continue across a line boundary.
 #[derive(Default)]
 pub(crate) struct RustCodeMask {
-    in_string: bool,
-    in_char: bool,
-    block_comment_depth: usize,
-    raw_string_hashes: Option<usize>,
+    span: Span,
 }
 
 impl RustCodeMask {
-    /// Borrow lines without any delimiters when outside a multiline span.
-    /// Replace comments and literals with a space so adjacent tokens cannot
-    /// turn into comments or operators when the code is analyzed again.
+    /// Borrow plain lines. Replace each comment or literal with a space to
+    /// keep neighboring tokens from forming a new comment or operator.
     pub(crate) fn code_only_line<'a>(&mut self, line: &'a str) -> Cow<'a, str> {
-        if !self.in_string
-            && !self.in_char
-            && self.block_comment_depth == 0
-            && self.raw_string_hashes.is_none()
-            && !line.contains(['"', '\'', '/'])
-        {
+        if matches!(self.span, Span::Code) && !line.contains(['"', '\'', '/']) {
             return Cow::Borrowed(line);
         }
 
-        let chars: Vec<char> = line.chars().collect();
         let mut code = String::with_capacity(line.len());
-        let mut i = 0;
-
-        while let Some(&c) = chars.get(i) {
-            if let Some(hashes) = self.raw_string_hashes {
-                if raw_string_closes_at(&chars, i, hashes) {
-                    self.raw_string_hashes = None;
-                    i += 1 + hashes;
-                } else {
-                    i += 1;
-                }
-                continue;
-            }
-
-            if self.block_comment_depth > 0 {
-                if starts_pair(&chars, i, '/', '*') {
-                    self.block_comment_depth += 1;
-                    i += 2;
-                    continue;
-                }
-                if starts_pair(&chars, i, '*', '/') {
-                    self.block_comment_depth -= 1;
-                    i += 2;
-                    continue;
-                }
-                i += 1;
-                continue;
-            }
-
-            if !self.in_string && !self.in_char {
-                if starts_pair(&chars, i, '/', '/') {
-                    break;
-                }
-                if starts_pair(&chars, i, '/', '*') {
-                    // A comment separates tokens even without surrounding spaces.
-                    code.push(' ');
-                    self.block_comment_depth = 1;
-                    i += 2;
-                    continue;
-                }
-                if let Some((opening_len, hashes)) = raw_string_opens_at(&chars, i) {
-                    code.push(' ');
-                    self.raw_string_hashes = Some(hashes);
-                    i += opening_len;
-                    continue;
-                }
-            }
-
-            if !self.in_char && c == '"' && !is_escaped(&chars, i) {
-                if !self.in_string {
+        let mut chars = line.chars();
+        while let Some(ch) = chars.next() {
+            let rest = chars.as_str();
+            match self.span {
+                Span::Code => {
+                    self.span = match ch {
+                        // Keep escaped delimiters in incomplete source snippets.
+                        '\\' if rest.starts_with(['\\', '\'', '"']) => {
+                            code.push(ch);
+                            if let Some(escaped) = chars.next() {
+                                code.push(escaped);
+                            }
+                            continue;
+                        }
+                        '/' if rest.starts_with('/') => break,
+                        '/' if rest.starts_with('*') => {
+                            chars.next();
+                            Span::BlockComment(1)
+                        }
+                        '"' => Span::Quoted(ch),
+                        // Lifetimes have no closing quote. An escape can be
+                        // longer than one character, as in '\u{7b}'.
+                        '\'' if rest.starts_with('\\') || chars.clone().nth(1) == Some('\'') => {
+                            Span::Quoted(ch)
+                        }
+                        'r' | 'b' => {
+                            let Some((hashes, tail)) = raw_string_start(ch, rest) else {
+                                code.push(ch);
+                                continue;
+                            };
+                            chars = tail.chars();
+                            Span::RawString(hashes)
+                        }
+                        _ => {
+                            code.push(ch);
+                            continue;
+                        }
+                    };
                     code.push(' ');
                 }
-                self.in_string = !self.in_string;
-                i += 1;
-                continue;
-            }
-
-            if !self.in_string && c == '\'' && !is_escaped(&chars, i) {
-                if self.in_char {
-                    self.in_char = false;
-                    i += 1;
-                    continue;
+                Span::BlockComment(depth) => {
+                    if ch == '/' && rest.starts_with('*') {
+                        chars.next();
+                        self.span = Span::BlockComment(depth + 1);
+                    } else if ch == '*' && rest.starts_with('/') {
+                        chars.next();
+                        self.span = if depth == 1 {
+                            Span::Code
+                        } else {
+                            Span::BlockComment(depth - 1)
+                        };
+                    }
                 }
-                if starts_char_literal(&chars, i) {
-                    code.push(' ');
-                    self.in_char = true;
-                    i += 1;
-                    continue;
+                Span::Quoted(quote) => {
+                    if ch == '\\' {
+                        chars.next();
+                    } else if ch == quote {
+                        self.span = Span::Code;
+                    }
+                }
+                Span::RawString(hashes) => {
+                    if ch == '"' {
+                        let mut suffix = chars.clone();
+                        if (0..hashes).all(|_| suffix.next() == Some('#')) {
+                            chars = suffix;
+                            self.span = Span::Code;
+                        }
+                    }
                 }
             }
-
-            if self.in_string || self.in_char {
-                i += 1;
-                continue;
-            }
-
-            code.push(c);
-            i += 1;
         }
-
         Cow::Owned(code)
     }
 }
 
-fn starts_pair(chars: &[char], i: usize, first: char, second: char) -> bool {
-    chars.get(i) == Some(&first) && chars.get(i + 1) == Some(&second)
-}
-
-fn is_escaped(chars: &[char], i: usize) -> bool {
-    chars
-        .iter()
-        .take(i)
-        .rev()
-        .take_while(|&&ch| ch == '\\')
-        .count()
-        % 2
-        == 1
-}
-
-fn starts_char_literal(chars: &[char], i: usize) -> bool {
-    // A backslash introduces an escape of variable width, including
-    // Unicode escapes with braces. A lifetime cannot begin this way.
-    chars.get(i + 1) == Some(&'\\') || chars.get(i + 2) == Some(&'\'')
-}
-
-fn raw_string_opens_at(chars: &[char], i: usize) -> Option<(usize, usize)> {
-    let mut cursor = match (chars.get(i), chars.get(i + 1)) {
-        (Some('b'), Some('r')) => i + 2,
-        (Some('r'), _) => i + 1,
-        _ => return None,
-    };
-
-    let hash_start = cursor;
-    while chars.get(cursor) == Some(&'#') {
-        cursor += 1;
-    }
-
-    if chars.get(cursor) == Some(&'"') {
-        let hashes = cursor - hash_start;
-        Some((cursor - i + 1, hashes))
+fn raw_string_start(first: char, rest: &str) -> Option<(usize, &str)> {
+    let prefix = if first == 'b' {
+        rest.strip_prefix('r')?
     } else {
-        None
-    }
+        rest
+    };
+    let quoted = prefix.trim_start_matches('#');
+    Some((prefix.len() - quoted.len(), quoted.strip_prefix('"')?))
 }
 
-fn raw_string_closes_at(chars: &[char], i: usize, hashes: usize) -> bool {
-    chars.get(i) == Some(&'"') && (0..hashes).all(|offset| chars.get(i + 1 + offset) == Some(&'#'))
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn plain_code_is_borrowed_without_buffering_characters() {
+        let mut mask = RustCodeMask::default();
+        assert!(matches!(
+            mask.code_only_line("let λ = 7;"),
+            Cow::Borrowed(_)
+        ));
+    }
+
+    #[test]
+    fn nested_comments_and_partial_raw_terminators_preserve_following_code() {
+        let mut mask = RustCodeMask::default();
+        assert_eq!(mask.code_only_line("x/* a /* b */"), "x ");
+        assert_eq!(mask.code_only_line(r###" */y = br##"λ"#"###), "y =  ");
+        assert_eq!(mask.code_only_line(r###"*/ { "##; next();"###), "; next();");
+        assert!(matches!(mask.code_only_line("plain();"), Cow::Borrowed(_)));
+    }
+
+    #[test]
+    fn escaped_quotes_and_unicode_characters_do_not_consume_real_blocks() {
+        let mut mask = RustCodeMask::default();
+        let code = r#"fn f<'a>() { let _ = ('🦀', '\u{7d}', '\'', "\\\"", "\\"); }"#;
+        assert_eq!(
+            mask.code_only_line(code),
+            "fn f<'a>() { let _ = ( ,  ,  ,  ,  ); }"
+        );
+    }
 }
