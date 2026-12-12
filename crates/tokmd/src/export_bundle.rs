@@ -1,6 +1,8 @@
-use std::path::PathBuf;
+use std::collections::BTreeSet;
+use std::path::{Path, PathBuf};
 
 use crate::cli;
+use crate::error_hints::JsonlData;
 use anyhow::{Context, Result};
 use tokmd_model as model;
 use tokmd_scan as scan;
@@ -51,33 +53,24 @@ pub(crate) fn load_export_from_inputs(
         .cloned()
         .unwrap_or_else(|| PathBuf::from("."));
 
-    // Case 1: Input is a directory (Run Directory)
-    if input.is_dir() {
-        let run_receipt = input.join("receipt.json");
-        let export_jsonl = input.join("export.jsonl");
-        let export_json = input.join("export.json");
+    let (entry, run_dir) = if input.is_dir() {
+        let Some(artifact) = crate::receipt_input::first_artifact(
+            &input,
+            &["receipt.json", "export.jsonl", "export.json"],
+        )?
+        else {
+            return scan_export_from_paths(inputs, global);
+        };
+        (artifact, Some(input))
+    } else if is_export_file(&input) && input.exists() {
+        (input, None)
+    } else {
+        return scan_export_from_paths(inputs, global);
+    };
 
-        // Priority 1: receipt.json (The manifest)
-        if run_receipt.exists() {
-            return load_export_from_receipt(&run_receipt, Some(input.clone()), global);
-        }
-        // Priority 2: export.jsonl (The raw data)
-        if export_jsonl.exists() {
-            return load_export_from_file(&export_jsonl, Some(input), global);
-        }
-        // Priority 3: export.json
-        if export_json.exists() {
-            return load_export_from_file(&export_json, Some(input), global);
-        }
-    }
-
-    // Case 2: Input is a file (Receipt or Data)
-    if input.is_file() {
-        return load_export_from_file(&input, None, global);
-    }
-
-    // Case 3: Input is paths to scan (or "." default)
-    scan_export_from_paths(inputs, global)
+    let mut bundle = load_export_from_file(&entry, run_dir)?;
+    bundle.entry_point = Some(entry);
+    Ok(bundle)
 }
 
 fn scan_export_from_paths(paths: &[PathBuf], global: &cli::GlobalArgs) -> Result<ExportBundle> {
@@ -102,66 +95,106 @@ fn scan_export_from_paths(paths: &[PathBuf], global: &cli::GlobalArgs) -> Result
     })
 }
 
-fn load_export_from_receipt(
-    path: &PathBuf,
-    run_dir: Option<PathBuf>,
-    global: &cli::GlobalArgs,
-) -> Result<ExportBundle> {
-    let content = std::fs::read_to_string(path)
-        .with_context(|| format!("Failed to read {}", path.display()))?;
-    let receipt: tokmd_types::RunReceipt =
-        serde_json::from_str(&content).context("Failed to parse run receipt")?;
-
-    let base = run_dir.unwrap_or_else(|| path.parent().unwrap_or(path).to_path_buf());
-    let export_path = base.join(&receipt.export_file);
-
-    // Recurse to load the data file referenced by the receipt
-    let mut bundle = load_export_from_file(&export_path, Some(base), global)?;
-
-    // Fix the entry point to point to the receipt we loaded
-    bundle.entry_point = Some(path.clone());
-    Ok(bundle)
+// Resolve links relative to the original run root. Canonical names are only
+// for cycle detection. The user's path stays intact in metadata and errors.
+fn follow_export_file(
+    manifest: &Path,
+    root: &Path,
+    export_file: &str,
+    seen: &mut BTreeSet<PathBuf>,
+) -> Result<PathBuf> {
+    if seen.is_empty() {
+        seen.insert(
+            manifest
+                .canonicalize()
+                .with_context(|| format!("Failed to resolve run receipt {}", manifest.display()))?,
+        );
+    }
+    let target = root.join(export_file);
+    let identity = target.canonicalize().with_context(|| {
+        format!(
+            "Failed to read {} referenced by export_file in {}",
+            target.display(),
+            manifest.display()
+        )
+    })?;
+    let problem = if identity.is_dir() {
+        "target is a directory"
+    } else if !seen.insert(identity) {
+        "run receipt cycle"
+    } else if !is_export_file(&target) {
+        "expected JSON or JSONL"
+    } else {
+        return Ok(target);
+    };
+    Err(InvalidExportFile {
+        manifest: manifest.to_path_buf(),
+        target,
+        problem,
+    }
+    .into())
 }
 
-fn load_export_from_file(
-    path: &PathBuf,
-    run_dir: Option<PathBuf>,
-    global: &cli::GlobalArgs,
-) -> Result<ExportBundle> {
-    let ext = path
-        .extension()
-        .and_then(|e| e.to_str())
-        .unwrap_or("")
-        .to_lowercase();
+#[derive(Debug)]
+pub(crate) struct InvalidExportFile {
+    manifest: PathBuf,
+    target: PathBuf,
+    problem: &'static str,
+}
 
-    // Fast path: Scan if not JSON-like (e.g. tokmd analyze my_script.py)
-    if ext != "json" && ext != "jsonl" {
-        return scan_export_from_paths(std::slice::from_ref(path), global);
+impl std::fmt::Display for InvalidExportFile {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(
+            f,
+            "Invalid export_file in {}: {} ({})",
+            self.manifest.display(),
+            self.target.display(),
+            self.problem
+        )
     }
+}
 
-    let content = std::fs::read_to_string(path)
-        .with_context(|| format!("Failed to read {}", path.display()))?;
+impl std::error::Error for InvalidExportFile {}
 
-    // Strategy 1: Try parsing as RunReceipt (receipt.json)
-    // This handles the case where user runs `tokmd analyze receipt.json` directly
-    if ext == "json"
-        && let Ok(receipt) = serde_json::from_str::<tokmd_types::RunReceipt>(&content)
-    {
-        let base = run_dir
-            .clone()
-            .unwrap_or_else(|| path.parent().unwrap_or(path).to_path_buf());
-        let export_file_path = base.join(&receipt.export_file);
+fn is_export_file(path: &Path) -> bool {
+    path.extension()
+        .is_some_and(|ext| ext.eq_ignore_ascii_case("json") || ext.eq_ignore_ascii_case("jsonl"))
+}
 
-        let mut bundle = load_export_from_file(&export_file_path, Some(base), global)?;
-        bundle.entry_point = Some(path.clone());
-        return Ok(bundle);
-    }
-
-    // Strategy 2: Load Export Data (jsonl or json)
-    let (mut export, meta) = if ext == "jsonl" {
-        load_export_jsonl_content(&content)?
-    } else {
-        load_export_json_content(&content)?
+fn load_export_from_file(entry: &Path, mut run_dir: Option<PathBuf>) -> Result<ExportBundle> {
+    let mut seen = BTreeSet::new();
+    let mut path = entry.to_path_buf();
+    let require_manifest = run_dir.is_some() && entry.ends_with("receipt.json");
+    let (mut export, meta) = loop {
+        let json = path
+            .extension()
+            .is_some_and(|ext| ext.eq_ignore_ascii_case("json"));
+        let content = crate::receipt_input::read_text(&path)?;
+        if json {
+            match serde_json::from_str::<tokmd_types::RunReceipt>(&content) {
+                Ok(receipt) => {
+                    let root = run_dir
+                        .get_or_insert_with(|| entry.parent().unwrap_or(entry).to_path_buf());
+                    path = follow_export_file(&path, root, &receipt.export_file, &mut seen)?;
+                    continue;
+                }
+                // A directory's receipt.json is authoritative. Other JSON files
+                // can be direct export receipts or bare arrays of rows.
+                Err(error) if require_manifest && seen.is_empty() => {
+                    return Err(error).with_context(|| {
+                        format!("Failed to parse run receipt from {}", path.display())
+                    });
+                }
+                Err(_) => {}
+            }
+        }
+        let data = if json {
+            load_export_json_content(&content)
+        } else {
+            load_export_jsonl_content(&content)
+        };
+        break data
+            .with_context(|| format!("Failed to parse export rows from {}", path.display()))?;
     };
 
     export.module_roots = meta.module_roots.clone();
@@ -171,8 +204,8 @@ fn load_export_from_file(
     Ok(ExportBundle {
         export,
         meta,
-        export_path: Some(path.clone()),
-        entry_point: Some(path.clone()),
+        export_path: Some(path),
+        entry_point: None,
         root: run_dir
             .unwrap_or_else(|| std::env::current_dir().unwrap_or_else(|_| PathBuf::from("."))),
     })
@@ -182,12 +215,14 @@ fn load_export_jsonl_content(content: &str) -> Result<(tokmd_types::ExportData, 
     let mut rows = Vec::new();
     let mut meta = ExportMetaLite::default();
 
-    for line in content.lines() {
+    for (index, line) in content.lines().enumerate() {
+        // Count physical lines before skipping blanks, including CRLF input.
+        let record_context = || format!("Failed to parse export JSONL line {}", index + 1);
         let line = line.trim();
         if line.is_empty() {
             continue;
         }
-        let value: serde_json::Value = serde_json::from_str(line)?;
+        let value: serde_json::Value = serde_json::from_str(line).with_context(record_context)?;
         let ty = value.get("type").and_then(|v| v.as_str()).unwrap_or("row");
         if ty == "meta" {
             if let Some(schema) = value.get("schema_version").and_then(|v| v.as_u64()) {
@@ -197,7 +232,11 @@ fn load_export_jsonl_content(content: &str) -> Result<(tokmd_types::ExportData, 
                 meta.generated_at_ms = Some(generated as u128);
             }
             if let Some(args) = value.get("args") {
-                let parsed: tokmd_types::ExportArgsMeta = serde_json::from_value(args.clone())?;
+                let parsed: tokmd_types::ExportArgsMeta = serde_json::from_value(args.clone())
+                    .context(JsonlData {
+                        line: index + 1,
+                        section: "metadata arguments",
+                    })?;
                 meta.module_roots = parsed.module_roots.clone();
                 meta.module_depth = parsed.module_depth;
                 meta.children = parsed.children;
@@ -205,7 +244,10 @@ fn load_export_jsonl_content(content: &str) -> Result<(tokmd_types::ExportData, 
             continue;
         }
 
-        let row: tokmd_types::FileRow = serde_json::from_value(value)?;
+        let row: tokmd_types::FileRow = serde_json::from_value(value).context(JsonlData {
+            line: index + 1,
+            section: "file row",
+        })?;
         rows.push(row);
     }
 
@@ -301,6 +343,26 @@ mod tests {
             no_ignore_vcs: false,
             treat_doc_strings_as_comments: false,
         }
+    }
+
+    #[test]
+    fn jsonl_typed_cause_stays_available_without_printing_data() -> anyhow::Result<()> {
+        let mut row = serde_json::to_value(sample_row())?;
+        *row.get_mut("code").context("fixture code")? = serde_json::json!("private-value");
+        let error = load_export_jsonl_content(&row.to_string())
+            .context("Failed to parse export rows from export.jsonl")
+            .err()
+            .context("expected a typed row error")?;
+        let cause = error
+            .downcast_ref::<serde_json::Error>()
+            .context("native cause")?;
+        assert!(cause.is_data());
+        assert!(cause.to_string().contains("private-value"));
+        let message = crate::format_error(&error);
+        assert!(message.contains("JSONL line 1 (file row)"));
+        assert!(message.contains("expected usize"));
+        assert!(!message.contains("private-value"));
+        Ok(())
     }
 
     #[test]
@@ -417,6 +479,35 @@ mod tests {
                 .expect("should have name"),
             "receipt.json"
         );
+        Ok(())
+    }
+
+    #[test]
+    fn long_manifest_chain_preserves_first_entry_and_last_payload() -> anyhow::Result<()> {
+        let dir = tempdir()?;
+        let entry = dir.path().join("0.json");
+        let mut receipt = RunReceipt {
+            schema_version: 2,
+            generated_at_ms: 123,
+            lang_file: "lang.json".into(),
+            module_file: "module.json".into(),
+            export_file: String::new(),
+        };
+        for i in 0..512 {
+            receipt.export_file = format!("{}.json", i + 1);
+            std::fs::write(
+                dir.path().join(format!("{i}.json")),
+                serde_json::to_vec(&receipt)?,
+            )?;
+        }
+        let payload = dir.path().join("512.json");
+        std::fs::write(&payload, serde_json::to_vec(&[sample_row()])?)?;
+        let bundle = load_export_from_inputs(std::slice::from_ref(&entry), &GlobalArgs::default())?;
+        assert_eq!(bundle.entry_point, Some(entry));
+        assert_eq!(bundle.export_path, Some(payload));
+        assert_eq!(bundle.root, dir.path());
+        assert_eq!(bundle.meta.generated_at_ms, None);
+        assert_eq!(bundle.export.rows.len(), 1);
         Ok(())
     }
 
