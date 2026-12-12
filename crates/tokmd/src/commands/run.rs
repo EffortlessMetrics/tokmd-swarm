@@ -207,7 +207,7 @@ pub(crate) fn handle(args: cli::RunArgs, global: &cli::GlobalArgs) -> Result<()>
         };
         let notice = redaction::notice(redact_mode);
         let receipt = if let Some(notice) = notice {
-            analysis::analyze_redacted_inventory(
+            analysis::__cli::analyze_redacted_inventory(
                 export_data,
                 source,
                 args_meta,
