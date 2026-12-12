@@ -1340,12 +1340,19 @@ fn host_analysis_applies_exclusions_before_capping_sources_and_assets() -> anyho
     let derived = health.derived.context("inventory")?;
     assert_eq!(derived.totals.files, 1);
     assert_eq!(derived.todo.context("tags")?.total, 1);
-    assert_eq!(health.complexity.context("complexity")?.total_functions, 1);
+    let complexity = health.complexity.context("complexity")?;
+    assert_eq!(complexity.total_functions, 1);
+    // Absolute inputs keep the same caller-visible names as the export.
+    let label = |name| tokmd_model::normalize_path(&dir.path().join(name), None);
+    assert_eq!(
+        complexity.files.first().map(|file| file.path.as_str()),
+        Some(label("b.rs").as_str())
+    );
     let assets = analyze("supply")?.assets.context("assets")?;
     assert_eq!(assets.total_files, 1);
     assert_eq!(
         assets.top_files.first().map(|f| f.path.as_str()),
-        Some("b.png")
+        Some(label("b.png").as_str())
     );
     Ok(())
 }
