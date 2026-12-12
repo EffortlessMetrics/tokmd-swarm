@@ -504,6 +504,7 @@ paths = [
   "crates/tokmd-analysis/tests/orchestrator.rs",
   "crates/tokmd/src/commands/analyze.rs",
   "crates/tokmd/tests/analyze_integration.rs",
+  "crates/tokmd/tests/analysis_replay.rs",
   "crates/tokmd/tests/bdd_analyze_scenarios_w50.rs",
 ]
 packages = ["tokmd-analysis", "tokmd"]
@@ -513,6 +514,7 @@ proof = [
   "cargo test -p tokmd-analysis --all-features --test orchestration receipt --verbose",
   "cargo test -p tokmd-analysis --all-features feature --verbose",
   "cargo test -p tokmd --test analyze_integration --verbose",
+  "cargo test --locked -p tokmd --all-features --test analysis_replay --verbose",
   "cargo test -p tokmd --test bdd_analyze_scenarios_w50 --verbose",
 ]
 mutation = true

@@ -19,6 +19,7 @@ pub(crate) use inventory::Inventory;
 pub(crate) use scan::Scan;
 mod outputs;
 mod redaction;
+mod saved;
 mod setup;
 
 use outputs::AnalysisOutputs;
@@ -77,12 +78,22 @@ pub fn analyze(ctx: AnalysisContext, req: AnalysisRequest) -> Result<AnalysisRec
 /// A legacy CLI file records labels but no worktree identity. A current
 /// directory or a directory containing a copy cannot prove its origin.
 pub fn analyze_unbound(ctx: AnalysisContext, req: AnalysisRequest) -> Result<AnalysisReceipt> {
-    analyze_input(ctx, req, Input::Unbound)
+    analyze_saved(ctx, req, true)
+}
+
+/// Saved labels can only identify local files when the exporter retained
+/// the original names. Neither case can establish Git worktree identity.
+pub fn analyze_saved(
+    ctx: AnalysisContext,
+    req: AnalysisRequest,
+    original_paths: bool,
+) -> Result<AnalysisReceipt> {
+    analyze_input(ctx, req, Input::Unbound { original_paths })
 }
 
 enum Input<'a> {
     Discover,
-    Unbound,
+    Unbound { original_paths: bool },
     Scanned(inventory::Live<'a>),
 }
 
@@ -106,7 +117,8 @@ fn analyze_input(
 ) -> Result<AnalysisReceipt> {
     let mut warnings = Vec::new();
     let mut derived = setup::build_derived(&ctx.export, &req);
-    let analysis_roots = files::analysis_roots(&ctx.source);
+    let analysis_roots =
+        (!matches!(input, Input::Unbound { .. })).then(|| files::analysis_roots(&ctx.source));
     let source = setup::source_with_signature(ctx.source, derived.integrity.hash.clone());
 
     let plan = preset_plan(req.preset);
@@ -117,18 +129,23 @@ fn analyze_input(
     };
     let inventory = Inventory::new(&ctx.root, &ctx.export, scanned);
     #[cfg(feature = "git")]
-    if matches!(input, Input::Unbound) {
+    if matches!(input, Input::Unbound { .. }) {
         inventory.disable_unbound_history();
     }
     let has_host_root = files::has_host_root(inventory.root);
-    let files = files::collect_required_files(
-        &ctx.root,
-        &analysis_roots,
-        &plan,
-        req.limits.max_files,
-        has_host_root,
-        &mut warnings,
-    );
+    let files = match input {
+        Input::Unbound { original_paths } => {
+            saved::select(&inventory, original_paths, &plan, &req, &mut warnings)
+        }
+        _ => files::collect_required_files(
+            &ctx.root,
+            analysis_roots.as_deref().unwrap_or_default(),
+            &plan,
+            req.limits.max_files,
+            has_host_root,
+            &mut warnings,
+        ),
+    };
     let file_slice = files.as_deref();
     // Some enrichers still join by labels that treat either slash as a separator.
     // Supply's native asset and lockfile rows can carry a literal Unix backslash.
@@ -156,6 +173,7 @@ fn analyze_input(
         enrichers::content::ContentInput {
             root: &ctx.root,
             export: &ctx.export,
+            saved: matches!(input, Input::Unbound { .. }),
             files: file_slice,
             plan: &plan,
             req: &req,

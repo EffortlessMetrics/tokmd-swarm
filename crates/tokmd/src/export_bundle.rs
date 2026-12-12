@@ -9,6 +9,7 @@ use tokmd_scan as scan;
 
 #[derive(Debug, Clone)]
 pub(crate) struct ExportMetaLite {
+    original_paths: bool,
     pub(crate) schema_version: Option<u32>,
     pub(crate) generated_at_ms: Option<u128>,
     pub(crate) module_roots: Vec<String>,
@@ -19,6 +20,7 @@ pub(crate) struct ExportMetaLite {
 impl Default for ExportMetaLite {
     fn default() -> Self {
         Self {
+            original_paths: false,
             schema_version: None,
             generated_at_ms: None,
             // Expanded defaults to cover standard project structures for ad-hoc scans
@@ -59,7 +61,7 @@ impl ExportBundle {
             Some(sources) => {
                 tokmd_analysis::__scan::analyze_scanned(ctx, request, inputs, &sources)
             }
-            None => tokmd_analysis::__scan::analyze_unbound(ctx, request),
+            None => tokmd_analysis::__scan::analyze_saved(ctx, request, self.meta.original_paths),
         }
     }
 }
@@ -244,9 +246,16 @@ fn load_export_from_file(entry: &Path, mut run_dir: Option<PathBuf>) -> Result<E
     })
 }
 
+fn original_paths(args: &tokmd_types::ExportArgsMeta) -> bool {
+    args.redact == tokmd_types::RedactMode::None
+        && args.strip_prefix.is_none()
+        && !args.strip_prefix_redacted
+}
+
 fn load_export_jsonl_content(content: &str) -> Result<(tokmd_types::ExportData, ExportMetaLite)> {
     let mut rows = Vec::new();
     let mut meta = ExportMetaLite::default();
+    let mut seen_meta = false;
 
     for (index, line) in content.lines().enumerate() {
         // Count physical lines before skipping blanks, including CRLF input.
@@ -270,10 +279,14 @@ fn load_export_jsonl_content(content: &str) -> Result<(tokmd_types::ExportData, 
                         line: index + 1,
                         section: "metadata arguments",
                     })?;
+                meta.original_paths = !seen_meta && rows.is_empty() && original_paths(&parsed);
                 meta.module_roots = parsed.module_roots.clone();
                 meta.module_depth = parsed.module_depth;
                 meta.children = parsed.children;
+            } else {
+                meta.original_paths = false;
             }
+            seen_meta = true;
             continue;
         }
 
@@ -299,6 +312,7 @@ fn load_export_json_content(content: &str) -> Result<(tokmd_types::ExportData, E
     // Try ExportReceipt wrapper first
     if let Ok(receipt) = serde_json::from_str::<tokmd_types::ExportReceipt>(content) {
         let meta = ExportMetaLite {
+            original_paths: original_paths(&receipt.args),
             schema_version: Some(receipt.schema_version),
             generated_at_ms: Some(receipt.generated_at_ms),
             module_roots: receipt.args.module_roots.clone(),
