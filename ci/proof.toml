@@ -1966,6 +1966,8 @@ paths = [
   "scripts/release-consumer-smoke-browser.spec.mjs",
   "scripts/release_consumer_smoke_aggregate.py",
   "scripts/release_consumer_smoke_aggregate_test.py",
+  "scripts/release_finalization.py",
+  "scripts/release_finalization_test.py",
 ]
 proof = [
   "actionlint .github/workflows/release.yml .github/workflows/recover-stable-crates.yml",
@@ -1973,6 +1975,7 @@ proof = [
   "actionlint .github/workflows/release-consumer-smoke.yml",
   "node --check scripts/release-consumer-smoke-browser.spec.mjs",
   "python3 -m unittest scripts/release_consumer_smoke_aggregate_test.py",
+  "python3 -m unittest scripts/release_finalization_test.py",
   "cargo xtask ci-lane-whitelist --strict",
   "cargo xtask proof-policy --check",
 ]

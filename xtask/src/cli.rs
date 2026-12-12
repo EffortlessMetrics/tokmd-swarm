@@ -1723,6 +1723,10 @@ pub enum ProofExecutorMode {
 
 #[derive(Args, Debug, Clone, Default)]
 pub struct PublishArgs {
+    /// Validate a complete stable release receipt on stdin against this checkout, without publishing.
+    #[arg(long, exclusive = true)]
+    pub verify_release_receipt: bool,
+
     /// Show publish plan without executing anything (no crates.io interaction)
     #[arg(long)]
     pub plan: bool,

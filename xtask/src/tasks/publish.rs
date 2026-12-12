@@ -359,6 +359,17 @@ pub fn run(args: PublishArgs) -> Result<()> {
     // Resolve the publish plan (workspace-scoped, validated)
     let plan = resolve_publish_plan(&metadata, &args)?;
 
+    if args.verify_release_receipt {
+        let bootstrap = validate_bootstrap_crates(
+            &plan.publish_order,
+            Some(&["tokmd-types".to_owned(), "tokmd-envelope".to_owned()]),
+        )?;
+        let identity = build_publish_identity(&metadata, &plan, &args, &bootstrap)?;
+        let receipt: PublishReceipt = serde_json::from_reader(io::stdin().lock())
+            .context("read stable publication receipt from stdin")?;
+        return verify_release_receipt(&receipt, &plan, &identity, &bootstrap);
+    }
+
     // Registry inventory is intentionally read-only and writes its receipt even
     // when the registry is incomplete. It must not run publish preflight or
     // mutate crates.io.
@@ -934,6 +945,29 @@ fn recover_publish_receipt(
         })?;
     }
     Ok(chosen.1)
+}
+
+// The finalizer has no recovery or registry privileges. Recompute the
+// publisher's exact identity, then require a terminal, consistent checkpoint.
+fn verify_release_receipt(
+    receipt: &PublishReceipt,
+    plan: &PublishPlan,
+    identity: &PublishIdentity,
+    bootstrap: &BTreeSet<String>,
+) -> Result<()> {
+    validate_recovery_candidate(receipt, plan, identity)?;
+    if receipt.generation == 0
+        || receipt.state != PublishRunState::Complete
+        || receipt.crates.is_empty()
+        || receipt.crates.iter().any(|entry| {
+            entry.dependency_closure != Some(true)
+                || entry.reason.is_some()
+                || entry.bootstrap != (entry.attempts > 0 && bootstrap.contains(&entry.name))
+        })
+    {
+        bail!("stable publication receipt is incomplete or has inconsistent bootstrap evidence");
+    }
+    Ok(())
 }
 
 fn validate_recovery_candidate(
@@ -3830,6 +3864,58 @@ mod tests {
         let bytes = serde_json::to_vec_pretty(receipt)?;
         fs::write(path, &bytes)?;
         Ok(bytes)
+    }
+
+    #[test]
+    fn release_verifier_recomputes_identity_and_denies_impossible_terminal_state() -> Result<()> {
+        let plan = receipt_test_plan();
+        let identity = fixture_publish_identity(&plan);
+        let bootstrap = BTreeSet::new();
+        let mut receipt = new_publish_receipt(&plan);
+        receipt.state = PublishRunState::Complete;
+        receipt.generation = 1;
+        for entry in &mut receipt.crates {
+            entry.state = PublishReceiptState::AlreadyPresent;
+            entry.dependency_closure = Some(true);
+            entry.registry_visible = Some(true);
+        }
+        let check = |candidate: &PublishReceipt| {
+            verify_release_receipt(candidate, &plan, &identity, &bootstrap)
+        };
+        check(&receipt)?;
+        let mutations: [fn(&mut PublishReceipt); 6] = [
+            |r| r.identity.plan_digest.push('x'),
+            |r| r.identity.options_digest.push('x'),
+            |r| {
+                r.identity
+                    .manifest_digests
+                    .insert("changed".into(), "digest".into());
+            },
+            |r| r.publish_order.reverse(),
+            |r| r.generation = 0,
+            |r| r.state = PublishRunState::Incomplete,
+        ];
+        for change in mutations {
+            let mut candidate = receipt.clone();
+            change(&mut candidate);
+            if check(&candidate).is_ok() {
+                bail!("verifier accepted inconsistent release evidence");
+            }
+        }
+        for mutate in 0..4 {
+            let mut candidate = receipt.clone();
+            let first = candidate.crates.first_mut().context("empty fixture")?;
+            match mutate {
+                0 => first.bootstrap = true,
+                1 => first.state = PublishReceiptState::Published,
+                2 => first.reason = Some("stale reason".to_owned()),
+                _ => first.dependency_closure = None,
+            }
+            if check(&candidate).is_ok() {
+                bail!("verifier accepted impossible crate state");
+            }
+        }
+        Ok(())
     }
 
     #[test]
