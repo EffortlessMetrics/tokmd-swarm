@@ -174,7 +174,7 @@ pub fn create_module_report_from_rows(
         rows.push(other);
     }
 
-    let total_files = unique_parent_file_count_from_rows(file_rows);
+    let total_files = parent_paths.len();
 
     let total = Totals {
         code: total_code,
