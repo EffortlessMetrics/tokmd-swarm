@@ -335,6 +335,11 @@ paths = [
 ]
 packages = ["tokmd-core"]
 proof = [
+  "cargo clippy --locked -p tokmd-core --no-default-features --lib -- -D warnings",
+  "cargo check --locked -p tokmd-core --no-default-features --features analysis --lib",
+  "cargo test --locked -p tokmd-core --no-default-features --features archive-zip --doc",
+  "cargo test --locked -p tokmd-core --no-default-features --features archive-zip --test archive_zip_ffi_bytemode --verbose",
+  "cargo check --locked -p tokmd-core --no-default-features --features cockpit --lib",
   "cargo test -p tokmd-core lang_workflow --verbose",
   "cargo test -p tokmd-core module_workflow --verbose",
   "cargo test -p tokmd-core export_workflow --verbose",
@@ -1675,6 +1680,7 @@ paths = [
   "policy/ci-risk-packs.toml",
 ]
 proof = [
+  "cargo test --locked -p xtask --bin xtask tasks::ci_plan::tests::ffi_size_parsers_select_native_and_wasm_checks -- --exact",
   "cargo xtask proof-policy --check",
 ]
 reason = "PR Plan policy data: risk-pack routing and the LEM-aware advisory plan."

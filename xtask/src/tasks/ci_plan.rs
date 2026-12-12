@@ -1158,6 +1158,33 @@ mod tests {
     }
 
     #[test]
+    fn ffi_size_parsers_select_native_and_wasm_checks() -> Result<()> {
+        let workspace = workspace_root()?;
+        let whitelist: WhitelistFile =
+            parse_toml(&workspace.join("policy/ci-lane-whitelist.toml"), "lanes")?;
+        let packs: RiskPacksFile =
+            parse_toml(&workspace.join("policy/ci-risk-packs.toml"), "packs")?;
+        let changed = vec![
+            "crates/tokmd-core/src/ffi/parse.rs".to_owned(),
+            "crates/tokmd-core/src/ffi/settings_parse.rs".to_owned(),
+            "crates/tokmd-core/src/ffi/byte_mode.rs".to_owned(),
+        ];
+        let route = route_changed_files(&changed, &packs, &route_lane_index(&whitelist))?;
+        assert_eq!(route.matched_by_pack.get("core_receipts"), Some(&changed));
+        assert_eq!(route.matched_by_pack.get("wasm"), Some(&changed));
+        for file in route.changed_files {
+            for lane in ["tokmd_rust_result", "wasm_compile_test"] {
+                assert!(
+                    file.lanes.iter().any(|id| id == lane),
+                    "{} needs {lane}",
+                    file.path
+                );
+            }
+        }
+        Ok(())
+    }
+
+    #[test]
     fn ci_plan_detected_rename_preserves_both_routes_and_output_flags() -> Result<()> {
         let fixture = diff_fixture()?;
         let root = fixture.path();
