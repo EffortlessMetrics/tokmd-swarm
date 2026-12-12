@@ -39,6 +39,15 @@ fn check_leaf(path: &Path) -> Result<Option<FileId>> {
             path.display()
         ))
     );
+    // Opening the log or replacing a bundle marker can happen after other
+    // files have already been written. Check every file destination first.
+    ensure!(
+        !meta.is_dir(),
+        OutputAlias(format!(
+            "Output {} is a directory. Choose a file path",
+            path.display()
+        ))
+    );
     #[cfg(unix)]
     {
         use std::os::unix::fs::MetadataExt;

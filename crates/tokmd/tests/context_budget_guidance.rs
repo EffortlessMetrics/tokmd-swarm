@@ -552,3 +552,70 @@ fn explicit_bundle_artifact_survives_a_forced_write() -> Result<()> {
     }
     Ok(())
 }
+
+#[test]
+fn directory_in_place_of_output_or_log_preserves_previous_output() -> Result<()> {
+    let dir = tempdir()?;
+    let root = dir.path();
+    fs::create_dir(root.join("src"))?;
+    fs::write(root.join("src/sample.rs"), source(false))?;
+    fs::create_dir(root.join("timeout"))?;
+    let saved = root.join("saved.txt");
+    fs::write(&saved, "previous bundle\n")?;
+
+    // An invalid log may be an ancestor of the scan root. Its exclusion
+    // must not lead to replacing saved.txt before the append fails.
+    for (out, log) in [
+        ("saved.txt", "."),
+        (".", "saved.txt"),
+        ("saved.txt", "timeout"),
+    ] {
+        let result = Command::new(env!("CARGO_BIN_EXE_tokmd"))
+            .current_dir(root)
+            .timeout(Duration::from_secs(5))
+            .args([
+                "context", "src", "--mode", "bundle", "--force", "--output", out, "--log", log,
+            ])
+            .assert()
+            .code(1)
+            .stdout("");
+        assert_eq!(fs::read_to_string(&saved)?, "previous bundle\n");
+        result
+            .stderr(predicate::str::contains("is a directory"))
+            .stderr(predicate::str::contains("Hints:").not());
+    }
+    Ok(())
+}
+
+#[test]
+fn directory_in_place_of_bundle_artifact_preserves_its_siblings() -> Result<()> {
+    for blocked in ["bundle.txt", "receipt.json", "manifest.json"] {
+        let dir = tempdir()?;
+        let root = dir.path();
+        fs::write(root.join("sample.rs"), source(false))?;
+        let packet = root.join("packet");
+        fs::create_dir(&packet)?;
+        fs::create_dir(packet.join(blocked))?;
+        let siblings = ["bundle.txt", "receipt.json", "manifest.json"]
+            .into_iter()
+            .filter(|&name| name != blocked);
+        for name in siblings.clone() {
+            fs::write(packet.join(name), name)?;
+        }
+
+        let result = Command::new(env!("CARGO_BIN_EXE_tokmd"))
+            .current_dir(root)
+            .timeout(Duration::from_secs(5))
+            .args(["context", "--force", "--output-dir", "packet"])
+            .assert()
+            .code(1)
+            .stdout("");
+        for name in siblings {
+            assert_eq!(fs::read_to_string(packet.join(name))?, name);
+        }
+        result
+            .stderr(predicate::str::contains(blocked))
+            .stderr(predicate::str::contains("is a directory"));
+    }
+    Ok(())
+}
