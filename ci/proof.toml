@@ -987,6 +987,7 @@ coverage = true
 name = "git_subprocess_boundary"
 kind = "rust"
 paths = [
+  "crates/tokmd-git/src/added_lines.rs",
   "crates/tokmd-git/src/command.rs",
   "crates/tokmd-git/src/lib.rs",
   "crates/tokmd-git/src/refs.rs",
@@ -999,7 +1000,7 @@ paths = [
 ]
 packages = ["tokmd-git", "tokmd-scan", "tokmd"]
 proof = [
-  "cargo test -p tokmd-git git_cmd_removes --verbose",
+  "cargo test --locked -p tokmd-git --lib --verbose",
   "cargo test -p tokmd-git --test integration --verbose",
   "cargo test -p tokmd-scan git_cmd_removes --verbose",
   "cargo test -p tokmd git_cmd_removes --verbose",

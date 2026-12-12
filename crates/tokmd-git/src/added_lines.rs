@@ -2,14 +2,18 @@
 //! Git quotes unusual bytes in a patch even with `-z` or `core.quotePath=false`.
 
 use std::collections::{BTreeMap, BTreeSet};
+use std::io::{BufRead, BufReader, Read};
 use std::path::{Path, PathBuf};
+use std::process::Stdio;
 
 use anyhow::{Context, Result, ensure};
 
-use crate::git_cmd;
+use crate::{GitChild, git_cmd};
 
 pub(super) fn collect(root: &Path, range: &str) -> Result<BTreeMap<PathBuf, BTreeSet<usize>>> {
-    let output = git_cmd()
+    let mut process = git_cmd()
+        // The environment setting overrides even an explicit --unified=0.
+        .env_remove("GIT_DIFF_OPTS")
         .arg("-C")
         .arg(root)
         .args([
@@ -27,20 +31,59 @@ pub(super) fn collect(root: &Path, range: &str) -> Result<BTreeMap<PathBuf, BTre
             range,
             "--",
         ])
-        .output()
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
         .context("Failed to run git diff")?;
-    ensure!(
-        output.status.success(),
-        "git diff failed: {}",
-        String::from_utf8_lossy(&output.stderr).trim()
-    );
-    parse(&output.stdout)
+
+    std::thread::scope(|scope| {
+        let mut child = GitChild {
+            child: &mut process,
+            reaped: false,
+        };
+        let stdout = child
+            .child
+            .stdout
+            .take()
+            .context("missing git diff stdout")?;
+        let mut stderr = child
+            .child
+            .stderr
+            .take()
+            .context("missing git diff stderr")?;
+        // Drain stderr concurrently so a long diagnostic cannot block Git
+        // while we consume the patch. Retain only its first 8 KiB.
+        let diagnostic = std::thread::Builder::new().spawn_scoped(scope, move || {
+            let mut message = Vec::new();
+            stderr.by_ref().take(8192).read_to_end(&mut message)?;
+            std::io::copy(&mut stderr, &mut std::io::sink())?;
+            Ok::<_, std::io::Error>(message)
+        })?;
+        let result = read_patch(BufReader::new(stdout))?;
+        let status = child.wait()?;
+        let message = diagnostic
+            .join()
+            .map_err(|_| anyhow::anyhow!("git diagnostic reader failed"))??;
+        ensure!(
+            status.success(),
+            "git diff failed: {}",
+            String::from_utf8_lossy(&message).trim()
+        );
+        Ok(result)
+    })
 }
 
-fn parse(diff: &[u8]) -> Result<BTreeMap<PathBuf, BTreeSet<usize>>> {
+fn read_patch(mut reader: impl BufRead) -> Result<BTreeMap<PathBuf, BTreeSet<usize>>> {
     let mut result = BTreeMap::<PathBuf, BTreeSet<usize>>::new();
     let mut current = None;
-    for line in diff.split(|b| *b == b'\n') {
+    let mut buffer = Vec::new();
+    loop {
+        buffer.clear();
+        if reader.read_until(b'\n', &mut buffer)? == 0 {
+            break;
+        }
+        let line = buffer.strip_suffix(b"\n").unwrap_or(&buffer);
         if line.starts_with(b"diff --git ") {
             current = None;
         } else if let Some(header) = line.strip_prefix(b"+++ ") {
@@ -100,6 +143,11 @@ fn destination(header: &[u8]) -> Result<Option<PathBuf>> {
     }
     #[cfg(not(unix))]
     {
+        #[cfg(windows)]
+        ensure!(
+            !name.contains(&b'\\'),
+            "literal backslash in Git path cannot be represented on Windows"
+        );
         Ok(Some(PathBuf::from(std::str::from_utf8(name)?)))
     }
 }
@@ -145,6 +193,21 @@ mod tests {
     use super::*;
     use crate::GitRangeMode;
     use std::fs;
+
+    fn parse(patch: &[u8]) -> Result<BTreeMap<PathBuf, BTreeSet<usize>>> {
+        read_patch(patch)
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn windows_rejects_literal_backslashes_before_path_aliasing() -> Result<()> {
+        assert!(destination(br#""b/src\\lib.rs""#).is_err());
+        assert_eq!(
+            destination(b"b/src/lib.rs")?,
+            Some(PathBuf::from("src/lib.rs"))
+        );
+        Ok(())
+    }
 
     #[test]
     fn paths_are_lossless_and_hunks_accept_non_utf8_context() -> Result<()> {

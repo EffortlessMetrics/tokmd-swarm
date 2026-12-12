@@ -113,7 +113,7 @@ fn collect_history_from_child(
     max_commits: Option<usize>,
     max_commit_files: Option<usize>,
 ) -> Result<Vec<GitCommit>> {
-    let mut child = HistoryChild {
+    let mut child = GitChild {
         child,
         reaped: false,
     };
@@ -189,12 +189,12 @@ fn collect_history_from_child(
 }
 
 // Own the direct child until it is reaped, including stdout/read error paths.
-struct HistoryChild<'a> {
+struct GitChild<'a> {
     child: &'a mut Child,
     reaped: bool,
 }
 
-impl HistoryChild<'_> {
+impl GitChild<'_> {
     fn wait(&mut self) -> std::io::Result<ExitStatus> {
         let status = self.child.wait()?;
         self.reaped = true;
@@ -205,15 +205,15 @@ impl HistoryChild<'_> {
         if let Err(error) = self.child.kill() {
             // A natural exit can race cancellation, notably on Windows.
             if self.child.try_wait()?.is_none() {
-                return Err(error).context("Failed to terminate git log");
+                return Err(error).context("Failed to terminate git child");
             }
         }
-        self.wait().context("Failed to reap git log")?;
+        self.wait().context("Failed to reap git child")?;
         Ok(())
     }
 }
 
-impl Drop for HistoryChild<'_> {
+impl Drop for GitChild<'_> {
     fn drop(&mut self) {
         if !self.reaped {
             // Best effort on an error path; preserve the original read error.
