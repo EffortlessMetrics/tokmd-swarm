@@ -194,10 +194,14 @@ fn write_bundle_output<W: Write>(
 /// Model receipts normalize away a Unix leading slash. Recover the physical
 /// path from an explicitly absolute scan root, without probing existence or
 /// changing the advertised path. Relative invocations retain their usual path.
-fn bundle_source_path(selected_path: &str, input_paths: &[PathBuf]) -> PathBuf {
+pub(super) fn bundle_source_path<'a>(
+    selected_path: &'a str,
+    input_paths: &[PathBuf],
+) -> std::borrow::Cow<'a, Path> {
+    use std::borrow::Cow;
     let path = Path::new(selected_path);
     if path.is_absolute() {
-        return path.to_path_buf();
+        return Cow::Borrowed(path);
     }
     input_paths
         .iter()
@@ -214,7 +218,7 @@ fn bundle_source_path(selected_path: &str, input_paths: &[PathBuf]) -> PathBuf {
             })
         })
         .max_by_key(|(root, _)| root.components().count())
-        .map_or_else(|| path.to_path_buf(), |(_, resolved)| resolved)
+        .map_or_else(|| Cow::Borrowed(path), |(_, resolved)| Cow::Owned(resolved))
 }
 
 /// Invalidate a previous completion marker before rewriting any payload.
