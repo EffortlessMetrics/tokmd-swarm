@@ -322,11 +322,18 @@ pub(crate) fn boundary(op: &str, path: &Path) -> io::Result<()> {
         let parent = path
             .parent()
             .ok_or_else(|| io::Error::other("missing destination"))?;
-        if parent.join(MANIFEST).exists() {
+        if op == "install" && path == parent.join(MANIFEST) {
             let result = tests::verify_visible(parent);
             assert!(
                 result.is_ok(),
                 "mixed visible generation after {op}: {result:?}"
+            );
+        } else {
+            let public = fs::symlink_metadata(parent.join(MANIFEST));
+            assert!(
+                matches!(public, Err(ref error) if error.kind() == io::ErrorKind::NotFound),
+                "public manifest visible or inaccessible during {op} of {}: {public:?}",
+                path.display()
             );
         }
     }
@@ -384,6 +391,22 @@ mod tests {
                 "digest mismatch"
             );
         }
+        Ok(())
+    }
+
+    #[test]
+    fn file_destination_reports_the_path_without_replacing_it() -> Result<()> {
+        let root = tempfile::tempdir()?;
+        let dest = root.path().join("my-bundle");
+        fs::write(&dest, "retained")?;
+        let error = Generation::begin(&dest, true)
+            .err()
+            .context("accepted a file destination")?;
+        ensure!(
+            error.to_string() == format!("Failed to create bundle directory: {}", dest.display()),
+            "missing destination context: {error:#}"
+        );
+        ensure!(fs::read(&dest)? == b"retained");
         Ok(())
     }
 
