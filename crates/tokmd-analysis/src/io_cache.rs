@@ -20,8 +20,8 @@
 //!
 //! ## Scope of caching
 //!
-//! Only the byte-returning read modes ([`IoReadMode::Head`] and
-//! [`IoReadMode::HeadTail`]) are cached, because those are the modes that fire
+//! The cache covers [`crate::io_trace::IoReadMode::Head`] and
+//! [`crate::io_trace::IoReadMode::HeadTail`]. Both read modes fire
 //! under the measured `health`/`security` presets and both return `Vec<u8>`.
 //! `read_lines` and `read_text_capped` are intentionally not cached in this
 //! prototype (the health preset never exercises them, and `read_text_capped`
@@ -306,6 +306,24 @@ mod tests {
         assert_eq!(report.lookups, 1);
         assert_eq!(report.hits, 0);
         assert_eq!(report.entries, 0);
+    }
+
+    #[test]
+    fn reader_can_nest_a_scope_before_the_outer_miss_is_stored() -> Result<()> {
+        let path = Path::new("nested.rs");
+        let read = |value: u8| get_or_read_bytes(IoReadMode::Head, 1, path, || Ok(vec![value]));
+        let (result, outer) = scope(|| -> Result<_> {
+            let bytes = get_or_read_bytes(IoReadMode::Head, 1, path, || {
+                let (nested, inner) = scope(|| read(1));
+                assert_eq!(nested?, [1]);
+                assert_eq!((inner.entries, inner.hits), (1, 0));
+                Ok(vec![2])
+            })?;
+            Ok((bytes, read(3)?))
+        });
+        assert_eq!(result?, (vec![2], vec![2]));
+        assert_eq!((outer.entries, outer.hits, outer.misses), (1, 1, 1));
+        Ok(())
     }
 
     #[test]
