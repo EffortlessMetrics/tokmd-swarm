@@ -1060,7 +1060,7 @@
       "description": "Complexity-to-size heuristic debt ratio.",
       "required": ["ratio", "complexity_points", "code_kloc", "level"],
       "properties": {
-        "ratio": { "type": "number", "description": "Complexity points per KLOC." },
+        "ratio": { "type": "number", "description": "Complexity points per thousand analyzed physical lines, including comments and blanks. Historical ratios without analyzed_lines use thousands of exported parent code lines." },
         "complexity_points": { "type": "integer", "description": "Aggregate complexity points used in ratio." },
         "analyzed_lines": { "type": "integer", "minimum": 1, "description": "Exact physical lines in the measured prefix. Absent on historical whole-export ratios." },
         "code_kloc": { "type": "number", "description": "Thousands of lines used as the denominator by the producing estimator." },

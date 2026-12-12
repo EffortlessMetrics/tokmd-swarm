@@ -35,7 +35,8 @@ pub(super) fn average_parent_loc(export: &ExportData) -> Option<f64> {
 
 /// Compute a complexity-to-size heuristic debt ratio.
 ///
-/// Ratio = (sum cyclomatic + cognitive complexity points) / KLOC
+/// Divide cyclomatic and cognitive complexity points by thousands of physical
+/// lines from the same measured prefixes, before truncating the display list.
 pub(super) fn compute_technical_debt_ratio(
     analyzed_lines: usize,
     file_complexities: &[FileComplexity],

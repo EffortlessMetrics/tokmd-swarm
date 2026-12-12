@@ -7,7 +7,9 @@ use serde::{Deserialize, Serialize};
 /// Complexity-to-size ratio heuristic for technical debt estimation.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct TechnicalDebtRatio {
-    /// Complexity points per KLOC (higher means denser debt).
+    /// Complexity points per thousand analyzed physical lines, including comments
+    /// and blanks. Historical ratios without `analyzed_lines` use thousands of
+    /// exported parent code lines. Higher values indicate denser debt.
     pub ratio: f64,
     /// Aggregate complexity points used in the ratio.
     pub complexity_points: usize,

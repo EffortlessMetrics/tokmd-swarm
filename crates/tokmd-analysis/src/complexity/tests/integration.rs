@@ -866,3 +866,51 @@ fn debt_is_invariant_to_unmeasured_lines() -> anyhow::Result<()> {
     }
     Ok(())
 }
+
+#[test]
+fn debt_follows_physical_input_across_renames_and_limits() -> anyhow::Result<()> {
+    let function = "fn run() {}\n";
+    let source = format!("{function}// explanation\n\n");
+    let (dir, _) = write_temp_files(&[("old.rs", &source)]);
+    for name in ["old.rs", "new.rs"] {
+        if name == "new.rs" {
+            fs::rename(dir.path().join("old.rs"), dir.path().join(name))?;
+        }
+        let row = FileRow {
+            lines: 3,
+            comments: 1,
+            blanks: 1,
+            bytes: source.len(),
+            ..make_row(name, ".", "Rust", 1)
+        };
+        let export = make_export(vec![row]);
+        for (bytes, lines, status, ratio) in [
+            (source.len(), 3, ComplexityCoverageStatus::Complete, 333.33),
+            (function.len(), 1, ComplexityCoverageStatus::Partial, 1000.0),
+        ] {
+            let limits = AnalysisLimits {
+                max_file_bytes: Some(bytes as u64),
+                ..default_limits()
+            };
+            let report = build_complexity_report(
+                dir.path(),
+                &[PathBuf::from(name)],
+                &export,
+                &limits,
+                false,
+            )?;
+            let coverage = report
+                .coverage
+                .ok_or_else(|| anyhow::anyhow!("missing coverage"))?;
+            let debt = report
+                .technical_debt
+                .ok_or_else(|| anyhow::anyhow!("missing debt"))?;
+            assert_eq!(coverage.status, status);
+            assert_eq!(coverage.analyzed_lines, lines);
+            assert_eq!(debt.analyzed_lines, Some(lines));
+            assert_eq!(debt.complexity_points, 1);
+            assert_eq!(debt.ratio, ratio);
+        }
+    }
+    Ok(())
+}

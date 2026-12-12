@@ -24,6 +24,14 @@ pub(super) fn render_complexity_report(out: &mut String, cx: &ComplexityReport) 
             coverage.outcomes.len(),
             coverage.analyzed_lines
         );
+        if coverage.status == ComplexityCoverageStatus::Partial
+            && cx
+                .technical_debt
+                .as_ref()
+                .is_some_and(|debt| debt.analyzed_lines.is_some())
+        {
+            out.push_str("Debt covers only the measured input. A lower ratio can reflect missing source.\n\n");
+        }
         if coverage.status == ComplexityCoverageStatus::Unavailable {
             return;
         }
@@ -98,6 +106,7 @@ mod tests {
         let mut output = String::new();
         render_complexity_report(&mut output, &serde_json::from_value(receipt.clone())?);
         assert!(!output.contains(label));
+        assert!(!output.contains("Debt covers only"));
         *receipt
             .get_mut("technical_debt")
             .ok_or("missing fixture debt")? = serde_json::json!({
@@ -106,6 +115,7 @@ mod tests {
         output.clear();
         render_complexity_report(&mut output, &serde_json::from_value(receipt)?);
         assert!(output.contains("|Debt points per thousand analyzed lines|120|"));
+        assert!(output.contains("Debt covers only the measured input."));
         Ok(())
     }
 }
