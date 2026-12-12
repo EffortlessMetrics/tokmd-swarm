@@ -1,7 +1,7 @@
 {
   "$schema": "http://json-schema.org/draft-07/schema#",
   "title": "Tokmd Receipt",
-  "description": "Output schema for tokmd (language, module, export, and analysis reports). Schema version 9.",
+  "description": "Output schemas for tokmd receipts. Each receipt family defines its own version.",
   "oneOf": [
     { "$ref": "#/definitions/LangReceipt" },
     { "$ref": "#/definitions/ModuleReceipt" },
@@ -1005,10 +1005,10 @@
       "type": "object",
       "required": ["status", "eligible_files", "analyzed_files", "analyzed_lines", "outcomes"],
       "properties": {
-        "status": { "enum": ["complete", "partial", "unavailable"] },
-        "eligible_files": { "type": "integer", "minimum": 0 },
-        "analyzed_files": { "type": "integer", "minimum": 0 },
-        "analyzed_lines": { "type": "integer", "minimum": 0 },
+        "status": { "enum": ["complete", "partial", "unavailable"], "description": "Unavailable if no eligible file was measured. Complete if all eligible files were measured in full. Partial otherwise." },
+        "eligible_files": { "type": "integer", "minimum": 0, "description": "Parent paths in supported languages, including failed and skipped reads." },
+        "analyzed_files": { "type": "integer", "minimum": 0, "description": "Measured eligible files, including empty files and clipped prefixes." },
+        "analyzed_lines": { "type": "integer", "minimum": 0, "description": "Physical lines passed to the heuristic, including any final partial line." },
         "outcomes": {
           "type": "array",
           "items": {
