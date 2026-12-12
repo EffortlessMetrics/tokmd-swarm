@@ -108,6 +108,29 @@ mod tests {
     }
 
     #[test]
+    fn read_head_accepts_a_large_limit_for_a_small_file() -> Result<()> {
+        let dir = tempfile::tempdir()?;
+        let path = dir.path().join("tiny");
+        std::fs::write(&path, b"tiny")?;
+        assert_eq!(read_head(&path, usize::MAX)?, b"tiny");
+        assert_eq!(read_head_tail(&path, usize::MAX)?, b"tiny");
+        assert_eq!(read_text_capped(&path, usize::MAX)?, "tiny");
+        Ok(())
+    }
+
+    #[test]
+    fn read_head_can_grow_to_the_requested_limit() -> Result<()> {
+        let dir = tempfile::tempdir()?;
+        let path = dir.path().join("large");
+        let bytes = vec![b'x'; 32 * 1024];
+        std::fs::write(&path, &bytes)?;
+        let limit = bytes.len() - 1;
+        assert_eq!(read_head(&path, limit)?, bytes[..limit]);
+        assert_eq!(read_head(&path, 0)?, b"");
+        Ok(())
+    }
+
+    #[test]
     fn read_head_limit() {
         let tmp = tempfile::tempdir().unwrap();
         let path = tmp.path().join("limit");
