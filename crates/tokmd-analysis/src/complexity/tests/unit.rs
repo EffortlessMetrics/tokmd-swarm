@@ -710,3 +710,46 @@ fn rust_branch_after_const_generic_return_type() {
         "fn branch(x: bool) -> Size<{ 1 + 1 }> {\n    if x { return Size; }\n    Size\n}",
     );
 }
+
+#[test]
+fn array_length_operators_do_not_hide_later_functions() {
+    for first in [
+        "fn first(_: [u8; 1 << 2]) {}",
+        "fn first() -> [u8; 1 << 3] { [0; 8] }",
+        "fn first<T: Fn() -> [u8; 1 << 3]>() -> Size<{ 2 << 1 }> { Size }",
+    ] {
+        let text = format!("{first}\nfn second() {{}}");
+        assert_eq!(count_functions("Rust", &text), (2, 1), "{first}");
+        let details = extract_function_details("Rust", &text);
+        assert_eq!(
+            details.iter().map(|f| f.name.as_str()).collect::<Vec<_>>(),
+            ["first", "second"]
+        );
+    }
+}
+
+#[test]
+fn rust_identifiers_keep_their_spelling_in_details() {
+    let text =
+        "pub(crate)fn first() {}\nfn\tcafé() {}\npub(in crate::m) fn r#match(a: i32, b: i32) {}";
+    let functions = extract_function_details("Rust", text);
+    assert_eq!(
+        functions
+            .iter()
+            .map(|f| (f.name.as_str(), f.param_count))
+            .collect::<Vec<_>>(),
+        [("first", Some(0)), ("café", Some(0)), ("r#match", Some(2))]
+    );
+}
+
+#[test]
+fn rust_match_decisions_agree_in_file_and_detail_scores() {
+    let text = "fn branch(x: bool) { match x { true => (), false => () } }";
+    let functions = extract_function_details("Rust", text);
+    let summary = crate::content::complexity::estimate_cyclomatic_complexity(text, "rust");
+    assert_eq!(summary.total_cc, 4);
+    assert_eq!(
+        functions.iter().map(|f| f.cyclomatic).sum::<usize>(),
+        summary.total_cc
+    );
+}
