@@ -111,6 +111,14 @@ fn comparison_path(path: &Path, fold_case: bool) -> Result<Cow<'_, Path>> {
 // Appending the log creates only its file. The bundle writer runs first and
 // creates its directory and ancestors, but never a separate log directory.
 fn check_log_parent(log: &Path, bundle_dir: Option<&Path>) -> Result<()> {
+    // Path::parent strips a trailing separator or "/.". The writer opens the
+    // original spelling, which must end at the literal file name.
+    let spelling = log.as_os_str().as_encoded_bytes();
+    ensure!(
+        log.file_name()
+            .is_some_and(|leaf| spelling.ends_with(leaf.as_encoded_bytes())),
+        DestinationError(format!("Log path {} must name a file", log.display()))
+    );
     let Some(parent) = log.parent().filter(|p| !p.as_os_str().is_empty()) else {
         return Ok(());
     };
@@ -123,16 +131,12 @@ fn check_log_parent(log: &Path, bundle_dir: Option<&Path>) -> Result<()> {
             ))
         ),
         Err(err) => {
+            // Require exact ancestry. Windows may have case-sensitive directories.
             if err.kind() == std::io::ErrorKind::NotFound
                 && let Some(dir) = bundle_dir
+                && destination_path(dir)?.starts_with(destination_path(parent)?)
             {
-                let bundle = destination_path(dir)?;
-                let parent = destination_path(parent)?;
-                if comparison_path(&bundle, cfg!(windows))?
-                    .starts_with(comparison_path(&parent, cfg!(windows))?)
-                {
-                    return Ok(());
-                }
+                return Ok(());
             }
             return Err(err).with_context(|| {
                 DestinationError(format!(
