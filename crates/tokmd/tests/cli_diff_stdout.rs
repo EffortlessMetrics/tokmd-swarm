@@ -107,6 +107,9 @@ impl Fixture {
             .env("TOKMD_CONFIG", self.0.path().join("tokmd.toml"))
             .env("XDG_CONFIG_HOME", self.0.path())
             .env("APPDATA", self.0.path())
+            .env("NO_COLOR", "1")
+            .env_remove("CLICOLOR_FORCE")
+            .env_remove("FORCE_COLOR")
             .env_remove("TOKMD_PROFILE")
             .env_remove("TOKMD_PROGRESS_EVENTS")
             .env_remove("RUST_BACKTRACE")
@@ -248,4 +251,31 @@ fn compact_markdown_closed_pipe_returns_error_and_retries() -> Result<()> {
 #[test]
 fn json_closed_pipe_returns_error_and_retries() -> Result<()> {
     journey(&["--format", "json"], None)
+}
+
+#[test]
+fn compact_color_choice_preserves_literal_ansi_or_no_color() -> Result<()> {
+    // The fixture sets NO_COLOR. Auto honors it, explicit always overrides it.
+    journey(&["--compact", "--color", "auto"], Some(COMPACT))?;
+    const ANSI: &str = "\
+## Diff: old.json → new.json
+
+### Summary
+
+|Metric|Value|
+|---|---:|
+|From LOC|10|
+|To LOC|12|
+|Delta LOC|\x1b[32m+2\x1b[0m|
+|LOC Change|\x1b[32m+20.0%\x1b[0m|
+|Delta Lines|\x1b[32m+2\x1b[0m|
+|Delta Files|\x1b[33m0\x1b[0m|
+|Delta Bytes|\x1b[32m+20\x1b[0m|
+|Delta Tokens|\x1b[32m+4\x1b[0m|
+|Languages changed|1|
+|Languages added|0|
+|Languages removed|0|
+|Languages modified|1|
+";
+    journey(&["--compact", "--color", "always"], Some(ANSI))
 }

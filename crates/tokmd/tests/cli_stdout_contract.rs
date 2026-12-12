@@ -8,7 +8,7 @@ use anyhow::{Context, Result, ensure};
 use serde_json::Value;
 use tempfile::TempDir;
 
-#[cfg(all(feature = "analysis", feature = "git"))]
+#[cfg(feature = "git")]
 mod common;
 
 struct Fixture(TempDir);
@@ -53,6 +53,27 @@ impl Fixture {
             let full = fs::OpenOptions::new().write(true).open("/dev/full")?;
             check_error(args, self.command(args).stdout(full).output()?)?;
         }
+        Ok(())
+    }
+
+    #[cfg(target_os = "linux")]
+    fn reject_after_prefix(&self, args: &[&str], expected: &[u8]) -> Result<()> {
+        use std::io::Read;
+        use std::process::Stdio;
+        let mut child = self
+            .command(args)
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()?;
+        let mut prefix = vec![0; expected.len()];
+        let read = child
+            .stdout
+            .take()
+            .context("child pipe")?
+            .read_exact(&mut prefix);
+        check_error(args, child.wait_with_output()?)?;
+        read?;
+        assert_eq!(prefix, expected);
         Ok(())
     }
 
@@ -295,12 +316,41 @@ fn closed_diagnostics_do_not_interrupt_file_bundles_or_their_logs() -> Result<()
     Ok(())
 }
 
+#[test]
+fn bundle_input_failure_after_header_keeps_the_source_diagnostic() -> Result<()> {
+    let f = Fixture::new()?;
+    let path = f.0.path().join("sample.rs");
+    let args = [
+        "context",
+        "--mode",
+        "bundle",
+        "--compress",
+        "--log",
+        "log.jsonl",
+        "sample.rs",
+    ];
+    // Compression reads UTF-8 lines after the renderer writes the header.
+    fs::write(&path, b"fn main() {} // \xff\n")?;
+    let out = f.command(&args).output()?;
+    assert_eq!(out.status.code(), Some(1));
+    assert_eq!(out.stdout, b"// === sample.rs ===\n");
+    let err = String::from_utf8(out.stderr)?;
+    assert!(
+        err.contains("Failed to read file: sample.rs") && !err.contains("stdout"),
+        "{err}"
+    );
+    assert!(!f.0.path().join("log.jsonl").exists());
+    fs::write(path, "fn main() {}\n")?;
+    assert_eq!(
+        f.writable(&args, 0)?,
+        "// === sample.rs ===\nfn main() {}\n\n"
+    );
+    Ok(())
+}
+
 #[cfg(target_os = "linux")]
 #[test]
 fn bundle_consumer_closing_after_a_prefix_returns_io_error() -> Result<()> {
-    use std::io::Read;
-    use std::process::Stdio;
-
     let f = Fixture::new()?;
     // Exceed Linux's default pipe capacity so the producer cannot finish first.
     let source = format!("//{}\nfn main() {{}}\n", "x".repeat(2 * 1024 * 1024));
@@ -313,22 +363,17 @@ fn bundle_consumer_closing_after_a_prefix_returns_io_error() -> Result<()> {
         "unlimited",
         "--max-output-bytes",
         "0",
+        "--log",
+        "log.jsonl",
         "long.rs",
     ];
-    let mut child = f
-        .command(&args)
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .spawn()?;
-    let mut reader = child.stdout.take().context("bundle pipe")?;
-    let mut prefix = [0; 16];
-    let result = reader.read_exact(&mut prefix);
-    drop(reader);
-    check_error(&args, child.wait_with_output()?)?;
-    result?;
+    f.reject_after_prefix(&args, b"// === long.rs ===\n")?;
+    let log = f.0.path().join("log.jsonl");
+    assert!(!log.exists());
     let expected = format!("// === long.rs ===\n{source}\n");
-    assert!(expected.as_bytes().starts_with(&prefix));
     assert_eq!(f.writable(&args, 0)?, expected);
+    let record: Value = serde_json::from_slice(&fs::read(log)?)?;
+    assert_eq!(record["total_bytes"], expected.len());
     Ok(())
 }
 
@@ -356,6 +401,26 @@ fn text_gate_transport_precedes_pass_and_fail_verdicts() -> Result<()> {
     assert_eq!(
         f.writable(&args, 1)?,
         "Gate FAILED: 1 error(s), 0 warning(s)\n\nPolicy Rules:\n  [FAIL] cap (error)\n        Expected: /metric <= 1\n        Actual: 3\n\n"
+    );
+    Ok(())
+}
+
+#[cfg(all(target_os = "linux", feature = "analysis"))]
+#[test]
+fn text_gate_consumer_closing_after_a_prefix_preempts_success() -> Result<()> {
+    let f = Fixture::new()?;
+    let args = ["gate", "receipt.json", "--policy", "policy.toml"];
+    fs::write(f.0.path().join("receipt.json"), r#"{"metric":3}"#)?;
+    // Keep a final report line in flight when the consumer closes.
+    let name = "x".repeat(2 * 1024 * 1024);
+    fs::write(
+        f.0.path().join("policy.toml"),
+        format!("[[rules]]\nname = \"{name}\"\npointer = \"/metric\"\nop = \"lte\"\nvalue = 3\n"),
+    )?;
+    f.reject_after_prefix(&args, b"Gate PASSED (1 rules evaluated)\n")?;
+    assert_eq!(
+        f.writable(&args, 0)?,
+        format!("Gate PASSED (1 rules evaluated)\n\nPolicy Rules:\n  [PASS] {name} (error)\n\n")
     );
     Ok(())
 }
@@ -452,6 +517,8 @@ fn documented_stdout_contract_covers_clap_commands_and_formats() -> Result<()> {
 #[test]
 fn syntax_reports_output_failure_before_invalid_source() -> Result<()> {
     let fixture = Fixture::new()?;
+    let valid: Value = serde_json::from_str(&fixture.retry(&["syntax", "sample.rs"])?)?;
+    assert_eq!(valid["status"], "complete");
     let args = ["syntax", "missing.rs"];
     fixture.rejected(&args)?;
     let retry = fixture.command(&args).output()?;
@@ -460,5 +527,71 @@ fn syntax_reports_output_failure_before_invalid_source() -> Result<()> {
     assert_eq!(receipt["status"], "failed");
     assert!(retry.stdout.ends_with(b"}\n"));
     assert!(String::from_utf8(retry.stderr)?.contains("syntax receipts failed"));
+    Ok(())
+}
+
+#[test]
+fn failed_manifest_is_saved_before_transport_and_status_errors() -> Result<()> {
+    let f = Fixture::new()?;
+    let args = ["evidence-packet", "sample.rs"];
+    f.rejected(&args)?;
+    let path = f.0.path().join("sensors/tokmd/manifest.json");
+    let saved: Value = serde_json::from_slice(&fs::read(&path)?)?;
+    assert_eq!(saved["status"], "failed");
+    let retry = f.command(&args).output()?;
+    assert_eq!(retry.status.code(), Some(1));
+    assert!(String::from_utf8(retry.stderr)?.contains("evidence packet failed"));
+    assert!(retry.stdout.ends_with(b"}\n"));
+    assert_eq!(serde_json::from_slice::<Value>(&retry.stdout)?, saved);
+    Ok(())
+}
+
+#[cfg(feature = "analysis")]
+#[test]
+fn rendered_packets_retry_with_a_final_newline() -> Result<()> {
+    let bundle = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../fixtures/tokmd-packets/minimal"
+    );
+    let text = Fixture::new()?.retry(&[
+        "render",
+        "--from-packets",
+        bundle,
+        "--preset",
+        "bun-ub-handoff",
+    ])?;
+    assert!(text.starts_with("# Bun UB implementer handoff\n"));
+    assert!(text.contains("## Candidate Identity"));
+    Ok(())
+}
+
+#[cfg(feature = "git")]
+#[test]
+fn git_reports_preserve_artifacts_and_exact_framing() -> Result<()> {
+    let f = Fixture::new()?;
+    let root = f.0.path();
+    ensure!(common::init_git_repo(root));
+    ensure!(common::git_add_commit(root, "fixture"));
+    let artifacts = root.join("artifacts/tokmd");
+    let sensor_mode = ["cockpit", "--base", "HEAD", "--sensor-mode"];
+    f.rejected(&sensor_mode)?;
+    assert!(artifacts.join("report.json").is_file());
+    let retry = f.command(&sensor_mode).output()?;
+    ensure!(retry.status.success() && retry.stdout.ends_with(b"}"));
+    assert_eq!(
+        serde_json::from_slice::<Value>(&retry.stdout)?["mode"],
+        "cockpit"
+    );
+    let comment = f.retry(&["cockpit", "--base", "HEAD", "--format", "comment"])?;
+    assert!(comment.starts_with("## Glass Cockpit Summary\n"));
+    for (format, name) in [("md", "comment.md"), ("json", "report.json")] {
+        let args = ["sensor", "--base", "HEAD", "--format", format];
+        f.rejected(&args)?;
+        assert!(artifacts.join("extras/cockpit_receipt.json").is_file());
+        let retry = f.command(&args).output()?;
+        ensure!(retry.status.success(), "{retry:?}");
+        assert_eq!(retry.stdout.ends_with(b"\n"), format == "md");
+        assert_eq!(retry.stdout, fs::read(artifacts.join(name))?);
+    }
     Ok(())
 }
