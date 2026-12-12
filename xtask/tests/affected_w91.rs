@@ -785,6 +785,24 @@ fn affected_version_tool_changes_run_the_shared_discovery_and_consumer_tests() -
 }
 
 #[test]
+fn affected_review_scores_cover_both_feature_sets() -> Result<()> {
+    for path in [
+        "crates/tokmd-analysis/src/source_complexity.rs",
+        "crates/tokmd-analysis/src/source_complexity/boundary.rs",
+    ] {
+        require_proofs_once(
+            &[path],
+            "analysis_complexity",
+            &[
+                "cargo test --locked -p tokmd-analysis --no-default-features --lib source_complexity --verbose",
+                "cargo test --locked -p tokmd-analysis --all-features complexity --verbose",
+            ],
+        )?;
+    }
+    Ok(())
+}
+
+#[test]
 fn file_policy_walk_covers_release_inputs_and_only_skips_direct_bytecode() -> Result<()> {
     let fixture = tempfile::tempdir()?;
     let repo = fixture.path();
