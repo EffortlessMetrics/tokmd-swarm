@@ -28335,63 +28335,6 @@ line = 299
 column = 17
 
 [[allow]]
-id = "panic-1505"
-path = "crates/tokmd/tests/cockpit_cli_w71.rs"
-family = "unwrap"
-classification = "test_helper"
-owner = "tokmd"
-explanation = "test helper; preferred fix is fallible test utilities"
-expires = "2026-12-31"
-
-[allow.selector]
-kind = "method_call"
-container = "scaffold_git_repo"
-callee = "unwrap"
-receiver_fingerprint = "std :: fs :: create_dir_all (parent)"
-
-[allow.last_seen]
-line = 31
-column = 12
-
-[[allow]]
-id = "panic-1506"
-path = "crates/tokmd/tests/cockpit_cli_w71.rs"
-family = "unwrap"
-classification = "test_helper"
-owner = "tokmd"
-explanation = "test helper; preferred fix is fallible test utilities"
-expires = "2026-12-31"
-
-[allow.selector]
-kind = "method_call"
-container = "scaffold_git_repo"
-callee = "unwrap"
-receiver_fingerprint = "std :: fs :: write (& path , content)"
-
-[allow.last_seen]
-line = 33
-column = 8
-
-[[allow]]
-id = "panic-1507"
-path = "crates/tokmd/tests/cockpit_cli_w71.rs"
-family = "unwrap"
-classification = "test_helper"
-owner = "tokmd"
-explanation = "test helper; preferred fix is fallible test utilities"
-expires = "2026-12-31"
-
-[allow.selector]
-kind = "method_call"
-container = "scaffold_git_repo"
-callee = "unwrap"
-receiver_fingerprint = "tempdir ()"
-
-[allow.last_seen]
-line = 22
-column = 14
-
-[[allow]]
 id = "panic-1508"
 path = "crates/tokmd/tests/cockpit_cli_w71.rs"
 family = "expect"
@@ -28732,63 +28675,6 @@ receiver_fingerprint = "tokmd () . current_dir (dir) . args (& args) . output ()
 [allow.last_seen]
 line = 56
 column = 17
-
-[[allow]]
-id = "panic-1527"
-path = "crates/tokmd/tests/cockpit_cli_w75.rs"
-family = "unwrap"
-classification = "test_helper"
-owner = "tokmd"
-explanation = "test helper; preferred fix is fallible test utilities"
-expires = "2026-12-31"
-
-[allow.selector]
-kind = "method_call"
-container = "scaffold"
-callee = "unwrap"
-receiver_fingerprint = "std :: fs :: create_dir_all (parent)"
-
-[allow.last_seen]
-line = 28
-column = 12
-
-[[allow]]
-id = "panic-1528"
-path = "crates/tokmd/tests/cockpit_cli_w75.rs"
-family = "unwrap"
-classification = "test_helper"
-owner = "tokmd"
-explanation = "test helper; preferred fix is fallible test utilities"
-expires = "2026-12-31"
-
-[allow.selector]
-kind = "method_call"
-container = "scaffold"
-callee = "unwrap"
-receiver_fingerprint = "std :: fs :: write (& path , content)"
-
-[allow.last_seen]
-line = 30
-column = 8
-
-[[allow]]
-id = "panic-1529"
-path = "crates/tokmd/tests/cockpit_cli_w75.rs"
-family = "unwrap"
-classification = "test_helper"
-owner = "tokmd"
-explanation = "test helper; preferred fix is fallible test utilities"
-expires = "2026-12-31"
-
-[allow.selector]
-kind = "method_call"
-container = "scaffold"
-callee = "unwrap"
-receiver_fingerprint = "tempdir ()"
-
-[allow.last_seen]
-line = 19
-column = 14
 
 [[allow]]
 id = "panic-1531"
@@ -84366,63 +84252,6 @@ line = 459
 column = 9
 
 [[allow]]
-id = "panic-4459"
-path = "crates/tokmd/tests/sensor_cli_w71.rs"
-family = "unwrap"
-classification = "test_helper"
-owner = "tokmd"
-explanation = "test helper; preferred fix is fallible test utilities"
-expires = "2026-12-31"
-
-[allow.selector]
-kind = "method_call"
-container = "scaffold_git_repo"
-callee = "unwrap"
-receiver_fingerprint = "std :: fs :: create_dir_all (parent)"
-
-[allow.last_seen]
-line = 31
-column = 12
-
-[[allow]]
-id = "panic-4460"
-path = "crates/tokmd/tests/sensor_cli_w71.rs"
-family = "unwrap"
-classification = "test_helper"
-owner = "tokmd"
-explanation = "test helper; preferred fix is fallible test utilities"
-expires = "2026-12-31"
-
-[allow.selector]
-kind = "method_call"
-container = "scaffold_git_repo"
-callee = "unwrap"
-receiver_fingerprint = "std :: fs :: write (& path , content)"
-
-[allow.last_seen]
-line = 33
-column = 8
-
-[[allow]]
-id = "panic-4461"
-path = "crates/tokmd/tests/sensor_cli_w71.rs"
-family = "unwrap"
-classification = "test_helper"
-owner = "tokmd"
-explanation = "test helper; preferred fix is fallible test utilities"
-expires = "2026-12-31"
-
-[allow.selector]
-kind = "method_call"
-container = "scaffold_git_repo"
-callee = "unwrap"
-receiver_fingerprint = "tempdir ()"
-
-[allow.last_seen]
-line = 22
-column = 14
-
-[[allow]]
 id = "panic-4462"
 path = "crates/tokmd/tests/sensor_cli_w71.rs"
 family = "unwrap"
@@ -84535,44 +84364,6 @@ receiver_fingerprint = "tokmd () . current_dir (dir . path ()) . args ([\"sensor
 [allow.last_seen]
 line = 399
 column = 17
-
-[[allow]]
-id = "panic-4468"
-path = "crates/tokmd/tests/sensor_cli_w71.rs"
-family = "expect"
-classification = "test_helper"
-owner = "tokmd"
-explanation = "test helper; preferred fix is fallible test utilities"
-expires = "2026-12-31"
-
-[allow.selector]
-kind = "method_call"
-container = "run_sensor_json"
-callee = "expect"
-receiver_fingerprint = "String :: from_utf8 (output . stdout)"
-
-[allow.last_seen]
-line = 71
-column = 17
-
-[[allow]]
-id = "panic-4469"
-path = "crates/tokmd/tests/sensor_cli_w71.rs"
-family = "expect"
-classification = "test_helper"
-owner = "tokmd"
-explanation = "test helper; preferred fix is fallible test utilities"
-expires = "2026-12-31"
-
-[allow.selector]
-kind = "method_call"
-container = "run_sensor_json"
-callee = "expect"
-receiver_fingerprint = "serde_json :: from_str (& stdout)"
-
-[allow.last_seen]
-line = 72
-column = 9
 
 [[allow]]
 id = "panic-4470"
