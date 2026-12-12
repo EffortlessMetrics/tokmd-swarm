@@ -163,6 +163,21 @@ fn selected_texts(
     selection: Option<&AnalysisSelection>,
 ) -> BTreeSet<PathBuf> {
     let mut texts: BTreeSet<_> = direct.into_iter().collect();
+    if let Some(scan) = selection
+        && !references.is_empty()
+    {
+        // Only aliases which were selected can name a reference. Compare
+        // their actual directory and literal leaf, then deduplicate by target.
+        for (label, target) in scan.file_aliases() {
+            let path = root.join(label);
+            if let (Some(parent), Some(name)) = (path.parent(), path.file_name())
+                && let Ok(parent) = parent.canonicalize()
+                && references.remove(&parent.join(name))
+            {
+                references.insert(target.to_path_buf());
+            }
+        }
+    }
     // Avoid resolving unrelated source paths for a single custom license.
     let names: BTreeSet<_> = references
         .iter()

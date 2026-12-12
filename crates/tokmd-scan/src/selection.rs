@@ -19,9 +19,9 @@ pub struct AnalysisSelection {
     inputs: Vec<PathBuf>,
     sources: SourcePaths<'static>,
     files: Vec<PathBuf>,
-    // Only explicit file aliases can change a leaf name. Avoid a second
-    // path allocation for every ordinary file in a directory scan.
-    renamed: BTreeMap<PathBuf, PathBuf>,
+    // Keep only explicit file aliases. A directory scan needs no extra
+    // per-file allocation, even when its input is a directory symlink.
+    aliases: BTreeMap<PathBuf, PathBuf>,
 }
 
 impl AnalysisSelection {
@@ -40,7 +40,15 @@ impl AnalysisSelection {
     /// A renamed manifest or license keeps its original type. Display the
     /// caller's alias even when the selected file has another name.
     pub fn original_name<'a>(&'a self, path: &'a Path) -> &'a Path {
-        self.renamed.get(path).map_or(path, PathBuf::as_path)
+        self.aliases.get(path).map_or(path, PathBuf::as_path)
+    }
+
+    /// Includes selected spellings superseded by another root for the
+    /// same file, so a manifest can still refer to either name.
+    pub fn file_aliases(&self) -> impl Iterator<Item = (&Path, &Path)> {
+        self.aliases
+            .iter()
+            .map(|(label, source)| (label.as_path(), source.as_path()))
     }
 
     pub fn license_candidates(&self, files: &[PathBuf]) -> crate::walk::LicenseCandidates {
@@ -61,29 +69,38 @@ pub fn scan_for_analysis(
     } = super::scan_native(paths, args, outputs, max_files, super::Origin::Host)?;
     super::rebase_report_paths(&mut languages, &roots);
     super::ensure_source_encoding(&languages)?;
-    let mut renamed = BTreeMap::new();
+    let root = std::env::current_dir()?;
+    let aliases = roots
+        .iter()
+        .filter(|entry| {
+            root.join(entry.input()) != entry.canonical()
+                && files
+                    .binary_search_by(|file| file.as_path().cmp(entry.canonical()))
+                    .is_ok()
+        })
+        .map(|entry| (caller_path(entry.input()), entry.canonical().to_path_buf()))
+        .collect();
     for path in &mut files {
         let caller = super::roots::rebase_report_path(path, &roots);
-        // Preserve absolute roots, aliases and '..' components. Remove
-        // repeated separators and '.' just as the exported labels do.
-        let label: PathBuf = caller
-            .components()
-            .filter(|c| *c != Component::CurDir)
-            .collect();
-        let original = std::mem::replace(path, label);
-        if path.file_name() != original.file_name() {
-            renamed.insert(path.clone(), original);
-        }
+        *path = caller_path(&caller);
     }
     let sources = SourcePaths::from_selection(&languages, &files)?.into_owned();
     Ok(AnalysisScan {
         languages,
-        root: std::env::current_dir()?,
+        root,
         selection: AnalysisSelection {
             inputs: paths.to_vec(),
             sources,
             files,
-            renamed,
+            aliases,
         },
     })
+}
+
+// Preserve absolute roots, aliases and '..' components. Remove repeated
+// separators and '.' just as the exported labels do.
+fn caller_path(path: &Path) -> PathBuf {
+    path.components()
+        .filter(|c| *c != Component::CurDir)
+        .collect()
 }

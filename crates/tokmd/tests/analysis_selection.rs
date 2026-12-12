@@ -335,3 +335,57 @@ fn explicit_file_aliases_keep_the_same_manifest_and_license_text() -> Result<()>
     }
     Ok(())
 }
+
+#[cfg(all(unix, feature = "content", feature = "walk"))]
+#[test]
+fn declared_license_alias_must_be_selected_and_is_read_only_once() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let root = dir.path();
+    fs::create_dir(root.join("sub"))?;
+    fs::write(
+        root.join("Cargo.toml"),
+        "[package]\nlicense-file='stated.txt'\n",
+    )?;
+    fs::write(
+        root.join("sub/Cargo.toml"),
+        "[package]\nlicense-file='../real.txt'\n",
+    )?;
+    fs::write(
+        root.join("real.txt"),
+        "Permission is hereby granted, free of charge, to any person obtaining a copy",
+    )?;
+    std::os::unix::fs::symlink("real.txt", root.join("stated.txt"))?;
+    for (inputs, expected) in [
+        (vec!["Cargo.toml", "stated.txt"], Some("stated.txt")),
+        (vec!["Cargo.toml", "real.txt"], None),
+        (vec![".", "stated.txt", "real.txt"], Some("real.txt")),
+        (vec![".", "real.txt", "stated.txt"], Some("stated.txt")),
+    ] {
+        let output = Command::new(env!("CARGO_BIN_EXE_tokmd"))
+            .current_dir(root)
+            .args(["--no-progress", "--config", "none", "analyze"])
+            .args(&inputs)
+            .args(["--preset", "security", "--no-git", "--format", "json"])
+            .output()?;
+        ensure!(
+            output.status.success(),
+            "{}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        let receipt: AnalysisReceipt = serde_json::from_slice(&output.stdout)?;
+        if let Some(label) = expected {
+            let report = receipt.license.context("explicit license alias")?;
+            assert_eq!(report.findings.len(), 1, "{inputs:?}");
+            assert_eq!(report.findings.first().context("text")?.source_path, label);
+            assert_eq!(report.effective.as_deref(), Some("MIT"));
+            assert!(
+                !receipt.warnings.iter().any(|w| w.contains("license-file")),
+                "{inputs:?}"
+            );
+        } else {
+            assert!(receipt.license.is_none());
+            assert!(receipt.warnings.iter().any(|w| w.contains("license-file")));
+        }
+    }
+    Ok(())
+}
