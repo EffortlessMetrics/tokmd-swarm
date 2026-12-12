@@ -7,6 +7,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use anyhow::{Context, Result, bail};
 use blake3::Hasher;
+use tokmd_scan::exclude::DestinationError;
 use tokmd_types::{
     ArtifactEntry, ArtifactHash, CONTEXT_BUNDLE_SCHEMA_VERSION, CONTEXT_SCHEMA_VERSION,
     ContextBundleManifest, ContextExcludedPath, ContextFileRow, ContextReceipt, ToolInfo,
@@ -43,10 +44,10 @@ pub(crate) fn write_bundle_directory(
             .map(|mut entries| entries.next().is_none())
             .unwrap_or(false);
         if !is_empty && !force {
-            bail!(
+            bail!(DestinationError(format!(
                 "Bundle directory is not empty: {}. Use --force to overwrite.",
                 dir.display()
-            );
+            )));
         }
     } else {
         fs::create_dir_all(dir)
