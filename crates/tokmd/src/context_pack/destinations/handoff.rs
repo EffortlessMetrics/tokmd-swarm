@@ -3,7 +3,7 @@
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
-use anyhow::{Result, ensure};
+use anyhow::{Context, Result, ensure};
 use tokmd_scan::exclude::{DestinationError, output_exclusion};
 use tokmd_types::{ContextFileRow, HandoffExcludedPath};
 
@@ -83,13 +83,26 @@ fn selected_key(input: &Path, parents: &mut HashMap<PathBuf, PathBuf>) -> Result
         if let Some(resolved) = parents.get(parent) {
             return Ok(resolved.join(name));
         }
-        let key = bundle_key(input)?;
+        let key = source_key(input)?;
         if let Some(resolved) = key.parent() {
             parents.insert(parent.to_owned(), resolved.to_owned());
         }
         return Ok(key);
     }
-    bundle_key(input)
+    source_key(input)
+}
+
+// A selected source must still exist. Keep its I/O cause and the spelling the
+// reader uses instead of giving a write diagnostic for a dangling input.
+fn source_key(input: &Path) -> Result<PathBuf> {
+    let physical = input
+        .canonicalize()
+        .with_context(|| format!("Failed to open file: {}", input.display()))?;
+    if super::FOLD_NEW_NAMES {
+        Ok(super::comparison_path(&physical, true)?.into_owned())
+    } else {
+        Ok(physical)
+    }
 }
 
 /// Only the files actually produced can replace explicit inputs and links.
@@ -201,10 +214,16 @@ fn selected_keys_preserve_parent_and_leaf_aliases() -> Result<()> {
     symlink("absent", src.join("broken.rs"))?;
 
     let mut parents = HashMap::new();
-    for name in ["first.rs", "second.rs", "link.rs", "missing.rs"] {
+    for name in ["first.rs", "second.rs", "link.rs"] {
         let input = alias.join(name);
         assert_eq!(selected_key(&input, &mut parents)?, bundle_key(&input)?);
     }
-    assert!(selected_key(&alias.join("broken.rs"), &mut parents).is_err());
+    for name in ["broken.rs", "missing.rs"] {
+        let input = alias.join(name);
+        let error = selected_key(&input, &mut parents)
+            .err()
+            .context("expected a missing source")?;
+        crate::context_pack::required_reads::expect_io(&error, &input, true)?;
+    }
     Ok(())
 }

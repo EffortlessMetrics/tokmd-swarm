@@ -9,6 +9,7 @@ use serde_json::{Value, json};
 use tokmd_types::ArtifactEntry;
 
 use super::write_text_artifact;
+use crate::bundle_generation::{EVIDENCE_LINKS, HANDOFF_REQUIRED, PROOF_LINKS, REVIEW_LINKS};
 
 struct LinkReceipt {
     name: &'static str,
@@ -21,21 +22,21 @@ struct LinkReceipt {
 const REVIEW: LinkReceipt = LinkReceipt {
     name: "review-links",
     render: |links| review_links_json(links.review_packet_dir, links.review_packet_check),
-    file: "review-links.json",
+    file: REVIEW_LINKS,
     schema: "tokmd.handoff_review_links.v1",
     description: "Linked cockpit review packet artifacts",
 };
 const PROOF: LinkReceipt = LinkReceipt {
     name: "proof-links",
     render: |links| proof_links_json(links.affected, links.proof_plan, links.proof_route),
-    file: "proof-links.json",
+    file: PROOF_LINKS,
     schema: "tokmd.handoff_proof_links.v1",
     description: "Linked proof-route, affected-proof, and proof-plan artifacts",
 };
 const EVIDENCE: LinkReceipt = LinkReceipt {
     name: "evidence-packet-links",
     render: |links| evidence_packet_links_json(links.evidence_packet),
-    file: "evidence-packet-links.json",
+    file: EVIDENCE_LINKS,
     schema: "tokmd.handoff_evidence_packet_links.v1",
     description: "Linked tokmd evidence packet manifest",
 };
@@ -90,13 +91,7 @@ impl HandoffLinkInputs<'_> {
     }
 
     pub(in crate::commands::handoff) fn output_names(&self) -> Vec<&'static str> {
-        let mut names = vec![
-            "manifest.json",
-            "map.jsonl",
-            "intelligence.json",
-            "code.txt",
-            "work-order.md",
-        ];
+        let mut names = HANDOFF_REQUIRED.to_vec();
         names.extend(
             self.receipts()
                 .into_iter()

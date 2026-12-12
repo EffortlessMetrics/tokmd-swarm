@@ -18,31 +18,38 @@ const MANIFEST: &str = "manifest.json";
 pub(crate) const STAGE: &str = ".tokmd-bundle-stage";
 // Only these writer-owned names may be moved or removed.
 pub(crate) const CONTEXT_MEMBERS: [&str; 3] = ["bundle.txt", "receipt.json", MANIFEST];
-pub(crate) const HANDOFF_MEMBERS: [&str; 8] = [
+pub(crate) const HANDOFF_REQUIRED: [&str; 5] = [
     MANIFEST,
     "map.jsonl",
     "intelligence.json",
     "code.txt",
-    "review-links.json",
-    "proof-links.json",
-    "evidence-packet-links.json",
     "work-order.md",
 ];
+pub(crate) const REVIEW_LINKS: &str = "review-links.json";
+pub(crate) const PROOF_LINKS: &str = "proof-links.json";
+pub(crate) const EVIDENCE_LINKS: &str = "evidence-packet-links.json";
+const HANDOFF_OPTIONAL: [&str; 3] = [REVIEW_LINKS, PROOF_LINKS, EVIDENCE_LINKS];
 
 fn members() -> impl Iterator<Item = &'static str> {
     CONTEXT_MEMBERS
         .into_iter()
-        .chain(HANDOFF_MEMBERS.into_iter().filter(|name| *name != MANIFEST))
+        .chain(
+            HANDOFF_REQUIRED
+                .into_iter()
+                .filter(|name| *name != MANIFEST),
+        )
+        .chain(HANDOFF_OPTIONAL)
 }
 
 /// Keep the serialized index and the inventory being verified on one value.
 pub(crate) trait BundleManifest: serde::Serialize {
-    const MEMBERS: &'static [&'static str];
+    const REQUIRED: &'static [&'static str];
+    const OPTIONAL: &'static [&'static str] = &[];
     fn artifacts(&self) -> &[ArtifactEntry];
 }
 
 impl BundleManifest for ContextBundleManifest {
-    const MEMBERS: &'static [&'static str] = &CONTEXT_MEMBERS;
+    const REQUIRED: &'static [&'static str] = &CONTEXT_MEMBERS;
 
     fn artifacts(&self) -> &[ArtifactEntry] {
         &self.artifacts
@@ -50,7 +57,8 @@ impl BundleManifest for ContextBundleManifest {
 }
 
 impl BundleManifest for HandoffManifest {
-    const MEMBERS: &'static [&'static str] = &HANDOFF_MEMBERS;
+    const REQUIRED: &'static [&'static str] = &HANDOFF_REQUIRED;
+    const OPTIONAL: &'static [&'static str] = &HANDOFF_OPTIONAL;
 
     fn artifacts(&self) -> &[ArtifactEntry] {
         &self.artifacts
@@ -131,22 +139,20 @@ impl Generation {
             fs::read(self.stage.join(MANIFEST))? == manifest_json,
             "Staged manifest changed"
         );
-        let names = self.verified_members(manifest.artifacts(), M::MEMBERS)?;
+        let names = self.verified_members(manifest)?;
         switch::replace(self, &names)?;
         Ok(manifest_json.len())
     }
 
     /// Validate the complete inventory before touching the previous generation.
-    fn verified_members<'a>(
-        &self,
-        entries: &'a [ArtifactEntry],
-        members: &[&str],
-    ) -> Result<Vec<&'a str>> {
+    fn verified_members<'a, M: BundleManifest>(&self, manifest: &'a M) -> Result<Vec<&'a str>> {
+        let entries = manifest.artifacts();
         let mut names = Vec::with_capacity(entries.len());
         for entry in entries {
             let name = entry.path.as_str();
             ensure!(
-                members.contains(&name) && !names.contains(&name),
+                (M::REQUIRED.contains(&name) || M::OPTIONAL.contains(&name))
+                    && !names.contains(&name),
                 "Unexpected bundle member {name}"
             );
             names.push(name);
@@ -167,13 +173,8 @@ impl Generation {
                 );
             }
         }
-        for &name in members {
-            if !matches!(
-                name,
-                "review-links.json" | "proof-links.json" | "evidence-packet-links.json"
-            ) {
-                ensure!(names.contains(&name), "Missing bundle member {name}");
-            }
+        for &name in M::REQUIRED {
+            ensure!(names.contains(&name), "Missing bundle member {name}");
         }
         names.retain(|name| *name != MANIFEST);
         names.push(MANIFEST);
