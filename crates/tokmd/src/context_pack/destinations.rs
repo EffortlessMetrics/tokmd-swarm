@@ -29,7 +29,17 @@ fn destination_path(path: &Path) -> Result<PathBuf> {
     let absolute = std::path::absolute(path)?;
     for ancestor in absolute.ancestors() {
         match ancestor.canonicalize() {
-            Ok(parent) => return Ok(parent.join(absolute.strip_prefix(ancestor)?)),
+            Ok(parent) => {
+                let missing = absolute.strip_prefix(ancestor)?;
+                ensure!(
+                    !missing
+                        .components()
+                        .any(|part| part == std::path::Component::ParentDir),
+                    "Cannot resolve .. through a missing directory in {}. Use a direct output path",
+                    path.display()
+                );
+                return Ok(parent.join(missing));
+            }
             Err(err) if err.kind() == std::io::ErrorKind::NotFound && !ancestor.is_symlink() => {}
             Err(err) => {
                 return Err(err)

@@ -351,12 +351,15 @@ fn reject_aliased_destinations_before_opening_any_output() -> Result<()> {
     std::os::unix::fs::symlink(&source_path, root.join("packet/bundle.txt"))?;
     fs::hard_link(&source_path, root.join("log.txt"))?;
     for args in [
-        &["--output-dir", "packet"][..],
+        ["--output-dir", "packet"].as_slice(),
         &["--output", "out.txt", "--log", "log.txt"],
         &["--output", "out.txt", "--log", "./out.txt"],
+        &["--output-dir", "new/../dest", "--log", "dest/bundle.txt"],
     ] {
         bounded_bundle(root).args(args).assert().code(1).stdout("");
         assert!(!root.join("out.txt").exists());
+        assert!(!root.join("new").exists());
+        assert!(!root.join("dest").exists());
         assert_eq!(fs::read_to_string(&source_path)?, content);
     }
     fs::create_dir(root.join("sub"))?;
