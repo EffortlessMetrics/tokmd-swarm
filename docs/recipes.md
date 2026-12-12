@@ -162,6 +162,18 @@ scan directory. Relative file names are resolved there, even when you
 save the export under `reports/`. Passing a run directory or its
 `receipt.json` instead uses the run directory for local reads.
 
+Only original, relative parent rows in the saved inventory can select
+local files. Other files beside the export or in the caller's directory
+do not contribute. A replay reads the current contents of matching files.
+It cannot establish that the bytes match the original scan.
+
+An absolute input can lose its leading separator in a saved label. The CLI
+therefore omits local reads for exports made from absolute inputs, redacted
+or prefix-stripped paths, and row lists without scan metadata.
+A file-backed preset reports partial results when names are unavailable or
+files are missing. For a full asset, dependency or license search, analyze
+the source directory directly.
+
 ## 6. Auditing Vendor Dependencies
 
 If you vendor dependencies (e.g., in `vendor/` or `node_modules/` that are checked in), you want to know how much weight they add.

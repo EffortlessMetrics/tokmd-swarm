@@ -70,7 +70,7 @@ pub mod __cli {
 /// Internal support for receipt producers that still have the original scan roots.
 #[doc(hidden)]
 pub mod __scan {
-    pub use crate::analysis::{analyze_scanned, analyze_unbound};
+    pub use crate::analysis::{analyze_saved, analyze_scanned, analyze_unbound};
 }
 
 pub use derived::{build_tree, derive_report};
