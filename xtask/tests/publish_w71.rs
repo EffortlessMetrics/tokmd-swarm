@@ -603,3 +603,21 @@ fn publish_plan_workspace_version_is_semver() -> std::io::Result<()> {
     );
     Ok(())
 }
+
+#[test]
+fn workflow_plan_matches_the_human_plan_in_dependency_order() -> std::io::Result<()> {
+    for filter in [vec![], vec!["--crates", "tokmd-model"]] {
+        let mut args = vec!["publish", "--plan"];
+        args.extend(filter);
+        let human = run_xtask(&args)?;
+        args.push("--json");
+        let json: Value = serde_json::from_str(&run_xtask(&args)?)?;
+        assert_eq!(json["schema"], "tokmd.publish_plan.v1");
+        assert_eq!(
+            json["publish_order"],
+            serde_json::json!(parse_publish_order(&human))
+        );
+        assert_eq!(json["workspace_version"], env!("CARGO_PKG_VERSION"));
+    }
+    Ok(())
+}

@@ -286,6 +286,13 @@ class PublicationWorkflowTests(unittest.TestCase):
                         receipt.write_text('{"restored":true,"generation":5}')
             elif args == ["build", "--locked", "-p", "xtask"]:
                 sys.exit(0)
+            elif tool == "xtask" and args == ["publish", "--plan", "--json"]:
+                print(os.environ.get("MOCK_PLAN", json.dumps({
+                    "schema":"tokmd.publish_plan.v1",
+                    "workspace_version":os.environ.get("MOCK_VERSION", "1.15.1"),
+                    "publish_order":["tokmd"],
+                })))
+                sys.exit(int(os.environ.get("MOCK_PLAN_EXIT", "0")))
             elif "metadata" in args:
                 if os.environ.get("MOCK_METADATA_EXIT"):
                     sys.exit(int(os.environ["MOCK_METADATA_EXIT"]))
@@ -348,8 +355,11 @@ class PublicationWorkflowTests(unittest.TestCase):
         }
 
         self.env["MOCK_JOBS"] = self.jobs_for(1, "Build Release")
+        (self.root / "target/publishing/expected-plan.json").write_text(json.dumps({
+            "schema":"tokmd.publish_plan.v1", "workspace_version":"1.15.1", "publish_order":["tokmd"],
+        }))
         (self.root / "target/publishing/workflow-identity.json").write_text(json.dumps({
-            "source_tree":self.env["GITHUB_SHA"], "members":["tokmd"],
+            "source_tree":self.env["GITHUB_SHA"], "members":["tokmd"], "version":"1.15.1",
         }))
 
     def jobs_for(self, attempt, name, **overrides):
@@ -493,13 +503,14 @@ class PublicationWorkflowTests(unittest.TestCase):
         for artifact in ("tokmd-linux-amd64", "tokmd-windows-amd64.exe", "tokmd-wasm-v1.15.1"):
             self.assertTrue(fnmatchcase(artifact, "tokmd-*"))
 
-    def test_identity_uses_locked_metadata_and_writes_observation(self):
+    def test_identity_uses_the_rust_plan_and_writes_observation(self):
         result = self.run_step("Verify committed publication identity")
         self.assertEqual(result.returncode, 0, result.stderr)
         observation = json.loads((self.root / "target/publishing/workflow-identity.json").read_text())
         self.assertEqual(observation["source_commit"], self.env["GITHUB_SHA"])
         self.assertEqual(observation["version"], "1.15.1")
-        self.assertIn(["cargo", ["metadata", "--locked", "--no-deps", "--format-version", "1"]], self.calls())
+        self.assertIn(["xtask", ["publish", "--plan", "--json"]], self.calls())
+        self.assertFalse(any("metadata" in args for _, args in self.calls()))
         self.assertIn(["cargo", ["build", "--locked", "-p", "xtask"]], self.calls())
         self.assertEqual(observation["source_tree"], self.env["GITHUB_SHA"])
         self.assertEqual(observation["members"], ["tokmd"])
@@ -517,13 +528,50 @@ class PublicationWorkflowTests(unittest.TestCase):
                         self.env[key] = "v1.15.1"
                     else:
                         del self.env[key]
-        self.assertFalse(any("publish" in args for tool, args in self.calls()))
+        self.assertFalse(any("--receipt" in args for _, args in self.calls()))
 
     def test_fresh_publish_delegates_exact_locked_receipt_and_bootstrap_args(self):
         result = self.run_step("Publish crates with identity-bound receipts")
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(self.calls(), [["xtask", ["publish", "--receipt",
-            "target/publishing/publish-receipt.json", "--bootstrap", "tokmd-types,tokmd-envelope", "--yes"]]])
+            "target/publishing/publish-receipt.json", "--expected-plan",
+            "target/publishing/expected-plan.json", "--bootstrap", "tokmd-types,tokmd-envelope", "--yes"]]])
+
+    def test_workflow_uses_canonical_order_and_retains_sorted_identity(self):
+        order = ["tokmd-types", "tokmd-core", "tokmd"]
+        plan = dict(schema="tokmd.publish_plan.v1", workspace_version="1.15.1", publish_order=order)
+        self.env["MOCK_PLAN"] = json.dumps(plan)
+        result = self.run_step("Verify committed publication identity")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        root = self.root / "target/publishing"
+        self.assertEqual(json.loads((root / "expected-plan.json").read_text()), plan)
+        identity = json.loads((root / "workflow-identity.json").read_text())
+        self.assertEqual(identity["members"], sorted(order))
+        self.assertNotIn("publish_order", identity)
+
+    def test_identity_rejects_invalid_plan_before_publication(self):
+        valid = dict(schema="tokmd.publish_plan.v1", workspace_version="1.15.1", publish_order=["tokmd"])
+        for raw in ["", "not json", json.dumps(valid) * 2, json.dumps({}),
+                    json.dumps(dict(valid, schema="wrong")), json.dumps(dict(valid, workspace_version="0.1.2")),
+                    *(json.dumps(dict(valid, publish_order=order)) for order in (
+                        [], [None], [""], ["tokmd", "tokmd"], "tokmd", ["tokmd-types"]))]:
+            with self.subTest(raw=raw):
+                self.env["MOCK_PLAN"] = raw
+                result = self.run_step("Verify committed publication identity")
+                self.assertNotEqual(result.returncode, 0)
+        self.env.update(MOCK_PLAN=json.dumps(valid), MOCK_PLAN_EXIT="17")
+        self.assertEqual(self.run_step("Verify committed publication identity").returncode, 17)
+        self.assertFalse(any("--receipt" in args for _, args in self.calls()))
+
+    def test_publish_rejects_drift_between_identity_and_plan_before_invocation(self):
+        plan = self.root / "target/publishing/expected-plan.json"
+        for overrides in ({"publish_order":["foreign"]}, {"workspace_version":"9.9.9"}):
+            with self.subTest(overrides=overrides):
+                data = dict(schema="tokmd.publish_plan.v1", workspace_version="1.15.1", publish_order=["tokmd"])
+                plan.write_text(json.dumps(dict(data, **overrides)))
+                result = self.run_step("Publish crates with identity-bound receipts")
+                self.assertNotEqual(result.returncode, 0)
+                self.assertFalse(any("--receipt" in args for _, args in self.calls()))
 
     def test_restored_receipt_selects_resume(self):
         (self.root / "target/publishing/publish-receipt.json").write_text('{"generation":1}')
