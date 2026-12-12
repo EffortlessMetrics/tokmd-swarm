@@ -91,6 +91,8 @@ icu_normalizer = { version = "2.2.0", default-features = false, features = ["com
 winapi-util = "0.1.11"
 
 [dev-dependencies]
+# Fixture setup also runs in builds without the product Git feature.
+tokmd-git = { path = "../tokmd-git", version = ">=1.9, <2" }
 # Exercise macOS path comparisons on every test host.
 icu_normalizer = { version = "2.2.0", default-features = false, features = ["compiled_data"] }
 assert_cmd = "2.2.2"

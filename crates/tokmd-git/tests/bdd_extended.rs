@@ -5,8 +5,10 @@
 //! modifications, GitRangeMode edge cases, resolve_base_ref fallback
 //! behaviour, and get_added_lines with various diff scenarios.
 
+mod support;
+
 use std::path::{Path, PathBuf};
-use std::process::Command;
+use support::git_in;
 
 use tokmd_git::{
     GitCommit, GitRangeMode, classify_intent, collect_history, git_available, repo_root,
@@ -17,14 +19,6 @@ use tokmd_types::CommitIntentKind;
 // ============================================================================
 // Helpers
 // ============================================================================
-
-fn git_in(dir: &Path) -> Command {
-    let mut cmd = Command::new("git");
-    cmd.env_remove("GIT_DIR")
-        .env_remove("GIT_WORK_TREE")
-        .current_dir(dir);
-    cmd
-}
 
 struct TempGitRepo {
     path: PathBuf,

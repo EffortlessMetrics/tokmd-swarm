@@ -1,6 +1,7 @@
 //! Literal native-Git controls and complete CLI decisions for Git negation.
 
-use std::process::{Command, Output};
+use std::io::Write;
+use std::process::{Command, Output, Stdio};
 
 use anyhow::{Result, ensure};
 use tempfile::TempDir;
@@ -40,6 +41,8 @@ impl Fixture {
             }
         }
         command
+            // Git also reads $XDG_CONFIG_HOME/git/ignore without a global config.
+            .env("XDG_CONFIG_HOME", self.dir.path().join("xdg"))
             .env("GIT_CONFIG_NOSYSTEM", "1")
             .env("GIT_CONFIG_SYSTEM", self.dir.path().join("empty-config"))
             .env("GIT_CONFIG_GLOBAL", self.dir.path().join("empty-config"))
@@ -58,10 +61,7 @@ impl Fixture {
         check_output(&output, code, stdout)
     }
 
-    #[cfg(unix)]
     fn native_stdin(&self, input: &[u8], stdout: &[u8]) -> Result<()> {
-        use std::io::Write;
-        use std::process::Stdio;
         let mut child = self
             .command("git")
             .args(["check-ignore", "-v", "-z", "--stdin"])
@@ -151,6 +151,21 @@ fn same_argv_observes_rule_removal_and_restoration() -> Result<()> {
         fixture.tokmd(&args, 0, ignored)?;
     }
     Ok(())
+}
+
+#[test]
+fn nul_records_preserve_spaces_and_the_following_negation() -> Result<()> {
+    let fixture = Fixture::new()?;
+    fixture.write("two words.rs", "fixture\n")?;
+    fixture.native_stdin(
+        b"two words.rs\x00keep.rs\x00",
+        b".gitignore\x001\x00*.rs\x00two words.rs\x00.gitignore\x002\x00!keep.rs\x00keep.rs\x00",
+    )?;
+    fixture.tokmd(
+        &["check-ignore", "-v", "--", "two words.rs", "keep.rs"],
+        1,
+        "two words.rs: ignored\n  gitignore: .gitignore:1 -> *.rs\nkeep.rs: not ignored\n",
+    )
 }
 
 #[test]
