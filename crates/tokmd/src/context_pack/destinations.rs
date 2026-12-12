@@ -8,20 +8,33 @@ use tokmd_types::ContextFileRow;
 use super::render::bundle_source_path;
 use crate::cli::CliContextArgs;
 
-#[cfg(unix)]
-type FileId = (u64, u64);
-#[cfg(not(unix))]
-type FileId = PathBuf;
-
-fn file_id(path: &Path) -> std::io::Result<FileId> {
+// A symlink target can disappear from the scan under the output exclusion.
+// A second hard link may also be outside the budget. Check the destination
+// itself, even for empty selections, before opening any file for writing.
+fn check_leaf(path: &Path) -> Result<()> {
+    let meta = match path.symlink_metadata() {
+        Ok(meta) => meta,
+        Err(err) if err.kind() == std::io::ErrorKind::NotFound => return Ok(()),
+        Err(err) => {
+            return Err(err)
+                .with_context(|| format!("Failed to inspect output path: {}", path.display()));
+        }
+    };
+    ensure!(
+        !meta.is_symlink(),
+        "Output {} is a symbolic link. Choose a separate file",
+        path.display()
+    );
     #[cfg(unix)]
     {
         use std::os::unix::fs::MetadataExt;
-        let meta = path.metadata()?;
-        Ok((meta.dev(), meta.ino()))
+        ensure!(
+            !meta.is_file() || meta.nlink() == 1,
+            "Output {} has multiple hard links. Choose a separate file",
+            path.display()
+        );
     }
-    #[cfg(not(unix))]
-    path.canonicalize()
+    Ok(())
 }
 
 // Resolve existing parent aliases even when the bundle directory is new.
@@ -55,7 +68,7 @@ pub(crate) fn bundle_artifacts(dir: &Path) -> [PathBuf; 3] {
 }
 
 pub(crate) fn check(args: &CliContextArgs, selected: &[ContextFileRow]) -> Result<()> {
-    let mut destinations: Vec<(PathBuf, PathBuf, Option<FileId>)> = Vec::new();
+    let mut destinations: Vec<(PathBuf, PathBuf)> = Vec::new();
     let artifacts = args.bundle_dir.iter().flat_map(|dir| bundle_artifacts(dir));
     for path in args
         .output
@@ -64,24 +77,17 @@ pub(crate) fn check(args: &CliContextArgs, selected: &[ContextFileRow]) -> Resul
         .cloned()
         .chain(artifacts)
     {
-        let id = match file_id(&path) {
-            Ok(id) => Some(id),
-            Err(err) if err.kind() == std::io::ErrorKind::NotFound => None,
-            Err(err) => {
-                return Err(err)
-                    .with_context(|| format!("Failed to inspect output path: {}", path.display()));
-            }
-        };
+        check_leaf(&path)?;
         let physical = destination_path(&path)?;
-        for (other, resolved, identity) in &destinations {
+        for (other, resolved) in &destinations {
             ensure!(
-                physical != *resolved && (id.is_none() || id != *identity),
+                physical != *resolved,
                 "Output destinations {} and {} refer to the same file. Choose distinct paths",
                 path.display(),
                 other.display()
             );
         }
-        destinations.push((path, physical, id));
+        destinations.push((path, physical));
     }
     if destinations.is_empty() {
         return Ok(());
@@ -91,11 +97,12 @@ pub(crate) fn check(args: &CliContextArgs, selected: &[ContextFileRow]) -> Resul
     // exact output name. Check only the selected set, never the full inventory.
     for row in selected {
         let path = bundle_source_path(&row.path, args.paths.as_deref().unwrap_or_default());
-        let id =
-            file_id(&path).with_context(|| format!("Failed to open file: {}", path.display()))?;
-        for (output, _, target) in &destinations {
+        let source = path
+            .canonicalize()
+            .with_context(|| format!("Failed to open file: {}", path.display()))?;
+        for (output, target) in &destinations {
             ensure!(
-                target.as_ref() != Some(&id),
+                *target != source,
                 "Output {} aliases selected source {}. Choose a different destination",
                 output.display(),
                 path.display()
