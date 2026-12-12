@@ -131,10 +131,15 @@ pub fn run_init_wizard(_dir: &Path) -> Result<Option<WizardResult>> {
     let theme = ColorfulTheme::default();
 
     // Welcome message
-    eprintln!();
-    eprintln!("{}", style("Welcome to tokmd init wizard!").bold().cyan());
-    eprintln!("This wizard will help you configure tokmd for your project.");
-    eprintln!();
+    crate::diagnostic(format_args!(""));
+    crate::diagnostic(format_args!(
+        "{}",
+        style("Welcome to tokmd init wizard!").bold().cyan()
+    ));
+    crate::diagnostic(format_args!(
+        "This wizard will help you configure tokmd for your project."
+    ));
+    crate::diagnostic(format_args!(""));
 
     // Project type selection
     let project_types = &[
@@ -188,13 +193,13 @@ pub fn run_init_wizard(_dir: &Path) -> Result<Option<WizardResult>> {
         .context("Failed to get context budget")?;
 
     // Confirmation
-    eprintln!();
-    eprintln!("{}", style("Configuration summary:").bold());
-    eprintln!("  Project type: {}", project_type.as_str());
-    eprintln!("  Module roots: {}", module_roots.join(", "));
-    eprintln!("  Module depth: {}", module_depth);
-    eprintln!("  Context budget: {}", context_budget);
-    eprintln!();
+    crate::diagnostic(format_args!(""));
+    crate::diagnostic(format_args!("{}", style("Configuration summary:").bold()));
+    crate::diagnostic(format_args!("  Project type: {}", project_type.as_str()));
+    crate::diagnostic(format_args!("  Module roots: {}", module_roots.join(", ")));
+    crate::diagnostic(format_args!("  Module depth: {}", module_depth));
+    crate::diagnostic(format_args!("  Context budget: {}", context_budget));
+    crate::diagnostic(format_args!(""));
 
     let write_config = Confirm::with_theme(&theme)
         .with_prompt("Write tokmd.toml configuration file?")
@@ -218,7 +223,7 @@ pub fn run_init_wizard(_dir: &Path) -> Result<Option<WizardResult>> {
     );
 
     if result.is_none() {
-        eprintln!("No files to write. Init cancelled.");
+        crate::diagnostic(format_args!("No files to write. Init cancelled."));
     }
 
     Ok(result)

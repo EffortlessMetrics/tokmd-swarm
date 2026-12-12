@@ -56,12 +56,24 @@ const DEFAULT_ARCHIVE_ROOT: &str = "repo";
 ///
 /// # Example
 ///
-/// ```ignore
+/// Given a ZIP buffer with one Rust source file, limit the scan to a single
+/// entry of at most 1024 bytes.
+///
+/// ```
+/// # use std::io::{Cursor, Write};
+/// # let mut writer = zip::ZipWriter::new(Cursor::new(Vec::new()));
+/// # writer.start_file("src/main.rs", zip::write::SimpleFileOptions::default())?;
+/// # writer.write_all(b"fn main() {}\n")?;
+/// # let zip_bytes = writer.finish()?.into_inner();
 /// use tokmd_core::ffi::run_json_bytes;
 ///
-/// let result = run_json_bytes("lang", r#"{"lang": {"files": true}}"#, &zip_bytes);
-/// let parsed: serde_json::Value = serde_json::from_str(&result).unwrap();
+/// let options = r#"{"archive_limits": {"max_entries": 1, "max_entry_size": 1024}}"#;
+/// let result = run_json_bytes("lang", options, &zip_bytes);
+/// let parsed: serde_json::Value = serde_json::from_str(&result)?;
+/// assert_eq!(parsed["ok"], true);
 /// assert_eq!(parsed["data"]["mode"], "lang");
+/// assert_eq!(parsed["data"]["total"]["files"], 1);
+/// # Ok::<(), Box<dyn std::error::Error>>(())
 /// ```
 pub fn run_json_bytes(mode: &str, options_json: &str, archive_bytes: &[u8]) -> String {
     json_response(run_json_bytes_inner(mode, options_json, archive_bytes))

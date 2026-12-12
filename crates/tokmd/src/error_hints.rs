@@ -81,17 +81,29 @@ impl std::fmt::Display for HandoffOutputFile {
 
 impl std::error::Error for HandoffOutputFile {}
 
-/// A selected lang format has no valid fallback and already names its local repair.
+/// A selected table format has no valid fallback and already names its local repair.
 #[derive(Debug)]
-pub(crate) struct InvalidLangProfileFormat(pub(crate) String);
+pub(crate) struct InvalidTableProfileFormat(pub(crate) String);
 
-impl std::fmt::Display for InvalidLangProfileFormat {
+impl std::fmt::Display for InvalidTableProfileFormat {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         formatter.write_str(&self.0)
     }
 }
 
-impl std::error::Error for InvalidLangProfileFormat {}
+impl std::error::Error for InvalidTableProfileFormat {}
+
+/// The JSON parsed but its shape or referenced artifact cannot supply a diff.
+#[derive(Debug)]
+pub(crate) struct InvalidDiffReceipt(pub(crate) String);
+
+impl std::fmt::Display for InvalidDiffReceipt {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter.write_str(&self.0)
+    }
+}
+
+impl std::error::Error for InvalidDiffReceipt {}
 
 // Derive the concrete parser error from a nonoptional settings interface.
 trait ResultError {
@@ -112,7 +124,7 @@ enum LocalRecovery {
     OutputDirectory,
     OutputParentNotDirectory,
     HandoffFileOutput,
-    InvalidLangProfileFormat,
+    InvalidTableProfileFormat,
     UnknownProfile,
     OutputOther,
     Json,
@@ -191,8 +203,8 @@ fn classify_recovery(err: &Error, chain: &[String]) -> Option<LocalRecovery> {
     {
         return Some(LocalRecovery::UnknownProfile);
     }
-    if err.downcast_ref::<InvalidLangProfileFormat>().is_some() {
-        return Some(LocalRecovery::InvalidLangProfileFormat);
+    if err.downcast_ref::<InvalidTableProfileFormat>().is_some() {
+        return Some(LocalRecovery::InvalidTableProfileFormat);
     }
     if let Some(directory) = err.downcast_ref::<DirectoryRead>() {
         return Some(LocalRecovery::Directory(directory.0));
@@ -203,7 +215,10 @@ fn classify_recovery(err: &Error, chain: &[String]) -> Option<LocalRecovery> {
     if io_kind(err, std::io::ErrorKind::TimedOut) {
         return Some(LocalRecovery::Transient);
     }
-    let output_create = has_context(chain, &["failed to create output file "]);
+    let output_create = has_context(
+        chain,
+        &["failed to create output file ", "failed to write badge to "],
+    );
     if output_create && io_kind(err, std::io::ErrorKind::IsADirectory) {
         return Some(LocalRecovery::OutputDirectory);
     }
@@ -231,12 +246,16 @@ fn classify_recovery(err: &Error, chain: &[String]) -> Option<LocalRecovery> {
         }
     }
 
+    if err.is::<InvalidDiffReceipt>() {
+        return Some(LocalRecovery::Json);
+    }
+
     let native_io = err
         .chain()
         .any(|cause| cause.downcast_ref::<std::io::Error>().is_some());
-    // A typed local file-creation error takes precedence over provider words
-    // that happen to appear in the selected output pathname.
-    if output_create && native_io {
+    // Destination errors already name the local problem. Preserve genuine
+    // transport failures without interpreting the selected pathname.
+    if err.is::<tokmd_scan::__cli::DestinationError>() || (output_create && native_io) {
         // Inspect only the native cause; the output pathname can contain words
         // such as "timeout" or "rate_limit" without a remote failure.
         let transient_cause = err
@@ -386,7 +405,7 @@ fn authoritative_hints(recovery: LocalRecovery, chain: &[String]) -> Vec<String>
             &mut out,
             "Select a directory path for handoff output, then retry.",
         ),
-        LocalRecovery::InvalidLangProfileFormat
+        LocalRecovery::InvalidTableProfileFormat
         | LocalRecovery::UnknownProfile
         | LocalRecovery::OutputOther => {}
         LocalRecovery::Json => {
@@ -404,9 +423,56 @@ fn authoritative_hints(recovery: LocalRecovery, chain: &[String]) -> Vec<String>
     out
 }
 
+/// Deserializing a JSON value can quote arbitrary field contents in the cause.
+/// Keep the native cause for classification and restrict only CLI rendering.
+#[derive(Debug)]
+pub(crate) struct JsonlData {
+    pub(crate) line: usize,
+    pub(crate) section: &'static str,
+}
+
+impl std::fmt::Display for JsonlData {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(
+            formatter,
+            "Failed to parse export JSONL line {} ({})",
+            self.line, self.section
+        )
+    }
+}
+
+fn jsonl_data_reason(error: &serde_json::Error) -> &'static str {
+    // Never splice strings from Serde into a data error. Unknown messages
+    // (including future formats) fall back to a fixed description.
+    let message = error.to_string();
+    if message.starts_with("unknown variant ") {
+        "unknown variant"
+    } else if message.starts_with("missing field ") {
+        "missing required field"
+    } else if message.ends_with(", expected usize") {
+        "invalid value, expected usize"
+    } else if message.starts_with("invalid type:") {
+        "invalid field type"
+    } else {
+        "invalid field value"
+    }
+}
+
+fn format_jsonl_data_error(err: &Error) -> String {
+    err.chain()
+        .map(|cause| match cause.downcast_ref::<serde_json::Error>() {
+            Some(error) => jsonl_data_reason(error).to_owned(),
+            None => cause.to_string(),
+        })
+        .collect::<Vec<_>>()
+        .join(": ")
+}
+
 pub(crate) fn format(err: &Error) -> String {
     let mut out = if let Some(token) = missing_path_as_unrecognized_subcommand(err) {
         format!("Error: Unrecognized subcommand '{token}'")
+    } else if err.downcast_ref::<JsonlData>().is_some() {
+        format!("Error: {}", format_jsonl_data_error(err))
     } else {
         format!("Error: {err:#}")
     };
@@ -462,6 +528,20 @@ fn looks_like_bare_subcommand_token(token: &str) -> bool {
 }
 
 fn suggestions(err: &Error) -> Vec<String> {
+    if err.downcast_ref::<crate::stdout::Failure>().is_some() {
+        return Vec::new();
+    }
+    if err.is::<crate::context_pack::AmbiguousSource>() {
+        return vec![
+            "Rename one of the files or select only one of the conflicting inputs, then retry."
+                .into(),
+        ];
+    }
+    #[cfg(feature = "analysis")]
+    if err.is::<crate::export_bundle::InvalidExportFile>() {
+        return vec!["Set export_file in the named receipt to the data file (usually export.jsonl), then retry.".into()];
+    }
+
     let chain: Vec<String> = err.chain().map(|e| e.to_string()).collect();
     let haystack = chain.join(" | ").to_ascii_lowercase();
     let mut out: Vec<String> = Vec::new();
@@ -1206,6 +1286,20 @@ mod tests {
         assert!(
             !hints.iter().any(|h| h.contains("tokmd JSON receipt")),
             "TOML parse errors must not get the JSON receipt hint, got: {hints:?}"
+        );
+    }
+
+    #[test]
+    fn remote_broken_pipe_retains_transient_hints() {
+        let err = anyhow::Error::new(std::io::Error::new(
+            std::io::ErrorKind::BrokenPipe,
+            "broken pipe",
+        ))
+        .context("Failed to write remote request");
+        assert!(
+            suggestions(&err)
+                .iter()
+                .any(|hint| hint.contains("Retry with backoff"))
         );
     }
 
