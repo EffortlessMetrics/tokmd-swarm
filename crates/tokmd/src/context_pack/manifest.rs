@@ -8,7 +8,7 @@ use anyhow::{Context, Result};
 use tokmd_scan::exclude::DestinationError;
 use tokmd_types::{
     ArtifactEntry, ArtifactHash, CONTEXT_BUNDLE_SCHEMA_VERSION, CONTEXT_SCHEMA_VERSION,
-    ContextBundleManifest, ContextExcludedPath, ContextFileRow, ContextReceipt, ToolInfo,
+    ContextBundleManifest, ContextExcludedPath, ContextReceipt, ToolInfo,
 };
 
 use crate::cli;
@@ -26,7 +26,7 @@ use super::{SelectResult, write_bundle_output};
 pub(crate) fn write_bundle_directory(
     dir: &Path,
     args: &cli::CliContextArgs,
-    selected: &[ContextFileRow],
+    sources: &super::SourcePaths<'_>,
     budget: usize,
     used_tokens: usize,
     utilization: f64,
@@ -35,6 +35,7 @@ pub(crate) fn write_bundle_directory(
     excluded_patterns: &[String],
     select_result: &SelectResult,
 ) -> Result<usize> {
+    let selected = &select_result.selected;
     let generation = crate::bundle_generation::Generation::begin(dir, force)?;
     let stage = generation.path();
     let now_ms = SystemTime::now()
@@ -78,12 +79,7 @@ pub(crate) fn write_bundle_directory(
             bundle_path.display()
         ))
     })?;
-    write_bundle_output(
-        &mut writer,
-        selected,
-        args.compress,
-        args.paths.as_deref().unwrap_or_default(),
-    )?;
+    write_bundle_output(&mut writer, selected, args.compress, sources)?;
     let (bundle_bytes, bundle_hash) = writer.finish()?;
     let bundle_bytes =
         usize::try_from(bundle_bytes).context("Bundle size exceeds platform limit")?;

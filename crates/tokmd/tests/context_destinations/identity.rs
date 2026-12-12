@@ -9,6 +9,9 @@ fn bounded_bundle(root: &Path) -> Command {
         .timeout(Duration::from_secs(5))
         .env("RAYON_NUM_THREADS", "2")
         .env_remove("POSIXLY_CORRECT")
+        .env("TOKMD_CONFIG", "/dev/null")
+        .env_remove("TOKMD_PROFILE")
+        .env_remove("TOKMD_PROGRESS_EVENTS")
         // LLVM writes a profile larger than 32 KiB at process exit. Keep the
         // file limit on every bundle probe. Only these children discard their
         // counters. The JSON controls below exercise the same checks under
@@ -20,7 +23,7 @@ fn bounded_bundle(root: &Path) -> Command {
             "bounded-context",
         ])
         .arg(env!("CARGO_BIN_EXE_tokmd"))
-        .args(["context", "--mode", "bundle", "--force"]);
+        .args(["--config", "none", "context", "--mode", "bundle", "--force"]);
     cmd
 }
 
@@ -232,14 +235,51 @@ fn reject_aliased_destinations_before_opening_any_output() -> Result<()> {
         assert!(!root.join("dest").exists());
         assert_eq!(fs::read_to_string(&source_path)?, content);
     }
+    Ok(())
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn unix_literal_backslash_is_not_a_directory_separator() -> Result<()> {
+    let dir = tempdir()?;
+    let root = dir.path();
     fs::create_dir(root.join("sub"))?;
-    fs::write(root.join(r"sub\bundle.txt"), "literal backslash\n")?;
-    bounded_bundle(root)
-        .args(["--output", "sub/bundle.txt"])
+    let input = root.join(r"sub\bundle.txt");
+    let original = "literal backslash\n";
+    fs::write(&input, original)?;
+    let inventory = Command::new(env!("CARGO_BIN_EXE_tokmd"))
+        .current_dir(root)
+        .env("TOKMD_CONFIG", "/dev/null")
+        .env_remove("TOKMD_PROFILE")
+        .env_remove("TOKMD_PROGRESS_EVENTS")
+        .args(["--config", "none", "context", "--mode", "json"])
         .assert()
-        .code(1)
-        .stdout("");
-    assert!(!root.join("sub/bundle.txt").exists());
+        .success();
+    let receipt: tokmd_types::ContextReceipt =
+        serde_json::from_slice(&inventory.get_output().stdout)?;
+    let [only] = receipt.files.as_slice() else {
+        anyhow::bail!("expected exactly one source before writing the output");
+    };
+    // Check the advertised label and the real bytes independently.
+    let mut previous = None;
+    for _ in 0..2 {
+        bounded_bundle(root)
+            .args(["--output", "sub/bundle.txt"])
+            .assert()
+            .success()
+            .stdout("");
+        assert_eq!(fs::read_to_string(&input)?, original);
+        let content = fs::read_to_string(root.join("sub/bundle.txt"))?;
+        let (header, payload) = content
+            .split_once('\n')
+            .ok_or_else(|| anyhow::anyhow!("missing bundle header"))?;
+        assert_eq!(header, format!("// === {} ===", only.path));
+        assert_eq!(payload, format!("{original}\n"));
+        if let Some(first) = &previous {
+            assert_eq!(&content, first, "the second write included its own output");
+        }
+        previous = Some(content);
+    }
     Ok(())
 }
 

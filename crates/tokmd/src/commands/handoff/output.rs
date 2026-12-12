@@ -1,10 +1,11 @@
 //! Handoff bundle output writers.
 
 use crate::bundle_generation::{PayloadWriter, boundary, write_file};
+use crate::context_pack::SourcePaths;
 #[cfg(test)]
 use std::fs;
 use std::io::Write;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
 use anyhow::{Context, Result};
 use serde_json::{Value, json};
@@ -53,7 +54,7 @@ pub(super) fn write_payloads(
     intelligence: &HandoffIntelligence,
     selected: &[ContextFileRow],
     compress: bool,
-    input_paths: &[PathBuf],
+    sources: &SourcePaths<'_>,
 ) -> Result<HandoffPayloads> {
     let map_path = out_dir.join("map.jsonl");
     let (map_bytes, map_hash) = write_map_jsonl(&map_path, export)?;
@@ -68,7 +69,7 @@ pub(super) fn write_payloads(
     boundary("hash", &intelligence_path)?;
 
     let code_path = out_dir.join("code.txt");
-    let (code_bytes, code_hash) = write_code_bundle(&code_path, selected, compress, input_paths)?;
+    let (code_bytes, code_hash) = write_code_bundle(&code_path, selected, compress, sources)?;
 
     let artifacts = vec![
         ArtifactEntry {
@@ -830,11 +831,11 @@ fn write_code_bundle(
     path: &Path,
     selected: &[ContextFileRow],
     compress: bool,
-    input_paths: &[PathBuf],
+    sources: &SourcePaths<'_>,
 ) -> Result<(u64, String)> {
     let mut writer = PayloadWriter::create(path)
         .with_context(|| DestinationError(format!("Failed to create {}", path.display())))?;
-    crate::context_pack::write_handoff_bundle_output(&mut writer, selected, compress, input_paths)?;
+    crate::context_pack::write_handoff_bundle_output(&mut writer, selected, compress, sources)?;
     Ok(writer.finish()?)
 }
 
@@ -856,7 +857,7 @@ mod tests {
         if path.exists() {
             fs::remove_file(&path)?;
         }
-        let (bytes, digest) = write_code_bundle(&path, selected, compress, &[])?;
+        let (bytes, digest) = write_code_bundle(&path, selected, compress, &SourcePaths::Direct)?;
         let output = fs::read(&path)?;
         assert_eq!(digest, hash_bytes(&output));
         anyhow::ensure!(
