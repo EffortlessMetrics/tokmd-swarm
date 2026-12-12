@@ -19,6 +19,7 @@
 //! This crate should contain minimal business logic.
 
 #![forbid(unsafe_code)]
+#![cfg_attr(not(test), deny(clippy::print_stderr))]
 #![deny(clippy::print_stdout, unused_must_use, clippy::let_underscore_must_use)]
 
 #[cfg(feature = "analysis")]
@@ -82,8 +83,8 @@ pub fn run() -> Result<()> {
     commands::dispatch(cli, &resolved, &config_ctx)
 }
 
-/// Progress and warnings must not interrupt a report or mask a failed
-/// stdout write when a shell redirects both streams to the same reader.
+/// Diagnostic writes are best effort. A closed stderr must not turn a
+/// successful file write into a panic or mask a failed stdout write.
 fn diagnostic(message: std::fmt::Arguments<'_>) {
     use std::io::Write;
 

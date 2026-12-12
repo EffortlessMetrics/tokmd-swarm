@@ -168,4 +168,56 @@ mod mixed {
     fn conflicting_source_labels_fail_before_output() -> Result<()> {
         exercise(Namesake::Selected)
     }
+
+    #[test]
+    fn native_backslash_names_have_separate_bundle_entries() -> Result<()> {
+        let dir = tempfile::tempdir()?;
+        let root = dir.path();
+        let source = root.join("input");
+        fs::create_dir_all(source.join("src"))?;
+        fs::write(source.join(r"src\timeout.rs"), "fn literal() {}\n")?;
+        fs::write(source.join("src/timeout.rs"), "fn nested() {}\n")?;
+        for (kind, artifact) in [("context", "bundle.txt"), ("handoff", "code.txt")] {
+            let output = root.join(kind);
+            directory(root, kind, &output)?
+                .arg("input")
+                .assert()
+                .success();
+            let text = fs::read_to_string(output.join(artifact))?;
+            for body in ["fn literal()", "fn nested()"] {
+                assert_eq!(text.matches(body).count(), 1, "{kind} {body}");
+            }
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn ambiguous_source_names_get_local_recovery_before_output() -> Result<()> {
+        let dir = tempfile::tempdir()?;
+        let root = dir.path().canonicalize()?;
+        let cwd = root.join("cwd");
+        let absolute = root.join("src");
+        let relative = absolute.strip_prefix("/")?;
+        fs::create_dir(&absolute)?;
+        fs::create_dir_all(cwd.join(relative))?;
+        fs::write(absolute.join("timeout.rs"), "fn absolute() {}\n")?;
+        fs::write(cwd.join(relative).join("timeout.rs"), "fn relative() {}\n")?;
+        for kind in ["context", "handoff"] {
+            let output = root.join(kind);
+            let result = directory(&cwd, kind, &output)?
+                .args([absolute.as_path(), relative])
+                .output()?;
+            let stderr = String::from_utf8(result.stderr)?;
+            assert_eq!(result.status.code(), Some(1), "{stderr}");
+            assert!(result.stdout.is_empty());
+            assert!(!output.exists());
+            assert!(stderr.contains("ambiguous source path"), "{stderr}");
+            assert!(stderr.contains("src/timeout.rs"), "{stderr}");
+            assert!(stderr.contains("Rename one of the files"), "{stderr}");
+            for hint in ["transient", "backoff", "network", "VPN"] {
+                assert!(!stderr.contains(hint), "{stderr}");
+            }
+        }
+        Ok(())
+    }
 }

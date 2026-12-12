@@ -551,3 +551,97 @@ fn branchy(x: i32, y: bool) -> i32 {
         assert!(false, "build_complexity_report failed");
     }
 }
+
+#[test]
+fn rust_strings_and_comments_preserve_function_boundaries_and_nesting() -> anyhow::Result<()> {
+    use anyhow::Context;
+    let code = r##"fn first() {
+    let marker = '{';
+    let close = "}";
+    if flag {
+        run(); // {
+    } else {
+        other();
+    }
+}
+fn second() {
+    let message = r#"
+fn fake() { {
+"#;
+    /* { /* { */ } */
+}"##;
+    let (dir, paths) = write_temp_files(&[("src/lib.rs", code)]);
+    let export = make_export(vec![make_row(
+        "src/lib.rs",
+        "src",
+        "Rust",
+        code.lines().count(),
+    )]);
+    for detail in [false, true] {
+        let report =
+            build_complexity_report(dir.path(), &paths, &export, &default_limits(), detail)?;
+        assert_eq!(report.total_functions, 2);
+        assert_eq!(report.max_function_length, 9);
+        assert_eq!(report.max_nesting_depth, Some(2));
+        let [file] = report.files.as_slice() else {
+            anyhow::bail!("expected exactly one file");
+        };
+        assert_eq!(file.max_nesting, Some(2));
+        if detail {
+            let functions = file.functions.as_ref().context("details requested")?;
+            let spans = functions
+                .iter()
+                .map(|f| (f.name.as_str(), f.line_start, f.line_end, f.max_nesting))
+                .collect::<Vec<_>>();
+            assert_eq!(
+                spans,
+                [("first", 1, 9, Some(2)), ("second", 10, 15, Some(1))]
+            );
+        } else {
+            assert!(file.functions.is_none());
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn rust_file_fallback_counts_only_visible_decisions() -> anyhow::Result<()> {
+    // A declaration or clipped function is inventoried, but has no complete
+    // span to score. Preserve the file-level estimate for visible code.
+    for (source, expected) in [
+        ("trait T {\n    /// if for && ?\n    fn method();\n}", 1),
+        ("impl Trait for\n    Type {\n    fn f(&self) {", 1),
+        (
+            "trait T {\n    fn method(_: impl for\n        <'a> Fn(&'a str));\n}",
+            1,
+        ),
+        (
+            "fn f<T:\n    ? Sized>(_: &T) {\n    if /* condition */\n        call()?.is_ok() {",
+            3,
+        ),
+        (
+            r##"fn branch(flag: bool) {
+    /* while
+       if && */ let r#if = r#"for ? ||"#;
+    if flag { call()?; } // loop &&"##,
+            3,
+        ),
+    ] {
+        let (dir, paths) = write_temp_files(&[("lib.rs", source)]);
+        let export = make_export(vec![make_row(
+            "lib.rs",
+            ".",
+            "Rust",
+            source.lines().count(),
+        )]);
+        let report = build_complexity_report(dir.path(), &paths, &export, &default_limits(), true)?;
+        let [file] = report.files.as_slice() else {
+            anyhow::bail!("expected one Rust file");
+        };
+        assert_eq!(file.function_count, 1);
+        assert_eq!(file.cyclomatic_complexity, expected, "{source}");
+        assert_eq!(report.max_cyclomatic, expected);
+        assert!(file.functions.as_ref().is_some_and(Vec::is_empty));
+    }
+    Ok(())
+}

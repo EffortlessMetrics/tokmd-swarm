@@ -89,6 +89,21 @@ BLAKE3 hashes, verdict metadata, evidence availability counts, and capability
 summaries. Artifact paths must be relative to the packet directory and must not
 escape the packet root.
 
+The manifest, evidence, review map and listed artifacts must be regular files.
+A symlinked root and internal directory links are allowed. File symlinks are
+rejected. The verifier resolves the packet root once and opens the resolved
+components under that root. On Unix it uses directory-relative opens. On
+Windows it holds the directories open and rejects reparse points on the
+resolved path. Verification requires one of these platforms.
+
+When the reserved hosted copy is present in the packet as a regular file,
+the verifier retains its identity at initialization and rejects aliases,
+including hard links. This check covers only the packet directory. Separate
+copies can have identical content. The verifier hashes the JSON bytes used
+for schema validation and streams other artifacts from their checked handles.
+Keep the packet stable during verification. The per-file checks do not
+provide an atomic snapshot across files or prevent in-place writes.
+
 `cockpit.json` is the full cockpit receipt. It remains the authoritative source
 for cockpit review-plan items and cockpit gate statuses.
 

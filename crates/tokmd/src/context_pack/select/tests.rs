@@ -117,13 +117,6 @@ fn budget_warning_distinguishes_zero_token_excerpts_from_empty_and_partial_conte
 }
 
 #[test]
-fn test_normalize_path() {
-    assert_eq!(normalize_path("foo/bar"), "foo/bar");
-    assert_eq!(normalize_path("foo\\bar"), "foo/bar");
-    assert_eq!(normalize_path("foo\\bar\\baz"), "foo/bar/baz");
-}
-
-#[test]
 fn test_get_value_code_metric() {
     let row = make_test_row("test.rs", "mod", "Rust", 100, 50);
     assert_eq!(get_value(&row, ValueMetric::Code, None), 50);
@@ -400,35 +393,48 @@ fn test_pack_spread_no_duplicates() {
     assert!(paths.contains(&&"b.rs".to_string()));
 }
 
+#[cfg(unix)]
 #[test]
-fn test_normalize_path_with_backslash() {
-    // This tests the path normalization in get_value
-    let row = FileRow {
-        path: "foo\\bar\\test.rs".to_string(),
-        module: "mod".to_string(),
-        lang: "Rust".to_string(),
-        kind: FileKind::Parent,
-        code: 50,
-        comments: 0,
-        blanks: 0,
-        lines: 50,
-        bytes: 500,
-        tokens: 100,
-    };
-
-    // Create git scores with forward slash path
-    let mut hotspots = BTreeMap::new();
-    hotspots.insert("foo/bar/test.rs".to_string(), 999);
-    let git_scores = GitScores {
-        hotspots,
+fn selection_joins_scores_and_caps_by_exact_modeled_path() -> anyhow::Result<()> {
+    let literal = r"literal\name.rs";
+    let nested = "literal/name.rs";
+    let rows = [
+        make_test_row(literal, "(root)", "Rust", 300, 100),
+        make_test_row(nested, "literal", "Rust", 10, 5),
+    ];
+    let scores = GitScores {
+        hotspots: BTreeMap::from([(literal.to_owned(), 501), (nested.to_owned(), 77)]),
         commit_counts: BTreeMap::new(),
     };
-
-    // Should find the hotspot despite backslash in original path
-    assert_eq!(
-        get_value(&row, ValueMetric::Hotspot, Some(&git_scores)),
-        999
+    let options = SelectOptions {
+        max_file_tokens: Some(100),
+        ..Default::default()
+    };
+    let result = select_files_with_options(
+        &rows,
+        1000,
+        ContextStrategy::Greedy,
+        ValueMetric::Hotspot,
+        Some(&scores),
+        &options,
     );
+    let [first, second] = result.selected.as_slice() else {
+        anyhow::bail!("expected both selected identities");
+    };
+    assert_eq!(
+        (
+            first.path.as_str(),
+            first.value,
+            first.policy,
+            first.effective_tokens
+        ),
+        (literal, 501, InclusionPolicy::HeadTail, Some(100))
+    );
+    assert_eq!(
+        (second.path.as_str(), second.value, second.policy),
+        (nested, 77, InclusionPolicy::Full)
+    );
+    Ok(())
 }
 
 // =======================================================================
@@ -773,20 +779,6 @@ fn test_spread_70_percent_allocation() {
 
     // With these token sizes, should get 2 files in spread, possibly 1 more in greedy
     assert!(result.len() >= 2, "Should select at least 2 files");
-}
-
-#[test]
-fn test_normalize_path_preserves_forward_slashes() {
-    // Kills "normalize_path -> empty string" mutant
-    assert_eq!(normalize_path("foo/bar/baz.rs"), "foo/bar/baz.rs");
-    assert!(!normalize_path("test.rs").is_empty());
-}
-
-#[test]
-fn test_normalize_path_not_xyzzy() {
-    // Kills "normalize_path -> xyzzy" mutant
-    assert_ne!(normalize_path("foo/bar"), "xyzzy");
-    assert_ne!(normalize_path("test.rs"), "xyzzy");
 }
 
 // ==================== All-child rows produce empty result ====================
@@ -1500,4 +1492,62 @@ fn measured_charges_preserve_token_ranking_and_spine_order() -> anyhow::Result<(
         );
     }
     Ok(())
+}
+
+#[test]
+fn spread_fill_uses_selected_paths_and_preserves_tie_order() {
+    // The first module fills the spread share. Another row for the same
+    // path would outrank both tied fill candidates if filtered by row identity.
+    let rows = [
+        make_test_row("z.rs", "d", "Rust", 5, 10),
+        make_test_row("a.rs", "c", "Rust", 10, 10),
+        make_test_row("shared.rs", "b", "Rust", 1, 99),
+        make_test_row("shared.rs", "a", "Rust", 35, 1),
+        make_child_row("embedded.js", "a", "JavaScript", 1, 90),
+    ];
+    let selected = pack_spread(&rows, 100, ValueMetric::Code, None, |row| row.tokens * 2);
+    let actual: Vec<_> = selected
+        .iter()
+        .map(|row| (row.path.as_str(), row.module.as_str(), row.tokens))
+        .collect();
+    assert_eq!(
+        actual,
+        [("shared.rs", "a", 35), ("a.rs", "c", 10), ("z.rs", "d", 5)]
+    );
+}
+
+#[test]
+fn spread_many_selected_rows_keep_round_robin_then_path_order() {
+    let count = 4096;
+    let path = |i: usize| format!("m{:02}/f{i:05}.rs", i % 32);
+    let rows: Vec<_> = (0..count)
+        .rev()
+        .map(|i| make_test_row(&path(i), &format!("m{:02}", i % 32), "Rust", 10, 1))
+        .collect();
+    let selected = pack_spread(&rows, count * 10, ValueMetric::Code, None, |row| row.tokens);
+    // At ten tokens apiece 2,867 rows fit the 70% reservation, ending mid-round.
+    let mut fill: Vec<_> = (2867..count).map(path).collect();
+    fill.sort();
+    let expected: Vec<_> = (0..2867).map(path).chain(fill).collect();
+    assert!(selected.iter().map(|row| &row.path).eq(&expected));
+    assert_eq!(
+        selected.iter().map(|row| row.tokens).sum::<usize>(),
+        count * 10
+    );
+}
+
+#[test]
+fn spread_advances_past_oversized_rows_and_preserves_module_order() {
+    // Of the 70 spread tokens, b and c use 50 on the first pass. The next
+    // pass must offer a's second row before the more valuable b-second.
+    let rows = [
+        make_test_row("b-second", "b", "Rust", 30, 80),
+        make_test_row("c", "c", "Rust", 40, 50),
+        make_test_row("a-large", "a", "Rust", 80, 100),
+        make_test_row("b-first", "b", "Rust", 10, 90),
+        make_test_row("a-small", "a", "Rust", 20, 1),
+    ];
+    let selected = pack_spread(&rows, 100, ValueMetric::Code, None, |row| row.tokens);
+    let paths: Vec<_> = selected.iter().map(|row| row.path.as_str()).collect();
+    assert_eq!(paths, ["b-first", "c", "a-small", "b-second"]);
 }

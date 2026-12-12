@@ -1,9 +1,13 @@
 //! Check both stages at which Tokei can omit selected input.
 
-use std::path::PathBuf;
+use std::path::Path;
 use std::sync::OnceLock;
 
 use anyhow::Result;
+use ignore::{
+    WalkBuilder, WalkState,
+    overrides::{Override, OverrideBuilder},
+};
 use tokei::{Config, Languages};
 
 use crate::ignore_patterns;
@@ -13,27 +17,11 @@ use crate::ignore_patterns;
 // This adds a traversal without source-content reads or a retained inventory; it
 // does not make the two passes an atomic snapshot of a changing filesystem.
 pub(super) fn ensure_complete_walk(
-    paths: &[PathBuf],
+    paths: &[&Path],
     excluded: &[&str],
     config: &Config,
 ) -> Result<()> {
-    use ignore::{WalkBuilder, WalkState, overrides::OverrideBuilder};
-
-    let mut overrides = OverrideBuilder::new(".");
-    let mut subtrees = OverrideBuilder::new(".");
-    for pattern in excluded {
-        // Match Tokei's existing handling: invalid individual patterns are
-        // skipped, while valid patterns still constrain the walk.
-        if overrides.add(&format!("!{pattern}")).is_err() {
-            continue;
-        }
-        if let Some(directory) = ignore_patterns::subtree_directory_pattern(pattern)
-            && subtrees.add(&format!("!{directory}")).is_err()
-        {
-            continue;
-        }
-    }
-    let subtrees = subtrees.build()?;
+    let (overrides, subtrees) = walk_exclusions(excluded)?;
     // Walkers always enter explicit roots. Only a proven full-subtree CLI
     // override can omit that validation; a bare directory exclusion cannot.
     let mut paths = paths.iter().filter(|path| {
@@ -49,6 +37,30 @@ pub(super) fn ensure_complete_walk(
     if !excluded.is_empty() {
         walker.overrides(overrides.build()?);
     }
+    apply_ignore_settings(&mut walker, config);
+    check_access(&walker)
+}
+
+// Only full-subtree patterns may skip the validation of an explicit root.
+fn walk_exclusions(excluded: &[&str]) -> Result<(OverrideBuilder, Override)> {
+    let mut overrides = OverrideBuilder::new(".");
+    let mut subtrees = OverrideBuilder::new(".");
+    for pattern in excluded {
+        // Match Tokei's existing handling: invalid individual patterns are
+        // skipped, while valid patterns still constrain the walk.
+        if overrides.add(&format!("!{pattern}")).is_err() {
+            continue;
+        }
+        if let Some(directory) = ignore_patterns::subtree_directory_pattern(pattern)
+            && subtrees.add(&format!("!{directory}")).is_err()
+        {
+            continue;
+        }
+    }
+    Ok((overrides, subtrees.build()?))
+}
+
+fn apply_ignore_settings(walker: &mut WalkBuilder, config: &Config) {
     let ignore = !config.no_ignore.unwrap_or(false);
     let ignore_dot = ignore && !config.no_ignore_dot.unwrap_or(false);
     let ignore_vcs = ignore && !config.no_ignore_vcs.unwrap_or(false);
@@ -62,7 +74,9 @@ pub(super) fn ensure_complete_walk(
         .hidden(!config.hidden.unwrap_or(false))
         .ignore(ignore_dot)
         .parents(ignore && !config.no_ignore_parent.unwrap_or(false));
+}
 
+fn check_access(walker: &WalkBuilder) -> Result<()> {
     // Keep Tokei's walker adapter as well as its selection settings. Parent
     // ignore-file parse errors have no entry depth; preserve their existing
     // best-effort handling rather than calling them directory read failures.
@@ -84,6 +98,21 @@ pub(super) fn ensure_complete_walk(
             Some(source) => anyhow::Error::new(source).context(message),
             None => anyhow::anyhow!(message),
         });
+    }
+    Ok(())
+}
+
+/// Validate caller-facing names before a model can merge lossy labels. Choose the
+/// same error independent of Tokei's parallel report order.
+pub(super) fn ensure_source_encoding(languages: &Languages) -> Result<()> {
+    let unsupported = languages
+        .values()
+        .flat_map(|lang| lang.reports.iter().chain(lang.children.values().flatten()))
+        .map(|report| report.name.as_path())
+        .filter(|path| path.to_str().is_none())
+        .min();
+    if let Some(path) = unsupported {
+        crate::validate_source_path(path)?;
     }
     Ok(())
 }

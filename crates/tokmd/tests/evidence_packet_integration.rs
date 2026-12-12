@@ -70,17 +70,17 @@ fn write_syntax_artifact_with_receipts(
 
 fn init_repo_with_scope() -> tempfile::TempDir {
     let dir = tempdir().unwrap();
-    assert!(common::init_git_repo(dir.path()));
+    common::init_git_repo(dir.path());
     let scope_dir = dir.path().join("src").join("runtime").join("api");
     std::fs::create_dir_all(&scope_dir).unwrap();
     std::fs::write(scope_dir.join("MarkdownObject.rs"), "pub fn old() {}\n").unwrap();
-    assert!(common::git_add_commit(dir.path(), "initial"));
+    common::git_add_commit(dir.path(), "initial");
     std::fs::write(
         scope_dir.join("MarkdownObject.rs"),
         "pub fn old() {}\npub fn new_boundary() {}\n",
     )
     .unwrap();
-    assert!(common::git_add_commit(dir.path(), "change api"));
+    common::git_add_commit(dir.path(), "change api");
     dir
 }
 

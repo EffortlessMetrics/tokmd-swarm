@@ -5,9 +5,7 @@ use std::collections::BTreeMap;
 use std::path::Path;
 
 #[cfg(feature = "git")]
-use tokmd_scan::normalize_rel_path as normalize_path;
-#[cfg(feature = "git")]
-use tokmd_types::{FileKind, FileRow};
+use tokmd_types::FileRow;
 
 /// Git-derived scores for file ranking.
 pub struct GitScores {
@@ -17,6 +15,7 @@ pub struct GitScores {
     pub commit_counts: BTreeMap<String, usize>,
 }
 
+/// Compute scores for rows whose labels are relative to the Git worktree.
 #[cfg(feature = "git")]
 pub fn compute_git_scores(
     root: &Path,
@@ -25,41 +24,19 @@ pub fn compute_git_scores(
     max_commit_files: usize,
 ) -> Option<GitScores> {
     let repo_root = tokmd_git::repo_root(root)?;
-    let commits =
-        tokmd_git::collect_history(&repo_root, Some(max_commits), Some(max_commit_files)).ok()?;
-
-    // Build file → lines map (only parent files)
-    let file_lines: BTreeMap<String, usize> = rows
-        .iter()
-        .filter(|r| r.kind == FileKind::Parent)
-        .map(|r| (normalize_path(&r.path), r.lines))
-        .collect();
-
-    // Count commits per file
-    let mut commit_counts: BTreeMap<String, usize> = BTreeMap::new();
-    for commit in &commits {
-        for file in &commit.files {
-            let key = normalize_path(file);
-            if file_lines.contains_key(&key) {
-                *commit_counts.entry(key).or_insert(0) += 1;
-            }
-        }
-    }
-
-    // Compute hotspot scores: lines × commits
-    let hotspots: BTreeMap<String, usize> = commit_counts
-        .iter()
-        .filter_map(|(path, commits)| {
-            let lines = file_lines.get(path)?;
-            Some((path.clone(), lines * commits))
-        })
-        .collect();
-
-    Some(GitScores {
-        hotspots,
-        commit_counts,
-    })
+    __repository::score(
+        &__repository::RelativeLabels(&repo_root),
+        rows,
+        max_commits,
+        max_commit_files,
+    )
 }
+
+/// Explicit source mapping for callers that retain native input paths.
+#[doc(hidden)]
+#[cfg(feature = "git")]
+#[path = "repository.rs"]
+pub mod __repository;
 
 #[cfg(not(feature = "git"))]
 pub fn compute_git_scores(
@@ -101,10 +78,86 @@ mod tests_no_feature {
 }
 
 #[cfg(all(test, feature = "git"))]
+#[path = "../../tests/support/git.rs"]
+mod git_setup;
+
+#[cfg(all(test, feature = "git"))]
 mod tests {
     use super::*;
-    use std::process::Command;
+    use anyhow::{Context, Result};
     use tokmd_types::{FileKind, FileRow};
+
+    #[test]
+    fn repository_scoring_declines_non_repository_labels() -> Result<()> {
+        let repo = create_test_repo()?;
+        for key in [
+            "../main.rs",
+            "/main.rs",
+            "src//main.rs",
+            "src/./main.rs",
+            "",
+        ] {
+            let rows = [make_row("lib.rs", 1), make_row(key, 1)];
+            assert!(
+                compute_git_scores(repo.path(), &rows, 100, 100).is_none(),
+                "unexpected partial score for {key:?}"
+            );
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn repository_scoring_declines_nested_checkouts() -> Result<()> {
+        let repo = create_test_repo()?;
+        std::fs::create_dir_all(repo.path().join("sub/.git"))?;
+        let rows = [make_row("lib.rs", 1), make_row("sub/src/main.rs", 1)];
+        assert!(compute_git_scores(repo.path(), &rows, 100, 100).is_none());
+        Ok(())
+    }
+
+    #[test]
+    fn repository_scoring_uses_explicit_mapping_or_declines_the_join() -> Result<()> {
+        use std::borrow::Cow;
+
+        use super::__repository::{self, RepositoryPaths};
+
+        struct Mapped<'a>(&'a Path);
+
+        impl RepositoryPaths for Mapped<'_> {
+            fn root(&self) -> &Path {
+                self.0
+            }
+
+            fn repository_key<'a>(&self, label: &'a str) -> Option<Cow<'a, str>> {
+                match label {
+                    "alias" | "second" => Some(Cow::Borrowed("main.rs")),
+                    "outside" => Some(Cow::Borrowed("../main.rs")),
+                    "nested" => Some(Cow::Borrowed("sub/main.rs")),
+                    _ => None,
+                }
+            }
+        }
+
+        let repo = create_test_repo()?;
+        std::fs::create_dir_all(repo.path().join("sub"))?;
+        std::fs::write(repo.path().join("sub/.git"), "gitdir: ../.git")?;
+        let paths = Mapped(repo.path());
+        let scores = __repository::score(&paths, &[make_row("alias", 7)], 100, 100)
+            .context("map a receipt label to the two commits for main.rs")?;
+        assert_eq!(scores.hotspots, BTreeMap::from([("alias".to_owned(), 14)]));
+        assert_eq!(
+            scores.commit_counts,
+            BTreeMap::from([("alias".to_owned(), 2)])
+        );
+        for other in ["missing", "second", "outside", "nested"] {
+            let rows = [make_row("alias", 7), make_row(other, 4)];
+            assert!(
+                __repository::score(&paths, &rows, 100, 100).is_none(),
+                "{other}"
+            );
+        }
+        Ok(())
+    }
 
     fn make_row(path: &str, lines: usize) -> FileRow {
         FileRow {
@@ -121,121 +174,55 @@ mod tests {
         }
     }
 
-    fn create_test_repo() -> Option<tempfile::TempDir> {
-        let dir = tempfile::tempdir().ok()?;
+    fn create_test_repo() -> Result<tempfile::TempDir> {
+        let dir = tempfile::tempdir()?;
         let root = dir.path();
+        let git = |args: &[&str]| super::git_setup::run(root, args);
+        git(&["init", "--quiet"])?;
+        for (path, body, message) in [
+            ("main.rs", "1\n2\n3", "c1"),
+            ("main.rs", "1\n2\n3\n4", "c2"),
+            ("lib.rs", "1\n2\n3\n4\n5", "c3"),
+        ] {
+            std::fs::write(root.join(path), body)?;
+            git(&["add", path])?;
+            git(&["commit", "--quiet", "-m", message])?;
+        }
+        Ok(dir)
+    }
 
-        // git init + config
-        Command::new("git")
-            .args(["init"])
-            .current_dir(root)
-            .output()
-            .ok()?;
-        Command::new("git")
-            .args(["config", "user.email", "test@test.com"])
-            .current_dir(root)
-            .output()
-            .ok()?;
-        Command::new("git")
-            .args(["config", "user.name", "Test"])
-            .current_dir(root)
-            .output()
-            .ok()?;
-        // Disable commit signing so environments with a global signing key
-        // do not turn this test repo into a no-commit setup that makes
-        // downstream assertions flaky.
-        Command::new("git")
-            .args(["config", "commit.gpgsign", "false"])
-            .current_dir(root)
-            .output()
-            .ok()?;
-        Command::new("git")
-            .args(["config", "tag.gpgsign", "false"])
-            .current_dir(root)
-            .output()
-            .ok()?;
-
-        // main.rs: 2 commits (3 lines initially, then 4)
-        std::fs::write(root.join("main.rs"), "1\n2\n3").ok()?;
-        Command::new("git")
-            .args(["add", "."])
-            .current_dir(root)
-            .output()
-            .ok()?;
-        Command::new("git")
-            .args(["commit", "-m", "c1"])
-            .current_dir(root)
-            .output()
-            .ok()?;
-
-        std::fs::write(root.join("main.rs"), "1\n2\n3\n4").ok()?;
-        Command::new("git")
-            .args(["add", "."])
-            .current_dir(root)
-            .output()
-            .ok()?;
-        Command::new("git")
-            .args(["commit", "-m", "c2"])
-            .current_dir(root)
-            .output()
-            .ok()?;
-
-        // lib.rs: 1 commit (5 lines)
-        std::fs::write(root.join("lib.rs"), "1\n2\n3\n4\n5").ok()?;
-        Command::new("git")
-            .args(["add", "."])
-            .current_dir(root)
-            .output()
-            .ok()?;
-        Command::new("git")
-            .args(["commit", "-m", "c3"])
-            .current_dir(root)
-            .output()
-            .ok()?;
-
-        Some(dir)
+    fn fixture_scores(rows: &[FileRow]) -> Result<GitScores> {
+        let repo = create_test_repo()?;
+        compute_git_scores(repo.path(), rows, 100, 100)
+            .context("missing scores for fixture history")
     }
 
     #[test]
-    fn test_compute_git_scores_commit_counts() {
-        let repo = match create_test_repo() {
-            Some(r) => r,
-            None => return, // Skip if git unavailable
-        };
+    fn test_compute_git_scores_commit_counts() -> Result<()> {
         let rows = vec![make_row("main.rs", 4), make_row("lib.rs", 5)];
-        let Some(scores) = compute_git_scores(repo.path(), &rows, 100, 100) else {
-            return; // git unavailable in this environment
-        };
+        let scores = fixture_scores(&rows)?;
 
         // main.rs has 2 commits, lib.rs has 1 commit
         assert_eq!(scores.commit_counts.get("main.rs"), Some(&2));
         assert_eq!(scores.commit_counts.get("lib.rs"), Some(&1));
+        Ok(())
     }
 
     #[test]
-    fn test_compute_git_scores_hotspots() {
-        let repo = match create_test_repo() {
-            Some(r) => r,
-            None => return,
-        };
+    fn test_compute_git_scores_hotspots() -> Result<()> {
         let rows = vec![make_row("main.rs", 4), make_row("lib.rs", 5)];
-        let Some(scores) = compute_git_scores(repo.path(), &rows, 100, 100) else {
-            return;
-        };
+        let scores = fixture_scores(&rows)?;
 
         // hotspot = lines * commits
         // main.rs: 4 lines * 2 commits = 8
         // lib.rs: 5 lines * 1 commit = 5
         assert_eq!(scores.hotspots.get("main.rs"), Some(&8));
         assert_eq!(scores.hotspots.get("lib.rs"), Some(&5));
+        Ok(())
     }
 
     #[test]
-    fn test_compute_git_scores_filters_children() {
-        let repo = match create_test_repo() {
-            Some(r) => r,
-            None => return,
-        };
+    fn test_compute_git_scores_filters_children() -> Result<()> {
         // Only include child rows - should be filtered out
         let rows = vec![FileRow {
             path: "main.rs".to_string(),
@@ -249,60 +236,40 @@ mod tests {
             bytes: 40,
             tokens: 20,
         }];
-        let scores = compute_git_scores(repo.path(), &rows, 100, 100);
-
-        // Child rows should be filtered, so commit_counts should be empty
-        // compute_git_scores may return None in some environments
-        let Some(scores) = scores else { return };
+        let scores = fixture_scores(&rows)?;
         assert!(scores.commit_counts.is_empty());
+        Ok(())
     }
 
     #[test]
-    fn test_compute_git_scores_non_repo_returns_none() {
-        let dir = tempfile::tempdir().unwrap();
+    fn test_compute_git_scores_non_repo_returns_none() -> Result<()> {
+        let dir = tempfile::tempdir()?;
         let rows = vec![];
         // Not a git repo, should return None
         assert!(compute_git_scores(dir.path(), &rows, 100, 100).is_none());
-    }
-
-    #[test]
-    fn test_normalize_path_backslash() {
-        assert_eq!(normalize_path("foo\\bar\\baz.rs"), "foo/bar/baz.rs");
-    }
-
-    #[test]
-    fn test_normalize_path_dot_slash() {
-        assert_eq!(normalize_path("./src/main.rs"), "src/main.rs");
+        Ok(())
     }
 
     // ==================== Mutant killer tests ====================
 
     #[test]
-    fn test_compute_git_scores_returns_some() {
+    fn test_compute_git_scores_returns_some() -> Result<()> {
         // Kills "compute_git_scores -> None" mutant
-        let repo = match create_test_repo() {
-            Some(r) => r,
-            None => return,
-        };
         let rows = vec![make_row("main.rs", 4)];
+        let repo = create_test_repo()?;
         let result = compute_git_scores(repo.path(), &rows, 100, 100);
         assert!(
             result.is_some(),
             "compute_git_scores should return Some for valid git repo"
         );
+        Ok(())
     }
 
     #[test]
-    fn test_compute_git_scores_not_default() {
+    fn test_compute_git_scores_not_default() -> Result<()> {
         // Kills "compute_git_scores -> Some(Default::default())" mutant
-        let repo = match create_test_repo() {
-            Some(r) => r,
-            None => return,
-        };
         let rows = vec![make_row("main.rs", 4), make_row("lib.rs", 5)];
-        let Some(scores) = compute_git_scores(repo.path(), &rows, 100, 100) else {
-            return;
-        };
+        let scores = fixture_scores(&rows)?;
 
         // Scores should not be empty (kills Default::default() mutant)
         assert!(
@@ -310,72 +277,43 @@ mod tests {
             "commit_counts should not be empty"
         );
         assert!(!scores.hotspots.is_empty(), "hotspots should not be empty");
+        Ok(())
     }
 
     #[test]
-    fn test_commit_count_increment() {
+    fn test_commit_count_increment() -> Result<()> {
         // Kills "+= -> -=" mutant on commit counting
         // main.rs has 2 commits, so count must be > 0 (not negative from subtraction)
-        let repo = match create_test_repo() {
-            Some(r) => r,
-            None => return,
-        };
         let rows = vec![make_row("main.rs", 4)];
-        let Some(scores) = compute_git_scores(repo.path(), &rows, 100, 100) else {
-            return;
-        };
+        let scores = fixture_scores(&rows)?;
 
         let count = scores.commit_counts.get("main.rs").copied().unwrap_or(0);
         assert!(count > 0, "commit count must be positive, got {count}");
         assert_eq!(count, 2, "main.rs should have exactly 2 commits");
+        Ok(())
     }
 
     #[test]
-    fn test_hotspot_multiplication() {
+    fn test_hotspot_multiplication() -> Result<()> {
         // Kills "lines * commits -> lines + commits" or "lines / commits" mutants
-        let repo = match create_test_repo() {
-            Some(r) => r,
-            None => return,
-        };
         // main.rs: 4 lines, 2 commits
         // If multiplication: 4 * 2 = 8
         // If addition: 4 + 2 = 6
         // If division: 4 / 2 = 2
         let rows = vec![make_row("main.rs", 4)];
-        let Some(scores) = compute_git_scores(repo.path(), &rows, 100, 100) else {
-            return;
-        };
+        let scores = fixture_scores(&rows)?;
 
         let hotspot = scores.hotspots.get("main.rs").copied().unwrap_or(0);
         assert_eq!(
             hotspot, 8,
             "hotspot should be lines * commits = 4 * 2 = 8, got {hotspot}"
         );
+        Ok(())
     }
 
     #[test]
-    fn test_normalize_path_not_empty() {
-        // Kills "normalize_path -> empty string" mutant
-        assert!(!normalize_path("foo/bar").is_empty());
-        assert!(!normalize_path("test.rs").is_empty());
-        assert!(!normalize_path("./src/lib.rs").is_empty());
-    }
-
-    #[test]
-    fn test_normalize_path_not_xyzzy() {
-        // Kills "normalize_path -> xyzzy" mutant
-        assert_ne!(normalize_path("foo/bar"), "xyzzy");
-        assert_ne!(normalize_path("test.rs"), "xyzzy");
-        assert_ne!(normalize_path("./src/lib.rs"), "xyzzy");
-    }
-
-    #[test]
-    fn test_filter_only_parent_files() {
+    fn test_filter_only_parent_files() -> Result<()> {
         // Kills "== FileKind::Parent -> != FileKind::Parent" mutant
-        let repo = match create_test_repo() {
-            Some(r) => r,
-            None => return,
-        };
         // Mix of parent and child rows
         let rows = vec![
             make_row("main.rs", 4), // Parent
@@ -392,8 +330,7 @@ mod tests {
                 tokens: 25,
             },
         ];
-        let scores = compute_git_scores(repo.path(), &rows, 100, 100);
-        let Some(scores) = scores else { return };
+        let scores = fixture_scores(&rows)?;
 
         // Only main.rs (Parent) should appear
         assert!(scores.commit_counts.contains_key("main.rs"));
@@ -401,18 +338,14 @@ mod tests {
             !scores.commit_counts.contains_key("lib.rs"),
             "Child file lib.rs should be filtered out"
         );
+        Ok(())
     }
 
     #[test]
-    fn test_path_matching_with_normalization() {
+    fn test_path_matching_with_normalization() -> Result<()> {
         // Tests that path normalization works for matching git paths to FileRow paths
-        let repo = match create_test_repo() {
-            Some(r) => r,
-            None => return,
-        };
-        // Use backslash path (Windows-style) - should still match
         let rows = vec![FileRow {
-            path: "main.rs".to_string(), // Forward slash
+            path: "main.rs".to_string(),
             module: "(root)".to_string(),
             lang: "Rust".to_string(),
             kind: FileKind::Parent,
@@ -423,15 +356,14 @@ mod tests {
             bytes: 40,
             tokens: 20,
         }];
-        let Some(scores) = compute_git_scores(repo.path(), &rows, 100, 100) else {
-            return;
-        };
+        let scores = fixture_scores(&rows)?;
 
         // Should find the file despite potential path differences
         assert!(
             scores.commit_counts.contains_key("main.rs"),
             "Should match file after normalization"
         );
+        Ok(())
     }
 }
 

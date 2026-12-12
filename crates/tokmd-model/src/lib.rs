@@ -22,16 +22,19 @@ use std::path::Path;
 mod aggregate;
 mod children;
 pub mod module_key;
+mod native;
 mod rows;
 mod sorting;
 
 pub use aggregate::{
     create_export_data, create_export_data_from_rows, create_lang_report,
     create_lang_report_from_rows, create_module_report, create_module_report_from_rows,
+    try_create_export_data, try_create_lang_report, try_create_module_report,
 };
+pub use native::native_report_path;
 pub use rows::{
-    InMemoryRowInput, collect_file_rows, collect_in_memory_file_rows, unique_parent_file_count,
-    unique_parent_file_count_from_rows,
+    InMemoryRowInput, collect_file_rows, collect_in_memory_file_rows, try_collect_file_rows,
+    try_collect_in_memory_file_rows, unique_parent_file_count, unique_parent_file_count_from_rows,
 };
 
 /// Compute the average of `lines` over `files`, rounding to nearest integer.

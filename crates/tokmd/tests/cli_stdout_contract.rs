@@ -11,6 +11,10 @@ use tempfile::TempDir;
 #[cfg(feature = "git")]
 mod common;
 
+#[path = "support/cli_output.rs"]
+mod cli_output;
+use cli_output::command;
+
 struct Fixture(TempDir);
 
 impl Fixture {
@@ -26,21 +30,7 @@ impl Fixture {
     }
 
     fn command(&self, args: &[&str]) -> Command {
-        let root = self.0.path();
-        let mut cmd = Command::new(assert_cmd::cargo::cargo_bin!("tokmd"));
-        cmd.current_dir(root)
-            .env("TOKMD_CONFIG", root.join("tokmd.toml"))
-            .env("XDG_CONFIG_HOME", root)
-            .env("APPDATA", root)
-            .env("NO_COLOR", "1")
-            .env_remove("CLICOLOR_FORCE")
-            .env_remove("FORCE_COLOR")
-            .env_remove("TOKMD_PROFILE")
-            .env_remove("TOKMD_PROGRESS_EVENTS")
-            .env_remove("RUST_BACKTRACE")
-            .arg("--no-progress")
-            .args(args);
-        cmd
+        command(self.0.path(), args)
     }
 
     fn rejected(&self, args: &[&str]) -> Result<()> {
@@ -167,8 +157,8 @@ fn shared_pipe_keeps_the_output_error_even_with_progress_or_notes() -> Result<()
 #[test]
 fn shared_pipe_preserves_packet_artifacts_before_the_failed_echo() -> Result<()> {
     let f = Fixture::new()?;
-    ensure!(common::init_git_repo(f.0.path()));
-    ensure!(common::git_add_commit(f.0.path(), "fixture"));
+    common::try_init_git_repo(f.0.path())?;
+    common::try_git_add_commit(f.0.path(), "fixture")?;
     let args = [
         "packet",
         "generate",
@@ -482,8 +472,8 @@ fn syntax_reports_output_failure_before_invalid_source() -> Result<()> {
 #[test]
 fn evidence_packet_retries_after_rejected_stdout() -> Result<()> {
     let f = Fixture::new()?;
-    ensure!(common::init_git_repo(f.0.path()));
-    ensure!(common::git_add_commit(f.0.path(), "fixture"));
+    common::try_init_git_repo(f.0.path())?;
+    common::try_git_add_commit(f.0.path(), "fixture")?;
     let dir = f.0.path().join("sensors/tokmd");
     fs::create_dir_all(&dir)?;
     fs::write(dir.join("analyze.md"), "# Analysis\n")?;
@@ -583,8 +573,8 @@ fn rendered_packets_retry_with_a_final_newline() -> Result<()> {
 fn git_reports_preserve_artifacts_and_exact_framing() -> Result<()> {
     let f = Fixture::new()?;
     let root = f.0.path();
-    ensure!(common::init_git_repo(root));
-    ensure!(common::git_add_commit(root, "fixture"));
+    common::try_init_git_repo(root)?;
+    common::try_git_add_commit(root, "fixture")?;
     let artifacts = root.join("artifacts/tokmd");
     let sensor_mode = ["cockpit", "--base", "HEAD", "--sensor-mode"];
     f.rejected(&sensor_mode)?;

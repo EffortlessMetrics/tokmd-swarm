@@ -20,7 +20,7 @@
 
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use tokmd_types::RedactMode;
+use redact::redact_module_roots;
 
 pub mod analysis;
 pub mod badge;
@@ -57,14 +57,6 @@ pub use tokmd_packets::{
     preset_title, render_packet_bundle_markdown, render_packet_preset_markdown, validate_manifest,
 };
 
-fn redact_module_roots(roots: &[String], redact: RedactMode) -> Vec<String> {
-    if redact == RedactMode::All {
-        roots.iter().map(|r| short_hash(r)).collect()
-    } else {
-        roots.to_vec()
-    }
-}
-
 fn now_ms() -> u128 {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)
@@ -88,10 +80,17 @@ mod tests {
     }
 
     #[test]
-    fn normalize_scan_input_backslash_to_forward() {
+    fn normalize_scan_input_backslash_follows_native_semantics() {
         let p = Path::new("src\\lib.rs");
         let normalized = normalize_scan_input(p);
-        assert_eq!(normalized, "src/lib.rs");
+        assert_eq!(
+            normalized,
+            if cfg!(windows) {
+                "src/lib.rs"
+            } else {
+                r"src\lib.rs"
+            }
+        );
     }
 
     #[test]
@@ -110,6 +109,7 @@ mod tests {
 
     proptest! {
         #[test]
+        #[cfg(windows)]
         fn normalize_scan_input_no_backslash(s in "[a-zA-Z0-9_/\\\\.]+") {
             let p = Path::new(&s);
             let normalized = normalize_scan_input(p);
