@@ -931,6 +931,29 @@ fn git_fixture_changes_run_all_the_integration_targets() -> Result<()> {
 }
 
 #[test]
+fn affected_callable_baseline_inputs_select_the_checker() -> Result<()> {
+    let paths = [
+        "xtask/tests/support/git.rs",
+        "xtask/src/cli.rs",
+        "xtask/src/main.rs",
+        "xtask/src/tasks/mod.rs",
+        "Cargo.lock",
+    ];
+    for path in paths {
+        require_proof_once(
+            &[path],
+            "rust_callable_baseline",
+            "cargo --locked xtask rust-maintainability",
+        )?;
+    }
+    require_proof_once(
+        &paths,
+        "rust_callable_baseline",
+        "cargo test --locked -p xtask --bin xtask rust_maintainability",
+    )
+}
+
+#[test]
 fn affected_version_tool_changes_run_the_shared_discovery_and_consumer_tests() -> Result<()> {
     let paths = [
         "xtask/src/tasks/bump.rs",
