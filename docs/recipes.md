@@ -884,8 +884,9 @@ jobs:
 
 **Release comparison**:
 
-`tokmd diff` reads saved run directories; `.` would look for `./lang.json`
-instead of scanning the checkout. Capture the current checkout before comparing.
+`tokmd diff` reads saved runs. With `.`, it looks for `./receipt.json` or,
+if the manifest is absent, `./lang.json`. Capture the current checkout before
+comparing.
 
 ```bash
 # Before release: save the current checkout, then compare the two saved runs
