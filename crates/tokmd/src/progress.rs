@@ -22,7 +22,7 @@ fn progress_event_json(kind: &str, message: &str) -> String {
 
 fn emit_progress_event(kind: &str, message: &str) {
     if progress_events_enabled() {
-        eprintln!("{}", progress_event_json(kind, message));
+        crate::diagnostic(format_args!("{}", progress_event_json(kind, message)));
     }
 }
 
