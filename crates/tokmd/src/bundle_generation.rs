@@ -81,6 +81,16 @@ impl BundleManifest for HandoffManifest {
     }
 }
 
+// A user-specified index name can already fill a filesystem component.
+// Keep normal recovery names readable and bound both paths for long leaves.
+fn recovery_name(prefix: &str, name: &str) -> String {
+    if prefix.len() + 1 + name.len() > 255 {
+        format!("{prefix}-{}", blake3::hash(name.as_bytes()))
+    } else {
+        format!("{prefix}-{name}")
+    }
+}
+
 pub(crate) struct Generation {
     dest: PathBuf,
     stage: PathBuf,
@@ -258,8 +268,12 @@ impl Generation {
         // keeps the reservation in place and makes remove_dir fail.
         let remove = |name: &str| {
             drop(fs::remove_file(self.stage.join(name)));
-            drop(fs::remove_file(self.stage.join(format!("previous-{name}"))));
-            drop(fs::remove_file(self.stage.join(format!("original-{name}"))));
+            drop(fs::remove_file(
+                self.stage.join(recovery_name("previous", name)),
+            ));
+            drop(fs::remove_file(
+                self.stage.join(recovery_name("original", name)),
+            ));
         };
         if let Some(name) = self.single.as_deref() {
             remove(name);

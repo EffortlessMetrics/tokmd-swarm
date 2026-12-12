@@ -1,5 +1,5 @@
 //! Withdraw the previous manifest first and advertise the new one last.
-use super::{DestinationError, Generation, StagedWriter, boundary};
+use super::{DestinationError, Generation, StagedWriter, boundary, recovery_name};
 use anyhow::{Result, bail, ensure};
 use std::fs::{self, File};
 use std::io::{self, Write};
@@ -62,11 +62,11 @@ pub(super) fn replace_and_retire(
 
 impl<'a> Switch<'a> {
     fn original(&self, name: &str) -> PathBuf {
-        self.stage.join(format!("original-{name}"))
+        self.stage.join(recovery_name("original", name))
     }
 
     fn backup(&self, name: &str) -> PathBuf {
-        self.stage.join(format!("previous-{name}"))
+        self.stage.join(recovery_name("previous", name))
     }
 
     fn apply(&mut self, names: &[&'a str], retired: &[&'a str]) -> Result<()> {

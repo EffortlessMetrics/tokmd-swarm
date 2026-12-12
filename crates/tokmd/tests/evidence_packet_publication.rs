@@ -107,3 +107,17 @@ fn missing_evidence_still_publishes_a_diagnostic_manifest() -> Result<()> {
     }
     Ok(())
 }
+
+#[cfg(unix)]
+#[test]
+fn a_max_length_index_name_can_be_replaced() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let root = dir.path();
+    let name = format!("{}.json", "x".repeat(250));
+    fs::write(root.join(&name), "old index")?;
+    let result = index(root, &name).assert().failure();
+    let bytes = fs::read(root.join(&name))?;
+    assert_eq!(bytes, result.get_output().stdout);
+    assert!(!root.join(".tokmd-bundle-stage").try_exists()?);
+    Ok(())
+}
