@@ -60,3 +60,9 @@ mod moved_tests;
 // Main effort builder entrypoint.
 pub use model::build_effort_report;
 pub use request::{EffortLayer, EffortModelKind, EffortRequest};
+
+#[cfg(all(test, feature = "git"))]
+#[path = "../../tests/support/git.rs"]
+mod git_setup;
+#[cfg(all(test, feature = "git"))]
+use git_setup::run as fixture_git;

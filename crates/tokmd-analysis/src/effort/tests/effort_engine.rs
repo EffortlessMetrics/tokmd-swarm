@@ -63,16 +63,6 @@ fn write_file(path: &Path, body: &str) {
     fs::write(path, body).unwrap();
 }
 
-/// Run a git command inside a temporary scenario repository.
-fn git(repo: &Path, args: &[&str]) {
-    let status = tokmd_git::git_cmd().arg("-C").arg(repo).args(args).status();
-    assert!(
-        status.as_ref().is_ok_and(|exit| exit.success()),
-        "git {:?} failed: {status:?}",
-        args
-    );
-}
-
 /// Build a compact `ExportData` fixture with predictable per-file inventory.
 ///
 /// Use this when the test cares about deterministic effort math more than
@@ -742,29 +732,25 @@ fn effort_confidence_distinguishes_signal_coverage() {
 /// section with changed-file counts, blast radius, and bounded effort impact when
 /// git delta support is enabled.
 #[test]
-fn effort_delta_infers_changed_files_modules_and_blast_radius() {
+fn effort_delta_infers_changed_files_modules_and_blast_radius() -> anyhow::Result<()> {
     let repo = mk_temp_dir("tokmd-effort-delta");
     fs::create_dir_all(repo.join("src")).unwrap();
     let _guard = TempDirGuard(repo.clone());
 
-    git(&repo, &["init"]);
-    git(&repo, &["config", "user.name", "tokmd-tests"]);
-    git(&repo, &["config", "user.email", "tokmd-tests@example.com"]);
-    // Disable commit signing so environments with a global signing config
-    // (e.g. some sandboxes) don't make this fixture unable to record commits.
-    git(&repo, &["config", "commit.gpgsign", "false"]);
-    git(&repo, &["config", "tag.gpgsign", "false"]);
-
-    write_file(&repo.join("src/main.rs"), "fn main() {}\n");
-    git(&repo, &["add", "."]);
-    git(&repo, &["commit", "-m", "initial"]);
-
-    write_file(
-        &repo.join("src/main.rs"),
-        "fn main() {\n    println!(\"hello\");\n}\n",
-    );
-    git(&repo, &["add", "."]);
-    git(&repo, &["commit", "-m", "add output"]);
+    #[cfg(feature = "git")]
+    {
+        use crate::effort::fixture_git;
+        fixture_git(&repo, &["init", "--quiet"])?;
+        write_file(&repo.join("src/main.rs"), "fn main() {}\n");
+        fixture_git(&repo, &["add", "."])?;
+        fixture_git(&repo, &["commit", "-qm", "initial"])?;
+        write_file(
+            &repo.join("src/main.rs"),
+            "fn main() {\n    println!(\"hello\");\n}\n",
+        );
+        fixture_git(&repo, &["add", "."])?;
+        fixture_git(&repo, &["commit", "-qm", "add output"])?;
+    }
 
     let export = make_export(12);
     let derived = make_derived(12, 0.0, 1);
@@ -804,6 +790,7 @@ fn effort_delta_infers_changed_files_modules_and_blast_radius() {
                 .contains("delta estimation requires the tokmd-git feature")
         );
     }
+    Ok(())
 }
 
 #[test]
