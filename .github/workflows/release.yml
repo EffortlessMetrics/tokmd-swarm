@@ -239,14 +239,21 @@ jobs:
           [[ "${GITHUB_REF_NAME}" =~ ^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]
           source="$(git rev-parse --verify 'HEAD^{commit}')"
           test "${source}" = "${GITHUB_SHA}"
-          version="$(cargo metadata --locked --no-deps --format-version 1 | jq -er '.packages[] | select(.name == "tokmd") | .version')"
+          metadata="$(cargo metadata --locked --no-deps --format-version 1)"
+          version="$(jq -er '.packages[] | select(.name == "tokmd") | .version' <<<"${metadata}")"
+          # Independently bind the set of eligible workspace members. The
+          # publisher alone chooses the dependency order.
+          members="$(jq -ce '[.packages[] | select(.publish == null or (.publish | index("crates-io"))) |
+            .name] | sort | select(length > 0 and length == (unique | length))' <<<"${metadata}")"
           test "${version}" = "${GITHUB_REF_NAME#v}"
           tree="$(git rev-parse --verify 'HEAD^{tree}')"
           mkdir -p target/publishing
           jq -n --arg source "${source}" --arg tree "${tree}" --arg tag "${GITHUB_REF_NAME}" \
             --arg version "${version}" --arg repository "${GITHUB_REPOSITORY}" \
             --arg run "${GITHUB_RUN_ID}" --arg attempt "${GITHUB_RUN_ATTEMPT}" \
-            '{source_commit:$source,source_tree:$tree,tag:$tag,version:$version,repository:$repository,run_id:$run,run_attempt:$attempt}' \
+            --argjson members "${members}" \
+            '{source_commit:$source,source_tree:$tree,tag:$tag,version:$version,repository:$repository,
+              run_id:$run,run_attempt:$attempt,members:$members}' \
             > target/publishing/workflow-identity.json
           # Build before the registry credential becomes available.
           cargo build --locked -p xtask
@@ -279,10 +286,16 @@ jobs:
           for ((i=previous+1; i<GITHUB_RUN_ATTEMPT; i++)); do
             gh api --paginate --slurp \
               "repos/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}/attempts/${i}/jobs?per_page=100" |
-              jq -e 'length > 0 and ([.[].jobs[]] | length > 0 and
-                all(.[]; .name != "Publish to crates.io" or .conclusion == "skipped" or
-                  any(.steps[]; .name == "Publish crates with identity-bound receipts" and
-                      .conclusion == "skipped")))' >/dev/null
+              jq -e --argjson attempt "${i}" '
+                length > 0 and all(.[]; (.jobs | type) == "array") and
+                ([.[].jobs[]] | length > 0 and length == (map(.id) | unique | length) and
+                 all(.[]; (.id | type) == "number" and
+                   (.name | type == "string" and length > 0) and .status == "completed" and
+                   .head_sha == env.GITHUB_SHA and (.run_id | tostring) == env.GITHUB_RUN_ID and
+                   .run_attempt == $attempt and
+                   (.name != "Publish to crates.io" or .conclusion == "skipped" or
+                    ([.steps[] | select(.name == "Publish crates with identity-bound receipts") |
+                       .conclusion] == ["skipped"]))))' >/dev/null
           done
           if (( previous == 0 )); then
             echo 'Earlier attempts never reached publication. All registry versions will be checked.'
@@ -331,7 +344,10 @@ jobs:
           CARGO_REGISTRY_TOKEN="${token}" target/debug/xtask publish "${args[@]}"
           unset token
           [[ -f "${receipt}" && ! -L "${receipt}" && -s "${receipt}" ]]
-          jq -e --argjson prior "${generation}" '
+          jq -e --argjson prior "${generation}" --slurpfile id target/publishing/workflow-identity.json '
+            ($id | length == 1) and
+            .identity.source_tree == $id[0].source_tree and (.identity.source_tree | test("^[0-9a-f]{40}$")) and
+            (.publish_order | sort) == $id[0].members and
             .schema == "tokmd.publish_receipt.v3" and .schema_version == 3 and
             .state == "complete" and (.generation | type == "number" and . > $prior) and
             .identity.source_commit == env.GITHUB_SHA and
@@ -370,13 +386,19 @@ jobs:
               exit 1
             fi
             if (( code == 0 )); then
-              jq -e '
+              jq -e --slurpfile id target/publishing/workflow-identity.json '
+                ($id | length == 1) and ([.crates[].name] | sort) == $id[0].members and
                 .schema_version == "tokmd.publish_registry.v1" and .status == "passed" and
                 .workspace_version == (env.GITHUB_REF_NAME | ltrimstr("v")) and
                 (.crates | length > 0) and
                 all(.crates[]; .state == "present" and .dependencies_resolvable == true and
                     .version == (env.GITHUB_REF_NAME | ltrimstr("v")))
               ' target/publishing/registry-inventory.json >/dev/null
+              if [[ -f target/publishing/publish-receipt.json ]]; then
+                jq -e --slurpfile receipt target/publishing/publish-receipt.json '
+                  ($receipt | length == 1) and [.crates[].name] == $receipt[0].publish_order
+                ' target/publishing/registry-inventory.json >/dev/null
+              fi
               exit 0
             fi
             if (( attempt == 3 || code == 124 || code == 137 )); then
@@ -391,7 +413,8 @@ jobs:
         timeout-minutes: 5
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
-          name: release-publish-${{ github.sha }}-${{ github.run_attempt }}
+          # Preserve pre-publisher diagnostics without hiding the last checkpoint.
+          name: ${{ steps.publisher.outcome == 'skipped' && 'release-diagnostics' || 'release-publish' }}-${{ github.sha }}-${{ github.run_attempt }}
           path: |
             target/publishing/workflow-identity.json
             target/publishing/publish-receipt.json

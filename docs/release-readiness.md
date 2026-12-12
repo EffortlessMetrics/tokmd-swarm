@@ -51,8 +51,10 @@ Git and registry reads run with both crates.io token variables removed. The job
 has read-only repository access. RC tags skip this job.
 
 For an authorized retry, rerun the original stable tag workflow. Each attempt
-uploads `release-publish-<commit>-<attempt>` for 30 days, including partial
-results on ordinary failures. Check `workflow-identity.json`, the Rust receipt
+that reached the publisher uploads `release-publish-<commit>-<attempt>`
+for 30 days, including partial results on ordinary failures. Attempts that
+skipped publication keep separate `release-diagnostics-<commit>-<attempt>`
+artifacts so they cannot hide a previous checkpoint. Check `workflow-identity.json`, the Rust receipt
 and the separate `registry-inventory.json`. A successful command without fresh
 evidence fails the job. The newest applicable artifact must match this run,
 attempt, repository, tag and commit. Missing, malformed, expired or ambiguous
