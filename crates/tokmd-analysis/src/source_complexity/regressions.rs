@@ -105,3 +105,48 @@ fn complete_bodies_agree_with_the_content_scorer() {
     assert_eq!(summary.total_complexity as usize, full.total_cc);
     assert_eq!(summary.max_complexity as usize, full.max_cc);
 }
+
+#[test]
+fn return_type_macros_do_not_end_the_signature() {
+    check(
+        "fn numeric(x: bool) -> ty! { u8 } {\n if x { 1 } else { 0 }\n}",
+        1,
+        2,
+        2,
+        3,
+    );
+    check(
+        "fn numeric(x: bool) -> m::ty!\n{ u8 }\n{ if x { 1 } else { 0 } }",
+        1,
+        2,
+        2,
+        3,
+    );
+    check("fn never() -> ! { loop {} }", 1, 2, 2, 1);
+}
+
+#[test]
+fn empty_closure_arguments_are_not_logical_branches() {
+    check(
+        "fn one(x: Option<u8>) -> u8 { x.unwrap_or_else(|| 1) }",
+        1,
+        1,
+        1,
+        1,
+    );
+    check(
+        "fn two(x: Option<bool>, y: bool) -> bool {\n x.unwrap_or_else(move || y || !y) && y\n}",
+        1,
+        3,
+        3,
+        3,
+    );
+    check(
+        "fn three(x: bool) { let c = || x; if c() || !x {} }",
+        1,
+        3,
+        3,
+        1,
+    );
+    check("fn four(x: bool) -> bool { x\n || !x }", 1, 2, 2, 2);
+}
