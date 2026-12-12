@@ -27,7 +27,18 @@ on:
           - rc
           - stable
   workflow_call:
+    outputs:
+      artifact_id:
+        description: Consolidated consumer receipt artifact ID
+        value: ${{ jobs.aggregate.outputs.artifact_id }}
+      artifact_digest:
+        description: Consolidated consumer receipt artifact SHA-256
+        value: ${{ jobs.aggregate.outputs.artifact_digest }}
     inputs:
+      container_digest:
+        description: Exact digest verified by the tag producer
+        required: true
+        type: string
       release_repository:
         description: Publication repository containing the release
         required: true
@@ -81,6 +92,7 @@ jobs:
           mkdir -p release-assets receipt
           write_receipt() {
             python3 - "$status" "$checksum_status" "$attestation_status" <<'PY'
+          import hashlib
           import json
           import os
           import sys
@@ -88,11 +100,17 @@ jobs:
 
           status, checksums, attestations = sys.argv[1:]
           Path("receipt/release-assets.json").write_text(json.dumps({
-              "schema": "tokmd.release_consumer_smoke.v1",
+              "schema": "tokmd.release_consumer_smoke.v2",
+              "repository": os.environ["RELEASE_REPOSITORY"],
+              "source_commit": os.environ.get("TAG_SHA", ""),
+              "run_id": os.environ["GITHUB_RUN_ID"],
+              "run_attempt": os.environ["GITHUB_RUN_ATTEMPT"],
+              "release_kind": os.environ["RELEASE_KIND"],
               "kind": "release-assets",
               "tag": os.environ["TAG"],
               "expected_version": os.environ["EXPECTED_VERSION"],
-              "release_kind": os.environ["RELEASE_KIND"],
+              "assets": {p.name: hashlib.sha256(p.read_bytes()).hexdigest()
+                         for p in Path("release-assets").iterdir() if p.is_file()},
               "status": status,
               "checksums": checksums,
               "attestations": attestations,
@@ -101,6 +119,9 @@ jobs:
           }
           trap write_receipt EXIT
 
+          test "$TAG" = "v${EXPECTED_VERSION}"
+          [[ "$TAG" =~ ^v[0-9]+[.][0-9]+[.][0-9]+(-rc[.][0-9]+)?$ ]]
+          [[ "$RELEASE_REPOSITORY" == EffortlessMetrics/tokmd ]]
           tag_ref="repos/${RELEASE_REPOSITORY}/git/ref/tags/${TAG}"
           tag_sha="$(gh api "$tag_ref" --jq '.object.sha')"
           tag_type="$(gh api "$tag_ref" --jq '.object.type')"
@@ -108,7 +129,12 @@ jobs:
             tag_sha="$(gh api "repos/${RELEASE_REPOSITORY}/git/tags/${tag_sha}" --jq '.object.sha')"
           fi
           printf 'tag_sha=%s\n' "$tag_sha" >> "$GITHUB_OUTPUT"
-          test "${#tag_sha}" -eq 40
+          [[ "$tag_sha" =~ ^[0-9a-f]{40}$ ]]
+          export TAG_SHA="$tag_sha"
+          if [[ "$GITHUB_EVENT_NAME" == push ]]; then
+            test "$tag_sha" = "$GITHUB_SHA"
+            test "$GITHUB_REF" = "refs/tags/$TAG"
+          fi
 
           gh release download "$TAG" \
             --repo "$RELEASE_REPOSITORY" \
@@ -116,7 +142,23 @@ jobs:
           test -s release-assets/checksums.txt
           (
             cd release-assets
-            sha256sum -c checksums.txt
+            sha256sum --strict -c checksums.txt
+            python3 - <<'PY'
+          from pathlib import Path
+          import hashlib
+          import os
+
+          manifest = Path("checksums.txt").read_text().splitlines()
+          actual = {p.name: hashlib.sha256(p.read_bytes()).hexdigest()
+                    for p in Path(".").iterdir() if p.name != "checksums.txt"}
+          expected = sorted(f"{digest}  {name}" for name, digest in actual.items())
+          wasm = "tokmd-wasm-" + os.environ["TAG"]
+          tarball = wasm + ".tar.gz"
+          if Path(wasm + ".sha256").read_bytes() != f"{actual[tarball]}  {tarball}\n".encode():
+              raise SystemExit("standalone WASM checksum differs from the downloaded tarball")
+          if sorted(manifest) != expected:
+              raise SystemExit("release checksum inventory differs from downloaded assets")
+          PY
           )
           checksum_status=passed
 
@@ -132,15 +174,19 @@ jobs:
             tokmd-wasm-bundle-size.txt; do
             test -s "release-assets/${asset}"
           done
+          attestation_status=failed
           for asset in \
             tokmd-linux-amd64 \
             tokmd-linux-arm64 \
             tokmd-macos-amd64 \
             tokmd-macos-arm64 \
             tokmd-windows-amd64.exe \
-            "${wasm_prefix}.tar.gz"; do
+            "${wasm_prefix}.tar.gz" \
+            "${wasm_prefix}.sha256" \
+            tokmd-wasm-bundle-size.txt; do
             gh attestation verify "release-assets/${asset}" \
-              --repo "$RELEASE_REPOSITORY"
+              --repo "$RELEASE_REPOSITORY" --source-digest "$tag_sha" \
+              --source-ref "refs/tags/$TAG" --signer-workflow "$RELEASE_REPOSITORY/.github/workflows/release.yml"
           done
           attestation_status=passed
           status=passed
@@ -155,7 +201,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.0
         with:
-          name: consumer-smoke-release-assets
+          name: consumer-smoke-${{ github.run_attempt }}-release-assets
           path: receipt/release-assets.json
           if-no-files-found: error
 
@@ -185,13 +231,15 @@ jobs:
           - id: macos-arm64
             surface: binary-macos-arm64
             artifact: tokmd-macos-arm64
-            runner: macos-14
+            runner: macos-15
             architecture: arm64
           - id: windows-amd64
             surface: binary-windows-amd64
             artifact: tokmd-windows-amd64.exe
             runner: windows-latest
             architecture: x86_64
+    env:
+      TAG_SHA: ${{ needs.release-assets.outputs.tag_sha }}
     steps:
       - name: Download exact binary
         shell: bash
@@ -207,6 +255,7 @@ jobs:
           mkdir -p release receipt
           write_receipt() {
             python3 - "$status" "$observed_version" <<'PY'
+          import hashlib
           import json
           import os
           import sys
@@ -214,10 +263,17 @@ jobs:
 
           status, observed = sys.argv[1:]
           Path(f"receipt/binary-{os.environ['MATRIX_ID']}.json").write_text(json.dumps({
-              "schema": "tokmd.release_consumer_smoke.v1",
+              "schema": "tokmd.release_consumer_smoke.v2",
+              "repository": os.environ["RELEASE_REPOSITORY"],
+              "source_commit": os.environ.get("TAG_SHA", ""),
+              "run_id": os.environ["GITHUB_RUN_ID"],
+              "run_attempt": os.environ["GITHUB_RUN_ATTEMPT"],
+              "release_kind": os.environ["RELEASE_KIND"],
               "kind": "binary",
               "surface": os.environ["MATRIX_SURFACE"],
               "artifact": os.environ["MATRIX_ARTIFACT"],
+              "sha256": hashlib.sha256((Path("release") / os.environ["MATRIX_ARTIFACT"]).read_bytes()).hexdigest()
+                        if status == "passed" else None,
               "runner": os.environ.get("RUNNER_NAME", "unknown"),
               "architecture": os.environ["MATRIX_ARCHITECTURE"],
               "tag": os.environ["TAG"],
@@ -236,7 +292,7 @@ jobs:
           bin="$PWD/release/$MATRIX_ARTIFACT"
           chmod +x "$bin" 2>/dev/null || true
           observed_version="$($bin --version | tr -d '\r')"
-          grep -qx "tokmd ${EXPECTED_VERSION}" <<< "$observed_version"
+          test "$observed_version" = "tokmd ${EXPECTED_VERSION}"
 
           machine="$($bin --show-config)"
           test -n "$machine"
@@ -295,7 +351,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.0
         with:
-          name: consumer-smoke-binary-${{ matrix.id }}
+          name: consumer-smoke-${{ github.run_attempt }}-binary-${{ matrix.id }}
           path: receipt/binary-${{ matrix.id }}.json
           if-no-files-found: error
 
@@ -325,8 +381,14 @@ jobs:
           from pathlib import Path
 
           Path("receipt/nix.json").write_text(json.dumps({
-              "schema": "tokmd.release_consumer_smoke.v1",
+              "schema": "tokmd.release_consumer_smoke.v2",
+              "repository": os.environ["RELEASE_REPOSITORY"],
+              "source_commit": os.environ.get("TAG_SHA", ""),
+              "run_id": os.environ["GITHUB_RUN_ID"],
+              "run_attempt": os.environ["GITHUB_RUN_ATTEMPT"],
+              "release_kind": os.environ["RELEASE_KIND"],
               "kind": "nix",
+              "observed_version": os.environ.get("NIX_VERSION", ""),
               "tag": os.environ["TAG"],
               "expected_version": os.environ["EXPECTED_VERSION"],
               "status": sys.argv[1],
@@ -342,7 +404,8 @@ jobs:
           fi
           nix build --no-write-lock-file "github:${RELEASE_REPOSITORY}?rev=${TAG_SHA}"
           version_output="$(nix run --no-write-lock-file "github:${RELEASE_REPOSITORY}?rev=${TAG_SHA}" -- --version)"
-          grep -qx "tokmd ${EXPECTED_VERSION}" <<< "$version_output"
+          test "$version_output" = "tokmd ${EXPECTED_VERSION}"
+          export NIX_VERSION="$version_output"
           status=passed
           echo "- Nix exact-tag build and version: passed" >> "$GITHUB_STEP_SUMMARY"
 
@@ -350,7 +413,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.0
         with:
-          name: consumer-smoke-nix
+          name: consumer-smoke-${{ github.run_attempt }}-nix
           path: receipt/nix.json
           if-no-files-found: error
 
@@ -358,6 +421,8 @@ jobs:
     name: Released WASM browser ZIP smoke
     needs: release-assets
     runs-on: ubuntu-latest
+    env:
+      TAG_SHA: ${{ needs.release-assets.outputs.tag_sha }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -384,6 +449,7 @@ jobs:
             --repo "$RELEASE_REPOSITORY" \
             --pattern "tokmd-wasm-${TAG}.tar.gz" \
             --dir tagged/web/runner/vendor/tokmd-wasm
+          echo "WASM_SHA256=$(sha256sum "tagged/web/runner/vendor/tokmd-wasm/tokmd-wasm-${TAG}.tar.gz" | cut -d" " -f1)" >> "$GITHUB_ENV"
           tar -xzf "tagged/web/runner/vendor/tokmd-wasm/tokmd-wasm-${TAG}.tar.gz" \
             -C tagged/web/runner/vendor/tokmd-wasm
           rm "tagged/web/runner/vendor/tokmd-wasm/tokmd-wasm-${TAG}.tar.gz"
@@ -447,8 +513,14 @@ jobs:
           from pathlib import Path
 
           Path("receipt/wasm.json").write_text(json.dumps({
-              "schema": "tokmd.release_consumer_smoke.v1",
+              "schema": "tokmd.release_consumer_smoke.v2",
+              "repository": os.environ["RELEASE_REPOSITORY"],
+              "source_commit": os.environ.get("TAG_SHA", ""),
+              "run_id": os.environ["GITHUB_RUN_ID"],
+              "run_attempt": os.environ["GITHUB_RUN_ATTEMPT"],
+              "release_kind": os.environ["RELEASE_KIND"],
               "kind": "wasm",
+              "sha256": os.environ.get("WASM_SHA256", ""),
               "tag": os.environ["TAG"],
               "expected_version": os.environ["EXPECTED_VERSION"],
               "status": os.environ["RECEIPT_STATUS"],
@@ -458,7 +530,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.0
         with:
-          name: consumer-smoke-wasm
+          name: consumer-smoke-${{ github.run_attempt }}-wasm
           path: receipt/wasm.json
           if-no-files-found: error
 
@@ -466,12 +538,21 @@ jobs:
     name: Action binary packet smoke
     needs: release-assets
     runs-on: ubuntu-latest
+    env:
+      TAG_SHA: ${{ needs.release-assets.outputs.tag_sha }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: ${{ inputs.release_repository }}
           ref: ${{ needs.release-assets.outputs.tag_sha }}
           persist-credentials: false
+      - name: Require an isolated Action download
+        shell: bash
+        run: |
+          if command -v tokmd || test -e "$HOME/.local/bin/tokmd"; then
+            echo "::error::A preinstalled tokmd would bypass the release download"
+            exit 1
+          fi
       - name: Run exact Action ref with omitted version
         id: tokmd
         uses: ./
@@ -484,6 +565,7 @@ jobs:
           comment: 'false'
           fail-on: failed
       - name: Validate binary packet output
+        id: validate
         shell: bash
         env:
           ACTION_OUTCOME: ${{ steps.tokmd.outcome }}
@@ -494,6 +576,8 @@ jobs:
           EXPECTED_VERSION: ${{ inputs.expected_version }}
         run: |
           set -euo pipefail
+          test "$(command -v tokmd)" = "$HOME/.local/bin/tokmd"
+          echo "ACTION_SHA256=$(sha256sum "$HOME/.local/bin/tokmd" | cut -d" " -f1)" >> "$GITHUB_ENV"
           test "$ACTION_OUTCOME" = success
           test "$ACTION_VERSION" = "$EXPECTED_VERSION"
           case "$PACKET_STATUS" in complete|partial) ;; *) exit 1 ;; esac
@@ -519,8 +603,14 @@ jobs:
           from pathlib import Path
 
           Path("receipt/action-binary.json").write_text(json.dumps({
-              "schema": "tokmd.release_consumer_smoke.v1",
+              "schema": "tokmd.release_consumer_smoke.v2",
+              "repository": os.environ["RELEASE_REPOSITORY"],
+              "source_commit": os.environ.get("TAG_SHA", ""),
+              "run_id": os.environ["GITHUB_RUN_ID"],
+              "run_attempt": os.environ["GITHUB_RUN_ATTEMPT"],
+              "release_kind": os.environ["RELEASE_KIND"],
               "kind": "action-binary",
+              "sha256": os.environ.get("ACTION_SHA256", ""),
               "tag": os.environ["TAG"],
               "expected_version": os.environ["EXPECTED_VERSION"],
               "observed_version": os.environ["ACTION_VERSION"],
@@ -534,12 +624,12 @@ jobs:
           PACKET_STATUS: ${{ steps.tokmd.outputs.packet-status }}
           TAG: ${{ inputs.tag }}
           EXPECTED_VERSION: ${{ inputs.expected_version }}
-          RECEIPT_STATUS: ${{ steps.tokmd.outcome == 'success' && (steps.tokmd.outputs.packet-status == 'complete' || steps.tokmd.outputs.packet-status == 'partial') && 'passed' || 'failed' }}
+          RECEIPT_STATUS: ${{ steps.validate.outcome == 'success' && steps.tokmd.outcome == 'success' && (steps.tokmd.outputs.packet-status == 'complete' || steps.tokmd.outputs.packet-status == 'partial') && 'passed' || 'failed' }}
       - name: Upload Action receipt
         if: always()
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.0
         with:
-          name: consumer-smoke-action-binary-packet
+          name: consumer-smoke-${{ github.run_attempt }}-action-binary-packet
           path: receipt/action-binary.json
           if-no-files-found: error
 
@@ -547,6 +637,8 @@ jobs:
     name: Action container packet smoke
     needs: release-assets
     runs-on: ubuntu-latest
+    env:
+      TAG_SHA: ${{ needs.release-assets.outputs.tag_sha }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -554,6 +646,8 @@ jobs:
           ref: ${{ needs.release-assets.outputs.tag_sha }}
           persist-credentials: false
       - name: Run exact Action ref with container runtime
+        env:
+          TOKMD_RELEASE_DIGEST: ${{ inputs.container_digest }}
         id: tokmd
         uses: ./
         continue-on-error: true
@@ -567,6 +661,7 @@ jobs:
           comment: 'false'
           fail-on: failed
       - name: Validate container packet output
+        id: validate
         shell: bash
         env:
           ACTION_OUTCOME: ${{ steps.tokmd.outcome }}
@@ -577,6 +672,12 @@ jobs:
           EXPECTED_VERSION: ${{ inputs.expected_version }}
         run: |
           set -euo pipefail
+          image="ghcr.io/effortlessmetrics/tokmd"
+          digest="$(docker image inspect "${image}:${EXPECTED_VERSION}" --format '{{json .RepoDigests}}' |
+            jq -er --arg prefix "${image}@" '[.[] | select(startswith($prefix)) | ltrimstr($prefix)] |
+              unique | select(length == 1) | .[0]')"
+          [[ "$digest" =~ ^sha256:[0-9a-f]{64}$ ]]
+          echo "ACTION_DIGEST=$digest" >> "$GITHUB_ENV"
           test "$ACTION_OUTCOME" = success
           test "$ACTION_VERSION" = "$EXPECTED_VERSION"
           case "$PACKET_STATUS" in complete|partial) ;; *) exit 1 ;; esac
@@ -602,8 +703,14 @@ jobs:
           from pathlib import Path
 
           Path("receipt/action-container.json").write_text(json.dumps({
-              "schema": "tokmd.release_consumer_smoke.v1",
+              "schema": "tokmd.release_consumer_smoke.v2",
+              "repository": os.environ["RELEASE_REPOSITORY"],
+              "source_commit": os.environ.get("TAG_SHA", ""),
+              "run_id": os.environ["GITHUB_RUN_ID"],
+              "run_attempt": os.environ["GITHUB_RUN_ATTEMPT"],
+              "release_kind": os.environ["RELEASE_KIND"],
               "kind": "action-container",
+              "digest": os.environ.get("ACTION_DIGEST", ""),
               "tag": os.environ["TAG"],
               "expected_version": os.environ["EXPECTED_VERSION"],
               "observed_version": os.environ["ACTION_VERSION"],
@@ -617,16 +724,19 @@ jobs:
           PACKET_STATUS: ${{ steps.tokmd.outputs.packet-status }}
           TAG: ${{ inputs.tag }}
           EXPECTED_VERSION: ${{ inputs.expected_version }}
-          RECEIPT_STATUS: ${{ steps.tokmd.outcome == 'success' && (steps.tokmd.outputs.packet-status == 'complete' || steps.tokmd.outputs.packet-status == 'partial') && 'passed' || 'failed' }}
+          RECEIPT_STATUS: ${{ steps.validate.outcome == 'success' && steps.tokmd.outcome == 'success' && (steps.tokmd.outputs.packet-status == 'complete' || steps.tokmd.outputs.packet-status == 'partial') && 'passed' || 'failed' }}
       - name: Upload Action receipt
         if: always()
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.0
         with:
-          name: consumer-smoke-action-container-packet
+          name: consumer-smoke-${{ github.run_attempt }}-action-container-packet
           path: receipt/action-container.json
           if-no-files-found: error
 
   aggregate:
+    outputs:
+      artifact_id: ${{ steps.upload.outputs.artifact-id }}
+      artifact_digest: ${{ steps.upload.outputs.artifact-digest }}
     name: Aggregate consumer-smoke receipt
     if: always()
     needs:
@@ -638,18 +748,24 @@ jobs:
       - action-container-smoke
     runs-on: ubuntu-latest
     env:
+      TAG_SHA: ${{ needs.release-assets.outputs.tag_sha }}
       NEEDS_RESULTS: ${{ toJSON(needs) }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         if: always()
+        with:
+          persist-credentials: false
       - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.0
         if: always()
-        continue-on-error: true
+        id: download
         with:
-          pattern: consumer-smoke-*
+          pattern: consumer-smoke-${{ github.run_attempt }}-*
           path: receipts
-          merge-multiple: true
+          merge-multiple: false
       - name: Build machine-readable receipt and summary
+        env:
+          EXPECTED_DIGEST: ${{ inputs.container_digest }}
+          DOWNLOAD_RESULT: ${{ steps.download.outcome }}
         if: always()
         shell: bash
         run: |
@@ -660,12 +776,13 @@ jobs:
         shell: bash
         run: cat release-consumer-smoke.md >> "$GITHUB_STEP_SUMMARY"
       - name: Upload consolidated receipt
+        id: upload
         if: always()
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.0
         with:
-          name: consumer-smoke-final
+          name: consumer-smoke-final-${{ github.sha }}-${{ github.run_attempt }}
           path: |
-            tokmd.release_consumer_smoke.v1.json
+            tokmd.release_consumer_smoke.v2.json
             release-consumer-smoke.md
           if-no-files-found: error
       - name: Enforce aggregate verdict
@@ -673,5 +790,5 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          test -s tokmd.release_consumer_smoke.v1.json
-          test "$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1], encoding="utf-8"))["overall"])' tokmd.release_consumer_smoke.v1.json)" = passed
+          test -s tokmd.release_consumer_smoke.v2.json
+          test "$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1], encoding="utf-8"))["overall"])' tokmd.release_consumer_smoke.v2.json)" = passed
