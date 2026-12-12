@@ -1004,14 +1004,36 @@ fn affected_callable_baseline_inputs_select_the_checker() -> Result<()> {
 fn affected_version_tool_changes_run_the_shared_discovery_and_consumer_tests() -> Result<()> {
     let paths = [
         "xtask/src/tasks/bump.rs",
+        "xtask/src/tasks/bump/dev_dependencies.rs",
         "xtask/src/tasks/version_consistency.rs",
         "xtask/src/tasks/workspace.rs",
     ];
-    let command = "cargo test --locked -p xtask --bin xtask --verbose -- tasks::workspace tasks::version_consistency";
+    let commands = [
+        "cargo test --locked -p xtask --bin xtask --verbose -- tasks::workspace tasks::version_consistency tasks::bump",
+        "cargo test --locked -p xtask --test publish_w71 --all-features",
+    ];
     for path in paths {
-        require_proof_once(&[path], "version_tools", command)?;
+        require_proofs_once(&[path], "version_tools", &commands)?;
     }
-    require_proof_once(&paths, "version_tools", command)
+    require_proofs_once(&paths, "version_tools", &commands)
+}
+
+#[test]
+fn affected_analysis_checks_content_with_and_without_walk() -> Result<()> {
+    let walk = "cargo clippy --locked -p tokmd-analysis --no-default-features --features content,walk --lib -- -D warnings";
+    require_proofs_once(
+        &["crates/tokmd-analysis/src/content/budget.rs"],
+        "analysis_content_assets",
+        &[
+            "cargo clippy --locked -p tokmd-analysis --no-default-features --features content --lib -- -D warnings",
+            walk,
+        ],
+    )?;
+    require_proof_once(
+        &["crates/tokmd-analysis/src/maintainability/mod.rs"],
+        "analysis_maintainability",
+        walk,
+    )
 }
 
 #[test]

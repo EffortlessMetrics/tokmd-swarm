@@ -314,8 +314,17 @@ tokmd analyze --preset risk --max-commits 500 --max-commit-files 50
 
 **3. Limit content scanning**:
 ```bash
-tokmd analyze --preset supply --max-bytes 100000000 --max-file-bytes 1000000
+tokmd analyze --preset health --max-bytes 100000000 --max-file-bytes 1000000
 ```
+
+Each content scan has its own allowance. In this example, TODO and complexity
+analysis can each read up to 100 MB, with at most 1 MB per file. The final file
+can be sampled with just the remaining bytes. Setting either limit to zero
+disables these reads. Inventory totals still describe the selected files.
+
+For imports, the allowance includes line endings and bytes already buffered
+from the file. The parser drops an incomplete final line to avoid reporting a
+cut-off import path.
 
 **4. Use lighter presets**:
 ```bash

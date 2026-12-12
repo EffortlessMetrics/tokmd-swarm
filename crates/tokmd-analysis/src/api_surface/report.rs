@@ -7,6 +7,7 @@
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
+use crate::content::budget::ReadBudget;
 use anyhow::Result;
 use tokmd_analysis_types::{AnalysisLimits, normalize_path};
 use tokmd_analysis_types::{ApiExportItem, ApiSurfaceReport, LangApiSurface, ModuleApiRow};
@@ -14,7 +15,6 @@ use tokmd_types::{ExportData, FileKind, FileRow};
 
 use super::symbols;
 
-const DEFAULT_MAX_FILE_BYTES: u64 = 128 * 1024;
 const MAX_TOP_EXPORTERS: usize = 20;
 const MAX_BY_MODULE: usize = 50;
 
@@ -31,8 +31,7 @@ pub(crate) fn build_api_surface_report(
         row_map.insert(normalize_path(&row.path, root), row);
     }
 
-    let per_file_limit = limits.max_file_bytes.unwrap_or(DEFAULT_MAX_FILE_BYTES) as usize;
-    let mut total_bytes = 0u64;
+    let mut budget = ReadBudget::source(limits.max_bytes, limits.max_file_bytes);
 
     // Accumulators
     let mut total_items = 0usize;
@@ -50,7 +49,7 @@ pub(crate) fn build_api_surface_report(
     let mut exporters: Vec<ApiExportItem> = Vec::new();
 
     for rel in files {
-        if limits.max_bytes.is_some_and(|limit| total_bytes >= limit) {
+        if budget.exhausted() {
             break;
         }
 
@@ -65,13 +64,12 @@ pub(crate) fn build_api_surface_report(
         }
 
         let path = root.join(rel);
-        let bytes = match crate::content::io::read_head(&path, per_file_limit) {
+        let sample = match budget.read_source(&path) {
             Ok(b) => b,
             Err(_) => continue,
         };
-        total_bytes += bytes.len() as u64;
 
-        let Some(text) = crate::content::io::as_text(&bytes) else {
+        let Some(text) = sample.as_text() else {
             continue;
         };
         let symbols = symbols::extract_symbols(&row.lang, text);
