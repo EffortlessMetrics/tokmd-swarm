@@ -137,6 +137,18 @@ fn check(a: bool, b: bool, c: bool) {
 }
 
 #[test]
+fn cc_question_marks_preserve_ascii_neighbors_in_unicode_text() {
+    let rust = "fn f() {\nλ()?; #? :? x?.y x?é x?, (x?)\nx?\n}";
+    // In Rust x?.y propagates an error before accessing the field.
+    assert_eq!(estimate_cyclomatic_complexity(rust, "rust").total_cc, 6);
+
+    let js = "function f() {\nreturn a?.b ? café : c ? é : d;\n}";
+    assert_eq!(estimate_cyclomatic_complexity(js, "js").total_cc, 3);
+    let chain = format!("function f() {{\nreturn value{};\n}}", "?.élé".repeat(2048));
+    assert_eq!(estimate_cyclomatic_complexity(&chain, "ts").total_cc, 1);
+}
+
+#[test]
 fn cc_rust_try_operator() {
     let code = r#"
 fn fallible() -> Result<(), Error> {

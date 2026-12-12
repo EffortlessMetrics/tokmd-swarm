@@ -90,23 +90,13 @@ fn count_standalone_if_js(line: &str, else_if_count: usize) -> usize {
     total_if.saturating_sub(else_if_count)
 }
 
-/// Count ternary operators in JS/TS.
+/// A question mark has a later colon exactly when it precedes the last one.
 fn count_ternary_op(line: &str) -> usize {
-    let mut count = 0;
-    let chars: Vec<char> = line.chars().collect();
-
-    for (i, &ch) in chars.iter().enumerate() {
-        if ch == '?' {
-            let next = chars.get(i + 1);
-            let is_optional_chain = next == Some(&'.');
-            let at_end = next.is_none() || matches!(next, Some(';') | Some(')'));
-            let has_colon = chars[i..].contains(&':');
-
-            if !is_optional_chain && !at_end && has_colon {
-                count += 1;
-            }
-        }
-    }
-
-    count
+    let Some(last_colon) = line.rfind(':') else {
+        return 0;
+    };
+    line.match_indices('?')
+        .take_while(|&(i, _)| i < last_colon)
+        .filter(|&(i, _)| !matches!(line.as_bytes().get(i + 1), Some(b'.' | b';' | b')')))
+        .count()
 }
