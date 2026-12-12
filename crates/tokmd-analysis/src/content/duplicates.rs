@@ -54,6 +54,11 @@ pub(crate) fn scan_duplicates(
             skipped += 1;
             continue;
         };
+        // Git can list submodule directories and links to directories.
+        // Only regular files contribute bytes or become hash candidates.
+        if !metadata.is_file() {
+            continue;
+        }
         // Replace export estimates with sizes already obtained for grouping.
         // Assets outside the language inventory also contribute to density.
         let label = tokmd_io_port::validate_source_path(rel)?;
