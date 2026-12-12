@@ -6,8 +6,6 @@ use assert_cmd::Command;
 use assert_cmd::cargo::cargo_bin_cmd;
 use predicates::prelude::*;
 use std::fs;
-#[cfg(feature = "git")]
-use std::process::Command as ProcessCommand;
 use tempfile::tempdir;
 
 #[test]
@@ -42,6 +40,218 @@ fn test_run_generates_artifacts() {
     let receipt_content = fs::read_to_string(output_dir.join("receipt.json")).unwrap();
     assert!(receipt_content.contains("lang.json"));
     assert!(receipt_content.contains("schema_version"));
+}
+
+#[test]
+fn run_analysis_uses_the_inventory_written_to_the_export() -> anyhow::Result<()> {
+    use anyhow::Context;
+
+    let dir = tempdir()?;
+    let root = dir.path();
+    let output = root.join("out");
+    fs::create_dir(root.join("src"))?;
+    fs::write(
+        root.join("src/alpha.rs"),
+        "// note\npub fn alpha() {}\n\npub fn beta() {}\n",
+    )?;
+    fs::write(root.join("src/gamma.py"), "def gamma():\n    return 3\n")?;
+    cargo_bin_cmd!("tokmd")
+        .current_dir(root)
+        .args([
+            "--no-progress",
+            "--config",
+            "none",
+            "run",
+            "src",
+            "--output-dir",
+            "out",
+            "--analysis",
+            "receipt",
+        ])
+        .assert()
+        .success();
+
+    let run: tokmd_types::RunReceipt =
+        serde_json::from_slice(&fs::read(output.join("receipt.json"))?)?;
+    let export = fs::read_to_string(output.join(&run.export_file))?;
+    let mut lines = export.lines();
+    let meta: serde_json::Value = serde_json::from_str(lines.next().context("export metadata")?)?;
+    let rows = lines
+        .map(serde_json::from_str)
+        .collect::<Result<Vec<tokmd_types::FileRow>, _>>()?;
+    let mut paths: Vec<_> = rows.iter().map(|row| row.path.as_str()).collect();
+    paths.sort_unstable();
+    assert_eq!(paths, ["src/alpha.rs", "src/gamma.py"]);
+
+    let analysis: tokmd_analysis_types::AnalysisReceipt =
+        serde_json::from_slice(&fs::read(output.join("analysis.json"))?)?;
+    let source = analysis.source;
+    assert_eq!(source.inputs, ["src"]);
+    assert_eq!(
+        source.export_path.as_deref(),
+        Some(run.export_file.as_str())
+    );
+    assert_eq!(source.export_schema_version, Some(run.schema_version));
+    assert_eq!(
+        meta["args"]["module_roots"],
+        serde_json::json!(source.module_roots)
+    );
+    let report = analysis.derived.context("analysis totals")?;
+    let totals = report.totals;
+    assert_eq!(
+        (
+            totals.files,
+            totals.code,
+            totals.comments,
+            totals.blanks,
+            totals.lines
+        ),
+        (2, 4, 1, 1, 6)
+    );
+    assert_eq!(report.max_file.overall.path, "src/alpha.rs");
+    let markdown = fs::read_to_string(output.join("analysis.md"))?;
+    assert!(markdown.contains("|2|4|1|1|6|"));
+    Ok(())
+}
+
+#[test]
+fn run_with_in_tree_output_preserves_inventory_on_identical_retry() -> anyhow::Result<()> {
+    let dir = tempdir()?;
+    let repo_name = if cfg!(windows) {
+        "ordinary[repo]"
+    } else {
+        "ordinary[repo]\\literal"
+    };
+    let repo = dir.path().join(repo_name);
+    fs::create_dir(&repo)?;
+    fs::write(
+        repo.join("source.rs"),
+        "pub fn first() {}\npub fn second() {}\n",
+    )?;
+    let selected_config = dir.path().join("selected.toml");
+    fs::write(&selected_config, "")?;
+    let nested_artifacts = repo.join("nested/artifacts");
+    fs::create_dir_all(&nested_artifacts)?;
+    fs::write(nested_artifacts.join("keep.rs"), "pub fn keep() {}\n")?;
+    let artifacts = repo.join("artifacts");
+
+    let run = || -> anyhow::Result<tokmd_types::LangReceipt> {
+        let mut command = cargo_bin_cmd!("tokmd");
+        command
+            .current_dir(&repo)
+            .env("TOKMD_CONFIG", &selected_config)
+            .env_remove("TOKMD_PROFILE")
+            .env_remove("TOKMD_PROGRESS_EVENTS")
+            .args([
+                "--no-progress",
+                "--config",
+                "none",
+                "run",
+                ".",
+                "--output-dir",
+                "artifacts",
+            ]);
+        let output = command.output()?;
+        anyhow::ensure!(
+            output.status.success() && output.stderr.is_empty(),
+            "run failed: {}: {}",
+            output.status,
+            String::from_utf8_lossy(&output.stderr)
+        );
+        anyhow::ensure!(
+            artifacts.join("lang.json").is_file()
+                && artifacts.join("module.json").is_file()
+                && artifacts.join("export.jsonl").is_file()
+                && artifacts.join("receipt.json").is_file(),
+            "run did not retain its normal artifact set"
+        );
+        Ok(serde_json::from_slice(&fs::read(
+            artifacts.join("lang.json"),
+        )?)?)
+    };
+
+    let first = run()?;
+    let source_row = first
+        .report
+        .rows
+        .first()
+        .ok_or_else(|| anyhow::anyhow!("first run has no language rows"))?;
+    anyhow::ensure!(
+        first.mode == "lang"
+            && first.scan.excluded.is_empty()
+            && first.report.total.files == 2
+            && first.report.total.code == 3
+            && first.report.rows.len() == 1
+            && source_row.lang == "Rust"
+            && source_row.files == 2
+            && source_row.code == 3,
+        "first run must count both Rust fixtures: {first:?}"
+    );
+    let second = run()?;
+    anyhow::ensure!(
+        second.scan.excluded.is_empty()
+            && second.report.total.files == 2
+            && second.report.rows == first.report.rows
+            && second.report.total == first.report.total,
+        "same-argv retry counted retained artifacts or changed inventory: first={first:?}, second={second:?}"
+    );
+    Ok(())
+}
+
+#[test]
+fn run_with_output_equal_to_scan_root_keeps_source_files() -> anyhow::Result<()> {
+    let dir = tempdir()?;
+    let repo = dir.path().join("ordinary-repo");
+    fs::create_dir(&repo)?;
+    fs::write(repo.join("source.rs"), "pub fn source() {}\n")?;
+    let selected_config = dir.path().join("selected.toml");
+    fs::write(&selected_config, "")?;
+
+    let run = || -> anyhow::Result<tokmd_types::LangReceipt> {
+        let mut command = cargo_bin_cmd!("tokmd");
+        command
+            .current_dir(&repo)
+            .env("TOKMD_CONFIG", &selected_config)
+            .env_remove("TOKMD_PROFILE")
+            .env_remove("TOKMD_PROGRESS_EVENTS")
+            .args([
+                "--no-progress",
+                "--config",
+                "none",
+                "run",
+                ".",
+                "--output-dir",
+                ".",
+            ]);
+        let output = command.output()?;
+        anyhow::ensure!(
+            output.status.success() && output.stderr.is_empty(),
+            "run failed: {}: {}",
+            output.status,
+            String::from_utf8_lossy(&output.stderr)
+        );
+        Ok(serde_json::from_slice(&fs::read(repo.join("lang.json"))?)?)
+    };
+
+    for receipt in [run()?, run()?] {
+        let row = receipt
+            .report
+            .rows
+            .first()
+            .ok_or_else(|| anyhow::anyhow!("run has no language rows"))?;
+        anyhow::ensure!(
+            receipt.mode == "lang"
+                && receipt.scan.excluded.is_empty()
+                && receipt.report.total.files == 1
+                && receipt.report.total.code == 1
+                && receipt.report.rows.len() == 1
+                && row.lang == "Rust"
+                && row.files == 1
+                && row.code == 1,
+            "output root must not hide source files or count retained artifacts: {receipt:?}"
+        );
+    }
+    Ok(())
 }
 
 #[test]
@@ -287,7 +497,7 @@ fn test_run_with_redact_flag() {
 
 #[cfg(feature = "git")]
 fn git_available() -> bool {
-    ProcessCommand::new("git")
+    tokmd_git::git_cmd()
         .arg("--version")
         .stdout(std::process::Stdio::null())
         .stderr(std::process::Stdio::null())
@@ -298,12 +508,12 @@ fn git_available() -> bool {
 
 #[cfg(feature = "git")]
 fn git_cmd(dir: &std::path::Path, args: &[&str]) {
-    let status = ProcessCommand::new("git")
-        .args(args)
-        .current_dir(dir)
-        .status()
-        .expect("git command failed to run");
-    assert!(status.success(), "git command failed");
+    let status = tokmd_git::git_cmd().args(args).current_dir(dir).status();
+    assert!(
+        status.as_ref().is_ok_and(|exit| exit.success()),
+        "git {:?} failed: {status:?}",
+        args
+    );
 }
 
 // =============================================================================
@@ -934,4 +1144,286 @@ fn test_diff_git_refs() {
         .success()
         .stdout(predicate::str::contains("## Diff:"))
         .stdout(predicate::str::contains("Rust"));
+}
+
+#[cfg(feature = "git")]
+mod diff_stdout_contract {
+    use super::*;
+    use anyhow::{Context, Result, ensure};
+    use std::path::{Path, PathBuf};
+    use std::process::Output;
+    use tempfile::TempDir;
+
+    const OLD_RUST: &str = "pub fn baseline() {}\n";
+    const NEW_RUST: &str = "pub fn baseline() {}\npub fn added() {}\n";
+    const OLD_PYTHON: &str = "def answer():\n    return 1\n";
+    const NEW_PYTHON: &str = "def answer():\n    return 1\n\ndef added():\n    return 2\n";
+
+    struct Fixture {
+        dir: TempDir,
+        repo: PathBuf,
+        empty_config: PathBuf,
+    }
+
+    impl Fixture {
+        fn new() -> Result<Self> {
+            let dir = tempdir()?;
+            let repo = dir.path().join("repo");
+            fs::create_dir(&repo)?;
+            let empty_config = dir.path().join("empty-config");
+            fs::write(&empty_config, "")?;
+            let fixture = Self {
+                dir,
+                repo,
+                empty_config,
+            };
+            // Every setup command must succeed; missing Git is a setup failure,
+            // not a silently skipped stdout regression.
+            fixture.git(&["init", "-q", "--template="])?;
+            fixture.git(&["config", "user.name", "Tokmd Diff Test"])?;
+            fixture.git(&["config", "user.email", "diff-test@example.invalid"])?;
+            fixture.git(&["config", "commit.gpgsign", "false"])?;
+            fixture.git(&["config", "core.autocrlf", "false"])?;
+            write_sources(&fixture.repo, OLD_RUST, OLD_PYTHON)?;
+            fixture.git(&["add", "--", "lib.rs", "app.py"])?;
+            fixture.git(&["commit", "-qm", "baseline"])?;
+            write_sources(&fixture.repo, NEW_RUST, NEW_PYTHON)?;
+            fixture.git(&["add", "--", "lib.rs", "app.py"])?;
+            fixture.git(&["commit", "-qm", "add Rust and Python functions"])?;
+            Ok(fixture)
+        }
+
+        fn git(&self, args: &[&str]) -> Result<Output> {
+            let mut command = tokmd_git::git_cmd();
+            command.current_dir(&self.repo).args(args);
+            // Ignore caller identity, helper, config and repository overrides.
+            // The subprocess still uses the fixture's local Git configuration.
+            for (name, _) in std::env::vars_os() {
+                if name.to_string_lossy().starts_with("GIT_") {
+                    command.env_remove(name);
+                }
+            }
+            command
+                .env("GIT_CONFIG_NOSYSTEM", "1")
+                .env("GIT_CONFIG_SYSTEM", &self.empty_config)
+                .env("GIT_CONFIG_GLOBAL", &self.empty_config)
+                .env("LC_ALL", "C");
+            let output = command
+                .output()
+                .with_context(|| format!("failed to run fixture git {args:?}"))?;
+            ensure!(output.status.success(), "fixture git {args:?}: {output:?}");
+            Ok(output)
+        }
+
+        fn tokmd(&self) -> Command {
+            let mut command = cargo_bin_cmd!("tokmd");
+            command.current_dir(&self.repo);
+            for (name, _) in std::env::vars_os() {
+                let key = name.to_string_lossy();
+                if key.starts_with("GIT_") || key.starts_with("TOKMD_") {
+                    command.env_remove(name);
+                }
+            }
+            command
+                .env("GIT_CONFIG_NOSYSTEM", "1")
+                .env("GIT_CONFIG_SYSTEM", &self.empty_config)
+                .env("GIT_CONFIG_GLOBAL", &self.empty_config)
+                .env("TOKMD_CONFIG", &self.empty_config)
+                .env("LC_ALL", "C")
+                .args(["--no-progress", "--config", "none"]);
+            command
+        }
+
+        fn worktrees(&self) -> Result<Vec<u8>> {
+            Ok(self.git(&["worktree", "list", "--porcelain"])?.stdout)
+        }
+
+        fn ensure_worktrees_unchanged(&self, before: &[u8]) -> Result<()> {
+            let after = self.worktrees()?;
+            ensure!(
+                after == before,
+                "diff left worktree state behind: before={}, after={}",
+                String::from_utf8_lossy(before),
+                String::from_utf8_lossy(&after)
+            );
+            Ok(())
+        }
+
+        fn save_lang_receipt(&self, name: &str, rust: &str, python: &str) -> Result<PathBuf> {
+            let source = self.dir.path().join(name);
+            fs::create_dir(&source)?;
+            write_sources(&source, rust, python)?;
+            let output = self
+                .tokmd()
+                .arg("lang")
+                .arg(&source)
+                .args(["--format", "json"])
+                .output()?;
+            ensure!(output.status.success(), "lang control failed: {output:?}");
+            let _: tokmd_types::LangReceipt = serde_json::from_slice(&output.stdout)
+                .context("lang control must produce a complete receipt")?;
+            let receipt = self.dir.path().join(format!("{name}-lang.json"));
+            fs::write(&receipt, output.stdout)?;
+            Ok(receipt)
+        }
+    }
+
+    fn write_sources(dir: &Path, rust: &str, python: &str) -> Result<()> {
+        fs::write(dir.join("lib.rs"), rust)?;
+        fs::write(dir.join("app.py"), python)?;
+        Ok(())
+    }
+
+    fn complete_json_receipt(output: &Output) -> Result<tokmd_types::DiffReceipt> {
+        ensure!(output.status.success(), "diff failed: {output:?}");
+        serde_json::from_slice(&output.stdout).with_context(|| {
+            format!(
+                "complete stdout must be one JSON DiffReceipt; stdout={}, stderr={}",
+                String::from_utf8_lossy(&output.stdout),
+                String::from_utf8_lossy(&output.stderr)
+            )
+        })
+    }
+
+    fn ensure_receipt(receipt: &tokmd_types::DiffReceipt, from: &str, to: &str) -> Result<()> {
+        ensure!(
+            receipt.schema_version == 2
+                && receipt.mode == "diff"
+                && receipt.tool.name == "tokmd"
+                && receipt.tool.version == env!("CARGO_PKG_VERSION")
+                && receipt.generated_at_ms > 0
+                && receipt.from_source == from
+                && receipt.to_source == to,
+            "diff metadata changed: {receipt:?}"
+        );
+        ensure!(
+            receipt.diff_rows.len() == 2,
+            "expected both changed languages"
+        );
+        for (lang, old_code, new_code, old_lines, new_lines) in
+            [("Rust", 1, 2, 1, 2), ("Python", 2, 4, 2, 5)]
+        {
+            let row = receipt
+                .diff_rows
+                .iter()
+                .find(|row| row.lang == lang)
+                .with_context(|| format!("missing {lang} diff row: {receipt:?}"))?;
+            ensure!(
+                (row.old_code, row.new_code, row.delta_code)
+                    == (old_code, new_code, new_code as i64 - old_code as i64)
+                    && (row.old_lines, row.new_lines, row.delta_lines)
+                        == (old_lines, new_lines, new_lines as i64 - old_lines as i64)
+                    && (row.old_files, row.new_files, row.delta_files) == (1, 1, 0),
+                "unexpected {lang} source delta: {row:?}"
+            );
+        }
+        let totals = &receipt.totals;
+        ensure!(
+            (
+                totals.old_code,
+                totals.new_code,
+                totals.delta_code,
+                totals.old_lines,
+                totals.new_lines,
+                totals.delta_lines,
+                totals.old_files,
+                totals.new_files,
+                totals.delta_files,
+            ) == (3, 6, 3, 3, 7, 4, 2, 2, 0),
+            "unexpected source totals: {totals:?}"
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn git_json_stdout_is_one_complete_receipt() -> Result<()> {
+        let fixture = Fixture::new()?;
+        let before = fixture.worktrees()?;
+        let output = fixture
+            .tokmd()
+            .args(["diff", "HEAD~1", "HEAD", "--format", "json"])
+            .output()?;
+        fixture.ensure_worktrees_unchanged(&before)?;
+        let receipt = complete_json_receipt(&output)?;
+        ensure_receipt(&receipt, "HEAD~1", "HEAD")
+    }
+
+    #[test]
+    fn git_markdown_stdout_starts_with_report() -> Result<()> {
+        let fixture = Fixture::new()?;
+        let before = fixture.worktrees()?;
+        let output = fixture
+            .tokmd()
+            .args(["diff", "HEAD~1", "HEAD", "--color", "never"])
+            .output()?;
+        fixture.ensure_worktrees_unchanged(&before)?;
+        ensure!(output.status.success(), "diff failed: {output:?}");
+        let stdout = std::str::from_utf8(&output.stdout)?;
+        ensure!(
+            stdout.starts_with("## Diff: HEAD~1 → HEAD\n"),
+            "Markdown must start with the report: {stdout}"
+        );
+        ensure!(
+            stdout.contains("Rust")
+                && stdout.contains("Python")
+                && !stdout.contains("HEAD is now at")
+                && !stdout.contains("Preparing worktree"),
+            "Markdown contains worktree chatter or lost a language: {stdout}"
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn missing_second_ref_has_empty_stdout_and_same_argv_recovers() -> Result<()> {
+        let fixture = Fixture::new()?;
+        let before = fixture.worktrees()?;
+        let args = ["diff", "HEAD~1", "recover-local", "--format", "json"];
+        let failure = fixture.tokmd().args(args).output()?;
+        fixture.ensure_worktrees_unchanged(&before)?;
+        let stderr = std::str::from_utf8(&failure.stderr)?;
+        ensure!(
+            failure.status.code() == Some(1),
+            "expected diff runtime error exit 1: {failure:?}"
+        );
+        ensure!(
+            failure.stdout.is_empty(),
+            "failed second ref must not leave first-ref output: {}",
+            String::from_utf8_lossy(&failure.stdout)
+        );
+        ensure!(
+            stderr.contains("Failed to load diff source 'recover-local'")
+                && stderr.contains("invalid reference: recover-local")
+                && stderr.contains("ensure the branch, tag, or commit exists"),
+            "missing selected ref, Git cause, or recovery hint: {stderr}"
+        );
+
+        fixture.git(&["branch", "recover-local", "HEAD"])?;
+        let retry = fixture.tokmd().args(args).output()?;
+        fixture.ensure_worktrees_unchanged(&before)?;
+        let receipt = complete_json_receipt(&retry)?;
+        ensure_receipt(&receipt, "HEAD~1", "recover-local")
+    }
+
+    #[test]
+    fn saved_lang_receipts_keep_json_stdout_contract() -> Result<()> {
+        let fixture = Fixture::new()?;
+        let from = fixture.save_lang_receipt("old", OLD_RUST, OLD_PYTHON)?;
+        let to = fixture.save_lang_receipt("new", NEW_RUST, NEW_PYTHON)?;
+        let before = fixture.worktrees()?;
+        let output = fixture
+            .tokmd()
+            .args(["diff", "--from"])
+            .arg(&from)
+            .arg("--to")
+            .arg(&to)
+            .args(["--format", "json"])
+            .output()?;
+        fixture.ensure_worktrees_unchanged(&before)?;
+        let receipt = complete_json_receipt(&output)?;
+        ensure_receipt(
+            &receipt,
+            from.to_str().context("non-UTF-8 receipt fixture path")?,
+            to.to_str().context("non-UTF-8 receipt fixture path")?,
+        )
+    }
 }

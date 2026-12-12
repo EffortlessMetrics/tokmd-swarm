@@ -1,18 +1,24 @@
 //! Handoff bundle output writers.
 
-use std::fs::{self, File};
-use std::io::{BufRead, BufReader, Read, Write};
-use std::path::{Path, PathBuf};
+use crate::bundle_generation::{PayloadWriter, boundary, write_file};
+use crate::context_pack::SourcePaths;
+#[cfg(test)]
+use std::fs;
+use std::io::Write;
+use std::path::Path;
 
 use anyhow::{Context, Result};
-use blake3::Hasher;
-use serde_json::{Value, json};
+use tokmd_scan::__cli::DestinationError;
 use tokmd_types::{
     ArtifactEntry, ArtifactHash, ContextFileRow, ExportData, FileKind, HandoffIntelligence,
-    HandoffManifest, InclusionPolicy,
+    InclusionPolicy,
 };
 
 mod linked_evidence;
+mod links;
+
+pub(super) use links::{HandoffLinkInputs, write_link_artifacts};
+use links::{path_string, proof_links_present};
 
 use linked_evidence::LinkedEvidenceSummary;
 
@@ -21,15 +27,6 @@ pub(super) struct HandoffPayloads {
     pub(super) intelligence_bytes: u64,
     pub(super) code_bytes: u64,
     pub(super) artifacts: Vec<ArtifactEntry>,
-}
-
-pub(super) struct HandoffLinkInputs<'a> {
-    pub(super) review_packet_dir: Option<&'a Path>,
-    pub(super) review_packet_check: Option<&'a Path>,
-    pub(super) affected: Option<&'a Path>,
-    pub(super) proof_plan: Option<&'a Path>,
-    pub(super) proof_route: Option<&'a Path>,
-    pub(super) evidence_packet: Option<&'a Path>,
 }
 
 pub(super) struct HandoffWorkOrderInputs<'a> {
@@ -51,21 +48,22 @@ pub(super) fn write_payloads(
     intelligence: &HandoffIntelligence,
     selected: &[ContextFileRow],
     compress: bool,
+    sources: &SourcePaths<'_>,
 ) -> Result<HandoffPayloads> {
     let map_path = out_dir.join("map.jsonl");
-    let map_bytes = write_map_jsonl(&map_path, export)?;
-    let map_hash = hash_file(&map_path)?;
+    let (map_bytes, map_hash) = write_map_jsonl(&map_path, export)?;
 
     let intelligence_path = out_dir.join("intelligence.json");
     let intelligence_json = serde_json::to_string_pretty(intelligence)?;
-    fs::write(&intelligence_path, &intelligence_json)
-        .with_context(|| format!("Failed to write {}", intelligence_path.display()))?;
+    write_file(&intelligence_path, &intelligence_json).with_context(|| {
+        DestinationError(format!("Failed to write {}", intelligence_path.display()))
+    })?;
     let intelligence_bytes = intelligence_json.len() as u64;
     let intelligence_hash = hash_bytes(intelligence_json.as_bytes());
+    boundary("hash", &intelligence_path)?;
 
     let code_path = out_dir.join("code.txt");
-    let code_bytes = write_code_bundle(&code_path, selected, compress)?;
-    let code_hash = hash_file(&code_path)?;
+    let (code_bytes, code_hash) = write_code_bundle(&code_path, selected, compress, sources)?;
 
     let artifacts = vec![
         ArtifactEntry {
@@ -115,45 +113,6 @@ pub(super) fn write_payloads(
     })
 }
 
-pub(super) fn write_link_artifacts(
-    out_dir: &Path,
-    links: &HandoffLinkInputs<'_>,
-) -> Result<Vec<ArtifactEntry>> {
-    let mut artifacts = Vec::new();
-
-    if links.review_packet_dir.is_some() || links.review_packet_check.is_some() {
-        artifacts.push(write_json_artifact(
-            out_dir,
-            "review-links",
-            "review-links.json",
-            "Linked cockpit review packet artifacts",
-            &review_links_json(links.review_packet_dir, links.review_packet_check),
-        )?);
-    }
-
-    if proof_links_present(links) {
-        artifacts.push(write_json_artifact(
-            out_dir,
-            "proof-links",
-            "proof-links.json",
-            "Linked proof-route, affected-proof, and proof-plan artifacts",
-            &proof_links_json(links.affected, links.proof_plan, links.proof_route),
-        )?);
-    }
-
-    if links.evidence_packet.is_some() {
-        artifacts.push(write_json_artifact(
-            out_dir,
-            "evidence-packet-links",
-            "evidence-packet-links.json",
-            "Linked tokmd evidence packet manifest",
-            &evidence_packet_links_json(links.evidence_packet),
-        )?);
-    }
-
-    Ok(artifacts)
-}
-
 pub(super) fn write_work_order(
     out_dir: &Path,
     order: &HandoffWorkOrderInputs<'_>,
@@ -168,37 +127,6 @@ pub(super) fn write_work_order(
     )
 }
 
-pub(super) fn write_manifest_json(out_dir: &Path, manifest: &HandoffManifest) -> Result<usize> {
-    let manifest_path = out_dir.join("manifest.json");
-    let manifest_json = serde_json::to_string_pretty(manifest)?;
-    fs::write(&manifest_path, &manifest_json)
-        .with_context(|| format!("Failed to write {}", manifest_path.display()))?;
-    Ok(manifest_json.len())
-}
-
-fn write_json_artifact(
-    out_dir: &Path,
-    name: &str,
-    relative_path: &str,
-    description: &str,
-    value: &Value,
-) -> Result<ArtifactEntry> {
-    let path = out_dir.join(relative_path);
-    let json = serde_json::to_string_pretty(value)?;
-    fs::write(&path, &json).with_context(|| format!("Failed to write {}", path.display()))?;
-
-    Ok(ArtifactEntry {
-        name: name.to_string(),
-        path: relative_path.to_string(),
-        description: description.to_string(),
-        bytes: json.len() as u64,
-        hash: Some(ArtifactHash {
-            algo: "blake3".to_string(),
-            hash: hash_bytes(json.as_bytes()),
-        }),
-    })
-}
-
 fn write_text_artifact(
     out_dir: &Path,
     name: &str,
@@ -207,7 +135,8 @@ fn write_text_artifact(
     content: &str,
 ) -> Result<ArtifactEntry> {
     let path = out_dir.join(relative_path);
-    fs::write(&path, content).with_context(|| format!("Failed to write {}", path.display()))?;
+    write_file(&path, content)
+        .with_context(|| DestinationError(format!("Failed to write {}", path.display())))?;
 
     Ok(ArtifactEntry {
         name: name.to_string(),
@@ -216,7 +145,11 @@ fn write_text_artifact(
         bytes: content.len() as u64,
         hash: Some(ArtifactHash {
             algo: "blake3".to_string(),
-            hash: hash_bytes(content.as_bytes()),
+            hash: {
+                let hash = hash_bytes(content.as_bytes());
+                boundary("hash", &path)?;
+                hash
+            },
         }),
     })
 }
@@ -705,101 +638,6 @@ fn push_agent_guardrails_section(out: &mut String) {
     out.push_str("- Do not promote advisory proof, enable default Codecov upload, or turn this handoff into a merge verdict.\n");
 }
 
-fn review_links_json(
-    review_packet_dir: Option<&Path>,
-    review_packet_check: Option<&Path>,
-) -> Value {
-    let packet_artifacts = review_packet_dir
-        .map(|dir| {
-            [
-                ("comment", "comment.md"),
-                ("review_map_md", "review-map.md"),
-                ("review_map_json", "review-map.json"),
-                ("evidence", "evidence.json"),
-                ("manifest", "manifest.json"),
-                ("cockpit", "cockpit.json"),
-            ]
-            .into_iter()
-            .map(|(name, relative)| path_link(name, &dir.join(relative)))
-            .collect::<Vec<_>>()
-        })
-        .unwrap_or_default();
-
-    json!({
-        "schema": "tokmd.handoff_review_links.v1",
-        "review_packet_dir": review_packet_dir.map(path_string),
-        "review_packet_check": review_packet_check.map(|path| path_link("review_packet_check", path)),
-        "artifacts": packet_artifacts,
-        "semantics": {
-            "kind": "external_links",
-            "copied": false,
-            "integrity_source": "cargo xtask review-packet-check"
-        }
-    })
-}
-
-fn proof_links_json(
-    affected: Option<&Path>,
-    proof_plan: Option<&Path>,
-    proof_route: Option<&Path>,
-) -> Value {
-    let mut artifacts = Vec::new();
-    if let Some(path) = proof_route {
-        artifacts.push(path_link("proof_route", path));
-    }
-    if let Some(path) = affected {
-        artifacts.push(path_link("affected", path));
-    }
-    if let Some(path) = proof_plan {
-        artifacts.push(path_link("proof_plan", path));
-    }
-
-    json!({
-        "schema": "tokmd.handoff_proof_links.v1",
-        "artifacts": artifacts,
-        "semantics": {
-            "kind": "external_links",
-            "copied": false,
-            "integrity_source": "linked proof artifacts"
-        }
-    })
-}
-
-fn evidence_packet_links_json(evidence_packet: Option<&Path>) -> Value {
-    json!({
-        "schema": "tokmd.handoff_evidence_packet_links.v1",
-        "evidence_packet": evidence_packet.map(|path| path_link("evidence_packet", path)),
-        "semantics": {
-            "kind": "external_links",
-            "copied": false,
-            "integrity_source": "tokmd evidence-packet manifest"
-        }
-    })
-}
-
-fn proof_links_present(links: &HandoffLinkInputs<'_>) -> bool {
-    links.affected.is_some() || links.proof_plan.is_some() || links.proof_route.is_some()
-}
-
-fn path_link(name: &str, path: &Path) -> Value {
-    let bytes = path
-        .metadata()
-        .ok()
-        .filter(|metadata| metadata.is_file())
-        .map(|metadata| metadata.len());
-
-    json!({
-        "name": name,
-        "path": path_string(path),
-        "exists": path.exists(),
-        "bytes": bytes,
-    })
-}
-
-fn path_string(path: &Path) -> String {
-    path.display().to_string().replace('\\', "/")
-}
-
 fn policy_label(policy: InclusionPolicy) -> &'static str {
     match policy {
         InclusionPolicy::Full => "full",
@@ -809,114 +647,32 @@ fn policy_label(policy: InclusionPolicy) -> &'static str {
     }
 }
 
-fn write_map_jsonl(path: &Path, export: &ExportData) -> Result<u64> {
-    let file =
-        File::create(path).with_context(|| format!("Failed to create {}", path.display()))?;
-    let mut writer = std::io::BufWriter::new(file);
-    let mut bytes: u64 = 0;
+fn write_map_jsonl(path: &Path, export: &ExportData) -> Result<(u64, String)> {
+    let mut writer = PayloadWriter::create(path)
+        .with_context(|| DestinationError(format!("Failed to create {}", path.display())))?;
 
     for row in export.rows.iter().filter(|r| r.kind == FileKind::Parent) {
         let json = serde_json::to_string(row)?;
         writeln!(writer, "{}", json)?;
-        bytes += json.len() as u64 + 1;
     }
 
-    writer.flush()?;
-    Ok(bytes)
+    Ok(writer.finish()?)
 }
 
-fn write_code_bundle(path: &Path, selected: &[ContextFileRow], compress: bool) -> Result<u64> {
-    let file =
-        File::create(path).with_context(|| format!("Failed to create {}", path.display()))?;
-    let mut writer = std::io::BufWriter::new(file);
-    let mut bytes: u64 = 0;
-
-    for ctx_file in selected {
-        let file_path = PathBuf::from(&ctx_file.path);
-        if !file_path.exists() {
-            continue;
-        }
-
-        match ctx_file.policy {
-            InclusionPolicy::Full => {
-                let header = format!("// === {} ===\n", ctx_file.path);
-                writer.write_all(header.as_bytes())?;
-                bytes += header.len() as u64;
-
-                if compress {
-                    let file = File::open(&file_path)
-                        .with_context(|| format!("Failed to open file: {}", file_path.display()))?;
-                    let reader = BufReader::new(file);
-                    for line in reader.lines() {
-                        let line = line.with_context(|| {
-                            format!("Failed to read file: {}", file_path.display())
-                        })?;
-                        if !line.trim().is_empty() {
-                            writeln!(writer, "{}", line)?;
-                            bytes += line.len() as u64 + 1;
-                        }
-                    }
-                    writeln!(writer)?;
-                    bytes += 1;
-                } else {
-                    let content = fs::read_to_string(&file_path)
-                        .with_context(|| format!("Failed to read file: {}", file_path.display()))?;
-                    writer.write_all(content.as_bytes())?;
-                    bytes += content.len() as u64;
-                    if !content.ends_with('\n') {
-                        writeln!(writer)?;
-                        bytes += 1;
-                    }
-                    writeln!(writer)?;
-                    bytes += 1;
-                }
-            }
-            InclusionPolicy::HeadTail => {
-                let header = format!("// === {} ===\n", ctx_file.path);
-                writer.write_all(header.as_bytes())?;
-                bytes += header.len() as u64;
-
-                let mut buf = Vec::new();
-                crate::context_pack::write_head_tail(&mut buf, &file_path, ctx_file, compress)?;
-                writer.write_all(&buf)?;
-                bytes += buf.len() as u64;
-
-                writeln!(writer)?;
-                bytes += 1;
-            }
-            InclusionPolicy::Summary | InclusionPolicy::Skip => {
-                let header = format!(
-                    "// === {} [skipped: {}] ===\n\n",
-                    ctx_file.path,
-                    ctx_file.policy_reason.as_deref().unwrap_or("policy")
-                );
-                writer.write_all(header.as_bytes())?;
-                bytes += header.len() as u64;
-            }
-        }
-    }
-
-    writer.flush()?;
-    Ok(bytes)
+fn write_code_bundle(
+    path: &Path,
+    selected: &[ContextFileRow],
+    compress: bool,
+    sources: &SourcePaths<'_>,
+) -> Result<(u64, String)> {
+    let mut writer = PayloadWriter::create(path)
+        .with_context(|| DestinationError(format!("Failed to create {}", path.display())))?;
+    crate::context_pack::write_handoff_bundle_output(&mut writer, selected, compress, sources)?;
+    Ok(writer.finish()?)
 }
 
 fn hash_bytes(bytes: &[u8]) -> String {
     blake3::hash(bytes).to_hex().to_string()
-}
-
-fn hash_file(path: &Path) -> Result<String> {
-    let mut file =
-        File::open(path).with_context(|| format!("Failed to open {}", path.display()))?;
-    let mut hasher = Hasher::new();
-    let mut buf = [0u8; 8 * 1024];
-    loop {
-        let n = file.read(&mut buf)?;
-        if n == 0 {
-            break;
-        }
-        hasher.update(&buf[..n]);
-    }
-    Ok(hasher.finalize().to_hex().to_string())
 }
 
 #[cfg(test)]
@@ -924,9 +680,44 @@ mod tests {
     use super::*;
     use tokmd_types::{ChildIncludeMode, FileRow};
 
+    fn render_required_fixture(
+        dir: &Path,
+        selected: &[ContextFileRow],
+        compress: bool,
+    ) -> Result<Vec<u8>> {
+        let path = dir.join("code.txt");
+        if path.exists() {
+            fs::remove_file(&path)?;
+        }
+        let (bytes, digest) = write_code_bundle(&path, selected, compress, &SourcePaths::Direct)?;
+        let output = fs::read(&path)?;
+        assert_eq!(digest, hash_bytes(&output));
+        anyhow::ensure!(
+            bytes == output.len() as u64,
+            "handoff byte count disagrees with payload"
+        );
+        Ok(output)
+    }
+
     #[test]
-    fn map_jsonl_writes_parent_rows_only() {
-        let temp = tempfile::tempdir().expect("tempdir");
+    fn context_pack_handoff_required_read_matrix() -> Result<()> {
+        crate::context_pack::required_reads::required_read_matrix(render_required_fixture)
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn context_pack_handoff_dangling_selected_symlink() -> Result<()> {
+        crate::context_pack::required_reads::dangling_symlink_matrix(render_required_fixture)
+    }
+
+    #[test]
+    fn context_pack_handoff_missing_policy_exclusions() -> Result<()> {
+        crate::context_pack::required_reads::policy_exclusions(render_required_fixture)
+    }
+
+    #[test]
+    fn context_pack_handoff_map_jsonl_writes_parent_rows_only() -> Result<()> {
+        let temp = tempfile::tempdir()?;
         let path = temp.path().join("map.jsonl");
         let export = ExportData {
             rows: vec![
@@ -960,24 +751,27 @@ mod tests {
             children: ChildIncludeMode::ParentsOnly,
         };
 
-        let bytes = write_map_jsonl(&path, &export).expect("write map");
-        let contents = fs::read_to_string(path).expect("read map");
+        let (bytes, digest) = write_map_jsonl(&path, &export)?;
+        let contents = fs::read_to_string(path)?;
 
-        assert!(bytes > 0);
+        assert_eq!(bytes, contents.len() as u64);
+        assert_eq!(digest, hash_bytes(contents.as_bytes()));
         assert_eq!(contents.lines().count(), 1);
         assert!(contents.contains("src/lib.rs"));
         assert!(!contents.contains("Markdown"));
+        Ok(())
     }
 
     #[test]
-    fn hash_file_matches_hash_bytes() {
-        let temp = tempfile::tempdir().expect("tempdir");
+    fn context_pack_handoff_hash_file_matches_hash_bytes() -> Result<()> {
+        let temp = tempfile::tempdir()?;
         let path = temp.path().join("artifact.txt");
-        fs::write(&path, b"receipt-grade").expect("write fixture");
+        fs::write(&path, b"receipt-grade")?;
 
-        let from_file = hash_file(&path).expect("hash file");
+        let (_, from_file) = crate::bundle_generation::hash_file(&path)?;
         let from_bytes = hash_bytes(b"receipt-grade");
 
         assert_eq!(from_file, from_bytes);
+        Ok(())
     }
 }

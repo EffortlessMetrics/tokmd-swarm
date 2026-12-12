@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-Post-1.15.0 follow-ups are intentionally limited to release-process repair,
-including registry-first stable publication and serialized, fail-closed alias
-promotion. No product or schema changes are implied by this section.
+- `context` accounts for the rendered size of full files when packing a prompt.
+- `diff` preserves the identity of explicitly selected language receipts.
+- Development commands honor the committed Cargo lockfile. Contributors can
+  record release notes with `cargo change` and check staged files with
+  `cargo precommit`.

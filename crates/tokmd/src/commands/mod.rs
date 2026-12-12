@@ -21,6 +21,7 @@ pub(crate) mod module;
 pub(crate) mod packet;
 #[cfg(feature = "analysis")]
 pub(crate) mod render;
+#[cfg(feature = "analysis")]
 pub(crate) mod run;
 pub(crate) mod sensor;
 #[cfg(feature = "ast")]
@@ -29,11 +30,20 @@ pub(crate) mod tools;
 
 use crate::cli;
 use anyhow::{Error, Result};
+use clap::ValueEnum;
 
-use crate::config::ResolvedConfig;
+use crate::config::{ConfigContext, ResolvedConfig};
 
 #[derive(Debug)]
 pub(crate) struct UsageError(String);
+
+impl UsageError {
+    /// Mark a usage error without discarding its typed causes.
+    #[cfg(any(feature = "analysis", test))]
+    pub(crate) fn context(error: Error, message: &'static str) -> Error {
+        error.context(Self(message.to_string()))
+    }
+}
 
 impl std::fmt::Display for UsageError {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
@@ -42,6 +52,38 @@ impl std::fmt::Display for UsageError {
 }
 
 impl std::error::Error for UsageError {}
+
+/// Validate the winning profile value only when the CLI did not override it.
+fn validate_table_profile_format(
+    command: &str,
+    cli_format: Option<cli::TableFormat>,
+    resolved: &ResolvedConfig,
+    toml_path: Option<&std::path::Path>,
+) -> Result<()> {
+    if cli_format.is_none()
+        && let Some(value) = resolved.format()
+        && cli::TableFormat::from_str(value, true).is_err()
+    {
+        let source = if resolved
+            .toml_view
+            .and_then(|view| view.format.as_deref())
+            .is_some()
+        {
+            toml_path.map_or_else(
+                || "the selected TOML view".to_string(),
+                |path| format!("the selected TOML config {}", path.display()),
+            )
+        } else {
+            "the selected profile".to_string()
+        };
+        return Err(Error::new(crate::error_hints::InvalidTableProfileFormat(
+            format!(
+                "Invalid {command} format {value:?} in {source}; expected md, tsv, json. Fix the selected profile or pass --format json."
+            ),
+        )));
+    }
+    Ok(())
+}
 
 fn reject_implicit_lang_options_with_subcommand(cli: &cli::Cli) -> Result<()> {
     if cli.command.is_some()
@@ -57,16 +99,25 @@ fn reject_implicit_lang_options_with_subcommand(cli: &cli::Cli) -> Result<()> {
     Ok(())
 }
 
-pub(crate) fn dispatch(cli: cli::Cli, resolved: &ResolvedConfig) -> Result<()> {
+pub(crate) fn dispatch(
+    cli: cli::Cli,
+    resolved: &ResolvedConfig,
+    context: &ConfigContext,
+) -> Result<()> {
     reject_implicit_lang_options_with_subcommand(&cli)?;
+    let explicit_command = cli.command.is_some();
     let global = &cli.global;
-    match cli.command.unwrap_or(cli::Commands::Lang(cli.lang.clone())) {
+    let result = match cli.command.unwrap_or(cli::Commands::Lang(cli.lang.clone())) {
         cli::Commands::Completions(args) => completions::handle(args),
         #[cfg(feature = "analysis")]
         cli::Commands::Run(args) => run::handle(args, global),
         cli::Commands::Diff(args) => diff::handle(args, global),
-        cli::Commands::Lang(args) => lang::handle(args, global, resolved),
-        cli::Commands::Module(args) => module::handle(args, global, resolved),
+        cli::Commands::Lang(args) => {
+            lang::handle(args, global, resolved, context.toml_path.as_deref())
+        }
+        cli::Commands::Module(args) => {
+            module::handle(args, global, resolved, context.toml_path.as_deref())
+        }
         cli::Commands::Export(args) => export::handle(args, global, resolved),
         #[cfg(feature = "analysis")]
         cli::Commands::Analyze(args) => analyze::handle(args, global),
@@ -77,7 +128,7 @@ pub(crate) fn dispatch(cli: cli::Cli, resolved: &ResolvedConfig) -> Result<()> {
         cli::Commands::CheckIgnore(args) => check_ignore::handle(args, global),
         cli::Commands::Tools(args) => tools::handle(args),
         #[cfg(feature = "analysis")]
-        cli::Commands::Gate(args) => gate::handle(args, global, resolved),
+        cli::Commands::Gate(args) => gate::handle(args, global, context),
         cli::Commands::Cockpit(args) => cockpit::handle(args, global),
         #[cfg(feature = "analysis")]
         cli::Commands::Baseline(args) => baseline::handle(args, global),
@@ -86,11 +137,17 @@ pub(crate) fn dispatch(cli: cli::Cli, resolved: &ResolvedConfig) -> Result<()> {
         #[cfg(feature = "ast")]
         cli::Commands::Syntax(args) => syntax::handle(args, global),
         cli::Commands::EvidencePacket(args) => evidence_packet::handle(args),
+        #[cfg(feature = "analysis")]
         cli::Commands::Render(args) => render::handle(args),
         #[cfg(feature = "analysis")]
         cli::Commands::Packet(args) => packet::handle(args, global),
         #[cfg(not(feature = "analysis"))]
         _ => anyhow::bail!("analysis feature is not enabled"),
+    };
+    if explicit_command {
+        result.map_err(crate::error_hints::command_input_context)
+    } else {
+        result
     }
 }
 

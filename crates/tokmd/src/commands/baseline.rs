@@ -136,22 +136,25 @@ pub(crate) fn handle(args: BaselineArgs, global: &GlobalArgs) -> Result<()> {
 
     progress.finish_and_clear();
 
-    eprintln!("Baseline generated at {}", args.output.display());
+    crate::diagnostic(format_args!(
+        "Baseline generated at {}",
+        args.output.display()
+    ));
     if let Some(commit) = &baseline.commit {
-        eprintln!("  Commit: {}", commit);
+        crate::diagnostic(format_args!("  Commit: {}", commit));
     }
-    eprintln!(
+    crate::diagnostic(format_args!(
         "  Files: {}, Functions: {}",
         baseline.metrics.total_files, baseline.metrics.function_count
-    );
-    eprintln!(
+    ));
+    crate::diagnostic(format_args!(
         "  Avg cyclomatic: {:.2}, Max: {}",
         baseline.metrics.avg_cyclomatic, baseline.metrics.max_cyclomatic
-    );
+    ));
     if let Some(det) = &baseline.determinism {
-        eprintln!("  Source hash: {}", det.source_hash);
+        crate::diagnostic(format_args!("  Source hash: {}", det.source_hash));
         if let Some(lock_hash) = &det.cargo_lock_hash {
-            eprintln!("  Cargo.lock hash: {}", lock_hash);
+            crate::diagnostic(format_args!("  Cargo.lock hash: {}", lock_hash));
         }
     }
 

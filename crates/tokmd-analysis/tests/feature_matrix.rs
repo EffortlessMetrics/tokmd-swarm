@@ -1,5 +1,3 @@
-#[cfg(feature = "git")]
-use std::process::Command;
 use tokmd_analysis::{
     AnalysisContext, AnalysisLimits, AnalysisPreset, AnalysisRequest, ImportGranularity,
     NearDupScope, analyze,
@@ -39,7 +37,7 @@ fn make_git_context(export: ExportData) -> (AnalysisContext, tempfile::TempDir) 
     std::fs::write(repo_root.join("src/lib.rs"), "pub fn foo() {}\n").unwrap();
 
     assert!(
-        Command::new("git")
+        tokmd_git::git_cmd()
             .args(["init"])
             .current_dir(repo_root)
             .status()
@@ -48,7 +46,7 @@ fn make_git_context(export: ExportData) -> (AnalysisContext, tempfile::TempDir) 
     );
 
     assert!(
-        Command::new("git")
+        tokmd_git::git_cmd()
             .args(["config", "user.email", "builder@example.internal"])
             .current_dir(repo_root)
             .status()
@@ -57,7 +55,7 @@ fn make_git_context(export: ExportData) -> (AnalysisContext, tempfile::TempDir) 
     );
 
     assert!(
-        Command::new("git")
+        tokmd_git::git_cmd()
             .args(["config", "user.name", "Builder"])
             .current_dir(repo_root)
             .status()
@@ -65,17 +63,17 @@ fn make_git_context(export: ExportData) -> (AnalysisContext, tempfile::TempDir) 
             .success()
     );
     // Disable commit signing so global signing configs don't break this fixture.
-    let _ = Command::new("git")
+    let _ = tokmd_git::git_cmd()
         .args(["config", "commit.gpgsign", "false"])
         .current_dir(repo_root)
         .status();
-    let _ = Command::new("git")
+    let _ = tokmd_git::git_cmd()
         .args(["config", "tag.gpgsign", "false"])
         .current_dir(repo_root)
         .status();
 
     assert!(
-        Command::new("git")
+        tokmd_git::git_cmd()
             .args(["add", "."])
             .current_dir(repo_root)
             .status()
@@ -84,7 +82,7 @@ fn make_git_context(export: ExportData) -> (AnalysisContext, tempfile::TempDir) 
     );
 
     assert!(
-        Command::new("git")
+        tokmd_git::git_cmd()
             .args(["commit", "-m", "fixture seed"])
             .current_dir(repo_root)
             .status()

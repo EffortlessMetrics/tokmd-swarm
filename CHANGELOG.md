@@ -7,16 +7,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-Post-1.15.0 follow-ups are intentionally limited to release-process repair,
-including registry-first stable publication and serialized, fail-closed alias
-promotion. No product or schema changes are implied by this section.
+- `context` accounts for the rendered size of full files when packing a prompt.
+- `diff` preserves the identity of explicitly selected language receipts.
+- Development commands honor the committed Cargo lockfile. Contributors can
+  record release notes with `cargo change` and check staged files with
+  `cargo precommit`.
 
 ## [1.15.0] - 2026-08-04
 
-The 1.15.0 stable release includes the user-facing capabilities and fixes
-carried by RC1, RC2, and RC3. All 16 planned crates, published artifacts,
-Action/container paths, GHCR aliases, and the released WASM browser path are
-recorded as consumer-proven in the [1.15 release ledger](docs/releases/1.15-ledger.md).
+tokmd 1.15.0 brings deterministic repository snapshots and archive input to
+the CLI and browser. The [1.15 release ledger](docs/releases/1.15-ledger.md)
+records consumer checks for all 16 crates, the release assets, the Action,
+container aliases and the browser bundle.
 
 ### Added
 
@@ -68,9 +70,8 @@ recorded as consumer-proven in the [1.15 release ledger](docs/releases/1.15-ledg
 
 ### Release process
 
-- Stable publication required recovery from the immutable `v1.15.0` tag. The
-  incident receipt records per-crate recovery and the ledger records final
-  consumer proof; the tag itself was not rewritten.
+- Maintainers [recovered the crates.io publication](docs/releases/1.15.0-incident.md)
+  from the original `v1.15.0` tag. The release ledger records the final checks.
 - The `docs_schema_w72` changelog guard records the current schema constants:
   `COCKPIT_SCHEMA_VERSION = 3`, `CONTEXT_SCHEMA_VERSION = 4`,
   `CONTEXT_BUNDLE_SCHEMA_VERSION = 2`, `HANDOFF_SCHEMA_VERSION = 5`, and

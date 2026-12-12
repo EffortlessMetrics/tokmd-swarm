@@ -2,7 +2,6 @@
 
 use crate::cli::{ChangeArgs, HooksArgs, HooksCommand, PrecommitArgs};
 use anyhow::{Context, Result, bail};
-use chrono::Utc;
 use serde_json::to_string;
 use std::collections::BTreeMap;
 use std::io::Write;
@@ -11,6 +10,7 @@ use std::os::unix::fs::PermissionsExt;
 use std::path::Component;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
+use time::{OffsetDateTime, format_description::well_known::Rfc3339, macros::format_description};
 
 // Pinned with .changie.yaml; the contract fixture below detects layout drift.
 const FRAGMENT_DIRECTORY: &str = ".changes/unreleased";
@@ -46,17 +46,20 @@ pub fn run_change(args: ChangeArgs) -> Result<()> {
     let component = canonical_component(args.component.trim())?;
     let body = args.body.trim();
     validate_kind(&kind)?;
-    validate_component(&component)?;
     if body.is_empty() {
         bail!("--body must not be empty");
     }
 
-    let encoded_body = to_string(body).context("encode fragment body")?;
+    let encoded_body = to_string(body)
+        .context("encode fragment body")?
+        .replace('\u{85}', "\\u0085")
+        .replace('\u{2028}', "\\u2028")
+        .replace('\u{2029}', "\\u2029");
     let content = format!("component: {component}\nkind: {kind}\nbody: {encoded_body}\n");
     let relative = match args.output {
         Some(output) => write_fragment(&root, &output, &content)?,
         None => {
-            write_generated_fragment(&root, &default_fragment_path(&component, &kind), &content)?
+            write_generated_fragment(&root, &default_fragment_path(&component, &kind)?, &content)?
         }
     };
     println!("created {relative}");
@@ -95,6 +98,14 @@ fn prepare_and_enable_hooks(root: &Path, configured: Option<&str>) -> Result<()>
         }
     }
 
+    let hooks = root.join(".githooks");
+    let metadata = std::fs::symlink_metadata(&hooks).context("inspect hook directory")?;
+    if !metadata.is_dir()
+        || metadata.file_type().is_symlink()
+        || hooks.canonicalize()? != root.canonicalize()?.join(".githooks")
+    {
+        bail!("the managed .githooks directory cannot be a symlink or directory alias");
+    }
     #[cfg(unix)]
     let mut permission_updates = Vec::new();
     for (name, command) in [
@@ -113,7 +124,9 @@ fn prepare_and_enable_hooks(root: &Path, configured: Option<&str>) -> Result<()>
             bail!("repository {name} hook does not invoke `{command}`; refusing to overwrite it");
         }
         #[cfg(unix)]
-        permission_updates.push((hook, metadata.permissions()));
+        if metadata.permissions().mode() & 0o100 == 0 {
+            permission_updates.push((hook, metadata.permissions()));
+        }
     }
     #[cfg(unix)]
     for (hook, mut permissions) in permission_updates {
@@ -222,7 +235,7 @@ fn validate_fragment(path: &str, content: &str) -> Result<()> {
     let normalized_path = path.replace('\\', "/");
     let fragment_name = fragment_name(&normalized_path)
         .ok_or_else(|| anyhow::anyhow!("fragment is outside .changes/unreleased/: {path}"))?;
-    if fragment_name.contains('/') {
+    if fragment_name.contains(['/', ':']) || fragment_name.chars().any(char::is_control) {
         bail!("fragment must be directly in .changes/unreleased/: {path}");
     }
     let file_name = Path::new(fragment_name)
@@ -256,10 +269,10 @@ fn validate_fragment(path: &str, content: &str) -> Result<()> {
 }
 
 fn validate_fragment_time(value: &str) -> Result<()> {
-    let parsed = chrono::DateTime::parse_from_rfc3339(value)
+    OffsetDateTime::parse(value, &Rfc3339)
         .context("time must be an RFC3339 timestamp, for example 2026-09-07T00:00:00Z")?;
-    // Go's time.Time consumer requires a four-digit year and uppercase T/Z;
-    // unlike Chrono it does not represent leap seconds.
+    // The parser may normalize a leap second. Check the original seconds
+    // field because the pinned Changie reader rejects :60, even at UTC midnight.
     if !value.is_ascii()
         || value.as_bytes().get(10) != Some(&b'T')
         || !value
@@ -269,7 +282,7 @@ fn validate_fragment_time(value: &str) -> Result<()> {
         || value.ends_with('z')
         || value.contains(',')
         || value.chars().any(char::is_whitespace)
-        || parsed.timestamp_subsec_nanos() >= 1_000_000_000
+        || value.get(17..19) == Some("60")
     {
         bail!("time must use Changie-compatible RFC3339 syntax without leap seconds");
     }
@@ -279,7 +292,10 @@ fn validate_fragment_time(value: &str) -> Result<()> {
 fn fragment_fields(content: &str) -> Result<BTreeMap<&str, String>> {
     let mut fields = BTreeMap::new();
     for line in content.lines() {
-        let trimmed = line.trim();
+        if line.contains(['\r', '\u{85}', '\u{2028}', '\u{2029}']) {
+            bail!("fragment fields must use LF or CRLF line endings");
+        }
+        let trimmed = line.trim_matches([' ', '\t']);
         if trimmed.is_empty() || trimmed.starts_with('#') {
             continue;
         }
@@ -292,10 +308,10 @@ fn fragment_fields(content: &str) -> Result<BTreeMap<&str, String>> {
         if !matches!(name, "component" | "kind" | "body" | "time") {
             bail!("unsupported fragment field `{name}`");
         }
-        if !value.starts_with(char::is_whitespace) {
+        if !value.starts_with([' ', '\t']) {
             bail!("fragment field `{name}` needs whitespace after its colon");
         }
-        let value = fragment_string(value.trim())
+        let value = fragment_string(value.trim_matches([' ', '\t']))
             .with_context(|| format!("decode fragment field `{name}`"))?;
         if fields.insert(name, value).is_some() {
             bail!("duplicate fragment field `{name}`");
@@ -378,7 +394,7 @@ fn canonical_component(component: &str) -> Result<String> {
         })
 }
 
-fn default_fragment_path(component: &str, kind: &str) -> PathBuf {
+fn default_fragment_path(component: &str, kind: &str) -> Result<PathBuf> {
     let safe_component = component
         .chars()
         .map(|character| {
@@ -389,10 +405,12 @@ fn default_fragment_path(component: &str, kind: &str) -> PathBuf {
             }
         })
         .collect::<String>();
-    let timestamp = Utc::now().format("%Y%m%d-%H%M%S");
-    PathBuf::from(format!(
+    let timestamp = OffsetDateTime::now_utc().format(format_description!(
+        "[year][month][day]-[hour][minute][second]"
+    ))?;
+    Ok(PathBuf::from(format!(
         "{FRAGMENT_DIRECTORY}/{safe_component}-{kind}-{timestamp}.yaml"
-    ))
+    )))
 }
 
 fn fragment_output_path(root: &Path, output: &Path) -> Result<(String, PathBuf)> {
@@ -529,7 +547,7 @@ fn repository_root() -> Result<PathBuf> {
         bail!("not inside a Git repository");
     }
     let root = String::from_utf8(output.stdout).context("Git repository root is not UTF-8")?;
-    Ok(PathBuf::from(root.trim()))
+    Ok(PathBuf::from(root.trim_end_matches(['\r', '\n'])))
 }
 
 fn staged_paths(root: &Path) -> Result<Vec<String>> {
@@ -569,6 +587,11 @@ fn parse_name_status(bytes: &[u8]) -> Result<Vec<String>> {
             let path = tokens
                 .get(index + offset)
                 .ok_or_else(|| anyhow::anyhow!("missing staged diff path"))?;
+            // The Git index uses slash separators on every platform. A literal
+            // backslash in Unix filenames cannot identify a Changie directory.
+            if path.contains('\\') {
+                bail!("staged path contains a literal backslash: {path:?}");
+            }
             paths.push(path.clone());
         }
         index = end;
@@ -579,41 +602,65 @@ fn parse_name_status(bytes: &[u8]) -> Result<Vec<String>> {
 }
 
 fn read_index_file(root: &Path, path: &str) -> Result<Option<String>> {
-    let spec = format!(":{path}");
-    let output = run_git(root, ["show", &spec])?;
-    if !output.status.success() {
+    let entry = run_git(
+        root,
+        [
+            "--literal-pathspecs",
+            "ls-files",
+            "--stage",
+            "-z",
+            "--",
+            path,
+        ],
+    )?;
+    if !entry.status.success() {
+        bail!("cannot inspect staged entry for {path:?}");
+    }
+    if entry.stdout.is_empty() {
         let deletion = run_git(
             root,
             [
+                "--literal-pathspecs",
                 "diff",
                 "--cached",
                 "--no-renames",
                 "--diff-filter=D",
                 "--name-only",
+                "-z",
                 "--",
                 path,
             ],
         )?;
-        if !deletion.status.success() {
-            bail!(
-                "staged fragment `{path}` could not be inspected: {}",
-                String::from_utf8_lossy(&deletion.stderr).trim()
-            );
-        }
-        let deleted = String::from_utf8(deletion.stdout)
-            .context("staged deletion path is not UTF-8")?
-            .lines()
-            .any(|candidate| candidate == path);
-        if deleted {
+        if deletion.status.success() && deletion.stdout.strip_suffix(&[0]) == Some(path.as_bytes())
+        {
             return Ok(None);
         }
-        bail!(
-            "staged fragment `{path}` could not be read: {}",
-            String::from_utf8_lossy(&output.stderr).trim()
-        );
+        bail!("cannot confirm staged deletion for {path:?}");
+    }
+    let record = std::str::from_utf8(&entry.stdout)?
+        .strip_suffix('\0')
+        .context("unterminated Git index record")?;
+    let (header, indexed_path) = record
+        .split_once('\t')
+        .context("invalid Git index record")?;
+    let mut parts = header.split(' ');
+    let mode = parts.next();
+    let oid = parts.next().context("missing Git index object ID")?;
+    if indexed_path != path
+        || !matches!(mode, Some("100644" | "100755"))
+        || parts.next() != Some("0")
+        || parts.next().is_some()
+        || !matches!(oid.len(), 40 | 64)
+        || !oid.bytes().all(|b| b.is_ascii_hexdigit())
+    {
+        bail!("staged fragment must be one regular file without conflicts: {path:?}");
+    }
+    let output = run_git(root, ["cat-file", "blob", oid])?;
+    if !output.status.success() {
+        bail!("staged fragment {path:?} could not be read");
     }
     Ok(Some(String::from_utf8(output.stdout).with_context(
-        || format!("fragment `{path}` is not UTF-8"),
+        || format!("fragment {path:?} is not UTF-8"),
     )?))
 }
 
@@ -634,7 +681,28 @@ fn git_config(root: &Path, first: &str, second: &str) -> Result<Option<String>> 
 }
 
 fn run_git<const N: usize>(root: &Path, args: [&str; N]) -> Result<Output> {
-    Command::new("git")
+    let mut command = Command::new("git");
+    command.env("GIT_NO_REPLACE_OBJECTS", "1");
+    // Production hooks must honor Git's selected index. Only disposable test
+    // repositories should discard overrides from the caller.
+    #[cfg(test)]
+    {
+        for name in [
+            "GIT_DIR",
+            "GIT_COMMON_DIR",
+            "GIT_WORK_TREE",
+            "GIT_INDEX_FILE",
+            "GIT_CONFIG",
+            "GIT_CONFIG_COUNT",
+            "GIT_CONFIG_PARAMETERS",
+            "GIT_OBJECT_DIRECTORY",
+            "GIT_ALTERNATE_OBJECT_DIRECTORIES",
+        ] {
+            command.env_remove(name);
+        }
+        command.args(["-c", "commit.gpgsign=false", "-c", "tag.gpgsign=false"]);
+    }
+    command
         .args(args)
         .current_dir(root)
         .output()
@@ -948,6 +1016,8 @@ bash "$1"
             "yesterday",
             "2026-99-07T00:00:00Z",
             "2026-09-07T00:00:60Z",
+            "2016-12-31T23:59:60Z",
+            "2016-12-31T23:59:60.51+00:00",
             "2026-09-07t00:00:00z",
         ] {
             let content = format!("component: CLI\nkind: fixed\nbody: valid\ntime: {time}\n");
@@ -973,7 +1043,7 @@ bash "$1"
     #[test]
     fn generated_fragment_collisions_preserve_both_contents() -> Result<()> {
         let root = tempfile::tempdir()?;
-        let output = default_fragment_path("CLI", "fixed");
+        let output = default_fragment_path("CLI", "fixed")?;
         // Reuse the identical timestamp to force the collision independently
         // of clock resolution or test scheduling.
         let first = write_generated_fragment(root.path(), &output, "first")?;
@@ -1036,10 +1106,15 @@ bash "$1"
     #[test]
     fn staged_fragments_accept_generated_strings_and_the_pinned_time_field() -> Result<()> {
         let path = ".changes/unreleased/valid.yaml";
-        validate_fragment(
-            path,
-            include_str!("../../../.changes/unreleased/Release-internal-20260808-061122.yaml"),
-        )?;
+        // A release batch consumes the unreleased files. Keep a complete Changie
+        // example here so the same test compiles before and after batching.
+        let generated = concat!(
+            "component: Release\n",
+            "kind: internal\n",
+            "body: Pin Changie for release notes.\n",
+            "time: 2026-08-08T06:11:22.8530286-04:00\n",
+        );
+        validate_fragment(path, generated)?;
         for body in [
             "plain words",
             "nested: value # text",
@@ -1175,6 +1250,40 @@ bash "$1"
 
     #[cfg(any(unix, windows))]
     #[test]
+    fn hooks_install_rejects_an_aliased_directory() -> Result<()> {
+        let root = tempfile::tempdir()?;
+        let other = tempfile::tempdir()?;
+        run_git_checked(root.path(), ["init", "--quiet"])?;
+        let config = root.path().join(".git/config");
+        let original = std::fs::read(&config)?;
+        for (name, content) in [
+            ("pre-commit", include_str!("../../../.githooks/pre-commit")),
+            ("pre-push", include_str!("../../../.githooks/pre-push")),
+        ] {
+            std::fs::write(other.path().join(name), content)?;
+        }
+        create_directory_alias(other.path(), &root.path().join(".githooks"))?;
+        if prepare_and_enable_hooks(root.path(), None).is_ok()
+            || std::fs::read(&config)? != original
+        {
+            bail!("installer followed an alias or changed Git configuration");
+        }
+        #[cfg(unix)]
+        for name in ["pre-commit", "pre-push"] {
+            if std::fs::metadata(other.path().join(name))?
+                .permissions()
+                .mode()
+                & 0o111
+                != 0
+            {
+                bail!("installer changed permissions outside the checkout");
+            }
+        }
+        Ok(())
+    }
+
+    #[cfg(any(unix, windows))]
+    #[test]
     fn fragment_creation_rejects_directory_aliases() -> Result<()> {
         for directory in [".changes", FRAGMENT_DIRECTORY] {
             let root = tempfile::tempdir()?;
@@ -1226,6 +1335,88 @@ bash "$1"
             } else if target.try_exists()? {
                 bail!("fragment creation wrote through a dangling symlink");
             }
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn git_paths_and_yamls_require_the_pinned_spelling() -> Result<()> {
+        if parse_name_status(b"A\0.changes\\unreleased\\fake.yaml\0").is_ok() {
+            bail!("Git backslash filename accepted as a directory");
+        }
+        for content in [
+            "component:\u{a0}CLI\nkind: fixed\nbody: text\n",
+            "component: CLI\nkind: fixed\nbody: one\u{2028}two\n",
+            "component: CLI\nkind: fixed\nbody: one\u{2029}two\n",
+            "component: CLI\nkind: fixed\nbody: one\rtwo\n",
+        ] {
+            if validate_fragment(".changes/unreleased/invalid.yaml", content).is_ok() {
+                bail!("noncanonical YAML separator accepted");
+            }
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn staged_non_ascii_rename_keeps_its_replacement() -> Result<()> {
+        let root = tempfile::tempdir()?;
+        let root = root.path();
+        run_git_checked(root, ["init", "--quiet"])?;
+        let original = ".changes/unreleased/café[1].yaml";
+        let renamed = ".changes/unreleased/renamed.yaml";
+        write_fragment(
+            root,
+            Path::new(original),
+            "component: CLI\nkind: fixed\nbody: old\n",
+        )?;
+        run_git_checked(root, ["add", "--", ".changes"])?;
+        run_git_checked(
+            root,
+            [
+                "-c",
+                "core.hooksPath=disabled-fixture-hooks",
+                "-c",
+                "user.name=Fixture",
+                "-c",
+                "user.email=fixture@example.invalid",
+                "commit",
+                "-qm",
+                "seed",
+            ],
+        )?;
+        run_git_checked(root, ["mv", "--", original, renamed])?;
+        validate_staged(root, &staged_paths(root)?)?;
+        if read_index_file(root, original)?.is_some() || read_index_file(root, renamed)?.is_none() {
+            bail!("quoted paths must resolve to the exact index entry");
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn index_reads_use_committed_blob_identity_without_replacements() -> Result<()> {
+        let root = tempfile::tempdir()?;
+        let root = root.path();
+        run_git_checked(root, ["init", "--quiet"])?;
+        let path = ".changes/unreleased/staged.yaml";
+        std::fs::create_dir_all(root.join(FRAGMENT_DIRECTORY))?;
+        std::fs::write(root.join(path), "invalid")?;
+        run_git_checked(root, ["add", "--", path])?;
+        std::fs::write(
+            root.join("substitute"),
+            "component: CLI\nkind: fixed\nbody: text\n",
+        )?;
+        let old = run_git(root, ["rev-parse", &format!(":{path}")])?;
+        let new = run_git(root, ["hash-object", "-w", "substitute"])?;
+        run_git_checked(
+            root,
+            [
+                "replace",
+                std::str::from_utf8(&old.stdout)?.trim(),
+                std::str::from_utf8(&new.stdout)?.trim(),
+            ],
+        )?;
+        if validate_staged(root, &staged_paths(root)?).is_ok() {
+            bail!("local Git replacement masked invalid staged content");
         }
         Ok(())
     }
