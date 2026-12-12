@@ -857,13 +857,26 @@ Present when the `estimate` preset is used or when explicit `--effort-*` flags r
 | `deps` | `supply` | Lockfile dependency counts |
 | `git` | `risk`, `identity`, `git`, `deep` | Hotspots, bus factor, freshness, coupling, and code-age distribution |
 | `imports` | `architecture` | Module dependency graph |
-| `near_dup` | `deep` | Near-duplicate file detection with configurable similarity threshold |
+| `dup.near` | Explicit `--near-dup` | Near-duplicate file detection with configurable similarity threshold |
 | `dup` | `deep` | Duplicate file detection with module-level duplication density |
 | `complexity` | `health`, `risk`, `deep` | Cyclomatic/cognitive metrics, maintainability, and technical-debt ratio |
 | `effort` | `estimate` or explicit `--effort-*` flags | COCOMO-based effort projections, optional base/head delta, and Monte Carlo metadata |
 | `fun` | `fun` | Novelty outputs (eco-label) |
 
----
+### Duplicate comparisons under limits
+
+Each duplicate scan has its own `--max-bytes` allowance. A file must fit in
+full before the scan can compare it. Exact matching checks potential pairs by
+increasing file size, then by path within a size group. A warning identifies
+a budget-limited exact scan.
+
+Near-duplicate detection filters by the file size on disk, ranks by code lines
+then path, and applies the smaller of `--max-files` and `--near-dup-max-files`.
+Changing the comparison scope preserves this read order. `eligible_files`
+counts candidates before the file cap. `files_analyzed` counts complete text
+reads, including short files without fingerprints. `files_skipped` counts the
+remaining eligible files. `stats.bytes_processed` includes bytes read from
+invalid text. The `truncated` flag refers only to the displayed pair limit.
 
 ---
 

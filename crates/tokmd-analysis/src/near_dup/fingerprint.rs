@@ -1,10 +1,8 @@
 //! Winnowing fingerprint construction for near-duplicate detection.
 
 use std::hash::{Hash, Hasher};
-use std::io::{BufReader, Read};
-use std::path::Path;
+use std::io::{self, Read};
 
-use anyhow::Result;
 use rustc_hash::FxHasher;
 
 /// Default k-gram size (number of tokens per shingle).
@@ -15,10 +13,8 @@ pub(super) const W: usize = 4;
 pub(super) const MAX_POSTINGS: usize = 50;
 
 /// Read a file and compute its Winnowing fingerprints.
-pub(super) fn read_and_fingerprint(path: &Path) -> Result<Vec<u64>> {
+pub(super) fn read_and_fingerprint(reader: &mut dyn Read) -> io::Result<Vec<u64>> {
     let mut content = String::new();
-    let file = std::fs::File::open(path)?;
-    let mut reader = BufReader::with_capacity(64 * 1024, file);
     reader.read_to_string(&mut content)?;
 
     Ok(winnow(&content))
