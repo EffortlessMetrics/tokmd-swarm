@@ -19,8 +19,8 @@ Install or confirm:
   mutation or fuzz evidence.
 
 Run development commands from the repository root. For a small CLI change,
-start with the targeted test recipe below: Cargo builds the selected package
-and its dependencies as needed, so a separate workspace build is unnecessary.
+start with the [targeted test](#a-small-cli-change). Cargo builds the selected
+package and its dependencies as needed.
 
 On Windows, prefer the repository wrappers for formatting:
 
@@ -78,8 +78,8 @@ proof.
    contract you changed.
 6. Run the narrowest useful proof first, then broaden only as needed.
 
-Start with the affected crate and test target (see the CLI example below), then
-run the relevant documentation and affected-proof checks:
+Start with the affected crate and test target, then run the relevant
+documentation and affected-proof checks.
 
 ```bash
 cargo --locked xtask docs --check
@@ -96,31 +96,27 @@ still useful because it proves the docs-control surface stayed consistent.
 
 ### A Small CLI Change
 
-For example, when changing `tokmd lang --help`, list the intended regression
-first, then execute it with the same package, target, feature and exact name:
+When changing `tokmd lang --help`, list the intended regression first. Run it
+with the same package, target, feature and exact name.
 
 ```bash
 cargo test --locked -p tokmd --test cli_error_help_w73 --features analysis help_lang_mentions_format_and_children -- --exact --list
 cargo test --locked -p tokmd --test cli_error_help_w73 --features analysis help_lang_mentions_format_and_children -- --exact
 ```
 
-The list must include `help_lang_mentions_format_and_children: test`; the run
-must report `1 passed`, with no failures or ignored tests. A successful exit
-with zero tests does not validate the change: check the target, exact test name
-and feature selection before proceeding.
+Look for `help_lang_mentions_format_and_children: test` in the list and
+`1 passed` with no failures or ignored tests in the run. If Cargo exits
+successfully with zero tests, check the target, exact name and features.
 
-This target requires `analysis` because its source has a crate-level feature
-gate. Defaults currently enable it, but keep `--features analysis` if you
-intentionally add `--no-default-features`; without it, Cargo can silently run
-zero tests. Other targets may require different features: inspect their
-`#![cfg(...)]` / `#[cfg(...)]` attributes and the package's `Cargo.toml` before
-adapting the command. `-- --list` also compiles the selected target, so it is a
-discovery check, not an estimate of compilation cost.
+The entire test target requires `analysis`. Defaults currently enable it.
+Keep `--features analysis` if you add `--no-default-features`, or Cargo can
+silently skip every test in this target. For another target, check its
+`#![cfg(...)]` and `#[cfg(...)]` attributes and the package's `Cargo.toml`.
+Listing tests with `-- --list` also compiles the selected target.
 
-This recipe exercises one help assertion. Choose the tests that cover your
-actual change, then broaden proof as needed. The full required
-[`Tokmd Rust Result` sequence](testing.md#ci-gates) still applies before
-merge; this local recipe does not replace it.
+This test checks that help mentions `--format` and `--children`. Choose tests
+that cover your change and broaden proof as needed. The full
+[`Tokmd Rust Result` sequence](testing.md#ci-gates) still applies before merge.
 
 ## What To Expect After Opening A PR
 

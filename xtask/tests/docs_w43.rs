@@ -4,17 +4,12 @@
 //! and SCHEMA.md version references match actual source constants.
 
 use anyhow::{Context, Result, ensure};
-use std::{
-    fs,
-    path::{Path, PathBuf},
-};
+use std::{fs, path::PathBuf};
 
 #[test]
 fn contributor_cli_recipe_selects_an_enabled_exact_test() -> Result<()> {
-    let root = Path::new(env!("CARGO_MANIFEST_DIR"))
-        .parent()
-        .context("missing workspace parent")?;
-    let guide = fs::read_to_string(root.join("docs/contributor-guide.md"))?;
+    let root = workspace_root();
+    let guide = fs::read_to_string(root.join("docs/contributor-guide.md"))?.replace("\r\n", "\n");
     let setup = guide
         .split_once("## Choose A First Change")
         .context("missing first-change section")?
@@ -46,9 +41,13 @@ fn contributor_cli_recipe_selects_an_enabled_exact_test() -> Result<()> {
 
     // These are independent source landmarks, not names inferred from the docs:
     // a renamed test or changed feature gate must trigger a recipe update.
-    let source = fs::read_to_string(root.join("crates/tokmd/tests/cli_error_help_w73.rs"))?;
+    let source = fs::read_to_string(root.join("crates/tokmd/tests/cli_error_help_w73.rs"))?
+        .replace("\r\n", "\n");
     ensure!(source.starts_with("#![cfg(feature = \"analysis\")]"));
-    ensure!(source.contains("\nfn help_lang_mentions_format_and_children() {"));
+    ensure!(
+        source.contains("\n#[test]\nfn help_lang_mentions_format_and_children() {"),
+        "the CLI recipe must still name a registered test"
+    );
     let manifest: toml::Value =
         toml::from_str(&fs::read_to_string(root.join("crates/tokmd/Cargo.toml"))?)?;
     ensure!(
