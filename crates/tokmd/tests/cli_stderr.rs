@@ -43,7 +43,7 @@ fn check_outputs(args: &[&str], message: &str, artifact: &str) -> Result<()> {
             if artifact == "baseline.json" {
                 assert!(json["metrics"].is_object());
             } else {
-                assert_eq!(json["included_files"][0]["path"], "main.rs");
+                assert_eq!(json["included_files"][0]["path"], "src/main.rs");
             }
         }
     }
