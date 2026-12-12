@@ -152,6 +152,21 @@ fn same_argv_observes_rule_removal_and_restoration() -> Result<()> {
 }
 
 #[test]
+fn nul_records_preserve_spaces_and_the_following_negation() -> Result<()> {
+    let fixture = Fixture::new()?;
+    fixture.write("two words.rs", "fixture\n")?;
+    fixture.native_stdin(
+        b"two words.rs\x00keep.rs\x00",
+        b".gitignore\x001\x00*.rs\x00two words.rs\x00.gitignore\x002\x00!keep.rs\x00keep.rs\x00",
+    )?;
+    fixture.tokmd(
+        &["check-ignore", "-v", "--", "two words.rs", "keep.rs"],
+        1,
+        "two words.rs: ignored\n  gitignore: .gitignore:1 -> *.rs\nkeep.rs: not ignored\n",
+    )
+}
+
+#[test]
 fn positive_tracked_no_match_and_multi_path_controls() -> Result<()> {
     let fixture = Fixture::new()?;
     fixture.native(&["check-ignore", "--", "drop.rs"], 0, b"drop.rs\n")?;
