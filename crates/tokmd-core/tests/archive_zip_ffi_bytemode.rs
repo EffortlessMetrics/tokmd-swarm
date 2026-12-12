@@ -345,15 +345,12 @@ fn byte_mode_rejects_malformed_archive() -> Result<(), BoxedError> {
 #[test]
 fn byte_mode_enforces_archive_limits() -> Result<(), BoxedError> {
     let bytes = fixture_zip()?;
-    // The fixture has three entries; a one-entry cap must fail closed.
-    let options =
-        json!({ "lang": { "files": true }, "archive_limits": { "max_entries": 1 } }).to_string();
-
-    let envelope = parse_envelope(&run_json_bytes("lang", &options, &bytes))?;
-    assert_eq!(
-        envelope["ok"],
-        json!(false),
-        "exceeding the entry-count cap must fail closed"
-    );
+    // Check both the platform-sized count and the 64-bit byte limit.
+    for limits in [json!({"max_entries": 1}), json!({"max_entry_size": 1})] {
+        let options = json!({"archive_limits": limits}).to_string();
+        let envelope = parse_envelope(&run_json_bytes("lang", &options, &bytes))?;
+        assert_eq!(envelope["ok"], false, "{options}");
+        assert!(envelope["data"].is_null(), "{options}");
+    }
     Ok(())
 }

@@ -21,6 +21,9 @@ pub mod doc_artifacts;
 pub mod docs;
 pub mod file_policy;
 pub mod fixture_blobs_check;
+#[cfg(test)]
+#[path = "../../tests/support/git.rs"]
+mod fixture_git;
 pub mod gate;
 pub mod jules_index;
 pub mod lint_fix;
