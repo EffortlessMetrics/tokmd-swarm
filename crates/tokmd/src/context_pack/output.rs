@@ -60,7 +60,7 @@ pub(crate) fn write_to_destination(
             if let Some(ref out_path) = args.output {
                 write_output_file(out_path, &content, args.force)?;
             } else {
-                print!("{content}");
+                crate::stdout::bytes("context report", content)?;
             }
 
             Ok(total_bytes)
@@ -141,31 +141,42 @@ fn write_bundle_to_destination(
         counter.flush()?;
 
         let bytes = counter.bytes() as usize;
-        eprintln!("Wrote {}", out_path.display());
+        crate::diagnostic(format_args!("Wrote {}", out_path.display()));
         Ok(bytes)
     } else {
-        let stdout = std::io::stdout();
-        let mut counter = CountingWriter::new(stdout.lock());
+        let mut counter = CountingWriter::new(std::io::stdout().lock());
         write_bundle_output(
             &mut counter,
             selected,
             args.compress,
             args.paths.as_deref().unwrap_or_default(),
-        )?;
-        counter.flush()?;
+        )
+        .map_err(|err| {
+            // Source reads already have path context. Only bare writer errors
+            // belong to the consumer, even when both operations use I/O.
+            if err
+                .chain()
+                .next()
+                .is_some_and(|cause| cause.is::<std::io::Error>())
+            {
+                err.context(crate::stdout::writing("context bundle"))
+            } else {
+                err
+            }
+        })?;
+        crate::stdout::flush(&mut counter, "context bundle")?;
+        let bytes = counter.bytes() as usize;
         // Keep opt-in progress-event stderr machine-readable.
         if selected.is_empty()
             && select_result.budget_warning.is_none()
             && std::env::var_os("TOKMD_PROGRESS_EVENTS").is_none()
         {
             // Informational guidance must not fail a successfully written bundle.
-            writeln!(
-                std::io::stderr().lock(),
+            crate::diagnostic(format_args!(
                 "No files were selected for the context bundle. Check the scan paths and ignore rules; use `tokmd check-ignore <path>` or rerun with `--mode json`."
-            )
-            .unwrap_or_default();
+            ));
         }
-        Ok(counter.bytes() as usize)
+        Ok(bytes)
     }
 }
 
@@ -231,7 +242,7 @@ fn write_output_file(path: &Path, content: &str, force: bool) -> Result<()> {
 
     file.write_all(content.as_bytes())
         .with_context(|| format!("Failed to write output file: {}", path.display()))?;
-    eprintln!("Wrote {}", path.display());
+    crate::diagnostic(format_args!("Wrote {}", path.display()));
     Ok(())
 }
 
