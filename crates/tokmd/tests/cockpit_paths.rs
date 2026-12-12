@@ -21,6 +21,7 @@ fn isolated(root: &Path, program: &str) -> Command {
     command
         .current_dir(root)
         .env("GIT_CONFIG_NOSYSTEM", "1")
+        .env("XDG_CONFIG_HOME", root.join(".git/xdg"))
         .env("GIT_CONFIG_GLOBAL", root.join(".git/unused"))
         .env("TOKMD_CONFIG", root.join(".git/empty.toml"));
     command
@@ -49,7 +50,7 @@ fn checkout(root: &Path, file: &str) -> Result<()> {
     fs::write(root.join(".git/empty.toml"), "")?;
     for function in ["first", "second"] {
         fs::write(root.join(file), format!("fn {function}() {{}}\n"))?;
-        git(&["add", "--", file])?;
+        git(&["add", "-f", "--", file])?;
         git(&["commit", "-q", "-m", function])?;
     }
     Ok(())
@@ -100,6 +101,35 @@ fn cockpit_selects_the_checkout_with_a_trailing_space() -> Result<()> {
     Ok(())
 }
 
+// Hash the explicitly listed files in protocol order, independent of the
+// production directory walk, normalization and exclusion logic.
+fn fixture_hash(root: &Path, names: &[&str]) -> Result<String> {
+    let mut hasher = blake3::Hasher::new();
+    for name in names {
+        let bytes = fs::read(root.join(name))?;
+        hasher.update(name.as_bytes());
+        hasher.update(&u64::try_from(bytes.len())?.to_le_bytes());
+        hasher.update(&bytes);
+    }
+    Ok(hasher.finalize().to_hex().to_string())
+}
+
+fn check_external_baseline(
+    root: &Path,
+    outside: &Path,
+    status: &str,
+    names: &[&str],
+) -> Result<()> {
+    let report = cockpit(root, Some(outside))?;
+    let gate = report
+        .pointer("/evidence/determinism")
+        .context("missing external comparison")?;
+    assert_eq!(gate["status"], status);
+    assert_eq!(gate["expected_hash"], fixture_hash(root, &["unit.rs"])?);
+    assert_eq!(gate["actual_hash"], fixture_hash(root, names)?);
+    Ok(())
+}
+
 #[test]
 fn relative_and_absolute_baselines_exclude_only_the_selected_receipt() -> Result<()> {
     let dir = tempfile::tempdir()?;
@@ -131,11 +161,12 @@ fn relative_and_absolute_baselines_exclude_only_the_selected_receipt() -> Result
     // An external receipt must not exclude a same-named file in the repo.
     let outside = dir.path().join(name);
     fs::copy(root.join(name), &outside)?;
-    let external = cockpit(&root, Some(&outside))?;
-    assert_eq!(external["evidence"]["determinism"]["status"], "warn");
+    // Reading the in-repo namesake would now fail, and excluding it would
+    // produce the wrong two-file digest even though the receipt is external.
+    fs::write(root.join(name), "ordinary source data, not a receipt\n")?;
+    check_external_baseline(&root, &outside, "warn", &["baseline.json", "unit.rs"])?;
     fs::remove_file(root.join(name))?;
-    let external = cockpit(&root, Some(&outside))?;
-    assert_eq!(external["evidence"]["determinism"]["status"], "pass");
+    check_external_baseline(&root, &outside, "pass", &["unit.rs"])?;
     fs::copy(outside, root.join(name))?;
 
     // A neighboring file is still part of the source hash.
