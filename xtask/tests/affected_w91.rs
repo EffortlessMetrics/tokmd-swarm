@@ -747,6 +747,11 @@ fn affected_integration_changes_select_complete_test_binaries() -> Result<()> {
         "cargo test --locked -p tokmd --lib context_pack --verbose",
     )?;
     require_proof_once(
+        &["crates/tokmd/src/commands/handoff/intelligence.rs"],
+        "tokmd_context_handoff",
+        "cargo test --locked -p tokmd --lib commands::handoff:: --verbose",
+    )?;
+    require_proof_once(
         &[
             "crates/tokmd/tests/context_budget_accounting.rs",
             "crates/tokmd/tests/context_budget_guidance.rs",
