@@ -314,7 +314,8 @@ with lower effective `severity`/`score` and an explicit reason suffix.
 
 The TypeScript/TSX first slice populates:
 
-- exported functions, classes, members, and variables as symbols and exports;
+- function, class, member and variable symbols, including local declarations;
+- explicitly exported declarations and public members of exported classes;
 - static imports and dynamic `import(...)` calls;
 - function and constructor call sites;
 - risky casts/assertions, non-null assertions, dynamic imports, dynamic calls,
@@ -331,7 +332,8 @@ The Rust first slice populates:
 
 The Python first slice populates:
 
-- module, class, and function symbols, with public names surfaced as exports;
+- module, class and function symbols, with public declarations in module
+  scope and public classes surfaced as exports;
 - `import` and `from ... import ...` declarations;
 - call sites;
 - `if __name__ == "__main__"` and common `main`/`app.run` entrypoints,
@@ -339,6 +341,35 @@ The Python first slice populates:
   dynamic calls, file-open calls, native or FFI-ish hints such as
   `ctypes`/`cffi`, exception raises/handlers, and nearby `if`/`try`/`with`
   guard evidence as risk seams.
+
+### Lexical exports
+
+A local declaration stays in `symbols`. TypeScript and TSX exports stop at
+function bodies, variable initializers and object literals. Parentheses, type
+assertions, `satisfies`, non-null assertions and generic instantiation preserve
+the default export's value. A class member
+marked `private` or `protected` or named with `#` stays out of `exports`.
+Inside a TypeScript namespace, each enclosing namespace must also be
+explicitly exported. Ambient declarations and merged namespaces can have
+additional semantics outside this rule.
+In Python, a leading underscore, a function scope or a private enclosing
+class excludes a declaration. A native binding hint can still set
+`public_surface` independently of `exported`.
+
+This rule covers declarations the adapters recognize. It does not resolve
+re-exports, infer a variable's object type, expand Python `__all__`, or
+determine runtime accessibility. A named default export keeps its source
+name. The Python module marker is separate from named exports.
+
+The version 1 examples in `ast_export_ownership.rs` pin 18 TypeScript,
+3 TSX and 12 Python declarations, of which 9, 2 and 6 respectively belong to
+this lexical export set. Each example uses the repository path, enclosing
+declarations, kind and name, and a range with one-based lines and UTF-8
+byte columns. The end is exclusive. Repeated method names have separate
+ranges. The tests check LF and CRLF inputs, repeated serialization, and
+deliberately incorrect owners and visibility. The counts describe only these
+three fixtures. Run them with
+`cargo test --locked -p xtask --test ast_export_ownership`.
 
 ## Compatibility
 

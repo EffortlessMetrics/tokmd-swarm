@@ -476,6 +476,44 @@ fn require_proofs_once(paths: &[&str], owner: &str, expected: &[&str]) -> Result
     Ok(())
 }
 
+// These suites once compiled as a single doc comment. A matching proof
+// command alone cannot distinguish that case from a successful test run.
+#[test]
+fn affected_feature_and_content_suites_retain_test_functions() -> Result<()> {
+    let root = workspace_root()?;
+    for (path, scope, proof) in [
+        (
+            "crates/tokmd-analysis-types/tests/feature_stability_w53.rs",
+            "analysis_receipt_types",
+            "cargo test --locked -p tokmd-analysis-types --verbose",
+        ),
+        (
+            "crates/tokmd-types/tests/feature_stability_w53.rs",
+            "schema_contracts",
+            "cargo test --locked -p tokmd-types --no-default-features --test feature_stability_w53 --verbose",
+        ),
+        (
+            "crates/tokmd-analysis/src/content/tests/content_crate/boundary_w53.rs",
+            "analysis_content_assets",
+            "cargo test --locked -p tokmd-analysis --all-features content --verbose",
+        ),
+    ] {
+        let suite = syn::parse_file(&fs::read_to_string(root.join(path))?)?;
+        let has_test = suite.items.iter().any(|item| {
+            let syn::Item::Fn(function) = item else {
+                return false;
+            };
+            function
+                .attrs
+                .iter()
+                .any(|attr| attr.path().is_ident("test"))
+        });
+        ensure!(has_test, "missing test functions in {path}");
+        require_proof_once(&[path], scope, proof)?;
+    }
+    Ok(())
+}
+
 #[test]
 fn native_path_controls_run_the_changed_integration_targets() -> Result<()> {
     require_proofs_once(
@@ -957,14 +995,36 @@ fn affected_callable_baseline_inputs_select_the_checker() -> Result<()> {
 fn affected_version_tool_changes_run_the_shared_discovery_and_consumer_tests() -> Result<()> {
     let paths = [
         "xtask/src/tasks/bump.rs",
+        "xtask/src/tasks/bump/dev_dependencies.rs",
         "xtask/src/tasks/version_consistency.rs",
         "xtask/src/tasks/workspace.rs",
     ];
-    let command = "cargo test --locked -p xtask --bin xtask --verbose -- tasks::workspace tasks::version_consistency";
+    let commands = [
+        "cargo test --locked -p xtask --bin xtask --verbose -- tasks::workspace tasks::version_consistency tasks::bump",
+        "cargo test --locked -p xtask --test publish_w71 --all-features",
+    ];
     for path in paths {
-        require_proof_once(&[path], "version_tools", command)?;
+        require_proofs_once(&[path], "version_tools", &commands)?;
     }
-    require_proof_once(&paths, "version_tools", command)
+    require_proofs_once(&paths, "version_tools", &commands)
+}
+
+#[test]
+fn affected_analysis_checks_content_with_and_without_walk() -> Result<()> {
+    let walk = "cargo clippy --locked -p tokmd-analysis --no-default-features --features content,walk --lib -- -D warnings";
+    require_proofs_once(
+        &["crates/tokmd-analysis/src/content/budget.rs"],
+        "analysis_content_assets",
+        &[
+            "cargo clippy --locked -p tokmd-analysis --no-default-features --features content --lib -- -D warnings",
+            walk,
+        ],
+    )?;
+    require_proof_once(
+        &["crates/tokmd-analysis/src/maintainability/mod.rs"],
+        "analysis_maintainability",
+        walk,
+    )
 }
 
 #[test]
@@ -1163,6 +1223,23 @@ fn agent_guidance_scope_reduces_and_deduplicates_commands() -> Result<()> {
     }
     ensure!(array_len(&workflow, "unknown_files")? == 0);
     Ok(())
+}
+
+#[test]
+fn syntax_export_adapters_and_truth_select_the_ownership_tests() -> Result<()> {
+    require_proof_once(
+        &[
+            "crates/tokmd-analysis/src/ast/python.rs",
+            "crates/tokmd-analysis/src/ast/typescript.rs",
+            "xtask/tests/ast_export_ownership.rs",
+            "fixtures/syntax/python/export_scope.py",
+            "fixtures/syntax/typescript/export_scope.ts",
+            "fixtures/syntax/typescript/component.tsx",
+            "docs/specs/syntax-receipts.md",
+        ],
+        "analysis_ast_shadow",
+        "cargo test --locked -p xtask --test ast_export_ownership --verbose",
+    )
 }
 
 #[test]

@@ -361,7 +361,9 @@ fn proof_policy_includes_current_product_scopes() {
             "release_metadata missing release owner path {expected}"
         );
     }
-    assert!(release_proof.contains("cargo test -p xtask --test publish_w71 --all-features"));
+    assert!(
+        release_proof.contains("cargo test --locked -p xtask --test publish_w71 --all-features")
+    );
     assert!(release_proof.contains("cargo xtask version-consistency"));
     assert!(release_proof.contains("cargo xtask publish-surface --json --verify-publish"));
     assert!(release_proof.contains("cargo xtask docs --check"));
