@@ -238,6 +238,7 @@ fn analyze_input(
     enrichers::code_quality::run(
         enrichers::code_quality::CodeQualityInput {
             root: file_root,
+            selection: scanned,
             export: file_export,
             files: file_slice,
             plan: &plan,

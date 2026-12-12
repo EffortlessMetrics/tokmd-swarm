@@ -128,11 +128,18 @@ impl PathSelector {
 }
 
 pub fn license_candidates(files: &[PathBuf]) -> LicenseCandidates {
+    license_candidates_by(files, |path| path)
+}
+
+pub(super) fn license_candidates_by<'a>(
+    files: &'a [PathBuf],
+    original: impl Fn(&'a Path) -> &'a Path,
+) -> LicenseCandidates {
     let mut license_files = Vec::new();
     let mut metadata_files = Vec::new();
 
     for rel in files {
-        let name = rel
+        let name = original(rel)
             .file_name()
             .and_then(|n| n.to_str())
             .unwrap_or("")

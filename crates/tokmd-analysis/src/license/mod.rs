@@ -6,6 +6,7 @@ use std::path::{Path, PathBuf};
 use anyhow::{Result, ensure};
 use tokmd_analysis_types::{AnalysisLimits, LicenseFinding, LicenseReport, LicenseSourceKind};
 use tokmd_io_port::source_path_label;
+use tokmd_scan::__cli::AnalysisSelection;
 
 use crate::content::budget::ReadBudget;
 
@@ -24,7 +25,7 @@ fn build_license_report(
     files: &[PathBuf],
     limits: &AnalysisLimits,
 ) -> Result<LicenseReport> {
-    scan_licenses(root, files, limits, &mut Vec::new())
+    scan_licenses(root, files, limits, &mut Vec::new(), None)
 }
 
 struct Samples<'a> {
@@ -62,8 +63,12 @@ pub(crate) fn scan_licenses(
     files: &[PathBuf],
     limits: &AnalysisLimits,
     warnings: &mut Vec<String>,
+    selection: Option<&AnalysisSelection>,
 ) -> Result<LicenseReport> {
-    let mut candidates = tokmd_scan::walk::license_candidates(files);
+    let mut candidates = match selection {
+        Some(scan) => scan.license_candidates(files),
+        None => tokmd_scan::walk::license_candidates(files),
+    };
     candidates.metadata_files.dedup();
     let per_file = limits.max_file_bytes.unwrap_or(DEFAULT_MAX_LICENSE_BYTES);
     let mut samples = Samples {
@@ -77,7 +82,7 @@ pub(crate) fn scan_licenses(
     let mut unavailable = 0;
 
     samples.visit(&candidates.metadata_files, |rel, text| {
-        let fields = metadata::parse(rel, text);
+        let fields = metadata::parse(selection.map_or(rel, |scan| scan.original_name(rel)), text);
         if let Some(spdx) = fields.spdx {
             findings.push(LicenseFinding {
                 spdx,
@@ -102,6 +107,7 @@ pub(crate) fn scan_licenses(
         &candidates.metadata_files,
         candidates.license_files,
         &mut references,
+        selection,
     );
     unavailable += references.len();
     samples.visit(&text_files, |rel, text| {
@@ -154,6 +160,7 @@ fn selected_texts(
     manifests: &[PathBuf],
     direct: Vec<PathBuf>,
     references: &mut BTreeSet<PathBuf>,
+    selection: Option<&AnalysisSelection>,
 ) -> BTreeSet<PathBuf> {
     let mut texts: BTreeSet<_> = direct.into_iter().collect();
     // Avoid resolving unrelated source paths for a single custom license.
@@ -165,9 +172,12 @@ fn selected_texts(
         if references.is_empty() {
             break;
         }
-        if rel.file_name().is_some_and(|name| names.contains(name))
+        let original = selection.map_or(rel.as_path(), |scan| scan.original_name(rel));
+        if original
+            .file_name()
+            .is_some_and(|name| names.contains(name))
             && manifests.binary_search(rel).is_err()
-            && let Some(path) = metadata::selected_path(root, rel)
+            && let Ok(path) = root.join(rel).canonicalize()
             && references.remove(&path)
         {
             texts.insert(rel.clone());

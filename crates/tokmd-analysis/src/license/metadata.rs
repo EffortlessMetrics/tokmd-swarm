@@ -48,17 +48,11 @@ fn nonempty(value: &str) -> Option<String> {
     (!value.trim().is_empty()).then(|| value.to_owned())
 }
 
-/// A selected file can be relative to the caller, absolute, or reached via
-/// a directory alias. Resolve its parent without probing manifest values.
-pub(super) fn selected_path(root: &Path, file: &Path) -> Option<PathBuf> {
-    let path = root.join(file);
-    Some(path.parent()?.canonicalize().ok()?.join(path.file_name()?))
-}
-
-/// Only the selected manifest's directory is resolved on disk. Apply a
+/// Resolve the selected manifest, including file aliases. Apply its
 /// license-file value lexically so it can never extend the file selection.
 pub(super) fn relative_to_manifest(root: &Path, manifest: &Path, value: &str) -> Option<PathBuf> {
-    let mut path = root.join(manifest).parent()?.canonicalize().ok()?;
+    let mut path = root.join(manifest).canonicalize().ok()?;
+    path.pop();
     for part in Path::new(value).components() {
         match part {
             Component::Normal(name) => path.push(name),

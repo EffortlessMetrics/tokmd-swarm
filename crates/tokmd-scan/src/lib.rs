@@ -84,69 +84,7 @@ pub mod __cli {
     pub use crate::ignore_patterns::explain::{matching_exclude_flags, matching_tokeignore};
     pub use crate::sources::{AmbiguousSource, SourcePaths};
 
-    /// Inventory and file selection use the same roots and exclusions.
-    pub struct AnalysisScan {
-        pub languages: Languages,
-        pub root: PathBuf,
-        pub selection: AnalysisSelection,
-    }
-
-    /// Retain only the requested prefix for file-backed reports. Git and
-    /// near-duplicate ranking use the source names of all language reports.
-    #[derive(Debug, Clone)]
-    pub struct AnalysisSelection {
-        inputs: Vec<PathBuf>,
-        sources: SourcePaths<'static>,
-        files: Vec<PathBuf>,
-    }
-
-    impl AnalysisSelection {
-        pub fn inputs(&self) -> &[PathBuf] {
-            &self.inputs
-        }
-
-        pub fn files(&self) -> &[PathBuf] {
-            &self.files
-        }
-
-        pub fn sources(&self) -> &SourcePaths<'_> {
-            &self.sources
-        }
-    }
-
-    pub fn scan_for_analysis(
-        paths: &[PathBuf],
-        args: &ScanOptions,
-        max_files: Option<usize>,
-        outputs: &[&std::path::Path],
-    ) -> Result<AnalysisScan> {
-        let super::NativeScan {
-            mut languages,
-            roots,
-            mut files,
-        } = super::scan_native(paths, args, outputs, max_files, super::Origin::Host)?;
-        super::rebase_report_paths(&mut languages, &roots);
-        super::ensure_source_encoding(&languages)?;
-        for path in &mut files {
-            let caller = super::roots::rebase_report_path(path, &roots);
-            // Preserve absolute roots, aliases and '..' components. Remove
-            // repeated separators and '.' just as the exported labels do.
-            *path = caller
-                .components()
-                .filter(|c| *c != std::path::Component::CurDir)
-                .collect();
-        }
-        let sources = SourcePaths::from_selection(&languages, &files)?.into_owned();
-        Ok(AnalysisScan {
-            languages,
-            root: std::env::current_dir()?,
-            selection: AnalysisSelection {
-                inputs: paths.to_vec(),
-                sources,
-                files,
-            },
-        })
-    }
+    pub use crate::selection::{AnalysisScan, AnalysisSelection, scan_for_analysis};
 
     /// Scan with exact native output destinations excluded. Relative destinations
     /// are resolved from the process working directory, just as they are for writing.
@@ -577,6 +515,7 @@ mod in_memory;
 pub mod math;
 pub mod path;
 mod roots;
+mod selection;
 mod sources;
 pub mod tokeignore;
 pub mod walk;

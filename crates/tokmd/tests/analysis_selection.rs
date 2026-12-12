@@ -281,3 +281,57 @@ fn cargo_license_references_use_selected_files_relative_to_the_manifest() -> Res
     }
     Ok(())
 }
+
+#[cfg(all(unix, feature = "content", feature = "walk"))]
+#[test]
+fn explicit_file_aliases_keep_the_same_manifest_and_license_text() -> Result<()> {
+    use std::os::unix::fs::symlink;
+    let dir = tempfile::tempdir()?;
+    let root = dir.path();
+    fs::create_dir(root.join("pkg"))?;
+    fs::write(
+        root.join("pkg/Cargo.toml"),
+        "[package]\nlicense-file = 'legal.txt'\n",
+    )?;
+    fs::write(
+        root.join("pkg/legal.txt"),
+        "Permission is hereby granted, free of charge, to any person obtaining a copy",
+    )?;
+    fs::write(root.join("legal.txt"), "Apache License Version 2.0")?;
+    symlink("pkg/Cargo.toml", root.join("Cargo.toml"))?;
+    symlink("pkg/Cargo.toml", root.join("other.toml"))?;
+    symlink("pkg/legal.txt", root.join("name.txt"))?;
+    for (aliases, expected) in [
+        (vec!["Cargo.toml"], "pkg/legal.txt"),
+        (vec!["name.txt"], "name.txt"),
+        (vec!["other.toml", "name.txt"], "name.txt"),
+    ] {
+        let output = Command::new(env!("CARGO_BIN_EXE_tokmd"))
+            .current_dir(root)
+            .args([
+                "--no-progress",
+                "--config",
+                "none",
+                "analyze",
+                "pkg",
+                "legal.txt",
+            ])
+            .args(&aliases)
+            .args(["--preset", "security", "--no-git", "--format", "json"])
+            .output()?;
+        ensure!(
+            output.status.success(),
+            "{}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        let receipt: AnalysisReceipt = serde_json::from_slice(&output.stdout)?;
+        let report = receipt.license.context("missing license via alias")?;
+        assert_eq!(report.effective.as_deref(), Some("MIT"), "{aliases:?}");
+        assert_eq!(report.findings.len(), 1);
+        assert_eq!(
+            report.findings.first().context("license text")?.source_path,
+            expected
+        );
+    }
+    Ok(())
+}

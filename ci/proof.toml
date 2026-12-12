@@ -506,6 +506,7 @@ paths = [
   "crates/tokmd/src/commands/analyze.rs",
   "crates/tokmd/tests/analyze_integration.rs",
   "crates/tokmd/tests/analysis_selection.rs",
+  "crates/tokmd-scan/src/selection.rs",
   "crates/tokmd/tests/analysis_replay.rs",
   "crates/tokmd/tests/bdd_analyze_scenarios_w50.rs",
 ]
@@ -998,6 +999,7 @@ kind = "rust"
 paths = [
   "crates/tokmd-scan/src/sources.rs",
   "crates/tokmd-scan/src/lib.rs",
+  "crates/tokmd-scan/src/selection.rs",
   "crates/tokmd-core/src/workflows/export.rs",
   "crates/tokmd/src/commands/context.rs",
   "crates/tokmd/src/commands/handoff.rs",
@@ -1080,6 +1082,7 @@ paths = [
   "crates/tokmd-scan/src/ignore_patterns.rs",
   "crates/tokmd-scan/src/in_memory.rs",
   "crates/tokmd-scan/src/lib.rs",
+  "crates/tokmd-scan/src/selection.rs",
   "crates/tokmd-scan/src/path/**",
   "crates/tokmd-scan/src/roots.rs",
   "crates/tokmd-scan/tests/**",
@@ -1110,6 +1113,7 @@ paths = [
   "crates/tokmd-scan/src/completeness.rs",
   "crates/tokmd-scan/src/ignore_patterns.rs",
   "crates/tokmd-scan/src/lib.rs",
+  "crates/tokmd-scan/src/selection.rs",
   "crates/tokmd-scan/src/roots.rs",
   "crates/tokmd/tests/cli_scan_directory_errors.rs",
   "crates/tokmd/tests/cli_scan_incomplete_output.rs",

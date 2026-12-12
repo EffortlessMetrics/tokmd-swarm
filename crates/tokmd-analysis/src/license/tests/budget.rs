@@ -147,6 +147,7 @@ fn references_cannot_extend_the_selection_or_discard_other_findings() -> Result<
                 &files,
                 &AnalysisLimits::default(),
                 &mut warnings,
+                None,
             )
         });
         let report = report?;
@@ -210,6 +211,7 @@ fn missing_selected_files_do_not_erase_independent_license_evidence() -> Result<
         &files,
         &AnalysisLimits::default(),
         &mut warnings,
+        None,
     )?;
     assert_eq!(report.findings.len(), 2);
     assert_eq!(report.effective.as_deref(), Some("ISC"));
