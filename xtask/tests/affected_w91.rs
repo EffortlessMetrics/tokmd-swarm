@@ -968,6 +968,24 @@ fn affected_version_tool_changes_run_the_shared_discovery_and_consumer_tests() -
 }
 
 #[test]
+fn affected_analysis_checks_content_with_and_without_walk() -> Result<()> {
+    let walk = "cargo clippy --locked -p tokmd-analysis --no-default-features --features content,walk --lib -- -D warnings";
+    require_proofs_once(
+        &["crates/tokmd-analysis/src/content/budget.rs"],
+        "analysis_content_assets",
+        &[
+            "cargo clippy --locked -p tokmd-analysis --no-default-features --features content --lib -- -D warnings",
+            walk,
+        ],
+    )?;
+    require_proof_once(
+        &["crates/tokmd-analysis/src/maintainability/mod.rs"],
+        "analysis_maintainability",
+        walk,
+    )
+}
+
+#[test]
 fn affected_review_scores_cover_both_feature_sets() -> Result<()> {
     for path in [
         "crates/tokmd-analysis/src/source_complexity.rs",

@@ -825,6 +825,8 @@ proof = [
   "cargo test --locked -p tokmd-analysis --all-features --lib io_ --verbose",
   "cargo test --locked -p tokmd-analysis --no-default-features --lib io_ --verbose",
   "cargo clippy --locked -p tokmd-analysis --no-default-features --lib -- -D warnings",
+  "cargo clippy --locked -p tokmd-analysis --no-default-features --features content --lib -- -D warnings",
+  "cargo clippy --locked -p tokmd-analysis --no-default-features --features content,walk --lib -- -D warnings",
 ]
 mutation = true
 coverage = true
@@ -904,7 +906,10 @@ name = "analysis_maintainability"
 kind = "rust"
 paths = ["crates/tokmd-analysis/src/maintainability/**"]
 packages = ["tokmd-analysis"]
-proof = ["cargo test -p tokmd-analysis --all-features maintainability --verbose"]
+proof = [
+  "cargo test --locked -p tokmd-analysis --all-features maintainability --verbose",
+  "cargo clippy --locked -p tokmd-analysis --no-default-features --features content,walk --lib -- -D warnings",
+]
 mutation = true
 coverage = true
 
