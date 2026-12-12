@@ -8,7 +8,7 @@ use tokmd_git::GitRangeMode;
 
 fn git_in(dir: &Path) -> Command {
     let mut cmd = tokmd_git::git_cmd();
-    cmd.current_dir(dir);
+    cmd.current_dir(dir).env_remove("GIT_TEMPLATE_DIR");
     cmd
 }
 

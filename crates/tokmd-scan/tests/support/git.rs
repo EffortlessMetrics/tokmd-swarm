@@ -11,6 +11,7 @@ pub(super) fn git_in(root: &Path) -> std::process::Command {
         .env("GIT_CONFIG_NOSYSTEM", "1")
         .env("GIT_CONFIG_GLOBAL", root.join(".git/empty-global"))
         .env("XDG_CONFIG_HOME", root.join(".git/xdg"))
+        .env_remove("GIT_TEMPLATE_DIR")
         .env_remove("GIT_CONFIG_COUNT")
         .env_remove("GIT_CONFIG_PARAMETERS");
     git

@@ -483,16 +483,16 @@ mod real_producer_bridge {
     /// stays panic-free.
     fn init_repo_with_scope() -> SetupResult<tempfile::TempDir> {
         let dir = tempdir()?;
-        common::init_git_repo(dir.path());
+        common::try_init_git_repo(dir.path())?;
         let scope_dir = dir.path().join("src").join("runtime").join("api");
         std::fs::create_dir_all(&scope_dir)?;
         std::fs::write(scope_dir.join("MarkdownObject.rs"), "pub fn old() {}\n")?;
-        common::git_add_commit(dir.path(), "initial");
+        common::try_git_add_commit(dir.path(), "initial")?;
         std::fs::write(
             scope_dir.join("MarkdownObject.rs"),
             "pub fn old() {}\npub fn new_boundary() {}\n",
         )?;
-        common::git_add_commit(dir.path(), "change api");
+        common::try_git_add_commit(dir.path(), "change api")?;
         Ok(dir)
     }
 

@@ -75,36 +75,55 @@ fn git_in(dir: &Path) -> std::process::Command {
         .env("GIT_CONFIG_NOSYSTEM", "1")
         .env("GIT_CONFIG_GLOBAL", dir.join(".git/empty-global"))
         .env("XDG_CONFIG_HOME", dir.join(".git/xdg"))
+        .env_remove("GIT_TEMPLATE_DIR")
         .env_remove("GIT_CONFIG_COUNT")
         .env_remove("GIT_CONFIG_PARAMETERS");
     git
 }
 
-fn run_git(dir: &Path, args: &[&str]) {
-    let result = git_in(dir).args(args).output();
-    assert!(
-        result.as_ref().is_ok_and(|out| out.status.success()),
-        "fixture git {args:?} failed: {result:?}"
-    );
+fn run_git(dir: &Path, args: &[&str]) -> std::io::Result<()> {
+    let output = git_in(dir).args(args).output()?;
+    if !output.status.success() {
+        return Err(std::io::Error::other(format!(
+            "fixture git {args:?} failed: {output:?}"
+        )));
+    }
+    Ok(())
 }
 
-/// Callers may skip if Git is unavailable. Once started, setup must succeed.
+pub fn try_init_git_repo(dir: &Path) -> std::io::Result<()> {
+    run_git(dir, &["init"])?;
+    run_git(dir, &["symbolic-ref", "HEAD", "refs/heads/main"])?;
+    run_git(dir, &["config", "user.email", "test@test.com"])?;
+    run_git(dir, &["config", "user.name", "Test User"])
+}
+
+pub fn try_git_checkout_new_branch(dir: &Path, branch: &str) -> std::io::Result<()> {
+    run_git(dir, &["checkout", "-b", branch])
+}
+
+pub fn try_git_add_commit(dir: &Path, message: &str) -> std::io::Result<()> {
+    run_git(dir, &["add", "."])?;
+    run_git(dir, &["commit", "-m", message])
+}
+
+// For tests returning (), fail at the caller. Only missing Git can skip setup.
+#[track_caller]
 pub fn init_git_repo(dir: &Path) {
-    run_git(dir, &["init"]);
-    run_git(dir, &["symbolic-ref", "HEAD", "refs/heads/main"]);
-    run_git(dir, &["config", "user.email", "test@test.com"]);
-    run_git(dir, &["config", "user.name", "Test User"]);
+    let result = try_init_git_repo(dir);
+    assert!(result.is_ok(), "{result:?}");
 }
 
-/// Create and switch branches before writing the comparison commit.
+#[track_caller]
 pub fn git_checkout_new_branch(dir: &Path, branch: &str) {
-    run_git(dir, &["checkout", "-b", branch]);
+    let result = try_git_checkout_new_branch(dir, branch);
+    assert!(result.is_ok(), "{result:?}");
 }
 
-/// Stage everything and commit with the given `message`.
+#[track_caller]
 pub fn git_add_commit(dir: &Path, message: &str) {
-    run_git(dir, &["add", "."]);
-    run_git(dir, &["commit", "-m", message]);
+    let result = try_git_add_commit(dir, message);
+    assert!(result.is_ok(), "{result:?}");
 }
 
 /// Build a two-branch repository with caller-supplied edits on each branch.
@@ -113,7 +132,7 @@ pub fn scaffold_git_repo(
     feature_files: &[(&str, &str)],
 ) -> std::io::Result<tempfile::TempDir> {
     let dir = tempfile::tempdir()?;
-    init_git_repo(dir.path());
+    try_init_git_repo(dir.path())?;
     let commit_files = |files: &[(&str, &str)], message: &str| -> std::io::Result<()> {
         for (name, content) in files {
             let path = dir.path().join(name);
@@ -122,11 +141,10 @@ pub fn scaffold_git_repo(
             }
             std::fs::write(path, content)?;
         }
-        git_add_commit(dir.path(), message);
-        Ok(())
+        try_git_add_commit(dir.path(), message)
     };
     commit_files(base_files, "Initial commit")?;
-    git_checkout_new_branch(dir.path(), "feature");
+    try_git_checkout_new_branch(dir.path(), "feature")?;
     commit_files(feature_files, "Feature changes")?;
     Ok(dir)
 }
