@@ -38,6 +38,30 @@ pub(crate) struct ExportBundle {
     /// The user-provided entry point (e.g., receipt.json or the run directory)
     pub(crate) entry_point: Option<PathBuf>,
     pub(crate) root: PathBuf,
+    live: Option<scan::__cli::SourcePaths<'static>>,
+}
+
+impl ExportBundle {
+    /// Only the loader knows whether the rows came from a live scan. A
+    /// saved export can describe the same inputs using different coordinates.
+    pub(crate) fn analyze(
+        self,
+        inputs: &[PathBuf],
+        source: tokmd_analysis_types::AnalysisSource,
+        request: tokmd_analysis::AnalysisRequest,
+    ) -> Result<tokmd_analysis_types::AnalysisReceipt> {
+        let ctx = tokmd_analysis::AnalysisContext {
+            export: self.export,
+            root: self.root,
+            source,
+        };
+        match self.live {
+            Some(sources) => {
+                tokmd_analysis::__scan::analyze_scanned(ctx, request, inputs, &sources)
+            }
+            None => tokmd_analysis::analyze(ctx, request),
+        }
+    }
 }
 
 pub(crate) fn load_export_from_inputs(
@@ -90,6 +114,7 @@ fn scan_export_from_paths(paths: &[PathBuf], global: &cli::GlobalArgs) -> Result
         export,
         meta,
         export_path: None,
+        live: Some(scan::__cli::SourcePaths::from_languages(&languages)?.into_owned()),
         entry_point: None,
         root: std::env::current_dir().unwrap_or_else(|_| PathBuf::from(".")),
     })
@@ -205,9 +230,16 @@ fn load_export_from_file(entry: &Path, mut run_dir: Option<PathBuf>) -> Result<E
         export,
         meta,
         export_path: Some(path),
+        live: None,
         entry_point: None,
+        // Use the entry's directory even for a direct JSON or JSONL export.
+        // A bare name has an empty parent, reserved for in-memory analysis.
         root: run_dir
-            .unwrap_or_else(|| std::env::current_dir().unwrap_or_else(|_| PathBuf::from("."))),
+            .as_deref()
+            .or_else(|| entry.parent())
+            .filter(|path| !path.as_os_str().is_empty())
+            .unwrap_or_else(|| Path::new("."))
+            .to_path_buf(),
     })
 }
 

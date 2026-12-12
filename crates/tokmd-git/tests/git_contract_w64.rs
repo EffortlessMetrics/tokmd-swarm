@@ -546,14 +546,8 @@ fn edge_resolve_base_ref_nonexistent() {
 #[test]
 fn boundary_max_commits_zero() {
     let repo = make_repo("maxzero").expect("repo");
-    // Implementation pushes a commit then checks the limit, so
-    // max_commits=0 may yield 1 commit (the push happens before the check).
     let commits = collect_history(&repo.path, Some(0), None).unwrap();
-    assert!(
-        commits.len() <= 1,
-        "max_commits=0 yields at most 1, got {}",
-        commits.len()
-    );
+    assert!(commits.is_empty(), "zero means no commits, got {commits:?}");
 }
 
 #[test]

@@ -87,11 +87,7 @@ fn handle_with_selection(
     let outputs: Vec<_> = destinations.paths.iter().map(PathBuf::as_path).collect();
     let scan_opts = tokmd_settings::ScanOptions::from(global);
     let languages = scan::scan_excluding_outputs(&paths, &scan_opts, &outputs)?;
-    let sources = context_pack::SourcePaths::from_reports(
-        languages
-            .values()
-            .flat_map(|lang| lang.reports.iter().map(|report| report.name.as_path())),
-    )?;
+    let sources = context_pack::SourcePaths::from_languages(&languages)?;
     let module_roots = args.module_roots.as_deref().unwrap_or_default();
     let module_depth = args.module_depth.unwrap_or(2);
 
@@ -113,7 +109,8 @@ fn handle_with_selection(
     // Compute git scores if needed
     progress.set_message("Computing git scores...");
     let git_scores = if should_compute_git(&capabilities) {
-        sources.git_scores(
+        context_pack::git_scores(
+            &sources,
             &paths,
             &export.rows,
             args.max_commits,

@@ -865,6 +865,11 @@ coverage = true
 name = "analysis_git"
 kind = "rust"
 paths = [
+  "crates/tokmd-analysis/src/analysis/enrichers/git.rs",
+  "crates/tokmd-analysis/src/analysis/inventory.rs",
+  "crates/tokmd-analysis/src/analysis/mod.rs",
+  "crates/tokmd-analysis/src/analysis/scan.rs",
+  "crates/tokmd-analysis/src/grid/mod.rs",
   "crates/tokmd-analysis/src/git/**",
   "crates/tokmd-analysis/tests/git.rs",
   "crates/tokmd-analysis/tests/feature_matrix.rs",
@@ -974,6 +979,26 @@ coverage = true
 name = "native_source_identity"
 kind = "rust"
 paths = [
+  "crates/tokmd-scan/src/sources.rs",
+  "crates/tokmd-scan/src/lib.rs",
+  "crates/tokmd-core/src/workflows/export.rs",
+  "crates/tokmd/src/commands/context.rs",
+  "crates/tokmd/src/commands/handoff.rs",
+  "crates/tokmd-analysis/src/analysis/enrichers/effort.rs",
+  "crates/tokmd-analysis/src/analysis/enrichers/git.rs",
+  "crates/tokmd-analysis/src/analysis/inventory.rs",
+  "crates/tokmd-analysis/src/analysis/mod.rs",
+  "crates/tokmd-analysis/src/analysis/scan.rs",
+  "crates/tokmd-analysis/src/effort/delta.rs",
+  "crates/tokmd-analysis/src/git/**",
+  "crates/tokmd-analysis/src/grid/mod.rs",
+  "crates/tokmd-core/src/workflows/analyze.rs",
+  "crates/tokmd/src/commands/analyze.rs",
+  "crates/tokmd/src/commands/badge.rs",
+  "crates/tokmd/src/commands/baseline.rs",
+  "crates/tokmd/src/commands/gate/receipt.rs",
+  "crates/tokmd/src/commands/run.rs",
+  "crates/tokmd/src/export_bundle.rs",
   "crates/tokmd-analysis/tests/feature_gates_w71.rs",
   "crates/tokmd-analysis/tests/support/git.rs",
   "crates/tokmd-core/src/context_git/mod.rs",
@@ -983,6 +1008,8 @@ paths = [
   "crates/tokmd-core/tests/workflow_v2.rs",
   "crates/tokmd-format/tests/export_dispatch_branches.rs",
   "crates/tokmd-git/src/lib.rs",
+  "crates/tokmd-git/src/history.rs",
+  "crates/tokmd-git/src/worktree.rs",
   "crates/tokmd-io-port/src/lib.rs",
   "crates/tokmd-io-port/src/source_path.rs",
   "crates/tokmd-io-port/tests/repo_snapshot.rs",
@@ -1006,6 +1033,7 @@ packages = ["tokmd", "tokmd-analysis", "tokmd-core", "tokmd-format", "tokmd-git"
 proof = [
   "cargo test --locked -p tokmd-io-port --test repo_snapshot --verbose",
   "cargo test --locked -p tokmd-scan --lib in_memory::tests:: --verbose",
+  "cargo test --locked -p tokmd-scan --lib sources::tests:: --verbose",
   "cargo test --locked -p tokmd-scan --test in_memory_w80 --test snapshot_parity --verbose",
   "cargo test --locked -p tokmd-model --test native_file_rows --verbose",
   "cargo test --locked -p tokmd --features git --test source_path_identity --verbose",
@@ -1085,6 +1113,8 @@ paths = [
   "crates/tokmd-git/src/added_lines.rs",
   "crates/tokmd-git/src/command.rs",
   "crates/tokmd-git/src/lib.rs",
+  "crates/tokmd-git/src/history.rs",
+  "crates/tokmd-git/src/worktree.rs",
   "crates/tokmd-git/src/refs.rs",
   "crates/tokmd-git/tests/**",
   "crates/tokmd-scan/src/walk/git.rs",
@@ -1105,7 +1135,7 @@ paths = [
 packages = ["tokmd-git", "tokmd-scan", "tokmd"]
 proof = [
   "cargo test --locked -p tokmd-git --lib --verbose",
-  "cargo test --locked -p tokmd-git --test bdd --test bdd_extended --test boundary_w53 --test deep --test deep_git_w48 --test deep_w43 --test deep_w70 --test git_contract_w64 --test git_depth_w60 --test git_w74 --test integration --test properties --verbose",
+  "cargo test --locked -p tokmd-git --test bdd --test bdd_extended --test boundary_w53 --test deep --test deep_git_w48 --test deep_w43 --test deep_w70 --test git_contract_w64 --test git_depth_w60 --test git_w74 --test history --test integration --test properties --verbose",
   "cargo test --locked -p tokmd-scan --lib git_cmd_removes --verbose",
   "cargo test --locked -p tokmd-scan --test walk_bdd --test walk_bdd_extended --test walk_deep_w43 --test walk_deep_w48 --test walk_depth_w63 --verbose",
   "cargo test --locked -p tokmd-scan --test walk_git_env_boundaries --test walk --verbose",

@@ -11,6 +11,12 @@ use crate::util::now_ms;
 
 mod enrichers;
 mod files;
+mod inventory;
+#[cfg(feature = "git")]
+mod scan;
+pub(crate) use inventory::Inventory;
+#[cfg(feature = "git")]
+pub(crate) use scan::Scan;
 mod outputs;
 mod redaction;
 mod setup;
@@ -63,7 +69,29 @@ fn preset_plan(preset: AnalysisPreset) -> PresetPlan {
     preset_plan_for(preset)
 }
 
+/// Analyze an existing inventory. Its metadata may describe a previous scan.
 pub fn analyze(ctx: AnalysisContext, req: AnalysisRequest) -> Result<AnalysisReceipt> {
+    analyze_with_scan(ctx, req, None)
+}
+
+/// Analyze the receipt of a live scan with its original caller roots.
+pub fn analyze_scanned(
+    ctx: AnalysisContext,
+    req: AnalysisRequest,
+    inputs: &[PathBuf],
+    sources: &tokmd_scan::__cli::SourcePaths<'_>,
+) -> Result<AnalysisReceipt> {
+    let cwd = std::env::current_dir()?;
+    let default = [PathBuf::from(".")];
+    let inputs = if inputs.is_empty() { &default } else { inputs };
+    analyze_with_scan(ctx, req, Some((&cwd, inputs, sources)))
+}
+
+fn analyze_with_scan(
+    ctx: AnalysisContext,
+    req: AnalysisRequest,
+    scan: Option<inventory::Live<'_>>,
+) -> Result<AnalysisReceipt> {
     let mut warnings = Vec::new();
     let mut derived = setup::build_derived(&ctx.export, &req);
     let analysis_roots = files::analysis_roots(&ctx.source);
@@ -71,7 +99,8 @@ pub fn analyze(ctx: AnalysisContext, req: AnalysisRequest) -> Result<AnalysisRec
 
     let plan = preset_plan(req.preset);
     let include_git = req.git.unwrap_or(plan.git);
-    let has_host_root = files::has_host_root(&ctx.root);
+    let inventory = Inventory::new(&ctx.root, &ctx.export, scan);
+    let has_host_root = files::has_host_root(inventory.root);
     let files = files::collect_required_files(
         &ctx.root,
         &analysis_roots,
@@ -118,8 +147,7 @@ pub fn analyze(ctx: AnalysisContext, req: AnalysisRequest) -> Result<AnalysisRec
     );
     enrichers::git::run(
         enrichers::git::GitInput {
-            root: &ctx.root,
-            export: &ctx.export,
+            inventory: &inventory,
             plan: &plan,
             include_git,
             max_commits: req.limits.max_commits,
@@ -129,7 +157,13 @@ pub fn analyze(ctx: AnalysisContext, req: AnalysisRequest) -> Result<AnalysisRec
         &mut outputs,
         &mut warnings,
     )?;
-    enrichers::semantic::run(&ctx.export, &derived, &plan, &mut outputs, &mut warnings);
+    enrichers::semantic::run(
+        inventory.export,
+        &derived,
+        &plan,
+        &mut outputs,
+        &mut warnings,
+    );
     enrichers::code_quality::run(
         enrichers::code_quality::CodeQualityInput {
             root: &ctx.root,
@@ -145,8 +179,7 @@ pub fn analyze(ctx: AnalysisContext, req: AnalysisRequest) -> Result<AnalysisRec
 
     #[cfg(feature = "effort")]
     let effort = enrichers::effort::run(
-        &ctx.root,
-        &ctx.export,
+        &inventory,
         &derived,
         &outputs,
         req.effort.as_ref(),

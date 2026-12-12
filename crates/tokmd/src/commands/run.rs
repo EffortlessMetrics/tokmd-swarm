@@ -24,6 +24,13 @@ pub(crate) fn handle(args: cli::RunArgs, global: &cli::GlobalArgs) -> Result<()>
     let effective_scan_opts = scan_options(&args, &scan_opts)?;
     let languages = scan::scan(&args.paths, &effective_scan_opts)?;
 
+    let analysis = args
+        .analysis
+        .map(|preset| {
+            scan::__cli::SourcePaths::from_languages(&languages).map(|sources| (preset, sources))
+        })
+        .transpose()?;
+
     // 2. Determine output directory
     let output_dir = create_run_directory(args.output_dir, args.name)?;
     let redact_mode = args
@@ -63,7 +70,7 @@ pub(crate) fn handle(args: cli::RunArgs, global: &cli::GlobalArgs) -> Result<()>
     )?;
     progress.finish_and_clear();
 
-    if let Some(preset) = args.analysis {
+    if let Some((preset, sources)) = analysis {
         write_analysis(
             &args.paths,
             &output_dir,
@@ -71,6 +78,7 @@ pub(crate) fn handle(args: cli::RunArgs, global: &cli::GlobalArgs) -> Result<()>
             redact_mode,
             preset,
             global,
+            &sources,
         )?;
     }
 
@@ -239,6 +247,7 @@ fn write_analysis(
     redact_mode: tokmd_types::RedactMode,
     preset: cli::AnalysisPreset,
     global: &cli::GlobalArgs,
+    sources: &scan::__cli::SourcePaths<'_>,
 ) -> Result<()> {
     let progress = Progress::new(!global.no_progress);
     progress.set_message("Running analysis...");
@@ -299,7 +308,7 @@ fn write_analysis(
             root: std::env::current_dir().unwrap_or_else(|_| PathBuf::from(".")),
             source,
         };
-        analysis::analyze(ctx, request)?
+        analysis::__scan::analyze_scanned(ctx, request, paths, sources)?
     };
     progress.finish_and_clear();
     analysis_utils::write_run_markdown(&receipt, output_dir, notice)?;

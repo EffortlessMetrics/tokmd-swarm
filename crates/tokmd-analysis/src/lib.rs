@@ -67,6 +67,12 @@ pub mod __cli {
     pub use crate::analysis::analyze_redacted_inventory;
 }
 
+/// Internal support for receipt producers that still have the original scan roots.
+#[doc(hidden)]
+pub mod __scan {
+    pub use crate::analysis::analyze_scanned;
+}
+
 pub use derived::{build_tree, derive_report};
 #[cfg(feature = "effort")]
 pub use effort::{EffortLayer, EffortModelKind, EffortRequest};
