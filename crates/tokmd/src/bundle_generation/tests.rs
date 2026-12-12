@@ -198,6 +198,8 @@ fn failed_publication_and_replacement_preserve_every_byte() -> Result<()> {
             let mut argv = vec![
                 "tokmd",
                 "--no-progress",
+                "--config",
+                "none",
                 command,
                 input.to_str().context("fixture path")?,
                 "--no-git",
@@ -293,6 +295,8 @@ pub(super) fn write_fixture(root: &Path, command: &str) -> Result<PathBuf> {
     let cli = crate::cli::Cli::try_parse_from([
         "tokmd",
         "--no-progress",
+        "--config",
+        "none",
         command,
         input.to_str().context("input")?,
         "--no-git",

@@ -1,17 +1,16 @@
 //! The handoff inventory should be stable when the destination already exists.
 use std::fs;
 use std::path::Path;
-use std::time::Duration;
+#[path = "context_destinations/fixture.rs"]
+mod fixture;
+
+use fixture::fixture;
 
 use anyhow::{Context, Result, ensure};
-use assert_cmd::Command;
 use serde_json::Value;
 
 fn run(root: &Path, dest: &Path, inputs: &[&str], extra: &[&str]) -> Result<Value> {
-    let mut cmd = Command::new(env!("CARGO_BIN_EXE_tokmd"));
-    cmd.current_dir(root)
-        .timeout(Duration::from_secs(5))
-        .args(["--no-progress", "--config", "none", "handoff"])
+    fixture::command(root, "handoff")
         .args(inputs)
         .args(["--no-git", "--force", "--output-dir"])
         .arg(dest)
@@ -67,8 +66,8 @@ fn repeat(
 #[test]
 fn a_dedicated_destination_is_exact_and_preserves_user_exclusions() -> Result<()> {
     for relative in [false, true] {
-        let tmp = tempfile::tempdir()?;
-        let root = tmp.path();
+        let (_tmp, cwd) = fixture()?;
+        let root = cwd.as_path();
         fs::create_dir_all(root.join("src/out"))?;
         fs::write(root.join("src/out/keep.rs"), "fn important() {}\n")?;
         fs::write(root.join("skip.rs"), "fn ignored() {}\n")?;
@@ -104,8 +103,8 @@ fn a_dedicated_destination_is_exact_and_preserves_user_exclusions() -> Result<()
 
 #[test]
 fn literal_glob_characters_do_not_hide_neighboring_sources() -> Result<()> {
-    let tmp = tempfile::tempdir()?;
-    let root = tmp.path();
+    let (_tmp, cwd) = fixture()?;
+    let root = cwd.as_path();
     fs::create_dir(root.join("out0"))?;
     fs::write(root.join("out0/keep.rs"), "fn important() {}\n")?;
     let manifest = repeat(root, Path::new("out[0]"), &["."], &[], &["out0/keep.rs"])?;
@@ -126,8 +125,8 @@ fn literal_glob_characters_do_not_hide_neighboring_sources() -> Result<()> {
 
 #[test]
 fn a_shared_root_preserves_source_and_omits_generated_members() -> Result<()> {
-    let tmp = tempfile::tempdir()?;
-    let root = tmp.path();
+    let (_tmp, cwd) = fixture()?;
+    let root = cwd.as_path();
     fs::write(root.join("main.rs"), "fn demo() {}\n")?;
     fs::write(root.join("bundle.txt"), "unrelated context file\n")?;
     fs::create_dir(root.join("src"))?;
@@ -171,8 +170,8 @@ fn a_shared_root_preserves_source_and_omits_generated_members() -> Result<()> {
 
 #[test]
 fn containing_a_later_root_keeps_both_inputs() -> Result<()> {
-    let tmp = tempfile::tempdir()?;
-    let root = tmp.path();
+    let (_tmp, cwd) = fixture()?;
+    let root = cwd.as_path();
     fs::create_dir_all(root.join("out/src"))?;
     fs::write(root.join("out/src/keep.rs"), "fn keep() {}\n")?;
     fs::write(root.join("main.rs"), "fn main() {}\n")?;
@@ -190,8 +189,8 @@ fn containing_a_later_root_keeps_both_inputs() -> Result<()> {
 #[test]
 fn destination_aliases_and_literal_backslashes_follow_the_filesystem() -> Result<()> {
     for dest in ["alias", r"src\out"] {
-        let tmp = tempfile::tempdir()?;
-        let root = tmp.path();
+        let (_tmp, cwd) = fixture()?;
+        let root = cwd.as_path();
         fs::create_dir_all(root.join("src/out"))?;
         fs::write(root.join("src/out/keep.rs"), "fn keep() {}\n")?;
         fs::create_dir(root.join("actual"))?;
@@ -211,8 +210,8 @@ fn destination_aliases_and_literal_backslashes_follow_the_filesystem() -> Result
 #[cfg(unix)]
 #[test]
 fn unused_link_aliases_do_not_exclude_explicit_files() -> Result<()> {
-    let tmp = tempfile::tempdir()?;
-    let root = tmp.path();
+    let (_tmp, cwd) = fixture()?;
+    let root = cwd.as_path();
     fs::write(root.join("main.rs"), "fn demo() {}\n")?;
     std::os::unix::fs::symlink("main.rs", root.join("proof-links.json"))?;
     repeat(root, Path::new("."), &["main.rs"], &[], &["main.rs"])?;
@@ -225,8 +224,8 @@ fn unused_link_aliases_do_not_exclude_explicit_files() -> Result<()> {
 
 #[test]
 fn a_directory_at_an_unused_link_path_keeps_its_files() -> Result<()> {
-    let tmp = tempfile::tempdir()?;
-    let root = tmp.path();
+    let (_tmp, cwd) = fixture()?;
+    let root = cwd.as_path();
     fs::create_dir(root.join("evidence-packet-links.json"))?;
     fs::write(
         root.join("evidence-packet-links.json/keep.rs"),
@@ -244,8 +243,8 @@ fn a_directory_at_an_unused_link_path_keeps_its_files() -> Result<()> {
 
 #[test]
 fn an_explicit_unused_link_file_remains_a_source() -> Result<()> {
-    let tmp = tempfile::tempdir()?;
-    let root = tmp.path();
+    let (_tmp, cwd) = fixture()?;
+    let root = cwd.as_path();
     fs::write(root.join("proof-links.json"), b"{\"mine\":true}")?;
     repeat(
         root,
@@ -261,20 +260,14 @@ fn an_explicit_unused_link_file_remains_a_source() -> Result<()> {
 #[cfg(unix)]
 #[test]
 fn a_normalized_source_cannot_copy_the_previous_generation() -> Result<()> {
-    let tmp = tempfile::tempdir()?;
-    let root = tmp.path();
+    let (_tmp, cwd) = fixture()?;
+    let root = cwd.as_path();
     fs::create_dir(root.join("out"))?;
     fs::write(root.join("out/code.txt"), "previous generation\n")?;
     fs::write(root.join("out/manifest.json"), "previous manifest\n")?;
     fs::write(root.join(r"out\code.txt"), "current source\n")?;
-    let result = Command::new(env!("CARGO_BIN_EXE_tokmd"))
-        .current_dir(root)
-        .timeout(Duration::from_secs(5))
+    let result = fixture::command(root, "handoff")
         .args([
-            "--no-progress",
-            "--config",
-            "none",
-            "handoff",
             ".",
             "--no-git",
             "--no-smart-exclude",
@@ -310,22 +303,16 @@ fn a_normalized_source_cannot_copy_the_previous_generation() -> Result<()> {
 
 #[cfg(unix)]
 fn check_rendered_source(dir: &str, literal: &str, relative: &str) -> Result<()> {
-    let tmp = tempfile::tempdir()?;
-    let root = tmp.path();
+    let (_tmp, cwd) = fixture()?;
+    let root = cwd.as_path();
     let output = root.join(dir);
     if relative == "proof-links.json" {
         fs::create_dir_all(&output)?;
         fs::write(output.join(relative), "{\"previous\":true}")?;
     }
     fs::write(root.join(literal), "{\"current\":true}")?;
-    let result = Command::new(env!("CARGO_BIN_EXE_tokmd"))
-        .current_dir(root)
-        .timeout(Duration::from_secs(5))
+    let result = fixture::command(root, "handoff")
         .args([
-            "--no-progress",
-            "--config",
-            "none",
-            "handoff",
             ".",
             "--no-git",
             "--hidden",
