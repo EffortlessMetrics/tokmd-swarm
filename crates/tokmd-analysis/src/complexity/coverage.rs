@@ -45,6 +45,11 @@ pub(crate) fn complexity_warnings(
     limits: &AnalysisLimits,
 ) -> Vec<String> {
     let mut warnings = Vec::new();
+    let partial = if coverage.status == ComplexityCoverageStatus::Partial {
+        "; complexity metrics are partial"
+    } else {
+        ""
+    };
     let file_clipped = coverage
         .outcomes
         .iter()
@@ -57,7 +62,7 @@ pub(crate) fn complexity_warnings(
         );
         let eligible = coverage.eligible_files;
         warnings.push(format!(
-            "complexity scan bounded: {file_clipped} of {eligible} eligible file(s) exceed {limit_label}; complexity metrics are partial"
+            "complexity scan bounded: {file_clipped} of {eligible} eligible file(s) exceed {limit_label}{partial}"
         ));
     }
     if let Some(max_bytes) = limits.max_bytes
@@ -67,7 +72,7 @@ pub(crate) fn complexity_warnings(
         })
     {
         warnings.push(format!(
-            "complexity scan bounded: max_bytes={max_bytes} clipped or skipped eligible source; complexity metrics are partial"
+            "complexity scan bounded: max_bytes={max_bytes} clipped or skipped eligible source{partial}"
         ));
     }
     let omitted_bytes = coverage.outcomes.iter().fold(0u64, |total, entry| {

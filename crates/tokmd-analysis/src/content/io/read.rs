@@ -19,7 +19,7 @@ pub(super) fn read_head(path: &Path, max_bytes: usize) -> Result<Vec<u8>> {
     read_head_from_file(&mut file, max_bytes)
 }
 
-#[cfg(all(feature = "walk", not(fuzzing)))]
+#[cfg_attr(not(fuzzing), cfg(feature = "walk"))]
 pub(super) fn read_head_with_omission(path: &Path, max_bytes: usize) -> Result<(Vec<u8>, u64)> {
     let mut file =
         File::open(path).with_context(|| format!("Failed to open {}", path.display()))?;

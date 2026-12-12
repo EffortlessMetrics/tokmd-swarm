@@ -254,7 +254,7 @@ fn receipt_source_fields_preserved() {
 // ──────────────────────────────────────────────────────────────────────
 
 #[test]
-fn analysis_schema_version_is_9() {
+fn analysis_schema_version_is_10() {
     assert_eq!(ANALYSIS_SCHEMA_VERSION, 10);
 }
 
