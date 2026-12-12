@@ -180,10 +180,16 @@ pub(crate) fn write_bundle_directory(
     fs::write(&manifest_path, &manifest_json)
         .with_context(|| format!("Failed to write manifest: {}", manifest_path.display()))?;
 
-    eprintln!("Wrote bundle to {}", dir.display());
-    eprintln!("  - receipt.json ({} bytes)", receipt_json.len());
-    eprintln!("  - bundle.txt ({} bytes)", bundle_bytes);
-    eprintln!("  - manifest.json ({} bytes)", manifest_json.len());
+    crate::diagnostic(format_args!("Wrote bundle to {}", dir.display()));
+    crate::diagnostic(format_args!(
+        "  - receipt.json ({} bytes)",
+        receipt_json.len()
+    ));
+    crate::diagnostic(format_args!("  - bundle.txt ({} bytes)", bundle_bytes));
+    crate::diagnostic(format_args!(
+        "  - manifest.json ({} bytes)",
+        manifest_json.len()
+    ));
 
     Ok(bundle_bytes)
 }
