@@ -1119,6 +1119,23 @@ fn agent_guidance_scope_reduces_and_deduplicates_commands() -> Result<()> {
 }
 
 #[test]
+fn syntax_export_adapters_and_truth_select_the_ownership_tests() -> Result<()> {
+    require_proof_once(
+        &[
+            "crates/tokmd-analysis/src/ast/python.rs",
+            "crates/tokmd-analysis/src/ast/typescript.rs",
+            "xtask/tests/ast_export_ownership.rs",
+            "fixtures/syntax/python/export_scope.py",
+            "fixtures/syntax/typescript/export_scope.ts",
+            "fixtures/syntax/typescript/component.tsx",
+            "docs/specs/syntax-receipts.md",
+        ],
+        "analysis_ast_shadow",
+        "cargo test --locked -p xtask --test ast_export_ownership --verbose",
+    )
+}
+
+#[test]
 fn affected_rust_qualification_preserves_both_ast_and_no_panic_checks() -> Result<()> {
     let path = "xtask/src/tasks/ast_shadow_compare/rust_qualification.rs";
     require_proof_once(
