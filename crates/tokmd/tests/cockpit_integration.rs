@@ -783,6 +783,9 @@ fn cockpit_fixture_ignores_user_commit_preferences() -> anyhow::Result<()> {
     let config = tempdir()?;
     std::fs::create_dir(config.path().join("git"))?;
     std::fs::write(config.path().join("git/ignore"), "*.rs\n")?;
+    let template = config.path().join("template");
+    std::fs::create_dir_all(template.join("info"))?;
+    std::fs::write(template.join("info/exclude"), "*.rs\n")?;
     let global = config.path().join("global");
     std::fs::write(
         &global,
@@ -792,6 +795,7 @@ fn cockpit_fixture_ignores_user_commit_preferences() -> anyhow::Result<()> {
     let output = std::process::Command::new(std::env::current_exe()?)
         .args(["--exact", case, "--nocapture", "--color", "never"])
         .env("XDG_CONFIG_HOME", config.path())
+        .env("GIT_TEMPLATE_DIR", template)
         .env("GIT_CONFIG_GLOBAL", global)
         .env("GIT_CONFIG_NOSYSTEM", "1")
         .output()?;

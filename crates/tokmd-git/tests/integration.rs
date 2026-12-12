@@ -589,6 +589,9 @@ fn fixture_stages_text_despite_user_ignore_rules() -> anyhow::Result<()> {
     let config = tempfile::tempdir()?;
     std::fs::create_dir(config.path().join("git"))?;
     std::fs::write(config.path().join("git/ignore"), "*.txt\n")?;
+    let template = config.path().join("template");
+    std::fs::create_dir_all(template.join("info"))?;
+    std::fs::write(template.join("info/exclude"), "*.txt\n")?;
 
     // Set the environment only in the child. The selected test commits brand_new.txt
     // and checks the exact line numbers returned by the real diff.
@@ -596,6 +599,7 @@ fn fixture_stages_text_despite_user_ignore_rules() -> anyhow::Result<()> {
     let output = Command::new(std::env::current_exe()?)
         .args(["--exact", case, "--color", "never"])
         .env("XDG_CONFIG_HOME", config.path())
+        .env("GIT_TEMPLATE_DIR", template)
         .env("GIT_CONFIG_GLOBAL", config.path().join("empty"))
         .env("GIT_CONFIG_NOSYSTEM", "1")
         .output()?;
