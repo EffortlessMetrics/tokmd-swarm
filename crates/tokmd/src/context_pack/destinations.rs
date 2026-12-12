@@ -108,6 +108,43 @@ fn comparison_path(path: &Path, fold_case: bool) -> Result<Cow<'_, Path>> {
     Ok(Cow::Owned(key.into()))
 }
 
+// Appending the log creates only its file. The bundle writer runs first and
+// creates its directory and ancestors, but never a separate log directory.
+fn check_log_parent(log: &Path, bundle_dir: Option<&Path>) -> Result<()> {
+    let Some(parent) = log.parent().filter(|p| !p.as_os_str().is_empty()) else {
+        return Ok(());
+    };
+    match parent.metadata() {
+        Ok(meta) => ensure!(
+            meta.is_dir(),
+            DestinationError(format!(
+                "Log parent is not a directory: {}",
+                parent.display()
+            ))
+        ),
+        Err(err) => {
+            if err.kind() == std::io::ErrorKind::NotFound
+                && let Some(dir) = bundle_dir
+            {
+                let bundle = destination_path(dir)?;
+                let parent = destination_path(parent)?;
+                if comparison_path(&bundle, cfg!(windows))?
+                    .starts_with(comparison_path(&parent, cfg!(windows))?)
+                {
+                    return Ok(());
+                }
+            }
+            return Err(err).with_context(|| {
+                DestinationError(format!(
+                    "Cannot open log file {}. Ensure its parent directory exists and is accessible",
+                    log.display()
+                ))
+            });
+        }
+    }
+    Ok(())
+}
+
 pub(crate) fn check(args: &CliContextArgs, selected: &[ContextFileRow]) -> Result<()> {
     let mut destinations: Vec<(PathBuf, PathBuf, Option<FileId>)> = Vec::new();
     let artifacts = args.bundle_dir.iter().flat_map(|dir| bundle_artifacts(dir));
@@ -180,6 +217,9 @@ pub(crate) fn check(args: &CliContextArgs, selected: &[ContextFileRow]) -> Resul
     // never the full inventory.
     for row in selected {
         check_source(&bundle_source_path(&row.path, roots))?;
+    }
+    if let Some(log) = args.log.as_deref() {
+        check_log_parent(log, args.bundle_dir.as_deref())?;
     }
     Ok(())
 }
