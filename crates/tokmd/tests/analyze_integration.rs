@@ -214,7 +214,7 @@ fn analyze_limited_health_receipt_is_independent_of_input_order() -> anyhow::Res
     // Create the larger path first so directory creation order differs from
     // the canonical selection order as well as the reversed CLI input order.
     for (directory, name, text) in [
-        ("z", "last.rs", "pub fn last() {}\n"),
+        ("z", "last.rs", "// TODO last\npub fn last() {}\n"),
         (
             "a",
             "first.rs",
