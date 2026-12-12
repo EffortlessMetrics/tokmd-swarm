@@ -1,4 +1,7 @@
 mod compare;
+#[cfg(test)]
+#[path = "../../tests/support/git.rs"]
+mod fixture_git;
 mod measure;
 #[cfg(test)]
 mod tests;
@@ -70,7 +73,15 @@ struct Snapshot {
 }
 
 fn git(root: &Path, args: &[&str]) -> Result<Vec<u8>> {
-    let out = Command::new("git")
+    let mut command = Command::new("git");
+    #[cfg(test)]
+    {
+        fixture_git::scrub_git_repository_env(&mut command);
+        command
+            .env("GIT_CONFIG_NOSYSTEM", "1")
+            .env("GIT_CONFIG_GLOBAL", root.join(".git/unused"));
+    }
+    let out = command
         .current_dir(root)
         .arg("--no-replace-objects")
         .args(args)
@@ -78,7 +89,7 @@ fn git(root: &Path, args: &[&str]) -> Result<Vec<u8>> {
     ensure!(
         out.status.success(),
         "git {} failed: {}",
-        args[0],
+        args.first().context("missing Git command")?,
         String::from_utf8_lossy(&out.stderr)
     );
     Ok(out.stdout)
@@ -166,9 +177,10 @@ fn baseline_json(baseline: &Snapshot) -> Result<String> {
 }
 
 pub fn run(args: crate::cli::RustMaintainabilityArgs) -> Result<()> {
+    // Git resolves the repository from the current directory. All path
+    // lookups already use --full-tree, so no root-path decoding is needed.
     let current = std::env::current_dir()?;
-    let root = git(&current, &["rev-parse", "--show-toplevel"])?;
-    let root = Path::new(std::str::from_utf8(&root)?.trim_end_matches(['\r', '\n']));
+    let root = current.as_path();
     let base = snapshot(root, BASE)?;
     let bytes = baseline_json(&base)?;
     if args.emit_baseline {

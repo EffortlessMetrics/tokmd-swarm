@@ -760,6 +760,10 @@ coverage = false
 name = "rust_callable_baseline"
 kind = "rust"
 paths = [
+  "Cargo.lock",
+  "xtask/src/cli.rs",
+  "xtask/src/main.rs",
+  "xtask/src/tasks/mod.rs",
   "crates/tokmd-analysis/src/ast/panic_seam.rs",
   "crates/tokmd-analysis/src/ast/rust.rs",
   "docs/specs/rust-callable-baseline.md",

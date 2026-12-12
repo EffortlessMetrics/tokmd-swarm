@@ -16,7 +16,7 @@ impl Repo {
         for ((path, _), contents) in PATHS.iter().zip([a, b]) {
             fs::write(self.0.path().join(path), contents)?;
         }
-        git(self.0.path(), &["add", "."])?;
+        git(self.0.path(), &["add", "--force", "--", "."])?;
         self.commit_index()
     }
 
@@ -315,5 +315,14 @@ fn body_attributes_do_not_hide_lexical_control_depth() -> Result<()> {
     assert_eq!(measured.metrics.nesting, Some(2));
     assert_eq!(opaque.id.name, "still_opaque");
     assert_eq!(opaque.metrics.nesting, None);
+    Ok(())
+}
+
+#[test]
+fn subdirectory_resolution_preserves_full_tree_source_and_bytes() -> Result<()> {
+    let repo = Repo::init()?;
+    let root = repo.commit(b"fn left() {}", b"fn right() {}")?;
+    let nested = snapshot(&repo.0.path().join("crates"), &root.commit)?;
+    assert_eq!(baseline_json(&root)?, baseline_json(&nested)?);
     Ok(())
 }

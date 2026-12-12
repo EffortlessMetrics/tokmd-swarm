@@ -153,6 +153,10 @@ impl<'ast> Visit<'ast> for ControlDepth {
         self.opaque = true;
     }
 
+    // Attribute arguments are metadata, not an opaque expression. Only
+    // declaration and container attributes affect population admission.
+    fn visit_attribute(&mut self, _: &'ast Attribute) {}
+
     fn visit_token_stream(&mut self, _: &'ast proc_macro2::TokenStream) {
         self.opaque = true;
     }
