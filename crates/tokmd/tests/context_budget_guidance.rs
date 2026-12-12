@@ -284,12 +284,12 @@ fn linked_output_does_not_truncate_the_selected_source() -> Result<()> {
     let input = root.join("sample.rs");
     let content = source(true);
     fs::write(&input, &content)?;
-    fs::hard_link(&input, root.join("bundle.txt"))?;
-    std::os::unix::fs::symlink(&input, root.join("alias.txt"))?;
+    fs::hard_link(&input, root.join("timeout.txt"))?;
+    std::os::unix::fs::symlink(&input, root.join("rate_limit.txt"))?;
     for budget in ["1", "1000"] {
         for (destination, cause) in [
-            ("bundle.txt", "multiple hard links"),
-            ("alias.txt", "symbolic link"),
+            ("timeout.txt", "multiple hard links"),
+            ("rate_limit.txt", "symbolic link"),
         ] {
             for flag in ["--output", "--log"] {
                 bounded_bundle(root)
@@ -297,7 +297,8 @@ fn linked_output_does_not_truncate_the_selected_source() -> Result<()> {
                     .assert()
                     .code(1)
                     .stdout("")
-                    .stderr(predicate::str::contains(cause));
+                    .stderr(predicate::str::contains(cause))
+                    .stderr(predicate::str::contains("Hints:").not());
                 assert_eq!(fs::read_to_string(&input)?, content);
             }
         }
@@ -410,10 +411,10 @@ fn explicit_inputs_are_protected_even_when_excluded_or_over_budget() -> Result<(
     let content = source(true);
     for (input, options) in [
         (
-            "sample.rs",
-            ["--output", "./sample.rs", "--force"].as_slice(),
+            "timeout.rs",
+            ["--output", "./timeout.rs", "--force"].as_slice(),
         ),
-        ("./sample.rs", &["--log", "sample.rs"]),
+        ("./timeout.rs", &["--log", "timeout.rs"]),
         ("packet/bundle.txt", &["--output-dir", "packet", "--force"]),
     ] {
         fs::write(root.join(input), &content)?;
@@ -426,10 +427,37 @@ fn explicit_inputs_are_protected_even_when_excluded_or_over_budget() -> Result<(
                 .assert()
                 .code(1)
                 .stdout("")
-                .stderr(predicate::str::contains("aliases"));
+                .stderr(predicate::str::contains("aliases input"))
+                .stderr(predicate::str::contains("Hints:").not());
             assert_eq!(fs::read_to_string(root.join(input))?, content);
             assert!(!root.join("packet/receipt.json").exists());
         }
     }
+    Ok(())
+}
+
+#[test]
+fn output_and_log_collision_does_not_suggest_retrying_a_network_request() -> Result<()> {
+    let dir = tempdir()?;
+    let root = dir.path();
+    fs::write(root.join("sample.rs"), source(false))?;
+    Command::new(env!("CARGO_BIN_EXE_tokmd"))
+        .current_dir(root)
+        .timeout(Duration::from_secs(5))
+        .args([
+            "context",
+            "--mode",
+            "json",
+            "--output",
+            "rate_limit.json",
+            "--log",
+            "./rate_limit.json",
+        ])
+        .assert()
+        .code(1)
+        .stdout("")
+        .stderr(predicate::str::contains("Choose distinct paths"))
+        .stderr(predicate::str::contains("Hints:").not());
+    assert!(!root.join("rate_limit.json").exists());
     Ok(())
 }

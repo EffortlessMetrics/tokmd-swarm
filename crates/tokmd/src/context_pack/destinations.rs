@@ -7,6 +7,7 @@ use tokmd_types::ContextFileRow;
 
 use super::render::bundle_source_path;
 use crate::cli::CliContextArgs;
+use crate::error_hints::OutputAlias;
 
 #[cfg(unix)]
 type FileId = (u64, u64);
@@ -33,16 +34,20 @@ fn check_leaf(path: &Path) -> Result<Option<FileId>> {
     };
     ensure!(
         !meta.is_symlink(),
-        "Output {} is a symbolic link. Choose a separate file",
-        path.display()
+        OutputAlias(format!(
+            "Output {} is a symbolic link. Choose a separate file",
+            path.display()
+        ))
     );
     #[cfg(unix)]
     {
         use std::os::unix::fs::MetadataExt;
         ensure!(
             !meta.is_file() || meta.nlink() == 1,
-            "Output {} has multiple hard links. Choose a separate file",
-            path.display()
+            OutputAlias(format!(
+                "Output {} has multiple hard links. Choose a separate file",
+                path.display()
+            ))
         );
         Ok(Some(file_id(&meta)))
     }
@@ -95,9 +100,11 @@ pub(crate) fn check(args: &CliContextArgs, selected: &[ContextFileRow]) -> Resul
         for (other, resolved, other_id) in &destinations {
             ensure!(
                 physical != *resolved && (id.is_none() || id != *other_id),
-                "Output destinations {} and {} refer to the same file. Choose distinct paths",
-                path.display(),
-                other.display()
+                OutputAlias(format!(
+                    "Output destinations {} and {} refer to the same file. Choose distinct paths",
+                    path.display(),
+                    other.display()
+                ))
             );
         }
         destinations.push((path, physical, id));
@@ -117,9 +124,11 @@ pub(crate) fn check(args: &CliContextArgs, selected: &[ContextFileRow]) -> Resul
         for (output, _, target) in &destinations {
             ensure!(
                 target.as_ref() != Some(&source),
-                "Output {} aliases input {}. Choose a different destination",
-                output.display(),
-                path.display()
+                OutputAlias(format!(
+                    "Output {} aliases input {}. Choose a different destination",
+                    output.display(),
+                    path.display()
+                ))
             );
         }
         Ok(())
