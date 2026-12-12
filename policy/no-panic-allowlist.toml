@@ -118547,25 +118547,6 @@ line = 56
 column = 25
 
 [[allow]]
-id = "panic-6293"
-path = "crates/tokmd-analysis/src/content/mod.rs"
-family = "range_indexing"
-classification = "production"
-owner = "tokmd-analysis"
-explanation = "receipted baseline debt; remove or make fallible before expiry"
-expires = "2026-12-31"
-
-[allow.selector]
-kind = "indexing"
-container = "hash_file_full"
-callee = "[]"
-receiver_fingerprint = "buf[.. read]"
-
-[allow.last_seen]
-line = 310
-column = 23
-
-[[allow]]
 id = "panic-6294"
 path = "crates/tokmd-analysis/src/content/tests/bdd.rs"
 family = "unwrap"
@@ -165933,25 +165914,6 @@ line = 309
 column = 18
 
 [[allow]]
-id = "panic-8808"
-path = "crates/tokmd-analysis/src/license/mod.rs"
-family = "range_indexing"
-classification = "production"
-owner = "tokmd-analysis"
-explanation = "receipted baseline debt; remove or make fallible before expiry"
-expires = "2026-12-31"
-
-[allow.selector]
-kind = "indexing"
-container = "parse_toml_key"
-callee = "[]"
-receiver_fingerprint = "['[' , ']'][..]"
-
-[allow.last_seen]
-line = 122
-column = 42
-
-[[allow]]
 id = "panic-8809"
 path = "crates/tokmd-analysis/src/license/tests/bdd.rs"
 family = "unwrap"
@@ -185351,25 +185313,6 @@ line = 71
 column = 29
 
 [[allow]]
-id = "panic-9830"
-path = "crates/tokmd-analysis/src/near_dup/mod.rs"
-family = "element_indexing"
-classification = "production"
-owner = "tokmd-analysis"
-explanation = "receipted baseline debt; remove or make fallible before expiry"
-expires = "2026-12-31"
-
-[allow.selector]
-kind = "indexing"
-container = "build_near_dup_report"
-callee = "[]"
-receiver_fingerprint = "files[file_idx]"
-
-[allow.last_seen]
-line = 96
-column = 22
-
-[[allow]]
 id = "panic-9831"
 path = "crates/tokmd-analysis/src/near_dup/pairs.rs"
 family = "element_indexing"
@@ -185482,44 +185425,6 @@ receiver_fingerprint = "posting_list[j]"
 [allow.last_seen]
 line = 85
 column = 24
-
-[[allow]]
-id = "panic-9837"
-path = "crates/tokmd-analysis/src/near_dup/selection.rs"
-family = "unwrap"
-classification = "test_helper"
-owner = "tokmd-analysis"
-explanation = "test helper; preferred fix is fallible test utilities"
-expires = "2026-12-31"
-
-[allow.selector]
-kind = "method_call"
-container = "tests::select_files_excludes_patterns_before_capping"
-callee = "unwrap"
-receiver_fingerprint = "select_files (& export , 1 , & NearDupLimits :: default () , & [\"vendor/**\" . to_string ()] ,)"
-
-[allow.last_seen]
-line = 150
-column = 23
-
-[[allow]]
-id = "panic-9838"
-path = "crates/tokmd-analysis/src/near_dup/selection.rs"
-family = "unwrap"
-classification = "test_helper"
-owner = "tokmd-analysis"
-explanation = "test helper; preferred fix is fallible test utilities"
-expires = "2026-12-31"
-
-[allow.selector]
-kind = "method_call"
-container = "tests::select_files_sorts_by_code_then_path_and_caps_count"
-callee = "unwrap"
-receiver_fingerprint = "select_files (& export , 2 , & NearDupLimits :: default () , & [])"
-
-[allow.last_seen]
-line = 134
-column = 23
 
 [[allow]]
 id = "panic-9839"
@@ -192093,25 +191998,6 @@ receiver_fingerprint = "fs :: write (dir . path () . join (\"a.rs\") , & body)"
 
 [allow.last_seen]
 line = 476
-column = 4
-
-[[allow]]
-id = "panic-10185"
-path = "crates/tokmd-analysis/src/near_dup/tests/deep_w68.rs"
-family = "unwrap"
-classification = "test_helper"
-owner = "tokmd-analysis"
-explanation = "test helper; preferred fix is fallible test utilities"
-expires = "2026-12-31"
-
-[allow.selector]
-kind = "method_call"
-container = "large_files_excluded_by_byte_limit"
-callee = "unwrap"
-receiver_fingerprint = "fs :: write (dir . path () . join (\"b.rs\") , & body)"
-
-[allow.last_seen]
-line = 477
 column = 4
 
 [[allow]]

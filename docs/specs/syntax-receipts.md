@@ -126,6 +126,14 @@ one or more file receipts are advisory or the scoped path set is empty, and
 failed packet is printed before the command exits nonzero so bots can attach or
 inspect the named error.
 
+The file producer opens each file and checks its size before reading its
+contents. Generated and vendor policy runs first, followed by parser support
+and then the per-file `--max-bytes` limit. These three advisory outcomes report
+the observed size without decoding any bytes. A file exactly at the limit
+is eligible. An eligible source must be complete UTF-8. A read error or a
+detected size change fails that input and the packet. The CLI and packet
+generator use the same rules.
+
 A syntax parse receipt uses schema family `tokmd.syntax_receipt.v1`:
 
 ```json

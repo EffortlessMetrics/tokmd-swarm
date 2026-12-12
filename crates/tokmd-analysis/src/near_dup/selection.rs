@@ -1,4 +1,5 @@
 use std::collections::BTreeMap;
+use std::path::Path;
 
 use anyhow::Result;
 use globset::{Glob, GlobSetBuilder};
@@ -18,12 +19,12 @@ pub(super) struct SelectedFiles<'a> {
 
 /// Select parent files eligible for near-duplicate fingerprinting.
 pub(super) fn select_files<'a>(
+    root: &Path,
     export: &'a ExportData,
     max_files: usize,
     limits: &NearDupLimits,
     exclude_patterns: &[String],
 ) -> Result<SelectedFiles<'a>> {
-    let _total_budget = limits.max_bytes;
     let max_file_bytes = limits.max_file_bytes.unwrap_or(512_000);
     let glob_set = build_glob_set(exclude_patterns)?;
 
@@ -31,7 +32,6 @@ pub(super) fn select_files<'a>(
         .rows
         .iter()
         .filter(|row| row.kind == FileKind::Parent)
-        .filter(|row| (row.bytes as u64) <= max_file_bytes)
         .collect();
 
     let excluded_by_pattern = if let Some(ref glob_set) = glob_set {
@@ -41,6 +41,13 @@ pub(super) fn select_files<'a>(
     } else {
         0
     };
+
+    // FileRow.bytes can be a line-derived estimate. Filter by actual size
+    // before the ranking cap, then enforce the limit again on the open file.
+    files.retain(|row| {
+        std::fs::metadata(root.join(&row.path)).map_or(row.bytes as u64, |metadata| metadata.len())
+            <= max_file_bytes
+    });
 
     files.sort_by(|a, b| b.code.cmp(&a.code).then_with(|| a.path.cmp(&b.path)));
 
@@ -74,22 +81,24 @@ fn build_glob_set(patterns: &[String]) -> Result<Option<globset::GlobSet>> {
     Ok(Some(builder.build()?))
 }
 
-/// Partition file indices by the requested near-duplicate comparison scope.
-pub(super) fn partition_files(files: &[&FileRow], scope: NearDupScope) -> Vec<Vec<usize>> {
-    match scope {
-        NearDupScope::Global => vec![(0..files.len()).collect()],
-        NearDupScope::Module => partition_by(files, |row| &row.module),
-        NearDupScope::Lang => partition_by(files, |row| &row.lang),
-    }
-}
-
-fn partition_by<'a, F>(files: &[&'a FileRow], key_for: F) -> Vec<Vec<usize>>
-where
-    F: Fn(&'a FileRow) -> &'a str,
-{
-    let mut map: BTreeMap<&str, Vec<usize>> = BTreeMap::new();
+/// Process files in ranked order before grouping successful results by scope.
+/// This keeps one shared byte allowance across modules and languages.
+pub(super) fn partition_files<T>(
+    files: &[&FileRow],
+    scope: NearDupScope,
+    mut visit: impl FnMut(usize, &FileRow) -> Option<T>,
+) -> Vec<Vec<T>> {
+    let mut map: BTreeMap<&str, Vec<T>> = BTreeMap::new();
     for (index, row) in files.iter().enumerate() {
-        map.entry(key_for(row)).or_default().push(index);
+        let Some(value) = visit(index, row) else {
+            continue;
+        };
+        let key = match scope {
+            NearDupScope::Global => "",
+            NearDupScope::Module => &row.module,
+            NearDupScope::Lang => &row.lang,
+        };
+        map.entry(key).or_default().push(value);
     }
     map.into_values().collect()
 }
@@ -124,41 +133,45 @@ mod tests {
     }
 
     #[test]
-    fn select_files_sorts_by_code_then_path_and_caps_count() {
+    fn select_files_sorts_by_code_then_path_and_caps_count() -> Result<()> {
         let export = export(vec![
             row("b.rs", "src", "Rust", 20, 100),
             row("a.rs", "src", "Rust", 20, 100),
             row("c.rs", "src", "Rust", 5, 100),
         ]);
 
-        let selected = select_files(&export, 2, &NearDupLimits::default(), &[]).unwrap();
+        let dir = tempfile::tempdir()?;
+        let selected = select_files(dir.path(), &export, 2, &NearDupLimits::default(), &[])?;
 
         assert_eq!(selected.eligible_files, 3);
         assert_eq!(selected.files_skipped, 1);
         assert_eq!(selected.files[0].path, "a.rs");
         assert_eq!(selected.files[1].path, "b.rs");
+        Ok(())
     }
 
     #[test]
-    fn select_files_excludes_patterns_before_capping() {
+    fn select_files_excludes_patterns_before_capping() -> Result<()> {
         let export = export(vec![
             row("src/a.rs", "src", "Rust", 30, 100),
             row("vendor/a.rs", "vendor", "Rust", 25, 100),
             row("src/b.rs", "src", "Rust", 20, 100),
         ]);
 
+        let dir = tempfile::tempdir()?;
         let selected = select_files(
+            dir.path(),
             &export,
             1,
             &NearDupLimits::default(),
             &["vendor/**".to_string()],
-        )
-        .unwrap();
+        )?;
 
         assert_eq!(selected.excluded_by_pattern, 1);
         assert_eq!(selected.eligible_files, 2);
         assert_eq!(selected.files_skipped, 1);
         assert_eq!(selected.files[0].path, "src/a.rs");
+        Ok(())
     }
 
     #[test]
@@ -171,15 +184,15 @@ mod tests {
         let files: Vec<&FileRow> = rows.iter().collect();
 
         assert_eq!(
-            partition_files(&files, NearDupScope::Global),
+            partition_files(&files, NearDupScope::Global, |i, _| Some(i)),
             vec![vec![0, 1, 2]]
         );
         assert_eq!(
-            partition_files(&files, NearDupScope::Module),
+            partition_files(&files, NearDupScope::Module, |i, _| Some(i)),
             vec![vec![0], vec![1], vec![2]]
         );
         assert_eq!(
-            partition_files(&files, NearDupScope::Lang),
+            partition_files(&files, NearDupScope::Lang, |i, _| Some(i)),
             vec![vec![2], vec![0, 1]]
         );
     }
