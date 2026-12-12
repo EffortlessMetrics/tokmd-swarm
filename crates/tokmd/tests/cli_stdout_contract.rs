@@ -2,10 +2,14 @@
 
 use std::fs;
 use std::process::{Command, Output};
+use std::time::{Duration, Instant};
 
 use anyhow::{Context, Result, ensure};
 use serde_json::Value;
 use tempfile::TempDir;
+
+#[cfg(all(feature = "analysis", feature = "git"))]
+mod common;
 
 struct Fixture(TempDir);
 
@@ -80,6 +84,90 @@ fn check_error(args: &[&str], out: Output) -> Result<()> {
     for forbidden in ["panicked", "network", "VPN", "proxy", "backoff"] {
         ensure!(!err.contains(forbidden), "{args:?}: {err}");
     }
+    Ok(())
+}
+
+// Model a shell redirecting both streams to a single closed reader (2>&1).
+// Inject the handles ourselves because assert_cmd captures them separately.
+fn shared_closed_pipe(cmd: &mut Command) -> Result<()> {
+    let (reader, writer) = std::io::pipe()?;
+    drop(reader);
+    let mut child = cmd.stdout(writer.try_clone()?).stderr(writer).spawn()?;
+    let deadline = Instant::now() + Duration::from_secs(20);
+    loop {
+        if let Some(status) = child.try_wait()? {
+            ensure!(status.code() == Some(1), "{cmd:?}: {status}");
+            return Ok(());
+        }
+        if Instant::now() >= deadline {
+            child.kill()?;
+            child.wait()?;
+            anyhow::bail!("timed out: {cmd:?}");
+        }
+        std::thread::sleep(Duration::from_millis(10));
+    }
+}
+
+#[test]
+fn shared_pipe_keeps_the_output_error_even_with_progress_or_notes() -> Result<()> {
+    let f = Fixture::new()?;
+    shared_closed_pipe(&mut f.command(&["--version"]))?;
+    #[cfg(feature = "alias-tok")]
+    shared_closed_pipe(Command::new(assert_cmd::cargo::cargo_bin!("tok")).arg("--version"))?;
+
+    let progress = || {
+        let mut cmd = f.command(&["lang", "sample.rs"]);
+        cmd.env("TOKMD_PROGRESS_EVENTS", "1");
+        cmd
+    };
+    shared_closed_pipe(&mut progress())?;
+    assert_cmd::Command::from_std(progress())
+        .timeout(Duration::from_secs(20))
+        .assert()
+        .success()
+        .stdout(predicates::str::contains("|Rust|1|1|40|10|"))
+        .stderr(predicates::str::contains("tokmd.progress"));
+
+    let args = ["check-ignore", "--verbose", "--no-ignore", "sample.rs"];
+    shared_closed_pipe(&mut f.command(&args))?;
+    assert_cmd::Command::from_std(f.command(&args))
+        .timeout(Duration::from_secs(20))
+        .assert()
+        .code(1)
+        .stdout("sample.rs: not ignored\n")
+        .stderr(predicates::str::contains("--no-ignore is set"));
+    Ok(())
+}
+
+#[cfg(all(feature = "analysis", feature = "git"))]
+#[test]
+fn shared_pipe_preserves_packet_artifacts_before_the_failed_echo() -> Result<()> {
+    let f = Fixture::new()?;
+    ensure!(common::init_git_repo(f.0.path()));
+    ensure!(common::git_add_commit(f.0.path(), "fixture"));
+    let args = [
+        "packet",
+        "generate",
+        "--preset",
+        "receipt",
+        "--base",
+        "HEAD",
+        "--head",
+        "HEAD",
+        "sample.rs",
+    ];
+    shared_closed_pipe(&mut f.command(&args))?;
+    let manifest = f.0.path().join("sensors/tokmd/manifest.json");
+    let _: Value = serde_json::from_slice(&fs::read(&manifest)?)?;
+    let retry = assert_cmd::Command::from_std(f.command(&args))
+        .timeout(Duration::from_secs(20))
+        .output()?;
+    assert!(retry.status.success(), "{retry:?}");
+    assert!(String::from_utf8(retry.stderr)?.contains("context.md"));
+    assert_eq!(
+        serde_json::from_slice::<Value>(&retry.stdout)?,
+        serde_json::from_slice::<Value>(&fs::read(manifest)?)?
+    );
     Ok(())
 }
 

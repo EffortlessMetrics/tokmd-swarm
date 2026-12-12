@@ -172,11 +172,9 @@ fn write_bundle_to_destination(
             && std::env::var_os("TOKMD_PROGRESS_EVENTS").is_none()
         {
             // Informational guidance must not fail a successfully written bundle.
-            writeln!(
-                std::io::stderr().lock(),
+            crate::diagnostic(format_args!(
                 "No files were selected for the context bundle. Check the scan paths and ignore rules; use `tokmd check-ignore <path>` or rerun with `--mode json`."
-            )
-            .unwrap_or_default();
+            ));
         }
         Ok(bytes)
     }
@@ -244,7 +242,7 @@ fn write_output_file(path: &Path, content: &str, force: bool) -> Result<()> {
 
     file.write_all(content.as_bytes())
         .with_context(|| format!("Failed to write output file: {}", path.display()))?;
-    eprintln!("Wrote {}", path.display());
+    crate::diagnostic(format_args!("Wrote {}", path.display()));
     Ok(())
 }
 

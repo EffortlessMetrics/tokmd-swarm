@@ -80,6 +80,14 @@ pub fn run() -> Result<()> {
     commands::dispatch(cli, &resolved)
 }
 
+/// Progress and warnings must not interrupt a report or mask a failed
+/// stdout write when a shell redirects both streams to the same reader.
+fn diagnostic(message: std::fmt::Arguments<'_>) {
+    use std::io::Write;
+
+    writeln!(std::io::stderr().lock(), "{message}").unwrap_or_default();
+}
+
 pub fn format_error(err: &anyhow::Error) -> String {
     error_hints::format(err)
 }

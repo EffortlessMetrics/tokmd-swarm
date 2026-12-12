@@ -115,13 +115,17 @@ fn check_path(path: &Path, global: &cli::GlobalArgs, verbose: bool) -> Result<Ch
     // 4. Note if ignore flags would affect this
     if !ignored && verbose {
         if global.no_ignore {
-            eprintln!("  note: --no-ignore is set, ignores disabled");
+            crate::diagnostic(format_args!("  note: --no-ignore is set, ignores disabled"));
         }
         if global.no_ignore_vcs {
-            eprintln!("  note: --no-ignore-vcs is set, VCS ignores disabled");
+            crate::diagnostic(format_args!(
+                "  note: --no-ignore-vcs is set, VCS ignores disabled"
+            ));
         }
         if global.no_ignore_dot {
-            eprintln!("  note: --no-ignore-dot is set, .ignore/.tokeignore disabled");
+            crate::diagnostic(format_args!(
+                "  note: --no-ignore-dot is set, .ignore/.tokeignore disabled"
+            ));
         }
     }
 

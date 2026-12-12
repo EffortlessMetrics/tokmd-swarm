@@ -32,10 +32,12 @@ These arguments apply when you invoke `tokmd` directly without an explicit subco
 ## Standard output and exit status
 
 A successful command finishes writing and flushing stdout before it exits.
-If the reader closes the pipe or the destination fills up, tokmd reports the
-failed operation and its cause on stderr and exits 1. Discard any partial
-stream and retry with a writable destination. A failure can occur after the
-reader has received a prefix or after a separate file was saved.
+If the reader closes the pipe or the destination fills up, tokmd exits 1.
+When stderr is writable, tokmd reports the failed operation and its cause
+there. Redirecting stderr to the same closed pipe with `2>&1` preserves the
+error exit. Discard any partial stream and retry with a writable destination.
+A failure can occur after the reader has received a prefix or after a
+separate file was saved.
 
 Help and version use Clap's formatting. `--show-config` writes a text report.
 Progress and recovery hints go to stderr. File output replaces stdout unless
