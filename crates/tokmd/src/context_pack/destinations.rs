@@ -10,6 +10,8 @@ use tokmd_types::ContextFileRow;
 use super::SourcePaths;
 use crate::cli::CliContextArgs;
 
+pub(crate) mod handoff;
+
 #[cfg(unix)]
 type FileId = (u64, u64);
 #[cfg(not(unix))]
@@ -31,10 +33,32 @@ fn link_count(path: &Path) -> std::io::Result<u64> {
     Ok(winapi_util::file::information(&file)?.number_of_links())
 }
 
+// Windows can discard trailing spaces and dots or interpret a colon as a
+// stream selector. Exclude the drive prefix from file-name validation.
+#[cfg(any(windows, test))]
+fn check_windows_components(path: &Path) -> Result<()> {
+    for part in path.components() {
+        if let std::path::Component::Normal(name) = part {
+            let bytes = name.as_encoded_bytes();
+            ensure!(
+                !bytes.contains(&b':') && !matches!(bytes.last(), Some(b'.' | b' ')),
+                DestinationError(format!(
+                    "Ambiguous output path {}. Choose a regular Windows file name",
+                    path.display()
+                ))
+            );
+        }
+    }
+    Ok(())
+}
+
 // A symlink target can disappear from the scan under the output exclusion.
 // A second hard link may also be outside the budget. Check the destination
 // itself, even for empty selections, before opening any file for writing.
 fn check_leaf(path: &Path) -> Result<Option<FileId>> {
+    #[cfg(windows)]
+    check_windows_components(path)?;
+
     let inspect_error =
         || DestinationError(format!("Failed to inspect output path: {}", path.display()));
     let meta = match path.symlink_metadata() {
@@ -80,22 +104,56 @@ fn check_leaf(path: &Path) -> Result<Option<FileId>> {
     Ok(Some(path.canonicalize().with_context(inspect_error)?))
 }
 
-pub(crate) fn bundle_artifacts(dir: &Path) -> [PathBuf; 3] {
-    ["bundle.txt", "receipt.json", "manifest.json"].map(|name| dir.join(name))
+/// An output tree normally disappears from the scan as a whole. When any
+/// requested input is inside the tree, keep the tree and exclude only the
+/// exact generated members instead. The write checks protect explicit files.
+pub(crate) fn scan_paths(dir: &Path, roots: &[PathBuf], members: &[&str]) -> Option<Vec<PathBuf>> {
+    let directory = dir.canonicalize().ok()?;
+    roots
+        .iter()
+        .any(|root| {
+            root.canonicalize()
+                .is_ok_and(|path| path.starts_with(&directory))
+        })
+        .then(|| members.iter().map(|name| dir.join(name)).collect())
 }
 
-// New files have no identity yet. On Windows conservatively reject case-only
-// aliases, even in directories configured for case-sensitive lookup. Keep the
-// original paths for diagnostics and writes.
+fn bundle_artifacts(dir: &Path) -> [PathBuf; 3] {
+    crate::bundle_generation::CONTEXT_MEMBERS.map(|name| dir.join(name))
+}
+
+fn bundle_key(path: &Path) -> Result<PathBuf> {
+    #[cfg(windows)]
+    check_windows_components(path)?;
+    let physical = destination_path(path)?;
+    if FOLD_NEW_NAMES {
+        Ok(comparison_path(&physical, true)?.into_owned())
+    } else {
+        Ok(physical)
+    }
+}
+
+// New files have no identity yet. Conservatively reject case-only aliases on
+// platforms that commonly use case-insensitive filesystems. Keep the original
+// paths for diagnostics and writes.
+const FOLD_NEW_NAMES: bool = cfg!(any(windows, target_os = "macos"));
+
 fn comparison_path(path: &Path, fold_case: bool) -> Result<Cow<'_, Path>> {
     if !fold_case {
         return Ok(Cow::Borrowed(path));
     }
     let text = path
         .to_str()
-        .context("Cannot compare non-Unicode Windows output paths")?;
-    let key: String = text
-        .chars()
+        .context("Cannot compare non-Unicode output paths")?;
+    #[cfg(target_os = "macos")]
+    let key = macos_name(text);
+    #[cfg(not(target_os = "macos"))]
+    let key = uppercase_name(text);
+    Ok(Cow::Owned(key.into()))
+}
+
+fn uppercase_name(text: &str) -> String {
+    text.chars()
         .map(|ch| {
             // Windows upcasing does not expand a character into multiple letters.
             let mut upper = ch.to_uppercase();
@@ -104,8 +162,15 @@ fn comparison_path(path: &Path, fold_case: bool) -> Result<Cow<'_, Path>> {
                 _ => ch,
             }
         })
-        .collect();
-    Ok(Cow::Owned(key.into()))
+        .collect()
+}
+
+#[cfg(any(test, target_os = "macos"))]
+fn macos_name(text: &str) -> String {
+    // Normalize first so both spellings use the same case mapping even
+    // when one composed scalar would uppercase into two characters.
+    let nfd = icu_normalizer::DecomposingNormalizerBorrowed::new_nfd();
+    uppercase_name(&nfd.normalize(text))
 }
 
 // Appending the log creates only its file. The bundle writer runs first and
@@ -149,6 +214,26 @@ fn check_log_parent(log: &Path, bundle_dir: Option<&Path>) -> Result<()> {
     Ok(())
 }
 
+// Some aliases only become visible when a new destination is created.
+// Recheck just the log and at most three files, without rescanning inputs.
+pub(super) fn check_log_before_append(log: &Path, args: &CliContextArgs) -> Result<()> {
+    let Some(log_id) = check_leaf(log)? else {
+        return Ok(());
+    };
+    let artifacts = args.bundle_dir.iter().flat_map(|dir| bundle_artifacts(dir));
+    for output in args.output.iter().cloned().chain(artifacts) {
+        ensure!(
+            check_leaf(&output)?.as_ref() != Some(&log_id),
+            DestinationError(format!(
+                "Log {} and output {} refer to the same file. Choose distinct paths",
+                log.display(),
+                output.display()
+            ))
+        );
+    }
+    Ok(())
+}
+
 pub(crate) fn check(
     args: &CliContextArgs,
     selected: &[ContextFileRow],
@@ -165,8 +250,23 @@ pub(crate) fn check(
     {
         let id = check_leaf(&path)?;
         let physical = destination_path(&path)?;
+        // Appending the log after a successful switch must leave the next
+        // generation free to reserve its staging directory.
+        if args.log.as_ref() == Some(&path)
+            && let Some(dir) = args.bundle_dir.as_deref()
+        {
+            let stage = destination_path(dir)?.join(crate::bundle_generation::STAGE);
+            ensure!(
+                !comparison_path(&physical, FOLD_NEW_NAMES)?
+                    .starts_with(comparison_path(&stage, FOLD_NEW_NAMES)?),
+                DestinationError(format!(
+                    "Log {} conflicts with the bundle staging directory. Choose a separate log path",
+                    path.display()
+                ))
+            );
+        }
         for (other, resolved, other_id) in &destinations {
-            let fold_case = cfg!(windows) && id.is_none() && other_id.is_none();
+            let fold_case = FOLD_NEW_NAMES && id.is_none() && other_id.is_none();
             let left = comparison_path(&physical, fold_case)?;
             let right = comparison_path(resolved, fold_case)?;
             ensure!(
@@ -240,4 +340,32 @@ fn windows_keys_keep_distinct_names_and_parent_boundaries() -> Result<()> {
     assert!(!key("Out.log")?.starts_with(key("out")?));
     assert_ne!(key("Straße")?, key("STRASSE")?);
     Ok(())
+}
+
+#[test]
+fn windows_component_checks_only_reject_ambiguous_names() -> Result<()> {
+    for invalid in [
+        "out/manifest.json.",
+        "out./log",
+        "out /log",
+        "result.json:log",
+    ] {
+        ensure!(check_windows_components(Path::new(invalid)).is_err());
+    }
+    check_windows_components(Path::new("./some dir/../.out/manifest.json"))?;
+    #[cfg(windows)]
+    check_windows_components(Path::new(r"C:\some dir\manifest.json"))?;
+    Ok(())
+}
+
+#[test]
+fn macos_names_compare_canonical_equivalents_before_case_changes() {
+    assert_eq!(
+        macos_name("résumé.json"),
+        macos_name("RE\u{301}SUME\u{301}.json")
+    );
+    // Uppercase of ǰ expands to two scalars. Both spellings must take the
+    // same path through single-character case mapping.
+    assert_eq!(macos_name("ǰ.json"), macos_name("j\u{30c}.json"));
+    assert_ne!(macos_name("j.json"), macos_name("ǰ.json"));
 }
