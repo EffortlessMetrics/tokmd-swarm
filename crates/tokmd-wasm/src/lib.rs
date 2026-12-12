@@ -1092,6 +1092,25 @@ mod wasm_tests {
     }
 
     #[wasm_bindgen_test]
+    fn run_json_rejects_top_that_does_not_fit_wasm32() {
+        let args = |top: u64| {
+            serde_json::json!({
+                "inputs": [{"path": "src/lib.rs", "text": "fn one() {}\n"}],
+                "lang": {"top": top}
+            })
+            .to_string()
+        };
+        let largest = u64::from(u32::MAX);
+        let valid: Value = serde_json::from_str(&run_json("lang", &args(largest))).expect("JSON");
+        assert_eq!(valid["ok"], true);
+        let invalid: Value =
+            serde_json::from_str(&run_json("lang", &args(largest + 1))).expect("JSON");
+        assert_eq!(invalid["ok"], false);
+        assert_eq!(invalid["error"]["code"], "invalid_settings");
+        assert_eq!(invalid["error"]["details"], "top");
+    }
+
+    #[wasm_bindgen_test]
     fn run_surfaces_js_facing_errors() {
         let err = run(
             "lang",
@@ -1343,6 +1362,20 @@ mod wasm_tests {
             values_match_js_boundary(&from_zip, &from_json),
             "byte-mode export envelope diverged from inline-inputs envelope\nzip: {from_zip}\njson: {from_json}"
         );
+    }
+
+    #[cfg(feature = "archive-zip")]
+    #[wasm_bindgen_test]
+    fn run_json_bytes_rejects_max_entries_that_does_not_fit_wasm32() {
+        let bytes = crate::archive_fixture::tiny_zip();
+        let view = Uint8Array::from(bytes.as_slice());
+        // This would silently allow the entire archive if narrowed to u32::MAX.
+        let options = r#"{"archive_limits":{"max_entries":8589934591}}"#;
+        let raw = run_json_bytes("lang", options, view);
+        let envelope: Value = serde_json::from_str(&raw).expect("envelope json");
+        assert_eq!(envelope["ok"], false);
+        assert_eq!(envelope["error"]["code"], "invalid_settings");
+        assert_eq!(envelope["error"]["details"], "max_entries");
     }
 
     #[cfg(feature = "archive-zip")]
