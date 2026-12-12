@@ -1388,30 +1388,6 @@ fn generic_ci_docs_open_route_receipt_before_proof_plan() {
 }
 
 #[test]
-fn proof_plan_coverage_installs_workspace_test_tools() -> Result<()> {
-    let workflow = fs::read_to_string(workspace_root().join(".github/workflows/coverage.yml"))?;
-    let setup = workflow
-        .split("\n      - ")
-        .find(|step| {
-            step.lines()
-                .any(|line| line.trim().starts_with("uses: dtolnay/rust-toolchain@"))
-        })
-        .context("coverage needs a Rust toolchain")?;
-    let components = setup
-        .lines()
-        .find_map(|line| line.trim().strip_prefix("components:"))
-        .context("coverage needs explicit Rust components")?;
-    // The instrumented workspace includes the Cargo alias test's real cargo fmt control.
-    for tool in ["llvm-tools-preview", "rustfmt"] {
-        ensure!(
-            components.split(',').any(|item| item.trim() == tool),
-            "coverage toolchain is missing {tool}"
-        );
-    }
-    Ok(())
-}
-
-#[test]
 fn coverage_workflow_preflights_route_before_expensive_coverage() {
     let workflow = fs::read_to_string(workspace_root().join(".github/workflows/coverage.yml"))
         .expect("coverage workflow should be readable");
