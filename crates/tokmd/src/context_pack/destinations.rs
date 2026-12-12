@@ -187,6 +187,26 @@ fn check_log_parent(log: &Path, bundle_dir: Option<&Path>) -> Result<()> {
     Ok(())
 }
 
+// Some aliases only become visible when a new destination is created.
+// Recheck just the log and at most three files, without rescanning inputs.
+pub(super) fn check_log_before_append(log: &Path, args: &CliContextArgs) -> Result<()> {
+    let Some(log_id) = check_leaf(log)? else {
+        return Ok(());
+    };
+    let artifacts = args.bundle_dir.iter().flat_map(|dir| bundle_artifacts(dir));
+    for output in args.output.iter().cloned().chain(artifacts) {
+        ensure!(
+            check_leaf(&output)?.as_ref() != Some(&log_id),
+            DestinationError(format!(
+                "Log {} and output {} refer to the same file. Choose distinct paths",
+                log.display(),
+                output.display()
+            ))
+        );
+    }
+    Ok(())
+}
+
 pub(crate) fn check(args: &CliContextArgs, selected: &[ContextFileRow]) -> Result<()> {
     let mut destinations: Vec<(PathBuf, PathBuf, Option<FileId>)> = Vec::new();
     let artifacts = args.bundle_dir.iter().flat_map(|dir| bundle_artifacts(dir));
