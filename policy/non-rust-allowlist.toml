@@ -920,6 +920,15 @@ reason = "Execute checked-in CI clock producers and the observability receipt co
 covered_by = ["python3 -m unittest scripts/ci_observability_clock_test.py"]
 
 [[allow]]
+glob = "scripts/ci_action_input_injection_test.py"
+kind = "ci_contract_test"
+owner = "distribution"
+surface = "build"
+classification = "test_fixture"
+reason = "Execute the composite Action's install, summary and exit handling with literal input values."
+covered_by = ["python3 -m unittest scripts/ci_action_input_injection_test.py"]
+
+[[allow]]
 glob = "scripts/ci_swarm_image.py"
 kind = "ci_controller"
 owner = "distribution"

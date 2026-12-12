@@ -1,207 +1,136 @@
-"""Regression tests for GitHub Action input interpolation safety.
-
-GitHub Actions substitutes ``${{ ... }}`` expressions textually into a ``run:``
-script body *before* the shell parses it. A composite action that interpolates
-an ``inputs.*`` expression directly into a ``run:`` body therefore lets a value
-containing a shell metacharacter break out of the intended quoting and execute
-attacker-chosen commands on the runner.
-
-Every ``inputs.*`` value must reach a script body through the step's ``env:``
-block instead. These tests enforce that, and enforce that the binary-runtime
-``version`` input is validated against a strict release-tag shape before it is
-used to build a download URL.
-"""
+"""Offline contracts for the actual Bash steps in the tokmd composite Action."""
 
 import re
+import shutil
 import subprocess
+import tempfile
 import textwrap
 import unittest
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parent.parent
-ACTION = ROOT / "action.yml"
+ACTION = Path(__file__).resolve().parents[1] / "action.yml"
+SOURCE = ACTION.read_text(encoding="utf-8")
+STEPS = {
+    block.splitlines()[0]: block for block in SOURCE.split("\n    - name: ")[1:]
+}
 
 
-def action_run_bodies(source):
-    """Yield ``(line_number, script_text)`` for every ``run: |`` block."""
-    lines = source.splitlines()
-    index = 0
-    while index < len(lines):
-        line = lines[index]
-        if re.match(r"^ *run: *\|", line):
-            start = index + 1
-            body = []
-            index = start
-            while index < len(lines):
-                current = lines[index]
-                if current.strip() and not current.startswith(
-                    " " * (len(line) - len(line.lstrip()) + 2)
-                ):
-                    break
-                body.append(current)
-                index += 1
-            yield start + 1, textwrap.dedent("\n".join(body))
-            continue
-        index += 1
+def run_body(step):
+    """Require literal Bash blocks so a changed YAML form cannot skip a check."""
+    header, marker, script = STEPS[step].partition("\n      run: |\n")
+    if not marker or "      shell: bash\n" not in header + "\n":
+        raise AssertionError(f"expected a literal Bash script in {step}")
+    return textwrap.dedent(script)
 
 
-def action_env_blocks(source):
-    """Yield the text of every ``env:`` block in the action manifest."""
-    lines = source.splitlines()
-    for index, line in enumerate(lines):
-        if not re.match(r"^ *env: *$", line):
-            continue
-        indent = len(line) - len(line.lstrip())
-        block = []
-        cursor = index + 1
-        while cursor < len(lines):
-            current = lines[cursor]
-            if current.strip() and (len(current) - len(current.lstrip())) <= indent:
-                break
-            block.append(current)
-            cursor += 1
-        yield "\n".join(block)
+def execute(step, root, **values):
+    # Pass input bytes in the environment. In particular, real line breaks
+    # must survive unchanged until the shell evaluates the production guard.
+    return subprocess.run(
+        [shutil.which("bash"), "--noprofile", "--norc", "-eo", "pipefail", "-c", run_body(step)],
+        cwd=root,
+        env={"HOME": str(root), "PATH": str(root), "RUNNER_OS": "Linux", **values},
+        capture_output=True, text=True, timeout=10,
+    )
 
 
-class ActionInputInterpolationTests(unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.source = ACTION.read_text()
+class ActionInputTests(unittest.TestCase):
+    def test_all_run_blocks_keep_expressions_out_of_the_shell(self):
+        scripts = [step for step, body in STEPS.items() if "\n      run:" in body]
+        self.assertEqual(len(scripts), len(re.findall(r"^\s*run:", SOURCE, re.MULTILINE)))
+        for step in scripts:
+            with self.subTest(step=step):
+                self.assertNotIn("${{", run_body(step))
+                parsed = subprocess.run(
+                    ["bash", "-n"], input=run_body(step), capture_output=True, text=True, timeout=10
+                )
+                self.assertEqual(parsed.returncode, 0, parsed.stderr)
+        self.assertIn("TOKMD_ACTION_VERSION: ${{ inputs.version }}", STEPS["Install tokmd"])
+        self.assertIn("ARTIFACT_ENABLED: ${{ inputs.artifact == 'true' }}", STEPS["Publish workflow summary"])
+        self.assertIn("COMMENT_ENABLED: ${{ inputs.comment == 'true' }}", STEPS["Publish workflow summary"])
+        self.assertIn("COMMAND_STATUS: ${{ steps.generate.outputs['command-status'] }}", STEPS["Fail on gate verdict"])
 
-    def test_no_input_expression_is_interpolated_into_a_run_body(self):
-        """``inputs.*`` must never appear inside a ``run:`` script body.
+    def install(self, value):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            # An invalid version must fail even with an existing installation.
+            # No external commands or credentials are available to the step.
+            binary = root / "tokmd"
+            binary.write_text('#!/bin/sh\nprintf "%s" "$1"\n', encoding="utf-8")
+            binary.chmod(0o755)
+            return execute("Install tokmd", root, TOKMD_ACTION_VERSION=value)
 
-        A direct interpolation lets a value containing a quote or ``$(...)``
-        escape the intended quoting and execute commands on the runner.
-        """
-        offenders = []
-        for line_number, body in action_run_bodies(self.source):
-            for offset, line in enumerate(body.splitlines()):
-                if "${{" in line and "inputs." in line:
-                    offenders.append(f"action.yml:{line_number + offset}: {line.strip()}")
-        self.assertEqual(
-            offenders,
-            [],
-            "inputs.* must be passed through env:, not interpolated into a run body:\n"
-            + "\n".join(offenders),
-        )
+    def test_default_and_release_tags(self):
+        match = re.search(r"^  version:\n    description:[^\n]*\n    default: '([^']+)'", SOURCE, re.M)
+        self.assertIsNotNone(match)
+        default = match.group(1)
+        self.assertNotIn(default, ("", "latest"))
+        for tag in (default, "latest", "v1.15.0", "1.15.0", "v1.15.0-rc.3", "1.15.0-rc.3",
+                    "v1.15.0-alpha.1", "v2.0.0", "v0.0.1", "v10.20.30", "1.2.3-beta-build.1"):
+            with self.subTest(tag=tag):
+                result = self.install(tag)
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertEqual(result.stdout, "--version")
 
-    def test_every_input_is_bound_to_an_environment_variable(self):
-        """Each declared input must be reachable from a script body via ``env:``."""
-        env_text = "\n".join(action_env_blocks(self.source))
-        for name in ("version", "runtime", "image", "artifact", "comment"):
-            self.assertIn(
-                f"${{{{ inputs.{name} }}}}",
-                env_text,
-                f"input '{name}' must be bound through an env: block",
+    def test_invalid_versions_fail_before_use(self):
+        for value in (
+            "", " ", "v", "1.2", "1.2.3-", "1.2.3-rc..1", "1.2.3/other", "../release",
+            '1.15.0"', "1.15.0'", "1.15.0 extra", "1.15.0\nnext", "v1.15.0\n",
+            "\n1.15.0", "1.15.0\r", "1.15.0\n1.14.0", "v1.15.0\r\n", "latest\n",
+            "1.2.3$HOME", "1.2.3|other", "1.2.3;other", "1.2.3&", "1.2.3\\path",
+        ):
+            with self.subTest(value=value):
+                result = self.install(value)
+                self.assertEqual(result.returncode, 1, result)
+                self.assertEqual(len(result.stdout.splitlines()), 1, result.stdout)
+                self.assertTrue(result.stdout.startswith("::error::version must be"), result.stdout)
+
+    def test_binary_download_uses_the_selected_tag(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            # Capture only the first download request, then stop the step.
+            curl = root / "curl"
+            curl.write_text('#!/bin/sh\nprintf "%s" "$2" >request\nexit 1\n', encoding="utf-8")
+            curl.chmod(0o755)
+            for tag, path in [
+                ("latest", "latest/download"), ("v1.2.3", "download/v1.2.3"),
+                ("1.2.3-rc.1", "download/v1.2.3-rc.1"),
+            ]:
+                with self.subTest(tag=tag):
+                    result = execute("Install tokmd", root, TOKMD_ACTION_VERSION=tag)
+                    self.assertEqual(result.returncode, 1, result)
+                    self.assertEqual(
+                        (root / "request").read_text(encoding="utf-8"),
+                        f"https://github.com/EffortlessMetrics/tokmd/releases/{path}/tokmd-linux-amd64",
+                    )
+
+    def test_summary_records_boolean_values(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            summary = root / "summary.md"
+            values = dict.fromkeys(
+                ["SUMMARY_FILE", "RECEIPT_FILE", "GATE_VERDICT_FILE", "COCKPIT_REPORT_FILE",
+                 "REVIEW_PACKET_DIR", "SENSOR_REPORT_FILE", "BASELINE_REPORT_FILE"], ""
             )
+            result = execute(
+                "Publish workflow summary", root, GITHUB_STEP_SUMMARY=str(summary),
+                COMMAND_STATUS="2", ARTIFACT_ENABLED="true", COMMENT_ENABLED="false", **values,
+            )
+            self.assertEqual(result.returncode, 0, result.stderr)
+            content = summary.read_text(encoding="utf-8")
+            self.assertIn("Artifact upload enabled: `true`", content)
+            self.assertIn("PR comment enabled: `false`", content)
+            self.assertIn("Command exit status: `2`", content)
 
-    def test_binary_runtime_version_is_validated_against_a_release_tag_shape(self):
-        """The binary runtime must reject any version that is not a release tag.
-
-        The container runtime already gates ``version`` against an explicit
-        allowlist; the binary runtime path (the default) must reject a value
-        that could carry shell metacharacters into the download URL.
-        """
-        self.assertIn(
-            r"grep -Eq '^v?[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.]+)?$'",
-            self.source,
-            "binary runtime must validate the version input against a strict release-tag shape",
-        )
-
-
-class ActionVersionValidationTests(unittest.TestCase):
-    """Exercise the real validation block extracted from ``action.yml``."""
-
-    @classmethod
-    def setUpClass(cls):
-        cls.source = ACTION.read_text()
-        cls.block = cls._extract_binary_runtime_block(cls.source)
-
-    @staticmethod
-    def _extract_binary_runtime_block(source):
-        lines = source.splitlines()
-        start = next(
-            index
-            for index, line in enumerate(lines)
-            if line.strip().startswith('version="${TOKMD_ACTION_VERSION-}"')
-        )
-        guard = next(
-            index for index in range(start, len(lines)) if 'if [ -z "$version" ]' in lines[index]
-        )
-        indent = len(lines[guard]) - len(lines[guard].lstrip())
-        end = next(
-            index
-            for index in range(guard + 1, len(lines))
-            if lines[index].strip() == "fi"
-            and (len(lines[index]) - len(lines[index].lstrip())) == indent
-        )
-        block = "\n".join(lines[start : end + 1])
-        assert "grep -Eq" in block, "binary runtime version validation block not found"
-        assert "requested_version" not in block, "extracted the container-runtime block"
-        return block
-
-    def _judge(self, version):
-        """Return ``ACCEPTED`` or ``REJECTED`` for a candidate version value."""
-        # Turn the failure branch into an observable marker so the block can be
-        # sourced without terminating the harness.
-        testable = self.block.replace("exit 1", "echo REJECTED >&2; exit 7")
-        script = f"export TOKMD_ACTION_VERSION={version!r}\n{testable}\necho ACCEPTED\n"
-        completed = subprocess.run(
-            ["bash", "-c", script], capture_output=True, text=True, timeout=10
-        )
-        if completed.returncode == 7:
-            return "REJECTED"
-        if "ACCEPTED" in completed.stdout:
-            return "ACCEPTED"
-        self.fail(f"unexpected validation result: {completed.stderr.strip()}")
-
-    def test_published_release_tags_are_accepted(self):
-        for version in (
-            "latest",
-            "v1.15.0",
-            "1.15.0",
-            "v1.15.0-rc.3",
-            "1.15.0-rc.3",
-            "v1.15.0-alpha.1",
-            "v2.0.0",
-            "v0.0.1",
-            "v10.20.30",
-        ):
-            with self.subTest(version=version):
-                self.assertEqual(self._judge(version), "ACCEPTED")
-
-    def test_shell_metacharacter_versions_are_rejected(self):
-        for version in (
-            '1.15.0"; echo INJECTED; #',
-            '1.15.0"',
-            "1.15.0'",
-            "$(id)",
-            "`id`",
-            "1.15.0 && curl evil",
-            "v1.15.0; rm -rf /",
-            "v1.15.0;id",
-            "1.15.0|cat",
-            "1.15.0&",
-            "1.15.0>out",
-            "1.15.0 extra",
-            "1.15.0/../x",
-            "1.15.0 ${HOME}",
-            "../../etc/passwd",
-            " ",
-            "1.15.0\nid",
-            "v1.15.0\n",
-        ):
-            with self.subTest(version=version):
-                self.assertEqual(self._judge(version), "REJECTED")
-
-    def test_empty_version_falls_back_to_latest(self):
-        """An omitted or empty version resolves to ``latest``.
-
-        The pre-fix manifest turned an empty version into the malformed tag
-        ``v``; falling back to ``latest`` keeps the download URL well-formed.
-        """
-        self.assertEqual(self._judge(""), "ACCEPTED")
+    def test_failure_step_preserves_only_valid_nonzero_exit_statuses(self):
+        with tempfile.TemporaryDirectory() as directory:
+            for value, expected in [
+                ("1", 1), ("2", 2), ("127", 127), ("255", 255), ("256", 1),
+                ("0", 1), ("", 1), ("-1", 1), ("08", 1), ("2\n", 1), ("1+1", 1),
+            ]:
+                with self.subTest(value=value):
+                    result = execute("Fail on gate verdict", Path(directory), COMMAND_STATUS=value)
+                    self.assertEqual(result.returncode, expected, result)
 
 
 if __name__ == "__main__":
