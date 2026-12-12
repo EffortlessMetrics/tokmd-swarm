@@ -2,7 +2,7 @@
 use std::path::Path;
 use std::process::Command;
 
-// The caller supplies an empty tokmd.toml in the disposable fixture directory.
+// The caller supplies its own tokmd.toml in the disposable fixture directory.
 pub(super) fn command(root: &Path, args: &[&str]) -> Command {
     let mut cmd = Command::new(assert_cmd::cargo::cargo_bin!("tokmd"));
     cmd.current_dir(root)

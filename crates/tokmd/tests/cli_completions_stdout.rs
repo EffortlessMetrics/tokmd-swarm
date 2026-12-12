@@ -1,5 +1,8 @@
 //! Completion scripts preserve their bytes and return ordinary output errors.
 
+#[path = "support/cli_output.rs"]
+mod cli_output;
+
 use anyhow::{Context, Result};
 use std::path::Path;
 use std::process::{Command, Stdio};
@@ -65,16 +68,7 @@ fn root() -> Result<TempDir> {
 }
 
 fn command(root: &Path, shell: &str) -> Command {
-    let mut cmd = Command::new(env!("CARGO_BIN_EXE_tokmd"));
-    cmd.current_dir(root)
-        .env("TOKMD_CONFIG", root.join("tokmd.toml"))
-        .env("XDG_CONFIG_HOME", root)
-        .env("APPDATA", root)
-        .env_remove("TOKMD_PROFILE")
-        .env_remove("TOKMD_PROGRESS_EVENTS")
-        .env_remove("RUST_BACKTRACE")
-        .args(["--no-progress", "completions", shell]);
-    cmd
+    cli_output::command(root, &["completions", shell])
 }
 
 fn assert_successful_retry(root: &Path, shell: &str, digest: &str) -> Result<()> {

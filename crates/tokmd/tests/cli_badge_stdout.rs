@@ -1,5 +1,8 @@
 #![cfg(feature = "analysis")]
 
+#[path = "support/cli_output.rs"]
+mod cli_output;
+
 use std::io;
 use std::process::{Child, Command, Output, Stdio};
 use std::time::{Duration, Instant};
@@ -12,15 +15,14 @@ const EXPECTED: &str = "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"120\" 
 
 fn fixture() -> io::Result<TempDir> {
     let dir = tempdir()?;
+    std::fs::write(dir.path().join("tokmd.toml"), "")?;
     std::fs::write(dir.path().join("main.rs"), "fn main() {}\n")?;
     Ok(dir)
 }
 
 fn command(dir: &TempDir) -> Command {
-    let mut cmd = Command::new(env!("CARGO_BIN_EXE_tokmd"));
-    cmd.current_dir(dir.path())
-        .args(["--no-progress", "badge", "--metric", "lines"])
-        .stdin(Stdio::null())
+    let mut cmd = cli_output::command(dir.path(), &["badge", "--metric", "lines"]);
+    cmd.stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
     cmd
