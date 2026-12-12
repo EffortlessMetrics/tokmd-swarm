@@ -272,6 +272,54 @@ fn json_destinations_preserve_linked_inputs() -> Result<()> {
     Ok(())
 }
 
+#[cfg(any(unix, windows))]
+#[test]
+fn hard_linked_destinations_preserve_inputs_even_outside_the_budget() -> Result<()> {
+    let dir = tempdir()?;
+    let root = dir.path();
+    let original = source(true);
+    let input = root.join("sample.rs");
+    fs::write(&input, &original)?;
+    fs::create_dir(root.join("packet"))?;
+    let alias = root.join("packet/manifest.json");
+    fs::hard_link(&input, &alias)?;
+    let run = |scan: &str, budget: &str, flag: &str, path: &str| {
+        let mut command = Command::new(env!("CARGO_BIN_EXE_tokmd"));
+        command
+            .current_dir(root)
+            .timeout(Duration::from_secs(5))
+            .args(["context", scan, "--mode", "json", "--force"])
+            .args(["--budget", budget, flag, path]);
+        command
+    };
+    // The directory scan leaves sample.rs outside the budget. Checking
+    // only the selected rows and explicit input paths would miss this link.
+    for (scan, budget) in [(".", "1"), ("sample.rs", "1000")] {
+        for (flag, path) in [
+            ("--output", "packet/manifest.json"),
+            ("--log", "packet/manifest.json"),
+            ("--output-dir", "packet"),
+        ] {
+            run(scan, budget, flag, path)
+                .assert()
+                .code(1)
+                .stdout("")
+                .stderr(predicate::str::contains("multiple hard links"));
+            assert_eq!(fs::read_to_string(&input)?, original);
+            assert!(!root.join("packet/bundle.txt").exists());
+            assert!(!root.join("packet/receipt.json").exists());
+        }
+    }
+    fs::remove_file(&alias)?;
+    fs::write(&alias, "previous receipt")?;
+    run("sample.rs", "1000", "--output", "packet/manifest.json")
+        .assert()
+        .success();
+    assert!(fs::read_to_string(&alias)?.contains("sample.rs"));
+    assert_eq!(fs::read_to_string(&input)?, original);
+    Ok(())
+}
+
 #[cfg(target_os = "linux")]
 #[test]
 fn repeated_absolute_bundle_and_log_never_become_inputs() -> Result<()> {

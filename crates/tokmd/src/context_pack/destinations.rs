@@ -19,6 +19,16 @@ fn file_id(meta: &std::fs::Metadata) -> FileId {
     (meta.dev(), meta.ino())
 }
 
+#[cfg(windows)]
+fn link_count(path: &Path) -> std::io::Result<u64> {
+    use std::os::windows::fs::OpenOptionsExt;
+
+    // Canonical paths cannot identify hard links. Request metadata only,
+    // including for destinations where we lack permission to read contents.
+    let file = std::fs::File::options().access_mode(0).open(path)?;
+    Ok(winapi_util::file::information(&file)?.number_of_links())
+}
+
 // A symlink target can disappear from the scan under the output exclusion.
 // A second hard link may also be outside the budget. Check the destination
 // itself, even for empty selections, before opening any file for writing.
@@ -36,14 +46,21 @@ fn check_leaf(path: &Path) -> Result<Option<FileId>> {
         "Output {} is a symbolic link. Choose a separate file",
         path.display()
     );
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::MetadataExt;
+    #[cfg(any(unix, windows))]
+    if meta.is_file() {
+        #[cfg(unix)]
+        let links = std::os::unix::fs::MetadataExt::nlink(&meta);
+        #[cfg(windows)]
+        let links = link_count(path)
+            .with_context(|| format!("Failed to inspect output path: {}", path.display()))?;
         ensure!(
-            !meta.is_file() || meta.nlink() == 1,
+            links == 1,
             "Output {} has multiple hard links. Choose a separate file",
             path.display()
         );
+    }
+    #[cfg(unix)]
+    {
         Ok(Some(file_id(&meta)))
     }
     #[cfg(not(unix))]
