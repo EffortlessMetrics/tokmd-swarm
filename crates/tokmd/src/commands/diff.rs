@@ -1,3 +1,5 @@
+mod input;
+
 use crate::cli;
 use crate::progress::Progress;
 use anyhow::{Context, Result, bail};
@@ -125,7 +127,7 @@ fn resolve_targets(args: &cli::DiffArgs) -> Result<(String, String)> {
 fn resolve_lang_report(input: &str, global: &cli::GlobalArgs) -> Result<LangReport> {
     let path = PathBuf::from(input);
     if path.exists() {
-        return load_lang_report_from_path(&path);
+        return input::load_lang_report(&path);
     }
     if looks_like_missing_path(input, &path) {
         bail!("invalid reference or path '{}': path does not exist", input);
@@ -141,86 +143,6 @@ fn looks_like_missing_path(input: &str, path: &Path) -> bool {
         || input.starts_with("../")
         || input.starts_with(".\\")
         || input.starts_with("..\\")
-}
-
-// Probe only the discriminating fields, skipping the row data. Serde ignores
-// unknown fields in the concrete receipt types, so trying them in sequence
-// would silently accept a document claiming to be both a run and a report.
-#[derive(serde::Deserialize)]
-struct SourceKind {
-    mode: Option<String>,
-    lang_file: Option<serde::de::IgnoredAny>,
-    artifacts: Option<serde::de::IgnoredAny>,
-}
-
-// Compatibility is limited to the historical artifacts-only document. An
-// incomplete report with an artifacts list must not redirect to a sibling.
-#[derive(serde::Deserialize)]
-#[serde(deny_unknown_fields)]
-struct LegacyRun {
-    artifacts: Vec<String>,
-}
-
-enum DiffSource {
-    Language(LangReport),
-    Manifest(PathBuf),
-}
-
-fn read_diff_source(path: &Path) -> Result<DiffSource> {
-    let content = std::fs::read_to_string(path)
-        .with_context(|| format!("Failed to read {}", path.display()))?;
-    let kind: SourceKind = serde_json::from_str(&content)
-        .with_context(|| format!("Failed to parse lang receipt from {}", path.display()))?;
-    let name = match (kind.mode.as_deref(), kind.lang_file, kind.artifacts) {
-        (Some("lang"), None, None) => {
-            let receipt: tokmd_types::LangReceipt = serde_json::from_str(&content)
-                .with_context(|| format!("Failed to parse lang receipt from {}", path.display()))?;
-            return Ok(DiffSource::Language(receipt.report));
-        }
-        (None, Some(_), None) => {
-            let run: tokmd_types::RunReceipt = serde_json::from_str(&content)
-                .with_context(|| format!("Failed to parse run receipt from {}", path.display()))?;
-            run.lang_file
-        }
-        (None, None, Some(_)) => {
-            let legacy: LegacyRun = serde_json::from_str(&content)
-                .with_context(|| format!("Failed to parse run receipt from {}", path.display()))?;
-            legacy
-                .artifacts
-                .into_iter()
-                .find(|file| file == "lang.json")
-                .with_context(|| {
-                    format!(
-                        "Failed to parse run receipt from {}: no lang.json artifact",
-                        path.display()
-                    )
-                })?
-        }
-        _ => bail!(
-            "Failed to parse lang receipt from {}: expected a language receipt or an unambiguous run manifest",
-            path.display()
-        ),
-    };
-    Ok(DiffSource::Manifest(path.with_file_name(name)))
-}
-
-fn load_lang_report_from_path(path: &Path) -> Result<LangReport> {
-    let selected = if path.is_dir() {
-        crate::receipt_input::first_artifact(path, &["receipt.json"])?
-            .unwrap_or_else(|| path.join("lang.json"))
-    } else {
-        path.to_path_buf()
-    };
-    match read_diff_source(&selected)? {
-        DiffSource::Language(report) => Ok(report),
-        DiffSource::Manifest(lang_path) => match read_diff_source(&lang_path)? {
-            DiffSource::Language(report) => Ok(report),
-            DiffSource::Manifest(_) => bail!(
-                "Failed to parse lang receipt from {}: expected language data, found another run manifest",
-                lang_path.display()
-            ),
-        },
-    }
 }
 
 #[cfg(not(feature = "git"))]
