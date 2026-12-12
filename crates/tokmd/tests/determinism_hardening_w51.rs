@@ -477,17 +477,17 @@ fn w51_core_receipts_schema_version_is_2() {
 }
 
 #[test]
-fn w51_analyze_schema_version_is_9() {
+fn w51_analyze_schema_version_is_10() -> anyhow::Result<()> {
     let o = tokmd_cmd()
         .args(["analyze", ".", "--preset", "receipt", "--format", "json"])
-        .output()
-        .expect("run");
+        .output()?;
     assert!(o.status.success(), "analyze command failed");
-    let json: Value = serde_json::from_slice(&o.stdout).expect("valid JSON");
+    let json: Value = serde_json::from_slice(&o.stdout)?;
     assert_eq!(
-        json["schema_version"], 9,
-        "analysis schema_version must be 9"
+        json["schema_version"], 10,
+        "analysis schema_version must be 10"
     );
+    Ok(())
 }
 
 #[test]
