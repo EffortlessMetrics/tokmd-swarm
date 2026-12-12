@@ -657,6 +657,59 @@ fn output_files_cannot_be_parent_directories_for_other_destinations() -> Result<
 }
 
 #[test]
+fn missing_log_parent_preserves_previous_output() -> Result<()> {
+    let dir = tempdir()?;
+    let root = dir.path();
+    fs::write(root.join("sample.rs"), source(false))?;
+    let saved = root.join("saved.txt");
+    fs::write(&saved, "previous bundle\n")?;
+    let result = bundle_with_log(root, "--output", "saved.txt", "timeout/run.jsonl")
+        .arg("--force")
+        .assert()
+        .code(1)
+        .stdout("");
+    assert_eq!(fs::read_to_string(saved)?, "previous bundle\n");
+    assert!(!root.join("timeout").exists());
+    result
+        .stderr(predicate::str::contains("timeout/run.jsonl"))
+        .stderr(predicate::str::contains("Hints:").not());
+    Ok(())
+}
+
+#[test]
+fn missing_log_parent_prevents_partial_bundle_publication() -> Result<()> {
+    for log in ["new/packet/nested/run.jsonl", "new/packet-extra/run.jsonl"] {
+        let dir = tempdir()?;
+        let root = dir.path();
+        fs::write(root.join("sample.rs"), source(false))?;
+        let result = bundle_with_log(root, "--bundle-dir", "new/packet", log)
+            .assert()
+            .code(1)
+            .stdout("");
+        assert!(!root.join("new").exists(), "{log}");
+        result.stderr(predicate::str::contains(log));
+    }
+    Ok(())
+}
+
+#[test]
+fn log_parent_can_be_created_by_the_bundle_writer() -> Result<()> {
+    for log in ["new/packet/run.jsonl", "new/run.jsonl"] {
+        let dir = tempdir()?;
+        let root = dir.path();
+        fs::write(root.join("sample.rs"), source(false))?;
+        bundle_with_log(root, "--bundle-dir", "new/packet", log)
+            .assert()
+            .success()
+            .stdout("");
+        let record: serde_json::Value = serde_json::from_slice(&fs::read(root.join(log))?)?;
+        assert_eq!(record["file_count"], 1);
+        assert!(root.join("new/packet/manifest.json").is_file());
+    }
+    Ok(())
+}
+
+#[test]
 fn output_files_can_share_directories_and_name_prefixes() -> Result<()> {
     for (flag, log, payload) in [
         ("--output", "out.jsonl", "out"),
