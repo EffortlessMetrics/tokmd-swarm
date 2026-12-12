@@ -265,3 +265,6 @@ fn second() {
         assert_eq!(analysis.max_complexity, 3);
     }
 }
+
+#[cfg(test)]
+mod regressions;
