@@ -526,15 +526,23 @@ impl LabelEntry {
     }
 }
 
+fn plan_git(root: &Path) -> Command {
+    let mut git = Command::new("git");
+    git.current_dir(root);
+    // Production respects the selected checkout. Tests use disposable repositories.
+    #[cfg(test)]
+    super::fixture_git::scrub_git_repository_env(&mut git);
+    git
+}
+
 fn git_diff_names(root: &Path, base: &str, head: &str) -> Result<Vec<String>> {
-    let output = Command::new("git")
+    let output = plan_git(root)
         .arg("diff")
         .arg("--no-renames")
         .arg("--name-only")
         .arg("-z")
         .arg(format!("{base}...{head}"))
         .arg("--")
-        .current_dir(root)
         .output()
         .context("git diff")?;
     if !output.status.success() {
@@ -1125,7 +1133,7 @@ mod tests {
     use super::*;
 
     fn fixture_git(repo: &Path, args: &[&str]) -> Result<String> {
-        let output = Command::new("git").args(args).current_dir(repo).output()?;
+        let output = plan_git(repo).args(args).output()?;
         anyhow::ensure!(
             output.status.success(),
             "git {args:?}: {}",
@@ -1234,6 +1242,38 @@ mod tests {
             render_github_outputs(&plan)
                 .lines()
                 .any(|line| line == "wasm=true")
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn ci_plan_fixtures_ignore_the_callers_repository() -> Result<()> {
+        // Give the child a separate, disposable work tree as if run from a Git hook.
+        // The fixture must neither initialize it nor use it to compute the diff.
+        let other = tempfile::tempdir()?;
+        let git_dir = other.path().join(".git");
+        let index = other.path().join("caller-index");
+        let mut child = Command::new(std::env::current_exe()?);
+        crate::tasks::fixture_git::scrub_git_repository_env(&mut child);
+        let output = child
+            .args([
+                "--exact",
+                "tasks::ci_plan::tests::ci_plan_git_diff_keeps_docs_controls_and_invalid_refs",
+            ])
+            .env("GIT_DIR", &git_dir)
+            .env("GIT_WORK_TREE", other.path())
+            .env("GIT_INDEX_FILE", &index)
+            .output()?;
+        anyhow::ensure!(
+            !git_dir.try_exists()?,
+            "fixture initialized the caller's repository"
+        );
+        anyhow::ensure!(!index.try_exists()?, "fixture wrote to the caller's index");
+        anyhow::ensure!(
+            output.status.success() && String::from_utf8_lossy(&output.stdout).contains("1 passed"),
+            "isolated diff test did not pass: {}{}",
+            String::from_utf8_lossy(&output.stdout),
+            String::from_utf8_lossy(&output.stderr)
         );
         Ok(())
     }
