@@ -1084,6 +1084,8 @@ paths = [
   "crates/tokmd-format/src/summary.rs",
   "crates/tokmd-format/src/tokmd_packets.rs",
   "crates/tokmd-format/src/packet_siblings.rs",
+  "crates/tokmd-format/tests/common/mod.rs",
+  "crates/tokmd-format/tests/deep_format_w47.rs",
   "crates/tokmd-format/tests/format_*.rs",
   "crates/tokmd-format/tests/snapshot*.rs",
   "crates/tokmd-format/tests/snapshots/**",
@@ -1093,6 +1095,7 @@ proof = [
   "cargo test -p tokmd-format tokmd_packets --verbose",
   "cargo test -p tokmd-format packet_siblings --verbose",
   "cargo test -p tokmd-format --test snapshots --verbose",
+  "cargo test --locked -p tokmd-format --test deep_format_w47 --test format_depth_w63 --test format_tests --test snapshot_w45 --test snapshot_w74 --verbose",
   "cargo test -p tokmd-format --test snapshot_golden_w54 --verbose",
 ]
 mutation = true

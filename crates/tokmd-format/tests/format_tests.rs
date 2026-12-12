@@ -6,6 +6,8 @@
 //! - Edge cases in conditional logic
 //! - I/O wrappers (print_lang_report, print_module_report, write_export) produce output
 
+mod common;
+
 use std::path::PathBuf;
 
 use tokmd_format::{
@@ -1814,7 +1816,7 @@ fn test_compute_diff_totals_nonzero_deltas() {
 // ============================================================================
 
 #[test]
-fn test_cyclonedx_snapshot_deterministic() {
+fn test_cyclonedx_snapshot_deterministic() -> Result<(), Box<dyn std::error::Error>> {
     use std::io::Cursor;
     use tokmd_types::{ChildIncludeMode, FileKind, FileRow};
 
@@ -1847,12 +1849,12 @@ fn test_cyclonedx_snapshot_deterministic() {
         tokmd_types::RedactMode::None,
         serial,
         timestamp,
-    )
-    .expect("operation must succeed");
+    )?;
 
-    let output = String::from_utf8(buffer.into_inner()).expect("output must be valid UTF-8");
-    let json: serde_json::Value = serde_json::from_str(&output).expect("must parse valid JSON");
-    let pretty = serde_json::to_string_pretty(&json).expect("operation must succeed");
+    let output = String::from_utf8(buffer.into_inner())?;
+    let json: serde_json::Value = serde_json::from_str(&output)?;
+    let pretty = serde_json::to_string_pretty(&json)?;
 
-    insta::assert_snapshot!(pretty);
+    insta::assert_snapshot!(common::cyclonedx_snapshot(&pretty));
+    Ok(())
 }
