@@ -478,6 +478,42 @@ fn syntax_reports_output_failure_before_invalid_source() -> Result<()> {
     Ok(())
 }
 
+#[cfg(all(feature = "analysis", feature = "git"))]
+#[test]
+fn evidence_packet_retries_after_rejected_stdout() -> Result<()> {
+    let f = Fixture::new()?;
+    ensure!(common::init_git_repo(f.0.path()));
+    ensure!(common::git_add_commit(f.0.path(), "fixture"));
+    let dir = f.0.path().join("sensors/tokmd");
+    fs::create_dir_all(&dir)?;
+    fs::write(dir.join("analyze.md"), "# Analysis\n")?;
+    fs::write(dir.join("context.md"), "# Context\n")?;
+    fs::write(
+        dir.join("analyze.json"),
+        r#"{"status":"complete","warnings":[],"args":{"preset":"receipt"},"source":{"inputs":["sample.rs"]}}"#,
+    )?;
+    let args = [
+        "evidence-packet",
+        "--preset",
+        "receipt",
+        "--base",
+        "HEAD",
+        "--head",
+        "HEAD",
+        "sample.rs",
+    ];
+    f.rejected(&args)?;
+    let path = dir.join("manifest.json");
+    let saved: Value = serde_json::from_slice(&fs::read(&path)?)?;
+    assert_eq!(saved["status"], "complete");
+    let output = f.writable(&args, 0)?;
+    assert_eq!(
+        serde_json::from_str::<Value>(&output)?,
+        serde_json::from_slice::<Value>(&fs::read(path)?)?
+    );
+    Ok(())
+}
+
 #[test]
 fn failed_manifest_is_saved_before_transport_and_status_errors() -> Result<()> {
     let f = Fixture::new()?;

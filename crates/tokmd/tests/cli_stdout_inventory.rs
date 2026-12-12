@@ -75,7 +75,7 @@ fn regression(command: &str, choice: &str) -> Result<(&'static str, &'static str
         ),
         ("evidence-packet", "—") => (
             "cli_stdout_contract",
-            "failed_manifest_is_saved_before_transport_and_status_errors",
+            "evidence_packet_retries_after_rejected_stdout",
         ),
         ("packet", "generate") => (
             "cli_stdout_contract",
