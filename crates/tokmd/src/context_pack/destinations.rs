@@ -4,7 +4,7 @@ use std::borrow::Cow;
 use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result, ensure};
-use tokmd_scan::exclude::{DestinationError, destination_path};
+use tokmd_scan::__cli::{DestinationError, destination_path};
 use tokmd_types::ContextFileRow;
 
 use super::SourcePaths;
