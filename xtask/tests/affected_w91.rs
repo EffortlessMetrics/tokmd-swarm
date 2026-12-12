@@ -657,3 +657,25 @@ fn agent_guidance_scope_reduces_and_deduplicates_commands() -> Result<()> {
     ensure!(array_len(&workflow, "unknown_files")? == 0);
     Ok(())
 }
+
+#[test]
+fn affected_callable_baseline_dispatch_and_lock_select_the_checker() -> Result<()> {
+    let paths = [
+        "xtask/src/cli.rs",
+        "xtask/src/main.rs",
+        "xtask/src/tasks/mod.rs",
+        "Cargo.lock",
+    ];
+    for path in paths {
+        require_proof_once(
+            &[path],
+            "rust_callable_baseline",
+            "cargo --locked xtask rust-maintainability",
+        )?;
+    }
+    require_proof_once(
+        &paths,
+        "rust_callable_baseline",
+        "cargo test --locked -p xtask --bin xtask rust_maintainability",
+    )
+}

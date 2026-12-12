@@ -289,3 +289,31 @@ fn repeated_names_and_duplicate_exact_keys_have_separate_dispositions() -> Resul
     );
     Ok(())
 }
+
+#[test]
+fn body_attributes_do_not_hide_lexical_control_depth() -> Result<()> {
+    let file = syn::parse_file(
+        r#"
+        #[cfg(test)] fn excluded() {}
+        fn measured() {
+            #[allow(unused_variables)]
+            let flag = true;
+            #[cfg(any(test, feature = "opt"))]
+            if flag { loop { break; } }
+        }
+        fn still_opaque() {
+            #[allow(unused_macros)]
+            expand!();
+        }
+        "#,
+    )?;
+    let symbols = measure::symbols(&file, 0);
+    let [measured, opaque] = symbols.as_slice() else {
+        anyhow::bail!("expected only the two admitted declarations, got {symbols:?}");
+    };
+    assert_eq!(measured.id.name, "measured");
+    assert_eq!(measured.metrics.nesting, Some(2));
+    assert_eq!(opaque.id.name, "still_opaque");
+    assert_eq!(opaque.metrics.nesting, None);
+    Ok(())
+}
