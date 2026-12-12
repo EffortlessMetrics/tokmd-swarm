@@ -224586,25 +224586,6 @@ line = 135
 column = 4
 
 [[allow]]
-id = "panic-11888"
-path = "crates/tokmd-core/src/context_git/mod.rs"
-family = "unwrap"
-classification = "test_helper"
-owner = "tokmd-core"
-explanation = "test helper; preferred fix is fallible test utilities"
-expires = "2026-12-31"
-
-[allow.selector]
-kind = "method_call"
-container = "tests::test_compute_git_scores_non_repo_returns_none"
-callee = "unwrap"
-receiver_fingerprint = "tempfile :: tempdir ()"
-
-[allow.last_seen]
-line = 262
-column = 18
-
-[[allow]]
 id = "panic-11889"
 path = "crates/tokmd-core/src/error.rs"
 family = "expect"

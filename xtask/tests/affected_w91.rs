@@ -525,6 +525,16 @@ fn native_path_controls_run_the_changed_integration_targets() -> Result<()> {
 #[test]
 fn native_source_identity_runs_the_receipt_and_consumer_tests() -> Result<()> {
     for path in [
+        "crates/tokmd-core/src/context_git/repository.rs",
+        "crates/tokmd-core/tests/support/git.rs",
+    ] {
+        require_proof_once(
+            &[path],
+            "tokmd_core_context_git",
+            "cargo test -p tokmd-core --features git context_git --verbose",
+        )?;
+    }
+    for path in [
         "crates/tokmd-io-port/src/lib.rs",
         "crates/tokmd-io-port/src/source_path.rs",
         "crates/tokmd-io-port/tests/repo_snapshot.rs",

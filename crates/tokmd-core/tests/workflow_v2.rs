@@ -1270,10 +1270,14 @@ fn export_paths_always_use_forward_slashes() {
 fn existing_glob_imports_remain_unambiguous() {
     mod client {
         pub fn score_repository_rows() {}
+        pub fn score() {}
+        pub struct RepositoryPaths;
     }
     use client::*;
     use tokmd_core::context_git::*;
 
     score_repository_rows();
+    score();
+    let _ = RepositoryPaths;
     let _ = compute_git_scores;
 }

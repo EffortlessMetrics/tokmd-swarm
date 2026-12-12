@@ -1082,6 +1082,7 @@ name = "tokmd_core_context_git"
 kind = "rust"
 paths = [
   "crates/tokmd-core/src/context_git/**",
+  "crates/tokmd-core/tests/support/git.rs",
   "crates/tokmd-core/src/context_git.rs",
 ]
 packages = ["tokmd-core"]
