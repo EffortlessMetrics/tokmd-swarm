@@ -288,9 +288,25 @@ fn malformed_incompatible_or_ambiguous_receipt_never_selects_a_sibling() -> Resu
     assert_delta(&from, &to)
 }
 
+fn assert_invalid_manifest(from: &Path, to: &Path) -> Result<()> {
+    let error = assert_refused(from, to)?;
+    assert!(error.contains("regenerate the receipt"), "{error}");
+    for unrelated in [
+        "upstream service",
+        "Retry-After",
+        "network",
+        "Check TOML syntax",
+    ] {
+        assert!(!error.contains(unrelated), "{error}");
+    }
+    Ok(())
+}
+
 #[test]
 fn null_discriminators_do_not_hide_mixed_receipt_types() -> Result<()> {
-    let root = tempdir()?;
+    let root = tempfile::Builder::new()
+        .prefix("timeout rate_limit toml")
+        .tempdir()?;
     let from = root.path().join("receipt.json");
     let to = root.path().join("new.json");
     fs::write(root.path().join("lang.json"), receipt(900))?;
@@ -311,7 +327,7 @@ fn null_discriminators_do_not_hide_mixed_receipt_types() -> Result<()> {
             .context("receipt object")?
             .insert(key.into(), Value::Null);
         fs::write(&from, mixed.to_string())?;
-        assert_refused(&from, &to)?;
+        assert_invalid_manifest(&from, &to)?;
     }
     fs::write(&from, lang.to_string())?;
     assert_delta(&from, &to)
@@ -319,7 +335,9 @@ fn null_discriminators_do_not_hide_mixed_receipt_types() -> Result<()> {
 
 #[test]
 fn manifest_directory_suffix_cannot_select_a_regular_file() -> Result<()> {
-    let root = tempdir()?;
+    let root = tempfile::Builder::new()
+        .prefix("timeout rate_limit toml")
+        .tempdir()?;
     let run = root.path();
     let from = run.join("receipt.json");
     let to = run.join("new.json");
@@ -333,8 +351,8 @@ fn manifest_directory_suffix_cannot_select_a_regular_file() -> Result<()> {
         "lang.json\\",
     ] {
         fs::write(&from, manifest(spelling).to_string())?;
-        assert_refused(&from, &to)?;
-        assert_refused(run, &to)?;
+        assert_invalid_manifest(&from, &to)?;
+        assert_invalid_manifest(run, &to)?;
     }
     fs::write(&from, manifest("./lang.json").to_string())?;
     assert_delta(&from, &to)?;
@@ -463,23 +481,13 @@ fn semantic_errors_in_noisy_paths_only_suggest_local_receipt_repair() -> Result<
         json!({"mode":"module"}),
         json!({"mode":null,"lang_file":"lang.json"}),
         json!({"mode":"lang","artifacts":null}),
-        manifest("lang.json/."),
         incompatible,
         manifest("../new.json"),
         manifest("receipt.json"),
     ] {
         fs::write(&from, malformed.to_string())?;
         for source in [&from, &run] {
-            let error = assert_refused(source, &to)?;
-            assert!(error.contains("regenerate the receipt"), "{error}");
-            for unrelated in [
-                "upstream service",
-                "Retry-After",
-                "network",
-                "Check TOML syntax",
-            ] {
-                assert!(!error.contains(unrelated), "{error}");
-            }
+            assert_invalid_manifest(source, &to)?;
         }
     }
 
