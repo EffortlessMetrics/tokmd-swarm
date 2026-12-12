@@ -271,6 +271,7 @@ fn malformed_incompatible_or_ambiguous_receipt_never_selects_a_sibling() -> Resu
 
     for invalid in [
         "{".to_string(),
+        json!(["run"]).to_string(),
         wrong_mode.to_string(),
         incompatible.to_string(),
         ambiguous.to_string(),
@@ -283,6 +284,59 @@ fn malformed_incompatible_or_ambiguous_receipt_never_selects_a_sibling() -> Resu
     }
     fs::write(&from, receipt(10))?;
     assert_delta(&from, &to)
+}
+
+#[test]
+fn null_discriminators_do_not_hide_mixed_receipt_types() -> Result<()> {
+    let root = tempdir()?;
+    let from = root.path().join("receipt.json");
+    let to = root.path().join("new.json");
+    fs::write(root.path().join("lang.json"), receipt(900))?;
+    fs::write(&to, receipt(25))?;
+
+    let lang: Value = serde_json::from_slice(&receipt(10))?;
+    let run = manifest("lang.json");
+    for (base, key) in [
+        (&run, "rows"),
+        (&run, "artifacts"),
+        (&run, "mode"),
+        (&lang, "lang_file"),
+        (&lang, "artifacts"),
+    ] {
+        let mut mixed = base.clone();
+        mixed
+            .as_object_mut()
+            .context("receipt object")?
+            .insert(key.into(), Value::Null);
+        fs::write(&from, mixed.to_string())?;
+        assert_refused(&from, &to)?;
+    }
+    fs::write(&from, lang.to_string())?;
+    assert_delta(&from, &to)
+}
+
+#[test]
+fn manifest_directory_suffix_cannot_select_a_regular_file() -> Result<()> {
+    let root = tempdir()?;
+    let run = root.path();
+    let from = run.join("receipt.json");
+    let to = run.join("new.json");
+    fs::write(run.join("lang.json"), receipt(10))?;
+    fs::write(&to, receipt(25))?;
+    for spelling in [
+        "lang.json/",
+        "lang.json/.",
+        "./lang.json//",
+        #[cfg(windows)]
+        "lang.json\\",
+    ] {
+        fs::write(&from, manifest(spelling).to_string())?;
+        assert_refused(&from, &to)?;
+        assert_refused(run, &to)?;
+    }
+    fs::write(&from, manifest("./lang.json").to_string())?;
+    assert_delta(&from, &to)?;
+    assert_delta(run, &to)
 }
 
 #[test]
