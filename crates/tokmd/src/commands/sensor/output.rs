@@ -3,7 +3,7 @@
 //! This module owns the command's 3-layer output topology while the parent
 //! command owns git resolution, cockpit execution, and envelope assembly.
 
-use std::io::Write;
+use std::io::{self, Write};
 
 use anyhow::{Context, Result};
 use tokmd_envelope::{Artifact, GateResults, SensorReport};
@@ -69,16 +69,17 @@ pub(super) fn write_outputs(
         .with_context(|| format!("Failed to create output file: {}", output_path.display()))?;
     file.write_all(json_str.as_bytes())?;
 
-    match args.format {
-        cli::SensorFormat::Json => {
-            print!("{}", json_str);
-        }
-        cli::SensorFormat::Md => {
-            print!("{}", comment_md);
-        }
-    }
+    let output = match args.format {
+        cli::SensorFormat::Json => &json_str,
+        cli::SensorFormat::Md => &comment_md,
+    };
+    write_report(&mut io::stdout().lock(), output)
+}
 
-    Ok(())
+fn write_report(out: &mut impl Write, report: &str) -> Result<()> {
+    crate::stdout::write_to(out, "sensor report", |out| {
+        Ok(out.write_all(report.as_bytes())?)
+    })
 }
 
 fn render_sensor_md(report: &SensorReport) -> String {
@@ -125,6 +126,39 @@ mod tests {
     };
 
     use super::*;
+
+    #[test]
+    fn report_preserves_bytes_and_reports_write_and_flush_failures() -> Result<()> {
+        // A fixed-size slice accepts the prefix, then refuses further bytes.
+        let mut prefix = [0; 2];
+        let err = write_report(&mut prefix.as_mut_slice(), "abc")
+            .err()
+            .context("expected a short write")?;
+        assert_eq!(&prefix, b"ab");
+        assert_eq!(err.to_string(), "Failed to write sensor report to stdout");
+        assert_eq!(
+            err.downcast_ref::<io::Error>().context("I/O cause")?.kind(),
+            io::ErrorKind::WriteZero
+        );
+
+        // With buffering, the same failure first appears during flush.
+        let mut sink = io::BufWriter::with_capacity(8, prefix.as_mut_slice());
+        let err = write_report(&mut sink, "abc")
+            .err()
+            .context("expected a failed flush")?;
+        assert_eq!(err.to_string(), "Failed to flush sensor report to stdout");
+        assert_eq!(
+            err.downcast_ref::<io::Error>().context("I/O cause")?.kind(),
+            io::ErrorKind::WriteZero
+        );
+
+        for report in ["{}", "## Sensor Report: tokmd\n"] {
+            let mut bytes = Vec::new();
+            write_report(&mut bytes, report)?;
+            assert_eq!(bytes, report.as_bytes());
+        }
+        Ok(())
+    }
 
     #[test]
     fn render_sensor_md_includes_findings_and_gates() {

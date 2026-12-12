@@ -60,7 +60,7 @@ pub(crate) fn write_to_destination(
             if let Some(ref out_path) = args.output {
                 write_output_file(out_path, &content, args.force)?;
             } else {
-                print!("{content}");
+                crate::stdout::bytes("context report", content)?;
             }
 
             Ok(total_bytes)
@@ -144,15 +144,28 @@ fn write_bundle_to_destination(
         eprintln!("Wrote {}", out_path.display());
         Ok(bytes)
     } else {
-        let stdout = std::io::stdout();
-        let mut counter = CountingWriter::new(stdout.lock());
+        let mut counter = CountingWriter::new(std::io::stdout().lock());
         write_bundle_output(
             &mut counter,
             selected,
             args.compress,
             args.paths.as_deref().unwrap_or_default(),
-        )?;
-        counter.flush()?;
+        )
+        .map_err(|err| {
+            // Source reads already have path context. Only bare writer errors
+            // belong to the consumer, even when both operations use I/O.
+            if err
+                .chain()
+                .next()
+                .is_some_and(|cause| cause.is::<std::io::Error>())
+            {
+                err.context(crate::stdout::writing("context bundle"))
+            } else {
+                err
+            }
+        })?;
+        crate::stdout::flush(&mut counter, "context bundle")?;
+        let bytes = counter.bytes() as usize;
         // Keep opt-in progress-event stderr machine-readable.
         if selected.is_empty()
             && select_result.budget_warning.is_none()
@@ -165,7 +178,7 @@ fn write_bundle_to_destination(
             )
             .unwrap_or_default();
         }
-        Ok(counter.bytes() as usize)
+        Ok(bytes)
     }
 }
 

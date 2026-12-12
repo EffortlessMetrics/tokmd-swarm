@@ -19,6 +19,7 @@
 //! This crate should contain minimal business logic.
 
 #![forbid(unsafe_code)]
+#![deny(clippy::print_stdout, unused_must_use)]
 
 #[cfg(feature = "analysis")]
 mod analysis_explain;
@@ -35,6 +36,7 @@ mod git_support;
 #[cfg(feature = "ui")]
 mod interactive;
 mod progress;
+mod stdout;
 mod tool_schema;
 
 use crate::cli::Cli;
@@ -48,7 +50,12 @@ pub use config::{
 };
 
 pub fn run() -> Result<()> {
-    let cli = Cli::parse();
+    // Clap's default exit path intentionally discards print failures.
+    let cli = match Cli::try_parse() {
+        Ok(cli) => cli,
+        Err(err) if err.use_stderr() => err.exit(),
+        Err(err) => return stdout::emit("help or version", |_| Ok(err.print()?)),
+    };
     let config::LoadedConfig {
         context: config_ctx,
         legacy_failure,

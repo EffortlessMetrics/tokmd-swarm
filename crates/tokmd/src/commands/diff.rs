@@ -39,25 +39,24 @@ pub(crate) fn handle(args: cli::DiffArgs, global: &cli::GlobalArgs) -> Result<()
     // Clear the stderr spinner before the report is written to stdout.
     progress.finish_and_clear();
 
-    match args.format {
+    let output = match args.format {
         cli::DiffFormat::Md => {
             let color = resolve_color_mode(args.color);
             let render_options = DiffRenderOptions {
                 compact: args.compact,
                 color,
             };
-            print!(
-                "{}",
-                render_diff_md_with_options(&from, &to, &diff_rows, &totals, render_options)
-            );
+            render_diff_md_with_options(&from, &to, &diff_rows, &totals, render_options)
         }
         cli::DiffFormat::Json => {
             let receipt = create_diff_receipt(&from, &to, diff_rows, totals);
-            println!("{}", serde_json::to_string(&receipt)?);
+            let mut json = serde_json::to_string(&receipt)?;
+            json.push('\n');
+            json
         }
-    }
+    };
 
-    Ok(())
+    crate::stdout::bytes("diff", output)
 }
 
 fn resolve_color_mode(mode: cli::ColorMode) -> DiffColorMode {
