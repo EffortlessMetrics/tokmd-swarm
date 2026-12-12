@@ -477,24 +477,6 @@ fn require_proofs_once(paths: &[&str], owner: &str, expected: &[&str]) -> Result
 }
 
 #[test]
-fn affected_review_scores_cover_both_feature_sets() -> Result<()> {
-    for path in [
-        "crates/tokmd-analysis/src/source_complexity.rs",
-        "crates/tokmd-analysis/src/source_complexity/boundary.rs",
-    ] {
-        require_proofs_once(
-            &[path],
-            "analysis_complexity",
-            &[
-                "cargo test --locked -p tokmd-analysis --no-default-features --lib source_complexity --verbose",
-                "cargo test --locked -p tokmd-analysis --all-features complexity --verbose",
-            ],
-        )?;
-    }
-    Ok(())
-}
-
-#[test]
 fn affected_core_ffi_parsers_check_standalone_feature_builds() -> Result<()> {
     let paths = [
         "crates/tokmd-core/src/ffi/parse.rs",
@@ -635,6 +617,24 @@ fn affected_version_tool_changes_run_the_shared_discovery_and_consumer_tests() -
         require_proof_once(&[path], "version_tools", command)?;
     }
     require_proof_once(&paths, "version_tools", command)
+}
+
+#[test]
+fn affected_review_scores_cover_both_feature_sets() -> Result<()> {
+    for path in [
+        "crates/tokmd-analysis/src/source_complexity.rs",
+        "crates/tokmd-analysis/src/source_complexity/boundary.rs",
+    ] {
+        require_proofs_once(
+            &[path],
+            "analysis_complexity",
+            &[
+                "cargo test --locked -p tokmd-analysis --no-default-features --lib source_complexity --verbose",
+                "cargo test --locked -p tokmd-analysis --all-features complexity --verbose",
+            ],
+        )?;
+    }
+    Ok(())
 }
 
 #[test]
