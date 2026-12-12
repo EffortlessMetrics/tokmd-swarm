@@ -958,6 +958,7 @@ proof = [
   "cargo test --locked -p tokmd-model --test from_rows_api_w78 --verbose",
   "cargo test -p tokmd-scan ignore --verbose",
   "cargo test -p tokmd-scan normalize --verbose",
+  "cargo test --locked -p tokmd-scan --test bdd --test walk_properties_traversal --verbose",
   "cargo test --locked -p tokmd-scan --test walk_w74 --verbose",
 ]
 mutation = true
@@ -995,6 +996,11 @@ paths = [
   "crates/tokmd-scan/src/walk/git/command.rs",
   "crates/tokmd-scan/tests/support/git.rs",
   "crates/tokmd-scan/src/walk/mod.rs",
+  "crates/tokmd-scan/tests/walk_bdd.rs",
+  "crates/tokmd-scan/tests/walk_bdd_extended.rs",
+  "crates/tokmd-scan/tests/walk_deep_w43.rs",
+  "crates/tokmd-scan/tests/walk_deep_w48.rs",
+  "crates/tokmd-scan/tests/walk_depth_w63.rs",
   "crates/tokmd-scan/tests/walk_git_env_boundaries.rs",
   "crates/tokmd-scan/tests/walk.rs",
   "crates/tokmd-scan/tests/walk_git_path_encoding.rs",
@@ -1003,11 +1009,12 @@ paths = [
 ]
 packages = ["tokmd-git", "tokmd-scan", "tokmd"]
 proof = [
-  "cargo test -p tokmd-git git_cmd_removes --verbose",
-  "cargo test -p tokmd-git --test integration --verbose",
-  "cargo test -p tokmd-scan git_cmd_removes --verbose",
+  "cargo test --locked -p tokmd-git --lib --verbose",
+  "cargo test --locked -p tokmd-git --test bdd --test bdd_extended --test boundary_w53 --test deep --test deep_git_w48 --test deep_w43 --test deep_w70 --test git_contract_w64 --test git_depth_w60 --test git_w74 --test integration --test properties --verbose",
+  "cargo test --locked -p tokmd-scan --lib git_cmd_removes --verbose",
+  "cargo test --locked -p tokmd-scan --test walk_bdd --test walk_bdd_extended --test walk_deep_w43 --test walk_deep_w48 --test walk_depth_w63 --verbose",
   "cargo test --locked -p tokmd-scan --test walk_git_env_boundaries --test walk --verbose",
-  "cargo test -p tokmd git_cmd_removes --verbose",
+  "cargo test --locked -p tokmd --lib git_cmd_removes --verbose",
   "cargo test --locked -p tokmd-scan --test walk_git_path_encoding --verbose",
   "cargo test --locked -p tokmd --features analysis,walk --test git_discovery_encoding --verbose",
 ]
@@ -1177,6 +1184,8 @@ paths = [
   "crates/tokmd/tests/evidence_packet_*.rs",
   "crates/tokmd/tests/packet_*.rs",
   "crates/tokmd/tests/root_option_contract_w107.rs",
+  "crates/tokmd/tests/analyze_integration.rs",
+  "crates/tokmd/tests/schema_validation.rs",
   "crates/tokmd/tests/common/mod.rs",
   "crates/tokmd/tests/deep_cli_complex_w48.rs",
   "crates/tokmd/tests/deep_run_cockpit_w52.rs",
@@ -1207,6 +1216,7 @@ proof = [
   "cargo test -p tokmd --test cli_e2e --verbose",
   "cargo test -p tokmd --test cli_parser_properties --verbose",
   "cargo test --locked -p tokmd --all-features --test deep_cli_complex_w48 --test deep_run_cockpit_w52 --test progress_events --test sensor_cli_w71 --test sensor_integration --verbose",
+  "cargo test --locked -p tokmd --all-features --test analyze_integration --test evidence_packet_integration --test schema_validation --verbose",
   "cargo test -p tokmd --test config_resolution --verbose",
   "cargo test -p tokmd --test show_config --verbose",
   "cargo test --locked -p tokmd --test diff_source_identity --verbose",
@@ -1303,6 +1313,7 @@ paths = [
   "crates/tokmd/schemas/review-map.schema.json",
   "crates/tokmd/schemas/review-packet-evidence.schema.json",
   "crates/tokmd/schemas/review-packet-manifest.schema.json",
+  "crates/tokmd/tests/common/mod.rs",
   "crates/tokmd/tests/cockpit_*.rs",
   "docs/cockpit-proof-evidence.md",
   "docs/review-packet.md",
@@ -1316,6 +1327,7 @@ proof = [
   "cargo test -p tokmd-cockpit --verbose",
   "cargo test -p tokmd-core --features cockpit --test cockpit_workflow --verbose",
   "cargo test -p tokmd-types cockpit --verbose",
+  "cargo test --locked -p tokmd --test cockpit_cli_w71 --test cockpit_cli_w75 --verbose",
   "cargo test --locked -p tokmd --test cockpit_integration --test cockpit_paths --verbose",
 ]
 mutation = true

@@ -672,8 +672,7 @@ fn git_fixture_changes_run_all_the_integration_targets() -> Result<()> {
         ],
         "git_subprocess_boundary",
         &[
-            "cargo test --locked -p tokmd-git --test bdd --test bdd_extended --test boundary_w53 --test deep --test deep_git_w48 --test deep_w43 --test deep_w70 --test git_contract_w64 --test git_depth_w60 --test git_w74 --test properties --verbose",
-            "cargo test -p tokmd-git --test integration --verbose",
+            "cargo test --locked -p tokmd-git --test bdd --test bdd_extended --test boundary_w53 --test deep --test deep_git_w48 --test deep_w43 --test deep_w70 --test git_contract_w64 --test git_depth_w60 --test git_w74 --test integration --test properties --verbose",
         ],
     )?;
     require_proofs_once(
