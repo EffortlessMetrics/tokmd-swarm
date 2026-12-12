@@ -110,11 +110,34 @@ fn comparison(previous: &Version, version: &Version) -> String {
     format!("[{version}]: {COMPARE}/v{previous}...v{version}")
 }
 
-fn is_reference(line: &str, key: &str) -> bool {
+fn is_release_heading(line: &str) -> bool {
     line.trim_start()
-        .strip_prefix('[')
-        .and_then(|rest| rest.split_once("]:"))
-        .is_some_and(|(label, _)| label.trim().eq_ignore_ascii_case(key))
+        .strip_prefix("##")
+        .is_some_and(|rest| rest.is_empty() || rest.starts_with([' ', '\t']))
+}
+
+// A definition in a new version appears before the historical links. Catch
+// duplicate labels across the entire document before comparing destinations.
+fn references(text: &str) -> Result<BTreeMap<String, &str>> {
+    let mut links = BTreeMap::new();
+    for line in text.lines() {
+        if let Some((label, _)) = line
+            .trim_start()
+            .strip_prefix('[')
+            .and_then(|rest| rest.split_once("]:"))
+        {
+            let normalized = label
+                .split_whitespace()
+                .collect::<Vec<_>>()
+                .join(" ")
+                .to_lowercase();
+            ensure!(
+                links.insert(normalized, line).is_none(),
+                "duplicate changelog reference [{label}]"
+            );
+        }
+    }
+    Ok(links)
 }
 
 fn check_batch(notes: &str, version: &Version) -> Result<()> {
@@ -122,10 +145,7 @@ fn check_batch(notes: &str, version: &Version) -> Result<()> {
         notes.starts_with(&format!("## [{version}] - "))
             && notes
                 .lines()
-                .filter(|line| line
-                    .trim_start()
-                    .strip_prefix("##")
-                    .is_some_and(|rest| rest.is_empty() || rest.starts_with([' ', '\t'])))
+                .filter(|line| is_release_heading(line))
                 .count()
                 == 1
             && notes
@@ -228,7 +248,7 @@ fn prepare(root: &Path, dest: &Path, batch: Option<&str>) -> Result<(String, Ver
     ensure!(
         header
             .lines()
-            .filter(|line| line.starts_with("## ["))
+            .filter(|line| is_release_heading(line))
             .eq(["## [Unreleased]"]),
         "missing or duplicate Unreleased section"
     );
@@ -239,12 +259,10 @@ fn prepare(root: &Path, dest: &Path, batch: Option<&str>) -> Result<(String, Ver
         expected.push_str(text);
     }
     check_headings(&expected)?;
+    let links = references(&expected)?;
     let link = format!("[Unreleased]: {COMPARE}/v{latest}...main");
     ensure!(
-        expected
-            .lines()
-            .filter(|line| is_reference(line, "Unreleased"))
-            .eq([link.as_str()]),
+        links.get("unreleased").copied() == Some(link.as_str()),
         "stale Unreleased comparison link"
     );
     ensure!(
@@ -255,10 +273,7 @@ fn prepare(root: &Path, dest: &Path, batch: Option<&str>) -> Result<(String, Ver
         let key = version.to_string();
         let target = comparison(previous, version);
         ensure!(
-            expected
-                .lines()
-                .filter(|line| is_reference(line, &key))
-                .eq([target.as_str()]),
+            links.get(&key).copied() == Some(target.as_str()),
             "missing, duplicate or stale comparison link for {version}"
         );
     }
@@ -543,6 +558,42 @@ mod tests {
     }
 
     #[test]
+    fn header_cannot_hide_a_second_release_heading() -> Result<()> {
+        for heading in [
+            "  ## [Unreleased]",
+            "##\t[1.15.0] - 2026-08-04",
+            "##   [Unreleased]",
+        ] {
+            let source = sample()?;
+            let root = source.path();
+            let header = root.join(".changes/header.tpl.md");
+            let contents = format!("{}\n{heading}\n", read(&header)?);
+            fs::write(header, &contents)?;
+            let history = read(&root.join(".changes/1.15.0.md"))?;
+            fs::write(root.join("CHANGELOG.md"), format!("{contents}\n{history}"))?;
+            ensure!(preview(root, None).is_err(), "accepted header {heading:?}");
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn batches_cannot_shadow_historical_references() -> Result<()> {
+        let notes = format!(
+            "## [1.16.0] - 2026-08-05\n\n- Example\n\n[1.16.0]: {COMPARE}/v1.15.0...v1.16.0\n"
+        );
+        for label in ["[1.15.0]", "  [1.12.0]", "[ 1.15.0 ]", "[UNRELEASED]"] {
+            let source = sample()?;
+            let root = source.path();
+            install(root, "1.16.0", &notes)?;
+            preview(root, None)?;
+            let shadowed = format!("{notes}{label}: {COMPARE}/v1.13.0...v1.15.0\n");
+            install(root, "1.16.0", &shadowed)?;
+            ensure!(preview(root, None).is_err(), "accepted duplicate {label}");
+        }
+        Ok(())
+    }
+
+    #[test]
     fn consumed_bodies_need_distinct_bullets_regardless_of_order() -> Result<()> {
         let notes = "## [1.15.1] - 2026-08-05\n- Summary\nMore details\n- Summary\n";
         let short = ("a", "\n- Summary\n".to_string());
@@ -550,7 +601,7 @@ mod tests {
         check_bullets(notes, vec![short.clone(), long.clone()])?;
         ensure!(check_bullets(notes, vec![long, short.clone(), short.clone()]).is_err());
         ensure!(check_bullets("\n- Summary\n", vec![short.clone(), short]).is_err());
-        ensure!(is_reference("  [unreleased]: old", "Unreleased"));
+        ensure!(references("  [Unreleased]: old")?.contains_key("unreleased"));
         Ok(())
     }
 

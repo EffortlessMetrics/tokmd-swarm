@@ -106,8 +106,10 @@ cargo --locked xtask changelog-check --batch 1.15.1 > "$preview" && cat "$previe
 Both commands run the pinned renderer in a disposable copy. An interrupted
 preview leaves every input in the checkout intact. A batch requires a newer
 stable version and at least one valid fragment. Empty batches, duplicate
-headings and implicit version selection fail. Inspect the rendered text,
-especially the placement of user-visible fixes and compatibility notes.
+headings, repeated link definitions and implicit version selection fail.
+Check any notes already under Unreleased in the header against the preview.
+Carry each one into the new release or leave it in Unreleased. Changie only
+batches the fragment files.
 
 Keep the preview outside `.changes/` until the command succeeds. The output
 includes the comparison link to the previous version. After review, install
