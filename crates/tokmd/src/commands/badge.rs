@@ -120,7 +120,7 @@ pub(crate) fn handle(args: cli::BadgeArgs, global: &cli::GlobalArgs) -> Result<(
         std::fs::write(&output, svg)
             .with_context(|| format!("Failed to write badge to {}", output.display()))?;
     } else {
-        print!("{}", svg);
+        crate::stdout::bytes("badge SVG", svg)?;
     }
 
     Ok(())
