@@ -588,6 +588,31 @@ fn test_get_added_lines_no_changes() {
     );
 }
 
+/// The user's XDG ignore file must not hide a new file in the test repository.
+#[test]
+fn fixture_stages_text_despite_user_ignore_rules() -> anyhow::Result<()> {
+    let config = tempfile::tempdir()?;
+    std::fs::create_dir(config.path().join("git"))?;
+    std::fs::write(config.path().join("git/ignore"), "*.txt\n")?;
+
+    // Set the environment only in the child. The selected test commits brand_new.txt
+    // and checks the exact line numbers returned by the real diff.
+    let case = "test_get_added_lines_new_file_all_lines";
+    let output = Command::new(std::env::current_exe()?)
+        .args(["--exact", case, "--color", "never"])
+        .env("XDG_CONFIG_HOME", config.path())
+        .env("GIT_CONFIG_GLOBAL", config.path().join("empty"))
+        .env("GIT_CONFIG_NOSYSTEM", "1")
+        .output()?;
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    anyhow::ensure!(
+        output.status.success() && stdout.contains(case) && stdout.contains("1 passed"),
+        "fixture diff under user ignore rules failed: {stdout}{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    Ok(())
+}
+
 /// Brand-new file reports all lines as added.
 #[test]
 fn test_get_added_lines_new_file_all_lines() {
