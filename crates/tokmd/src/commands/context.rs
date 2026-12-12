@@ -3,7 +3,7 @@ use std::path::PathBuf;
 use crate::cli;
 use anyhow::Result;
 use tokmd_model as model;
-use tokmd_scan::__cli::{output_exclusion, scan_excluding_outputs};
+use tokmd_scan::__cli as scan;
 use tokmd_scan::add_exclude_pattern;
 use tokmd_types::ContextExcludedPath;
 
@@ -59,7 +59,7 @@ fn handle_with_selection(
         outputs.push(path.as_path());
         // Receipt labels are relative to the root. Only exact filesystem
         // destinations should be excluded, never every matching basename.
-        let (display, pattern) = output_exclusion(&root, path)?;
+        let (display, pattern) = scan::output_exclusion(&root, path)?;
         if !pattern.is_empty() && !excluded_paths.iter().any(|p| p.path == display) {
             add_exclude_pattern(&mut excluded_patterns, pattern);
             excluded_paths.push(ContextExcludedPath {
@@ -69,7 +69,7 @@ fn handle_with_selection(
         }
     }
     let scan_opts = tokmd_settings::ScanOptions::from(global);
-    let languages = scan_excluding_outputs(&paths, &scan_opts, &outputs)?;
+    let languages = scan::scan_excluding_outputs(&paths, &scan_opts, &outputs)?;
     let module_roots = args.module_roots.clone().unwrap_or_default();
     let module_depth = args.module_depth.unwrap_or(2);
 
