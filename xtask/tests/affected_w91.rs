@@ -471,6 +471,19 @@ fn require_proof_once(paths: &[&str], owner: &str, command: &str) -> Result<()> 
 }
 
 #[test]
+fn affected_cli_recovery_and_determinism_select_their_analysis_tests() -> Result<()> {
+    let paths = [
+        "crates/tokmd/tests/determinism_regression.rs",
+        "crates/tokmd/tests/json_parse_recovery_w904.rs",
+    ];
+    let command = "cargo test --locked -p tokmd --features analysis --test determinism_regression --test json_parse_recovery_w904 --verbose";
+    for path in paths {
+        require_proof_once(&[path], "tokmd_cli", command)?;
+    }
+    require_proof_once(&paths, "tokmd_cli", command)
+}
+
+#[test]
 fn affected_packet_sources_and_dispatch_select_the_verifier_and_producer() -> Result<()> {
     let paths = [
         "xtask/Cargo.toml",
@@ -493,19 +506,6 @@ fn affected_packet_sources_and_dispatch_select_the_verifier_and_producer() -> Re
         scope,
         "cargo test --locked -p tokmd-cockpit --test bdd --verbose",
     )
-}
-
-#[test]
-fn affected_cli_recovery_and_determinism_select_their_analysis_tests() -> Result<()> {
-    let paths = [
-        "crates/tokmd/tests/determinism_regression.rs",
-        "crates/tokmd/tests/json_parse_recovery_w904.rs",
-    ];
-    let command = "cargo test --locked -p tokmd --features analysis --test determinism_regression --test json_parse_recovery_w904 --verbose";
-    for path in paths {
-        require_proof_once(&[path], "tokmd_cli", command)?;
-    }
-    require_proof_once(&paths, "tokmd_cli", command)
 }
 
 // A scope match alone can still select zero of the tests in a changed
