@@ -140,10 +140,10 @@ fn uppercase_name(text: &str) -> String {
 
 #[cfg(any(test, target_os = "macos"))]
 fn macos_name(text: &str) -> String {
-    let key = uppercase_name(text);
-    icu_normalizer::ComposingNormalizerBorrowed::new_nfc()
-        .normalize(&key)
-        .into_owned()
+    // Normalize first so both spellings use the same case mapping even
+    // when one composed scalar would uppercase into two characters.
+    let nfd = icu_normalizer::DecomposingNormalizerBorrowed::new_nfd();
+    uppercase_name(&nfd.normalize(text))
 }
 
 // Appending the log creates only its file. The bundle writer runs first and

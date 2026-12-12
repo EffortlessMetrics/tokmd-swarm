@@ -233,6 +233,44 @@ fn handle_with_selection(
 mod required_read_tests {
     use super::*;
 
+    #[cfg(unix)]
+    #[test]
+    fn context_pack_late_log_alias_cannot_modify_the_published_manifest() -> Result<()> {
+        use clap::Parser;
+        use std::fs;
+
+        let root = tempfile::tempdir()?;
+        let input = root.path().join("source.rs");
+        let bundle = root.path().join("out");
+        let manifest = bundle.join("manifest.json");
+        let log = root.path().join("usage.log");
+        fs::write(&input, "fn main() {}\n")?;
+        let cli = cli::Cli::try_parse_from(["tokmd", "--no-progress", "context", "--no-git"])?;
+        let Some(cli::Commands::Context(mut args)) = cli.command else {
+            anyhow::bail!("wrong fixture command");
+        };
+        args.paths = Some(vec![input]);
+        args.bundle_dir = Some(bundle);
+        args.log = Some(log.clone());
+        let result = handle_with_selection(args, &cli.global, |_| {
+            std::os::unix::fs::symlink(&manifest, &log)?;
+            Ok(())
+        });
+        // An appended log record would leave a second JSON value.
+        let document: serde_json::Value = serde_json::from_slice(&fs::read(&manifest)?)?;
+        anyhow::ensure!(document.get("artifacts").is_some());
+        let Err(error) = result else {
+            anyhow::bail!("accepted a log alias");
+        };
+        anyhow::ensure!(
+            error
+                .downcast_ref::<tokmd_scan::exclude::DestinationError>()
+                .is_some()
+        );
+        anyhow::ensure!(crate::exit_code(&error) == 1);
+        Ok(())
+    }
+
     #[test]
     fn context_pack_command_required_reads_and_completion() -> Result<()> {
         crate::context_pack::required_reads::command_matrix("context", |cli, mutate| {
