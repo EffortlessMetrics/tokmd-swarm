@@ -401,6 +401,51 @@ mod unix {
     directory_failure!(mixed_export_jsonl, "export", "jsonl", true);
 
     #[test]
+    fn incomplete_scan_keeps_the_previous_bundle_until_an_explicit_exclusion() -> Result<()> {
+        use std::collections::BTreeMap;
+
+        for (command, payload) in [("context", "bundle.txt"), ("handoff", "code.txt")] {
+            let fixture = Fixture::new()?;
+            fixture.write("good.rs", "fn before() {}\n")?;
+            fixture.write("blocked/omitted.rs", "fn omitted() {}\n")?;
+            let dir = fixture.dir.path().join("bundle");
+            let refresh = |extra: &[&str]| {
+                fixture
+                    .command()
+                    .args(extra)
+                    .args([command, ".", "--no-git", "--force", "--output-dir"])
+                    .arg(&dir)
+                    .output()
+            };
+            let snapshot = || -> Result<BTreeMap<_, _>> {
+                fs::read_dir(&dir)?
+                    .map(|entry| {
+                        let entry = entry?;
+                        Ok((entry.file_name(), fs::read(entry.path())?))
+                    })
+                    .collect()
+            };
+            let initial = refresh(&[])?;
+            ensure!(initial.status.success(), "{command}: {initial:?}");
+            ensure!(dir.join("manifest.json").is_file());
+            let old = fs::read_to_string(dir.join(payload))?;
+            ensure!(old.contains("before") && old.contains("omitted"));
+            let previous = snapshot()?;
+
+            fixture.write("good.rs", "fn after() {}\n")?;
+            let _guard = UnreadableDirectory::new(&fixture.root.join("blocked"))?;
+            assert_directory_error(&refresh(&[])?, "blocked")?;
+            ensure!(snapshot()? == previous, "{command} changed a prior bundle");
+
+            let retry = refresh(&["--exclude", "blocked/**"])?;
+            ensure!(retry.status.success(), "{command}: {retry:?}");
+            let updated = fs::read_to_string(dir.join(payload))?;
+            ensure!(updated.contains("after") && !updated.contains("omitted"));
+        }
+        Ok(())
+    }
+
+    #[test]
     fn explicit_exclusion_allows_unreadable_directory_in_all_machine_modes() -> Result<()> {
         let fixture = Fixture::new()?;
         fixture.write("good.rs", "fn good() {}\n")?;

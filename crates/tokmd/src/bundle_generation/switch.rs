@@ -1,0 +1,179 @@
+//! Withdraw the previous manifest first and advertise the new one last.
+use super::{DestinationError, Generation, StagedWriter, boundary};
+use anyhow::{Result, bail, ensure};
+use std::fs::{self, File};
+use std::io::{self, Write};
+use std::path::{Path, PathBuf};
+
+/// Each successful filesystem change is recorded before the next fallible step.
+struct Switch<'a> {
+    dest: &'a Path,
+    stage: &'a Path,
+    saved: Vec<&'a str>,
+    installed: Vec<&'a str>,
+    rewritten: Vec<&'a str>,
+}
+
+pub(super) fn replace(mut generation: Generation, names: &[&str]) -> Result<()> {
+    let mut switch = Switch {
+        dest: &generation.dest,
+        stage: &generation.stage,
+        saved: Vec::with_capacity(names.len()),
+        installed: Vec::with_capacity(names.len()),
+        rewritten: Vec::with_capacity(names.len()),
+    };
+
+    // On an interrupted switch or a failed recovery, leave the reservation and backups intact.
+    generation.keep = true;
+    let result = switch.apply(names);
+    if let Err(error) = &result
+        && let Err(rollback) = switch.rollback()
+    {
+        bail!(DestinationError(format!(
+            "{error:#}; rollback failed: {rollback}; recover files from {}",
+            generation.stage.display()
+        )));
+    }
+    generation.keep = false;
+    result
+}
+
+impl<'a> Switch<'a> {
+    fn original(&self, name: &str) -> PathBuf {
+        self.stage.join(format!("original-{name}"))
+    }
+
+    fn backup(&self, name: &str) -> PathBuf {
+        self.stage.join(format!("previous-{name}"))
+    }
+
+    fn apply(&mut self, names: &[&'a str]) -> Result<()> {
+        for &name in names.iter().rev() {
+            self.withdraw(name)?;
+        }
+        for &name in names {
+            self.install(name)?;
+        }
+        Ok(())
+    }
+
+    fn withdraw(&mut self, name: &'a str) -> Result<()> {
+        let path = self.dest.join(name);
+        let meta = match fs::symlink_metadata(&path) {
+            Ok(meta) => meta,
+            Err(err) if err.kind() == io::ErrorKind::NotFound => return Ok(()),
+            Err(err) => return Err(err.into()),
+        };
+        ensure!(
+            meta.is_file(),
+            DestinationError(format!("Refusing to replace non-file {}", path.display()))
+        );
+        ensure!(
+            !meta.permissions().readonly(),
+            DestinationError(format!("Read-only bundle artifact {}", path.display()))
+        );
+        // Keep the existing file object, its ownership and access controls.
+        // A private copy supplies the bytes if the installation fails.
+        let backup = self.backup(name);
+        {
+            let mut old = File::options().read(true).write(true).open(&path)?;
+            ensure_single_link(&old)?;
+            let mut copy = StagedWriter::create(&backup)?;
+            io::copy(&mut old, &mut copy)?;
+            copy.flush()?;
+        }
+        verify_copy(&path, &backup)?;
+        fs::rename(&path, self.original(name))?;
+        self.saved.push(name);
+        boundary("withdraw", &path)?;
+        Ok(())
+    }
+
+    fn install(&mut self, name: &'a str) -> Result<()> {
+        let staged = self.stage.join(name);
+        let source = if self.saved.contains(&name) {
+            let path = self.original(name);
+            // The first write can fail after truncation, so record it up front.
+            self.rewritten.push(name);
+            overwrite_existing(&staged, &path)?;
+            path
+        } else {
+            staged
+        };
+        let dest = self.dest.join(name);
+        fs::rename(source, &dest)?;
+        self.installed.push(name);
+        boundary("install", &dest)?;
+        Ok(())
+    }
+
+    fn rollback(&self) -> io::Result<()> {
+        for &name in self.installed.iter().rev() {
+            if self.saved.contains(&name) {
+                fs::rename(self.dest.join(name), self.original(name))?;
+            } else {
+                fs::remove_file(self.dest.join(name))?;
+            }
+        }
+        // Stop at the first recovery failure. Never restore a manifest over mixed payloads.
+        for &name in self.saved.iter().rev() {
+            if self.rewritten.contains(&name) {
+                overwrite_existing(&self.backup(name), &self.original(name))?;
+            }
+            fs::rename(self.original(name), self.dest.join(name))?;
+        }
+        Ok(())
+    }
+}
+
+fn overwrite_existing(source: &Path, dest: &Path) -> io::Result<()> {
+    let mut input = File::open(source)?;
+    let mut output = StagedWriter {
+        file: File::options().write(true).truncate(true).open(dest)?,
+        path: dest,
+    };
+    io::copy(&mut input, &mut output)?;
+    output.flush()?;
+    drop(output);
+    verify_copy(source, dest)
+}
+
+fn verify_copy(source: &Path, dest: &Path) -> io::Result<()> {
+    fn digest(path: &Path) -> io::Result<blake3::Hash> {
+        let hash = blake3::Hasher::new()
+            .update_reader(File::open(path)?)?
+            .finalize();
+        boundary("copy hash", path)?;
+        Ok(hash)
+    }
+    if digest(source)? != digest(dest)? {
+        return Err(io::Error::other(format!(
+            "Bundle copy mismatch at {}",
+            dest.display()
+        )));
+    }
+    Ok(())
+}
+
+fn ensure_single_link(file: &File) -> Result<()> {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::MetadataExt;
+        let metadata = file.metadata()?;
+        ensure!(
+            metadata.nlink() == 1 && metadata.mode() & 0o7000 == 0,
+            "Refusing to rewrite a multiply-linked or special-mode artifact"
+        );
+    }
+    #[cfg(windows)]
+    ensure!(
+        winapi_util::file::information(file)?.number_of_links() == 1,
+        "Refusing to rewrite a multiply-linked artifact"
+    );
+    #[cfg(not(any(unix, windows)))]
+    {
+        let _ = file;
+        bail!("Cannot verify output file links on this platform");
+    }
+    Ok(())
+}
