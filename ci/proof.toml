@@ -1510,8 +1510,10 @@ paths = [
   ".github/workflows/test-action.yml",
   "action.yml",
   "docs/github-action.md",
+  "scripts/ci_action_input_injection_test.py",
 ]
 proof = [
+  "python3 -m unittest scripts/ci_action_input_injection_test.py",
   "cargo xtask docs --check",
   "cargo test -p tokmd --test docs --verbose",
 ]
