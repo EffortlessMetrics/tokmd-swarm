@@ -575,6 +575,64 @@ fn affected_version_tool_changes_run_the_shared_discovery_and_consumer_tests() -
 }
 
 #[test]
+fn file_policy_walk_covers_release_inputs_and_only_skips_direct_bytecode() -> Result<()> {
+    let fixture = tempfile::tempdir()?;
+    let repo = fixture.path();
+    let allowlist = workspace_root()?.join("policy/non-rust-allowlist.toml");
+    let check = || {
+        fixture_command(env!("CARGO_BIN_EXE_xtask"))
+            .args(["check-file-policy", "--strict", "--allowlist"])
+            .arg(&allowlist)
+            .current_dir(repo)
+            .output()
+    };
+    fs::write(repo.join("Cargo.toml"), "[workspace]\nresolver = \"3\"\n")?;
+    fs::write(repo.join("Cargo.lock"), "version = 4\n")?;
+    fs::create_dir_all(repo.join("fixtures/proof-policy"))?;
+    fs::create_dir_all(repo.join("scripts/__pycache__/nested"))?;
+    for path in [
+        "Dockerfile.release",
+        "fixtures/proof-policy/agent-guidance-before.toml",
+        "scripts/ci_budget.py",
+        "scripts/ci_budget_test.py",
+        "scripts/ci_qualification.py",
+        "scripts/ci_qualification_test.py",
+        "scripts/ci_qualification_review_test.py",
+        "scripts/ci_workflow_admission_test.py",
+        "scripts/__pycache__/ci_budget.cpython-312.pyc",
+    ] {
+        fs::write(repo.join(path), "")?;
+    }
+    let clean = check()?;
+    ensure!(clean.status.success(), "unexpected finding: {clean:?}");
+    // Eight policy entries plus the workspace manifest and lockfile.
+    ensure!(
+        String::from_utf8_lossy(&clean.stdout).contains("10 non-Rust files covered"),
+        "unexpected coverage: {clean:?}"
+    );
+
+    let unexpected = [
+        "scripts/__pycache__/source.py",
+        "scripts/__pycache__/nested/data.pyc",
+        "scripts/other.pyc",
+    ];
+    for path in unexpected {
+        fs::write(repo.join(path), "")?;
+    }
+    let drift = check()?;
+    ensure!(!drift.status.success(), "missed drift: {drift:?}");
+    let stdout = String::from_utf8(drift.stdout)?;
+    ensure!(stdout.contains("file-policy findings (3):"), "{stdout}");
+    for path in unexpected {
+        ensure!(
+            stdout.contains(&format!("file {path} does not match")),
+            "{stdout}"
+        );
+    }
+    Ok(())
+}
+
+#[test]
 fn file_policy_changes_select_the_walk_and_its_invariant() -> Result<()> {
     let policy = workspace_root()?.join("ci/proof.toml");
     let checker = "xtask/src/tasks/file_policy.rs";
