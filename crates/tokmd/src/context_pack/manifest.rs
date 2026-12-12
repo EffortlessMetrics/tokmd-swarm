@@ -53,12 +53,6 @@ pub(crate) fn write_bundle_directory(
             .with_context(|| format!("Failed to create bundle directory: {}", dir.display()))?;
     }
 
-    let bundle_path = dir.join("bundle.txt");
-    #[cfg(unix)]
-    if force {
-        super::output::check_output_links(&bundle_path, selected, args)?;
-    }
-
     // Once payload replacement begins, a previous successful index/receipt
     // must not remain authoritative if a selected input fails to read.
     remove_completion_marker(&dir.join("manifest.json"))?;
@@ -98,6 +92,7 @@ pub(crate) fn write_bundle_directory(
         bundle_audit: None,
     };
     // Write bundle.txt (concatenated content) - stream directly to file.
+    let bundle_path = dir.join("bundle.txt");
     let bundle_file = File::create(&bundle_path)
         .with_context(|| format!("Failed to create bundle file: {}", bundle_path.display()))?;
     let mut counter = CountingWriter::new(bundle_file);

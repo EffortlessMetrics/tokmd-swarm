@@ -225,11 +225,16 @@ fn budget_guidance_does_not_count_as_saved_bundle_or_log_bytes() -> Result<()> {
 // regression tightly bounded, including the first run with an empty budget.
 #[cfg(target_os = "linux")]
 fn bounded_bundle(root: &Path) -> Command {
-    let mut cmd = Command::new("prlimit");
+    let mut cmd = Command::new("bash");
     cmd.current_dir(root)
         .timeout(Duration::from_secs(5))
         .env("RAYON_NUM_THREADS", "2")
-        .args(["--cpu=2", "--as=1073741824", "--fsize=32768", "--"])
+        .env_remove("POSIXLY_CORRECT")
+        .args([
+            "-c",
+            r#"ulimit -t 2 && ulimit -v 1048576 && ulimit -f 32 && exec "$@""#,
+            "bounded-context",
+        ])
         .arg(env!("CARGO_BIN_EXE_tokmd"))
         .args(["context", "--mode", "bundle", "--force"]);
     cmd
@@ -285,7 +290,7 @@ fn linked_output_does_not_truncate_the_selected_source() -> Result<()> {
         .assert()
         .code(1)
         .stdout("")
-        .stderr(predicate::str::contains("hard link to selected source"));
+        .stderr(predicate::str::contains("aliases selected source"));
     assert_eq!(fs::read_to_string(&input)?, content);
     Ok(())
 }
@@ -330,6 +335,56 @@ fn context_only_excludes_exact_destinations_across_root_spellings() -> Result<()
                 assert!(paths.iter().any(|path| path.ends_with(name)), "{paths:?}");
             }
         }
+    }
+    Ok(())
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn reject_aliased_destinations_before_opening_any_output() -> Result<()> {
+    let dir = tempdir()?;
+    let root = dir.path();
+    let content = source(true);
+    let source_path = root.join("sample.rs");
+    fs::write(&source_path, &content)?;
+    fs::create_dir(root.join("packet"))?;
+    std::os::unix::fs::symlink(&source_path, root.join("packet/bundle.txt"))?;
+    fs::hard_link(&source_path, root.join("log.txt"))?;
+    for args in [
+        &["--output-dir", "packet"][..],
+        &["--output", "out.txt", "--log", "log.txt"],
+        &["--output", "out.txt", "--log", "./out.txt"],
+    ] {
+        bounded_bundle(root).args(args).assert().code(1).stdout("");
+        assert!(!root.join("out.txt").exists());
+        assert_eq!(fs::read_to_string(&source_path)?, content);
+    }
+    fs::create_dir(root.join("sub"))?;
+    fs::write(root.join(r"sub\bundle.txt"), "literal backslash\n")?;
+    bounded_bundle(root)
+        .args(["--output", "sub/bundle.txt"])
+        .assert()
+        .code(1)
+        .stdout("");
+    assert!(!root.join("sub/bundle.txt").exists());
+    Ok(())
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn bundle_parent_of_scan_root_preserves_inputs() -> Result<()> {
+    let dir = tempdir()?;
+    let root = dir.path().join("source");
+    fs::create_dir(&root)?;
+    fs::write(root.join("sample.rs"), source(true))?;
+    for _ in 0..2 {
+        bounded_bundle(&root)
+            .arg("--output-dir")
+            .arg(dir.path())
+            .assert()
+            .success();
+        let text = fs::read_to_string(dir.path().join("bundle.txt"))?;
+        assert_eq!(text, format!("// === sample.rs ===\n{}\n", source(true)));
     }
     Ok(())
 }

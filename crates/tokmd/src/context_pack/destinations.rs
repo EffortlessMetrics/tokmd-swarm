@@ -1,0 +1,96 @@
+//! Check the paths the renderer will actually open before creating any output.
+
+use std::path::{Path, PathBuf};
+
+use anyhow::{Context, Result, ensure};
+use tokmd_types::ContextFileRow;
+
+use super::render::bundle_source_path;
+use crate::cli::CliContextArgs;
+
+#[cfg(unix)]
+type FileId = (u64, u64);
+#[cfg(not(unix))]
+type FileId = PathBuf;
+
+fn file_id(path: &Path) -> std::io::Result<FileId> {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::MetadataExt;
+        let meta = path.metadata()?;
+        Ok((meta.dev(), meta.ino()))
+    }
+    #[cfg(not(unix))]
+    path.canonicalize()
+}
+
+// Resolve existing parent aliases even when the bundle directory is new.
+fn destination_path(path: &Path) -> Result<PathBuf> {
+    let absolute = std::path::absolute(path)?;
+    for ancestor in absolute.ancestors() {
+        match ancestor.canonicalize() {
+            Ok(parent) => return Ok(parent.join(absolute.strip_prefix(ancestor)?)),
+            Err(err) if err.kind() == std::io::ErrorKind::NotFound && !ancestor.is_symlink() => {}
+            Err(err) => {
+                return Err(err)
+                    .with_context(|| format!("Failed to resolve output path: {}", path.display()));
+            }
+        }
+    }
+    Ok(absolute)
+}
+
+pub(crate) fn bundle_artifacts(dir: &Path) -> [PathBuf; 3] {
+    ["bundle.txt", "receipt.json", "manifest.json"].map(|name| dir.join(name))
+}
+
+pub(crate) fn check(args: &CliContextArgs, selected: &[ContextFileRow]) -> Result<()> {
+    let mut destinations: Vec<(PathBuf, PathBuf, Option<FileId>)> = Vec::new();
+    let artifacts = args.bundle_dir.iter().flat_map(|dir| bundle_artifacts(dir));
+    for path in args
+        .output
+        .iter()
+        .chain(&args.log)
+        .cloned()
+        .chain(artifacts)
+    {
+        let id = match file_id(&path) {
+            Ok(id) => Some(id),
+            Err(err) if err.kind() == std::io::ErrorKind::NotFound => None,
+            Err(err) => {
+                return Err(err)
+                    .with_context(|| format!("Failed to inspect output path: {}", path.display()));
+            }
+        };
+        let physical = destination_path(&path)?;
+        for (other, resolved, identity) in &destinations {
+            ensure!(
+                physical != *resolved && (id.is_none() || id != *identity),
+                "Output destinations {} and {} refer to the same file. Choose distinct paths",
+                path.display(),
+                other.display()
+            );
+        }
+        destinations.push((path, physical, id));
+    }
+    if destinations.is_empty() {
+        return Ok(());
+    }
+
+    // A modeled path can alias an output even when the walk excluded the
+    // exact output name. Check only the selected set, never the full inventory.
+    for row in selected {
+        let path = bundle_source_path(&row.path, args.paths.as_deref().unwrap_or_default());
+        let id =
+            file_id(&path).with_context(|| format!("Failed to open file: {}", path.display()))?;
+        for (output, _, target) in &destinations {
+            ensure!(
+                target.as_ref() != Some(&id),
+                "Output {} aliases selected source {}. Choose a different destination",
+                output.display(),
+                path.display()
+            );
+        }
+    }
+    Ok(())
+}

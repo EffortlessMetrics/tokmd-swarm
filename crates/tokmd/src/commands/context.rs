@@ -36,6 +36,18 @@ fn handle_with_selection(
     progress.set_message("Scanning codebase...");
     let mut excluded_patterns = global.excluded.clone();
     let mut excluded_paths: Vec<ContextExcludedPath> = Vec::new();
+    // If the destination contains the scan root, excluding that whole
+    // directory would discard the user's input. Exclude just our files.
+    let overlapping = args.bundle_dir.as_deref().filter(|dir| {
+        dir.canonicalize().is_ok_and(|out| {
+            paths
+                .iter()
+                .any(|root| root.canonicalize().is_ok_and(|p| p.starts_with(&out)))
+        })
+    });
+    let artifacts = overlapping
+        .map(context_pack::bundle_artifacts)
+        .unwrap_or_default();
     let mut outputs = Vec::new();
     for (destination, reason) in [
         (args.output.as_deref(), "out_file"),
@@ -43,7 +55,11 @@ fn handle_with_selection(
         (args.log.as_deref(), "log_file"),
     ] {
         let Some(path) = destination else { continue };
-        outputs.push(path);
+        if Some(path) == overlapping && reason == "bundle_dir" {
+            outputs.extend(artifacts.iter().map(PathBuf::as_path));
+        } else {
+            outputs.push(path);
+        }
         // Receipt labels are relative to the root. Only exact filesystem
         // destinations should be excluded, never every matching basename.
         let (display, pattern) = output_exclusion(&root, path)?;
@@ -131,7 +147,8 @@ fn handle_with_selection(
     }
 
     let selected = &select_result.selected;
-    after_selection(&select_result.selected)?;
+    context_pack::check_destinations(&args, selected)?;
+    after_selection(selected)?;
 
     let used_tokens: usize = selected
         .iter()
