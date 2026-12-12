@@ -65,6 +65,12 @@ pub(crate) fn subtree_directory_pattern(pattern: &str) -> Option<String> {
     while let Some(parent) = directory.strip_suffix("/**") {
         directory = parent;
     }
+    // Gitignore removes a trailing slash and its escape, then implicitly
+    // prepends **/ to bare names. Derive the companion only if it stays
+    // anchored or matches every directory. Relative names have a **/ variant.
+    if directory.ends_with('\\') || (directory != "**" && !directory.contains('/')) {
+        return None;
+    }
     Some(format!("{directory}/"))
 }
 
@@ -127,20 +133,26 @@ mod tests {
     fn ignore_patterns_keep_absolute_patterns_as_given() {
         let dir = tempfile::tempdir().unwrap();
         let root = ValidatedRoot::new(dir.path()).unwrap();
-        let absolute = dir.path().join("target/**").to_string_lossy().to_string();
+        let absolute = normalize_slashes(&dir.path().join("target/**").to_string_lossy());
         let patterns = ignored_patterns(&scan_options(&[&absolute]), &[root]);
 
-        let directory = dir.path().join("target/").to_string_lossy().to_string();
+        let directory = normalize_slashes(&dir.path().join("target/").to_string_lossy());
         assert_eq!(patterns, vec![directory, absolute]);
+
+        let raw = r"C:\root\target/**";
+        assert_eq!(ignored_patterns(&scan_options(&[raw]), &[]), [raw]);
     }
 
     #[test]
     fn subtree_companions_preserve_glob_escapes() {
         assert_eq!(subtree_directory_pattern(r"/tmp/blocked\**"), None);
+        assert_eq!(subtree_directory_pattern(r"**/blocked\/**"), None);
+        assert_eq!(subtree_directory_pattern(r"blo\cked/**"), None);
+        assert_eq!(subtree_directory_pattern("blocked/**"), None);
         assert_eq!(subtree_directory_pattern("blocked/**\\ "), None);
         assert_eq!(
-            subtree_directory_pattern("blocked/**/* \t"),
-            Some("blocked/".to_string())
+            subtree_directory_pattern("**/blocked/**/* \t"),
+            Some("**/blocked/".to_string())
         );
         assert_eq!(subtree_directory_pattern("*"), Some("**/".to_string()));
     }

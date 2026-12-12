@@ -207,6 +207,35 @@ fn subtree_directory_companion_does_not_exclude_same_named_regular_file() -> Res
 }
 
 #[test]
+fn escaped_exclusions_do_not_gain_a_basename_match() -> Result<()> {
+    let fixture = Fixture::new()?;
+    let paths = ["good.rs", "blocked/keep.rs", "deeper/blocked/keep.rs"];
+    for path in paths {
+        fixture.write(path, "fn keep() {}\n")?;
+    }
+    // These globs don't match the children. Pruning their parents would
+    // silently change which readable files appear in a complete receipt.
+    for pattern in [r"blocked\/**", r"blo\cked/*", r"**\blocked/**"] {
+        assert_complete(
+            fixture.run("export", "json", &["--exclude", pattern])?,
+            "export",
+            "json",
+            &paths,
+        )?;
+    }
+    // Both a portable spelling and an anchored escaped glob still apply.
+    for pattern in [r"blocked\**", r"**/blo\cked/**"] {
+        assert_complete(
+            fixture.run("export", "json", &["--exclude", pattern])?,
+            "export",
+            "json",
+            &["good.rs"],
+        )?;
+    }
+    Ok(())
+}
+
+#[test]
 fn malformed_local_and_parent_ignore_rules_preserve_valid_neighboring_exclusion() -> Result<()> {
     for in_parent in [false, true] {
         let fixture = Fixture::new()?;
@@ -386,6 +415,20 @@ mod unix {
                 ensure!(receipt["scan"]["excluded"] == json!([pattern]));
                 assert_complete(output, command, format, &["good.rs"])?;
             }
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn escaped_exclusion_cannot_hide_an_unreadable_selected_directory() -> Result<()> {
+        let fixture = Fixture::new()?;
+        fixture.write("blocked/keep.rs", "fn keep() {}\n")?;
+        let _guard = UnreadableDirectory::new(&fixture.root.join("blocked"))?;
+        for pattern in [r"blocked\/**", r"blo\cked/*", r"**\blocked/**"] {
+            assert_directory_error(
+                &fixture.run("export", "json", &["--exclude", pattern])?,
+                "blocked",
+            )?;
         }
         Ok(())
     }
