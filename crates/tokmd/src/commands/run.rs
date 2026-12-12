@@ -12,6 +12,8 @@ use tokmd_settings::ScanOptions;
 use crate::analysis_utils;
 use crate::progress::Progress;
 
+mod redaction;
+
 pub(crate) fn handle(args: cli::RunArgs, global: &cli::GlobalArgs) -> Result<()> {
     let progress = Progress::new(!global.no_progress);
 
@@ -75,6 +77,13 @@ pub(crate) fn handle(args: cli::RunArgs, global: &cli::GlobalArgs) -> Result<()>
             fallback
         }
     };
+    let redact_mode = args
+        .redact
+        .map(Into::into)
+        .unwrap_or(tokmd_types::RedactMode::None);
+    if redact_mode != tokmd_types::RedactMode::None && args.analysis.is_none() {
+        redaction::check_retained_analysis(&output_dir)?;
+    }
     progress.finish_and_clear();
     crate::stdout::line(
         "run destination",
@@ -102,11 +111,6 @@ pub(crate) fn handle(args: cli::RunArgs, global: &cli::GlobalArgs) -> Result<()>
         0,
     );
 
-    // Get redact mode - applies to scan args in all receipts (lang.json, module.json, export.jsonl)
-    let redact_mode = args
-        .redact
-        .map(Into::into)
-        .unwrap_or(tokmd_types::RedactMode::None);
     let scan_args = format::scan_args(&args.paths, &scan_opts, Some(redact_mode));
 
     // 4. Write artifacts using tokmd-format for consistency
@@ -201,34 +205,41 @@ pub(crate) fn handle(args: cli::RunArgs, global: &cli::GlobalArgs) -> Result<()>
             max_commit_files: None,
             import_granularity: "module".to_string(),
         };
-        let request = analysis::AnalysisRequest {
-            preset: analysis_utils::map_preset(preset),
-            args: args_meta,
-            limits: analysis::AnalysisLimits::default(),
-            window_tokens: None,
-            git: None,
-            import_granularity: analysis::ImportGranularity::Module,
-            detail_functions: false,
-            near_dup: false,
-            near_dup_threshold: 0.80,
-            near_dup_max_files: 2000,
-            near_dup_scope: analysis::NearDupScope::Module,
-            near_dup_max_pairs: None,
-            near_dup_exclude: Vec::new(),
-            effort: None,
+        let notice = redaction::notice(redact_mode);
+        let receipt = if let Some(notice) = notice {
+            analysis::analyze_redacted_inventory(
+                export_data,
+                source,
+                args_meta,
+                redact_mode,
+                notice,
+            )?
+        } else {
+            let request = analysis::AnalysisRequest {
+                preset: analysis_utils::map_preset(preset),
+                args: args_meta,
+                limits: analysis::AnalysisLimits::default(),
+                window_tokens: None,
+                git: None,
+                import_granularity: analysis::ImportGranularity::Module,
+                detail_functions: false,
+                near_dup: false,
+                near_dup_threshold: 0.80,
+                near_dup_max_files: 2000,
+                near_dup_scope: analysis::NearDupScope::Module,
+                near_dup_max_pairs: None,
+                near_dup_exclude: Vec::new(),
+                effort: None,
+            };
+            let ctx = analysis::AnalysisContext {
+                export: export_data,
+                root: std::env::current_dir().unwrap_or_else(|_| PathBuf::from(".")),
+                source,
+            };
+            analysis::analyze(ctx, request)?
         };
-        let ctx = analysis::AnalysisContext {
-            export: export_data,
-            root: std::env::current_dir().unwrap_or_else(|_| PathBuf::from(".")),
-            source,
-        };
-        let receipt = analysis::analyze(ctx, request)?;
         progress.finish_and_clear();
-        analysis_utils::write_analysis_output(
-            &receipt,
-            &output_dir,
-            tokmd_types::AnalysisFormat::Md,
-        )?;
+        analysis_utils::write_run_markdown(&receipt, &output_dir, notice)?;
         analysis_utils::write_analysis_output(
             &receipt,
             &output_dir,
