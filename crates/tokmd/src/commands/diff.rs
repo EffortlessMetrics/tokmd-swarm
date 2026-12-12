@@ -143,35 +143,73 @@ fn looks_like_missing_path(input: &str, path: &Path) -> bool {
         || input.starts_with("..\\")
 }
 
-fn load_lang_report_from_path(path: &Path) -> Result<LangReport> {
-    // A language receipt may itself be named receipt.json. Prefer its rows
-    // over the run-manifest convention so an unrelated sibling cannot supply
-    // metrics attributed to the explicitly selected file.
-    if path.is_file() && path.file_name().is_some_and(|name| name == "receipt.json") {
-        let content = std::fs::read_to_string(path)
-            .with_context(|| format!("Failed to read {}", path.display()))?;
-        if let Ok(receipt) = serde_json::from_str::<tokmd_types::LangReceipt>(&content) {
-            return Ok(receipt.report);
-        }
-    }
+// Probe only the discriminating fields, skipping the row data. Serde ignores
+// unknown fields in the concrete receipt types, so trying them in sequence
+// would silently accept a document claiming to be both a run and a report.
+#[derive(serde::Deserialize)]
+struct SourceKind {
+    mode: Option<String>,
+    lang_file: Option<String>,
+    artifacts: Option<Vec<String>>,
+}
 
-    let lang_path = if path.is_dir() {
-        path.join("lang.json")
-    } else if path
-        .file_name()
-        .map(|name| name == "receipt.json")
-        .unwrap_or(false)
-    {
-        path.parent().unwrap_or(path).join("lang.json")
+enum DiffSource {
+    Language(LangReport),
+    Manifest(PathBuf),
+}
+
+fn read_diff_source(path: &Path) -> Result<DiffSource> {
+    let content = std::fs::read_to_string(path)
+        .with_context(|| format!("Failed to read {}", path.display()))?;
+    let kind: SourceKind = serde_json::from_str(&content)
+        .with_context(|| format!("Failed to parse lang receipt from {}", path.display()))?;
+    let name = match (kind.mode.as_deref(), kind.lang_file, kind.artifacts) {
+        (Some("lang"), None, None) => {
+            let receipt: tokmd_types::LangReceipt = serde_json::from_str(&content)
+                .with_context(|| format!("Failed to parse lang receipt from {}", path.display()))?;
+            return Ok(DiffSource::Language(receipt.report));
+        }
+        (None, Some(_), None) => {
+            let run: tokmd_types::RunReceipt = serde_json::from_str(&content)
+                .with_context(|| format!("Failed to parse run receipt from {}", path.display()))?;
+            run.lang_file
+        }
+        // Legacy run manifests list their artifacts instead of naming each one.
+        (None, None, Some(files)) if files.iter().any(|file| file == "lang.json") => {
+            "lang.json".to_owned()
+        }
+        _ => bail!(
+            "Failed to parse lang receipt from {}: expected a language receipt or an unambiguous run manifest",
+            path.display()
+        ),
+    };
+    Ok(DiffSource::Manifest(path.with_file_name(name)))
+}
+
+fn load_lang_report_from_path(path: &Path) -> Result<LangReport> {
+    let selected = if path.is_dir() {
+        let manifest = path.join("receipt.json");
+        if manifest
+            .try_exists()
+            .with_context(|| format!("Failed to read {}", manifest.display()))?
+        {
+            manifest
+        } else {
+            path.join("lang.json")
+        }
     } else {
         path.to_path_buf()
     };
-
-    let content = std::fs::read_to_string(&lang_path)
-        .with_context(|| format!("Failed to read {}", lang_path.display()))?;
-    let receipt: tokmd_types::LangReceipt =
-        serde_json::from_str(&content).context("Failed to parse lang receipt")?;
-    Ok(receipt.report)
+    match read_diff_source(&selected)? {
+        DiffSource::Language(report) => Ok(report),
+        DiffSource::Manifest(lang_path) => match read_diff_source(&lang_path)? {
+            DiffSource::Language(report) => Ok(report),
+            DiffSource::Manifest(_) => bail!(
+                "Failed to parse lang receipt from {}: expected language data, found another run manifest",
+                lang_path.display()
+            ),
+        },
+    }
 }
 
 #[cfg(not(feature = "git"))]
