@@ -791,11 +791,12 @@ These are explicitly out of scope for tokmd:
 
 ## Contributing
 
-Contributions welcome! Priority areas:
+Check the [current roadmap](#current-roadmap-status) before choosing work.
+Here are examples of changes that can fit a single pull request.
 
-1. **Enricher implementations** — See `crates/tokmd-analysis/src/` for patterns
-2. **Output format templates** — Markdown templates in `tokmd-format::analysis`
-3. **Language support** — Extend import graph parsing
-4. **Documentation** — Recipe examples and use cases
+1. Add an enricher following the patterns in `crates/tokmd-analysis/src/`.
+2. Improve a Markdown report in `crates/tokmd-format/src/analysis/`.
+3. Extend import graph parsing for a language.
+4. Add a recipe for a documented use case.
 
 See [CONTRIBUTING.md](CONTRIBUTING.md) for guidelines.

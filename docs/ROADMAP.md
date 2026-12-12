@@ -16,9 +16,10 @@ For the current proof requirements, see [CI gates](testing.md#ci-gates).
 2. Workflow pain outranks speculative architecture work.
 3. User-facing adoption outranks internal documentation churn.
 4. Evidence artifacts should be made more consumable before inventing new ones.
-5. AST work remains shadow-only until comparison evidence justifies public
-   behavior or schema changes.
-6. Proof work remains advisory unless maintainers explicitly promote it.
+5. Use `tokmd syntax` for explicit syntax analysis. Adding AST results to
+   default receipts requires comparison evidence and schema review.
+6. `Tokmd Rust Result` is required. Fast proof, scoped coverage and mutation
+   observations remain advisory.
 7. Each PR should be small enough to review and revert.
 8. Each new lane must state:
    - the consumer,
