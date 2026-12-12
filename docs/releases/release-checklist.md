@@ -304,6 +304,28 @@ and a forward-only check before moving `v1`. The workflow writes its
 machine-readable receipt before enforcing the final verdict. RC tags and
 malformed inputs cannot mutate stable aliases.
 
+The tag workflow ends at latest. For an authorized promotion, use **Promote
+Release Aliases** on publication `main`. Supply the stable tag, full source SHA,
+expected GHCR digest, original release run ID and successful attempt. Keep
+the tag run's finalization, publisher and consumer artifacts available. The
+`release-promotion` environment must already restrict deployments to protected
+branches or only the `main` branch. Missing or unreadable protection blocks
+promotion. Verify the environment independently before authorizing a dispatch.
+
+Inspect the `release-alias-promotion-<run>-<attempt>` artifact. Check both the
+terminal workflow conclusion and the live targets. A failed upload, stopped
+runner or partial receipt leaves the outcome unconfirmed. Check each GHCR
+digest anonymously and resolve the Action ref again. Retry only while the
+same exact stable version is still latest. The promoter skips already verified
+targets and refuses to replace newer or conflicting ones.
+
+Leave `create_minor` disabled for a patch release. For the first stable
+release of a new minor (for example, `1.16.0`), explicitly enable it to
+create only the new `1.16` alias. The workflow must read the exact public
+manifest by digest and receive a specific missing-manifest response for
+the new alias. Ambiguous errors stop the operation. A retry accepts the
+same digest. Missing major, latest or Action aliases need a separate decision.
+
 ### Release-object verification
 
 Verify each fact independently:
