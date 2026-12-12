@@ -129,6 +129,7 @@ paths = [
   ".github/workflows/recover-stable-crates.yml",
   ".github/workflows/release-candidate.yml",
   ".github/workflows/swarm-ghcr.yml",
+  ".github/workflows/swarm-ghcr-publish.yml",
   ".github/workflows/ripr.yml",
   ".github/workflows/sync-labels.yml",
   ".github/workflows/test-action.yml",
@@ -151,6 +152,7 @@ paths = [
   "xtask/src/main.rs",
   "xtask/src/proof/**",
   "xtask/src/tasks/mod.rs",
+  "xtask/src/tasks/dates.rs",
   "xtask/src/tasks/affected.rs",
   "xtask/src/tasks/action_manifest.rs",
   "xtask/src/tasks/bindings_parity.rs",
@@ -183,6 +185,15 @@ paths = [
   "xtask/src/tasks/proof_workflow_status.rs",
   "xtask/src/tasks/publish.rs",
   "xtask/src/tasks/repo_graph.rs",
+  "scripts/ci_observability_clock_test.py",
+  "scripts/ci_budget.py",
+  "scripts/ci_budget_test.py",
+  "scripts/ci_qualification.py",
+  "scripts/ci_qualification_review_test.py",
+  "scripts/ci_qualification_test.py",
+  "scripts/ci_workflow_admission_test.py",
+  "scripts/ci_swarm_image.py",
+  "scripts/ci_swarm_image_test.py",
   "scripts/check-no-bare-self-hosted.sh",
   "scripts/publish-release-crates.sh",
   "xtask/src/tasks/workspace.rs",
@@ -204,15 +215,21 @@ paths = [
 ]
 packages = ["xtask"]
 proof = [
+  "python3 -m unittest scripts/ci_observability_clock_test.py",
+  # The existing clock selector owns observability; select the other controls once.
+  # A production selector test verifies that these two commands cover every module.
+  "python3 -m unittest discover -s scripts -p ci_[!o]*_test.py",
   "cargo xtask proof-policy --check",
   "cargo xtask ci-gate-contract --check --workflow fixtures/ci-gate-contract/reference-ci.yml",
   "cargo xtask ci-lane-whitelist",
   "cargo test -p xtask ci_gate_contract --verbose",
   "cargo test -p xtask bump --verbose",
+  "cargo test --locked -p xtask --bin xtask tasks::dates --verbose",
   "cargo test -p xtask --test deep_w71 --verbose",
   "cargo test -p xtask --test xtask_contract_w65 --verbose",
   "cargo test -p xtask proof_policy --verbose",
   "cargo test -p xtask affected --verbose",
+  "cargo test --locked -p xtask ci_plan --verbose",
   "cargo test -p xtask ci_actuals --verbose",
   "cargo test -p xtask ci_route --verbose",
   "cargo test -p xtask ci_runner_health --verbose",
@@ -411,6 +428,7 @@ paths = [
   "policy/clippy-lints.toml",
   "xtask/src/cli.rs",
   "xtask/src/main.rs",
+  "xtask/src/tasks/dates.rs",
   "xtask/src/tasks/clippy_exceptions.rs",
   "xtask/src/tasks/lint_policy.rs",
   "xtask/src/tasks/mod.rs",
@@ -440,6 +458,7 @@ paths = [
   "xtask/src/cli.rs",
   "xtask/src/main.rs",
   "xtask/src/tasks/mod.rs",
+  "xtask/src/tasks/dates.rs",
   "xtask/src/tasks/no_panic.rs",
   "xtask/tests/no_panic_w94.rs",
 ]
@@ -1604,13 +1623,15 @@ name = "swarm_ghcr_publish"
 kind = "non_rust"
 paths = [
   ".github/workflows/swarm-ghcr.yml",
+  ".github/workflows/swarm-ghcr-publish.yml",
 ]
 proof = [
+  "python3 -m unittest scripts/ci_swarm_image_test.py",
   "cargo xtask ci-lane-whitelist --strict",
   "cargo xtask docs --check",
   "cargo xtask proof-policy --check",
 ]
-reason = "Swarm workbench GHCR publish workflow is a distribution surface; lane whitelist and docs must stay aligned with swarm-ghcr-image.md."
+reason = "Swarm image qualification and explicit publication are separate distribution surfaces; verify the invoked boundary controller, lane catalog and image contract."
 mutation = false
 coverage = false
 
@@ -1633,6 +1654,7 @@ paths = [
   "winget/manifests/e/EffortlessMetrics/tokmd/1.3.1/**",
   "xtask/src/tasks/publish.rs",
   "xtask/src/tasks/publish_surface.rs",
+  "xtask/src/tasks/dates.rs",
   "xtask/src/tasks/version_consistency.rs",
   "xtask/tests/publish_w71.rs",
 ]
