@@ -9,7 +9,7 @@ Issue [#765](https://github.com/EffortlessMetrics/tokmd-swarm/issues/765) starts
 
 ## Inputs
 
-The affected-proof scope selects the comparator for the two source paths, policy, lockfile, documentation, checker and its command dispatch. With no candidate argument it resolves the checked-out commit once. To select an explicit commit or reproduce the baseline:
+The affected-proof scope selects the comparator for the two source paths, the syntax limit and its re-export, policy, lockfile, documentation, checker and its command dispatch. With no candidate argument it resolves the checked-out commit once. To select an explicit commit or reproduce the baseline:
 
 ```sh
 cargo --locked xtask rust-maintainability --candidate "$(git rev-parse HEAD)"
@@ -19,6 +19,12 @@ git diff --no-index -- policy/rust-callable-baseline-receipt.json target/rust-ca
 ```
 
 Comparison regenerates the pinned receipt and verifies its bytes against the committed copy. A reviewable baseline change includes the immutable source, metric/policy version, analyzer lock identity, changed population and supporting controls. The analyzer records a digest of its compiled-in Cargo.lock. A lock change requires reviewing the baseline even when the measured sources are unchanged. The checker never writes the baseline. Missing Git objects or a stale baseline stop the command. Threshold observations, identity ambiguity and scope changes remain advisory.
+
+The xtask unit tests compare the compiled lock digest and syntax byte limit
+with the receipt even in a shallow checkout. After a lockfile edit, regenerate
+the receipt in a checkout with the pinned source commit, inspect the diff and
+include the reviewed change alongside the lockfile. The unit test checks
+input identity only. It applies no thresholds to candidate functions.
 
 ## Outputs
 
