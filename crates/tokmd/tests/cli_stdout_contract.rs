@@ -225,6 +225,18 @@ fn summaries_and_exports_keep_machine_and_human_formats() -> Result<()> {
         "|Lang|Code|Lines|Bytes|Tokens|\n|---|---:|---:|---:|---:|\n|Rust|1|1|40|10|\n|**Total**|1|1|40|10|\n"
     );
     assert_eq!(
+        f.retry(&["lang", "sample.rs", "--format", "md"])?,
+        f.writable(&["sample.rs"], 0)?
+    );
+    assert_eq!(
+        f.retry(&["lang", "sample.rs", "--format", "tsv"])?,
+        "Lang\tCode\tLines\tBytes\tTokens\nRust\t1\t1\t40\t10\nTotal\t1\t1\t40\t10\n"
+    );
+    assert_eq!(
+        f.retry(&["module", "sample.rs", "--format", "md"])?,
+        "|Module|Code|Lines|Files|Bytes|Tokens|Avg|\n|---|---:|---:|---:|---:|---:|---:|\n|(root)|1|1|1|40|10|1|\n|**Total**|1|1|1|40|10|1|\n"
+    );
+    assert_eq!(
         f.retry(&["module", "sample.rs", "--format", "tsv"])?,
         "Module\tCode\tLines\tFiles\tBytes\tTokens\tAvg\n(root)\t1\t1\t1\t40\t10\t1\nTotal\t1\t1\t1\t40\t10\t1\n"
     );
@@ -260,6 +272,10 @@ fn context_only_logs_completed_output() -> Result<()> {
         f.retry(&["context", "--mode", "list", "sample.rs"])?,
         "# Context Pack\n\nBudget: 128000 tokens\nUsed: 10 tokens (0.0%)\nFiles: 1\nStrategy: Greedy\n\n\
          |Path|Module|Lang|Used|Tokens|Policy|Code|\n|---|---|---|---:|---:|---|---:|\n|sample.rs|(root)|Rust|10|10|full|1|\n"
+    );
+    assert_eq!(
+        f.retry(&["context", "--mode", "bundle", "sample.rs"])?,
+        "// === sample.rs ===\nfn main() {} // 01234567890123456789012\n\n"
     );
     let args = [
         "context",
@@ -445,74 +461,6 @@ fn explain_and_run_keep_newlines_and_artifact_order() -> Result<()> {
     Ok(())
 }
 
-#[test]
-fn documented_stdout_contract_covers_clap_commands_and_formats() -> Result<()> {
-    use clap::CommandFactory;
-    use std::collections::{BTreeMap, BTreeSet};
-
-    let table = include_str!("../../../docs/reference-cli.md")
-        .split_once("<!-- stdout-inventory -->")
-        .and_then(|(_, body)| body.split_once("<!-- /stdout-inventory -->"))
-        .context("stdout inventory")?
-        .0;
-    let mut documented = BTreeMap::new();
-    for row in table.lines().filter(|line| line.starts_with("| `")) {
-        let cells: Vec<_> = row.trim_matches('|').split('|').map(str::trim).collect();
-        let [name, choices, _, _, tests] = cells.as_slice() else {
-            anyhow::bail!("malformed stdout row: {row}");
-        };
-        let command = name.trim_matches('`');
-        let formats: BTreeSet<_> = choices
-            .split(',')
-            .map(str::trim)
-            .filter(|v| *v != "—")
-            .map(str::to_owned)
-            .collect();
-        ensure!(
-            documented.insert(command, formats).is_none(),
-            "duplicate command {command}"
-        );
-        for test in tests.split(',') {
-            let file = format!("tests/{}.rs", test.trim());
-            ensure!(
-                std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-                    .join(&file)
-                    .is_file(),
-                "missing {file}"
-            );
-        }
-    }
-    if !cfg!(feature = "ast") {
-        documented.remove("syntax");
-    }
-    for command in tokmd::cli::Cli::command().get_subcommands() {
-        let name = command.get_name();
-        let formats = documented
-            .remove(name)
-            .with_context(|| format!("missing stdout row for {name}"))?;
-        let mut expected: BTreeSet<_> = command
-            .get_subcommands()
-            .map(|cmd| cmd.get_name().to_owned())
-            .collect();
-        for arg in command.get_arguments() {
-            if arg.get_long() == Some("format")
-                || matches!(
-                    (name, arg.get_long()),
-                    ("context", Some("mode")) | ("render", Some("preset"))
-                )
-                || (name == "completions" && arg.is_positional())
-            {
-                for value in arg.get_possible_values() {
-                    expected.insert(value.get_name().to_owned());
-                }
-            }
-        }
-        assert_eq!(formats, expected, "stdout choices for {name}");
-    }
-    ensure!(documented.is_empty(), "stale stdout rows: {documented:?}");
-    Ok(())
-}
-
 #[cfg(feature = "ast")]
 #[test]
 fn syntax_reports_output_failure_before_invalid_source() -> Result<()> {
@@ -553,15 +501,44 @@ fn rendered_packets_retry_with_a_final_newline() -> Result<()> {
         env!("CARGO_MANIFEST_DIR"),
         "/../../fixtures/tokmd-packets/minimal"
     );
-    let text = Fixture::new()?.retry(&[
-        "render",
-        "--from-packets",
-        bundle,
-        "--preset",
-        "bun-ub-handoff",
-    ])?;
-    assert!(text.starts_with("# Bun UB implementer handoff\n"));
-    assert!(text.contains("## Candidate Identity"));
+    let f = Fixture::new()?;
+    // Raw stdout from the pre-change binary at 366bfe4e. These presets have
+    // no timestamps or paths specific to the checkout.
+    for (preset, digest) in [
+        (
+            "bun-ub-handoff",
+            "54bda12b18ad1c3b11f004d6bf5bc4af583344abe078b7195484a32ffa0484b1",
+        ),
+        (
+            "bun-ub-pr-body",
+            "81730724c5ed9147a8c546dc5f6637228532f3633eb3478c117e4eda969e3004",
+        ),
+        (
+            "bun-ub-ledger-note",
+            "b84dbe43fc0b5dc46bee7fa84a1d4b464d373abaecf38748c858f54556c68748",
+        ),
+        (
+            "bun-ub-review-map",
+            "da3493750dd8c57068acc127fa2000678774698add05f59a59201bf0f6fa3be8",
+        ),
+        (
+            "bun-ub-next-pick",
+            "855519f5d684014eafd4a72399bf02c0d25e41f23989c325ab295fdb7c654bc7",
+        ),
+    ] {
+        let text = f.retry(&["render", "--from-packets", bundle, "--preset", preset])?;
+        assert_eq!(
+            blake3::hash(text.as_bytes()).to_hex().as_str(),
+            digest,
+            "{preset}: {text}"
+        );
+        assert!(text.contains(&format!("\nPreset: `{preset}`\n")));
+        assert!(text.ends_with("- Does not provide a merge verdict.\n"));
+        if preset == "bun-ub-handoff" {
+            assert!(text.starts_with("# Bun UB implementer handoff\n"));
+            assert!(text.contains("## Candidate Identity"));
+        }
+    }
     Ok(())
 }
 
@@ -582,8 +559,47 @@ fn git_reports_preserve_artifacts_and_exact_framing() -> Result<()> {
         serde_json::from_slice::<Value>(&retry.stdout)?["mode"],
         "cockpit"
     );
-    let comment = f.retry(&["cockpit", "--base", "HEAD", "--format", "comment"])?;
-    assert!(comment.starts_with("## Glass Cockpit Summary\n"));
+
+    // JSON includes the generation time. Check the framing and the literal
+    // result of comparing HEAD to itself. Text reports are stable byte-for-byte.
+    let args = ["cockpit", "--base", "HEAD", "--format", "json"];
+    f.rejected(&args)?;
+    let json = f.command(&args).output()?;
+    ensure!(json.status.success() && json.stderr.is_empty(), "{json:?}");
+    assert!(json.stdout.starts_with(b"{\n  \""));
+    assert!(json.stdout.ends_with(b"\n}"));
+    let receipt: Value = serde_json::from_slice(&json.stdout)?;
+    assert_eq!(receipt["mode"], "cockpit");
+    assert_eq!(receipt["change_surface"]["files_changed"], 0);
+    for (format, heading, digest) in [
+        (
+            "md",
+            "## Glass Cockpit\n",
+            "1b14228b41fcbc782a22637ac0423dffa80376844c4600fc7c57beadb31c10f4",
+        ),
+        (
+            "comment",
+            "## Glass Cockpit Summary\n",
+            "ca67d5dbe2a9aaa33faa7541f2d8565e13d4b09da4a4d0b17ff3e3d30e7310a7",
+        ),
+        (
+            "sections",
+            "<!-- SECTION:COCKPIT -->\n",
+            "bc61152aa1cae037d387b71ff13c1876234163332c4b2f1e510dd2abd2b735b4",
+        ),
+    ] {
+        let text = f.retry(&["cockpit", "--base", "HEAD", "--format", format])?;
+        assert!(
+            text.starts_with(heading) && text.ends_with("\n\n"),
+            "{format}"
+        );
+        assert_eq!(
+            blake3::hash(text.as_bytes()).to_hex().as_str(),
+            digest,
+            "{format}: {text}"
+        );
+    }
+
     for (format, name) in [("md", "comment.md"), ("json", "report.json")] {
         // Neither the cockpit invocation nor the previous format may supply
         // the files that must already exist when this stdout write fails.

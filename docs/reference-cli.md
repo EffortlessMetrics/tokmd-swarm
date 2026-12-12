@@ -63,14 +63,14 @@ shells, render presets and nested commands. A dash means none apply.
 | `check-ignore` | — | One status line per path plus verbose details | Exit 1 if any path is visible | cli_check_ignore_stdout |
 | `tools` | openai, anthropic, jsonschema, clap | Compact or pretty schema JSON with LF | All tool formats | cli_tools_stdout |
 | `gate` | text, json | Text lines or pretty JSON with LF | Exit 1 for a failed verdict after flush | cli_gate_json_stdout, cli_stdout_contract |
-| `cockpit` | json, md, comment, sections | Rendered JSON, Markdown, comment or sections | Requested artifacts precede output, sensor mode emits JSON | cockpit_integration, cli_stdout_contract |
+| `cockpit` | json, md, comment, sections | Rendered JSON, Markdown, comment or sections | Requested artifacts precede output, sensor mode emits JSON | cli_stdout_contract |
 | `baseline` | — | None | Writes a baseline file | baseline_integration |
 | `handoff` | — | None | Writes a bundle directory | handoff_integration |
-| `sensor` | json, md | Report JSON without LF or Markdown with LF | Report, comment and sidecar precede output | sensor_integration, cli_stdout_contract |
-| `syntax` | — | Pretty JSON with LF when AST support is enabled | Exit 1 for reported errors after flush | cli_syntax_integration, cli_stdout_contract |
-| `evidence-packet` | — | Pretty manifest JSON with LF | Manifest saved first, failed status exits 1 after flush | evidence_packet_integration, cli_stdout_contract |
-| `packet` | generate | Same manifest as `evidence-packet` | Generate writes the packet first | packet_generate_integration, cli_stdout_contract |
-| `render` | bun-ub-handoff, bun-ub-pr-body, bun-ub-ledger-note, bun-ub-review-map, bun-ub-next-pick | Markdown with a final LF | File or stdout | render_packets_integration, cli_stdout_contract |
+| `sensor` | json, md | Report JSON without LF or Markdown with LF | Report, comment and sidecar precede output | cli_stdout_contract |
+| `syntax` | — | Pretty JSON with LF when AST support is enabled | Exit 1 for reported errors after flush | cli_stdout_contract |
+| `evidence-packet` | — | Pretty manifest JSON with LF | Manifest saved first, failed status exits 1 after flush | cli_stdout_contract |
+| `packet` | generate | Same manifest as `evidence-packet` | Generate writes the packet first | cli_stdout_contract |
+| `render` | bun-ub-handoff, bun-ub-pr-body, bun-ub-ledger-note, bun-ub-review-map, bun-ub-next-pick | Markdown with a final LF | File or stdout | cli_stdout_contract |
 <!-- /stdout-inventory -->
 
 ## Commands
