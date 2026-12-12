@@ -1,0 +1,243 @@
+//! Check the paths the renderer will actually open before creating any output.
+
+use std::borrow::Cow;
+use std::path::{Path, PathBuf};
+
+use anyhow::{Context, Result, ensure};
+use tokmd_scan::exclude::{DestinationError, destination_path};
+use tokmd_types::ContextFileRow;
+
+use super::SourcePaths;
+use crate::cli::CliContextArgs;
+
+#[cfg(unix)]
+type FileId = (u64, u64);
+#[cfg(not(unix))]
+type FileId = PathBuf;
+
+#[cfg(unix)]
+fn file_id(meta: &std::fs::Metadata) -> FileId {
+    use std::os::unix::fs::MetadataExt;
+    (meta.dev(), meta.ino())
+}
+
+#[cfg(windows)]
+fn link_count(path: &Path) -> std::io::Result<u64> {
+    use std::os::windows::fs::OpenOptionsExt;
+
+    // Canonical paths cannot identify hard links. Request metadata only,
+    // including for destinations where we lack permission to read contents.
+    let file = std::fs::File::options().access_mode(0).open(path)?;
+    Ok(winapi_util::file::information(&file)?.number_of_links())
+}
+
+// A symlink target can disappear from the scan under the output exclusion.
+// A second hard link may also be outside the budget. Check the destination
+// itself, even for empty selections, before opening any file for writing.
+fn check_leaf(path: &Path) -> Result<Option<FileId>> {
+    let inspect_error =
+        || DestinationError(format!("Failed to inspect output path: {}", path.display()));
+    let meta = match path.symlink_metadata() {
+        Ok(meta) => meta,
+        Err(err) if err.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+        Err(err) => return Err(err).with_context(inspect_error),
+    };
+    ensure!(
+        !meta.is_symlink(),
+        DestinationError(format!(
+            "Output {} is a symbolic link. Choose a separate file",
+            path.display()
+        ))
+    );
+    // Opening the log or replacing a bundle marker can happen after other
+    // files have already been written. Check every file destination first.
+    ensure!(
+        !meta.is_dir(),
+        DestinationError(format!(
+            "Output {} is a directory. Choose a file path",
+            path.display()
+        ))
+    );
+    #[cfg(any(unix, windows))]
+    if meta.is_file() {
+        #[cfg(unix)]
+        let links = std::os::unix::fs::MetadataExt::nlink(&meta);
+        #[cfg(windows)]
+        let links = link_count(path).with_context(inspect_error)?;
+        ensure!(
+            links == 1,
+            DestinationError(format!(
+                "Output {} has multiple hard links. Choose a separate file",
+                path.display()
+            ))
+        );
+    }
+    #[cfg(unix)]
+    {
+        Ok(Some(file_id(&meta)))
+    }
+    #[cfg(not(unix))]
+    Ok(Some(path.canonicalize().with_context(inspect_error)?))
+}
+
+pub(crate) fn bundle_artifacts(dir: &Path) -> [PathBuf; 3] {
+    ["bundle.txt", "receipt.json", "manifest.json"].map(|name| dir.join(name))
+}
+
+// New files have no identity yet. On Windows conservatively reject case-only
+// aliases, even in directories configured for case-sensitive lookup. Keep the
+// original paths for diagnostics and writes.
+fn comparison_path(path: &Path, fold_case: bool) -> Result<Cow<'_, Path>> {
+    if !fold_case {
+        return Ok(Cow::Borrowed(path));
+    }
+    let text = path
+        .to_str()
+        .context("Cannot compare non-Unicode Windows output paths")?;
+    let key: String = text
+        .chars()
+        .map(|ch| {
+            // Windows upcasing does not expand a character into multiple letters.
+            let mut upper = ch.to_uppercase();
+            match (upper.next(), upper.next()) {
+                (Some(single), None) => single,
+                _ => ch,
+            }
+        })
+        .collect();
+    Ok(Cow::Owned(key.into()))
+}
+
+// Appending the log creates only its file. The bundle writer runs first and
+// creates its directory and ancestors, but never a separate log directory.
+fn check_log_parent(log: &Path, bundle_dir: Option<&Path>) -> Result<()> {
+    // Path::parent strips a trailing separator or "/.". The writer opens the
+    // original spelling, which must end at the literal file name.
+    let spelling = log.as_os_str().as_encoded_bytes();
+    ensure!(
+        log.file_name()
+            .is_some_and(|leaf| spelling.ends_with(leaf.as_encoded_bytes())),
+        DestinationError(format!("Log path {} must name a file", log.display()))
+    );
+    let Some(parent) = log.parent().filter(|p| !p.as_os_str().is_empty()) else {
+        return Ok(());
+    };
+    match parent.metadata() {
+        Ok(meta) => ensure!(
+            meta.is_dir(),
+            DestinationError(format!(
+                "Log parent is not a directory: {}",
+                parent.display()
+            ))
+        ),
+        Err(err) => {
+            // Require exact ancestry. Windows may have case-sensitive directories.
+            if err.kind() == std::io::ErrorKind::NotFound
+                && let Some(dir) = bundle_dir
+                && destination_path(dir)?.starts_with(destination_path(parent)?)
+            {
+                return Ok(());
+            }
+            return Err(err).with_context(|| {
+                DestinationError(format!(
+                    "Cannot open log file {}. Ensure its parent directory exists and is accessible",
+                    log.display()
+                ))
+            });
+        }
+    }
+    Ok(())
+}
+
+pub(crate) fn check(
+    args: &CliContextArgs,
+    selected: &[ContextFileRow],
+    sources: &SourcePaths<'_>,
+) -> Result<()> {
+    let mut destinations: Vec<(PathBuf, PathBuf, Option<FileId>)> = Vec::new();
+    let artifacts = args.bundle_dir.iter().flat_map(|dir| bundle_artifacts(dir));
+    for path in args
+        .output
+        .iter()
+        .chain(&args.log)
+        .cloned()
+        .chain(artifacts)
+    {
+        let id = check_leaf(&path)?;
+        let physical = destination_path(&path)?;
+        for (other, resolved, other_id) in &destinations {
+            let fold_case = cfg!(windows) && id.is_none() && other_id.is_none();
+            let left = comparison_path(&physical, fold_case)?;
+            let right = comparison_path(resolved, fold_case)?;
+            ensure!(
+                left != right && (id.is_none() || id != *other_id),
+                DestinationError(format!(
+                    "Output destinations {} and {} refer to the same file. Choose distinct paths",
+                    path.display(),
+                    other.display()
+                ))
+            );
+            // Every entry is a file, including the three bundle artifacts.
+            // Compare resolved path components so siblings can share a prefix.
+            ensure!(
+                !left.starts_with(&right) && !right.starts_with(&left),
+                DestinationError(format!(
+                    "Output destinations {} and {} conflict. A file cannot also be a parent directory",
+                    path.display(),
+                    other.display()
+                ))
+            );
+        }
+        destinations.push((path, physical, id));
+    }
+    if destinations.is_empty() {
+        return Ok(());
+    }
+
+    let check_source = |path: &Path| -> Result<()> {
+        // Unix needs just one stat per selected row, independent of the
+        // directory depth and number of destinations.
+        #[cfg(unix)]
+        let source = path.metadata().map(|meta| file_id(&meta));
+        #[cfg(not(unix))]
+        let source = path.canonicalize();
+        let source = source.with_context(|| format!("Failed to open file: {}", path.display()))?;
+        for (output, _, target) in &destinations {
+            ensure!(
+                target.as_ref() != Some(&source),
+                DestinationError(format!(
+                    "Output {} aliases input {}. Choose a different destination",
+                    output.display(),
+                    path.display()
+                ))
+            );
+        }
+        Ok(())
+    };
+
+    // The scanner removes destinations before ranking. An explicitly named
+    // input must still be protected even when the selection is empty.
+    let roots = args.paths.as_deref().unwrap_or_default();
+    for root in roots {
+        check_source(root)?;
+    }
+    // A modeled path can also alias an output. Check only the selected set,
+    // never the full inventory.
+    for row in selected {
+        check_source(&sources.resolve(&row.path)?)?;
+    }
+    if let Some(log) = args.log.as_deref() {
+        check_log_parent(log, args.bundle_dir.as_deref())?;
+    }
+    Ok(())
+}
+
+#[test]
+fn windows_keys_keep_distinct_names_and_parent_boundaries() -> Result<()> {
+    let key = |name: &'static str| comparison_path(Path::new(name), true);
+    assert_eq!(key("Out/Résumé")?, key("OUT/RÉSUMÉ")?);
+    assert!(key("Out/child")?.starts_with(key("out")?));
+    assert!(!key("Out.log")?.starts_with(key("out")?));
+    assert_ne!(key("Straße")?, key("STRASSE")?);
+    Ok(())
+}

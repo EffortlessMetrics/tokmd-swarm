@@ -250,9 +250,9 @@ fn classify_recovery(err: &Error, chain: &[String]) -> Option<LocalRecovery> {
     let native_io = err
         .chain()
         .any(|cause| cause.downcast_ref::<std::io::Error>().is_some());
-    // A typed local file-creation error takes precedence over provider words
-    // that happen to appear in the selected output pathname.
-    if output_create && native_io {
+    // Destination errors already name the local problem. Preserve genuine
+    // transport failures without interpreting the selected pathname.
+    if err.is::<tokmd_scan::exclude::DestinationError>() || (output_create && native_io) {
         // Inspect only the native cause; the output pathname can contain words
         // such as "timeout" or "rate_limit" without a remote failure.
         let transient_cause = err
