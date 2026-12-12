@@ -232,43 +232,46 @@ mod tests {
     #[cfg(any(unix, windows))]
     #[test]
     fn native_names_with_the_same_display_keep_distinct_bytes_and_counts() -> Result<()> {
+        use std::ffi::OsString;
         #[cfg(unix)]
-        let native = {
-            use std::os::unix::ffi::OsStringExt;
-            std::ffi::OsString::from_vec(vec![0xff])
-        };
+        use std::os::unix::ffi::OsStringExt;
         #[cfg(windows)]
-        let native = {
-            use std::os::windows::ffi::OsStringExt;
-            std::ffi::OsString::from_wide(&[0xd800])
-        };
-        let native = Path::new(&native);
-        let replacement = Path::new("�");
-        assert_ne!(native, replacement);
-        assert_eq!(native.to_string_lossy(), replacement.to_string_lossy());
+        use std::os::windows::ffi::OsStringExt;
 
-        let counter = std::cell::Cell::new(0);
+        #[cfg(unix)]
+        let names = [0xff, 0xfe].map(|byte| OsString::from_vec(vec![byte]));
+        #[cfg(windows)]
+        let names = [0xd800, 0xd801].map(|unit| OsString::from_wide(&[unit]));
+        let [left, right] = names.each_ref().map(Path::new);
+        let replacement = Path::new("�");
+        assert_ne!(left, right);
+        for name in [left, right] {
+            assert_ne!(name, replacement);
+            assert_eq!(name.to_string_lossy(), replacement.to_string_lossy());
+        }
+
+        let calls = std::cell::Cell::new(0);
+        let read = |path: &Path, bytes: &'static [u8]| {
+            crate::io_trace::record(IoReadMode::Head, 16, path);
+            get_or_read_bytes(IoReadMode::Head, 16, path, || read_calls(&calls, bytes))
+        };
         let ((result, cache), trace) = crate::io_trace::scope(|| {
-            scope(|| -> Result<_> {
-                let read = |path: &Path, bytes| {
-                    crate::io_trace::record(IoReadMode::Head, 8, path);
-                    get_or_read_bytes(IoReadMode::Head, 8, path, || read_calls(&counter, bytes))
-                };
-                Ok((
-                    read(native, b"first")?,
-                    read(replacement, b"second")?,
-                    read(native, b"cached")?,
-                ))
+            scope(|| -> Result<()> {
+                assert_eq!(read(left, b"first")?, b"first");
+                assert_eq!(read(right, b"second")?, b"second");
+                assert_eq!(read(replacement, b"third")?, b"third");
+                assert_eq!(read(left, b"cached")?, b"first");
+                Ok(())
             })
         });
-        let (first, second, again) = result?;
-        assert_eq!(first, b"first");
-        assert_eq!(second, b"second");
-        assert_eq!(again, first);
-        assert_eq!(counter.get(), 2);
-        assert_eq!((cache.entries, cache.hits, cache.misses), (2, 1, 2));
-        assert_eq!((trace.unique_paths, trace.unique_keys), (2, 2));
-        assert_eq!((trace.total_opens, trace.duplicate_key_opens), (3, 1));
+        result?;
+        assert_eq!(calls.get(), 3);
+        assert_eq!(
+            (cache.lookups, cache.entries, cache.hits, cache.misses),
+            (4, 3, 1, 3)
+        );
+        assert_eq!((trace.unique_paths, trace.unique_keys), (3, 3));
+        assert_eq!((trace.total_opens, trace.duplicate_key_opens), (4, 1));
         Ok(())
     }
 
