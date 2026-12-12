@@ -1,5 +1,6 @@
 """Real child process deadline/cancellation and production phase budget tests."""
 
+from concurrent.futures import ThreadPoolExecutor
 import json
 import os
 from pathlib import Path
@@ -11,6 +12,9 @@ import sys
 import tempfile
 import time
 import unittest
+from unittest.mock import patch
+
+import ci_budget
 
 ROOT = Path(__file__).resolve().parents[1]
 BUDGET = ROOT / 'scripts/ci_budget.py'
@@ -29,16 +33,69 @@ class BudgetTests(unittest.TestCase):
         return [sys.executable, str(BUDGET), 'run', '--marker', str(self.root / marker),
                 '--grace-seconds', '0.08', '--reserve-seconds', '0.1', '--', sys.executable, '-c', code]
 
+    def test_self_hosted_target_setup_never_sweeps_other_runs(self):
+        from ci_qualification_test import step_script
+        source = (ROOT / '.github/workflows/ci.yml').read_text()
+        body = step_script(source, 'Use workspace gate target on self-hosted')
+        bindir = self.root / 'bin'
+        bindir.mkdir()
+        calls = self.root / 'cleanup-calls'
+        # Historical cleanup is intercepted even when testing the old workflow:
+        # neither find nor rm can touch a real target or a disposable fixture.
+        for name in ('find', 'rm'):
+            tool = bindir / name
+            tool.write_text('#!/bin/sh\nprintf "%s\\n" "$0 $*" >> "$CLEANUP_CALLS"\nexit 1\n')
+            tool.chmod(0o755)
+        old = self.root / 'tmp' / 'tokmd-gate-target-111-222'
+        nested = old / 'debug' / 'deps'
+        nested.mkdir(parents=True)
+        stamp = time.time() - 4 * 60 * 60
+        os.utime(old, (stamp, stamp))
+        mtime = old.stat().st_mtime_ns
+        output = nested / 'recent-output'
+        output.write_text('warm build evidence')
+        self.assertEqual(old.stat().st_mtime_ns, mtime)
+        self.assertGreater(output.stat().st_mtime_ns, mtime)
+        environment = self.root / 'environment'
+        run = subprocess.run(['bash', '-e', '-o', 'pipefail', '-c', body], cwd=self.root,
+            env=dict(os.environ, PATH=str(bindir) + os.pathsep + os.environ['PATH'],
+                     CLEANUP_CALLS=str(calls), GITHUB_WORKSPACE=str(self.root), GITHUB_ENV=str(environment)),
+            capture_output=True, text=True, timeout=3)
+        self.assertEqual(run.returncode, 0, run.stderr)
+        self.assertFalse(calls.exists(), 'target setup attempted cross-run cleanup')
+        self.assertEqual(environment.read_text(), f'CARGO_TARGET_DIR={self.root}/target/ci-gate\n')
+        self.assertTrue((self.root / 'target/ci-gate').is_dir())
+        self.assertEqual(output.read_text(), 'warm build evidence')
+        self.assertEqual(old.stat().st_mtime_ns, mtime)
+
     def test_actual_children_consume_same_budget_across_phases(self):
-        env = self.env(0.65)
+        # Run the production CLI entry point for each phase. The child commands
+        # are real processes. Starting a fresh interpreter for each wrapper
+        # would charge unrelated import time even after the deadline elapsed.
+        def phase(name, code):
+            with patch.object(sys, 'argv', self.command(name, code)[1:]):
+                return ci_budget.main()
+
+        ready = self.root / 'setup-ready'
+        setup = (f'import pathlib,time; pathlib.Path({str(ready)!r}).write_text(str(time.monotonic())); '
+                 'time.sleep(0.15)')
         start = time.monotonic()
-        first = subprocess.run(self.command('setup', 'import time; time.sleep(0.15)'), env=env, timeout=3)
-        second = subprocess.run(self.command('core', 'import time; time.sleep(3)'), env=env, timeout=3)
-        third = subprocess.run(self.command('advisory', 'raise Exception("must not launch")'), env=env, timeout=3)
-        self.assertEqual((first.returncode, second.returncode, third.returncode), (0, 124, 124))
+        env = self.env(1.2)
+        with patch.dict(os.environ, CI_BUDGET_MONO_NS=env['CI_BUDGET_MONO_NS']):
+            first = phase('setup', setup)
+            second = phase('core', 'import time; time.sleep(3)')
+            third = phase('advisory', 'raise Exception("must not launch")')
         self.assertLess(time.monotonic() - start, 1.8)
-        receipt = json.loads((self.root / 'advisory.json').read_text())
-        self.assertFalse(receipt['child_started'])
+        self.assertTrue(ready.exists(), 'setup child never reached readiness')
+        startup = float(ready.read_text()) - start
+        self.assertEqual((first, second, third), (0, 124, 124),
+                         f'setup child ready after {startup:.3f}s')
+        receipts = {phase: json.loads((self.root / f'{phase}.json').read_text())
+                    for phase in ('setup', 'core', 'advisory')}
+        self.assertEqual({r['deadline_mono_ns'] for r in receipts.values()}, {env['CI_BUDGET_MONO_NS']})
+        self.assertTrue(receipts['core']['child_started'])
+        self.assertTrue(receipts['core']['timed_out'])
+        self.assertFalse(receipts['advisory']['child_started'])
 
     def test_source_failures_including124_and137_are_preserved_as_source_failures(self):
         for status in (2, 124, 137):
@@ -167,8 +224,6 @@ time.sleep(30)
         from ci_qualification_test import step_script
         source = (ROOT / '.github/workflows/ci.yml').read_text()
         body = step_script(source, 'Reuse an already selected compiler')
-        (self.root / 'scripts').mkdir()
-        shutil.copyfile(BUDGET, self.root / 'scripts/ci_budget.py')
         script = self.root / 'probe.sh'
         script.write_text(body)
         bindir = self.root / 'bin'
@@ -178,17 +233,31 @@ time.sleep(30)
         rustup.chmod(0o755)
         shell = 'python3 scripts/ci_budget.py run --marker target/ci-budget/compiler-probe --reserve-seconds 0 -- bash --noprofile --norc -e -o pipefail {0}'
         self.assertIn('shell: ' + shell, source)
-        for installed, expected in (('rustc 1.95.0 (qualified)', 'true'), ('rustc 1.94.0 (older)', 'false'), ('', 'false')):
-            output, environment = self.root / 'output', self.root / 'environment'
-            output.unlink(missing_ok=True)
-            environment.unlink(missing_ok=True)
-            run = subprocess.run(shlex.split(shell.replace('{0}', str(script))), cwd=self.root,
-                env=dict(self.env(5), PATH=str(bindir) + os.pathsep + os.environ['PATH'], GITHUB_OUTPUT=str(output),
-                         GITHUB_ENV=str(environment), EXPECTED_RUSTC='rustc 1.95.0 (qualified)', EXPECTED_TOOLCHAIN='stable-x86_64-unknown-linux-gnu', INSTALLED_RUSTC=installed),
-                capture_output=True,text=True,timeout=4)
-            self.assertEqual(run.returncode,0,run.stderr)
-            self.assertEqual(output.read_text(),'ready=' + expected + '\n')
-            self.assertEqual(environment.exists(),expected == 'true')
+
+        def probe(installed):
+            # Share only the read-only probe and rustup stub. The production
+            # shell writes a fixed relative marker, so each case needs its own cwd.
+            with tempfile.TemporaryDirectory(dir=self.root) as directory:
+                root = Path(directory)
+                (root / 'scripts').mkdir()
+                shutil.copyfile(BUDGET, root / 'scripts/ci_budget.py')
+                output, environment = root / 'output', root / 'environment'
+                env = dict(self.env(5), PATH=str(bindir) + os.pathsep + os.environ['PATH'],
+                           GITHUB_OUTPUT=str(output), GITHUB_ENV=str(environment),
+                           EXPECTED_RUSTC='rustc 1.95.0 (qualified)',
+                           EXPECTED_TOOLCHAIN='stable-x86_64-unknown-linux-gnu', INSTALLED_RUSTC=installed)
+                run = subprocess.run(shlex.split(shell.replace('{0}', str(script))), cwd=root,
+                                     env=env, capture_output=True, text=True, timeout=4)
+                return run, output.read_text() if output.exists() else '', environment.exists()
+
+        cases = [('rustc 1.95.0 (qualified)', 'true'), ('rustc 1.94.0 (older)', 'false'), ('', 'false')]
+        with ThreadPoolExecutor(max_workers=3) as pool:
+            results = list(pool.map(probe, (installed for installed, _ in cases)))
+        for (installed, expected), (run, output, configured) in zip(cases, results):
+            with self.subTest(installed=installed):
+                self.assertEqual(run.returncode, 0, run.stderr)
+                self.assertEqual(output, 'ready=' + expected + '\n')
+                self.assertEqual(configured, expected == 'true')
 
 
 if __name__ == '__main__':

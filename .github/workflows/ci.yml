@@ -218,8 +218,7 @@ jobs:
         run: |
           echo "CARGO_TARGET_DIR=${GITHUB_WORKSPACE}/target/ci-gate" >> "$GITHUB_ENV"
           mkdir -p target/ci-gate
-          # Best-effort reclaim of legacy /tmp orphans from pre-fix disposable gate runs (#309).
-          find /tmp -maxdepth 1 -type d -name 'tokmd-gate-target-*' -mmin +30 -exec rm -rf {} + 2>/dev/null || true
+          # Preserve other runs' targets; age does not establish abandonment.
 
       - name: Allocate cache budget
         id: cache_budget
@@ -633,6 +632,7 @@ jobs:
 
       - id: detect
         name: Compute risk-pack output flags
+        shell: python3 scripts/ci_budget.py run --marker target/ci-budget/risk-detection --reserve-seconds 0 -- bash --noprofile --norc -e -o pipefail "{0}"
         env:
           LABELS_JSON: ${{ github.event_name == 'pull_request' && toJson(github.event.pull_request.labels) || '[]' }}
           PUSH_BEFORE: ${{ github.event.before || '' }}
@@ -1305,6 +1305,7 @@ jobs:
 
       - id: proof_run_policy
         name: Resolve fast proof-run policy
+        shell: python3 scripts/ci_budget.py run --marker target/ci-budget/fast-policy --reserve-seconds 0 -- bash --noprofile --norc -e -o pipefail "{0}"
         run: |
           set -euo pipefail
           mkdir -p target/proof-run

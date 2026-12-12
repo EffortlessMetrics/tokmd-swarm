@@ -76,7 +76,10 @@ pub(crate) fn handle(args: cli::RunArgs, global: &cli::GlobalArgs) -> Result<()>
         }
     };
     progress.finish_and_clear();
-    println!("Writing run artifacts to: {}", output_dir.display());
+    crate::stdout::line(
+        "run destination",
+        format_args!("Writing run artifacts to: {}", output_dir.display()),
+    )?;
 
     // 3. Generate Reports
     progress.set_message("Generating reports...");
@@ -215,7 +218,7 @@ pub(crate) fn handle(args: cli::RunArgs, global: &cli::GlobalArgs) -> Result<()>
             effort: None,
         };
         let ctx = analysis::AnalysisContext {
-            export: export_data.clone(),
+            export: export_data,
             root: std::env::current_dir().unwrap_or_else(|_| PathBuf::from(".")),
             source,
         };
