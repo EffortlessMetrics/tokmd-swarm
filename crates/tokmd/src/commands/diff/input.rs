@@ -54,15 +54,27 @@ fn read_language_artifact(path: &Path) -> Result<LangReport> {
     }
 }
 
+// Only an absent key may default to None. A null discriminator still
+// participates in type selection, even when its value would be skipped.
+fn present<'de, T: serde::Deserialize<'de>, D: serde::Deserializer<'de>>(
+    input: D,
+) -> Result<Option<T>, D::Error> {
+    T::deserialize(input).map(Some)
+}
+
 fn read_diff_input(path: &Path) -> Result<DiffInput> {
     // Inspect only the discriminating keys before decoding the selected type.
     // Both receipt types accept extra fields, so parsing one first can silently
     // accept an ambiguous input. Never infer the type from the filename.
     #[derive(serde::Deserialize)]
     struct Kind {
+        #[serde(default, deserialize_with = "present")]
         mode: Option<String>,
+        #[serde(default, deserialize_with = "present")]
         rows: Option<serde::de::IgnoredAny>,
+        #[serde(default, deserialize_with = "present")]
         lang_file: Option<serde::de::IgnoredAny>,
+        #[serde(default, deserialize_with = "present")]
         artifacts: Option<serde::de::IgnoredAny>,
     }
 
@@ -92,6 +104,14 @@ fn read_diff_input(path: &Path) -> Result<DiffInput> {
             let run: tokmd_types::RunReceipt = serde_json::from_str(&content)
                 .with_context(|| format!("Failed to parse run receipt {}", path.display()))?;
             check_diff_schema(path, run.schema_version)?;
+            // Component normalization would turn "lang.json/" and
+            // "lang.json/." into the name of a readable regular file.
+            if matches!(
+                run.lang_file.rsplit(std::path::is_separator).next(),
+                Some("" | "." | "..")
+            ) {
+                bail!("lang_file must name a file in {}", path.display());
+            }
             Ok(DiffInput::Run(run.lang_file))
         }
         (None, None, None, Some(_)) => {
