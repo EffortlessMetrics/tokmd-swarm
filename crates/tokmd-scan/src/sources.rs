@@ -50,7 +50,9 @@ impl<'a> SourcePaths<'a> {
             languages
                 .values()
                 .flat_map(|lang| lang.reports.iter().map(|report| report.name.as_path()))
-                .chain(files.iter().map(|path| path.as_path())),
+                // A non-UTF-8 asset has no label to collide with. Preserve it
+                // in the selection so the file pass reports a partial scan.
+                .chain(files.iter().filter_map(|path| path.to_str().map(Path::new))),
         )
     }
 
