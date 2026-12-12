@@ -30,19 +30,12 @@ pub(super) fn parse_bool(args: &Value, field: &str, default: bool) -> Result<boo
     }
 }
 
-/// Parse a usize field strictly: missing/null -> default, non-number -> error.
+/// Use the default only for a missing or null size.
 pub(super) fn parse_usize(args: &Value, field: &str, default: usize) -> Result<usize, TokmdError> {
-    match args.get(field) {
-        None | Some(Value::Null) => Ok(default),
-        Some(v) => v
-            .as_u64()
-            .map(|n| n as usize)
-            .ok_or_else(|| TokmdError::invalid_field(field, "a non-negative integer")),
-    }
+    Ok(parse_optional_usize(args, field)?.unwrap_or(default))
 }
 
 /// Parse a u64 field strictly: missing/null -> None, non-number -> error.
-#[cfg(any(test, feature = "analysis", feature = "archive-zip"))]
 pub(super) fn parse_optional_u64(args: &Value, field: &str) -> Result<Option<u64>, TokmdError> {
     match args.get(field) {
         None | Some(Value::Null) => Ok(None),
@@ -53,16 +46,14 @@ pub(super) fn parse_optional_u64(args: &Value, field: &str) -> Result<Option<u64
     }
 }
 
-/// Parse an optional usize field strictly: missing/null -> None, non-number -> error.
-#[cfg(any(test, feature = "analysis", feature = "archive-zip"))]
+/// Reject sizes that would wrap on narrower targets such as wasm32.
 pub(super) fn parse_optional_usize(args: &Value, field: &str) -> Result<Option<usize>, TokmdError> {
-    match args.get(field) {
-        None | Some(Value::Null) => Ok(None),
-        Some(v) => v
-            .as_u64()
-            .map(|n| Some(n as usize))
-            .ok_or_else(|| TokmdError::invalid_field(field, "a non-negative integer")),
-    }
+    parse_optional_u64(args, field)?
+        .map(usize::try_from)
+        .transpose()
+        .map_err(|_| {
+            TokmdError::invalid_field(field, "a non-negative integer that fits this platform")
+        })
 }
 
 /// Parse an optional bool field strictly: missing/null -> None, non-bool -> error.
@@ -333,6 +324,14 @@ mod tests {
         assert_eq!(parse_usize(&args, "top", 7).unwrap(), 7);
         let args = json!({"top": null});
         assert_eq!(parse_usize(&args, "top", 7).unwrap(), 7);
+    }
+
+    #[test]
+    fn size_parsers_preserve_the_platform_maximum() -> Result<(), TokmdError> {
+        let args = json!({"limit": usize::MAX});
+        assert_eq!(parse_optional_usize(&args, "limit")?, Some(usize::MAX));
+        assert_eq!(parse_usize(&args, "limit", 0)?, usize::MAX);
+        Ok(())
     }
 
     #[test]
