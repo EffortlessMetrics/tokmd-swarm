@@ -106,10 +106,7 @@ pub(crate) fn check(args: &CliContextArgs, selected: &[ContextFileRow]) -> Resul
         return Ok(());
     }
 
-    // A modeled path can alias an output even when the walk excluded the
-    // exact output name. Check only the selected set, never the full inventory.
-    for row in selected {
-        let path = bundle_source_path(&row.path, args.paths.as_deref().unwrap_or_default());
+    let check_source = |path: &Path| -> Result<()> {
         // Unix needs just one stat per selected row, independent of the
         // directory depth and number of destinations.
         #[cfg(unix)]
@@ -120,11 +117,24 @@ pub(crate) fn check(args: &CliContextArgs, selected: &[ContextFileRow]) -> Resul
         for (output, _, target) in &destinations {
             ensure!(
                 target.as_ref() != Some(&source),
-                "Output {} aliases selected source {}. Choose a different destination",
+                "Output {} aliases input {}. Choose a different destination",
                 output.display(),
                 path.display()
             );
         }
+        Ok(())
+    };
+
+    // The scanner removes destinations before ranking. An explicitly named
+    // input must still be protected even when the selection is empty.
+    let roots = args.paths.as_deref().unwrap_or_default();
+    for root in roots {
+        check_source(root)?;
+    }
+    // A modeled path can also alias an output. Check only the selected set,
+    // never the full inventory.
+    for row in selected {
+        check_source(&bundle_source_path(&row.path, roots))?;
     }
     Ok(())
 }

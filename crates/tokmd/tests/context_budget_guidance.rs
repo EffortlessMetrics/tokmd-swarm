@@ -401,3 +401,32 @@ fn bundle_parent_of_scan_root_preserves_inputs() -> Result<()> {
     }
     Ok(())
 }
+
+#[test]
+fn explicit_inputs_are_protected_even_when_excluded_or_over_budget() -> Result<()> {
+    let dir = tempdir()?;
+    let root = dir.path();
+    fs::create_dir(root.join("packet"))?;
+    let content = source(true);
+    for (input, options) in [
+        ("sample.rs", &["--output", "./sample.rs", "--force"][..]),
+        ("./sample.rs", &["--log", "sample.rs"]),
+        ("packet/bundle.txt", &["--output-dir", "packet", "--force"]),
+    ] {
+        fs::write(root.join(input), &content)?;
+        for budget in ["1", "1000"] {
+            Command::new(env!("CARGO_BIN_EXE_tokmd"))
+                .current_dir(root)
+                .timeout(Duration::from_secs(5))
+                .args(["context", input, "--mode", "json", "--budget", budget])
+                .args(options)
+                .assert()
+                .code(1)
+                .stdout("")
+                .stderr(predicate::str::contains("aliases"));
+            assert_eq!(fs::read_to_string(root.join(input))?, content);
+            assert!(!root.join("packet/receipt.json").exists());
+        }
+    }
+    Ok(())
+}
