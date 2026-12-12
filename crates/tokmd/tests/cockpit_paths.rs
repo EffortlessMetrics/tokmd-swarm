@@ -111,7 +111,16 @@ fn relative_and_absolute_baselines_exclude_only_the_selected_receipt() -> Result
         .arg(name)
         .assert()
         .success();
-    for selected in [root.join(name), name.to_owned(), Path::new(".").join(name)] {
+    let mut selections = vec![root.join(name), name.to_owned(), Path::new(".").join(name)];
+    fs::create_dir(root.join("nested"))?;
+    selections.push(Path::new("nested/..").join(name));
+    #[cfg(unix)]
+    {
+        let alias = dir.path().join("alias");
+        std::os::unix::fs::symlink(&root, &alias)?;
+        selections.push(alias.join(name));
+    }
+    for selected in selections {
         let report = cockpit(&root, Some(&selected))?;
         let gate = report
             .pointer("/evidence/determinism")
@@ -119,6 +128,16 @@ fn relative_and_absolute_baselines_exclude_only_the_selected_receipt() -> Result
         assert_eq!(gate["status"], "pass", "{selected:?}: {gate}");
         assert_eq!(gate["expected_hash"], gate["actual_hash"]);
     }
+    // An external receipt must not exclude a same-named file in the repo.
+    let outside = dir.path().join(name);
+    fs::copy(root.join(name), &outside)?;
+    let external = cockpit(&root, Some(&outside))?;
+    assert_eq!(external["evidence"]["determinism"]["status"], "warn");
+    fs::remove_file(root.join(name))?;
+    let external = cockpit(&root, Some(&outside))?;
+    assert_eq!(external["evidence"]["determinism"]["status"], "pass");
+    fs::copy(outside, root.join(name))?;
+
     // A neighboring file is still part of the source hash.
     fs::write(root.join("another.rs"), "fn other() {}\n")?;
     let changed = cockpit(&root, Some(name))?;
