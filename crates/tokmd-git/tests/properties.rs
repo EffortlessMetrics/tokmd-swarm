@@ -484,9 +484,12 @@ fn repo_root_finds_git_dir_in_ancestors() {
     let status = tokmd_git::git_cmd()
         .args(["init", "-q"])
         .current_dir(dir.path())
-        .status()
-        .expect("failed to spawn git");
-    assert!(status.success(), "git init failed: {status}");
+        .status();
+    assert!(
+        status.as_ref().is_ok_and(|exit| exit.success()),
+        "git {:?} failed: {status:?}",
+        ["init", "-q"]
+    );
     let result = repo_root(dir.path());
     assert!(result.is_some(), "repo_root should find the git repo");
     // Canonicalize both paths to handle symlinks and path normalization
@@ -505,9 +508,12 @@ fn repo_root_finds_git_dir_from_nested_path() {
     let status = tokmd_git::git_cmd()
         .args(["init", "-q"])
         .current_dir(dir.path())
-        .status()
-        .expect("failed to spawn git");
-    assert!(status.success(), "git init failed: {status}");
+        .status();
+    assert!(
+        status.as_ref().is_ok_and(|exit| exit.success()),
+        "git {:?} failed: {status:?}",
+        ["init", "-q"]
+    );
     let nested = dir.path().join("src").join("lib");
     std::fs::create_dir_all(&nested).unwrap();
     let result = repo_root(&nested);

@@ -10,13 +10,12 @@ mod git_tests {
     use tokmd_types::{ChildIncludeMode, ExportData, FileKind, FileRow};
 
     fn git_cmd(dir: &std::path::Path, args: &[&str]) {
-        let status = tokmd_git::git_cmd()
-            .arg("-C")
-            .arg(dir)
-            .args(args)
-            .status()
-            .expect("git command failed");
-        assert!(status.success());
+        let status = tokmd_git::git_cmd().arg("-C").arg(dir).args(args).status();
+        assert!(
+            status.as_ref().is_ok_and(|exit| exit.success()),
+            "git {:?} failed: {status:?}",
+            args
+        );
     }
 
     #[test]

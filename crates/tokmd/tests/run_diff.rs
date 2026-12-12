@@ -508,12 +508,12 @@ fn git_available() -> bool {
 
 #[cfg(feature = "git")]
 fn git_cmd(dir: &std::path::Path, args: &[&str]) {
-    let status = tokmd_git::git_cmd()
-        .args(args)
-        .current_dir(dir)
-        .status()
-        .expect("git command failed to run");
-    assert!(status.success(), "git command failed");
+    let status = tokmd_git::git_cmd().args(args).current_dir(dir).status();
+    assert!(
+        status.as_ref().is_ok_and(|exit| exit.success()),
+        "git {:?} failed: {status:?}",
+        args
+    );
 }
 
 // =============================================================================

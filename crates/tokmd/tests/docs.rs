@@ -51,12 +51,12 @@ fn git_recipe_fixture() -> tempfile::TempDir {
 }
 
 fn run_git(cwd: &Path, args: &[&str]) {
-    let status = tokmd_git::git_cmd()
-        .current_dir(cwd)
-        .args(args)
-        .status()
-        .unwrap();
-    assert!(status.success(), "git {args:?} failed with {status}");
+    let status = tokmd_git::git_cmd().current_dir(cwd).args(args).status();
+    assert!(
+        status.as_ref().is_ok_and(|exit| exit.success()),
+        "git {:?} failed: {status:?}",
+        args
+    );
 }
 
 #[test]

@@ -4,7 +4,7 @@
 //! handling, hidden file behavior, symlink handling, asset detection,
 //! property-based determinism, and edge cases.
 
-#[path = "../src/walk/git/command.rs"]
+#[path = "support/git.rs"]
 mod fixture_git;
 
 use std::fs;
@@ -82,11 +82,7 @@ fn walk_max_files_respected() {
 // ============================================================================
 
 fn init_git(dir: &Path) {
-    fixture_git::git_cmd()
-        .args(["init", "-q"])
-        .current_dir(dir)
-        .output()
-        .unwrap();
+    fixture_git::run(dir, &["init", "-q"]);
 }
 
 #[test]

@@ -4,7 +4,7 @@
 //! symlink behavior, empty directories, file extension filtering,
 //! asset categorization, deterministic ordering, and property-based tests.
 
-#[path = "../src/walk/git/command.rs"]
+#[path = "support/git.rs"]
 mod fixture_git;
 
 use std::fs;
@@ -37,11 +37,7 @@ fn write(dir: &Path, name: &str, content: &str) {
 /// Create a temp dir with `git init` so gitignore rules are respected.
 fn git_dir() -> tempfile::TempDir {
     let d = tmpdir();
-    fixture_git::git_cmd()
-        .args(["init", "--quiet"])
-        .current_dir(d.path())
-        .output()
-        .expect("git init failed");
+    fixture_git::run(d.path(), &["init", "--quiet"]);
     d
 }
 
@@ -215,11 +211,7 @@ fn walk_dot_git_excluded_when_files_tracked() {
     let dir = git_dir();
     write(dir.path(), "src/main.rs", "fn main() {}");
     // Stage a file so git ls-files returns results
-    fixture_git::git_cmd()
-        .args(["add", "src/main.rs"])
-        .current_dir(dir.path())
-        .output()
-        .unwrap();
+    fixture_git::run(dir.path(), &["add", "src/main.rs"]);
     let files = list_files(dir.path(), None).unwrap();
     let git_files: Vec<_> = files
         .iter()

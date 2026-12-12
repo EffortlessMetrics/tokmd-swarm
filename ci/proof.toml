@@ -988,6 +988,7 @@ paths = [
   "crates/tokmd-git/tests/**",
   "crates/tokmd-scan/src/walk/git.rs",
   "crates/tokmd-scan/src/walk/git/command.rs",
+  "crates/tokmd-scan/tests/support/git.rs",
   "crates/tokmd-scan/src/walk/mod.rs",
   "crates/tokmd-scan/tests/walk_git_env_boundaries.rs",
   "crates/tokmd-scan/tests/walk_git_path_encoding.rs",

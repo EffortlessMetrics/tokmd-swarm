@@ -23,59 +23,56 @@ fn git_add(dir: &Path, path: &str) {
 }
 
 #[test]
-fn list_files_ignores_inherited_git_env_overrides() {
+fn list_files_ignores_inherited_git_env_overrides() -> anyhow::Result<()> {
     // Run the entire fixture under hook-style overrides, including setup.
     // The parent and other tests never have to mutate process-wide state.
     const CHILD: &str = "TOKMD_GIT_FIXTURE_CHILD";
     if std::env::var_os(CHILD).is_none() {
-        let caller = tempfile::tempdir().unwrap();
-        let output = Command::new(std::env::current_exe().unwrap())
+        let caller = tempfile::tempdir()?;
+        let output = Command::new(std::env::current_exe()?)
             .args(["--exact", "list_files_ignores_inherited_git_env_overrides"])
             .env(CHILD, "1")
             .env("GIT_DIR", caller.path().join(".git"))
             .env("GIT_WORK_TREE", caller.path())
             .env("GIT_INDEX_FILE", caller.path().join("index"))
             .env("GIT_CONFIG", caller.path().join("config"))
-            .output()
-            .unwrap();
+            .output()?;
         assert!(
-            caller.path().read_dir().unwrap().next().is_none(),
+            caller.path().read_dir()?.next().is_none(),
             "fixture wrote to the caller's checkout"
         );
         assert!(
             output.status.success() && String::from_utf8_lossy(&output.stdout).contains("1 passed"),
             "child test failed or was not selected: {output:?}"
         );
-        return;
+        return Ok(());
     }
 
-    let repo = tempfile::tempdir().unwrap();
+    let repo = tempfile::tempdir()?;
 
     init_git_repo(repo.path());
     let status = git_in(repo.path())
         .args(["config", "user.email", "tokmd@example.com"])
-        .status()
-        .unwrap();
+        .status()?;
     assert!(status.success(), "git config user.email failed");
     let status = git_in(repo.path())
         .args(["config", "user.name", "tokmd"])
-        .status()
-        .unwrap();
+        .status()?;
     assert!(status.success(), "git config user.name failed");
 
-    std::fs::write(repo.path().join("tracked.txt"), "tracked\n").unwrap();
+    std::fs::write(repo.path().join("tracked.txt"), "tracked\n")?;
     git_add(repo.path(), "tracked.txt");
     let status = git_in(repo.path())
         .args(["commit", "-m", "tracked"])
-        .status()
-        .unwrap();
+        .status()?;
     assert!(status.success(), "git commit failed");
 
-    std::fs::write(repo.path().join("untracked.txt"), "untracked\n").unwrap();
+    std::fs::write(repo.path().join("untracked.txt"), "untracked\n")?;
 
-    let files = list_files(repo.path(), None).unwrap();
+    let files = list_files(repo.path(), None)?;
 
     assert_eq!(files, vec![std::path::PathBuf::from("tracked.txt")]);
+    Ok(())
 }
 
 #[test]

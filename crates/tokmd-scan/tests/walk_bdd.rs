@@ -3,7 +3,7 @@
 //! These tests exercise filesystem traversal edge cases:
 //! gitignore support, symlinks, hidden files, and empty directories.
 
-#[path = "../src/walk/git/command.rs"]
+#[path = "support/git.rs"]
 mod fixture_git;
 
 use std::path::PathBuf;
@@ -26,13 +26,7 @@ fn non_git_tempdir() -> TempDir {
 /// returns an empty list and falls back to WalkBuilder.
 fn git_tempdir() -> TempDir {
     let tmp = TempDir::new().expect("failed to create tempdir");
-    fixture_git::git_cmd()
-        .arg("init")
-        .current_dir(tmp.path())
-        .stdout(std::process::Stdio::null())
-        .stderr(std::process::Stdio::null())
-        .status()
-        .expect("git init failed");
+    fixture_git::run(tmp.path(), &["init"]);
     tmp
 }
 

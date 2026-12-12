@@ -13,13 +13,13 @@ fn git_in(dir: &Path) -> Command {
 }
 
 #[test]
-fn get_file_stats_ignores_inherited_git_env_overrides() {
+fn get_file_stats_ignores_inherited_git_env_overrides() -> anyhow::Result<()> {
     // Run the entire fixture under hook-style overrides, including setup.
     // The parent and other tests never have to mutate process-wide state.
     const CHILD: &str = "TOKMD_GIT_FIXTURE_CHILD";
     if std::env::var_os(CHILD).is_none() {
-        let caller = tempfile::tempdir().unwrap();
-        let output = Command::new(std::env::current_exe().unwrap())
+        let caller = tempfile::tempdir()?;
+        let output = Command::new(std::env::current_exe()?)
             .args([
                 "--exact",
                 "get_file_stats_ignores_inherited_git_env_overrides",
@@ -29,35 +29,29 @@ fn get_file_stats_ignores_inherited_git_env_overrides() {
             .env("GIT_WORK_TREE", caller.path())
             .env("GIT_INDEX_FILE", caller.path().join("index"))
             .env("GIT_CONFIG", caller.path().join("config"))
-            .output()
-            .unwrap();
+            .output()?;
         assert!(
-            caller.path().read_dir().unwrap().next().is_none(),
+            caller.path().read_dir()?.next().is_none(),
             "fixture wrote to the caller's checkout"
         );
         assert!(
             output.status.success() && String::from_utf8_lossy(&output.stdout).contains("1 passed"),
             "child test failed or was not selected: {output:?}"
         );
-        return;
+        return Ok(());
     }
 
-    let repo = tempfile::tempdir().unwrap();
+    let repo = tempfile::tempdir()?;
 
-    let status = git_in(repo.path())
-        .args(["init", "-b", "main"])
-        .status()
-        .unwrap();
+    let status = git_in(repo.path()).args(["init", "-b", "main"]).status()?;
     assert!(status.success(), "git init failed");
     let status = git_in(repo.path())
         .args(["config", "user.email", "tokmd@example.com"])
-        .status()
-        .unwrap();
+        .status()?;
     assert!(status.success(), "git config user.email failed");
     let status = git_in(repo.path())
         .args(["config", "user.name", "tokmd"])
-        .status()
-        .unwrap();
+        .status()?;
     assert!(status.success(), "git config user.name failed");
     // Disable commit signing so host signing config doesn't break the fixture.
     let _ = git_in(repo.path())
@@ -67,26 +61,25 @@ fn get_file_stats_ignores_inherited_git_env_overrides() {
         .args(["config", "tag.gpgsign", "false"])
         .status();
 
-    std::fs::write(repo.path().join("tracked.txt"), "one\n").unwrap();
-    let status = git_in(repo.path()).args(["add", "."]).status().unwrap();
+    std::fs::write(repo.path().join("tracked.txt"), "one\n")?;
+    let status = git_in(repo.path()).args(["add", "."]).status()?;
     assert!(status.success(), "git add base failed");
     let status = git_in(repo.path())
         .args(["commit", "-m", "base"])
-        .status()
-        .unwrap();
+        .status()?;
     assert!(status.success(), "git commit base failed");
 
-    std::fs::write(repo.path().join("tracked.txt"), "one\ntwo\n").unwrap();
-    let status = git_in(repo.path()).args(["add", "."]).status().unwrap();
+    std::fs::write(repo.path().join("tracked.txt"), "one\ntwo\n")?;
+    let status = git_in(repo.path()).args(["add", "."]).status()?;
     assert!(status.success(), "git add head failed");
     let status = git_in(repo.path())
         .args(["commit", "-m", "head"])
-        .status()
-        .unwrap();
+        .status()?;
     assert!(status.success(), "git commit head failed");
 
-    let stats = get_file_stats(repo.path(), "HEAD~1", "HEAD", GitRangeMode::TwoDot).unwrap();
+    let stats = get_file_stats(repo.path(), "HEAD~1", "HEAD", GitRangeMode::TwoDot)?;
 
     assert_eq!(stats.len(), 1);
     assert_eq!(stats[0].path, "tracked.txt");
+    Ok(())
 }

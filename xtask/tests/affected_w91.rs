@@ -583,6 +583,7 @@ fn scanner_git_constructor_runs_the_fixture_and_walker_checks() -> Result<()> {
     let paths = [
         "crates/tokmd-scan/src/walk/git.rs",
         "crates/tokmd-scan/src/walk/git/command.rs",
+        "crates/tokmd-scan/tests/support/git.rs",
         "crates/tokmd-scan/tests/walk_git_env_boundaries.rs",
     ];
     let command = "cargo test --locked -p tokmd-scan --test walk_git_env_boundaries --verbose";

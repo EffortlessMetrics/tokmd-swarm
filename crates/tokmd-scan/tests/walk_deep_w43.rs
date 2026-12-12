@@ -3,7 +3,7 @@
 //! Covers gitignore handling, symlink behavior, file metadata edge cases,
 //! traversal with mixed content, and license_candidates corner cases.
 
-#[path = "../src/walk/git/command.rs"]
+#[path = "support/git.rs"]
 mod fixture_git;
 
 use std::fs;
@@ -19,11 +19,7 @@ fn list_files_respects_gitignore_patterns() {
     let dir = tempfile::tempdir().unwrap();
     // git init so the ignore crate recognizes .gitignore; no files staged
     // so git ls-files returns empty → falls through to WalkBuilder
-    fixture_git::git_cmd()
-        .args(["init", "-q"])
-        .current_dir(dir.path())
-        .output()
-        .unwrap();
+    fixture_git::run(dir.path(), &["init", "-q"]);
     fs::write(dir.path().join(".gitignore"), "*.log\n").unwrap();
     fs::write(dir.path().join("app.rs"), "fn main() {}").unwrap();
     fs::write(dir.path().join("debug.log"), "log data").unwrap();
@@ -47,11 +43,7 @@ fn list_files_respects_gitignore_patterns() {
 #[test]
 fn list_files_respects_gitignore_directory_pattern() {
     let dir = tempfile::tempdir().unwrap();
-    fixture_git::git_cmd()
-        .args(["init", "-q"])
-        .current_dir(dir.path())
-        .output()
-        .unwrap();
+    fixture_git::run(dir.path(), &["init", "-q"]);
     fs::write(dir.path().join(".gitignore"), "build/\n").unwrap();
     fs::create_dir_all(dir.path().join("build")).unwrap();
     fs::write(dir.path().join("build").join("output.o"), "binary").unwrap();
@@ -72,11 +64,7 @@ fn list_files_respects_gitignore_directory_pattern() {
 #[test]
 fn list_files_respects_nested_gitignore() {
     let dir = tempfile::tempdir().unwrap();
-    fixture_git::git_cmd()
-        .args(["init", "-q"])
-        .current_dir(dir.path())
-        .output()
-        .unwrap();
+    fixture_git::run(dir.path(), &["init", "-q"]);
     fs::create_dir_all(dir.path().join("sub")).unwrap();
     fs::write(dir.path().join("sub").join(".gitignore"), "*.tmp\n").unwrap();
     fs::write(dir.path().join("sub").join("keep.rs"), "x").unwrap();
