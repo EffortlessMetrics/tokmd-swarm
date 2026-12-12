@@ -285,13 +285,23 @@ fn linked_output_does_not_truncate_the_selected_source() -> Result<()> {
     let content = source(true);
     fs::write(&input, &content)?;
     fs::hard_link(&input, root.join("bundle.txt"))?;
-    bounded_bundle(root)
-        .args(["--budget", "1000", "--output", "bundle.txt"])
-        .assert()
-        .code(1)
-        .stdout("")
-        .stderr(predicate::str::contains("aliases selected source"));
-    assert_eq!(fs::read_to_string(&input)?, content);
+    std::os::unix::fs::symlink(&input, root.join("alias.txt"))?;
+    for budget in ["1", "1000"] {
+        for (destination, cause) in [
+            ("bundle.txt", "multiple hard links"),
+            ("alias.txt", "symbolic link"),
+        ] {
+            for flag in ["--output", "--log"] {
+                bounded_bundle(root)
+                    .args(["--budget", budget, flag, destination])
+                    .assert()
+                    .code(1)
+                    .stdout("")
+                    .stderr(predicate::str::contains(cause));
+                assert_eq!(fs::read_to_string(&input)?, content);
+            }
+        }
+    }
     Ok(())
 }
 

@@ -14,15 +14,45 @@ type FileId = (u64, u64);
 #[cfg(not(unix))]
 type FileId = PathBuf;
 
-fn file_id(path: &Path) -> std::io::Result<FileId> {
+#[cfg(unix)]
+fn file_id(meta: &std::fs::Metadata) -> FileId {
+    use std::os::unix::fs::MetadataExt;
+    (meta.dev(), meta.ino())
+}
+
+// A symlink target can disappear from the scan under the output exclusion.
+// A second hard link may also be outside the budget. Check the destination
+// itself, even for empty selections, before opening any file for writing.
+fn check_leaf(path: &Path) -> Result<Option<FileId>> {
+    let meta = match path.symlink_metadata() {
+        Ok(meta) => meta,
+        Err(err) if err.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+        Err(err) => {
+            return Err(err)
+                .with_context(|| format!("Failed to inspect output path: {}", path.display()));
+        }
+    };
+    ensure!(
+        !meta.is_symlink(),
+        OutputAlias(format!(
+            "Output {} is a symbolic link. Choose a separate file",
+            path.display()
+        ))
+    );
     #[cfg(unix)]
     {
         use std::os::unix::fs::MetadataExt;
-        let meta = path.metadata()?;
-        Ok((meta.dev(), meta.ino()))
+        ensure!(
+            !meta.is_file() || meta.nlink() == 1,
+            OutputAlias(format!(
+                "Output {} has multiple hard links. Choose a separate file",
+                path.display()
+            ))
+        );
+        Ok(Some(file_id(&meta)))
     }
     #[cfg(not(unix))]
-    path.canonicalize()
+    Ok(Some(path.canonicalize()?))
 }
 
 // Resolve existing parent aliases even when the bundle directory is new.
@@ -65,18 +95,11 @@ pub(crate) fn check(args: &CliContextArgs, selected: &[ContextFileRow]) -> Resul
         .cloned()
         .chain(artifacts)
     {
-        let id = match file_id(&path) {
-            Ok(id) => Some(id),
-            Err(err) if err.kind() == std::io::ErrorKind::NotFound => None,
-            Err(err) => {
-                return Err(err)
-                    .with_context(|| format!("Failed to inspect output path: {}", path.display()));
-            }
-        };
+        let id = check_leaf(&path)?;
         let physical = destination_path(&path)?;
-        for (other, resolved, identity) in &destinations {
+        for (other, resolved, other_id) in &destinations {
             ensure!(
-                physical != *resolved && (id.is_none() || id != *identity),
+                physical != *resolved && (id.is_none() || id != *other_id),
                 OutputAlias(format!(
                     "Output destinations {} and {} refer to the same file. Choose distinct paths",
                     path.display(),
@@ -95,8 +118,12 @@ pub(crate) fn check(args: &CliContextArgs, selected: &[ContextFileRow]) -> Resul
     // can also resolve to outputs, so check the paths the renderer will open.
     let roots = args.paths.as_deref().unwrap_or_default();
     let check_source = |path: &Path| -> Result<()> {
-        let id =
-            file_id(path).with_context(|| format!("Failed to open file: {}", path.display()))?;
+        // Use one stat per selected row on Unix, regardless of destination count.
+        #[cfg(unix)]
+        let source = path.metadata().map(|meta| file_id(&meta));
+        #[cfg(not(unix))]
+        let source = path.canonicalize();
+        let id = source.with_context(|| format!("Failed to open file: {}", path.display()))?;
         for (output, _, target) in &destinations {
             ensure!(
                 target.as_ref() != Some(&id),
