@@ -166161,25 +166161,6 @@ line = 309
 column = 18
 
 [[allow]]
-id = "panic-8808"
-path = "crates/tokmd-analysis/src/license/mod.rs"
-family = "range_indexing"
-classification = "production"
-owner = "tokmd-analysis"
-explanation = "receipted baseline debt; remove or make fallible before expiry"
-expires = "2026-12-31"
-
-[allow.selector]
-kind = "indexing"
-container = "parse_toml_key"
-callee = "[]"
-receiver_fingerprint = "['[' , ']'][..]"
-
-[allow.last_seen]
-line = 122
-column = 42
-
-[[allow]]
 id = "panic-8809"
 path = "crates/tokmd-analysis/src/license/tests/bdd.rs"
 family = "unwrap"
