@@ -36,9 +36,12 @@ pub fn normalize_exclude_pattern(root: &Path, path: &Path) -> String {
 }
 
 fn output_label(path: &Path) -> anyhow::Result<String> {
-    let native = path
-        .to_str()
-        .ok_or_else(|| anyhow::anyhow!("Output path is not valid UTF-8: {}", path.display()))?;
+    let native = path.to_str().ok_or_else(|| {
+        DestinationError(format!(
+            "Output path is not valid UTF-8: {}",
+            path.display()
+        ))
+    })?;
     Ok(if cfg!(windows) {
         native.replace('\\', "/")
     } else {
@@ -46,7 +49,7 @@ fn output_label(path: &Path) -> anyhow::Result<String> {
     })
 }
 
-/// The destination check already names the conflicting files and the repair.
+/// Identifies an output failure without interpreting words in the destination path.
 #[derive(Debug)]
 pub struct DestinationError(pub String);
 

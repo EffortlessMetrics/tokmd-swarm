@@ -35,13 +35,12 @@ fn link_count(path: &Path) -> std::io::Result<u64> {
 // A second hard link may also be outside the budget. Check the destination
 // itself, even for empty selections, before opening any file for writing.
 fn check_leaf(path: &Path) -> Result<Option<FileId>> {
+    let inspect_error =
+        || DestinationError(format!("Failed to inspect output path: {}", path.display()));
     let meta = match path.symlink_metadata() {
         Ok(meta) => meta,
         Err(err) if err.kind() == std::io::ErrorKind::NotFound => return Ok(None),
-        Err(err) => {
-            return Err(err)
-                .with_context(|| format!("Failed to inspect output path: {}", path.display()));
-        }
+        Err(err) => return Err(err).with_context(inspect_error),
     };
     ensure!(
         !meta.is_symlink(),
@@ -64,8 +63,7 @@ fn check_leaf(path: &Path) -> Result<Option<FileId>> {
         #[cfg(unix)]
         let links = std::os::unix::fs::MetadataExt::nlink(&meta);
         #[cfg(windows)]
-        let links = link_count(path)
-            .with_context(|| format!("Failed to inspect output path: {}", path.display()))?;
+        let links = link_count(path).with_context(inspect_error)?;
         ensure!(
             links == 1,
             DestinationError(format!(
@@ -79,7 +77,7 @@ fn check_leaf(path: &Path) -> Result<Option<FileId>> {
         Ok(Some(file_id(&meta)))
     }
     #[cfg(not(unix))]
-    Ok(Some(path.canonicalize()?))
+    Ok(Some(path.canonicalize().with_context(inspect_error)?))
 }
 
 pub(crate) fn bundle_artifacts(dir: &Path) -> [PathBuf; 3] {
