@@ -632,7 +632,7 @@ fn rust_file_fallback_counts_only_visible_decisions() -> anyhow::Result<()> {
         assert_eq!(file.function_count, 1);
         assert_eq!(file.cyclomatic_complexity, expected, "{source}");
         assert_eq!(report.max_cyclomatic, expected);
-        assert_eq!(file.functions.as_deref(), Some([].as_slice()));
+        assert!(file.functions.as_ref().is_some_and(Vec::is_empty));
     }
     Ok(())
 }
