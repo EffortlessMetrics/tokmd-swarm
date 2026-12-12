@@ -1225,6 +1225,20 @@ fn agent_guidance_scope_reduces_and_deduplicates_commands() -> Result<()> {
 }
 
 #[test]
+fn syntax_inputs_select_cli_boundary_tests() -> Result<()> {
+    require_proof_once(
+        &[
+            "crates/tokmd-analysis/src/ast/registry.rs",
+            "crates/tokmd-analysis/src/ast/registry/input.rs",
+            "crates/tokmd/src/commands/syntax.rs",
+            "crates/tokmd/tests/cli_syntax_integration.rs",
+        ],
+        "analysis_ast_shadow",
+        "cargo test --locked -p tokmd --all-features --test cli_syntax_integration --verbose",
+    )
+}
+
+#[test]
 fn syntax_export_adapters_and_truth_select_the_ownership_tests() -> Result<()> {
     require_proof_once(
         &[
