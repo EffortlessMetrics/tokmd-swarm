@@ -14,13 +14,11 @@ pub(crate) fn handle(args: cli::CliAnalyzeArgs, global: &cli::GlobalArgs) -> Res
     if let Some(key) = args.explain.as_deref() {
         let normalized = key.trim().to_ascii_lowercase();
         if normalized == "list" || normalized == "all" || normalized == "keys" {
-            print!("{}", analysis_explain::catalog());
-            return Ok(());
+            return crate::stdout::bytes("analysis catalog", analysis_explain::catalog());
         }
 
         if let Some(explanation) = analysis_explain::lookup(key) {
-            println!("{}", explanation);
-            return Ok(());
+            return crate::stdout::line("analysis explanation", explanation);
         }
 
         bail!(

@@ -13,6 +13,9 @@ pub(crate) fn handle(args: cli::CompletionsArgs) -> Result<()> {
         cli::Shell::Powershell => clap_complete::Shell::PowerShell,
         cli::Shell::Zsh => clap_complete::Shell::Zsh,
     };
-    generate(shell, &mut cmd, name, &mut std::io::stdout());
-    Ok(())
+    // Generators can panic on writer errors (including Fish's try_generate
+    // helper), so give them an infallible buffer before touching stdout.
+    let mut output = Vec::new();
+    generate(shell, &mut cmd, name, &mut output);
+    crate::stdout::bytes("completions", output)
 }
