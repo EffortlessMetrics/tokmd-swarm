@@ -321,9 +321,9 @@ targets and refuses to replace newer or conflicting ones.
 
 Leave `create_minor` disabled for a patch release. For the first stable
 release of a new minor (for example, `1.16.0`), explicitly enable it to
-create only the new `1.16` alias. The workflow must read the exact public
-manifest by digest and receive a specific missing-manifest response for
-the new alias. Ambiguous errors stop the operation. A retry accepts the
+create only the new `1.16` alias. The workflow must fetch the public manifest
+for the exact version tag, verify its digest header and SHA-256, and receive
+a specific missing-manifest response for the new alias. Ambiguous errors stop the operation. A retry accepts the
 same digest. Missing major, latest or Action aliases need a separate decision.
 
 ### Release-object verification
