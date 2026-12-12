@@ -489,6 +489,26 @@ mod tests {
     }
 
     #[test]
+    fn review_packet_distinguishes_a_hosted_hard_link_from_a_separate_copy() -> anyhow::Result<()> {
+        let dir = tempdir()?;
+        write_valid_packet(dir.path());
+        let comment = dir.path().join("comment.md");
+        let hosted = dir.path().join(HOSTED_COMMENT_COPY);
+        fs::copy(&comment, &hosted)?;
+        anyhow::ensure!(validate_review_packet_dir(dir.path())?.ok);
+        fs::remove_file(&hosted)?;
+        fs::hard_link(&comment, &hosted)?;
+        let error = validate_review_packet_dir(dir.path())
+            .err()
+            .ok_or_else(|| anyhow::anyhow!("accepted a hard link to the hosted copy"))?;
+        anyhow::ensure!(
+            error.to_string().contains("must not be listed in manifest"),
+            "{error:#}"
+        );
+        Ok(())
+    }
+
+    #[test]
     fn nested_proof_artifact_is_hash_verified() {
         let dir = tempdir().expect("tempdir");
         write_valid_packet(dir.path());
