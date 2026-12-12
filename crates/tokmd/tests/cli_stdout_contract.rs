@@ -11,6 +11,10 @@ use tempfile::TempDir;
 #[cfg(feature = "git")]
 mod common;
 
+#[path = "support/cli_output.rs"]
+mod cli_output;
+use cli_output::command;
+
 struct Fixture(TempDir);
 
 impl Fixture {
@@ -26,21 +30,7 @@ impl Fixture {
     }
 
     fn command(&self, args: &[&str]) -> Command {
-        let root = self.0.path();
-        let mut cmd = Command::new(assert_cmd::cargo::cargo_bin!("tokmd"));
-        cmd.current_dir(root)
-            .env("TOKMD_CONFIG", root.join("tokmd.toml"))
-            .env("XDG_CONFIG_HOME", root)
-            .env("APPDATA", root)
-            .env("NO_COLOR", "1")
-            .env_remove("CLICOLOR_FORCE")
-            .env_remove("FORCE_COLOR")
-            .env_remove("TOKMD_PROFILE")
-            .env_remove("TOKMD_PROGRESS_EVENTS")
-            .env_remove("RUST_BACKTRACE")
-            .arg("--no-progress")
-            .args(args);
-        cmd
+        command(self.0.path(), args)
     }
 
     fn rejected(&self, args: &[&str]) -> Result<()> {

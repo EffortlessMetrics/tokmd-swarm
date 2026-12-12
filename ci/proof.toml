@@ -1157,6 +1157,7 @@ paths = [
   "crates/tokmd/src/analysis_utils.rs",
   "crates/tokmd/src/cli/**",
   "crates/tokmd/src/commands/**",
+  "crates/tokmd/src/interactive/**",
   "crates/tokmd/src/lib.rs",
   "crates/tokmd/src/config.rs",
   "crates/tokmd/src/config/**",
@@ -1168,6 +1169,7 @@ paths = [
   "fixtures/progress-events/**",
   "crates/tokmd/tests/cli_*.rs",
   "crates/tokmd/tests/integration.rs",
+  "crates/tokmd/tests/support/cli_output.rs",
   "crates/tokmd/tests/evidence_packet_*.rs",
   "crates/tokmd/tests/packet_*.rs",
   "crates/tokmd/tests/root_option_contract_w107.rs",
@@ -1189,7 +1191,7 @@ paths = [
 packages = ["tokmd"]
 proof = [
   "cargo test -p tokmd analysis_explain --verbose",
-  "cargo test -p tokmd --test cli_*stdout* --locked --verbose",
+  "cargo test -p tokmd --test cli_*stdout* --test cli_stderr --locked --verbose",
   "cargo test -p tokmd --test cli_snapshot_golden --verbose",
   "cargo test --locked -p tokmd --test integration --verbose",
   "cargo test -p tokmd --test cli_e2e --verbose",

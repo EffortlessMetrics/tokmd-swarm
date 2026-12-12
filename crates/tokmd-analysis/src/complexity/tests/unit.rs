@@ -599,3 +599,303 @@ fn test_extract_function_details_dispatches_languages() {
     // Unknown language returns no details (matches the `_ => Vec::new()` arm).
     assert!(extract_function_details("brainfuck", "+++.\n").is_empty());
 }
+
+#[test]
+fn rust_detail_uses_parameters_after_a_leading_comment() {
+    let functions = extract_function_details("Rust", "/* ) */ pub(crate) fn f(a: u8, b: u8) {}");
+    let result: Vec<_> = functions
+        .iter()
+        .map(|f| (f.name.as_str(), f.param_count))
+        .collect();
+    assert_eq!(result, [("f", Some(2))]);
+}
+
+#[test]
+fn rust_declarations_and_multiline_array_signatures_are_distinct() {
+    let code = "trait T {\n    fn declared();\n    fn f(x: [u8;\n        2]) {\n    }\n}";
+    let lines: Vec<_> = code.lines().collect();
+    assert_eq!(count_rust_functions(&lines), (2, 3));
+    assert_eq!(detect_fn_spans_rust(&lines), [(2, 4, "f".to_owned())]);
+}
+
+#[test]
+fn rust_detail_keeps_multiline_comment_context() {
+    let text = "/*\n    { */ fn f() {}";
+    let functions = extract_function_details("rust", text);
+    let result: Vec<_> = functions
+        .iter()
+        .map(|f| (f.name.as_str(), f.line_start, f.max_nesting))
+        .collect();
+    assert_eq!(result, [("f", 2, Some(1))]);
+}
+
+#[test]
+fn rust_masked_literals_separate_operators_in_details() {
+    for source in [
+        r#"fn f() { let _ = stringify!(/"x"/); }"#,
+        r###"fn f() { let _ = stringify!(/r##"x"##/); }"###,
+        "fn f(c: char) -> bool { matches!(c, 'a'|'b'|'c') }",
+    ] {
+        let functions = extract_function_details("Rust", source);
+        let metrics = functions
+            .iter()
+            .map(|f| (f.cyclomatic, f.cognitive, f.max_nesting))
+            .collect::<Vec<_>>();
+        assert_eq!(metrics, [(1, Some(0), Some(1))], "{source}");
+    }
+}
+
+fn assert_single_rust_branch(text: &str) {
+    use crate::content::complexity::{
+        estimate_cognitive_complexity, estimate_cyclomatic_complexity,
+    };
+
+    let details = extract_function_details("Rust", text);
+    let metrics: Vec<_> = details
+        .iter()
+        .map(|f| (f.name.as_str(), f.cyclomatic, f.cognitive))
+        .collect();
+    assert_eq!(metrics, [("branch", 2, Some(2))], "{text}");
+    let cyclomatic = estimate_cyclomatic_complexity(text, "rust");
+    let cognitive = estimate_cognitive_complexity(text, "rs");
+    assert_eq!(
+        (cyclomatic.function_count, cyclomatic.total_cc),
+        (1, 2),
+        "{text}"
+    );
+    assert_eq!(
+        (cognitive.function_count, cognitive.total),
+        (1, 2),
+        "{text}"
+    );
+}
+
+#[test]
+fn rust_branch_after_extern_abi_remains_visible() {
+    for abi in [r#"extern "C""#, "extern"] {
+        assert_single_rust_branch(&format!(
+            "pub {abi} fn branch(x: i32) -> i32 {{\n    if x > 0 {{ 1 }} else {{ 0 }}\n}}"
+        ));
+    }
+}
+
+#[test]
+fn rust_branch_after_literal_braces_remains_visible() {
+    for prefix in [
+        r#"let _ = "}";"#,
+        r###"let _ = r##"if { || }"##;"###,
+        "/* } */",
+        "// }",
+    ] {
+        assert_single_rust_branch(&format!(
+            "fn branch(x: bool) {{\n    {prefix}\n    if x {{ return; }}\n}}"
+        ));
+    }
+}
+
+#[test]
+fn rust_branch_inside_trait_body_skips_prior_signatures() {
+    let text = "trait T {\n    fn declared(&self);\n    fn branch(&self, x: bool) {\n        if x { return; }\n    }\n}";
+    assert_single_rust_branch(text);
+    let summary = crate::content::complexity::estimate_cognitive_complexity(
+        "trait T {\n fn only();\n}",
+        "rust",
+    );
+    assert_eq!(summary.function_count, 0);
+}
+
+#[test]
+fn rust_branch_after_const_generic_return_type() {
+    assert_single_rust_branch(
+        "fn branch(x: bool) -> Size<{ 1 + 1 }> {\n    if x { return Size; }\n    Size\n}",
+    );
+}
+
+#[test]
+fn array_length_operators_do_not_hide_later_functions() {
+    for first in [
+        "fn first(_: [u8; 1 << 2]) {}",
+        "fn first() -> [u8; 1 << 3] { [0; 8] }",
+        "fn first<T: Fn() -> [u8; 1 << 3]>() -> Size<{ 2 << 1 }> { Size }",
+    ] {
+        let text = format!("{first}\nfn second() {{}}");
+        assert_eq!(count_functions("Rust", &text), (2, 1), "{first}");
+        let details = extract_function_details("Rust", &text);
+        assert_eq!(
+            details.iter().map(|f| f.name.as_str()).collect::<Vec<_>>(),
+            ["first", "second"]
+        );
+    }
+}
+
+#[test]
+fn rust_identifiers_keep_their_spelling_in_details() {
+    let text =
+        "pub(crate)fn first() {}\nfn\tcafé() {}\npub(in crate::m) fn r#match(a: i32, b: i32) {}";
+    let functions = extract_function_details("Rust", text);
+    assert_eq!(
+        functions
+            .iter()
+            .map(|f| (f.name.as_str(), f.param_count))
+            .collect::<Vec<_>>(),
+        [("first", None), ("café", None), ("r#match", Some(2))]
+    );
+}
+
+#[test]
+fn rust_match_decisions_agree_in_file_and_detail_scores() {
+    let text = "fn branch(x: bool) { match x { true => (), false => () } }";
+    let functions = extract_function_details("Rust", text);
+    let summary = crate::content::complexity::estimate_cyclomatic_complexity(text, "rust");
+    assert_eq!(summary.total_cc, 4);
+    assert_eq!(
+        functions.iter().map(|f| f.cyclomatic).sum::<usize>(),
+        summary.total_cc
+    );
+}
+
+#[test]
+fn rust_branch_assigning_through_a_reference_counts_as_code() {
+    assert_single_rust_branch(
+        "fn branch(out: &mut u8, flag: bool) {\n    *out = if flag { 1 } else { 2 };\n}",
+    );
+}
+
+#[test]
+fn raw_rust_keywords_are_identifiers_and_not_decisions() {
+    let text = "fn r#match() {\n    let r#if = 1;\n    let r#loop = r#if + 2;\n}";
+    let details = extract_function_details("Rust", text);
+    assert_eq!(
+        details
+            .iter()
+            .map(|f| (f.name.as_str(), f.cyclomatic, f.cognitive))
+            .collect::<Vec<_>>(),
+        [("r#match", 1, Some(0))],
+    );
+}
+
+#[test]
+fn rust_visibility_can_be_separated_by_comments() {
+    let text = "pub (crate) fn f() {}\npub/*comment*/(crate) fn e\u{301}() {}";
+    let details = extract_function_details("Rust", text);
+    assert_eq!(
+        details.iter().map(|f| f.name.as_str()).collect::<Vec<_>>(),
+        ["f", "e\u{301}"],
+    );
+}
+
+#[test]
+fn rust_controls_can_end_a_masked_line() {
+    for source in [
+        "fn branch() {\n    if \"abc\"\n        .is_empty() {}\n}",
+        "fn branch(flag: bool) {\n    if /* explanation */\n        flag {}\n}",
+        "fn branch(flag: bool) {\n    if\tflag {}\n}",
+        "fn branch(flag: bool) {\n    if(flag) {}\n}",
+        "fn branch() {\n    loop{break;}\n}",
+        "fn branch(flag: bool) {\n    while\n        flag { break; }\n}",
+        "fn branch() {\n    for\n        _ in 0..3 {}\n}",
+        "fn branch() {\n    for(x,y) in [(0,1)] {}\n}",
+    ] {
+        assert_single_rust_branch(source);
+    }
+}
+
+#[test]
+fn rust_try_operators_count_before_postfix_and_binary_operators() {
+    use crate::content::complexity::estimate_cyclomatic_complexity;
+    for (source, expected) in [
+        (
+            "fn f(x: Option<&str>) -> Option<usize> { Some(x?.len()) }",
+            2,
+        ),
+        ("fn f(x: Option<Option<u8>>) -> Option<u8> { Some(x??) }", 3),
+        ("fn f(x: Option<usize>) -> Option<u8> { Some([0][x?]) }", 2),
+        ("fn f(x: Option<u8>) -> Option<u8> { Some(x?+1) }", 2),
+        ("fn f(x: Option<fn()>) -> Option<()> { x?(); Some(()) }", 2),
+        ("fn f(x: Option<&[u8]>) -> Option<u8> { Some(x?[0]) }", 2),
+        ("fn f<T: ?Sized>(_: &T) { let _ = \"?.\"; /* ?? */ }", 1),
+        ("fn f<T: ? Sized>(_: &T) {}", 1),
+        ("fn f<T:\n    ? Sized>(_: &T) {}", 1),
+        ("fn f(x: Option<u8>) -> Option<u16> { Some(x?as u16) }", 2),
+        (
+            "fn f(x: Option<u8>) -> Option<u8> { Some(x?/* value */) }",
+            2,
+        ),
+    ] {
+        let details = extract_function_details("Rust", source);
+        let summary = estimate_cyclomatic_complexity(source, "rust");
+        assert_eq!(
+            details.iter().map(|f| f.cyclomatic).collect::<Vec<_>>(),
+            [expected],
+            "{source}"
+        );
+        assert_eq!(summary.total_cc, expected, "{source}");
+    }
+}
+
+#[test]
+fn rust_for_binders_are_not_loops() {
+    use crate::content::complexity::{
+        estimate_cognitive_complexity, estimate_cyclomatic_complexity,
+    };
+    for gap in ["", "\n    ", "\n    /* bound */\n    "] {
+        let text = format!("fn f(_: impl for{gap}<'a> Fn(&'a str)) {{}}");
+        assert_eq!(
+            estimate_cyclomatic_complexity(&text, "Rust").total_cc,
+            1,
+            "{text}"
+        );
+        assert_eq!(
+            estimate_cognitive_complexity(&text, "rs").total,
+            0,
+            "{text}"
+        );
+    }
+}
+
+#[test]
+fn rust_trait_implementations_can_span_lines_and_precede_loops() {
+    use crate::content::complexity::{
+        estimate_cognitive_complexity, estimate_cyclomatic_complexity,
+    };
+    for header in [
+        "impl T for S",
+        "impl T for\n    S",
+        "impl\n    T\n    for\n    S",
+    ] {
+        let source = format!(
+            "fn f() {{\n    struct S; trait T {{}}\n    {header} {{}} for _ in 0..2 {{}}\n}}"
+        );
+        assert_eq!(
+            estimate_cyclomatic_complexity(&source, "rust").total_cc,
+            2,
+            "{source}"
+        );
+        assert_eq!(
+            estimate_cognitive_complexity(&source, "rs").total,
+            2,
+            "{source}"
+        );
+    }
+}
+
+#[test]
+fn rust_keyword_prefixes_in_names_are_not_decisions() {
+    use crate::content::complexity::{
+        estimate_cognitive_complexity, estimate_cyclomatic_complexity,
+    };
+    let code = "fn r#match() {\n    let iffy = 1;\n    let λif = 0;\n    let ifλ = 0;\n    let r#loop = iffy;\n    let r#while = λif;\n    let _ = stringify!(if);\n}";
+    assert_eq!(estimate_cyclomatic_complexity(code, "Rust").total_cc, 1);
+    assert_eq!(estimate_cognitive_complexity(code, "rs").total, 0);
+}
+
+#[test]
+fn rust_bare_macro_words_and_const_impls_preserve_following_loops() {
+    for body in [
+        "let _ = (stringify!(impl), for _ in 0..2 {});",
+        "let _ = stringify!(if\n); for _ in 0..2 {}",
+        "struct S; trait T<const N: usize> {} impl T<{1}> for S {} for _ in 0..2 {}",
+    ] {
+        assert_single_rust_branch(&format!("fn branch() {{\n    {body}\n}}"));
+    }
+}
