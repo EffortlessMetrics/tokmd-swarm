@@ -210,6 +210,34 @@ class AdmissionTests(unittest.TestCase):
                 self.assertEqual(Q.main(), 0)
             self.assertIn("admitted=true\n", output.read_text())
 
+    def test_job_deadline_at_admission_after_successful_ref_read(self):
+        event, context, refs = self.native_request()
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            event_path = root / "event"
+            event_path.write_text(json.dumps(event))
+            endpoint = time.monotonic_ns() + 10_000_000_000
+            for offset in (-1, 0, 1):
+                output = root / f"output-{offset}"
+                env = dict(GITHUB_EVENT_NAME="pull_request", GITHUB_EVENT_PATH=str(event_path),
+                           GITHUB_REPOSITORY=Q.REPOSITORY, GITHUB_REF=context["ref"],
+                           GITHUB_SHA=context["sha"], GITHUB_WORKFLOW_SHA=context["workflow_sha"],
+                           GITHUB_OUTPUT=str(output), GITHUB_ENV=str(root / "environment"),
+                           CI_BUDGET_MONO_NS=str(endpoint))
+                with self.subTest(offset=offset), patch.dict(os.environ, env, clear=True), \
+                        patch.object(Q.time, "monotonic_ns", return_value=endpoint - 10) as clock:
+                    def collect(*args):
+                        clock.return_value = endpoint + offset
+                        return refs
+
+                    with patch.object(Q, "live_refs", side_effect=collect) as read:
+                        status = Q.main()
+                    read.assert_called_once()
+                    self.assertEqual(status, 0 if offset < 0 else 1)
+                    result = output.read_text() if output.exists() else ""
+                    self.assertEqual("admitted=true" in result.splitlines(), offset < 0)
+                    self.assertFalse((root / "environment").exists(), "inherited anchor was rewritten")
+
     def test_native_label_alone_closed_wrong_pr_or_stale_merge_cannot_admit(self):
         event, context, refs = self.native_request()
         cases = [dict(event, pull_request=dict(event["pull_request"], body="")),

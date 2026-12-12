@@ -242,6 +242,27 @@ const steps=new Proxy({}, {get:()=>({outcome:'failure'})});process.stdout.write(
             env=env, capture_output=True, timeout=3)
         self.assertEqual(run.returncode, 0)
 
+    @unittest.skipUnless(sys.platform.startswith('linux'), 'Linux source-read boundary')
+    def test_source_read_does_not_renew_budget_after_output_setup(self):
+        create_directory = tempfile.TemporaryDirectory
+        now_ns = time.monotonic_ns()
+        endpoint = now_ns + 300_000_000
+
+        def delayed_directory(**kwargs):
+            nonlocal now_ns
+            directory = create_directory(**kwargs)
+            now_ns = endpoint + 1
+            return directory
+
+        with patch.dict(os.environ, CI_BUDGET_MONO_NS=str(endpoint), QUALIFICATION_DEADLINE=''), \
+                patch.object(time, 'monotonic_ns', side_effect=lambda: now_ns), \
+                patch.object(Q.tempfile, 'TemporaryDirectory', side_effect=delayed_directory) as setup, \
+                patch.object(subprocess, 'Popen', side_effect=AssertionError('Git launched after expiry')):
+            with self.assertRaises(subprocess.CalledProcessError) as refused:
+                Q.live_refs('734')
+            self.assertEqual(refused.exception.returncode, 124)
+            setup.assert_called_once()
+
     def test_near_expiry_source_read_is_bounded_and_cleaned_up(self):
         bindir = self.root / 'bin'
         bindir.mkdir()
