@@ -38,9 +38,18 @@ the file named above and regenerate a truncated or hand-edited receipt with
 
 For export JSONL input, `tokmd analyze` names the selected payload and the
 physical `JSONL line` that failed, counting blank lines. The following parser
-cause may use coordinates within that single record. Correct or regenerate the
-named export and retry the same command; malformed input emits no analysis
-receipt on stdout.
+cause may use coordinates within that single record. Type errors omit the
+rejected value. Correct or regenerate the named export and retry the same
+command. Malformed input emits no analysis receipt on stdout.
+
+If `tokmd analyze` reports a cyclic `export_file` reference, set that field in
+the named manifest to the run's data file (normally `export.jsonl`). Relative
+references in a chain start at the original run directory.
+
+For `tokmd diff`, an explicit language receipt can have any filename, including
+`receipt.json`. A run manifest selects its own `lang_file`. Check that the
+declared file exists alongside the manifest or at the stated relative path.
+A nearby `lang.json` cannot replace a missing declared file.
 
 Gate `--policy` and `--ratchet-config` files use TOML, even when their filenames
 end in `.json`. For `Failed to parse policy TOML`, fix the selected file's TOML

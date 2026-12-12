@@ -1,0 +1,179 @@
+#![cfg(feature = "analysis")]
+//! Run receipts can chain to other manifests but must terminate in export data.
+
+use std::fs;
+use std::path::Path;
+use std::process::Output;
+use std::time::Duration;
+
+use anyhow::Result;
+use assert_cmd::Command;
+use serde_json::{Value, json};
+use tempfile::{TempDir, tempdir};
+
+fn tokmd(root: &Path) -> Command {
+    let mut command = Command::new(env!("CARGO_BIN_EXE_tokmd"));
+    command
+        .current_dir(root)
+        .env_remove("TOKMD_PROFILE")
+        .env_remove("TOKMD_PROGRESS_EVENTS")
+        .env("TOKMD_CONFIG", root.join("tokmd.toml"))
+        .env("RAYON_NUM_THREADS", "1")
+        .timeout(Duration::from_secs(10))
+        .args(["--no-progress", "--config", "none"]);
+    command
+}
+
+fn run() -> Result<TempDir> {
+    let dir = tempdir()?;
+    let root = dir.path();
+    fs::write(root.join("tokmd.toml"), "")?;
+    fs::write(root.join("lib.rs"), "pub fn answer() -> i32 { 42 }\n")?;
+    tokmd(root)
+        .args(["run", "lib.rs", "--output-dir", "run"])
+        .assert()
+        .success();
+    Ok(dir)
+}
+
+fn link(path: &Path, target: &str) -> Result<()> {
+    let receipt = json!({"schema_version": 2, "generated_at_ms": 0,
+        "lang_file": "lang.json", "module_file": "module.json", "export_file": target});
+    fs::write(path, receipt.to_string())?;
+    Ok(())
+}
+
+fn analyze(root: &Path, source: &Path, format: &str) -> Result<Output> {
+    Ok(tokmd(root)
+        .arg("analyze")
+        .arg(source)
+        .args(["--no-git", "--preset", "receipt", "--format", format])
+        .output()?)
+}
+
+fn assert_failure(output: Output, expected: &[&str]) -> Result<()> {
+    assert_eq!(output.status.code(), Some(1), "{output:?}");
+    assert!(output.stdout.is_empty());
+    let error = String::from_utf8(output.stderr)?;
+    for text in expected {
+        assert!(error.contains(text), "missing {text}: {error}");
+    }
+    assert!(!error.contains("stack overflow"), "{error}");
+    Ok(())
+}
+
+fn assert_receipt(output: Output, payload: &Path) -> Result<Value> {
+    assert!(output.status.success(), "{output:?}");
+    assert!(output.stderr.is_empty(), "{output:?}");
+    let analysis: Value = serde_json::from_slice(&output.stdout)?;
+    assert_eq!(analysis["derived"]["totals"]["files"], 1);
+    assert_eq!(analysis["derived"]["totals"]["code"], 1);
+    let source = &analysis["source"];
+    assert_eq!(source["export_path"], payload.to_string_lossy().as_ref());
+    assert_eq!(source["export_schema_version"], 2);
+    assert_eq!(source["module_roots"], json!(["crates", "packages"]));
+    assert_eq!(source["module_depth"], 2);
+    assert_eq!(source["children"], "separate");
+    Ok(source["export_generated_at_ms"].clone())
+}
+
+#[test]
+fn cycles_fail_locally_and_the_repaired_run_retries_identical_arguments() -> Result<()> {
+    let dir = run()?;
+    let root = dir.path();
+    let run = root.join("run");
+    let manifest = run.join("receipt.json");
+    let original = fs::read(&manifest)?;
+    let second = run.join("second.json");
+    link(&second, "./receipt.json")?;
+    for (target, offender) in [("./receipt.json", &manifest), ("second.json", &second)] {
+        for entry in [&manifest, &run] {
+            for format in ["md", "json"] {
+                link(&manifest, target)?;
+                assert_failure(
+                    analyze(root, entry, format)?,
+                    &[
+                        "Cyclic export_file",
+                        &offender.to_string_lossy(),
+                        "Set export_file",
+                    ],
+                )?;
+                fs::write(&manifest, &original)?;
+                let output = analyze(root, entry, format)?;
+                if format == "json" {
+                    assert_receipt(output, &run.join("export.jsonl"))?;
+                } else {
+                    assert!(output.status.success(), "{output:?}");
+                    assert!(output.stdout.starts_with(b"# tokmd analysis\n"));
+                }
+            }
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn nested_run_uses_original_root_and_preserves_export_metadata() -> Result<()> {
+    let dir = run()?;
+    let root = dir.path();
+    let run = root.join("run");
+    let payload = run.join("export.jsonl");
+    let expected = assert_receipt(analyze(root, &payload, "json")?, &payload)?;
+    assert!(expected.is_number());
+    let nested = run.join("nested");
+    fs::create_dir(&nested)?;
+    let mut target = String::from("export.jsonl");
+    for index in 0..256 {
+        let name = format!("nested/{index}.json");
+        link(&run.join(&name), &target)?;
+        target = name;
+    }
+    link(&run.join("receipt.json"), &target)?;
+    let actual = assert_receipt(analyze(root, &run, "json")?, &payload)?;
+    assert_eq!(actual, expected);
+    Ok(())
+}
+
+#[test]
+fn invalid_manifest_or_payload_never_falls_back_to_other_data() -> Result<()> {
+    let dir = run()?;
+    let root = dir.path();
+    let run = root.join("run");
+    let manifest = run.join("receipt.json");
+    fs::write(&manifest, "{")?;
+    assert_failure(
+        analyze(root, &run, "json")?,
+        &["receipt.json", "Failed to parse"],
+    )?;
+    link(&manifest, "broken.jsonl")?;
+    assert_failure(
+        analyze(root, &run, "json")?,
+        &["broken.jsonl", "receipt.json"],
+    )?;
+    fs::write(run.join("broken.jsonl"), "\r\n{\r\n")?;
+    assert_failure(
+        analyze(root, &manifest, "json")?,
+        &["broken.jsonl", "JSONL line 2"],
+    )?;
+    link(&manifest, ".")?;
+    assert_failure(
+        analyze(root, &run, "json")?,
+        &["receipt.json", "directory", "Set export_file"],
+    )?;
+    Ok(())
+}
+
+#[cfg(unix)]
+#[test]
+fn symlink_alias_cannot_bypass_cycle_detection() -> Result<()> {
+    let dir = run()?;
+    let root = dir.path();
+    let run = root.join("run");
+    let manifest = run.join("receipt.json");
+    std::os::unix::fs::symlink(&manifest, run.join("alias"))?;
+    link(&manifest, "alias")?;
+    assert_failure(
+        analyze(root, &manifest, "json")?,
+        &["receipt.json", "alias", "Cyclic export_file"],
+    )
+}
