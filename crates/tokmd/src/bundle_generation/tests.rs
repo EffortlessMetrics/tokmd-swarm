@@ -90,15 +90,22 @@ fn check_failed_rollback(out: &Path, run: &impl Fn() -> Result<()>) -> Result<()
     let stage = out.join(STAGE);
     ensure!(
         message.contains("injected install")
-            && message.contains("rollback failed")
-            && message.contains(&stage.display().to_string()),
+            && message.contains("rollback failed: injected write")
+            && message.contains(&format!("recover files from {}", stage.display())),
         "missing recovery details: {message}"
     );
     ensure!(
         !out.join(MANIFEST).try_exists()?,
         "advertised an incomplete recovery"
     );
-    ensure!(run().is_err(), "overwrote a recovery reservation");
+    let retry = run().err().context("overwrote a recovery reservation")?;
+    ensure!(
+        format!("{retry:#}").contains(&format!(
+            "Cannot reserve bundle staging directory {}",
+            stage.display()
+        )),
+        "retry failed for an unrelated reason: {retry:#}"
+    );
     for (name, bytes) in previous {
         let path = if MEMBERS.contains(&name.as_str()) {
             stage.join(format!("previous-{name}"))
