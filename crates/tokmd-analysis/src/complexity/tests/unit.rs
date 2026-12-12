@@ -628,3 +628,19 @@ fn rust_detail_keeps_multiline_comment_context() {
         .collect();
     assert_eq!(result, [("f", 2, Some(1))]);
 }
+
+#[test]
+fn rust_masked_literals_separate_operators_in_details() {
+    for source in [
+        r#"fn f() { let _ = stringify!(/"x"/); }"#,
+        r###"fn f() { let _ = stringify!(/r##"x"##/); }"###,
+        "fn f(c: char) -> bool { matches!(c, 'a'|'b'|'c') }",
+    ] {
+        let functions = extract_function_details("Rust", source);
+        let metrics = functions
+            .iter()
+            .map(|f| (f.cyclomatic, f.cognitive, f.max_nesting))
+            .collect::<Vec<_>>();
+        assert_eq!(metrics, [(1, Some(0), Some(1))], "{source}");
+    }
+}

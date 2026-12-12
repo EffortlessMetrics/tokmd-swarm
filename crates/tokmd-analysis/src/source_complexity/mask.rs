@@ -13,6 +13,8 @@ pub(crate) struct RustCodeMask {
 
 impl RustCodeMask {
     /// Borrow lines without any delimiters when outside a multiline span.
+    /// Replace comments and literals with a space so adjacent tokens cannot
+    /// turn into comments or operators when the code is analyzed again.
     pub(crate) fn code_only_line<'a>(&mut self, line: &'a str) -> Cow<'a, str> {
         if !self.in_string
             && !self.in_char
@@ -65,6 +67,7 @@ impl RustCodeMask {
                     continue;
                 }
                 if let Some((opening_len, hashes)) = raw_string_opens_at(&chars, i) {
+                    code.push(' ');
                     self.raw_string_hashes = Some(hashes);
                     i += opening_len;
                     continue;
@@ -72,6 +75,9 @@ impl RustCodeMask {
             }
 
             if !self.in_char && c == '"' && !is_escaped(&chars, i) {
+                if !self.in_string {
+                    code.push(' ');
+                }
                 self.in_string = !self.in_string;
                 i += 1;
                 continue;
@@ -84,6 +90,7 @@ impl RustCodeMask {
                     continue;
                 }
                 if starts_char_literal(&chars, i) {
+                    code.push(' ');
                     self.in_char = true;
                     i += 1;
                     continue;
