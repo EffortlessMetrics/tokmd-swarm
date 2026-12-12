@@ -181,6 +181,27 @@ enum ExportContext {
 }
 
 impl ExportContext {
+    // These TypeScript nodes keep the value's identity. Only the value
+    // operand inherits export visibility, never a sibling type annotation.
+    fn wrapped_value(self, node: Node<'_>) -> Option<Node<'_>> {
+        if self != Self::Declaration
+            || !matches!(
+                node.kind(),
+                "as_expression"
+                    | "satisfies_expression"
+                    | "non_null_expression"
+                    | "type_assertion"
+                    | "instantiation_expression"
+            )
+        {
+            return None;
+        }
+        // Angle-bracket assertions put type_arguments before the value.
+        let mut cursor = node.walk();
+        node.named_children(&mut cursor)
+            .find(|child| !child.is_extra() && child.kind() != "type_arguments")
+    }
+
     fn children(self, kind: &str) -> Self {
         // Only the file or a public namespace can introduce exports.
         // Bodies, initializers and object literals start a fresh scope.
@@ -242,9 +263,15 @@ fn visit_node(node: Node<'_>, source: &str, context: ExportContext, facts: &mut 
     }
 
     let child_context = context.children(kind);
+    let value = context.wrapped_value(node);
     let mut cursor = node.walk();
     for child in node.children(&mut cursor) {
-        visit_node(child, source, child_context, facts);
+        let scope = if Some(child) == value {
+            context
+        } else {
+            child_context
+        };
+        visit_node(child, source, scope, facts);
     }
 }
 
