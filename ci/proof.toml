@@ -335,6 +335,9 @@ paths = [
 ]
 packages = ["tokmd-core"]
 proof = [
+  "cargo clippy --locked -p tokmd-core --no-default-features --lib -- -D warnings",
+  "cargo check --locked -p tokmd-core --no-default-features --features archive-zip --lib",
+  "cargo check --locked -p tokmd-core --no-default-features --features cockpit --lib",
   "cargo test -p tokmd-core lang_workflow --verbose",
   "cargo test -p tokmd-core module_workflow --verbose",
   "cargo test -p tokmd-core export_workflow --verbose",

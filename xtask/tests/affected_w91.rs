@@ -471,6 +471,23 @@ fn require_proof_once(paths: &[&str], owner: &str, command: &str) -> Result<()> 
 }
 
 #[test]
+fn affected_core_ffi_parsers_check_standalone_feature_builds() -> Result<()> {
+    let paths = [
+        "crates/tokmd-core/src/ffi/parse.rs",
+        "crates/tokmd-core/src/ffi/settings_parse.rs",
+        "crates/tokmd-core/src/ffi/byte_mode.rs",
+    ];
+    for command in [
+        "cargo clippy --locked -p tokmd-core --no-default-features --lib -- -D warnings",
+        "cargo check --locked -p tokmd-core --no-default-features --features archive-zip --lib",
+        "cargo check --locked -p tokmd-core --no-default-features --features cockpit --lib",
+    ] {
+        require_proof_once(&paths, "tokmd_core_ffi", command)?;
+    }
+    Ok(())
+}
+
+#[test]
 fn affected_cli_recovery_and_determinism_select_their_analysis_tests() -> Result<()> {
     let paths = [
         "crates/tokmd/tests/determinism_regression.rs",

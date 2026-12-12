@@ -42,6 +42,7 @@ pub(super) fn parse_usize(args: &Value, field: &str, default: usize) -> Result<u
 }
 
 /// Parse a u64 field strictly: missing/null -> None, non-number -> error.
+#[cfg(any(test, feature = "analysis", feature = "archive-zip"))]
 pub(super) fn parse_optional_u64(args: &Value, field: &str) -> Result<Option<u64>, TokmdError> {
     match args.get(field) {
         None | Some(Value::Null) => Ok(None),
@@ -53,6 +54,7 @@ pub(super) fn parse_optional_u64(args: &Value, field: &str) -> Result<Option<u64
 }
 
 /// Parse an optional usize field strictly: missing/null -> None, non-number -> error.
+#[cfg(any(test, feature = "analysis", feature = "archive-zip"))]
 pub(super) fn parse_optional_usize(args: &Value, field: &str) -> Result<Option<usize>, TokmdError> {
     match args.get(field) {
         None | Some(Value::Null) => Ok(None),
@@ -64,6 +66,7 @@ pub(super) fn parse_optional_usize(args: &Value, field: &str) -> Result<Option<u
 }
 
 /// Parse an optional bool field strictly: missing/null -> None, non-bool -> error.
+#[cfg(any(test, feature = "analysis"))]
 pub(super) fn parse_optional_bool(args: &Value, field: &str) -> Result<Option<bool>, TokmdError> {
     match args.get(field) {
         None | Some(Value::Null) => Ok(None),
@@ -89,6 +92,7 @@ pub(super) fn parse_optional_string(
 }
 
 /// Parse a string field strictly: missing/null -> default, non-string -> error.
+#[cfg(any(test, feature = "analysis", feature = "cockpit"))]
 pub(super) fn parse_string(args: &Value, field: &str, default: &str) -> Result<String, TokmdError> {
     match args.get(field) {
         None | Some(Value::Null) => Ok(default.to_string()),
@@ -168,6 +172,7 @@ pub(super) fn parse_redact_mode(
 }
 
 /// Parse an effort model from a string: missing/null -> None, unsupported values -> error.
+#[cfg(any(test, feature = "analysis"))]
 pub(super) fn parse_effort_model(args: &Value, field: &str) -> Result<Option<String>, TokmdError> {
     match parse_optional_string(args, field)? {
         None => Ok(None),
@@ -186,6 +191,7 @@ pub(super) fn parse_effort_model(args: &Value, field: &str) -> Result<Option<Str
 }
 
 /// Parse an effort layer from a string: missing/null -> None, unsupported values -> error.
+#[cfg(any(test, feature = "analysis"))]
 pub(super) fn parse_effort_layer(args: &Value, field: &str) -> Result<Option<String>, TokmdError> {
     match parse_optional_string(args, field)? {
         None => Ok(None),
@@ -238,6 +244,7 @@ pub(super) fn parse_export_format(
 }
 
 /// Parse and validate analyze preset names.
+#[cfg(any(test, feature = "analysis"))]
 pub(super) fn parse_analyze_preset(args: &Value, default: &str) -> Result<String, TokmdError> {
     let preset = parse_string(args, "preset", default)?;
     let normalized = preset.trim().to_ascii_lowercase();
@@ -252,6 +259,7 @@ pub(super) fn parse_analyze_preset(args: &Value, default: &str) -> Result<String
 }
 
 /// Parse and validate import graph granularity.
+#[cfg(any(test, feature = "analysis"))]
 pub(super) fn parse_import_granularity(args: &Value, default: &str) -> Result<String, TokmdError> {
     let granularity = parse_string(args, "granularity", default)?;
     let normalized = granularity.trim().to_ascii_lowercase();
