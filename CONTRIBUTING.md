@@ -57,9 +57,7 @@ Setup runs the downloaded Node.js binary to verify it starts.
 
 Both Rust toolchains include rustfmt and Clippy. Rust `1.95.0` matches
 the [MSRV CI step](.github/workflows/ci.yml) and the workspace minimum in
-[Cargo.toml](Cargo.toml). Run `rustup run stable cargo --locked xtask gate --check`
-to select stable explicitly, even with a different default toolchain.
-Browser release proof continues to use Node.js 22 from
+[Cargo.toml](Cargo.toml). Browser release proof continues to use Node.js 22 from
 [release preflight](.github/workflows/release-preflight.yml). The workspace
 has no uv pin for this setup.
 
@@ -82,6 +80,14 @@ the minimum version to check the dependency cache. Automatic installation
 is disabled. If a check fails, rerun setup with approved package access.
 The preflight leaves compilation, Cargo Deny, whitelist checks and PR
 qualification to their normal commands.
+
+Setup leaves your shell profile unchanged. To run the gate in a new shell,
+put Cargo on the path and select stable explicitly.
+
+```bash
+export PATH="${CARGO_HOME:-$HOME/.cargo}/bin:$PATH"
+rustup run stable cargo --locked xtask gate --check
+```
 
 ### Optional Local Compiler Cache
 

@@ -71,6 +71,17 @@ if [ "$*" = "$MISSING" ]; then exit 8; fi""")
                 self.assertIn("--component rustfmt,clippy", installs[0])
             self.assertIn("rustup run 1.95.0 cargo fetch --locked --manifest-path Cargo.toml", calls)
 
+    def test_documented_gate_works_in_a_new_shell(self):
+        self.invoke()
+        gate = "rustup run stable cargo --locked xtask gate --check"
+        command = 'export PATH="${CARGO_HOME:-$HOME/.cargo}/bin:$PATH"\n' + gate
+        self.assertIn(command, (ROOT / "CONTRIBUTING.md").read_text())
+        subprocess.run(
+            [shutil.which("bash"), "-ec", command], cwd=self.home,
+            env=self.env, check=True, timeout=10,
+        )
+        self.assertEqual(self.trace.read_text().splitlines()[-1], gate)
+
     def test_check_is_offline_and_stops_on_missing_components_or_cache(self):
         metadata = "run 1.95.0 cargo metadata --locked --offline --format-version 1"
         required = [f"run {channel} cargo {component} --version"
