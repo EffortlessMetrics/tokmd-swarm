@@ -342,3 +342,68 @@ fn context_pack_new_file_and_log_need_distinct_names() -> Result<()> {
     ensure!(!root.path().join("RESULT.JSON").exists());
     Ok(())
 }
+
+fn attempt_bundle_replacement(root: &Path, dir: &str) -> Result<std::process::Output> {
+    fs::write(root.join("sample.rs"), "fn run() {}\n")?;
+    Ok(Command::new(env!("CARGO_BIN_EXE_tokmd"))
+        .current_dir(root)
+        .timeout(Duration::from_secs(15))
+        .args([
+            "--config",
+            "none",
+            "--no-progress",
+            "context",
+            "sample.rs",
+            "--no-git",
+            "--force",
+            "--output-dir",
+            dir,
+        ])
+        .output()?)
+}
+
+fn assert_local_failure(output: std::process::Output, reason: &str) -> Result<()> {
+    let error = String::from_utf8(output.stderr)?;
+    ensure!(
+        output.status.code() == Some(1) && output.stdout.is_empty(),
+        "{error}"
+    );
+    ensure!(error.contains(reason), "{error}");
+    for unrelated in ["upstream", "backoff", "network", "VPN", "provider"] {
+        ensure!(!error.contains(unrelated), "{error}");
+    }
+    Ok(())
+}
+
+#[test]
+fn context_pack_reserved_generation_reports_a_local_conflict() -> Result<()> {
+    let tmp = tempfile::tempdir()?;
+    let out = tmp.path().join("rate_limit");
+    let stage = out.join(".tokmd-bundle-stage");
+    fs::create_dir_all(&stage)?;
+    fs::write(stage.join("previous-manifest.json"), "preserve")?;
+    let result = attempt_bundle_replacement(tmp.path(), "rate_limit")?;
+    ensure!(fs::read_to_string(stage.join("previous-manifest.json"))? == "preserve");
+    ensure!(!out.join("manifest.json").exists());
+    assert_local_failure(result, "Cannot reserve bundle staging directory")
+}
+
+#[test]
+fn context_pack_readonly_member_reports_a_local_conflict() -> Result<()> {
+    let tmp = tempfile::tempdir()?;
+    let out = tmp.path().join("timeout");
+    fs::create_dir(&out)?;
+    let receipt = out.join("receipt.json");
+    fs::write(&receipt, "previous")?;
+    fs::write(out.join("manifest.json"), "marker")?;
+    let original = receipt.metadata()?.permissions();
+    let mut permissions = original.clone();
+    permissions.set_readonly(true);
+    fs::set_permissions(&receipt, permissions)?;
+    let result = attempt_bundle_replacement(tmp.path(), "timeout");
+    fs::set_permissions(&receipt, original)?;
+    ensure!(fs::read_to_string(&receipt)? == "previous");
+    ensure!(fs::read_to_string(out.join("manifest.json"))? == "marker");
+    ensure!(!out.join(".tokmd-bundle-stage").exists());
+    assert_local_failure(result?, "Read-only bundle artifact")
+}
