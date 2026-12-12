@@ -59,6 +59,10 @@ instead of reinterpreting raw logs. The workflow is reusable and manually
 dispatchable, but is not a default PR lane. Existing consumer smoke receipts
 remain authoritative for released-artifact consumer proof.
 
+The workflow measures command and identity durations and the shared proof
+budget with the runner's monotonic clock. A wall-clock adjustment cannot
+extend the budget or turn a failed command into an invalid negative duration.
+
 The workflow reserves time beneath its job ceiling for input synthesis,
 aggregation, upload, and enforcement. An ordinary command failure or internal
 proof-budget exhaustion therefore records a non-passing receipt and uploads its
@@ -81,6 +85,9 @@ Clippy, dependency checks and terminal receipt are required in either case.
 
 ## Proof Requirements
 
+- `python3 -m unittest scripts/release_preflight_test.py` exercises the
+  workflow shell on Linux with a backward clock adjustment, cache bypass,
+  cache failure, version mismatch and exhausted proof budget;
 - fixture tests cover complete pass, missing required command, failed versus
   unavailable precedence, mixed input validation, and invalid identity;
 - `affected_plan` runs `cargo xtask affected` against the immutable base/head

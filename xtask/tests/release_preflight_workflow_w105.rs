@@ -195,18 +195,24 @@ fn release_preflight_rejects_matching_version_after_a_failed_command() -> Result
         ("0", "0", "0", "1.15.0", false),
         ("0", "0", "0", "1.15.1\n1.15.1", false),
     ] {
-        let status = std::process::Command::new("bash")
+        let output = std::process::Command::new("bash")
             .args(["-o", "pipefail", "-c", &format!("{stubs}\n{command}")])
             .env("EXPECTED_VERSION", "1.15.1")
             .env("OBSERVED", observed)
             .env("CHECK_EXIT", check)
             .env("METADATA_EXIT", metadata)
             .env("JQ_EXIT", jq)
-            .status()?;
+            .output()?;
         ensure!(
-            status.success() == passed,
+            output.status.success() == passed,
             "unexpected version verdict for {check}, {metadata}, {jq}, {observed:?}"
         );
+        if observed == "1.15.0" {
+            ensure!(
+                String::from_utf8_lossy(&output.stderr)
+                    .contains("Expected tokmd 1.15.1, found 1.15.0")
+            );
+        }
     }
     Ok(())
 }
