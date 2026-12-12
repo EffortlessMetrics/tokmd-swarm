@@ -92,6 +92,12 @@ fn git(root: &Path, args: &[&str]) -> Result<Vec<u8>> {
     Ok(out.stdout)
 }
 
+fn analyzer_lock_blake3() -> String {
+    blake3::hash(include_bytes!("../../../Cargo.lock"))
+        .to_hex()
+        .to_string()
+}
+
 fn snapshot(root: &Path, commit: &str) -> Result<Snapshot> {
     ensure!(
         commit.len() == 40
@@ -114,9 +120,7 @@ fn snapshot(root: &Path, commit: &str) -> Result<Snapshot> {
         package: "tokmd-analysis",
         language: "Rust",
         analysis: "syn / quote / proc-macro2, syntax-only v1",
-        analyzer_lock_blake3: blake3::hash(include_bytes!("../../../Cargo.lock"))
-            .to_hex()
-            .to_string(),
+        analyzer_lock_blake3: analyzer_lock_blake3(),
         max_source_bytes: DEFAULT_MAX_SYNTAX_BYTES,
         thresholds: LIMITS,
         outside_measurement: OMITTED,

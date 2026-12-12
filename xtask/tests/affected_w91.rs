@@ -989,6 +989,10 @@ fn loader_only_changes_exercise_saved_replay() -> Result<()> {
 #[test]
 fn affected_callable_baseline_inputs_select_the_checker() -> Result<()> {
     let paths = [
+        "crates/tokmd-analysis/src/ast/mod.rs",
+        "crates/tokmd-analysis/src/ast/panic_seam.rs",
+        "crates/tokmd-analysis/src/ast/registry.rs",
+        "crates/tokmd-analysis/src/ast/rust.rs",
         "xtask/tests/support/git.rs",
         "xtask/src/cli.rs",
         "xtask/src/main.rs",
