@@ -2,7 +2,7 @@
 
 #![forbid(unsafe_code)]
 
-use std::path::Path;
+use std::path::{Component, Path, PathBuf};
 
 use crate::normalize_rel_path;
 
@@ -46,13 +46,54 @@ fn output_label(path: &Path) -> anyhow::Result<String> {
     })
 }
 
-/// Render a native output path for a receipt and for a literal gitignore glob.
-/// These root-relative values describe the exclusion in receipts. The scanner
-/// matches the physical destination separately with [`crate::scan_excluding_outputs`].
-pub fn output_exclusion(root: &Path, path: &Path) -> anyhow::Result<(String, String)> {
+/// Resolve an output against the working directory, following existing aliases.
+/// New files and directories keep their missing suffix. A `..` in that suffix
+/// has no physical parent to resolve against, so reject it before writing.
+pub fn destination_path(path: &Path) -> anyhow::Result<PathBuf> {
     let absolute = std::path::absolute(path)?;
-    let root = std::path::absolute(root)?;
-    let relative = absolute.strip_prefix(root).unwrap_or(path);
+    for ancestor in absolute.ancestors() {
+        match ancestor.canonicalize() {
+            Ok(resolved) if ancestor == absolute => return Ok(resolved),
+            Ok(parent) => {
+                let missing = absolute.strip_prefix(ancestor)?;
+                anyhow::ensure!(
+                    !missing
+                        .components()
+                        .any(|part| part == Component::ParentDir),
+                    "Cannot resolve .. through a missing directory in {}. Use a direct output path",
+                    path.display()
+                );
+                return Ok(parent.join(missing));
+            }
+            Err(err) if err.kind() == std::io::ErrorKind::NotFound => {
+                anyhow::ensure!(
+                    !ancestor.is_symlink(),
+                    "Output {} is a symbolic link with a missing target. Choose a separate file",
+                    ancestor.display()
+                );
+            }
+            Err(err) => {
+                return Err(anyhow::Error::new(err)
+                    .context(format!("Failed to resolve output path: {}", path.display())));
+            }
+        }
+    }
+    Ok(absolute)
+}
+
+/// Render the scanner's physical destination as a receipt label and literal glob.
+/// Prefer a scan-root-relative label and keep relative outputs outside that root
+/// relative to the working directory.
+pub fn output_exclusion(root: &Path, path: &Path) -> anyhow::Result<(String, String)> {
+    let destination = destination_path(path)?;
+    let root = crate::path::ValidatedRoot::new(root)?;
+    let relative = match destination.strip_prefix(root.canonical()) {
+        Ok(relative) => relative,
+        Err(_) if path.is_relative() => destination
+            .strip_prefix(std::fs::canonicalize(".")?)
+            .unwrap_or(path),
+        Err(_) => &destination,
+    };
     let display = output_label(relative)?;
     let display = display.trim_start_matches("./");
     Ok((display.to_owned(), escape_literal_glob_path(display)))
@@ -67,16 +108,7 @@ pub(crate) fn exact_output_patterns(
 ) -> anyhow::Result<Vec<String>> {
     let mut patterns = Vec::new();
     for output in outputs {
-        let path = match output.canonicalize() {
-            Ok(path) => path,
-            Err(error) if error.kind() == std::io::ErrorKind::NotFound => continue,
-            Err(error) => {
-                return Err(anyhow::Error::new(error).context(format!(
-                    "Failed to resolve output path: {}",
-                    output.display()
-                )));
-            }
-        };
+        let path = destination_path(output)?;
         // The walker always visits explicitly supplied roots, even when a
         // glob would have pruned the same entry during directory traversal.
         roots.retain(|root| !root.canonical().starts_with(&path));
@@ -159,6 +191,83 @@ pub fn add_exclude_pattern(existing: &mut Vec<String>, pattern: String) -> bool 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(unix)]
+    #[test]
+    fn output_aliases_keep_one_label_before_and_after_creation() -> anyhow::Result<()> {
+        let dir = tempfile::tempdir()?;
+        let root = dir.path().join("repo");
+        let scan = dir.path().join("scan");
+        let alias = dir.path().join("out");
+        std::fs::create_dir_all(root.join("generated"))?;
+        std::os::unix::fs::symlink(&root, &scan)?;
+        std::os::unix::fs::symlink(root.join("generated"), &alias)?;
+        let output = alias.join("new/[f]ile.rs");
+        let physical = root.join("generated/new/[f]ile.rs");
+        for created in [false, true] {
+            if created {
+                std::fs::create_dir(root.join("generated/new"))?;
+                std::fs::write(&physical, "fn generated() {}\n")?;
+            }
+            let (label, pattern) = output_exclusion(&scan, &output)?;
+            assert_eq!(label, "generated/new/[f]ile.rs");
+            assert_eq!(pattern, "generated/new/[[]f[]]ile.rs");
+            assert_eq!(output_exclusion(&root, &physical)?, (label, pattern));
+        }
+        // The literal file and its glob lookalike must remain distinct.
+        let sibling = scan.join("generated/new/file.rs");
+        std::fs::write(&sibling, "fn keep() {}\n")?;
+        let options = tokmd_settings::ScanOptions {
+            config: tokmd_types::ConfigMode::None,
+            ..Default::default()
+        };
+        let languages = crate::scan_excluding_outputs(&[scan], &options, &[&output])?;
+        let paths: Vec<_> = languages
+            .values()
+            .flat_map(|lang| lang.reports.iter().map(|report| &report.name))
+            .collect();
+        assert_eq!(paths, [&sibling]);
+        Ok(())
+    }
+
+    #[test]
+    fn output_patterns_resolve_existing_prefix_before_missing_directories() -> anyhow::Result<()> {
+        let dir = tempfile::tempdir()?;
+        let root = dir.path();
+        std::fs::create_dir(root.join("old"))?;
+        let path = root.join("old/../new/packet/out.rs");
+        let (label, pattern) = output_exclusion(root, &path)?;
+        assert_eq!(label, "new/packet/out.rs");
+        assert_eq!(pattern, label);
+        let physical = root.canonicalize()?.join(&label);
+        let expected = escape_literal_glob_path(&output_label(&physical)?);
+        assert_eq!(
+            exact_output_patterns(&mut Vec::new(), &[&path])?,
+            [format!("/{expected}")]
+        );
+        assert!(!root.join("new").exists());
+        Ok(())
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn ambiguous_output_paths_fail_before_labeling_or_scanning() -> anyhow::Result<()> {
+        let dir = tempfile::tempdir()?;
+        let root = dir.path();
+        std::os::unix::fs::symlink("missing", root.join("dangling"))?;
+        for (name, cause) in [
+            ("missing/../out.rs", "Use a direct output path"),
+            ("dangling", "symbolic link"),
+        ] {
+            let path = root.join(name);
+            let label = output_exclusion(root, &path);
+            let scan = exact_output_patterns(&mut Vec::new(), &[&path]);
+            assert!(label.is_err_and(|err| err.to_string().contains(cause)));
+            assert!(scan.is_err_and(|err| err.to_string().contains(cause)));
+        }
+        assert!(!root.join("missing").exists());
+        Ok(())
+    }
 
     #[test]
     fn normalize_exclude_pattern_strips_root_for_absolute_paths() {
