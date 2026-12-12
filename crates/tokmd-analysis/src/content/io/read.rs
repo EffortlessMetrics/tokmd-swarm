@@ -7,8 +7,8 @@ use std::path::Path;
 use anyhow::{Context, Result};
 
 fn read_head_from_file(file: &mut File, max_bytes: usize) -> Result<Vec<u8>> {
-    use std::io::Read as _;
-    let mut buf = Vec::with_capacity(max_bytes);
+    // The cap may be usize::MAX even for tiny files. Grow with the bytes read.
+    let mut buf = Vec::with_capacity(max_bytes.min(8 * 1024));
     file.take(max_bytes as u64).read_to_end(&mut buf)?;
     Ok(buf)
 }
@@ -42,7 +42,7 @@ pub(super) fn read_head_tail(path: &Path, max_bytes: usize) -> Result<Vec<u8>> {
         .metadata()
         .with_context(|| format!("Failed to get metadata for {}", path.display()))?
         .len();
-    if size as usize <= max_bytes {
+    if size <= max_bytes as u64 {
         return read_head_from_file(&mut file, max_bytes);
     }
 
