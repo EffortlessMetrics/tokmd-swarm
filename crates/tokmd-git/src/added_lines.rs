@@ -268,6 +268,9 @@ mod tests {
 
     #[test]
     fn inherited_diff_context_never_counts_unchanged_lines() -> Result<()> {
+        if !crate::git_available() {
+            return Ok(());
+        }
         let test =
             "added_lines::tests::git_diff_headers_cannot_be_forged_by_source_or_path_content";
         let output = std::process::Command::new(std::env::current_exe()?)
@@ -312,6 +315,9 @@ mod tests {
 
     #[test]
     fn git_diff_headers_cannot_be_forged_by_source_or_path_content() -> Result<()> {
+        if !crate::git_available() {
+            return Ok(());
+        }
         let fixture = tempfile::tempdir()?;
         let root = fixture.path();
         git(root, &["init", "-qb", "main"])?;
