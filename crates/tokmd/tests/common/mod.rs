@@ -89,6 +89,18 @@ pub fn init_git_repo(dir: &Path) -> bool {
     true
 }
 
+/// Create and switch branches before writing the comparison commit.
+pub fn git_checkout_new_branch(dir: &Path, branch: &str) {
+    let status = tokmd_git::git_cmd()
+        .args(["checkout", "-b", branch])
+        .current_dir(dir)
+        .status();
+    assert!(
+        status.as_ref().is_ok_and(|exit| exit.success()),
+        "git checkout -b {branch} failed: {status:?}"
+    );
+}
+
 /// Stage everything and commit with the given `message`.
 pub fn git_add_commit(dir: &Path, message: &str) -> bool {
     let commands = [vec!["add", "."], vec!["commit", "-m", message]];

@@ -29,10 +29,7 @@ fn sensor_json_outputs_artifacts_and_data() {
         return;
     }
 
-    let _ = tokmd_git::git_cmd()
-        .args(["checkout", "-b", "feature"])
-        .current_dir(dir.path())
-        .status();
+    common::git_checkout_new_branch(dir.path(), "feature");
 
     std::fs::write(
         dir.path().join("src/lib.rs"),
@@ -121,10 +118,7 @@ fn sensor_md_outputs_markdown() {
         return;
     }
 
-    let _ = tokmd_git::git_cmd()
-        .args(["checkout", "-b", "feature"])
-        .current_dir(dir.path())
-        .status();
+    common::git_checkout_new_branch(dir.path(), "feature");
 
     std::fs::write(dir.path().join("src/lib.rs"), "fn main() { }\n").unwrap();
     if !common::git_add_commit(dir.path(), "Update") {
@@ -188,10 +182,7 @@ fn sensor_report_with_risk_findings() {
         return;
     }
 
-    let _ = tokmd_git::git_cmd()
-        .args(["checkout", "-b", "feature"])
-        .current_dir(dir.path())
-        .status();
+    common::git_checkout_new_branch(dir.path(), "feature");
 
     // Add changes that could trigger risk findings
     std::fs::write(
@@ -256,10 +247,7 @@ fn sensor_report_with_contract_changes() {
         return;
     }
 
-    let _ = tokmd_git::git_cmd()
-        .args(["checkout", "-b", "feature"])
-        .current_dir(dir.path())
-        .status();
+    common::git_checkout_new_branch(dir.path(), "feature");
 
     // Add new files and modify existing ones
     std::fs::write(
@@ -322,10 +310,7 @@ fn sensor_envelope_verdict_aggregation() {
         return;
     }
 
-    let _ = tokmd_git::git_cmd()
-        .args(["checkout", "-b", "feature"])
-        .current_dir(dir.path())
-        .status();
+    common::git_checkout_new_branch(dir.path(), "feature");
 
     std::fs::write(dir.path().join("src/lib.rs"), "fn main() { }\n").unwrap();
     if !common::git_add_commit(dir.path(), "Update") {
@@ -408,10 +393,7 @@ fn scenario_docs_only_change_verdict_pass() {
     }
 
     // Feature branch: change only docs
-    let _ = tokmd_git::git_cmd()
-        .args(["checkout", "-b", "feature"])
-        .current_dir(dir.path())
-        .status();
+    common::git_checkout_new_branch(dir.path(), "feature");
 
     std::fs::write(
         dir.path().join("README.md"),
@@ -523,10 +505,7 @@ fn scenario_four_high_complexity_files_verdict_fail() {
     }
 
     // Feature branch: add 4 files each with CC = 17
-    let _ = tokmd_git::git_cmd()
-        .args(["checkout", "-b", "feature"])
-        .current_dir(dir.path())
-        .status();
+    common::git_checkout_new_branch(dir.path(), "feature");
 
     for i in 1..=4 {
         let name = format!("src/complex_{i}.rs");

@@ -815,10 +815,7 @@ fn test_cockpit_json_format() {
     }
 
     // Create a branch with changes
-    let _ = tokmd_git::git_cmd()
-        .args(["checkout", "-b", "feature"])
-        .current_dir(dir.path())
-        .status();
+    common::git_checkout_new_branch(dir.path(), "feature");
 
     std::fs::write(dir.path().join("new.rs"), "fn new() {}").unwrap();
     if !common::git_add_commit(dir.path(), "Add new file") {
@@ -887,10 +884,7 @@ fn test_cockpit_md_format() {
         return;
     }
 
-    let _ = tokmd_git::git_cmd()
-        .args(["checkout", "-b", "feature"])
-        .current_dir(dir.path())
-        .status();
+    common::git_checkout_new_branch(dir.path(), "feature");
 
     std::fs::write(dir.path().join("test.rs"), "fn test() {}").unwrap();
     if !common::git_add_commit(dir.path(), "Add test") {
@@ -959,10 +953,7 @@ fn test_cockpit_comment_format() {
         return;
     }
 
-    let _ = tokmd_git::git_cmd()
-        .args(["checkout", "-b", "feature"])
-        .current_dir(dir.path())
-        .status();
+    common::git_checkout_new_branch(dir.path(), "feature");
 
     std::fs::write(dir.path().join("review.rs"), "fn review() {}").unwrap();
     if !common::git_add_commit(dir.path(), "Add review file") {
@@ -1016,10 +1007,7 @@ fn test_cockpit_md_includes_summary_comparison_with_baseline() {
         return;
     }
 
-    let _ = tokmd_git::git_cmd()
-        .args(["checkout", "-b", "feature"])
-        .current_dir(dir.path())
-        .status();
+    common::git_checkout_new_branch(dir.path(), "feature");
 
     std::fs::write(dir.path().join("feature.rs"), "fn feature() {}").unwrap();
     if !common::git_add_commit(dir.path(), "Add feature") {
@@ -1082,10 +1070,7 @@ fn test_cockpit_sections_format() {
         return;
     }
 
-    let _ = tokmd_git::git_cmd()
-        .args(["checkout", "-b", "dev"])
-        .current_dir(dir.path())
-        .status();
+    common::git_checkout_new_branch(dir.path(), "dev");
 
     std::fs::write(dir.path().join("mod.rs"), "mod app;").unwrap();
     if !common::git_add_commit(dir.path(), "Add module") {
@@ -1144,10 +1129,7 @@ fn test_cockpit_output_file() {
         return;
     }
 
-    let _ = tokmd_git::git_cmd()
-        .args(["checkout", "-b", "test"])
-        .current_dir(dir.path())
-        .status();
+    common::git_checkout_new_branch(dir.path(), "test");
 
     std::fs::write(dir.path().join("new.rs"), "fn new() {}").unwrap();
     if !common::git_add_commit(dir.path(), "New") {
@@ -1193,10 +1175,7 @@ fn test_cockpit_artifacts_dir() {
         return;
     }
 
-    let _ = tokmd_git::git_cmd()
-        .args(["checkout", "-b", "test"])
-        .current_dir(dir.path())
-        .status();
+    common::git_checkout_new_branch(dir.path(), "test");
 
     std::fs::write(dir.path().join("new.rs"), "fn new() {}").unwrap();
     if !common::git_add_commit(dir.path(), "New") {
@@ -1255,10 +1234,7 @@ fn test_cockpit_review_packet_dir() {
         return;
     }
 
-    let _ = tokmd_git::git_cmd()
-        .args(["checkout", "-b", "test"])
-        .current_dir(dir.path())
-        .status();
+    common::git_checkout_new_branch(dir.path(), "test");
 
     std::fs::write(dir.path().join("new.rs"), "fn new() {}").unwrap();
     if !common::git_add_commit(dir.path(), "New") {
@@ -1490,10 +1466,7 @@ fn test_cockpit_review_packet_bun_ub_sensor_refs() {
         return;
     }
 
-    let _ = tokmd_git::git_cmd()
-        .args(["checkout", "-b", "test"])
-        .current_dir(dir.path())
-        .status();
+    common::git_checkout_new_branch(dir.path(), "test");
 
     std::fs::write(
         &api_path,
@@ -1747,10 +1720,7 @@ fn test_cockpit_file_classification() {
     }
 
     // Create branch with diverse file types
-    let _ = tokmd_git::git_cmd()
-        .args(["checkout", "-b", "diverse"])
-        .current_dir(dir.path())
-        .status();
+    common::git_checkout_new_branch(dir.path(), "diverse");
 
     // Code
     std::fs::write(dir.path().join("lib.rs"), "pub fn lib() {}").unwrap();
@@ -1834,10 +1804,7 @@ fn test_evidence_gates_pass_all() {
         return;
     }
 
-    let _ = tokmd_git::git_cmd()
-        .args(["checkout", "-b", "feature"])
-        .current_dir(dir.path())
-        .status();
+    common::git_checkout_new_branch(dir.path(), "feature");
 
     // Add more balanced changes
     std::fs::write(dir.path().join("new.rs"), "pub fn new() {}").unwrap();
@@ -1900,10 +1867,7 @@ fn test_evidence_gates_fail_coverage() {
         return;
     }
 
-    let _ = tokmd_git::git_cmd()
-        .args(["checkout", "-b", "feature"])
-        .current_dir(dir.path())
-        .status();
+    common::git_checkout_new_branch(dir.path(), "feature");
 
     // Add more code without tests
     std::fs::write(dir.path().join("new.rs"), "pub fn new() {}").unwrap();
@@ -1982,10 +1946,7 @@ serde = "1.0"
         return;
     }
 
-    let _ = tokmd_git::git_cmd()
-        .args(["checkout", "-b", "feature"])
-        .current_dir(dir.path())
-        .status();
+    common::git_checkout_new_branch(dir.path(), "feature");
 
     // Add more dependencies without lockfile
     std::fs::write(

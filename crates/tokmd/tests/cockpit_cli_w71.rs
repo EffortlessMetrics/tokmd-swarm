@@ -34,10 +34,7 @@ fn scaffold_git_repo(
     }
     assert!(common::git_add_commit(dir.path(), "Initial commit"));
 
-    let _ = tokmd_git::git_cmd()
-        .args(["checkout", "-b", "feature"])
-        .current_dir(dir.path())
-        .status();
+    common::git_checkout_new_branch(dir.path(), "feature");
 
     for (name, content) in feature_files {
         let path = dir.path().join(name);

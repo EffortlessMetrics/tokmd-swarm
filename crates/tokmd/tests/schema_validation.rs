@@ -543,10 +543,7 @@ fn test_cockpit_receipt_validates_against_schema() -> Result<()> {
         return Ok(());
     }
 
-    let _ = tokmd_git::git_cmd()
-        .args(["checkout", "-b", "feature"])
-        .current_dir(dir.path())
-        .status();
+    common::git_checkout_new_branch(dir.path(), "feature");
 
     std::fs::write(dir.path().join("new.rs"), "pub fn new_func() {}\n")?;
     if !common::git_add_commit(dir.path(), "Add new file") {
