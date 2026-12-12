@@ -77,7 +77,7 @@ fn generate_packet(args: cli::PacketGenerateArgs, global: &cli::GlobalArgs) -> R
     let syntax_arg = if args.want_syntax() {
         progress::emit_stage("Generating syntax evidence...");
         if let Err(err) = write_syntax(&args, global, &syntax_json) {
-            eprintln!("warning: syntax evidence unavailable: {err}");
+            crate::diagnostic(format_args!("warning: syntax evidence unavailable: {err}"));
         }
         Some(syntax_json.clone())
     } else {
