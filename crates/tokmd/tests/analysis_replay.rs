@@ -126,6 +126,25 @@ fn redacted_exports_never_treat_hashed_labels_as_host_paths() -> Result<()> {
                 root,
                 &["export", "source.rs", "--format", format, "--redact", mode],
             )?;
+            let row: serde_json::Value = if format == "json" {
+                serde_json::from_slice::<serde_json::Value>(&data)?
+                    .pointer("/rows/0")
+                    .context("redacted row")?
+                    .clone()
+            } else {
+                serde_json::from_str(
+                    std::str::from_utf8(&data)?
+                        .lines()
+                        .nth(1)
+                        .context("redacted row")?,
+                )?
+            };
+            let hash = row
+                .get("path")
+                .and_then(serde_json::Value::as_str)
+                .context("redacted label")?;
+            ensure!(hash != "source.rs" && Path::new(hash).components().count() == 1);
+            fs::write(root.join(hash), INCLUDED)?;
             let name = format!("export-{mode}.{format}");
             fs::write(root.join(&name), data)?;
             let report = replay(root, &name, "supply")?;
@@ -431,4 +450,41 @@ fn zero_file_limit_does_not_depend_on_which_saved_files_are_still_local() -> Res
         }
     }
     Ok(())
+}
+
+#[test]
+fn relative_scan_inputs_with_repeated_separators_stay_relative_in_both_formats() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let root = dir.path();
+    fs::create_dir(root.join("src"))?;
+    fs::write(root.join("src/lib.rs"), INCLUDED)?;
+    for format in ["json", "jsonl"] {
+        let name = format!("saved.{format}");
+        let data = invoke(root, &["export", ".//.///src//lib.rs", "--format", format])?;
+        fs::write(root.join(&name), data)?;
+        let report = replay(root, &name, "health")?;
+        assert_eq!(
+            report
+                .derived
+                .context("inventory")?
+                .todo
+                .context("tags")?
+                .total,
+            1
+        );
+    }
+    Ok(())
+}
+
+#[test]
+fn unix_backslash_labels_do_not_select_nested_files_on_other_hosts() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let root = dir.path();
+    fs::create_dir(root.join("pkg"))?;
+    fs::write(root.join("pkg/main.rs"), DECOY)?;
+    let mut receipt: tokmd_types::ExportReceipt =
+        serde_json::from_slice(&invoke(root, &["export", "pkg", "--format", "json"])?)?;
+    receipt.data.rows.first_mut().context("parent")?.path = r"pkg\main.rs".into();
+    fs::write(root.join("foreign.json"), serde_json::to_vec(&receipt)?)?;
+    inventory_only(replay(root, "foreign.json", "health")?)
 }

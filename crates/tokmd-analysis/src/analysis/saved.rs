@@ -190,6 +190,11 @@ impl<'a> Parents<'a> {
 }
 
 fn relative_label(label: &str) -> Option<PathBuf> {
+    // Exporters use '/' for Windows separators. A literal Unix backslash
+    // cannot identify a nested path when the receipt crosses platforms.
+    if cfg!(windows) && label.contains('\\') {
+        return None;
+    }
     let path = Path::new(label);
     if !path
         .components()

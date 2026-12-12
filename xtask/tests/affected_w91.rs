@@ -978,6 +978,15 @@ fn git_fixture_changes_run_all_the_integration_targets() -> Result<()> {
 }
 
 #[test]
+fn loader_only_changes_exercise_saved_replay() -> Result<()> {
+    require_proof_once(
+        &["crates/tokmd/src/export_bundle.rs"],
+        "analysis_orchestration",
+        "cargo test --locked -p tokmd --all-features --test analysis_replay --verbose",
+    )
+}
+
+#[test]
 fn affected_callable_baseline_inputs_select_the_checker() -> Result<()> {
     let paths = [
         "xtask/tests/support/git.rs",

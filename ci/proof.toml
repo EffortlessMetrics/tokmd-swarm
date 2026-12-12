@@ -502,6 +502,7 @@ paths = [
   "crates/tokmd-analysis/tests/feature_*.rs",
   "crates/tokmd-analysis/tests/orchestration*.rs",
   "crates/tokmd-analysis/tests/orchestrator.rs",
+  "crates/tokmd/src/export_bundle.rs",
   "crates/tokmd/src/commands/analyze.rs",
   "crates/tokmd/tests/analyze_integration.rs",
   "crates/tokmd/tests/analysis_replay.rs",
