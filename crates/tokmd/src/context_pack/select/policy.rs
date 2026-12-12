@@ -55,11 +55,12 @@ pub(super) struct PolicySelection {
     file_meta_map: BTreeMap<String, FileContextMeta>,
 }
 
-pub(super) fn prepare_policy_selection(
-    candidate_rows: &[FileRow],
+pub(super) fn prepare_policy_selection<'a>(
+    candidate_rows: impl IntoIterator<Item = &'a FileRow>,
     budget: usize,
     options: &SelectOptions,
 ) -> PolicySelection {
+    let candidate_rows: Vec<_> = candidate_rows.into_iter().collect();
     let file_cap = compute_file_cap(budget, options);
     let mut file_meta_map: BTreeMap<String, FileContextMeta> = BTreeMap::new();
     let mut excluded_by_policy: Vec<PolicyExcludedFile> = Vec::new();
@@ -102,7 +103,7 @@ pub(super) fn prepare_policy_selection(
         .collect();
 
     let pack_rows = candidate_rows
-        .iter()
+        .into_iter()
         .filter(|row| {
             if row.kind != FileKind::Parent {
                 return true;

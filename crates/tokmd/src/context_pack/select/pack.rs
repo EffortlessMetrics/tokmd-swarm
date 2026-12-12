@@ -29,15 +29,18 @@ pub(super) fn get_value(
 }
 
 /// Pack files using greedy strategy: select by value until budget exhausted.
-pub fn pack_greedy(
-    rows: &[FileRow],
+pub fn pack_greedy<'a>(
+    rows: impl IntoIterator<Item = &'a FileRow>,
     budget: usize,
     metric: ValueMetric,
     git_scores: Option<&GitScores>,
     charge: impl Fn(&FileRow) -> usize,
 ) -> Vec<ContextFileRow> {
     // Filter to parent files only and sort by value descending.
-    let mut candidates: Vec<_> = rows.iter().filter(|r| r.kind == FileKind::Parent).collect();
+    let mut candidates: Vec<_> = rows
+        .into_iter()
+        .filter(|r| r.kind == FileKind::Parent)
+        .collect();
 
     candidates.sort_by(|a, b| {
         let va = get_value(a, metric, git_scores);
@@ -60,55 +63,50 @@ pub fn pack_greedy(
 }
 
 /// Pack files using spread strategy: round-robin across groups, then greedy fill.
-pub fn pack_spread(
-    rows: &[FileRow],
+pub fn pack_spread<'a>(
+    rows: impl IntoIterator<Item = &'a FileRow>,
     budget: usize,
     metric: ValueMetric,
     git_scores: Option<&GitScores>,
     charge: impl Fn(&FileRow) -> usize,
 ) -> Vec<ContextFileRow> {
     // Filter to parent files only.
-    let parents: Vec<_> = rows.iter().filter(|r| r.kind == FileKind::Parent).collect();
+    let parents: Vec<_> = rows
+        .into_iter()
+        .filter(|r| r.kind == FileKind::Parent)
+        .collect();
 
-    // Group by module for module-first spread.
-    let mut groups: BTreeMap<String, Vec<&FileRow>> = BTreeMap::new();
-    for row in &parents {
-        let key = row.module.clone();
-        groups.entry(key).or_default().push(row);
+    // BTreeMap preserves module order. Each cursor advances once per
+    // round, even when that module's candidate does not fit.
+    let mut groups: BTreeMap<&str, Vec<&FileRow>> = BTreeMap::new();
+    for &row in &parents {
+        groups.entry(&row.module).or_default().push(row);
     }
-
-    // Sort each group by value descending.
-    for group in groups.values_mut() {
-        group.sort_by(|a, b| {
-            let va = get_value(a, metric, git_scores);
-            let vb = get_value(b, metric, git_scores);
-            vb.cmp(&va).then_with(|| a.path.cmp(&b.path))
-        });
-    }
+    let mut modules: Vec<_> = groups
+        .into_values()
+        .map(|mut group| {
+            group.sort_by(|a, b| {
+                let va = get_value(a, metric, git_scores);
+                let vb = get_value(b, metric, git_scores);
+                vb.cmp(&va).then_with(|| a.path.cmp(&b.path))
+            });
+            group.into_iter()
+        })
+        .collect();
 
     let mut selected = Vec::new();
     let mut used_tokens = 0;
     let spread_budget = (budget as f64 * 0.7) as usize;
 
-    // Round-robin selection.
-    let mut group_indices: BTreeMap<String, usize> = BTreeMap::new();
     let mut made_progress = true;
-
     while made_progress && used_tokens < spread_budget {
         made_progress = false;
-        for (key, group) in &groups {
-            let idx = group_indices.entry(key.clone()).or_insert(0);
-            if *idx < group.len() {
-                let row = group[*idx];
-                let cost = charge(row);
-                if cost <= spread_budget - used_tokens {
-                    used_tokens += cost;
-                    selected.push(to_context_row(row, metric, git_scores));
-                    *idx += 1;
-                    made_progress = true;
-                } else {
-                    *idx += 1;
-                }
+        for row in modules.iter_mut().filter_map(Iterator::next) {
+            let cost = charge(row);
+            if cost <= spread_budget - used_tokens {
+                used_tokens += cost;
+                selected.push(to_context_row(row, metric, git_scores));
+                made_progress = true;
             }
         }
     }

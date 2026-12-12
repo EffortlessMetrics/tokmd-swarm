@@ -3787,25 +3787,6 @@ line = 125
 column = 37
 
 [[allow]]
-id = "panic-0213"
-path = "crates/tokmd/src/context_pack/select/pack.rs"
-family = "element_indexing"
-classification = "production"
-owner = "tokmd"
-explanation = "receipted baseline debt; remove or make fallible before expiry"
-expires = "2026-12-31"
-
-[allow.selector]
-kind = "indexing"
-container = "pack_spread"
-callee = "[]"
-receiver_fingerprint = "group[* idx]"
-
-[allow.last_seen]
-line = 101
-column = 26
-
-[[allow]]
 id = "panic-0214"
 path = "crates/tokmd/src/context_pack/select/tests.rs"
 family = "expect"
