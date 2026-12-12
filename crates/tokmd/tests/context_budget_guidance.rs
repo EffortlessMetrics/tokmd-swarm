@@ -697,6 +697,25 @@ fn unresolved_output_parent_keeps_the_local_repair() -> Result<()> {
         .stderr(predicate::str::contains("Hints:").not());
     assert!(!root.join("dest").exists());
     assert!(!root.join("timeout").exists());
+
+    fs::write(root.join("timeout"), "keep")?;
+    std::os::unix::fs::symlink("missing", root.join("broken"))?;
+    for (path, cause) in [
+        ("timeout/out.json", "os error"),
+        ("broken/out.json", "symbolic link with a missing target"),
+    ] {
+        Command::new(env!("CARGO_BIN_EXE_tokmd"))
+            .current_dir(root)
+            .timeout(Duration::from_secs(5))
+            .args(["context", ".", "--output", path])
+            .assert()
+            .code(1)
+            .stdout("")
+            .stderr(predicate::str::contains(path))
+            .stderr(predicate::str::contains(cause))
+            .stderr(predicate::str::contains("Hints:").not());
+    }
+    assert_eq!(fs::read_to_string(root.join("timeout"))?, "keep");
     Ok(())
 }
 

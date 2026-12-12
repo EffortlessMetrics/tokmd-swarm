@@ -83,14 +83,17 @@ pub fn destination_path(path: &Path) -> anyhow::Result<PathBuf> {
                 anyhow::ensure!(
                     !ancestor.is_symlink(),
                     DestinationError(format!(
-                        "Output {} is a symbolic link with a missing target. Choose a separate file",
+                        "Cannot write {} because {} is a symbolic link with a missing target. Choose a separate file",
+                        path.display(),
                         ancestor.display()
                     ))
                 );
             }
             Err(err) => {
-                return Err(anyhow::Error::new(err)
-                    .context(format!("Failed to resolve output path: {}", path.display())));
+                return Err(anyhow::Error::new(err).context(DestinationError(format!(
+                    "Failed to resolve output path: {}",
+                    path.display()
+                ))));
             }
         }
     }
