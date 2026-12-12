@@ -6,7 +6,10 @@
 use super::super::shared::{count_keyword, is_comment_line};
 
 /// Calculate cognitive complexity for function lines.
-pub(super) fn calculate_cognitive_complexity(lines: &[&str], lang: &str) -> usize {
+pub(in crate::content::complexity) fn calculate_cognitive_complexity(
+    lines: &[&str],
+    lang: &str,
+) -> usize {
     let mut complexity = 0usize;
     let mut nesting_depth = 0usize;
     let mut in_logical_sequence = false;

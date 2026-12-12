@@ -1,6 +1,7 @@
 //! Single-pass Rust boundaries for function lengths, file scores and details.
 
-use super::{FunctionSpan, patterns::RUST_FN};
+use super::FunctionSpan;
+use crate::source_complexity::rust_function_name;
 
 pub(super) fn detect_rust_functions(lines: &[&str]) -> Vec<FunctionSpan> {
     let mut spans = Vec::new();
@@ -27,21 +28,21 @@ pub(crate) fn visit_rust_functions(
 
     for (index, &line) in lines.iter().enumerate() {
         if pending.is_none() {
-            if !RUST_FN.is_match(line) {
+            let Some(name) = rust_function_name(line) else {
                 continue;
-            }
-            pending = Some((index, line));
+            };
+            pending = Some((index, name));
         }
 
         if let Some(complete) = cursor.consume(line)
-            && let Some((start, signature)) = pending.take()
+            && let Some((start, name)) = pending.take()
         {
-            visit(start, complete.then_some(index), signature);
+            visit(start, complete.then_some(index), name);
             cursor = Boundary::default();
         }
     }
-    if let Some((start, signature)) = pending {
-        visit(start, None, signature);
+    if let Some((start, name)) = pending {
+        visit(start, None, name);
     }
 }
 
@@ -79,8 +80,8 @@ impl Boundary {
                 match byte {
                     b'(' | b'[' => self.parameters += 1,
                     b')' | b']' => self.parameters = self.parameters.saturating_sub(1),
-                    b'<' => self.generics += 1,
-                    b'>' if previous != Some(b'-') => {
+                    b'<' if self.parameters == 0 => self.generics += 1,
+                    b'>' if self.parameters == 0 && previous != Some(b'-') => {
                         self.generics = self.generics.saturating_sub(1)
                     }
                     // Array lengths can contain semicolons. Const arguments can

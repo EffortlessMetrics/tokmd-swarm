@@ -3,7 +3,7 @@
 //! This module owns the cognitive-complexity result contract and estimator entry
 //! point while delegating line-level scoring to owner modules.
 
-mod scoring;
+pub(super) mod scoring;
 
 use super::functions;
 

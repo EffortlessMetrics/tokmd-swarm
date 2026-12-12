@@ -3,7 +3,7 @@
 //! This module owns decision-point scoring while sharing function span
 //! detection and low-level source predicates with the parent complexity module.
 
-mod scoring;
+pub(super) mod scoring;
 
 use super::functions;
 

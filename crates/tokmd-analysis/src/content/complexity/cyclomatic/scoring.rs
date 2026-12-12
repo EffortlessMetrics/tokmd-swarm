@@ -3,7 +3,10 @@
 use super::super::shared::{count_keyword, is_comment_line};
 
 /// Calculate cyclomatic complexity for function lines.
-pub(super) fn calculate_cyclomatic_complexity(lines: &[&str], lang: &str) -> usize {
+pub(in crate::content::complexity) fn calculate_cyclomatic_complexity(
+    lines: &[&str],
+    lang: &str,
+) -> usize {
     let mut complexity = 1; // Base complexity
 
     for line in lines {

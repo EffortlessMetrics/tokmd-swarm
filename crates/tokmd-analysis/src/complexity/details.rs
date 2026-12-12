@@ -37,11 +37,19 @@ pub(super) fn extract_function_details(lang: &str, text: &str) -> Vec<FunctionCo
             let signature = *body.first()?;
             let length = body.len();
             let fn_text = body.join("\n");
-            let cyclomatic = estimate_cyclomatic_inline(mapped_lang, &fn_text);
-
-            let cognitive_result =
-                crate::content::complexity::estimate_cognitive_complexity(&fn_text, mapped_lang);
-            let cognitive = Some(cognitive_result.total);
+            let (cyclomatic, cognitive) = if mapped_lang == "rust" {
+                crate::content::complexity::rust_body_scores(body)
+            } else {
+                let cognitive = crate::content::complexity::estimate_cognitive_complexity(
+                    &fn_text,
+                    mapped_lang,
+                );
+                (
+                    estimate_cyclomatic_inline(mapped_lang, &fn_text),
+                    cognitive.total,
+                )
+            };
+            let cognitive = Some(cognitive);
 
             let nesting_result =
                 crate::content::complexity::analyze_nesting_depth(&fn_text, mapped_lang);
@@ -52,9 +60,7 @@ pub(super) fn extract_function_details(lang: &str, text: &str) -> Vec<FunctionCo
             };
 
             let signature = if mapped_lang == "rust" {
-                signature
-                    .split_once("fn ")
-                    .map_or(signature, |(_, tail)| tail)
+                crate::source_complexity::rust_signature(signature).unwrap_or(signature)
             } else {
                 signature
             };
@@ -110,7 +116,6 @@ fn count_params(line: &str) -> usize {
 fn estimate_cyclomatic_inline(lang: &str, text: &str) -> usize {
     let mut complexity = 1usize;
     let keywords: &[&str] = match lang {
-        "rust" => &["if ", "match ", "while ", "for ", "loop ", "?", "&&", "||"],
         "javascript" | "typescript" => {
             &["if ", "case ", "while ", "for ", "?", "&&", "||", "catch "]
         }

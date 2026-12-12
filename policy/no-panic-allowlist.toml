@@ -117369,25 +117369,6 @@ line = 30
 column = 21
 
 [[allow]]
-id = "panic-6204"
-path = "crates/tokmd-analysis/src/content/complexity/functions/spans/patterns.rs"
-family = "expect"
-classification = "production"
-owner = "tokmd-analysis"
-explanation = "receipted baseline debt; remove or make fallible before expiry"
-expires = "2026-12-31"
-
-[allow.selector]
-kind = "method_call"
-container = "<closure-0>"
-callee = "expect"
-receiver_fingerprint = "Regex :: new (r#\"^\\s*(pub(\\([^)]+\\))?\\s+)?((async|unsafe|const|extern\\s+\"[^\"]*\")\\s+)*fn\\s+(?:r#)?(?:_|[\\p{XID_Start}])\\p{XID_Continue}*\"#)"
-
-[allow.last_seen]
-line = 9
-column = 4
-
-[[allow]]
 id = "panic-6205"
 path = "crates/tokmd-analysis/src/content/complexity/shared.rs"
 family = "range_indexing"

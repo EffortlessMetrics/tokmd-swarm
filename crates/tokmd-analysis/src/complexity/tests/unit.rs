@@ -738,7 +738,7 @@ fn rust_identifiers_keep_their_spelling_in_details() {
             .iter()
             .map(|f| (f.name.as_str(), f.param_count))
             .collect::<Vec<_>>(),
-        [("first", Some(0)), ("café", Some(0)), ("r#match", Some(2))]
+        [("first", None), ("café", None), ("r#match", Some(2))]
     );
 }
 

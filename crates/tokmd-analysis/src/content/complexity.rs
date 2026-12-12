@@ -46,6 +46,16 @@ pub use cognitive::estimate_cognitive_complexity;
 pub use cyclomatic::estimate_cyclomatic_complexity;
 #[cfg(feature = "walk")]
 pub(crate) use functions::visit_rust_functions;
+
+/// Score a known, already masked Rust span without detecting it again.
+#[cfg(feature = "walk")]
+pub(crate) fn rust_body_scores(body: &[&str]) -> (usize, usize) {
+    (
+        cyclomatic::scoring::calculate_cyclomatic_complexity(body, "rust"),
+        cognitive::scoring::calculate_cognitive_complexity(body, "rust"),
+    )
+}
+
 pub use nesting::analyze_nesting_depth;
 
 #[cfg(test)]
