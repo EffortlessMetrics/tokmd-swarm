@@ -18,6 +18,7 @@ use anyhow::Result;
 use std::path::PathBuf;
 use tokei::{Config, Languages};
 
+use crate::completeness::{ensure_complete_scan, ensure_complete_walk};
 use crate::ignore_patterns::ignored_patterns;
 pub use crate::in_memory::{
     InMemoryFile, MaterializedScan, normalize_in_memory_paths, scan_in_memory, scan_snapshot,
@@ -62,17 +63,34 @@ use tokmd_types::ConfigMode;
 /// # }
 /// ```
 pub fn scan(paths: &[PathBuf], args: &ScanOptions) -> Result<Languages> {
+    scan_excluding_outputs(paths, args, &[])
+}
+
+/// Scan with exact native output destinations excluded. Relative destinations
+/// are resolved from the process working directory, just as they are for writing.
+/// Configured glob exclusions retain their normal matching rules.
+pub fn scan_excluding_outputs(
+    paths: &[PathBuf],
+    args: &ScanOptions,
+    outputs: &[&std::path::Path],
+) -> Result<Languages> {
     let cfg = config_from_scan_options(args);
-    let roots = validated_scan_roots(paths)?;
-    let ignores = ignored_patterns(args, &roots);
+    let mut roots = validated_scan_roots(paths)?;
+    let mut ignores = exclude::exact_output_patterns(&mut roots, outputs)?;
+    if roots.is_empty() && !paths.is_empty() {
+        return Ok(Languages::new());
+    }
+    ignores.extend(ignored_patterns(args, &roots));
     let ignore_refs: Vec<_> = ignores.iter().map(String::as_str).collect();
     let scan_paths: Vec<PathBuf> = roots
         .iter()
         .map(|root| root.canonical().to_path_buf())
         .collect();
 
+    ensure_complete_walk(&scan_paths, &ignore_refs, &cfg)?;
     let mut languages = Languages::new();
     languages.get_statistics(&scan_paths, &ignore_refs, &cfg);
+    ensure_complete_scan(&languages)?;
     rebase_report_paths(&mut languages, &roots);
 
     Ok(languages)
@@ -132,6 +150,49 @@ mod tests {
             no_ignore_vcs: false,
             treat_doc_strings_as_comments: false,
         }
+    }
+
+    #[test]
+    fn complete_scan_accepts_empty_and_measured_languages() -> Result<()> {
+        let mut languages = Languages::new();
+        ensure_complete_scan(&languages)?;
+        languages.insert(
+            tokei::LanguageType::Rust,
+            tokei::Language {
+                code: 7,
+                ..Default::default()
+            },
+        );
+        ensure_complete_scan(&languages)
+    }
+
+    #[test]
+    fn incomplete_scan_rejects_empty_and_mixed_counts_in_named_order() {
+        let mut languages = Languages::new();
+        languages.insert(
+            tokei::LanguageType::Rust,
+            tokei::Language {
+                inaccurate: true,
+                ..Default::default()
+            },
+        );
+        assert_eq!(
+            ensure_complete_scan(&languages).unwrap_err().to_string(),
+            "Incomplete scan: failed to read selected files for: Rust. Resolve source file read or decoding errors and retry"
+        );
+        languages.insert(
+            tokei::LanguageType::Python,
+            tokei::Language {
+                code: 13,
+                inaccurate: true,
+                ..Default::default()
+            },
+        );
+        languages.insert(tokei::LanguageType::Toml, tokei::Language::default());
+        assert_eq!(
+            ensure_complete_scan(&languages).unwrap_err().to_string(),
+            "Incomplete scan: failed to read selected files for: Python, Rust. Resolve source file read or decoding errors and retry"
+        );
     }
 
     // Get a valid test path - the crate's own source directory
@@ -377,6 +438,7 @@ mod tests {
     }
 }
 
+mod completeness;
 pub mod exclude;
 mod ignore_patterns;
 mod in_memory;

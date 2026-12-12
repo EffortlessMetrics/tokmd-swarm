@@ -1,71 +1,72 @@
+#[path = "support/git.rs"]
+mod fixture_git;
+
 use anyhow::{Context, Result, ensure};
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-fn workspace_root() -> PathBuf {
-    let manifest_dir = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
-    manifest_dir.parent().unwrap().to_path_buf()
+fn workspace_root() -> Result<PathBuf> {
+    let manifest_dir = Path::new(env!("CARGO_MANIFEST_DIR"));
+    Ok(manifest_dir
+        .parent()
+        .context("xtask workspace parent")?
+        .to_path_buf())
 }
 
-fn run_xtask(args: &[&str]) -> (String, String, bool) {
-    let root = workspace_root();
-    let output = Command::new("cargo")
-        .arg("run")
-        .arg("-q")
-        .arg("-p")
-        .arg("xtask")
-        .arg("--")
+fn fixture_command(program: &str) -> Command {
+    let mut command = Command::new(program);
+    fixture_git::scrub_git_repository_env(&mut command);
+    command
+}
+
+fn run_xtask(args: &[&str]) -> Result<(String, String, bool)> {
+    let output = fixture_command(env!("CARGO_BIN_EXE_xtask"))
         .args(args)
-        .current_dir(&root)
+        .current_dir(workspace_root()?)
         .output()
-        .expect("failed to run cargo xtask");
+        .context("run xtask")?;
     let stdout = String::from_utf8_lossy(&output.stdout).to_string();
     let stderr = String::from_utf8_lossy(&output.stderr).to_string();
-    (stdout, stderr, output.status.success())
+    Ok((stdout, stderr, output.status.success()))
 }
 
 #[test]
-fn affected_help_mentions_base_head_and_json() {
-    let (stdout, stderr, success) = run_xtask(&["affected", "--help"]);
+fn affected_help_mentions_base_head_and_json() -> Result<()> {
+    let (stdout, stderr, success) = run_xtask(&["affected", "--help"])?;
 
     assert!(success, "affected --help failed. stderr: {stderr}");
     assert!(stdout.contains("--base"), "stdout: {stdout}");
     assert!(stdout.contains("--head"), "stdout: {stdout}");
     assert!(stdout.contains("--json"), "stdout: {stdout}");
     assert!(stdout.contains("--json-output"), "stdout: {stdout}");
+    Ok(())
 }
 
 #[test]
-fn affected_json_reports_no_changes_for_same_ref() {
+fn affected_json_reports_no_changes_for_same_ref() -> Result<()> {
     let (stdout, stderr, success) =
-        run_xtask(&["affected", "--base", "HEAD", "--head", "HEAD", "--json"]);
+        run_xtask(&["affected", "--base", "HEAD", "--head", "HEAD", "--json"])?;
 
     assert!(success, "affected --json failed. stderr: {stderr}");
     let value: serde_json::Value =
-        serde_json::from_str(&stdout).expect("affected --json should emit JSON");
+        serde_json::from_str(&stdout).context("affected --json should emit JSON")?;
 
     assert_eq!(value["schema"], "tokmd.affected.v1");
     assert_eq!(value["ok"], true);
     assert_eq!(value["base"], "HEAD");
     assert_eq!(value["head"], "HEAD");
-    assert!(value["changed_files"].as_array().unwrap().is_empty());
-    assert!(value["scopes"].as_array().unwrap().is_empty());
-    assert!(value["unknown_files"].as_array().unwrap().is_empty());
+    ensure!(array_len(&value, "changed_files")? == 0);
+    ensure!(array_len(&value, "scopes")? == 0);
+    ensure!(array_len(&value, "unknown_files")? == 0);
+    Ok(())
 }
 
 #[test]
-fn affected_json_output_writes_report_artifact() {
-    let root = workspace_root();
-    let path = root
-        .join("target")
-        .join("affected-w91")
-        .join("affected.json");
-    if path.exists() {
-        std::fs::remove_file(&path).expect("stale affected fixture should be removable");
-    }
-
-    let path_arg = path.to_string_lossy().to_string();
+fn affected_json_output_writes_report_artifact() -> Result<()> {
+    let temp = tempfile::tempdir()?;
+    let path = temp.path().join("affected.json");
+    let path_arg = path.to_str().context("fixture path must be UTF-8")?;
     let (stdout, stderr, success) = run_xtask(&[
         "affected",
         "--base",
@@ -74,25 +75,26 @@ fn affected_json_output_writes_report_artifact() {
         "HEAD",
         "--json",
         "--json-output",
-        &path_arg,
-    ]);
+        path_arg,
+    ])?;
 
     assert!(success, "affected --json-output failed. stderr: {stderr}");
     assert!(stdout.contains("\"schema\": \"tokmd.affected.v1\""));
     assert!(path.exists(), "affected artifact should be written");
 
-    let written = std::fs::read_to_string(&path).expect("affected artifact should be readable");
+    let written = std::fs::read_to_string(&path).context("affected artifact should be readable")?;
     let stdout_json: serde_json::Value =
-        serde_json::from_str(&stdout).expect("stdout affected report should be JSON");
+        serde_json::from_str(&stdout).context("stdout affected report should be JSON")?;
     let written_json: serde_json::Value =
-        serde_json::from_str(&written).expect("written affected report should be JSON");
+        serde_json::from_str(&written).context("written affected report should be JSON")?;
 
     assert_eq!(written_json["schema"], "tokmd.affected.v1");
     assert_eq!(written_json, stdout_json);
+    Ok(())
 }
 
 #[test]
-fn affected_bad_base_reports_git_error() {
+fn affected_bad_base_reports_git_error() -> Result<()> {
     let (_stdout, stderr, success) = run_xtask(&[
         "affected",
         "--base",
@@ -100,17 +102,20 @@ fn affected_bad_base_reports_git_error() {
         "--head",
         "HEAD",
         "--json",
-    ]);
+    ])?;
 
     assert!(!success, "affected should fail for an invalid base ref");
     assert!(
-        stderr.contains("git diff") || stderr.contains("bad revision"),
+        stderr.contains(
+            "`git diff --no-renames --name-only -z definitely-not-a-real-ref HEAD --` failed:"
+        ),
         "stderr: {stderr}"
     );
+    Ok(())
 }
 
 fn run_git(repo: &Path, args: &[&str]) -> Result<()> {
-    let output = Command::new("git")
+    let output = fixture_command("git")
         .args(args)
         .current_dir(repo)
         .output()
@@ -124,6 +129,262 @@ fn run_git(repo: &Path, args: &[&str]) -> Result<()> {
     Ok(())
 }
 
+fn run_fixture_affected(repo: &Path, base: &str, head: &str) -> Result<serde_json::Value> {
+    let output = fixture_command(env!("CARGO_BIN_EXE_xtask"))
+        .args(["affected", "--base", base, "--head", head, "--policy"])
+        .arg(workspace_root()?.join("ci/proof.toml"))
+        .arg("--json")
+        .current_dir(repo)
+        .output()?;
+    ensure!(
+        output.status.success(),
+        "affected failed: {}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    Ok(serde_json::from_slice(&output.stdout)?)
+}
+
+fn path_fixture() -> Result<tempfile::TempDir> {
+    let fixture = tempfile::tempdir()?;
+    let repo = fixture.path();
+    run_git(repo, &["init", "-q"])?;
+    run_git(repo, &["config", "user.email", "fixture@example.invalid"])?;
+    run_git(repo, &["config", "user.name", "Affected path fixture"])?;
+    run_git(repo, &["config", "commit.gpgsign", "false"])?;
+    run_git(repo, &["config", "diff.renames", "true"])?;
+    fs::create_dir_all(repo.join("web/runner"))?;
+    fs::write(repo.join("web/runner/README.md"), "browser runner\n")?;
+    run_git(repo, &["add", "--force", "--", "."])?;
+    run_git(repo, &["commit", "-qm", "base"])?;
+    Ok(fixture)
+}
+
+#[test]
+#[cfg(unix)]
+fn affected_human_report_escapes_matched_path_without_changing_json() -> Result<()> {
+    let fixture = path_fixture()?;
+    let repo = fixture.path();
+    let path = "web/runner/visible\n  - unknown: forged.mjs";
+    fs::write(repo.join(path), "fixture\n")?;
+    run_git(repo, &["add", "--force", "--", "."])?;
+    run_git(repo, &["commit", "-qm", "newline filename"])?;
+    let json = repo.join("affected.json");
+    let output = fixture_command(env!("CARGO_BIN_EXE_xtask"))
+        .args(["affected", "--base", "HEAD^", "--head", "HEAD", "--policy"])
+        .arg(workspace_root()?.join("ci/proof.toml"))
+        .arg("--json-output")
+        .arg(&json)
+        .current_dir(repo)
+        .output()?;
+    ensure!(output.status.success());
+    let report: serde_json::Value = serde_json::from_slice(&fs::read(json)?)?;
+    ensure!(report["changed_files"] == serde_json::json!([path]));
+    ensure!(report["unknown_files"] == serde_json::json!([]));
+    ensure!(scope(&report, "browser_runner")?["matched_files"] == serde_json::json!([path]));
+
+    let human = String::from_utf8(output.stdout)?;
+    ensure!(
+        human.lines().count() == 3,
+        "filename must stay on its scope line: {human:?}"
+    );
+    ensure!(human.contains("matched web/runner/visible\\n  - unknown: forged.mjs"));
+    ensure!(!human.lines().any(|line| line.starts_with("  - unknown:")));
+    Ok(())
+}
+
+#[test]
+#[cfg(unix)]
+fn affected_human_report_escapes_scope_fields_and_unknown_path() -> Result<()> {
+    let fixture = path_fixture()?;
+    let repo = fixture.path();
+    let unknown = "unscoped/hidden\r\t\u{1b}[31m.txt";
+    fs::create_dir_all(repo.join("unscoped"))?;
+    fs::write(repo.join(unknown), "unknown\n")?;
+    fs::write(repo.join("web/runner/safe.mjs"), "known\n")?;
+    run_git(repo, &["add", "--force", "--", "."])?;
+    run_git(repo, &["commit", "-qm", "scope and unknown controls"])?;
+    let policy = repo.join("human-policy.toml");
+    let name = "browser é\n  - unknown: scope\r\t\u{1b}[0m";
+    let mut config: toml::Value = toml::from_str(&fs::read_to_string(
+        workspace_root()?.join("ci/proof.toml"),
+    )?)?;
+    let browser = config
+        .get_mut("scope")
+        .and_then(toml::Value::as_array_mut)
+        .context("repo scope array")?
+        .iter_mut()
+        .find(|scope| scope.get("name").and_then(toml::Value::as_str) == Some("browser_runner"))
+        .context("browser scope")?;
+    *browser.get_mut("name").context("browser scope name")? = toml::Value::String(name.to_string());
+    fs::write(&policy, toml::to_string(&config)?)?;
+    let json = repo.join("affected.json");
+    let output = fixture_command(env!("CARGO_BIN_EXE_xtask"))
+        .args(["affected", "--base", "HEAD^", "--head", "HEAD", "--policy"])
+        .arg(policy)
+        .arg("--json-output")
+        .arg(&json)
+        .current_dir(repo)
+        .output()?;
+    ensure!(
+        !output.status.success(),
+        "unknown path must remain a failure"
+    );
+    ensure!(
+        json.exists(),
+        "report missing: {}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let report: serde_json::Value = serde_json::from_slice(&fs::read(json)?)?;
+    ensure!(report["ok"] == false);
+    ensure!(report["unknown_files"] == serde_json::json!([unknown]));
+    ensure!(scope(&report, name)?["matched_files"] == serde_json::json!(["web/runner/safe.mjs"]));
+
+    let human = String::from_utf8(output.stdout)?;
+    ensure!(
+        human.lines().count() == 4,
+        "scope and path must each stay on one line: {human:?}"
+    );
+    ensure!(
+        !human.chars().any(|c| c.is_control() && c != '\n'),
+        "raw terminal control: {human:?}"
+    );
+    ensure!(human.contains("browser é\\n  - unknown: scope\\r\\t\\u{1b}[0m"));
+    ensure!(human.contains("  - unknown: unscoped/hidden\\r\\t\\u{1b}[31m.txt"));
+    Ok(())
+}
+
+#[test]
+fn affected_detected_rename_keeps_removed_path_obligations() -> Result<()> {
+    let fixture = path_fixture()?;
+    let repo = fixture.path();
+    fs::rename(repo.join("web/runner/README.md"), repo.join("README.md"))?;
+    run_git(repo, &["add", "--force", "-A", "--", "."])?;
+    run_git(repo, &["commit", "-qm", "move browser docs"])?;
+    let witness = fixture_command("git")
+        .args(["diff", "--name-status", "HEAD^", "HEAD", "--"])
+        .current_dir(repo)
+        .output()?;
+    ensure!(witness.status.success());
+    ensure!(String::from_utf8(witness.stdout)? == "R100\tweb/runner/README.md\tREADME.md\n");
+    let report = run_fixture_affected(repo, "HEAD^", "HEAD")?;
+    ensure!(report["changed_files"] == serde_json::json!(["README.md", "web/runner/README.md"]));
+    ensure!(array_len(&report, "unknown_files")? == 0);
+    ensure!(array_len(&report, "scopes")? == 2);
+    let browser = scope(&report, "browser_runner")?;
+    ensure!(
+        browser["proof"]
+            == serde_json::json!([
+                "npm --prefix web/runner test",
+                "npm --prefix web/runner run check"
+            ])
+    );
+    ensure!(
+        scope(&report, "project_readme")?["proof"]
+            == serde_json::json!(["cargo xtask docs --check"])
+    );
+    Ok(())
+}
+
+#[test]
+fn affected_unknown_removed_path_remains_a_policy_failure() -> Result<()> {
+    let fixture = path_fixture()?;
+    let repo = fixture.path();
+    fs::create_dir_all(repo.join("docs"))?;
+    fs::write(
+        repo.join("docs/brand-new.md"),
+        "unknown old documentation\n",
+    )?;
+    run_git(repo, &["add", "--force", "--", "."])?;
+    run_git(repo, &["commit", "-qm", "unknown old path"])?;
+    fs::rename(
+        repo.join("docs/brand-new.md"),
+        repo.join("docs/architecture.md"),
+    )?;
+    run_git(repo, &["add", "--force", "-A", "--", "."])?;
+    run_git(repo, &["commit", "-qm", "known destination"])?;
+
+    // Both the standalone report and the affected proof plan must surface
+    // missing scope policy, even when the added path has known obligations.
+    for command in [
+        vec!["affected", "--json"],
+        vec!["proof", "--profile", "affected", "--plan"],
+    ] {
+        let output = fixture_command(env!("CARGO_BIN_EXE_xtask"))
+            .args(&command)
+            .args(["--base", "HEAD^", "--head", "HEAD", "--policy"])
+            .arg(workspace_root()?.join("ci/proof.toml"))
+            .current_dir(repo)
+            .output()?;
+        ensure!(
+            !output.status.success(),
+            "unknown removed path must not pass: {command:?}"
+        );
+        let report: serde_json::Value = serde_json::from_slice(&output.stdout)?;
+        ensure!(report["ok"] == false);
+        ensure!(
+            report["changed_files"]
+                == serde_json::json!(["docs/architecture.md", "docs/brand-new.md"])
+        );
+        ensure!(report["unknown_files"] == serde_json::json!(["docs/brand-new.md"]));
+        ensure!(String::from_utf8(output.stderr)?.contains("unknown file(s)"));
+    }
+    Ok(())
+}
+
+#[test]
+fn affected_docs_modification_deletion_and_unchanged_controls() -> Result<()> {
+    let fixture = path_fixture()?;
+    let repo = fixture.path();
+    let unchanged = run_fixture_affected(repo, "HEAD", "HEAD")?;
+    ensure!(array_len(&unchanged, "changed_files")? == 0);
+    ensure!(array_len(&unchanged, "scopes")? == 0);
+    fs::write(repo.join("README.md"), "initial docs\n")?;
+    run_git(repo, &["add", "--force", "--", "."])?;
+    run_git(repo, &["commit", "-qm", "add docs"])?;
+    let added = run_fixture_affected(repo, "HEAD^", "HEAD")?;
+    ensure!(array_len(&added, "scopes")? == 1);
+    ensure!(array_len(scope(&added, "project_readme")?, "proof")? == 1);
+    fs::write(repo.join("README.md"), "updated docs\n")?;
+    run_git(repo, &["add", "--force", "--", "."])?;
+    run_git(repo, &["commit", "-qm", "update docs"])?;
+    let modified = run_fixture_affected(repo, "HEAD^", "HEAD")?;
+    ensure!(array_len(&modified, "scopes")? == 1);
+    ensure!(array_len(scope(&modified, "project_readme")?, "proof")? == 1);
+    fs::remove_file(repo.join("README.md"))?;
+    run_git(repo, &["add", "--force", "-A", "--", "."])?;
+    run_git(repo, &["commit", "-qm", "remove docs"])?;
+    let deleted = run_fixture_affected(repo, "HEAD^", "HEAD")?;
+    ensure!(deleted["changed_files"] == serde_json::json!(["README.md"]));
+    ensure!(array_len(&deleted, "scopes")? == 1);
+    ensure!(array_len(scope(&deleted, "project_readme")?, "proof")? == 1);
+    Ok(())
+}
+
+#[test]
+#[cfg(unix)]
+fn affected_preserves_newlines_unicode_spaces_and_backslashes() -> Result<()> {
+    let fixture = path_fixture()?;
+    let repo = fixture.path();
+    let mut paths = vec![
+        "web/runner/café.mjs",
+        "web/runner/line\nbreak.mjs",
+        "web/runner/ space ",
+        "web/runner/back\\slash.mjs",
+    ];
+    for path in &paths {
+        fs::write(repo.join(path), "fixture\n")?;
+    }
+    run_git(repo, &["add", "--force", "--", "."])?;
+    run_git(repo, &["commit", "-qm", "unusual paths"])?;
+    let report = run_fixture_affected(repo, "HEAD^", "HEAD")?;
+    paths.sort();
+    ensure!(report["changed_files"] == serde_json::json!(paths));
+    ensure!(array_len(&report, "unknown_files")? == 0);
+    ensure!(array_len(&report, "scopes")? == 1);
+    ensure!(scope(&report, "browser_runner")?["matched_files"] == serde_json::json!(paths));
+    Ok(())
+}
+
 fn affected_fixture(changed_files: &[&str], policy: &Path) -> Result<serde_json::Value> {
     let temp = tempfile::tempdir().context("create affected fixture repo")?;
     let repo = temp.path();
@@ -133,12 +394,7 @@ fn affected_fixture(changed_files: &[&str], policy: &Path) -> Result<serde_json:
     run_git(repo, &["config", "commit.gpgsign", "false"])?;
     run_git(repo, &["config", "tag.gpgsign", "false"])?;
 
-    for path in [
-        "AGENTS.md",
-        "agents/shared/repo.md",
-        "agents/shared/future-guidance.md",
-        ".github/workflows/ci.yml",
-    ] {
+    for path in changed_files {
         let target = repo.join(path);
         if let Some(parent) = target.parent() {
             fs::create_dir_all(parent)
@@ -147,7 +403,7 @@ fn affected_fixture(changed_files: &[&str], policy: &Path) -> Result<serde_json:
         fs::write(&target, "before\n")
             .with_context(|| format!("write fixture file {}", target.display()))?;
     }
-    run_git(repo, &["add", "."])?;
+    run_git(repo, &["add", "--force", "--", "."])?;
     run_git(repo, &["commit", "-q", "-m", "fixture base"])?;
 
     for path in changed_files {
@@ -155,10 +411,10 @@ fn affected_fixture(changed_files: &[&str], policy: &Path) -> Result<serde_json:
         fs::write(&target, "after\n")
             .with_context(|| format!("update fixture file {}", target.display()))?;
     }
-    run_git(repo, &["add", "."])?;
+    run_git(repo, &["add", "--force", "--", "."])?;
     run_git(repo, &["commit", "-q", "-m", "fixture head"])?;
 
-    let output = Command::new(env!("CARGO_BIN_EXE_xtask"))
+    let output = fixture_command(env!("CARGO_BIN_EXE_xtask"))
         .args(["affected", "--base", "HEAD^", "--head", "HEAD", "--policy"])
         .arg(policy)
         .arg("--json")
@@ -191,9 +447,158 @@ fn array_len(value: &serde_json::Value, key: &str) -> Result<usize> {
         .with_context(|| format!("affected report {key} should be an array"))
 }
 
+fn require_proof_once(paths: &[&str], owner: &str, command: &str) -> Result<()> {
+    let report = affected_fixture(paths, &workspace_root()?.join("ci/proof.toml"))?;
+    ensure!(
+        array_len(&report, "unknown_files")? == 0,
+        "unmapped input in {paths:?}"
+    );
+    let selected = scope(&report, owner)?;
+    ensure!(array_len(selected, "matched_files")? == paths.len());
+    let commands = selected
+        .get("proof")
+        .and_then(serde_json::Value::as_array)
+        .context("proof commands")?;
+    ensure!(
+        commands
+            .iter()
+            .filter(|value| value.as_str() == Some(command))
+            .count()
+            == 1,
+        "{owner} must select {command} once for {paths:?}"
+    );
+    Ok(())
+}
+
+#[test]
+fn affected_cli_recovery_and_determinism_select_their_analysis_tests() -> Result<()> {
+    let paths = [
+        "crates/tokmd/tests/determinism_regression.rs",
+        "crates/tokmd/tests/json_parse_recovery_w904.rs",
+    ];
+    let command = "cargo test --locked -p tokmd --features analysis --test determinism_regression --test json_parse_recovery_w904 --verbose";
+    for path in paths {
+        require_proof_once(&[path], "tokmd_cli", command)?;
+    }
+    require_proof_once(&paths, "tokmd_cli", command)
+}
+
+// A scope match alone can still select zero of the tests in a changed
+// integration binary when the proof filters by function name.
+#[test]
+fn affected_integration_changes_select_complete_test_binaries() -> Result<()> {
+    require_proof_once(
+        &["crates/tokmd-model/tests/from_rows_api_w78.rs"],
+        "model_scan_path_normalization",
+        "cargo test --locked -p tokmd-model --test from_rows_api_w78 --verbose",
+    )?;
+    require_proof_once(
+        &["crates/tokmd-scan/tests/walk_w74.rs"],
+        "model_scan_path_normalization",
+        "cargo test --locked -p tokmd-scan --test walk_w74 --verbose",
+    )?;
+    require_proof_once(
+        &["crates/tokmd-core/tests/diff_run_artifacts.rs"],
+        "tokmd_core_ffi",
+        "cargo test --locked -p tokmd-core --test diff_run_artifacts --verbose",
+    )?;
+    require_proof_once(
+        &[
+            "crates/tokmd/tests/cli_check_ignore_git_negation.rs",
+            "crates/tokmd/tests/cli_error_help_w73.rs",
+            "crates/tokmd/tests/cli_explicit_input_recovery.rs",
+            "crates/tokmd/tests/run_diff.rs",
+        ],
+        "tokmd_cli",
+        "cargo test --locked -p tokmd --test cli_check_ignore_git_negation --test cli_error_help_w73 --test cli_explicit_input_recovery --test run_diff --verbose",
+    )?;
+    require_proof_once(
+        &[
+            "crates/tokmd/tests/cli_scan_directory_errors.rs",
+            "crates/tokmd/tests/cli_scan_incomplete_output.rs",
+        ],
+        "scan_completeness",
+        "cargo test --locked -p tokmd --test cli_scan_directory_errors --test cli_scan_incomplete_output --verbose",
+    )?;
+    require_proof_once(
+        &["crates/tokmd/src/context_pack.rs"],
+        "tokmd_context_handoff",
+        "cargo test --locked -p tokmd --lib context_pack --verbose",
+    )?;
+    require_proof_once(
+        &[
+            "crates/tokmd/tests/context_budget_accounting.rs",
+            "crates/tokmd/tests/context_budget_guidance.rs",
+            "crates/tokmd/tests/context_cli_w73.rs",
+            "crates/tokmd/tests/context_destinations/identity.rs",
+            "crates/tokmd/tests/context_destinations/preflight.rs",
+            "crates/tokmd/tests/context_destinations/recovery.rs",
+            "crates/tokmd/tests/context_e2e.rs",
+            "crates/tokmd/tests/context_empty_bundle.rs",
+            "crates/tokmd/tests/context_handoff_deep.rs",
+            "crates/tokmd/tests/context_head_tail_bounds.rs",
+            "crates/tokmd/tests/context_required_reads.rs",
+            "crates/tokmd/tests/context_w71.rs",
+            "crates/tokmd/tests/deep_context_handoff_w51.rs",
+            "crates/tokmd/tests/handoff_integration.rs",
+            "crates/tokmd/tests/handoff_w71.rs",
+        ],
+        "tokmd_context_handoff",
+        "cargo test --locked -p tokmd --test context* --test deep_context_handoff_w51 --test handoff_* --verbose",
+    )?;
+    require_proof_once(
+        &[
+            "xtask/tests/affected_w91.rs",
+            "xtask/tests/ci_actuals_w96.rs",
+            "xtask/tests/cli_recovery_routing_w905.rs",
+            "xtask/tests/proof_plan_w92.rs",
+            "xtask/tests/proof_policy_w90.rs",
+        ],
+        "proof_control_plane",
+        "cargo test --locked -p xtask --test affected_w91 --test ci_actuals_w96 --test cli_recovery_routing_w905 --test proof_plan_w92 --test proof_policy_w90 --verbose",
+    )?;
+    Ok(())
+}
+
+#[test]
+fn affected_version_tool_changes_run_the_shared_discovery_and_consumer_tests() -> Result<()> {
+    let paths = [
+        "xtask/src/tasks/bump.rs",
+        "xtask/src/tasks/version_consistency.rs",
+        "xtask/src/tasks/workspace.rs",
+    ];
+    let command = "cargo test --locked -p xtask --bin xtask --verbose -- tasks::workspace tasks::version_consistency";
+    for path in paths {
+        require_proof_once(&[path], "version_tools", command)?;
+    }
+    require_proof_once(&paths, "version_tools", command)
+}
+
+#[test]
+fn shared_dates_change_selects_its_unit_tests_once() -> Result<()> {
+    let report = affected_fixture(
+        &["xtask/src/tasks/dates.rs"],
+        &workspace_root()?.join("ci/proof.toml"),
+    )?;
+    ensure!(array_len(&report, "unknown_files")? == 0);
+    let commands = scope(&report, "proof_control_plane")?
+        .get("proof")
+        .and_then(serde_json::Value::as_array)
+        .context("control-plane commands")?;
+    let dates = "cargo test --locked -p xtask --bin xtask tasks::dates --verbose";
+    ensure!(
+        commands
+            .iter()
+            .filter(|cmd| cmd.as_str() == Some(dates))
+            .count()
+            == 1
+    );
+    Ok(())
+}
+
 #[test]
 fn agent_guidance_scope_reduces_and_deduplicates_commands() -> Result<()> {
-    let root = workspace_root();
+    let root = workspace_root()?;
     let before_policy = root
         .join("fixtures")
         .join("proof-policy")
@@ -229,7 +634,26 @@ fn agent_guidance_scope_reduces_and_deduplicates_commands() -> Result<()> {
     let workflow = affected_fixture(&[".github/workflows/ci.yml"], &after_policy)?;
     // The live control-plane command count moves with `ci/proof.toml`; the
     // guidance-scope reduction this test guards is the assertion above.
-    ensure!(array_len(scope(&workflow, "proof_control_plane")?, "proof")? == 30);
+    let control_plane = scope(&workflow, "proof_control_plane")?;
+    ensure!(array_len(control_plane, "proof")? == 34);
+    let commands = control_plane
+        .get("proof")
+        .and_then(serde_json::Value::as_array)
+        .context("proof commands")?;
+    for command in [
+        "python3 -m unittest scripts/ci_observability_clock_test.py",
+        "python3 -m unittest discover -s scripts -p ci_[!o]*_test.py",
+        "cargo test --locked -p xtask ci_plan --verbose",
+    ] {
+        ensure!(
+            commands
+                .iter()
+                .filter(|value| value.as_str() == Some(command))
+                .count()
+                == 1,
+            "required control proof selector must occur exactly once: {command}"
+        );
+    }
     ensure!(array_len(&workflow, "unknown_files")? == 0);
     Ok(())
 }

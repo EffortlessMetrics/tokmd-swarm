@@ -1,16 +1,24 @@
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 
 use crate::cli;
 use anyhow::Result;
 use tokmd_model as model;
 use tokmd_scan as scan;
-use tokmd_scan::{add_exclude_pattern, normalize_exclude_pattern};
+use tokmd_scan::{add_exclude_pattern, exclude::output_exclusion};
 use tokmd_types::ContextExcludedPath;
 
 use crate::context_pack;
 use crate::progress::Progress;
 
 pub(crate) fn handle(args: cli::CliContextArgs, global: &cli::GlobalArgs) -> Result<()> {
+    handle_with_selection(args, global, |_| Ok(()))
+}
+
+fn handle_with_selection(
+    args: cli::CliContextArgs,
+    global: &cli::GlobalArgs,
+    after_selection: impl FnOnce(&[tokmd_types::ContextFileRow]) -> Result<()>,
+) -> Result<()> {
     let progress = Progress::new(!global.no_progress);
 
     let paths = args
@@ -25,31 +33,43 @@ pub(crate) fn handle(args: cli::CliContextArgs, global: &cli::GlobalArgs) -> Res
 
     // Scan and create export data
     progress.set_message("Scanning codebase...");
-    let mut scan_args = global.clone();
+    let mut excluded_patterns = global.excluded.clone();
     let mut excluded_paths: Vec<ContextExcludedPath> = Vec::new();
-    add_excluded_path(
-        &root,
-        args.output.as_ref(),
-        "out_file",
-        &mut scan_args,
-        &mut excluded_paths,
-    );
-    add_excluded_path(
-        &root,
-        args.bundle_dir.as_ref(),
-        "bundle_dir",
-        &mut scan_args,
-        &mut excluded_paths,
-    );
-    add_excluded_path(
-        &root,
-        args.log.as_ref(),
-        "log_file",
-        &mut scan_args,
-        &mut excluded_paths,
-    );
-    let scan_opts = tokmd_settings::ScanOptions::from(&scan_args);
-    let languages = scan::scan(&paths, &scan_opts)?;
+    // A dedicated bundle directory is excluded as a whole. When it contains
+    // any scan root, exclude and report only the three generated files.
+    let overlapping = args.bundle_dir.as_deref().filter(|dir| {
+        dir.canonicalize().is_ok_and(|out| {
+            paths
+                .iter()
+                .any(|root| root.canonicalize().is_ok_and(|p| p.starts_with(&out)))
+        })
+    });
+    let artifacts = overlapping.map(context_pack::bundle_artifacts);
+    let bundle_paths = artifacts
+        .as_ref()
+        .map_or(args.bundle_dir.as_slice(), |files| files.as_slice());
+    let destinations = args
+        .output
+        .iter()
+        .map(|path| (path, "out_file"))
+        .chain(bundle_paths.iter().map(|path| (path, "bundle_dir")))
+        .chain(args.log.iter().map(|path| (path, "log_file")));
+    let mut outputs = Vec::new();
+    for (path, reason) in destinations {
+        outputs.push(path.as_path());
+        // Receipt labels are relative to the root. Only exact filesystem
+        // destinations should be excluded, never every matching basename.
+        let (display, pattern) = output_exclusion(&root, path)?;
+        if !pattern.is_empty() && !excluded_paths.iter().any(|p| p.path == display) {
+            add_exclude_pattern(&mut excluded_patterns, pattern);
+            excluded_paths.push(ContextExcludedPath {
+                path: display,
+                reason: reason.to_owned(),
+            });
+        }
+    }
+    let scan_opts = tokmd_settings::ScanOptions::from(global);
+    let languages = scan::scan_excluding_outputs(&paths, &scan_opts, &outputs)?;
     let module_roots = args.module_roots.clone().unwrap_or_default();
     let module_depth = args.module_depth.unwrap_or(2);
 
@@ -80,13 +100,17 @@ pub(crate) fn handle(args: cli::CliContextArgs, global: &cli::GlobalArgs) -> Res
         ) {
             Some(scores) => {
                 if scores.hotspots.is_empty() && args.git {
-                    eprintln!("Warning: no git history found for scanned files");
+                    crate::diagnostic(format_args!(
+                        "Warning: no git history found for scanned files"
+                    ));
                 }
                 Some(scores)
             }
             None => {
                 if args.git {
-                    eprintln!("Warning: git data unavailable, falling back to code lines");
+                    crate::diagnostic(format_args!(
+                        "Warning: git data unavailable, falling back to code lines"
+                    ));
                 }
                 None
             }
@@ -104,6 +128,7 @@ pub(crate) fn handle(args: cli::CliContextArgs, global: &cli::GlobalArgs) -> Res
         args.rank_by,
         git_scores.as_ref(),
         &context_pack::SelectOptions {
+            input_paths: &paths,
             no_smart_exclude: args.no_smart_exclude,
             max_file_pct: args.max_file_pct,
             max_file_tokens: args.max_file_tokens,
@@ -124,6 +149,8 @@ pub(crate) fn handle(args: cli::CliContextArgs, global: &cli::GlobalArgs) -> Res
     }
 
     let selected = &select_result.selected;
+    context_pack::check_destinations(&args, selected)?;
+    after_selection(selected)?;
 
     let used_tokens: usize = selected
         .iter()
@@ -136,6 +163,14 @@ pub(crate) fn handle(args: cli::CliContextArgs, global: &cli::GlobalArgs) -> Res
     };
 
     progress.finish_and_clear();
+
+    // Keep the opt-in machine progress stream parseable as JSON lines.
+    if std::env::var_os("TOKMD_PROGRESS_EVENTS").is_none()
+        && let Some(warning) = &select_result.budget_warning
+    {
+        // Optional guidance must not turn a successful payload into a failure.
+        crate::diagnostic(format_args!("{warning}"));
+    }
 
     // Determine output destination for logging
     let output_destination = context_pack::determine_output_destination(&args);
@@ -152,7 +187,7 @@ pub(crate) fn handle(args: cli::CliContextArgs, global: &cli::GlobalArgs) -> Res
             utilization,
             args.force,
             &excluded_paths,
-            &scan_args.excluded,
+            &excluded_patterns,
             &select_result,
         )?
     } else {
@@ -171,10 +206,10 @@ pub(crate) fn handle(args: cli::CliContextArgs, global: &cli::GlobalArgs) -> Res
     // Check size threshold and emit warning if exceeded (after writing)
     let max_bytes = args.max_output_bytes;
     if max_bytes > 0 && total_bytes as u64 > max_bytes {
-        eprintln!(
+        crate::diagnostic(format_args!(
             "Warning: output size ({} bytes) exceeds threshold ({} bytes). Consider using --bundle-dir for large outputs.",
             total_bytes, max_bytes
-        );
+        ));
     }
 
     // Handle log append
@@ -194,25 +229,18 @@ pub(crate) fn handle(args: cli::CliContextArgs, global: &cli::GlobalArgs) -> Res
     Ok(())
 }
 
-fn add_excluded_path(
-    root: &Path,
-    path: Option<&PathBuf>,
-    reason: &str,
-    scan_args: &mut cli::GlobalArgs,
-    excluded_paths: &mut Vec<ContextExcludedPath>,
-) {
-    let Some(path) = path else { return };
-    let pattern = normalize_exclude_pattern(root, path);
-    if pattern.is_empty() {
-        return;
-    }
+#[cfg(test)]
+mod required_read_tests {
+    use super::*;
 
-    let _ = add_exclude_pattern(&mut scan_args.excluded, pattern.clone());
-
-    if !excluded_paths.iter().any(|p| p.path == pattern) {
-        excluded_paths.push(ContextExcludedPath {
-            path: pattern,
-            reason: reason.to_string(),
-        });
+    #[test]
+    fn context_pack_command_required_reads_and_completion() -> Result<()> {
+        crate::context_pack::required_reads::command_matrix("context", |cli, mutate| {
+            let args = match cli.command {
+                Some(crate::cli::Commands::Context(args)) => args,
+                _ => anyhow::bail!("wrong fixture command"),
+            };
+            handle_with_selection(args, &cli.global, mutate)
+        })
     }
 }

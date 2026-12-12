@@ -19,6 +19,7 @@
 //! This crate should contain minimal business logic.
 
 #![forbid(unsafe_code)]
+#![deny(clippy::print_stdout, unused_must_use, clippy::let_underscore_must_use)]
 
 #[cfg(feature = "analysis")]
 mod analysis_explain;
@@ -35,6 +36,8 @@ mod git_support;
 #[cfg(feature = "ui")]
 mod interactive;
 mod progress;
+mod receipt_input;
+mod stdout;
 mod tool_schema;
 
 use crate::cli::Cli;
@@ -48,8 +51,16 @@ pub use config::{
 };
 
 pub fn run() -> Result<()> {
-    let cli = Cli::parse();
-    let config_ctx = config::load_config_checked()?;
+    // Clap's default exit path intentionally discards print failures.
+    let cli = match Cli::try_parse() {
+        Ok(cli) => cli,
+        Err(err) if err.use_stderr() => err.exit(),
+        Err(err) => return stdout::emit("help or version", |_| Ok(err.print()?)),
+    };
+    let config::LoadedConfig {
+        context: config_ctx,
+        legacy_failure,
+    } = config::load_config_checked()?;
     let profile_name = config::get_profile_name(cli.profile.as_ref());
     let resolved = config::resolve_config(&config_ctx, profile_name.as_deref());
     if cli.show_config {
@@ -58,14 +69,24 @@ pub fn run() -> Result<()> {
             (None, Some(_)) => config::explain::ProfileSource::Env,
             _ => config::explain::ProfileSource::None,
         };
-        return config::explain::print_config_report(
+        return config::explain::print_config_report_with_failure(
             &config_ctx,
             profile_name.as_deref(),
             source,
             &resolved,
+            legacy_failure.as_ref(),
         );
     }
+    config::check_selected_profile(&config_ctx, profile_name.as_deref(), legacy_failure)?;
     commands::dispatch(cli, &resolved)
+}
+
+/// Progress and warnings must not interrupt a report or mask a failed
+/// stdout write when a shell redirects both streams to the same reader.
+fn diagnostic(message: std::fmt::Arguments<'_>) {
+    use std::io::Write;
+
+    writeln!(std::io::stderr().lock(), "{message}").unwrap_or_default();
 }
 
 pub fn format_error(err: &anyhow::Error) -> String {
@@ -75,6 +96,7 @@ pub fn format_error(err: &anyhow::Error) -> String {
 /// Return the process exit code for a CLI error.
 pub fn exit_code(err: &anyhow::Error) -> i32 {
     if err.downcast_ref::<commands::UsageError>().is_some()
+        || err.downcast_ref::<config::UnknownProfile>().is_some()
         || err
             .downcast_ref::<error_hints::InvalidLangProfileFormat>()
             .is_some()
