@@ -165,19 +165,19 @@ fn inspect_local_with_git(
             false
         }
     };
-    let tracked_manifest = match local_manifest_matches(
+    let index_issue = match local_index_issue(
         workspace_root,
         git,
         tag_sha.as_deref(),
         workspace_version.as_deref(),
     ) {
-        Ok(tracked) => tracked,
+        Ok(issue) => issue,
         Err(error) => {
-            unavailable.push(format!("workspace manifest status unavailable: {error:#}"));
-            false
+            unavailable.push(format!("tracked source index unavailable: {error:#}"));
+            None
         }
     };
-    let source_matches = tracked_manifest
+    let source_matches = index_issue.is_none()
         && !tracked_changes
         && matches!(
             (&workspace_version, &tag_sha, &head_sha),
@@ -213,8 +213,8 @@ fn inspect_local_with_git(
                     "current HEAD {head_sha} does not match tag {tag} commit {tag_sha}"
                 ));
             }
-            if !tracked_manifest {
-                mismatches.push("the workspace Cargo.toml is not tracked normally at the repository root or its version differs from the tag".to_string());
+            if let Some(issue) = index_issue {
+                mismatches.push(issue.to_string());
             }
             if tracked_changes {
                 mismatches.push("tracked changes differ from the tagged source".to_string());
@@ -520,42 +520,57 @@ fn local_git_command(workspace_root: &Path, git: &OsStr) -> Command {
 
 // A clean parent checkout does not establish the source of an untracked
 // workspace nested inside it. Bind the inspected manifest to the release root.
-fn local_manifest_matches(
+fn local_index_issue(
     workspace_root: &Path,
     git: &OsStr,
     tag_sha: Option<&str>,
     version: Option<&str>,
-) -> Result<bool> {
+) -> Result<Option<&'static str>> {
     let (Some(sha), Some(version)) = (tag_sha, version) else {
-        return Ok(false);
+        return Ok(None);
     };
     validate_sha("local tag", Some(sha))?;
     let output = local_git_command(workspace_root, git)
-        .args([
-            "ls-files",
-            "--full-name",
-            "--stage",
-            "-v",
-            "-z",
-            "--",
-            "Cargo.toml",
-        ])
+        .args(["ls-files", "--full-name", "--stage", "-v", "-z"])
         .output()
-        .context("inspect tracked workspace manifest")?;
+        .context("inspect tracked source index")?;
     if !output.status.success() {
         bail!(
-            "inspect workspace manifest failed: {}",
+            "inspect tracked source index failed: {}",
             String::from_utf8_lossy(&output.stderr).trim()
         );
     }
-    // Only a regular, unambiguous stage-0 file with ordinary tracking.
-    // Skip-worktree and assume-unchanged can hide edits from git status.
-    let row = output.stdout;
-    if !(row.starts_with(b"H 100644 ") || row.starts_with(b"H 100755 "))
-        || !row.ends_with(b" 0\tCargo.toml\0")
-        || row.iter().filter(|byte| **byte == 0).count() != 1
-    {
-        return Ok(false);
+    // Status can miss edits to any entry marked assume-unchanged or
+    // skip-worktree. Keep paths as bytes and split only at the first tab.
+    let mut root_manifest = false;
+    let Some(rows) = output.stdout.strip_suffix(&[0]) else {
+        return Ok(Some(
+            "the workspace Cargo.toml is not tracked at the repository root",
+        ));
+    };
+    for row in rows.split(|byte| *byte == 0) {
+        let tab = row
+            .iter()
+            .position(|byte| *byte == b'\t')
+            .context("missing path in Git index record")?;
+        if !row.starts_with(b"H ") || !row[..tab].ends_with(b" 0") {
+            return Ok(Some(
+                "a source file is not tracked normally (check skip-worktree, assume-unchanged, and merge conflicts)",
+            ));
+        }
+        if &row[tab + 1..] == b"Cargo.toml" {
+            if root_manifest || !(row.starts_with(b"H 100644 ") || row.starts_with(b"H 100755 ")) {
+                return Ok(Some(
+                    "the workspace Cargo.toml must be a single tracked regular file",
+                ));
+            }
+            root_manifest = true;
+        }
+    }
+    if !root_manifest {
+        return Ok(Some(
+            "the workspace Cargo.toml is not tracked at the repository root",
+        ));
     }
     let tagged = local_git_command(workspace_root, git)
         .args(["cat-file", "blob", &format!("{sha}:Cargo.toml")])
@@ -567,7 +582,9 @@ fn local_manifest_matches(
             String::from_utf8_lossy(&tagged.stderr).trim()
         );
     }
-    Ok(manifest_version(std::str::from_utf8(&tagged.stdout)?)?.as_deref() == Some(version))
+    let tagged_version = manifest_version(std::str::from_utf8(&tagged.stdout)?)?;
+    Ok((tagged_version.as_deref() != Some(version))
+        .then_some("the workspace Cargo.toml version differs from the tag"))
 }
 
 fn local_head_sha(workspace_root: &Path, git: &OsStr) -> Result<Option<String>> {

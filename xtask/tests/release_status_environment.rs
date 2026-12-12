@@ -64,6 +64,49 @@ fn tagged_workspace(root: &Path, marker: &str) -> Result<String> {
 }
 
 #[test]
+fn release_status_rejects_hidden_source_edits_without_changing_the_index() -> Result<()> {
+    let temp = tempfile::tempdir()?;
+    let workspace = temp.path().join("workspace");
+    let original = "clean tagged source";
+    tagged_workspace(&workspace, original)?;
+    let file = workspace.join("identity.txt");
+    let index = workspace.join(".git/index");
+    let inspect = |expected: &str| -> Result<()> {
+        let before = std::fs::read(&index)?;
+        let path = temp.path().join("status.json");
+        let output = Command::new(env!("CARGO_BIN_EXE_xtask"))
+            .current_dir(&workspace)
+            .args(["release-status", "--tag", "v1.15.1", "--json"])
+            .arg(&path)
+            .output()?;
+        ensure!(
+            output.status.success(),
+            "status inspection failed: {output:?}"
+        );
+        let receipt: serde_json::Value = serde_json::from_slice(&std::fs::read(path)?)?;
+        ensure!(receipt["source"]["state"] == expected, "{receipt}");
+        ensure!(std::fs::read(&index)? == before, "Git index changed");
+        Ok(())
+    };
+    for flag in ["assume-unchanged", "skip-worktree"] {
+        fixture_git(
+            &workspace,
+            &["update-index", &format!("--{flag}"), "identity.txt"],
+        )?;
+        inspect("failed")?;
+        std::fs::write(&file, "hidden edit")?;
+        inspect("failed")?;
+        std::fs::write(&file, original)?;
+        fixture_git(
+            &workspace,
+            &["update-index", &format!("--no-{flag}"), "identity.txt"],
+        )?;
+        inspect("passed")?;
+    }
+    Ok(())
+}
+
+#[test]
 fn release_status_ignores_ambient_repository_overrides() -> Result<()> {
     let temp = tempfile::tempdir()?;
     let workspace = temp.path().join("workspace");

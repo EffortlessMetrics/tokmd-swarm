@@ -4,7 +4,7 @@
 - Schema family: `tokmd.release_status.v1`
 - Formal schema: [release-status.schema.json](../release-status.schema.json)
 - Related ADRs: `docs/adr/0005-release-train-and-rc-semantics.md`
-- Related proof scopes: `release_metadata`, `workspace_dependency_graph`
+- Related proof scopes: `release_metadata`, `workspace_dependency_graph`, `proof_control_plane`
 
 `cargo --locked xtask release-status` is a read-only inspection surface for release
 state. It does not publish crates, create or edit GitHub Releases, move tags,
@@ -67,12 +67,13 @@ produces an incomplete receipt. A confirmed absent tag or unborn HEAD remains
 `missing`; a version mismatch and a tag/HEAD commit mismatch are reported
 separately. Invalid tag names and invalid fixture input remain command errors.
 
-A matching tag/HEAD also requires clean tracked source and a tracked
-regular `Cargo.toml` at the repository root. A symlink or an index entry with
-`skip-worktree` or `assume-unchanged` cannot establish source identity. The
-workspace version must also match the manifest in the resolved tag commit. Staged or unstaged
-tracked modifications fail the source fact; a failed status query is
-`unavailable`. The status query disables optional Git index writes. Untracked
+A matching tag and HEAD also require clean tracked source and a regular,
+tracked `Cargo.toml` at the repository root. The workspace version must
+match the manifest in the resolved tag commit. Staged and unstaged edits
+both fail the source check. The check also fails if **any** index entry
+uses `skip-worktree` or `assume-unchanged`, since Git can hide changes to
+those files. The status query disables optional Git index writes. If Git
+cannot report the status, the source state is `unavailable`. Untracked
 files are outside this source-identity check, including requested receipt
 outputs; this is not a hermetic build or consumer-execution claim.
 
