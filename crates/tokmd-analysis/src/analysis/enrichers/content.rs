@@ -19,7 +19,7 @@ pub(in crate::analysis) struct ContentInput<'a> {
     pub(in crate::analysis) plan: &'a PresetPlan,
     pub(in crate::analysis) req: &'a AnalysisRequest,
     pub(in crate::analysis) has_host_root: bool,
-    pub(in crate::analysis) saved: bool,
+    pub(in crate::analysis) near_export: Option<&'a ExportData>,
 }
 
 #[cfg(feature = "content")]
@@ -100,16 +100,16 @@ fn run_near_duplicate(
         #[cfg(feature = "content")]
         {
             if input.has_host_root {
-                if input.saved && input.files.is_none() {
+                let Some(candidates) = input.near_export else {
                     return;
-                }
+                };
                 let near_dup_limits = crate::near_dup::NearDupLimits {
                     max_bytes: req.limits.max_bytes,
                     max_file_bytes: req.limits.max_file_bytes,
                 };
                 match crate::near_dup::build_near_dup_report(
                     input.root,
-                    input.export,
+                    candidates,
                     req.near_dup_scope,
                     req.near_dup_threshold,
                     req.near_dup_max_files

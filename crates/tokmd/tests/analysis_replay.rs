@@ -313,3 +313,87 @@ fn replay_cannot_add_license_texts_not_recorded_in_the_export() -> Result<()> {
     assert!(report.license.and_then(|value| value.effective).is_none());
     Ok(())
 }
+
+#[test]
+fn near_detection_cannot_change_other_passes_when_a_saved_row_is_missing() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let root = dir.path();
+    for name in ["a.rs", "b.rs"] {
+        fs::write(
+            root.join(name),
+            format!("fn f() {{}} //{}\n", "x".repeat(991)),
+        )?;
+    }
+    fs::write(root.join("c.rs"), INCLUDED.repeat(50))?;
+    fs::write(
+        root.join("saved.json"),
+        invoke(
+            root,
+            &["export", "--format", "json", "a.rs", "b.rs", "c.rs"],
+        )?,
+    )?;
+    fs::rename(root.join("c.rs"), root.join("moved.rs"))?;
+    let report = |near| -> Result<serde_json::Value> {
+        let mut args = vec![
+            "analyze",
+            "saved.json",
+            "--format",
+            "json",
+            "--preset",
+            "receipt",
+            "--no-git",
+            "--max-files",
+            "2",
+        ];
+        if near {
+            args.push("--near-dup");
+        }
+        Ok(serde_json::from_slice(&invoke(root, &args)?)?)
+    };
+    let exact = report(false)?;
+    let both = report(true)?;
+    // Two observed 1,004-byte files plus the saved estimate of 50 * 40 bytes.
+    assert_eq!(
+        exact
+            .pointer("/dup/density/by_module/0/module_bytes")
+            .and_then(|v| v.as_u64()),
+        Some(4008)
+    );
+    for field in ["/dup/density", "/complexity"] {
+        assert_eq!(
+            exact.pointer(field).context("exact")?,
+            both.pointer(field).context("both")?
+        );
+    }
+    assert_eq!(
+        both.pointer("/dup/near/eligible_files")
+            .and_then(|v| v.as_u64()),
+        Some(2)
+    );
+    Ok(())
+}
+
+#[cfg(unix)]
+#[test]
+fn replaced_files_and_directories_cannot_redirect_saved_labels() -> Result<()> {
+    use std::os::unix::fs::symlink;
+    let dir = tempfile::tempdir()?;
+    let root = dir.path();
+    fs::create_dir(root.join("src"))?;
+    fs::write(root.join("src/lib.rs"), INCLUDED)?;
+    fs::write(root.join("file.rs"), INCLUDED)?;
+    fs::write(
+        root.join("saved.json"),
+        invoke(root, &["export", "--format", "json", "src", "file.rs"])?,
+    )?;
+    fs::rename(root.join("src"), root.join("elsewhere"))?;
+    fs::rename(root.join("file.rs"), root.join("elsewhere/file.rs"))?;
+    symlink("elsewhere", root.join("src"))?;
+    symlink("elsewhere/file.rs", root.join("file.rs"))?;
+    let report = replay(root, "saved.json", "health")?;
+    assert_eq!(report.status, ScanStatus::Partial);
+    assert_eq!(report.derived.context("inventory")?.totals.files, 2);
+    assert!(report.dup.is_none());
+    assert!(report.complexity.is_none());
+    Ok(())
+}

@@ -10,14 +10,20 @@ use tokmd_types::{ExportData, FileKind, FileRow};
 
 use super::{AnalysisRequest, PresetPlan};
 
-pub(super) fn select(
+pub(super) struct Selection<'a> {
+    pub(super) files: Vec<PathBuf>,
+    pub(super) inventory: Cow<'a, ExportData>,
+    pub(super) candidates: Option<ExportData>,
+}
+
+pub(super) fn select<'a>(
     root: &Path,
-    export: &mut Cow<'_, ExportData>,
+    export: &'a ExportData,
     original_paths: bool,
     plan: &PresetPlan,
     req: &AnalysisRequest,
     warnings: &mut Vec<String>,
-) -> Option<Vec<PathBuf>> {
+) -> Option<Selection<'a>> {
     if !plan.needs_files() && !req.near_dup {
         return None;
     }
@@ -40,7 +46,14 @@ pub(super) fn select(
 
     let limit = req.limits.max_files.unwrap_or(usize::MAX);
     let validate = if req.near_dup { usize::MAX } else { limit };
-    let parents = Parents::resolve(&root, export, validate);
+    // A file that moved since export still contributes its saved estimate to
+    // aggregate metrics. Never let near detection change their denominators.
+    let mut parents = Parents::group(export);
+    let inventory = parents
+        .normalized(export)
+        .map_or(Cow::Borrowed(export), Cow::Owned);
+    let count = parents.rows.len();
+    parents.retain_local(&root, validate);
     parents.warn(warnings);
     if parents.rows.is_empty() {
         if parents.missing == 0 {
@@ -60,12 +73,17 @@ pub(super) fn select(
             parents.rows.len()
         ));
     }
-    let normalized = parents.normalized(export);
+    let candidates = if req.near_dup && parents.rows.len() < count {
+        parents.normalized(export)
+    } else {
+        None
+    };
     let files = parents.rows.into_keys().take(limit).collect();
-    if let Some(data) = normalized {
-        *export = Cow::Owned(data);
-    }
-    Some(files)
+    Some(Selection {
+        files,
+        inventory,
+        candidates,
+    })
 }
 
 #[derive(Default)]
@@ -77,7 +95,7 @@ struct Parents<'a> {
 }
 
 impl<'a> Parents<'a> {
-    fn resolve(root: &Path, export: &'a ExportData, validate: usize) -> Self {
+    fn group(export: &'a ExportData) -> Self {
         let mut selected = Self::default();
         for row in export
             .rows
@@ -100,7 +118,6 @@ impl<'a> Parents<'a> {
                 })
                 .or_insert(row);
         }
-        selected.retain_local(root, validate);
         selected
     }
 
