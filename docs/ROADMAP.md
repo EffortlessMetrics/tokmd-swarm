@@ -1,31 +1,19 @@
-# tokmd-swarm Roadmap
-
-`tokmd-swarm` is the agent workbench for advancing `tokmd` safely. Its job is
-not to generate motion; its job is to turn product, workflow, release, and
-evidence gaps into narrow, reviewable PRs.
-
-The current mode is selection-first. Closed lanes stay closed unless fresh
-evidence names a real consumer, missing artifact, workflow pain, or product gap.
+# Workbench proposals and lane history
 
 ## Current Status
 
-The generated PR drain is complete. Proof, AST productization, browser,
-release-readiness, publishing-evidence, user-path evidence, artifact glossary,
-and first-pass product-readiness lanes are closed.
+Use the [current roadmap](../ROADMAP.md#current-roadmap-status) for priorities
+and [#761](https://github.com/EffortlessMetrics/tokmd-swarm/issues/761) for the swarm repair queue. This workbench preserves earlier
+plans, acceptance criteria and a [proposal template](#lane-selection-template).
+A completion date applies to the work described in that section.
 
-The Rust-native proof control plane is in routine-observation mode. Fast proof,
-scoped coverage, mutation, coverage telemetry, and Codecov upload remain
-advisory unless maintainers deliberately promote them with fresh verified
-decision evidence.
-
-The PR evidence packet workflow shipped in v1.14.0. Its lane plan is
-preserved below. See the [current roadmap](../ROADMAP.md#current-roadmap-status)
-for product priorities.
+The CLI and Action packet workflow shipped in [v1.14.0](releases/1.14-ledger.md).
+For the current proof requirements, see [CI gates](testing.md#ci-gates).
 
 ## Roadmap Principles
 
 1. Product gaps outrank process polish.
-2. Workflow pain outrank speculative architecture work.
+2. Workflow pain outranks speculative architecture work.
 3. User-facing adoption outranks internal documentation churn.
 4. Evidence artifacts should be made more consumable before inventing new ones.
 5. AST work remains shadow-only until comparison evidence justifies public
@@ -40,12 +28,13 @@ for product priorities.
    - the rollback path,
    - the non-goals.
 
-## Near-Term Roadmap
+## Historical plans and proposals
 
 ### Historical Lane: PR Evidence Packet Workflows
 
-**Status:** complete (2026-06-26). The CLI and GitHub Action packet paths
-shipped in v1.14.0. The original work packets and acceptance criteria follow.
+The CLI and GitHub Action packet paths shipped in v1.14.0 on 2026-06-25.
+The [release ledger](releases/1.14-ledger.md) also records follow-up image
+verification on 2026-06-26. The original plan and acceptance criteria follow.
 
 **Goal:** Make `tokmd` useful in pull request workflows and local review by
 producing the same bounded evidence packet from a one-command CLI path and a
