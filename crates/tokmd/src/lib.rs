@@ -37,6 +37,7 @@ mod git_support;
 #[cfg(feature = "ui")]
 mod interactive;
 mod progress;
+mod receipt_input;
 mod stdout;
 mod tool_schema;
 
