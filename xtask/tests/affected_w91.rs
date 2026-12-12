@@ -448,6 +448,10 @@ fn array_len(value: &serde_json::Value, key: &str) -> Result<usize> {
 }
 
 fn require_proof_once(paths: &[&str], owner: &str, command: &str) -> Result<()> {
+    require_proofs_once(paths, owner, &[command])
+}
+
+fn require_proofs_once(paths: &[&str], owner: &str, expected: &[&str]) -> Result<()> {
     let report = affected_fixture(paths, &workspace_root()?.join("ci/proof.toml"))?;
     ensure!(
         array_len(&report, "unknown_files")? == 0,
@@ -459,14 +463,16 @@ fn require_proof_once(paths: &[&str], owner: &str, command: &str) -> Result<()> 
         .get("proof")
         .and_then(serde_json::Value::as_array)
         .context("proof commands")?;
-    ensure!(
-        commands
-            .iter()
-            .filter(|value| value.as_str() == Some(command))
-            .count()
-            == 1,
-        "{owner} must select {command} once for {paths:?}"
-    );
+    for &command in expected {
+        ensure!(
+            commands
+                .iter()
+                .filter(|value| value.as_str() == Some(command))
+                .count()
+                == 1,
+            "{owner} must select {command} once for {paths:?}"
+        );
+    }
     Ok(())
 }
 
@@ -477,14 +483,16 @@ fn affected_core_ffi_parsers_check_standalone_feature_builds() -> Result<()> {
         "crates/tokmd-core/src/ffi/settings_parse.rs",
         "crates/tokmd-core/src/ffi/byte_mode.rs",
     ];
-    for command in [
-        "cargo clippy --locked -p tokmd-core --no-default-features --lib -- -D warnings",
-        "cargo check --locked -p tokmd-core --no-default-features --features archive-zip --lib",
-        "cargo check --locked -p tokmd-core --no-default-features --features cockpit --lib",
-    ] {
-        require_proof_once(&paths, "tokmd_core_ffi", command)?;
-    }
-    Ok(())
+    require_proofs_once(
+        &paths,
+        "tokmd_core_ffi",
+        &[
+            "cargo clippy --locked -p tokmd-core --no-default-features --lib -- -D warnings",
+            "cargo check --locked -p tokmd-core --no-default-features --features analysis --lib",
+            "cargo check --locked -p tokmd-core --no-default-features --features archive-zip --lib",
+            "cargo check --locked -p tokmd-core --no-default-features --features cockpit --lib",
+        ],
+    )
 }
 
 #[test]
