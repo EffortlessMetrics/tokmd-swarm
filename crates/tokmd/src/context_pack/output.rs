@@ -6,6 +6,7 @@ use std::path::Path;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use anyhow::{Context, Result};
+use tokmd_scan::exclude::DestinationError;
 use tokmd_types::{
     CONTEXT_SCHEMA_VERSION, ContextFileRow, ContextLogRecord, ContextReceipt, SCHEMA_VERSION,
     ToolInfo,
@@ -102,6 +103,17 @@ pub(crate) fn append_context_log_record(
     append_log_record(path, &log_record)
 }
 
+fn output_open_error(path: &Path, force: bool, action: &str) -> DestinationError {
+    DestinationError(if !force && path.exists() {
+        format!(
+            "Output file already exists: {}. Use --force to overwrite.",
+            path.display()
+        )
+    } else {
+        format!("Failed to {action} output file: {}", path.display())
+    })
+}
+
 fn write_bundle_to_destination(
     args: &cli::CliContextArgs,
     selected: &[ContextFileRow],
@@ -120,16 +132,7 @@ fn write_bundle_to_destination(
                 .create_new(true)
                 .open(out_path)
         }
-        .with_context(|| {
-            if !args.force && out_path.exists() {
-                format!(
-                    "Output file already exists: {}. Use --force to overwrite.",
-                    out_path.display()
-                )
-            } else {
-                format!("Failed to create output file: {}", out_path.display())
-            }
-        })?;
+        .with_context(|| output_open_error(out_path, args.force, "create"))?;
 
         let mut counter = CountingWriter::new(file);
         write_bundle_output(
@@ -229,16 +232,7 @@ fn write_output_file(path: &Path, content: &str, force: bool) -> Result<()> {
     } else {
         OpenOptions::new().write(true).create_new(true).open(path)
     }
-    .with_context(|| {
-        if !force && path.exists() {
-            format!(
-                "Output file already exists: {}. Use --force to overwrite.",
-                path.display()
-            )
-        } else {
-            format!("Failed to write output file: {}", path.display())
-        }
-    })?;
+    .with_context(|| output_open_error(path, force, "write"))?;
 
     file.write_all(content.as_bytes())
         .with_context(|| format!("Failed to write output file: {}", path.display()))?;
