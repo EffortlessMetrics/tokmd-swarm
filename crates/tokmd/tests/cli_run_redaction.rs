@@ -77,6 +77,11 @@ fn redacted_analysis_matches_the_saved_inventory() -> Result<()> {
 
         let receipt: AnalysisReceipt = serde_json::from_str(&json)?;
         assert_eq!(receipt.status, ScanStatus::Partial);
+        // The visible module in paths mode is distinct from the scan input.
+        assert_eq!(
+            receipt.source.inputs,
+            [tokmd_format::redact_path("private_input")]
+        );
         assert_eq!(
             serde_json::json!(receipt.source.inputs),
             meta["scan"]["paths"]
@@ -95,6 +100,66 @@ fn redacted_analysis_matches_the_saved_inventory() -> Result<()> {
                 rows.iter()
                     .any(|r| r.path == stat.path && r.module == stat.module)
             );
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn explicit_file_and_exclusions_are_redacted_in_run_metadata() -> Result<()> {
+    let dir = tempdir()?;
+    let root = dir.path();
+    fixture(root)?;
+    let file = "private_input/private_unit.py";
+    let excluded = "internal_notes*";
+    for mode in ["paths", "all"] {
+        cargo_bin_cmd!("tokmd")
+            .current_dir(root)
+            .args(["--no-progress", "--config", "none", "--exclude", excluded])
+            .args(["run", file, "--redact", mode, "--analysis", "receipt"])
+            .args(["--output-dir", mode])
+            .assert()
+            .success();
+        let output = root.join(mode);
+        let expected = tokmd_format::redact_path(file);
+        for name in [
+            "lang.json",
+            "module.json",
+            "export.jsonl",
+            "receipt.json",
+            "analysis.json",
+            "analysis.md",
+        ] {
+            let text = fs::read_to_string(output.join(name))?;
+            assert!(!text.contains("private_unit"), "{mode} {name}");
+            assert!(!text.contains("internal_notes"), "{mode} {name}");
+            match name {
+                "analysis.json" => {
+                    let receipt: AnalysisReceipt = serde_json::from_str(&text)?;
+                    assert_eq!(receipt.source.inputs, [expected.as_str()]);
+                    assert_eq!(receipt.source.export_path.as_deref(), Some("export.jsonl"));
+                    assert_eq!(
+                        receipt.source.base_receipt_path.as_deref(),
+                        Some("export.jsonl")
+                    );
+                }
+                "lang.json" | "module.json" | "export.jsonl" => {
+                    #[derive(serde::Deserialize)]
+                    struct Meta {
+                        scan: tokmd_types::ScanArgs,
+                    }
+                    let data = if name == "export.jsonl" {
+                        text.lines().next().context("export metadata")?
+                    } else {
+                        &text
+                    };
+                    let Meta { scan } = serde_json::from_str(data)?;
+                    assert_eq!(scan.paths, [expected.as_str()]);
+                    assert!(scan.excluded_redacted);
+                    assert!(scan.excluded.contains(&tokmd_format::short_hash(excluded)));
+                }
+                _ => {}
+            }
         }
     }
     Ok(())
