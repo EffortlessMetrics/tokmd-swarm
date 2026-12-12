@@ -38,7 +38,19 @@ reason. That state is acceptable as a tracked mitigation, but it does not close
 the underlying dependency issue until upstream removes the dependency or tokmd
 adopts a deliberate local replacement strategy.
 
-The vendored `home` 0.5.12 patch is the second model case. `home` reaches tokmd
+The Chrono maintenance notices (RUSTSEC-2026-0543, RUSTSEC-2026-0555 and
+RUSTSEC-2026-0559) have no patched versions. Tokei 14.0.0 and 15.0.0 use
+Tera 1.x with its default builtins to generate Rust source at build time.
+Tera 1.20.1 pulls in `chrono` and `chrono-tz`, which builds with
+`chrono-tz-build`. The workspace uses `time` directly for release and policy
+dates and for the baseline test oracle. Cargo Deny limits the exceptions to
+the three maintenance notices and bans new dependency edges outside that
+build chain. Recheck `cargo tree --locked --workspace -i chrono` and the
+two timezone crates when Tokei or Tera changes. Remove each exception and
+its wrapper rule as soon as the corresponding dependency disappears. Other
+advisories on those packages still apply.
+
+The vendored `home` 0.5.12 patch is another example. `home` reaches tokmd
 transitively through `tokei -> etcetera -> home`. Upstream `home` 0.5.12 on
 crates.io does not define `home_dir_inner()` on non-Unix/non-Windows targets, so
 those targets fail to compile. The Cargo team has closed
