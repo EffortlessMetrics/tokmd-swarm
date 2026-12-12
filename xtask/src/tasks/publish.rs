@@ -3251,6 +3251,13 @@ fn run_pre_publish_checks(
             .output()
             .context("Failed to run git status")?;
 
+        if !status.status.success() {
+            println!("✗");
+            bail!(
+                "git status failed ({}). Cannot verify the working directory.",
+                status.status
+            );
+        }
         if !status.stdout.is_empty() {
             println!("✗");
             bail!("Working directory is not clean. Commit or stash changes first.");
