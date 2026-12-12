@@ -24,7 +24,7 @@ class CloudSetup(unittest.TestCase):
         # Keep downloads and the real rustup out of the fixture's PATH.
         base = self.home / "base"
         base.mkdir(parents=True)
-        for name in ("sh", "awk", "ln", "mkdir"):
+        for name in ("bash", "sh", "awk", "ln", "mkdir"):
             (base / name).symlink_to(shutil.which(name))
         self.env = dict(
             HOME=str(self.home), CARGO_HOME=str(cargo), PATH=str(base), TRACE=str(self.trace),
@@ -109,19 +109,24 @@ if [ "$*" = "$MISSING" ]; then exit 8; fi""")
         gate = "rustup run stable cargo --locked xtask gate --check"
         command = 'export PATH="${CARGO_HOME:-$HOME/.cargo}/bin:$PATH"\n' + gate
         docs = (ROOT / "CONTRIBUTING.md").read_text()
-        self.assertIn(command, docs)
         restore = 'export CARGO_HOME="$HOME/Dev Tools/cargo"'
-        self.assertIn(restore, docs)
+        preflight = "bash docs/agent-workflows/codex-cloud-setup.sh --check"
+        self.assertLess(docs.index(restore), docs.index(preflight))
+        self.assertLess(docs.index(preflight), docs.index(command))
         tools = ('"$HOME/.local/share/tokmd-codex/node/current/bin/node" --version\n'
                  '"$HOME/.local/share/tokmd-codex/uv/uv" --version')
         self.assertIn(tools, docs)
         env = self.env.copy()
         env.pop("CARGO_HOME")
+        self.trace.write_text("")
         subprocess.run(
-            [shutil.which("bash"), "-ec", "\n".join((tools, restore, command))],
-            cwd=self.home, env=env, check=True, capture_output=True, timeout=10,
+            [shutil.which("bash"), "-ec", "\n".join((tools, restore, preflight, command))],
+            cwd=ROOT, env=env, check=True, capture_output=True, timeout=10,
         )
-        self.assertEqual(self.trace.read_text().splitlines()[-3:], ["node --version", "uv --version", gate])
+        calls = self.trace.read_text().splitlines()
+        self.assertEqual(calls[:2], ["node --version", "uv --version"])
+        self.assertIn("rustup run 1.95.0 cargo metadata --locked --offline --format-version 1", calls)
+        self.assertEqual(calls[-1], gate)
 
     def test_check_is_offline_and_stops_on_missing_components_or_cache(self):
         self.cache_node()
