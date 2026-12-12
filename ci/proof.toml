@@ -1686,6 +1686,18 @@ mutation = false
 coverage = false
 
 [[scope]]
+name = "ripr_inventory_profile"
+kind = "non_rust"
+paths = [
+  "scripts/ripr_metric_profile_proof.py",
+  "docs/specs/ripr-metric-profile.md",
+]
+proof = ["python3 scripts/ripr_metric_profile_proof.py --corpus-only"]
+reason = "Check the local source selection, measured lines and blob identities without requiring a RIPR checkout."
+mutation = false
+coverage = false
+
+[[scope]]
 name = "ripr_policy"
 kind = "rust"
 paths = [

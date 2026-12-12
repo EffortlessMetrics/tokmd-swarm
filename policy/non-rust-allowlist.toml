@@ -902,6 +902,15 @@ reason = "Playwright browser harness for exact released WASM archive consumer sm
 covered_by = [".github/workflows/release-consumer-smoke.yml"]
 
 [[allow]]
+glob = "scripts/ripr_metric_profile_proof.py"
+kind = "tooling"
+owner = "testing/oracle"
+surface = "test"
+classification = "test"
+reason = "Runs the local RIPR source inventory profile and two-commit corpus through the existing CLI."
+covered_by = ["python3 scripts/ripr_metric_profile_proof.py --corpus-only"]
+
+[[allow]]
 glob = "scripts/release_consumer_smoke_aggregate*.py"
 kind = "tooling"
 owner = "release/consumer"
