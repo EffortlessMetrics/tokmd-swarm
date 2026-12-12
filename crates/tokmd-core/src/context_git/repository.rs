@@ -16,17 +16,20 @@ pub trait RepositoryPaths {
     fn repository_key<'a>(&self, label: &'a str) -> Option<Cow<'a, str>>;
 }
 
-/// Labels supplied to the original core API are already repository-relative.
-pub(super) struct RelativeLabels<'a>(pub(super) &'a Path);
-
-impl RepositoryPaths for RelativeLabels<'_> {
-    fn root(&self) -> &Path {
-        self.0
-    }
-
-    fn repository_key<'a>(&self, label: &'a str) -> Option<Cow<'a, str>> {
-        Some(Cow::Borrowed(label))
-    }
+// The original API both looks up and returns normalized worktree keys.
+pub(super) fn score_relative(
+    root: &Path,
+    rows: &[FileRow],
+    max_commits: usize,
+    max_commit_files: usize,
+) -> Option<GitScores> {
+    score_rows(root, rows, max_commits, max_commit_files, |label| {
+        #[cfg(windows)]
+        let key: Cow<'_, str> = Cow::Owned(tokmd_scan::normalize_rel_path(label));
+        #[cfg(not(windows))]
+        let key = Cow::Borrowed(label.trim_start_matches("./"));
+        Some((key.clone(), key))
+    })
 }
 
 /// Return counts under the original labels. Decline the whole join when a
@@ -37,17 +40,29 @@ pub fn score(
     max_commits: usize,
     max_commit_files: usize,
 ) -> Option<GitScores> {
-    let root = paths.root();
+    score_rows(paths.root(), rows, max_commits, max_commit_files, |label| {
+        Some((paths.repository_key(label)?, Cow::Borrowed(label)))
+    })
+}
+
+fn score_rows<'a>(
+    root: &Path,
+    rows: &'a [FileRow],
+    max_commits: usize,
+    max_commit_files: usize,
+    mut keys: impl FnMut(&'a str) -> Option<(Cow<'a, str>, Cow<'a, str>)>,
+) -> Option<GitScores> {
     let mut selected = BTreeMap::new();
     let mut checked_dirs = HashSet::new();
     for row in rows.iter().filter(|r| r.kind == FileKind::Parent) {
-        let key = paths.repository_key(&row.path)?;
+        let (key, label) = keys(&row.path)?;
         check_key(root, &key, &mut checked_dirs)?;
-        if let Some((other, _)) = selected.insert(key, (row, 0usize))
-            && other.path != row.path
+        if let Some((other, _, _)) = selected.get(&key)
+            && other != &label
         {
             return None;
         }
+        selected.insert(key, (label, row.lines, 0usize));
     }
     let commits =
         tokmd_git::collect_history(root, Some(max_commits), Some(max_commit_files)).ok()?;
@@ -56,7 +71,7 @@ pub fn score(
     let mut quoted = false;
     for file in commits.iter().flat_map(|c| &c.files) {
         quoted |= file.starts_with('"');
-        if let Some((_, count)) = selected.get_mut(file.as_str()) {
+        if let Some((_, _, count)) = selected.get_mut(file.as_str()) {
             *count += 1;
         }
     }
@@ -70,9 +85,9 @@ pub fn score(
     }
     let mut hotspots = BTreeMap::new();
     let mut commit_counts = BTreeMap::new();
-    for (row, count) in selected.into_values().filter(|(_, count)| *count != 0) {
-        hotspots.insert(row.path.clone(), row.lines.saturating_mul(count));
-        commit_counts.insert(row.path.clone(), count);
+    for (label, lines, count) in selected.into_values().filter(|(_, _, count)| *count != 0) {
+        hotspots.insert(label.to_string(), lines.saturating_mul(count));
+        commit_counts.insert(label.into_owned(), count);
     }
     Some(GitScores {
         hotspots,
