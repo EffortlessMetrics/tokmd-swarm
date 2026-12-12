@@ -507,11 +507,18 @@ fn affected_integration_changes_select_complete_test_binaries() -> Result<()> {
             "crates/tokmd/tests/cli_check_ignore_git_negation.rs",
             "crates/tokmd/tests/cli_error_help_w73.rs",
             "crates/tokmd/tests/cli_explicit_input_recovery.rs",
-            "crates/tokmd/tests/cli_scan_incomplete_output.rs",
             "crates/tokmd/tests/run_diff.rs",
         ],
         "tokmd_cli",
-        "cargo test --locked -p tokmd --test cli_check_ignore_git_negation --test cli_error_help_w73 --test cli_explicit_input_recovery --test cli_scan_incomplete_output --test run_diff --verbose",
+        "cargo test --locked -p tokmd --test cli_check_ignore_git_negation --test cli_error_help_w73 --test cli_explicit_input_recovery --test run_diff --verbose",
+    )?;
+    require_proof_once(
+        &[
+            "crates/tokmd/tests/cli_scan_directory_errors.rs",
+            "crates/tokmd/tests/cli_scan_incomplete_output.rs",
+        ],
+        "scan_completeness",
+        "cargo test --locked -p tokmd --test cli_scan_directory_errors --test cli_scan_incomplete_output --verbose",
     )?;
     require_proof_once(
         &["crates/tokmd/src/context_pack.rs"],
