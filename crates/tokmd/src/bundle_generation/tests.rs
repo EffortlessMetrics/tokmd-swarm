@@ -498,6 +498,7 @@ fn a_busy_reader_prevents_truncation_and_restores_the_prior_run() -> Result<()> 
     let writer = File::options().write(true).open(&export)?;
     writer.try_lock()?;
     assert!(crate::receipt_input::read_text(&export).is_err());
+    writer.unlock()?;
     drop(writer);
     assert_eq!(
         crate::receipt_input::read_text(&export)?,
