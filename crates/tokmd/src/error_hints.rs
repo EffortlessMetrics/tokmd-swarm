@@ -252,7 +252,7 @@ fn classify_recovery(err: &Error, chain: &[String]) -> Option<LocalRecovery> {
         .any(|cause| cause.downcast_ref::<std::io::Error>().is_some());
     // Destination errors already name the local problem. Preserve genuine
     // transport failures without interpreting the selected pathname.
-    if err.is::<tokmd_scan::exclude::DestinationError>() || (output_create && native_io) {
+    if err.is::<tokmd_scan::__cli::DestinationError>() || (output_create && native_io) {
         // Inspect only the native cause; the output pathname can contain words
         // such as "timeout" or "rate_limit" without a remote failure.
         let transient_cause = err

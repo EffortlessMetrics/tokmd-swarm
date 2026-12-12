@@ -6,7 +6,7 @@ use std::path::Path;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use anyhow::{Context, Result};
-use tokmd_scan::exclude::DestinationError;
+use tokmd_scan::__cli::DestinationError;
 use tokmd_types::{
     CONTEXT_SCHEMA_VERSION, ContextFileRow, ContextLogRecord, ContextReceipt, SCHEMA_VERSION,
     ToolInfo,

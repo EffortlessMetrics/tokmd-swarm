@@ -3,8 +3,8 @@ use std::path::PathBuf;
 use crate::cli;
 use anyhow::Result;
 use tokmd_model as model;
-use tokmd_scan as scan;
-use tokmd_scan::{add_exclude_pattern, exclude::output_exclusion};
+use tokmd_scan::__cli::{output_exclusion, scan_excluding_outputs};
+use tokmd_scan::add_exclude_pattern;
 use tokmd_types::ContextExcludedPath;
 
 use crate::context_pack;
@@ -69,7 +69,7 @@ fn handle_with_selection(
         }
     }
     let scan_opts = tokmd_settings::ScanOptions::from(global);
-    let languages = scan::scan_excluding_outputs(&paths, &scan_opts, &outputs)?;
+    let languages = scan_excluding_outputs(&paths, &scan_opts, &outputs)?;
     let module_roots = args.module_roots.clone().unwrap_or_default();
     let module_depth = args.module_depth.unwrap_or(2);
 
