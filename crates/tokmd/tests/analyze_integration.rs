@@ -915,3 +915,73 @@ fn supply_preserves_asset_identities_and_reports_unrepresentable_native_names() 
     );
     Ok(())
 }
+
+#[test]
+fn analyze_license_scan_shares_limits_and_reports_partial_data() -> anyhow::Result<()> {
+    use anyhow::Context;
+    use tokmd_types::ScanStatus;
+
+    let dir = tempdir()?;
+    let package = dir.path().join("nested");
+    std::fs::create_dir(&package)?;
+    let manifest = "[package]\nlicense-file='CUSTOM'\n";
+    let text = "Permission is hereby granted, free of charge";
+    std::fs::write(package.join("Cargo.toml"), manifest)?;
+    std::fs::write(package.join("CUSTOM"), text)?;
+    let scan = |flag: &str, max: usize| -> anyhow::Result<tokmd_analysis_types::AnalysisReceipt> {
+        let output = Command::new(env!("CARGO_BIN_EXE_tokmd"))
+            .current_dir(dir.path())
+            .args([
+                "--no-progress",
+                "--config",
+                "none",
+                "analyze",
+                ".",
+                "--preset",
+                "security",
+                "--no-git",
+                "--format",
+                "json",
+                flag,
+                &max.to_string(),
+            ])
+            .output()?;
+        anyhow::ensure!(
+            output.status.success(),
+            "{}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        Ok(serde_json::from_slice(&output.stdout)?)
+    };
+
+    let full = manifest.len() + text.len();
+    for (flag, size) in [
+        ("--max-bytes", 0),
+        ("--max-file-bytes", 0),
+        ("--max-bytes", full - 1),
+        ("--max-file-bytes", text.len() - 1),
+    ] {
+        let receipt = scan(flag, size)?;
+        assert_eq!(receipt.status, ScanStatus::Partial);
+        assert!(
+            receipt
+                .warnings
+                .iter()
+                .any(|warning| warning.contains("license scan") && warning.contains("byte limit"))
+        );
+        let license = receipt.license.context("partial license report")?;
+        assert!(license.findings.is_empty());
+        assert!(license.effective.is_none());
+    }
+    for (flag, size) in [("--max-bytes", full), ("--max-file-bytes", text.len())] {
+        let receipt = scan(flag, size)?;
+        assert_eq!(receipt.status, ScanStatus::Complete);
+        let license = receipt.license.context("complete license report")?;
+        assert_eq!(license.effective.as_deref(), Some("MIT"));
+        assert_eq!(
+            license.findings.first().map(|f| f.source_path.as_str()),
+            Some("nested/CUSTOM")
+        );
+    }
+    Ok(())
+}

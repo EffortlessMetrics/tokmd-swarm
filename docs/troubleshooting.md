@@ -326,6 +326,12 @@ For imports, the allowance includes line endings and bytes already buffered
 from the file. The parser drops an incomplete final line to avoid reporting a
 cut-off import path.
 
+The license scan in `security` and `deep` spends one allowance across
+manifests, then license texts, in path order within each group. Cargo
+`license-file` paths are relative to their manifest and must be in the
+selected file list. If a scan is partial, check its warnings and the file
+and byte limits before interpreting an empty set of findings.
+
 **4. Use lighter presets**:
 ```bash
 # Instead of 'deep', use targeted presets
