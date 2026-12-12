@@ -1298,13 +1298,16 @@ name = "review_packet_verifier"
 kind = "rust"
 paths = [
   "xtask/Cargo.toml",
+  "xtask/src/cli.rs",
+  "xtask/src/main.rs",
+  "xtask/src/tasks/mod.rs",
   "xtask/src/tasks/review_packet_check.rs",
   "xtask/src/tasks/review_packet_check/**",
 ]
 packages = ["xtask", "tokmd-cockpit"]
 proof = [
   "cargo test --locked -p xtask --bin xtask review_packet --verbose",
-  "cargo test --locked -p tokmd-cockpit --test bdd review_packet --verbose",
+  "cargo test --locked -p tokmd-cockpit --test bdd --verbose",
 ]
 reason = "The Rust-owned review packet verifier guards the cockpit review-packet artifact contract without changing cockpit receipt semantics."
 mutation = false
