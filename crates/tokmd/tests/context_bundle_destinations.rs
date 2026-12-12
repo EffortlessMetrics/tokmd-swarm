@@ -140,6 +140,11 @@ fn packet_and_linked_files_must_stay_external_to_handoff() -> Result<()> {
         ("--affected", "out/manifest.json"),
         ("--evidence-packet", "out/manifest.json"),
         ("--proof-plan", "out/proof-links.json"),
+        ("--proof-plan", "out/.tokmd-bundle-stage"),
+        #[cfg(any(windows, target_os = "macos"))]
+        ("--proof-plan", "out/MANIFEST.JSON"),
+        #[cfg(any(windows, target_os = "macos"))]
+        ("--proof-plan", "out/.Tokmd-Bundle-Stage"),
     ] {
         expect_conflict(
             bundle(root, "handoff").args(["demo.rs", flag, input]),
@@ -180,23 +185,6 @@ fn packet_and_linked_files_must_stay_external_to_handoff() -> Result<()> {
     Ok(())
 }
 
-#[test]
-#[cfg(any(windows, target_os = "macos"))]
-fn pending_bundle_paths_reject_ascii_case_aliases() -> Result<()> {
-    let tmp = tempfile::tempdir()?;
-    let root = tmp.path();
-    fs::write(root.join("input.rs"), "fn example() {}")?;
-    for log in ["out/MANIFEST.JSON", "out/.Tokmd-Bundle-Stage"] {
-        expect_conflict(
-            bundle(root, "context").args(["input.rs", "--log", log]),
-            "Output",
-        )?;
-        ensure!(!root.join("out").exists());
-        ensure!(!root.join("OUT").exists());
-    }
-    Ok(())
-}
-
 #[cfg(unix)]
 #[test]
 fn proof_link_resolves_the_literal_native_name() -> Result<()> {
@@ -230,6 +218,9 @@ fn refuse_lossy_external_link_before_replacing_a_manifest() -> Result<()> {
     let root = tmp.path();
     let source = OsStr::from_bytes(b"timeout-\xff.json");
     fs::write(root.join("demo.rs"), "fn example() {}")?;
+    // Other Unix filesystems can reject this name during fixture setup.
+    // An absent link must also be rejected before it is rendered lossily.
+    #[cfg(target_os = "linux")]
     fs::write(root.join(source), b"{}")?;
     fs::create_dir(root.join("out"))?;
     let manifest = root.join("out/manifest.json");

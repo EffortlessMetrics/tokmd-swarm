@@ -345,18 +345,27 @@ fn reject_incomplete_generation(command: &str, required: &str) -> Result<()> {
         &format!("Missing bundle member {required}"),
     )?;
 
-    let mut recursive = original.clone();
-    let self_entry = recursive
-        .get_mut("artifacts")
-        .and_then(serde_json::Value::as_array_mut)
-        .and_then(|entries| {
-            entries.iter_mut().find(|entry| {
-                entry.get("path").and_then(serde_json::Value::as_str) == Some(MANIFEST)
+    for (field, value) in [
+        ("bytes", serde_json::json!(1)),
+        (
+            "hash",
+            serde_json::json!({"algo":"blake3", "hash": "0".repeat(64)}),
+        ),
+    ] {
+        let mut recursive = original.clone();
+        let self_entry = recursive
+            .get_mut("artifacts")
+            .and_then(serde_json::Value::as_array_mut)
+            .and_then(|entries| {
+                entries.iter_mut().find(|entry| {
+                    entry.get("path").and_then(serde_json::Value::as_str) == Some(MANIFEST)
+                })
             })
-        })
-        .context("manifest self-entry")?;
-    *self_entry.get_mut("bytes").context("bytes")? = 1.into();
-    reject(stage()?, recursive, "Invalid manifest self-entry")?;
+            .and_then(serde_json::Value::as_object_mut)
+            .context("manifest self-entry")?;
+        self_entry.insert(field.to_owned(), value);
+        reject(stage()?, recursive, "Invalid manifest self-entry")?;
+    }
 
     // The length still matches. Only verifying the digest catches stale bytes.
     let damaged = stage()?;
