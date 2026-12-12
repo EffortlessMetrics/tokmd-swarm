@@ -49,6 +49,9 @@ pub(super) fn stage_manifest(
     stage: &Path,
 ) -> Result<EvidencePacketManifest> {
     let manifest = build_manifest(args, Some(stage))?;
+    // A failed check on newly built evidence must leave the last known
+    // generation intact. Only the standalone index reports failures on disk.
+    check_status(&manifest)?;
     write_manifest(&stage.join(crate::bundle_generation::MANIFEST), &manifest)?;
     Ok(manifest)
 }
@@ -58,6 +61,10 @@ pub(super) fn emit(manifest: &EvidencePacketManifest) -> Result<()> {
     let json = serde_json::to_string_pretty(&manifest)?;
     crate::stdout::line("evidence packet manifest", json)?;
 
+    check_status(manifest)
+}
+
+fn check_status(manifest: &EvidencePacketManifest) -> Result<()> {
     if manifest.status == EvidencePacketStatus::Failed {
         let detail = if manifest.errors.is_empty() {
             "unknown error".to_string()
@@ -850,6 +857,40 @@ mod tests {
         std::fs::write(&artifact.source, r#"{"status":"complete"}"#)?;
         let text = read_utf8_text("analyze_json", &artifact).map_err(anyhow::Error::msg)?;
         assert!(text.contains("complete"));
+        Ok(())
+    }
+
+    #[cfg(feature = "analysis")]
+    #[test]
+    fn failed_staged_validation_does_not_replace_the_prior_index() -> Result<()> {
+        let dir = tempfile::tempdir()?;
+        let out = dir.path();
+        let index = out.join("manifest.json");
+        std::fs::write(&index, "previous index")?;
+        let args = cli::EvidencePacketArgs {
+            preset: cli::AnalysisPreset::Health,
+            base: "main".to_string(),
+            head: "HEAD".to_string(),
+            output: index.clone(),
+            analyze_md: None,
+            analyze_json: None,
+            context_md: None,
+            syntax_json: None,
+            context_budget: "20000".to_string(),
+            paths: vec![".".into()],
+        };
+        let generation = crate::bundle_generation::Generation::begin(out, true)?;
+        for name in ["analyze.md", "context.md", "analyze.json"] {
+            std::fs::write(generation.path().join(name), "broken")?;
+        }
+        let error = stage_manifest(&args, generation.path())
+            .err()
+            .context("accepted invalid JSON")?;
+        assert!(error.to_string().contains("failed to parse analyze_json"));
+        assert!(!generation.path().join("manifest.json").try_exists()?);
+        drop(generation);
+        assert_eq!(std::fs::read_to_string(&index)?, "previous index");
+        assert_eq!(std::fs::read_dir(out)?.count(), 1);
         Ok(())
     }
 }

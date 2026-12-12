@@ -308,6 +308,7 @@ fn packet_generate_syntax_honors_global_exclude() {
     );
 }
 
+#[cfg(feature = "git")]
 #[test]
 fn packet_generate_fails_on_unresolved_ref() -> anyhow::Result<()> {
     if !common::git_available() {
