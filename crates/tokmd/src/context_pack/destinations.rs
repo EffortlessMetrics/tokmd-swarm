@@ -8,13 +8,24 @@ use tokmd_types::ContextFileRow;
 use super::render::bundle_source_path;
 use crate::cli::CliContextArgs;
 
+#[cfg(unix)]
+type FileId = (u64, u64);
+#[cfg(not(unix))]
+type FileId = PathBuf;
+
+#[cfg(unix)]
+fn file_id(meta: &std::fs::Metadata) -> FileId {
+    use std::os::unix::fs::MetadataExt;
+    (meta.dev(), meta.ino())
+}
+
 // A symlink target can disappear from the scan under the output exclusion.
 // A second hard link may also be outside the budget. Check the destination
 // itself, even for empty selections, before opening any file for writing.
-fn check_leaf(path: &Path) -> Result<()> {
+fn check_leaf(path: &Path) -> Result<Option<FileId>> {
     let meta = match path.symlink_metadata() {
         Ok(meta) => meta,
-        Err(err) if err.kind() == std::io::ErrorKind::NotFound => return Ok(()),
+        Err(err) if err.kind() == std::io::ErrorKind::NotFound => return Ok(None),
         Err(err) => {
             return Err(err)
                 .with_context(|| format!("Failed to inspect output path: {}", path.display()));
@@ -33,8 +44,10 @@ fn check_leaf(path: &Path) -> Result<()> {
             "Output {} has multiple hard links. Choose a separate file",
             path.display()
         );
+        Ok(Some(file_id(&meta)))
     }
-    Ok(())
+    #[cfg(not(unix))]
+    Ok(Some(path.canonicalize()?))
 }
 
 // Resolve existing parent aliases even when the bundle directory is new.
@@ -68,7 +81,7 @@ pub(crate) fn bundle_artifacts(dir: &Path) -> [PathBuf; 3] {
 }
 
 pub(crate) fn check(args: &CliContextArgs, selected: &[ContextFileRow]) -> Result<()> {
-    let mut destinations: Vec<(PathBuf, PathBuf)> = Vec::new();
+    let mut destinations: Vec<(PathBuf, PathBuf, Option<FileId>)> = Vec::new();
     let artifacts = args.bundle_dir.iter().flat_map(|dir| bundle_artifacts(dir));
     for path in args
         .output
@@ -77,17 +90,17 @@ pub(crate) fn check(args: &CliContextArgs, selected: &[ContextFileRow]) -> Resul
         .cloned()
         .chain(artifacts)
     {
-        check_leaf(&path)?;
+        let id = check_leaf(&path)?;
         let physical = destination_path(&path)?;
-        for (other, resolved) in &destinations {
+        for (other, resolved, other_id) in &destinations {
             ensure!(
-                physical != *resolved,
+                physical != *resolved && (id.is_none() || id != *other_id),
                 "Output destinations {} and {} refer to the same file. Choose distinct paths",
                 path.display(),
                 other.display()
             );
         }
-        destinations.push((path, physical));
+        destinations.push((path, physical, id));
     }
     if destinations.is_empty() {
         return Ok(());
@@ -97,12 +110,16 @@ pub(crate) fn check(args: &CliContextArgs, selected: &[ContextFileRow]) -> Resul
     // exact output name. Check only the selected set, never the full inventory.
     for row in selected {
         let path = bundle_source_path(&row.path, args.paths.as_deref().unwrap_or_default());
-        let source = path
-            .canonicalize()
-            .with_context(|| format!("Failed to open file: {}", path.display()))?;
-        for (output, target) in &destinations {
+        // Unix needs just one stat per selected row, independent of the
+        // directory depth and number of destinations.
+        #[cfg(unix)]
+        let source = path.metadata().map(|meta| file_id(&meta));
+        #[cfg(not(unix))]
+        let source = path.canonicalize();
+        let source = source.with_context(|| format!("Failed to open file: {}", path.display()))?;
+        for (output, _, target) in &destinations {
             ensure!(
-                *target != source,
+                target.as_ref() != Some(&source),
                 "Output {} aliases selected source {}. Choose a different destination",
                 output.display(),
                 path.display()
