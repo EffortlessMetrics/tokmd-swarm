@@ -461,3 +461,74 @@ fn output_and_log_collision_does_not_suggest_retrying_a_network_request() -> Res
     assert!(!root.join("rate_limit.json").exists());
     Ok(())
 }
+
+#[test]
+fn explicit_source_cannot_also_be_a_destination() -> Result<()> {
+    let dir = tempdir()?;
+    let root = dir.path();
+    let input = root.join("timeout.rs");
+    let original = source(false);
+    fs::write(&input, &original)?;
+    fs::write(root.join("other.rs"), "fn other() {}\n")?;
+    for option in ["--output", "--log"] {
+        Command::new(env!("CARGO_BIN_EXE_tokmd"))
+            .current_dir(root)
+            .args([
+                "context",
+                "./timeout.rs",
+                "other.rs",
+                "--mode",
+                "json",
+                "--force",
+                option,
+            ])
+            .arg(&input)
+            .assert()
+            .code(1)
+            .stdout("")
+            .stderr(predicate::str::contains("aliases input"))
+            .stderr(predicate::str::contains("Retry with backoff").not())
+            .stderr(predicate::str::contains("VPN").not());
+        assert_eq!(fs::read_to_string(&input)?, original);
+    }
+    // An explicit source is still legitimate when the output is distinct.
+    let output = root.join("selected.json");
+    Command::new(env!("CARGO_BIN_EXE_tokmd"))
+        .current_dir(root)
+        .args([
+            "context",
+            "./timeout.rs",
+            "--mode",
+            "json",
+            "--force",
+            "--output",
+        ])
+        .arg(&output)
+        .assert()
+        .success()
+        .stdout("");
+    assert!(fs::read_to_string(output)?.contains("timeout.rs"));
+    assert_eq!(fs::read_to_string(&input)?, original);
+    Ok(())
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn explicit_bundle_artifact_survives_a_forced_write() -> Result<()> {
+    let dir = tempdir()?;
+    let root = dir.path();
+    for artifact in ["bundle.txt", "manifest.json", "receipt.json"] {
+        let input = root.join(artifact);
+        fs::write(&input, "keep this source\n")?;
+        bounded_bundle(root)
+            .args([artifact, "--output-dir", "."])
+            .assert()
+            .code(1)
+            .stdout("")
+            .stderr(predicate::str::contains("aliases input"));
+        assert_eq!(fs::read_to_string(&input)?, "keep this source\n");
+        assert_eq!(fs::read_dir(root)?.count(), 1);
+        fs::remove_file(input)?;
+    }
+    Ok(())
+}
