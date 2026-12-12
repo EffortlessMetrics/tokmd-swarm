@@ -437,3 +437,35 @@ fn run_replacement_restores_every_artifact_if_installation_fails() -> Result<()>
     }
     anyhow::bail!("missing successful run boundary")
 }
+
+#[cfg(feature = "analysis")]
+#[test]
+fn failed_cleanup_is_reported_after_publication_without_undoing_it() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let out = dir.path();
+    let generation = Generation::begin(out, true)?;
+    for name in RUN_PAYLOADS
+        .into_iter()
+        .chain(RUN_ANALYSIS)
+        .chain([RUN_RECEIPT])
+    {
+        fs::write(generation.path().join(name), format!("new {name}"))?;
+    }
+    let extra = generation.path().join("unknown");
+    fs::write(&extra, "retain")?;
+    let error = generation
+        .publish_run(true)
+        .err()
+        .context("silently left the stage behind")?;
+    let message = format!("{error:#}");
+    ensure!(
+        message.contains("published") && message.contains(STAGE),
+        "{message}"
+    );
+    assert_eq!(
+        fs::read_to_string(out.join(RUN_RECEIPT))?,
+        "new receipt.json"
+    );
+    assert_eq!(fs::read_to_string(extra)?, "retain");
+    Ok(())
+}

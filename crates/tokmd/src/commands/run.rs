@@ -50,6 +50,9 @@ pub(crate) fn handle(args: cli::RunArgs, global: &cli::GlobalArgs) -> Result<()>
 
     // 2. Determine output directory
     let output_dir = create_run_directory(args.output_dir, args.name)?;
+    // Reserve before inspecting retained reports. A second run must not be
+    // able to publish plaintext between this check and a redacted switch.
+    let generation = crate::bundle_generation::Generation::begin(&output_dir, true)?;
     if redact_mode != tokmd_types::RedactMode::None && args.analysis.is_none() {
         redaction::check_retained_analysis(&output_dir)?;
     }
@@ -75,7 +78,6 @@ pub(crate) fn handle(args: cli::RunArgs, global: &cli::GlobalArgs) -> Result<()>
     )?;
     let scan_args = format::scan_args(&args.paths, &scan_opts, Some(redact_mode));
     // Publish the inventory and requested analysis together, with the receipt last.
-    let generation = crate::bundle_generation::Generation::begin(&output_dir, true)?;
     write_inventory(
         generation.path(),
         &export_data,

@@ -206,21 +206,25 @@ impl Generation {
         names.push(MANIFEST);
         Ok(names)
     }
-}
 
-impl Drop for Generation {
-    fn drop(&mut self) {
-        if self.keep {
-            return;
-        }
-        // Not every artifact is present. Report leftovers with one directory-level
-        // diagnostic, and never panic on a second I/O error during cleanup.
+    fn cleanup(&self) -> io::Result<()> {
+        // Remove only known names. A remaining backup or unexpected member
+        // keeps the reservation in place and makes remove_dir fail.
         for name in members() {
             drop(fs::remove_file(self.stage.join(name)));
             drop(fs::remove_file(self.stage.join(format!("previous-{name}"))));
             drop(fs::remove_file(self.stage.join(format!("original-{name}"))));
         }
-        if let Err(error) = fs::remove_dir(&self.stage) {
+        fs::remove_dir(&self.stage)
+    }
+}
+
+impl Drop for Generation {
+    fn drop(&mut self) {
+        // Best effort only while unwinding an earlier build or switch failure.
+        if !self.keep
+            && let Err(error) = self.cleanup()
+        {
             drop(writeln!(
                 io::stderr().lock(),
                 "Bundle staging cleanup incomplete at {}: {error}",

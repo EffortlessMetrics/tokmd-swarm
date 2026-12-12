@@ -464,3 +464,74 @@ fn repeated_health_analysis_never_walks_its_own_run() -> Result<()> {
     }
     Ok(())
 }
+
+#[test]
+fn redaction_checks_retained_reports_only_after_reserving_the_destination() -> Result<()> {
+    let dir = tempdir()?;
+    let root = dir.path();
+    fixture(root)?;
+    let stage = root.join("out/.tokmd-bundle-stage");
+    fs::create_dir_all(&stage)?;
+    fs::write(root.join("out/analysis.json"), "other writer")?;
+    cargo_bin_cmd!("tokmd")
+        .current_dir(root)
+        .args([
+            "--no-progress",
+            "run",
+            "private_input",
+            "--redact",
+            "all",
+            "--output-dir",
+            "out",
+        ])
+        .assert()
+        .failure()
+        .stdout("")
+        .stderr(predicates::str::contains(
+            "Cannot reserve bundle staging directory",
+        ));
+    assert!(stage.is_dir());
+    assert_eq!(
+        fs::read_to_string(root.join("out/analysis.json"))?,
+        "other writer"
+    );
+    Ok(())
+}
+
+#[test]
+fn readers_refuse_incomplete_or_recovering_generations() -> Result<()> {
+    let dir = tempdir()?;
+    let root = dir.path();
+    fixture(root)?;
+    let out = root.join("out");
+    let stage = out.join(".tokmd-bundle-stage");
+    fs::create_dir_all(&stage)?;
+    fs::write(out.join("unrelated.rs"), "fn old() {}\n")?;
+    let reject = |args: &[&str]| {
+        cargo_bin_cmd!("tokmd")
+            .current_dir(root)
+            .args(["--no-progress", "--config", "none"])
+            .args(args)
+            .assert()
+            .failure()
+            .stdout("")
+            .stderr(predicates::str::contains(
+                "in progress or requires recovery",
+            ));
+    };
+    reject(&["analyze", "out"]);
+    // The receipt has been withdrawn, but one or both payloads are visible.
+    fs::write(out.join("export.jsonl"), "")?;
+    fs::write(out.join("lang.json"), "{}")?;
+    for input in ["out", "out/export.jsonl"] {
+        reject(&["analyze", input]);
+    }
+    for input in ["out", "out/lang.json"] {
+        reject(&["diff", input, input]);
+    }
+    // A visible index alone does not prove a backup cleanup succeeded.
+    fs::write(out.join("receipt.json"), "{}")?;
+    reject(&["analyze", "out"]);
+    reject(&["diff", "out", "out"]);
+    Ok(())
+}

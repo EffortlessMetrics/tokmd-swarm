@@ -34,8 +34,20 @@ pub(super) fn replace(mut generation: Generation, names: &[&str]) -> Result<()> 
             generation.stage.display()
         )));
     }
-    generation.keep = false;
-    result
+    if result.is_err() {
+        generation.keep = false;
+        return result;
+    }
+
+    // The index is visible. Never roll back on a cleanup error, and never
+    // let Drop retry cleanup after a new writer can own this directory.
+    generation.cleanup().map_err(|error| {
+        DestinationError(format!(
+            "Bundle published but staging cleanup failed at {}: {error}",
+            generation.stage.display()
+        ))
+        .into()
+    })
 }
 
 impl<'a> Switch<'a> {
