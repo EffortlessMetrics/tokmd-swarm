@@ -86,8 +86,9 @@ Clippy, dependency checks and terminal receipt are required in either case.
 ## Proof Requirements
 
 - `python3 -m unittest scripts/release_preflight_test.py` exercises the
-  workflow shell on Linux with a backward clock adjustment, cache bypass,
-  cache failure, version mismatch and exhausted proof budget;
+  workflow shell on Linux using Bash, GNU `timeout` and `jq`. It covers a
+  backward clock adjustment, cache bypass, cache failure, version mismatch
+  and exhausted proof budget.
 - fixture tests cover complete pass, missing required command, failed versus
   unavailable precedence, mixed input validation, and invalid identity;
 - `affected_plan` runs `cargo xtask affected` against the immutable base/head
