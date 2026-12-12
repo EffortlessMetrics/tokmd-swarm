@@ -59,7 +59,7 @@ them. Consumers should match the top-level `schema` string first, then read nest
 
 | Version | Changes |
 |---------|---------|
-| **10** | Added same-pass complexity coverage and per-file outcomes |
+| **10** | Added same-pass complexity coverage, per-file outcomes and a debt ratio based on measured lines |
 | **9** | Added effort estimation report (COCOMO-based projections, size basis, confidence, drivers) |
 | **8** | Near-dup clusters, selection metadata, max_pairs guardrail, runtime stats |
 | **7** | Coupling normalization (Jaccard similarity, Lift), commit intent classification, near-duplicate detection report |
@@ -511,8 +511,9 @@ per-file limit. When a read fills its cap, the open file's size provides
 `omitted_bytes`. This is an observation of the open file at measurement time.
 Files skipped before reading contribute no byte estimate. `analyzed_lines`
 counts physical lines passed to the heuristic, including any final partial line,
-across all analyzed files before the top-file display cap. Existing scoring
-formulas continue to use the same kinds of inputs.
+across all analyzed files before the top-file display cap. The debt ratio
+uses these lines as its denominator. The separate maintainability index
+continues to use average code lines across exported parents.
 
 Coverage is `unavailable` when no eligible files were analyzed. It is `complete`
 when at least one eligible file was analyzed and every eligible file was
@@ -870,6 +871,27 @@ Present when the `estimate` preset is used or when explicit `--effort-*` flags r
 | `complexity` | `health`, `risk`, `deep` | Cyclomatic/cognitive metrics, maintainability, and technical-debt ratio |
 | `effort` | `estimate` or explicit `--effort-*` flags | COCOMO-based effort projections, optional base/head delta, and Monte Carlo metadata |
 | `fun` | `fun` | Novelty outputs (eco-label) |
+
+The technical-debt heuristic divides the measured complexity points by
+`coverage.analyzed_lines / 1000`. This counts physical input lines, including
+comments and blanks, within the prefix actually analyzed. Zero measured lines
+yield no ratio. The field `technical_debt.analyzed_lines` identifies this
+formula. Historical ratios divide by thousands of code lines across all
+exported parent files. They omit this field. Use the debt record itself to
+identify the formula, even when a receipt includes coverage metadata.
+
+The analysis v10 migration changes both the coverage record and the debt
+denominator. Rust callers constructing `TechnicalDebtRatio` must set
+`analyzed_lines` to `Some(count)` for the measured formula or `None` for a
+historical value. Deserializing older receipts preserves their original
+ratio, denominator and level.
+
+Compare only complete results with equivalent inputs, settings, limits and
+estimator versions. A partial result describes only the measured input.
+Losing a complex file can lower the ratio without improving the code.
+Keep historical receipts and establish a fresh baseline when the formula
+or measurement scope changes. The built-in baseline omits this ratio.
+Custom JSON-pointer rules compare values without checking these conditions.
 
 ---
 

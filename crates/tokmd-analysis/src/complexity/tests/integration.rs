@@ -824,3 +824,93 @@ fn coverage_clips_the_final_sample_to_the_remaining_total_budget() -> anyhow::Re
     assert!(warnings.is_empty());
     Ok(())
 }
+
+#[test]
+fn debt_is_invariant_to_unmeasured_lines() -> anyhow::Result<()> {
+    let mut code = String::new();
+    for index in 0..120 {
+        code.push_str(&format!("fn f{index}() {{\n}}\n"));
+    }
+    code.push_str(&"const _: () = ();\n".repeat(760));
+    let extra = "value\n".repeat(19_000);
+    let (dir, paths) = write_temp_files(&[("lib.rs", &code), ("extra.txt", &extra)]);
+    let rows = [
+        make_row("lib.rs", ".", "Rust", 1000),
+        make_row("extra.txt", ".", "Plain Text", 19_000),
+    ];
+    for count in [1, 2] {
+        let report = build_complexity_report(
+            dir.path(),
+            paths
+                .get(..count)
+                .ok_or_else(|| anyhow::anyhow!("fixture paths"))?,
+            &make_export(rows.iter().take(count).cloned().collect()),
+            &default_limits(),
+            false,
+        )?;
+        assert_eq!(
+            report.coverage.map(|coverage| coverage.analyzed_lines),
+            Some(1000)
+        );
+        let debt = report
+            .technical_debt
+            .ok_or_else(|| anyhow::anyhow!("missing debt"))?;
+        assert_eq!(debt.analyzed_lines, Some(1000));
+        assert_eq!(debt.complexity_points, 120);
+        assert_eq!(debt.ratio, 120.0);
+        assert_eq!(debt.code_kloc, 1.0);
+        assert_eq!(
+            debt.level,
+            tokmd_analysis_types::TechnicalDebtLevel::Critical
+        );
+    }
+    Ok(())
+}
+
+#[test]
+fn debt_follows_physical_input_across_renames_and_limits() -> anyhow::Result<()> {
+    let function = "fn run() {}\n";
+    let source = format!("{function}// explanation\n\n");
+    let (dir, _) = write_temp_files(&[("old.rs", &source)]);
+    for name in ["old.rs", "new.rs"] {
+        if name == "new.rs" {
+            fs::rename(dir.path().join("old.rs"), dir.path().join(name))?;
+        }
+        let row = FileRow {
+            lines: 3,
+            comments: 1,
+            blanks: 1,
+            bytes: source.len(),
+            ..make_row(name, ".", "Rust", 1)
+        };
+        let export = make_export(vec![row]);
+        for (bytes, lines, status, ratio) in [
+            (source.len(), 3, ComplexityCoverageStatus::Complete, 333.33),
+            (function.len(), 1, ComplexityCoverageStatus::Partial, 1000.0),
+        ] {
+            let limits = AnalysisLimits {
+                max_file_bytes: Some(bytes as u64),
+                ..default_limits()
+            };
+            let report = build_complexity_report(
+                dir.path(),
+                &[PathBuf::from(name)],
+                &export,
+                &limits,
+                false,
+            )?;
+            let coverage = report
+                .coverage
+                .ok_or_else(|| anyhow::anyhow!("missing coverage"))?;
+            let debt = report
+                .technical_debt
+                .ok_or_else(|| anyhow::anyhow!("missing debt"))?;
+            assert_eq!(coverage.status, status);
+            assert_eq!(coverage.analyzed_lines, lines);
+            assert_eq!(debt.analyzed_lines, Some(lines));
+            assert_eq!(debt.complexity_points, 1);
+            assert_eq!(debt.ratio, ratio);
+        }
+    }
+    Ok(())
+}
