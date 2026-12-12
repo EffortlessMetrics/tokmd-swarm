@@ -47,7 +47,7 @@ pub use cyclomatic::estimate_cyclomatic_complexity;
 #[cfg(feature = "walk")]
 pub(crate) use functions::visit_rust_functions;
 #[cfg(feature = "walk")]
-pub(crate) use shared::{rust_control_flow, rust_try_operators};
+pub(crate) use shared::RustControlFlow;
 
 /// Score a known, already masked Rust span without detecting it again.
 #[cfg(feature = "walk")]

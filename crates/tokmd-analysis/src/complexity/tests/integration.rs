@@ -610,6 +610,7 @@ fn rust_file_fallback_counts_only_visible_decisions() -> anyhow::Result<()> {
     // span to score. Preserve the file-level estimate for visible code.
     for (source, expected) in [
         ("trait T {\n    /// if for && ?\n    fn method();\n}", 1),
+        ("impl Trait for\n    Type {\n    fn f(&self) {", 1),
         (
             "trait T {\n    fn method(_: impl for\n        <'a> Fn(&'a str));\n}",
             1,

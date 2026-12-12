@@ -854,11 +854,37 @@ fn rust_for_binders_are_not_loops() {
 }
 
 #[test]
+fn rust_trait_implementations_can_span_lines_and_precede_loops() {
+    use crate::content::complexity::{
+        estimate_cognitive_complexity, estimate_cyclomatic_complexity,
+    };
+    for header in [
+        "impl T for S",
+        "impl T for\n    S",
+        "impl\n    T\n    for\n    S",
+    ] {
+        let source = format!(
+            "fn f() {{\n    struct S; trait T {{}}\n    {header} {{}} for _ in 0..2 {{}}\n}}"
+        );
+        assert_eq!(
+            estimate_cyclomatic_complexity(&source, "rust").total_cc,
+            2,
+            "{source}"
+        );
+        assert_eq!(
+            estimate_cognitive_complexity(&source, "rs").total,
+            2,
+            "{source}"
+        );
+    }
+}
+
+#[test]
 fn rust_keyword_prefixes_in_names_are_not_decisions() {
     use crate::content::complexity::{
         estimate_cognitive_complexity, estimate_cyclomatic_complexity,
     };
-    let code = "fn r#match() {\n    let iffy = 1;\n    let λif = 0;\n    let ifλ = 0;\n    let r#loop = iffy;\n    let r#while = λif;\n}";
+    let code = "fn r#match() {\n    let iffy = 1;\n    let λif = 0;\n    let ifλ = 0;\n    let r#loop = iffy;\n    let r#while = λif;\n    let _ = stringify!(if);\n}";
     assert_eq!(estimate_cyclomatic_complexity(code, "Rust").total_cc, 1);
     assert_eq!(estimate_cognitive_complexity(code, "rs").total, 0);
 }

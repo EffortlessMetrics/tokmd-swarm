@@ -3,7 +3,7 @@
 //! This module owns the heuristic control-flow, nesting, logical-sequence, and
 //! labeled-jump scoring rules used by the cognitive complexity estimator.
 
-use super::super::shared::{count_keyword, is_comment_line, rust_control_flow};
+use super::super::shared::{RustControlFlow, count_keyword, is_comment_line};
 
 /// Calculate cognitive complexity for function lines.
 pub(in crate::content::complexity) fn calculate_cognitive_complexity(
@@ -14,6 +14,7 @@ pub(in crate::content::complexity) fn calculate_cognitive_complexity(
     let mut nesting_depth = 0usize;
     let mut in_logical_sequence = false;
 
+    let mut rust = RustControlFlow::default();
     let mut lines = lines.iter();
     while let Some(line) = lines.next() {
         let trimmed = line.trim();
@@ -28,7 +29,11 @@ pub(in crate::content::complexity) fn calculate_cognitive_complexity(
         let closes = count_structure_closes(trimmed, lang);
 
         // Add complexity for control structures with nesting penalty
-        let control_structures = count_control_structures(trimmed, lang, lines.as_slice());
+        let control_structures = if matches!(lang, "rust" | "rs") {
+            rust.count(trimmed, lines.as_slice())
+        } else {
+            count_control_structures(trimmed, lang)
+        };
         for _ in 0..control_structures {
             complexity += 1 + nesting_depth;
         }
@@ -53,11 +58,10 @@ pub(in crate::content::complexity) fn calculate_cognitive_complexity(
 }
 
 /// Count control structure keywords that add to cognitive complexity.
-fn count_control_structures(line: &str, lang: &str, following: &[&str]) -> usize {
+fn count_control_structures(line: &str, lang: &str) -> usize {
     let mut count = 0;
 
     match lang {
-        "rust" | "rs" => count += rust_control_flow(line, following),
         "python" | "py" => {
             count += count_keyword(line, "if ");
             count += count_keyword(line, "elif ");

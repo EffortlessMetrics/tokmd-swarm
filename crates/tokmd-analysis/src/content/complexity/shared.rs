@@ -59,31 +59,65 @@ fn starts_with_word(text: &str, word: &str) -> bool {
         .is_some_and(|tail| !tail.starts_with(unicode_ident::is_xid_continue))
 }
 
-/// A masked literal or comment can leave a control keyword at the end of
-/// a line. Match token boundaries, including punctuation, on both sides.
-pub(crate) fn rust_control_flow(line: &str, following: &[&str]) -> usize {
-    ["if", "match", "for", "while", "loop"]
-        .into_iter()
-        .map(|keyword| {
-            line.match_indices(keyword)
-                .filter(|&(offset, _)| {
-                    let (before, rest) = line.split_at(offset);
-                    let (_, after) = rest.split_at(keyword.len());
-                    // A higher-ranked trait bound such as for<'a> is not a loop.
-                    let binder = keyword == "for" && next_code(after, following).starts_with('<');
-                    !binder
-                        && !before.ends_with("r#")
-                        && !before.ends_with(unicode_ident::is_xid_continue)
-                        && !after.starts_with(unicode_ident::is_xid_continue)
-                })
-                .count()
-        })
-        .sum()
+/// Rust can use "for" both to introduce a loop and to name the target
+/// of a trait implementation. The latter can span several source lines.
+#[derive(Default)]
+pub(crate) struct RustControlFlow {
+    impl_header: bool,
+}
+
+impl RustControlFlow {
+    /// Count whole words on a masked line. A literal or a comment may leave
+    /// a keyword as the last token, and whitespace after it is optional.
+    pub(crate) fn count(&mut self, line: &str, following: &[&str]) -> usize {
+        let mut count = 0;
+        let mut chars = line.char_indices().peekable();
+        while let Some((start, ch)) = chars.next() {
+            if matches!(ch, '{' | '}' | ';') {
+                self.impl_header = false;
+            }
+            if !unicode_ident::is_xid_continue(ch) {
+                continue;
+            }
+
+            while chars
+                .next_if(|&(_, c)| unicode_ident::is_xid_continue(c))
+                .is_some()
+            {}
+            let end = chars.peek().map_or(line.len(), |&(offset, _)| offset);
+            let (before, tail) = line.split_at(start);
+            let (word, after) = tail.split_at(end - start);
+            if before.ends_with("r#") {
+                continue;
+            }
+            match word {
+                "impl" => self.impl_header = true,
+                // Higher-ranked trait bounds also use for<'a>.
+                "for" if self.impl_header || next_code(after, following).starts_with('<') => {}
+                "if" | "while" | "match" | "for" | "loop" => {
+                    // A bare token such as the input to stringify!(if) has no body.
+                    if !after.trim_start().starts_with([')', ']', '}', ',', ';']) {
+                        count += 1;
+                    }
+                }
+                _ => {}
+            }
+        }
+        count
+    }
+
+    /// The clipped-file fallback has the same weights except for match arms.
+    pub(crate) fn decisions(&mut self, line: &str, following: &[&str]) -> usize {
+        self.count(line, following)
+            + line.matches("&&").count()
+            + line.matches("||").count()
+            + rust_try_operators(line, following)
+    }
 }
 
 /// Rust's postfix `?` can precede a method, an index, another try or an
 /// operator. Skip relaxed bounds such as `T: ?Sized` and `T: Send + ? Sized`.
-pub(crate) fn rust_try_operators(line: &str, following: &[&str]) -> usize {
+fn rust_try_operators(line: &str, following: &[&str]) -> usize {
     line.match_indices('?')
         .filter(|&(offset, _)| {
             let (before, rest) = line.split_at(offset);

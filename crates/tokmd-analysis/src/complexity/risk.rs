@@ -34,17 +34,15 @@ pub(super) fn estimate_cyclomatic(lang: &str, text: &str) -> usize {
 /// function spans. Keep the file-level base and keyword weights while
 /// masking literals and comments in the same order as the function scorer.
 fn rust_file_estimate(text: &str) -> usize {
-    use crate::content::complexity::{CodeLines, rust_control_flow, rust_try_operators};
+    use crate::content::complexity::{CodeLines, RustControlFlow};
 
     let source = CodeLines::new(text, "rust");
     let lines = source.lines();
+    let mut rust = RustControlFlow::default();
     let mut lines = lines.iter();
     let mut score = 1;
     while let Some(code) = lines.next() {
-        score += rust_control_flow(code, lines.as_slice());
-        score += code.matches("&&").count();
-        score += code.matches("||").count();
-        score += rust_try_operators(code, lines.as_slice());
+        score += rust.decisions(code, lines.as_slice());
     }
     score
 }

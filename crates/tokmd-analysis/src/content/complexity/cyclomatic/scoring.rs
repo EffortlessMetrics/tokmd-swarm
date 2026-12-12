@@ -1,6 +1,6 @@
 //! Cyclomatic decision-point scoring helpers.
 
-use super::super::shared::{count_keyword, is_comment_line, rust_control_flow, rust_try_operators};
+use super::super::shared::{RustControlFlow, count_keyword, is_comment_line};
 
 /// Calculate cyclomatic complexity for function lines.
 pub(in crate::content::complexity) fn calculate_cyclomatic_complexity(
@@ -9,6 +9,7 @@ pub(in crate::content::complexity) fn calculate_cyclomatic_complexity(
 ) -> usize {
     let mut complexity = 1; // Base complexity
 
+    let mut rust = RustControlFlow::default();
     let mut lines = lines.iter();
     while let Some(line) = lines.next() {
         let trimmed = line.trim();
@@ -17,24 +18,21 @@ pub(in crate::content::complexity) fn calculate_cyclomatic_complexity(
             continue;
         }
 
-        complexity += count_decision_points(trimmed, lang, lines.as_slice());
+        complexity += if matches!(lang, "rust" | "rs") {
+            rust.decisions(trimmed, lines.as_slice()) + trimmed.matches("=>").count()
+        } else {
+            count_decision_points(trimmed, lang)
+        };
     }
 
     complexity
 }
 
 /// Count decision points in a line based on language.
-fn count_decision_points(line: &str, lang: &str, following: &[&str]) -> usize {
+fn count_decision_points(line: &str, lang: &str) -> usize {
     let mut count = 0;
 
     match lang {
-        "rust" | "rs" => {
-            count += rust_control_flow(line, following);
-            count += line.matches("&&").count();
-            count += line.matches("||").count();
-            count += rust_try_operators(line, following);
-            count += line.matches("=>").count();
-        }
         "python" | "py" => {
             count += count_keyword(line, "if ");
             count += count_keyword(line, "elif ");
