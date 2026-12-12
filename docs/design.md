@@ -158,22 +158,27 @@ ReadFs trait → HostFs (native std::fs)
 
 ### Preset System
 
-Presets bundle enrichers for common use cases:
+The [preset grid](../crates/tokmd-analysis/src/grid/presets.rs) selects
+enrichers independently for each preset. The CLI also requests an effort
+estimate by default for `estimate` and `bun-ub`. Other presets can request
+one through the effort options. Availability depends on build features
+and the input.
 
-| Preset | Enrichers |
+| Preset | Selected analyses beyond the common derived metrics |
 |--------|-----------|
-| `receipt` | derived + dup + git + complexity + API surface |
-| `estimate` | `receipt` + effort estimation and optional base/head delta |
-| `health` | derived + content (TODOs) + complexity + Halstead |
-| `risk` | `health` + git (hotspots, coupling, freshness) |
-| `supply` | derived + walk (assets) + content (deps) |
-| `architecture` | derived + content (imports) |
-| `topics` | semantic topic clouds (TF-IDF) |
-| `security` | license radar + entropy profiling |
-| `identity` | archetype detection + corporate fingerprint |
-| `git` | predictive churn + advanced git metrics |
-| `deep` | all enrichers (except fun) |
-| `fun` | eco-label, novelty outputs |
+| `receipt` | Duplicates, Git history, complexity and API surface |
+| `estimate` | The receipt analyses and churn |
+| `bun-ub` | Duplicates, imports, Git history, churn, complexity and API surface |
+| `health` | TODO density, complexity and Halstead metrics |
+| `risk` | Git hotspots, coupling, freshness, complexity and Halstead metrics |
+| `supply` | Assets and dependencies |
+| `architecture` | Imports and API surface |
+| `topics` | Topic clouds |
+| `security` | License radar and entropy profiling |
+| `identity` | Git history, project archetype and corporate fingerprint |
+| `git` | Git history and predictive churn |
+| `deep` | All enrichers in the grid except fun outputs |
+| `fun` | Eco-label and novelty outputs |
 
 ### Feature-Gated Enrichers
 
