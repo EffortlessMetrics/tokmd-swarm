@@ -31,10 +31,32 @@ fn link_count(path: &Path) -> std::io::Result<u64> {
     Ok(winapi_util::file::information(&file)?.number_of_links())
 }
 
+// Windows can discard trailing spaces and dots or interpret a colon as a
+// stream selector. Exclude the drive prefix from file-name validation.
+#[cfg(any(windows, test))]
+fn check_windows_components(path: &Path) -> Result<()> {
+    for part in path.components() {
+        if let std::path::Component::Normal(name) = part {
+            let bytes = name.as_encoded_bytes();
+            ensure!(
+                !bytes.contains(&b':') && !matches!(bytes.last(), Some(b'.' | b' ')),
+                DestinationError(format!(
+                    "Ambiguous output path {}. Choose a regular Windows file name",
+                    path.display()
+                ))
+            );
+        }
+    }
+    Ok(())
+}
+
 // A symlink target can disappear from the scan under the output exclusion.
 // A second hard link may also be outside the budget. Check the destination
 // itself, even for empty selections, before opening any file for writing.
 fn check_leaf(path: &Path) -> Result<Option<FileId>> {
+    #[cfg(windows)]
+    check_windows_components(path)?;
+
     let inspect_error =
         || DestinationError(format!("Failed to inspect output path: {}", path.display()));
     let meta = match path.symlink_metadata() {
@@ -107,6 +129,13 @@ fn comparison_path(path: &Path, fold_case: bool) -> Result<Cow<'_, Path>> {
             }
         })
         .collect();
+    // A new macOS file has no inode to compare yet. Composed and
+    // decomposed spellings may still resolve to the same directory entry.
+    #[cfg(target_os = "macos")]
+    if let Cow::Owned(nfc) = icu_normalizer::ComposingNormalizerBorrowed::new_nfc().normalize(&key)
+    {
+        return Ok(Cow::Owned(nfc.into()));
+    }
     Ok(Cow::Owned(key.into()))
 }
 
@@ -252,5 +281,21 @@ fn windows_keys_keep_distinct_names_and_parent_boundaries() -> Result<()> {
     assert!(key("Out/child")?.starts_with(key("out")?));
     assert!(!key("Out.log")?.starts_with(key("out")?));
     assert_ne!(key("Straße")?, key("STRASSE")?);
+    Ok(())
+}
+
+#[test]
+fn windows_component_checks_only_reject_ambiguous_names() -> Result<()> {
+    for invalid in [
+        "out/manifest.json.",
+        "out./log",
+        "out /log",
+        "result.json:log",
+    ] {
+        ensure!(check_windows_components(Path::new(invalid)).is_err());
+    }
+    check_windows_components(Path::new("./some dir/../.out/manifest.json"))?;
+    #[cfg(windows)]
+    check_windows_components(Path::new(r"C:\some dir\manifest.json"))?;
     Ok(())
 }

@@ -3238,6 +3238,9 @@ object, preserving ownership and access-control rules. Windows uses the system
 `icacls` utility to restrict its new empty staging directory before writing.
 A context log may live alongside bundle files. Its path must be distinct from
 the directory itself, its public members and the staging reservation.
+On Windows and macOS, give new files names that differ by more than case.
+On macOS, use distinct names even after Unicode normalization. Windows
+output names must avoid trailing dots, trailing spaces and alternate streams.
 Only listed artifacts belong to the current generation. Another
 writer or an interrupted run holding the staging name blocks a new refresh.
 After an interruption, preserve the staging directory and inspect its
