@@ -579,7 +579,7 @@ fn affected_integration_changes_select_complete_test_binaries() -> Result<()> {
 }
 
 #[test]
-fn scanner_git_constructor_runs_the_fixture_and_walker_checks() -> Result<()> {
+fn git_fixture_changes_run_the_scanner_and_cli_consumers() -> Result<()> {
     let paths = [
         "crates/tokmd-scan/src/walk/git.rs",
         "crates/tokmd-scan/src/walk/git/command.rs",
@@ -590,7 +590,21 @@ fn scanner_git_constructor_runs_the_fixture_and_walker_checks() -> Result<()> {
     for path in paths {
         require_proof_once(&[path], "git_subprocess_boundary", command)?;
     }
-    require_proof_once(&paths, "git_subprocess_boundary", command)
+    require_proof_once(&paths, "git_subprocess_boundary", command)?;
+
+    let consumers = [
+        "crates/tokmd/tests/common/mod.rs",
+        "crates/tokmd/tests/deep_cli_complex_w48.rs",
+        "crates/tokmd/tests/deep_run_cockpit_w52.rs",
+        "crates/tokmd/tests/progress_events.rs",
+        "crates/tokmd/tests/sensor_cli_w71.rs",
+        "crates/tokmd/tests/sensor_integration.rs",
+    ];
+    let command = "cargo test --locked -p tokmd --all-features --test deep_cli_complex_w48 --test deep_run_cockpit_w52 --test progress_events --test sensor_cli_w71 --test sensor_integration --verbose";
+    for path in consumers {
+        require_proof_once(&[path], "tokmd_cli", command)?;
+    }
+    require_proof_once(&consumers, "tokmd_cli", command)
 }
 
 #[test]
