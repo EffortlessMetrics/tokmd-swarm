@@ -18,7 +18,7 @@ use anyhow::Result;
 use std::path::PathBuf;
 use tokei::{Config, Languages};
 
-use crate::completeness::{ensure_complete_scan, ensure_complete_walk};
+use crate::completeness::{ensure_complete_scan, ensure_complete_walk, ensure_source_encoding};
 use crate::ignore_patterns::ignored_patterns;
 pub use crate::in_memory::{
     InMemoryFile, MaterializedScan, normalize_in_memory_paths, scan_in_memory, scan_snapshot,
@@ -32,6 +32,7 @@ use crate::roots::{
 // build limits and match errors without a separate `tokmd-io-port` import.
 #[cfg(feature = "archive-zip")]
 pub use tokmd_io_port::archive::{ArchiveError, ArchiveLimits};
+use tokmd_io_port::validate_source_path;
 use tokmd_settings::ScanOptions;
 use tokmd_types::ConfigMode;
 
@@ -78,6 +79,8 @@ pub mod __cli {
     use super::{Languages, PathBuf, Result, ScanOptions};
     pub use crate::exclude::destinations::{DestinationError, destination_path, output_exclusion};
 
+    pub use crate::ignore_patterns::explain::{matching_exclude_flags, matching_tokeignore};
+
     /// Scan with exact native output destinations excluded. Relative destinations
     /// are resolved from the process working directory, just as they are for writing.
     /// Configured glob exclusions retain their normal matching rules.
@@ -95,6 +98,9 @@ fn scan_excluding_outputs(
     args: &ScanOptions,
     outputs: &[&std::path::Path],
 ) -> Result<Languages> {
+    for path in paths {
+        validate_source_path(path)?;
+    }
     let mut roots = validated_scan_roots(paths)?;
     let mut ignores = exclude::destinations::exact_output_patterns(&mut roots, outputs)?;
     if roots.is_empty() {
@@ -111,6 +117,7 @@ fn scan_excluding_outputs(
     ensure_complete_scan(&languages)?;
     coalesce_overlapping_reports(&mut languages, &scan_paths)?;
     rebase_report_paths(&mut languages, &roots);
+    ensure_source_encoding(&languages)?;
 
     Ok(languages)
 }

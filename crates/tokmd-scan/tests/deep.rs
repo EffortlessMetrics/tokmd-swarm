@@ -691,7 +691,7 @@ fn nested_scan_roots_keep_explicit_hidden_inputs_and_distinct_names() -> Result<
 
 #[cfg(target_os = "linux")]
 #[test]
-fn nested_scan_roots_use_native_paths_even_for_hard_links() -> Result<()> {
+fn nested_scan_roots_reject_unrepresentable_hard_link_names() -> Result<()> {
     use std::ffi::OsStr;
     use std::os::unix::ffi::OsStrExt;
 
@@ -704,6 +704,24 @@ fn nested_scan_roots_use_native_paths_even_for_hard_links() -> Result<()> {
     fs::write(&a, "fn lib() {}\n")?;
     fs::hard_link(&a, &b)?;
     assert_eq!(a.to_string_lossy(), b.to_string_lossy());
+    let error = scan(&[src, root], &default_opts())
+        .err()
+        .ok_or_else(|| anyhow::anyhow!("expected unsupported source path"))?;
+    assert!(error.to_string().contains("non-UTF-8"));
+    Ok(())
+}
+
+#[cfg(unix)]
+#[test]
+fn nested_scan_roots_use_native_paths_even_for_hard_links() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let root = dir.path().to_path_buf();
+    let src = root.join("src");
+    fs::create_dir_all(src.join("a"))?;
+    let a = src.join(r"a\b.rs");
+    let b = src.join("a/b.rs");
+    fs::write(&a, "fn lib() {}\n")?;
+    fs::hard_link(&a, &b)?;
     let langs = scan(&[src, root], &default_opts())?;
     let rust = rust_language(&langs)?;
     assert_eq!(rust.code, 2);

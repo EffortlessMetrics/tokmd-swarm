@@ -3787,25 +3787,6 @@ line = 125
 column = 37
 
 [[allow]]
-id = "panic-0213"
-path = "crates/tokmd/src/context_pack/select/pack.rs"
-family = "element_indexing"
-classification = "production"
-owner = "tokmd"
-explanation = "receipted baseline debt; remove or make fallible before expiry"
-expires = "2026-12-31"
-
-[allow.selector]
-kind = "indexing"
-container = "pack_spread"
-callee = "[]"
-receiver_fingerprint = "group[* idx]"
-
-[allow.last_seen]
-line = 101
-column = 26
-
-[[allow]]
 id = "panic-0214"
 path = "crates/tokmd/src/context_pack/select/tests.rs"
 family = "expect"
@@ -224586,25 +224567,6 @@ line = 135
 column = 4
 
 [[allow]]
-id = "panic-11888"
-path = "crates/tokmd-core/src/context_git/mod.rs"
-family = "unwrap"
-classification = "test_helper"
-owner = "tokmd-core"
-explanation = "test helper; preferred fix is fallible test utilities"
-expires = "2026-12-31"
-
-[allow.selector]
-kind = "method_call"
-container = "tests::test_compute_git_scores_non_repo_returns_none"
-callee = "unwrap"
-receiver_fingerprint = "tempfile :: tempdir ()"
-
-[allow.last_seen]
-line = 262
-column = 18
-
-[[allow]]
 id = "panic-11889"
 path = "crates/tokmd-core/src/error.rs"
 family = "expect"
@@ -260076,63 +260038,6 @@ receiver_fingerprint = "parts[parts . len () - suffix_len ..]"
 [allow.last_seen]
 line = 29
 column = 25
-
-[[allow]]
-id = "panic-13756"
-path = "crates/tokmd-format/src/redact/mod.rs"
-family = "element_indexing"
-classification = "production"
-owner = "tokmd-format"
-explanation = "receipted baseline debt; remove or make fallible before expiry"
-expires = "2026-12-31"
-
-[allow.selector]
-kind = "indexing"
-container = "redact_path"
-callee = "[]"
-receiver_fingerprint = "parts[0]"
-
-[allow.last_seen]
-line = 140
-column = 48
-
-[[allow]]
-id = "panic-13757"
-path = "crates/tokmd-format/src/redact/mod.rs"
-family = "range_indexing"
-classification = "production"
-owner = "tokmd-format"
-explanation = "receipted baseline debt; remove or make fallible before expiry"
-expires = "2026-12-31"
-
-[allow.selector]
-kind = "indexing"
-container = "redact_path"
-callee = "[]"
-receiver_fingerprint = "parts[1 ..]"
-
-[allow.last_seen]
-line = 144
-column = 13
-
-[[allow]]
-id = "panic-13758"
-path = "crates/tokmd-format/src/redact/mod.rs"
-family = "range_indexing"
-classification = "production"
-owner = "tokmd-format"
-explanation = "receipted baseline debt; remove or make fallible before expiry"
-expires = "2026-12-31"
-
-[allow.selector]
-kind = "indexing"
-container = "redact_path"
-callee = "[]"
-receiver_fingerprint = "parts[2 ..]"
-
-[allow.last_seen]
-line = 142
-column = 13
 
 [[allow]]
 id = "panic-13759"

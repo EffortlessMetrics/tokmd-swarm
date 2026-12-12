@@ -66,6 +66,7 @@ tokmd-settings.workspace = true
 
 tokmd-core.workspace = true
 tokmd-format.workspace = true
+tokmd-io-port.workspace = true
 tokmd-types.workspace = true
 tokmd-cockpit = { workspace = true, optional = true }
 tokmd-git = { workspace = true, optional = true }

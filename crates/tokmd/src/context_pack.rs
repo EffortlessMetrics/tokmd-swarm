@@ -23,5 +23,22 @@ pub(crate) use render::{
 pub(crate) use select::{SelectOptions, SelectResult, select_files_with_options};
 pub(crate) use sources::{AmbiguousSource, SourcePaths};
 
+/// Report the charge used to select these files, including partial reads.
+pub(crate) fn budget_usage(
+    selected: &[tokmd_types::ContextFileRow],
+    budget: usize,
+) -> (usize, f64) {
+    let used_tokens: usize = selected
+        .iter()
+        .map(|f| f.effective_tokens.unwrap_or(f.tokens))
+        .sum();
+    let utilization = if budget > 0 {
+        (used_tokens as f64 / budget as f64) * 100.0
+    } else {
+        0.0
+    };
+    (used_tokens, utilization)
+}
+
 #[cfg(test)]
 pub(crate) mod required_reads;

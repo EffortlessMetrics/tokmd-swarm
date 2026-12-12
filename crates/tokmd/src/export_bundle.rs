@@ -77,7 +77,7 @@ fn scan_export_from_paths(paths: &[PathBuf], global: &cli::GlobalArgs) -> Result
     let scan_opts = tokmd_settings::ScanOptions::from(global);
     let languages = scan::scan(paths, &scan_opts)?;
     let meta = ExportMetaLite::default();
-    let export = model::create_export_data(
+    let export = model::try_create_export_data(
         &languages,
         &meta.module_roots,
         meta.module_depth,
@@ -85,7 +85,7 @@ fn scan_export_from_paths(paths: &[PathBuf], global: &cli::GlobalArgs) -> Result
         None,
         0,
         0,
-    );
+    )?;
     Ok(ExportBundle {
         export,
         meta,

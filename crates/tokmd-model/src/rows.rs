@@ -1,12 +1,14 @@
 //! File-row collection for model receipts.
 
 use std::collections::{BTreeMap, BTreeSet};
+use std::convert::Infallible;
 use std::path::{Path, PathBuf};
 
 use tokei::{CodeStats, Config, LanguageType, Languages};
 use tokmd_types::{ChildIncludeMode, FileKind, FileRow};
 
 use crate::module_key::module_key_from_normalized;
+use crate::native::{render_source_path, validated_prefix};
 use crate::normalize_path;
 use crate::sorting::sort_file_rows;
 
@@ -27,6 +29,7 @@ struct Agg {
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
 struct Key<'a> {
     path: String,
+    source: &'a Path,
     lang: &'a str,
     kind: FileKind,
 }
@@ -97,45 +100,32 @@ fn language_from_in_memory_shebang(bytes: &[u8]) -> Option<LanguageType> {
     None
 }
 
-fn env_interpreter_token<'a>(words: impl Iterator<Item = &'a str>) -> Option<&'a str> {
-    let mut skip_next = false;
-
-    for word in words {
-        if skip_next {
-            skip_next = false;
+fn env_interpreter_token<'a>(mut words: impl Iterator<Item = &'a str>) -> Option<&'a str> {
+    while let Some(word) = words.next() {
+        if word.is_empty() || looks_like_env_assignment(word) {
             continue;
         }
-
-        if word.is_empty() {
-            continue;
+        if !word.starts_with('-') {
+            return Some(word);
         }
-
-        if looks_like_env_assignment(word) {
-            continue;
-        }
-
-        match word {
-            "-S" | "--split-string" | "-i" | "--ignore-environment" => continue,
-            "-u" | "--unset" | "-C" | "--chdir" | "-P" | "--default-path" | "-a" | "--argv0"
-            | "--default-signal" | "--ignore-signal" | "--block-signal" => {
-                skip_next = true;
-                continue;
-            }
-            _ if word.starts_with("--unset=")
-                || word.starts_with("--chdir=")
-                || word.starts_with("--default-path=")
-                || word.starts_with("--argv0=")
-                || word.starts_with("--default-signal=")
-                || word.starts_with("--ignore-signal=")
-                || word.starts_with("--block-signal=") =>
-            {
-                continue;
-            }
-            _ if word.starts_with('-') => continue,
-            _ => return Some(word),
+        // Options with an attached value, such as --unset=VAR, consume no
+        // extra word. Only these exact spellings take a separate argument.
+        if matches!(
+            word,
+            "-u" | "--unset"
+                | "-C"
+                | "--chdir"
+                | "-P"
+                | "--default-path"
+                | "-a"
+                | "--argv0"
+                | "--default-signal"
+                | "--ignore-signal"
+                | "--block-signal"
+        ) {
+            words.next();
         }
     }
-
     None
 }
 
@@ -211,30 +201,53 @@ fn insert_row<'a>(
     entry.1.tokens += tokens;
 }
 
-fn rows_from_map<'a>(map: BTreeMap<Key<'a>, (String, Agg)>) -> Vec<FileRow> {
-    map.into_iter()
-        .map(|(key, (module, agg))| {
-            let lines = agg.code + agg.comments + agg.blanks;
-            FileRow {
-                path: key.path,
-                module,
-                lang: key.lang.to_string(),
-                kind: key.kind,
-                code: agg.code,
-                comments: agg.comments,
-                blanks: agg.blanks,
-                lines,
-                bytes: agg.bytes,
-                tokens: agg.tokens,
-            }
-        })
-        .collect()
+/// Map iteration groups every contribution with the same exported label together.
+/// Distinct native paths must never share a label, even across different languages.
+fn rows_from_map<'a, E>(
+    map: BTreeMap<Key<'a>, (String, Agg)>,
+    collision: fn() -> Result<(), E>,
+) -> Result<Vec<FileRow>, E> {
+    let mut rows: Vec<FileRow> = Vec::with_capacity(map.len());
+    let mut previous_source = None;
+    for (key, (module, agg)) in map {
+        if rows.last().is_some_and(|row| row.path == key.path)
+            && previous_source != Some(key.source)
+        {
+            collision()?;
+        }
+        previous_source = Some(key.source);
+        let lines = agg.code + agg.comments + agg.blanks;
+        rows.push(FileRow {
+            path: key.path,
+            module,
+            lang: key.lang.to_string(),
+            kind: key.kind,
+            code: agg.code,
+            comments: agg.comments,
+            blanks: agg.blanks,
+            lines,
+            bytes: agg.bytes,
+            tokens: agg.tokens,
+        });
+    }
+    sort_file_rows(&mut rows);
+    Ok(rows)
+}
+
+fn reject_alias() -> std::io::Result<()> {
+    Err(std::io::Error::new(
+        std::io::ErrorKind::InvalidData,
+        "Distinct source paths have the same receipt path. Use a common scan root or change the strip prefix and retry",
+    ))
 }
 
 /// Collect `FileRow`s directly from ordered in-memory inputs.
 ///
 /// This path avoids host filesystem metadata and keeps logical paths intact,
 /// which makes it suitable for browser/WASM callers.
+///
+/// This compatibility API accepts representable, unambiguous inputs. Use
+/// [`try_collect_in_memory_file_rows`] to report encoding and label errors for arbitrary paths.
 pub fn collect_in_memory_file_rows(
     inputs: &[InMemoryRowInput<'_>],
     module_roots: &[String],
@@ -242,15 +255,60 @@ pub fn collect_in_memory_file_rows(
     children: ChildIncludeMode,
     config: &Config,
 ) -> Vec<FileRow> {
+    let Ok(rows) = collect_in_memory_file_rows_with(
+        inputs,
+        module_roots,
+        module_depth,
+        children,
+        config,
+        |path| {
+            Ok::<_, Infallible>(
+                render_source_path(path, None).unwrap_or_else(|_| normalize_path(path, None)),
+            )
+        },
+        || Ok(()),
+    );
+    rows
+}
+
+/// Like [`collect_in_memory_file_rows`], rejecting unsupported source names and ambiguous labels
+/// before returning any rows.
+pub fn try_collect_in_memory_file_rows(
+    inputs: &[InMemoryRowInput<'_>],
+    module_roots: &[String],
+    module_depth: usize,
+    children: ChildIncludeMode,
+    config: &Config,
+) -> std::io::Result<Vec<FileRow>> {
+    collect_in_memory_file_rows_with(
+        inputs,
+        module_roots,
+        module_depth,
+        children,
+        config,
+        |path| render_source_path(path, None),
+        reject_alias,
+    )
+}
+
+fn collect_in_memory_file_rows_with<E>(
+    inputs: &[InMemoryRowInput<'_>],
+    module_roots: &[String],
+    module_depth: usize,
+    children: ChildIncludeMode,
+    config: &Config,
+    label: impl Fn(&Path) -> Result<String, E>,
+    collision: fn() -> Result<(), E>,
+) -> Result<Vec<FileRow>, E> {
     let mut map = BTreeMap::new();
 
     for input in inputs {
+        let path = label(input.logical_path)?;
         let Some(lang_type) = detect_in_memory_language(input.logical_path, input.bytes, config)
         else {
             continue;
         };
 
-        let path = normalize_path(input.logical_path, None);
         let module = module_key_from_normalized(&path, module_roots, module_depth);
         let stats = lang_type.parse_from_slice(input.bytes, config);
         let summary = stats.summarise();
@@ -263,6 +321,7 @@ pub fn collect_in_memory_file_rows(
                     &mut map,
                     Key {
                         path: path.clone(),
+                        source: input.logical_path,
                         lang: child_type.name(),
                         kind: FileKind::Child,
                     },
@@ -278,6 +337,7 @@ pub fn collect_in_memory_file_rows(
             &mut map,
             Key {
                 path,
+                source: input.logical_path,
                 lang: lang_type.name(),
                 kind: FileKind::Parent,
             },
@@ -288,15 +348,17 @@ pub fn collect_in_memory_file_rows(
         );
     }
 
-    let mut rows = rows_from_map(map);
-    sort_file_rows(&mut rows);
-    rows
+    rows_from_map(map, collision)
 }
 
 /// Collect per-file contributions, optionally including embedded language reports.
 ///
-/// This returns one row per (path, lang, kind), aggregated if tokei produced multiple
-/// reports for the same tuple.
+/// This returns one row per native source, language and kind. Reports for the same
+/// tuple are aggregated. Different sources can have identical output labels when
+/// the caller supplies an ambiguous prefix or names outside the UTF-8 contract.
+///
+/// This compatibility API accepts representable, unambiguous inputs. Use
+/// [`try_collect_file_rows`] to report encoding and label errors for arbitrary paths.
 pub fn collect_file_rows(
     languages: &Languages,
     module_roots: &[String],
@@ -304,12 +366,56 @@ pub fn collect_file_rows(
     children: ChildIncludeMode,
     strip_prefix: Option<&Path>,
 ) -> Vec<FileRow> {
+    let Ok(rows) = collect_file_rows_with(
+        languages,
+        module_roots,
+        module_depth,
+        children,
+        |path| {
+            Ok::<_, Infallible>(
+                render_source_path(path, strip_prefix)
+                    .unwrap_or_else(|_| normalize_path(path, strip_prefix)),
+            )
+        },
+        || Ok(()),
+    );
+    rows
+}
+
+/// Like [`collect_file_rows`], rejecting unsupported source names and ambiguous labels
+/// before returning any rows.
+pub fn try_collect_file_rows(
+    languages: &Languages,
+    module_roots: &[String],
+    module_depth: usize,
+    children: ChildIncludeMode,
+    strip_prefix: Option<&Path>,
+) -> std::io::Result<Vec<FileRow>> {
+    let strip_prefix = validated_prefix(strip_prefix)?;
+    collect_file_rows_with(
+        languages,
+        module_roots,
+        module_depth,
+        children,
+        |path| render_source_path(path, strip_prefix),
+        reject_alias,
+    )
+}
+
+fn collect_file_rows_with<E>(
+    languages: &Languages,
+    module_roots: &[String],
+    module_depth: usize,
+    children: ChildIncludeMode,
+    label: impl Fn(&Path) -> Result<String, E>,
+    collision: fn() -> Result<(), E>,
+) -> Result<Vec<FileRow>, E> {
     let mut map = BTreeMap::new();
 
     // Parent reports
     for (lang_type, lang) in languages.iter() {
         for report in &lang.reports {
-            let path = normalize_path(&report.name, strip_prefix);
+            let path = label(&report.name)?;
             let module = module_key_from_normalized(&path, module_roots, module_depth);
             let st = report.stats.summarise();
             let (bytes, tokens) = estimated_file_metrics(&st);
@@ -317,6 +423,7 @@ pub fn collect_file_rows(
                 &mut map,
                 Key {
                     path,
+                    source: &report.name,
                     lang: lang_type.name(),
                     kind: FileKind::Parent,
                 },
@@ -332,13 +439,14 @@ pub fn collect_file_rows(
         for lang in languages.values() {
             for (child_type, reports) in &lang.children {
                 for report in reports {
-                    let path = normalize_path(&report.name, strip_prefix);
+                    let path = label(&report.name)?;
                     let module = module_key_from_normalized(&path, module_roots, module_depth);
                     let st = report.stats.summarise();
                     insert_row(
                         &mut map,
                         Key {
                             path,
+                            source: &report.name,
                             lang: child_type.name(),
                             kind: FileKind::Child,
                         },
@@ -352,14 +460,17 @@ pub fn collect_file_rows(
         }
     }
 
-    let mut rows = rows_from_map(map);
-    sort_file_rows(&mut rows);
-    rows
+    rows_from_map(map, collision)
 }
 
+/// Count parent files by native identity, without building or sorting file rows.
 pub fn unique_parent_file_count(languages: &Languages) -> usize {
-    let rows = collect_file_rows(languages, &[], 1, ChildIncludeMode::ParentsOnly, None);
-    unique_parent_file_count_from_rows(&rows)
+    languages
+        .values()
+        .flat_map(|language| &language.reports)
+        .map(|report| report.name.as_path())
+        .collect::<BTreeSet<_>>()
+        .len()
 }
 
 pub fn unique_parent_file_count_from_rows(file_rows: &[FileRow]) -> usize {

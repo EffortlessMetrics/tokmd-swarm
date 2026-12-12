@@ -277,8 +277,9 @@ Dependency rule:
 
 ### Path normalization
 
-- Normalize output paths to forward slashes (`/`) on every platform.
-- Normalize before emitting output or computing module keys.
+- Render native directory separators as `/` with `native_report_path()`. Preserve literal Unix backslashes inside filenames.
+- Use `normalize_path()` for portable mixed-separator text. Use checked builders for native inputs and handle errors before writing receipts.
+- Compute module keys from the rendered file rows.
 
 ### Children and embedded languages
 
