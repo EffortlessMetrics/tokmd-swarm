@@ -167,10 +167,12 @@ local files. Other files beside the export or in the caller's directory
 do not contribute. A replay reads the current contents of matching files.
 It cannot establish that the bytes match the original scan.
 
-Redacted, prefix-stripped and bare row lists lack the original path
-metadata needed for file reads. A file-backed preset reports partial
-results when names are unavailable or files are missing. For a full
-asset, dependency or license search, analyze the source directory directly.
+An absolute input can lose its leading separator in a saved label. The CLI
+therefore omits local reads for exports made from absolute inputs, redacted
+or prefix-stripped paths, and row lists without scan metadata.
+A file-backed preset reports partial results when names are unavailable or
+files are missing. For a full asset, dependency or license search, analyze
+the source directory directly.
 
 ## 6. Auditing Vendor Dependencies
 

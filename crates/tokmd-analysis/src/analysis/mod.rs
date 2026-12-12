@@ -133,10 +133,16 @@ fn analyze_input(
         inventory.disable_unbound_history();
     }
     let has_host_root = files::has_host_root(inventory.root);
+    let mut file_export = std::borrow::Cow::Borrowed(&ctx.export);
     let files = match input {
-        Input::Unbound { original_paths } => {
-            saved::select(&inventory, original_paths, &plan, &req, &mut warnings)
-        }
+        Input::Unbound { original_paths } => saved::select(
+            inventory.root,
+            &mut file_export,
+            original_paths,
+            &plan,
+            &req,
+            &mut warnings,
+        ),
         _ => files::collect_required_files(
             &ctx.root,
             analysis_roots.as_deref().unwrap_or_default(),
@@ -172,7 +178,7 @@ fn analyze_input(
     enrichers::content::run(
         enrichers::content::ContentInput {
             root: &ctx.root,
-            export: &ctx.export,
+            export: &file_export,
             saved: matches!(input, Input::Unbound { .. }),
             files: file_slice,
             plan: &plan,
@@ -205,7 +211,7 @@ fn analyze_input(
     enrichers::code_quality::run(
         enrichers::code_quality::CodeQualityInput {
             root: &ctx.root,
-            export: &ctx.export,
+            export: &file_export,
             files: file_slice,
             plan: &plan,
             limits: &req.limits,

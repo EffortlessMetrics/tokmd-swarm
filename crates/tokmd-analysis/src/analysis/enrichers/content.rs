@@ -100,21 +100,16 @@ fn run_near_duplicate(
         #[cfg(feature = "content")]
         {
             if input.has_host_root {
-                let candidates = if input.saved {
-                    let Some(paths) = input.files else {
-                        return;
-                    };
-                    Some(crate::analysis::saved::candidates(input.export, paths))
-                } else {
-                    None
-                };
+                if input.saved && input.files.is_none() {
+                    return;
+                }
                 let near_dup_limits = crate::near_dup::NearDupLimits {
                     max_bytes: req.limits.max_bytes,
                     max_file_bytes: req.limits.max_file_bytes,
                 };
                 match crate::near_dup::build_near_dup_report(
                     input.root,
-                    candidates.as_ref().unwrap_or(input.export),
+                    input.export,
                     req.near_dup_scope,
                     req.near_dup_threshold,
                     req.near_dup_max_files

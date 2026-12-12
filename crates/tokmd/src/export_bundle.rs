@@ -246,6 +246,16 @@ fn load_export_from_file(entry: &Path, mut run_dir: Option<PathBuf>) -> Result<E
     })
 }
 
+fn relative_root(path: &str) -> bool {
+    use std::path::Component;
+    !path.is_empty()
+        && !path.starts_with(['/', '\\'])
+        && path.as_bytes().get(1) != Some(&b':')
+        && Path::new(path)
+            .components()
+            .all(|part| matches!(part, Component::Normal(_) | Component::CurDir))
+}
+
 fn original_paths(args: &tokmd_types::ExportArgsMeta) -> bool {
     args.redact == tokmd_types::RedactMode::None
         && args.strip_prefix.is_none()
@@ -279,7 +289,20 @@ fn load_export_jsonl_content(content: &str) -> Result<(tokmd_types::ExportData, 
                         line: index + 1,
                         section: "metadata arguments",
                     })?;
-                meta.original_paths = !seen_meta && rows.is_empty() && original_paths(&parsed);
+                // An absolute scan root loses its leading separator in the
+                // serialized row label. Never bind it to a relative namesake.
+                meta.original_paths = !seen_meta
+                    && rows.is_empty()
+                    && original_paths(&parsed)
+                    && value
+                        .pointer("/scan/paths")
+                        .and_then(serde_json::Value::as_array)
+                        .is_some_and(|paths| {
+                            !paths.is_empty()
+                                && paths
+                                    .iter()
+                                    .all(|path| path.as_str().is_some_and(relative_root))
+                        });
                 meta.module_roots = parsed.module_roots.clone();
                 meta.module_depth = parsed.module_depth;
                 meta.children = parsed.children;
@@ -312,7 +335,9 @@ fn load_export_json_content(content: &str) -> Result<(tokmd_types::ExportData, E
     // Try ExportReceipt wrapper first
     if let Ok(receipt) = serde_json::from_str::<tokmd_types::ExportReceipt>(content) {
         let meta = ExportMetaLite {
-            original_paths: original_paths(&receipt.args),
+            original_paths: original_paths(&receipt.args)
+                && !receipt.scan.paths.is_empty()
+                && receipt.scan.paths.iter().all(|path| relative_root(path)),
             schema_version: Some(receipt.schema_version),
             generated_at_ms: Some(receipt.generated_at_ms),
             module_roots: receipt.args.module_roots.clone(),

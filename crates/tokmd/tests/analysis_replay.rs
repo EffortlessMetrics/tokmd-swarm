@@ -136,3 +136,180 @@ fn redacted_exports_never_treat_hashed_labels_as_host_paths() -> Result<()> {
     }
     Ok(())
 }
+
+#[cfg(unix)]
+#[test]
+fn an_absolute_scan_root_does_not_select_a_relative_namesake() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let root = dir.path();
+    let source = root.join("source.rs");
+    fs::write(&source, INCLUDED)?;
+    for format in ["json", "jsonl"] {
+        let data = invoke(
+            root,
+            &[
+                "export",
+                source.to_str().context("source")?,
+                "--format",
+                format,
+            ],
+        )?;
+        let name = format!("absolute.{format}");
+        fs::write(root.join(&name), data)?;
+        let other = root.join(source.strip_prefix("/")?);
+        fs::create_dir_all(other.parent().context("parent")?)?;
+        fs::write(other, DECOY)?;
+        inventory_only(replay(root, &name, "health")?)?;
+    }
+    Ok(())
+}
+
+#[test]
+fn parent_aliases_are_analyzed_once_in_every_pass() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let root = dir.path();
+    fs::create_dir_all(root.join("src"))?;
+    fs::write(root.join("src/lib.rs"), INCLUDED.repeat(30))?;
+    let mut data: serde_json::Value = serde_json::from_slice(&invoke(
+        root,
+        &["export", "src/lib.rs", "--format", "json"],
+    )?)?;
+    let row = data.pointer("/rows/0").context("first row")?.clone();
+    for names in [
+        ["./src/lib.rs"].as_slice(),
+        ["src/lib.rs", "src/lib.rs"].as_slice(),
+        ["./src/lib.rs", "src/lib.rs", "src/./lib.rs", "src//lib.rs"].as_slice(),
+    ] {
+        let rows = data
+            .get_mut("rows")
+            .and_then(serde_json::Value::as_array_mut)
+            .context("rows")?;
+        rows.clear();
+        for name in names {
+            let mut other = row.clone();
+            *other.get_mut("path").context("label")? = (*name).into();
+            rows.push(other);
+        }
+        fs::write(root.join("saved.json"), serde_json::to_vec(&data)?)?;
+        let report = replay(root, "saved.json", "health")?;
+        let derived = report.derived.context("inventory")?;
+        assert_eq!(derived.todo.context("tags")?.total, 30);
+        assert_eq!(report.complexity.context("complexity")?.total_functions, 30);
+        let dup = report.dup.context("duplicate pass")?;
+        assert!(dup.groups.is_empty());
+        let near = dup.near.context("near-duplicate pass")?;
+        assert_eq!(near.eligible_files, Some(1));
+        assert_eq!(near.files_analyzed, 1);
+        assert!(near.pairs.is_empty());
+    }
+    Ok(())
+}
+
+#[test]
+fn replay_ranks_near_candidates_before_capping_and_skips_missing_rows() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let root = dir.path();
+    fs::write(root.join("a.rs"), DECOY)?;
+    for name in ["b.rs", "c.rs"] {
+        fs::write(root.join(name), INCLUDED.repeat(50))?;
+    }
+    fs::write(
+        root.join("saved.json"),
+        invoke(
+            root,
+            &["export", "--format", "json", "a.rs", "b.rs", "c.rs"],
+        )?,
+    )?;
+    let limited = |n: &str| -> Result<AnalysisReceipt> {
+        Ok(serde_json::from_slice(&invoke(
+            root,
+            &[
+                "analyze",
+                "saved.json",
+                "--format",
+                "json",
+                "--preset",
+                "health",
+                "--no-git",
+                "--near-dup",
+                "--max-files",
+                n,
+            ],
+        )?)?)
+    };
+    let record = limited("2")?;
+    let near = record
+        .dup
+        .and_then(|report| report.near)
+        .context("near candidates")?;
+    assert_eq!(near.eligible_files, Some(3));
+    assert_eq!(near.files_analyzed, 2);
+    assert_eq!(near.pairs.len(), 1);
+    assert_eq!(
+        record.derived.and_then(|d| d.todo).context("tags")?.total,
+        52
+    );
+    fs::rename(root.join("a.rs"), root.join("gone.rs"))?;
+    let record = limited("1")?;
+    assert_eq!(record.status, ScanStatus::Partial);
+    assert_eq!(
+        record.derived.and_then(|d| d.todo).context("tags")?.total,
+        50
+    );
+    Ok(())
+}
+
+#[test]
+fn transformed_or_unidentified_rows_do_not_bind_to_a_namesake() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let root = dir.path();
+    fs::create_dir(root.join("src"))?;
+    fs::write(root.join("src/source.rs"), INCLUDED)?;
+    fs::write(root.join("source.rs"), DECOY)?;
+    for ext in ["json", "jsonl"] {
+        let saved = format!("inventory.{ext}");
+        let data = invoke(
+            root,
+            &[
+                "export",
+                "src/source.rs",
+                "--format",
+                ext,
+                "--strip-prefix",
+                "src",
+            ],
+        )?;
+        fs::write(root.join(&saved), data)?;
+        inventory_only(replay(root, &saved, "health")?)?;
+    }
+    let export: serde_json::Value = serde_json::from_slice(&invoke(
+        root,
+        &["export", "src/source.rs", "--format", "json"],
+    )?)?;
+    fs::write(
+        root.join("rows.json"),
+        serde_json::to_vec(export.get("rows").context("rows")?)?,
+    )?;
+    inventory_only(replay(root, "rows.json", "health")?)?;
+    Ok(())
+}
+
+#[test]
+fn replay_cannot_add_license_texts_not_recorded_in_the_export() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let root = dir.path();
+    fs::write(
+        root.join("Cargo.toml"),
+        "[package]\nlicense-file = \"extra.txt\"\n",
+    )?;
+    fs::write(
+        root.join("extra.txt"),
+        "Permission is hereby granted, free of charge",
+    )?;
+    let data = invoke(root, &["export", "Cargo.toml", "--format", "json"])?;
+    fs::write(root.join("manifest.json"), data)?;
+    let report = replay(root, "manifest.json", "security")?;
+    assert_eq!(report.status, ScanStatus::Partial);
+    assert!(report.license.and_then(|value| value.effective).is_none());
+    Ok(())
+}

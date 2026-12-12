@@ -1,17 +1,18 @@
-//! Local replay only has the parent rows of an export. A sibling on disk
-//! cannot become part of that inventory simply by being in the same tree.
+//! Saved rows can identify individual local files, never the whole directory.
+//! Leave the original inventory and signature intact. Only file-backed reports
+//! need a normalized view of the available parent rows.
 
-use std::collections::BTreeSet;
+use std::borrow::Cow;
+use std::collections::BTreeMap;
 use std::path::{Component, Path, PathBuf};
 
-#[cfg(feature = "content")]
-use tokmd_types::ExportData;
-use tokmd_types::FileKind;
+use tokmd_types::{ExportData, FileKind, FileRow};
 
-use super::{AnalysisRequest, Inventory, PresetPlan};
+use super::{AnalysisRequest, PresetPlan};
 
 pub(super) fn select(
-    inventory: &Inventory<'_>,
+    root: &Path,
+    export: &mut Cow<'_, ExportData>,
     original_paths: bool,
     plan: &PresetPlan,
     req: &AnalysisRequest,
@@ -29,86 +30,152 @@ pub(super) fn select(
         return None;
     }
     if !original_paths {
-        warnings.push("saved export lacks original file names. Rerun analysis on the source paths for file-backed reports".into());
+        warnings.push("saved export lacks original relative file names. Rerun analysis on the source paths for file-backed reports".into());
         return None;
     }
-    let Ok(root) = inventory.root.canonicalize() else {
+    let Ok(root) = root.canonicalize() else {
         warnings.push("saved export has no accessible source directory".into());
         return None;
     };
-    let paths: BTreeSet<_> = inventory
-        .export
-        .rows
-        .iter()
-        .filter(|row| row.kind == FileKind::Parent)
-        .map(|row| Path::new(&row.path))
-        .collect();
-    let limit = req.limits.max_files.unwrap_or(paths.len());
-    if paths.len() > limit {
-        warnings.push(format!(
-            "saved export has {} parent files, exceeding max_files={limit}",
-            paths.len()
-        ));
-    }
-    let mut selected = Vec::new();
-    let mut missing = 0;
-    for path in paths.into_iter().take(limit) {
-        if local_file(&root, path) {
-            selected.push(path.to_owned());
-        } else {
-            missing += 1;
-        }
-    }
-    if missing > 0 {
-        warnings.push(format!("saved export could not match {missing} parent file(s) to local sources. Rerun analysis on the original source paths"));
-    }
-    if selected.is_empty() {
-        if missing == 0 {
-            warnings.push("saved export has no selected local parent files".into());
+
+    let limit = req.limits.max_files.unwrap_or(usize::MAX);
+    let validate = if req.near_dup { usize::MAX } else { limit };
+    let parents = Parents::resolve(&root, export, validate);
+    parents.warn(warnings);
+    if parents.rows.is_empty() {
+        if parents.missing == 0 {
+            warnings.push("saved export has no local parent files".into());
         }
         return None;
     }
     if plan.assets || plan.deps || plan.license {
         warnings.push("saved export covers only listed source files. Scan the original paths to include assets, lockfiles and license texts outside the inventory".into());
     }
-    Some(selected)
-}
 
-fn local_file(root: &Path, relative: &Path) -> bool {
-    if relative.as_os_str().is_empty()
-        || !relative
-            .components()
-            .all(|c| matches!(c, Component::Normal(_) | Component::CurDir))
-    {
-        return false;
+    // Near-duplicate selection filters and ranks the full set before capping.
+    // The other enrichers take the first N available files in native order.
+    if plan.needs_files() && parents.rows.len() > limit {
+        warnings.push(format!(
+            "saved export has {} candidate files, exceeding max_files={limit}",
+            parents.rows.len()
+        ));
     }
-    let path = root.join(relative);
-    path.symlink_metadata()
-        .is_ok_and(|metadata| metadata.is_file())
-        && path
-            .canonicalize()
-            .is_ok_and(|actual| actual.starts_with(root))
+    let normalized = parents.normalized(export);
+    let files = parents.rows.into_keys().take(limit).collect();
+    if let Some(data) = normalized {
+        *export = Cow::Owned(data);
+    }
+    Some(files)
 }
 
-/// Near-duplicate detection reads its input from the parent rows directly.
-/// Narrow those candidates to exactly the same validated paths as other passes.
-#[cfg(feature = "content")]
-pub(super) fn candidates(export: &ExportData, paths: &[PathBuf]) -> ExportData {
-    let rows = export
-        .rows
-        .iter()
-        .filter(|row| {
-            row.kind == FileKind::Parent
-                && paths
-                    .binary_search_by(|p| p.as_path().cmp(Path::new(&row.path)))
-                    .is_ok()
+#[derive(Default)]
+struct Parents<'a> {
+    rows: BTreeMap<PathBuf, &'a FileRow>,
+    renamed: bool,
+    repeated: usize,
+    missing: usize,
+}
+
+impl<'a> Parents<'a> {
+    fn resolve(root: &Path, export: &'a ExportData, validate: usize) -> Self {
+        let mut selected = Self::default();
+        for row in export
+            .rows
+            .iter()
+            .filter(|row| row.kind == FileKind::Parent)
+        {
+            let Some(path) = relative_label(&row.path) else {
+                selected.missing += 1;
+                continue;
+            };
+            selected.renamed |= path.as_os_str() != std::ffi::OsStr::new(&row.path);
+            selected
+                .rows
+                .entry(path)
+                .and_modify(|prior| {
+                    selected.repeated += 1;
+                    if (row.path.len(), &row.path) < (prior.path.len(), &prior.path) {
+                        *prior = row;
+                    }
+                })
+                .or_insert(row);
+        }
+        selected.retain_local(root, validate);
+        selected
+    }
+
+    fn retain_local(&mut self, root: &Path, limit: usize) {
+        // Canonicalize each parent once. Checking the leaf without following
+        // links keeps a moved label from reading data under another path.
+        let mut parents = BTreeMap::new();
+        let mut available = 0;
+        self.rows.retain(|path, _| {
+            // Uninspected rows remain in the inventory, outside the selected
+            // prefix. Near detection always requests the full candidate set.
+            if available == limit {
+                return true;
+            }
+            let parent = path.parent().unwrap_or(Path::new(""));
+            let within_root = *parents.entry(parent.to_owned()).or_insert_with(|| {
+                if parent.as_os_str().is_empty() {
+                    return true;
+                }
+                let dir = root.join(parent);
+                dir.canonicalize().is_ok_and(|physical| physical == dir)
+            });
+            let matched = within_root
+                && root
+                    .join(path)
+                    .symlink_metadata()
+                    .is_ok_and(|metadata| metadata.is_file());
+            if matched {
+                available += 1;
+            } else {
+                self.missing += 1;
+            }
+            matched
+        });
+    }
+
+    fn warn(&self, warnings: &mut Vec<String>) {
+        if self.missing > 0 {
+            warnings.push(format!("saved export could not match {} parent file(s) to local sources. Rerun analysis on the original source paths", self.missing));
+        }
+        if self.repeated > 0 {
+            warnings.push(format!("saved export has {} repeated parent row(s). File-backed reports count each path once", self.repeated));
+        }
+    }
+
+    fn normalized(&self, export: &ExportData) -> Option<ExportData> {
+        if !self.renamed && self.repeated == 0 && self.missing == 0 {
+            return None;
+        }
+        let rows = self
+            .rows
+            .iter()
+            .map(|(path, row)| FileRow {
+                // Keys come exclusively from source_path_label on a Unicode row.
+                path: path.to_str().unwrap_or(&row.path).to_owned(),
+                ..(*row).clone()
+            })
+            .collect();
+        Some(ExportData {
+            rows,
+            module_roots: export.module_roots.clone(),
+            module_depth: export.module_depth,
+            children: export.children,
         })
-        .cloned()
-        .collect();
-    ExportData {
-        rows,
-        module_roots: export.module_roots.clone(),
-        module_depth: export.module_depth,
-        children: export.children,
     }
+}
+
+fn relative_label(label: &str) -> Option<PathBuf> {
+    let path = Path::new(label);
+    if !path
+        .components()
+        .all(|c| matches!(c, Component::Normal(_) | Component::CurDir))
+    {
+        return None;
+    }
+    let normalized = tokmd_io_port::source_path_label(path).ok()?;
+    (!normalized.is_empty()).then(|| PathBuf::from(normalized))
 }
