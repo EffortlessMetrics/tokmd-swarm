@@ -66,7 +66,8 @@ fn git_discovery_preserves_supported_names_and_stable_limits() -> Result<()> {
     Ok(())
 }
 
-#[cfg(unix)]
+// Apple filesystems cannot store this raw path fixture.
+#[cfg(all(unix, not(target_vendor = "apple")))]
 #[test]
 fn git_discovery_rejects_non_utf8_without_aliasing_and_recovers_after_rename() -> Result<()> {
     use std::ffi::OsString;

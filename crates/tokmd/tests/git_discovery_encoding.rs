@@ -1,5 +1,7 @@
 //! Non-UTF-8 tracked assets must not produce a complete, lossy inventory.
-#![cfg(all(unix, feature = "analysis", feature = "walk"))]
+// This reproduction creates an actual invalid byte on disk. Apple filesystems
+// require valid Unicode. The portable Git name controls still run there.
+#![cfg(all(unix, not(target_vendor = "apple"), feature = "analysis"))]
 
 use std::ffi::OsString;
 use std::fs;
