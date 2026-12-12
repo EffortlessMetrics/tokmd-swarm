@@ -419,6 +419,31 @@ mod tests {
     }
 
     #[test]
+    fn manifest_paths_must_end_with_a_file_name() -> anyhow::Result<()> {
+        let dir = tempdir()?;
+        write_valid_packet(dir.path());
+        let manifest_path = dir.path().join("manifest.json");
+        let mut manifest = read_json(&manifest_path);
+        for spelling in ["comment.md/", "comment.md/.", "./comment.md"] {
+            let path = manifest
+                .pointer_mut("/artifacts/4/path")
+                .ok_or_else(|| anyhow::anyhow!("missing fixture comment"))?;
+            *path = json!(spelling);
+            write_json(&manifest_path, &manifest);
+            let result = validate_review_packet_dir(dir.path());
+            if spelling == "./comment.md" {
+                anyhow::ensure!(result?.hashes_verified == 5);
+            } else {
+                let error = result
+                    .err()
+                    .ok_or_else(|| anyhow::anyhow!("certified directory spelling {spelling}"))?;
+                anyhow::ensure!(error.to_string().contains("must name a file"), "{error}");
+            }
+        }
+        Ok(())
+    }
+
+    #[test]
     fn hosted_comment_copy_must_not_be_listed_in_manifest() {
         let dir = tempdir().expect("tempdir");
         write_valid_packet(dir.path());
