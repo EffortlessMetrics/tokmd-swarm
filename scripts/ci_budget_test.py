@@ -12,6 +12,9 @@ import sys
 import tempfile
 import time
 import unittest
+from unittest.mock import patch
+
+import ci_budget
 
 ROOT = Path(__file__).resolve().parents[1]
 BUDGET = ROOT / 'scripts/ci_budget.py'
@@ -66,20 +69,26 @@ class BudgetTests(unittest.TestCase):
         self.assertEqual(old.stat().st_mtime_ns, mtime)
 
     def test_actual_children_consume_same_budget_across_phases(self):
-        # Leave room for interpreter scheduling before the short setup child.
-        # All three wrappers get one fixed deadline, including that startup time.
+        # Run the production CLI entry point for each phase. The child commands
+        # are real processes. Starting a fresh interpreter for each wrapper
+        # would charge unrelated import time even after the deadline elapsed.
+        def phase(name, code):
+            with patch.object(sys, 'argv', self.command(name, code)[1:]):
+                return ci_budget.main()
+
         ready = self.root / 'setup-ready'
         setup = (f'import pathlib,time; pathlib.Path({str(ready)!r}).write_text(str(time.monotonic())); '
                  'time.sleep(0.15)')
         start = time.monotonic()
         env = self.env(1.2)
-        first = subprocess.run(self.command('setup', setup), env=env, timeout=3)
-        second = subprocess.run(self.command('core', 'import time; time.sleep(3)'), env=env, timeout=3)
-        third = subprocess.run(self.command('advisory', 'raise Exception("must not launch")'), env=env, timeout=3)
+        with patch.dict(os.environ, CI_BUDGET_MONO_NS=env['CI_BUDGET_MONO_NS']):
+            first = phase('setup', setup)
+            second = phase('core', 'import time; time.sleep(3)')
+            third = phase('advisory', 'raise Exception("must not launch")')
         self.assertLess(time.monotonic() - start, 1.8)
         self.assertTrue(ready.exists(), 'setup child never reached readiness')
         startup = float(ready.read_text()) - start
-        self.assertEqual((first.returncode, second.returncode, third.returncode), (0, 124, 124),
+        self.assertEqual((first, second, third), (0, 124, 124),
                          f'setup child ready after {startup:.3f}s')
         receipts = {phase: json.loads((self.root / f'{phase}.json').read_text())
                     for phase in ('setup', 'core', 'advisory')}
