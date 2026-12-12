@@ -306,7 +306,7 @@ proptest! {
             std::fs::write(tmp.path().join(name), "bad")?;
         }
 
-        let files = list_files(tmp.path(), None)?;
+        let files = list_files(tmp.path(), None).map_err(|err| TestCaseError::fail(err.to_string()))?;
         let names: Vec<String> = files.iter().map(|p| p.to_string_lossy().to_string()).collect();
 
         for good in &good_names {
@@ -333,7 +333,7 @@ proptest! {
             std::fs::write(tmp.path().join(name), "good")?;
         }
 
-        let files = list_files(tmp.path(), None)?;
+        let files = list_files(tmp.path(), None).map_err(|err| TestCaseError::fail(err.to_string()))?;
         let names: Vec<String> = files.iter().map(|p| p.to_string_lossy().to_string()).collect();
 
         for good in &good_names {
