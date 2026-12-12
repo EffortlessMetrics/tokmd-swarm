@@ -13,6 +13,7 @@ pub(crate) fn handle(
     cli_args: cli::CliLangArgs,
     global: &cli::GlobalArgs,
     resolved: &ResolvedConfig,
+    toml_path: Option<&std::path::Path>,
 ) -> Result<()> {
     if cli_args.format.is_none()
         && let Some(value) = resolved.format()
@@ -23,7 +24,7 @@ pub(crate) fn handle(
             .and_then(|view| view.format.as_deref())
             .is_some()
         {
-            resolved.toml_path.map_or_else(
+            toml_path.map_or_else(
                 || "the selected TOML view".to_string(),
                 |path| format!("the selected TOML config {}", path.display()),
             )

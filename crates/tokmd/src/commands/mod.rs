@@ -31,7 +31,7 @@ pub(crate) mod tools;
 use crate::cli;
 use anyhow::{Error, Result};
 
-use crate::config::ResolvedConfig;
+use crate::config::{ConfigContext, ResolvedConfig};
 
 #[derive(Debug)]
 pub(crate) struct UsageError(String);
@@ -66,7 +66,11 @@ fn reject_implicit_lang_options_with_subcommand(cli: &cli::Cli) -> Result<()> {
     Ok(())
 }
 
-pub(crate) fn dispatch(cli: cli::Cli, resolved: &ResolvedConfig) -> Result<()> {
+pub(crate) fn dispatch(
+    cli: cli::Cli,
+    resolved: &ResolvedConfig,
+    context: &ConfigContext,
+) -> Result<()> {
     reject_implicit_lang_options_with_subcommand(&cli)?;
     let explicit_command = cli.command.is_some();
     let global = &cli.global;
@@ -75,7 +79,9 @@ pub(crate) fn dispatch(cli: cli::Cli, resolved: &ResolvedConfig) -> Result<()> {
         #[cfg(feature = "analysis")]
         cli::Commands::Run(args) => run::handle(args, global),
         cli::Commands::Diff(args) => diff::handle(args, global),
-        cli::Commands::Lang(args) => lang::handle(args, global, resolved),
+        cli::Commands::Lang(args) => {
+            lang::handle(args, global, resolved, context.toml_path.as_deref())
+        }
         cli::Commands::Module(args) => module::handle(args, global, resolved),
         cli::Commands::Export(args) => export::handle(args, global, resolved),
         #[cfg(feature = "analysis")]
@@ -87,7 +93,7 @@ pub(crate) fn dispatch(cli: cli::Cli, resolved: &ResolvedConfig) -> Result<()> {
         cli::Commands::CheckIgnore(args) => check_ignore::handle(args, global),
         cli::Commands::Tools(args) => tools::handle(args),
         #[cfg(feature = "analysis")]
-        cli::Commands::Gate(args) => gate::handle(args, global, resolved),
+        cli::Commands::Gate(args) => gate::handle(args, global, context),
         cli::Commands::Cockpit(args) => cockpit::handle(args, global),
         #[cfg(feature = "analysis")]
         cli::Commands::Baseline(args) => baseline::handle(args, global),
