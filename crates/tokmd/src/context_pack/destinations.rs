@@ -3,6 +3,7 @@
 use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result, ensure};
+use tokmd_scan::exclude::destination_path;
 use tokmd_types::ContextFileRow;
 
 use super::render::bundle_source_path;
@@ -18,6 +19,16 @@ type FileId = PathBuf;
 fn file_id(meta: &std::fs::Metadata) -> FileId {
     use std::os::unix::fs::MetadataExt;
     (meta.dev(), meta.ino())
+}
+
+#[cfg(windows)]
+fn link_count(path: &Path) -> std::io::Result<u64> {
+    use std::os::windows::fs::OpenOptionsExt;
+
+    // Canonical paths cannot identify hard links. Request metadata only,
+    // including for destinations where we lack permission to read contents.
+    let file = std::fs::File::options().access_mode(0).open(path)?;
+    Ok(winapi_util::file::information(&file)?.number_of_links())
 }
 
 // A symlink target can disappear from the scan under the output exclusion.
@@ -48,48 +59,27 @@ fn check_leaf(path: &Path) -> Result<Option<FileId>> {
             path.display()
         ))
     );
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::MetadataExt;
+    #[cfg(any(unix, windows))]
+    if meta.is_file() {
+        #[cfg(unix)]
+        let links = std::os::unix::fs::MetadataExt::nlink(&meta);
+        #[cfg(windows)]
+        let links = link_count(path)
+            .with_context(|| format!("Failed to inspect output path: {}", path.display()))?;
         ensure!(
-            !meta.is_file() || meta.nlink() == 1,
+            links == 1,
             OutputAlias(format!(
                 "Output {} has multiple hard links. Choose a separate file",
                 path.display()
             ))
         );
+    }
+    #[cfg(unix)]
+    {
         Ok(Some(file_id(&meta)))
     }
     #[cfg(not(unix))]
     Ok(Some(path.canonicalize()?))
-}
-
-// Resolve existing parent aliases even when the bundle directory is new.
-fn destination_path(path: &Path) -> Result<PathBuf> {
-    let absolute = std::path::absolute(path)?;
-    for ancestor in absolute.ancestors() {
-        match ancestor.canonicalize() {
-            Ok(parent) => {
-                let missing = absolute.strip_prefix(ancestor)?;
-                ensure!(
-                    !missing
-                        .components()
-                        .any(|part| part == std::path::Component::ParentDir),
-                    OutputAlias(format!(
-                        "Cannot resolve .. through a missing directory in {}. Use a direct output path",
-                        path.display()
-                    ))
-                );
-                return Ok(parent.join(missing));
-            }
-            Err(err) if err.kind() == std::io::ErrorKind::NotFound && !ancestor.is_symlink() => {}
-            Err(err) => {
-                return Err(err)
-                    .with_context(|| format!("Failed to resolve output path: {}", path.display()));
-            }
-        }
-    }
-    Ok(absolute)
 }
 
 pub(crate) fn bundle_artifacts(dir: &Path) -> [PathBuf; 3] {
