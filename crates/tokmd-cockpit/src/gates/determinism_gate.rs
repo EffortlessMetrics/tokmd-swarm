@@ -62,13 +62,20 @@ pub fn compute_determinism_gate(
         None => return Ok(None),
     };
 
-    // Recompute current source hash by walking the repo, excluding the baseline file itself
-    let baseline_rel = resolved_path
-        .strip_prefix(repo_root)
+    // Explicit paths are relative to the caller, while Git reports an absolute
+    // checkout root. Compare the actual files, including through directory aliases.
+    let baseline_file = resolved_path
+        .canonicalize()
+        .with_context(|| format!("failed to resolve baseline at {}", resolved_path.display()))?;
+    let checkout = repo_root
+        .canonicalize()
+        .context("failed to resolve checkout root")?;
+    let baseline_rel = baseline_file
+        .strip_prefix(checkout)
         .ok()
-        .map(|p| p.to_string_lossy().replace('\\', "/"));
-    let exclude: Vec<&str> = baseline_rel.as_deref().into_iter().collect();
-    let actual_hash = determinism::hash_files_from_walk(repo_root, &exclude)?;
+        .map(|p| p.to_str().context("baseline path is not UTF-8"))
+        .transpose()?;
+    let actual_hash = determinism::hash_files_from_walk(repo_root, baseline_rel.as_slice())?;
     let expected_hash = &det.source_hash;
 
     let mut differences = Vec::new();
