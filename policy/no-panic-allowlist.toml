@@ -308262,63 +308262,6 @@ line = 246
 column = 21
 
 [[allow]]
-id = "panic-16267"
-path = "crates/tokmd-git/src/lib.rs"
-family = "element_indexing"
-classification = "production"
-owner = "tokmd-git"
-explanation = "receipted baseline debt; remove or make fallible before expiry"
-expires = "2026-12-31"
-
-[allow.selector]
-kind = "indexing"
-container = "get_added_lines"
-callee = "[]"
-receiver_fingerprint = "parts[2]"
-
-[allow.last_seen]
-line = 210
-column = 28
-
-[[allow]]
-id = "panic-16268"
-path = "crates/tokmd-git/src/lib.rs"
-family = "element_indexing"
-classification = "production"
-owner = "tokmd-git"
-explanation = "receipted baseline debt; remove or make fallible before expiry"
-expires = "2026-12-31"
-
-[allow.selector]
-kind = "indexing"
-container = "get_added_lines"
-callee = "[]"
-receiver_fingerprint = "range_parts[0]"
-
-[allow.last_seen]
-line = 214
-column = 31
-
-[[allow]]
-id = "panic-16269"
-path = "crates/tokmd-git/src/lib.rs"
-family = "element_indexing"
-classification = "production"
-owner = "tokmd-git"
-explanation = "receipted baseline debt; remove or make fallible before expiry"
-expires = "2026-12-31"
-
-[allow.selector]
-kind = "indexing"
-container = "get_added_lines"
-callee = "[]"
-receiver_fingerprint = "range_parts[1]"
-
-[allow.last_seen]
-line = 216
-column = 16
-
-[[allow]]
 id = "panic-16270"
 path = "crates/tokmd-git/src/lib.rs"
 family = "element_indexing"
