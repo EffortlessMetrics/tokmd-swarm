@@ -401,6 +401,43 @@ fn test_pack_spread_no_duplicates() {
 }
 
 #[test]
+fn spread_membership_uses_full_paths_and_preserves_greedy_ties() {
+    let rows = [
+        make_test_row("ui/main.rs", "d", "Rust", 2, 30),
+        make_test_row("shared.rs", "a", "Rust", 6, 1),
+        make_test_row("core.rs", "b", "Rust", 1, 5),
+        make_test_row("api/main.rs", "c", "Rust", 1, 30),
+        // The spread phase already chose this path via a different row.
+        make_test_row("shared.rs", "e", "Rust", 1, 90),
+        make_child_row("child.rs", "a", "Rust", 1, 99),
+    ];
+    let selected = pack_spread(&rows, 10, ValueMetric::Code, None, |row| row.tokens);
+    let paths: Vec<_> = selected.iter().map(|row| row.path.as_str()).collect();
+    assert_eq!(paths, ["shared.rs", "core.rs", "api/main.rs", "ui/main.rs"]);
+}
+
+#[test]
+fn spread_keeps_round_robin_then_path_order_for_many_equal_scores() {
+    let rows: Vec<_> = (0..768)
+        .rev()
+        .map(|i| {
+            let path = format!("file-{i:03}.rs");
+            let module = format!("group-{}", 7 - i % 8);
+            make_test_row(&path, &module, "Rust", 10, 1)
+        })
+        .collect();
+    let selected = pack_spread(&rows, 6400, ValueMetric::Code, None, |row| row.tokens);
+    // 70% admits 56 complete rounds of eight groups in reverse path order.
+    // The 192 remaining slots take the lowest unselected paths in order.
+    let expected = (0..56)
+        .flat_map(|round| (0..8).rev().map(move |group| round * 8 + group))
+        .chain(448..640)
+        .map(|i| format!("file-{i:03}.rs"));
+    assert_eq!(selected.len(), 640);
+    assert!(selected.into_iter().map(|row| row.path).eq(expected));
+}
+
+#[test]
 fn test_normalize_path_with_backslash() {
     // This tests the path normalization in get_value
     let row = FileRow {
