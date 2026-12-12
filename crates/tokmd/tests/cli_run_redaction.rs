@@ -2,6 +2,8 @@
 
 #![cfg(feature = "analysis")]
 
+use std::collections::BTreeMap;
+use std::ffi::OsString;
 use std::fs;
 use std::path::Path;
 
@@ -225,6 +227,15 @@ fn empty_inventory_has_no_synthetic_redacted_file() -> Result<()> {
     Ok(())
 }
 
+fn output_snapshot(output: &Path) -> std::io::Result<BTreeMap<OsString, Vec<u8>>> {
+    fs::read_dir(output)?
+        .map(|entry| {
+            let entry = entry?;
+            Ok((entry.file_name(), fs::read(entry.path())?))
+        })
+        .collect()
+}
+
 #[test]
 fn stale_analysis_requires_an_explicit_replacement_before_a_redacted_run() -> Result<()> {
     let dir = tempdir()?;
@@ -234,7 +245,11 @@ fn stale_analysis_requires_an_explicit_replacement_before_a_redacted_run() -> Re
         let output = root.join(format!("previous-{name}"));
         fs::create_dir(&output)?;
         fs::write(output.join(name), "private_unit.py")?;
-        fs::write(output.join("receipt.json"), "unchanged")?;
+        for artifact in ["lang.json", "module.json", "export.jsonl", "receipt.json"] {
+            fs::write(output.join(artifact), format!("previous {artifact}"))?;
+        }
+        fs::write(output.join("unrelated.bin"), [0, 0xff])?;
+        let before = output_snapshot(&output)?;
         cargo_bin_cmd!("tokmd")
             .current_dir(root)
             .args([
@@ -250,12 +265,7 @@ fn stale_analysis_requires_an_explicit_replacement_before_a_redacted_run() -> Re
             .code(1)
             .stdout("")
             .stderr(predicates::str::contains(name));
-        assert_eq!(fs::read_to_string(output.join(name))?, "private_unit.py");
-        assert_eq!(
-            fs::read_to_string(output.join("receipt.json"))?,
-            "unchanged"
-        );
-        assert_eq!(fs::read_dir(&output)?.count(), 2);
+        assert_eq!(output_snapshot(&output)?, before, "stale {name}");
     }
     Ok(())
 }
