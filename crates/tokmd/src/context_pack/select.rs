@@ -41,8 +41,8 @@ fn is_spine_file(path: &str) -> bool {
 
 /// Options for file selection with smart excludes and spine reservation.
 pub struct SelectOptions<'a> {
-    /// Resolve normalized inventory paths against the same roots used for rendering.
-    pub input_paths: &'a [std::path::PathBuf],
+    /// Use the same scanned sources for cost estimates and rendering.
+    pub sources: &'a super::SourcePaths<'a>,
     pub no_smart_exclude: bool,
     /// Maximum fraction of budget a single file may consume (default 0.15).
     pub max_file_pct: f64,
@@ -61,7 +61,7 @@ pub struct SelectOptions<'a> {
 impl Default for SelectOptions<'_> {
     fn default() -> Self {
         Self {
-            input_paths: &[],
+            sources: &super::SourcePaths::Direct,
             no_smart_exclude: false,
             max_file_pct: 0.15,
             max_file_tokens: None,

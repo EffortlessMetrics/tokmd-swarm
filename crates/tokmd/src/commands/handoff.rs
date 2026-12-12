@@ -81,6 +81,11 @@ fn handle_with_selection(
     let excluded_paths = exclude_output_dir(&root, &args.out_dir, &mut scan_args);
     let scan_opts = tokmd_settings::ScanOptions::from(&scan_args);
     let languages = scan::scan(&paths, &scan_opts)?;
+    let sources = context_pack::SourcePaths::from_reports(
+        languages
+            .values()
+            .flat_map(|lang| lang.reports.iter().map(|report| report.name.as_path())),
+    )?;
     let module_roots = args.module_roots.clone().unwrap_or_default();
     let module_depth = args.module_depth.unwrap_or(2);
 
@@ -121,7 +126,7 @@ fn handle_with_selection(
         args.rank_by,
         git_scores.as_ref(),
         &context_pack::SelectOptions {
-            input_paths: &paths,
+            sources: &sources,
             no_smart_exclude: args.no_smart_exclude,
             max_file_pct: args.max_file_pct,
             max_file_tokens: args.max_file_tokens,
@@ -144,7 +149,8 @@ fn handle_with_selection(
 
     // Build intelligence
     progress.set_message("Building intelligence...");
-    let intelligence = build_intelligence(&export, &args, &capabilities, git_scores.as_ref());
+    let intelligence =
+        build_intelligence(&export, &args, &capabilities, git_scores.as_ref(), &sources);
 
     // Write output directory
     progress.set_message("Writing handoff bundle...");
@@ -166,7 +172,7 @@ fn handle_with_selection(
         &intelligence,
         &selected,
         args.compress,
-        &paths,
+        &sources,
     )?;
     let packet_local_proof_route = discover_packet_local_proof_route(
         args.proof_route.as_deref(),
