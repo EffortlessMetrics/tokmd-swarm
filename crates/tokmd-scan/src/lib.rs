@@ -71,16 +71,32 @@ pub fn scan(paths: &[PathBuf], args: &ScanOptions) -> Result<Languages> {
     scan_excluding_outputs(paths, args, &[])
 }
 
-/// Scan with exact native output destinations excluded. Relative destinations
-/// are resolved from the process working directory, just as they are for writing.
-/// Configured glob exclusions retain their normal matching rules.
-pub fn scan_excluding_outputs(
+/// Internal support for the matching tokmd CLI. These functions are not part
+/// of the stable scanner API.
+#[doc(hidden)]
+pub mod __cli {
+    use super::{Languages, PathBuf, Result, ScanOptions};
+    pub use crate::exclude::destinations::{DestinationError, destination_path, output_exclusion};
+
+    /// Scan with exact native output destinations excluded. Relative destinations
+    /// are resolved from the process working directory, just as they are for writing.
+    /// Configured glob exclusions retain their normal matching rules.
+    pub fn scan_excluding_outputs(
+        paths: &[PathBuf],
+        args: &ScanOptions,
+        outputs: &[&std::path::Path],
+    ) -> Result<Languages> {
+        super::scan_excluding_outputs(paths, args, outputs)
+    }
+}
+
+fn scan_excluding_outputs(
     paths: &[PathBuf],
     args: &ScanOptions,
     outputs: &[&std::path::Path],
 ) -> Result<Languages> {
     let mut roots = validated_scan_roots(paths)?;
-    let mut ignores = exclude::exact_output_patterns(&mut roots, outputs)?;
+    let mut ignores = exclude::destinations::exact_output_patterns(&mut roots, outputs)?;
     if roots.is_empty() {
         return Ok(Languages::new());
     }

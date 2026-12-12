@@ -758,3 +758,103 @@ fn bdd_given_verbose_plan_when_checking_exclusions_then_reasons_shown() {
         "should list xtask in excluded crates"
     );
 }
+
+mod nested_version_commands {
+    use anyhow::{Result, ensure};
+    use std::{fs, process::Command};
+
+    const ROOT_MANIFEST: &str = r#"[workspace]
+members = ["member"]
+resolver = "2"
+
+[workspace.package]
+version = "8.7.6"
+rust-version = "1.95"
+"#;
+    const MEMBER_MANIFEST: &str = r#"[package]
+name = "nested-member"
+version.workspace = true
+edition = "2021"
+description = "The text [workspace] is not a table"
+# [workspace]
+"#;
+
+    fn child(program: &str) -> Command {
+        let mut command = Command::new(program);
+        // A parent hook or CI checkout may have its own index or Git directory.
+        for (key, _) in std::env::vars_os() {
+            if key.to_string_lossy().starts_with("GIT_") {
+                command.env_remove(key);
+            }
+        }
+        command.env("CARGO_NET_OFFLINE", "true");
+        command
+    }
+
+    fn run(args: &[&str]) -> Result<String> {
+        let temp = tempfile::tempdir()?;
+        let root = temp.path();
+        let start = root.join("member/src/deep");
+        fs::create_dir_all(&start)?;
+        fs::write(root.join("Cargo.toml"), ROOT_MANIFEST)?;
+        fs::write(root.join("member/Cargo.toml"), MEMBER_MANIFEST)?;
+        fs::write(root.join("member/src/lib.rs"), "")?;
+        fs::create_dir_all(root.join("crates/tokmd-node/npm"))?;
+        for file in ["package.json", "npm/package.json"] {
+            fs::write(
+                root.join("crates/tokmd-node").join(file),
+                "{\n  \"version\": \"8.7.6\"\n}\n",
+            )?;
+        }
+        fs::write(
+            root.join("action.yml"),
+            "inputs:\n  version:\n    default: '8.7.6'\n",
+        )?;
+        fs::write(
+            root.join("CITATION.cff"),
+            "version: 8.7.6\ndate-released: 2026-01-01\n",
+        )?;
+        fs::create_dir_all(root.join(".github/workflows"))?;
+        fs::write(
+            root.join("Dockerfile"),
+            "FROM rust:1.95-alpine AS builder\n",
+        )?;
+        ensure!(
+            child("git")
+                .args(["init", "--quiet"])
+                .current_dir(root)
+                .status()?
+                .success()
+        );
+
+        let output = child(env!("CARGO_BIN_EXE_xtask"))
+            .args(args)
+            .current_dir(start)
+            .output()?;
+        ensure!(
+            output.status.success(),
+            "{args:?} failed: {}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        ensure!(fs::read_to_string(root.join("Cargo.toml"))? == ROOT_MANIFEST);
+        ensure!(fs::read_to_string(root.join("member/Cargo.toml"))? == MEMBER_MANIFEST);
+        Ok(String::from_utf8(output.stdout)?)
+    }
+
+    #[test]
+    fn bump_plans_a_change_to_the_outer_workspace() -> Result<()> {
+        let stdout = run(&["bump", "8.7.7", "--dry-run"])?;
+        ensure!(stdout.contains("Current version: 8.7.6"));
+        ensure!(stdout.contains(r#"Cargo.toml: [workspace.package].version = "8.7.6" -> "8.7.7""#));
+        ensure!(stdout.contains("[DRY RUN] No changes written."));
+        Ok(())
+    }
+
+    #[test]
+    fn consistency_checks_the_outer_workspace_and_its_member() -> Result<()> {
+        let stdout = run(&["version-consistency"])?;
+        ensure!(stdout.contains("Checking version consistency against workspace version 8.7.6"));
+        ensure!(stdout.contains("Version consistency checks passed."));
+        Ok(())
+    }
+}

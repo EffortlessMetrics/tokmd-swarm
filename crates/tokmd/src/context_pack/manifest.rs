@@ -7,10 +7,10 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use anyhow::{Context, Result, bail};
 use blake3::Hasher;
-use tokmd_scan::exclude::DestinationError;
+use tokmd_scan::__cli::DestinationError;
 use tokmd_types::{
     ArtifactEntry, ArtifactHash, CONTEXT_BUNDLE_SCHEMA_VERSION, CONTEXT_SCHEMA_VERSION,
-    ContextBundleManifest, ContextExcludedPath, ContextFileRow, ContextReceipt, ToolInfo,
+    ContextBundleManifest, ContextExcludedPath, ContextReceipt, ToolInfo,
 };
 
 use crate::cli;
@@ -28,7 +28,7 @@ use super::{CountingWriter, SelectResult, remove_completion_marker, write_bundle
 pub(crate) fn write_bundle_directory(
     dir: &Path,
     args: &cli::CliContextArgs,
-    selected: &[ContextFileRow],
+    sources: &super::SourcePaths<'_>,
     budget: usize,
     used_tokens: usize,
     utilization: f64,
@@ -37,6 +37,7 @@ pub(crate) fn write_bundle_directory(
     excluded_patterns: &[String],
     select_result: &SelectResult,
 ) -> Result<usize> {
+    let selected = &select_result.selected;
     // Check if directory exists and is non-empty.
     if dir.exists() {
         let is_empty = dir
@@ -97,12 +98,7 @@ pub(crate) fn write_bundle_directory(
     let bundle_file = File::create(&bundle_path)
         .with_context(|| format!("Failed to create bundle file: {}", bundle_path.display()))?;
     let mut counter = CountingWriter::new(bundle_file);
-    write_bundle_output(
-        &mut counter,
-        selected,
-        args.compress,
-        args.paths.as_deref().unwrap_or_default(),
-    )?;
+    write_bundle_output(&mut counter, selected, args.compress, sources)?;
     counter.flush()?;
     let bundle_bytes = counter.bytes() as usize;
     let bundle_hash = hash_file(&bundle_path)?;
