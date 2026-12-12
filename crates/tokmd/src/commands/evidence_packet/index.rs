@@ -1,7 +1,8 @@
 //! Coordinate standalone indexing with the writers of packet artifacts.
 
 use std::collections::BTreeSet;
-use std::path::Path;
+use std::path::{Path, PathBuf};
+use std::time::SystemTime;
 
 use anyhow::{Context, Result, ensure};
 use tokmd_scan::__cli::{DestinationError, destination_path};
@@ -33,6 +34,7 @@ pub(super) fn publish(args: &EvidencePacketArgs) -> Result<EvidencePacketManifes
     let inputs = Inputs::new(args, None);
     let mut external = BTreeSet::new();
     let directory = destination_path(dir)?;
+    ensure_outside_stage(output)?;
     ensure_outside_stage(&target)?;
 
     // A missing artifact still owns its name. In particular, a new index
@@ -44,6 +46,7 @@ pub(super) fn publish(args: &EvidencePacketArgs) -> Result<EvidencePacketManifes
         &inputs.syntax,
     ] {
         let path = &artifact.source;
+        ensure_outside_stage(path)?;
         check_disjoint(&target, path)?;
         let physical = destination_path(path)?;
         ensure_outside_stage(&physical)?;
@@ -64,16 +67,38 @@ pub(super) fn publish(args: &EvidencePacketArgs) -> Result<EvidencePacketManifes
     // directories may be read-only, so check their reservations on both sides.
     ensure_available(dir)?;
     let generation = Generation::begin(dir, true)?;
-    for folder in &external {
-        ensure_available(folder)?;
-    }
-    let manifest = build_manifest(args, inputs)?;
-    for folder in &external {
-        ensure_available(folder)?;
-    }
+    let manifest = read_stable(&external, || build_manifest(args, inputs))?;
     // A diagnostic manifest with failed verification is still publishable.
     generation.publish_report(name, |path| write_manifest(path, &manifest))?;
     Ok(manifest)
+}
+
+// A complete switch can start and finish between reservation checks.
+// Snapshot the directories after acquiring our own staging directory, so
+// publishing an index beside a directory of inputs does not invalidate it.
+fn read_stable<T>(folders: &BTreeSet<PathBuf>, read: impl FnOnce() -> Result<T>) -> Result<T> {
+    let before = folders
+        .iter()
+        .map(|path| modified(path))
+        .collect::<Result<Vec<_>>>()?;
+    let result = read()?;
+    for (path, stamp) in folders.iter().zip(before) {
+        ensure!(
+            modified(path)? == stamp,
+            "Evidence changed during indexing at {}. Retry with stable inputs",
+            path.display()
+        );
+    }
+    Ok(result)
+}
+
+fn modified(dir: &Path) -> Result<Option<SystemTime>> {
+    ensure_available(dir)?;
+    match dir.metadata().and_then(|meta| meta.modified()) {
+        Ok(time) => Ok(Some(time)),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(None),
+        Err(error) => Err(error).with_context(|| format!("Failed to inspect {}", dir.display())),
+    }
 }
 
 fn parent(path: &Path) -> &Path {
@@ -105,4 +130,30 @@ fn check_disjoint(output: &Path, input: &Path) -> Result<()> {
         ))
     );
     Ok(())
+}
+
+#[cfg(all(test, unix))]
+#[test]
+fn reject_a_complete_intervening_switch_in_an_external_directory() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let root = dir.path();
+    let folders = BTreeSet::from([root.to_owned()]);
+    // Make the pre-read time distinct even on coarse clocks.
+    std::fs::File::open(root)?.set_modified(SystemTime::UNIX_EPOCH)?;
+    let result = read_stable(&folders, || {
+        Generation::begin(root, true)?.publish_report("analyze.json", |path| {
+            crate::bundle_generation::write_file(path, "{}")?;
+            Ok(())
+        })
+    });
+    let error = result
+        .err()
+        .context("accepted evidence from two generations")?;
+    assert!(
+        error
+            .to_string()
+            .contains("Evidence changed during indexing")
+    );
+    assert!(!root.join(STAGE).try_exists()?);
+    read_stable(&folders, || Ok(()))
 }

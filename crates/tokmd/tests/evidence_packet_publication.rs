@@ -121,3 +121,27 @@ fn a_max_length_index_name_can_be_replaced() -> Result<()> {
     assert!(!root.join(".tokmd-bundle-stage").try_exists()?);
     Ok(())
 }
+
+#[cfg(unix)]
+#[test]
+fn a_path_through_a_reservation_cannot_supply_a_permanent_label() -> Result<()> {
+    use std::os::unix::fs::symlink;
+
+    let dir = tempfile::tempdir()?;
+    let root = dir.path();
+    fs::create_dir_all(root.join("labels/.tokmd-bundle-stage"))?;
+    fs::create_dir(root.join("data"))?;
+    fs::write(root.join("data/context.md"), "evidence")?;
+    symlink("../../data", root.join("labels/.tokmd-bundle-stage/link"))?;
+    index(root, "labels/.tokmd-bundle-stage/link/index.json")
+        .assert()
+        .failure()
+        .stdout("");
+    index(root, "data/index.json")
+        .args(["--context-md", "labels/.tokmd-bundle-stage/link/context.md"])
+        .assert()
+        .failure()
+        .stdout("");
+    assert!(!root.join("data/index.json").try_exists()?);
+    Ok(())
+}
