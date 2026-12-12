@@ -1,5 +1,5 @@
 use crate::cli;
-use anyhow::Result;
+use anyhow::{Context, Result};
 use tokmd_format as format;
 use tokmd_model as model;
 use tokmd_scan as scan;
@@ -35,6 +35,10 @@ pub(crate) fn handle(
     // inventory on stdout stays clean.
     progress.finish_and_clear();
 
-    format::write_export(&export, &scan_opts, &args)?;
-    Ok(())
+    let result = format::write_export(&export, &scan_opts, &args);
+    if args.output.is_some() {
+        result
+    } else {
+        result.context(crate::stdout::writing("export"))
+    }
 }

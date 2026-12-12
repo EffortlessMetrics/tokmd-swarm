@@ -29,6 +29,50 @@ These arguments apply when you invoke `tokmd` directly without an explicit subco
 
 ---
 
+## Standard output and exit status
+
+A successful command finishes writing and flushing stdout before it exits.
+If the reader closes the pipe or the destination fills up, tokmd exits 1.
+When stderr is writable, tokmd reports the failed operation and its cause
+there. Redirecting stderr to the same closed pipe with `2>&1` preserves the
+error exit. Discard any partial stream and retry with a writable destination.
+A failure can occur after the reader has received a prefix or after a
+separate file was saved.
+
+Help and version use Clap's formatting. `--show-config` writes a text report.
+Progress and recovery hints go to stderr. File output replaces stdout unless
+the table says otherwise. A completed command normally exits 0. Usage errors
+exit 2. LF means one line feed.
+
+The format or mode column lists `--format` values, context modes, completion
+shells, render presets and nested commands. A dash means none apply.
+
+<!-- stdout-inventory -->
+| Command | Format or mode | Stdout on success | Ordering or verdict | Regression test |
+| --- | --- | --- | --- | --- |
+| `lang` | md, tsv, json | Markdown, TSV or compact JSON with LF | Also the default command | cli_stdout_contract |
+| `module` | md, tsv, json | Markdown, TSV or compact JSON with LF | Summary writer | cli_stdout_contract |
+| `export` | csv, jsonl, json, cyclonedx | CSV, JSONL, JSON or CycloneDX with LF | Rows stream in export order | cli_stdout_contract |
+| `analyze` | md, json, jsonld, xml, svg, mermaid, obj, midi, tree, html | Renderer bytes, including binary formats, or line-oriented explanations | Binary formats refuse terminals | cli_analysis_stdout |
+| `badge` | — | SVG without an added LF | File or stdout | cli_badge_stdout |
+| `init` | — | Literal template with `--print` | Otherwise creates files | cli_stdout_contract |
+| `completions` | bash, elvish, fish, powershell, zsh | Shell generator bytes with original line endings | Generated before output | cli_completions_stdout |
+| `run` | — | Destination announcement with LF | After directory creation, before reports | cli_stdout_contract |
+| `diff` | md, json | Rendered Markdown or compact JSON with LF | Color and compact flags apply to Markdown | cli_diff_stdout |
+| `context` | list, json, bundle | Markdown list, JSON with LF or streamed bundle | Appends log only after output completes | cli_stdout_contract |
+| `check-ignore` | — | One status line per path plus verbose details | Exit 1 if any path is visible | cli_check_ignore_stdout |
+| `tools` | openai, anthropic, jsonschema, clap | Compact or pretty schema JSON with LF | All tool formats | cli_tools_stdout |
+| `gate` | text, json | Text lines or pretty JSON with LF | Exit 1 for a failed verdict after flush | cli_gate_json_stdout, cli_stdout_contract |
+| `cockpit` | json, md, comment, sections | Rendered JSON, Markdown, comment or sections | Requested artifacts precede output, sensor mode emits JSON | cli_stdout_contract |
+| `baseline` | — | None | Writes a baseline file | baseline_integration |
+| `handoff` | — | None | Writes a bundle directory | handoff_integration |
+| `sensor` | json, md | Report JSON without LF or Markdown with LF | Report, comment and sidecar precede output | cli_stdout_contract |
+| `syntax` | — | Pretty JSON with LF when AST support is enabled | Exit 1 for reported errors after flush | cli_stdout_contract |
+| `evidence-packet` | — | Pretty manifest JSON with LF | Manifest saved first, failed status exits 1 after flush | cli_stdout_contract |
+| `packet` | generate | Same manifest as `evidence-packet` | Generate writes the packet first | cli_stdout_contract |
+| `render` | bun-ub-handoff, bun-ub-pr-body, bun-ub-ledger-note, bun-ub-review-map, bun-ub-next-pick | Markdown with a final LF | File or stdout | cli_stdout_contract |
+<!-- /stdout-inventory -->
+
 ## Commands
 
 ### `tokmd` (Default / `lang`)
@@ -1652,9 +1696,9 @@ Options:
 <!-- /HELP: check-ignore -->
 
 **Exit codes**:
-- `0`: File is ignored (shows which rule matched)
-- `1`: File is not ignored
-- `2`: Error occurred (e.g., file not found, permission denied)
+- `0` means all paths are ignored.
+- `1` means a path is visible or a runtime error occurred. Check stderr for access and output errors.
+- `2` indicates invalid usage.
 
 > **Note**: Tracked files are not considered ignored by gitignore rules. If a file is already tracked by git, `.gitignore` patterns do not apply to it. Use `-v` to see if a file is tracked.
 
@@ -2907,6 +2951,9 @@ tokmd completions fish > ~/.config/fish/completions/tokmd.fish
 # PowerShell completions
 tokmd completions powershell >> $PROFILE
 ```
+
+If writing or flushing stdout fails, completions exits with code `1` and reports
+the I/O error on stderr. Repair the destination and rerun the same command.
 
 ---
 
