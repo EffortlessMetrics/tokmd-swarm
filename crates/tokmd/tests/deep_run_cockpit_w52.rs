@@ -270,16 +270,7 @@ fn setup_cockpit_repo() -> Option<tempfile::TempDir> {
     fs::write(dir.path().join("lib.rs"), "fn hello() {}\n").unwrap();
     common::git_add_commit(dir.path(), "Initial commit");
 
-    let ok = tokmd_git::git_cmd()
-        .args(["checkout", "-b", "feature"])
-        .current_dir(dir.path())
-        .status()
-        .map(|s| s.success())
-        .unwrap_or(false);
-    if !ok {
-        return None;
-    }
-
+    common::git_checkout_new_branch(dir.path(), "feature");
     fs::write(dir.path().join("new.rs"), "fn new_func() {}\n").unwrap();
     common::git_add_commit(dir.path(), "Add new file");
 
@@ -292,7 +283,7 @@ fn cockpit_json_has_schema_version() {
     let dir = match setup_cockpit_repo() {
         Some(d) => d,
         None => {
-            eprintln!("Skipping: git setup failed");
+            eprintln!("Skipping: git not available");
             return;
         }
     };
@@ -305,13 +296,7 @@ fn cockpit_json_has_schema_version() {
         .output()
         .unwrap();
 
-    if !output.status.success() {
-        eprintln!(
-            "Skipping: cockpit failed: {}",
-            String::from_utf8_lossy(&output.stderr)
-        );
-        return;
-    }
+    assert!(output.status.success(), "cockpit failed: {output:?}");
 
     let v: serde_json::Value =
         serde_json::from_str(&String::from_utf8(output.stdout).unwrap()).unwrap();
@@ -334,9 +319,7 @@ fn cockpit_json_has_composition() {
         .output()
         .unwrap();
 
-    if !output.status.success() {
-        return;
-    }
+    assert!(output.status.success(), "cockpit failed: {output:?}");
 
     let v: serde_json::Value =
         serde_json::from_str(&String::from_utf8(output.stdout).unwrap()).unwrap();
@@ -362,9 +345,7 @@ fn cockpit_json_has_code_health() {
         .output()
         .unwrap();
 
-    if !output.status.success() {
-        return;
-    }
+    assert!(output.status.success(), "cockpit failed: {output:?}");
 
     let v: serde_json::Value =
         serde_json::from_str(&String::from_utf8(output.stdout).unwrap()).unwrap();
@@ -390,9 +371,7 @@ fn cockpit_json_has_change_surface() {
         .output()
         .unwrap();
 
-    if !output.status.success() {
-        return;
-    }
+    assert!(output.status.success(), "cockpit failed: {output:?}");
 
     let v: serde_json::Value =
         serde_json::from_str(&String::from_utf8(output.stdout).unwrap()).unwrap();
@@ -418,9 +397,7 @@ fn cockpit_json_has_evidence_and_risk() {
         .output()
         .unwrap();
 
-    if !output.status.success() {
-        return;
-    }
+    assert!(output.status.success(), "cockpit failed: {output:?}");
 
     let v: serde_json::Value =
         serde_json::from_str(&String::from_utf8(output.stdout).unwrap()).unwrap();
@@ -445,9 +422,7 @@ fn cockpit_md_has_expected_sections() {
         .output()
         .unwrap();
 
-    if !output.status.success() {
-        return;
-    }
+    assert!(output.status.success(), "cockpit failed: {output:?}");
 
     let stdout = String::from_utf8(output.stdout).unwrap();
     assert!(
@@ -480,9 +455,7 @@ fn cockpit_json_has_review_plan() {
         .output()
         .unwrap();
 
-    if !output.status.success() {
-        return;
-    }
+    assert!(output.status.success(), "cockpit failed: {output:?}");
 
     let v: serde_json::Value =
         serde_json::from_str(&String::from_utf8(output.stdout).unwrap()).unwrap();

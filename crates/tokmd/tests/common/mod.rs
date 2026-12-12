@@ -107,6 +107,30 @@ pub fn git_add_commit(dir: &Path, message: &str) {
     run_git(dir, &["commit", "-m", message]);
 }
 
+/// Build a two-branch repository with caller-supplied edits on each branch.
+pub fn scaffold_git_repo(
+    base_files: &[(&str, &str)],
+    feature_files: &[(&str, &str)],
+) -> std::io::Result<tempfile::TempDir> {
+    let dir = tempfile::tempdir()?;
+    init_git_repo(dir.path());
+    let commit_files = |files: &[(&str, &str)], message: &str| -> std::io::Result<()> {
+        for (name, content) in files {
+            let path = dir.path().join(name);
+            if let Some(parent) = path.parent() {
+                std::fs::create_dir_all(parent)?;
+            }
+            std::fs::write(path, content)?;
+        }
+        git_add_commit(dir.path(), message);
+        Ok(())
+    };
+    commit_files(base_files, "Initial commit")?;
+    git_checkout_new_branch(dir.path(), "feature");
+    commit_files(feature_files, "Feature changes")?;
+    Ok(dir)
+}
+
 /// Return the HEAD commit SHA, or `None` on failure.
 pub fn git_head(dir: &Path) -> Option<String> {
     git_in(dir)

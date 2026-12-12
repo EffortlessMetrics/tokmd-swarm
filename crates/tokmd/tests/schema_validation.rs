@@ -522,6 +522,7 @@ fn test_schema_version_matches_constant() -> Result<()> {
     Ok(())
 }
 
+#[cfg(feature = "git")]
 #[test]
 fn test_cockpit_receipt_validates_against_schema() -> Result<()> {
     if !common::git_available() {
@@ -556,11 +557,7 @@ fn test_cockpit_receipt_validates_against_schema() -> Result<()> {
         .arg("json")
         .output()?;
 
-    if !output.status.success() {
-        let stderr = String::from_utf8_lossy(&output.stderr);
-        eprintln!("Skipping: cockpit command failed: {}", stderr);
-        return Ok(());
-    }
+    anyhow::ensure!(output.status.success(), "cockpit failed: {output:?}");
 
     let stdout = String::from_utf8(output.stdout)?;
     let json: Value = serde_json::from_str(&stdout)?;

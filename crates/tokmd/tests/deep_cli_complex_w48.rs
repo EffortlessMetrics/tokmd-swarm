@@ -321,15 +321,7 @@ mod sensor_tests {
         fs::write(dir.path().join("src/lib.rs"), "fn main() {}\n").unwrap();
         crate::common::git_add_commit(dir.path(), "Initial commit");
 
-        let status = tokmd_git::git_cmd()
-            .args(["checkout", "-b", "feature"])
-            .current_dir(dir.path())
-            .status()
-            .ok()?;
-        if !status.success() {
-            return None;
-        }
-
+        common::git_checkout_new_branch(dir.path(), "feature");
         fs::write(
             dir.path().join("src/lib.rs"),
             "fn main() { println!(\"hello\"); }\n",

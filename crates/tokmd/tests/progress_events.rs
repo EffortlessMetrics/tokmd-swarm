@@ -114,16 +114,7 @@ fn cockpit_repo() -> Result<Option<tempfile::TempDir>, Box<dyn std::error::Error
     common::init_git_repo(dir.path());
     std::fs::write(dir.path().join("lib.rs"), "fn lib() {}\n")?;
     common::git_add_commit(dir.path(), "initial");
-    let checked_out = tokmd_git::git_cmd()
-        .args(["checkout", "-b", "feature"])
-        .current_dir(dir.path())
-        .status()
-        .map(|s| s.success())
-        .unwrap_or(false);
-    if !checked_out {
-        eprintln!("Skipping: feature branch checkout failed");
-        return Ok(None);
-    }
+    common::git_checkout_new_branch(dir.path(), "feature");
     std::fs::write(dir.path().join("new.rs"), "fn new() {}\n")?;
     common::git_add_commit(dir.path(), "add new file");
     Ok(Some(dir))

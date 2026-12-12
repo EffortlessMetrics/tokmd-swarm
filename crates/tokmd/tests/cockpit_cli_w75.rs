@@ -8,52 +8,20 @@ mod common;
 
 use assert_cmd::Command;
 use serde_json::Value;
-use tempfile::tempdir;
 
 fn tokmd() -> Command {
     Command::new(env!("CARGO_BIN_EXE_tokmd"))
 }
 
-/// Scaffold a two-branch git repo: main → feature.
-fn scaffold(base_files: &[(&str, &str)], feature_files: &[(&str, &str)]) -> tempfile::TempDir {
-    let dir = tempdir().unwrap();
-
-    common::init_git_repo(dir.path());
-
-    for (name, content) in base_files {
-        let path = dir.path().join(name);
-        if let Some(parent) = path.parent() {
-            std::fs::create_dir_all(parent).unwrap();
-        }
-        std::fs::write(&path, content).unwrap();
-    }
-    common::git_add_commit(dir.path(), "Initial commit");
-
-    common::git_checkout_new_branch(dir.path(), "feature");
-
-    for (name, content) in feature_files {
-        let path = dir.path().join(name);
-        if let Some(parent) = path.parent() {
-            std::fs::create_dir_all(parent).unwrap();
-        }
-        std::fs::write(&path, content).unwrap();
-    }
-    common::git_add_commit(dir.path(), "Feature changes");
-
-    dir
-}
-
-/// Run cockpit and return parsed JSON (or None if failed).
-fn run_cockpit_json(dir: &std::path::Path, extra_args: &[&str]) -> Option<Value> {
+/// Run cockpit and parse its JSON output.
+fn run_cockpit_json(dir: &std::path::Path, extra_args: &[&str]) -> anyhow::Result<Value> {
     let mut args = vec!["cockpit", "--base", "main", "--format", "json"];
     args.extend_from_slice(extra_args);
 
     let output = tokmd().current_dir(dir).args(&args).output().unwrap();
 
-    if !output.status.success() {
-        return None;
-    }
-    serde_json::from_slice(&output.stdout).ok()
+    assert!(output.status.success(), "tokmd failed: {output:?}");
+    Ok(serde_json::from_slice(&output.stdout)?)
 }
 
 // ═══════════════════════════════════════════════════════════════════════════
@@ -61,20 +29,17 @@ fn run_cockpit_json(dir: &std::path::Path, extra_args: &[&str]) -> Option<Value>
 // ═══════════════════════════════════════════════════════════════════════════
 
 #[test]
-fn cockpit_json_top_level_keys() {
+fn cockpit_json_top_level_keys() -> anyhow::Result<()> {
     if !common::git_available() {
-        return;
+        return Ok(());
     }
 
-    let dir = scaffold(
+    let dir = common::scaffold_git_repo(
         &[("src/lib.rs", "pub fn hello() {}\n")],
         &[("src/lib.rs", "pub fn hello() { println!(\"hi\"); }\n")],
-    );
+    )?;
 
-    let json = match run_cockpit_json(dir.path(), &[]) {
-        Some(j) => j,
-        None => return,
-    };
+    let json = run_cockpit_json(dir.path(), &[])?;
 
     assert!(json["schema_version"].is_number());
     assert_eq!(json["mode"], "cockpit");
@@ -84,6 +49,7 @@ fn cockpit_json_top_level_keys() {
     assert!(json["risk"].is_object());
     assert!(json["contracts"].is_object());
     assert!(json["evidence"].is_object());
+    Ok(())
 }
 
 // ═══════════════════════════════════════════════════════════════════════════
@@ -91,54 +57,50 @@ fn cockpit_json_top_level_keys() {
 // ═══════════════════════════════════════════════════════════════════════════
 
 #[test]
-fn cockpit_change_surface_counts_new_file() {
+fn cockpit_change_surface_counts_new_file() -> anyhow::Result<()> {
     if !common::git_available() {
-        return;
+        return Ok(());
     }
 
-    let dir = scaffold(
+    let dir = common::scaffold_git_repo(
         &[("src/lib.rs", "fn main() {}\n")],
         &[
             ("src/lib.rs", "fn main() {}\n"),
             ("src/extra.rs", "fn extra() {}\n"),
         ],
-    );
+    )?;
 
-    let json = match run_cockpit_json(dir.path(), &[]) {
-        Some(j) => j,
-        None => return,
-    };
+    let json = run_cockpit_json(dir.path(), &[])?;
 
     let cs = &json["change_surface"];
     assert!(cs["files_changed"].as_u64().unwrap_or(0) >= 1);
     assert!(cs["commits"].as_u64().unwrap_or(0) >= 1);
     assert!(cs["insertions"].is_number());
     assert!(cs["deletions"].is_number());
+    Ok(())
 }
 
 #[test]
-fn cockpit_change_surface_detects_modification() {
+fn cockpit_change_surface_detects_modification() -> anyhow::Result<()> {
     if !common::git_available() {
-        return;
+        return Ok(());
     }
 
-    let dir = scaffold(
+    let dir = common::scaffold_git_repo(
         &[("src/lib.rs", "fn old() {}\n")],
         &[(
             "src/lib.rs",
             "fn new_function() { println!(\"updated\"); }\n",
         )],
-    );
+    )?;
 
-    let json = match run_cockpit_json(dir.path(), &[]) {
-        Some(j) => j,
-        None => return,
-    };
+    let json = run_cockpit_json(dir.path(), &[])?;
 
     let cs = &json["change_surface"];
     let insertions = cs["insertions"].as_u64().unwrap_or(0);
     let deletions = cs["deletions"].as_u64().unwrap_or(0);
     assert!(insertions > 0 || deletions > 0, "should detect changes");
+    Ok(())
 }
 
 // ═══════════════════════════════════════════════════════════════════════════
@@ -146,15 +108,15 @@ fn cockpit_change_surface_detects_modification() {
 // ═══════════════════════════════════════════════════════════════════════════
 
 #[test]
-fn cockpit_markdown_format_has_sections() {
+fn cockpit_markdown_format_has_sections() -> anyhow::Result<()> {
     if !common::git_available() {
-        return;
+        return Ok(());
     }
 
-    let dir = scaffold(
+    let dir = common::scaffold_git_repo(
         &[("src/lib.rs", "fn main() {}\n")],
         &[("src/lib.rs", "fn main() { println!(\"hi\"); }\n")],
-    );
+    )?;
 
     let output = tokmd()
         .current_dir(dir.path())
@@ -162,9 +124,7 @@ fn cockpit_markdown_format_has_sections() {
         .output()
         .unwrap();
 
-    if !output.status.success() {
-        return;
-    }
+    assert!(output.status.success(), "tokmd failed: {output:?}");
 
     let stdout = String::from_utf8(output.stdout).unwrap();
     assert!(
@@ -176,18 +136,19 @@ fn cockpit_markdown_format_has_sections() {
         "missing change surface"
     );
     assert!(stdout.contains("### Composition"), "missing composition");
+    Ok(())
 }
 
 #[test]
-fn cockpit_sections_format_has_markers() {
+fn cockpit_sections_format_has_markers() -> anyhow::Result<()> {
     if !common::git_available() {
-        return;
+        return Ok(());
     }
 
-    let dir = scaffold(
+    let dir = common::scaffold_git_repo(
         &[("src/lib.rs", "fn main() {}\n")],
         &[("src/lib.rs", "fn main() { }\n")],
-    );
+    )?;
 
     let output = tokmd()
         .current_dir(dir.path())
@@ -195,14 +156,13 @@ fn cockpit_sections_format_has_markers() {
         .output()
         .unwrap();
 
-    if !output.status.success() {
-        return;
-    }
+    assert!(output.status.success(), "tokmd failed: {output:?}");
 
     let stdout = String::from_utf8(output.stdout).unwrap();
     assert!(stdout.contains("<!-- SECTION:COCKPIT -->"));
     assert!(stdout.contains("<!-- SECTION:REVIEW_PLAN -->"));
     assert!(stdout.contains("<!-- SECTION:RECEIPTS -->"));
+    Ok(())
 }
 
 // ═══════════════════════════════════════════════════════════════════════════
@@ -210,20 +170,17 @@ fn cockpit_sections_format_has_markers() {
 // ═══════════════════════════════════════════════════════════════════════════
 
 #[test]
-fn cockpit_evidence_has_overall_status() {
+fn cockpit_evidence_has_overall_status() -> anyhow::Result<()> {
     if !common::git_available() {
-        return;
+        return Ok(());
     }
 
-    let dir = scaffold(
+    let dir = common::scaffold_git_repo(
         &[("src/lib.rs", "fn main() {}\n")],
         &[("src/lib.rs", "fn main() { }\n")],
-    );
+    )?;
 
-    let json = match run_cockpit_json(dir.path(), &[]) {
-        Some(j) => j,
-        None => return,
-    };
+    let json = run_cockpit_json(dir.path(), &[])?;
 
     let evidence = &json["evidence"];
     assert!(evidence.is_object());
@@ -234,23 +191,21 @@ fn cockpit_evidence_has_overall_status() {
         valid.iter().any(|s| status.eq_ignore_ascii_case(s)),
         "unexpected overall_status: {status}"
     );
+    Ok(())
 }
 
 #[test]
-fn cockpit_evidence_mutation_gate_present() {
+fn cockpit_evidence_mutation_gate_present() -> anyhow::Result<()> {
     if !common::git_available() {
-        return;
+        return Ok(());
     }
 
-    let dir = scaffold(
+    let dir = common::scaffold_git_repo(
         &[("src/lib.rs", "fn main() {}\n")],
         &[("src/lib.rs", "fn main() { }\n")],
-    );
+    )?;
 
-    let json = match run_cockpit_json(dir.path(), &[]) {
-        Some(j) => j,
-        None => return,
-    };
+    let json = run_cockpit_json(dir.path(), &[])?;
 
     let evidence = &json["evidence"];
     // mutation gate should be present (it's required)
@@ -258,6 +213,7 @@ fn cockpit_evidence_mutation_gate_present() {
         evidence["mutation"].is_object() || evidence["mutation_gate"].is_object(),
         "mutation gate should exist in evidence"
     );
+    Ok(())
 }
 
 // ═══════════════════════════════════════════════════════════════════════════
@@ -265,34 +221,32 @@ fn cockpit_evidence_mutation_gate_present() {
 // ═══════════════════════════════════════════════════════════════════════════
 
 #[test]
-fn cockpit_explicit_head_flag() {
+fn cockpit_explicit_head_flag() -> anyhow::Result<()> {
     if !common::git_available() {
-        return;
+        return Ok(());
     }
 
-    let dir = scaffold(
+    let dir = common::scaffold_git_repo(
         &[("src/lib.rs", "fn main() {}\n")],
         &[("src/lib.rs", "fn main() { println!(\"head\"); }\n")],
-    );
+    )?;
 
-    let json = match run_cockpit_json(dir.path(), &["--head", "HEAD"]) {
-        Some(j) => j,
-        None => return,
-    };
+    let json = run_cockpit_json(dir.path(), &["--head", "HEAD"])?;
 
     assert!(json["schema_version"].is_number());
+    Ok(())
 }
 
 #[test]
-fn cockpit_env_var_base_ref() {
+fn cockpit_env_var_base_ref() -> anyhow::Result<()> {
     if !common::git_available() {
-        return;
+        return Ok(());
     }
 
-    let dir = scaffold(
+    let dir = common::scaffold_git_repo(
         &[("src/lib.rs", "fn main() {}\n")],
         &[("src/lib.rs", "fn main() { }\n")],
-    );
+    )?;
 
     let output = tokmd()
         .current_dir(dir.path())
@@ -301,12 +255,11 @@ fn cockpit_env_var_base_ref() {
         .output()
         .unwrap();
 
-    if !output.status.success() {
-        return;
-    }
+    assert!(output.status.success(), "tokmd failed: {output:?}");
 
     let json: Value = serde_json::from_slice(&output.stdout).unwrap();
     assert!(json["schema_version"].is_number());
+    Ok(())
 }
 
 // ═══════════════════════════════════════════════════════════════════════════
@@ -314,15 +267,15 @@ fn cockpit_env_var_base_ref() {
 // ═══════════════════════════════════════════════════════════════════════════
 
 #[test]
-fn cockpit_output_flag_writes_file() {
+fn cockpit_output_flag_writes_file() -> anyhow::Result<()> {
     if !common::git_available() {
-        return;
+        return Ok(());
     }
 
-    let dir = scaffold(
+    let dir = common::scaffold_git_repo(
         &[("src/lib.rs", "fn main() {}\n")],
         &[("src/lib.rs", "fn main() { }\n")],
-    );
+    )?;
 
     let out_path = dir.path().join("cockpit_w75.json");
 
@@ -333,14 +286,13 @@ fn cockpit_output_flag_writes_file() {
         .output()
         .unwrap();
 
-    if !result.status.success() {
-        return;
-    }
+    assert!(result.status.success(), "tokmd failed: {result:?}");
 
     assert!(out_path.exists(), "output file should be created");
     let content = std::fs::read_to_string(&out_path).unwrap();
     let json: Value = serde_json::from_str(&content).unwrap();
     assert!(json["schema_version"].is_number());
+    Ok(())
 }
 
 // ═══════════════════════════════════════════════════════════════════════════
@@ -348,42 +300,37 @@ fn cockpit_output_flag_writes_file() {
 // ═══════════════════════════════════════════════════════════════════════════
 
 #[test]
-fn cockpit_review_plan_is_array() {
+fn cockpit_review_plan_is_array() -> anyhow::Result<()> {
     if !common::git_available() {
-        return;
+        return Ok(());
     }
 
-    let dir = scaffold(
+    let dir = common::scaffold_git_repo(
         &[("src/lib.rs", "fn main() {}\n")],
         &[
             ("src/lib.rs", "fn main() { println!(\"changed\"); }\n"),
             ("src/new.rs", "fn new_fn() {}\n"),
         ],
-    );
+    )?;
 
-    let json = match run_cockpit_json(dir.path(), &[]) {
-        Some(j) => j,
-        None => return,
-    };
+    let json = run_cockpit_json(dir.path(), &[])?;
 
     assert!(json["review_plan"].is_array());
+    Ok(())
 }
 
 #[test]
-fn cockpit_risk_level_is_valid_string() {
+fn cockpit_risk_level_is_valid_string() -> anyhow::Result<()> {
     if !common::git_available() {
-        return;
+        return Ok(());
     }
 
-    let dir = scaffold(
+    let dir = common::scaffold_git_repo(
         &[("src/lib.rs", "fn main() {}\n")],
         &[("src/lib.rs", "fn main() { }\n")],
-    );
+    )?;
 
-    let json = match run_cockpit_json(dir.path(), &[]) {
-        Some(j) => j,
-        None => return,
-    };
+    let json = run_cockpit_json(dir.path(), &[])?;
 
     let risk = &json["risk"];
     assert!(risk["level"].is_string());
@@ -393,6 +340,7 @@ fn cockpit_risk_level_is_valid_string() {
         valid.iter().any(|s| level.eq_ignore_ascii_case(s)),
         "unexpected risk level: {level}"
     );
+    Ok(())
 }
 
 // ═══════════════════════════════════════════════════════════════════════════
@@ -400,20 +348,17 @@ fn cockpit_risk_level_is_valid_string() {
 // ═══════════════════════════════════════════════════════════════════════════
 
 #[test]
-fn cockpit_code_health_grade_valid() {
+fn cockpit_code_health_grade_valid() -> anyhow::Result<()> {
     if !common::git_available() {
-        return;
+        return Ok(());
     }
 
-    let dir = scaffold(
+    let dir = common::scaffold_git_repo(
         &[("src/lib.rs", "fn main() {}\n")],
         &[("src/lib.rs", "fn main() { }\n")],
-    );
+    )?;
 
-    let json = match run_cockpit_json(dir.path(), &[]) {
-        Some(j) => j,
-        None => return,
-    };
+    let json = run_cockpit_json(dir.path(), &[])?;
 
     let grade = json["code_health"]["grade"].as_str().unwrap_or("");
     let valid_grades = ["A", "B", "C", "D", "F"];
@@ -421,23 +366,22 @@ fn cockpit_code_health_grade_valid() {
         valid_grades.iter().any(|g| grade.starts_with(g)),
         "unexpected grade: {grade}"
     );
+    Ok(())
 }
 
 #[test]
-fn cockpit_composition_has_code_pct() {
+fn cockpit_composition_has_code_pct() -> anyhow::Result<()> {
     if !common::git_available() {
-        return;
+        return Ok(());
     }
 
-    let dir = scaffold(
+    let dir = common::scaffold_git_repo(
         &[("src/lib.rs", "fn main() {}\n")],
         &[("src/lib.rs", "fn main() { }\n")],
-    );
+    )?;
 
-    let json = match run_cockpit_json(dir.path(), &[]) {
-        Some(j) => j,
-        None => return,
-    };
+    let json = run_cockpit_json(dir.path(), &[])?;
 
     assert!(json["composition"]["code_pct"].is_number());
+    Ok(())
 }
