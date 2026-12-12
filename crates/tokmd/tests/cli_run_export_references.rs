@@ -6,7 +6,7 @@ use std::path::Path;
 use std::process::Output;
 use std::time::Duration;
 
-use anyhow::Result;
+use anyhow::{Context, Result};
 use assert_cmd::Command;
 use serde_json::{Value, json};
 use tempfile::{TempDir, tempdir};
@@ -68,13 +68,16 @@ fn assert_receipt(output: Output, payload: &Path) -> Result<Value> {
     let analysis: Value = serde_json::from_slice(&output.stdout)?;
     assert_eq!(analysis["derived"]["totals"]["files"], 1);
     assert_eq!(analysis["derived"]["totals"]["code"], 1);
-    let source = &analysis["source"];
+    let source = analysis.get("source").context("analysis source")?;
     assert_eq!(source["export_path"], payload.to_string_lossy().as_ref());
     assert_eq!(source["export_schema_version"], 2);
     assert_eq!(source["module_roots"], json!(["crates", "packages"]));
     assert_eq!(source["module_depth"], 2);
     assert_eq!(source["children"], "separate");
-    Ok(source["export_generated_at_ms"].clone())
+    source
+        .get("export_generated_at_ms")
+        .cloned()
+        .context("export timestamp")
 }
 
 #[test]

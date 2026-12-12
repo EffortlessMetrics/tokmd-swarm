@@ -50,11 +50,12 @@ fn assert_delta(from: &Path, to: &Path) -> Result<()> {
     assert_eq!(diff["from_source"], from.to_string_lossy().as_ref());
     assert_eq!(diff["to_source"], to.to_string_lossy().as_ref());
     assert_eq!(diff["totals"]["delta_code"], 15);
-    let rust = diff["diff_rows"]
-        .as_array()
+    let rust = diff
+        .get("diff_rows")
+        .and_then(Value::as_array)
         .context("diff rows")?
         .iter()
-        .find(|row| row["lang"] == "Rust")
+        .find(|row| row.get("lang").and_then(Value::as_str) == Some("Rust"))
         .context("Rust diff")?;
     assert_eq!(rust["old_code"], 10);
     assert_eq!(rust["new_code"], 25);
@@ -203,16 +204,19 @@ fn assert_formats(from: &Path, to: &Path, old: i64, delta: i64) -> Result<()> {
 #[test]
 fn both_explicit_receipts_win_in_json_and_both_markdown_modes() -> Result<()> {
     let root = tempdir()?;
-    let mut files = Vec::new();
     for (name, code) in [("old", 10), ("new", 25)] {
         let dir = root.path().join(name);
         fs::create_dir(&dir)?;
         fs::write(dir.join("lang.json"), receipt(900))?;
         let selected = dir.join("receipt.json");
         fs::write(&selected, receipt(code))?;
-        files.push(selected);
     }
-    assert_formats(&files[0], &files[1], 10, 15)
+    assert_formats(
+        &root.path().join("old/receipt.json"),
+        &root.path().join("new/receipt.json"),
+        10,
+        15,
+    )
 }
 
 #[test]
@@ -249,9 +253,10 @@ fn bad_selected_input_cannot_borrow_a_valid_sibling() -> Result<()> {
     fs::write(root.path().join("lang.json"), receipt(900))?;
     fs::write(&to, receipt(25))?;
     let mut ambiguous: Value = serde_json::from_str(&receipt(10))?;
-    ambiguous["lang_file"] = json!("lang.json");
-    ambiguous["export_file"] = json!("export.jsonl");
-    ambiguous["module_file"] = json!("module.json");
+    let fields = ambiguous.as_object_mut().context("language receipt")?;
+    fields.insert("lang_file".into(), json!("lang.json"));
+    fields.insert("export_file".into(), json!("export.jsonl"));
+    fields.insert("module_file".into(), json!("module.json"));
     for input in [
         "{".to_owned(),
         r#"{"lang_file":"lang.json"}"#.to_owned(),
