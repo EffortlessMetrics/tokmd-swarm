@@ -1,19 +1,29 @@
 //! Cyclomatic decision-point scoring helpers.
 
+use super::super::rust::RustControlFlow;
 use super::super::shared::{count_keyword, is_comment_line};
 
 /// Calculate cyclomatic complexity for function lines.
-pub(super) fn calculate_cyclomatic_complexity(lines: &[&str], lang: &str) -> usize {
+pub(in crate::content::complexity) fn calculate_cyclomatic_complexity(
+    lines: &[&str],
+    lang: &str,
+) -> usize {
     let mut complexity = 1; // Base complexity
 
-    for line in lines {
+    let mut rust = RustControlFlow::default();
+    let mut lines = lines.iter();
+    while let Some(line) = lines.next() {
         let trimmed = line.trim();
 
         if is_comment_line(trimmed, lang) {
             continue;
         }
 
-        complexity += count_decision_points(trimmed, lang);
+        complexity += if matches!(lang, "rust" | "rs") {
+            rust.decisions(trimmed, lines.as_slice()) + trimmed.matches("=>").count()
+        } else {
+            count_decision_points(trimmed, lang)
+        };
     }
 
     complexity
@@ -24,19 +34,6 @@ fn count_decision_points(line: &str, lang: &str) -> usize {
     let mut count = 0;
 
     match lang {
-        "rust" | "rs" => {
-            let else_if_count = count_keyword(line, "else if ");
-            count += else_if_count;
-            count += count_standalone_if(line, else_if_count);
-            count += count_keyword(line, "match ");
-            count += count_keyword(line, "for ");
-            count += count_keyword(line, "while ");
-            count += count_keyword(line, "loop ");
-            count += line.matches("&&").count();
-            count += line.matches("||").count();
-            count += count_rust_try_op(line);
-            count += line.matches("=>").count();
-        }
         "python" | "py" => {
             count += count_keyword(line, "if ");
             count += count_keyword(line, "elif ");
@@ -93,53 +90,13 @@ fn count_standalone_if_js(line: &str, else_if_count: usize) -> usize {
     total_if.saturating_sub(else_if_count)
 }
 
-/// Count Rust try operator `?` at expression end.
-fn count_rust_try_op(line: &str) -> usize {
-    let mut count = 0;
-    let chars: Vec<char> = line.chars().collect();
-
-    for (i, &ch) in chars.iter().enumerate() {
-        if ch == '?' {
-            let prev = if i > 0 { chars.get(i - 1) } else { None };
-            let next = chars.get(i + 1);
-
-            if prev == Some(&':') || prev == Some(&'#') {
-                continue;
-            }
-
-            let is_try = next.is_none()
-                || matches!(
-                    next,
-                    Some(';') | Some(')') | Some('}') | Some(',') | Some(' ')
-                );
-            let is_optional_chain = next == Some(&'.');
-
-            if is_try && !is_optional_chain {
-                count += 1;
-            }
-        }
-    }
-
-    count
-}
-
-/// Count ternary operators in JS/TS.
+/// A question mark has a later colon exactly when it precedes the last one.
 fn count_ternary_op(line: &str) -> usize {
-    let mut count = 0;
-    let chars: Vec<char> = line.chars().collect();
-
-    for (i, &ch) in chars.iter().enumerate() {
-        if ch == '?' {
-            let next = chars.get(i + 1);
-            let is_optional_chain = next == Some(&'.');
-            let at_end = next.is_none() || matches!(next, Some(';') | Some(')'));
-            let has_colon = chars[i..].contains(&':');
-
-            if !is_optional_chain && !at_end && has_colon {
-                count += 1;
-            }
-        }
-    }
-
-    count
+    let Some(last_colon) = line.rfind(':') else {
+        return 0;
+    };
+    line.match_indices('?')
+        .take_while(|&(i, _)| i < last_colon)
+        .filter(|&(i, _)| !matches!(line.as_bytes().get(i + 1), Some(b'.' | b';' | b')')))
+        .count()
 }

@@ -283,23 +283,26 @@ fn handle_with_selection(
     progress.finish_and_clear();
 
     // Print summary
-    eprintln!("Wrote handoff bundle to {}", args.out_dir.display());
-    eprintln!("  - manifest.json ({} bytes)", manifest_bytes);
-    eprintln!("  - map.jsonl ({} bytes)", payloads.map_bytes);
-    eprintln!(
+    crate::diagnostic(format_args!(
+        "Wrote handoff bundle to {}",
+        args.out_dir.display()
+    ));
+    crate::diagnostic(format_args!("  - manifest.json ({} bytes)", manifest_bytes));
+    crate::diagnostic(format_args!("  - map.jsonl ({} bytes)", payloads.map_bytes));
+    crate::diagnostic(format_args!(
         "  - intelligence.json ({} bytes)",
         payloads.intelligence_bytes
-    );
-    eprintln!("  - code.txt ({} bytes)", payloads.code_bytes);
-    eprintln!(
+    ));
+    crate::diagnostic(format_args!("  - code.txt ({} bytes)", payloads.code_bytes));
+    crate::diagnostic(format_args!(
         "  - Token usage: {}/{} ({:.1}%)",
         used_tokens, budget, utilization
-    );
-    eprintln!(
+    ));
+    crate::diagnostic(format_args!(
         "  - Files: {}/{} bundled",
         selected.len(),
         manifest.total_files
-    );
+    ));
 
     Ok(())
 }

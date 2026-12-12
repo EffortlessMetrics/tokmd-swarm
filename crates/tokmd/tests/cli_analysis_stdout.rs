@@ -1,5 +1,8 @@
 #![cfg(feature = "analysis")]
 
+#[path = "support/cli_output.rs"]
+mod cli_output;
+
 use std::io::{self, Read};
 use std::process::{Command, Output, Stdio};
 use std::time::{Duration, Instant};
@@ -28,28 +31,13 @@ fn fixture() -> io::Result<TempDir> {
 }
 
 fn command(root: &TempDir, format: &str) -> Command {
-    let mut command = Command::new(env!("CARGO_BIN_EXE_tokmd"));
+    let mut command = cli_output::command(
+        root.path(),
+        &[
+            "analyze", "source", "--preset", "receipt", "--no-git", "--format", format,
+        ],
+    );
     command
-        .current_dir(root.path())
-        .env("TOKMD_CONFIG", root.path().join("tokmd.toml"))
-        .env("XDG_CONFIG_HOME", root.path())
-        .env("APPDATA", root.path())
-        .env("NO_COLOR", "1")
-        .env_remove("TOKMD_PROFILE")
-        .env_remove("TOKMD_PROGRESS_EVENTS")
-        .env_remove("RUST_BACKTRACE")
-        .env_remove("CLICOLOR_FORCE")
-        .env_remove("FORCE_COLOR")
-        .args([
-            "--no-progress",
-            "analyze",
-            "source",
-            "--preset",
-            "receipt",
-            "--no-git",
-            "--format",
-            format,
-        ])
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());

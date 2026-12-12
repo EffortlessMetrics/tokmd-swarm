@@ -293,17 +293,13 @@ fn workspace_root() -> Result<PathBuf> {
 }
 
 #[cfg(test)]
-#[path = "../../tests/support/git.rs"]
-mod fixture_git;
-
-#[cfg(test)]
 mod tests {
     use super::*;
     use std::process::Command;
 
     fn isolated_git() -> Command {
         let mut git = Command::new("git");
-        fixture_git::scrub_git_repository_env(&mut git);
+        crate::tasks::fixture_git::scrub_git_repository_env(&mut git);
         git
     }
 
