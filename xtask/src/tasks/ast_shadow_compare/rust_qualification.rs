@@ -68,7 +68,8 @@ impl ExpectedFunction {
     }
 
     fn line_key(self) -> (&'static str, usize, usize) {
-        (self.name(), self.span[0], self.span[2])
+        let [start, _, end, _] = self.span;
+        (self.name(), start, end)
     }
 }
 
@@ -162,7 +163,8 @@ fn rust_function_oracle_anchors_ranges_and_detects_mutations() -> Result<()> {
     assert!(error.to_string().contains("source digest mismatch"));
 
     let mut wrong_name = FUNCTIONS;
-    wrong_name[5].identity = "outer::other";
+    let [.., nested, _] = &mut wrong_name;
+    nested.identity = "outer::other";
     let error = check_functions(&source, &wrong_name, false).expect_err("wrong name must fail");
     assert!(
         error
@@ -171,7 +173,9 @@ fn rust_function_oracle_anchors_ranges_and_detects_mutations() -> Result<()> {
     );
 
     let mut wrong_range = FUNCTIONS;
-    wrong_range[6].bytes[0] -= 1;
+    let [.., last] = &mut wrong_range;
+    let [start, _] = &mut last.bytes;
+    *start -= 1;
     let error =
         check_functions(&source, &wrong_range, false).expect_err("wrong byte range must fail");
     assert!(
@@ -181,7 +185,9 @@ fn rust_function_oracle_anchors_ranges_and_detects_mutations() -> Result<()> {
     );
 
     let mut wrong_column = FUNCTIONS;
-    wrong_column[6].span[3] -= 1;
+    let [.., last] = &mut wrong_column;
+    let [.., end_column] = &mut last.span;
+    *end_column -= 1;
     let error =
         check_functions(&source, &wrong_column, false).expect_err("wrong UTF-8 column must fail");
     assert!(
@@ -194,14 +200,38 @@ fn rust_function_oracle_anchors_ranges_and_detects_mutations() -> Result<()> {
 
 type LineKey<'a> = (&'a str, usize, usize);
 
-fn function_keys(entries: &Value) -> Result<Vec<LineKey<'_>>> {
+#[derive(serde::Deserialize)]
+struct Receipt {
+    files: [Value; 2],
+}
+
+fn function_keys(file: &Value) -> Result<Vec<LineKey<'_>>> {
+    let entries = file
+        .get("landmarks")
+        .and_then(Value::as_array)
+        .context("expected landmark array")?;
     let mut keys = Vec::new();
-    for entry in entries.as_array().context("expected landmark array")? {
-        if entry["kind"] == "function" {
+    for entry in entries {
+        if entry
+            .get("kind")
+            .and_then(Value::as_str)
+            .context("missing kind")?
+            == "function"
+        {
+            let line = |key| -> Result<usize> {
+                let n = entry
+                    .get(key)
+                    .and_then(Value::as_u64)
+                    .with_context(|| format!("missing or invalid {key}"))?;
+                Ok(usize::try_from(n)?)
+            };
             keys.push((
-                entry["name"].as_str().context("missing function name")?,
-                serde_json::from_value(entry["start_line"].clone())?,
-                serde_json::from_value(entry["end_line"].clone())?,
+                entry
+                    .get("name")
+                    .and_then(Value::as_str)
+                    .context("missing function name")?,
+                line("start_line")?,
+                line("end_line")?,
             ));
         }
     }
@@ -235,7 +265,7 @@ fn rust_function_receipts_report_curated_heuristic_errors() -> Result<()> {
             &root,
         )?;
     }
-    let read = |file: &str| -> Result<Value> {
+    let read = |file: &str| -> Result<Receipt> {
         let first = fs::read(output.path().join("0").join(file))?;
         let second = fs::read(output.path().join("1").join(file))?;
         assert_eq!(
@@ -244,29 +274,29 @@ fn rust_function_receipts_report_curated_heuristic_errors() -> Result<()> {
         );
         Ok(serde_json::from_slice(&first)?)
     };
-    let heuristic = read("heuristic.json")?;
-    let ast = read("ast.json")?;
-    let diff = read("diff.json")?;
-    let clean_heuristic = &heuristic["files"][1];
-    let clean_ast = &ast["files"][1];
-    let clean_diff = &diff["files"][1];
-    for file in [clean_heuristic, clean_ast, clean_diff] {
-        assert_eq!(file["path"], CLEAN);
-        assert_eq!(file["language"], "rust");
+    let [_, clean_heuristic] = read("heuristic.json")?.files;
+    let [degraded_ast, clean_ast] = read("ast.json")?.files;
+    let [degraded, clean_diff] = read("diff.json")?.files;
+    for file in [&clean_heuristic, &clean_ast, &clean_diff] {
+        assert_eq!(file.get("path").and_then(Value::as_str), Some(CLEAN));
+        assert_eq!(file.get("language").and_then(Value::as_str), Some("rust"));
     }
-    assert_eq!(clean_diff["status"], "compared");
+    assert_eq!(
+        clean_diff.get("status").and_then(Value::as_str),
+        Some("compared")
+    );
 
     // The v1 diff collapses these two occurrences into a single line key.
     // Exclude that key when comparing either backend against the oracle.
     let ambiguous = ("repeat", 1, 1);
-    let ast_keys = function_keys(&clean_ast["landmarks"])?;
+    let ast_keys = function_keys(&clean_ast)?;
     assert_eq!(ast_keys.iter().filter(|key| **key == ambiguous).count(), 2);
     let truth: BTreeSet<_> = FUNCTIONS
         .iter()
         .map(|fact| fact.line_key())
         .filter(|key| *key != ambiguous)
         .collect();
-    let heuristic_keys = function_keys(&clean_heuristic["landmarks"])?;
+    let heuristic_keys = function_keys(&clean_heuristic)?;
     let comparable_heuristic: BTreeSet<_> = heuristic_keys
         .into_iter()
         .filter(|key| *key != ambiguous)
@@ -292,13 +322,14 @@ fn rust_function_receipts_report_curated_heuristic_errors() -> Result<()> {
         [("éclair", 16, 16)]
     );
 
-    let degraded = &diff["files"][0];
-    assert_eq!(degraded["path"], DEGRADED);
-    assert_eq!(degraded["status"], "parse_degraded");
+    for file in [&degraded, &degraded_ast] {
+        assert_eq!(file.get("path").and_then(Value::as_str), Some(DEGRADED));
+    }
     assert_eq!(
-        function_keys(&ast["files"][0]["landmarks"])?,
-        [("ok", 1, 1)]
+        degraded.get("status").and_then(Value::as_str),
+        Some("parse_degraded")
     );
+    assert_eq!(function_keys(&degraded_ast)?, [("ok", 1, 1)]);
     let source = fs::read_to_string(root.join(DEGRADED))?;
     check_fixture_bytes(DEGRADED, &source, DEGRADED_BLAKE3)?;
     let receipt = parse_syntax_receipt(DEGRADED, &source, SyntaxParseOptions::default());
@@ -320,12 +351,15 @@ fn rust_function_receipts_report_curated_heuristic_errors() -> Result<()> {
 #[test]
 fn rust_function_oracle_pins_parser_versions() -> Result<()> {
     let lock: toml::Value = toml::from_str(include_str!("../../../../Cargo.lock"))?;
-    let packages = lock["package"].as_array().context("no lockfile packages")?;
+    let packages = lock
+        .get("package")
+        .and_then(toml::Value::as_array)
+        .context("no lockfile packages")?;
     for (name, expected) in [("tree-sitter", "0.26.11"), ("tree-sitter-rust", "0.24.2")] {
         let versions: Vec<_> = packages
             .iter()
-            .filter(|package| package["name"].as_str() == Some(name))
-            .map(|package| package["version"].as_str())
+            .filter(|package| package.get("name").and_then(toml::Value::as_str) == Some(name))
+            .map(|package| package.get("version").and_then(toml::Value::as_str))
             .collect();
         assert_eq!(
             versions,
