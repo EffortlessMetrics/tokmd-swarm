@@ -150,3 +150,46 @@ fn empty_closure_arguments_are_not_logical_branches() {
     );
     check("fn four(x: bool) -> bool { x\n || !x }", 1, 2, 2, 2);
 }
+
+#[test]
+fn a_masked_literal_after_a_comparison_is_an_operand() {
+    for condition in [
+        r#"x == "ok" || y"#,
+        r#"x != r"no" || y"#,
+        "x == \"ok\"\n || y",
+        "x <= 'a' || y",
+        "x >= 'b' || y",
+    ] {
+        let source = format!("fn f() {{ if {condition} {{}} }}");
+        check(&source, 1, 3, 3, source.lines().count());
+    }
+}
+
+#[cfg(feature = "content")]
+#[test]
+fn logical_or_and_empty_closures_agree_across_rust_scores() {
+    use crate::content::complexity::{
+        estimate_cognitive_complexity as cognitive, estimate_cyclomatic_complexity as cyclomatic,
+    };
+    for (source, branches) in [
+        (r#"fn f() { x == "ok" || y }"#, 1),
+        ("fn f() { x == \"ok\"\n || y }", 1),
+        ("fn f() { x.unwrap_or_else(|| true) }", 0),
+        ("fn f() { x.unwrap_or_else(\n || true) }", 0),
+        ("fn f() { x.unwrap_or_else(move || x || y) }", 1),
+        ("fn f() { r#move || y }", 1),
+        ("fn f() { remove || y }", 1),
+    ] {
+        assert_eq!(
+            analyze(source).max_complexity as usize,
+            1 + branches,
+            "{source}"
+        );
+        assert_eq!(
+            cyclomatic(source, "rust").total_cc,
+            1 + branches,
+            "{source}"
+        );
+        assert_eq!(cognitive(source, "rust").total, branches, "{source}");
+    }
+}
