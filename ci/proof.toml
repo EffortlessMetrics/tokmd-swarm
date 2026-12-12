@@ -198,6 +198,7 @@ paths = [
   "scripts/publish-release-crates.sh",
   "xtask/src/tasks/workspace.rs",
   "xtask/tests/affected_w91.rs",
+  "xtask/tests/support/git.rs",
   "xtask/tests/cli_recovery_routing_w905.rs",
   "xtask/tests/ci_actuals_w96.rs",
   "xtask/tests/coverage_receipt_w95.rs",
@@ -229,12 +230,12 @@ proof = [
   "cargo test -p xtask --test xtask_contract_w65 --verbose",
   "cargo test -p xtask proof_policy --verbose",
   "cargo test -p xtask affected --verbose",
+  "cargo test --locked -p xtask --test affected_w91 --test ci_actuals_w96 --test cli_recovery_routing_w905 --test proof_plan_w92 --test proof_policy_w90 --verbose",
   "cargo test --locked -p xtask ci_plan --verbose",
   "cargo test -p xtask ci_actuals --verbose",
   "cargo test -p xtask ci_route --verbose",
   "cargo test -p xtask ci_runner_health --verbose",
-  "cargo test -p xtask --test docs_schema_w72 --verbose",
-  "cargo test -p xtask --test docs_w43 --verbose",
+  "cargo test --locked -p xtask --test docs_schema_w72 --test docs_w43 --verbose",
   "cargo test -p xtask fixture_blob --verbose",
   "cargo test -p xtask jules_index --verbose",
   "cargo test -p xtask mutation_scope --verbose",
@@ -338,6 +339,7 @@ proof = [
   "cargo test -p tokmd-core module_workflow --verbose",
   "cargo test -p tokmd-core export_workflow --verbose",
   "cargo test -p tokmd-core diff_workflow --verbose",
+  "cargo test --locked -p tokmd-core --test diff_run_artifacts --verbose",
   "cargo test -p tokmd-core --all-features analyze_workflow --verbose",
   "cargo test -p tokmd-core ffi",
   "cargo test -p tokmd-core --test ffi_parity_w53",
@@ -940,8 +942,10 @@ proof = [
   "cargo test -p tokmd-model normalize --verbose",
   "cargo test --locked -p tokmd-scan --lib exclude:: --verbose",
   "cargo test --locked -p tokmd-model --test module_conservation --verbose",
+  "cargo test --locked -p tokmd-model --test from_rows_api_w78 --verbose",
   "cargo test -p tokmd-scan ignore --verbose",
   "cargo test -p tokmd-scan normalize --verbose",
+  "cargo test --locked -p tokmd-scan --test walk_w74 --verbose",
 ]
 mutation = true
 coverage = true
@@ -1159,6 +1163,8 @@ paths = [
   "crates/tokmd/tests/show_config.rs",
   "crates/tokmd/tests/error_handling.rs",
   "crates/tokmd/tests/error_handling_w70.rs",
+  "crates/tokmd/tests/determinism_regression.rs",
+  "crates/tokmd/tests/json_parse_recovery_w904.rs",
   "crates/tokmd/tests/file_path_recovery_w904.rs",
   "crates/tokmd/tests/run_diff.rs",
   "crates/tokmd/tests/diff_source_identity.rs",
@@ -1175,9 +1181,11 @@ proof = [
   "cargo test -p tokmd --test config_resolution --verbose",
   "cargo test -p tokmd --test show_config --verbose",
   "cargo test --locked -p tokmd --test diff_source_identity --verbose",
+  "cargo test --locked -p tokmd --test cli_check_ignore_git_negation --test cli_error_help_w73 --test cli_explicit_input_recovery --test run_diff --verbose",
   "cargo test -p tokmd --test packet_generate_integration --verbose",
   "cargo test -p tokmd --test render_packets_integration --verbose",
   "cargo test -p tokmd --test ub_review_packet_consumer --verbose",
+  "cargo test --locked -p tokmd --features analysis --test determinism_regression --test json_parse_recovery_w904 --verbose",
   "cargo test -p tokmd --test file_path_recovery_w904 --features analysis --locked --verbose",
   "cargo test -p tokmd --test cli_jsonl_recovery --features analysis --locked --verbose",
   "cargo test -p tokmd --test cli_run_receipt --test cli_run_export_references --features analysis --locked --verbose",
@@ -1209,12 +1217,8 @@ packages = ["tokmd-types", "tokmd"]
 proof = [
   "cargo test -p tokmd-types context --verbose",
   "cargo test -p tokmd-types handoff --verbose",
-  "cargo test -p tokmd context_pack --verbose",
-  "cargo test --locked -p tokmd --test context_budget_guidance --verbose",
-  "cargo test -p tokmd --test context_e2e --verbose",
-  "cargo test --locked -p tokmd --test context_source_paths --verbose",
-  "cargo test -p tokmd --test context_handoff_deep --verbose",
-  "cargo test -p tokmd --test handoff_integration --verbose",
+  "cargo test --locked -p tokmd --lib context_pack --verbose",
+  "cargo test --locked -p tokmd --test context* --test deep_context_handoff_w51 --test handoff_* --verbose",
 ]
 mutation = true
 coverage = true
@@ -1672,6 +1676,21 @@ proof = [
   "cargo xtask proof-policy --check",
 ]
 reason = "Swarm image qualification and explicit publication are separate distribution surfaces; verify the invoked boundary controller, lane catalog and image contract."
+mutation = false
+coverage = false
+
+[[scope]]
+name = "version_tools"
+kind = "rust"
+paths = [
+  "xtask/src/tasks/bump.rs",
+  "xtask/src/tasks/version_consistency.rs",
+  "xtask/src/tasks/workspace.rs",
+]
+packages = ["xtask"]
+proof = [
+  "cargo test --locked -p xtask --bin xtask --verbose -- tasks::workspace tasks::version_consistency",
+]
 mutation = false
 coverage = false
 
