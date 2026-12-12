@@ -410,7 +410,10 @@ fn publish_rate_limit_timeout_cli_arg_exists() {
 fn dry_run_reports_validation_without_claiming_an_upload() -> std::io::Result<()> {
     for mode in ["--dry-run", "--verify"] {
         let output = run_xtask(&["publish", mode, "--skip-checks", "--crates", "tokmd-types"])?;
-        assert!(output.contains("[DRY RUN] Validated tokmd-types"), "{output}");
+        assert!(
+            output.contains("[DRY RUN] Validated tokmd-types"),
+            "{output}"
+        );
         assert!(output.contains("Validated: 1"), "{output}");
         assert!(!output.contains("Publishing "), "{output}");
         assert!(!output.contains("Published "), "{output}");

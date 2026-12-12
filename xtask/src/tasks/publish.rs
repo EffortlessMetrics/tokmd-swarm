@@ -466,7 +466,11 @@ pub fn run(args: PublishArgs) -> Result<()> {
 
     // Print summary
     println!("\n--- Summary ---");
-    println!("Succeeded: {}", succeeded.len());
+    if args.dry_run {
+        println!("[DRY RUN] Validated: {} (no uploads)", succeeded.len());
+    } else {
+        println!("Succeeded: {}", succeeded.len());
+    }
     if !failed.is_empty() {
         println!("Failed: {} ({:?})", failed.len(), failed);
     }
@@ -480,6 +484,9 @@ pub fn run(args: PublishArgs) -> Result<()> {
         if let (Some(path), Some(receipt)) = (args.receipt.as_deref(), receipt.as_mut()) {
             receipt.state = PublishRunState::Incomplete;
             write_publish_receipt(path, receipt)?;
+        }
+        if args.dry_run {
+            bail!("{} crate(s) failed package validation", failed.len());
         }
         bail!("{} crate(s) failed to publish", failed.len());
     }
@@ -2187,9 +2194,13 @@ fn reconstruct_publish_command(args: &PublishArgs) -> String {
 /// Print pre-publish summary before execution.
 fn print_pre_publish_summary(plan: &PublishPlan, args: &PublishArgs, start_idx: usize) {
     let crates_to_publish = plan.publish_order.get(start_idx..).unwrap_or_default();
-    let mode = if args.dry_run { "[DRY RUN] " } else { "" };
+    let action = if args.dry_run {
+        "[DRY RUN] Validating"
+    } else {
+        "Publishing"
+    };
 
-    println!("\n{}Publishing {} crate(s):", mode, crates_to_publish.len());
+    println!("\n{action} {} crate(s):", crates_to_publish.len());
     for name in crates_to_publish {
         println!("  - {}", name);
     }
@@ -2315,7 +2326,11 @@ fn execute_publish_with_backend<B: PublishBackend>(
 
     for (idx, crate_name) in crates.iter().enumerate() {
         let position = format!("[{}/{}]", idx + 1, crates.len());
-        println!("{} Publishing {}...", position, crate_name);
+        if args.dry_run {
+            println!("{position} [DRY RUN] Validating {crate_name}...");
+        } else {
+            println!("{position} Publishing {crate_name}...");
+        }
 
         let blocked_by: Vec<_> = predecessors
             .get(crate_name)
@@ -2450,7 +2465,11 @@ fn execute_publish_with_backend<B: PublishBackend>(
                     }
                     continue;
                 }
-                println!("  ✓ Published {}", crate_name);
+                if args.dry_run {
+                    println!("  ✓ [DRY RUN] Validated {crate_name}");
+                } else {
+                    println!("  ✓ Published {crate_name}");
+                }
                 succeeded.push(crate_name.clone());
                 if let (Some(path), Some(receipt)) = (receipt_path, receipt.as_deref_mut()) {
                     if let Some(lookup) = visibility.as_ref() {
@@ -2541,7 +2560,11 @@ fn execute_publish_with_backend<B: PublishBackend>(
                 }
             }
             PublishResult::Failed(e) => {
-                println!("  ✗ Failed to publish {}: {}", crate_name, e);
+                if args.dry_run {
+                    println!("  ✗ [DRY RUN] Failed to validate {crate_name}: {e}");
+                } else {
+                    println!("  ✗ Failed to publish {crate_name}: {e}");
+                }
                 failed.push(crate_name.clone());
                 unavailable.insert(crate_name.clone());
                 if let (Some(path), Some(receipt)) = (receipt_path, receipt.as_deref_mut()) {
@@ -2556,6 +2579,9 @@ fn execute_publish_with_backend<B: PublishBackend>(
                 }
 
                 if !args.continue_on_error {
+                    if args.dry_run {
+                        bail!("Dry-run validation of {crate_name} failed");
+                    }
                     bail!(
                         "Publishing {crate_name} failed. {}",
                         resume_instruction(receipt_path, args)
@@ -2993,7 +3019,6 @@ fn publish_crate_with_retry(
     // because lockstep workspace releases reference versions that may not yet
     // exist on crates.io during preparation.
     if args.dry_run {
-        println!("  [DRY RUN] Validating {}...", crate_name);
         let output = unprivileged_command("cargo")
             .args(["package", "-p", crate_name, "--list", "--locked"])
             .output()
