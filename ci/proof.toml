@@ -1848,6 +1848,7 @@ name = "release_preflight"
 kind = "rust"
 paths = [
   ".github/workflows/release-preflight.yml",
+  "scripts/release_preflight_test.py",
   "xtask/src/cli.rs",
   "xtask/src/main.rs",
   "xtask/src/tasks/mod.rs",
@@ -1856,10 +1857,11 @@ paths = [
 ]
 packages = ["xtask"]
 proof = [
-  "cargo test -p xtask release_preflight --verbose",
+  "cargo test --locked -p xtask release_preflight --verbose",
+  "python3 -m unittest scripts/release_preflight_test.py",
   "cargo xtask proof-policy --check",
 ]
-reason = "The exact-source release-preflight workflow and its Rust-owned receipt aggregator form one governed release-proof surface; affected planning must route both files to the same focused proof."
+reason = "Changes to release preflight must exercise the workflow shell and the Rust receipt aggregator together."
 mutation = false
 coverage = false
 
