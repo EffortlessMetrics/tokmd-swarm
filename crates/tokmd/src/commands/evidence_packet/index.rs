@@ -47,7 +47,14 @@ pub(super) fn publish(args: &EvidencePacketArgs) -> Result<EvidencePacketManifes
     ] {
         let path = &artifact.source;
         ensure_outside_stage(path)?;
-        check_disjoint(&target, path)?;
+        let key = protect_input(&target, path)?;
+        ensure!(
+            !target.starts_with(key),
+            DestinationError(format!(
+                "Manifest directory would replace artifact {}",
+                path.display()
+            ))
+        );
         let physical = destination_path(path)?;
         ensure_outside_stage(&physical)?;
         for folder in [
@@ -60,7 +67,7 @@ pub(super) fn publish(args: &EvidencePacketArgs) -> Result<EvidencePacketManifes
         }
     }
     for source in &args.paths {
-        check_disjoint(&target, source)?;
+        protect_input(&target, source)?;
     }
 
     // Hold the destination reservation across verification. Other artifact
@@ -121,15 +128,18 @@ fn ensure_outside_stage(path: &Path) -> Result<()> {
     Ok(())
 }
 
-fn check_disjoint(output: &Path, input: &Path) -> Result<()> {
+// A named source directory may contain the index. The reverse would turn
+// a directory that should hold evidence into a regular file.
+fn protect_input(output: &Path, input: &Path) -> Result<PathBuf> {
+    let key = bundle_key(input)?;
     ensure!(
-        output != bundle_key(input)?,
+        !key.starts_with(output),
         DestinationError(format!(
             "Manifest would replace input {}. Choose a separate output",
             input.display()
         ))
     );
-    Ok(())
+    Ok(key)
 }
 
 #[cfg(all(test, unix))]

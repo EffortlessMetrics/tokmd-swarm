@@ -145,3 +145,27 @@ fn a_path_through_a_reservation_cannot_supply_a_permanent_label() -> Result<()> 
     assert!(!root.join("data/index.json").try_exists()?);
     Ok(())
 }
+
+#[test]
+fn an_index_cannot_reserve_an_artifact_as_a_directory_or_vice_versa() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let root = dir.path();
+    for (output, artifact) in [
+        ("pending", "pending/analyze.json"),
+        ("pending/index.json", "pending"),
+    ] {
+        index(root, output)
+            .args(["--analyze-json", artifact])
+            .assert()
+            .failure()
+            .stdout("");
+        assert!(!root.join("pending").try_exists()?);
+    }
+    index(root, "pending")
+        .arg("pending/src")
+        .assert()
+        .failure()
+        .stdout("");
+    assert!(!root.join("pending").try_exists()?);
+    Ok(())
+}
