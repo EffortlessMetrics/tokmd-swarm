@@ -1129,6 +1129,8 @@ paths = [
   "crates/tokmd/tests/show_config.rs",
   "crates/tokmd/tests/error_handling.rs",
   "crates/tokmd/tests/error_handling_w70.rs",
+  "crates/tokmd/tests/determinism_regression.rs",
+  "crates/tokmd/tests/json_parse_recovery_w904.rs",
   "crates/tokmd/tests/file_path_recovery_w904.rs",
   "crates/tokmd/tests/run_diff.rs",
   "crates/tokmd/tests/diff_source_identity.rs",
@@ -1146,6 +1148,7 @@ proof = [
   "cargo test -p tokmd --test packet_generate_integration --verbose",
   "cargo test -p tokmd --test render_packets_integration --verbose",
   "cargo test -p tokmd --test ub_review_packet_consumer --verbose",
+  "cargo test --locked -p tokmd --features analysis --test determinism_regression --test json_parse_recovery_w904 --verbose",
   "cargo test -p tokmd --test file_path_recovery_w904 --features analysis --locked --verbose",
 ]
 mutation = true
@@ -1635,6 +1638,21 @@ proof = [
   "cargo xtask proof-policy --check",
 ]
 reason = "Swarm image qualification and explicit publication are separate distribution surfaces; verify the invoked boundary controller, lane catalog and image contract."
+mutation = false
+coverage = false
+
+[[scope]]
+name = "version_tools"
+kind = "rust"
+paths = [
+  "xtask/src/tasks/bump.rs",
+  "xtask/src/tasks/version_consistency.rs",
+  "xtask/src/tasks/workspace.rs",
+]
+packages = ["xtask"]
+proof = [
+  "cargo test --locked -p xtask --bin xtask --verbose -- tasks::workspace tasks::version_consistency",
+]
 mutation = false
 coverage = false
 
