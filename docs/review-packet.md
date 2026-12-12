@@ -259,8 +259,9 @@ that manifest artifact paths are packet-local, rejects hosted comment copies in
 the manifest, and recomputes BLAKE3 hashes for listed artifacts.
 The three JSON inputs and listed artifacts must be regular files. An artifact
 reached through a directory link must resolve inside the packet root. Internal
-directory links and a symlinked packet root are supported. The verifier assumes
-paths remain stable while it reads them.
+directory links and a symlinked packet root are supported. A directory link
+cannot make the hosted comment copy a packet artifact. Keep the packet
+unchanged during verification.
 
 Use `--json <path>` to write a machine-readable verifier receipt:
 

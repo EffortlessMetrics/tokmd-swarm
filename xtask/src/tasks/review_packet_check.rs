@@ -186,6 +186,7 @@ fn validate_json_schema(document: &Value, schema_json: &str, label: &str) -> Res
 fn validate_manifest_artifacts(dir: &Path, artifacts: &[ReviewPacketArtifact]) -> Vec<String> {
     let mut errors = Vec::new();
     let mut seen_paths = BTreeSet::new();
+    let hosted_copy = dir.join(HOSTED_COMMENT_COPY);
 
     for artifact in artifacts {
         let relative_path = match packet_relative_path(&artifact.path) {
@@ -202,13 +203,17 @@ fn validate_manifest_artifacts(dir: &Path, artifacts: &[ReviewPacketArtifact]) -
         let display_path = portable_path(&relative_path);
         seen_paths.insert(display_path.clone());
 
-        if display_path == HOSTED_COMMENT_COPY {
+        let file = regular_packet_file(dir, &relative_path);
+        if display_path == HOSTED_COMMENT_COPY
+            || file.as_deref().is_ok_and(|path| path == hosted_copy)
+        {
             errors.push(format!(
                 "hosted comment copy `{HOSTED_COMMENT_COPY}` must not be listed in manifest"
             ));
+            continue;
         }
 
-        match regular_packet_file(dir, &relative_path) {
+        match file {
             Ok(path) => verify_artifact_hash(&path, &display_path, artifact, &mut errors),
             Err(err) => errors.push(format!(
                 "artifact `{}` path `{display_path}` {err:#}",
