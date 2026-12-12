@@ -39,22 +39,11 @@ impl Default for NestingAnalysis {
 /// `NestingAnalysis` with max depth, average depth, and line numbers of max depth.
 ///
 /// # Example
-/// ```ignore
-/// use crate::content::complexity::analyze_nesting_depth;
+/// The function, conditional and loop reach depth three. The format
+/// placeholder is part of a string.
 ///
-/// let rust_code = r#"
-/// fn main() {
-///     if true {
-///         for i in 0..10 {
-///             println!("{}", i);
-///         }
-///     }
-/// }
-/// "#;
-///
-/// let result = analyze_nesting_depth(rust_code, "rust");
-/// // Depth: fn=1, if=2, for=3, inside for body=4 when processing the for line
-/// assert!(result.max_depth >= 3);
+/// ```rust
+#[doc = include_str!("examples/nesting.rs")]
 /// ```
 pub fn analyze_nesting_depth(content: &str, language: &str) -> NestingAnalysis {
     let lang = language.to_lowercase();

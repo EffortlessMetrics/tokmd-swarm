@@ -551,3 +551,52 @@ fn branchy(x: i32, y: bool) -> i32 {
         assert!(false, "build_complexity_report failed");
     }
 }
+
+#[test]
+fn rust_strings_and_comments_preserve_function_boundaries_and_nesting() {
+    let code = r##"fn first() {
+    let marker = '{';
+    let close = "}";
+    if flag {
+        run(); // {
+    } else {
+        other();
+    }
+}
+fn second() {
+    let message = r#"
+fn fake() { {
+"#;
+    /* { /* { */ } */
+}"##;
+    let (dir, paths) = write_temp_files(&[("src/lib.rs", code)]);
+    let export = make_export(vec![make_row(
+        "src/lib.rs",
+        "src",
+        "Rust",
+        code.lines().count(),
+    )]);
+    for detail in [false, true] {
+        let report =
+            build_complexity_report(dir.path(), &paths, &export, &default_limits(), detail)
+                .expect("complexity report");
+        assert_eq!(report.total_functions, 2);
+        assert_eq!(report.max_function_length, 9);
+        assert_eq!(report.max_nesting_depth, Some(2));
+        let file = &report.files[0];
+        assert_eq!(file.max_nesting, Some(2));
+        if detail {
+            let functions = file.functions.as_ref().expect("details requested");
+            let spans = functions
+                .iter()
+                .map(|f| (f.name.as_str(), f.line_start, f.line_end, f.max_nesting))
+                .collect::<Vec<_>>();
+            assert_eq!(
+                spans,
+                [("first", 1, 9, Some(2)), ("second", 10, 15, Some(1))]
+            );
+        } else {
+            assert!(file.functions.is_none());
+        }
+    }
+}

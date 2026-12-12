@@ -458,3 +458,11 @@ fn mixed_function_lengths() {
     assert_eq!(metrics.functions_over_threshold, 1); // Only the 150-line function
     assert_eq!(metrics.max_function_length, 150);
 }
+
+#[test]
+fn functions_documented_example() {
+    let code = include_str!("../../examples/functions.rs");
+    let result = analyze_functions(code, "rust");
+    assert_eq!(result.function_count, 2);
+    assert_eq!(result.max_function_length, 3);
+}

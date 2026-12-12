@@ -620,3 +620,12 @@ fn my_function() {
     assert_eq!(result.high_complexity_functions[0].name, "my_function");
     assert!(result.high_complexity_functions[0].line > 0);
 }
+
+#[test]
+fn cyclomatic_documented_example() {
+    let code = include_str!("../../examples/cyclomatic.rs");
+    let result = estimate_cyclomatic_complexity(code, "rust");
+    assert_eq!(result.function_count, 2);
+    assert_eq!(result.max_cc, 3);
+    assert_eq!(result.total_cc, 4);
+}

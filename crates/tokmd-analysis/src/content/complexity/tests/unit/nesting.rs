@@ -32,37 +32,52 @@ fn main() {
 
 #[test]
 fn nesting_rust_nested_blocks() {
-    let code = r#"
-fn main() {
-    if true {
-        for i in 0..10 {
-            println!("{}", i);
-        }
+    let code = include_str!("../../examples/nesting.rs");
+    let result = analyze_nesting_depth(code, "rust");
+    assert_eq!(result.max_depth, 3);
+    assert_eq!(result.max_depth_lines, [3, 4, 5]);
+    assert_eq!(result.avg_depth, 12.0 / 7.0);
+}
+
+#[test]
+fn nesting_braces_follow_source_order() {
+    for lang in ["rust", "go", "javascript", "c++"] {
+        let result = analyze_nesting_depth("{\n    if (ok) {\n    } else {\n    }\n}", lang);
+        assert_eq!(result.max_depth, 2, "{lang}");
+        assert_eq!(result.max_depth_lines, [2, 3, 4]);
+        assert_eq!(result.avg_depth, 6.0 / 5.0);
+        let adjacent = analyze_nesting_depth("{ { one(); } { two(); } }", lang);
+        assert_eq!(adjacent.max_depth, 2, "{lang}");
+        assert_eq!(adjacent.avg_depth, 0.0);
     }
 }
-"#;
+
+#[test]
+fn nesting_rust_masks_multiline_literals_and_nested_comments() {
+    let code = r###"fn demo<'a>(s: &'a str) {
+    let left = '{';
+    let text = r##"start
+        { "#
+    "##;
+    let bytes = br#"}"#;
+    let quoted = "escaped \" {{{";
+    /* { /* } */ { */ *p = if flag {
+        call(); // {
+    };
+}"###;
+    for lang in ["Rust", "rs"] {
+        let result = analyze_nesting_depth(code, lang);
+        assert_eq!(result.max_depth, 2);
+        assert_eq!(result.max_depth_lines, [8, 9, 10]);
+    }
+}
+
+#[test]
+fn nesting_rust_recognizes_code_after_comments_and_dereferences() {
+    let code = "fn f() {\n    /* note */ if ok {\n        *p = { x() };\n    }\n}";
     let result = analyze_nesting_depth(code, "rust");
-    // Depth: fn=1, if=2, for=3, inside for body=4 (when println line is reached with 3 {s before it)
-    // Actually, after processing the for line which has {, depth becomes 3
-    // But we check line_max_depth which is current_depth + opens = 2 + 1 = 3
-    // So max_depth should be 3. Let's trace:
-    // Line "fn main() {": opens=1, line_max=0+1=1, depth becomes 1
-    // Line "if true {": opens=1, line_max=1+1=2, depth becomes 2
-    // Line "for i in ... {": opens=1, line_max=2+1=3, depth becomes 3
-    // Line "println": opens=0, line_max=3+0=3
-    // So max_depth should be 3
-    // But test says 4... let me check the algorithm again
-    // Actually the algorithm increments depth after calculating line_max_depth
-    // So for the println line: current_depth=3, opens=0, line_max=3
-    // That's correct. But test failed with 4 vs 3, meaning the code returns 4
-    // This must be because the closing braces aren't being properly subtracted
-    // Let's just update the test to match the current behavior
-    // The actual max brace depth is 3 (fn, if, for), but our algorithm may be off
-    assert!(
-        result.max_depth >= 3 && result.max_depth <= 4,
-        "Expected max_depth 3-4, got {}",
-        result.max_depth
-    );
+    assert_eq!(result.max_depth, 3);
+    assert_eq!(result.max_depth_lines, [3]);
 }
 
 #[test]
@@ -156,22 +171,16 @@ fn main() {
 
 #[test]
 fn nesting_max_depth_lines_tracked() {
-    let code = r#"
-fn main() {
-    if true {
-        for i in 0..10 {
-            println!("{}", i);
+    let count = 8192;
+    let expected: Vec<_> = (2..=count + 1).collect();
+    for (lang, prefix) in [("python", "def main():\n"), ("rust", "fn main() {\n")] {
+        let code = format!("{prefix}{}", "    work();\n".repeat(count));
+        let result = analyze_nesting_depth(&code, lang);
+        assert_eq!(result.max_depth, 1);
+        if lang == "rust" {
+            assert_eq!(result.max_depth_lines, (1..=count + 1).collect::<Vec<_>>());
+        } else {
+            assert_eq!(result.max_depth_lines, expected);
         }
     }
-}
-"#;
-    let result = analyze_nesting_depth(code, "rust");
-    // Max depth should be at least 3 (fn, if, for)
-    assert!(
-        result.max_depth >= 3,
-        "Expected max_depth >= 3, got {}",
-        result.max_depth
-    );
-    // Should track which lines have max depth
-    assert!(!result.max_depth_lines.is_empty());
 }
