@@ -5,6 +5,9 @@
 
 mod spans;
 
+#[cfg(feature = "walk")]
+pub(crate) use spans::visit_rust_functions;
+
 pub(super) use spans::{
     extract_function_name, function_spans_for_cognitive_language, function_spans_for_language,
 };

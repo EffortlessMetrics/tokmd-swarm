@@ -44,6 +44,8 @@ mod shared;
 pub(crate) use code_lines::CodeLines;
 pub use cognitive::estimate_cognitive_complexity;
 pub use cyclomatic::estimate_cyclomatic_complexity;
+#[cfg(feature = "walk")]
+pub(crate) use functions::visit_rust_functions;
 pub use nesting::analyze_nesting_depth;
 
 #[cfg(test)]
