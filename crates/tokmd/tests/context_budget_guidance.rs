@@ -609,6 +609,29 @@ fn bundle_with_log(root: &Path, flag: &str, output: &str, log: &str) -> Command 
     cmd
 }
 
+#[cfg(windows)]
+#[test]
+fn missing_case_aliases_are_rejected_before_creating_outputs() -> Result<()> {
+    let dir = tempdir()?;
+    let root = dir.path();
+    fs::write(root.join("sample.rs"), source(false))?;
+    for (flag, output, log, reason) in [
+        ("--output", "Report", "REPORT", "same file"),
+        ("--output", "Résumé", "RÉSUMÉ", "same file"),
+        ("--output", "Report", "REPORT/log.jsonl", "parent directory"),
+        ("--bundle-dir", "Packet", "packet/BUNDLE.TXT", "same file"),
+        ("--bundle-dir", "Packet", "PACKET", "parent directory"),
+    ] {
+        bundle_with_log(root, flag, output, log)
+            .assert()
+            .code(1)
+            .stdout("")
+            .stderr(predicate::str::contains(reason));
+        assert_eq!(fs::read_dir(root)?.count(), 1);
+    }
+    Ok(())
+}
+
 #[test]
 fn output_files_cannot_be_parent_directories_for_other_destinations() -> Result<()> {
     let dir = tempdir()?;
@@ -636,6 +659,8 @@ fn output_files_cannot_be_parent_directories_for_other_destinations() -> Result<
 fn output_files_can_share_directories_and_name_prefixes() -> Result<()> {
     for (flag, log, payload) in [
         ("--output", "out.jsonl", "out"),
+        #[cfg(target_os = "linux")]
+        ("--output", "OUT", "out"),
         ("--bundle-dir", "out/log.jsonl", "out/bundle.txt"),
     ] {
         let dir = tempdir()?;

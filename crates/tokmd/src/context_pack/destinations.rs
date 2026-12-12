@@ -1,5 +1,6 @@
 //! Check the paths the renderer will actually open before creating any output.
 
+use std::borrow::Cow;
 use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result, ensure};
@@ -72,6 +73,30 @@ pub(crate) fn bundle_artifacts(dir: &Path) -> [PathBuf; 3] {
     ["bundle.txt", "receipt.json", "manifest.json"].map(|name| dir.join(name))
 }
 
+// New files have no identity yet. On Windows conservatively reject case-only
+// aliases, even in directories configured for case-sensitive lookup. Keep the
+// original paths for diagnostics and writes.
+fn comparison_path(path: &Path, fold_case: bool) -> Result<Cow<'_, Path>> {
+    if !fold_case {
+        return Ok(Cow::Borrowed(path));
+    }
+    let text = path
+        .to_str()
+        .context("Cannot compare non-Unicode Windows output paths")?;
+    let key: String = text
+        .chars()
+        .map(|ch| {
+            // Windows upcasing does not expand a character into multiple letters.
+            let mut upper = ch.to_uppercase();
+            match (upper.next(), upper.next()) {
+                (Some(single), None) => single,
+                _ => ch,
+            }
+        })
+        .collect();
+    Ok(Cow::Owned(key.into()))
+}
+
 pub(crate) fn check(args: &CliContextArgs, selected: &[ContextFileRow]) -> Result<()> {
     let mut destinations: Vec<(PathBuf, PathBuf, Option<FileId>)> = Vec::new();
     let artifacts = args.bundle_dir.iter().flat_map(|dir| bundle_artifacts(dir));
@@ -85,8 +110,11 @@ pub(crate) fn check(args: &CliContextArgs, selected: &[ContextFileRow]) -> Resul
         let id = check_leaf(&path)?;
         let physical = destination_path(&path)?;
         for (other, resolved, other_id) in &destinations {
+            let fold_case = cfg!(windows) && id.is_none() && other_id.is_none();
+            let left = comparison_path(&physical, fold_case)?;
+            let right = comparison_path(resolved, fold_case)?;
             ensure!(
-                physical != *resolved && (id.is_none() || id != *other_id),
+                left != right && (id.is_none() || id != *other_id),
                 "Output destinations {} and {} refer to the same file. Choose distinct paths",
                 path.display(),
                 other.display()
@@ -94,7 +122,7 @@ pub(crate) fn check(args: &CliContextArgs, selected: &[ContextFileRow]) -> Resul
             // Every entry is a file, including the three bundle artifacts.
             // Compare resolved path components so siblings can share a prefix.
             ensure!(
-                !physical.starts_with(resolved) && !resolved.starts_with(&physical),
+                !left.starts_with(&right) && !right.starts_with(&left),
                 "Output destinations {} and {} conflict. A file cannot also be a parent directory",
                 path.display(),
                 other.display()
@@ -136,5 +164,15 @@ pub(crate) fn check(args: &CliContextArgs, selected: &[ContextFileRow]) -> Resul
     for row in selected {
         check_source(&bundle_source_path(&row.path, roots))?;
     }
+    Ok(())
+}
+
+#[test]
+fn windows_keys_keep_distinct_names_and_parent_boundaries() -> Result<()> {
+    let key = |name: &'static str| comparison_path(Path::new(name), true);
+    assert_eq!(key("Out/Résumé")?, key("OUT/RÉSUMÉ")?);
+    assert!(key("Out/child")?.starts_with(key("out")?));
+    assert!(!key("Out.log")?.starts_with(key("out")?));
+    assert_ne!(key("Straße")?, key("STRASSE")?);
     Ok(())
 }
