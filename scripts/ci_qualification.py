@@ -132,6 +132,10 @@ def live_refs(pr, request_deadline="", repository=REPOSITORY):
 
 
 def main():
+    # Anchor the wall deadline before reading the event or querying Git.
+    # Revalidation may have an earlier job-local limit from a prior step.
+    started_ns = time.monotonic_ns()
+    wall_ns = time.time_ns()
     try:
         with open(os.environ["GITHUB_EVENT_PATH"], encoding="utf-8") as stream:
             event = json.load(stream)
@@ -145,7 +149,7 @@ def main():
             return live_refs(pr, request.get('deadline_epoch', ''), context['repository'])
         decision = admit(event, context, read_refs)
         inherited_anchor = os.environ.get("CI_BUDGET_MONO_NS")
-        endpoint_ns = int(inherited_anchor) if inherited_anchor else None
+        inherited_ns = int(inherited_anchor) if inherited_anchor else None
     except (KeyError, ValueError, OSError, subprocess.SubprocessError) as error:
         print(f"qualification refused: {error}", file=sys.stderr)
         return 1
@@ -163,16 +167,17 @@ def main():
         print("qualification refused: missing, expired or invalid shared work deadline", file=sys.stderr)
         return 1
     decision["deadline_epoch"] = deadline
-    # Other existing PR workflows reuse this guard without another controller.
-    # Revalidation must retain the first job-local monotonic anchor.
-    if os.environ.get("GITHUB_ENV") and endpoint_ns is None:
+    deadline_ns = int(deadline) * 1_000_000_000
+    endpoint_ns = started_ns + (deadline_ns - wall_ns)
+    if inherited_ns is not None:
+        endpoint_ns = min(endpoint_ns, inherited_ns)
+    elif os.environ.get("GITHUB_ENV"):
         with open(os.environ["GITHUB_ENV"], "a", encoding="utf-8") as environment:
             print(f"QUALIFICATION_DEADLINE={deadline}", file=environment)
-            endpoint_ns = time.monotonic_ns() + int((int(deadline) - time.time()) * 1e9)
             print(f"CI_BUDGET_MONO_NS={endpoint_ns}", file=environment)
     record = "".join(f"{key}={value}\n" for key, value in decision.items()) + "admitted=true\n"
     with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as output:
-        if endpoint_ns is not None and time.monotonic_ns() >= endpoint_ns:
+        if time.time_ns() >= deadline_ns or time.monotonic_ns() >= endpoint_ns:
             print("qualification refused: job budget exhausted before admission", file=sys.stderr)
             return 1
         output.write(record)

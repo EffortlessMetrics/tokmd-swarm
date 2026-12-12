@@ -238,6 +238,36 @@ class AdmissionTests(unittest.TestCase):
                     self.assertEqual("admitted=true" in result.splitlines(), offset < 0)
                     self.assertFalse((root / "environment").exists(), "inherited anchor was rewritten")
 
+    def test_output_setup_cannot_consume_the_last_instant_of_the_request(self):
+        event, context, refs = self.native_request()
+        deadline = int(Q.request_inputs(event, context)[0]["deadline_epoch"])
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            source, output = root / "event", root / "output"
+            source.write_text(json.dumps(event))
+            env = dict(GITHUB_EVENT_NAME="pull_request", GITHUB_EVENT_PATH=str(source),
+                       GITHUB_REPOSITORY=Q.REPOSITORY, GITHUB_REF=context["ref"],
+                       GITHUB_SHA=context["sha"], GITHUB_WORKFLOW_SHA=context["workflow_sha"],
+                       GITHUB_OUTPUT=str(output), CI_BUDGET_MONO_NS=str(time.monotonic_ns() + 900_000_000_000))
+            for delta in (-1, 0, 1):
+                output.write_text("existing=value\n")
+                with self.subTest(delta=delta), patch.dict(os.environ, env, clear=True), \
+                        patch.object(Q, "live_refs", return_value=refs), \
+                        patch.object(time, "time_ns", return_value=time.time_ns()) as clock:
+                    def delayed_open(path, *args, **kwargs):
+                        stream = open(path, *args, **kwargs)
+                        if path == str(output):
+                            clock.return_value = deadline * 1_000_000_000 + delta
+                        return stream
+
+                    with patch.object(Q, "open", side_effect=delayed_open, create=True):
+                        status = Q.main()
+                    self.assertEqual(status, 0 if delta < 0 else 1)
+                    if delta < 0:
+                        self.assertIn("admitted=true", output.read_text().splitlines())
+                    else:
+                        self.assertEqual(output.read_text(), "existing=value\n")
+
     def test_native_label_alone_closed_wrong_pr_or_stale_merge_cannot_admit(self):
         event, context, refs = self.native_request()
         cases = [dict(event, pull_request=dict(event["pull_request"], body="")),
