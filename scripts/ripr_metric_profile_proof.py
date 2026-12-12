@@ -46,6 +46,7 @@ CONTROL = {
     "test": "crates/ripr/src/nested/tests/check.rs",
     "fixture": "crates/ripr/src/fixtures/example.rs",
     "vendored": "crates/ripr/src/vendor/example.rs",
+    "build-output": "xtask/src/out/artifact.rs",
 }
 
 
@@ -133,23 +134,23 @@ def observe(binary, repo, env, exclusions):
     check_tree_bytes(repo, tree, object_format)
 
     files = {}
+    totals = {}
     for row in exports["rows"]:
         path = row["path"]
         require(row["kind"] == "parent", f"unexpected embedded contribution for {path}")
         require(path in tree and "\\" not in path and path not in files, f"invalid file identity: {path}")
         files[path] = {key: row[key] for key in ("module", "lines", "code")}
         files[path]["blob"] = tree[path]
+        total = totals.setdefault(row["module"], {"files": 0, "lines": 0})
+        total["files"] += 1
+        total["lines"] += row["lines"]
 
     observed_modules = {
         row["module"]: {key: row[key] for key in ("files", "lines")}
         for row in modules["rows"]
     }
-    require({row["module"] for row in exports["rows"]} == set(observed_modules), "module identities differ")
-    for name, row in observed_modules.items():
-        require(row["files"] == sum(file["module"] == name for file in files.values()),
-                f"module file count differs from export: {name}")
-        require(row["lines"] == sum(file["lines"] for file in files.values() if file["module"] == name),
-                f"module line count differs from export: {name}")
+    require(len(observed_modules) == len(modules["rows"]), "duplicate module row")
+    require(totals == observed_modules, "module identities or totals differ from export")
 
     return {"repository": identity, "tokmd": exports["tool"], "files": files, "modules": observed_modules}
 
@@ -174,6 +175,9 @@ def corpus(binary, root, env, exclusions):
     git(root, env, "commit", "-qm", "base")
     base = observe(binary, root, env, exclusions)
     require(set(base["files"]) == {MAIN, OLD, REMOVED, TS, XTASK, EMBEDDED}, "unexpected base selection")
+    markdown = base["files"][EMBEDDED]
+    require((markdown["lines"], markdown["code"]) == (5, 1), "embedded Rust must count once")
+    require(CONTROL.keys() == EXCLUSIONS.keys(), "missing exclusion control")
     for category, path in CONTROL.items():
         other_exclusions = [
             pattern for key, rules in EXCLUSIONS.items() if key != category for pattern in rules
@@ -215,16 +219,37 @@ def corpus(binary, root, env, exclusions):
     return {"base": base, "head": head, "changes": diff.splitlines(), "category_controls": CONTROL}
 
 
+def build_tokmd():
+    # Read Cargo's executable path so a custom target directory also works.
+    result = subprocess.run(
+        ["cargo", "build", "--locked", "-p", "tokmd", "--bin", "tokmd",
+         "--message-format=json-render-diagnostics"],
+        cwd=Path(__file__).resolve().parents[1], stdout=subprocess.PIPE, check=True,
+    )
+    for entry in map(json.loads, result.stdout.splitlines()):
+        if (entry["reason"] == "compiler-artifact" and entry.get("executable")
+                and entry["target"]["name"] == "tokmd"):
+            return Path(entry["executable"])
+    raise RuntimeError("cargo did not emit the tokmd binary")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("tokmd", type=Path)
-    parser.add_argument("ripr", type=Path)
-    parser.add_argument("ripr_head")
+    parser.add_argument("--corpus-only", action="store_true",
+                        help="Run the local controls only. Build tokmd if no binary was supplied.")
+    parser.add_argument("tokmd", type=Path, nargs="?")
+    parser.add_argument("ripr", type=Path, nargs="?")
+    parser.add_argument("ripr_head", nargs="?")
     args = parser.parse_args()
-    binary, ripr = args.tokmd.resolve(strict=True), args.ripr.resolve(strict=True)
+    if args.corpus_only:
+        if args.ripr is not None:
+            parser.error("--corpus-only takes at most a tokmd binary")
+    elif not args.ripr_head:
+        parser.error("provide a tokmd binary, RIPR checkout and exact HEAD, or use --corpus-only")
+    binary = (args.tokmd or build_tokmd()).resolve(strict=True)
     env = {key: value for key, value in os.environ.items() if not key.startswith(("GIT_", "TOKMD_"))}
     with tempfile.TemporaryDirectory() as temp:
-        tmp = Path(temp)
+        tmp = Path(temp).resolve(strict=True)
         config = tmp / "tokmd.toml"
         config.write_bytes(CONFIG)
         env.update({
@@ -233,13 +258,17 @@ def main():
             "GIT_COMMITTER_NAME": "Profile Corpus", "GIT_COMMITTER_EMAIL": "corpus@example.invalid",
             "GIT_AUTHOR_DATE": "2000-01-01T00:00:00Z", "GIT_COMMITTER_DATE": "2000-01-01T00:00:00Z",
         })
-        expected = {"head": args.ripr_head, "remote": RIPR_REMOTE}
-        require(checkout_identity(ripr, env) == expected, "RIPR checkout does not match the requested origin and HEAD")
+        if not args.corpus_only:
+            ripr = args.ripr.resolve(strict=True)
+            expected = {"head": args.ripr_head, "remote": RIPR_REMOTE}
+            require(checkout_identity(ripr, env) == expected, "RIPR checkout does not match the requested origin and HEAD")
         tool_digest = digest(binary.read_bytes())
         exclusions = [pattern for rules in EXCLUSIONS.values() for pattern in rules]
         sample = corpus(binary, tmp / "corpus", env, exclusions)
-        live = observe(binary, ripr, env, exclusions)
-        require(live["repository"] == expected and live["files"], "missing or mismatched RIPR result")
+        live = None
+        if not args.corpus_only:
+            live = observe(binary, ripr, env, exclusions)
+            require(live["repository"] == expected and live["files"], "missing or mismatched RIPR result")
         require(digest(binary.read_bytes()) == tool_digest, "tokmd executable changed during the proof")
         print(canonical({
             "profile": "ripr_inventory_v1",

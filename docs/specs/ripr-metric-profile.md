@@ -2,7 +2,7 @@
 
 - Status: draft
 - Metric definition version: 1
-- Related proof scopes: `scan`, `model`
+- Related proof scopes: `ripr_inventory_profile`, `file_policy`
 - Tracking: [tokmd#2863](https://github.com/EffortlessMetrics/tokmd/issues/2863), [ripr-swarm#2348](https://github.com/EffortlessMetrics/ripr-swarm/issues/2348)
 
 ## Contract
@@ -35,10 +35,14 @@ separate evidence.
 
 | Metric ID | Unit | Definition |
 | --- | --- | --- |
-| `file.lines` | lines | Export parent row total, including code, comment, and blank lines. |
-| `file.code` | lines | Export parent row code lines. |
+| `file.lines` | lines | Parent total of code, comment and blank lines, including embedded languages once. |
+| `file.code` | lines | Parent code lines, including code in embedded languages once. |
 | `module.lines` | lines | Sum of selected parent rows' line totals. Embedded languages contribute no separate rows. |
 | `module.files` | files | Count of selected parent files grouped by module. |
+
+The five-line Markdown fixture contains a fenced one-line Rust function.
+Its parent contributes five lines and one code line. Adding a separate
+child contribution would double-count the Rust line.
 
 Version 1 uses no measurement thresholds. RIPR's current `module-health`
 counts newline characters in Rust and TypeScript files and applies a default
@@ -61,12 +65,21 @@ RIPR source was inspected at [bcc5e7d98de8](https://github.com/EffortlessMetrics
 
 ## Inputs
 
-Run from the tokmd workbench with a source-built tokmd binary and a clean,
-disposable RIPR checkout at the specified exact remote head.
+Run the local controls from the tokmd workbench. The command builds the CLI
+with the workspace lockfile and reads its location from Cargo. To use an
+existing binary, pass its path after `--corpus-only`.
+
+```bash
+python3 scripts/ripr_metric_profile_proof.py --corpus-only
+```
+
+For a full observation, provide a source-built tokmd binary and a clean,
+disposable RIPR checkout at the requested commit. Set `RIPR_HEAD` to the
+full Git commit ID before running the commands.
 
 ```bash
 cargo build --locked -p tokmd
-python3 scripts/ripr_metric_profile_proof.py target/debug/tokmd /path/to/ripr <full-head>
+python3 scripts/ripr_metric_profile_proof.py target/debug/tokmd /path/to/ripr "$RIPR_HEAD"
 ```
 
 The selected roots are:
@@ -81,7 +94,7 @@ xtask/src
 
 The proof emits a deterministic JSON record with repository remote and HEAD,
 tokmd version and binary SHA-256, profile and exclusion SHA-256, and selected
-file and module identities.
+file and module identities. A local-only run sets `ripr` to `null`.
 
 ## Proof Requirements
 
@@ -90,7 +103,8 @@ blob before and after the measurements. It rejects absent files even when
 Git status reports a clean checkout, as exercised by a skip-worktree control.
 The proof repeats both CLI calls after removing their generation
 timestamps and verifies module aggregation against export. The two-commit
-corpus checks category exclusions independently, an exact rename, deletion,
+corpus removes each of the five exclusion categories in turn and checks
+that only its control file becomes visible. It checks an exact rename, deletion,
 a file split, and expected repository-relative file and module names.
 
 ## Compatibility
