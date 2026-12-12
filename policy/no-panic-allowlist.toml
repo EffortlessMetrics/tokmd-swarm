@@ -140473,44 +140473,6 @@ line = 107
 column = 8
 
 [[allow]]
-id = "panic-7455"
-path = "crates/tokmd-analysis/src/effort/delta.rs"
-family = "unwrap"
-classification = "test_helper"
-owner = "tokmd-analysis"
-explanation = "test helper; preferred fix is fallible test utilities"
-expires = "2026-12-31"
-
-[allow.selector]
-kind = "method_call"
-container = "tests::build_delta_requires_base_and_head"
-callee = "unwrap"
-receiver_fingerprint = "tempfile :: tempdir ()"
-
-[allow.last_seen]
-line = 208
-column = 18
-
-[[allow]]
-id = "panic-7456"
-path = "crates/tokmd-analysis/src/effort/delta.rs"
-family = "unwrap"
-classification = "test_helper"
-owner = "tokmd-analysis"
-explanation = "test helper; preferred fix is fallible test utilities"
-expires = "2026-12-31"
-
-[allow.selector]
-kind = "method_call"
-container = "tests::build_delta_without_git_feature_errors"
-callee = "unwrap"
-receiver_fingerprint = "tempfile :: tempdir ()"
-
-[allow.last_seen]
-line = 224
-column = 18
-
-[[allow]]
 id = "panic-7457"
 path = "crates/tokmd-analysis/src/effort/size_basis.rs"
 family = "unwrap"
@@ -140853,25 +140815,6 @@ line = 171
 column = 8
 
 [[allow]]
-id = "panic-7475"
-path = "crates/tokmd-analysis/src/effort/tests/effort_engine.rs"
-family = "unwrap"
-classification = "test_helper"
-owner = "tokmd-analysis"
-explanation = "test helper; preferred fix is fallible test utilities"
-expires = "2026-12-31"
-
-[allow.selector]
-kind = "method_call"
-container = "build_effort_report_reports_authored_generated_and_vendored_breakdown"
-callee = "unwrap"
-receiver_fingerprint = "build_effort_report (& root , & export , & derived , None , None , None , None , & req)"
-
-[allow.last_seen]
-line = 396
-column = 8
-
-[[allow]]
 id = "panic-7476"
 path = "crates/tokmd-analysis/src/effort/tests/effort_engine.rs"
 family = "unwrap"
@@ -140889,25 +140832,6 @@ receiver_fingerprint = "fs :: create_dir_all (& root)"
 [allow.last_seen]
 line = 323
 column = 4
-
-[[allow]]
-id = "panic-7477"
-path = "crates/tokmd-analysis/src/effort/tests/effort_engine.rs"
-family = "unwrap"
-classification = "test_helper"
-owner = "tokmd-analysis"
-explanation = "test helper; preferred fix is fallible test utilities"
-expires = "2026-12-31"
-
-[allow.selector]
-kind = "method_call"
-container = "build_effort_report_returns_nonzero_results_for_real_input"
-callee = "unwrap"
-receiver_fingerprint = "build_effort_report (& root , & export , & derived , None , None , None , None , & req)"
-
-[allow.last_seen]
-line = 309
-column = 8
 
 [[allow]]
 id = "panic-7478"
@@ -140929,44 +140853,6 @@ line = 295
 column = 4
 
 [[allow]]
-id = "panic-7479"
-path = "crates/tokmd-analysis/src/effort/tests/effort_engine.rs"
-family = "unwrap"
-classification = "test_helper"
-owner = "tokmd-analysis"
-explanation = "test helper; preferred fix is fallible test utilities"
-expires = "2026-12-31"
-
-[allow.selector]
-kind = "method_call"
-container = "effort_confidence_distinguishes_signal_coverage"
-callee = "unwrap"
-receiver_fingerprint = "build_effort_report (Path :: new (\".\") , & export_low , & make_derived (100 , 0.0 , 0) , None , None , None , None , & req ,)"
-
-[allow.last_seen]
-line = 629
-column = 21
-
-[[allow]]
-id = "panic-7480"
-path = "crates/tokmd-analysis/src/effort/tests/effort_engine.rs"
-family = "unwrap"
-classification = "test_helper"
-owner = "tokmd-analysis"
-explanation = "test helper; preferred fix is fallible test utilities"
-expires = "2026-12-31"
-
-[allow.selector]
-kind = "method_call"
-container = "effort_confidence_distinguishes_signal_coverage"
-callee = "unwrap"
-receiver_fingerprint = "build_effort_report (Path :: new (\".\") , & make_export (1_000) , & derived_high , Some (& git) , Some (& complexity) , Some (& api) , Some (& dup) , & req ,)"
-
-[allow.last_seen]
-line = 727
-column = 22
-
-[[allow]]
 id = "panic-7481"
 path = "crates/tokmd-analysis/src/effort/tests/effort_engine.rs"
 family = "unwrap"
@@ -140984,63 +140870,6 @@ receiver_fingerprint = "fs :: create_dir_all (repo . join (\"src\"))"
 [allow.last_seen]
 line = 754
 column = 4
-
-[[allow]]
-id = "panic-7482"
-path = "crates/tokmd-analysis/src/effort/tests/effort_engine.rs"
-family = "unwrap"
-classification = "test_helper"
-owner = "tokmd-analysis"
-explanation = "test helper; preferred fix is fallible test utilities"
-expires = "2026-12-31"
-
-[allow.selector]
-kind = "method_call"
-container = "effort_delta_infers_changed_files_modules_and_blast_radius"
-callee = "unwrap"
-receiver_fingerprint = "report"
-
-[allow.last_seen]
-line = 790
-column = 21
-
-[[allow]]
-id = "panic-7483"
-path = "crates/tokmd-analysis/src/effort/tests/effort_engine.rs"
-family = "unwrap"
-classification = "test_helper"
-owner = "tokmd-analysis"
-explanation = "test helper; preferred fix is fallible test utilities"
-expires = "2026-12-31"
-
-[allow.selector]
-kind = "method_call"
-container = "effort_driver_extraction_tracks_expected_signal_types"
-callee = "unwrap"
-receiver_fingerprint = "build_effort_report (Path :: new (\".\") , & export , & derived , Some (& git) , Some (& complexity) , Some (& api) , Some (& dup) , & req ,)"
-
-[allow.last_seen]
-line = 567
-column = 17
-
-[[allow]]
-id = "panic-7485"
-path = "crates/tokmd-analysis/src/effort/tests/effort_engine.rs"
-family = "unwrap"
-classification = "test_helper"
-owner = "tokmd-analysis"
-explanation = "test helper; preferred fix is fallible test utilities"
-expires = "2026-12-31"
-
-[allow.selector]
-kind = "method_call"
-container = "monte_carlo_request_threads_through_report_assumptions"
-callee = "unwrap"
-receiver_fingerprint = "build_effort_report (& root , & export , & derived , None , None , None , None , & req)"
-
-[allow.last_seen]
-line = 837
-column = 8
 
 [[allow]]
 id = "panic-7486"
@@ -157060,25 +156889,6 @@ line = 385
 column = 14
 
 [[allow]]
-id = "panic-8329"
-path = "crates/tokmd-analysis/src/git/tests/bdd.rs"
-family = "unwrap"
-classification = "test_helper"
-owner = "tokmd-analysis"
-explanation = "test helper; preferred fix is fallible test utilities"
-expires = "2026-12-31"
-
-[allow.selector]
-kind = "method_call"
-container = "scenario_backslash_paths_normalized"
-callee = "unwrap"
-receiver_fingerprint = "build_git_report (Path :: new (\".\") , & exp , & commits)"
-
-[allow.last_seen]
-line = 455
-column = 17
-
-[[allow]]
 id = "panic-8330"
 path = "crates/tokmd-analysis/src/git/tests/bdd.rs"
 family = "unwrap"
@@ -159340,25 +159150,6 @@ line = 314
 column = 15
 
 [[allow]]
-id = "panic-8449"
-path = "crates/tokmd-analysis/src/git/tests/deep_w39.rs"
-family = "unwrap"
-classification = "test_helper"
-owner = "tokmd-analysis"
-explanation = "test helper; preferred fix is fallible test utilities"
-expires = "2026-12-31"
-
-[allow.selector]
-kind = "method_call"
-container = "backslash_paths_normalized"
-callee = "unwrap"
-receiver_fingerprint = "build_git_report (Path :: new (\".\") , & export , & commits)"
-
-[allow.last_seen]
-line = 287
-column = 17
-
-[[allow]]
 id = "panic-8450"
 path = "crates/tokmd-analysis/src/git/tests/deep_w39.rs"
 family = "unwrap"
@@ -161297,25 +161088,6 @@ line = 211
 column = 16
 
 [[allow]]
-id = "panic-8552"
-path = "crates/tokmd-analysis/src/git/tests/deep_w68.rs"
-family = "unwrap"
-classification = "test_helper"
-owner = "tokmd-analysis"
-explanation = "test helper; preferred fix is fallible test utilities"
-expires = "2026-12-31"
-
-[allow.selector]
-kind = "method_call"
-container = "hotspot_w68::backslash_paths_normalised_to_forward_slash"
-callee = "unwrap"
-receiver_fingerprint = "build_git_report (Path :: new (\".\") , & e , & commits)"
-
-[allow.last_seen]
-line = 92
-column = 16
-
-[[allow]]
 id = "panic-8553"
 path = "crates/tokmd-analysis/src/git/tests/deep_w68.rs"
 family = "unwrap"
@@ -161637,25 +161409,6 @@ receiver_fingerprint = "report . age_distribution . as_ref ()"
 [allow.last_seen]
 line = 480
 column = 15
-
-[[allow]]
-id = "panic-8570"
-path = "crates/tokmd-analysis/src/git/tests/git_analysis_depth_w57.rs"
-family = "unwrap"
-classification = "test_helper"
-owner = "tokmd-analysis"
-explanation = "test helper; preferred fix is fallible test utilities"
-expires = "2026-12-31"
-
-[allow.selector]
-kind = "method_call"
-container = "backslash_paths_normalized"
-callee = "unwrap"
-receiver_fingerprint = "build_git_report (Path :: new (\".\") , & exp , & commits)"
-
-[allow.last_seen]
-line = 546
-column = 17
 
 [[allow]]
 id = "panic-8571"
@@ -315254,25 +315007,6 @@ line = 568
 column = 4
 
 [[allow]]
-id = "panic-16704"
-path = "crates/tokmd-git/tests/git_contract_w64.rs"
-family = "unwrap"
-classification = "test_helper"
-owner = "tokmd-git"
-explanation = "test helper; preferred fix is fallible test utilities"
-expires = "2026-12-31"
-
-[allow.selector]
-kind = "method_call"
-container = "boundary_max_commits_zero"
-callee = "unwrap"
-receiver_fingerprint = "collect_history (& repo . path , Some (0) , None)"
-
-[allow.last_seen]
-line = 557
-column = 18
-
-[[allow]]
 id = "panic-16705"
 path = "crates/tokmd-git/tests/git_contract_w64.rs"
 family = "unwrap"
@@ -316505,25 +316239,6 @@ receiver_fingerprint = "make_repo (\"maxone\")"
 
 [allow.last_seen]
 line = 567
-column = 15
-
-[[allow]]
-id = "panic-16770"
-path = "crates/tokmd-git/tests/git_contract_w64.rs"
-family = "expect"
-classification = "test_helper"
-owner = "tokmd-git"
-explanation = "test helper; preferred fix is fallible test utilities"
-expires = "2026-12-31"
-
-[allow.selector]
-kind = "method_call"
-container = "boundary_max_commits_zero"
-callee = "expect"
-receiver_fingerprint = "make_repo (\"maxzero\")"
-
-[allow.last_seen]
-line = 554
 column = 15
 
 [[allow]]

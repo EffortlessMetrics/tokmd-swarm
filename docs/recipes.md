@@ -149,6 +149,19 @@ Compare `total.code` or `rows[].code` between two reports.
 tokmd diff .runs/20260120 .runs/20260127
 ```
 
+For Git hotspots and effort comparisons, a live scan can start in a subdirectory.
+The report keeps the names you scanned and matches them to history in the enclosing
+worktree. For example, running `tokmd analyze --preset risk --git .` inside `src/`
+uses the history of `src/lib.rs` for a row named `lib.rs`.
+
+A saved export has no proof of its origin worktree. The CLI omits Git
+history and effort comparisons with a warning when that identity is
+unavailable. Run the analysis on the original source paths for Git evidence.
+For a standalone JSON or JSONL export, run analysis from the original
+scan directory. Relative file names are resolved there, even when you
+save the export under `reports/`. Passing a run directory or its
+`receipt.json` instead uses the run directory for local reads.
+
 ## 6. Auditing Vendor Dependencies
 
 If you vendor dependencies (e.g., in `vendor/` or `node_modules/` that are checked in), you want to know how much weight they add.

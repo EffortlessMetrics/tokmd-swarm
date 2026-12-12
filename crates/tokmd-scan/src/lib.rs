@@ -78,6 +78,7 @@ pub fn scan(paths: &[PathBuf], args: &ScanOptions) -> Result<Languages> {
 pub mod __cli {
     use super::{Languages, PathBuf, Result, ScanOptions};
     pub use crate::exclude::destinations::{DestinationError, destination_path, output_exclusion};
+    pub use crate::sources::{AmbiguousSource, SourcePaths};
 
     pub use crate::ignore_patterns::explain::{matching_exclude_flags, matching_tokeignore};
 
@@ -471,6 +472,7 @@ mod in_memory;
 pub mod math;
 pub mod path;
 mod roots;
+mod sources;
 pub mod tokeignore;
 pub mod walk;
 

@@ -1,4 +1,4 @@
-use std::path::Path;
+use std::path::PathBuf;
 
 use crate::cli;
 use anyhow::{Context, Result, bail};
@@ -117,7 +117,7 @@ pub(crate) fn build_receipt(
             cli::AnalysisPreset::Estimate | cli::AnalysisPreset::BunUb
         ),
     )?;
-    validate_effort_refs(&bundle.root, effort.as_ref())?;
+    validate_effort_refs(&bundle, &args.inputs, effort.as_ref())?;
 
     let request = analysis::AnalysisRequest {
         preset: analysis_utils::map_preset(preset),
@@ -141,13 +141,8 @@ pub(crate) fn build_receipt(
         near_dup_exclude: args.near_dup_exclude.clone(),
         effort,
     };
-    let ctx = analysis::AnalysisContext {
-        export: bundle.export,
-        root: bundle.root,
-        source,
-    };
     progress.set_message("Running analysis...");
-    let receipt = analysis::analyze(ctx, request)?;
+    let receipt = bundle.analyze(&args.inputs, source, request)?;
 
     progress.finish_and_clear();
 
@@ -204,7 +199,11 @@ fn parse_effort_request(
 }
 
 #[cfg(feature = "git")]
-fn validate_effort_refs(root: &Path, effort: Option<&analysis::EffortRequest>) -> Result<()> {
+fn validate_effort_refs(
+    bundle: &export_bundle::ExportBundle,
+    inputs: &[PathBuf],
+    effort: Option<&analysis::EffortRequest>,
+) -> Result<()> {
     let Some(effort) = effort else {
         return Ok(());
     };
@@ -212,10 +211,24 @@ fn validate_effort_refs(root: &Path, effort: Option<&analysis::EffortRequest>) -
         return Ok(());
     };
 
+    // Only a live scan knows which checkout to validate. For saved
+    // inventories the analysis layer must establish a worktree binding
+    // before it can resolve revisions or issue a partial receipt.
+    if bundle.export_path.is_some() {
+        return Ok(());
+    }
+    let root = &bundle.root;
     if root.as_os_str().is_empty() {
         bail!("effort delta skipped: host root unavailable for base/head references");
     }
-    let repo_root = tokmd_git::repo_root(root).with_context(|| {
+    // A live scan may name a file or directory in another checkout.
+    let repo_root = if !inputs.is_empty() {
+        tokmd_git::__scan::Worktree::from_roots(root, inputs)
+            .map(|worktree| worktree.repo().to_owned())
+    } else {
+        tokmd_git::repo_root(root)
+    }
+    .with_context(|| {
         format!(
             "effort delta skipped: failed to locate git repository from {}",
             root.display()
@@ -230,7 +243,11 @@ fn validate_effort_refs(root: &Path, effort: Option<&analysis::EffortRequest>) -
 }
 
 #[cfg(not(feature = "git"))]
-fn validate_effort_refs(_root: &Path, effort: Option<&analysis::EffortRequest>) -> Result<()> {
+fn validate_effort_refs(
+    _bundle: &export_bundle::ExportBundle,
+    _inputs: &[PathBuf],
+    effort: Option<&analysis::EffortRequest>,
+) -> Result<()> {
     let Some(effort) = effort else {
         return Ok(());
     };

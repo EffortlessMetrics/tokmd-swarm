@@ -44,11 +44,7 @@ fn handle_with_selection(
     let destinations = plan_outputs(&args, global, &root, &bundle_paths)?;
     let scan_opts = tokmd_settings::ScanOptions::from(global);
     let languages = scan::scan_excluding_outputs(&paths, &scan_opts, &destinations.paths)?;
-    let sources = context_pack::SourcePaths::from_reports(
-        languages
-            .values()
-            .flat_map(|lang| lang.reports.iter().map(|report| report.name.as_path())),
-    )?;
+    let sources = context_pack::SourcePaths::from_languages(&languages)?;
     let module_roots = args.module_roots.as_deref().unwrap_or_default();
     let module_depth = args.module_depth.unwrap_or(2);
 
@@ -169,7 +165,13 @@ fn ranking_scores(
     {
         return None;
     }
-    let scores = sources.git_scores(paths, rows, args.max_commits, args.max_commit_files);
+    let scores = context_pack::git_scores(
+        sources,
+        paths,
+        rows,
+        args.max_commits,
+        args.max_commit_files,
+    );
     if args.git {
         match &scores {
             Some(scores) if scores.hotspots.is_empty() => crate::diagnostic(format_args!(
