@@ -6,7 +6,7 @@ pub(super) fn isolated(executable: &str, root: &Path) -> Command {
     let mut command = Command::new(executable);
     // A developer's worktree or index must never receive fixture writes.
     for (key, _) in std::env::vars_os() {
-        let name = key.to_string_lossy();
+        let name = key.to_string_lossy().to_ascii_uppercase();
         if name.starts_with("GIT_") || name.starts_with("TOKMD_") {
             command.env_remove(key);
         }
