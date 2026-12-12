@@ -483,6 +483,63 @@ fn affected_cli_recovery_and_determinism_select_their_analysis_tests() -> Result
     require_proof_once(&paths, "tokmd_cli", command)
 }
 
+// A scope match alone can still select zero of the tests in a changed
+// integration binary when the proof filters by function name.
+#[test]
+fn affected_integration_changes_select_complete_test_binaries() -> Result<()> {
+    require_proof_once(
+        &["crates/tokmd-model/tests/from_rows_api_w78.rs"],
+        "model_scan_path_normalization",
+        "cargo test --locked -p tokmd-model --test from_rows_api_w78 --verbose",
+    )?;
+    require_proof_once(
+        &["crates/tokmd-scan/tests/walk_w74.rs"],
+        "model_scan_path_normalization",
+        "cargo test --locked -p tokmd-scan --test walk_w74 --verbose",
+    )?;
+    require_proof_once(
+        &["crates/tokmd-core/tests/diff_run_artifacts.rs"],
+        "tokmd_core_ffi",
+        "cargo test --locked -p tokmd-core --test diff_run_artifacts --verbose",
+    )?;
+    require_proof_once(
+        &[
+            "crates/tokmd/tests/cli_check_ignore_git_negation.rs",
+            "crates/tokmd/tests/cli_error_help_w73.rs",
+            "crates/tokmd/tests/cli_explicit_input_recovery.rs",
+            "crates/tokmd/tests/cli_scan_incomplete_output.rs",
+            "crates/tokmd/tests/run_diff.rs",
+        ],
+        "tokmd_cli",
+        "cargo test --locked -p tokmd --test cli_check_ignore_git_negation --test cli_error_help_w73 --test cli_explicit_input_recovery --test cli_scan_incomplete_output --test run_diff --verbose",
+    )?;
+    require_proof_once(
+        &[
+            "crates/tokmd/tests/context_budget_accounting.rs",
+            "crates/tokmd/tests/context_budget_guidance.rs",
+            "crates/tokmd/tests/context_cli_w73.rs",
+            "crates/tokmd/tests/context_empty_bundle.rs",
+            "crates/tokmd/tests/context_head_tail_bounds.rs",
+            "crates/tokmd/tests/context_required_reads.rs",
+            "crates/tokmd/tests/handoff_w71.rs",
+        ],
+        "tokmd_context_handoff",
+        "cargo test --locked -p tokmd --test context_budget_accounting --test context_budget_guidance --test context_cli_w73 --test context_empty_bundle --test context_head_tail_bounds --test context_required_reads --test handoff_w71 --verbose",
+    )?;
+    require_proof_once(
+        &[
+            "xtask/tests/affected_w91.rs",
+            "xtask/tests/ci_actuals_w96.rs",
+            "xtask/tests/cli_recovery_routing_w905.rs",
+            "xtask/tests/proof_plan_w92.rs",
+            "xtask/tests/proof_policy_w90.rs",
+        ],
+        "proof_control_plane",
+        "cargo test --locked -p xtask --test affected_w91 --test ci_actuals_w96 --test cli_recovery_routing_w905 --test proof_plan_w92 --test proof_policy_w90 --verbose",
+    )?;
+    Ok(())
+}
+
 #[test]
 fn affected_version_tool_changes_run_the_shared_discovery_and_consumer_tests() -> Result<()> {
     let paths = [
