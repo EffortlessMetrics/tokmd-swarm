@@ -409,8 +409,7 @@ fn publish_rate_limit_timeout_cli_arg_exists() {
 // 3. Dry run behavior
 // ===========================================================================
 
-#[test]
-fn dry_run_reports_validation_without_claiming_an_upload() -> std::io::Result<()> {
+fn offline_publish_workspace() -> std::io::Result<tempfile::TempDir> {
     // Packaging a real member would couple this test to uncommitted changes
     // in the developer's checkout and to the local registry cache.
     let dir = tempfile::tempdir()?;
@@ -419,13 +418,21 @@ fn dry_run_reports_validation_without_claiming_an_upload() -> std::io::Result<()
     std::fs::write(root.join("src/lib.rs"), "")?;
     std::fs::write(
         root.join("Cargo.toml"),
-        "[workspace]\n[package]\nname = 'example'\nversion = '0.0.1'\nedition = '2021'\n",
+        "[workspace]\n[package]\nname = 'tokmd'\nversion = '0.0.1'\nedition = '2021'\n",
     )?;
     std::fs::write(
         root.join("Cargo.lock"),
-        "version = 4\n\n[[package]]\nname = 'example'\nversion = '0.0.1'\n",
+        "version = 4\n\n[[package]]\nname = 'tokmd'\nversion = '0.0.1'\n",
     )?;
 
+    std::fs::write(root.join("CHANGELOG.md"), "## [0.0.1]\n")?;
+    Ok(dir)
+}
+
+#[test]
+fn dry_run_reports_validation_without_claiming_an_upload() -> std::io::Result<()> {
+    let dir = offline_publish_workspace()?;
+    let root = dir.path();
     for mode in ["--dry-run", "--verify"] {
         let mut command = Command::new(env!("CARGO_BIN_EXE_xtask"));
         git::scrub_git_repository_env(&mut command);
@@ -438,11 +445,33 @@ fn dry_run_reports_validation_without_claiming_an_upload() -> std::io::Result<()
         let stdout = String::from_utf8_lossy(&output.stdout);
         let stderr = String::from_utf8_lossy(&output.stderr);
         assert!(output.status.success(), "{mode}: {stderr} {stdout}");
-        assert!(stdout.contains("[DRY RUN] Validated example"), "{stdout}");
+        assert!(stdout.contains("[DRY RUN] Validated tokmd"), "{stdout}");
         assert!(stdout.contains("Validated: 1"), "{stdout}");
         assert!(!stdout.contains("Publishing "), "{stdout}");
         assert!(!stdout.contains("Published "), "{stdout}");
     }
+    Ok(())
+}
+
+#[test]
+fn preflight_requires_successful_git_status_even_with_empty_output() -> std::io::Result<()> {
+    let dir = offline_publish_workspace()?;
+    let root = dir.path();
+    let mut command = Command::new(env!("CARGO_BIN_EXE_xtask"));
+    git::scrub_git_repository_env(&mut command);
+    let output = command
+        .args(["publish", "--dry-run", "--skip-tests"])
+        .current_dir(root)
+        .env("GIT_DIR", root.join("missing.git"))
+        .env("CARGO_NET_OFFLINE", "true")
+        .env("CARGO_HOME", root.join("cargo-home"))
+        .output()?;
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(!output.status.success(), "{stderr} {stdout}");
+    assert!(stderr.contains("git status failed"), "{stderr} {stdout}");
+    assert!(!stdout.contains("Checking package contents"), "{stdout}");
+    assert!(!stdout.contains("Validated:"), "{stdout}");
     Ok(())
 }
 
