@@ -1,5 +1,7 @@
 #![cfg(feature = "analysis")]
 
+mod common;
+
 use assert_cmd::Command;
 use assert_cmd::cargo::cargo_bin_cmd;
 use predicates::prelude::*;
@@ -51,12 +53,8 @@ fn git_recipe_fixture() -> tempfile::TempDir {
 }
 
 fn run_git(cwd: &Path, args: &[&str]) {
-    let status = tokmd_git::git_cmd().current_dir(cwd).args(args).status();
-    assert!(
-        status.as_ref().is_ok_and(|exit| exit.success()),
-        "git {:?} failed: {status:?}",
-        args
-    );
+    let result = common::run_git(cwd, args);
+    assert!(result.is_ok(), "{result:?}");
 }
 
 #[test]

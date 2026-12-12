@@ -64,7 +64,7 @@ fn run_license(
     if input.plan.license {
         #[cfg(all(feature = "content", feature = "walk"))]
         if let Some(list) = input.files {
-            match crate::license::build_license_report(input.root, list, input.limits) {
+            match crate::license::scan_licenses(input.root, list, input.limits, warnings) {
                 Ok(report) => outputs.license = Some(report),
                 Err(err) => warnings.push(format!("license scan failed: {}", err)),
             }

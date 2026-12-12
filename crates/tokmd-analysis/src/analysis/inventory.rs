@@ -1,0 +1,58 @@
+//! Source coordinates owned by one analysis. Resolve the selected checkout
+//! only if a Git enricher or an effort comparison actually requests it.
+
+use std::path::{Path, PathBuf};
+
+use tokmd_types::ExportData;
+
+#[cfg(feature = "git")]
+use super::Scan;
+#[cfg(feature = "git")]
+use crate::git::Repository;
+
+pub(super) type Live<'a> = (
+    &'a Path,
+    &'a [PathBuf],
+    &'a tokmd_scan::__cli::SourcePaths<'a>,
+);
+
+pub(crate) struct Inventory<'a> {
+    pub(crate) root: &'a Path,
+    pub(crate) export: &'a ExportData,
+    #[cfg(feature = "git")]
+    scanned: Option<Scan<'a>>,
+    #[cfg(feature = "git")]
+    repository: std::cell::OnceCell<anyhow::Result<Repository<'a>>>,
+}
+
+impl<'a> Inventory<'a> {
+    pub(crate) fn new(root: &'a Path, export: &'a ExportData, scanned: Option<Live<'a>>) -> Self {
+        #[cfg(not(feature = "git"))]
+        let _ = scanned;
+        Self {
+            root,
+            export,
+            #[cfg(feature = "git")]
+            scanned: scanned.map(Scan::new),
+            #[cfg(feature = "git")]
+            repository: std::cell::OnceCell::new(),
+        }
+    }
+
+    #[cfg(feature = "git")]
+    pub(super) fn disable_unbound_history(&self) {
+        self.repository.get_or_init(|| {
+            Err(anyhow::anyhow!(
+                "saved export does not identify its origin worktree; rerun analysis on the original source paths"
+            ))
+        });
+    }
+
+    #[cfg(feature = "git")]
+    pub(crate) fn repository(&self) -> anyhow::Result<&Repository<'a>> {
+        self.repository
+            .get_or_init(|| Repository::resolve(self.root, self.scanned.as_ref(), self.export))
+            .as_ref()
+            .map_err(|error| anyhow::anyhow!("{error:#}"))
+    }
+}

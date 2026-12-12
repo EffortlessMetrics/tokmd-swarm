@@ -64,7 +64,22 @@ pub use analysis::{AnalysisContext, AnalysisPreset, AnalysisRequest, ImportGranu
 /// Internal support for the matching tokmd CLI.
 #[doc(hidden)]
 pub mod __cli {
-    pub use crate::analysis::{analyze_redacted_inventory, analyze_scan};
+    pub use crate::analysis::analyze_redacted_inventory;
+
+    /// Preserve the inventory for all presets, retaining paths only if used.
+    pub fn file_limit(preset: crate::AnalysisPreset, max_files: Option<usize>) -> Option<usize> {
+        if cfg!(feature = "walk") && crate::preset_plan_for(preset).needs_files() {
+            max_files
+        } else {
+            Some(0)
+        }
+    }
+}
+
+/// Internal support for receipt producers that still have the original scan roots.
+#[doc(hidden)]
+pub mod __scan {
+    pub use crate::analysis::{analyze_saved, analyze_scanned, analyze_unbound};
 }
 
 pub use derived::{build_tree, derive_report};

@@ -44,6 +44,174 @@ fn analyze_receipt_preset_json_smoke() {
 }
 
 #[test]
+fn analyze_duplicate_scans_only_compare_whole_files_within_the_budget() -> anyhow::Result<()> {
+    use anyhow::Context;
+
+    let dir = tempdir()?;
+    let source: String = (0..24)
+        .map(|i| format!("pub fn f_{i}() -> usize {{ {i} }}\n"))
+        .collect();
+    let bytes = source.len() as u64;
+    for path in ["c.rs", "a.rs", "b.rs"] {
+        std::fs::write(dir.path().join(path), &source)?;
+    }
+    for (total, per_file, file_cap, analyzed, pairs) in [
+        (0, bytes * 2, 3, 0, 0),
+        (2 * bytes - 1, bytes * 2, 3, 1, 0),
+        (2 * bytes, bytes, 3, 2, 1),
+        (3 * bytes, bytes - 1, 3, 0, 0),
+        (3 * bytes, bytes, 3, 3, 3),
+        (3 * bytes, bytes, 0, 0, 0),
+        (3 * bytes, bytes, 2, 2, 1),
+    ] {
+        let stdout = Command::new(env!("CARGO_BIN_EXE_tokmd"))
+            .current_dir(dir.path())
+            .args([
+                "--no-progress",
+                "--config",
+                "none",
+                "analyze",
+                ".",
+                "--preset",
+                "deep",
+                "--format",
+                "json",
+                "--no-git",
+                "--near-dup",
+                "--max-bytes",
+            ])
+            .arg(total.to_string())
+            .arg("--max-file-bytes")
+            .arg(per_file.to_string())
+            .arg("--max-files")
+            .arg(file_cap.to_string())
+            .assert()
+            .success()
+            .get_output()
+            .stdout
+            .clone();
+        let receipt: Value = serde_json::from_slice(&stdout)?;
+        let groups = receipt
+            .pointer("/dup/groups")
+            .and_then(Value::as_array)
+            .context("exact groups")?;
+        assert_eq!(
+            groups.len(),
+            usize::from(pairs > 0),
+            "total {total} per file {per_file}"
+        );
+        if pairs == 1 {
+            assert_eq!(
+                receipt.pointer("/dup/groups/0/files"),
+                Some(&serde_json::json!(["a.rs", "b.rs"]))
+            );
+        }
+        if analyzed == 3 {
+            assert_eq!(
+                receipt
+                    .pointer("/dup/density/wasted_pct_of_codebase")
+                    .and_then(Value::as_f64),
+                Some(0.6667)
+            );
+            assert_eq!(
+                receipt
+                    .pointer("/dup/density/by_module/0/module_bytes")
+                    .and_then(Value::as_u64),
+                Some(3 * bytes)
+            );
+        }
+        let near = receipt.pointer("/dup/near").context("near duplicates")?;
+        assert_eq!(
+            near.get("pairs").and_then(Value::as_array).map(Vec::len),
+            Some(pairs)
+        );
+        assert_eq!(
+            near.get("files_analyzed").and_then(Value::as_u64),
+            Some(analyzed)
+        );
+        assert_eq!(
+            near.pointer("/stats/bytes_processed")
+                .and_then(Value::as_u64),
+            Some(bytes * analyzed)
+        );
+        if total < 3 * bytes {
+            let warnings = receipt
+                .get("warnings")
+                .and_then(Value::as_array)
+                .context("warnings")?;
+            assert!(
+                warnings
+                    .iter()
+                    .filter_map(Value::as_str)
+                    .any(|s| s.contains("duplicate") && s.contains("max_bytes"))
+            );
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn duplicate_receipts_distinguish_empty_limits_from_non_text() -> anyhow::Result<()> {
+    let dir = tempdir()?;
+    let path = dir.path().join("sample.rs");
+    for (bytes, cap, reason) in [
+        (b"".as_slice(), "0", "max_file_bytes=0"),
+        (b"fn f() {}\0", "100", "non-text"),
+    ] {
+        std::fs::write(&path, bytes)?;
+        let result = Command::new(env!("CARGO_BIN_EXE_tokmd"))
+            .current_dir(dir.path())
+            .args([
+                "--no-progress",
+                "--config",
+                "none",
+                "analyze",
+                ".",
+                "--preset",
+                "receipt",
+                "--format",
+                "json",
+                "--no-git",
+                "--near-dup",
+                "--max-file-bytes",
+                cap,
+            ])
+            .assert()
+            .success();
+        let receipt: Value = serde_json::from_slice(&result.get_output().stdout)?;
+        assert_eq!(
+            receipt
+                .pointer("/dup/near/files_analyzed")
+                .and_then(Value::as_u64),
+            Some(0)
+        );
+        assert_eq!(
+            receipt
+                .pointer("/dup/near/files_skipped")
+                .and_then(Value::as_u64),
+            Some(1)
+        );
+        assert_eq!(
+            receipt
+                .pointer("/dup/near/stats/bytes_processed")
+                .and_then(Value::as_u64),
+            Some(bytes.len() as u64)
+        );
+        assert!(
+            receipt
+                .get("warnings")
+                .and_then(Value::as_array)
+                .into_iter()
+                .flatten()
+                .filter_map(Value::as_str)
+                .any(|message| message.contains(reason)),
+            "{receipt}"
+        );
+    }
+    Ok(())
+}
+
+#[test]
 fn run_analysis_keeps_the_full_export_when_ranking_ten_files() -> anyhow::Result<()> {
     use anyhow::Context;
     use std::fs;
@@ -913,6 +1081,76 @@ fn supply_preserves_asset_identities_and_reports_unrepresentable_native_names() 
         error.contains("ff2e6a736f6e") && error.contains("retry"),
         "{error}"
     );
+    Ok(())
+}
+
+#[test]
+fn analyze_license_scan_shares_limits_and_reports_partial_data() -> anyhow::Result<()> {
+    use anyhow::Context;
+    use tokmd_types::ScanStatus;
+
+    let dir = tempdir()?;
+    let package = dir.path().join("nested");
+    std::fs::create_dir(&package)?;
+    let manifest = "[package]\nlicense-file='CUSTOM'\n";
+    let text = "Permission is hereby granted, free of charge";
+    std::fs::write(package.join("Cargo.toml"), manifest)?;
+    std::fs::write(package.join("CUSTOM"), text)?;
+    let scan = |flag: &str, max: usize| -> anyhow::Result<tokmd_analysis_types::AnalysisReceipt> {
+        let output = Command::new(env!("CARGO_BIN_EXE_tokmd"))
+            .current_dir(dir.path())
+            .args([
+                "--no-progress",
+                "--config",
+                "none",
+                "analyze",
+                ".",
+                "--preset",
+                "security",
+                "--no-git",
+                "--format",
+                "json",
+                flag,
+                &max.to_string(),
+            ])
+            .output()?;
+        anyhow::ensure!(
+            output.status.success(),
+            "{}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        Ok(serde_json::from_slice(&output.stdout)?)
+    };
+
+    let full = manifest.len() + text.len();
+    for (flag, size) in [
+        ("--max-bytes", 0),
+        ("--max-file-bytes", 0),
+        ("--max-bytes", full - 1),
+        ("--max-file-bytes", text.len() - 1),
+    ] {
+        let receipt = scan(flag, size)?;
+        assert_eq!(receipt.status, ScanStatus::Partial);
+        assert!(
+            receipt
+                .warnings
+                .iter()
+                .any(|warning| warning.contains("license scan") && warning.contains("byte limit"))
+        );
+        let license = receipt.license.context("partial license report")?;
+        assert!(license.findings.is_empty());
+        assert!(license.effective.is_none());
+    }
+    for (flag, size) in [("--max-bytes", full), ("--max-file-bytes", text.len())] {
+        let receipt = scan(flag, size)?;
+        assert_eq!(receipt.status, ScanStatus::Complete);
+        let license = receipt.license.context("complete license report")?;
+        assert_eq!(license.effective.as_deref(), Some("MIT"));
+        assert_eq!(
+            license.findings.first().map(|f| f.source_path.as_str()),
+            Some("nested/CUSTOM")
+        );
+    }
     Ok(())
 }
 

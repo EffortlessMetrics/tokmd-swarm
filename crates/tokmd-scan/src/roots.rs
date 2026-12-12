@@ -25,46 +25,6 @@ pub(super) fn canonical_scan_paths(roots: &[ValidatedRoot]) -> Vec<&Path> {
     paths
 }
 
-/// A saved inventory can be replayed from the worktree root. Keep the
-/// worktree prefix on nested files so sub/a.rs cannot match the history
-/// of a.rs on replay. Only the explicitly selected scopes are walked.
-pub(super) fn analysis_root(scopes: &[PathBuf]) -> Result<PathBuf> {
-    let Some((first, rest)) = scopes.split_first() else {
-        anyhow::bail!("At least one scan root is required");
-    };
-    let mut prefix = if first.is_dir() {
-        first.as_path()
-    } else {
-        first.parent().unwrap_or(first)
-    };
-    for path in rest {
-        while !path.starts_with(prefix) {
-            let Some(parent) = prefix.parent() else {
-                anyhow::bail!("Cannot analyze inputs on different volumes as one inventory");
-            };
-            prefix = parent;
-        }
-    }
-    // Relative labels must not expose the bytes of an implicit ancestor
-    // reached through a valid Unicode alias.
-    let representable = |base: &Path| {
-        scopes.iter().all(|path| {
-            path.strip_prefix(base)
-                .is_ok_and(|rel| rel.to_str().is_some())
-        })
-    };
-    if let Some(worktree) = prefix.ancestors().find(|dir| dir.join(".git").exists())
-        && representable(worktree)
-    {
-        return Ok(worktree.to_path_buf());
-    }
-    let cwd = std::env::current_dir()?.canonicalize()?;
-    if representable(&cwd) {
-        return Ok(cwd);
-    }
-    Ok(prefix.to_path_buf())
-}
-
 /// An explicit descendant can select files hidden or ignored from its parent.
 /// Keep both walks, then reconcile their reports before any display conversion.
 pub(super) fn coalesce_overlapping_reports(
@@ -136,7 +96,7 @@ pub(crate) fn rebase_report_paths(languages: &mut Languages, roots: &[ValidatedR
     }
 }
 
-fn rebase_report_path(path: &Path, roots: &[ValidatedRoot]) -> PathBuf {
+pub(super) fn rebase_report_path(path: &Path, roots: &[ValidatedRoot]) -> PathBuf {
     roots
         .iter()
         .filter_map(|root| {

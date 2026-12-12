@@ -1,15 +1,12 @@
-use std::path::Path;
-
+use crate::analysis::Inventory;
 use tokmd_analysis_types::{DerivedReport, EffortEstimateReport};
-use tokmd_types::ExportData;
 
 use crate::effort::{EffortRequest, build_effort_report};
 
 use super::super::outputs::AnalysisOutputs;
 
 pub(in crate::analysis) fn run(
-    root: &Path,
-    export: &ExportData,
+    inventory: &Inventory<'_>,
     derived: &DerivedReport,
     outputs: &AnalysisOutputs,
     request: Option<&EffortRequest>,
@@ -17,8 +14,7 @@ pub(in crate::analysis) fn run(
 ) -> Option<EffortEstimateReport> {
     let effort_request = request?;
     match build_effort_report(
-        root,
-        export,
+        inventory,
         derived,
         outputs.git.as_ref(),
         outputs.complexity.as_ref(),

@@ -44,7 +44,9 @@ pub(crate) use request::{parse_analysis_preset, parse_effort_request};
 pub fn analyze_workflow(scan: &ScanSettings, analyze: &AnalyzeSettings) -> Result<AnalysisReceipt> {
     let paths = super::scan_paths_or_current_dir(scan);
     let scan_opts = super::settings_to_scan_options(scan);
-    let inventory = tokmd_scan::__cli::scan_for_analysis(&paths, &scan_opts)?;
+    let request = build_analysis_request(analyze)?;
+    let max_files = analysis::__cli::file_limit(request.preset, request.limits.max_files);
+    let inventory = tokmd_scan::__cli::scan_for_analysis(&paths, &scan_opts, max_files, &[])?;
     let export = ExportSettings::default();
     let data = tokmd_model::try_create_export_data(
         &inventory.languages,
@@ -60,8 +62,8 @@ pub fn analyze_workflow(scan: &ScanSettings, analyze: &AnalyzeSettings) -> Resul
         receipt,
         scan.paths.clone(),
         inventory.root,
-        analyze,
-        Some(&inventory.scopes),
+        request,
+        Some(&inventory.selection),
     )
 }
 
@@ -122,10 +124,9 @@ fn analyze_with_export_receipt(
     export_receipt: ExportReceipt,
     inputs: Vec<String>,
     root: PathBuf,
-    analyze: &AnalyzeSettings,
-    paths: Option<&[PathBuf]>,
+    request: analysis::AnalysisRequest,
+    selection: Option<&tokmd_scan::__cli::AnalysisSelection>,
 ) -> Result<AnalysisReceipt> {
-    let request = build_analysis_request(analyze)?;
     let source = AnalysisSource {
         inputs,
         export_path: None,
@@ -144,8 +145,8 @@ fn analyze_with_export_receipt(
         source,
     };
 
-    if let Some(paths) = paths {
-        analysis::__cli::analyze_scan(ctx, request, paths, &[])
+    if let Some(selection) = selection {
+        analysis::__scan::analyze_scanned(ctx, request, selection)
     } else {
         analysis::analyze(ctx, request)
     }
@@ -161,7 +162,13 @@ fn analyze_prepared_input(
         root,
         materialized_scan: _materialized_scan,
     } = prepared;
-    analyze_with_export_receipt(export_receipt, logical_inputs, root, analyze, None)
+    analyze_with_export_receipt(
+        export_receipt,
+        logical_inputs,
+        root,
+        build_analysis_request(analyze)?,
+        None,
+    )
 }
 
 fn child_include_mode_to_string(mode: ChildIncludeMode) -> String {

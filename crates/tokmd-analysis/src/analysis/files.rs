@@ -1,3 +1,4 @@
+use std::borrow::Cow;
 use std::path::{Path, PathBuf};
 
 #[cfg(feature = "walk")]
@@ -7,6 +8,7 @@ use crate::grid::PresetPlan;
 #[cfg(feature = "walk")]
 use anyhow::{Context, Result};
 use tokmd_analysis_types::AnalysisSource;
+use tokmd_scan::__cli::AnalysisSelection;
 
 #[cfg(any(feature = "walk", feature = "content"))]
 pub(super) const ROOTLESS_FILE_ANALYSIS_WARNING: &str =
@@ -14,6 +16,18 @@ pub(super) const ROOTLESS_FILE_ANALYSIS_WARNING: &str =
 #[cfg(feature = "git")]
 pub(super) const ROOTLESS_GIT_ANALYSIS_WARNING: &str =
     "in-memory analysis has no host root; skipping git-backed enrichers";
+
+/// File reads use native paths. Lookup keys use exactly the caller-facing
+/// export spelling, including the omitted leading separator on Unix.
+/// Scan and replay already eliminate redundant components in relative paths.
+#[cfg(any(feature = "walk", feature = "content"))]
+pub(crate) fn file_label(path: &Path) -> anyhow::Result<Cow<'_, str>> {
+    if cfg!(windows) || path.has_root() {
+        Ok(Cow::Owned(tokmd_io_port::source_path_label(path)?))
+    } else {
+        Ok(Cow::Borrowed(tokmd_io_port::validate_source_path(path)?))
+    }
+}
 
 pub(super) fn has_host_root(root: &Path) -> bool {
     !root.as_os_str().is_empty()
@@ -51,38 +65,52 @@ fn source_uses_ad_hoc_paths(source: &AnalysisSource) -> bool {
         && source.export_schema_version.is_none()
 }
 
-pub(super) fn collect_required_files(
+pub(super) fn collect_required_files<'a>(
     root: &Path,
     analysis_roots: &[PathBuf],
     plan: &PresetPlan,
     max_files: Option<usize>,
-    has_host_root: bool,
-    outputs: &[PathBuf],
+    live: Option<&'a AnalysisSelection>,
     warnings: &mut Vec<String>,
-) -> Option<Vec<PathBuf>> {
+) -> Option<Cow<'a, [PathBuf]>> {
     if !plan.needs_files() {
         return None;
     }
 
     #[cfg(feature = "walk")]
     {
-        if has_host_root {
-            match collect_scoped_files(root, analysis_roots, max_files, outputs) {
-                Ok(list) => Some(list),
-                Err(err) => {
-                    warnings.push(format!("walk failed: {}", err));
-                    None
-                }
-            }
-        } else {
+        if !has_host_root(root) {
             push_warning_once(warnings, ROOTLESS_FILE_ANALYSIS_WARNING);
-            None
+            return None;
+        }
+
+        let files = match live {
+            Some(scan) => {
+                let files = scan.files();
+                let limit = max_files.unwrap_or(files.len()).min(files.len());
+                let (files, _) = files.split_at(limit);
+                Ok(Cow::Borrowed(files))
+            }
+            None => collect_scoped_files(root, analysis_roots, max_files).map(Cow::Owned),
+        };
+        let validated = files.and_then(|files| {
+            for path in files.iter() {
+                tokmd_io_port::validate_source_path(path)?;
+            }
+            Ok(files)
+        });
+        match validated {
+            Ok(files) => Some(files),
+            Err(error) => {
+                warnings.push(format!("walk failed: {error}"));
+                None
+            }
         }
     }
 
     #[cfg(not(feature = "walk"))]
     {
-        let _ = (root, analysis_roots, max_files, has_host_root, outputs);
+        let _ = (root, analysis_roots, max_files, live);
         warnings.push(
             crate::grid::DisabledFeature::FileInventory
                 .warning()
@@ -129,7 +157,6 @@ fn collect_scoped_files(
     root: &Path,
     analysis_roots: &[PathBuf],
     max_files: Option<usize>,
-    outputs: &[PathBuf],
 ) -> Result<Vec<PathBuf>> {
     if max_files == Some(0) {
         return Ok(Vec::new());
@@ -169,18 +196,6 @@ fn collect_scoped_files(
         }
     }
 
-    // Live runs have no file limit. Exclude previous and staged artifacts
-    // before validating any labels or handing paths to the enrichers.
-    if !outputs.is_empty() {
-        let excluded = outputs
-            .iter()
-            .filter_map(|p| p.strip_prefix(root).ok())
-            .collect::<Vec<_>>();
-        files.retain(|p| !excluded.iter().any(|prefix| p.starts_with(prefix)));
-    }
-    for path in &files {
-        tokmd_io_port::validate_source_path(path)?;
-    }
     Ok(files.into_iter().collect())
 }
 
@@ -312,8 +327,7 @@ mod tests {
             &[PathBuf::from("src")],
             &plan_needing_files(),
             None,
-            true,
-            &[],
+            None,
             &mut warnings,
         )
         .context("expected a file inventory")?;
@@ -340,8 +354,7 @@ mod tests {
             &[PathBuf::from("src/main.rs")],
             &plan_needing_files(),
             None,
-            true,
-            &[],
+            None,
             &mut warnings,
         )
         .context("expected a file inventory")?;
@@ -371,8 +384,7 @@ mod tests {
             &[PathBuf::from(".")],
             &plan_needing_files(),
             None,
-            true,
-            &[],
+            None,
             &mut warnings,
         )
         .context("expected a file inventory")?;
@@ -399,12 +411,12 @@ mod tests {
             PathBuf::from("a"),
             PathBuf::from("middle.rs"),
         ];
-        let all = collect_scoped_files(dir.path(), &scopes, None, &[])?;
+        let all = collect_scoped_files(dir.path(), &scopes, None)?;
         for _ in 0..scopes.len() {
             for limit in 0..=all.len() + 1 {
                 let expected: Vec<_> = all.iter().take(limit).cloned().collect();
                 assert_eq!(
-                    collect_scoped_files(dir.path(), &scopes, Some(limit), &[])?,
+                    collect_scoped_files(dir.path(), &scopes, Some(limit))?,
                     expected,
                     "scopes {scopes:?}, limit {limit}"
                 );
@@ -428,7 +440,7 @@ mod tests {
         ];
 
         assert_eq!(
-            collect_scoped_files(dir.path(), &scopes, Some(2), &[])?,
+            collect_scoped_files(dir.path(), &scopes, Some(2))?,
             vec![PathBuf::from("src/a.rs"), PathBuf::from("src/b.rs")]
         );
         Ok(())

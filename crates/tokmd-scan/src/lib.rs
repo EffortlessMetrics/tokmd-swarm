@@ -40,6 +40,8 @@ use tokmd_types::ConfigMode;
 ///
 /// Supply at least one root. An empty directory is valid and yields an
 /// empty inventory. Repeated or nested roots count each native path once.
+/// A discovered `.git` entry is skipped even when hidden files are included.
+/// As with other exclusions, explicitly supplied roots remain eligible.
 ///
 /// # Examples
 ///
@@ -80,36 +82,69 @@ pub mod __cli {
     pub use crate::exclude::destinations::{DestinationError, destination_path, output_exclusion};
 
     pub use crate::ignore_patterns::explain::{matching_exclude_flags, matching_tokeignore};
+    pub use crate::sources::{AmbiguousSource, SourcePaths};
 
-    /// Keep physical roots with the rows used for live enrichment. Public
-    /// scan() still rebases reports to the caller's original input names.
+    /// Inventory and file selection use the same roots and exclusions.
     pub struct AnalysisScan {
         pub languages: Languages,
         pub root: PathBuf,
-        pub scopes: Vec<PathBuf>,
+        pub selection: AnalysisSelection,
     }
 
-    pub fn scan_for_analysis(paths: &[PathBuf], args: &ScanOptions) -> Result<AnalysisScan> {
-        let (mut languages, roots) = super::scan_native(paths, args, &[])?;
-        let scopes = super::canonical_scan_paths(&roots)
-            .into_iter()
-            .map(std::path::Path::to_path_buf)
-            .collect::<Vec<_>>();
-        let root = super::roots::analysis_root(&scopes)?;
-        for language in languages.values_mut() {
-            for report in language
-                .reports
-                .iter_mut()
-                .chain(language.children.values_mut().flatten())
-            {
-                report.name = report.name.strip_prefix(&root)?.to_path_buf();
-            }
+    /// Retain only the requested prefix for file-backed reports. Git and
+    /// near-duplicate ranking use the source names of all language reports.
+    #[derive(Debug, Clone)]
+    pub struct AnalysisSelection {
+        inputs: Vec<PathBuf>,
+        sources: SourcePaths<'static>,
+        files: Vec<PathBuf>,
+    }
+
+    impl AnalysisSelection {
+        pub fn inputs(&self) -> &[PathBuf] {
+            &self.inputs
         }
+
+        pub fn files(&self) -> &[PathBuf] {
+            &self.files
+        }
+
+        pub fn sources(&self) -> &SourcePaths<'_> {
+            &self.sources
+        }
+    }
+
+    pub fn scan_for_analysis(
+        paths: &[PathBuf],
+        args: &ScanOptions,
+        max_files: Option<usize>,
+        outputs: &[&std::path::Path],
+    ) -> Result<AnalysisScan> {
+        let super::NativeScan {
+            mut languages,
+            roots,
+            mut files,
+        } = super::scan_native(paths, args, outputs, max_files)?;
+        super::rebase_report_paths(&mut languages, &roots);
         super::ensure_source_encoding(&languages)?;
+        let sources = SourcePaths::from_languages(&languages)?.into_owned();
+        for path in &mut files {
+            let caller = super::roots::rebase_report_path(path, &roots);
+            // Preserve absolute roots, aliases and '..' components. Remove
+            // repeated separators and '.' just as the exported labels do.
+            *path = caller
+                .components()
+                .filter(|c| *c != std::path::Component::CurDir)
+                .collect();
+        }
         Ok(AnalysisScan {
             languages,
-            root,
-            scopes,
+            root: std::env::current_dir()?,
+            selection: AnalysisSelection {
+                inputs: paths.to_vec(),
+                sources,
+                files,
+            },
         })
     }
 
@@ -130,36 +165,58 @@ fn scan_excluding_outputs(
     args: &ScanOptions,
     outputs: &[&std::path::Path],
 ) -> Result<Languages> {
-    let (mut languages, roots) = scan_native(paths, args, outputs)?;
+    let NativeScan {
+        mut languages,
+        roots,
+        ..
+    } = scan_native(paths, args, outputs, Some(0))?;
     rebase_report_paths(&mut languages, &roots);
     ensure_source_encoding(&languages)?;
     Ok(languages)
+}
+
+struct NativeScan {
+    languages: Languages,
+    roots: Vec<path::ValidatedRoot>,
+    files: Vec<PathBuf>,
 }
 
 fn scan_native(
     paths: &[PathBuf],
     args: &ScanOptions,
     outputs: &[&std::path::Path],
-) -> Result<(Languages, Vec<path::ValidatedRoot>)> {
+    max_files: Option<usize>,
+) -> Result<NativeScan> {
     for path in paths {
         validate_source_path(path)?;
     }
     let mut roots = validated_scan_roots(paths)?;
     let mut ignores = exclude::destinations::exact_output_patterns(&mut roots, outputs)?;
     if roots.is_empty() {
-        return Ok((Languages::new(), roots));
+        return Ok(NativeScan {
+            languages: Languages::new(),
+            roots,
+            files: Vec::new(),
+        });
     }
     let cfg = config_from_scan_options(args);
     ignores.extend(ignored_patterns(args, &roots));
-    let ignore_refs: Vec<_> = ignores.iter().map(String::as_str).collect();
+    // Keep private Git bookkeeping out of both the inventory and analysis,
+    // even with hidden sources enabled. Match the entry, not its ancestors,
+    // so explicitly supplied paths inside .git are still valid roots.
+    let ignore_refs: Vec<_> = ignores.iter().map(String::as_str).chain([".git"]).collect();
     let scan_paths = canonical_scan_paths(&roots);
 
-    ensure_complete_walk(&scan_paths, &ignore_refs, &cfg)?;
+    let files = ensure_complete_walk(&scan_paths, &ignore_refs, &cfg, max_files)?;
     let mut languages = Languages::new();
     languages.get_statistics(&scan_paths, &ignore_refs, &cfg);
     ensure_complete_scan(&languages)?;
     coalesce_overlapping_reports(&mut languages, &scan_paths)?;
-    Ok((languages, roots))
+    Ok(NativeScan {
+        languages,
+        roots,
+        files,
+    })
 }
 
 /// Build the `tokei` config used for a scan from clap-free `ScanOptions`.
@@ -511,6 +568,7 @@ mod in_memory;
 pub mod math;
 pub mod path;
 mod roots;
+mod sources;
 pub mod tokeignore;
 pub mod walk;
 

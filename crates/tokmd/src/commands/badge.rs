@@ -74,7 +74,25 @@ pub(crate) fn handle(args: cli::BadgeArgs, global: &cli::GlobalArgs) -> Result<(
     };
     let receipt = bundle.analyze(source, request)?;
 
-    let value = match metric {
+    let value = badge_metric_value(metric, &receipt);
+    let label = badge_metric_label(metric);
+    let svg = badge_svg(label, &value);
+
+    if let Some(output) = args.output {
+        std::fs::write(&output, svg)
+            .with_context(|| format!("Failed to write badge to {}", output.display()))?;
+    } else {
+        crate::stdout::bytes("badge SVG", svg)?;
+    }
+
+    Ok(())
+}
+
+fn badge_metric_value(
+    metric: cli::BadgeMetric,
+    receipt: &tokmd_analysis_types::AnalysisReceipt,
+) -> String {
+    match metric {
         cli::BadgeMetric::Lines => receipt
             .derived
             .as_ref()
@@ -106,19 +124,7 @@ pub(crate) fn handle(args: cli::BadgeArgs, global: &cli::GlobalArgs) -> Result<(
             .and_then(|g| g.hotspots.first())
             .map(|h| h.score.to_string())
             .unwrap_or_else(|| "n/a".to_string()),
-    };
-
-    let label = badge_metric_label(metric);
-    let svg = badge_svg(label, &value);
-
-    if let Some(output) = args.output {
-        std::fs::write(&output, svg)
-            .with_context(|| format!("Failed to write badge to {}", output.display()))?;
-    } else {
-        crate::stdout::bytes("badge SVG", svg)?;
     }
-
-    Ok(())
 }
 
 fn badge_metric_label(metric: cli::BadgeMetric) -> &'static str {

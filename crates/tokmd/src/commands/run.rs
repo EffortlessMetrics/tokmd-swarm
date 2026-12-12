@@ -32,18 +32,24 @@ pub(crate) fn handle(args: cli::RunArgs, global: &cli::GlobalArgs) -> Result<()>
     progress.set_message("Scanning codebase...");
     let scan_opts = ScanOptions::from(global);
     let effective_scan_opts = scan_options(&args, &scan_opts)?;
-    let scan::__cli::AnalysisScan {
-        languages,
-        root,
-        scopes,
-    } = scan::__cli::scan_for_analysis(&args.paths, &effective_scan_opts)?;
-
-    // 2. Determine output directory
-    let output_dir = create_run_directory(args.output_dir, args.name)?;
     let redact_mode = args
         .redact
         .map(Into::into)
         .unwrap_or(tokmd_types::RedactMode::None);
+    let max_files = match args.analysis {
+        Some(preset) if redact_mode == tokmd_types::RedactMode::None => {
+            analysis::__cli::file_limit(analysis_utils::map_preset(preset), None)
+        }
+        _ => Some(0),
+    };
+    let scan::__cli::AnalysisScan {
+        languages,
+        root,
+        selection,
+    } = scan::__cli::scan_for_analysis(&args.paths, &effective_scan_opts, max_files, &[])?;
+
+    // 2. Determine output directory
+    let output_dir = create_run_directory(args.output_dir, args.name)?;
     if redact_mode != tokmd_types::RedactMode::None && args.analysis.is_none() {
         redaction::check_retained_analysis(&output_dir)?;
     }
@@ -85,15 +91,7 @@ pub(crate) fn handle(args: cli::RunArgs, global: &cli::GlobalArgs) -> Result<()>
             root,
             export: export_data,
         };
-        write_analysis(
-            &generation,
-            &output_dir,
-            ctx,
-            &scopes,
-            redact_mode,
-            preset,
-            global,
-        )?;
+        write_analysis(&generation, ctx, &selection, redact_mode, preset, global)?;
     }
 
     generation.publish_run(args.analysis.is_some())
@@ -269,9 +267,8 @@ fn analysis_source(
 
 fn write_analysis(
     generation: &crate::bundle_generation::Generation,
-    output_dir: &Path,
     ctx: analysis::AnalysisContext,
-    scopes: &[PathBuf],
+    selection: &scan::__cli::AnalysisSelection,
     redact_mode: tokmd_types::RedactMode,
     preset: cli::AnalysisPreset,
     global: &cli::GlobalArgs,
@@ -316,8 +313,7 @@ fn write_analysis(
             near_dup_exclude: Vec::new(),
             effort: None,
         };
-        let excluded = generated_outputs(output_dir, scopes)?;
-        analysis::__cli::analyze_scan(ctx, request, scopes, &excluded)?
+        analysis::__scan::analyze_scanned(ctx, request, selection)?
     };
     progress.finish_and_clear();
     analysis_utils::write_run_markdown(&receipt, generation.path(), notice)?;
@@ -327,21 +323,6 @@ fn write_analysis(
         tokmd_types::AnalysisFormat::Json,
     )?;
     Ok(())
-}
-
-// Match the inventory exclusions when this run writes inside the inputs.
-// When an output directory also contains a root, keep all user sources.
-fn generated_outputs(output: &Path, inputs: &[PathBuf]) -> Result<Vec<PathBuf>> {
-    let dest = output.canonicalize()?;
-    for path in inputs {
-        if path.starts_with(&dest) {
-            return Ok(RUN_OUTPUTS
-                .into_iter()
-                .map(|name| dest.join(name))
-                .collect());
-        }
-    }
-    Ok(vec![dest])
 }
 
 fn now_ms() -> u128 {

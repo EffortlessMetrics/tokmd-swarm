@@ -2569,6 +2569,7 @@ dependencies = [
  "tokmd-io-port",
  "tokmd-scan",
  "tokmd-types",
+ "toml 1.1.5+spec-1.1.0",
  "tree-sitter",
  "tree-sitter-python",
  "tree-sitter-rust",

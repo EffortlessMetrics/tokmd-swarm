@@ -1,0 +1,160 @@
+//! Exercise the CLI protocol over a real Git process and a disposable worktree.
+mod support;
+use anyhow::{Context, Result, ensure};
+use std::{fs, path::Path};
+use tokmd_git::collect_history;
+
+fn fixture() -> Result<Option<tempfile::TempDir>> {
+    if !tokmd_git::git_available() {
+        eprintln!("skipping Git history fixture because Git is unavailable");
+        return Ok(None);
+    }
+    Ok(Some(tempfile::tempdir()?))
+}
+
+fn git(root: &Path, args: &[&str]) -> Result<()> {
+    let out = support::git_in(root)
+        .args([
+            "-c",
+            "user.name=History",
+            "-c",
+            "user.email=lead|history@example.invalid",
+            "-c",
+            "commit.gpgsign=false",
+        ])
+        .env_remove("GIT_AUTHOR_NAME")
+        .env_remove("GIT_AUTHOR_EMAIL")
+        .env_remove("GIT_AUTHOR_DATE")
+        .env_remove("GIT_COMMITTER_NAME")
+        .env_remove("GIT_COMMITTER_EMAIL")
+        .env_remove("GIT_COMMITTER_DATE")
+        .args(args)
+        .output()?;
+    ensure!(
+        out.status.success(),
+        "{args:?} failed: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    Ok(())
+}
+
+#[test]
+fn log_preserves_metadata_empty_commits_and_raw_file_names() -> Result<()> {
+    let Some(dir) = fixture()? else {
+        return Ok(());
+    };
+    let root = dir.path();
+    git(root, &["init", "-q"])?;
+    git(root, &["config", "log.showRoot", "false"])?;
+    git(root, &["config", "log.showSignature", "true"])?;
+    git(root, &["config", "log.showNotes", "true"])?;
+    git(root, &["config", "core.quotePath", "true"])?;
+    git(root, &["config", "color.ui", "always"])?;
+    git(root, &["config", "format.pretty", "%s"])?;
+    let mut files = vec![" leading.rs", "dir/name.rs", "雪.rs"];
+    if cfg!(unix) {
+        files.extend([
+            "\nleading.rs",
+            "line\nbreak.rs",
+            "pipe|file.rs",
+            "tab\tfile.rs",
+            "\"quote.rs",
+            r"dir\name.rs",
+        ]);
+    }
+    fs::create_dir(root.join("dir"))?;
+    for path in &files {
+        fs::write(root.join(path), "fn sample() {}\n")?;
+    }
+    git(root, &["add", "--all"])?;
+    git(root, &["commit", "-qm", "first|subject"])?;
+    git(root, &["notes", "add", "-m", "a note is not a file"])?;
+    git(
+        root,
+        &[
+            "commit",
+            "--allow-empty",
+            "--allow-empty-message",
+            "-qm",
+            "",
+        ],
+    )?;
+    fs::write(root.join("dir/name.rs"), "fn changed() {}\n")?;
+    git(root, &["commit", "-qam", "last"])?;
+    let history = collect_history(root, None, None)?;
+    let [last, empty, first] = history.as_slice() else {
+        anyhow::bail!("unexpected history: {history:?}")
+    };
+    assert_eq!(last.files, ["dir/name.rs"]);
+    assert!(empty.subject.is_empty() && empty.files.is_empty());
+    assert_eq!(first.subject, "first|subject");
+    assert_eq!(first.author, "lead|history@example.invalid");
+    assert!(first.timestamp > 0);
+    assert!(first.hash.as_deref().is_some_and(|h| h.len() >= 40));
+    files.sort_unstable();
+    let mut seen = first.files.clone();
+    seen.sort_unstable();
+    assert_eq!(seen, files);
+
+    let all = collect_history(root, None, Some(0))?;
+    assert_eq!(all.len(), 3);
+    assert!(all.iter().all(|c| c.files.is_empty()));
+    let limited = collect_history(root, Some(2), Some(1))?;
+    assert_eq!(limited.len(), 2);
+    assert!(limited.last().context("last")?.files.is_empty());
+    Ok(())
+}
+
+#[cfg(all(unix, not(target_vendor = "apple")))]
+#[test]
+fn history_does_not_alias_invalid_names_to_replacement_characters() -> Result<()> {
+    use std::os::unix::ffi::OsStrExt;
+    let Some(td) = fixture()? else {
+        return Ok(());
+    };
+    let root = td.path();
+    git(root, &["init", "-q"])?;
+    fs::write(
+        root.join(std::ffi::OsStr::from_bytes(b"bad-\xff.rs")),
+        "fn raw() {}",
+    )?;
+    fs::write(root.join("bad-�.rs"), "fn unicode() {}")?;
+    git(root, &["add", "."])?;
+    git(root, &["commit", "-qm", "ambiguous if decoded lossily"])?;
+    assert!(collect_history(root, None, None).is_err());
+    Ok(())
+}
+
+#[test]
+fn rejected_parent_never_seeds_a_valid_directory_cache() -> Result<()> {
+    let Some(dir) = fixture()? else {
+        return Ok(());
+    };
+    let root = dir.path();
+    git(root, &["init", "-q"])?;
+    fs::create_dir_all(root.join("inner/src"))?;
+    fs::write(root.join("inner/.git"), "gitdir: missing\n")?;
+    let worktree =
+        tokmd_git::__scan::Worktree::from_roots(root, &[".".into()]).context("repo root")?;
+    let mut keys = tokmd_git::__scan::RepositoryKeys::new(worktree.repo());
+    for name in ["a.rs", "b.rs"] {
+        let label = format!("inner/src/{name}");
+        let key = worktree
+            .candidate_key(&label, Path::new(&label))
+            .context("candidate")?;
+        assert!(keys.check(&key).is_none(), "{label}");
+    }
+    assert!(keys.check("sibling/ok.rs").is_some());
+    for name in [
+        "",
+        "a//b",
+        "/tmp/file",
+        "a/../b",
+        ".git/config",
+        "a/./b",
+        "bad\0name",
+    ] {
+        assert!(keys.check(name).is_none(), "{name:?}");
+    }
+    Ok(())
+}

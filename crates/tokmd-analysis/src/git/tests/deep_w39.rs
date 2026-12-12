@@ -281,12 +281,13 @@ fn single_commit_single_file() {
 }
 
 #[test]
-fn backslash_paths_normalized() {
-    let export = make_export(vec![make_row("src/lib.rs", "src", 20)]);
-    let commits = vec![make_commit(DAY, "a", "c1", &["src\\lib.rs"])];
-    let report = build_git_report(Path::new("."), &export, &commits).unwrap();
+fn saved_backslash_paths_normalized() -> anyhow::Result<()> {
+    let export = make_export(vec![make_row("src\\lib.rs", "src", 20)]);
+    let commits = vec![make_commit(DAY, "a", "c1", &["src/lib.rs"])];
+    let report = build_git_report(Path::new("."), &export, &commits)?;
     assert_eq!(report.hotspots.len(), 1);
     assert_eq!(report.hotspots[0].path, "src/lib.rs");
+    Ok(())
 }
 
 #[test]

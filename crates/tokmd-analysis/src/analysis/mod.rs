@@ -11,8 +11,17 @@ use crate::util::now_ms;
 
 mod enrichers;
 mod files;
+mod inventory;
+#[cfg(feature = "git")]
+mod scan;
+#[cfg(any(feature = "walk", feature = "content"))]
+pub(crate) use files::file_label;
+pub(crate) use inventory::Inventory;
+#[cfg(feature = "git")]
+pub(crate) use scan::Scan;
 mod outputs;
 mod redaction;
+mod saved;
 mod setup;
 
 use outputs::AnalysisOutputs;
@@ -63,52 +72,99 @@ fn preset_plan(preset: AnalysisPreset) -> PresetPlan {
     preset_plan_for(preset)
 }
 
+/// Analyze an existing inventory. Its metadata may describe a previous scan.
 pub fn analyze(ctx: AnalysisContext, req: AnalysisRequest) -> Result<AnalysisReceipt> {
-    analyze_scoped(ctx, req, None, &[])
+    analyze_input(ctx, req, Input::Discover)
 }
 
-/// Analyze the inputs of a live scan. Saved export metadata describes
-/// provenance and does not authorize a walk of the whole output directory.
-pub fn analyze_scan(
-    ctx: AnalysisContext,
-    req: AnalysisRequest,
-    paths: &[PathBuf],
-    outputs: &[PathBuf],
-) -> Result<AnalysisReceipt> {
-    analyze_scoped(ctx, req, Some(paths), outputs)
+/// A legacy CLI file records labels but no worktree identity. A current
+/// directory or a directory containing a copy cannot prove its origin.
+pub fn analyze_unbound(ctx: AnalysisContext, req: AnalysisRequest) -> Result<AnalysisReceipt> {
+    analyze_saved(ctx, req, true)
 }
 
-fn analyze_scoped(
+/// Saved labels can only identify local files when the exporter retained
+/// the original names. Neither case can establish Git worktree identity.
+pub fn analyze_saved(
     ctx: AnalysisContext,
     req: AnalysisRequest,
-    live: Option<&[PathBuf]>,
-    outputs: &[PathBuf],
+    original_paths: bool,
 ) -> Result<AnalysisReceipt> {
-    let saved_roots;
-    let analysis_roots = match live {
-        Some(paths) => paths,
-        None => {
-            saved_roots = files::analysis_roots(&ctx.source);
-            &saved_roots
-        }
-    };
+    analyze_input(ctx, req, Input::Unbound { original_paths })
+}
+
+enum Input<'a> {
+    Discover,
+    Unbound { original_paths: bool },
+    Scanned(&'a tokmd_scan::__cli::AnalysisSelection),
+}
+
+/// Analyze the receipt of a live scan with its original caller roots.
+pub fn analyze_scanned(
+    ctx: AnalysisContext,
+    req: AnalysisRequest,
+    selection: &tokmd_scan::__cli::AnalysisSelection,
+) -> Result<AnalysisReceipt> {
+    analyze_input(ctx, req, Input::Scanned(selection))
+}
+
+fn analyze_input(
+    ctx: AnalysisContext,
+    req: AnalysisRequest,
+    input: Input<'_>,
+) -> Result<AnalysisReceipt> {
     let mut warnings = Vec::new();
     let mut derived = setup::build_derived(&ctx.export, &req);
+    let analysis_roots =
+        matches!(input, Input::Discover).then(|| files::analysis_roots(&ctx.source));
     let source = setup::source_with_signature(ctx.source, derived.integrity.hash.clone());
 
     let plan = preset_plan(req.preset);
     let include_git = req.git.unwrap_or(plan.git);
-    let has_host_root = files::has_host_root(&ctx.root);
-    let files = files::collect_required_files(
-        &ctx.root,
-        analysis_roots,
-        &plan,
-        req.limits.max_files,
-        has_host_root,
-        outputs,
-        &mut warnings,
-    );
-    let file_slice = files.as_deref();
+    let scanned = match input {
+        Input::Scanned(live) => Some(live),
+        _ => None,
+    };
+    let live = scanned.map(|scan| (ctx.root.as_path(), scan.inputs(), scan.sources()));
+    let inventory = Inventory::new(&ctx.root, &ctx.export, live);
+    #[cfg(feature = "git")]
+    if matches!(input, Input::Unbound { .. }) {
+        inventory.disable_unbound_history();
+    }
+    let has_host_root = files::has_host_root(inventory.root);
+    let replay;
+    let discovered;
+    let (file_slice, file_export, near_export) = match input {
+        Input::Unbound { original_paths } => {
+            replay = saved::select(
+                inventory.root,
+                &ctx.export,
+                original_paths,
+                &plan,
+                &req,
+                &mut warnings,
+            );
+            match &replay {
+                Some(saved) => (
+                    Some(saved.files.as_slice()),
+                    saved.inventory.as_ref(),
+                    Some(saved.candidates.as_ref().unwrap_or(&saved.inventory)),
+                ),
+                None => (None, &ctx.export, None),
+            }
+        }
+        _ => {
+            discovered = files::collect_required_files(
+                &ctx.root,
+                analysis_roots.as_deref().unwrap_or_default(),
+                &plan,
+                req.limits.max_files,
+                scanned,
+                &mut warnings,
+            );
+            (discovered.as_deref(), &ctx.export, Some(&ctx.export))
+        }
+    };
     // Some enrichers still join by labels that treat either slash as a separator.
     // Supply's native asset and lockfile rows can carry a literal Unix backslash.
     #[cfg(all(unix, feature = "effort"))]
@@ -129,12 +185,21 @@ fn analyze_scoped(
         }
     }
 
+    // A live scan retained the caller's native spelling, including absolute
+    // and drive-prefixed paths. Keep that prefix in cross-report lookup keys.
+    let file_root = if scanned.is_some() {
+        std::path::Path::new(".")
+    } else {
+        ctx.root.as_path()
+    };
     let mut outputs = AnalysisOutputs::default();
-    enrichers::inventory::run(&ctx.root, file_slice, &plan, &mut outputs, &mut warnings);
+    enrichers::inventory::run(file_root, file_slice, &plan, &mut outputs, &mut warnings);
     enrichers::content::run(
         enrichers::content::ContentInput {
-            root: &ctx.root,
-            export: &ctx.export,
+            root: file_root,
+            export: file_export,
+            near_export,
+            sources: scanned.map(|scan| scan.sources()),
             files: file_slice,
             plan: &plan,
             req: &req,
@@ -146,9 +211,7 @@ fn analyze_scoped(
     );
     enrichers::git::run(
         enrichers::git::GitInput {
-            root: &ctx.root,
-            scopes: live,
-            export: &ctx.export,
+            inventory: &inventory,
             plan: &plan,
             include_git,
             max_commits: req.limits.max_commits,
@@ -158,11 +221,17 @@ fn analyze_scoped(
         &mut outputs,
         &mut warnings,
     )?;
-    enrichers::semantic::run(&ctx.export, &derived, &plan, &mut outputs, &mut warnings);
+    enrichers::semantic::run(
+        inventory.export,
+        &derived,
+        &plan,
+        &mut outputs,
+        &mut warnings,
+    );
     enrichers::code_quality::run(
         enrichers::code_quality::CodeQualityInput {
-            root: &ctx.root,
-            export: &ctx.export,
+            root: file_root,
+            export: file_export,
             files: file_slice,
             plan: &plan,
             limits: &req.limits,
@@ -174,8 +243,7 @@ fn analyze_scoped(
 
     #[cfg(feature = "effort")]
     let effort = enrichers::effort::run(
-        &ctx.root,
-        &ctx.export,
+        &inventory,
         &derived,
         &outputs,
         req.effort.as_ref(),

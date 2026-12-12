@@ -22,6 +22,8 @@ pub use facts::{
     SyntaxCallSite, SyntaxExport, SyntaxFacts, SyntaxImport, SyntaxReviewSeverity,
     SyntaxReviewSignal, SyntaxRiskSeam, SyntaxSpan, SyntaxSymbol,
 };
+#[doc(hidden)]
+pub use registry::parse_syntax_file;
 pub use registry::{
     DEFAULT_MAX_SYNTAX_BYTES, SyntaxParseOptions, SyntaxParseReceipt, SyntaxParseStatus,
     SyntaxParserCapability, normalize_syntax_path, parse_syntax_receipt, syntax_capabilities,

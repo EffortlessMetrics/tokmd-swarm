@@ -9,6 +9,7 @@ use tokmd_scan as scan;
 
 #[derive(Debug, Clone)]
 pub(crate) struct ExportMetaLite {
+    original_paths: bool,
     pub(crate) schema_version: Option<u32>,
     pub(crate) generated_at_ms: Option<u128>,
     pub(crate) module_roots: Vec<String>,
@@ -19,6 +20,7 @@ pub(crate) struct ExportMetaLite {
 impl Default for ExportMetaLite {
     fn default() -> Self {
         Self {
+            original_paths: false,
             schema_version: None,
             generated_at_ms: None,
             // Expanded defaults to cover standard project structures for ad-hoc scans
@@ -38,10 +40,12 @@ pub(crate) struct ExportBundle {
     /// The user-provided entry point (e.g., receipt.json or the run directory)
     pub(crate) entry_point: Option<PathBuf>,
     pub(crate) root: PathBuf,
-    live_scopes: Option<Vec<PathBuf>>,
+    live: Option<scan::__cli::AnalysisSelection>,
 }
 
 impl ExportBundle {
+    /// Only the loader knows whether the rows came from a live scan. A
+    /// saved export can describe the same inputs using different coordinates.
     pub(crate) fn analyze(
         self,
         source: tokmd_analysis_types::AnalysisSource,
@@ -52,10 +56,9 @@ impl ExportBundle {
             root: self.root,
             source,
         };
-        if let Some(scopes) = self.live_scopes {
-            tokmd_analysis::__cli::analyze_scan(ctx, request, &scopes, &[])
-        } else {
-            tokmd_analysis::analyze(ctx, request)
+        match self.live {
+            Some(selection) => tokmd_analysis::__scan::analyze_scanned(ctx, request, &selection),
+            None => tokmd_analysis::__scan::analyze_saved(ctx, request, self.meta.original_paths),
         }
     }
 }
@@ -64,8 +67,17 @@ pub(crate) fn load_export_from_inputs(
     inputs: &[PathBuf],
     global: &cli::GlobalArgs,
 ) -> Result<ExportBundle> {
+    load_for_analysis(inputs, global, None, &[])
+}
+
+pub(crate) fn load_for_analysis(
+    inputs: &[PathBuf],
+    global: &cli::GlobalArgs,
+    max_files: Option<usize>,
+    outputs: &[&Path],
+) -> Result<ExportBundle> {
     if inputs.len() > 1 {
-        return scan_export_from_paths(inputs, global);
+        return scan_export_from_paths(inputs, global, max_files, outputs);
     }
 
     let input = inputs
@@ -79,13 +91,13 @@ pub(crate) fn load_export_from_inputs(
             &["receipt.json", "export.jsonl", "export.json"],
         )?
         else {
-            return scan_export_from_paths(inputs, global);
+            return scan_export_from_paths(inputs, global, max_files, outputs);
         };
         (artifact, Some(input))
     } else if is_export_file(&input) && input.exists() {
         (input, None)
     } else {
-        return scan_export_from_paths(inputs, global);
+        return scan_export_from_paths(inputs, global, max_files, outputs);
     };
 
     let mut bundle = load_export_from_file(&entry, run_dir)?;
@@ -93,13 +105,18 @@ pub(crate) fn load_export_from_inputs(
     Ok(bundle)
 }
 
-fn scan_export_from_paths(paths: &[PathBuf], global: &cli::GlobalArgs) -> Result<ExportBundle> {
+fn scan_export_from_paths(
+    paths: &[PathBuf],
+    global: &cli::GlobalArgs,
+    max_files: Option<usize>,
+    outputs: &[&Path],
+) -> Result<ExportBundle> {
     let scan_opts = tokmd_settings::ScanOptions::from(global);
     let scan::__cli::AnalysisScan {
         languages,
         root,
-        scopes,
-    } = scan::__cli::scan_for_analysis(paths, &scan_opts)?;
+        selection,
+    } = scan::__cli::scan_for_analysis(paths, &scan_opts, max_files, outputs)?;
     let meta = ExportMetaLite::default();
     let export = model::try_create_export_data(
         &languages,
@@ -116,7 +133,7 @@ fn scan_export_from_paths(paths: &[PathBuf], global: &cli::GlobalArgs) -> Result
         export_path: None,
         entry_point: None,
         root,
-        live_scopes: Some(scopes),
+        live: Some(selection),
     })
 }
 
@@ -230,16 +247,40 @@ fn load_export_from_file(entry: &Path, mut run_dir: Option<PathBuf>) -> Result<E
         export,
         meta,
         export_path: Some(path),
+        live: None,
         entry_point: None,
-        live_scopes: None,
-        root: run_dir
-            .unwrap_or_else(|| std::env::current_dir().unwrap_or_else(|_| PathBuf::from("."))),
+        // Standalone exports keep scan-relative rows. Only a run supplies a
+        // directory. Resolve bare inputs against the caller, even in reports/.
+        // A bare name has an empty parent, reserved for in-memory analysis.
+        root: std::path::absolute(
+            run_dir
+                .as_deref()
+                .filter(|path| !path.as_os_str().is_empty())
+                .unwrap_or_else(|| Path::new(".")),
+        )?,
     })
+}
+
+fn relative_root(path: &str) -> bool {
+    use std::path::Component;
+    !path.is_empty()
+        && !path.starts_with(['/', '\\'])
+        && path.as_bytes().get(1) != Some(&b':')
+        && Path::new(path)
+            .components()
+            .all(|part| matches!(part, Component::Normal(_) | Component::CurDir))
+}
+
+fn original_paths(args: &tokmd_types::ExportArgsMeta) -> bool {
+    args.redact == tokmd_types::RedactMode::None
+        && args.strip_prefix.is_none()
+        && !args.strip_prefix_redacted
 }
 
 fn load_export_jsonl_content(content: &str) -> Result<(tokmd_types::ExportData, ExportMetaLite)> {
     let mut rows = Vec::new();
     let mut meta = ExportMetaLite::default();
+    let mut seen_meta = false;
 
     for (index, line) in content.lines().enumerate() {
         // Count physical lines before skipping blanks, including CRLF input.
@@ -263,10 +304,27 @@ fn load_export_jsonl_content(content: &str) -> Result<(tokmd_types::ExportData, 
                         line: index + 1,
                         section: "metadata arguments",
                     })?;
+                // An absolute scan root loses its leading separator in the
+                // serialized row label. Never bind it to a relative namesake.
+                meta.original_paths = !seen_meta
+                    && rows.is_empty()
+                    && original_paths(&parsed)
+                    && value
+                        .pointer("/scan/paths")
+                        .and_then(serde_json::Value::as_array)
+                        .is_some_and(|paths| {
+                            !paths.is_empty()
+                                && paths
+                                    .iter()
+                                    .all(|path| path.as_str().is_some_and(relative_root))
+                        });
                 meta.module_roots = parsed.module_roots.clone();
                 meta.module_depth = parsed.module_depth;
                 meta.children = parsed.children;
+            } else {
+                meta.original_paths = false;
             }
+            seen_meta = true;
             continue;
         }
 
@@ -292,6 +350,9 @@ fn load_export_json_content(content: &str) -> Result<(tokmd_types::ExportData, E
     // Try ExportReceipt wrapper first
     if let Ok(receipt) = serde_json::from_str::<tokmd_types::ExportReceipt>(content) {
         let meta = ExportMetaLite {
+            original_paths: original_paths(&receipt.args)
+                && !receipt.scan.paths.is_empty()
+                && receipt.scan.paths.iter().all(|path| relative_root(path)),
             schema_version: Some(receipt.schema_version),
             generated_at_ms: Some(receipt.generated_at_ms),
             module_roots: receipt.args.module_roots.clone(),

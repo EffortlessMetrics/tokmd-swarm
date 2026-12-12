@@ -1311,3 +1311,41 @@ fn host_analysis_respects_the_selected_file_and_keeps_export_metadata() -> anyho
     );
     Ok(())
 }
+
+#[cfg(feature = "analysis")]
+#[test]
+fn host_analysis_applies_exclusions_before_capping_sources_and_assets() -> anyhow::Result<()> {
+    use anyhow::Context;
+    use tokmd_core::{analyze_workflow, settings::AnalyzeSettings};
+
+    let dir = tempfile::tempdir()?;
+    fs::write(dir.path().join("a.rs"), "fn a() {} // FIXME FIXME\n")?;
+    fs::write(dir.path().join("b.rs"), "fn b() {} // TODO\n")?;
+    fs::write(dir.path().join("a.png"), "excluded")?;
+    fs::write(dir.path().join("b.png"), "selected")?;
+    let mut scan = ScanSettings::for_paths(vec![dir.path().display().to_string()]);
+    scan.options.excluded = vec!["a.*".into()];
+    let analyze = |preset: &str| {
+        analyze_workflow(
+            &scan,
+            &AnalyzeSettings {
+                preset: preset.to_owned(),
+                git: Some(false),
+                max_files: Some(2),
+                ..Default::default()
+            },
+        )
+    };
+    let health = analyze("health")?;
+    let derived = health.derived.context("inventory")?;
+    assert_eq!(derived.totals.files, 1);
+    assert_eq!(derived.todo.context("tags")?.total, 1);
+    assert_eq!(health.complexity.context("complexity")?.total_functions, 1);
+    let assets = analyze("supply")?.assets.context("assets")?;
+    assert_eq!(assets.total_files, 1);
+    assert_eq!(
+        assets.top_files.first().map(|f| f.path.as_str()),
+        Some("b.png")
+    );
+    Ok(())
+}

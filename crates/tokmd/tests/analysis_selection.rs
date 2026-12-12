@@ -1,0 +1,174 @@
+#![cfg(feature = "analysis")]
+
+mod common;
+
+use std::{fs, path::Path, process::Command};
+
+use anyhow::{Context, Result, ensure};
+use tokmd_analysis_types::AnalysisReceipt;
+
+fn scan(root: &Path, flags: &[&str], inputs: &[&str], limits: &[&str]) -> Result<AnalysisReceipt> {
+    let output = Command::new(env!("CARGO_BIN_EXE_tokmd"))
+        .current_dir(root)
+        .args(["--no-progress", "--config", "none"])
+        .args(flags)
+        .arg("analyze")
+        .args(inputs)
+        .args(["--preset", "health", "--no-git", "--format", "json"])
+        .args(limits)
+        .output()?;
+    ensure!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    Ok(serde_json::from_slice(&output.stdout)?)
+}
+
+fn counts(report: AnalysisReceipt) -> Result<(usize, usize, usize)> {
+    let derived = report.derived.context("inventory")?;
+    let todo = derived.todo.context("tags")?;
+    let complexity = report.complexity.context("complexity")?;
+    Ok((derived.totals.files, todo.total, complexity.total_functions))
+}
+
+const FIRST: &str = "fn excluded() {} // FIXME FIXME\n";
+const LAST: &str = "fn included() {} // TODO\n";
+
+#[test]
+fn explicit_exclusions_apply_before_file_limits_and_to_content() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    fs::write(dir.path().join("a.rs"), FIRST)?;
+    fs::write(dir.path().join("b.rs"), LAST)?;
+    for limits in [[].as_slice(), ["--max-files", "1"].as_slice()] {
+        assert_eq!(
+            counts(scan(dir.path(), &["--exclude", "a.rs"], &["."], limits)?)?,
+            (1, 1, 1)
+        );
+    }
+    assert_eq!(
+        counts(scan(dir.path(), &[], &[".", "a.rs", "."], &[])?)?,
+        (2, 3, 2)
+    );
+    Ok(())
+}
+
+#[test]
+fn ignore_files_and_hidden_inputs_follow_scan_options() -> Result<()> {
+    for ignore in [".tokeignore", ".ignore"] {
+        let dir = tempfile::tempdir()?;
+        fs::write(dir.path().join("a.rs"), FIRST)?;
+        fs::write(dir.path().join("b.rs"), LAST)?;
+        fs::write(dir.path().join(".hidden.rs"), FIRST)?;
+        fs::write(dir.path().join(ignore), "a.rs\n")?;
+        assert_eq!(
+            counts(scan(dir.path(), &[], &["."], &["--max-files", "1"])?)?,
+            (1, 1, 1)
+        );
+        assert_eq!(counts(scan(dir.path(), &[], &["."], &[])?)?, (1, 1, 1));
+        assert_eq!(
+            counts(scan(dir.path(), &["--no-ignore-dot"], &["."], &[])?)?,
+            (2, 3, 2)
+        );
+        assert_eq!(
+            counts(scan(dir.path(), &["--hidden"], &["."], &[])?)?,
+            (2, 3, 2)
+        );
+    }
+    Ok(())
+}
+
+#[test]
+fn selected_untracked_files_are_measured_with_tracked_files() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    if !common::git_available() {
+        return Ok(());
+    }
+    common::try_init_git_repo(dir.path())?;
+    fs::write(dir.path().join("b.rs"), LAST)?;
+    fs::write(dir.path().join(".gitignore"), "skip.rs\n")?;
+    common::try_git_add_commit(dir.path(), "tracked sources")?;
+    fs::write(dir.path().join("a.rs"), FIRST)?;
+    fs::write(dir.path().join("skip.rs"), FIRST)?;
+    assert_eq!(counts(scan(dir.path(), &[], &["."], &[])?)?, (2, 3, 2));
+    assert_eq!(
+        counts(scan(dir.path(), &[], &["."], &["--max-files", "1"])?)?,
+        (2, 2, 1)
+    );
+    assert_eq!(
+        counts(scan(dir.path(), &["--no-ignore-vcs"], &["."], &[])?)?,
+        (3, 5, 3)
+    );
+    Ok(())
+}
+
+#[test]
+fn hidden_scans_skip_git_metadata_but_respect_explicit_roots() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    fs::create_dir(dir.path().join(".git"))?;
+    fs::write(dir.path().join(".git/private.rs"), FIRST)?;
+    fs::write(dir.path().join(".hidden.rs"), LAST)?;
+    for flags in [
+        ["--hidden"].as_slice(),
+        ["--hidden", "--no-ignore"].as_slice(),
+    ] {
+        assert_eq!(counts(scan(dir.path(), flags, &["."], &[])?)?, (1, 1, 1));
+        assert_eq!(counts(scan(dir.path(), flags, &[".git"], &[])?)?, (1, 2, 1));
+        assert_eq!(
+            counts(scan(dir.path(), flags, &[".", ".git/private.rs"], &[])?)?,
+            (2, 3, 2)
+        );
+    }
+    Ok(())
+}
+
+#[cfg(unix)]
+#[test]
+fn near_and_exact_scans_do_not_reopen_absolute_labels_under_the_caller() -> Result<()> {
+    let temp = tempfile::tempdir()?;
+    let root = temp.path().canonicalize()?;
+    let caller = root.join("caller");
+    fs::create_dir(&caller)?;
+    let real = root.join("first.rs");
+    let second = root.join("second.rs");
+    let contents = LAST.repeat(40);
+    fs::write(&real, &contents)?;
+    fs::write(&second, &contents)?;
+    let other = caller.join(real.strip_prefix("/")?);
+    fs::create_dir_all(other.parent().context("relative namesake")?)?;
+    fs::write(&other, FIRST.repeat(40))?;
+
+    for path in [second.as_path(), Path::new("../second.rs")] {
+        let output = Command::new(env!("CARGO_BIN_EXE_tokmd"))
+            .current_dir(&caller)
+            .args(["--no-progress", "--config", "none", "analyze"])
+            .arg(&real)
+            .arg(path)
+            .args([
+                "--format",
+                "json",
+                "--preset",
+                "receipt",
+                "--no-git",
+                "--near-dup",
+                "--near-dup-scope",
+                "lang",
+            ])
+            .output()?;
+        ensure!(
+            output.status.success(),
+            "{}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        let receipt: AnalysisReceipt = serde_json::from_slice(&output.stdout)?;
+        let report = receipt.dup.context("duplicates")?;
+        assert_eq!(report.groups.len(), 1);
+        let density = report.density.context("density")?;
+        assert_eq!(density.wasted_bytes, contents.len() as u64);
+        assert_eq!(density.duplicated_bytes, 2 * contents.len() as u64);
+        let near = report.near.context("near matches")?;
+        assert_eq!(near.files_analyzed, 2);
+        assert_eq!(near.pairs.len(), 1);
+    }
+    Ok(())
+}
