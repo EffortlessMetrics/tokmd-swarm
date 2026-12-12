@@ -395,6 +395,7 @@ fn affected_fixture(changed_files: &[&str], policy: &Path) -> Result<serde_json:
         "agents/shared/repo.md",
         "agents/shared/future-guidance.md",
         ".github/workflows/ci.yml",
+        "xtask/src/tasks/dates.rs",
     ] {
         let target = repo.join(path);
         if let Some(parent) = target.parent() {
@@ -449,6 +450,28 @@ fn array_len(value: &serde_json::Value, key: &str) -> Result<usize> {
 }
 
 #[test]
+fn shared_dates_change_selects_its_unit_tests_once() -> Result<()> {
+    let report = affected_fixture(
+        &["xtask/src/tasks/dates.rs"],
+        &workspace_root().join("ci/proof.toml"),
+    )?;
+    ensure!(array_len(&report, "unknown_files")? == 0);
+    let commands = scope(&report, "proof_control_plane")?
+        .get("proof")
+        .and_then(serde_json::Value::as_array)
+        .context("control-plane commands")?;
+    let dates = "cargo test --locked -p xtask --bin xtask tasks::dates --verbose";
+    ensure!(
+        commands
+            .iter()
+            .filter(|cmd| cmd.as_str() == Some(dates))
+            .count()
+            == 1
+    );
+    Ok(())
+}
+
+#[test]
 fn agent_guidance_scope_reduces_and_deduplicates_commands() -> Result<()> {
     let root = workspace_root();
     let before_policy = root
@@ -487,7 +510,7 @@ fn agent_guidance_scope_reduces_and_deduplicates_commands() -> Result<()> {
     // The live control-plane command count moves with `ci/proof.toml`; the
     // guidance-scope reduction this test guards is the assertion above.
     let control_plane = scope(&workflow, "proof_control_plane")?;
-    ensure!(array_len(control_plane, "proof")? == 33);
+    ensure!(array_len(control_plane, "proof")? == 34);
     let commands = control_plane
         .get("proof")
         .and_then(serde_json::Value::as_array)
