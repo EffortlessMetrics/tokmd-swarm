@@ -388,6 +388,14 @@ pub fn run(args: PublishArgs) -> Result<()> {
         return Ok(());
     }
 
+    // A failed package check or test must leave the authorized first run
+    // resumable without obscuring any existing recovery checkpoint.
+    if !args.resume
+        && let (Some(path), Some(receipt)) = (args.receipt.as_deref(), receipt.as_ref())
+    {
+        write_publish_receipt(path, receipt)?;
+    }
+
     // Run pre-publish checks (unless skipped)
     if !args.skip_checks {
         run_pre_publish_checks(&args, &metadata, &plan)?;
