@@ -13,15 +13,15 @@
 //! Like [`crate::io_trace`], the cache is **thread-local and scope-gated**: it
 //! is only active while a [`scope`] is installed on the current thread, and it
 //! is dropped when the scope returns. When no scope is active,
-//! [`get_or_read_bytes`] performs a single thread-local `Option` check and then
+//! `get_or_read_bytes` performs a single thread-local `Option` check and then
 //! calls the reader directly, so the default `analyze` path is byte-for-byte
 //! unchanged. This is a prototype instrument, not a product cache: it is only
 //! ever installed by `cargo xtask perf-smoke --cache-io`.
 //!
 //! ## Scope of caching
 //!
-//! Only the byte-returning read modes ([`IoReadMode::Head`] and
-//! [`IoReadMode::HeadTail`]) are cached, because those are the modes that fire
+//! Only the byte-returning read modes ([`Head`](crate::io_trace::IoReadMode::Head)
+//! and [`HeadTail`](crate::io_trace::IoReadMode::HeadTail)) are cached. They run
 //! under the measured `health`/`security` presets and both return `Vec<u8>`.
 //! `read_lines` and `read_text_capped` are intentionally not cached in this
 //! prototype (the health preset never exercises them, and `read_text_capped`
@@ -32,10 +32,14 @@
 use std::cell::RefCell;
 use std::collections::BTreeMap;
 
+#[cfg(any(feature = "content", test))]
 use anyhow::Result;
+#[cfg(any(feature = "content", test))]
 use std::path::Path;
 
+#[cfg(any(feature = "content", test))]
 use crate::io_trace::IoReadMode;
+use crate::io_trace::ReadKey;
 
 /// Aggregated read-cache statistics for a single [`scope`].
 #[derive(Debug, Clone, Copy, Default)]
@@ -66,7 +70,7 @@ impl IoCacheReport {
 
 #[derive(Default)]
 struct IoCacheState {
-    entries: BTreeMap<(IoReadMode, usize, String), Vec<u8>>,
+    entries: BTreeMap<ReadKey, Vec<u8>>,
     lookups: u64,
     hits: u64,
     bytes_served: u64,
@@ -89,6 +93,7 @@ thread_local! {
     static ACTIVE: RefCell<Option<IoCacheState>> = const { RefCell::new(None) };
 }
 
+#[cfg(any(feature = "content", test))]
 fn scope_active() -> bool {
     ACTIVE.with(|cell| cell.try_borrow().map(|g| g.is_some()).unwrap_or(false))
 }
@@ -97,7 +102,8 @@ fn scope_active() -> bool {
 ///
 /// The borrow is released before returning so the caller's reader never runs
 /// while the cache is borrowed.
-fn cache_get(key: &(IoReadMode, usize, String)) -> Option<Vec<u8>> {
+#[cfg(any(feature = "content", test))]
+fn cache_get(key: &ReadKey) -> Option<Vec<u8>> {
     ACTIVE.with(|cell| {
         let mut guard = cell.try_borrow_mut().ok()?;
         let state = guard.as_mut()?;
@@ -113,7 +119,8 @@ fn cache_get(key: &(IoReadMode, usize, String)) -> Option<Vec<u8>> {
     })
 }
 
-fn cache_insert(key: (IoReadMode, usize, String), bytes: &[u8]) {
+#[cfg(any(feature = "content", test))]
+fn cache_insert(key: ReadKey, bytes: &[u8]) {
     ACTIVE.with(|cell| {
         if let Ok(mut guard) = cell.try_borrow_mut()
             && let Some(state) = guard.as_mut()
@@ -130,6 +137,7 @@ fn cache_insert(key: (IoReadMode, usize, String), bytes: &[u8]) {
 /// cache, and the bytes are returned. On a hit the cached bytes are cloned and
 /// returned without invoking `read`, so the file is not re-opened. The returned
 /// bytes are always identical to a fresh read of the same key.
+#[cfg(any(feature = "content", test))]
 pub(crate) fn get_or_read_bytes(
     mode: IoReadMode,
     max_bytes: usize,
@@ -139,7 +147,7 @@ pub(crate) fn get_or_read_bytes(
     if !scope_active() {
         return read();
     }
-    let key = (mode, max_bytes, path.to_string_lossy().into_owned());
+    let key = (mode, max_bytes, path.as_os_str().to_owned());
     if let Some(bytes) = cache_get(&key) {
         return Ok(bytes);
     }

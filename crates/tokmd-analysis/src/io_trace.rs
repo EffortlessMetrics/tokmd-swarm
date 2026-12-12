@@ -9,7 +9,7 @@
 //! The trace is thread-local and only records while a [`scope`] is active on
 //! the current thread. Analysis runs single-threaded, so a scope installed
 //! around `analyze_workflow` captures every content open. When no scope is
-//! active, [`record`] is a single thread-local `Option` check and returns
+//! active, `record` is a single thread-local `Option` check and returns
 //! immediately.
 //!
 //! Opens are recorded at the content read facade (`content::io`) before the
@@ -19,7 +19,12 @@
 
 use std::cell::RefCell;
 use std::collections::{BTreeMap, BTreeSet};
+use std::ffi::OsString;
+#[cfg(any(feature = "content", test))]
 use std::path::Path;
+
+/// A display string may collapse two distinct native filenames.
+pub(crate) type ReadKey = (IoReadMode, usize, OsString);
 
 /// The bounded read strategy used at a content open site.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
@@ -90,21 +95,24 @@ impl IoTraceReport {
 
 #[derive(Default)]
 struct IoTraceState {
-    keys: BTreeMap<(IoReadMode, usize, String), u64>,
-    paths: BTreeSet<String>,
+    keys: BTreeMap<ReadKey, u64>,
+    paths: BTreeSet<OsString>,
     total_opens: u64,
 }
 
 impl IoTraceState {
+    #[cfg(any(feature = "content", test))]
     fn record(&mut self, mode: IoReadMode, max_bytes: usize, path: &Path) {
-        let path = path.to_string_lossy();
+        let path = path.as_os_str();
         self.total_opens = self.total_opens.saturating_add(1);
         let entry = self
             .keys
-            .entry((mode, max_bytes, path.clone().into_owned()))
+            .entry((mode, max_bytes, path.to_owned()))
             .or_insert(0);
         *entry = entry.saturating_add(1);
-        self.paths.insert(path.into_owned());
+        if !self.paths.contains(path) {
+            self.paths.insert(path.to_owned());
+        }
     }
 
     fn into_report(self) -> IoTraceReport {
@@ -135,6 +143,7 @@ thread_local! {
 }
 
 /// Record a content open. No-op unless a [`scope`] is active on this thread.
+#[cfg(any(feature = "content", test))]
 pub(crate) fn record(mode: IoReadMode, max_bytes: usize, path: &Path) {
     ACTIVE.with(|cell| {
         if let Ok(mut guard) = cell.try_borrow_mut()
