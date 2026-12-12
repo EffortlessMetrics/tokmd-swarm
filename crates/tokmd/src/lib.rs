@@ -35,6 +35,7 @@ mod git_support;
 #[cfg(feature = "ui")]
 mod interactive;
 mod progress;
+mod receipt_input;
 mod tool_schema;
 
 use crate::cli::Cli;

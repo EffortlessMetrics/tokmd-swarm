@@ -177,3 +177,43 @@ fn symlink_alias_cannot_bypass_cycle_detection() -> Result<()> {
         &["receipt.json", "alias", "Cyclic export_file"],
     )
 }
+
+#[test]
+fn linked_source_or_csv_must_not_turn_into_a_fresh_scan() -> Result<()> {
+    let dir = run()?;
+    let root = dir.path();
+    let run = root.join("run");
+    let manifest = run.join("receipt.json");
+    for (name, content) in [
+        ("lib.rs", "pub fn unrelated() {}\n"),
+        ("export.csv", "lang,code\nRust,1\n"),
+    ] {
+        let target = run.join(name);
+        fs::write(&target, content)?;
+        link(&manifest, name)?;
+        assert_failure(
+            analyze(root, &run, "json")?,
+            &["receipt.json", name, "Set export_file"],
+        )?;
+    }
+    let direct = analyze(root, &run.join("lib.rs"), "json")?;
+    assert!(direct.status.success(), "{direct:?}");
+    let report: Value = serde_json::from_slice(&direct.stdout)?;
+    assert_eq!(report["derived"]["totals"]["code"], 1);
+    Ok(())
+}
+
+#[cfg(unix)]
+#[test]
+fn dangling_manifest_shadows_an_otherwise_valid_export() -> Result<()> {
+    let dir = run()?;
+    let root = dir.path();
+    let run = root.join("run");
+    let manifest = run.join("receipt.json");
+    fs::rename(&manifest, run.join("original.json"))?;
+    std::os::unix::fs::symlink("missing.json", &manifest)?;
+    assert_failure(analyze(root, &run, "json")?, &["receipt.json"])?;
+    fs::rename(run.join("original.json"), run.join("missing.json"))?;
+    assert_receipt(analyze(root, &run, "json")?, &run.join("export.jsonl"))?;
+    Ok(())
+}

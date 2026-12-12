@@ -276,3 +276,21 @@ fn bad_selected_input_cannot_borrow_a_valid_sibling() -> Result<()> {
     fs::write(&from, receipt(10))?;
     assert_delta(&from, &to)
 }
+
+#[cfg(unix)]
+#[test]
+fn dangling_manifest_does_not_fall_back_to_language_data() -> Result<()> {
+    let root = tempdir()?;
+    let run = root.path().join("run");
+    fs::create_dir(&run)?;
+    fs::write(run.join("lang.json"), receipt(10))?;
+    let to = root.path().join("new.json");
+    fs::write(&to, receipt(25))?;
+    std::os::unix::fs::symlink("missing.json", run.join("receipt.json"))?;
+    let output = tokmd().arg("diff").arg(&run).arg(&to).output()?;
+    assert_eq!(output.status.code(), Some(1), "{output:?}");
+    assert!(output.stdout.is_empty());
+    assert!(String::from_utf8_lossy(&output.stderr).contains("receipt.json"));
+    fs::write(run.join("missing.json"), r#"{"artifacts":["lang.json"]}"#)?;
+    assert_delta(&run, &to)
+}

@@ -206,15 +206,8 @@ fn read_diff_source(path: &Path) -> Result<DiffSource> {
 
 fn load_lang_report_from_path(path: &Path) -> Result<LangReport> {
     let selected = if path.is_dir() {
-        let manifest = path.join("receipt.json");
-        if manifest
-            .try_exists()
-            .with_context(|| format!("Failed to read {}", manifest.display()))?
-        {
-            manifest
-        } else {
-            path.join("lang.json")
-        }
+        crate::receipt_input::first_artifact(path, &["receipt.json"])?
+            .unwrap_or_else(|| path.join("lang.json"))
     } else {
         path.to_path_buf()
     };

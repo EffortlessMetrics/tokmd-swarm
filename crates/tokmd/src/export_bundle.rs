@@ -52,32 +52,19 @@ pub(crate) fn load_export_from_inputs(
         .cloned()
         .unwrap_or_else(|| PathBuf::from("."));
 
-    // Case 1: Input is a directory (Run Directory)
-    if input.is_dir() {
-        let run_receipt = input.join("receipt.json");
-        let export_jsonl = input.join("export.jsonl");
-        let export_json = input.join("export.json");
-
-        // Priority 1: receipt.json (The manifest)
-        if run_receipt.exists() {
-            return load_export_from_file(&run_receipt, Some(input), global);
-        }
-        // Priority 2: export.jsonl (The raw data)
-        if export_jsonl.exists() {
-            return load_export_from_file(&export_jsonl, Some(input), global);
-        }
-        // Priority 3: export.json
-        if export_json.exists() {
-            return load_export_from_file(&export_json, Some(input), global);
-        }
+    if input.is_dir()
+        && let Some(artifact) = crate::receipt_input::first_artifact(
+            &input,
+            &["receipt.json", "export.jsonl", "export.json"],
+        )?
+    {
+        return load_export_from_file(&artifact, Some(input), global);
     }
 
-    // Case 2: Input is a file (Receipt or Data)
     if input.is_file() {
         return load_export_from_file(&input, None, global);
     }
 
-    // Case 3: Input is paths to scan (or "." default)
     scan_export_from_paths(inputs, global)
 }
 
@@ -138,7 +125,18 @@ fn follow_export_file(
         manifest.display(),
         target.display()
     );
+    anyhow::ensure!(
+        is_export_file(&target),
+        "Invalid export_file in {}: {} is not JSON or JSONL. Set export_file to the export data file and retry.",
+        manifest.display(),
+        target.display()
+    );
     Ok(target)
+}
+
+fn is_export_file(path: &Path) -> bool {
+    path.extension()
+        .is_some_and(|ext| ext.eq_ignore_ascii_case("json") || ext.eq_ignore_ascii_case("jsonl"))
 }
 
 fn load_export_from_file(
@@ -146,18 +144,15 @@ fn load_export_from_file(
     mut run_dir: Option<PathBuf>,
     global: &cli::GlobalArgs,
 ) -> Result<ExportBundle> {
+    if !is_export_file(entry) {
+        return scan_export_from_paths(&[entry.to_path_buf()], global);
+    }
     let mut seen = BTreeSet::new();
     let mut path = entry.to_path_buf();
     let (mut export, meta) = loop {
-        let ext = path.extension().and_then(|e| e.to_str()).unwrap_or("");
-        let json = ext.eq_ignore_ascii_case("json");
-        if !json && !ext.eq_ignore_ascii_case("jsonl") {
-            let mut bundle = scan_export_from_paths(std::slice::from_ref(&path), global)?;
-            if !seen.is_empty() {
-                bundle.entry_point = Some(entry.to_path_buf());
-            }
-            return Ok(bundle);
-        }
+        let json = path
+            .extension()
+            .is_some_and(|ext| ext.eq_ignore_ascii_case("json"));
         let content = std::fs::read_to_string(&path)
             .with_context(|| format!("Failed to read {}", path.display()))?;
         if json {
