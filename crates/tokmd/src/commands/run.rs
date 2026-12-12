@@ -12,6 +12,8 @@ use tokmd_settings::ScanOptions;
 use crate::analysis_utils;
 use crate::progress::Progress;
 
+mod redaction;
+
 pub(crate) fn handle(args: cli::RunArgs, global: &cli::GlobalArgs) -> Result<()> {
     let progress = Progress::new(!global.no_progress);
 
@@ -75,6 +77,13 @@ pub(crate) fn handle(args: cli::RunArgs, global: &cli::GlobalArgs) -> Result<()>
             fallback
         }
     };
+    let redact_mode = args
+        .redact
+        .map(Into::into)
+        .unwrap_or(tokmd_types::RedactMode::None);
+    if redact_mode != tokmd_types::RedactMode::None && args.analysis.is_none() {
+        redaction::check_retained_analysis(&output_dir)?;
+    }
     progress.finish_and_clear();
     println!("Writing run artifacts to: {}", output_dir.display());
 
@@ -99,11 +108,6 @@ pub(crate) fn handle(args: cli::RunArgs, global: &cli::GlobalArgs) -> Result<()>
         0,
     );
 
-    // Get redact mode - applies to scan args in all receipts (lang.json, module.json, export.jsonl)
-    let redact_mode = args
-        .redact
-        .map(Into::into)
-        .unwrap_or(tokmd_types::RedactMode::None);
     let scan_args = format::scan_args(&args.paths, &scan_opts, Some(redact_mode));
 
     // 4. Write artifacts using tokmd-format for consistency
@@ -172,11 +176,7 @@ pub(crate) fn handle(args: cli::RunArgs, global: &cli::GlobalArgs) -> Result<()>
         let progress = Progress::new(!global.no_progress);
         progress.set_message("Running analysis...");
         let source = analysis_types::AnalysisSource {
-            inputs: args
-                .paths
-                .iter()
-                .map(|p| format::normalize_scan_input(p))
-                .collect(),
+            inputs: scan_args.paths,
             export_path: Some("export.jsonl".to_string()),
             base_receipt_path: Some("export.jsonl".to_string()),
             export_schema_version: Some(tokmd_types::SCHEMA_VERSION),
@@ -219,13 +219,13 @@ pub(crate) fn handle(args: cli::RunArgs, global: &cli::GlobalArgs) -> Result<()>
             root: std::env::current_dir().unwrap_or_else(|_| PathBuf::from(".")),
             source,
         };
-        let receipt = analysis::analyze(ctx, request)?;
+        let (receipt, notice) = if redact_mode == tokmd_types::RedactMode::None {
+            (analysis::analyze(ctx, request)?, None)
+        } else {
+            redaction::analyze(ctx, request, redact_mode)?
+        };
         progress.finish_and_clear();
-        analysis_utils::write_analysis_output(
-            &receipt,
-            &output_dir,
-            tokmd_types::AnalysisFormat::Md,
-        )?;
+        analysis_utils::write_run_markdown(&receipt, &output_dir, notice)?;
         analysis_utils::write_analysis_output(
             &receipt,
             &output_dir,
