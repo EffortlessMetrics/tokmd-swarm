@@ -80,6 +80,7 @@ fn redacted_inventory_uses_only_scan_metrics_and_safe_provenance() -> anyhow::Re
         source.base_signature = Some("stale".into());
         let mut export = sample_export();
         export.module_roots = vec!["src".into()];
+        let original = tokmd_analysis::derive_report(&export, None).integrity.hash;
         let mut args = sample_args("deep");
         args.format = "tree".into();
         let receipt = tokmd_analysis::analyze_redacted_inventory(
@@ -107,8 +108,9 @@ fn redacted_inventory_uses_only_scan_metrics_and_safe_provenance() -> anyhow::Re
         let derived = receipt
             .derived
             .ok_or_else(|| anyhow::anyhow!("missing derived report"))?;
-        assert_eq!(receipt.source.base_signature, Some(derived.integrity.hash));
-        assert!(derived.tree.is_none());
+        assert_eq!(derived.integrity.hash, original);
+        assert_eq!(receipt.source.base_signature, Some(original));
+        assert!(derived.tree.is_none() && derived.todo.is_none());
         assert_eq!(derived.totals.files, 4);
         assert_eq!(derived.test_density.test_files, 1);
         assert_eq!(derived.max_file.overall.module, module);
