@@ -5,7 +5,7 @@ use std::path::Path;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use anyhow::{Context, Result};
-use tokmd_scan::exclude::DestinationError;
+use tokmd_scan::__cli::DestinationError;
 use tokmd_types::{
     ArtifactEntry, ArtifactHash, CONTEXT_BUNDLE_SCHEMA_VERSION, CONTEXT_SCHEMA_VERSION,
     ContextBundleManifest, ContextExcludedPath, ContextReceipt, ToolInfo,

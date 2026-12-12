@@ -4,7 +4,7 @@ use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result, ensure};
-use tokmd_scan::exclude::DestinationError;
+use tokmd_scan::__cli::DestinationError;
 use tokmd_types::{ArtifactEntry, ContextBundleManifest, HandoffManifest};
 
 mod payload;

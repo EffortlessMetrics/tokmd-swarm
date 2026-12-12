@@ -4,7 +4,7 @@ use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result, ensure};
-use tokmd_scan::exclude::{DestinationError, output_exclusion};
+use tokmd_scan::__cli::{DestinationError, output_exclusion};
 use tokmd_types::{ContextFileRow, HandoffExcludedPath};
 
 use super::{SourcePaths, bundle_key, check_leaf, scan_paths};

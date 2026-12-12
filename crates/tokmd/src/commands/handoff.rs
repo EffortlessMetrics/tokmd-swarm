@@ -13,8 +13,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use crate::cli;
 use anyhow::{Context, Result, ensure};
 use tokmd_model as model;
-use tokmd_scan as scan;
-use tokmd_scan::exclude::DestinationError;
+use tokmd_scan::__cli::{self as scan, DestinationError};
 use tokmd_types::{FileKind, HANDOFF_SCHEMA_VERSION, HandoffManifest, ToolInfo};
 
 use crate::context_pack;

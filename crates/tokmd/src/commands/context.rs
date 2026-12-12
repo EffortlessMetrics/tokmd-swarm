@@ -3,8 +3,8 @@ use std::path::PathBuf;
 use crate::cli;
 use anyhow::Result;
 use tokmd_model as model;
-use tokmd_scan as scan;
-use tokmd_scan::{add_exclude_pattern, exclude::output_exclusion};
+use tokmd_scan::__cli as scan;
+use tokmd_scan::add_exclude_pattern;
 use tokmd_types::ContextExcludedPath;
 
 use crate::context_pack;
@@ -54,7 +54,7 @@ fn handle_with_selection(
         outputs.push(path.as_path());
         // Receipt labels are relative to the root. Only exact filesystem
         // destinations should be excluded, never every matching basename.
-        let (display, pattern) = output_exclusion(&root, path)?;
+        let (display, pattern) = scan::output_exclusion(&root, path)?;
         if !pattern.is_empty() && !excluded_paths.iter().any(|p| p.path == display) {
             add_exclude_pattern(&mut excluded_patterns, pattern);
             excluded_paths.push(ContextExcludedPath {
@@ -264,7 +264,7 @@ mod required_read_tests {
         };
         anyhow::ensure!(
             error
-                .downcast_ref::<tokmd_scan::exclude::DestinationError>()
+                .downcast_ref::<tokmd_scan::__cli::DestinationError>()
                 .is_some()
         );
         anyhow::ensure!(crate::exit_code(&error) == 1);
