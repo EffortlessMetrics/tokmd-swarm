@@ -514,17 +514,27 @@ fn affected_integration_changes_select_complete_test_binaries() -> Result<()> {
         "cargo test --locked -p tokmd --test cli_check_ignore_git_negation --test cli_error_help_w73 --test cli_explicit_input_recovery --test cli_scan_incomplete_output --test run_diff --verbose",
     )?;
     require_proof_once(
+        &["crates/tokmd/src/context_pack.rs"],
+        "tokmd_context_handoff",
+        "cargo test --locked -p tokmd --lib context_pack --verbose",
+    )?;
+    require_proof_once(
         &[
             "crates/tokmd/tests/context_budget_accounting.rs",
             "crates/tokmd/tests/context_budget_guidance.rs",
             "crates/tokmd/tests/context_cli_w73.rs",
+            "crates/tokmd/tests/context_e2e.rs",
             "crates/tokmd/tests/context_empty_bundle.rs",
+            "crates/tokmd/tests/context_handoff_deep.rs",
             "crates/tokmd/tests/context_head_tail_bounds.rs",
             "crates/tokmd/tests/context_required_reads.rs",
+            "crates/tokmd/tests/context_w71.rs",
+            "crates/tokmd/tests/deep_context_handoff_w51.rs",
+            "crates/tokmd/tests/handoff_integration.rs",
             "crates/tokmd/tests/handoff_w71.rs",
         ],
         "tokmd_context_handoff",
-        "cargo test --locked -p tokmd --test context_budget_accounting --test context_budget_guidance --test context_cli_w73 --test context_empty_bundle --test context_head_tail_bounds --test context_required_reads --test handoff_w71 --verbose",
+        "cargo test --locked -p tokmd --test context* --test deep_context_handoff_w51 --test handoff_* --verbose",
     )?;
     require_proof_once(
         &[

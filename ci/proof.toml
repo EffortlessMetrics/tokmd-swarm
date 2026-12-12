@@ -1192,11 +1192,8 @@ packages = ["tokmd-types", "tokmd"]
 proof = [
   "cargo test -p tokmd-types context --verbose",
   "cargo test -p tokmd-types handoff --verbose",
-  "cargo test -p tokmd context_pack --verbose",
-  "cargo test -p tokmd --test context_e2e --verbose",
-  "cargo test -p tokmd --test context_handoff_deep --verbose",
-  "cargo test -p tokmd --test handoff_integration --verbose",
-  "cargo test --locked -p tokmd --test context_budget_accounting --test context_budget_guidance --test context_cli_w73 --test context_empty_bundle --test context_head_tail_bounds --test context_required_reads --test handoff_w71 --verbose",
+  "cargo test --locked -p tokmd --lib context_pack --verbose",
+  "cargo test --locked -p tokmd --test context* --test deep_context_handoff_w51 --test handoff_* --verbose",
 ]
 mutation = true
 coverage = true
