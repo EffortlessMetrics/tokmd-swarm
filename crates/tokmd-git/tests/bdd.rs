@@ -3,9 +3,11 @@
 //! Each test follows Given/When/Then structure to document behaviour
 //! in a human-readable way.
 
+mod support;
+
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
-use std::process::Command;
+use support::git_in;
 
 use tokmd_git::{
     GitCommit, GitRangeMode, classify_intent, collect_history, git_available, repo_root,
@@ -15,12 +17,6 @@ use tokmd_types::CommitIntentKind;
 // ============================================================================
 // Helpers
 // ============================================================================
-
-fn git_in(dir: &Path) -> Command {
-    let mut cmd = tokmd_git::git_cmd();
-    cmd.current_dir(dir);
-    cmd
-}
 
 struct TempGitRepo {
     path: PathBuf,

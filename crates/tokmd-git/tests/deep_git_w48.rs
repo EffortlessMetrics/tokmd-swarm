@@ -2,8 +2,10 @@
 //! coupling analysis, freshness metrics, author statistics, property tests,
 //! and edge cases (empty history, single commit, merge commits).
 
+mod support;
+
 use std::path::{Path, PathBuf};
-use std::process::Command;
+use support::git_in;
 
 use proptest::prelude::*;
 use tokmd_git::{
@@ -14,12 +16,6 @@ use tokmd_git::{
 // ---------------------------------------------------------------------------
 // Helpers
 // ---------------------------------------------------------------------------
-
-fn git_in(dir: &Path) -> Command {
-    let mut cmd = tokmd_git::git_cmd();
-    cmd.current_dir(dir);
-    cmd
-}
 
 struct TempRepo {
     path: PathBuf,

@@ -4,18 +4,13 @@
 //! ensuring they work even when the test is run from a non-git directory
 //! (e.g., during mutation testing).
 
+mod support;
+
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 use std::process::Command;
+use support::git_in;
 use tokmd_git::{GitRangeMode, collect_history, get_added_lines, git_available, repo_root};
-
-/// Create a `Command` for git that ignores inherited `GIT_DIR`/`GIT_WORK_TREE`
-/// and runs in the given directory.
-fn git_in(dir: &Path) -> Command {
-    let mut cmd = tokmd_git::git_cmd();
-    cmd.current_dir(dir);
-    cmd
-}
 
 /// Run `git rev-parse HEAD` in the given directory and return the SHA.
 fn get_head_sha(dir: &Path) -> String {

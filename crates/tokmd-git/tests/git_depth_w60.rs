@@ -2,9 +2,11 @@
 //! git log parsing edge cases, hotspot calculation, freshness metrics,
 //! coupling detection, property tests, and unavailable/empty repo handling.
 
+mod support;
+
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
-use std::process::Command;
+use support::git_in;
 
 use proptest::prelude::*;
 use tokmd_git::{
@@ -15,12 +17,6 @@ use tokmd_git::{
 // ---------------------------------------------------------------------------
 // Helpers
 // ---------------------------------------------------------------------------
-
-fn git_in(dir: &Path) -> Command {
-    let mut cmd = tokmd_git::git_cmd();
-    cmd.current_dir(dir);
-    cmd
-}
 
 struct TempRepo {
     path: PathBuf,

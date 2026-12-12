@@ -2,9 +2,11 @@
 //! commit parsing, file change tracking, hotspot calculation, coupling
 //! detection, determinism, and edge/boundary cases.
 
+mod support;
+
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
-use std::process::Command;
+use support::git_in;
 
 use tokmd_git::{
     CommitIntentKind, GitCommit, GitRangeMode, classify_intent, collect_history, get_added_lines,
@@ -14,12 +16,6 @@ use tokmd_git::{
 // ---------------------------------------------------------------------------
 // Helpers
 // ---------------------------------------------------------------------------
-
-fn git_in(dir: &Path) -> Command {
-    let mut cmd = tokmd_git::git_cmd();
-    cmd.current_dir(dir);
-    cmd
-}
 
 fn head_sha(dir: &Path) -> String {
     let out = git_in(dir)

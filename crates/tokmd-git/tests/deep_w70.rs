@@ -4,8 +4,10 @@
 //! keyword heuristic), collect_history, rev_exists, repo_root,
 //! get_added_lines, and determinism.
 
+mod support;
+
 use std::path::Path;
-use std::process::Command;
+use support::git_in;
 
 use tokmd_git::{
     CommitIntentKind, GitRangeMode, classify_intent, collect_history, get_added_lines,
@@ -13,12 +15,6 @@ use tokmd_git::{
 };
 
 // -- Helpers --
-
-fn git_in(dir: &Path) -> Command {
-    let mut cmd = tokmd_git::git_cmd();
-    cmd.current_dir(dir);
-    cmd
-}
 
 fn init_repo(dir: &Path) {
     git_in(dir).args(["init", "-b", "main"]).output().unwrap();
