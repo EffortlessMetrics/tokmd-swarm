@@ -44,7 +44,7 @@ pub struct CliModuleArgs {
 
     /// Whether to collect embedded-language detail rows [default: separate].
     ///
-    /// Both modes include embedded content in parent totals and count each file once.
+    /// Both modes count embedded code once per parent row.
     #[arg(long, value_enum)]
     pub children: Option<ChildIncludeMode>,
 }

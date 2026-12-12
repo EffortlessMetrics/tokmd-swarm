@@ -60,7 +60,7 @@ Children-mode behavior is part of the receipt contract.
 - Export `separate` emits child detail rows alongside summarized parent rows.
   `parents-only` omits child detail rows; parent rows still include embedded
   content in their totals.
-- Module summaries count each physical file's contribution once. Child detail
+- Module summaries count embedded code once per parent row. Child detail
   rows do not add to a present parent's totals, so `separate` and `parents-only`
   produce the same module totals for a complete scan. A child row without its
   parent remains a contribution when aggregating a filtered row population.

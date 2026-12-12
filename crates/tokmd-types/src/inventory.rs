@@ -454,7 +454,7 @@ pub enum ChildrenMode {
 pub enum ChildIncludeMode {
     /// Include embedded-language detail rows alongside summarized parent rows.
     Separate,
-    /// Omit child detail rows; parent totals still include embedded content.
+    /// Omit child detail rows while retaining embedded content in parent totals.
     ParentsOnly,
 }
 

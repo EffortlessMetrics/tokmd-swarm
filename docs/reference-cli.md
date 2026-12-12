@@ -206,11 +206,11 @@ Options:
       --children <CHILDREN>
           Whether to collect embedded-language detail rows [default: separate].
 
-          Both modes include embedded content in parent totals and count each file once.
+          Both modes count embedded code once per parent row.
 
           Possible values:
           - separate:     Include embedded-language detail rows alongside summarized parent rows
-          - parents-only: Omit child detail rows; parent totals still include embedded content
+          - parents-only: Omit child detail rows while retaining embedded content in parent totals
 
       --no-ignore-parent
           Don't respect ignore files in parent directories
@@ -318,7 +318,7 @@ Options:
 
           Possible values:
           - separate:     Include embedded-language detail rows alongside summarized parent rows
-          - parents-only: Omit child detail rows; parent totals still include embedded content
+          - parents-only: Omit child detail rows while retaining embedded content in parent totals
 
       --no-ignore-parent
           Don't respect ignore files in parent directories
