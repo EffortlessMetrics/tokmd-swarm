@@ -93,7 +93,7 @@ fn cycles_fail_locally_and_the_repaired_run_retries_identical_arguments() -> Res
                 assert_failure(
                     analyze(root, entry, format)?,
                     &[
-                        "Cyclic export_file",
+                        "run receipt cycle",
                         &offender.to_string_lossy(),
                         "Set export_file",
                     ],
@@ -174,7 +174,7 @@ fn symlink_alias_cannot_bypass_cycle_detection() -> Result<()> {
     link(&manifest, "alias")?;
     assert_failure(
         analyze(root, &manifest, "json")?,
-        &["receipt.json", "alias", "Cyclic export_file"],
+        &["receipt.json", "alias", "run receipt cycle"],
     )
 }
 

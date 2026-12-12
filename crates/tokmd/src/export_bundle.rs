@@ -118,26 +118,43 @@ fn follow_export_file(
             manifest.display()
         )
     })?;
-    anyhow::ensure!(
-        !identity.is_dir(),
-        "Invalid export_file in {}: {} is a directory. Set export_file to the export data file and retry.",
-        manifest.display(),
-        target.display()
-    );
-    anyhow::ensure!(
-        seen.insert(identity),
-        "Cyclic export_file reference in {} to {}. Set export_file to the export data file and retry.",
-        manifest.display(),
-        target.display()
-    );
-    anyhow::ensure!(
-        is_export_file(&target),
-        "Invalid export_file in {}: {} is not JSON or JSONL. Set export_file to the export data file and retry.",
-        manifest.display(),
-        target.display()
-    );
-    Ok(target)
+    let problem = if identity.is_dir() {
+        "target is a directory"
+    } else if !seen.insert(identity) {
+        "run receipt cycle"
+    } else if !is_export_file(&target) {
+        "expected JSON or JSONL"
+    } else {
+        return Ok(target);
+    };
+    Err(InvalidExportFile {
+        manifest: manifest.to_path_buf(),
+        target,
+        problem,
+    }
+    .into())
 }
+
+#[derive(Debug)]
+pub(crate) struct InvalidExportFile {
+    manifest: PathBuf,
+    target: PathBuf,
+    problem: &'static str,
+}
+
+impl std::fmt::Display for InvalidExportFile {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(
+            f,
+            "Invalid export_file in {}: {} ({})",
+            self.manifest.display(),
+            self.target.display(),
+            self.problem
+        )
+    }
+}
+
+impl std::error::Error for InvalidExportFile {}
 
 fn is_export_file(path: &Path) -> bool {
     path.extension()
@@ -147,6 +164,7 @@ fn is_export_file(path: &Path) -> bool {
 fn load_export_from_file(entry: &Path, mut run_dir: Option<PathBuf>) -> Result<ExportBundle> {
     let mut seen = BTreeSet::new();
     let mut path = entry.to_path_buf();
+    let require_manifest = run_dir.is_some() && entry.ends_with("receipt.json");
     let (mut export, meta) = loop {
         let json = path
             .extension()
@@ -163,11 +181,7 @@ fn load_export_from_file(entry: &Path, mut run_dir: Option<PathBuf>) -> Result<E
                 }
                 // A directory's receipt.json is authoritative. Other JSON files
                 // can be direct export receipts or bare arrays of rows.
-                Err(error)
-                    if seen.is_empty()
-                        && run_dir.is_some()
-                        && path.file_name().is_some_and(|name| name == "receipt.json") =>
-                {
+                Err(error) if require_manifest && seen.is_empty() => {
                     return Err(error).with_context(|| {
                         format!("Failed to parse run receipt from {}", path.display())
                     });
@@ -466,6 +480,35 @@ mod tests {
                 .expect("should have name"),
             "receipt.json"
         );
+        Ok(())
+    }
+
+    #[test]
+    fn long_manifest_chain_preserves_first_entry_and_last_payload() -> anyhow::Result<()> {
+        let dir = tempdir()?;
+        let entry = dir.path().join("0.json");
+        let mut receipt = RunReceipt {
+            schema_version: 2,
+            generated_at_ms: 123,
+            lang_file: "lang.json".into(),
+            module_file: "module.json".into(),
+            export_file: String::new(),
+        };
+        for i in 0..512 {
+            receipt.export_file = format!("{}.json", i + 1);
+            std::fs::write(
+                dir.path().join(format!("{i}.json")),
+                serde_json::to_vec(&receipt)?,
+            )?;
+        }
+        let payload = dir.path().join("512.json");
+        std::fs::write(&payload, serde_json::to_vec(&[sample_row()])?)?;
+        let bundle = load_export_from_inputs(std::slice::from_ref(&entry), &GlobalArgs::default())?;
+        assert_eq!(bundle.entry_point, Some(entry));
+        assert_eq!(bundle.export_path, Some(payload));
+        assert_eq!(bundle.root, dir.path());
+        assert_eq!(bundle.meta.generated_at_ms, None);
+        assert_eq!(bundle.export.rows.len(), 1);
         Ok(())
     }
 
