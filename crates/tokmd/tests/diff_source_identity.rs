@@ -256,6 +256,7 @@ fn bad_selected_input_cannot_borrow_a_valid_sibling() -> Result<()> {
         "{".to_owned(),
         r#"{"lang_file":"lang.json"}"#.to_owned(),
         r#"{"artifacts":["module.json"]}"#.to_owned(),
+        r#"{"artifacts":["lang.json"],"rows":[]}"#.to_owned(),
         receipt(10).replace(r#""mode":"lang""#, r#""mode":"module""#),
         ambiguous.to_string(),
     ] {

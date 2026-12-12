@@ -149,8 +149,16 @@ fn looks_like_missing_path(input: &str, path: &Path) -> bool {
 #[derive(serde::Deserialize)]
 struct SourceKind {
     mode: Option<String>,
-    lang_file: Option<String>,
-    artifacts: Option<Vec<String>>,
+    lang_file: Option<serde::de::IgnoredAny>,
+    artifacts: Option<serde::de::IgnoredAny>,
+}
+
+// Compatibility is limited to the historical artifacts-only document. An
+// incomplete report with an artifacts list must not redirect to a sibling.
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct LegacyRun {
+    artifacts: Vec<String>,
 }
 
 enum DiffSource {
@@ -174,9 +182,19 @@ fn read_diff_source(path: &Path) -> Result<DiffSource> {
                 .with_context(|| format!("Failed to parse run receipt from {}", path.display()))?;
             run.lang_file
         }
-        // Legacy run manifests list their artifacts instead of naming each one.
-        (None, None, Some(files)) if files.iter().any(|file| file == "lang.json") => {
-            "lang.json".to_owned()
+        (None, None, Some(_)) => {
+            let legacy: LegacyRun = serde_json::from_str(&content)
+                .with_context(|| format!("Failed to parse run receipt from {}", path.display()))?;
+            legacy
+                .artifacts
+                .into_iter()
+                .find(|file| file == "lang.json")
+                .with_context(|| {
+                    format!(
+                        "Failed to parse run receipt from {}: no lang.json artifact",
+                        path.display()
+                    )
+                })?
         }
         _ => bail!(
             "Failed to parse lang receipt from {}: expected a language receipt or an unambiguous run manifest",
