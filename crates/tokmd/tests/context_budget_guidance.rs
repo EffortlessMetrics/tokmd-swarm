@@ -396,7 +396,7 @@ fn bundle_parent_of_scan_root_preserves_inputs() -> Result<()> {
 fn explicit_source_cannot_also_be_a_destination() -> Result<()> {
     let dir = tempdir()?;
     let root = dir.path();
-    let input = root.join("sample.rs");
+    let input = root.join("timeout.rs");
     let original = source(false);
     fs::write(&input, &original)?;
     fs::write(root.join("other.rs"), "fn other() {}\n")?;
@@ -405,7 +405,7 @@ fn explicit_source_cannot_also_be_a_destination() -> Result<()> {
             .current_dir(root)
             .args([
                 "context",
-                "./sample.rs",
+                "./timeout.rs",
                 "other.rs",
                 "--mode",
                 "json",
@@ -416,9 +416,29 @@ fn explicit_source_cannot_also_be_a_destination() -> Result<()> {
             .assert()
             .code(1)
             .stdout("")
-            .stderr(predicate::str::contains("aliases selected source"));
+            .stderr(predicate::str::contains("aliases selected source"))
+            .stderr(predicate::str::contains("Retry with backoff").not())
+            .stderr(predicate::str::contains("VPN").not());
         assert_eq!(fs::read_to_string(&input)?, original);
     }
+    // An explicit source is still legitimate when the output is distinct.
+    let output = root.join("selected.json");
+    Command::new(env!("CARGO_BIN_EXE_tokmd"))
+        .current_dir(root)
+        .args([
+            "context",
+            "./timeout.rs",
+            "--mode",
+            "json",
+            "--force",
+            "--output",
+        ])
+        .arg(&output)
+        .assert()
+        .success()
+        .stdout("");
+    assert!(fs::read_to_string(output)?.contains("timeout.rs"));
+    assert_eq!(fs::read_to_string(&input)?, original);
     Ok(())
 }
 
