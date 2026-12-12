@@ -82,19 +82,30 @@ pub fn destination_path(path: &Path) -> anyhow::Result<PathBuf> {
 }
 
 /// Render the scanner's physical destination as a receipt label and literal glob.
-/// Prefer a scan-root-relative label and keep relative outputs outside that root
-/// relative to the working directory.
+/// Anchor every relative label to the same directory. Mixing the scan root
+/// and the working directory could silently collapse two different outputs.
 pub fn output_exclusion(root: &Path, path: &Path) -> anyhow::Result<(String, String)> {
     let destination = destination_path(path)?;
     let root = crate::path::ValidatedRoot::new(root)?;
-    let relative = match destination.strip_prefix(root.canonical()) {
-        Ok(relative) => relative,
-        Err(_) if path.is_relative() => destination
-            .strip_prefix(std::fs::canonicalize(".")?)
-            .unwrap_or(path),
-        Err(_) => &destination,
+    let anchor = root.canonical();
+    let anchor = if anchor.is_file() {
+        anchor.parent().unwrap_or(anchor)
+    } else {
+        anchor
     };
-    let display = output_label(relative)?;
+    let mut prefix = PathBuf::new();
+    let label = anchor
+        .ancestors()
+        .find_map(|parent| {
+            if let Ok(suffix) = destination.strip_prefix(parent) {
+                return Some(prefix.join(suffix));
+            }
+            prefix.push("..");
+            None
+        })
+        // Different Windows volumes have no common ancestor.
+        .unwrap_or(destination);
+    let display = output_label(&label)?;
     let display = display.trim_start_matches("./");
     Ok((display.to_owned(), escape_literal_glob_path(display)))
 }
