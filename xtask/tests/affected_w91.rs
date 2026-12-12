@@ -561,8 +561,9 @@ fn affected_integration_changes_select_complete_test_binaries() -> Result<()> {
 }
 
 #[test]
-fn affected_callable_baseline_dispatch_and_lock_select_the_checker() -> Result<()> {
+fn affected_callable_baseline_inputs_select_the_checker() -> Result<()> {
     let paths = [
+        "xtask/tests/support/git.rs",
         "xtask/src/cli.rs",
         "xtask/src/main.rs",
         "xtask/src/tasks/mod.rs",

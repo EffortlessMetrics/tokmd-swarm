@@ -1,7 +1,4 @@
 mod compare;
-#[cfg(test)]
-#[path = "../../tests/support/git.rs"]
-mod fixture_git;
 mod measure;
 #[cfg(test)]
 mod tests;
@@ -76,7 +73,7 @@ fn git(root: &Path, args: &[&str]) -> Result<Vec<u8>> {
     let mut command = Command::new("git");
     #[cfg(test)]
     {
-        fixture_git::scrub_git_repository_env(&mut command);
+        super::fixture_git::scrub_git_repository_env(&mut command);
         command
             .env("GIT_CONFIG_NOSYSTEM", "1")
             .env("GIT_CONFIG_GLOBAL", root.join(".git/unused"));

@@ -769,6 +769,7 @@ paths = [
   "docs/specs/rust-callable-baseline.md",
   "policy/rust-callable-baseline-receipt.json",
   "xtask/src/tasks/rust_maintainability.rs",
+  "xtask/tests/support/git.rs",
   "xtask/src/tasks/rust_maintainability/**",
 ]
 packages = ["xtask"]
