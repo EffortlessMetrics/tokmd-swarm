@@ -345,7 +345,9 @@ The Python first slice populates:
 ### Lexical exports
 
 A local declaration stays in `symbols`. TypeScript and TSX exports stop at
-function bodies, variable initializers and object literals. A class member
+function bodies, variable initializers and object literals. Parentheses, type
+assertions, `satisfies`, non-null assertions and generic instantiation preserve
+the default export's value. A class member
 marked `private` or `protected` or named with `#` stays out of `exports`.
 Inside a TypeScript namespace, each enclosing namespace must also be
 explicitly exported. Ambient declarations and merged namespaces can have

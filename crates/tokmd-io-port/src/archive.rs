@@ -32,8 +32,9 @@ use crate::{MemFs, RepoSnapshot, SnapshotError};
 /// Resource limits for archive ingestion, enforced fail-closed.
 ///
 /// All limits have conservative defaults (see [`ArchiveLimits::default`]).
-/// Callers may tighten them freely; relaxing a limit is a security-relevant
-/// choice that the caller takes on explicitly.
+/// Use these defaults as ceilings when accepting limits from external
+/// inputs. The byte-mode FFI enforces this rule. Trusted Rust callers that
+/// construct this type directly remain responsible for any larger limits.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct ArchiveLimits {
     /// Maximum uncompressed size of any single admitted entry, in bytes.
