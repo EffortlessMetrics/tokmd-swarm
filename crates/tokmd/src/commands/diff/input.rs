@@ -38,12 +38,6 @@ pub(super) fn load_lang_report(path: &Path) -> Result<LangReport> {
                 tokmd_scan::canonicalize_bounded_path(root, &lang_file).with_context(|| {
                     format!("Invalid lang_file {lang_file:?} in {}", selected.display())
                 })?;
-            if !artifact.is_file() {
-                bail!(
-                    "Expected lang_file {lang_file:?} to name a file in {}",
-                    root.display()
-                );
-            }
             read_language_artifact(&artifact)
         }
     }
@@ -74,6 +68,13 @@ fn read_diff_input(path: &Path) -> Result<DiffInput> {
         artifacts: Vec<String>,
     }
 
+    // A FIFO at a conventional filename would block even directory discovery.
+    // Follow symlinks, but require the target to be a regular file before opening it.
+    let metadata =
+        std::fs::metadata(path).with_context(|| format!("Failed to read {}", path.display()))?;
+    if !metadata.is_file() {
+        bail!("Expected a regular file at {}", path.display());
+    }
     let content = std::fs::read_to_string(path)
         .with_context(|| format!("Failed to read {}", path.display()))?;
     let kind: Kind = serde_json::from_str(&content)

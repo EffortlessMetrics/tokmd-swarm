@@ -338,3 +338,33 @@ fn bare_legacy_receipt_resolves_once_and_stays_within_its_run() -> Result<()> {
     }
     Ok(())
 }
+
+#[cfg(unix)]
+#[test]
+fn non_regular_receipts_are_rejected_before_opening() -> Result<()> {
+    let root = tempdir()?;
+    let run = root.path().join("run");
+    fs::create_dir(&run)?;
+    let from = run.join("receipt.json");
+    let to = root.path().join("new.json");
+    fs::write(&to, receipt(25))?;
+    fs::write(run.join("lang.json"), receipt(10))?;
+    Command::new("mkfifo").arg(&from).assert().success();
+
+    // No writer connects to this FIFO. Opening it for reading would hang.
+    for input in [&run, &from] {
+        tokmd()
+            .timeout(Duration::from_secs(3))
+            .args(["diff", "--format", "json"])
+            .arg(input)
+            .arg(&to)
+            .assert()
+            .code(1)
+            .stdout("")
+            .stderr(predicates::str::contains("regular file"))
+            .stderr(predicates::str::contains(from.display().to_string()));
+    }
+
+    fs::remove_file(&from)?;
+    assert_delta(&run, &to)
+}
