@@ -135,7 +135,13 @@ fn escape_literal_glob_path(display: &str) -> String {
     for ch in display.chars() {
         match ch {
             '\\' => pattern.push_str(r"\\"),
-            // Gitignore trims trailing whitespace unless the glob quotes it.
+            // Globset matches byte classes. Quote a multibyte space as one
+            // literal alternative so gitignore cannot trim a trailing space.
+            c if !c.is_ascii() && c.is_whitespace() => {
+                pattern.push('{');
+                pattern.push(c);
+                pattern.push('}');
+            }
             c if matches!(c, '*' | '?' | '[' | ']' | '{' | '}') || c.is_whitespace() => {
                 pattern.push('[');
                 pattern.push(ch);
