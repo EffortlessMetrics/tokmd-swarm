@@ -7,7 +7,7 @@
 #[path = "source_complexity/mask.rs"]
 mod mask;
 
-use mask::RustCodeMask;
+pub(crate) use mask::RustCodeMask;
 
 /// Summary of function-scoped Rust complexity for one source file.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -92,9 +92,9 @@ pub fn analyze_rust_function_complexity(content: &str) -> RustFunctionComplexity
         if in_function {
             for kw in ["if ", "while ", "for ", "loop ", "match ", "&&", "||", "?"] {
                 let mut search_line = trimmed;
-                while let Some(pos) = search_line.find(kw) {
+                while let Some((_, rest)) = search_line.split_once(kw) {
                     current_complexity += 1;
-                    search_line = &search_line[pos + kw.len()..];
+                    search_line = rest;
                 }
             }
 
@@ -116,48 +116,51 @@ pub fn analyze_rust_function_complexity(content: &str) -> RustFunctionComplexity
     }
 }
 
-fn is_rust_fn_start(trimmed: &str) -> bool {
-    let Some(fn_pos) = trimmed.find("fn ") else {
-        return false;
-    };
-
-    let mut rest = trimmed[..fn_pos].trim();
-    if rest.is_empty() {
-        return true;
-    }
-
-    while !rest.is_empty() {
-        rest = rest.trim_start();
-        if rest.is_empty() {
-            break;
+/// Return the name and signature tail after the function keyword. Punctuation
+/// after a restricted visibility does not need a separating space.
+pub(crate) fn rust_signature(line: &str) -> Option<&str> {
+    let mut rest = line.trim_start();
+    loop {
+        if let Some(visibility) = rest
+            .strip_prefix("pub")
+            .and_then(|tail| tail.trim_start().strip_prefix('('))
+        {
+            rest = visibility.split_once(')')?.1.trim_start();
+            continue;
         }
-        if rest.starts_with("pub(") {
-            let Some(close) = rest.find(')') else {
-                return false;
-            };
-            rest = &rest[close + 1..];
-        } else if let Some(next) = rest.strip_prefix("pub") {
-            rest = next;
-        } else if let Some(next) = rest.strip_prefix("async") {
-            rest = next;
-        } else if let Some(next) = rest.strip_prefix("unsafe") {
-            rest = next;
-        } else if let Some(next) = rest.strip_prefix("const") {
-            rest = next;
-        } else if rest.starts_with("extern") {
-            rest = rest["extern".len()..].trim_start();
-            if rest.starts_with('"') {
-                let Some(close) = rest[1..].find('"') else {
-                    return false;
-                };
-                rest = &rest[close + 2..];
+        let (keyword, tail) = rest.split_once(char::is_whitespace)?;
+        rest = tail.trim_start();
+        match keyword {
+            "fn" => return Some(rest),
+            "pub" | "async" | "const" | "unsafe" => {}
+            "extern" => {
+                // The ABI literal may already have been removed by RustCodeMask.
+                if let Some(abi) = rest.strip_prefix('"') {
+                    rest = abi.split_once('"')?.1.trim_start();
+                }
             }
-        } else {
-            return false;
+            _ => return None,
         }
     }
+}
 
-    true
+/// Preserve Unicode and raw identifiers without allocating names for every
+/// function in a file. Rust accepts '_' in addition to XID_Start.
+pub(crate) fn rust_function_name(line: &str) -> Option<&str> {
+    let tail = rust_signature(line)?;
+    let identifier = tail.strip_prefix("r#").unwrap_or(tail);
+    let first = identifier.chars().next()?;
+    if first != '_' && !unicode_ident::is_xid_start(first) {
+        return None;
+    }
+    let end = identifier
+        .find(|c| !unicode_ident::is_xid_continue(c))
+        .unwrap_or(identifier.len());
+    tail.get(..tail.len() - identifier.len() + end)
+}
+
+pub(crate) fn is_rust_fn_start(trimmed: &str) -> bool {
+    rust_function_name(trimmed).is_some()
 }
 
 #[cfg(test)]

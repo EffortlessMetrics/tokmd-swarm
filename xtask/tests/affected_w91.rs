@@ -448,6 +448,10 @@ fn array_len(value: &serde_json::Value, key: &str) -> Result<usize> {
 }
 
 fn require_proof_once(paths: &[&str], owner: &str, command: &str) -> Result<()> {
+    require_proofs_once(paths, owner, &[command])
+}
+
+fn require_proofs_once(paths: &[&str], owner: &str, expected: &[&str]) -> Result<()> {
     let report = affected_fixture(paths, &workspace_root()?.join("ci/proof.toml"))?;
     ensure!(
         array_len(&report, "unknown_files")? == 0,
@@ -459,15 +463,38 @@ fn require_proof_once(paths: &[&str], owner: &str, command: &str) -> Result<()> 
         .get("proof")
         .and_then(serde_json::Value::as_array)
         .context("proof commands")?;
-    ensure!(
-        commands
-            .iter()
-            .filter(|value| value.as_str() == Some(command))
-            .count()
-            == 1,
-        "{owner} must select {command} once for {paths:?}"
-    );
+    for &command in expected {
+        ensure!(
+            commands
+                .iter()
+                .filter(|value| value.as_str() == Some(command))
+                .count()
+                == 1,
+            "{owner} must select {command} once for {paths:?}"
+        );
+    }
     Ok(())
+}
+
+#[test]
+fn affected_core_ffi_parsers_check_standalone_feature_builds() -> Result<()> {
+    let paths = [
+        "crates/tokmd-core/src/ffi/parse.rs",
+        "crates/tokmd-core/src/ffi/settings_parse.rs",
+        "crates/tokmd-core/src/ffi/byte_mode.rs",
+        "crates/tokmd-core/tests/archive_zip_ffi_bytemode.rs",
+    ];
+    require_proofs_once(
+        &paths,
+        "tokmd_core_ffi",
+        &[
+            "cargo clippy --locked -p tokmd-core --no-default-features --lib -- -D warnings",
+            "cargo check --locked -p tokmd-core --no-default-features --features analysis --lib",
+            "cargo test --locked -p tokmd-core --no-default-features --features archive-zip --doc",
+            "cargo test --locked -p tokmd-core --no-default-features --features archive-zip --test archive_zip_ffi_bytemode --verbose",
+            "cargo check --locked -p tokmd-core --no-default-features --features cockpit --lib",
+        ],
+    )
 }
 
 #[test]
@@ -483,6 +510,31 @@ fn affected_cli_recovery_and_determinism_select_their_analysis_tests() -> Result
     require_proof_once(&paths, "tokmd_cli", command)
 }
 
+#[test]
+fn affected_packet_sources_and_dispatch_select_the_verifier_and_producer() -> Result<()> {
+    let paths = [
+        "xtask/Cargo.toml",
+        "xtask/src/cli.rs",
+        "xtask/src/main.rs",
+        "xtask/src/tasks/mod.rs",
+        "xtask/src/tasks/review_packet_check.rs",
+        "xtask/src/tasks/review_packet_check/files.rs",
+    ];
+    let scope = "review_packet_verifier";
+    for path in paths {
+        require_proof_once(
+            &[path],
+            scope,
+            "cargo test --locked -p xtask --bin xtask review_packet --verbose",
+        )?;
+    }
+    require_proof_once(
+        &paths,
+        scope,
+        "cargo test --locked -p tokmd-cockpit --test bdd --verbose",
+    )
+}
+
 // A scope match alone can still select zero of the tests in a changed
 // integration binary when the proof filters by function name.
 #[test]
@@ -496,6 +548,23 @@ fn affected_integration_changes_select_complete_test_binaries() -> Result<()> {
         &["crates/tokmd-scan/tests/walk_w74.rs"],
         "model_scan_path_normalization",
         "cargo test --locked -p tokmd-scan --test walk_w74 --verbose",
+    )?;
+    require_proof_once(
+        &["crates/tokmd-scan/src/roots.rs"],
+        "model_scan_path_normalization",
+        "cargo test --locked -p tokmd-scan --lib roots:: --verbose",
+    )?;
+    require_proof_once(
+        &[
+            "crates/tokmd-scan/tests/deep.rs",
+            "crates/tokmd-scan/tests/error_cases.rs",
+            "crates/tokmd-scan/tests/error_boundary.rs",
+            "crates/tokmd-scan/tests/error_edge_w73.rs",
+            "crates/tokmd-scan/tests/error_handling.rs",
+            "crates/tokmd-scan/tests/scan_depth_w63.rs",
+        ],
+        "model_scan_path_normalization",
+        "cargo test --locked -p tokmd-scan --test deep --test error_cases --test error_boundary --test error_edge_w73 --test error_handling --test scan_depth_w63 --verbose",
     )?;
     require_proof_once(
         &["crates/tokmd-core/tests/diff_run_artifacts.rs"],
@@ -516,9 +585,10 @@ fn affected_integration_changes_select_complete_test_binaries() -> Result<()> {
         &[
             "crates/tokmd/tests/cli_scan_directory_errors.rs",
             "crates/tokmd/tests/cli_scan_incomplete_output.rs",
+            "crates/tokmd/tests/cli_scan_roots.rs",
         ],
         "scan_completeness",
-        "cargo test --locked -p tokmd --test cli_scan_directory_errors --test cli_scan_incomplete_output --verbose",
+        "cargo test --locked -p tokmd --test cli_scan_directory_errors --test cli_scan_incomplete_output --test cli_scan_roots --verbose",
     )?;
     require_proof_once(
         &["crates/tokmd/src/context_pack.rs"],
@@ -572,6 +642,101 @@ fn affected_version_tool_changes_run_the_shared_discovery_and_consumer_tests() -
         require_proof_once(&[path], "version_tools", command)?;
     }
     require_proof_once(&paths, "version_tools", command)
+}
+
+#[test]
+fn file_policy_walk_covers_release_inputs_and_only_skips_direct_bytecode() -> Result<()> {
+    let fixture = tempfile::tempdir()?;
+    let repo = fixture.path();
+    let allowlist = workspace_root()?.join("policy/non-rust-allowlist.toml");
+    let check = || {
+        fixture_command(env!("CARGO_BIN_EXE_xtask"))
+            .args(["check-file-policy", "--strict", "--allowlist"])
+            .arg(&allowlist)
+            .current_dir(repo)
+            .output()
+    };
+    fs::write(repo.join("Cargo.toml"), "[workspace]\nresolver = \"3\"\n")?;
+    fs::write(repo.join("Cargo.lock"), "version = 4\n")?;
+    fs::create_dir_all(repo.join("fixtures/proof-policy"))?;
+    fs::create_dir_all(repo.join("scripts/__pycache__/nested"))?;
+    for path in [
+        "Dockerfile.release",
+        "fixtures/proof-policy/agent-guidance-before.toml",
+        "scripts/ci_budget.py",
+        "scripts/ci_budget_test.py",
+        "scripts/ci_qualification.py",
+        "scripts/ci_qualification_test.py",
+        "scripts/ci_qualification_review_test.py",
+        "scripts/ci_workflow_admission_test.py",
+        "scripts/__pycache__/ci_budget.cpython-312.pyc",
+    ] {
+        fs::write(repo.join(path), "")?;
+    }
+    let clean = check()?;
+    ensure!(clean.status.success(), "unexpected finding: {clean:?}");
+    // Eight policy entries plus the workspace manifest and lockfile.
+    ensure!(
+        String::from_utf8_lossy(&clean.stdout).contains("10 non-Rust files covered"),
+        "unexpected coverage: {clean:?}"
+    );
+
+    let unexpected = [
+        "scripts/__pycache__/source.py",
+        "scripts/__pycache__/nested/data.pyc",
+        "scripts/other.pyc",
+    ];
+    for path in unexpected {
+        fs::write(repo.join(path), "")?;
+    }
+    let drift = check()?;
+    ensure!(!drift.status.success(), "missed drift: {drift:?}");
+    let stdout = String::from_utf8(drift.stdout)?;
+    ensure!(stdout.contains("file-policy findings (3):"), "{stdout}");
+    for path in unexpected {
+        ensure!(
+            stdout.contains(&format!("file {path} does not match")),
+            "{stdout}"
+        );
+    }
+    Ok(())
+}
+
+#[test]
+fn file_policy_changes_select_the_walk_and_its_invariant() -> Result<()> {
+    let policy = workspace_root()?.join("ci/proof.toml");
+    let checker = "xtask/src/tasks/file_policy.rs";
+    for paths in [
+        vec![checker],
+        vec!["xtask/tests/support/git.rs"],
+        vec![
+            checker,
+            "policy/non-rust-allowlist.toml",
+            "docs/FILE_POLICY.md",
+        ],
+    ] {
+        let report = affected_fixture(&paths, &policy)?;
+        ensure!(array_len(&report, "unknown_files")? == 0);
+        scope(&report, "proof_control_plane")?;
+        let commands = scope(&report, "file_policy")?
+            .get("proof")
+            .and_then(serde_json::Value::as_array)
+            .context("file policy commands")?;
+        for command in [
+            "cargo xtask check-file-policy",
+            "cargo test -p xtask file_policy",
+        ] {
+            ensure!(
+                commands
+                    .iter()
+                    .filter(|value| value.as_str() == Some(command))
+                    .count()
+                    == 1,
+                "missing or duplicated file policy proof: {command}"
+            );
+        }
+    }
+    Ok(())
 }
 
 #[test]

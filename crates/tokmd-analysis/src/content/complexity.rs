@@ -34,14 +34,31 @@
 //! - Closures and lambdas have limited support
 //! - Keywords in strings/comments may be counted (fast but imperfect)
 
+mod code_lines;
 mod cognitive;
 mod cyclomatic;
 mod functions;
 mod nesting;
+mod rust;
 mod shared;
 
+pub(crate) use code_lines::CodeLines;
 pub use cognitive::estimate_cognitive_complexity;
 pub use cyclomatic::estimate_cyclomatic_complexity;
+#[cfg(feature = "walk")]
+pub(crate) use functions::visit_rust_functions;
+#[cfg(feature = "walk")]
+pub(crate) use rust::RustControlFlow;
+
+/// Score a known, already masked Rust span without detecting it again.
+#[cfg(feature = "walk")]
+pub(crate) fn rust_body_scores(body: &[&str]) -> (usize, usize) {
+    (
+        cyclomatic::scoring::calculate_cyclomatic_complexity(body, "rust"),
+        cognitive::scoring::calculate_cognitive_complexity(body, "rust"),
+    )
+}
+
 pub use nesting::analyze_nesting_depth;
 
 #[cfg(test)]
