@@ -87,10 +87,15 @@ pub(crate) fn check(args: &CliContextArgs, selected: &[ContextFileRow]) -> Resul
         return Ok(());
     }
 
-    // A modeled path can alias an output even when the walk excluded the
-    // exact output name. Check only the selected set, never the full inventory.
-    for row in selected {
-        let path = bundle_source_path(&row.path, args.paths.as_deref().unwrap_or_default());
+    // An exact exclusion can remove an explicitly named file from the walk.
+    // Keep protecting that input even when selection is empty. Modeled names
+    // can also resolve to outputs, so check the paths the renderer will open.
+    let roots = args.paths.as_deref().unwrap_or_default();
+    let explicit = roots.iter().filter(|path| path.is_file()).cloned();
+    let rendered = selected
+        .iter()
+        .map(|row| bundle_source_path(&row.path, roots));
+    for path in explicit.chain(rendered) {
         let id =
             file_id(&path).with_context(|| format!("Failed to open file: {}", path.display()))?;
         for (output, _, target) in &destinations {
