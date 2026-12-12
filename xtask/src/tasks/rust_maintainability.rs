@@ -20,7 +20,7 @@ const PATHS: [(&str, &str); 2] = [
     ),
     ("crates/tokmd-analysis/src/ast/rust.rs", "ast::rust"),
 ];
-const BASELINE: &str = include_str!("../../../policy/rust-callable-baseline.json");
+const BASELINE: &str = include_str!("../../../policy/rust-callable-baseline-receipt.json");
 const LIMITS: Metrics = Metrics {
     parameters: 6,
     nesting: Some(4),

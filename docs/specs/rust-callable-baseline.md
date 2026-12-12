@@ -15,7 +15,7 @@ The affected-proof scope selects the comparator for the two source paths, policy
 cargo --locked xtask rust-maintainability --candidate "$(git rev-parse HEAD)"
 cargo --locked xtask rust-maintainability --candidate "$(git rev-parse HEAD)" --json
 cargo --locked xtask rust-maintainability --emit-baseline > target/rust-callable-baseline.json
-git diff --no-index -- policy/rust-callable-baseline.json target/rust-callable-baseline.json
+git diff --no-index -- policy/rust-callable-baseline-receipt.json target/rust-callable-baseline.json
 ```
 
 Comparison regenerates the pinned receipt and verifies its bytes against the committed copy. A reviewable baseline change includes the immutable source, metric/policy version, analyzer lock identity, changed population and supporting controls. The analyzer records a digest of its compiled-in Cargo.lock. A lock change requires reviewing the baseline even when the measured sources are unchanged. The checker never writes the baseline. Missing Git objects or a stale baseline stop the command. Threshold observations, identity ambiguity and scope changes remain advisory.

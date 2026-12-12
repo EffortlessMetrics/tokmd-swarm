@@ -767,7 +767,7 @@ paths = [
   "crates/tokmd-analysis/src/ast/panic_seam.rs",
   "crates/tokmd-analysis/src/ast/rust.rs",
   "docs/specs/rust-callable-baseline.md",
-  "policy/rust-callable-baseline.json",
+  "policy/rust-callable-baseline-receipt.json",
   "xtask/src/tasks/rust_maintainability.rs",
   "xtask/src/tasks/rust_maintainability/**",
 ]
