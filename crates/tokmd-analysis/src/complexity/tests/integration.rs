@@ -603,3 +603,36 @@ fn fake() { {
     }
     Ok(())
 }
+
+#[test]
+fn rust_file_fallback_counts_only_visible_decisions() -> anyhow::Result<()> {
+    // A declaration or clipped function is inventoried, but has no complete
+    // span to score. Preserve the file-level estimate for visible code.
+    for (source, expected) in [
+        ("trait T {\n    /// if for && ?\n    fn method();\n}", 1),
+        (
+            r##"fn branch(flag: bool) {
+    /* while
+       if && */ let r#if = r#"for ? ||"#;
+    if flag { call()?; } // loop &&"##,
+            3,
+        ),
+    ] {
+        let (dir, paths) = write_temp_files(&[("lib.rs", source)]);
+        let export = make_export(vec![make_row(
+            "lib.rs",
+            ".",
+            "Rust",
+            source.lines().count(),
+        )]);
+        let report = build_complexity_report(dir.path(), &paths, &export, &default_limits(), true)?;
+        let [file] = report.files.as_slice() else {
+            anyhow::bail!("expected one Rust file");
+        };
+        assert_eq!(file.function_count, 1);
+        assert_eq!(file.cyclomatic_complexity, expected, "{source}");
+        assert_eq!(report.max_cyclomatic, expected);
+        assert_eq!(file.functions.as_deref(), Some([].as_slice()));
+    }
+    Ok(())
+}
