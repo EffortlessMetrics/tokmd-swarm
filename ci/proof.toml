@@ -764,6 +764,31 @@ mutation = false
 coverage = false
 
 [[scope]]
+name = "rust_callable_baseline"
+kind = "rust"
+paths = [
+  "Cargo.lock",
+  "xtask/src/cli.rs",
+  "xtask/src/main.rs",
+  "xtask/src/tasks/mod.rs",
+  "crates/tokmd-analysis/src/ast/panic_seam.rs",
+  "crates/tokmd-analysis/src/ast/rust.rs",
+  "docs/specs/rust-callable-baseline.md",
+  "policy/rust-callable-baseline-receipt.json",
+  "xtask/src/tasks/rust_maintainability.rs",
+  "xtask/tests/support/git.rs",
+  "xtask/src/tasks/rust_maintainability/**",
+]
+packages = ["xtask"]
+proof = [
+  "cargo test --locked -p xtask --bin xtask rust_maintainability",
+  "cargo --locked xtask rust-maintainability",
+]
+mutation = false
+coverage = false
+reason = "Compare the two pinned Rust source paths with the checked-out commit and exercise identity and measured-scope controls. Threshold observations stay advisory."
+
+[[scope]]
 name = "analysis_complexity"
 kind = "rust"
 paths = [
@@ -822,9 +847,15 @@ coverage = true
 [[scope]]
 name = "analysis_effort"
 kind = "rust"
-paths = ["crates/tokmd-analysis/src/effort/**"]
+paths = [
+  "crates/tokmd-analysis/src/effort/**",
+  "crates/tokmd-analysis/tests/support/git.rs",
+]
 packages = ["tokmd-analysis"]
-proof = ["cargo test -p tokmd-analysis --all-features effort --verbose"]
+proof = [
+  "cargo test -p tokmd-analysis --all-features effort --verbose",
+  "cargo test --locked -p tokmd-analysis --no-default-features --features effort --lib effort:: --verbose",
+]
 mutation = true
 coverage = true
 
@@ -834,9 +865,14 @@ kind = "rust"
 paths = [
   "crates/tokmd-analysis/src/git/**",
   "crates/tokmd-analysis/tests/git.rs",
+  "crates/tokmd-analysis/tests/feature_matrix.rs",
+  "crates/tokmd-analysis/tests/support/git.rs",
 ]
 packages = ["tokmd-analysis"]
-proof = ["cargo test -p tokmd-analysis --all-features git --verbose"]
+proof = [
+  "cargo test -p tokmd-analysis --all-features git --verbose",
+  "cargo test --locked -p tokmd-analysis --all-features --test git --test feature_matrix --verbose",
+]
 mutation = true
 coverage = true
 
@@ -937,6 +973,7 @@ name = "native_source_identity"
 kind = "rust"
 paths = [
   "crates/tokmd-analysis/tests/feature_gates_w71.rs",
+  "crates/tokmd-analysis/tests/support/git.rs",
   "crates/tokmd-core/src/context_git/mod.rs",
   "crates/tokmd-core/src/context_git/repository.rs",
   "crates/tokmd-core/src/context_policy/mod.rs",
@@ -1364,6 +1401,7 @@ paths = [
   "crates/tokmd-cockpit/**",
   "crates/tokmd-core/src/workflows/cockpit.rs",
   "crates/tokmd-core/tests/cockpit_workflow.rs",
+  "crates/tokmd-core/tests/support/git.rs",
   "crates/tokmd-types/src/cockpit.rs",
   "crates/tokmd-types/src/cockpit/**",
   "crates/tokmd-types/tests/cockpit_tests.rs",
@@ -1384,6 +1422,7 @@ packages = ["tokmd-cockpit", "tokmd-core", "tokmd-types", "tokmd"]
 proof = [
   "cargo test -p tokmd-cockpit --verbose",
   "cargo test -p tokmd-core --features cockpit --test cockpit_workflow --verbose",
+  "cargo test --locked -p tokmd-core --features cockpit --doc cockpit_workflow --verbose",
   "cargo test -p tokmd-types cockpit --verbose",
   "cargo test --locked -p tokmd --test cockpit_cli_w71 --test cockpit_cli_w75 --verbose",
   "cargo test --locked -p tokmd --test cockpit_integration --test cockpit_paths --verbose",
@@ -1453,7 +1492,10 @@ coverage = false
 [[scope]]
 name = "docs_recipe_tests"
 kind = "rust"
-paths = ["crates/tokmd/tests/docs.rs"]
+paths = [
+  "crates/tokmd/tests/docs.rs",
+  "crates/tokmd/tests/common/mod.rs",
+]
 packages = ["tokmd"]
 proof = ["cargo test -p tokmd --test docs --verbose"]
 reason = "Docs-as-tests recipe coverage validates user-facing command examples and release recipes."
@@ -1657,6 +1699,18 @@ proof = [
   "cargo test -p xtask --test settings_contract_w107 --locked",
 ]
 reason = "The repository-owned Settings-app protection payload and its recurrence fixture form one source-and-proof contract; route both files together so the fixture is never an unknown affected file."
+mutation = false
+coverage = false
+
+[[scope]]
+name = "ripr_inventory_profile"
+kind = "non_rust"
+paths = [
+  "scripts/ripr_metric_profile_proof.py",
+  "docs/specs/ripr-metric-profile.md",
+]
+proof = ["python3 scripts/ripr_metric_profile_proof.py --corpus-only"]
+reason = "Check the local source selection, measured lines and blob identities without requiring a RIPR checkout."
 mutation = false
 coverage = false
 
