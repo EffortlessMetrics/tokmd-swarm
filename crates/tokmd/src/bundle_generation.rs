@@ -1,5 +1,5 @@
 //! Flat bundle replacement. The manifest is withdrawn first and installed last.
-use std::fs;
+use std::fs::{self, File};
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 
