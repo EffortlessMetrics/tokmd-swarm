@@ -363,6 +363,37 @@ mod content_wiring_tests {
 
     use super::*;
 
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn cached_file_reads_preserve_native_names_and_read_modes() -> Result<()> {
+        use crate::content::io::{read_head, read_head_tail};
+        use std::ffi::OsStr;
+        use std::os::unix::ffi::OsStrExt;
+
+        let dir = tempfile::tempdir()?;
+        let left = dir.path().join(OsStr::from_bytes(b"sample-\xfe.rs"));
+        let right = dir.path().join(OsStr::from_bytes(b"sample-\xff.rs"));
+        assert_eq!(left.to_string_lossy(), right.to_string_lossy());
+        std::fs::write(&left, b"left__AB")?;
+        std::fs::write(&right, b"left__CD")?;
+
+        // The heads match. Only the tails distinguish these files.
+        let ((result, cache), trace) = crate::io_trace::scope(|| {
+            scope(|| -> Result<()> {
+                assert_eq!(read_head_tail(&left, 4)?, b"leAB");
+                assert_eq!(read_head_tail(&right, 4)?, b"leCD");
+                assert_eq!(read_head(&left, 4)?, b"left");
+                assert_eq!(read_head_tail(&left, 4)?, b"leAB");
+                Ok(())
+            })
+        });
+        result?;
+        assert_eq!((cache.lookups, cache.misses, cache.hits), (4, 3, 1));
+        assert_eq!((trace.unique_paths, trace.unique_keys), (2, 3));
+        assert_eq!(trace.duplicate_key_opens, 1);
+        Ok(())
+    }
+
     #[test]
     fn facade_read_head_is_served_from_cache_on_repeat() -> Result<()> {
         let tmp = tempfile::tempdir()?;
