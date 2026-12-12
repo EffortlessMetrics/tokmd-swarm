@@ -789,6 +789,40 @@ fn test_cockpit_rejects_mismatched_proof_evidence_kind() {
         .stderr(predicate::str::contains("found CoverageReceipt"));
 }
 
+/// Both commits must exist even when user preferences would hide source
+/// files or require a signing program that is unavailable on this runner.
+#[test]
+fn cockpit_fixture_ignores_user_commit_preferences() -> anyhow::Result<()> {
+    if !common::git_available() {
+        return Ok(());
+    }
+    let config = tempdir()?;
+    std::fs::create_dir(config.path().join("git"))?;
+    std::fs::write(config.path().join("git/ignore"), "*.rs\n")?;
+    let global = config.path().join("global");
+    std::fs::write(
+        &global,
+        "[commit]\n    gpgsign = true\n[gpg]\n    program = missing-tokmd-test-program\n",
+    )?;
+    let case = "test_cockpit_json_format";
+    let output = std::process::Command::new(std::env::current_exe()?)
+        .args(["--exact", case, "--nocapture", "--color", "never"])
+        .env("XDG_CONFIG_HOME", config.path())
+        .env("GIT_CONFIG_GLOBAL", global)
+        .env("GIT_CONFIG_NOSYSTEM", "1")
+        .output()?;
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    anyhow::ensure!(
+        output.status.success()
+            && stdout.contains(case)
+            && stdout.contains("1 passed")
+            && !stderr.contains("Skipping:"),
+        "expected the cockpit JSON assertions to run: {stdout}{stderr}"
+    );
+    Ok(())
+}
+
 #[test]
 fn test_cockpit_json_format() {
     // Given: A git repository with a main branch and a feature branch with code changes

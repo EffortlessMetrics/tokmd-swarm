@@ -29,9 +29,15 @@ fn list_files_ignores_inherited_git_env_overrides() -> anyhow::Result<()> {
     const CHILD: &str = "TOKMD_GIT_FIXTURE_CHILD";
     if std::env::var_os(CHILD).is_none() {
         let caller = tempfile::tempdir()?;
+        let config = tempfile::tempdir()?;
+        std::fs::create_dir(config.path().join("git"))?;
+        std::fs::write(config.path().join("git/ignore"), "*.txt\n")?;
         let output = Command::new(std::env::current_exe()?)
             .args(["--exact", "list_files_ignores_inherited_git_env_overrides"])
             .env(CHILD, "1")
+            .env("XDG_CONFIG_HOME", config.path())
+            .env("GIT_CONFIG_GLOBAL", config.path().join("global"))
+            .env("GIT_CONFIG_NOSYSTEM", "1")
             .env("GIT_DIR", caller.path().join(".git"))
             .env("GIT_WORK_TREE", caller.path())
             .env("GIT_INDEX_FILE", caller.path().join("index"))
