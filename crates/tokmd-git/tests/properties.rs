@@ -481,11 +481,9 @@ fn repo_root_finds_git_dir_in_ancestors() {
     }
     let dir = tempfile::tempdir().unwrap();
     // Initialize a real git repo (just .git dir isn't enough - git rev-parse needs a valid repo)
-    let status = std::process::Command::new("git")
+    let status = tokmd_git::git_cmd()
         .args(["init", "-q"])
         .current_dir(dir.path())
-        .env_remove("GIT_DIR")
-        .env_remove("GIT_WORK_TREE")
         .status()
         .expect("failed to spawn git");
     assert!(status.success(), "git init failed: {status}");
@@ -504,11 +502,9 @@ fn repo_root_finds_git_dir_from_nested_path() {
         return;
     }
     let dir = tempfile::tempdir().unwrap();
-    let status = std::process::Command::new("git")
+    let status = tokmd_git::git_cmd()
         .args(["init", "-q"])
         .current_dir(dir.path())
-        .env_remove("GIT_DIR")
-        .env_remove("GIT_WORK_TREE")
         .status()
         .expect("failed to spawn git");
     assert!(status.success(), "git init failed: {status}");

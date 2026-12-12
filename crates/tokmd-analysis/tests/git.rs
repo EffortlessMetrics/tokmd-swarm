@@ -1,6 +1,5 @@
 #[cfg(feature = "git")]
 mod git_tests {
-    use std::process::Command;
 
     use tempfile::tempdir;
     use tokmd_analysis::{
@@ -11,7 +10,7 @@ mod git_tests {
     use tokmd_types::{ChildIncludeMode, ExportData, FileKind, FileRow};
 
     fn git_cmd(dir: &std::path::Path, args: &[&str]) {
-        let status = Command::new("git")
+        let status = tokmd_git::git_cmd()
             .arg("-C")
             .arg(dir)
             .args(args)
@@ -36,14 +35,14 @@ mod git_tests {
         std::fs::create_dir_all(root.join("src")).unwrap();
         std::fs::write(root.join("src/lib.rs"), "fn a() {}\n").unwrap();
 
-        let mut cmd = Command::new("git");
+        let mut cmd = tokmd_git::git_cmd();
         cmd.arg("-C")
             .arg(root)
             .args(["add", "."])
             .status()
             .expect("git add");
 
-        let mut cmd = Command::new("git");
+        let mut cmd = tokmd_git::git_cmd();
         cmd.arg("-C")
             .arg(root)
             .args(["commit", "-m", "first"])
@@ -61,7 +60,7 @@ mod git_tests {
 
         git_cmd(root, &["add", "."]);
 
-        let mut cmd = Command::new("git");
+        let mut cmd = tokmd_git::git_cmd();
         cmd.arg("-C")
             .arg(root)
             .args(["commit", "-m", "second"])

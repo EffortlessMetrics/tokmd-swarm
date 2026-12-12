@@ -66,6 +66,8 @@ tokmd-types.workspace = true
 tokmd-git = { workspace = true, optional = true }
 
 [dev-dependencies]
+# Fixture setup also runs in builds without the product Git feature.
+tokmd-git.workspace = true
 tempfile.workspace = true
 proptest.workspace = true
 serde.workspace = true

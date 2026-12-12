@@ -2,6 +2,9 @@
 //! empty directories, nested structures, asset/binary detection,
 //! license candidate edge cases, and file-size boundaries.
 
+#[path = "../src/walk/git/command.rs"]
+mod fixture_git;
+
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -13,15 +16,13 @@ use tokmd_scan::walk::{file_size, license_candidates, list_files};
 // ---------------------------------------------------------------------------
 
 fn git_in(dir: &Path) -> Command {
-    let mut cmd = Command::new("git");
-    cmd.env_remove("GIT_DIR")
-        .env_remove("GIT_WORK_TREE")
-        .current_dir(dir);
+    let mut cmd = fixture_git::git_cmd();
+    cmd.current_dir(dir);
     cmd
 }
 
 fn git_available() -> bool {
-    Command::new("git")
+    fixture_git::git_cmd()
         .arg("--version")
         .stdout(std::process::Stdio::null())
         .stderr(std::process::Stdio::null())

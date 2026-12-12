@@ -1,13 +1,14 @@
+#[path = "../src/walk/git/command.rs"]
+mod fixture_git;
+
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
 use tokmd_scan::walk::list_files;
 
 fn git_in(dir: &Path) -> Command {
-    let mut cmd = Command::new("git");
-    cmd.env_remove("GIT_DIR")
-        .env_remove("GIT_WORK_TREE")
-        .current_dir(dir);
+    let mut cmd = fixture_git::git_cmd();
+    cmd.current_dir(dir);
     cmd
 }
 

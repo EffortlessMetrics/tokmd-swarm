@@ -4,6 +4,9 @@
 //! to verify structural invariants: relative paths, sorting, max_files caps,
 //! and file_size accuracy.
 
+#[path = "../src/walk/git/command.rs"]
+mod fixture_git;
+
 use proptest::prelude::*;
 use std::path::PathBuf;
 use tempfile::TempDir;
@@ -289,7 +292,7 @@ proptest! {
     ) {
         let tmp = TempDir::new().unwrap();
         // git init so .gitignore is honoured by the ignore crate
-        std::process::Command::new("git")
+        fixture_git::git_cmd()
             .arg("init")
             .current_dir(tmp.path())
             .stdout(std::process::Stdio::null())
@@ -325,7 +328,7 @@ proptest! {
         let good_names: Vec<String> = good_names.into_iter().collect();
         let tmp = TempDir::new().unwrap();
         // git init so .gitignore is honoured by the ignore crate
-        std::process::Command::new("git")
+        fixture_git::git_cmd()
             .arg("init")
             .current_dir(tmp.path())
             .stdout(std::process::Stdio::null())

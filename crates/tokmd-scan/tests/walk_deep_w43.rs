@@ -3,6 +3,9 @@
 //! Covers gitignore handling, symlink behavior, file metadata edge cases,
 //! traversal with mixed content, and license_candidates corner cases.
 
+#[path = "../src/walk/git/command.rs"]
+mod fixture_git;
+
 use std::fs;
 use std::path::{Path, PathBuf};
 use tokmd_scan::walk::{file_size, license_candidates, list_files};
@@ -16,7 +19,7 @@ fn list_files_respects_gitignore_patterns() {
     let dir = tempfile::tempdir().unwrap();
     // git init so the ignore crate recognizes .gitignore; no files staged
     // so git ls-files returns empty → falls through to WalkBuilder
-    std::process::Command::new("git")
+    fixture_git::git_cmd()
         .args(["init", "-q"])
         .current_dir(dir.path())
         .output()
@@ -44,7 +47,7 @@ fn list_files_respects_gitignore_patterns() {
 #[test]
 fn list_files_respects_gitignore_directory_pattern() {
     let dir = tempfile::tempdir().unwrap();
-    std::process::Command::new("git")
+    fixture_git::git_cmd()
         .args(["init", "-q"])
         .current_dir(dir.path())
         .output()
@@ -69,7 +72,7 @@ fn list_files_respects_gitignore_directory_pattern() {
 #[test]
 fn list_files_respects_nested_gitignore() {
     let dir = tempfile::tempdir().unwrap();
-    std::process::Command::new("git")
+    fixture_git::git_cmd()
         .args(["init", "-q"])
         .current_dir(dir.path())
         .output()

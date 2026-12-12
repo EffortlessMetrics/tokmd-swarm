@@ -4,6 +4,9 @@
 //! handling, hidden file behavior, symlink handling, asset detection,
 //! property-based determinism, and edge cases.
 
+#[path = "../src/walk/git/command.rs"]
+mod fixture_git;
+
 use std::fs;
 use std::path::{Path, PathBuf};
 use tokmd_scan::walk::{file_size, license_candidates, list_files};
@@ -79,7 +82,7 @@ fn walk_max_files_respected() {
 // ============================================================================
 
 fn init_git(dir: &Path) {
-    std::process::Command::new("git")
+    fixture_git::git_cmd()
         .args(["init", "-q"])
         .current_dir(dir)
         .output()

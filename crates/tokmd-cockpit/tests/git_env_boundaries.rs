@@ -7,10 +7,8 @@ use tokmd_cockpit::get_file_stats;
 use tokmd_git::GitRangeMode;
 
 fn git_in(dir: &Path) -> Command {
-    let mut cmd = Command::new("git");
-    cmd.env_remove("GIT_DIR")
-        .env_remove("GIT_WORK_TREE")
-        .current_dir(dir);
+    let mut cmd = tokmd_git::git_cmd();
+    cmd.current_dir(dir);
     cmd
 }
 

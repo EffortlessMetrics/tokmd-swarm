@@ -4,6 +4,9 @@
 //! empty directories, invalid paths, relative path stripping, Unicode
 //! filenames, and stress-level nesting.
 
+#[path = "../src/walk/git/command.rs"]
+mod fixture_git;
+
 use std::path::{Path, PathBuf};
 
 use tempfile::TempDir;
@@ -21,7 +24,7 @@ fn plain_tempdir() -> TempDir {
 /// Create a temp directory with `git init` so gitignore is recognised.
 fn git_tempdir() -> TempDir {
     let tmp = TempDir::new().expect("tempdir");
-    std::process::Command::new("git")
+    fixture_git::git_cmd()
         .arg("init")
         .current_dir(tmp.path())
         .stdout(std::process::Stdio::null())

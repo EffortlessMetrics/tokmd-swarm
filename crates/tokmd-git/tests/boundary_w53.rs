@@ -11,7 +11,7 @@ use tokmd_types::CommitIntentKind;
 // ── helpers ──────────────────────────────────────────────────────────
 
 fn git_cmd(dir: &Path, args: &[&str]) -> bool {
-    std::process::Command::new("git")
+    tokmd_git::git_cmd()
         .args(args)
         .current_dir(dir)
         .output()

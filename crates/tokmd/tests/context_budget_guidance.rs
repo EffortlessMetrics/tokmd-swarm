@@ -103,7 +103,7 @@ fn empty_ignored_unborn_and_smart_excluded_inputs_do_not_claim_a_budget_cause() 
     for kind in ["empty", "ignored", "unborn", "smart", "empty_file"] {
         let dir = tempdir()?;
         if matches!(kind, "ignored" | "unborn") {
-            let status = std::process::Command::new("git")
+            let status = tokmd_git::git_cmd()
                 .args(["init", "--quiet"])
                 .arg(dir.path())
                 .status()?;

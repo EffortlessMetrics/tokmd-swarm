@@ -1,5 +1,8 @@
 //! Tests for tokmd-scan walk helpers file listing utilities.
 
+#[path = "../src/walk/git/command.rs"]
+mod fixture_git;
+
 use std::path::PathBuf;
 
 use tempfile::TempDir;
@@ -383,20 +386,20 @@ fn list_files_in_git_repo_returns_tracked_files() {
     let temp = TempDir::new().unwrap();
 
     // Initialize a git repo
-    std::process::Command::new("git")
+    fixture_git::git_cmd()
         .arg("init")
         .current_dir(temp.path())
         .output()
         .expect("git init failed");
 
     // Configure git user for commit
-    std::process::Command::new("git")
+    fixture_git::git_cmd()
         .args(["config", "user.email", "test@test.com"])
         .current_dir(temp.path())
         .output()
         .expect("git config email failed");
 
-    std::process::Command::new("git")
+    fixture_git::git_cmd()
         .args(["config", "user.name", "Test User"])
         .current_dir(temp.path())
         .output()
@@ -406,13 +409,13 @@ fn list_files_in_git_repo_returns_tracked_files() {
     std::fs::write(temp.path().join("tracked.txt"), "tracked").unwrap();
     std::fs::write(temp.path().join("also_tracked.txt"), "also tracked").unwrap();
 
-    std::process::Command::new("git")
+    fixture_git::git_cmd()
         .args(["add", "."])
         .current_dir(temp.path())
         .output()
         .expect("git add failed");
 
-    std::process::Command::new("git")
+    fixture_git::git_cmd()
         .args(["commit", "-m", "initial"])
         .current_dir(temp.path())
         .output()
@@ -450,20 +453,20 @@ fn list_files_in_git_repo_respects_max_files() {
     let temp = TempDir::new().unwrap();
 
     // Initialize a git repo
-    std::process::Command::new("git")
+    fixture_git::git_cmd()
         .arg("init")
         .current_dir(temp.path())
         .output()
         .expect("git init failed");
 
     // Configure git user
-    std::process::Command::new("git")
+    fixture_git::git_cmd()
         .args(["config", "user.email", "test@test.com"])
         .current_dir(temp.path())
         .output()
         .expect("git config email failed");
 
-    std::process::Command::new("git")
+    fixture_git::git_cmd()
         .args(["config", "user.name", "Test User"])
         .current_dir(temp.path())
         .output()
@@ -475,13 +478,13 @@ fn list_files_in_git_repo_respects_max_files() {
     std::fs::write(temp.path().join("c.txt"), "c").unwrap();
     std::fs::write(temp.path().join("d.txt"), "d").unwrap();
 
-    std::process::Command::new("git")
+    fixture_git::git_cmd()
         .args(["add", "."])
         .current_dir(temp.path())
         .output()
         .expect("git add failed");
 
-    std::process::Command::new("git")
+    fixture_git::git_cmd()
         .args(["commit", "-m", "initial"])
         .current_dir(temp.path())
         .output()
@@ -504,20 +507,20 @@ fn list_files_in_git_repo_max_files_equals_file_count() {
     let temp = TempDir::new().unwrap();
 
     // Initialize a git repo
-    std::process::Command::new("git")
+    fixture_git::git_cmd()
         .arg("init")
         .current_dir(temp.path())
         .output()
         .expect("git init failed");
 
     // Configure git user
-    std::process::Command::new("git")
+    fixture_git::git_cmd()
         .args(["config", "user.email", "test@test.com"])
         .current_dir(temp.path())
         .output()
         .expect("git config email failed");
 
-    std::process::Command::new("git")
+    fixture_git::git_cmd()
         .args(["config", "user.name", "Test User"])
         .current_dir(temp.path())
         .output()
@@ -528,13 +531,13 @@ fn list_files_in_git_repo_max_files_equals_file_count() {
     std::fs::write(temp.path().join("b.txt"), "b").unwrap();
     std::fs::write(temp.path().join("c.txt"), "c").unwrap();
 
-    std::process::Command::new("git")
+    fixture_git::git_cmd()
         .args(["add", "."])
         .current_dir(temp.path())
         .output()
         .expect("git add failed");
 
-    std::process::Command::new("git")
+    fixture_git::git_cmd()
         .args(["commit", "-m", "initial"])
         .current_dir(temp.path())
         .output()
@@ -564,20 +567,20 @@ fn list_files_in_git_repo_with_max_files_zero() {
     let temp = TempDir::new().unwrap();
 
     // Initialize a git repo
-    std::process::Command::new("git")
+    fixture_git::git_cmd()
         .arg("init")
         .current_dir(temp.path())
         .output()
         .expect("git init failed");
 
     // Configure git user
-    std::process::Command::new("git")
+    fixture_git::git_cmd()
         .args(["config", "user.email", "test@test.com"])
         .current_dir(temp.path())
         .output()
         .expect("git config email failed");
 
-    std::process::Command::new("git")
+    fixture_git::git_cmd()
         .args(["config", "user.name", "Test User"])
         .current_dir(temp.path())
         .output()
@@ -586,13 +589,13 @@ fn list_files_in_git_repo_with_max_files_zero() {
     // Create and commit a file
     std::fs::write(temp.path().join("file.txt"), "content").unwrap();
 
-    std::process::Command::new("git")
+    fixture_git::git_cmd()
         .args(["add", "."])
         .current_dir(temp.path())
         .output()
         .expect("git add failed");
 
-    std::process::Command::new("git")
+    fixture_git::git_cmd()
         .args(["commit", "-m", "initial"])
         .current_dir(temp.path())
         .output()

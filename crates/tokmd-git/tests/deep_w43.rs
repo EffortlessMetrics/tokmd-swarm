@@ -338,14 +338,8 @@ fn classify_intent_word_boundary_prevents_false_match() {
 // 6. collect_history + rev_exists with real git repos
 // ===========================================================================
 
-fn git_cmd() -> std::process::Command {
-    let mut cmd = std::process::Command::new("git");
-    cmd.env_remove("GIT_DIR").env_remove("GIT_WORK_TREE");
-    cmd
-}
-
 fn test_git(dir: &std::path::Path) -> std::process::Command {
-    let mut cmd = git_cmd();
+    let mut cmd = tokmd_git::git_cmd();
     cmd.arg("-C").arg(dir);
     cmd
 }
