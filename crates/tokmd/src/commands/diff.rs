@@ -1,3 +1,5 @@
+mod input;
+
 use crate::cli;
 use crate::progress::Progress;
 use anyhow::{Context, Result, bail};
@@ -125,7 +127,7 @@ fn resolve_targets(args: &cli::DiffArgs) -> Result<(String, String)> {
 fn resolve_lang_report(input: &str, global: &cli::GlobalArgs) -> Result<LangReport> {
     let path = PathBuf::from(input);
     if path.exists() {
-        return load_lang_report_from_path(&path);
+        return input::load_lang_report(&path);
     }
     if looks_like_missing_path(input, &path) {
         bail!("invalid reference or path '{}': path does not exist", input);
@@ -141,37 +143,6 @@ fn looks_like_missing_path(input: &str, path: &Path) -> bool {
         || input.starts_with("../")
         || input.starts_with(".\\")
         || input.starts_with("..\\")
-}
-
-fn load_lang_report_from_path(path: &Path) -> Result<LangReport> {
-    // A language receipt may itself be named receipt.json. Prefer its rows
-    // over the run-manifest convention so an unrelated sibling cannot supply
-    // metrics attributed to the explicitly selected file.
-    if path.is_file() && path.file_name().is_some_and(|name| name == "receipt.json") {
-        let content = std::fs::read_to_string(path)
-            .with_context(|| format!("Failed to read {}", path.display()))?;
-        if let Ok(receipt) = serde_json::from_str::<tokmd_types::LangReceipt>(&content) {
-            return Ok(receipt.report);
-        }
-    }
-
-    let lang_path = if path.is_dir() {
-        path.join("lang.json")
-    } else if path
-        .file_name()
-        .map(|name| name == "receipt.json")
-        .unwrap_or(false)
-    {
-        path.parent().unwrap_or(path).join("lang.json")
-    } else {
-        path.to_path_buf()
-    };
-
-    let content = std::fs::read_to_string(&lang_path)
-        .with_context(|| format!("Failed to read {}", lang_path.display()))?;
-    let receipt: tokmd_types::LangReceipt =
-        serde_json::from_str(&content).context("Failed to parse lang receipt")?;
-    Ok(receipt.report)
 }
 
 #[cfg(not(feature = "git"))]
