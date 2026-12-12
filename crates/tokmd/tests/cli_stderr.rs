@@ -2,9 +2,13 @@
 
 use std::fs;
 use std::io;
-use std::process::{Command, Stdio};
+use std::process::Stdio;
 
 use anyhow::Result;
+
+#[path = "support/cli_output.rs"]
+mod cli_output;
+use cli_output::command;
 
 fn check_outputs(args: &[&str], message: &str, artifact: &str) -> Result<()> {
     let (read, write) = io::pipe()?;
@@ -22,12 +26,8 @@ fn check_outputs(args: &[&str], message: &str, artifact: &str) -> Result<()> {
         let dir = tempfile::tempdir()?;
         fs::create_dir(dir.path().join("src"))?;
         fs::write(dir.path().join("src/main.rs"), "fn main() {}\n")?;
-        let output = Command::new(env!("CARGO_BIN_EXE_tokmd"))
-            .current_dir(dir.path())
-            .args(["--no-progress", "--config", "none"])
-            .args(args)
-            .stderr(sink)
-            .output()?;
+        fs::write(dir.path().join("tokmd.toml"), "")?;
+        let output = command(dir.path(), args).stderr(sink).output()?;
         assert!(output.status.success(), "{name} {args:?}: {output:?}");
         assert!(output.stdout.is_empty(), "{name} {args:?}: {output:?}");
         if name == "normal" {
@@ -92,19 +92,17 @@ fn broken_stderr_does_not_hide_a_real_file_error() -> Result<()> {
     fs::write(&path, "user settings")?;
     let (read, write) = io::pipe()?;
     drop(read);
-    let output = Command::new(env!("CARGO_BIN_EXE_tokmd"))
-        .current_dir(dir.path())
-        .args([
-            "--no-progress",
-            "--config",
-            "none",
-            "init",
-            "--non-interactive",
-        ])
-        .stderr(write)
-        .output()?;
-    assert_eq!(output.status.code(), Some(1));
-    assert!(output.stdout.is_empty());
-    assert_eq!(fs::read(path)?, b"user settings");
+    fs::write(dir.path().join("tokmd.toml"), "")?;
+    let args = ["init", "--non-interactive"];
+    for (name, sink) in [("closed", Stdio::from(write)), ("normal", Stdio::piped())] {
+        let output = command(dir.path(), &args).stderr(sink).output()?;
+        assert_eq!(output.status.code(), Some(1));
+        assert!(output.stdout.is_empty());
+        if name == "normal" {
+            let error = String::from_utf8(output.stderr)?;
+            assert!(error.contains(".tokeignore already exists"), "{error}");
+        }
+        assert_eq!(fs::read(&path)?, b"user settings");
+    }
     Ok(())
 }
