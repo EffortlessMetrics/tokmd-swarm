@@ -229,10 +229,6 @@ mod tests {
     #[cfg(feature = "git")]
     #[test]
     fn build_delta_reports_unresolved_refs() -> Result<()> {
-        if !tokmd_git::git_available() {
-            return Ok(());
-        }
-
         let export = ExportData {
             rows: Vec::new(),
             module_roots: Vec::new(),
