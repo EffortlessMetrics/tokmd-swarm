@@ -1107,6 +1107,26 @@ fn test_run_redact_with_absolute_paths() {
 }
 
 #[test]
+fn fixture_commits_ignore_caller_identity_and_dates() {
+    let command = common::git_in(std::path::Path::new("."));
+    for key in [
+        "GIT_AUTHOR_NAME",
+        "GIT_AUTHOR_EMAIL",
+        "GIT_AUTHOR_DATE",
+        "GIT_COMMITTER_NAME",
+        "GIT_COMMITTER_EMAIL",
+        "GIT_COMMITTER_DATE",
+    ] {
+        assert!(
+            command
+                .get_envs()
+                .any(|(name, value)| name == key && value.is_none()),
+            "fixture inherits {key}"
+        );
+    }
+}
+
+#[test]
 #[cfg(feature = "git")]
 fn test_diff_git_refs() {
     if !git_available() {

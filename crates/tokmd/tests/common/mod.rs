@@ -69,7 +69,7 @@ pub fn git_available() -> bool {
 
 // Keep user ignores, commit signing and hooks out of fixture setup. The CLI
 // under test still sees the configuration selected by the test.
-fn git_in(dir: &Path) -> std::process::Command {
+pub(super) fn git_in(dir: &Path) -> std::process::Command {
     let mut git = tokmd_git::git_cmd();
     git.current_dir(dir)
         .env("GIT_CONFIG_NOSYSTEM", "1")
@@ -77,7 +77,13 @@ fn git_in(dir: &Path) -> std::process::Command {
         .env("XDG_CONFIG_HOME", dir.join(".git/xdg"))
         .env_remove("GIT_TEMPLATE_DIR")
         .env_remove("GIT_CONFIG_COUNT")
-        .env_remove("GIT_CONFIG_PARAMETERS");
+        .env_remove("GIT_CONFIG_PARAMETERS")
+        .env_remove("GIT_AUTHOR_NAME")
+        .env_remove("GIT_AUTHOR_EMAIL")
+        .env_remove("GIT_AUTHOR_DATE")
+        .env_remove("GIT_COMMITTER_NAME")
+        .env_remove("GIT_COMMITTER_EMAIL")
+        .env_remove("GIT_COMMITTER_DATE");
     git
 }
 

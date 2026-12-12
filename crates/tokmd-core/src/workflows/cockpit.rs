@@ -36,6 +36,12 @@ use crate::settings::CockpitSettings;
 ///         .env_remove("GIT_TEMPLATE_DIR")
 ///         .env_remove("GIT_CONFIG_COUNT")
 ///         .env_remove("GIT_CONFIG_PARAMETERS")
+///         .env_remove("GIT_AUTHOR_NAME")
+///         .env_remove("GIT_AUTHOR_EMAIL")
+///         .env_remove("GIT_AUTHOR_DATE")
+///         .env_remove("GIT_COMMITTER_NAME")
+///         .env_remove("GIT_COMMITTER_EMAIL")
+///         .env_remove("GIT_COMMITTER_DATE")
 ///         .args(["-c", "user.email=test@example.invalid", "-c", "user.name=Fixture"])
 ///         .args(args)
 ///         .output().expect("run git");
