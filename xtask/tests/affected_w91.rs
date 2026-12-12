@@ -390,13 +390,7 @@ fn affected_fixture(changed_files: &[&str], policy: &Path) -> Result<serde_json:
     run_git(repo, &["config", "commit.gpgsign", "false"])?;
     run_git(repo, &["config", "tag.gpgsign", "false"])?;
 
-    for path in [
-        "AGENTS.md",
-        "agents/shared/repo.md",
-        "agents/shared/future-guidance.md",
-        ".github/workflows/ci.yml",
-        "xtask/src/tasks/dates.rs",
-    ] {
+    for path in changed_files {
         let target = repo.join(path);
         if let Some(parent) = target.parent() {
             fs::create_dir_all(parent)
@@ -447,6 +441,56 @@ fn array_len(value: &serde_json::Value, key: &str) -> Result<usize> {
         .and_then(serde_json::Value::as_array)
         .map(Vec::len)
         .with_context(|| format!("affected report {key} should be an array"))
+}
+
+fn require_proof_once(paths: &[&str], owner: &str, command: &str) -> Result<()> {
+    let report = affected_fixture(paths, &workspace_root().join("ci/proof.toml"))?;
+    ensure!(
+        array_len(&report, "unknown_files")? == 0,
+        "unmapped input in {paths:?}"
+    );
+    let selected = scope(&report, owner)?;
+    ensure!(array_len(selected, "matched_files")? == paths.len());
+    let commands = selected
+        .get("proof")
+        .and_then(serde_json::Value::as_array)
+        .context("proof commands")?;
+    ensure!(
+        commands
+            .iter()
+            .filter(|value| value.as_str() == Some(command))
+            .count()
+            == 1,
+        "{owner} must select {command} once for {paths:?}"
+    );
+    Ok(())
+}
+
+#[test]
+fn cli_recovery_and_determinism_select_their_analysis_tests() -> Result<()> {
+    let paths = [
+        "crates/tokmd/tests/determinism_regression.rs",
+        "crates/tokmd/tests/json_parse_recovery_w904.rs",
+    ];
+    let command = "cargo test --locked -p tokmd --features analysis --test determinism_regression --test json_parse_recovery_w904 --verbose";
+    for path in paths {
+        require_proof_once(&[path], "tokmd_cli", command)?;
+    }
+    require_proof_once(&paths, "tokmd_cli", command)
+}
+
+#[test]
+fn version_tool_changes_run_the_shared_discovery_and_consumer_tests() -> Result<()> {
+    let paths = [
+        "xtask/src/tasks/bump.rs",
+        "xtask/src/tasks/version_consistency.rs",
+        "xtask/src/tasks/workspace.rs",
+    ];
+    let command = "cargo test --locked -p xtask --bin xtask --verbose -- tasks::workspace tasks::version_consistency";
+    for path in paths {
+        require_proof_once(&[path], "version_tools", command)?;
+    }
+    require_proof_once(&paths, "version_tools", command)
 }
 
 #[test]
