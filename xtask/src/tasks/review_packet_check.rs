@@ -427,10 +427,18 @@ mod tests {
         let dir = tempdir()?;
         write_valid_packet(dir.path());
         let manifest_path = dir.path().join("manifest.json");
-        let mut manifest = read_json(&manifest_path);
+        let original = read_json(&manifest_path);
         for spelling in ["comment.md/", "comment.md/.", "./comment.md"] {
+            let mut manifest = original.clone();
             let path = manifest
-                .pointer_mut("/artifacts/4/path")
+                .get_mut("artifacts")
+                .and_then(Value::as_array_mut)
+                .and_then(|entries| {
+                    entries
+                        .iter_mut()
+                        .find(|a| a.get("path").and_then(Value::as_str) == Some("comment.md"))
+                })
+                .and_then(|comment| comment.get_mut("path"))
                 .ok_or_else(|| anyhow::anyhow!("missing fixture comment"))?;
             *path = json!(spelling);
             write_json(&manifest_path, &manifest);
@@ -525,8 +533,10 @@ mod tests {
                 .err()
                 .ok_or_else(|| anyhow::anyhow!("accepted a link as {name}"))?;
             let message = format!("{error:#}");
-            anyhow::ensure!(message.contains(name), "{message}");
-            anyhow::ensure!(message.contains("not a regular file"), "{message}");
+            anyhow::ensure!(
+                message.starts_with(&format!("failed to read {name}: is not a regular file")),
+                "{message}"
+            );
         }
         Ok(())
     }
