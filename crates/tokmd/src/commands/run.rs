@@ -219,11 +219,7 @@ pub(crate) fn handle(args: cli::RunArgs, global: &cli::GlobalArgs) -> Result<()>
             root: std::env::current_dir().unwrap_or_else(|_| PathBuf::from(".")),
             source,
         };
-        let (receipt, notice) = if redact_mode == tokmd_types::RedactMode::None {
-            (analysis::analyze(ctx, request)?, None)
-        } else {
-            redaction::analyze(ctx, request, redact_mode)?
-        };
+        let (receipt, notice) = redaction::analyze(ctx, request, redact_mode)?;
         progress.finish_and_clear();
         analysis_utils::write_run_markdown(&receipt, &output_dir, notice)?;
         analysis_utils::write_analysis_output(

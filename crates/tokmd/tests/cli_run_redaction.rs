@@ -8,6 +8,7 @@ use std::path::Path;
 use anyhow::{Context, Result};
 use assert_cmd::cargo::cargo_bin_cmd;
 use tempfile::tempdir;
+use tokmd_analysis_types::AnalysisReceipt;
 use tokmd_types::{FileRow, ScanStatus};
 
 fn fixture(root: &Path) -> Result<()> {
@@ -74,7 +75,7 @@ fn redacted_analysis_matches_the_saved_inventory() -> Result<()> {
         // Only the JSON report necessarily displays the module column.
         assert_eq!(json.contains("private_input"), mode == "paths");
 
-        let receipt: tokmd_analysis_types::AnalysisReceipt = serde_json::from_str(&json)?;
+        let receipt: AnalysisReceipt = serde_json::from_str(&json)?;
         assert_eq!(receipt.status, ScanStatus::Partial);
         assert_eq!(
             serde_json::json!(receipt.source.inputs),
@@ -107,6 +108,10 @@ fn every_redacted_preset_keeps_private_names_out_of_both_formats() -> Result<()>
     let dir = tempdir()?;
     let root = dir.path();
     fixture(root)?;
+    // Exceed both file-size cutoffs for the density and documentation lists.
+    let long = "private_input/private_long.rs";
+    fs::write(root.join(long), "pub fn step() {}\n".repeat(60))?;
+    let expected = tokmd_format::redact_path(long);
     for preset in AnalysisPreset::value_variants() {
         let name = preset.to_possible_value().context("analysis preset")?;
         run(root, "out", "all", name.get_name());
@@ -116,7 +121,37 @@ fn every_redacted_preset_keeps_private_names_out_of_both_formats() -> Result<()>
             assert!(!text.contains("unrelated_source"), "{preset:?} {artifact}");
             assert!(text.contains("Redacted analysis"), "{preset:?} {artifact}");
         }
+        let receipt: AnalysisReceipt =
+            serde_json::from_slice(&fs::read(root.join("out/analysis.json"))?)?;
+        assert_eq!(receipt.args.preset, name.get_name());
+        assert_eq!(receipt.status, ScanStatus::Partial);
+        assert!(receipt.topics.is_none() && receipt.archetype.is_none());
+        assert!(receipt.git.is_none() && receipt.complexity.is_none());
+        assert!(receipt.api_surface.is_none() && receipt.imports.is_none());
+        let data = receipt.derived.context("inventory statistics")?;
+        assert!(data.tree.is_none());
+        assert_eq!(data.max_file.overall.path, expected);
+        for list in [data.top.least_documented, data.top.most_dense] {
+            assert_eq!(list.len(), 1);
+            assert_eq!(list[0].path, expected);
+        }
     }
+    Ok(())
+}
+
+#[test]
+fn empty_inventory_has_no_synthetic_redacted_file() -> Result<()> {
+    let dir = tempdir()?;
+    let root = dir.path();
+    fs::create_dir(root.join("private_input"))?;
+    run(root, "out", "all", "receipt");
+    let receipt: AnalysisReceipt =
+        serde_json::from_slice(&fs::read(root.join("out/analysis.json"))?)?;
+    let data = receipt.derived.context("empty inventory")?;
+    assert_eq!(data.totals.files, 0);
+    assert!(data.max_file.overall.path.is_empty());
+    assert!(data.max_file.by_module.is_empty());
+    assert!(data.top.largest_lines.is_empty());
     Ok(())
 }
 

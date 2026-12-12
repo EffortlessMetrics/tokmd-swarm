@@ -33,6 +33,10 @@ pub(super) fn analyze(
     request: AnalysisRequest,
     mode: RedactMode,
 ) -> Result<(AnalysisReceipt, Option<&'static str>)> {
+    if mode == RedactMode::None {
+        return Ok((tokmd_analysis::analyze(ctx, request)?, None));
+    }
+
     // An empty host root is the analysis engine's in-memory mode. A real
     // checkout could add unrelated filenames through the walker or Git.
     ctx.root.clear();
