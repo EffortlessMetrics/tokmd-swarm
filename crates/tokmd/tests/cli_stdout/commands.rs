@@ -54,6 +54,9 @@ fn assert_transport_error(output: &Output, artifact: &str) -> Result<()> {
         "{artifact}: {stderr}"
     );
     ensure!(!stderr.contains("panicked"), "{stderr}");
+    for hint in ["network", "VPN", "backoff", "transient"] {
+        ensure!(!stderr.contains(hint), "misleading stdout advice: {stderr}");
+    }
     Ok(())
 }
 

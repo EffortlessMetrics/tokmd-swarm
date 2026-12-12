@@ -318,6 +318,39 @@ mod tests {
         row
     }
 
+    #[test]
+    fn vanished_bundle_input_is_not_a_stdout_failure() -> anyhow::Result<()> {
+        let dir = tempfile::tempdir()?;
+        let missing = dir.path().join("missing.rs");
+        for (policy, compress) in [
+            (InclusionPolicy::Full, false),
+            (InclusionPolicy::Full, true),
+            (InclusionPolicy::HeadTail, false),
+        ] {
+            let mut row = recovery_row(&missing);
+            row.policy = policy;
+            let mut bytes = Vec::new();
+            let error = crate::stdout::checked(&mut bytes, "context bundle", |out| {
+                let mut counter = CountingWriter::new(out);
+                write_context_bundle_output(&mut counter, &[row], compress, &[])
+            })
+            .err()
+            .context("missing bundle source should fail")?;
+            let message = crate::format_error(&error);
+            anyhow::ensure!(
+                message.contains("missing.rs") && !message.contains(" to stdout:"),
+                "{message}"
+            );
+            let cause = error
+                .downcast_ref::<std::io::Error>()
+                .context("I/O cause")?;
+            anyhow::ensure!(cause.kind() == std::io::ErrorKind::NotFound);
+            // The renderer can already have delivered the file header.
+            anyhow::ensure!(bytes.starts_with(b"// === "));
+        }
+        Ok(())
+    }
+
     fn missing_head_tail_can_be_created_and_retried(directory: &str) -> anyhow::Result<()> {
         let dir = tempfile::tempdir()?;
         let parent = dir.path().join(directory);

@@ -26,22 +26,62 @@ pub(crate) fn line(artifact: &str, value: impl std::fmt::Display) -> Result<()> 
 /// Keep streaming renderers bounded. Only return their result after flushing.
 pub(crate) fn stream<T>(
     artifact: &str,
-    emit: impl FnOnce(&mut io::StdoutLock<'_>) -> Result<T>,
+    emit: impl FnOnce(&mut Sink<io::StdoutLock<'_>>) -> Result<T>,
 ) -> Result<T> {
-    checked(&mut io::stdout().lock(), artifact, emit)
+    checked(io::stdout().lock(), artifact, emit)
 }
 
-fn checked<W: Write, T>(
-    out: &mut W,
+/// A renderer can read files while writing. Record only failures returned by
+/// the sink, preserving the original error and any independent input context.
+pub(crate) struct Sink<W> {
+    inner: W,
+    failure: Option<&'static str>,
+}
+
+impl<W: Write> Write for Sink<W> {
+    fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
+        let result = self.inner.write(bytes);
+        // write_all retries Interrupted and reports WriteZero for zero progress.
+        self.failure = match &result {
+            Err(error) if error.kind() != io::ErrorKind::Interrupted => Some("write"),
+            Ok(0) if !bytes.is_empty() => Some("write"),
+            _ => None,
+        };
+        result
+    }
+
+    fn write_all(&mut self, bytes: &[u8]) -> io::Result<()> {
+        self.inner
+            .write_all(bytes)
+            .inspect_err(|_| self.failure = Some("write"))
+    }
+
+    fn flush(&mut self) -> io::Result<()> {
+        self.inner
+            .flush()
+            .inspect_err(|_| self.failure = Some("flush"))
+    }
+}
+
+pub(crate) fn checked<W: Write, T>(
+    out: W,
     artifact: &str,
-    emit: impl FnOnce(&mut W) -> Result<T>,
+    emit: impl FnOnce(&mut Sink<W>) -> Result<T>,
 ) -> Result<T> {
-    let result = emit(out).with_context(|| format!("Failed to write {artifact} to stdout"))?;
+    let mut sink = Sink {
+        inner: out,
+        failure: None,
+    };
+    let value = emit(&mut sink).map_err(|error| match sink.failure {
+        Some(operation) => error.context(format!("Failed to {operation} {artifact} to stdout")),
+        None => error,
+    })?;
     // A short SVG or binary response may still be buffered here. The
     // process-shutdown flush silently discards errors.
-    out.flush()
+    sink.inner
+        .flush()
         .with_context(|| format!("Failed to flush {artifact} to stdout"))?;
-    Ok(result)
+    Ok(value)
 }
 
 #[cfg(test)]

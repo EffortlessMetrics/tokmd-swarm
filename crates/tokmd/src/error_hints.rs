@@ -200,6 +200,18 @@ fn classify_recovery(err: &Error, chain: &[String]) -> Option<LocalRecovery> {
     if err.downcast_ref::<HandoffOutputFile>().is_some() {
         return Some(LocalRecovery::HandoffFileOutput);
     }
+    // A closed local consumer can surface as BrokenPipe or a serializer
+    // error. Keep network advice for failures outside the stdout boundary.
+    if chain.first().is_some_and(|context| {
+        (context.starts_with("Failed to write ") || context.starts_with("Failed to flush "))
+            && context.ends_with(" to stdout")
+    }) && (io_kind(err, std::io::ErrorKind::BrokenPipe)
+        || chain
+            .last()
+            .is_some_and(|cause| cause.to_ascii_lowercase().contains("broken pipe")))
+    {
+        return Some(LocalRecovery::OutputOther);
+    }
     if io_kind(err, std::io::ErrorKind::TimedOut) {
         return Some(LocalRecovery::Transient);
     }
