@@ -4,7 +4,6 @@ use super::{FRAGMENT_DIRECTORY, repository_root, validate_fragment};
 use crate::{cli::ChangelogCheckArgs, tasks::dates};
 use anyhow::{Context, Result, ensure};
 use semver::Version;
-use sha2::{Digest, Sha256};
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::path::Path;
@@ -13,10 +12,10 @@ use std::process::Command;
 const PIN: &str = "1.25.1";
 const BASELINE: &str = "1.15.0.md";
 const COMPARE: &str = "https://github.com/EffortlessMetrics/tokmd/compare";
-// These identify the reviewed import and renderer contract after LF normalization.
+// BLAKE3 identifies the reviewed import and renderer contract after LF normalization.
 // Only the Unreleased comparison target advances independently of historical text.
-const HISTORY: &str = "5fec9b18725593a23c810214c19141634ef5db251e416f5ccdd6117325a315fb";
-const CONFIG: &str = "699b09f1e874b4ee496509557630d49c7c1dc3ae7b8dea9871a0ae9ef3343963";
+const HISTORY: &str = "ca1fd54ebdee7b9432bb7438b4c4d4979c6206c7f8948e113439fe2a3843eabc";
+const CONFIG: &str = "f0f1954a486bfae37aabb4db165497fda74b7e50d003af66875351e7237504af";
 
 pub(crate) fn run(args: ChangelogCheckArgs) -> Result<()> {
     let root = repository_root()?;
@@ -66,15 +65,6 @@ fn changie(root: &Path, args: &[&str]) -> Result<String> {
         String::from_utf8_lossy(&output.stderr).trim()
     );
     Ok(String::from_utf8(output.stdout)?.replace("\r\n", "\n"))
-}
-
-fn digest(text: &str) -> Result<String> {
-    use std::fmt::Write as _;
-    let mut hash = String::new();
-    for byte in Sha256::digest(text.as_bytes()) {
-        write!(hash, "{byte:02x}")?;
-    }
-    Ok(hash)
 }
 
 fn read(path: &Path) -> Result<String> {
@@ -150,7 +140,8 @@ fn check_batch(notes: &str, version: &Version) -> Result<()> {
 fn prepare(root: &Path, dest: &Path, batch: Option<&str>) -> Result<(String, Version)> {
     let config = read(&root.join(".changie.yaml"))?;
     ensure!(
-        read(&root.join(".changie-version"))?.trim() == PIN && digest(&config)? == CONFIG,
+        read(&root.join(".changie-version"))?.trim() == PIN
+            && blake3::hash(config.as_bytes()).to_hex().as_str() == CONFIG,
         "Changie pin or renderer configuration differs from the reviewed contract"
     );
     fs::write(dest.join(".changie.yaml"), config)?;
@@ -207,7 +198,7 @@ fn prepare(root: &Path, dest: &Path, batch: Option<&str>) -> Result<(String, Ver
                 .filter(|line| !line.starts_with("[Unreleased]:"))
                 .collect::<String>();
             ensure!(
-                digest(&immutable)? == HISTORY,
+                blake3::hash(immutable.as_bytes()).to_hex().as_str() == HISTORY,
                 "historical changelog import changed"
             );
             baseline = true;
