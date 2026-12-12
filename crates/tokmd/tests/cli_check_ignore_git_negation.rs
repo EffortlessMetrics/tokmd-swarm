@@ -41,6 +41,8 @@ impl Fixture {
             }
         }
         command
+            // Git also reads $XDG_CONFIG_HOME/git/ignore without a global config.
+            .env("XDG_CONFIG_HOME", self.dir.path().join("xdg"))
             .env("GIT_CONFIG_NOSYSTEM", "1")
             .env("GIT_CONFIG_SYSTEM", self.dir.path().join("empty-config"))
             .env("GIT_CONFIG_GLOBAL", self.dir.path().join("empty-config"))
