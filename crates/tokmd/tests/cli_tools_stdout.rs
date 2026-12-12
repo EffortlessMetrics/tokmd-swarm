@@ -42,6 +42,9 @@ fn journey(format: &str, pretty: bool) -> Result<()> {
     );
     assert!(!stderr.contains("panicked"), "{stderr}");
 
+    assert!(!stderr.contains("Retry with backoff"), "{stderr}");
+    assert!(!stderr.contains("VPN, or proxy"), "{stderr}");
+
     // Retry identical argv with a working consumer. Expectations below are
     // literals, independent of the production schema renderer/serializer.
     let recovered = command(&root, format, pretty).output()?;
