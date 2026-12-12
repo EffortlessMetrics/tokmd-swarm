@@ -169,7 +169,10 @@ def main():
         return 1
     decision["deadline_epoch"] = deadline
     deadline_ns = int(deadline) * 1_000_000_000
-    endpoint_ns = deadline_ns + initial_offset_ns
+    # A forward wall-clock step during Git shortens the job. Sample monotonic
+    # first so a pause between reads cannot extend the deadline.
+    current_offset_ns = time.monotonic_ns() - time.time_ns()
+    endpoint_ns = deadline_ns + min(initial_offset_ns, current_offset_ns)
     if inherited_ns is not None:
         endpoint_ns = min(endpoint_ns, inherited_ns)
     elif os.environ.get("GITHUB_ENV"):

@@ -238,6 +238,46 @@ class AdmissionTests(unittest.TestCase):
                     self.assertEqual("admitted=true" in result.splitlines(), offset < 0)
                     self.assertFalse((root / "environment").exists(), "inherited anchor was rewritten")
 
+    def test_fresh_job_anchor_uses_earlier_deadline_across_git_clock_steps(self):
+        event, context, refs = self.native_request()
+        deadline = int(Q.request_inputs(event, context)[0]["deadline_epoch"])
+        second = 1_000_000_000
+        # The lookup takes one second, while the wall clock jumps in either direction.
+        for wall_delta, remaining in ((121 * second, 479 * second),
+                                      (121 * second + 1, 479 * second - 1),
+                                      (-119 * second, 599 * second)):
+            with self.subTest(wall_delta=wall_delta), tempfile.TemporaryDirectory() as directory:
+                root = Path(directory)
+                source, output, environment = (root / name for name in ("event", "output", "environment"))
+                source.write_text(json.dumps(event))
+                env = dict(GITHUB_EVENT_NAME="pull_request", GITHUB_EVENT_PATH=str(source),
+                           GITHUB_REPOSITORY=Q.REPOSITORY, GITHUB_REF=context["ref"],
+                           GITHUB_SHA=context["sha"], GITHUB_WORKFLOW_SHA=context["workflow_sha"],
+                           GITHUB_OUTPUT=str(output), GITHUB_ENV=str(environment))
+                wall_ns = (deadline - 600) * second
+                with patch.dict(os.environ, env, clear=True), \
+                        patch.object(time, "time", side_effect=lambda: wall_ns / second), \
+                        patch.object(time, "time_ns", return_value=wall_ns) as wall, \
+                        patch.object(time, "monotonic_ns", return_value=second) as mono:
+                    def read_wall():
+                        # A pause after sampling wall time must not add to the budget.
+                        mono.return_value += 7
+                        return wall_ns
+
+                    def collect(*args):
+                        nonlocal wall_ns
+                        mono.return_value += second
+                        wall_ns += wall_delta
+                        wall.side_effect = read_wall
+                        return refs
+
+                    with patch.object(Q, "live_refs", side_effect=collect):
+                        self.assertEqual(Q.main(), 0)
+                self.assertIn("admitted=true", output.read_text().splitlines())
+                exported = dict(line.split("=", 1) for line in environment.read_text().splitlines())
+                self.assertEqual(exported["QUALIFICATION_DEADLINE"], str(deadline))
+                self.assertEqual(int(exported["CI_BUDGET_MONO_NS"]) - 2 * second, remaining)
+
     def test_clock_rollback_during_event_parsing_cannot_restart_source_budget(self):
         event, context, _ = self.native_request()
         deadline = int(Q.request_inputs(event, context)[0]["deadline_epoch"])
