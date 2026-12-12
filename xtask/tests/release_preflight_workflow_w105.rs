@@ -122,6 +122,102 @@ fn release_preflight_binds_cache_and_commit_identity() -> Result<()> {
 }
 
 #[test]
+fn release_preflight_bypasses_only_cache_and_keeps_locked_commands() -> Result<()> {
+    let text = workflow()?;
+    let (inputs, body) = text
+        .split_once("\npermissions:")
+        .context("workflow inputs")?;
+    for trigger in ["workflow_dispatch", "workflow_call"] {
+        let block = inputs
+            .split_once(&format!("\n  {trigger}:"))
+            .context("missing preflight trigger")?
+            .1
+            .split("\n  workflow_")
+            .next()
+            .context("missing inputs")?;
+        ensure!(block.contains("\n      bypass_cache:\n"));
+        ensure!(block.contains("type: boolean\n        default: false"));
+    }
+    ensure!(body.matches("inputs.bypass_cache").count() == 2);
+    ensure!(body.contains("id: rust_cache\n        if: ${{ !inputs.bypass_cache }}"));
+    ensure!(step_timeout(&text, "Cache Rust build artifacts (best effort)")? == 5);
+    ensure!(body.contains("BYPASS_REQUESTED: ${{ inputs.bypass_cache }}"));
+    ensure!(body.contains("CACHE_OUTCOME: ${{ steps.rust_cache.outcome }}"));
+    ensure!(body.contains(r#"test "${CACHE_OUTCOME}" = skipped"#));
+    ensure!(
+        body.contains(
+            "Run required commands and record terminal observations\n        if: always()"
+        )
+    );
+    for command in [
+        "cargo metadata --locked --no-deps",
+        "cargo test --locked --workspace --all-features",
+        "cargo clippy --locked --workspace --all-targets --all-features -- -D warnings",
+        "cargo deny --locked --all-features check",
+    ] {
+        ensure!(
+            body.contains(command),
+            "unlocked preflight command: {command}"
+        );
+    }
+    Ok(())
+}
+
+#[test]
+#[cfg(unix)]
+fn release_preflight_rejects_matching_version_after_a_failed_command() -> Result<()> {
+    let text = workflow()?;
+    ensure!(text.contains(r#"bash -o pipefail -c "${command}""#));
+    let command = text
+        .split_once("run_command version_consistency 300")
+        .context("version observation")?
+        .1
+        .split('\'')
+        .nth(1)
+        .context("literal shell command")?;
+    // Both producers can emit valid output before returning a failure.
+    // Keep the actual workflow pipeline and replace only its dependencies.
+    let stubs = r#"
+        cargo() {
+            case "$1" in
+                xtask) return "$CHECK_EXIT" ;;
+                metadata) echo metadata; return "$METADATA_EXIT" ;;
+                *) return 2 ;;
+            esac
+        }
+        jq() { read -r value && test "$value" = metadata || return 2; echo "$OBSERVED"; return "$JQ_EXIT"; }
+    "#;
+    for (check, metadata, jq, observed, passed) in [
+        ("0", "0", "0", "1.15.1", true),
+        ("1", "0", "0", "1.15.1", false),
+        ("0", "101", "0", "1.15.1", false),
+        ("0", "0", "1", "1.15.1", false),
+        ("0", "0", "0", "1.15.0", false),
+        ("0", "0", "0", "1.15.1\n1.15.1", false),
+    ] {
+        let output = std::process::Command::new("bash")
+            .args(["-o", "pipefail", "-c", &format!("{stubs}\n{command}")])
+            .env("EXPECTED_VERSION", "1.15.1")
+            .env("OBSERVED", observed)
+            .env("CHECK_EXIT", check)
+            .env("METADATA_EXIT", metadata)
+            .env("JQ_EXIT", jq)
+            .output()?;
+        ensure!(
+            output.status.success() == passed,
+            "unexpected version verdict for {check}, {metadata}, {jq}, {observed:?}"
+        );
+        if observed == "1.15.0" {
+            ensure!(
+                String::from_utf8_lossy(&output.stderr)
+                    .contains("Expected tokmd 1.15.1, found 1.15.0")
+            );
+        }
+    }
+    Ok(())
+}
+
+#[test]
 fn release_preflight_records_every_canonical_command_once() -> Result<()> {
     let text = workflow()?;
     for id in [

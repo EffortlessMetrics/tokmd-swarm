@@ -4,20 +4,13 @@
 //! ensuring they work even when the test is run from a non-git directory
 //! (e.g., during mutation testing).
 
+mod support;
+
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 use std::process::Command;
+use support::git_in;
 use tokmd_git::{GitRangeMode, collect_history, get_added_lines, git_available, repo_root};
-
-/// Create a `Command` for git that ignores inherited `GIT_DIR`/`GIT_WORK_TREE`
-/// and runs in the given directory.
-fn git_in(dir: &Path) -> Command {
-    let mut cmd = Command::new("git");
-    cmd.env_remove("GIT_DIR")
-        .env_remove("GIT_WORK_TREE")
-        .current_dir(dir);
-    cmd
-}
 
 /// Run `git rev-parse HEAD` in the given directory and return the SHA.
 fn get_head_sha(dir: &Path) -> String {
@@ -588,6 +581,35 @@ fn test_get_added_lines_no_changes() {
         "Same base and head should yield empty map, got: {:?}",
         result
     );
+}
+
+/// The user's XDG ignore file must not hide a new file in the test repository.
+#[test]
+fn fixture_stages_text_despite_user_ignore_rules() -> anyhow::Result<()> {
+    let config = tempfile::tempdir()?;
+    std::fs::create_dir(config.path().join("git"))?;
+    std::fs::write(config.path().join("git/ignore"), "*.txt\n")?;
+    let template = config.path().join("template");
+    std::fs::create_dir_all(template.join("info"))?;
+    std::fs::write(template.join("info/exclude"), "*.txt\n")?;
+
+    // Set the environment only in the child. The selected test commits brand_new.txt
+    // and checks the exact line numbers returned by the real diff.
+    let case = "test_get_added_lines_new_file_all_lines";
+    let output = Command::new(std::env::current_exe()?)
+        .args(["--exact", case, "--color", "never"])
+        .env("XDG_CONFIG_HOME", config.path())
+        .env("GIT_TEMPLATE_DIR", template)
+        .env("GIT_CONFIG_GLOBAL", config.path().join("empty"))
+        .env("GIT_CONFIG_NOSYSTEM", "1")
+        .output()?;
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    anyhow::ensure!(
+        output.status.success() && stdout.contains(case) && stdout.contains("1 passed"),
+        "fixture diff under user ignore rules failed: {stdout}{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    Ok(())
 }
 
 /// Brand-new file reports all lines as added.

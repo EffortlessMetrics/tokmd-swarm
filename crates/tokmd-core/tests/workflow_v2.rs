@@ -300,11 +300,22 @@ fn redact_all_hides_filenames_and_modules_in_export() {
     let scan = scan_for(&dir);
     let export = ExportSettings {
         redact: RedactMode::All,
+        module_roots: vec![r"literal\root".into(), "literal/root".into()],
         ..Default::default()
     };
 
     let receipt = export_workflow(&scan, &export).unwrap();
     assert!(!receipt.data.rows.is_empty());
+    assert_eq!(receipt.args.module_roots, receipt.data.module_roots);
+    assert_eq!(receipt.args.module_roots.len(), 2);
+    assert_ne!(receipt.args.module_roots[0], receipt.args.module_roots[1]);
+    assert!(
+        receipt
+            .args
+            .module_roots
+            .iter()
+            .all(|root| root.len() == 16)
+    );
 
     for row in &receipt.data.rows {
         assert!(
@@ -1252,4 +1263,21 @@ fn export_paths_always_use_forward_slashes() {
             row.path
         );
     }
+}
+
+// A downstream 1.15 client may already import a helper with this name.
+#[test]
+fn existing_glob_imports_remain_unambiguous() {
+    mod client {
+        pub fn score_repository_rows() {}
+        pub fn score() {}
+        pub struct RepositoryPaths;
+    }
+    use client::*;
+    use tokmd_core::context_git::*;
+
+    score_repository_rows();
+    score();
+    let _: RepositoryPaths = RepositoryPaths;
+    let _ = compute_git_scores;
 }

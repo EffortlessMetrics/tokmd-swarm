@@ -4,16 +4,16 @@ use anyhow::{Result, ensure};
 use tokmd_analysis_types::{
     AnalysisArgsMeta, AnalysisReceipt, AnalysisSource, DerivedReport, FileStatRow,
 };
-use tokmd_format::{redact_path, short_hash};
+use tokmd_format::redact::{receipt_path_hash, redact_receipt_path};
 use tokmd_types::{ExportData, RedactMode};
 
 use super::{AnalysisOutputs, receipt};
 
 /// Analyze an unredacted inventory for a redacted run.
 ///
-/// Supply the original normalized input paths. Their hashes and the exported
-/// row hashes use the same convention as the formatter. Only the standard
-/// sibling `export.jsonl` reference is retained. The signature describes the
+/// Supply the original receipt paths, with `/` as the separator. Literal
+/// backslashes in Unix names must hash just as they do in the export. Only
+/// the sibling `export.jsonl` reference is retained. The signature describes the
 /// original inventory. The caller supplies public argument metadata and the
 /// explanation of the reduced reporting scope.
 ///
@@ -29,7 +29,7 @@ pub fn analyze_redacted_inventory(
 ) -> Result<AnalysisReceipt> {
     ensure!(mode != RedactMode::None, "Expected a redacted inventory");
     for input in &mut source.inputs {
-        *input = redact_path(input);
+        *input = redact_receipt_path(input);
     }
     for link in [&mut source.export_path, &mut source.base_receipt_path] {
         if link.as_deref() != Some("export.jsonl") {
@@ -38,10 +38,10 @@ pub fn analyze_redacted_inventory(
     }
     if mode == RedactMode::All {
         for row in &mut export.rows {
-            row.module = short_hash(&row.module);
+            row.module = receipt_path_hash(&row.module);
         }
         for root in &mut export.module_roots {
-            *root = short_hash(root);
+            *root = receipt_path_hash(root);
         }
     }
     // Path-based classification needs the original filenames. Never build
@@ -63,7 +63,7 @@ pub fn analyze_redacted_inventory(
 fn redact_stat(row: &mut FileStatRow) {
     // Preserve the empty-inventory sentinel.
     if !row.path.is_empty() {
-        row.path = redact_path(&row.path);
+        row.path = redact_receipt_path(&row.path);
     }
 }
 

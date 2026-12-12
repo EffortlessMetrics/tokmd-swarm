@@ -7,7 +7,6 @@
 #![allow(dead_code)]
 
 use std::path::{Path, PathBuf};
-use std::process::Command;
 use std::sync::OnceLock;
 
 static FIXTURE_ROOT: OnceLock<PathBuf> = OnceLock::new();
@@ -65,49 +64,95 @@ pub fn fixture_root() -> &'static Path {
 
 /// Returns `true` when `git --version` succeeds on the current `PATH`.
 pub fn git_available() -> bool {
-    Command::new("git")
-        .arg("--version")
-        .output()
-        .map(|o| o.status.success())
-        .unwrap_or(false)
+    tokmd_git::git_available()
 }
 
-/// Initialise a fresh git repo in `dir` with default branch `main`.
-pub fn init_git_repo(dir: &Path) -> bool {
-    let commands = [
-        vec!["init"],
-        vec!["symbolic-ref", "HEAD", "refs/heads/main"],
-        vec!["config", "user.email", "test@test.com"],
-        vec!["config", "user.name", "Test User"],
-    ];
-
-    for args in &commands {
-        let status = Command::new("git").args(args).current_dir(dir).status();
-        if !status.map(|s| s.success()).unwrap_or(false) {
-            return false;
-        }
-    }
-    true
+// Keep user ignores, commit signing and hooks out of fixture setup. The CLI
+// under test still sees the configuration selected by the test.
+fn git_in(dir: &Path) -> std::process::Command {
+    let mut git = tokmd_git::git_cmd();
+    git.current_dir(dir)
+        .env("GIT_CONFIG_NOSYSTEM", "1")
+        .env("GIT_CONFIG_GLOBAL", dir.join(".git/empty-global"))
+        .env("XDG_CONFIG_HOME", dir.join(".git/xdg"))
+        .env_remove("GIT_TEMPLATE_DIR")
+        .env_remove("GIT_CONFIG_COUNT")
+        .env_remove("GIT_CONFIG_PARAMETERS");
+    git
 }
 
-/// Stage everything and commit with the given `message`.
-pub fn git_add_commit(dir: &Path, message: &str) -> bool {
-    let commands = [vec!["add", "."], vec!["commit", "-m", message]];
-
-    for args in &commands {
-        let status = Command::new("git").args(args).current_dir(dir).status();
-        if !status.map(|s| s.success()).unwrap_or(false) {
-            return false;
-        }
+fn run_git(dir: &Path, args: &[&str]) -> std::io::Result<()> {
+    let output = git_in(dir).args(args).output()?;
+    if !output.status.success() {
+        return Err(std::io::Error::other(format!(
+            "fixture git {args:?} failed: {output:?}"
+        )));
     }
-    true
+    Ok(())
+}
+
+pub fn try_init_git_repo(dir: &Path) -> std::io::Result<()> {
+    run_git(dir, &["init"])?;
+    run_git(dir, &["symbolic-ref", "HEAD", "refs/heads/main"])?;
+    run_git(dir, &["config", "user.email", "test@test.com"])?;
+    run_git(dir, &["config", "user.name", "Test User"])
+}
+
+pub fn try_git_checkout_new_branch(dir: &Path, branch: &str) -> std::io::Result<()> {
+    run_git(dir, &["checkout", "-b", branch])
+}
+
+pub fn try_git_add_commit(dir: &Path, message: &str) -> std::io::Result<()> {
+    run_git(dir, &["add", "."])?;
+    run_git(dir, &["commit", "-m", message])
+}
+
+// For tests returning (), fail at the caller. Only missing Git can skip setup.
+#[track_caller]
+pub fn init_git_repo(dir: &Path) {
+    let result = try_init_git_repo(dir);
+    assert!(result.is_ok(), "{result:?}");
+}
+
+#[track_caller]
+pub fn git_checkout_new_branch(dir: &Path, branch: &str) {
+    let result = try_git_checkout_new_branch(dir, branch);
+    assert!(result.is_ok(), "{result:?}");
+}
+
+#[track_caller]
+pub fn git_add_commit(dir: &Path, message: &str) {
+    let result = try_git_add_commit(dir, message);
+    assert!(result.is_ok(), "{result:?}");
+}
+
+/// Build a two-branch repository with caller-supplied edits on each branch.
+pub fn scaffold_git_repo(
+    base_files: &[(&str, &str)],
+    feature_files: &[(&str, &str)],
+) -> std::io::Result<tempfile::TempDir> {
+    let dir = tempfile::tempdir()?;
+    try_init_git_repo(dir.path())?;
+    let commit_files = |files: &[(&str, &str)], message: &str| -> std::io::Result<()> {
+        for (name, content) in files {
+            let path = dir.path().join(name);
+            if let Some(parent) = path.parent() {
+                std::fs::create_dir_all(parent)?;
+            }
+            std::fs::write(path, content)?;
+        }
+        try_git_add_commit(dir.path(), message)
+    };
+    commit_files(base_files, "Initial commit")?;
+    try_git_checkout_new_branch(dir.path(), "feature")?;
+    commit_files(feature_files, "Feature changes")?;
+    Ok(dir)
 }
 
 /// Return the HEAD commit SHA, or `None` on failure.
 pub fn git_head(dir: &Path) -> Option<String> {
-    Command::new("git")
+    git_in(dir)
         .args(["rev-parse", "HEAD"])
-        .current_dir(dir)
         .output()
         .ok()
         .filter(|o| o.status.success())
