@@ -1,0 +1,137 @@
+"""Offline contracts for the actual Bash steps in the tokmd composite Action."""
+
+import re
+import shutil
+import subprocess
+import tempfile
+import textwrap
+import unittest
+from pathlib import Path
+
+ACTION = Path(__file__).resolve().parents[1] / "action.yml"
+SOURCE = ACTION.read_text(encoding="utf-8")
+STEPS = {
+    block.splitlines()[0]: block for block in SOURCE.split("\n    - name: ")[1:]
+}
+
+
+def run_body(step):
+    """Require literal Bash blocks so a changed YAML form cannot skip a check."""
+    header, marker, script = STEPS[step].partition("\n      run: |\n")
+    if not marker or "      shell: bash\n" not in header + "\n":
+        raise AssertionError(f"expected a literal Bash script in {step}")
+    return textwrap.dedent(script)
+
+
+def execute(step, root, **values):
+    # Pass input bytes in the environment. In particular, real line breaks
+    # must survive unchanged until the shell evaluates the production guard.
+    return subprocess.run(
+        [shutil.which("bash"), "--noprofile", "--norc", "-eo", "pipefail", "-c", run_body(step)],
+        cwd=root,
+        env={"HOME": str(root), "PATH": str(root), "RUNNER_OS": "Linux", **values},
+        capture_output=True, text=True, timeout=10,
+    )
+
+
+class ActionInputTests(unittest.TestCase):
+    def test_all_run_blocks_keep_expressions_out_of_the_shell(self):
+        scripts = [step for step, body in STEPS.items() if "\n      run:" in body]
+        self.assertEqual(len(scripts), len(re.findall(r"^\s*run:", SOURCE, re.MULTILINE)))
+        for step in scripts:
+            with self.subTest(step=step):
+                self.assertNotIn("${{", run_body(step))
+                parsed = subprocess.run(
+                    ["bash", "-n"], input=run_body(step), capture_output=True, text=True, timeout=10
+                )
+                self.assertEqual(parsed.returncode, 0, parsed.stderr)
+        self.assertIn("TOKMD_ACTION_VERSION: ${{ inputs.version }}", STEPS["Install tokmd"])
+        self.assertIn("ARTIFACT_ENABLED: ${{ inputs.artifact == 'true' }}", STEPS["Publish workflow summary"])
+        self.assertIn("COMMENT_ENABLED: ${{ inputs.comment == 'true' }}", STEPS["Publish workflow summary"])
+        self.assertIn("COMMAND_STATUS: ${{ steps.generate.outputs['command-status'] }}", STEPS["Fail on gate verdict"])
+
+    def install(self, value):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            # An invalid version must fail even with an existing installation.
+            # No external commands or credentials are available to the step.
+            binary = root / "tokmd"
+            binary.write_text('#!/bin/sh\nprintf "%s" "$1"\n', encoding="utf-8")
+            binary.chmod(0o755)
+            return execute("Install tokmd", root, TOKMD_ACTION_VERSION=value)
+
+    def test_default_and_release_tags(self):
+        match = re.search(r"^  version:\n    description:[^\n]*\n    default: '([^']+)'", SOURCE, re.M)
+        self.assertIsNotNone(match)
+        default = match.group(1)
+        self.assertNotIn(default, ("", "latest"))
+        for tag in (default, "latest", "v1.15.0", "1.15.0", "v1.15.0-rc.3", "1.15.0-rc.3",
+                    "v1.15.0-alpha.1", "v2.0.0", "v0.0.1", "v10.20.30", "1.2.3-beta-build.1"):
+            with self.subTest(tag=tag):
+                result = self.install(tag)
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertEqual(result.stdout, "--version")
+
+    def test_invalid_versions_fail_before_use(self):
+        for value in (
+            "", " ", "v", "1.2", "1.2.3-", "1.2.3-rc..1", "1.2.3/other", "../release",
+            '1.15.0"', "1.15.0'", "1.15.0 extra", "1.15.0\nnext", "v1.15.0\n",
+            "\n1.15.0", "1.15.0\r", "1.15.0\n1.14.0", "v1.15.0\r\n", "latest\n",
+            "1.2.3$HOME", "1.2.3|other", "1.2.3;other", "1.2.3&", "1.2.3\\path",
+        ):
+            with self.subTest(value=value):
+                result = self.install(value)
+                self.assertEqual(result.returncode, 1, result)
+                self.assertEqual(len(result.stdout.splitlines()), 1, result.stdout)
+                self.assertTrue(result.stdout.startswith("::error::version must be"), result.stdout)
+
+    def test_binary_download_uses_the_selected_tag(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            # Capture only the first download request, then stop the step.
+            curl = root / "curl"
+            curl.write_text('#!/bin/sh\nprintf "%s" "$2" >request\nexit 1\n', encoding="utf-8")
+            curl.chmod(0o755)
+            for tag, path in [
+                ("latest", "latest/download"), ("v1.2.3", "download/v1.2.3"),
+                ("1.2.3-rc.1", "download/v1.2.3-rc.1"),
+            ]:
+                with self.subTest(tag=tag):
+                    result = execute("Install tokmd", root, TOKMD_ACTION_VERSION=tag)
+                    self.assertEqual(result.returncode, 1, result)
+                    self.assertEqual(
+                        (root / "request").read_text(encoding="utf-8"),
+                        f"https://github.com/EffortlessMetrics/tokmd/releases/{path}/tokmd-linux-amd64",
+                    )
+
+    def test_summary_records_boolean_values(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            summary = root / "summary.md"
+            values = dict.fromkeys(
+                ["SUMMARY_FILE", "RECEIPT_FILE", "GATE_VERDICT_FILE", "COCKPIT_REPORT_FILE",
+                 "REVIEW_PACKET_DIR", "SENSOR_REPORT_FILE", "BASELINE_REPORT_FILE"], ""
+            )
+            result = execute(
+                "Publish workflow summary", root, GITHUB_STEP_SUMMARY=str(summary),
+                COMMAND_STATUS="2", ARTIFACT_ENABLED="true", COMMENT_ENABLED="false", **values,
+            )
+            self.assertEqual(result.returncode, 0, result.stderr)
+            content = summary.read_text(encoding="utf-8")
+            self.assertIn("Artifact upload enabled: `true`", content)
+            self.assertIn("PR comment enabled: `false`", content)
+            self.assertIn("Command exit status: `2`", content)
+
+    def test_failure_step_preserves_only_valid_nonzero_exit_statuses(self):
+        with tempfile.TemporaryDirectory() as directory:
+            for value, expected in [
+                ("1", 1), ("2", 2), ("127", 127), ("255", 255), ("256", 1),
+                ("0", 1), ("", 1), ("-1", 1), ("08", 1), ("2\n", 1), ("1+1", 1),
+            ]:
+                with self.subTest(value=value):
+                    result = execute("Fail on gate verdict", Path(directory), COMMAND_STATUS=value)
+                    self.assertEqual(result.returncode, expected, result)
+
+
+if __name__ == "__main__":
+    unittest.main()

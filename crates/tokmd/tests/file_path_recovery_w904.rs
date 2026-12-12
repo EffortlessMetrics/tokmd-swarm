@@ -1004,8 +1004,16 @@ fn baseline_directory_can_be_replaced_and_retried(configured: bool) -> anyhow::R
             failure.stdout.is_empty(),
             "baseline directory failure emitted stdout"
         );
+        let expected = if configured {
+            baseline.as_path()
+        } else {
+            Path::new(selected_path)
+        };
         anyhow::ensure!(
-            stderr.contains(&format!("Failed to read baseline from {selected_path}")),
+            stderr.contains(&format!(
+                "Failed to read baseline from {}",
+                expected.display()
+            )),
             "missing selected baseline read context: {stderr}"
         );
         anyhow::ensure!(

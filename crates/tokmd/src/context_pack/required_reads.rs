@@ -380,7 +380,7 @@ pub(crate) fn policy_exclusions(
 fn context_pack_required_read_matrix() -> Result<()> {
     required_read_matrix(|_, selected, compress| {
         let mut out = Vec::new();
-        super::write_bundle_output(&mut out, selected, compress, &[])?;
+        super::write_bundle_output(&mut out, selected, compress, &super::SourcePaths::Direct)?;
         Ok(out)
     })
 }
@@ -390,7 +390,7 @@ fn context_pack_required_read_matrix() -> Result<()> {
 fn context_pack_dangling_selected_symlink() -> Result<()> {
     dangling_symlink_matrix(|_, selected, compress| {
         let mut out = Vec::new();
-        super::write_bundle_output(&mut out, selected, compress, &[])?;
+        super::write_bundle_output(&mut out, selected, compress, &super::SourcePaths::Direct)?;
         Ok(out)
     })
 }
@@ -399,7 +399,7 @@ fn context_pack_dangling_selected_symlink() -> Result<()> {
 fn context_pack_missing_policy_exclusions() -> Result<()> {
     policy_exclusions(|_, selected, compress| {
         let mut out = Vec::new();
-        super::write_bundle_output(&mut out, selected, compress, &[])?;
+        super::write_bundle_output(&mut out, selected, compress, &super::SourcePaths::Direct)?;
         Ok(out)
     })
 }
@@ -427,6 +427,8 @@ pub(crate) fn command_matrix(
                 let mut argv = vec![
                     "tokmd".to_string(),
                     "--no-progress".into(),
+                    "--config".into(),
+                    "none".into(),
                     command.into(),
                     root.display().to_string(),
                     "--budget".into(),
@@ -499,21 +501,32 @@ pub(crate) fn command_matrix(
                     Err(error) => error,
                 };
                 expect_io(&error, &input, true)?;
-                ensure!(
-                    !out.join("manifest.json").exists(),
-                    "{command} retained a complete-looking manifest on failure"
-                );
-                if command == "context" {
-                    ensure!(
-                        !out.join("receipt.json").exists(),
-                        "context retained completed receipt on failure"
-                    );
-                }
+                ensure!(std::fs::read(out.join(payload_name))? == stable);
+                check_completion(&out, command, &stable)?;
                 std::fs::write(&input, &content)?;
                 run(parse()?, &mut check_selection)?;
                 let retry = std::fs::read(out.join(payload_name))?;
                 ensure!(retry == stable, "command repair/retry changed payload");
                 check_completion(&out, command, &retry)?;
+            }
+            #[cfg(unix)]
+            {
+                let marker = std::fs::read(out.join("manifest.json"))?;
+                let mut unlink = |selected: &[ContextFileRow]| -> Result<()> {
+                    check_selection(selected)?;
+                    std::fs::remove_file(&input)?;
+                    std::os::unix::fs::symlink("missing.rs", &input)?;
+                    Ok(())
+                };
+                let error = run(parse()?, &mut unlink)
+                    .err()
+                    .ok_or_else(|| anyhow::anyhow!("{command} accepted a dangling input"))?;
+                expect_io(&error, &input, true)?;
+                ensure!(std::fs::read(out.join("manifest.json"))? == marker);
+                ensure!(std::fs::read(out.join(payload_name))? == stable);
+                check_completion(&out, command, &stable)?;
+                std::fs::remove_file(&input)?;
+                std::fs::write(&input, &content)?;
             }
             let mut replace = |selected: &[ContextFileRow]| -> Result<()> {
                 check_selection(selected)?;
@@ -526,10 +539,8 @@ pub(crate) fn command_matrix(
                 Err(error) => error,
             };
             expect_io(&error, &input, false)?;
-            ensure!(
-                !out.join("manifest.json").exists(),
-                "{command} retained manifest after read failure"
-            );
+            ensure!(std::fs::read(out.join(payload_name))? == stable);
+            check_completion(&out, command, &stable)?;
         }
     }
     Ok(())

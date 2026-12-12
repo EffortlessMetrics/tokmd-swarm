@@ -117,6 +117,11 @@ fn has_any_link(links: &super::HandoffLinkInputs<'_>) -> bool {
 }
 
 fn read_json_value(path: &Path) -> Option<Value> {
+    // Advisory links can name directories, pipes or devices. Never wait for
+    // a writer while building the work order.
+    if !path.is_file() {
+        return None;
+    }
     let content = fs::read_to_string(path).ok()?;
     serde_json::from_str(&content).ok()
 }

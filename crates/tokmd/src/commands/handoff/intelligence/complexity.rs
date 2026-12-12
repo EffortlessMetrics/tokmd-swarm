@@ -2,7 +2,9 @@
 
 use std::fs::File;
 use std::io::Read;
-use std::path::{Path, PathBuf};
+use std::path::Path;
+
+use crate::context_pack::SourcePaths;
 
 use tokmd_types::{ExportData, FileKind, FileRow, HandoffComplexity};
 
@@ -19,7 +21,10 @@ const MAX_COMPLEXITY_FILES: usize = 50;
 const MAX_COMPLEXITY_BYTES: usize = 128 * 1024;
 
 /// Build complexity metrics by reading source files and counting functions/branching.
-pub(super) fn build_simple_complexity(export: &ExportData) -> HandoffComplexity {
+pub(super) fn build_simple_complexity(
+    export: &ExportData,
+    sources: &SourcePaths<'_>,
+) -> HandoffComplexity {
     let mut parents: Vec<&FileRow> = export
         .rows
         .iter()
@@ -50,7 +55,9 @@ pub(super) fn build_simple_complexity(export: &ExportData) -> HandoffComplexity 
     let mut high_risk_files: usize = 0;
 
     for row in &parents {
-        let path = PathBuf::from(&row.path);
+        let Ok(path) = sources.resolve(&row.path) else {
+            continue;
+        };
         let content = match read_file_capped(&path, MAX_COMPLEXITY_BYTES) {
             Some(c) => c,
             None => continue,
@@ -118,7 +125,7 @@ mod tests {
             module_depth: 2,
             children: tokmd_types::ChildIncludeMode::ParentsOnly,
         };
-        let complexity = build_simple_complexity(&export);
+        let complexity = build_simple_complexity(&export, &SourcePaths::Direct);
         assert_eq!(complexity.total_functions, 0);
         assert_eq!(complexity.high_risk_files, 0);
     }

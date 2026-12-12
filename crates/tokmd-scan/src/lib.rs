@@ -18,6 +18,7 @@ use anyhow::Result;
 use std::path::PathBuf;
 use tokei::{Config, Languages};
 
+use crate::completeness::{ensure_complete_scan, ensure_complete_walk};
 use crate::ignore_patterns::ignored_patterns;
 pub use crate::in_memory::{
     InMemoryFile, MaterializedScan, normalize_in_memory_paths, scan_in_memory, scan_snapshot,
@@ -62,39 +63,53 @@ use tokmd_types::ConfigMode;
 /// # }
 /// ```
 pub fn scan(paths: &[PathBuf], args: &ScanOptions) -> Result<Languages> {
+    scan_excluding_outputs(paths, args, &[])
+}
+
+/// Internal support for the matching tokmd CLI. These functions are not part
+/// of the stable scanner API.
+#[doc(hidden)]
+pub mod __cli {
+    use super::{Languages, PathBuf, Result, ScanOptions};
+    pub use crate::exclude::destinations::{DestinationError, destination_path, output_exclusion};
+
+    /// Scan with exact native output destinations excluded. Relative destinations
+    /// are resolved from the process working directory, just as they are for writing.
+    /// Configured glob exclusions retain their normal matching rules.
+    pub fn scan_excluding_outputs(
+        paths: &[PathBuf],
+        args: &ScanOptions,
+        outputs: &[&std::path::Path],
+    ) -> Result<Languages> {
+        super::scan_excluding_outputs(paths, args, outputs)
+    }
+}
+
+fn scan_excluding_outputs(
+    paths: &[PathBuf],
+    args: &ScanOptions,
+    outputs: &[&std::path::Path],
+) -> Result<Languages> {
     let cfg = config_from_scan_options(args);
-    let roots = validated_scan_roots(paths)?;
-    let ignores = ignored_patterns(args, &roots);
+    let mut roots = validated_scan_roots(paths)?;
+    let mut ignores = exclude::destinations::exact_output_patterns(&mut roots, outputs)?;
+    if roots.is_empty() && !paths.is_empty() {
+        return Ok(Languages::new());
+    }
+    ignores.extend(ignored_patterns(args, &roots));
     let ignore_refs: Vec<_> = ignores.iter().map(String::as_str).collect();
     let scan_paths: Vec<PathBuf> = roots
         .iter()
         .map(|root| root.canonical().to_path_buf())
         .collect();
 
+    ensure_complete_walk(&scan_paths, &ignore_refs, &cfg)?;
     let mut languages = Languages::new();
     languages.get_statistics(&scan_paths, &ignore_refs, &cfg);
     ensure_complete_scan(&languages)?;
     rebase_report_paths(&mut languages, &roots);
 
     Ok(languages)
-}
-
-// Tokei retains successful reports but marks a language inaccurate when one of
-// its selected files cannot be read. Downstream receipts must not label those
-// incomplete counts as complete, including when no successful reports remain.
-fn ensure_complete_scan(languages: &Languages) -> Result<()> {
-    let mut incomplete: Vec<_> = languages
-        .iter()
-        .filter(|(_, language)| language.inaccurate)
-        .map(|(name, _)| name.to_string())
-        .collect();
-    incomplete.sort_unstable();
-    anyhow::ensure!(
-        incomplete.is_empty(),
-        "Incomplete scan: failed to read selected files for: {}. Resolve source file read or decoding errors and retry",
-        incomplete.join(", ")
-    );
-    Ok(())
 }
 
 /// Build the `tokei` config used for a scan from clap-free `ScanOptions`.
@@ -439,6 +454,7 @@ mod tests {
     }
 }
 
+mod completeness;
 pub mod exclude;
 mod ignore_patterns;
 mod in_memory;

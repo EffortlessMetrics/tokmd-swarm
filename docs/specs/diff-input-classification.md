@@ -33,12 +33,23 @@ tokmd diff <from> <to>
 tokmd diff --from <from> --to <to>
 ```
 
-An existing path is interpreted as a receipt path. Path loading has these
-current rules:
+The CLI resolves existing paths as follows.
 
-- a directory input loads `lang.json` inside that directory;
-- a `receipt.json` input loads sibling `lang.json`;
-- any other file input is loaded directly as the language receipt.
+- An explicitly selected language receipt supplies its own rows, even if the
+  file is named `receipt.json` and a sibling `lang.json` exists.
+- A run manifest selects one language receipt via `lang_file`. The path must
+  be relative, stay within the manifest's directory and end in a filename.
+  Trailing separators, `/.` and `/..` are invalid. A legacy artifacts-only
+  manifest must list `lang.json` exactly once.
+- A receipt that mixes language keys (`mode`, `rows`) and run keys (`lang_file`,
+  `artifacts`) is ambiguous even when the conflicting value is `null`.
+- A directory selects its `receipt.json` when present. Only an absent manifest
+  permits loading `lang.json` directly. A dangling link counts as present.
+- Inputs must resolve to regular files. Language and run receipts must match
+  the current core receipt schema version. Missing, unreadable, malformed,
+  incompatible or ambiguous inputs fail with source context. The CLI never
+  substitutes an unrelated sibling.
+- JSON and Markdown output identify the selected source on each side.
 
 The shared `tokmd-core` diff facade used by the Python and Node bindings also
 accepts source paths for compatibility. It recognizes a run-artifact directory
@@ -117,6 +128,7 @@ For implementation changes to diff input classification, also run the focused
 current-behavior tests:
 
 ```bash
+cargo test --locked -p tokmd --test diff_source_identity --verbose
 cargo test -p tokmd --test cli_error_paths_w51 diff_nonexistent_before_after --verbose
 cargo test -p tokmd --test cli_error_paths_w51 --verbose
 cargo test -p tokmd --test cli_errors_w66 diff_with_nonexistent_files_produces_error --verbose
