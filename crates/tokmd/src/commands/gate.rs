@@ -101,7 +101,7 @@ pub(crate) fn handle(
 
     // Output results
     match args.format {
-        cli::GateFormat::Text => render::print_text_result(&combined),
+        cli::GateFormat::Text => render::print_text_result(&combined)?,
         cli::GateFormat::Json => render::print_json_result(&combined)?,
     }
 
