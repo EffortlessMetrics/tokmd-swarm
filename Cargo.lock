@@ -3460,6 +3460,8 @@ dependencies = [
  "petgraph",
  "proc-macro2",
  "quote",
+ "rustix",
+ "same-file",
  "semver",
  "serde",
  "serde_json",

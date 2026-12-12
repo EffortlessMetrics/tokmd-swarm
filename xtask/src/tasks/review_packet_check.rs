@@ -1,9 +1,13 @@
+mod files;
+
+use self::files::PacketFiles;
 use crate::cli::ReviewPacketCheckArgs;
 use anyhow::{Context, Result, bail};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::collections::BTreeSet;
 use std::fs;
+use std::io::Read;
 use std::path::{Component, Path, PathBuf};
 
 const MANIFEST_SCHEMA_JSON: &str =
@@ -82,13 +86,15 @@ fn validate_review_packet_dir(dir: &Path) -> Result<ReviewPacketCheckReport> {
     if !dir.is_dir() {
         bail!("review packet directory does not exist: {}", dir.display());
     }
-    let packet_root = dir
-        .canonicalize()
-        .with_context(|| format!("resolve review packet directory {}", dir.display()))?;
-
-    let manifest_value = read_json(&packet_root, "manifest.json")?;
-    let evidence_value = read_json(&packet_root, "evidence.json")?;
-    let review_map_value = read_json(&packet_root, "review-map.json")?;
+    let files = PacketFiles::new(dir)?;
+    let (manifest_value, manifest_hash) = read_json(&files, "manifest.json")?;
+    let (evidence_value, evidence_hash) = read_json(&files, "evidence.json")?;
+    let (review_map_value, review_map_hash) = read_json(&files, "review-map.json")?;
+    let input_hashes = [
+        ("manifest.json", manifest_hash),
+        ("evidence.json", evidence_hash),
+        ("review-map.json", review_map_hash),
+    ];
 
     let mut errors = Vec::new();
     errors.extend(validate_json_schema(
@@ -112,8 +118,9 @@ fn validate_review_packet_dir(dir: &Path) -> Result<ReviewPacketCheckReport> {
 
     let artifact_count = manifest.artifacts.len();
     errors.extend(validate_manifest_artifacts(
-        &packet_root,
+        &files,
         &manifest.artifacts,
+        &input_hashes,
     ));
 
     if !errors.is_empty() {
@@ -142,27 +149,19 @@ fn write_check_receipt(path: &Path, report: &ReviewPacketCheckReport) -> Result<
     fs::write(path, format!("{json}\n")).with_context(|| format!("write {}", path.display()))
 }
 
-/// The caller supplies the canonical root and either a fixed packet name or
-/// a relative path accepted by `packet_relative_path`.
-fn regular_packet_file(root: &Path, relative: &Path) -> Result<PathBuf> {
-    let path = root.join(relative);
-    let metadata = fs::symlink_metadata(&path).context("is missing")?;
-    if !metadata.file_type().is_file() {
-        bail!("is not a regular file");
-    }
-    // A regular leaf can still be reached through a directory link.
-    let resolved = path.canonicalize().context("could not be resolved")?;
-    if !resolved.starts_with(root) {
-        bail!("resolves outside packet directory");
-    }
-    Ok(resolved)
-}
-
-fn read_json(root: &Path, label: &str) -> Result<Value> {
-    let path = regular_packet_file(root, Path::new(label))
+// Verify the hash of the exact JSON bytes we decoded, without reopening
+// evidence or the review map during manifest validation.
+fn read_json(files: &PacketFiles, label: &str) -> Result<(Value, blake3::Hash)> {
+    let mut file = files
+        .open(Path::new(label))
         .map_err(|err| anyhow::anyhow!("failed to read {label}: {err:#}"))?;
-    let content = fs::read_to_string(path).with_context(|| format!("failed to read {label}"))?;
-    serde_json::from_str(&content).with_context(|| format!("failed to parse {label}"))
+    let mut bytes = Vec::new();
+    file.as_file_mut()
+        .read_to_end(&mut bytes)
+        .with_context(|| format!("failed to read {label}"))?;
+    let value =
+        serde_json::from_slice(&bytes).with_context(|| format!("failed to parse {label}"))?;
+    Ok((value, blake3::hash(&bytes)))
 }
 
 fn validate_json_schema(document: &Value, schema_json: &str, label: &str) -> Result<Vec<String>> {
@@ -183,10 +182,13 @@ fn validate_json_schema(document: &Value, schema_json: &str, label: &str) -> Res
         .collect())
 }
 
-fn validate_manifest_artifacts(dir: &Path, artifacts: &[ReviewPacketArtifact]) -> Vec<String> {
+fn validate_manifest_artifacts(
+    files: &PacketFiles,
+    artifacts: &[ReviewPacketArtifact],
+    input_hashes: &[(&str, blake3::Hash)],
+) -> Vec<String> {
     let mut errors = Vec::new();
     let mut seen_paths = BTreeSet::new();
-    let hosted_copy = dir.join(HOSTED_COMMENT_COPY);
 
     for artifact in artifacts {
         let relative_path = match packet_relative_path(&artifact.path) {
@@ -203,18 +205,23 @@ fn validate_manifest_artifacts(dir: &Path, artifacts: &[ReviewPacketArtifact]) -
         let display_path = portable_path(&relative_path);
         seen_paths.insert(display_path.clone());
 
-        let file = regular_packet_file(dir, &relative_path);
-        if display_path == HOSTED_COMMENT_COPY
-            || file.as_deref().is_ok_and(|path| path == hosted_copy)
-        {
+        if display_path == HOSTED_COMMENT_COPY {
             errors.push(format!(
                 "hosted comment copy `{HOSTED_COMMENT_COPY}` must not be listed in manifest"
             ));
             continue;
         }
 
-        match file {
-            Ok(path) => verify_artifact_hash(&path, &display_path, artifact, &mut errors),
+        match artifact_hash(files, &relative_path, input_hashes) {
+            Ok(hash) => {
+                let actual = hash.to_hex();
+                if actual.as_str() != artifact.hash.hash {
+                    errors.push(format!(
+                        "artifact `{}` path `{display_path}` hash mismatch: expected {}, actual {actual}",
+                        artifact.id, artifact.hash.hash
+                    ));
+                }
+            }
             Err(err) => errors.push(format!(
                 "artifact `{}` path `{display_path}` {err:#}",
                 artifact.id
@@ -247,27 +254,23 @@ fn verified_artifacts(artifacts: &[ReviewPacketArtifact]) -> Vec<VerifiedReviewP
         .collect()
 }
 
-fn verify_artifact_hash(
-    artifact_path: &Path,
-    display_path: &str,
-    artifact: &ReviewPacketArtifact,
-    errors: &mut Vec<String>,
-) {
-    match fs::read(artifact_path) {
-        Ok(bytes) => {
-            let actual = blake3::hash(&bytes).to_hex().to_string();
-            if actual != artifact.hash.hash {
-                errors.push(format!(
-                    "artifact `{}` path `{display_path}` hash mismatch: expected {}, actual {actual}",
-                    artifact.id, artifact.hash.hash
-                ));
-            }
-        }
-        Err(err) => errors.push(format!(
-            "artifact `{}` path `{display_path}` could not be read: {err}",
-            artifact.id
-        )),
+fn artifact_hash(
+    files: &PacketFiles,
+    relative: &Path,
+    input_hashes: &[(&str, blake3::Hash)],
+) -> Result<blake3::Hash> {
+    if let Some((_, hash)) = input_hashes
+        .iter()
+        .find(|(name, _)| relative == Path::new(name))
+    {
+        return Ok(*hash);
     }
+    let file = files.open(relative)?;
+    let mut hasher = blake3::Hasher::new();
+    hasher
+        .update_reader(file.as_file())
+        .context("could not be read")?;
+    Ok(hasher.finalize())
 }
 
 fn packet_relative_path(path: &str) -> std::result::Result<PathBuf, &'static str> {
@@ -509,6 +512,41 @@ mod tests {
     }
 
     #[test]
+    fn json_schema_and_hash_use_one_read() -> anyhow::Result<()> {
+        let dir = tempdir()?;
+        write_valid_packet(dir.path());
+        let files = super::PacketFiles::new(dir.path())?;
+        let name = "evidence.json";
+        let path = dir.path().join(name);
+        let expected = blake3::hash(&fs::read(&path)?);
+        let (value, digest) = super::read_json(&files, name)?;
+        anyhow::ensure!(value.is_object());
+        fs::write(&path, b"{}")?;
+        let hash = super::artifact_hash(&files, Path::new(name), &[(name, digest)])?;
+        anyhow::ensure!(hash == expected);
+        anyhow::ensure!(super::artifact_hash(&files, Path::new(name), &[])? != expected);
+        Ok(())
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn open_artifact_keeps_the_verified_file_across_a_rename() -> anyhow::Result<()> {
+        let dir = tempdir()?;
+        let name = Path::new("comment.md");
+        let path = dir.path().join(name);
+        fs::write(&path, b"first")?;
+        let packet = super::PacketFiles::new(dir.path())?;
+        let file = packet.open(name)?;
+        fs::rename(&path, dir.path().join("saved.md"))?;
+        fs::write(path, b"second")?;
+        let mut hasher = blake3::Hasher::new();
+        hasher.update_reader(file.as_file())?;
+        anyhow::ensure!(hasher.finalize() == blake3::hash(b"first"));
+        anyhow::ensure!(super::artifact_hash(&packet, name, &[])? == blake3::hash(b"second"));
+        Ok(())
+    }
+
+    #[test]
     fn nested_proof_artifact_is_hash_verified() {
         let dir = tempdir().expect("tempdir");
         write_valid_packet(dir.path());
@@ -667,7 +705,7 @@ mod tests {
     #[cfg(unix)]
     fn append_artifact(dir: &Path, entry: Value) -> anyhow::Result<()> {
         let manifest_path = dir.join("manifest.json");
-        let mut manifest = super::read_json(&dir.canonicalize()?, "manifest.json")?;
+        let mut manifest = read_json(&manifest_path);
         let artifacts = manifest
             .get_mut("artifacts")
             .and_then(Value::as_array_mut)

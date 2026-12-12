@@ -1296,7 +1296,7 @@ coverage = true
 [[scope]]
 name = "review_packet_verifier"
 kind = "rust"
-paths = ["xtask/src/tasks/review_packet_check.rs"]
+paths = ["xtask/src/tasks/review_packet_check.rs", "xtask/src/tasks/review_packet_check/**"]
 packages = ["xtask", "tokmd-cockpit"]
 proof = [
   "cargo test -p xtask review_packet --verbose",
