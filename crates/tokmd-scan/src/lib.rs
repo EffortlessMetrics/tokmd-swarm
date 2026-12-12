@@ -25,7 +25,9 @@ pub use crate::in_memory::{
 };
 #[cfg(feature = "archive-zip")]
 pub use crate::in_memory::{inputs_from_zip_bytes, scan_snapshot_from_zip};
-use crate::roots::{rebase_report_paths, validated_scan_roots};
+use crate::roots::{
+    canonical_scan_paths, coalesce_overlapping_reports, rebase_report_paths, validated_scan_roots,
+};
 // Re-export the archive admission types so `scan_snapshot_from_zip` callers can
 // build limits and match errors without a separate `tokmd-io-port` import.
 #[cfg(feature = "archive-zip")]
@@ -34,6 +36,9 @@ use tokmd_settings::ScanOptions;
 use tokmd_types::ConfigMode;
 
 /// Scans a set of paths and computes line counts for each language found.
+///
+/// Supply at least one root. An empty directory is valid and yields an
+/// empty inventory. Repeated or nested roots count each native path once.
 ///
 /// # Examples
 ///
@@ -66,31 +71,45 @@ pub fn scan(paths: &[PathBuf], args: &ScanOptions) -> Result<Languages> {
     scan_excluding_outputs(paths, args, &[])
 }
 
-/// Scan with exact native output destinations excluded. Relative destinations
-/// are resolved from the process working directory, just as they are for writing.
-/// Configured glob exclusions retain their normal matching rules.
-pub fn scan_excluding_outputs(
+/// Internal support for the matching tokmd CLI. These functions are not part
+/// of the stable scanner API.
+#[doc(hidden)]
+pub mod __cli {
+    use super::{Languages, PathBuf, Result, ScanOptions};
+    pub use crate::exclude::destinations::{DestinationError, destination_path, output_exclusion};
+
+    /// Scan with exact native output destinations excluded. Relative destinations
+    /// are resolved from the process working directory, just as they are for writing.
+    /// Configured glob exclusions retain their normal matching rules.
+    pub fn scan_excluding_outputs(
+        paths: &[PathBuf],
+        args: &ScanOptions,
+        outputs: &[&std::path::Path],
+    ) -> Result<Languages> {
+        super::scan_excluding_outputs(paths, args, outputs)
+    }
+}
+
+fn scan_excluding_outputs(
     paths: &[PathBuf],
     args: &ScanOptions,
     outputs: &[&std::path::Path],
 ) -> Result<Languages> {
-    let cfg = config_from_scan_options(args);
     let mut roots = validated_scan_roots(paths)?;
-    let mut ignores = exclude::exact_output_patterns(&mut roots, outputs)?;
-    if roots.is_empty() && !paths.is_empty() {
+    let mut ignores = exclude::destinations::exact_output_patterns(&mut roots, outputs)?;
+    if roots.is_empty() {
         return Ok(Languages::new());
     }
+    let cfg = config_from_scan_options(args);
     ignores.extend(ignored_patterns(args, &roots));
     let ignore_refs: Vec<_> = ignores.iter().map(String::as_str).collect();
-    let scan_paths: Vec<PathBuf> = roots
-        .iter()
-        .map(|root| root.canonical().to_path_buf())
-        .collect();
+    let scan_paths = canonical_scan_paths(&roots);
 
     ensure_complete_walk(&scan_paths, &ignore_refs, &cfg)?;
     let mut languages = Languages::new();
     languages.get_statistics(&scan_paths, &ignore_refs, &cfg);
     ensure_complete_scan(&languages)?;
+    coalesce_overlapping_reports(&mut languages, &scan_paths)?;
     rebase_report_paths(&mut languages, &roots);
 
     Ok(languages)

@@ -32,7 +32,7 @@ use crate::cli;
 use anyhow::{Error, Result};
 use clap::ValueEnum;
 
-use crate::config::ResolvedConfig;
+use crate::config::{ConfigContext, ResolvedConfig};
 
 #[derive(Debug)]
 pub(crate) struct UsageError(String);
@@ -58,6 +58,7 @@ fn validate_table_profile_format(
     command: &str,
     cli_format: Option<cli::TableFormat>,
     resolved: &ResolvedConfig,
+    toml_path: Option<&std::path::Path>,
 ) -> Result<()> {
     if cli_format.is_none()
         && let Some(value) = resolved.format()
@@ -68,7 +69,7 @@ fn validate_table_profile_format(
             .and_then(|view| view.format.as_deref())
             .is_some()
         {
-            resolved.toml_path.map_or_else(
+            toml_path.map_or_else(
                 || "the selected TOML view".to_string(),
                 |path| format!("the selected TOML config {}", path.display()),
             )
@@ -98,7 +99,11 @@ fn reject_implicit_lang_options_with_subcommand(cli: &cli::Cli) -> Result<()> {
     Ok(())
 }
 
-pub(crate) fn dispatch(cli: cli::Cli, resolved: &ResolvedConfig) -> Result<()> {
+pub(crate) fn dispatch(
+    cli: cli::Cli,
+    resolved: &ResolvedConfig,
+    context: &ConfigContext,
+) -> Result<()> {
     reject_implicit_lang_options_with_subcommand(&cli)?;
     let explicit_command = cli.command.is_some();
     let global = &cli.global;
@@ -107,8 +112,12 @@ pub(crate) fn dispatch(cli: cli::Cli, resolved: &ResolvedConfig) -> Result<()> {
         #[cfg(feature = "analysis")]
         cli::Commands::Run(args) => run::handle(args, global),
         cli::Commands::Diff(args) => diff::handle(args, global),
-        cli::Commands::Lang(args) => lang::handle(args, global, resolved),
-        cli::Commands::Module(args) => module::handle(args, global, resolved),
+        cli::Commands::Lang(args) => {
+            lang::handle(args, global, resolved, context.toml_path.as_deref())
+        }
+        cli::Commands::Module(args) => {
+            module::handle(args, global, resolved, context.toml_path.as_deref())
+        }
         cli::Commands::Export(args) => export::handle(args, global, resolved),
         #[cfg(feature = "analysis")]
         cli::Commands::Analyze(args) => analyze::handle(args, global),
@@ -119,7 +128,7 @@ pub(crate) fn dispatch(cli: cli::Cli, resolved: &ResolvedConfig) -> Result<()> {
         cli::Commands::CheckIgnore(args) => check_ignore::handle(args, global),
         cli::Commands::Tools(args) => tools::handle(args),
         #[cfg(feature = "analysis")]
-        cli::Commands::Gate(args) => gate::handle(args, global, resolved),
+        cli::Commands::Gate(args) => gate::handle(args, global, context),
         cli::Commands::Cockpit(args) => cockpit::handle(args, global),
         #[cfg(feature = "analysis")]
         cli::Commands::Baseline(args) => baseline::handle(args, global),

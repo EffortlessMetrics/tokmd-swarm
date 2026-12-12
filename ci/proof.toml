@@ -782,12 +782,17 @@ kind = "rust"
 paths = [
   "crates/tokmd-analysis/src/assets/**",
   "crates/tokmd-analysis/src/content/**",
+  "crates/tokmd-analysis/src/io_cache.rs",
+  "crates/tokmd-analysis/src/io_trace.rs",
   "crates/tokmd-analysis/tests/synthetic_private_key_security_pipeline.rs",
 ]
 packages = ["tokmd-analysis"]
 proof = [
   "cargo test -p tokmd-analysis --all-features assets --verbose",
   "cargo test -p tokmd-analysis --all-features content --verbose",
+  "cargo test --locked -p tokmd-analysis --all-features --lib io_ --verbose",
+  "cargo test --locked -p tokmd-analysis --no-default-features --lib io_ --verbose",
+  "cargo clippy --locked -p tokmd-analysis --no-default-features --lib -- -D warnings",
 ]
 mutation = true
 coverage = true
@@ -946,6 +951,9 @@ proof = [
   "cargo test -p tokmd-model children --verbose",
   "cargo test -p tokmd-model normalize --verbose",
   "cargo test --locked -p tokmd-scan --lib exclude:: --verbose",
+  "cargo test --locked -p tokmd-scan --test scan_contract_w64 --verbose",
+  "cargo test --locked -p tokmd-scan --lib roots:: --verbose",
+  "cargo test --locked -p tokmd-scan --test deep --test error_cases --test error_boundary --test error_edge_w73 --test error_handling --test scan_depth_w63 --verbose",
   "cargo test --locked -p tokmd-model --test module_conservation --verbose",
   "cargo test --locked -p tokmd-model --test from_rows_api_w78 --verbose",
   "cargo test -p tokmd-scan ignore --verbose",
@@ -962,13 +970,15 @@ paths = [
   "crates/tokmd-scan/src/completeness.rs",
   "crates/tokmd-scan/src/ignore_patterns.rs",
   "crates/tokmd-scan/src/lib.rs",
+  "crates/tokmd-scan/src/roots.rs",
   "crates/tokmd/tests/cli_scan_directory_errors.rs",
   "crates/tokmd/tests/cli_scan_incomplete_output.rs",
+  "crates/tokmd/tests/cli_scan_roots.rs",
 ]
 packages = ["tokmd-scan", "tokmd"]
 proof = [
   "cargo test --locked -p tokmd-scan --lib complete_scan --verbose",
-  "cargo test --locked -p tokmd --test cli_scan_directory_errors --test cli_scan_incomplete_output --verbose",
+  "cargo test --locked -p tokmd --test cli_scan_directory_errors --test cli_scan_incomplete_output --test cli_scan_roots --verbose",
 ]
 mutation = true
 coverage = true
@@ -1194,6 +1204,7 @@ proof = [
   "cargo test -p tokmd --test file_path_recovery_w904 --features analysis --locked --verbose",
   "cargo test -p tokmd --test cli_jsonl_recovery --features analysis --locked --verbose",
   "cargo test -p tokmd --test cli_run_receipt --test cli_run_export_references --features analysis --locked --verbose",
+  "cargo test --locked -p tokmd --test cli_run_redaction --features analysis --verbose",
 ]
 mutation = true
 coverage = true
@@ -1205,6 +1216,8 @@ paths = [
   "crates/tokmd-types/src/context.rs",
   "crates/tokmd-types/tests/context*.rs",
   "crates/tokmd-types/tests/handoff*.rs",
+  "crates/tokmd/src/bundle_generation.rs",
+  "crates/tokmd/src/bundle_generation/**",
   "crates/tokmd/src/context_pack.rs",
   "crates/tokmd/src/context_pack/**",
   "crates/tokmd/src/cli/parser/context.rs",
@@ -1222,6 +1235,7 @@ packages = ["tokmd-types", "tokmd"]
 proof = [
   "cargo test -p tokmd-types context --verbose",
   "cargo test -p tokmd-types handoff --verbose",
+  "cargo test --locked -p tokmd --lib bundle_generation --verbose",
   "cargo test --locked -p tokmd --lib context_pack --verbose",
   "cargo test --locked -p tokmd --test context* --test deep_context_handoff_w51 --test handoff_* --verbose",
 ]
@@ -1510,8 +1524,10 @@ paths = [
   ".github/workflows/test-action.yml",
   "action.yml",
   "docs/github-action.md",
+  "scripts/ci_action_input_injection_test.py",
 ]
 proof = [
+  "python3 -m unittest scripts/ci_action_input_injection_test.py",
   "cargo xtask docs --check",
   "cargo test -p tokmd --test docs --verbose",
 ]
@@ -1598,6 +1614,7 @@ coverage = false
 name = "file_policy"
 kind = "non_rust"
 paths = [
+  "xtask/src/tasks/file_policy.rs",
   "_fix_branch.ps1",
   "run_checks.ps1",
   "run_tests.bat",
@@ -1608,6 +1625,7 @@ paths = [
 ]
 proof = [
   "cargo xtask check-file-policy",
+  "cargo test -p xtask file_policy",
 ]
 reason = "Non-Rust file allowlist governance: every non-Rust file in the repo must match an explicit allow entry."
 mutation = false
@@ -1845,6 +1863,9 @@ reason = "Crypto material should be generated at runtime or explicitly documente
 name = "release_consumer_smoke"
 kind = "non_rust"
 paths = [
+  ".github/workflows/release.yml",
+  ".github/workflows/recover-stable-crates.yml",
+  "xtask/src/tasks/publish.rs",
   ".github/workflows/promote-release-aliases.yml",
   ".github/workflows/release-consumer-smoke.yml",
   "scripts/release-consumer-smoke-browser.mjs",
@@ -1853,6 +1874,7 @@ paths = [
   "scripts/release_consumer_smoke_aggregate_test.py",
 ]
 proof = [
+  "actionlint .github/workflows/release.yml .github/workflows/recover-stable-crates.yml",
   "actionlint .github/workflows/promote-release-aliases.yml",
   "actionlint .github/workflows/release-consumer-smoke.yml",
   "node --check scripts/release-consumer-smoke-browser.spec.mjs",

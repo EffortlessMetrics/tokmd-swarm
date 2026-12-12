@@ -6,6 +6,23 @@ use std::path::Path;
 
 use anyhow::{Result, bail};
 
+/// Two scanned files share a receipt label. The label can contain arbitrary
+/// filename text, so recovery must follow the error type.
+#[derive(Debug)]
+pub(crate) struct AmbiguousSource(String);
+
+impl std::fmt::Display for AmbiguousSource {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(
+            f,
+            "ambiguous source path {:?} refers to different scanned files",
+            self.0
+        )
+    }
+}
+
+impl std::error::Error for AmbiguousSource {}
+
 /// Most scans use one spelling throughout. Keep those cases allocation-free
 /// at construction. Only build an index when labels lose source information.
 pub(crate) enum SourcePaths<'a> {
@@ -48,10 +65,7 @@ impl<'a> SourcePaths<'a> {
                     slot.insert(source);
                 }
                 Entry::Occupied(slot) if *slot.get() != source => {
-                    bail!(
-                        "ambiguous source path {:?} refers to different scanned files",
-                        slot.key()
-                    );
+                    bail!(AmbiguousSource(slot.key().clone()));
                 }
                 Entry::Occupied(_) => {} // Repeated reports of the same input.
             }
