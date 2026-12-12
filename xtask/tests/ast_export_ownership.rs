@@ -285,3 +285,47 @@ fn grouping_preserves_default_class_exports_without_leaking_initializers() -> Re
     }
     Ok(())
 }
+
+#[test]
+fn default_class_wrappers_keep_members_only_on_the_exported_value() -> Result<()> {
+    for path in ["wrapped.ts", "wrapped.tsx"] {
+        for expr in [
+            "((VALUE) satisfies object)",
+            "((VALUE) as unknown)",
+            "(VALUE)!",
+            "(((VALUE) as unknown)!)",
+            "((VALUE) /* before */ satisfies /* after */ object)",
+            "(VALUE)<string>",
+            "(<unknown>(VALUE))",
+        ] {
+            if path.ends_with(".tsx") && expr.starts_with("(<") {
+                continue; // Angle-bracket assertions are TS-only.
+            }
+            let value = expr.replace("VALUE", "class Api<T> { run() {} private hide() {} }");
+            let init = expr.replace("VALUE", "class Local<T> { init() {} }");
+            let source = format!("export default {value};\nexport const Bound = {init};");
+            let receipt = parse_syntax_receipt(path, &source, SyntaxParseOptions::default());
+            ensure!(
+                receipt.status == SyntaxParseStatus::Complete,
+                "{path} failed to parse {source}"
+            );
+            for (name, expected) in [
+                ("run", true),
+                ("hide", false),
+                ("init", false),
+                ("Bound", true),
+            ] {
+                let facts = &receipt.facts;
+                ensure!(
+                    facts
+                        .symbols
+                        .iter()
+                        .any(|symbol| symbol.name == name && symbol.exported == expected)
+                        && facts.exports.iter().any(|item| item.name == name) == expected,
+                    "{path} exposed the wrong surface for {name} in {source}"
+                );
+            }
+        }
+    }
+    Ok(())
+}
