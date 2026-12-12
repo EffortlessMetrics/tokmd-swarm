@@ -401,13 +401,16 @@ fn handoff_requires_a_map() -> Result<()> {
 #[cfg(feature = "analysis")]
 #[test]
 fn run_replacement_restores_every_artifact_if_installation_fails() -> Result<()> {
+    check_run_replacement(false)?;
+    check_run_replacement(true)
+}
+
+#[cfg(feature = "analysis")]
+fn check_run_replacement(with_analysis: bool) -> Result<()> {
     let dir = tempfile::tempdir()?;
     let out = dir.path();
-    let names = RUN_PAYLOADS
-        .into_iter()
-        .chain(RUN_ANALYSIS)
-        .chain([RUN_RECEIPT]);
-    for name in names.clone() {
+    let inventory = RUN_PAYLOADS.into_iter().chain([RUN_RECEIPT]);
+    for name in inventory.clone().chain(RUN_ANALYSIS) {
         fs::write(out.join(name), format!("original {name}"))?;
     }
     fs::write(out.join("user.txt"), "unrelated")?;
@@ -416,18 +419,29 @@ fn run_replacement_restores_every_artifact_if_installation_fails() -> Result<()>
     // Stop when the requested boundary is beyond the successful switch.
     for fail_at in 1..150 {
         let generation = Generation::begin(out, true)?;
-        for name in names.clone() {
+        for name in inventory
+            .clone()
+            .chain(RUN_ANALYSIS.into_iter().filter(|_| with_analysis))
+        {
             fs::write(generation.path().join(name), format!("updated {name}"))?;
         }
         FAULT.with_borrow_mut(|fault| *fault = Some(Fault::Once { fail_at, seen: 0 }));
-        let result = generation.publish_run(true);
+        let result = generation.publish_run(with_analysis);
         FAULT.with_borrow_mut(|fault| *fault = None);
         if result.is_ok() {
             assert!(fail_at > 12);
-            for name in names.clone() {
+            for name in inventory.clone() {
                 assert_eq!(
                     fs::read_to_string(out.join(name))?,
                     format!("updated {name}")
+                );
+            }
+            let expected = if with_analysis { "updated" } else { "original" };
+            for name in ["analysis.md", "analysis.json"] {
+                assert_eq!(
+                    fs::read_to_string(out.join(name))?,
+                    format!("{expected} {name}"),
+                    "analysis requested: {with_analysis}"
                 );
             }
             assert_eq!(fs::read(out.join("user.txt"))?, b"unrelated");

@@ -1338,3 +1338,27 @@ fn worktree_selection_changes_run_real_source_identity_tests() -> Result<()> {
         "cargo test --locked -p tokmd-scan --lib sources::tests:: --verbose",
     )
 }
+
+#[test]
+fn live_selection_routes_native_asset_encoding_checks() -> Result<()> {
+    for path in [
+        "crates/tokmd-scan/src/selection.rs",
+        "crates/tokmd/src/export_bundle.rs",
+        "crates/tokmd-analysis/src/analysis/scan.rs",
+        "crates/tokmd/tests/git_discovery_encoding.rs",
+    ] {
+        require_proofs_once(
+            &[path],
+            "analysis_orchestration",
+            &[
+                "cargo test --locked -p tokmd --all-features --test analysis_selection --verbose",
+                "cargo test --locked -p tokmd --features analysis,walk --test git_discovery_encoding --verbose",
+            ],
+        )?;
+    }
+    require_proof_once(
+        &["crates/tokmd-scan/src/walk/git.rs"],
+        "git_subprocess_boundary",
+        "cargo test --locked -p tokmd-scan --test walk_git_path_encoding --verbose",
+    )
+}

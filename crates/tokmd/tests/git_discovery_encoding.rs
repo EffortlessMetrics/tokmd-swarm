@@ -61,7 +61,7 @@ fn analyze(root: &Path) -> Result<Value> {
 }
 
 #[test]
-fn non_utf8_git_discovery_is_explicitly_partial_and_rename_recovers() -> Result<()> {
+fn non_utf8_tracked_asset_is_explicitly_partial_and_rename_recovers() -> Result<()> {
     let root = tempfile::tempdir()?;
     let init = fixture_command(root.path(), "git")
         .args(["init", "-q"])
@@ -94,10 +94,12 @@ fn non_utf8_git_discovery_is_explicitly_partial_and_rename_recovers() -> Result<
         warnings
             .iter()
             .any(|warning| warning.as_str().is_some_and(|s| {
-                s.contains("git ls-files")
-                    && s.contains("not valid UTF-8")
-                    && s.contains("[72, 61, 77, 2d, ff, 2e, 70, 6e, 67]")
-                    && s.contains("rename")
+                // Live analysis consumes the native walk, including untracked
+                // files. walk_git_path_encoding exercises Git's byte framing.
+                s.contains("walk failed: Unsupported source path: non-UTF-8 component")
+                    && s.contains("(hex 7261772dff2e706e67)")
+                    && s.contains("Rename the component to valid UTF-8 and retry")
+                    && !s.contains('\u{fffd}')
             })),
         "Missing encoding failure and recovery: {warnings:?}"
     );
