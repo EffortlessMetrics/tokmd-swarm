@@ -753,3 +753,33 @@ fn rust_match_decisions_agree_in_file_and_detail_scores() {
         summary.total_cc
     );
 }
+
+#[test]
+fn rust_branch_assigning_through_a_reference_counts_as_code() {
+    assert_single_rust_branch(
+        "fn branch(out: &mut u8, flag: bool) {\n    *out = if flag { 1 } else { 2 };\n}",
+    );
+}
+
+#[test]
+fn raw_rust_keywords_are_identifiers_and_not_decisions() {
+    let text = "fn r#match() {\n    let r#if = 1;\n    let r#loop = r#if + 2;\n}";
+    let details = extract_function_details("Rust", text);
+    assert_eq!(
+        details
+            .iter()
+            .map(|f| (f.name.as_str(), f.cyclomatic, f.cognitive))
+            .collect::<Vec<_>>(),
+        [("r#match", 1, Some(0))],
+    );
+}
+
+#[test]
+fn rust_visibility_can_be_separated_by_comments() {
+    let text = "pub (crate) fn f() {}\npub/*comment*/(crate) fn e\u{301}() {}";
+    let details = extract_function_details("Rust", text);
+    assert_eq!(
+        details.iter().map(|f| f.name.as_str()).collect::<Vec<_>>(),
+        ["f", "e\u{301}"],
+    );
+}
