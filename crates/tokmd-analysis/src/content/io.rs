@@ -33,9 +33,6 @@ mod read;
 #[path = "io/tags.rs"]
 mod tags;
 
-#[cfg(not(fuzzing))]
-pub(super) use tags::is_tag_continuation;
-
 pub fn read_head(path: &Path, max_bytes: usize) -> Result<Vec<u8>> {
     read_head_counted(path, max_bytes, &mut 0)
 }
@@ -160,6 +157,10 @@ pub fn hash_file(path: &Path, max_bytes: usize) -> Result<String> {
 )]
 pub fn count_tags(text: &str, tag_names: &[&str]) -> Vec<(String, usize)> {
     tags::count_tags(text, tag_names)
+}
+
+pub(super) fn trim_unconfirmed_tag(text: &str) -> &str {
+    text.trim_end_matches(tags::is_tag_continuation)
 }
 
 pub(crate) fn count_delimited_tags(text: &str, tag_names: &[&str]) -> Vec<(String, usize)> {

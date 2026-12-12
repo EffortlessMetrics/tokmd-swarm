@@ -33,7 +33,7 @@ impl SourceSample {
         let text = self.as_text()?;
         // A cut at the end of "TODO" in "TODO_app" is not a delimiter.
         Some(if self.clipped {
-            text.trim_end_matches(io::is_tag_continuation)
+            io::trim_unconfirmed_tag(text)
         } else {
             text
         })
