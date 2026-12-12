@@ -74,11 +74,14 @@ setup with approved package access for that checkout. The runtime preflight
 below works offline. See the
 [Codex Cloud environment guide](https://learn.chatgpt.com/docs/environments/cloud-environments#customize-installation-and-startup).
 
-Setup leaves your shell profile unchanged. If you used a custom `CARGO_HOME`,
-restore it in each new shell **before** the offline check or any `PATH`
-change. For example, if you installed Cargo in `$HOME/Dev Tools/cargo`, run
-`export CARGO_HOME="$HOME/Dev Tools/cargo"`. Restore a custom `RUSTUP_HOME`
-the same way. Skip this step for the default locations.
+Setup leaves your shell profile unchanged. If you used a custom `CARGO_HOME`
+or `RUSTUP_HOME`, restore it in each new shell **before** the offline check
+or any `PATH` change. Skip this step for the default locations. For example,
+use the following command only if you installed Cargo in `$HOME/Dev Tools/cargo`.
+
+```bash
+export CARGO_HOME="$HOME/Dev Tools/cargo"
+```
 
 Run the offline preflight from the repository root.
 
