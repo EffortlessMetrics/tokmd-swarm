@@ -1,6 +1,7 @@
 //! Cyclomatic decision-point scoring helpers.
 
-use super::super::shared::{RustControlFlow, count_keyword, is_comment_line};
+use super::super::rust::RustControlFlow;
+use super::super::shared::{count_keyword, is_comment_line};
 
 /// Calculate cyclomatic complexity for function lines.
 pub(in crate::content::complexity) fn calculate_cyclomatic_complexity(

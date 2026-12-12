@@ -888,3 +888,14 @@ fn rust_keyword_prefixes_in_names_are_not_decisions() {
     assert_eq!(estimate_cyclomatic_complexity(code, "Rust").total_cc, 1);
     assert_eq!(estimate_cognitive_complexity(code, "rs").total, 0);
 }
+
+#[test]
+fn rust_bare_macro_words_and_const_impls_preserve_following_loops() {
+    for body in [
+        "let _ = (stringify!(impl), for _ in 0..2 {});",
+        "let _ = stringify!(if\n); for _ in 0..2 {}",
+        "struct S; trait T<const N: usize> {} impl T<{1}> for S {} for _ in 0..2 {}",
+    ] {
+        assert_single_rust_branch(&format!("fn branch() {{\n    {body}\n}}"));
+    }
+}

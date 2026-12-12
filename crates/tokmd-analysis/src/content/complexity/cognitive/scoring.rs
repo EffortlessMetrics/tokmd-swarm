@@ -3,7 +3,8 @@
 //! This module owns the heuristic control-flow, nesting, logical-sequence, and
 //! labeled-jump scoring rules used by the cognitive complexity estimator.
 
-use super::super::shared::{RustControlFlow, count_keyword, is_comment_line};
+use super::super::rust::RustControlFlow;
+use super::super::shared::{count_keyword, is_comment_line};
 
 /// Calculate cognitive complexity for function lines.
 pub(in crate::content::complexity) fn calculate_cognitive_complexity(

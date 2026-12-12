@@ -1,6 +1,7 @@
 //! Single-pass Rust boundaries for function lengths, file scores and details.
 
 use super::FunctionSpan;
+use crate::content::complexity::rust::Header;
 use crate::source_complexity::rust_function_name;
 
 pub(super) fn detect_rust_functions(lines: &[&str]) -> Vec<FunctionSpan> {
@@ -48,9 +49,7 @@ pub(crate) fn visit_rust_functions(
 
 #[derive(Default)]
 struct Boundary {
-    parameters: usize,
-    generics: usize,
-    const_braces: usize,
+    header: Header,
     body: usize,
 }
 
@@ -58,11 +57,11 @@ impl Boundary {
     /// Some(false) is a terminating semicolon, Some(true) a complete body.
     fn consume(&mut self, line: &str) -> Option<bool> {
         let mut previous = None;
-        for byte in line.bytes() {
+        for ch in line.chars() {
             if self.body > 0 {
-                match byte {
-                    b'{' => self.body += 1,
-                    b'}' => {
+                match ch {
+                    '{' => self.body += 1,
+                    '}' => {
                         self.body -= 1;
                         if self.body == 0 {
                             return Some(true);
@@ -70,29 +69,13 @@ impl Boundary {
                     }
                     _ => {}
                 }
-            } else if self.const_braces > 0 {
-                match byte {
-                    b'{' => self.const_braces += 1,
-                    b'}' => self.const_braces -= 1,
-                    _ => {}
+            } else if self.header.ends_at(ch, previous) {
+                if ch == ';' {
+                    return Some(false);
                 }
-            } else {
-                match byte {
-                    b'(' | b'[' => self.parameters += 1,
-                    b')' | b']' => self.parameters = self.parameters.saturating_sub(1),
-                    b'<' if self.parameters == 0 => self.generics += 1,
-                    b'>' if self.parameters == 0 && previous != Some(b'-') => {
-                        self.generics = self.generics.saturating_sub(1)
-                    }
-                    // Array lengths can contain semicolons. Const arguments can
-                    // contain nested braces and comparisons inside the signature.
-                    b'{' if self.parameters > 0 || self.generics > 0 => self.const_braces = 1,
-                    b'{' => self.body = 1,
-                    b';' if self.parameters == 0 && self.generics == 0 => return Some(false),
-                    _ => {}
-                }
+                self.body = 1;
             }
-            previous = Some(byte);
+            previous = Some(ch);
         }
         None
     }
