@@ -510,6 +510,31 @@ fn affected_cli_recovery_and_determinism_select_their_analysis_tests() -> Result
     require_proof_once(&paths, "tokmd_cli", command)
 }
 
+#[test]
+fn affected_packet_sources_and_dispatch_select_the_verifier_and_producer() -> Result<()> {
+    let paths = [
+        "xtask/Cargo.toml",
+        "xtask/src/cli.rs",
+        "xtask/src/main.rs",
+        "xtask/src/tasks/mod.rs",
+        "xtask/src/tasks/review_packet_check.rs",
+        "xtask/src/tasks/review_packet_check/files.rs",
+    ];
+    let scope = "review_packet_verifier";
+    for path in paths {
+        require_proof_once(
+            &[path],
+            scope,
+            "cargo test --locked -p xtask --bin xtask review_packet --verbose",
+        )?;
+    }
+    require_proof_once(
+        &paths,
+        scope,
+        "cargo test --locked -p tokmd-cockpit --test bdd --verbose",
+    )
+}
+
 // A scope match alone can still select zero of the tests in a changed
 // integration binary when the proof filters by function name.
 #[test]
