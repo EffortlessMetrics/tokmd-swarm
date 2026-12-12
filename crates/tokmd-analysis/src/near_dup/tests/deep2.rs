@@ -369,7 +369,7 @@ fn child_rows_excluded_from_analysis() {
 fn files_exceeding_max_file_bytes_excluded() {
     let dir = TempDir::new().unwrap();
     let content = source_text(100, 40);
-    write_file(&dir, "small.rs", &content);
+    write_file(&dir, "small.rs", &source_text(10, 40));
     write_file(&dir, "big.rs", &content);
 
     let rows = vec![
