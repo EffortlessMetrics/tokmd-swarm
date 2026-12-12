@@ -127,6 +127,7 @@ fn handle_with_selection(
         args.rank_by,
         git_scores.as_ref(),
         &context_pack::SelectOptions {
+            input_paths: &paths,
             no_smart_exclude: args.no_smart_exclude,
             max_file_pct: args.max_file_pct,
             max_file_tokens: args.max_file_tokens,
