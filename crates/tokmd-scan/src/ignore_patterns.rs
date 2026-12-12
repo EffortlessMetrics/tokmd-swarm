@@ -10,7 +10,7 @@ use std::path::Path;
 
 use tokmd_settings::ScanOptions;
 
-use crate::path::{ValidatedRoot, normalize_slashes};
+use crate::path::{ValidatedRoot, normalize_slashes, normalize_slashes_cow};
 
 pub(crate) fn ignored_patterns(args: &ScanOptions, roots: &[ValidatedRoot]) -> Vec<String> {
     let mut patterns = BTreeSet::new();
@@ -89,11 +89,10 @@ fn is_absolute_pattern(pattern: &str) -> bool {
 }
 
 fn normalize_relative_ignore_pattern(pattern: &str) -> String {
-    let mut normalized = normalize_slashes(pattern);
-    while let Some(rest) = normalized.strip_prefix("./") {
-        normalized = rest.to_string();
-    }
-    normalized.trim_start_matches('/').to_string()
+    normalize_slashes_cow(pattern)
+        .trim_start_matches("./")
+        .trim_start_matches('/')
+        .to_owned()
 }
 
 #[cfg(test)]
@@ -118,6 +117,14 @@ mod tests {
             "generated/**"
         );
         assert_eq!(normalize_relative_ignore_pattern("/target/**"), "target/**");
+        assert_eq!(
+            normalize_relative_ignore_pattern(r"./.\.//generated/**"),
+            "generated/**"
+        );
+        assert_eq!(
+            normalize_relative_ignore_pattern("./../src/**"),
+            "../src/**"
+        );
     }
 
     #[test]
