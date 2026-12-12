@@ -133,10 +133,10 @@ mod tests {
     fn ignore_patterns_keep_absolute_patterns_as_given() {
         let dir = tempfile::tempdir().unwrap();
         let root = ValidatedRoot::new(dir.path()).unwrap();
-        let absolute = dir.path().join("target/**").to_string_lossy().to_string();
+        let absolute = normalize_slashes(&dir.path().join("target/**").to_string_lossy());
         let patterns = ignored_patterns(&scan_options(&[&absolute]), &[root]);
 
-        let directory = dir.path().join("target/").to_string_lossy().to_string();
+        let directory = normalize_slashes(&dir.path().join("target/").to_string_lossy());
         assert_eq!(patterns, vec![directory, absolute]);
     }
 
@@ -144,9 +144,10 @@ mod tests {
     fn subtree_companions_preserve_glob_escapes() {
         assert_eq!(subtree_directory_pattern(r"/tmp/blocked\**"), None);
         assert_eq!(subtree_directory_pattern("blocked/**\\ "), None);
+        assert_eq!(subtree_directory_pattern("blocked/**/* \t"), None);
         assert_eq!(
-            subtree_directory_pattern("blocked/**/* \t"),
-            Some("blocked/".to_string())
+            subtree_directory_pattern("**/blocked/**/* \t"),
+            Some("**/blocked/".to_string())
         );
         assert_eq!(subtree_directory_pattern("*"), Some("**/".to_string()));
     }
