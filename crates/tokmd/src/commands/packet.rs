@@ -13,7 +13,7 @@ use crate::analysis_utils;
 use crate::bundle_generation::{self, Generation, MANIFEST, STAGE, SYNTAX};
 use crate::cli;
 use crate::commands::{analyze, context, evidence_packet};
-use crate::progress;
+use crate::{export_bundle, progress};
 
 pub(crate) fn handle(args: cli::PacketArgs, global: &cli::GlobalArgs) -> Result<()> {
     match args.command {
@@ -39,7 +39,8 @@ fn generate_packet(args: cli::PacketGenerateArgs, global: &cli::GlobalArgs) -> R
     progress::emit_stage("Generating analysis receipt...");
     // Discover a saved run before reserving its directory. Readers correctly
     // reject a directory with a generation in progress.
-    let receipt = analyze::build_receipt(&analyze_args(&args), global, Some(&outputs))
+    let inputs = export_bundle::load_for_packet(&args, global, &outputs)?;
+    let receipt = analyze::build_receipt(&analyze_args(&args), global, Some(inputs.analysis))
         .context("failed to build analysis receipt for packet")?;
     let generation = Generation::begin(dir, true)?;
     let stage = generation.path();
@@ -53,16 +54,16 @@ fn generate_packet(args: cli::PacketGenerateArgs, global: &cli::GlobalArgs) -> R
 
     progress::emit_stage("Generating context artifact...");
     context::write_packet_context(
-        context_args(&args, &stage.join("context.md")),
-        global,
-        &outputs,
+        &context_args(&args, &stage.join("context.md")),
+        &inputs.context,
+        inputs.selection.sources(),
     )
     .context("failed to generate packet context artifact")?;
 
     let mut with_syntax = false;
     if args.want_syntax() {
         progress::emit_stage("Generating syntax evidence...");
-        match build_syntax(&args, global, &outputs) {
+        match build_syntax(&args, inputs.selection.files()) {
             Ok(json) => {
                 // A write failure must not be mistaken for an unavailable parser.
                 bundle_generation::write_file(&stage.join(SYNTAX), json)
@@ -174,11 +175,7 @@ fn context_args(args: &cli::PacketGenerateArgs, output: &Path) -> cli::CliContex
 }
 
 #[cfg(feature = "ast")]
-fn build_syntax(
-    args: &cli::PacketGenerateArgs,
-    global: &cli::GlobalArgs,
-    outputs: &[&Path],
-) -> Result<Vec<u8>> {
+fn build_syntax(args: &cli::PacketGenerateArgs, files: &[std::path::PathBuf]) -> Result<Vec<u8>> {
     use crate::commands::syntax;
 
     let syntax_args = cli::SyntaxArgs {
@@ -186,15 +183,11 @@ fn build_syntax(
         include_generated_vendor: false,
         paths: args.paths.clone(),
     };
-    let packet = syntax::build_syntax_packet(&syntax_args, &global.excluded, outputs)?;
+    let packet = syntax::from_selection(&syntax_args, files)?;
     Ok(serde_json::to_vec_pretty(&packet)?)
 }
 
 #[cfg(not(feature = "ast"))]
-fn build_syntax(
-    _args: &cli::PacketGenerateArgs,
-    _global: &cli::GlobalArgs,
-    _outputs: &[&Path],
-) -> Result<Vec<u8>> {
+fn build_syntax(_args: &cli::PacketGenerateArgs, _files: &[std::path::PathBuf]) -> Result<Vec<u8>> {
     anyhow::bail!("syntax evidence requires the `ast` feature")
 }

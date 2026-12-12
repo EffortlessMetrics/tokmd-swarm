@@ -1,4 +1,4 @@
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 
 use crate::cli;
 use anyhow::{Context, Result, bail};
@@ -55,7 +55,7 @@ pub(crate) fn handle(args: cli::CliAnalyzeArgs, global: &cli::GlobalArgs) -> Res
 pub(super) fn build_receipt(
     args: &cli::CliAnalyzeArgs,
     global: &cli::GlobalArgs,
-    packet_outputs: Option<&[&Path]>,
+    packet: Option<export_bundle::ExportBundle>,
 ) -> Result<analysis_types::AnalysisReceipt> {
     let progress = Progress::new(!global.no_progress);
 
@@ -79,21 +79,28 @@ pub(super) fn build_receipt(
         .iter()
         .map(|path| tokmd_io_port::validate_source_path(path).map(str::to_owned))
         .collect::<Result<Vec<_>, _>>()?;
-    let max_files = analysis::__cli::file_limit(analysis_utils::map_preset(preset), args.max_files);
-    let output = args
-        .output_dir
-        .as_ref()
-        .map(|dir| dir.join(analysis_utils::analysis_output_filename(format)));
-    if let (Some(path), Some(dir)) = (&output, &args.output_dir) {
-        crate::receipt_input::ensure_available(dir)?;
-        crate::context_pack::check_report_file(path)?;
-    }
-    let bundle = export_bundle::load_for_analysis(
-        &args.inputs,
-        global,
-        max_files,
-        packet_outputs.unwrap_or(output.as_deref().as_slice()),
-    )?;
+    let is_packet = packet.is_some();
+    let bundle = match packet {
+        Some(bundle) => bundle,
+        None => {
+            let max_files =
+                analysis::__cli::file_limit(analysis_utils::map_preset(preset), args.max_files);
+            let output = args
+                .output_dir
+                .as_ref()
+                .map(|dir| dir.join(analysis_utils::analysis_output_filename(format)));
+            if let (Some(path), Some(dir)) = (&output, &args.output_dir) {
+                crate::receipt_input::ensure_available(dir)?;
+                crate::context_pack::check_report_file(path)?;
+            }
+            export_bundle::load_for_analysis(
+                &args.inputs,
+                global,
+                max_files,
+                output.as_deref().as_slice(),
+            )?
+        }
+    };
     let export_path = bundle
         .export_path
         .as_deref()
@@ -137,7 +144,7 @@ pub(super) fn build_receipt(
     )?;
     // Packet generation already checked the selected worktree for every
     // preset before scanning. Direct analysis validates effort refs here.
-    if packet_outputs.is_none() {
+    if !is_packet {
         validate_effort_refs(&bundle, &args.inputs, effort.as_ref())?;
     }
 

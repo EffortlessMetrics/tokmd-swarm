@@ -564,3 +564,51 @@ fn an_unavailable_parser_names_missing_syntax_without_reusing_old_bytes() -> any
     assert!(!root.join("syntax.json").try_exists()?);
     Ok(())
 }
+
+#[cfg(all(feature = "git", feature = "ast"))]
+#[test]
+fn syntax_uses_the_scanned_inputs_once_even_with_aliases_and_exclusions() -> anyhow::Result<()> {
+    if !common::git_available() {
+        return Ok(());
+    }
+    let dir = init_repo_with_keep_and_skip();
+    let root = dir.path();
+    std::fs::create_dir(root.join("out"))?;
+    std::fs::write(root.join("out/context.md"), "fn stale() {}")?;
+    std::fs::write(root.join("src/askip.rs"), "fn similar() {}")?;
+    std::fs::write(root.join("src/.hidden.rs"), "fn hidden() {}")?;
+    #[cfg(unix)]
+    std::os::unix::fs::symlink("../out/context.md", root.join("src/prior.rs"))?;
+    common::git_add_commit(root, "add tracked inputs and old evidence");
+    std::fs::write(root.join("src/untracked.rs"), "fn extra() {}")?;
+    for _ in 0..2 {
+        health_packet(root, "out")
+            .args([
+                "--syntax",
+                "--exclude",
+                "**/skip.rs",
+                ".",
+                "./src",
+                "src/keep.rs",
+            ])
+            .assert()
+            .success();
+        let syntax = read_manifest_at(&root.join("out/syntax.json"));
+        let paths = syntax
+            .get("receipts")
+            .and_then(Value::as_array)
+            .into_iter()
+            .flatten()
+            .filter_map(|r| r.get("path")?.as_str())
+            .collect::<Vec<_>>();
+        assert_eq!(paths, ["src/askip.rs", "src/keep.rs", "src/untracked.rs"]);
+        let analysis = read_manifest_at(&root.join("out/analyze.json"));
+        assert_eq!(
+            analysis.pointer("/derived/totals/files"),
+            Some(&Value::from(3))
+        );
+        let context = std::fs::read_to_string(root.join("out/context.md"))?;
+        assert!(context.contains("Files: 3\n"), "{context}");
+    }
+    Ok(())
+}
