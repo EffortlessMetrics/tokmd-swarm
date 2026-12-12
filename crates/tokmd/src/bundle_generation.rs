@@ -14,7 +14,7 @@ pub(crate) use payload::{PayloadWriter, hash_file};
 mod tests;
 
 const MANIFEST: &str = "manifest.json";
-const STAGE: &str = ".tokmd-bundle-stage";
+pub(crate) const STAGE: &str = ".tokmd-bundle-stage";
 // Only these writer-owned names may be moved or removed.
 const MEMBERS: &[&str] = &[
     MANIFEST,

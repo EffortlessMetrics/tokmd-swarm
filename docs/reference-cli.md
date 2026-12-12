@@ -3236,6 +3236,8 @@ stay in place. Read-only and multiply-linked artifacts block replacement. The
 writer keeps private backups of prior bytes and reuses each withdrawn file
 object, preserving ownership and access-control rules. Windows uses the system
 `icacls` utility to restrict its new empty staging directory before writing.
+A context log may live alongside bundle files. Its path must be distinct from
+the directory itself, its public members and the staging reservation.
 Only listed artifacts belong to the current generation. Another
 writer or an interrupted run holding the staging name blocks a new refresh.
 After an interruption, preserve the staging directory and inspect its

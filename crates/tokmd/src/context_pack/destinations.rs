@@ -84,16 +84,18 @@ pub(crate) fn bundle_artifacts(dir: &Path) -> [PathBuf; 3] {
     ["bundle.txt", "receipt.json", "manifest.json"].map(|name| dir.join(name))
 }
 
-// New files have no identity yet. On Windows conservatively reject case-only
-// aliases, even in directories configured for case-sensitive lookup. Keep the
-// original paths for diagnostics and writes.
+// New files have no identity yet. Conservatively reject case-only aliases on
+// platforms that commonly use case-insensitive filesystems. Keep the original
+// paths for diagnostics and writes.
+const FOLD_NEW_NAMES: bool = cfg!(any(windows, target_os = "macos"));
+
 fn comparison_path(path: &Path, fold_case: bool) -> Result<Cow<'_, Path>> {
     if !fold_case {
         return Ok(Cow::Borrowed(path));
     }
     let text = path
         .to_str()
-        .context("Cannot compare non-Unicode Windows output paths")?;
+        .context("Cannot compare non-Unicode output paths")?;
     let key: String = text
         .chars()
         .map(|ch| {
@@ -161,8 +163,23 @@ pub(crate) fn check(args: &CliContextArgs, selected: &[ContextFileRow]) -> Resul
     {
         let id = check_leaf(&path)?;
         let physical = destination_path(&path)?;
+        // Appending the log after a successful switch must leave the next
+        // generation free to reserve its staging directory.
+        if args.log.as_ref() == Some(&path)
+            && let Some(dir) = args.bundle_dir.as_deref()
+        {
+            let stage = destination_path(dir)?.join(crate::bundle_generation::STAGE);
+            ensure!(
+                !comparison_path(&physical, FOLD_NEW_NAMES)?
+                    .starts_with(comparison_path(&stage, FOLD_NEW_NAMES)?),
+                DestinationError(format!(
+                    "Log {} conflicts with the bundle staging directory. Choose a separate log path",
+                    path.display()
+                ))
+            );
+        }
         for (other, resolved, other_id) in &destinations {
-            let fold_case = cfg!(windows) && id.is_none() && other_id.is_none();
+            let fold_case = FOLD_NEW_NAMES && id.is_none() && other_id.is_none();
             let left = comparison_path(&physical, fold_case)?;
             let right = comparison_path(resolved, fold_case)?;
             ensure!(
