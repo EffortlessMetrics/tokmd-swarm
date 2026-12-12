@@ -8,16 +8,21 @@ use serde_json::Value;
 #[cfg(feature = "cockpit")]
 use super::parse::parse_string;
 use super::parse::{
-    nested_arg_object, parse_analyze_preset, parse_bool, parse_child_include_mode,
-    parse_children_mode, parse_config_mode, parse_effort_layer, parse_effort_model,
-    parse_export_format, parse_import_granularity, parse_optional_bool, parse_optional_redact_mode,
-    parse_optional_string, parse_optional_u64, parse_optional_usize, parse_redact_mode,
-    parse_required_string, parse_string_array, parse_usize, scan_arg_object,
+    nested_arg_object, parse_bool, parse_child_include_mode, parse_children_mode,
+    parse_config_mode, parse_export_format, parse_optional_redact_mode, parse_optional_string,
+    parse_redact_mode, parse_required_string, parse_string_array, parse_usize, scan_arg_object,
+};
+#[cfg(feature = "analysis")]
+use super::parse::{
+    parse_analyze_preset, parse_effort_layer, parse_effort_model, parse_import_granularity,
+    parse_optional_bool, parse_optional_u64, parse_optional_usize,
 };
 use crate::error::TokmdError;
+#[cfg(feature = "analysis")]
+use crate::settings::AnalyzeSettings;
 use crate::settings::{
-    AnalyzeSettings, ChildIncludeMode, ChildrenMode, ConfigMode, DiffSettings, ExportFormat,
-    ExportSettings, LangSettings, ModuleSettings, RedactMode, ScanSettings,
+    ChildIncludeMode, ChildrenMode, ConfigMode, DiffSettings, ExportFormat, ExportSettings,
+    LangSettings, ModuleSettings, RedactMode, ScanSettings,
 };
 
 pub(super) fn parse_scan_settings(args: &Value) -> Result<ScanSettings, TokmdError> {
@@ -102,9 +107,8 @@ pub(super) fn parse_analyze_settings(args: &Value) -> Result<AnalyzeSettings, To
             "both effort_base_ref and effort_head_ref must be provided together",
         ));
     }
-    if let Some(iterations) = parse_optional_usize(obj, "effort_mc_iterations")?
-        && iterations == 0
-    {
+    let effort_mc_iterations = parse_optional_usize(obj, "effort_mc_iterations")?;
+    if effort_mc_iterations == Some(0) {
         return Err(TokmdError::invalid_field(
             "effort_mc_iterations",
             "must be greater than 0",
@@ -126,7 +130,7 @@ pub(super) fn parse_analyze_settings(args: &Value) -> Result<AnalyzeSettings, To
         effort_model: parse_effort_model(obj, "effort_model")?,
         effort_layer: parse_effort_layer(obj, "effort_layer")?,
         effort_monte_carlo: parse_optional_bool(obj, "effort_monte_carlo")?,
-        effort_mc_iterations: parse_optional_usize(obj, "effort_mc_iterations")?,
+        effort_mc_iterations,
         effort_mc_seed: parse_optional_u64(obj, "effort_mc_seed")?,
     })
 }
