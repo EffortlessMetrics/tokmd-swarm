@@ -1,6 +1,6 @@
 //! Check both stages at which Tokei can omit selected input.
 
-use std::path::PathBuf;
+use std::path::Path;
 use std::sync::OnceLock;
 
 use anyhow::Result;
@@ -13,7 +13,7 @@ use crate::ignore_patterns;
 // This adds a traversal without source-content reads or a retained inventory; it
 // does not make the two passes an atomic snapshot of a changing filesystem.
 pub(super) fn ensure_complete_walk(
-    paths: &[PathBuf],
+    paths: &[&Path],
     excluded: &[&str],
     config: &Config,
 ) -> Result<()> {

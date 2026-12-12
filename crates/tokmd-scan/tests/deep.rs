@@ -592,20 +592,112 @@ fn scan_multiple_directories() -> Result<()> {
 }
 
 #[test]
-fn scan_overlapping_paths_finds_files() -> Result<()> {
+fn repeated_and_nested_scan_roots_count_each_report_once() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    write_file(&dir, "src/lib.rs", "// comment\n\nfn lib() {}\n");
+    write_file(
+        &dir,
+        "src/index.html",
+        "<html><script>const answer = 42;</script></html>\n",
+    );
+    let root = dir.path().to_path_buf();
+    let src = root.join("src");
+    let file = src.join("lib.rs");
+    let opts = default_opts();
+    let expected = scan(std::slice::from_ref(&root), &opts)?;
+    assert!(expected.values().any(|lang| !lang.children.is_empty()));
+    for paths in [
+        vec![src.clone(), src.clone()],
+        vec![root.clone(), src.clone()],
+        vec![src.clone(), root.clone()],
+        vec![root.clone(), file.clone(), file.clone()],
+        vec![src, file, root],
+    ] {
+        assert_eq!(scan(&paths, &opts)?, expected, "{paths:?}");
+    }
+    Ok(())
+}
+
+#[test]
+fn overlapping_scan_roots_still_exclude_outputs_and_configured_patterns() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    write_file(&dir, "src/input.rs", "fn input() {}\n");
+    write_file(&dir, "src/output.rs", "fn output() {}\n");
+    write_file(&dir, "src/skipped.rs", "fn skipped() {}\n");
+    let root = dir.path().to_path_buf();
+    let src = root.join("src");
+    let output = src.join("output.rs");
+    let mut opts = default_opts();
+    opts.excluded.push("skipped.rs".into());
+    let paths = [root, src.clone(), output.clone(), src.clone()];
+    let langs = tokmd_scan::scan_excluding_outputs(&paths, &opts, &[&output])?;
+    let rust = &langs[&tokei::LanguageType::Rust];
+    assert_eq!(rust.code, 1);
+    assert_eq!(rust.reports.len(), 1);
+    assert_eq!(rust.reports[0].name, src.join("input.rs"));
+    Ok(())
+}
+
+#[test]
+fn repeated_scan_roots_preserve_last_alias_and_deepest_spelling() -> Result<()> {
     let dir = tempfile::tempdir()?;
     write_file(&dir, "src/lib.rs", "fn lib() {}\n");
-
-    // Scanning the same directory twice — tokei may or may not deduplicate
-    let paths = vec![dir.path().join("src"), dir.path().join("src")];
-    let langs = scan(&paths, &default_opts())?;
-    let rust = langs
-        .get(&tokei::LanguageType::Rust)
-        .expect("Rust not found");
-    assert!(
-        !rust.reports.is_empty(),
-        "overlapping paths should still find files"
+    let root = dir.path().to_path_buf();
+    let src = root.join("src");
+    let alias = src.join("..").join("src");
+    let langs = scan(&[src, alias.clone(), root], &default_opts())?;
+    let rust = &langs[&tokei::LanguageType::Rust];
+    assert_eq!(rust.code, 1);
+    assert_eq!(rust.reports.len(), 1);
+    assert_eq!(
+        rust.reports[0].name.as_os_str(),
+        alias.join("lib.rs").as_os_str()
     );
+    Ok(())
+}
+
+#[test]
+fn nested_scan_roots_keep_explicit_hidden_inputs_and_distinct_names() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    write_file(&dir, "src/lib.rs", "fn lib() {}\n");
+    write_file(&dir, ".hidden/lib.rs", "fn lib() {}\n");
+    let root = dir.path().to_path_buf();
+    let src = root.join("src");
+    let hidden = root.join(".hidden");
+    let opts = default_opts();
+    let baseline = scan(std::slice::from_ref(&root), &opts)?;
+    assert_eq!(baseline[&tokei::LanguageType::Rust].code, 1);
+    let langs = scan(&[root, hidden.clone(), src.clone()], &opts)?;
+    let rust = &langs[&tokei::LanguageType::Rust];
+    let mut names: Vec<_> = rust.reports.iter().map(|r| r.name.clone()).collect();
+    names.sort();
+    assert_eq!(names, [hidden.join("lib.rs"), src.join("lib.rs")]);
+    assert_eq!(rust.code, 2);
+    Ok(())
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn nested_scan_roots_use_native_paths_even_for_hard_links() -> Result<()> {
+    use std::ffi::OsStr;
+    use std::os::unix::ffi::OsStrExt;
+
+    let dir = tempfile::tempdir()?;
+    let root = dir.path().to_path_buf();
+    let src = root.join("src");
+    fs::create_dir(&src)?;
+    let a = src.join(OsStr::from_bytes(b"a\xFE.rs"));
+    let b = src.join(OsStr::from_bytes(b"a\xFF.rs"));
+    fs::write(&a, "fn lib() {}\n")?;
+    fs::hard_link(&a, &b)?;
+    assert_eq!(a.to_string_lossy(), b.to_string_lossy());
+    let langs = scan(&[src, root], &default_opts())?;
+    let rust = &langs[&tokei::LanguageType::Rust];
+    assert_eq!(rust.code, 2);
+    assert_eq!(rust.reports.len(), 2);
+    for path in [a, b] {
+        assert!(rust.reports.iter().any(|report| report.name == path));
+    }
     Ok(())
 }
 

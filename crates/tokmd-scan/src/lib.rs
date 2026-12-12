@@ -25,7 +25,9 @@ pub use crate::in_memory::{
 };
 #[cfg(feature = "archive-zip")]
 pub use crate::in_memory::{inputs_from_zip_bytes, scan_snapshot_from_zip};
-use crate::roots::{rebase_report_paths, validated_scan_roots};
+use crate::roots::{
+    canonical_scan_paths, coalesce_overlapping_reports, rebase_report_paths, validated_scan_roots,
+};
 // Re-export the archive admission types so `scan_snapshot_from_zip` callers can
 // build limits and match errors without a separate `tokmd-io-port` import.
 #[cfg(feature = "archive-zip")]
@@ -36,7 +38,7 @@ use tokmd_types::ConfigMode;
 /// Scans a set of paths and computes line counts for each language found.
 ///
 /// Supply at least one root. An empty directory is valid and yields an
-/// empty inventory.
+/// empty inventory. Repeated or nested roots count each native path once.
 ///
 /// # Examples
 ///
@@ -85,15 +87,13 @@ pub fn scan_excluding_outputs(
     let cfg = config_from_scan_options(args);
     ignores.extend(ignored_patterns(args, &roots));
     let ignore_refs: Vec<_> = ignores.iter().map(String::as_str).collect();
-    let scan_paths: Vec<PathBuf> = roots
-        .iter()
-        .map(|root| root.canonical().to_path_buf())
-        .collect();
+    let scan_paths = canonical_scan_paths(&roots);
 
     ensure_complete_walk(&scan_paths, &ignore_refs, &cfg)?;
     let mut languages = Languages::new();
     languages.get_statistics(&scan_paths, &ignore_refs, &cfg);
     ensure_complete_scan(&languages)?;
+    coalesce_overlapping_reports(&mut languages, &scan_paths)?;
     rebase_report_paths(&mut languages, &roots);
 
     Ok(languages)

@@ -1,6 +1,7 @@
 //! Validated scan root handling and caller-facing report path rebasing.
 
 use anyhow::Result;
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use tokei::Languages;
 
@@ -13,6 +14,64 @@ pub(crate) fn validated_scan_roots(paths: &[PathBuf]) -> Result<Vec<ValidatedRoo
         .map(ValidatedRoot::new)
         .collect::<std::result::Result<_, _>>()
         .map_err(Into::into)
+}
+
+/// Walk duplicate aliases once. Keep the original root list intact for
+/// exclusions and for rebasing to the last of equally specific caller paths.
+pub(super) fn canonical_scan_paths(roots: &[ValidatedRoot]) -> Vec<&Path> {
+    let mut paths: Vec<_> = roots.iter().map(ValidatedRoot::canonical).collect();
+    paths.sort_unstable();
+    paths.dedup();
+    paths
+}
+
+/// An explicit descendant can select files hidden or ignored from its parent.
+/// Keep both walks, then reconcile their reports before any display conversion.
+pub(super) fn coalesce_overlapping_reports(
+    languages: &mut Languages,
+    paths: &[&Path],
+) -> Result<()> {
+    // Canonical paths are sorted by component, so any ancestor precedes
+    // its first descendant. Single and disjoint roots need no report work.
+    if !paths.array_windows().any(|[a, b]| b.starts_with(a)) {
+        return Ok(());
+    }
+    // Compare native names and complete statistics, including embedded code.
+    // Borrow the reports so the index never copies file names or contents.
+    let mut seen = HashMap::new();
+    let mut affected = Vec::new();
+    for (&kind, language) in languages.iter() {
+        let mut keep = Vec::with_capacity(language.reports.len());
+        for report in &language.reports {
+            let observed = (kind, &report.stats);
+            let prior = seen.insert(report.name.as_os_str(), observed);
+            anyhow::ensure!(
+                prior.is_none_or(|previous| previous == observed),
+                "Incomplete scan: a file returned different reports under overlapping roots. Retry with stable inputs"
+            );
+            keep.push(prior.is_none());
+        }
+        if keep.contains(&false) {
+            affected.push((kind, keep));
+        }
+    }
+    drop(seen);
+
+    // Tokei indexes embedded languages in add_report and aggregates in total.
+    // Rebuild only the affected languages, preserving report order and flags.
+    for (kind, keep) in affected {
+        if let Some(language) = languages.get_mut(&kind) {
+            let reports = std::mem::take(&mut language.reports);
+            language.children.clear();
+            for (report, retain) in reports.into_iter().zip(keep) {
+                if retain {
+                    language.add_report(report);
+                }
+            }
+            language.total();
+        }
+    }
+    Ok(())
 }
 
 pub(crate) fn rebase_report_paths(languages: &mut Languages, roots: &[ValidatedRoot]) {
@@ -62,6 +121,24 @@ fn rebase_report_path(path: &Path, roots: &[ValidatedRoot]) -> PathBuf {
 mod tests {
     use super::*;
     use std::fs;
+    use tokei::{LanguageType, Report};
+
+    #[test]
+    fn overlapping_roots_reject_inconsistent_reports() {
+        let paths = [Path::new("repo"), Path::new("repo/src")];
+        let file = paths[1].join("source");
+        for (kind, code) in [(LanguageType::Rust, 2), (LanguageType::Python, 1)] {
+            let mut languages = Languages::new();
+            for (kind, code) in [(LanguageType::Rust, 1), (kind, code)] {
+                let mut report = Report::new(file.clone());
+                report.stats.code = code;
+                languages.entry(kind).or_default().add_report(report);
+            }
+            let error = coalesce_overlapping_reports(&mut languages, &paths)
+                .expect_err("conflicting observations must not become a complete inventory");
+            assert!(error.to_string().contains("Incomplete scan"));
+        }
+    }
 
     #[test]
     fn canonical_rebase_retains_parent_and_embedded_path_storage() -> Result<()> {
