@@ -562,10 +562,15 @@ fn nonexistent_path_error_includes_path() -> Result<()> {
 }
 
 #[test]
-#[should_panic]
-fn empty_paths_slice_panics_in_tokei() {
-    // tokei panics on empty paths — this is a known upstream behavior
-    let _ = scan(&[], &default_opts());
+fn excluding_every_supplied_root_yields_an_empty_inventory() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    write_file(&dir, "output.rs", "fn generated() {}\n");
+    let output = dir.path().join("output.rs");
+    let opts = default_opts();
+    let roots = std::slice::from_ref(&output);
+    assert!(!scan(roots, &opts)?.is_empty());
+    assert!(tokmd_scan::scan_excluding_outputs(roots, &opts, &[&output])?.is_empty());
+    Ok(())
 }
 
 // ===========================================================================

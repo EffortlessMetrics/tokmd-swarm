@@ -7,6 +7,7 @@ use tokei::Languages;
 use crate::path::ValidatedRoot;
 
 pub(crate) fn validated_scan_roots(paths: &[PathBuf]) -> Result<Vec<ValidatedRoot>> {
+    anyhow::ensure!(!paths.is_empty(), "At least one scan root is required");
     paths
         .iter()
         .map(ValidatedRoot::new)

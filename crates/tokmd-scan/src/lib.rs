@@ -35,6 +35,9 @@ use tokmd_types::ConfigMode;
 
 /// Scans a set of paths and computes line counts for each language found.
 ///
+/// Supply at least one root. An empty directory is valid and yields an
+/// empty inventory.
+///
 /// # Examples
 ///
 /// ```
@@ -74,12 +77,12 @@ pub fn scan_excluding_outputs(
     args: &ScanOptions,
     outputs: &[&std::path::Path],
 ) -> Result<Languages> {
-    let cfg = config_from_scan_options(args);
     let mut roots = validated_scan_roots(paths)?;
     let mut ignores = exclude::exact_output_patterns(&mut roots, outputs)?;
-    if roots.is_empty() && !paths.is_empty() {
+    if roots.is_empty() {
         return Ok(Languages::new());
     }
+    let cfg = config_from_scan_options(args);
     ignores.extend(ignored_patterns(args, &roots));
     let ignore_refs: Vec<_> = ignores.iter().map(String::as_str).collect();
     let scan_paths: Vec<PathBuf> = roots
