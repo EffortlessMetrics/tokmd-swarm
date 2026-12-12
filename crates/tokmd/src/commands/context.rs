@@ -11,6 +11,14 @@ use crate::context_pack;
 use crate::progress::Progress;
 
 pub(crate) fn handle(args: cli::CliContextArgs, global: &cli::GlobalArgs) -> Result<()> {
+    handle_with_selection(args, global, |_| Ok(()))
+}
+
+fn handle_with_selection(
+    args: cli::CliContextArgs,
+    global: &cli::GlobalArgs,
+    after_selection: impl FnOnce(&[tokmd_types::ContextFileRow]) -> Result<()>,
+) -> Result<()> {
     let progress = Progress::new(!global.no_progress);
 
     let paths = args
@@ -80,13 +88,17 @@ pub(crate) fn handle(args: cli::CliContextArgs, global: &cli::GlobalArgs) -> Res
         ) {
             Some(scores) => {
                 if scores.hotspots.is_empty() && args.git {
-                    eprintln!("Warning: no git history found for scanned files");
+                    crate::diagnostic(format_args!(
+                        "Warning: no git history found for scanned files"
+                    ));
                 }
                 Some(scores)
             }
             None => {
                 if args.git {
-                    eprintln!("Warning: git data unavailable, falling back to code lines");
+                    crate::diagnostic(format_args!(
+                        "Warning: git data unavailable, falling back to code lines"
+                    ));
                 }
                 None
             }
@@ -104,6 +116,7 @@ pub(crate) fn handle(args: cli::CliContextArgs, global: &cli::GlobalArgs) -> Res
         args.rank_by,
         git_scores.as_ref(),
         &context_pack::SelectOptions {
+            input_paths: &paths,
             no_smart_exclude: args.no_smart_exclude,
             max_file_pct: args.max_file_pct,
             max_file_tokens: args.max_file_tokens,
@@ -124,6 +137,7 @@ pub(crate) fn handle(args: cli::CliContextArgs, global: &cli::GlobalArgs) -> Res
     }
 
     let selected = &select_result.selected;
+    after_selection(&select_result.selected)?;
 
     let used_tokens: usize = selected
         .iter()
@@ -136,6 +150,14 @@ pub(crate) fn handle(args: cli::CliContextArgs, global: &cli::GlobalArgs) -> Res
     };
 
     progress.finish_and_clear();
+
+    // Keep the opt-in machine progress stream parseable as JSON lines.
+    if std::env::var_os("TOKMD_PROGRESS_EVENTS").is_none()
+        && let Some(warning) = &select_result.budget_warning
+    {
+        // Optional guidance must not turn a successful payload into a failure.
+        crate::diagnostic(format_args!("{warning}"));
+    }
 
     // Determine output destination for logging
     let output_destination = context_pack::determine_output_destination(&args);
@@ -171,10 +193,10 @@ pub(crate) fn handle(args: cli::CliContextArgs, global: &cli::GlobalArgs) -> Res
     // Check size threshold and emit warning if exceeded (after writing)
     let max_bytes = args.max_output_bytes;
     if max_bytes > 0 && total_bytes as u64 > max_bytes {
-        eprintln!(
+        crate::diagnostic(format_args!(
             "Warning: output size ({} bytes) exceeds threshold ({} bytes). Consider using --bundle-dir for large outputs.",
             total_bytes, max_bytes
-        );
+        ));
     }
 
     // Handle log append
@@ -214,5 +236,21 @@ fn add_excluded_path(
             path: pattern,
             reason: reason.to_string(),
         });
+    }
+}
+
+#[cfg(test)]
+mod required_read_tests {
+    use super::*;
+
+    #[test]
+    fn context_pack_command_required_reads_and_completion() -> Result<()> {
+        crate::context_pack::required_reads::command_matrix("context", |cli, mutate| {
+            let args = match cli.command {
+                Some(crate::cli::Commands::Context(args)) => args,
+                _ => anyhow::bail!("wrong fixture command"),
+            };
+            handle_with_selection(args, &cli.global, mutate)
+        })
     }
 }

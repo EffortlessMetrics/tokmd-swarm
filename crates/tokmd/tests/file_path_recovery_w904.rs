@@ -644,7 +644,7 @@ fn missing_context_root_can_be_created_and_bundled(selected_root: &str) -> anyho
     );
     let stdout = std::str::from_utf8(&retry.stdout)?;
     let expected = format!(
-        "// === {selected_root}/input.rs ===\npub fn line_01() {{}}\npub fn line_02() {{}}\npub fn line_03() {{}}\n// ... [16 lines omitted] ...\npub fn line_20() {{}}\n\n"
+        "// === {selected_root}/input.rs ===\npub fn line_01() {{}}\npub fn line_02() {{}}\npub fn line_03() {{}}\n// ... [320 bytes omitted] ...\npub fn line_20() {{}}\n\n"
     );
     anyhow::ensure!(
         stdout == expected,
@@ -1004,8 +1004,16 @@ fn baseline_directory_can_be_replaced_and_retried(configured: bool) -> anyhow::R
             failure.stdout.is_empty(),
             "baseline directory failure emitted stdout"
         );
+        let expected = if configured {
+            baseline.as_path()
+        } else {
+            Path::new(selected_path)
+        };
         anyhow::ensure!(
-            stderr.contains(&format!("Failed to read baseline from {selected_path}")),
+            stderr.contains(&format!(
+                "Failed to read baseline from {}",
+                expected.display()
+            )),
             "missing selected baseline read context: {stderr}"
         );
         anyhow::ensure!(

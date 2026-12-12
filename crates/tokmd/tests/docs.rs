@@ -61,6 +61,122 @@ fn run_git(cwd: &Path, args: &[&str]) {
 }
 
 #[test]
+fn start_here_saved_analysis_gate() -> Result<(), Box<dyn std::error::Error>> {
+    let docs = include_str!("../../../docs/start-here.md");
+    let section = docs
+        .split_once("Use policy gates only")
+        .ok_or("missing saved-policy section")?
+        .1
+        .split_once("For this repository's contributor workflow")
+        .ok_or("missing contributor-workflow boundary")?
+        .0;
+    let policy = section
+        .split_once("```toml\n")
+        .ok_or("missing standalone TOML policy")?
+        .1
+        .split_once("```")
+        .ok_or("unterminated TOML policy")?
+        .0;
+    let workflow = section
+        .split_once("```bash\n")
+        .ok_or("missing saved-analysis commands")?
+        .1
+        .split_once("```")
+        .ok_or("unterminated saved-analysis commands")?
+        .0;
+    let tmp = tempfile::tempdir()?;
+    let repo = tmp.path().join("repo");
+    fs::create_dir(&repo)?;
+    fs::write(repo.join("main.rs"), "fn main() {}\n")?;
+    let selected_config = tmp.path().join("selected.toml");
+    fs::write(&selected_config, "")?;
+    let command = || {
+        let mut cmd = tokmd_in(&repo);
+        cmd.env("TOKMD_CONFIG", &selected_config)
+            .env_remove("TOKMD_PROFILE")
+            .env_remove("TOKMD_PROGRESS_EVENTS")
+            .args(["--config", "none", "--no-ignore-parent", "--no-progress"]);
+        cmd
+    };
+    let policy_path = repo.join("tokmd-gate.toml");
+    fs::write(&policy_path, policy)?;
+
+    // Extract doc-specific argv; the command closure only isolates ambient
+    // scan/TOML configuration, parent ignores, and progress output.
+    let commands: Vec<Vec<&str>> = workflow
+        .lines()
+        .filter(|line| !line.trim().is_empty())
+        .map(|line| {
+            line.strip_prefix("tokmd ")
+                .map(|args| args.split_whitespace().collect())
+                .ok_or("expected a tokmd command")
+        })
+        .collect::<Result<_, _>>()?;
+    assert_eq!(commands.len(), 2);
+    for args in &commands {
+        command().args(args).assert().success();
+    }
+    let gate_command = commands.get(1).ok_or("missing gate command")?;
+
+    // Literal fixture oracle: one Rust line and six TOML policy lines yield
+    // 70 inventory-estimated tokens, well below the documented 500000 cap.
+    let output = command()
+        .args(gate_command)
+        .args(["--format", "json"])
+        .output()?;
+    assert!(output.status.success());
+    let result: serde_json::Value = serde_json::from_slice(&output.stdout)?;
+    assert_eq!(result["passed"], true);
+    assert_eq!(result["total_errors"], 0);
+    assert_eq!(
+        result["policy"]["rule_results"]
+            .as_array()
+            .ok_or("missing policy rule results")?
+            .len(),
+        1
+    );
+    assert_eq!(result["policy"]["rule_results"][0]["actual"], 70);
+
+    // A passing process must still enforce the policy: lower the literal cap.
+    assert!(policy.contains("value = 500000"));
+    fs::write(&policy_path, policy.replace("value = 500000", "value = 0"))?;
+    let failed = command()
+        .args(gate_command)
+        .args(["--format", "json"])
+        .assert()
+        .code(1);
+    let result: serde_json::Value = serde_json::from_slice(&failed.get_output().stdout)?;
+    assert_eq!(result["passed"], false);
+    assert_eq!(result["total_errors"], 1);
+    assert_eq!(result["policy"]["rule_results"][0]["actual"], 70);
+
+    // The run manifest is a real JSON artifact, but has no derived metrics.
+    fs::write(&policy_path, policy)?;
+    command()
+        .args([
+            "gate",
+            ".runs/current/receipt.json",
+            "--policy",
+            "tokmd-gate.toml",
+        ])
+        .assert()
+        .code(1)
+        .stdout(predicate::str::contains(
+            "Pointer '/derived/totals/tokens' not found in receipt",
+        ));
+
+    // A missing saved analysis must not turn this workflow into a passing gate.
+    fs::remove_file(repo.join(".runs/current/analysis.json"))?;
+    command()
+        .args(gate_command)
+        .assert()
+        .code(1)
+        .stdout(predicate::str::is_empty())
+        .stderr(predicate::str::contains(".runs/current/analysis.json"));
+    Ok(())
+}
+
+#[test]
 fn recipe_badge_generation() {
     let tmp = tempfile::tempdir().unwrap();
 
@@ -346,6 +462,119 @@ fn recipe_run_and_diff() {
         .arg(&current_dir)
         .assert()
         .success();
+}
+
+#[test]
+fn recipe_release_comparison_uses_current_saved_run() -> Result<(), Box<dyn std::error::Error>> {
+    let docs = include_str!("../../../docs/recipes.md");
+    let workflow = docs
+        .split_once("**Release comparison**:")
+        .ok_or("missing release comparison recipe")?
+        .1
+        .split_once("```bash\n")
+        .ok_or("missing release comparison commands")?
+        .1
+        .split_once("# After release:")
+        .ok_or("missing post-release boundary")?
+        .0;
+    let commands: Vec<Vec<&str>> = workflow
+        .lines()
+        .map(str::trim)
+        .filter(|line| !line.is_empty() && !line.starts_with('#'))
+        .map(|line| {
+            line.strip_prefix("tokmd ")
+                .map(|args| args.split_whitespace().collect())
+                .ok_or("expected a tokmd command")
+        })
+        .collect::<Result<_, _>>()?;
+    let diff_args = commands
+        .iter()
+        .find(|args| args.first() == Some(&"diff"))
+        .ok_or("missing release diff command")?;
+
+    let tmp = tempfile::tempdir()?;
+    let repo = tmp.path().join("repo");
+    fs::create_dir_all(repo.join("src"))?;
+    let source = repo.join("src/main.rs");
+    fs::write(&source, "fn main() {}\n")?;
+    let selected_config = tmp.path().join("selected.toml");
+    fs::write(&selected_config, "")?;
+    let command = || {
+        let mut cmd = tokmd_in(&repo);
+        cmd.env("TOKMD_CONFIG", &selected_config)
+            .env_remove("TOKMD_PROFILE")
+            .env_remove("TOKMD_PROGRESS_EVENTS")
+            .env("NO_COLOR", "1")
+            .args(["--config", "none", "--no-ignore-parent", "--no-progress"]);
+        cmd
+    };
+    command()
+        .args([
+            "run",
+            "--analysis",
+            "receipt",
+            "--output-dir",
+            ".tokmd/baselines/v1.0.0",
+        ])
+        .assert()
+        .success();
+    let baseline_dir = repo.join(".tokmd/baselines/v1.0.0");
+    let mut baseline_files = Vec::new();
+    for entry in fs::read_dir(&baseline_dir)? {
+        let path = entry?.path();
+        baseline_files.push((path.clone(), fs::read(path)?));
+    }
+    assert!(!baseline_files.is_empty());
+    fs::write(
+        &source,
+        "fn main() {\n    let value = 1;\n    println!(\"{value}\");\n}\n",
+    )?;
+    assert!(!repo.join("lang.json").exists());
+
+    // A missing current run must fail before producing a Markdown report.
+    // The exact documented diff argv is retried after its capture step below.
+    command()
+        .args(diff_args)
+        .assert()
+        .code(1)
+        .stdout(predicate::str::is_empty())
+        .stderr(predicate::str::contains("Failed to load diff source"));
+
+    let mut comparison = None;
+    for args in &commands {
+        let output = command().args(args).output()?;
+        assert!(
+            output.status.success(),
+            "documented command {args:?} failed: {}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        if args.first() == Some(&"diff") {
+            comparison = Some(output);
+        }
+    }
+    let comparison = comparison.ok_or("release recipe did not execute diff")?;
+    let markdown = String::from_utf8(comparison.stdout)?;
+    // Literal source oracle: the baseline has one Rust LOC, the checkout four.
+    assert!(markdown.contains("|LOC|1|4|+3|"), "{markdown}");
+    assert!(markdown.contains("|Rust|1|4|+3|"), "{markdown}");
+    assert!(comparison.stderr.is_empty());
+
+    assert_eq!(
+        fs::read_dir(&baseline_dir)?
+            .collect::<Result<Vec<_>, _>>()?
+            .len(),
+        baseline_files.len()
+    );
+    for (path, bytes) in baseline_files {
+        assert_eq!(
+            fs::read(&path)?,
+            bytes,
+            "baseline changed: {}",
+            path.display()
+        );
+    }
+    assert!(!repo.join("lang.json").exists());
+    Ok(())
 }
 
 #[test]
