@@ -71,6 +71,14 @@ the input, logs, affected-plan output, and decision receipt with `always()`. A
 missing input or receipt is itself a failed workflow outcome; it is never
 treated as a successful release preflight.
 
+The optional boolean `bypass_cache` defaults to false on dispatch and in
+reusable calls. Set it to true to exercise the full proof without the Rust
+build cache. Verify the cache step is skipped and the uploaded `cache.txt`
+records both `rust_cache=skipped` and `bypass_requested=true`. A cache service
+failure records its actual outcome with `bypass_requested=false`. Cache
+availability never supplies a command result. The same locked workspace tests,
+Clippy, dependency checks and terminal receipt are required in either case.
+
 ## Proof Requirements
 
 - fixture tests cover complete pass, missing required command, failed versus

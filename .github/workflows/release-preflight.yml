@@ -23,6 +23,10 @@ on:
         options:
           - rc
           - stable
+      bypass_cache:
+        description: Run all proof commands without restoring or saving the Rust build cache
+        type: boolean
+        default: false
   workflow_call:
     inputs:
       source_sha:
@@ -41,6 +45,10 @@ on:
         description: Release boundary being proven
         required: true
         type: string
+      bypass_cache:
+        description: Run all proof commands without restoring or saving the Rust build cache
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -174,6 +182,7 @@ jobs:
 
       - name: Cache Rust build artifacts (best effort)
         id: rust_cache
+        if: ${{ !inputs.bypass_cache }}
         continue-on-error: true
         timeout-minutes: 5
         uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2
@@ -186,13 +195,18 @@ jobs:
         shell: bash
         env:
           CACHE_OUTCOME: ${{ steps.rust_cache.outcome }}
+          BYPASS_REQUESTED: ${{ inputs.bypass_cache }}
         run: |
+          set -euo pipefail
           mkdir -p "${PREFLIGHT_ROOT}"
-          cache_outcome="${CACHE_OUTCOME}"
-          printf 'rust_cache=%s\n' "${cache_outcome}" > "${PREFLIGHT_ROOT}/cache.txt"
-          if [[ "${cache_outcome}" != "success" ]]; then
-            echo "Cache unavailable (${cache_outcome}); continuing without restored Rust artifacts." >> "${PREFLIGHT_ROOT}/cache.txt"
+          printf 'rust_cache=%s\nbypass_requested=%s\n' "${CACHE_OUTCOME}" "${BYPASS_REQUESTED}" > "${PREFLIGHT_ROOT}/cache.txt"
+          if [[ "${BYPASS_REQUESTED}" == true ]]; then
+            test "${CACHE_OUTCOME}" = skipped
+            echo "Rust cache bypass requested." >> "${PREFLIGHT_ROOT}/cache.txt"
+          elif [[ "${CACHE_OUTCOME}" != success ]]; then
+            echo "Rust cache unavailable (${CACHE_OUTCOME})." >> "${PREFLIGHT_ROOT}/cache.txt"
           fi
+          cat "${PREFLIGHT_ROOT}/cache.txt" >> "${GITHUB_STEP_SUMMARY}"
 
       - name: Run required commands and record terminal observations
         if: always()
@@ -259,16 +273,16 @@ jobs:
           run_command fmt_check 300 'cargo fmt-check'
           run_command gate_check 900 'cargo gate-check'
           run_command version_consistency 300 \
-            'cargo xtask version-consistency && test "$(cargo metadata --no-deps --format-version 1 | jq -r ".packages[] | select(.name == \"tokmd\") | .version" | head -n 1)" = "${EXPECTED_VERSION}"'
+            'cargo xtask version-consistency && actual_version="$(cargo metadata --locked --no-deps --format-version 1 | jq -er ".packages[] | select(.name == \"tokmd\") | .version")" && test "$actual_version" = "${EXPECTED_VERSION}"'
           run_command publish_surface 900 \
             'cargo xtask publish-surface --json --verify-publish | tee "${PREFLIGHT_ROOT}/publish-surface.json"'
           run_command doc_artifacts 300 'cargo xtask doc-artifacts --check --json "${PREFLIGHT_ROOT}/doc-artifacts.json"'
           run_command docs_check 600 'cargo xtask docs --check'
           run_command proof_policy 300 'cargo xtask proof-policy --check'
           run_command no_panic 300 'cargo xtask check-no-panic-family --strict'
-          run_command workspace_tests 2100 'cargo test --workspace --all-features'
-          run_command clippy 2100 'cargo clippy --workspace --all-targets --all-features -- -D warnings'
-          run_command cargo_deny 600 'cargo deny --all-features check'
+          run_command workspace_tests 2100 'cargo test --locked --workspace --all-features'
+          run_command clippy 2100 'cargo clippy --locked --workspace --all-targets --all-features -- -D warnings'
+          run_command cargo_deny 600 'cargo deny --locked --all-features check'
           run_command publish_dry_run 2100 'cargo xtask publish --dry-run'
           run_command browser_wasm_archive 900 'npm --prefix web/runner run build:wasm:archive-zip'
           run_command browser_tests 600 'npm --prefix web/runner test'
