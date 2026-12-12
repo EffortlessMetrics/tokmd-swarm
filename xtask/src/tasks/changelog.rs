@@ -730,10 +730,16 @@ fn run_git<const N: usize>(root: &Path, args: [&str; N]) -> Result<Output> {
             "GIT_CONFIG_PARAMETERS",
             "GIT_OBJECT_DIRECTORY",
             "GIT_ALTERNATE_OBJECT_DIRECTORIES",
+            "GIT_TEMPLATE_DIR",
         ] {
             command.env_remove(name);
         }
-        command.args(["-c", "commit.gpgsign=false", "-c", "tag.gpgsign=false"]);
+        // Developer-wide ignore patterns must not remove fixture files.
+        command
+            .env("GIT_CONFIG_NOSYSTEM", "1")
+            .env("GIT_CONFIG_GLOBAL", root.join(".git/empty-global"))
+            .env("XDG_CONFIG_HOME", root.join(".git/xdg"))
+            .args(["-c", "commit.gpgsign=false", "-c", "tag.gpgsign=false"]);
     }
     command
         .args(args)
