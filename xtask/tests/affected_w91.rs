@@ -940,3 +940,26 @@ fn agent_guidance_scope_reduces_and_deduplicates_commands() -> Result<()> {
     ensure!(array_len(&workflow, "unknown_files")? == 0);
     Ok(())
 }
+
+#[test]
+fn affected_rust_qualification_preserves_both_ast_and_no_panic_checks() -> Result<()> {
+    let path = "xtask/src/tasks/ast_shadow_compare/rust_qualification.rs";
+    require_proof_once(
+        &[path],
+        "analysis_ast_shadow",
+        "cargo test -p xtask ast_shadow --verbose",
+    )?;
+    require_proof_once(
+        &[path],
+        "no_panic_policy",
+        "cargo xtask check-no-panic-family --strict",
+    )?;
+
+    let docs = affected_fixture(
+        &["docs/specs/ast-shadow.md"],
+        &workspace_root()?.join("ci/proof.toml"),
+    )?;
+    scope(&docs, "analysis_ast_shadow")?;
+    ensure!(scope(&docs, "no_panic_policy").is_err());
+    Ok(())
+}
