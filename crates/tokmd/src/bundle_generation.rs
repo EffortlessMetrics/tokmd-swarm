@@ -6,7 +6,10 @@ use std::path::{Path, PathBuf};
 use anyhow::{Context, Result, ensure};
 use tokmd_types::ArtifactEntry;
 
+mod payload;
 mod switch;
+
+pub(crate) use payload::{PayloadWriter, hash_file};
 #[cfg(test)]
 mod tests;
 
@@ -110,15 +113,12 @@ impl Generation {
             let path = self.stage.join(name);
             if name != MANIFEST {
                 let expected = entry.hash.as_ref().context("Missing artifact hash")?;
-                let mut hasher = blake3::Hasher::new();
-                let len = io::copy(&mut File::open(&path)?, &mut hasher)?;
+                let (len, digest) = hash_file(&path)
+                    .with_context(|| format!("Failed to verify {}", path.display()))?;
                 ensure!(
-                    len == entry.bytes
-                        && expected.algo == "blake3"
-                        && expected.hash == hasher.finalize().to_hex().as_str(),
+                    len == entry.bytes && expected.algo == "blake3" && expected.hash == digest,
                     "Staged artifact mismatch: {name}"
                 );
-                boundary("verify hash", &path)?;
             }
         }
         ensure!(names.contains(&MANIFEST), "Missing manifest");
@@ -126,14 +126,6 @@ impl Generation {
         names.push(MANIFEST);
         Ok(names)
     }
-}
-
-/// Stream a digest for both bundle writers without loading the payload in memory.
-pub(crate) fn hash_file(path: &Path) -> Result<String> {
-    let file = File::open(path).with_context(|| format!("Failed to open {}", path.display()))?;
-    let hash = blake3::Hasher::new().update_reader(file)?.finalize();
-    boundary("hash", path)?;
-    Ok(hash.to_hex().to_string())
 }
 
 impl Drop for Generation {

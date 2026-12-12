@@ -1,6 +1,6 @@
 //! Handoff bundle output writers.
 
-use crate::bundle_generation::{StagedWriter, boundary, hash_file, write_file};
+use crate::bundle_generation::{PayloadWriter, boundary, write_file};
 #[cfg(test)]
 use std::fs;
 use std::io::Write;
@@ -55,8 +55,7 @@ pub(super) fn write_payloads(
     input_paths: &[PathBuf],
 ) -> Result<HandoffPayloads> {
     let map_path = out_dir.join("map.jsonl");
-    let map_bytes = write_map_jsonl(&map_path, export)?;
-    let map_hash = hash_file(&map_path)?;
+    let (map_bytes, map_hash) = write_map_jsonl(&map_path, export)?;
 
     let intelligence_path = out_dir.join("intelligence.json");
     let intelligence_json = serde_json::to_string_pretty(intelligence)?;
@@ -67,8 +66,7 @@ pub(super) fn write_payloads(
     boundary("hash", &intelligence_path)?;
 
     let code_path = out_dir.join("code.txt");
-    let code_bytes = write_code_bundle(&code_path, selected, compress, input_paths)?;
-    let code_hash = hash_file(&code_path)?;
+    let (code_bytes, code_hash) = write_code_bundle(&code_path, selected, compress, input_paths)?;
 
     let artifacts = vec![
         ArtifactEntry {
@@ -812,20 +810,16 @@ fn policy_label(policy: InclusionPolicy) -> &'static str {
     }
 }
 
-fn write_map_jsonl(path: &Path, export: &ExportData) -> Result<u64> {
-    let file = StagedWriter::create(path)
+fn write_map_jsonl(path: &Path, export: &ExportData) -> Result<(u64, String)> {
+    let mut writer = PayloadWriter::create(path)
         .with_context(|| format!("Failed to create {}", path.display()))?;
-    let mut writer = std::io::BufWriter::new(file);
-    let mut bytes: u64 = 0;
 
     for row in export.rows.iter().filter(|r| r.kind == FileKind::Parent) {
         let json = serde_json::to_string(row)?;
         writeln!(writer, "{}", json)?;
-        bytes += json.len() as u64 + 1;
     }
 
-    writer.flush()?;
-    Ok(bytes)
+    Ok(writer.finish()?)
 }
 
 fn write_code_bundle(
@@ -833,13 +827,11 @@ fn write_code_bundle(
     selected: &[ContextFileRow],
     compress: bool,
     input_paths: &[PathBuf],
-) -> Result<u64> {
-    let file = StagedWriter::create(path)
+) -> Result<(u64, String)> {
+    let mut writer = PayloadWriter::create(path)
         .with_context(|| format!("Failed to create {}", path.display()))?;
-    let mut writer = crate::context_pack::CountingWriter::new(std::io::BufWriter::new(file));
     crate::context_pack::write_handoff_bundle_output(&mut writer, selected, compress, input_paths)?;
-    writer.flush()?;
-    Ok(writer.bytes())
+    Ok(writer.finish()?)
 }
 
 fn hash_bytes(bytes: &[u8]) -> String {
@@ -860,8 +852,9 @@ mod tests {
         if path.exists() {
             fs::remove_file(&path)?;
         }
-        let bytes = write_code_bundle(&path, selected, compress, &[])?;
+        let (bytes, digest) = write_code_bundle(&path, selected, compress, &[])?;
         let output = fs::read(&path)?;
+        assert_eq!(digest, hash_bytes(&output));
         anyhow::ensure!(
             bytes == output.len() as u64,
             "handoff byte count disagrees with payload"
@@ -886,8 +879,8 @@ mod tests {
     }
 
     #[test]
-    fn map_jsonl_writes_parent_rows_only() {
-        let temp = tempfile::tempdir().expect("tempdir");
+    fn map_jsonl_writes_parent_rows_only() -> Result<()> {
+        let temp = tempfile::tempdir()?;
         let path = temp.path().join("map.jsonl");
         let export = ExportData {
             rows: vec![
@@ -921,24 +914,27 @@ mod tests {
             children: ChildIncludeMode::ParentsOnly,
         };
 
-        let bytes = write_map_jsonl(&path, &export).expect("write map");
-        let contents = fs::read_to_string(path).expect("read map");
+        let (bytes, digest) = write_map_jsonl(&path, &export)?;
+        let contents = fs::read_to_string(path)?;
 
-        assert!(bytes > 0);
+        assert_eq!(bytes, contents.len() as u64);
+        assert_eq!(digest, hash_bytes(contents.as_bytes()));
         assert_eq!(contents.lines().count(), 1);
         assert!(contents.contains("src/lib.rs"));
         assert!(!contents.contains("Markdown"));
+        Ok(())
     }
 
     #[test]
-    fn hash_file_matches_hash_bytes() {
-        let temp = tempfile::tempdir().expect("tempdir");
+    fn hash_file_matches_hash_bytes() -> Result<()> {
+        let temp = tempfile::tempdir()?;
         let path = temp.path().join("artifact.txt");
-        fs::write(&path, b"receipt-grade").expect("write fixture");
+        fs::write(&path, b"receipt-grade")?;
 
-        let from_file = hash_file(&path).expect("hash file");
+        let (_, from_file) = crate::bundle_generation::hash_file(&path)?;
         let from_bytes = hash_bytes(b"receipt-grade");
 
         assert_eq!(from_file, from_bytes);
+        Ok(())
     }
 }

@@ -1,7 +1,6 @@
 //! Context bundle directory receipt and manifest writing.
 
-use crate::bundle_generation::{StagedWriter, boundary, hash_file, write_file};
-use std::io::Write;
+use crate::bundle_generation::{PayloadWriter, boundary, write_file};
 use std::path::Path;
 use std::time::{SystemTime, UNIX_EPOCH};
 
@@ -13,7 +12,7 @@ use tokmd_types::{
 
 use crate::cli;
 
-use super::{CountingWriter, SelectResult, write_bundle_output};
+use super::{SelectResult, write_bundle_output};
 
 /// Write bundle to a directory with manifest.
 ///
@@ -72,19 +71,17 @@ pub(crate) fn write_bundle_directory(
     };
     // Write bundle.txt (concatenated content) - stream directly to file.
     let bundle_path = stage.join("bundle.txt");
-    let bundle_file = StagedWriter::create(&bundle_path)
+    let mut writer = PayloadWriter::create(&bundle_path)
         .with_context(|| format!("Failed to create bundle file: {}", bundle_path.display()))?;
-    let mut counter = CountingWriter::new(bundle_file);
     write_bundle_output(
-        &mut counter,
+        &mut writer,
         selected,
         args.compress,
         args.paths.as_deref().unwrap_or_default(),
     )?;
-    counter.flush()?;
-    let bundle_bytes = counter.bytes() as usize;
-    drop(counter);
-    let bundle_hash = hash_file(&bundle_path)?;
+    let (bundle_bytes, bundle_hash) = writer.finish()?;
+    let bundle_bytes =
+        usize::try_from(bundle_bytes).context("Bundle size exceeds platform limit")?;
 
     // Publish the selection receipt only after required rendering succeeds.
     let receipt_audit =
