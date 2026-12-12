@@ -9,16 +9,25 @@ use tempfile::TempDir;
 
 fn source() -> Result<TempDir> {
     let dir = tempfile::tempdir()?;
-    fs::create_dir(dir.path().join("src"))?;
-    fs::write(dir.path().join("src/one.rs"), "fn one() {}\n")?;
+    fs::write(dir.path().join("empty-config"), "")?;
+    fs::create_dir_all(dir.path().join("source/src"))?;
+    fs::write(dir.path().join("source/src/one.rs"), "fn one() {}\n")?;
     Ok(dir)
 }
 
 fn scan(root: &Path, command: &str) -> Command {
     let mut cli = Command::new(env!("CARGO_BIN_EXE_tokmd"));
-    cli.current_dir(root)
-        .env_remove("TOKMD_CONFIG")
-        .env_remove("TOKMD_PROFILE")
+    for (name, _) in std::env::vars_os() {
+        let key = name.to_string_lossy();
+        if key.starts_with("TOKMD_") || key.starts_with("GIT_") {
+            cli.env_remove(name);
+        }
+    }
+    let config = root.join("empty-config");
+    cli.current_dir(root.join("source"))
+        .env("TOKMD_CONFIG", &config)
+        .env("GIT_CONFIG_NOSYSTEM", "1")
+        .env("GIT_CONFIG_GLOBAL", &config)
         .timeout(Duration::from_secs(30))
         .args(["--no-progress", "--config", "none", command])
         .args([".", "src", "src/one.rs", "src"]);
