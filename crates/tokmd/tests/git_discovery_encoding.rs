@@ -1,5 +1,5 @@
 //! Non-UTF-8 tracked assets must not produce a complete, lossy inventory.
-#![cfg(unix)]
+#![cfg(all(unix, feature = "analysis", feature = "walk"))]
 
 use std::ffi::OsString;
 use std::fs;
