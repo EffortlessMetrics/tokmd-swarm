@@ -928,6 +928,7 @@ paths = [
   "crates/tokmd-model/src/rows.rs",
   "crates/tokmd-model/src/sorting.rs",
   "crates/tokmd-model/tests/**",
+  "crates/tokmd-scan/src/exclude/**",
   "crates/tokmd-scan/src/ignore_patterns.rs",
   "crates/tokmd-scan/src/in_memory.rs",
   "crates/tokmd-scan/src/lib.rs",
@@ -939,6 +940,7 @@ packages = ["tokmd-model", "tokmd-scan"]
 proof = [
   "cargo test -p tokmd-model children --verbose",
   "cargo test -p tokmd-model normalize --verbose",
+  "cargo test --locked -p tokmd-scan --lib exclude:: --verbose",
   "cargo test --locked -p tokmd-model --test module_conservation --verbose",
   "cargo test --locked -p tokmd-model --test from_rows_api_w78 --verbose",
   "cargo test -p tokmd-scan ignore --verbose",
@@ -1205,6 +1207,7 @@ paths = [
   "crates/tokmd/src/commands/handoff.rs",
   "crates/tokmd/src/commands/handoff/**",
   "crates/tokmd/tests/context*.rs",
+  "crates/tokmd/tests/context_destinations/**",
   "crates/tokmd/tests/deep_context_handoff_w51.rs",
   "crates/tokmd/tests/handoff_*.rs",
   "docs/handoff.schema.json",
