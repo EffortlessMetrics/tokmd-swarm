@@ -1,5 +1,6 @@
 //! The source named by a diff must supply the measured language rows.
 
+use anyhow::{Context, Result};
 use assert_cmd::Command;
 use serde_json::{Value, json};
 use std::fs;
@@ -15,7 +16,7 @@ fn tokmd() -> Command {
 }
 
 fn receipt(code: u64) -> Vec<u8> {
-    serde_json::to_vec(&json!({
+    json!({
         "schema_version": 2, "generated_at_ms": 0,
         "tool": {"name": "tokmd", "version": "test"},
         "mode": "lang", "status": "complete", "warnings": [],
@@ -31,15 +32,16 @@ fn receipt(code: u64) -> Vec<u8> {
         "total": {"code": code, "lines": code, "files": 1, "bytes": code * 10,
                   "tokens": code * 2, "avg_lines": code},
         "with_files": false, "children": "collapse", "top": 0
-    }))
-    .unwrap()
+    })
+    .to_string()
+    .into_bytes()
 }
 
-fn assert_delta(from: &Path, to: &Path) {
-    assert_json_delta(from, to, 10, 15);
+fn assert_delta(from: &Path, to: &Path) -> Result<()> {
+    assert_json_delta(from, to, 10, 15)
 }
 
-fn assert_json_delta(from: &Path, to: &Path, old: u64, delta: u64) {
+fn assert_json_delta(from: &Path, to: &Path, old: u64, delta: u64) -> Result<()> {
     let output = tokmd()
         .args(["diff", "--format", "json", "--from"])
         .arg(from)
@@ -49,70 +51,73 @@ fn assert_json_delta(from: &Path, to: &Path, old: u64, delta: u64) {
         .success()
         .get_output()
         .clone();
-    let diff: Value = serde_json::from_slice(&output.stdout).unwrap();
+    let diff: Value = serde_json::from_slice(&output.stdout)?;
     assert_eq!(diff["from_source"], from.to_string_lossy().as_ref());
     assert_eq!(diff["to_source"], to.to_string_lossy().as_ref());
     assert_eq!(diff["totals"]["delta_code"], delta);
-    let rust = diff["diff_rows"]
-        .as_array()
-        .unwrap()
+    let rust = diff
+        .get("diff_rows")
+        .and_then(Value::as_array)
+        .context("diff_rows array")?
         .iter()
-        .find(|row| row["lang"] == "Rust")
-        .unwrap();
+        .find(|row| row.get("lang").and_then(Value::as_str) == Some("Rust"))
+        .context("Rust diff")?;
     assert_eq!(rust["old_code"], old);
     assert_eq!(rust["new_code"], 25);
     assert_eq!(rust["delta_code"], delta);
+    Ok(())
 }
 
 #[test]
-fn direct_receipt_json_without_sibling_uses_selected_file() {
-    let root = tempdir().unwrap();
+fn direct_receipt_json_without_sibling_uses_selected_file() -> Result<()> {
+    let root = tempdir()?;
     let from = root.path().join("receipt.json");
     let to = root.path().join("new.json");
-    fs::write(&from, receipt(10)).unwrap();
-    fs::write(&to, receipt(25)).unwrap();
-    assert_delta(&from, &to);
+    fs::write(&from, receipt(10))?;
+    fs::write(&to, receipt(25))?;
+    assert_delta(&from, &to)
 }
 
 #[test]
-fn direct_receipt_json_ignores_conflicting_or_malformed_sibling() {
-    let root = tempdir().unwrap();
+fn direct_receipt_json_ignores_conflicting_or_malformed_sibling() -> Result<()> {
+    let root = tempdir()?;
     let from = root.path().join("receipt.json");
     let to = root.path().join("new.json");
     let sibling = root.path().join("lang.json");
     let selected = receipt(10);
-    fs::write(&from, &selected).unwrap();
-    fs::write(&to, receipt(25)).unwrap();
+    fs::write(&from, &selected)?;
+    fs::write(&to, receipt(25))?;
     for unrelated in [receipt(900), b"not JSON".to_vec()] {
-        fs::write(&sibling, &unrelated).unwrap();
-        assert_delta(&from, &to);
-        assert_eq!(fs::read(&from).unwrap(), selected);
-        assert_eq!(fs::read(&sibling).unwrap(), unrelated);
+        fs::write(&sibling, &unrelated)?;
+        assert_delta(&from, &to)?;
+        assert_eq!(fs::read(&from)?, selected);
+        assert_eq!(fs::read(&sibling)?, unrelated);
     }
+    Ok(())
 }
 
 #[test]
-fn moved_direct_receipt_json_preserves_metrics_and_selected_identity() {
-    let root = tempdir().unwrap();
+fn moved_direct_receipt_json_preserves_metrics_and_selected_identity() -> Result<()> {
+    let root = tempdir()?;
     let from = root.path().join("lang.json");
     let to = root.path().join("new.json");
-    fs::write(&from, receipt(10)).unwrap();
-    fs::write(&to, receipt(25)).unwrap();
-    assert_delta(&from, &to);
+    fs::write(&from, receipt(10))?;
+    fs::write(&to, receipt(25))?;
+    assert_delta(&from, &to)?;
     let moved = root.path().join("moved");
-    fs::create_dir(&moved).unwrap();
+    fs::create_dir(&moved)?;
     let moved_from = moved.join("receipt.json");
-    fs::rename(from, &moved_from).unwrap();
-    assert_delta(&moved_from, &to);
+    fs::rename(from, &moved_from)?;
+    assert_delta(&moved_from, &to)
 }
 
 #[test]
-fn missing_selected_receipt_does_not_use_existing_sibling() {
-    let root = tempdir().unwrap();
+fn missing_selected_receipt_does_not_use_existing_sibling() -> Result<()> {
+    let root = tempdir()?;
     let from = root.path().join("receipt.json");
     let to = root.path().join("new.json");
-    fs::write(root.path().join("lang.json"), receipt(10)).unwrap();
-    fs::write(&to, receipt(25)).unwrap();
+    fs::write(root.path().join("lang.json"), receipt(10))?;
+    fs::write(&to, receipt(25))?;
     let output = tokmd()
         .args(["diff", "--format", "json", "--from"])
         .arg(&from)
@@ -127,26 +132,26 @@ fn missing_selected_receipt_does_not_use_existing_sibling() {
     assert!(error.contains("receipt.json"));
     assert!(error.contains("path does not exist"));
     // Identical argv recovers once the selected baseline actually exists.
-    fs::write(&from, receipt(10)).unwrap();
-    assert_delta(&from, &to);
+    fs::write(&from, receipt(10))?;
+    assert_delta(&from, &to)
 }
 
 #[test]
-fn moved_run_manifest_still_uses_sibling_and_missing_sibling_fails() {
-    let root = tempdir().unwrap();
+fn moved_run_manifest_still_uses_sibling_and_missing_sibling_fails() -> Result<()> {
+    let root = tempdir()?;
     let run = root.path().join("run");
-    fs::create_dir(&run).unwrap();
-    fs::write(run.join("lang.json"), receipt(10)).unwrap();
+    fs::create_dir(&run)?;
+    fs::write(run.join("lang.json"), receipt(10))?;
     let manifest = br#"{"schema_version":2,"generated_at_ms":0,"lang_file":"lang.json","module_file":"module.json","export_file":"export.jsonl"}"#;
-    fs::write(run.join("receipt.json"), manifest).unwrap();
+    fs::write(run.join("receipt.json"), manifest)?;
     let to = root.path().join("new.json");
-    fs::write(&to, receipt(25)).unwrap();
-    assert_delta(&run.join("receipt.json"), &to);
-    assert_delta(&run, &to);
+    fs::write(&to, receipt(25))?;
+    assert_delta(&run.join("receipt.json"), &to)?;
+    assert_delta(&run, &to)?;
     let moved = root.path().join("moved-run");
-    fs::rename(run, &moved).unwrap();
-    assert_delta(&moved.join("receipt.json"), &to);
-    fs::remove_file(moved.join("lang.json")).unwrap();
+    fs::rename(run, &moved)?;
+    assert_delta(&moved.join("receipt.json"), &to)?;
+    fs::remove_file(moved.join("lang.json"))?;
     let output = tokmd()
         .args(["diff", "--format", "json", "--from"])
         .arg(moved.join("receipt.json"))
@@ -158,9 +163,10 @@ fn moved_run_manifest_still_uses_sibling_and_missing_sibling_fails() {
         .clone();
     assert!(output.stdout.is_empty());
     assert!(String::from_utf8_lossy(&output.stderr).contains("lang.json"));
-    fs::write(moved.join("lang.json"), receipt(10)).unwrap();
-    assert_delta(&moved.join("receipt.json"), &to);
-    assert_eq!(fs::read(moved.join("receipt.json")).unwrap(), manifest);
+    fs::write(moved.join("lang.json"), receipt(10))?;
+    assert_delta(&moved.join("receipt.json"), &to)?;
+    assert_eq!(fs::read(moved.join("receipt.json"))?, manifest);
+    Ok(())
 }
 
 fn manifest(lang_file: &str) -> Value {
@@ -170,7 +176,7 @@ fn manifest(lang_file: &str) -> Value {
     })
 }
 
-fn assert_markdown(from: &Path, to: &Path, old: u64, delta: u64) {
+fn assert_markdown(from: &Path, to: &Path, old: u64, delta: u64) -> Result<()> {
     for compact in [false, true] {
         let mut cmd = tokmd();
         cmd.args(["diff", "--format", "md", "--color", "never"])
@@ -180,7 +186,7 @@ fn assert_markdown(from: &Path, to: &Path, old: u64, delta: u64) {
             cmd.arg("--compact");
         }
         let output = cmd.assert().success();
-        let md = std::str::from_utf8(&output.get_output().stdout).unwrap();
+        let md = std::str::from_utf8(&output.get_output().stdout)?;
         let heading = format!("## Diff: {} → {}", from.display(), to.display());
         assert_eq!(md.lines().next(), Some(heading.as_str()));
         if compact {
@@ -194,9 +200,10 @@ fn assert_markdown(from: &Path, to: &Path, old: u64, delta: u64) {
             assert!(md.contains(&format!("|LOC|{old}|25|+{delta}|")), "{md}");
         }
     }
+    Ok(())
 }
 
-fn assert_refused(from: &Path, to: &Path) {
+fn assert_refused(from: &Path, to: &Path) -> Result<()> {
     let output = tokmd()
         .args(["diff", "--format", "json"])
         .arg(from)
@@ -204,55 +211,63 @@ fn assert_refused(from: &Path, to: &Path) {
         .assert()
         .code(1)
         .stdout("");
-    let stderr = std::str::from_utf8(&output.get_output().stderr).unwrap();
+    let stderr = std::str::from_utf8(&output.get_output().stderr)?;
     assert!(
         stderr.contains(&format!("Failed to load diff source '{}'", from.display())),
         "{stderr}"
     );
+    Ok(())
 }
 
 #[test]
-fn positional_json_and_markdown_use_both_selected_receipts() {
-    let root = tempdir().unwrap();
+fn positional_json_and_markdown_use_both_selected_receipts() -> Result<()> {
+    let root = tempdir()?;
     let next = root.path().join("next");
-    fs::create_dir(&next).unwrap();
+    fs::create_dir(&next)?;
     let from = root.path().join("receipt.json");
     let to = next.join("receipt.json");
-    fs::write(&from, receipt(10)).unwrap();
-    fs::write(root.path().join("lang.json"), receipt(900)).unwrap();
-    fs::write(&to, receipt(25)).unwrap();
-    fs::write(next.join("lang.json"), receipt(700)).unwrap();
+    fs::write(&from, receipt(10))?;
+    fs::write(root.path().join("lang.json"), receipt(900))?;
+    fs::write(&to, receipt(25))?;
+    fs::write(next.join("lang.json"), receipt(700))?;
     let output = tokmd()
         .args(["diff", "--format", "json"])
         .arg(&from)
         .arg(&to)
         .assert()
         .success();
-    let json: Value = serde_json::from_slice(&output.get_output().stdout).unwrap();
+    let json: Value = serde_json::from_slice(&output.get_output().stdout)?;
     assert_eq!(json["from_source"], json!(from));
     assert_eq!(json["to_source"], json!(to));
     assert_eq!(json["totals"]["delta_code"], 15);
-    assert_markdown(&from, &to, 10, 15);
+    assert_markdown(&from, &to, 10, 15)
 }
 
 #[test]
-fn malformed_incompatible_or_ambiguous_receipt_never_selects_a_sibling() {
-    let root = tempdir().unwrap();
+fn malformed_incompatible_or_ambiguous_receipt_never_selects_a_sibling() -> Result<()> {
+    let root = tempdir()?;
     let from = root.path().join("receipt.json");
     let to = root.path().join("new.json");
-    fs::write(root.path().join("lang.json"), receipt(900)).unwrap();
-    fs::write(&to, receipt(25)).unwrap();
+    fs::write(root.path().join("lang.json"), receipt(900))?;
+    fs::write(&to, receipt(25))?;
 
-    let lang: Value = serde_json::from_slice(&receipt(10)).unwrap();
+    let lang: Value = serde_json::from_slice(&receipt(10))?;
     let mut wrong_mode = lang.clone();
-    wrong_mode["mode"] = json!("module");
+    *wrong_mode.get_mut("mode").context("mode")? = json!("module");
     let mut incompatible = lang.clone();
-    incompatible["schema_version"] = json!(999);
+    *incompatible
+        .get_mut("schema_version")
+        .context("schema version")? = json!(999);
     let mut ambiguous = lang;
     ambiguous
         .as_object_mut()
-        .unwrap()
-        .extend(manifest("lang.json").as_object().unwrap().clone());
+        .context("language receipt object")?
+        .extend(
+            manifest("lang.json")
+                .as_object()
+                .context("manifest object")?
+                .clone(),
+        );
 
     for invalid in [
         "{".to_string(),
@@ -263,63 +278,63 @@ fn malformed_incompatible_or_ambiguous_receipt_never_selects_a_sibling() {
         json!({"artifacts":["module.json"]}).to_string(),
         json!({"artifacts":["lang.json", "lang.json"]}).to_string(),
     ] {
-        fs::write(&from, invalid).unwrap();
-        assert_refused(&from, &to);
+        fs::write(&from, invalid)?;
+        assert_refused(&from, &to)?;
     }
-    fs::write(&from, receipt(10)).unwrap();
-    assert_delta(&from, &to);
+    fs::write(&from, receipt(10))?;
+    assert_delta(&from, &to)
 }
 
 #[test]
-fn run_directory_and_manifest_follow_declared_language_path_after_move() {
-    let root = tempdir().unwrap();
+fn run_directory_and_manifest_follow_declared_language_path_after_move() -> Result<()> {
+    let root = tempdir()?;
     let run = root.path().join("run");
-    fs::create_dir_all(run.join("nested")).unwrap();
+    fs::create_dir_all(run.join("nested"))?;
     let to = root.path().join("new.json");
-    fs::write(&to, receipt(25)).unwrap();
-    fs::write(run.join("lang.json"), receipt(10)).unwrap();
+    fs::write(&to, receipt(25))?;
+    fs::write(run.join("lang.json"), receipt(10))?;
     fs::write(
         run.join("receipt.json"),
         manifest("nested/declared.json").to_string(),
-    )
-    .unwrap();
-    assert_refused(&run, &to);
-    assert_refused(&run.join("receipt.json"), &to);
-    fs::write(run.join("nested/declared.json"), receipt(5)).unwrap();
-    assert_json_delta(&run, &to, 5, 20);
-    assert_json_delta(&run.join("receipt.json"), &to, 5, 20);
+    )?;
+    assert_refused(&run, &to)?;
+    assert_refused(&run.join("receipt.json"), &to)?;
+    fs::write(run.join("nested/declared.json"), receipt(5))?;
+    assert_json_delta(&run, &to, 5, 20)?;
+    assert_json_delta(&run.join("receipt.json"), &to, 5, 20)?;
     let moved = root.path().join("moved");
-    fs::rename(&run, &moved).unwrap();
+    fs::rename(&run, &moved)?;
     let selected = moved.join("receipt.json");
     for input in [&moved, &selected] {
-        assert_json_delta(input, &to, 5, 20);
-        assert_markdown(input, &to, 5, 20);
+        assert_json_delta(input, &to, 5, 20)?;
+        assert_markdown(input, &to, 5, 20)?;
     }
-    fs::write(&selected, "{").unwrap();
-    assert_refused(&moved, &to);
+    fs::write(&selected, "{")?;
+    assert_refused(&moved, &to)
 }
 
 #[test]
-fn bare_legacy_receipt_resolves_once_and_stays_within_its_run() {
-    let root = tempdir().unwrap();
+fn bare_legacy_receipt_resolves_once_and_stays_within_its_run() -> Result<()> {
+    let root = tempdir()?;
     let run = root.path().join("run");
-    fs::create_dir(&run).unwrap();
+    fs::create_dir(&run)?;
     let selected = run.join("receipt.json");
     let to = root.path().join("new.json");
-    fs::write(&to, receipt(25)).unwrap();
-    fs::write(run.join("lang.json"), receipt(10)).unwrap();
-    fs::write(&selected, r#"{"artifacts":["lang.json"]}"#).unwrap();
+    fs::write(&to, receipt(25))?;
+    fs::write(run.join("lang.json"), receipt(10))?;
+    fs::write(&selected, r#"{"artifacts":["lang.json"]}"#)?;
     let output = tokmd()
         .current_dir(&run)
         .args(["diff", "--format", "json", "receipt.json"])
         .arg(&to)
         .assert()
         .success();
-    let json: Value = serde_json::from_slice(&output.get_output().stdout).unwrap();
+    let json: Value = serde_json::from_slice(&output.get_output().stdout)?;
     assert_eq!(json["from_source"], "receipt.json");
     assert_eq!(json["totals"]["delta_code"], 15);
     for path in ["../new.json", "receipt.json"] {
-        fs::write(&selected, manifest(path).to_string()).unwrap();
-        assert_refused(&selected, &to);
+        fs::write(&selected, manifest(path).to_string())?;
+        assert_refused(&selected, &to)?;
     }
+    Ok(())
 }
