@@ -1,5 +1,6 @@
 //! Select a run artifact without treating a broken link as a missing name.
 
+use std::io::Read;
 use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result};
@@ -22,6 +23,16 @@ fn ensure_available(root: &Path) -> Result<()> {
 /// will fail. Only an absent entry permits trying the next filename.
 pub(crate) fn first_artifact(root: &Path, names: &[&str]) -> Result<Option<PathBuf>> {
     ensure_available(root)?;
+    if let Some(path) = find_entry(root, names)? {
+        return Ok(Some(path));
+    }
+    // A full switch can finish between two reservation checks. Repeat the
+    // lookup before interpreting withdrawn artifacts as a live directory.
+    ensure_available(root)?;
+    find_entry(root, names)
+}
+
+fn find_entry(root: &Path, names: &[&str]) -> Result<Option<PathBuf>> {
     for name in names {
         let path = root.join(name);
         match path.symlink_metadata() {
@@ -32,7 +43,6 @@ pub(crate) fn first_artifact(root: &Path, names: &[&str]) -> Result<Option<PathB
             }
         }
     }
-    ensure_available(root)?;
     Ok(None)
 }
 
@@ -48,7 +58,12 @@ pub(crate) fn read_text(path: &Path) -> Result<String> {
         "Expected a regular file at {}",
         path.display()
     );
-    let text = std::fs::read_to_string(path).with_context(context)?;
+    // A switch preserves existing file objects. A check of the directory
+    // alone cannot detect two generations read through one file handle.
+    let mut file = std::fs::File::open(path).with_context(context)?;
+    file.try_lock_shared().with_context(context)?;
+    let mut text = String::new();
+    file.read_to_string(&mut text).with_context(context)?;
     ensure_available(parent)?;
     Ok(text)
 }

@@ -105,9 +105,7 @@ impl<'a> Switch<'a> {
         let staged = self.stage.join(name);
         let source = if self.saved.contains(&name) {
             let path = self.original(name);
-            // The first write can fail after truncation, so record it up front.
-            self.rewritten.push(name);
-            overwrite_existing(&staged, &path)?;
+            overwrite_existing(&staged, &path, || self.rewritten.push(name))?;
             path
         } else {
             staged
@@ -130,7 +128,7 @@ impl<'a> Switch<'a> {
         // Stop at the first recovery failure. Never restore a manifest over mixed payloads.
         for &name in self.saved.iter().rev() {
             if self.rewritten.contains(&name) {
-                overwrite_existing(&self.backup(name), &self.original(name))?;
+                overwrite_existing(&self.backup(name), &self.original(name), || {})?;
             }
             fs::rename(self.original(name), self.dest.join(name))?;
         }
@@ -138,12 +136,24 @@ impl<'a> Switch<'a> {
     }
 }
 
-fn overwrite_existing(source: &Path, dest: &Path) -> io::Result<()> {
+fn overwrite_existing(source: &Path, dest: &Path, before_write: impl FnOnce()) -> io::Result<()> {
     let mut input = File::open(source)?;
-    let mut output = StagedWriter {
-        file: File::options().write(true).truncate(true).open(dest)?,
-        path: dest,
-    };
+    let file = File::options().write(true).open(dest)?;
+    // Renaming a file does not invalidate an open reader. Acquire its lock
+    // before truncation, leaving a busy original intact for a simple rename.
+    file.try_lock().map_err(|err| {
+        let err = io::Error::from(err);
+        io::Error::new(
+            err.kind(),
+            format!(
+                "Cannot lock {} for replacement: {err}. Retry after readers have finished",
+                dest.display()
+            ),
+        )
+    })?;
+    before_write();
+    file.set_len(0)?;
+    let mut output = StagedWriter { file, path: dest };
     io::copy(&mut input, &mut output)?;
     output.flush()?;
     drop(output);

@@ -469,3 +469,34 @@ fn failed_cleanup_is_reported_after_publication_without_undoing_it() -> Result<(
     assert_eq!(fs::read_to_string(extra)?, "retain");
     Ok(())
 }
+
+#[cfg(feature = "analysis")]
+#[test]
+fn a_busy_reader_prevents_truncation_and_restores_the_prior_run() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let out = dir.path();
+    let generation = Generation::begin(out, true)?;
+    for name in RUN_PAYLOADS.into_iter().chain([RUN_RECEIPT]) {
+        fs::write(out.join(name), format!("old {name}"))?;
+        fs::write(generation.path().join(name), format!("new {name}"))?;
+    }
+    let export = out.join("export.jsonl");
+    let reader = File::open(&export)?;
+    reader.try_lock_shared()?;
+    assert!(generation.publish_run(false).is_err());
+    drop(reader);
+    for name in RUN_PAYLOADS.into_iter().chain([RUN_RECEIPT]) {
+        assert_eq!(fs::read_to_string(out.join(name))?, format!("old {name}"));
+    }
+    assert!(!out.join(STAGE).try_exists()?);
+
+    let writer = File::options().write(true).open(&export)?;
+    writer.try_lock()?;
+    assert!(crate::receipt_input::read_text(&export).is_err());
+    drop(writer);
+    assert_eq!(
+        crate::receipt_input::read_text(&export)?,
+        "old export.jsonl"
+    );
+    Ok(())
+}
