@@ -50,10 +50,10 @@ tokmd produces deterministic code inventory receipts and PR-focused context for:
 
 ### Receipt Contracts
 
-Output MUST be stable and schemaed when `--format json/jsonl/csv`:
-- **Core receipts** (lang, module, export, diff, context, run): Schema v2
-- **Analysis receipts**: Schema v9
-- **Cockpit receipts**: Schema v3
+JSON, JSONL and CSV output MUST follow stable, versioned contracts.
+Use the [current receipt versions](SCHEMA.md#current-versions) for each
+family. Core, context, context bundle, analysis and cockpit receipts have
+independent versions.
 
 ### Library API (tokmd-core)
 
