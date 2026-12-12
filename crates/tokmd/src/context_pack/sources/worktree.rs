@@ -1,20 +1,25 @@
 //! Join Git history to the physical files below each caller-supplied root.
 
 use std::borrow::Cow;
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
-pub(super) struct Worktree {
+use tokmd_core::context_git::__repository::RepositoryPaths;
+
+pub(super) struct Worktree<'a> {
+    sources: &'a super::SourcePaths<'a>,
     repo: PathBuf,
     cwd: PathBuf,
     /// Absolute caller spellings mapped to physical repository-relative prefixes.
     roots: HashMap<PathBuf, PathBuf>,
-    checked_dirs: HashSet<PathBuf>,
     direct: bool,
 }
 
-impl Worktree {
-    pub(super) fn from_roots(inputs: &[PathBuf]) -> Option<Self> {
+impl<'a> Worktree<'a> {
+    pub(super) fn from_roots(
+        inputs: &[PathBuf],
+        sources: &'a super::SourcePaths<'a>,
+    ) -> Option<Self> {
         let cwd = std::env::current_dir().ok()?;
         let (first, rest) = inputs.split_first()?;
         let canonical = first.canonicalize().ok()?;
@@ -39,32 +44,19 @@ impl Worktree {
             repo,
             cwd,
             roots,
-            checked_dirs: HashSet::new(),
+            sources,
             direct,
         })
     }
+}
 
-    pub(super) fn repo(&self) -> &Path {
+impl RepositoryPaths for Worktree<'_> {
+    fn root(&self) -> &Path {
         &self.repo
     }
 
-    pub(super) fn key<'a>(&mut self, label: &'a str, source: &Path) -> Option<Cow<'a, str>> {
-        let key = self.physical_key(label, source)?;
-        // A walk can enter a nested checkout even when only "." was requested.
-        // Check each directory once, before joining any outer repository history.
-        for dir in Path::new(key.as_ref()).ancestors().skip(1) {
-            if dir.as_os_str().is_empty() || self.checked_dirs.contains(dir) {
-                break;
-            }
-            if self.repo.join(dir).join(".git").try_exists().ok()? {
-                return None;
-            }
-            self.checked_dirs.insert(dir.to_owned());
-        }
-        Some(key)
-    }
-
-    fn physical_key<'a>(&self, label: &'a str, source: &Path) -> Option<Cow<'a, str>> {
+    fn repository_key<'a>(&self, label: &'a str) -> Option<Cow<'a, str>> {
+        let source = self.sources.resolve(label).ok()?;
         // Relative scans from a worktree root normally need no allocation.
         if self.direct && source.is_relative() && !label.split('/').any(|s| s == "..") {
             return Some(Cow::Borrowed(label));

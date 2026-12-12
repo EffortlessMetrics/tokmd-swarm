@@ -562,6 +562,7 @@ fn native_source_identity_runs_the_receipt_and_consumer_tests() -> Result<()> {
     }
     for path in [
         "crates/tokmd-core/src/context_git/mod.rs",
+        "crates/tokmd-core/src/context_git/repository.rs",
         "crates/tokmd-git/src/lib.rs",
         "crates/tokmd-scan/src/ignore_patterns/explain.rs",
         "crates/tokmd/src/commands/handoff/capabilities.rs",

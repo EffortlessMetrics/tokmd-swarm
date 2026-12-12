@@ -88,14 +88,12 @@ impl<'a> SourcePaths<'a> {
         }
         #[cfg(feature = "git")]
         {
-            let mut worktree = worktree::Worktree::from_roots(roots)?;
-            let repo = worktree.repo().to_owned();
-            tokmd_core::context_git::__cli::score_repository_rows(
-                &repo,
+            let paths = worktree::Worktree::from_roots(roots, self)?;
+            tokmd_core::context_git::__repository::score(
+                &paths,
                 rows,
                 max_commits,
                 max_commit_files,
-                |label| worktree.key(label, &self.resolve(label).ok()?),
             )
         }
     }

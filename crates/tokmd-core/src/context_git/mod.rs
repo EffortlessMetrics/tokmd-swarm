@@ -2,10 +2,10 @@
 
 use std::collections::BTreeMap;
 #[cfg(feature = "git")]
-use std::{borrow::Cow, path::Path};
+use std::path::Path;
 
 #[cfg(feature = "git")]
-use tokmd_types::{FileKind, FileRow};
+use tokmd_types::FileRow;
 
 /// Git-derived scores for file ranking.
 pub struct GitScores {
@@ -24,67 +24,19 @@ pub fn compute_git_scores(
     max_commit_files: usize,
 ) -> Option<GitScores> {
     let repo_root = tokmd_git::repo_root(root)?;
-    __cli::score_repository_rows(&repo_root, rows, max_commits, max_commit_files, |label| {
-        Some(Cow::Borrowed(label))
-    })
+    __repository::score(
+        &__repository::RelativeLabels(&repo_root),
+        rows,
+        max_commits,
+        max_commit_files,
+    )
 }
 
-/// Shared implementation for the matching tokmd CLI.
+/// Explicit source mapping for callers that retain native input paths.
 #[doc(hidden)]
 #[cfg(feature = "git")]
-pub mod __cli {
-    use super::{BTreeMap, Cow, FileKind, FileRow, GitScores, Path};
-
-    /// Score repository-relative names and return counts under the exact row labels.
-    /// The matching CLI supplies the source lookup for mixed or absolute scan roots.
-    pub fn score_repository_rows<'a>(
-        repo_root: &Path,
-        rows: &'a [FileRow],
-        max_commits: usize,
-        max_commit_files: usize,
-        mut repository_key: impl FnMut(&'a str) -> Option<Cow<'a, str>>,
-    ) -> Option<GitScores> {
-        let mut selected = BTreeMap::new();
-        for row in rows.iter().filter(|r| r.kind == FileKind::Parent) {
-            let key = repository_key(&row.path)?;
-            if let Some((other, _)) = selected.insert(key, (row, 0usize))
-                && other.path != row.path
-            {
-                return None;
-            }
-        }
-        let commits =
-            tokmd_git::collect_history(repo_root, Some(max_commits), Some(max_commit_files))
-                .ok()?;
-        // Git can C-quote unusual names. Until the history adapter decodes these,
-        // decline ambiguous joins through the ranking fallback.
-        let mut quoted = false;
-        for file in commits.iter().flat_map(|c| &c.files) {
-            quoted |= file.starts_with('"');
-            if let Some((_, count)) = selected.get_mut(file.as_str()) {
-                *count += 1;
-            }
-        }
-        if quoted
-            && selected.keys().any(|key| {
-                key.bytes()
-                    .any(|b| !b.is_ascii() || b.is_ascii_control() || matches!(b, b'\\' | b'"'))
-            })
-        {
-            return None;
-        }
-        let mut hotspots = BTreeMap::new();
-        let mut commit_counts = BTreeMap::new();
-        for (row, count) in selected.into_values().filter(|(_, count)| *count != 0) {
-            hotspots.insert(row.path.clone(), row.lines.saturating_mul(count));
-            commit_counts.insert(row.path.clone(), count);
-        }
-        Some(GitScores {
-            hotspots,
-            commit_counts,
-        })
-    }
-}
+#[path = "repository.rs"]
+pub mod __repository;
 
 #[cfg(not(feature = "git"))]
 pub fn compute_git_scores(
@@ -129,6 +81,81 @@ mod tests_no_feature {
 mod tests {
     use super::*;
     use tokmd_types::{FileKind, FileRow};
+
+    #[test]
+    fn repository_scoring_declines_non_repository_labels() -> anyhow::Result<()> {
+        use anyhow::Context as _;
+        let repo = create_test_repo().context("create scoring fixture")?;
+        for key in [
+            "../main.rs",
+            "/main.rs",
+            "src//main.rs",
+            "src/./main.rs",
+            "",
+        ] {
+            let rows = [make_row("lib.rs", 1), make_row(key, 1)];
+            assert!(
+                compute_git_scores(repo.path(), &rows, 100, 100).is_none(),
+                "unexpected partial score for {key:?}"
+            );
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn repository_scoring_declines_nested_checkouts() -> anyhow::Result<()> {
+        use anyhow::Context as _;
+        let repo = create_test_repo().context("create scoring fixture")?;
+        std::fs::create_dir_all(repo.path().join("sub/.git"))?;
+        let rows = [make_row("lib.rs", 1), make_row("sub/src/main.rs", 1)];
+        assert!(compute_git_scores(repo.path(), &rows, 100, 100).is_none());
+        Ok(())
+    }
+
+    #[test]
+    fn repository_scoring_uses_explicit_mapping_or_declines_the_join() -> anyhow::Result<()> {
+        use std::borrow::Cow;
+
+        use super::__repository::{self, RepositoryPaths};
+        use anyhow::Context as _;
+
+        struct Mapped<'a>(&'a Path);
+
+        impl RepositoryPaths for Mapped<'_> {
+            fn root(&self) -> &Path {
+                self.0
+            }
+
+            fn repository_key<'a>(&self, label: &'a str) -> Option<Cow<'a, str>> {
+                match label {
+                    "alias" | "second" => Some(Cow::Borrowed("main.rs")),
+                    "outside" => Some(Cow::Borrowed("../main.rs")),
+                    "nested" => Some(Cow::Borrowed("sub/main.rs")),
+                    _ => None,
+                }
+            }
+        }
+
+        let repo = create_test_repo().context("create scoring fixture")?;
+        std::fs::create_dir_all(repo.path().join("sub"))?;
+        std::fs::write(repo.path().join("sub/.git"), "gitdir: ../.git")?;
+        let paths = Mapped(repo.path());
+        let scores = __repository::score(&paths, &[make_row("alias", 7)], 100, 100)
+            .context("map a receipt label to the two commits for main.rs")?;
+        assert_eq!(scores.hotspots, BTreeMap::from([("alias".to_owned(), 14)]));
+        assert_eq!(
+            scores.commit_counts,
+            BTreeMap::from([("alias".to_owned(), 2)])
+        );
+        for other in ["missing", "second", "outside", "nested"] {
+            let rows = [make_row("alias", 7), make_row(other, 4)];
+            assert!(
+                __repository::score(&paths, &rows, 100, 100).is_none(),
+                "{other}"
+            );
+        }
+        Ok(())
+    }
 
     fn make_row(path: &str, lines: usize) -> FileRow {
         FileRow {
