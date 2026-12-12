@@ -230,6 +230,11 @@ fn bounded_bundle(root: &Path) -> Command {
         .timeout(Duration::from_secs(5))
         .env("RAYON_NUM_THREADS", "2")
         .env_remove("POSIXLY_CORRECT")
+        // LLVM writes a profile larger than 32 KiB at process exit. Keep the
+        // file limit on every bundle probe. Only these children discard their
+        // counters. The JSON controls below exercise the same checks under
+        // normal profiling without streaming a potentially self-reading file.
+        .env("LLVM_PROFILE_FILE", "/dev/null")
         .args([
             "-c",
             r#"ulimit -t 2 && ulimit -v 1048576 && ulimit -f 32 && exec "$@""#,
@@ -238,6 +243,33 @@ fn bounded_bundle(root: &Path) -> Command {
         .arg(env!("CARGO_BIN_EXE_tokmd"))
         .args(["context", "--mode", "bundle", "--force"]);
     cmd
+}
+
+#[cfg(unix)]
+#[test]
+fn json_destinations_preserve_linked_inputs() -> Result<()> {
+    let dir = tempdir()?;
+    let root = dir.path();
+    let original = source(false);
+    let input = root.join("sample.rs");
+    fs::write(&input, &original)?;
+    fs::hard_link(&input, root.join("linked.json"))?;
+    std::os::unix::fs::symlink(&input, root.join("alias.json"))?;
+    for (flag, name, reason) in [
+        ("--output", "linked.json", "multiple hard links"),
+        ("--log", "alias.json", "symbolic link"),
+    ] {
+        Command::new(env!("CARGO_BIN_EXE_tokmd"))
+            .current_dir(root)
+            .timeout(Duration::from_secs(5))
+            .args(["context", "--mode", "json", "--force", flag, name])
+            .assert()
+            .code(1)
+            .stdout("")
+            .stderr(predicate::str::contains(reason));
+        assert_eq!(fs::read_to_string(&input)?, original);
+    }
+    Ok(())
 }
 
 #[cfg(target_os = "linux")]
