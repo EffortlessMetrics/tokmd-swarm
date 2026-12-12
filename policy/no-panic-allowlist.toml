@@ -3369,139 +3369,6 @@ line = 96
 column = 17
 
 [[allow]]
-id = "panic-0183"
-path = "crates/tokmd/src/commands/handoff/output.rs"
-family = "expect"
-classification = "test_helper"
-owner = "tokmd"
-explanation = "test helper; preferred fix is fallible test utilities"
-expires = "2026-12-31"
-
-[allow.selector]
-kind = "method_call"
-container = "tests::hash_file_matches_hash_bytes"
-callee = "expect"
-receiver_fingerprint = "fs :: write (& path , b\"receipt-grade\")"
-
-[allow.last_seen]
-line = 976
-column = 8
-
-[[allow]]
-id = "panic-0184"
-path = "crates/tokmd/src/commands/handoff/output.rs"
-family = "expect"
-classification = "test_helper"
-owner = "tokmd"
-explanation = "test helper; preferred fix is fallible test utilities"
-expires = "2026-12-31"
-
-[allow.selector]
-kind = "method_call"
-container = "tests::hash_file_matches_hash_bytes"
-callee = "expect"
-receiver_fingerprint = "hash_file (& path)"
-
-[allow.last_seen]
-line = 978
-column = 24
-
-[[allow]]
-id = "panic-0185"
-path = "crates/tokmd/src/commands/handoff/output.rs"
-family = "expect"
-classification = "test_helper"
-owner = "tokmd"
-explanation = "test helper; preferred fix is fallible test utilities"
-expires = "2026-12-31"
-
-[allow.selector]
-kind = "method_call"
-container = "tests::hash_file_matches_hash_bytes"
-callee = "expect"
-receiver_fingerprint = "tempfile :: tempdir ()"
-
-[allow.last_seen]
-line = 974
-column = 19
-
-[[allow]]
-id = "panic-0186"
-path = "crates/tokmd/src/commands/handoff/output.rs"
-family = "expect"
-classification = "test_helper"
-owner = "tokmd"
-explanation = "test helper; preferred fix is fallible test utilities"
-expires = "2026-12-31"
-
-[allow.selector]
-kind = "method_call"
-container = "tests::map_jsonl_writes_parent_rows_only"
-callee = "expect"
-receiver_fingerprint = "fs :: read_to_string (path)"
-
-[allow.last_seen]
-line = 964
-column = 23
-
-[[allow]]
-id = "panic-0187"
-path = "crates/tokmd/src/commands/handoff/output.rs"
-family = "expect"
-classification = "test_helper"
-owner = "tokmd"
-explanation = "test helper; preferred fix is fallible test utilities"
-expires = "2026-12-31"
-
-[allow.selector]
-kind = "method_call"
-container = "tests::map_jsonl_writes_parent_rows_only"
-callee = "expect"
-receiver_fingerprint = "tempfile :: tempdir ()"
-
-[allow.last_seen]
-line = 929
-column = 19
-
-[[allow]]
-id = "panic-0188"
-path = "crates/tokmd/src/commands/handoff/output.rs"
-family = "expect"
-classification = "test_helper"
-owner = "tokmd"
-explanation = "test helper; preferred fix is fallible test utilities"
-expires = "2026-12-31"
-
-[allow.selector]
-kind = "method_call"
-container = "tests::map_jsonl_writes_parent_rows_only"
-callee = "expect"
-receiver_fingerprint = "write_map_jsonl (& path , & export)"
-
-[allow.last_seen]
-line = 963
-column = 20
-
-[[allow]]
-id = "panic-0189"
-path = "crates/tokmd/src/commands/handoff/output.rs"
-family = "range_indexing"
-classification = "production"
-owner = "tokmd"
-explanation = "receipted baseline debt; remove or make fallible before expiry"
-expires = "2026-12-31"
-
-[allow.selector]
-kind = "indexing"
-container = "hash_file"
-callee = "[]"
-receiver_fingerprint = "buf[.. n]"
-
-[allow.last_seen]
-line = 917
-column = 23
-
-[[allow]]
 id = "panic-0190"
 path = "crates/tokmd/src/commands/render.rs"
 family = "unwrap"
@@ -3861,25 +3728,6 @@ receiver_fingerprint = "right[\"status\"]"
 [allow.last_seen]
 line = 73
 column = 55
-
-[[allow]]
-id = "panic-0209"
-path = "crates/tokmd/src/context_pack/manifest.rs"
-family = "range_indexing"
-classification = "production"
-owner = "tokmd"
-explanation = "receipted baseline debt; remove or make fallible before expiry"
-expires = "2026-12-31"
-
-[allow.selector]
-kind = "indexing"
-container = "hash_file"
-callee = "[]"
-receiver_fingerprint = "buf[.. n]"
-
-[allow.last_seen]
-line = 195
-column = 23
 
 [[allow]]
 id = "panic-0210"
@@ -413861,25 +413709,6 @@ receiver_fingerprint = "std :: fs :: read_dir (& crates_dir)"
 
 [allow.last_seen]
 line = 256
-column = 17
-
-[[allow]]
-id = "panic-21804"
-path = "xtask/tests/publish_w71.rs"
-family = "expect"
-classification = "tooling"
-owner = "xtask"
-explanation = "xtask helper; migrate to fallible path in follow-up"
-expires = "2026-12-31"
-
-[allow.selector]
-kind = "method_call"
-container = "run_xtask"
-callee = "expect"
-receiver_fingerprint = "Command :: new (\"cargo\") . arg (\"run\") . arg (\"-q\") . arg (\"-p\") . arg (\"xtask\") . arg (\"--\") . args (args) . current_dir (& root) . output ()"
-
-[allow.last_seen]
-line = 23
 column = 17
 
 [[allow]]

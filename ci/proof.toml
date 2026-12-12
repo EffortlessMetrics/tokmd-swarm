@@ -1194,6 +1194,7 @@ proof = [
   "cargo test -p tokmd --test file_path_recovery_w904 --features analysis --locked --verbose",
   "cargo test -p tokmd --test cli_jsonl_recovery --features analysis --locked --verbose",
   "cargo test -p tokmd --test cli_run_receipt --test cli_run_export_references --features analysis --locked --verbose",
+  "cargo test --locked -p tokmd --test cli_run_redaction --features analysis --verbose",
 ]
 mutation = true
 coverage = true
@@ -1205,6 +1206,8 @@ paths = [
   "crates/tokmd-types/src/context.rs",
   "crates/tokmd-types/tests/context*.rs",
   "crates/tokmd-types/tests/handoff*.rs",
+  "crates/tokmd/src/bundle_generation.rs",
+  "crates/tokmd/src/bundle_generation/**",
   "crates/tokmd/src/context_pack.rs",
   "crates/tokmd/src/context_pack/**",
   "crates/tokmd/src/cli/parser/context.rs",
@@ -1222,6 +1225,7 @@ packages = ["tokmd-types", "tokmd"]
 proof = [
   "cargo test -p tokmd-types context --verbose",
   "cargo test -p tokmd-types handoff --verbose",
+  "cargo test --locked -p tokmd --lib bundle_generation --verbose",
   "cargo test --locked -p tokmd --lib context_pack --verbose",
   "cargo test --locked -p tokmd --test context* --test deep_context_handoff_w51 --test handoff_* --verbose",
 ]
@@ -1510,8 +1514,10 @@ paths = [
   ".github/workflows/test-action.yml",
   "action.yml",
   "docs/github-action.md",
+  "scripts/ci_action_input_injection_test.py",
 ]
 proof = [
+  "python3 -m unittest scripts/ci_action_input_injection_test.py",
   "cargo xtask docs --check",
   "cargo test -p tokmd --test docs --verbose",
 ]
@@ -1844,6 +1850,9 @@ reason = "Crypto material should be generated at runtime or explicitly documente
 name = "release_consumer_smoke"
 kind = "non_rust"
 paths = [
+  ".github/workflows/release.yml",
+  ".github/workflows/recover-stable-crates.yml",
+  "xtask/src/tasks/publish.rs",
   ".github/workflows/promote-release-aliases.yml",
   ".github/workflows/release-consumer-smoke.yml",
   "scripts/release-consumer-smoke-browser.mjs",
@@ -1852,6 +1861,7 @@ paths = [
   "scripts/release_consumer_smoke_aggregate_test.py",
 ]
 proof = [
+  "actionlint .github/workflows/release.yml .github/workflows/recover-stable-crates.yml",
   "actionlint .github/workflows/promote-release-aliases.yml",
   "actionlint .github/workflows/release-consumer-smoke.yml",
   "node --check scripts/release-consumer-smoke-browser.spec.mjs",

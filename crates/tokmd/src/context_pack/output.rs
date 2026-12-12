@@ -101,6 +101,7 @@ pub(crate) fn append_context_log_record(
         total_bytes,
         output_destination,
     };
+    super::destinations::check_log_before_append(path, args)?;
     append_log_record(path, &log_record)
 }
 
@@ -236,11 +237,14 @@ fn append_log_record(path: &Path, record: &ContextLogRecord) -> Result<()> {
         .create(true)
         .append(true)
         .open(path)
-        .with_context(|| format!("Failed to open log file: {}", path.display()))?;
+        .with_context(|| {
+            DestinationError(format!("Failed to open log file: {}", path.display()))
+        })?;
 
     let json = serde_json::to_string(record)?;
-    writeln!(file, "{json}")
-        .with_context(|| format!("Failed to append to log file: {}", path.display()))?;
+    writeln!(file, "{json}").with_context(|| {
+        DestinationError(format!("Failed to append to log file: {}", path.display()))
+    })?;
 
     Ok(())
 }
