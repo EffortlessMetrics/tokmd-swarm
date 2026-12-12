@@ -84,6 +84,9 @@ fn cockpit(root: &Path, baseline: Option<&Path>) -> Result<Value> {
 #[cfg(unix)]
 #[test]
 fn cockpit_selects_the_checkout_with_a_trailing_space() -> Result<()> {
+    if !tokmd_git::git_available() {
+        return Ok(());
+    }
     let dir = tempfile::tempdir()?;
     let ordinary = dir.path().join("repo");
     let space = dir.path().join("repo ");
@@ -132,6 +135,9 @@ fn check_external_baseline(
 
 #[test]
 fn relative_and_absolute_baselines_exclude_only_the_selected_receipt() -> Result<()> {
+    if !tokmd_git::git_available() {
+        return Ok(());
+    }
     let dir = tempfile::tempdir()?;
     let root = dir.path().join("repo");
     checkout(&root, "unit.rs")?;
@@ -184,6 +190,9 @@ fn relative_and_absolute_baselines_exclude_only_the_selected_receipt() -> Result
 #[cfg(unix)]
 #[test]
 fn excluding_a_literal_backslash_does_not_hide_a_nested_file() -> Result<()> {
+    if !tokmd_git::git_available() {
+        return Ok(());
+    }
     let dir = tempfile::tempdir()?;
     let root = dir.path().join("repo");
     checkout(&root, "unit.rs")?;

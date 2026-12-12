@@ -698,6 +698,9 @@ fn repo_root_preserves_native_components_and_only_removes_the_git_line_end() -> 
     use std::ffi::OsStr;
     use std::os::unix::ffi::OsStrExt;
 
+    if !git_available() {
+        return Ok(());
+    }
     let parent = tempfile::tempdir()?;
     for name in [
         b"repo ".as_slice(),
