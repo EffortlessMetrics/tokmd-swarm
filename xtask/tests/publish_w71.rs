@@ -3,6 +3,9 @@
 //! Covers: crate ordering in publish plan, rate limit detection (429),
 //! dry run behavior, crate dependency resolution, and exclusion validation.
 
+#[path = "support/git.rs"]
+mod git;
+
 use std::collections::BTreeMap;
 use std::path::PathBuf;
 use std::process::Command;
@@ -408,15 +411,37 @@ fn publish_rate_limit_timeout_cli_arg_exists() {
 
 #[test]
 fn dry_run_reports_validation_without_claiming_an_upload() -> std::io::Result<()> {
+    // Packaging a real member would couple this test to uncommitted changes
+    // in the developer's checkout and to the local registry cache.
+    let dir = tempfile::tempdir()?;
+    let root = dir.path();
+    std::fs::create_dir(root.join("src"))?;
+    std::fs::write(root.join("src/lib.rs"), "")?;
+    std::fs::write(
+        root.join("Cargo.toml"),
+        "[workspace]\n[package]\nname = 'example'\nversion = '0.0.1'\nedition = '2021'\n",
+    )?;
+    std::fs::write(
+        root.join("Cargo.lock"),
+        "version = 4\n\n[[package]]\nname = 'example'\nversion = '0.0.1'\n",
+    )?;
+
     for mode in ["--dry-run", "--verify"] {
-        let output = run_xtask(&["publish", mode, "--skip-checks", "--crates", "tokmd-types"])?;
-        assert!(
-            output.contains("[DRY RUN] Validated tokmd-types"),
-            "{output}"
-        );
-        assert!(output.contains("Validated: 1"), "{output}");
-        assert!(!output.contains("Publishing "), "{output}");
-        assert!(!output.contains("Published "), "{output}");
+        let mut command = Command::new(env!("CARGO_BIN_EXE_xtask"));
+        git::scrub_git_repository_env(&mut command);
+        let output = command
+            .args(["publish", mode, "--skip-checks"])
+            .current_dir(root)
+            .env("CARGO_NET_OFFLINE", "true")
+            .env("CARGO_HOME", root.join("cargo-home"))
+            .output()?;
+        let stdout = String::from_utf8_lossy(&output.stdout);
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        assert!(output.status.success(), "{mode}: {stderr} {stdout}");
+        assert!(stdout.contains("[DRY RUN] Validated example"), "{stdout}");
+        assert!(stdout.contains("Validated: 1"), "{stdout}");
+        assert!(!stdout.contains("Publishing "), "{stdout}");
+        assert!(!stdout.contains("Published "), "{stdout}");
     }
     Ok(())
 }
