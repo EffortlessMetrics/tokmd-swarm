@@ -266,7 +266,7 @@ fn a_normalized_source_cannot_copy_the_previous_generation() -> Result<()> {
     fs::write(root.join("out/code.txt"), "previous generation\n")?;
     fs::write(root.join("out/manifest.json"), "previous manifest\n")?;
     fs::write(root.join(r"out\code.txt"), "current source\n")?;
-    let result = fixture::command(root, "handoff")
+    fixture::command(root, "handoff")
         .args([
             ".",
             "--no-git",
@@ -275,28 +275,13 @@ fn a_normalized_source_cannot_copy_the_previous_generation() -> Result<()> {
             "--output-dir",
             "out",
         ])
-        .output()?;
-    // A future model with native path identities may read the correct source.
-    if result.status.success() {
-        let code = fs::read_to_string(root.join("out/code.txt"))?;
-        ensure!(
-            code.contains("current source") && !code.contains("previous generation"),
-            "{code}"
-        );
-    } else {
-        ensure!(
-            String::from_utf8_lossy(&result.stderr).contains("aliases input"),
-            "{result:?}"
-        );
-        assert_eq!(
-            fs::read(root.join("out/code.txt"))?,
-            b"previous generation\n"
-        );
-        assert_eq!(
-            fs::read(root.join("out/manifest.json"))?,
-            b"previous manifest\n"
-        );
-    }
+        .assert()
+        .success();
+    let code = fs::read_to_string(root.join("out/code.txt"))?;
+    ensure!(
+        code.contains("current source") && !code.contains("previous generation"),
+        "{code}"
+    );
     assert_eq!(fs::read(root.join(r"out\code.txt"))?, b"current source\n");
     Ok(())
 }
@@ -311,7 +296,7 @@ fn check_rendered_source(dir: &str, literal: &str, relative: &str) -> Result<()>
         fs::write(output.join(relative), "{\"previous\":true}")?;
     }
     fs::write(root.join(literal), "{\"current\":true}")?;
-    let result = fixture::command(root, "handoff")
+    fixture::command(root, "handoff")
         .args([
             ".",
             "--no-git",
@@ -321,20 +306,14 @@ fn check_rendered_source(dir: &str, literal: &str, relative: &str) -> Result<()>
             "--output-dir",
             dir,
         ])
-        .output()?;
-    if result.status.success() {
-        let code = fs::read_to_string(output.join("code.txt"))?;
-        ensure!(
-            code.contains("{\"current\":true}") && !code.contains("previous"),
-            "{literal}: {code}"
-        );
-    } else {
-        ensure!(
-            String::from_utf8_lossy(&result.stderr).contains("aliases input"),
-            "{literal}: {result:?}"
-        );
-        ensure!(!output.join("manifest.json").exists());
-    }
+        .assert()
+        .success();
+    let code = fs::read_to_string(output.join("code.txt"))?;
+    ensure!(
+        code.contains("{\"current\":true}") && !code.contains("previous"),
+        "{literal}: {code}"
+    );
+    assert_eq!(fs::read(root.join(literal))?, b"{\"current\":true}");
     ensure!(!output.join(".tokmd-bundle-stage").exists());
     if relative == "proof-links.json" {
         assert_eq!(fs::read(output.join(relative))?, b"{\"previous\":true}");

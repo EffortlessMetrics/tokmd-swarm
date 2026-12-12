@@ -1,38 +1,18 @@
 //! Repeating a handoff must select the same inputs, without reading its own files.
 use std::fs;
 use std::path::Path;
-use std::time::Duration;
+#[path = "context_destinations/fixture.rs"]
+mod fixture;
+
+use fixture::fixture;
 
 use anyhow::Result;
 use assert_cmd::Command;
 use tokmd_types::HandoffManifest;
 
-fn fixture() -> Result<(tempfile::TempDir, std::path::PathBuf)> {
-    let dir = tempfile::tempdir()?;
-    let work = dir.path().join("work");
-    fs::create_dir(&work)?;
-    fs::write(dir.path().join("empty.toml"), "")?;
-    Ok((dir, work))
-}
-
 fn handoff(root: &Path, inputs: &[&str], out: &Path) -> Command {
-    let mut cmd = Command::new(env!("CARGO_BIN_EXE_tokmd"));
-    cmd.current_dir(root)
-        .timeout(Duration::from_secs(15))
-        .env("TOKMD_CONFIG", root.join("../empty.toml"))
-        .env_remove("TOKMD_PROFILE")
-        .env_remove("TOKMD_PROGRESS_EVENTS")
-        .args([
-            "--config",
-            "none",
-            "--no-progress",
-            "handoff",
-            "--no-git",
-            "--force",
-            "--budget",
-            "100k",
-            "--out-dir",
-        ])
+    let mut cmd = fixture::command(root, "handoff");
+    cmd.args(["--no-git", "--force", "--budget", "100k", "--out-dir"])
         .arg(out)
         .args(inputs);
     cmd
