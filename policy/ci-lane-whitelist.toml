@@ -2,7 +2,7 @@ schema_version = "1.0"
 policy = "ci-lane-whitelist"
 owner = "release/ci"
 status = "advisory"
-updated = "2026-11-11"
+updated = "2026-12-12"
 
 # CI lane whitelist: every CI item maps to purpose, cost, trigger, owner,
 # and evidence. Reviewers and `cargo xtask ci-lane-whitelist` read from this
@@ -104,12 +104,12 @@ base_lem         = 1
 owner            = "release/ci"
 intent           = "Choose self-hosted primary vs GitHub-hosted overflow for the single tight gate."
 failure_mode     = "Gate job lands on the wrong runner class without a receipt."
-proof_obligation = "Emit runner and runner_kind outputs from org runner discovery."
+proof_obligation = "After admission, choose an idle trusted Rust runner or hosted fallback and emit runner and runner_kind. Forks, missing credentials and unavailable discovery use the fallback."
 evidence         = ["job outputs"]
 allowed_triggers = ["pull_request", "push"]
 duplicate_of     = []
-review_after     = "2026-07-07"
-expires          = "2026-12-07"
+review_after     = "2027-01-11"
+expires          = "2027-02-11"
 
 [[lane]]
 id               = "tokmd_rust_result"
@@ -122,14 +122,14 @@ blocking         = true
 runner           = "mixed"
 base_lem         = 16
 owner            = "release/ci"
-intent           = "Single required check: serial gate, workspace tests, xtask tests, proof-policy, and advisory ub-review."
+intent           = "After admission, routing and Cargo Deny, run the locked gate, default-member tests, xtask tests and proof policy serially. UB Review is advisory."
 failure_mode     = "Deterministic static floor, core tests, or xtask tests reach main without the required gate passing."
 proof_obligation = "Run cargo --locked xtask gate --check, cargo test --locked --all-features, cargo test --locked -p xtask --all-features, and cargo --locked xtask proof-policy --check serially; assert every exit code before job exit."
 evidence         = ["target/ci-core/core.log", "target/ci-core/test.log", "target/ci-core/xtask_test.log", "target/ci-core/proof_policy.log", "job logs"]
 allowed_triggers = ["pull_request", "push"]
 duplicate_of     = []
-review_after     = "2026-07-07"
-expires          = "2026-12-07"
+review_after     = "2027-01-11"
+expires          = "2027-02-11"
 
 [[lane]]
 id               = "affected_proof_plan"
@@ -498,12 +498,12 @@ base_lem         = 1
 owner            = "release/ci"
 intent           = "Reject bare self-hosted/linux/x64 runner routing before runner-group access expands."
 failure_mode     = "A workflow can accidentally land broad CI on the wrong self-hosted capacity class."
-proof_obligation = "Run scripts/check-no-bare-self-hosted.sh .github/workflows."
+proof_obligation = "Check .github/workflows with scripts/check-no-bare-self-hosted.sh on main pushes and admitted PR requests."
 evidence         = ["job logs"]
 allowed_triggers = ["pull_request", "push"]
 duplicate_of     = []
-review_after     = "2026-06-21"
-expires          = "2026-11-21"
+review_after     = "2027-01-11"
+expires          = "2027-02-11"
 
 [[lane]]
 id               = "ci_lane_whitelist"
@@ -537,13 +537,13 @@ runner           = "ubuntu_latest"
 base_lem         = 2
 owner            = "release/ci"
 intent           = "Verify the reference single-tight CI gate fixture matches contract markers."
-failure_mode     = "Reference fixture drifts from the ub-review gate contract before live migration."
+failure_mode     = "A broken reference fixture would make the independent contract control unreliable."
 proof_obligation = "Run cargo xtask ci-gate-contract --check --workflow fixtures/ci-gate-contract/reference-ci.yml."
 evidence         = ["job logs"]
 allowed_triggers = ["pull_request", "push"]
 duplicate_of     = []
-review_after     = "2026-07-07"
-expires          = "2026-12-07"
+review_after     = "2027-01-11"
+expires          = "2027-02-11"
 
 [[lane]]
 id               = "ci_gate_contract_live_gap"
@@ -559,11 +559,11 @@ owner            = "release/ci"
 intent           = "Verify live ci.yml keeps the single-tight ub-review gate contract shape."
 failure_mode     = "Live workflow drifts from the phase-2 gate contract without detection."
 proof_obligation = "Run cargo xtask ci-gate-contract --check --workflow .github/workflows/ci.yml."
-evidence         = ["GITHUB_STEP_SUMMARY"]
+evidence         = ["job logs", "GITHUB_STEP_SUMMARY"]
 allowed_triggers = ["pull_request", "push"]
-duplicate_of     = ["ci_gate_contract_reference"]
-review_after     = "2026-07-07"
-expires          = "2026-12-07"
+duplicate_of     = []
+review_after     = "2027-01-11"
+expires          = "2027-02-11"
 
 [[lane]]
 id               = "pr_cockpit_report"
@@ -618,12 +618,12 @@ base_lem         = 8
 owner            = "bindings"
 intent           = "Verify tokmd-core FFI envelope parity against shared fixtures and binding guard tests."
 failure_mode     = "Python/Node bindings drift from Rust FFI envelope without detection."
-proof_obligation = "Run cargo xtask bindings-parity --check."
+proof_obligation = "Run cargo xtask bindings-parity --check for selected binding paths and report fixture and guard-test outcomes."
 evidence         = ["target/tokmd/reports/bindings-parity-report.json"]
 allowed_triggers = ["pull_request", "push"]
 duplicate_of     = []
-review_after     = "2026-07-07"
-expires          = "2026-12-07"
+review_after     = "2027-01-11"
+expires          = "2027-02-11"
 
 [[lane]]
 id               = "clippy_exceptions"
@@ -927,12 +927,12 @@ base_lem         = 75
 owner            = "release/ci"
 intent           = "Run complete exact-source release proof and emit one terminal decision receipt."
 failure_mode     = "Release acceptance interprets partial, moving-source, or unavailable proof as green."
-proof_obligation = "Check out immutable source/base SHAs, record every required command, invoke cargo xtask release-preflight, and consume its uploaded receipt."
+proof_obligation = "Check out the immutable source, verify the affected-base commit and ancestry, record every required command, and run cargo xtask release-preflight. Upload the evidence and enforce the local receipt decision. Release acceptance must consume the uploaded receipt (#527)."
 evidence         = ["target/release-preflight/receipt.json", "target/release-preflight/logs/*", "job summary"]
 allowed_triggers = ["workflow_dispatch", "workflow_call"]
 duplicate_of     = []
-review_after     = "2026-08-11"
-expires          = "2026-11-11"
+review_after     = "2027-01-11"
+expires          = "2027-02-11"
 
 [[lane]]
 id               = "release_verify_container"
@@ -1207,12 +1207,12 @@ base_lem         = 1
 owner            = "release/ci"
 intent           = "Emit CI actuals and LEM timing receipts without aggregating branch protection."
 failure_mode     = "Learned LEM estimates and lane receipts disappear after gate consolidation."
-proof_obligation = "Read needs context, optional timing sidecar, and write target/ci/ci-actuals.json."
+proof_obligation = "After admission, Cargo Deny and source validation, write target/ci/ci-actuals.json from job results and any available timing data. Timing and upload are best effort."
 evidence         = ["GITHUB_STEP_SUMMARY", "target/ci/needs.json", "target/ci/timings.json", "target/ci/ci-actuals.json"]
 allowed_triggers = ["pull_request", "push"]
 duplicate_of     = []
-review_after     = "2026-07-07"
-expires          = "2026-12-07"
+review_after     = "2027-01-11"
+expires          = "2027-02-11"
 
 [[lane]]
 id               = "release_consumer_assets"
