@@ -16,7 +16,10 @@ pub(crate) fn find_workspace_root(start: &Path) -> Result<PathBuf> {
         };
         let manifest: toml::Table = toml::from_str(&content)
             .with_context(|| format!("Failed to parse TOML in {}", path.display()))?;
-        if manifest.get("workspace").is_some_and(toml::Value::is_table) {
+        if let Some(workspace) = manifest.get("workspace") {
+            if !workspace.is_table() {
+                bail!("Expected a workspace table in {}", path.display());
+            }
             return Ok(dir.to_path_buf());
         }
     }
@@ -107,6 +110,27 @@ mod tests {
         assert_eq!(find_workspace_root(&start)?, root);
         assert_eq!(find_workspace_root(&member)?, root);
         assert_eq!(find_workspace_root(root)?, root);
+        Ok(())
+    }
+
+    #[test]
+    fn invalid_workspace_does_not_redirect_a_bump_to_an_outer_manifest() -> Result<()> {
+        let temp = tempfile::tempdir()?;
+        fs::write(temp.path().join("Cargo.toml"), "[workspace]")?;
+        let member = temp.path().join("member");
+        fs::create_dir(&member)?;
+        let manifest = member.join("Cargo.toml");
+        fs::write(&manifest, "workspace = false")?;
+        let error = find_workspace_root(&member)
+            .err()
+            .context("invalid workspace should stop discovery")?;
+        assert_eq!(
+            error.to_string(),
+            format!("Expected a workspace table in {}", manifest.display())
+        );
+
+        fs::write(&manifest, "[workspace]")?;
+        assert_eq!(find_workspace_root(&member)?, member);
         Ok(())
     }
 
