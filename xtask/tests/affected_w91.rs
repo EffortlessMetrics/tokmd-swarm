@@ -575,6 +575,42 @@ fn affected_version_tool_changes_run_the_shared_discovery_and_consumer_tests() -
 }
 
 #[test]
+fn file_policy_changes_select_the_walk_and_its_invariant() -> Result<()> {
+    let policy = workspace_root()?.join("ci/proof.toml");
+    let checker = "xtask/src/tasks/file_policy.rs";
+    for paths in [
+        vec![checker],
+        vec![
+            checker,
+            "policy/non-rust-allowlist.toml",
+            "docs/FILE_POLICY.md",
+        ],
+    ] {
+        let report = affected_fixture(&paths, &policy)?;
+        ensure!(array_len(&report, "unknown_files")? == 0);
+        scope(&report, "proof_control_plane")?;
+        let commands = scope(&report, "file_policy")?
+            .get("proof")
+            .and_then(serde_json::Value::as_array)
+            .context("file policy commands")?;
+        for command in [
+            "cargo xtask check-file-policy",
+            "cargo test -p xtask file_policy",
+        ] {
+            ensure!(
+                commands
+                    .iter()
+                    .filter(|value| value.as_str() == Some(command))
+                    .count()
+                    == 1,
+                "missing or duplicated file policy proof: {command}"
+            );
+        }
+    }
+    Ok(())
+}
+
+#[test]
 fn shared_dates_change_selects_its_unit_tests_once() -> Result<()> {
     let report = affected_fixture(
         &["xtask/src/tasks/dates.rs"],

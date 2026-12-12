@@ -112,6 +112,9 @@ pub fn run(args: FilePolicyArgs) -> Result<()> {
             Err(_) => continue,
         };
         let rel_str = rel.to_string_lossy().replace('\\', "/");
+        if is_python_bytecode(&rel) {
+            continue;
+        }
         if rel_str.ends_with(".rs") {
             rust_skipped += 1;
             continue;
@@ -199,6 +202,16 @@ fn validate_entries(entries: &[Entry], findings: &mut Vec<String>) {
             ));
         }
     }
+}
+
+// Python's test runner writes bytecode next to imported modules. Keep
+// checking every other file in the directory, including nested sources.
+fn is_python_bytecode(path: &Path) -> bool {
+    path.extension().is_some_and(|ext| ext == "pyc")
+        && path
+            .parent()
+            .and_then(Path::file_name)
+            .is_some_and(|dir| dir == "__pycache__")
 }
 
 fn is_skipped(path: &Path, root: &Path) -> bool {
@@ -382,7 +395,7 @@ mod tests {
             );
         }
         let output = match std::process::Command::new("git")
-            .arg("ls-files")
+            .args(["ls-files", "-z"])
             .current_dir(root)
             .env("LC_ALL", "C")
             .output()
@@ -430,9 +443,12 @@ mod tests {
     /// from "the filter never matches anything".
     fn tracked_offenders(listing: &str) -> Vec<&str> {
         listing
-            .lines()
+            .split('\0')
             .filter(|line| !line.is_empty())
-            .filter(|line| line.split('/').any(|c| SKIP_DIRS_ANY_DEPTH.contains(&c)))
+            .filter(|line| {
+                is_python_bytecode(Path::new(line))
+                    || line.split('/').any(|c| SKIP_DIRS_ANY_DEPTH.contains(&c))
+            })
             .collect()
     }
 
@@ -440,14 +456,34 @@ mod tests {
     fn tracked_offenders_finds_files_under_a_skipped_component() {
         // The positive case the repo itself cannot provide. Without this, a
         // filter that matched nothing would pass the invariant test forever.
-        let listing = "src/main.rs\nfixtures/target/blob.json\ndocs/guide.md\ntarget/out.bin\n";
+        let listing = "src/main.rs\0fixtures/target/blob.json\0docs/guide.md\0target/out.bin\0";
         assert_eq!(
             tracked_offenders(listing),
             vec!["fixtures/target/blob.json", "target/out.bin"]
         );
         // A clean listing must stay clean -- including paths that merely
         // contain the component name as a substring.
-        assert!(tracked_offenders("src/targeting.rs\ndocs/on-target.md\n").is_empty());
+        assert!(tracked_offenders("src/targeting.rs\0docs/on-target.md\0").is_empty());
+    }
+
+    #[test]
+    fn only_generated_python_bytecode_is_skipped_and_must_be_untracked() {
+        let cache = "scripts/__pycache__/a\nb.cpython-312.pyc";
+        assert!(is_python_bytecode(Path::new(cache)));
+        assert_eq!(
+            tracked_offenders(&format!("src/main.rs\0{cache}\0")),
+            vec![cache]
+        );
+        for source in [
+            "scripts/a.pyc",
+            "scripts/__pycache__/tool.py",
+            "scripts/__pycache__/notes.txt",
+            "scripts/__pycache__/sub/a.pyc",
+            "scripts/prefix__pycache__/a.pyc",
+        ] {
+            assert!(!is_python_bytecode(Path::new(source)));
+            assert!(tracked_offenders(source).is_empty());
+        }
     }
 
     #[test]
