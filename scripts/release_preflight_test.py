@@ -57,7 +57,6 @@ class ReleasePreflightTests(unittest.TestCase):
     def exercise(self, *, bypass, outcome, version="1.0.0", budget=60):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
-            (root / "wall").write_text("500000\n", encoding="utf-8")
             env = {
                 "PATH": os.environ["PATH"], "PREFLIGHT_ROOT": "out",
                 "GITHUB_ENV": "env", "GITHUB_STEP_SUMMARY": "summary",
@@ -81,6 +80,7 @@ class ReleasePreflightTests(unittest.TestCase):
             self.assertEqual(env["IDENTITY_VERIFIED"], "true")
             cache = step("Cache Rust build artifacts (best effort)")
             self.assertIn("id: rust_cache\n        if: ${{ !inputs.bypass_cache }}\n", cache)
+            self.assertIn("        continue-on-error: true", cache.splitlines())
             run("Record cache outcome")
             lines = (root / "out/cache.txt").read_text().splitlines()
             self.assertEqual(lines[:2], [
