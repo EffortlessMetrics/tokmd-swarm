@@ -662,6 +662,74 @@ fn git_fixture_changes_run_the_scanner_and_cli_consumers() -> Result<()> {
 }
 
 #[test]
+fn git_fixture_changes_run_all_the_integration_targets() -> Result<()> {
+    require_proofs_once(
+        &[
+            "crates/tokmd-git/tests/support/mod.rs",
+            "crates/tokmd-git/tests/git_contract_w64.rs",
+            "crates/tokmd-git/tests/bdd.rs",
+            "crates/tokmd-git/tests/properties.rs",
+        ],
+        "git_subprocess_boundary",
+        &[
+            "cargo test --locked -p tokmd-git --test bdd --test bdd_extended --test boundary_w53 --test deep --test deep_git_w48 --test deep_w43 --test deep_w70 --test git_contract_w64 --test git_depth_w60 --test git_w74 --test properties --verbose",
+            "cargo test -p tokmd-git --test integration --verbose",
+        ],
+    )?;
+    require_proofs_once(
+        &[
+            "crates/tokmd-scan/src/walk/git/command.rs",
+            "crates/tokmd-scan/tests/support/git.rs",
+            "crates/tokmd-scan/tests/walk_bdd.rs",
+            "crates/tokmd-scan/tests/walk_bdd_extended.rs",
+            "crates/tokmd-scan/tests/walk_deep_w43.rs",
+            "crates/tokmd-scan/tests/walk_deep_w48.rs",
+            "crates/tokmd-scan/tests/walk_depth_w63.rs",
+        ],
+        "git_subprocess_boundary",
+        &[
+            "cargo test --locked -p tokmd-scan --test walk_bdd --test walk_bdd_extended --test walk_deep_w43 --test walk_deep_w48 --test walk_depth_w63 --verbose",
+        ],
+    )?;
+    require_proofs_once(
+        &[
+            "crates/tokmd-scan/tests/bdd.rs",
+            "crates/tokmd-scan/tests/walk_properties_traversal.rs",
+        ],
+        "model_scan_path_normalization",
+        &[
+            "cargo test --locked -p tokmd-scan --test bdd --test walk_properties_traversal --verbose",
+        ],
+    )?;
+    require_proofs_once(
+        &[
+            "crates/tokmd/tests/common/mod.rs",
+            "crates/tokmd/tests/analyze_integration.rs",
+            "crates/tokmd/tests/evidence_packet_integration.rs",
+            "crates/tokmd/tests/schema_validation.rs",
+        ],
+        "tokmd_cli",
+        &[
+            "cargo test --locked -p tokmd --all-features --test analyze_integration --test evidence_packet_integration --test schema_validation --verbose",
+        ],
+    )?;
+    require_proofs_once(
+        &[
+            "crates/tokmd/tests/common/mod.rs",
+            "crates/tokmd/tests/cockpit_integration.rs",
+            "crates/tokmd/tests/cockpit_cli_w71.rs",
+            "crates/tokmd/tests/cockpit_cli_w75.rs",
+        ],
+        "tokmd_cockpit",
+        &[
+            "cargo test --locked -p tokmd --test cockpit_cli_w71 --test cockpit_cli_w75 --verbose",
+            "cargo test --locked -p tokmd --test cockpit_integration --test cockpit_paths --verbose",
+        ],
+    )?;
+    Ok(())
+}
+
+#[test]
 fn affected_version_tool_changes_run_the_shared_discovery_and_consumer_tests() -> Result<()> {
     let paths = [
         "xtask/src/tasks/bump.rs",
