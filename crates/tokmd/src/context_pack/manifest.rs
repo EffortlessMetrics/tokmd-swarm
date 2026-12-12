@@ -1,13 +1,11 @@
 //! Context bundle directory receipt and manifest writing.
 
-use crate::bundle_generation::{StagedWriter, boundary, write_file};
-use std::fs::File;
-use std::io::{Read, Write};
+use crate::bundle_generation::{StagedWriter, boundary, hash_file, write_file};
+use std::io::Write;
 use std::path::Path;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use anyhow::{Context, Result};
-use blake3::Hasher;
 use tokmd_types::{
     ArtifactEntry, ArtifactHash, CONTEXT_BUNDLE_SCHEMA_VERSION, CONTEXT_SCHEMA_VERSION,
     ContextBundleManifest, ContextExcludedPath, ContextFileRow, ContextReceipt, ToolInfo,
@@ -87,7 +85,6 @@ pub(crate) fn write_bundle_directory(
     let bundle_bytes = counter.bytes() as usize;
     drop(counter);
     let bundle_hash = hash_file(&bundle_path)?;
-    boundary("hash", &bundle_path)?;
 
     // Publish the selection receipt only after required rendering succeeds.
     let receipt_audit =
@@ -171,19 +168,4 @@ pub(crate) fn write_bundle_directory(
     eprintln!("  - manifest.json ({} bytes)", manifest_json.len());
 
     Ok(bundle_bytes)
-}
-
-fn hash_file(path: &Path) -> Result<String> {
-    let mut file =
-        File::open(path).with_context(|| format!("Failed to open {}", path.display()))?;
-    let mut hasher = Hasher::new();
-    let mut buf = [0u8; 8 * 1024];
-    loop {
-        let n = file.read(&mut buf)?;
-        if n == 0 {
-            break;
-        }
-        hasher.update(&buf[..n]);
-    }
-    Ok(hasher.finalize().to_hex().to_string())
 }

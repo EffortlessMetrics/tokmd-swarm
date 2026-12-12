@@ -3,8 +3,12 @@ use std::fs::{self, File};
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 
-use anyhow::{Context, Result, bail, ensure};
+use anyhow::{Context, Result, ensure};
 use tokmd_types::ArtifactEntry;
+
+mod switch;
+#[cfg(test)]
+mod tests;
 
 const MANIFEST: &str = "manifest.json";
 const STAGE: &str = ".tokmd-bundle-stage";
@@ -30,7 +34,8 @@ pub(crate) struct Generation {
 
 impl Generation {
     pub(crate) fn begin(dest: &Path, force: bool) -> Result<Self> {
-        fs::create_dir_all(dest)?;
+        fs::create_dir_all(dest)
+            .with_context(|| format!("Failed to create bundle directory: {}", dest.display()))?;
         let stage = dest.join(STAGE);
         let builder = fs::DirBuilder::new();
         #[cfg(unix)]
@@ -61,7 +66,9 @@ impl Generation {
             )
             .arg(&generation.stage)
             .args(["/inheritance:r", "/grant:r", "*S-1-3-4:(OI)(CI)F", "/Q"])
-            .status()?;
+            .stdout(std::process::Stdio::null())
+            .status()
+            .context("Could not restrict the Windows bundle staging directory")?;
             ensure!(status.success(), "Cannot make bundle staging private");
         }
         if !force {
@@ -82,15 +89,17 @@ impl Generation {
 
     pub(crate) fn publish(self, manifest_json: &str, entries: &[ArtifactEntry]) -> Result<()> {
         write_file(&self.stage.join(MANIFEST), manifest_json)?;
-        self.commit(manifest_json, entries)
-    }
-
-    fn commit(mut self, manifest_json: &str, entries: &[ArtifactEntry]) -> Result<()> {
         ensure!(
             fs::read(self.stage.join(MANIFEST))? == manifest_json.as_bytes(),
             "Staged manifest changed"
         );
-        let mut names = Vec::new();
+        let names = self.verified_members(entries)?;
+        switch::replace(self, &names)
+    }
+
+    /// Validate the complete inventory before touching the previous generation.
+    fn verified_members<'a>(&self, entries: &'a [ArtifactEntry]) -> Result<Vec<&'a str>> {
+        let mut names = Vec::with_capacity(entries.len());
         for entry in entries {
             let name = entry.path.as_str();
             ensure!(
@@ -115,142 +124,16 @@ impl Generation {
         ensure!(names.contains(&MANIFEST), "Missing manifest");
         names.retain(|name| *name != MANIFEST);
         names.push(MANIFEST);
-        let mut saved = Vec::new();
-        let mut installed = Vec::new();
-        let mut rewritten = Vec::new();
-        let original = |name: &str| self.stage.join(format!("original-{name}"));
-        let backup = |name: &str| self.stage.join(format!("previous-{name}"));
-        let switch = (|| -> Result<()> {
-            for &name in names.iter().rev() {
-                let path = self.dest.join(name);
-                match fs::symlink_metadata(&path) {
-                    Ok(meta) => {
-                        ensure!(
-                            meta.is_file(),
-                            "Refusing to replace non-file {}",
-                            path.display()
-                        );
-                        ensure!(
-                            !meta.permissions().readonly(),
-                            "Read-only bundle artifact {}",
-                            path.display()
-                        );
-                        let old = File::options().read(true).write(true).open(&path)?;
-                        ensure_single_link(&old)?;
-                        // Preserve the existing file object, including its access control
-                        // and ownership. The private backup retains the original bytes.
-                        let backup_path = backup(name);
-                        let mut copy = StagedWriter::create(&backup_path)?;
-                        io::copy(&mut &old, &mut copy)?;
-                        copy.flush()?;
-                        drop(copy);
-                        drop(old);
-                        verify_copy(&path, &backup_path)?;
-                        fs::rename(path, original(name))?;
-                        saved.push(name);
-                        boundary("withdraw", &self.dest.join(name))?;
-                    }
-                    Err(err) if err.kind() == io::ErrorKind::NotFound => (),
-                    Err(err) => return Err(err.into()),
-                }
-            }
-            for &name in &names {
-                let source = if saved.contains(&name) {
-                    let path = original(name);
-                    rewritten.push(name);
-                    overwrite_existing(&self.stage.join(name), &path)?;
-                    path
-                } else {
-                    self.stage.join(name)
-                };
-                fs::rename(source, self.dest.join(name))?;
-                installed.push(name);
-                boundary("install", &self.dest.join(name))?;
-            }
-            Ok(())
-        })();
-        if let Err(error) = switch {
-            // Stop at the first rollback error, keeping backups and the writer reservation.
-            self.keep = true;
-            let rollback = (|| -> io::Result<()> {
-                for name in installed.into_iter().rev() {
-                    if saved.contains(&name) {
-                        fs::rename(self.dest.join(name), original(name))?;
-                    } else {
-                        fs::remove_file(self.dest.join(name))?;
-                    }
-                }
-                for name in saved.into_iter().rev() {
-                    if rewritten.contains(&name) {
-                        overwrite_existing(&backup(name), &original(name))?;
-                    }
-                    fs::rename(original(name), self.dest.join(name))?;
-                }
-                Ok(())
-            })();
-            if let Err(rollback) = rollback {
-                bail!(
-                    "{error:#}; rollback failed: {rollback}; recover files from {}",
-                    self.stage.display()
-                );
-            }
-            self.keep = false;
-            return Err(error);
-        }
-        Ok(())
+        Ok(names)
     }
 }
 
-fn overwrite_existing(source: &Path, dest: &Path) -> io::Result<()> {
-    let mut input = File::open(source)?;
-    let mut output = StagedWriter {
-        file: File::options().write(true).truncate(true).open(dest)?,
-        path: dest,
-    };
-    io::copy(&mut input, &mut output)?;
-    output.flush()?;
-    drop(output);
-    verify_copy(source, dest)
-}
-
-fn verify_copy(source: &Path, dest: &Path) -> io::Result<()> {
-    fn digest(path: &Path) -> io::Result<blake3::Hash> {
-        let hash = blake3::Hasher::new()
-            .update_reader(File::open(path)?)?
-            .finalize();
-        boundary("copy hash", path)?;
-        Ok(hash)
-    }
-    if digest(source)? != digest(dest)? {
-        return Err(io::Error::other(format!(
-            "Bundle copy mismatch at {}",
-            dest.display()
-        )));
-    }
-    Ok(())
-}
-
-fn ensure_single_link(file: &File) -> Result<()> {
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::MetadataExt;
-        let metadata = file.metadata()?;
-        ensure!(
-            metadata.nlink() == 1 && metadata.mode() & 0o7000 == 0,
-            "Refusing to rewrite a multiply-linked or special-mode artifact"
-        );
-    }
-    #[cfg(windows)]
-    ensure!(
-        winapi_util::file::information(file)?.number_of_links() == 1,
-        "Refusing to rewrite a multiply-linked artifact"
-    );
-    #[cfg(not(any(unix, windows)))]
-    {
-        let _ = file;
-        bail!("Cannot verify output file links on this platform");
-    }
-    Ok(())
+/// Stream a digest for both bundle writers without loading the payload in memory.
+pub(crate) fn hash_file(path: &Path) -> Result<String> {
+    let file = File::open(path).with_context(|| format!("Failed to open {}", path.display()))?;
+    let hash = blake3::Hasher::new().update_reader(file)?.finalize();
+    boundary("hash", path)?;
+    Ok(hash.to_hex().to_string())
 }
 
 impl Drop for Generation {
@@ -349,174 +232,4 @@ pub(crate) fn boundary(op: &str, path: &Path) -> io::Result<()> {
         }
         Ok(())
     })
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use clap::Parser;
-    use std::collections::BTreeMap;
-
-    fn snapshot(dir: &Path) -> Result<BTreeMap<String, Vec<u8>>> {
-        let mut files = BTreeMap::new();
-        for entry in fs::read_dir(dir)? {
-            let entry = entry?;
-            files.insert(
-                entry
-                    .file_name()
-                    .into_string()
-                    .map_err(|_| anyhow::anyhow!("invalid test name"))?,
-                fs::read(entry.path())?,
-            );
-        }
-        Ok(files)
-    }
-
-    pub(super) fn verify_visible(dir: &Path) -> Result<()> {
-        #[derive(serde::Deserialize)]
-        struct Manifest {
-            artifacts: Vec<ArtifactEntry>,
-        }
-        let manifest: Manifest = serde_json::from_slice(&fs::read(dir.join(MANIFEST))?)?;
-        for entry in manifest.artifacts {
-            if entry.path == MANIFEST {
-                continue;
-            }
-            let bytes = fs::read(dir.join(entry.path))?;
-            let hash = entry.hash.context("missing hash")?;
-            ensure!(
-                entry.bytes == bytes.len() as u64
-                    && hash.algo == "blake3"
-                    && hash.hash == blake3::hash(&bytes).to_hex().as_str(),
-                "digest mismatch"
-            );
-        }
-        Ok(())
-    }
-
-    #[test]
-    fn file_destination_reports_the_path_without_replacing_it() -> Result<()> {
-        let root = tempfile::tempdir()?;
-        let dest = root.path().join("my-bundle");
-        fs::write(&dest, "retained")?;
-        let error = Generation::begin(&dest, true)
-            .err()
-            .context("accepted a file destination")?;
-        ensure!(
-            error.to_string() == format!("Failed to create bundle directory: {}", dest.display()),
-            "missing destination context: {error:#}"
-        );
-        ensure!(fs::read(&dest)? == b"retained");
-        Ok(())
-    }
-
-    #[test]
-    fn failed_replacement_preserves_every_byte() -> Result<()> {
-        for command in ["context", "handoff"] {
-            let tmp = tempfile::tempdir()?;
-            let input = tmp.path().join("input");
-            let out = tmp.path().join("output");
-            fs::create_dir(&input)?;
-            fs::create_dir(&out)?;
-            fs::write(out.join("notes"), "user data")?;
-            let source = input.join("demo.rs");
-            let run = || -> Result<()> {
-                let mut argv = vec![
-                    "tokmd",
-                    "--no-progress",
-                    command,
-                    input.to_str().context("fixture path")?,
-                    "--no-git",
-                    "--force",
-                    "--output-dir",
-                    out.to_str().context("fixture path")?,
-                ];
-                if command == "handoff" {
-                    let link = input.to_str().context("fixture path")?;
-                    argv.extend([
-                        "--review-packet-dir",
-                        link,
-                        "--proof-plan",
-                        link,
-                        "--evidence-packet",
-                        link,
-                    ]);
-                }
-                let cli = crate::cli::Cli::try_parse_from(argv)?;
-                crate::commands::dispatch(cli, &crate::ResolvedConfig::default())
-            };
-            fs::write(&source, "fn old() {}")?;
-            run()?;
-            let member = out.join(if command == "context" {
-                "receipt.json"
-            } else {
-                "map.jsonl"
-            });
-            let member_bytes = fs::read(&member)?;
-            fs::write(&member, vec![b'x'; member_bytes.len()])?;
-            ensure!(verify_visible(&out).is_err());
-            fs::remove_file(&member)?;
-            ensure!(verify_visible(&out).is_err());
-            fs::write(&member, member_bytes)?;
-            ensure!(Generation::begin(&out, false).is_err());
-            fs::create_dir(out.join(STAGE))?;
-            fs::write(out.join(STAGE).join("notes"), "keep")?;
-            ensure!(run().is_err());
-            ensure!(fs::read(out.join(STAGE).join("notes"))? == b"keep");
-            fs::remove_file(out.join(STAGE).join("notes"))?;
-            fs::remove_dir(out.join(STAGE))?;
-            let permissions = member.metadata()?.permissions();
-            let mut readonly = permissions.clone();
-            readonly.set_readonly(true);
-            fs::set_permissions(&member, readonly)?;
-            ensure!(run().is_err());
-            verify_visible(&out)?;
-            fs::set_permissions(&member, permissions)?;
-            #[cfg(unix)]
-            {
-                use std::os::unix::fs::PermissionsExt;
-                fs::set_permissions(&member, fs::Permissions::from_mode(0o600))?;
-            }
-            let alias = tmp.path().join("alias");
-            fs::hard_link(&member, &alias)?;
-            ensure!(run().is_err(), "accepted multiply-linked output");
-            ensure!(fs::read(&alias)? == fs::read(&member)?);
-            fs::remove_file(alias)?;
-            #[cfg(unix)]
-            let original_inode = std::os::unix::fs::MetadataExt::ino(&member.metadata()?);
-            let previous = snapshot(&out)?;
-            fs::write(&source, "fn replacement() {}")?;
-            for fail_at in 1.. {
-                FAULT.set(Some((fail_at, 0)));
-                let result = run();
-                let (_, count) = FAULT.take().context("missing test counter")?;
-                if count < fail_at {
-                    result?;
-                    break;
-                }
-                ensure!(result.is_err(), "fault {fail_at} ignored");
-                ensure!(
-                    snapshot(&out)? == previous,
-                    "{command} fault {fail_at} damaged previous generation"
-                );
-            }
-            let payload = if command == "context" {
-                "bundle.txt"
-            } else {
-                "code.txt"
-            };
-            ensure!(fs::read_to_string(out.join(payload))?.contains("replacement"));
-            #[cfg(unix)]
-            {
-                use std::os::unix::fs::PermissionsExt;
-                ensure!(member.metadata()?.permissions().mode() & 0o777 == 0o600);
-                ensure!(std::os::unix::fs::MetadataExt::ino(&member.metadata()?) == original_inode);
-            }
-            let old_manifest = previous.get(MANIFEST).context("old manifest")?;
-            fs::write(out.join(MANIFEST), old_manifest)?;
-            ensure!(verify_visible(&out).is_err(), "accepted stale manifest");
-            ensure!(fs::read(out.join("notes"))? == b"user data");
-        }
-        Ok(())
-    }
 }

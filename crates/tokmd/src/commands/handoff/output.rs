@@ -1,14 +1,12 @@
 //! Handoff bundle output writers.
 
-use crate::bundle_generation::{StagedWriter, boundary, write_file};
+use crate::bundle_generation::{StagedWriter, boundary, hash_file, write_file};
 #[cfg(test)]
 use std::fs;
-use std::fs::File;
-use std::io::{Read, Write};
+use std::io::Write;
 use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result};
-use blake3::Hasher;
 use serde_json::{Value, json};
 use tokmd_types::{
     ArtifactEntry, ArtifactHash, ContextFileRow, ExportData, FileKind, HandoffIntelligence,
@@ -59,7 +57,6 @@ pub(super) fn write_payloads(
     let map_path = out_dir.join("map.jsonl");
     let map_bytes = write_map_jsonl(&map_path, export)?;
     let map_hash = hash_file(&map_path)?;
-    boundary("hash", &map_path)?;
 
     let intelligence_path = out_dir.join("intelligence.json");
     let intelligence_json = serde_json::to_string_pretty(intelligence)?;
@@ -72,7 +69,6 @@ pub(super) fn write_payloads(
     let code_path = out_dir.join("code.txt");
     let code_bytes = write_code_bundle(&code_path, selected, compress, input_paths)?;
     let code_hash = hash_file(&code_path)?;
-    boundary("hash", &code_path)?;
 
     let artifacts = vec![
         ArtifactEntry {
@@ -848,21 +844,6 @@ fn write_code_bundle(
 
 fn hash_bytes(bytes: &[u8]) -> String {
     blake3::hash(bytes).to_hex().to_string()
-}
-
-fn hash_file(path: &Path) -> Result<String> {
-    let mut file =
-        File::open(path).with_context(|| format!("Failed to open {}", path.display()))?;
-    let mut hasher = Hasher::new();
-    let mut buf = [0u8; 8 * 1024];
-    loop {
-        let n = file.read(&mut buf)?;
-        if n == 0 {
-            break;
-        }
-        hasher.update(&buf[..n]);
-    }
-    Ok(hasher.finalize().to_hex().to_string())
 }
 
 #[cfg(test)]

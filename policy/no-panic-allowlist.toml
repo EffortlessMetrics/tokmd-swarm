@@ -3483,25 +3483,6 @@ line = 963
 column = 20
 
 [[allow]]
-id = "panic-0189"
-path = "crates/tokmd/src/commands/handoff/output.rs"
-family = "range_indexing"
-classification = "production"
-owner = "tokmd"
-explanation = "receipted baseline debt; remove or make fallible before expiry"
-expires = "2026-12-31"
-
-[allow.selector]
-kind = "indexing"
-container = "hash_file"
-callee = "[]"
-receiver_fingerprint = "buf[.. n]"
-
-[allow.last_seen]
-line = 917
-column = 23
-
-[[allow]]
 id = "panic-0190"
 path = "crates/tokmd/src/commands/render.rs"
 family = "unwrap"
@@ -3861,25 +3842,6 @@ receiver_fingerprint = "right[\"status\"]"
 [allow.last_seen]
 line = 73
 column = 55
-
-[[allow]]
-id = "panic-0209"
-path = "crates/tokmd/src/context_pack/manifest.rs"
-family = "range_indexing"
-classification = "production"
-owner = "tokmd"
-explanation = "receipted baseline debt; remove or make fallible before expiry"
-expires = "2026-12-31"
-
-[allow.selector]
-kind = "indexing"
-container = "hash_file"
-callee = "[]"
-receiver_fingerprint = "buf[.. n]"
-
-[allow.last_seen]
-line = 195
-column = 23
 
 [[allow]]
 id = "panic-0210"
