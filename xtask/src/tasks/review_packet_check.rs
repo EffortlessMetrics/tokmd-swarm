@@ -266,6 +266,10 @@ fn verify_artifact_hash(
 }
 
 fn packet_relative_path(path: &str) -> std::result::Result<PathBuf, &'static str> {
+    // Path::components would silently turn "comment.md/." into "comment.md".
+    if !path.is_empty() && matches!(path.rsplit(std::path::is_separator).next(), Some("" | ".")) {
+        return Err("path must name a file");
+    }
     let path = Path::new(path);
     if path.as_os_str().is_empty() {
         return Err("path is empty");
