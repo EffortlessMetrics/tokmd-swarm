@@ -463,6 +463,26 @@ fn output_and_log_collision_does_not_suggest_retrying_a_network_request() -> Res
 }
 
 #[test]
+#[cfg(unix)]
+fn unresolved_output_parent_keeps_the_local_repair() -> Result<()> {
+    let dir = tempdir()?;
+    let root = dir.path();
+    fs::write(root.join("sample.rs"), source(false))?;
+    Command::new(env!("CARGO_BIN_EXE_tokmd"))
+        .current_dir(root)
+        .timeout(Duration::from_secs(5))
+        .args(["context", "--mode", "json", "--output", "timeout/../dest"])
+        .assert()
+        .code(1)
+        .stdout("")
+        .stderr(predicate::str::contains("Use a direct output path"))
+        .stderr(predicate::str::contains("Hints:").not());
+    assert!(!root.join("dest").exists());
+    assert!(!root.join("timeout").exists());
+    Ok(())
+}
+
+#[test]
 fn explicit_source_cannot_also_be_a_destination() -> Result<()> {
     let dir = tempdir()?;
     let root = dir.path();

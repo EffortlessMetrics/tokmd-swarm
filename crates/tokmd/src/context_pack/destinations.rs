@@ -66,8 +66,10 @@ fn destination_path(path: &Path) -> Result<PathBuf> {
                     !missing
                         .components()
                         .any(|part| part == std::path::Component::ParentDir),
-                    "Cannot resolve .. through a missing directory in {}. Use a direct output path",
-                    path.display()
+                    OutputAlias(format!(
+                        "Cannot resolve .. through a missing directory in {}. Use a direct output path",
+                        path.display()
+                    ))
                 );
                 return Ok(parent.join(missing));
             }
