@@ -3,6 +3,109 @@ use super::*;
 use clap::Parser;
 use std::collections::BTreeMap;
 
+enum Fault {
+    Once { fail_at: usize, seen: usize },
+    InstallAndRestore { installed: bool },
+}
+
+thread_local! {
+    static FAULT: std::cell::RefCell<Option<Fault>> = const { std::cell::RefCell::new(None) };
+}
+
+pub(crate) fn boundary(op: &str, path: &Path) -> io::Result<()> {
+    if matches!(op, "withdraw" | "install") && FAULT.with_borrow(Option::is_some) {
+        let parent = path
+            .parent()
+            .ok_or_else(|| io::Error::other("missing destination"))?;
+        if op == "install" && path == parent.join(MANIFEST) {
+            let result = tests::verify_visible(parent);
+            assert!(
+                result.is_ok(),
+                "mixed visible generation after {op}: {result:?}"
+            );
+        } else {
+            let public = fs::symlink_metadata(parent.join(MANIFEST));
+            assert!(
+                matches!(public, Err(ref error) if error.kind() == io::ErrorKind::NotFound),
+                "public manifest visible or inaccessible during {op} of {}: {public:?}",
+                path.display()
+            );
+        }
+    }
+    let fail = FAULT.with_borrow_mut(|fault| match fault {
+        Some(Fault::Once { fail_at, seen }) => {
+            *seen += 1;
+            *seen == *fail_at
+        }
+        Some(Fault::InstallAndRestore { installed }) => {
+            *installed |= op == "install";
+            *installed
+        }
+        None => false,
+    });
+    if fail {
+        return Err(io::Error::other(format!(
+            "injected {op} after {}",
+            path.display()
+        )));
+    }
+    Ok(())
+}
+
+/// Try every single failure on the real writer, then leave the successful generation in place.
+fn sweep_failures(command: &str, out: &Path, run: &impl Fn() -> Result<()>) -> Result<()> {
+    let previous = snapshot(out)?;
+    // Keep a broken counter or a runaway fixture from hanging this suite.
+    for fail_at in 1..=512 {
+        FAULT.set(Some(Fault::Once { fail_at, seen: 0 }));
+        let result = run();
+        let Some(Fault::Once { seen, .. }) = FAULT.take() else {
+            anyhow::bail!("missing test counter");
+        };
+        if seen < fail_at {
+            result?;
+            ensure!(seen > 0, "no {command} failure points exercised");
+            return verify_visible(out);
+        }
+        ensure!(result.is_err(), "{command} fault {fail_at} ignored");
+        ensure!(
+            snapshot(out)? == previous,
+            "{command} fault {fail_at} changed the output directory"
+        );
+    }
+    anyhow::bail!("{command} fault sweep did not finish")
+}
+
+fn check_failed_rollback(out: &Path, run: &impl Fn() -> Result<()>) -> Result<()> {
+    let previous = snapshot(out)?;
+    FAULT.set(Some(Fault::InstallAndRestore { installed: false }));
+    let result = run();
+    FAULT.take();
+    let error = result.err().context("accepted a failed rollback")?;
+    let message = format!("{error:#}");
+    let stage = out.join(STAGE);
+    ensure!(
+        message.contains("injected install")
+            && message.contains("rollback failed")
+            && message.contains(&stage.display().to_string()),
+        "missing recovery details: {message}"
+    );
+    ensure!(
+        !out.join(MANIFEST).try_exists()?,
+        "advertised an incomplete recovery"
+    );
+    ensure!(run().is_err(), "overwrote a recovery reservation");
+    for (name, bytes) in previous {
+        let path = if MEMBERS.contains(&name.as_str()) {
+            stage.join(format!("previous-{name}"))
+        } else {
+            out.join(&name)
+        };
+        ensure!(fs::read(path)? == bytes, "lost recovery bytes for {name}");
+    }
+    Ok(())
+}
+
 fn snapshot(dir: &Path) -> Result<BTreeMap<String, Vec<u8>>> {
     let mut files = BTreeMap::new();
     for entry in fs::read_dir(dir)? {
@@ -57,7 +160,7 @@ fn file_destination_reports_the_path_without_replacing_it() -> Result<()> {
 }
 
 #[test]
-fn failed_replacement_preserves_every_byte() -> Result<()> {
+fn failed_publication_and_replacement_preserve_every_byte() -> Result<()> {
     for command in ["context", "handoff"] {
         let tmp = tempfile::tempdir()?;
         let input = tmp.path().join("input");
@@ -92,7 +195,7 @@ fn failed_replacement_preserves_every_byte() -> Result<()> {
             crate::commands::dispatch(cli, &crate::ResolvedConfig::default())
         };
         fs::write(&source, "fn old() {}")?;
-        run()?;
+        sweep_failures(command, &out, &run)?;
         let member = out.join(if command == "context" {
             "receipt.json"
         } else {
@@ -132,20 +235,7 @@ fn failed_replacement_preserves_every_byte() -> Result<()> {
         let original_inode = std::os::unix::fs::MetadataExt::ino(&member.metadata()?);
         let previous = snapshot(&out)?;
         fs::write(&source, "fn replacement() {}")?;
-        for fail_at in 1.. {
-            FAULT.set(Some((fail_at, 0)));
-            let result = run();
-            let (_, count) = FAULT.take().context("missing test counter")?;
-            if count < fail_at {
-                result?;
-                break;
-            }
-            ensure!(result.is_err(), "fault {fail_at} ignored");
-            ensure!(
-                snapshot(&out)? == previous,
-                "{command} fault {fail_at} damaged previous generation"
-            );
-        }
+        sweep_failures(command, &out, &run)?;
         let payload = if command == "context" {
             "bundle.txt"
         } else {
@@ -158,10 +248,15 @@ fn failed_replacement_preserves_every_byte() -> Result<()> {
             ensure!(member.metadata()?.permissions().mode() & 0o777 == 0o600);
             ensure!(std::os::unix::fs::MetadataExt::ino(&member.metadata()?) == original_inode);
         }
+        let new_manifest = fs::read(out.join(MANIFEST))?;
         let old_manifest = previous.get(MANIFEST).context("old manifest")?;
         fs::write(out.join(MANIFEST), old_manifest)?;
         ensure!(verify_visible(&out).is_err(), "accepted stale manifest");
+        fs::write(out.join(MANIFEST), new_manifest)?;
+        verify_visible(&out)?;
         ensure!(fs::read(out.join("notes"))? == b"user data");
+        fs::write(&source, "fn interrupted() {}")?;
+        check_failed_rollback(&out, &run)?;
     }
     Ok(())
 }

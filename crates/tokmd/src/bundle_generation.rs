@@ -198,41 +198,4 @@ pub(crate) fn boundary(_: &str, _: &Path) -> io::Result<()> {
 }
 
 #[cfg(test)]
-thread_local! {
-    static FAULT: std::cell::RefCell<Option<(usize, usize)>> = const { std::cell::RefCell::new(None) };
-}
-
-#[cfg(test)]
-pub(crate) fn boundary(op: &str, path: &Path) -> io::Result<()> {
-    if matches!(op, "withdraw" | "install") && FAULT.with_borrow(Option::is_some) {
-        let parent = path
-            .parent()
-            .ok_or_else(|| io::Error::other("missing destination"))?;
-        if op == "install" && path == parent.join(MANIFEST) {
-            let result = tests::verify_visible(parent);
-            assert!(
-                result.is_ok(),
-                "mixed visible generation after {op}: {result:?}"
-            );
-        } else {
-            let public = fs::symlink_metadata(parent.join(MANIFEST));
-            assert!(
-                matches!(public, Err(ref error) if error.kind() == io::ErrorKind::NotFound),
-                "public manifest visible or inaccessible during {op} of {}: {public:?}",
-                path.display()
-            );
-        }
-    }
-    FAULT.with_borrow_mut(|fault| {
-        if let Some((fail_at, count)) = fault {
-            *count += 1;
-            if *count == *fail_at {
-                return Err(io::Error::other(format!(
-                    "injected {op} after {}",
-                    path.display()
-                )));
-            }
-        }
-        Ok(())
-    })
-}
+pub(crate) use tests::boundary;
