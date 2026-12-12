@@ -103,8 +103,8 @@ impl PacketFiles {
     }
 
     #[cfg(not(any(unix, windows)))]
-    fn open_below(&self, local: &Path) -> Result<File> {
-        Ok(File::open(self.root.join(local))?)
+    fn open_below(&self, _local: &Path) -> Result<File> {
+        bail!("packet file identity checks require Unix or Windows")
     }
 }
 

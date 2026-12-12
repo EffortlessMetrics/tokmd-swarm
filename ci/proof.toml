@@ -1296,11 +1296,15 @@ coverage = true
 [[scope]]
 name = "review_packet_verifier"
 kind = "rust"
-paths = ["xtask/src/tasks/review_packet_check.rs", "xtask/src/tasks/review_packet_check/**"]
+paths = [
+  "xtask/Cargo.toml",
+  "xtask/src/tasks/review_packet_check.rs",
+  "xtask/src/tasks/review_packet_check/**",
+]
 packages = ["xtask", "tokmd-cockpit"]
 proof = [
-  "cargo test -p xtask review_packet --verbose",
-  "cargo test -p tokmd-cockpit review_packet --verbose",
+  "cargo test --locked -p xtask --bin xtask review_packet --verbose",
+  "cargo test --locked -p tokmd-cockpit --test bdd review_packet --verbose",
 ]
 reason = "The Rust-owned review packet verifier guards the cockpit review-packet artifact contract without changing cockpit receipt semantics."
 mutation = false
