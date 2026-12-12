@@ -1863,12 +1863,14 @@ name = "version_tools"
 kind = "rust"
 paths = [
   "xtask/src/tasks/bump.rs",
+  "xtask/src/tasks/bump/dev_dependencies.rs",
   "xtask/src/tasks/version_consistency.rs",
   "xtask/src/tasks/workspace.rs",
 ]
 packages = ["xtask"]
 proof = [
-  "cargo test --locked -p xtask --bin xtask --verbose -- tasks::workspace tasks::version_consistency",
+  "cargo test --locked -p xtask --bin xtask --verbose -- tasks::workspace tasks::version_consistency tasks::bump",
+  "cargo test --locked -p xtask --test publish_w71 --all-features",
 ]
 mutation = false
 coverage = false
@@ -1897,7 +1899,7 @@ paths = [
   "xtask/tests/publish_w71.rs",
 ]
 proof = [
-  "cargo test -p xtask --test publish_w71 --all-features",
+  "cargo test --locked -p xtask --test publish_w71 --all-features",
   "cargo xtask version-consistency",
   "cargo xtask publish-surface --json --verify-publish",
   "cargo xtask docs --check",
