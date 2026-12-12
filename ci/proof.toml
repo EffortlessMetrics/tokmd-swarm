@@ -947,6 +947,24 @@ mutation = true
 coverage = true
 
 [[scope]]
+name = "scan_completeness"
+kind = "rust"
+paths = [
+  "crates/tokmd-scan/src/completeness.rs",
+  "crates/tokmd-scan/src/ignore_patterns.rs",
+  "crates/tokmd-scan/src/lib.rs",
+  "crates/tokmd/tests/cli_scan_directory_errors.rs",
+  "crates/tokmd/tests/cli_scan_incomplete_output.rs",
+]
+packages = ["tokmd-scan", "tokmd"]
+proof = [
+  "cargo test --locked -p tokmd-scan --lib complete_scan --verbose",
+  "cargo test --locked -p tokmd --test cli_scan_directory_errors --test cli_scan_incomplete_output --verbose",
+]
+mutation = true
+coverage = true
+
+[[scope]]
 name = "git_subprocess_boundary"
 kind = "rust"
 paths = [
@@ -956,7 +974,9 @@ paths = [
   "crates/tokmd-git/tests/**",
   "crates/tokmd-scan/src/walk/git.rs",
   "crates/tokmd-scan/src/walk/mod.rs",
+  "crates/tokmd-scan/tests/walk_git_path_encoding.rs",
   "crates/tokmd/src/git_support.rs",
+  "crates/tokmd/tests/git_discovery_encoding.rs",
 ]
 packages = ["tokmd-git", "tokmd-scan", "tokmd"]
 proof = [
@@ -964,6 +984,8 @@ proof = [
   "cargo test -p tokmd-git --test integration --verbose",
   "cargo test -p tokmd-scan git_cmd_removes --verbose",
   "cargo test -p tokmd git_cmd_removes --verbose",
+  "cargo test --locked -p tokmd-scan --test walk_git_path_encoding --verbose",
+  "cargo test --locked -p tokmd --features analysis,walk --test git_discovery_encoding --verbose",
 ]
 mutation = true
 coverage = true
