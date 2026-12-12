@@ -498,6 +498,18 @@ fn affected_core_ffi_parsers_check_standalone_feature_builds() -> Result<()> {
 }
 
 #[test]
+fn affected_git_patch_sources_run_the_git_unit_suite() -> Result<()> {
+    require_proof_once(
+        &[
+            "crates/tokmd-git/src/added_lines.rs",
+            "crates/tokmd-git/src/lib.rs",
+        ],
+        "git_subprocess_boundary",
+        "cargo test --locked -p tokmd-git --lib --verbose",
+    )
+}
+
+#[test]
 fn affected_cli_recovery_and_determinism_select_their_analysis_tests() -> Result<()> {
     let paths = [
         "crates/tokmd/tests/determinism_regression.rs",
@@ -566,6 +578,16 @@ fn affected_integration_changes_select_complete_test_binaries() -> Result<()> {
         "model_scan_path_normalization",
         "cargo test --locked -p tokmd-scan --test deep --test error_cases --test error_boundary --test error_edge_w73 --test error_handling --test scan_depth_w63 --verbose",
     )?;
+    for path in [
+        "crates/tokmd-core/tests/ffi_parity_w53.rs",
+        "crates/tokmd-core/tests/proptest_expansion_w50.rs",
+    ] {
+        require_proof_once(
+            &[path],
+            "tokmd_core_ffi",
+            "cargo test --locked -p tokmd-core --test ffi_parity_w53 --test proptest_expansion_w50",
+        )?;
+    }
     require_proof_once(
         &["crates/tokmd-core/tests/diff_run_artifacts.rs"],
         "tokmd_core_ffi",
@@ -740,6 +762,24 @@ fn affected_version_tool_changes_run_the_shared_discovery_and_consumer_tests() -
         require_proof_once(&[path], "version_tools", command)?;
     }
     require_proof_once(&paths, "version_tools", command)
+}
+
+#[test]
+fn affected_review_scores_cover_both_feature_sets() -> Result<()> {
+    for path in [
+        "crates/tokmd-analysis/src/source_complexity.rs",
+        "crates/tokmd-analysis/src/source_complexity/boundary.rs",
+    ] {
+        require_proofs_once(
+            &[path],
+            "analysis_complexity",
+            &[
+                "cargo test --locked -p tokmd-analysis --no-default-features --lib source_complexity --verbose",
+                "cargo test --locked -p tokmd-analysis --all-features complexity --verbose",
+            ],
+        )?;
+    }
+    Ok(())
 }
 
 #[test]
@@ -918,5 +958,28 @@ fn agent_guidance_scope_reduces_and_deduplicates_commands() -> Result<()> {
         );
     }
     ensure!(array_len(&workflow, "unknown_files")? == 0);
+    Ok(())
+}
+
+#[test]
+fn affected_rust_qualification_preserves_both_ast_and_no_panic_checks() -> Result<()> {
+    let path = "xtask/src/tasks/ast_shadow_compare/rust_qualification.rs";
+    require_proof_once(
+        &[path],
+        "analysis_ast_shadow",
+        "cargo test -p xtask ast_shadow --verbose",
+    )?;
+    require_proof_once(
+        &[path],
+        "no_panic_policy",
+        "cargo xtask check-no-panic-family --strict",
+    )?;
+
+    let docs = affected_fixture(
+        &["docs/specs/ast-shadow.md"],
+        &workspace_root()?.join("ci/proof.toml"),
+    )?;
+    scope(&docs, "analysis_ast_shadow")?;
+    ensure!(scope(&docs, "no_panic_policy").is_err());
     Ok(())
 }
