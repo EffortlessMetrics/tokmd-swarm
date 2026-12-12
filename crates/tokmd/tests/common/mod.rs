@@ -81,7 +81,7 @@ fn git_in(dir: &Path) -> std::process::Command {
     git
 }
 
-fn run_git(dir: &Path, args: &[&str]) -> std::io::Result<()> {
+pub fn run_git(dir: &Path, args: &[&str]) -> std::io::Result<()> {
     let output = git_in(dir).args(args).output()?;
     if !output.status.success() {
         return Err(std::io::Error::other(format!(

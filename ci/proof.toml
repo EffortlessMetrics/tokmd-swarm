@@ -822,9 +822,15 @@ coverage = true
 [[scope]]
 name = "analysis_effort"
 kind = "rust"
-paths = ["crates/tokmd-analysis/src/effort/**"]
+paths = [
+  "crates/tokmd-analysis/src/effort/**",
+  "crates/tokmd-analysis/tests/support/git.rs",
+]
 packages = ["tokmd-analysis"]
-proof = ["cargo test -p tokmd-analysis --all-features effort --verbose"]
+proof = [
+  "cargo test -p tokmd-analysis --all-features effort --verbose",
+  "cargo test --locked -p tokmd-analysis --no-default-features --features effort --lib effort:: --verbose",
+]
 mutation = true
 coverage = true
 
@@ -834,9 +840,14 @@ kind = "rust"
 paths = [
   "crates/tokmd-analysis/src/git/**",
   "crates/tokmd-analysis/tests/git.rs",
+  "crates/tokmd-analysis/tests/feature_matrix.rs",
+  "crates/tokmd-analysis/tests/support/git.rs",
 ]
 packages = ["tokmd-analysis"]
-proof = ["cargo test -p tokmd-analysis --all-features git --verbose"]
+proof = [
+  "cargo test -p tokmd-analysis --all-features git --verbose",
+  "cargo test --locked -p tokmd-analysis --all-features --test git --test feature_matrix --verbose",
+]
 mutation = true
 coverage = true
 
@@ -937,6 +948,7 @@ name = "native_source_identity"
 kind = "rust"
 paths = [
   "crates/tokmd-analysis/tests/feature_gates_w71.rs",
+  "crates/tokmd-analysis/tests/support/git.rs",
   "crates/tokmd-core/src/context_git/mod.rs",
   "crates/tokmd-core/src/context_git/repository.rs",
   "crates/tokmd-core/src/context_policy/mod.rs",
@@ -1364,6 +1376,7 @@ paths = [
   "crates/tokmd-cockpit/**",
   "crates/tokmd-core/src/workflows/cockpit.rs",
   "crates/tokmd-core/tests/cockpit_workflow.rs",
+  "crates/tokmd-core/tests/support/git.rs",
   "crates/tokmd-types/src/cockpit.rs",
   "crates/tokmd-types/src/cockpit/**",
   "crates/tokmd-types/tests/cockpit_tests.rs",
@@ -1384,6 +1397,7 @@ packages = ["tokmd-cockpit", "tokmd-core", "tokmd-types", "tokmd"]
 proof = [
   "cargo test -p tokmd-cockpit --verbose",
   "cargo test -p tokmd-core --features cockpit --test cockpit_workflow --verbose",
+  "cargo test --locked -p tokmd-core --features cockpit --doc cockpit_workflow --verbose",
   "cargo test -p tokmd-types cockpit --verbose",
   "cargo test --locked -p tokmd --test cockpit_cli_w71 --test cockpit_cli_w75 --verbose",
   "cargo test --locked -p tokmd --test cockpit_integration --test cockpit_paths --verbose",
@@ -1453,7 +1467,10 @@ coverage = false
 [[scope]]
 name = "docs_recipe_tests"
 kind = "rust"
-paths = ["crates/tokmd/tests/docs.rs"]
+paths = [
+  "crates/tokmd/tests/docs.rs",
+  "crates/tokmd/tests/common/mod.rs",
+]
 packages = ["tokmd"]
 proof = ["cargo test -p tokmd --test docs --verbose"]
 reason = "Docs-as-tests recipe coverage validates user-facing command examples and release recipes."

@@ -508,12 +508,8 @@ fn git_available() -> bool {
 
 #[cfg(feature = "git")]
 fn git_cmd(dir: &std::path::Path, args: &[&str]) {
-    let status = tokmd_git::git_cmd().args(args).current_dir(dir).status();
-    assert!(
-        status.as_ref().is_ok_and(|exit| exit.success()),
-        "git {:?} failed: {status:?}",
-        args
-    );
+    let result = common::run_git(dir, args);
+    assert!(result.is_ok(), "{result:?}");
 }
 
 // =============================================================================
@@ -1137,6 +1133,9 @@ fn test_diff_git_refs() {
 
     let mut cmd: Command = cargo_bin_cmd!("tokmd");
     cmd.current_dir(&repo)
+        .env("XDG_CONFIG_HOME", repo.join(".git/xdg"))
+        .env("GIT_CONFIG_GLOBAL", repo.join(".git/empty-global"))
+        .env("GIT_CONFIG_NOSYSTEM", "1")
         .arg("diff")
         .arg("HEAD~1")
         .arg("HEAD")
@@ -1207,6 +1206,7 @@ mod diff_stdout_contract {
                 .env("GIT_CONFIG_NOSYSTEM", "1")
                 .env("GIT_CONFIG_SYSTEM", &self.empty_config)
                 .env("GIT_CONFIG_GLOBAL", &self.empty_config)
+                .env("XDG_CONFIG_HOME", self.repo.join(".git/xdg"))
                 .env("LC_ALL", "C");
             let output = command
                 .output()
@@ -1228,6 +1228,7 @@ mod diff_stdout_contract {
                 .env("GIT_CONFIG_NOSYSTEM", "1")
                 .env("GIT_CONFIG_SYSTEM", &self.empty_config)
                 .env("GIT_CONFIG_GLOBAL", &self.empty_config)
+                .env("XDG_CONFIG_HOME", self.repo.join(".git/xdg"))
                 .env("TOKMD_CONFIG", &self.empty_config)
                 .env("LC_ALL", "C")
                 .args(["--no-progress", "--config", "none"]);

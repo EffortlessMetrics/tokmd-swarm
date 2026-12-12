@@ -21,27 +21,32 @@ use crate::settings::CockpitSettings;
 ///
 /// ```rust
 /// use std::fs;
-/// use std::process::ExitStatus;
 /// use tokmd_git::git_cmd;
 /// use tokmd_core::{cockpit_workflow, settings::CockpitSettings};
 ///
-/// fn expect_success(status: ExitStatus) {
-///     assert!(status.success(), "git command failed: {status}");
-/// }
-///
-/// // Setup a temporary git repository for the test
+/// // Create two commits without writing to the caller's Git configuration.
 /// let temp = tempfile::tempdir().expect("tempdir");
 /// let dir = temp.path();
-/// expect_success(git_cmd().arg("init").current_dir(dir).status().expect("git init"));
-/// expect_success(git_cmd().args(["config", "user.email", "test@example.com"]).current_dir(dir).status().expect("git config"));
-/// expect_success(git_cmd().args(["config", "user.name", "Test User"]).current_dir(dir).status().expect("git config"));
-/// expect_success(git_cmd().args(["config", "commit.gpgsign", "false"]).current_dir(dir).status().expect("git config"));
-/// expect_success(git_cmd().args(["config", "tag.gpgsign", "false"]).current_dir(dir).status().expect("git config"));
+/// let git = |args: &[&str]| {
+///     let output = git_cmd()
+///         .current_dir(dir)
+///         .env("GIT_CONFIG_NOSYSTEM", "1")
+///         .env("GIT_CONFIG_GLOBAL", dir.join(".git/empty-global"))
+///         .env("XDG_CONFIG_HOME", dir.join(".git/xdg"))
+///         .env_remove("GIT_TEMPLATE_DIR")
+///         .env_remove("GIT_CONFIG_COUNT")
+///         .env_remove("GIT_CONFIG_PARAMETERS")
+///         .args(["-c", "user.email=test@example.invalid", "-c", "user.name=Fixture"])
+///         .args(args)
+///         .output().expect("run git");
+///     assert!(output.status.success(), "git {args:?}: {output:?}");
+/// };
+/// git(&["init", "--quiet"]);
 /// fs::write(dir.join("main.rs"), "fn main() {}").expect("write");
-/// expect_success(git_cmd().args(["add", "main.rs"]).current_dir(dir).status().expect("git add"));
-/// expect_success(git_cmd().args(["commit", "-m", "Initial commit"]).current_dir(dir).status().expect("git commit"));
+/// git(&["add", "main.rs"]);
+/// git(&["commit", "-m", "Initial commit"]);
 /// fs::write(dir.join("main.rs"), "fn main() { println!(\"Hello\"); }").expect("write");
-/// expect_success(git_cmd().args(["commit", "-am", "Second commit"]).current_dir(dir).status().expect("git commit"));
+/// git(&["commit", "-am", "Second commit"]);
 ///
 /// // Run from within the temporary git repository
 /// let original_dir = std::env::current_dir().expect("current dir");
