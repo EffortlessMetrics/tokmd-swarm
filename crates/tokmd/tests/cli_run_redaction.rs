@@ -193,6 +193,11 @@ fn every_redacted_preset_keeps_private_names_out_of_both_formats() -> Result<()>
         assert!(receipt.topics.is_none() && receipt.archetype.is_none());
         assert!(receipt.git.is_none() && receipt.complexity.is_none());
         assert!(receipt.api_surface.is_none() && receipt.imports.is_none());
+        assert!(receipt.fun.is_none() && receipt.effort.is_none());
+        assert!(receipt.assets.is_none() && receipt.deps.is_none());
+        assert!(receipt.dup.is_none() && receipt.entropy.is_none());
+        assert!(receipt.predictive_churn.is_none() && receipt.corporate_fingerprint.is_none());
+        assert!(receipt.license.is_none());
         let data = receipt.derived.context("inventory statistics")?;
         assert!(data.tree.is_none());
         assert_eq!(data.max_file.overall.path, expected);

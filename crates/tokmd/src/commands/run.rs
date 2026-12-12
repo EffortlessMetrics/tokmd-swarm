@@ -179,7 +179,11 @@ pub(crate) fn handle(args: cli::RunArgs, global: &cli::GlobalArgs) -> Result<()>
         let progress = Progress::new(!global.no_progress);
         progress.set_message("Running analysis...");
         let source = analysis_types::AnalysisSource {
-            inputs: scan_args.paths,
+            inputs: args
+                .paths
+                .iter()
+                .map(|p| format::normalize_scan_input(p))
+                .collect(),
             export_path: Some("export.jsonl".to_string()),
             base_receipt_path: Some("export.jsonl".to_string()),
             export_schema_version: Some(tokmd_types::SCHEMA_VERSION),
@@ -201,28 +205,39 @@ pub(crate) fn handle(args: cli::RunArgs, global: &cli::GlobalArgs) -> Result<()>
             max_commit_files: None,
             import_granularity: "module".to_string(),
         };
-        let request = analysis::AnalysisRequest {
-            preset: analysis_utils::map_preset(preset),
-            args: args_meta,
-            limits: analysis::AnalysisLimits::default(),
-            window_tokens: None,
-            git: None,
-            import_granularity: analysis::ImportGranularity::Module,
-            detail_functions: false,
-            near_dup: false,
-            near_dup_threshold: 0.80,
-            near_dup_max_files: 2000,
-            near_dup_scope: analysis::NearDupScope::Module,
-            near_dup_max_pairs: None,
-            near_dup_exclude: Vec::new(),
-            effort: None,
+        let notice = redaction::notice(redact_mode);
+        let receipt = if let Some(notice) = notice {
+            analysis::analyze_redacted_inventory(
+                export_data,
+                source,
+                args_meta,
+                redact_mode,
+                notice,
+            )?
+        } else {
+            let request = analysis::AnalysisRequest {
+                preset: analysis_utils::map_preset(preset),
+                args: args_meta,
+                limits: analysis::AnalysisLimits::default(),
+                window_tokens: None,
+                git: None,
+                import_granularity: analysis::ImportGranularity::Module,
+                detail_functions: false,
+                near_dup: false,
+                near_dup_threshold: 0.80,
+                near_dup_max_files: 2000,
+                near_dup_scope: analysis::NearDupScope::Module,
+                near_dup_max_pairs: None,
+                near_dup_exclude: Vec::new(),
+                effort: None,
+            };
+            let ctx = analysis::AnalysisContext {
+                export: export_data,
+                root: std::env::current_dir().unwrap_or_else(|_| PathBuf::from(".")),
+                source,
+            };
+            analysis::analyze(ctx, request)?
         };
-        let ctx = analysis::AnalysisContext {
-            export: export_data,
-            root: std::env::current_dir().unwrap_or_else(|_| PathBuf::from(".")),
-            source,
-        };
-        let (receipt, notice) = redaction::analyze(ctx, request, redact_mode)?;
         progress.finish_and_clear();
         analysis_utils::write_run_markdown(&receipt, &output_dir, notice)?;
         analysis_utils::write_analysis_output(
