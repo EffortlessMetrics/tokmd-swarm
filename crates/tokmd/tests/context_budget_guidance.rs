@@ -485,6 +485,39 @@ fn bundle_parent_of_scan_root_preserves_inputs() -> Result<()> {
 
 #[cfg(target_os = "linux")]
 #[test]
+fn manifest_distinguishes_same_named_outputs_under_different_roots() -> Result<()> {
+    let dir = tempdir()?;
+    let root = dir.path();
+    fs::create_dir(root.join("repo"))?;
+    fs::write(root.join("repo/sample.rs"), source(false))?;
+    bounded_bundle(root)
+        .args([
+            "repo",
+            ".",
+            "--output-dir",
+            "repo/packet",
+            "--log",
+            "packet",
+        ])
+        .assert()
+        .success();
+    let manifest: tokmd_types::ContextBundleManifest =
+        serde_json::from_slice(&fs::read(root.join("repo/packet/manifest.json"))?)?;
+    assert_eq!(manifest.excluded_patterns, ["packet", "../packet"]);
+    let labels: Vec<_> = manifest
+        .excluded_paths
+        .iter()
+        .map(|item| (item.path.as_str(), item.reason.as_str()))
+        .collect();
+    assert_eq!(
+        labels,
+        [("packet", "bundle_dir"), ("../packet", "log_file")]
+    );
+    Ok(())
+}
+
+#[cfg(target_os = "linux")]
+#[test]
 fn manifest_tracks_the_physical_bundle_path_through_a_parent_alias() -> Result<()> {
     let dir = tempdir()?;
     let root = dir.path();
