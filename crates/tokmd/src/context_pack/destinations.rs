@@ -7,6 +7,9 @@ use anyhow::{Context, Result, ensure};
 use tokmd_scan::exclude::{DestinationError, destination_path};
 use tokmd_types::ContextFileRow;
 
+mod handoff;
+pub(crate) use handoff::HandoffDestinations;
+
 use super::SourcePaths;
 use crate::cli::CliContextArgs;
 

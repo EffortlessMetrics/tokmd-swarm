@@ -9,7 +9,7 @@ mod select;
 mod sources;
 
 pub(crate) use budget::parse_budget;
-pub(crate) use destinations::{bundle_artifacts, check as check_destinations};
+pub(crate) use destinations::{HandoffDestinations, bundle_artifacts, check as check_destinations};
 pub(crate) use manifest::write_bundle_directory;
 pub(crate) use output::{
     append_context_log_record, determine_output_destination, write_to_destination,

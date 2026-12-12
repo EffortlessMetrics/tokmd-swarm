@@ -13,10 +13,7 @@ use crate::cli;
 use anyhow::{Result, bail};
 use tokmd_model as model;
 use tokmd_scan as scan;
-use tokmd_scan::{add_exclude_pattern, normalize_exclude_pattern};
-use tokmd_types::{
-    FileKind, HANDOFF_SCHEMA_VERSION, HandoffExcludedPath, HandoffManifest, ToolInfo,
-};
+use tokmd_types::{FileKind, HANDOFF_SCHEMA_VERSION, HandoffManifest, ToolInfo};
 
 use crate::context_pack;
 use crate::progress::Progress;
@@ -74,12 +71,37 @@ fn handle_with_selection(
 
     let root = paths.first().cloned().unwrap_or_else(|| PathBuf::from("."));
 
+    let packet_local_proof_route = discover_packet_local_proof_route(
+        args.proof_route.as_deref(),
+        args.review_packet_dir.as_deref(),
+    );
+    let proof_route = args
+        .proof_route
+        .as_deref()
+        .or(packet_local_proof_route.as_deref());
+    let link_inputs = HandoffLinkInputs {
+        review_packet_dir: args.review_packet_dir.as_deref(),
+        review_packet_check: args.review_packet_check.as_deref(),
+        affected: args.affected.as_deref(),
+        proof_plan: args.proof_plan.as_deref(),
+        proof_route,
+        evidence_packet: args.evidence_packet.as_deref(),
+    };
+
     // Scan and create export data
     progress.set_message("Scanning codebase...");
-    let mut scan_args = global.clone();
-    let excluded_paths = exclude_output_dir(&root, &args.out_dir, &mut scan_args);
-    let scan_opts = tokmd_settings::ScanOptions::from(&scan_args);
-    let languages = scan::scan(&paths, &scan_opts)?;
+    let destinations = context_pack::HandoffDestinations::prepare(
+        &paths,
+        &root,
+        &args.out_dir,
+        global.excluded.clone(),
+        link_inputs.linked_paths(),
+        link_inputs.output_names(),
+        link_inputs.previous_receipts(&args.out_dir, &paths),
+    )?;
+    let outputs: Vec<_> = destinations.paths.iter().map(PathBuf::as_path).collect();
+    let scan_opts = tokmd_settings::ScanOptions::from(global);
+    let languages = scan::scan_excluding_outputs(&paths, &scan_opts, &outputs)?;
     let sources = context_pack::SourcePaths::from_reports(
         languages
             .values()
@@ -169,22 +191,6 @@ fn handle_with_selection(
         args.compress,
         &sources,
     )?;
-    let packet_local_proof_route = discover_packet_local_proof_route(
-        args.proof_route.as_deref(),
-        args.review_packet_dir.as_deref(),
-    );
-    let proof_route = args
-        .proof_route
-        .as_deref()
-        .or(packet_local_proof_route.as_deref());
-    let link_inputs = HandoffLinkInputs {
-        review_packet_dir: args.review_packet_dir.as_deref(),
-        review_packet_check: args.review_packet_check.as_deref(),
-        affected: args.affected.as_deref(),
-        proof_plan: args.proof_plan.as_deref(),
-        proof_route,
-        evidence_packet: args.evidence_packet.as_deref(),
-    };
     let mut link_artifacts = write_link_artifacts(stage, &link_inputs)?;
     payloads.artifacts.append(&mut link_artifacts);
     let total_files = export
@@ -235,8 +241,8 @@ fn handle_with_selection(
         capabilities: capabilities.clone(),
         artifacts: payloads.artifacts,
         included_files: selected.clone(),
-        excluded_paths: excluded_paths.clone(),
-        excluded_patterns: scan_args.excluded.clone(),
+        excluded_paths: destinations.excluded,
+        excluded_patterns: destinations.patterns,
         smart_excluded_files,
         total_files,
         bundled_files: selected.len(),
@@ -278,21 +284,6 @@ fn handle_with_selection(
     );
 
     Ok(())
-}
-
-fn exclude_output_dir(
-    root: &Path,
-    out_dir: &Path,
-    scan_args: &mut cli::GlobalArgs,
-) -> Vec<HandoffExcludedPath> {
-    let pattern = normalize_exclude_pattern(root, out_dir);
-    if !pattern.is_empty() {
-        let _ = add_exclude_pattern(&mut scan_args.excluded, pattern.clone());
-    }
-    vec![HandoffExcludedPath {
-        path: pattern,
-        reason: "output_dir".to_string(),
-    }]
 }
 
 fn discover_packet_local_proof_route(

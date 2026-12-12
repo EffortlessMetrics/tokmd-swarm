@@ -8,7 +8,6 @@ use std::io::Write;
 use std::path::Path;
 
 use anyhow::{Context, Result};
-use serde_json::{Value, json};
 use tokmd_scan::exclude::DestinationError;
 use tokmd_types::{
     ArtifactEntry, ArtifactHash, ContextFileRow, ExportData, FileKind, HandoffIntelligence,
@@ -16,6 +15,10 @@ use tokmd_types::{
 };
 
 mod linked_evidence;
+mod links;
+
+pub(super) use links::{HandoffLinkInputs, write_link_artifacts};
+use links::{path_string, proof_links_present};
 
 use linked_evidence::LinkedEvidenceSummary;
 
@@ -24,15 +27,6 @@ pub(super) struct HandoffPayloads {
     pub(super) intelligence_bytes: u64,
     pub(super) code_bytes: u64,
     pub(super) artifacts: Vec<ArtifactEntry>,
-}
-
-pub(super) struct HandoffLinkInputs<'a> {
-    pub(super) review_packet_dir: Option<&'a Path>,
-    pub(super) review_packet_check: Option<&'a Path>,
-    pub(super) affected: Option<&'a Path>,
-    pub(super) proof_plan: Option<&'a Path>,
-    pub(super) proof_route: Option<&'a Path>,
-    pub(super) evidence_packet: Option<&'a Path>,
 }
 
 pub(super) struct HandoffWorkOrderInputs<'a> {
@@ -119,45 +113,6 @@ pub(super) fn write_payloads(
     })
 }
 
-pub(super) fn write_link_artifacts(
-    out_dir: &Path,
-    links: &HandoffLinkInputs<'_>,
-) -> Result<Vec<ArtifactEntry>> {
-    let mut artifacts = Vec::new();
-
-    if links.review_packet_dir.is_some() || links.review_packet_check.is_some() {
-        artifacts.push(write_json_artifact(
-            out_dir,
-            "review-links",
-            "review-links.json",
-            "Linked cockpit review packet artifacts",
-            &review_links_json(links.review_packet_dir, links.review_packet_check),
-        )?);
-    }
-
-    if proof_links_present(links) {
-        artifacts.push(write_json_artifact(
-            out_dir,
-            "proof-links",
-            "proof-links.json",
-            "Linked proof-route, affected-proof, and proof-plan artifacts",
-            &proof_links_json(links.affected, links.proof_plan, links.proof_route),
-        )?);
-    }
-
-    if links.evidence_packet.is_some() {
-        artifacts.push(write_json_artifact(
-            out_dir,
-            "evidence-packet-links",
-            "evidence-packet-links.json",
-            "Linked tokmd evidence packet manifest",
-            &evidence_packet_links_json(links.evidence_packet),
-        )?);
-    }
-
-    Ok(artifacts)
-}
-
 pub(super) fn write_work_order(
     out_dir: &Path,
     order: &HandoffWorkOrderInputs<'_>,
@@ -170,34 +125,6 @@ pub(super) fn write_work_order(
         "Agent work order and consumption guide",
         &render_work_order(order, &linked_evidence),
     )
-}
-
-fn write_json_artifact(
-    out_dir: &Path,
-    name: &str,
-    relative_path: &str,
-    description: &str,
-    value: &Value,
-) -> Result<ArtifactEntry> {
-    let path = out_dir.join(relative_path);
-    let json = serde_json::to_string_pretty(value)?;
-    write_file(&path, &json)
-        .with_context(|| DestinationError(format!("Failed to write {}", path.display())))?;
-
-    Ok(ArtifactEntry {
-        name: name.to_string(),
-        path: relative_path.to_string(),
-        description: description.to_string(),
-        bytes: json.len() as u64,
-        hash: Some(ArtifactHash {
-            algo: "blake3".to_string(),
-            hash: {
-                let hash = hash_bytes(json.as_bytes());
-                boundary("hash", &path)?;
-                hash
-            },
-        }),
-    })
 }
 
 fn write_text_artifact(
@@ -709,101 +636,6 @@ fn push_agent_guardrails_section(out: &mut String) {
         "- Keep generated receipts with the work when they explain review or proof state.\n",
     );
     out.push_str("- Do not promote advisory proof, enable default Codecov upload, or turn this handoff into a merge verdict.\n");
-}
-
-fn review_links_json(
-    review_packet_dir: Option<&Path>,
-    review_packet_check: Option<&Path>,
-) -> Value {
-    let packet_artifacts = review_packet_dir
-        .map(|dir| {
-            [
-                ("comment", "comment.md"),
-                ("review_map_md", "review-map.md"),
-                ("review_map_json", "review-map.json"),
-                ("evidence", "evidence.json"),
-                ("manifest", "manifest.json"),
-                ("cockpit", "cockpit.json"),
-            ]
-            .into_iter()
-            .map(|(name, relative)| path_link(name, &dir.join(relative)))
-            .collect::<Vec<_>>()
-        })
-        .unwrap_or_default();
-
-    json!({
-        "schema": "tokmd.handoff_review_links.v1",
-        "review_packet_dir": review_packet_dir.map(path_string),
-        "review_packet_check": review_packet_check.map(|path| path_link("review_packet_check", path)),
-        "artifacts": packet_artifacts,
-        "semantics": {
-            "kind": "external_links",
-            "copied": false,
-            "integrity_source": "cargo xtask review-packet-check"
-        }
-    })
-}
-
-fn proof_links_json(
-    affected: Option<&Path>,
-    proof_plan: Option<&Path>,
-    proof_route: Option<&Path>,
-) -> Value {
-    let mut artifacts = Vec::new();
-    if let Some(path) = proof_route {
-        artifacts.push(path_link("proof_route", path));
-    }
-    if let Some(path) = affected {
-        artifacts.push(path_link("affected", path));
-    }
-    if let Some(path) = proof_plan {
-        artifacts.push(path_link("proof_plan", path));
-    }
-
-    json!({
-        "schema": "tokmd.handoff_proof_links.v1",
-        "artifacts": artifacts,
-        "semantics": {
-            "kind": "external_links",
-            "copied": false,
-            "integrity_source": "linked proof artifacts"
-        }
-    })
-}
-
-fn evidence_packet_links_json(evidence_packet: Option<&Path>) -> Value {
-    json!({
-        "schema": "tokmd.handoff_evidence_packet_links.v1",
-        "evidence_packet": evidence_packet.map(|path| path_link("evidence_packet", path)),
-        "semantics": {
-            "kind": "external_links",
-            "copied": false,
-            "integrity_source": "tokmd evidence-packet manifest"
-        }
-    })
-}
-
-fn proof_links_present(links: &HandoffLinkInputs<'_>) -> bool {
-    links.affected.is_some() || links.proof_plan.is_some() || links.proof_route.is_some()
-}
-
-fn path_link(name: &str, path: &Path) -> Value {
-    let bytes = path
-        .metadata()
-        .ok()
-        .filter(|metadata| metadata.is_file())
-        .map(|metadata| metadata.len());
-
-    json!({
-        "name": name,
-        "path": path_string(path),
-        "exists": path.exists(),
-        "bytes": bytes,
-    })
-}
-
-fn path_string(path: &Path) -> String {
-    path.display().to_string().replace('\\', "/")
 }
 
 fn policy_label(policy: InclusionPolicy) -> &'static str {
