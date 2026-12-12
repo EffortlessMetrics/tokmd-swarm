@@ -149,3 +149,25 @@ fn relative_and_absolute_baselines_exclude_only_the_selected_receipt() -> Result
     );
     Ok(())
 }
+
+#[cfg(unix)]
+#[test]
+fn excluding_a_literal_backslash_does_not_hide_a_nested_file() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let root = dir.path().join("repo");
+    checkout(&root, "unit.rs")?;
+    let name = Path::new(r"sub\receipt.json");
+    tokmd(&root)
+        .args(["baseline", ".", "--determinism", "--output"])
+        .arg(name)
+        .assert()
+        .success();
+    let initial = cockpit(&root, Some(name))?;
+    assert_eq!(initial["evidence"]["determinism"]["status"], "pass");
+
+    fs::create_dir(root.join("sub"))?;
+    fs::write(root.join("sub/receipt.json"), "{}\n")?;
+    let changed = cockpit(&root, Some(name))?;
+    assert_eq!(changed["evidence"]["determinism"]["status"], "warn");
+    Ok(())
+}
