@@ -81,17 +81,17 @@ impl std::fmt::Display for HandoffOutputFile {
 
 impl std::error::Error for HandoffOutputFile {}
 
-/// A selected lang format has no valid fallback and already names its local repair.
+/// A selected table format has no valid fallback and already names its local repair.
 #[derive(Debug)]
-pub(crate) struct InvalidLangProfileFormat(pub(crate) String);
+pub(crate) struct InvalidTableProfileFormat(pub(crate) String);
 
-impl std::fmt::Display for InvalidLangProfileFormat {
+impl std::fmt::Display for InvalidTableProfileFormat {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         formatter.write_str(&self.0)
     }
 }
 
-impl std::error::Error for InvalidLangProfileFormat {}
+impl std::error::Error for InvalidTableProfileFormat {}
 
 /// The JSON parsed but its shape or referenced artifact cannot supply a diff.
 #[derive(Debug)]
@@ -124,7 +124,7 @@ enum LocalRecovery {
     OutputDirectory,
     OutputParentNotDirectory,
     HandoffFileOutput,
-    InvalidLangProfileFormat,
+    InvalidTableProfileFormat,
     UnknownProfile,
     OutputOther,
     Json,
@@ -203,8 +203,8 @@ fn classify_recovery(err: &Error, chain: &[String]) -> Option<LocalRecovery> {
     {
         return Some(LocalRecovery::UnknownProfile);
     }
-    if err.downcast_ref::<InvalidLangProfileFormat>().is_some() {
-        return Some(LocalRecovery::InvalidLangProfileFormat);
+    if err.downcast_ref::<InvalidTableProfileFormat>().is_some() {
+        return Some(LocalRecovery::InvalidTableProfileFormat);
     }
     if let Some(directory) = err.downcast_ref::<DirectoryRead>() {
         return Some(LocalRecovery::Directory(directory.0));
@@ -252,7 +252,7 @@ fn classify_recovery(err: &Error, chain: &[String]) -> Option<LocalRecovery> {
         .any(|cause| cause.downcast_ref::<std::io::Error>().is_some());
     // Destination errors already name the local problem. Preserve genuine
     // transport failures without interpreting the selected pathname.
-    if err.is::<tokmd_scan::exclude::DestinationError>() || (output_create && native_io) {
+    if err.is::<tokmd_scan::__cli::DestinationError>() || (output_create && native_io) {
         // Inspect only the native cause; the output pathname can contain words
         // such as "timeout" or "rate_limit" without a remote failure.
         let transient_cause = err
@@ -402,7 +402,7 @@ fn authoritative_hints(recovery: LocalRecovery, chain: &[String]) -> Vec<String>
             &mut out,
             "Select a directory path for handoff output, then retry.",
         ),
-        LocalRecovery::InvalidLangProfileFormat
+        LocalRecovery::InvalidTableProfileFormat
         | LocalRecovery::UnknownProfile
         | LocalRecovery::OutputOther => {}
         LocalRecovery::Json => {

@@ -1,6 +1,5 @@
 //! Inclusion-policy preparation for context file selection.
 
-use crate::context_pack::render::bundle_source_path;
 use std::collections::{BTreeMap, BTreeSet};
 
 use tokmd_scan::normalize_slashes as normalize_path;
@@ -26,7 +25,12 @@ fn policy_estimate(path: &str, row: &FileRow, options: &SelectOptions) -> (usize
         return (row.tokens, row.bytes);
     }
 
-    let Ok(meta) = bundle_source_path(path, options.input_paths).metadata() else {
+    let Some(meta) = options
+        .sources
+        .resolve(path)
+        .ok()
+        .and_then(|source| source.metadata().ok())
+    else {
         return (row.tokens, row.bytes);
     };
 

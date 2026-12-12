@@ -4,10 +4,10 @@ use std::borrow::Cow;
 use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result, ensure};
-use tokmd_scan::exclude::{DestinationError, destination_path};
+use tokmd_scan::__cli::{DestinationError, destination_path};
 use tokmd_types::ContextFileRow;
 
-use super::render::bundle_source_path;
+use super::SourcePaths;
 use crate::cli::CliContextArgs;
 
 #[cfg(unix)]
@@ -149,7 +149,11 @@ fn check_log_parent(log: &Path, bundle_dir: Option<&Path>) -> Result<()> {
     Ok(())
 }
 
-pub(crate) fn check(args: &CliContextArgs, selected: &[ContextFileRow]) -> Result<()> {
+pub(crate) fn check(
+    args: &CliContextArgs,
+    selected: &[ContextFileRow],
+    sources: &SourcePaths<'_>,
+) -> Result<()> {
     let mut destinations: Vec<(PathBuf, PathBuf, Option<FileId>)> = Vec::new();
     let artifacts = args.bundle_dir.iter().flat_map(|dir| bundle_artifacts(dir));
     for path in args
@@ -220,7 +224,7 @@ pub(crate) fn check(args: &CliContextArgs, selected: &[ContextFileRow]) -> Resul
     // A modeled path can also alias an output. Check only the selected set,
     // never the full inventory.
     for row in selected {
-        check_source(&bundle_source_path(&row.path, roots))?;
+        check_source(&sources.resolve(&row.path)?)?;
     }
     if let Some(log) = args.log.as_deref() {
         check_log_parent(log, args.bundle_dir.as_deref())?;

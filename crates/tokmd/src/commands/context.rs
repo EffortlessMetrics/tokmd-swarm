@@ -3,8 +3,8 @@ use std::path::PathBuf;
 use crate::cli;
 use anyhow::Result;
 use tokmd_model as model;
-use tokmd_scan as scan;
-use tokmd_scan::{add_exclude_pattern, exclude::output_exclusion};
+use tokmd_scan::__cli as scan;
+use tokmd_scan::add_exclude_pattern;
 use tokmd_types::ContextExcludedPath;
 
 use crate::context_pack;
@@ -59,7 +59,7 @@ fn handle_with_selection(
         outputs.push(path.as_path());
         // Receipt labels are relative to the root. Only exact filesystem
         // destinations should be excluded, never every matching basename.
-        let (display, pattern) = output_exclusion(&root, path)?;
+        let (display, pattern) = scan::output_exclusion(&root, path)?;
         if !pattern.is_empty() && !excluded_paths.iter().any(|p| p.path == display) {
             add_exclude_pattern(&mut excluded_patterns, pattern);
             excluded_paths.push(ContextExcludedPath {
@@ -70,6 +70,11 @@ fn handle_with_selection(
     }
     let scan_opts = tokmd_settings::ScanOptions::from(global);
     let languages = scan::scan_excluding_outputs(&paths, &scan_opts, &outputs)?;
+    let sources = context_pack::SourcePaths::from_reports(
+        languages
+            .values()
+            .flat_map(|lang| lang.reports.iter().map(|report| report.name.as_path())),
+    )?;
     let module_roots = args.module_roots.clone().unwrap_or_default();
     let module_depth = args.module_depth.unwrap_or(2);
 
@@ -128,7 +133,7 @@ fn handle_with_selection(
         args.rank_by,
         git_scores.as_ref(),
         &context_pack::SelectOptions {
-            input_paths: &paths,
+            sources: &sources,
             no_smart_exclude: args.no_smart_exclude,
             max_file_pct: args.max_file_pct,
             max_file_tokens: args.max_file_tokens,
@@ -149,7 +154,7 @@ fn handle_with_selection(
     }
 
     let selected = &select_result.selected;
-    context_pack::check_destinations(&args, selected)?;
+    context_pack::check_destinations(&args, selected, &sources)?;
     after_selection(selected)?;
 
     let used_tokens: usize = selected
@@ -181,7 +186,7 @@ fn handle_with_selection(
         context_pack::write_bundle_directory(
             bundle_dir,
             &args,
-            selected,
+            &sources,
             budget,
             used_tokens,
             utilization,
@@ -195,7 +200,7 @@ fn handle_with_selection(
         // For list/json output modes, build string (small outputs)
         context_pack::write_to_destination(
             &args,
-            selected,
+            &sources,
             budget,
             used_tokens,
             utilization,

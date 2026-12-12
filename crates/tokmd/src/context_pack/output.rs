@@ -6,7 +6,7 @@ use std::path::Path;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use anyhow::{Context, Result};
-use tokmd_scan::exclude::DestinationError;
+use tokmd_scan::__cli::DestinationError;
 use tokmd_types::{
     CONTEXT_SCHEMA_VERSION, ContextFileRow, ContextLogRecord, ContextReceipt, SCHEMA_VERSION,
     ToolInfo,
@@ -33,14 +33,15 @@ pub(crate) fn determine_output_destination(args: &cli::CliContextArgs) -> String
 /// are built first because they are bounded receipt-like outputs.
 pub(crate) fn write_to_destination(
     args: &cli::CliContextArgs,
-    selected: &[ContextFileRow],
+    sources: &super::SourcePaths<'_>,
     budget: usize,
     used_tokens: usize,
     utilization: f64,
     select_result: &SelectResult,
 ) -> Result<usize> {
+    let selected = &select_result.selected;
     match args.output_mode {
-        cli::ContextOutput::Bundle => write_bundle_to_destination(args, selected, select_result),
+        cli::ContextOutput::Bundle => write_bundle_to_destination(args, sources, select_result),
         cli::ContextOutput::List | cli::ContextOutput::Json => {
             let content = match args.output_mode {
                 cli::ContextOutput::List => {
@@ -116,9 +117,10 @@ fn output_open_error(path: &Path, force: bool, action: &str) -> DestinationError
 
 fn write_bundle_to_destination(
     args: &cli::CliContextArgs,
-    selected: &[ContextFileRow],
+    sources: &super::SourcePaths<'_>,
     select_result: &SelectResult,
 ) -> Result<usize> {
+    let selected = &select_result.selected;
     if let Some(ref out_path) = args.output {
         let file = if args.force {
             OpenOptions::new()
@@ -135,12 +137,7 @@ fn write_bundle_to_destination(
         .with_context(|| output_open_error(out_path, args.force, "create"))?;
 
         let mut counter = CountingWriter::new(file);
-        write_bundle_output(
-            &mut counter,
-            selected,
-            args.compress,
-            args.paths.as_deref().unwrap_or_default(),
-        )?;
+        write_bundle_output(&mut counter, selected, args.compress, sources)?;
         counter.flush()?;
 
         let bytes = counter.bytes() as usize;
@@ -148,13 +145,7 @@ fn write_bundle_to_destination(
         Ok(bytes)
     } else {
         let mut counter = CountingWriter::new(std::io::stdout().lock());
-        write_bundle_output(
-            &mut counter,
-            selected,
-            args.compress,
-            args.paths.as_deref().unwrap_or_default(),
-        )
-        .map_err(|err| {
+        write_bundle_output(&mut counter, selected, args.compress, sources).map_err(|err| {
             // Source reads already have path context. Only bare writer errors
             // belong to the consumer, even when both operations use I/O.
             if err

@@ -3,7 +3,7 @@ use super::*;
 #[test]
 fn destination_recovery_uses_the_native_cause_instead_of_the_filename() {
     use std::io::ErrorKind;
-    use tokmd_scan::exclude::DestinationError;
+    use tokmd_scan::__cli::DestinationError;
 
     for kind in [
         ErrorKind::TimedOut,
