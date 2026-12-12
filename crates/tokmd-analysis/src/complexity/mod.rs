@@ -8,13 +8,14 @@ use tokmd_analysis_types::ComplexityRisk;
 #[cfg(test)]
 use tokmd_analysis_types::TechnicalDebtLevel;
 use tokmd_analysis_types::{
-    ComplexityCoverage, ComplexityCoverageStatus, ComplexityFileObservation, ComplexityFileOutcome,
-    ComplexityReport, ComplexityTruncation, FileComplexity,
+    ComplexityFileObservation, ComplexityFileOutcome, ComplexityReport, ComplexityTruncation,
+    FileComplexity,
 };
 use tokmd_types::{ExportData, FileKind};
 
 use tokmd_analysis_types::{AnalysisLimits, normalize_path};
 
+mod coverage;
 mod debt;
 mod details;
 mod functions;
@@ -24,6 +25,7 @@ mod math;
 mod risk;
 mod summary;
 
+pub(crate) use coverage::complexity_warnings;
 use debt::{average_parent_loc, compute_technical_debt_ratio};
 use details::extract_function_details;
 #[cfg(test)]
@@ -196,21 +198,8 @@ pub(crate) fn build_complexity_report(
         .into_values()
         .map(|(_, observation)| observation)
         .collect();
-    let eligible_files = outcomes
-        .iter()
-        .filter(|entry| entry.outcome != ComplexityFileOutcome::UnsupportedLanguage)
-        .count();
-    let analyzed_lines = outcomes.iter().map(|entry| entry.analyzed_lines).sum();
-    let analyzed_files = file_complexities.len();
-    let status = if analyzed_lines == 0 {
-        ComplexityCoverageStatus::Unavailable
-    } else if outcomes.iter().any(|entry| {
-        entry.outcome != ComplexityFileOutcome::Analyzed || entry.truncated_by.is_some()
-    }) {
-        ComplexityCoverageStatus::Partial
-    } else {
-        ComplexityCoverageStatus::Complete
-    };
+    let coverage = coverage::summarize(outcomes);
+    debug_assert_eq!(coverage.analyzed_files, file_complexities.len());
 
     // Sort by cyclomatic complexity descending, then by path
     file_complexities.sort_by(|a, b| {
@@ -227,14 +216,14 @@ pub(crate) fn build_complexity_report(
         generate_complexity_histogram_for_files(&file_complexities, &per_file_max_cyclomatic, 5);
 
     // Compute maintainability index
-    let maintainability_index = if status == ComplexityCoverageStatus::Unavailable {
+    let maintainability_index = if coverage.analyzed_lines == 0 {
         None
     } else {
         average_parent_loc(export).and_then(|avg_loc| {
             compute_maintainability_index(summary.avg_cyclomatic, avg_loc, None)
         })
     };
-    let technical_debt = if status == ComplexityCoverageStatus::Unavailable {
+    let technical_debt = if coverage.analyzed_lines == 0 {
         None
     } else {
         compute_technical_debt_ratio(export, &file_complexities)
@@ -244,13 +233,7 @@ pub(crate) fn build_complexity_report(
     file_complexities.truncate(MAX_COMPLEXITY_FILES);
 
     Ok(ComplexityReport {
-        coverage: Some(ComplexityCoverage {
-            status,
-            eligible_files,
-            analyzed_files,
-            analyzed_lines,
-            outcomes,
-        }),
+        coverage: Some(coverage),
         total_functions: summary.total_functions,
         avg_function_length: summary.avg_function_length,
         max_function_length: summary.max_function_length,
@@ -267,65 +250,4 @@ pub(crate) fn build_complexity_report(
         technical_debt,
         files: file_complexities,
     })
-}
-
-pub(crate) fn complexity_warnings(
-    coverage: &ComplexityCoverage,
-    limits: &AnalysisLimits,
-) -> Vec<String> {
-    let mut warnings = Vec::new();
-    let file_clipped = coverage
-        .outcomes
-        .iter()
-        .filter(|entry| entry.truncated_by == Some(ComplexityTruncation::FileByteLimit))
-        .count();
-    if file_clipped > 0 {
-        let limit_label = limits.max_file_bytes.map_or_else(
-            || format!("default max_file_bytes={DEFAULT_MAX_FILE_BYTES}"),
-            |limit| format!("max_file_bytes={limit}"),
-        );
-        let eligible = coverage.eligible_files;
-        warnings.push(format!(
-            "complexity scan bounded: {file_clipped} of {eligible} eligible file(s) exceed {limit_label}; complexity metrics are partial"
-        ));
-    }
-    if let Some(max_bytes) = limits.max_bytes
-        && coverage.outcomes.iter().any(|entry| {
-            entry.outcome == ComplexityFileOutcome::ByteLimit
-                || entry.truncated_by == Some(ComplexityTruncation::TotalByteLimit)
-        })
-    {
-        warnings.push(format!(
-            "complexity scan bounded: max_bytes={max_bytes} clipped or skipped eligible source; complexity metrics are partial"
-        ));
-    }
-    let omitted_bytes = coverage.outcomes.iter().fold(0u64, |total, entry| {
-        total.saturating_add(entry.omitted_bytes)
-    });
-    if omitted_bytes > 0 {
-        warnings.push(format!(
-            "complexity scan bounded: at least {omitted_bytes} byte(s) of eligible source were outside the scanned content window"
-        ));
-    }
-    if let Some(max_files) = limits.max_files
-        && coverage
-            .outcomes
-            .iter()
-            .any(|entry| entry.outcome == ComplexityFileOutcome::NotSelected)
-    {
-        warnings.push(format!(
-            "complexity scan bounded: eligible files were outside the selected inventory (max_files={max_files})"
-        ));
-    }
-    match coverage.status {
-        ComplexityCoverageStatus::Complete => {}
-        ComplexityCoverageStatus::Partial => warnings.push(format!(
-            "complexity measurement is partial ({} of {} eligible files analyzed); see complexity.coverage for file outcomes",
-            coverage.analyzed_files, coverage.eligible_files
-        )),
-        ComplexityCoverageStatus::Unavailable => {
-            warnings.push("complexity measurement is unavailable; see complexity.coverage for file outcomes".into());
-        }
-    }
-    warnings
 }

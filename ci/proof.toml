@@ -1189,12 +1189,17 @@ name = "tokmd_pipeline_integration"
 kind = "rust"
 paths = [
   "crates/tokmd/tests/cross_crate_integration_w50.rs",
+  "crates/tokmd/tests/determinism.rs",
+  "crates/tokmd/tests/determinism_hardening_w51.rs",
   "crates/tokmd/tests/full_pipeline_w55.rs",
+  "crates/tokmd/tests/receipt_contracts_w72.rs",
+  "crates/tokmd/tests/regression_prevention_w55.rs",
 ]
 packages = ["tokmd"]
 proof = [
   "cargo test -p tokmd --test cross_crate_integration_w50 --verbose",
   "cargo test -p tokmd --test full_pipeline_w55 --verbose",
+  "cargo test --locked -p tokmd --features analysis --test determinism --test determinism_hardening_w51 --test receipt_contracts_w72 --test regression_prevention_w55 --verbose",
 ]
 mutation = false
 coverage = true

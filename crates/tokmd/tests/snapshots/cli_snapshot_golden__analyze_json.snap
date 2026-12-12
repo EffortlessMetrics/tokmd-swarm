@@ -10,10 +10,8 @@ expression: normalize(stdout)
     "version": "0.0.0"
   },
   "mode": "analysis",
-  "status": "partial",
-  "warnings": [
-    "complexity measurement is partial (4 of 4 eligible files analyzed); see complexity.coverage for file outcomes"
-  ],
+  "status": "complete",
+  "warnings": [],
   "source": {
     "inputs": [
       "."
@@ -806,7 +804,7 @@ expression: normalize(stdout)
   },
   "complexity": {
     "coverage": {
-      "status": "partial",
+      "status": "complete",
       "eligible_files": 4,
       "analyzed_files": 4,
       "analyzed_lines": 16,

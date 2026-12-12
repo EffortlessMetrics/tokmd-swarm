@@ -63,13 +63,12 @@ pub fn build_effort_report(
         source_confidence: basis_confidence,
     } = build_size_basis(root, export);
 
-    // Historical receipts have unknown coverage. Only an explicitly unavailable
-    // observation is equivalent to missing complexity evidence.
+    // Preserve historical receipts with unknown coverage. A measured empty
+    // file adds to coverage but supplies no evidence for effort estimates.
     let complexity = complexity.filter(|report| {
-        report
-            .coverage
-            .as_ref()
-            .is_none_or(|coverage| coverage.status != ComplexityCoverageStatus::Unavailable)
+        report.coverage.as_ref().is_none_or(|coverage| {
+            coverage.status != ComplexityCoverageStatus::Unavailable && coverage.analyzed_lines > 0
+        })
     });
     let drivers: Vec<EffortDriver> =
         build_drivers(&size_basis, derived, git, complexity, api_surface, dup);
