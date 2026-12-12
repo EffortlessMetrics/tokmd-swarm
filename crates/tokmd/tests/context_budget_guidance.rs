@@ -403,6 +403,65 @@ fn bundle_parent_of_scan_root_preserves_inputs() -> Result<()> {
     Ok(())
 }
 
+#[cfg(target_os = "linux")]
+#[test]
+fn bundle_manifest_reports_the_exclusions_applied_to_overlapping_roots() -> Result<()> {
+    let dir = tempdir()?;
+    let root = dir.path();
+    for path in ["packet/src", "sibling/packet"] {
+        fs::create_dir_all(root.join(path))?;
+        fs::write(root.join(path).join("manifest.json"), "{}\n")?;
+    }
+
+    // First use a dedicated output directory, then explicitly scan inside it.
+    // The second run must omit the previous artifacts but keep both input files.
+    for (roots, expected_inputs, expected_exclusions) in [
+        (
+            ["."].as_slice(),
+            ["sibling/packet/manifest.json"].as_slice(),
+            ["packet"].as_slice(),
+        ),
+        (
+            &[".", "packet/src"],
+            &["packet/src/manifest.json", "sibling/packet/manifest.json"],
+            &[
+                "packet/bundle.txt",
+                "packet/receipt.json",
+                "packet/manifest.json",
+            ],
+        ),
+    ] {
+        bounded_bundle(root)
+            .args(roots)
+            .args(["--output-dir", "packet", "--no-smart-exclude"])
+            .assert()
+            .success();
+        let manifest: tokmd_types::ContextBundleManifest =
+            serde_json::from_slice(&fs::read(root.join("packet/manifest.json"))?)?;
+        let mut included: Vec<_> = manifest
+            .included_files
+            .iter()
+            .map(|f| f.path.as_str())
+            .collect();
+        included.sort_unstable();
+        assert_eq!(included, expected_inputs);
+        assert_eq!(manifest.excluded_patterns, expected_exclusions);
+        let excluded: Vec<_> = manifest
+            .excluded_paths
+            .iter()
+            .map(|p| p.path.as_str())
+            .collect();
+        assert_eq!(excluded, expected_exclusions);
+        assert!(
+            manifest
+                .excluded_paths
+                .iter()
+                .all(|p| p.reason == "bundle_dir")
+        );
+    }
+    Ok(())
+}
+
 #[test]
 fn explicit_inputs_are_protected_even_when_excluded_or_over_budget() -> Result<()> {
     let dir = tempdir()?;
