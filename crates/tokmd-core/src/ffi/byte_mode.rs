@@ -16,7 +16,7 @@ use tokmd_scan::{ArchiveLimits, inputs_from_zip_bytes};
 
 use super::envelope::json_response;
 use super::modes::run_mode;
-use super::parse::{parse_optional_string, parse_optional_u64, parse_optional_usize};
+use super::parse::{parse_optional_string, parse_optional_u64};
 use super::settings_parse::parse_scan_settings;
 use crate::error::TokmdError;
 
@@ -33,12 +33,10 @@ const DEFAULT_ARCHIVE_ROOT: &str = "repo";
 ///
 /// * `root` — the logical repository root admitted entries are rooted under
 ///   (default `"repo"`).
-/// * `archive_limits` — an optional object overriding any of the conservative
-///   ingestion caps (`max_entry_size`, `max_total_size`, `max_entries`,
-///   `max_ratio`); omitted fields keep the engine defaults. A supplied value
-///   may only **tighten** a cap: each field is clamped to the engine default,
-///   so options can never raise a cap above the conservative default and
-///   disable the zip-bomb defense for an untrusted archive.
+/// * `archive_limits` — optional ingestion ceilings for `max_entry_size`,
+///   `max_total_size`, `max_entries` and `max_ratio`. Missing or null values
+///   keep the engine default. A request may reduce a limit to zero. Larger
+///   values cannot increase the engine's default limits.
 ///
 /// # Arguments
 ///
@@ -139,15 +137,60 @@ fn parse_archive_limits(args: &Value) -> Result<ArchiveLimits, TokmdError> {
         Some(_) => return Err(TokmdError::invalid_field("archive_limits", "a JSON object")),
     };
 
-    // Clamp every requested value to the conservative engine default so a
-    // supplied limit can only tighten a cap. Raising a cap through caller
-    // options would disable the per-entry inflation bound and the
-    // compression-ratio guard, defeating the zip-bomb defense for an
-    // untrusted archive.
-    Ok(ArchiveLimits::tightened(
-        parse_optional_u64(obj, "max_entry_size")?.unwrap_or(defaults.max_entry_size),
-        parse_optional_u64(obj, "max_total_size")?.unwrap_or(defaults.max_total_size),
-        parse_optional_usize(obj, "max_entries")?.unwrap_or(defaults.max_entries),
-        parse_optional_u64(obj, "max_ratio")?.unwrap_or(defaults.max_ratio),
-    ))
+    let cap = |name, ceiling: u64| -> Result<u64, TokmdError> {
+        Ok(parse_optional_u64(obj, name)?
+            .unwrap_or(ceiling)
+            .min(ceiling))
+    };
+    let max_entry_size = cap("max_entry_size", defaults.max_entry_size)?;
+    let max_total_size = cap("max_total_size", defaults.max_total_size)?;
+    // Convert the count without truncating on wasm32. Values that do not fit
+    // usize are necessarily larger than the engine's count ceiling.
+    let max_entries = parse_optional_u64(obj, "max_entries")?
+        .and_then(|n| usize::try_from(n).ok())
+        .unwrap_or(defaults.max_entries)
+        .min(defaults.max_entries);
+    Ok(ArchiveLimits {
+        max_entry_size,
+        max_total_size,
+        max_entries,
+        max_ratio: cap("max_ratio", defaults.max_ratio)?,
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn archive_limits_bounded_by_engine_defaults() -> Result<(), TokmdError> {
+        let defaults = ArchiveLimits::default();
+        for input in [
+            json!({}),
+            json!({"archive_limits": null}),
+            json!({"archive_limits": {"max_entry_size":null, "max_entries":null}}),
+            json!({"archive_limits":{
+                "max_entry_size":u64::MAX, "max_total_size":u64::MAX,
+                "max_entries":u64::MAX, "max_ratio":u64::MAX
+            }}),
+        ] {
+            assert_eq!(parse_archive_limits(&input)?, defaults);
+        }
+        let mixed = parse_archive_limits(&json!({"archive_limits":{
+            "max_entry_size": 0, "max_total_size": 2048,
+            "max_entries": u64::from(u32::MAX) + 2,
+            "max_ratio": 2
+        }}))?;
+        assert_eq!(
+            mixed,
+            ArchiveLimits {
+                max_entry_size: 0,
+                max_total_size: 2048,
+                max_entries: defaults.max_entries,
+                max_ratio: 2,
+            }
+        );
+        Ok(())
+    }
 }

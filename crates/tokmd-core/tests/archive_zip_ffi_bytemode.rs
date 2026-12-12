@@ -342,82 +342,63 @@ fn byte_mode_rejects_malformed_archive() -> Result<(), BoxedError> {
     Ok(())
 }
 
-/// A caller-supplied `archive_limits` value may only tighten a cap. Raising a
-/// cap (for example to `u64::MAX`) must not disable the compression-ratio
-/// guard, which is what defends against a decompression bomb.
 #[test]
-fn byte_mode_archive_limits_cannot_relax_the_ratio_guard() -> Result<(), BoxedError> {
-    let deflated = SimpleFileOptions::default().compression_method(CompressionMethod::Deflated);
-    let payload = vec![0u8; 8 * 1024 * 1024];
+fn byte_mode_archive_limits_preserve_zero_and_accept_exact_bounds() -> Result<(), BoxedError> {
     let bytes = build_zip(|writer| {
-        writer.start_file("bomb.bin", deflated)?;
-        writer.write_all(&payload)?;
+        let options = SimpleFileOptions::default().compression_method(CompressionMethod::Stored);
+        writer.start_file("src/a.rs", options)?;
+        writer.write_all(b"x")?;
         Ok(())
     })?;
-
-    let options = json!({
-        "lang": { "files": true },
-        "archive_limits": {
-            "max_entry_size": u64::MAX,
-            "max_total_size": u64::MAX,
-            "max_entries": 1_000_000,
-            "max_ratio": u64::MAX
+    for (key, message) in [
+        ("max_entry_size", "exceeds per-entry limit 0"),
+        ("max_total_size", "exceeds limit 0"),
+        ("max_entries", "entry count 1 exceeds limit 0"),
+        ("max_ratio", "compression ratio"),
+    ] {
+        for cap in [0, 1] {
+            let options = json!({"archive_limits": { (key): cap }}).to_string();
+            let response = parse_envelope(&run_json_bytes("lang", &options, &bytes))?;
+            assert_eq!(
+                response.get("ok"),
+                Some(&json!(cap == 1)),
+                "{key}: {response}"
+            );
+            if cap == 0 {
+                assert!(response.get("data").is_none_or(Value::is_null));
+                assert!(
+                    response
+                        .pointer("/error/message")
+                        .and_then(Value::as_str)
+                        .is_some_and(|text| text.contains(message)),
+                    "{key}: {response}"
+                );
+            }
         }
-    })
-    .to_string();
-
-    let envelope = parse_envelope(&run_json_bytes("lang", &options, &bytes))?;
-    assert_eq!(
-        envelope["ok"],
-        json!(false),
-        "relaxed archive limits must not admit a decompression bomb"
-    );
-    assert!(
-        envelope.get("data").is_none() || envelope["data"].is_null(),
-        "a rejected archive must not produce a receipt"
-    );
+    }
     Ok(())
 }
 
-/// The same clamp applies when only the ratio guard is relaxed.
 #[test]
-fn byte_mode_archive_limits_cannot_relax_the_ratio_guard_alone() -> Result<(), BoxedError> {
-    let deflated = SimpleFileOptions::default().compression_method(CompressionMethod::Deflated);
-    let payload = vec![0u8; 8 * 1024 * 1024];
-    let bytes = build_zip(|writer| {
-        writer.start_file("bomb.bin", deflated)?;
-        writer.write_all(&payload)?;
-        Ok(())
-    })?;
-
-    let options = json!({
-        "lang": { "files": true },
-        "archive_limits": { "max_ratio": u64::MAX }
-    })
-    .to_string();
-
-    let envelope = parse_envelope(&run_json_bytes("lang", &options, &bytes))?;
-    assert_eq!(
-        envelope["ok"],
-        json!(false),
-        "a relaxed ratio cap must not admit a decompression bomb"
-    );
-    Ok(())
-}
-
-/// Tightening remains supported: a smaller per-entry cap still fails closed.
-#[test]
-fn byte_mode_archive_limits_may_tighten_the_entry_cap() -> Result<(), BoxedError> {
+fn byte_mode_archive_limits_reject_malformed_fields() -> Result<(), BoxedError> {
     let bytes = fixture_zip()?;
-    let options =
-        json!({ "lang": { "files": true }, "archive_limits": { "max_entry_size": 1 } }).to_string();
-
-    let envelope = parse_envelope(&run_json_bytes("lang", &options, &bytes))?;
-    assert_eq!(
-        envelope["ok"],
-        json!(false),
-        "tightening the per-entry cap must still fail closed"
-    );
+    for key in [
+        "max_entry_size",
+        "max_total_size",
+        "max_entries",
+        "max_ratio",
+    ] {
+        for value in [json!(-1), json!(true), json!("2"), json!(1.5)] {
+            let options = json!({"archive_limits": { (key): value }}).to_string();
+            let response = parse_envelope(&run_json_bytes("lang", &options, &bytes))?;
+            assert_eq!(
+                response.pointer("/error/code").and_then(Value::as_str),
+                Some("invalid_settings"),
+                "{key}: {response}"
+            );
+            assert!(response.get("data").is_none_or(Value::is_null));
+        }
+    }
     Ok(())
 }
 
