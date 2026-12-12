@@ -1,3 +1,7 @@
+#[cfg(feature = "git")]
+#[path = "support/git.rs"]
+mod fixture_git;
+
 use tokmd_analysis::{
     AnalysisContext, AnalysisLimits, AnalysisPreset, AnalysisRequest, ImportGranularity,
     NearDupScope, analyze,
@@ -24,71 +28,31 @@ fn make_context(export: ExportData) -> AnalysisContext {
 }
 
 #[cfg(feature = "git")]
-fn make_git_context(export: ExportData) -> (AnalysisContext, tempfile::TempDir) {
-    let temp_dir = tempfile::tempdir().unwrap();
+fn make_git_context(export: ExportData) -> anyhow::Result<(AnalysisContext, tempfile::TempDir)> {
+    let temp_dir = tempfile::tempdir()?;
     let repo_root = temp_dir.path();
 
-    std::fs::create_dir_all(repo_root.join("src")).unwrap();
+    std::fs::create_dir_all(repo_root.join("src"))?;
     std::fs::write(
         repo_root.join("Cargo.toml"),
         "[package]\nname = \"mini\"\nversion = \"0.1.0\"\n",
-    )
-    .unwrap();
-    std::fs::write(repo_root.join("src/lib.rs"), "pub fn foo() {}\n").unwrap();
+    )?;
+    std::fs::write(repo_root.join("src/lib.rs"), "pub fn foo() {}\n")?;
 
-    assert!(
-        tokmd_git::git_cmd()
-            .args(["init"])
-            .current_dir(repo_root)
-            .status()
-            .expect("git init")
-            .success()
-    );
-
-    assert!(
-        tokmd_git::git_cmd()
-            .args(["config", "user.email", "builder@example.internal"])
-            .current_dir(repo_root)
-            .status()
-            .expect("git config user.email")
-            .success()
-    );
-
-    assert!(
-        tokmd_git::git_cmd()
-            .args(["config", "user.name", "Builder"])
-            .current_dir(repo_root)
-            .status()
-            .expect("git config user.name")
-            .success()
-    );
-    // Disable commit signing so global signing configs don't break this fixture.
-    let _ = tokmd_git::git_cmd()
-        .args(["config", "commit.gpgsign", "false"])
-        .current_dir(repo_root)
-        .status();
-    let _ = tokmd_git::git_cmd()
-        .args(["config", "tag.gpgsign", "false"])
-        .current_dir(repo_root)
-        .status();
-
-    assert!(
-        tokmd_git::git_cmd()
-            .args(["add", "."])
-            .current_dir(repo_root)
-            .status()
-            .expect("git add")
-            .success()
-    );
-
-    assert!(
-        tokmd_git::git_cmd()
-            .args(["commit", "-m", "fixture seed"])
-            .current_dir(repo_root)
-            .status()
-            .expect("git commit")
-            .success()
-    );
+    fixture_git::run(repo_root, &["init"])?;
+    fixture_git::run(repo_root, &["add", "."])?;
+    fixture_git::run(
+        repo_root,
+        &[
+            "-c",
+            "user.name=Builder",
+            "-c",
+            "user.email=builder@example.internal",
+            "commit",
+            "-m",
+            "fixture seed",
+        ],
+    )?;
 
     let context = AnalysisContext {
         export,
@@ -106,7 +70,7 @@ fn make_git_context(export: ExportData) -> (AnalysisContext, tempfile::TempDir) 
         },
     };
 
-    (context, temp_dir)
+    Ok((context, temp_dir))
 }
 
 fn make_request(preset: AnalysisPreset) -> AnalysisRequest {
@@ -273,7 +237,8 @@ fn fun_feature_is_reported_when_disabled() {
 
 #[cfg(feature = "git")]
 #[test]
-fn fingerprint_feature_is_included() {
+fn fingerprint_feature_is_included() -> anyhow::Result<()> {
+    use anyhow::Context;
     // Given: analysis on a git-backed export
     // When: Identity preset runs with git enabled by default
     // Then: fingerprint enrichment should be computed and surfaced
@@ -285,16 +250,17 @@ fn fingerprint_feature_is_included() {
     let mut request = make_request(AnalysisPreset::Identity);
     request.args.preset = "identity".to_string();
 
-    let (ctx, _repo) = make_git_context(export);
-    let receipt = analyze(ctx, request).expect("analyze");
+    let (ctx, _repo) = make_git_context(export)?;
+    let receipt = analyze(ctx, request)?;
     let fingerprint = receipt
         .corporate_fingerprint
-        .expect("corporate_fingerprint should be present");
+        .context("corporate_fingerprint should be present")?;
 
     assert!(
         !fingerprint.domains.is_empty(),
         "fingerprint should contain domain statistics"
     );
+    Ok(())
 }
 
 #[cfg(not(feature = "git"))]

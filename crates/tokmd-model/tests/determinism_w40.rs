@@ -104,16 +104,21 @@ fn module_rows_sorted_desc_code_asc_name() {
 
 #[test]
 fn module_keys_use_forward_slashes() {
-    let languages = scan_self();
-    let report = create_module_report(&languages, &[], 2, ChildIncludeMode::ParentsOnly, 0);
+    let mut languages = Languages::new();
+    let path = PathBuf::from("crates").join("sample").join("lib.rs");
+    let mut rust = tokei::Language::new();
+    rust.reports.push(tokei::Report::new(path));
+    languages.insert(tokei::LanguageType::Rust, rust);
+    let report = create_module_report(
+        &languages,
+        &["crates".into()],
+        2,
+        ChildIncludeMode::ParentsOnly,
+        0,
+    );
 
-    for row in &report.rows {
-        assert!(
-            !row.module.contains('\\'),
-            "module key contains backslash: {}",
-            row.module
-        );
-    }
+    let keys: Vec<_> = report.rows.into_iter().map(|row| row.module).collect();
+    assert_eq!(keys, ["crates/sample"]);
 }
 
 // ===========================================================================
@@ -155,8 +160,15 @@ fn file_rows_sorted_desc_code_asc_path() {
 #[test]
 fn file_rows_use_forward_slashes() {
     let languages = scan_self();
-    let rows = collect_file_rows(&languages, &[], 2, ChildIncludeMode::ParentsOnly, None);
+    let rows = collect_file_rows(
+        &languages,
+        &[],
+        2,
+        ChildIncludeMode::ParentsOnly,
+        Some(std::path::Path::new(env!("CARGO_MANIFEST_DIR"))),
+    );
 
+    assert!(!rows.is_empty());
     for row in &rows {
         assert!(
             !row.path.contains('\\'),
