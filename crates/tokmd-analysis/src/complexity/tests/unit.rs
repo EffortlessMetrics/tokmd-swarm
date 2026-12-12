@@ -644,3 +644,62 @@ fn rust_masked_literals_separate_operators_in_details() {
         assert_eq!(metrics, [(1, Some(0), Some(1))], "{source}");
     }
 }
+
+fn assert_single_rust_branch(text: &str) {
+    use crate::content::complexity::{
+        estimate_cognitive_complexity, estimate_cyclomatic_complexity,
+    };
+
+    let details = extract_function_details("Rust", text);
+    let metrics: Vec<_> = details
+        .iter()
+        .map(|f| (f.name.as_str(), f.cyclomatic, f.cognitive))
+        .collect();
+    assert_eq!(metrics, [("branch", 2, Some(2))], "{text}");
+    let cyclomatic = estimate_cyclomatic_complexity(text, "rust");
+    let cognitive = estimate_cognitive_complexity(text, "rs");
+    assert_eq!(
+        (cyclomatic.function_count, cyclomatic.total_cc),
+        (1, 2),
+        "{text}"
+    );
+    assert_eq!(
+        (cognitive.function_count, cognitive.total),
+        (1, 2),
+        "{text}"
+    );
+}
+
+#[test]
+fn rust_branch_after_extern_abi_remains_visible() {
+    for abi in [r#"extern "C""#, "extern"] {
+        assert_single_rust_branch(&format!(
+            "pub {abi} fn branch(x: i32) -> i32 {{\n    if x > 0 {{ 1 }} else {{ 0 }}\n}}"
+        ));
+    }
+}
+
+#[test]
+fn rust_branch_after_literal_braces_remains_visible() {
+    for prefix in [
+        r#"let _ = "}";"#,
+        r###"let _ = r##"if { || }"##;"###,
+        "/* } */",
+        "// }",
+    ] {
+        assert_single_rust_branch(&format!(
+            "fn branch(x: bool) {{\n    {prefix}\n    if x {{ return; }}\n}}"
+        ));
+    }
+}
+
+#[test]
+fn rust_branch_inside_trait_body_skips_prior_signatures() {
+    let text = "trait T {\n    fn declared(&self);\n    fn branch(&self, x: bool) {\n        if x { return; }\n    }\n}";
+    assert_single_rust_branch(text);
+    let summary = crate::content::complexity::estimate_cognitive_complexity(
+        "trait T {\n fn only();\n}",
+        "rust",
+    );
+    assert_eq!(summary.function_count, 0);
+}
