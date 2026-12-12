@@ -912,7 +912,7 @@ mod tests {
     }
 
     #[test]
-    fn map_jsonl_writes_parent_rows_only() -> Result<()> {
+    fn context_pack_handoff_map_jsonl_writes_parent_rows_only() -> Result<()> {
         let temp = tempfile::tempdir()?;
         let path = temp.path().join("map.jsonl");
         let export = ExportData {
@@ -959,7 +959,7 @@ mod tests {
     }
 
     #[test]
-    fn hash_file_matches_hash_bytes() -> Result<()> {
+    fn context_pack_handoff_hash_file_matches_hash_bytes() -> Result<()> {
         let temp = tempfile::tempdir()?;
         let path = temp.path().join("artifact.txt");
         fs::write(&path, b"receipt-grade")?;
