@@ -203,7 +203,7 @@ fn assert_markdown(from: &Path, to: &Path, old: u64, delta: u64) -> Result<()> {
     Ok(())
 }
 
-fn assert_refused(from: &Path, to: &Path) -> Result<()> {
+fn assert_refused(from: &Path, to: &Path) -> Result<String> {
     let output = tokmd()
         .args(["diff", "--format", "json"])
         .arg(from)
@@ -216,7 +216,7 @@ fn assert_refused(from: &Path, to: &Path) -> Result<()> {
         stderr.contains(&format!("Failed to load diff source '{}'", from.display())),
         "{stderr}"
     );
-    Ok(())
+    Ok(stderr.to_owned())
 }
 
 #[test]
@@ -271,18 +271,92 @@ fn malformed_incompatible_or_ambiguous_receipt_never_selects_a_sibling() -> Resu
 
     for invalid in [
         "{".to_string(),
+        json!(["run"]).to_string(),
         wrong_mode.to_string(),
         incompatible.to_string(),
         ambiguous.to_string(),
         json!({"lang_file":"lang.json"}).to_string(),
         json!({"artifacts":["module.json"]}).to_string(),
+        json!({"artifacts":["lang.json"],"rows":[]}).to_string(),
         json!({"artifacts":["lang.json", "lang.json"]}).to_string(),
     ] {
         fs::write(&from, invalid)?;
-        assert_refused(&from, &to)?;
+        let error = assert_refused(&from, &to)?;
+        assert!(error.contains("regenerate the receipt"), "{error}");
     }
     fs::write(&from, receipt(10))?;
     assert_delta(&from, &to)
+}
+
+fn assert_invalid_manifest(from: &Path, to: &Path) -> Result<()> {
+    let error = assert_refused(from, to)?;
+    assert!(error.contains("regenerate the receipt"), "{error}");
+    for unrelated in [
+        "upstream service",
+        "Retry-After",
+        "network",
+        "Check TOML syntax",
+    ] {
+        assert!(!error.contains(unrelated), "{error}");
+    }
+    Ok(())
+}
+
+#[test]
+fn null_discriminators_do_not_hide_mixed_receipt_types() -> Result<()> {
+    let root = tempfile::Builder::new()
+        .prefix("timeout rate_limit toml")
+        .tempdir()?;
+    let from = root.path().join("receipt.json");
+    let to = root.path().join("new.json");
+    fs::write(root.path().join("lang.json"), receipt(900))?;
+    fs::write(&to, receipt(25))?;
+
+    let lang: Value = serde_json::from_slice(&receipt(10))?;
+    let run = manifest("lang.json");
+    for (base, key) in [
+        (&run, "rows"),
+        (&run, "artifacts"),
+        (&run, "mode"),
+        (&lang, "lang_file"),
+        (&lang, "artifacts"),
+    ] {
+        let mut mixed = base.clone();
+        mixed
+            .as_object_mut()
+            .context("receipt object")?
+            .insert(key.into(), Value::Null);
+        fs::write(&from, mixed.to_string())?;
+        assert_invalid_manifest(&from, &to)?;
+    }
+    fs::write(&from, lang.to_string())?;
+    assert_delta(&from, &to)
+}
+
+#[test]
+fn manifest_directory_suffix_cannot_select_a_regular_file() -> Result<()> {
+    let root = tempfile::Builder::new()
+        .prefix("timeout rate_limit toml")
+        .tempdir()?;
+    let run = root.path();
+    let from = run.join("receipt.json");
+    let to = run.join("new.json");
+    fs::write(run.join("lang.json"), receipt(10))?;
+    fs::write(&to, receipt(25))?;
+    for spelling in [
+        "lang.json/",
+        "lang.json/.",
+        "./lang.json//",
+        #[cfg(windows)]
+        "lang.json\\",
+    ] {
+        fs::write(&from, manifest(spelling).to_string())?;
+        assert_invalid_manifest(&from, &to)?;
+        assert_invalid_manifest(run, &to)?;
+    }
+    fs::write(&from, manifest("./lang.json").to_string())?;
+    assert_delta(&from, &to)?;
+    assert_delta(run, &to)
 }
 
 #[test]
@@ -297,8 +371,10 @@ fn run_directory_and_manifest_follow_declared_language_path_after_move() -> Resu
         run.join("receipt.json"),
         manifest("nested/declared.json").to_string(),
     )?;
-    assert_refused(&run, &to)?;
-    assert_refused(&run.join("receipt.json"), &to)?;
+    for source in [&run, &run.join("receipt.json")] {
+        let error = assert_refused(source, &to)?;
+        assert!(error.contains("declared.json"), "{error}");
+    }
     fs::write(run.join("nested/declared.json"), receipt(5))?;
     assert_json_delta(&run, &to, 5, 20)?;
     assert_json_delta(&run.join("receipt.json"), &to, 5, 20)?;
@@ -310,7 +386,8 @@ fn run_directory_and_manifest_follow_declared_language_path_after_move() -> Resu
         assert_markdown(input, &to, 5, 20)?;
     }
     fs::write(&selected, "{")?;
-    assert_refused(&moved, &to)
+    assert_refused(&moved, &to)?;
+    Ok(())
 }
 
 #[test]
@@ -367,4 +444,53 @@ fn non_regular_receipts_are_rejected_before_opening() -> Result<()> {
 
     fs::remove_file(&from)?;
     assert_delta(&run, &to)
+}
+
+#[cfg(unix)]
+#[test]
+fn dangling_manifest_does_not_fall_back_to_language_data() -> Result<()> {
+    let root = tempdir()?;
+    let run = root.path().join("run");
+    fs::create_dir(&run)?;
+    fs::write(run.join("lang.json"), receipt(10))?;
+    let to = root.path().join("new.json");
+    fs::write(&to, receipt(25))?;
+    std::os::unix::fs::symlink("missing.json", run.join("receipt.json"))?;
+    let output = tokmd().arg("diff").arg(&run).arg(&to).output()?;
+    assert_eq!(output.status.code(), Some(1), "{output:?}");
+    assert!(output.stdout.is_empty());
+    assert!(String::from_utf8_lossy(&output.stderr).contains("receipt.json"));
+    fs::write(run.join("missing.json"), r#"{"artifacts":["lang.json"]}"#)?;
+    assert_delta(&run, &to)
+}
+
+#[test]
+fn semantic_errors_in_noisy_paths_only_suggest_local_receipt_repair() -> Result<()> {
+    let root = tempdir()?;
+    let run = root.path().join("timeout rate_limit toml");
+    fs::create_dir(&run)?;
+    let from = run.join("receipt.json");
+    let to = root.path().join("new.json");
+    fs::write(&to, receipt(25))?;
+    fs::write(run.join("lang.json"), receipt(900))?;
+
+    let mut incompatible = manifest("lang.json");
+    *incompatible.get_mut("schema_version").context("version")? = json!(999);
+    for malformed in [
+        json!({"artifacts":["module.json"]}),
+        json!({"mode":"module"}),
+        json!({"mode":null,"lang_file":"lang.json"}),
+        json!({"mode":"lang","artifacts":null}),
+        incompatible,
+        manifest("../new.json"),
+        manifest("receipt.json"),
+    ] {
+        fs::write(&from, malformed.to_string())?;
+        for source in [&from, &run] {
+            assert_invalid_manifest(source, &to)?;
+        }
+    }
+
+    fs::write(&from, receipt(10))?;
+    assert_delta(&from, &to)
 }

@@ -1,0 +1,287 @@
+//! End-to-end checks for redaction across all artifacts emitted by one run.
+
+#![cfg(feature = "analysis")]
+
+use std::collections::BTreeMap;
+use std::ffi::OsString;
+use std::fs;
+use std::path::Path;
+
+use anyhow::{Context, Result};
+use assert_cmd::cargo::cargo_bin_cmd;
+use tempfile::tempdir;
+use tokmd_analysis_types::AnalysisReceipt;
+use tokmd_types::{FileRow, ScanStatus};
+
+fn fixture(root: &Path) -> Result<()> {
+    let dir = root.join("private_input");
+    fs::create_dir_all(dir.join("tests"))?;
+    fs::write(
+        dir.join("tests/private_check.rs"),
+        "#[test]\nfn works() {}\n",
+    )?;
+    fs::write(
+        dir.join("private_unit.py"),
+        "def add(a, b):\n    return a + b\n",
+    )?;
+    fs::write(root.join("unrelated_source.rs"), "fn other() {}\n")?;
+    Ok(())
+}
+
+fn run(root: &Path, dest: &str, mode: &str, preset: &str) {
+    cargo_bin_cmd!("tokmd")
+        .current_dir(root)
+        .args([
+            "--no-progress",
+            "--config",
+            "none",
+            "run",
+            "./private_input",
+            "--redact",
+            mode,
+            "--analysis",
+            preset,
+            "--output-dir",
+            dest,
+        ])
+        .assert()
+        .success();
+}
+
+#[test]
+fn redacted_analysis_matches_the_saved_inventory() -> Result<()> {
+    let dir = tempdir()?;
+    let root = dir.path();
+    fixture(root)?;
+    for mode in ["paths", "all"] {
+        run(root, mode, mode, "receipt");
+        let output = root.join(mode);
+        let input = fs::read_to_string(output.join("export.jsonl"))?;
+        let mut lines = input.lines();
+        let meta: serde_json::Value = serde_json::from_str(lines.next().context("metadata")?)?;
+        let rows = lines
+            .map(serde_json::from_str)
+            .collect::<Result<Vec<FileRow>, _>>()?;
+        assert_eq!(rows.len(), 2);
+        let json = fs::read_to_string(output.join("analysis.json"))?;
+        let md = fs::read_to_string(output.join("analysis.md"))?;
+        for text in [&json, &md] {
+            for name in ["private_check", "private_unit", "unrelated_source"] {
+                assert!(!text.contains(name), "{mode} analysis contains {name}");
+            }
+            assert!(text.contains("Redacted analysis"));
+            if mode == "all" {
+                assert!(!text.contains("private_input"));
+            }
+        }
+        // Only the JSON report necessarily displays the module column.
+        assert_eq!(json.contains("private_input"), mode == "paths");
+
+        let receipt: AnalysisReceipt = serde_json::from_str(&json)?;
+        assert_eq!(receipt.status, ScanStatus::Partial);
+        // The visible module in paths mode is distinct from the scan input.
+        assert_eq!(
+            receipt.source.inputs,
+            [tokmd_format::redact_path("private_input")]
+        );
+        assert_eq!(
+            serde_json::json!(receipt.source.inputs),
+            meta["scan"]["paths"]
+        );
+        assert_eq!(
+            serde_json::json!(receipt.source.module_roots),
+            meta["args"]["module_roots"]
+        );
+        let data = receipt.derived.context("analysis metrics")?;
+        assert_eq!((data.totals.files, data.totals.code), (2, 4));
+        assert_eq!(data.test_density.test_files, 1);
+        assert_eq!(data.nesting.max, 3);
+        assert_eq!(data.top.largest_lines.len(), rows.len());
+        for stat in data.top.largest_lines {
+            assert!(
+                rows.iter()
+                    .any(|r| r.path == stat.path && r.module == stat.module)
+            );
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn explicit_file_and_exclusions_are_redacted_in_run_metadata() -> Result<()> {
+    let dir = tempdir()?;
+    let root = dir.path();
+    fixture(root)?;
+    let file = "private_input/private_unit.py";
+    let excluded = "internal_notes*";
+    for mode in ["paths", "all"] {
+        cargo_bin_cmd!("tokmd")
+            .current_dir(root)
+            .args(["--no-progress", "--config", "none", "--exclude", excluded])
+            .args(["run", file, "--redact", mode, "--analysis", "receipt"])
+            .args(["--output-dir", mode])
+            .assert()
+            .success();
+        let output = root.join(mode);
+        let expected = tokmd_format::redact_path(file);
+        for name in [
+            "lang.json",
+            "module.json",
+            "export.jsonl",
+            "receipt.json",
+            "analysis.json",
+            "analysis.md",
+        ] {
+            let text = fs::read_to_string(output.join(name))?;
+            assert!(!text.contains("private_unit"), "{mode} {name}");
+            assert!(!text.contains("internal_notes"), "{mode} {name}");
+            match name {
+                "analysis.json" => {
+                    let receipt: AnalysisReceipt = serde_json::from_str(&text)?;
+                    assert_eq!(receipt.source.inputs, [expected.as_str()]);
+                    assert_eq!(receipt.source.export_path.as_deref(), Some("export.jsonl"));
+                    assert_eq!(
+                        receipt.source.base_receipt_path.as_deref(),
+                        Some("export.jsonl")
+                    );
+                }
+                "lang.json" | "module.json" | "export.jsonl" => {
+                    #[derive(serde::Deserialize)]
+                    struct Meta {
+                        scan: tokmd_types::ScanArgs,
+                    }
+                    let data = if name == "export.jsonl" {
+                        text.lines().next().context("export metadata")?
+                    } else {
+                        &text
+                    };
+                    let Meta { scan } = serde_json::from_str(data)?;
+                    assert_eq!(scan.paths, [expected.as_str()]);
+                    assert!(scan.excluded_redacted);
+                    assert!(scan.excluded.contains(&tokmd_format::short_hash(excluded)));
+                }
+                _ => {}
+            }
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn every_redacted_preset_keeps_private_names_out_of_both_formats() -> Result<()> {
+    use clap::ValueEnum;
+    use tokmd::cli::AnalysisPreset;
+
+    let dir = tempdir()?;
+    let root = dir.path();
+    fixture(root)?;
+    // Exceed both file-size cutoffs for the density and documentation lists.
+    let long = "private_input/private_long.rs";
+    fs::write(root.join(long), "pub fn step() {}\n".repeat(60))?;
+    let expected = tokmd_format::redact_path(long);
+    for preset in AnalysisPreset::value_variants() {
+        let name = preset.to_possible_value().context("analysis preset")?;
+        run(root, "out", "all", name.get_name());
+        for artifact in ["analysis.json", "analysis.md"] {
+            let text = fs::read_to_string(root.join("out").join(artifact))?;
+            assert!(!text.contains("private_"), "{preset:?} {artifact}");
+            assert!(!text.contains("unrelated_source"), "{preset:?} {artifact}");
+            assert!(text.contains("Redacted analysis"), "{preset:?} {artifact}");
+        }
+        let receipt: AnalysisReceipt =
+            serde_json::from_slice(&fs::read(root.join("out/analysis.json"))?)?;
+        assert_eq!(receipt.args.preset, name.get_name());
+        assert_eq!(receipt.status, ScanStatus::Partial);
+        assert!(receipt.topics.is_none() && receipt.archetype.is_none());
+        assert!(receipt.git.is_none() && receipt.complexity.is_none());
+        assert!(receipt.api_surface.is_none() && receipt.imports.is_none());
+        assert!(receipt.fun.is_none() && receipt.effort.is_none());
+        assert!(receipt.assets.is_none() && receipt.deps.is_none());
+        assert!(receipt.dup.is_none() && receipt.entropy.is_none());
+        assert!(receipt.predictive_churn.is_none() && receipt.corporate_fingerprint.is_none());
+        assert!(receipt.license.is_none());
+        let data = receipt.derived.context("inventory statistics")?;
+        assert!(data.tree.is_none());
+        assert_eq!(data.max_file.overall.path, expected);
+        for list in [data.top.least_documented, data.top.most_dense] {
+            assert_eq!(list.len(), 1);
+            assert_eq!(list[0].path, expected);
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn empty_inventory_has_no_synthetic_redacted_file() -> Result<()> {
+    let dir = tempdir()?;
+    let root = dir.path();
+    fs::create_dir(root.join("private_input"))?;
+    run(root, "out", "all", "receipt");
+    let receipt: AnalysisReceipt =
+        serde_json::from_slice(&fs::read(root.join("out/analysis.json"))?)?;
+    let data = receipt.derived.context("empty inventory")?;
+    assert_eq!(data.totals.files, 0);
+    assert!(data.max_file.overall.path.is_empty());
+    assert!(data.max_file.by_module.is_empty());
+    assert!(data.top.largest_lines.is_empty());
+    Ok(())
+}
+
+fn output_snapshot(output: &Path) -> std::io::Result<BTreeMap<OsString, Vec<u8>>> {
+    fs::read_dir(output)?
+        .map(|entry| {
+            let entry = entry?;
+            Ok((entry.file_name(), fs::read(entry.path())?))
+        })
+        .collect()
+}
+
+#[test]
+fn stale_analysis_requires_an_explicit_replacement_before_a_redacted_run() -> Result<()> {
+    let dir = tempdir()?;
+    let root = dir.path();
+    fixture(root)?;
+    for name in ["analysis.json", "analysis.md"] {
+        let output = root.join(format!("previous-{name}"));
+        fs::create_dir(&output)?;
+        fs::write(output.join(name), "private_unit.py")?;
+        for artifact in ["lang.json", "module.json", "export.jsonl", "receipt.json"] {
+            fs::write(output.join(artifact), format!("previous {artifact}"))?;
+        }
+        fs::write(output.join("unrelated.bin"), [0, 0xff])?;
+        let before = output_snapshot(&output)?;
+        cargo_bin_cmd!("tokmd")
+            .current_dir(root)
+            .args([
+                "--no-progress",
+                "run",
+                "private_input",
+                "--redact",
+                "all",
+                "--output-dir",
+            ])
+            .arg(&output)
+            .assert()
+            .code(1)
+            .stdout("")
+            .stderr(predicates::str::contains(name));
+        assert_eq!(output_snapshot(&output)?, before, "stale {name}");
+    }
+    Ok(())
+}
+
+#[test]
+fn changing_from_plain_to_redacted_analysis_replaces_both_reports() -> Result<()> {
+    let dir = tempdir()?;
+    let root = dir.path();
+    fixture(root)?;
+    for mode in ["none", "all", "none"] {
+        run(root, "out", mode, "receipt");
+        for name in ["analysis.json", "analysis.md"] {
+            let text = fs::read_to_string(root.join("out").join(name))?;
+            assert_eq!(text.contains("private_input"), mode == "none");
+            assert_eq!(text.contains("Redacted analysis"), mode == "all");
+        }
+    }
+    Ok(())
+}

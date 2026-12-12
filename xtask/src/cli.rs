@@ -1727,6 +1727,27 @@ pub struct PublishArgs {
     #[arg(long)]
     pub plan: bool,
 
+    /// Print the resolved workspace version and ordered plan as one JSON object.
+    #[arg(
+        long,
+        requires = "plan",
+        conflicts_with_all = [
+            "receipt", "registry_inventory", "expected_plan", "from", "tag", "dry_run", "verify"
+        ]
+    )]
+    pub json: bool,
+
+    /// Require a matching `--plan --json` result before starting or resuming.
+    #[arg(
+        long,
+        value_name = "PATH",
+        requires = "receipt",
+        conflicts_with_all = [
+            "plan", "registry_inventory", "from", "tag", "dry_run", "verify", "skip_checks", "skip_git_check"
+        ]
+    )]
+    pub expected_plan: Option<std::path::PathBuf>,
+
     /// Query exact publish-plan versions on crates.io and write a fail-closed receipt.
     #[arg(
         long,
@@ -1817,8 +1838,8 @@ pub struct PublishArgs {
     #[arg(long, value_delimiter = ',')]
     pub exclude: Option<Vec<String>>,
 
-    /// Publish selected development-cycle bootstrap crates with Cargo verification disabled;
-    /// requires --receipt so the no-verify decision is auditable.
+    /// Disable Cargo verification only for selected development-cycle crates
+    /// tokmd-types and tokmd-envelope. Requires --receipt to audit the decision.
     #[arg(
         long,
         value_delimiter = ',',
