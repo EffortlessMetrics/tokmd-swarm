@@ -405,7 +405,7 @@ fn spread_membership_uses_full_paths_and_preserves_greedy_ties() {
     let rows = [
         make_test_row("ui/main.rs", "d", "Rust", 2, 30),
         make_test_row("shared.rs", "a", "Rust", 6, 1),
-        make_test_row("core.rs", "b", "Rust", 1, 5),
+        make_test_row("core/main.rs", "b", "Rust", 1, 5),
         make_test_row("api/main.rs", "c", "Rust", 1, 30),
         // The spread phase already chose this path via a different row.
         make_test_row("shared.rs", "e", "Rust", 1, 90),
@@ -413,7 +413,10 @@ fn spread_membership_uses_full_paths_and_preserves_greedy_ties() {
     ];
     let selected = pack_spread(&rows, 10, ValueMetric::Code, None, |row| row.tokens);
     let paths: Vec<_> = selected.iter().map(|row| row.path.as_str()).collect();
-    assert_eq!(paths, ["shared.rs", "core.rs", "api/main.rs", "ui/main.rs"]);
+    assert_eq!(
+        paths,
+        ["shared.rs", "core/main.rs", "api/main.rs", "ui/main.rs"]
+    );
 }
 
 #[test]
