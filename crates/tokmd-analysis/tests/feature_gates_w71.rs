@@ -668,6 +668,10 @@ fn native_identity_near_duplicate_pairs_keep_both_names() -> anyhow::Result<()> 
 }
 
 #[cfg(all(unix, feature = "git"))]
+#[path = "support/git.rs"]
+mod fixture_git;
+
+#[cfg(all(unix, feature = "git"))]
 #[test]
 fn native_identity_enabled_git_checks_only_requested_joins() -> anyhow::Result<()> {
     let dir = tempfile::tempdir()?;
@@ -676,37 +680,9 @@ fn native_identity_enabled_git_checks_only_requested_joins() -> anyhow::Result<(
     for row in &export.rows {
         std::fs::write(dir.path().join(&row.path), "fn example() {}")?;
     }
-    let setup: [&[&str]; 3] = [
-        &["init", "-q"],
-        &["add", "."],
-        &[
-            "-c",
-            "user.name=T",
-            "-c",
-            "user.email=t@example.org",
-            "-c",
-            "commit.gpgsign=false",
-            "commit",
-            "-qm",
-            "fixture",
-        ],
-    ];
-    for args in setup {
-        let output = tokmd_git::git_cmd()
-            .current_dir(dir.path())
-            .env("GIT_CONFIG_NOSYSTEM", "1")
-            .env("GIT_CONFIG_GLOBAL", dir.path().join(".git/empty-global"))
-            .env("XDG_CONFIG_HOME", dir.path().join(".git/xdg"))
-            .env_remove("GIT_CONFIG_COUNT")
-            .env_remove("GIT_CONFIG_PARAMETERS")
-            .args(args)
-            .output()?;
-        anyhow::ensure!(
-            output.status.success(),
-            "Git fixture failed: {}",
-            String::from_utf8_lossy(&output.stderr)
-        );
-    }
+    fixture_git::run(dir.path(), &["init", "-q"])?;
+    fixture_git::run(dir.path(), &["add", "."])?;
+    fixture_git::run(dir.path(), &["commit", "-qm", "fixture"])?;
     let mut ctx = make_ctx(export);
     ctx.root = dir.path().to_owned();
 
