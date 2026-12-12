@@ -222,3 +222,123 @@ fn context_pack_cli_absolute_file_root_reads_selected_input() -> Result<()> {
     }
     Ok(())
 }
+
+#[test]
+fn context_pack_bundle_log_cannot_claim_generation_paths() -> Result<()> {
+    let tmp = tempfile::tempdir()?;
+    let dir = tmp.path();
+    let out = dir.join("out");
+    let input = dir.join("src");
+    fs::create_dir(&input)?;
+    fs::write(input.join("main.rs"), "fn original() {}\n")?;
+    let write = |log: &str| -> Result<_> {
+        let mut cmd = Command::new(env!("CARGO_BIN_EXE_tokmd"));
+        cmd.current_dir(dir).timeout(Duration::from_secs(15)).args([
+            "--no-progress",
+            "context",
+            "src",
+            "--no-git",
+            "--force",
+            "--budget",
+            "1000",
+            "--max-file-pct",
+            "1.0",
+            "--output-dir",
+            "out",
+            "--log",
+            log,
+        ]);
+        Ok(cmd.output()?)
+    };
+    let mut conflicts = vec![
+        "out",
+        "out/.tokmd-bundle-stage",
+        "out/.tokmd-bundle-stage/log",
+        "out/receipt.json",
+        "./out/bundle.txt",
+        "out/manifest.json",
+    ];
+    if cfg!(any(windows, target_os = "macos")) {
+        conflicts.extend(["OUT/MANIFEST.JSON", "out/.TOKMD-BUNDLE-STAGE"]);
+    }
+    for &name in &conflicts {
+        let result = write(name)?;
+        ensure!(!result.status.success(), "accepted {name}");
+        ensure!(!out.exists(), "created output directory with log {name}");
+    }
+
+    let mut nested = Command::new(env!("CARGO_BIN_EXE_tokmd"));
+    let result = nested
+        .current_dir(dir)
+        .timeout(Duration::from_secs(15))
+        .args([
+            "--no-progress",
+            "context",
+            "src",
+            "--no-git",
+            "--force",
+            "--output-dir",
+            "fresh/out",
+            "--log",
+            "fresh",
+        ])
+        .output()?;
+    ensure!(!result.status.success() && !dir.join("fresh").exists());
+
+    let log = "out/usage.jsonl";
+    let result = write(log)?;
+    ensure!(result.status.success(), "{result:?}");
+    let snapshot = || -> Result<_> {
+        ["receipt.json", "bundle.txt", "manifest.json", "usage.jsonl"]
+            .map(|name| fs::read(out.join(name)))
+            .into_iter()
+            .collect::<std::io::Result<Vec<_>>>()
+            .map_err(Into::into)
+    };
+    let original = snapshot()?;
+    fs::write(input.join("main.rs"), "fn changed() {}\n")?;
+    #[cfg(unix)]
+    {
+        std::os::unix::fs::symlink("out", dir.join("alias"))?;
+        conflicts.extend(["alias/.tokmd-bundle-stage", "alias/manifest.json"]);
+    }
+    for name in conflicts {
+        let result = write(name)?;
+        ensure!(!result.status.success(), "accepted {name}");
+        ensure!(
+            snapshot()? == original,
+            "changed generation with log {name}"
+        );
+        ensure!(!out.join(".tokmd-bundle-stage").exists());
+    }
+    let result = write(log)?;
+    ensure!(result.status.success(), "{result:?}");
+    ensure!(fs::read_to_string(out.join("bundle.txt"))?.contains("changed"));
+    ensure!(fs::read_to_string(dir.join(log))?.lines().count() == 2);
+    Ok(())
+}
+
+#[cfg(any(windows, target_os = "macos"))]
+#[test]
+fn context_pack_new_file_and_log_need_distinct_names() -> Result<()> {
+    let root = tempfile::tempdir()?;
+    fs::write(root.path().join("main.rs"), "fn main() {}")?;
+    let output = Command::new(env!("CARGO_BIN_EXE_tokmd"))
+        .current_dir(root.path())
+        .timeout(Duration::from_secs(15))
+        .args([
+            "--no-progress",
+            "context",
+            "main.rs",
+            "--no-git",
+            "--output",
+            "result.json",
+            "--log",
+            "RESULT.JSON",
+        ])
+        .output()?;
+    ensure!(!output.status.success());
+    ensure!(!root.path().join("result.json").exists());
+    ensure!(!root.path().join("RESULT.JSON").exists());
+    Ok(())
+}
