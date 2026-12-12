@@ -525,6 +525,9 @@ fn looks_like_bare_subcommand_token(token: &str) -> bool {
 }
 
 fn suggestions(err: &Error) -> Vec<String> {
+    if err.downcast_ref::<crate::stdout::Failure>().is_some() {
+        return Vec::new();
+    }
     #[cfg(feature = "analysis")]
     if err.is::<crate::export_bundle::InvalidExportFile>() {
         return vec!["Set export_file in the named receipt to the data file (usually export.jsonl), then retry.".into()];
@@ -1274,6 +1277,20 @@ mod tests {
         assert!(
             !hints.iter().any(|h| h.contains("tokmd JSON receipt")),
             "TOML parse errors must not get the JSON receipt hint, got: {hints:?}"
+        );
+    }
+
+    #[test]
+    fn remote_broken_pipe_retains_transient_hints() {
+        let err = anyhow::Error::new(std::io::Error::new(
+            std::io::ErrorKind::BrokenPipe,
+            "broken pipe",
+        ))
+        .context("Failed to write remote request");
+        assert!(
+            suggestions(&err)
+                .iter()
+                .any(|hint| hint.contains("Retry with backoff"))
         );
     }
 

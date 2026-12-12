@@ -19,6 +19,7 @@
 //! This crate should contain minimal business logic.
 
 #![forbid(unsafe_code)]
+#![deny(clippy::print_stdout, unused_must_use, clippy::let_underscore_must_use)]
 
 #[cfg(feature = "analysis")]
 mod analysis_explain;
@@ -36,6 +37,7 @@ mod git_support;
 mod interactive;
 mod progress;
 mod receipt_input;
+mod stdout;
 mod tool_schema;
 
 use crate::cli::Cli;
@@ -49,7 +51,12 @@ pub use config::{
 };
 
 pub fn run() -> Result<()> {
-    let cli = Cli::parse();
+    // Clap's default exit path intentionally discards print failures.
+    let cli = match Cli::try_parse() {
+        Ok(cli) => cli,
+        Err(err) if err.use_stderr() => err.exit(),
+        Err(err) => return stdout::emit("help or version", |_| Ok(err.print()?)),
+    };
     let config::LoadedConfig {
         context: config_ctx,
         legacy_failure,
@@ -72,6 +79,14 @@ pub fn run() -> Result<()> {
     }
     config::check_selected_profile(&config_ctx, profile_name.as_deref(), legacy_failure)?;
     commands::dispatch(cli, &resolved)
+}
+
+/// Progress and warnings must not interrupt a report or mask a failed
+/// stdout write when a shell redirects both streams to the same reader.
+fn diagnostic(message: std::fmt::Arguments<'_>) {
+    use std::io::Write;
+
+    writeln!(std::io::stderr().lock(), "{message}").unwrap_or_default();
 }
 
 pub fn format_error(err: &anyhow::Error) -> String {
