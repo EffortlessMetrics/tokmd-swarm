@@ -48,7 +48,7 @@ def provenance():
 
 def oci_members(platform='amd64', layout='1.0.0', extra=False, descriptor_size=False,
                 manifests=1, layer_bytes=b'synthetic layer', compressed=False,
-                bad_diff=False, revision=SOURCE):
+                bad_diff=False, revision=SOURCE, docker_schema=False):
     members = {}
 
     def blob(value):
@@ -64,7 +64,12 @@ def oci_members(platform='amd64', layout='1.0.0', extra=False, descriptor_size=F
                        config={'Labels': {
         'org.opencontainers.image.revision': revision,
         'org.opencontainers.image.source': f'https://github.com/{image.REPOSITORY}'}}))
-    manifest = blob(dict(schemaVersion=2, mediaType='application/vnd.oci.image.manifest.v1+json',
+    media_type = 'application/vnd.oci.image.manifest.v1+json'
+    if docker_schema:
+        media_type = 'application/vnd.docker.distribution.manifest.v2+json'
+        config['mediaType'] = 'application/vnd.docker.container.image.v1+json'
+        layer['mediaType'] = 'application/vnd.docker.image.rootfs.diff.tar.gzip'
+    manifest = blob(dict(schemaVersion=2, mediaType=media_type,
                          config=config, layers=[layer]))
     if descriptor_size:
         manifest['size'] += 1
@@ -554,10 +559,11 @@ class WorkflowContract(unittest.TestCase):
                         calls.append(args)
                         if args[:3] == ['docker', 'image', 'inspect']:
                             return actual_id.encode()
-                        if args[:2] == ['skopeo', 'copy'] and args[2].startswith('docker-daemon:'):
-                            self.assertEqual(args[2], 'docker-daemon:' + actual_id)
-                            members = oci_members(revision='e' * 40 if substitute else SOURCE, compressed=True)
-                            archive(Path(args[3].removeprefix('oci-archive:')), members)
+                        if args[:2] == ['skopeo', 'copy'] and args[-1].startswith('oci-archive:'):
+                            self.assertEqual(args[2:-1], ['--format', 'v2s2', 'docker-daemon:' + actual_id])
+                            members = oci_members(revision='e' * 40 if substitute else SOURCE,
+                                                  compressed=True, docker_schema=True)
+                            archive(Path(args[-1].removeprefix('oci-archive:')), members)
                         if args[:3] == ['docker', 'image', 'rm'] and cleanup_fails:
                             raise ValueError('cleanup failed after successful smoke')
                         if args[:2] == ['docker', 'run']:
@@ -576,6 +582,7 @@ class WorkflowContract(unittest.TestCase):
                             self.assertEqual(receipt['daemon_image_id'], actual_id)
                             self.assertEqual(receipt['config_digest'], identity['config_digest'])
                             self.assertEqual(receipt['layer_diff_ids'], identity['layer_diff_ids'])
+                            self.assertNotEqual(receipt['loaded_manifest_digest'], identity['manifest_digest'])
                             self.assertTrue(receipt['loaded_identity_verified'])
                             self.assertFalse(receipt['registry_write'])
                     self.assertEqual(calls[-1][:3], ['docker', 'image', 'rm'])

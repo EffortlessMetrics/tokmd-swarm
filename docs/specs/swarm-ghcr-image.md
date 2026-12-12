@@ -32,9 +32,13 @@ BuildKit exports one `linux/amd64` image, with attestations disabled so the
 archive contains one explicitly supported image manifest. The controller
 validates layout, member names, byte bounds, every blob digest and descriptor
 length before importing it into the local Docker daemon. It verifies the
-daemon-reported image ID by exporting that exact ID back to OCI and comparing
-the actual config digest and ordered uncompressed layer digests against the
-qualified archive. Both archives' layer bytes must match their config diff IDs.
+daemon-reported image ID by exporting that exact ID to a second archive.
+Skopeo keeps the daemon's Docker schema 2 manifest format on readback because
+conversion to an OCI manifest can reserialize the config JSON. The loaded
+manifest digest can therefore differ from the original. The raw config digest
+and ordered uncompressed layer digests must match the original exactly. Both
+archives' layer bytes must match their config diff IDs. Only the original OCI
+archive is retained for publication.
 This supports classic config IDs and containerd's rewritten manifest IDs without
 accepting an unverified daemon ID. It executes that verified daemon image ID,
 with networking disabled, for `--version` and `--help`.

@@ -212,7 +212,11 @@ def qualify(directory, ctx):
         # rewritten manifest ID. Read back this exact immutable daemon ID and
         # verify actual config and uncompressed layer bytes, not ID spelling.
         roundtrip = directory / "loaded-image.tar"
-        command(["skopeo", "copy", "docker-daemon:" + actual_id, "oci-archive:" + str(roundtrip)])
+        # The daemon transport serves Docker schema 2. Converting it to an
+        # OCI manifest reserializes the config JSON and changes its digest.
+        # Keep the native manifest format inside the readback archive only.
+        command(["skopeo", "copy", "--format", "v2s2", "docker-daemon:" + actual_id,
+                 "oci-archive:" + str(roundtrip)])
         loaded_identity = inspect_oci(roundtrip)
         require(loaded_identity["config_digest"] == identity["config_digest"] and
                 loaded_identity["layer_diff_ids"] == identity["layer_diff_ids"],
