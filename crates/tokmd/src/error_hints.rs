@@ -462,6 +462,11 @@ fn looks_like_bare_subcommand_token(token: &str) -> bool {
 }
 
 fn suggestions(err: &Error) -> Vec<String> {
+    #[cfg(feature = "analysis")]
+    if err.is::<crate::export_bundle::ExportCycle>() {
+        return vec!["Set export_file in the named receipt to the data file (usually export.jsonl), then retry.".into()];
+    }
+
     let chain: Vec<String> = err.chain().map(|e| e.to_string()).collect();
     let haystack = chain.join(" | ").to_ascii_lowercase();
     let mut out: Vec<String> = Vec::new();

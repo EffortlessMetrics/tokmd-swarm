@@ -41,6 +41,14 @@ end in `.json`. For `Failed to parse policy TOML`, fix the selected file's TOML
 syntax and key names, then retry. Regenerating the input receipt does not repair
 these policy files. Parse failures produce no gate JSON on stdout.
 
+## Run Receipt Cycles
+
+If `tokmd analyze` reports a run receipt cycle, open the manifest named
+in the error. Set `export_file` to the data file, usually `export.jsonl`,
+and retry the same command. Relative references in a chain of manifests
+start from the original run directory. A link back to any earlier manifest
+stops analysis before it writes a receipt.
+
 ## Git Ref Diffs in JSON Pipelines
 
 If a diff cannot resolve a Git ref, read stderr for the selected ref and Git's
