@@ -218,7 +218,7 @@ Produced by `tokmd --format json` or `tokmd lang --format json`.
 }
 ```
 
-## Local publication receipt
+## Publication receipt
 
 `cargo xtask publish --receipt <path>` writes
 `tokmd.publish_receipt.v3`. This operator artifact is separate from the public
@@ -236,7 +236,13 @@ states are `planned`, `in_progress`, `published`, `already_present`, `yanked`,
 visibility, dependency-closure evidence, bootstrap intent, reason, and
 `updated_at`. `complete` requires every planned exact version to be live,
 non-yanked, and represented as `published` or `already_present`; a stored
-visibility value is rechecked on every resume.
+visibility value is rechecked on every resume. A delayed registry observation
+can leave an attempted `published` or `already_present` crate with false
+visibility and an explanatory reason. A blocked crate can retain its prior
+state in `blocked_from`. Only `planned` before any attempt or an explicit
+`failed` state permits a return to retryable work after a missing observation.
+An older blocked entry without this field remains blocked until live inventory
+establishes presence.
 
 The publisher paces inventory requests and invokes Cargo with
 `--registry crates-io`, so observation identity and the mutation target cannot
@@ -245,8 +251,9 @@ generation, rejects equal-generation divergence, and atomically restores a
 valid temporary or backup snapshot over an absent or corrupt canonical file.
 
 Earlier receipt schemas are rejected because they lack the immutable identity
-binding. The file is local crash-recovery state, not authorization or a hosted
-durable upload. It does not prove the terminal preflight, tag, GitHub Release,
+binding. The stable tag job uploads its recovery checkpoint together with its
+workflow identity and independent registry inventory. That checkpoint alone
+does not authorize publication or prove the terminal preflight, tag, GitHub Release,
 assets, consumer installation, Action alias, or GHCR alias.
 
 ### Language Receipt Fields
@@ -446,7 +453,7 @@ When using `--format json`, the output is a single JSON object:
 | Field | Type | Description |
 | :--- | :--- | :--- |
 | `type` | `string` | Always `"row"` for data rows (JSONL only). |
-| `path` | `string` | Normalized file path (forward slashes). |
+| `path` | `string` | Source path with native directory separators rendered as `/`. |
 | `module` | `string` | Module key based on configured roots/depth. |
 | `lang` | `string` | Detected language. |
 | `kind` | `string` | `"parent"` for physical files, `"child"` for embedded code blocks. |
@@ -456,6 +463,21 @@ When using `--format json`, the output is a single JSON object:
 | `lines` | `integer` | Total lines (code + comments + blanks). |
 | `bytes` | `integer` | File size in bytes. |
 | `tokens` | `integer` | Estimated token count. |
+
+Use the decoded `path` field for joins. On Unix a backslash can occur
+inside a filename. A file named `a\b.rs` and the file `b.rs` in directory
+`a` have distinct paths, module keys, and redacted path hashes. JSON
+escapes a literal backslash as `\\`. CSV uses its own field quoting.
+Both preserve the decoded filename and its Unicode composition.
+
+An unsupported native path stops source export before a complete receipt is
+written. The diagnostic identifies the first non-UTF-8 component of the
+reported path using hexadecimal native encoded bytes (raw bytes on Unix).
+It omits the containing path and caps the sample at 768 bytes for oversized
+in-memory inputs. Rename the component to valid UTF-8 and retry. A literal
+Unicode replacement character (U+FFFD) is a valid filename character.
+If distinct source identities would share a label after stripping a prefix,
+use a common root or a different prefix and retry.
 
 ### Redaction
 
@@ -1092,7 +1114,9 @@ Tracks build artifact hashes for reproducibility verification.
 - **Additive changes** (new optional fields) do not increment `schema_version`.
 - **Breaking changes** (renamed/removed fields, type changes) increment `schema_version`.
 - Consumers should ignore unknown fields for forward compatibility.
-- The `integrity.hash` field can be used to verify receipt contents.
+- To verify `integrity.hash`, select only parent file rows (`kind == "parent"`). Format each record as UTF-8 `path:bytes:lines` using unsigned decimal counts without padding. Sort the complete records in byte order.
+- For `integrity.algo == "blake3"`, join records with a line feed and hash the resulting bytes with BLAKE3. This includes older receipts with a line feed inside a filename. Their framing cannot distinguish every possible inventory.
+- For `integrity.algo == "blake3-ff-v1"`, prefix the stream with byte `0xff`, use the same byte between consecutive records, and hash with BLAKE3. New receipts use this framing if any parent path contains a line feed. The delimiter cannot occur in UTF-8.
 
 ### Forward Compatibility Policy
 

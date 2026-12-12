@@ -22,7 +22,7 @@ pub(crate) fn handle(
 
     progress.set_message("Building file inventory...");
     let strip_prefix = args.strip_prefix.as_deref();
-    let export = model::create_export_data(
+    let export = model::try_create_export_data(
         &languages,
         &args.module_roots,
         args.module_depth,
@@ -30,7 +30,7 @@ pub(crate) fn handle(
         strip_prefix,
         args.min_code,
         args.max_rows,
-    );
+    )?;
     // Clear the stderr spinner before machine-readable output is written so the
     // inventory on stdout stays clean.
     progress.finish_and_clear();

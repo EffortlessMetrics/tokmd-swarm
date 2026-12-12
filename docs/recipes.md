@@ -39,7 +39,13 @@ tokmd context --budget 128k --module-roots crates,src --strategy spread --output
 - `--compress` strips blank lines for more content per token.
 - `--module-roots` groups files by directory structure for better spread coverage.
 
-> **Tip**: Use `--rank-by churn` or `--rank-by hotspot` to prioritize recently-changed or high-complexity files (requires git history).
+Use `--rank-by churn` for frequently changed files or `--rank-by hotspot` to
+weight commit counts by lines. Both require Git history. When scanning a
+symlink root, context and handoff use the target’s history and display the
+requested path. If Git quotes a selected name that cannot be matched
+unambiguously, or the selection crosses into another worktree, ranking
+falls back to code lines and records the reason. Use `context
+--require-git-scores` to make fallback an error.
 
 ## 2. Getting a File Inventory for LLM Context Planning
 
@@ -62,8 +68,31 @@ tokmd export \
 
 **Why**:
 - JSONL is easily parsed by Python scripts or LLM context loaders.
-- Redaction prevents leaking internal project names.
+- `--redact paths` hashes file paths. Use `--redact all` to hash module names as well.
 - `min-code` removes config files and empty boilerplate.
+
+### Save a redacted run with analysis
+
+Choose a fresh output directory when preparing files to share.
+
+```bash
+tokmd run src --redact all --analysis receipt --output-dir shared-run
+```
+
+Both analysis reports use only the scan inventory. They preserve counts,
+directory depths and test classification. The JSON status is `partial`, and
+the Markdown report explains why. File content, Git history and name-based
+reports such as topics are omitted. For full analysis, use a separate private
+run without redaction.
+
+Redaction preserves common file extensions. The hashes are deterministic.
+The integrity signature still identifies the original inventory, so it can
+link reports from the same scan. It does not checksum the redacted JSONL.
+
+Review the files before sharing. If a directory already contains
+`analysis.json` or `analysis.md`, include `--analysis` to replace both reports
+or choose another directory. Unrelated files stay in place. A failed run can
+leave older artifacts behind, so share only the files from a successful run.
 
 ## 3. Quick Health Check with Analysis
 

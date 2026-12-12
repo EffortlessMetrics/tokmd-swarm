@@ -165,12 +165,12 @@ fn lang_report_from_git_ref(revision: &str, global: &cli::GlobalArgs) -> Result<
 
     let scan_opts = tokmd_settings::ScanOptions::from(global);
     let languages = scan::scan(std::slice::from_ref(&worktree.path), &scan_opts)?;
-    Ok(model::create_lang_report(
+    Ok(model::try_create_lang_report(
         &languages,
         0,
         false,
         tokmd_types::ChildrenMode::Collapse,
-    ))
+    )?)
 }
 
 #[cfg(feature = "git")]

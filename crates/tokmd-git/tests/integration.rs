@@ -4,20 +4,13 @@
 //! ensuring they work even when the test is run from a non-git directory
 //! (e.g., during mutation testing).
 
+mod support;
+
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 use std::process::Command;
+use support::git_in;
 use tokmd_git::{GitRangeMode, collect_history, get_added_lines, git_available, repo_root};
-
-/// Create a `Command` for git that ignores inherited `GIT_DIR`/`GIT_WORK_TREE`
-/// and runs in the given directory.
-fn git_in(dir: &Path) -> Command {
-    let mut cmd = Command::new("git");
-    cmd.env_remove("GIT_DIR")
-        .env_remove("GIT_WORK_TREE")
-        .current_dir(dir);
-    cmd
-}
 
 /// Run `git rev-parse HEAD` in the given directory and return the SHA.
 fn get_head_sha(dir: &Path) -> String {
@@ -590,6 +583,35 @@ fn test_get_added_lines_no_changes() {
     );
 }
 
+/// The user's XDG ignore file must not hide a new file in the test repository.
+#[test]
+fn fixture_stages_text_despite_user_ignore_rules() -> anyhow::Result<()> {
+    let config = tempfile::tempdir()?;
+    std::fs::create_dir(config.path().join("git"))?;
+    std::fs::write(config.path().join("git/ignore"), "*.txt\n")?;
+    let template = config.path().join("template");
+    std::fs::create_dir_all(template.join("info"))?;
+    std::fs::write(template.join("info/exclude"), "*.txt\n")?;
+
+    // Set the environment only in the child. The selected test commits brand_new.txt
+    // and checks the exact line numbers returned by the real diff.
+    let case = "test_get_added_lines_new_file_all_lines";
+    let output = Command::new(std::env::current_exe()?)
+        .args(["--exact", case, "--color", "never"])
+        .env("XDG_CONFIG_HOME", config.path())
+        .env("GIT_TEMPLATE_DIR", template)
+        .env("GIT_CONFIG_GLOBAL", config.path().join("empty"))
+        .env("GIT_CONFIG_NOSYSTEM", "1")
+        .output()?;
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    anyhow::ensure!(
+        output.status.success() && stdout.contains(case) && stdout.contains("1 passed"),
+        "fixture diff under user ignore rules failed: {stdout}{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    Ok(())
+}
+
 /// Brand-new file reports all lines as added.
 #[test]
 fn test_get_added_lines_new_file_all_lines() {
@@ -690,4 +712,46 @@ fn test_get_added_lines_subdirectory_paths() {
     );
     let expected: BTreeSet<usize> = [1].into_iter().collect();
     assert_eq!(result[&key], expected, "Should report line 1 as added");
+}
+
+#[cfg(unix)]
+#[test]
+fn repo_root_preserves_native_components_and_only_removes_the_git_line_end() -> anyhow::Result<()> {
+    use std::ffi::OsStr;
+    use std::os::unix::ffi::OsStrExt;
+
+    if !git_available() {
+        return Ok(());
+    }
+    let parent = tempfile::tempdir()?;
+    for name in [
+        b"repo ".as_slice(),
+        b"repo\t",
+        b"repo\r",
+        b"repo\n",
+        b"repo\n\n",
+        #[cfg(not(target_vendor = "apple"))]
+        b"repo\xff",
+    ] {
+        let checkout = parent.path().join(OsStr::from_bytes(name));
+        let child = checkout.join("src");
+        std::fs::create_dir_all(&child)?;
+        let output = tokmd_git::git_cmd()
+            .current_dir(&checkout)
+            .env("GIT_CONFIG_NOSYSTEM", "1")
+            .env("GIT_CONFIG_GLOBAL", parent.path().join("unused"))
+            .args(["init", "-q"])
+            .output()?;
+        anyhow::ensure!(
+            output.status.success(),
+            "git init: {}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        assert_eq!(
+            repo_root(&child),
+            Some(checkout.canonicalize()?),
+            "{name:?}"
+        );
+    }
+    Ok(())
 }

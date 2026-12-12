@@ -115,6 +115,8 @@ pub enum Commands {
     TrimTarget(TrimTargetArgs),
     /// Emit a small phase-timing receipt for core inventory and optional analysis workflows
     PerfSmoke(PerfSmokeArgs),
+    /// Compare a bounded Rust callable population at immutable Git commits (advisory)
+    RustMaintainability(RustMaintainabilityArgs),
     /// Compare heuristic and AST-backed Rust landmarks for explicit files
     AstShadowCompare(AstShadowCompareArgs),
     /// Verify AST shadow artifact shape and summary counts
@@ -127,6 +129,19 @@ pub enum Commands {
     RiprReviewComments(RiprReviewCommentsArgs),
     /// Emit GitHub workflow annotations from RIPR review guidance JSON
     RiprAnnotations(RiprAnnotationsArgs),
+}
+
+#[derive(Args, Debug, Clone)]
+pub struct RustMaintainabilityArgs {
+    /// Full candidate commit ID (defaults to the current checkout's resolved commit)
+    #[arg(long, conflicts_with = "emit_baseline")]
+    pub candidate: Option<String>,
+    /// Print the deterministically regenerated, pinned baseline as JSON
+    #[arg(long)]
+    pub emit_baseline: bool,
+    /// Print the comparison as machine-readable JSON
+    #[arg(long, conflicts_with = "emit_baseline")]
+    pub json: bool,
 }
 
 #[derive(Args, Debug, Clone)]
@@ -1727,6 +1742,27 @@ pub struct PublishArgs {
     #[arg(long)]
     pub plan: bool,
 
+    /// Print the resolved workspace version and ordered plan as one JSON object.
+    #[arg(
+        long,
+        requires = "plan",
+        conflicts_with_all = [
+            "receipt", "registry_inventory", "expected_plan", "from", "tag", "dry_run", "verify"
+        ]
+    )]
+    pub json: bool,
+
+    /// Require a matching `--plan --json` result before starting or resuming.
+    #[arg(
+        long,
+        value_name = "PATH",
+        requires = "receipt",
+        conflicts_with_all = [
+            "plan", "registry_inventory", "from", "tag", "dry_run", "verify", "skip_checks", "skip_git_check"
+        ]
+    )]
+    pub expected_plan: Option<std::path::PathBuf>,
+
     /// Query exact publish-plan versions on crates.io and write a fail-closed receipt.
     #[arg(
         long,
@@ -1817,8 +1853,8 @@ pub struct PublishArgs {
     #[arg(long, value_delimiter = ',')]
     pub exclude: Option<Vec<String>>,
 
-    /// Publish selected development-cycle bootstrap crates with Cargo verification disabled;
-    /// requires --receipt so the no-verify decision is auditable.
+    /// Disable Cargo verification only for selected development-cycle crates
+    /// tokmd-types and tokmd-envelope. Requires --receipt to audit the decision.
     #[arg(
         long,
         value_delimiter = ',',

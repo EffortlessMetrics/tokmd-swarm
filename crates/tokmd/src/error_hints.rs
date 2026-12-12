@@ -81,17 +81,17 @@ impl std::fmt::Display for HandoffOutputFile {
 
 impl std::error::Error for HandoffOutputFile {}
 
-/// A selected lang format has no valid fallback and already names its local repair.
+/// A selected table format has no valid fallback and already names its local repair.
 #[derive(Debug)]
-pub(crate) struct InvalidLangProfileFormat(pub(crate) String);
+pub(crate) struct InvalidTableProfileFormat(pub(crate) String);
 
-impl std::fmt::Display for InvalidLangProfileFormat {
+impl std::fmt::Display for InvalidTableProfileFormat {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         formatter.write_str(&self.0)
     }
 }
 
-impl std::error::Error for InvalidLangProfileFormat {}
+impl std::error::Error for InvalidTableProfileFormat {}
 
 /// The JSON parsed but its shape or referenced artifact cannot supply a diff.
 #[derive(Debug)]
@@ -124,7 +124,7 @@ enum LocalRecovery {
     OutputDirectory,
     OutputParentNotDirectory,
     HandoffFileOutput,
-    InvalidLangProfileFormat,
+    InvalidTableProfileFormat,
     UnknownProfile,
     OutputOther,
     Json,
@@ -203,8 +203,8 @@ fn classify_recovery(err: &Error, chain: &[String]) -> Option<LocalRecovery> {
     {
         return Some(LocalRecovery::UnknownProfile);
     }
-    if err.downcast_ref::<InvalidLangProfileFormat>().is_some() {
-        return Some(LocalRecovery::InvalidLangProfileFormat);
+    if err.downcast_ref::<InvalidTableProfileFormat>().is_some() {
+        return Some(LocalRecovery::InvalidTableProfileFormat);
     }
     if let Some(directory) = err.downcast_ref::<DirectoryRead>() {
         return Some(LocalRecovery::Directory(directory.0));
@@ -215,7 +215,10 @@ fn classify_recovery(err: &Error, chain: &[String]) -> Option<LocalRecovery> {
     if io_kind(err, std::io::ErrorKind::TimedOut) {
         return Some(LocalRecovery::Transient);
     }
-    let output_create = has_context(chain, &["failed to create output file "]);
+    let output_create = has_context(
+        chain,
+        &["failed to create output file ", "failed to write badge to "],
+    );
     if output_create && io_kind(err, std::io::ErrorKind::IsADirectory) {
         return Some(LocalRecovery::OutputDirectory);
     }
@@ -250,9 +253,9 @@ fn classify_recovery(err: &Error, chain: &[String]) -> Option<LocalRecovery> {
     let native_io = err
         .chain()
         .any(|cause| cause.downcast_ref::<std::io::Error>().is_some());
-    // A typed local file-creation error takes precedence over provider words
-    // that happen to appear in the selected output pathname.
-    if output_create && native_io {
+    // Destination errors already name the local problem. Preserve genuine
+    // transport failures without interpreting the selected pathname.
+    if err.is::<tokmd_scan::__cli::DestinationError>() || (output_create && native_io) {
         // Inspect only the native cause; the output pathname can contain words
         // such as "timeout" or "rate_limit" without a remote failure.
         let transient_cause = err
@@ -402,7 +405,7 @@ fn authoritative_hints(recovery: LocalRecovery, chain: &[String]) -> Vec<String>
             &mut out,
             "Select a directory path for handoff output, then retry.",
         ),
-        LocalRecovery::InvalidLangProfileFormat
+        LocalRecovery::InvalidTableProfileFormat
         | LocalRecovery::UnknownProfile
         | LocalRecovery::OutputOther => {}
         LocalRecovery::Json => {
@@ -527,6 +530,12 @@ fn looks_like_bare_subcommand_token(token: &str) -> bool {
 fn suggestions(err: &Error) -> Vec<String> {
     if err.downcast_ref::<crate::stdout::Failure>().is_some() {
         return Vec::new();
+    }
+    if err.is::<crate::context_pack::AmbiguousSource>() {
+        return vec![
+            "Rename one of the files or select only one of the conflicting inputs, then retry."
+                .into(),
+        ];
     }
     #[cfg(feature = "analysis")]
     if err.is::<crate::export_bundle::InvalidExportFile>() {

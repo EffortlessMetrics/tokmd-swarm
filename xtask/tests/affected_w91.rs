@@ -1,71 +1,72 @@
+#[path = "support/git.rs"]
+mod fixture_git;
+
 use anyhow::{Context, Result, ensure};
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-fn workspace_root() -> PathBuf {
-    let manifest_dir = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
-    manifest_dir.parent().unwrap().to_path_buf()
+fn workspace_root() -> Result<PathBuf> {
+    let manifest_dir = Path::new(env!("CARGO_MANIFEST_DIR"));
+    Ok(manifest_dir
+        .parent()
+        .context("xtask workspace parent")?
+        .to_path_buf())
 }
 
-fn run_xtask(args: &[&str]) -> (String, String, bool) {
-    let root = workspace_root();
-    let output = Command::new("cargo")
-        .arg("run")
-        .arg("-q")
-        .arg("-p")
-        .arg("xtask")
-        .arg("--")
+fn fixture_command(program: &str) -> Command {
+    let mut command = Command::new(program);
+    fixture_git::scrub_git_repository_env(&mut command);
+    command
+}
+
+fn run_xtask(args: &[&str]) -> Result<(String, String, bool)> {
+    let output = fixture_command(env!("CARGO_BIN_EXE_xtask"))
         .args(args)
-        .current_dir(&root)
+        .current_dir(workspace_root()?)
         .output()
-        .expect("failed to run cargo xtask");
+        .context("run xtask")?;
     let stdout = String::from_utf8_lossy(&output.stdout).to_string();
     let stderr = String::from_utf8_lossy(&output.stderr).to_string();
-    (stdout, stderr, output.status.success())
+    Ok((stdout, stderr, output.status.success()))
 }
 
 #[test]
-fn affected_help_mentions_base_head_and_json() {
-    let (stdout, stderr, success) = run_xtask(&["affected", "--help"]);
+fn affected_help_mentions_base_head_and_json() -> Result<()> {
+    let (stdout, stderr, success) = run_xtask(&["affected", "--help"])?;
 
     assert!(success, "affected --help failed. stderr: {stderr}");
     assert!(stdout.contains("--base"), "stdout: {stdout}");
     assert!(stdout.contains("--head"), "stdout: {stdout}");
     assert!(stdout.contains("--json"), "stdout: {stdout}");
     assert!(stdout.contains("--json-output"), "stdout: {stdout}");
+    Ok(())
 }
 
 #[test]
-fn affected_json_reports_no_changes_for_same_ref() {
+fn affected_json_reports_no_changes_for_same_ref() -> Result<()> {
     let (stdout, stderr, success) =
-        run_xtask(&["affected", "--base", "HEAD", "--head", "HEAD", "--json"]);
+        run_xtask(&["affected", "--base", "HEAD", "--head", "HEAD", "--json"])?;
 
     assert!(success, "affected --json failed. stderr: {stderr}");
     let value: serde_json::Value =
-        serde_json::from_str(&stdout).expect("affected --json should emit JSON");
+        serde_json::from_str(&stdout).context("affected --json should emit JSON")?;
 
     assert_eq!(value["schema"], "tokmd.affected.v1");
     assert_eq!(value["ok"], true);
     assert_eq!(value["base"], "HEAD");
     assert_eq!(value["head"], "HEAD");
-    assert!(value["changed_files"].as_array().unwrap().is_empty());
-    assert!(value["scopes"].as_array().unwrap().is_empty());
-    assert!(value["unknown_files"].as_array().unwrap().is_empty());
+    ensure!(array_len(&value, "changed_files")? == 0);
+    ensure!(array_len(&value, "scopes")? == 0);
+    ensure!(array_len(&value, "unknown_files")? == 0);
+    Ok(())
 }
 
 #[test]
-fn affected_json_output_writes_report_artifact() {
-    let root = workspace_root();
-    let path = root
-        .join("target")
-        .join("affected-w91")
-        .join("affected.json");
-    if path.exists() {
-        std::fs::remove_file(&path).expect("stale affected fixture should be removable");
-    }
-
-    let path_arg = path.to_string_lossy().to_string();
+fn affected_json_output_writes_report_artifact() -> Result<()> {
+    let temp = tempfile::tempdir()?;
+    let path = temp.path().join("affected.json");
+    let path_arg = path.to_str().context("fixture path must be UTF-8")?;
     let (stdout, stderr, success) = run_xtask(&[
         "affected",
         "--base",
@@ -74,25 +75,26 @@ fn affected_json_output_writes_report_artifact() {
         "HEAD",
         "--json",
         "--json-output",
-        &path_arg,
-    ]);
+        path_arg,
+    ])?;
 
     assert!(success, "affected --json-output failed. stderr: {stderr}");
     assert!(stdout.contains("\"schema\": \"tokmd.affected.v1\""));
     assert!(path.exists(), "affected artifact should be written");
 
-    let written = std::fs::read_to_string(&path).expect("affected artifact should be readable");
+    let written = std::fs::read_to_string(&path).context("affected artifact should be readable")?;
     let stdout_json: serde_json::Value =
-        serde_json::from_str(&stdout).expect("stdout affected report should be JSON");
+        serde_json::from_str(&stdout).context("stdout affected report should be JSON")?;
     let written_json: serde_json::Value =
-        serde_json::from_str(&written).expect("written affected report should be JSON");
+        serde_json::from_str(&written).context("written affected report should be JSON")?;
 
     assert_eq!(written_json["schema"], "tokmd.affected.v1");
     assert_eq!(written_json, stdout_json);
+    Ok(())
 }
 
 #[test]
-fn affected_bad_base_reports_git_error() {
+fn affected_bad_base_reports_git_error() -> Result<()> {
     let (_stdout, stderr, success) = run_xtask(&[
         "affected",
         "--base",
@@ -100,7 +102,7 @@ fn affected_bad_base_reports_git_error() {
         "--head",
         "HEAD",
         "--json",
-    ]);
+    ])?;
 
     assert!(!success, "affected should fail for an invalid base ref");
     assert!(
@@ -109,10 +111,11 @@ fn affected_bad_base_reports_git_error() {
         ),
         "stderr: {stderr}"
     );
+    Ok(())
 }
 
 fn run_git(repo: &Path, args: &[&str]) -> Result<()> {
-    let output = Command::new("git")
+    let output = fixture_command("git")
         .args(args)
         .current_dir(repo)
         .output()
@@ -127,9 +130,9 @@ fn run_git(repo: &Path, args: &[&str]) -> Result<()> {
 }
 
 fn run_fixture_affected(repo: &Path, base: &str, head: &str) -> Result<serde_json::Value> {
-    let output = Command::new(env!("CARGO_BIN_EXE_xtask"))
+    let output = fixture_command(env!("CARGO_BIN_EXE_xtask"))
         .args(["affected", "--base", base, "--head", head, "--policy"])
-        .arg(workspace_root().join("ci/proof.toml"))
+        .arg(workspace_root()?.join("ci/proof.toml"))
         .arg("--json")
         .current_dir(repo)
         .output()?;
@@ -151,7 +154,7 @@ fn path_fixture() -> Result<tempfile::TempDir> {
     run_git(repo, &["config", "diff.renames", "true"])?;
     fs::create_dir_all(repo.join("web/runner"))?;
     fs::write(repo.join("web/runner/README.md"), "browser runner\n")?;
-    run_git(repo, &["add", "."])?;
+    run_git(repo, &["add", "--force", "--", "."])?;
     run_git(repo, &["commit", "-qm", "base"])?;
     Ok(fixture)
 }
@@ -163,12 +166,12 @@ fn affected_human_report_escapes_matched_path_without_changing_json() -> Result<
     let repo = fixture.path();
     let path = "web/runner/visible\n  - unknown: forged.mjs";
     fs::write(repo.join(path), "fixture\n")?;
-    run_git(repo, &["add", "."])?;
+    run_git(repo, &["add", "--force", "--", "."])?;
     run_git(repo, &["commit", "-qm", "newline filename"])?;
     let json = repo.join("affected.json");
-    let output = Command::new(env!("CARGO_BIN_EXE_xtask"))
+    let output = fixture_command(env!("CARGO_BIN_EXE_xtask"))
         .args(["affected", "--base", "HEAD^", "--head", "HEAD", "--policy"])
-        .arg(workspace_root().join("ci/proof.toml"))
+        .arg(workspace_root()?.join("ci/proof.toml"))
         .arg("--json-output")
         .arg(&json)
         .current_dir(repo)
@@ -198,12 +201,13 @@ fn affected_human_report_escapes_scope_fields_and_unknown_path() -> Result<()> {
     fs::create_dir_all(repo.join("unscoped"))?;
     fs::write(repo.join(unknown), "unknown\n")?;
     fs::write(repo.join("web/runner/safe.mjs"), "known\n")?;
-    run_git(repo, &["add", "."])?;
+    run_git(repo, &["add", "--force", "--", "."])?;
     run_git(repo, &["commit", "-qm", "scope and unknown controls"])?;
     let policy = repo.join("human-policy.toml");
     let name = "browser é\n  - unknown: scope\r\t\u{1b}[0m";
-    let mut config: toml::Value =
-        toml::from_str(&fs::read_to_string(workspace_root().join("ci/proof.toml"))?)?;
+    let mut config: toml::Value = toml::from_str(&fs::read_to_string(
+        workspace_root()?.join("ci/proof.toml"),
+    )?)?;
     let browser = config
         .get_mut("scope")
         .and_then(toml::Value::as_array_mut)
@@ -214,7 +218,7 @@ fn affected_human_report_escapes_scope_fields_and_unknown_path() -> Result<()> {
     *browser.get_mut("name").context("browser scope name")? = toml::Value::String(name.to_string());
     fs::write(&policy, toml::to_string(&config)?)?;
     let json = repo.join("affected.json");
-    let output = Command::new(env!("CARGO_BIN_EXE_xtask"))
+    let output = fixture_command(env!("CARGO_BIN_EXE_xtask"))
         .args(["affected", "--base", "HEAD^", "--head", "HEAD", "--policy"])
         .arg(policy)
         .arg("--json-output")
@@ -254,9 +258,9 @@ fn affected_detected_rename_keeps_removed_path_obligations() -> Result<()> {
     let fixture = path_fixture()?;
     let repo = fixture.path();
     fs::rename(repo.join("web/runner/README.md"), repo.join("README.md"))?;
-    run_git(repo, &["add", "-A"])?;
+    run_git(repo, &["add", "--force", "-A", "--", "."])?;
     run_git(repo, &["commit", "-qm", "move browser docs"])?;
-    let witness = Command::new("git")
+    let witness = fixture_command("git")
         .args(["diff", "--name-status", "HEAD^", "HEAD", "--"])
         .current_dir(repo)
         .output()?;
@@ -290,13 +294,13 @@ fn affected_unknown_removed_path_remains_a_policy_failure() -> Result<()> {
         repo.join("docs/brand-new.md"),
         "unknown old documentation\n",
     )?;
-    run_git(repo, &["add", "."])?;
+    run_git(repo, &["add", "--force", "--", "."])?;
     run_git(repo, &["commit", "-qm", "unknown old path"])?;
     fs::rename(
         repo.join("docs/brand-new.md"),
         repo.join("docs/architecture.md"),
     )?;
-    run_git(repo, &["add", "-A"])?;
+    run_git(repo, &["add", "--force", "-A", "--", "."])?;
     run_git(repo, &["commit", "-qm", "known destination"])?;
 
     // Both the standalone report and the affected proof plan must surface
@@ -305,10 +309,10 @@ fn affected_unknown_removed_path_remains_a_policy_failure() -> Result<()> {
         vec!["affected", "--json"],
         vec!["proof", "--profile", "affected", "--plan"],
     ] {
-        let output = Command::new(env!("CARGO_BIN_EXE_xtask"))
+        let output = fixture_command(env!("CARGO_BIN_EXE_xtask"))
             .args(&command)
             .args(["--base", "HEAD^", "--head", "HEAD", "--policy"])
-            .arg(workspace_root().join("ci/proof.toml"))
+            .arg(workspace_root()?.join("ci/proof.toml"))
             .current_dir(repo)
             .output()?;
         ensure!(
@@ -335,19 +339,19 @@ fn affected_docs_modification_deletion_and_unchanged_controls() -> Result<()> {
     ensure!(array_len(&unchanged, "changed_files")? == 0);
     ensure!(array_len(&unchanged, "scopes")? == 0);
     fs::write(repo.join("README.md"), "initial docs\n")?;
-    run_git(repo, &["add", "."])?;
+    run_git(repo, &["add", "--force", "--", "."])?;
     run_git(repo, &["commit", "-qm", "add docs"])?;
     let added = run_fixture_affected(repo, "HEAD^", "HEAD")?;
     ensure!(array_len(&added, "scopes")? == 1);
     ensure!(array_len(scope(&added, "project_readme")?, "proof")? == 1);
     fs::write(repo.join("README.md"), "updated docs\n")?;
-    run_git(repo, &["add", "."])?;
+    run_git(repo, &["add", "--force", "--", "."])?;
     run_git(repo, &["commit", "-qm", "update docs"])?;
     let modified = run_fixture_affected(repo, "HEAD^", "HEAD")?;
     ensure!(array_len(&modified, "scopes")? == 1);
     ensure!(array_len(scope(&modified, "project_readme")?, "proof")? == 1);
     fs::remove_file(repo.join("README.md"))?;
-    run_git(repo, &["add", "-A"])?;
+    run_git(repo, &["add", "--force", "-A", "--", "."])?;
     run_git(repo, &["commit", "-qm", "remove docs"])?;
     let deleted = run_fixture_affected(repo, "HEAD^", "HEAD")?;
     ensure!(deleted["changed_files"] == serde_json::json!(["README.md"]));
@@ -370,7 +374,7 @@ fn affected_preserves_newlines_unicode_spaces_and_backslashes() -> Result<()> {
     for path in &paths {
         fs::write(repo.join(path), "fixture\n")?;
     }
-    run_git(repo, &["add", "."])?;
+    run_git(repo, &["add", "--force", "--", "."])?;
     run_git(repo, &["commit", "-qm", "unusual paths"])?;
     let report = run_fixture_affected(repo, "HEAD^", "HEAD")?;
     paths.sort();
@@ -390,13 +394,7 @@ fn affected_fixture(changed_files: &[&str], policy: &Path) -> Result<serde_json:
     run_git(repo, &["config", "commit.gpgsign", "false"])?;
     run_git(repo, &["config", "tag.gpgsign", "false"])?;
 
-    for path in [
-        "AGENTS.md",
-        "agents/shared/repo.md",
-        "agents/shared/future-guidance.md",
-        ".github/workflows/ci.yml",
-        "xtask/src/tasks/dates.rs",
-    ] {
+    for path in changed_files {
         let target = repo.join(path);
         if let Some(parent) = target.parent() {
             fs::create_dir_all(parent)
@@ -405,7 +403,7 @@ fn affected_fixture(changed_files: &[&str], policy: &Path) -> Result<serde_json:
         fs::write(&target, "before\n")
             .with_context(|| format!("write fixture file {}", target.display()))?;
     }
-    run_git(repo, &["add", "."])?;
+    run_git(repo, &["add", "--force", "--", "."])?;
     run_git(repo, &["commit", "-q", "-m", "fixture base"])?;
 
     for path in changed_files {
@@ -413,10 +411,10 @@ fn affected_fixture(changed_files: &[&str], policy: &Path) -> Result<serde_json:
         fs::write(&target, "after\n")
             .with_context(|| format!("update fixture file {}", target.display()))?;
     }
-    run_git(repo, &["add", "."])?;
+    run_git(repo, &["add", "--force", "--", "."])?;
     run_git(repo, &["commit", "-q", "-m", "fixture head"])?;
 
-    let output = Command::new(env!("CARGO_BIN_EXE_xtask"))
+    let output = fixture_command(env!("CARGO_BIN_EXE_xtask"))
         .args(["affected", "--base", "HEAD^", "--head", "HEAD", "--policy"])
         .arg(policy)
         .arg("--json")
@@ -449,11 +447,598 @@ fn array_len(value: &serde_json::Value, key: &str) -> Result<usize> {
         .with_context(|| format!("affected report {key} should be an array"))
 }
 
+fn require_proof_once(paths: &[&str], owner: &str, command: &str) -> Result<()> {
+    require_proofs_once(paths, owner, &[command])
+}
+
+fn require_proofs_once(paths: &[&str], owner: &str, expected: &[&str]) -> Result<()> {
+    let report = affected_fixture(paths, &workspace_root()?.join("ci/proof.toml"))?;
+    ensure!(
+        array_len(&report, "unknown_files")? == 0,
+        "unmapped input in {paths:?}"
+    );
+    let selected = scope(&report, owner)?;
+    ensure!(array_len(selected, "matched_files")? == paths.len());
+    let commands = selected
+        .get("proof")
+        .and_then(serde_json::Value::as_array)
+        .context("proof commands")?;
+    for &command in expected {
+        ensure!(
+            commands
+                .iter()
+                .filter(|value| value.as_str() == Some(command))
+                .count()
+                == 1,
+            "{owner} must select {command} once for {paths:?}"
+        );
+    }
+    Ok(())
+}
+
+#[test]
+fn native_path_controls_run_the_changed_integration_targets() -> Result<()> {
+    require_proofs_once(
+        &["crates/tokmd-analysis/tests/feature_gates_w71.rs"],
+        "native_source_identity",
+        &[
+            "cargo test --locked -p tokmd-analysis --all-features --test feature_gates_w71 --verbose",
+            "cargo test --locked -p tokmd-analysis --no-default-features --test feature_gates_w71 --verbose",
+        ],
+    )?;
+    require_proof_once(
+        &[
+            "crates/tokmd-core/tests/in_memory_w80.rs",
+            "crates/tokmd-core/tests/workflow_v2.rs",
+        ],
+        "native_source_identity",
+        "cargo test --locked -p tokmd-core --features git --test in_memory_w80 --test workflow_v2 --verbose",
+    )?;
+    require_proof_once(
+        &[
+            "crates/tokmd/tests/context_e2e.rs",
+            "crates/tokmd/tests/context_source_paths.rs",
+        ],
+        "tokmd_context_handoff",
+        "cargo test --locked -p tokmd --test context* --test deep_context_handoff_w51 --test handoff_* --verbose",
+    )?;
+    require_proof_once(
+        &[
+            "crates/tokmd-model/src/native.rs",
+            "crates/tokmd-model/tests/bdd_expanded.rs",
+            "crates/tokmd-model/tests/deep.rs",
+            "crates/tokmd-model/tests/deep_model_w49.rs",
+            "crates/tokmd-model/tests/deep_w38.rs",
+            "crates/tokmd-model/tests/deep_w67.rs",
+            "crates/tokmd-model/tests/determinism_w40.rs",
+            "crates/tokmd-model/tests/model_depth_w58.rs",
+            "crates/tokmd-model/tests/snapshots.rs",
+            "crates/tokmd-model/tests/snapshots/snapshots__file_rows_parents_only.snap",
+            "crates/tokmd-model/tests/snapshots/snapshots__file_rows_separate.snap",
+        ],
+        "model_scan_path_normalization",
+        "cargo test --locked -p tokmd-model --test bdd_expanded --test deep --test deep_model_w49 --test deep_w38 --test deep_w67 --test determinism_w40 --test model_depth_w58 --test snapshots --verbose",
+    )?;
+    Ok(())
+}
+
+#[test]
+fn native_source_identity_runs_the_receipt_and_consumer_tests() -> Result<()> {
+    for path in [
+        "crates/tokmd-core/src/context_git/repository.rs",
+        "crates/tokmd-core/tests/support/git.rs",
+    ] {
+        require_proof_once(
+            &[path],
+            "tokmd_core_context_git",
+            "cargo test -p tokmd-core --features git context_git --verbose",
+        )?;
+    }
+    for path in [
+        "crates/tokmd-io-port/src/lib.rs",
+        "crates/tokmd-io-port/src/source_path.rs",
+        "crates/tokmd-io-port/tests/repo_snapshot.rs",
+    ] {
+        require_proof_once(
+            &[path],
+            "native_source_identity",
+            "cargo test --locked -p tokmd-io-port --test repo_snapshot --verbose",
+        )?;
+    }
+    for path in [
+        "crates/tokmd-scan/tests/in_memory_w80.rs",
+        "crates/tokmd-scan/tests/snapshot_parity.rs",
+        "crates/tokmd-scan/src/in_memory.rs",
+    ] {
+        require_proofs_once(
+            &[path],
+            "native_source_identity",
+            &[
+                "cargo test --locked -p tokmd-scan --lib in_memory::tests:: --verbose",
+                "cargo test --locked -p tokmd-scan --test in_memory_w80 --test snapshot_parity --verbose",
+            ],
+        )?;
+    }
+    for path in [
+        "crates/tokmd-model/src/native.rs",
+        "crates/tokmd-model/tests/native_file_rows.rs",
+        "crates/tokmd-io-port/src/source_path.rs",
+    ] {
+        require_proof_once(
+            &[path],
+            "native_source_identity",
+            "cargo test --locked -p tokmd-model --test native_file_rows --verbose",
+        )?;
+    }
+    for path in [
+        "crates/tokmd-core/src/context_git/mod.rs",
+        "crates/tokmd-core/src/context_git/repository.rs",
+        "crates/tokmd-git/src/lib.rs",
+        "crates/tokmd-scan/src/ignore_patterns/explain.rs",
+        "crates/tokmd/src/commands/handoff/capabilities.rs",
+        "crates/tokmd/src/context_pack/sources.rs",
+        "crates/tokmd/src/context_pack/sources/worktree.rs",
+        "crates/tokmd/tests/source_path_identity.rs",
+        "crates/tokmd/tests/source_path_identity/git.rs",
+    ] {
+        require_proof_once(
+            &[path],
+            "native_source_identity",
+            "cargo test --locked -p tokmd --features git --test source_path_identity --verbose",
+        )?;
+    }
+    require_proof_once(
+        &["crates/tokmd-format/tests/export_dispatch_branches.rs"],
+        "native_source_identity",
+        "cargo test --locked -p tokmd-format --test export_dispatch_branches --verbose",
+    )?;
+    require_proof_once(
+        &["crates/tokmd-sensor/src/substrate_builder.rs"],
+        "native_source_identity",
+        "cargo test --locked -p tokmd-sensor --lib substrate_builder --verbose",
+    )?;
+    require_proof_once(
+        &["crates/tokmd-core/src/context_policy/mod.rs"],
+        "native_source_identity",
+        "cargo test --locked -p tokmd-core --lib context_policy --verbose",
+    )?;
+    Ok(())
+}
+
+#[test]
+fn affected_core_ffi_parsers_check_standalone_feature_builds() -> Result<()> {
+    let paths = [
+        "crates/tokmd-core/src/ffi/parse.rs",
+        "crates/tokmd-core/src/ffi/settings_parse.rs",
+        "crates/tokmd-core/src/ffi/byte_mode.rs",
+        "crates/tokmd-core/tests/archive_zip_ffi_bytemode.rs",
+    ];
+    require_proofs_once(
+        &paths,
+        "tokmd_core_ffi",
+        &[
+            "cargo clippy --locked -p tokmd-core --no-default-features --lib -- -D warnings",
+            "cargo check --locked -p tokmd-core --no-default-features --features analysis --lib",
+            "cargo test --locked -p tokmd-core --no-default-features --features archive-zip --doc",
+            "cargo test --locked -p tokmd-core --no-default-features --features archive-zip --test archive_zip_ffi_bytemode --verbose",
+            "cargo check --locked -p tokmd-core --no-default-features --features cockpit --lib",
+        ],
+    )
+}
+
+#[test]
+fn affected_git_patch_sources_run_the_git_unit_suite() -> Result<()> {
+    require_proof_once(
+        &[
+            "crates/tokmd-git/src/added_lines.rs",
+            "crates/tokmd-git/src/lib.rs",
+        ],
+        "git_subprocess_boundary",
+        "cargo test --locked -p tokmd-git --lib --verbose",
+    )
+}
+
+#[test]
+fn affected_cli_recovery_and_determinism_select_their_analysis_tests() -> Result<()> {
+    let paths = [
+        "crates/tokmd/tests/determinism_regression.rs",
+        "crates/tokmd/tests/json_parse_recovery_w904.rs",
+    ];
+    let command = "cargo test --locked -p tokmd --features analysis --test determinism_regression --test json_parse_recovery_w904 --verbose";
+    for path in paths {
+        require_proof_once(&[path], "tokmd_cli", command)?;
+    }
+    require_proof_once(&paths, "tokmd_cli", command)
+}
+
+#[test]
+fn affected_packet_sources_and_dispatch_select_the_verifier_and_producer() -> Result<()> {
+    let paths = [
+        "xtask/Cargo.toml",
+        "xtask/src/cli.rs",
+        "xtask/src/main.rs",
+        "xtask/src/tasks/mod.rs",
+        "xtask/src/tasks/review_packet_check.rs",
+        "xtask/src/tasks/review_packet_check/files.rs",
+    ];
+    let scope = "review_packet_verifier";
+    for path in paths {
+        require_proof_once(
+            &[path],
+            scope,
+            "cargo test --locked -p xtask --bin xtask review_packet --verbose",
+        )?;
+    }
+    require_proof_once(
+        &paths,
+        scope,
+        "cargo test --locked -p tokmd-cockpit --test bdd --verbose",
+    )
+}
+
+// A scope match alone can still select zero of the tests in a changed
+// integration binary when the proof filters by function name.
+#[test]
+fn affected_integration_changes_select_complete_test_binaries() -> Result<()> {
+    require_proof_once(
+        &["crates/tokmd-model/tests/from_rows_api_w78.rs"],
+        "model_scan_path_normalization",
+        "cargo test --locked -p tokmd-model --test from_rows_api_w78 --verbose",
+    )?;
+    require_proof_once(
+        &["crates/tokmd-scan/tests/walk_w74.rs"],
+        "model_scan_path_normalization",
+        "cargo test --locked -p tokmd-scan --test walk_w74 --verbose",
+    )?;
+    require_proof_once(
+        &["crates/tokmd-scan/src/roots.rs"],
+        "model_scan_path_normalization",
+        "cargo test --locked -p tokmd-scan --lib roots:: --verbose",
+    )?;
+    require_proof_once(
+        &[
+            "crates/tokmd-scan/tests/deep.rs",
+            "crates/tokmd-scan/tests/error_cases.rs",
+            "crates/tokmd-scan/tests/error_boundary.rs",
+            "crates/tokmd-scan/tests/error_edge_w73.rs",
+            "crates/tokmd-scan/tests/error_handling.rs",
+            "crates/tokmd-scan/tests/scan_depth_w63.rs",
+        ],
+        "model_scan_path_normalization",
+        "cargo test --locked -p tokmd-scan --test deep --test error_cases --test error_boundary --test error_edge_w73 --test error_handling --test scan_depth_w63 --verbose",
+    )?;
+    for path in [
+        "crates/tokmd-core/tests/ffi_parity_w53.rs",
+        "crates/tokmd-core/tests/proptest_expansion_w50.rs",
+    ] {
+        require_proof_once(
+            &[path],
+            "tokmd_core_ffi",
+            "cargo test --locked -p tokmd-core --test ffi_parity_w53 --test proptest_expansion_w50",
+        )?;
+    }
+    require_proof_once(
+        &["crates/tokmd-core/tests/diff_run_artifacts.rs"],
+        "tokmd_core_ffi",
+        "cargo test --locked -p tokmd-core --test diff_run_artifacts --verbose",
+    )?;
+    require_proof_once(
+        &[
+            "crates/tokmd/tests/cli_check_ignore_git_negation.rs",
+            "crates/tokmd/tests/cli_error_help_w73.rs",
+            "crates/tokmd/tests/cli_explicit_input_recovery.rs",
+            "crates/tokmd/tests/run_diff.rs",
+        ],
+        "tokmd_cli",
+        "cargo test --locked -p tokmd --test cli_check_ignore_git_negation --test cli_error_help_w73 --test cli_explicit_input_recovery --test run_diff --verbose",
+    )?;
+    require_proof_once(
+        &[
+            "crates/tokmd/tests/cli_scan_directory_errors.rs",
+            "crates/tokmd/tests/cli_scan_incomplete_output.rs",
+            "crates/tokmd/tests/cli_scan_roots.rs",
+        ],
+        "scan_completeness",
+        "cargo test --locked -p tokmd --test cli_scan_directory_errors --test cli_scan_incomplete_output --test cli_scan_roots --verbose",
+    )?;
+    require_proof_once(
+        &["crates/tokmd/src/context_pack.rs"],
+        "tokmd_context_handoff",
+        "cargo test --locked -p tokmd --lib context_pack --verbose",
+    )?;
+    require_proof_once(
+        &["crates/tokmd/src/commands/handoff/intelligence.rs"],
+        "tokmd_context_handoff",
+        "cargo test --locked -p tokmd --lib commands::handoff:: --verbose",
+    )?;
+    require_proof_once(
+        &[
+            "crates/tokmd/tests/context_budget_accounting.rs",
+            "crates/tokmd/tests/context_budget_guidance.rs",
+            "crates/tokmd/tests/context_cli_w73.rs",
+            "crates/tokmd/tests/context_destinations/identity.rs",
+            "crates/tokmd/tests/context_destinations/preflight.rs",
+            "crates/tokmd/tests/context_destinations/recovery.rs",
+            "crates/tokmd/tests/context_e2e.rs",
+            "crates/tokmd/tests/context_empty_bundle.rs",
+            "crates/tokmd/tests/context_handoff_deep.rs",
+            "crates/tokmd/tests/context_head_tail_bounds.rs",
+            "crates/tokmd/tests/context_required_reads.rs",
+            "crates/tokmd/tests/context_w71.rs",
+            "crates/tokmd/tests/deep_context_handoff_w51.rs",
+            "crates/tokmd/tests/handoff_integration.rs",
+            "crates/tokmd/tests/handoff_w71.rs",
+        ],
+        "tokmd_context_handoff",
+        "cargo test --locked -p tokmd --test context* --test deep_context_handoff_w51 --test handoff_* --verbose",
+    )?;
+    require_proof_once(
+        &[
+            "xtask/tests/affected_w91.rs",
+            "xtask/tests/ci_actuals_w96.rs",
+            "xtask/tests/cli_recovery_routing_w905.rs",
+            "xtask/tests/proof_plan_w92.rs",
+            "xtask/tests/proof_policy_w90.rs",
+        ],
+        "proof_control_plane",
+        "cargo test --locked -p xtask --test affected_w91 --test ci_actuals_w96 --test cli_recovery_routing_w905 --test proof_plan_w92 --test proof_policy_w90 --verbose",
+    )?;
+    Ok(())
+}
+
+#[test]
+fn git_fixture_changes_run_the_scanner_and_cli_consumers() -> Result<()> {
+    let paths = [
+        "crates/tokmd-scan/src/walk/git.rs",
+        "crates/tokmd-scan/src/walk/git/command.rs",
+        "crates/tokmd-scan/tests/support/git.rs",
+        "crates/tokmd-scan/tests/walk_git_env_boundaries.rs",
+        "crates/tokmd-scan/tests/walk.rs",
+    ];
+    let command =
+        "cargo test --locked -p tokmd-scan --test walk_git_env_boundaries --test walk --verbose";
+    for path in paths {
+        require_proof_once(&[path], "git_subprocess_boundary", command)?;
+    }
+    require_proof_once(&paths, "git_subprocess_boundary", command)?;
+
+    let consumers = [
+        "crates/tokmd/tests/common/mod.rs",
+        "crates/tokmd/tests/deep_cli_complex_w48.rs",
+        "crates/tokmd/tests/deep_run_cockpit_w52.rs",
+        "crates/tokmd/tests/progress_events.rs",
+        "crates/tokmd/tests/sensor_cli_w71.rs",
+        "crates/tokmd/tests/sensor_integration.rs",
+    ];
+    let command = "cargo test --locked -p tokmd --all-features --test deep_cli_complex_w48 --test deep_run_cockpit_w52 --test progress_events --test sensor_cli_w71 --test sensor_integration --verbose";
+    for path in consumers {
+        require_proof_once(&[path], "tokmd_cli", command)?;
+    }
+    require_proof_once(&consumers, "tokmd_cli", command)
+}
+
+#[test]
+fn git_fixture_changes_run_all_the_integration_targets() -> Result<()> {
+    require_proofs_once(
+        &[
+            "crates/tokmd-git/tests/support/mod.rs",
+            "crates/tokmd-git/tests/git_contract_w64.rs",
+            "crates/tokmd-git/tests/bdd.rs",
+            "crates/tokmd-git/tests/properties.rs",
+        ],
+        "git_subprocess_boundary",
+        &[
+            "cargo test --locked -p tokmd-git --test bdd --test bdd_extended --test boundary_w53 --test deep --test deep_git_w48 --test deep_w43 --test deep_w70 --test git_contract_w64 --test git_depth_w60 --test git_w74 --test integration --test properties --verbose",
+        ],
+    )?;
+    require_proofs_once(
+        &[
+            "crates/tokmd-scan/src/walk/git/command.rs",
+            "crates/tokmd-scan/tests/support/git.rs",
+            "crates/tokmd-scan/tests/walk_bdd.rs",
+            "crates/tokmd-scan/tests/walk_bdd_extended.rs",
+            "crates/tokmd-scan/tests/walk_deep_w43.rs",
+            "crates/tokmd-scan/tests/walk_deep_w48.rs",
+            "crates/tokmd-scan/tests/walk_depth_w63.rs",
+        ],
+        "git_subprocess_boundary",
+        &[
+            "cargo test --locked -p tokmd-scan --test walk_bdd --test walk_bdd_extended --test walk_deep_w43 --test walk_deep_w48 --test walk_depth_w63 --verbose",
+        ],
+    )?;
+    require_proofs_once(
+        &[
+            "crates/tokmd-scan/tests/bdd.rs",
+            "crates/tokmd-scan/tests/walk_properties_traversal.rs",
+        ],
+        "model_scan_path_normalization",
+        &[
+            "cargo test --locked -p tokmd-scan --test bdd --test walk_properties_traversal --verbose",
+        ],
+    )?;
+    require_proofs_once(
+        &[
+            "crates/tokmd/tests/common/mod.rs",
+            "crates/tokmd/tests/analyze_integration.rs",
+            "crates/tokmd/tests/evidence_packet_integration.rs",
+            "crates/tokmd/tests/schema_validation.rs",
+        ],
+        "tokmd_cli",
+        &[
+            "cargo test --locked -p tokmd --all-features --test analyze_integration --test evidence_packet_integration --test schema_validation --verbose",
+        ],
+    )?;
+    require_proofs_once(
+        &[
+            "crates/tokmd/tests/common/mod.rs",
+            "crates/tokmd/tests/cockpit_integration.rs",
+            "crates/tokmd/tests/cockpit_cli_w71.rs",
+            "crates/tokmd/tests/cockpit_cli_w75.rs",
+        ],
+        "tokmd_cockpit",
+        &[
+            "cargo test --locked -p tokmd --test cockpit_cli_w71 --test cockpit_cli_w75 --verbose",
+            "cargo test --locked -p tokmd --test cockpit_integration --test cockpit_paths --verbose",
+        ],
+    )?;
+    Ok(())
+}
+
+#[test]
+fn affected_callable_baseline_inputs_select_the_checker() -> Result<()> {
+    let paths = [
+        "xtask/tests/support/git.rs",
+        "xtask/src/cli.rs",
+        "xtask/src/main.rs",
+        "xtask/src/tasks/mod.rs",
+        "Cargo.lock",
+    ];
+    for path in paths {
+        require_proof_once(
+            &[path],
+            "rust_callable_baseline",
+            "cargo --locked xtask rust-maintainability",
+        )?;
+    }
+    require_proof_once(
+        &paths,
+        "rust_callable_baseline",
+        "cargo test --locked -p xtask --bin xtask rust_maintainability",
+    )
+}
+
+#[test]
+fn affected_version_tool_changes_run_the_shared_discovery_and_consumer_tests() -> Result<()> {
+    let paths = [
+        "xtask/src/tasks/bump.rs",
+        "xtask/src/tasks/version_consistency.rs",
+        "xtask/src/tasks/workspace.rs",
+    ];
+    let command = "cargo test --locked -p xtask --bin xtask --verbose -- tasks::workspace tasks::version_consistency";
+    for path in paths {
+        require_proof_once(&[path], "version_tools", command)?;
+    }
+    require_proof_once(&paths, "version_tools", command)
+}
+
+#[test]
+fn affected_review_scores_cover_both_feature_sets() -> Result<()> {
+    for path in [
+        "crates/tokmd-analysis/src/source_complexity.rs",
+        "crates/tokmd-analysis/src/source_complexity/boundary.rs",
+    ] {
+        require_proofs_once(
+            &[path],
+            "analysis_complexity",
+            &[
+                "cargo test --locked -p tokmd-analysis --no-default-features --lib source_complexity --verbose",
+                "cargo test --locked -p tokmd-analysis --all-features complexity --verbose",
+            ],
+        )?;
+    }
+    Ok(())
+}
+
+#[test]
+fn file_policy_walk_covers_release_inputs_and_only_skips_direct_bytecode() -> Result<()> {
+    let fixture = tempfile::tempdir()?;
+    let repo = fixture.path();
+    let allowlist = workspace_root()?.join("policy/non-rust-allowlist.toml");
+    let check = || {
+        fixture_command(env!("CARGO_BIN_EXE_xtask"))
+            .args(["check-file-policy", "--strict", "--allowlist"])
+            .arg(&allowlist)
+            .current_dir(repo)
+            .output()
+    };
+    fs::write(repo.join("Cargo.toml"), "[workspace]\nresolver = \"3\"\n")?;
+    fs::write(repo.join("Cargo.lock"), "version = 4\n")?;
+    fs::create_dir_all(repo.join("fixtures/proof-policy"))?;
+    fs::create_dir_all(repo.join("scripts/__pycache__/nested"))?;
+    for path in [
+        "Dockerfile.release",
+        "fixtures/proof-policy/agent-guidance-before.toml",
+        "scripts/ci_budget.py",
+        "scripts/ci_budget_test.py",
+        "scripts/ci_qualification.py",
+        "scripts/ci_qualification_test.py",
+        "scripts/ci_qualification_review_test.py",
+        "scripts/ci_workflow_admission_test.py",
+        "scripts/__pycache__/ci_budget.cpython-312.pyc",
+    ] {
+        fs::write(repo.join(path), "")?;
+    }
+    let clean = check()?;
+    ensure!(clean.status.success(), "unexpected finding: {clean:?}");
+    // Eight policy entries plus the workspace manifest and lockfile.
+    ensure!(
+        String::from_utf8_lossy(&clean.stdout).contains("10 non-Rust files covered"),
+        "unexpected coverage: {clean:?}"
+    );
+
+    let unexpected = [
+        "scripts/__pycache__/source.py",
+        "scripts/__pycache__/nested/data.pyc",
+        "scripts/other.pyc",
+    ];
+    for path in unexpected {
+        fs::write(repo.join(path), "")?;
+    }
+    let drift = check()?;
+    ensure!(!drift.status.success(), "missed drift: {drift:?}");
+    let stdout = String::from_utf8(drift.stdout)?;
+    ensure!(stdout.contains("file-policy findings (3):"), "{stdout}");
+    for path in unexpected {
+        ensure!(
+            stdout.contains(&format!("file {path} does not match")),
+            "{stdout}"
+        );
+    }
+    Ok(())
+}
+
+#[test]
+fn file_policy_changes_select_the_walk_and_its_invariant() -> Result<()> {
+    let policy = workspace_root()?.join("ci/proof.toml");
+    let checker = "xtask/src/tasks/file_policy.rs";
+    for paths in [
+        vec![checker],
+        vec!["xtask/tests/support/git.rs"],
+        vec![
+            checker,
+            "policy/non-rust-allowlist.toml",
+            "docs/FILE_POLICY.md",
+        ],
+    ] {
+        let report = affected_fixture(&paths, &policy)?;
+        ensure!(array_len(&report, "unknown_files")? == 0);
+        scope(&report, "proof_control_plane")?;
+        let commands = scope(&report, "file_policy")?
+            .get("proof")
+            .and_then(serde_json::Value::as_array)
+            .context("file policy commands")?;
+        for command in [
+            "cargo xtask check-file-policy",
+            "cargo test -p xtask file_policy",
+        ] {
+            ensure!(
+                commands
+                    .iter()
+                    .filter(|value| value.as_str() == Some(command))
+                    .count()
+                    == 1,
+                "missing or duplicated file policy proof: {command}"
+            );
+        }
+    }
+    Ok(())
+}
+
 #[test]
 fn shared_dates_change_selects_its_unit_tests_once() -> Result<()> {
     let report = affected_fixture(
         &["xtask/src/tasks/dates.rs"],
-        &workspace_root().join("ci/proof.toml"),
+        &workspace_root()?.join("ci/proof.toml"),
     )?;
     ensure!(array_len(&report, "unknown_files")? == 0);
     let commands = scope(&report, "proof_control_plane")?
@@ -473,7 +1058,7 @@ fn shared_dates_change_selects_its_unit_tests_once() -> Result<()> {
 
 #[test]
 fn agent_guidance_scope_reduces_and_deduplicates_commands() -> Result<()> {
-    let root = workspace_root();
+    let root = workspace_root()?;
     let before_policy = root
         .join("fixtures")
         .join("proof-policy")
@@ -530,5 +1115,28 @@ fn agent_guidance_scope_reduces_and_deduplicates_commands() -> Result<()> {
         );
     }
     ensure!(array_len(&workflow, "unknown_files")? == 0);
+    Ok(())
+}
+
+#[test]
+fn affected_rust_qualification_preserves_both_ast_and_no_panic_checks() -> Result<()> {
+    let path = "xtask/src/tasks/ast_shadow_compare/rust_qualification.rs";
+    require_proof_once(
+        &[path],
+        "analysis_ast_shadow",
+        "cargo test -p xtask ast_shadow --verbose",
+    )?;
+    require_proof_once(
+        &[path],
+        "no_panic_policy",
+        "cargo xtask check-no-panic-family --strict",
+    )?;
+
+    let docs = affected_fixture(
+        &["docs/specs/ast-shadow.md"],
+        &workspace_root()?.join("ci/proof.toml"),
+    )?;
+    scope(&docs, "analysis_ast_shadow")?;
+    ensure!(scope(&docs, "no_panic_policy").is_err());
     Ok(())
 }
