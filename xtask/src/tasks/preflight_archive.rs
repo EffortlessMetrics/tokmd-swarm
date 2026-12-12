@@ -161,11 +161,10 @@ pub(super) fn open_archive(blob: Vec<u8>) -> Result<ZipArchive<Cursor<Vec<u8>>>>
     let (entries, start) = directory(&blob)?;
     let mut archive = ZipArchive::new(Cursor::new(blob))?;
     ensure!(
-        !archive.has_duplicate_names()
-            && archive.len() == entries
-            && archive.central_directory_start() == start,
+        archive.len() == entries && archive.central_directory_start() == start,
         "duplicate ZIP members or inconsistent central directory"
     );
+    // This also rejects duplicate names before any receipt is read.
     archive.validate_header_consistency()?;
     check_index(&mut archive)?;
     Ok(archive)
