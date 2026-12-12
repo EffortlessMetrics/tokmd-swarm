@@ -22,6 +22,8 @@ fn ensure_available(root: &Path) -> Result<()> {
 /// The first directory entry is authoritative even when opening its target
 /// will fail. Only an absent entry permits trying the next filename.
 pub(crate) fn first_artifact(root: &Path, names: &[&str]) -> Result<Option<PathBuf>> {
+    let modified = || root.metadata().and_then(|meta| meta.modified()).ok();
+    let before = modified();
     ensure_available(root)?;
     if let Some(path) = find_entry(root, names)? {
         return Ok(Some(path));
@@ -29,7 +31,16 @@ pub(crate) fn first_artifact(root: &Path, names: &[&str]) -> Result<Option<PathB
     // A full switch can finish between two reservation checks. Repeat the
     // lookup before interpreting withdrawn artifacts as a live directory.
     ensure_available(root)?;
-    find_entry(root, names)
+    let selected = find_entry(root, names)?;
+    if selected.is_none() {
+        ensure_available(root)?;
+        anyhow::ensure!(
+            before == modified(),
+            "Directory changed during receipt discovery at {}. Retry with stable inputs",
+            root.display()
+        );
+    }
+    Ok(selected)
 }
 
 fn find_entry(root: &Path, names: &[&str]) -> Result<Option<PathBuf>> {
@@ -61,9 +72,12 @@ pub(crate) fn read_text(path: &Path) -> Result<String> {
     // A switch preserves existing file objects. A check of the directory
     // alone cannot detect two generations read through one file handle.
     let mut file = std::fs::File::open(path).with_context(context)?;
-    file.try_lock_shared().with_context(context)?;
+    file.try_lock_shared()
+        .map_err(std::io::Error::from)
+        .with_context(context)?;
     let mut text = String::new();
-    file.read_to_string(&mut text).with_context(context)?;
+    let read = file.read_to_string(&mut text);
+    read.and(file.unlock()).with_context(context)?;
     ensure_available(parent)?;
     Ok(text)
 }

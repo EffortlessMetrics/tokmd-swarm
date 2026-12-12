@@ -433,6 +433,10 @@ fn run_replacement_restores_every_artifact_if_installation_fails() -> Result<()>
             assert_eq!(fs::read(out.join("user.txt"))?, b"unrelated");
             return Ok(());
         }
+        ensure!(
+            !out.join(STAGE).try_exists()?,
+            "incomplete recovery at boundary {fail_at}: {result:?}"
+        );
         assert_eq!(snapshot(out)?, before, "run failure at boundary {fail_at}");
     }
     anyhow::bail!("missing successful run boundary")
@@ -484,6 +488,7 @@ fn a_busy_reader_prevents_truncation_and_restores_the_prior_run() -> Result<()> 
     let reader = File::open(&export)?;
     reader.try_lock_shared()?;
     assert!(generation.publish_run(false).is_err());
+    reader.unlock()?;
     drop(reader);
     for name in RUN_PAYLOADS.into_iter().chain([RUN_RECEIPT]) {
         assert_eq!(fs::read_to_string(out.join(name))?, format!("old {name}"));

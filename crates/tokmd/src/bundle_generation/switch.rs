@@ -143,19 +143,29 @@ fn overwrite_existing(source: &Path, dest: &Path, before_write: impl FnOnce()) -
     // before truncation, leaving a busy original intact for a simple rename.
     file.try_lock().map_err(|err| {
         let err = io::Error::from(err);
+        let retry = if err.kind() == io::ErrorKind::WouldBlock {
+            ". Retry after readers have finished"
+        } else {
+            ""
+        };
         io::Error::new(
             err.kind(),
             format!(
-                "Cannot lock {} for replacement: {err}. Retry after readers have finished",
+                "Cannot lock {} for replacement: {err}{retry}",
                 dest.display()
             ),
         )
     })?;
     before_write();
-    file.set_len(0)?;
     let mut output = StagedWriter { file, path: dest };
-    io::copy(&mut input, &mut output)?;
-    output.flush()?;
+    let written = output
+        .file
+        .set_len(0)
+        .and_then(|()| io::copy(&mut input, &mut output))
+        .and_then(|_| output.flush());
+    // A fork in another thread can retain the open file until exec. Release
+    // the lock explicitly even on a failed write so rollback can reacquire it.
+    written.and(output.file.unlock())?;
     drop(output);
     verify_copy(source, dest)
 }
