@@ -8,6 +8,13 @@ use std::process::Output;
 use std::time::Duration;
 use tempfile::tempdir;
 
+#[path = "context_destinations/identity.rs"]
+mod identity;
+#[path = "context_destinations/preflight.rs"]
+mod preflight;
+#[path = "context_destinations/recovery.rs"]
+mod recovery;
+
 const WARNING: &str = "Warning: context budget (1 tokens; per-file cap 0 tokens) leaves no usable file content. Review --budget and --max-file-pct.\n";
 
 fn source(dense: bool) -> String {
