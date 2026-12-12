@@ -7,10 +7,29 @@ pub(super) struct Header {
     parameters: usize,
     generics: usize,
     const_braces: usize,
+    tail: HeaderTail,
+}
+
+/// Keep type macros such as "ty! { u8 }" inside the signature. The never
+/// type "-> !" has no identifier before its bang.
+#[derive(Default)]
+enum HeaderTail {
+    #[default]
+    Other,
+    Identifier,
+    Macro,
 }
 
 impl Header {
     pub(super) fn ends_at(&mut self, ch: char, previous: Option<char>) -> bool {
+        let macro_group = matches!(self.tail, HeaderTail::Macro);
+        if !ch.is_whitespace() {
+            self.tail = match ch {
+                '!' if matches!(self.tail, HeaderTail::Identifier) => HeaderTail::Macro,
+                _ if unicode_ident::is_xid_continue(ch) => HeaderTail::Identifier,
+                _ => HeaderTail::Other,
+            };
+        }
         if self.const_braces > 0 {
             match ch {
                 '{' => self.const_braces += 1,
@@ -25,7 +44,9 @@ impl Header {
                 '>' if self.parameters == 0 && previous != Some('-') => {
                     self.generics = self.generics.saturating_sub(1);
                 }
-                '{' if self.parameters > 0 || self.generics > 0 => self.const_braces = 1,
+                '{' if self.parameters > 0 || self.generics > 0 || macro_group => {
+                    self.const_braces = 1;
+                }
                 '{' | ';' if self.parameters == 0 && self.generics == 0 => return true,
                 _ => {}
             }
@@ -54,6 +75,7 @@ fn starts_with_word(text: &str, word: &str) -> bool {
 #[derive(Default)]
 pub(crate) struct RustControlFlow {
     impl_header: Option<Header>,
+    expects_expression: bool,
 }
 
 impl RustControlFlow {
@@ -103,6 +125,27 @@ impl RustControlFlow {
         count
     }
 
+    /// Distinguish an empty closure parameter list from a logical OR. Keep
+    /// the previous token for operators at the start of a continuation line.
+    pub(crate) fn logical_ors(&mut self, line: &str) -> usize {
+        let count = line
+            .match_indices("||")
+            .filter(|&(offset, _)| {
+                let before = line.split_at(offset).0.trim_end();
+                if before.is_empty() {
+                    !self.expects_expression
+                } else {
+                    !expects_expression(before)
+                }
+            })
+            .count();
+        let end = line.trim_end();
+        if !end.is_empty() {
+            self.expects_expression = expects_expression(end);
+        }
+        count
+    }
+
     /// Function scores also count each match arm.
     pub(crate) fn cyclomatic(&mut self, line: &str, following: &[&str]) -> usize {
         self.decisions(line, following) + line.matches("=>").count()
@@ -112,9 +155,19 @@ impl RustControlFlow {
     pub(crate) fn decisions(&mut self, line: &str, following: &[&str]) -> usize {
         self.count(line, following)
             + line.matches("&&").count()
-            + line.matches("||").count()
+            + self.logical_ors(line)
             + rust_try_operators(line, following)
     }
+}
+
+fn expects_expression(prefix: &str) -> bool {
+    prefix.ends_with(['(', '[', '{', '=', ',', ';', ':'])
+        || prefix.ends_with("=>")
+        || ["move", "return", "async"].iter().any(|word| {
+            prefix.strip_suffix(word).is_some_and(|leading| {
+                !leading.ends_with(unicode_ident::is_xid_continue) && !leading.ends_with("r#")
+            })
+        })
 }
 
 /// Rust's postfix `?` can precede a method, an index, another try or an
