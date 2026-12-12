@@ -241,6 +241,49 @@ mod tests {
         Ok(())
     }
 
+    #[cfg(any(unix, windows))]
+    #[test]
+    fn native_names_with_the_same_display_keep_distinct_bytes_and_counts() -> Result<()> {
+        #[cfg(unix)]
+        let native = {
+            use std::os::unix::ffi::OsStringExt;
+            std::ffi::OsString::from_vec(vec![0xff])
+        };
+        #[cfg(windows)]
+        let native = {
+            use std::os::windows::ffi::OsStringExt;
+            std::ffi::OsString::from_wide(&[0xd800])
+        };
+        let native = Path::new(&native);
+        let replacement = Path::new("�");
+        assert_ne!(native, replacement);
+        assert_eq!(native.to_string_lossy(), replacement.to_string_lossy());
+
+        let counter = std::cell::Cell::new(0);
+        let ((result, cache), trace) = crate::io_trace::scope(|| {
+            scope(|| -> Result<_> {
+                let read = |path: &Path, bytes| {
+                    crate::io_trace::record(IoReadMode::Head, 8, path);
+                    get_or_read_bytes(IoReadMode::Head, 8, path, || read_calls(&counter, bytes))
+                };
+                Ok((
+                    read(native, b"first")?,
+                    read(replacement, b"second")?,
+                    read(native, b"cached")?,
+                ))
+            })
+        });
+        let (first, second, again) = result?;
+        assert_eq!(first, b"first");
+        assert_eq!(second, b"second");
+        assert_eq!(again, first);
+        assert_eq!(counter.get(), 2);
+        assert_eq!((cache.entries, cache.hits, cache.misses), (2, 1, 2));
+        assert_eq!((trace.unique_paths, trace.unique_keys), (2, 2));
+        assert_eq!((trace.total_opens, trace.duplicate_key_opens), (3, 1));
+        Ok(())
+    }
+
     #[test]
     fn different_mode_or_limit_are_distinct_keys() {
         let counter = std::cell::Cell::new(0);
