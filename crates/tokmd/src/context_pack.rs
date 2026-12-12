@@ -21,7 +21,7 @@ pub(crate) use render::{
     write_handoff_bundle_output,
 };
 pub(crate) use select::{SelectOptions, SelectResult, select_files_with_options};
-pub(crate) use sources::{AmbiguousSource, SourcePaths};
+pub(crate) use sources::{AmbiguousSource, SourcePaths, git_scores};
 
 /// Report the charge used to select these files, including partial reads.
 pub(crate) fn budget_usage(

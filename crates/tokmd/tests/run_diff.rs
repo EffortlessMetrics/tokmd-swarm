@@ -495,27 +495,6 @@ fn test_run_with_redact_flag() {
     }
 }
 
-#[cfg(feature = "git")]
-fn git_available() -> bool {
-    tokmd_git::git_cmd()
-        .arg("--version")
-        .stdout(std::process::Stdio::null())
-        .stderr(std::process::Stdio::null())
-        .status()
-        .map(|status| status.success())
-        .unwrap_or(false)
-}
-
-#[cfg(feature = "git")]
-fn git_cmd(dir: &std::path::Path, args: &[&str]) {
-    let status = tokmd_git::git_cmd().args(args).current_dir(dir).status();
-    assert!(
-        status.as_ref().is_ok_and(|exit| exit.success()),
-        "git {:?} failed: {status:?}",
-        args
-    );
-}
-
 // =============================================================================
 // Comprehensive Redaction Leak Tests for `tokmd run` Command
 // =============================================================================
@@ -1111,39 +1090,72 @@ fn test_run_redact_with_absolute_paths() {
 }
 
 #[test]
+fn fixture_commits_ignore_caller_identity_and_dates() {
+    let command = common::git_in(std::path::Path::new("."));
+    for key in [
+        "GIT_AUTHOR_NAME",
+        "GIT_AUTHOR_EMAIL",
+        "GIT_AUTHOR_DATE",
+        "GIT_COMMITTER_NAME",
+        "GIT_COMMITTER_EMAIL",
+        "GIT_COMMITTER_DATE",
+    ] {
+        assert!(
+            command
+                .get_envs()
+                .any(|(name, value)| name == key && value.is_none()),
+            "fixture inherits {key}"
+        );
+    }
+}
+
 #[cfg(feature = "git")]
-fn test_diff_git_refs() {
-    if !git_available() {
-        return;
+fn isolated_diff(repo: &std::path::Path, empty_config: &std::path::Path) -> Command {
+    let mut command = cargo_bin_cmd!("tokmd");
+    command.current_dir(repo);
+    for (name, _) in std::env::vars_os() {
+        let key = name.to_string_lossy();
+        if key.starts_with("GIT_") || key.starts_with("TOKMD_") {
+            command.env_remove(name);
+        }
+    }
+    command
+        .env("GIT_CONFIG_NOSYSTEM", "1")
+        .env("GIT_CONFIG_SYSTEM", empty_config)
+        .env("GIT_CONFIG_GLOBAL", empty_config)
+        .env("XDG_CONFIG_HOME", repo.join(".git/xdg"))
+        .env("TOKMD_CONFIG", empty_config)
+        .env("LC_ALL", "C")
+        .args(["--no-progress", "--config", "none"]);
+    command
+}
+
+#[test]
+#[cfg(feature = "git")]
+fn test_diff_git_refs() -> std::io::Result<()> {
+    if !common::git_available() {
+        return Ok(());
     }
 
-    let dir = tempdir().unwrap();
+    let dir = tempdir()?;
     let repo = dir.path().join("repo");
-    fs::create_dir_all(&repo).unwrap();
-
-    git_cmd(&repo, &["init"]);
-    git_cmd(&repo, &["config", "user.email", "test@example.com"]);
-    git_cmd(&repo, &["config", "user.name", "Tokmd Test"]);
-
+    let config = dir.path().join("empty.toml");
+    fs::write(&config, "")?;
     let src_dir = repo.join("src");
-    fs::create_dir_all(&src_dir).unwrap();
-    fs::write(src_dir.join("lib.rs"), "fn a() {}\n").unwrap();
-    git_cmd(&repo, &["add", "."]);
-    git_cmd(&repo, &["commit", "-m", "initial"]);
+    fs::create_dir_all(&src_dir)?;
+    common::try_init_git_repo(&repo)?;
+    fs::write(src_dir.join("lib.rs"), "fn a() {}\n")?;
+    common::try_git_add_commit(&repo, "initial")?;
+    fs::write(src_dir.join("lib.rs"), "fn a() {}\nfn b() {}\n")?;
+    common::try_git_add_commit(&repo, "add b")?;
 
-    fs::write(src_dir.join("lib.rs"), "fn a() {}\nfn b() {}\n").unwrap();
-    git_cmd(&repo, &["add", "."]);
-    git_cmd(&repo, &["commit", "-m", "add b"]);
-
-    let mut cmd: Command = cargo_bin_cmd!("tokmd");
-    cmd.current_dir(&repo)
-        .arg("diff")
-        .arg("HEAD~1")
-        .arg("HEAD")
+    isolated_diff(&repo, &config)
+        .args(["diff", "HEAD~1", "HEAD"])
         .assert()
         .success()
         .stdout(predicate::str::contains("## Diff:"))
         .stdout(predicate::str::contains("Rust"));
+    Ok(())
 }
 
 #[cfg(feature = "git")]
@@ -1207,6 +1219,7 @@ mod diff_stdout_contract {
                 .env("GIT_CONFIG_NOSYSTEM", "1")
                 .env("GIT_CONFIG_SYSTEM", &self.empty_config)
                 .env("GIT_CONFIG_GLOBAL", &self.empty_config)
+                .env("XDG_CONFIG_HOME", self.repo.join(".git/xdg"))
                 .env("LC_ALL", "C");
             let output = command
                 .output()
@@ -1216,22 +1229,7 @@ mod diff_stdout_contract {
         }
 
         fn tokmd(&self) -> Command {
-            let mut command = cargo_bin_cmd!("tokmd");
-            command.current_dir(&self.repo);
-            for (name, _) in std::env::vars_os() {
-                let key = name.to_string_lossy();
-                if key.starts_with("GIT_") || key.starts_with("TOKMD_") {
-                    command.env_remove(name);
-                }
-            }
-            command
-                .env("GIT_CONFIG_NOSYSTEM", "1")
-                .env("GIT_CONFIG_SYSTEM", &self.empty_config)
-                .env("GIT_CONFIG_GLOBAL", &self.empty_config)
-                .env("TOKMD_CONFIG", &self.empty_config)
-                .env("LC_ALL", "C")
-                .args(["--no-progress", "--config", "none"]);
-            command
+            super::isolated_diff(&self.repo, &self.empty_config)
         }
 
         fn worktrees(&self) -> Result<Vec<u8>> {

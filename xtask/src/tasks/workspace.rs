@@ -1,5 +1,5 @@
 use anyhow::{Context, Result, bail};
-use cargo_metadata::{MetadataCommand, PackageId};
+use cargo_metadata::{Dependency, DependencyKind, Metadata, MetadataCommand, Package, PackageId};
 use std::collections::HashSet;
 use std::fs;
 use std::io::ErrorKind;
@@ -27,6 +27,20 @@ pub(crate) fn find_workspace_root(start: &Path) -> Result<PathBuf> {
         "Could not find workspace root (Cargo.toml with [workspace]) from {}",
         start.display()
     );
+}
+
+/// Match the actual path package, including dependencies with a local alias.
+pub(super) fn workspace_dev_dependency<'a>(
+    metadata: &'a Metadata,
+    dep: &Dependency,
+) -> Option<&'a Package> {
+    if dep.kind != DependencyKind::Development {
+        return None;
+    }
+    let path = dep.path.as_deref()?;
+    metadata.workspace_packages().into_iter().find(|member| {
+        member.name.as_str() == dep.name && member.manifest_path.parent() == Some(path)
+    })
 }
 
 fn workspace_package_names() -> Result<Vec<String>> {

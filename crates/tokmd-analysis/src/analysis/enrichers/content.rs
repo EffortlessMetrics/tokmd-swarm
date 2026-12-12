@@ -74,7 +74,8 @@ fn run_duplicate(
         #[cfg(feature = "content")]
         if let Some(list) = input.files {
             let limits = content_limits(&input.req.limits);
-            match crate::content::build_duplicate_report(input.root, list, input.export, &limits) {
+            match crate::content::scan_duplicates(input.root, list, input.export, &limits, warnings)
+            {
                 Ok(report) => outputs.dup = Some(report),
                 Err(err) => warnings.push(format!("dup scan failed: {}", err)),
             }
@@ -107,12 +108,31 @@ fn run_near_duplicate(
                     input.export,
                     req.near_dup_scope,
                     req.near_dup_threshold,
-                    req.near_dup_max_files,
+                    req.near_dup_max_files
+                        .min(req.limits.max_files.unwrap_or(usize::MAX)),
                     req.near_dup_max_pairs,
                     &near_dup_limits,
                     &req.near_dup_exclude,
                 ) {
                     Ok(report) => {
+                        let selected = report
+                            .eligible_files
+                            .unwrap_or(0)
+                            .min(report.params.max_files);
+                        if report.files_analyzed < selected {
+                            let count = selected - report.files_analyzed;
+                            let reason = match (req.limits.max_bytes, req.limits.max_file_bytes) {
+                                (_, Some(0)) => "max_file_bytes=0 disables reads".to_owned(),
+                                (Some(0), _) => "max_bytes=0 disables reads".to_owned(),
+                                (Some(cap), _) => format!(
+                                    "unreadable, changed, non-text or beyond max_bytes={cap}"
+                                ),
+                                _ => "unreadable, changed or non-text".to_owned(),
+                            };
+                            warnings.push(format!(
+                                "near-duplicate scan skipped {count} selected file(s) ({reason})"
+                            ));
+                        }
                         if let Some(ref mut dup) = outputs.dup {
                             dup.near = Some(report);
                         } else {

@@ -11,6 +11,12 @@ use crate::util::now_ms;
 
 mod enrichers;
 mod files;
+mod inventory;
+#[cfg(feature = "git")]
+mod scan;
+pub(crate) use inventory::Inventory;
+#[cfg(feature = "git")]
+pub(crate) use scan::Scan;
 mod outputs;
 mod redaction;
 mod setup;
@@ -63,7 +69,41 @@ fn preset_plan(preset: AnalysisPreset) -> PresetPlan {
     preset_plan_for(preset)
 }
 
+/// Analyze an existing inventory. Its metadata may describe a previous scan.
 pub fn analyze(ctx: AnalysisContext, req: AnalysisRequest) -> Result<AnalysisReceipt> {
+    analyze_input(ctx, req, Input::Discover)
+}
+
+/// A legacy CLI file records labels but no worktree identity. A current
+/// directory or a directory containing a copy cannot prove its origin.
+pub fn analyze_unbound(ctx: AnalysisContext, req: AnalysisRequest) -> Result<AnalysisReceipt> {
+    analyze_input(ctx, req, Input::Unbound)
+}
+
+enum Input<'a> {
+    Discover,
+    Unbound,
+    Scanned(inventory::Live<'a>),
+}
+
+/// Analyze the receipt of a live scan with its original caller roots.
+pub fn analyze_scanned(
+    ctx: AnalysisContext,
+    req: AnalysisRequest,
+    inputs: &[PathBuf],
+    sources: &tokmd_scan::__cli::SourcePaths<'_>,
+) -> Result<AnalysisReceipt> {
+    let cwd = std::env::current_dir()?;
+    let default = [PathBuf::from(".")];
+    let inputs = if inputs.is_empty() { &default } else { inputs };
+    analyze_input(ctx, req, Input::Scanned((&cwd, inputs, sources)))
+}
+
+fn analyze_input(
+    ctx: AnalysisContext,
+    req: AnalysisRequest,
+    input: Input<'_>,
+) -> Result<AnalysisReceipt> {
     let mut warnings = Vec::new();
     let mut derived = setup::build_derived(&ctx.export, &req);
     let analysis_roots = files::analysis_roots(&ctx.source);
@@ -71,7 +111,16 @@ pub fn analyze(ctx: AnalysisContext, req: AnalysisRequest) -> Result<AnalysisRec
 
     let plan = preset_plan(req.preset);
     let include_git = req.git.unwrap_or(plan.git);
-    let has_host_root = files::has_host_root(&ctx.root);
+    let scanned = match input {
+        Input::Scanned(live) => Some(live),
+        _ => None,
+    };
+    let inventory = Inventory::new(&ctx.root, &ctx.export, scanned);
+    #[cfg(feature = "git")]
+    if matches!(input, Input::Unbound) {
+        inventory.disable_unbound_history();
+    }
+    let has_host_root = files::has_host_root(inventory.root);
     let files = files::collect_required_files(
         &ctx.root,
         &analysis_roots,
@@ -118,8 +167,7 @@ pub fn analyze(ctx: AnalysisContext, req: AnalysisRequest) -> Result<AnalysisRec
     );
     enrichers::git::run(
         enrichers::git::GitInput {
-            root: &ctx.root,
-            export: &ctx.export,
+            inventory: &inventory,
             plan: &plan,
             include_git,
             max_commits: req.limits.max_commits,
@@ -129,7 +177,13 @@ pub fn analyze(ctx: AnalysisContext, req: AnalysisRequest) -> Result<AnalysisRec
         &mut outputs,
         &mut warnings,
     )?;
-    enrichers::semantic::run(&ctx.export, &derived, &plan, &mut outputs, &mut warnings);
+    enrichers::semantic::run(
+        inventory.export,
+        &derived,
+        &plan,
+        &mut outputs,
+        &mut warnings,
+    );
     enrichers::code_quality::run(
         enrichers::code_quality::CodeQualityInput {
             root: &ctx.root,
@@ -145,8 +199,7 @@ pub fn analyze(ctx: AnalysisContext, req: AnalysisRequest) -> Result<AnalysisRec
 
     #[cfg(feature = "effort")]
     let effort = enrichers::effort::run(
-        &ctx.root,
-        &ctx.export,
+        &inventory,
         &derived,
         &outputs,
         req.effort.as_ref(),

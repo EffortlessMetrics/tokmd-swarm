@@ -13,7 +13,7 @@ use crate::settings::{AnalyzeSettings, ExportSettings, ScanSettings};
 
 use super::deterministic_in_memory_scan_options;
 
-use super::export_workflow;
+use tokmd_scan::__cli::SourcePaths;
 
 mod input;
 mod request;
@@ -44,12 +44,21 @@ pub(crate) use request::{parse_analysis_preset, parse_effort_request};
 /// assert!(receipt.derived.is_some());
 /// ```
 pub fn analyze_workflow(scan: &ScanSettings, analyze: &AnalyzeSettings) -> Result<AnalysisReceipt> {
-    let export_receipt = export_workflow(scan, &ExportSettings::default())?;
+    let mut sources = SourcePaths::Direct;
+    let export_receipt =
+        super::export::export_from_disk(scan, &ExportSettings::default(), Some(&mut sources))?;
     let root = derive_analysis_root(scan)
         .or_else(|| std::env::current_dir().ok())
         .unwrap_or_else(|| PathBuf::from("."));
 
-    analyze_with_export_receipt(export_receipt, scan.paths.clone(), root, analyze)
+    let paths: Vec<_> = scan.paths.iter().map(PathBuf::from).collect();
+    analyze_with_export_receipt(
+        export_receipt,
+        scan.paths.clone(),
+        root,
+        analyze,
+        Some((&paths, &sources)),
+    )
 }
 
 /// Analyze workflow for ordered in-memory inputs (requires `analysis` feature).
@@ -110,6 +119,7 @@ fn analyze_with_export_receipt(
     inputs: Vec<String>,
     root: PathBuf,
     analyze: &AnalyzeSettings,
+    live: Option<(&[PathBuf], &SourcePaths<'_>)>,
 ) -> Result<AnalysisReceipt> {
     let request = build_analysis_request(analyze)?;
     let source = AnalysisSource {
@@ -130,7 +140,10 @@ fn analyze_with_export_receipt(
         source,
     };
 
-    analysis::analyze(ctx, request)
+    match live {
+        Some((inputs, sources)) => analysis::__scan::analyze_scanned(ctx, request, inputs, sources),
+        None => analysis::analyze(ctx, request),
+    }
 }
 
 fn analyze_prepared_input(
@@ -143,7 +156,7 @@ fn analyze_prepared_input(
         root,
         materialized_scan: _materialized_scan,
     } = prepared;
-    analyze_with_export_receipt(export_receipt, logical_inputs, root, analyze)
+    analyze_with_export_receipt(export_receipt, logical_inputs, root, analyze, None)
 }
 
 fn child_include_mode_to_string(mode: ChildIncludeMode) -> String {

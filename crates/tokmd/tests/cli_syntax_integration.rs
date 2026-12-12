@@ -138,3 +138,101 @@ fn syntax_command_fails_after_printing_packet_for_missing_input() {
     assert_eq!(json["status"], "failed");
     assert!(json["errors"][0].as_str().unwrap().contains("missing.rs"));
 }
+
+#[test]
+fn syntax_skips_by_policy_and_size_before_decoding_inputs() -> anyhow::Result<()> {
+    use anyhow::{Context, ensure};
+    let dir = tempdir()?;
+    let root = dir.path();
+    std::fs::create_dir(root.join("generated"))?;
+    std::fs::create_dir(root.join("vendor"))?;
+    for name in ["archive.bin", "vendor/a.rs", "generated/b.ts", "huge.py"] {
+        std::fs::write(root.join(name), [0xff; 9])?;
+    }
+    std::fs::write(root.join("tiny.py"), "x = 'é'")?;
+    let output = tokmd_cmd()
+        .current_dir(root)
+        .args(["--config", "none", "syntax", "--max-bytes", "8", "."])
+        .output()?;
+    ensure!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let packet: Value = serde_json::from_slice(&output.stdout)?;
+    assert_eq!(
+        packet.get("status").and_then(Value::as_str),
+        Some("partial")
+    );
+    let rows = packet
+        .get("receipts")
+        .and_then(Value::as_array)
+        .context("receipts")?;
+    assert_eq!(rows.len(), 5);
+    for (name, reason) in [
+        ("archive.bin", "unsupported_language"),
+        ("generated/b.ts", "skipped_generated_or_vendor"),
+        ("vendor/a.rs", "skipped_generated_or_vendor"),
+        ("huge.py", "skipped_too_large"),
+        ("tiny.py", "complete"),
+    ] {
+        let row = rows
+            .iter()
+            .find(|r| r.get("path").and_then(Value::as_str) == Some(name))
+            .context("receipt")?;
+        assert_eq!(
+            row.get("status").and_then(Value::as_str),
+            Some(reason),
+            "{name}"
+        );
+        assert_eq!(
+            row.get("source_bytes").and_then(Value::as_u64),
+            Some(std::fs::metadata(root.join(name))?.len())
+        );
+    }
+    Ok(())
+}
+
+#[test]
+fn syntax_still_rejects_unreadable_text_admitted_for_parsing() -> anyhow::Result<()> {
+    let dir = tempdir()?;
+    std::fs::create_dir(dir.path().join("generated"))?;
+    std::fs::write(dir.path().join("generated/raw.rs"), [0xff])?;
+    std::fs::write(dir.path().join("empty.rs"), "")?;
+    for (limit, success) in [("0", true), ("1", false)] {
+        let output = tokmd_cmd()
+            .current_dir(dir.path())
+            .args([
+                "--config",
+                "none",
+                "syntax",
+                "--include-generated-vendor",
+                "--max-bytes",
+                limit,
+                ".",
+            ])
+            .output()?;
+        let packet: Value = serde_json::from_slice(&output.stdout)?;
+        assert_eq!(output.status.success(), success);
+        assert_eq!(
+            packet.pointer("/receipts/0/status").and_then(Value::as_str),
+            Some("complete")
+        );
+        let expected = if success { "partial" } else { "failed" };
+        assert_eq!(packet.get("status").and_then(Value::as_str), Some(expected));
+        if success {
+            assert_eq!(
+                packet.pointer("/receipts/1/status").and_then(Value::as_str),
+                Some("skipped_too_large")
+            );
+        } else {
+            assert!(
+                packet
+                    .pointer("/errors/0")
+                    .and_then(Value::as_str)
+                    .is_some_and(|err| err.contains("generated/raw.rs"))
+            );
+        }
+    }
+    Ok(())
+}
