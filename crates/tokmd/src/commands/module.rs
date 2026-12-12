@@ -49,6 +49,7 @@ pub(crate) fn handle(
     // Clear the stderr spinner before the report is written to stdout.
     progress.finish_and_clear();
 
-    format::print_module_report(&report, &scan_opts, &args)?;
-    Ok(())
+    crate::stdout::emit("module report", |out| {
+        format::write_module_report_to(out, &report, &scan_opts, &args)
+    })
 }
