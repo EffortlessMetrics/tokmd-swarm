@@ -134,6 +134,36 @@ class PromotionTests(unittest.TestCase):
                 self.assertEqual(record["verified"][key], {"digest": DIGEST, "version": "1.15.1"})
         self.assertEqual(fixture.actions, ["1", "1.15", "latest", "v1"])
 
+    def test_target_appears_between_observation_and_write(self):
+        for alias, attempted in [("1", []), ("1.15", ["1"]), ("latest", ["1", "1.15"])]:
+            with self.subTest(alias=alias):
+                fixture = Promotion()
+                command = fixture.command
+                reads = 0
+
+                def visibility(*args, **kwargs):
+                    nonlocal reads
+                    if (args[:2] == ("docker", "--config") and args[3] == "pull"
+                            and args[4] == promote.IMAGE + ":" + alias):
+                        reads += 1
+                        if reads == 2:
+                            fixture.aliases[alias] = DIGEST
+                    return command(*args, **kwargs)
+
+                with patch.object(fixture, "command", visibility):
+                    code, record = fixture.execute()
+                self.assertEqual(code, 1, record)
+                self.assertEqual(record["overall"], "partial" if attempted else "failed")
+                self.assertEqual(fixture.actions, attempted)
+                self.assertNotIn(alias, record["verified"])
+                self.assertIn("precondition changed", record["reason"])
+                fixture.env["GITHUB_RUN_ATTEMPT"] = "2"
+                code, record = fixture.execute()
+                self.assertEqual(code, 0, record)
+                self.assertEqual(record["before"][alias]["digest"], DIGEST)
+                self.assertNotIn(alias, record["attempted"])
+                self.assertEqual(fixture.actions, [k for k in ("1", "1.15", "latest", "v1") if k != alias])
+
     def test_admission_and_evidence_deny_before_write(self):
         cases = [
             lambda x: x.env.update(CREATE_MINOR="true"),
@@ -279,6 +309,14 @@ class PromotionTests(unittest.TestCase):
             self.assertEqual(fixture.actions, ["1"])
             self.assertEqual(record["overall"], "partial")
             self.assertIsNone(record["before"]["1.16"])
+            # Visibility can return after an interrupted registry response. A
+            # new attempt must record the already visible target from the start.
+            fixture.aliases["1.16"] = DIGEST
+            with patch.object(promote, "new_minor_missing", side_effect=[True, False]), \
+                    self.assertRaisesRegex(ValueError, "precondition changed"):
+                promote.advance(subject, fixture.final, dict(attempted=[], verified={}), 123)
+            self.assertEqual(fixture.actions, ["1"])
+            del fixture.aliases["1.16"]
             with patch.object(promote, "new_minor_missing",
                               side_effect=lambda *args: "1.16" not in fixture.aliases):
                 for _ in range(2):
