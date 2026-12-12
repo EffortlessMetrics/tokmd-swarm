@@ -33,11 +33,7 @@ fn hello() {
 
 #[test]
 fn cognitive_rust_nested_if() {
-    // Cognitive complexity adds nesting penalty
-    // if x > 0: +1 (nesting 0)
-    // if x > 10: +1 + 1 (nesting 1) = +2
-    // if x > 100: +1 + 2 (nesting 2) = +3
-    // Total: 1 + 2 + 3 = 6
+    // The estimator includes the function body in brace depth.
     let code = r#"
 fn complex(x: i32) -> i32 {
     if x > 0 {
@@ -52,12 +48,7 @@ fn complex(x: i32) -> i32 {
 "#;
     let result = estimate_cognitive_complexity(code, "rust");
     assert_eq!(result.function_count, 1);
-    // Should have nesting penalty
-    assert!(
-        result.total >= 3,
-        "Expected cognitive >= 3, got {}",
-        result.total
-    );
+    assert_eq!(result.total, 2 + 3 + 4);
 }
 
 #[test]
@@ -204,4 +195,13 @@ fn moderate() {
     let result = estimate_cognitive_complexity(code, "rust");
     assert_eq!(result.function_count, 2);
     assert!(result.avg > 0.0);
+}
+
+#[test]
+fn cognitive_documented_example() {
+    let code = include_str!("../../examples/cognitive.rs");
+    let result = estimate_cognitive_complexity(code, "rust");
+    assert_eq!(result.function_count, 1);
+    assert_eq!(result.max, 5);
+    assert_eq!(result.total, 5);
 }

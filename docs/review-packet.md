@@ -258,6 +258,16 @@ package:
 that manifest artifact paths are packet-local, rejects hosted comment copies in
 the manifest, and recomputes BLAKE3 hashes for listed artifacts.
 
+On Unix and Windows the verifier checks each file handle and uses it for
+the read or hash. The three JSON inputs and listed artifacts must be regular
+files. A symlinked packet root and directory links inside the packet are
+supported when the final file stays inside that root. If the packet contains
+a regular file named `tokmd-review-packet-comment.md`, no listed artifact
+may be a hard link to it. A separate copy with identical bytes is fine.
+
+Finish writing the packet before checking it. The verifier opens files
+individually and cannot take an atomic snapshot of the entire directory.
+
 Use `--json <path>` to write a machine-readable verifier receipt:
 
 ```bash

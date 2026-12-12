@@ -42,7 +42,7 @@ pub fn export_workflow(scan: &ScanSettings, export: &ExportSettings) -> Result<E
     let strip_prefix = export.strip_prefix.as_deref();
 
     let languages = tokmd_scan::scan(&paths, &scan_opts)?;
-    let data = tokmd_model::create_export_data(
+    let data = tokmd_model::try_create_export_data(
         &languages,
         &export.module_roots,
         export.module_depth,
@@ -50,7 +50,7 @@ pub fn export_workflow(scan: &ScanSettings, export: &ExportSettings) -> Result<E
         strip_prefix.map(Path::new),
         export.min_code,
         export.max_rows,
-    );
+    )?;
 
     Ok(build_export_receipt(&paths, &scan_opts, export, data))
 }
@@ -92,7 +92,7 @@ pub fn export_workflow_from_inputs(
             strip_prefix,
             &export.module_roots,
             export.module_depth,
-        );
+        )?;
     }
     let data = tokmd_model::create_export_data_from_rows(
         rows,

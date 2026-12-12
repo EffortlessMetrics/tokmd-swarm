@@ -323,13 +323,11 @@ fn analyze_effort_bad_base_ref_fails_with_ref_name() {
         return;
     }
     let dir = tempdir().expect("should create temp dir");
-    if !common::init_git_repo(dir.path()) {
-        return;
-    }
+    common::init_git_repo(dir.path());
     std::fs::create_dir_all(dir.path().join("src")).expect("create src dir");
     std::fs::write(dir.path().join("src/main.rs"), "pub const X: i32 = 1;\n")
         .expect("write src file");
-    assert!(common::git_add_commit(dir.path(), "initial"));
+    common::git_add_commit(dir.path(), "initial");
 
     let output = Command::new(env!("CARGO_BIN_EXE_tokmd"))
         .current_dir(dir.path())
@@ -364,16 +362,14 @@ fn analyze_effort_valid_refs_emit_delta() {
         return;
     }
     let dir = tempdir().expect("should create temp dir");
-    if !common::init_git_repo(dir.path()) {
-        return;
-    }
+    common::init_git_repo(dir.path());
     std::fs::create_dir_all(dir.path().join("src")).expect("create src dir");
     let file = dir.path().join("src/main.rs");
     std::fs::write(&file, "pub const X: i32 = 1;\n").expect("write initial file");
-    assert!(common::git_add_commit(dir.path(), "initial"));
+    common::git_add_commit(dir.path(), "initial");
     std::fs::write(&file, "pub const X: i32 = 1;\npub const Y: i32 = 2;\n")
         .expect("write changed file");
-    assert!(common::git_add_commit(dir.path(), "change"));
+    common::git_add_commit(dir.path(), "change");
 
     let output = Command::new(env!("CARGO_BIN_EXE_tokmd"))
         .current_dir(dir.path())
@@ -418,9 +414,7 @@ fn analyze_bun_ub_valid_refs_emit_scoped_review_packet() {
         return;
     }
     let dir = tempdir().expect("should create temp dir");
-    if !common::init_git_repo(dir.path()) {
-        return;
-    }
+    common::init_git_repo(dir.path());
     let src_dir = dir.path().join("src");
     let test_dir = dir.path().join("test");
     std::fs::create_dir_all(&src_dir).expect("create src dir");
@@ -433,13 +427,13 @@ fn analyze_bun_ub_valid_refs_emit_scoped_review_packet() {
     .expect("write initial file");
     std::fs::write(test_dir.join("leak.rs"), "pub const UNRELATED: i32 = 1;\n")
         .expect("write unrelated file");
-    assert!(common::git_add_commit(dir.path(), "initial"));
+    common::git_add_commit(dir.path(), "initial");
     std::fs::write(
         &file,
         "use std::ffi::c_void;\npub unsafe fn native(value: *mut c_void) -> bool { !value.is_null() }\npub fn boundary_name() -> &'static str { \"bun\" }\n",
     )
     .expect("write changed file");
-    assert!(common::git_add_commit(dir.path(), "change"));
+    common::git_add_commit(dir.path(), "change");
 
     let output = Command::new(env!("CARGO_BIN_EXE_tokmd"))
         .current_dir(dir.path())
@@ -492,9 +486,7 @@ fn analyze_bun_ub_smoke_emits_scoped_json_and_markdown_artifacts() {
         return;
     }
     let dir = tempdir().expect("should create temp dir");
-    if !common::init_git_repo(dir.path()) {
-        return;
-    }
+    common::init_git_repo(dir.path());
 
     let runtime_api_dir = dir.path().join("src").join("runtime").join("api");
     let bindings_dir = dir.path().join("src").join("bun.js").join("bindings");
@@ -526,14 +518,14 @@ fn analyze_bun_ub_smoke_emits_scoped_json_and_markdown_artifacts() {
         "pub fn unrelated_api() -> &'static str { \"outside-scope\" }\n",
     )
     .expect("write unrelated api file");
-    assert!(common::git_add_commit(dir.path(), "initial"));
+    common::git_add_commit(dir.path(), "initial");
 
     std::fs::write(
         &scoped_file,
         "use std::ffi::c_void;\nuse std::ptr::NonNull;\n\npub unsafe extern \"C\" fn markdown_object(ptr: *mut c_void) -> bool {\n    NonNull::new(ptr).is_some()\n}\n\npub fn markdown_boundary_name() -> &'static str { \"bun-runtime-api\" }\n",
     )
     .expect("write scoped changed file");
-    assert!(common::git_add_commit(dir.path(), "runtime api change"));
+    common::git_add_commit(dir.path(), "runtime api change");
 
     let missing_target = fixture_dir.join("missing-target.rs");
     let dangling_link = fixture_dir.join("broken-bun-fixture.rs");
@@ -814,4 +806,112 @@ fn create_file_symlink(src: &std::path::Path, dst: &std::path::Path) -> std::io:
 #[cfg(windows)]
 fn create_file_symlink(src: &std::path::Path, dst: &std::path::Path) -> std::io::Result<()> {
     std::os::windows::fs::symlink_file(src, dst)
+}
+
+// Raw names require a filesystem that accepts non-UTF-8 components.
+#[cfg(all(unix, not(target_vendor = "apple"), feature = "walk"))]
+#[test]
+fn supply_preserves_asset_identities_and_reports_unrepresentable_native_names() -> anyhow::Result<()>
+{
+    use anyhow::Context;
+    use std::ffi::OsStr;
+    use std::os::unix::ffi::OsStrExt;
+
+    let dir = tempdir()?;
+    let root = dir.path();
+    std::fs::create_dir(root.join("literal"))?;
+    std::fs::write(root.join("literal/logo.png"), [1; 5])?;
+    std::fs::write(root.join(r"literal\logo.png"), [2; 7])?;
+    std::fs::write(root.join("asset-�.png"), [3; 3])?;
+
+    let analyze = |input: &OsStr, preset: &str| {
+        Command::new(env!("CARGO_BIN_EXE_tokmd"))
+            .current_dir(root)
+            .arg("analyze")
+            .arg(input)
+            .args(["--preset", preset, "--format", "json", "--no-git"])
+            .output()
+    };
+    let supply = || -> anyhow::Result<Value> {
+        let output = analyze(OsStr::new("."), "supply")?;
+        assert!(
+            output.status.success(),
+            "{}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        Ok(serde_json::from_slice(&output.stdout)?)
+    };
+
+    let receipt = supply()?;
+    assert_eq!(receipt.get("status").context("missing status")?, "complete");
+    let assets = receipt.get("assets").context("missing assets")?;
+    assert_eq!(assets.get("total_files").context("missing total_files")?, 3);
+    assert_eq!(
+        assets.get("total_bytes").context("missing total_bytes")?,
+        15
+    );
+    let files = assets
+        .get("top_files")
+        .context("missing top_files")?
+        .as_array()
+        .context("missing asset files")?;
+    assert_eq!(files.len(), 3);
+    for (file, (path, bytes)) in files.iter().zip([
+        (r"literal\logo.png", 7),
+        ("literal/logo.png", 5),
+        ("asset-�.png", 3),
+    ]) {
+        assert_eq!(file.get("path").context("missing path")?, path);
+        assert_eq!(file.get("bytes").context("missing bytes")?, bytes);
+    }
+
+    #[cfg(feature = "content")]
+    {
+        let health = analyze(OsStr::new("."), "health")?;
+        assert!(!health.status.success());
+        assert!(health.stdout.is_empty());
+        let error = String::from_utf8(health.stderr)?;
+        assert!(
+            error.contains("literal backslash") && error.contains("retry"),
+            "{error}"
+        );
+    }
+
+    for (name, expected_hex) in [
+        (b"asset-\xff.png".as_slice(), "61737365742dff2e706e67"),
+        (b"asset-\xfe.png".as_slice(), "61737365742dfe2e706e67"),
+    ] {
+        let path = root.join(OsStr::from_bytes(name));
+        std::fs::write(&path, [4])?;
+        let receipt = supply()?;
+        assert_eq!(receipt.get("status").context("missing status")?, "partial");
+        assert!(receipt.get("assets").is_none_or(Value::is_null));
+        let warnings = receipt
+            .get("warnings")
+            .context("missing warnings")?
+            .as_array()
+            .context("missing warnings")?;
+        assert!(
+            warnings.iter().any(|warning| warning
+                .as_str()
+                .is_some_and(|text| text.contains(expected_hex)
+                    && text.contains("retry")
+                    && !text.contains(&root.display().to_string()))),
+            "{warnings:?}"
+        );
+        std::fs::remove_file(path)?;
+    }
+
+    // An existing export file bypasses the live scan. Its source label must be representable too.
+    let export = OsStr::from_bytes(b"\xff.json");
+    std::fs::write(root.join(export), "[]")?;
+    let output = analyze(export, "supply")?;
+    assert!(!output.status.success());
+    assert!(output.stdout.is_empty());
+    let error = String::from_utf8(output.stderr)?;
+    assert!(
+        error.contains("ff2e6a736f6e") && error.contains("retry"),
+        "{error}"
+    );
+    Ok(())
 }

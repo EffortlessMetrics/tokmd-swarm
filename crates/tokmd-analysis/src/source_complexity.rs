@@ -4,10 +4,14 @@
 //! function-scoped Rust complexity for cockpit review gates without pulling in
 //! the full analysis preset pipeline or changing receipt schemas.
 
-#[path = "source_complexity/mask.rs"]
+pub(crate) mod boundary;
+mod control_flow;
 mod mask;
+mod review;
 
-use mask::RustCodeMask;
+pub(crate) use control_flow::RustControlFlow;
+
+pub(crate) use mask::RustCodeMask;
 
 /// Summary of function-scoped Rust complexity for one source file.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -40,124 +44,58 @@ impl SourceAnalyzer for RustAnalyzer {
 
 /// Analyze function-scoped cyclomatic complexity of Rust source code.
 ///
-/// The keyword list intentionally omits `else if`: an `else if` branch already
-/// contains `if`, and counting both terms double-counts a single decision.
+/// Score masked function bodies in order, including decisions on a closing
+/// line. A declaration has no body to score. A truncated body contributes
+/// its observed complexity but does not have a known length.
 pub fn analyze_rust_function_complexity(content: &str) -> RustFunctionComplexitySummary {
-    let mut total_complexity: u32 = 0;
-    let mut max_complexity: u32 = 0;
-    let mut function_count: usize = 0;
-    let mut max_function_length: usize = 0;
+    review::analyze(content)
+}
 
-    let mut in_function = false;
-    let mut brace_depth: i32 = 0;
-    let mut function_brace_depth: i32 = 0;
-    let mut function_start_line: usize = 0;
-    let mut current_complexity: u32 = 1;
-    let mut mask = RustCodeMask::default();
-
-    for (line_idx, line) in content.lines().enumerate() {
-        let code_line = mask.code_only_line(line);
-        let trimmed = code_line.trim();
-
-        if trimmed.is_empty() {
+/// Return the name and signature tail after the function keyword. Punctuation
+/// after a restricted visibility does not need a separating space.
+pub(crate) fn rust_signature(line: &str) -> Option<&str> {
+    let mut rest = line.trim_start();
+    loop {
+        if let Some(visibility) = rest
+            .strip_prefix("pub")
+            .and_then(|tail| tail.trim_start().strip_prefix('('))
+        {
+            rest = visibility.split_once(')')?.1.trim_start();
             continue;
         }
-
-        let is_fn_start = !in_function && is_rust_fn_start(trimmed);
-
-        if is_fn_start {
-            in_function = true;
-            function_start_line = line_idx;
-            function_brace_depth = brace_depth;
-            current_complexity = 1;
-        }
-
-        for c in code_line.chars() {
-            if c == '{' {
-                brace_depth += 1;
-            } else if c == '}' {
-                brace_depth -= 1;
-                if in_function && brace_depth == function_brace_depth {
-                    let function_length = line_idx - function_start_line + 1;
-                    max_function_length = max_function_length.max(function_length);
-                    total_complexity += current_complexity;
-                    max_complexity = max_complexity.max(current_complexity);
-                    function_count += 1;
-                    in_function = false;
-                    current_complexity = 1;
+        let (keyword, tail) = rest.split_once(char::is_whitespace)?;
+        rest = tail.trim_start();
+        match keyword {
+            "fn" => return Some(rest),
+            "pub" | "async" | "const" | "unsafe" => {}
+            "extern" => {
+                // The ABI literal may already have been removed by RustCodeMask.
+                if let Some(abi) = rest.strip_prefix('"') {
+                    rest = abi.split_once('"')?.1.trim_start();
                 }
             }
+            _ => return None,
         }
-
-        if in_function {
-            for kw in ["if ", "while ", "for ", "loop ", "match ", "&&", "||", "?"] {
-                let mut search_line = trimmed;
-                while let Some(pos) = search_line.find(kw) {
-                    current_complexity += 1;
-                    search_line = &search_line[pos + kw.len()..];
-                }
-            }
-
-            current_complexity += trimmed.matches("=>").count() as u32;
-        }
-    }
-
-    if in_function {
-        function_count += 1;
-        total_complexity += current_complexity;
-        max_complexity = max_complexity.max(current_complexity);
-    }
-
-    RustFunctionComplexitySummary {
-        total_complexity,
-        max_complexity,
-        function_count,
-        max_function_length,
     }
 }
 
-fn is_rust_fn_start(trimmed: &str) -> bool {
-    let Some(fn_pos) = trimmed.find("fn ") else {
-        return false;
-    };
-
-    let mut rest = trimmed[..fn_pos].trim();
-    if rest.is_empty() {
-        return true;
+/// Preserve Unicode and raw identifiers without allocating names for every
+/// function in a file. Rust accepts '_' in addition to XID_Start.
+pub(crate) fn rust_function_name(line: &str) -> Option<&str> {
+    let tail = rust_signature(line)?;
+    let identifier = tail.strip_prefix("r#").unwrap_or(tail);
+    let first = identifier.chars().next()?;
+    if first != '_' && !unicode_ident::is_xid_start(first) {
+        return None;
     }
+    let end = identifier
+        .find(|c| !unicode_ident::is_xid_continue(c))
+        .unwrap_or(identifier.len());
+    tail.get(..tail.len() - identifier.len() + end)
+}
 
-    while !rest.is_empty() {
-        rest = rest.trim_start();
-        if rest.is_empty() {
-            break;
-        }
-        if rest.starts_with("pub(") {
-            let Some(close) = rest.find(')') else {
-                return false;
-            };
-            rest = &rest[close + 1..];
-        } else if let Some(next) = rest.strip_prefix("pub") {
-            rest = next;
-        } else if let Some(next) = rest.strip_prefix("async") {
-            rest = next;
-        } else if let Some(next) = rest.strip_prefix("unsafe") {
-            rest = next;
-        } else if let Some(next) = rest.strip_prefix("const") {
-            rest = next;
-        } else if rest.starts_with("extern") {
-            rest = rest["extern".len()..].trim_start();
-            if rest.starts_with('"') {
-                let Some(close) = rest[1..].find('"') else {
-                    return false;
-                };
-                rest = &rest[close + 2..];
-            }
-        } else {
-            return false;
-        }
-    }
-
-    true
+pub(crate) fn is_rust_fn_start(trimmed: &str) -> bool {
+    rust_function_name(trimmed).is_some()
 }
 
 #[cfg(test)]
@@ -262,3 +200,6 @@ fn second() {
         assert_eq!(analysis.max_complexity, 3);
     }
 }
+
+#[cfg(test)]
+mod regressions;

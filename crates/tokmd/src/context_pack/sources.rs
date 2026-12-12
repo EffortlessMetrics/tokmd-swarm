@@ -2,9 +2,29 @@
 
 use std::borrow::Cow;
 use std::collections::{HashMap, hash_map::Entry};
-use std::path::Path;
+use std::path::{Path, PathBuf};
+
+#[cfg(feature = "git")]
+mod worktree;
 
 use anyhow::{Result, bail};
+
+/// Two scanned files share a receipt label. The label can contain arbitrary
+/// filename text, so recovery must follow the error type.
+#[derive(Debug)]
+pub(crate) struct AmbiguousSource(String);
+
+impl std::fmt::Display for AmbiguousSource {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(
+            f,
+            "ambiguous source path {:?} refers to different scanned files",
+            self.0
+        )
+    }
+}
+
+impl std::error::Error for AmbiguousSource {}
 
 /// Most scans use one spelling throughout. Keep those cases allocation-free
 /// at construction. Only build an index when labels lose source information.
@@ -19,14 +39,12 @@ impl<'a> SourcePaths<'a> {
         let mut absolute = None;
         for path in reports.clone() {
             let rooted = path.has_root();
-            // Unix receipt labels omit the leading slash. They also use
-            // portable separators, so a literal backslash needs an exact
-            // mapping. Windows prefixes may be UNC or verbatim paths.
+            // Unix labels omit the leading slash and preserve literal backslashes.
+            // Keep the native spelling for mixed roots, doubled leading separators
+            // and rooted Windows paths (including UNC and verbatim paths).
             if absolute.is_some_and(|prev| prev != rooted)
                 || (rooted && !cfg!(unix))
-                || path
-                    .to_str()
-                    .is_none_or(|s| s.starts_with("//") || (!cfg!(windows) && s.contains('\\')))
+                || path.to_str().is_none_or(|s| s.starts_with("//"))
             {
                 return Self::index(reports);
             }
@@ -42,21 +60,42 @@ impl<'a> SourcePaths<'a> {
     fn index(reports: impl Iterator<Item = &'a Path>) -> Result<Self> {
         let mut paths = HashMap::new();
         for source in reports {
-            let label = tokmd_model::normalize_path(source, None);
+            let label = tokmd_model::native_report_path(source, None)?;
             match paths.entry(label) {
                 Entry::Vacant(slot) => {
                     slot.insert(source);
                 }
                 Entry::Occupied(slot) if *slot.get() != source => {
-                    bail!(
-                        "ambiguous source path {:?} refers to different scanned files",
-                        slot.key()
-                    );
+                    bail!(AmbiguousSource(slot.key().clone()));
                 }
                 Entry::Occupied(_) => {} // Repeated reports of the same input.
             }
         }
         Ok(Self::Indexed(paths))
+    }
+
+    pub(crate) fn git_scores(
+        &self,
+        roots: &[PathBuf],
+        rows: &[tokmd_types::FileRow],
+        max_commits: usize,
+        max_commit_files: usize,
+    ) -> Option<tokmd_core::context_git::GitScores> {
+        #[cfg(not(feature = "git"))]
+        {
+            let _ = (roots, rows, max_commits, max_commit_files);
+            None
+        }
+        #[cfg(feature = "git")]
+        {
+            let paths = worktree::Worktree::from_roots(roots, self)?;
+            tokmd_core::context_git::__repository::score(
+                &paths,
+                rows,
+                max_commits,
+                max_commit_files,
+            )
+        }
     }
 
     pub(crate) fn resolve<'s>(&'s self, label: &'s str) -> Result<Cow<'s, Path>> {

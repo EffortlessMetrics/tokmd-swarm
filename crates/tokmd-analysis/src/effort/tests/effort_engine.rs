@@ -20,7 +20,6 @@
 use std::collections::BTreeMap;
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::process::Command;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use crate::effort::{
@@ -66,17 +65,11 @@ fn write_file(path: &Path, body: &str) {
 
 /// Run a git command inside a temporary scenario repository.
 fn git(repo: &Path, args: &[&str]) {
-    let status = Command::new("git")
-        .arg("-C")
-        .arg(repo)
-        .args(args)
-        .status()
-        .unwrap();
+    let status = tokmd_git::git_cmd().arg("-C").arg(repo).args(args).status();
     assert!(
-        status.success(),
-        "git command failed: git {} {}",
-        repo.display(),
-        args.join(" ")
+        status.as_ref().is_ok_and(|exit| exit.success()),
+        "git {:?} failed: {status:?}",
+        args
     );
 }
 
