@@ -242,6 +242,34 @@ mod tests {
     }
 
     #[test]
+    fn exact_outputs_match_multibyte_whitespace_without_hiding_siblings() -> anyhow::Result<()> {
+        let dir = tempfile::tempdir()?;
+        let root = dir.path();
+        let outputs = [root.join("out\u{a0}pack"), root.join("packet\u{2007}")];
+        let siblings = [root.join("out pack"), root.join("packet")];
+        for path in outputs.iter().chain(&siblings) {
+            std::fs::create_dir(path)?;
+            std::fs::write(path.join("sample.rs"), "fn sample() {}\n")?;
+        }
+        let options = tokmd_settings::ScanOptions {
+            config: tokmd_types::ConfigMode::None,
+            ..Default::default()
+        };
+        let scan = crate::scan_excluding_outputs(
+            &[root.to_path_buf()],
+            &options,
+            &outputs.each_ref().map(PathBuf::as_path),
+        )?;
+        let mut selected: Vec<_> = scan
+            .values()
+            .flat_map(|language| language.reports.iter().map(|report| report.name.clone()))
+            .collect();
+        selected.sort();
+        assert_eq!(selected, siblings.map(|path| path.join("sample.rs")));
+        Ok(())
+    }
+
+    #[test]
     fn output_patterns_resolve_existing_prefix_before_missing_directories() -> anyhow::Result<()> {
         let dir = tempfile::tempdir()?;
         let root = dir.path();
