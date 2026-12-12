@@ -498,6 +498,23 @@ fn affected_integration_changes_select_complete_test_binaries() -> Result<()> {
         "cargo test --locked -p tokmd-scan --test walk_w74 --verbose",
     )?;
     require_proof_once(
+        &["crates/tokmd-scan/src/roots.rs"],
+        "model_scan_path_normalization",
+        "cargo test --locked -p tokmd-scan --lib roots:: --verbose",
+    )?;
+    require_proof_once(
+        &[
+            "crates/tokmd-scan/tests/deep.rs",
+            "crates/tokmd-scan/tests/error_cases.rs",
+            "crates/tokmd-scan/tests/error_boundary.rs",
+            "crates/tokmd-scan/tests/error_edge_w73.rs",
+            "crates/tokmd-scan/tests/error_handling.rs",
+            "crates/tokmd-scan/tests/scan_depth_w63.rs",
+        ],
+        "model_scan_path_normalization",
+        "cargo test --locked -p tokmd-scan --test deep --test error_cases --test error_boundary --test error_edge_w73 --test error_handling --test scan_depth_w63 --verbose",
+    )?;
+    require_proof_once(
         &["crates/tokmd-core/tests/diff_run_artifacts.rs"],
         "tokmd_core_ffi",
         "cargo test --locked -p tokmd-core --test diff_run_artifacts --verbose",
@@ -516,9 +533,10 @@ fn affected_integration_changes_select_complete_test_binaries() -> Result<()> {
         &[
             "crates/tokmd/tests/cli_scan_directory_errors.rs",
             "crates/tokmd/tests/cli_scan_incomplete_output.rs",
+            "crates/tokmd/tests/cli_scan_roots.rs",
         ],
         "scan_completeness",
-        "cargo test --locked -p tokmd --test cli_scan_directory_errors --test cli_scan_incomplete_output --verbose",
+        "cargo test --locked -p tokmd --test cli_scan_directory_errors --test cli_scan_incomplete_output --test cli_scan_roots --verbose",
     )?;
     require_proof_once(
         &["crates/tokmd/src/context_pack.rs"],
