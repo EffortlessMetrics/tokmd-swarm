@@ -184,3 +184,45 @@ fn context_pack_greedy_multibyte_budget_uses_policy_estimate() -> Result<()> {
 fn context_pack_spread_multibyte_budget_uses_policy_estimate() -> Result<()> {
     full_file_pack_uses_policy_estimate("spread", &format!("{}x", "é".repeat(42)))
 }
+
+#[test]
+fn context_pack_absolute_root_charges_the_files_read_by_the_renderer() -> Result<()> {
+    let root = tempfile::tempdir()?;
+    let cwd = tempfile::tempdir()?;
+    let line = format!("pub fn f() {{ let _ = \"{}\"; }}\n", "x".repeat(85));
+    let source = line.repeat(50);
+    ensure!(source.len() == 5_600, "fixture size changed");
+    for index in 0..20 {
+        fs::write(root.path().join(format!("input_{index:02}.rs")), &source)?;
+    }
+    for strategy in ["greedy", "spread"] {
+        let output = Command::new(env!("CARGO_BIN_EXE_tokmd"))
+            .current_dir(cwd.path())
+            .arg("context")
+            .arg(root.path())
+            .args([
+                "--mode",
+                "json",
+                "--strategy",
+                strategy,
+                "--budget",
+                "10000",
+            ])
+            .timeout(Duration::from_secs(30))
+            .output()?;
+        ensure!(
+            output.status.success(),
+            "context failed: {}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        let receipt: ContextReceipt = serde_json::from_slice(&output.stdout)?;
+        ensure!(
+            receipt.files.len() == 7 && receipt.used_tokens == 9_800,
+            "{strategy} charged {} files at {} tokens",
+            receipt.files.len(),
+            receipt.used_tokens
+        );
+        check_estimate(receipt.token_estimation.as_ref())?;
+    }
+    Ok(())
+}

@@ -1,7 +1,7 @@
 //! Inclusion-policy preparation for context file selection.
 
+use crate::context_pack::render::bundle_source_path;
 use std::collections::{BTreeMap, BTreeSet};
-use std::path::Path;
 
 use tokmd_scan::normalize_slashes as normalize_path;
 use tokmd_types::{
@@ -20,13 +20,13 @@ const ESTIMATED_BYTES_PER_LINE: usize = 40;
 /// model fast path. Keep a larger on-disk observation together with its token
 /// estimate so selected rows and their receipts do not retain stale byte totals.
 /// Supplied measurements and smaller/missing-file fallback remain unchanged.
-fn policy_estimate(path: &str, row: &FileRow) -> (usize, usize) {
+fn policy_estimate(path: &str, row: &FileRow, options: &SelectOptions) -> (usize, usize) {
     let estimated_bytes = row.lines.saturating_mul(ESTIMATED_BYTES_PER_LINE);
     if row.bytes != estimated_bytes {
         return (row.tokens, row.bytes);
     }
 
-    let Some(meta) = Path::new(path).metadata().ok() else {
+    let Ok(meta) = bundle_source_path(path, options.input_paths).metadata() else {
         return (row.tokens, row.bytes);
     };
 
@@ -66,7 +66,7 @@ pub(super) fn prepare_policy_selection(
         .filter(|row| row.kind == FileKind::Parent)
     {
         let path = normalize_path(&row.path);
-        let (policy_tokens, policy_bytes) = policy_estimate(&path, row);
+        let (policy_tokens, policy_bytes) = policy_estimate(&path, row, options);
         let classifications =
             classify_file(&path, policy_tokens, row.lines, options.dense_threshold);
         let (policy, reason) = assign_policy(policy_tokens, file_cap, &classifications);
