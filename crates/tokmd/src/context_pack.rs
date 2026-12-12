@@ -19,7 +19,7 @@ pub(crate) use render::{
     write_context_bundle_output as write_bundle_output, write_handoff_bundle_output,
 };
 pub(crate) use select::{SelectOptions, SelectResult, select_files_with_options};
-pub(crate) use sources::SourcePaths;
+pub(crate) use sources::{AmbiguousSource, SourcePaths};
 
 #[cfg(test)]
 pub(crate) mod required_reads;
