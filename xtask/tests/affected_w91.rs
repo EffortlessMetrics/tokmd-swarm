@@ -489,7 +489,7 @@ fn affected_core_ffi_parsers_check_standalone_feature_builds() -> Result<()> {
         &[
             "cargo clippy --locked -p tokmd-core --no-default-features --lib -- -D warnings",
             "cargo check --locked -p tokmd-core --no-default-features --features analysis --lib",
-            "cargo check --locked -p tokmd-core --no-default-features --features archive-zip --lib",
+            "cargo test --locked -p tokmd-core --no-default-features --features archive-zip --doc",
             "cargo check --locked -p tokmd-core --no-default-features --features cockpit --lib",
         ],
     )
