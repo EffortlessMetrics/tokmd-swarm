@@ -47,7 +47,7 @@ pub(super) fn publish(args: &EvidencePacketArgs) -> Result<EvidencePacketManifes
     ] {
         let path = &artifact.source;
         ensure_outside_stage(path)?;
-        let key = protect_input(&target, path)?;
+        let (key, physical) = protect_input(&target, path)?;
         ensure!(
             !target.starts_with(key),
             DestinationError(format!(
@@ -55,7 +55,6 @@ pub(super) fn publish(args: &EvidencePacketArgs) -> Result<EvidencePacketManifes
                 path.display()
             ))
         );
-        let physical = destination_path(path)?;
         ensure_outside_stage(&physical)?;
         for folder in [
             destination_path(parent(path))?,
@@ -130,8 +129,12 @@ fn ensure_outside_stage(path: &Path) -> Result<()> {
 
 // A named source directory may contain the index. The reverse would turn
 // a directory that should hold evidence into a regular file.
-fn protect_input(output: &Path, input: &Path) -> Result<PathBuf> {
-    let key = bundle_key(input)?;
+fn protect_input(output: &Path, input: &Path) -> Result<(PathBuf, PathBuf)> {
+    // A dangling leaf is missing evidence, unless writing the index would
+    // bring that link to life. Compare its intended target in that case.
+    let physical = input_path(input)
+        .with_context(|| format!("Cannot resolve evidence input {}", input.display()))?;
+    let key = bundle_key(&physical)?;
     ensure!(
         !key.starts_with(output),
         DestinationError(format!(
@@ -139,7 +142,15 @@ fn protect_input(output: &Path, input: &Path) -> Result<PathBuf> {
             input.display()
         ))
     );
-    Ok(key)
+    Ok((key, physical))
+}
+
+fn input_path(path: &Path) -> Result<PathBuf> {
+    if path.is_symlink() && !path.try_exists()? {
+        let target = parent(path).join(std::fs::read_link(path)?);
+        return destination_path(&target);
+    }
+    destination_path(path)
 }
 
 #[cfg(all(test, unix))]

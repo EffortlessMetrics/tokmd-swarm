@@ -169,3 +169,38 @@ fn an_index_cannot_reserve_an_artifact_as_a_directory_or_vice_versa() -> Result<
     assert!(!root.join("pending").try_exists()?);
     Ok(())
 }
+
+#[cfg(unix)]
+#[test]
+fn dangling_artifacts_are_missing_unless_the_manifest_would_create_the_target() -> Result<()> {
+    use std::os::unix::fs::symlink;
+
+    let dir = tempfile::tempdir()?;
+    let root = dir.path();
+    symlink("absent", root.join("analyze.json"))?;
+    symlink("missing-syntax", root.join("syntax.json"))?;
+    let result = index(root, "index.json")
+        .args(["--syntax-json", "syntax.json"])
+        .assert()
+        .failure();
+    let bytes = fs::read(root.join("index.json"))?;
+    assert_eq!(bytes, result.get_output().stdout);
+    let json: serde_json::Value = serde_json::from_slice(&bytes)?;
+    for (field, label) in [("warnings", "syntax.json"), ("errors", "analyze.json")] {
+        let messages = json
+            .get(field)
+            .and_then(|v| v.as_array())
+            .into_iter()
+            .flatten();
+        assert!(
+            messages
+                .filter_map(|m| m.as_str())
+                .any(|m| m.contains(label))
+        );
+    }
+    for target in ["absent", "missing-syntax"] {
+        index(root, target).assert().failure().stdout("");
+        assert!(!root.join(target).try_exists()?);
+    }
+    Ok(())
+}
