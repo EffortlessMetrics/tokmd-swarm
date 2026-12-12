@@ -29,7 +29,14 @@ fn tracked(root: &Path, names: &[PathBuf]) -> Result<()> {
     for name in names {
         fs::write(root.join(name), b"fixture\n")?;
     }
-    git(root, &[OsStr::new("add"), OsStr::new("--all")])?;
+    git(
+        root,
+        &[
+            OsStr::new("add"),
+            OsStr::new("--all"),
+            OsStr::new("--force"),
+        ],
+    )?;
     Ok(())
 }
 
@@ -91,7 +98,7 @@ fn git_discovery_rejects_non_utf8_without_aliasing_and_recovers_after_rename() -
         "missing encoding cause: {message}"
     );
     ensure!(
-        message.contains("ff"),
+        message.contains("[72, 61, 77, 2d, ff, 2e, 70, 6e, 67]"),
         "missing identifying raw path bytes: {message}"
     );
     ensure!(
@@ -104,7 +111,14 @@ fn git_discovery_rejects_non_utf8_without_aliasing_and_recovers_after_rename() -
     );
 
     fs::rename(root.path().join(&invalid), root.path().join("repaired.png"))?;
-    git(root.path(), &[OsStr::new("add"), OsStr::new("--all")])?;
+    git(
+        root.path(),
+        &[
+            OsStr::new("add"),
+            OsStr::new("--all"),
+            OsStr::new("--force"),
+        ],
+    )?;
     let mut expected = vec![replacement, PathBuf::from("repaired.png")];
     expected.sort();
     assert_eq!(

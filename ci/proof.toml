@@ -953,6 +953,7 @@ paths = [
   "crates/tokmd-scan/src/walk/git.rs",
   "crates/tokmd-scan/src/walk/mod.rs",
   "crates/tokmd/src/git_support.rs",
+  "crates/tokmd/tests/git_discovery_encoding.rs",
 ]
 packages = ["tokmd-git", "tokmd-scan", "tokmd"]
 proof = [
@@ -960,6 +961,8 @@ proof = [
   "cargo test -p tokmd-git --test integration --verbose",
   "cargo test -p tokmd-scan git_cmd_removes --verbose",
   "cargo test -p tokmd git_cmd_removes --verbose",
+  "cargo test --locked -p tokmd-scan --test walk_git_path_encoding --verbose",
+  "cargo test --locked -p tokmd --features analysis,walk --test git_discovery_encoding --verbose",
 ]
 mutation = true
 coverage = true

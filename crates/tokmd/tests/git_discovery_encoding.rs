@@ -1,5 +1,5 @@
 //! Non-UTF-8 tracked assets must not produce a complete, lossy inventory.
-#![cfg(unix)]
+#![cfg(all(unix, feature = "analysis", feature = "walk"))]
 
 use std::ffi::OsString;
 use std::fs;
@@ -15,7 +15,7 @@ fn stage(root: &Path) -> Result<()> {
         .env_remove("GIT_DIR")
         .env_remove("GIT_WORK_TREE")
         .env_remove("GIT_INDEX_FILE")
-        .args(["add", "--all"])
+        .args(["add", "--all", "--force"])
         .current_dir(root)
         .output()?;
     ensure!(output.status.success(), "Git staging failed: {output:?}");
@@ -81,7 +81,7 @@ fn non_utf8_git_discovery_is_explicitly_partial_and_rename_recovers() -> Result<
             .any(|warning| warning.as_str().is_some_and(|s| {
                 s.contains("git ls-files")
                     && s.contains("not valid UTF-8")
-                    && s.contains("ff")
+                    && s.contains("[72, 61, 77, 2d, ff, 2e, 70, 6e, 67]")
                     && s.contains("rename")
             })),
         "Missing encoding failure and recovery: {warnings:?}"
