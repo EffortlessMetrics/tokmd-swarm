@@ -63,7 +63,7 @@ fn list_files_ignores_inherited_git_env_overrides() -> anyhow::Result<()> {
     std::fs::write(repo.path().join("tracked.txt"), "tracked\n")?;
     git_add(repo.path(), "tracked.txt");
     let status = git_in(repo.path())
-        .args(["commit", "-m", "tracked"])
+        .args(["commit", "--no-gpg-sign", "-m", "tracked"])
         .status()?;
     assert!(status.success(), "git commit failed");
 

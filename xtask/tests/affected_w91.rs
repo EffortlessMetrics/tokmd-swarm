@@ -585,8 +585,9 @@ fn git_fixture_changes_run_the_scanner_and_cli_consumers() -> Result<()> {
         "crates/tokmd-scan/src/walk/git/command.rs",
         "crates/tokmd-scan/tests/support/git.rs",
         "crates/tokmd-scan/tests/walk_git_env_boundaries.rs",
+        "crates/tokmd-scan/tests/walk.rs",
     ];
-    let command = "cargo test --locked -p tokmd-scan --test walk_git_env_boundaries --verbose";
+    let command = "cargo test --locked -p tokmd-scan --test walk_git_env_boundaries --test walk --verbose";
     for path in paths {
         require_proof_once(&[path], "git_subprocess_boundary", command)?;
     }
