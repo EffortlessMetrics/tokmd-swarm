@@ -1535,3 +1535,19 @@ fn spread_many_selected_rows_keep_round_robin_then_path_order() {
         count * 10
     );
 }
+
+#[test]
+fn spread_advances_past_oversized_rows_and_preserves_module_order() {
+    // Of the 70 spread tokens, b and c use 50 on the first pass. The next
+    // pass must offer a's second row before the more valuable b-second.
+    let rows = [
+        make_test_row("b-second", "b", "Rust", 30, 80),
+        make_test_row("c", "c", "Rust", 40, 50),
+        make_test_row("a-large", "a", "Rust", 80, 100),
+        make_test_row("b-first", "b", "Rust", 10, 90),
+        make_test_row("a-small", "a", "Rust", 20, 1),
+    ];
+    let selected = pack_spread(&rows, 100, ValueMetric::Code, None, |row| row.tokens);
+    let paths: Vec<_> = selected.iter().map(|row| row.path.as_str()).collect();
+    assert_eq!(paths, ["b-first", "c", "a-small", "b-second"]);
+}

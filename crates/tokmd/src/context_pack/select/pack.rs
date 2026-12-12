@@ -101,14 +101,21 @@ pub fn pack_spread<'a>(
     let mut made_progress = true;
     while made_progress && used_tokens < spread_budget {
         made_progress = false;
-        for row in modules.iter_mut().filter_map(Iterator::next) {
+        // Retain module order without revisiting exhausted groups. Each
+        // cursor visit consumes one row, even for highly uneven modules.
+        modules.retain_mut(|group| {
+            let Some(row) = group.next() else {
+                return false;
+            };
+
             let cost = charge(row);
             if cost <= spread_budget - used_tokens {
                 used_tokens += cost;
                 selected.push(to_context_row(row, metric, git_scores));
                 made_progress = true;
             }
-        }
+            !group.as_slice().is_empty()
+        });
     }
 
     // Keep the parent order for stable ties. Index the spread picks by
