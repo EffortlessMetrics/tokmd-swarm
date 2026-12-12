@@ -59,6 +59,12 @@ pub(crate) fn subtree_directory_pattern(pattern: &str) -> Option<String> {
     if matches!(pattern, "*" | "**") {
         return Some("**/".to_string());
     }
+    // Removing the star from **//* gives **//, which Gitignore treats as
+    // matching every directory even though the child glob matches no files.
+    // A recursive suffix such as **//** has different matching semantics.
+    if pattern.ends_with("//*") {
+        return None;
+    }
     let mut directory = pattern
         .strip_suffix("/**")
         .or_else(|| pattern.strip_suffix("/*"))?;
@@ -145,6 +151,8 @@ mod tests {
 
     #[test]
     fn subtree_companions_preserve_glob_escapes() {
+        assert_eq!(subtree_directory_pattern("**//*"), None);
+        assert_eq!(subtree_directory_pattern("**/**//* \t"), None);
         assert_eq!(subtree_directory_pattern(r"/tmp/blocked\**"), None);
         assert_eq!(subtree_directory_pattern(r"**/blocked\/**"), None);
         assert_eq!(subtree_directory_pattern(r"blo\cked/**"), None);

@@ -16,6 +16,14 @@ const FORMATS: &[(&str, &str)] = &[
     ("export", "jsonl"),
 ];
 
+const NON_MATCHING_EXCLUSIONS: [&str; 5] = [
+    r"blocked\/**",
+    r"blo\cked/*",
+    r"**\blocked/**",
+    "**//*",
+    "**/**//*",
+];
+
 const OUTPUT_TIMEOUT: Duration = Duration::from_secs(30);
 
 struct Fixture {
@@ -207,7 +215,7 @@ fn subtree_directory_companion_does_not_exclude_same_named_regular_file() -> Res
 }
 
 #[test]
-fn escaped_exclusions_do_not_gain_a_basename_match() -> Result<()> {
+fn subtree_pruning_preserves_escaped_and_repeated_separators() -> Result<()> {
     let fixture = Fixture::new()?;
     let paths = ["good.rs", "blocked/keep.rs", "deeper/blocked/keep.rs"];
     for path in paths {
@@ -215,7 +223,7 @@ fn escaped_exclusions_do_not_gain_a_basename_match() -> Result<()> {
     }
     // These globs don't match the children. Pruning their parents would
     // silently change which readable files appear in a complete receipt.
-    for pattern in [r"blocked\/**", r"blo\cked/*", r"**\blocked/**"] {
+    for pattern in NON_MATCHING_EXCLUSIONS {
         assert_complete(
             fixture.run("export", "json", &["--exclude", pattern])?,
             "export",
@@ -420,11 +428,11 @@ mod unix {
     }
 
     #[test]
-    fn escaped_exclusion_cannot_hide_an_unreadable_selected_directory() -> Result<()> {
+    fn subtree_pruning_cannot_hide_an_unreadable_selected_directory() -> Result<()> {
         let fixture = Fixture::new()?;
         fixture.write("blocked/keep.rs", "fn keep() {}\n")?;
         let _guard = UnreadableDirectory::new(&fixture.root.join("blocked"))?;
-        for pattern in [r"blocked\/**", r"blo\cked/*", r"**\blocked/**"] {
+        for pattern in NON_MATCHING_EXCLUSIONS {
             assert_directory_error(
                 &fixture.run("export", "json", &["--exclude", pattern])?,
                 "blocked",
@@ -459,7 +467,14 @@ mod unix {
         fixture.write("blocked/omitted.rs", "fn omitted() {}\n")?;
         let _guard = UnreadableDirectory::new(&fixture.root.join("blocked"))?;
         for &(command, format) in FORMATS {
-            for pattern in ["blocked/**", "blocked/*", "blocked/**/*", "*", "**"] {
+            for pattern in [
+                "blocked/**",
+                "blocked/*",
+                "blocked/**/*",
+                "*",
+                "**",
+                "**//**",
+            ] {
                 let output = fixture
                     .command()
                     .args([command, "blocked", "--format", format, "--exclude", pattern])
@@ -479,18 +494,13 @@ mod unix {
                     ensure!(receipt["type"] == json!("meta"));
                 }
             }
-            let output = fixture
-                .command()
-                .args([
-                    command,
-                    "blocked",
-                    "--format",
-                    format,
-                    "--exclude",
-                    "blocked",
-                ])
-                .output()?;
-            assert_directory_error(&output, "blocked")?;
+            for pattern in ["blocked", "**//*"] {
+                let output = fixture
+                    .command()
+                    .args([command, "blocked", "--format", format, "--exclude", pattern])
+                    .output()?;
+                assert_directory_error(&output, "blocked")?;
+            }
         }
         Ok(())
     }
