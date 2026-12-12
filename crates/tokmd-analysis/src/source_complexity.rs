@@ -7,7 +7,7 @@
 #[path = "source_complexity/mask.rs"]
 mod mask;
 
-use mask::RustCodeMask;
+pub(crate) use mask::RustCodeMask;
 
 /// Summary of function-scoped Rust complexity for one source file.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -92,9 +92,9 @@ pub fn analyze_rust_function_complexity(content: &str) -> RustFunctionComplexity
         if in_function {
             for kw in ["if ", "while ", "for ", "loop ", "match ", "&&", "||", "?"] {
                 let mut search_line = trimmed;
-                while let Some(pos) = search_line.find(kw) {
+                while let Some((_, rest)) = search_line.split_once(kw) {
                     current_complexity += 1;
-                    search_line = &search_line[pos + kw.len()..];
+                    search_line = rest;
                 }
             }
 
@@ -116,47 +116,37 @@ pub fn analyze_rust_function_complexity(content: &str) -> RustFunctionComplexity
     }
 }
 
-fn is_rust_fn_start(trimmed: &str) -> bool {
-    let Some(fn_pos) = trimmed.find("fn ") else {
+/// Recognize the same Rust qualifiers in the report and review analyzers.
+pub(crate) fn is_rust_fn_start(trimmed: &str) -> bool {
+    let Some((prefix, _)) = trimmed.split_once("fn ") else {
         return false;
     };
 
-    let mut rest = trimmed[..fn_pos].trim();
-    if rest.is_empty() {
-        return true;
-    }
-
+    let mut rest = prefix.trim();
     while !rest.is_empty() {
-        rest = rest.trim_start();
-        if rest.is_empty() {
-            break;
-        }
         if rest.starts_with("pub(") {
-            let Some(close) = rest.find(')') else {
+            let Some((_, tail)) = rest.split_once(')') else {
                 return false;
             };
-            rest = &rest[close + 1..];
-        } else if let Some(next) = rest.strip_prefix("pub") {
-            rest = next;
-        } else if let Some(next) = rest.strip_prefix("async") {
-            rest = next;
-        } else if let Some(next) = rest.strip_prefix("unsafe") {
-            rest = next;
-        } else if let Some(next) = rest.strip_prefix("const") {
-            rest = next;
-        } else if rest.starts_with("extern") {
-            rest = rest["extern".len()..].trim_start();
-            if rest.starts_with('"') {
-                let Some(close) = rest[1..].find('"') else {
+            rest = tail;
+        } else if let Some(tail) = rest.strip_prefix("extern") {
+            rest = tail.trim_start();
+            if let Some(abi) = rest.strip_prefix('"') {
+                let Some((_, tail)) = abi.split_once('"') else {
                     return false;
                 };
-                rest = &rest[close + 2..];
+                rest = tail;
             }
+        } else if let Some(tail) = ["pub", "async", "unsafe", "const"]
+            .iter()
+            .find_map(|qualifier| rest.strip_prefix(qualifier))
+        {
+            rest = tail;
         } else {
             return false;
         }
+        rest = rest.trim_start();
     }
-
     true
 }
 

@@ -2,7 +2,9 @@
 
 mod rust;
 
-pub(super) use rust::{count_rust_functions, is_rust_fn_start};
+#[cfg(test)]
+pub(super) use crate::source_complexity::is_rust_fn_start;
+pub(super) use rust::{count_rust_functions, visit_rust_functions};
 
 pub(super) fn count_functions(lang: &str, text: &str) -> (usize, usize) {
     let lines: Vec<&str> = text.lines().collect();

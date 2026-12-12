@@ -1,8 +1,10 @@
 //! Rust source masking for lightweight function-complexity analysis.
 
+use std::borrow::Cow;
+
 /// Masks Rust source spans that should not contribute to complexity.
 #[derive(Default)]
-pub(super) struct RustCodeMask {
+pub(crate) struct RustCodeMask {
     in_string: bool,
     in_char: bool,
     block_comment_depth: usize,
@@ -10,12 +12,22 @@ pub(super) struct RustCodeMask {
 }
 
 impl RustCodeMask {
-    pub(super) fn code_only_line(&mut self, line: &str) -> String {
+    /// Borrow lines without any delimiters when outside a multiline span.
+    pub(crate) fn code_only_line<'a>(&mut self, line: &'a str) -> Cow<'a, str> {
+        if !self.in_string
+            && !self.in_char
+            && self.block_comment_depth == 0
+            && self.raw_string_hashes.is_none()
+            && !line.contains(['"', '\'', '/'])
+        {
+            return Cow::Borrowed(line);
+        }
+
         let chars: Vec<char> = line.chars().collect();
         let mut code = String::with_capacity(line.len());
         let mut i = 0;
 
-        while i < chars.len() {
+        while let Some(&c) = chars.get(i) {
             if let Some(hashes) = self.raw_string_hashes {
                 if raw_string_closes_at(&chars, i, hashes) {
                     self.raw_string_hashes = None;
@@ -46,6 +58,8 @@ impl RustCodeMask {
                     break;
                 }
                 if starts_pair(&chars, i, '/', '*') {
+                    // A comment separates tokens even without surrounding spaces.
+                    code.push(' ');
                     self.block_comment_depth = 1;
                     i += 2;
                     continue;
@@ -56,8 +70,6 @@ impl RustCodeMask {
                     continue;
                 }
             }
-
-            let c = chars[i];
 
             if !self.in_char && c == '"' && !is_escaped(&chars, i) {
                 self.in_string = !self.in_string;
@@ -87,7 +99,7 @@ impl RustCodeMask {
             i += 1;
         }
 
-        code
+        Cow::Owned(code)
     }
 }
 
@@ -96,17 +108,14 @@ fn starts_pair(chars: &[char], i: usize, first: char, second: char) -> bool {
 }
 
 fn is_escaped(chars: &[char], i: usize) -> bool {
-    if i == 0 {
-        return false;
-    }
-
-    let mut slash_count = 0;
-    let mut cursor = i;
-    while cursor > 0 && chars[cursor - 1] == '\\' {
-        slash_count += 1;
-        cursor -= 1;
-    }
-    slash_count % 2 == 1
+    chars
+        .iter()
+        .take(i)
+        .rev()
+        .take_while(|&&ch| ch == '\\')
+        .count()
+        % 2
+        == 1
 }
 
 fn starts_char_literal(chars: &[char], i: usize) -> bool {
