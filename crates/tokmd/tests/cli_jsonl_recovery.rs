@@ -10,6 +10,8 @@ use assert_cmd::Command;
 use serde_json::Value;
 use tempfile::TempDir;
 
+const REJECTED_VALUE: &str = "TOKMD_726_SYNTHETIC_MARKER timeout rate_limit";
+
 struct Fixture {
     root: TempDir,
     payload: PathBuf,
@@ -110,7 +112,8 @@ impl Fixture {
             "missing selected payload: {stderr}"
         );
         assert!(stderr.contains("JSONL line 5"), "{stderr}");
-        assert!(stderr.contains(cause), "lost native cause: {stderr}");
+        assert!(stderr.contains(cause), "lost reason: {stderr}");
+        assert!(!stderr.contains("TOKMD_726_SYNTHETIC_MARKER"), "{stderr}");
         assert!(
             stderr
                 .contains("If it was hand-edited or truncated, regenerate the receipt and retry."),
@@ -158,22 +161,28 @@ fn syntax_error_names_jsonl_source_and_physical_line_then_recovers() -> Result<(
 
 #[test]
 fn typed_row_error_uses_receipt_recovery_despite_provider_words() -> Result<()> {
-    let fixture = Fixture::new()?;
+    let mut fixture = Fixture::new()?;
     let mut row = fixture.row.clone();
     row.as_object_mut()
         .context("row object")?
-        .insert("kind".into(), Value::from("timeout-rate_limit"));
-    fixture.journey(&serde_json::to_string(&row)?, "unknown variant", false)
+        .insert("kind".into(), Value::from(REJECTED_VALUE));
+    let malformed = serde_json::to_string(&row)?;
+    fixture.journey(&malformed, "unknown variant", false)?;
+    fixture.payload.set_file_name("export.jsonl");
+    fixture.journey(&malformed, "unknown variant", true)
 }
 
 #[test]
 fn metadata_error_names_jsonl_source_and_physical_line_then_recovers() -> Result<()> {
-    let fixture = Fixture::new()?;
+    let mut fixture = Fixture::new()?;
     let mut meta = fixture.meta.clone();
     *meta
         .pointer_mut("/args/module_depth")
-        .context("metadata depth")? = Value::from("timeout rate_limit");
-    fixture.journey(&serde_json::to_string(&meta)?, "expected usize", false)
+        .context("metadata depth")? = Value::from(REJECTED_VALUE);
+    let malformed = serde_json::to_string(&meta)?;
+    fixture.journey(&malformed, "expected usize", false)?;
+    fixture.payload.set_file_name("export.jsonl");
+    fixture.journey(&malformed, "expected usize", true)
 }
 
 #[test]
