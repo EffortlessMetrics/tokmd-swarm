@@ -1501,3 +1501,45 @@ fn measured_charges_preserve_token_ranking_and_spine_order() -> anyhow::Result<(
     }
     Ok(())
 }
+
+#[test]
+fn spread_fill_uses_selected_paths_and_preserves_tie_order() {
+    // The first module fills the spread share. Another row for the same
+    // path would outrank both tied fill candidates if filtered by row identity.
+    let rows = [
+        make_test_row("z.rs", "d", "Rust", 5, 10),
+        make_test_row("a.rs", "c", "Rust", 10, 10),
+        make_test_row("shared.rs", "b", "Rust", 1, 99),
+        make_test_row("shared.rs", "a", "Rust", 35, 1),
+        make_child_row("embedded.js", "a", "JavaScript", 1, 90),
+    ];
+    let selected = pack_spread(&rows, 100, ValueMetric::Code, None, |row| row.tokens * 2);
+    let actual: Vec<_> = selected
+        .iter()
+        .map(|row| (row.path.as_str(), row.module.as_str(), row.tokens))
+        .collect();
+    assert_eq!(
+        actual,
+        [("shared.rs", "a", 35), ("a.rs", "c", 10), ("z.rs", "d", 5)]
+    );
+}
+
+#[test]
+fn spread_many_selected_rows_keep_round_robin_then_path_order() {
+    let count = 4096;
+    let path = |i: usize| format!("m{:02}/f{i:05}.rs", i % 32);
+    let rows: Vec<_> = (0..count)
+        .rev()
+        .map(|i| make_test_row(&path(i), &format!("m{:02}", i % 32), "Rust", 10, 1))
+        .collect();
+    let selected = pack_spread(&rows, count * 10, ValueMetric::Code, None, |row| row.tokens);
+    // At ten tokens apiece 2,867 rows fit the 70% reservation, ending mid-round.
+    let mut fill: Vec<_> = (2867..count).map(path).collect();
+    fill.sort();
+    let expected: Vec<_> = (0..2867).map(path).chain(fill).collect();
+    assert!(selected.iter().map(|row| &row.path).eq(&expected));
+    assert_eq!(
+        selected.iter().map(|row| row.tokens).sum::<usize>(),
+        count * 10
+    );
+}
