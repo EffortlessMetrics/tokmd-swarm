@@ -30,6 +30,7 @@ pub(crate) mod tools;
 
 use crate::cli;
 use anyhow::{Error, Result};
+use clap::ValueEnum;
 
 use crate::config::{ConfigContext, ResolvedConfig};
 
@@ -51,6 +52,38 @@ impl std::fmt::Display for UsageError {
 }
 
 impl std::error::Error for UsageError {}
+
+/// Validate the winning profile value only when the CLI did not override it.
+fn validate_table_profile_format(
+    command: &str,
+    cli_format: Option<cli::TableFormat>,
+    resolved: &ResolvedConfig,
+    toml_path: Option<&std::path::Path>,
+) -> Result<()> {
+    if cli_format.is_none()
+        && let Some(value) = resolved.format()
+        && cli::TableFormat::from_str(value, true).is_err()
+    {
+        let source = if resolved
+            .toml_view
+            .and_then(|view| view.format.as_deref())
+            .is_some()
+        {
+            toml_path.map_or_else(
+                || "the selected TOML view".to_string(),
+                |path| format!("the selected TOML config {}", path.display()),
+            )
+        } else {
+            "the selected profile".to_string()
+        };
+        return Err(Error::new(crate::error_hints::InvalidTableProfileFormat(
+            format!(
+                "Invalid {command} format {value:?} in {source}; expected md, tsv, json. Fix the selected profile or pass --format json."
+            ),
+        )));
+    }
+    Ok(())
+}
 
 fn reject_implicit_lang_options_with_subcommand(cli: &cli::Cli) -> Result<()> {
     if cli.command.is_some()
@@ -82,7 +115,9 @@ pub(crate) fn dispatch(
         cli::Commands::Lang(args) => {
             lang::handle(args, global, resolved, context.toml_path.as_deref())
         }
-        cli::Commands::Module(args) => module::handle(args, global, resolved),
+        cli::Commands::Module(args) => {
+            module::handle(args, global, resolved, context.toml_path.as_deref())
+        }
         cli::Commands::Export(args) => export::handle(args, global, resolved),
         #[cfg(feature = "analysis")]
         cli::Commands::Analyze(args) => analyze::handle(args, global),
