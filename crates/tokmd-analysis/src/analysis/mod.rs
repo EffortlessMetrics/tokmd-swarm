@@ -71,7 +71,19 @@ fn preset_plan(preset: AnalysisPreset) -> PresetPlan {
 
 /// Analyze an existing inventory. Its metadata may describe a previous scan.
 pub fn analyze(ctx: AnalysisContext, req: AnalysisRequest) -> Result<AnalysisReceipt> {
-    analyze_with_scan(ctx, req, None)
+    analyze_input(ctx, req, Input::Discover)
+}
+
+/// A legacy CLI file records labels but no worktree identity. A current
+/// directory or a directory containing a copy cannot prove its origin.
+pub fn analyze_unbound(ctx: AnalysisContext, req: AnalysisRequest) -> Result<AnalysisReceipt> {
+    analyze_input(ctx, req, Input::Unbound)
+}
+
+enum Input<'a> {
+    Discover,
+    Unbound,
+    Scanned(inventory::Live<'a>),
 }
 
 /// Analyze the receipt of a live scan with its original caller roots.
@@ -84,13 +96,13 @@ pub fn analyze_scanned(
     let cwd = std::env::current_dir()?;
     let default = [PathBuf::from(".")];
     let inputs = if inputs.is_empty() { &default } else { inputs };
-    analyze_with_scan(ctx, req, Some((&cwd, inputs, sources)))
+    analyze_input(ctx, req, Input::Scanned((&cwd, inputs, sources)))
 }
 
-fn analyze_with_scan(
+fn analyze_input(
     ctx: AnalysisContext,
     req: AnalysisRequest,
-    scan: Option<inventory::Live<'_>>,
+    input: Input<'_>,
 ) -> Result<AnalysisReceipt> {
     let mut warnings = Vec::new();
     let mut derived = setup::build_derived(&ctx.export, &req);
@@ -99,7 +111,15 @@ fn analyze_with_scan(
 
     let plan = preset_plan(req.preset);
     let include_git = req.git.unwrap_or(plan.git);
-    let inventory = Inventory::new(&ctx.root, &ctx.export, scan);
+    let scanned = match input {
+        Input::Scanned(live) => Some(live),
+        _ => None,
+    };
+    let inventory = Inventory::new(&ctx.root, &ctx.export, scanned);
+    #[cfg(feature = "git")]
+    if matches!(input, Input::Unbound) {
+        inventory.disable_unbound_history();
+    }
     let has_host_root = files::has_host_root(inventory.root);
     let files = files::collect_required_files(
         &ctx.root,

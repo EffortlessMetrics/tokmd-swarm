@@ -154,11 +154,10 @@ The report keeps the names you scanned and matches them to history in the enclos
 worktree. For example, running `tokmd analyze --preset risk --git .` inside `src/`
 uses the history of `src/lib.rs` for a row named `lib.rs`.
 
-For later Git analysis of a saved export or run, scan from the worktree root
-with relative paths and keep the receipt in that checkout. Saved rows carry no
-original working directory. Git treats their names as worktree-relative even
-when the receipt is in a subdirectory. File-based enrichers still use the
-receipt directory for local reads.
+A saved export has no proof of its origin worktree. The CLI omits Git
+history and effort comparisons with a warning when that identity is
+unavailable. Run the analysis on the original source paths for Git evidence.
+File-based enrichers use the receipt directory for local reads.
 
 ## 6. Auditing Vendor Dependencies
 

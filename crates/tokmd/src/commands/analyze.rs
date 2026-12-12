@@ -211,13 +211,18 @@ fn validate_effort_refs(
         return Ok(());
     };
 
+    // Only a live scan knows which checkout to validate. For saved
+    // inventories the analysis layer must establish a worktree binding
+    // before it can resolve revisions or issue a partial receipt.
+    if bundle.export_path.is_some() {
+        return Ok(());
+    }
     let root = &bundle.root;
     if root.as_os_str().is_empty() {
         bail!("effort delta skipped: host root unavailable for base/head references");
     }
-    // A live scan may name a file or directory in another checkout. Saved
-    // receipts retain their own root and can be moved independently.
-    let repo_root = if bundle.export_path.is_none() && !inputs.is_empty() {
+    // A live scan may name a file or directory in another checkout.
+    let repo_root = if !inputs.is_empty() {
         tokmd_git::__scan::Worktree::from_roots(root, inputs)
             .map(|worktree| worktree.repo().to_owned())
     } else {

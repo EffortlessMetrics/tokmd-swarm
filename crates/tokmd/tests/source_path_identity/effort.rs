@@ -1,8 +1,13 @@
 //! Estimates from external scans and saved run directories.
 
-use super::{git, isolated, success};
+use super::{
+    success,
+    worktree::{git, isolated},
+};
 use anyhow::{Context, Result};
 use serde_json::Value;
+#[cfg(all(feature = "walk", feature = "content"))]
+use std::collections::BTreeMap;
 use std::fs;
 use std::path::Path;
 use std::process::Command;
@@ -23,7 +28,7 @@ fn estimate(cwd: &Path, inputs: &[&Path], extra: &[&str]) -> Result<Value> {
 }
 
 #[test]
-fn effort_refs_resolve_the_same_run_with_a_bare_manifest_name() -> Result<()> {
+fn unbound_run_cannot_borrow_effort_refs_from_a_manifest_directory() -> Result<()> {
     let temp = tempfile::tempdir()?;
     let root = temp.path();
     git(root, &["init", "--quiet"])?;
@@ -52,14 +57,24 @@ fn effort_refs_resolve_the_same_run_with_a_bare_manifest_name() -> Result<()> {
                 "HEAD",
             ],
         )?;
-        assert_eq!(
-            receipt
-                .pointer("/effort/delta/langs_changed")
-                .and_then(Value::as_u64),
-            Some(1),
+        assert!(
+            receipt.pointer("/effort/delta").is_none_or(Value::is_null),
             "{entry}"
         );
-        assert!(receipt.get("git").is_some_and(Value::is_object), "{entry}");
+        assert!(receipt.get("git").is_none_or(Value::is_null), "{entry}");
+        let warnings = receipt
+            .get("warnings")
+            .and_then(Value::as_array)
+            .context("warnings")?;
+        for kind in ["git scan failed", "effort estimate failed"] {
+            assert!(
+                warnings
+                    .iter()
+                    .filter_map(Value::as_str)
+                    .any(|w| w.contains(kind) && w.contains("origin worktree")),
+                "{entry}: {warnings:?}"
+            );
+        }
     }
     Ok(())
 }
@@ -115,6 +130,118 @@ fn effort_delta_joins_worktree_edits_to_the_selected_namesake() -> Result<()> {
                     "{path} {base}..{head} {metric}"
                 );
             }
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn moved_exports_cannot_validate_effort_refs_in_a_different_checkout() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let source = dir.path().join("source");
+    fs::create_dir(&source)?;
+    fs::write(source.join("file.rs"), "fn original() {}\n")?;
+    let contents = success(
+        tokmd(&source)
+            .args(["export", "file.rs", "--format", "jsonl"])
+            .output()?,
+    )?;
+    for repo in [false, true] {
+        let destination = dir
+            .path()
+            .join(if repo { "empty-repo" } else { "standalone" });
+        fs::create_dir(&destination)?;
+        if repo {
+            git(&destination, &["init", "--quiet"])?;
+        }
+        let path = destination.join("copied.jsonl");
+        fs::write(&path, &contents)?;
+        for flag in ["--no-git", "--git"] {
+            let receipt = estimate(
+                &source,
+                &[&path],
+                &[
+                    flag,
+                    "--effort-base-ref",
+                    "HEAD~1",
+                    "--effort-head-ref",
+                    "HEAD",
+                ],
+            )?;
+            assert!(receipt.get("derived").is_some_and(Value::is_object));
+            assert!(receipt.get("git").is_none_or(Value::is_null));
+            assert!(receipt.pointer("/effort/delta").is_none_or(Value::is_null));
+            let warnings = receipt
+                .get("warnings")
+                .and_then(Value::as_array)
+                .context("warnings")?;
+            assert!(
+                warnings
+                    .iter()
+                    .filter_map(Value::as_str)
+                    .any(|w| w.contains("effort estimate failed") && w.contains("origin worktree")),
+                "{flag}: {warnings:?}"
+            );
+        }
+    }
+    Ok(())
+}
+
+#[cfg(all(feature = "walk", feature = "content"))]
+#[test]
+fn relative_export_parent_does_not_strip_a_row_prefix() -> Result<()> {
+    let tmp = tempfile::tempdir()?;
+    let root = tmp.path();
+    let out = root.join("out");
+    fs::create_dir_all(out.join("out"))?;
+    fs::write(root.join("lib.rs"), "fn source() {}\n")?;
+    fs::write(out.join("lib.rs"), "fn first() {}\n")?;
+    fs::write(out.join("out/lib.rs"), "fn second() {}\nfn third() {}\n")?;
+    for format in ["json", "jsonl"] {
+        let name = format!("out/data.{format}");
+        let export = isolated(env!("CARGO_BIN_EXE_tokmd"), root)
+            .args([
+                "--config",
+                "none",
+                "export",
+                "--format",
+                format,
+                "lib.rs",
+                "out/lib.rs",
+            ])
+            .output()?;
+        let absolute = root.join(&name);
+        fs::write(&absolute, success(export)?)?;
+        for input in [Path::new(&name), absolute.as_path()] {
+            let output = isolated(env!("CARGO_BIN_EXE_tokmd"), root)
+                .args([
+                    "--config", "none", "analyze", "--no-git", "--preset", "health", "--format",
+                    "json",
+                ])
+                .arg(input)
+                .output()?;
+            let receipt: Value = serde_json::from_str(&success(output)?)?;
+            let files = receipt
+                .pointer("/complexity/files")
+                .and_then(Value::as_array)
+                .context("complexity files")?;
+            let mut counts = BTreeMap::new();
+            for row in files {
+                let path = row
+                    .get("path")
+                    .and_then(Value::as_str)
+                    .context("file path")?;
+                let count = row
+                    .get("function_count")
+                    .and_then(Value::as_u64)
+                    .context("function count")?;
+                assert_eq!(counts.insert(path, count), None);
+            }
+            assert_eq!(
+                counts,
+                BTreeMap::from([("lib.rs", 1), ("out/lib.rs", 2)]),
+                "{input:?}"
+            );
         }
     }
     Ok(())

@@ -1,43 +1,12 @@
 //! Real worktrees with distinct histories for colliding source labels.
 
+use super::worktree::{git, isolated};
 use super::{array, field, success};
 use anyhow::{Context, Result};
 use serde_json::Value;
 use std::fs;
 use std::path::Path;
-use std::process::{Command, Output};
-
-fn isolated(executable: &str, root: &Path) -> Command {
-    let mut command = Command::new(executable);
-    // A developer's worktree or index must never receive fixture writes.
-    for (key, _) in std::env::vars_os() {
-        let name = key.to_string_lossy();
-        if name.starts_with("GIT_") || name.starts_with("TOKMD_") {
-            command.env_remove(key);
-        }
-    }
-    command
-        .current_dir(root)
-        .env("XDG_CONFIG_HOME", root.join(".git/xdg"))
-        .env("GIT_CONFIG_NOSYSTEM", "1")
-        .env("GIT_CONFIG_GLOBAL", "/dev/null");
-    command
-}
-
-fn git(root: &Path, args: &[&str]) -> Result<()> {
-    success(
-        isolated("git", root)
-            .args([
-                "-c",
-                "user.name=Fixture",
-                "-c",
-                "user.email=fixture@example.invalid",
-            ])
-            .args(args)
-            .output()?,
-    )?;
-    Ok(())
-}
+use std::process::Output;
 
 fn rank(root: &Path, extra: &[&str]) -> std::io::Result<Output> {
     isolated(env!("CARGO_BIN_EXE_tokmd"), root)
@@ -287,9 +256,6 @@ fn handoff_can_rank_an_explicit_file_from_its_parent_worktree() -> Result<()> {
     Ok(())
 }
 
-#[cfg(feature = "analysis")]
-#[path = "effort.rs"]
-mod effort;
 #[cfg(feature = "analysis")]
 #[path = "history.rs"]
 mod history;

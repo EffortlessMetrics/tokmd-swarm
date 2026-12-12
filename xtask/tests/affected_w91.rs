@@ -1237,6 +1237,7 @@ fn worktree_selection_changes_run_real_source_identity_tests() -> Result<()> {
         "crates/tokmd/src/commands/run.rs",
         "crates/tokmd/src/export_bundle.rs",
         "crates/tokmd/tests/source_path_identity/history.rs",
+        "crates/tokmd/tests/source_path_identity/worktree.rs",
         "crates/tokmd/tests/source_path_identity/effort.rs",
     ];
     let test = "cargo test --locked -p tokmd --features git --test source_path_identity --verbose";

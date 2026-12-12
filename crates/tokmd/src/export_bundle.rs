@@ -59,7 +59,7 @@ impl ExportBundle {
             Some(sources) => {
                 tokmd_analysis::__scan::analyze_scanned(ctx, request, inputs, &sources)
             }
-            None => tokmd_analysis::analyze(ctx, request),
+            None => tokmd_analysis::__scan::analyze_unbound(ctx, request),
         }
     }
 }
@@ -234,12 +234,13 @@ fn load_export_from_file(entry: &Path, mut run_dir: Option<PathBuf>) -> Result<E
         entry_point: None,
         // Use the entry's directory even for a direct JSON or JSONL export.
         // A bare name has an empty parent, reserved for in-memory analysis.
-        root: run_dir
-            .as_deref()
-            .or_else(|| entry.parent())
-            .filter(|path| !path.as_os_str().is_empty())
-            .unwrap_or_else(|| Path::new("."))
-            .to_path_buf(),
+        root: std::path::absolute(
+            run_dir
+                .as_deref()
+                .or_else(|| entry.parent())
+                .filter(|path| !path.as_os_str().is_empty())
+                .unwrap_or_else(|| Path::new(".")),
+        )?,
     })
 }
 

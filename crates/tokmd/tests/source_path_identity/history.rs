@@ -76,27 +76,38 @@ fn live_labels_and_saved_rows_use_their_own_coordinates() -> Result<()> {
 
     check_core_and_run(&sub, temp.path(), display)?;
 
-    // Moving a saved selection does not change its repository-relative names.
+    // A standalone export has no worktree binding. A namesake at its
+    // destination or the caller's current directory is not origin evidence.
     let export = isolated(env!("CARGO_BIN_EXE_tokmd"), &repo)
         .args(["--config", "none", "export", "--format", "json", "雪.rs"])
         .output()?;
     fs::write(sub.join("selected.json"), success(export)?)?;
-    expect_history(&sub, &[Path::new("selected.json")], &[("雪.rs", 2)])?;
+    expect_unavailable(
+        &analyze(&sub, &[Path::new("selected.json")])?,
+        "origin worktree",
+    );
     let file = sub.join("selected.json");
-    expect_history(temp.path(), &[&file], &[("雪.rs", 2)])?;
+    expect_unavailable(&analyze(temp.path(), &[&file])?, "origin worktree");
     let other = temp.path().join("other");
     fs::create_dir(&other)?;
     git(&other, &["init", "--quiet"])?;
     fs::write(other.join(name), "fn unrelated() {}\n")?;
     commit(&other, "wrong checkout")?;
-    expect_history(&other, &[&file], &[("雪.rs", 2)])?;
+    expect_unavailable(&analyze(&other, &[&file])?, "origin worktree");
 
     let export = isolated(env!("CARGO_BIN_EXE_tokmd"), &repo)
         .args(["--config", "none", "export", "--format", "jsonl", "雪.rs"])
         .output()?;
     let lines = sub.join("selected.jsonl");
     fs::write(&lines, success(export)?)?;
-    expect_history(&other, &[&lines], &[("雪.rs", 2)])?;
+    for saved in [&file, &lines] {
+        let copy = other.join(saved.file_name().context("export file")?);
+        fs::copy(saved, &copy)?;
+        let receipt = analyze(&repo, &[&copy])?;
+        expect_unavailable(&receipt, "origin worktree");
+        assert!(receipt.get("derived").is_some_and(Value::is_object));
+    }
+    expect_unavailable(&analyze(&other, &[&lines])?, "origin worktree");
     Ok(())
 }
 

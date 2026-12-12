@@ -48,9 +48,7 @@ pub(crate) fn build_delta(
 
     #[cfg(feature = "git")]
     {
-        let repo = inventory
-            .repository()
-            .context("failed to resolve Git inventory")?;
+        let repo = inventory.repository()?;
         let repo_root = &repo.root;
         if !tokmd_git::rev_exists(repo_root, &base) {
             anyhow::bail!("effort delta skipped: could not resolve ref '{}'", base);
@@ -221,12 +219,12 @@ mod tests {
             children: tokmd_types::ChildIncludeMode::Separate,
         };
         let dir = tempfile::tempdir()?;
-        let inventory = Inventory::new(dir.path(), &export, None);
         super::super::fixture_git(dir.path(), &["init", "--quiet"])?;
         std::fs::write(dir.path().join("main.rs"), "fn main() {}\n")?;
         super::super::fixture_git(dir.path(), &["add", "main.rs"])?;
         super::super::fixture_git(dir.path(), &["commit", "-qm", "initial"])?;
 
+        let inventory = Inventory::new(dir.path(), &export, None);
         let err = build_delta(&inventory, None, "nope-xyz-123", "HEAD")
             .err()
             .ok_or_else(|| anyhow::anyhow!("expected delta failure"))?;
@@ -236,6 +234,40 @@ mod tests {
                 .contains("could not resolve ref 'nope-xyz-123'"),
             "unexpected error: {err}"
         );
+        Ok(())
+    }
+
+    #[cfg(feature = "git")]
+    #[test]
+    fn effort_counts_each_added_line_across_separate_hunks() -> Result<()> {
+        let dir = tempfile::tempdir()?;
+        let root = dir.path();
+        super::super::fixture_git(root, &["init", "--quiet"])?;
+        let middle = "unchanged\n".repeat(16);
+        for (name, contents) in [
+            ("base", middle.clone()),
+            (
+                "edits",
+                format!("first\nsecond\n{middle}third\nfourth\nfifth\n"),
+            ),
+        ] {
+            std::fs::write(root.join("sample.rs"), contents)?;
+            super::super::fixture_git(root, &["add", "-f", "sample.rs"])?;
+            super::super::fixture_git(root, &["commit", "-qm", name])?;
+        }
+        let export = ExportData {
+            rows: Vec::new(),
+            module_roots: Vec::new(),
+            module_depth: 1,
+            children: tokmd_types::ChildIncludeMode::Separate,
+        };
+        let inventory = Inventory::new(root, &export, None);
+        let actual = build_delta(&inventory, None, "HEAD~1", "HEAD")?;
+        assert_eq!(actual.files_changed, 1);
+        let effort =
+            |lines| cocomo81_baseline(changed_kloc(1, lines, actual.blast_radius)).effort_pm_p50;
+        assert_eq!(actual.effort_pm_est, effort(5));
+        assert_ne!(actual.effort_pm_est, effort(2));
         Ok(())
     }
 }

@@ -40,6 +40,15 @@ impl<'a> Inventory<'a> {
     }
 
     #[cfg(feature = "git")]
+    pub(super) fn disable_unbound_history(&self) {
+        self.repository.get_or_init(|| {
+            Err(anyhow::anyhow!(
+                "saved export does not identify its origin worktree; rerun analysis on the original source paths"
+            ))
+        });
+    }
+
+    #[cfg(feature = "git")]
     pub(crate) fn repository(&self) -> anyhow::Result<&Repository<'a>> {
         self.repository
             .get_or_init(|| Repository::resolve(self.root, self.scanned.as_ref(), self.export))
