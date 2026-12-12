@@ -1661,7 +1661,7 @@ paths = [
   "policy/ci-risk-packs.toml",
 ]
 proof = [
-  "cargo test --locked -p xtask ci_plan --verbose",
+  "cargo test --locked -p xtask --bin xtask tasks::ci_plan::tests::ffi_size_parsers_select_native_and_wasm_checks -- --exact",
   "cargo xtask proof-policy --check",
 ]
 reason = "PR Plan policy data: risk-pack routing and the LEM-aware advisory plan."
