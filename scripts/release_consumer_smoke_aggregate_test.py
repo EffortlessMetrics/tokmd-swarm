@@ -1,5 +1,8 @@
 import json
 import os
+import re
+import shutil
+import textwrap
 import subprocess
 import tempfile
 import unittest
@@ -222,15 +225,6 @@ class AggregateEntrypointTests(unittest.TestCase):
 
 # Execute the real workflow run blocks with isolated fake child executables.
 # These prove orchestration, not Cargo publishing or live registry authenticity.
-import json
-import os
-import re
-import shutil
-import subprocess
-import tempfile
-import textwrap
-
-
 @unittest.skipUnless(os.name == "posix" and shutil.which("bash") and shutil.which("jq"),
                      "release publisher shell contract requires Bash and jq")
 class PublicationWorkflowTests(unittest.TestCase):
@@ -264,12 +258,34 @@ class PublicationWorkflowTests(unittest.TestCase):
                 print(os.environ.get("MOCK_SOURCE", os.environ["GITHUB_SHA"]))
             elif tool == "gh":
                 if args[0] == "api":
-                    print(os.environ.get("MOCK_ARTIFACTS", '[{"artifacts":[]}]'))
+                    if any("/jobs?" in arg for arg in args):
+                        print(os.environ.get("MOCK_JOBS", '[{"jobs":[{"name":"Build Release"}]}]'))
+                    else:
+                        print(os.environ.get("MOCK_ARTIFACTS", '[{"artifacts":[]}]'))
                     sys.exit(int(os.environ.get("MOCK_API_EXIT", "0")))
                 else:
                     dest = Path(args[args.index("--dir") + 1])
                     dest.mkdir(parents=True)
-                    (dest / "publish-receipt.json").write_text('{"restored":true}')
+                    name = args[args.index("--name") + 1]
+                    identity = {
+                        "source_commit": os.environ["GITHUB_SHA"], "tag": os.environ["GITHUB_REF_NAME"],
+                        "run_id": os.environ.get("MOCK_RUN_ID", os.environ["GITHUB_RUN_ID"]),
+                        "run_attempt": name.rsplit("-", 1)[1], "repository": os.environ["GITHUB_REPOSITORY"],
+                        "version": os.environ["GITHUB_REF_NAME"][1:],
+                    }
+                    (dest / "workflow-identity.json").write_text(json.dumps(identity))
+                    receipt = dest / "publish-receipt.json"
+                    mode = os.environ.get("MOCK_RESTORE", "valid")
+                    if mode == "empty":
+                        receipt.touch()
+                    elif mode == "link":
+                        receipt.symlink_to("workflow-identity.json")
+                    elif mode == "directory":
+                        receipt.mkdir()
+                    elif mode == "valid":
+                        receipt.write_text('{"restored":true,"generation":5}')
+            elif args == ["build", "--locked", "-p", "xtask"]:
+                sys.exit(0)
             elif "metadata" in args:
                 print(json.dumps({"packages":[{"name":"tokmd", "version":os.environ.get("MOCK_VERSION", "1.15.1")}]}))
             elif "--registry-inventory" in args:
@@ -280,11 +296,30 @@ class PublicationWorkflowTests(unittest.TestCase):
                 sequence = os.environ.get("MOCK_INVENTORY_SEQUENCE", "").split(",")
                 code = (int(sequence[min(attempt - 1, len(sequence) - 1)]) if sequence[0]
                         else int(os.environ.get("MOCK_INVENTORY_EXIT", "0")))
-                path.write_text(json.dumps({"fixture":"registry", "attempt":attempt, "code":code}))
+                if os.environ.get("MOCK_NO_INVENTORY") != str(attempt):
+                    inventory = {
+                        "schema_version": "tokmd.publish_registry.v1", "attempt":attempt,
+                        "workspace_version":"1.15.1", "code":code,
+                        "status": "failed" if code else os.environ.get("MOCK_STATUS", "passed"),
+                        "crates":[{"name":"tokmd", "state":"present", "version":"1.15.1",
+                                   "dependencies_resolvable": True}],
+                    }
+                    path.write_text(json.dumps(inventory))
                 sys.exit(code)
             elif "--receipt" in args:
                 path = Path(args[args.index("--receipt") + 1])
-                path.write_text('{"fixture":"partial-or-complete"}')
+                if "MOCK_NO_RECEIPT" not in os.environ:
+                    generation = json.loads(path.read_text())["generation"] if path.exists() else 0
+                    receipt = {
+                        "schema":"tokmd.publish_receipt.v3", "schema_version":3,
+                        "state":os.environ.get("MOCK_STATE", "complete"), "workspace_version":"1.15.1",
+                        "generation":generation+1, "publish_order":["tokmd"],
+                        "identity":{"source_commit":os.environ["GITHUB_SHA"],
+                                    "registry_id":"crates.io:https://crates.io"},
+                        "crates":[{"name":"tokmd", "registry_visible":True, "version":"1.15.1",
+                                   "dependency_closure":True, "state":"published"}],
+                    }
+                    path.write_text(json.dumps(receipt))
                 sys.exit(int(os.environ.get("MOCK_PUBLISH_EXIT", "0")))
             else:
                 sys.exit("unexpected mock command")
@@ -293,6 +328,10 @@ class PublicationWorkflowTests(unittest.TestCase):
             executable = tools / name
             executable.write_text(mock, encoding="utf-8")
             executable.chmod(0o755)
+        binary = self.root / "target/debug/xtask"
+        binary.parent.mkdir()
+        binary.write_text(mock, encoding="utf-8")
+        binary.chmod(0o755)
         self.env = {
             "PATH": str(tools) + os.pathsep + str(Path(sys.executable).parent) + os.pathsep + os.defpath,
             "GITHUB_SHA": "a" * 40,
@@ -311,7 +350,10 @@ class PublicationWorkflowTests(unittest.TestCase):
         block = self.block(name)
         self.assertIn("        run: |\n", block)
         script = textwrap.dedent(block.split("        run: |\n", 1)[1])
-        return subprocess.run(["bash", "-c", script], cwd=self.root, env=self.env,
+        env = self.env.copy()
+        if name == "Publish crates with identity-bound receipts":
+            env["CARGO_REGISTRY_TOKEN"] = "offline-fixture"
+        return subprocess.run(["bash", "-c", script], cwd=self.root, env=env,
                               text=True, capture_output=True, timeout=10)
 
     def calls(self):
@@ -327,10 +369,23 @@ class PublicationWorkflowTests(unittest.TestCase):
         self.assertIn("cancel-in-progress: false", self.job)
         self.assertIn("contents: read", self.job)
         self.assertIn("actions: read", self.job)
-        self.assertEqual(self.job.count("CARGO_REGISTRY_TOKEN:"), 1)
+        self.assertEqual(len(re.findall(r"(?m)^ +CARGO_REGISTRY_TOKEN:", self.job)), 1)
         self.assertIn("CARGO_REGISTRY_TOKEN:", self.block("Publish crates with identity-bound receipts"))
         caps = [int(value) for value in re.findall(r"timeout-minutes: (\d+)", self.job)]
         self.assertLess(sum(caps[1:]), caps[0], "step ceilings leave no job finalization margin")
+
+    def test_recovery_has_no_alternate_publication_path(self):
+        root = Path(__file__).resolve().parents[1]
+        workflow = (root / ".github/workflows/recover-stable-crates.yml").read_text()
+        self.assertFalse((root / "scripts/publish-release-crates.sh").exists())
+        self.assertNotIn("CARGO_REGISTRY_TOKEN", workflow)
+        self.assertNotIn("--yes", workflow)
+        self.assertNotIn("--no-verify", workflow)
+        self.assertNotIn("git archive", workflow)
+        self.assertIn("contents: read", workflow)
+        self.assertIn("ref: refs/tags/", workflow)
+        self.assertIn("git rev-parse --verify 'HEAD^{commit}'", workflow)
+        self.assertIn("xtask publish --registry-inventory", workflow)
 
     def test_release_download_excludes_publisher_receipts_on_rerun(self):
         workflow = Path(__file__).resolve().parents[1] / ".github/workflows/release.yml"
@@ -352,6 +407,8 @@ class PublicationWorkflowTests(unittest.TestCase):
         self.assertEqual(observation["source_commit"], self.env["GITHUB_SHA"])
         self.assertEqual(observation["version"], "1.15.1")
         self.assertIn(["cargo", ["metadata", "--locked", "--no-deps", "--format-version", "1"]], self.calls())
+        self.assertIn(["cargo", ["build", "--locked", "-p", "xtask"]], self.calls())
+        self.assertEqual(observation["source_tree"], self.env["GITHUB_SHA"])
 
     def test_identity_rejects_rc_malformed_version_and_source_mismatch(self):
         for overrides in ({"GITHUB_REF_NAME":"v1.15.1-rc.1"},
@@ -371,11 +428,11 @@ class PublicationWorkflowTests(unittest.TestCase):
     def test_fresh_publish_delegates_exact_locked_receipt_and_bootstrap_args(self):
         result = self.run_step("Publish crates with identity-bound receipts")
         self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertEqual(self.calls(), [["cargo", ["--locked", "xtask", "publish", "--receipt",
+        self.assertEqual(self.calls(), [["xtask", ["publish", "--receipt",
             "target/publishing/publish-receipt.json", "--bootstrap", "tokmd-types,tokmd-envelope", "--yes"]]])
 
     def test_restored_receipt_selects_resume(self):
-        (self.root / "target/publishing/publish-receipt.json").write_text('{"fixture":true}')
+        (self.root / "target/publishing/publish-receipt.json").write_text('{"generation":1}')
         result = self.run_step("Publish crates with identity-bound receipts")
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(self.calls()[0][1][-1], "--resume")
@@ -406,7 +463,7 @@ class PublicationWorkflowTests(unittest.TestCase):
         result = self.run_step("Observe complete registry inventory")
         self.assertEqual(result.returncode, 0, result.stderr)
         inventory = json.loads((self.root / "target/publishing/registry-inventory.json").read_text())
-        self.assertEqual(inventory, {"fixture":"registry", "attempt":2, "code":0})
+        self.assertEqual((inventory["status"], inventory["attempt"], inventory["code"]), ("passed", 2, 0))
         cargos = [args for tool, args in self.calls() if tool == "cargo"]
         self.assertEqual(len(cargos), 2)
         self.assertTrue(all("--registry-inventory" in args and "--yes" not in args for args in cargos))
@@ -449,7 +506,7 @@ class PublicationWorkflowTests(unittest.TestCase):
         self.env["GITHUB_RUN_ATTEMPT"] = "2"
         result = self.run_step("Restore prior attempt publication receipt")
         self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertEqual([args[0] for tool, args in self.calls() if tool == "gh"], ["api"])
+        self.assertEqual([args[0] for tool, args in self.calls() if tool == "gh"], ["api", "api"])
         self.assertFalse((self.root / "target/publishing/publish-receipt.json").exists())
 
     def test_retry_restores_only_latest_prior_attempt_of_same_sha(self):
@@ -466,7 +523,64 @@ class PublicationWorkflowTests(unittest.TestCase):
         self.assertEqual(len(downloads), 1)
         self.assertEqual(downloads[0][downloads[0].index("--name") + 1], prefix + "2")
         self.assertEqual(json.loads((self.root / "target/publishing/publish-receipt.json").read_text()),
-                         {"restored":True})
+                         {"restored":True, "generation":5})
+
+    def test_incomplete_attempt_cannot_mask_expired_receipt(self):
+        self.env["GITHUB_RUN_ATTEMPT"] = "3"
+        prefix = "release-publish-" + self.env["GITHUB_SHA"] + "-"
+        self.env["MOCK_ARTIFACTS"] = json.dumps([{"artifacts":[
+            {"name": prefix + "1", "expired":True},
+            {"name": prefix + "2", "expired":False}]}])
+        for mode in ["absent", "empty", "directory", "link"]:
+            with self.subTest(mode=mode):
+                self.env["MOCK_RESTORE"] = mode
+                result = self.run_step("Restore prior attempt publication receipt")
+                self.assertNotEqual(result.returncode, 0)
+                self.assertFalse((self.root / "target/publishing/publish-receipt.json").exists())
+                shutil.rmtree(self.root / "target/publishing/previous")
+
+    def test_retry_rejects_identity_from_another_workflow_run(self):
+        self.env.update(GITHUB_RUN_ATTEMPT="2", MOCK_RUN_ID="456")
+        name = "release-publish-" + self.env["GITHUB_SHA"] + "-1"
+        self.env["MOCK_ARTIFACTS"] = json.dumps([{"artifacts":[{"name":name, "expired":False}]}])
+        result = self.run_step("Restore prior attempt publication receipt")
+        self.assertNotEqual(result.returncode, 0)
+
+    def test_retry_rejects_missing_upload_after_publisher_started(self):
+        self.env["GITHUB_RUN_ATTEMPT"] = "2"
+        self.env["MOCK_JOBS"] = json.dumps([{"jobs":[{"name":"Publish to crates.io",
+            "conclusion":"failure", "steps":[{"name":"Publish crates with identity-bound receipts",
+            "conclusion":"failure"}]}]}])
+        result = self.run_step("Restore prior attempt publication receipt")
+        self.assertNotEqual(result.returncode, 0)
+
+    def test_success_without_a_complete_new_receipt_fails(self):
+        self.env["MOCK_NO_RECEIPT"] = "1"
+        result = self.run_step("Publish crates with identity-bound receipts")
+        self.assertNotEqual(result.returncode, 0)
+        del self.env["MOCK_NO_RECEIPT"]
+        result = self.run_step("Publish crates with identity-bound receipts")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.env["MOCK_NO_RECEIPT"] = "1"
+        result = self.run_step("Publish crates with identity-bound receipts")
+        self.assertNotEqual(result.returncode, 0, "stale complete generation")
+        del self.env["MOCK_NO_RECEIPT"]
+        self.env["MOCK_STATE"] = "incomplete"
+        result = self.run_step("Publish crates with identity-bound receipts")
+        self.assertNotEqual(result.returncode, 0)
+
+    def test_success_without_current_inventory_fails(self):
+        self.env.update(MOCK_INVENTORY_SEQUENCE="9,0", MOCK_NO_INVENTORY="2")
+        result = self.run_step("Observe complete registry inventory")
+        self.assertNotEqual(result.returncode, 0)
+        inventory = json.loads((self.root / "target/publishing/registry-inventory.json").read_text())
+        self.assertEqual(inventory["status"], "failed")
+        self.assertEqual(inventory["attempt"], 1)
+
+    def test_inventory_receipt_cannot_disagree_with_exit(self):
+        self.env["MOCK_STATUS"] = "failed"
+        result = self.run_step("Observe complete registry inventory")
+        self.assertNotEqual(result.returncode, 0)
 
     def test_expired_prior_receipt_and_failed_artifact_query_fail_closed(self):
         self.env["GITHUB_RUN_ATTEMPT"] = "2"

@@ -1817,8 +1817,8 @@ pub struct PublishArgs {
     #[arg(long, value_delimiter = ',')]
     pub exclude: Option<Vec<String>>,
 
-    /// Publish selected development-cycle bootstrap crates with Cargo verification disabled;
-    /// requires --receipt so the no-verify decision is auditable.
+    /// Disable Cargo verification only for selected development-cycle crates
+    /// tokmd-types and tokmd-envelope. Requires --receipt to audit the decision.
     #[arg(
         long,
         value_delimiter = ',',
