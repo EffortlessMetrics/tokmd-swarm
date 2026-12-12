@@ -663,22 +663,28 @@ fn missing_log_parent_preserves_previous_output() -> Result<()> {
     fs::write(root.join("sample.rs"), source(false))?;
     let saved = root.join("saved.txt");
     fs::write(&saved, "previous bundle\n")?;
-    let result = bundle_with_log(root, "--output", "saved.txt", "timeout/run.jsonl")
-        .arg("--force")
-        .assert()
-        .code(1)
-        .stdout("");
-    assert_eq!(fs::read_to_string(saved)?, "previous bundle\n");
-    assert!(!root.join("timeout").exists());
-    result
-        .stderr(predicate::str::contains("timeout/run.jsonl"))
-        .stderr(predicate::str::contains("Hints:").not());
+    for log in ["timeout/run.jsonl", "timeout/", "timeout/."] {
+        let result = bundle_with_log(root, "--output", "saved.txt", log)
+            .arg("--force")
+            .assert()
+            .code(1)
+            .stdout("");
+        assert_eq!(fs::read_to_string(&saved)?, "previous bundle\n", "{log}");
+        assert!(!root.join("timeout").exists());
+        result
+            .stderr(predicate::str::contains(log))
+            .stderr(predicate::str::contains("Hints:").not());
+    }
     Ok(())
 }
 
 #[test]
 fn missing_log_parent_prevents_partial_bundle_publication() -> Result<()> {
-    for log in ["new/packet/nested/run.jsonl", "new/packet-extra/run.jsonl"] {
+    for log in [
+        "new/packet/nested/run.jsonl",
+        "new/packet-extra/run.jsonl",
+        "NEW/run.jsonl",
+    ] {
         let dir = tempdir()?;
         let root = dir.path();
         fs::write(root.join("sample.rs"), source(false))?;
