@@ -10,6 +10,8 @@ use assert_cmd::Command;
 use serde_json::Value;
 use tempfile::TempDir;
 
+const SENTINEL: &str = "TOKMD_726_SYNTHETIC_MARKER_timeout_rate_limit";
+
 struct Fixture {
     root: TempDir,
     payload: PathBuf,
@@ -110,6 +112,7 @@ impl Fixture {
             "missing selected payload: {stderr}"
         );
         assert!(stderr.contains("JSONL line 5"), "{stderr}");
+        assert!(!stderr.contains(SENTINEL), "leaked field value: {stderr}");
         assert!(stderr.contains(cause), "lost native cause: {stderr}");
         assert!(
             stderr
@@ -162,7 +165,7 @@ fn typed_row_error_uses_receipt_recovery_despite_provider_words() -> Result<()> 
     let mut row = fixture.row.clone();
     row.as_object_mut()
         .context("row object")?
-        .insert("kind".into(), Value::from("timeout-rate_limit"));
+        .insert("kind".into(), Value::from(SENTINEL));
     fixture.journey(&serde_json::to_string(&row)?, "unknown variant", false)
 }
 
@@ -172,7 +175,7 @@ fn metadata_error_names_jsonl_source_and_physical_line_then_recovers() -> Result
     let mut meta = fixture.meta.clone();
     *meta
         .pointer_mut("/args/module_depth")
-        .context("metadata depth")? = Value::from("timeout rate_limit");
+        .context("metadata depth")? = Value::from(SENTINEL);
     fixture.journey(&serde_json::to_string(&meta)?, "expected usize", false)
 }
 
