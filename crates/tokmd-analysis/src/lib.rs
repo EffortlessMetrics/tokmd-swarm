@@ -64,7 +64,7 @@ pub use analysis::{AnalysisContext, AnalysisPreset, AnalysisRequest, ImportGranu
 /// Internal support for the matching tokmd CLI.
 #[doc(hidden)]
 pub mod __cli {
-    pub use crate::analysis::analyze_redacted_inventory;
+    pub use crate::analysis::{analyze_redacted_inventory, analyze_scan};
 }
 
 pub use derived::{build_tree, derive_report};

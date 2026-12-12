@@ -81,6 +81,38 @@ pub mod __cli {
 
     pub use crate::ignore_patterns::explain::{matching_exclude_flags, matching_tokeignore};
 
+    /// Keep physical roots with the rows used for live enrichment. Public
+    /// scan() still rebases reports to the caller's original input names.
+    pub struct AnalysisScan {
+        pub languages: Languages,
+        pub root: PathBuf,
+        pub scopes: Vec<PathBuf>,
+    }
+
+    pub fn scan_for_analysis(paths: &[PathBuf], args: &ScanOptions) -> Result<AnalysisScan> {
+        let (mut languages, roots) = super::scan_native(paths, args, &[])?;
+        let scopes = super::canonical_scan_paths(&roots)
+            .into_iter()
+            .map(std::path::Path::to_path_buf)
+            .collect::<Vec<_>>();
+        let root = super::roots::analysis_root(&scopes)?;
+        for language in languages.values_mut() {
+            for report in language
+                .reports
+                .iter_mut()
+                .chain(language.children.values_mut().flatten())
+            {
+                report.name = report.name.strip_prefix(&root)?.to_path_buf();
+            }
+        }
+        super::ensure_source_encoding(&languages)?;
+        Ok(AnalysisScan {
+            languages,
+            root,
+            scopes,
+        })
+    }
+
     /// Scan with exact native output destinations excluded. Relative destinations
     /// are resolved from the process working directory, just as they are for writing.
     /// Configured glob exclusions retain their normal matching rules.
@@ -98,13 +130,24 @@ fn scan_excluding_outputs(
     args: &ScanOptions,
     outputs: &[&std::path::Path],
 ) -> Result<Languages> {
+    let (mut languages, roots) = scan_native(paths, args, outputs)?;
+    rebase_report_paths(&mut languages, &roots);
+    ensure_source_encoding(&languages)?;
+    Ok(languages)
+}
+
+fn scan_native(
+    paths: &[PathBuf],
+    args: &ScanOptions,
+    outputs: &[&std::path::Path],
+) -> Result<(Languages, Vec<path::ValidatedRoot>)> {
     for path in paths {
         validate_source_path(path)?;
     }
     let mut roots = validated_scan_roots(paths)?;
     let mut ignores = exclude::destinations::exact_output_patterns(&mut roots, outputs)?;
     if roots.is_empty() {
-        return Ok(Languages::new());
+        return Ok((Languages::new(), roots));
     }
     let cfg = config_from_scan_options(args);
     ignores.extend(ignored_patterns(args, &roots));
@@ -116,10 +159,7 @@ fn scan_excluding_outputs(
     languages.get_statistics(&scan_paths, &ignore_refs, &cfg);
     ensure_complete_scan(&languages)?;
     coalesce_overlapping_reports(&mut languages, &scan_paths)?;
-    rebase_report_paths(&mut languages, &roots);
-    ensure_source_encoding(&languages)?;
-
-    Ok(languages)
+    Ok((languages, roots))
 }
 
 /// Build the `tokei` config used for a scan from clap-free `ScanOptions`.

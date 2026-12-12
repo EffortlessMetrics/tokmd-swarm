@@ -88,13 +88,7 @@ pub(crate) fn handle(args: BaselineArgs, global: &GlobalArgs) -> Result<()> {
         effort: None,
     };
 
-    let ctx = analysis::AnalysisContext {
-        export: bundle.export,
-        root: bundle.root.clone(),
-        source,
-    };
-
-    let receipt = analysis::analyze(ctx, request)?;
+    let receipt = bundle.analyze(source, request)?;
 
     // Generate baseline from analysis receipt
     progress.set_message("Generating baseline...");

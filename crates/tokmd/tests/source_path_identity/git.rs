@@ -246,3 +246,131 @@ fn handoff_can_rank_an_explicit_file_from_its_parent_worktree() -> Result<()> {
     assert_eq!(only.get("value").and_then(Value::as_u64), Some(2));
     Ok(())
 }
+
+#[cfg(feature = "analysis")]
+#[test]
+fn git_analysis_uses_the_selected_subtree_for_live_and_saved_runs() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let top = dir.path().canonicalize()?;
+    let repo = top.join("repo");
+    let sub = repo.join("sub");
+    let other = top.join("other");
+    fs::create_dir_all(&sub)?;
+    fs::create_dir(&other)?;
+    git(&repo, &["init", "--quiet"])?;
+    for i in 0..3 {
+        fs::write(repo.join("a.rs"), format!("fn old{i}() {{}}\n"))?;
+        git(&repo, &["add", "."])?;
+        git(&repo, &["commit", "--quiet", "-m", "root copy"])?;
+    }
+    let target = sub.join("a.rs");
+    fs::write(&target, "fn one() {}\nfn two() {}\n")?;
+    git(&repo, &["add", "."])?;
+    git(&repo, &["commit", "--quiet", "-m", "nested copy"])?;
+    for (i, (cwd, input)) in [
+        (sub.as_path(), Path::new(".")),
+        (repo.as_path(), Path::new("sub")),
+        (repo.as_path(), sub.as_path()),
+        (other.as_path(), sub.as_path()),
+        (other.as_path(), target.as_path()),
+        (other.as_path(), Path::new("../repo/sub/a.rs")),
+        (top.as_path(), Path::new("repo/sub")),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let direct = success(
+            isolated(env!("CARGO_BIN_EXE_tokmd"), cwd)
+                .args([
+                    "analyze", "--config", "none", "--preset", "git", "--git", "--format", "json",
+                ])
+                .arg(input)
+                .output()?,
+        )?;
+        let out = repo.join(format!("out-{i}"));
+        success(
+            isolated(env!("CARGO_BIN_EXE_tokmd"), cwd)
+                .args([
+                    "run",
+                    "--config",
+                    "none",
+                    "--analysis",
+                    "git",
+                    "--output-dir",
+                ])
+                .arg(&out)
+                .arg(input)
+                .output()?,
+        )?;
+        let saved = fs::read_to_string(out.join("analysis.json"))?;
+        let replay = |path: &Path| -> Result<String> {
+            success(
+                isolated(env!("CARGO_BIN_EXE_tokmd"), &repo)
+                    .args([
+                        "analyze", "--config", "none", "--preset", "git", "--git", "--format",
+                        "json",
+                    ])
+                    .arg(path)
+                    .output()?,
+            )
+        };
+        for json in [
+            direct,
+            saved,
+            replay(&out)?,
+            replay(&out.join("receipt.json"))?,
+            replay(&out.join("export.jsonl"))?,
+        ] {
+            let receipt: Value = serde_json::from_str(&json)?;
+            let report = receipt
+                .get("git")
+                .with_context(|| format!("missing Git for {input:?} from {cwd:?}"))?;
+            let [row] = array(report, "hotspots")?.as_slice() else {
+                anyhow::bail!("expected only the nested row for {input:?} from {cwd:?}");
+            };
+            assert_eq!(
+                row.get("commits").and_then(Value::as_u64),
+                Some(1),
+                "{input:?} from {cwd:?}"
+            );
+            assert_eq!(field(row, "path")?, "sub/a.rs");
+            assert_eq!(row.get("score").and_then(Value::as_u64), Some(2));
+        }
+    }
+    Ok(())
+}
+
+#[cfg(all(feature = "analysis", feature = "walk", feature = "content"))]
+#[test]
+fn mixed_native_aliases_are_joined_once_per_selected_file() -> Result<()> {
+    let temp = tempfile::tempdir()?;
+    let top = temp.path().canonicalize()?;
+    let repo = top.join("repo");
+    let other = top.join("sibling");
+    fs::create_dir_all(repo.join("sub"))?;
+    fs::create_dir_all(repo.join("other"))?;
+    fs::create_dir(&other)?;
+    git(&repo, &["init", "--quiet"])?;
+    fs::write(repo.join("sub/a.rs"), "fn a() {}\nfn b() {}\n")?;
+    fs::write(repo.join("other/c.rs"), "fn c() {}\n")?;
+    git(&repo, &["add", "."])?;
+    git(&repo, &["commit", "--quiet", "-m", "two files"])?;
+    std::os::unix::fs::symlink("sub", repo.join("alias"))?;
+    for (preset, key, expected) in [
+        ("health", "/complexity/total_functions", 3),
+        ("git", "/git/files_seen", 2),
+    ] {
+        let result = success(
+            isolated(env!("CARGO_BIN_EXE_tokmd"), &other)
+                .args([
+                    "analyze", "--config", "none", "--preset", preset, "--format", "json",
+                ])
+                .arg(repo.join("alias/a.rs"))
+                .arg("../repo/sub/../other/c.rs")
+                .output()?,
+        )?;
+        let receipt: Value = serde_json::from_str(&result)?;
+        assert_eq!(receipt.pointer(key).and_then(Value::as_u64), Some(expected));
+    }
+    Ok(())
+}

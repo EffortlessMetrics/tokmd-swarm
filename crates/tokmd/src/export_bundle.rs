@@ -38,6 +38,26 @@ pub(crate) struct ExportBundle {
     /// The user-provided entry point (e.g., receipt.json or the run directory)
     pub(crate) entry_point: Option<PathBuf>,
     pub(crate) root: PathBuf,
+    live_scopes: Option<Vec<PathBuf>>,
+}
+
+impl ExportBundle {
+    pub(crate) fn analyze(
+        self,
+        source: tokmd_analysis_types::AnalysisSource,
+        request: tokmd_analysis::AnalysisRequest,
+    ) -> Result<tokmd_analysis_types::AnalysisReceipt> {
+        let ctx = tokmd_analysis::AnalysisContext {
+            export: self.export,
+            root: self.root,
+            source,
+        };
+        if let Some(scopes) = self.live_scopes {
+            tokmd_analysis::__cli::analyze_scan(ctx, request, &scopes, &[])
+        } else {
+            tokmd_analysis::analyze(ctx, request)
+        }
+    }
 }
 
 pub(crate) fn load_export_from_inputs(
@@ -75,7 +95,11 @@ pub(crate) fn load_export_from_inputs(
 
 fn scan_export_from_paths(paths: &[PathBuf], global: &cli::GlobalArgs) -> Result<ExportBundle> {
     let scan_opts = tokmd_settings::ScanOptions::from(global);
-    let languages = scan::scan(paths, &scan_opts)?;
+    let scan::__cli::AnalysisScan {
+        languages,
+        root,
+        scopes,
+    } = scan::__cli::scan_for_analysis(paths, &scan_opts)?;
     let meta = ExportMetaLite::default();
     let export = model::try_create_export_data(
         &languages,
@@ -91,7 +115,8 @@ fn scan_export_from_paths(paths: &[PathBuf], global: &cli::GlobalArgs) -> Result
         meta,
         export_path: None,
         entry_point: None,
-        root: std::env::current_dir().unwrap_or_else(|_| PathBuf::from(".")),
+        root,
+        live_scopes: Some(scopes),
     })
 }
 
@@ -206,6 +231,7 @@ fn load_export_from_file(entry: &Path, mut run_dir: Option<PathBuf>) -> Result<E
         meta,
         export_path: Some(path),
         entry_point: None,
+        live_scopes: None,
         root: run_dir
             .unwrap_or_else(|| std::env::current_dir().unwrap_or_else(|_| PathBuf::from("."))),
     })

@@ -363,3 +363,41 @@ fn redaction_keeps_literal_backslashes_distinct_across_run_artifacts() -> Result
     }
     Ok(())
 }
+
+#[cfg(all(feature = "walk", feature = "content"))]
+#[test]
+fn repeated_health_analysis_never_walks_its_own_run() -> Result<()> {
+    for (scan, output) in [("src", "out"), (".", "out"), ("src", "."), (".", ".")] {
+        let temp = tempdir()?;
+        let root = temp.path();
+        fs::create_dir(root.join("src"))?;
+        fs::write(root.join("src/TODO.rs"), "fn clean() {}\n")?;
+        let command = || {
+            let mut cmd = cargo_bin_cmd!("tokmd");
+            cmd.current_dir(root).args([
+                "--no-progress",
+                "--config",
+                "none",
+                "run",
+                scan,
+                "--output-dir",
+                output,
+            ]);
+            cmd
+        };
+        command().assert().success();
+        fs::rename(root.join("src/TODO.rs"), root.join("src/clean.rs"))?;
+        for _ in 0..2 {
+            command().args(["--analysis", "health"]).assert().success();
+            let receipt: AnalysisReceipt =
+                serde_json::from_slice(&fs::read(root.join(output).join("analysis.json"))?)?;
+            let todo = receipt
+                .derived
+                .and_then(|d| d.todo)
+                .context("health TODO counts")?;
+            assert_eq!(todo.total, 0, "scan {scan} output {output}");
+            assert_eq!(receipt.complexity.map(|c| c.total_functions), Some(1));
+        }
+    }
+    Ok(())
+}

@@ -915,3 +915,146 @@ fn supply_preserves_asset_identities_and_reports_unrepresentable_native_names() 
     );
     Ok(())
 }
+
+#[cfg(all(feature = "walk", feature = "content"))]
+#[test]
+fn direct_and_run_analysis_keep_absolute_files_scoped_and_linked() -> anyhow::Result<()> {
+    use anyhow::Context;
+    let dir = tempdir()?;
+    let top = dir.path().canonicalize()?;
+    let sub = top.join("sub");
+    let other = top.join("other");
+    std::fs::create_dir(&sub)?;
+    std::fs::create_dir(&other)?;
+    let file = sub.join("a.rs");
+    std::fs::write(&file, "pub fn one() {}\npub fn two() {}\n")?;
+    std::fs::write(sub.join("sibling.png"), b"png")?;
+    for (i, cwd) in [&top, &sub, &other].into_iter().enumerate() {
+        for (preset, group, field, expected) in [
+            ("health", "complexity", "total_functions", 2),
+            ("supply", "assets", "total_files", 0),
+        ] {
+            let direct = tokmd_cmd()
+                .current_dir(cwd)
+                .args([
+                    "analyze", "--config", "none", "--no-git", "--preset", preset, "--format",
+                    "json",
+                ])
+                .arg(&file)
+                .output()?;
+            anyhow::ensure!(
+                direct.status.success(),
+                "direct analysis failed: {direct:?}"
+            );
+            let out = top.join(format!("out-{i}-{preset}"));
+            tokmd_cmd()
+                .current_dir(cwd)
+                .args([
+                    "run",
+                    "--config",
+                    "none",
+                    "--analysis",
+                    preset,
+                    "--output-dir",
+                ])
+                .arg(&out)
+                .arg(&file)
+                .assert()
+                .success();
+            let saved: Value = serde_json::from_slice(&std::fs::read(out.join("analysis.json"))?)?;
+            let source = saved.get("source").context("saved source")?;
+            for key in ["export_path", "base_receipt_path"] {
+                assert_eq!(
+                    source.get(key).and_then(Value::as_str),
+                    Some("export.jsonl")
+                );
+            }
+            assert_eq!(
+                source.get("export_schema_version").and_then(Value::as_u64),
+                Some(u64::from(tokmd_types::SCHEMA_VERSION))
+            );
+            for receipt in [serde_json::from_slice::<Value>(&direct.stdout)?, saved] {
+                let actual = receipt
+                    .get(group)
+                    .and_then(|v| v.get(field))
+                    .and_then(Value::as_u64);
+                assert_eq!(actual, Some(expected), "{preset} from {cwd:?}");
+            }
+        }
+    }
+    Ok(())
+}
+
+#[cfg(all(feature = "walk", feature = "content"))]
+#[test]
+fn absolute_analysis_of_two_files_outside_cwd_keeps_both_roots() -> anyhow::Result<()> {
+    let temp = tempdir()?;
+    let root = temp.path().canonicalize()?;
+    let repo = root.join("repo");
+    let other = root.join("other");
+    std::fs::create_dir_all(repo.join("sub"))?;
+    std::fs::create_dir(&other)?;
+    let a = repo.join("a.rs");
+    let b = repo.join("sub/b.rs");
+    std::fs::write(&a, "pub fn one() {}\n")?;
+    std::fs::write(&b, "pub fn two() {}\n")?;
+    std::fs::write(repo.join("skip.rs"), "pub fn skip() {}\n")?;
+    for pair in [[&a, &b], [&b, &a]] {
+        let result = tokmd_cmd()
+            .current_dir(&other)
+            .args([
+                "analyze", "--config", "none", "--no-git", "--preset", "health", "--format", "json",
+            ])
+            .args(pair)
+            .output()?;
+        anyhow::ensure!(result.status.success(), "analysis failed: {result:?}");
+        let receipt: Value = serde_json::from_slice(&result.stdout)?;
+        assert_eq!(
+            receipt
+                .pointer("/complexity/total_functions")
+                .and_then(Value::as_u64),
+            Some(2)
+        );
+    }
+    Ok(())
+}
+
+#[cfg(all(unix, feature = "walk", feature = "content"))]
+#[test]
+fn a_unicode_scan_alias_does_not_expose_an_unprinted_ancestor() -> anyhow::Result<()> {
+    use std::os::unix::ffi::OsStrExt;
+    let dir = tempdir()?;
+    let root = dir.path();
+    let hidden = root
+        .join(std::ffi::OsStr::from_bytes(b"private-\xff"))
+        .join("child");
+    std::fs::create_dir_all(&hidden)?;
+    std::fs::write(hidden.join("good.rs"), "fn kept() {}\n")?;
+    std::os::unix::fs::symlink(&hidden, root.join("link"))?;
+    for input in ["link", "link/good.rs"] {
+        let out = root.join("out");
+        tokmd_cmd()
+            .current_dir(root)
+            .args([
+                "run",
+                "--config",
+                "none",
+                "--analysis",
+                "health",
+                "--output-dir",
+            ])
+            .arg(&out)
+            .arg(input)
+            .assert()
+            .success();
+        let saved: Value = serde_json::from_slice(&std::fs::read(out.join("analysis.json"))?)?;
+        assert_eq!(
+            saved
+                .pointer("/complexity/total_functions")
+                .and_then(Value::as_u64),
+            Some(1)
+        );
+        assert!(!std::fs::read_to_string(out.join("export.jsonl"))?.contains("private-"));
+    }
+    Ok(())
+}

@@ -64,9 +64,36 @@ fn preset_plan(preset: AnalysisPreset) -> PresetPlan {
 }
 
 pub fn analyze(ctx: AnalysisContext, req: AnalysisRequest) -> Result<AnalysisReceipt> {
+    analyze_scoped(ctx, req, None, &[])
+}
+
+/// Analyze the inputs of a live scan. Saved export metadata describes
+/// provenance and does not authorize a walk of the whole output directory.
+pub fn analyze_scan(
+    ctx: AnalysisContext,
+    req: AnalysisRequest,
+    paths: &[PathBuf],
+    outputs: &[PathBuf],
+) -> Result<AnalysisReceipt> {
+    analyze_scoped(ctx, req, Some(paths), outputs)
+}
+
+fn analyze_scoped(
+    ctx: AnalysisContext,
+    req: AnalysisRequest,
+    live: Option<&[PathBuf]>,
+    outputs: &[PathBuf],
+) -> Result<AnalysisReceipt> {
+    let saved_roots;
+    let analysis_roots = match live {
+        Some(paths) => paths,
+        None => {
+            saved_roots = files::analysis_roots(&ctx.source);
+            &saved_roots
+        }
+    };
     let mut warnings = Vec::new();
     let mut derived = setup::build_derived(&ctx.export, &req);
-    let analysis_roots = files::analysis_roots(&ctx.source);
     let source = setup::source_with_signature(ctx.source, derived.integrity.hash.clone());
 
     let plan = preset_plan(req.preset);
@@ -74,10 +101,11 @@ pub fn analyze(ctx: AnalysisContext, req: AnalysisRequest) -> Result<AnalysisRec
     let has_host_root = files::has_host_root(&ctx.root);
     let files = files::collect_required_files(
         &ctx.root,
-        &analysis_roots,
+        analysis_roots,
         &plan,
         req.limits.max_files,
         has_host_root,
+        outputs,
         &mut warnings,
     );
     let file_slice = files.as_deref();
@@ -119,6 +147,7 @@ pub fn analyze(ctx: AnalysisContext, req: AnalysisRequest) -> Result<AnalysisRec
     enrichers::git::run(
         enrichers::git::GitInput {
             root: &ctx.root,
+            scopes: live,
             export: &ctx.export,
             plan: &plan,
             include_git,

@@ -57,6 +57,7 @@ pub(super) fn collect_required_files(
     plan: &PresetPlan,
     max_files: Option<usize>,
     has_host_root: bool,
+    outputs: &[PathBuf],
     warnings: &mut Vec<String>,
 ) -> Option<Vec<PathBuf>> {
     if !plan.needs_files() {
@@ -66,7 +67,7 @@ pub(super) fn collect_required_files(
     #[cfg(feature = "walk")]
     {
         if has_host_root {
-            match collect_scoped_files(root, analysis_roots, max_files) {
+            match collect_scoped_files(root, analysis_roots, max_files, outputs) {
                 Ok(list) => Some(list),
                 Err(err) => {
                     warnings.push(format!("walk failed: {}", err));
@@ -81,7 +82,7 @@ pub(super) fn collect_required_files(
 
     #[cfg(not(feature = "walk"))]
     {
-        let _ = (root, analysis_roots, max_files, has_host_root);
+        let _ = (root, analysis_roots, max_files, has_host_root, outputs);
         warnings.push(
             crate::grid::DisabledFeature::FileInventory
                 .warning()
@@ -128,6 +129,7 @@ fn collect_scoped_files(
     root: &Path,
     analysis_roots: &[PathBuf],
     max_files: Option<usize>,
+    outputs: &[PathBuf],
 ) -> Result<Vec<PathBuf>> {
     if max_files == Some(0) {
         return Ok(Vec::new());
@@ -167,6 +169,15 @@ fn collect_scoped_files(
         }
     }
 
+    // Live runs have no file limit. Exclude previous and staged artifacts
+    // before validating any labels or handing paths to the enrichers.
+    if !outputs.is_empty() {
+        let excluded = outputs
+            .iter()
+            .filter_map(|p| p.strip_prefix(root).ok())
+            .collect::<Vec<_>>();
+        files.retain(|p| !excluded.iter().any(|prefix| p.starts_with(prefix)));
+    }
     for path in &files {
         tokmd_io_port::validate_source_path(path)?;
     }
@@ -286,11 +297,14 @@ mod tests {
 
     #[cfg(feature = "walk")]
     #[test]
-    fn collect_required_files_limits_ad_hoc_directory_scope() {
-        let dir = tempfile::tempdir().unwrap();
-        write_file(&dir.path().join("src/main.rs"), "fn main() {}\n");
+    fn collect_required_files_limits_ad_hoc_directory_scope() -> Result<()> {
+        let dir = tempfile::tempdir()?;
+        write_file(
+            &dir.path().join("src/main.rs"),
+            "fn main() -> Result<()> {}\n",
+        );
         write_file(&dir.path().join("test/leak.rs"), "// TODO unrelated\n");
-        fs::create_dir_all(dir.path().join(".git")).unwrap();
+        fs::create_dir_all(dir.path().join(".git"))?;
 
         let mut warnings = Vec::new();
         let files = collect_required_files(
@@ -299,21 +313,26 @@ mod tests {
             &plan_needing_files(),
             None,
             true,
+            &[],
             &mut warnings,
         )
-        .unwrap();
+        .context("expected a file inventory")?;
 
         assert_eq!(files, vec![PathBuf::from("src/main.rs")]);
         assert!(warnings.is_empty());
+        Ok(())
     }
 
     #[cfg(feature = "walk")]
     #[test]
-    fn collect_required_files_limits_ad_hoc_single_file_scope() {
-        let dir = tempfile::tempdir().unwrap();
-        write_file(&dir.path().join("src/main.rs"), "fn main() {}\n");
+    fn collect_required_files_limits_ad_hoc_single_file_scope() -> Result<()> {
+        let dir = tempfile::tempdir()?;
+        write_file(
+            &dir.path().join("src/main.rs"),
+            "fn main() -> Result<()> {}\n",
+        );
         write_file(&dir.path().join("test/leak.rs"), "// TODO unrelated\n");
-        fs::create_dir_all(dir.path().join(".git")).unwrap();
+        fs::create_dir_all(dir.path().join(".git"))?;
 
         let mut warnings = Vec::new();
         let files = collect_required_files(
@@ -322,24 +341,29 @@ mod tests {
             &plan_needing_files(),
             None,
             true,
+            &[],
             &mut warnings,
         )
-        .unwrap();
+        .context("expected a file inventory")?;
 
         assert_eq!(files, vec![PathBuf::from("src/main.rs")]);
         assert!(warnings.is_empty());
+        Ok(())
     }
 
     #[cfg(feature = "walk")]
     #[test]
-    fn collect_required_files_dot_scope_preserves_whole_root() {
-        let dir = tempfile::tempdir().unwrap();
-        write_file(&dir.path().join("src/main.rs"), "fn main() {}\n");
+    fn collect_required_files_dot_scope_preserves_whole_root() -> Result<()> {
+        let dir = tempfile::tempdir()?;
+        write_file(
+            &dir.path().join("src/main.rs"),
+            "fn main() -> Result<()> {}\n",
+        );
         write_file(
             &dir.path().join("test/leak.rs"),
             "// TODO related for dot\n",
         );
-        fs::create_dir_all(dir.path().join(".git")).unwrap();
+        fs::create_dir_all(dir.path().join(".git"))?;
 
         let mut warnings = Vec::new();
         let files = collect_required_files(
@@ -348,15 +372,17 @@ mod tests {
             &plan_needing_files(),
             None,
             true,
+            &[],
             &mut warnings,
         )
-        .unwrap();
+        .context("expected a file inventory")?;
 
         assert_eq!(
             files,
             vec![PathBuf::from("src/main.rs"), PathBuf::from("test/leak.rs")]
         );
         assert!(warnings.is_empty());
+        Ok(())
     }
 
     #[cfg(feature = "walk")]
@@ -373,12 +399,12 @@ mod tests {
             PathBuf::from("a"),
             PathBuf::from("middle.rs"),
         ];
-        let all = collect_scoped_files(dir.path(), &scopes, None)?;
+        let all = collect_scoped_files(dir.path(), &scopes, None, &[])?;
         for _ in 0..scopes.len() {
             for limit in 0..=all.len() + 1 {
                 let expected: Vec<_> = all.iter().take(limit).cloned().collect();
                 assert_eq!(
-                    collect_scoped_files(dir.path(), &scopes, Some(limit))?,
+                    collect_scoped_files(dir.path(), &scopes, Some(limit), &[])?,
                     expected,
                     "scopes {scopes:?}, limit {limit}"
                 );
@@ -402,7 +428,7 @@ mod tests {
         ];
 
         assert_eq!(
-            collect_scoped_files(dir.path(), &scopes, Some(2))?,
+            collect_scoped_files(dir.path(), &scopes, Some(2), &[])?,
             vec![PathBuf::from("src/a.rs"), PathBuf::from("src/b.rs")]
         );
         Ok(())

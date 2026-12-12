@@ -1281,3 +1281,33 @@ fn existing_glob_imports_remain_unambiguous() {
     let _: RepositoryPaths = RepositoryPaths;
     let _ = compute_git_scores;
 }
+
+#[cfg(feature = "analysis")]
+#[test]
+fn host_analysis_respects_the_selected_file_and_keeps_export_metadata() -> anyhow::Result<()> {
+    use tokmd_core::{analyze_workflow, settings::AnalyzeSettings};
+    let dir = tempfile::tempdir()?;
+    let file = dir.path().canonicalize()?.join("a.rs");
+    fs::write(&file, "pub fn one() {}\npub fn two() {}\n")?;
+    fs::write(dir.path().join("sibling.png"), b"png")?;
+    let scan = ScanSettings::for_paths(vec![file.display().to_string()]);
+    let analyze = |preset: &str| {
+        analyze_workflow(
+            &scan,
+            &AnalyzeSettings {
+                preset: preset.to_owned(),
+                ..Default::default()
+            },
+        )
+    };
+    let health = analyze("health")?;
+    assert_eq!(health.complexity.map(|c| c.total_functions), Some(2));
+    let supply = analyze("supply")?;
+    assert_eq!(supply.assets.map(|a| a.total_files), Some(0));
+    assert_eq!(supply.source.inputs, scan.paths);
+    assert_eq!(
+        supply.source.export_schema_version,
+        Some(tokmd_types::SCHEMA_VERSION)
+    );
+    Ok(())
+}

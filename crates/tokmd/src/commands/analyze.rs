@@ -141,13 +141,8 @@ pub(crate) fn build_receipt(
         near_dup_exclude: args.near_dup_exclude.clone(),
         effort,
     };
-    let ctx = analysis::AnalysisContext {
-        export: bundle.export,
-        root: bundle.root,
-        source,
-    };
     progress.set_message("Running analysis...");
-    let receipt = analysis::analyze(ctx, request)?;
+    let receipt = bundle.analyze(source, request)?;
 
     progress.finish_and_clear();
 

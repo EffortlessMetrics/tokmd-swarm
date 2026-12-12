@@ -72,12 +72,7 @@ pub(crate) fn handle(args: cli::BadgeArgs, global: &cli::GlobalArgs) -> Result<(
         near_dup_exclude: Vec::new(),
         effort: None,
     };
-    let ctx = analysis::AnalysisContext {
-        export: bundle.export,
-        root: bundle.root,
-        source,
-    };
-    let receipt = analysis::analyze(ctx, request)?;
+    let receipt = bundle.analyze(source, request)?;
 
     let value = match metric {
         cli::BadgeMetric::Lines => receipt
