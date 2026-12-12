@@ -166,6 +166,7 @@ paths = [
   "xtask/src/tasks/ci_route.rs",
   "xtask/src/tasks/ci_runner_health.rs",
   "xtask/src/tasks/changelog.rs",
+  "xtask/src/tasks/changelog/check.rs",
   "xtask/src/tasks/coverage_receipt.rs",
   "xtask/src/tasks/doc_artifacts.rs",
   "xtask/src/tasks/file_policy.rs",
@@ -470,6 +471,7 @@ paths = [
   "xtask/src/tasks/mod.rs",
   "xtask/src/tasks/dates.rs",
   "xtask/src/tasks/changelog.rs",
+  "xtask/src/tasks/changelog/check.rs",
   "xtask/src/tasks/no_panic.rs",
   "xtask/src/tasks/ast_shadow_compare/rust_qualification.rs",
   "xtask/tests/no_panic_w94.rs",
@@ -1501,6 +1503,7 @@ coverage = false
 name = "release_note_workflow"
 kind = "rust"
 paths = [
+  "CHANGELOG.md",
   ".changes/**",
   ".changie-version",
   ".changie.yaml",
@@ -1508,11 +1511,12 @@ paths = [
   ".githooks/pre-commit",
   ".githooks/pre-push",
   "xtask/src/tasks/changelog.rs",
+  "xtask/src/tasks/changelog/check.rs",
   "xtask/src/tasks/lint_fix.rs",
   "docs/changelog-workflow.md",
 ]
 packages = ["xtask"]
-proof = ["cargo test --locked -p xtask changelog", "cargo --locked xtask docs --check"]
+proof = ["cargo test --locked -p xtask changelog", "cargo --locked xtask changelog-check", "cargo --locked xtask docs --check"]
 reason = "Changie configuration and fragments share a pinned contract with the staged validator; focused fixtures check canonical keys, layout drift, index isolation, and safe creation, while docs checks cover the workflow guide."
 mutation = false
 coverage = false

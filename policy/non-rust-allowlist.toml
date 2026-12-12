@@ -529,8 +529,8 @@ kind = "release_notes"
 owner = "release/notes"
 surface = "release"
 classification = "config"
-reason = "Changelog header template and staged release-note intent; not publication evidence."
-covered_by = ["cargo test --locked -p xtask changelog", "cargo --locked xtask docs --check"]
+reason = "Historical release notes, header and staged intent are checked against the committed changelog."
+covered_by = ["cargo test --locked -p xtask changelog", "cargo --locked xtask changelog-check", "cargo --locked xtask docs --check"]
 
 [[allow]]
 glob = "contracts/**"

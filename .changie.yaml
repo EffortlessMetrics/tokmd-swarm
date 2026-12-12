@@ -36,7 +36,7 @@ kinds:
     label: Internal
     auto: none
 newlines:
-  afterChangelogHeader: 1
+  afterChangelogHeader: 0
   beforeChangelogVersion: 1
   beforeComponent: 1
   beforeKind: 1

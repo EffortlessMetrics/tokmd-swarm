@@ -77,31 +77,53 @@ process, and do not claim crash-durable directory metadata.
 
 ## Prepare a release
 
-The historical import is not complete yet, so release preparation is currently
-dry-run-only:
+The repository stores the normalized history through 1.15.0 as one version
+file, `.changes/1.15.0.md`. The header and version files reproduce
+`CHANGELOG.md` with one blank line between sections. The checker normalizes
+CRLF to LF before comparing the files. It also verifies the pin, the configuration,
+the historical text, version headings, the Unreleased comparison link and
+every pending fragment. The historical text includes the original reference
+links. Only the Unreleased link changes with the latest stable version.
+
+Run the offline check from the checkout with the committed Cargo lock.
 
 ```bash
-changie batch 1.15.1 --dry-run
-changie merge --dry-run
+cargo --locked xtask changelog-check
 ```
 
-Do not run a write-mode `changie merge` until the lossless historical baseline
-is present in `.changes/`. Changie reconstructs `CHANGELOG.md` from its header
-and version fragments; running it now would discard the existing pre-1.15
-history. The future write-mode sequence will supply an explicit version,
-review the generated version file, and then merge it into `CHANGELOG.md`.
-Publishing, tagging, alias promotion, and release creation remain governed by
-the [canonical release checklist](releases/release-checklist.md).
+For the renderer check, install the exact version from `.changie-version`
+from the [Changie releases](https://github.com/miniscruff/changie/releases).
+Verify the archive against the published checksums. The following example
+previews a patch after 1.15.0. Supply the version selected during release
+review.
 
-The 1.15 section of `CHANGELOG.md` is normalized into one stable entry and
-compact release-candidate history, while the 1.14-and-earlier release text is
-preserved. The stable 1.15 comparison links to the previous stable release, and
-Unreleased starts at 1.15.0; older comparison references remain unchanged.
-That checked-in changelog remains the source baseline until its
-lossless Changie round-trip is landed under
-[issue #530](https://github.com/EffortlessMetrics/tokmd-swarm/issues/530).
-The configuration and staged-input slice does not manufacture historical
-fragments or complete the round-trip requirement.
+```bash
+cargo --locked xtask changelog-check --verify-tool
+preview="$(mktemp)"
+cargo --locked xtask changelog-check --batch 1.15.1 > "$preview" && cat "$preview"
+```
+
+Both commands run the pinned renderer in a disposable copy. An interrupted
+preview leaves every input in the checkout intact. A batch requires a newer
+stable version and at least one valid fragment. Empty batches, duplicate
+headings and implicit version selection fail. Inspect the rendered text,
+especially the placement of user-visible fixes and compatibility notes.
+
+Keep the preview outside `.changes/` until the command succeeds. The output
+includes the comparison link to the previous version. After review, install
+it as `.changes/VERSION.md`, update `.changes/header.tpl.md` and advance the
+Unreleased reference in `.changes/1.15.0.md`. Use `changie merge --dry-run` to
+review the combined document before replacing `CHANGELOG.md`. Preserve the
+original fragments until the offline check and `--verify-tool` both pass.
+
+Stage the changelog files and removal of the consumed fragments together in
+a dedicated commit. Leave the empty `.gitkeep` in place. Run `cargo precommit`.
+The staged check allows consumption of the last fragments only when the new
+version is the newest one, its comparison link and combined history match,
+and every removed body has its own bullet. It reads the selected Git index
+and the committed fragments, without invoking Changie. Keep version bumps
+and other source edits in separate commits from this cleanup.
+Publication follows the [release checklist](releases/release-checklist.md).
 
 ## Evidence boundary
 

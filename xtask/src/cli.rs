@@ -23,6 +23,8 @@ pub enum Commands {
     Docs(DocsArgs),
     /// Create and validate Changie release-note fragments
     Change(ChangeArgs),
+    /// Check release-note history, configuration and unreleased fragments
+    ChangelogCheck(ChangelogCheckArgs),
     /// Validate staged changes and require a release-note fragment when needed
     Precommit(PrecommitArgs),
     /// Install repository-managed Git hooks
@@ -175,6 +177,16 @@ pub struct AstShadowCheckArgs {
     /// Optional JSON receipt path for the verifier result.
     #[arg(long)]
     pub json: Option<std::path::PathBuf>,
+}
+
+#[derive(Args, Debug, Clone)]
+pub struct ChangelogCheckArgs {
+    /// Compare with the installed, pinned Changie executable in a temporary directory
+    #[arg(long)]
+    pub verify_tool: bool,
+    /// Preview a nonempty batch for an explicit newer version with the pinned tool
+    #[arg(long, value_name = "VERSION")]
+    pub batch: Option<String>,
 }
 
 #[derive(Args, Debug, Clone)]

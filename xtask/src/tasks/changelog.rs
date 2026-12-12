@@ -1,5 +1,7 @@
 //! Fast, staged-diff checks for the repository's Changie release-note workflow.
 
+pub(crate) mod check;
+
 use crate::cli::{ChangeArgs, HooksArgs, HooksCommand, PrecommitArgs};
 use anyhow::{Context, Result, bail};
 use serde_json::to_string;
@@ -184,6 +186,11 @@ fn validate_staged(root: &Path, paths: &[String]) -> Result<()> {
         }
     }
     if deleted_fragment && fragments.is_empty() {
+        if paths.iter().any(|path| path == "CHANGELOG.md") {
+            check::verify_consumed(root, paths)?;
+            println!("precommit: pass (verified staged changelog batch)");
+            return Ok(());
+        }
         bail!(
             "precommit: a release-note fragment was deleted without a replacement\n\nCreate one explicitly, then stage it:\n  cargo change --kind changed --component Release --body \"Describe the release-note correction\""
         );
