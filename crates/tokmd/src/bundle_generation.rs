@@ -4,6 +4,7 @@ use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result, ensure};
+use tokmd_scan::exclude::DestinationError;
 use tokmd_types::ArtifactEntry;
 
 mod payload;
@@ -37,8 +38,12 @@ pub(crate) struct Generation {
 
 impl Generation {
     pub(crate) fn begin(dest: &Path, force: bool) -> Result<Self> {
-        fs::create_dir_all(dest)
-            .with_context(|| format!("Failed to create bundle directory: {}", dest.display()))?;
+        fs::create_dir_all(dest).with_context(|| {
+            DestinationError(format!(
+                "Failed to create bundle directory: {}",
+                dest.display()
+            ))
+        })?;
         let stage = dest.join(STAGE);
         let builder = fs::DirBuilder::new();
         #[cfg(unix)]
@@ -48,10 +53,10 @@ impl Generation {
             private
         };
         builder.create(&stage).with_context(|| {
-            format!(
+            DestinationError(format!(
                 "Cannot reserve bundle staging directory {}",
                 stage.display()
-            )
+            ))
         })?;
         let generation = Self {
             dest: dest.into(),
@@ -78,7 +83,7 @@ impl Generation {
             for entry in fs::read_dir(dest)? {
                 ensure!(
                     entry?.file_name() == STAGE,
-                    tokmd_scan::exclude::DestinationError(format!(
+                    DestinationError(format!(
                         "Bundle directory is not empty: {}. Use --force to overwrite.",
                         dest.display()
                     ))
@@ -115,8 +120,9 @@ impl Generation {
             let path = self.stage.join(name);
             if name != MANIFEST {
                 let expected = entry.hash.as_ref().context("Missing artifact hash")?;
-                let (len, digest) = hash_file(&path)
-                    .with_context(|| format!("Failed to verify {}", path.display()))?;
+                let (len, digest) = hash_file(&path).with_context(|| {
+                    DestinationError(format!("Failed to verify {}", path.display()))
+                })?;
                 ensure!(
                     len == entry.bytes && expected.algo == "blake3" && expected.hash == digest,
                     "Staged artifact mismatch: {name}"

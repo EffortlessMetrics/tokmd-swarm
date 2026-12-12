@@ -1,5 +1,5 @@
 //! Withdraw the previous manifest first and advertise the new one last.
-use super::{Generation, StagedWriter, boundary};
+use super::{DestinationError, Generation, StagedWriter, boundary};
 use anyhow::{Result, bail, ensure};
 use std::fs::{self, File};
 use std::io::{self, Write};
@@ -29,10 +29,10 @@ pub(super) fn replace(mut generation: Generation, names: &[&str]) -> Result<()> 
     if let Err(error) = &result
         && let Err(rollback) = switch.rollback()
     {
-        bail!(
+        bail!(DestinationError(format!(
             "{error:#}; rollback failed: {rollback}; recover files from {}",
             generation.stage.display()
-        );
+        )));
     }
     generation.keep = false;
     result
@@ -66,13 +66,11 @@ impl<'a> Switch<'a> {
         };
         ensure!(
             meta.is_file(),
-            "Refusing to replace non-file {}",
-            path.display()
+            DestinationError(format!("Refusing to replace non-file {}", path.display()))
         );
         ensure!(
             !meta.permissions().readonly(),
-            "Read-only bundle artifact {}",
-            path.display()
+            DestinationError(format!("Read-only bundle artifact {}", path.display()))
         );
         // Keep the existing file object, its ownership and access controls.
         // A private copy supplies the bytes if the installation fails.

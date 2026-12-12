@@ -5,6 +5,7 @@ use std::path::Path;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use anyhow::{Context, Result};
+use tokmd_scan::exclude::DestinationError;
 use tokmd_types::{
     ArtifactEntry, ArtifactHash, CONTEXT_BUNDLE_SCHEMA_VERSION, CONTEXT_SCHEMA_VERSION,
     ContextBundleManifest, ContextExcludedPath, ContextFileRow, ContextReceipt, ToolInfo,
@@ -71,8 +72,12 @@ pub(crate) fn write_bundle_directory(
     };
     // Write bundle.txt (concatenated content) - stream directly to file.
     let bundle_path = stage.join("bundle.txt");
-    let mut writer = PayloadWriter::create(&bundle_path)
-        .with_context(|| format!("Failed to create bundle file: {}", bundle_path.display()))?;
+    let mut writer = PayloadWriter::create(&bundle_path).with_context(|| {
+        DestinationError(format!(
+            "Failed to create bundle file: {}",
+            bundle_path.display()
+        ))
+    })?;
     write_bundle_output(
         &mut writer,
         selected,
@@ -89,8 +94,12 @@ pub(crate) fn write_bundle_directory(
     let mut receipt = receipt;
     receipt.bundle_audit = Some(receipt_audit);
     let receipt_json = serde_json::to_string_pretty(&receipt)?;
-    write_file(&receipt_path, &receipt_json)
-        .with_context(|| format!("Failed to write receipt: {}", receipt_path.display()))?;
+    write_file(&receipt_path, &receipt_json).with_context(|| {
+        DestinationError(format!(
+            "Failed to write receipt: {}",
+            receipt_path.display()
+        ))
+    })?;
 
     let receipt_hash = blake3::hash(receipt_json.as_bytes()).to_hex().to_string();
     boundary("hash", &receipt_path)?;

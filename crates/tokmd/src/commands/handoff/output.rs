@@ -8,6 +8,7 @@ use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result};
 use serde_json::{Value, json};
+use tokmd_scan::exclude::DestinationError;
 use tokmd_types::{
     ArtifactEntry, ArtifactHash, ContextFileRow, ExportData, FileKind, HandoffIntelligence,
     InclusionPolicy,
@@ -59,8 +60,9 @@ pub(super) fn write_payloads(
 
     let intelligence_path = out_dir.join("intelligence.json");
     let intelligence_json = serde_json::to_string_pretty(intelligence)?;
-    write_file(&intelligence_path, &intelligence_json)
-        .with_context(|| format!("Failed to write {}", intelligence_path.display()))?;
+    write_file(&intelligence_path, &intelligence_json).with_context(|| {
+        DestinationError(format!("Failed to write {}", intelligence_path.display()))
+    })?;
     let intelligence_bytes = intelligence_json.len() as u64;
     let intelligence_hash = hash_bytes(intelligence_json.as_bytes());
     boundary("hash", &intelligence_path)?;
@@ -178,7 +180,8 @@ fn write_json_artifact(
 ) -> Result<ArtifactEntry> {
     let path = out_dir.join(relative_path);
     let json = serde_json::to_string_pretty(value)?;
-    write_file(&path, &json).with_context(|| format!("Failed to write {}", path.display()))?;
+    write_file(&path, &json)
+        .with_context(|| DestinationError(format!("Failed to write {}", path.display())))?;
 
     Ok(ArtifactEntry {
         name: name.to_string(),
@@ -204,7 +207,8 @@ fn write_text_artifact(
     content: &str,
 ) -> Result<ArtifactEntry> {
     let path = out_dir.join(relative_path);
-    write_file(&path, content).with_context(|| format!("Failed to write {}", path.display()))?;
+    write_file(&path, content)
+        .with_context(|| DestinationError(format!("Failed to write {}", path.display())))?;
 
     Ok(ArtifactEntry {
         name: name.to_string(),
@@ -812,7 +816,7 @@ fn policy_label(policy: InclusionPolicy) -> &'static str {
 
 fn write_map_jsonl(path: &Path, export: &ExportData) -> Result<(u64, String)> {
     let mut writer = PayloadWriter::create(path)
-        .with_context(|| format!("Failed to create {}", path.display()))?;
+        .with_context(|| DestinationError(format!("Failed to create {}", path.display())))?;
 
     for row in export.rows.iter().filter(|r| r.kind == FileKind::Parent) {
         let json = serde_json::to_string(row)?;
@@ -829,7 +833,7 @@ fn write_code_bundle(
     input_paths: &[PathBuf],
 ) -> Result<(u64, String)> {
     let mut writer = PayloadWriter::create(path)
-        .with_context(|| format!("Failed to create {}", path.display()))?;
+        .with_context(|| DestinationError(format!("Failed to create {}", path.display())))?;
     crate::context_pack::write_handoff_bundle_output(&mut writer, selected, compress, input_paths)?;
     Ok(writer.finish()?)
 }
