@@ -342,25 +342,33 @@ fn explain_and_run_keep_newlines_and_artifact_order() -> Result<()> {
 }
 
 #[test]
-fn documented_stdout_contract_covers_clap_commands() -> Result<()> {
+fn documented_stdout_contract_covers_clap_commands_and_formats() -> Result<()> {
     use clap::CommandFactory;
-    use std::collections::BTreeSet;
+    use std::collections::{BTreeMap, BTreeSet};
 
     let table = include_str!("../../../docs/reference-cli.md")
         .split_once("<!-- stdout-inventory -->")
         .and_then(|(_, body)| body.split_once("<!-- /stdout-inventory -->"))
         .context("stdout inventory")?
         .0;
-    let mut documented = BTreeSet::new();
-    for row in table.lines().filter_map(|line| line.strip_prefix("| `")) {
-        let (command, details) = row.split_once("` | ").context("inventory row")?;
-        ensure!(documented.insert(command), "duplicate command {command}");
-        for test in details
-            .rsplit(" |")
-            .nth(1)
-            .context("regression tests")?
+    let mut documented = BTreeMap::new();
+    for row in table.lines().filter(|line| line.starts_with("| `")) {
+        let cells: Vec<_> = row.trim_matches('|').split('|').map(str::trim).collect();
+        let [name, choices, _, _, tests] = cells.as_slice() else {
+            anyhow::bail!("malformed stdout row: {row}");
+        };
+        let command = name.trim_matches('`');
+        let formats: BTreeSet<_> = choices
             .split(',')
-        {
+            .map(str::trim)
+            .filter(|v| *v != "—")
+            .map(str::to_owned)
+            .collect();
+        ensure!(
+            documented.insert(command, formats).is_none(),
+            "duplicate command {command}"
+        );
+        for test in tests.split(',') {
             let file = format!("tests/{}.rs", test.trim());
             ensure!(
                 std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
@@ -370,12 +378,34 @@ fn documented_stdout_contract_covers_clap_commands() -> Result<()> {
             );
         }
     }
-    let cli = tokmd::cli::Cli::command();
-    let commands: BTreeSet<_> = cli.get_subcommands().map(|cmd| cmd.get_name()).collect();
     if !cfg!(feature = "ast") {
         documented.remove("syntax");
     }
-    assert_eq!(documented, commands);
+    for command in tokmd::cli::Cli::command().get_subcommands() {
+        let name = command.get_name();
+        let formats = documented
+            .remove(name)
+            .with_context(|| format!("missing stdout row for {name}"))?;
+        let mut expected: BTreeSet<_> = command
+            .get_subcommands()
+            .map(|cmd| cmd.get_name().to_owned())
+            .collect();
+        for arg in command.get_arguments() {
+            if arg.get_long() == Some("format")
+                || matches!(
+                    (name, arg.get_long()),
+                    ("context", Some("mode")) | ("render", Some("preset"))
+                )
+                || (name == "completions" && arg.is_positional())
+            {
+                for value in arg.get_possible_values() {
+                    expected.insert(value.get_name().to_owned());
+                }
+            }
+        }
+        assert_eq!(formats, expected, "stdout choices for {name}");
+    }
+    ensure!(documented.is_empty(), "stale stdout rows: {documented:?}");
     Ok(())
 }
 
