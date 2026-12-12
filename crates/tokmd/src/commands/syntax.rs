@@ -13,7 +13,7 @@ use crate::commands::check_ignore::matches_glob;
 const SYNTAX_RECEIPTS_SCHEMA: &str = "tokmd.syntax_receipts.v1";
 
 pub(crate) fn handle(args: cli::SyntaxArgs, global: &cli::GlobalArgs) -> Result<()> {
-    let packet = build_syntax_packet(&args, &global.excluded)?;
+    let packet = build_syntax_packet(&args, &global.excluded, &[])?;
     crate::stdout::line("syntax receipts", serde_json::to_string_pretty(&packet)?)?;
 
     if let Some(errors) = packet.get("errors").and_then(Value::as_array)
@@ -30,7 +30,11 @@ pub(crate) fn handle(args: cli::SyntaxArgs, global: &cli::GlobalArgs) -> Result<
     Ok(())
 }
 
-pub(crate) fn build_syntax_packet(args: &cli::SyntaxArgs, excluded: &[String]) -> Result<Value> {
+pub(super) fn build_syntax_packet(
+    args: &cli::SyntaxArgs,
+    excluded: &[String],
+    outputs: &[&Path],
+) -> Result<Value> {
     let cwd = std::env::current_dir().context("failed to resolve current directory")?;
     let requested_paths = args
         .paths
@@ -39,7 +43,11 @@ pub(crate) fn build_syntax_packet(args: &cli::SyntaxArgs, excluded: &[String]) -
         .collect::<Vec<_>>();
     let mut errors = Vec::new();
     let mut warnings = Vec::new();
-    let files = collect_files(&args.paths, &cwd, excluded, &mut errors);
+    let outputs = outputs
+        .iter()
+        .map(|path| tokmd_scan::__cli::destination_path(path))
+        .collect::<Result<Vec<_>>>()?;
+    let files = collect_files(&args.paths, &cwd, excluded, &outputs, &mut errors);
 
     if files.is_empty() && errors.is_empty() {
         push_unique(&mut warnings, "no files matched syntax path scope");
@@ -67,10 +75,13 @@ pub(crate) fn build_syntax_packet(args: &cli::SyntaxArgs, excluded: &[String]) -
         receipts.push(receipt.to_value());
     }
     receipts.sort_by(|left, right| {
-        left["path"]
-            .as_str()
-            .cmp(&right["path"].as_str())
-            .then_with(|| left["status"].as_str().cmp(&right["status"].as_str()))
+        fn key(value: &Value) -> (Option<&str>, Option<&str>) {
+            (
+                value.get("path").and_then(Value::as_str),
+                value.get("status").and_then(Value::as_str),
+            )
+        }
+        key(left).cmp(&key(right))
     });
 
     let status = if !errors.is_empty() {
@@ -100,17 +111,46 @@ fn collect_files(
     paths: &[PathBuf],
     cwd: &Path,
     excluded: &[String],
+    outputs: &[PathBuf],
     errors: &mut Vec<String>,
 ) -> Vec<PathBuf> {
     let mut files = BTreeSet::new();
     for path in paths {
+        // Git may list tracked packet members even when the filesystem walker
+        // would ignore them. Resolve aliases once per root, never per file.
+        let mut skip = Vec::new();
+        if !outputs.is_empty() {
+            let root = match path.canonicalize() {
+                Ok(root) => root,
+                Err(err) => {
+                    push_unique(
+                        errors,
+                        &format!(
+                            "failed to resolve syntax input {}: {err}",
+                            display_path(path, cwd)
+                        ),
+                    );
+                    continue;
+                }
+            };
+            if outputs.iter().any(|dest| root.starts_with(dest)) {
+                continue;
+            }
+            skip.extend(
+                outputs
+                    .iter()
+                    .filter_map(|dest| dest.strip_prefix(&root).ok()),
+            );
+        }
         if path.is_file() {
             files.insert(path.clone());
         } else if path.is_dir() {
             match tokmd_scan::walk::list_files(path, None) {
                 Ok(rel_paths) => {
                     for rel in rel_paths {
-                        files.insert(path.join(rel));
+                        if !skip.iter().any(|prefix| rel.starts_with(prefix)) {
+                            files.insert(path.join(rel));
+                        }
                     }
                 }
                 Err(err) => {

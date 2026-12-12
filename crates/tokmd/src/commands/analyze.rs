@@ -1,4 +1,4 @@
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use crate::cli;
 use anyhow::{Context, Result, bail};
@@ -31,7 +31,7 @@ pub(crate) fn handle(args: cli::CliAnalyzeArgs, global: &cli::GlobalArgs) -> Res
         .format
         .map(Into::into)
         .unwrap_or(tokmd_types::AnalysisFormat::Md);
-    let receipt = build_receipt(&args, global)?;
+    let receipt = build_receipt(&args, global, None)?;
 
     if let Some(output_dir) = args.output_dir {
         std::fs::create_dir_all(&output_dir)
@@ -52,9 +52,10 @@ pub(crate) fn handle(args: cli::CliAnalyzeArgs, global: &cli::GlobalArgs) -> Res
 /// This is the shared analysis core used by `tokmd analyze` and by the
 /// `tokmd packet generate` orchestrator, which renders the same receipt to
 /// several artifact files.
-pub(crate) fn build_receipt(
+pub(super) fn build_receipt(
     args: &cli::CliAnalyzeArgs,
     global: &cli::GlobalArgs,
+    packet_outputs: Option<&[&Path]>,
 ) -> Result<analysis_types::AnalysisReceipt> {
     let progress = Progress::new(!global.no_progress);
 
@@ -91,7 +92,7 @@ pub(crate) fn build_receipt(
         &args.inputs,
         global,
         max_files,
-        output.as_deref().as_slice(),
+        packet_outputs.unwrap_or(output.as_deref().as_slice()),
     )?;
     let export_path = bundle
         .export_path
@@ -134,7 +135,11 @@ pub(crate) fn build_receipt(
             cli::AnalysisPreset::Estimate | cli::AnalysisPreset::BunUb
         ),
     )?;
-    validate_effort_refs(&bundle, &args.inputs, effort.as_ref())?;
+    // Packet generation already checked the selected worktree for every
+    // preset before scanning. Direct analysis validates effort refs here.
+    if packet_outputs.is_none() {
+        validate_effort_refs(&bundle, &args.inputs, effort.as_ref())?;
+    }
 
     let request = analysis::AnalysisRequest {
         preset: analysis_utils::map_preset(preset),

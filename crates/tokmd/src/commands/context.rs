@@ -11,12 +11,22 @@ use crate::context_pack;
 use crate::progress::Progress;
 
 pub(crate) fn handle(args: cli::CliContextArgs, global: &cli::GlobalArgs) -> Result<()> {
-    handle_with_selection(args, global, |_| Ok(()))
+    handle_with_selection(args, global, &[], |_| Ok(()))
+}
+
+#[cfg(feature = "analysis")]
+pub(super) fn write_packet_context(
+    args: cli::CliContextArgs,
+    global: &cli::GlobalArgs,
+    outputs: &[&Path],
+) -> Result<()> {
+    handle_with_selection(args, global, outputs, |_| Ok(()))
 }
 
 fn handle_with_selection(
     args: cli::CliContextArgs,
     global: &cli::GlobalArgs,
+    packet_outputs: &[&Path],
     after_selection: impl FnOnce(&[tokmd_types::ContextFileRow]) -> Result<()>,
 ) -> Result<()> {
     let progress = Progress::new(!global.no_progress);
@@ -41,7 +51,8 @@ fn handle_with_selection(
                 .unwrap_or_else(|| vec![dir.clone()])
         })
         .collect::<Vec<_>>();
-    let destinations = plan_outputs(&args, global, &root, &bundle_paths)?;
+    let mut destinations = plan_outputs(&args, global, &root, &bundle_paths)?;
+    destinations.paths.extend_from_slice(packet_outputs);
     let scan_opts = tokmd_settings::ScanOptions::from(global);
     let languages = scan::scan_excluding_outputs(&paths, &scan_opts, &destinations.paths)?;
     let sources = context_pack::SourcePaths::from_languages(&languages)?;
@@ -106,6 +117,19 @@ fn handle_with_selection(
         crate::diagnostic(format_args!("{warning}"));
     }
 
+    if !packet_outputs.is_empty() {
+        // The outer packet owns publication. Render the same list without
+        // announcing a temporary filename or appending to a log.
+        let (used, utilization) = context_pack::budget_usage(selected, budget);
+        let list =
+            context_pack::format_list_output(selected, budget, used, utilization, args.strategy);
+        let path = args
+            .output
+            .as_deref()
+            .ok_or_else(|| anyhow::anyhow!("Missing context stage"))?;
+        crate::bundle_generation::write_file(path, list)?;
+        return Ok(());
+    }
     write_selection(&args, &sources, budget, &destinations, &select_result)
 }
 
@@ -276,7 +300,7 @@ mod required_read_tests {
         args.paths = Some(vec![input]);
         args.bundle_dir = Some(bundle);
         args.log = Some(log.clone());
-        let result = handle_with_selection(args, &cli.global, |_| {
+        let result = handle_with_selection(args, &cli.global, &[], |_| {
             std::os::unix::fs::symlink(&manifest, &log)?;
             Ok(())
         });
@@ -302,7 +326,7 @@ mod required_read_tests {
                 Some(crate::cli::Commands::Context(args)) => args,
                 _ => anyhow::bail!("wrong fixture command"),
             };
-            handle_with_selection(args, &cli.global, mutate)
+            handle_with_selection(args, &cli.global, &[], mutate)
         })
     }
 }
