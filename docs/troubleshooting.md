@@ -36,6 +36,24 @@ the file named above and regenerate a truncated or hand-edited receipt with
 `tokmd run`, `tokmd export`, or `tokmd analyze`, then retry. A directory named
 `toml` does not change the receipt's JSON format.
 
+For export JSONL input, `tokmd analyze` names the selected payload and the
+physical `JSONL line` that failed, counting blank lines. Syntax errors can
+also include a column within that record. Invalid file rows and metadata
+arguments report the reason without quoting field values. Correct or regenerate
+the named export and retry the same command. A malformed export produces no
+analysis receipt on stdout.
+
+If `tokmd analyze` reports a run receipt cycle, set `export_file` in the named
+manifest to the run's JSON or JSONL data file (normally `export.jsonl`).
+Relative references in a chain start at the original run directory. To analyze
+a source file directly, pass its path to `tokmd analyze` instead of linking it
+from the manifest.
+
+For `tokmd diff`, an explicit language receipt can have any filename, including
+`receipt.json`. A run manifest selects its own `lang_file`. Check that the
+declared file exists alongside the manifest or at the stated relative path.
+A nearby `lang.json` cannot replace a missing declared file.
+
 Gate `--policy` and `--ratchet-config` files use TOML, even when their filenames
 end in `.json`. For `Failed to parse policy TOML`, fix the selected file's TOML
 syntax and key names, then retry. Regenerating the input receipt does not repair
@@ -664,13 +682,17 @@ quality gate does not leave a long-lived local build tree behind.
 On Unix-like systems, `cargo gate-check` also refuses to start when free disk
 drops below the `TOKMD_MIN_FREE_GB` threshold.
 
-Before creating its disposable target dir, the gate prunes stale
-`tokmd-gate-target-*` directories left in the system temp dir by earlier runs
-that were killed before their cleanup could run (for example a cancelled CI
-job). Only directories older than `TOKMD_GATE_STALE_HOURS` (default `3`) are
-removed, so a concurrently running gate is never disturbed. This prevents
-accumulated orphan target trees on long-lived self-hosted runners from tripping
-the `TOKMD_MIN_FREE_GB` guard with false failures (issue #309).
+The gate cleans up only the disposable target it creates for the current
+invocation. Targets left by interrupted runs are preserved, as are targets
+selected through `CARGO_TARGET_DIR`. Neither gate startup nor self-hosted CI
+setup deletes other runs' targets by age: fresh writes inside `debug/deps` do
+not refresh the top-level directory's modification time, so age cannot establish
+that a target is abandoned. `TOKMD_GATE_STALE_HOURS` no longer controls cleanup.
+
+Accumulated targets can still exhaust disk space. The existing
+`TOKMD_MIN_FREE_GB` guard continues to refuse builds under pressure. Arrange
+owner-directed cleanup after identifying which targets are no longer needed;
+preserve active builds, reusable caches, and evidence.
 
 This repo also defaults Windows MSVC builds to line-table debuginfo so future local builds generate much smaller symbol files than full PDB output.
 If you need full local symbols for a debugging session, use:

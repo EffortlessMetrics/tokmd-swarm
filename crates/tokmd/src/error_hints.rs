@@ -93,6 +93,18 @@ impl std::fmt::Display for InvalidLangProfileFormat {
 
 impl std::error::Error for InvalidLangProfileFormat {}
 
+/// The JSON parsed but its shape or referenced artifact cannot supply a diff.
+#[derive(Debug)]
+pub(crate) struct InvalidDiffReceipt(pub(crate) String);
+
+impl std::fmt::Display for InvalidDiffReceipt {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter.write_str(&self.0)
+    }
+}
+
+impl std::error::Error for InvalidDiffReceipt {}
+
 // Derive the concrete parser error from a nonoptional settings interface.
 trait ResultError {
     type Error;
@@ -229,6 +241,10 @@ fn classify_recovery(err: &Error, chain: &[String]) -> Option<LocalRecovery> {
         if has_context(chain, &["failed to read receipt from "]) {
             return Some(LocalRecovery::Encoding(FileRole::Receipt));
         }
+    }
+
+    if err.is::<InvalidDiffReceipt>() {
+        return Some(LocalRecovery::Json);
     }
 
     let native_io = err
@@ -404,9 +420,56 @@ fn authoritative_hints(recovery: LocalRecovery, chain: &[String]) -> Vec<String>
     out
 }
 
+/// Deserializing a JSON value can quote arbitrary field contents in the cause.
+/// Keep the native cause for classification and restrict only CLI rendering.
+#[derive(Debug)]
+pub(crate) struct JsonlData {
+    pub(crate) line: usize,
+    pub(crate) section: &'static str,
+}
+
+impl std::fmt::Display for JsonlData {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(
+            formatter,
+            "Failed to parse export JSONL line {} ({})",
+            self.line, self.section
+        )
+    }
+}
+
+fn jsonl_data_reason(error: &serde_json::Error) -> &'static str {
+    // Never splice strings from Serde into a data error. Unknown messages
+    // (including future formats) fall back to a fixed description.
+    let message = error.to_string();
+    if message.starts_with("unknown variant ") {
+        "unknown variant"
+    } else if message.starts_with("missing field ") {
+        "missing required field"
+    } else if message.ends_with(", expected usize") {
+        "invalid value, expected usize"
+    } else if message.starts_with("invalid type:") {
+        "invalid field type"
+    } else {
+        "invalid field value"
+    }
+}
+
+fn format_jsonl_data_error(err: &Error) -> String {
+    err.chain()
+        .map(|cause| match cause.downcast_ref::<serde_json::Error>() {
+            Some(error) => jsonl_data_reason(error).to_owned(),
+            None => cause.to_string(),
+        })
+        .collect::<Vec<_>>()
+        .join(": ")
+}
+
 pub(crate) fn format(err: &Error) -> String {
     let mut out = if let Some(token) = missing_path_as_unrecognized_subcommand(err) {
         format!("Error: Unrecognized subcommand '{token}'")
+    } else if err.downcast_ref::<JsonlData>().is_some() {
+        format!("Error: {}", format_jsonl_data_error(err))
     } else {
         format!("Error: {err:#}")
     };
@@ -462,6 +525,14 @@ fn looks_like_bare_subcommand_token(token: &str) -> bool {
 }
 
 fn suggestions(err: &Error) -> Vec<String> {
+    if err.downcast_ref::<crate::stdout::Failure>().is_some() {
+        return Vec::new();
+    }
+    #[cfg(feature = "analysis")]
+    if err.is::<crate::export_bundle::InvalidExportFile>() {
+        return vec!["Set export_file in the named receipt to the data file (usually export.jsonl), then retry.".into()];
+    }
+
     let chain: Vec<String> = err.chain().map(|e| e.to_string()).collect();
     let haystack = chain.join(" | ").to_ascii_lowercase();
     let mut out: Vec<String> = Vec::new();
@@ -1206,6 +1277,20 @@ mod tests {
         assert!(
             !hints.iter().any(|h| h.contains("tokmd JSON receipt")),
             "TOML parse errors must not get the JSON receipt hint, got: {hints:?}"
+        );
+    }
+
+    #[test]
+    fn remote_broken_pipe_retains_transient_hints() {
+        let err = anyhow::Error::new(std::io::Error::new(
+            std::io::ErrorKind::BrokenPipe,
+            "broken pipe",
+        ))
+        .context("Failed to write remote request");
+        assert!(
+            suggestions(&err)
+                .iter()
+                .any(|hint| hint.contains("Retry with backoff"))
         );
     }
 

@@ -1,4 +1,3 @@
-use std::io::Write;
 use std::path::{Path, PathBuf};
 
 use crate::cli;
@@ -89,13 +88,17 @@ fn handle_with_selection(
         ) {
             Some(scores) => {
                 if scores.hotspots.is_empty() && args.git {
-                    eprintln!("Warning: no git history found for scanned files");
+                    crate::diagnostic(format_args!(
+                        "Warning: no git history found for scanned files"
+                    ));
                 }
                 Some(scores)
             }
             None => {
                 if args.git {
-                    eprintln!("Warning: git data unavailable, falling back to code lines");
+                    crate::diagnostic(format_args!(
+                        "Warning: git data unavailable, falling back to code lines"
+                    ));
                 }
                 None
             }
@@ -113,6 +116,7 @@ fn handle_with_selection(
         args.rank_by,
         git_scores.as_ref(),
         &context_pack::SelectOptions {
+            input_paths: &paths,
             no_smart_exclude: args.no_smart_exclude,
             max_file_pct: args.max_file_pct,
             max_file_tokens: args.max_file_tokens,
@@ -152,7 +156,7 @@ fn handle_with_selection(
         && let Some(warning) = &select_result.budget_warning
     {
         // Optional guidance must not turn a successful payload into a failure.
-        writeln!(std::io::stderr().lock(), "{warning}").unwrap_or_default();
+        crate::diagnostic(format_args!("{warning}"));
     }
 
     // Determine output destination for logging
@@ -189,10 +193,10 @@ fn handle_with_selection(
     // Check size threshold and emit warning if exceeded (after writing)
     let max_bytes = args.max_output_bytes;
     if max_bytes > 0 && total_bytes as u64 > max_bytes {
-        eprintln!(
+        crate::diagnostic(format_args!(
             "Warning: output size ({} bytes) exceeds threshold ({} bytes). Consider using --bundle-dir for large outputs.",
             total_bytes, max_bytes
-        );
+        ));
     }
 
     // Handle log append

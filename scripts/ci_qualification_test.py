@@ -210,6 +210,129 @@ class AdmissionTests(unittest.TestCase):
                 self.assertEqual(Q.main(), 0)
             self.assertIn("admitted=true\n", output.read_text())
 
+    def test_job_deadline_at_admission_after_successful_ref_read(self):
+        event, context, refs = self.native_request()
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            event_path = root / "event"
+            event_path.write_text(json.dumps(event))
+            endpoint = time.monotonic_ns() + 10_000_000_000
+            for offset in (-1, 0, 1):
+                output = root / f"output-{offset}"
+                env = dict(GITHUB_EVENT_NAME="pull_request", GITHUB_EVENT_PATH=str(event_path),
+                           GITHUB_REPOSITORY=Q.REPOSITORY, GITHUB_REF=context["ref"],
+                           GITHUB_SHA=context["sha"], GITHUB_WORKFLOW_SHA=context["workflow_sha"],
+                           GITHUB_OUTPUT=str(output), GITHUB_ENV=str(root / "environment"),
+                           CI_BUDGET_MONO_NS=str(endpoint))
+                with self.subTest(offset=offset), patch.dict(os.environ, env, clear=True), \
+                        patch.object(Q.time, "monotonic_ns", return_value=endpoint - 10) as clock:
+                    def collect(*args):
+                        clock.return_value = endpoint + offset
+                        return refs
+
+                    with patch.object(Q, "live_refs", side_effect=collect) as read:
+                        status = Q.main()
+                    read.assert_called_once()
+                    self.assertEqual(status, 0 if offset < 0 else 1)
+                    result = output.read_text() if output.exists() else ""
+                    self.assertEqual("admitted=true" in result.splitlines(), offset < 0)
+                    self.assertFalse((root / "environment").exists(), "inherited anchor was rewritten")
+
+    def test_fresh_job_anchor_uses_earlier_deadline_across_git_clock_steps(self):
+        event, context, refs = self.native_request()
+        deadline = int(Q.request_inputs(event, context)[0]["deadline_epoch"])
+        second = 1_000_000_000
+        # The lookup takes one second, while the wall clock jumps in either direction.
+        for wall_delta, remaining in ((121 * second, 479 * second),
+                                      (121 * second + 1, 479 * second - 1),
+                                      (-119 * second, 599 * second)):
+            with self.subTest(wall_delta=wall_delta), tempfile.TemporaryDirectory() as directory:
+                root = Path(directory)
+                source, output, environment = (root / name for name in ("event", "output", "environment"))
+                source.write_text(json.dumps(event))
+                env = dict(GITHUB_EVENT_NAME="pull_request", GITHUB_EVENT_PATH=str(source),
+                           GITHUB_REPOSITORY=Q.REPOSITORY, GITHUB_REF=context["ref"],
+                           GITHUB_SHA=context["sha"], GITHUB_WORKFLOW_SHA=context["workflow_sha"],
+                           GITHUB_OUTPUT=str(output), GITHUB_ENV=str(environment))
+                wall_ns = (deadline - 600) * second
+                with patch.dict(os.environ, env, clear=True), \
+                        patch.object(time, "time", side_effect=lambda: wall_ns / second), \
+                        patch.object(time, "time_ns", return_value=wall_ns) as wall, \
+                        patch.object(time, "monotonic_ns", return_value=second) as mono:
+                    def read_wall():
+                        # A pause after sampling wall time must not add to the budget.
+                        mono.return_value += 7
+                        return wall_ns
+
+                    def collect(*args):
+                        nonlocal wall_ns
+                        mono.return_value += second
+                        wall_ns += wall_delta
+                        wall.side_effect = read_wall
+                        return refs
+
+                    with patch.object(Q, "live_refs", side_effect=collect):
+                        self.assertEqual(Q.main(), 0)
+                self.assertIn("admitted=true", output.read_text().splitlines())
+                exported = dict(line.split("=", 1) for line in environment.read_text().splitlines())
+                self.assertEqual(exported["QUALIFICATION_DEADLINE"], str(deadline))
+                self.assertEqual(int(exported["CI_BUDGET_MONO_NS"]) - 2 * second, remaining)
+
+    def test_clock_rollback_during_event_parsing_cannot_restart_source_budget(self):
+        event, context, _ = self.native_request()
+        deadline = int(Q.request_inputs(event, context)[0]["deadline_epoch"])
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            source = root / "event"
+            source.write_text(json.dumps(event))
+            env = dict(GITHUB_EVENT_NAME="pull_request", GITHUB_EVENT_PATH=str(source),
+                       GITHUB_REPOSITORY=Q.REPOSITORY, GITHUB_REF=context["ref"],
+                       GITHUB_SHA=context["sha"], GITHUB_WORKFLOW_SHA=context["workflow_sha"],
+                       GITHUB_OUTPUT=str(root / "output"))
+            with patch.dict(os.environ, env, clear=True), \
+                    patch.object(time, "time", return_value=deadline - 2), \
+                    patch.object(time, "time_ns", return_value=(deadline - 1) * 10**9) as wall, \
+                    patch.object(time, "monotonic_ns", return_value=10**9) as mono, \
+                    patch.object(subprocess, "Popen", side_effect=AssertionError("late Git launch")):
+                def parse(stream):
+                    mono.return_value += 10**9
+                    wall.return_value -= 10**9
+                    return json.loads(stream.read())
+
+                with patch.object(Q.json, "load", side_effect=parse):
+                    self.assertEqual(Q.main(), 1)
+                self.assertFalse((root / "output").exists())
+
+    def test_output_setup_cannot_consume_the_last_instant_of_the_request(self):
+        event, context, refs = self.native_request()
+        deadline = int(Q.request_inputs(event, context)[0]["deadline_epoch"])
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            source, output = root / "event", root / "output"
+            source.write_text(json.dumps(event))
+            env = dict(GITHUB_EVENT_NAME="pull_request", GITHUB_EVENT_PATH=str(source),
+                       GITHUB_REPOSITORY=Q.REPOSITORY, GITHUB_REF=context["ref"],
+                       GITHUB_SHA=context["sha"], GITHUB_WORKFLOW_SHA=context["workflow_sha"],
+                       GITHUB_OUTPUT=str(output), CI_BUDGET_MONO_NS=str(time.monotonic_ns() + 900_000_000_000))
+            for delta in (-1, 0, 1):
+                output.write_text("existing=value\n")
+                with self.subTest(delta=delta), patch.dict(os.environ, env, clear=True), \
+                        patch.object(Q, "live_refs", return_value=refs), \
+                        patch.object(time, "time_ns", return_value=time.time_ns()) as clock:
+                    def delayed_open(path, *args, **kwargs):
+                        stream = open(path, *args, **kwargs)
+                        if path == str(output):
+                            clock.return_value = deadline * 1_000_000_000 + delta
+                        return stream
+
+                    with patch.object(Q, "open", side_effect=delayed_open, create=True):
+                        status = Q.main()
+                    self.assertEqual(status, 0 if delta < 0 else 1)
+                    if delta < 0:
+                        self.assertIn("admitted=true", output.read_text().splitlines())
+                    else:
+                        self.assertEqual(output.read_text(), "existing=value\n")
+
     def test_native_label_alone_closed_wrong_pr_or_stale_merge_cannot_admit(self):
         event, context, refs = self.native_request()
         cases = [dict(event, pull_request=dict(event["pull_request"], body="")),
