@@ -1,25 +1,17 @@
 //! Drive destination conflicts through the binary, including paths that do not yet exist.
 use std::fs;
 use std::path::Path;
-use std::time::Duration;
+#[path = "context_destinations/fixture.rs"]
+mod fixture;
+
+use fixture::fixture;
 
 use anyhow::{Result, ensure};
 use assert_cmd::Command;
 
 fn bundle(root: &Path, command: &str) -> Command {
-    let mut cmd = Command::new(env!("CARGO_BIN_EXE_tokmd"));
-    cmd.current_dir(root)
-        .timeout(Duration::from_secs(10))
-        .args([
-            "--no-progress",
-            "--config",
-            "none",
-            command,
-            "--no-git",
-            "--force",
-            "--output-dir",
-            "out",
-        ]);
+    let mut cmd = fixture::command(root, command);
+    cmd.args(["--no-git", "--force", "--output-dir", "out"]);
     cmd
 }
 
@@ -41,8 +33,8 @@ fn expect_conflict(cmd: &mut Command, detail: &str) -> Result<()> {
 
 #[test]
 fn a_separate_log_in_the_bundle_directory_can_be_appended() -> Result<()> {
-    let tmp = tempfile::tempdir()?;
-    let root = tmp.path();
+    let (_tmp, cwd) = fixture()?;
+    let root = cwd.as_path();
     let out = root.join("out");
     fs::write(root.join("input.rs"), "fn demo() {}")?;
     for _ in 0..2 {
@@ -59,18 +51,15 @@ fn a_separate_log_in_the_bundle_directory_can_be_appended() -> Result<()> {
 
 #[test]
 fn nonempty_handoff_directory_with_a_remote_sounding_name_gets_local_advice() -> Result<()> {
-    let tmp = tempfile::tempdir()?;
-    let root = tmp.path();
+    let (_tmp, cwd) = fixture()?;
+    let root = cwd.as_path();
     fs::write(root.join("input.rs"), "fn demo() {}")?;
     for name in ["timeout", "rate_limit"] {
         let dir = root.join(name);
         fs::create_dir(&dir)?;
         fs::write(dir.join("notes"), "keep")?;
-        let mut cmd = Command::new(env!("CARGO_BIN_EXE_tokmd"));
-        cmd.current_dir(root)
-            .timeout(Duration::from_secs(10))
-            .args(["--no-progress", "--config", "none", "handoff", "input.rs"])
-            .args(["--no-git", "--output-dir", name]);
+        let mut cmd = fixture::command(root, "handoff");
+        cmd.args(["input.rs", "--no-git", "--output-dir", name]);
         expect_conflict(&mut cmd, "--force")?;
         assert_eq!(fs::read_to_string(dir.join("notes"))?, "keep");
         assert_eq!(fs::read_dir(dir)?.count(), 1);
@@ -81,8 +70,8 @@ fn nonempty_handoff_directory_with_a_remote_sounding_name_gets_local_advice() ->
 #[cfg(unix)]
 #[test]
 fn log_cannot_claim_staging_through_an_existing_parent_alias() -> Result<()> {
-    let tmp = tempfile::tempdir()?;
-    let root = tmp.path();
+    let (_tmp, cwd) = fixture()?;
+    let root = cwd.as_path();
     let out = root.join("out");
     fs::create_dir(&out)?;
     fs::write(root.join("input.rs"), "fn demo() {}")?;
@@ -99,8 +88,8 @@ fn log_cannot_claim_staging_through_an_existing_parent_alias() -> Result<()> {
 
 #[test]
 fn handoff_cannot_publish_over_an_explicit_input() -> Result<()> {
-    let tmp = tempfile::tempdir()?;
-    let root = tmp.path();
+    let (_tmp, cwd) = fixture()?;
+    let root = cwd.as_path();
     let out = root.join("out");
     fs::create_dir(&out)?;
     for member in [
@@ -125,8 +114,8 @@ fn handoff_cannot_publish_over_an_explicit_input() -> Result<()> {
 
 #[test]
 fn packet_and_linked_files_must_stay_external_to_handoff() -> Result<()> {
-    let tmp = tempfile::tempdir()?;
-    let root = tmp.path();
+    let (_tmp, cwd) = fixture()?;
+    let root = cwd.as_path();
     let out = root.join("out");
     fs::create_dir(&out)?;
     fs::write(root.join("demo.rs"), "fn example() {}")?;
@@ -188,8 +177,8 @@ fn packet_and_linked_files_must_stay_external_to_handoff() -> Result<()> {
 #[cfg(unix)]
 #[test]
 fn proof_link_resolves_the_literal_native_name() -> Result<()> {
-    let tmp = tempfile::tempdir()?;
-    let root = tmp.path();
+    let (_tmp, cwd) = fixture()?;
+    let root = cwd.as_path();
     let source = r"out\manifest.json";
     fs::write(root.join("demo.rs"), "fn example() {}")?;
     fs::write(root.join(source), b"{\"plan\":true}")?;
@@ -214,8 +203,8 @@ fn proof_link_resolves_the_literal_native_name() -> Result<()> {
 fn refuse_lossy_external_link_before_replacing_a_manifest() -> Result<()> {
     use std::ffi::OsStr;
     use std::os::unix::ffi::OsStrExt;
-    let tmp = tempfile::tempdir()?;
-    let root = tmp.path();
+    let (_tmp, cwd) = fixture()?;
+    let root = cwd.as_path();
     let source = OsStr::from_bytes(b"timeout-\xff.json");
     fs::write(root.join("demo.rs"), "fn example() {}")?;
     // Other Unix filesystems can reject this name during fixture setup.
