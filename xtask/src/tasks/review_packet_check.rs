@@ -86,13 +86,9 @@ fn validate_review_packet_dir(dir: &Path) -> Result<ReviewPacketCheckReport> {
         .canonicalize()
         .with_context(|| format!("resolve review packet directory {}", dir.display()))?;
 
-    let manifest_path = dir.join("manifest.json");
-    let evidence_path = dir.join("evidence.json");
-    let review_map_path = dir.join("review-map.json");
-
-    let manifest_value = read_json(&manifest_path, "manifest.json")?;
-    let evidence_value = read_json(&evidence_path, "evidence.json")?;
-    let review_map_value = read_json(&review_map_path, "review-map.json")?;
+    let manifest_value = read_json(&packet_root, "manifest.json")?;
+    let evidence_value = read_json(&packet_root, "evidence.json")?;
+    let review_map_value = read_json(&packet_root, "review-map.json")?;
 
     let mut errors = Vec::new();
     errors.extend(validate_json_schema(
@@ -146,7 +142,25 @@ fn write_check_receipt(path: &Path, report: &ReviewPacketCheckReport) -> Result<
     fs::write(path, format!("{json}\n")).with_context(|| format!("write {}", path.display()))
 }
 
-fn read_json(path: &Path, label: &str) -> Result<Value> {
+/// The caller supplies the canonical root and either a fixed packet name or
+/// a relative path accepted by `packet_relative_path`.
+fn regular_packet_file(root: &Path, relative: &Path) -> Result<PathBuf> {
+    let path = root.join(relative);
+    let metadata = fs::symlink_metadata(&path).context("is missing")?;
+    if !metadata.file_type().is_file() {
+        bail!("is not a regular file");
+    }
+    // A regular leaf can still be reached through a directory link.
+    let resolved = path.canonicalize().context("could not be resolved")?;
+    if !resolved.starts_with(root) {
+        bail!("resolves outside packet directory");
+    }
+    Ok(resolved)
+}
+
+fn read_json(root: &Path, label: &str) -> Result<Value> {
+    let path = regular_packet_file(root, Path::new(label))
+        .map_err(|err| anyhow::anyhow!("failed to read {label}: {err:#}"))?;
     let content = fs::read_to_string(path).with_context(|| format!("failed to read {label}"))?;
     serde_json::from_str(&content).with_context(|| format!("failed to parse {label}"))
 }
@@ -194,36 +208,10 @@ fn validate_manifest_artifacts(dir: &Path, artifacts: &[ReviewPacketArtifact]) -
             ));
         }
 
-        let artifact_path = dir.join(&relative_path);
-        match fs::symlink_metadata(&artifact_path) {
-            Ok(metadata) if metadata.file_type().is_file() => {
-                // A regular leaf can still be reached through a directory link.
-                // Resolve it before reading bytes to establish packet containment.
-                match artifact_path.canonicalize() {
-                    Ok(resolved) if resolved.starts_with(dir) => {}
-                    Ok(_) => {
-                        errors.push(format!(
-                            "artifact `{}` path `{display_path}` resolves outside packet directory",
-                            artifact.id
-                        ));
-                        continue;
-                    }
-                    Err(err) => {
-                        errors.push(format!(
-                            "artifact `{}` path `{display_path}` could not be resolved: {err}",
-                            artifact.id
-                        ));
-                        continue;
-                    }
-                }
-                verify_artifact_hash(&artifact_path, &display_path, artifact, &mut errors);
-            }
-            Ok(_) => errors.push(format!(
-                "artifact `{}` path `{display_path}` is not a regular file",
-                artifact.id
-            )),
+        match regular_packet_file(dir, &relative_path) {
+            Ok(path) => verify_artifact_hash(&path, &display_path, artifact, &mut errors),
             Err(err) => errors.push(format!(
-                "artifact `{}` path `{display_path}` is missing: {err}",
+                "artifact `{}` path `{display_path}` {err:#}",
                 artifact.id
             )),
         }
@@ -571,7 +559,7 @@ mod tests {
     #[cfg(unix)]
     fn append_proof_artifact(dir: &Path, path: &str, content: &str) -> anyhow::Result<()> {
         let manifest_path = dir.join("manifest.json");
-        let mut manifest = super::read_json(&manifest_path, "manifest.json")?;
+        let mut manifest = super::read_json(&dir.canonicalize()?, "manifest.json")?;
         let artifacts = manifest
             .get_mut("artifacts")
             .and_then(Value::as_array_mut)
