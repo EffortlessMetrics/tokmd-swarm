@@ -9,10 +9,15 @@ use anyhow::{Context, Result, ensure};
 use tokmd_scan::walk::list_files;
 
 fn git(root: &Path, args: &[&OsStr]) -> Result<Vec<u8>> {
-    let output = Command::new("git")
-        .env_remove("GIT_DIR")
-        .env_remove("GIT_WORK_TREE")
-        .env_remove("GIT_INDEX_FILE")
+    let mut command = Command::new("git");
+    for (name, _) in std::env::vars_os() {
+        if name.to_string_lossy().starts_with("GIT_") {
+            command.env_remove(name);
+        }
+    }
+    let output = command
+        .env("GIT_CONFIG_NOSYSTEM", "1")
+        .env("GIT_CONFIG_GLOBAL", root.join(".gitconfig"))
         .current_dir(root)
         .args(args)
         .output()

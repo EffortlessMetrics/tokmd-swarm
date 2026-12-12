@@ -16,20 +16,30 @@ use std::process::Command;
 use anyhow::{Context, Result, ensure};
 use serde_json::Value;
 
+fn fixture_command(root: &Path, program: &str) -> Command {
+    let mut cmd = Command::new(program);
+    // A parent Git worktree must never receive the fixture's objects or index.
+    for (name, _) in std::env::vars_os() {
+        if name.to_string_lossy().starts_with("GIT_") {
+            cmd.env_remove(name);
+        }
+    }
+    cmd.current_dir(root)
+        .env("GIT_CONFIG_NOSYSTEM", "1")
+        .env("GIT_CONFIG_GLOBAL", root.join(".gitconfig"));
+    cmd
+}
+
 fn stage(root: &Path) -> Result<()> {
-    let output = Command::new("git")
-        .env_remove("GIT_DIR")
-        .env_remove("GIT_WORK_TREE")
-        .env_remove("GIT_INDEX_FILE")
+    let output = fixture_command(root, "git")
         .args(["add", "--all", "--force"])
-        .current_dir(root)
         .output()?;
     ensure!(output.status.success(), "Git staging failed: {output:?}");
     Ok(())
 }
 
 fn analyze(root: &Path) -> Result<Value> {
-    let output = Command::new(env!("CARGO_BIN_EXE_tokmd"))
+    let output = fixture_command(root, env!("CARGO_BIN_EXE_tokmd"))
         .args([
             "--no-progress",
             "--config",
@@ -41,8 +51,9 @@ fn analyze(root: &Path) -> Result<Value> {
             "--format",
             "json",
         ])
+        .env("TOKMD_CONFIG", root.join(".git/tokmd.toml"))
         .env_remove("TOKMD_PROFILE")
-        .current_dir(root)
+        .env_remove("TOKMD_PROGRESS_EVENTS")
         .output()?;
     ensure!(output.status.success(), "Analysis failed: {output:?}");
     ensure!(output.stderr.is_empty(), "Unexpected stderr: {output:?}");
@@ -52,14 +63,12 @@ fn analyze(root: &Path) -> Result<Value> {
 #[test]
 fn non_utf8_git_discovery_is_explicitly_partial_and_rename_recovers() -> Result<()> {
     let root = tempfile::tempdir()?;
-    let init = Command::new("git")
-        .env_remove("GIT_DIR")
-        .env_remove("GIT_WORK_TREE")
-        .env_remove("GIT_INDEX_FILE")
+    let init = fixture_command(root.path(), "git")
         .args(["init", "-q"])
-        .current_dir(root.path())
         .output()?;
     ensure!(init.status.success(), "Git initialization failed: {init:?}");
+    // Keep configuration outside the tracked inventory.
+    fs::write(root.path().join(".git/tokmd.toml"), "")?;
     fs::write(root.path().join("main.rs"), b"fn main() {}\n")?;
     fs::write(root.path().join("raw-\u{fffd}.png"), b"valid-image")?;
     let invalid = root
