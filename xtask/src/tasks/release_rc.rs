@@ -207,12 +207,17 @@ mod tests {
 
     #[test]
     fn a_new_minor_needs_two_confirmed_absences_for_its_own_alias() -> Result<()> {
+        fn target<'a>(doc: &'a mut Value, side: &str, key: &str) -> Result<&'a mut Value> {
+            doc.pointer_mut(&format!("/rc_policy/{side}/{key}"))
+                .context("fixture target")
+        }
+
         let missing = json!({"confirmed_absent": "1.16"});
         let mut doc: Value = serde_json::from_str(&FIXTURE.replace("1.15.1-rc.1", "1.16.0-rc.1"))?;
         let mut old: Value = serde_json::from_str(FIXTURE)?;
         for side in ["before", "after"] {
-            doc["rc_policy"][side]["ghcr_minor"] = missing.clone();
-            old["rc_policy"][side]["ghcr_minor"] = json!({"confirmed_absent": "1.15"});
+            *target(&mut doc, side, "ghcr_minor")? = missing.clone();
+            *target(&mut old, side, "ghcr_minor")? = json!({"confirmed_absent": "1.15"});
         }
         let receipt = read(&doc)?;
         ensure!(receipt.complete && !receipt.authenticated);
@@ -221,13 +226,16 @@ mod tests {
 
         for side in ["before", "after"] {
             let mut changed = doc.clone();
-            changed["rc_policy"][side]["ghcr_minor"] = json!(format!("sha256:{}", "d".repeat(64)));
+            *target(&mut changed, side, "ghcr_minor")? =
+                json!(format!("sha256:{}", "d".repeat(64)));
             ensure!(read(&changed).is_err());
             let mut omitted = doc.clone();
-            omitted["rc_policy"][side]
-                .as_object_mut()
+            omitted
+                .pointer_mut(&format!("/rc_policy/{side}"))
+                .and_then(Value::as_object_mut)
                 .context("targets")?
-                .remove("ghcr_minor");
+                .remove("ghcr_minor")
+                .context("minor alias")?;
             ensure!(read(&omitted).is_err());
         }
         for bad in [
@@ -239,14 +247,14 @@ mod tests {
         ] {
             let mut changed = doc.clone();
             for side in ["before", "after"] {
-                changed["rc_policy"][side]["ghcr_minor"] = bad.clone();
+                *target(&mut changed, side, "ghcr_minor")? = bad.clone();
             }
             ensure!(read(&changed).is_err(), "accepted {bad}");
         }
         for key in ["ghcr_major", "ghcr_latest", "action_v1"] {
             let mut changed = doc.clone();
             for side in ["before", "after"] {
-                changed["rc_policy"][side][key] = missing.clone();
+                *target(&mut changed, side, key)? = missing.clone();
             }
             ensure!(read(&changed).is_err(), "accepted absence for {key}");
         }
