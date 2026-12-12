@@ -5,7 +5,7 @@ use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result, bail};
 use serde_json::{Value, json};
-use tokmd_analysis::ast::{SyntaxParseOptions, SyntaxParseReceipt, parse_syntax_receipt};
+use tokmd_analysis::ast::{SyntaxParseOptions, SyntaxParseReceipt, parse_syntax_file};
 
 use crate::cli;
 use crate::commands::check_ignore::matches_glob;
@@ -52,8 +52,8 @@ pub(crate) fn build_syntax_packet(args: &cli::SyntaxArgs, excluded: &[String]) -
     let mut receipts = Vec::new();
     for path in files {
         let display = display_path(&path, &cwd);
-        let source = match std::fs::read_to_string(&path) {
-            Ok(source) => source,
+        let receipt = match parse_syntax_file(&path, &display, options) {
+            Ok(receipt) => receipt,
             Err(err) => {
                 push_unique(
                     &mut errors,
@@ -63,7 +63,6 @@ pub(crate) fn build_syntax_packet(args: &cli::SyntaxArgs, excluded: &[String]) -
             }
         };
 
-        let receipt = parse_syntax_receipt(&display, &source, options);
         push_advisory_warning(&receipt, &mut warnings);
         receipts.push(receipt.to_value());
     }
