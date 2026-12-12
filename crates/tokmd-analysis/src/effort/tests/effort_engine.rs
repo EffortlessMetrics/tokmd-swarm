@@ -20,7 +20,6 @@
 use std::collections::BTreeMap;
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::process::Command;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use crate::effort::{
@@ -62,22 +61,6 @@ fn mk_temp_dir(prefix: &str) -> PathBuf {
 fn write_file(path: &Path, body: &str) {
     fs::create_dir_all(path.parent().unwrap_or_else(|| Path::new("."))).unwrap();
     fs::write(path, body).unwrap();
-}
-
-/// Run a git command inside a temporary scenario repository.
-fn git(repo: &Path, args: &[&str]) {
-    let status = Command::new("git")
-        .arg("-C")
-        .arg(repo)
-        .args(args)
-        .status()
-        .unwrap();
-    assert!(
-        status.success(),
-        "git command failed: git {} {}",
-        repo.display(),
-        args.join(" ")
-    );
 }
 
 /// Build a compact `ExportData` fixture with predictable per-file inventory.
@@ -749,29 +732,25 @@ fn effort_confidence_distinguishes_signal_coverage() {
 /// section with changed-file counts, blast radius, and bounded effort impact when
 /// git delta support is enabled.
 #[test]
-fn effort_delta_infers_changed_files_modules_and_blast_radius() {
+fn effort_delta_infers_changed_files_modules_and_blast_radius() -> anyhow::Result<()> {
     let repo = mk_temp_dir("tokmd-effort-delta");
     fs::create_dir_all(repo.join("src")).unwrap();
     let _guard = TempDirGuard(repo.clone());
 
-    git(&repo, &["init"]);
-    git(&repo, &["config", "user.name", "tokmd-tests"]);
-    git(&repo, &["config", "user.email", "tokmd-tests@example.com"]);
-    // Disable commit signing so environments with a global signing config
-    // (e.g. some sandboxes) don't make this fixture unable to record commits.
-    git(&repo, &["config", "commit.gpgsign", "false"]);
-    git(&repo, &["config", "tag.gpgsign", "false"]);
-
-    write_file(&repo.join("src/main.rs"), "fn main() {}\n");
-    git(&repo, &["add", "."]);
-    git(&repo, &["commit", "-m", "initial"]);
-
-    write_file(
-        &repo.join("src/main.rs"),
-        "fn main() {\n    println!(\"hello\");\n}\n",
-    );
-    git(&repo, &["add", "."]);
-    git(&repo, &["commit", "-m", "add output"]);
+    #[cfg(feature = "git")]
+    {
+        use crate::effort::fixture_git;
+        fixture_git(&repo, &["init", "--quiet"])?;
+        write_file(&repo.join("src/main.rs"), "fn main() {}\n");
+        fixture_git(&repo, &["add", "."])?;
+        fixture_git(&repo, &["commit", "-qm", "initial"])?;
+        write_file(
+            &repo.join("src/main.rs"),
+            "fn main() {\n    println!(\"hello\");\n}\n",
+        );
+        fixture_git(&repo, &["add", "."])?;
+        fixture_git(&repo, &["commit", "-qm", "add output"])?;
+    }
 
     let export = make_export(12);
     let derived = make_derived(12, 0.0, 1);
@@ -811,6 +790,7 @@ fn effort_delta_infers_changed_files_modules_and_blast_radius() {
                 .contains("delta estimation requires the tokmd-git feature")
         );
     }
+    Ok(())
 }
 
 #[test]

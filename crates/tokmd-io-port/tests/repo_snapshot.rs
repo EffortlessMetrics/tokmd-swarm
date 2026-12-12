@@ -233,3 +233,162 @@ fn host_and_mem_snapshots_match_for_same_fixture() -> TestResult {
     assert_eq!(host_snapshot.len(), fixture.len());
     Ok(())
 }
+
+// Keep the 1.15 error surface exhaustive, even for an infallible provider.
+fn read_path<E>(error: tokmd_io_port::SnapshotError<E>) -> String {
+    match error {
+        tokmd_io_port::SnapshotError::Read { path, .. } => path,
+    }
+}
+
+#[test]
+fn provider_read_failures_remain_immediate() -> TestResult {
+    let fs = MemFs::new();
+    let mut builder = RepoSnapshot::builder(&fs, ".");
+    let error = builder
+        .add_path("missing.rs")
+        .err()
+        .ok_or("missing read error")?;
+    assert_eq!(read_path(error), "missing.rs");
+    Ok(())
+}
+
+#[test]
+fn rejected_path_stops_requesting_lazy_inputs() -> TestResult {
+    let mut fs = MemFs::new();
+    fs.add_bytes("a.rs", vec![1]);
+    let mut builder = RepoSnapshot::builder(&fs, ".");
+    let mut paths = ["a.rs", "./a.rs", "later.rs", "last.rs"].into_iter();
+    builder.add_paths(&mut paths)?;
+    assert_eq!(paths.as_slice(), ["later.rs", "last.rs"]);
+    builder.add_paths(&mut paths)?;
+    assert_eq!(paths.as_slice(), ["later.rs", "last.rs"]);
+    assert_eq!(
+        builder.try_build(),
+        Err(tokmd_io_port::SnapshotPathError::ConflictingPaths)
+    );
+    Ok(())
+}
+
+#[test]
+fn conflicting_provider_spellings_do_not_overwrite_prior_bytes() -> TestResult {
+    use std::convert::Infallible;
+    use std::path::Path;
+    use tokmd_io_port::{ReadFs, SnapshotPathError};
+
+    struct Exact;
+    impl ReadFs for Exact {
+        type Error = Infallible;
+        fn read_to_string(&self, path: &Path) -> Result<String, Infallible> {
+            Ok(path.to_string_lossy().into_owned())
+        }
+        fn read_bytes(&self, path: &Path) -> Result<Vec<u8>, Infallible> {
+            Ok(path.as_os_str().as_encoded_bytes().to_vec())
+        }
+        fn exists(&self, _: &Path) -> bool {
+            true
+        }
+        fn is_dir(&self, _: &Path) -> bool {
+            false
+        }
+        fn is_file(&self, _: &Path) -> bool {
+            true
+        }
+    }
+
+    for conflicting in ["src//a.rs", "./src/a.rs", "/src/a.rs"] {
+        let mut builder = RepoSnapshot::builder(&Exact, ".");
+        builder.add_paths(["src/a.rs", conflicting])?;
+        let snapshot = builder.build();
+        assert_eq!(
+            snapshot.validate(),
+            Err(SnapshotPathError::ConflictingPaths)
+        );
+        assert_eq!(snapshot.len(), 1);
+        assert_eq!(
+            snapshot.get("src/a.rs").ok_or("original lost")?.bytes(),
+            b"src/a.rs"
+        );
+        let mut checked = RepoSnapshot::builder(&Exact, ".");
+        checked.add_paths([conflicting, "src/a.rs"])?;
+        assert_eq!(
+            checked.try_build(),
+            Err(SnapshotPathError::ConflictingPaths)
+        );
+    }
+    Ok(())
+}
+
+#[cfg(unix)]
+#[test]
+fn host_snapshot_preserves_literal_backslash_and_rejects_raw_name_aliases() -> TestResult {
+    use std::ffi::OsStr;
+    use std::os::unix::ffi::OsStrExt;
+
+    let temp = tempfile::tempdir()?;
+    let root = temp.path();
+    std::fs::create_dir(root.join("literal"))?;
+    let nested = root.join("literal/name.rs");
+    let literal = root.join(r"literal\name.rs");
+    let replacement = root.join("raw-�.rs");
+    let entries = [
+        (&nested, "nested"),
+        (&literal, "literal"),
+        (&replacement, "valid"),
+    ];
+    for (path, bytes) in entries {
+        std::fs::write(path, bytes)?;
+    }
+    let mut builder = RepoSnapshot::builder(&HostFs, root);
+    builder.add_paths([&nested, &literal, &replacement])?;
+    let snapshot = builder.try_build()?;
+    assert_eq!(snapshot.len(), 3);
+    for (path, bytes) in entries {
+        assert_eq!(
+            snapshot.get(path).ok_or("missing captured path")?.bytes(),
+            bytes.as_bytes()
+        );
+    }
+
+    for (name, hex) in [
+        (b"raw-\xff.rs", "7261772dff2e7273"),
+        (b"raw-\xfe.rs", "7261772dfe2e7273"),
+    ] {
+        // Exercise raw bytes even if the host filesystem cannot store them.
+        let raw = root.join(OsStr::from_bytes(name));
+        let mut fs = MemFs::new();
+        fs.add_file(raw.clone(), "unsupported");
+        let mut builder = RepoSnapshot::builder(&fs, root);
+        builder.add_path(&raw)?;
+        let error = builder
+            .try_build()
+            .err()
+            .ok_or("captured unsupported name")?;
+        let diagnostic = error.to_string();
+        assert!(diagnostic.contains(hex) && diagnostic.contains("retry"));
+        assert!(!diagnostic.contains(root.to_str().ok_or("UTF-8 fixture root")?));
+        assert!(!snapshot.contains(&raw));
+    }
+    Ok(())
+}
+
+#[cfg(windows)]
+#[test]
+fn drive_relative_and_absolute_provider_paths_are_distinct() -> TestResult {
+    let mut fs = MemFs::new();
+    fs.add_file(r"C:src\a.rs", "relative");
+    fs.add_file(r"C:\src\a.rs", "absolute");
+    let mut builder = RepoSnapshot::builder(&fs, ".");
+    builder.add_paths([r"C:src\a.rs", r"C:\src\a.rs"])?;
+    let snapshot = builder.try_build()?;
+    assert_eq!(snapshot.len(), 2);
+    assert_eq!(
+        snapshot.get("C:src/a.rs").ok_or("drive-relative")?.bytes(),
+        b"relative"
+    );
+    assert_eq!(
+        snapshot.get("C:/src/a.rs").ok_or("drive-absolute")?.bytes(),
+        b"absolute"
+    );
+    Ok(())
+}

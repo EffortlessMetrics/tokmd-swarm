@@ -6,7 +6,7 @@ pub(super) fn estimate_cyclomatic(lang: &str, text: &str) -> usize {
     let mut complexity = 1usize;
 
     let keywords: &[&str] = match lang.to_lowercase().as_str() {
-        "rust" => &["if ", "match ", "while ", "for ", "loop ", "?", "&&", "||"],
+        "rust" => return rust_file_estimate(text),
         "javascript" | "typescript" => {
             &["if ", "case ", "while ", "for ", "?", "&&", "||", "catch "]
         }
@@ -28,6 +28,24 @@ pub(super) fn estimate_cyclomatic(lang: &str, text: &str) -> usize {
     }
 
     complexity
+}
+
+/// Used only when there are declarations or a clipped body but no complete
+/// function spans. Keep the file-level base and keyword weights while
+/// masking literals and comments in the same order as the function scorer.
+fn rust_file_estimate(text: &str) -> usize {
+    use crate::content::complexity::CodeLines;
+    use crate::source_complexity::RustControlFlow;
+
+    let source = CodeLines::new(text, "rust");
+    let lines = source.lines();
+    let mut rust = RustControlFlow::default();
+    let mut lines = lines.iter();
+    let mut score = 1;
+    while let Some(code) = lines.next() {
+        score += rust.decisions(code, lines.as_slice());
+    }
+    score
 }
 
 pub(super) fn classify_risk_extended(

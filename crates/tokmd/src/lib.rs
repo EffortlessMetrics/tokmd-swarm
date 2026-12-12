@@ -19,12 +19,14 @@
 //! This crate should contain minimal business logic.
 
 #![forbid(unsafe_code)]
+#![cfg_attr(not(test), deny(clippy::print_stderr))]
 #![deny(clippy::print_stdout, unused_must_use, clippy::let_underscore_must_use)]
 
 #[cfg(feature = "analysis")]
 mod analysis_explain;
 #[cfg(feature = "analysis")]
 mod analysis_utils;
+mod bundle_generation;
 pub mod cli;
 mod commands;
 pub mod config;
@@ -36,6 +38,7 @@ mod git_support;
 #[cfg(feature = "ui")]
 mod interactive;
 mod progress;
+mod receipt_input;
 mod stdout;
 mod tool_schema;
 
@@ -77,11 +80,11 @@ pub fn run() -> Result<()> {
         );
     }
     config::check_selected_profile(&config_ctx, profile_name.as_deref(), legacy_failure)?;
-    commands::dispatch(cli, &resolved)
+    commands::dispatch(cli, &resolved, &config_ctx)
 }
 
-/// Progress and warnings must not interrupt a report or mask a failed
-/// stdout write when a shell redirects both streams to the same reader.
+/// Diagnostic writes are best effort. A closed stderr must not turn a
+/// successful file write into a panic or mask a failed stdout write.
 fn diagnostic(message: std::fmt::Arguments<'_>) {
     use std::io::Write;
 
@@ -97,7 +100,7 @@ pub fn exit_code(err: &anyhow::Error) -> i32 {
     if err.downcast_ref::<commands::UsageError>().is_some()
         || err.downcast_ref::<config::UnknownProfile>().is_some()
         || err
-            .downcast_ref::<error_hints::InvalidLangProfileFormat>()
+            .downcast_ref::<error_hints::InvalidTableProfileFormat>()
             .is_some()
     {
         2

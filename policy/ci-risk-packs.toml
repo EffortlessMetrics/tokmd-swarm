@@ -64,6 +64,10 @@ deep_lanes = []
 [risk_pack.wasm]
 description = "WASM/browser runner and web capability surface."
 paths = [
+  # FFI sizes can fit on the host but overflow wasm32.
+  "crates/tokmd-core/src/ffi/parse.rs",
+  "crates/tokmd-core/src/ffi/settings_parse.rs",
+  "crates/tokmd-core/src/ffi/byte_mode.rs",
   "crates/tokmd-wasm/**",
   "web/runner/**",
   "docs/capabilities/wasm.json",

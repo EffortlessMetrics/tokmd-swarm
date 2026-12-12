@@ -2521,6 +2521,7 @@ dependencies = [
  "dialoguer",
  "dirs",
  "globset",
+ "icu_normalizer",
  "indicatif",
  "insta",
  "jsonschema",
@@ -2539,11 +2540,13 @@ dependencies = [
  "tokmd-format",
  "tokmd-gate",
  "tokmd-git",
+ "tokmd-io-port",
  "tokmd-model",
  "tokmd-scan",
  "tokmd-settings",
  "tokmd-types",
  "toml 1.1.5+spec-1.1.0",
+ "winapi-util",
 ]
 
 [[package]]
@@ -2563,12 +2566,14 @@ dependencies = [
  "tokmd-analysis-types",
  "tokmd-format",
  "tokmd-git",
+ "tokmd-io-port",
  "tokmd-scan",
  "tokmd-types",
  "tree-sitter",
  "tree-sitter-python",
  "tree-sitter-rust",
  "tree-sitter-typescript",
+ "unicode-ident",
 ]
 
 [[package]]
@@ -2654,6 +2659,7 @@ dependencies = [
  "tempfile",
  "time",
  "tokmd-analysis-types",
+ "tokmd-io-port",
  "tokmd-settings",
  "tokmd-types",
  "uuid",
@@ -2719,6 +2725,7 @@ dependencies = [
  "serde_json",
  "tempfile",
  "tokei",
+ "tokmd-io-port",
  "tokmd-types",
 ]
 
@@ -3458,6 +3465,8 @@ dependencies = [
  "petgraph",
  "proc-macro2",
  "quote",
+ "rustix",
+ "same-file",
  "semver",
  "serde",
  "serde_json",

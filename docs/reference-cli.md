@@ -248,11 +248,13 @@ Options:
           Implies --no-ignore-parent, --no-ignore-dot, and --no-ignore-vcs.
 
       --children <CHILDREN>
-          Whether to include embedded languages (tokei "children" / blobs) in module totals [default: separate]
+          Whether to collect embedded-language detail rows [default: separate].
+
+          Both modes count embedded code once per parent row.
 
           Possible values:
-          - separate:     Include embedded languages as separate contributions
-          - parents-only: Ignore embedded languages
+          - separate:     Include embedded-language detail rows alongside summarized parent rows
+          - parents-only: Omit child detail rows while retaining embedded content in parent totals
 
       --no-ignore-parent
           Don't respect ignore files in parent directories
@@ -356,11 +358,11 @@ Options:
           Implies --no-ignore-parent, --no-ignore-dot, and --no-ignore-vcs.
 
       --children <CHILDREN>
-          Whether to include embedded languages (tokei "children" / blobs) [default: separate]
+          Whether to include embedded-language detail rows [default: separate]
 
           Possible values:
-          - separate:     Include embedded languages as separate contributions
-          - parents-only: Ignore embedded languages
+          - separate:     Include embedded-language detail rows alongside summarized parent rows
+          - parents-only: Omit child detail rows while retaining embedded content in parent totals
 
       --no-ignore-parent
           Don't respect ignore files in parent directories
@@ -1434,7 +1436,11 @@ tokmd context --budget 128k --log runs.jsonl
 
 ### `tokmd handoff`
 
-Creates a handoff bundle for LLM review and automation. The output directory contains `manifest.json`, `map.jsonl`, `intelligence.json`, and `code.txt`.
+Creates a handoff bundle for LLM review and automation. Each generation
+contains `manifest.json`, `map.jsonl`, `intelligence.json`, `code.txt` and
+`work-order.md`. Linked evidence can add `review-links.json`,
+`proof-links.json` and `evidence-packet-links.json`. Use the manifest to
+identify which files belong to this generation.
 
 <!-- HELP: handoff -->
 ```text
@@ -3217,3 +3223,48 @@ strategy = "spread"
 output = "bundle"
 compress = true
 ```
+
+### Replacing a local context or handoff bundle
+
+An output directory with existing entries requires `--force`. Both commands
+reserve `.tokmd-bundle-stage` inside the output directory, render there, and
+check the manifest inventory, byte lengths and BLAKE3 hashes before switching.
+Context bundles require `manifest.json`, `receipt.json` and `bundle.txt`.
+The manifest lists itself with a byte count of zero and no hash. Verify the
+length and digest of every other listed file before use. A failed read,
+missing manifest, or digest mismatch during a refresh calls for a fresh read.
+
+During replacement the writer moves the old manifest into staging first and
+installs the new manifest last. Ordinary failures roll back the moves in reverse
+order. Extra files, including optional outputs absent from the new inventory,
+stay in place. Read-only and multiply-linked artifacts block replacement. The
+writer keeps private backups of prior bytes and reuses each withdrawn file
+object, preserving ownership and access-control rules. Windows uses the system
+`icacls` utility to restrict its new empty staging directory before writing.
+A context log may live alongside bundle files. Its path must be distinct from
+the directory itself, its public members and the staging reservation.
+On Windows and macOS, give new files names that differ by more than case.
+On macOS, use distinct names even after Unicode normalization. Windows
+output names must avoid trailing dots, trailing spaces and alternate streams.
+
+Handoff refuses to overwrite explicit input files or linked
+evidence, including a review packet’s manifest. Choose a separate output
+directory to preserve the packet. Linked evidence paths must be valid UTF-8.
+On Unix a backslash is part of the filename, including in the saved links.
+
+Both commands exclude the resolved output directory from their scan. If
+it contains a requested scan root, they exclude only their own artifact paths.
+In a shared directory, handoff skips recognized receipts at inactive link
+paths. This requires a regular file of at most 1 MiB with the matching
+schema and external link metadata. Other files keep their original bytes.
+An explicit input file remains eligible when that output is unused.
+Directories and symlinks at unused link paths do not hide source files.
+Files with the same name elsewhere remain eligible, and characters such
+as brackets in an output path are literal.
+
+Only listed artifacts belong to the current generation. Another
+writer or an interrupted run holding the staging name blocks a new refresh.
+After an interruption, preserve the staging directory and inspect its
+`previous-*` backups before recovery. Restore old payloads before their
+matching manifest and verify hashes. These filesystem moves do not guarantee
+power-loss durability. Cleanup removes individual writer-owned files only.
