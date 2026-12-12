@@ -54,6 +54,74 @@ fn sample_source() -> AnalysisSource {
     }
 }
 
+#[test]
+fn redacted_inventory_requires_a_redaction_mode() {
+    assert!(
+        tokmd_analysis::__cli::analyze_redacted_inventory(
+            sample_export(),
+            sample_source(),
+            sample_args("receipt"),
+            tokmd_types::RedactMode::None,
+            "Inventory only",
+        )
+        .is_err()
+    );
+}
+
+#[test]
+fn redacted_inventory_uses_only_scan_metrics_and_safe_provenance() -> anyhow::Result<()> {
+    use tokmd_types::{RedactMode, ScanStatus};
+
+    for mode in [RedactMode::Paths, RedactMode::All] {
+        let mut source = sample_source();
+        source.inputs = vec!["./src/main.rs".into()];
+        source.export_path = Some("private/export.jsonl".into());
+        source.base_receipt_path = Some("private/receipt.json".into());
+        source.base_signature = Some("stale".into());
+        let mut export = sample_export();
+        export.module_roots = vec!["src".into()];
+        let original = tokmd_analysis::derive_report(&export, None).integrity.hash;
+        let mut args = sample_args("deep");
+        args.format = "tree".into();
+        let receipt = tokmd_analysis::__cli::analyze_redacted_inventory(
+            export,
+            source,
+            args,
+            mode,
+            "Inventory only",
+        )?;
+        assert_eq!(receipt.status, ScanStatus::Partial);
+        assert_eq!(receipt.warnings, ["Inventory only"]);
+        assert_eq!(
+            receipt.source.inputs,
+            [tokmd_format::redact_path("src/main.rs")]
+        );
+        assert!(receipt.source.export_path.is_none());
+        assert!(receipt.source.base_receipt_path.is_none());
+        let module = if mode == RedactMode::All {
+            tokmd_format::short_hash("src")
+        } else {
+            "src".to_string()
+        };
+        assert_eq!(receipt.source.module_roots, [module.as_str()]);
+        assert!(receipt.git.is_none() && receipt.topics.is_none() && receipt.fun.is_none());
+        let derived = receipt
+            .derived
+            .ok_or_else(|| anyhow::anyhow!("missing derived report"))?;
+        assert_eq!(derived.integrity.hash, original);
+        assert_eq!(receipt.source.base_signature, Some(original));
+        assert!(derived.tree.is_none() && derived.todo.is_none());
+        assert_eq!(derived.totals.files, 4);
+        assert_eq!(derived.test_density.test_files, 1);
+        assert_eq!(derived.max_file.overall.module, module);
+        assert_eq!(
+            derived.max_file.overall.path,
+            tokmd_format::redact_path("src/main.rs")
+        );
+    }
+    Ok(())
+}
+
 fn sample_args(preset: &str) -> AnalysisArgsMeta {
     AnalysisArgsMeta {
         preset: preset.to_string(),
@@ -267,4 +335,18 @@ fn args_are_preserved_in_receipt() {
     let receipt = run_analysis(AnalysisPreset::Receipt);
     assert_eq!(receipt.args.preset, "receipt");
     assert_eq!(receipt.args.format, "json");
+}
+
+// A client could already import its own helper alongside the 1.15.0 API.
+// Keeping the CLI bridge out of the crate root avoids an ambiguous call.
+#[test]
+fn redacted_run_keeps_existing_client_imports_unambiguous() {
+    mod client {
+        pub fn analyze_redacted_inventory() {}
+    }
+    use client::*;
+    use tokmd_analysis::*;
+
+    analyze_redacted_inventory();
+    let _ = analyze;
 }

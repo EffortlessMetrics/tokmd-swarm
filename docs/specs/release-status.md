@@ -14,8 +14,9 @@ change GHCR aliases, or move the Action `v1` ref.
 
 The command requires a Git tag. It optionally accepts a JSON output path and an
 offline receipt fixture assembled from release-system evidence. Fixture mode
-performs structural and cross-field validation; it does not authenticate the
-fixture's provenance or independently re-run remote release checks.
+checks the original document against the formal schema, rejects duplicate
+fields and blank evidence for passed facts, and validates field relationships.
+It cannot authenticate a fixture or independently repeat remote checks.
 
 ## Outputs
 
@@ -26,7 +27,8 @@ the serialized structure and state-dependent fields; the command additionally
 checks tag/version relationships, commit identity and the exact completion
 calculation. Schema validity alone does not authenticate imported evidence.
 
-This first slice derives completion only for stable semver tags. RC and other
+Stable completion requires the release workflow’s exact `vMAJOR.MINOR.PATCH`
+form. An absent prefix or build metadata leaves the release incomplete. RC and other
 prerelease tags can be inspected, but always remain incomplete: stable alias
 promotion is not an RC requirement. Policy-aware RC completion and explicit
 non-promotion evidence are tracked in
@@ -65,7 +67,10 @@ produces an incomplete receipt. A confirmed absent tag or unborn HEAD remains
 `missing`; a version mismatch and a tag/HEAD commit mismatch are reported
 separately. Invalid tag names and invalid fixture input remain command errors.
 
-A matching tag/HEAD also requires clean tracked source. Staged or unstaged
+A matching tag/HEAD also requires clean tracked source and a tracked
+regular `Cargo.toml` at the repository root. A symlink or an index entry with
+`skip-worktree` or `assume-unchanged` cannot establish source identity. The
+workspace version must also match the manifest in the resolved tag commit. Staged or unstaged
 tracked modifications fail the source fact; a failed status query is
 `unavailable`. The status query disables optional Git index writes. Untracked
 files are outside this source-identity check, including requested receipt

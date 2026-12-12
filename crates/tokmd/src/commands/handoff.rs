@@ -1,23 +1,20 @@
 //! Handoff command: Bundle codebase for LLM handoff.
 //!
-//! Creates a `.handoff/` directory with four artifacts:
+//! Creates a handoff directory with a manifest, payloads and optional links:
 //! - `manifest.json`: Bundle metadata, budgets, capabilities
 //! - `map.jsonl`: Complete file inventory (streaming)
 //! - `intelligence.json`: Tree + hotspots + complexity + derived
 //! - `code.txt`: Token-budgeted code bundle
+//! - work-order.md and optional link inventories
 
-use std::fs;
 use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use crate::cli;
-use anyhow::{Context, Result, bail};
+use anyhow::{Context, Result, ensure};
 use tokmd_model as model;
-use tokmd_scan as scan;
-use tokmd_scan::{add_exclude_pattern, normalize_exclude_pattern};
-use tokmd_types::{
-    FileKind, HANDOFF_SCHEMA_VERSION, HandoffExcludedPath, HandoffManifest, ToolInfo,
-};
+use tokmd_scan::__cli::{self as scan, DestinationError};
+use tokmd_types::{FileKind, HANDOFF_SCHEMA_VERSION, HandoffManifest, ToolInfo};
 
 use crate::context_pack;
 use crate::progress::Progress;
@@ -29,14 +26,22 @@ mod output;
 use capabilities::{detect_capabilities, should_compute_git};
 use intelligence::build_intelligence;
 use output::{
-    HandoffLinkInputs, HandoffWorkOrderInputs, write_link_artifacts, write_manifest_json,
-    write_payloads, write_work_order,
+    HandoffLinkInputs, HandoffWorkOrderInputs, write_link_artifacts, write_payloads,
+    write_work_order,
 };
 
 const DEFAULT_TREE_DEPTH: usize = 4;
 
 /// Handle the handoff command.
 pub(crate) fn handle(args: cli::HandoffArgs, global: &cli::GlobalArgs) -> Result<()> {
+    handle_with_selection(args, global, |_| Ok(()))
+}
+
+fn handle_with_selection(
+    args: cli::HandoffArgs,
+    global: &cli::GlobalArgs,
+    after_selection: impl FnOnce(&[tokmd_types::ContextFileRow]) -> Result<()>,
+) -> Result<()> {
     let progress = Progress::new(!global.no_progress);
 
     let paths = args
@@ -46,15 +51,23 @@ pub(crate) fn handle(args: cli::HandoffArgs, global: &cli::GlobalArgs) -> Result
 
     // Check output directory
     if args.out_dir.exists() {
-        let is_empty = args
-            .out_dir
-            .read_dir()
-            .map(|mut entries| entries.next().is_none())
-            .unwrap_or(false);
-        if !is_empty && !args.force {
-            bail!(
-                "Output directory is not empty: {}. Use --force to overwrite.",
-                args.out_dir.display()
+        if args.out_dir.is_file() {
+            return Err(crate::error_hints::HandoffOutputFile(args.out_dir.clone()).into());
+        }
+        if !args.force {
+            let inspect = || {
+                DestinationError(format!(
+                    "Failed to inspect output directory: {}",
+                    args.out_dir.display()
+                ))
+            };
+            let mut entries = args.out_dir.read_dir().with_context(inspect)?;
+            ensure!(
+                entries.next().transpose().with_context(inspect)?.is_none(),
+                DestinationError(format!(
+                    "Output directory is not empty: {}. Use --force to overwrite.",
+                    args.out_dir.display()
+                ))
             );
         }
     }
@@ -64,12 +77,42 @@ pub(crate) fn handle(args: cli::HandoffArgs, global: &cli::GlobalArgs) -> Result
 
     let root = paths.first().cloned().unwrap_or_else(|| PathBuf::from("."));
 
+    let packet_local_proof_route = discover_packet_local_proof_route(
+        args.proof_route.as_deref(),
+        args.review_packet_dir.as_deref(),
+    );
+    let proof_route = args
+        .proof_route
+        .as_deref()
+        .or(packet_local_proof_route.as_deref());
+    let link_inputs = HandoffLinkInputs {
+        review_packet_dir: args.review_packet_dir.as_deref(),
+        review_packet_check: args.review_packet_check.as_deref(),
+        affected: args.affected.as_deref(),
+        proof_plan: args.proof_plan.as_deref(),
+        proof_route,
+        evidence_packet: args.evidence_packet.as_deref(),
+    };
+
     // Scan and create export data
     progress.set_message("Scanning codebase...");
-    let mut scan_args = global.clone();
-    let excluded_paths = exclude_output_dir(&root, &args.out_dir, &mut scan_args);
-    let scan_opts = tokmd_settings::ScanOptions::from(&scan_args);
-    let languages = scan::scan(&paths, &scan_opts)?;
+    let destinations = context_pack::handoff_destinations::Plan::prepare(
+        &paths,
+        &root,
+        &args.out_dir,
+        global.excluded.clone(),
+        link_inputs.linked_paths(),
+        link_inputs.output_names(),
+        link_inputs.previous_receipts(&args.out_dir, &paths),
+    )?;
+    let outputs: Vec<_> = destinations.paths.iter().map(PathBuf::as_path).collect();
+    let scan_opts = tokmd_settings::ScanOptions::from(global);
+    let languages = scan::scan_excluding_outputs(&paths, &scan_opts, &outputs)?;
+    let sources = context_pack::SourcePaths::from_reports(
+        languages
+            .values()
+            .flat_map(|lang| lang.reports.iter().map(|report| report.name.as_path())),
+    )?;
     let module_roots = args.module_roots.clone().unwrap_or_default();
     let module_depth = args.module_depth.unwrap_or(2);
 
@@ -110,6 +153,7 @@ pub(crate) fn handle(args: cli::HandoffArgs, global: &cli::GlobalArgs) -> Result
         args.rank_by,
         git_scores.as_ref(),
         &context_pack::SelectOptions {
+            sources: &sources,
             no_smart_exclude: args.no_smart_exclude,
             max_file_pct: args.max_file_pct,
             max_file_tokens: args.max_file_tokens,
@@ -117,6 +161,13 @@ pub(crate) fn handle(args: cli::HandoffArgs, global: &cli::GlobalArgs) -> Result
         },
     );
     let selected = select_result.selected;
+    after_selection(&selected)?;
+    context_pack::handoff_destinations::check_selected(
+        &args.out_dir,
+        &destinations.paths,
+        &sources,
+        &selected,
+    )?;
     let smart_excluded_files = select_result.smart_excluded;
 
     let used_tokens: usize = selected
@@ -131,16 +182,13 @@ pub(crate) fn handle(args: cli::HandoffArgs, global: &cli::GlobalArgs) -> Result
 
     // Build intelligence
     progress.set_message("Building intelligence...");
-    let intelligence = build_intelligence(&export, &args, &capabilities, git_scores.as_ref());
+    let intelligence =
+        build_intelligence(&export, &args, &capabilities, git_scores.as_ref(), &sources);
 
     // Write output directory
     progress.set_message("Writing handoff bundle...");
-    fs::create_dir_all(&args.out_dir).with_context(|| {
-        format!(
-            "Failed to create output directory: {}",
-            args.out_dir.display()
-        )
-    })?;
+    let generation = crate::bundle_generation::Generation::begin(&args.out_dir, args.force)?;
+    let stage = generation.path();
 
     let timestamp = SystemTime::now()
         .duration_since(UNIX_EPOCH)
@@ -148,29 +196,14 @@ pub(crate) fn handle(args: cli::HandoffArgs, global: &cli::GlobalArgs) -> Result
         .as_millis();
 
     let mut payloads = write_payloads(
-        &args.out_dir,
+        stage,
         &export,
         &intelligence,
         &selected,
         args.compress,
+        &sources,
     )?;
-    let packet_local_proof_route = discover_packet_local_proof_route(
-        args.proof_route.as_deref(),
-        args.review_packet_dir.as_deref(),
-    );
-    let proof_route = args
-        .proof_route
-        .as_deref()
-        .or(packet_local_proof_route.as_deref());
-    let link_inputs = HandoffLinkInputs {
-        review_packet_dir: args.review_packet_dir.as_deref(),
-        review_packet_check: args.review_packet_check.as_deref(),
-        affected: args.affected.as_deref(),
-        proof_plan: args.proof_plan.as_deref(),
-        proof_route,
-        evidence_packet: args.evidence_packet.as_deref(),
-    };
-    let mut link_artifacts = write_link_artifacts(&args.out_dir, &link_inputs)?;
+    let mut link_artifacts = write_link_artifacts(stage, &link_inputs)?;
     payloads.artifacts.append(&mut link_artifacts);
     let total_files = export
         .rows
@@ -182,7 +215,7 @@ pub(crate) fn handle(args: cli::HandoffArgs, global: &cli::GlobalArgs) -> Result
     let rank_by = format!("{:?}", args.rank_by).to_lowercase();
     let intelligence_preset = format!("{:?}", args.preset).to_lowercase();
     let work_order_artifact = write_work_order(
-        &args.out_dir,
+        stage,
         &HandoffWorkOrderInputs {
             inputs: &input_paths,
             budget_tokens: budget,
@@ -197,6 +230,14 @@ pub(crate) fn handle(args: cli::HandoffArgs, global: &cli::GlobalArgs) -> Result
         },
     )?;
     payloads.artifacts.push(work_order_artifact);
+
+    // Check the actual inventory one last time before switching generations.
+    context_pack::handoff_destinations::check_replacement(
+        &args.out_dir,
+        payloads.artifacts.iter().map(|entry| entry.path.as_str()),
+        &paths,
+        link_inputs.linked_paths(),
+    )?;
 
     // Compute token estimation and audit
     let total_file_bytes: usize = selected.iter().map(|f| f.bytes).sum();
@@ -220,8 +261,8 @@ pub(crate) fn handle(args: cli::HandoffArgs, global: &cli::GlobalArgs) -> Result
         capabilities: capabilities.clone(),
         artifacts: payloads.artifacts,
         included_files: selected.clone(),
-        excluded_paths: excluded_paths.clone(),
-        excluded_patterns: scan_args.excluded.clone(),
+        excluded_paths: destinations.excluded,
+        excluded_patterns: destinations.patterns,
         smart_excluded_files,
         total_files,
         bundled_files: selected.len(),
@@ -237,45 +278,33 @@ pub(crate) fn handle(args: cli::HandoffArgs, global: &cli::GlobalArgs) -> Result
         code_audit: Some(code_audit),
     };
 
-    let manifest_bytes = write_manifest_json(&args.out_dir, &manifest)?;
+    let manifest_bytes = generation.publish(&manifest)?;
 
     progress.finish_and_clear();
 
     // Print summary
-    eprintln!("Wrote handoff bundle to {}", args.out_dir.display());
-    eprintln!("  - manifest.json ({} bytes)", manifest_bytes);
-    eprintln!("  - map.jsonl ({} bytes)", payloads.map_bytes);
-    eprintln!(
+    crate::diagnostic(format_args!(
+        "Wrote handoff bundle to {}",
+        args.out_dir.display()
+    ));
+    crate::diagnostic(format_args!("  - manifest.json ({} bytes)", manifest_bytes));
+    crate::diagnostic(format_args!("  - map.jsonl ({} bytes)", payloads.map_bytes));
+    crate::diagnostic(format_args!(
         "  - intelligence.json ({} bytes)",
         payloads.intelligence_bytes
-    );
-    eprintln!("  - code.txt ({} bytes)", payloads.code_bytes);
-    eprintln!(
+    ));
+    crate::diagnostic(format_args!("  - code.txt ({} bytes)", payloads.code_bytes));
+    crate::diagnostic(format_args!(
         "  - Token usage: {}/{} ({:.1}%)",
         used_tokens, budget, utilization
-    );
-    eprintln!(
+    ));
+    crate::diagnostic(format_args!(
         "  - Files: {}/{} bundled",
         selected.len(),
         manifest.total_files
-    );
+    ));
 
     Ok(())
-}
-
-fn exclude_output_dir(
-    root: &Path,
-    out_dir: &Path,
-    scan_args: &mut cli::GlobalArgs,
-) -> Vec<HandoffExcludedPath> {
-    let pattern = normalize_exclude_pattern(root, out_dir);
-    if !pattern.is_empty() {
-        let _ = add_exclude_pattern(&mut scan_args.excluded, pattern.clone());
-    }
-    vec![HandoffExcludedPath {
-        path: pattern,
-        reason: "output_dir".to_string(),
-    }]
 }
 
 fn discover_packet_local_proof_route(
@@ -353,5 +382,21 @@ mod tests {
         assert!(tree.contains("a/"));
         assert!(!tree.contains("b/"));
         assert!(!tree.contains("file.rs"));
+    }
+}
+
+#[cfg(test)]
+mod required_read_tests {
+    use super::*;
+
+    #[test]
+    fn context_pack_command_required_reads_and_completion() -> Result<()> {
+        crate::context_pack::required_reads::command_matrix("handoff", |cli, mutate| {
+            let args = match cli.command {
+                Some(crate::cli::Commands::Handoff(args)) => args,
+                _ => anyhow::bail!("wrong fixture command"),
+            };
+            handle_with_selection(args, &cli.global, mutate)
+        })
     }
 }

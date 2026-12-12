@@ -2,11 +2,15 @@
 
 mod rust;
 
-pub(super) use rust::{count_rust_functions, is_rust_fn_start};
+#[cfg(test)]
+pub(super) use crate::source_complexity::is_rust_fn_start;
+pub(super) use rust::count_rust_functions;
 
 pub(super) fn count_functions(lang: &str, text: &str) -> (usize, usize) {
-    let lines: Vec<&str> = text.lines().collect();
-    match lang.to_lowercase().as_str() {
+    let lang = lang.to_lowercase();
+    let source = crate::content::complexity::CodeLines::new(text, &lang);
+    let lines = source.lines();
+    match lang.as_str() {
         "rust" => count_rust_functions(&lines),
         "javascript" | "typescript" => count_js_functions(&lines),
         "python" => count_python_functions(&lines),

@@ -2,12 +2,20 @@
 
 use std::fs::File;
 use std::io::{BufRead, BufReader, Read, Write};
-use std::path::{Path, PathBuf};
+use std::path::Path;
+
+use crate::context_pack::SourcePaths;
 
 use anyhow::Context;
 use tokmd_types::{ContextFileRow, InclusionPolicy};
 
 use crate::cli;
+
+mod head_tail;
+
+#[cfg(test)]
+#[path = "render/head_tail_bounds.rs"]
+mod head_tail_bounds;
 
 /// A writer wrapper that counts bytes written.
 pub(crate) struct CountingWriter<W: Write> {
@@ -84,17 +92,43 @@ fn list_policy_label(file: &ContextFileRow) -> &str {
 ///
 /// Streams file content to avoid loading the entire bundle into memory and
 /// dispatches based on file inclusion policy (Full / HeadTail / Skip).
-pub(crate) fn write_bundle_output<W: Write>(
+pub(crate) fn write_context_bundle_output<W: Write>(
     w: &mut W,
     selected: &[ContextFileRow],
     compress: bool,
+    sources: &SourcePaths<'_>,
+) -> anyhow::Result<()> {
+    write_bundle_output(w, selected, compress, FullRead::Stream, sources)
+}
+
+/// Handoff's existing uncompressed Full policy validates UTF-8. Context's
+/// uncompressed Full policy streams raw bytes. Other policies share one path.
+pub(crate) fn write_handoff_bundle_output<W: Write>(
+    w: &mut W,
+    selected: &[ContextFileRow],
+    compress: bool,
+    sources: &SourcePaths<'_>,
+) -> anyhow::Result<()> {
+    write_bundle_output(w, selected, compress, FullRead::Utf8, sources)
+}
+
+#[derive(Clone, Copy)]
+enum FullRead {
+    Stream,
+    Utf8,
+}
+
+fn write_bundle_output<W: Write>(
+    w: &mut W,
+    selected: &[ContextFileRow],
+    compress: bool,
+    full_read: FullRead,
+    sources: &SourcePaths<'_>,
 ) -> anyhow::Result<()> {
     for file in selected {
-        let path = PathBuf::from(&file.path);
-        if !path.exists() {
-            continue;
-        }
-
+        let path = sources.resolve(&file.path)?;
+        // Full and HeadTail must open/read directly: exists() hides IO errors
+        // and can silently omit selected inputs. Summary/Skip need no read.
         match file.policy {
             InclusionPolicy::Full => {
                 writeln!(w, "// === {} ===", file.path)?;
@@ -111,13 +145,23 @@ pub(crate) fn write_bundle_output<W: Write>(
                         }
                     }
                     writeln!(w)?;
+                } else if matches!(full_read, FullRead::Utf8) {
+                    let content = std::fs::read_to_string(&path)
+                        .with_context(|| format!("Failed to read file: {}", path.display()))?;
+                    w.write_all(content.as_bytes())?;
+                    if !content.ends_with('\n') {
+                        writeln!(w)?;
+                    }
+                    writeln!(w)?;
                 } else {
                     let mut f = File::open(&path)
                         .with_context(|| format!("Failed to open file: {}", path.display()))?;
                     let mut buf = [0u8; 16 * 1024];
                     let mut last: Option<u8> = None;
                     loop {
-                        let n = f.read(&mut buf)?;
+                        let n = f
+                            .read(&mut buf)
+                            .with_context(|| format!("Failed to read file: {}", path.display()))?;
                         if n == 0 {
                             break;
                         }
@@ -149,72 +193,30 @@ pub(crate) fn write_bundle_output<W: Write>(
     Ok(())
 }
 
-/// Write head and tail lines of a file.
+/// Write a bounded head/tail excerpt, validating the complete input as UTF-8.
 ///
-/// Computes target lines from effective_tokens / (tokens / max(1, lines)),
-/// splits 60% head / 40% tail, and emits with an omission separator.
+/// The retained-source allowance is four bytes per effective token. Path
+/// headers and the final bundle separator belong to the caller. The body adds
+/// at most one fixed-format omission marker and two fragment-final newlines;
+/// these framing bytes are counted in the existing output audit. This is an
+/// excerpt safety bound, not exact tokenization or a global output-size cap.
 pub(crate) fn write_head_tail<W: Write>(
     w: &mut W,
     path: &Path,
     file: &ContextFileRow,
     compress: bool,
 ) -> anyhow::Result<()> {
-    let content = std::fs::read_to_string(path)
-        .map_err(|e| anyhow::anyhow!("Failed to read {}: {}", path.display(), e))?;
-
-    let all_lines: Vec<&str> = content.lines().collect();
-    let total_lines = all_lines.len();
-
-    if total_lines == 0 {
-        return Ok(());
-    }
-
-    // Compute target line count from effective tokens.
-    let eff = file.effective_tokens.unwrap_or(file.tokens);
-    let tpl = file.tokens as f64 / total_lines.max(1) as f64;
-    let target_lines = if tpl > 0.0 {
-        (eff as f64 / tpl).ceil() as usize
-    } else {
-        total_lines
-    };
-
-    if target_lines >= total_lines {
-        // No need to truncate - write full content.
-        for line in &all_lines {
-            if compress && line.trim().is_empty() {
-                continue;
-            }
-            writeln!(w, "{line}")?;
-        }
-        return Ok(());
-    }
-
-    let head_count = (target_lines as f64 * 0.6).ceil() as usize;
-    let tail_count = target_lines.saturating_sub(head_count);
-    let omitted = total_lines.saturating_sub(head_count + tail_count);
-
-    // Head.
-    for line in all_lines.iter().take(head_count) {
-        if compress && line.trim().is_empty() {
-            continue;
-        }
-        writeln!(w, "{line}")?;
-    }
-
-    // Separator.
-    if omitted > 0 {
-        writeln!(w, "// ... [{omitted} lines omitted] ...")?;
-    }
-
-    // Tail.
-    let tail_start = total_lines.saturating_sub(tail_count);
-    for line in all_lines.iter().skip(tail_start) {
-        if compress && line.trim().is_empty() {
-            continue;
-        }
-        writeln!(w, "{line}")?;
-    }
-
+    let mut input =
+        File::open(path).with_context(|| format!("Failed to read {}", path.display()))?;
+    let allowance = file
+        .effective_tokens
+        .unwrap_or(file.tokens)
+        .saturating_mul(4);
+    // Capture first so malformed or unreadable omitted content is still a
+    // required-read failure. A failed writer may leave counted partial bytes.
+    let excerpt = head_tail::capture(&mut input, allowance)
+        .with_context(|| format!("Failed to read {}", path.display()))?;
+    head_tail::write(w, excerpt, file, compress, allowance)?;
     Ok(())
 }
 
@@ -268,5 +270,122 @@ mod tests {
         );
 
         assert!(output.contains("|src/big.rs|src|Rust|31753|31753|full|2370|"));
+    }
+
+    fn recovery_row(path: &Path) -> ContextFileRow {
+        let mut row = context_row(InclusionPolicy::HeadTail);
+        row.path = path.display().to_string();
+        row.tokens = 10;
+        row.effective_tokens = Some(4);
+        row.lines = 10;
+        row.code = 10;
+        row.bytes = 40;
+        row
+    }
+
+    fn missing_head_tail_can_be_created_and_retried(directory: &str) -> anyhow::Result<()> {
+        let dir = tempfile::tempdir()?;
+        let parent = dir.path().join(directory);
+        let path = parent.join("input.rs");
+        let row = recovery_row(&path);
+        anyhow::ensure!(!path.exists(), "missing renderer fixture already exists");
+        let mut output = Vec::new();
+        let error = match write_head_tail(&mut output, &path, &row, false) {
+            Ok(()) => anyhow::bail!("missing head-tail file unexpectedly rendered"),
+            Err(error) => error,
+        };
+        let cause = error.downcast_ref::<std::io::Error>().ok_or_else(|| {
+            anyhow::anyhow!("renderer discarded the original IO cause: {error:#}")
+        })?;
+        anyhow::ensure!(
+            cause.kind() == std::io::ErrorKind::NotFound,
+            "wrong missing renderer IO kind: {:?}",
+            cause.kind()
+        );
+        anyhow::ensure!(output.is_empty(), "failed renderer emitted content");
+        let rendered = crate::format_error(&error);
+        anyhow::ensure!(
+            rendered.starts_with(&format!("Error: Failed to read {}:", path.display())),
+            "missing selected renderer path context: {rendered}"
+        );
+        let hints = rendered
+            .lines()
+            .filter(|line| line.starts_with("- "))
+            .collect::<Vec<_>>();
+        anyhow::ensure!(
+            hints
+                == vec![
+                    "- Verify the input path exists and is readable.",
+                    "- Use an absolute path to avoid working-directory confusion.",
+                ],
+            "wrong renderer recovery for {directory}: {hints:?}"
+        );
+        std::fs::create_dir(&parent)?;
+        std::fs::write(
+            &path,
+            "one\ntwo\nthree\nfour\nfive\nsix\nseven\neight\nnine\nten\n",
+        )?;
+        let mut retry = Vec::new();
+        write_head_tail(&mut retry, &path, &row, false)?;
+        let retry = std::str::from_utf8(&retry)?;
+        anyhow::ensure!(
+            retry == "one\ntwo\nthre\n// ... [33 bytes omitted] ...\nten\n",
+            "wrong recovered head-tail output: {retry:?}"
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn head_tail_missing_rate_limit_path_preserves_io_and_recovers() -> anyhow::Result<()> {
+        missing_head_tail_can_be_created_and_retried("rate_limit")
+    }
+
+    #[test]
+    fn head_tail_missing_timeout_path_preserves_io_and_recovers() -> anyhow::Result<()> {
+        missing_head_tail_can_be_created_and_retried("timeout")
+    }
+
+    #[test]
+    fn head_tail_missing_base_ref_path_preserves_io_and_recovers() -> anyhow::Result<()> {
+        missing_head_tail_can_be_created_and_retried("base ref")
+    }
+
+    #[test]
+    fn head_tail_invalid_utf8_preserves_invalid_data_cause() -> anyhow::Result<()> {
+        let dir = tempfile::tempdir()?;
+        let path = dir.path().join("invalid_utf8.rs");
+        std::fs::write(&path, [0xff])?;
+        let row = recovery_row(&path);
+        let mut output = Vec::new();
+        let error = match write_head_tail(&mut output, &path, &row, false) {
+            Ok(()) => anyhow::bail!("invalid UTF8 head-tail file unexpectedly rendered"),
+            Err(error) => error,
+        };
+        let cause = error
+            .downcast_ref::<std::io::Error>()
+            .ok_or_else(|| anyhow::anyhow!("renderer discarded InvalidData cause: {error:#}"))?;
+        anyhow::ensure!(
+            cause.kind() == std::io::ErrorKind::InvalidData,
+            "wrong UTF8 IO kind: {:?}",
+            cause.kind()
+        );
+        anyhow::ensure!(output.is_empty(), "invalid UTF8 renderer emitted content");
+        anyhow::ensure!(
+            crate::format_error(&error)
+                .starts_with(&format!("Error: Failed to read {}:", path.display())),
+            "missing invalid UTF8 selected-path context"
+        );
+        std::fs::write(
+            &path,
+            "one\ntwo\nthree\nfour\nfive\nsix\nseven\neight\nnine\nten\n",
+        )?;
+        let mut retry = Vec::new();
+        write_head_tail(&mut retry, &path, &row, false)?;
+        let retry = std::str::from_utf8(&retry)?;
+        anyhow::ensure!(
+            retry == "one\ntwo\nthre\n// ... [33 bytes omitted] ...\nten\n",
+            "wrong recovered UTF8 head-tail output: {retry:?}"
+        );
+        Ok(())
     }
 }

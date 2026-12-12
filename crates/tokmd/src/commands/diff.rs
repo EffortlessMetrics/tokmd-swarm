@@ -1,3 +1,5 @@
+mod input;
+
 use crate::cli;
 use crate::progress::Progress;
 use anyhow::{Context, Result, bail};
@@ -39,25 +41,24 @@ pub(crate) fn handle(args: cli::DiffArgs, global: &cli::GlobalArgs) -> Result<()
     // Clear the stderr spinner before the report is written to stdout.
     progress.finish_and_clear();
 
-    match args.format {
+    let output = match args.format {
         cli::DiffFormat::Md => {
             let color = resolve_color_mode(args.color);
             let render_options = DiffRenderOptions {
                 compact: args.compact,
                 color,
             };
-            print!(
-                "{}",
-                render_diff_md_with_options(&from, &to, &diff_rows, &totals, render_options)
-            );
+            render_diff_md_with_options(&from, &to, &diff_rows, &totals, render_options)
         }
         cli::DiffFormat::Json => {
             let receipt = create_diff_receipt(&from, &to, diff_rows, totals);
-            println!("{}", serde_json::to_string(&receipt)?);
+            let mut json = serde_json::to_string(&receipt)?;
+            json.push('\n');
+            json
         }
-    }
+    };
 
-    Ok(())
+    crate::stdout::bytes("diff", output)
 }
 
 fn resolve_color_mode(mode: cli::ColorMode) -> DiffColorMode {
@@ -125,7 +126,7 @@ fn resolve_targets(args: &cli::DiffArgs) -> Result<(String, String)> {
 fn resolve_lang_report(input: &str, global: &cli::GlobalArgs) -> Result<LangReport> {
     let path = PathBuf::from(input);
     if path.exists() {
-        return load_lang_report_from_path(&path);
+        return input::load_lang_report(&path);
     }
     if looks_like_missing_path(input, &path) {
         bail!("invalid reference or path '{}': path does not exist", input);
@@ -141,26 +142,6 @@ fn looks_like_missing_path(input: &str, path: &Path) -> bool {
         || input.starts_with("../")
         || input.starts_with(".\\")
         || input.starts_with("..\\")
-}
-
-fn load_lang_report_from_path(path: &Path) -> Result<LangReport> {
-    let lang_path = if path.is_dir() {
-        path.join("lang.json")
-    } else if path
-        .file_name()
-        .map(|name| name == "receipt.json")
-        .unwrap_or(false)
-    {
-        path.parent().unwrap_or(path).join("lang.json")
-    } else {
-        path.to_path_buf()
-    };
-
-    let content = std::fs::read_to_string(&lang_path)
-        .with_context(|| format!("Failed to read {}", lang_path.display()))?;
-    let receipt: tokmd_types::LangReceipt =
-        serde_json::from_str(&content).context("Failed to parse lang receipt")?;
-    Ok(receipt.report)
 }
 
 #[cfg(not(feature = "git"))]
@@ -210,7 +191,7 @@ impl ScopedCwd {
 #[cfg(feature = "git")]
 impl Drop for ScopedCwd {
     fn drop(&mut self) {
-        let _ = std::env::set_current_dir(&self.previous);
+        drop(std::env::set_current_dir(&self.previous));
     }
 }
 
@@ -233,11 +214,12 @@ impl GitWorktree {
             .arg("--detach")
             .arg(&path)
             .arg(revision)
+            .stdout(std::process::Stdio::null())
             .status()
             .with_context(|| format!("Failed to spawn git worktree for {}", revision))?;
 
         if !status.success() {
-            let _ = std::fs::remove_dir_all(&path);
+            drop(std::fs::remove_dir_all(&path));
             bail!("git worktree add failed for '{}'", revision);
         }
 
@@ -251,15 +233,18 @@ impl GitWorktree {
 #[cfg(feature = "git")]
 impl Drop for GitWorktree {
     fn drop(&mut self) {
-        let _ = tokmd_git::git_cmd()
-            .arg("-C")
-            .arg(&self.repo_root)
-            .arg("worktree")
-            .arg("remove")
-            .arg("--force")
-            .arg(&self.path)
-            .status();
-        let _ = std::fs::remove_dir_all(&self.path);
+        drop(
+            tokmd_git::git_cmd()
+                .arg("-C")
+                .arg(&self.repo_root)
+                .arg("worktree")
+                .arg("remove")
+                .arg("--force")
+                .arg(&self.path)
+                .stdout(std::process::Stdio::null())
+                .status(),
+        );
+        drop(std::fs::remove_dir_all(&self.path));
     }
 }
 

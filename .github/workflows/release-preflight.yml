@@ -23,6 +23,10 @@ on:
         options:
           - rc
           - stable
+      bypass_cache:
+        description: Run all proof commands without restoring or saving the Rust build cache
+        type: boolean
+        default: false
   workflow_call:
     inputs:
       source_sha:
@@ -41,6 +45,10 @@ on:
         description: Release boundary being proven
         required: true
         type: string
+      bypass_cache:
+        description: Run all proof commands without restoring or saving the Rust build cache
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -89,7 +97,7 @@ jobs:
           mkdir -p "${PREFLIGHT_ROOT}/logs"
           : > "${PREFLIGHT_ROOT}/commands.jsonl"
           identity_log="${PREFLIGHT_ROOT}/logs/identity_check.log"
-          started="$(date +%s%3N)"
+          started="$(python3 -c 'import time; print(time.monotonic_ns() // 1_000_000)')" || exit 1
           status=passed
           detail="source and affected base are exact commit identities"
           {
@@ -125,7 +133,7 @@ jobs:
           fi
           } >"${identity_log}" 2>&1
           if [[ "${status}" != passed ]]; then detail="immutable identity validation failed"; fi
-          ended="$(date +%s%3N)"
+          ended="$(python3 -c 'import time; print(time.monotonic_ns() // 1_000_000)')" || exit 1
           jq -cn --arg id identity_check --arg status "${status}" --arg log logs/identity_check.log \
             --arg detail "${detail}" --argjson duration_ms "$((ended-started))" \
             '{id:$id,status:$status,duration_ms:$duration_ms,log:$log,detail:$detail}' >> "${PREFLIGHT_ROOT}/commands.jsonl"
@@ -174,6 +182,7 @@ jobs:
 
       - name: Cache Rust build artifacts (best effort)
         id: rust_cache
+        if: ${{ !inputs.bypass_cache }}
         continue-on-error: true
         timeout-minutes: 5
         uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2
@@ -186,13 +195,18 @@ jobs:
         shell: bash
         env:
           CACHE_OUTCOME: ${{ steps.rust_cache.outcome }}
+          BYPASS_REQUESTED: ${{ inputs.bypass_cache }}
         run: |
+          set -euo pipefail
           mkdir -p "${PREFLIGHT_ROOT}"
-          cache_outcome="${CACHE_OUTCOME}"
-          printf 'rust_cache=%s\n' "${cache_outcome}" > "${PREFLIGHT_ROOT}/cache.txt"
-          if [[ "${cache_outcome}" != "success" ]]; then
-            echo "Cache unavailable (${cache_outcome}); continuing without restored Rust artifacts." >> "${PREFLIGHT_ROOT}/cache.txt"
+          printf 'rust_cache=%s\nbypass_requested=%s\n' "${CACHE_OUTCOME}" "${BYPASS_REQUESTED}" > "${PREFLIGHT_ROOT}/cache.txt"
+          if [[ "${BYPASS_REQUESTED}" == true ]]; then
+            test "${CACHE_OUTCOME}" = skipped
+            echo "Rust cache bypass requested." >> "${PREFLIGHT_ROOT}/cache.txt"
+          elif [[ "${CACHE_OUTCOME}" != success ]]; then
+            echo "Rust cache unavailable (${CACHE_OUTCOME})." >> "${PREFLIGHT_ROOT}/cache.txt"
           fi
+          cat "${PREFLIGHT_ROOT}/cache.txt" >> "${GITHUB_STEP_SUMMARY}"
 
       - name: Run required commands and record terminal observations
         if: always()
@@ -204,7 +218,13 @@ jobs:
           logs="${root}/logs"
           mkdir -p "${logs}"
           touch "${root}/commands.jsonl"
-          proof_deadline=$(( $(date +%s) + PROOF_BUDGET_SECONDS ))
+          # A wall-clock correction must never create a negative duration or
+          # extend the proof budget. Both are measured on the same runner.
+          monotonic_ms() {
+            python3 -c 'import time; print(time.monotonic_ns() // 1_000_000)'
+          }
+          proof_start="$(monotonic_ms)" || exit 1
+          proof_deadline=$((proof_start + PROOF_BUDGET_SECONDS * 1000))
 
           run_command() {
             local id="$1"
@@ -212,8 +232,8 @@ jobs:
             local command="$3"
             local log_path="${logs}/${id}.log"
             local started ended duration exit_code status detail
-            local remaining=$(( proof_deadline - $(date +%s) ))
-            started="$(date +%s%3N)"
+            started="$(monotonic_ms)" || exit 1
+            local remaining=$(( (proof_deadline - started) / 1000 ))
             if [[ "${IDENTITY_VERIFIED}" != true || "${remaining}" -le 0 ]]; then
               status=not_run
               detail="$([[ "${IDENTITY_VERIFIED}" = true ]] && echo 'global proof budget exhausted' || echo 'identity check did not pass')"
@@ -226,7 +246,7 @@ jobs:
             if [[ "${remaining}" -lt "${timeout_seconds}" ]]; then timeout_seconds="${remaining}"; fi
             exit_code=0
             timeout --signal=TERM --kill-after=30s "${timeout_seconds}s" bash -o pipefail -c "${command}" >"${log_path}" 2>&1 || exit_code=$?
-            ended="$(date +%s%3N)"
+            ended="$(monotonic_ms)" || exit 1
             duration=$((ended - started))
             if [[ "${exit_code}" -eq 0 ]]; then
               status=passed
@@ -258,17 +278,22 @@ jobs:
             'cargo xtask proof --profile affected --base "${AFFECTED_BASE_SHA}" --head "${SOURCE_SHA}" --plan --plan-json "${PREFLIGHT_ROOT}/proof-plan.json" --evidence-json "${PREFLIGHT_ROOT}/proof-evidence.json"'
           run_command fmt_check 300 'cargo fmt-check'
           run_command gate_check 900 'cargo gate-check'
-          run_command version_consistency 300 \
-            'cargo xtask version-consistency && test "$(cargo metadata --no-deps --format-version 1 | jq -r ".packages[] | select(.name == \"tokmd\") | .version" | head -n 1)" = "${EXPECTED_VERSION}"'
+          run_command version_consistency 300 '
+            cargo xtask version-consistency || exit 1
+            actual_version="$(cargo metadata --locked --no-deps --format-version 1 | jq -er ".packages[] | select(.name == \"tokmd\") | .version")" || exit 1
+            if [[ "$actual_version" != "$EXPECTED_VERSION" ]]; then
+              echo "Expected tokmd $EXPECTED_VERSION, found $actual_version" >&2
+              exit 1
+            fi'
           run_command publish_surface 900 \
             'cargo xtask publish-surface --json --verify-publish | tee "${PREFLIGHT_ROOT}/publish-surface.json"'
           run_command doc_artifacts 300 'cargo xtask doc-artifacts --check --json "${PREFLIGHT_ROOT}/doc-artifacts.json"'
           run_command docs_check 600 'cargo xtask docs --check'
           run_command proof_policy 300 'cargo xtask proof-policy --check'
           run_command no_panic 300 'cargo xtask check-no-panic-family --strict'
-          run_command workspace_tests 2100 'cargo test --workspace --all-features'
-          run_command clippy 2100 'cargo clippy --workspace --all-targets --all-features -- -D warnings'
-          run_command cargo_deny 600 'cargo deny --all-features check'
+          run_command workspace_tests 2100 'cargo test --locked --workspace --all-features'
+          run_command clippy 2100 'cargo clippy --locked --workspace --all-targets --all-features -- -D warnings'
+          run_command cargo_deny 600 'cargo deny --locked --all-features check'
           run_command publish_dry_run 2100 'cargo xtask publish --dry-run'
           run_command browser_wasm_archive 900 'npm --prefix web/runner run build:wasm:archive-zip'
           run_command browser_tests 600 'npm --prefix web/runner test'

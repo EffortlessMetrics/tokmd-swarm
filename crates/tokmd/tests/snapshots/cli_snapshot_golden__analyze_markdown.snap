@@ -196,8 +196,8 @@ Preset: `receipt`
 |Max cyclomatic|1|
 |Avg cognitive|0.00|
 |Max cognitive|0|
-|Avg nesting depth|1.33|
-|Max nesting depth|2|
+|Avg nesting depth|1.00|
+|Max nesting depth|1|
 |High risk files|0|
 
 ### Top complex files
