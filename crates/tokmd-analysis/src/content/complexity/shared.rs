@@ -8,6 +8,8 @@ pub(super) fn get_indent(line: &str) -> usize {
 /// Check if line is a comment.
 pub(super) fn is_comment_line(trimmed: &str, lang: &str) -> bool {
     match lang {
+        // Rust comments are already masked. A leading star is a dereference.
+        "rust" | "rs" => false,
         "python" | "py" => trimmed.starts_with('#'),
         _ => {
             trimmed.starts_with("//")
