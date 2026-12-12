@@ -661,6 +661,26 @@ fn output_and_log_collision_does_not_suggest_retrying_a_network_request() -> Res
 }
 
 #[test]
+fn valid_destination_does_not_hide_a_missing_scan_root() -> Result<()> {
+    let dir = tempdir()?;
+    for path in ["missing", "missing/src"] {
+        Command::new(env!("CARGO_BIN_EXE_tokmd"))
+            .current_dir(dir.path())
+            .timeout(Duration::from_secs(5))
+            .args(["context", path, "--output", "valid.json"])
+            .assert()
+            .code(1)
+            .stdout("")
+            .stderr(predicate::str::contains("Path not found:"))
+            .stderr(predicate::str::contains("Verify the input path"))
+            .stderr(predicate::str::contains("Invalid output path").not())
+            .stderr(predicate::str::contains("Unrecognized subcommand").not());
+        assert!(!dir.path().join("valid.json").exists());
+    }
+    Ok(())
+}
+
+#[test]
 #[cfg(unix)]
 fn unresolved_output_parent_keeps_the_local_repair() -> Result<()> {
     let dir = tempdir()?;

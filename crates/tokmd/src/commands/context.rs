@@ -2,7 +2,7 @@ use std::io::Write;
 use std::path::PathBuf;
 
 use crate::cli;
-use anyhow::{Context, Result};
+use anyhow::Result;
 use tokmd_model as model;
 use tokmd_scan as scan;
 use tokmd_scan::{add_exclude_pattern, exclude::output_exclusion};
@@ -60,9 +60,7 @@ fn handle_with_selection(
         outputs.push(path.as_path());
         // Receipt labels are relative to the root. Only exact filesystem
         // destinations should be excluded, never every matching basename.
-        let (display, pattern) = output_exclusion(&root, path).with_context(|| {
-            crate::error_hints::OutputAlias(format!("Invalid output path: {}", path.display()))
-        })?;
+        let (display, pattern) = output_exclusion(&root, path)?;
         if !pattern.is_empty() && !excluded_paths.iter().any(|p| p.path == display) {
             add_exclude_pattern(&mut excluded_patterns, pattern);
             excluded_paths.push(ContextExcludedPath {

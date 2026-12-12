@@ -3,12 +3,11 @@
 use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result, ensure};
-use tokmd_scan::exclude::destination_path;
+use tokmd_scan::exclude::{DestinationError, destination_path};
 use tokmd_types::ContextFileRow;
 
 use super::render::bundle_source_path;
 use crate::cli::CliContextArgs;
-use crate::error_hints::OutputAlias;
 
 #[cfg(unix)]
 type FileId = (u64, u64);
@@ -45,7 +44,7 @@ fn check_leaf(path: &Path) -> Result<Option<FileId>> {
     };
     ensure!(
         !meta.is_symlink(),
-        OutputAlias(format!(
+        DestinationError(format!(
             "Output {} is a symbolic link. Choose a separate file",
             path.display()
         ))
@@ -54,7 +53,7 @@ fn check_leaf(path: &Path) -> Result<Option<FileId>> {
     // files have already been written. Check every file destination first.
     ensure!(
         !meta.is_dir(),
-        OutputAlias(format!(
+        DestinationError(format!(
             "Output {} is a directory. Choose a file path",
             path.display()
         ))
@@ -68,7 +67,7 @@ fn check_leaf(path: &Path) -> Result<Option<FileId>> {
             .with_context(|| format!("Failed to inspect output path: {}", path.display()))?;
         ensure!(
             links == 1,
-            OutputAlias(format!(
+            DestinationError(format!(
                 "Output {} has multiple hard links. Choose a separate file",
                 path.display()
             ))
@@ -101,7 +100,7 @@ pub(crate) fn check(args: &CliContextArgs, selected: &[ContextFileRow]) -> Resul
         for (other, resolved, other_id) in &destinations {
             ensure!(
                 physical != *resolved && (id.is_none() || id != *other_id),
-                OutputAlias(format!(
+                DestinationError(format!(
                     "Output destinations {} and {} refer to the same file. Choose distinct paths",
                     path.display(),
                     other.display()
@@ -125,7 +124,7 @@ pub(crate) fn check(args: &CliContextArgs, selected: &[ContextFileRow]) -> Resul
         for (output, _, target) in &destinations {
             ensure!(
                 target.as_ref() != Some(&source),
-                OutputAlias(format!(
+                DestinationError(format!(
                     "Output {} aliases input {}. Choose a different destination",
                     output.display(),
                     path.display()

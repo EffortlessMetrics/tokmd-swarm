@@ -81,18 +81,6 @@ impl std::fmt::Display for HandoffOutputFile {
 
 impl std::error::Error for HandoffOutputFile {}
 
-/// The destination check already names the conflicting files and the repair.
-#[derive(Debug)]
-pub(crate) struct OutputAlias(pub(crate) String);
-
-impl std::fmt::Display for OutputAlias {
-    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        formatter.write_str(&self.0)
-    }
-}
-
-impl std::error::Error for OutputAlias {}
-
 /// A selected lang format has no valid fallback and already names its local repair.
 #[derive(Debug)]
 pub(crate) struct InvalidLangProfileFormat(pub(crate) String);
@@ -212,7 +200,7 @@ fn classify_recovery(err: &Error, chain: &[String]) -> Option<LocalRecovery> {
     if err.downcast_ref::<HandoffOutputFile>().is_some() {
         return Some(LocalRecovery::HandoffFileOutput);
     }
-    if err.is::<OutputAlias>() {
+    if err.is::<tokmd_scan::exclude::DestinationError>() {
         return Some(LocalRecovery::OutputOther);
     }
     if io_kind(err, std::io::ErrorKind::TimedOut) {

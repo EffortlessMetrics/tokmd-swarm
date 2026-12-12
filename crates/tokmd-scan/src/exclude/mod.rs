@@ -46,6 +46,18 @@ fn output_label(path: &Path) -> anyhow::Result<String> {
     })
 }
 
+/// The destination check already names the conflicting files and the repair.
+#[derive(Debug)]
+pub struct DestinationError(pub String);
+
+impl std::fmt::Display for DestinationError {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter.write_str(&self.0)
+    }
+}
+
+impl std::error::Error for DestinationError {}
+
 /// Resolve an output against the working directory, following existing aliases.
 /// New files and directories keep their missing suffix. A `..` in that suffix
 /// has no physical parent to resolve against, so reject it before writing.
@@ -60,16 +72,20 @@ pub fn destination_path(path: &Path) -> anyhow::Result<PathBuf> {
                     !missing
                         .components()
                         .any(|part| part == Component::ParentDir),
-                    "Cannot resolve .. through a missing directory in {}. Use a direct output path",
-                    path.display()
+                    DestinationError(format!(
+                        "Cannot resolve .. through a missing directory in {}. Use a direct output path",
+                        path.display()
+                    ))
                 );
                 return Ok(parent.join(missing));
             }
             Err(err) if err.kind() == std::io::ErrorKind::NotFound => {
                 anyhow::ensure!(
                     !ancestor.is_symlink(),
-                    "Output {} is a symbolic link with a missing target. Choose a separate file",
-                    ancestor.display()
+                    DestinationError(format!(
+                        "Output {} is a symbolic link with a missing target. Choose a separate file",
+                        ancestor.display()
+                    ))
                 );
             }
             Err(err) => {
