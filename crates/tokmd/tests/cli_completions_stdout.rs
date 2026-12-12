@@ -6,9 +6,10 @@ use std::process::{Command, Stdio};
 use tempfile::TempDir;
 
 // BLAKE3 of raw `tokmd --no-progress completions <shell>` stdout from
-// 366bfe4e88113e2a09e7392556c9ce057efc74c8, built with --locked and
+// b3e2ecc017980b4cf7d319c9019b80002be9f3d0, built with --locked and
 // --all-features / --no-default-features. Only ast changes the command graph.
 // Clap names the app "tokmd" on every platform. Keep every byte, including LF.
+// Only module/export --children descriptions changed from 366bfe4e.
 // Review script diffs against that baseline before updating these digests.
 const SHELLS: [(&str, &str); 5] = if cfg!(feature = "ast") {
     [
@@ -18,19 +19,19 @@ const SHELLS: [(&str, &str); 5] = if cfg!(feature = "ast") {
         ),
         (
             "elvish",
-            "361a239bf3fcb425eb7ed40a47c974d8baf38cc8545bebb2a8129f310b3ac03f",
+            "1cb0a0e3ed316480f49c7db5948f86569be594d8134ae3a356a68f90acb3aa30",
         ),
         (
             "fish",
-            "9b528812ac8e8e1d183faf64849c92baec91689fbaabd36130a996cc368b9889",
+            "7737e9670528231846cc54a02e382658fb067b20224a618b85d2d0a20d07c26a",
         ),
         (
             "powershell",
-            "379e33edf45b2027a0f8dec7d762c21f544cbc1750aab5d0cdabc5274e494d6c",
+            "ef6ccbc24e7843a44bb88f9bde6ff09c4b6b79bff11a470b6ee8af1ba36c30c4",
         ),
         (
             "zsh",
-            "e46e724a37d0620515e89f76f9a1b597b41bb4b2c3a34d7616a894bbcc98ab76",
+            "6f8e90cd4f92b60dc014d2f8736ac6d33634060ddf1cc0752919e85d42b4805b",
         ),
     ]
 } else {
@@ -41,19 +42,19 @@ const SHELLS: [(&str, &str); 5] = if cfg!(feature = "ast") {
         ),
         (
             "elvish",
-            "b85d87cbdc86c4ce68c0645692aac95d6ff958c86bf53dbb1fa4d304df095bf8",
+            "f8b795a5e6006c4939fbeba738c503944f6cddf6ef24a7c5468f241ea052a56d",
         ),
         (
             "fish",
-            "a641a049a9b8b664ef323acd0fe14a18f6f3201a99a347c7970438f099080312",
+            "d2e12b5c87a073a311d1269e0024ca3f02bebb24440faa6e1af118df60329563",
         ),
         (
             "powershell",
-            "6df8f82907fde781c41983e65b1fbe74c1d68c9ddb1618b4e4adb65003d1ad3a",
+            "18e2d01cb788dd9b5bd8d8b1616505de3f06431bc4295d4871818172730e780c",
         ),
         (
             "zsh",
-            "6a5183adc19ce30475fdcf9c5b6eee6cb56d1f95c72f70dbab3cbf1bd97f768a",
+            "d3b034ac090d5ed144548ad7b8260d278705e3eb0e65823b5fb32ca115a0cc42",
         ),
     ]
 };
