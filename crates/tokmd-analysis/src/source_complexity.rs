@@ -4,8 +4,12 @@
 //! function-scoped Rust complexity for cockpit review gates without pulling in
 //! the full analysis preset pipeline or changing receipt schemas.
 
-#[path = "source_complexity/mask.rs"]
+pub(crate) mod boundary;
+mod control_flow;
 mod mask;
+mod review;
+
+pub(crate) use control_flow::RustControlFlow;
 
 pub(crate) use mask::RustCodeMask;
 
@@ -40,80 +44,11 @@ impl SourceAnalyzer for RustAnalyzer {
 
 /// Analyze function-scoped cyclomatic complexity of Rust source code.
 ///
-/// The keyword list intentionally omits `else if`: an `else if` branch already
-/// contains `if`, and counting both terms double-counts a single decision.
+/// Score masked function bodies in order, including decisions on a closing
+/// line. A declaration has no body to score. A truncated body contributes
+/// its observed complexity but does not have a known length.
 pub fn analyze_rust_function_complexity(content: &str) -> RustFunctionComplexitySummary {
-    let mut total_complexity: u32 = 0;
-    let mut max_complexity: u32 = 0;
-    let mut function_count: usize = 0;
-    let mut max_function_length: usize = 0;
-
-    let mut in_function = false;
-    let mut brace_depth: i32 = 0;
-    let mut function_brace_depth: i32 = 0;
-    let mut function_start_line: usize = 0;
-    let mut current_complexity: u32 = 1;
-    let mut mask = RustCodeMask::default();
-
-    for (line_idx, line) in content.lines().enumerate() {
-        let code_line = mask.code_only_line(line);
-        let trimmed = code_line.trim();
-
-        if trimmed.is_empty() {
-            continue;
-        }
-
-        let is_fn_start = !in_function && is_rust_fn_start(trimmed);
-
-        if is_fn_start {
-            in_function = true;
-            function_start_line = line_idx;
-            function_brace_depth = brace_depth;
-            current_complexity = 1;
-        }
-
-        for c in code_line.chars() {
-            if c == '{' {
-                brace_depth += 1;
-            } else if c == '}' {
-                brace_depth -= 1;
-                if in_function && brace_depth == function_brace_depth {
-                    let function_length = line_idx - function_start_line + 1;
-                    max_function_length = max_function_length.max(function_length);
-                    total_complexity += current_complexity;
-                    max_complexity = max_complexity.max(current_complexity);
-                    function_count += 1;
-                    in_function = false;
-                    current_complexity = 1;
-                }
-            }
-        }
-
-        if in_function {
-            for kw in ["if ", "while ", "for ", "loop ", "match ", "&&", "||", "?"] {
-                let mut search_line = trimmed;
-                while let Some((_, rest)) = search_line.split_once(kw) {
-                    current_complexity += 1;
-                    search_line = rest;
-                }
-            }
-
-            current_complexity += trimmed.matches("=>").count() as u32;
-        }
-    }
-
-    if in_function {
-        function_count += 1;
-        total_complexity += current_complexity;
-        max_complexity = max_complexity.max(current_complexity);
-    }
-
-    RustFunctionComplexitySummary {
-        total_complexity,
-        max_complexity,
-        function_count,
-        max_function_length,
-    }
+    review::analyze(content)
 }
 
 /// Return the name and signature tail after the function keyword. Punctuation
@@ -265,3 +200,6 @@ fn second() {
         assert_eq!(analysis.max_complexity, 3);
     }
 }
+
+#[cfg(test)]
+mod regressions;

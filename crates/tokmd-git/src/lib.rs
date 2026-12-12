@@ -22,9 +22,17 @@ use std::process::{Child, ExitStatus, Stdio};
 use anyhow::{Context, Result};
 pub use tokmd_types::CommitIntentKind;
 
+mod added_lines;
 mod command;
 mod intent;
 mod refs;
+
+// Let unit tests use the same disposable Git setup as integration tests.
+#[cfg(test)]
+extern crate self as tokmd_git;
+#[cfg(test)]
+#[path = "../tests/support/mod.rs"]
+mod support;
 
 pub use command::git_cmd;
 pub use intent::classify_intent;
@@ -128,7 +136,7 @@ fn collect_history_from_child(
     max_commits: Option<usize>,
     max_commit_files: Option<usize>,
 ) -> Result<Vec<GitCommit>> {
-    let mut child = HistoryChild {
+    let mut child = GitChild {
         child,
         reaped: false,
     };
@@ -204,12 +212,12 @@ fn collect_history_from_child(
 }
 
 // Own the direct child until it is reaped, including stdout/read error paths.
-struct HistoryChild<'a> {
+struct GitChild<'a> {
     child: &'a mut Child,
     reaped: bool,
 }
 
-impl HistoryChild<'_> {
+impl GitChild<'_> {
     fn wait(&mut self) -> std::io::Result<ExitStatus> {
         let status = self.child.wait()?;
         self.reaped = true;
@@ -220,15 +228,15 @@ impl HistoryChild<'_> {
         if let Err(error) = self.child.kill() {
             // A natural exit can race cancellation, notably on Windows.
             if self.child.try_wait()?.is_none() {
-                return Err(error).context("Failed to terminate git log");
+                return Err(error).context("Failed to terminate git child");
             }
         }
-        self.wait().context("Failed to reap git log")?;
+        self.wait().context("Failed to reap git child")?;
         Ok(())
     }
 }
 
-impl Drop for HistoryChild<'_> {
+impl Drop for GitChild<'_> {
     fn drop(&mut self) {
         if !self.reaped {
             // Best effort on an error path; preserve the original read error.
@@ -245,76 +253,14 @@ pub fn get_added_lines(
     head: &str,
     range_mode: GitRangeMode,
 ) -> Result<std::collections::BTreeMap<PathBuf, std::collections::BTreeSet<usize>>> {
-    let range = range_mode.format(base, head);
-    let output = git_cmd()
-        .arg("-C")
-        .arg(repo_root)
-        .args(["diff", "--unified=0", &range])
-        .output()
-        .context("Failed to run git diff")?;
-
-    if !output.status.success() {
-        let stderr = String::from_utf8_lossy(&output.stderr);
-        return Err(anyhow::anyhow!("git diff failed: {}", stderr.trim()));
-    }
-
-    let stdout = String::from_utf8_lossy(&output.stdout);
-    let mut result: std::collections::BTreeMap<PathBuf, std::collections::BTreeSet<usize>> =
-        std::collections::BTreeMap::new();
-    let mut current_file: Option<PathBuf> = None;
-
-    for line in stdout.lines() {
-        if let Some(file_path) = line.strip_prefix("+++ b/") {
-            current_file = Some(PathBuf::from(file_path));
-            continue;
-        }
-
-        if line.starts_with("@@") {
-            let Some(file) = current_file.as_ref() else {
-                continue;
-            };
-
-            // Hunk header: @@ -a,b +c,d @@
-            // We care about +c,d
-            let parts: Vec<&str> = line.split_whitespace().collect();
-            if parts.len() < 3 {
-                continue;
-            }
-
-            let new_range = parts[2]; // +c,d
-            let range_str = new_range.strip_prefix('+').unwrap_or(new_range);
-            let range_parts: Vec<&str> = range_str.split(',').collect();
-
-            let start: usize = range_parts[0].parse().unwrap_or(0);
-            let count: usize = if range_parts.len() > 1 {
-                range_parts[1].parse().unwrap_or(1)
-            } else {
-                1
-            };
-
-            if count > 0 && start > 0 {
-                let set = result.entry(file.clone()).or_default();
-                for i in 0..count {
-                    set.insert(start + i);
-                }
-            }
-        }
-    }
-
-    Ok(result)
+    added_lines::collect(repo_root, &range_mode.format(base, head))
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::support::git_in as test_git;
     use std::collections::{BTreeMap, BTreeSet};
-    use std::process::Command;
-
-    fn test_git(dir: &Path) -> Command {
-        let mut cmd = git_cmd();
-        cmd.arg("-C").arg(dir);
-        cmd
-    }
 
     fn run_git(dir: &Path, args: &[&str]) {
         let output = test_git(dir).args(args).output().unwrap();

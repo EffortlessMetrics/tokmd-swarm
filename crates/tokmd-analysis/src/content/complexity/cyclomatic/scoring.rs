@@ -1,7 +1,7 @@
 //! Cyclomatic decision-point scoring helpers.
 
-use super::super::rust::RustControlFlow;
 use super::super::shared::{count_keyword, is_comment_line};
+use crate::source_complexity::RustControlFlow;
 
 /// Calculate cyclomatic complexity for function lines.
 pub(in crate::content::complexity) fn calculate_cyclomatic_complexity(
@@ -20,7 +20,7 @@ pub(in crate::content::complexity) fn calculate_cyclomatic_complexity(
         }
 
         complexity += if matches!(lang, "rust" | "rs") {
-            rust.decisions(trimmed, lines.as_slice()) + trimmed.matches("=>").count()
+            rust.cyclomatic(trimmed, lines.as_slice())
         } else {
             count_decision_points(trimmed, lang)
         };

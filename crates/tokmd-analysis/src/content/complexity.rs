@@ -39,7 +39,6 @@ mod cognitive;
 mod cyclomatic;
 mod functions;
 mod nesting;
-mod rust;
 mod shared;
 
 pub(crate) use code_lines::CodeLines;
@@ -47,8 +46,6 @@ pub use cognitive::estimate_cognitive_complexity;
 pub use cyclomatic::estimate_cyclomatic_complexity;
 #[cfg(feature = "walk")]
 pub(crate) use functions::visit_rust_functions;
-#[cfg(feature = "walk")]
-pub(crate) use rust::RustControlFlow;
 
 /// Score a known, already masked Rust span without detecting it again.
 #[cfg(feature = "walk")]

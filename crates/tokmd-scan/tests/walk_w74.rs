@@ -2,9 +2,11 @@
 //! empty directories, nested structures, asset/binary detection,
 //! license candidate edge cases, and file-size boundaries.
 
+#[path = "support/git.rs"]
+mod fixture_git;
+
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::process::Command;
 
 use tokmd_scan::walk::{file_size, license_candidates, list_files};
 
@@ -12,70 +14,23 @@ use tokmd_scan::walk::{file_size, license_candidates, list_files};
 // Helpers
 // ---------------------------------------------------------------------------
 
-fn git_in(dir: &Path) -> Command {
-    let mut cmd = Command::new("git");
-    cmd.env_remove("GIT_DIR")
-        .env_remove("GIT_WORK_TREE")
-        .current_dir(dir);
-    cmd
-}
-
-fn git_available() -> bool {
-    Command::new("git")
-        .arg("--version")
-        .stdout(std::process::Stdio::null())
-        .stderr(std::process::Stdio::null())
-        .status()
-        .map(|s| s.success())
-        .unwrap_or(false)
-}
-
-struct TempRepo {
-    path: PathBuf,
-}
-
-impl Drop for TempRepo {
-    fn drop(&mut self) {
-        let _ = fs::remove_dir_all(&self.path);
+fn make_repo() -> anyhow::Result<Option<tempfile::TempDir>> {
+    let repo = tempfile::tempdir()?;
+    let root = repo.path();
+    let version = fixture_git::git_in(root).arg("--version").output();
+    if !version.is_ok_and(|out| out.status.success()) {
+        return Ok(None);
     }
-}
 
-fn make_repo(tag: &str) -> Option<TempRepo> {
-    if !git_available() {
-        return None;
-    }
-    let id = format!(
-        "w74-walk-{}-{}-{:?}",
-        tag,
-        std::process::id(),
-        std::thread::current().id(),
-    );
-    let dir = std::env::temp_dir().join(format!("tokmd-scan-walk-w74-{}", id));
-    if dir.exists() {
-        fs::remove_dir_all(&dir).ok();
-    }
-    fs::create_dir_all(&dir).ok()?;
-
-    let ok = git_in(&dir).arg("init").output().ok()?.status.success();
-    if !ok {
-        fs::remove_dir_all(&dir).ok();
-        return None;
-    }
-    git_in(&dir)
-        .args(["config", "user.email", "w74@test.com"])
-        .output()
-        .ok()?;
-    git_in(&dir)
-        .args(["config", "user.name", "W74 Test"])
-        .output()
-        .ok()?;
-
-    Some(TempRepo { path: dir })
+    fixture_git::run(root, &["init"]);
+    fixture_git::run(root, &["config", "user.email", "w74@test.com"]);
+    fixture_git::run(root, &["config", "user.name", "W74 Test"]);
+    Ok(Some(repo))
 }
 
 fn commit_all(dir: &Path, msg: &str) {
-    git_in(dir).args(["add", "."]).output().unwrap();
-    git_in(dir).args(["commit", "-m", msg]).output().unwrap();
+    fixture_git::run(dir, &["add", "."]);
+    fixture_git::run(dir, &["commit", "-m", msg]);
 }
 
 // ===========================================================================
@@ -192,22 +147,21 @@ fn walk_max_none_returns_all_files() {
 // ===========================================================================
 
 #[test]
-fn walk_git_repo_respects_gitignore() {
-    let repo = match make_repo("gitignore") {
-        Some(r) => r,
-        None => return,
+fn walk_git_repo_respects_gitignore() -> anyhow::Result<()> {
+    let Some(repo) = make_repo()? else {
+        return Ok(());
     };
-    let root = &repo.path;
+    let root = repo.path();
 
-    fs::write(root.join(".gitignore"), "*.log\nbuild/\n").unwrap();
-    fs::write(root.join("main.rs"), "fn main() {}").unwrap();
-    fs::write(root.join("debug.log"), "log data").unwrap();
-    fs::create_dir_all(root.join("build")).unwrap();
-    fs::write(root.join("build/output.bin"), "binary").unwrap();
+    fs::write(root.join(".gitignore"), "*.log\nbuild/\n")?;
+    fs::write(root.join("main.rs"), "fn main() {}")?;
+    fs::write(root.join("debug.log"), "log data")?;
+    fs::create_dir_all(root.join("build"))?;
+    fs::write(root.join("build/output.bin"), "binary")?;
 
     commit_all(root, "init with gitignore");
 
-    let files = list_files(root, None).unwrap();
+    let files = list_files(root, None)?;
     let names: Vec<String> = files
         .iter()
         .map(|f| f.to_string_lossy().to_string())
@@ -229,22 +183,22 @@ fn walk_git_repo_respects_gitignore() {
         !names.iter().any(|n| n.contains("build")),
         "build/ should be ignored"
     );
+    Ok(())
 }
 
 #[test]
-fn walk_git_repo_untracked_excluded() {
-    let repo = match make_repo("untracked") {
-        Some(r) => r,
-        None => return,
+fn walk_git_repo_untracked_excluded() -> anyhow::Result<()> {
+    let Some(repo) = make_repo()? else {
+        return Ok(());
     };
-    let root = &repo.path;
+    let root = repo.path();
 
-    fs::write(root.join("tracked.rs"), "tracked").unwrap();
+    fs::write(root.join("tracked.rs"), "tracked")?;
     commit_all(root, "add tracked");
 
-    fs::write(root.join("untracked.txt"), "not committed").unwrap();
+    fs::write(root.join("untracked.txt"), "not committed")?;
 
-    let files = list_files(root, None).unwrap();
+    let files = list_files(root, None)?;
     let names: Vec<String> = files
         .iter()
         .map(|f| f.to_string_lossy().to_string())
@@ -255,25 +209,25 @@ fn walk_git_repo_untracked_excluded() {
         !names.contains(&"untracked.txt".to_string()),
         "untracked files should NOT appear via git ls-files"
     );
+    Ok(())
 }
 
 #[test]
-fn walk_git_repo_nested_gitignore() {
-    let repo = match make_repo("nested-ignore") {
-        Some(r) => r,
-        None => return,
+fn walk_git_repo_nested_gitignore() -> anyhow::Result<()> {
+    let Some(repo) = make_repo()? else {
+        return Ok(());
     };
-    let root = &repo.path;
+    let root = repo.path();
 
-    fs::create_dir_all(root.join("sub")).unwrap();
-    fs::write(root.join("sub/.gitignore"), "*.tmp\n").unwrap();
-    fs::write(root.join("sub/keep.rs"), "keep").unwrap();
-    fs::write(root.join("sub/discard.tmp"), "tmp").unwrap();
-    fs::write(root.join("top.rs"), "top").unwrap();
+    fs::create_dir_all(root.join("sub"))?;
+    fs::write(root.join("sub/.gitignore"), "*.tmp\n")?;
+    fs::write(root.join("sub/keep.rs"), "keep")?;
+    fs::write(root.join("sub/discard.tmp"), "tmp")?;
+    fs::write(root.join("top.rs"), "top")?;
 
     commit_all(root, "nested gitignore");
 
-    let files = list_files(root, None).unwrap();
+    let files = list_files(root, None)?;
     let names: Vec<String> = files
         .iter()
         .map(|f| f.to_string_lossy().to_string())
@@ -284,6 +238,7 @@ fn walk_git_repo_nested_gitignore() {
         !names.iter().any(|n| n.ends_with(".tmp")),
         "*.tmp should be ignored by sub/.gitignore"
     );
+    Ok(())
 }
 
 // ===========================================================================
@@ -390,19 +345,18 @@ fn file_size_nonexistent_in_subdir_errors() {
 // ===========================================================================
 
 #[test]
-fn walk_git_max_files_truncates_tracked() {
-    let repo = match make_repo("max-trunc") {
-        Some(r) => r,
-        None => return,
+fn walk_git_max_files_truncates_tracked() -> anyhow::Result<()> {
+    let Some(repo) = make_repo()? else {
+        return Ok(());
     };
-    let root = &repo.path;
+    let root = repo.path();
 
     for i in 0..10 {
-        fs::write(root.join(format!("file_{:02}.txt", i)), "data").unwrap();
+        fs::write(root.join(format!("file_{:02}.txt", i)), "data")?;
     }
     commit_all(root, "add 10 files");
 
-    let files = list_files(root, Some(3)).unwrap();
+    let files = list_files(root, Some(3))?;
     assert_eq!(
         files,
         vec![
@@ -412,25 +366,22 @@ fn walk_git_max_files_truncates_tracked() {
         ],
         "max_files should select the lexicographically first tracked files"
     );
+    Ok(())
 }
 
 #[test]
-fn walk_git_max_files_larger_than_count() {
-    let repo = match make_repo("max-large") {
-        Some(r) => r,
-        None => return,
+fn walk_git_max_files_larger_than_count() -> anyhow::Result<()> {
+    let Some(repo) = make_repo()? else {
+        return Ok(());
     };
-    let root = &repo.path;
+    let root = repo.path();
 
-    fs::write(root.join("only.txt"), "one").unwrap();
+    fs::write(root.join("only.txt"), "one")?;
     commit_all(root, "single file");
 
-    let files = list_files(root, Some(100)).unwrap();
-    assert!(!files.is_empty());
-    assert!(
-        files.len() <= 2,
-        "should return all tracked files (README + only.txt or just only.txt)"
-    );
+    let files = list_files(root, Some(100))?;
+    assert_eq!(files, [PathBuf::from("only.txt")]);
+    Ok(())
 }
 
 // ===========================================================================
