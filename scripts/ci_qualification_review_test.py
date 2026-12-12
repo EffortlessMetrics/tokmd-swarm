@@ -406,23 +406,28 @@ class HeavyStepBudgetTests(unittest.TestCase):
                     self.assertIn('profile=fast\n', output)
 
     def test_command_failure_and_budget_timeout_stay_non_passing(self):
-        with ThreadPoolExecutor(max_workers=3) as pool:
-            results = list(pool.map(lambda case: self.run_step(case, cargo_status=23), self.CASES))
-        for case, result in zip(self.CASES[:2], results[:2]):
+        # Each wrapper owns its process group and temporary directory. Overlap
+        # the cleanup waits without shortening the grace or startup delays.
+        with ThreadPoolExecutor(max_workers=6) as pool:
+            timeouts = [
+                pool.submit(self.run_step, self.CASES[1], seconds=60, delay=10,
+                            startup_delay=delay, expire_after_cargo=True)
+                for delay in (0, .55, 2.2)
+            ]
+            failures = [pool.submit(self.run_step, case, cargo_status=23) for case in self.CASES]
+        for case, future in zip(self.CASES[:2], failures[:2]):
             with self.subTest(step=case[2]):
-                run, calls, receipt, _, _ = result
+                run, calls, receipt, _, _ = future.result()
                 self.assertEqual(run.returncode, 23, run.stderr)
                 self.assertEqual(len(calls), 1)
                 self.assertEqual(receipt['terminal_reason'], 'source_failed')
-        run, calls, receipt, output, _ = results[2]
+        run, calls, receipt, output, _ = failures[2].result()
         self.assertEqual(run.returncode, 0, run.stderr)
         self.assertEqual(len(calls), 1)
         self.assertEqual(receipt['terminal_reason'], 'completed')
         self.assertIn('overall_status=1\n', output, 'coverage command failure must retain its existing downstream failure signal')
-        with ThreadPoolExecutor(max_workers=3) as pool:
-            results = list(pool.map(lambda delay: self.run_step(self.CASES[1], seconds=60, delay=10,
-                                startup_delay=delay, expire_after_cargo=True), (0, .55, 2.2)))
-        for run, calls, receipt, output, elapsed in results:
+        for future in timeouts:
+            run, calls, receipt, output, elapsed = future.result()
             self.assertEqual(run.returncode, 124, run.stderr)
             self.assertEqual(len(calls), 1, 'a second Cargo command escaped the retained endpoint')
             self.assertEqual(receipt['terminal_reason'], 'budget_exhausted')
