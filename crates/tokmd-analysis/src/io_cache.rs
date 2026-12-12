@@ -195,6 +195,44 @@ mod tests {
         Ok(payload.to_vec())
     }
 
+    #[cfg(any(unix, windows))]
+    #[test]
+    fn native_paths_with_the_same_display_name_have_distinct_reads() -> Result<()> {
+        use std::ffi::OsString;
+        #[cfg(unix)]
+        use std::os::unix::ffi::OsStringExt;
+        #[cfg(windows)]
+        use std::os::windows::ffi::OsStringExt;
+
+        #[cfg(unix)]
+        let names = [0xff, 0xfe].map(|byte| OsString::from_vec(vec![byte]));
+        #[cfg(windows)]
+        let names = [0xd800, 0xd801].map(|unit| OsString::from_wide(&[unit]));
+        let [left, right] = names.each_ref().map(Path::new);
+        assert_ne!(left, right);
+        assert_eq!(left.to_string_lossy(), right.to_string_lossy());
+
+        let calls = std::cell::Cell::new(0);
+        let read = |path: &Path, bytes: &'static [u8]| {
+            crate::io_trace::record(IoReadMode::Head, 16, path);
+            get_or_read_bytes(IoReadMode::Head, 16, path, || read_calls(&calls, bytes))
+        };
+        let ((results, cache), trace) = crate::io_trace::scope(|| {
+            scope(|| -> Result<()> {
+                assert_eq!(read(left, b"one")?, b"one");
+                assert_eq!(read(right, b"two")?, b"two");
+                assert_eq!(read(left, b"one")?, b"one");
+                Ok(())
+            })
+        });
+        results?;
+        assert_eq!(calls.get(), 2);
+        assert_eq!((cache.lookups, cache.misses, cache.hits), (3, 2, 1));
+        assert_eq!((trace.unique_paths, trace.unique_keys), (2, 2));
+        assert_eq!(trace.duplicate_key_opens, 1);
+        Ok(())
+    }
+
     #[test]
     fn idle_passes_through_and_reports_empty() -> Result<()> {
         let counter = std::cell::Cell::new(0);
