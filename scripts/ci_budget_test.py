@@ -66,15 +66,27 @@ class BudgetTests(unittest.TestCase):
         self.assertEqual(old.stat().st_mtime_ns, mtime)
 
     def test_actual_children_consume_same_budget_across_phases(self):
-        env = self.env(0.65)
+        # Leave room for interpreter scheduling before the short setup child.
+        # All three wrappers get one fixed deadline, including that startup time.
+        ready = self.root / 'setup-ready'
+        setup = (f'import pathlib,time; pathlib.Path({str(ready)!r}).write_text(str(time.monotonic())); '
+                 'time.sleep(0.15)')
         start = time.monotonic()
-        first = subprocess.run(self.command('setup', 'import time; time.sleep(0.15)'), env=env, timeout=3)
+        env = self.env(1.2)
+        first = subprocess.run(self.command('setup', setup), env=env, timeout=3)
         second = subprocess.run(self.command('core', 'import time; time.sleep(3)'), env=env, timeout=3)
         third = subprocess.run(self.command('advisory', 'raise Exception("must not launch")'), env=env, timeout=3)
-        self.assertEqual((first.returncode, second.returncode, third.returncode), (0, 124, 124))
         self.assertLess(time.monotonic() - start, 1.8)
-        receipt = json.loads((self.root / 'advisory.json').read_text())
-        self.assertFalse(receipt['child_started'])
+        self.assertTrue(ready.exists(), 'setup child never reached readiness')
+        startup = float(ready.read_text()) - start
+        self.assertEqual((first.returncode, second.returncode, third.returncode), (0, 124, 124),
+                         f'setup child ready after {startup:.3f}s')
+        receipts = {phase: json.loads((self.root / f'{phase}.json').read_text())
+                    for phase in ('setup', 'core', 'advisory')}
+        self.assertEqual({r['deadline_mono_ns'] for r in receipts.values()}, {env['CI_BUDGET_MONO_NS']})
+        self.assertTrue(receipts['core']['child_started'])
+        self.assertTrue(receipts['core']['timed_out'])
+        self.assertFalse(receipts['advisory']['child_started'])
 
     def test_source_failures_including124_and137_are_preserved_as_source_failures(self):
         for status in (2, 124, 137):
