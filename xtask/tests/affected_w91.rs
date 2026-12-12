@@ -467,7 +467,7 @@ fn require_proof_once(paths: &[&str], owner: &str, command: &str) -> Result<()> 
 }
 
 #[test]
-fn cli_recovery_and_determinism_select_their_analysis_tests() -> Result<()> {
+fn affected_cli_recovery_and_determinism_select_their_analysis_tests() -> Result<()> {
     let paths = [
         "crates/tokmd/tests/determinism_regression.rs",
         "crates/tokmd/tests/json_parse_recovery_w904.rs",
@@ -480,7 +480,7 @@ fn cli_recovery_and_determinism_select_their_analysis_tests() -> Result<()> {
 }
 
 #[test]
-fn version_tool_changes_run_the_shared_discovery_and_consumer_tests() -> Result<()> {
+fn affected_version_tool_changes_run_the_shared_discovery_and_consumer_tests() -> Result<()> {
     let paths = [
         "xtask/src/tasks/bump.rs",
         "xtask/src/tasks/version_consistency.rs",
