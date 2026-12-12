@@ -78,7 +78,8 @@ const HIGH_COGNITIVE_THRESHOLD: usize = 15;
 /// ```
 pub fn estimate_cognitive_complexity(content: &str, language: &str) -> CognitiveComplexity {
     let lang = language.to_lowercase();
-    let lines: Vec<&str> = content.lines().collect();
+    let source = super::CodeLines::new(content, &lang);
+    let lines = source.lines();
 
     if lines.is_empty() {
         return CognitiveComplexity::default();

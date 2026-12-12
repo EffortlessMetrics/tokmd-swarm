@@ -61,7 +61,8 @@ const LONG_FUNCTION_THRESHOLD: usize = 100;
 #[cfg(test)]
 pub fn analyze_functions(content: &str, language: &str) -> FunctionMetrics {
     let lang = language.to_lowercase();
-    let lines: Vec<&str> = content.lines().collect();
+    let source = super::CodeLines::new(content, &lang);
+    let lines = source.lines();
 
     if lines.is_empty() {
         return FunctionMetrics::default();

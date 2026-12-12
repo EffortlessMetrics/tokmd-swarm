@@ -76,7 +76,8 @@ const HIGH_COMPLEXITY_THRESHOLD: usize = 10;
 /// ```
 pub fn estimate_cyclomatic_complexity(content: &str, language: &str) -> CyclomaticComplexity {
     let lang = language.to_lowercase();
-    let lines: Vec<&str> = content.lines().collect();
+    let source = super::CodeLines::new(content, &lang);
+    let lines = source.lines();
 
     if lines.is_empty() {
         return CyclomaticComplexity::default();

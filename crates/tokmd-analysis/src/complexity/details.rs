@@ -18,18 +18,8 @@ pub(super) use rust::detect_fn_spans_rust;
 
 pub(super) fn extract_function_details(lang: &str, text: &str) -> Vec<FunctionComplexityDetail> {
     let mapped_lang = map_language_for_complexity(lang);
-    // Mask in file order before taking slices. A function can start on the
-    // same line as the closing delimiter of a multiline comment.
-    let rust_lines = (mapped_lang == "rust").then(|| {
-        let mut mask = crate::source_complexity::RustCodeMask::default();
-        text.lines()
-            .map(|line| mask.code_only_line(line))
-            .collect::<Vec<_>>()
-    });
-    let lines: Vec<&str> = match &rust_lines {
-        Some(code) => code.iter().map(|line| line.as_ref()).collect(),
-        None => text.lines().collect(),
-    };
+    let source = crate::content::complexity::CodeLines::new(text, mapped_lang);
+    let lines = source.lines();
 
     let fn_spans: Vec<(usize, usize, String)> = match lang.to_lowercase().as_str() {
         "rust" => detect_fn_spans_rust(&lines),
