@@ -44,8 +44,11 @@ The next patch release exists to make the successful 1.15.0 path repeatable:
 ### Receipt-backed publication resume
 
 The stable tag job builds the locked Rust publisher before making a registry
-credential available. It verifies the checked-out commit and version, inventories
-the complete plan, then checkpoints each crate in a `tokmd.publish_receipt.v3`
+credential available. It verifies the checked-out commit and records the
+version and dependency order from `xtask publish --plan --json`. The same
+operator checks `--expected-plan` against the resolved version and order
+before a new publish or resume. It inventories the plan and checkpoints
+each crate in a `tokmd.publish_receipt.v3`
 file. Only the live Cargo publish command needs the token. Package checks, tests,
 Git and registry reads run with both crates.io token variables removed. The job
 has read-only repository access. RC tags skip this job.
@@ -70,7 +73,9 @@ The recovery artifact records the requested inputs in `request.json` even
 if checkout or metadata fails. Only a matching source and version produce
 `identity.txt`. Inspect `observation.txt` for the last phase and exit code.
 A failed observation may leave partial registry data. A request or verified
-identity alone says nothing about which crates are available.
+identity alone says nothing about which crates are available. A successful
+observation requires one complete registry inventory in the operator's
+dependency order, including the expected versions and internal dependencies.
 
 The local equivalents below perform real uploads and require separate release
 authorization. Use only the second command when recovering the same plan.

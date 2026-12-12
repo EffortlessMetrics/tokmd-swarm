@@ -69,7 +69,8 @@ jobs:
           inventory="${RUNNER_TEMP}/inventory"
           phase=source
           trap 'printf "phase=%s\nexit=%s\n" "$phase" "$?" > "$inventory/observation.txt"' EXIT
-          test "$(git rev-parse --verify 'HEAD^{commit}')" = "${SOURCE_SHA}"
+          source="$(git rev-parse --verify 'HEAD^{commit}')"
+          test "${source}" = "${SOURCE_SHA}"
           phase=metadata
           metadata="$(cargo metadata --locked --no-deps --format-version 1)"
           version="$(jq -er '.packages[] | select(.name == "tokmd") | .version' <<<"${metadata}")"
@@ -77,10 +78,22 @@ jobs:
           test "${version}" = "${RELEASE_TAG#v}"
           printf 'tag=%s\nsource_commit=%s\noperator=%s\n' "${RELEASE_TAG}" "${SOURCE_SHA}" "${GITHUB_SHA}" \
             > "$inventory/identity.txt"
+          phase=plan
+          ../operator/target/debug/xtask publish --plan --json > "$inventory/expected-plan.json"
           phase=registry
           ../operator/target/debug/xtask publish --registry-inventory "$inventory/registry-inventory.json"
           phase=output
-          test -s "$inventory/registry-inventory.json"
+          jq -se --arg version "$version" --slurpfile plan "$inventory/expected-plan.json" '
+            length == 1 and ($plan | length == 1) and
+            $plan[0].schema == "tokmd.publish_plan.v1" and $plan[0].workspace_version == $version and
+            ($plan[0].publish_order | type == "array" and length == (unique | length) and
+              all(.[]; type == "string" and length > 0) and index("tokmd") != null) and
+            (.[0] | .schema_version == "tokmd.publish_registry.v1" and .status == "passed" and
+              .workspace_version == $version and (.crates | type == "array") and
+              [.crates[].name] == $plan[0].publish_order and
+              all(.crates[]; .version == $version and .state == "present" and
+                  .dependencies_resolvable == true and .error == null))
+          ' "$inventory/registry-inventory.json" >/dev/null
           phase=complete
 
       - name: Retain the inventory, including partial outcomes

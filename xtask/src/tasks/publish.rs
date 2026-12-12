@@ -338,6 +338,12 @@ fn path_is_within(path: &Path, parent: &Path) -> bool {
 pub fn run(args: PublishArgs) -> Result<()> {
     // Keep the historical hidden alias behavior identical to --dry-run.
     let mut args = normalize_publish_args(args);
+    if args.json && !args.plan {
+        bail!("--json requires --plan");
+    }
+    if args.expected_plan.is_some() && args.receipt.is_none() {
+        bail!("--expected-plan requires --receipt");
+    }
 
     // Load workspace metadata
     // Use no_deps() for faster metadata loading - we only need workspace members
@@ -4326,9 +4332,24 @@ mod tests {
             vec!["--expected-plan", "plan.json"],
             vec!["--expected-plan", "plan.json", "--plan"],
             vec!["--plan", "--json", "--from", "tokmd"],
+            vec!["--json", "--receipt", "checkpoint.json"],
+            vec!["--json", "--registry-inventory", "observed.json"],
+            vec!["--expected-plan", "plan.json", "--dry-run"],
+            vec![
+                "--expected-plan",
+                "plan.json",
+                "--registry-inventory",
+                "observed.json",
+            ],
         ] {
             assert!(
-                XtaskCli::try_parse_from(["xtask", "publish"].into_iter().chain(invalid)).is_err()
+                XtaskCli::try_parse_from(
+                    ["xtask", "publish"]
+                        .into_iter()
+                        .chain(invalid.iter().copied())
+                )
+                .is_err(),
+                "accepted {invalid:?}"
             );
         }
         for resume in [false, true] {

@@ -256,6 +256,7 @@ class PublicationWorkflowTests(unittest.TestCase):
                 sys.exit(0)
             elif tool == "git":
                 print(os.environ.get("MOCK_SOURCE", os.environ["GITHUB_SHA"]))
+                sys.exit(int(os.environ.get("MOCK_GIT_EXIT", "0")))
             elif tool == "gh":
                 if args[0] == "api":
                     if any("/jobs?" in arg for arg in args):
@@ -316,7 +317,7 @@ class PublicationWorkflowTests(unittest.TestCase):
                     mode = os.environ.get("MOCK_INVENTORY_NAMES")
                     if mode:
                         inventory["crates"] = [dict(inventory["crates"][0], name=n) for n in json.loads(mode)]
-                    path.write_text(json.dumps(inventory))
+                    path.write_text(os.environ.get("MOCK_RAW_INVENTORY", json.dumps(inventory)))
                 sys.exit(code)
             elif "--receipt" in args:
                 path = Path(args[args.index("--receipt") + 1])
@@ -456,6 +457,12 @@ class PublicationWorkflowTests(unittest.TestCase):
         self.assertIn("phase=source", (inventory / "observation.txt").read_text())
         self.assertEqual([tool for tool, _ in self.calls()], ["git"])
 
+    def test_recovery_rejects_git_failure_even_with_matching_stdout(self):
+        result, inventory = self.recovery(MOCK_GIT_EXIT="7")
+        self.assertEqual(result.returncode, 7)
+        self.assertIn("phase=source\nexit=7", (inventory / "observation.txt").read_text())
+        self.assertEqual([tool for tool, _ in self.calls()], ["git"])
+
     def test_recovery_records_failed_metadata_without_inventing_an_inventory(self):
         result, inventory = self.recovery(MOCK_METADATA_EXIT="9")
         self.assertNotEqual(result.returncode, 0)
@@ -483,6 +490,29 @@ class PublicationWorkflowTests(unittest.TestCase):
         self.assertNotEqual(result.returncode, 0)
         self.assertIn("phase=output", (inventory / "observation.txt").read_text())
         self.assertFalse((inventory / "registry-inventory.json").exists())
+
+    def test_recovery_rejects_invalid_output_even_with_zero_exit(self):
+        result, inventory = self.recovery()
+        self.assertEqual(result.returncode, 0, result.stderr)
+        path = inventory / "registry-inventory.json"
+        valid = json.loads(path.read_text())
+        crate = valid["crates"][0]
+        invalid = [
+            dict(valid, status="failed"), dict(valid, workspace_version="1.15.2"),
+            dict(valid, schema_version="unknown"), dict(valid, crates=[]),
+            dict(valid, crates=[crate, crate]), dict(valid, crates=[dict(crate, name="other")]),
+            dict(valid, crates=[dict(crate, version="1.15.0")]),
+            dict(valid, crates=[dict(crate, state="yanked")]),
+            dict(valid, crates=[dict(crate, dependencies_resolvable=False)]),
+            dict(valid, crates=[dict(crate, error="inspection failed")]),
+        ]
+        for raw in ["{", "", json.dumps(valid) * 2, *map(json.dumps, invalid)]:
+            with self.subTest(raw=raw):
+                self.env["MOCK_RAW_INVENTORY"] = raw
+                result = self.run_step("Observe registry state only")
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn("phase=output", (inventory / "observation.txt").read_text())
+                self.assertEqual(path.read_text(), raw)
 
     def test_recovery_records_successful_observation(self):
         result, inventory = self.recovery()

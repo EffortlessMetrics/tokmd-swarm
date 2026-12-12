@@ -239,15 +239,22 @@ jobs:
           [[ "${GITHUB_REF_NAME}" =~ ^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]
           source="$(git rev-parse --verify 'HEAD^{commit}')"
           test "${source}" = "${GITHUB_SHA}"
-          metadata="$(cargo metadata --locked --no-deps --format-version 1)"
-          version="$(jq -er '.packages[] | select(.name == "tokmd") | .version' <<<"${metadata}")"
-          # Independently bind the set of eligible workspace members. The
-          # publisher alone chooses the dependency order.
-          members="$(jq -ce '[.packages[] | select(.publish == null or (.publish | index("crates-io"))) |
-            .name] | sort | select(length > 0 and length == (unique | length))' <<<"${metadata}")"
-          test "${version}" = "${GITHUB_REF_NAME#v}"
           tree="$(git rev-parse --verify 'HEAD^{tree}')"
+          version="${GITHUB_REF_NAME#v}"
+          # Resolve eligibility and order with the same locked operator that
+          # will check the receipt. Only the durable identity sorts the names.
+          cargo build --locked -p xtask
           mkdir -p target/publishing
+          plan=target/publishing/expected-plan.json
+          target/debug/xtask publish --plan --json > "$plan"
+          members="$(jq -cse --arg version "$version" '
+            select(length == 1) | .[0] |
+            select(.schema == "tokmd.publish_plan.v1" and .workspace_version == $version) |
+            .publish_order |
+            select(type == "array" and length == (unique | length) and
+              all(.[]; type == "string" and length > 0) and index("tokmd") != null) |
+            sort
+          ' "$plan")"
           jq -n --arg source "${source}" --arg tree "${tree}" --arg tag "${GITHUB_REF_NAME}" \
             --arg version "${version}" --arg repository "${GITHUB_REPOSITORY}" \
             --arg run "${GITHUB_RUN_ID}" --arg attempt "${GITHUB_RUN_ATTEMPT}" \
@@ -255,8 +262,6 @@ jobs:
             '{source_commit:$source,source_tree:$tree,tag:$tag,version:$version,repository:$repository,
               run_id:$run,run_attempt:$attempt,members:$members}' \
             > target/publishing/workflow-identity.json
-          # Build before the registry credential becomes available.
-          cargo build --locked -p xtask
 
       - name: Restore prior attempt publication receipt
         id: restore
@@ -331,11 +336,21 @@ jobs:
         run: |
           set -euo pipefail
           receipt=target/publishing/publish-receipt.json
-          args=(--receipt "${receipt}" --bootstrap tokmd-types,tokmd-envelope --yes)
+          plan=target/publishing/expected-plan.json
+          args=(--receipt "${receipt}" --expected-plan "$plan" --bootstrap tokmd-types,tokmd-envelope --yes)
           generation=0
           # Do not pass a registry secret to the receipt reader or build tools.
           token="${CARGO_REGISTRY_TOKEN:?missing registry credential}"
           unset CARGO_REGISTRY_TOKEN
+          # The public artifact preserves its historical sorted member set.
+          # Rust compares the exact ordered plan again before starting work.
+          jq -se --slurpfile plan "$plan" '
+            length == 1 and ($plan | length == 1) and
+            $plan[0].schema == "tokmd.publish_plan.v1" and
+            .[0].version == (env.GITHUB_REF_NAME | ltrimstr("v")) and
+            .[0].version == $plan[0].workspace_version and
+            .[0].members == ($plan[0].publish_order | sort)
+          ' target/publishing/workflow-identity.json >/dev/null
           if [[ -e "${receipt}" || -L "${receipt}" ]]; then
             [[ -f "${receipt}" && ! -L "${receipt}" && -s "${receipt}" ]]
             generation="$(jq -er '.generation | select(type == "number" and . >= 1)' "${receipt}")"
@@ -344,8 +359,10 @@ jobs:
           CARGO_REGISTRY_TOKEN="${token}" target/debug/xtask publish "${args[@]}"
           unset token
           [[ -f "${receipt}" && ! -L "${receipt}" && -s "${receipt}" ]]
-          jq -e --argjson prior "${generation}" --slurpfile id target/publishing/workflow-identity.json '
-            ($id | length == 1) and
+          jq -e --argjson prior "${generation}" --slurpfile plan "$plan" \
+            --slurpfile id target/publishing/workflow-identity.json '
+            ($id | length == 1) and ($plan | length == 1) and
+            .publish_order == $plan[0].publish_order and
             .identity.source_tree == $id[0].source_tree and (.identity.source_tree | test("^[0-9a-f]{40}$")) and
             (.publish_order | sort) == $id[0].members and
             .schema == "tokmd.publish_receipt.v3" and .schema_version == 3 and
