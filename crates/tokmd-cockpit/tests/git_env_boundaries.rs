@@ -28,6 +28,7 @@ fn get_file_stats_ignores_inherited_git_env_overrides() {
             .env("GIT_DIR", caller.path().join(".git"))
             .env("GIT_WORK_TREE", caller.path())
             .env("GIT_INDEX_FILE", caller.path().join("index"))
+            .env("GIT_CONFIG", caller.path().join("config"))
             .output()
             .unwrap();
         assert!(
