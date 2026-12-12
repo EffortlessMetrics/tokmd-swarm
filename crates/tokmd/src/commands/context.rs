@@ -35,19 +35,13 @@ fn handle_with_selection(
     progress.set_message("Scanning codebase...");
     let mut excluded_patterns = global.excluded.clone();
     let mut excluded_paths: Vec<ContextExcludedPath> = Vec::new();
-    // A dedicated bundle directory is excluded as a whole. When it contains
-    // any scan root, exclude and report only the three generated files.
-    let overlapping = args.bundle_dir.as_deref().filter(|dir| {
-        dir.canonicalize().is_ok_and(|out| {
-            paths
-                .iter()
-                .any(|root| root.canonicalize().is_ok_and(|p| p.starts_with(&out)))
+    let bundle_paths = args
+        .bundle_dir
+        .iter()
+        .flat_map(|dir| {
+            context_pack::bundle_scan_paths(dir, &paths, &crate::bundle_generation::CONTEXT_MEMBERS)
         })
-    });
-    let artifacts = overlapping.map(context_pack::bundle_artifacts);
-    let bundle_paths = artifacts
-        .as_ref()
-        .map_or(args.bundle_dir.as_slice(), |files| files.as_slice());
+        .collect::<Vec<_>>();
     let destinations = args
         .output
         .iter()

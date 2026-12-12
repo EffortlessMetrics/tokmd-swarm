@@ -1436,7 +1436,11 @@ tokmd context --budget 128k --log runs.jsonl
 
 ### `tokmd handoff`
 
-Creates a handoff bundle for LLM review and automation. The output directory contains `manifest.json`, `map.jsonl`, `intelligence.json`, and `code.txt`.
+Creates a handoff bundle for LLM review and automation. Each generation
+contains `manifest.json`, `map.jsonl`, `intelligence.json`, `code.txt` and
+`work-order.md`. Linked evidence can add `review-links.json`,
+`proof-links.json` and `evidence-packet-links.json`. Use the manifest to
+identify which files belong to this generation.
 
 <!-- HELP: handoff -->
 ```text
@@ -3225,8 +3229,9 @@ compress = true
 An output directory with existing entries requires `--force`. Both commands
 reserve `.tokmd-bundle-stage` inside the output directory, render there, and
 check the manifest inventory, byte lengths and BLAKE3 hashes before switching.
-Readers should read the manifest and verify the bytes of every referenced
-non-self artifact before use. The manifest has no self-hash. A failed read,
+Context bundles require `manifest.json`, `receipt.json` and `bundle.txt`.
+The manifest lists itself with a byte count of zero and no hash. Verify the
+length and digest of every other listed file before use. A failed read,
 missing manifest, or digest mismatch during a refresh calls for a fresh read.
 
 During replacement the writer moves the old manifest into staging first and
@@ -3241,6 +3246,20 @@ the directory itself, its public members and the staging reservation.
 On Windows and macOS, give new files names that differ by more than case.
 On macOS, use distinct names even after Unicode normalization. Windows
 output names must avoid trailing dots, trailing spaces and alternate streams.
+
+Handoff refuses to overwrite explicit input files or linked
+evidence, including a review packet’s manifest. Choose a separate output
+directory to preserve the packet. Linked evidence paths must be valid UTF-8.
+On Unix a backslash is part of the filename, including in the saved links.
+
+Both commands exclude the resolved output directory from their scan. If
+it contains a requested scan root, they exclude only their own artifact paths.
+Handoff also skips leftover regular files at its optional link paths.
+An explicit input file remains eligible when that output is unused.
+Directories and symlinks at unused link paths do not hide source files.
+Files with the same name elsewhere remain eligible, and characters such
+as brackets in an output path are literal.
+
 Only listed artifacts belong to the current generation. Another
 writer or an interrupted run holding the staging name blocks a new refresh.
 After an interruption, preserve the staging directory and inspect its

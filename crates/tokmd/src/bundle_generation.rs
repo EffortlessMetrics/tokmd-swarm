@@ -5,7 +5,7 @@ use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result, ensure};
 use tokmd_scan::exclude::DestinationError;
-use tokmd_types::ArtifactEntry;
+use tokmd_types::{ArtifactEntry, ContextBundleManifest, HandoffManifest};
 
 mod payload;
 mod switch;
@@ -17,10 +17,9 @@ mod tests;
 const MANIFEST: &str = "manifest.json";
 pub(crate) const STAGE: &str = ".tokmd-bundle-stage";
 // Only these writer-owned names may be moved or removed.
-const MEMBERS: &[&str] = &[
+pub(crate) const CONTEXT_MEMBERS: [&str; 3] = ["bundle.txt", "receipt.json", MANIFEST];
+pub(crate) const HANDOFF_MEMBERS: [&str; 8] = [
     MANIFEST,
-    "receipt.json",
-    "bundle.txt",
     "map.jsonl",
     "intelligence.json",
     "code.txt",
@@ -29,6 +28,34 @@ const MEMBERS: &[&str] = &[
     "evidence-packet-links.json",
     "work-order.md",
 ];
+
+fn members() -> impl Iterator<Item = &'static str> {
+    CONTEXT_MEMBERS
+        .into_iter()
+        .chain(HANDOFF_MEMBERS.into_iter().filter(|name| *name != MANIFEST))
+}
+
+/// Keep the serialized index and the inventory being verified on one value.
+pub(crate) trait BundleManifest: serde::Serialize {
+    const MEMBERS: &'static [&'static str];
+    fn artifacts(&self) -> &[ArtifactEntry];
+}
+
+impl BundleManifest for ContextBundleManifest {
+    const MEMBERS: &'static [&'static str] = &CONTEXT_MEMBERS;
+
+    fn artifacts(&self) -> &[ArtifactEntry] {
+        &self.artifacts
+    }
+}
+
+impl BundleManifest for HandoffManifest {
+    const MEMBERS: &'static [&'static str] = &HANDOFF_MEMBERS;
+
+    fn artifacts(&self) -> &[ArtifactEntry] {
+        &self.artifacts
+    }
+}
 
 pub(crate) struct Generation {
     dest: PathBuf,
@@ -97,28 +124,39 @@ impl Generation {
         &self.stage
     }
 
-    pub(crate) fn publish(self, manifest_json: &str, entries: &[ArtifactEntry]) -> Result<()> {
-        write_file(&self.stage.join(MANIFEST), manifest_json)?;
+    pub(crate) fn publish<M: BundleManifest>(self, manifest: &M) -> Result<usize> {
+        let manifest_json = serde_json::to_vec_pretty(manifest)?;
+        write_file(&self.stage.join(MANIFEST), &manifest_json)?;
         ensure!(
-            fs::read(self.stage.join(MANIFEST))? == manifest_json.as_bytes(),
+            fs::read(self.stage.join(MANIFEST))? == manifest_json,
             "Staged manifest changed"
         );
-        let names = self.verified_members(entries)?;
-        switch::replace(self, &names)
+        let names = self.verified_members(manifest.artifacts(), M::MEMBERS)?;
+        switch::replace(self, &names)?;
+        Ok(manifest_json.len())
     }
 
     /// Validate the complete inventory before touching the previous generation.
-    fn verified_members<'a>(&self, entries: &'a [ArtifactEntry]) -> Result<Vec<&'a str>> {
+    fn verified_members<'a>(
+        &self,
+        entries: &'a [ArtifactEntry],
+        members: &[&str],
+    ) -> Result<Vec<&'a str>> {
         let mut names = Vec::with_capacity(entries.len());
         for entry in entries {
             let name = entry.path.as_str();
             ensure!(
-                MEMBERS.contains(&name) && !names.contains(&name),
+                members.contains(&name) && !names.contains(&name),
                 "Unexpected bundle member {name}"
             );
             names.push(name);
             let path = self.stage.join(name);
-            if name != MANIFEST {
+            if name == MANIFEST {
+                ensure!(
+                    entry.bytes == 0 && entry.hash.is_none(),
+                    "Invalid manifest self-entry"
+                );
+            } else {
                 let expected = entry.hash.as_ref().context("Missing artifact hash")?;
                 let (len, digest) = hash_file(&path).with_context(|| {
                     DestinationError(format!("Failed to verify {}", path.display()))
@@ -129,7 +167,14 @@ impl Generation {
                 );
             }
         }
-        ensure!(names.contains(&MANIFEST), "Missing manifest");
+        for &name in members {
+            if !matches!(
+                name,
+                "review-links.json" | "proof-links.json" | "evidence-packet-links.json"
+            ) {
+                ensure!(names.contains(&name), "Missing bundle member {name}");
+            }
+        }
         names.retain(|name| *name != MANIFEST);
         names.push(MANIFEST);
         Ok(names)
@@ -143,7 +188,7 @@ impl Drop for Generation {
         }
         // Not every artifact is present. Report leftovers with one directory-level
         // diagnostic, and never panic on a second I/O error during cleanup.
-        for name in MEMBERS {
+        for name in members() {
             drop(fs::remove_file(self.stage.join(name)));
             drop(fs::remove_file(self.stage.join(format!("previous-{name}"))));
             drop(fs::remove_file(self.stage.join(format!("original-{name}"))));

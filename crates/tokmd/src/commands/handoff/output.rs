@@ -710,23 +710,47 @@ fn push_agent_guardrails_section(out: &mut String) {
     out.push_str("- Do not promote advisory proof, enable default Codecov upload, or turn this handoff into a merge verdict.\n");
 }
 
+// One inventory for rendering links and protecting their source paths.
+const REVIEW_ARTIFACTS: [(&str, &str); 6] = [
+    ("comment", "comment.md"),
+    ("review_map_md", "review-map.md"),
+    ("review_map_json", "review-map.json"),
+    ("evidence", "evidence.json"),
+    ("manifest", "manifest.json"),
+    ("cockpit", "cockpit.json"),
+];
+
+impl HandoffLinkInputs<'_> {
+    pub(super) fn paths(&self) -> impl Iterator<Item = PathBuf> + '_ {
+        let packet = self.review_packet_dir.into_iter().flat_map(|dir| {
+            REVIEW_ARTIFACTS
+                .into_iter()
+                .map(move |(_, name)| dir.join(name))
+        });
+        [
+            self.review_packet_check,
+            self.affected,
+            self.proof_plan,
+            self.proof_route,
+            self.evidence_packet,
+        ]
+        .into_iter()
+        .flatten()
+        .map(Path::to_path_buf)
+        .chain(packet)
+    }
+}
+
 fn review_links_json(
     review_packet_dir: Option<&Path>,
     review_packet_check: Option<&Path>,
 ) -> Value {
     let packet_artifacts = review_packet_dir
         .map(|dir| {
-            [
-                ("comment", "comment.md"),
-                ("review_map_md", "review-map.md"),
-                ("review_map_json", "review-map.json"),
-                ("evidence", "evidence.json"),
-                ("manifest", "manifest.json"),
-                ("cockpit", "cockpit.json"),
-            ]
-            .into_iter()
-            .map(|(name, relative)| path_link(name, &dir.join(relative)))
-            .collect::<Vec<_>>()
+            REVIEW_ARTIFACTS
+                .into_iter()
+                .map(|(name, relative)| path_link(name, &dir.join(relative)))
+                .collect::<Vec<_>>()
         })
         .unwrap_or_default();
 
@@ -802,7 +826,12 @@ fn path_link(name: &str, path: &Path) -> Value {
 }
 
 fn path_string(path: &Path) -> String {
-    path.display().to_string().replace('\\', "/")
+    let native = path.to_string_lossy();
+    if cfg!(windows) {
+        native.replace('\\', "/")
+    } else {
+        native.into_owned()
+    }
 }
 
 fn policy_label(policy: InclusionPolicy) -> &'static str {

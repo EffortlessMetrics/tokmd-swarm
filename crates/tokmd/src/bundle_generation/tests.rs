@@ -107,7 +107,7 @@ fn check_failed_rollback(out: &Path, run: &impl Fn() -> Result<()>) -> Result<()
         "retry failed for an unrelated reason: {retry:#}"
     );
     for (name, bytes) in previous {
-        let path = if MEMBERS.contains(&name.as_str()) {
+        let path = if members().any(|member| member == name) {
             stage.join(format!("previous-{name}"))
         } else {
             out.join(&name)
@@ -117,7 +117,7 @@ fn check_failed_rollback(out: &Path, run: &impl Fn() -> Result<()>) -> Result<()
     Ok(())
 }
 
-fn snapshot(dir: &Path) -> Result<BTreeMap<String, Vec<u8>>> {
+pub(super) fn snapshot(dir: &Path) -> Result<BTreeMap<String, Vec<u8>>> {
     let mut files = BTreeMap::new();
     for entry in fs::read_dir(dir)? {
         let entry = entry?;
@@ -170,6 +170,20 @@ fn file_destination_reports_the_path_without_replacing_it() -> Result<()> {
     Ok(())
 }
 
+// Keep fault injection on this thread and call the two actual bundle
+// handlers. Neither handler consumes the dispatcher's configuration context.
+fn run_bundle(cli: crate::cli::Cli) -> Result<()> {
+    match cli.command {
+        Some(crate::cli::Commands::Context(args)) => {
+            crate::commands::context::handle(args, &cli.global)
+        }
+        Some(crate::cli::Commands::Handoff(args)) => {
+            crate::commands::handoff::handle(args, &cli.global)
+        }
+        _ => anyhow::bail!("expected a context or handoff fixture"),
+    }
+}
+
 #[test]
 fn failed_publication_and_replacement_preserve_every_byte() -> Result<()> {
     for command in ["context", "handoff"] {
@@ -202,8 +216,7 @@ fn failed_publication_and_replacement_preserve_every_byte() -> Result<()> {
                     link,
                 ]);
             }
-            let cli = crate::cli::Cli::try_parse_from(argv)?;
-            crate::commands::dispatch(cli, &crate::ResolvedConfig::default())
+            run_bundle(crate::cli::Cli::try_parse_from(argv)?)
         };
         fs::write(&source, "fn old() {}")?;
         sweep_failures(command, &out, &run)?;
@@ -270,4 +283,104 @@ fn failed_publication_and_replacement_preserve_every_byte() -> Result<()> {
         check_failed_rollback(&out, &run)?;
     }
     Ok(())
+}
+
+pub(super) fn write_fixture(root: &Path, command: &str) -> Result<PathBuf> {
+    let out = root.join("out");
+    let input = root.join("input");
+    fs::create_dir(&input)?;
+    fs::write(input.join("tiny.rs"), "fn first() {}\n")?;
+    let cli = crate::cli::Cli::try_parse_from([
+        "tokmd",
+        "--no-progress",
+        command,
+        input.to_str().context("input")?,
+        "--no-git",
+        "--output-dir",
+        out.to_str().context("out")?,
+    ])?;
+    run_bundle(cli)?;
+    Ok(out)
+}
+
+fn reject_incomplete_generation(command: &str, required: &str) -> Result<()> {
+    let tmp = tempfile::tempdir()?;
+    let out = write_fixture(tmp.path(), command)?;
+    let previous = snapshot(&out)?;
+    let original: serde_json::Value = serde_json::from_slice(&fs::read(out.join(MANIFEST))?)?;
+    let stage = || -> Result<Generation> {
+        let generation = Generation::begin(&out, true)?;
+        for (name, data) in &previous {
+            if name != MANIFEST {
+                fs::write(generation.path().join(name), data)?;
+            }
+        }
+        Ok(generation)
+    };
+    let reject = |generation: Generation, index: serde_json::Value, reason: &str| -> Result<()> {
+        let result = match command {
+            "context" => {
+                generation.publish(&serde_json::from_value::<ContextBundleManifest>(index)?)
+            }
+            "handoff" => generation.publish(&serde_json::from_value::<HandoffManifest>(index)?),
+            _ => anyhow::bail!("unsupported fixture {command}"),
+        };
+        let error = result.err().context("published an incomplete generation")?;
+        ensure!(format!("{error:#}").contains(reason), "{error:#}");
+        assert_eq!(snapshot(&out)?, previous);
+        verify_visible(&out)
+    };
+
+    let mut manifest = original.clone();
+    let list = manifest
+        .get_mut("artifacts")
+        .and_then(serde_json::Value::as_array_mut)
+        .context("artifacts")?;
+    let count = list.len();
+    list.retain(|item| item.get("path").and_then(serde_json::Value::as_str) != Some(required));
+    ensure!(list.len() + 1 == count);
+    reject(
+        stage()?,
+        manifest,
+        &format!("Missing bundle member {required}"),
+    )?;
+
+    let mut recursive = original.clone();
+    let self_entry = recursive
+        .get_mut("artifacts")
+        .and_then(serde_json::Value::as_array_mut)
+        .and_then(|entries| {
+            entries.iter_mut().find(|entry| {
+                entry.get("path").and_then(serde_json::Value::as_str) == Some(MANIFEST)
+            })
+        })
+        .context("manifest self-entry")?;
+    *self_entry.get_mut("bytes").context("bytes")? = 1.into();
+    reject(stage()?, recursive, "Invalid manifest self-entry")?;
+
+    // The length still matches. Only verifying the digest catches stale bytes.
+    let damaged = stage()?;
+    let payload = damaged.path().join(required);
+    let mut bytes = fs::read(&payload)?;
+    *bytes.first_mut().context("empty fixture")? ^= 1;
+    fs::write(&payload, bytes)?;
+    reject(
+        damaged,
+        original.clone(),
+        &format!("Staged artifact mismatch: {required}"),
+    )?;
+
+    let absent = stage()?;
+    fs::remove_file(absent.path().join(required))?;
+    reject(absent, original, required)
+}
+
+#[test]
+fn context_requires_a_selection_receipt() -> Result<()> {
+    reject_incomplete_generation("context", "receipt.json")
+}
+
+#[test]
+fn handoff_requires_a_map() -> Result<()> {
+    reject_incomplete_generation("handoff", "map.jsonl")
 }

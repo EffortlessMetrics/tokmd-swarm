@@ -166,8 +166,7 @@ pub(crate) fn write_bundle_directory(
         token_estimation: Some(bundle_estimation),
         bundle_audit: Some(bundle_audit),
     };
-    let manifest_json = serde_json::to_string_pretty(&manifest)?;
-    generation.publish(&manifest_json, &manifest.artifacts)?;
+    let manifest_bytes = generation.publish(&manifest)?;
 
     crate::diagnostic(format_args!("Wrote bundle to {}", dir.display()));
     crate::diagnostic(format_args!(
@@ -175,10 +174,7 @@ pub(crate) fn write_bundle_directory(
         receipt_json.len()
     ));
     crate::diagnostic(format_args!("  - bundle.txt ({} bytes)", bundle_bytes));
-    crate::diagnostic(format_args!(
-        "  - manifest.json ({} bytes)",
-        manifest_json.len()
-    ));
+    crate::diagnostic(format_args!("  - manifest.json ({} bytes)", manifest_bytes));
 
     Ok(bundle_bytes)
 }

@@ -1214,9 +1214,11 @@ proof = [
   "cargo test --locked -p tokmd --lib bundle_generation --verbose",
   "cargo test -p tokmd context_pack --verbose",
   "cargo test --locked -p tokmd --test context_budget_guidance --verbose",
+  "cargo test --locked -p tokmd --test context_bundle_destinations --verbose",
   "cargo test -p tokmd --test context_e2e --verbose",
   "cargo test -p tokmd --test context_handoff_deep --verbose",
   "cargo test -p tokmd --test handoff_integration --verbose",
+  "cargo test --locked -p tokmd --test handoff_output_scan --verbose",
 ]
 mutation = true
 coverage = true

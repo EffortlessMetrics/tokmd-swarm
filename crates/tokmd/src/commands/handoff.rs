@@ -1,19 +1,23 @@
 //! Handoff command: Bundle codebase for LLM handoff.
 //!
-//! Creates a `.handoff/` directory with four artifacts:
+//! Creates a handoff directory with a manifest, payloads and optional links:
 //! - `manifest.json`: Bundle metadata, budgets, capabilities
 //! - `map.jsonl`: Complete file inventory (streaming)
 //! - `intelligence.json`: Tree + hotspots + complexity + derived
 //! - `code.txt`: Token-budgeted code bundle
+//! - work-order.md and optional link inventories
 
 use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use crate::cli;
-use anyhow::{Result, bail};
+use anyhow::{Context, Result, ensure};
 use tokmd_model as model;
 use tokmd_scan as scan;
-use tokmd_scan::{add_exclude_pattern, normalize_exclude_pattern};
+use tokmd_scan::{
+    add_exclude_pattern,
+    exclude::{DestinationError, output_exclusion},
+};
 use tokmd_types::{
     FileKind, HANDOFF_SCHEMA_VERSION, HandoffExcludedPath, HandoffManifest, ToolInfo,
 };
@@ -56,15 +60,20 @@ fn handle_with_selection(
         if args.out_dir.is_file() {
             return Err(crate::error_hints::HandoffOutputFile(args.out_dir.clone()).into());
         }
-        let is_empty = args
-            .out_dir
-            .read_dir()
-            .map(|mut entries| entries.next().is_none())
-            .unwrap_or(false);
-        if !is_empty && !args.force {
-            bail!(
-                "Output directory is not empty: {}. Use --force to overwrite.",
-                args.out_dir.display()
+        if !args.force {
+            let inspect = || {
+                DestinationError(format!(
+                    "Failed to inspect output directory: {}",
+                    args.out_dir.display()
+                ))
+            };
+            let mut entries = args.out_dir.read_dir().with_context(inspect)?;
+            ensure!(
+                entries.next().transpose().with_context(inspect)?.is_none(),
+                DestinationError(format!(
+                    "Output directory is not empty: {}. Use --force to overwrite.",
+                    args.out_dir.display()
+                ))
             );
         }
     }
@@ -76,10 +85,30 @@ fn handle_with_selection(
 
     // Scan and create export data
     progress.set_message("Scanning codebase...");
-    let mut scan_args = global.clone();
-    let excluded_paths = exclude_output_dir(&root, &args.out_dir, &mut scan_args);
-    let scan_opts = tokmd_settings::ScanOptions::from(&scan_args);
-    let languages = scan::scan(&paths, &scan_opts)?;
+    let output_paths = context_pack::bundle_scan_paths(
+        &args.out_dir,
+        &paths,
+        &crate::bundle_generation::HANDOFF_MEMBERS,
+    );
+    let mut excluded_patterns = global.excluded.clone();
+    let mut excluded_paths = Vec::with_capacity(output_paths.len());
+    for path in &output_paths {
+        let (display, pattern) = output_exclusion(&root, path)?;
+        add_exclude_pattern(&mut excluded_patterns, pattern);
+        excluded_paths.push(HandoffExcludedPath {
+            path: display,
+            reason: "output_dir".to_owned(),
+        });
+    }
+
+    // Receipt labels are relative to the first root. Reusing them as user
+    // globs would also prune unrelated files under other directories.
+    let scan_opts = tokmd_settings::ScanOptions::from(global);
+    let outputs = output_paths
+        .iter()
+        .map(PathBuf::as_path)
+        .collect::<Vec<_>>();
+    let languages = scan::scan_excluding_outputs(&paths, &scan_opts, &outputs)?;
     let module_roots = args.module_roots.clone().unwrap_or_default();
     let module_depth = args.module_depth.unwrap_or(2);
 
@@ -129,6 +158,12 @@ fn handle_with_selection(
     );
     let selected = select_result.selected;
     after_selection(&selected)?;
+    context_pack::handoff_destinations::check_selected(
+        &args.out_dir,
+        &output_paths,
+        &paths,
+        &selected,
+    )?;
     let smart_excluded_files = select_result.smart_excluded;
 
     let used_tokens: usize = selected
@@ -207,6 +242,15 @@ fn handle_with_selection(
     )?;
     payloads.artifacts.push(work_order_artifact);
 
+    // Optional link files are known only after rendering. Protect the actual
+    // member list before replacing any artifact in the destination.
+    context_pack::handoff_destinations::check_replacement(
+        &args.out_dir,
+        &payloads.artifacts,
+        &paths,
+        link_inputs.paths(),
+    )?;
+
     // Compute token estimation and audit
     let total_file_bytes: usize = selected.iter().map(|f| f.bytes).sum();
     let token_estimation = tokmd_types::TokenEstimationMeta::from_bytes(total_file_bytes, 4.0);
@@ -229,8 +273,8 @@ fn handle_with_selection(
         capabilities: capabilities.clone(),
         artifacts: payloads.artifacts,
         included_files: selected.clone(),
-        excluded_paths: excluded_paths.clone(),
-        excluded_patterns: scan_args.excluded.clone(),
+        excluded_paths,
+        excluded_patterns,
         smart_excluded_files,
         total_files,
         bundled_files: selected.len(),
@@ -246,9 +290,7 @@ fn handle_with_selection(
         code_audit: Some(code_audit),
     };
 
-    let manifest_json = serde_json::to_string_pretty(&manifest)?;
-    let manifest_bytes = manifest_json.len();
-    generation.publish(&manifest_json, &manifest.artifacts)?;
+    let manifest_bytes = generation.publish(&manifest)?;
 
     progress.finish_and_clear();
 
@@ -272,21 +314,6 @@ fn handle_with_selection(
     );
 
     Ok(())
-}
-
-fn exclude_output_dir(
-    root: &Path,
-    out_dir: &Path,
-    scan_args: &mut cli::GlobalArgs,
-) -> Vec<HandoffExcludedPath> {
-    let pattern = normalize_exclude_pattern(root, out_dir);
-    if !pattern.is_empty() {
-        let _ = add_exclude_pattern(&mut scan_args.excluded, pattern.clone());
-    }
-    vec![HandoffExcludedPath {
-        path: pattern,
-        reason: "output_dir".to_string(),
-    }]
 }
 
 fn discover_packet_local_proof_route(
