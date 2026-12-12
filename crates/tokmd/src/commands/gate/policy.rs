@@ -1,14 +1,14 @@
 //! Policy and ratchet input loading for the `tokmd gate` command.
 
 use crate::cli;
-use crate::config::ResolvedConfig;
+use crate::config::ConfigContext;
 use anyhow::{Context, Result, bail};
 use tokmd_gate::{PolicyConfig, PolicyRule, RatchetConfig, RatchetRule, RuleLevel, RuleOperator};
 
 /// Load policy from file or config.
 pub(super) fn load_policy(
     args: &cli::CliGateArgs,
-    resolved: &ResolvedConfig,
+    config: &ConfigContext,
 ) -> Result<Option<PolicyConfig>> {
     // CLI --policy flag takes precedence.
     if let Some(policy_path) = &args.policy {
@@ -17,11 +17,11 @@ pub(super) fn load_policy(
             .map(Some);
     }
 
-    if let Some(toml) = resolved.toml {
+    if let Some(toml) = &config.toml {
         let gate_config = &toml.gate;
 
         if let Some(policy_path) = &gate_config.policy {
-            let path = configured_path(policy_path, resolved.toml_path);
+            let path = configured_path(policy_path, config.toml_path.as_deref());
             return PolicyConfig::from_file(&path)
                 .with_context(|| format!("Failed to load policy from {}", path.display()))
                 .map(Some);
@@ -60,11 +60,10 @@ fn configured_path(path: &str, config_path: Option<&std::path::Path>) -> std::pa
 /// Load baseline receipt for ratchet comparison.
 pub(super) fn load_baseline(
     args: &cli::CliGateArgs,
-    resolved: &ResolvedConfig,
+    config: &ConfigContext,
 ) -> Result<Option<serde_json::Value>> {
     if let Some(baseline_path) = &args.baseline {
-        let content = std::fs::read_to_string(baseline_path)
-            .with_context(|| format!("Failed to read baseline from {}", baseline_path.display()))?;
+        let content = read_baseline_text(baseline_path)?;
         let value: serde_json::Value = serde_json::from_str(&content).with_context(|| {
             format!(
                 "Failed to parse baseline JSON from {}",
@@ -74,12 +73,11 @@ pub(super) fn load_baseline(
         return Ok(Some(value));
     }
 
-    if let Some(toml) = resolved.toml
+    if let Some(toml) = &config.toml
         && let Some(baseline_path) = &toml.gate.baseline
     {
-        let path = std::path::PathBuf::from(baseline_path);
-        let content = std::fs::read_to_string(&path)
-            .with_context(|| format!("Failed to read baseline from {}", path.display()))?;
+        let path = configured_path(baseline_path, config.toml_path.as_deref());
+        let content = read_baseline_text(&path)?;
         let value: serde_json::Value = serde_json::from_str(&content)
             .with_context(|| format!("Failed to parse baseline JSON from {}", path.display()))?;
         return Ok(Some(value));
@@ -88,10 +86,14 @@ pub(super) fn load_baseline(
     Ok(None)
 }
 
+fn read_baseline_text(path: &std::path::Path) -> Result<String> {
+    super::receipt::read_json_text(path, crate::error_hints::FileRole::Baseline)
+}
+
 /// Load ratchet config from file or TOML config.
 pub(super) fn load_ratchet_config(
     args: &cli::CliGateArgs,
-    resolved: &ResolvedConfig,
+    config: &ConfigContext,
 ) -> Result<Option<RatchetConfig>> {
     if let Some(ratchet_path) = &args.ratchet_config {
         let config = RatchetConfig::from_file(ratchet_path).with_context(|| {
@@ -103,7 +105,7 @@ pub(super) fn load_ratchet_config(
         return Ok(Some(config));
     }
 
-    if let Some(toml) = resolved.toml {
+    if let Some(toml) = &config.toml {
         let gate_config = &toml.gate;
 
         if let Some(rules) = &gate_config.ratchet
@@ -224,5 +226,48 @@ mod tests {
         assert_eq!(parse_level(None), RuleLevel::Error);
         assert_eq!(parse_level(Some("warning")), RuleLevel::Warn);
         assert_eq!(parse_level(Some("audit")), RuleLevel::Error);
+    }
+
+    #[test]
+    fn baseline_directory_read_preserves_native_io_cause() -> anyhow::Result<()> {
+        let dir = tempfile::tempdir()?;
+        let baseline = dir.path().join("baseline.json");
+        std::fs::create_dir(&baseline)?;
+
+        let native = match std::fs::read_to_string(&baseline) {
+            Ok(_) => anyhow::bail!("native directory read unexpectedly succeeded"),
+            Err(error) => error,
+        };
+        let error = match super::read_baseline_text(&baseline) {
+            Ok(_) => anyhow::bail!("baseline directory helper unexpectedly succeeded"),
+            Err(error) => error,
+        };
+        let preserved = error
+            .downcast_ref::<std::io::Error>()
+            .ok_or_else(|| anyhow::anyhow!("baseline read lost its native IO cause: {error:#}"))?;
+        anyhow::ensure!(
+            preserved.kind() == native.kind(),
+            "baseline helper changed native IO kind: {preserved:?} versus {native:?}"
+        );
+        anyhow::ensure!(
+            preserved.raw_os_error() == native.raw_os_error(),
+            "baseline helper changed native OS error: {preserved:?} versus {native:?}"
+        );
+        anyhow::ensure!(
+            preserved.to_string() == native.to_string(),
+            "baseline helper changed native cause text: {preserved} versus {native}"
+        );
+
+        let context = format!("Failed to read baseline from {}", baseline.display());
+        anyhow::ensure!(
+            error.to_string() == context,
+            "baseline helper lost full selected-path outer context: {error:#}"
+        );
+        let rendered = format!("{error:#}");
+        anyhow::ensure!(
+            rendered.contains(&native.to_string()),
+            "baseline error chain hid native directory-read details: {rendered}"
+        );
+        Ok(())
     }
 }

@@ -351,11 +351,12 @@ fn test_resolve_lang_with_config_precedence() {
         ..Default::default()
     };
 
+    // Keep this exhaustive literal source-compatible with tokmd 1.15.0.
+    // TOML path information belongs to ConfigContext.
     let config = ResolvedConfig {
         toml_view: Some(&view),
         json_profile: Some(&profile),
         toml: None,
-        toml_path: None,
     };
 
     let resolved = resolve_lang_with_config(&cli, &config);
@@ -374,7 +375,6 @@ fn test_resolve_lang_with_config_precedence() {
         toml_view: None,
         json_profile: Some(&profile),
         toml: None,
-        toml_path: None,
     };
     let fallback_resolved = resolve_lang_with_config(&CliLangArgs::default(), &fallback_config);
 
@@ -382,4 +382,1176 @@ fn test_resolve_lang_with_config_precedence() {
     assert_eq!(fallback_resolved.top, 30);
     assert!(!fallback_resolved.files);
     assert_eq!(fallback_resolved.children, ChildrenMode::Separate);
+}
+
+// Exercise the real CLI on an owned ordinary directory, without
+// requiring analysis, UI, Git, or any caller-wide environment changes.
+fn first_use_command(
+    repo: &std::path::Path,
+    selected_config: &std::path::Path,
+) -> assert_cmd::Command {
+    let mut command = assert_cmd::Command::new(env!("CARGO_BIN_EXE_tokmd"));
+    command
+        .current_dir(repo)
+        .env("TOKMD_CONFIG", selected_config)
+        .env_remove("TOKMD_PROFILE")
+        .env_remove("TOKMD_PROGRESS_EVENTS")
+        .args(["--no-progress", "--config", "none"]);
+    command
+}
+
+fn first_use_lang_command(
+    repo: &std::path::Path,
+    selected_config: &std::path::Path,
+    source: &std::path::Path,
+    format: &str,
+) -> assert_cmd::Command {
+    let mut command = first_use_command(repo, selected_config);
+    command
+        .args(["lang", "--format", format, "--files"])
+        .arg(source);
+    command
+}
+
+fn first_use_json(output: &std::process::Output) -> anyhow::Result<serde_json::Value> {
+    first_use_json_with_files(output, true)
+}
+
+fn first_use_json_with_files(
+    output: &std::process::Output,
+    with_files: bool,
+) -> anyhow::Result<serde_json::Value> {
+    anyhow::ensure!(
+        output.status.code() == Some(0) && output.stderr.is_empty(),
+        "ordinary lang failed or emitted stderr: {}: {}",
+        output.status,
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let receipt: tokmd_types::LangReceipt = serde_json::from_slice(&output.stdout)?;
+    anyhow::ensure!(
+        receipt.schema_version == tokmd_types::SCHEMA_VERSION
+            && receipt.mode == "lang"
+            && receipt.status == tokmd_types::ScanStatus::Complete
+            && receipt.warnings.is_empty()
+            && receipt.args.format == "json"
+            && receipt.args.with_files == with_files
+            && receipt.report.with_files == with_files
+            && receipt.scan.config == tokmd_types::ConfigMode::None,
+        "ordinary lang receipt has wrong machine metadata: {receipt:?}"
+    );
+    let row = receipt
+        .report
+        .rows
+        .first()
+        .ok_or_else(|| anyhow::anyhow!("ordinary lang must report the selected Rust source"))?;
+    anyhow::ensure!(
+        receipt.report.rows.len() == 1
+            && row.lang == "Rust"
+            && row.code == 2
+            && row.lines == 2
+            && row.files == 1
+            && receipt.report.total.code == 2
+            && receipt.report.total.lines == 2
+            && receipt.report.total.files == 1,
+        "ordinary lang did not inventory the two-line Rust fixture: {receipt:?}"
+    );
+    let mut semantic: serde_json::Value = serde_json::from_slice(&output.stdout)?;
+    let object = semantic
+        .as_object_mut()
+        .ok_or_else(|| anyhow::anyhow!("ordinary lang receipt must be a JSON object"))?;
+    anyhow::ensure!(
+        object
+            .remove("generated_at_ms")
+            .is_some_and(|value| value.is_number()),
+        "ordinary lang receipt must have a numeric generated_at_ms"
+    );
+    Ok(semantic)
+}
+
+fn first_use_failure(
+    output: &std::process::Output,
+    expected_hints: &[&str],
+) -> anyhow::Result<String> {
+    let stderr = std::str::from_utf8(&output.stderr)?;
+    anyhow::ensure!(
+        output.status.code() == Some(1) && output.stdout.is_empty(),
+        "CLI failure must return code1 with empty stdout: {}: {stderr}",
+        output.status
+    );
+    let hints = stderr
+        .lines()
+        .filter(|line| line.starts_with("- "))
+        .collect::<Vec<_>>();
+    anyhow::ensure!(
+        hints.as_slice() == expected_hints,
+        "wrong entire ordinary lang recovery vector: {hints:?}"
+    );
+    Ok(stderr.to_string())
+}
+
+// Only Linux's pinned config-directory lookup honors XDG_CONFIG_HOME.
+// Other platforms use constructed ConfigContext controls in config.rs.
+#[cfg(target_os = "linux")]
+fn profile_selection_command(
+    repo: &std::path::Path,
+    selected_config: &std::path::Path,
+    user_config: &std::path::Path,
+) -> assert_cmd::Command {
+    let mut command = first_use_command(repo, selected_config);
+    command
+        .env("XDG_CONFIG_HOME", user_config)
+        .timeout(std::time::Duration::from_secs(30));
+    command
+}
+
+#[cfg(target_os = "linux")]
+fn profile_selection_failure(
+    output: &std::process::Output,
+    name: &str,
+    available: &str,
+) -> anyhow::Result<()> {
+    let stderr = std::str::from_utf8(&output.stderr)?;
+    anyhow::ensure!(
+        output.status.code() == Some(2) && output.stdout.is_empty(),
+        "unmatched profile must fail before receipt output: {}: stdout={:?}, stderr={stderr}",
+        output.status,
+        String::from_utf8_lossy(&output.stdout)
+    );
+    let expected = format!(
+        "Error: Unknown profile {name:?}. Available profiles: {available}. Use `tokmd --show-config` to inspect configuration sources, then select or define the profile.\n"
+    );
+    anyhow::ensure!(
+        stderr == expected,
+        "wrong entire unmatched-profile diagnostic: {stderr:?}"
+    );
+    Ok(())
+}
+
+#[cfg(target_os = "linux")]
+fn legacy_failure_fixture(malformed: &str, diagnostic: bool) -> anyhow::Result<()> {
+    let dir = tempfile::tempdir()?;
+    let repo = dir.path().join("repo");
+    let user_config = dir.path().join("rate_limit").join("timeout base ref");
+    let legacy = user_config.join("tokmd").join("config.json");
+    let selected_config = dir.path().join("selected.toml");
+    std::fs::create_dir(&repo)?;
+    std::fs::create_dir_all(
+        legacy
+            .parent()
+            .ok_or_else(|| anyhow::anyhow!("legacy parent"))?,
+    )?;
+    std::fs::write(&selected_config, "")?;
+    let source = repo.join("sample.rs");
+    std::fs::write(
+        &source,
+        "pub fn first_use_one() {}\npub fn first_use_two() {}\n",
+    )?;
+    let repaired = r#"{"profiles":{"ci":{"format":"json","files":true}},"repos":{}}"#;
+    std::fs::write(&legacy, repaired)?;
+    let command = || profile_selection_command(&repo, &selected_config, &user_config);
+    let run = || {
+        command()
+            .args(["--profile", "ci", "lang"])
+            .arg(&source)
+            .output()
+    };
+    let original = first_use_json(&run()?)?;
+    std::fs::write(&legacy, malformed)?;
+    if diagnostic {
+        let output = command()
+            .args(["--profile", "ci", "--show-config", "does-not-exist"])
+            .output()?;
+        anyhow::ensure!(
+            output.status.code() == Some(0) && output.stderr.is_empty(),
+            "legacy diagnostics must succeed without scanning: {output:?}"
+        );
+        let report = std::str::from_utf8(&output.stdout)?;
+        anyhow::ensure!(
+            report.contains(legacy.to_string_lossy().as_ref())
+                && report.to_ascii_lowercase().contains("failed")
+                && report.contains("line")
+                && report.contains("column"),
+            "diagnostics must identify failed legacy source and parser cause: {report}"
+        );
+    } else {
+        let output = run()?;
+        anyhow::ensure!(
+            output.status.code() == Some(2) && output.stdout.is_empty(),
+            "damaged selected legacy config must fail before machine output: {output:?}"
+        );
+        let stderr = std::str::from_utf8(&output.stderr)?;
+        anyhow::ensure!(
+            stderr.contains(legacy.to_string_lossy().as_ref())
+                && stderr.contains("JSON")
+                && stderr.contains("line")
+                && stderr.contains("column")
+                && stderr.to_ascii_lowercase().contains("repair"),
+            "selected legacy failure must name its source, cause and repair: {stderr}"
+        );
+        anyhow::ensure!(
+            !stderr.contains("tokmd JSON receipt")
+                && !stderr.contains("git fetch")
+                && !stderr.contains("Retry after a short delay")
+                && !stderr.contains("rate limit"),
+            "local config failure gained unrelated recovery advice: {stderr}"
+        );
+    }
+    std::fs::write(&legacy, repaired)?;
+    anyhow::ensure!(
+        first_use_json(&run()?)? == original && first_use_json(&run()?)? == original,
+        "legacy repair did not restore identical-argv semantic JSON"
+    );
+    Ok(())
+}
+
+#[test]
+#[cfg(target_os = "linux")]
+fn legacy_failure_selected_syntax_names_source_before_retry() -> anyhow::Result<()> {
+    legacy_failure_fixture(r#"{"profiles":{"ci":"#, false)
+}
+
+#[test]
+#[cfg(target_os = "linux")]
+fn legacy_failure_selected_shape_names_source_before_retry() -> anyhow::Result<()> {
+    legacy_failure_fixture(r#"{"profiles":[],"repos":{}}"#, false)
+}
+
+#[test]
+#[cfg(target_os = "linux")]
+fn legacy_failure_diagnostic_syntax_names_source_before_retry() -> anyhow::Result<()> {
+    legacy_failure_fixture(r#"{"profiles":{"ci":"#, true)
+}
+
+#[test]
+#[cfg(target_os = "linux")]
+fn legacy_failure_diagnostic_shape_names_source_before_retry() -> anyhow::Result<()> {
+    legacy_failure_fixture(r#"{"profiles":[],"repos":{}}"#, true)
+}
+
+#[test]
+#[cfg(target_os = "linux")]
+fn legacy_failure_preserves_success_and_toml_errors() -> anyhow::Result<()> {
+    let dir = tempfile::tempdir()?;
+    let repo = dir.path().join("repo");
+    let user_config = dir.path().join("user-config");
+    let legacy = user_config.join("tokmd/config.json");
+    let selected = dir.path().join("selected.toml");
+    std::fs::create_dir(&repo)?;
+    std::fs::create_dir_all(
+        legacy
+            .parent()
+            .ok_or_else(|| anyhow::anyhow!("legacy parent"))?,
+    )?;
+    let source = repo.join("sample.rs");
+    std::fs::write(
+        &source,
+        "pub fn first_use_one() {}\npub fn first_use_two() {}\n",
+    )?;
+    std::fs::write(&selected, "[view.ci]\n")?;
+    let command = || profile_selection_command(&repo, &selected, &user_config);
+    let default = || {
+        command()
+            .args(["lang", "--format", "json"])
+            .arg(&source)
+            .output()
+    };
+    let matching = || {
+        command()
+            .args(["--profile", "ci", "lang", "--format", "json"])
+            .arg(&source)
+            .output()
+    };
+    let original = first_use_json_with_files(&default()?, false)?;
+    anyhow::ensure!(
+        first_use_json_with_files(&matching()?, false)? == original,
+        "empty TOML view changed defaults"
+    );
+    std::fs::write(&legacy, r#"{"profiles":[]}"#)?;
+    anyhow::ensure!(
+        first_use_json_with_files(&default()?, false)? == original
+            && first_use_json_with_files(&matching()?, false)? == original,
+        "malformed legacy JSON changed successful defaults or empty TOML view"
+    );
+    for selector in ["--profile", "--view"] {
+        let output = command()
+            .args([selector, "unknown", "lang", "--format", "json"])
+            .arg(&source)
+            .output()?;
+        anyhow::ensure!(
+            output.status.code() == Some(2)
+                && output.stdout.is_empty()
+                && String::from_utf8_lossy(&output.stderr)
+                    .contains(legacy.to_string_lossy().as_ref()),
+            "selector alias lost legacy failure: {output:?}"
+        );
+    }
+    let output = command()
+        .env("TOKMD_PROFILE", "unknown")
+        .args(["lang", "--format", "json"])
+        .arg(&source)
+        .output()?;
+    anyhow::ensure!(
+        output.status.code() == Some(2)
+            && output.stdout.is_empty()
+            && String::from_utf8_lossy(&output.stderr).contains(legacy.to_string_lossy().as_ref()),
+        "environment selector lost legacy failure: {output:?}"
+    );
+    std::fs::write(
+        &legacy,
+        r#"{"profiles":{"ci":{"format":"md","files":true}},"repos":{}}"#,
+    )?;
+    std::fs::write(&selected, "[view.ci]\nformat = \"json\"\nfiles = false\n")?;
+    let output = command()
+        .args(["--profile", "ci", "lang"])
+        .arg(&source)
+        .output()?;
+    anyhow::ensure!(
+        first_use_json_with_files(&output, false)? == original,
+        "TOML precedence changed after legacy repair"
+    );
+    std::fs::write(&legacy, "{")?;
+    std::fs::write(&selected, "[view.ci\n")?;
+    for diagnostic in [false, true] {
+        let mut cmd = command();
+        cmd.args(["--profile", "ci"]);
+        if diagnostic {
+            cmd.arg("--show-config");
+        }
+        let output = cmd
+            .args(["lang", "--format", "json"])
+            .arg(&source)
+            .output()?;
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        anyhow::ensure!(
+            output.status.code() == Some(1)
+                && output.stdout.is_empty()
+                && stderr.contains("TOML")
+                && stderr.contains(selected.to_string_lossy().as_ref())
+                && !stderr.contains(legacy.to_string_lossy().as_ref()),
+            "TOML failure precedence changed: {output:?}"
+        );
+    }
+    Ok(())
+}
+
+#[test]
+#[cfg(target_os = "linux")]
+fn profile_selection_unknown_cli_recovers_with_same_argv() -> anyhow::Result<()> {
+    let dir = tempfile::tempdir()?;
+    let repo = dir.path().join("repo");
+    let user_config = dir.path().join("user-config");
+    let selected_config = dir.path().join("selected.toml");
+    std::fs::create_dir(&repo)?;
+    std::fs::create_dir(&user_config)?;
+    let source = repo.join("sample.rs");
+    std::fs::write(
+        &source,
+        "pub fn first_use_one() {}\npub fn first_use_two() {}\n",
+    )?;
+    std::fs::write(
+        &selected_config,
+        "[view.ci]\nformat = \"json\"\nfiles = true\n",
+    )?;
+    let command = || profile_selection_command(&repo, &selected_config, &user_config);
+
+    let original = first_use_json(
+        &command()
+            .args(["lang", "--format", "json", "--files"])
+            .arg(&source)
+            .output()?,
+    )?;
+    let selected = first_use_json(
+        &command()
+            .args(["--profile", "ci", "lang"])
+            .arg(&source)
+            .output()?,
+    )?;
+    anyhow::ensure!(selected == original, "valid profile changed the receipt");
+
+    let retry = |explicit_json| {
+        let mut selected = command();
+        selected.args(["--profile", "c1", "lang"]).arg(&source);
+        if explicit_json {
+            selected.args(["--format", "json", "--files"]);
+        }
+        selected.output()
+    };
+    for explicit_json in [false, true] {
+        profile_selection_failure(&retry(explicit_json)?, "c1", "\"ci\"")?;
+    }
+    std::fs::write(
+        &selected_config,
+        "[view.ci]\nformat = \"json\"\nfiles = true\n[view.c1]\nformat = \"json\"\nfiles = true\n",
+    )?;
+    for explicit_json in [false, true] {
+        anyhow::ensure!(
+            first_use_json(&retry(explicit_json)?)? == original
+                && first_use_json(&retry(explicit_json)?)? == original,
+            "same-argv profile repair did not restore repeatable JSON"
+        );
+    }
+    Ok(())
+}
+
+#[test]
+#[cfg(target_os = "linux")]
+fn profile_selection_unknown_env_preserves_cli_override_and_diagnostics() -> anyhow::Result<()> {
+    let dir = tempfile::tempdir()?;
+    let selected_config = dir.path().join("selected.toml");
+    let user_config = dir.path().join("user-config");
+    std::fs::create_dir(&user_config)?;
+    let source = dir.path().join("sample.rs");
+    std::fs::write(
+        &source,
+        "pub fn first_use_one() {}\npub fn first_use_two() {}\n",
+    )?;
+    std::fs::write(&selected_config, "")?;
+    let command = || {
+        let mut command = profile_selection_command(dir.path(), &selected_config, &user_config);
+        command.env("TOKMD_PROFILE", "missing");
+        command
+    };
+    let run = || {
+        command()
+            .args(["lang", "--format", "json", "--files"])
+            .arg(&source)
+            .output()
+    };
+    profile_selection_failure(&run()?, "missing", "(none)")?;
+
+    let diagnostic = command().arg("--show-config").arg("not-a-path").output()?;
+    anyhow::ensure!(
+        diagnostic.status.success() && diagnostic.stderr.is_empty(),
+        "unmatched-profile diagnostics failed: {diagnostic:?}"
+    );
+    let report = std::str::from_utf8(&diagnostic.stdout)?;
+    anyhow::ensure!(
+        report.contains("missing (from TOKMD_PROFILE)")
+            && report.contains("did not match any TOML view or JSON profile"),
+        "diagnostics lost unmatched environment selection: {report}"
+    );
+
+    // A defined empty view is a match; CLI selection overrides the stale env.
+    std::fs::write(&selected_config, "[view.ci]\n")?;
+    first_use_json(
+        &command()
+            .args(["--view", "ci", "lang", "--format", "json", "--files"])
+            .arg(&source)
+            .output()?,
+    )?;
+    std::fs::write(&selected_config, "[view.missing]\n")?;
+    first_use_json(&run()?)?;
+    Ok(())
+}
+
+#[test]
+#[cfg(target_os = "linux")]
+fn profile_selection_legacy_match_sorted_names_and_local_guidance() -> anyhow::Result<()> {
+    let dir = tempfile::tempdir()?;
+    let selected_config = dir.path().join("selected.toml");
+    let user_config = dir.path().join("user-config");
+    std::fs::create_dir_all(user_config.join("tokmd"))?;
+    let source = dir.path().join("sample.rs");
+    std::fs::write(
+        &source,
+        "pub fn first_use_one() {}\npub fn first_use_two() {}\n",
+    )?;
+    std::fs::write(
+        &selected_config,
+        "[view.shared]\nformat = \"json\"\nfiles = true\n[view.zebra]\n",
+    )?;
+    std::fs::write(
+        user_config.join("tokmd/config.json"),
+        r#"{"profiles":{"alpha":{"format":"json","files":true},"shared":{"format":"md","files":false}},"repos":{}}"#,
+    )?;
+    let command = || profile_selection_command(dir.path(), &selected_config, &user_config);
+    for name in ["alpha", "shared"] {
+        first_use_json(
+            &command()
+                .args(["--profile", name, "lang"])
+                .arg(&source)
+                .output()?,
+        )?;
+    }
+    let marker_name = "rate_limit/timeout base ref";
+    profile_selection_failure(
+        &command()
+            .args(["--profile", marker_name, "lang", "--format", "json"])
+            .arg(&source)
+            .output()?,
+        marker_name,
+        "\"alpha\", \"shared\", \"zebra\"",
+    )?;
+    Ok(())
+}
+
+#[test]
+fn ordinary_non_git_json_journey_recovers_config_and_source() -> anyhow::Result<()> {
+    let dir = tempfile::tempdir()?;
+    let repo = dir.path().join("ordinary-repo");
+    std::fs::create_dir(&repo)?;
+    let selected_config = dir.path().join("selected.toml");
+    let source = repo.join("sample.rs");
+    let content = "pub fn first_use_one() {}\npub fn first_use_two() {}\n";
+    std::fs::write(&selected_config, "")?;
+    std::fs::write(&source, content)?;
+    anyhow::ensure!(
+        source.is_absolute() && !repo.join(".git").exists(),
+        "fixture must be an ordinary non-Git directory with an absolute source path"
+    );
+
+    let run = || first_use_lang_command(&repo, &selected_config, &source, "json").output();
+    let original = first_use_json(&run()?)?;
+    anyhow::ensure!(
+        first_use_json(&run()?)? == original,
+        "repeated ordinary lang receipt changed beyond its timestamp"
+    );
+
+    std::fs::write(&selected_config, "[scan\n")?;
+    let malformed = first_use_failure(
+        &run()?,
+        &["- Check TOML syntax and key names in the file named above, then retry."],
+    )?;
+    anyhow::ensure!(
+        malformed.starts_with(&format!(
+            "Error: Failed to load TOML config from {}",
+            selected_config.display()
+        )),
+        "malformed selected config lost its primary path: {malformed}"
+    );
+    std::fs::write(&selected_config, "")?;
+    anyhow::ensure!(
+        first_use_json(&run()?)? == original,
+        "rewritten selected config did not restore the same-argv receipt"
+    );
+
+    anyhow::ensure!(
+        std::fs::read_to_string(&source)? == content,
+        "owned source fixture changed before removal"
+    );
+    std::fs::remove_file(&source)?;
+    let missing = first_use_failure(
+        &run()?,
+        &[
+            "- Verify the input path exists and is readable.",
+            "- Use an absolute path to avoid working-directory confusion.",
+        ],
+    )?;
+    anyhow::ensure!(
+        missing.starts_with(&format!("Error: Path not found: {}", source.display())),
+        "missing positional source lost its primary path: {missing}"
+    );
+    std::fs::write(&source, content)?;
+    anyhow::ensure!(
+        first_use_json(&run()?)? == original && first_use_json(&run()?)? == original,
+        "recreated positional source did not restore repeated same-argv receipts"
+    );
+    Ok(())
+}
+
+#[test]
+fn ordinary_lang_invalid_format_returns_argument_exit() -> anyhow::Result<()> {
+    let dir = tempfile::tempdir()?;
+    let selected_config = dir.path().join("selected.toml");
+    std::fs::write(&selected_config, "")?;
+    let output = first_use_lang_command(
+        dir.path(),
+        &selected_config,
+        &dir.path().join("sample.rs"),
+        "invalid_format",
+    )
+    .output()?;
+    let stderr = std::str::from_utf8(&output.stderr)?;
+    anyhow::ensure!(
+        output.status.code() == Some(2)
+            && output.stdout.is_empty()
+            && stderr.contains("invalid value 'invalid_format'"),
+        "invalid lang format must fail during argument parsing with code2: {}: {stderr}",
+        output.status
+    );
+    Ok(())
+}
+
+#[test]
+fn selected_profile_lang_format_recovers_by_override_or_config_repair() -> anyhow::Result<()> {
+    let dir = tempfile::tempdir()?;
+    let repo = dir.path().join("ordinary-repo");
+    std::fs::create_dir(&repo)?;
+    let config_dir = dir.path().join("rate_limit").join("timeout");
+    std::fs::create_dir_all(&config_dir)?;
+    let selected_config = config_dir.join("selected.toml");
+    let source = repo.join("sample.rs");
+    std::fs::write(
+        &source,
+        "pub fn first_use_one() {}\npub fn first_use_two() {}\n",
+    )?;
+    std::fs::write(&selected_config, "[view.ci]\nformat = \"jsno\"\n")?;
+
+    let run = |override_format: Option<&str>| -> anyhow::Result<std::process::Output> {
+        let mut command = first_use_command(&repo, &selected_config);
+        command.args(["--profile", "ci", "lang"]);
+        if let Some(format) = override_format {
+            command.args(["--format", format]);
+        }
+        command.arg("--files").arg(&source);
+        Ok(command.output()?)
+    };
+
+    let invalid = run(None)?;
+    let stderr = std::str::from_utf8(&invalid.stderr)?;
+    let selected_path = selected_config.display().to_string();
+    let hints = stderr
+        .lines()
+        .filter(|line| line.starts_with("- "))
+        .collect::<Vec<_>>();
+    anyhow::ensure!(
+        invalid.status.code() == Some(2)
+            && invalid.stdout.is_empty()
+            && stderr.contains(selected_path.as_str())
+            && stderr.contains("format")
+            && stderr.contains("jsno")
+            && stderr.contains("md, tsv, json")
+            && stderr.contains("--format")
+            && hints.is_empty(),
+        "invalid selected lang format must fail with local repair guidance and no remote hints: {}: {stderr}; hints={hints:?}",
+        invalid.status
+    );
+
+    let overridden = first_use_json(&run(Some("json"))?)?;
+    std::fs::write(&selected_config, "[view.ci]\nformat = \"json\"\n")?;
+    anyhow::ensure!(
+        first_use_json(&run(None)?)? == overridden && first_use_json(&run(None)?)? == overridden,
+        "profile repair did not restore repeatable same-argv JSON receipts"
+    );
+    Ok(())
+}
+
+#[cfg(not(feature = "analysis"))]
+#[test]
+fn analysis_commands_without_feature_preserve_error() -> anyhow::Result<()> {
+    let dir = tempfile::tempdir()?;
+    let selected_config = dir.path().join("selected.toml");
+    std::fs::write(&selected_config, "")?;
+    let bundle = dir.path().join("absent-bundle");
+    let output = first_use_command(dir.path(), &selected_config)
+        .args(["render", "--from-packets"])
+        .arg(&bundle)
+        .args(["--preset", "bun-ub-handoff"])
+        .output()?;
+    let stderr = first_use_failure(&output, &[])?;
+    anyhow::ensure!(
+        stderr == "Error: analysis feature is not enabled\n" && !bundle.exists(),
+        "disabled Render must retain the feature fallback without reading a bundle: {stderr}"
+    );
+
+    let source = dir.path().join("absent-source.rs");
+    let output_dir = dir.path().join("absent-run-output");
+    anyhow::ensure!(
+        !source.exists() && !output_dir.exists(),
+        "disabled Run input and output must begin absent"
+    );
+    let output = first_use_command(dir.path(), &selected_config)
+        .args(["run", "--output-dir"])
+        .arg(&output_dir)
+        .arg(&source)
+        .output()?;
+    let stderr = first_use_failure(&output, &[])?;
+    anyhow::ensure!(
+        stderr == "Error: analysis feature is not enabled\n"
+            && !source.exists()
+            && !output_dir.exists(),
+        "disabled Run must retain the feature fallback without creating artifacts: {stderr}"
+    );
+    Ok(())
+}
+
+#[test]
+fn ordinary_export_missing_parent_reports_output_and_recovers() -> anyhow::Result<()> {
+    let dir = tempfile::tempdir()?;
+    let selected_config = dir.path().join("selected.toml");
+    let source = dir.path().join("sample.rs");
+    std::fs::write(&selected_config, "")?;
+    std::fs::write(&source, "pub fn export_fixture() {}\n")?;
+
+    // These names must never turn a local output failure into provider advice.
+    let parent = dir.path().join("rate_limit").join("timeout");
+    let output_path = parent.join("inventory.json");
+    anyhow::ensure!(
+        !parent.exists(),
+        "missing output parent fixture already exists"
+    );
+    let run = || {
+        let mut command = first_use_command(dir.path(), &selected_config);
+        command
+            .args(["export", "--format", "json", "--output"])
+            .arg(&output_path)
+            .arg(&source);
+        command.output()
+    };
+
+    let failure = run()?;
+    let stderr = std::str::from_utf8(&failure.stderr)?;
+    anyhow::ensure!(
+        failure.status.code() == Some(1) && failure.stdout.is_empty() && !output_path.exists(),
+        "missing-parent export must fail without output: {}: {stderr}",
+        failure.status
+    );
+    anyhow::ensure!(
+        stderr.starts_with(&format!(
+            "Error: Failed to create output file {}",
+            output_path.display()
+        )),
+        "export error omitted the selected output path: {stderr}"
+    );
+    let hints = stderr
+        .lines()
+        .filter(|line| line.starts_with("- "))
+        .collect::<Vec<_>>();
+    anyhow::ensure!(
+        hints == ["- Create the parent directory for the output path named above, then retry."],
+        "export output failure gave wrong recovery hints: {hints:?}"
+    );
+
+    std::fs::create_dir_all(&parent)?;
+    let success = run()?;
+    anyhow::ensure!(
+        success.status.code() == Some(0) && success.stdout.is_empty() && success.stderr.is_empty(),
+        "same-argv export retry failed or emitted console output: {}: {}",
+        success.status,
+        String::from_utf8_lossy(&success.stderr)
+    );
+    let receipt: tokmd_types::ExportReceipt =
+        serde_json::from_slice(&std::fs::read(&output_path)?)?;
+    anyhow::ensure!(
+        receipt.mode == "export"
+            && receipt.status == tokmd_types::ScanStatus::Complete
+            && receipt.data.rows.len() == 1,
+        "recovered export file has wrong receipt content: {receipt:?}"
+    );
+    Ok(())
+}
+
+#[cfg(unix)]
+#[test]
+fn ordinary_export_nonfile_output_paths_keep_local_recovery() -> anyhow::Result<()> {
+    for parent_is_file in [false, true] {
+        let dir = tempfile::tempdir()?;
+        let selected_config = dir.path().join("selected.toml");
+        let source = dir.path().join("sample.rs");
+        std::fs::write(&selected_config, "")?;
+        std::fs::write(&source, "pub fn export_fixture() {}\n")?;
+
+        let rate_limit = dir.path().join("rate_limit");
+        let parent = rate_limit.join("timeout");
+        let output_path = parent.join("inventory.json");
+        std::fs::create_dir(&rate_limit)?;
+        if parent_is_file {
+            std::fs::write(&parent, "occupied")?;
+        } else {
+            std::fs::create_dir(&parent)?;
+            std::fs::create_dir(&output_path)?;
+        }
+
+        let run = || {
+            let mut command = first_use_command(dir.path(), &selected_config);
+            command
+                .args(["export", "--format", "json", "--output"])
+                .arg(&output_path)
+                .arg(&source);
+            command.output()
+        };
+        let failure = run()?;
+        let stderr = std::str::from_utf8(&failure.stderr)?;
+        anyhow::ensure!(
+            failure.status.code() == Some(1) && failure.stdout.is_empty(),
+            "non-file output must fail without stdout: {}: {stderr}",
+            failure.status
+        );
+        anyhow::ensure!(
+            stderr.starts_with(&format!(
+                "Error: Failed to create output file {}",
+                output_path.display()
+            )),
+            "non-file output error omitted selected path: {stderr}"
+        );
+        let expected_hint = if parent_is_file {
+            "- Replace the non-directory output parent with a directory, then retry."
+        } else {
+            "- The output path is a directory. Select a file path, then retry."
+        };
+        let hints = stderr
+            .lines()
+            .filter(|line| line.starts_with("- "))
+            .collect::<Vec<_>>();
+        anyhow::ensure!(
+            hints == [expected_hint],
+            "non-file output received wrong recovery hints: {hints:?}: {stderr}"
+        );
+
+        if parent_is_file {
+            anyhow::ensure!(
+                std::fs::read_to_string(&parent)? == "occupied",
+                "owned parent-file fixture changed"
+            );
+            std::fs::remove_file(&parent)?;
+            std::fs::create_dir(&parent)?;
+        } else {
+            anyhow::ensure!(
+                output_path.is_dir() && std::fs::read_dir(&output_path)?.next().is_none(),
+                "owned output-directory fixture changed"
+            );
+            std::fs::remove_dir(&output_path)?;
+        }
+        let success = run()?;
+        anyhow::ensure!(
+            success.status.code() == Some(0)
+                && success.stdout.is_empty()
+                && success.stderr.is_empty(),
+            "same-argv non-file repair failed: {}: {}",
+            success.status,
+            String::from_utf8_lossy(&success.stderr)
+        );
+        let receipt: tokmd_types::ExportReceipt =
+            serde_json::from_slice(&std::fs::read(&output_path)?)?;
+        anyhow::ensure!(
+            receipt.mode == "export"
+                && receipt.status == tokmd_types::ScanStatus::Complete
+                && receipt.data.rows.len() == 1,
+            "non-file repair did not write export JSON receipt: {receipt:?}"
+        );
+    }
+    Ok(())
+}
+
+#[test]
+fn typed_export_output_timeout_stays_transient_without_filename_advice() -> anyhow::Result<()> {
+    let context = "Failed to create output file rate_limit/timeout/inventory.json";
+    for (kind, expected) in [
+        (
+            std::io::ErrorKind::TimedOut,
+            vec![
+                "- This looks transient. Retry with backoff after network or service health recovers.",
+                "- Check network, VPN, or proxy settings if retries keep failing.",
+            ],
+        ),
+        (std::io::ErrorKind::StorageFull, vec![]),
+    ] {
+        let error =
+            anyhow::Error::new(std::io::Error::new(kind, "operation impossible")).context(context);
+        let rendered = tokmd::format_error(&error);
+        let hints = rendered
+            .lines()
+            .filter(|line| line.starts_with("- "))
+            .collect::<Vec<_>>();
+        anyhow::ensure!(
+            hints == expected,
+            "wrong typed export output recovery for {kind:?}: {hints:?}"
+        );
+    }
+    Ok(())
+}
+
+#[test]
+fn typed_export_output_connection_causes_keep_transient_recovery() -> anyhow::Result<()> {
+    let context = "Failed to create output file rate_limit/timeout/inventory.json";
+    for native in [
+        std::io::Error::from(std::io::ErrorKind::ConnectionReset),
+        std::io::Error::from(std::io::ErrorKind::ConnectionRefused),
+        std::io::Error::from(std::io::ErrorKind::BrokenPipe),
+        std::io::Error::other("network error"),
+    ] {
+        let kind = native.kind();
+        let rendered = tokmd::format_error(&anyhow::Error::new(native).context(context));
+        let hints = rendered
+            .lines()
+            .filter(|line| line.starts_with("- "))
+            .collect::<Vec<_>>();
+        anyhow::ensure!(
+            hints
+                == [
+                    "- This looks transient. Retry with backoff after network or service health recovers.",
+                    "- Check network, VPN, or proxy settings if retries keep failing.",
+                ],
+            "genuine output-creation connection cause {kind:?} lost transient recovery: {hints:?}"
+        );
+    }
+    Ok(())
+}
+
+#[test]
+fn ordinary_handoff_file_output_reports_directory_repair_and_recovers() -> anyhow::Result<()> {
+    let dir = tempfile::tempdir()?;
+    let selected_config = dir.path().join("selected.toml");
+    let source = dir.path().join("sample.rs");
+    std::fs::write(&selected_config, "")?;
+    std::fs::write(&source, "pub fn handoff_fixture() {}\n")?;
+
+    // A local pathname must not become provider advice.
+    let parent = dir.path().join("rate_limit").join("timeout");
+    std::fs::create_dir_all(&parent)?;
+    let output_path = parent.join("handoff");
+    std::fs::write(&output_path, "occupied")?;
+    let run = |force: bool| {
+        let mut command = first_use_command(dir.path(), &selected_config);
+        command.args(["handoff", "--no-git", "--preset", "minimal", "--output-dir"]);
+        command.arg(&output_path).arg(&source);
+        if force {
+            command.arg("--force");
+        }
+        command.output()
+    };
+
+    for force in [false, true] {
+        let failure = run(force)?;
+        let stderr = std::str::from_utf8(&failure.stderr)?;
+        anyhow::ensure!(
+            failure.status.code() == Some(1) && failure.stdout.is_empty(),
+            "file-valued handoff output must fail without stdout: {}: {stderr}",
+            failure.status
+        );
+        anyhow::ensure!(
+            stderr.starts_with(&format!(
+                "Error: Handoff output path is a file: {}",
+                output_path.display()
+            )),
+            "handoff error omitted the file-valued output path: {stderr}"
+        );
+        let hints = stderr
+            .lines()
+            .filter(|line| line.starts_with("- "))
+            .collect::<Vec<_>>();
+        anyhow::ensure!(
+            hints == ["- Select a directory path for handoff output, then retry."],
+            "handoff file output gave wrong recovery hints: {hints:?}: {stderr}"
+        );
+        anyhow::ensure!(
+            std::fs::read_to_string(&output_path)? == "occupied",
+            "file-valued handoff output was changed"
+        );
+    }
+
+    std::fs::remove_file(&output_path)?;
+    std::fs::create_dir(&output_path)?;
+    let success = run(false)?;
+    anyhow::ensure!(
+        success.status.code() == Some(0) && success.stdout.is_empty(),
+        "same-argv handoff retry failed: {}: {}",
+        success.status,
+        String::from_utf8_lossy(&success.stderr)
+    );
+    let manifest: serde_json::Value =
+        serde_json::from_slice(&std::fs::read(output_path.join("manifest.json"))?)?;
+    anyhow::ensure!(
+        manifest.get("mode").and_then(serde_json::Value::as_str) == Some("handoff")
+            && output_path.join("work-order.md").is_file()
+            && output_path.join("code.txt").is_file(),
+        "recovered handoff output has missing or wrong artifacts: {manifest:?}"
+    );
+    Ok(())
+}
+
+// The two physical Rust lines below contain no comments or blanks. This oracle
+// uses literal inventory values, including the documented 40-byte/line and
+// four-byte/token estimates; it never asks a resolver or formatter for expected
+// output.
+fn selected_module_json(output: &std::process::Output) -> anyhow::Result<serde_json::Value> {
+    anyhow::ensure!(
+        output.status.code() == Some(0) && output.stderr.is_empty(),
+        "selected module JSON failed or emitted stderr: {}: {}",
+        output.status,
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let mut receipt: serde_json::Value = serde_json::from_slice(&output.stdout)?;
+    anyhow::ensure!(
+        receipt["schema_version"] == 2
+            && receipt["mode"] == "module"
+            && receipt["status"] == "complete"
+            && receipt["warnings"] == serde_json::json!([])
+            && receipt["args"]["format"] == "json"
+            && receipt["scan"]["config"] == "none"
+            && receipt["rows"]
+                == serde_json::json!([{
+                    "module": "(root)", "code": 2, "lines": 2, "files": 1,
+                    "bytes": 80, "tokens": 20, "avg_lines": 2
+                }])
+            && receipt["total"]
+                == serde_json::json!({
+                    "code": 2, "lines": 2, "files": 1,
+                    "bytes": 80, "tokens": 20, "avg_lines": 2
+                }),
+        "selected module receipt differs from the literal two-line inventory: {receipt}"
+    );
+    let object = receipt
+        .as_object_mut()
+        .ok_or_else(|| anyhow::anyhow!("selected module receipt must be a JSON object"))?;
+    anyhow::ensure!(
+        object
+            .remove("generated_at_ms")
+            .is_some_and(|value| value.is_number()),
+        "selected module receipt must have a numeric generated_at_ms"
+    );
+    Ok(receipt)
+}
+
+fn selected_module_format_failure(
+    output: &std::process::Output,
+    expected: &str,
+) -> anyhow::Result<()> {
+    let stderr = std::str::from_utf8(&output.stderr)?;
+    anyhow::ensure!(
+        output.status.code() == Some(2) && output.stdout.is_empty() && stderr == expected,
+        "unsupported selected module format must fail with its exact local diagnostic: {}: stdout={:?}, stderr={stderr:?}",
+        output.status,
+        String::from_utf8_lossy(&output.stdout)
+    );
+    Ok(())
+}
+
+#[test]
+fn selected_profile_module_format_recovers_by_override_or_config_repair() -> anyhow::Result<()> {
+    let dir = tempfile::tempdir()?;
+    let repo = dir.path().join("ordinary-repo");
+    std::fs::create_dir(&repo)?;
+    let config_dir = dir.path().join("rate_limit").join("timeout");
+    std::fs::create_dir_all(&config_dir)?;
+    let selected_config = config_dir.join("selected.toml");
+    std::fs::write(repo.join("sample.rs"), "fn a() {}\nfn b() {}\n")?;
+    let invalid_config = "[view.ci]\nformat = \"jsno\"\n";
+    std::fs::write(&selected_config, invalid_config)?;
+    let run = |override_format: Option<&str>| -> anyhow::Result<std::process::Output> {
+        let mut command = first_use_command(&repo, &selected_config);
+        command.args(["--profile", "ci", "module"]);
+        if let Some(format) = override_format {
+            command.args(["--format", format]);
+        }
+        Ok(command.arg("sample.rs").output()?)
+    };
+    let expected = format!(
+        "Error: Invalid module format \"jsno\" in the selected TOML config {}; expected md, tsv, json. Fix the selected profile or pass --format json.\n",
+        selected_config.display()
+    );
+    selected_module_format_failure(&run(None)?, &expected)?;
+    let absent_source = repo.join("absent.rs");
+    anyhow::ensure!(!absent_source.exists(), "absent scan root fixture exists");
+    let absent_output = first_use_command(&repo, &selected_config)
+        .args(["--profile", "ci", "module"])
+        .arg(&absent_source)
+        .output()?;
+    selected_module_format_failure(&absent_output, &expected)?;
+    let overridden = selected_module_json(&run(Some("json"))?)?;
+    anyhow::ensure!(
+        std::fs::read_to_string(&selected_config)? == invalid_config,
+        "an explicit --format override changed the selected config"
+    );
+    selected_module_format_failure(&run(None)?, &expected)?;
+
+    std::fs::write(&selected_config, "[view.ci]\nformat = \"json\"\n")?;
+    anyhow::ensure!(
+        selected_module_json(&run(None)?)? == overridden
+            && selected_module_json(&run(None)?)? == overridden,
+        "module profile repair did not restore repeatable same-argv JSON receipts"
+    );
+    Ok(())
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn selected_profile_module_legacy_and_env_format_recovery() -> anyhow::Result<()> {
+    let dir = tempfile::tempdir()?;
+    let repo = dir.path().join("ordinary-repo");
+    std::fs::create_dir(&repo)?;
+    let selected_config = dir.path().join("selected.toml");
+    std::fs::write(&selected_config, "[view.valid]\nformat = \"json\"\n")?;
+    std::fs::write(repo.join("sample.rs"), "fn a() {}\nfn b() {}\n")?;
+    let user_config = dir.path().join("rate_limit").join("timeout");
+    let legacy_dir = user_config.join("tokmd");
+    std::fs::create_dir_all(&legacy_dir)?;
+    let legacy = legacy_dir.join("config.json");
+    let invalid_config = r#"{"profiles":{"ci":{"format":"csv"}},"repos":{}}"#;
+    std::fs::write(&legacy, invalid_config)?;
+    let run = |from_env: bool, format: Option<&str>, profile: Option<&str>| {
+        let mut command = profile_selection_command(&repo, &selected_config, &user_config);
+        if from_env {
+            command.env("TOKMD_PROFILE", "ci");
+        } else {
+            command.args(["--profile", "ci"]);
+        }
+        if let Some(profile) = profile {
+            command.args(["--profile", profile]);
+        }
+        command.arg("module");
+        if let Some(format) = format {
+            command.args(["--format", format]);
+        }
+        command.arg("sample.rs").output()
+    };
+    let expected = "Error: Invalid module format \"csv\" in the selected profile; expected md, tsv, json. Fix the selected profile or pass --format json.\n";
+    for from_env in [false, true] {
+        selected_module_format_failure(&run(from_env, None, None)?, expected)?;
+        selected_module_json(&run(from_env, Some("json"), None)?)?;
+        anyhow::ensure!(
+            std::fs::read_to_string(&legacy)? == invalid_config,
+            "an explicit module format override changed the legacy config"
+        );
+    }
+    // An explicit selector supersedes TOKMD_PROFILE before format validation.
+    let original = selected_module_json(&run(true, None, Some("valid"))?)?;
+    std::fs::write(
+        &legacy,
+        r#"{"profiles":{"ci":{"format":"json"}},"repos":{}}"#,
+    )?;
+    for from_env in [false, true] {
+        anyhow::ensure!(
+            selected_module_json(&run(from_env, None, None)?)? == original
+                && selected_module_json(&run(from_env, None, None)?)? == original,
+            "legacy module format repair failed for selector from_env={from_env}"
+        );
+    }
+    Ok(())
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn selected_profile_module_valid_toml_formats_override_invalid_legacy() -> anyhow::Result<()> {
+    let dir = tempfile::tempdir()?;
+    let selected_config = dir.path().join("selected.toml");
+    std::fs::write(dir.path().join("sample.rs"), "fn a() {}\nfn b() {}\n")?;
+    let user_config = dir.path().join("user-config");
+    let legacy_dir = user_config.join("tokmd");
+    std::fs::create_dir_all(&legacy_dir)?;
+    let legacy = legacy_dir.join("config.json");
+    std::fs::write(
+        &legacy,
+        r#"{"profiles":{"ci":{"format":"csv"}},"repos":{}}"#,
+    )?;
+    for (format, expected) in [
+        (
+            "md",
+            "|Module|Code|Lines|Files|Bytes|Tokens|Avg|\n|---|---:|---:|---:|---:|---:|---:|\n|(root)|2|2|1|80|20|2|\n|**Total**|2|2|1|80|20|2|\n",
+        ),
+        (
+            "tsv",
+            "Module\tCode\tLines\tFiles\tBytes\tTokens\tAvg\n(root)\t2\t2\t1\t80\t20\t2\nTotal\t2\t2\t1\t80\t20\t2\n",
+        ),
+        ("json", ""),
+    ] {
+        std::fs::write(
+            &selected_config,
+            format!("[view.ci]\nformat = \"{format}\"\n"),
+        )?;
+        let output = profile_selection_command(dir.path(), &selected_config, &user_config)
+            .args(["--profile", "ci", "module", "sample.rs"])
+            .output()?;
+        if format == "json" {
+            selected_module_json(&output)?;
+        } else {
+            anyhow::ensure!(
+                output.status.code() == Some(0)
+                    && output.stderr.is_empty()
+                    && std::str::from_utf8(&output.stdout)? == expected,
+                "valid TOML {format} must supersede invalid legacy format: {output:?}"
+            );
+        }
+    }
+    Ok(())
 }

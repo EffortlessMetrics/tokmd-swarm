@@ -59,6 +59,10 @@ instead of reinterpreting raw logs. The workflow is reusable and manually
 dispatchable, but is not a default PR lane. Existing consumer smoke receipts
 remain authoritative for released-artifact consumer proof.
 
+The workflow measures command and identity durations and the shared proof
+budget with the runner's monotonic clock. A wall-clock adjustment cannot
+extend the budget or turn a failed command into an invalid negative duration.
+
 The workflow reserves time beneath its job ceiling for input synthesis,
 aggregation, upload, and enforcement. An ordinary command failure or internal
 proof-budget exhaustion therefore records a non-passing receipt and uploads its
@@ -71,14 +75,26 @@ the input, logs, affected-plan output, and decision receipt with `always()`. A
 missing input or receipt is itself a failed workflow outcome; it is never
 treated as a successful release preflight.
 
+The optional boolean `bypass_cache` defaults to false on dispatch and in
+reusable calls. Set it to true to exercise the full proof without the Rust
+build cache. Verify the cache step is skipped and the uploaded `cache.txt`
+records both `rust_cache=skipped` and `bypass_requested=true`. A cache service
+failure records its actual outcome with `bypass_requested=false`. Cache
+availability never supplies a command result. The same locked workspace tests,
+Clippy, dependency checks and terminal receipt are required in either case.
+
 ## Proof Requirements
 
+- `python3 -m unittest scripts/release_preflight_test.py` exercises the
+  workflow shell on Linux using Bash, GNU `timeout` and `jq`. It covers a
+  backward clock adjustment, cache bypass, cache failure, version mismatch
+  and exhausted proof budget.
 - fixture tests cover complete pass, missing required command, failed versus
   unavailable precedence, mixed input validation, and invalid identity;
 - `affected_plan` runs `cargo xtask affected` against the immutable base/head
   and requires zero unknown files, while `proof_plan` separately runs
   `cargo xtask proof --profile affected --plan` for that same identity;
-- `cargo fmt-check` and `cargo test -p xtask release_preflight` run against the
+- `cargo fmt-check` and `cargo test --locked -p xtask release_preflight` run against the
   exact committed source when Cargo is available;
 - the hosted preflight workflow passes actionlint and records a terminal
   result, duration, and log path for every required command;

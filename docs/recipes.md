@@ -62,8 +62,31 @@ tokmd export \
 
 **Why**:
 - JSONL is easily parsed by Python scripts or LLM context loaders.
-- Redaction prevents leaking internal project names.
+- `--redact paths` hashes file paths. Use `--redact all` to hash module names as well.
 - `min-code` removes config files and empty boilerplate.
+
+### Save a redacted run with analysis
+
+Choose a fresh output directory when preparing files to share.
+
+```bash
+tokmd run src --redact all --analysis receipt --output-dir shared-run
+```
+
+Both analysis reports use only the scan inventory. They preserve counts,
+directory depths and test classification. The JSON status is `partial`, and
+the Markdown report explains why. File content, Git history and name-based
+reports such as topics are omitted. For full analysis, use a separate private
+run without redaction.
+
+Redaction preserves common file extensions. The hashes are deterministic.
+The integrity signature still identifies the original inventory, so it can
+link reports from the same scan. It does not checksum the redacted JSONL.
+
+Review the files before sharing. If a directory already contains
+`analysis.json` or `analysis.md`, include `--analysis` to replace both reports
+or choose another directory. Unrelated files stay in place. A failed run can
+leave older artifacts behind, so share only the files from a successful run.
 
 ## 3. Quick Health Check with Analysis
 
@@ -883,9 +906,15 @@ jobs:
 ```
 
 **Release comparison**:
+
+`tokmd diff` reads saved runs. With `.`, it looks for `./receipt.json` or,
+if the manifest is absent, `./lang.json`. Capture the current checkout before
+comparing.
+
 ```bash
-# Before release: compare to last release
-tokmd diff .tokmd/baselines/v1.0.0 . --format md
+# Before release: save the current checkout, then compare the two saved runs
+tokmd run --analysis receipt --output-dir .runs/pre-release
+tokmd diff .tokmd/baselines/v1.0.0 .runs/pre-release --format md
 
 # After release: save new baseline
 tokmd run --analysis receipt --output-dir .tokmd/baselines/v1.1.0

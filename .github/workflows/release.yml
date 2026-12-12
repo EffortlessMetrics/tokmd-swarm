@@ -154,6 +154,8 @@ jobs:
       - name: Download Artifacts
         uses: actions/download-artifact@v8
         with:
+          # Reruns must not attach publication/consumer receipts as release assets.
+          pattern: tokmd-*
           path: artifacts
 
       - name: Display structure of downloaded files
@@ -207,21 +209,235 @@ jobs:
   publish-crates:
     name: Publish to crates.io
     needs: create-release
-    # Prerelease tags are distributed as GitHub Release assets only.
+    # RCs never enter the registry mutation path.
     if: ${{ github.repository == 'EffortlessMetrics/tokmd' && !contains(github.ref_name, '-') }}
     runs-on: ubuntu-latest
-    env:
-      CARGO_REGISTRY_TOKEN: ${{ secrets.CARGO_REGISTRY_TOKEN }}
+    timeout-minutes: 180
+    concurrency:
+      group: tokmd-stable-registry-publication
+      cancel-in-progress: false
+    permissions:
+      contents: read
+      actions: read
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        timeout-minutes: 5
         with:
+          ref: ${{ github.sha }}
           persist-credentials: false
 
       - name: Set up Rust
-        uses: dtolnay/rust-toolchain@stable
+        timeout-minutes: 10
+        uses: dtolnay/rust-toolchain@4360b52568e2003a75bf9bc1d59f33a8e3fc893c # stable
 
-      - name: Publish crates in dependency order
-        run: bash scripts/publish-release-crates.sh
+      - name: Verify committed publication identity
+        id: identity
+        timeout-minutes: 10
+        shell: bash
+        run: |
+          set -euo pipefail
+          [[ "${GITHUB_REF_NAME}" =~ ^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]
+          source="$(git rev-parse --verify 'HEAD^{commit}')"
+          test "${source}" = "${GITHUB_SHA}"
+          tree="$(git rev-parse --verify 'HEAD^{tree}')"
+          version="${GITHUB_REF_NAME#v}"
+          # Resolve eligibility and order with the same locked operator that
+          # will check the receipt. Only the durable identity sorts the names.
+          cargo build --locked -p xtask
+          mkdir -p target/publishing
+          plan=target/publishing/expected-plan.json
+          target/debug/xtask publish --plan --json > "$plan"
+          members="$(jq -cse --arg version "$version" '
+            select(length == 1) | .[0] |
+            select(.schema == "tokmd.publish_plan.v1" and .workspace_version == $version) |
+            .publish_order |
+            select(type == "array" and length == (unique | length) and
+              all(.[]; type == "string" and length > 0) and index("tokmd") != null) |
+            sort
+          ' "$plan")"
+          jq -n --arg source "${source}" --arg tree "${tree}" --arg tag "${GITHUB_REF_NAME}" \
+            --arg version "${version}" --arg repository "${GITHUB_REPOSITORY}" \
+            --arg run "${GITHUB_RUN_ID}" --arg attempt "${GITHUB_RUN_ATTEMPT}" \
+            --argjson members "${members}" \
+            '{source_commit:$source,source_tree:$tree,tag:$tag,version:$version,repository:$repository,
+              run_id:$run,run_attempt:$attempt,members:$members}' \
+            > target/publishing/workflow-identity.json
+
+      - name: Restore prior attempt publication receipt
+        id: restore
+        timeout-minutes: 5
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "${GITHUB_RUN_ATTEMPT}" -gt 1 || exit 0
+          gh api --paginate --slurp \
+            "repos/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}/artifacts?per_page=100" \
+            > target/publishing/prior-artifacts.json
+          prior="$(jq -ce --arg prefix "release-publish-${GITHUB_SHA}-" \
+            --argjson attempt "${GITHUB_RUN_ATTEMPT}" \
+            '[.[] | .artifacts[] | select(.name | startswith($prefix)) |
+              . + {attempt:(.name | ltrimstr($prefix) | tonumber)} |
+              select(.attempt < $attempt)] |
+              if any(.[]; .attempt < 1 or .name != ($prefix + (.attempt|tostring)) or
+                         (.attempt | floor) != .attempt) or
+                 (map(.attempt) | unique | length) != length then error("ambiguous prior publication")
+              else sort_by(.attempt) | last // {} end' \
+            target/publishing/prior-artifacts.json)"
+          # A missing upload after a publish attempt is an unknown outcome.
+          # Earlier build-only failures can legitimately have no receipt.
+          previous="$(jq -r '.attempt // 0' <<<"${prior}")"
+          for ((i=previous+1; i<GITHUB_RUN_ATTEMPT; i++)); do
+            gh api --paginate --slurp \
+              "repos/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}/attempts/${i}/jobs?per_page=100" |
+              jq -e --argjson attempt "${i}" '
+                length > 0 and all(.[]; (.jobs | type) == "array") and
+                ([.[].jobs[]] | length > 0 and length == (map(.id) | unique | length) and
+                 all(.[]; (.id | type) == "number" and
+                   (.name | type == "string" and length > 0) and .status == "completed" and
+                   .head_sha == env.GITHUB_SHA and (.run_id | tostring) == env.GITHUB_RUN_ID and
+                   .run_attempt == $attempt and
+                   (.name != "Publish to crates.io" or .conclusion == "skipped" or
+                    ([.steps[] | select(.name == "Publish crates with identity-bound receipts") |
+                       .conclusion] == ["skipped"]))))' >/dev/null
+          done
+          if (( previous == 0 )); then
+            echo 'Earlier attempts never reached publication. All registry versions will be checked.'
+            exit 0
+          fi
+          test "$(jq -r '.expired' <<<"${prior}")" = false
+          name="$(jq -er '.name' <<<"${prior}")"
+          gh run download "${GITHUB_RUN_ID}" --repo "${GITHUB_REPOSITORY}" \
+            --name "${name}" --dir target/publishing/previous
+          receipt=target/publishing/previous/publish-receipt.json
+          identity=target/publishing/previous/workflow-identity.json
+          for file in "${receipt}" "${identity}"; do
+            [[ -f "${file}" && ! -L "${file}" && -s "${file}" ]] || {
+              echo "Refusing incomplete prior publication evidence: ${file}" >&2
+              exit 1
+            }
+          done
+          jq -e --arg previous "${previous}" '
+            .repository == env.GITHUB_REPOSITORY and .run_id == env.GITHUB_RUN_ID and
+            .run_attempt == $previous and .tag == env.GITHUB_REF_NAME and
+            .source_commit == env.GITHUB_SHA and .version == (env.GITHUB_REF_NAME | ltrimstr("v"))
+          ' "${identity}" >/dev/null
+          cp -- "${receipt}" target/publishing/publish-receipt.json
+          # The Rust publisher validates schema, source/tree, manifests, options,
+          # registry and plan before accepting restored state as a resume input.
+
+      - name: Publish crates with identity-bound receipts
+        id: publisher
+        timeout-minutes: 130
+        env:
+          CARGO_REGISTRY_TOKEN: ${{ secrets.CARGO_REGISTRY_TOKEN }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          receipt=target/publishing/publish-receipt.json
+          plan=target/publishing/expected-plan.json
+          args=(--receipt "${receipt}" --expected-plan "$plan" --bootstrap tokmd-types,tokmd-envelope --yes)
+          generation=0
+          # Do not pass a registry secret to the receipt reader or build tools.
+          token="${CARGO_REGISTRY_TOKEN:?missing registry credential}"
+          unset CARGO_REGISTRY_TOKEN
+          # The public artifact preserves its historical sorted member set.
+          # Rust compares the exact ordered plan again before starting work.
+          jq -se --slurpfile plan "$plan" '
+            length == 1 and ($plan | length == 1) and
+            $plan[0].schema == "tokmd.publish_plan.v1" and
+            .[0].version == (env.GITHUB_REF_NAME | ltrimstr("v")) and
+            .[0].version == $plan[0].workspace_version and
+            .[0].members == ($plan[0].publish_order | sort)
+          ' target/publishing/workflow-identity.json >/dev/null
+          if [[ -e "${receipt}" || -L "${receipt}" ]]; then
+            [[ -f "${receipt}" && ! -L "${receipt}" && -s "${receipt}" ]]
+            generation="$(jq -er '.generation | select(type == "number" and . >= 1)' "${receipt}")"
+            args+=(--resume)
+          fi
+          CARGO_REGISTRY_TOKEN="${token}" target/debug/xtask publish "${args[@]}"
+          unset token
+          [[ -f "${receipt}" && ! -L "${receipt}" && -s "${receipt}" ]]
+          jq -e --argjson prior "${generation}" --slurpfile plan "$plan" \
+            --slurpfile id target/publishing/workflow-identity.json '
+            ($id | length == 1) and ($plan | length == 1) and
+            .publish_order == $plan[0].publish_order and
+            .identity.source_tree == $id[0].source_tree and (.identity.source_tree | test("^[0-9a-f]{40}$")) and
+            (.publish_order | sort) == $id[0].members and
+            .schema == "tokmd.publish_receipt.v3" and .schema_version == 3 and
+            .state == "complete" and (.generation | type == "number" and . > $prior) and
+            .identity.source_commit == env.GITHUB_SHA and
+            .identity.registry_id == "crates.io:https://crates.io" and
+            .workspace_version == (env.GITHUB_REF_NAME | ltrimstr("v")) and
+            (.publish_order | length > 0 and length == (unique | length)) and
+            .publish_order == [.crates[].name] and
+            all(.crates[]; .registry_visible == true and .dependency_closure == true and
+              .version == (env.GITHUB_REF_NAME | ltrimstr("v")) and
+              (.state == "published" or .state == "already_present"))
+          ' "${receipt}" >/dev/null
+
+      - name: Observe complete registry inventory
+        id: inventory
+        if: ${{ always() && steps.identity.outcome == 'success' }}
+        timeout-minutes: 10
+        shell: bash
+        run: |
+          set -euo pipefail
+          # Reobserve delayed registry visibility without replaying publication.
+          # One shared eight-minute budget leaves time for failure evidence upload.
+          deadline=$((SECONDS + 480))
+          for attempt in 1 2 3; do
+            remaining=$((deadline - SECONDS))
+            if (( remaining <= 0 )); then
+              exit 124
+            fi
+            code=0
+            output="target/publishing/registry-${attempt}.json"
+            timeout --kill-after=5s "${remaining}s" cargo --locked xtask publish \
+              --registry-inventory "${output}" || code=$?
+            if [[ -f "${output}" && ! -L "${output}" && -s "${output}" ]]; then
+              mv -- "${output}" target/publishing/registry-inventory.json
+            elif (( code == 0 )); then
+              echo "Missing inventory for observation ${attempt}" >&2
+              exit 1
+            fi
+            if (( code == 0 )); then
+              jq -e --slurpfile id target/publishing/workflow-identity.json '
+                ($id | length == 1) and ([.crates[].name] | sort) == $id[0].members and
+                .schema_version == "tokmd.publish_registry.v1" and .status == "passed" and
+                .workspace_version == (env.GITHUB_REF_NAME | ltrimstr("v")) and
+                (.crates | length > 0) and
+                all(.crates[]; .state == "present" and .dependencies_resolvable == true and
+                    .version == (env.GITHUB_REF_NAME | ltrimstr("v")))
+              ' target/publishing/registry-inventory.json >/dev/null
+              if [[ -f target/publishing/publish-receipt.json ]]; then
+                jq -e --slurpfile receipt target/publishing/publish-receipt.json '
+                  ($receipt | length == 1) and [.crates[].name] == $receipt[0].publish_order
+                ' target/publishing/registry-inventory.json >/dev/null
+              fi
+              exit 0
+            fi
+            if (( attempt == 3 || code == 124 || code == 137 )); then
+              exit "${code}"
+            fi
+            echo "Registry observation ${attempt}/3 failed (${code}); rechecking after bounded backoff."
+            sleep $((attempt * 5))
+          done
+
+      - name: Upload publication evidence even after failure
+        if: always()
+        timeout-minutes: 5
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          # Preserve pre-publisher diagnostics without hiding the last checkpoint.
+          name: ${{ steps.publisher.outcome == 'skipped' && 'release-diagnostics' || 'release-publish' }}-${{ github.sha }}-${{ github.run_attempt }}
+          path: |
+            target/publishing/workflow-identity.json
+            target/publishing/publish-receipt.json
+            target/publishing/registry-inventory.json
+          if-no-files-found: error
+          retention-days: 30
 
   docker:
     name: Promote Verified Docker Image

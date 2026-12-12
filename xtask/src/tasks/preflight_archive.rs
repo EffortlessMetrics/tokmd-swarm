@@ -161,9 +161,12 @@ pub(super) fn open_archive(blob: Vec<u8>) -> Result<ZipArchive<Cursor<Vec<u8>>>>
     let (entries, start) = directory(&blob)?;
     let mut archive = ZipArchive::new(Cursor::new(blob))?;
     ensure!(
-        archive.len() == entries && archive.central_directory_start() == start,
+        !archive.has_duplicate_names()
+            && archive.len() == entries
+            && archive.central_directory_start() == start,
         "duplicate ZIP members or inconsistent central directory"
     );
+    archive.validate_header_consistency()?;
     check_index(&mut archive)?;
     Ok(archive)
 }
@@ -176,7 +179,14 @@ pub(super) fn verify_archive(
     let mut archive = open_archive(blob)?;
     let mut input = Vec::new();
     read_member(&mut archive, "input.json", JSON_LIMIT, &mut input)?;
-    let expected = reaggregate_archive_input(&input)?;
+    let mut observations = Vec::new();
+    read_member(
+        &mut archive,
+        "commands.jsonl",
+        JSON_LIMIT,
+        &mut observations,
+    )?;
+    let expected = reaggregate_archive_input(&input, &observations)?;
     let mut receipt_bytes = Vec::new();
     read_member(&mut archive, "receipt.json", JSON_LIMIT, &mut receipt_bytes)?;
     // Typed deserialization rejects duplicate fields and wrong scalar types; comparing

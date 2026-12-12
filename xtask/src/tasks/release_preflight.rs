@@ -117,7 +117,10 @@ pub fn run(args: ReleasePreflightArgs) -> Result<()> {
 }
 
 /// Rebuild an archived decision using the same producer rules and command order.
-pub(crate) fn reaggregate_archive_input(bytes: &[u8]) -> Result<ReleasePreflightReceipt> {
+pub(crate) fn reaggregate_archive_input(
+    bytes: &[u8],
+    observations: &[u8],
+) -> Result<ReleasePreflightReceipt> {
     let input: PreflightInput =
         serde_json::from_slice(bytes).context("parse v2 preflight input")?;
     if input.expected_version.trim() != input.expected_version {
@@ -137,10 +140,23 @@ pub(crate) fn reaggregate_archive_input(bytes: &[u8]) -> Result<ReleasePreflight
         .get_mut("commands")
         .and_then(serde_json::Value::as_array_mut)
     {
+        // The workflow builds input.json with jq -s from this exact stream.
+        // Check the raw rows before normalizing optional detail fields.
+        let mut lines = std::str::from_utf8(observations)?.lines();
         for row in commands {
+            let line = lines
+                .next()
+                .context("missing archived command observation")?;
+            let _: CommandResult = serde_json::from_str(line)?;
+            if *row != serde_json::from_str::<serde_json::Value>(line)? {
+                bail!("preflight observation differs from the aggregate input");
+            }
             if let Some(fields) = row.as_object_mut() {
                 fields.entry("detail").or_insert(serde_json::Value::Null);
             }
+        }
+        if lines.next().is_some() {
+            bail!("unexpected extra archived command observation");
         }
     }
     if recorded != serde_json::to_value(&input)? {

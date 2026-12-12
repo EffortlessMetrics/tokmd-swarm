@@ -129,7 +129,7 @@
       "then": {
         "properties": {
           "tag": {
-            "pattern": "^v?(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)(?:\\+[0-9A-Za-z-]+(?:\\.[0-9A-Za-z-]+)*)?$"
+            "pattern": "^v(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)$"
           },
           "source": {
             "properties": {
@@ -250,7 +250,9 @@
       "type": "object",
       "additionalProperties": false,
       "required": [
-        "state"
+        "state",
+        "detail",
+        "evidence"
       ],
       "properties": {
         "state": {
@@ -305,7 +307,11 @@
       "additionalProperties": false,
       "required": [
         "state",
-        "expected_version"
+        "workspace_version",
+        "expected_version",
+        "sha",
+        "detail",
+        "evidence"
       ],
       "properties": {
         "state": {
@@ -383,7 +389,13 @@
       "type": "object",
       "additionalProperties": false,
       "required": [
-        "state"
+        "state",
+        "merge_sha",
+        "parent_count",
+        "publication_ahead",
+        "swarm_ahead",
+        "detail",
+        "evidence"
       ],
       "properties": {
         "state": {

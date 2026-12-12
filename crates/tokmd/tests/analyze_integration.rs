@@ -44,6 +44,60 @@ fn analyze_receipt_preset_json_smoke() {
 }
 
 #[test]
+fn run_analysis_keeps_the_full_export_when_ranking_ten_files() -> anyhow::Result<()> {
+    use anyhow::Context;
+    use std::fs;
+
+    let dir = tempdir()?;
+    let source = dir.path().join("src");
+    fs::create_dir(&source)?;
+    for lines in 1..=12 {
+        fs::write(
+            source.join(format!("file{lines:02}.rs")),
+            "const _: usize = 1;\n".repeat(lines),
+        )?;
+    }
+
+    Command::new(env!("CARGO_BIN_EXE_tokmd"))
+        .current_dir(dir.path())
+        .args([
+            "--no-progress",
+            "--config",
+            "none",
+            "run",
+            "src",
+            "--analysis",
+            "receipt",
+            "--output-dir",
+            "artifacts",
+        ])
+        .assert()
+        .success();
+
+    let artifacts = dir.path().join("artifacts");
+    let export = fs::read_to_string(artifacts.join("export.jsonl"))?;
+    let rows: Vec<tokmd_types::FileRow> = export
+        .lines()
+        .skip(1) // export metadata
+        .map(serde_json::from_str)
+        .collect::<Result<_, _>>()?;
+    assert_eq!(rows.len(), 12);
+    assert_eq!(rows.iter().map(|row| row.code).sum::<usize>(), 78);
+
+    let analysis: tokmd_analysis_types::AnalysisReceipt =
+        serde_json::from_slice(&fs::read(artifacts.join("analysis.json"))?)?;
+    let derived = analysis.derived.context("missing derived inventory")?;
+    assert_eq!(derived.totals.files, 12);
+    assert_eq!(derived.totals.code, 78);
+    assert_eq!(derived.top.largest_lines.len(), 10);
+    for (row, lines) in derived.top.largest_lines.iter().zip((3..=12).rev()) {
+        assert_eq!(row.path, format!("src/file{lines:02}.rs"));
+        assert_eq!(row.lines, lines);
+    }
+    Ok(())
+}
+
+#[test]
 fn analyze_help_lists_bun_ub_preset() {
     let output = Command::new(env!("CARGO_BIN_EXE_tokmd"))
         .arg("analyze")
@@ -152,6 +206,71 @@ fn analyze_health_scoped_directory_does_not_scan_unrelated_todos() {
 }
 
 #[test]
+fn analyze_limited_health_receipt_is_independent_of_input_order() -> anyhow::Result<()> {
+    use anyhow::Context;
+
+    let dir = tempdir()?;
+    std::fs::create_dir_all(dir.path().join(".git"))?;
+    // Create the larger path first so directory creation order differs from
+    // the canonical selection order as well as the reversed CLI input order.
+    for (directory, name, text) in [
+        ("z", "last.rs", "// TODO last\npub fn last() {}\n"),
+        (
+            "a",
+            "first.rs",
+            "// TODO first\n// TODO second\npub fn first() {}\n",
+        ),
+    ] {
+        let directory = dir.path().join(directory);
+        std::fs::create_dir_all(&directory)?;
+        std::fs::write(directory.join(name), text)?;
+    }
+
+    let mut expected = None;
+    for inputs in [["a", "z"], ["z", "a"]] {
+        let output = Command::new(env!("CARGO_BIN_EXE_tokmd"))
+            .current_dir(dir.path())
+            .args(["--no-progress", "analyze"])
+            .args(inputs)
+            .args([
+                "--preset",
+                "health",
+                "--format",
+                "json",
+                "--no-git",
+                "--max-files",
+                "1",
+            ])
+            .output()?;
+        assert!(
+            output.status.success(),
+            "{}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        let mut receipt: Value = serde_json::from_slice(&output.stdout)?;
+        assert_eq!(receipt["source"]["inputs"], serde_json::json!(inputs));
+        assert!(receipt["generated_at_ms"].is_number());
+        assert_eq!(receipt["derived"]["totals"]["files"], 2);
+        assert_eq!(receipt["derived"]["todo"]["total"], 2);
+
+        // Generation time and the caller's ordered input provenance are
+        // legitimate differences; compare every other receipt field.
+        receipt
+            .as_object_mut()
+            .context("analysis receipt should be an object")?
+            .remove("generated_at_ms");
+        *receipt
+            .pointer_mut("/source/inputs")
+            .context("source inputs should be present")? = serde_json::json!(["a", "z"]);
+        match &expected {
+            None => expected = Some(receipt),
+            Some(expected) => assert_eq!(expected, &receipt),
+        }
+    }
+    Ok(())
+}
+
+#[test]
 fn analyze_health_skips_dangling_symlink_without_partial_status() {
     let dir = tempdir().expect("should create temp dir");
     let src_dir = dir.path().join("src");
@@ -204,13 +323,11 @@ fn analyze_effort_bad_base_ref_fails_with_ref_name() {
         return;
     }
     let dir = tempdir().expect("should create temp dir");
-    if !common::init_git_repo(dir.path()) {
-        return;
-    }
+    common::init_git_repo(dir.path());
     std::fs::create_dir_all(dir.path().join("src")).expect("create src dir");
     std::fs::write(dir.path().join("src/main.rs"), "pub const X: i32 = 1;\n")
         .expect("write src file");
-    assert!(common::git_add_commit(dir.path(), "initial"));
+    common::git_add_commit(dir.path(), "initial");
 
     let output = Command::new(env!("CARGO_BIN_EXE_tokmd"))
         .current_dir(dir.path())
@@ -245,16 +362,14 @@ fn analyze_effort_valid_refs_emit_delta() {
         return;
     }
     let dir = tempdir().expect("should create temp dir");
-    if !common::init_git_repo(dir.path()) {
-        return;
-    }
+    common::init_git_repo(dir.path());
     std::fs::create_dir_all(dir.path().join("src")).expect("create src dir");
     let file = dir.path().join("src/main.rs");
     std::fs::write(&file, "pub const X: i32 = 1;\n").expect("write initial file");
-    assert!(common::git_add_commit(dir.path(), "initial"));
+    common::git_add_commit(dir.path(), "initial");
     std::fs::write(&file, "pub const X: i32 = 1;\npub const Y: i32 = 2;\n")
         .expect("write changed file");
-    assert!(common::git_add_commit(dir.path(), "change"));
+    common::git_add_commit(dir.path(), "change");
 
     let output = Command::new(env!("CARGO_BIN_EXE_tokmd"))
         .current_dir(dir.path())
@@ -299,9 +414,7 @@ fn analyze_bun_ub_valid_refs_emit_scoped_review_packet() {
         return;
     }
     let dir = tempdir().expect("should create temp dir");
-    if !common::init_git_repo(dir.path()) {
-        return;
-    }
+    common::init_git_repo(dir.path());
     let src_dir = dir.path().join("src");
     let test_dir = dir.path().join("test");
     std::fs::create_dir_all(&src_dir).expect("create src dir");
@@ -314,13 +427,13 @@ fn analyze_bun_ub_valid_refs_emit_scoped_review_packet() {
     .expect("write initial file");
     std::fs::write(test_dir.join("leak.rs"), "pub const UNRELATED: i32 = 1;\n")
         .expect("write unrelated file");
-    assert!(common::git_add_commit(dir.path(), "initial"));
+    common::git_add_commit(dir.path(), "initial");
     std::fs::write(
         &file,
         "use std::ffi::c_void;\npub unsafe fn native(value: *mut c_void) -> bool { !value.is_null() }\npub fn boundary_name() -> &'static str { \"bun\" }\n",
     )
     .expect("write changed file");
-    assert!(common::git_add_commit(dir.path(), "change"));
+    common::git_add_commit(dir.path(), "change");
 
     let output = Command::new(env!("CARGO_BIN_EXE_tokmd"))
         .current_dir(dir.path())
@@ -373,9 +486,7 @@ fn analyze_bun_ub_smoke_emits_scoped_json_and_markdown_artifacts() {
         return;
     }
     let dir = tempdir().expect("should create temp dir");
-    if !common::init_git_repo(dir.path()) {
-        return;
-    }
+    common::init_git_repo(dir.path());
 
     let runtime_api_dir = dir.path().join("src").join("runtime").join("api");
     let bindings_dir = dir.path().join("src").join("bun.js").join("bindings");
@@ -407,14 +518,14 @@ fn analyze_bun_ub_smoke_emits_scoped_json_and_markdown_artifacts() {
         "pub fn unrelated_api() -> &'static str { \"outside-scope\" }\n",
     )
     .expect("write unrelated api file");
-    assert!(common::git_add_commit(dir.path(), "initial"));
+    common::git_add_commit(dir.path(), "initial");
 
     std::fs::write(
         &scoped_file,
         "use std::ffi::c_void;\nuse std::ptr::NonNull;\n\npub unsafe extern \"C\" fn markdown_object(ptr: *mut c_void) -> bool {\n    NonNull::new(ptr).is_some()\n}\n\npub fn markdown_boundary_name() -> &'static str { \"bun-runtime-api\" }\n",
     )
     .expect("write scoped changed file");
-    assert!(common::git_add_commit(dir.path(), "runtime api change"));
+    common::git_add_commit(dir.path(), "runtime api change");
 
     let missing_target = fixture_dir.join("missing-target.rs");
     let dangling_link = fixture_dir.join("broken-bun-fixture.rs");

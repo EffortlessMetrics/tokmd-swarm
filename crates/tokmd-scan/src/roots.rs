@@ -1,12 +1,14 @@
 //! Validated scan root handling and caller-facing report path rebasing.
 
 use anyhow::Result;
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use tokei::Languages;
 
 use crate::path::ValidatedRoot;
 
 pub(crate) fn validated_scan_roots(paths: &[PathBuf]) -> Result<Vec<ValidatedRoot>> {
+    anyhow::ensure!(!paths.is_empty(), "At least one scan root is required");
     paths
         .iter()
         .map(ValidatedRoot::new)
@@ -14,7 +16,74 @@ pub(crate) fn validated_scan_roots(paths: &[PathBuf]) -> Result<Vec<ValidatedRoo
         .map_err(Into::into)
 }
 
+/// Walk duplicate aliases once. Keep the original root list intact for
+/// exclusions and for rebasing to the last of equally specific caller paths.
+pub(super) fn canonical_scan_paths(roots: &[ValidatedRoot]) -> Vec<&Path> {
+    let mut paths: Vec<_> = roots.iter().map(ValidatedRoot::canonical).collect();
+    paths.sort_unstable();
+    paths.dedup();
+    paths
+}
+
+/// An explicit descendant can select files hidden or ignored from its parent.
+/// Keep both walks, then reconcile their reports before any display conversion.
+pub(super) fn coalesce_overlapping_reports(
+    languages: &mut Languages,
+    paths: &[&Path],
+) -> Result<()> {
+    // Canonical paths are sorted by component, so any ancestor precedes
+    // its first descendant. Single and disjoint roots need no report work.
+    if !paths.array_windows().any(|[a, b]| b.starts_with(a)) {
+        return Ok(());
+    }
+    // Compare native names and complete statistics, including embedded code.
+    // Borrow the reports so the index never copies file names or contents.
+    let mut seen = HashMap::new();
+    let mut affected = Vec::new();
+    for (&kind, language) in languages.iter() {
+        let mut keep = Vec::with_capacity(language.reports.len());
+        for report in &language.reports {
+            let observed = (kind, &report.stats);
+            let prior = seen.insert(report.name.as_os_str(), observed);
+            anyhow::ensure!(
+                prior.is_none_or(|previous| previous == observed),
+                "Incomplete scan: a file returned different reports under overlapping roots. Retry with stable inputs"
+            );
+            keep.push(prior.is_none());
+        }
+        if keep.contains(&false) {
+            affected.push((kind, keep));
+        }
+    }
+    drop(seen);
+
+    // Tokei indexes embedded languages in add_report and aggregates in total.
+    // Rebuild only the affected languages, preserving report order and flags.
+    for (kind, keep) in affected {
+        if let Some(language) = languages.get_mut(&kind) {
+            let reports = std::mem::take(&mut language.reports);
+            language.children.clear();
+            for (report, retain) in reports.into_iter().zip(keep) {
+                if retain {
+                    language.add_report(report);
+                }
+            }
+            language.total();
+        }
+    }
+    Ok(())
+}
+
 pub(crate) fn rebase_report_paths(languages: &mut Languages, roots: &[ValidatedRoot]) {
+    // Canonical inputs already have caller-facing report paths. Compare raw
+    // spelling: Path equality would also treat an input ending in `/.` as equal.
+    if roots
+        .iter()
+        .all(|root| root.input().as_os_str() == root.canonical().as_os_str())
+    {
+        return;
+    }
+
     for language in languages.values_mut() {
         for report in &mut language.reports {
             report.name = rebase_report_path(&report.name, roots);
@@ -52,6 +121,126 @@ fn rebase_report_path(path: &Path, roots: &[ValidatedRoot]) -> PathBuf {
 mod tests {
     use super::*;
     use std::fs;
+    use tokei::{LanguageType, Report};
+
+    #[test]
+    fn overlapping_roots_reject_inconsistent_reports() {
+        let src = Path::new("repo/src");
+        let paths = [Path::new("repo"), src];
+        let file = src.join("source");
+        for (kind, code) in [(LanguageType::Rust, 2), (LanguageType::Python, 1)] {
+            let mut languages = Languages::new();
+            for (kind, code) in [(LanguageType::Rust, 1), (kind, code)] {
+                let mut report = Report::new(file.clone());
+                report.stats.code = code;
+                languages.entry(kind).or_default().add_report(report);
+            }
+            let error = coalesce_overlapping_reports(&mut languages, &paths)
+                .expect_err("conflicting observations must not become a complete inventory");
+            assert!(error.to_string().contains("Incomplete scan"));
+        }
+    }
+
+    #[test]
+    fn canonical_rebase_retains_parent_and_embedded_path_storage() -> Result<()> {
+        let dir = tempfile::tempdir()?;
+        fs::write(
+            dir.path().join("index.html"),
+            "<html><script>const answer = 42;</script></html>\n",
+        )?;
+        let canonical = fs::canonicalize(dir.path())?;
+        let roots = validated_scan_roots(std::slice::from_ref(&canonical))?;
+        let mut languages = Languages::new();
+        languages.get_statistics(
+            std::slice::from_ref(&canonical),
+            &[],
+            &tokei::Config::default(),
+        );
+        let before: Vec<_> = languages
+            .values()
+            .flat_map(|language| {
+                language
+                    .reports
+                    .iter()
+                    .chain(language.children.values().flatten())
+            })
+            .map(|report| report.name.as_os_str().as_encoded_bytes().as_ptr())
+            .collect();
+        assert!(before.len() >= 2, "fixture must include an embedded report");
+
+        rebase_report_paths(&mut languages, &roots);
+
+        for (report, original_storage) in languages
+            .values()
+            .flat_map(|language| {
+                language
+                    .reports
+                    .iter()
+                    .chain(language.children.values().flatten())
+            })
+            .zip(before)
+        {
+            assert_eq!(
+                report.name.as_os_str(),
+                canonical.join("index.html").as_os_str()
+            );
+            assert_eq!(
+                report.name.as_os_str().as_encoded_bytes().as_ptr(),
+                original_storage,
+                "canonical reports should retain their existing path allocation"
+            );
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn rebase_preserves_dot_spelling() -> Result<()> {
+        let dir = tempfile::tempdir()?;
+        fs::write(dir.path().join("lib.rs"), "pub fn lib() {}\n")?;
+        let canonical = fs::canonicalize(dir.path())?;
+        // Windows canonical paths use a verbatim prefix, whose joins normalize
+        // dot segments. Keep the caller's ordinary path spelling there.
+        #[cfg(windows)]
+        let input = dir.path().join(".");
+        #[cfg(not(windows))]
+        let input = canonical.join(".");
+        #[cfg(not(windows))]
+        assert_eq!(input, canonical);
+        assert_ne!(input.as_os_str(), canonical.as_os_str());
+        let roots = validated_scan_roots(std::slice::from_ref(&input))?;
+        let mut languages = Languages::new();
+        languages.get_statistics(&[canonical], &[], &tokei::Config::default());
+
+        rebase_report_paths(&mut languages, &roots);
+
+        let report = languages
+            .get(&tokei::LanguageType::Rust)
+            .and_then(|language| language.reports.first())
+            .ok_or_else(|| anyhow::anyhow!("fixture must provide a Rust report"))?;
+        assert_eq!(report.name.as_os_str(), input.join("lib.rs").as_os_str());
+        Ok(())
+    }
+
+    #[test]
+    fn rebase_mixed_roots_preserves_last_equal_depth_alias() -> Result<()> {
+        let dir = tempfile::tempdir()?;
+        fs::create_dir(dir.path().join("nested"))?;
+        fs::write(dir.path().join("lib.rs"), "pub fn lib() {}\n")?;
+        let canonical = fs::canonicalize(dir.path())?;
+        let alias = dir.path().join("nested").join("..");
+        let roots = validated_scan_roots(&[canonical.clone(), alias.clone()])?;
+        let mut languages = Languages::new();
+        languages.get_statistics(&[canonical], &[], &tokei::Config::default());
+
+        rebase_report_paths(&mut languages, &roots);
+
+        let report = languages
+            .get(&tokei::LanguageType::Rust)
+            .and_then(|language| language.reports.first())
+            .ok_or_else(|| anyhow::anyhow!("fixture must provide a Rust report"))?;
+        assert_eq!(report.name.as_os_str(), alias.join("lib.rs").as_os_str());
+        Ok(())
+    }
 
     #[test]
     fn validated_scan_roots_resolve_parent_segments_before_walking() -> Result<()> {

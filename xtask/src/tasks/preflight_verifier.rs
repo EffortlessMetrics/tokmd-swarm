@@ -84,9 +84,24 @@ impl Manifest {
             m.tag == tag && m.source_sha == sha && m.tag.strip_prefix('v') == Some(version),
             "manifest does not identify the verified release source/tag"
         );
+        let parsed = semver::Version::parse(version).context("invalid release version")?;
+        let expected_kind = if parsed.pre.is_empty() {
+            "stable"
+        } else {
+            let number = parsed
+                .pre
+                .as_str()
+                .strip_prefix("rc.")
+                .context("invalid release candidate")?;
+            ensure!(
+                !number.is_empty() && number.bytes().all(|b| b.is_ascii_digit()),
+                "invalid RC number"
+            );
+            "rc"
+        };
         ensure!(
-            matches!(m.release_kind.as_str(), "stable" | "rc"),
-            "unsupported release kind"
+            parsed.build.is_empty() && m.release_kind == expected_kind,
+            "release tag and preflight kind disagree"
         );
         ensure!(
             [m.run_id, m.run_attempt, m.job_id, m.artifact_id]
@@ -158,7 +173,7 @@ fn check_run(run: &Value, m: &Manifest) -> Result<()> {
     Ok(())
 }
 
-fn check_job<'a>(list: &'a Value, m: &Manifest) -> Result<(&'a Value, u64)> {
+fn check_job<'a>(list: &'a Value, m: &Manifest, run_head: &str) -> Result<(&'a Value, u64)> {
     let jobs = field(list, "/jobs")
         .as_array()
         .context("missing attempt jobs")?;
@@ -170,6 +185,8 @@ fn check_job<'a>(list: &'a Value, m: &Manifest) -> Result<(&'a Value, u64)> {
     ensure!(
         field(job, "/id").as_u64() == Some(m.job_id)
             && field(job, "/run_id").as_u64() == Some(m.run_id)
+            && field(job, "/run_attempt").as_u64() == Some(m.run_attempt)
+            && field(job, "/head_sha") == run_head
             && field(job, "/name") == JOB
             && field(job, "/status") == "completed",
         "foreign or nonterminal preflight job"
@@ -250,11 +267,25 @@ fn check_upload_log(bytes: Vec<u8>, step: u64, m: &Manifest) -> Result<()> {
     let mut has_digest = false;
     for line in log.lines() {
         if let Some((timestamp, message)) = line.split_once(' ')
-            && chrono::DateTime::parse_from_rfc3339(timestamp.trim_start_matches('\u{feff}'))
-                .is_ok()
+            && time::OffsetDateTime::parse(
+                timestamp.trim_start_matches('\u{feff}'),
+                &time::format_description::well_known::Rfc3339,
+            )
+            .is_ok()
         {
-            has_id |= message == artifact;
-            has_digest |= message == digest;
+            if message.starts_with("Artifact ")
+                && message.contains("successfully finalized. Artifact ID ")
+            {
+                ensure!(
+                    !has_id && message == artifact,
+                    "ambiguous upload artifact ID"
+                );
+                has_id = true;
+            }
+            if message.starts_with("SHA256 digest of uploaded artifact is ") {
+                ensure!(!has_digest && message == digest, "ambiguous upload digest");
+                has_digest = true;
+            }
         }
     }
     ensure!(
@@ -265,7 +296,11 @@ fn check_upload_log(bytes: Vec<u8>, step: u64, m: &Manifest) -> Result<()> {
 }
 
 fn check_digest(blob: &[u8], expected: &str) -> Result<()> {
-    let actual = format!("sha256:{:x}", Sha256::digest(blob));
+    use std::fmt::Write as _;
+    let mut actual = String::from("sha256:");
+    for byte in Sha256::digest(blob) {
+        write!(actual, "{byte:02x}")?;
+    }
     ensure!(expected == actual, "downloaded artifact digest mismatch");
     Ok(())
 }
@@ -309,7 +344,7 @@ fn observe(m: &Manifest, version: &str) -> Result<StateFact> {
         return Ok(pending);
     }
     let jobs = client.json(&format!("{attempt}/jobs?per_page=100"))?;
-    let (job, step) = check_job(&jobs, m)?;
+    let (job, step) = check_job(&jobs, m, run_head)?;
     let endpoint = format!("{repo}/actions/artifacts/{}", m.artifact_id);
     let artifact = client.json(&endpoint)?;
     let repo_id = field(&run, "/repository/id")
@@ -347,6 +382,19 @@ fn observe(m: &Manifest, version: &str) -> Result<StateFact> {
             && matches!(enforcement.as_slice(),[s] if field(s, "/status")=="completed" && field(s, "/conclusion")=="success"))
     {
         bail!("receipt pass disagrees with the producer's terminal decision");
+    }
+    // A rerun or tag move while downloading evidence invalidates a pass.
+    if fact.state == ReleaseState::Passed {
+        let latest = client.json(&format!("{repo}/actions/runs/{}", m.run_id))?;
+        check_run(&latest, m)?;
+        ensure!(
+            field(&latest, "/repository/id").as_u64() == Some(repo_id)
+                && field(&latest, "/head_sha") == run_head
+                && field(&latest, "/status") == "completed"
+                && field(&latest, "/conclusion") == "success",
+            "preflight producer changed during verification"
+        );
+        client.check_tag(&m.repository, &m.tag, &m.source_sha)?;
     }
     fact.evidence = Some(format!(
         "https://github.com/{}/actions/runs/{}/attempts/{} job={} artifact={} {}",

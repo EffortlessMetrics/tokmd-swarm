@@ -48,7 +48,7 @@ fn manifest() -> Result<Manifest> {
 }
 
 #[test]
-fn manifest_accepts_the_producers_explicit_release_kind() -> Result<()> {
+fn manifest_binds_the_producers_explicit_release_kind_to_the_tag() -> Result<()> {
     let temp = tempfile::tempdir()?;
     let path = temp.path().join("expectations.json");
     let mut coordinates = json!({
@@ -57,7 +57,16 @@ fn manifest_accepts_the_producers_explicit_release_kind() -> Result<()> {
         "artifact_id": 3003, "artifact_digest": DIGEST,
     });
     fs::write(&path, serde_json::to_vec(&coordinates)?)?;
-    ensure!(Manifest::read(&path, "v1.15.0", SHA, VERSION)?.release_kind == "rc");
+    ensure!(Manifest::read(&path, "v1.15.0", SHA, VERSION).is_err());
+    *coordinates.get_mut("tag").context("fixture tag")? = json!("v1.15.0-rc.1");
+    fs::write(&path, serde_json::to_vec(&coordinates)?)?;
+    ensure!(Manifest::read(&path, "v1.15.0-rc.1", SHA, "1.15.0-rc.1")?.release_kind == "rc");
+    *coordinates
+        .get_mut("release_kind")
+        .context("fixture kind")? = json!("stable");
+    fs::write(&path, serde_json::to_vec(&coordinates)?)?;
+    ensure!(Manifest::read(&path, "v1.15.0-rc.1", SHA, "1.15.0-rc.1").is_err());
+    *coordinates.get_mut("tag").context("fixture tag")? = json!("v1.15.0");
     *coordinates
         .get_mut("release_kind")
         .context("fixture kind")? = json!("unknown");
@@ -116,6 +125,29 @@ fn exact_attempt_and_artifact_repository_are_checked_independently() -> Result<(
 }
 
 #[test]
+fn attempt_job_must_match_its_workflow_revision_and_attempt() -> Result<()> {
+    let manifest = manifest()?;
+    let job_list = json!({"total_count":1, "jobs":[{
+        "id":2002, "run_id":1001, "run_attempt":2, "head_sha":WORKFLOW_HEAD,
+        "name":super::JOB, "status":"completed", "steps":[{
+            "name":super::UPLOAD,"status":"completed","conclusion":"success","number":8
+        }]
+    }]});
+    ensure!(super::check_job(&job_list, &manifest, WORKFLOW_HEAD)?.1 == 8);
+    for (path, value) in [
+        ("/jobs/0/run_attempt", json!(1)),
+        ("/jobs/0/run_attempt", Value::Null),
+        ("/jobs/0/head_sha", json!(SHA)),
+        ("/jobs/0/head_sha", Value::Null),
+    ] {
+        let mut wrong = job_list.clone();
+        *wrong.pointer_mut(path).context("fixture job field")? = value;
+        ensure!(super::check_job(&wrong, &manifest, WORKFLOW_HEAD).is_err());
+    }
+    Ok(())
+}
+
+#[test]
 fn changed_download_bytes_reject_original_digest() -> Result<()> {
     check_digest(b"abc", DIGEST)?;
     ensure!(
@@ -141,6 +173,12 @@ impl Contents {
                 commands.push(json!({"id":id,"log":log,"status":"passed","duration_ms":1}));
             }
         }
+        let mut observations = Vec::new();
+        for command in &commands {
+            serde_json::to_writer(&mut observations, command)?;
+            observations.push(b'\n');
+        }
+        members.insert("commands.jsonl".into(), observations);
         let bytes = serde_json::to_vec(&json!({
             "schema": "tokmd.release_preflight_input.v2", "schema_version": 2,
             "source_sha": sha, "affected_base_sha": BASE, "resolved_source_sha": sha,
@@ -170,6 +208,43 @@ impl Contents {
         }
         Ok(archive.finish()?.into_inner())
     }
+}
+
+#[test]
+fn archive_rejects_duplicate_central_entries() -> Result<()> {
+    let mut files = BTreeMap::new();
+    files.insert("one.txt".to_owned(), b"1".to_vec());
+    files.insert("two.txt".to_owned(), b"2".to_vec());
+    let mut bytes = Contents(files).bytes()?;
+    // Both the local header and directory now alias the first entry. Construct
+    // this after writing because ZipWriter disallows duplicates.
+    let mut occurrences = 0;
+    for index in 0..bytes.len() {
+        if let Some(name) = bytes.get_mut(index..index + 7)
+            && name == b"two.txt"
+        {
+            name.copy_from_slice(b"one.txt");
+            occurrences += 1;
+        }
+    }
+    ensure!(occurrences == 2);
+    ensure!(preflight_archive::open_archive(bytes).is_err());
+    Ok(())
+}
+
+#[test]
+fn command_stream_must_equal_the_archived_input() -> Result<()> {
+    let manifest = manifest()?;
+    let mut contents = Contents::produced(SHA, None)?;
+    let stream = contents.0.get("commands.jsonl").context("command stream")?;
+    let changed = std::str::from_utf8(stream)?.replacen("passed", "failed", 1);
+    contents
+        .0
+        .insert("commands.jsonl".into(), changed.into_bytes());
+    ensure!(preflight_archive::verify_archive(contents.bytes()?, &manifest, VERSION).is_err());
+    contents.0.remove("commands.jsonl");
+    ensure!(preflight_archive::verify_archive(contents.bytes()?, &manifest, VERSION).is_err());
+    Ok(())
 }
 
 #[test]
@@ -239,6 +314,22 @@ fn artifact_identity_must_appear_in_the_attempts_upload_step() -> Result<()> {
     );
     ensure!(super::check_upload_log(contents.bytes()?, 12, &manifest).is_err());
     let wrong_id = record.replace("Artifact ID 3003", "Artifact ID 9001");
+    for extra in [
+        format!(
+            "{stamp} Artifact release-preflight-{SHA} successfully finalized. Artifact ID 9001\n"
+        ),
+        format!(
+            "{stamp} SHA256 digest of uploaded artifact is {}\n",
+            "0".repeat(64)
+        ),
+        record.clone(),
+    ] {
+        let mixed = Contents(BTreeMap::from([(
+            path.clone(),
+            format!("{record}{extra}").into_bytes(),
+        )]));
+        ensure!(super::check_upload_log(mixed.bytes()?, 12, &manifest).is_err());
+    }
     let contents = Contents(BTreeMap::from([(path, wrong_id.into_bytes())]));
     ensure!(super::check_upload_log(contents.bytes()?, 12, &manifest).is_err());
     Ok(())

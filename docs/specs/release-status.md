@@ -4,7 +4,7 @@
 - Schema family: `tokmd.release_status.v1`
 - Formal schema: [release-status.schema.json](../release-status.schema.json)
 - Related ADRs: `docs/adr/0005-release-train-and-rc-semantics.md`
-- Related proof scopes: `release_metadata`, `workspace_dependency_graph`
+- Related proof scopes: `release_metadata`, `workspace_dependency_graph`, `proof_control_plane`
 
 `cargo --locked xtask release-status` is a read-only inspection surface for release
 state. It does not publish crates, create or edit GitHub Releases, move tags,
@@ -14,7 +14,8 @@ change GHCR aliases, or move the Action `v1` ref.
 
 Supply a Git tag and, optionally, a JSON output path. Plain local inspection and
 offline `--fixture` validation perform no network queries. Fixture mode checks
-structure and cross-field consistency. The mutually exclusive
+the formal schema, duplicate keys, blank evidence and field consistency.
+A fixture cannot authenticate a remote claim. The mutually exclusive
 `--preflight-manifest PATH` option looks up hosted preflight evidence after
 local source and tag verification passes.
 
@@ -27,7 +28,8 @@ the serialized structure and state-dependent fields; the command additionally
 checks tag/version relationships, commit identity and the exact completion
 calculation. Schema validity alone does not authenticate imported evidence.
 
-This first slice derives completion only for stable semver tags. RC and other
+Stable completion requires the release workflow’s exact `vMAJOR.MINOR.PATCH`
+form. An absent prefix or build metadata leaves the release incomplete. RC and other
 prerelease tags can be inspected, but always remain incomplete: stable alias
 promotion is not an RC requirement. Policy-aware RC completion and explicit
 non-promotion evidence are tracked in
@@ -74,9 +76,13 @@ produces an incomplete receipt. A confirmed absent tag or unborn HEAD remains
 `missing`; a version mismatch and a tag/HEAD commit mismatch are reported
 separately. Invalid tag names and invalid fixture input remain command errors.
 
-A matching tag/HEAD also requires clean tracked source. Staged or unstaged
-tracked modifications fail the source fact; a failed status query is
-`unavailable`. The status query disables optional Git index writes. Untracked
+A matching tag and HEAD also require clean tracked source and a regular,
+tracked `Cargo.toml` at the repository root. The workspace version must
+match the manifest in the resolved tag commit. Staged and unstaged edits
+both fail the source check. The check also fails if **any** index entry
+uses `skip-worktree` or `assume-unchanged`, since Git can hide changes to
+those files. The status query disables optional Git index writes. If Git
+cannot report the status, the source state is `unavailable`. Untracked
 files are outside this source-identity check, including requested receipt
 outputs; this is not a hermetic build or consumer-execution claim.
 
@@ -116,11 +122,15 @@ of that workflow. Reusable workflow calls and unsupported execution layouts
 yield `unavailable`.
 
 The verifier checks the attempt, its sole expected job, and the upload step
-against service metadata. In that attempt’s log archive, the numbered upload
-step must report the artifact ID and digest. A filename or a timestamp alone
+against service metadata. The job must name the same run attempt and
+workflow commit. The verifier checks the current run and hosted tag again
+after the download before accepting a pass. In the attempt log, the numbered upload
+step must report exactly one artifact ID and digest. The verifier checks each
+row of `commands.jsonl` against the input used to build the receipt. A filename or a timestamp alone
 cannot associate an artifact with a rerun. The artifact download must match
 that digest, and its terminal preflight receipt and command observations must
-match the source, base, version, and explicit dispatch release kind. The
+match the source, base, version and explicit dispatch release kind.
+The verifier accepts only the canonical stable or RC tag for that kind. The
 verifier hashes the downloaded bytes in process. Denied access, expired
 evidence, or unverifiable associations produce an unavailable preflight fact.
 GitHub requests have time and byte limits.

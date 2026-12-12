@@ -3,12 +3,13 @@
 use std::ffi::OsStr;
 use std::fs;
 use std::io::{Read, Write};
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::process::Command;
 
 use anyhow::{Context, Result, bail};
 use serde::{Deserialize, Serialize};
 
+use super::workspace::find_workspace_root;
 use crate::cli::ReleaseStatusArgs;
 
 #[path = "preflight_verifier.rs"]
@@ -200,7 +201,20 @@ fn inspect_local_with_git(
             false
         }
     };
-    let source_matches = !tracked_changes
+    let index_issue = match local_index_issue(
+        workspace_root,
+        git,
+        tag_sha.as_deref(),
+        workspace_version.as_deref(),
+    ) {
+        Ok(issue) => issue,
+        Err(error) => {
+            unavailable.push(format!("tracked source index unavailable: {error:#}"));
+            None
+        }
+    };
+    let source_matches = index_issue.is_none()
+        && !tracked_changes
         && matches!(
             (&workspace_version, &tag_sha, &head_sha),
             (Some(version), Some(tag_sha), Some(head_sha))
@@ -234,6 +248,9 @@ fn inspect_local_with_git(
                 mismatches.push(format!(
                     "current HEAD {head_sha} does not match tag {tag} commit {tag_sha}"
                 ));
+            }
+            if let Some(issue) = index_issue {
+                mismatches.push(issue.to_string());
             }
             if tracked_changes {
                 mismatches.push("tracked changes differ from the tagged source".to_string());
@@ -297,6 +314,19 @@ fn load_fixture(path: &Path, expected_tag: &str) -> Result<ReleaseStatusReceipt>
     }
     let receipt: ReleaseStatusReceipt = serde_json::from_slice(&content)
         .with_context(|| format!("parse release status fixture {}", path.display()))?;
+    // Read the typed value first to reject duplicate keys. Check the original
+    // document as well: Serde maps absent nullable fields to None.
+    let schema: serde_json::Value =
+        serde_json::from_str(include_str!("../../../docs/release-status.schema.json"))?;
+    let validator = jsonschema::validator_for(&schema).context("compile release-status schema")?;
+    let document: serde_json::Value = serde_json::from_slice(&content)?;
+    if let Err(error) = validator.validate(&document) {
+        bail!(
+            "release status fixture {} violates the schema at {}",
+            path.display(),
+            error.instance_path()
+        );
+    }
     validate_fixture(&receipt, expected_tag, path)?;
     Ok(receipt)
 }
@@ -332,7 +362,11 @@ fn validate_fixture(receipt: &ReleaseStatusReceipt, expected_tag: &str, path: &P
     }
     if receipt.source.state == ReleaseState::Passed
         && (receipt.source.workspace_version.as_deref() != Some(expected_version)
-            || receipt.source.sha.as_deref().is_none_or(str::is_empty))
+            || receipt
+                .source
+                .sha
+                .as_deref()
+                .is_none_or(|value| value.trim().is_empty()))
     {
         bail!(
             "passed source evidence must contain the tag-derived workspace version and a non-empty SHA"
@@ -358,12 +392,20 @@ fn validate_fixture(receipt: &ReleaseStatusReceipt, expected_tag: &str, path: &P
         validate_passed_state_fact(name, fact)?;
     }
     if receipt.source.state == ReleaseState::Passed
-        && receipt.source.evidence.as_deref().is_none_or(str::is_empty)
+        && receipt
+            .source
+            .evidence
+            .as_deref()
+            .is_none_or(|value| value.trim().is_empty())
     {
         bail!("passed source evidence must include a non-empty evidence field");
     }
     if receipt.source.state == ReleaseState::Passed
-        && receipt.source.detail.as_deref().is_none_or(str::is_empty)
+        && receipt
+            .source
+            .detail
+            .as_deref()
+            .is_none_or(|value| value.trim().is_empty())
     {
         bail!("passed source evidence must include a non-empty detail field");
     }
@@ -372,7 +414,7 @@ fn validate_fixture(receipt: &ReleaseStatusReceipt, expected_tag: &str, path: &P
             .publication
             .merge_sha
             .as_deref()
-            .is_none_or(str::is_empty)
+            .is_none_or(|value| value.trim().is_empty())
     {
         bail!("passed publication evidence must contain a non-empty merge SHA");
     }
@@ -392,7 +434,7 @@ fn validate_fixture(receipt: &ReleaseStatusReceipt, expected_tag: &str, path: &P
             .publication
             .evidence
             .as_deref()
-            .is_none_or(str::is_empty)
+            .is_none_or(|value| value.trim().is_empty())
     {
         bail!("passed publication evidence must include a non-empty evidence field");
     }
@@ -401,7 +443,7 @@ fn validate_fixture(receipt: &ReleaseStatusReceipt, expected_tag: &str, path: &P
             .publication
             .detail
             .as_deref()
-            .is_none_or(str::is_empty)
+            .is_none_or(|value| value.trim().is_empty())
     {
         bail!("passed publication evidence must include a non-empty detail field");
     }
@@ -424,8 +466,11 @@ fn validate_fixture(receipt: &ReleaseStatusReceipt, expected_tag: &str, path: &P
 fn is_complete(receipt: &ReleaseStatusReceipt) -> bool {
     // This slice models stable completion. RC non-promotion evidence is #634.
     receipt.preflight.is_none()
-        && semver::Version::parse(receipt.tag.strip_prefix('v').unwrap_or(&receipt.tag))
-            .is_ok_and(|version| version.pre.is_empty())
+        && receipt
+            .tag
+            .strip_prefix('v')
+            .and_then(|value| semver::Version::parse(value).ok())
+            .is_some_and(|version| version.pre.is_empty() && version.build.is_empty())
         && receipt.source.state == ReleaseState::Passed
         && receipt.publication.state == ReleaseState::Passed
         && publication_graph_is_aligned(&receipt.publication)
@@ -464,32 +509,17 @@ fn source_and_publication_match(receipt: &ReleaseStatusReceipt) -> bool {
 fn workspace_version(workspace_root: &Path) -> Result<Option<String>> {
     let content = fs::read_to_string(workspace_root.join("Cargo.toml"))
         .context("read workspace Cargo.toml")?;
-    let manifest: toml::Value = toml::from_str(&content).context("parse workspace Cargo.toml")?;
+    manifest_version(&content)
+}
+
+fn manifest_version(content: &str) -> Result<Option<String>> {
+    let manifest: toml::Value = toml::from_str(content).context("parse workspace Cargo.toml")?;
     Ok(manifest
         .get("workspace")
         .and_then(|workspace| workspace.get("package"))
         .and_then(|package| package.get("version"))
         .and_then(toml::Value::as_str)
         .map(str::to_string))
-}
-
-fn find_workspace_root(start: &Path) -> Result<PathBuf> {
-    let mut directory = start.to_path_buf();
-    loop {
-        let cargo_toml = directory.join("Cargo.toml");
-        if cargo_toml.is_file() {
-            let content = fs::read_to_string(&cargo_toml)
-                .with_context(|| format!("read workspace candidate {}", cargo_toml.display()))?;
-            let manifest: toml::Value = toml::from_str(&content)
-                .with_context(|| format!("parse workspace candidate {}", cargo_toml.display()))?;
-            if manifest.get("workspace").is_some_and(toml::Value::is_table) {
-                return Ok(directory);
-            }
-        }
-        if !directory.pop() {
-            bail!("could not find workspace root");
-        }
-    }
 }
 
 fn local_git_command(workspace_root: &Path, git: &OsStr) -> Command {
@@ -522,7 +552,78 @@ fn local_git_command(workspace_root: &Path, git: &OsStr) -> Command {
     ] {
         command.env_remove(name);
     }
+    command.env("GIT_NO_REPLACE_OBJECTS", "1");
     command
+}
+
+// A clean parent checkout does not establish the source of an untracked
+// workspace nested inside it. Bind the inspected manifest to the release root.
+fn local_index_issue(
+    workspace_root: &Path,
+    git: &OsStr,
+    tag_sha: Option<&str>,
+    version: Option<&str>,
+) -> Result<Option<&'static str>> {
+    let (Some(sha), Some(version)) = (tag_sha, version) else {
+        return Ok(None);
+    };
+    validate_sha("local tag", Some(sha))?;
+    let output = local_git_command(workspace_root, git)
+        .args(["ls-files", "--full-name", "--stage", "-v", "-z"])
+        .output()
+        .context("inspect tracked source index")?;
+    if !output.status.success() {
+        bail!(
+            "inspect tracked source index failed: {}",
+            String::from_utf8_lossy(&output.stderr).trim()
+        );
+    }
+    // Status can miss edits to any entry marked assume-unchanged or
+    // skip-worktree. Keep paths as bytes and split only at the first tab.
+    let mut root_manifest = false;
+    let Some(rows) = output.stdout.strip_suffix(&[0]) else {
+        return Ok(Some(
+            "the workspace Cargo.toml is not tracked at the repository root",
+        ));
+    };
+    for row in rows.split(|byte| *byte == 0) {
+        let mut parts = row.splitn(2, |byte| *byte == b'\t');
+        let header = parts.next().context("missing Git index metadata")?;
+        let path = parts.next().context("missing path in Git index record")?;
+        if !header.starts_with(b"H ") || !header.ends_with(b" 0") {
+            return Ok(Some(
+                "a source file is not tracked normally (check skip-worktree, assume-unchanged, and merge conflicts)",
+            ));
+        }
+        if path == b"Cargo.toml" {
+            if root_manifest
+                || !(header.starts_with(b"H 100644 ") || header.starts_with(b"H 100755 "))
+            {
+                return Ok(Some(
+                    "the workspace Cargo.toml must be a single tracked regular file",
+                ));
+            }
+            root_manifest = true;
+        }
+    }
+    if !root_manifest {
+        return Ok(Some(
+            "the workspace Cargo.toml is not tracked at the repository root",
+        ));
+    }
+    let tagged = local_git_command(workspace_root, git)
+        .args(["cat-file", "blob", &format!("{sha}:Cargo.toml")])
+        .output()
+        .context("read tagged workspace manifest")?;
+    if !tagged.status.success() {
+        bail!(
+            "read tagged workspace manifest failed: {}",
+            String::from_utf8_lossy(&tagged.stderr).trim()
+        );
+    }
+    let tagged_version = manifest_version(std::str::from_utf8(&tagged.stdout)?)?;
+    Ok((tagged_version.as_deref() != Some(version))
+        .then_some("the workspace Cargo.toml version differs from the tag"))
 }
 
 fn local_head_sha(workspace_root: &Path, git: &OsStr) -> Result<Option<String>> {
@@ -596,8 +697,14 @@ fn validate_sha(name: &str, value: Option<&str>) -> Result<()> {
 
 fn validate_passed_state_fact(name: &str, fact: &StateFact) -> Result<()> {
     if fact.state == ReleaseState::Passed
-        && (fact.evidence.as_deref().is_none_or(str::is_empty)
-            || fact.detail.as_deref().is_none_or(str::is_empty))
+        && (fact
+            .evidence
+            .as_deref()
+            .is_none_or(|value| value.trim().is_empty())
+            || fact
+                .detail
+                .as_deref()
+                .is_none_or(|value| value.trim().is_empty()))
     {
         bail!("passed {name} evidence must include non-empty detail and evidence fields");
     }
@@ -898,7 +1005,10 @@ mod tests {
 
     #[test]
     fn completion_is_limited_to_stable_release_tags() -> Result<()> {
-        for version in ["1.15.1-rc.1", "1.15.1-beta.2", "nightly"] {
+        let mut unprefixed = complete_fixture();
+        unprefixed.tag = "1.15.1".to_owned();
+        ensure!(!is_complete(&unprefixed));
+        for version in ["1.15.1-rc.1", "1.15.1-beta.2", "1.15.1+build", "nightly"] {
             let mut fixture = complete_fixture();
             fixture.tag = format!("v{version}");
             fixture.source.expected_version = version.to_string();
@@ -1121,14 +1231,38 @@ mod tests {
     }
 
     #[test]
+    fn fixture_requires_nullable_fields_and_rejects_blank_evidence() -> Result<()> {
+        let temp = tempfile::NamedTempFile::new()?;
+        let mut incomplete = complete_fixture();
+        incomplete.complete = false;
+        incomplete.registry = not_run("registry not inspected");
+        let mut document = serde_json::to_value(&incomplete)?;
+        document
+            .get_mut("registry")
+            .and_then(serde_json::Value::as_object_mut)
+            .context("registry object")?
+            .remove("evidence");
+        fs::write(temp.path(), serde_json::to_vec(&document)?)?;
+        ensure!(load_fixture(temp.path(), "v1.15.1").is_err());
+        let mut blank = complete_fixture();
+        blank.assets.evidence = Some("  ".to_string());
+        ensure!(validate_fixture(&blank, &blank.tag, temp.path()).is_err());
+        Ok(())
+    }
+
+    #[test]
     fn load_fixture_rejects_input_exceeding_the_read_bound() -> Result<()> {
         let temp = tempfile::NamedTempFile::new()?;
-        let oversized = vec![b' '; (MAX_FIXTURE_BYTES + 1) as usize];
-        fs::write(temp.path(), oversized)?;
-
-        if load_fixture(temp.path(), "v1.15.1").is_ok() {
-            bail!("oversized fixture should be rejected before parsing");
-        }
+        let mut input = serde_json::to_vec(&complete_fixture())?;
+        input.resize(MAX_FIXTURE_BYTES as usize, b' ');
+        fs::write(temp.path(), &input)?;
+        ensure!(load_fixture(temp.path(), "v1.15.1")?.complete);
+        input.push(b' ');
+        fs::write(temp.path(), input)?;
+        let error = load_fixture(temp.path(), "v1.15.1")
+            .err()
+            .context("above byte cap")?;
+        ensure!(error.to_string().contains("exceeds maximum supported size"));
         Ok(())
     }
 
@@ -1237,9 +1371,16 @@ mod tests {
     }
 
     fn run_git(root: &Path, args: &[&str]) -> Result<String> {
-        let output = Command::new("git")
+        let output = local_git_command(root, OsStr::new("git"))
+            .args([
+                "-c",
+                "commit.gpgsign=false",
+                "-c",
+                "tag.gpgsign=false",
+                "-c",
+                "core.hooksPath=disabled-fixture-hooks",
+            ])
             .args(args)
-            .current_dir(root)
             .output()
             .with_context(|| format!("run git {:?}", args))?;
         if !output.status.success() {
@@ -1278,6 +1419,35 @@ mod tests {
                 tagged_receipt.source.state
             );
         }
+
+        run_git(
+            temp.path(),
+            &["update-index", "--assume-unchanged", "Cargo.toml"],
+        )?;
+        fs::write(
+            temp.path().join("Cargo.toml"),
+            "[workspace.package]\nversion = \"1.15.2\"\n",
+        )?;
+        run_git(temp.path(), &["tag", "v1.15.2"])?;
+        let hidden = inspect_local_from(&crate_dir, "v1.15.2")?;
+        ensure!(hidden.source.state == ReleaseState::Failed);
+        run_git(
+            temp.path(),
+            &["update-index", "--no-assume-unchanged", "Cargo.toml"],
+        )?;
+        run_git(temp.path(), &["checkout", "HEAD", "--", "Cargo.toml"])?;
+        let nested = crate_dir.join("Cargo.toml");
+        fs::write(&nested, "[workspace.package]\nversion = \"1.15.1\"\n")?;
+        let shadow = inspect_local_from(&crate_dir, "v1.15.1")?;
+        ensure!(shadow.source.state == ReleaseState::Failed);
+        ensure!(
+            shadow
+                .source
+                .detail
+                .as_deref()
+                .is_some_and(|s| s.contains("not tracked"))
+        );
+        fs::remove_file(nested)?;
 
         fs::write(marker, "post-tag\n")?;
         run_git(temp.path(), &["add", "."])?;
