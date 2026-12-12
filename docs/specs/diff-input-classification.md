@@ -38,8 +38,11 @@ The CLI resolves existing paths as follows.
 - An explicitly selected language receipt supplies its own rows, even if the
   file is named `receipt.json` and a sibling `lang.json` exists.
 - A run manifest selects one language receipt via `lang_file`. The path must
-  be relative and stay within the manifest's directory. A legacy artifacts-only
+  be relative, stay within the manifest's directory and end in a filename.
+  Trailing separators, `/.` and `/..` are invalid. A legacy artifacts-only
   manifest must list `lang.json` exactly once.
+- A receipt that mixes language keys (`mode`, `rows`) and run keys (`lang_file`,
+  `artifacts`) is ambiguous even when the conflicting value is `null`.
 - A directory selects its `receipt.json` when present. Only an absent manifest
   permits loading `lang.json` directly. A dangling link counts as present.
 - Inputs must resolve to regular files. Language and run receipts must match

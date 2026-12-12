@@ -461,6 +461,9 @@ fn semantic_errors_in_noisy_paths_only_suggest_local_receipt_repair() -> Result<
     for malformed in [
         json!({"artifacts":["module.json"]}),
         json!({"mode":"module"}),
+        json!({"mode":null,"lang_file":"lang.json"}),
+        json!({"mode":"lang","artifacts":null}),
+        manifest("lang.json/."),
         incompatible,
         manifest("../new.json"),
         manifest("receipt.json"),

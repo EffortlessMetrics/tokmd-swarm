@@ -110,7 +110,10 @@ fn read_diff_input(path: &Path) -> Result<DiffInput> {
                 run.lang_file.rsplit(std::path::is_separator).next(),
                 Some("" | "." | "..")
             ) {
-                bail!("lang_file must name a file in {}", path.display());
+                bail!(InvalidDiffReceipt(format!(
+                    "lang_file must name a file in {}",
+                    path.display()
+                )));
             }
             Ok(DiffInput::Run(run.lang_file))
         }
