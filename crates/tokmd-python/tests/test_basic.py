@@ -4,6 +4,18 @@ import json
 import pytest
 
 
+@pytest.fixture(autouse=True)
+def source_tree(tmp_path, monkeypatch):
+    """Keep relative scan paths independent of the test runner's directory."""
+    src = tmp_path / "src"
+    src.mkdir()
+    (src / "lib.rs").write_text("pub fn sample() {}\n", encoding="utf-8")
+    (tmp_path / "tokei.toml").write_text(
+        'types = ["Rust"]\nno_ignore_parent = true\n', encoding="utf-8"
+    )
+    monkeypatch.chdir(tmp_path)
+
+
 def test_import():
     """Test that the module can be imported."""
     import tokmd
@@ -40,37 +52,33 @@ def test_module_attributes():
 
 
 def test_run_json_version():
-    """Test run_json with version mode."""
+    """The low-level API preserves the core success envelope."""
     import tokmd
 
-    result = tokmd.run_json("version", "{}")
-    data = json.loads(result)
-
-    assert "version" in data
-    assert "schema_version" in data
+    result = json.loads(tokmd.run_json("version", "{}"))
+    assert result["ok"] is True
+    assert "error" not in result
+    assert result["data"]["version"] == tokmd.version()
+    assert result["data"]["schema_version"] == tokmd.schema_version()
 
 
 def test_run_json_invalid_mode():
-    """Test run_json returns error for invalid mode."""
+    """An unknown mode returns the core error envelope."""
     import tokmd
 
-    result = tokmd.run_json("invalid_mode", "{}")
-    data = json.loads(result)
-
-    assert data.get("error") is True
-    assert "code" in data
-    assert "message" in data
+    result = json.loads(tokmd.run_json("invalid_mode", "{}"))
+    assert result["ok"] is False
+    assert "data" not in result
+    assert result["error"]["code"] == "unknown_mode"
+    assert "invalid_mode" in result["error"]["message"]
 
 
 def test_run_json_invalid_json():
-    """Test run_json returns error for invalid JSON."""
+    """Python validates the JSON argument before dispatching to core."""
     import tokmd
 
-    result = tokmd.run_json("lang", "not valid json")
-    data = json.loads(result)
-
-    assert data.get("error") is True
-    assert data.get("code") == "invalid_json"
+    with pytest.raises(ValueError, match="Invalid JSON in args_json"):
+        tokmd.run_json("lang", "not valid json")
 
 
 def test_lang_basic():
@@ -83,6 +91,7 @@ def test_lang_basic():
     assert "schema_version" in result
     assert "rows" in result
     assert isinstance(result["rows"], list)
+    assert [row["lang"] for row in result["rows"]] == ["Rust"]
 
 
 def test_lang_with_top():

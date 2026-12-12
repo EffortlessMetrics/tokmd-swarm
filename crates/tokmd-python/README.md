@@ -8,7 +8,7 @@ Use tokmd from Python without rebuilding the Rust workflow layer yourself.
 
 ## What it gives you
 
-- High-level helpers: `lang`, `module`, `export`, `analyze`, `cockpit`, and `diff`
+- High-level helpers: `lang`, `module`, `export`, `analyze`, and `diff`
 - Low-level access: `run`, `run_json`, `version`, and `schema_version`
 - Python dict results extracted from the shared JSON envelope
 
@@ -21,7 +21,10 @@ receipt = tokmd.lang(paths=["src"], top=5)
 analysis = tokmd.analyze(paths=["."], preset="estimate")
 ```
 
-`run_json` is the low-level boundary. The higher-level helpers return Python dicts.
+For valid JSON input, `run_json` returns a JSON string. Parse it with
+`json.loads` and check `ok` before reading `data` or `error`. Malformed JSON
+raises `ValueError` before dispatch. Higher-level helpers return Python dicts
+and raise `TokmdError` on operation failures.
 
 Long scans release the GIL while Rust is doing the work.
 
