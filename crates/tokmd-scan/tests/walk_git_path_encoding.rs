@@ -43,7 +43,7 @@ fn tracked(root: &Path, names: &[PathBuf]) -> Result<()> {
 #[test]
 fn git_discovery_preserves_supported_names_and_stable_limits() -> Result<()> {
     let root = tempfile::tempdir()?;
-    let mut expected: Vec<PathBuf> = ["plain.txt", "caf\u{e9}.txt", "comma,name.txt"]
+    let mut expected: Vec<PathBuf> = ["plain.txt", "sm\u{f8}r.txt", "comma,name.txt"]
         .into_iter()
         .map(PathBuf::from)
         .collect();
@@ -73,7 +73,8 @@ fn git_discovery_preserves_supported_names_and_stable_limits() -> Result<()> {
     Ok(())
 }
 
-#[cfg(unix)]
+// Apple filesystems can reject the raw name before Git sees it.
+#[cfg(all(unix, not(target_vendor = "apple")))]
 #[test]
 fn git_discovery_rejects_non_utf8_without_aliasing_and_recovers_after_rename() -> Result<()> {
     use std::ffi::OsString;

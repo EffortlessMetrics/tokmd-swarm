@@ -1,5 +1,11 @@
 //! Non-UTF-8 tracked assets must not produce a complete, lossy inventory.
-#![cfg(all(unix, feature = "analysis", feature = "walk"))]
+// The on-disk fixture requires a filesystem that accepts raw non-UTF-8 names.
+#![cfg(all(
+    unix,
+    not(target_vendor = "apple"),
+    feature = "analysis",
+    feature = "walk"
+))]
 
 use std::ffi::OsString;
 use std::fs;
