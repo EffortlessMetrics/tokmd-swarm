@@ -195,3 +195,45 @@ fn complete_quoted_fields_survive_comments_and_escaped_quotes() {
         assert_eq!(parsed.spdx.as_deref(), expected, "{field}");
     }
 }
+
+#[test]
+fn missing_selected_files_do_not_erase_independent_license_evidence() -> Result<()> {
+    let root = tempfile::tempdir()?;
+    fs::write(root.path().join("package.json"), r#"{"license":"ISC"}"#)?;
+    fs::write(root.path().join("NOTICE"), MIT)?;
+    // The other files disappeared between selection and reading. This works
+    // under any uid and tests failures before and after successful reads.
+    let files = ["Cargo.toml", "package.json", "LICENSE", "NOTICE"].map(PathBuf::from);
+    let mut warnings = Vec::new();
+    let report = crate::license::scan_licenses(
+        root.path(),
+        &files,
+        &AnalysisLimits::default(),
+        &mut warnings,
+    )?;
+    assert_eq!(report.findings.len(), 2);
+    assert_eq!(report.effective.as_deref(), Some("ISC"));
+    assert!(
+        warnings
+            .iter()
+            .any(|message| message.contains("2 unreadable"))
+    );
+    Ok(())
+}
+
+#[test]
+fn multiline_descriptions_are_neither_sections_nor_license_fields() {
+    let manifest = std::path::Path::new("Cargo.toml");
+    for body in [
+        "[Guide](https://example.com)",
+        "[dependencies]",
+        "license = 'Fake'",
+    ] {
+        let text = format!(
+            "[package]\ndescription = \"\"\"\n{body}\n\"\"\"\nlicense = 'MIT'\nlicense-file = 'CUSTOM'\n"
+        );
+        let fields = crate::license::metadata::parse(manifest, &text);
+        assert_eq!(fields.spdx.as_deref(), Some("MIT"), "{body}");
+        assert_eq!(fields.reference.as_deref(), Some("CUSTOM"), "{body}");
+    }
+}

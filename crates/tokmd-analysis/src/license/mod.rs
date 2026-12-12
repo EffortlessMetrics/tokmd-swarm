@@ -27,6 +27,36 @@ fn build_license_report(
     scan_licenses(root, files, limits, &mut Vec::new())
 }
 
+struct Samples<'a> {
+    root: &'a Path,
+    budget: ReadBudget,
+    limited: bool,
+    unreadable: usize,
+}
+
+impl Samples<'_> {
+    fn visit<'a>(
+        &mut self,
+        paths: impl IntoIterator<Item = &'a PathBuf>,
+        mut inspect: impl FnMut(&Path, &str) -> Result<()>,
+    ) -> Result<()> {
+        for rel in paths {
+            if self.budget.exhausted() {
+                self.limited = true;
+                break;
+            }
+            match self.budget.read_text(&self.root.join(rel)) {
+                Ok((text, clipped)) => {
+                    self.limited |= clipped;
+                    inspect(rel, &text)?;
+                }
+                Err(_) => self.unreadable += 1,
+            }
+        }
+        Ok(())
+    }
+}
+
 pub(crate) fn scan_licenses(
     root: &Path,
     files: &[PathBuf],
@@ -36,20 +66,18 @@ pub(crate) fn scan_licenses(
     let mut candidates = tokmd_scan::walk::license_candidates(files);
     candidates.metadata_files.dedup();
     let per_file = limits.max_file_bytes.unwrap_or(DEFAULT_MAX_LICENSE_BYTES);
-    let mut budget = ReadBudget::new(limits.max_bytes, per_file);
-    let mut limited = false;
+    let mut samples = Samples {
+        root,
+        budget: ReadBudget::new(limits.max_bytes, per_file),
+        limited: false,
+        unreadable: 0,
+    };
     let mut findings = Vec::new();
     let mut references = BTreeSet::new();
     let mut unavailable = 0;
 
-    for rel in &candidates.metadata_files {
-        if budget.exhausted() {
-            limited = true;
-            break;
-        }
-        let (text, clipped) = budget.read_text(&root.join(rel))?;
-        limited |= clipped;
-        let fields = metadata::parse(rel, &text);
+    samples.visit(&candidates.metadata_files, |rel, text| {
+        let fields = metadata::parse(rel, text);
         if let Some(spdx) = fields.spdx {
             findings.push(LicenseFinding {
                 spdx,
@@ -65,46 +93,36 @@ pub(crate) fn scan_licenses(
                 unavailable += 1;
             }
         }
-    }
+        Ok(())
+    })?;
 
-    let mut text_files: BTreeSet<_> = candidates.license_files.into_iter().collect();
-    if !references.is_empty() {
-        // Selection is authoritative, including exclusions and the file cap.
-        // Use the selected path, even if multiple manifests refer to it.
-        for rel in files {
-            if references.is_empty() {
-                break;
-            }
-            if references.remove(rel) {
-                if candidates.metadata_files.binary_search(rel).is_ok() {
-                    unavailable += 1;
-                    continue;
-                }
-                text_files.insert(rel.clone());
-            }
-        }
-        unavailable += references.len();
-    }
-
-    for rel in text_files {
-        if budget.exhausted() {
-            limited = true;
-            break;
-        }
-        let (text, clipped) = budget.read_text(&root.join(&rel))?;
-        limited |= clipped;
-        if let Some((spdx, confidence)) = text::match_license_text(&text) {
+    let text_files = selected_texts(
+        files,
+        &candidates.metadata_files,
+        candidates.license_files,
+        &mut references,
+    );
+    unavailable += references.len();
+    samples.visit(&text_files, |rel, text| {
+        if let Some((spdx, confidence)) = text::match_license_text(text) {
             findings.push(LicenseFinding {
                 spdx,
                 confidence,
-                source_path: source_path_label(&rel)?,
+                source_path: source_path_label(rel)?,
                 source_kind: LicenseSourceKind::Text,
             });
         }
-    }
+        Ok(())
+    })?;
 
-    if limited {
+    if samples.limited {
         warnings.push("license scan reached a byte limit. Findings may be incomplete".into());
+    }
+    if samples.unreadable > 0 {
+        warnings.push(format!(
+            "license scan skipped {} unreadable file(s)",
+            samples.unreadable
+        ));
     }
     if unavailable > 0 {
         let msg = format!(
@@ -125,6 +143,27 @@ pub(crate) fn scan_licenses(
         effective: findings.first().map(|f| f.spdx.clone()),
         findings,
     })
+}
+
+/// Match references against the caller's native paths. A reference never
+/// expands the selection or causes a second read of a manifest.
+fn selected_texts(
+    files: &[PathBuf],
+    manifests: &[PathBuf],
+    direct: Vec<PathBuf>,
+    references: &mut BTreeSet<PathBuf>,
+) -> BTreeSet<PathBuf> {
+    let mut texts: BTreeSet<_> = direct.into_iter().collect();
+    for rel in files {
+        if references.is_empty() {
+            break;
+        }
+        if references.contains(rel) && manifests.binary_search(rel).is_err() {
+            references.remove(rel);
+            texts.insert(rel.clone());
+        }
+    }
+    texts
 }
 
 #[cfg(test)]
