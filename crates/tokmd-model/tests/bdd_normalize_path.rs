@@ -71,3 +71,19 @@ fn normalize_path_prefix_mixed_slashes() {
 
     assert_eq!(normalize_path(&path, Some(&prefix)), "dir/file.rs");
 }
+
+#[test]
+fn normalize_path_mixed_root_preserves_boundaries_and_cleans_child() {
+    let prefix = PathBuf::from(r".\./project");
+    for (path, expected) in [
+        ("./project_extra/src/lib.rs", "project_extra/src/lib.rs"),
+        ("././project", "project"),
+        (r".\./project//.\./src/δ.rs", "src/δ.rs"),
+        ("./project/../shared.rs", "../shared.rs"),
+    ] {
+        assert_eq!(
+            normalize_path(&PathBuf::from(path), Some(&prefix)),
+            expected
+        );
+    }
+}

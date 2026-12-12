@@ -16,6 +16,7 @@
 //! * Output formatting (printing to stdout/file)
 //! * Tokei interaction (use tokmd-scan)
 
+use std::borrow::Cow;
 use std::path::Path;
 
 mod aggregate;
@@ -91,48 +92,38 @@ pub fn avg(lines: usize, files: usize) -> usize {
 /// ```
 #[inline]
 pub fn normalize_path(path: &Path, strip_prefix: Option<&Path>) -> String {
-    let normalized_path = normalize_separators_and_leading_dot_slashes(&path.to_string_lossy());
-    let mut slice: &str = &normalized_path;
-
+    let normalized_path = portable_separators(path);
+    let mut slice = normalized_path.trim_start_matches("./");
     if let Some(prefix) = strip_prefix {
-        let normalized_prefix =
-            normalize_separators_and_leading_dot_slashes(&prefix.to_string_lossy());
-        if !normalized_prefix.is_empty()
-            && let Some(stripped) = strip_path_prefix(slice, &normalized_prefix)
+        let normalized_prefix = portable_separators(prefix);
+        let prefix = normalized_prefix.trim_start_matches("./");
+        if !prefix.is_empty()
+            && let Some(stripped) = strip_path_prefix(slice, prefix)
         {
             slice = stripped;
         }
     }
 
-    // After trimming slashes, we might be left with a leading ./ (e.g. from "/./")
-    loop {
-        let after_slashes = slice.trim_start_matches('/');
-        let after_dot_slash = after_slashes.strip_prefix("./").unwrap_or(after_slashes);
-        if after_dot_slash.len() == slice.len() {
-            slice = after_dot_slash;
-            break;
-        }
-        slice = after_dot_slash;
+    // Prefix removal can expose more separators and dot segments.
+    slice = slice.trim_start_matches('/');
+    while let Some(rest) = slice.strip_prefix("./") {
+        slice = rest.trim_start_matches('/');
     }
 
     if slice.len() == normalized_path.len() {
-        normalized_path
+        normalized_path.into_owned()
     } else {
-        slice.to_string()
+        slice.to_owned()
     }
 }
 
-/// Convert `\` separators to `/` and remove every leading `./` segment.
-///
-/// Applied identically to the path and to any strip prefix before
-/// [`strip_path_prefix`], so `.\project`, `./project`, and `././project`
-/// all normalize to `project`.
-fn normalize_separators_and_leading_dot_slashes(value: &str) -> String {
-    let mut normalized = value.replace('\\', "/");
-    while normalized.starts_with("./") {
-        normalized.drain(..2);
+fn portable_separators(path: &Path) -> Cow<'_, str> {
+    let value = path.to_string_lossy();
+    if value.contains('\\') {
+        Cow::Owned(value.replace('\\', "/"))
+    } else {
+        value
     }
-    normalized
 }
 
 fn strip_path_prefix<'a>(path: &'a str, prefix: &str) -> Option<&'a str> {
