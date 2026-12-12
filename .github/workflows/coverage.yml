@@ -93,10 +93,12 @@ jobs:
         shell: bash
         run: python scripts/ci_budget.py allowance --reserve-seconds 0 --max-minutes 20
 
-      - name: Use larger target dir
+      - name: Check the formatter and configure the target directory
         if: ${{ (github.event_name != 'pull_request' || steps.phase_budget_4.outcome == 'success') }}
         timeout-minutes: ${{ github.event_name == 'pull_request' && fromJSON(steps.phase_budget_4.outputs.minutes || '1') || 360 }}
-        run: echo "CARGO_TARGET_DIR=${RUNNER_TEMP}/target" >> "$GITHUB_ENV"
+        run: |
+          cargo fmt --version
+          echo "CARGO_TARGET_DIR=${RUNNER_TEMP}/target" >> "$GITHUB_ENV"
 
       - name: Allocate phase 5 budget
         id: phase_budget_5

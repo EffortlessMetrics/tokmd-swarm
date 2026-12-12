@@ -100,6 +100,15 @@ A future byte-mode call takes:
   shipped by the admission engine; and the requested scan mode
   (`lang`/`module`/`export`, plus rootless `analyze` presets where supported).
 
+The byte-mode FFI treats the engine defaults as ceilings for
+`archive_limits.max_entry_size`, `max_total_size`, `max_entries` and
+`max_ratio`. Missing or null fields retain their defaults. Nonnegative integer
+values can lower a limit, including to zero. The entry count must fit the
+target's pointer width. For example, on wasm32 the largest valid input for
+`max_entries` is 4,294,967,295. Larger counts produce an `invalid_settings`
+error. The engine applies its default ceilings to valid inputs. Direct Rust
+callers retain explicit control over limits they construct in process.
+
 The byte mode does not accept `{ path, text }` inputs at the same time as
 archive bytes; the two input conventions are mutually exclusive, mirroring the
 existing "paths cannot be combined with in-memory inputs" rule in

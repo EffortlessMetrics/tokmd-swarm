@@ -107,6 +107,24 @@ landed.
 - update the version-specific readiness report and ledger without claiming
   evidence that has not run.
 
+Preview the bump with `cargo xtask bump <version> --dry-run`. For an RC,
+the bump adds a comparator for that prerelease to internal development
+dependencies. Earlier stable packages still satisfy the range. Returning
+to stable restores `>=1.9, <2`. A preview outside this range warns that the
+range needs review before the command can write a release version.
+
+After the bump, intentionally refresh the workspace versions in `Cargo.lock`
+with `cargo metadata --format-version 1`. Review the lockfile diff for
+unrelated changes. Confirm the full graph resolves with
+`cargo metadata --locked --format-version 1`. Using `--no-deps` alone can
+miss a rejected prerelease.
+
+Follow the [callable baseline procedure](../specs/rust-callable-baseline.md#inputs)
+to regenerate and compare the receipt against the updated lockfile. A
+version-only change should update the analyzer lock digest and preserve
+the measurements. Review the diff before including the updated receipt in
+the release-preparation PR.
+
 ### Required preflight
 
 Run the repository-native commands against committed source:

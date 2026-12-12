@@ -30,6 +30,7 @@ pub fn hash_file(path: &Path, max_bytes: usize) -> Result<String> {
     Ok(hash_bytes(&bytes))
 }
 
+#[cfg_attr(not(fuzzing), cfg(any(test, feature = "walk")))]
 pub fn entropy_bits_per_byte(bytes: &[u8]) -> f32 {
     if bytes.is_empty() {
         return 0.0;
