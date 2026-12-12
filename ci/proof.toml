@@ -1605,6 +1605,7 @@ coverage = false
 name = "file_policy"
 kind = "non_rust"
 paths = [
+  "xtask/src/tasks/file_policy.rs",
   "_fix_branch.ps1",
   "run_checks.ps1",
   "run_tests.bat",
@@ -1615,6 +1616,7 @@ paths = [
 ]
 proof = [
   "cargo xtask check-file-policy",
+  "cargo test -p xtask file_policy",
 ]
 reason = "Non-Rust file allowlist governance: every non-Rust file in the repo must match an explicit allow entry."
 mutation = false
