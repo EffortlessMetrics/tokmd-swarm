@@ -315121,25 +315121,6 @@ line = 568
 column = 4
 
 [[allow]]
-id = "panic-16704"
-path = "crates/tokmd-git/tests/git_contract_w64.rs"
-family = "unwrap"
-classification = "test_helper"
-owner = "tokmd-git"
-explanation = "test helper; preferred fix is fallible test utilities"
-expires = "2026-12-31"
-
-[allow.selector]
-kind = "method_call"
-container = "boundary_max_commits_zero"
-callee = "unwrap"
-receiver_fingerprint = "collect_history (& repo . path , Some (0) , None)"
-
-[allow.last_seen]
-line = 557
-column = 18
-
-[[allow]]
 id = "panic-16705"
 path = "crates/tokmd-git/tests/git_contract_w64.rs"
 family = "unwrap"
@@ -316372,25 +316353,6 @@ receiver_fingerprint = "make_repo (\"maxone\")"
 
 [allow.last_seen]
 line = 567
-column = 15
-
-[[allow]]
-id = "panic-16770"
-path = "crates/tokmd-git/tests/git_contract_w64.rs"
-family = "expect"
-classification = "test_helper"
-owner = "tokmd-git"
-explanation = "test helper; preferred fix is fallible test utilities"
-expires = "2026-12-31"
-
-[allow.selector]
-kind = "method_call"
-container = "boundary_max_commits_zero"
-callee = "expect"
-receiver_fingerprint = "make_repo (\"maxzero\")"
-
-[allow.last_seen]
-line = 554
 column = 15
 
 [[allow]]

@@ -544,10 +544,15 @@ fn edge_resolve_base_ref_nonexistent() {
 // ===========================================================================
 
 #[test]
-fn boundary_max_commits_zero() {
-    let repo = make_repo("maxzero").expect("repo");
-    let commits = collect_history(&repo.path, Some(0), None).unwrap();
+fn boundary_max_commits_zero() -> anyhow::Result<()> {
+    if !git_available() {
+        eprintln!("skipping zero limit fixture because Git is unavailable");
+        return Ok(());
+    }
+    let repo = make_repo("maxzero").ok_or_else(|| anyhow::anyhow!("Git fixture setup failed"))?;
+    let commits = collect_history(&repo.path, Some(0), None)?;
     assert!(commits.is_empty(), "zero means no commits, got {commits:?}");
+    Ok(())
 }
 
 #[test]
