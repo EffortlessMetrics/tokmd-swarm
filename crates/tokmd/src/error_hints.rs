@@ -404,9 +404,56 @@ fn authoritative_hints(recovery: LocalRecovery, chain: &[String]) -> Vec<String>
     out
 }
 
+/// Deserializing a JSON value can quote arbitrary field contents in the cause.
+/// Keep the native cause for classification and restrict only CLI rendering.
+#[derive(Debug)]
+pub(crate) struct JsonlData {
+    pub(crate) line: usize,
+    pub(crate) section: &'static str,
+}
+
+impl std::fmt::Display for JsonlData {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(
+            formatter,
+            "Failed to parse export JSONL line {} ({})",
+            self.line, self.section
+        )
+    }
+}
+
+fn jsonl_data_reason(error: &serde_json::Error) -> &'static str {
+    // Never splice strings from Serde into a data error. Unknown messages
+    // (including future formats) fall back to a fixed description.
+    let message = error.to_string();
+    if message.starts_with("unknown variant ") {
+        "unknown variant"
+    } else if message.starts_with("missing field ") {
+        "missing required field"
+    } else if message.ends_with(", expected usize") {
+        "invalid value, expected usize"
+    } else if message.starts_with("invalid type:") {
+        "invalid field type"
+    } else {
+        "invalid field value"
+    }
+}
+
+fn format_jsonl_data_error(err: &Error) -> String {
+    err.chain()
+        .map(|cause| match cause.downcast_ref::<serde_json::Error>() {
+            Some(error) => jsonl_data_reason(error).to_owned(),
+            None => cause.to_string(),
+        })
+        .collect::<Vec<_>>()
+        .join(": ")
+}
+
 pub(crate) fn format(err: &Error) -> String {
     let mut out = if let Some(token) = missing_path_as_unrecognized_subcommand(err) {
         format!("Error: Unrecognized subcommand '{token}'")
+    } else if err.downcast_ref::<JsonlData>().is_some() {
+        format!("Error: {}", format_jsonl_data_error(err))
     } else {
         format!("Error: {err:#}")
     };

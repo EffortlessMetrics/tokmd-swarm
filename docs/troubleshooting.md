@@ -37,10 +37,11 @@ the file named above and regenerate a truncated or hand-edited receipt with
 `toml` does not change the receipt's JSON format.
 
 For export JSONL input, `tokmd analyze` names the selected payload and the
-physical `JSONL line` that failed, counting blank lines. The following parser
-cause may use coordinates within that single record. Correct or regenerate the
-named export and retry the same command; malformed input emits no analysis
-receipt on stdout.
+physical `JSONL line` that failed, counting blank lines. Syntax errors can
+also include a column within that record. Invalid file rows and metadata
+arguments report the reason without quoting field values. Correct or regenerate
+the named export and retry the same command. A malformed export produces no
+analysis receipt on stdout.
 
 Gate `--policy` and `--ratchet-config` files use TOML, even when their filenames
 end in `.json`. For `Failed to parse policy TOML`, fix the selected file's TOML
