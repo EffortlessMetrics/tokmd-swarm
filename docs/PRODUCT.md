@@ -104,7 +104,7 @@ Choose a preset by its focus. Each requests its own set of analyses.
 Build features, available inputs and read limits determine what can be
 measured. See the [CLI reference](reference-cli.md#tokmd-analyze) for the
 options and the [preset grid](../crates/tokmd-analysis/src/grid/presets.rs)
-for the full set of requests.
+for the analysis flags. The CLI requests effort estimates separately.
 
 | Preset | Focus | Use Case |
 | :--- | :--- | :--- |
