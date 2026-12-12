@@ -326,3 +326,18 @@ fn subdirectory_resolution_preserves_full_tree_source_and_bytes() -> Result<()> 
     assert_eq!(baseline_json(&root)?, baseline_json(&nested)?);
     Ok(())
 }
+
+#[test]
+fn adding_a_statement_attribute_keeps_the_same_nesting_observation() -> Result<()> {
+    let repo = Repo::init()?;
+    let old = repo.commit(b"fn f() { if true { loop { break; } } }", b"")?;
+    let head = repo.commit(b"fn f() { #[cfg(test)] if true { loop { break; } } }", b"")?;
+    let changes = rows(&old, &head)?;
+    let [change] = changes.as_slice() else {
+        anyhow::bail!("expected one measured callable");
+    };
+    assert!(named(change, "candidate", "f"));
+    assert_eq!(change["disposition"], "exact");
+    assert_eq!(change["exact_nesting_observation"], "unchanged");
+    Ok(())
+}
