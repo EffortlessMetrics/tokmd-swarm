@@ -44,6 +44,60 @@ fn analyze_receipt_preset_json_smoke() {
 }
 
 #[test]
+fn run_analysis_keeps_the_full_export_when_ranking_ten_files() -> anyhow::Result<()> {
+    use anyhow::Context;
+    use std::fs;
+
+    let dir = tempdir()?;
+    let source = dir.path().join("src");
+    fs::create_dir(&source)?;
+    for lines in 1..=12 {
+        fs::write(
+            source.join(format!("file{lines:02}.rs")),
+            "const _: usize = 1;\n".repeat(lines),
+        )?;
+    }
+
+    Command::new(env!("CARGO_BIN_EXE_tokmd"))
+        .current_dir(dir.path())
+        .args([
+            "--no-progress",
+            "--config",
+            "none",
+            "run",
+            "src",
+            "--analysis",
+            "receipt",
+            "--output-dir",
+            "artifacts",
+        ])
+        .assert()
+        .success();
+
+    let artifacts = dir.path().join("artifacts");
+    let export = fs::read_to_string(artifacts.join("export.jsonl"))?;
+    let rows: Vec<tokmd_types::FileRow> = export
+        .lines()
+        .skip(1) // export metadata
+        .map(serde_json::from_str)
+        .collect::<Result<_, _>>()?;
+    assert_eq!(rows.len(), 12);
+    assert_eq!(rows.iter().map(|row| row.code).sum::<usize>(), 78);
+
+    let analysis: tokmd_analysis_types::AnalysisReceipt =
+        serde_json::from_slice(&fs::read(artifacts.join("analysis.json"))?)?;
+    let derived = analysis.derived.context("missing derived inventory")?;
+    assert_eq!(derived.totals.files, 12);
+    assert_eq!(derived.totals.code, 78);
+    assert_eq!(derived.top.largest_lines.len(), 10);
+    for (row, lines) in derived.top.largest_lines.iter().zip((3..=12).rev()) {
+        assert_eq!(row.path, format!("src/file{lines:02}.rs"));
+        assert_eq!(row.lines, lines);
+    }
+    Ok(())
+}
+
+#[test]
 fn analyze_help_lists_bun_ub_preset() {
     let output = Command::new(env!("CARGO_BIN_EXE_tokmd"))
         .arg("analyze")
