@@ -35,24 +35,23 @@ proptest! {
         let parsed: Value = serde_json::from_str(&result).unwrap();
         prop_assert!(parsed.is_object());
     }
+}
 
-    #[test]
-    fn run_json_empty_object_never_panics(
-        mode in prop_oneof![
-            Just("lang"),
-            Just("module"),
-            Just("export"),
-            Just("diff"),
-            Just("version"),
-            Just("analyze"),
-            Just("cockpit"),
-            Just("unknown"),
-        ]
-    ) {
-        let result = run_json(mode, "{}");
-        let parsed: Value = serde_json::from_str(&result).unwrap();
-        prop_assert!(parsed.is_object());
+// Empty arguments can scan the working tree. Exercise each mode exactly once
+// instead of repeatedly sampling the same eight inputs.
+#[test]
+fn run_json_empty_object_never_panics() -> serde_json::Result<()> {
+    for mode in [
+        "lang", "module", "export", "diff", "version", "analyze", "cockpit", "unknown",
+    ] {
+        let response = run_json(mode, "{}");
+        let parsed: Value = serde_json::from_str(&response)?;
+        assert!(
+            parsed.get("ok").is_some_and(Value::is_boolean),
+            "{mode}: {response}"
+        );
     }
+    Ok(())
 }
 
 // ── Response envelope structure tests ────────────────────────────────────────
@@ -87,16 +86,18 @@ proptest! {
         prop_assert!(error.get("code").is_some());
         prop_assert!(error.get("message").is_some());
     }
+}
 
-    #[test]
-    fn version_mode_always_succeeds(_dummy in 0u8..1) {
-        let result = run_json("version", "{}");
-        let parsed: Value = serde_json::from_str(&result).unwrap();
-        prop_assert!(parsed["ok"] == true);
-        let data = parsed.get("data").unwrap();
-        prop_assert!(data.get("version").is_some());
-        prop_assert!(data.get("schema_version").is_some());
-    }
+#[test]
+fn version_mode_always_succeeds() -> serde_json::Result<()> {
+    let parsed: Value = serde_json::from_str(&run_json("version", "{}"))?;
+    assert_eq!(parsed["ok"], true);
+    assert_eq!(parsed["data"]["version"], tokmd_core::ffi::version());
+    assert_eq!(
+        parsed["data"]["schema_version"],
+        tokmd_core::ffi::schema_version()
+    );
+    Ok(())
 }
 
 // ── Malformed input tests ────────────────────────────────────────────────────
@@ -111,59 +112,51 @@ proptest! {
         // Should always return a valid JSON object with ok field
         prop_assert!(parsed.get("ok").is_some());
     }
+}
 
-    #[test]
-    fn invalid_field_types_return_error(
-        top_val in prop_oneof![
-            Just("\"not_a_number\"".to_string()),
-            Just("true".to_string()),
-            Just("[1,2,3]".to_string()),
-        ]
-    ) {
-        let json_str = format!(r#"{{"paths": ["."], "top": {}}}"#, top_val);
-        let result = run_json("lang", &json_str);
-        let parsed: Value = serde_json::from_str(&result).unwrap();
-        // Should either error or succeed with valid defaults
-        prop_assert!(parsed.get("ok").is_some());
+#[test]
+fn invalid_field_types_return_error() -> serde_json::Result<()> {
+    for top in [r#""not_a_number""#, "true", "[1,2,3]"] {
+        let args = format!(r#"{{"paths": ["."], "top": {top}}}"#);
+        let parsed: Value = serde_json::from_str(&run_json("lang", &args))?;
+        assert_eq!(parsed["ok"], false, "{args}");
+        assert_eq!(parsed["error"]["code"], "invalid_settings", "{args}");
     }
+    Ok(())
+}
 
-    #[test]
-    fn null_values_handled_gracefully(
-        field in prop_oneof![
-            Just("top"),
-            Just("files"),
-            Just("children"),
-            Just("format"),
-        ]
-    ) {
-        let json_str = format!(r#"{{"paths": ["."], "{}": null}}"#, field);
-        let result = run_json("lang", &json_str);
-        let parsed: Value = serde_json::from_str(&result).unwrap();
-        prop_assert!(parsed.get("ok").is_some());
+#[test]
+fn null_values_handled_gracefully() -> serde_json::Result<()> {
+    for field in ["top", "files", "children", "format"] {
+        let args = format!(r#"{{"paths": ["."], "{field}": null}}"#);
+        let parsed: Value = serde_json::from_str(&run_json("lang", &args))?;
+        if field == "children" {
+            assert_eq!(parsed["ok"], false, "{args}");
+            assert_eq!(parsed["error"]["code"], "invalid_settings", "{args}");
+        } else {
+            assert_eq!(parsed["ok"], true, "{args}");
+        }
     }
+    Ok(())
 }
 
 // ── Error type tests ─────────────────────────────────────────────────────────
 
-proptest! {
-    #![proptest_config(ProptestConfig::with_cases(50))]
+fn roundtrip(mode: &str, ok: bool) -> serde_json::Result<()> {
+    let parsed: Value = serde_json::from_str(&run_json(mode, "{}"))?;
+    assert_eq!(parsed["ok"], ok, "{mode}");
+    let reserialized = serde_json::to_string(&parsed)?;
+    let reparsed: Value = serde_json::from_str(&reserialized)?;
+    assert_eq!(parsed, reparsed);
+    Ok(())
+}
 
-    #[test]
-    fn response_envelope_json_roundtrip(_dummy in 0u8..1) {
-        let result = run_json("version", "{}");
-        let parsed: Value = serde_json::from_str(&result).unwrap();
-        // Re-serialize and parse to verify JSON stability
-        let reserialized = serde_json::to_string(&parsed).unwrap();
-        let reparsed: Value = serde_json::from_str(&reserialized).unwrap();
-        prop_assert_eq!(parsed, reparsed);
-    }
+#[test]
+fn response_envelope_json_roundtrip() -> serde_json::Result<()> {
+    roundtrip("version", true)
+}
 
-    #[test]
-    fn error_envelope_json_roundtrip(_dummy in 0u8..1) {
-        let result = run_json("nonexistent", "{}");
-        let parsed: Value = serde_json::from_str(&result).unwrap();
-        let reserialized = serde_json::to_string(&parsed).unwrap();
-        let reparsed: Value = serde_json::from_str(&reserialized).unwrap();
-        prop_assert_eq!(parsed, reparsed);
-    }
+#[test]
+fn error_envelope_json_roundtrip() -> serde_json::Result<()> {
+    roundtrip("nonexistent", false)
 }

@@ -8,9 +8,60 @@ mod spans;
 #[cfg(feature = "walk")]
 pub(crate) use spans::visit_rust_functions;
 
-pub(super) use spans::{
-    extract_function_name, function_spans_for_cognitive_language, function_spans_for_language,
-};
+pub(super) use spans::{function_spans_for_cognitive_language, function_spans_for_language};
+
+pub(super) struct Summary<T> {
+    pub(super) total: usize,
+    pub(super) max: usize,
+    pub(super) avg: f64,
+    pub(super) function_count: usize,
+    pub(super) high: Vec<T>,
+}
+
+/// Score borrowed function bodies in source order. Only reported outliers need names.
+pub(super) fn summarize<T>(
+    content: &str,
+    language: &str,
+    detect: impl FnOnce(&[&str], &str) -> Vec<spans::FunctionSpan>,
+    score: impl Fn(&[&str], &str) -> usize,
+    threshold: usize,
+    high_function: impl Fn(String, usize, usize) -> T,
+) -> Summary<T> {
+    let lang = language.to_lowercase();
+    let source = super::CodeLines::new(content, &lang);
+    let lines = source.lines();
+    let mut total = 0;
+    let mut max = 0;
+    let mut function_count = 0;
+    let mut high = Vec::new();
+
+    for span in detect(&lines, &lang) {
+        let Some(body) = lines.get(span.start_line..=span.end_line) else {
+            continue;
+        };
+        let value = score(body, &lang);
+        total += value;
+        max = max.max(value);
+        function_count += 1;
+        if value > threshold {
+            let name = spans::extract_function_name(&lines, span.start_line, &lang);
+            high.push(high_function(name, span.start_line + 1, value));
+        }
+    }
+
+    let avg = if function_count == 0 {
+        0.0
+    } else {
+        total as f64 / function_count as f64
+    };
+    Summary {
+        total,
+        max,
+        avg,
+        function_count,
+        high,
+    }
+}
 
 /// Metrics about functions in a source file.
 #[cfg(test)]
