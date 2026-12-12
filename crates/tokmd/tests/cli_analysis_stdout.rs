@@ -108,12 +108,49 @@ fn assert_success(output: &Output, format: &str) -> TestResult {
             // This literal SMF oracle shares no code with the renderer.
             assert_eq!(output.stdout, b"MThd\0\0\0\x06\0\0\0\x01\x01\xe0MTrk\0\0\0\x14\0\xffQ\x03\x07\xa1\x20\0\x90\x3e\x28\x81\x34\x80\x3e\0\0\xff\x2f\0");
         }
+        "md" => {
+            let text = std::str::from_utf8(&output.stdout)?;
+            assert!(text.starts_with("# tokmd analysis\n\nPreset: `receipt`\n"));
+            assert!(text.contains("|source/main.rs|Rust|1|1|40|10|"));
+            assert!(text.ends_with("\n\n"));
+        }
+        "jsonld" => {
+            let value: serde_json::Value = serde_json::from_slice(&output.stdout)?;
+            assert_eq!(value["@type"], "SoftwareSourceCode");
+            assert_eq!(value["codeLines"], 1);
+            assert_eq!(value["fileSize"], 40);
+            assert_eq!(value["name"], "source");
+            assert!(output.stdout.ends_with(b"\n}"));
+        }
+        "xml" => assert_eq!(
+            output.stdout,
+            br#"<analysis><totals files="1" code="1" comments="0" blanks="0" lines="1" bytes="40" tokens="10"/></analysis>"#
+        ),
+        "mermaid" => assert_eq!(output.stdout, b"graph TD\n"),
+        "tree" => assert_eq!(
+            output.stdout,
+            b"source (lines: 1, tokens: 10)\n  main.rs (lines: 1, tokens: 10)\n"
+        ),
+        "obj" => {
+            let text = std::str::from_utf8(&output.stdout)?;
+            assert!(text.starts_with("# tokmd code city\no source_main_rs\nv 0 0 0\n"));
+            assert_eq!(text.lines().filter(|s| s.starts_with("v ")).count(), 8);
+            assert_eq!(text.lines().filter(|s| s.starts_with("f ")).count(), 6);
+            assert!(text.ends_with("f 4 1 5 8\n"));
+        }
+        "html" => {
+            let text = std::str::from_utf8(&output.stdout)?;
+            assert!(text.starts_with("<!DOCTYPE html>\n"));
+            assert!(text.contains(r#"data-path="source/main.rs">source/main.rs</td>"#));
+            assert!(text.ends_with("</body>\n</html>\n"));
+        }
         "json" => {
+            assert!(output.stdout.ends_with(b"\n}"));
             let value: serde_json::Value = serde_json::from_slice(&output.stdout)?;
             assert_eq!(value["derived"]["totals"]["code"], 1);
             assert_eq!(value["derived"]["totals"]["files"], 1);
         }
-        _ => {}
+        _ => return Err(format!("missing byte assertions for {format}").into()),
     }
     Ok(())
 }
