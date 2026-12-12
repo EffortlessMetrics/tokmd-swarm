@@ -19,13 +19,16 @@ this step. The CLI accepts case-insensitive component/kind input and writes
 canonical values. Staged fragments must already use the exact configured
 component spelling (`CLI`, `Release`, `Browser/WASM`, and so on) and lowercase
 kind keys (`added`, `changed`, `fixed`, `security`, `documentation`, `internal`).
-The staged format is a flat mapping with one `field: value` per line: required
-`component`, `kind`, and `body`, plus optional `time`. Values are plain single-line
-strings or JSON-quoted strings, as emitted by `cargo change`. Quote bodies with
-YAML punctuation, comments, or newlines; duplicate/unknown fields, collections,
-block scalars, and other YAML syntax are rejected with creation guidance. Blank
-lines and standalone comments are allowed. The hook validates this pinned
-fragment format; it does not implement a general YAML parser.
+Each staged fragment contains one `field: value` per line. Include
+`component`, `kind`, and `body`. You can also include `time`. Use plain
+single-line strings or the double-quoted strings that `cargo change`
+generates. Quote bodies containing YAML punctuation, comments, or newlines.
+Write `/` and characters such as `🚀` literally. Changie cannot read `\/`
+or JSON surrogate pairs like `\uD83D\uDE80`. The generator escapes control
+characters and Unicode line breaks.
+
+The hook accepts blank lines and standalone comments. It rejects duplicate
+or unknown fields, collections, block scalars, and unsupported escapes.
 Optional `time` values use RFC3339 with a four-digit year, uppercase `T`/`Z`
 and no leap seconds; quoted timestamps are accepted.
 The `documentation` and `internal` kinds are intentionally `auto: none`: a
@@ -40,8 +43,10 @@ cargo precommit
 
 This checks the Git index, so unstaged edits do not change its verdict. It
 requires a fragment for user-visible or unknown paths, reports explicit
-test/generated-only exemptions, and rejects invalid staged fragments. It
-does not create fragments or edit the index. Optional `cargo --locked xtask hooks
+test/generated-only exemptions, and rejects invalid staged fragments. Git
+paths use forward slashes. A literal backslash in a Unix filename neither
+creates a directory exemption nor invalidates a file under `tests/`.
+The hook leaves files and the index unchanged. Optional `cargo --locked xtask hooks
 install` adds the check to the existing local hook workflow described in
 [CONTRIBUTING.md](../CONTRIBUTING.md#local-hooks). The pre-commit launcher runs
 only this staged validator, preserving partial staging without lint fixes or

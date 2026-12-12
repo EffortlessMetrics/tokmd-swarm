@@ -50,11 +50,7 @@ pub fn run_change(args: ChangeArgs) -> Result<()> {
         bail!("--body must not be empty");
     }
 
-    let encoded_body = to_string(body)
-        .context("encode fragment body")?
-        .replace('\u{85}', "\\u0085")
-        .replace('\u{2028}', "\\u2028")
-        .replace('\u{2029}', "\\u2029");
+    let encoded_body = encode_body(body)?;
     let content = format!("component: {component}\nkind: {kind}\nbody: {encoded_body}\n");
     let relative = match args.output {
         Some(output) => write_fragment(&root, &output, &content)?,
@@ -65,6 +61,30 @@ pub fn run_change(args: ChangeArgs) -> Result<()> {
     println!("created {relative}");
     println!("stage it with: git add -- {relative}");
     Ok(())
+}
+
+// JSON already escapes U+0000 through U+001F. Changie's YAML reader
+// rejects additional raw characters or treats them as line breaks.
+fn needs_yaml_escape(ch: char) -> bool {
+    matches!(
+        ch,
+        '\u{7f}'..='\u{9f}' | '\u{2028}' | '\u{2029}' | '\u{fffe}' | '\u{ffff}'
+    )
+}
+
+fn encode_body(body: &str) -> Result<String> {
+    use std::fmt::Write as _;
+
+    let quoted = to_string(body).context("encode fragment body")?;
+    let mut encoded = String::with_capacity(quoted.len());
+    for ch in quoted.chars() {
+        if needs_yaml_escape(ch) {
+            write!(encoded, "\\u{:04x}", u32::from(ch))?;
+        } else {
+            encoded.push(ch);
+        }
+    }
+    Ok(encoded)
 }
 
 pub fn run_precommit(args: PrecommitArgs) -> Result<()> {
@@ -151,10 +171,10 @@ fn validate_staged(root: &Path, paths: &[String]) -> Result<()> {
     let mut deleted_fragment = false;
     // Inspect every staged candidate so an ignored extension cannot hide beside
     // a valid fragment. Deleting an invalid candidate remains repairable.
-    for path in paths.iter().filter(|path| {
-        let normalized = path.replace('\\', "/");
-        fragment_name(&normalized).is_some_and(|name| name != ".gitkeep")
-    }) {
+    for path in paths
+        .iter()
+        .filter(|path| fragment_name(path).is_some_and(|name| name != ".gitkeep"))
+    {
         match read_index_file(root, path)? {
             Some(content) => {
                 validate_fragment(path, &content)?;
@@ -209,8 +229,6 @@ fn classify_paths(paths: &[String]) -> ChangeClass {
 }
 
 fn is_explicitly_exempt(path: &str) -> bool {
-    let normalized = path.replace('\\', "/");
-    let path = normalized.as_str();
     path == "Cargo.lock"
         || path == ".changes/unreleased/.gitkeep"
         || path.starts_with("tests/")
@@ -223,8 +241,7 @@ fn is_explicitly_exempt(path: &str) -> bool {
 }
 
 fn is_fragment(path: &str) -> bool {
-    let normalized = path.replace('\\', "/");
-    fragment_name(&normalized).is_some() && normalized.ends_with(".yaml")
+    fragment_name(path).is_some() && path.ends_with(".yaml")
 }
 
 fn fragment_name(path: &str) -> Option<&str> {
@@ -232,10 +249,9 @@ fn fragment_name(path: &str) -> Option<&str> {
 }
 
 fn validate_fragment(path: &str, content: &str) -> Result<()> {
-    let normalized_path = path.replace('\\', "/");
-    let fragment_name = fragment_name(&normalized_path)
+    let fragment_name = fragment_name(path)
         .ok_or_else(|| anyhow::anyhow!("fragment is outside .changes/unreleased/: {path}"))?;
-    if fragment_name.contains(['/', ':']) || fragment_name.chars().any(char::is_control) {
+    if fragment_name.contains(['/', '\\', ':']) || fragment_name.chars().any(char::is_control) {
         bail!("fragment must be directly in .changes/unreleased/: {path}");
     }
     let file_name = Path::new(fragment_name)
@@ -292,8 +308,12 @@ fn validate_fragment_time(value: &str) -> Result<()> {
 fn fragment_fields(content: &str) -> Result<BTreeMap<&str, String>> {
     let mut fields = BTreeMap::new();
     for line in content.lines() {
-        if line.contains(['\r', '\u{85}', '\u{2028}', '\u{2029}']) {
-            bail!("fragment fields must use LF or CRLF line endings");
+        // Check the source before skipping comments or decoding quoted fields.
+        if line
+            .chars()
+            .any(|ch| needs_yaml_escape(ch) || (ch < ' ' && ch != '\t'))
+        {
+            bail!("escape control characters and use LF or CRLF line endings");
         }
         let trimmed = line.trim_matches([' ', '\t']);
         if trimmed.is_empty() || trimmed.starts_with('#') {
@@ -322,7 +342,23 @@ fn fragment_fields(content: &str) -> Result<BTreeMap<&str, String>> {
 
 fn fragment_string(value: &str) -> Result<String> {
     if value.starts_with('"') {
-        return serde_json::from_str(value).context("expected a JSON-quoted string");
+        let decoded = serde_json::from_str(value).context("expected a JSON-quoted string")?;
+        // Validate the original escapes too. Changie reads the staged YAML,
+        // and JSON decoding would erase the difference between "/" and "\/".
+        let mut chars = value.chars();
+        while chars.any(|ch| ch == '\\') {
+            match chars.next() {
+                Some('/') => bail!("write / without a backslash for Changie"),
+                Some('u') => {
+                    let digits: String = chars.by_ref().take(4).collect();
+                    if (0xd800..=0xdfff).contains(&u16::from_str_radix(&digits, 16)?) {
+                        bail!("write the Unicode character directly instead of a surrogate pair");
+                    }
+                }
+                _ => {}
+            }
+        }
+        return Ok(decoded);
     }
     // Accept the flat plain scalars emitted by our pinned fragments. Rich YAML
     // syntax must be quoted instead of being silently mistaken for a string.
@@ -587,11 +623,8 @@ fn parse_name_status(bytes: &[u8]) -> Result<Vec<String>> {
             let path = tokens
                 .get(index + offset)
                 .ok_or_else(|| anyhow::anyhow!("missing staged diff path"))?;
-            // The Git index uses slash separators on every platform. A literal
-            // backslash in Unix filenames cannot identify a Changie directory.
-            if path.contains('\\') {
-                bail!("staged path contains a literal backslash: {path:?}");
-            }
+            // Git uses slash separators on every platform. A backslash is
+            // part of the filename, never a boundary for hook classification.
             paths.push(path.clone());
         }
         index = end;
@@ -1133,6 +1166,49 @@ bash "$1"
     }
 
     #[test]
+    fn generated_bodies_escape_yaml_controls_and_preserve_text() -> Result<()> {
+        let body = "Café 🚀\n\\literal\u{7f}\u{80}\u{85}\u{9f}\u{2028}\u{2029}\u{fffe}\u{ffff}";
+        let quoted = encode_body(body)?;
+        if quoted.chars().any(needs_yaml_escape) || !quoted.starts_with(r#""Café 🚀\n\\literal"#)
+        {
+            bail!("unsafe or overescaped Changie body: {quoted:?}");
+        }
+        if fragment_string(&quoted)? != body {
+            bail!("generated body did not round-trip");
+        }
+        let path = ".changes/unreleased/invalid.yaml";
+        for ch in ('\u{7f}'..='\u{9f}').chain(['\0', '\u{1f}', '\u{fffe}', '\u{ffff}']) {
+            for raw in [format!("body: \"a{ch}b\""), format!("# {ch}\nbody: valid")] {
+                let content = format!("component: CLI\nkind: fixed\n{raw}\n");
+                if validate_fragment(path, &content).is_ok() {
+                    bail!("accepted raw {ch:?} in a Changie fragment");
+                }
+            }
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn quoted_fragment_escapes_must_work_in_json_and_changie() -> Result<()> {
+        for invalid in [r#""a\/b""#, r#""a\\\/b""#, r#""\uD83d\uDe80""#] {
+            if fragment_string(invalid).is_ok() {
+                bail!("accepted incompatible YAML escape: {invalid}");
+            }
+        }
+        for (value, expected) in [
+            (r#""a/b 🚀""#, "a/b 🚀"),
+            (r#""a\\/b""#, r"a\/b"),
+            (r#""\\uD83d\\uDe80""#, r"\uD83d\uDe80"),
+            (r#""\uD7ff\uE000""#, "\u{d7ff}\u{e000}"),
+        ] {
+            if fragment_string(value)? != expected {
+                bail!("changed a compatible escape: {value}");
+            }
+        }
+        Ok(())
+    }
+
+    #[test]
     fn staged_fragments_require_canonical_keys_on_both_line_endings() -> Result<()> {
         for component in COMPONENTS {
             for kind in KINDS {
@@ -1157,7 +1233,7 @@ bash "$1"
     }
 
     #[test]
-    fn fragment_classification_normalizes_path_separators() -> Result<()> {
+    fn fragment_classification_uses_git_directory_boundaries() -> Result<()> {
         for path in [
             "tests/unit.rs",
             "xtask/tests/fixture.rs",
@@ -1165,13 +1241,13 @@ bash "$1"
             ".changes/unreleased/.gitkeep",
             ".jules/provenance.md",
         ] {
-            if !is_explicitly_exempt(path) || !is_explicitly_exempt(&path.replace('/', "\\")) {
-                bail!("path separator changed the exemption for {path}");
+            if !is_explicitly_exempt(path) || is_explicitly_exempt(&path.replace('/', "\\")) {
+                bail!("only Git separators should establish the exemption for {path}");
             }
         }
         let path = ".changes/unreleased/Release-fixed.yaml";
-        if !is_fragment(path) || !is_fragment(&path.replace('/', "\\")) {
-            bail!("path separator changed fragment recognition");
+        if !is_fragment(path) || is_fragment(&path.replace('/', "\\")) {
+            bail!("only Git separators should establish the fragment directory");
         }
         if is_fragment(".changes/unreleased-other/fake.yaml") {
             bail!("a sibling directory was accepted as the fragment directory");
@@ -1341,8 +1417,11 @@ bash "$1"
 
     #[test]
     fn git_paths_and_yamls_require_the_pinned_spelling() -> Result<()> {
-        if parse_name_status(b"A\0.changes\\unreleased\\fake.yaml\0").is_ok() {
-            bail!("Git backslash filename accepted as a directory");
+        let paths = parse_name_status(b"A\0.changes\\unreleased\\fake.yaml\0")?;
+        if paths != [r".changes\unreleased\fake.yaml"]
+            || !matches!(classify_paths(&paths), ChangeClass::Required(_))
+        {
+            bail!("Git backslash filename was reinterpreted as a directory");
         }
         for content in [
             "component:\u{a0}CLI\nkind: fixed\nbody: text\n",
@@ -1354,6 +1433,39 @@ bash "$1"
                 bail!("noncanonical YAML separator accepted");
             }
         }
+        Ok(())
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn literal_backslashes_in_git_paths_keep_their_real_directory() -> Result<()> {
+        let dir = tempfile::tempdir()?;
+        let root = dir.path();
+        run_git_checked(root, ["init", "--quiet"])?;
+        std::fs::create_dir_all(root.join("tests/fixtures"))?;
+        let test_file = r"tests/fixtures/a\b.txt";
+        std::fs::write(root.join(test_file), "fixture")?;
+        run_git_checked(root, ["add", "--", "tests"])?;
+        let paths = staged_paths(root)?;
+        if paths != [test_file] {
+            bail!("Git path lost its literal backslash");
+        }
+        validate_staged(root, &paths)?;
+
+        let ordinary = r"tests\ordinary.rs";
+        std::fs::write(root.join(ordinary), "ordinary source")?;
+        run_git_checked(root, ["add", "--all"])?;
+        if validate_staged(root, &staged_paths(root)?).is_ok() {
+            bail!("a filename alone created a test directory exemption");
+        }
+        let output = Path::new(".changes/unreleased/Release-fixed.yaml");
+        write_fragment(
+            root,
+            output,
+            "component: Release\nkind: fixed\nbody: Valid note\n",
+        )?;
+        run_git_checked(root, ["add", "--", ".changes"])?;
+        validate_staged(root, &staged_paths(root)?)?;
         Ok(())
     }
 
