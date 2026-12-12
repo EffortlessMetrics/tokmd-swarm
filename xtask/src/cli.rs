@@ -1727,6 +1727,14 @@ pub struct PublishArgs {
     #[arg(long)]
     pub plan: bool,
 
+    /// Print the resolved workspace version and ordered plan as one JSON object.
+    #[arg(long, requires = "plan", conflicts_with_all = ["from", "tag"])]
+    pub json: bool,
+
+    /// Require a matching `--plan --json` result before starting or resuming.
+    #[arg(long, value_name = "PATH", requires = "receipt")]
+    pub expected_plan: Option<std::path::PathBuf>,
+
     /// Query exact publish-plan versions on crates.io and write a fail-closed receipt.
     #[arg(
         long,

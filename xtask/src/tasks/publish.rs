@@ -76,6 +76,39 @@ pub struct PublishPlan {
     pub predecessors: BTreeMap<String, BTreeSet<String>>,
 }
 
+/// The workflow records this projection before the registry step. Eligibility
+/// and dependency order always come from the same resolved Rust plan.
+#[derive(Debug, Deserialize, Serialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+struct PublishPlanSummary {
+    schema: String,
+    workspace_version: String,
+    publish_order: Vec<String>,
+}
+
+impl PublishPlan {
+    fn summary(&self) -> PublishPlanSummary {
+        PublishPlanSummary {
+            schema: "tokmd.publish_plan.v1".into(),
+            workspace_version: self.workspace_version.clone(),
+            publish_order: self.publish_order.clone(),
+        }
+    }
+
+    fn require_expected_plan(&self, path: &Path) -> Result<()> {
+        let bytes = fs::read(path)
+            .with_context(|| format!("read expected publication plan {}", path.display()))?;
+        let expected: PublishPlanSummary =
+            serde_json::from_slice(&bytes).context("invalid expected publication plan")?;
+        if self.publish_order.is_empty() || expected != self.summary() {
+            bail!(
+                "expected publication plan differs from the resolved workspace version or crate order"
+            );
+        }
+        Ok(())
+    }
+}
+
 const PUBLISH_RECEIPT_SCHEMA: &str = "tokmd.publish_receipt.v3";
 const PUBLISH_RECEIPT_VERSION: u32 = 3;
 const PUBLISH_REGISTRY_ID: &str = "crates.io:https://crates.io";
@@ -313,6 +346,7 @@ pub fn run(args: PublishArgs) -> Result<()> {
         .env_remove("CARGO_REGISTRY_TOKEN")
         .env_remove("CARGO_REGISTRIES_CRATES_IO_TOKEN")
         .no_deps()
+        .other_options(vec!["--locked".to_owned()])
         .exec()
         .context("Failed to load cargo metadata")?;
 
@@ -327,6 +361,12 @@ pub fn run(args: PublishArgs) -> Result<()> {
     }
 
     validate_publish_mode(&args)?;
+
+    // Check both fresh and resumed runs before creating a checkpoint,
+    // consulting the registry or giving Cargo an opportunity to upload.
+    if let Some(path) = args.expected_plan.as_deref() {
+        plan.require_expected_plan(path)?;
+    }
 
     if let Some(path) = args.receipt.as_deref() {
         args.receipt = Some(validated_publish_receipt_path(
@@ -384,7 +424,11 @@ pub fn run(args: PublishArgs) -> Result<()> {
     };
     // Handle --plan mode: just print and exit
     if args.plan {
-        print_plan(&plan, &args);
+        if args.json {
+            println!("{}", serde_json::to_string(&plan.summary())?);
+        } else {
+            print_plan(&plan, &args);
+        }
         return Ok(());
     }
 
@@ -4238,6 +4282,68 @@ mod tests {
             bail!(
                 "published and already-present visibility loss must persist as reloadable blockers"
             );
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn expected_plan_rejects_changes_in_order_members_version_and_format() -> Result<()> {
+        let dir = tempdir()?;
+        let path = dir.path().join("expected-plan.json");
+        let plan = receipt_test_plan();
+        assert!(plan.require_expected_plan(&path).is_err());
+        let selected = plan.summary();
+        fs::write(&path, serde_json::to_vec(&selected)?)?;
+        plan.require_expected_plan(&path)?;
+
+        for (field, value) in [
+            ("schema", serde_json::json!("unknown")),
+            ("workspace_version", serde_json::json!("1.15.1")),
+            ("publish_order", serde_json::json!(["tokmd", "tokmd-core"])),
+            ("publish_order", serde_json::json!(["tokmd-core"])),
+            (
+                "publish_order",
+                serde_json::json!(["tokmd-core", "tokmd", "extra"]),
+            ),
+            ("publish_order", serde_json::json!(["tokmd", "tokmd"])),
+            ("publish_order", serde_json::json!(null)),
+            ("unrecognized", serde_json::json!(true)),
+        ] {
+            let mut altered = serde_json::to_value(&selected)?;
+            altered[field] = value;
+            fs::write(&path, serde_json::to_vec(&altered)?)?;
+            assert!(plan.require_expected_plan(&path).is_err(), "{field}");
+        }
+        fs::write(&path, b"{")?;
+        assert!(plan.require_expected_plan(&path).is_err());
+        Ok(())
+    }
+
+    #[test]
+    fn workflow_plan_options_require_the_corresponding_publish_mode() -> Result<()> {
+        for invalid in [
+            vec!["--json"],
+            vec!["--expected-plan", "plan.json"],
+            vec!["--expected-plan", "plan.json", "--plan"],
+            vec!["--plan", "--json", "--from", "tokmd"],
+        ] {
+            assert!(
+                XtaskCli::try_parse_from(["xtask", "publish"].into_iter().chain(invalid)).is_err()
+            );
+        }
+        for resume in [false, true] {
+            let mut args = vec![
+                "xtask",
+                "publish",
+                "--expected-plan",
+                "plan.json",
+                "--receipt",
+                "receipt.json",
+            ];
+            if resume {
+                args.push("--resume");
+            }
+            XtaskCli::try_parse_from(args)?;
         }
         Ok(())
     }
