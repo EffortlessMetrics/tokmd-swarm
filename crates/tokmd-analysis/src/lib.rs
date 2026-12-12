@@ -60,6 +60,13 @@ mod topics;
 mod util;
 
 pub use analysis::{AnalysisContext, AnalysisPreset, AnalysisRequest, ImportGranularity, analyze};
+
+/// Internal support for the matching tokmd CLI.
+#[doc(hidden)]
+pub mod __cli {
+    pub use crate::analysis::analyze_redacted_inventory;
+}
+
 pub use derived::{build_tree, derive_report};
 #[cfg(feature = "effort")]
 pub use effort::{EffortLayer, EffortModelKind, EffortRequest};

@@ -218,7 +218,7 @@ Produced by `tokmd --format json` or `tokmd lang --format json`.
 }
 ```
 
-## Local publication receipt
+## Publication receipt
 
 `cargo xtask publish --receipt <path>` writes
 `tokmd.publish_receipt.v3`. This operator artifact is separate from the public
@@ -236,7 +236,13 @@ states are `planned`, `in_progress`, `published`, `already_present`, `yanked`,
 visibility, dependency-closure evidence, bootstrap intent, reason, and
 `updated_at`. `complete` requires every planned exact version to be live,
 non-yanked, and represented as `published` or `already_present`; a stored
-visibility value is rechecked on every resume.
+visibility value is rechecked on every resume. A delayed registry observation
+can leave an attempted `published` or `already_present` crate with false
+visibility and an explanatory reason. A blocked crate can retain its prior
+state in `blocked_from`. Only `planned` before any attempt or an explicit
+`failed` state permits a return to retryable work after a missing observation.
+An older blocked entry without this field remains blocked until live inventory
+establishes presence.
 
 The publisher paces inventory requests and invokes Cargo with
 `--registry crates-io`, so observation identity and the mutation target cannot
@@ -245,8 +251,9 @@ generation, rejects equal-generation divergence, and atomically restores a
 valid temporary or backup snapshot over an absent or corrupt canonical file.
 
 Earlier receipt schemas are rejected because they lack the immutable identity
-binding. The file is local crash-recovery state, not authorization or a hosted
-durable upload. It does not prove the terminal preflight, tag, GitHub Release,
+binding. The stable tag job uploads its recovery checkpoint together with its
+workflow identity and independent registry inventory. That checkpoint alone
+does not authorize publication or prove the terminal preflight, tag, GitHub Release,
 assets, consumer installation, Action alias, or GHCR alias.
 
 ### Language Receipt Fields
