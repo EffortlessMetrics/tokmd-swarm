@@ -1,0 +1,132 @@
+//! Exercise checkout discovery and deterministic baseline comparison through the real CLI.
+#![cfg(all(feature = "git", feature = "analysis"))]
+
+use std::fs;
+use std::path::Path;
+use std::process::Command;
+use std::time::Duration;
+
+use anyhow::{Context, Result, ensure};
+use serde_json::Value;
+
+fn isolated(root: &Path, program: &str) -> Command {
+    let mut command = Command::new(program);
+    for (name, _) in std::env::vars_os() {
+        if name.to_string_lossy().starts_with("GIT_")
+            || name.to_string_lossy().starts_with("TOKMD_")
+        {
+            command.env_remove(name);
+        }
+    }
+    command
+        .current_dir(root)
+        .env("GIT_CONFIG_NOSYSTEM", "1")
+        .env("GIT_CONFIG_GLOBAL", root.join(".git/unused"))
+        .env("TOKMD_CONFIG", root.join(".git/empty.toml"));
+    command
+}
+
+fn checkout(root: &Path, file: &str) -> Result<()> {
+    fs::create_dir(root)?;
+    let git = |args: &[&str]| -> Result<()> {
+        let output = isolated(root, "git")
+            .args([
+                "-c",
+                "user.name=Test",
+                "-c",
+                "user.email=test@example.invalid",
+            ])
+            .args(args)
+            .output()?;
+        ensure!(
+            output.status.success(),
+            "git {args:?}: {}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        Ok(())
+    };
+    git(&["init", "-q", "-b", "main"])?;
+    fs::write(root.join(".git/empty.toml"), "")?;
+    for function in ["first", "second"] {
+        fs::write(root.join(file), format!("fn {function}() {{}}\n"))?;
+        git(&["add", "--", file])?;
+        git(&["commit", "-q", "-m", function])?;
+    }
+    Ok(())
+}
+
+fn tokmd(root: &Path) -> assert_cmd::Command {
+    let mut command = assert_cmd::Command::from_std(isolated(root, env!("CARGO_BIN_EXE_tokmd")));
+    command
+        .timeout(Duration::from_secs(15))
+        .args(["--config", "none", "--no-progress"]);
+    command
+}
+
+fn cockpit(root: &Path, baseline: Option<&Path>) -> Result<Value> {
+    let mut command = tokmd(root);
+    command.args([
+        "cockpit", "--base", "HEAD~1", "--head", "HEAD", "--format", "json",
+    ]);
+    if let Some(file) = baseline {
+        command.arg("--baseline").arg(file);
+    }
+    let output = command.output()?;
+    ensure!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    Ok(serde_json::from_slice(&output.stdout)?)
+}
+
+#[cfg(unix)]
+#[test]
+fn cockpit_selects_the_checkout_with_a_trailing_space() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let ordinary = dir.path().join("repo");
+    let space = dir.path().join("repo ");
+    checkout(&ordinary, "ordinary.rs")?;
+    checkout(&space, "space.rs")?;
+    for (root, expected) in [(&ordinary, "ordinary.rs"), (&space, "space.rs")] {
+        let report = cockpit(root, None)?;
+        assert_eq!(
+            report
+                .pointer("/review_plan/0/path")
+                .and_then(Value::as_str),
+            Some(expected)
+        );
+    }
+    Ok(())
+}
+
+#[test]
+fn relative_and_absolute_baselines_exclude_only_the_selected_receipt() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let root = dir.path().join("repo");
+    checkout(&root, "unit.rs")?;
+    let name = Path::new("baseline.json");
+    tokmd(&root)
+        .args(["baseline", ".", "--determinism", "--output"])
+        .arg(name)
+        .assert()
+        .success();
+    for selected in [root.join(name), name.to_owned(), Path::new(".").join(name)] {
+        let report = cockpit(&root, Some(&selected))?;
+        let gate = report
+            .pointer("/evidence/determinism")
+            .context("missing determinism comparison")?;
+        assert_eq!(gate["status"], "pass", "{selected:?}: {gate}");
+        assert_eq!(gate["expected_hash"], gate["actual_hash"]);
+    }
+    // A neighboring file is still part of the source hash.
+    fs::write(root.join("another.rs"), "fn other() {}\n")?;
+    let changed = cockpit(&root, Some(name))?;
+    assert_eq!(
+        changed
+            .pointer("/evidence/determinism/status")
+            .and_then(Value::as_str),
+        Some("warn")
+    );
+    Ok(())
+}
