@@ -1,6 +1,6 @@
 //! Ranking and packing strategies for context file selection.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashSet};
 
 use crate::cli::ValueMetric;
 use tokmd_core::context_git::GitScores;
@@ -115,11 +115,13 @@ pub fn pack_spread(
         }
     }
 
-    // Greedy fill remaining budget.
-    let mut remaining: Vec<_> = parents
-        .iter()
-        .filter(|r| !selected.iter().any(|s| s.path == r.path))
-        .collect();
+    // Keep the parent order for stable ties. Index the spread picks by
+    // path only, then reuse the parent buffer for the greedy fill.
+    let mut remaining = parents;
+    {
+        let picked: HashSet<_> = selected.iter().map(|row| row.path.as_str()).collect();
+        remaining.retain(|row| !picked.contains(row.path.as_str()));
+    }
 
     remaining.sort_by(|a, b| {
         let va = get_value(a, metric, git_scores);
