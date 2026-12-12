@@ -983,6 +983,15 @@ reason = "Check PR composition and admission before allocating the Rust lane."
 covered_by = ["python3 -m unittest discover -s scripts -p ci_qualification*_test.py"]
 
 [[allow]]
+glob = "scripts/release_preflight_test.py"
+kind = "ci_contract_test"
+owner = "release/ci"
+surface = "release"
+classification = "test_fixture"
+reason = "Exercise release preflight timing, cache outcomes and terminal command records offline."
+covered_by = ["python3 -m unittest scripts/release_preflight_test.py"]
+
+[[allow]]
 glob = "scripts/ci_budget_test.py"
 kind = "ci_contract_test"
 owner = "release/ci"
