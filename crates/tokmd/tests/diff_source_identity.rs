@@ -391,3 +391,41 @@ fn dangling_manifest_does_not_fall_back_to_language_data() -> Result<()> {
     fs::write(run.join("missing.json"), r#"{"artifacts":["lang.json"]}"#)?;
     assert_delta(&run, &to)
 }
+
+#[test]
+fn semantic_errors_in_noisy_paths_only_suggest_local_receipt_repair() -> Result<()> {
+    let root = tempdir()?;
+    let run = root.path().join("timeout rate_limit toml");
+    fs::create_dir(&run)?;
+    let from = run.join("receipt.json");
+    let to = root.path().join("new.json");
+    fs::write(&to, receipt(25))?;
+    fs::write(run.join("lang.json"), receipt(900))?;
+
+    let mut incompatible = manifest("lang.json");
+    *incompatible.get_mut("schema_version").context("version")? = json!(999);
+    for malformed in [
+        json!({"artifacts":["module.json"]}),
+        json!({"mode":"module"}),
+        incompatible,
+        manifest("../new.json"),
+        manifest("receipt.json"),
+    ] {
+        fs::write(&from, malformed.to_string())?;
+        for source in [&from, &run] {
+            let error = assert_refused(source, &to)?;
+            assert!(error.contains("regenerate the receipt"), "{error}");
+            for unrelated in [
+                "upstream service",
+                "Retry-After",
+                "network",
+                "Check TOML syntax",
+            ] {
+                assert!(!error.contains(unrelated), "{error}");
+            }
+        }
+    }
+
+    fs::write(&from, receipt(10))?;
+    assert_delta(&from, &to)
+}

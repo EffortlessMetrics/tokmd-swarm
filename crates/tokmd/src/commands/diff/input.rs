@@ -1,5 +1,6 @@
 //! Distinguish directly selected language receipts from run manifests.
 
+use crate::error_hints::InvalidDiffReceipt;
 use anyhow::{Context, Result, bail};
 use std::path::Path;
 use tokmd_types::LangReport;
@@ -22,7 +23,10 @@ pub(super) fn load_lang_report(path: &Path) -> Result<LangReport> {
 
     match read_diff_input(&selected)? {
         DiffInput::Language(report) if !directory => Ok(report),
-        DiffInput::Language(_) => bail!("Expected a run manifest at {}", selected.display()),
+        DiffInput::Language(_) => bail!(InvalidDiffReceipt(format!(
+            "Expected a run manifest at {}",
+            selected.display()
+        ))),
         DiffInput::Run(lang_file) => {
             let root = selected
                 .parent()
@@ -30,7 +34,10 @@ pub(super) fn load_lang_report(path: &Path) -> Result<LangReport> {
                 .unwrap_or(Path::new("."));
             let artifact =
                 tokmd_scan::canonicalize_bounded_path(root, &lang_file).with_context(|| {
-                    format!("Invalid lang_file {lang_file:?} in {}", selected.display())
+                    InvalidDiffReceipt(format!(
+                        "Invalid lang_file {lang_file:?} in {}",
+                        selected.display()
+                    ))
                 })?;
             read_language_artifact(&artifact)
         }
@@ -40,7 +47,10 @@ pub(super) fn load_lang_report(path: &Path) -> Result<LangReport> {
 fn read_language_artifact(path: &Path) -> Result<LangReport> {
     match read_diff_input(path)? {
         DiffInput::Language(report) => Ok(report),
-        DiffInput::Run(_) => bail!("Expected a language receipt at {}", path.display()),
+        DiffInput::Run(_) => bail!(InvalidDiffReceipt(format!(
+            "Expected a language receipt at {}",
+            path.display()
+        ))),
     }
 }
 
@@ -94,27 +104,27 @@ fn read_diff_input(path: &Path) -> Result<DiffInput> {
                 .count()
                 != 1
             {
-                bail!(
+                bail!(InvalidDiffReceipt(format!(
                     "Failed to parse run receipt {}: expected one lang.json artifact",
                     path.display()
-                );
+                )));
             }
             Ok(DiffInput::Run("lang.json".into()))
         }
-        _ => bail!(
+        _ => bail!(InvalidDiffReceipt(format!(
             "Failed to parse lang receipt from {}: expected an unambiguous language receipt or run manifest",
             path.display()
-        ),
+        ))),
     }
 }
 
 fn check_diff_schema(path: &Path, version: u32) -> Result<()> {
     if version != tokmd_types::SCHEMA_VERSION {
-        bail!(
+        bail!(InvalidDiffReceipt(format!(
             "Failed to parse JSON from {}: unsupported schema_version {version}. Expected {}",
             path.display(),
             tokmd_types::SCHEMA_VERSION
-        );
+        )));
     }
     Ok(())
 }
