@@ -7,6 +7,7 @@ use tokmd_types::ContextFileRow;
 
 use super::render::bundle_source_path;
 use crate::cli::CliContextArgs;
+use crate::error_hints::OutputAlias;
 
 #[cfg(unix)]
 type FileId = (u64, u64);
@@ -76,9 +77,11 @@ pub(crate) fn check(args: &CliContextArgs, selected: &[ContextFileRow]) -> Resul
         for (other, resolved, identity) in &destinations {
             ensure!(
                 physical != *resolved && (id.is_none() || id != *identity),
-                "Output destinations {} and {} refer to the same file. Choose distinct paths",
-                path.display(),
-                other.display()
+                OutputAlias(format!(
+                    "Output destinations {} and {} refer to the same file. Choose distinct paths",
+                    path.display(),
+                    other.display()
+                ))
             );
         }
         destinations.push((path, physical, id));
@@ -91,21 +94,26 @@ pub(crate) fn check(args: &CliContextArgs, selected: &[ContextFileRow]) -> Resul
     // Keep protecting that input even when selection is empty. Modeled names
     // can also resolve to outputs, so check the paths the renderer will open.
     let roots = args.paths.as_deref().unwrap_or_default();
-    let explicit = roots.iter().filter(|path| path.is_file()).cloned();
-    let rendered = selected
-        .iter()
-        .map(|row| bundle_source_path(&row.path, roots));
-    for path in explicit.chain(rendered) {
+    let check_source = |path: &Path| -> Result<()> {
         let id =
-            file_id(&path).with_context(|| format!("Failed to open file: {}", path.display()))?;
+            file_id(path).with_context(|| format!("Failed to open file: {}", path.display()))?;
         for (output, _, target) in &destinations {
             ensure!(
                 target.as_ref() != Some(&id),
-                "Output {} aliases selected source {}. Choose a different destination",
-                output.display(),
-                path.display()
+                OutputAlias(format!(
+                    "Output {} aliases selected source {}. Choose a different destination",
+                    output.display(),
+                    path.display()
+                ))
             );
         }
+        Ok(())
+    };
+    for path in roots.iter().filter(|p| p.is_file()) {
+        check_source(path)?;
+    }
+    for row in selected {
+        check_source(&bundle_source_path(&row.path, roots))?;
     }
     Ok(())
 }
