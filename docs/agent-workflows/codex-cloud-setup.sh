@@ -50,7 +50,8 @@ mkdir -p "$node_root"
 # Resolve the latest release from Node.js, then download that exact archive.
 node_dist=https://nodejs.org/dist
 node_checksum=$(curl --proto '=https' --tlsv1.2 -fsSL "$node_dist/latest/SHASUMS256.txt" |
-    awk -v arch="$node_arch" '$2 ~ ("^node-v[0-9]+\\.[0-9]+\\.[0-9]+-linux-" arch "\\.tar\\.xz$") { print }')
+    awk -v arch="$node_arch" '$2 ~ ("^node-v[0-9]+\\.[0-9]+\\.[0-9]+-linux-" arch "\\.tar\\.xz$") { print }' |
+    sort -k2,2V | tail -n 1)
 if [[ -z "$node_checksum" ]]; then
     printf 'No official Node.js Linux archive found for %s\n' "$node_arch" >&2
     exit 1

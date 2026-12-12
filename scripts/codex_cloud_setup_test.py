@@ -25,7 +25,7 @@ class CloudSetup(unittest.TestCase):
         # Keep downloads and the real rustup out of the fixture's PATH.
         base = self.home / "base"
         base.mkdir(parents=True)
-        for name in ("bash", "sh", "awk", "ln", "mkdir"):
+        for name in ("bash", "sh", "awk", "ln", "mkdir", "sort", "tail"):
             (base / name).symlink_to(shutil.which(name))
         self.env = dict(
             HOME=str(self.home), CARGO_HOME=str(cargo), PATH=str(base), TRACE=str(self.trace),
@@ -39,7 +39,12 @@ class CloudSetup(unittest.TestCase):
         self.tool(cargo / "bin/uname", 'echo "x86_64"')
         self.tool(cargo / "bin/curl", """
 case "$*" in
-    */latest/SHASUMS256.txt) printf '%s  %s\\n' "$SHA256" "$NODE_ARCHIVE" ;;
+    */latest/SHASUMS256.txt)
+        if [ -n "$NODE_RELEASES" ]; then
+            printf '%s\\n' "$NODE_RELEASES"
+        else
+            printf '%s  %s\\n' "$SHA256" "$NODE_ARCHIVE"
+        fi ;;
     */v25.1.0/"$NODE_ARCHIVE -o "*)
         while [ "$1" != "-o" ]; do shift; done
         cp "$HOME/$NODE_ARCHIVE" "$2" ;;
@@ -92,6 +97,25 @@ if [ "$*" = "$MISSING" ]; then exit 8; fi""")
         self.assertEqual((current / "bin/node").read_bytes(), (source / "bin/node").read_bytes())
         self.assertFalse(list(self.node.parent.glob(".install.*")))
         self.assertIn("node --version", self.invoke("--check"))
+
+    def test_latest_node_prefers_the_highest_stable_version_for_this_architecture(self):
+        # The newest eligible archive is neither the first nor the last match.
+        # Sorting the names as plain text would pick 25.9 over 25.11.
+        self.cache_node()
+        selected = self.node.parent / "v25.11.0"
+        self.tool(selected / "bin/node", 'echo "v25.11.0"')
+        records = [
+            "node-v25.1.0-linux-x64.tar.xz",
+            "node-v25.9.0-linux-x64.tar.xz",
+            "node-v25.11.0-linux-x64.tar.xz",
+            "node-v25.10.2-linux-x64.tar.xz",
+            "node-v26.0.0-rc.1-linux-x64.tar.xz",
+            "node-v26.0.0-linux-arm64.tar.xz",
+        ]
+        self.env["NODE_RELEASES"] = "\n".join(f"{'a' * 64}  {name}" for name in records)
+        calls = self.invoke()
+        self.assertIn("node --version", calls)
+        self.assertEqual((self.node.parent / "current").resolve(), selected)
 
     def test_setup_installs_both_gate_components_and_fetches_with_lock(self):
         self.cache_node()
