@@ -1,6 +1,7 @@
 """Run the RIPR inventory profile against a two-commit corpus and a clean RIPR checkout."""
 
 import argparse
+import glob
 import hashlib
 import json
 import os
@@ -58,6 +59,14 @@ def digest(data):
     return hashlib.sha256(data).hexdigest()
 
 
+def file_digest(path):
+    hasher = hashlib.sha256()
+    with path.open("rb") as source:
+        for chunk in iter(lambda: source.read(1024 * 1024), b""):
+            hasher.update(chunk)
+    return hasher.hexdigest()
+
+
 def invoke(args, cwd, env):
     return subprocess.run(args, cwd=cwd, env=env, check=True, capture_output=True, timeout=60).stdout
 
@@ -72,6 +81,11 @@ def require(condition, description):
 
 
 def scan(binary, repo, env, mode, exclusions):
+    # The scanner matches absolute names. Only an 'out' or 'target' inside
+    # the checkout belongs to the profile, even when TMPDIR has that name.
+    location = repo.as_posix().lstrip("/").replace("\\", "\\\\")
+    prefix = glob.escape(location).replace("{", "[{]").replace("}", "[}]")
+    exclusions = [f"**/{prefix}/{rule}" for rule in exclusions]
     args = [binary, *OPTIONS, mode]
     for pattern in exclusions:
         args += ["--exclude", pattern]
@@ -262,14 +276,17 @@ def main():
             ripr = args.ripr.resolve(strict=True)
             expected = {"head": args.ripr_head, "remote": RIPR_REMOTE}
             require(checkout_identity(ripr, env) == expected, "RIPR checkout does not match the requested origin and HEAD")
-        tool_digest = digest(binary.read_bytes())
+        tool_digest = file_digest(binary)
         exclusions = [pattern for rules in EXCLUSIONS.values() for pattern in rules]
-        sample = corpus(binary, tmp / "corpus", env, exclusions)
+        # Keep the corpus below an excluded ancestor as a standing control.
+        parent = tmp / "target"
+        parent.mkdir()
+        sample = corpus(binary, parent / "corpus", env, exclusions)
         live = None
         if not args.corpus_only:
             live = observe(binary, ripr, env, exclusions)
             require(live["repository"] == expected and live["files"], "missing or mismatched RIPR result")
-        require(digest(binary.read_bytes()) == tool_digest, "tokmd executable changed during the proof")
+        require(file_digest(binary) == tool_digest, "tokmd executable changed during the proof")
         print(canonical({
             "profile": "ripr_inventory_v1",
             "metric_definition_version": 1,

@@ -22,7 +22,11 @@ The proof supplies the full tokmd configuration and its explicit exclusions.
 | Build output | Exclude `target/`, `dist/`, and `out/`. |
 | Remaining source-root inventory | Include recognized visible files under the three roots. |
 
-Directory patterns match at any depth. These rules use paths and filenames.
+Directory patterns match at any depth inside the checkout. The proof
+prefixes the rules with the literal checkout path for each scan so that
+an ancestor named _target_ cannot remove the entire inventory.
+The exclusion digest covers the portable profile rules. The machine-local
+checkout prefix is absent from the proof record.
 Files in the chosen roots may have other conventions, including generated or
 test content in otherwise selected files.
 
