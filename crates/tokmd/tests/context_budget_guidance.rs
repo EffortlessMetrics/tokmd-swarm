@@ -220,3 +220,116 @@ fn budget_guidance_does_not_count_as_saved_bundle_or_log_bytes() -> Result<()> {
     }
     Ok(())
 }
+
+// The broken implementation streams bundle.txt into itself. Keep even a
+// regression tightly bounded, including the first run with an empty budget.
+#[cfg(target_os = "linux")]
+fn bounded_bundle(root: &Path) -> Command {
+    let mut cmd = Command::new("prlimit");
+    cmd.current_dir(root)
+        .timeout(Duration::from_secs(5))
+        .env("RAYON_NUM_THREADS", "2")
+        .args(["--cpu=2", "--as=1073741824", "--fsize=32768", "--"])
+        .arg(env!("CARGO_BIN_EXE_tokmd"))
+        .args(["context", "--mode", "bundle", "--force"]);
+    cmd
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn repeated_absolute_bundle_and_log_never_become_inputs() -> Result<()> {
+    let dir = tempdir()?;
+    let root = dir.path();
+    let content = source(true);
+    fs::write(root.join("sample.rs"), &content)?;
+    let bundle = root.join("bundle.txt");
+    let log = root.join("context.jsonl");
+    let expected = format!("// === sample.rs ===\n{content}\n");
+    assert_eq!(expected.len(), 465);
+    for (i, budget) in ["1", "1000", "1000"].iter().enumerate() {
+        bounded_bundle(root)
+            .args(["--budget", budget, "--output"])
+            .arg(&bundle)
+            .arg("--log")
+            .arg(&log)
+            .assert()
+            .success()
+            .stdout("");
+        let bytes = fs::read(&bundle)?;
+        let wanted = if i == 0 { "" } else { &expected };
+        assert_eq!(bytes, wanted.as_bytes());
+        let records = fs::read_to_string(&log)?;
+        assert_eq!(records.lines().count(), i + 1);
+        let last = records
+            .lines()
+            .last()
+            .ok_or_else(|| anyhow::anyhow!("missing log"))?;
+        let record: serde_json::Value = serde_json::from_str(last)?;
+        assert_eq!(record["total_bytes"], bytes.len());
+        assert_eq!(record["file_count"], usize::from(i > 0));
+    }
+    Ok(())
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn linked_output_does_not_truncate_the_selected_source() -> Result<()> {
+    let dir = tempdir()?;
+    let root = dir.path();
+    let input = root.join("sample.rs");
+    let content = source(true);
+    fs::write(&input, &content)?;
+    fs::hard_link(&input, root.join("bundle.txt"))?;
+    bounded_bundle(root)
+        .args(["--budget", "1000", "--output", "bundle.txt"])
+        .assert()
+        .code(1)
+        .stdout("")
+        .stderr(predicate::str::contains("hard link to selected source"));
+    assert_eq!(fs::read_to_string(&input)?, content);
+    Ok(())
+}
+
+#[test]
+fn context_only_excludes_exact_destinations_across_root_spellings() -> Result<()> {
+    let dir = tempdir()?;
+    let root = dir.path().join("repo");
+    fs::create_dir_all(root.join("sub"))?;
+    for file in [
+        "[b]undle.rs",
+        "bundle.rs",
+        "sub/[b]undle.rs",
+        "log.rs",
+        "sub/log.rs",
+    ] {
+        fs::write(root.join(file), source(false))?;
+    }
+    for scan in [Path::new("repo"), root.as_path()] {
+        for dest in [Path::new("repo"), root.as_path(), dir.path()] {
+            let out = dest.join("[b]undle.rs");
+            let log = dest.join("log.rs");
+            let output = Command::new(env!("CARGO_BIN_EXE_tokmd"))
+                .current_dir(dir.path())
+                .arg("context")
+                .arg(scan)
+                .args(["--mode", "json", "--force", "--budget", "100k", "--output"])
+                .arg(&out)
+                .arg("--log")
+                .arg(&log)
+                .output()?;
+            assert!(output.status.success(), "{output:?}");
+            let receipt: tokmd_types::ContextReceipt =
+                serde_json::from_slice(&fs::read(dir.path().join(out))?)?;
+            let paths: Vec<_> = receipt.files.iter().map(|row| &row.path).collect();
+            assert_eq!(
+                paths.len(),
+                if dest == dir.path() { 5 } else { 3 },
+                "{paths:?}"
+            );
+            for name in ["repo/bundle.rs", "repo/sub/[b]undle.rs", "repo/sub/log.rs"] {
+                assert!(paths.iter().any(|path| path.ends_with(name)), "{paths:?}");
+            }
+        }
+    }
+    Ok(())
+}

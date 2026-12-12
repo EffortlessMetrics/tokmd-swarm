@@ -1,11 +1,11 @@
 use std::io::Write;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 
 use crate::cli;
 use anyhow::Result;
 use tokmd_model as model;
 use tokmd_scan as scan;
-use tokmd_scan::{add_exclude_pattern, normalize_exclude_pattern};
+use tokmd_scan::{add_exclude_pattern, exclude::output_exclusion};
 use tokmd_types::ContextExcludedPath;
 
 use crate::context_pack;
@@ -34,31 +34,29 @@ fn handle_with_selection(
 
     // Scan and create export data
     progress.set_message("Scanning codebase...");
-    let mut scan_args = global.clone();
+    let mut excluded_patterns = global.excluded.clone();
     let mut excluded_paths: Vec<ContextExcludedPath> = Vec::new();
-    add_excluded_path(
-        &root,
-        args.output.as_ref(),
-        "out_file",
-        &mut scan_args,
-        &mut excluded_paths,
-    );
-    add_excluded_path(
-        &root,
-        args.bundle_dir.as_ref(),
-        "bundle_dir",
-        &mut scan_args,
-        &mut excluded_paths,
-    );
-    add_excluded_path(
-        &root,
-        args.log.as_ref(),
-        "log_file",
-        &mut scan_args,
-        &mut excluded_paths,
-    );
-    let scan_opts = tokmd_settings::ScanOptions::from(&scan_args);
-    let languages = scan::scan(&paths, &scan_opts)?;
+    let mut outputs = Vec::new();
+    for (destination, reason) in [
+        (args.output.as_deref(), "out_file"),
+        (args.bundle_dir.as_deref(), "bundle_dir"),
+        (args.log.as_deref(), "log_file"),
+    ] {
+        let Some(path) = destination else { continue };
+        outputs.push(path);
+        // Receipt labels are relative to the root. Only exact filesystem
+        // destinations should be excluded, never every matching basename.
+        let (display, pattern) = output_exclusion(&root, path)?;
+        if !pattern.is_empty() && !excluded_paths.iter().any(|p| p.path == display) {
+            add_exclude_pattern(&mut excluded_patterns, pattern);
+            excluded_paths.push(ContextExcludedPath {
+                path: display,
+                reason: reason.to_owned(),
+            });
+        }
+    }
+    let scan_opts = tokmd_settings::ScanOptions::from(global);
+    let languages = scan::scan_excluding_outputs(&paths, &scan_opts, &outputs)?;
     let module_roots = args.module_roots.clone().unwrap_or_default();
     let module_depth = args.module_depth.unwrap_or(2);
 
@@ -170,7 +168,7 @@ fn handle_with_selection(
             utilization,
             args.force,
             &excluded_paths,
-            &scan_args.excluded,
+            &excluded_patterns,
             &select_result,
         )?
     } else {
@@ -210,29 +208,6 @@ fn handle_with_selection(
     }
 
     Ok(())
-}
-
-fn add_excluded_path(
-    root: &Path,
-    path: Option<&PathBuf>,
-    reason: &str,
-    scan_args: &mut cli::GlobalArgs,
-    excluded_paths: &mut Vec<ContextExcludedPath>,
-) {
-    let Some(path) = path else { return };
-    let pattern = normalize_exclude_pattern(root, path);
-    if pattern.is_empty() {
-        return;
-    }
-
-    let _ = add_exclude_pattern(&mut scan_args.excluded, pattern.clone());
-
-    if !excluded_paths.iter().any(|p| p.path == pattern) {
-        excluded_paths.push(ContextExcludedPath {
-            path: pattern,
-            reason: reason.to_string(),
-        });
-    }
 }
 
 #[cfg(test)]

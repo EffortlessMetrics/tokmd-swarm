@@ -26,6 +26,40 @@ pub(crate) fn determine_output_destination(args: &cli::CliContextArgs) -> String
     }
 }
 
+/// Canonical paths cannot distinguish two names for the same inode. Only
+/// inspect selected inputs when the destination actually has multiple links.
+#[cfg(unix)]
+pub(super) fn check_output_links(
+    output: &Path,
+    selected: &[ContextFileRow],
+    args: &cli::CliContextArgs,
+) -> Result<()> {
+    use std::os::unix::fs::MetadataExt;
+
+    let target = match output.metadata() {
+        Ok(target) if target.nlink() > 1 && target.is_file() => target,
+        Ok(_) => return Ok(()),
+        Err(err) if err.kind() == std::io::ErrorKind::NotFound => return Ok(()),
+        Err(err) => {
+            return Err(err).with_context(|| format!("Failed to inspect {}", output.display()));
+        }
+    };
+    for row in selected {
+        let path =
+            super::render::bundle_source_path(&row.path, args.paths.as_deref().unwrap_or_default());
+        let source = path
+            .metadata()
+            .with_context(|| format!("Failed to inspect {}", path.display()))?;
+        anyhow::ensure!(
+            (target.dev(), target.ino()) != (source.dev(), source.ino()),
+            "Output {} is a hard link to selected source {}. Choose a different destination",
+            output.display(),
+            path.display()
+        );
+    }
+    Ok(())
+}
+
 /// Write context output to its configured destination and return bytes written.
 ///
 /// Bundle output streams directly to avoid memory blowup. List and JSON output
@@ -38,6 +72,12 @@ pub(crate) fn write_to_destination(
     utilization: f64,
     select_result: &SelectResult,
 ) -> Result<usize> {
+    #[cfg(unix)]
+    if args.force
+        && let Some(output) = &args.output
+    {
+        check_output_links(output, selected, args)?;
+    }
     match args.output_mode {
         cli::ContextOutput::Bundle => write_bundle_to_destination(args, selected, select_result),
         cli::ContextOutput::List | cli::ContextOutput::Json => {
