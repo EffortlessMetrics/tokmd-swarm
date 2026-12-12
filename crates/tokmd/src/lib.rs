@@ -78,7 +78,7 @@ pub fn run() -> Result<()> {
         );
     }
     config::check_selected_profile(&config_ctx, profile_name.as_deref(), legacy_failure)?;
-    commands::dispatch(cli, &resolved)
+    commands::dispatch(cli, &resolved, &config_ctx)
 }
 
 /// Progress and warnings must not interrupt a report or mask a failed
@@ -98,7 +98,7 @@ pub fn exit_code(err: &anyhow::Error) -> i32 {
     if err.downcast_ref::<commands::UsageError>().is_some()
         || err.downcast_ref::<config::UnknownProfile>().is_some()
         || err
-            .downcast_ref::<error_hints::InvalidLangProfileFormat>()
+            .downcast_ref::<error_hints::InvalidTableProfileFormat>()
             .is_some()
     {
         2
