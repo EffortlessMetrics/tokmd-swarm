@@ -39,6 +39,10 @@ pub(super) fn select<'a>(
         warnings.push("saved export lacks original relative file names. Rerun analysis on the source paths for file-backed reports".into());
         return None;
     }
+    if req.limits.max_files == Some(0) {
+        warnings.push("saved export file-backed reports disabled by max_files=0".into());
+        return None;
+    }
     let Ok(root) = root.canonicalize() else {
         warnings.push("saved export has no accessible source directory".into());
         return None;

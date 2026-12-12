@@ -397,3 +397,38 @@ fn replaced_files_and_directories_cannot_redirect_saved_labels() -> Result<()> {
     assert!(report.complexity.is_none());
     Ok(())
 }
+
+#[test]
+fn zero_file_limit_does_not_depend_on_which_saved_files_are_still_local() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let root = dir.path();
+    fs::write(root.join("source.rs"), INCLUDED)?;
+    fs::write(
+        root.join("saved.json"),
+        invoke(root, &["export", "source.rs", "--format", "json"])?,
+    )?;
+    for moved in [false, true] {
+        if moved {
+            fs::rename(root.join("source.rs"), root.join("moved.rs"))?;
+        }
+        for near in [false, true] {
+            let mut args = vec![
+                "analyze",
+                "saved.json",
+                "--format",
+                "json",
+                "--preset",
+                "receipt",
+                "--no-git",
+                "--max-files",
+                "0",
+            ];
+            if near {
+                args.push("--near-dup");
+            }
+            let report = serde_json::from_slice(&invoke(root, &args)?)?;
+            inventory_only(report)?;
+        }
+    }
+    Ok(())
+}
