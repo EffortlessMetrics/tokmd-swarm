@@ -141,16 +141,19 @@ impl Drop for Generation {
         if self.keep {
             return;
         }
+        // Not every artifact is present. Report leftovers with one directory-level
+        // diagnostic, and never panic on a second I/O error during cleanup.
         for name in MEMBERS {
-            let _ = fs::remove_file(self.stage.join(name));
-            let _ = fs::remove_file(self.stage.join(format!("previous-{name}")));
-            let _ = fs::remove_file(self.stage.join(format!("original-{name}")));
+            drop(fs::remove_file(self.stage.join(name)));
+            drop(fs::remove_file(self.stage.join(format!("previous-{name}"))));
+            drop(fs::remove_file(self.stage.join(format!("original-{name}"))));
         }
         if let Err(error) = fs::remove_dir(&self.stage) {
-            eprintln!(
+            drop(writeln!(
+                io::stderr().lock(),
                 "Bundle staging cleanup incomplete at {}: {error}",
                 self.stage.display()
-            );
+            ));
         }
     }
 }
