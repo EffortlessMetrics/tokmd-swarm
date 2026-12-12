@@ -25,66 +25,63 @@ pub(in crate::analysis) fn run(
     outputs: &mut AnalysisOutputs,
     warnings: &mut Vec<String>,
 ) -> anyhow::Result<()> {
-    if input.include_git {
-        #[cfg(feature = "git")]
-        {
-            if input.has_host_root {
-                let repo_root = match tokmd_git::repo_root(input.root) {
-                    Some(root) => root,
-                    None => {
-                        warnings.push("git scan failed: not a git repo".to_string());
-                        std::path::PathBuf::new()
-                    }
-                };
-                if !repo_root.as_os_str().is_empty() {
-                    match tokmd_git::collect_history(
-                        &repo_root,
-                        input.max_commits,
-                        input.max_commit_files,
-                    ) {
-                        Ok(commits) => {
-                            #[cfg(unix)]
-                            if input.plan.git || input.plan.churn {
-                                super::super::files::check_enricher_paths(input.export, None)?;
-                            }
-                            if input.plan.git {
-                                match crate::git::build_git_report(
-                                    &repo_root,
-                                    input.export,
-                                    &commits,
-                                ) {
-                                    Ok(report) => outputs.git = Some(report),
-                                    Err(err) => warnings.push(format!("git scan failed: {}", err)),
-                                }
-                            }
-                            if input.plan.churn {
-                                outputs.churn = Some(crate::git::build_predictive_churn_report(
-                                    input.export,
-                                    &commits,
-                                    &repo_root,
-                                ));
-                            }
-                            if input.plan.fingerprint {
-                                outputs.fingerprint =
-                                    Some(crate::fingerprint::build_corporate_fingerprint(&commits));
-                            }
-                        }
-                        Err(err) => warnings.push(format!("git scan failed: {}", err)),
-                    }
-                }
-            } else {
-                push_warning_once(warnings, ROOTLESS_GIT_ANALYSIS_WARNING);
-            }
+    if !input.include_git {
+        return Ok(());
+    }
+    #[cfg(feature = "git")]
+    {
+        if !input.has_host_root {
+            push_warning_once(warnings, ROOTLESS_GIT_ANALYSIS_WARNING);
+            return Ok(());
         }
-        #[cfg(not(feature = "git"))]
-        {
-            let _ = (input, outputs);
-            warnings.push(
-                crate::grid::DisabledFeature::GitMetrics
-                    .warning()
-                    .to_string(),
-            );
+        let Some(root) = tokmd_git::repo_root(input.root) else {
+            warnings.push("git scan failed: not a git repo".to_owned());
+            return Ok(());
+        };
+        match tokmd_git::collect_history(&root, input.max_commits, input.max_commit_files) {
+            Ok(commits) => populate_reports(&input, &root, &commits, outputs, warnings)?,
+            Err(err) => warnings.push(format!("git scan failed: {err}")),
         }
+    }
+    #[cfg(not(feature = "git"))]
+    {
+        let _ = outputs;
+        warnings.push(
+            crate::grid::DisabledFeature::GitMetrics
+                .warning()
+                .to_owned(),
+        );
+    }
+    Ok(())
+}
+
+#[cfg(feature = "git")]
+fn populate_reports(
+    input: &GitInput<'_>,
+    root: &Path,
+    commits: &[tokmd_git::GitCommit],
+    outputs: &mut AnalysisOutputs,
+    warnings: &mut Vec<String>,
+) -> anyhow::Result<()> {
+    #[cfg(unix)]
+    if input.plan.git || input.plan.churn {
+        super::super::files::check_enricher_paths(input.export, None)?;
+    }
+    if input.plan.git {
+        match crate::git::build_git_report(root, input.export, commits) {
+            Ok(report) => outputs.git = Some(report),
+            Err(err) => warnings.push(format!("git scan failed: {err}")),
+        }
+    }
+    if input.plan.churn {
+        outputs.churn = Some(crate::git::build_predictive_churn_report(
+            input.export,
+            commits,
+            root,
+        ));
+    }
+    if input.plan.fingerprint {
+        outputs.fingerprint = Some(crate::fingerprint::build_corporate_fingerprint(commits));
     }
     Ok(())
 }

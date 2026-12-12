@@ -166,23 +166,7 @@ fn collect_history_from_child(
         }
 
         if current.is_none() {
-            let mut parts = line.splitn(4, '|');
-            let ts = parts.next().unwrap_or("0").parse::<i64>().unwrap_or(0);
-            let author = parts.next().unwrap_or("").to_string();
-            let hash_str = parts.next().unwrap_or("").to_string();
-            let subject = parts.next().unwrap_or("").to_string();
-            let hash = if hash_str.is_empty() {
-                None
-            } else {
-                Some(hash_str)
-            };
-            current = Some(GitCommit {
-                timestamp: ts,
-                author,
-                hash,
-                subject,
-                files: Vec::new(),
-            });
+            current = Some(history_header(&line));
             continue;
         }
 
@@ -210,6 +194,28 @@ fn collect_history_from_child(
     }
 
     Ok(commits)
+}
+
+// Split only the first three separators. A subject can contain pipes.
+fn history_header(line: &str) -> GitCommit {
+    let mut parts = line.splitn(4, '|');
+    let timestamp = parts
+        .next()
+        .and_then(|value| value.parse().ok())
+        .unwrap_or(0);
+    let author = parts.next().unwrap_or_default().to_owned();
+    let hash = parts
+        .next()
+        .filter(|value| !value.is_empty())
+        .map(str::to_owned);
+    let subject = parts.next().unwrap_or_default().to_owned();
+    GitCommit {
+        timestamp,
+        author,
+        hash,
+        subject,
+        files: Vec::new(),
+    }
 }
 
 // Own the direct child until it is reaped, including stdout/read error paths.

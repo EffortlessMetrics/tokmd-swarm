@@ -100,45 +100,32 @@ fn language_from_in_memory_shebang(bytes: &[u8]) -> Option<LanguageType> {
     None
 }
 
-fn env_interpreter_token<'a>(words: impl Iterator<Item = &'a str>) -> Option<&'a str> {
-    let mut skip_next = false;
-
-    for word in words {
-        if skip_next {
-            skip_next = false;
+fn env_interpreter_token<'a>(mut words: impl Iterator<Item = &'a str>) -> Option<&'a str> {
+    while let Some(word) = words.next() {
+        if word.is_empty() || looks_like_env_assignment(word) {
             continue;
         }
-
-        if word.is_empty() {
-            continue;
+        if !word.starts_with('-') {
+            return Some(word);
         }
-
-        if looks_like_env_assignment(word) {
-            continue;
-        }
-
-        match word {
-            "-S" | "--split-string" | "-i" | "--ignore-environment" => continue,
-            "-u" | "--unset" | "-C" | "--chdir" | "-P" | "--default-path" | "-a" | "--argv0"
-            | "--default-signal" | "--ignore-signal" | "--block-signal" => {
-                skip_next = true;
-                continue;
-            }
-            _ if word.starts_with("--unset=")
-                || word.starts_with("--chdir=")
-                || word.starts_with("--default-path=")
-                || word.starts_with("--argv0=")
-                || word.starts_with("--default-signal=")
-                || word.starts_with("--ignore-signal=")
-                || word.starts_with("--block-signal=") =>
-            {
-                continue;
-            }
-            _ if word.starts_with('-') => continue,
-            _ => return Some(word),
+        // Options with an attached value, such as --unset=VAR, consume no
+        // extra word. Only these exact spellings take a separate argument.
+        if matches!(
+            word,
+            "-u" | "--unset"
+                | "-C"
+                | "--chdir"
+                | "-P"
+                | "--default-path"
+                | "-a"
+                | "--argv0"
+                | "--default-signal"
+                | "--ignore-signal"
+                | "--block-signal"
+        ) {
+            words.next();
         }
     }
-
     None
 }
 

@@ -4,7 +4,11 @@ use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 
 use anyhow::Result;
-use ignore::{Match, gitignore::GitignoreBuilder, overrides::OverrideBuilder};
+use ignore::{
+    Match,
+    gitignore::{Gitignore, GitignoreBuilder},
+    overrides::OverrideBuilder,
+};
 
 use super::{add_subtree_directories, expand_pattern};
 use crate::path::ValidatedRoot;
@@ -69,44 +73,64 @@ pub fn matching_exclude_flags(path: &Path, patterns: &[String]) -> Result<Vec<St
 pub fn matching_tokeignore(
     path: &Path,
     include_parents: bool,
-) -> Result<Option<(std::path::PathBuf, String)>> {
+) -> Result<Option<(PathBuf, String)>> {
     let path = candidate(path)?;
     let cwd = Path::new(".").canonicalize()?;
     let levels: Vec<_> = path.ancestors().collect();
     let is_dir = path.is_dir();
-    let mut active = Vec::<(std::path::PathBuf, ignore::gitignore::Gitignore)>::new();
+    let mut active = Vec::new();
     for entry in levels.into_iter().rev() {
         // The walker enters its explicit root without applying ignore rules.
         // Ancestor rule files can still govern entries below that root.
         let above_root = cwd.starts_with(entry) && path.starts_with(&cwd);
-        if !above_root {
-            for (source, matcher) in active.iter().rev() {
-                match matcher.matched(entry, entry != path || is_dir) {
-                    Match::Ignore(rule) => {
-                        let source = source.strip_prefix(&cwd).unwrap_or(source);
-                        return Ok(Some((source.to_owned(), rule.original().into())));
-                    }
-                    Match::Whitelist(_) => break,
-                    Match::None => {}
-                }
-            }
+        if !above_root
+            && let Some(reason) = active_rule(&active, &cwd, entry, entry != path || is_dir)
+        {
+            return Ok(Some(reason));
         }
         // Read a child's rules only after its parent rules allowed the walk to
         // enter that directory. A file-level whitelist cannot undo pruning.
         if entry == path || (above_root && entry != cwd && !include_parents) {
             continue;
         }
-        let source = entry.join(".tokeignore");
-        if source.try_exists()? {
-            let mut builder = GitignoreBuilder::new(entry);
-            // The builder retains valid lines even when adjacent globs fail.
-            if let Some(error) = builder.add(&source)
-                && has_io_error(&error)
-            {
-                return Err(error.into());
-            }
-            active.push((source, builder.build()?));
+        if let Some(rules) = read_tokeignore(entry)? {
+            active.push(rules);
         }
     }
     Ok(None)
+}
+
+// The closest matching rule wins. A whitelist permits this entry only.
+fn active_rule(
+    active: &[(PathBuf, Gitignore)],
+    cwd: &Path,
+    entry: &Path,
+    is_dir: bool,
+) -> Option<(PathBuf, String)> {
+    for (source, matcher) in active.iter().rev() {
+        match matcher.matched(entry, is_dir) {
+            Match::Ignore(rule) => {
+                let source = source.strip_prefix(cwd).unwrap_or(source);
+                return Some((source.to_owned(), rule.original().into()));
+            }
+            Match::Whitelist(_) => return None,
+            Match::None => {}
+        }
+    }
+    None
+}
+
+fn read_tokeignore(entry: &Path) -> Result<Option<(PathBuf, Gitignore)>> {
+    let source = entry.join(".tokeignore");
+    if !source.try_exists()? {
+        return Ok(None);
+    }
+    let mut builder = GitignoreBuilder::new(entry);
+    // Keep valid lines even when adjacent globs fail.
+    if let Some(error) = builder.add(&source)
+        && has_io_error(&error)
+    {
+        return Err(error.into());
+    }
+    Ok(Some((source, builder.build()?)))
 }

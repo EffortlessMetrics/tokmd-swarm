@@ -74,19 +74,7 @@ fn check_path(path: &Path, global: &cli::GlobalArgs, verbose: bool) -> Result<Ch
     let mut reasons = Vec::new();
     let mut ignored = false;
 
-    // Check if path exists before asking git/ignore matchers. `try_exists`
-    // keeps access errors distinct from true missing paths.
-    match path.try_exists() {
-        Ok(true) => {}
-        Ok(false) => {
-            return Err(std::io::Error::from(std::io::ErrorKind::NotFound)).with_context(|| {
-                format!("Failed to access path '{}': path does not exist", path_str)
-            });
-        }
-        Err(err) => {
-            return Err(err).with_context(|| format!("failed to access path '{}'", path_str));
-        }
-    }
+    ensure_access(path, &path_str)?;
 
     // 1. Check git ignore (if git is available and we're in a repo)
     if let Some(git_reason) = check_git_ignore(path) {
@@ -116,21 +104,8 @@ fn check_path(path: &Path, global: &cli::GlobalArgs, verbose: bool) -> Result<Ch
         ignored = true;
     }
 
-    // 4. Note if ignore flags would affect this
     if !ignored && verbose {
-        if global.no_ignore {
-            crate::diagnostic(format_args!("  note: --no-ignore is set, ignores disabled"));
-        }
-        if global.no_ignore_vcs {
-            crate::diagnostic(format_args!(
-                "  note: --no-ignore-vcs is set, VCS ignores disabled"
-            ));
-        }
-        if global.no_ignore_dot {
-            crate::diagnostic(format_args!(
-                "  note: --no-ignore-dot is set, .ignore/.tokeignore disabled"
-            ));
-        }
+        explain_ignore_flags(global);
     }
 
     Ok(CheckResult {
@@ -138,6 +113,31 @@ fn check_path(path: &Path, global: &cli::GlobalArgs, verbose: bool) -> Result<Ch
         ignored,
         reasons,
     })
+}
+
+fn ensure_access(path: &Path, path_str: &str) -> Result<()> {
+    match path.try_exists() {
+        Ok(true) => Ok(()),
+        Ok(false) => Err(std::io::Error::from(std::io::ErrorKind::NotFound))
+            .with_context(|| format!("Failed to access path '{path_str}': path does not exist")),
+        Err(err) => Err(err).with_context(|| format!("failed to access path '{path_str}'")),
+    }
+}
+
+fn explain_ignore_flags(global: &cli::GlobalArgs) {
+    if global.no_ignore {
+        crate::diagnostic(format_args!("  note: --no-ignore is set, ignores disabled"));
+    }
+    if global.no_ignore_vcs {
+        crate::diagnostic(format_args!(
+            "  note: --no-ignore-vcs is set, VCS ignores disabled"
+        ));
+    }
+    if global.no_ignore_dot {
+        crate::diagnostic(format_args!(
+            "  note: --no-ignore-dot is set, .ignore/.tokeignore disabled"
+        ));
+    }
 }
 
 fn check_git_ignore(path: &Path) -> Option<IgnoreReason> {
@@ -242,45 +242,40 @@ pub(crate) fn matches_glob(pattern: &str, path: &str) -> bool {
 }
 
 fn write_result(out: &mut impl Write, result: &CheckResult, verbose: bool) -> std::io::Result<()> {
-    if result.ignored {
-        writeln!(out, "{}: ignored", result.path)?;
-        if verbose {
-            for reason in &result.reasons {
-                match reason {
-                    IgnoreReason::Git {
-                        source,
-                        pattern,
-                        line,
-                    } => {
-                        if let Some(ln) = line {
-                            writeln!(out, "  gitignore: {}:{} -> {}", source, ln, pattern)?;
-                        } else {
-                            writeln!(out, "  gitignore: {} -> {}", source, pattern)?;
-                        }
-                    }
-                    IgnoreReason::Tokeignore { source, pattern } => {
-                        writeln!(out, "  {}: {}", source, pattern)?;
-                    }
-                    IgnoreReason::ExcludeFlag { pattern } => {
-                        writeln!(out, "  --exclude: {}", pattern)?;
-                    }
-                    IgnoreReason::GitTracked => {
-                        writeln!(out, "  git: tracked (gitignore rules don't apply)")?;
-                    }
-                }
-            }
-        }
+    let status = if result.ignored {
+        "ignored"
     } else {
-        writeln!(out, "{}: not ignored", result.path)?;
-        if verbose {
-            for reason in &result.reasons {
-                if let IgnoreReason::GitTracked = reason {
-                    writeln!(out, "  note: tracked by git; gitignore rules don't apply")?;
-                }
+        "not ignored"
+    };
+    writeln!(out, "{}: {status}", result.path)?;
+    if verbose {
+        for reason in &result.reasons {
+            if result.ignored {
+                write_reason(out, reason)?;
+            } else if matches!(reason, IgnoreReason::GitTracked) {
+                writeln!(out, "  note: tracked by git; gitignore rules don't apply")?;
             }
         }
     }
     Ok(())
+}
+
+fn write_reason(out: &mut impl Write, reason: &IgnoreReason) -> std::io::Result<()> {
+    match reason {
+        IgnoreReason::Git {
+            source,
+            pattern,
+            line: Some(line),
+        } => writeln!(out, "  gitignore: {source}:{line} -> {pattern}"),
+        IgnoreReason::Git {
+            source,
+            pattern,
+            line: None,
+        } => writeln!(out, "  gitignore: {source} -> {pattern}"),
+        IgnoreReason::Tokeignore { source, pattern } => writeln!(out, "  {source}: {pattern}"),
+        IgnoreReason::ExcludeFlag { pattern } => writeln!(out, "  --exclude: {pattern}"),
+        IgnoreReason::GitTracked => writeln!(out, "  git: tracked (gitignore rules don't apply)"),
+    }
 }
 
 #[cfg(test)]
