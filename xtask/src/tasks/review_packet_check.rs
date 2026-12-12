@@ -497,6 +497,25 @@ mod tests {
 
     #[cfg(unix)]
     #[test]
+    fn packet_json_inputs_must_be_regular_files_before_decoding() -> anyhow::Result<()> {
+        for name in ["manifest.json", "evidence.json", "review-map.json"] {
+            let dir = tempdir()?;
+            write_valid_packet(dir.path());
+            let path = dir.path().join(name);
+            fs::rename(&path, dir.path().join("original.json"))?;
+            std::os::unix::fs::symlink("original.json", &path)?;
+            let error = validate_review_packet_dir(dir.path())
+                .err()
+                .ok_or_else(|| anyhow::anyhow!("accepted a link as {name}"))?;
+            let message = format!("{error:#}");
+            anyhow::ensure!(message.contains(name), "{message}");
+            anyhow::ensure!(message.contains("not a regular file"), "{message}");
+        }
+        Ok(())
+    }
+
+    #[cfg(unix)]
+    #[test]
     fn review_packet_rejects_proof_directory_symlink_escape() -> anyhow::Result<()> {
         let dir = tempdir()?;
         let external = tempdir()?;
