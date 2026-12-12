@@ -456,8 +456,9 @@ fn shared_dates_change_selects_its_unit_tests_once() -> Result<()> {
         &workspace_root().join("ci/proof.toml"),
     )?;
     ensure!(array_len(&report, "unknown_files")? == 0);
-    let commands = scope(&report, "proof_control_plane")?["proof"]
-        .as_array()
+    let commands = scope(&report, "proof_control_plane")?
+        .get("proof")
+        .and_then(serde_json::Value::as_array)
         .context("control-plane commands")?;
     let dates = "cargo test --locked -p xtask --bin xtask tasks::dates --verbose";
     ensure!(
