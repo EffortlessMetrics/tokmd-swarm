@@ -466,3 +466,17 @@ fn functions_documented_example() {
     assert_eq!(result.function_count, 2);
     assert_eq!(result.max_function_length, 3);
 }
+
+#[test]
+fn rust_method_declarations_do_not_capture_the_next_body() {
+    let text = "trait T {\n    fn a(&self);\n    fn b(&self);\n    fn c(&self) {\n    }\n}";
+    let result = analyze_functions(text, "rust");
+    assert_eq!(result.function_count, 1);
+    assert_eq!(result.max_function_length, 2);
+}
+
+#[test]
+fn rust_declarations_without_bodies_have_no_function_lengths() {
+    let text = format!("trait T {{\n{}}}", "    fn a(&self);\n".repeat(1024));
+    assert_eq!(analyze_functions(&text, "rust").function_count, 0);
+}

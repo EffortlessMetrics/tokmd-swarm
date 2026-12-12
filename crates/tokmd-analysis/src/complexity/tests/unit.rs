@@ -703,3 +703,10 @@ fn rust_branch_inside_trait_body_skips_prior_signatures() {
     );
     assert_eq!(summary.function_count, 0);
 }
+
+#[test]
+fn rust_branch_after_const_generic_return_type() {
+    assert_single_rust_branch(
+        "fn branch(x: bool) -> Size<{ 1 + 1 }> {\n    if x { return Size; }\n    Size\n}",
+    );
+}
