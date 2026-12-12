@@ -93,7 +93,7 @@ Clippy, dependency checks and terminal receipt are required in either case.
 - `affected_plan` runs `cargo xtask affected` against the immutable base/head
   and requires zero unknown files, while `proof_plan` separately runs
   `cargo xtask proof --profile affected --plan` for that same identity;
-- `cargo fmt-check` and `cargo test -p xtask release_preflight` run against the
+- `cargo fmt-check` and `cargo test --locked -p xtask release_preflight` run against the
   exact committed source when Cargo is available;
 - the hosted preflight workflow passes actionlint and records a terminal
   result, duration, and log path for every required command;

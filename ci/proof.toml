@@ -1775,7 +1775,7 @@ paths = [
 ]
 packages = ["xtask"]
 proof = [
-  "cargo test -p xtask release_preflight --verbose",
+  "cargo test --locked -p xtask release_preflight --verbose",
   "python3 -m unittest scripts/release_preflight_test.py",
   "cargo xtask proof-policy --check",
 ]
