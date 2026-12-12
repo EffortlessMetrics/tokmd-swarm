@@ -61,6 +61,7 @@ tree-sitter-typescript = { version = "0.23.2", optional = true }
 tokmd-analysis-types.workspace = true
 tokmd-format.workspace = true
 tokmd-scan.workspace = true
+tokmd-io-port.workspace = true
 tokmd-types.workspace = true
 
 # Optional adapters

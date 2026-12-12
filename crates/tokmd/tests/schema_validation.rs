@@ -522,6 +522,7 @@ fn test_schema_version_matches_constant() -> Result<()> {
     Ok(())
 }
 
+#[cfg(feature = "git")]
 #[test]
 fn test_cockpit_receipt_validates_against_schema() -> Result<()> {
     if !common::git_available() {
@@ -532,27 +533,15 @@ fn test_cockpit_receipt_validates_against_schema() -> Result<()> {
     let dir = tempdir()?;
 
     // Initialize git repo with a main branch and feature branch
-    if !common::init_git_repo(dir.path()) {
-        eprintln!("Skipping: git init failed");
-        return Ok(());
-    }
+    common::try_init_git_repo(dir.path())?;
 
     std::fs::write(dir.path().join("lib.rs"), "fn main() {}\n")?;
-    if !common::git_add_commit(dir.path(), "Initial commit") {
-        eprintln!("Skipping: git commit failed");
-        return Ok(());
-    }
+    common::try_git_add_commit(dir.path(), "Initial commit")?;
 
-    let _ = std::process::Command::new("git")
-        .args(["checkout", "-b", "feature"])
-        .current_dir(dir.path())
-        .status();
+    common::try_git_checkout_new_branch(dir.path(), "feature")?;
 
     std::fs::write(dir.path().join("new.rs"), "pub fn new_func() {}\n")?;
-    if !common::git_add_commit(dir.path(), "Add new file") {
-        eprintln!("Skipping: second commit failed");
-        return Ok(());
-    }
+    common::try_git_add_commit(dir.path(), "Add new file")?;
 
     let schema = load_schema()?;
     let validator = build_validator_for_definition(&schema, "CockpitReceipt")?;
@@ -568,11 +557,7 @@ fn test_cockpit_receipt_validates_against_schema() -> Result<()> {
         .arg("json")
         .output()?;
 
-    if !output.status.success() {
-        let stderr = String::from_utf8_lossy(&output.stderr);
-        eprintln!("Skipping: cockpit command failed: {}", stderr);
-        return Ok(());
-    }
+    anyhow::ensure!(output.status.success(), "cockpit failed: {output:?}");
 
     let stdout = String::from_utf8(output.stdout)?;
     let json: Value = serde_json::from_str(&stdout)?;

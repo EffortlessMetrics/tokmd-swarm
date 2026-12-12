@@ -33,13 +33,13 @@ pub(crate) fn handle(
     progress.set_message("Scanning codebase...");
     let languages = scan::scan(&args.paths, &scan_opts)?;
     let strip_prefix = single_scan_root_strip_prefix(&args.paths);
-    let file_rows = model::collect_file_rows(
+    let file_rows = model::try_collect_file_rows(
         &languages,
         &args.module_roots,
         args.module_depth,
         args.children,
         strip_prefix,
-    );
+    )?;
     let report = model::create_module_report_from_rows(
         &file_rows,
         &args.module_roots,
