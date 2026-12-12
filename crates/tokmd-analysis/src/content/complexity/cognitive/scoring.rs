@@ -3,7 +3,7 @@
 //! This module owns the heuristic control-flow, nesting, logical-sequence, and
 //! labeled-jump scoring rules used by the cognitive complexity estimator.
 
-use super::super::shared::{count_keyword, is_comment_line};
+use super::super::shared::{count_keyword, is_comment_line, rust_control_flow};
 
 /// Calculate cognitive complexity for function lines.
 pub(in crate::content::complexity) fn calculate_cognitive_complexity(
@@ -56,19 +56,7 @@ fn count_control_structures(line: &str, lang: &str) -> usize {
     let mut count = 0;
 
     match lang {
-        "rust" | "rs" => {
-            // Count standalone if (not else if, which is already counted as one)
-            if line.contains("if ") && !line.contains("else if ") {
-                count += line.matches("if ").count();
-            }
-            if line.contains("else if ") {
-                count += line.matches("else if ").count();
-            }
-            count += count_keyword(line, "match ");
-            count += count_keyword(line, "for ");
-            count += count_keyword(line, "while ");
-            count += count_keyword(line, "loop ");
-        }
+        "rust" | "rs" => count += rust_control_flow(line),
         "python" | "py" => {
             count += count_keyword(line, "if ");
             count += count_keyword(line, "elif ");

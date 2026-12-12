@@ -121,7 +121,10 @@ pub fn analyze_rust_function_complexity(content: &str) -> RustFunctionComplexity
 pub(crate) fn rust_signature(line: &str) -> Option<&str> {
     let mut rest = line.trim_start();
     loop {
-        if let Some(visibility) = rest.strip_prefix("pub(") {
+        if let Some(visibility) = rest
+            .strip_prefix("pub")
+            .and_then(|tail| tail.trim_start().strip_prefix('('))
+        {
             rest = visibility.split_once(')')?.1.trim_start();
             continue;
         }

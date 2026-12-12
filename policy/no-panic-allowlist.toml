@@ -117160,25 +117160,6 @@ line = 15
 column = 19
 
 [[allow]]
-id = "panic-6193"
-path = "crates/tokmd-analysis/src/content/complexity/functions/spans/names.rs"
-family = "range_indexing"
-classification = "production"
-owner = "tokmd-analysis"
-explanation = "receipted baseline debt; remove or make fallible before expiry"
-expires = "2026-12-31"
-
-[allow.selector]
-kind = "indexing"
-container = "extract_function_name"
-callee = "[]"
-receiver_fingerprint = "line[pos + 3 ..]"
-
-[allow.last_seen]
-line = 14
-column = 32
-
-[[allow]]
 id = "panic-6194"
 path = "crates/tokmd-analysis/src/content/complexity/functions/spans/names.rs"
 family = "range_indexing"

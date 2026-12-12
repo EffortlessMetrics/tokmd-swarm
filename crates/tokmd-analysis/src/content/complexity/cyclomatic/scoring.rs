@@ -1,6 +1,6 @@
 //! Cyclomatic decision-point scoring helpers.
 
-use super::super::shared::{count_keyword, is_comment_line};
+use super::super::shared::{count_keyword, is_comment_line, rust_control_flow};
 
 /// Calculate cyclomatic complexity for function lines.
 pub(in crate::content::complexity) fn calculate_cyclomatic_complexity(
@@ -28,13 +28,7 @@ fn count_decision_points(line: &str, lang: &str) -> usize {
 
     match lang {
         "rust" | "rs" => {
-            let else_if_count = count_keyword(line, "else if ");
-            count += else_if_count;
-            count += count_standalone_if(line, else_if_count);
-            count += count_keyword(line, "match ");
-            count += count_keyword(line, "for ");
-            count += count_keyword(line, "while ");
-            count += count_keyword(line, "loop ");
+            count += rust_control_flow(line);
             count += line.matches("&&").count();
             count += line.matches("||").count();
             count += count_rust_try_op(line);
