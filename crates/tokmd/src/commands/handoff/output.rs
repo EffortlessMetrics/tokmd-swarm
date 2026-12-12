@@ -2,7 +2,9 @@
 
 use std::fs::{self, File};
 use std::io::{Read, Write};
-use std::path::{Path, PathBuf};
+use std::path::Path;
+
+use crate::context_pack::SourcePaths;
 
 use anyhow::{Context, Result};
 use blake3::Hasher;
@@ -51,7 +53,7 @@ pub(super) fn write_payloads(
     intelligence: &HandoffIntelligence,
     selected: &[ContextFileRow],
     compress: bool,
-    input_paths: &[PathBuf],
+    sources: &SourcePaths<'_>,
 ) -> Result<HandoffPayloads> {
     crate::context_pack::remove_completion_marker(&out_dir.join("manifest.json"))?;
 
@@ -67,7 +69,7 @@ pub(super) fn write_payloads(
     let intelligence_hash = hash_bytes(intelligence_json.as_bytes());
 
     let code_path = out_dir.join("code.txt");
-    let code_bytes = write_code_bundle(&code_path, selected, compress, input_paths)?;
+    let code_bytes = write_code_bundle(&code_path, selected, compress, sources)?;
     let code_hash = hash_file(&code_path)?;
 
     let artifacts = vec![
@@ -832,12 +834,12 @@ fn write_code_bundle(
     path: &Path,
     selected: &[ContextFileRow],
     compress: bool,
-    input_paths: &[PathBuf],
+    sources: &SourcePaths<'_>,
 ) -> Result<u64> {
     let file =
         File::create(path).with_context(|| format!("Failed to create {}", path.display()))?;
     let mut writer = crate::context_pack::CountingWriter::new(std::io::BufWriter::new(file));
-    crate::context_pack::write_handoff_bundle_output(&mut writer, selected, compress, input_paths)?;
+    crate::context_pack::write_handoff_bundle_output(&mut writer, selected, compress, sources)?;
     writer.flush()?;
     Ok(writer.bytes())
 }
@@ -872,7 +874,7 @@ mod tests {
         compress: bool,
     ) -> Result<Vec<u8>> {
         let path = dir.join("code.txt");
-        let bytes = write_code_bundle(&path, selected, compress, &[])?;
+        let bytes = write_code_bundle(&path, selected, compress, &SourcePaths::Direct)?;
         let output = fs::read(&path)?;
         anyhow::ensure!(
             bytes == output.len() as u64,

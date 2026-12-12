@@ -1212,6 +1212,7 @@ proof = [
   "cargo test -p tokmd context_pack --verbose",
   "cargo test --locked -p tokmd --test context_budget_guidance --verbose",
   "cargo test -p tokmd --test context_e2e --verbose",
+  "cargo test --locked -p tokmd --test context_source_paths --verbose",
   "cargo test -p tokmd --test context_handoff_deep --verbose",
   "cargo test -p tokmd --test handoff_integration --verbose",
 ]
