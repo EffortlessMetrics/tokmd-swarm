@@ -13,8 +13,8 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::path::{Path, PathBuf};
 
+use super::dates;
 use anyhow::{Context, Result, bail};
-use chrono::NaiveDate;
 use serde::Deserialize;
 use walkdir::WalkDir;
 
@@ -139,7 +139,7 @@ pub fn run(args: ClippyExceptionsArgs) -> Result<()> {
 }
 
 fn validate_entries(entries: &[Exception], findings: &mut Vec<String>) {
-    let today = chrono::Utc::now().date_naive();
+    let today = dates::today();
     let mut seen_ids: BTreeMap<&str, usize> = BTreeMap::new();
     for (i, e) in entries.iter().enumerate() {
         if let Some(prev) = seen_ids.insert(e.id.as_str(), i) {
@@ -168,7 +168,7 @@ fn validate_entries(entries: &[Exception], findings: &mut Vec<String>) {
         }
         match &e.expires {
             None => findings.push(format!("entry {:?}: missing expires", e.id)),
-            Some(date) => match NaiveDate::parse_from_str(date, "%Y-%m-%d") {
+            Some(date) => match dates::parse_date(date) {
                 Ok(parsed) if parsed < today => {
                     findings.push(format!("entry {:?}: expired on {date}", e.id));
                 }
