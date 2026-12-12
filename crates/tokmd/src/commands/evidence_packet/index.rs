@@ -57,10 +57,7 @@ pub(super) fn publish(args: &EvidencePacketArgs) -> Result<EvidencePacketManifes
             ))
         );
         ensure_outside_stage(&physical)?;
-        for folder in [
-            destination_path(parent(path))?,
-            parent(&physical).to_owned(),
-        ] {
+        for folder in [input_path(parent(path))?, parent(&physical).to_owned()] {
             if folder != directory {
                 external.insert(folder);
             }
@@ -167,11 +164,23 @@ fn protect_input(output: &Path, input: &Path) -> Result<(PathBuf, PathBuf)> {
 }
 
 fn input_path(path: &Path) -> Result<PathBuf> {
-    if path.is_symlink() && !path.try_exists()? {
-        let target = parent(path).join(std::fs::read_link(path)?);
-        return destination_path(&target);
+    let mut target = path.to_owned();
+    // Resolve missing leaf links and missing linked parents without creating
+    // either. try_exists propagates filesystem errors, including link loops.
+    while !target.try_exists()? {
+        let Some(link) = target.ancestors().find(|p| p.is_symlink()) else {
+            break;
+        };
+        if link.try_exists()? {
+            break;
+        }
+        let mut next = parent(link).join(std::fs::read_link(link)?);
+        if target != link {
+            next.push(target.strip_prefix(link)?);
+        }
+        target = next;
     }
-    destination_path(path)
+    destination_path(&target)
 }
 
 #[cfg(all(test, unix))]

@@ -228,3 +228,32 @@ fn artifact_aliases_must_survive_staging_directory_cleanup() -> Result<()> {
     assert!(!root.join("index.json").try_exists()?);
     Ok(())
 }
+
+#[cfg(unix)]
+#[test]
+fn missing_directories_behind_links_get_diagnostics_without_becoming_the_output() -> Result<()> {
+    use std::os::unix::fs::symlink;
+
+    let dir = tempfile::tempdir()?;
+    let root = dir.path();
+    symlink("missing", root.join("folder"))?;
+    symlink("folder/result.json", root.join("leaf"))?;
+    symlink("leaf", root.join("chain"))?;
+    for input in ["chain", "folder/result.json"] {
+        let result = index(root, "index.json")
+            .args(["--analyze-json", input])
+            .assert()
+            .failure();
+        assert_eq!(
+            fs::read(root.join("index.json"))?,
+            result.get_output().stdout
+        );
+        index(root, "missing/result.json")
+            .args(["--analyze-json", input])
+            .assert()
+            .failure()
+            .stdout("");
+        assert!(!root.join("missing").try_exists()?);
+    }
+    Ok(())
+}
