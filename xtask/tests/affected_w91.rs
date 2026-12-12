@@ -526,6 +526,15 @@ fn native_path_controls_run_the_changed_integration_targets() -> Result<()> {
     )?;
     require_proof_once(
         &[
+            "crates/tokmd-core/src/workflows/analyze/input.rs",
+            "crates/tokmd-core/tests/in_memory_w80.rs",
+            "crates/tokmd-core/tests/workflow_v2.rs",
+        ],
+        "tokmd_core_ffi",
+        "cargo test --locked -p tokmd-core --features analysis --test in_memory_w80 --test workflow_v2 --verbose",
+    )?;
+    require_proof_once(
+        &[
             "crates/tokmd-core/tests/in_memory_w80.rs",
             "crates/tokmd-core/tests/workflow_v2.rs",
         ],

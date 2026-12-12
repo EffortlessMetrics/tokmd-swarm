@@ -84,6 +84,7 @@ pub mod __cli {
     pub use crate::ignore_patterns::explain::{matching_exclude_flags, matching_tokeignore};
     pub use crate::sources::{AmbiguousSource, SourcePaths};
 
+    pub use crate::in_memory::{LogicalFiles, MaterializedFiles};
     pub use crate::selection::{AnalysisScan, AnalysisSelection, scan_for_analysis};
 
     /// Scan with exact native output destinations excluded. Relative destinations

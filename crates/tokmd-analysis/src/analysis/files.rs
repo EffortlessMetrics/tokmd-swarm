@@ -8,7 +8,6 @@ use crate::grid::PresetPlan;
 #[cfg(feature = "walk")]
 use anyhow::{Context, Result};
 use tokmd_analysis_types::AnalysisSource;
-use tokmd_scan::__cli::AnalysisSelection;
 
 #[cfg(any(feature = "walk", feature = "content"))]
 pub(super) const ROOTLESS_FILE_ANALYSIS_WARNING: &str =
@@ -70,7 +69,7 @@ pub(super) fn collect_required_files<'a>(
     analysis_roots: &[PathBuf],
     plan: &PresetPlan,
     max_files: Option<usize>,
-    live: Option<&'a AnalysisSelection>,
+    selected: Option<&'a [PathBuf]>,
     warnings: &mut Vec<String>,
 ) -> Option<Cow<'a, [PathBuf]>> {
     if !plan.needs_files() {
@@ -84,9 +83,8 @@ pub(super) fn collect_required_files<'a>(
             return None;
         }
 
-        let files = match live {
-            Some(scan) => {
-                let files = scan.files();
+        let files = match selected {
+            Some(files) => {
                 let limit = max_files.unwrap_or(files.len()).min(files.len());
                 let (files, _) = files.split_at(limit);
                 Ok(Cow::Borrowed(files))
@@ -110,7 +108,7 @@ pub(super) fn collect_required_files<'a>(
 
     #[cfg(not(feature = "walk"))]
     {
-        let _ = (root, analysis_roots, max_files, live);
+        let _ = (root, analysis_roots, max_files, selected);
         warnings.push(
             crate::grid::DisabledFeature::FileInventory
                 .warning()
