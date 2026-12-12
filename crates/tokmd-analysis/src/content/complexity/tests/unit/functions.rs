@@ -17,6 +17,54 @@ fn main() {
 }
 
 #[test]
+fn high_scores_keep_strict_thresholds_source_order_and_line_numbers() {
+    use super::super::{estimate_cognitive_complexity, estimate_cyclomatic_complexity};
+
+    let mut source = String::new();
+    for (name, count) in [
+        ("first", 16),
+        ("equal_cc", 9),
+        ("equal_cog", 15),
+        ("last", 17),
+    ] {
+        source.push_str(&format!(
+            "fn {name}() {{ {} }}\n",
+            "if a { } ".repeat(count)
+        ));
+    }
+    let cc = estimate_cyclomatic_complexity(&source, "RuSt");
+    let cognitive = estimate_cognitive_complexity(&source, "rs");
+    assert_eq!(
+        (cc.function_count, cc.total_cc, cc.max_cc, cc.avg_cc),
+        (4, 61, 18, 15.25)
+    );
+    assert_eq!(
+        (
+            cognitive.function_count,
+            cognitive.total,
+            cognitive.max,
+            cognitive.avg
+        ),
+        (4, 57, 17, 14.25)
+    );
+    assert_eq!(
+        cc.high_complexity_functions
+            .iter()
+            .map(|f| (f.name.as_str(), f.line, f.complexity))
+            .collect::<Vec<_>>(),
+        [("first", 1, 17), ("equal_cog", 3, 16), ("last", 4, 18)]
+    );
+    assert_eq!(
+        cognitive
+            .high_complexity_functions
+            .iter()
+            .map(|f| (f.name.as_str(), f.line, f.complexity))
+            .collect::<Vec<_>>(),
+        [("first", 1, 16), ("last", 4, 17)]
+    );
+}
+
+#[test]
 fn rust_multiple_functions() {
     let code = r#"
 fn main() {
@@ -457,52 +505,4 @@ fn mixed_function_lengths() {
     assert_eq!(metrics.function_count, 3);
     assert_eq!(metrics.functions_over_threshold, 1); // Only the 150-line function
     assert_eq!(metrics.max_function_length, 150);
-}
-
-#[test]
-fn high_scores_keep_strict_thresholds_source_order_and_line_numbers() {
-    use super::super::{estimate_cognitive_complexity, estimate_cyclomatic_complexity};
-
-    let mut source = String::new();
-    for (name, count) in [
-        ("first", 16),
-        ("equal_cc", 9),
-        ("equal_cog", 15),
-        ("last", 17),
-    ] {
-        source.push_str(&format!(
-            "fn {name}() {{ {} }}\n",
-            "if a { } ".repeat(count)
-        ));
-    }
-    let cc = estimate_cyclomatic_complexity(&source, "RuSt");
-    let cognitive = estimate_cognitive_complexity(&source, "rs");
-    assert_eq!(
-        (cc.function_count, cc.total_cc, cc.max_cc, cc.avg_cc),
-        (4, 61, 18, 15.25)
-    );
-    assert_eq!(
-        (
-            cognitive.function_count,
-            cognitive.total,
-            cognitive.max,
-            cognitive.avg
-        ),
-        (4, 57, 17, 14.25)
-    );
-    assert_eq!(
-        cc.high_complexity_functions
-            .iter()
-            .map(|f| (f.name.as_str(), f.line, f.complexity))
-            .collect::<Vec<_>>(),
-        [("first", 1, 17), ("equal_cog", 3, 16), ("last", 4, 18)]
-    );
-    assert_eq!(
-        cognitive
-            .high_complexity_functions
-            .iter()
-            .map(|f| (f.name.as_str(), f.line, f.complexity))
-            .collect::<Vec<_>>(),
-        [("first", 1, 16), ("last", 4, 17)]
-    );
 }
