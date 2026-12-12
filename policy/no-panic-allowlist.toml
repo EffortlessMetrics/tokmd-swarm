@@ -117198,63 +117198,6 @@ line = 426
 column = 37
 
 [[allow]]
-id = "panic-6184"
-path = "crates/tokmd-analysis/src/content/complexity/cognitive.rs"
-family = "range_indexing"
-classification = "production"
-owner = "tokmd-analysis"
-explanation = "receipted baseline debt; remove or make fallible before expiry"
-expires = "2026-12-31"
-
-[allow.selector]
-kind = "indexing"
-container = "estimate_cognitive_complexity"
-callee = "[]"
-receiver_fingerprint = "lines[span . start_line ..= span . end_line]"
-
-[allow.last_seen]
-line = 108
-column = 36
-
-[[allow]]
-id = "panic-6185"
-path = "crates/tokmd-analysis/src/content/complexity/cyclomatic/scoring.rs"
-family = "range_indexing"
-classification = "production"
-owner = "tokmd-analysis"
-explanation = "receipted baseline debt; remove or make fallible before expiry"
-expires = "2026-12-31"
-
-[allow.selector]
-kind = "indexing"
-container = "count_ternary_op"
-callee = "[]"
-receiver_fingerprint = "chars[i ..]"
-
-[allow.last_seen]
-line = 136
-column = 28
-
-[[allow]]
-id = "panic-6186"
-path = "crates/tokmd-analysis/src/content/complexity/cyclomatic.rs"
-family = "range_indexing"
-classification = "production"
-owner = "tokmd-analysis"
-explanation = "receipted baseline debt; remove or make fallible before expiry"
-expires = "2026-12-31"
-
-[allow.selector]
-kind = "indexing"
-container = "estimate_cyclomatic_complexity"
-callee = "[]"
-receiver_fingerprint = "lines[span . start_line ..= span . end_line]"
-
-[allow.last_seen]
-line = 110
-column = 36
-
-[[allow]]
 id = "panic-6187"
 path = "crates/tokmd-analysis/src/content/complexity/functions/spans/brace.rs"
 family = "element_indexing"

@@ -93,53 +93,28 @@ fn count_standalone_if_js(line: &str, else_if_count: usize) -> usize {
     total_if.saturating_sub(else_if_count)
 }
 
-/// Count Rust try operator `?` at expression end.
+/// Only ASCII punctuation and space affect the neighbors of a Rust try operator.
 fn count_rust_try_op(line: &str) -> usize {
-    let mut count = 0;
-    let chars: Vec<char> = line.chars().collect();
-
-    for (i, &ch) in chars.iter().enumerate() {
-        if ch == '?' {
-            let prev = if i > 0 { chars.get(i - 1) } else { None };
-            let next = chars.get(i + 1);
-
-            if prev == Some(&':') || prev == Some(&'#') {
-                continue;
-            }
-
-            let is_try = next.is_none()
-                || matches!(
-                    next,
-                    Some(';') | Some(')') | Some('}') | Some(',') | Some(' ')
-                );
-            let is_optional_chain = next == Some(&'.');
-
-            if is_try && !is_optional_chain {
-                count += 1;
-            }
-        }
-    }
-
-    count
+    let bytes = line.as_bytes();
+    line.match_indices('?')
+        .filter(|&(i, _)| {
+            let prev = i.checked_sub(1).and_then(|j| bytes.get(j));
+            !matches!(prev, Some(b':' | b'#'))
+                && matches!(
+                    bytes.get(i + 1),
+                    None | Some(b';' | b')' | b'}' | b',' | b' ')
+                )
+        })
+        .count()
 }
 
-/// Count ternary operators in JS/TS.
+/// A question mark has a later colon exactly when it precedes the last one.
 fn count_ternary_op(line: &str) -> usize {
-    let mut count = 0;
-    let chars: Vec<char> = line.chars().collect();
-
-    for (i, &ch) in chars.iter().enumerate() {
-        if ch == '?' {
-            let next = chars.get(i + 1);
-            let is_optional_chain = next == Some(&'.');
-            let at_end = next.is_none() || matches!(next, Some(';') | Some(')'));
-            let has_colon = chars[i..].contains(&':');
-
-            if !is_optional_chain && !at_end && has_colon {
-                count += 1;
-            }
-        }
-    }
-
-    count
+    let Some(last_colon) = line.rfind(':') else {
+        return 0;
+    };
+    line.match_indices('?')
+        .take_while(|&(i, _)| i < last_colon)
+        .filter(|&(i, _)| !matches!(line.as_bytes().get(i + 1), Some(b'.' | b';' | b')')))
+        .count()
 }

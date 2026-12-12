@@ -620,3 +620,14 @@ fn my_function() {
     assert_eq!(result.high_complexity_functions[0].name, "my_function");
     assert!(result.high_complexity_functions[0].line > 0);
 }
+
+#[test]
+fn cc_question_marks_preserve_ascii_neighbors_in_unicode_text() {
+    let rust = "fn f() {\nλ()?; #? :? x?.y x?é x?, (x?)\nx?\n}";
+    assert_eq!(estimate_cyclomatic_complexity(rust, "rust").total_cc, 5);
+
+    let js = "function f() {\nreturn a?.b ? café : c ? é : d;\n}";
+    assert_eq!(estimate_cyclomatic_complexity(js, "js").total_cc, 3);
+    let chain = format!("function f() {{\nreturn value{};\n}}", "?.élé".repeat(2048));
+    assert_eq!(estimate_cyclomatic_complexity(&chain, "ts").total_cc, 1);
+}
