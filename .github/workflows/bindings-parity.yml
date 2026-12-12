@@ -103,6 +103,18 @@ jobs:
             2> target/tokmd/reports/bindings-parity-stderr.txt
           status=$?
 
+          # The Rust unit tests run without N-API exports. Exercise the
+          # checked-in JS loaders with the actual Linux runner addon.
+          if [ "$status" -eq 0 ]; then
+            (
+              set -e
+              cargo build --locked -p tokmd-node
+              cp "${CARGO_TARGET_DIR:-target}/debug/libtokmd_node.so" crates/tokmd-node/tokmd.linux-x64-gnu.node
+              node --test crates/tokmd-node/__test__/index.spec.mjs
+            ) >> target/tokmd/reports/bindings-parity-stderr.txt 2>&1
+            status=$?
+          fi
+
           {
             echo "## Bindings parity"
             echo ""

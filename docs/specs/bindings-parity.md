@@ -45,6 +45,12 @@ exceptions (`TokmdError` / N-API `Error`).
 - Fixture verification receipt (optional): `target/tokmd/reports/bindings-parity-report.json`
 - CI artifact upload from `.github/workflows/bindings-parity.yml`
 
+The Linux job also builds `tokmd-node` and runs the JavaScript entry point
+tests against that addon. These tests cover both checked-in loaders, named
+ES module imports, CommonJS exports, the response envelope and both `diff`
+call forms. See the [Node binding README](../../crates/tokmd-node/README.md)
+for the local commands.
+
 ## Compatibility
 
 - Core receipt `schema_version` must match `tokmd_types::SCHEMA_VERSION` (currently `2`).
@@ -76,5 +82,4 @@ CI: advisory job in `.github/workflows/bindings-parity.yml` on PRs touching
 ## Open Questions
 
 - When to promote the lane from advisory to merge gate after stable CI history.
-- Whether to add opt-in Python (`pytest`) / Node (`ava`) runtime checks once native
-  artifacts are built in CI without widening scope beyond envelope parity.
+- Whether to exercise the installed Python wheel in this job as well.

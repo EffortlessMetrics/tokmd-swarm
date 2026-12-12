@@ -23,7 +23,23 @@ const analysis = await analyze({ paths: ['.'], preset: 'estimate' });
 const delta = await diff({ from: '.runs/base/lang.json', to: '.runs/current/lang.json' });
 ```
 
-The published npm package is `@tokmd/core`. Exact TypeScript shapes live in `index.d.ts`.
+The experimental package is `@tokmd/core`. The wrapper supports both
+`diff({ from, to })` and `diff(from, to)`. See `index.d.ts` for the types.
+
+## Test the native addon
+
+With Rust and Node.js 20 or newer, run these commands in `crates/tokmd-node`.
+
+```sh
+npm install --include=dev --omit=optional --no-package-lock
+npm run build:debug
+npm test
+npm run test:types
+```
+
+The build keeps the checked-in JavaScript and TypeScript wrappers intact.
+The tests require a compiled addon and exercise CommonJS and ES module
+imports for both package layouts.
 
 ## Go deeper
 

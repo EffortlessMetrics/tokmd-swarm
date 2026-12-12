@@ -396,6 +396,10 @@ name = "tokmd_node_binding"
 kind = "rust"
 paths = [
   "crates/tokmd-node/src/**",
+  "crates/tokmd-node/.gitignore",
+  "crates/tokmd-node/__test__/**",
+  "crates/tokmd-node/index.js",
+  "crates/tokmd-node/npm/index.js",
   "crates/tokmd-node/index.d.ts",
   "crates/tokmd-node/npm/index.d.ts",
 ]
