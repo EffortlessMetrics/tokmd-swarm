@@ -30,10 +30,17 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
+          # Keep the request separate from the verified tag identity. Even a
+          # failed checkout or operator build leaves a diagnostic artifact.
+          mkdir -p "${RUNNER_TEMP}/inventory"
+          jq -n '{tag:env.RELEASE_TAG,source_commit:env.SOURCE_SHA,operator:env.GITHUB_SHA,
+            run_id:env.GITHUB_RUN_ID,run_attempt:env.GITHUB_RUN_ATTEMPT}' \
+            > "${RUNNER_TEMP}/inventory/request.json"
           [[ "${RELEASE_TAG}" =~ ^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]
           [[ "${SOURCE_SHA}" =~ ^[0-9a-f]{40}$ ]]
 
       - name: Check out the read-only operator
+        timeout-minutes: 2
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ github.sha }}
@@ -41,6 +48,7 @@ jobs:
           persist-credentials: false
 
       - name: Check out the historical tag without modifying its manifests
+        timeout-minutes: 2
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: refs/tags/${{ inputs.tag }}
@@ -48,22 +56,32 @@ jobs:
           persist-credentials: false
 
       - name: Build the current operator
+        timeout-minutes: 10
         working-directory: operator
         run: cargo build --locked -p xtask
 
       - name: Observe registry state only
+        timeout-minutes: 10
         working-directory: release
         shell: bash
         run: |
           set -euo pipefail
+          inventory="${RUNNER_TEMP}/inventory"
+          phase=source
+          trap 'printf "phase=%s\nexit=%s\n" "$phase" "$?" > "$inventory/observation.txt"' EXIT
           test "$(git rev-parse --verify 'HEAD^{commit}')" = "${SOURCE_SHA}"
-          version="$(cargo metadata --locked --no-deps --format-version 1 | jq -er '.packages[] | select(.name == "tokmd") | .version')"
+          phase=metadata
+          metadata="$(cargo metadata --locked --no-deps --format-version 1)"
+          version="$(jq -er '.packages[] | select(.name == "tokmd") | .version' <<<"${metadata}")"
+          phase=version
           test "${version}" = "${RELEASE_TAG#v}"
-          mkdir -p "${RUNNER_TEMP}/inventory"
           printf 'tag=%s\nsource_commit=%s\noperator=%s\n' "${RELEASE_TAG}" "${SOURCE_SHA}" "${GITHUB_SHA}" \
-            > "${RUNNER_TEMP}/inventory/identity.txt"
-          ../operator/target/debug/xtask publish --registry-inventory "${RUNNER_TEMP}/inventory/registry-inventory.json"
-          test -s "${RUNNER_TEMP}/inventory/registry-inventory.json"
+            > "$inventory/identity.txt"
+          phase=registry
+          ../operator/target/debug/xtask publish --registry-inventory "$inventory/registry-inventory.json"
+          phase=output
+          test -s "$inventory/registry-inventory.json"
+          phase=complete
 
       - name: Retain the inventory, including partial outcomes
         if: always()

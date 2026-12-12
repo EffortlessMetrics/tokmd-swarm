@@ -66,7 +66,11 @@ registry before any further decision.
 For read-only diagnosis, dispatch **Inspect stable crate recovery** from
 publication main with the original tag and its expected commit. It runs
 the current inventory reader against the unmodified historical workspace.
-The old overlay and independent publish order have been retired.
+The recovery artifact records the requested inputs in `request.json` even
+if checkout or metadata fails. Only a matching source and version produce
+`identity.txt`. Inspect `observation.txt` for the last phase and exit code.
+A failed observation may leave partial registry data. A request or verified
+identity alone says nothing about which crates are available.
 
 The local equivalents below perform real uploads and require separate release
 authorization. Use only the second command when recovering the same plan.

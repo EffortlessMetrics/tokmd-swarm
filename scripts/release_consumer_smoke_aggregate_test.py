@@ -287,6 +287,8 @@ class PublicationWorkflowTests(unittest.TestCase):
             elif args == ["build", "--locked", "-p", "xtask"]:
                 sys.exit(0)
             elif "metadata" in args:
+                if os.environ.get("MOCK_METADATA_EXIT"):
+                    sys.exit(int(os.environ["MOCK_METADATA_EXIT"]))
                 print(json.dumps({"packages":[{"name":"tokmd", "version":os.environ.get("MOCK_VERSION", "1.15.1")}]}))
             elif "--registry-inventory" in args:
                 path = Path(args[args.index("--registry-inventory") + 1])
@@ -401,6 +403,82 @@ class PublicationWorkflowTests(unittest.TestCase):
         self.assertIn("ref: refs/tags/", workflow)
         self.assertIn("git rev-parse --verify 'HEAD^{commit}'", workflow)
         self.assertIn("xtask publish --registry-inventory", workflow)
+
+    def recovery(self, **overrides):
+        workflow = Path(__file__).resolve().parents[1] / ".github/workflows/recover-stable-crates.yml"
+        self.job = workflow.read_text()
+        self.env.update(SOURCE_SHA=self.env["GITHUB_SHA"], RELEASE_TAG="v1.15.1",
+                        RUNNER_TEMP=str(self.root / "runner"))
+        self.env.update(overrides)
+        self.env["GITHUB_SHA"] = "b" * 40  # the operator and inspected tag differ
+        self.env.setdefault("MOCK_SOURCE", self.env["SOURCE_SHA"])
+        # Use the real validation and observation scripts in the checkout layout.
+        release = self.root / "release"
+        release.mkdir()
+        (self.root / "operator").mkdir()
+        (self.root / "target").rename(self.root / "operator/target")
+        self.root = release
+        upload = self.block("Retain the inventory, including partial outcomes")
+        self.assertIn("if: always()", upload)
+        self.assertIn("path: ${{ runner.temp }}/inventory/", upload)
+        self.assertIn("if-no-files-found: error", upload)
+        result = self.run_step("Validate the requested tag and commit")
+        inventory = Path(self.env["RUNNER_TEMP"]) / "inventory"
+        if not result.returncode:
+            result = self.run_step("Observe registry state only")
+        request = json.loads((inventory / "request.json").read_text())
+        self.assertEqual(request, dict(tag=self.env["RELEASE_TAG"],
+                                       source_commit=self.env["SOURCE_SHA"],
+                                       operator=self.env["GITHUB_SHA"],
+                                       run_id="123", run_attempt="1"))
+        self.assertFalse(any("--receipt" in args for _, args in self.calls()))
+        return result, inventory
+
+    def test_recovery_rejects_bad_request_but_retains_inputs(self):
+        result, inventory = self.recovery(RELEASE_TAG="invalid\nrequest")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertFalse(self.calls())
+        self.assertFalse((inventory / "identity.txt").exists())
+
+    def test_recovery_records_source_failure_before_metadata(self):
+        result, inventory = self.recovery(MOCK_SOURCE="c" * 40)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("phase=source", (inventory / "observation.txt").read_text())
+        self.assertEqual([tool for tool, _ in self.calls()], ["git"])
+
+    def test_recovery_records_failed_metadata_without_inventing_an_inventory(self):
+        result, inventory = self.recovery(MOCK_METADATA_EXIT="9")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("phase=metadata", (inventory / "observation.txt").read_text())
+        self.assertFalse((inventory / "registry-inventory.json").exists())
+        self.assertFalse((inventory / "identity.txt").exists())
+
+    def test_recovery_rejects_wrong_version_before_observation(self):
+        result, inventory = self.recovery(MOCK_VERSION="1.15.0")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("phase=version", (inventory / "observation.txt").read_text())
+        self.assertFalse((inventory / "identity.txt").exists())
+        self.assertFalse(any(tool == "xtask" for tool, _ in self.calls()))
+
+    def test_recovery_preserves_partial_registry_file_and_exit(self):
+        result, inventory = self.recovery(MOCK_INVENTORY_EXIT="8")
+        self.assertEqual(result.returncode, 8, result.stderr)
+        self.assertIn("phase=registry\nexit=8", (inventory / "observation.txt").read_text())
+        data = json.loads((inventory / "registry-inventory.json").read_text())
+        self.assertEqual(data["status"], "failed")
+        self.assertIn("source_commit=" + "a" * 40, (inventory / "identity.txt").read_text())
+
+    def test_recovery_requires_actual_inventory_on_success(self):
+        result, inventory = self.recovery(MOCK_NO_INVENTORY="1")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("phase=output", (inventory / "observation.txt").read_text())
+        self.assertFalse((inventory / "registry-inventory.json").exists())
+
+    def test_recovery_records_successful_observation(self):
+        result, inventory = self.recovery()
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual((inventory / "observation.txt").read_text(), "phase=complete\nexit=0\n")
+        self.assertTrue((inventory / "registry-inventory.json").is_file())
 
     def test_release_download_excludes_publisher_receipts_on_rerun(self):
         workflow = Path(__file__).resolve().parents[1] / ".github/workflows/release.yml"
