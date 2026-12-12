@@ -569,7 +569,7 @@ fn excluding_every_supplied_root_yields_an_empty_inventory() -> Result<()> {
     let opts = default_opts();
     let roots = std::slice::from_ref(&output);
     assert!(!scan(roots, &opts)?.is_empty());
-    assert!(tokmd_scan::scan_excluding_outputs(roots, &opts, &[&output])?.is_empty());
+    assert!(tokmd_scan::__cli::scan_excluding_outputs(roots, &opts, &[&output])?.is_empty());
     Ok(())
 }
 
@@ -636,7 +636,7 @@ fn overlapping_scan_roots_still_exclude_outputs_and_configured_patterns() -> Res
     let mut opts = default_opts();
     opts.excluded.push("skipped.rs".into());
     let paths = [root, src.clone(), output.clone(), src.clone()];
-    let langs = tokmd_scan::scan_excluding_outputs(&paths, &opts, &[&output])?;
+    let langs = tokmd_scan::__cli::scan_excluding_outputs(&paths, &opts, &[&output])?;
     let rust = rust_language(&langs)?;
     assert_eq!(rust.code, 1);
     assert_eq!(rust.reports.len(), 1);

@@ -160,7 +160,7 @@ fn scan_multiple_paths_first_invalid_returns_error() {
 #[test]
 fn output_exclusions_do_not_supply_missing_roots() {
     let output = std::path::Path::new("report.json");
-    let error = tokmd_scan::scan_excluding_outputs(&[], &default_options(), &[output])
+    let error = tokmd_scan::__cli::scan_excluding_outputs(&[], &default_options(), &[output])
         .expect_err("output cannot substitute for a scan root");
     assert!(error.to_string().contains("scan root"));
 }
