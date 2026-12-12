@@ -179,6 +179,10 @@ fn logical_or_and_empty_closures_agree_across_rust_scores() {
         ("fn f() { x.unwrap_or_else(move || x || y) }", 1),
         ("fn f() { r#move || y }", 1),
         ("fn f() { remove || y }", 1),
+        ("fn f() { λmove || y }", 1),
+        ("fn f() { let c =\n // comment\n || x; c()\n || y }", 1),
+        ("fn f() { x || (|| y)() }", 1),
+        ("fn f() { let maker = || || 1; }", 0),
     ] {
         assert_eq!(
             analyze(source).max_complexity as usize,

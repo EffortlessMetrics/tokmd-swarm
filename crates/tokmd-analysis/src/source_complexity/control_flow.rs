@@ -161,13 +161,22 @@ impl RustControlFlow {
 }
 
 fn expects_expression(prefix: &str) -> bool {
-    prefix.ends_with(['(', '[', '{', '=', ',', ';', ':'])
-        || prefix.ends_with("=>")
-        || ["move", "return", "async"].iter().any(|word| {
+    match prefix.as_bytes().last() {
+        Some(b'(' | b'[' | b'{' | b',' | b';' | b':') => true,
+        // A masked comparison operand can leave just the operator before
+        // a logical OR. Only a standalone assignment can start a closure.
+        Some(b'=') => prefix
+            .strip_suffix('=')
+            .is_some_and(|s| !s.ends_with(['=', '!', '<', '>'])),
+        Some(b'>') => prefix.ends_with("=>"),
+        Some(b'|') => prefix.ends_with("||"),
+        Some(b'e' | b'n' | b'c') => ["move", "return", "async"].iter().any(|word| {
             prefix.strip_suffix(word).is_some_and(|leading| {
                 !leading.ends_with(unicode_ident::is_xid_continue) && !leading.ends_with("r#")
             })
-        })
+        }),
+        _ => false,
+    }
 }
 
 /// Rust's postfix `?` can precede a method, an index, another try or an
