@@ -238,6 +238,31 @@ class AdmissionTests(unittest.TestCase):
                     self.assertEqual("admitted=true" in result.splitlines(), offset < 0)
                     self.assertFalse((root / "environment").exists(), "inherited anchor was rewritten")
 
+    def test_clock_rollback_during_event_parsing_cannot_restart_source_budget(self):
+        event, context, _ = self.native_request()
+        deadline = int(Q.request_inputs(event, context)[0]["deadline_epoch"])
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            source = root / "event"
+            source.write_text(json.dumps(event))
+            env = dict(GITHUB_EVENT_NAME="pull_request", GITHUB_EVENT_PATH=str(source),
+                       GITHUB_REPOSITORY=Q.REPOSITORY, GITHUB_REF=context["ref"],
+                       GITHUB_SHA=context["sha"], GITHUB_WORKFLOW_SHA=context["workflow_sha"],
+                       GITHUB_OUTPUT=str(root / "output"))
+            with patch.dict(os.environ, env, clear=True), \
+                    patch.object(time, "time", return_value=deadline - 2), \
+                    patch.object(time, "time_ns", return_value=(deadline - 1) * 10**9) as wall, \
+                    patch.object(time, "monotonic_ns", return_value=10**9) as mono, \
+                    patch.object(subprocess, "Popen", side_effect=AssertionError("late Git launch")):
+                def parse(stream):
+                    mono.return_value += 10**9
+                    wall.return_value -= 10**9
+                    return json.loads(stream.read())
+
+                with patch.object(Q.json, "load", side_effect=parse):
+                    self.assertEqual(Q.main(), 1)
+                self.assertFalse((root / "output").exists())
+
     def test_output_setup_cannot_consume_the_last_instant_of_the_request(self):
         event, context, refs = self.native_request()
         deadline = int(Q.request_inputs(event, context)[0]["deadline_epoch"])

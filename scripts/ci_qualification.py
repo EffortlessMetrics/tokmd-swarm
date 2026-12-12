@@ -98,15 +98,17 @@ def admit(event, context, read_refs):
     return decision
 
 
-def live_refs(pr, request_deadline="", repository=REPOSITORY):
+def live_refs(pr, request_deadline="", repository=REPOSITORY, initial_offset_ns=None):
     repository = native_repository(repository)
     start_ns = time.monotonic_ns()
-    wall_ns = time.time_ns()
+    # A clock adjustment during event parsing may shorten the read, never extend it.
+    offset_ns = start_ns - time.time_ns()
+    if initial_offset_ns is not None:
+        offset_ns = min(offset_ns, initial_offset_ns)
     endpoint_ns = start_ns + 20_000_000_000
     for deadline in (request_deadline, os.environ.get('QUALIFICATION_DEADLINE', '')):
         if deadline:
-            remaining_ns = int(deadline) * 1_000_000_000 - wall_ns
-            endpoint_ns = min(endpoint_ns, start_ns + remaining_ns)
+            endpoint_ns = min(endpoint_ns, int(deadline) * 1_000_000_000 + offset_ns)
     anchor = os.environ.get('CI_BUDGET_MONO_NS')
     if anchor:
         endpoint_ns = min(endpoint_ns, int(anchor))
@@ -134,8 +136,7 @@ def live_refs(pr, request_deadline="", repository=REPOSITORY):
 def main():
     # Anchor the wall deadline before reading the event or querying Git.
     # Revalidation may have an earlier job-local limit from a prior step.
-    started_ns = time.monotonic_ns()
-    wall_ns = time.time_ns()
+    initial_offset_ns = time.monotonic_ns() - time.time_ns()
     try:
         with open(os.environ["GITHUB_EVENT_PATH"], encoding="utf-8") as stream:
             event = json.load(stream)
@@ -146,7 +147,7 @@ def main():
         )}
         def read_refs(pr):
             request, _ = request_inputs(event, context)
-            return live_refs(pr, request.get('deadline_epoch', ''), context['repository'])
+            return live_refs(pr, request.get('deadline_epoch', ''), context['repository'], initial_offset_ns)
         decision = admit(event, context, read_refs)
         inherited_anchor = os.environ.get("CI_BUDGET_MONO_NS")
         inherited_ns = int(inherited_anchor) if inherited_anchor else None
@@ -168,7 +169,7 @@ def main():
         return 1
     decision["deadline_epoch"] = deadline
     deadline_ns = int(deadline) * 1_000_000_000
-    endpoint_ns = started_ns + (deadline_ns - wall_ns)
+    endpoint_ns = deadline_ns + initial_offset_ns
     if inherited_ns is not None:
         endpoint_ns = min(endpoint_ns, inherited_ns)
     elif os.environ.get("GITHUB_ENV"):
