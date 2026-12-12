@@ -409,7 +409,10 @@ fn explicit_inputs_are_protected_even_when_excluded_or_over_budget() -> Result<(
     fs::create_dir(root.join("packet"))?;
     let content = source(true);
     for (input, options) in [
-        ("sample.rs", &["--output", "./sample.rs", "--force"][..]),
+        (
+            "sample.rs",
+            ["--output", "./sample.rs", "--force"].as_slice(),
+        ),
         ("./sample.rs", &["--log", "sample.rs"]),
         ("packet/bundle.txt", &["--output-dir", "packet", "--force"]),
     ] {
