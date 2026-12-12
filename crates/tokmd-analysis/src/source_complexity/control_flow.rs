@@ -103,6 +103,11 @@ impl RustControlFlow {
         count
     }
 
+    /// Function scores also count each match arm.
+    pub(crate) fn cyclomatic(&mut self, line: &str, following: &[&str]) -> usize {
+        self.decisions(line, following) + line.matches("=>").count()
+    }
+
     /// The clipped-file fallback has the same weights except for match arms.
     pub(crate) fn decisions(&mut self, line: &str, following: &[&str]) -> usize {
         self.count(line, following)
