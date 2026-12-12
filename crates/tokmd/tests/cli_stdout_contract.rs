@@ -585,9 +585,20 @@ fn git_reports_preserve_artifacts_and_exact_framing() -> Result<()> {
     let comment = f.retry(&["cockpit", "--base", "HEAD", "--format", "comment"])?;
     assert!(comment.starts_with("## Glass Cockpit Summary\n"));
     for (format, name) in [("md", "comment.md"), ("json", "report.json")] {
-        let args = ["sensor", "--base", "HEAD", "--format", format];
+        // Neither the cockpit invocation nor the previous format may supply
+        // the files that must already exist when this stdout write fails.
+        let artifacts = root.join(format);
+        let report = format!("{format}/report.json");
+        let args = [
+            "sensor", "--base", "HEAD", "--format", format, "--output", &report,
+        ];
         f.rejected(&args)?;
-        assert!(artifacts.join("extras/cockpit_receipt.json").is_file());
+        for path in ["comment.md", "report.json", "extras/cockpit_receipt.json"] {
+            ensure!(
+                artifacts.join(path).metadata()?.len() > 0,
+                "{format}: empty {path}"
+            );
+        }
         let retry = f.command(&args).output()?;
         ensure!(retry.status.success(), "{retry:?}");
         assert_eq!(retry.stdout.ends_with(b"\n"), format == "md");
