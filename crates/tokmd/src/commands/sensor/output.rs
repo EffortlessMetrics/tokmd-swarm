@@ -61,7 +61,7 @@ pub(super) fn write_outputs(
             .with_mime("text/markdown"),
     ]);
 
-    let comment_md = render_sensor_md(&report);
+    let comment_md = render_sensor_md(&report)?;
     std::fs::write(&comment_path, comment_md.as_bytes())?;
 
     let json_str = serde_json::to_string_pretty(&report)?;
@@ -82,40 +82,40 @@ fn write_report(out: &mut impl Write, report: &str) -> Result<()> {
     })
 }
 
-fn render_sensor_md(report: &SensorReport) -> String {
+fn render_sensor_md(report: &SensorReport) -> Result<String, std::fmt::Error> {
     use std::fmt::Write;
     let mut s = String::new();
-    let _ = writeln!(s, "## Sensor Report: {}", report.tool.name);
-    let _ = writeln!(s);
-    let _ = writeln!(s, "**Verdict**: {}", report.verdict);
-    let _ = writeln!(s, "**Summary**: {}", report.summary);
-    let _ = writeln!(s);
+    writeln!(s, "## Sensor Report: {}", report.tool.name)?;
+    writeln!(s)?;
+    writeln!(s, "**Verdict**: {}", report.verdict)?;
+    writeln!(s, "**Summary**: {}", report.summary)?;
+    writeln!(s)?;
 
     if !report.findings.is_empty() {
-        let _ = writeln!(s, "### Findings");
-        let _ = writeln!(s);
+        writeln!(s, "### Findings")?;
+        writeln!(s)?;
         for f in &report.findings {
-            let _ = writeln!(
+            writeln!(
                 s,
                 "- **[{}]** {}.{}: {} — {}",
                 f.severity, f.check_id, f.code, f.title, f.message
-            );
+            )?;
         }
-        let _ = writeln!(s);
+        writeln!(s)?;
     }
 
     if let Some(ref data) = report.data
         && let Some(gates_val) = data.get("gates")
         && let Ok(gates) = serde_json::from_value::<GateResults>(gates_val.clone())
     {
-        let _ = writeln!(s, "### Gates ({})", gates.status);
-        let _ = writeln!(s);
+        writeln!(s, "### Gates ({})", gates.status)?;
+        writeln!(s)?;
         for g in &gates.items {
-            let _ = writeln!(s, "- **{}**: {}", g.id, g.status);
+            writeln!(s, "- **{}**: {}", g.id, g.status)?;
         }
     }
 
-    s
+    Ok(s)
 }
 
 #[cfg(test)]
@@ -161,7 +161,7 @@ mod tests {
     }
 
     #[test]
-    fn render_sensor_md_includes_findings_and_gates() {
+    fn render_sensor_md_includes_findings_and_gates() -> Result<()> {
         let mut report = SensorReport::new(
             ToolMeta::tokmd("1.0.0", "sensor"),
             "2024-01-01T00:00:00Z".to_string(),
@@ -187,11 +187,12 @@ mod tests {
             "gates": serde_json::to_value(gates).expect("should serialize"),
         }));
 
-        let md = render_sensor_md(&report);
+        let md = render_sensor_md(&report)?;
         assert!(md.contains("## Sensor Report: tokmd"));
         assert!(md.contains("### Findings"));
         assert!(md.contains("risk.hotspot"));
         assert!(md.contains("### Gates (warn)"));
         assert!(md.contains("mutation"));
+        Ok(())
     }
 }

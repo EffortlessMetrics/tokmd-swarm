@@ -209,7 +209,7 @@ impl ScopedCwd {
 #[cfg(feature = "git")]
 impl Drop for ScopedCwd {
     fn drop(&mut self) {
-        let _ = std::env::set_current_dir(&self.previous);
+        drop(std::env::set_current_dir(&self.previous));
     }
 }
 
@@ -237,7 +237,7 @@ impl GitWorktree {
             .with_context(|| format!("Failed to spawn git worktree for {}", revision))?;
 
         if !status.success() {
-            let _ = std::fs::remove_dir_all(&path);
+            drop(std::fs::remove_dir_all(&path));
             bail!("git worktree add failed for '{}'", revision);
         }
 
@@ -251,16 +251,18 @@ impl GitWorktree {
 #[cfg(feature = "git")]
 impl Drop for GitWorktree {
     fn drop(&mut self) {
-        let _ = tokmd_git::git_cmd()
-            .arg("-C")
-            .arg(&self.repo_root)
-            .arg("worktree")
-            .arg("remove")
-            .arg("--force")
-            .arg(&self.path)
-            .stdout(std::process::Stdio::null())
-            .status();
-        let _ = std::fs::remove_dir_all(&self.path);
+        drop(
+            tokmd_git::git_cmd()
+                .arg("-C")
+                .arg(&self.repo_root)
+                .arg("worktree")
+                .arg("remove")
+                .arg("--force")
+                .arg(&self.path)
+                .stdout(std::process::Stdio::null())
+                .status(),
+        );
+        drop(std::fs::remove_dir_all(&self.path));
     }
 }
 

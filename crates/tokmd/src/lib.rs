@@ -19,7 +19,7 @@
 //! This crate should contain minimal business logic.
 
 #![forbid(unsafe_code)]
-#![deny(clippy::print_stdout, unused_must_use)]
+#![deny(clippy::print_stdout, unused_must_use, clippy::let_underscore_must_use)]
 
 #[cfg(feature = "analysis")]
 mod analysis_explain;

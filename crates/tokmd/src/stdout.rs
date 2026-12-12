@@ -3,8 +3,6 @@
 //! failures in the error chain so diagnostics can distinguish a closed consumer
 //! from a failed network request.
 
-#![deny(clippy::let_underscore_must_use)]
-
 use anyhow::{Context, Result};
 use std::io::{self, Write};
 
