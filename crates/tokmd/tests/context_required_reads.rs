@@ -234,6 +234,8 @@ fn context_pack_bundle_log_cannot_claim_generation_paths() -> Result<()> {
     let write = |log: &str| -> Result<_> {
         let mut cmd = Command::new(env!("CARGO_BIN_EXE_tokmd"));
         cmd.current_dir(dir).timeout(Duration::from_secs(15)).args([
+            "--config",
+            "none",
             "--no-progress",
             "context",
             "src",
@@ -263,7 +265,13 @@ fn context_pack_bundle_log_cannot_claim_generation_paths() -> Result<()> {
     }
     for &name in &conflicts {
         let result = write(name)?;
-        ensure!(!result.status.success(), "accepted {name}");
+        ensure!(
+            result.status.code() == Some(1) && result.stdout.is_empty(),
+            "unexpected status or output for {name}: {result:?}"
+        );
+        if name.to_ascii_lowercase().contains(".tokmd-bundle-stage") {
+            assert_local_failure(result, "conflicts with the bundle staging directory")?;
+        }
         ensure!(!out.exists(), "created output directory with log {name}");
     }
 
@@ -272,6 +280,8 @@ fn context_pack_bundle_log_cannot_claim_generation_paths() -> Result<()> {
         .current_dir(dir)
         .timeout(Duration::from_secs(15))
         .args([
+            "--config",
+            "none",
             "--no-progress",
             "context",
             "src",
@@ -283,7 +293,8 @@ fn context_pack_bundle_log_cannot_claim_generation_paths() -> Result<()> {
             "fresh",
         ])
         .output()?;
-    ensure!(!result.status.success() && !dir.join("fresh").exists());
+    ensure!(!dir.join("fresh").exists());
+    assert_local_failure(result, "A file cannot also be a parent directory")?;
 
     let log = "out/usage.jsonl";
     let result = write(log)?;
@@ -304,7 +315,13 @@ fn context_pack_bundle_log_cannot_claim_generation_paths() -> Result<()> {
     }
     for name in conflicts {
         let result = write(name)?;
-        ensure!(!result.status.success(), "accepted {name}");
+        ensure!(
+            result.status.code() == Some(1) && result.stdout.is_empty(),
+            "unexpected status or output for {name}: {result:?}"
+        );
+        if name.to_ascii_lowercase().contains(".tokmd-bundle-stage") {
+            assert_local_failure(result, "conflicts with the bundle staging directory")?;
+        }
         ensure!(
             snapshot()? == original,
             "changed generation with log {name}"
@@ -319,27 +336,53 @@ fn context_pack_bundle_log_cannot_claim_generation_paths() -> Result<()> {
 }
 
 #[cfg(any(windows, target_os = "macos"))]
-#[test]
-fn context_pack_new_file_and_log_need_distinct_names() -> Result<()> {
+fn assert_log_alias_rejected(file: &str, log: &str, reason: &str) -> Result<()> {
     let root = tempfile::tempdir()?;
     fs::write(root.path().join("main.rs"), "fn main() {}")?;
     let output = Command::new(env!("CARGO_BIN_EXE_tokmd"))
         .current_dir(root.path())
         .timeout(Duration::from_secs(15))
         .args([
+            "--config",
+            "none",
             "--no-progress",
             "context",
             "main.rs",
             "--no-git",
             "--output",
-            "result.json",
+            file,
             "--log",
-            "RESULT.JSON",
+            log,
         ])
         .output()?;
-    ensure!(!output.status.success());
-    ensure!(!root.path().join("result.json").exists());
-    ensure!(!root.path().join("RESULT.JSON").exists());
+    assert_local_failure(output, reason)?;
+    ensure!(fs::read_dir(root.path())?.count() == 1);
+    ensure!(fs::read_to_string(root.path().join("main.rs"))? == "fn main() {}");
+    Ok(())
+}
+
+#[cfg(any(windows, target_os = "macos"))]
+#[test]
+fn context_pack_new_file_and_log_need_distinct_names() -> Result<()> {
+    assert_log_alias_rejected("result.json", "RESULT.JSON", "refer to the same file")
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn context_pack_new_names_require_distinct_unicode_spellings() -> Result<()> {
+    assert_log_alias_rejected(
+        "résumé.json",
+        "RE\u{301}SUME\u{301}.json",
+        "refer to the same file",
+    )
+}
+
+#[cfg(windows)]
+#[test]
+fn context_pack_rejects_ambiguous_windows_destinations_before_writing() -> Result<()> {
+    for log in ["result.json.", "result.json ", "result.json:log"] {
+        assert_log_alias_rejected("result.json", log, "Choose a regular Windows file name")?;
+    }
     Ok(())
 }
 
