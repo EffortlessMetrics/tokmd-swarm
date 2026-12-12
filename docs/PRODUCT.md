@@ -1,118 +1,86 @@
-# Product Contract: tokmd
-
-> This document defines the core product philosophy, invariants, and boundaries of `tokmd`.
+# Product contract for tokmd
 
 ## The Core Promise
 
-**tokmd transforms code scans into actionable intelligence: receipts for automation, metrics for understanding, and signals for decision-making.**
-
-It is not just a counter. It is the **fast deterministic code-intelligence and
-review-receipt engine** in the Effortless Metrics evidence stack. It converts
-raw counts into checkable code artifacts and derived insights without trying
-to own the whole evidence transport layer. It must also remain useful as a
-standalone tool for inspecting a repository, reviewing a change, and preparing
-context for a human or coding agent.
+Use tokmd to inspect a repository, review a change, evaluate its evidence
+and prepare bounded context for a person or a coding agent. The same CLI
+works on its own and as a producer in the Effortless Metrics stack.
 
 ## The Problems We Solve
 
-1. **"Counting" is easy. Using the count is the pain.**
-   * `tokei` gives numbers. Real work needs pasteable summaries, machine-readable payloads, and monorepo views.
-   * `tokmd` replaces fragile `jq | column` chains with a single cross-platform binary.
-2. **LLM workflows need a map, not a dump.**
-   * Agents need a structured inventory: languages, modules, important files, exclusions, and estimated context cost.
-   * `tokmd context` selects files using a model-neutral token estimate. Selection budgets are not a claim of exact model-token counts or a universal hard bound on rendered output.
-3. **Automation fails by "confident narration".**
-   * "I scanned the repo" is not evidence of what was read or executed.
-   * A receipt supplies structured claims to validate against inputs, artifact contents, producer outcomes, and the relevant schema.
-   * An artifact is not trusted merely because it exists or contains a passing status.
-4. **Understanding requires more than counts.**
-   * `tokmd analyze` derives signals about distribution, change, and risk.
-   * Their measurement scope and limitations matter as much as the values.
+| Question | What tokmd supplies |
+| --- | --- |
+| What is in this repository? | A language summary, module rollups and an exportable file inventory. |
+| What changed? | A comparison of specified inputs and a review packet with evidence about the change. |
+| What supports this result? | Versioned receipts with the settings and outcomes their schemas define. |
+| What will fit in context? | A selection with estimated charges, then an audit of the rendered output where available. |
+| Where should I look next? | Measurements of structure, distribution, churn and other signals with their coverage limits. |
 
 ## Product Invariants
 
-These are the behavior contracts to implement and verify. They are not a
-certificate that every current command already satisfies every invariant;
-implementation gaps and acceptance work are tracked below.
+These are the contracts we test. The [implementation plan](plans/product-evidence-alignment.md)
+records remaining gaps and the evidence each repair needs.
 
 ### 1. One Scan, Many Views
 
-Reuse the same scan inventory for language, module, and export views. Content
-and Git analyses may require additional observations; report their own scope
-and availability rather than implying that inventory alone proves analysis.
+Use the same inventory for language, module and export views. Content
+analysis and Git history can require additional reads. Report their scope
+and availability separately.
 
-### 2. Deterministic Semantic Output is a Feature
+### 2. Reproducible results
 
-For identical input content, selected Git identities, relevant settings,
-capabilities, and tool/schema versions, semantic payloads must reproduce:
+For the same content, Git identities, settings, capabilities and tool and
+schema versions, the semantic result should agree across runs. Preserve
+ordering and tie-breaks, normalized paths, redaction settings, file
+selection, estimates, warnings, omissions and their reasons. Compare
+documented run metadata such as timestamps separately. A digest still
+covers the actual bytes defined by its contract.
 
-* Stable ordering and tie-breaks by name/path.
-* Normalized paths and stable redaction behavior within the documented scope.
-* Stable selection, metric interpretation, exclusions, and omission reasons.
-* Versioned schemas and integrity hashes for the bytes they actually cover.
+### 3. Checkable receipts
 
-Execution timestamps and other documented run metadata may vary. Comparisons
-must isolate those fields explicitly; they must not discard changed warnings,
-missing files, capabilities, or measurements to manufacture equality.
+Check the schema for the receipt family. A streaming export row has
+different fields from a handoff manifest. Validate the required input
+identity, settings and outcomes before trusting a result. A digest can
+confirm that covered bytes match. Freshness and execution require
+independent evidence.
 
-### 3. Receipts Beat Reassurance Only When Checked
+A producer can successfully write a receipt describing a failed command.
+A gate must inspect that result, reject missing or contradictory required
+evidence and keep skipped work distinct from successful execution.
 
-Each receipt family defines its required schema, tool version, mode, input
-identity, settings, result, and integrity fields. A streaming export row and a
-handoff manifest are different contracts; do not assume one universal envelope
-or infer an absent field.
+### 4. Interpretable measurements
 
-An integrity hash verifies covered bytes, not execution, freshness, source
-identity, or success. A gate must validate the applicable schema and evidence
-identity, reconcile producer outcomes, and reject missing or contradictory
-required evidence. Successful receipt construction can describe a failed
-operation; its process exit alone is not a passing consumer verdict.
+A density of 12% or 47 changes to a file needs context. Use compatible
+populations for the numerator and denominator of a ratio. Distinguish
+unreadable, unsupported, skipped and truncated inputs from measured ones.
+If a tool measured fewer files, check the change in scope before treating
+a lower score as improvement. Leave unavailable complexity unknown.
 
-### 4. Shape, Not Grade
+### 5. Code evidence
 
-`tokmd` is **not** a developer-productivity metric tool. It is a sensor for
-inventory, distribution, risk signals, and blast radius, not individual
-velocity or performance ranking.
+Tokmd produces evidence about code. In the wider Effortless Metrics stack,
+`evidencebus` validates, collects, bundles and exports results from multiple
+producers. The consuming workflow owns the global merge decision.
 
-### 5. Signals, Not Unsupported Judgments
+### 6. Reconcile selected and emitted context
 
-"Doc density is 12%" and "File changed 47 times" are observations to interpret
-in context, not absolute quality judgments. Derived ratios need compatible
-numerator and denominator scopes. Unreadable, unsupported, skipped, and
-truncated inputs must remain distinguishable from successfully measured input.
-Missing measurement is not zero complexity, and a smaller measured population
-is not evidence that the implementation improved.
+A selection records intent. Keep inventory estimates, policy estimates,
+packing charges and measured output bytes distinct. Account for headers and
+truncation markers. Bound the bytes retained for excerpts even when a
+single source line is very long.
 
-### 6. Code Evidence, Not The Backplane
-
-`tokmd` produces code evidence. It does not own the universal evidence bundle,
-global merge verdict, or multi-tool inventory. In the wider Effortless Metrics
-stack, `evidencebus` is the schema-first backplane for validating, bundling,
-inventorying, and exporting evidence from producers such as `tokmd`,
-`mergecode`, CI sensors, gates, and performance tools.
-
-### 7. Planned Context Must Reconcile With Emitted Context
-
-Selection, policy classification, packing charges, and rendering must have an
-explicit accounting contract. Keep cheap inventory estimates, policy estimates,
-selected charges, and observed output bytes distinguishable.
-
-A selected file is not an emitted file. A required read failure must fail the
-operation or be represented by an explicitly partial result. Payloads,
-inventories, counts, diagnostics, and completion status must agree. Failed
-replacement must not advertise mixed-generation artifacts as a complete bundle.
-A small excerpt should have bounded retained memory and an explicit framing and
-truncation policy rather than relying on average line length.
+For each required read, emit the selected content or report failure.
+Identify any explicitly supported partial outcome. A complete bundle
+must agree with its inventory, counts and diagnostics. If replacement
+fails, readers must never see a complete manifest for mixed generations.
 
 ## Safety Posture
 
-**"If you wouldn't email it, don't paste."**
-
-Path redaction, path normalization, ignore profiles, and filters support safer
-sharing. Path redaction is not source-content secret removal; inspect source
-bundles before sharing them. Command-specific resource caps and output filters
-are not interchangeable. In particular, `context --max-output-bytes` is a
-warning threshold checked after writing, not a hard output limit.
+Inspect a source bundle before sharing it. Redaction changes names within
+the documented scope. The source itself may still contain sensitive text.
+Filters, resource limits and warnings have different effects. For example,
+`context --max-output-bytes` warns after writing, so the output can exceed
+that threshold.
 
 ## Capabilities
 
@@ -127,14 +95,20 @@ warning threshold checked after writing, not a hard output limit.
 | **Git Intelligence** | Hotspots, freshness, coupling, bus factor. |
 | **Context Planning** | Model-neutral token estimation and window-fit analysis. |
 | **Context Packing** | Estimate-budgeted file selection with explicit policies. |
-| **Advisory Syntax** | Explicit syntax and shadow tooling; no compiler/type-checking authority. |
+| **Advisory Syntax** | Explicit syntax and shadow comparisons. |
 | **Visualization** | SVG badges, Mermaid diagrams, HTML reports, tree output. |
 
 ## Analysis Presets
 
+See the [CLI reference](reference-cli.md#tokmd-analyze) for the preset
+options and the features each build exposes. Available inputs and limits
+can further narrow the measured scope.
+
 | Preset | Scope | Use Case |
 | :--- | :--- | :--- |
 | `receipt` | Derived metrics only | Quick health check |
+| `estimate` | Effort and cost projections | Planning estimates |
+| `bun-ub` | Manual review candidates | Review packet |
 | `health` | + TODO density | Code hygiene review |
 | `risk` | + Git metrics | Risk assessment |
 | `supply` | + Assets + deps | Dependency audit |
@@ -143,47 +117,35 @@ warning threshold checked after writing, not a hard output limit.
 | `security` | + License + entropy | Security review |
 | `identity` | + Archetype + fingerprint | Project profiling |
 | `git` | + Predictive churn | Trend analysis |
-| `deep` | Everything | Comprehensive review |
+| `deep` | Supported analysis families except novelty outputs | Comprehensive review |
 | `fun` | Novelty outputs | Team morale |
 
 ## Boundaries (Non-Goals)
 
-`tokmd` explicitly does **not**:
-
-* Format or lint source code in place of tools such as rustfmt or eslint.
-* Maintain its own vulnerability advisory database or replace security scanners.
-* Replace test runners: routed build/test commands remain their own source of truth.
-* Own the evidence transport backplane or global merge decision.
-* Act as a whole-program compiler, semantic analyzer, or type checker. Explicit
-  Tree-sitter syntax landmarks remain advisory; default receipt promotion needs
-  a separate schema-reviewed decision.
-* Score or rank developers or provide absolute quality judgments.
+Formatting, linting, test execution and dependency advisory databases
+belong to their respective tools. The exit status of a routed test remains
+part of the evidence. Tree-sitter syntax landmarks are advisory. Adding
+them to default receipts requires schema review. Whole-program type
+checking, developer rankings and absolute quality judgments are out of
+scope.
 
 ## Acceptance and Implementation Gaps
 
-The [product-evidence alignment plan](plans/product-evidence-alignment.md)
-records the consumer gaps found at audited source `5f5ca66c` on 2026-10-10,
-implementation issues, dependencies, and proof boundaries. The existence of
-this contract or a proposed PR does not close those gaps.
+The [product-evidence plan](plans/product-evidence-alignment.md) starts
+from the 2026-10-10 audit of `5f5ca66c`. It links the specific fixes,
+remaining issues and proof boundaries. For installed-artifact acceptance,
+exercise the user journey through inspection, review, evidence and
+handoff. Include failure and recovery cases. Browser checks follow the
+[capability matrix](browser-capability-matrix.md) for the loaded bundle.
 
-Acceptance follows the installed user journey: inspect a repository, review
-the intended change, validate its evidence, and hand off useful bounded context.
-It must cover degraded inputs and recovery, not only happy-path snapshots.
-Browser acceptance follows the [capability matrix](browser-capability-matrix.md)
-for the loaded bundle rather than assuming native command parity.
-
-Maintainability work should prevent new or worsened debt before tightening
-existing baselines. Refactor coherent responsibilities, not arbitrary helpers
-to lower a metric. Performance claims require bounded, repeatable measurements
-on identical inputs with semantic-output parity; a cache or data-structure
-change is not automatically a user-visible improvement.
+Refactor around coherent responsibilities. A smaller function count or a
+lower complexity score alone cannot establish a better design. Measure
+performance on bounded, repeatable inputs and verify that the semantic
+output stays the same.
 
 ## Future Direction
 
-* **MCP Server**: Future server/resource integration with Claude and MCP-compatible tools; `tokmd tools` already covers tool schema generation.
-* **Watch Mode**: Continuous analysis during development.
-* **Plugin System**: WASM-based extensible enrichers.
-* **Smart Suggestions**: Context-aware file recommendations for LLM workflows.
-
-These directions do not displace correctness repairs or authorize release,
-schema, advisory-proof, or default-capability promotion.
+The [roadmap](../ROADMAP.md#current-roadmap-status) owns prioritization.
+Earlier proposals include server integration, watch mode, plug-ins and
+context-aware suggestions. Each needs a concrete use case and acceptance
+criteria before implementation.
