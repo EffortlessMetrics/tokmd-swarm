@@ -69,6 +69,18 @@ fn assert_json_delta(from: &Path, to: &Path, old: u64, delta: u64) -> Result<()>
 }
 
 #[test]
+#[cfg(unix)]
+fn a_backslash_in_a_receipt_name_is_not_a_directory_separator() -> Result<()> {
+    let root = tempdir()?;
+    let from = root.path().join(r"reports\lang.json");
+    let to = root.path().join("reports/lang.json");
+    fs::create_dir(root.path().join("reports"))?;
+    fs::write(&from, receipt(10))?;
+    fs::write(&to, receipt(25))?;
+    assert_delta(&from, &to)
+}
+
+#[test]
 fn direct_receipt_json_without_sibling_uses_selected_file() -> Result<()> {
     let root = tempdir()?;
     let from = root.path().join("receipt.json");

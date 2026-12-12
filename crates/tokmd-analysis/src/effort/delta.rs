@@ -228,9 +228,9 @@ mod tests {
 
     #[cfg(feature = "git")]
     #[test]
-    fn build_delta_reports_unresolved_refs() {
+    fn build_delta_reports_unresolved_refs() -> Result<()> {
         if !tokmd_git::git_available() {
-            return;
+            return Ok(());
         }
 
         let export = ExportData {
@@ -239,22 +239,11 @@ mod tests {
             module_depth: 1,
             children: tokmd_types::ChildIncludeMode::Separate,
         };
-        let dir = tempfile::tempdir().unwrap();
-        git(&dir).arg("init").status().unwrap();
-        git(&dir)
-            .args(["config", "user.email", "tokmd@example.com"])
-            .status()
-            .unwrap();
-        git(&dir)
-            .args(["config", "user.name", "tokmd"])
-            .status()
-            .unwrap();
-        std::fs::write(dir.path().join("main.rs"), "fn main() {}\n").unwrap();
-        git(&dir).args(["add", "main.rs"]).status().unwrap();
-        git(&dir)
-            .args(["commit", "-m", "initial"])
-            .status()
-            .unwrap();
+        let dir = tempfile::tempdir()?;
+        super::super::fixture_git(dir.path(), &["init", "--quiet"])?;
+        std::fs::write(dir.path().join("main.rs"), "fn main() {}\n")?;
+        super::super::fixture_git(dir.path(), &["add", "main.rs"])?;
+        super::super::fixture_git(dir.path(), &["commit", "-qm", "initial"])?;
 
         let err = build_delta(dir.path(), &export, None, "nope-xyz-123", "HEAD").unwrap_err();
 
@@ -263,12 +252,6 @@ mod tests {
                 .contains("could not resolve ref 'nope-xyz-123'"),
             "unexpected error: {err}"
         );
-    }
-
-    #[cfg(feature = "git")]
-    fn git(dir: &tempfile::TempDir) -> std::process::Command {
-        let mut cmd = tokmd_git::git_cmd();
-        cmd.arg("-C").arg(dir.path());
-        cmd
+        Ok(())
     }
 }

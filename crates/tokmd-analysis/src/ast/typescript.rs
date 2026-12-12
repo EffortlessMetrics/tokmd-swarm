@@ -427,11 +427,23 @@ fn collect_import_identifiers(source: &str, node: Node<'_>, names: &mut Vec<Stri
     }
 }
 
+/// Keep the preview bounded even for very large expressions. A shortened
+/// label never changes the original parser span, which uses byte columns.
 fn compact_text(text: &str) -> String {
-    let mut compact = text.split_whitespace().collect::<Vec<_>>().join(" ");
-    if compact.len() > 120 {
-        compact.truncate(117);
-        compact.push_str("...");
+    const MAX_BYTES: usize = 120;
+    const ELLIPSIS: &str = "...";
+    let mut compact = String::with_capacity(text.len().min(MAX_BYTES));
+    let chars = text
+        .split_whitespace()
+        .enumerate()
+        .flat_map(|(index, word)| (index > 0).then_some(' ').into_iter().chain(word.chars()));
+    for ch in chars {
+        if compact.len() + ch.len_utf8() > MAX_BYTES {
+            compact.truncate(compact.floor_char_boundary(MAX_BYTES - ELLIPSIS.len()));
+            compact.push_str(ELLIPSIS);
+            break;
+        }
+        compact.push(ch);
     }
     compact
 }
@@ -454,4 +466,48 @@ fn looks_native_or_binding(text: &str) -> bool {
         || lower.contains("dlopen")
         || lower.contains("native")
         || lower.contains("binding")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::compact_text;
+    use crate::ast::{SyntaxParseOptions, SyntaxParseStatus, parse_syntax_receipt};
+
+    #[test]
+    fn previews_keep_the_byte_limit_after_collapsing_whitespace() {
+        let exact = "界".repeat(40);
+        assert_eq!(compact_text(&format!("  {exact}\t ")), exact);
+        assert_eq!(
+            compact_text(&format!("{exact} str")),
+            format!("{}...", "界".repeat(39))
+        );
+        assert_eq!(compact_text(" alpha\t\n β   gamma "), "alpha β gamma");
+        assert_eq!(
+            compact_text(&"a".repeat(121)),
+            format!("{}...", "a".repeat(117))
+        );
+        let prefix = "a".repeat(115);
+        assert_eq!(
+            compact_text(&format!("{prefix}👋 ending")),
+            format!("{prefix}...")
+        );
+    }
+
+    #[test]
+    fn a_long_unicode_call_keeps_its_source_range_in_ts_and_tsx() -> anyhow::Result<()> {
+        let prefix = "a".repeat(116);
+        let name = format!("{prefix}東京語");
+        let source = format!("{name}();\n");
+        for path in ["src/example.ts", "src/example.tsx"] {
+            let receipt = parse_syntax_receipt(path, &source, SyntaxParseOptions::default());
+            assert_eq!(receipt.status, SyntaxParseStatus::Complete);
+            let [call] = receipt.facts.call_sites.as_slice() else {
+                anyhow::bail!("expected exactly one call");
+            };
+            assert_eq!(call.callee, format!("{prefix}..."));
+            assert_eq!(call.span.start_column, 1);
+            assert_eq!(call.span.end_column, name.len() + 3);
+        }
+        Ok(())
+    }
 }

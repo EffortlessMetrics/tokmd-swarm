@@ -482,6 +482,135 @@ fn require_proofs_once(paths: &[&str], owner: &str, expected: &[&str]) -> Result
 }
 
 #[test]
+fn native_path_controls_run_the_changed_integration_targets() -> Result<()> {
+    require_proofs_once(
+        &["crates/tokmd-analysis/tests/feature_gates_w71.rs"],
+        "native_source_identity",
+        &[
+            "cargo test --locked -p tokmd-analysis --all-features --test feature_gates_w71 --verbose",
+            "cargo test --locked -p tokmd-analysis --no-default-features --test feature_gates_w71 --verbose",
+        ],
+    )?;
+    require_proof_once(
+        &[
+            "crates/tokmd-core/tests/in_memory_w80.rs",
+            "crates/tokmd-core/tests/workflow_v2.rs",
+        ],
+        "native_source_identity",
+        "cargo test --locked -p tokmd-core --features git --test in_memory_w80 --test workflow_v2 --verbose",
+    )?;
+    require_proof_once(
+        &[
+            "crates/tokmd/tests/context_e2e.rs",
+            "crates/tokmd/tests/context_source_paths.rs",
+        ],
+        "tokmd_context_handoff",
+        "cargo test --locked -p tokmd --test context* --test deep_context_handoff_w51 --test handoff_* --verbose",
+    )?;
+    require_proof_once(
+        &[
+            "crates/tokmd-model/src/native.rs",
+            "crates/tokmd-model/tests/bdd_expanded.rs",
+            "crates/tokmd-model/tests/deep.rs",
+            "crates/tokmd-model/tests/deep_model_w49.rs",
+            "crates/tokmd-model/tests/deep_w38.rs",
+            "crates/tokmd-model/tests/deep_w67.rs",
+            "crates/tokmd-model/tests/determinism_w40.rs",
+            "crates/tokmd-model/tests/model_depth_w58.rs",
+            "crates/tokmd-model/tests/snapshots.rs",
+            "crates/tokmd-model/tests/snapshots/snapshots__file_rows_parents_only.snap",
+            "crates/tokmd-model/tests/snapshots/snapshots__file_rows_separate.snap",
+        ],
+        "model_scan_path_normalization",
+        "cargo test --locked -p tokmd-model --test bdd_expanded --test deep --test deep_model_w49 --test deep_w38 --test deep_w67 --test determinism_w40 --test model_depth_w58 --test snapshots --verbose",
+    )?;
+    Ok(())
+}
+
+#[test]
+fn native_source_identity_runs_the_receipt_and_consumer_tests() -> Result<()> {
+    for path in [
+        "crates/tokmd-core/src/context_git/repository.rs",
+        "crates/tokmd-core/tests/support/git.rs",
+    ] {
+        require_proof_once(
+            &[path],
+            "tokmd_core_context_git",
+            "cargo test -p tokmd-core --features git context_git --verbose",
+        )?;
+    }
+    for path in [
+        "crates/tokmd-io-port/src/lib.rs",
+        "crates/tokmd-io-port/src/source_path.rs",
+        "crates/tokmd-io-port/tests/repo_snapshot.rs",
+    ] {
+        require_proof_once(
+            &[path],
+            "native_source_identity",
+            "cargo test --locked -p tokmd-io-port --test repo_snapshot --verbose",
+        )?;
+    }
+    for path in [
+        "crates/tokmd-scan/tests/in_memory_w80.rs",
+        "crates/tokmd-scan/tests/snapshot_parity.rs",
+        "crates/tokmd-scan/src/in_memory.rs",
+    ] {
+        require_proofs_once(
+            &[path],
+            "native_source_identity",
+            &[
+                "cargo test --locked -p tokmd-scan --lib in_memory::tests:: --verbose",
+                "cargo test --locked -p tokmd-scan --test in_memory_w80 --test snapshot_parity --verbose",
+            ],
+        )?;
+    }
+    for path in [
+        "crates/tokmd-model/src/native.rs",
+        "crates/tokmd-model/tests/native_file_rows.rs",
+        "crates/tokmd-io-port/src/source_path.rs",
+    ] {
+        require_proof_once(
+            &[path],
+            "native_source_identity",
+            "cargo test --locked -p tokmd-model --test native_file_rows --verbose",
+        )?;
+    }
+    for path in [
+        "crates/tokmd-core/src/context_git/mod.rs",
+        "crates/tokmd-core/src/context_git/repository.rs",
+        "crates/tokmd-git/src/lib.rs",
+        "crates/tokmd-scan/src/ignore_patterns/explain.rs",
+        "crates/tokmd/src/commands/handoff/capabilities.rs",
+        "crates/tokmd/src/context_pack/sources.rs",
+        "crates/tokmd/src/context_pack/sources/worktree.rs",
+        "crates/tokmd/tests/source_path_identity.rs",
+        "crates/tokmd/tests/source_path_identity/git.rs",
+    ] {
+        require_proof_once(
+            &[path],
+            "native_source_identity",
+            "cargo test --locked -p tokmd --features git --test source_path_identity --verbose",
+        )?;
+    }
+    require_proof_once(
+        &["crates/tokmd-format/tests/export_dispatch_branches.rs"],
+        "native_source_identity",
+        "cargo test --locked -p tokmd-format --test export_dispatch_branches --verbose",
+    )?;
+    require_proof_once(
+        &["crates/tokmd-sensor/src/substrate_builder.rs"],
+        "native_source_identity",
+        "cargo test --locked -p tokmd-sensor --lib substrate_builder --verbose",
+    )?;
+    require_proof_once(
+        &["crates/tokmd-core/src/context_policy/mod.rs"],
+        "native_source_identity",
+        "cargo test --locked -p tokmd-core --lib context_policy --verbose",
+    )?;
+    Ok(())
+}
+
+#[test]
 fn affected_core_ffi_parsers_check_standalone_feature_builds() -> Result<()> {
     let paths = [
         "crates/tokmd-core/src/ffi/parse.rs",
@@ -623,6 +752,11 @@ fn affected_integration_changes_select_complete_test_binaries() -> Result<()> {
         "cargo test --locked -p tokmd --lib context_pack --verbose",
     )?;
     require_proof_once(
+        &["crates/tokmd/src/commands/handoff/intelligence.rs"],
+        "tokmd_context_handoff",
+        "cargo test --locked -p tokmd --lib commands::handoff:: --verbose",
+    )?;
+    require_proof_once(
         &[
             "crates/tokmd/tests/context_budget_accounting.rs",
             "crates/tokmd/tests/context_budget_guidance.rs",
@@ -655,6 +789,52 @@ fn affected_integration_changes_select_complete_test_binaries() -> Result<()> {
         "cargo test --locked -p xtask --test affected_w91 --test ci_actuals_w96 --test cli_recovery_routing_w905 --test proof_plan_w92 --test proof_policy_w90 --verbose",
     )?;
     Ok(())
+}
+
+#[test]
+fn check_isolated_analysis_and_core_fixtures() -> Result<()> {
+    let core = &["crates/tokmd-core/tests/support/git.rs"];
+    require_proof_once(
+        core,
+        "tokmd_cockpit",
+        "cargo test -p tokmd-core --features cockpit --test cockpit_workflow --verbose",
+    )?;
+    require_proof_once(
+        &["crates/tokmd-analysis/tests/support/git.rs"],
+        "native_source_identity",
+        "cargo test --locked -p tokmd-analysis --all-features --test feature_gates_w71 --verbose",
+    )?;
+    let analysis = [
+        "crates/tokmd-analysis/tests/git.rs",
+        "crates/tokmd-analysis/tests/feature_matrix.rs",
+        "crates/tokmd-analysis/tests/support/git.rs",
+    ];
+    let command = "cargo test --locked -p tokmd-analysis --all-features --test git --test feature_matrix --verbose";
+    for path in analysis {
+        require_proof_once(&[path], "analysis_git", command)?;
+    }
+    require_proof_once(&analysis, "analysis_git", command)?;
+    require_proof_once(
+        &["crates/tokmd-analysis/tests/support/git.rs"],
+        "analysis_effort",
+        "cargo test -p tokmd-analysis --all-features effort --verbose",
+    )?;
+    require_proof_once(
+        &["crates/tokmd-core/src/workflows/cockpit.rs"],
+        "tokmd_cockpit",
+        "cargo test --locked -p tokmd-core --features cockpit --doc cockpit_workflow --verbose",
+    )?;
+
+    require_proof_once(
+        &["crates/tokmd-analysis/src/effort/tests/effort_engine.rs"],
+        "analysis_effort",
+        "cargo test --locked -p tokmd-analysis --no-default-features --features effort --lib effort:: --verbose",
+    )?;
+    require_proof_once(
+        &["crates/tokmd/tests/common/mod.rs"],
+        "docs_recipe_tests",
+        "cargo test -p tokmd --test docs --verbose",
+    )
 }
 
 #[test]
@@ -753,6 +933,29 @@ fn git_fixture_changes_run_all_the_integration_targets() -> Result<()> {
         ],
     )?;
     Ok(())
+}
+
+#[test]
+fn affected_callable_baseline_inputs_select_the_checker() -> Result<()> {
+    let paths = [
+        "xtask/tests/support/git.rs",
+        "xtask/src/cli.rs",
+        "xtask/src/main.rs",
+        "xtask/src/tasks/mod.rs",
+        "Cargo.lock",
+    ];
+    for path in paths {
+        require_proof_once(
+            &[path],
+            "rust_callable_baseline",
+            "cargo --locked xtask rust-maintainability",
+        )?;
+    }
+    require_proof_once(
+        &paths,
+        "rust_callable_baseline",
+        "cargo test --locked -p xtask --bin xtask rust_maintainability",
+    )
 }
 
 #[test]

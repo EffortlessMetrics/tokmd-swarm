@@ -119,7 +119,7 @@ pub(crate) fn exact_output_patterns(
 }
 
 /// Quote a literal path whose directory separators have already been rendered as `/`.
-fn escape_literal_glob_path(display: &str) -> String {
+pub(crate) fn escape_literal_glob_path(display: &str) -> String {
     let mut pattern = String::with_capacity(display.len());
     for ch in display.chars() {
         match ch {

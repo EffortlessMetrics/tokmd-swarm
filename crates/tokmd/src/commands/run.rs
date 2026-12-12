@@ -1,4 +1,5 @@
-use std::path::PathBuf;
+use std::borrow::Cow;
+use std::path::{Path, PathBuf};
 
 use crate::cli;
 use anyhow::{Context, Result};
@@ -20,7 +21,69 @@ pub(crate) fn handle(args: cli::RunArgs, global: &cli::GlobalArgs) -> Result<()>
     // 1. Scan once
     progress.set_message("Scanning codebase...");
     let scan_opts = ScanOptions::from(global);
-    let mut effective_scan_opts = scan_opts.clone();
+    let effective_scan_opts = scan_options(&args, &scan_opts)?;
+    let languages = scan::scan(&args.paths, &effective_scan_opts)?;
+
+    // 2. Determine output directory
+    let output_dir = create_run_directory(args.output_dir, args.name)?;
+    let redact_mode = args
+        .redact
+        .map(Into::into)
+        .unwrap_or(tokmd_types::RedactMode::None);
+    if redact_mode != tokmd_types::RedactMode::None && args.analysis.is_none() {
+        redaction::check_retained_analysis(&output_dir)?;
+    }
+    progress.finish_and_clear();
+    crate::stdout::line(
+        "run destination",
+        format_args!("Writing run artifacts to: {}", output_dir.display()),
+    )?;
+
+    // 3. Generate Reports
+    progress.set_message("Generating reports...");
+    // Validate identities before writing the first artifact. The three reports
+    // use the same unfiltered inventory, including embedded languages.
+    let module_roots = ["crates".to_owned(), "packages".to_owned()];
+    let export_data = model::try_create_export_data(
+        &languages,
+        &module_roots,
+        2,
+        tokmd_types::ChildIncludeMode::Separate,
+        None,
+        0,
+        0,
+    )?;
+    let scan_args = format::scan_args(&args.paths, &scan_opts, Some(redact_mode));
+    write_inventory(
+        &output_dir,
+        &export_data,
+        &scan_args,
+        redact_mode,
+        &progress,
+    )?;
+    progress.finish_and_clear();
+
+    if let Some(preset) = args.analysis {
+        write_analysis(
+            &args.paths,
+            &output_dir,
+            export_data,
+            redact_mode,
+            preset,
+            global,
+        )?;
+    }
+
+    Ok(())
+}
+
+// Keep the caller's exclusions in receipt metadata. Only the scan itself
+// needs to omit artifacts left by an earlier run.
+fn scan_options<'a>(
+    args: &cli::RunArgs,
+    scan_opts: &'a ScanOptions,
+) -> Result<Cow<'a, ScanOptions>> {
+    let mut effective_scan_opts = Cow::Borrowed(scan_opts);
     if let Some(output_dir) = args.output_dir.as_ref().filter(|path| path.is_dir()) {
         let output_dir = output_dir
             .canonicalize()
@@ -48,21 +111,26 @@ pub(crate) fn handle(args: cli::RunArgs, global: &cli::GlobalArgs) -> Result<()>
                 "analysis.json",
             ] {
                 effective_scan_opts
+                    .to_mut()
                     .excluded
                     .push(format!("{anchored}/{name}"));
             }
         } else {
-            effective_scan_opts.excluded.push(format!("{anchored}/**"));
+            effective_scan_opts
+                .to_mut()
+                .excluded
+                .push(format!("{anchored}/**"));
         }
     }
-    let languages = scan::scan(&args.paths, &effective_scan_opts)?;
+    Ok(effective_scan_opts)
+}
 
-    // 2. Determine output directory
-    let output_dir = if let Some(d) = args.output_dir {
+fn create_run_directory(explicit: Option<PathBuf>, name: Option<String>) -> Result<PathBuf> {
+    let output_dir = if let Some(d) = explicit {
         std::fs::create_dir_all(&d).context("Failed to create output directory")?;
         d
     } else {
-        let run_id = args.name.unwrap_or_else(|| format!("run-{}", now_ms()));
+        let run_id = name.unwrap_or_else(|| format!("run-{}", now_ms()));
         let local_runs = PathBuf::from(".runs/tokmd").join(&run_id);
 
         // Try repo-local first, fall back to OS state dir if creation fails
@@ -77,41 +145,29 @@ pub(crate) fn handle(args: cli::RunArgs, global: &cli::GlobalArgs) -> Result<()>
             fallback
         }
     };
-    let redact_mode = args
-        .redact
-        .map(Into::into)
-        .unwrap_or(tokmd_types::RedactMode::None);
-    if redact_mode != tokmd_types::RedactMode::None && args.analysis.is_none() {
-        redaction::check_retained_analysis(&output_dir)?;
-    }
-    progress.finish_and_clear();
-    crate::stdout::line(
-        "run destination",
-        format_args!("Writing run artifacts to: {}", output_dir.display()),
-    )?;
+    Ok(output_dir)
+}
 
-    // 3. Generate Reports
-    progress.set_message("Generating reports...");
-    let lang_report =
-        model::create_lang_report(&languages, 0, false, tokmd_types::ChildrenMode::Collapse);
-    let module_report = model::create_module_report(
-        &languages,
-        &["crates".to_string(), "packages".to_string()],
-        2,
-        tokmd_types::ChildIncludeMode::Separate,
+fn write_inventory(
+    output_dir: &Path,
+    export_data: &tokmd_types::ExportData,
+    scan_args: &tokmd_types::ScanArgs,
+    redact_mode: tokmd_types::RedactMode,
+    progress: &Progress,
+) -> Result<()> {
+    let lang_report = model::create_lang_report_from_rows(
+        &export_data.rows,
+        0,
+        false,
+        tokmd_types::ChildrenMode::Collapse,
+    );
+    let module_report = model::create_module_report_from_rows(
+        &export_data.rows,
+        &export_data.module_roots,
+        export_data.module_depth,
+        export_data.children,
         0,
     );
-    let export_data = model::create_export_data(
-        &languages,
-        &["crates".to_string(), "packages".to_string()],
-        2,
-        tokmd_types::ChildIncludeMode::Separate,
-        None,
-        0,
-        0,
-    );
-
-    let scan_args = format::scan_args(&args.paths, &scan_opts, Some(redact_mode));
 
     // 4. Write artifacts using tokmd-format for consistency
     progress.set_message("Writing artifacts...");
@@ -124,7 +180,7 @@ pub(crate) fn handle(args: cli::RunArgs, global: &cli::GlobalArgs) -> Result<()>
         with_files: false,
         children: tokmd_types::ChildrenMode::Collapse,
     };
-    format::write_lang_json_to_file(&lang_path, &lang_report, &scan_args, &lang_args_meta)
+    format::write_lang_json_to_file(&lang_path, &lang_report, scan_args, &lang_args_meta)
         .context("Failed to write lang.json")?;
 
     // Write module.json
@@ -132,14 +188,14 @@ pub(crate) fn handle(args: cli::RunArgs, global: &cli::GlobalArgs) -> Result<()>
     let module_args_meta = tokmd_types::ModuleArgsMeta {
         format: "json".to_string(),
         top: 0,
-        module_roots: vec!["crates".to_string(), "packages".to_string()],
-        module_depth: 2,
-        children: tokmd_types::ChildIncludeMode::Separate,
+        module_roots: export_data.module_roots.clone(),
+        module_depth: export_data.module_depth,
+        children: export_data.children,
     };
     format::write_module_json_to_file(
         &module_path,
         &module_report,
-        &scan_args,
+        scan_args,
         &module_args_meta,
         redact_mode,
     )
@@ -149,16 +205,16 @@ pub(crate) fn handle(args: cli::RunArgs, global: &cli::GlobalArgs) -> Result<()>
     let export_path = output_dir.join("export.jsonl");
     let export_args_meta = tokmd_types::ExportArgsMeta {
         format: tokmd_types::ExportFormat::Jsonl,
-        module_roots: vec!["crates".to_string(), "packages".to_string()],
-        module_depth: 2,
-        children: tokmd_types::ChildIncludeMode::Separate,
+        module_roots: export_data.module_roots.clone(),
+        module_depth: export_data.module_depth,
+        children: export_data.children,
         min_code: 0,
         max_rows: 0,
         redact: redact_mode,
         strip_prefix: None,
         strip_prefix_redacted: false,
     };
-    format::write_export_jsonl_to_file(&export_path, &export_data, &scan_args, &export_args_meta)
+    format::write_export_jsonl_to_file(&export_path, export_data, scan_args, &export_args_meta)
         .context("Failed to write export.jsonl")?;
 
     // 5. Write receipt.json
@@ -173,80 +229,81 @@ pub(crate) fn handle(args: cli::RunArgs, global: &cli::GlobalArgs) -> Result<()>
     let f = std::fs::File::create(&receipt_path)?;
     serde_json::to_writer(f, &receipt)?;
 
-    progress.finish_and_clear();
+    Ok(())
+}
 
-    if let Some(preset) = args.analysis {
-        let progress = Progress::new(!global.no_progress);
-        progress.set_message("Running analysis...");
-        let source = analysis_types::AnalysisSource {
-            inputs: args
-                .paths
-                .iter()
-                .map(|p| format::normalize_scan_input(p))
-                .collect(),
-            export_path: Some("export.jsonl".to_string()),
-            base_receipt_path: Some("export.jsonl".to_string()),
-            export_schema_version: Some(tokmd_types::SCHEMA_VERSION),
-            export_generated_at_ms: None,
-            base_signature: None,
-            module_roots: export_data.module_roots.clone(),
-            module_depth: export_data.module_depth,
-            children: analysis_utils::child_include_to_string(export_data.children),
-        };
-        let args_meta = analysis_types::AnalysisArgsMeta {
-            preset: analysis_utils::preset_to_string(preset),
-            format: "md+json".to_string(),
+fn write_analysis(
+    paths: &[PathBuf],
+    output_dir: &Path,
+    export_data: tokmd_types::ExportData,
+    redact_mode: tokmd_types::RedactMode,
+    preset: cli::AnalysisPreset,
+    global: &cli::GlobalArgs,
+) -> Result<()> {
+    let progress = Progress::new(!global.no_progress);
+    progress.set_message("Running analysis...");
+    let source = analysis_types::AnalysisSource {
+        inputs: paths
+            .iter()
+            .map(|p| format::normalize_scan_input(p))
+            .collect(),
+        export_path: Some("export.jsonl".to_string()),
+        base_receipt_path: Some("export.jsonl".to_string()),
+        export_schema_version: Some(tokmd_types::SCHEMA_VERSION),
+        export_generated_at_ms: None,
+        base_signature: None,
+        module_roots: export_data.module_roots.clone(),
+        module_depth: export_data.module_depth,
+        children: analysis_utils::child_include_to_string(export_data.children),
+    };
+    let args_meta = analysis_types::AnalysisArgsMeta {
+        preset: analysis_utils::preset_to_string(preset),
+        format: "md+json".to_string(),
+        window_tokens: None,
+        git: None,
+        max_files: None,
+        max_bytes: None,
+        max_file_bytes: None,
+        max_commits: None,
+        max_commit_files: None,
+        import_granularity: "module".to_string(),
+    };
+    let notice = redaction::notice(redact_mode);
+    let receipt = if let Some(notice) = notice {
+        analysis::__cli::analyze_redacted_inventory(
+            export_data,
+            source,
+            args_meta,
+            redact_mode,
+            notice,
+        )?
+    } else {
+        let request = analysis::AnalysisRequest {
+            preset: analysis_utils::map_preset(preset),
+            args: args_meta,
+            limits: analysis::AnalysisLimits::default(),
             window_tokens: None,
             git: None,
-            max_files: None,
-            max_bytes: None,
-            max_file_bytes: None,
-            max_commits: None,
-            max_commit_files: None,
-            import_granularity: "module".to_string(),
+            import_granularity: analysis::ImportGranularity::Module,
+            detail_functions: false,
+            near_dup: false,
+            near_dup_threshold: 0.80,
+            near_dup_max_files: 2000,
+            near_dup_scope: analysis::NearDupScope::Module,
+            near_dup_max_pairs: None,
+            near_dup_exclude: Vec::new(),
+            effort: None,
         };
-        let notice = redaction::notice(redact_mode);
-        let receipt = if let Some(notice) = notice {
-            analysis::__cli::analyze_redacted_inventory(
-                export_data,
-                source,
-                args_meta,
-                redact_mode,
-                notice,
-            )?
-        } else {
-            let request = analysis::AnalysisRequest {
-                preset: analysis_utils::map_preset(preset),
-                args: args_meta,
-                limits: analysis::AnalysisLimits::default(),
-                window_tokens: None,
-                git: None,
-                import_granularity: analysis::ImportGranularity::Module,
-                detail_functions: false,
-                near_dup: false,
-                near_dup_threshold: 0.80,
-                near_dup_max_files: 2000,
-                near_dup_scope: analysis::NearDupScope::Module,
-                near_dup_max_pairs: None,
-                near_dup_exclude: Vec::new(),
-                effort: None,
-            };
-            let ctx = analysis::AnalysisContext {
-                export: export_data,
-                root: std::env::current_dir().unwrap_or_else(|_| PathBuf::from(".")),
-                source,
-            };
-            analysis::analyze(ctx, request)?
+        let ctx = analysis::AnalysisContext {
+            export: export_data,
+            root: std::env::current_dir().unwrap_or_else(|_| PathBuf::from(".")),
+            source,
         };
-        progress.finish_and_clear();
-        analysis_utils::write_run_markdown(&receipt, &output_dir, notice)?;
-        analysis_utils::write_analysis_output(
-            &receipt,
-            &output_dir,
-            tokmd_types::AnalysisFormat::Json,
-        )?;
-    }
-
+        analysis::analyze(ctx, request)?
+    };
+    progress.finish_and_clear();
+    analysis_utils::write_run_markdown(&receipt, output_dir, notice)?;
+    analysis_utils::write_analysis_output(&receipt, output_dir, tokmd_types::AnalysisFormat::Json)?;
     Ok(())
 }
 

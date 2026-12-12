@@ -773,6 +773,31 @@ mutation = false
 coverage = false
 
 [[scope]]
+name = "rust_callable_baseline"
+kind = "rust"
+paths = [
+  "Cargo.lock",
+  "xtask/src/cli.rs",
+  "xtask/src/main.rs",
+  "xtask/src/tasks/mod.rs",
+  "crates/tokmd-analysis/src/ast/panic_seam.rs",
+  "crates/tokmd-analysis/src/ast/rust.rs",
+  "docs/specs/rust-callable-baseline.md",
+  "policy/rust-callable-baseline-receipt.json",
+  "xtask/src/tasks/rust_maintainability.rs",
+  "xtask/tests/support/git.rs",
+  "xtask/src/tasks/rust_maintainability/**",
+]
+packages = ["xtask"]
+proof = [
+  "cargo test --locked -p xtask --bin xtask rust_maintainability",
+  "cargo --locked xtask rust-maintainability",
+]
+mutation = false
+coverage = false
+reason = "Compare the two pinned Rust source paths with the checked-out commit and exercise identity and measured-scope controls. Threshold observations stay advisory."
+
+[[scope]]
 name = "analysis_complexity"
 kind = "rust"
 paths = [
@@ -831,9 +856,15 @@ coverage = true
 [[scope]]
 name = "analysis_effort"
 kind = "rust"
-paths = ["crates/tokmd-analysis/src/effort/**"]
+paths = [
+  "crates/tokmd-analysis/src/effort/**",
+  "crates/tokmd-analysis/tests/support/git.rs",
+]
 packages = ["tokmd-analysis"]
-proof = ["cargo test -p tokmd-analysis --all-features effort --verbose"]
+proof = [
+  "cargo test -p tokmd-analysis --all-features effort --verbose",
+  "cargo test --locked -p tokmd-analysis --no-default-features --features effort --lib effort:: --verbose",
+]
 mutation = true
 coverage = true
 
@@ -843,9 +874,14 @@ kind = "rust"
 paths = [
   "crates/tokmd-analysis/src/git/**",
   "crates/tokmd-analysis/tests/git.rs",
+  "crates/tokmd-analysis/tests/feature_matrix.rs",
+  "crates/tokmd-analysis/tests/support/git.rs",
 ]
 packages = ["tokmd-analysis"]
-proof = ["cargo test -p tokmd-analysis --all-features git --verbose"]
+proof = [
+  "cargo test -p tokmd-analysis --all-features git --verbose",
+  "cargo test --locked -p tokmd-analysis --all-features --test git --test feature_matrix --verbose",
+]
 mutation = true
 coverage = true
 
@@ -942,6 +978,55 @@ mutation = true
 coverage = true
 
 [[scope]]
+name = "native_source_identity"
+kind = "rust"
+paths = [
+  "crates/tokmd-analysis/tests/feature_gates_w71.rs",
+  "crates/tokmd-analysis/tests/support/git.rs",
+  "crates/tokmd-core/src/context_git/mod.rs",
+  "crates/tokmd-core/src/context_git/repository.rs",
+  "crates/tokmd-core/src/context_policy/mod.rs",
+  "crates/tokmd-core/tests/in_memory_w80.rs",
+  "crates/tokmd-core/tests/workflow_v2.rs",
+  "crates/tokmd-format/tests/export_dispatch_branches.rs",
+  "crates/tokmd-git/src/lib.rs",
+  "crates/tokmd-io-port/src/lib.rs",
+  "crates/tokmd-io-port/src/source_path.rs",
+  "crates/tokmd-io-port/tests/repo_snapshot.rs",
+  "crates/tokmd-model/src/native.rs",
+  "crates/tokmd-model/src/rows.rs",
+  "crates/tokmd-model/tests/native_file_rows.rs",
+  "crates/tokmd-scan/src/ignore_patterns.rs",
+  "crates/tokmd-scan/src/ignore_patterns/explain.rs",
+  "crates/tokmd-scan/src/in_memory.rs",
+  "crates/tokmd-scan/tests/in_memory_w80.rs",
+  "crates/tokmd-scan/tests/snapshot_parity.rs",
+  "crates/tokmd-sensor/src/substrate_builder.rs",
+  "crates/tokmd/src/commands/check_ignore.rs",
+  "crates/tokmd/src/commands/handoff/capabilities.rs",
+  "crates/tokmd/src/context_pack/sources.rs",
+  "crates/tokmd/src/context_pack/sources/**",
+  "crates/tokmd/tests/source_path_identity.rs",
+  "crates/tokmd/tests/source_path_identity/**",
+]
+packages = ["tokmd", "tokmd-analysis", "tokmd-core", "tokmd-format", "tokmd-git", "tokmd-io-port", "tokmd-model", "tokmd-scan", "tokmd-sensor", "tokmd-types"]
+proof = [
+  "cargo test --locked -p tokmd-io-port --test repo_snapshot --verbose",
+  "cargo test --locked -p tokmd-scan --lib in_memory::tests:: --verbose",
+  "cargo test --locked -p tokmd-scan --test in_memory_w80 --test snapshot_parity --verbose",
+  "cargo test --locked -p tokmd-model --test native_file_rows --verbose",
+  "cargo test --locked -p tokmd --features git --test source_path_identity --verbose",
+  "cargo test --locked -p tokmd-format --test export_dispatch_branches --verbose",
+  "cargo test --locked -p tokmd-sensor --lib substrate_builder --verbose",
+  "cargo test --locked -p tokmd-core --lib context_policy --verbose",
+  "cargo test --locked -p tokmd-analysis --all-features --test feature_gates_w71 --verbose",
+  "cargo test --locked -p tokmd-analysis --no-default-features --test feature_gates_w71 --verbose",
+  "cargo test --locked -p tokmd-core --features git --test in_memory_w80 --test workflow_v2 --verbose",
+]
+mutation = true
+coverage = true
+
+[[scope]]
 name = "model_scan_path_normalization"
 kind = "rust"
 paths = [
@@ -949,6 +1034,7 @@ paths = [
   "crates/tokmd-model/src/children.rs",
   "crates/tokmd-model/src/lib.rs",
   "crates/tokmd-model/src/module_key/**",
+  "crates/tokmd-model/src/native.rs",
   "crates/tokmd-model/src/rows.rs",
   "crates/tokmd-model/src/sorting.rs",
   "crates/tokmd-model/tests/**",
@@ -974,6 +1060,7 @@ proof = [
   "cargo test -p tokmd-scan normalize --verbose",
   "cargo test --locked -p tokmd-scan --test bdd --test walk_properties_traversal --verbose",
   "cargo test --locked -p tokmd-scan --test walk_w74 --verbose",
+  "cargo test --locked -p tokmd-model --test bdd_expanded --test deep --test deep_model_w49 --test deep_w38 --test deep_w67 --test determinism_w40 --test model_depth_w58 --test snapshots --verbose",
 ]
 mutation = true
 coverage = true
@@ -1041,6 +1128,7 @@ name = "tokmd_core_context_git"
 kind = "rust"
 paths = [
   "crates/tokmd-core/src/context_git/**",
+  "crates/tokmd-core/tests/support/git.rs",
   "crates/tokmd-core/src/context_git.rs",
 ]
 packages = ["tokmd-core"]
@@ -1276,6 +1364,7 @@ proof = [
   "cargo test -p tokmd-types handoff --verbose",
   "cargo test --locked -p tokmd --lib bundle_generation --verbose",
   "cargo test --locked -p tokmd --lib context_pack --verbose",
+  "cargo test --locked -p tokmd --lib commands::handoff:: --verbose",
   "cargo test --locked -p tokmd --test context* --test deep_context_handoff_w51 --test handoff_* --verbose",
 ]
 mutation = true
@@ -1321,6 +1410,7 @@ paths = [
   "crates/tokmd-cockpit/**",
   "crates/tokmd-core/src/workflows/cockpit.rs",
   "crates/tokmd-core/tests/cockpit_workflow.rs",
+  "crates/tokmd-core/tests/support/git.rs",
   "crates/tokmd-types/src/cockpit.rs",
   "crates/tokmd-types/src/cockpit/**",
   "crates/tokmd-types/tests/cockpit_tests.rs",
@@ -1341,6 +1431,7 @@ packages = ["tokmd-cockpit", "tokmd-core", "tokmd-types", "tokmd"]
 proof = [
   "cargo test -p tokmd-cockpit --verbose",
   "cargo test -p tokmd-core --features cockpit --test cockpit_workflow --verbose",
+  "cargo test --locked -p tokmd-core --features cockpit --doc cockpit_workflow --verbose",
   "cargo test -p tokmd-types cockpit --verbose",
   "cargo test --locked -p tokmd --test cockpit_cli_w71 --test cockpit_cli_w75 --verbose",
   "cargo test --locked -p tokmd --test cockpit_integration --test cockpit_paths --verbose",
@@ -1410,7 +1501,10 @@ coverage = false
 [[scope]]
 name = "docs_recipe_tests"
 kind = "rust"
-paths = ["crates/tokmd/tests/docs.rs"]
+paths = [
+  "crates/tokmd/tests/docs.rs",
+  "crates/tokmd/tests/common/mod.rs",
+]
 packages = ["tokmd"]
 proof = ["cargo test -p tokmd --test docs --verbose"]
 reason = "Docs-as-tests recipe coverage validates user-facing command examples and release recipes."
@@ -1614,6 +1708,18 @@ proof = [
   "cargo test -p xtask --test settings_contract_w107 --locked",
 ]
 reason = "The repository-owned Settings-app protection payload and its recurrence fixture form one source-and-proof contract; route both files together so the fixture is never an unknown affected file."
+mutation = false
+coverage = false
+
+[[scope]]
+name = "ripr_inventory_profile"
+kind = "non_rust"
+paths = [
+  "scripts/ripr_metric_profile_proof.py",
+  "docs/specs/ripr-metric-profile.md",
+]
+proof = ["python3 scripts/ripr_metric_profile_proof.py --corpus-only"]
+reason = "Check the local source selection, measured lines and blob identities without requiring a RIPR checkout."
 mutation = false
 coverage = false
 
