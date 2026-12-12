@@ -11,6 +11,7 @@ use tokmd_analysis_types::TechnicalDebtLevel;
 use tokmd_analysis_types::{ComplexityReport, FileComplexity};
 use tokmd_types::{ExportData, FileKind, FileRow};
 
+use crate::content::budget::{DEFAULT_MAX_FILE_BYTES, ReadBudget};
 use tokmd_analysis_types::{AnalysisLimits, normalize_path};
 
 mod debt;
@@ -39,7 +40,6 @@ use language::{is_complexity_lang, map_language_for_complexity};
 use risk::{classify_risk_extended, estimate_cyclomatic};
 use summary::summarize_file_complexities;
 
-const DEFAULT_MAX_FILE_BYTES: u64 = 128 * 1024;
 const MAX_COMPLEXITY_FILES: usize = 100;
 
 #[cfg(test)]
@@ -64,12 +64,10 @@ pub(crate) fn build_complexity_report(
 
     let mut file_complexities: Vec<FileComplexity> = Vec::new();
     let mut per_file_max_cyclomatic: Vec<usize> = Vec::new();
-    let mut total_bytes = 0u64;
-    let max_total = limits.max_bytes;
-    let per_file_limit = limits.max_file_bytes.unwrap_or(DEFAULT_MAX_FILE_BYTES) as usize;
+    let mut budget = ReadBudget::source(limits.max_bytes, limits.max_file_bytes);
 
     for rel in files {
-        if max_total.is_some_and(|limit| total_bytes >= limit) {
+        if budget.exhausted() {
             break;
         }
         let rel_str = rel.to_string_lossy().replace('\\', "/");
@@ -82,13 +80,12 @@ pub(crate) fn build_complexity_report(
         }
 
         let path = root.join(rel);
-        let bytes = match crate::content::io::read_head(&path, per_file_limit) {
+        let sample = match budget.read_source(&path) {
             Ok(b) => b,
             Err(_) => continue,
         };
-        total_bytes += bytes.len() as u64;
 
-        let Some(text) = crate::content::io::as_text(&bytes) else {
+        let Some(text) = sample.as_text() else {
             continue;
         };
         let lang_mapped = map_language_for_complexity(&row.lang);

@@ -8,6 +8,10 @@ use tokmd_types::{ExportData, FileKind, FileRow};
 use tokmd_analysis_types::normalize_path;
 use tokmd_scan::round_f64;
 
+use budget::ReadBudget;
+
+pub(crate) mod budget;
+#[cfg(any(test, feature = "walk"))]
 pub(crate) mod complexity;
 mod duplicates;
 pub(crate) mod io;
@@ -17,7 +21,6 @@ pub(crate) mod whole_file;
 pub(crate) use duplicates::build_duplicate_report;
 pub(crate) use duplicates::scan_duplicates;
 
-const DEFAULT_MAX_FILE_BYTES: u64 = 128 * 1024;
 const IMPORT_MAX_LINES: usize = 200;
 
 #[derive(Debug, Clone, Copy)]
@@ -40,18 +43,15 @@ pub(crate) fn build_todo_report(
 ) -> Result<TodoReport> {
     let mut counts: BTreeMap<String, usize> = BTreeMap::new();
     let tags = ["TODO", "FIXME", "HACK", "XXX"];
-    let mut total_bytes = 0u64;
-    let max_total = limits.max_bytes;
-    let per_file_limit = limits.max_file_bytes.unwrap_or(DEFAULT_MAX_FILE_BYTES) as usize;
+    let mut budget = ReadBudget::source(limits.max_bytes, limits.max_file_bytes);
 
     for rel in files {
-        if max_total.is_some_and(|limit| total_bytes >= limit) {
+        if budget.exhausted() {
             break;
         }
         let path = root.join(rel);
-        let bytes = crate::content::io::read_head(&path, per_file_limit)?;
-        total_bytes += bytes.len() as u64;
-        let Some(text) = crate::content::io::as_text(&bytes) else {
+        let sample = budget.read_source(&path)?;
+        let Some(text) = sample.tag_text() else {
             continue;
         };
         for (tag, count) in crate::content::io::count_delimited_tags(text, &tags) {
@@ -98,12 +98,10 @@ pub(crate) fn build_import_report(
     }
 
     let mut edges: BTreeMap<(&str, String), usize> = BTreeMap::new();
-    let mut total_bytes = 0u64;
-    let max_total = limits.max_bytes;
-    let per_file_limit = limits.max_file_bytes.unwrap_or(DEFAULT_MAX_FILE_BYTES) as usize;
+    let mut budget = ReadBudget::source(limits.max_bytes, limits.max_file_bytes);
 
     for rel in files {
-        if max_total.is_some_and(|limit| total_bytes >= limit) {
+        if budget.exhausted() {
             break;
         }
         let rel_str = rel.to_string_lossy().replace('\\', "/");
@@ -115,11 +113,10 @@ pub(crate) fn build_import_report(
             continue;
         }
         let path = root.join(rel);
-        let lines = match crate::content::io::read_lines(&path, IMPORT_MAX_LINES, per_file_limit) {
+        let lines = match budget.read_lines(&path, IMPORT_MAX_LINES) {
             Ok(lines) => lines,
             Err(_) => continue,
         };
-        total_bytes += lines.iter().map(|l| l.len() as u64).sum::<u64>();
         let imports = crate::imports::parse_imports(&row.lang, &lines);
         if imports.is_empty() {
             continue;
