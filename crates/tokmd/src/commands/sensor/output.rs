@@ -3,7 +3,7 @@
 //! This module owns the command's 3-layer output topology while the parent
 //! command owns git resolution, cockpit execution, and envelope assembly.
 
-use std::io::Write;
+use std::io::{self, Write};
 
 use anyhow::{Context, Result};
 use tokmd_envelope::{Artifact, GateResults, SensorReport};
@@ -61,7 +61,7 @@ pub(super) fn write_outputs(
             .with_mime("text/markdown"),
     ]);
 
-    let comment_md = render_sensor_md(&report);
+    let comment_md = render_sensor_md(&report)?;
     std::fs::write(&comment_path, comment_md.as_bytes())?;
 
     let json_str = serde_json::to_string_pretty(&report)?;
@@ -69,52 +69,53 @@ pub(super) fn write_outputs(
         .with_context(|| format!("Failed to create output file: {}", output_path.display()))?;
     file.write_all(json_str.as_bytes())?;
 
-    match args.format {
-        cli::SensorFormat::Json => {
-            print!("{}", json_str);
-        }
-        cli::SensorFormat::Md => {
-            print!("{}", comment_md);
-        }
-    }
-
-    Ok(())
+    let output = match args.format {
+        cli::SensorFormat::Json => &json_str,
+        cli::SensorFormat::Md => &comment_md,
+    };
+    write_report(&mut io::stdout().lock(), output)
 }
 
-fn render_sensor_md(report: &SensorReport) -> String {
+fn write_report(out: &mut impl Write, report: &str) -> Result<()> {
+    crate::stdout::write_to(out, "sensor report", |out| {
+        Ok(out.write_all(report.as_bytes())?)
+    })
+}
+
+fn render_sensor_md(report: &SensorReport) -> Result<String, std::fmt::Error> {
     use std::fmt::Write;
     let mut s = String::new();
-    let _ = writeln!(s, "## Sensor Report: {}", report.tool.name);
-    let _ = writeln!(s);
-    let _ = writeln!(s, "**Verdict**: {}", report.verdict);
-    let _ = writeln!(s, "**Summary**: {}", report.summary);
-    let _ = writeln!(s);
+    writeln!(s, "## Sensor Report: {}", report.tool.name)?;
+    writeln!(s)?;
+    writeln!(s, "**Verdict**: {}", report.verdict)?;
+    writeln!(s, "**Summary**: {}", report.summary)?;
+    writeln!(s)?;
 
     if !report.findings.is_empty() {
-        let _ = writeln!(s, "### Findings");
-        let _ = writeln!(s);
+        writeln!(s, "### Findings")?;
+        writeln!(s)?;
         for f in &report.findings {
-            let _ = writeln!(
+            writeln!(
                 s,
                 "- **[{}]** {}.{}: {} — {}",
                 f.severity, f.check_id, f.code, f.title, f.message
-            );
+            )?;
         }
-        let _ = writeln!(s);
+        writeln!(s)?;
     }
 
     if let Some(ref data) = report.data
         && let Some(gates_val) = data.get("gates")
         && let Ok(gates) = serde_json::from_value::<GateResults>(gates_val.clone())
     {
-        let _ = writeln!(s, "### Gates ({})", gates.status);
-        let _ = writeln!(s);
+        writeln!(s, "### Gates ({})", gates.status)?;
+        writeln!(s)?;
         for g in &gates.items {
-            let _ = writeln!(s, "- **{}**: {}", g.id, g.status);
+            writeln!(s, "- **{}**: {}", g.id, g.status)?;
         }
     }
 
-    s
+    Ok(s)
 }
 
 #[cfg(test)]
@@ -127,7 +128,40 @@ mod tests {
     use super::*;
 
     #[test]
-    fn render_sensor_md_includes_findings_and_gates() {
+    fn report_preserves_bytes_and_reports_write_and_flush_failures() -> Result<()> {
+        // A fixed-size slice accepts the prefix, then refuses further bytes.
+        let mut prefix = [0; 2];
+        let err = write_report(&mut prefix.as_mut_slice(), "abc")
+            .err()
+            .context("expected a short write")?;
+        assert_eq!(&prefix, b"ab");
+        assert_eq!(err.to_string(), "Failed to write sensor report to stdout");
+        assert_eq!(
+            err.downcast_ref::<io::Error>().context("I/O cause")?.kind(),
+            io::ErrorKind::WriteZero
+        );
+
+        // With buffering, the same failure first appears during flush.
+        let mut sink = io::BufWriter::with_capacity(8, prefix.as_mut_slice());
+        let err = write_report(&mut sink, "abc")
+            .err()
+            .context("expected a failed flush")?;
+        assert_eq!(err.to_string(), "Failed to flush sensor report to stdout");
+        assert_eq!(
+            err.downcast_ref::<io::Error>().context("I/O cause")?.kind(),
+            io::ErrorKind::WriteZero
+        );
+
+        for report in ["{}", "## Sensor Report: tokmd\n"] {
+            let mut bytes = Vec::new();
+            write_report(&mut bytes, report)?;
+            assert_eq!(bytes, report.as_bytes());
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn render_sensor_md_includes_findings_and_gates() -> Result<()> {
         let mut report = SensorReport::new(
             ToolMeta::tokmd("1.0.0", "sensor"),
             "2024-01-01T00:00:00Z".to_string(),
@@ -153,11 +187,12 @@ mod tests {
             "gates": serde_json::to_value(gates).expect("should serialize"),
         }));
 
-        let md = render_sensor_md(&report);
+        let md = render_sensor_md(&report)?;
         assert!(md.contains("## Sensor Report: tokmd"));
         assert!(md.contains("### Findings"));
         assert!(md.contains("risk.hotspot"));
         assert!(md.contains("### Gates (warn)"));
         assert!(md.contains("mutation"));
+        Ok(())
     }
 }
