@@ -18,7 +18,7 @@ guidance.
     ```
 2.  **Build**:
     ```bash
-    cargo build
+    cargo build --locked
     ```
 
 ### Manual (non-Nix)
@@ -30,7 +30,7 @@ guidance.
     ```bash
     git clone https://github.com/EffortlessMetrics/tokmd.git
     cd tokmd
-    cargo build
+    cargo build --locked
     ```
 
 ### Codex Cloud (Linux)
@@ -55,10 +55,11 @@ The image also needs the libatomic runtime (`libatomic1` on Debian/Ubuntu)
 for [official Node.js 25 and later Linux binaries](https://github.com/nodejs/node/blob/v26.x/BUILDING.md#official-binary-platforms-and-toolchains).
 Setup runs the downloaded Node.js binary to verify it starts.
 
-Workspace checks use Rust `1.95.0`, the exact toolchain in the
-[required MSRV CI step](.github/workflows/ci.yml) for
-`rust-version = "1.95"` in [Cargo.toml](Cargo.toml). Rustup selects that
-version per command. Browser release proof continues to use Node.js 22 from
+Both Rust toolchains include rustfmt and Clippy. Rust `1.95.0` matches
+the [MSRV CI step](.github/workflows/ci.yml) and the workspace minimum in
+[Cargo.toml](Cargo.toml). Run `rustup run stable cargo --locked xtask gate --check`
+to select stable explicitly, even with a different default toolchain.
+Browser release proof continues to use Node.js 22 from
 [release preflight](.github/workflows/release-preflight.yml). The workspace
 has no uv pin for this setup.
 
@@ -69,29 +70,18 @@ setup with approved package access for that checkout. The runtime preflight
 below works offline. See the
 [Codex Cloud environment guide](https://learn.chatgpt.com/docs/environments/cloud-environments#customize-installation-and-startup).
 
-After setup, run this read-only preflight from the repository root:
+Run the offline preflight from the repository root.
 
 ```bash
-(
-    export PATH="${CARGO_HOME:-$HOME/.cargo}/bin:$PATH"
-    export RUSTUP_AUTO_INSTALL=0
-    tools="$HOME/.local/share/tokmd-codex"
-    git --version &&
-        cc --version &&
-        "$tools/node/current/bin/node" --version &&
-        "$tools/uv/uv" --version &&
-        rustup run stable cargo --version &&
-        rustup run 1.95.0 rustc --version &&
-        rustup run 1.95.0 cargo --version &&
-        rustup run 1.95.0 cargo metadata --locked --offline --format-version 1 >/dev/null
-)
+bash docs/agent-workflows/codex-cloud-setup.sh --check
 ```
 
-The preflight checks the tools and locked dependency cache without compiling.
-Rustup automatic installation is disabled for this check. If a toolchain is
-missing, rerun the Install script with approved setup access. Cargo Deny,
-whitelist checks, and PR admission run separately under the repository's proof
-policy.
+This verifies Git, the C compiler, Node.js, uv, Rust, Cargo, rustfmt and
+Clippy. It checks both Rust toolchains and uses locked Cargo metadata on
+the minimum version to check the dependency cache. Automatic installation
+is disabled. If a check fails, rerun setup with approved package access.
+The preflight leaves compilation, Cargo Deny, whitelist checks and PR
+qualification to their normal commands.
 
 ### Optional Local Compiler Cache
 

@@ -1,4 +1,5 @@
 """Run the Linux setup and offline checks with local tools and a cached Node."""
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -18,8 +19,16 @@ class CloudSetup(unittest.TestCase):
         self.home = Path(tmp.name) / "cloud user"
         cargo = self.home / "custom cargo"
         self.trace = self.home / "tools.log"
-        self.env = dict(HOME=str(self.home), CARGO_HOME=str(cargo),
-                        PATH="/usr/bin:/bin", TRACE=str(self.trace))
+        # Keep downloads and the real rustup out of the fixture's PATH.
+        base = self.home / "base"
+        base.mkdir(parents=True)
+        for name in ("sh", "awk", "ln", "mkdir"):
+            (base / name).symlink_to(shutil.which(name))
+        self.env = dict(
+            HOME=str(self.home), CARGO_HOME=str(cargo), PATH=str(base), TRACE=str(self.trace),
+        )
+        for name in ("git", "cc"):
+            self.tool(base / name, 'test "$1" = --version')
         tools = self.home / ".local/share/tokmd-codex"
         node = tools / "node/v25.1.0"
         self.tool(node / "bin/node", 'echo "v25.1.0"')
@@ -34,7 +43,7 @@ case "$*" in
 esac""")
         self.tool(cargo / "bin/rustup", """
 case "$*" in
-    *--version|*"cargo metadata"*) test "$RUSTUP_AUTO_INSTALL" = 0 ;;
+    *--version|*"cargo metadata"*) test "$RUSTUP_AUTO_INSTALL" = 0; test "$CARGO_NET_OFFLINE" = true ;;
 esac
 if [ "$*" = "$MISSING" ]; then exit 8; fi""")
 
@@ -46,7 +55,7 @@ if [ "$*" = "$MISSING" ]; then exit 8; fi""")
     def invoke(self, *args, missing=""):
         self.trace.write_text("")
         result = subprocess.run(
-            ["bash", str(SCRIPT), *args], cwd=self.home, capture_output=True,
+            [shutil.which("bash"), str(SCRIPT), *args], cwd=self.home, capture_output=True,
             text=True, timeout=10, env=dict(self.env, MISSING=missing),
         )
         self.assertEqual(result.returncode, 8 if missing else 0, result.stderr)
@@ -72,6 +81,8 @@ if [ "$*" = "$MISSING" ]; then exit 8; fi""")
                 self.assertFalse(any(s.startswith(("curl ", "rustup toolchain ")) for s in calls))
                 self.assertEqual(calls[-1], f"rustup {missing or metadata}")
                 if not missing:
+                    for tool in ("git", "cc", "node", "uv"):
+                        self.assertIn(f"{tool} --version", calls)
                     for command in required:
                         self.assertIn("rustup " + command, calls)
 

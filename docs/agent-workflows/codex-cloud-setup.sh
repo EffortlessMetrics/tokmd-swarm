@@ -1,26 +1,49 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
+export PATH="${CARGO_HOME:-$HOME/.cargo}/bin:$PATH"
+tool_root="$HOME/.local/share/tokmd-codex"
+# The required MSRV step in .github/workflows/ci.yml selects this version.
+workspace_toolchain=1.95.0
+toolchains=(stable "$workspace_toolchain")
+
+if (( $# )); then
+    if [[ $# != 1 || $1 != --check ]]; then
+        printf 'Usage: bash %s [--check]\n' "$0" >&2
+        exit 2
+    fi
+    export RUSTUP_AUTO_INSTALL=0 CARGO_NET_OFFLINE=true
+    git --version
+    cc --version
+    "$tool_root/node/current/bin/node" --version
+    "$tool_root/uv/uv" --version
+    for channel in "${toolchains[@]}"; do
+        rustup run "$channel" rustc --version
+        rustup run "$channel" cargo --version
+        rustup run "$channel" cargo fmt --version
+        rustup run "$channel" cargo clippy --version
+    done
+    rustup run "$workspace_toolchain" cargo metadata --locked --offline --format-version 1 >/dev/null
+    exit 0
+fi
+
 case "$(uname -m)" in
     x86_64) node_arch=x64 ;;
     aarch64|arm64) node_arch=arm64 ;;
     *) printf 'Unsupported Node.js architecture: %s\n' "$(uname -m)" >&2; exit 1 ;;
 esac
 
-export PATH="${CARGO_HOME:-$HOME/.cargo}/bin:$PATH"
 if ! command -v rustup >/dev/null; then
     curl --proto '=https' --tlsv1.2 -fsSL https://sh.rustup.rs |
         sh -s -- -y --default-toolchain none --no-modify-path
 fi
 
-# Use the exact toolchain from the required MSRV CI step.
-workspace_toolchain=1.95.0
-rustup toolchain install stable --profile minimal --no-self-update
-rustup toolchain install "$workspace_toolchain" --profile minimal \
-    --component rustfmt,clippy --no-self-update
+for channel in "${toolchains[@]}"; do
+    rustup toolchain install "$channel" --profile minimal \
+        --component rustfmt,clippy --no-self-update
+done
 rustup run "$workspace_toolchain" cargo fetch --locked --manifest-path Cargo.toml
 
-tool_root="$HOME/.local/share/tokmd-codex"
 node_root="$tool_root/node"
 mkdir -p "$node_root"
 
