@@ -531,6 +531,12 @@ fn suggestions(err: &Error) -> Vec<String> {
     if err.downcast_ref::<crate::stdout::Failure>().is_some() {
         return Vec::new();
     }
+    if err.is::<crate::context_pack::AmbiguousSource>() {
+        return vec![
+            "Rename one of the files or select only one of the conflicting inputs, then retry."
+                .into(),
+        ];
+    }
     #[cfg(feature = "analysis")]
     if err.is::<crate::export_bundle::InvalidExportFile>() {
         return vec!["Set export_file in the named receipt to the data file (usually export.jsonl), then retry.".into()];
