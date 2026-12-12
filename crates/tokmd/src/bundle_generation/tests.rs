@@ -18,7 +18,7 @@ pub(crate) fn boundary(op: &str, path: &Path) -> io::Result<()> {
             .parent()
             .ok_or_else(|| io::Error::other("missing destination"))?;
         if op == "install" && path == parent.join(MANIFEST) {
-            let result = tests::verify_visible(parent);
+            let result = verify_visible(parent);
             assert!(
                 result.is_ok(),
                 "mixed visible generation after {op}: {result:?}"
@@ -80,7 +80,11 @@ fn check_failed_rollback(out: &Path, run: &impl Fn() -> Result<()>) -> Result<()
     let previous = snapshot(out)?;
     FAULT.set(Some(Fault::InstallAndRestore { installed: false }));
     let result = run();
-    FAULT.take();
+    let fault = FAULT.take();
+    ensure!(
+        matches!(fault, Some(Fault::InstallAndRestore { installed: true })),
+        "never reached install"
+    );
     let error = result.err().context("accepted a failed rollback")?;
     let message = format!("{error:#}");
     let stage = out.join(STAGE);
@@ -121,7 +125,7 @@ fn snapshot(dir: &Path) -> Result<BTreeMap<String, Vec<u8>>> {
     Ok(files)
 }
 
-pub(super) fn verify_visible(dir: &Path) -> Result<()> {
+fn verify_visible(dir: &Path) -> Result<()> {
     #[derive(serde::Deserialize)]
     struct Manifest {
         artifacts: Vec<ArtifactEntry>,
