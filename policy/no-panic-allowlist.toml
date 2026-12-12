@@ -413883,25 +413883,6 @@ line = 256
 column = 17
 
 [[allow]]
-id = "panic-21804"
-path = "xtask/tests/publish_w71.rs"
-family = "expect"
-classification = "tooling"
-owner = "xtask"
-explanation = "xtask helper; migrate to fallible path in follow-up"
-expires = "2026-12-31"
-
-[allow.selector]
-kind = "method_call"
-container = "run_xtask"
-callee = "expect"
-receiver_fingerprint = "Command :: new (\"cargo\") . arg (\"run\") . arg (\"-q\") . arg (\"-p\") . arg (\"xtask\") . arg (\"--\") . args (args) . current_dir (& root) . output ()"
-
-[allow.last_seen]
-line = 23
-column = 17
-
-[[allow]]
 id = "panic-21805"
 path = "xtask/tests/publish_w71.rs"
 family = "panic_macro"

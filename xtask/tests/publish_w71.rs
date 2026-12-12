@@ -18,22 +18,20 @@ fn workspace_root() -> PathBuf {
     manifest_dir.parent().unwrap().to_path_buf()
 }
 
-fn run_xtask(args: &[&str]) -> (String, String, bool) {
-    let root = workspace_root();
-    let output = Command::new("cargo")
-        .arg("run")
-        .arg("--locked")
-        .arg("-q")
-        .arg("-p")
-        .arg("xtask")
-        .arg("--")
+fn run_xtask(args: &[&str]) -> std::io::Result<String> {
+    let output = Command::new(env!("CARGO_BIN_EXE_xtask"))
         .args(args)
-        .current_dir(&root)
-        .output()
-        .expect("failed to run cargo xtask");
+        .current_dir(workspace_root())
+        .output()?;
     let stdout = String::from_utf8_lossy(&output.stdout).to_string();
-    let stderr = String::from_utf8_lossy(&output.stderr).to_string();
-    (stdout, stderr, output.status.success())
+    if !output.status.success() {
+        return Err(std::io::Error::other(format!(
+            "xtask {args:?} failed ({})\nstderr: {}\nstdout: {stdout}",
+            output.status,
+            String::from_utf8_lossy(&output.stderr)
+        )));
+    }
+    Ok(stdout)
 }
 
 fn parse_publish_order(stdout: &str) -> Vec<String> {
@@ -59,16 +57,16 @@ fn parse_publish_order(stdout: &str) -> Vec<String> {
             }
         }
     }
+    assert!(
+        !result.is_empty(),
+        "the publisher must report a nonempty plan"
+    );
     result
 }
 
 #[test]
-fn publish_surface_json_distinguishes_current_and_target_surfaces() {
-    let (stdout, stderr, success) = run_xtask(&["publish-surface", "--json"]);
-    assert!(
-        success,
-        "publish-surface --json failed.\nstderr: {stderr}\nstdout: {stdout}"
-    );
+fn publish_surface_json_distinguishes_current_and_target_surfaces() -> std::io::Result<()> {
+    let stdout = run_xtask(&["publish-surface", "--json"])?;
 
     let report: Value = serde_json::from_str(&stdout).expect("publish-surface JSON should parse");
     let summary = report
@@ -137,6 +135,7 @@ fn publish_surface_json_distinguishes_current_and_target_surfaces() {
         summary["non_crates_io_packages"],
         summary["current_non_crates_io_surface"]
     );
+    Ok(())
 }
 
 // ===========================================================================
@@ -144,8 +143,8 @@ fn publish_surface_json_distinguishes_current_and_target_surfaces() {
 // ===========================================================================
 
 #[test]
-fn publish_order_respects_tier_hierarchy() {
-    let (stdout, _, _) = run_xtask(&["publish", "--plan"]);
+fn publish_order_respects_tier_hierarchy() -> std::io::Result<()> {
+    let stdout = run_xtask(&["publish", "--plan"])?;
     let order = parse_publish_order(&stdout);
 
     // Build a position map for quick lookup
@@ -187,11 +186,12 @@ fn publish_order_respects_tier_hierarchy() {
     if let (Some(&core_p), Some(&cli_p)) = (pos.get("tokmd-core"), pos.get("tokmd")) {
         assert!(core_p < cli_p, "tier 4 (core) before tier 5 (cli)");
     }
+    Ok(())
 }
 
 #[test]
-fn publish_order_settings_before_dependents() {
-    let (stdout, _, _) = run_xtask(&["publish", "--plan"]);
+fn publish_order_settings_before_dependents() -> std::io::Result<()> {
+    let stdout = run_xtask(&["publish", "--plan"])?;
     let order = parse_publish_order(&stdout);
     let pos: BTreeMap<&str, usize> = order
         .iter()
@@ -205,15 +205,16 @@ fn publish_order_settings_before_dependents() {
             "tokmd-settings must come before tokmd-scan"
         );
     }
+    Ok(())
 }
 
 #[test]
-fn publish_order_every_crate_after_its_deps() {
+fn publish_order_every_crate_after_its_deps() -> std::io::Result<()> {
     // Load actual workspace metadata to verify
     let root = workspace_root();
     let crates_dir = root.join("crates");
 
-    let (stdout, _, _) = run_xtask(&["publish", "--plan"]);
+    let stdout = run_xtask(&["publish", "--plan"])?;
     let order = parse_publish_order(&stdout);
     let pos: BTreeMap<&str, usize> = order
         .iter()
@@ -247,6 +248,7 @@ fn publish_order_every_crate_after_its_deps() {
             }
         }
     }
+    Ok(())
 }
 
 #[test]
@@ -428,13 +430,12 @@ fn publish_preflight_excludes_xtask_on_windows() {
 }
 
 #[test]
-fn publish_plan_mode_does_not_execute() {
+fn publish_plan_mode_does_not_execute() -> std::io::Result<()> {
     // --plan should return quickly and not attempt actual publishing
     let start = std::time::Instant::now();
-    let (stdout, _, success) = run_xtask(&["publish", "--plan"]);
+    let stdout = run_xtask(&["publish", "--plan"])?;
     let elapsed = start.elapsed();
 
-    assert!(success, "plan mode should succeed");
     assert!(
         stdout.contains("Publish Plan"),
         "should print publish plan header"
@@ -445,12 +446,12 @@ fn publish_plan_mode_does_not_execute() {
         "plan mode should be fast, took {}s",
         elapsed.as_secs()
     );
+    Ok(())
 }
 
 #[test]
-fn publish_plan_shows_execution_command() {
-    let (stdout, _, success) = run_xtask(&["publish", "--plan"]);
-    assert!(success);
+fn publish_plan_shows_execution_command() -> std::io::Result<()> {
+    let stdout = run_xtask(&["publish", "--plan"])?;
     assert!(
         stdout.contains("To execute this plan"),
         "plan should show how to execute"
@@ -461,6 +462,7 @@ fn publish_plan_shows_execution_command() {
             .any(|line| line.trim() == "cargo --locked xtask publish --yes"),
         "execution command should preserve the locked Cargo launch"
     );
+    Ok(())
 }
 
 // ===========================================================================
@@ -468,9 +470,8 @@ fn publish_plan_shows_execution_command() {
 // ===========================================================================
 
 #[test]
-fn publish_excludes_non_publishable_crates() {
-    let (stdout, _, success) = run_xtask(&["publish", "--plan", "--verbose"]);
-    assert!(success);
+fn publish_excludes_non_publishable_crates() -> std::io::Result<()> {
+    let stdout = run_xtask(&["publish", "--plan", "--verbose"])?;
     let order = parse_publish_order(&stdout);
 
     // Non-publishable crates should not be in the plan
@@ -481,14 +482,15 @@ fn publish_excludes_non_publishable_crates() {
             "{name} should not be in publish plan"
         );
     }
+    Ok(())
 }
 
 #[test]
-fn publish_all_planned_crates_are_workspace_members() {
+fn publish_all_planned_crates_are_workspace_members() -> std::io::Result<()> {
     let root = workspace_root();
     let root_cargo = std::fs::read_to_string(root.join("Cargo.toml")).unwrap();
 
-    let (stdout, _, _) = run_xtask(&["publish", "--plan"]);
+    let stdout = run_xtask(&["publish", "--plan"])?;
     let order = parse_publish_order(&stdout);
 
     for name in &order {
@@ -498,11 +500,12 @@ fn publish_all_planned_crates_are_workspace_members() {
             "planned crate {name} should be a workspace member"
         );
     }
+    Ok(())
 }
 
 #[test]
-fn publish_plan_consistent_crate_count() {
-    let (stdout, _, _) = run_xtask(&["publish", "--plan"]);
+fn publish_plan_consistent_crate_count() -> std::io::Result<()> {
+    let stdout = run_xtask(&["publish", "--plan"])?;
     let order = parse_publish_order(&stdout);
 
     // Parse the declared count from "Publish order (N crates):"
@@ -523,25 +526,25 @@ fn publish_plan_consistent_crate_count() {
         "parsed order length ({}) should match declared count ({declared})",
         order.len()
     );
+    Ok(())
 }
 
 #[test]
-fn publish_plan_dependencies_form_dag() {
+fn publish_plan_dependencies_form_dag() -> std::io::Result<()> {
     // The publish plan should produce a valid topological ordering
     // (no crate appears before a crate it depends on)
-    let (stdout, _, success) = run_xtask(&["publish", "--plan"]);
-    assert!(success, "plan should succeed (implies no cycles)");
+    let stdout = run_xtask(&["publish", "--plan"])?;
 
     let order = parse_publish_order(&stdout);
     // A successful plan output already proves the DAG is valid
     // (petgraph::toposort would fail on cycles)
     assert!(!order.is_empty(), "plan should produce a non-empty order");
+    Ok(())
 }
 
 #[test]
-fn publish_plan_workspace_version_is_semver() {
-    let (stdout, _, success) = run_xtask(&["publish", "--plan"]);
-    assert!(success);
+fn publish_plan_workspace_version_is_semver() -> std::io::Result<()> {
+    let stdout = run_xtask(&["publish", "--plan"])?;
 
     let version_line = stdout
         .lines()
@@ -558,4 +561,5 @@ fn publish_plan_workspace_version_is_semver() {
         semver::Version::parse(version).is_ok(),
         "workspace version should be valid semver: {version}"
     );
+    Ok(())
 }
