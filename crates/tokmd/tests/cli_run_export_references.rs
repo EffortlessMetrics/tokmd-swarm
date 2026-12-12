@@ -220,3 +220,26 @@ fn dangling_manifest_shadows_an_otherwise_valid_export() -> Result<()> {
     assert_receipt(analyze(root, &run, "json")?, &run.join("export.jsonl"))?;
     Ok(())
 }
+
+#[cfg(unix)]
+#[test]
+fn non_regular_run_artifacts_fail_before_opening() -> Result<()> {
+    let dir = run()?;
+    let root = dir.path();
+    let run = root.join("run");
+    let manifest = run.join("receipt.json");
+    let payload = run.join("pipe.jsonl");
+    Command::new("mkfifo").arg(&payload).assert().success();
+    link(&manifest, "pipe.jsonl")?;
+    for entry in [&run, &manifest, &payload] {
+        assert_failure(
+            analyze(root, entry, "json")?,
+            &["regular file", "pipe.jsonl"],
+        )?;
+    }
+    fs::rename(&payload, &manifest)?;
+    assert_failure(
+        analyze(root, &run, "json")?,
+        &["regular file", "receipt.json"],
+    )
+}

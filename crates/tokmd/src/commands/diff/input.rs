@@ -12,16 +12,10 @@ enum DiffInput {
 pub(super) fn load_lang_report(path: &Path) -> Result<LangReport> {
     let directory = path.is_dir();
     let selected = if directory {
-        let manifest = path.join("receipt.json");
-        match std::fs::symlink_metadata(&manifest) {
-            Err(err) if err.kind() == std::io::ErrorKind::NotFound => {
-                return read_language_artifact(&path.join("lang.json"));
-            }
-            Err(err) => {
-                return Err(err).with_context(|| format!("Failed to read {}", manifest.display()));
-            }
-            Ok(_) => manifest,
-        }
+        let Some(manifest) = crate::receipt_input::first_artifact(path, &["receipt.json"])? else {
+            return read_language_artifact(&path.join("lang.json"));
+        };
+        manifest
     } else {
         path.to_path_buf()
     };
@@ -68,15 +62,7 @@ fn read_diff_input(path: &Path) -> Result<DiffInput> {
         artifacts: Vec<String>,
     }
 
-    // A FIFO at a conventional filename would block even directory discovery.
-    // Follow symlinks, but require the target to be a regular file before opening it.
-    let metadata =
-        std::fs::metadata(path).with_context(|| format!("Failed to read {}", path.display()))?;
-    if !metadata.is_file() {
-        bail!("Expected a regular file at {}", path.display());
-    }
-    let content = std::fs::read_to_string(path)
-        .with_context(|| format!("Failed to read {}", path.display()))?;
+    let content = crate::receipt_input::read_text(path)?;
     let kind: Kind = serde_json::from_str(&content)
         .with_context(|| format!("Failed to parse JSON from {}", path.display()))?;
 
@@ -108,12 +94,15 @@ fn read_diff_input(path: &Path) -> Result<DiffInput> {
                 .count()
                 != 1
             {
-                bail!("Expected one lang.json artifact in {}", path.display());
+                bail!(
+                    "Failed to parse run receipt {}: expected one lang.json artifact",
+                    path.display()
+                );
             }
             Ok(DiffInput::Run("lang.json".into()))
         }
         _ => bail!(
-            "Expected an unambiguous language receipt or run manifest at {}",
+            "Failed to parse lang receipt from {}: expected an unambiguous language receipt or run manifest",
             path.display()
         ),
     }
@@ -122,7 +111,7 @@ fn read_diff_input(path: &Path) -> Result<DiffInput> {
 fn check_diff_schema(path: &Path, version: u32) -> Result<()> {
     if version != tokmd_types::SCHEMA_VERSION {
         bail!(
-            "Unsupported schema_version {version} in {}. Expected {}",
+            "Failed to parse JSON from {}: unsupported schema_version {version}. Expected {}",
             path.display(),
             tokmd_types::SCHEMA_VERSION
         );

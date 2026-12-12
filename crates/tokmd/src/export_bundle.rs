@@ -62,7 +62,7 @@ pub(crate) fn load_export_from_inputs(
             return scan_export_from_paths(inputs, global);
         };
         (artifact, Some(input))
-    } else if input.is_file() && is_export_file(&input) {
+    } else if is_export_file(&input) && input.exists() {
         (input, None)
     } else {
         return scan_export_from_paths(inputs, global);
@@ -169,8 +169,7 @@ fn load_export_from_file(entry: &Path, mut run_dir: Option<PathBuf>) -> Result<E
         let json = path
             .extension()
             .is_some_and(|ext| ext.eq_ignore_ascii_case("json"));
-        let content = std::fs::read_to_string(&path)
-            .with_context(|| format!("Failed to read {}", path.display()))?;
+        let content = crate::receipt_input::read_text(&path)?;
         if json {
             match serde_json::from_str::<tokmd_types::RunReceipt>(&content) {
                 Ok(receipt) => {

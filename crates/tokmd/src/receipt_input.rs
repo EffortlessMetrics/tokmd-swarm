@@ -19,3 +19,16 @@ pub(crate) fn first_artifact(root: &Path, names: &[&str]) -> Result<Option<PathB
     }
     Ok(None)
 }
+
+/// A FIFO at a conventional filename would block even directory discovery.
+/// Follow symlinks, but require a regular file before opening the target.
+pub(crate) fn read_text(path: &Path) -> Result<String> {
+    let context = || format!("Failed to read {}", path.display());
+    let metadata = std::fs::metadata(path).with_context(context)?;
+    anyhow::ensure!(
+        metadata.is_file(),
+        "Expected a regular file at {}",
+        path.display()
+    );
+    std::fs::read_to_string(path).with_context(context)
+}

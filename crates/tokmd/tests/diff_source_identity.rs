@@ -203,7 +203,7 @@ fn assert_markdown(from: &Path, to: &Path, old: u64, delta: u64) -> Result<()> {
     Ok(())
 }
 
-fn assert_refused(from: &Path, to: &Path) -> Result<()> {
+fn assert_refused(from: &Path, to: &Path) -> Result<String> {
     let output = tokmd()
         .args(["diff", "--format", "json"])
         .arg(from)
@@ -216,7 +216,7 @@ fn assert_refused(from: &Path, to: &Path) -> Result<()> {
         stderr.contains(&format!("Failed to load diff source '{}'", from.display())),
         "{stderr}"
     );
-    Ok(())
+    Ok(stderr.to_owned())
 }
 
 #[test]
@@ -276,10 +276,12 @@ fn malformed_incompatible_or_ambiguous_receipt_never_selects_a_sibling() -> Resu
         ambiguous.to_string(),
         json!({"lang_file":"lang.json"}).to_string(),
         json!({"artifacts":["module.json"]}).to_string(),
+        json!({"artifacts":["lang.json"],"rows":[]}).to_string(),
         json!({"artifacts":["lang.json", "lang.json"]}).to_string(),
     ] {
         fs::write(&from, invalid)?;
-        assert_refused(&from, &to)?;
+        let error = assert_refused(&from, &to)?;
+        assert!(error.contains("regenerate the receipt"), "{error}");
     }
     fs::write(&from, receipt(10))?;
     assert_delta(&from, &to)
@@ -297,8 +299,10 @@ fn run_directory_and_manifest_follow_declared_language_path_after_move() -> Resu
         run.join("receipt.json"),
         manifest("nested/declared.json").to_string(),
     )?;
-    assert_refused(&run, &to)?;
-    assert_refused(&run.join("receipt.json"), &to)?;
+    for source in [&run, &run.join("receipt.json")] {
+        let error = assert_refused(source, &to)?;
+        assert!(error.contains("declared.json"), "{error}");
+    }
     fs::write(run.join("nested/declared.json"), receipt(5))?;
     assert_json_delta(&run, &to, 5, 20)?;
     assert_json_delta(&run.join("receipt.json"), &to, 5, 20)?;
@@ -310,7 +314,8 @@ fn run_directory_and_manifest_follow_declared_language_path_after_move() -> Resu
         assert_markdown(input, &to, 5, 20)?;
     }
     fs::write(&selected, "{")?;
-    assert_refused(&moved, &to)
+    assert_refused(&moved, &to)?;
+    Ok(())
 }
 
 #[test]
@@ -366,5 +371,23 @@ fn non_regular_receipts_are_rejected_before_opening() -> Result<()> {
     }
 
     fs::remove_file(&from)?;
+    assert_delta(&run, &to)
+}
+
+#[cfg(unix)]
+#[test]
+fn dangling_manifest_does_not_fall_back_to_language_data() -> Result<()> {
+    let root = tempdir()?;
+    let run = root.path().join("run");
+    fs::create_dir(&run)?;
+    fs::write(run.join("lang.json"), receipt(10))?;
+    let to = root.path().join("new.json");
+    fs::write(&to, receipt(25))?;
+    std::os::unix::fs::symlink("missing.json", run.join("receipt.json"))?;
+    let output = tokmd().arg("diff").arg(&run).arg(&to).output()?;
+    assert_eq!(output.status.code(), Some(1), "{output:?}");
+    assert!(output.stdout.is_empty());
+    assert!(String::from_utf8_lossy(&output.stderr).contains("receipt.json"));
+    fs::write(run.join("missing.json"), r#"{"artifacts":["lang.json"]}"#)?;
     assert_delta(&run, &to)
 }

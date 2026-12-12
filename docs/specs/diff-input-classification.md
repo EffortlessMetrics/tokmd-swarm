@@ -37,13 +37,15 @@ The CLI resolves existing paths as follows.
 
 - An explicitly selected language receipt supplies its own rows, even if the
   file is named `receipt.json` and a sibling `lang.json` exists.
-- A run manifest selects its declared `lang_file`. Relative paths start at the
-  manifest's directory. For a legacy artifacts-only manifest, the list must
-  include `lang.json`.
+- A run manifest selects one language receipt via `lang_file`. The path must
+  be relative and stay within the manifest's directory. A legacy artifacts-only
+  manifest must list `lang.json` exactly once.
 - A directory selects its `receipt.json` when present. Only an absent manifest
   permits loading `lang.json` directly. A dangling link counts as present.
-- A missing, unreadable, malformed, incompatible or ambiguous receipt fails
-  with source context. The CLI never substitutes an unrelated sibling.
+- Inputs must resolve to regular files. Language and run receipts must match
+  the current core receipt schema version. Missing, unreadable, malformed,
+  incompatible or ambiguous inputs fail with source context. The CLI never
+  substitutes an unrelated sibling.
 - JSON and Markdown output identify the selected source on each side.
 
 The shared `tokmd-core` diff facade used by the Python and Node bindings also
