@@ -1,5 +1,8 @@
 //! Exercise the compiled tool-schema producer with failed and repaired stdout.
 
+#[path = "support/cli_output.rs"]
+mod cli_output;
+
 use std::process::{Command, Stdio};
 
 use anyhow::{Context, Result};
@@ -7,15 +10,7 @@ use serde_json::{Value, json};
 use tempfile::TempDir;
 
 fn command(root: &TempDir, format: &str, pretty: bool) -> Command {
-    let mut cmd = Command::new(assert_cmd::cargo::cargo_bin!("tokmd"));
-    cmd.current_dir(root.path())
-        .env("TOKMD_CONFIG", root.path().join("tokmd.toml"))
-        .env("XDG_CONFIG_HOME", root.path())
-        .env("APPDATA", root.path())
-        .env_remove("TOKMD_PROFILE")
-        .env_remove("TOKMD_PROGRESS_EVENTS")
-        .env_remove("RUST_BACKTRACE")
-        .args(["--no-progress", "tools", "--format", format]);
+    let mut cmd = cli_output::command(root.path(), &["tools", "--format", format]);
     if pretty {
         cmd.arg("--pretty");
     }

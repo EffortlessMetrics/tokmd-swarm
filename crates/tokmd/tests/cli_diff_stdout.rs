@@ -1,6 +1,9 @@
 //! Diff transport failures must remain ordinary CLI errors.
 
-use std::process::{Command, Output, Stdio};
+#[path = "support/cli_output.rs"]
+mod cli_output;
+
+use std::process::{Output, Stdio};
 use std::time::{Duration, Instant};
 
 use anyhow::{Context, Result, bail, ensure};
@@ -102,25 +105,7 @@ impl Fixture {
         } else {
             Stdio::from(std::fs::File::create(&stdout_path)?)
         };
-        let mut child = Command::new(assert_cmd::cargo::cargo_bin!("tokmd"))
-            .current_dir(self.0.path())
-            .env("TOKMD_CONFIG", self.0.path().join("tokmd.toml"))
-            .env("XDG_CONFIG_HOME", self.0.path())
-            .env("APPDATA", self.0.path())
-            .env("NO_COLOR", "1")
-            .env_remove("CLICOLOR_FORCE")
-            .env_remove("FORCE_COLOR")
-            .env_remove("TOKMD_PROFILE")
-            .env_remove("TOKMD_PROGRESS_EVENTS")
-            .env_remove("RUST_BACKTRACE")
-            .args([
-                "--no-progress",
-                "--config",
-                "none",
-                "diff",
-                "old.json",
-                "new.json",
-            ])
+        let mut child = cli_output::command(self.0.path(), &["diff", "old.json", "new.json"])
             .args(options)
             .stdout(stdout)
             .stderr(Stdio::from(std::fs::File::create(&stderr_path)?))
