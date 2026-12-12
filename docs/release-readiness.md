@@ -113,8 +113,11 @@ requirement matching the planned package version. A successful preflight records
 `dependency_closure: true` for every planned crate. After a non-dry-run upload,
 the publisher performs bounded crates.io visibility observations and records
 `registry_visible`. Retry the visibility observation when a previously seen
-version disappears or an upload has an uncertain outcome. Repeated absence
-cannot license another upload. The optional `blocked_from` field distinguishes
+version disappears or an upload has an uncertain outcome. A transport error
+or an unrecognized Cargo failure stops a receipt-backed upload immediately.
+The crate stays `in_progress` until a fresh inventory reconciles the attempt.
+Known dependency propagation delays and rate limits retain bounded retries.
+Repeated absence cannot license another upload. The optional `blocked_from` field distinguishes
 those cases from a temporary outage before any upload. A yanked version blocks
 release completion.
 `dependency_closure` remains null until the package/closure proof records that

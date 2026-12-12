@@ -2091,22 +2091,46 @@ fn print_plan(plan: &PublishPlan, args: &PublishArgs) {
     println!("  {}", exec_cmd);
 }
 
-/// Reconstruct the publish command from args, removing --plan and ensuring --yes is present.
+/// Quote a single argument in the shell examples shown to operators.
+fn shell_argument(value: &str) -> String {
+    if !value.is_empty()
+        && value
+            .bytes()
+            .all(|byte| byte.is_ascii_alphanumeric() || b"_-.,/".contains(&byte))
+    {
+        return value.to_owned();
+    }
+    format!("'{}'", value.replace('\'', "'\\''"))
+}
+
+/// Reconstruct the publish command without --plan, preserving the receipt.
 fn reconstruct_publish_command(args: &PublishArgs) -> String {
-    let mut parts = vec!["cargo xtask publish".to_string()];
+    let mut parts = vec!["cargo --locked xtask publish".to_string()];
+    if let Some(path) = &args.receipt {
+        parts.push(format!(
+            "--receipt {}",
+            shell_argument(&path.to_string_lossy())
+        ));
+    }
+    if args.resume {
+        parts.push("--resume".to_string());
+    }
 
     // Scope filters (critical for matching the plan)
     if let Some(ref crates) = args.crates {
-        parts.push(format!("--crates {}", crates.join(",")));
+        parts.push(format!("--crates {}", shell_argument(&crates.join(","))));
     }
     if let Some(ref exclude) = args.exclude {
-        parts.push(format!("--exclude {}", exclude.join(",")));
+        parts.push(format!("--exclude {}", shell_argument(&exclude.join(","))));
     }
     if let Some(ref bootstrap) = args.bootstrap {
-        parts.push(format!("--bootstrap {}", bootstrap.join(",")));
+        parts.push(format!(
+            "--bootstrap {}",
+            shell_argument(&bootstrap.join(","))
+        ));
     }
     if let Some(ref from) = args.from {
-        parts.push(format!("--from {}", from));
+        parts.push(format!("--from {}", shell_argument(from)));
     }
 
     // Mode flags
@@ -2116,7 +2140,7 @@ fn reconstruct_publish_command(args: &PublishArgs) -> String {
     if args.tag {
         parts.push("--tag".to_string());
         if args.tag_format != "v{version}" {
-            parts.push(format!("--tag-format \"{}\"", args.tag_format));
+            parts.push(format!("--tag-format {}", shell_argument(&args.tag_format)));
         }
     }
 
@@ -2236,8 +2260,8 @@ fn resume_instruction(receipt_path: Option<&Path>, args: &PublishArgs) -> String
         return "rerun after inspecting the failure".to_string();
     };
     let mut command = format!(
-        "resume with: cargo --locked xtask publish --resume --receipt '{}'",
-        path.display().to_string().replace(char::from(39), "'\\''")
+        "resume with: cargo --locked xtask publish --resume --receipt {}",
+        shell_argument(&path.to_string_lossy())
     );
     for (flag, names) in [
         ("--crates", &args.crates),
@@ -2245,7 +2269,7 @@ fn resume_instruction(receipt_path: Option<&Path>, args: &PublishArgs) -> String
         ("--bootstrap", &args.bootstrap),
     ] {
         if let Some(names) = names {
-            command.push_str(&format!(" {flag} {}", names.join(",")));
+            command.push_str(&format!(" {flag} {}", shell_argument(&names.join(","))));
         }
     }
     command.push_str(" --yes");
@@ -2877,17 +2901,8 @@ fn classify_publish_error(stderr: &str) -> PublishErrorKind {
         return PublishErrorKind::ManifestError;
     }
 
-    // Propagation errors - retryable
-    if lower.contains("failed to select a version for the requirement")
-        || lower.contains("no matching package named")
-        || lower.contains("failed to get")
-        || lower.contains("no matching version")
-        || (lower.contains("dependency") && lower.contains("not found"))
-    {
-        return PublishErrorKind::PropagationDelay;
-    }
-
-    // Network errors - potentially retryable
+    // A transport failure can also contain "failed to get". It does not
+    // establish whether the registry accepted the upload.
     if lower.contains("network")
         || lower.contains("connection")
         || lower.contains("timeout")
@@ -2896,7 +2911,38 @@ fn classify_publish_error(stderr: &str) -> PublishErrorKind {
         return PublishErrorKind::NetworkError;
     }
 
+    // Only a known dependency resolution failure is safe to retry.
+    if lower.contains("failed to select a version for the requirement")
+        || lower.contains("no matching package named")
+        || lower.contains("no matching version")
+        || (lower.contains("dependency") && lower.contains("not found"))
+    {
+        return PublishErrorKind::PropagationDelay;
+    }
+
     PublishErrorKind::Unknown
+}
+
+fn publish_failure_kind(
+    crate_name: &str,
+    args: &PublishArgs,
+    stderr: &str,
+) -> Result<PublishErrorKind> {
+    let kind = classify_publish_error(stderr);
+    if args.receipt.is_some()
+        && matches!(
+            kind,
+            PublishErrorKind::NetworkError | PublishErrorKind::Unknown
+        )
+    {
+        // Return an execution error, not a confirmed rejection. Preserve the
+        // InProgress checkpoint so only fresh inventory can reconcile it.
+        bail!(
+            "Uncertain upload outcome for {crate_name}. {}\n{stderr}",
+            resume_instruction(args.receipt.as_deref(), args)
+        );
+    }
+    Ok(kind)
 }
 
 /// Parse the rate limit retry-after timestamp from crates.io error output.
@@ -2984,7 +3030,7 @@ fn publish_crate_with_retry(
         }
 
         let stderr = String::from_utf8_lossy(&output.stderr);
-        let error_kind = classify_publish_error(&stderr);
+        let error_kind = publish_failure_kind(crate_name, args, &stderr)?;
 
         match error_kind {
             PublishErrorKind::AlreadyPublished => {
@@ -3398,6 +3444,42 @@ mod tests {
             workspace_version: "1.15.1".to_string(),
             predecessors: BTreeMap::new(),
         }
+    }
+
+    #[test]
+    fn receipt_uploads_require_inventory_after_uncertain_cargo_outcomes() -> Result<()> {
+        let args = PublishArgs {
+            receipt: Some(PathBuf::from("target/publish.json")),
+            ..Default::default()
+        };
+        for message in [
+            "failed to get a response from crates.io: connection timed out",
+            "network failure after sending request",
+            "server returned 503",
+            "failed to get a response",
+            "",
+        ] {
+            let error = publish_failure_kind("tokmd", &args, message)
+                .err()
+                .context("ambiguous result must stop the retry loop")?;
+            assert!(
+                error
+                    .to_string()
+                    .contains("--resume --receipt target/publish.json")
+            );
+        }
+        for message in [
+            "no matching package named foo",
+            "429 Too Many Requests",
+            "token is invalid",
+        ] {
+            publish_failure_kind("tokmd", &args, message)?;
+        }
+        assert!(matches!(
+            publish_failure_kind("tokmd", &PublishArgs::default(), "network error")?,
+            PublishErrorKind::NetworkError
+        ));
+        Ok(())
     }
 
     #[test]
@@ -4040,6 +4122,9 @@ mod tests {
     #[test]
     fn recovery_hint_preserves_publication_identity_and_quotes_paths() {
         let args = PublishArgs {
+            receipt: Some(PathBuf::from("target/operator's run.json")),
+            resume: true,
+            exclude: Some(vec!["operator's choice".to_string()]),
             bootstrap: Some(vec![
                 "tokmd-types".to_string(),
                 "tokmd-envelope".to_string(),
@@ -4050,8 +4135,12 @@ mod tests {
         let message = resume_instruction(Some(Path::new("target/operator's run.json")), &args);
         assert!(message.contains("--bootstrap tokmd-types,tokmd-envelope"));
         assert!(message.contains("--crates tokmd"));
+        assert!(message.contains(r"--exclude 'operator'\''s choice'"));
         assert!(message.contains(r"--receipt 'target/operator'\''s run.json'"));
         assert!(message.contains("--resume"));
+        let plan = reconstruct_publish_command(&args);
+        assert!(plan.contains(r"--receipt 'target/operator'\''s run.json' --resume"));
+        assert!(plan.contains(r"--exclude 'operator'\''s choice'"));
     }
 
     #[test]
