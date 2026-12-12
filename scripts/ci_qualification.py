@@ -98,16 +98,21 @@ def admit(event, context, read_refs):
     return decision
 
 
-def live_refs(pr, request_deadline="", repository=REPOSITORY):
+def live_refs(pr, request_deadline="", repository=REPOSITORY, initial_offset_ns=None):
     repository = native_repository(repository)
-    limits = [20.0]
+    start_ns = time.monotonic_ns()
+    # A clock adjustment during event parsing may shorten the read, never extend it.
+    offset_ns = start_ns - time.time_ns()
+    if initial_offset_ns is not None:
+        offset_ns = min(offset_ns, initial_offset_ns)
+    endpoint_ns = start_ns + 20_000_000_000
     for deadline in (request_deadline, os.environ.get('QUALIFICATION_DEADLINE', '')):
         if deadline:
-            limits.append(int(deadline) - time.time())
+            endpoint_ns = min(endpoint_ns, int(deadline) * 1_000_000_000 + offset_ns)
     anchor = os.environ.get('CI_BUDGET_MONO_NS')
     if anchor:
-        limits.append((int(anchor) - time.monotonic_ns()) / 1e9)
-    timeout = min(limits)
+        endpoint_ns = min(endpoint_ns, int(anchor))
+    timeout = (endpoint_ns - time.monotonic_ns()) / 1e9
     if timeout <= 0:
         raise ValueError('source budget exhausted before source read')
     command = ["git", "ls-remote", f"https://github.com/{repository}.git", f"refs/pull/{pr}/head", f"refs/pull/{pr}/merge", "refs/heads/main"]
@@ -121,7 +126,7 @@ def live_refs(pr, request_deadline="", repository=REPOSITORY):
             root = Path(directory)
             with (root / 'stdout').open('w') as out, (root / 'stderr').open('w') as err:
                 status = run_command(command, root / 'exit', grace=min(.1, timeout / 4), reserve=0,
-                    deadline_mono_ns=time.monotonic_ns() + int(timeout * 1e9), stdout=out, stderr=err)
+                    deadline_mono_ns=endpoint_ns, stdout=out, stderr=err)
             output, error = (root / 'stdout').read_text(), (root / 'stderr').read_text()
             if status:
                 raise subprocess.CalledProcessError(status, command, output, error)
@@ -129,6 +134,9 @@ def live_refs(pr, request_deadline="", repository=REPOSITORY):
 
 
 def main():
+    # Anchor the wall deadline before reading the event or querying Git.
+    # Revalidation may have an earlier job-local limit from a prior step.
+    initial_offset_ns = time.monotonic_ns() - time.time_ns()
     try:
         with open(os.environ["GITHUB_EVENT_PATH"], encoding="utf-8") as stream:
             event = json.load(stream)
@@ -139,8 +147,10 @@ def main():
         )}
         def read_refs(pr):
             request, _ = request_inputs(event, context)
-            return live_refs(pr, request.get('deadline_epoch', ''), context['repository'])
+            return live_refs(pr, request.get('deadline_epoch', ''), context['repository'], initial_offset_ns)
         decision = admit(event, context, read_refs)
+        inherited_anchor = os.environ.get("CI_BUDGET_MONO_NS")
+        inherited_ns = int(inherited_anchor) if inherited_anchor else None
     except (KeyError, ValueError, OSError, subprocess.SubprocessError) as error:
         print(f"qualification refused: {error}", file=sys.stderr)
         return 1
@@ -158,16 +168,23 @@ def main():
         print("qualification refused: missing, expired or invalid shared work deadline", file=sys.stderr)
         return 1
     decision["deadline_epoch"] = deadline
-    # Other existing PR workflows reuse this guard without another controller.
-    # Revalidation must retain the first job-local monotonic anchor.
-    if os.environ.get("GITHUB_ENV") and not os.environ.get("CI_BUDGET_MONO_NS"):
+    deadline_ns = int(deadline) * 1_000_000_000
+    # A forward wall-clock step during Git shortens the job. Sample monotonic
+    # first so a pause between reads cannot extend the deadline.
+    current_offset_ns = time.monotonic_ns() - time.time_ns()
+    endpoint_ns = deadline_ns + min(initial_offset_ns, current_offset_ns)
+    if inherited_ns is not None:
+        endpoint_ns = min(endpoint_ns, inherited_ns)
+    elif os.environ.get("GITHUB_ENV"):
         with open(os.environ["GITHUB_ENV"], "a", encoding="utf-8") as environment:
             print(f"QUALIFICATION_DEADLINE={deadline}", file=environment)
-            print(f"CI_BUDGET_MONO_NS={time.monotonic_ns() + int((int(deadline) - time.time()) * 1e9)}", file=environment)
+            print(f"CI_BUDGET_MONO_NS={endpoint_ns}", file=environment)
+    record = "".join(f"{key}={value}\n" for key, value in decision.items()) + "admitted=true\n"
     with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as output:
-        for key, value in decision.items():
-            print(f"{key}={value}", file=output)
-        print("admitted=true", file=output)
+        if time.time_ns() >= deadline_ns or time.monotonic_ns() >= endpoint_ns:
+            print("qualification refused: job budget exhausted before admission", file=sys.stderr)
+            return 1
+        output.write(record)
     return 0
 
 

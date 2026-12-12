@@ -85,7 +85,10 @@ pub(crate) fn handle(args: cli::RunArgs, global: &cli::GlobalArgs) -> Result<()>
         redaction::check_retained_analysis(&output_dir)?;
     }
     progress.finish_and_clear();
-    println!("Writing run artifacts to: {}", output_dir.display());
+    crate::stdout::line(
+        "run destination",
+        format_args!("Writing run artifacts to: {}", output_dir.display()),
+    )?;
 
     // 3. Generate Reports
     progress.set_message("Generating reports...");

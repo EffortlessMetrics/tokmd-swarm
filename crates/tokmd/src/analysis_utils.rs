@@ -152,7 +152,7 @@ pub(crate) fn write_analysis_stdout(
     let rendered = render(receipt, format)?;
     match rendered {
         RenderedOutput::Text(text) => {
-            print!("{}", text);
+            crate::stdout::bytes("analysis output", text)?;
         }
         RenderedOutput::Binary(bytes) => {
             if std::io::stdout().is_terminal() {
@@ -161,9 +161,7 @@ pub(crate) fn write_analysis_stdout(
                     format
                 );
             }
-            use std::io::Write;
-            let mut stdout = std::io::stdout().lock();
-            stdout.write_all(&bytes)?;
+            crate::stdout::bytes("analysis output", bytes)?;
         }
     }
     Ok(())

@@ -19,7 +19,13 @@ pub(crate) fn handle(args: cli::InitArgs) -> Result<()> {
 
     if !use_wizard {
         let tokeignore_args = to_tokeignore_args(&args);
-        if let Some(path) = tokeignore::init_tokeignore(&tokeignore_args)? {
+        let result = tokeignore::init_tokeignore(&tokeignore_args);
+        let path = if args.print {
+            result.map_err(|err| err.context(crate::stdout::writing("init template")))?
+        } else {
+            result?
+        };
+        if let Some(path) = path {
             // Friendly success message
             let template_name = format!("{:?}", args.template).to_lowercase();
             eprintln!(
