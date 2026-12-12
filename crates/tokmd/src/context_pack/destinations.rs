@@ -118,8 +118,15 @@ fn comparison_path(path: &Path, fold_case: bool) -> Result<Cow<'_, Path>> {
     let text = path
         .to_str()
         .context("Cannot compare non-Unicode output paths")?;
-    let key: String = text
-        .chars()
+    #[cfg(target_os = "macos")]
+    let key = macos_name(text);
+    #[cfg(not(target_os = "macos"))]
+    let key = uppercase_name(text);
+    Ok(Cow::Owned(key.into()))
+}
+
+fn uppercase_name(text: &str) -> String {
+    text.chars()
         .map(|ch| {
             // Windows upcasing does not expand a character into multiple letters.
             let mut upper = ch.to_uppercase();
@@ -128,15 +135,15 @@ fn comparison_path(path: &Path, fold_case: bool) -> Result<Cow<'_, Path>> {
                 _ => ch,
             }
         })
-        .collect();
-    // A new macOS file has no inode to compare yet. Composed and
-    // decomposed spellings may still resolve to the same directory entry.
-    #[cfg(target_os = "macos")]
-    if let Cow::Owned(nfc) = icu_normalizer::ComposingNormalizerBorrowed::new_nfc().normalize(&key)
-    {
-        return Ok(Cow::Owned(nfc.into()));
-    }
-    Ok(Cow::Owned(key.into()))
+        .collect()
+}
+
+#[cfg(any(test, target_os = "macos"))]
+fn macos_name(text: &str) -> String {
+    let key = uppercase_name(text);
+    icu_normalizer::ComposingNormalizerBorrowed::new_nfc()
+        .normalize(&key)
+        .into_owned()
 }
 
 // Appending the log creates only its file. The bundle writer runs first and
@@ -298,4 +305,16 @@ fn windows_component_checks_only_reject_ambiguous_names() -> Result<()> {
     #[cfg(windows)]
     check_windows_components(Path::new(r"C:\some dir\manifest.json"))?;
     Ok(())
+}
+
+#[test]
+fn macos_names_compare_canonical_equivalents_before_case_changes() {
+    assert_eq!(
+        macos_name("résumé.json"),
+        macos_name("RE\u{301}SUME\u{301}.json")
+    );
+    // Uppercase of ǰ expands to two scalars. Both spellings must take the
+    // same path through single-character case mapping.
+    assert_eq!(macos_name("ǰ.json"), macos_name("j\u{30c}.json"));
+    assert_ne!(macos_name("j.json"), macos_name("ǰ.json"));
 }

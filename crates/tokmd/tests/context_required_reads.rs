@@ -374,7 +374,8 @@ fn context_pack_new_names_require_distinct_unicode_spellings() -> Result<()> {
         "résumé.json",
         "RE\u{301}SUME\u{301}.json",
         "refer to the same file",
-    )
+    )?;
+    assert_log_alias_rejected("ǰ.json", "j\u{30c}.json", "refer to the same file")
 }
 
 #[cfg(windows)]
