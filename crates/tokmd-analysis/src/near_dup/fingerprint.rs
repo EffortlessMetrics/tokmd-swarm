@@ -16,7 +16,12 @@ pub(super) const MAX_POSTINGS: usize = 50;
 pub(super) fn read_and_fingerprint(reader: &mut dyn Read) -> io::Result<Vec<u64>> {
     let mut content = String::new();
     reader.read_to_string(&mut content)?;
-
+    if content.as_bytes().contains(&0) {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidData,
+            "non-text source",
+        ));
+    }
     Ok(winnow(&content))
 }
 

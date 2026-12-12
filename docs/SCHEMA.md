@@ -858,7 +858,7 @@ Present when the `estimate` preset is used or when explicit `--effort-*` flags r
 | `git` | `risk`, `identity`, `git`, `deep` | Hotspots, bus factor, freshness, coupling, and code-age distribution |
 | `imports` | `architecture` | Module dependency graph |
 | `dup.near` | Explicit `--near-dup` | Near-duplicate file detection with configurable similarity threshold |
-| `dup` | `deep` | Duplicate file detection with module-level duplication density |
+| `dup` | `receipt`, `estimate`, `bun-ub`, `deep` | Duplicate file detection with module-level duplication density |
 | `complexity` | `health`, `risk`, `deep` | Cyclomatic/cognitive metrics, maintainability, and technical-debt ratio |
 | `effort` | `estimate` or explicit `--effort-*` flags | COCOMO-based effort projections, optional base/head delta, and Monte Carlo metadata |
 | `fun` | `fun` | Novelty outputs (eco-label) |
@@ -868,7 +868,9 @@ Present when the `estimate` preset is used or when explicit `--effort-*` flags r
 Each duplicate scan has its own `--max-bytes` allowance. A file must fit in
 full before the scan can compare it. Exact matching checks potential pairs by
 increasing file size, then by path within a size group. A warning identifies
-a budget-limited exact scan.
+a budget-limited exact scan. Density uses actual sizes for walked files,
+including assets outside the language inventory. Exported parent rows with
+no observed size retain their estimated byte counts.
 
 Near-duplicate detection filters by the file size on disk, ranks by code lines
 then path, and applies the smaller of `--max-files` and `--near-dup-max-files`.

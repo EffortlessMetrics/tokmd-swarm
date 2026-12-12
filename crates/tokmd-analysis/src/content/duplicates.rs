@@ -1,6 +1,6 @@
 //! Exact duplicate grouping, full-file hashing and per-module density.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
 use anyhow::Result;
@@ -23,6 +23,12 @@ pub(crate) fn build_duplicate_report(
     scan_duplicates(root, files, export, limits, &mut Vec::new())
 }
 
+struct Entry<'a> {
+    module: &'a str,
+    bytes: u64,
+    selected: Option<&'a Path>,
+}
+
 pub(crate) fn scan_duplicates(
     root: &Path,
     files: &[PathBuf],
@@ -30,101 +36,116 @@ pub(crate) fn scan_duplicates(
     limits: &ContentLimits,
     warnings: &mut Vec<String>,
 ) -> Result<DuplicateReport> {
-    let mut budget = WholeFileBudget::new(limits.max_bytes, limits.max_file_bytes);
-    let mut limited = false;
-    let mut oversized = 0usize;
-    let mut skipped = 0usize;
-    let mut by_size: BTreeMap<u64, Vec<&PathBuf>> = BTreeMap::new();
-    let size_limit = limits.max_file_bytes;
+    let mut index = BTreeMap::new();
+    for row in export.rows.iter().filter(|r| r.kind == FileKind::Parent) {
+        index.insert(
+            normalize_path(&row.path, root),
+            Entry {
+                module: &row.module,
+                bytes: row.bytes as u64,
+                selected: None,
+            },
+        );
+    }
 
+    let mut skipped = 0;
     for rel in files {
         let Ok(metadata) = std::fs::metadata(root.join(rel)) else {
             skipped += 1;
             continue;
         };
-        let size = metadata.len();
-        if size_limit.is_some_and(|limit| size > limit) {
-            oversized += 1;
+        // Replace export estimates with sizes already obtained for grouping.
+        // Assets outside the language inventory also contribute to density.
+        let label = tokmd_io_port::validate_source_path(rel)?;
+        let label = if cfg!(windows) {
+            label.replace('\\', "/")
+        } else {
+            label.to_owned()
+        };
+        let entry = index.entry(label).or_insert(Entry {
+            module: "(unknown)",
+            bytes: 0,
+            selected: None,
+        });
+        entry.bytes = metadata.len();
+        entry.selected = Some(rel);
+    }
+
+    let groups = find_groups(root, &index, limits, &mut skipped, warnings);
+    if skipped > 0 {
+        warnings.push(format!(
+            "exact duplicate scan skipped {skipped} unreadable or changed file(s)"
+        ));
+    }
+    let density = density(&groups, &index);
+    Ok(DuplicateReport {
+        wasted_bytes: density.wasted_bytes,
+        groups,
+        strategy: "exact-blake3".to_string(),
+        density: Some(density),
+        near: None,
+    })
+}
+
+fn find_groups(
+    root: &Path,
+    index: &BTreeMap<String, Entry<'_>>,
+    limits: &ContentLimits,
+    skipped: &mut usize,
+    warnings: &mut Vec<String>,
+) -> Vec<DuplicateGroup> {
+    let mut budget = WholeFileBudget::new(limits.max_bytes, limits.max_file_bytes);
+    let mut by_size: BTreeMap<u64, Vec<(&str, &Path)>> = BTreeMap::new();
+    let mut oversized = 0;
+    for (label, entry) in index {
+        let Some(path) = entry.selected else {
             continue;
+        };
+        if limits
+            .max_file_bytes
+            .is_some_and(|limit| entry.bytes > limit)
+        {
+            oversized += 1;
+        } else if entry.bytes > 0 {
+            by_size.entry(entry.bytes).or_default().push((label, path));
         }
-        by_size.entry(size).or_default().push(rel);
     }
 
-    let mut path_to_module: BTreeMap<String, &str> = BTreeMap::new();
-    let mut module_bytes: BTreeMap<&str, u64> = BTreeMap::new();
-    for row in export.rows.iter().filter(|r| r.kind == FileKind::Parent) {
-        let normalized = normalize_path(&row.path, root);
-        path_to_module.insert(normalized, row.module.as_str());
-        *module_bytes.entry(row.module.as_str()).or_insert(0) += row.bytes as u64;
-    }
-
-    let mut groups: Vec<DuplicateGroup> = Vec::new();
-    let mut wasted_bytes = 0u64;
-    let mut duplicate_files = 0usize;
-    let mut duplicated_bytes = 0u64;
-
-    let mut module_duplicate_files: BTreeMap<&str, usize> = BTreeMap::new();
-    let mut module_wasted_files: BTreeMap<&str, usize> = BTreeMap::new();
-    let mut module_duplicated_bytes: BTreeMap<&str, u64> = BTreeMap::new();
-    let mut module_wasted_bytes: BTreeMap<&str, u64> = BTreeMap::new();
-
-    for (size, mut paths) in by_size {
-        if paths.len() < 2 || size == 0 {
+    let mut groups = Vec::new();
+    let mut limited = false;
+    for (size, paths) in by_size {
+        if paths.len() < 2 {
             continue;
         }
         // Later groups are larger. No pair can be compared once two files
-        // of this size no longer fit.
+        // of this size no longer fit. Within a size group, paths are sorted.
         if size > budget.remaining() / 2 {
             limited = true;
             break;
         }
-        if limits.max_bytes.is_some() {
-            paths.sort_unstable();
-        }
-        let mut by_hash: BTreeMap<String, Vec<String>> = BTreeMap::new();
-        for rel in paths {
+        let mut by_hash: BTreeMap<String, Vec<&str>> = BTreeMap::new();
+        for (label, rel) in paths {
             match budget.read(&root.join(rel), Some(size), hash_file_full) {
-                Ok(Some(hash)) => by_hash
-                    .entry(hash)
-                    .or_default()
-                    .push(rel.to_string_lossy().replace('\\', "/")),
+                Ok(Some(hash)) => by_hash.entry(hash).or_default().push(label),
                 Ok(None) => {
                     limited = true;
                     break;
                 }
-                Err(_) => skipped += 1,
+                Err(_) => *skipped += 1,
             }
         }
-        for (hash, mut files) in by_hash {
-            if files.len() < 2 {
-                continue;
+        for (hash, files) in by_hash {
+            if files.len() >= 2 {
+                groups.push(DuplicateGroup {
+                    hash,
+                    bytes: size,
+                    files: files.into_iter().map(str::to_owned).collect(),
+                });
             }
-            files.sort();
-            wasted_bytes += (files.len() as u64 - 1) * size;
-
-            for (idx, file) in files.iter().enumerate() {
-                let module = path_to_module.get(file).copied().unwrap_or("(unknown)");
-                *module_duplicate_files.entry(module).or_default() += 1;
-                *module_duplicated_bytes.entry(module).or_default() += size;
-                duplicate_files += 1;
-                duplicated_bytes += size;
-
-                if idx > 0 {
-                    *module_wasted_files.entry(module).or_default() += 1;
-                    *module_wasted_bytes.entry(module).or_default() += size;
-                }
-            }
-
-            groups.push(DuplicateGroup {
-                hash,
-                bytes: size,
-                files,
-            });
         }
     }
-
     if oversized > 0
-        && let Some(size) = size_limit
+        && let Some(size) = limits.max_file_bytes
     {
         warnings.push(format!(
             "exact duplicate scan skipped {oversized} file(s) larger than max_file_bytes={size}"
@@ -133,39 +154,68 @@ pub(crate) fn scan_duplicates(
     if limited && let Some(max_bytes) = limits.max_bytes {
         warnings.push(format!("exact duplicate scan bounded by max_bytes={max_bytes}. Only complete files were compared"));
     }
-    if skipped > 0 {
-        warnings.push(format!(
-            "exact duplicate scan skipped {skipped} unreadable or changed file(s)"
-        ));
-    }
     groups.sort_by(|a, b| b.bytes.cmp(&a.bytes).then_with(|| a.hash.cmp(&b.hash)));
+    groups
+}
 
-    let mut modules: BTreeSet<&str> = BTreeSet::new();
-    modules.extend(module_duplicate_files.keys().copied());
-    modules.extend(module_wasted_files.keys().copied());
+fn hash_file_full(reader: &mut dyn std::io::Read) -> std::io::Result<String> {
+    let mut hasher = blake3::Hasher::new();
+    hasher.update_reader(reader)?;
+    Ok(hasher.finalize().to_hex().to_string())
+}
 
-    let mut by_module: Vec<ModuleDuplicationDensityRow> = modules
-        .into_iter()
-        .map(|module| {
-            let duplicate_files = module_duplicate_files.get(&module).copied().unwrap_or(0);
-            let wasted_files = module_wasted_files.get(&module).copied().unwrap_or(0);
-            let duplicated_bytes = module_duplicated_bytes.get(&module).copied().unwrap_or(0);
-            let wasted_bytes = module_wasted_bytes.get(&module).copied().unwrap_or(0);
-            let module_total = module_bytes.get(module).copied().unwrap_or(0);
-            let density = if module_total == 0 {
-                0.0
-            } else {
-                round_f64(wasted_bytes as f64 / module_total as f64, 4)
-            };
-            ModuleDuplicationDensityRow {
-                module: module.to_string(),
-                duplicate_files,
-                wasted_files,
-                duplicated_bytes,
-                wasted_bytes,
-                module_bytes: module_total,
-                density,
+fn fraction(wasted: u64, total: u64) -> f64 {
+    if total == 0 {
+        0.0
+    } else {
+        round_f64(wasted as f64 / total as f64, 4)
+    }
+}
+
+fn density(
+    groups: &[DuplicateGroup],
+    index: &BTreeMap<String, Entry<'_>>,
+) -> DuplicationDensityReport {
+    let mut modules = BTreeMap::new();
+    let mut total_bytes = 0u64;
+    for entry in index.values() {
+        let row = modules
+            .entry(entry.module)
+            .or_insert_with(|| ModuleDuplicationDensityRow {
+                module: entry.module.to_owned(),
+                module_bytes: 0,
+                duplicate_files: 0,
+                duplicated_bytes: 0,
+                wasted_files: 0,
+                wasted_bytes: 0,
+                density: 0.0,
+            });
+        row.module_bytes = row.module_bytes.saturating_add(entry.bytes);
+        total_bytes = total_bytes.saturating_add(entry.bytes);
+    }
+
+    for group in groups {
+        for (i, file) in group.files.iter().enumerate() {
+            if let Some(row) = index
+                .get(file)
+                .and_then(|entry| modules.get_mut(entry.module))
+            {
+                row.duplicate_files += 1;
+                row.duplicated_bytes += group.bytes;
+                if i > 0 {
+                    row.wasted_files += 1;
+                    row.wasted_bytes += group.bytes;
+                }
             }
+        }
+    }
+
+    let mut by_module: Vec<_> = modules
+        .into_values()
+        .filter(|row| row.duplicate_files > 0)
+        .map(|mut row| {
+            row.density = fraction(row.wasted_bytes, row.module_bytes);
+            row
         })
         .collect();
     by_module.sort_by(|a, b| {
@@ -174,32 +224,13 @@ pub(crate) fn scan_duplicates(
             .then_with(|| a.module.cmp(&b.module))
     });
 
-    let total_codebase_bytes: u64 = module_bytes.values().sum();
-    let wasted_pct_of_codebase = if total_codebase_bytes == 0 {
-        0.0
-    } else {
-        round_f64(wasted_bytes as f64 / total_codebase_bytes as f64, 4)
-    };
-    let density = DuplicationDensityReport {
+    let wasted_bytes = by_module.iter().map(|row| row.wasted_bytes).sum();
+    DuplicationDensityReport {
         duplicate_groups: groups.len(),
-        duplicate_files,
-        duplicated_bytes,
+        duplicate_files: by_module.iter().map(|row| row.duplicate_files).sum(),
+        duplicated_bytes: by_module.iter().map(|row| row.duplicated_bytes).sum(),
         wasted_bytes,
-        wasted_pct_of_codebase,
+        wasted_pct_of_codebase: fraction(wasted_bytes, total_bytes),
         by_module,
-    };
-
-    Ok(DuplicateReport {
-        groups,
-        wasted_bytes,
-        strategy: "exact-blake3".to_string(),
-        density: Some(density),
-        near: None,
-    })
-}
-
-fn hash_file_full(reader: &mut dyn std::io::Read) -> std::io::Result<String> {
-    let mut hasher = blake3::Hasher::new();
-    hasher.update_reader(reader)?;
-    Ok(hasher.finalize().to_hex().to_string())
+    }
 }

@@ -106,6 +106,20 @@ fn analyze_duplicate_scans_only_compare_whole_files_within_the_budget() -> anyho
                 Some(&serde_json::json!(["a.rs", "b.rs"]))
             );
         }
+        if analyzed == 3 {
+            assert_eq!(
+                receipt
+                    .pointer("/dup/density/wasted_pct_of_codebase")
+                    .and_then(Value::as_f64),
+                Some(0.6667)
+            );
+            assert_eq!(
+                receipt
+                    .pointer("/dup/density/by_module/0/module_bytes")
+                    .and_then(Value::as_u64),
+                Some(3 * bytes)
+            );
+        }
         let near = receipt.pointer("/dup/near").context("near duplicates")?;
         assert_eq!(
             near.get("pairs").and_then(Value::as_array).map(Vec::len),
@@ -132,6 +146,67 @@ fn analyze_duplicate_scans_only_compare_whole_files_within_the_budget() -> anyho
                     .any(|s| s.contains("duplicate") && s.contains("max_bytes"))
             );
         }
+    }
+    Ok(())
+}
+
+#[test]
+fn duplicate_receipts_distinguish_empty_limits_from_non_text() -> anyhow::Result<()> {
+    let dir = tempdir()?;
+    let path = dir.path().join("sample.rs");
+    for (bytes, cap, reason) in [
+        (b"".as_slice(), "0", "max_file_bytes=0"),
+        (b"fn f() {}\0", "100", "non-text"),
+    ] {
+        std::fs::write(&path, bytes)?;
+        let result = Command::new(env!("CARGO_BIN_EXE_tokmd"))
+            .current_dir(dir.path())
+            .args([
+                "--no-progress",
+                "--config",
+                "none",
+                "analyze",
+                ".",
+                "--preset",
+                "receipt",
+                "--format",
+                "json",
+                "--no-git",
+                "--near-dup",
+                "--max-file-bytes",
+                cap,
+            ])
+            .assert()
+            .success();
+        let receipt: Value = serde_json::from_slice(&result.get_output().stdout)?;
+        assert_eq!(
+            receipt
+                .pointer("/dup/near/files_analyzed")
+                .and_then(Value::as_u64),
+            Some(0)
+        );
+        assert_eq!(
+            receipt
+                .pointer("/dup/near/files_skipped")
+                .and_then(Value::as_u64),
+            Some(1)
+        );
+        assert_eq!(
+            receipt
+                .pointer("/dup/near/stats/bytes_processed")
+                .and_then(Value::as_u64),
+            Some(bytes.len() as u64)
+        );
+        assert!(
+            receipt
+                .get("warnings")
+                .and_then(Value::as_array)
+                .into_iter()
+                .flatten()
+                .filter_map(Value::as_str)
+                .any(|message| message.contains(reason)),
+            "{receipt}"
+        );
     }
     Ok(())
 }

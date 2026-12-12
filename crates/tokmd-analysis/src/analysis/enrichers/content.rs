@@ -121,10 +121,14 @@ fn run_near_duplicate(
                             .min(report.params.max_files);
                         if report.files_analyzed < selected {
                             let count = selected - report.files_analyzed;
-                            let reason = req.limits.max_bytes.map_or_else(
-                                || "unreadable or changed".to_owned(),
-                                |cap| format!("unreadable, changed or beyond max_bytes={cap}"),
-                            );
+                            let reason = match (req.limits.max_bytes, req.limits.max_file_bytes) {
+                                (_, Some(0)) => "max_file_bytes=0 disables reads".to_owned(),
+                                (Some(0), _) => "max_bytes=0 disables reads".to_owned(),
+                                (Some(cap), _) => format!(
+                                    "unreadable, changed, non-text or beyond max_bytes={cap}"
+                                ),
+                                _ => "unreadable, changed or non-text".to_owned(),
+                            };
                             warnings.push(format!(
                                 "near-duplicate scan skipped {count} selected file(s) ({reason})"
                             ));
