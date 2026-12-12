@@ -204,9 +204,12 @@ def advance(subject, final, receipt, started):
         save(receipt)
         for alias in aliases:
             observed = read_before(alias)
+            # A delayed earlier write can become visible after the snapshot.
+            # Retry from that state so every skipped alias has a matching read.
+            require(observed == before[alias], "promotion precondition changed")
             if observed != expected:
-                require(observed == before[alias] and observe(version, config) == expected
-                        and check_release() == previous and read_before(alias) == observed,
+                require(observe(version, config) == expected and check_release() == previous
+                        and read_before(alias) == observed,
                         "promotion precondition changed")
                 receipt["attempted"].append(alias)
                 receipt.update(stage="writing", overall="partial")
