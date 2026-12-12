@@ -17,11 +17,29 @@ pub(super) fn kind(version: &str) -> Option<&'static str> {
 }
 
 #[derive(Debug, Clone, Deserialize, Serialize, PartialEq, Eq)]
+#[serde(untagged, deny_unknown_fields)]
+enum MinorTarget {
+    Digest(String),
+    Absent { confirmed_absent: String },
+}
+
+impl MinorTarget {
+    fn matches_version(&self, version: &str) -> bool {
+        match self {
+            Self::Digest(value) => digest(value),
+            Self::Absent { confirmed_absent } => semver::Version::parse(version).is_ok_and(|v| {
+                v.patch == 0 && *confirmed_absent == format!("{}.{}", v.major, v.minor)
+            }),
+        }
+    }
+}
+
+#[derive(Debug, Clone, Deserialize, Serialize, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
 struct Targets {
     action_v1: String,
     ghcr_major: String,
-    ghcr_minor: String,
+    ghcr_minor: MinorTarget,
     ghcr_latest: String,
 }
 
@@ -96,14 +114,13 @@ pub(super) fn validate(receipt: &ReleaseStatusReceipt) -> Result<()> {
     ensure!(fact.before == fact.after, "RC changed stable targets");
     validate_sha("Action v1", Some(&fact.before.action_v1))?;
     ensure!(
-        [
-            &fact.before.ghcr_major,
-            &fact.before.ghcr_minor,
-            &fact.before.ghcr_latest
-        ]
-        .into_iter()
-        .all(|value| digest(value)),
-        "invalid stable image digest"
+        digest(&fact.before.ghcr_major)
+            && digest(&fact.before.ghcr_latest)
+            && fact
+                .before
+                .ghcr_minor
+                .matches_version(&fact.workspace_version),
+        "invalid stable image digest or unconfirmed minor alias"
     );
     let evidence = format!(
         "https://github.com/EffortlessMetrics/tokmd/actions/runs/{}/attempts/{}#{}",
@@ -186,6 +203,54 @@ mod tests {
         ] {
             assert_eq!(kind(version), None);
         }
+    }
+
+    #[test]
+    fn a_new_minor_needs_two_confirmed_absences_for_its_own_alias() -> Result<()> {
+        let missing = json!({"confirmed_absent": "1.16"});
+        let mut doc: Value = serde_json::from_str(&FIXTURE.replace("1.15.1-rc.1", "1.16.0-rc.1"))?;
+        let mut old: Value = serde_json::from_str(FIXTURE)?;
+        for side in ["before", "after"] {
+            doc["rc_policy"][side]["ghcr_minor"] = missing.clone();
+            old["rc_policy"][side]["ghcr_minor"] = json!({"confirmed_absent": "1.15"});
+        }
+        let receipt = read(&doc)?;
+        ensure!(receipt.complete && !receipt.authenticated);
+        ensure!(serde_json::to_value(receipt)? == doc);
+        ensure!(read(&old).is_err(), "patch RC cannot omit the minor digest");
+
+        for side in ["before", "after"] {
+            let mut changed = doc.clone();
+            changed["rc_policy"][side]["ghcr_minor"] = json!(format!("sha256:{}", "d".repeat(64)));
+            ensure!(read(&changed).is_err());
+            let mut omitted = doc.clone();
+            omitted["rc_policy"][side]
+                .as_object_mut()
+                .context("targets")?
+                .remove("ghcr_minor");
+            ensure!(read(&omitted).is_err());
+        }
+        for bad in [
+            Value::Null,
+            json!("unavailable"),
+            json!({"confirmed_absent": "1.15"}),
+            json!({"confirmed_absent": "1.016"}),
+            json!({"confirmed_absent": "1.16", "error": true}),
+        ] {
+            let mut changed = doc.clone();
+            for side in ["before", "after"] {
+                changed["rc_policy"][side]["ghcr_minor"] = bad.clone();
+            }
+            ensure!(read(&changed).is_err(), "accepted {bad}");
+        }
+        for key in ["ghcr_major", "ghcr_latest", "action_v1"] {
+            let mut changed = doc.clone();
+            for side in ["before", "after"] {
+                changed["rc_policy"][side][key] = missing.clone();
+            }
+            ensure!(read(&changed).is_err(), "accepted absence for {key}");
+        }
+        Ok(())
     }
 
     #[test]

@@ -684,7 +684,20 @@
           "$ref": "#/definitions/digest"
         },
         "ghcr_minor": {
-          "$ref": "#/definitions/digest"
+          "oneOf": [
+            { "$ref": "#/definitions/digest" },
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["confirmed_absent"],
+              "properties": {
+                "confirmed_absent": {
+                  "type": "string",
+                  "pattern": "^(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)$"
+                }
+              }
+            }
+          ]
         },
         "ghcr_latest": {
           "$ref": "#/definitions/digest"
@@ -694,6 +707,22 @@
     "rcPolicy": {
       "type": "object",
       "additionalProperties": false,
+      "oneOf": [
+        {
+          "properties": {
+            "before": { "properties": { "ghcr_minor": { "type": "string" } } },
+            "after": { "properties": { "ghcr_minor": { "type": "string" } } }
+          }
+        },
+        {
+          "properties": {
+            "tag": { "pattern": "\\.0-rc\\." },
+            "workspace_version": { "pattern": "\\.0-rc\\." },
+            "before": { "properties": { "ghcr_minor": { "type": "object" } } },
+            "after": { "properties": { "ghcr_minor": { "type": "object" } } }
+          }
+        }
+      ],
       "required": [
         "tag",
         "source_sha",

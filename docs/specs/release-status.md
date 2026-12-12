@@ -54,6 +54,15 @@ The before and after targets must match for Action `v1` and each stable GHCR
 alias (major, major.minor and latest). For an RC the passing alias facts
 mean unchanged targets. Finalization means verified non-promotion.
 
+Until the first stable release of a new minor line, its major.minor image
+may be absent. Only a patch-zero RC can report its minor target as
+`{"confirmed_absent": "1.16"}` for `v1.16.0-rc.1`. The named alias must match
+the release line. Both observations must confirm absence and cite the same
+RC receipt. A failed lookup, missing field, null, changed digest or appearance
+of the alias during the run cannot establish non-promotion. Major and latest
+always require observed digests. An offline example cannot prove absence
+at the registry.
+
 The GitHub Release, registry, consumer, alias and finalization facts must
 reference the same publication attempt and observation receipt. The exact
 form is `https://github.com/EffortlessMetrics/tokmd/actions/runs/RUN/attempts/ATTEMPT#sha256:DIGEST`.
