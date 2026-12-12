@@ -78,8 +78,10 @@ impl Generation {
             for entry in fs::read_dir(dest)? {
                 ensure!(
                     entry?.file_name() == STAGE,
-                    "Bundle directory is not empty: {}. Use --force to overwrite.",
-                    dest.display()
+                    tokmd_scan::exclude::DestinationError(format!(
+                        "Bundle directory is not empty: {}. Use --force to overwrite.",
+                        dest.display()
+                    ))
                 );
             }
         }
