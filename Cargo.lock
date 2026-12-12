@@ -2521,6 +2521,7 @@ dependencies = [
  "dialoguer",
  "dirs",
  "globset",
+ "icu_normalizer",
  "indicatif",
  "insta",
  "jsonschema",
