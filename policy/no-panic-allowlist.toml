@@ -328630,25 +328630,6 @@ line = 304
 column = 15
 
 [[allow]]
-id = "panic-17333"
-path = "crates/tokmd-scan/tests/deep.rs"
-family = "expect"
-classification = "test_helper"
-owner = "tokmd-scan"
-explanation = "test helper; preferred fix is fallible test utilities"
-expires = "2026-12-31"
-
-[allow.selector]
-kind = "method_call"
-container = "scan_overlapping_paths_finds_files"
-callee = "expect"
-receiver_fingerprint = "langs . get (& tokei :: LanguageType :: Rust)"
-
-[allow.last_seen]
-line = 597
-column = 15
-
-[[allow]]
 id = "panic-17334"
 path = "crates/tokmd-scan/tests/deep.rs"
 family = "expect"

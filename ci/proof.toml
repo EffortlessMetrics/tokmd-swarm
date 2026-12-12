@@ -947,6 +947,8 @@ proof = [
   "cargo test -p tokmd-model normalize --verbose",
   "cargo test --locked -p tokmd-scan --lib exclude:: --verbose",
   "cargo test --locked -p tokmd-scan --test scan_contract_w64 --verbose",
+  "cargo test --locked -p tokmd-scan --lib roots:: --verbose",
+  "cargo test --locked -p tokmd-scan --test deep --test error_cases --test error_boundary --test error_edge_w73 --test error_handling --test scan_depth_w63 --verbose",
   "cargo test --locked -p tokmd-model --test module_conservation --verbose",
   "cargo test --locked -p tokmd-model --test from_rows_api_w78 --verbose",
   "cargo test -p tokmd-scan ignore --verbose",
@@ -963,13 +965,15 @@ paths = [
   "crates/tokmd-scan/src/completeness.rs",
   "crates/tokmd-scan/src/ignore_patterns.rs",
   "crates/tokmd-scan/src/lib.rs",
+  "crates/tokmd-scan/src/roots.rs",
   "crates/tokmd/tests/cli_scan_directory_errors.rs",
   "crates/tokmd/tests/cli_scan_incomplete_output.rs",
+  "crates/tokmd/tests/cli_scan_roots.rs",
 ]
 packages = ["tokmd-scan", "tokmd"]
 proof = [
   "cargo test --locked -p tokmd-scan --lib complete_scan --verbose",
-  "cargo test --locked -p tokmd --test cli_scan_directory_errors --test cli_scan_incomplete_output --verbose",
+  "cargo test --locked -p tokmd --test cli_scan_directory_errors --test cli_scan_incomplete_output --test cli_scan_roots --verbose",
 ]
 mutation = true
 coverage = true
@@ -1605,6 +1609,7 @@ coverage = false
 name = "file_policy"
 kind = "non_rust"
 paths = [
+  "xtask/src/tasks/file_policy.rs",
   "_fix_branch.ps1",
   "run_checks.ps1",
   "run_tests.bat",
@@ -1615,6 +1620,7 @@ paths = [
 ]
 proof = [
   "cargo xtask check-file-policy",
+  "cargo test -p xtask file_policy",
 ]
 reason = "Non-Rust file allowlist governance: every non-Rust file in the repo must match an explicit allow entry."
 mutation = false
