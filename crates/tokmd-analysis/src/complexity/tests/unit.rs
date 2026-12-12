@@ -783,3 +783,82 @@ fn rust_visibility_can_be_separated_by_comments() {
         ["f", "e\u{301}"],
     );
 }
+
+#[test]
+fn rust_controls_can_end_a_masked_line() {
+    for source in [
+        "fn branch() {\n    if \"abc\"\n        .is_empty() {}\n}",
+        "fn branch(flag: bool) {\n    if /* explanation */\n        flag {}\n}",
+        "fn branch(flag: bool) {\n    if\tflag {}\n}",
+        "fn branch(flag: bool) {\n    if(flag) {}\n}",
+        "fn branch() {\n    loop{break;}\n}",
+        "fn branch(flag: bool) {\n    while\n        flag { break; }\n}",
+        "fn branch() {\n    for\n        _ in 0..3 {}\n}",
+        "fn branch() {\n    for(x,y) in [(0,1)] {}\n}",
+    ] {
+        assert_single_rust_branch(source);
+    }
+}
+
+#[test]
+fn rust_try_operators_count_before_postfix_and_binary_operators() {
+    use crate::content::complexity::estimate_cyclomatic_complexity;
+    for (source, expected) in [
+        (
+            "fn f(x: Option<&str>) -> Option<usize> { Some(x?.len()) }",
+            2,
+        ),
+        ("fn f(x: Option<Option<u8>>) -> Option<u8> { Some(x??) }", 3),
+        ("fn f(x: Option<usize>) -> Option<u8> { Some([0][x?]) }", 2),
+        ("fn f(x: Option<u8>) -> Option<u8> { Some(x?+1) }", 2),
+        ("fn f(x: Option<fn()>) -> Option<()> { x?(); Some(()) }", 2),
+        ("fn f(x: Option<&[u8]>) -> Option<u8> { Some(x?[0]) }", 2),
+        ("fn f<T: ?Sized>(_: &T) { let _ = \"?.\"; /* ?? */ }", 1),
+        ("fn f<T: ? Sized>(_: &T) {}", 1),
+        ("fn f<T:\n    ? Sized>(_: &T) {}", 1),
+        ("fn f(x: Option<u8>) -> Option<u16> { Some(x?as u16) }", 2),
+        (
+            "fn f(x: Option<u8>) -> Option<u8> { Some(x?/* value */) }",
+            2,
+        ),
+    ] {
+        let details = extract_function_details("Rust", source);
+        let summary = estimate_cyclomatic_complexity(source, "rust");
+        assert_eq!(
+            details.iter().map(|f| f.cyclomatic).collect::<Vec<_>>(),
+            [expected],
+            "{source}"
+        );
+        assert_eq!(summary.total_cc, expected, "{source}");
+    }
+}
+
+#[test]
+fn rust_for_binders_are_not_loops() {
+    use crate::content::complexity::{
+        estimate_cognitive_complexity, estimate_cyclomatic_complexity,
+    };
+    for gap in ["", "\n    ", "\n    /* bound */\n    "] {
+        let text = format!("fn f(_: impl for{gap}<'a> Fn(&'a str)) {{}}");
+        assert_eq!(
+            estimate_cyclomatic_complexity(&text, "Rust").total_cc,
+            1,
+            "{text}"
+        );
+        assert_eq!(
+            estimate_cognitive_complexity(&text, "rs").total,
+            0,
+            "{text}"
+        );
+    }
+}
+
+#[test]
+fn rust_keyword_prefixes_in_names_are_not_decisions() {
+    use crate::content::complexity::{
+        estimate_cognitive_complexity, estimate_cyclomatic_complexity,
+    };
+    let code = "fn r#match() {\n    let iffy = 1;\n    let λif = 0;\n    let ifλ = 0;\n    let r#loop = iffy;\n    let r#while = λif;\n}";
+    assert_eq!(estimate_cyclomatic_complexity(code, "Rust").total_cc, 1);
+    assert_eq!(estimate_cognitive_complexity(code, "rs").total, 0);
+}

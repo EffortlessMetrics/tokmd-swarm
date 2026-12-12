@@ -44,19 +44,56 @@ pub(super) fn count_keyword(line: &str, keyword: &str) -> usize {
     count
 }
 
-/// Count each Rust control keyword once, including the if in else-if.
-/// Raw identifiers and longer names that end in a keyword are ordinary code.
-pub(crate) fn rust_control_flow(line: &str) -> usize {
-    ["if ", "match ", "for ", "while ", "loop "]
+/// Inspect the next token even if a line break or a masked comment
+/// separates it from the operator. Only a line's last token looks ahead.
+fn next_code<'a>(rest: &'a str, following: &[&'a str]) -> &'a str {
+    std::iter::once(rest)
+        .chain(following.iter().copied())
+        .map(str::trim_start)
+        .find(|s| !s.is_empty())
+        .unwrap_or_default()
+}
+
+fn starts_with_word(text: &str, word: &str) -> bool {
+    text.strip_prefix(word)
+        .is_some_and(|tail| !tail.starts_with(unicode_ident::is_xid_continue))
+}
+
+/// A masked literal or comment can leave a control keyword at the end of
+/// a line. Match token boundaries, including punctuation, on both sides.
+pub(crate) fn rust_control_flow(line: &str, following: &[&str]) -> usize {
+    ["if", "match", "for", "while", "loop"]
         .into_iter()
         .map(|keyword| {
             line.match_indices(keyword)
-                .filter(|(offset, _)| {
-                    line.get(..*offset).is_some_and(|before| {
-                        !before.ends_with("r#") && !before.ends_with(unicode_ident::is_xid_continue)
-                    })
+                .filter(|&(offset, _)| {
+                    let (before, rest) = line.split_at(offset);
+                    let (_, after) = rest.split_at(keyword.len());
+                    // A higher-ranked trait bound such as for<'a> is not a loop.
+                    let binder = keyword == "for" && next_code(after, following).starts_with('<');
+                    !binder
+                        && !before.ends_with("r#")
+                        && !before.ends_with(unicode_ident::is_xid_continue)
+                        && !after.starts_with(unicode_ident::is_xid_continue)
                 })
                 .count()
         })
         .sum()
+}
+
+/// Rust's postfix `?` can precede a method, an index, another try or an
+/// operator. Skip relaxed bounds such as `T: ?Sized` and `T: Send + ? Sized`.
+pub(crate) fn rust_try_operators(line: &str, following: &[&str]) -> usize {
+    line.match_indices('?')
+        .filter(|&(offset, _)| {
+            let (before, rest) = line.split_at(offset);
+            let (_, after) = rest.split_at(1);
+            // A cast can be adjacent to the operator, as in x?as u16.
+            !before.trim_end().ends_with([':', '#', '+'])
+                && !starts_with_word(next_code(after, following), "Sized")
+                && (!after.starts_with(unicode_ident::is_xid_continue)
+                    || starts_with_word(after, "as")
+                    || starts_with_word(after, "else"))
+        })
+        .count()
 }

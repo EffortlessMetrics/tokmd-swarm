@@ -1,6 +1,6 @@
 //! Cyclomatic decision-point scoring helpers.
 
-use super::super::shared::{count_keyword, is_comment_line, rust_control_flow};
+use super::super::shared::{count_keyword, is_comment_line, rust_control_flow, rust_try_operators};
 
 /// Calculate cyclomatic complexity for function lines.
 pub(in crate::content::complexity) fn calculate_cyclomatic_complexity(
@@ -9,29 +9,30 @@ pub(in crate::content::complexity) fn calculate_cyclomatic_complexity(
 ) -> usize {
     let mut complexity = 1; // Base complexity
 
-    for line in lines {
+    let mut lines = lines.iter();
+    while let Some(line) = lines.next() {
         let trimmed = line.trim();
 
         if is_comment_line(trimmed, lang) {
             continue;
         }
 
-        complexity += count_decision_points(trimmed, lang);
+        complexity += count_decision_points(trimmed, lang, lines.as_slice());
     }
 
     complexity
 }
 
 /// Count decision points in a line based on language.
-fn count_decision_points(line: &str, lang: &str) -> usize {
+fn count_decision_points(line: &str, lang: &str, following: &[&str]) -> usize {
     let mut count = 0;
 
     match lang {
         "rust" | "rs" => {
-            count += rust_control_flow(line);
+            count += rust_control_flow(line, following);
             count += line.matches("&&").count();
             count += line.matches("||").count();
-            count += count_rust_try_op(line);
+            count += rust_try_operators(line, following);
             count += line.matches("=>").count();
         }
         "python" | "py" => {
@@ -88,36 +89,6 @@ fn count_standalone_if(line: &str, else_if_count: usize) -> usize {
 fn count_standalone_if_js(line: &str, else_if_count: usize) -> usize {
     let total_if = count_keyword(line, "if ") + count_keyword(line, "if(");
     total_if.saturating_sub(else_if_count)
-}
-
-/// Count Rust try operator `?` at expression end.
-fn count_rust_try_op(line: &str) -> usize {
-    let mut count = 0;
-    let chars: Vec<char> = line.chars().collect();
-
-    for (i, &ch) in chars.iter().enumerate() {
-        if ch == '?' {
-            let prev = if i > 0 { chars.get(i - 1) } else { None };
-            let next = chars.get(i + 1);
-
-            if prev == Some(&':') || prev == Some(&'#') {
-                continue;
-            }
-
-            let is_try = next.is_none()
-                || matches!(
-                    next,
-                    Some(';') | Some(')') | Some('}') | Some(',') | Some(' ')
-                );
-            let is_optional_chain = next == Some(&'.');
-
-            if is_try && !is_optional_chain {
-                count += 1;
-            }
-        }
-    }
-
-    count
 }
 
 /// Count ternary operators in JS/TS.

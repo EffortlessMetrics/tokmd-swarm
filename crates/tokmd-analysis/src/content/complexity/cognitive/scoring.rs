@@ -14,7 +14,8 @@ pub(in crate::content::complexity) fn calculate_cognitive_complexity(
     let mut nesting_depth = 0usize;
     let mut in_logical_sequence = false;
 
-    for line in lines {
+    let mut lines = lines.iter();
+    while let Some(line) = lines.next() {
         let trimmed = line.trim();
 
         // Skip comments
@@ -27,7 +28,7 @@ pub(in crate::content::complexity) fn calculate_cognitive_complexity(
         let closes = count_structure_closes(trimmed, lang);
 
         // Add complexity for control structures with nesting penalty
-        let control_structures = count_control_structures(trimmed, lang);
+        let control_structures = count_control_structures(trimmed, lang, lines.as_slice());
         for _ in 0..control_structures {
             complexity += 1 + nesting_depth;
         }
@@ -52,11 +53,11 @@ pub(in crate::content::complexity) fn calculate_cognitive_complexity(
 }
 
 /// Count control structure keywords that add to cognitive complexity.
-fn count_control_structures(line: &str, lang: &str) -> usize {
+fn count_control_structures(line: &str, lang: &str, following: &[&str]) -> usize {
     let mut count = 0;
 
     match lang {
-        "rust" | "rs" => count += rust_control_flow(line),
+        "rust" | "rs" => count += rust_control_flow(line, following),
         "python" | "py" => {
             count += count_keyword(line, "if ");
             count += count_keyword(line, "elif ");

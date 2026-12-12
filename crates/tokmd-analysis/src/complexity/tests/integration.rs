@@ -611,6 +611,14 @@ fn rust_file_fallback_counts_only_visible_decisions() -> anyhow::Result<()> {
     for (source, expected) in [
         ("trait T {\n    /// if for && ?\n    fn method();\n}", 1),
         (
+            "trait T {\n    fn method(_: impl for\n        <'a> Fn(&'a str));\n}",
+            1,
+        ),
+        (
+            "fn f<T:\n    ? Sized>(_: &T) {\n    if /* condition */\n        call()?.is_ok() {",
+            3,
+        ),
+        (
             r##"fn branch(flag: bool) {
     /* while
        if && */ let r#if = r#"for ? ||"#;
