@@ -7,9 +7,9 @@ use std::{
     process::Command,
 };
 
+use super::dates;
 use anyhow::{Context, Result, bail};
 use cargo_metadata::{Metadata, MetadataCommand, PackageId};
-use chrono::NaiveDate;
 use semver::Version;
 use serde_json::Value as JsonValue;
 use toml::Value as TomlValue;
@@ -177,7 +177,7 @@ fn check_citation_metadata(workspace_root: &Path, expected: &str) -> Result<()> 
 
     let date = extract_citation_field(&content, "date-released")
         .context("CITATION.cff is missing date-released")?;
-    NaiveDate::parse_from_str(date, "%Y-%m-%d")
+    dates::parse_date(date)
         .with_context(|| format!("CITATION.cff date-released must be YYYY-MM-DD, got {date:?}"))?;
     println!(
         "  ✓ Citation metadata matches {} (released {}).",
@@ -394,20 +394,8 @@ fn check_case_insensitive_path_collisions(workspace_root: &Path) -> Result<()> {
 }
 
 fn find_workspace_root() -> Result<PathBuf> {
-    let mut dir = std::env::current_dir()?;
-    loop {
-        let cargo_toml = dir.join("Cargo.toml");
-        if cargo_toml.exists() {
-            let content = fs::read_to_string(&cargo_toml)
-                .with_context(|| format!("Failed to read {}", cargo_toml.display()))?;
-            if content.contains("[workspace]") {
-                return Ok(dir);
-            }
-        }
-        if !dir.pop() {
-            bail!("Could not find workspace root (Cargo.toml with [workspace])");
-        }
-    }
+    let start = std::env::current_dir().context("Failed to get current directory")?;
+    super::workspace::find_workspace_root(&start)
 }
 
 fn load_workspace_version(workspace_root: &Path) -> Result<String> {

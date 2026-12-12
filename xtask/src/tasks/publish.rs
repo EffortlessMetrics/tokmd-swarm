@@ -16,13 +16,14 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::thread::sleep;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
+use super::dates;
 use anyhow::{Context, Result, anyhow, bail};
 use cargo_metadata::{DependencyKind, Metadata, MetadataCommand, Package, PackageId};
-use chrono::{DateTime, FixedOffset, Utc};
 use petgraph::algo::toposort;
 use petgraph::graph::DiGraph;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
+use time::{OffsetDateTime, format_description::well_known::Rfc2822};
 
 use crate::cli::PublishArgs;
 
@@ -75,6 +76,39 @@ pub struct PublishPlan {
     pub predecessors: BTreeMap<String, BTreeSet<String>>,
 }
 
+/// The workflow records this projection before the registry step. Eligibility
+/// and dependency order always come from the same resolved Rust plan.
+#[derive(Debug, Deserialize, Serialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+struct PublishPlanSummary {
+    schema: String,
+    workspace_version: String,
+    publish_order: Vec<String>,
+}
+
+impl PublishPlan {
+    fn summary(&self) -> PublishPlanSummary {
+        PublishPlanSummary {
+            schema: "tokmd.publish_plan.v1".into(),
+            workspace_version: self.workspace_version.clone(),
+            publish_order: self.publish_order.clone(),
+        }
+    }
+
+    fn require_expected_plan(&self, path: &Path) -> Result<()> {
+        let bytes = fs::read(path)
+            .with_context(|| format!("read expected publication plan {}", path.display()))?;
+        let expected: PublishPlanSummary =
+            serde_json::from_slice(&bytes).context("invalid expected publication plan")?;
+        if self.publish_order.is_empty() || expected != self.summary() {
+            bail!(
+                "expected publication plan differs from the resolved workspace version or crate order"
+            );
+        }
+        Ok(())
+    }
+}
+
 const PUBLISH_RECEIPT_SCHEMA: &str = "tokmd.publish_receipt.v3";
 const PUBLISH_RECEIPT_VERSION: u32 = 3;
 const PUBLISH_REGISTRY_ID: &str = "crates.io:https://crates.io";
@@ -112,6 +146,10 @@ struct PublishCrateReceipt {
     name: String,
     version: String,
     state: PublishReceiptState,
+    // A failed inventory must not turn an uncertain upload into a fresh plan.
+    // Older blockers lack this evidence and therefore stay blocked on absence.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    blocked_from: Option<PublishReceiptState>,
     attempts: u32,
     registry_visible: Option<bool>,
     dependency_closure: Option<bool>,
@@ -300,12 +338,21 @@ fn path_is_within(path: &Path, parent: &Path) -> bool {
 pub fn run(args: PublishArgs) -> Result<()> {
     // Keep the historical hidden alias behavior identical to --dry-run.
     let mut args = normalize_publish_args(args);
+    if args.json && !args.plan {
+        bail!("--json requires --plan");
+    }
+    if args.expected_plan.is_some() && args.receipt.is_none() {
+        bail!("--expected-plan requires --receipt");
+    }
 
     // Load workspace metadata
     // Use no_deps() for faster metadata loading - we only need workspace members
     // and their manifest-declared dependencies, not the full resolved graph
     let metadata = MetadataCommand::new()
+        .env_remove("CARGO_REGISTRY_TOKEN")
+        .env_remove("CARGO_REGISTRIES_CRATES_IO_TOKEN")
         .no_deps()
+        .other_options(vec!["--locked".to_owned()])
         .exec()
         .context("Failed to load cargo metadata")?;
 
@@ -320,6 +367,12 @@ pub fn run(args: PublishArgs) -> Result<()> {
     }
 
     validate_publish_mode(&args)?;
+
+    // Check both fresh and resumed runs before creating a checkpoint,
+    // consulting the registry or giving Cargo an opportunity to upload.
+    if let Some(path) = args.expected_plan.as_deref() {
+        plan.require_expected_plan(path)?;
+    }
 
     if let Some(path) = args.receipt.as_deref() {
         args.receipt = Some(validated_publish_receipt_path(
@@ -353,7 +406,7 @@ pub fn run(args: PublishArgs) -> Result<()> {
             if path.exists() || has_publish_recovery_candidates(path)? {
                 bail!(
                     "publication receipt or recovery candidate exists; {}",
-                    resume_instruction(Some(path))
+                    resume_instruction(Some(path), &args)
                 );
             }
             Some(new_publish_receipt_with_identity(
@@ -361,6 +414,7 @@ pub fn run(args: PublishArgs) -> Result<()> {
                 identity
                     .as_ref()
                     .ok_or_else(|| anyhow!("receipt identity was not constructed"))?,
+                dates::timestamp()?,
             ))
         }
         None => None,
@@ -376,8 +430,20 @@ pub fn run(args: PublishArgs) -> Result<()> {
     };
     // Handle --plan mode: just print and exit
     if args.plan {
-        print_plan(&plan, &args);
+        if args.json {
+            println!("{}", serde_json::to_string(&plan.summary())?);
+        } else {
+            print_plan(&plan, &args);
+        }
         return Ok(());
+    }
+
+    // A failed package check or test must leave the authorized first run
+    // resumable without obscuring any existing recovery checkpoint.
+    if !args.resume
+        && let (Some(path), Some(receipt)) = (args.receipt.as_deref(), receipt.as_ref())
+    {
+        write_publish_receipt(path, receipt)?;
     }
 
     // Run pre-publish checks (unless skipped)
@@ -424,7 +490,7 @@ pub fn run(args: PublishArgs) -> Result<()> {
     }
 
     // Execute publishing
-    let (succeeded, failed) = execute_publish(
+    let result = execute_publish(
         &crates_to_publish,
         &args,
         &plan.workspace_version,
@@ -432,11 +498,29 @@ pub fn run(args: PublishArgs) -> Result<()> {
         &plan.predecessors,
         args.receipt.as_deref(),
         receipt.as_mut(),
-    )?;
+    );
+    let (succeeded, failed) = match result {
+        Ok(summary) => summary,
+        Err(error) => {
+            // A process interruption leaves the last in-progress checkpoint.
+            // An ordinary error must persist its incomplete outcome.
+            if let (Some(path), Some(receipt)) = (args.receipt.as_deref(), receipt.as_mut()) {
+                receipt.state = PublishRunState::Incomplete;
+                write_publish_receipt(path, receipt).with_context(|| {
+                    format!("checkpoint incomplete publication after {error:#}")
+                })?;
+            }
+            return Err(error);
+        }
+    };
 
     // Print summary
     println!("\n--- Summary ---");
-    println!("Succeeded: {}", succeeded.len());
+    if args.dry_run {
+        println!("[DRY RUN] Validated: {} (no uploads)", succeeded.len());
+    } else {
+        println!("Succeeded: {}", succeeded.len());
+    }
     if !failed.is_empty() {
         println!("Failed: {} ({:?})", failed.len(), failed);
     }
@@ -451,12 +535,18 @@ pub fn run(args: PublishArgs) -> Result<()> {
             receipt.state = PublishRunState::Incomplete;
             write_publish_receipt(path, receipt)?;
         }
+        if args.dry_run {
+            bail!("{} crate(s) failed package validation", failed.len());
+        }
         bail!("{} crate(s) failed to publish", failed.len());
     }
 
     if let (Some(path), Some(receipt)) = (args.receipt.as_deref(), receipt.as_mut()) {
-        receipt.state = PublishRunState::Complete;
+        receipt.state = completed_publish_run_state(receipt);
         write_publish_receipt(path, receipt)?;
+        if receipt.state != PublishRunState::Complete {
+            bail!("publication ended without complete registry evidence");
+        }
     }
 
     Ok(())
@@ -511,8 +601,16 @@ fn canonical_digest<T: Serialize>(value: &T) -> Result<String> {
     Ok(blake3::hash(&bytes).to_hex().to_string())
 }
 
+fn unprivileged_command(program: &str) -> Command {
+    let mut child = Command::new(program);
+    child
+        .env_remove("CARGO_REGISTRY_TOKEN")
+        .env_remove("CARGO_REGISTRIES_CRATES_IO_TOKEN");
+    child
+}
+
 fn git_identity_value(spec: &str) -> Result<String> {
-    let output = Command::new("git")
+    let output = unprivileged_command("git")
         .args(["rev-parse", "--verify", spec])
         .output()
         .with_context(|| format!("resolve git identity {spec}"))?;
@@ -533,7 +631,7 @@ fn build_publish_identity(
     _args: &PublishArgs,
     bootstrap: &BTreeSet<String>,
 ) -> Result<PublishIdentity> {
-    let status = Command::new("git")
+    let status = unprivileged_command("git")
         .args(["status", "--porcelain", "--untracked-files=normal"])
         .output()
         .context("inspect git worktree before receipt-backed publication")?;
@@ -612,8 +710,8 @@ fn validate_no_work_resume(args: &PublishArgs, receipt: Option<&PublishReceipt>)
 fn new_publish_receipt_with_identity(
     plan: &PublishPlan,
     identity: &PublishIdentity,
+    now: String,
 ) -> PublishReceipt {
-    let now = Utc::now().to_rfc3339();
     PublishReceipt {
         schema: PUBLISH_RECEIPT_SCHEMA.to_string(),
         schema_version: PUBLISH_RECEIPT_VERSION,
@@ -629,6 +727,7 @@ fn new_publish_receipt_with_identity(
                 name: name.clone(),
                 version: plan.workspace_version.clone(),
                 state: PublishReceiptState::Planned,
+                blocked_from: None,
                 attempts: 0,
                 registry_visible: None,
                 dependency_closure: None,
@@ -710,7 +809,11 @@ fn fixture_publish_identity(plan: &PublishPlan) -> PublishIdentity {
 
 #[cfg(test)]
 fn new_publish_receipt(plan: &PublishPlan) -> PublishReceipt {
-    new_publish_receipt_with_identity(plan, &fixture_publish_identity(plan))
+    new_publish_receipt_with_identity(
+        plan,
+        &fixture_publish_identity(plan),
+        "2026-01-01T00:00:00Z".into(),
+    )
 }
 
 #[cfg(test)]
@@ -1005,6 +1108,25 @@ fn validate_publish_receipt_entry(entry: &PublishCrateReceipt) -> Result<()> {
             entry.name
         );
     }
+    if let Some(from) = entry.blocked_from.as_ref()
+        && (entry.state != PublishReceiptState::Blocked
+            || !matches!(
+                (from, entry.attempts),
+                (PublishReceiptState::Planned, 0)
+                    | (PublishReceiptState::AlreadyPresent, _)
+                    | (
+                        PublishReceiptState::InProgress
+                            | PublishReceiptState::Published
+                            | PublishReceiptState::Failed,
+                        1..
+                    )
+            ))
+    {
+        bail!(
+            "publication receipt entry `{}` has inconsistent blocker history",
+            entry.name
+        );
+    }
     if entry.dependency_closure == Some(false) {
         bail!(
             "publication receipt entry `{}` records a failed dependency-closure proof",
@@ -1021,6 +1143,13 @@ fn validate_publish_receipt_entry(entry: &PublishCrateReceipt) -> Result<()> {
             _,
             Some(false),
         ) => true,
+        // Cargo can acknowledge a version before the registry API sees it.
+        // Require the attempted upload and the recorded visibility failure.
+        (
+            PublishReceiptState::Published | PublishReceiptState::AlreadyPresent,
+            1..,
+            Some(false),
+        ) if entry.reason.is_some() => true,
         (PublishReceiptState::Published, attempts, Some(true)) if attempts > 0 => true,
         (PublishReceiptState::AlreadyPresent, attempts, Some(true)) if attempts > 0 => true,
         (PublishReceiptState::AlreadyPresent, 0, Some(true)) => true,
@@ -1056,7 +1185,7 @@ fn reconcile_inventory(
     receipt: &mut PublishReceipt,
     inventory: &BTreeMap<String, RegistryVersionLookup>,
 ) -> Result<()> {
-    let now = Utc::now().to_rfc3339();
+    let now = dates::timestamp()?;
     let mut blockers = Vec::new();
     let was_complete = receipt.state == PublishRunState::Complete;
     for entry in &mut receipt.crates {
@@ -1074,9 +1203,24 @@ fn reconcile_inventory(
             }
             "missing" => {
                 entry.registry_visible = Some(false);
+                // Only a known pre-upload or failed attempt can be retried
+                // after the live inventory becomes available again.
+                if entry.state == PublishReceiptState::Blocked {
+                    match entry.blocked_from {
+                        Some(PublishReceiptState::Planned) => {
+                            transition_publish_receipt_entry(entry, PublishReceiptState::Planned)?;
+                            entry.reason = None;
+                        }
+                        Some(PublishReceiptState::Failed) => {
+                            transition_publish_receipt_entry(entry, PublishReceiptState::Failed)?;
+                        }
+                        _ => {}
+                    }
+                }
                 if matches!(
                     entry.state,
-                    PublishReceiptState::Published
+                    PublishReceiptState::Blocked
+                        | PublishReceiptState::Published
                         | PublishReceiptState::AlreadyPresent
                         | PublishReceiptState::InProgress
                         | PublishReceiptState::Yanked
@@ -1233,7 +1377,7 @@ fn update_publish_receipt_entry(
         entry.attempts = entry.attempts.saturating_add(1);
     }
     entry.reason = reason;
-    entry.updated_at = Utc::now().to_rfc3339();
+    entry.updated_at = dates::timestamp()?;
     receipt.state = PublishRunState::InProgress;
     Ok(())
 }
@@ -1249,6 +1393,25 @@ fn transition_publish_receipt_entry(
             entry.state,
             state
         );
+    }
+    if state == PublishReceiptState::Blocked {
+        if entry.state != state {
+            entry.blocked_from = Some(entry.state.clone());
+        }
+    } else {
+        if entry.state == PublishReceiptState::Blocked
+            && matches!(
+                state,
+                PublishReceiptState::Planned | PublishReceiptState::Failed
+            )
+            && entry.blocked_from.as_ref() != Some(&state)
+        {
+            bail!(
+                "cannot retry `{}` without a known retryable blocker",
+                entry.name
+            );
+        }
+        entry.blocked_from = None;
     }
     entry.state = state;
     Ok(())
@@ -1281,9 +1444,16 @@ fn valid_publish_receipt_transition(
                 PublishReceiptState::AlreadyPresent,
                 PublishReceiptState::Yanked | PublishReceiptState::Blocked
             ) | (
-                PublishReceiptState::Failed | PublishReceiptState::Blocked,
+                PublishReceiptState::Failed,
                 PublishReceiptState::Planned
+                    | PublishReceiptState::Blocked
                     | PublishReceiptState::InProgress
+                    | PublishReceiptState::AlreadyPresent
+                    | PublishReceiptState::Yanked
+            ) | (
+                PublishReceiptState::Blocked,
+                PublishReceiptState::Planned
+                    | PublishReceiptState::Failed
                     | PublishReceiptState::AlreadyPresent
                     | PublishReceiptState::Yanked
             ) | (
@@ -1308,7 +1478,7 @@ fn update_publish_receipt_visibility_entry(
         "missing" | "yanked" => Some(false),
         _ => None,
     };
-    entry.updated_at = Utc::now().to_rfc3339();
+    entry.updated_at = dates::timestamp()?;
     Ok(())
 }
 
@@ -1457,7 +1627,7 @@ fn run_registry_inventory(
     let complete = registry_inventory_is_complete(&receipts);
     let receipt = RegistryInventoryReceipt {
         schema_version: PUBLISH_REGISTRY_SCHEMA_VERSION,
-        generated_at: Utc::now().to_rfc3339(),
+        generated_at: dates::timestamp()?,
         workspace_version: plan.workspace_version.clone(),
         dependency_check_scope: "workspace_internal_publish_edges",
         status: if complete { "passed" } else { "failed" },
@@ -1599,7 +1769,7 @@ fn parse_retry_after(value: &str) -> Option<Duration> {
 fn fetch_registry_crate(crate_name: &str) -> Result<RegistryFetch, String> {
     let curl = if cfg!(windows) { "curl.exe" } else { "curl" };
     let url = format!("https://crates.io/api/v1/crates/{crate_name}");
-    let output = Command::new(curl)
+    let output = unprivileged_command(curl)
         .args([
             "--silent",
             "--show-error",
@@ -1978,22 +2148,46 @@ fn print_plan(plan: &PublishPlan, args: &PublishArgs) {
     println!("  {}", exec_cmd);
 }
 
-/// Reconstruct the publish command from args, removing --plan and ensuring --yes is present.
+/// Quote a single argument in the shell examples shown to operators.
+fn shell_argument(value: &str) -> String {
+    if !value.is_empty()
+        && value
+            .bytes()
+            .all(|byte| byte.is_ascii_alphanumeric() || b"_-.,/".contains(&byte))
+    {
+        return value.to_owned();
+    }
+    format!("'{}'", value.replace('\'', "'\\''"))
+}
+
+/// Reconstruct the publish command without --plan, preserving the receipt.
 fn reconstruct_publish_command(args: &PublishArgs) -> String {
-    let mut parts = vec!["cargo xtask publish".to_string()];
+    let mut parts = vec!["cargo --locked xtask publish".to_string()];
+    if let Some(path) = &args.receipt {
+        parts.push(format!(
+            "--receipt {}",
+            shell_argument(&path.to_string_lossy())
+        ));
+    }
+    if args.resume {
+        parts.push("--resume".to_string());
+    }
 
     // Scope filters (critical for matching the plan)
     if let Some(ref crates) = args.crates {
-        parts.push(format!("--crates {}", crates.join(",")));
+        parts.push(format!("--crates {}", shell_argument(&crates.join(","))));
     }
     if let Some(ref exclude) = args.exclude {
-        parts.push(format!("--exclude {}", exclude.join(",")));
+        parts.push(format!("--exclude {}", shell_argument(&exclude.join(","))));
     }
     if let Some(ref bootstrap) = args.bootstrap {
-        parts.push(format!("--bootstrap {}", bootstrap.join(",")));
+        parts.push(format!(
+            "--bootstrap {}",
+            shell_argument(&bootstrap.join(","))
+        ));
     }
     if let Some(ref from) = args.from {
-        parts.push(format!("--from {}", from));
+        parts.push(format!("--from {}", shell_argument(from)));
     }
 
     // Mode flags
@@ -2003,7 +2197,7 @@ fn reconstruct_publish_command(args: &PublishArgs) -> String {
     if args.tag {
         parts.push("--tag".to_string());
         if args.tag_format != "v{version}" {
-            parts.push(format!("--tag-format \"{}\"", args.tag_format));
+            parts.push(format!("--tag-format {}", shell_argument(&args.tag_format)));
         }
     }
 
@@ -2050,9 +2244,13 @@ fn reconstruct_publish_command(args: &PublishArgs) -> String {
 /// Print pre-publish summary before execution.
 fn print_pre_publish_summary(plan: &PublishPlan, args: &PublishArgs, start_idx: usize) {
     let crates_to_publish = plan.publish_order.get(start_idx..).unwrap_or_default();
-    let mode = if args.dry_run { "[DRY RUN] " } else { "" };
+    let action = if args.dry_run {
+        "[DRY RUN] Validating"
+    } else {
+        "Publishing"
+    };
 
-    println!("\n{}Publishing {} crate(s):", mode, crates_to_publish.len());
+    println!("\n{action} {} crate(s):", crates_to_publish.len());
     for name in crates_to_publish {
         println!("  - {}", name);
     }
@@ -2118,16 +2316,25 @@ impl PublishBackend for LivePublishBackend {
 }
 
 /// Execute the publish for a list of crates using the live Cargo/registry path.
-fn resume_instruction(receipt_path: Option<&Path>) -> String {
-    receipt_path.map_or_else(
-        || "rerun after inspecting the failure".to_string(),
-        |path| {
-            format!(
-                "resume with: cargo xtask publish --resume --receipt \"{}\" --yes",
-                path.display()
-            )
-        },
-    )
+fn resume_instruction(receipt_path: Option<&Path>, args: &PublishArgs) -> String {
+    let Some(path) = receipt_path else {
+        return "rerun after inspecting the failure".to_string();
+    };
+    let mut command = format!(
+        "resume with: cargo --locked xtask publish --resume --receipt {}",
+        shell_argument(&path.to_string_lossy())
+    );
+    for (flag, names) in [
+        ("--crates", &args.crates),
+        ("--exclude", &args.exclude),
+        ("--bootstrap", &args.bootstrap),
+    ] {
+        if let Some(names) = names {
+            command.push_str(&format!(" {flag} {}", shell_argument(&names.join(","))));
+        }
+    }
+    command.push_str(" --yes");
+    command
 }
 
 fn execute_publish(
@@ -2169,7 +2376,11 @@ fn execute_publish_with_backend<B: PublishBackend>(
 
     for (idx, crate_name) in crates.iter().enumerate() {
         let position = format!("[{}/{}]", idx + 1, crates.len());
-        println!("{} Publishing {}...", position, crate_name);
+        if args.dry_run {
+            println!("{position} [DRY RUN] Validating {crate_name}...");
+        } else {
+            println!("{position} Publishing {crate_name}...");
+        }
 
         let blocked_by: Vec<_> = predecessors
             .get(crate_name)
@@ -2198,7 +2409,7 @@ fn execute_publish_with_backend<B: PublishBackend>(
             if !args.continue_on_error {
                 bail!(
                     "{crate_name} {reason}. {}",
-                    resume_instruction(receipt_path)
+                    resume_instruction(receipt_path, args)
                 );
             }
             continue;
@@ -2237,7 +2448,7 @@ fn execute_publish_with_backend<B: PublishBackend>(
             if !visible && !args.continue_on_error {
                 bail!(
                     "Registry visibility for {crate_name} remains unproven. {}",
-                    resume_instruction(receipt_path)
+                    resume_instruction(receipt_path, args)
                 );
             }
             continue;
@@ -2299,12 +2510,16 @@ fn execute_publish_with_backend<B: PublishBackend>(
                     if !args.continue_on_error {
                         bail!(
                             "Published {crate_name} but registry visibility was not proven. {}",
-                            resume_instruction(receipt_path)
+                            resume_instruction(receipt_path, args)
                         );
                     }
                     continue;
                 }
-                println!("  ✓ Published {}", crate_name);
+                if args.dry_run {
+                    println!("  ✓ [DRY RUN] Validated {crate_name}");
+                } else {
+                    println!("  ✓ Published {crate_name}");
+                }
                 succeeded.push(crate_name.clone());
                 if let (Some(path), Some(receipt)) = (receipt_path, receipt.as_deref_mut()) {
                     if let Some(lookup) = visibility.as_ref() {
@@ -2364,7 +2579,7 @@ fn execute_publish_with_backend<B: PublishBackend>(
                     if !args.continue_on_error {
                         bail!(
                             "{crate_name} was reported already published but registry visibility was not proven. {}",
-                            resume_instruction(receipt_path)
+                            resume_instruction(receipt_path, args)
                         );
                     }
                     continue;
@@ -2395,7 +2610,11 @@ fn execute_publish_with_backend<B: PublishBackend>(
                 }
             }
             PublishResult::Failed(e) => {
-                println!("  ✗ Failed to publish {}: {}", crate_name, e);
+                if args.dry_run {
+                    println!("  ✗ [DRY RUN] Failed to validate {crate_name}: {e}");
+                } else {
+                    println!("  ✗ Failed to publish {crate_name}: {e}");
+                }
                 failed.push(crate_name.clone());
                 unavailable.insert(crate_name.clone());
                 if let (Some(path), Some(receipt)) = (receipt_path, receipt.as_deref_mut()) {
@@ -2410,9 +2629,12 @@ fn execute_publish_with_backend<B: PublishBackend>(
                 }
 
                 if !args.continue_on_error {
+                    if args.dry_run {
+                        bail!("Dry-run validation of {crate_name} failed");
+                    }
                     bail!(
                         "Publishing {crate_name} failed. {}",
-                        resume_instruction(receipt_path)
+                        resume_instruction(receipt_path, args)
                     );
                 }
             }
@@ -2436,6 +2658,12 @@ fn validate_bootstrap_crates(
     bootstrap: Option<&[String]>,
 ) -> Result<BTreeSet<String>> {
     let selected: BTreeSet<String> = bootstrap.unwrap_or_default().iter().cloned().collect();
+    if selected
+        .iter()
+        .any(|name| !matches!(name.as_str(), "tokmd-types" | "tokmd-envelope"))
+    {
+        bail!("only tokmd-types and tokmd-envelope may use --bootstrap");
+    }
     let executable: BTreeSet<&str> = crates_to_publish.iter().map(String::as_str).collect();
     let unknown: Vec<_> = selected
         .iter()
@@ -2519,7 +2747,7 @@ fn validate_publish_dependency_closure(metadata: &Metadata, plan: &PublishPlan) 
 fn validate_publish_packages(plan: &PublishPlan) -> Result<()> {
     let mut failures = Vec::new();
     for crate_name in &plan.publish_order {
-        let output = Command::new("cargo")
+        let output = unprivileged_command("cargo")
             .args(["package", "-p", crate_name, "--list", "--locked"])
             .output()
             .with_context(|| format!("spawn cargo package for {crate_name}"))?;
@@ -2696,7 +2924,22 @@ enum PublishErrorKind {
 
 /// Classify the stderr output from cargo publish.
 fn classify_publish_error(stderr: &str) -> PublishErrorKind {
-    let lower = stderr.to_lowercase();
+    // Cargo prints warnings and progress (including sizes) before the
+    // diagnostic. Those lines cannot establish whether an upload failed.
+    let diagnostic = stderr
+        .rsplit_once("\nerror:")
+        .map_or(stderr, |(_, last)| last);
+    let lower = diagnostic.to_lowercase();
+
+    // Give the uncertain outcome precedence even when a nested cause
+    // mentions a dependency, a manifest field or an HTTP status.
+    if lower.contains("network")
+        || lower.contains("connection")
+        || lower.contains("timeout")
+        || lower.contains("timed out")
+    {
+        return PublishErrorKind::NetworkError;
+    }
 
     // Already published - not an error
     if lower.contains("is already uploaded")
@@ -2733,7 +2976,9 @@ fn classify_publish_error(stderr: &str) -> PublishErrorKind {
         || lower.contains("not logged in")
         || lower.contains("authentication")
         || lower.contains("unauthorized")
-        || lower.contains("403")
+        || lower.contains("status 403")
+        || lower.contains("got 403")
+        || lower.contains("403 forbidden")
     {
         return PublishErrorKind::AuthError;
     }
@@ -2743,39 +2988,51 @@ fn classify_publish_error(stderr: &str) -> PublishErrorKind {
         || lower.contains("missing") && lower.contains("field")
         || lower.contains("could not find")
         || lower.contains("failed to package")
-        || lower.contains("license")
-        || lower.contains("readme")
+        || lower.contains("invalid license")
+        || lower.contains("missing readme")
     {
         return PublishErrorKind::ManifestError;
     }
 
-    // Propagation errors - retryable
+    // Only a known dependency resolution failure is safe to retry.
     if lower.contains("failed to select a version for the requirement")
         || lower.contains("no matching package named")
-        || lower.contains("failed to get")
         || lower.contains("no matching version")
         || (lower.contains("dependency") && lower.contains("not found"))
     {
         return PublishErrorKind::PropagationDelay;
     }
 
-    // Network errors - potentially retryable
-    if lower.contains("network")
-        || lower.contains("connection")
-        || lower.contains("timeout")
-        || lower.contains("timed out")
-    {
-        return PublishErrorKind::NetworkError;
-    }
-
     PublishErrorKind::Unknown
+}
+
+fn publish_failure_kind(
+    crate_name: &str,
+    args: &PublishArgs,
+    stderr: &str,
+) -> Result<PublishErrorKind> {
+    let kind = classify_publish_error(stderr);
+    if args.receipt.is_some()
+        && matches!(
+            kind,
+            PublishErrorKind::NetworkError | PublishErrorKind::Unknown
+        )
+    {
+        // Return an execution error, not a confirmed rejection. Preserve the
+        // InProgress checkpoint so only fresh inventory can reconcile it.
+        bail!(
+            "Uncertain upload outcome for {crate_name}. {}\n{stderr}",
+            resume_instruction(args.receipt.as_deref(), args)
+        );
+    }
+    Ok(kind)
 }
 
 /// Parse the rate limit retry-after timestamp from crates.io error output.
 ///
 /// Looks for "try again after <RFC2822 timestamp>" in the stderr text.
 /// Returns the parsed timestamp, or `None` if not found/parseable.
-fn parse_rate_limit_timestamp(stderr: &str) -> Option<DateTime<FixedOffset>> {
+fn parse_rate_limit_timestamp(stderr: &str) -> Option<OffsetDateTime> {
     // Look for "try again after " (case-insensitive) followed by an RFC2822 timestamp.
     // Example: "Please try again after Tue, 24 Feb 2026 16:57:08 GMT"
     let lower = stderr.to_lowercase();
@@ -2790,7 +3047,7 @@ fn parse_rate_limit_timestamp(stderr: &str) -> Option<DateTime<FixedOffset>> {
         .unwrap_or(after.len());
     let timestamp_str = after[..end].trim();
 
-    DateTime::parse_from_rfc2822(timestamp_str).ok()
+    OffsetDateTime::parse(timestamp_str, &Rfc2822).ok()
 }
 
 /// Publish a single crate with retry logic for propagation delays.
@@ -2812,8 +3069,7 @@ fn publish_crate_with_retry(
     // because lockstep workspace releases reference versions that may not yet
     // exist on crates.io during preparation.
     if args.dry_run {
-        println!("  [DRY RUN] Validating {}...", crate_name);
-        let output = Command::new("cargo")
+        let output = unprivileged_command("cargo")
             .args(["package", "-p", crate_name, "--list", "--locked"])
             .output()
             .context("Failed to spawn cargo package")?;
@@ -2856,7 +3112,7 @@ fn publish_crate_with_retry(
         }
 
         let stderr = String::from_utf8_lossy(&output.stderr);
-        let error_kind = classify_publish_error(&stderr);
+        let error_kind = publish_failure_kind(crate_name, args, &stderr)?;
 
         match error_kind {
             PublishErrorKind::AlreadyPublished => {
@@ -2887,16 +3143,13 @@ fn publish_crate_with_retry(
 
                 // Parse the retry-after timestamp, fall back to default
                 let wait_secs = if let Some(retry_after) = parse_rate_limit_timestamp(&stderr) {
-                    let now = Utc::now();
-                    let until = retry_after.with_timezone(&Utc);
-                    let delta = until.signed_duration_since(now);
-                    if delta.num_seconds() > 0 {
+                    let seconds = (retry_after - OffsetDateTime::now_utc()).whole_seconds();
+                    if seconds > 0 {
                         println!(
                             "  Rate limited by crates.io. Waiting until {} ({}s)...",
-                            retry_after,
-                            delta.num_seconds()
+                            retry_after, seconds
                         );
-                        delta.num_seconds() as u64
+                        seconds as u64
                     } else {
                         // Timestamp is in the past, wait a small amount
                         println!(
@@ -2993,11 +3246,18 @@ fn run_pre_publish_checks(
         print!("  Checking git status... ");
         io::stdout().flush()?;
 
-        let status = Command::new("git")
+        let status = unprivileged_command("git")
             .args(["status", "--porcelain"])
             .output()
             .context("Failed to run git status")?;
 
+        if !status.status.success() {
+            println!("✗");
+            bail!(
+                "git status failed ({}). Cannot verify the working directory.",
+                status.status
+            );
+        }
         if !status.stdout.is_empty() {
             println!("✗");
             bail!("Working directory is not clean. Commit or stash changes first.");
@@ -3092,7 +3352,7 @@ fn run_pre_publish_checks(
     // Tests
     if !args.skip_tests {
         println!("  Running tests...");
-        let mut test_command = Command::new("cargo");
+        let mut test_command = unprivileged_command("cargo");
         test_command.args([
             "test",
             "--workspace",
@@ -3125,7 +3385,7 @@ fn create_git_tag(args: &PublishArgs, version: &str) -> Result<()> {
     let tag = args.tag_format.replace("{version}", version);
 
     // Check if tag already exists
-    let tag_check = Command::new("git")
+    let tag_check = unprivileged_command("git")
         .args(["tag", "-l", &tag])
         .output()
         .context("Failed to check existing tags")?;
@@ -3137,7 +3397,7 @@ fn create_git_tag(args: &PublishArgs, version: &str) -> Result<()> {
 
     println!("Creating git tag: {}", tag);
 
-    let status = Command::new("git")
+    let status = unprivileged_command("git")
         .args(["tag", "-a", &tag, "-m", &format!("Release {}", tag)])
         .status()
         .context("Failed to create git tag")?;
@@ -3147,7 +3407,7 @@ fn create_git_tag(args: &PublishArgs, version: &str) -> Result<()> {
     }
 
     println!("Pushing tag to origin...");
-    let push_status = Command::new("git")
+    let push_status = unprivileged_command("git")
         .args(["push", "origin", &tag])
         .status()
         .context("Failed to push git tag")?;
@@ -3164,7 +3424,6 @@ fn create_git_tag(args: &PublishArgs, version: &str) -> Result<()> {
 mod tests {
     use super::*;
     use crate::cli::{Commands, XtaskCli};
-    use chrono::Datelike;
     use clap::Parser;
     use std::collections::VecDeque;
     use tempfile::tempdir;
@@ -3277,6 +3536,49 @@ mod tests {
     }
 
     #[test]
+    fn receipt_uploads_require_inventory_after_uncertain_cargo_outcomes() -> Result<()> {
+        let args = PublishArgs {
+            receipt: Some(PathBuf::from("target/publish.json")),
+            ..Default::default()
+        };
+        for message in [
+            "failed to get a response from crates.io: connection timed out",
+            "network failure after sending request",
+            "server returned 503",
+            "failed to get a response",
+            "Packaged 26 files, 403.2KiB\nerror: connection timed out after upload",
+            "Packaged 26 files, 403.2KiB\nerror: unknown response",
+            "warning: no readme found\nerror: connection timed out after upload",
+            "warning: missing field\nerror: unknown response",
+            "error: failed to get metadata\nCaused by: network timeout",
+            "error: missing field after timeout",
+            "error: returned 403.2 KiB of data",
+            "",
+        ] {
+            let error = publish_failure_kind("tokmd", &args, message)
+                .err()
+                .context("ambiguous result must stop the retry loop")?;
+            assert!(
+                error
+                    .to_string()
+                    .contains("--resume --receipt target/publish.json")
+            );
+        }
+        for message in [
+            "no matching package named foo",
+            "429 Too Many Requests",
+            "token is invalid",
+        ] {
+            publish_failure_kind("tokmd", &args, message)?;
+        }
+        assert!(matches!(
+            publish_failure_kind("tokmd", &PublishArgs::default(), "network error")?,
+            PublishErrorKind::NetworkError
+        ));
+        Ok(())
+    }
+
+    #[test]
     fn test_classify_already_published() {
         assert!(matches!(
             classify_publish_error("crate version `1.0.0` is already uploaded"),
@@ -3290,6 +3592,10 @@ mod tests {
 
     #[test]
     fn test_classify_auth_error() {
+        assert!(matches!(
+            classify_publish_error("warning: network retry\nerror: got 403 Forbidden"),
+            PublishErrorKind::AuthError
+        ));
         assert!(matches!(
             classify_publish_error("token is invalid"),
             PublishErrorKind::AuthError
@@ -3375,7 +3681,7 @@ mod tests {
         assert!(ts.is_some(), "should parse RFC2822 timestamp");
         let ts = ts.expect("ts should be Some as checked by assert");
         assert_eq!(ts.year(), 2026);
-        assert_eq!(ts.month(), 2);
+        assert_eq!(ts.month(), time::Month::February);
         assert_eq!(ts.day(), 24);
 
         // No timestamp present
@@ -3768,6 +4074,189 @@ mod tests {
         Ok(())
     }
 
+    fn uniform_inventory(
+        plan: &PublishPlan,
+        state: &'static str,
+    ) -> BTreeMap<String, RegistryVersionLookup> {
+        plan.publish_order
+            .iter()
+            .map(|name| (name.clone(), fixture_lookup(state)))
+            .collect()
+    }
+
+    #[test]
+    fn delayed_visibility_remains_reloadable_and_never_reoffers_upload() -> Result<()> {
+        for outcome in [FixturePublish::Success, FixturePublish::AlreadyPublished] {
+            let plan = fixture_plan();
+            let directory = tempdir()?;
+            let path = directory.path().join("publish.json");
+            let mut receipt = new_publish_receipt(&plan);
+            let mut backend = FixtureBackend::new([fixture_attempt(outcome, ["missing"; 3])]);
+            let result = execute_publish_with_backend(
+                &plan.publish_order,
+                &PublishArgs::default(),
+                &plan.workspace_version,
+                &BTreeSet::new(),
+                &plan.predecessors,
+                Some(&path),
+                Some(&mut receipt),
+                &mut backend,
+            );
+            assert!(result.is_err());
+            assert_eq!(backend.publish_calls.len(), 1);
+            let mut loaded = load_publish_receipt(&path, &plan)?;
+            assert_eq!(
+                loaded.crates.first().and_then(|c| c.registry_visible),
+                Some(false)
+            );
+            for state in ["missing", "missing", "unavailable", "missing"] {
+                let inventory = uniform_inventory(&plan, state);
+                assert!(reconcile_inventory(&path, &mut loaded, &inventory).is_err());
+                loaded = load_publish_receipt(&path, &plan)?;
+                assert_eq!(loaded.state, PublishRunState::Incomplete);
+                let first = loaded
+                    .crates
+                    .first()
+                    .context("expected an uploaded crate")?;
+                assert_eq!(first.attempts, 1);
+                assert!(matches!(
+                    first.blocked_from,
+                    Some(PublishReceiptState::Published | PublishReceiptState::AlreadyPresent)
+                ));
+            }
+            reconcile_inventory(&path, &mut loaded, &uniform_inventory(&plan, "present"))?;
+            assert_eq!(
+                load_publish_receipt(&path, &plan)?.state,
+                PublishRunState::Complete
+            );
+            assert!(crates_to_publish(&plan, 0, Some(&loaded)).is_empty());
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn missing_never_retries_previous_presence_or_an_ambiguous_attempt() -> Result<()> {
+        for state in [
+            PublishReceiptState::InProgress,
+            PublishReceiptState::AlreadyPresent,
+            PublishReceiptState::Blocked,
+        ] {
+            let plan = fixture_plan();
+            let directory = tempdir()?;
+            let path = directory.path().join("receipt.json");
+            let mut receipt = new_publish_receipt(&plan);
+            let entry = receipt.crates.first_mut().context("planned first crate")?;
+            entry.attempts = u32::from(state == PublishReceiptState::InProgress);
+            if state == PublishReceiptState::Blocked {
+                entry.reason = Some("legacy receipt without blocker provenance".to_string());
+            }
+            entry.state = state;
+            for observed in [
+                "unavailable",
+                "missing",
+                "unavailable",
+                "missing",
+                "missing",
+            ] {
+                assert!(
+                    reconcile_inventory(&path, &mut receipt, &uniform_inventory(&plan, observed))
+                        .is_err()
+                );
+                receipt = load_publish_receipt(&path, &plan)?;
+                assert_eq!(receipt.state, PublishRunState::Incomplete);
+            }
+            reconcile_inventory(&path, &mut receipt, &uniform_inventory(&plan, "present"))?;
+            assert!(receipt.crates.iter().all(|c| c.blocked_from.is_none()));
+            assert_eq!(receipt.state, PublishRunState::Complete);
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn recovery_from_inventory_outage_preserves_first_bootstrap_choice() -> Result<()> {
+        let plan = fixture_plan();
+        let directory = tempdir()?;
+        let path = directory.path().join("receipt.json");
+        let mut receipt = new_publish_receipt(&plan);
+        assert!(
+            reconcile_inventory(
+                &path,
+                &mut receipt,
+                &uniform_inventory(&plan, "unavailable")
+            )
+            .is_err()
+        );
+        receipt = load_publish_receipt(&path, &plan)?;
+        reconcile_inventory(&path, &mut receipt, &uniform_inventory(&plan, "missing"))?;
+        assert!(
+            receipt
+                .crates
+                .iter()
+                .all(|c| c.state == PublishReceiptState::Planned && c.attempts == 0)
+        );
+        assert!(publish_bootstrap_decision(
+            Some(&mut receipt),
+            "tokmd-types",
+            true,
+            false
+        )?);
+        Ok(())
+    }
+
+    #[test]
+    fn inconsistent_blocker_history_never_authorizes_retry() -> Result<()> {
+        let mut receipt = new_publish_receipt(&fixture_plan());
+        let entry = receipt.crates.first_mut().context("planned crate")?;
+        entry.blocked_from = Some(PublishReceiptState::Planned);
+        assert!(validate_publish_receipt_entry(entry).is_err());
+        entry.state = PublishReceiptState::Blocked;
+        entry.attempts = 1;
+        entry.reason = Some("blocked".to_owned());
+        assert!(validate_publish_receipt_entry(entry).is_err());
+        entry.blocked_from = Some(PublishReceiptState::Published);
+        assert!(transition_publish_receipt_entry(entry, PublishReceiptState::InProgress).is_err());
+        assert!(transition_publish_receipt_entry(entry, PublishReceiptState::Planned).is_err());
+        Ok(())
+    }
+
+    #[test]
+    fn recovery_hint_preserves_publication_identity_and_quotes_paths() {
+        let args = PublishArgs {
+            receipt: Some(PathBuf::from("target/operator's run.json")),
+            resume: true,
+            exclude: Some(vec!["operator's choice".to_string()]),
+            bootstrap: Some(vec![
+                "tokmd-types".to_string(),
+                "tokmd-envelope".to_string(),
+            ]),
+            crates: Some(vec!["tokmd".to_string()]),
+            ..Default::default()
+        };
+        let message = resume_instruction(Some(Path::new("target/operator's run.json")), &args);
+        assert!(message.contains("--bootstrap tokmd-types,tokmd-envelope"));
+        assert!(message.contains("--crates tokmd"));
+        assert!(message.contains(r"--exclude 'operator'\''s choice'"));
+        assert!(message.contains(r"--receipt 'target/operator'\''s run.json'"));
+        assert!(message.contains("--resume"));
+        let plan = reconstruct_publish_command(&args);
+        assert!(plan.contains(r"--receipt 'target/operator'\''s run.json' --resume"));
+        assert!(plan.contains(r"--exclude 'operator'\''s choice'"));
+    }
+
+    #[test]
+    fn registry_credentials_are_removed_from_non_publishing_children() {
+        for tool in ["cargo", "git", "curl"] {
+            let command = unprivileged_command(tool);
+            for name in ["CARGO_REGISTRY_TOKEN", "CARGO_REGISTRIES_CRATES_IO_TOKEN"] {
+                assert!(
+                    command
+                        .get_envs()
+                        .any(|(key, value)| key == name && value.is_none())
+                );
+            }
+        }
+    }
+
     #[test]
     fn missing_inventory_blocks_zero_attempt_already_present_receipt() -> Result<()> {
         let plan = receipt_test_plan();
@@ -3806,6 +4295,86 @@ mod tests {
             bail!(
                 "published and already-present visibility loss must persist as reloadable blockers"
             );
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn expected_plan_rejects_changes_in_order_members_version_and_format() -> Result<()> {
+        let dir = tempdir()?;
+        let path = dir.path().join("expected-plan.json");
+        let plan = receipt_test_plan();
+        assert!(plan.require_expected_plan(&path).is_err());
+        let selected = plan.summary();
+        fs::write(&path, serde_json::to_vec(&selected)?)?;
+        plan.require_expected_plan(&path)?;
+
+        for (field, value) in [
+            ("schema", serde_json::json!("unknown")),
+            ("workspace_version", serde_json::json!("1.15.1")),
+            ("publish_order", serde_json::json!(["tokmd", "tokmd-core"])),
+            ("publish_order", serde_json::json!(["tokmd-core"])),
+            (
+                "publish_order",
+                serde_json::json!(["tokmd-core", "tokmd", "extra"]),
+            ),
+            ("publish_order", serde_json::json!(["tokmd", "tokmd"])),
+            ("publish_order", serde_json::json!(null)),
+            ("unrecognized", serde_json::json!(true)),
+        ] {
+            let mut altered = serde_json::to_value(&selected)?;
+            altered
+                .as_object_mut()
+                .context("publish plan summary should be an object")?
+                .insert(field.to_owned(), value);
+            fs::write(&path, serde_json::to_vec(&altered)?)?;
+            assert!(plan.require_expected_plan(&path).is_err(), "{field}");
+        }
+        fs::write(&path, b"{")?;
+        assert!(plan.require_expected_plan(&path).is_err());
+        Ok(())
+    }
+
+    #[test]
+    fn workflow_plan_options_require_the_corresponding_publish_mode() -> Result<()> {
+        for invalid in [
+            vec!["--json"],
+            vec!["--expected-plan", "plan.json"],
+            vec!["--expected-plan", "plan.json", "--plan"],
+            vec!["--plan", "--json", "--from", "tokmd"],
+            vec!["--json", "--receipt", "checkpoint.json"],
+            vec!["--json", "--registry-inventory", "observed.json"],
+            vec!["--expected-plan", "plan.json", "--dry-run"],
+            vec![
+                "--expected-plan",
+                "plan.json",
+                "--registry-inventory",
+                "observed.json",
+            ],
+        ] {
+            assert!(
+                XtaskCli::try_parse_from(
+                    ["xtask", "publish"]
+                        .into_iter()
+                        .chain(invalid.iter().copied())
+                )
+                .is_err(),
+                "accepted {invalid:?}"
+            );
+        }
+        for resume in [false, true] {
+            let mut args = vec![
+                "xtask",
+                "publish",
+                "--expected-plan",
+                "plan.json",
+                "--receipt",
+                "receipt.json",
+            ];
+            if resume {
+                args.push("--resume");
+            }
+            XtaskCli::try_parse_from(args)?;
         }
         Ok(())
     }
@@ -4132,32 +4701,20 @@ mod tests {
 
     #[test]
     fn bootstrap_selection_is_explicit_and_plan_bound() -> Result<()> {
-        let plan = receipt_test_plan();
-        let selected =
-            validate_bootstrap_crates(&plan.publish_order, Some(&["tokmd-core".to_string()]))?;
-        if selected != BTreeSet::from(["tokmd-core".to_string()]) {
-            bail!("bootstrap selection should preserve the requested planned crate");
-        }
-        let filtered_execution = crates_to_publish(&plan, 1, None);
-        if filtered_execution != vec!["tokmd".to_string()] {
-            bail!("filtered execution should begin at the requested --from crate");
-        }
-        let selected_from_filtered_execution =
-            validate_bootstrap_crates(&filtered_execution, Some(&["tokmd".to_string()]))?;
-        if selected_from_filtered_execution != BTreeSet::from(["tokmd".to_string()]) {
-            bail!("bootstrap selection should accept an in-window filtered crate");
-        }
-        if validate_bootstrap_crates(&plan.publish_order, Some(&["not-in-plan".to_string()]))
-            .is_ok()
-        {
-            bail!("bootstrap selection must reject crates outside the publish plan");
-        }
-
-        if validate_bootstrap_crates(&["tokmd".to_string()], Some(&["tokmd-core".to_string()]))
-            .is_ok()
-        {
-            bail!("bootstrap selection must reject a terminal skipped crate");
-        }
+        let plan = fixture_plan();
+        let bootstrap = ["tokmd-types".to_string(), "tokmd-envelope".to_string()];
+        let selected = validate_bootstrap_crates(&plan.publish_order, Some(&bootstrap))?;
+        assert_eq!(selected, BTreeSet::from(bootstrap.clone()));
+        let filtered = crates_to_publish(&plan, 1, None);
+        assert!(validate_bootstrap_crates(&filtered, Some(&bootstrap)).is_err());
+        assert!(
+            validate_bootstrap_crates(&plan.publish_order, Some(&["tokmd".to_string()])).is_err()
+        );
+        assert!(
+            validate_bootstrap_crates(&plan.publish_order, Some(&["not-in-plan".to_string()]))
+                .is_err()
+        );
+        assert!(validate_bootstrap_crates(&plan.publish_order, None)?.is_empty());
         Ok(())
     }
 

@@ -67,7 +67,10 @@ For release-candidate smoke tests, pin both the Action ref and the downloaded bi
     paths: .
 ```
 
-If `version` does not start with `v`, the Action prepends it before downloading release assets.
+The binary runtime accepts a release version with an optional `v` prefix and
+optional prerelease suffix. It prepends `v` to a bare version when downloading
+release assets. Only an explicit `latest` selects the moving release. An empty,
+multiline or malformed value fails before a download.
 
 | `version` input | Release tag |
 | :-------------- | :---------- |
@@ -80,7 +83,7 @@ If `version` does not start with `v`, the Action prepends it before downloading 
 | Input | Required | Default | Purpose |
 | :---- | :------- | :------ | :------ |
 | `mode` | no | `(omitted)` | `tokmd` mode to run: `module`, `export`, `gate`, `cockpit`, `sensor`, `baseline`, or `packet`. Omit it for the default module plus export flow. |
-| `version` | no | `latest` | `tokmd` release to install. Use an explicit version when you want the Action ref and binary version to stay aligned. |
+| `version` | no | Release pinned in `action.yml` | Selects the release to install. Omit it to inherit the selected Action ref's default. |
 | `paths` | no | `.` | Paths to scan. Values are split on whitespace and passed as separate path arguments. |
 | `module-roots` | no | `crates,packages` | Module root prefixes for `module`, `export`, and the default flow. |
 | `top` | no | `20` | Number of rows shown in Markdown summaries. |
