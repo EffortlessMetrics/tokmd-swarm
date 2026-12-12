@@ -11,6 +11,8 @@ use tokmd_types::{
 
 use crate::cli;
 
+mod index;
+
 const MAX_REVIEW_PRIORITY_ITEMS: usize = 10;
 
 struct PacketArtifactPaths<'a> {
@@ -37,9 +39,30 @@ impl Artifact {
     }
 }
 
+struct Inputs {
+    analyze_md: Artifact,
+    analyze_json: Artifact,
+    context_md: Artifact,
+    syntax: Artifact,
+    generated: bool,
+}
+
+impl Inputs {
+    fn new(args: &cli::EvidencePacketArgs, stage: Option<&Path>) -> Self {
+        let dir = args.output.parent().unwrap_or_else(|| Path::new("."));
+        let resolve = |path: Option<&Path>, name| Artifact::new(dir, stage, path, name);
+        Self {
+            analyze_md: resolve(args.analyze_md.as_deref(), "analyze.md"),
+            analyze_json: resolve(args.analyze_json.as_deref(), "analyze.json"),
+            context_md: resolve(args.context_md.as_deref(), "context.md"),
+            syntax: resolve(args.syntax_json.as_deref(), "syntax.json"),
+            generated: stage.is_some(),
+        }
+    }
+}
+
 pub(crate) fn handle(args: cli::EvidencePacketArgs) -> Result<()> {
-    let manifest = build_manifest(&args, None)?;
-    write_manifest(&args.output, &manifest)?;
+    let manifest = index::publish(&args)?;
     emit(&manifest)
 }
 
@@ -48,7 +71,7 @@ pub(super) fn stage_manifest(
     args: &cli::EvidencePacketArgs,
     stage: &Path,
 ) -> Result<EvidencePacketManifest> {
-    let manifest = build_manifest(args, Some(stage))?;
+    let manifest = build_manifest(args, Inputs::new(args, Some(stage)))?;
     // A failed check on newly built evidence must leave the last known
     // generation intact. Only the standalone index reports failures on disk.
     check_status(&manifest)?;
@@ -79,19 +102,20 @@ fn check_status(manifest: &EvidencePacketManifest) -> Result<()> {
 
 fn build_manifest(
     args: &cli::EvidencePacketArgs,
-    stage: Option<&Path>,
+    inputs: Inputs,
 ) -> Result<EvidencePacketManifest> {
     let cwd = std::env::current_dir().context("failed to resolve current directory")?;
     let preset = preset_to_string(args.preset);
-    let output_dir = args.output.parent().unwrap_or_else(|| Path::new("."));
-    let resolve = |path: Option<&Path>, name| Artifact::new(output_dir, stage, path, name);
-    let analyze_md = resolve(args.analyze_md.as_deref(), "analyze.md");
-    let analyze_json = resolve(args.analyze_json.as_deref(), "analyze.json");
-    let context_md = resolve(args.context_md.as_deref(), "context.md");
-    let syntax = resolve(args.syntax_json.as_deref(), "syntax.json");
+    let Inputs {
+        analyze_md,
+        analyze_json,
+        context_md,
+        syntax,
+        generated,
+    } = inputs;
     // Only standalone indexing may discover optional evidence by convention.
-    let syntax_json = (args.syntax_json.is_some() || (stage.is_none() && syntax.source.is_file()))
-        .then_some(syntax);
+    let syntax_json =
+        (args.syntax_json.is_some() || (!generated && syntax.source.is_file())).then_some(syntax);
 
     let mut warnings = Vec::new();
     let mut errors = Vec::new();
@@ -100,7 +124,7 @@ fn build_manifest(
 
     // Generation preflights its selected checkout before scanning. An
     // independent index operation records validation errors in the manifest.
-    if stage.is_none() {
+    if !generated {
         validate_refs(&cwd, None, &args.base, &args.head, &mut errors);
     }
     require_artifact("analyze_md", &analyze_md, &mut errors);
@@ -640,15 +664,9 @@ fn severity_rank(severity: &str) -> u8 {
 }
 
 fn write_manifest(path: &Path, manifest: &EvidencePacketManifest) -> Result<()> {
-    if let Some(parent) = path.parent()
-        && !parent.as_os_str().is_empty()
-    {
-        std::fs::create_dir_all(parent)
-            .with_context(|| format!("failed to create {}", parent.display()))?;
-    }
     let mut json = serde_json::to_string_pretty(manifest)?;
     json.push('\n');
-    std::fs::write(path, json.as_bytes())
+    crate::bundle_generation::write_file(path, json.as_bytes())
         .with_context(|| format!("failed to write {}", path.display()))
 }
 

@@ -614,3 +614,34 @@ fn evidence_packet_manifest_failed_when_analyze_json_is_utf16le() {
         err.as_str().unwrap().contains("UTF-16LE") && err.as_str().unwrap().contains("PowerShell")
     }));
 }
+
+#[test]
+fn custom_index_names_are_replaceable_and_stdout_matches_disk() -> anyhow::Result<()> {
+    if !common::git_available() {
+        return Ok(());
+    }
+    let dir = init_repo_with_scope();
+    let root = dir.path();
+    write_sensor_artifacts(root, &valid_analyze_json("complete", &[], "bun-ub"));
+    let base = root.join("sensors/tokmd");
+    let output = base.join("custom index.json");
+    for _ in 0..2 {
+        let result = Command::new(env!("CARGO_BIN_EXE_tokmd"))
+            .current_dir(root)
+            .args([
+                "evidence-packet",
+                "--base",
+                "main",
+                "--head",
+                "HEAD",
+                "--output",
+            ])
+            .arg(&output)
+            .arg("src/runtime/api/MarkdownObject.rs")
+            .assert()
+            .success();
+        assert_eq!(std::fs::read(&output)?, result.get_output().stdout);
+        assert!(!base.join(".tokmd-bundle-stage").try_exists()?);
+    }
+    Ok(())
+}

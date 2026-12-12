@@ -154,6 +154,12 @@ The default output is `sensors/tokmd/manifest.json`. The command exits
 nonzero for `failed` packets while still writing the manifest so a bot or human
 can inspect the named errors.
 
+Give `--output` its own filename. The indexer refuses to overwrite a named
+source or an artifact, including the optional `syntax.json` location. A linked
+destination or a pending `.tokmd-bundle-stage` reservation also stops publication.
+If another writer is active, wait for it to finish. Preserve the staging directory
+and its backups if the previous writer reported a recovery failure.
+
 ## Windows (PowerShell)
 
 On Windows PowerShell, bare `>` redirection writes **UTF-16LE**, not UTF-8.
