@@ -2,6 +2,7 @@ use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 
 use crate::cli;
+use crate::error_hints::JsonlData;
 use anyhow::{Context, Result};
 use tokmd_model as model;
 use tokmd_scan as scan;
@@ -197,25 +198,6 @@ fn load_export_from_file(entry: &Path, mut run_dir: Option<PathBuf>) -> Result<E
     })
 }
 
-// Serde includes rejected string and enum values in data errors. Only emit
-// known reason text, retaining a typed JSON error for local recovery hints.
-fn jsonl_data_error(error: serde_json::Error) -> serde_json::Error {
-    let message = error.to_string();
-    let reason = if message.starts_with("unknown variant ") {
-        "unknown variant"
-    } else if message.ends_with(", expected usize") {
-        "invalid type or value, expected usize"
-    } else if message.starts_with("missing field ") {
-        // Field names in missing-field diagnostics come from the Rust schema.
-        return error;
-    } else if message.starts_with("invalid type:") {
-        "invalid type"
-    } else {
-        "invalid field value"
-    };
-    serde::de::Error::custom(reason)
-}
-
 fn load_export_jsonl_content(content: &str) -> Result<(tokmd_types::ExportData, ExportMetaLite)> {
     let mut rows = Vec::new();
     let mut meta = ExportMetaLite::default();
@@ -238,9 +220,10 @@ fn load_export_jsonl_content(content: &str) -> Result<(tokmd_types::ExportData, 
             }
             if let Some(args) = value.get("args") {
                 let parsed: tokmd_types::ExportArgsMeta = serde_json::from_value(args.clone())
-                    .map_err(jsonl_data_error)
-                    .context("Invalid export metadata")
-                    .with_context(record_context)?;
+                    .context(JsonlData {
+                        line: index + 1,
+                        section: "metadata arguments",
+                    })?;
                 meta.module_roots = parsed.module_roots.clone();
                 meta.module_depth = parsed.module_depth;
                 meta.children = parsed.children;
@@ -248,10 +231,10 @@ fn load_export_jsonl_content(content: &str) -> Result<(tokmd_types::ExportData, 
             continue;
         }
 
-        let row: tokmd_types::FileRow = serde_json::from_value(value)
-            .map_err(jsonl_data_error)
-            .context("Invalid export row")
-            .with_context(record_context)?;
+        let row: tokmd_types::FileRow = serde_json::from_value(value).context(JsonlData {
+            line: index + 1,
+            section: "file row",
+        })?;
         rows.push(row);
     }
 
@@ -347,6 +330,26 @@ mod tests {
             no_ignore_vcs: false,
             treat_doc_strings_as_comments: false,
         }
+    }
+
+    #[test]
+    fn jsonl_typed_cause_stays_available_without_printing_data() -> anyhow::Result<()> {
+        let mut row = serde_json::to_value(sample_row())?;
+        *row.get_mut("code").context("fixture code")? = serde_json::json!("private-value");
+        let error = load_export_jsonl_content(&row.to_string())
+            .context("Failed to parse export rows from export.jsonl")
+            .err()
+            .context("expected a typed row error")?;
+        let cause = error
+            .downcast_ref::<serde_json::Error>()
+            .context("native cause")?;
+        assert!(cause.is_data());
+        assert!(cause.to_string().contains("private-value"));
+        let message = crate::format_error(&error);
+        assert!(message.contains("JSONL line 1 (file row)"));
+        assert!(message.contains("expected usize"));
+        assert!(!message.contains("private-value"));
+        Ok(())
     }
 
     #[test]

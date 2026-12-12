@@ -37,10 +37,11 @@ the file named above and regenerate a truncated or hand-edited receipt with
 `toml` does not change the receipt's JSON format.
 
 For export JSONL input, `tokmd analyze` names the selected payload and the
-physical `JSONL line` that failed, counting blank lines. The following parser
-cause may use coordinates within that single record. Type errors omit the
-rejected value. Correct or regenerate the named export and retry the same
-command. Malformed input emits no analysis receipt on stdout.
+physical `JSONL line` that failed, counting blank lines. Syntax errors can
+also include a column within that record. Invalid file rows and metadata
+arguments report the reason without quoting field values. Correct or regenerate
+the named export and retry the same command. A malformed export produces no
+analysis receipt on stdout.
 
 If `tokmd analyze` reports a cyclic `export_file` reference, set that field in
 the named manifest to the run's data file (normally `export.jsonl`). Relative

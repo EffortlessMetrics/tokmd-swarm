@@ -1115,6 +1115,7 @@ paths = [
   "crates/tokmd/src/config.rs",
   "crates/tokmd/src/config/**",
   "crates/tokmd/src/error_hints.rs",
+  "crates/tokmd/src/export_bundle.rs",
   "crates/tokmd/src/progress.rs",
   "fixtures/progress-events/**",
   "crates/tokmd/tests/cli_*.rs",
@@ -1144,6 +1145,7 @@ proof = [
   "cargo test -p tokmd --test render_packets_integration --verbose",
   "cargo test -p tokmd --test ub_review_packet_consumer --verbose",
   "cargo test -p tokmd --test file_path_recovery_w904 --features analysis --locked --verbose",
+  "cargo test -p tokmd --test cli_jsonl_recovery --features analysis --locked --verbose",
 ]
 mutation = true
 coverage = true
