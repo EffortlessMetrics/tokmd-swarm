@@ -43,9 +43,11 @@ arguments report the reason without quoting field values. Correct or regenerate
 the named export and retry the same command. A malformed export produces no
 analysis receipt on stdout.
 
-If `tokmd analyze` reports a run receipt cycle, set that field in
-the named manifest to the run's JSON or JSONL data file (normally `export.jsonl`). Relative
-references in a chain start at the original run directory.
+If `tokmd analyze` reports a run receipt cycle, set `export_file` in the named
+manifest to the run's JSON or JSONL data file (normally `export.jsonl`).
+Relative references in a chain start at the original run directory. To analyze
+a source file directly, pass its path to `tokmd analyze` instead of linking it
+from the manifest.
 
 For `tokmd diff`, an explicit language receipt can have any filename, including
 `receipt.json`. A run manifest selects its own `lang_file`. Check that the
