@@ -1278,6 +1278,6 @@ fn existing_glob_imports_remain_unambiguous() {
 
     score_repository_rows();
     score();
-    let _ = RepositoryPaths;
+    let _: RepositoryPaths = RepositoryPaths;
     let _ = compute_git_scores;
 }
