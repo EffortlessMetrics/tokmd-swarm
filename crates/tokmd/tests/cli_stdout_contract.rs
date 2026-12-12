@@ -89,14 +89,14 @@ fn check_error(args: &[&str], out: Output) -> Result<()> {
 
 // Model a shell redirecting both streams to a single closed reader (2>&1).
 // Inject the handles ourselves because assert_cmd captures them separately.
-fn shared_closed_pipe(cmd: &mut Command) -> Result<()> {
+fn shared_closed_pipe(cmd: &mut Command, expected_exit: i32) -> Result<()> {
     let (reader, writer) = std::io::pipe()?;
     drop(reader);
     let mut child = cmd.stdout(writer.try_clone()?).stderr(writer).spawn()?;
     let deadline = Instant::now() + Duration::from_secs(20);
     loop {
         if let Some(status) = child.try_wait()? {
-            ensure!(status.code() == Some(1), "{cmd:?}: {status}");
+            ensure!(status.code() == Some(expected_exit), "{cmd:?}: {status}");
             return Ok(());
         }
         if Instant::now() >= deadline {
@@ -111,16 +111,19 @@ fn shared_closed_pipe(cmd: &mut Command) -> Result<()> {
 #[test]
 fn shared_pipe_keeps_the_output_error_even_with_progress_or_notes() -> Result<()> {
     let f = Fixture::new()?;
-    shared_closed_pipe(&mut f.command(&["--version"]))?;
+    shared_closed_pipe(&mut f.command(&["--version"]), 1)?;
     #[cfg(feature = "alias-tok")]
-    shared_closed_pipe(Command::new(assert_cmd::cargo::cargo_bin!("tok")).arg("--version"))?;
+    shared_closed_pipe(
+        Command::new(assert_cmd::cargo::cargo_bin!("tok")).arg("--version"),
+        1,
+    )?;
 
     let progress = || {
         let mut cmd = f.command(&["lang", "sample.rs"]);
         cmd.env("TOKMD_PROGRESS_EVENTS", "1");
         cmd
     };
-    shared_closed_pipe(&mut progress())?;
+    shared_closed_pipe(&mut progress(), 1)?;
     assert_cmd::Command::from_std(progress())
         .timeout(Duration::from_secs(20))
         .assert()
@@ -129,7 +132,7 @@ fn shared_pipe_keeps_the_output_error_even_with_progress_or_notes() -> Result<()
         .stderr(predicates::str::contains("tokmd.progress"));
 
     let args = ["check-ignore", "--verbose", "--no-ignore", "sample.rs"];
-    shared_closed_pipe(&mut f.command(&args))?;
+    shared_closed_pipe(&mut f.command(&args), 1)?;
     assert_cmd::Command::from_std(f.command(&args))
         .timeout(Duration::from_secs(20))
         .assert()
@@ -156,7 +159,7 @@ fn shared_pipe_preserves_packet_artifacts_before_the_failed_echo() -> Result<()>
         "HEAD",
         "sample.rs",
     ];
-    shared_closed_pipe(&mut f.command(&args))?;
+    shared_closed_pipe(&mut f.command(&args), 1)?;
     let manifest = f.0.path().join("sensors/tokmd/manifest.json");
     let _: Value = serde_json::from_slice(&fs::read(&manifest)?)?;
     let retry = assert_cmd::Command::from_std(f.command(&args))
@@ -253,6 +256,42 @@ fn context_only_logs_completed_output() -> Result<()> {
     assert_eq!(receipt["files"][0]["path"], "sample.rs");
     let record: Value = serde_json::from_slice(&fs::read(log)?)?;
     assert_eq!(record["total_bytes"], output.len());
+    Ok(())
+}
+
+#[test]
+fn closed_diagnostics_do_not_interrupt_file_bundles_or_their_logs() -> Result<()> {
+    for (flag, target, payload, destination) in [
+        ("--output", "one.txt", "one.txt", "file:one.txt"),
+        (
+            "--bundle-dir",
+            "bundle",
+            "bundle/bundle.txt",
+            "bundle:bundle",
+        ),
+    ] {
+        let f = Fixture::new()?;
+        let args = [
+            "context",
+            "--mode",
+            "bundle",
+            flag,
+            target,
+            "--log",
+            "log.jsonl",
+            "sample.rs",
+        ];
+        // The file is the destination. A failed status notice must not skip the log.
+        shared_closed_pipe(&mut f.command(&args), 0)?;
+        let bytes = fs::read(f.0.path().join(payload))?;
+        assert_eq!(
+            bytes,
+            b"// === sample.rs ===\nfn main() {} // 01234567890123456789012\n\n"
+        );
+        let record: Value = serde_json::from_slice(&fs::read(f.0.path().join("log.jsonl"))?)?;
+        assert_eq!(record["output_destination"], destination);
+        assert_eq!(record["total_bytes"], bytes.len());
+    }
     Ok(())
 }
 

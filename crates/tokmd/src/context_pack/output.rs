@@ -141,7 +141,7 @@ fn write_bundle_to_destination(
         counter.flush()?;
 
         let bytes = counter.bytes() as usize;
-        eprintln!("Wrote {}", out_path.display());
+        crate::diagnostic(format_args!("Wrote {}", out_path.display()));
         Ok(bytes)
     } else {
         let mut counter = CountingWriter::new(std::io::stdout().lock());
