@@ -28,6 +28,8 @@ pub(super) fn collect(root: &Path, range: &str) -> Result<BTreeMap<PathBuf, BTre
             "--dst-prefix=b/",
             // An added line containing "++ b/..." must never look like a path.
             "--output-indicator-new=>",
+            "--submodule=short",
+            "--end-of-options",
             range,
             "--",
         ])
@@ -78,11 +80,15 @@ fn read_patch(mut reader: impl BufRead) -> Result<BTreeMap<PathBuf, BTreeSet<usi
     let mut result = BTreeMap::<PathBuf, BTreeSet<usize>>::new();
     let mut current = None;
     let mut buffer = Vec::new();
-    loop {
-        buffer.clear();
-        if reader.read_until(b'\n', &mut buffer)? == 0 {
-            break;
+    while let Some(&first) = reader.fill_buf()?.first() {
+        // Only file boundaries, destinations and hunk headers need storage.
+        // Do not allocate for a multi-megabyte minified source line.
+        if !matches!(first, b'd' | b'+' | b'@') {
+            reader.skip_until(b'\n')?;
+            continue;
         }
+        buffer.clear();
+        reader.read_until(b'\n', &mut buffer)?;
         let line = buffer.strip_suffix(b"\n").unwrap_or(&buffer);
         if line.starts_with(b"diff --git ") {
             current = None;
@@ -248,6 +254,35 @@ mod tests {
         assert_eq!(path.as_os_str().as_bytes(), b"name\xff.rs");
         Ok(())
     }
+
+    #[test]
+    fn skips_long_source_lines_even_with_split_headers() -> Result<()> {
+        let mut patch = b"diff --git a/a b/a\n+++ b/a\n@@ -1 +1 @@\n>".to_vec();
+        patch.extend(std::iter::repeat_n(b'x', 65536));
+        patch.extend_from_slice(b"\n@@ -4 +4 @@\n>++ b/wrong");
+        let lines = read_patch(BufReader::with_capacity(3, patch.as_slice()))?;
+        assert_eq!(lines.len(), 1);
+        assert_eq!(lines.get(Path::new("a")), Some(&BTreeSet::from([1, 4])));
+        Ok(())
+    }
+
+    #[test]
+    fn inherited_diff_context_never_counts_unchanged_lines() -> Result<()> {
+        let test =
+            "added_lines::tests::git_diff_headers_cannot_be_forged_by_source_or_path_content";
+        let output = std::process::Command::new(std::env::current_exe()?)
+            .args(["--exact", test])
+            .env("GIT_DIFF_OPTS", "--unified=8")
+            .output()?;
+        let stdout = String::from_utf8_lossy(&output.stdout);
+        ensure!(
+            output.status.success() && stdout.contains(test) && stdout.contains("1 passed"),
+            "zero-context fixture failed: {stdout}{}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        Ok(())
+    }
+
     fn git(root: &Path, args: &[&str]) -> Result<String> {
         let output = git_cmd()
             .env_remove("GIT_CONFIG")
