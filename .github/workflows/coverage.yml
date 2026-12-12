@@ -84,7 +84,8 @@ jobs:
         uses: dtolnay/rust-toolchain@stable
         with:
           toolchain: "1.95"
-          components: llvm-tools-preview
+          # The workspace alias controls run real cargo fmt on a stale lock.
+          components: llvm-tools-preview, rustfmt
 
       - name: Allocate phase 4 budget
         id: phase_budget_4
