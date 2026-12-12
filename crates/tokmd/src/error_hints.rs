@@ -215,7 +215,10 @@ fn classify_recovery(err: &Error, chain: &[String]) -> Option<LocalRecovery> {
     if io_kind(err, std::io::ErrorKind::TimedOut) {
         return Some(LocalRecovery::Transient);
     }
-    let output_create = has_context(chain, &["failed to create output file "]);
+    let output_create = has_context(
+        chain,
+        &["failed to create output file ", "failed to write badge to "],
+    );
     if output_create && io_kind(err, std::io::ErrorKind::IsADirectory) {
         return Some(LocalRecovery::OutputDirectory);
     }
@@ -527,6 +530,12 @@ fn looks_like_bare_subcommand_token(token: &str) -> bool {
 fn suggestions(err: &Error) -> Vec<String> {
     if err.downcast_ref::<crate::stdout::Failure>().is_some() {
         return Vec::new();
+    }
+    if err.is::<crate::context_pack::AmbiguousSource>() {
+        return vec![
+            "Rename one of the files or select only one of the conflicting inputs, then retry."
+                .into(),
+        ];
     }
     #[cfg(feature = "analysis")]
     if err.is::<crate::export_bundle::InvalidExportFile>() {

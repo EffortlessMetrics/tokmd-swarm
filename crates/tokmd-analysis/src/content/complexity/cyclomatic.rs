@@ -3,7 +3,7 @@
 //! This module owns decision-point scoring while sharing function span
 //! detection and low-level source predicates with the parent complexity module.
 
-mod scoring;
+pub(super) mod scoring;
 
 use super::functions;
 
@@ -64,33 +64,20 @@ const HIGH_COMPLEXITY_THRESHOLD: usize = 10;
 /// unsupported languages.
 ///
 /// # Example
-/// ```ignore
-/// use crate::content::complexity::estimate_cyclomatic_complexity;
+/// The straight-line function scores one. The second function has two
+/// decisions, so it scores three.
 ///
-/// let rust_code = r#"
-/// fn simple() {
-///     println!("hello");
-/// }
-///
-/// fn complex(x: i32) -> i32 {
-///     if x > 0 {
-///         if x > 10 {
-///             return x * 2;
-///         }
-///         return x;
-///     } else {
-///         return 0;
-///     }
-/// }
-/// "#;
-///
-/// let result = estimate_cyclomatic_complexity(rust_code, "rust");
-/// assert_eq!(result.function_count, 2);
-/// assert!(result.max_cc >= 2); // complex() has at least 2 decision points
+/// ```rust
+#[doc = include_str!("examples/cyclomatic.rs")]
+/// # simple();
+/// # assert_eq!(complex(11), 22);
+/// # assert_eq!(complex(3), 3);
+/// # assert_eq!(complex(-1), 0);
 /// ```
 pub fn estimate_cyclomatic_complexity(content: &str, language: &str) -> CyclomaticComplexity {
     let lang = language.to_lowercase();
-    let lines: Vec<&str> = content.lines().collect();
+    let source = super::CodeLines::new(content, &lang);
+    let lines = source.lines();
 
     if lines.is_empty() {
         return CyclomaticComplexity::default();
