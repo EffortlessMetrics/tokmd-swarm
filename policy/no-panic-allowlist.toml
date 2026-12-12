@@ -28449,25 +28449,6 @@ line = 345
 column = 22
 
 [[allow]]
-id = "panic-1511"
-path = "crates/tokmd/tests/cockpit_cli_w71.rs"
-family = "panic_macro"
-classification = "test_helper"
-owner = "tokmd"
-explanation = "test helper; preferred fix is fallible test utilities"
-expires = "2026-12-31"
-
-[allow.selector]
-kind = "macro_invocation"
-container = "scaffold_git_repo"
-callee = "panic"
-receiver_fingerprint = "\"git not available or init failed\""
-
-[allow.last_seen]
-line = 25
-column = 8
-
-[[allow]]
 id = "panic-1512"
 path = "crates/tokmd/tests/cockpit_cli_w71.rs"
 family = "element_indexing"
@@ -28808,25 +28789,6 @@ receiver_fingerprint = "tempdir ()"
 [allow.last_seen]
 line = 19
 column = 14
-
-[[allow]]
-id = "panic-1530"
-path = "crates/tokmd/tests/cockpit_cli_w75.rs"
-family = "panic_macro"
-classification = "test_helper"
-owner = "tokmd"
-explanation = "test helper; preferred fix is fallible test utilities"
-expires = "2026-12-31"
-
-[allow.selector]
-kind = "macro_invocation"
-container = "scaffold"
-callee = "panic"
-receiver_fingerprint = "\"git not available or init failed\""
-
-[allow.last_seen]
-line = 22
-column = 8
 
 [[allow]]
 id = "panic-1531"
@@ -84725,25 +84687,6 @@ receiver_fingerprint = "serde_json :: from_str (& std :: fs :: read_to_string (&
 [allow.last_seen]
 line = 414
 column = 27
-
-[[allow]]
-id = "panic-4476"
-path = "crates/tokmd/tests/sensor_cli_w71.rs"
-family = "panic_macro"
-classification = "test_helper"
-owner = "tokmd"
-explanation = "test helper; preferred fix is fallible test utilities"
-expires = "2026-12-31"
-
-[allow.selector]
-kind = "macro_invocation"
-container = "scaffold_git_repo"
-callee = "panic"
-receiver_fingerprint = "\"git not available or init failed\""
-
-[allow.last_seen]
-line = 25
-column = 8
 
 [[allow]]
 id = "panic-4477"
@@ -346412,44 +346355,6 @@ receiver_fingerprint = "fs :: write (dir . join (name) , content)"
 [allow.last_seen]
 line = 31
 column = 4
-
-[[allow]]
-id = "panic-18317"
-path = "crates/tokmd-scan/tests/walk_git_env_boundaries.rs"
-family = "unwrap"
-classification = "test_helper"
-owner = "tokmd-scan"
-explanation = "test helper; preferred fix is fallible test utilities"
-expires = "2026-12-31"
-
-[allow.selector]
-kind = "method_call"
-container = "git_add"
-callee = "unwrap"
-receiver_fingerprint = "git_in (dir) . args ([\"add\" , path]) . status ()"
-
-[allow.last_seen]
-line = 52
-column = 17
-
-[[allow]]
-id = "panic-18318"
-path = "crates/tokmd-scan/tests/walk_git_env_boundaries.rs"
-family = "unwrap"
-classification = "test_helper"
-owner = "tokmd-scan"
-explanation = "test helper; preferred fix is fallible test utilities"
-expires = "2026-12-31"
-
-[allow.selector]
-kind = "method_call"
-container = "init_git_repo"
-callee = "unwrap"
-receiver_fingerprint = "git_in (dir) . arg (\"init\") . status ()"
-
-[allow.last_seen]
-line = 47
-column = 17
 
 [[allow]]
 id = "panic-18319"
