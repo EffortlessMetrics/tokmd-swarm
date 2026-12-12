@@ -237,6 +237,69 @@ fn output_snapshot(output: &Path) -> std::io::Result<BTreeMap<OsString, Vec<u8>>
 }
 
 #[test]
+fn failed_run_replacement_restores_the_previous_inventory_and_allows_retry() -> Result<()> {
+    let dir = tempdir()?;
+    let root = dir.path();
+    fixture(root)?;
+    for analysis in [false, true] {
+        let output = root.join(if analysis {
+            "with-analysis"
+        } else {
+            "inventory"
+        });
+        let command = || {
+            let mut cmd = cargo_bin_cmd!("tokmd");
+            cmd.current_dir(root)
+                .args([
+                    "--no-progress",
+                    "--config",
+                    "none",
+                    "run",
+                    "private_input",
+                    "--output-dir",
+                ])
+                .arg(&output);
+            if analysis {
+                cmd.args(["--analysis", "receipt"]);
+            }
+            cmd
+        };
+        command().assert().success();
+        fs::write(output.join("unrelated.bin"), [0, 0xff])?;
+        // Block a late write. A previously successful run must survive intact,
+        // including its receipt, even though the next inventory is different.
+        let name = if analysis {
+            "analysis.json"
+        } else {
+            "export.jsonl"
+        };
+        let old = output.join(name);
+        let parked = root.join(name);
+        fs::rename(&old, &parked)?;
+        let before = output_snapshot(&output)?;
+        fs::create_dir(&old)?;
+        fs::write(
+            root.join(format!("private_input/new-{analysis}.rs")),
+            "fn added() {}\n",
+        )?;
+        command().assert().failure();
+        fs::remove_dir(&old)?;
+        let after = output_snapshot(&output)?;
+        assert_eq!(after.len(), before.len());
+        for (name, bytes) in &before {
+            assert!(after.get(name) == Some(bytes), "changed artifact {name:?}");
+        }
+        fs::rename(parked, &old)?;
+        command().assert().success();
+        let export = fs::read_to_string(output.join("export.jsonl"))?;
+        assert!(export.contains(&format!("new-{analysis}.rs")));
+        assert_eq!(fs::read(output.join("unrelated.bin"))?, [0, 0xff]);
+        assert!(!output.join(".tokmd-bundle-stage").exists());
+    }
+    Ok(())
+}
+
+#[test]
 fn stale_analysis_requires_an_explicit_replacement_before_a_redacted_run() -> Result<()> {
     let dir = tempdir()?;
     let root = dir.path();

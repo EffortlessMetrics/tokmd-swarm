@@ -397,3 +397,43 @@ fn context_requires_a_selection_receipt() -> Result<()> {
 fn handoff_requires_a_map() -> Result<()> {
     reject_incomplete_generation("handoff", "map.jsonl")
 }
+
+#[cfg(feature = "analysis")]
+#[test]
+fn run_replacement_restores_every_artifact_if_installation_fails() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let out = dir.path();
+    let names = RUN_PAYLOADS
+        .into_iter()
+        .chain(RUN_ANALYSIS)
+        .chain([RUN_RECEIPT]);
+    for name in names.clone() {
+        fs::write(out.join(name), format!("original {name}"))?;
+    }
+    fs::write(out.join("user.txt"), "unrelated")?;
+    let before = snapshot(out)?;
+    // Inject a single failure after each withdrawal, write, copy and install.
+    // Stop when the requested boundary is beyond the successful switch.
+    for fail_at in 1..150 {
+        let generation = Generation::begin(out, true)?;
+        for name in names.clone() {
+            fs::write(generation.path().join(name), format!("updated {name}"))?;
+        }
+        FAULT.with_borrow_mut(|fault| *fault = Some(Fault::Once { fail_at, seen: 0 }));
+        let result = generation.publish_run(true);
+        FAULT.with_borrow_mut(|fault| *fault = None);
+        if result.is_ok() {
+            assert!(fail_at > 12);
+            for name in names.clone() {
+                assert_eq!(
+                    fs::read_to_string(out.join(name))?,
+                    format!("updated {name}")
+                );
+            }
+            assert_eq!(fs::read(out.join("user.txt"))?, b"unrelated");
+            return Ok(());
+        }
+        assert_eq!(snapshot(out)?, before, "run failure at boundary {fail_at}");
+    }
+    anyhow::bail!("missing successful run boundary")
+}

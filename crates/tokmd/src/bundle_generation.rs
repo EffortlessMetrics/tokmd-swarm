@@ -17,7 +17,7 @@ mod tests;
 const MANIFEST: &str = "manifest.json";
 pub(crate) const STAGE: &str = ".tokmd-bundle-stage";
 // Only these writer-owned names may be moved or removed.
-pub(crate) const CONTEXT_MEMBERS: [&str; 3] = ["bundle.txt", "receipt.json", MANIFEST];
+pub(crate) const CONTEXT_MEMBERS: [&str; 3] = ["bundle.txt", RUN_RECEIPT, MANIFEST];
 pub(crate) const HANDOFF_REQUIRED: [&str; 5] = [
     MANIFEST,
     "map.jsonl",
@@ -30,6 +30,10 @@ pub(crate) const PROOF_LINKS: &str = "proof-links.json";
 pub(crate) const EVIDENCE_LINKS: &str = "evidence-packet-links.json";
 const HANDOFF_OPTIONAL: [&str; 3] = [REVIEW_LINKS, PROOF_LINKS, EVIDENCE_LINKS];
 
+const RUN_PAYLOADS: [&str; 3] = ["lang.json", "module.json", "export.jsonl"];
+const RUN_ANALYSIS: [&str; 2] = ["analysis.md", "analysis.json"];
+const RUN_RECEIPT: &str = "receipt.json";
+
 fn members() -> impl Iterator<Item = &'static str> {
     CONTEXT_MEMBERS
         .into_iter()
@@ -39,6 +43,8 @@ fn members() -> impl Iterator<Item = &'static str> {
                 .filter(|name| *name != MANIFEST),
         )
         .chain(HANDOFF_OPTIONAL)
+        .chain(RUN_PAYLOADS)
+        .chain(RUN_ANALYSIS)
 }
 
 /// Keep the serialized index and the inventory being verified on one value.
@@ -130,6 +136,26 @@ impl Generation {
 
     pub(crate) fn path(&self) -> &Path {
         &self.stage
+    }
+
+    /// A run has no manifest. Its receipt is the index, so withdraw it
+    /// first and install it last. Never touch an unrelated file or an
+    /// analysis report omitted by the caller.
+    #[cfg(feature = "analysis")]
+    pub(crate) fn publish_run(self, with_analysis: bool) -> Result<()> {
+        let mut names = RUN_PAYLOADS.to_vec();
+        if with_analysis {
+            names.extend(RUN_ANALYSIS);
+        }
+        names.push(RUN_RECEIPT);
+        for name in &names {
+            let path = self.stage.join(name);
+            ensure!(
+                fs::symlink_metadata(&path)?.is_file(),
+                "Invalid staged run artifact {name}"
+            );
+        }
+        switch::replace(self, &names)
     }
 
     pub(crate) fn publish<M: BundleManifest>(self, manifest: &M) -> Result<usize> {

@@ -68,8 +68,10 @@ pub(crate) fn handle(args: cli::RunArgs, global: &cli::GlobalArgs) -> Result<()>
         0,
     )?;
     let scan_args = format::scan_args(&args.paths, &scan_opts, Some(redact_mode));
+    // Publish the inventory and requested analysis together, with the receipt last.
+    let generation = crate::bundle_generation::Generation::begin(&output_dir, true)?;
     write_inventory(
-        &output_dir,
+        generation.path(),
         &export_data,
         &scan_args,
         redact_mode,
@@ -83,10 +85,18 @@ pub(crate) fn handle(args: cli::RunArgs, global: &cli::GlobalArgs) -> Result<()>
             root,
             export: export_data,
         };
-        write_analysis(&output_dir, ctx, &scopes, redact_mode, preset, global)?;
+        write_analysis(
+            &generation,
+            &output_dir,
+            ctx,
+            &scopes,
+            redact_mode,
+            preset,
+            global,
+        )?;
     }
 
-    Ok(())
+    generation.publish_run(args.analysis.is_some())
 }
 
 // Keep the caller's exclusions in receipt metadata. Only the scan itself
@@ -258,6 +268,7 @@ fn analysis_source(
 }
 
 fn write_analysis(
+    generation: &crate::bundle_generation::Generation,
     output_dir: &Path,
     ctx: analysis::AnalysisContext,
     scopes: &[PathBuf],
@@ -309,8 +320,12 @@ fn write_analysis(
         analysis::__cli::analyze_scan(ctx, request, scopes, &excluded)?
     };
     progress.finish_and_clear();
-    analysis_utils::write_run_markdown(&receipt, output_dir, notice)?;
-    analysis_utils::write_analysis_output(&receipt, output_dir, tokmd_types::AnalysisFormat::Json)?;
+    analysis_utils::write_run_markdown(&receipt, generation.path(), notice)?;
+    analysis_utils::write_analysis_output(
+        &receipt,
+        generation.path(),
+        tokmd_types::AnalysisFormat::Json,
+    )?;
     Ok(())
 }
 
