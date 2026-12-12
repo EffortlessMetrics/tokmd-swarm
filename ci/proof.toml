@@ -946,6 +946,7 @@ proof = [
   "cargo test -p tokmd-model children --verbose",
   "cargo test -p tokmd-model normalize --verbose",
   "cargo test --locked -p tokmd-scan --lib exclude:: --verbose",
+  "cargo test --locked -p tokmd-scan --test scan_contract_w64 --verbose",
   "cargo test --locked -p tokmd-model --test module_conservation --verbose",
   "cargo test --locked -p tokmd-model --test from_rows_api_w78 --verbose",
   "cargo test -p tokmd-scan ignore --verbose",
