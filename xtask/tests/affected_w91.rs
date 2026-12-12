@@ -476,6 +476,44 @@ fn require_proofs_once(paths: &[&str], owner: &str, expected: &[&str]) -> Result
     Ok(())
 }
 
+// These suites once compiled as a single doc comment. A matching proof
+// command alone cannot distinguish that case from a successful test run.
+#[test]
+fn affected_feature_and_content_suites_retain_test_functions() -> Result<()> {
+    let root = workspace_root()?;
+    for (path, scope, proof) in [
+        (
+            "crates/tokmd-analysis-types/tests/feature_stability_w53.rs",
+            "analysis_receipt_types",
+            "cargo test --locked -p tokmd-analysis-types --verbose",
+        ),
+        (
+            "crates/tokmd-types/tests/feature_stability_w53.rs",
+            "schema_contracts",
+            "cargo test --locked -p tokmd-types --no-default-features --test feature_stability_w53 --verbose",
+        ),
+        (
+            "crates/tokmd-analysis/src/content/tests/content_crate/boundary_w53.rs",
+            "analysis_content_assets",
+            "cargo test --locked -p tokmd-analysis --all-features content --verbose",
+        ),
+    ] {
+        let suite = syn::parse_file(&fs::read_to_string(root.join(path))?)?;
+        let has_test = suite.items.iter().any(|item| {
+            let syn::Item::Fn(function) = item else {
+                return false;
+            };
+            function
+                .attrs
+                .iter()
+                .any(|attr| attr.path().is_ident("test"))
+        });
+        ensure!(has_test, "missing test functions in {path}");
+        require_proof_once(&[path], scope, proof)?;
+    }
+    Ok(())
+}
+
 #[test]
 fn native_path_controls_run_the_changed_integration_targets() -> Result<()> {
     require_proofs_once(

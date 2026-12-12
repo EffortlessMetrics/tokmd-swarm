@@ -348,6 +348,8 @@ proof = [
   "cargo test -p tokmd-core --all-features analyze_workflow --verbose",
   "cargo test -p tokmd-core ffi",
   "cargo test --locked -p tokmd-core --test ffi_parity_w53 --test proptest_expansion_w50",
+  "cargo test --locked -p tokmd-core --features archive-zip --lib archive_limits_bounded_by_engine_defaults",
+  "cargo test --locked -p tokmd-core --features archive-zip --test archive_zip_ffi_bytemode",
 ]
 mutation = true
 coverage = true
@@ -530,7 +532,7 @@ paths = [
   "docs/SCHEMA.md",
 ]
 packages = ["tokmd-analysis-types"]
-proof = ["cargo test -p tokmd-analysis-types --verbose"]
+proof = ["cargo test --locked -p tokmd-analysis-types --verbose"]
 mutation = true
 coverage = true
 
@@ -821,7 +823,7 @@ paths = [
 packages = ["tokmd-analysis"]
 proof = [
   "cargo test -p tokmd-analysis --all-features assets --verbose",
-  "cargo test -p tokmd-analysis --all-features content --verbose",
+  "cargo test --locked -p tokmd-analysis --all-features content --verbose",
   "cargo test --locked -p tokmd-analysis --all-features --lib io_ --verbose",
   "cargo test --locked -p tokmd-analysis --no-default-features --lib io_ --verbose",
   "cargo clippy --locked -p tokmd-analysis --no-default-features --lib -- -D warnings",
@@ -1934,6 +1936,7 @@ paths = [
   "crates/tokmd-types/src/packet_siblings.rs",
   "crates/tokmd-types/src/inventory.rs",
   "crates/tokmd-types/src/lib.rs",
+  "crates/tokmd-types/tests/feature_stability_w53.rs",
   "crates/tokmd-types/tests/schema*.rs",
   "docs/SCHEMA.md",
   "docs/adr/0007-schema-family-versioning.md",
@@ -1952,6 +1955,7 @@ proof = [
   "cargo test -p tokmd-types tokmd_packets --verbose",
   "cargo test -p tokmd-types packet_siblings --verbose",
   "cargo test -p tokmd-types schema --verbose",
+  "cargo test --locked -p tokmd-types --no-default-features --test feature_stability_w53 --verbose",
   "cargo test -p tokmd --test schema_sync --verbose",
   "cargo test -p tokmd --test schema_doc_sync --verbose",
   "cargo xtask docs --check",
