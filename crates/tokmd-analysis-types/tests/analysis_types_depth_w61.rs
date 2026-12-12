@@ -85,7 +85,7 @@ fn minimal_receipt() -> AnalysisReceipt {
 // ══════════════════════════════════════════════════════════════════════
 
 #[test]
-fn schema_version_is_9() {
+fn schema_version_is_10() {
     assert_eq!(ANALYSIS_SCHEMA_VERSION, 10);
 }
 

@@ -743,33 +743,39 @@ fn effort_confidence_distinguishes_signal_coverage() -> anyhow::Result<()> {
     assert!(high_conf.reasons.is_empty());
     assert!(high_conf.data_coverage_pct.unwrap_or(0.0) > 0.72);
 
-    let unavailable = ComplexityReport {
-        coverage: Some(ComplexityCoverage {
-            status: ComplexityCoverageStatus::Unavailable,
-            eligible_files: 0,
-            analyzed_files: 0,
-            analyzed_lines: 0,
-            outcomes: vec![],
-        }),
-        avg_cyclomatic: 0.0,
-        max_cyclomatic: 0,
-        ..complexity
-    };
-    let report_unavailable = build_effort_report(
-        Path::new("."),
-        &export_low,
-        &make_derived(100, 0.0, 0),
-        None,
-        Some(&unavailable),
-        None,
-        None,
-        &req,
-    )?;
-    assert_eq!(
-        report_unavailable.confidence.data_coverage_pct,
-        low_conf.data_coverage_pct
-    );
-    assert_eq!(report_unavailable.confidence.reasons, low_conf.reasons);
+    for (status, eligible_files, analyzed_files) in [
+        (ComplexityCoverageStatus::Unavailable, 0, 0),
+        (ComplexityCoverageStatus::Complete, 1, 1),
+        (ComplexityCoverageStatus::Partial, 2, 1),
+    ] {
+        let no_signal = ComplexityReport {
+            coverage: Some(ComplexityCoverage {
+                status,
+                eligible_files,
+                analyzed_files,
+                analyzed_lines: 0,
+                outcomes: vec![],
+            }),
+            avg_cyclomatic: 0.0,
+            max_cyclomatic: 0,
+            ..complexity.clone()
+        };
+        let report_no_signal = build_effort_report(
+            Path::new("."),
+            &export_low,
+            &make_derived(100, 0.0, 0),
+            None,
+            Some(&no_signal),
+            None,
+            None,
+            &req,
+        )?;
+        assert_eq!(
+            report_no_signal.confidence.data_coverage_pct,
+            low_conf.data_coverage_pct
+        );
+        assert_eq!(report_no_signal.confidence.reasons, low_conf.reasons);
+    }
     Ok(())
 }
 

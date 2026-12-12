@@ -514,11 +514,14 @@ counts physical lines passed to the heuristic, including any final partial line,
 across all analyzed files before the top-file display cap. Existing scoring
 formulas continue to use the same kinds of inputs.
 
-Coverage is `unavailable` when no source lines were analyzed. It is `partial`
-when some lines were analyzed and any outcome is unmeasured or clipped.
-`complete` indicates every parent path was measured without clipping.
-When coverage is unavailable, consumers must treat complexity summary zeroes as
-unavailable and no maintainability or debt grade is emitted. Historical v9
+Coverage is `unavailable` when no eligible files were analyzed. It is `complete`
+when at least one eligible file was analyzed and every eligible file was
+measured without clipping. Otherwise coverage is `partial`. Unsupported
+languages remain visible in the inventory and do not affect eligibility.
+An empty text file counts as analyzed even though it contributes zero lines.
+When `analyzed_lines` is zero, no maintainability or debt grade is emitted
+and effort confidence receives no complexity evidence. Consumers must treat
+summary zeroes as unavailable when coverage is unavailable. Historical v9
 receipts deserialize with no coverage field. A missing field means coverage is
 unknown. Strict v9 schema consumers need to update their version check for v10.
 Rust callers constructing `ComplexityReport` directly must initialize `coverage`.

@@ -61,8 +61,11 @@ pub struct ComplexityReport {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ComplexityCoverage {
     pub status: ComplexityCoverageStatus,
+    /// Parent paths in supported languages, including failed or skipped reads.
     pub eligible_files: usize,
+    /// Eligible files measured, including empty files and clipped prefixes.
     pub analyzed_files: usize,
+    /// Physical lines passed to the heuristic, including any final partial line.
     pub analyzed_lines: usize,
     pub outcomes: Vec<ComplexityFileObservation>,
 }
@@ -70,8 +73,11 @@ pub struct ComplexityCoverage {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum ComplexityCoverageStatus {
+    /// Every eligible file was measured in full, including at least one file.
     Complete,
+    /// Some eligible files were measured, with at least one skipped or clipped.
     Partial,
+    /// No eligible file was measured.
     Unavailable,
 }
 
@@ -82,6 +88,7 @@ pub struct ComplexityFileObservation {
     pub outcome: ComplexityFileOutcome,
     pub truncated_by: Option<ComplexityTruncation>,
     pub omitted_bytes: u64,
+    /// Physical lines passed to the heuristic, including any final partial line.
     pub analyzed_lines: usize,
 }
 

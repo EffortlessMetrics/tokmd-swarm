@@ -47,6 +47,7 @@ pub(crate) fn handle(
     // Clear the stderr spinner before the report is written to stdout.
     progress.finish_and_clear();
 
-    format::print_lang_report(&report, &scan_opts, &args)?;
-    Ok(())
+    crate::stdout::emit("lang report", |out| {
+        format::write_lang_report_to(out, &report, &scan_opts, &args)
+    })
 }

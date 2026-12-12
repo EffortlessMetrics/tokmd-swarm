@@ -51097,44 +51097,6 @@ line = 104
 column = 16
 
 [[allow]]
-id = "panic-2695"
-path = "crates/tokmd/tests/determinism_hardening_w51.rs"
-family = "expect"
-classification = "test_helper"
-owner = "tokmd"
-explanation = "test helper; preferred fix is fallible test utilities"
-expires = "2026-12-31"
-
-[allow.selector]
-kind = "method_call"
-container = "w51_analyze_schema_version_is_9"
-callee = "expect"
-receiver_fingerprint = "serde_json :: from_slice (& o . stdout)"
-
-[allow.last_seen]
-line = 486
-column = 22
-
-[[allow]]
-id = "panic-2696"
-path = "crates/tokmd/tests/determinism_hardening_w51.rs"
-family = "expect"
-classification = "test_helper"
-owner = "tokmd"
-explanation = "test helper; preferred fix is fallible test utilities"
-expires = "2026-12-31"
-
-[allow.selector]
-kind = "method_call"
-container = "w51_analyze_schema_version_is_9"
-callee = "expect"
-receiver_fingerprint = "tokmd_cmd () . args ([\"analyze\" , \".\" , \"--preset\" , \"receipt\" , \"--format\" , \"json\"]) . output ()"
-
-[allow.last_seen]
-line = 481
-column = 12
-
-[[allow]]
 id = "panic-2697"
 path = "crates/tokmd/tests/determinism_hardening_w51.rs"
 family = "expect"
@@ -395052,82 +395014,6 @@ receiver_fingerprint = "serde_json :: to_string_pretty (value)"
 [allow.last_seen]
 line = 517
 column = 19
-
-[[allow]]
-id = "panic-20801"
-path = "xtask/src/tasks/ci_lane_whitelist.rs"
-family = "expect"
-classification = "tooling"
-owner = "xtask"
-explanation = "xtask helper; migrate to fallible path in follow-up"
-expires = "2026-12-31"
-
-[allow.selector]
-kind = "method_call"
-container = "tests::duplicate_of_existing_lane_is_ok"
-callee = "expect"
-receiver_fingerprint = "chrono :: NaiveDate :: from_ymd_opt (2026 , 5 , 7)"
-
-[allow.last_seen]
-line = 723
-column = 20
-
-[[allow]]
-id = "panic-20802"
-path = "xtask/src/tasks/ci_lane_whitelist.rs"
-family = "expect"
-classification = "tooling"
-owner = "xtask"
-explanation = "xtask helper; migrate to fallible path in follow-up"
-expires = "2026-12-31"
-
-[allow.selector]
-kind = "method_call"
-container = "tests::duplicate_of_missing_lane_is_finding"
-callee = "expect"
-receiver_fingerprint = "chrono :: NaiveDate :: from_ymd_opt (2026 , 5 , 7)"
-
-[allow.last_seen]
-line = 738
-column = 20
-
-[[allow]]
-id = "panic-20803"
-path = "xtask/src/tasks/ci_lane_whitelist.rs"
-family = "expect"
-classification = "tooling"
-owner = "xtask"
-explanation = "xtask helper; migrate to fallible path in follow-up"
-expires = "2026-12-31"
-
-[allow.selector]
-kind = "method_call"
-container = "tests::expired_lane_is_finding"
-callee = "expect"
-receiver_fingerprint = "chrono :: NaiveDate :: from_ymd_opt (2026 , 5 , 7)"
-
-[allow.last_seen]
-line = 708
-column = 20
-
-[[allow]]
-id = "panic-20804"
-path = "xtask/src/tasks/ci_lane_whitelist.rs"
-family = "expect"
-classification = "tooling"
-owner = "xtask"
-explanation = "xtask helper; migrate to fallible path in follow-up"
-expires = "2026-12-31"
-
-[allow.selector]
-kind = "method_call"
-container = "tests::lane_missing_owner_is_finding"
-callee = "expect"
-receiver_fingerprint = "chrono :: NaiveDate :: from_ymd_opt (2026 , 5 , 7)"
-
-[allow.last_seen]
-line = 693
-column = 20
 
 [[allow]]
 id = "panic-20805"

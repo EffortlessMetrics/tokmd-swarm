@@ -45,6 +45,78 @@ fn test_run_generates_artifacts() {
 }
 
 #[test]
+fn run_analysis_uses_the_inventory_written_to_the_export() -> anyhow::Result<()> {
+    use anyhow::Context;
+
+    let dir = tempdir()?;
+    let root = dir.path();
+    let output = root.join("out");
+    fs::create_dir(root.join("src"))?;
+    fs::write(
+        root.join("src/alpha.rs"),
+        "// note\npub fn alpha() {}\n\npub fn beta() {}\n",
+    )?;
+    fs::write(root.join("src/gamma.py"), "def gamma():\n    return 3\n")?;
+    cargo_bin_cmd!("tokmd")
+        .current_dir(root)
+        .args([
+            "--no-progress",
+            "--config",
+            "none",
+            "run",
+            "src",
+            "--output-dir",
+            "out",
+            "--analysis",
+            "receipt",
+        ])
+        .assert()
+        .success();
+
+    let run: tokmd_types::RunReceipt =
+        serde_json::from_slice(&fs::read(output.join("receipt.json"))?)?;
+    let export = fs::read_to_string(output.join(&run.export_file))?;
+    let mut lines = export.lines();
+    let meta: serde_json::Value = serde_json::from_str(lines.next().context("export metadata")?)?;
+    let rows = lines
+        .map(serde_json::from_str)
+        .collect::<Result<Vec<tokmd_types::FileRow>, _>>()?;
+    let mut paths: Vec<_> = rows.iter().map(|row| row.path.as_str()).collect();
+    paths.sort_unstable();
+    assert_eq!(paths, ["src/alpha.rs", "src/gamma.py"]);
+
+    let analysis: tokmd_analysis_types::AnalysisReceipt =
+        serde_json::from_slice(&fs::read(output.join("analysis.json"))?)?;
+    let source = analysis.source;
+    assert_eq!(source.inputs, ["src"]);
+    assert_eq!(
+        source.export_path.as_deref(),
+        Some(run.export_file.as_str())
+    );
+    assert_eq!(source.export_schema_version, Some(run.schema_version));
+    assert_eq!(
+        meta["args"]["module_roots"],
+        serde_json::json!(source.module_roots)
+    );
+    let report = analysis.derived.context("analysis totals")?;
+    let totals = report.totals;
+    assert_eq!(
+        (
+            totals.files,
+            totals.code,
+            totals.comments,
+            totals.blanks,
+            totals.lines
+        ),
+        (2, 4, 1, 1, 6)
+    );
+    assert_eq!(report.max_file.overall.path, "src/alpha.rs");
+    let markdown = fs::read_to_string(output.join("analysis.md"))?;
+    assert!(markdown.contains("|2|4|1|1|6|"));
+    Ok(())
+}
+
+#[test]
 fn run_with_in_tree_output_preserves_inventory_on_identical_retry() -> anyhow::Result<()> {
     let dir = tempdir()?;
     let repo_name = if cfg!(windows) {

@@ -239,7 +239,7 @@
     },
     "ChildIncludeMode": {
       "enum": ["separate", "parents-only"],
-      "description": "How embedded languages are handled in module/export reports. 'separate' includes child rows, 'parents-only' excludes them."
+      "description": "Child detail collection mode. 'separate' includes embedded-language detail rows and 'parents-only' omits them. Export emits the collected rows. Both modes count embedded code once per parent row in module summaries."
     },
     "AnalysisReceipt": {
       "type": "object",

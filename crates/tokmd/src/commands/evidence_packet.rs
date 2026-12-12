@@ -25,7 +25,7 @@ pub(crate) fn handle(args: cli::EvidencePacketArgs) -> Result<()> {
     write_manifest(&args.output, &manifest)?;
 
     let json = serde_json::to_string_pretty(&manifest)?;
-    println!("{json}");
+    crate::stdout::line("evidence packet manifest", json)?;
 
     if manifest.status == EvidencePacketStatus::Failed {
         let detail = if manifest.errors.is_empty() {

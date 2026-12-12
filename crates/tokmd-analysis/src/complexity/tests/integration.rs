@@ -7,8 +7,8 @@ use std::fs;
 use std::path::PathBuf;
 
 use crate::complexity::build_complexity_report;
-use tokmd_analysis_types::AnalysisLimits;
 use tokmd_analysis_types::ComplexityRisk;
+use tokmd_analysis_types::{AnalysisLimits, ComplexityCoverageStatus, ComplexityFileOutcome};
 use tokmd_types::{ChildIncludeMode, ExportData, FileKind, FileRow};
 
 // ---------------------------------------------------------------------------
@@ -553,6 +553,67 @@ fn branchy(x: i32, y: bool) -> i32 {
 }
 
 #[test]
+fn coverage_only_requires_supported_parent_files() -> anyhow::Result<()> {
+    let (dir, paths) = write_temp_files(&[("src.rs", "fn run() {}\n"), ("notes.md", "# Doc\n")]);
+    let notes = make_row("notes.md", ".", "Markdown", 1);
+    let export = make_export(vec![make_row("src.rs", ".", "Rust", 1), notes.clone()]);
+    let limits = default_limits();
+    let report = build_complexity_report(dir.path(), &paths, &export, &limits, false)?;
+    let coverage = report
+        .coverage
+        .ok_or_else(|| anyhow::anyhow!("missing coverage"))?;
+    assert_eq!(coverage.status, ComplexityCoverageStatus::Complete);
+    assert_eq!((coverage.analyzed_files, coverage.eligible_files), (1, 1));
+    assert!(super::super::complexity_warnings(&coverage, &limits).is_empty());
+    assert_eq!(coverage.outcomes.len(), 2);
+    assert_eq!(coverage.outcomes[0].path, "notes.md");
+    assert_eq!(
+        coverage.outcomes[0].outcome,
+        ComplexityFileOutcome::UnsupportedLanguage
+    );
+
+    let docs = make_export(vec![notes]);
+    let report = build_complexity_report(dir.path(), &paths, &docs, &limits, false)?;
+    let coverage = report
+        .coverage
+        .ok_or_else(|| anyhow::anyhow!("missing coverage"))?;
+    assert_eq!(coverage.status, ComplexityCoverageStatus::Unavailable);
+    assert_eq!((coverage.analyzed_files, coverage.eligible_files), (0, 0));
+    assert!(report.maintainability_index.is_none());
+    assert!(report.technical_debt.is_none());
+    Ok(())
+}
+
+#[test]
+fn coverage_counts_empty_files_without_assigning_a_grade() -> anyhow::Result<()> {
+    let (dir, mut paths) = write_temp_files(&[("empty.rs", "")]);
+    let mut export = make_export(vec![make_row("empty.rs", ".", "Rust", 0)]);
+    for status in [
+        ComplexityCoverageStatus::Complete,
+        ComplexityCoverageStatus::Partial,
+    ] {
+        let report =
+            build_complexity_report(dir.path(), &paths, &export, &default_limits(), false)?;
+        let coverage = report
+            .coverage
+            .ok_or_else(|| anyhow::anyhow!("missing coverage"))?;
+        assert_eq!(coverage.status, status);
+        assert_eq!(coverage.analyzed_files, 1);
+        assert_eq!(coverage.eligible_files, paths.len());
+        assert_eq!(coverage.analyzed_lines, 0);
+        assert_eq!(
+            coverage.outcomes[0].outcome,
+            ComplexityFileOutcome::Analyzed
+        );
+        assert!(report.maintainability_index.is_none());
+        assert!(report.technical_debt.is_none());
+        paths.push(PathBuf::from("missing.rs"));
+        export.rows.push(make_row("missing.rs", ".", "Rust", 4));
+    }
+    Ok(())
+}
+
+#[test]
 fn coverage_discloses_failed_read_and_recovers_on_retry() -> anyhow::Result<()> {
     let (dir, mut paths) = write_temp_files(&[("simple.rs", "fn simple() {}\n")]);
     paths.push(PathBuf::from("branching.rs"));
@@ -648,6 +709,43 @@ fn coverage_for_unselected_inventory_has_no_grade() -> anyhow::Result<()> {
     assert_eq!(json["coverage"]["eligible_files"], 1);
     assert_eq!(json["coverage"]["analyzed_files"], 0);
     assert_eq!(json["coverage"]["outcomes"][0]["outcome"], "not_selected");
+    Ok(())
+}
+
+#[test]
+fn coverage_zero_byte_limits_only_report_unavailable() -> anyhow::Result<()> {
+    let (dir, paths) = write_temp_files(&[("file.rs", "fn run() {}\n")]);
+    let export = make_export(vec![make_row("file.rs", ".", "Rust", 1)]);
+    for (max_bytes, max_file_bytes, label) in [
+        (Some(0), None, "max_bytes=0"),
+        (None, Some(0), "max_file_bytes=0"),
+    ] {
+        let limits = AnalysisLimits {
+            max_bytes,
+            max_file_bytes,
+            ..default_limits()
+        };
+        let report = build_complexity_report(dir.path(), &paths, &export, &limits, false)?;
+        let coverage = report
+            .coverage
+            .ok_or_else(|| anyhow::anyhow!("missing coverage"))?;
+        let warnings = super::super::complexity_warnings(&coverage, &limits);
+        assert_eq!(coverage.status, ComplexityCoverageStatus::Unavailable);
+        assert!(
+            warnings.iter().any(|warning| warning.contains(label)),
+            "{warnings:?}"
+        );
+        assert!(
+            warnings
+                .iter()
+                .any(|warning| warning.contains("unavailable")),
+            "{warnings:?}"
+        );
+        assert!(
+            warnings.iter().all(|warning| !warning.contains("partial")),
+            "{warnings:?}"
+        );
+    }
     Ok(())
 }
 
