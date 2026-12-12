@@ -2,7 +2,7 @@ schema_version = "1.0"
 policy = "ci-lane-whitelist"
 owner = "release/ci"
 status = "advisory"
-updated = "2026-08-08"
+updated = "2026-12-12"
 
 # CI lane whitelist: every CI item maps to purpose, cost, trigger, owner,
 # and evidence. Reviewers and `cargo xtask ci-lane-whitelist` read from this
@@ -27,10 +27,13 @@ em_ci_small        = 1.0
 # Frontdoor / cheap default-PR lanes
 # -----------------------------------------------------------------------
 
+# The 36 November expiries were source-reviewed under #781 against bd18441b.
+# Renewal preserves behavior and cost; the PR retains lane-by-lane evidence.
+
 [[lane]]
 id               = "msrv_check"
 workflow         = ".github/workflows/ci.yml"
-job              = "MSRV Check"
+job              = "${{ github.event_name == 'pull_request' && (github.event.action != 'labeled' || github.event.label.name != 'ci:qualify') && 'Observation - ' || '' }}MSRV Check"
 kind             = "compatibility"
 tier             = "frontdoor"
 default_pr       = true
@@ -44,13 +47,54 @@ proof_obligation = "Run cargo check on the MSRV toolchain."
 evidence         = ["job logs"]
 allowed_triggers = ["pull_request", "push"]
 duplicate_of     = []
-review_after     = "2026-06-07"
-expires          = "2026-11-07"
+review_after     = "2026-12-11"
+expires          = "2027-02-11"
+
+[[lane]]
+id               = "admission"
+workflow         = ".github/workflows/ci.yml"
+job              = "${{ github.event_name == 'pull_request' && (github.event.action != 'labeled' || github.event.label.name != 'ci:qualify') && 'Observation - ' || '' }}Admit explicit qualification"
+kind             = "planner"
+tier             = "frontdoor"
+default_pr       = true
+blocking         = true
+runner           = "ubuntu_latest"
+base_lem         = 1
+owner            = "release/ci"
+intent           = "Admit only an explicit exact-source qualification request before heavyweight proof."
+failure_mode     = "Unrequested, stale or wrong-source work produces a misleading qualification."
+proof_obligation = "Validate native request, checkout, head/base/merge source refs and shared deadline; refuse unsupported dispatch proof."
+evidence         = ["job logs", "job outputs"]
+allowed_triggers = ["pull_request", "push", "workflow_dispatch"]
+duplicate_of     = []
+review_after     = "2026-10-17"
+expires          = "2027-04-17"
+
+[[lane]]
+id               = "qualification_context_name"
+workflow         = ".github/workflows/ci.yml"
+job              = "Tokmd Rust Result${{ github.event_name == 'pull_request' && (github.event.action != 'labeled' || github.event.label.name != 'ci:qualify') && ' (qualification not requested)' || '' }}"
+kind             = "planner"
+tier             = "frontdoor"
+# Naming metadata for the existing Rust job is not an additional default workload.
+default_pr       = false
+blocking         = true
+runner           = "ubuntu_latest"
+base_lem         = 1
+owner            = "release/ci"
+intent           = "Keep ordinary observation events outside the required qualification context."
+failure_mode     = "An unrelated label overwrites a qualified head or skipped work emits a passing required context."
+proof_obligation = "Name deliberate requests Tokmd Rust Result and give unrequested events a distinct observation suffix; preserve full Rust gate proof."
+evidence         = ["job logs", "native check names"]
+allowed_triggers = ["pull_request", "push", "workflow_dispatch"]
+duplicate_of     = ["tokmd_rust_result"]
+review_after     = "2026-10-17"
+expires          = "2027-04-17"
 
 [[lane]]
 id               = "route_ci_runner"
 workflow         = ".github/workflows/ci.yml"
-job              = "Route CI runner"
+job              = "${{ github.event_name == 'pull_request' && (github.event.action != 'labeled' || github.event.label.name != 'ci:qualify') && 'Observation - ' || '' }}Route CI runner"
 kind             = "planner"
 tier             = "frontdoor"
 default_pr       = true
@@ -60,12 +104,12 @@ base_lem         = 1
 owner            = "release/ci"
 intent           = "Choose self-hosted primary vs GitHub-hosted overflow for the single tight gate."
 failure_mode     = "Gate job lands on the wrong runner class without a receipt."
-proof_obligation = "Emit runner and runner_kind outputs from org runner discovery."
+proof_obligation = "After admission, choose an idle trusted Rust runner or hosted fallback and emit runner and runner_kind. Forks, missing credentials and unavailable discovery use the fallback."
 evidence         = ["job outputs"]
 allowed_triggers = ["pull_request", "push"]
 duplicate_of     = []
-review_after     = "2026-07-07"
-expires          = "2026-12-07"
+review_after     = "2027-01-11"
+expires          = "2027-02-11"
 
 [[lane]]
 id               = "tokmd_rust_result"
@@ -78,19 +122,19 @@ blocking         = true
 runner           = "mixed"
 base_lem         = 16
 owner            = "release/ci"
-intent           = "Single required check: serial gate, workspace tests, xtask tests, proof-policy, and advisory ub-review."
+intent           = "After admission, routing and Cargo Deny, run the locked gate, default-member tests, xtask tests and proof policy serially. UB Review is advisory."
 failure_mode     = "Deterministic static floor, core tests, or xtask tests reach main without the required gate passing."
 proof_obligation = "Run cargo --locked xtask gate --check, cargo test --locked --all-features, cargo test --locked -p xtask --all-features, and cargo --locked xtask proof-policy --check serially; assert every exit code before job exit."
 evidence         = ["target/ci-core/core.log", "target/ci-core/test.log", "target/ci-core/xtask_test.log", "target/ci-core/proof_policy.log", "job logs"]
 allowed_triggers = ["pull_request", "push"]
 duplicate_of     = []
-review_after     = "2026-07-07"
-expires          = "2026-12-07"
+review_after     = "2027-01-11"
+expires          = "2027-02-11"
 
 [[lane]]
 id               = "affected_proof_plan"
 workflow         = ".github/workflows/ci.yml"
-job              = "Affected Proof Plan"
+job              = "${{ github.event_name == 'pull_request' && (github.event.action != 'labeled' || github.event.label.name != 'ci:qualify') && 'Observation - ' || '' }}Affected Proof Plan"
 kind             = "planner"
 tier             = "frontdoor"
 default_pr       = true
@@ -110,13 +154,13 @@ evidence = [
 ]
 allowed_triggers = ["pull_request"]
 duplicate_of     = ["pr_plan_advisory"]
-review_after     = "2026-08-08"
-expires          = "2026-11-07"
+review_after     = "2026-12-11"
+expires          = "2027-02-11"
 
 [[lane]]
 id               = "ci_detect_risk_packs"
 workflow         = ".github/workflows/ci.yml"
-job              = "Detect risk packs"
+job              = "${{ github.event_name == 'pull_request' && (github.event.action != 'labeled' || github.event.label.name != 'ci:qualify') && 'Observation - ' || '' }}Detect risk packs"
 kind             = "planner"
 tier             = "frontdoor"
 default_pr       = true
@@ -130,13 +174,13 @@ proof_obligation = "Run the workflow path classifier and expose risk-pack output
 evidence         = ["job outputs"]
 allowed_triggers = ["pull_request", "push"]
 duplicate_of     = ["affected_proof_plan"]
-review_after     = "2026-06-07"
-expires          = "2026-11-07"
+review_after     = "2026-12-11"
+expires          = "2027-02-11"
 
 [[lane]]
 id               = "fast_proof_run_advisory"
 workflow         = ".github/workflows/ci.yml"
-job              = "Fast Proof Run (Advisory)"
+job              = "${{ github.event_name == 'pull_request' && (github.event.action != 'labeled' || github.event.label.name != 'ci:qualify') && 'Observation - ' || '' }}Fast Proof Run (Advisory)"
 kind             = "proof"
 tier             = "frontdoor"
 default_pr       = true
@@ -150,13 +194,13 @@ proof_obligation = "Run cargo xtask proof --profile fast --run-required --allow-
 evidence         = ["target/proof-run/proof-run-summary.json", "target/proof-run/proof-run-observation.json"]
 allowed_triggers = ["pull_request"]
 duplicate_of     = ["tokmd_rust_result", "affected_proof_plan"]
-review_after     = "2026-06-07"
-expires          = "2026-11-07"
+review_after     = "2026-12-11"
+expires          = "2027-02-11"
 
 [[lane]]
 id               = "feature_boundaries"
 workflow         = ".github/workflows/ci.yml"
-job              = "Feature Boundaries"
+job              = "${{ github.event_name == 'pull_request' && (github.event.action != 'labeled' || github.event.label.name != 'ci:qualify') && 'Observation - ' || '' }}Feature Boundaries"
 kind             = "rust"
 tier             = "frontdoor"
 default_pr       = true
@@ -170,13 +214,13 @@ proof_obligation = "Retain both tokmd-analysis feature suites and boundaries-che
 evidence         = ["job logs"]
 allowed_triggers = ["pull_request", "push"]
 duplicate_of     = []
-review_after     = "2026-06-07"
-expires          = "2026-11-07"
+review_after     = "2026-12-11"
+expires          = "2027-02-11"
 
 [[lane]]
 id               = "typos"
 workflow         = ".github/workflows/ci.yml"
-job              = "Typos"
+job              = "${{ github.event_name == 'pull_request' && (github.event.action != 'labeled' || github.event.label.name != 'ci:qualify') && 'Observation - ' || '' }}Typos"
 kind             = "lint"
 tier             = "frontdoor"
 default_pr       = true
@@ -190,13 +234,13 @@ proof_obligation = "Install checksum-verified typos 1.49.0 with the pinned bound
 evidence         = ["job logs"]
 allowed_triggers = ["pull_request", "push"]
 duplicate_of     = []
-review_after     = "2026-06-07"
-expires          = "2026-11-07"
+review_after     = "2026-12-11"
+expires          = "2027-02-11"
 
 [[lane]]
 id               = "cargo_deny"
 workflow         = ".github/workflows/ci.yml"
-job              = "Cargo Deny"
+job              = "${{ github.event_name == 'pull_request' && (github.event.action != 'labeled' || github.event.label.name != 'ci:qualify') && 'Observation - ' || '' }}Cargo Deny"
 kind             = "supply_chain"
 tier             = "frontdoor"
 default_pr       = true
@@ -210,13 +254,13 @@ proof_obligation = "Run cargo deny --all-features check."
 evidence         = ["job logs"]
 allowed_triggers = ["pull_request", "push"]
 duplicate_of     = []
-review_after     = "2026-06-07"
-expires          = "2026-11-07"
+review_after     = "2026-12-11"
+expires          = "2027-02-11"
 
 [[lane]]
 id               = "version_consistency"
 workflow         = ".github/workflows/ci.yml"
-job              = "Version consistency"
+job              = "${{ github.event_name == 'pull_request' && (github.event.action != 'labeled' || github.event.label.name != 'ci:qualify') && 'Observation - ' || '' }}Version consistency"
 kind             = "release"
 tier             = "frontdoor"
 default_pr       = true
@@ -230,13 +274,13 @@ proof_obligation = "Run cargo xtask version-consistency."
 evidence         = ["job logs"]
 allowed_triggers = ["pull_request", "push"]
 duplicate_of     = []
-review_after     = "2026-06-07"
-expires          = "2026-11-07"
+review_after     = "2026-12-11"
+expires          = "2027-02-11"
 
 [[lane]]
 id               = "docs_check"
 workflow         = ".github/workflows/ci.yml"
-job              = "Docs Check"
+job              = "${{ github.event_name == 'pull_request' && (github.event.action != 'labeled' || github.event.label.name != 'ci:qualify') && 'Observation - ' || '' }}Docs Check"
 kind             = "docs"
 tier             = "frontdoor"
 default_pr       = true
@@ -250,8 +294,8 @@ proof_obligation = "Run cargo xtask docs --check."
 evidence         = ["job logs"]
 allowed_triggers = ["pull_request", "push"]
 duplicate_of     = []
-review_after     = "2026-06-07"
-expires          = "2026-11-07"
+review_after     = "2026-12-11"
+expires          = "2027-02-11"
 
 # -----------------------------------------------------------------------
 # Build and risk-gated CI lanes
@@ -265,7 +309,7 @@ expires          = "2026-11-07"
 [[lane]]
 id               = "build_test_windows"
 workflow         = ".github/workflows/ci.yml"
-job              = "Build & Test (Windows)"
+job              = "${{ github.event_name == 'pull_request' && (github.event.action != 'labeled' || github.event.label.name != 'ci:qualify') && 'Observation - ' || '' }}Build & Test (Windows)"
 kind             = "rust"
 tier             = "risk-gated"
 default_pr       = false
@@ -281,13 +325,13 @@ allowed_triggers = ["pull_request", "push"]
 expensive        = true
 labels           = ["windows"]
 duplicate_of     = ["tokmd_rust_result"]
-review_after     = "2026-06-07"
-expires          = "2026-11-07"
+review_after     = "2026-12-11"
+expires          = "2027-02-11"
 
 [[lane]]
 id                     = "wasm_compile_test"
 workflow               = ".github/workflows/ci.yml"
-job                    = "Wasm Compile & Test"
+job              = "${{ github.event_name == 'pull_request' && (github.event.action != 'labeled' || github.event.label.name != 'ci:qualify') && 'Observation - ' || '' }}Wasm Compile & Test"
 kind                   = "wasm"
 tier                   = "risk-gated"
 default_pr             = false
@@ -303,13 +347,13 @@ allowed_triggers       = ["pull_request", "push"]
 expensive              = true
 labels                 = ["wasm"]
 duplicate_of           = []
-review_after           = "2026-06-07"
-expires                = "2026-11-07"
+review_after     = "2026-12-11"
+expires          = "2027-02-11"
 
 [[lane]]
 id                     = "nix_pr_package_gate"
 workflow               = ".github/workflows/ci.yml"
-job                    = "Nix PR Package Gate"
+job              = "${{ github.event_name == 'pull_request' && (github.event.action != 'labeled' || github.event.label.name != 'ci:qualify') && 'Observation - ' || '' }}Nix PR Package Gate"
 kind                   = "packaging"
 tier                   = "deep"
 default_pr             = false
@@ -325,13 +369,13 @@ allowed_triggers       = ["pull_request", "push"]
 expensive              = true
 labels                 = ["nix", "release-check"]
 duplicate_of           = ["publish_surface"]
-review_after           = "2026-06-07"
-expires                = "2026-11-07"
+review_after     = "2026-12-11"
+expires          = "2027-02-11"
 
 [[lane]]
 id                     = "mutation_required"
 workflow               = ".github/workflows/ci.yml"
-job                    = "Mutation Testing"
+job              = "${{ github.event_name == 'pull_request' && (github.event.action != 'labeled' || github.event.label.name != 'ci:qualify') && 'Observation - ' || '' }}Mutation Testing"
 kind                   = "mutation"
 tier                   = "deep"
 default_pr             = false
@@ -347,13 +391,13 @@ allowed_triggers       = ["pull_request", "push"]
 expensive              = true
 labels                 = ["mutation"]
 duplicate_of           = ["ripr_advisory"]
-review_after           = "2026-06-07"
-expires                = "2026-11-07"
+review_after     = "2026-12-11"
+expires          = "2027-02-11"
 
 [[lane]]
 id                     = "proptest_smoke"
 workflow               = ".github/workflows/ci.yml"
-job                    = "Proptest Smoke"
+job              = "${{ github.event_name == 'pull_request' && (github.event.action != 'labeled' || github.event.label.name != 'ci:qualify') && 'Observation - ' || '' }}Proptest Smoke"
 kind                   = "property"
 tier                   = "risk-gated"
 default_pr             = false
@@ -368,13 +412,13 @@ evidence               = ["job logs"]
 allowed_triggers       = ["pull_request", "push"]
 labels                 = ["property-tests"]
 duplicate_of           = []
-review_after           = "2026-08-08"
-expires                = "2026-11-07"
+review_after     = "2026-12-11"
+expires          = "2027-02-11"
 
 [[lane]]
 id                     = "publish_surface"
 workflow               = ".github/workflows/ci.yml"
-job                    = "Publish Surface"
+job              = "${{ github.event_name == 'pull_request' && (github.event.action != 'labeled' || github.event.label.name != 'ci:qualify') && 'Observation - ' || '' }}Publish Surface"
 kind                   = "release"
 tier                   = "risk-gated"
 default_pr             = true
@@ -388,8 +432,8 @@ proof_obligation       = "Run cargo xtask publish-surface --json --verify-publis
 evidence               = ["job logs"]
 allowed_triggers       = ["pull_request", "push"]
 duplicate_of           = ["nix_pr_package_gate"]
-review_after           = "2026-08-08"
-expires                = "2026-11-07"
+review_after     = "2026-12-11"
+expires          = "2027-02-11"
 
 # -----------------------------------------------------------------------
 # Swarm routed frontdoor lanes
@@ -412,7 +456,7 @@ expires                = "2026-11-07"
 [[lane]]
 id               = "build_macos_push"
 workflow         = ".github/workflows/ci.yml"
-job              = "Build & Test (macOS)"
+job              = "${{ github.event_name == 'pull_request' && (github.event.action != 'labeled' || github.event.label.name != 'ci:qualify') && 'Observation - ' || '' }}Build & Test (macOS)"
 kind             = "rust"
 tier             = "deep"
 default_pr       = false
@@ -428,8 +472,8 @@ allowed_triggers = ["push"]
 expensive        = true
 expensive_reason = "macOS-hosted runner minutes are billed at 10× Linux."
 duplicate_of     = []
-review_after     = "2026-06-07"
-expires          = "2026-11-07"
+review_after     = "2026-12-11"
+expires          = "2027-02-11"
 
 # -----------------------------------------------------------------------
 # Required summary
@@ -444,7 +488,7 @@ expires          = "2026-11-07"
 [[lane]]
 id               = "no_bare_self_hosted"
 workflow         = ".github/workflows/ci-policy.yml"
-job              = "No Bare Self-Hosted Routing"
+job              = "${{ github.event_name == 'pull_request' && (github.event.action != 'labeled' || github.event.label.name != 'ci:qualify') && 'Observation - ' || '' }}No Bare Self-Hosted Routing"
 kind             = "policy"
 tier             = "frontdoor"
 default_pr       = true
@@ -454,17 +498,17 @@ base_lem         = 1
 owner            = "release/ci"
 intent           = "Reject bare self-hosted/linux/x64 runner routing before runner-group access expands."
 failure_mode     = "A workflow can accidentally land broad CI on the wrong self-hosted capacity class."
-proof_obligation = "Run scripts/check-no-bare-self-hosted.sh .github/workflows."
+proof_obligation = "Check .github/workflows with scripts/check-no-bare-self-hosted.sh on main pushes and admitted PR requests."
 evidence         = ["job logs"]
 allowed_triggers = ["pull_request", "push"]
 duplicate_of     = []
-review_after     = "2026-06-21"
-expires          = "2026-11-21"
+review_after     = "2027-01-11"
+expires          = "2027-02-11"
 
 [[lane]]
 id               = "ci_lane_whitelist"
 workflow         = ".github/workflows/ci-policy.yml"
-job              = "CI Lane Whitelist"
+job              = "${{ github.event_name == 'pull_request' && (github.event.action != 'labeled' || github.event.label.name != 'ci:qualify') && 'Observation - ' || '' }}CI Lane Whitelist"
 kind             = "policy"
 tier             = "frontdoor"
 default_pr       = true
@@ -478,13 +522,13 @@ proof_obligation = "Run cargo xtask ci-lane-whitelist with --report-dir --strict
 evidence         = ["target/tokmd/reports/ci-lane-whitelist-report.txt"]
 allowed_triggers = ["pull_request", "push"]
 duplicate_of     = []
-review_after     = "2026-06-07"
-expires          = "2026-11-07"
+review_after     = "2026-12-11"
+expires          = "2027-02-11"
 
 [[lane]]
 id               = "ci_gate_contract_reference"
 workflow         = ".github/workflows/ci-policy.yml"
-job              = "CI Gate Contract (reference)"
+job              = "${{ github.event_name == 'pull_request' && (github.event.action != 'labeled' || github.event.label.name != 'ci:qualify') && 'Observation - ' || '' }}CI Gate Contract (reference)"
 kind             = "policy"
 tier             = "frontdoor"
 default_pr       = true
@@ -493,18 +537,18 @@ runner           = "ubuntu_latest"
 base_lem         = 2
 owner            = "release/ci"
 intent           = "Verify the reference single-tight CI gate fixture matches contract markers."
-failure_mode     = "Reference fixture drifts from the ub-review gate contract before live migration."
+failure_mode     = "A broken reference fixture would make the independent contract control unreliable."
 proof_obligation = "Run cargo xtask ci-gate-contract --check --workflow fixtures/ci-gate-contract/reference-ci.yml."
 evidence         = ["job logs"]
 allowed_triggers = ["pull_request", "push"]
 duplicate_of     = []
-review_after     = "2026-07-07"
-expires          = "2026-12-07"
+review_after     = "2027-01-11"
+expires          = "2027-02-11"
 
 [[lane]]
 id               = "ci_gate_contract_live_gap"
 workflow         = ".github/workflows/ci-policy.yml"
-job              = "CI Gate Contract (live gap)"
+job              = "${{ github.event_name == 'pull_request' && (github.event.action != 'labeled' || github.event.label.name != 'ci:qualify') && 'Observation - ' || '' }}CI Gate Contract (live gap)"
 kind             = "policy"
 tier             = "frontdoor"
 default_pr       = true
@@ -515,16 +559,16 @@ owner            = "release/ci"
 intent           = "Verify live ci.yml keeps the single-tight ub-review gate contract shape."
 failure_mode     = "Live workflow drifts from the phase-2 gate contract without detection."
 proof_obligation = "Run cargo xtask ci-gate-contract --check --workflow .github/workflows/ci.yml."
-evidence         = ["GITHUB_STEP_SUMMARY"]
+evidence         = ["job logs", "GITHUB_STEP_SUMMARY"]
 allowed_triggers = ["pull_request", "push"]
-duplicate_of     = ["ci_gate_contract_reference"]
-review_after     = "2026-07-07"
-expires          = "2026-12-07"
+duplicate_of     = []
+review_after     = "2027-01-11"
+expires          = "2027-02-11"
 
 [[lane]]
 id               = "pr_cockpit_report"
 workflow         = ".github/workflows/cockpit.yml"
-job              = "PR Cockpit Report"
+job              = "${{ github.event_name == 'pull_request' && (github.event.action != 'labeled' || github.event.label.name != 'ci:qualify') && 'Observation - ' || '' }}PR Cockpit Report"
 kind             = "report"
 tier             = "frontdoor"
 default_pr       = true
@@ -532,19 +576,19 @@ blocking         = false
 runner           = "ubuntu_latest"
 base_lem         = 3
 owner            = "core/policy"
-intent           = "Post the PR cockpit metrics comment on every PR."
+intent           = "Post cockpit metrics for explicitly qualified PRs."
 failure_mode     = "Reviewers lose at-a-glance change-surface metrics."
-proof_obligation = "Generate cockpit JSON via xtask cockpit and post comment."
+proof_obligation = "Generate sections and JSON through the installed tokmd cockpit CLI, post the PR comment and retain the receipt."
 evidence         = ["PR comment thollander/actions-comment-pull-request"]
 allowed_triggers = ["pull_request"]
 duplicate_of     = []
-review_after     = "2026-06-07"
-expires          = "2026-11-07"
+review_after     = "2026-12-11"
+expires          = "2027-02-11"
 
 [[lane]]
 id               = "no_panic_family"
 workflow         = ".github/workflows/no-panic-policy.yml"
-job              = "No-panic Family"
+job              = "${{ github.event_name == 'pull_request' && (github.event.action != 'labeled' || github.event.label.name != 'ci:qualify') && 'Observation - ' || '' }}No-panic Family"
 kind             = "policy"
 tier             = "frontdoor"
 default_pr       = true
@@ -554,17 +598,17 @@ base_lem         = 3
 owner            = "core/policy"
 intent           = "Verify the panic-family allowlist and stale-entry policy."
 failure_mode     = "Schema, stale-entry, or expired panic-family policy drift reaches main."
-proof_obligation = "Run cargo xtask check-no-panic-family --json."
+proof_obligation = "Run cargo xtask check-no-panic-family --strict --json-output and retain the report."
 evidence         = ["target/tokmd/reports/no-panic-report.json"]
 allowed_triggers = ["pull_request", "push"]
 duplicate_of     = ["tokmd_rust_result"]
-review_after     = "2026-06-07"
-expires          = "2026-11-07"
+review_after     = "2026-12-11"
+expires          = "2027-02-11"
 
 [[lane]]
 id               = "bindings_parity"
 workflow         = ".github/workflows/bindings-parity.yml"
-job              = "Bindings Parity (advisory)"
+job              = "${{ github.event_name == 'pull_request' && (github.event.action != 'labeled' || github.event.label.name != 'ci:qualify') && 'Observation - ' || '' }}Bindings Parity (advisory)"
 kind             = "policy"
 tier             = "frontdoor"
 default_pr       = false
@@ -574,17 +618,17 @@ base_lem         = 8
 owner            = "bindings"
 intent           = "Verify tokmd-core FFI envelope parity against shared fixtures and binding guard tests."
 failure_mode     = "Python/Node bindings drift from Rust FFI envelope without detection."
-proof_obligation = "Run cargo xtask bindings-parity --check."
+proof_obligation = "Run cargo xtask bindings-parity --check for selected binding paths and report fixture and guard-test outcomes."
 evidence         = ["target/tokmd/reports/bindings-parity-report.json"]
 allowed_triggers = ["pull_request", "push"]
 duplicate_of     = []
-review_after     = "2026-07-07"
-expires          = "2026-12-07"
+review_after     = "2027-01-11"
+expires          = "2027-02-11"
 
 [[lane]]
 id               = "clippy_exceptions"
 workflow         = ".github/workflows/clippy-exceptions-policy.yml"
-job              = "Clippy Exceptions"
+job              = "${{ github.event_name == 'pull_request' && (github.event.action != 'labeled' || github.event.label.name != 'ci:qualify') && 'Observation - ' || '' }}Clippy Exceptions"
 kind             = "policy"
 tier             = "frontdoor"
 default_pr       = true
@@ -598,13 +642,13 @@ proof_obligation = "Run cargo xtask check-clippy-exceptions --strict."
 evidence         = ["target/tokmd/reports/clippy-exceptions-stderr.txt"]
 allowed_triggers = ["pull_request", "push"]
 duplicate_of     = ["tokmd_rust_result"]
-review_after     = "2026-06-07"
-expires          = "2026-11-07"
+review_after     = "2026-12-11"
+expires          = "2027-02-11"
 
 [[lane]]
 id               = "pr_plan_advisory"
 workflow         = ".github/workflows/pr-plan.yml"
-job              = "PR Plan (advisory)"
+job              = "${{ github.event_name == 'pull_request' && (github.event.action != 'labeled' || github.event.label.name != 'ci:qualify') && 'Observation - ' || '' }}PR Plan (advisory)"
 kind             = "planner"
 tier             = "frontdoor"
 default_pr       = true
@@ -618,13 +662,13 @@ proof_obligation = "Run cargo xtask ci-plan --enforce and upload pr-plan plus pr
 evidence         = ["target/ci/ci-plan.json", "target/ci/proof-pack-route.json"]
 allowed_triggers = ["pull_request"]
 duplicate_of     = ["ci_detect_risk_packs"]
-review_after     = "2026-06-07"
-expires          = "2026-11-07"
+review_after     = "2026-12-11"
+expires          = "2027-02-11"
 
 [[lane]]
 id               = "ripr_advisory"
 workflow         = ".github/workflows/ripr.yml"
-job              = "ripr (advisory)"
+job              = "${{ github.event_name == 'pull_request' && (github.event.action != 'labeled' || github.event.label.name != 'ci:qualify') && 'Observation - ' || '' }}ripr (advisory)"
 kind             = "analysis"
 tier             = "frontdoor"
 default_pr       = true
@@ -638,13 +682,13 @@ proof_obligation = "Run cargo xtask ripr-pr and ripr-review-comments, then uploa
 evidence         = ["target/ripr/pr/repo-exposure.json", "target/ripr/pr/repo-exposure.md", "target/ripr/review/comments.json", "target/ripr/review/comments.md"]
 allowed_triggers = ["pull_request", "workflow_dispatch"]
 duplicate_of     = ["mutation_required"]
-review_after     = "2026-06-07"
-expires          = "2026-11-07"
+review_after     = "2026-12-11"
+expires          = "2027-02-11"
 
 [[lane]]
 id               = "rust_coverage"
 workflow         = ".github/workflows/coverage.yml"
-job              = "Codecov Coverage"
+job              = "${{ github.event_name == 'pull_request' && (github.event.action != 'labeled' || github.event.label.name != 'ci:qualify') && 'Observation - ' || '' }}Codecov Coverage"
 kind             = "coverage"
 tier             = "deep"
 default_pr       = false
@@ -665,13 +709,13 @@ allowed_triggers = ["pull_request", "push", "workflow_dispatch"]
 expensive        = true
 labels           = ["coverage"]
 duplicate_of     = []
-review_after     = "2026-06-07"
-expires          = "2026-11-07"
+review_after     = "2026-12-11"
+expires          = "2027-02-11"
 
 [[lane]]
 id               = "scoped_coverage_executor_non_required"
 workflow         = ".github/workflows/proof-executor.yml"
-job              = "Scoped Coverage Executor (Non-Required)"
+job              = "${{ github.event_name == 'pull_request' && (github.event.action != 'labeled' || github.event.label.name != 'ci:qualify') && 'Observation - ' || '' }}Scoped Coverage Executor (Non-Required)"
 kind             = "experimental"
 tier             = "deep"
 default_pr       = true
@@ -685,8 +729,8 @@ proof_obligation = "Run cargo xtask proof --profile affected with executor opt-i
 evidence         = ["target/proof/executor-summary.json"]
 allowed_triggers = ["pull_request", "workflow_dispatch"]
 duplicate_of     = ["affected_proof_plan"]
-review_after     = "2026-06-07"
-expires          = "2026-11-07"
+review_after     = "2026-12-11"
+expires          = "2027-02-11"
 
 [[lane]]
 id               = "collect_proof_executor_observations"
@@ -703,10 +747,10 @@ intent           = "Aggregate proof executor observations across recent runs."
 failure_mode     = "Observation history fragments and trend signal is lost."
 proof_obligation = "Run cargo xtask proof-execution-observations-summary against collected artifacts and the saved source-run window."
 evidence         = ["aggregated observations JSON"]
-allowed_triggers = ["workflow_dispatch", "schedule"]
+allowed_triggers = ["workflow_dispatch"]
 duplicate_of     = []
-review_after     = "2026-06-07"
-expires          = "2026-11-07"
+review_after     = "2026-12-11"
+expires          = "2027-02-11"
 
 [[lane]]
 id               = "nightly_fuzz"
@@ -726,8 +770,8 @@ evidence         = ["nightly fuzz logs and crashes/"]
 allowed_triggers = ["schedule", "workflow_dispatch"]
 expensive        = true
 duplicate_of     = []
-review_after     = "2026-06-07"
-expires          = "2026-11-07"
+review_after     = "2026-12-11"
+expires          = "2027-02-11"
 
 [[lane]]
 id               = "mutation_testing_calibration"
@@ -740,15 +784,15 @@ blocking         = false
 runner           = "ubuntu_latest"
 base_lem         = 90
 owner            = "testing/oracle"
-intent           = "Run cargo-mutants on a calibration cadence (label / dispatch / nightly)."
+intent           = "Run cargo-mutants over selected scopes on deliberate manual dispatch."
 failure_mode     = "Mutant survivors accumulate without anyone noticing."
 proof_obligation = "Run cargo-mutants over selected scopes."
 evidence         = ["mutants.out artifacts"]
-allowed_triggers = ["workflow_dispatch", "schedule"]
+allowed_triggers = ["workflow_dispatch"]
 expensive        = true
 duplicate_of     = ["mutation_required"]
-review_after     = "2026-06-07"
-expires          = "2026-11-07"
+review_after     = "2026-12-11"
+expires          = "2027-02-11"
 
 [[lane]]
 id               = "release_build"
@@ -767,8 +811,8 @@ proof_obligation = "Run release build steps."
 evidence         = ["release artifacts"]
 allowed_triggers = ["push"]
 duplicate_of     = []
-review_after     = "2026-06-07"
-expires          = "2026-11-07"
+review_after     = "2026-12-11"
+expires          = "2027-02-11"
 
 [[lane]]
 id               = "release_wasm"
@@ -783,12 +827,12 @@ base_lem         = 15
 owner            = "release/build"
 intent           = "Build the tokmd-wasm release artifact for tag pushes."
 failure_mode     = "WASM artifact missing from a release."
-proof_obligation = "Run wasm-pack build for tokmd-wasm."
+proof_obligation = "Build the archive-enabled WASM bundle, test the web runner and package its reproducible release artifact."
 evidence         = ["release WASM artifact"]
 allowed_triggers = ["push"]
 duplicate_of     = []
-review_after     = "2026-06-07"
-expires          = "2026-11-07"
+review_after     = "2026-12-11"
+expires          = "2027-02-11"
 
 [[lane]]
 id               = "release_create"
@@ -803,12 +847,12 @@ base_lem         = 5
 owner            = "release/publish"
 intent           = "Create the GitHub release with attached artifacts."
 failure_mode     = "Tag exists but no release page or attached artifacts."
-proof_obligation = "Run gh release create with artifacts."
+proof_obligation = "Use softprops/action-gh-release to create the exact tagged release with the collected artifacts, without moving latest."
 evidence         = ["GitHub release page"]
 allowed_triggers = ["push"]
 duplicate_of     = []
-review_after     = "2026-06-07"
-expires          = "2026-11-07"
+review_after     = "2026-12-11"
+expires          = "2027-02-11"
 
 [[lane]]
 id               = "release_publish_crates"
@@ -827,8 +871,8 @@ proof_obligation = "Run cargo publish in dependency order."
 evidence         = ["crates.io publish receipts"]
 allowed_triggers = ["push"]
 duplicate_of     = []
-review_after     = "2026-06-07"
-expires          = "2026-11-07"
+review_after     = "2026-12-11"
+expires          = "2027-02-11"
 
 [[lane]]
 id               = "release_docker"
@@ -841,14 +885,14 @@ blocking         = false
 runner           = "ubuntu_latest"
 base_lem         = 20
 owner            = "release/publish"
-intent           = "Build and push the release Docker image."
+intent           = "Promote the verified candidate digest to the exact release Docker tag."
 failure_mode     = "Docker image tag missing for a published release."
-proof_obligation = "Run docker buildx build and push."
+proof_obligation = "Read the verified-candidate source digest, use docker buildx imagetools create for the exact release tag and verify digest readback."
 evidence         = ["release workflow logs", "registry tag or manifest visibility check"]
 allowed_triggers = ["push"]
 duplicate_of     = []
-review_after     = "2026-06-07"
-expires          = "2026-11-07"
+review_after     = "2026-12-11"
+expires          = "2027-02-11"
 
 [[lane]]
 id               = "release_crates_recovery"
@@ -883,12 +927,12 @@ base_lem         = 75
 owner            = "release/ci"
 intent           = "Run complete exact-source release proof and emit one terminal decision receipt."
 failure_mode     = "Release acceptance interprets partial, moving-source, or unavailable proof as green."
-proof_obligation = "Check out immutable source/base SHAs, record every required command, invoke cargo xtask release-preflight, and consume its uploaded receipt."
+proof_obligation = "Check out the immutable source, verify the affected-base commit and ancestry, record every required command, and run cargo xtask release-preflight. Upload the evidence and enforce the local receipt decision. Release acceptance must consume the uploaded receipt (#527)."
 evidence         = ["target/release-preflight/receipt.json", "target/release-preflight/logs/*", "job summary"]
 allowed_triggers = ["workflow_dispatch", "workflow_call"]
 duplicate_of     = []
-review_after     = "2026-08-11"
-expires          = "2026-11-11"
+review_after     = "2027-01-11"
+expires          = "2027-02-11"
 
 [[lane]]
 id               = "release_verify_container"
@@ -1013,7 +1057,7 @@ expires          = "2027-02-02"
 [[lane]]
 id               = "test_action_main"
 workflow         = ".github/workflows/test-action.yml"
-job              = "Test tokmd-receipt Action"
+job              = "${{ github.event_name == 'pull_request' && (github.event.action != 'labeled' || github.event.label.name != 'ci:qualify') && 'Observation - ' || '' }}Test tokmd-receipt Action"
 kind             = "release"
 tier             = "deep"
 default_pr       = false
@@ -1027,13 +1071,13 @@ proof_obligation = "Invoke action.yml against fixture repos."
 evidence         = ["action job logs"]
 allowed_triggers = ["pull_request", "push", "workflow_dispatch"]
 duplicate_of     = []
-review_after     = "2026-06-07"
-expires          = "2026-11-07"
+review_after     = "2026-12-11"
+expires          = "2027-02-11"
 
 [[lane]]
 id               = "test_action_formats"
 workflow         = ".github/workflows/test-action.yml"
-job              = "Test export formats"
+job              = "${{ github.event_name == 'pull_request' && (github.event.action != 'labeled' || github.event.label.name != 'ci:qualify') && 'Observation - ' || '' }}Test export formats"
 kind             = "release"
 tier             = "deep"
 default_pr       = false
@@ -1047,13 +1091,13 @@ proof_obligation = "Drive the action with --format permutations."
 evidence         = ["action job logs"]
 allowed_triggers = ["pull_request", "push", "workflow_dispatch"]
 duplicate_of     = []
-review_after     = "2026-06-07"
-expires          = "2026-11-07"
+review_after     = "2026-12-11"
+expires          = "2027-02-11"
 
 [[lane]]
 id               = "test_action_modes"
 workflow         = ".github/workflows/test-action.yml"
-job              = "Test explicit modes"
+job              = "${{ github.event_name == 'pull_request' && (github.event.action != 'labeled' || github.event.label.name != 'ci:qualify') && 'Observation - ' || '' }}Test explicit modes"
 kind             = "release"
 tier             = "deep"
 default_pr       = false
@@ -1067,13 +1111,13 @@ proof_obligation = "Drive the action with each --mode permutation."
 evidence         = ["action job logs"]
 allowed_triggers = ["pull_request", "push", "workflow_dispatch"]
 duplicate_of     = []
-review_after     = "2026-06-07"
-expires          = "2026-11-07"
+review_after     = "2026-12-11"
+expires          = "2027-02-11"
 
 [[lane]]
 id               = "test_action_packet"
 workflow         = ".github/workflows/test-action.yml"
-job              = "Test packet mode"
+job              = "${{ github.event_name == 'pull_request' && (github.event.action != 'labeled' || github.event.label.name != 'ci:qualify') && 'Observation - ' || '' }}Test packet mode"
 kind             = "release"
 tier             = "deep"
 default_pr       = false
@@ -1087,28 +1131,48 @@ proof_obligation = "Drive the action with mode=packet, fail-on, output-dir, and 
 evidence         = ["action job logs"]
 allowed_triggers = ["pull_request", "push", "workflow_dispatch"]
 duplicate_of     = []
-review_after     = "2026-06-07"
-expires          = "2026-11-07"
+review_after     = "2026-12-11"
+expires          = "2027-02-11"
 
 [[lane]]
-id               = "swarm_ghcr_publish"
+id               = "swarm_image_qualification"
 workflow         = ".github/workflows/swarm-ghcr.yml"
-job              = "Build and Push Swarm GHCR Image"
+job              = "Qualify Swarm OCI Image"
 kind             = "release"
 tier             = "deep"
 default_pr       = false
 blocking         = false
 runner           = "ubuntu_latest"
-base_lem         = 25
+base_lem         = 20
 owner            = "distribution/swarm-ghcr"
-intent           = "Build and push the workbench GHCR image for tokmd-swarm main."
-failure_mode     = "Swarm workbench image missing or stale on ghcr.io/effortlessmetrics/tokmd-swarm."
-proof_obligation = "Run docker buildx build and push with main and sha-* tags."
-evidence         = ["swarm-ghcr workflow logs", "registry tag or manifest visibility check"]
+intent           = "Build and smoke exact OCI bytes without registry credentials or writes."
+failure_mode     = "An unqualified or wrong-source image is admitted for explicit publication."
+proof_obligation = "Verify OCI blob/source identities, smoke the loaded config ID and retain exact bytes."
+evidence         = ["qualification.json", "immutable Actions artifact ID and digest"]
 allowed_triggers = ["push", "workflow_dispatch"]
 duplicate_of     = []
-review_after     = "2026-07-22"
-expires          = "2026-12-22"
+review_after     = "2026-12-11"
+expires          = "2027-05-11"
+
+[[lane]]
+id               = "swarm_ghcr_publish"
+workflow         = ".github/workflows/swarm-ghcr-publish.yml"
+job              = "Publish Qualified Swarm OCI Image"
+kind             = "release"
+tier             = "deep"
+default_pr       = false
+blocking         = false
+runner           = "ubuntu_latest"
+base_lem         = 20
+owner            = "distribution/swarm-ghcr"
+intent           = "Publish exact retained OCI bytes only after an explicit identity-bound dispatch."
+failure_mode     = "Stale, missing or conflicting source/image authorization mutates a registry tag."
+proof_obligation = "Validate run/artifact/source and digest identity; refuse conflicts; verify each authorized write."
+evidence         = ["publication.json", "qualified archive and registry manifest digests"]
+allowed_triggers = ["workflow_dispatch"]
+duplicate_of     = []
+review_after     = "2026-12-11"
+expires          = "2027-05-11"
 
 [[lane]]
 id               = "ghcr_container_smoke"
@@ -1133,7 +1197,7 @@ expires          = "2026-12-26"
 [[lane]]
 id               = "ci_actuals_advisory"
 workflow         = ".github/workflows/ci.yml"
-job              = "CI Actuals (Advisory)"
+job              = "${{ github.event_name == 'pull_request' && (github.event.action != 'labeled' || github.event.label.name != 'ci:qualify') && 'Observation - ' || '' }}CI Actuals (Advisory)"
 kind             = "summary"
 tier             = "summary"
 default_pr       = true
@@ -1143,12 +1207,12 @@ base_lem         = 1
 owner            = "release/ci"
 intent           = "Emit CI actuals and LEM timing receipts without aggregating branch protection."
 failure_mode     = "Learned LEM estimates and lane receipts disappear after gate consolidation."
-proof_obligation = "Read needs context, optional timing sidecar, and write target/ci/ci-actuals.json."
+proof_obligation = "After admission, Cargo Deny and source validation, write target/ci/ci-actuals.json from job results and any available timing data. Timing and upload are best effort."
 evidence         = ["GITHUB_STEP_SUMMARY", "target/ci/needs.json", "target/ci/timings.json", "target/ci/ci-actuals.json"]
 allowed_triggers = ["pull_request", "push"]
 duplicate_of     = []
-review_after     = "2026-07-07"
-expires          = "2026-12-07"
+review_after     = "2027-01-11"
+expires          = "2027-02-11"
 
 [[lane]]
 id               = "release_consumer_assets"
