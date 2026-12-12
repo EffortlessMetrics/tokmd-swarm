@@ -78,7 +78,7 @@ pub fn run() -> Result<()> {
         );
     }
     config::check_selected_profile(&config_ctx, profile_name.as_deref(), legacy_failure)?;
-    commands::dispatch(cli, &resolved)
+    commands::dispatch(cli, &resolved, &config_ctx)
 }
 
 /// Progress and warnings must not interrupt a report or mask a failed
