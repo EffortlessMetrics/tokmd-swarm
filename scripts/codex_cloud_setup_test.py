@@ -1,5 +1,6 @@
 """Run the Linux setup and offline checks with local tools and a tiny Node archive."""
 import hashlib
+import re
 import shutil
 import subprocess
 import sys
@@ -108,19 +109,20 @@ if [ "$*" = "$MISSING" ]; then exit 8; fi""")
         self.invoke()
         gate = "rustup run stable cargo --locked xtask gate --check"
         command = 'export PATH="${CARGO_HOME:-$HOME/.cargo}/bin:$PATH"\n' + gate
-        docs = (ROOT / "CONTRIBUTING.md").read_text()
+        guide = (ROOT / "CONTRIBUTING.md").read_text(encoding="utf-8")
+        section = guide.split("### Codex Cloud (Linux)\n", 1)[1].split("\n### ", 1)[0]
+        blocks = re.findall(r"^```bash\n(.*?)\n```$", section, re.MULTILINE | re.DOTALL)
+        install = "bash docs/agent-workflows/codex-cloud-setup.sh"
         restore = 'export CARGO_HOME="$HOME/Dev Tools/cargo"'
-        preflight = "bash docs/agent-workflows/codex-cloud-setup.sh --check"
-        self.assertLess(docs.index(restore), docs.index(preflight))
-        self.assertLess(docs.index(preflight), docs.index(command))
         tools = ('"$HOME/.local/share/tokmd-codex/node/current/bin/node" --version\n'
                  '"$HOME/.local/share/tokmd-codex/uv/uv" --version')
-        self.assertIn(tools, docs)
+        # Validate the full sequence before running only the offline examples.
+        self.assertEqual(blocks, [install, tools, restore, install + " --check", command])
         env = self.env.copy()
         env.pop("CARGO_HOME")
         self.trace.write_text("")
         subprocess.run(
-            [shutil.which("bash"), "-ec", "\n".join((tools, restore, preflight, command))],
+            [shutil.which("bash"), "-ec", "\n".join(blocks[1:])],
             cwd=ROOT, env=env, check=True, capture_output=True, timeout=10,
         )
         calls = self.trace.read_text().splitlines()
