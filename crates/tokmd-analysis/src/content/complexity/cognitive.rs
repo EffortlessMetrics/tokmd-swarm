@@ -3,7 +3,7 @@
 //! This module owns the cognitive-complexity result contract and estimator entry
 //! point while delegating line-level scoring to owner modules.
 
-mod scoring;
+pub(super) mod scoring;
 
 use super::functions;
 
@@ -68,23 +68,13 @@ const HIGH_COGNITIVE_THRESHOLD: usize = 15;
 /// Cognitive complexity analysis results.
 ///
 /// # Example
-/// ```ignore
-/// use crate::content::complexity::estimate_cognitive_complexity;
+/// The function body starts at depth one. The two decisions score two and
+/// three respectively, for a total of five.
 ///
-/// let rust_code = r#"
-/// fn complex(x: i32) -> i32 {
-///     if x > 0 {
-///         if x > 10 {
-///             return x * 2;
-///         }
-///     }
-///     0
-/// }
-/// "#;
-///
-/// let result = estimate_cognitive_complexity(rust_code, "rust");
-/// assert_eq!(result.function_count, 1);
-/// assert!(result.max >= 3); // Nested if adds more cognitive load
+/// ```rust
+#[doc = include_str!("examples/cognitive.rs")]
+/// # assert_eq!(complex(11), 22);
+/// # assert_eq!(complex(10), 0);
 /// ```
 pub fn estimate_cognitive_complexity(content: &str, language: &str) -> CognitiveComplexity {
     let summary = functions::summarize(

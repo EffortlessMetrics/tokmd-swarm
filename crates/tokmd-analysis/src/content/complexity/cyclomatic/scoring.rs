@@ -1,19 +1,29 @@
 //! Cyclomatic decision-point scoring helpers.
 
+use super::super::rust::RustControlFlow;
 use super::super::shared::{count_keyword, is_comment_line};
 
 /// Calculate cyclomatic complexity for function lines.
-pub(super) fn calculate_cyclomatic_complexity(lines: &[&str], lang: &str) -> usize {
+pub(in crate::content::complexity) fn calculate_cyclomatic_complexity(
+    lines: &[&str],
+    lang: &str,
+) -> usize {
     let mut complexity = 1; // Base complexity
 
-    for line in lines {
+    let mut rust = RustControlFlow::default();
+    let mut lines = lines.iter();
+    while let Some(line) = lines.next() {
         let trimmed = line.trim();
 
         if is_comment_line(trimmed, lang) {
             continue;
         }
 
-        complexity += count_decision_points(trimmed, lang);
+        complexity += if matches!(lang, "rust" | "rs") {
+            rust.decisions(trimmed, lines.as_slice()) + trimmed.matches("=>").count()
+        } else {
+            count_decision_points(trimmed, lang)
+        };
     }
 
     complexity
@@ -24,19 +34,6 @@ fn count_decision_points(line: &str, lang: &str) -> usize {
     let mut count = 0;
 
     match lang {
-        "rust" | "rs" => {
-            let else_if_count = count_keyword(line, "else if ");
-            count += else_if_count;
-            count += count_standalone_if(line, else_if_count);
-            count += count_keyword(line, "match ");
-            count += count_keyword(line, "for ");
-            count += count_keyword(line, "while ");
-            count += count_keyword(line, "loop ");
-            count += line.matches("&&").count();
-            count += line.matches("||").count();
-            count += count_rust_try_op(line);
-            count += line.matches("=>").count();
-        }
         "python" | "py" => {
             count += count_keyword(line, "if ");
             count += count_keyword(line, "elif ");
@@ -91,21 +88,6 @@ fn count_standalone_if(line: &str, else_if_count: usize) -> usize {
 fn count_standalone_if_js(line: &str, else_if_count: usize) -> usize {
     let total_if = count_keyword(line, "if ") + count_keyword(line, "if(");
     total_if.saturating_sub(else_if_count)
-}
-
-/// Only ASCII punctuation and space affect the neighbors of a Rust try operator.
-fn count_rust_try_op(line: &str) -> usize {
-    let bytes = line.as_bytes();
-    line.match_indices('?')
-        .filter(|&(i, _)| {
-            let prev = i.checked_sub(1).and_then(|j| bytes.get(j));
-            !matches!(prev, Some(b':' | b'#'))
-                && matches!(
-                    bytes.get(i + 1),
-                    None | Some(b';' | b')' | b'}' | b',' | b' ')
-                )
-        })
-        .count()
 }
 
 /// A question mark has a later colon exactly when it precedes the last one.

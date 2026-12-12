@@ -10,9 +10,8 @@ pub(in crate::content::complexity) fn extract_function_name(
 
     match lang {
         "rust" | "rs" => {
-            if let Some(pos) = line.find("fn ") {
-                let after_fn = &line[pos + 3..];
-                return extract_identifier(after_fn);
+            if let Some(name) = crate::source_complexity::rust_function_name(line) {
+                return name.to_owned();
             }
         }
         "python" | "py" => {

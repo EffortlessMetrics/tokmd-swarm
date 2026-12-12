@@ -119,16 +119,14 @@ fn scan_directory_with_hidden_files_found_when_enabled() {
 // =============================================================================
 
 #[test]
-fn scan_empty_paths_does_not_error_gracefully() {
-    // tokei panics on empty paths - this documents the upstream limitation.
-    // The scan function relies on tokei internals, so empty paths is
-    // not a supported input. Callers should provide at least one path.
-    let opts = default_options();
-    let paths: Vec<PathBuf> = vec![];
-    let result = std::panic::catch_unwind(|| scan(&paths, &opts));
-    // Either it panics (tokei limitation) or returns Ok - both are acceptable
-    // but it should not hang or produce undefined behavior.
-    let _ = result;
+fn scan_rejects_missing_roots_in_both_config_modes() {
+    for config in [ConfigMode::None, ConfigMode::Auto] {
+        let opts = ScanOptions {
+            config,
+            ..default_options()
+        };
+        assert!(scan(&[], &opts).is_err());
+    }
 }
 
 // =============================================================================

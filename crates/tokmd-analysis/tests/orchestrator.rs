@@ -57,7 +57,7 @@ fn sample_source() -> AnalysisSource {
 #[test]
 fn redacted_inventory_requires_a_redaction_mode() {
     assert!(
-        tokmd_analysis::analyze_redacted_inventory(
+        tokmd_analysis::__cli::analyze_redacted_inventory(
             sample_export(),
             sample_source(),
             sample_args("receipt"),
@@ -83,7 +83,7 @@ fn redacted_inventory_uses_only_scan_metrics_and_safe_provenance() -> anyhow::Re
         let original = tokmd_analysis::derive_report(&export, None).integrity.hash;
         let mut args = sample_args("deep");
         args.format = "tree".into();
-        let receipt = tokmd_analysis::analyze_redacted_inventory(
+        let receipt = tokmd_analysis::__cli::analyze_redacted_inventory(
             export,
             source,
             args,
@@ -335,4 +335,18 @@ fn args_are_preserved_in_receipt() {
     let receipt = run_analysis(AnalysisPreset::Receipt);
     assert_eq!(receipt.args.preset, "receipt");
     assert_eq!(receipt.args.format, "json");
+}
+
+// A client could already import its own helper alongside the 1.15.0 API.
+// Keeping the CLI bridge out of the crate root avoids an ambiguous call.
+#[test]
+fn redacted_run_keeps_existing_client_imports_unambiguous() {
+    mod client {
+        pub fn analyze_redacted_inventory() {}
+    }
+    use client::*;
+    use tokmd_analysis::*;
+
+    analyze_redacted_inventory();
+    let _ = analyze;
 }

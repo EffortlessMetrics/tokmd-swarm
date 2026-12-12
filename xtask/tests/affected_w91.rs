@@ -448,6 +448,10 @@ fn array_len(value: &serde_json::Value, key: &str) -> Result<usize> {
 }
 
 fn require_proof_once(paths: &[&str], owner: &str, command: &str) -> Result<()> {
+    require_proofs_once(paths, owner, &[command])
+}
+
+fn require_proofs_once(paths: &[&str], owner: &str, expected: &[&str]) -> Result<()> {
     let report = affected_fixture(paths, &workspace_root()?.join("ci/proof.toml"))?;
     ensure!(
         array_len(&report, "unknown_files")? == 0,
@@ -459,15 +463,38 @@ fn require_proof_once(paths: &[&str], owner: &str, command: &str) -> Result<()> 
         .get("proof")
         .and_then(serde_json::Value::as_array)
         .context("proof commands")?;
-    ensure!(
-        commands
-            .iter()
-            .filter(|value| value.as_str() == Some(command))
-            .count()
-            == 1,
-        "{owner} must select {command} once for {paths:?}"
-    );
+    for &command in expected {
+        ensure!(
+            commands
+                .iter()
+                .filter(|value| value.as_str() == Some(command))
+                .count()
+                == 1,
+            "{owner} must select {command} once for {paths:?}"
+        );
+    }
     Ok(())
+}
+
+#[test]
+fn affected_core_ffi_parsers_check_standalone_feature_builds() -> Result<()> {
+    let paths = [
+        "crates/tokmd-core/src/ffi/parse.rs",
+        "crates/tokmd-core/src/ffi/settings_parse.rs",
+        "crates/tokmd-core/src/ffi/byte_mode.rs",
+        "crates/tokmd-core/tests/archive_zip_ffi_bytemode.rs",
+    ];
+    require_proofs_once(
+        &paths,
+        "tokmd_core_ffi",
+        &[
+            "cargo clippy --locked -p tokmd-core --no-default-features --lib -- -D warnings",
+            "cargo check --locked -p tokmd-core --no-default-features --features analysis --lib",
+            "cargo test --locked -p tokmd-core --no-default-features --features archive-zip --doc",
+            "cargo test --locked -p tokmd-core --no-default-features --features archive-zip --test archive_zip_ffi_bytemode --verbose",
+            "cargo check --locked -p tokmd-core --no-default-features --features cockpit --lib",
+        ],
+    )
 }
 
 #[test]
@@ -498,6 +525,23 @@ fn affected_integration_changes_select_complete_test_binaries() -> Result<()> {
         "cargo test --locked -p tokmd-scan --test walk_w74 --verbose",
     )?;
     require_proof_once(
+        &["crates/tokmd-scan/src/roots.rs"],
+        "model_scan_path_normalization",
+        "cargo test --locked -p tokmd-scan --lib roots:: --verbose",
+    )?;
+    require_proof_once(
+        &[
+            "crates/tokmd-scan/tests/deep.rs",
+            "crates/tokmd-scan/tests/error_cases.rs",
+            "crates/tokmd-scan/tests/error_boundary.rs",
+            "crates/tokmd-scan/tests/error_edge_w73.rs",
+            "crates/tokmd-scan/tests/error_handling.rs",
+            "crates/tokmd-scan/tests/scan_depth_w63.rs",
+        ],
+        "model_scan_path_normalization",
+        "cargo test --locked -p tokmd-scan --test deep --test error_cases --test error_boundary --test error_edge_w73 --test error_handling --test scan_depth_w63 --verbose",
+    )?;
+    require_proof_once(
         &["crates/tokmd-core/tests/diff_run_artifacts.rs"],
         "tokmd_core_ffi",
         "cargo test --locked -p tokmd-core --test diff_run_artifacts --verbose",
@@ -516,9 +560,10 @@ fn affected_integration_changes_select_complete_test_binaries() -> Result<()> {
         &[
             "crates/tokmd/tests/cli_scan_directory_errors.rs",
             "crates/tokmd/tests/cli_scan_incomplete_output.rs",
+            "crates/tokmd/tests/cli_scan_roots.rs",
         ],
         "scan_completeness",
-        "cargo test --locked -p tokmd --test cli_scan_directory_errors --test cli_scan_incomplete_output --verbose",
+        "cargo test --locked -p tokmd --test cli_scan_directory_errors --test cli_scan_incomplete_output --test cli_scan_roots --verbose",
     )?;
     require_proof_once(
         &["crates/tokmd/src/context_pack.rs"],
@@ -638,6 +683,7 @@ fn file_policy_changes_select_the_walk_and_its_invariant() -> Result<()> {
     let checker = "xtask/src/tasks/file_policy.rs";
     for paths in [
         vec![checker],
+        vec!["xtask/tests/support/git.rs"],
         vec![
             checker,
             "policy/non-rust-allowlist.toml",

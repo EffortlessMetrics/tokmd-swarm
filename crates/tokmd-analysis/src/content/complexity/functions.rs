@@ -5,6 +5,9 @@
 
 mod spans;
 
+#[cfg(feature = "walk")]
+pub(crate) use spans::visit_rust_functions;
+
 pub(super) use spans::{function_spans_for_cognitive_language, function_spans_for_language};
 
 pub(super) struct Summary<T> {
@@ -25,7 +28,8 @@ pub(super) fn summarize<T>(
     high_function: impl Fn(String, usize, usize) -> T,
 ) -> Summary<T> {
     let lang = language.to_lowercase();
-    let lines: Vec<_> = content.lines().collect();
+    let source = super::CodeLines::new(content, &lang);
+    let lines = source.lines();
     let mut total = 0;
     let mut max = 0;
     let mut function_count = 0;
@@ -103,26 +107,16 @@ const LONG_FUNCTION_THRESHOLD: usize = 100;
 ///
 /// # Example
 ///
-/// ```ignore
-/// use crate::content::complexity::analyze_functions;
+/// The file contains two three-line functions.
 ///
-/// let rust_code = r#"
-/// fn main() {
-///     println!("Hello");
-/// }
-///
-/// fn helper() {
-///     // one line
-/// }
-/// "#;
-///
-/// let metrics = analyze_functions(rust_code, "rust");
-/// assert_eq!(metrics.function_count, 2);
+/// ```rust
+#[doc = include_str!("examples/functions.rs")]
 /// ```
 #[cfg(test)]
 pub fn analyze_functions(content: &str, language: &str) -> FunctionMetrics {
     let lang = language.to_lowercase();
-    let lines: Vec<&str> = content.lines().collect();
+    let source = super::CodeLines::new(content, &lang);
+    let lines = source.lines();
 
     if lines.is_empty() {
         return FunctionMetrics::default();
