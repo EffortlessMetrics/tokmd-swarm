@@ -1,4 +1,4 @@
-#[path = "../src/walk/git/command.rs"]
+#[path = "support/git.rs"]
 mod fixture_git;
 
 use std::path::{Path, PathBuf};
@@ -6,23 +6,12 @@ use std::process::Command;
 
 use tokmd_scan::walk::list_files;
 
-fn git_in(dir: &Path) -> Command {
-    let mut cmd = fixture_git::git_cmd();
-    cmd.current_dir(dir);
-    cmd
-}
-
 fn init_git_repo(dir: &Path) {
-    let status = git_in(dir).arg("init").status().unwrap();
-    assert!(status.success(), "git init failed");
+    fixture_git::run(dir, &["init"]);
 }
 
 fn git_add(dir: &Path, path: &str) {
-    let status = git_in(dir)
-        .args(["add", "-f", "--", path])
-        .status()
-        .unwrap();
-    assert!(status.success(), "git add {path} failed");
+    fixture_git::run(dir, &["add", "-f", "--", path]);
 }
 
 #[test]
@@ -60,21 +49,12 @@ fn list_files_ignores_inherited_git_env_overrides() -> anyhow::Result<()> {
     let repo = tempfile::tempdir()?;
 
     init_git_repo(repo.path());
-    let status = git_in(repo.path())
-        .args(["config", "user.email", "tokmd@example.com"])
-        .status()?;
-    assert!(status.success(), "git config user.email failed");
-    let status = git_in(repo.path())
-        .args(["config", "user.name", "tokmd"])
-        .status()?;
-    assert!(status.success(), "git config user.name failed");
+    fixture_git::run(repo.path(), &["config", "user.email", "tokmd@example.com"]);
+    fixture_git::run(repo.path(), &["config", "user.name", "tokmd"]);
 
     std::fs::write(repo.path().join("tracked.txt"), "tracked\n")?;
     git_add(repo.path(), "tracked.txt");
-    let status = git_in(repo.path())
-        .args(["commit", "--no-gpg-sign", "-m", "tracked"])
-        .status()?;
-    assert!(status.success(), "git commit failed");
+    fixture_git::run(repo.path(), &["commit", "-m", "tracked"]);
 
     std::fs::write(repo.path().join("untracked.txt"), "untracked\n")?;
 
