@@ -90,7 +90,7 @@ GHCR registry ownership is split by repository role:
 | Image | Repository | Status |
 | --- | --- | --- |
 | `ghcr.io/effortlessmetrics/tokmd` | publication `tokmd` | Supported public secondary runtime when release ledgers record `verified-public` (see `docs/specs/publishing-evidence.md`). |
-| `ghcr.io/effortlessmetrics/tokmd-swarm` | workbench `tokmd-swarm` | Publish workflow on swarm `main`; **verified-public** for `:main` (2026-06-24, bootstrap amd64-only). Workbench/experimental tier. See `docs/specs/swarm-ghcr-image.md`. |
+| `ghcr.io/effortlessmetrics/tokmd-swarm` | workbench `tokmd-swarm` | Automatic qualification is read-only. Publishing requires an explicit main dispatch. Public visibility was observed on 2026-06-24 for the bootstrap amd64 `:main` tag. Workbench/experimental tier. See `docs/specs/swarm-ghcr-image.md`. |
 
 Publication release workflows must not push the swarm image name. Swarm publish
 workflows must not push publication semver tags or mutate publication release

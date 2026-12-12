@@ -45,6 +45,7 @@ path = "examples/ast_shadow_perf.rs"
 required-features = ["ast"]
 
 [dependencies]
+unicode-ident = "1.0.24"
 anyhow.workspace = true
 blake3.workspace = true
 serde_json.workspace = true
@@ -60,6 +61,7 @@ tree-sitter-typescript = { version = "0.23.2", optional = true }
 tokmd-analysis-types.workspace = true
 tokmd-format.workspace = true
 tokmd-scan.workspace = true
+tokmd-io-port.workspace = true
 tokmd-types.workspace = true
 
 # Optional adapters

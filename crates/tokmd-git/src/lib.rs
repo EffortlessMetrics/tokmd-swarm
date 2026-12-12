@@ -80,11 +80,27 @@ pub fn repo_root(path: &Path) -> Option<PathBuf> {
     if !output.status.success() {
         return None;
     }
-    let root = String::from_utf8_lossy(&output.stdout).trim().to_string();
+    // Git writes the native absolute path followed by a line ending. Trimming
+    // arbitrary whitespace or replacing invalid bytes can select another repo.
+    let mut root = output.stdout;
+    if root.last() == Some(&b'\n') {
+        root.pop();
+        #[cfg(windows)]
+        if root.last() == Some(&b'\r') {
+            root.pop();
+        }
+    }
     if root.is_empty() {
-        None
-    } else {
-        Some(PathBuf::from(root))
+        return None;
+    }
+    #[cfg(unix)]
+    {
+        use std::os::unix::ffi::OsStringExt;
+        Some(PathBuf::from(std::ffi::OsString::from_vec(root)))
+    }
+    #[cfg(not(unix))]
+    {
+        String::from_utf8(root).ok().map(PathBuf::from)
     }
 }
 
@@ -129,7 +145,8 @@ fn collect_history_from_child(
 
     for line in reader.lines() {
         let line = line?;
-        if line.trim().is_empty() {
+        // A blank line separates commits. Spaces are valid pathname bytes.
+        if line.is_empty() {
             if let Some(commit) = current.take() {
                 commits.push(commit);
                 if max_commits.is_some_and(|limit| commits.len() >= limit) {
@@ -166,7 +183,7 @@ fn collect_history_from_child(
                 .map(|limit| commit.files.len() < limit)
                 .unwrap_or(true)
         {
-            commit.files.push(line.trim().to_string());
+            commit.files.push(line);
         }
     }
 

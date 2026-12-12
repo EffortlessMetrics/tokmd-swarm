@@ -197,7 +197,9 @@ fn exclusion_and_redaction_distinguish_native_backslash_from_separator() -> Resu
     Ok(())
 }
 
-#[cfg(unix)]
+// Apple filesystems can reject raw names. The model exercises the same bytes
+// with synthetic reports on every Unix target.
+#[cfg(all(unix, not(target_vendor = "apple")))]
 #[test]
 fn unsupported_byte_names_fail_before_each_export_and_identify_the_offending_component()
 -> Result<()> {
@@ -298,69 +300,8 @@ fn context_bundle_reads_each_advertised_path_under_an_absolute_native_root() -> 
 }
 
 #[cfg(all(unix, feature = "git"))]
-#[test]
-fn context_ranking_reports_fallback_for_quoted_git_paths() -> Result<()> {
-    let dir = tempfile::tempdir()?;
-    let root = dir.path();
-    let git = |args: &[&str]| -> Result<()> {
-        success(
-            Command::new("git")
-                .current_dir(root)
-                .args([
-                    "-c",
-                    "user.name=Fixture",
-                    "-c",
-                    "user.email=fixture@example.invalid",
-                ])
-                .args(args)
-                .output()?,
-        )?;
-        Ok(())
-    };
-    let rank = |extra: &[&str]| {
-        Command::new(env!("CARGO_BIN_EXE_tokmd"))
-            .current_dir(root)
-            .args([
-                "context",
-                "--mode",
-                "json",
-                "--config",
-                "none",
-                "--rank-by",
-                "hotspot",
-            ])
-            .args(extra)
-            .output()
-    };
-    git(&["init", "--quiet"])?;
-    fs::create_dir(root.join("literal"))?;
-    fs::write(root.join("literal/name.rs"), "fn nested() {}\n")?;
-    git(&["add", "."])?;
-    git(&["commit", "--quiet", "-m", "nested"])?;
-    let ranked = serde_json::from_str(&success(rank(&["--require-git-scores"])?)?)?;
-    let [only] = array(&ranked, "files")?.as_slice() else {
-        anyhow::bail!("expected the tracked nested file");
-    };
-    assert_eq!(field(only, "rank_reason")?, "hotspot");
-
-    fs::write(root.join(r"literal\name.rs"), "fn literal() {}\n")?;
-    git(&["add", "."])?;
-    git(&["commit", "--quiet", "-m", "literal"])?;
-    let fallback = serde_json::from_str(&success(rank(&[])?)?)?;
-    assert_eq!(field(&fallback, "rank_by_effective")?, "code");
-    assert!(field(&fallback, "fallback_reason")?.contains("git scores"));
-    let mut names = array(&fallback, "files")?
-        .iter()
-        .map(|row| field(row, "path"))
-        .collect::<Result<Vec<_>>>()?;
-    names.sort_unstable();
-    assert_eq!(names, ["literal/name.rs", r"literal\name.rs"]);
-    let required = rank(&["--require-git-scores"])?;
-    assert!(!required.status.success());
-    assert!(required.stdout.is_empty());
-    assert!(String::from_utf8(required.stderr)?.contains("Git scores required"));
-    Ok(())
-}
+#[path = "source_path_identity/git.rs"]
+mod git;
 
 #[cfg(unix)]
 #[test]
@@ -428,7 +369,7 @@ fn check_ignore_explains_the_same_native_path_as_export() -> Result<()> {
         }
     }
     let raw = std::ffi::OsStr::from_bytes(b"bad-\xff.rs");
-    fs::File::create_new(root.join(raw))?;
+    // check-ignore validates its input before trying to read the file.
     let unsupported = Command::new(env!("CARGO_BIN_EXE_tokmd"))
         .current_dir(&root)
         .arg("check-ignore")
@@ -506,7 +447,7 @@ fn check_ignore_follows_directory_pruning_and_enabled_rule_sources() -> Result<(
     fs::remove_file(root.join("branch/.tokeignore"))?;
     fs::write(root.join(".tokeignore"), "")?;
     fs::write(temp.path().join(".tokeignore"), "/repo/branch/keep.rs\n")?;
-    let parent = temp.path().join(".tokeignore");
+    let parent = temp.path().canonicalize()?.join(".tokeignore");
     check(
         &[],
         Some(&format!("{}: /repo/branch/keep.rs", parent.display())),
@@ -517,5 +458,66 @@ fn check_ignore_follows_directory_pruning_and_enabled_rule_sources() -> Result<(
         &["--no-ignore-parent"],
         Some(".tokeignore: /branch/keep.rs"),
     )?;
+    Ok(())
+}
+
+#[test]
+fn invalid_ignore_patterns_cannot_mask_valid_rules() -> Result<()> {
+    for cli in [true, false] {
+        let root = tempfile::tempdir()?;
+        fs::create_dir(root.path().join("blocked"))?;
+        fs::write(root.path().join("blocked/hidden.rs"), "fn hidden() {}")?;
+        fs::write(root.path().join("visible.rs"), "fn visible() {}")?;
+        let (flags, rule): (&[&str], &str) = if cli {
+            (
+                &["--exclude", "[z-a]", "--exclude", "blocked/**"],
+                "--exclude: blocked/**",
+            )
+        } else {
+            fs::write(root.path().join(".tokeignore"), "[z-a]\nblocked/\n")?;
+            (&[], ".tokeignore: blocked/")
+        };
+        let body = success(export(root.path(), "json", flags)?)?;
+        assert_inventory("json", &body, &[("visible.rs".into(), "(root)".into())])?;
+        let result = Command::new(env!("CARGO_BIN_EXE_tokmd"))
+            .current_dir(root.path())
+            .args(flags)
+            .args([
+                "check-ignore",
+                "--config",
+                "none",
+                "-v",
+                "blocked/hidden.rs",
+            ])
+            .output()?;
+        assert_eq!(
+            success(result)?,
+            format!("blocked/hidden.rs: ignored\n  {rule}\n")
+        );
+    }
+    Ok(())
+}
+
+#[test]
+fn ignoring_an_ancestor_spelling_does_not_hide_a_sibling() -> Result<()> {
+    let root = tempfile::tempdir()?;
+    fs::create_dir(root.path().join("blocked"))?;
+    fs::write(root.path().join("visible.rs"), "fn visible() {}")?;
+    fs::write(root.path().join(".tokeignore"), "blocked/\n")?;
+    let path = "blocked/../visible.rs";
+    for flags in [["--exclude", "blocked/**"].as_slice(), &[]] {
+        let body = success(export(root.path(), "json", flags)?)?;
+        assert_inventory("json", &body, &[("visible.rs".into(), "(root)".into())])?;
+        let result = Command::new(env!("CARGO_BIN_EXE_tokmd"))
+            .current_dir(root.path())
+            .args(flags)
+            .args(["check-ignore", "--config", "none", "-v", path])
+            .output()?;
+        assert_eq!(result.status.code(), Some(1), "{result:?}");
+        assert_eq!(
+            String::from_utf8(result.stdout)?,
+            format!("{path}: not ignored\n")
+        );
+    }
     Ok(())
 }

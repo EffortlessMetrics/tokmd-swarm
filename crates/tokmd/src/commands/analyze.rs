@@ -14,13 +14,11 @@ pub(crate) fn handle(args: cli::CliAnalyzeArgs, global: &cli::GlobalArgs) -> Res
     if let Some(key) = args.explain.as_deref() {
         let normalized = key.trim().to_ascii_lowercase();
         if normalized == "list" || normalized == "all" || normalized == "keys" {
-            print!("{}", analysis_explain::catalog());
-            return Ok(());
+            return crate::stdout::bytes("analysis catalog", analysis_explain::catalog());
         }
 
         if let Some(explanation) = analysis_explain::lookup(key) {
-            println!("{}", explanation);
-            return Ok(());
+            return crate::stdout::line("analysis explanation", explanation);
         }
 
         bail!(
@@ -75,13 +73,13 @@ pub(crate) fn build_receipt(
     let input_labels = args
         .inputs
         .iter()
-        .map(|path| tokmd_types::validate_source_path(path).map(str::to_owned))
+        .map(|path| tokmd_io_port::validate_source_path(path).map(str::to_owned))
         .collect::<Result<Vec<_>, _>>()?;
     let bundle = export_bundle::load_export_from_inputs(&args.inputs, global)?;
     let export_path = bundle
         .export_path
         .as_deref()
-        .map(tokmd_types::validate_source_path)
+        .map(tokmd_io_port::validate_source_path)
         .transpose()?
         .map(str::to_owned);
     let source = analysis_types::AnalysisSource {

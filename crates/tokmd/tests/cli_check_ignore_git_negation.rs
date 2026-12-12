@@ -1,7 +1,6 @@
 //! Literal native-Git controls and complete CLI decisions for Git negation.
 
-use std::io::Write;
-use std::process::{Command, Output, Stdio};
+use std::process::{Command, Output};
 
 use anyhow::{Result, ensure};
 use tempfile::TempDir;
@@ -59,7 +58,10 @@ impl Fixture {
         check_output(&output, code, stdout)
     }
 
+    #[cfg(unix)]
     fn native_stdin(&self, input: &[u8], stdout: &[u8]) -> Result<()> {
+        use std::io::Write;
+        use std::process::Stdio;
         let mut child = self
             .command("git")
             .args(["check-ignore", "-v", "-z", "--stdin"])

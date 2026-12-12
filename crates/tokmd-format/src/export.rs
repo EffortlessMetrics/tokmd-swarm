@@ -26,7 +26,7 @@ pub use jsonl::write_export_jsonl_to_file;
 
 fn validate_export_paths(args: &ExportArgs) -> Result<()> {
     for path in args.paths.iter().chain(&args.strip_prefix) {
-        tokmd_types::validate_source_path(path)?;
+        tokmd_io_port::validate_source_path(path)?;
     }
     Ok(())
 }

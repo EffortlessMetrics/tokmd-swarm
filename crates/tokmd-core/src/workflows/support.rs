@@ -59,7 +59,7 @@ pub(crate) fn collect_pure_in_memory_rows(
             tokmd_model::InMemoryRowInput::new(path.as_path(), input.bytes.as_slice())
         })
         .collect();
-    let rows = tokmd_model::collect_in_memory_file_rows(
+    let rows = tokmd_model::try_collect_in_memory_file_rows(
         &row_inputs,
         module_roots,
         module_depth,

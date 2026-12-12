@@ -19,22 +19,28 @@ pub(crate) fn handle(args: cli::InitArgs) -> Result<()> {
 
     if !use_wizard {
         let tokeignore_args = to_tokeignore_args(&args);
-        if let Some(path) = tokeignore::init_tokeignore(&tokeignore_args)? {
+        let result = tokeignore::init_tokeignore(&tokeignore_args);
+        let path = if args.print {
+            result.map_err(|err| err.context(crate::stdout::writing("init template")))?
+        } else {
+            result?
+        };
+        if let Some(path) = path {
             // Friendly success message
             let template_name = format!("{:?}", args.template).to_lowercase();
-            eprintln!(
+            crate::diagnostic(format_args!(
                 "Initialized {} using '{}' template.",
                 path.display(),
                 template_name
-            );
+            ));
 
             if matches!(args.template, cli::InitProfile::Default) {
-                eprintln!(
+                crate::diagnostic(format_args!(
                     "Hint: Use --template <NAME> for specific defaults (rust, node, python...)."
-                );
+                ));
             }
 
-            eprintln!("Ready! Run 'tokmd' to scan your code.");
+            crate::diagnostic(format_args!("Ready! Run 'tokmd' to scan your code."));
         }
         return Ok(());
     }
@@ -56,7 +62,7 @@ pub(crate) fn handle(args: cli::InitArgs) -> Result<()> {
                     };
                     let modified_tokeignore_args = to_tokeignore_args(&modified_args);
                     tokeignore::init_tokeignore(&modified_tokeignore_args)?;
-                    eprintln!("Created .tokeignore");
+                    crate::diagnostic(format_args!("Created .tokeignore"));
                 }
 
                 // Write tokmd.toml if requested
@@ -64,20 +70,24 @@ pub(crate) fn handle(args: cli::InitArgs) -> Result<()> {
                     let config_path = args.dir.join("tokmd.toml");
 
                     if config_path.exists() && !args.force {
-                        eprintln!("tokmd.toml already exists. Use --force to overwrite.");
+                        crate::diagnostic(format_args!(
+                            "tokmd.toml already exists. Use --force to overwrite."
+                        ));
                     } else {
                         let config_content = wizard::generate_toml_config(&result)?;
                         fs::write(&config_path, config_content).with_context(|| {
                             format!("Failed to write {}", config_path.display())
                         })?;
-                        eprintln!("Created tokmd.toml");
+                        crate::diagnostic(format_args!("Created tokmd.toml"));
                     }
                 }
 
-                eprintln!("\nInit complete! Run 'tokmd' to scan your project.");
+                crate::diagnostic(format_args!(
+                    "\nInit complete! Run 'tokmd' to scan your project."
+                ));
             }
             None => {
-                eprintln!("Init cancelled.");
+                crate::diagnostic(format_args!("Init cancelled."));
             }
         }
     }

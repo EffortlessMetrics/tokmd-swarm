@@ -26,10 +26,10 @@ fn scan_self() -> Languages {
 // ===========================================================================
 
 #[test]
-fn lang_aggregation_order_deterministic() -> std::io::Result<()> {
+fn lang_aggregation_order_deterministic() {
     let languages = scan_self();
-    let a = create_lang_report(&languages, 0, false, ChildrenMode::Collapse)?;
-    let b = create_lang_report(&languages, 0, false, ChildrenMode::Collapse)?;
+    let a = create_lang_report(&languages, 0, false, ChildrenMode::Collapse);
+    let b = create_lang_report(&languages, 0, false, ChildrenMode::Collapse);
 
     assert_eq!(a.rows.len(), b.rows.len(), "row count must be stable");
     for (ra, rb) in a.rows.iter().zip(b.rows.iter()) {
@@ -38,13 +38,12 @@ fn lang_aggregation_order_deterministic() -> std::io::Result<()> {
         assert_eq!(ra.lines, rb.lines, "lines count must be identical");
         assert_eq!(ra.files, rb.files, "files count must be identical");
     }
-    Ok(())
 }
 
 #[test]
-fn lang_aggregation_sorted_desc_code_asc_name() -> std::io::Result<()> {
+fn lang_aggregation_sorted_desc_code_asc_name() {
     let languages = scan_self();
-    let report = create_lang_report(&languages, 0, false, ChildrenMode::Collapse)?;
+    let report = create_lang_report(&languages, 0, false, ChildrenMode::Collapse);
 
     for pair in report.rows.windows(2) {
         assert!(
@@ -57,19 +56,17 @@ fn lang_aggregation_sorted_desc_code_asc_name() -> std::io::Result<()> {
             pair[1].code
         );
     }
-    Ok(())
 }
 
 #[test]
-fn lang_aggregation_separate_mode_deterministic() -> std::io::Result<()> {
+fn lang_aggregation_separate_mode_deterministic() {
     let languages = scan_self();
-    let a = create_lang_report(&languages, 0, false, ChildrenMode::Separate)?;
-    let b = create_lang_report(&languages, 0, false, ChildrenMode::Separate)?;
+    let a = create_lang_report(&languages, 0, false, ChildrenMode::Separate);
+    let b = create_lang_report(&languages, 0, false, ChildrenMode::Separate);
 
     let a_names: Vec<&str> = a.rows.iter().map(|r| r.lang.as_str()).collect();
     let b_names: Vec<&str> = b.rows.iter().map(|r| r.lang.as_str()).collect();
     assert_eq!(a_names, b_names, "separate mode row names must match");
-    Ok(())
 }
 
 // ===========================================================================
@@ -77,21 +74,20 @@ fn lang_aggregation_separate_mode_deterministic() -> std::io::Result<()> {
 // ===========================================================================
 
 #[test]
-fn module_key_ordering_deterministic() -> std::io::Result<()> {
+fn module_key_ordering_deterministic() {
     let languages = scan_self();
-    let a = create_module_report(&languages, &[], 2, ChildIncludeMode::ParentsOnly, 0)?;
-    let b = create_module_report(&languages, &[], 2, ChildIncludeMode::ParentsOnly, 0)?;
+    let a = create_module_report(&languages, &[], 2, ChildIncludeMode::ParentsOnly, 0);
+    let b = create_module_report(&languages, &[], 2, ChildIncludeMode::ParentsOnly, 0);
 
     let a_mods: Vec<&str> = a.rows.iter().map(|r| r.module.as_str()).collect();
     let b_mods: Vec<&str> = b.rows.iter().map(|r| r.module.as_str()).collect();
     assert_eq!(a_mods, b_mods, "module key order must be identical");
-    Ok(())
 }
 
 #[test]
-fn module_rows_sorted_desc_code_asc_name() -> std::io::Result<()> {
+fn module_rows_sorted_desc_code_asc_name() {
     let languages = scan_self();
-    let report = create_module_report(&languages, &[], 2, ChildIncludeMode::ParentsOnly, 0)?;
+    let report = create_module_report(&languages, &[], 2, ChildIncludeMode::ParentsOnly, 0);
 
     for pair in report.rows.windows(2) {
         assert!(
@@ -104,22 +100,25 @@ fn module_rows_sorted_desc_code_asc_name() -> std::io::Result<()> {
             pair[1].code
         );
     }
-    Ok(())
 }
 
 #[test]
-fn module_keys_use_forward_slashes() -> std::io::Result<()> {
-    let languages = scan_self();
-    let report = create_module_report(&languages, &[], 2, ChildIncludeMode::ParentsOnly, 0)?;
+fn module_keys_use_forward_slashes() {
+    let mut languages = Languages::new();
+    let path = PathBuf::from("crates").join("sample").join("lib.rs");
+    let mut rust = tokei::Language::new();
+    rust.reports.push(tokei::Report::new(path));
+    languages.insert(tokei::LanguageType::Rust, rust);
+    let report = create_module_report(
+        &languages,
+        &["crates".into()],
+        2,
+        ChildIncludeMode::ParentsOnly,
+        0,
+    );
 
-    for row in &report.rows {
-        assert!(
-            !row.module.contains('\\'),
-            "module key contains backslash: {}",
-            row.module
-        );
-    }
-    Ok(())
+    let keys: Vec<_> = report.rows.into_iter().map(|row| row.module).collect();
+    assert_eq!(keys, ["crates/sample"]);
 }
 
 // ===========================================================================
@@ -127,10 +126,10 @@ fn module_keys_use_forward_slashes() -> std::io::Result<()> {
 // ===========================================================================
 
 #[test]
-fn file_row_ordering_deterministic() -> std::io::Result<()> {
+fn file_row_ordering_deterministic() {
     let languages = scan_self();
-    let a = collect_file_rows(&languages, &[], 2, ChildIncludeMode::ParentsOnly, None)?;
-    let b = collect_file_rows(&languages, &[], 2, ChildIncludeMode::ParentsOnly, None)?;
+    let a = collect_file_rows(&languages, &[], 2, ChildIncludeMode::ParentsOnly, None);
+    let b = collect_file_rows(&languages, &[], 2, ChildIncludeMode::ParentsOnly, None);
 
     assert_eq!(a.len(), b.len(), "file row count must be stable");
     for (ra, rb) in a.iter().zip(b.iter()) {
@@ -138,13 +137,12 @@ fn file_row_ordering_deterministic() -> std::io::Result<()> {
         assert_eq!(ra.code, rb.code, "code count must be identical");
         assert_eq!(ra.lang, rb.lang, "language must be identical");
     }
-    Ok(())
 }
 
 #[test]
-fn file_rows_sorted_desc_code_asc_path() -> std::io::Result<()> {
+fn file_rows_sorted_desc_code_asc_path() {
     let languages = scan_self();
-    let rows = collect_file_rows(&languages, &[], 2, ChildIncludeMode::ParentsOnly, None)?;
+    let rows = collect_file_rows(&languages, &[], 2, ChildIncludeMode::ParentsOnly, None);
 
     for pair in rows.windows(2) {
         assert!(
@@ -157,14 +155,20 @@ fn file_rows_sorted_desc_code_asc_path() -> std::io::Result<()> {
             pair[1].code
         );
     }
-    Ok(())
 }
 
 #[test]
-fn file_rows_use_forward_slashes() -> std::io::Result<()> {
+fn file_rows_use_forward_slashes() {
     let languages = scan_self();
-    let rows = collect_file_rows(&languages, &[], 2, ChildIncludeMode::ParentsOnly, None)?;
+    let rows = collect_file_rows(
+        &languages,
+        &[],
+        2,
+        ChildIncludeMode::ParentsOnly,
+        Some(std::path::Path::new(env!("CARGO_MANIFEST_DIR"))),
+    );
 
+    assert!(!rows.is_empty());
     for row in &rows {
         assert!(
             !row.path.contains('\\'),
@@ -177,7 +181,6 @@ fn file_rows_use_forward_slashes() -> std::io::Result<()> {
             row.module
         );
     }
-    Ok(())
 }
 
 // ===========================================================================
@@ -185,7 +188,7 @@ fn file_rows_use_forward_slashes() -> std::io::Result<()> {
 // ===========================================================================
 
 #[test]
-fn export_data_row_count_stable() -> std::io::Result<()> {
+fn export_data_row_count_stable() {
     let languages = scan_self();
     let a = create_export_data(
         &languages,
@@ -195,7 +198,7 @@ fn export_data_row_count_stable() -> std::io::Result<()> {
         None,
         0,
         0,
-    )?;
+    );
     let b = create_export_data(
         &languages,
         &[],
@@ -204,13 +207,12 @@ fn export_data_row_count_stable() -> std::io::Result<()> {
         None,
         0,
         0,
-    )?;
+    );
     assert_eq!(
         a.rows.len(),
         b.rows.len(),
         "export row count must be stable"
     );
-    Ok(())
 }
 
 // ===========================================================================

@@ -2,7 +2,7 @@
 
 use std::collections::BTreeMap;
 #[cfg(feature = "git")]
-use std::path::Path;
+use std::{borrow::Cow, path::Path};
 
 #[cfg(feature = "git")]
 use tokmd_types::{FileKind, FileRow};
@@ -15,6 +15,7 @@ pub struct GitScores {
     pub commit_counts: BTreeMap<String, usize>,
 }
 
+/// Compute scores for rows whose labels are relative to the Git worktree.
 #[cfg(feature = "git")]
 pub fn compute_git_scores(
     root: &Path,
@@ -23,56 +24,66 @@ pub fn compute_git_scores(
     max_commit_files: usize,
 ) -> Option<GitScores> {
     let repo_root = tokmd_git::repo_root(root)?;
-    let commits =
-        tokmd_git::collect_history(&repo_root, Some(max_commits), Some(max_commit_files)).ok()?;
+    __cli::score_repository_rows(&repo_root, rows, max_commits, max_commit_files, |label| {
+        Some(Cow::Borrowed(label))
+    })
+}
 
-    // Git's line-based history adapter returns C-quoted strings verbatim and
-    // trims whitespace. Decline ambiguous joins through the ranking fallback.
-    let has_quoted_history = commits
-        .iter()
-        .flat_map(|c| &c.files)
-        .any(|p| p.starts_with('"'));
-    if rows.iter().any(|row| {
-        let path = row.path.as_str();
-        path != path.trim()
-            || (has_quoted_history
-                && path
-                    .bytes()
-                    .any(|b| !b.is_ascii() || b.is_ascii_control() || matches!(b, b'\\' | b'"')))
-    }) {
-        return None;
-    }
+/// Shared implementation for the matching tokmd CLI.
+#[doc(hidden)]
+#[cfg(feature = "git")]
+pub mod __cli {
+    use super::{BTreeMap, Cow, FileKind, FileRow, GitScores, Path};
 
-    // Both modeled rows and unquoted Git paths already use '/' separators.
-    let file_lines: BTreeMap<&str, usize> = rows
-        .iter()
-        .filter(|r| r.kind == FileKind::Parent)
-        .map(|r| (r.path.as_str(), r.lines))
-        .collect();
-
-    // Count commits per file
-    let mut commit_counts: BTreeMap<String, usize> = BTreeMap::new();
-    for commit in &commits {
-        for file in &commit.files {
-            if file_lines.contains_key(file.as_str()) {
-                *commit_counts.entry(file.clone()).or_insert(0) += 1;
+    /// Score repository-relative names and return counts under the exact row labels.
+    /// The matching CLI supplies the source lookup for mixed or absolute scan roots.
+    pub fn score_repository_rows<'a>(
+        repo_root: &Path,
+        rows: &'a [FileRow],
+        max_commits: usize,
+        max_commit_files: usize,
+        mut repository_key: impl FnMut(&'a str) -> Option<Cow<'a, str>>,
+    ) -> Option<GitScores> {
+        let mut selected = BTreeMap::new();
+        for row in rows.iter().filter(|r| r.kind == FileKind::Parent) {
+            let key = repository_key(&row.path)?;
+            if let Some((other, _)) = selected.insert(key, (row, 0usize))
+                && other.path != row.path
+            {
+                return None;
             }
         }
-    }
-
-    // Compute hotspot scores: lines × commits
-    let hotspots: BTreeMap<String, usize> = commit_counts
-        .iter()
-        .filter_map(|(path, commits)| {
-            let lines = file_lines.get(path.as_str())?;
-            Some((path.clone(), lines * commits))
+        let commits =
+            tokmd_git::collect_history(repo_root, Some(max_commits), Some(max_commit_files))
+                .ok()?;
+        // Git can C-quote unusual names. Until the history adapter decodes these,
+        // decline ambiguous joins through the ranking fallback.
+        let mut quoted = false;
+        for file in commits.iter().flat_map(|c| &c.files) {
+            quoted |= file.starts_with('"');
+            if let Some((_, count)) = selected.get_mut(file.as_str()) {
+                *count += 1;
+            }
+        }
+        if quoted
+            && selected.keys().any(|key| {
+                key.bytes()
+                    .any(|b| !b.is_ascii() || b.is_ascii_control() || matches!(b, b'\\' | b'"'))
+            })
+        {
+            return None;
+        }
+        let mut hotspots = BTreeMap::new();
+        let mut commit_counts = BTreeMap::new();
+        for (row, count) in selected.into_values().filter(|(_, count)| *count != 0) {
+            hotspots.insert(row.path.clone(), row.lines.saturating_mul(count));
+            commit_counts.insert(row.path.clone(), count);
+        }
+        Some(GitScores {
+            hotspots,
+            commit_counts,
         })
-        .collect();
-
-    Some(GitScores {
-        hotspots,
-        commit_counts,
-    })
+    }
 }
 
 #[cfg(not(feature = "git"))]

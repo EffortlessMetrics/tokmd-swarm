@@ -14,6 +14,8 @@
 //! * General-purpose file hashing (see `tokmd-analysis` content helpers)
 //! * Integrity hashing (see `tokmd-analysis`)
 
+use tokmd_types::RedactMode;
+
 mod extensions;
 
 /// Clean a path by normalizing separators and resolving `.` and `./` segments.
@@ -97,6 +99,15 @@ pub fn short_hash(s: &str) -> String {
 /// Hash a receipt path or module key. Its directory separator is already `/`.
 pub fn receipt_path_hash(path: &str) -> String {
     hash_bytes(&clean_path(path, false))
+}
+
+/// Apply receipt path hashing to module-root keys when all identifiers are redacted.
+pub fn redact_module_roots(roots: &[String], redact: RedactMode) -> Vec<String> {
+    if redact == RedactMode::All {
+        roots.iter().map(|r| receipt_path_hash(r)).collect()
+    } else {
+        roots.to_vec()
+    }
 }
 
 pub(crate) fn hash_bytes(s: &str) -> String {

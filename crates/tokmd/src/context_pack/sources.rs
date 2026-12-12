@@ -1,0 +1,151 @@
+//! Resolve receipt labels back to the scanned files for all source reads.
+
+use std::borrow::Cow;
+use std::collections::{HashMap, hash_map::Entry};
+use std::path::{Path, PathBuf};
+
+#[cfg(feature = "git")]
+mod worktree;
+
+use anyhow::{Result, bail};
+
+/// Two scanned files share a receipt label. The label can contain arbitrary
+/// filename text, so recovery must follow the error type.
+#[derive(Debug)]
+pub(crate) struct AmbiguousSource(String);
+
+impl std::fmt::Display for AmbiguousSource {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(
+            f,
+            "ambiguous source path {:?} refers to different scanned files",
+            self.0
+        )
+    }
+}
+
+impl std::error::Error for AmbiguousSource {}
+
+/// Most scans use one spelling throughout. Keep those cases allocation-free
+/// at construction. Only build an index when labels lose source information.
+pub(crate) enum SourcePaths<'a> {
+    Direct,
+    UnixAbsolute,
+    Indexed(HashMap<String, &'a Path>),
+}
+
+impl<'a> SourcePaths<'a> {
+    pub(crate) fn from_reports(reports: impl Iterator<Item = &'a Path> + Clone) -> Result<Self> {
+        let mut absolute = None;
+        for path in reports.clone() {
+            let rooted = path.has_root();
+            // Unix labels omit the leading slash and preserve literal backslashes.
+            // Keep the native spelling for mixed roots, doubled leading separators
+            // and rooted Windows paths (including UNC and verbatim paths).
+            if absolute.is_some_and(|prev| prev != rooted)
+                || (rooted && !cfg!(unix))
+                || path.to_str().is_none_or(|s| s.starts_with("//"))
+            {
+                return Self::index(reports);
+            }
+            absolute = Some(rooted);
+        }
+        Ok(if absolute == Some(true) {
+            Self::UnixAbsolute
+        } else {
+            Self::Direct
+        })
+    }
+
+    fn index(reports: impl Iterator<Item = &'a Path>) -> Result<Self> {
+        let mut paths = HashMap::new();
+        for source in reports {
+            let label = tokmd_model::native_report_path(source, None)?;
+            match paths.entry(label) {
+                Entry::Vacant(slot) => {
+                    slot.insert(source);
+                }
+                Entry::Occupied(slot) if *slot.get() != source => {
+                    bail!(AmbiguousSource(slot.key().clone()));
+                }
+                Entry::Occupied(_) => {} // Repeated reports of the same input.
+            }
+        }
+        Ok(Self::Indexed(paths))
+    }
+
+    pub(crate) fn git_scores(
+        &self,
+        roots: &[PathBuf],
+        rows: &[tokmd_types::FileRow],
+        max_commits: usize,
+        max_commit_files: usize,
+    ) -> Option<tokmd_core::context_git::GitScores> {
+        #[cfg(not(feature = "git"))]
+        {
+            let _ = (roots, rows, max_commits, max_commit_files);
+            None
+        }
+        #[cfg(feature = "git")]
+        {
+            let mut worktree = worktree::Worktree::from_roots(roots)?;
+            let repo = worktree.repo().to_owned();
+            tokmd_core::context_git::__cli::score_repository_rows(
+                &repo,
+                rows,
+                max_commits,
+                max_commit_files,
+                |label| worktree.key(label, &self.resolve(label).ok()?),
+            )
+        }
+    }
+
+    pub(crate) fn resolve<'s>(&'s self, label: &'s str) -> Result<Cow<'s, Path>> {
+        match self {
+            Self::Direct => Ok(Cow::Borrowed(Path::new(label))),
+            Self::UnixAbsolute => Ok(Cow::Owned(Path::new("/").join(label))),
+            Self::Indexed(paths) => paths
+                .get(label)
+                .copied()
+                .map(Cow::Borrowed)
+                .ok_or_else(|| anyhow::anyhow!("missing scanned source for {label:?}")),
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn relative_names_need_no_index() -> Result<()> {
+        let files = [Path::new("./a.rs"), Path::new("../other/b.rs")];
+        let sources = SourcePaths::from_reports(files.into_iter())?;
+        assert!(matches!(sources, SourcePaths::Direct));
+        assert_eq!(sources.resolve("a.rs")?.as_ref(), Path::new("a.rs"));
+        Ok(())
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn roots_are_restored_without_an_index_for_absolute_scans() -> Result<()> {
+        let files = [Path::new("/repo/a.rs"), Path::new("/elsewhere/b.rs")];
+        let sources = SourcePaths::from_reports(files.into_iter())?;
+        assert!(matches!(sources, SourcePaths::UnixAbsolute));
+        assert_eq!(
+            sources.resolve("repo/a.rs")?.as_ref(),
+            Path::new("/repo/a.rs")
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn repeated_reports_are_valid_and_unmapped_names_are_never_guessed() -> Result<()> {
+        let source = Path::new("/repo/a.rs");
+        let files = [source, source, Path::new("repo/b.rs")];
+        let sources = SourcePaths::from_reports(files.into_iter())?;
+        assert_eq!(sources.resolve("repo/a.rs")?.as_ref(), source);
+        assert!(sources.resolve("repo/c.rs").is_err());
+        Ok(())
+    }
+}

@@ -24,7 +24,7 @@ pub(super) fn write_lang_json<W: Write>(
     args: &LangArgs,
 ) -> Result<()> {
     for path in &args.paths {
-        tokmd_types::validate_source_path(path)?;
+        tokmd_io_port::validate_source_path(path)?;
     }
     let receipt = LangReceipt {
         schema_version: tokmd_types::SCHEMA_VERSION,
@@ -53,7 +53,7 @@ pub(super) fn write_module_json<W: Write>(
     args: &ModuleArgs,
 ) -> Result<()> {
     for path in &args.paths {
-        tokmd_types::validate_source_path(path)?;
+        tokmd_io_port::validate_source_path(path)?;
     }
     let receipt = ModuleReceipt {
         schema_version: tokmd_types::SCHEMA_VERSION,

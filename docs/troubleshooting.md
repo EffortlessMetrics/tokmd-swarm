@@ -36,6 +36,24 @@ the file named above and regenerate a truncated or hand-edited receipt with
 `tokmd run`, `tokmd export`, or `tokmd analyze`, then retry. A directory named
 `toml` does not change the receipt's JSON format.
 
+For export JSONL input, `tokmd analyze` names the selected payload and the
+physical `JSONL line` that failed, counting blank lines. Syntax errors can
+also include a column within that record. Invalid file rows and metadata
+arguments report the reason without quoting field values. Correct or regenerate
+the named export and retry the same command. A malformed export produces no
+analysis receipt on stdout.
+
+If `tokmd analyze` reports a run receipt cycle, set `export_file` in the named
+manifest to the run's JSON or JSONL data file (normally `export.jsonl`).
+Relative references in a chain start at the original run directory. To analyze
+a source file directly, pass its path to `tokmd analyze` instead of linking it
+from the manifest.
+
+For `tokmd diff`, an explicit language receipt can have any filename, including
+`receipt.json`. A run manifest selects its own `lang_file`. Check that the
+declared file exists alongside the manifest or at the stated relative path.
+A nearby `lang.json` cannot replace a missing declared file.
+
 Gate `--policy` and `--ratchet-config` files use TOML, even when their filenames
 end in `.json`. For `Failed to parse policy TOML`, fix the selected file's TOML
 syntax and key names, then retry. Regenerating the input receipt does not repair
@@ -406,6 +424,11 @@ Use `tokmd --show-config` to inspect the selected configuration sources,
 then correct the selector or define that name in `[view.NAME]` (or the legacy
 JSON profiles map) and retry. `--show-config` still reports unmatched names
 successfully without scanning.
+
+For `lang` and `module`, a selected profile format outside `md`, `tsv`, and
+`json` also exits with code 2 and empty stdout before scanning. Correct the
+winning profile's `format`, or override it with command-local `--format json`
+(for example, `tokmd --profile ci module --format json`), then retry.
 
 If the error includes `Failed to parse legacy JSON configuration from ...` or
 `Failed to read legacy JSON configuration from ...`, repair the named JSON file

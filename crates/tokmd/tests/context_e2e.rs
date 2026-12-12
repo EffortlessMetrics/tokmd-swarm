@@ -410,7 +410,15 @@ fn context_excludes_its_literal_output_and_keeps_distinct_native_sources() -> an
             .iter()
             .any(|row| row.path == deeper_namesake)
     );
-    assert!(manifest.excluded_paths.iter().any(|row| row.path == output));
+    // The label is relative to the scan root, while the destination is
+    // resolved from the working directory just above it.
+    let relative_log = format!("../{output}");
+    assert!(
+        manifest
+            .excluded_paths
+            .iter()
+            .any(|row| row.path == relative_log && row.reason == "log_file")
+    );
     let cwd = dir.path().to_string_lossy();
     assert!(
         manifest

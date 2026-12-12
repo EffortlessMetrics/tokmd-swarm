@@ -4,7 +4,7 @@ use std::fmt;
 use std::path::Path;
 
 /// A native path component cannot be represented in a UTF-8 receipt.
-#[derive(Debug)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct UnsupportedSourcePath {
     component: Vec<u8>,
     length: usize,
@@ -41,4 +41,23 @@ pub fn validate_source_path(path: &Path) -> Result<&str, UnsupportedSourcePath> 
             length: bytes.len(),
         }
     })
+}
+
+/// Render a native path as a UTF-8 label using '/' between components.
+///
+/// Preserve drive-relative prefixes and literal Unix backslashes. The label
+/// omits a leading separator, so keep the native key for collision checks.
+pub fn source_path_label(path: &Path) -> Result<String, UnsupportedSourcePath> {
+    let value = validate_source_path(path)?;
+    let mut result = String::with_capacity(value.len());
+    for component in value
+        .split(std::path::is_separator)
+        .filter(|part| !part.is_empty() && *part != ".")
+    {
+        if !result.is_empty() {
+            result.push('/');
+        }
+        result.push_str(component);
+    }
+    Ok(result)
 }

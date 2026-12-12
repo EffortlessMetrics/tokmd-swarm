@@ -692,8 +692,13 @@ fn native_identity_enabled_git_checks_only_requested_joins() -> anyhow::Result<(
         ],
     ];
     for args in setup {
-        let output = std::process::Command::new("git")
+        let output = tokmd_git::git_cmd()
             .current_dir(dir.path())
+            .env("GIT_CONFIG_NOSYSTEM", "1")
+            .env("GIT_CONFIG_GLOBAL", dir.path().join(".git/empty-global"))
+            .env("XDG_CONFIG_HOME", dir.path().join(".git/xdg"))
+            .env_remove("GIT_CONFIG_COUNT")
+            .env_remove("GIT_CONFIG_PARAMETERS")
             .args(args)
             .output()?;
         anyhow::ensure!(

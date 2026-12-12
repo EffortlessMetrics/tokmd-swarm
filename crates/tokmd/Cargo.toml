@@ -66,6 +66,7 @@ tokmd-settings.workspace = true
 
 tokmd-core.workspace = true
 tokmd-format.workspace = true
+tokmd-io-port.workspace = true
 tokmd-types.workspace = true
 tokmd-cockpit = { workspace = true, optional = true }
 tokmd-git = { workspace = true, optional = true }
@@ -83,7 +84,15 @@ blake3.workspace = true
 time = { version = "0.3.47", features = ["formatting"] }
 jsonschema = { version = "0.49.2", default-features = false, features = ["resolve-file"] }
 
+[target.'cfg(target_os = "macos")'.dependencies]
+icu_normalizer = { version = "2.2.0", default-features = false, features = ["compiled_data"] }
+
+[target.'cfg(windows)'.dependencies]
+winapi-util = "0.1.11"
+
 [dev-dependencies]
+# Exercise macOS path comparisons on every test host.
+icu_normalizer = { version = "2.2.0", default-features = false, features = ["compiled_data"] }
 assert_cmd = "2.2.2"
 predicates = "3.1.4"
 tempfile.workspace = true

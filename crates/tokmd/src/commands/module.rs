@@ -23,7 +23,9 @@ pub(crate) fn handle(
     cli_args: cli::CliModuleArgs,
     global: &cli::GlobalArgs,
     resolved: &ResolvedConfig,
+    toml_path: Option<&std::path::Path>,
 ) -> Result<()> {
+    super::validate_table_profile_format("module", cli_args.format, resolved, toml_path)?;
     let args = config::resolve_module_with_config(&cli_args, resolved);
     let scan_opts = ScanOptions::from(global);
 
@@ -31,7 +33,7 @@ pub(crate) fn handle(
     progress.set_message("Scanning codebase...");
     let languages = scan::scan(&args.paths, &scan_opts)?;
     let strip_prefix = single_scan_root_strip_prefix(&args.paths);
-    let file_rows = model::collect_file_rows(
+    let file_rows = model::try_collect_file_rows(
         &languages,
         &args.module_roots,
         args.module_depth,
@@ -48,6 +50,7 @@ pub(crate) fn handle(
     // Clear the stderr spinner before the report is written to stdout.
     progress.finish_and_clear();
 
-    format::print_module_report(&report, &scan_opts, &args)?;
-    Ok(())
+    crate::stdout::emit("module report", |out| {
+        format::write_module_report_to(out, &report, &scan_opts, &args)
+    })
 }

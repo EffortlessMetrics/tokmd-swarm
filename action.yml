@@ -214,12 +214,20 @@ runs:
             ;;
         esac
 
+        # GitHub supplies the pinned default when version is omitted. Validate
+        # the entire value before consulting PATH or constructing a URL.
+        version="${TOKMD_ACTION_VERSION-}"
+        tag_pattern='^v?[0-9]+[.][0-9]+[.][0-9]+(-[0-9A-Za-z-]+([.][0-9A-Za-z-]+)*)?$'
+        if [[ "$version" != latest && ! "$version" =~ $tag_pattern ]]; then
+          echo "::error::version must be 'latest' or a release tag such as v1.15.0 or 1.15.0-rc.1"
+          exit 1
+        fi
+
         if command -v tokmd &> /dev/null; then
           tokmd --version
           exit 0
         fi
 
-        version="${{ inputs.version }}"
         os="${RUNNER_OS}"
         arch="${RUNNER_ARCH:-X64}"
 
@@ -775,6 +783,8 @@ runs:
         SENSOR_REPORT_FILE: ${{ steps.generate.outputs['sensor-report'] }}
         BASELINE_REPORT_FILE: ${{ steps.generate.outputs['baseline-report'] }}
         COMMAND_STATUS: ${{ steps.generate.outputs['command-status'] }}
+        ARTIFACT_ENABLED: ${{ inputs.artifact == 'true' }}
+        COMMENT_ENABLED: ${{ inputs.comment == 'true' }}
       run: |
         set -euo pipefail
 
@@ -803,8 +813,8 @@ runs:
           echo "| Sensor report | \`$(value_or_missing "$SENSOR_REPORT_FILE")\` |"
           echo "| Baseline report | \`$(value_or_missing "$BASELINE_REPORT_FILE")\` |"
           echo
-          echo "- Artifact upload enabled: \`${{ inputs.artifact }}\`"
-          echo "- PR comment enabled: \`${{ inputs.comment }}\`"
+          echo "- Artifact upload enabled: \`${ARTIFACT_ENABLED}\`"
+          echo "- PR comment enabled: \`${COMMENT_ENABLED}\`"
           echo "- Command exit status: \`$(value_or_missing "$COMMAND_STATUS")\`"
         } >> "$GITHUB_STEP_SUMMARY"
 
@@ -943,4 +953,10 @@ runs:
     - name: Fail on gate verdict
       if: steps.generate.outputs['command-status'] != '0'
       shell: bash
-      run: exit ${{ steps.generate.outputs['command-status'] }}
+      env:
+        COMMAND_STATUS: ${{ steps.generate.outputs['command-status'] }}
+      run: |
+        if [[ "$COMMAND_STATUS" =~ ^[1-9][0-9]{0,2}$ ]] && (( COMMAND_STATUS <= 255 )); then
+          exit "$COMMAND_STATUS"
+        fi
+        exit 1

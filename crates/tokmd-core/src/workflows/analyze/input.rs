@@ -80,7 +80,7 @@ fn collect_materialized_export_data(
     scan: &tokmd_scan::MaterializedScan,
     export: &ExportSettings,
 ) -> Result<ExportData> {
-    let mut rows = tokmd_model::collect_file_rows(
+    let mut rows = tokmd_model::try_collect_file_rows(
         scan.languages(),
         &export.module_roots,
         export.module_depth,

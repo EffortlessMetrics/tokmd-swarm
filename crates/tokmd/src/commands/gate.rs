@@ -5,7 +5,7 @@ use anyhow::{Result, bail};
 use serde::Serialize;
 use tokmd_gate::{GateResult, RatchetGateResult, evaluate_policy, evaluate_ratchet_policy};
 
-use crate::config::ResolvedConfig;
+use crate::config::ConfigContext;
 
 #[path = "gate/policy.rs"]
 mod policy;
@@ -36,21 +36,21 @@ struct CombinedGateResult {
 pub(crate) fn handle(
     args: cli::CliGateArgs,
     global: &cli::GlobalArgs,
-    resolved: &ResolvedConfig,
+    config: &ConfigContext,
 ) -> Result<()> {
     // Load or compute receipt (current state)
     let receipt = receipt::load_or_compute_receipt(&args, global)?;
 
     // Load policy from file, CLI args, or config (may be None if only ratchet is used)
-    let policy = policy::load_policy(&args, resolved)
+    let policy = policy::load_policy(&args, config)
         .map_err(|error| super::UsageError::context(error, "Invalid gate policy"))?;
 
     // Load baseline if provided
-    let baseline = policy::load_baseline(&args, resolved)?;
+    let baseline = policy::load_baseline(&args, config)?;
 
     // Load selected ratchet rules even when the baseline is absent so an
     // explicitly requested control cannot be silently skipped.
-    let ratchet_config = policy::load_ratchet_config(&args, resolved)
+    let ratchet_config = policy::load_ratchet_config(&args, config)
         .map_err(|error| super::UsageError::context(error, "Invalid ratchet config"))?;
     if ratchet_config.is_some() && baseline.is_none() {
         bail!("Ratchet rules require a baseline receipt");
@@ -101,7 +101,7 @@ pub(crate) fn handle(
 
     // Output results
     match args.format {
-        cli::GateFormat::Text => render::print_text_result(&combined),
+        cli::GateFormat::Text => render::print_text_result(&combined)?,
         cli::GateFormat::Json => render::print_json_result(&combined)?,
     }
 

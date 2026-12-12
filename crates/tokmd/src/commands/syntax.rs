@@ -14,7 +14,7 @@ const SYNTAX_RECEIPTS_SCHEMA: &str = "tokmd.syntax_receipts.v1";
 
 pub(crate) fn handle(args: cli::SyntaxArgs, global: &cli::GlobalArgs) -> Result<()> {
     let packet = build_syntax_packet(&args, &global.excluded)?;
-    println!("{}", serde_json::to_string_pretty(&packet)?);
+    crate::stdout::line("syntax receipts", serde_json::to_string_pretty(&packet)?)?;
 
     if let Some(errors) = packet.get("errors").and_then(Value::as_array)
         && !errors.is_empty()

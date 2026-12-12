@@ -191,21 +191,21 @@ fn create_module_report_from_rows_manual_fixture() {
                 },
                 {
                     "module": "web",
-                    "code": 60,
-                    "lines": 74,
+                    "code": 50,
+                    "lines": 62,
                     "files": 1,
                     "bytes": 300,
                     "tokens": 75,
-                    "avg_lines": 74
+                    "avg_lines": 62
                 }
             ],
             "total": {
-                "code": 160,
-                "lines": 189,
+                "code": 150,
+                "lines": 177,
                 "files": 2,
                 "bytes": 700,
                 "tokens": 175,
-                "avg_lines": 95
+                "avg_lines": 89
             },
             "module_roots": ["src", "web"],
             "module_depth": 2,
@@ -264,29 +264,27 @@ fn create_export_data_from_rows_manual_fixture() {
 }
 
 #[test]
-fn create_lang_report_from_rows_matches_collapse_report() -> std::io::Result<()> {
+fn create_lang_report_from_rows_matches_collapse_report() {
     let languages = scan_path(&crate_src_path());
-    let expected = create_lang_report(&languages, 0, false, ChildrenMode::Collapse)?;
-    let rows = collect_file_rows(&languages, &[], 1, ChildIncludeMode::Separate, None)?;
+    let expected = create_lang_report(&languages, 0, false, ChildrenMode::Collapse);
+    let rows = collect_file_rows(&languages, &[], 1, ChildIncludeMode::Separate, None);
     let actual = create_lang_report_from_rows(&rows, 0, false, ChildrenMode::Collapse);
 
     assert_eq!(to_json(&actual), to_json(&expected));
-    Ok(())
 }
 
 #[test]
-fn create_lang_report_from_rows_matches_separate_report() -> std::io::Result<()> {
+fn create_lang_report_from_rows_matches_separate_report() {
     let languages = scan_path(&crate_src_path());
-    let expected = create_lang_report(&languages, 0, false, ChildrenMode::Separate)?;
-    let rows = collect_file_rows(&languages, &[], 1, ChildIncludeMode::Separate, None)?;
+    let expected = create_lang_report(&languages, 0, false, ChildrenMode::Separate);
+    let rows = collect_file_rows(&languages, &[], 1, ChildIncludeMode::Separate, None);
     let actual = create_lang_report_from_rows(&rows, 0, false, ChildrenMode::Separate);
 
     assert_eq!(to_json(&actual), to_json(&expected));
-    Ok(())
 }
 
 #[test]
-fn create_module_report_from_rows_matches_parents_only_report() -> std::io::Result<()> {
+fn create_module_report_from_rows_matches_parents_only_report() {
     let languages = scan_path(&crate_src_path());
     let module_roots = vec!["crates".to_string()];
     let expected = create_module_report(
@@ -295,43 +293,41 @@ fn create_module_report_from_rows_matches_parents_only_report() -> std::io::Resu
         2,
         ChildIncludeMode::ParentsOnly,
         0,
-    )?;
+    );
     let rows = collect_file_rows(
         &languages,
         &module_roots,
         2,
         ChildIncludeMode::ParentsOnly,
         None,
-    )?;
+    );
     let actual =
         create_module_report_from_rows(&rows, &module_roots, 2, ChildIncludeMode::ParentsOnly, 0);
 
     assert_eq!(to_json(&actual), to_json(&expected));
-    Ok(())
 }
 
 #[test]
-fn create_module_report_from_rows_matches_separate_report() -> std::io::Result<()> {
+fn create_module_report_from_rows_matches_separate_report() {
     let languages = scan_path(&crate_src_path());
     let module_roots = vec!["crates".to_string()];
     let expected =
-        create_module_report(&languages, &module_roots, 2, ChildIncludeMode::Separate, 0)?;
+        create_module_report(&languages, &module_roots, 2, ChildIncludeMode::Separate, 0);
     let rows = collect_file_rows(
         &languages,
         &module_roots,
         2,
         ChildIncludeMode::Separate,
         None,
-    )?;
+    );
     let actual =
         create_module_report_from_rows(&rows, &module_roots, 2, ChildIncludeMode::Separate, 0);
 
     assert_eq!(to_json(&actual), to_json(&expected));
-    Ok(())
 }
 
 #[test]
-fn create_export_data_from_rows_matches_parents_only_export() -> std::io::Result<()> {
+fn create_export_data_from_rows_matches_parents_only_export() {
     let languages = scan_path(&crate_src_path());
     let module_roots = vec!["crates".to_string()];
     let expected = create_export_data(
@@ -342,14 +338,14 @@ fn create_export_data_from_rows_matches_parents_only_export() -> std::io::Result
         None,
         10,
         25,
-    )?;
+    );
     let rows = collect_file_rows(
         &languages,
         &module_roots,
         2,
         ChildIncludeMode::ParentsOnly,
         None,
-    )?;
+    );
     let actual = create_export_data_from_rows(
         rows,
         &module_roots,
@@ -360,11 +356,10 @@ fn create_export_data_from_rows_matches_parents_only_export() -> std::io::Result
     );
 
     assert_eq!(to_json(&actual), to_json(&expected));
-    Ok(())
 }
 
 #[test]
-fn create_export_data_from_rows_matches_separate_export() -> std::io::Result<()> {
+fn create_export_data_from_rows_matches_separate_export() {
     let languages = scan_path(&crate_src_path());
     let module_roots = vec!["crates".to_string()];
     let expected = create_export_data(
@@ -375,48 +370,46 @@ fn create_export_data_from_rows_matches_separate_export() -> std::io::Result<()>
         None,
         5,
         40,
-    )?;
+    );
     let rows = collect_file_rows(
         &languages,
         &module_roots,
         2,
         ChildIncludeMode::Separate,
         None,
-    )?;
+    );
     let actual =
         create_export_data_from_rows(rows, &module_roots, 2, ChildIncludeMode::Separate, 5, 40);
 
     assert_eq!(to_json(&actual), to_json(&expected));
-    Ok(())
 }
 
 #[test]
-fn unique_parent_file_count_from_rows_matches_languages_api() -> std::io::Result<()> {
+fn unique_parent_file_count_from_rows_matches_languages_api() {
     let languages = scan_path(&crate_src_path());
-    let rows = collect_file_rows(&languages, &[], 1, ChildIncludeMode::Separate, None)?;
+    let rows = collect_file_rows(&languages, &[], 1, ChildIncludeMode::Separate, None);
 
     assert_eq!(
         unique_parent_file_count_from_rows(&rows),
-        unique_parent_file_count(&languages)?
+        unique_parent_file_count(&languages)
     );
-    Ok(())
 }
 
 #[test]
-fn row_based_apis_match_empty_languages_behavior() -> std::io::Result<()> {
+fn row_based_apis_match_empty_languages_behavior() {
     let languages = Languages::new();
 
-    let empty_collapse = create_lang_report(&languages, 0, false, ChildrenMode::Collapse)?;
+    let empty_collapse = create_lang_report(&languages, 0, false, ChildrenMode::Collapse);
     let empty_collapse_rows = create_lang_report_from_rows(&[], 0, false, ChildrenMode::Collapse);
     assert_eq!(to_json(&empty_collapse_rows), to_json(&empty_collapse));
 
-    let empty_separate = create_lang_report(&languages, 0, false, ChildrenMode::Separate)?;
+    let empty_separate = create_lang_report(&languages, 0, false, ChildrenMode::Separate);
     let empty_separate_rows = create_lang_report_from_rows(&[], 0, false, ChildrenMode::Separate);
     assert_eq!(to_json(&empty_separate_rows), to_json(&empty_separate));
 
     let module_roots = vec!["crates".to_string()];
     let empty_module =
-        create_module_report(&languages, &module_roots, 2, ChildIncludeMode::Separate, 0)?;
+        create_module_report(&languages, &module_roots, 2, ChildIncludeMode::Separate, 0);
     let empty_module_rows =
         create_module_report_from_rows(&[], &module_roots, 2, ChildIncludeMode::Separate, 0);
     assert_eq!(to_json(&empty_module_rows), to_json(&empty_module));
@@ -429,7 +422,7 @@ fn row_based_apis_match_empty_languages_behavior() -> std::io::Result<()> {
         None,
         0,
         0,
-    )?;
+    );
     let empty_export_rows = create_export_data_from_rows(
         Vec::new(),
         &module_roots,
@@ -441,13 +434,12 @@ fn row_based_apis_match_empty_languages_behavior() -> std::io::Result<()> {
     assert_eq!(to_json(&empty_export_rows), to_json(&empty_export));
 
     assert_eq!(unique_parent_file_count_from_rows(&[]), 0);
-    Ok(())
 }
 
 #[test]
-fn create_lang_report_from_rows_is_deterministic_for_shuffled_input() -> std::io::Result<()> {
+fn create_lang_report_from_rows_is_deterministic_for_shuffled_input() {
     let languages = scan_path(&crate_src_path());
-    let rows = collect_file_rows(&languages, &[], 1, ChildIncludeMode::Separate, None)?;
+    let rows = collect_file_rows(&languages, &[], 1, ChildIncludeMode::Separate, None);
     let reversed = reversed_rows(rows.clone());
 
     let collapse_a = create_lang_report_from_rows(&rows, 0, false, ChildrenMode::Collapse);
@@ -457,11 +449,10 @@ fn create_lang_report_from_rows_is_deterministic_for_shuffled_input() -> std::io
     let separate_a = create_lang_report_from_rows(&rows, 0, false, ChildrenMode::Separate);
     let separate_b = create_lang_report_from_rows(&reversed, 0, false, ChildrenMode::Separate);
     assert_eq!(to_json(&separate_a), to_json(&separate_b));
-    Ok(())
 }
 
 #[test]
-fn create_module_report_from_rows_is_deterministic_for_shuffled_input() -> std::io::Result<()> {
+fn create_module_report_from_rows_is_deterministic_for_shuffled_input() {
     let languages = scan_path(&crate_src_path());
     let module_roots = vec!["crates".to_string()];
     let rows = collect_file_rows(
@@ -470,7 +461,7 @@ fn create_module_report_from_rows_is_deterministic_for_shuffled_input() -> std::
         2,
         ChildIncludeMode::Separate,
         None,
-    )?;
+    );
     let reversed = reversed_rows(rows.clone());
 
     let a = create_module_report_from_rows(&rows, &module_roots, 2, ChildIncludeMode::Separate, 0);
@@ -478,11 +469,10 @@ fn create_module_report_from_rows_is_deterministic_for_shuffled_input() -> std::
         create_module_report_from_rows(&reversed, &module_roots, 2, ChildIncludeMode::Separate, 0);
 
     assert_eq!(to_json(&a), to_json(&b));
-    Ok(())
 }
 
 #[test]
-fn create_export_data_from_rows_is_deterministic_for_shuffled_input() -> std::io::Result<()> {
+fn create_export_data_from_rows_is_deterministic_for_shuffled_input() {
     let languages = scan_path(&crate_src_path());
     let module_roots = vec!["crates".to_string()];
     let rows = collect_file_rows(
@@ -491,7 +481,7 @@ fn create_export_data_from_rows_is_deterministic_for_shuffled_input() -> std::io
         2,
         ChildIncludeMode::Separate,
         None,
-    )?;
+    );
     let reversed = reversed_rows(rows.clone());
 
     let a = create_export_data_from_rows(rows, &module_roots, 2, ChildIncludeMode::Separate, 0, 0);
@@ -499,7 +489,6 @@ fn create_export_data_from_rows_is_deterministic_for_shuffled_input() -> std::io
         create_export_data_from_rows(reversed, &module_roots, 2, ChildIncludeMode::Separate, 0, 0);
 
     assert_eq!(to_json(&a), to_json(&b));
-    Ok(())
 }
 
 #[test]

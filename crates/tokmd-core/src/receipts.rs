@@ -97,7 +97,10 @@ pub(crate) fn build_export_receipt(
         scan: scan_args(paths, scan_opts, Some(export.redact)),
         args: ExportArgsMeta {
             format: export.format,
-            module_roots: tokmd_format::redact_module_roots(&export.module_roots, export.redact),
+            module_roots: tokmd_format::redact::redact_module_roots(
+                &export.module_roots,
+                export.redact,
+            ),
             module_depth: export.module_depth,
             children: export.children,
             min_code: export.min_code,
@@ -134,7 +137,7 @@ fn redact_export_data(data: ExportData, mode: RedactMode) -> ExportData {
 
     ExportData {
         rows,
-        module_roots: tokmd_format::redact_module_roots(&data.module_roots, mode),
+        module_roots: tokmd_format::redact::redact_module_roots(&data.module_roots, mode),
         module_depth: data.module_depth,
         children: data.children,
     }

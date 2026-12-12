@@ -918,3 +918,102 @@ surface = "build"
 classification = "test"
 reason = "Execute checked-in CI clock producers and the observability receipt consumer boundary."
 covered_by = ["python3 -m unittest scripts/ci_observability_clock_test.py"]
+
+[[allow]]
+glob = "scripts/ci_action_input_injection_test.py"
+kind = "ci_contract_test"
+owner = "distribution"
+surface = "build"
+classification = "test_fixture"
+reason = "Execute the composite Action's install, summary and exit handling with literal input values."
+covered_by = ["python3 -m unittest scripts/ci_action_input_injection_test.py"]
+
+[[allow]]
+glob = "scripts/ci_swarm_image.py"
+kind = "ci_controller"
+owner = "distribution"
+surface = "build"
+classification = "production"
+reason = "Exact OCI qualification and deliberate swarm publication share one tested controller."
+covered_by = ["python3 -m unittest scripts/ci_swarm_image_test.py"]
+
+[[allow]]
+glob = "scripts/ci_swarm_image_test.py"
+kind = "ci_contract_test"
+owner = "distribution"
+surface = "build"
+classification = "test_fixture"
+reason = "Offline refusal controls exercise the production image controller and invoked workflows."
+covered_by = ["python3 -m unittest scripts/ci_swarm_image_test.py"]
+
+[[allow]]
+glob = "Dockerfile.release"
+kind = "container"
+owner = "release/packaging"
+surface = "release"
+classification = "production"
+reason = "Assemble the exact release candidate from built artifacts."
+covered_by = [".github/workflows/release-candidate.yml"]
+
+[[allow]]
+glob = "fixtures/proof-policy/agent-guidance-before.toml"
+kind = "test_fixture"
+owner = "core/policy"
+surface = "build"
+classification = "test_fixture"
+reason = "Exercise the prior proof routing against the current agent guidance rules."
+covered_by = ["cargo test --locked -p xtask --test affected_w91"]
+
+[[allow]]
+glob = "scripts/ci_budget.py"
+kind = "ci_controller"
+owner = "release/ci"
+surface = "ci"
+classification = "production"
+reason = "Enforce the shared deadline around qualification commands."
+covered_by = ["python3 -m unittest discover -s scripts -p ci_budget_test.py"]
+
+[[allow]]
+glob = "scripts/ci_qualification.py"
+kind = "ci_controller"
+owner = "release/ci"
+surface = "ci"
+classification = "production"
+reason = "Check PR composition and admission before allocating the Rust lane."
+covered_by = ["python3 -m unittest discover -s scripts -p ci_qualification*_test.py"]
+
+[[allow]]
+glob = "scripts/ci_budget_test.py"
+kind = "ci_contract_test"
+owner = "release/ci"
+surface = "ci"
+classification = "test_fixture"
+reason = "Exercise deadline and qualification behavior against the installed workflow sources."
+covered_by = ["python3 -m unittest discover -s scripts -p ci_budget_test.py"]
+
+[[allow]]
+glob = "scripts/ci_qualification_test.py"
+kind = "ci_contract_test"
+owner = "release/ci"
+surface = "ci"
+classification = "test_fixture"
+reason = "Exercise deadline and qualification behavior against the installed workflow sources."
+covered_by = ["python3 -m unittest discover -s scripts -p ci_qualification_test.py"]
+
+[[allow]]
+glob = "scripts/ci_qualification_review_test.py"
+kind = "ci_contract_test"
+owner = "release/ci"
+surface = "ci"
+classification = "test_fixture"
+reason = "Exercise deadline and qualification behavior against the installed workflow sources."
+covered_by = ["python3 -m unittest discover -s scripts -p ci_qualification_review_test.py"]
+
+[[allow]]
+glob = "scripts/ci_workflow_admission_test.py"
+kind = "ci_contract_test"
+owner = "release/ci"
+surface = "ci"
+classification = "test_fixture"
+reason = "Exercise deadline and qualification behavior against the installed workflow sources."
+covered_by = ["python3 -m unittest discover -s scripts -p ci_workflow_admission_test.py"]

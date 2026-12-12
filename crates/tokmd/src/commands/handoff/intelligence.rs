@@ -22,6 +22,7 @@ pub(super) fn build_intelligence(
     args: &cli::HandoffArgs,
     capabilities: &[CapabilityStatus],
     git_scores: Option<&tokmd_core::context_git::GitScores>,
+    sources: &crate::context_pack::SourcePaths<'_>,
 ) -> HandoffIntelligence {
     let mut warnings = Vec::new();
 
@@ -105,7 +106,7 @@ pub(super) fn build_intelligence(
         args.preset,
         cli::HandoffPreset::Standard | cli::HandoffPreset::Risk | cli::HandoffPreset::Deep
     ) {
-        Some(build_simple_complexity(export))
+        Some(build_simple_complexity(export, sources))
     } else {
         None
     };

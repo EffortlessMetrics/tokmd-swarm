@@ -16,21 +16,22 @@ Deterministic aggregation and receipt modeling. This is a **Tier 1** crate that 
 
 ### Report Creation
 ```rust
-pub fn create_lang_report(languages, top, with_files, children) -> std::io::Result<LangReport>
-pub fn create_module_report(languages, module_roots, module_depth, children, top) -> std::io::Result<ModuleReport>
-pub fn create_export_data(languages, module_roots, module_depth, children, strip_prefix, min_code, max_rows) -> std::io::Result<ExportData>
-pub fn collect_file_rows(languages, module_roots, module_depth, children, strip_prefix) -> std::io::Result<Vec<FileRow>>
+pub fn create_lang_report(languages, top, with_files, children) -> LangReport
+pub fn create_module_report(languages, module_roots, module_depth, children, top) -> ModuleReport
+pub fn create_export_data(languages, module_roots, module_depth, children, strip_prefix, min_code, max_rows) -> ExportData
+pub fn collect_file_rows(languages, module_roots, module_depth, children, strip_prefix) -> Vec<FileRow>
 ```
 
 ### Path Utilities
 ```rust
-pub fn normalize_path(path: &str, strip_prefix: Option<&str>) -> String
+pub fn normalize_path(path: &Path, strip_prefix: Option<&Path>) -> String
+pub fn native_report_path(path: &Path, strip_prefix: Option<&Path>) -> std::io::Result<String>
 pub fn module_key(path: &str, module_roots: &[String], module_depth: usize) -> String
 ```
 
 ### Statistics
 ```rust
-pub fn unique_parent_file_count(languages: &Languages) -> std::io::Result<usize>
+pub fn unique_parent_file_count(languages: &Languages) -> usize
 pub fn avg(lines: usize, files: usize) -> usize
 ```
 
@@ -54,9 +55,9 @@ All outputs sorted by:
 Uses `BTreeMap` for stable key ordering.
 
 ### Path Normalization
-- Convert to forward slashes (`/`) regardless of OS
-- Strip leading `./` and `/`
-- Handle prefix stripping for relative paths
+- Render native directory separators as `/` with `native_report_path()`. Preserve literal Unix backslashes inside filenames.
+- Use `normalize_path()` for portable mixed-separator text. Use checked builders for native inputs and handle errors before writing receipts.
+- Compute module keys from the rendered file rows.
 
 ### Module Key Computation
 - Root files → `"(root)"`

@@ -44,6 +44,60 @@ fn analyze_receipt_preset_json_smoke() {
 }
 
 #[test]
+fn run_analysis_keeps_the_full_export_when_ranking_ten_files() -> anyhow::Result<()> {
+    use anyhow::Context;
+    use std::fs;
+
+    let dir = tempdir()?;
+    let source = dir.path().join("src");
+    fs::create_dir(&source)?;
+    for lines in 1..=12 {
+        fs::write(
+            source.join(format!("file{lines:02}.rs")),
+            "const _: usize = 1;\n".repeat(lines),
+        )?;
+    }
+
+    Command::new(env!("CARGO_BIN_EXE_tokmd"))
+        .current_dir(dir.path())
+        .args([
+            "--no-progress",
+            "--config",
+            "none",
+            "run",
+            "src",
+            "--analysis",
+            "receipt",
+            "--output-dir",
+            "artifacts",
+        ])
+        .assert()
+        .success();
+
+    let artifacts = dir.path().join("artifacts");
+    let export = fs::read_to_string(artifacts.join("export.jsonl"))?;
+    let rows: Vec<tokmd_types::FileRow> = export
+        .lines()
+        .skip(1) // export metadata
+        .map(serde_json::from_str)
+        .collect::<Result<_, _>>()?;
+    assert_eq!(rows.len(), 12);
+    assert_eq!(rows.iter().map(|row| row.code).sum::<usize>(), 78);
+
+    let analysis: tokmd_analysis_types::AnalysisReceipt =
+        serde_json::from_slice(&fs::read(artifacts.join("analysis.json"))?)?;
+    let derived = analysis.derived.context("missing derived inventory")?;
+    assert_eq!(derived.totals.files, 12);
+    assert_eq!(derived.totals.code, 78);
+    assert_eq!(derived.top.largest_lines.len(), 10);
+    for (row, lines) in derived.top.largest_lines.iter().zip((3..=12).rev()) {
+        assert_eq!(row.path, format!("src/file{lines:02}.rs"));
+        assert_eq!(row.lines, lines);
+    }
+    Ok(())
+}
+
+#[test]
 fn analyze_help_lists_bun_ub_preset() {
     let output = Command::new(env!("CARGO_BIN_EXE_tokmd"))
         .arg("analyze")
@@ -149,6 +203,71 @@ fn analyze_health_scoped_directory_does_not_scan_unrelated_todos() {
     assert_eq!(json["status"], "complete");
     assert_eq!(json["derived"]["todo"]["total"].as_u64(), Some(0));
     assert_eq!(json["derived"]["totals"]["files"].as_u64(), Some(1));
+}
+
+#[test]
+fn analyze_limited_health_receipt_is_independent_of_input_order() -> anyhow::Result<()> {
+    use anyhow::Context;
+
+    let dir = tempdir()?;
+    std::fs::create_dir_all(dir.path().join(".git"))?;
+    // Create the larger path first so directory creation order differs from
+    // the canonical selection order as well as the reversed CLI input order.
+    for (directory, name, text) in [
+        ("z", "last.rs", "// TODO last\npub fn last() {}\n"),
+        (
+            "a",
+            "first.rs",
+            "// TODO first\n// TODO second\npub fn first() {}\n",
+        ),
+    ] {
+        let directory = dir.path().join(directory);
+        std::fs::create_dir_all(&directory)?;
+        std::fs::write(directory.join(name), text)?;
+    }
+
+    let mut expected = None;
+    for inputs in [["a", "z"], ["z", "a"]] {
+        let output = Command::new(env!("CARGO_BIN_EXE_tokmd"))
+            .current_dir(dir.path())
+            .args(["--no-progress", "analyze"])
+            .args(inputs)
+            .args([
+                "--preset",
+                "health",
+                "--format",
+                "json",
+                "--no-git",
+                "--max-files",
+                "1",
+            ])
+            .output()?;
+        assert!(
+            output.status.success(),
+            "{}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        let mut receipt: Value = serde_json::from_slice(&output.stdout)?;
+        assert_eq!(receipt["source"]["inputs"], serde_json::json!(inputs));
+        assert!(receipt["generated_at_ms"].is_number());
+        assert_eq!(receipt["derived"]["totals"]["files"], 2);
+        assert_eq!(receipt["derived"]["todo"]["total"], 2);
+
+        // Generation time and the caller's ordered input provenance are
+        // legitimate differences; compare every other receipt field.
+        receipt
+            .as_object_mut()
+            .context("analysis receipt should be an object")?
+            .remove("generated_at_ms");
+        *receipt
+            .pointer_mut("/source/inputs")
+            .context("source inputs should be present")? = serde_json::json!(["a", "z"]);
+        match &expected {
+            None => expected = Some(receipt),
+            Some(expected) => assert_eq!(expected, &receipt),
+        }
+    }
+    Ok(())
 }
 
 #[test]
@@ -697,7 +816,8 @@ fn create_file_symlink(src: &std::path::Path, dst: &std::path::Path) -> std::io:
     std::os::windows::fs::symlink_file(src, dst)
 }
 
-#[cfg(all(unix, feature = "walk"))]
+// Raw names require a filesystem that accepts non-UTF-8 components.
+#[cfg(all(unix, not(target_vendor = "apple"), feature = "walk"))]
 #[test]
 fn supply_preserves_asset_identities_and_reports_unrepresentable_native_names() -> anyhow::Result<()>
 {

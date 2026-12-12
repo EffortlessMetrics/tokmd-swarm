@@ -20,7 +20,7 @@
 
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use tokmd_types::RedactMode;
+use redact::redact_module_roots;
 
 pub mod analysis;
 pub mod badge;
@@ -56,15 +56,6 @@ pub use summary::{
 pub use tokmd_packets::{
     preset_title, render_packet_bundle_markdown, render_packet_preset_markdown, validate_manifest,
 };
-
-/// Apply receipt path hashing to module-root keys when all identifiers are redacted.
-pub fn redact_module_roots(roots: &[String], redact: RedactMode) -> Vec<String> {
-    if redact == RedactMode::All {
-        roots.iter().map(|r| redact::receipt_path_hash(r)).collect()
-    } else {
-        roots.to_vec()
-    }
-}
 
 fn now_ms() -> u128 {
     SystemTime::now()

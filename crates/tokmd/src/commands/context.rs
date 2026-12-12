@@ -1,11 +1,10 @@
-use std::io::Write;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 
 use crate::cli;
 use anyhow::Result;
 use tokmd_model as model;
-use tokmd_scan as scan;
-use tokmd_scan::{add_exclude_pattern, exclude::output_exclusion};
+use tokmd_scan::__cli as scan;
+use tokmd_scan::add_exclude_pattern;
 use tokmd_types::ContextExcludedPath;
 
 use crate::context_pack;
@@ -36,42 +35,46 @@ fn handle_with_selection(
     progress.set_message("Scanning codebase...");
     let mut excluded_patterns = global.excluded.clone();
     let mut excluded_paths: Vec<ContextExcludedPath> = Vec::new();
-    add_excluded_path(
-        &root,
-        args.output.as_ref(),
-        "out_file",
-        &mut excluded_patterns,
-        &mut excluded_paths,
-    )?;
-    add_excluded_path(
-        &root,
-        args.bundle_dir.as_ref(),
-        "bundle_dir",
-        &mut excluded_patterns,
-        &mut excluded_paths,
-    )?;
-    add_excluded_path(
-        &root,
-        args.log.as_ref(),
-        "log_file",
-        &mut excluded_patterns,
-        &mut excluded_paths,
-    )?;
-    let outputs: Vec<_> = [
-        args.output.as_deref(),
-        args.bundle_dir.as_deref(),
-        args.log.as_deref(),
-    ]
-    .into_iter()
-    .flatten()
-    .collect();
+    let bundle_paths = args
+        .bundle_dir
+        .iter()
+        .flat_map(|dir| {
+            context_pack::bundle_scan_paths(dir, &paths, &crate::bundle_generation::CONTEXT_MEMBERS)
+                .unwrap_or_else(|| vec![dir.clone()])
+        })
+        .collect::<Vec<_>>();
+    let destinations = args
+        .output
+        .iter()
+        .map(|path| (path, "out_file"))
+        .chain(bundle_paths.iter().map(|path| (path, "bundle_dir")))
+        .chain(args.log.iter().map(|path| (path, "log_file")));
+    let mut outputs = Vec::new();
+    for (path, reason) in destinations {
+        outputs.push(path.as_path());
+        // Receipt labels are relative to the root. Only exact filesystem
+        // destinations should be excluded, never every matching basename.
+        let (display, pattern) = scan::output_exclusion(&root, path)?;
+        if !pattern.is_empty() && !excluded_paths.iter().any(|p| p.path == display) {
+            add_exclude_pattern(&mut excluded_patterns, pattern);
+            excluded_paths.push(ContextExcludedPath {
+                path: display,
+                reason: reason.to_owned(),
+            });
+        }
+    }
     let scan_opts = tokmd_settings::ScanOptions::from(global);
     let languages = scan::scan_excluding_outputs(&paths, &scan_opts, &outputs)?;
+    let sources = context_pack::SourcePaths::from_reports(
+        languages
+            .values()
+            .flat_map(|lang| lang.reports.iter().map(|report| report.name.as_path())),
+    )?;
     let module_roots = args.module_roots.clone().unwrap_or_default();
     let module_depth = args.module_depth.unwrap_or(2);
 
     progress.set_message("Building export data...");
-    let export = model::create_export_data(
+    let export = model::try_create_export_data(
         &languages,
         &module_roots,
         module_depth,
@@ -88,22 +91,25 @@ fn handle_with_selection(
         cli::ValueMetric::Churn | cli::ValueMetric::Hotspot
     );
     let git_scores = if needs_git && !args.no_git {
-        let root = paths.first().cloned().unwrap_or_else(|| PathBuf::from("."));
-        match tokmd_core::context_git::compute_git_scores(
-            &root,
+        match sources.git_scores(
+            &paths,
             &export.rows,
             args.max_commits,
             args.max_commit_files,
         ) {
             Some(scores) => {
                 if scores.hotspots.is_empty() && args.git {
-                    eprintln!("Warning: no git history found for scanned files");
+                    crate::diagnostic(format_args!(
+                        "Warning: no git history found for scanned files"
+                    ));
                 }
                 Some(scores)
             }
             None => {
                 if args.git {
-                    eprintln!("Warning: git data unavailable, falling back to code lines");
+                    crate::diagnostic(format_args!(
+                        "Warning: git data unavailable, falling back to code lines"
+                    ));
                 }
                 None
             }
@@ -121,6 +127,7 @@ fn handle_with_selection(
         args.rank_by,
         git_scores.as_ref(),
         &context_pack::SelectOptions {
+            sources: &sources,
             no_smart_exclude: args.no_smart_exclude,
             max_file_pct: args.max_file_pct,
             max_file_tokens: args.max_file_tokens,
@@ -141,7 +148,8 @@ fn handle_with_selection(
     }
 
     let selected = &select_result.selected;
-    after_selection(&select_result.selected)?;
+    context_pack::check_destinations(&args, selected, &sources)?;
+    after_selection(selected)?;
 
     let used_tokens: usize = selected
         .iter()
@@ -160,7 +168,7 @@ fn handle_with_selection(
         && let Some(warning) = &select_result.budget_warning
     {
         // Optional guidance must not turn a successful payload into a failure.
-        writeln!(std::io::stderr().lock(), "{warning}").unwrap_or_default();
+        crate::diagnostic(format_args!("{warning}"));
     }
 
     // Determine output destination for logging
@@ -172,7 +180,7 @@ fn handle_with_selection(
         context_pack::write_bundle_directory(
             bundle_dir,
             &args,
-            selected,
+            &sources,
             budget,
             used_tokens,
             utilization,
@@ -186,7 +194,7 @@ fn handle_with_selection(
         // For list/json output modes, build string (small outputs)
         context_pack::write_to_destination(
             &args,
-            selected,
+            &sources,
             budget,
             used_tokens,
             utilization,
@@ -197,10 +205,10 @@ fn handle_with_selection(
     // Check size threshold and emit warning if exceeded (after writing)
     let max_bytes = args.max_output_bytes;
     if max_bytes > 0 && total_bytes as u64 > max_bytes {
-        eprintln!(
+        crate::diagnostic(format_args!(
             "Warning: output size ({} bytes) exceeds threshold ({} bytes). Consider using --bundle-dir for large outputs.",
             total_bytes, max_bytes
-        );
+        ));
     }
 
     // Handle log append
@@ -220,33 +228,47 @@ fn handle_with_selection(
     Ok(())
 }
 
-fn add_excluded_path(
-    root: &Path,
-    path: Option<&PathBuf>,
-    reason: &str,
-    excluded_patterns: &mut Vec<String>,
-    excluded_paths: &mut Vec<ContextExcludedPath>,
-) -> Result<()> {
-    let Some(path) = path else { return Ok(()) };
-    let (display, pattern) = output_exclusion(root, path)?;
-    if pattern.is_empty() {
-        return Ok(());
-    }
-
-    let _ = add_exclude_pattern(excluded_patterns, pattern);
-
-    if !excluded_paths.iter().any(|p| p.path == display) {
-        excluded_paths.push(ContextExcludedPath {
-            path: display,
-            reason: reason.to_string(),
-        });
-    }
-    Ok(())
-}
-
 #[cfg(test)]
 mod required_read_tests {
     use super::*;
+
+    #[cfg(unix)]
+    #[test]
+    fn context_pack_late_log_alias_cannot_modify_the_published_manifest() -> Result<()> {
+        use clap::Parser;
+        use std::fs;
+
+        let root = tempfile::tempdir()?;
+        let input = root.path().join("source.rs");
+        let bundle = root.path().join("out");
+        let manifest = bundle.join("manifest.json");
+        let log = root.path().join("usage.log");
+        fs::write(&input, "fn main() {}\n")?;
+        let cli = cli::Cli::try_parse_from(["tokmd", "--no-progress", "context", "--no-git"])?;
+        let Some(cli::Commands::Context(mut args)) = cli.command else {
+            anyhow::bail!("wrong fixture command");
+        };
+        args.paths = Some(vec![input]);
+        args.bundle_dir = Some(bundle);
+        args.log = Some(log.clone());
+        let result = handle_with_selection(args, &cli.global, |_| {
+            std::os::unix::fs::symlink(&manifest, &log)?;
+            Ok(())
+        });
+        // An appended log record would leave a second JSON value.
+        let document: serde_json::Value = serde_json::from_slice(&fs::read(&manifest)?)?;
+        anyhow::ensure!(document.get("artifacts").is_some());
+        let Err(error) = result else {
+            anyhow::bail!("accepted a log alias");
+        };
+        anyhow::ensure!(
+            error
+                .downcast_ref::<tokmd_scan::__cli::DestinationError>()
+                .is_some()
+        );
+        anyhow::ensure!(crate::exit_code(&error) == 1);
+        Ok(())
+    }
 
     #[test]
     fn context_pack_command_required_reads_and_completion() -> Result<()> {

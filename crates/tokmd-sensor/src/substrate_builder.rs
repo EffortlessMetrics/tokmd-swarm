@@ -25,7 +25,7 @@ pub fn build_substrate(
     let languages = tokmd_scan::scan(&paths, scan_options)?;
 
     // Build file rows using the model layer
-    let file_rows = tokmd_model::collect_file_rows(
+    let file_rows = tokmd_model::try_collect_file_rows(
         &languages,
         module_roots,
         module_depth,
@@ -164,7 +164,10 @@ mod tests {
             insertions: 1,
             deletions: 0,
         };
-        let root = tokmd_types::validate_source_path(dir.path())?;
+        let root = dir
+            .path()
+            .to_str()
+            .ok_or_else(|| anyhow::anyhow!("temporary root is not UTF-8"))?;
         let substrate = build_substrate(root, &ScanOptions::default(), &[], 1, Some(diff))?;
         assert_eq!(
             substrate

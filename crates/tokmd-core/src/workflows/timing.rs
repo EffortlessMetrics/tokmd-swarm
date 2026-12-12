@@ -67,7 +67,8 @@ pub fn timed_lang_workflow(
     let language_count = languages.len();
 
     let model_start = Instant::now();
-    let report = tokmd_model::create_lang_report(&languages, lang.top, lang.files, lang.children)?;
+    let report =
+        tokmd_model::try_create_lang_report(&languages, lang.top, lang.files, lang.children)?;
     let row_count = report.rows.len();
     let model_ms = elapsed_ms(model_start);
 
@@ -108,7 +109,7 @@ pub fn timed_module_workflow(
     let language_count = languages.len();
 
     let model_start = Instant::now();
-    let report = tokmd_model::create_module_report(
+    let report = tokmd_model::try_create_module_report(
         &languages,
         &module.module_roots,
         module.module_depth,
@@ -156,7 +157,7 @@ pub fn timed_export_workflow(
     let language_count = languages.len();
 
     let model_start = Instant::now();
-    let data = tokmd_model::create_export_data(
+    let data = tokmd_model::try_create_export_data(
         &languages,
         &export.module_roots,
         export.module_depth,

@@ -10,7 +10,7 @@ const ASSET_TOP_N: usize = 10;
 
 /// The walk supplies native relative paths. Only the host's separator is structural.
 fn asset_path(rel: &Path) -> Result<String> {
-    let path = tokmd_scan::validate_source_path(rel)?;
+    let path = tokmd_io_port::validate_source_path(rel)?;
     if cfg!(windows) {
         Ok(path.replace('\\', "/"))
     } else {

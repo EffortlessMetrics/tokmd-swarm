@@ -42,7 +42,7 @@ pub fn export_workflow(scan: &ScanSettings, export: &ExportSettings) -> Result<E
     let strip_prefix = export.strip_prefix.as_deref();
 
     let languages = tokmd_scan::scan(&paths, &scan_opts)?;
-    let data = tokmd_model::create_export_data(
+    let data = tokmd_model::try_create_export_data(
         &languages,
         &export.module_roots,
         export.module_depth,

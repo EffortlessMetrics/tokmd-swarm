@@ -11,15 +11,28 @@ use tokmd_types::{
 
 use crate::children::aggregate_lang_rows;
 use crate::sorting::{sort_file_rows, sort_lang_rows, sort_module_rows};
-use crate::{avg, collect_file_rows, unique_parent_file_count_from_rows};
+use crate::{avg, collect_file_rows, try_collect_file_rows, unique_parent_file_count_from_rows};
 
+/// Build a language summary from representable, unambiguous paths.
+/// Use [`try_create_lang_report`] for arbitrary native input.
 pub fn create_lang_report(
     languages: &Languages,
     top: usize,
     with_files: bool,
     children: ChildrenMode,
+) -> LangReport {
+    let rows = collect_file_rows(languages, &[], 1, ChildIncludeMode::Separate, None);
+    create_lang_report_from_rows(&rows, top, with_files, children)
+}
+
+/// Like [`create_lang_report`], with an error if native paths cannot be represented uniquely.
+pub fn try_create_lang_report(
+    languages: &Languages,
+    top: usize,
+    with_files: bool,
+    children: ChildrenMode,
 ) -> std::io::Result<LangReport> {
-    let rows = collect_file_rows(languages, &[], 1, ChildIncludeMode::Separate, None)?;
+    let rows = try_collect_file_rows(languages, &[], 1, ChildIncludeMode::Separate, None)?;
     Ok(create_lang_report_from_rows(
         &rows, top, with_files, children,
     ))
@@ -90,14 +103,28 @@ fn fold_other_lang(rows: &[LangRow]) -> LangRow {
     }
 }
 
+/// Build a module summary from representable, unambiguous paths.
+/// Use [`try_create_module_report`] for arbitrary native input.
 pub fn create_module_report(
     languages: &Languages,
     module_roots: &[String],
     module_depth: usize,
     children: ChildIncludeMode,
     top: usize,
+) -> ModuleReport {
+    let file_rows = collect_file_rows(languages, module_roots, module_depth, children, None);
+    create_module_report_from_rows(&file_rows, module_roots, module_depth, children, top)
+}
+
+/// Like [`create_module_report`], with an error if native paths cannot be represented uniquely.
+pub fn try_create_module_report(
+    languages: &Languages,
+    module_roots: &[String],
+    module_depth: usize,
+    children: ChildIncludeMode,
+    top: usize,
 ) -> std::io::Result<ModuleReport> {
-    let file_rows = collect_file_rows(languages, module_roots, module_depth, children, None)?;
+    let file_rows = try_collect_file_rows(languages, module_roots, module_depth, children, None)?;
     Ok(create_module_report_from_rows(
         &file_rows,
         module_roots,
@@ -128,7 +155,16 @@ pub fn create_module_report_from_rows(
     let mut total_bytes = 0;
     let mut total_tokens = 0;
 
+    let parent_paths = crate::rows::parent_paths_from_rows(file_rows);
+
     for r in file_rows {
+        // Parent rows already summarize their embedded languages. Child detail
+        // must not add those contributions a second time to the module totals.
+        // Keep orphan children when callers supply a filtered row population.
+        if r.kind == FileKind::Child && parent_paths.contains(r.path.as_str()) {
+            continue;
+        }
+
         total_code += r.code;
         total_lines += r.lines;
         total_bytes += r.bytes;
@@ -169,7 +205,7 @@ pub fn create_module_report_from_rows(
         rows.push(other);
     }
 
-    let total_files = unique_parent_file_count_from_rows(file_rows);
+    let total_files = parent_paths.len();
 
     let total = Totals {
         code: total_code,
@@ -216,6 +252,8 @@ fn fold_other_module(rows: &[ModuleRow]) -> ModuleRow {
     }
 }
 
+/// Build an export from representable, unambiguous paths.
+/// Use [`try_create_export_data`] for arbitrary native input.
 pub fn create_export_data(
     languages: &Languages,
     module_roots: &[String],
@@ -224,8 +262,35 @@ pub fn create_export_data(
     strip_prefix: Option<&Path>,
     min_code: usize,
     max_rows: usize,
-) -> std::io::Result<ExportData> {
+) -> ExportData {
     let rows = collect_file_rows(
+        languages,
+        module_roots,
+        module_depth,
+        children,
+        strip_prefix,
+    );
+    create_export_data_from_rows(
+        rows,
+        module_roots,
+        module_depth,
+        children,
+        min_code,
+        max_rows,
+    )
+}
+
+/// Like [`create_export_data`], with an error if native paths cannot be represented uniquely.
+pub fn try_create_export_data(
+    languages: &Languages,
+    module_roots: &[String],
+    module_depth: usize,
+    children: ChildIncludeMode,
+    strip_prefix: Option<&Path>,
+    min_code: usize,
+    max_rows: usize,
+) -> std::io::Result<ExportData> {
+    let rows = try_collect_file_rows(
         languages,
         module_roots,
         module_depth,

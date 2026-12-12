@@ -691,3 +691,45 @@ fn test_get_added_lines_subdirectory_paths() {
     let expected: BTreeSet<usize> = [1].into_iter().collect();
     assert_eq!(result[&key], expected, "Should report line 1 as added");
 }
+
+#[cfg(unix)]
+#[test]
+fn repo_root_preserves_native_components_and_only_removes_the_git_line_end() -> anyhow::Result<()> {
+    use std::ffi::OsStr;
+    use std::os::unix::ffi::OsStrExt;
+
+    if !git_available() {
+        return Ok(());
+    }
+    let parent = tempfile::tempdir()?;
+    for name in [
+        b"repo ".as_slice(),
+        b"repo\t",
+        b"repo\r",
+        b"repo\n",
+        b"repo\n\n",
+        #[cfg(not(target_vendor = "apple"))]
+        b"repo\xff",
+    ] {
+        let checkout = parent.path().join(OsStr::from_bytes(name));
+        let child = checkout.join("src");
+        std::fs::create_dir_all(&child)?;
+        let output = tokmd_git::git_cmd()
+            .current_dir(&checkout)
+            .env("GIT_CONFIG_NOSYSTEM", "1")
+            .env("GIT_CONFIG_GLOBAL", parent.path().join("unused"))
+            .args(["init", "-q"])
+            .output()?;
+        anyhow::ensure!(
+            output.status.success(),
+            "git init: {}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        assert_eq!(
+            repo_root(&child),
+            Some(checkout.canonicalize()?),
+            "{name:?}"
+        );
+    }
+    Ok(())
+}

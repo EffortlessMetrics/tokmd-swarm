@@ -414,3 +414,16 @@ fn unsupported_input_or_strip_prefix_keeps_existing_export_intact() -> anyhow::R
     }
     Ok(())
 }
+
+// A downstream 1.15 client may already import a helper with this name.
+#[test]
+fn existing_glob_imports_remain_unambiguous() {
+    mod client {
+        pub fn redact_module_roots() {}
+    }
+    use client::*;
+    use tokmd_format::*;
+
+    redact_module_roots();
+    let _ = badge_svg;
+}

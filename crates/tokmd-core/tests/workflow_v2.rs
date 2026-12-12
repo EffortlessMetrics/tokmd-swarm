@@ -1264,3 +1264,16 @@ fn export_paths_always_use_forward_slashes() {
         );
     }
 }
+
+// A downstream 1.15 client may already import a helper with this name.
+#[test]
+fn existing_glob_imports_remain_unambiguous() {
+    mod client {
+        pub fn score_repository_rows() {}
+    }
+    use client::*;
+    use tokmd_core::context_git::*;
+
+    score_repository_rows();
+    let _ = compute_git_scores;
+}

@@ -415,11 +415,10 @@ pub fn snapshot_from_entries(
         .add_paths(&admitted_paths)
         .map_err(|err| match err {
             SnapshotError::Read { path, .. } => ArchiveError::Capture { name: path },
-            other => ArchiveError::Capture {
-                name: other.to_string(),
-            },
         })?;
-    Ok(builder.build())
+    builder.try_build().map_err(|error| ArchiveError::Capture {
+        name: error.to_string(),
+    })
 }
 
 /// Decode an in-memory ZIP archive into a [`RepoSnapshot`], enforcing all

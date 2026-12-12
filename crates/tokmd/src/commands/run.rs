@@ -12,6 +12,8 @@ use tokmd_settings::ScanOptions;
 use crate::analysis_utils;
 use crate::progress::Progress;
 
+mod redaction;
+
 pub(crate) fn handle(args: cli::RunArgs, global: &cli::GlobalArgs) -> Result<()> {
     let progress = Progress::new(!global.no_progress);
 
@@ -75,35 +77,47 @@ pub(crate) fn handle(args: cli::RunArgs, global: &cli::GlobalArgs) -> Result<()>
             fallback
         }
     };
+    let redact_mode = args
+        .redact
+        .map(Into::into)
+        .unwrap_or(tokmd_types::RedactMode::None);
+    if redact_mode != tokmd_types::RedactMode::None && args.analysis.is_none() {
+        redaction::check_retained_analysis(&output_dir)?;
+    }
     progress.finish_and_clear();
-    println!("Writing run artifacts to: {}", output_dir.display());
+    crate::stdout::line(
+        "run destination",
+        format_args!("Writing run artifacts to: {}", output_dir.display()),
+    )?;
 
     // 3. Generate Reports
     progress.set_message("Generating reports...");
-    let lang_report =
-        model::create_lang_report(&languages, 0, false, tokmd_types::ChildrenMode::Collapse)?;
-    let module_report = model::create_module_report(
+    // Validate identities before writing the first artifact. The three reports
+    // use the same unfiltered inventory, including embedded languages.
+    let module_roots = ["crates".to_owned(), "packages".to_owned()];
+    let export_data = model::try_create_export_data(
         &languages,
-        &["crates".to_string(), "packages".to_string()],
-        2,
-        tokmd_types::ChildIncludeMode::Separate,
-        0,
-    )?;
-    let export_data = model::create_export_data(
-        &languages,
-        &["crates".to_string(), "packages".to_string()],
+        &module_roots,
         2,
         tokmd_types::ChildIncludeMode::Separate,
         None,
         0,
         0,
     )?;
+    let lang_report = model::create_lang_report_from_rows(
+        &export_data.rows,
+        0,
+        false,
+        tokmd_types::ChildrenMode::Collapse,
+    );
+    let module_report = model::create_module_report_from_rows(
+        &export_data.rows,
+        &export_data.module_roots,
+        export_data.module_depth,
+        export_data.children,
+        0,
+    );
 
-    // Get redact mode - applies to scan args in all receipts (lang.json, module.json, export.jsonl)
-    let redact_mode = args
-        .redact
-        .map(Into::into)
-        .unwrap_or(tokmd_types::RedactMode::None);
     let scan_args = format::scan_args(&args.paths, &scan_opts, Some(redact_mode));
 
     // 4. Write artifacts using tokmd-format for consistency
@@ -125,9 +139,9 @@ pub(crate) fn handle(args: cli::RunArgs, global: &cli::GlobalArgs) -> Result<()>
     let module_args_meta = tokmd_types::ModuleArgsMeta {
         format: "json".to_string(),
         top: 0,
-        module_roots: vec!["crates".to_string(), "packages".to_string()],
-        module_depth: 2,
-        children: tokmd_types::ChildIncludeMode::Separate,
+        module_roots: export_data.module_roots.clone(),
+        module_depth: export_data.module_depth,
+        children: export_data.children,
     };
     format::write_module_json_to_file(
         &module_path,
@@ -142,9 +156,9 @@ pub(crate) fn handle(args: cli::RunArgs, global: &cli::GlobalArgs) -> Result<()>
     let export_path = output_dir.join("export.jsonl");
     let export_args_meta = tokmd_types::ExportArgsMeta {
         format: tokmd_types::ExportFormat::Jsonl,
-        module_roots: vec!["crates".to_string(), "packages".to_string()],
-        module_depth: 2,
-        children: tokmd_types::ChildIncludeMode::Separate,
+        module_roots: export_data.module_roots.clone(),
+        module_depth: export_data.module_depth,
+        children: export_data.children,
         min_code: 0,
         max_rows: 0,
         redact: redact_mode,
@@ -198,34 +212,41 @@ pub(crate) fn handle(args: cli::RunArgs, global: &cli::GlobalArgs) -> Result<()>
             max_commit_files: None,
             import_granularity: "module".to_string(),
         };
-        let request = analysis::AnalysisRequest {
-            preset: analysis_utils::map_preset(preset),
-            args: args_meta,
-            limits: analysis::AnalysisLimits::default(),
-            window_tokens: None,
-            git: None,
-            import_granularity: analysis::ImportGranularity::Module,
-            detail_functions: false,
-            near_dup: false,
-            near_dup_threshold: 0.80,
-            near_dup_max_files: 2000,
-            near_dup_scope: analysis::NearDupScope::Module,
-            near_dup_max_pairs: None,
-            near_dup_exclude: Vec::new(),
-            effort: None,
+        let notice = redaction::notice(redact_mode);
+        let receipt = if let Some(notice) = notice {
+            analysis::__cli::analyze_redacted_inventory(
+                export_data,
+                source,
+                args_meta,
+                redact_mode,
+                notice,
+            )?
+        } else {
+            let request = analysis::AnalysisRequest {
+                preset: analysis_utils::map_preset(preset),
+                args: args_meta,
+                limits: analysis::AnalysisLimits::default(),
+                window_tokens: None,
+                git: None,
+                import_granularity: analysis::ImportGranularity::Module,
+                detail_functions: false,
+                near_dup: false,
+                near_dup_threshold: 0.80,
+                near_dup_max_files: 2000,
+                near_dup_scope: analysis::NearDupScope::Module,
+                near_dup_max_pairs: None,
+                near_dup_exclude: Vec::new(),
+                effort: None,
+            };
+            let ctx = analysis::AnalysisContext {
+                export: export_data,
+                root: std::env::current_dir().unwrap_or_else(|_| PathBuf::from(".")),
+                source,
+            };
+            analysis::analyze(ctx, request)?
         };
-        let ctx = analysis::AnalysisContext {
-            export: export_data.clone(),
-            root: std::env::current_dir().unwrap_or_else(|_| PathBuf::from(".")),
-            source,
-        };
-        let receipt = analysis::analyze(ctx, request)?;
         progress.finish_and_clear();
-        analysis_utils::write_analysis_output(
-            &receipt,
-            &output_dir,
-            tokmd_types::AnalysisFormat::Md,
-        )?;
+        analysis_utils::write_run_markdown(&receipt, &output_dir, notice)?;
         analysis_utils::write_analysis_output(
             &receipt,
             &output_dir,
