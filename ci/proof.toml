@@ -230,6 +230,7 @@ proof = [
   "cargo test -p xtask --test xtask_contract_w65 --verbose",
   "cargo test -p xtask proof_policy --verbose",
   "cargo test -p xtask affected --verbose",
+  "cargo test --locked -p xtask --test affected_w91 --test ci_actuals_w96 --test cli_recovery_routing_w905 --test proof_plan_w92 --test proof_policy_w90 --verbose",
   "cargo test --locked -p xtask ci_plan --verbose",
   "cargo test -p xtask ci_actuals --verbose",
   "cargo test -p xtask ci_route --verbose",
@@ -339,6 +340,7 @@ proof = [
   "cargo test -p tokmd-core module_workflow --verbose",
   "cargo test -p tokmd-core export_workflow --verbose",
   "cargo test -p tokmd-core diff_workflow --verbose",
+  "cargo test --locked -p tokmd-core --test diff_run_artifacts --verbose",
   "cargo test -p tokmd-core --all-features analyze_workflow --verbose",
   "cargo test -p tokmd-core ffi",
   "cargo test -p tokmd-core --test ffi_parity_w53",
@@ -939,8 +941,10 @@ proof = [
   "cargo test -p tokmd-model children --verbose",
   "cargo test -p tokmd-model normalize --verbose",
   "cargo test --locked -p tokmd-model --test module_conservation --verbose",
+  "cargo test --locked -p tokmd-model --test from_rows_api_w78 --verbose",
   "cargo test -p tokmd-scan ignore --verbose",
   "cargo test -p tokmd-scan normalize --verbose",
+  "cargo test --locked -p tokmd-scan --test walk_w74 --verbose",
 ]
 mutation = true
 coverage = true
@@ -1154,6 +1158,7 @@ proof = [
   "cargo test -p tokmd --test config_resolution --verbose",
   "cargo test -p tokmd --test show_config --verbose",
   "cargo test --locked -p tokmd --test diff_source_identity --verbose",
+  "cargo test --locked -p tokmd --test cli_check_ignore_git_negation --test cli_error_help_w73 --test cli_explicit_input_recovery --test cli_scan_incomplete_output --test run_diff --verbose",
   "cargo test -p tokmd --test packet_generate_integration --verbose",
   "cargo test -p tokmd --test render_packets_integration --verbose",
   "cargo test -p tokmd --test ub_review_packet_consumer --verbose",
@@ -1192,6 +1197,7 @@ proof = [
   "cargo test -p tokmd --test context_e2e --verbose",
   "cargo test -p tokmd --test context_handoff_deep --verbose",
   "cargo test -p tokmd --test handoff_integration --verbose",
+  "cargo test --locked -p tokmd --test context_budget_accounting --test context_budget_guidance --test context_cli_w73 --test context_empty_bundle --test context_head_tail_bounds --test context_required_reads --test handoff_w71 --verbose",
 ]
 mutation = true
 coverage = true
