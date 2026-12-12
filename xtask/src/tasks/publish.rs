@@ -4316,7 +4316,10 @@ mod tests {
             ("unrecognized", serde_json::json!(true)),
         ] {
             let mut altered = serde_json::to_value(&selected)?;
-            altered[field] = value;
+            altered
+                .as_object_mut()
+                .context("publish plan summary should be an object")?
+                .insert(field.to_owned(), value);
             fs::write(&path, serde_json::to_vec(&altered)?)?;
             assert!(plan.require_expected_plan(&path).is_err(), "{field}");
         }
