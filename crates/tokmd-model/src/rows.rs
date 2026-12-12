@@ -363,12 +363,15 @@ pub fn unique_parent_file_count(languages: &Languages) -> usize {
 }
 
 pub fn unique_parent_file_count_from_rows(file_rows: &[FileRow]) -> usize {
+    parent_paths_from_rows(file_rows).len()
+}
+
+pub(crate) fn parent_paths_from_rows(file_rows: &[FileRow]) -> BTreeSet<&str> {
     file_rows
         .iter()
         .filter(|row| row.kind == FileKind::Parent)
         .map(|row| row.path.as_str())
-        .collect::<BTreeSet<_>>()
-        .len()
+        .collect()
 }
 
 #[cfg(test)]
