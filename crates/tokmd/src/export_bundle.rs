@@ -52,20 +52,24 @@ pub(crate) fn load_export_from_inputs(
         .cloned()
         .unwrap_or_else(|| PathBuf::from("."));
 
-    if input.is_dir()
-        && let Some(artifact) = crate::receipt_input::first_artifact(
+    let (entry, run_dir) = if input.is_dir() {
+        let Some(artifact) = crate::receipt_input::first_artifact(
             &input,
             &["receipt.json", "export.jsonl", "export.json"],
         )?
-    {
-        return load_export_from_file(&artifact, Some(input), global);
-    }
+        else {
+            return scan_export_from_paths(inputs, global);
+        };
+        (artifact, Some(input))
+    } else if input.is_file() && is_export_file(&input) {
+        (input, None)
+    } else {
+        return scan_export_from_paths(inputs, global);
+    };
 
-    if input.is_file() {
-        return load_export_from_file(&input, None, global);
-    }
-
-    scan_export_from_paths(inputs, global)
+    let mut bundle = load_export_from_file(&entry, run_dir)?;
+    bundle.entry_point = Some(entry);
+    Ok(bundle)
 }
 
 fn scan_export_from_paths(paths: &[PathBuf], global: &cli::GlobalArgs) -> Result<ExportBundle> {
@@ -139,14 +143,7 @@ fn is_export_file(path: &Path) -> bool {
         .is_some_and(|ext| ext.eq_ignore_ascii_case("json") || ext.eq_ignore_ascii_case("jsonl"))
 }
 
-fn load_export_from_file(
-    entry: &Path,
-    mut run_dir: Option<PathBuf>,
-    global: &cli::GlobalArgs,
-) -> Result<ExportBundle> {
-    if !is_export_file(entry) {
-        return scan_export_from_paths(&[entry.to_path_buf()], global);
-    }
+fn load_export_from_file(entry: &Path, mut run_dir: Option<PathBuf>) -> Result<ExportBundle> {
     let mut seen = BTreeSet::new();
     let mut path = entry.to_path_buf();
     let (mut export, meta) = loop {
@@ -194,7 +191,7 @@ fn load_export_from_file(
         export,
         meta,
         export_path: Some(path),
-        entry_point: Some(entry.to_path_buf()),
+        entry_point: None,
         root: run_dir
             .unwrap_or_else(|| std::env::current_dir().unwrap_or_else(|_| PathBuf::from("."))),
     })
