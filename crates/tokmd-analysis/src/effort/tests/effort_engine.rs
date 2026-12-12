@@ -740,9 +740,6 @@ fn effort_delta_infers_changed_files_modules_and_blast_radius() -> anyhow::Resul
     #[cfg(feature = "git")]
     {
         use crate::effort::fixture_git;
-        if !tokmd_git::git_available() {
-            return Ok(());
-        }
         fixture_git(&repo, &["init", "--quiet"])?;
         write_file(&repo.join("src/main.rs"), "fn main() {}\n");
         fixture_git(&repo, &["add", "."])?;
