@@ -7,7 +7,7 @@
 use std::fs;
 use std::path::PathBuf;
 
-use anyhow::Result;
+use anyhow::{Context, Result};
 use tempfile::TempDir;
 use tokmd_scan::scan;
 use tokmd_settings::ScanOptions;
@@ -577,6 +577,12 @@ fn excluding_every_supplied_root_yields_an_empty_inventory() -> Result<()> {
 // 10. Multiple paths in a single scan
 // ===========================================================================
 
+fn rust_language(languages: &tokei::Languages) -> Result<&tokei::Language> {
+    languages
+        .get(&tokei::LanguageType::Rust)
+        .context("missing Rust reports")
+}
+
 #[test]
 fn scan_multiple_directories() -> Result<()> {
     let dir = tempfile::tempdir()?;
@@ -631,10 +637,13 @@ fn overlapping_scan_roots_still_exclude_outputs_and_configured_patterns() -> Res
     opts.excluded.push("skipped.rs".into());
     let paths = [root, src.clone(), output.clone(), src.clone()];
     let langs = tokmd_scan::scan_excluding_outputs(&paths, &opts, &[&output])?;
-    let rust = &langs[&tokei::LanguageType::Rust];
+    let rust = rust_language(&langs)?;
     assert_eq!(rust.code, 1);
     assert_eq!(rust.reports.len(), 1);
-    assert_eq!(rust.reports[0].name, src.join("input.rs"));
+    assert_eq!(
+        rust.reports.first().context("missing input")?.name,
+        src.join("input.rs")
+    );
     Ok(())
 }
 
@@ -646,11 +655,15 @@ fn repeated_scan_roots_preserve_last_alias_and_deepest_spelling() -> Result<()> 
     let src = root.join("src");
     let alias = src.join("..").join("src");
     let langs = scan(&[src, alias.clone(), root], &default_opts())?;
-    let rust = &langs[&tokei::LanguageType::Rust];
+    let rust = rust_language(&langs)?;
     assert_eq!(rust.code, 1);
     assert_eq!(rust.reports.len(), 1);
     assert_eq!(
-        rust.reports[0].name.as_os_str(),
+        rust.reports
+            .first()
+            .context("missing alias")?
+            .name
+            .as_os_str(),
         alias.join("lib.rs").as_os_str()
     );
     Ok(())
@@ -666,9 +679,9 @@ fn nested_scan_roots_keep_explicit_hidden_inputs_and_distinct_names() -> Result<
     let hidden = root.join(".hidden");
     let opts = default_opts();
     let baseline = scan(std::slice::from_ref(&root), &opts)?;
-    assert_eq!(baseline[&tokei::LanguageType::Rust].code, 1);
+    assert_eq!(rust_language(&baseline)?.code, 1);
     let langs = scan(&[root, hidden.clone(), src.clone()], &opts)?;
-    let rust = &langs[&tokei::LanguageType::Rust];
+    let rust = rust_language(&langs)?;
     let mut names: Vec<_> = rust.reports.iter().map(|r| r.name.clone()).collect();
     names.sort();
     assert_eq!(names, [hidden.join("lib.rs"), src.join("lib.rs")]);
@@ -692,7 +705,7 @@ fn nested_scan_roots_use_native_paths_even_for_hard_links() -> Result<()> {
     fs::hard_link(&a, &b)?;
     assert_eq!(a.to_string_lossy(), b.to_string_lossy());
     let langs = scan(&[src, root], &default_opts())?;
-    let rust = &langs[&tokei::LanguageType::Rust];
+    let rust = rust_language(&langs)?;
     assert_eq!(rust.code, 2);
     assert_eq!(rust.reports.len(), 2);
     for path in [a, b] {

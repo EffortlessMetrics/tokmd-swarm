@@ -125,8 +125,9 @@ mod tests {
 
     #[test]
     fn overlapping_roots_reject_inconsistent_reports() {
-        let paths = [Path::new("repo"), Path::new("repo/src")];
-        let file = paths[1].join("source");
+        let src = Path::new("repo/src");
+        let paths = [Path::new("repo"), src];
+        let file = src.join("source");
         for (kind, code) in [(LanguageType::Rust, 2), (LanguageType::Python, 1)] {
             let mut languages = Languages::new();
             for (kind, code) in [(LanguageType::Rust, 1), (kind, code)] {

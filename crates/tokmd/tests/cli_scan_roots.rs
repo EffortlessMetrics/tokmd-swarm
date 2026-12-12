@@ -2,7 +2,7 @@
 
 use std::{fs, path::Path, time::Duration};
 
-use anyhow::Result;
+use anyhow::{Context, Result, bail};
 use assert_cmd::Command;
 use serde_json::{Value, json};
 use tempfile::TempDir;
@@ -25,6 +25,17 @@ fn scan(root: &Path, command: &str) -> Command {
     cli
 }
 
+fn only_row<'a>(receipt: &'a Value, key: &str) -> Result<&'a Value> {
+    let Some([row]) = receipt
+        .get(key)
+        .and_then(Value::as_array)
+        .map(Vec::as_slice)
+    else {
+        bail!("expected exactly one {key} entry in {receipt}");
+    };
+    Ok(row)
+}
+
 fn assert_one_source(row: &Value) {
     assert_eq!(row["code"], json!(1));
     assert_eq!(row["lines"], json!(1));
@@ -42,13 +53,13 @@ fn overlapping_roots_do_not_inflate_inventory() -> Result<()> {
             .success();
         let receipt: Value = serde_json::from_slice(&output.get_output().stdout)?;
         assert_eq!(receipt["status"], "complete");
-        assert_eq!(receipt["rows"].as_array().map(Vec::len), Some(1));
-        assert_one_source(&receipt["rows"][0]);
+        let row = only_row(&receipt, "rows")?;
+        assert_one_source(row);
         if command == "export" {
-            assert_eq!(receipt["rows"][0]["path"], "src/one.rs");
+            assert_eq!(row["path"], "src/one.rs");
         } else {
             assert_eq!(receipt["total"]["files"], 1);
-            assert_one_source(&receipt["total"]);
+            assert_one_source(receipt.get("total").context("missing total")?);
         }
     }
     Ok(())
@@ -77,9 +88,9 @@ fn overlapping_roots_charge_the_rendered_file_once() -> Result<()> {
         let saved: Value = serde_json::from_slice(&fs::read(output.path().join(receipt))?)?;
         let bundle = fs::read_to_string(output.path().join(code))?;
         assert_eq!(bundle.matches("fn one() {}").count(), 1);
-        assert_eq!(saved[files].as_array().map(Vec::len), Some(1));
-        assert_eq!(saved[files][0]["path"], "src/one.rs");
-        assert_one_source(&saved[files][0]);
+        let row = only_row(&saved, files)?;
+        assert_eq!(row["path"], "src/one.rs");
+        assert_one_source(row);
         assert_eq!(saved["used_tokens"], 10);
     }
     Ok(())
