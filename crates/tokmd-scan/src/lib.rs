@@ -18,6 +18,7 @@ use anyhow::Result;
 use std::path::PathBuf;
 use tokei::{Config, Languages};
 
+use crate::completeness::{ensure_complete_scan, ensure_complete_walk};
 use crate::ignore_patterns::ignored_patterns;
 pub use crate::in_memory::{
     InMemoryFile, MaterializedScan, normalize_in_memory_paths, scan_in_memory, scan_snapshot,
@@ -71,30 +72,13 @@ pub fn scan(paths: &[PathBuf], args: &ScanOptions) -> Result<Languages> {
         .map(|root| root.canonical().to_path_buf())
         .collect();
 
+    ensure_complete_walk(&scan_paths, &ignore_refs, &cfg)?;
     let mut languages = Languages::new();
     languages.get_statistics(&scan_paths, &ignore_refs, &cfg);
     ensure_complete_scan(&languages)?;
     rebase_report_paths(&mut languages, &roots);
 
     Ok(languages)
-}
-
-// Tokei retains successful reports but marks a language inaccurate when one of
-// its selected files cannot be read. Downstream receipts must not label those
-// incomplete counts as complete, including when no successful reports remain.
-fn ensure_complete_scan(languages: &Languages) -> Result<()> {
-    let mut incomplete: Vec<_> = languages
-        .iter()
-        .filter(|(_, language)| language.inaccurate)
-        .map(|(name, _)| name.to_string())
-        .collect();
-    incomplete.sort_unstable();
-    anyhow::ensure!(
-        incomplete.is_empty(),
-        "Incomplete scan: failed to read selected files for: {}. Resolve source file read or decoding errors and retry",
-        incomplete.join(", ")
-    );
-    Ok(())
 }
 
 /// Build the `tokei` config used for a scan from clap-free `ScanOptions`.
@@ -439,6 +423,7 @@ mod tests {
     }
 }
 
+mod completeness;
 pub mod exclude;
 mod ignore_patterns;
 mod in_memory;
