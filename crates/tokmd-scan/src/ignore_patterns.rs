@@ -65,6 +65,13 @@ pub(crate) fn subtree_directory_pattern(pattern: &str) -> Option<String> {
     while let Some(parent) = directory.strip_suffix("/**") {
         directory = parent;
     }
+    // Removing the suffix must not turn a path glob into a basename glob.
+    // For example, in a raw mixed-separator pattern the parser may read
+    // a backslash as an escape. The expanded **/ and root-prefixed forms
+    // already cover the intended normalized directory.
+    if !directory.contains('/') && directory != "**" {
+        return None;
+    }
     Some(format!("{directory}/"))
 }
 
@@ -77,11 +84,10 @@ fn is_absolute_pattern(pattern: &str) -> bool {
 }
 
 fn normalize_relative_ignore_pattern(pattern: &str) -> String {
-    let mut normalized = normalize_slashes(pattern);
-    while let Some(rest) = normalized.strip_prefix("./") {
-        normalized = rest.to_string();
-    }
-    normalized.trim_start_matches('/').to_string()
+    normalize_slashes(pattern)
+        .trim_start_matches("./")
+        .trim_start_matches('/')
+        .to_owned()
 }
 
 #[cfg(test)]

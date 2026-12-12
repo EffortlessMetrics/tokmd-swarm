@@ -191,6 +191,23 @@ fn empty_and_healthy_directories_keep_exact_complete_inventory() -> Result<()> {
 }
 
 #[test]
+fn subtree_companions_do_not_turn_mixed_separators_into_a_basename() -> Result<()> {
+    let fixture = Fixture::new()?;
+    fixture.write("src/gen/omit.rs", "fn omit() {}\n")?;
+    fixture.write("srcgen/keep.rs", "fn keep() {}\n")?;
+    fixture.write("good.rs", "fn good() {}\n")?;
+    for pattern in [r"src\gen/**", r"src\gen/*", "src/gen/**"] {
+        assert_complete(
+            fixture.run("export", "json", &["--exclude", pattern])?,
+            "export",
+            "json",
+            &["good.rs", "srcgen/keep.rs"],
+        )?;
+    }
+    Ok(())
+}
+
+#[test]
 fn subtree_directory_companion_does_not_exclude_same_named_regular_file() -> Result<()> {
     let fixture = Fixture::new()?;
     fixture.write("good.rs", "fn good() {}\n")?;
