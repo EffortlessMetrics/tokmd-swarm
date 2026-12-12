@@ -48,9 +48,15 @@ The script reuses an installed rustup or bootstraps it from the official Rust
 installer. It installs the moving Rust `stable` channel, the latest official
 final Node.js release (which may be labeled LTS), and the latest uv. It puts
 Node.js and uv under
-`$HOME/.local/share/tokmd-codex`. Select them explicitly so the image's tools
-and workflow-specific versions remain available. The base Linux image
-supplies Git and a native C compiler for normal workspace development.
+`$HOME/.local/share/tokmd-codex`. Run them by path to leave the image's
+tools and workflow-specific versions on `PATH`.
+
+```bash
+"$HOME/.local/share/tokmd-codex/node/current/bin/node" --version
+"$HOME/.local/share/tokmd-codex/uv/uv" --version
+```
+
+The base Linux image supplies Git and a native C compiler for normal workspace development.
 The image also needs the libatomic runtime (`libatomic1` on Debian/Ubuntu)
 for [official Node.js 25 and later Linux binaries](https://github.com/nodejs/node/blob/v26.x/BUILDING.md#official-binary-platforms-and-toolchains).
 Setup runs the downloaded Node.js binary to verify it starts.
@@ -68,6 +74,12 @@ setup with approved package access for that checkout. The runtime preflight
 below works offline. See the
 [Codex Cloud environment guide](https://learn.chatgpt.com/docs/environments/cloud-environments#customize-installation-and-startup).
 
+Setup leaves your shell profile unchanged. If you used a custom `CARGO_HOME`,
+restore it in each new shell **before** the offline check or any `PATH`
+change. For example, if you installed Cargo in `$HOME/Dev Tools/cargo`, run
+`export CARGO_HOME="$HOME/Dev Tools/cargo"`. Restore a custom `RUSTUP_HOME`
+the same way. Skip this step for the default locations.
+
 Run the offline preflight from the repository root.
 
 ```bash
@@ -81,8 +93,7 @@ is disabled. If a check fails, rerun setup with approved package access.
 The preflight leaves compilation, Cargo Deny, whitelist checks and PR
 qualification to their normal commands.
 
-Setup leaves your shell profile unchanged. To run the gate in a new shell,
-put Cargo on the path and select stable explicitly.
+To run the gate, put Cargo on the path and select stable explicitly.
 
 ```bash
 export PATH="${CARGO_HOME:-$HOME/.cargo}/bin:$PATH"

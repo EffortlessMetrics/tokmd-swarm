@@ -19,7 +19,7 @@ class CloudSetup(unittest.TestCase):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         self.home = Path(tmp.name) / "cloud user"
-        cargo = self.home / "custom cargo"
+        cargo = self.home / "Dev Tools/cargo"
         self.trace = self.home / "tools.log"
         # Keep downloads and the real rustup out of the fixture's PATH.
         base = self.home / "base"
@@ -39,7 +39,9 @@ class CloudSetup(unittest.TestCase):
         self.tool(cargo / "bin/curl", """
 case "$*" in
     */latest/SHASUMS256.txt) printf '%s  %s\\n' "$SHA256" "$NODE_ARCHIVE" ;;
-    */v25.1.0/"$NODE_ARCHIVE -o "*) cp "$HOME/$NODE_ARCHIVE" "$7" ;;
+    */v25.1.0/"$NODE_ARCHIVE -o "*)
+        while [ "$1" != "-o" ]; do shift; done
+        cp "$HOME/$NODE_ARCHIVE" "$2" ;;
     */uv/install.sh) echo 'test -x "$UV_UNMANAGED_INSTALL/uv"' ;;
     *) exit 5 ;;
 esac""")
@@ -108,14 +110,15 @@ if [ "$*" = "$MISSING" ]; then exit 8; fi""")
         command = 'export PATH="${CARGO_HOME:-$HOME/.cargo}/bin:$PATH"\n' + gate
         docs = (ROOT / "CONTRIBUTING.md").read_text()
         self.assertIn(command, docs)
-        self.assertIn("export CARGO_HOME=", docs)
+        restore = 'export CARGO_HOME="$HOME/Dev Tools/cargo"'
+        self.assertIn(restore, docs)
         tools = ('"$HOME/.local/share/tokmd-codex/node/current/bin/node" --version\n'
                  '"$HOME/.local/share/tokmd-codex/uv/uv" --version')
         self.assertIn(tools, docs)
         env = self.env.copy()
         env.pop("CARGO_HOME")
         subprocess.run(
-            [shutil.which("bash"), "-ec", tools + '\nexport CARGO_HOME="$HOME/custom cargo"\n' + command],
+            [shutil.which("bash"), "-ec", "\n".join((tools, restore, command))],
             cwd=self.home, env=env, check=True, capture_output=True, timeout=10,
         )
         self.assertEqual(self.trace.read_text().splitlines()[-3:], ["node --version", "uv --version", gate])
