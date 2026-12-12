@@ -1,5 +1,6 @@
 """Real child process deadline/cancellation and production phase budget tests."""
 
+from concurrent.futures import ThreadPoolExecutor
 import json
 import os
 from pathlib import Path
@@ -202,8 +203,6 @@ time.sleep(30)
         from ci_qualification_test import step_script
         source = (ROOT / '.github/workflows/ci.yml').read_text()
         body = step_script(source, 'Reuse an already selected compiler')
-        (self.root / 'scripts').mkdir()
-        shutil.copyfile(BUDGET, self.root / 'scripts/ci_budget.py')
         script = self.root / 'probe.sh'
         script.write_text(body)
         bindir = self.root / 'bin'
@@ -213,17 +212,31 @@ time.sleep(30)
         rustup.chmod(0o755)
         shell = 'python3 scripts/ci_budget.py run --marker target/ci-budget/compiler-probe --reserve-seconds 0 -- bash --noprofile --norc -e -o pipefail {0}'
         self.assertIn('shell: ' + shell, source)
-        for installed, expected in (('rustc 1.95.0 (qualified)', 'true'), ('rustc 1.94.0 (older)', 'false'), ('', 'false')):
-            output, environment = self.root / 'output', self.root / 'environment'
-            output.unlink(missing_ok=True)
-            environment.unlink(missing_ok=True)
-            run = subprocess.run(shlex.split(shell.replace('{0}', str(script))), cwd=self.root,
-                env=dict(self.env(5), PATH=str(bindir) + os.pathsep + os.environ['PATH'], GITHUB_OUTPUT=str(output),
-                         GITHUB_ENV=str(environment), EXPECTED_RUSTC='rustc 1.95.0 (qualified)', EXPECTED_TOOLCHAIN='stable-x86_64-unknown-linux-gnu', INSTALLED_RUSTC=installed),
-                capture_output=True,text=True,timeout=4)
-            self.assertEqual(run.returncode,0,run.stderr)
-            self.assertEqual(output.read_text(),'ready=' + expected + '\n')
-            self.assertEqual(environment.exists(),expected == 'true')
+
+        def probe(installed):
+            # Share only the read-only probe and rustup stub. The production
+            # shell writes a fixed relative marker, so each case needs its own cwd.
+            with tempfile.TemporaryDirectory(dir=self.root) as directory:
+                root = Path(directory)
+                (root / 'scripts').mkdir()
+                shutil.copyfile(BUDGET, root / 'scripts/ci_budget.py')
+                output, environment = root / 'output', root / 'environment'
+                env = dict(self.env(5), PATH=str(bindir) + os.pathsep + os.environ['PATH'],
+                           GITHUB_OUTPUT=str(output), GITHUB_ENV=str(environment),
+                           EXPECTED_RUSTC='rustc 1.95.0 (qualified)',
+                           EXPECTED_TOOLCHAIN='stable-x86_64-unknown-linux-gnu', INSTALLED_RUSTC=installed)
+                run = subprocess.run(shlex.split(shell.replace('{0}', str(script))), cwd=root,
+                                     env=env, capture_output=True, text=True, timeout=4)
+                return run, output.read_text() if output.exists() else '', environment.exists()
+
+        cases = [('rustc 1.95.0 (qualified)', 'true'), ('rustc 1.94.0 (older)', 'false'), ('', 'false')]
+        with ThreadPoolExecutor(max_workers=3) as pool:
+            results = list(pool.map(probe, (installed for installed, _ in cases)))
+        for (installed, expected), (run, output, configured) in zip(cases, results):
+            with self.subTest(installed=installed):
+                self.assertEqual(run.returncode, 0, run.stderr)
+                self.assertEqual(output, 'ready=' + expected + '\n')
+                self.assertEqual(configured, expected == 'true')
 
 
 if __name__ == '__main__':
