@@ -296,6 +296,7 @@ fn normalize_path_for_ref(path: &Path) -> String {
 mod tests {
     use std::path::PathBuf;
 
+    use anyhow::Context;
     use tokmd_types::cockpit::CommitMatch;
 
     use super::*;
@@ -343,7 +344,7 @@ mod tests {
     }
 
     #[test]
-    fn nonzero_exit_code_preserves_failure_and_policy_across_proof_inputs() {
+    fn nonzero_exit_code_preserves_failure_and_policy_across_proof_inputs() -> anyhow::Result<()> {
         for (mut artifact, source, required, reference) in [
             (
                 proof_run_summary_artifact("abc123"),
@@ -366,20 +367,23 @@ mod tests {
         ] {
             match &mut artifact {
                 ProofEvidenceArtifact::ProofRunSummary(summary) => {
-                    summary.entries[0].exit_code = Some(1);
+                    let entry = summary.entries.first_mut().context("summary entry")?;
+                    entry.exit_code = Some(1);
                 }
                 ProofEvidenceArtifact::ProofRunObservation(observation) => {
-                    observation.scopes[0].exit_code = Some(1);
+                    let scope = observation.scopes.first_mut().context("run scope")?;
+                    scope.exit_code = Some(1);
                 }
                 ProofEvidenceArtifact::ProofExecutorObservation(observation) => {
                     observation.status = "passed".into();
                     observation.execution_status = "executed".into();
                     observation.counts.executed = 1;
                     observation.counts.passed = 1;
-                    observation.scopes[0].status = "passed".into();
-                    observation.scopes[0].exit_code = Some(1);
+                    let scope = observation.scopes.first_mut().context("executor scope")?;
+                    scope.status = "passed".into();
+                    scope.exit_code = Some(1);
                 }
-                _ => panic!("expected a proof command fixture"),
+                _ => anyhow::bail!("expected a proof command fixture"),
             }
 
             let evidence = single_evidence(&artifact, source, Some("abc123"));
@@ -394,10 +398,12 @@ mod tests {
             assert_eq!(evidence.commit_match, CommitMatch::Exact);
             assert_eq!(evidence.artifact_refs, vec![reference]);
         }
+        Ok(())
     }
 
     #[test]
-    fn summary_no_exit_code_distinguishes_failed_commands_from_unrun_entries() {
+    fn summary_no_exit_code_distinguishes_failed_commands_from_unrun_entries() -> anyhow::Result<()>
+    {
         for required in [true, false] {
             for (status, reason, expected, availability) in [
                 (
@@ -415,9 +421,9 @@ mod tests {
             ] {
                 let mut artifact = proof_run_summary_artifact("abc123");
                 let ProofEvidenceArtifact::ProofRunSummary(summary) = &mut artifact else {
-                    panic!("expected a proof-run summary");
+                    anyhow::bail!("expected a proof-run summary");
                 };
-                let entry = &mut summary.entries[0];
+                let entry = summary.entries.first_mut().context("summary entry")?;
                 entry.status = status.into();
                 entry.skip_reason = reason.into();
                 entry.exit_code = None;
@@ -431,6 +437,7 @@ mod tests {
                 assert_eq!(evidence.commit_match, CommitMatch::Exact);
             }
         }
+        Ok(())
     }
 
     #[test]

@@ -1233,8 +1233,8 @@ fn scenario_write_review_packet_includes_imported_proof_evidence() {
 }
 
 #[test]
-fn scenario_review_packet_preserves_command_failure_and_source() {
-    let dir = tempfile::tempdir().unwrap();
+fn scenario_review_packet_preserves_command_failure_and_source() -> anyhow::Result<()> {
+    let dir = tempfile::tempdir()?;
     let mut receipt = minimal_receipt();
     receipt.base_ref = "b".repeat(40);
     receipt.head_ref = "a".repeat(40);
@@ -1316,15 +1316,12 @@ fn scenario_review_packet_preserves_command_failure_and_source() {
         let proof = tokmd_cockpit::parse_proof_evidence_input(
             &source.to_string(),
             "proof-run-summary.json",
-        )
-        .unwrap();
+        )?;
         let out = dir.path().join(format!("case-{case}"));
-        tokmd_cockpit::render::write_review_packet_with_proof_evidence(&out, &receipt, &[proof])
-            .unwrap();
+        tokmd_cockpit::render::write_review_packet_with_proof_evidence(&out, &receipt, &[proof])?;
 
         let evidence: serde_json::Value =
-            serde_json::from_str(&std::fs::read_to_string(out.join("evidence.json")).unwrap())
-                .unwrap();
+            serde_json::from_slice(&std::fs::read(out.join("evidence.json"))?)?;
         assert_eq!(evidence["schema"], "tokmd.review_packet_evidence.v1");
         assert_eq!(evidence["proof"][0]["execution_status"], expected_status);
         assert_eq!(evidence["proof"][0]["required"], true);
@@ -1335,22 +1332,21 @@ fn scenario_review_packet_preserves_command_failure_and_source() {
             evidence["proof"][0]["refs"][0],
             "proof/proof-run-summary.json#/entries/0"
         );
-        let copied: serde_json::Value = serde_json::from_str(
-            &std::fs::read_to_string(out.join("proof/proof-run-summary.json")).unwrap(),
-        )
-        .unwrap();
+        let copied: serde_json::Value =
+            serde_json::from_slice(&std::fs::read(out.join("proof/proof-run-summary.json"))?)?;
         assert_eq!(copied["entries"], source["entries"]);
         assert_eq!(copied["base"], source["base"]);
         assert_eq!(copied["head"], source["head"]);
 
         for path in ["comment.md", "review-map.md"] {
-            let rendered = std::fs::read_to_string(out.join(path)).unwrap();
+            let rendered = std::fs::read_to_string(out.join(path))?;
             assert!(
                 rendered.contains(&format!("Required proof: {expected_counts}")),
                 "case={case}, path={path}: {rendered}"
             );
         }
     }
+    Ok(())
 }
 
 #[test]
