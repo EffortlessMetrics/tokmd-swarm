@@ -1,5 +1,6 @@
 //! Distinguish directly selected language receipts from run manifests.
 
+use crate::error_hints::InvalidDiffReceipt;
 use anyhow::{Context, Result, bail};
 use std::path::Path;
 use tokmd_types::LangReport;
@@ -114,7 +115,10 @@ fn read_diff_input(path: &Path) -> Result<DiffInput> {
                 run.lang_file.rsplit(std::path::is_separator).next(),
                 Some("" | "." | "..")
             ) {
-                bail!("lang_file must name a file in {}", path.display());
+                bail!(InvalidDiffReceipt(format!(
+                    "lang_file must name a file in {}",
+                    path.display()
+                )));
             }
             Ok(DiffInput::Run(run.lang_file))
         }
@@ -132,10 +136,10 @@ fn read_diff_input(path: &Path) -> Result<DiffInput> {
             }
             Ok(DiffInput::Run("lang.json".into()))
         }
-        _ => bail!(
-            "Expected an unambiguous language receipt or run manifest at {}",
+        _ => bail!(InvalidDiffReceipt(format!(
+            "Failed to parse lang receipt from {}: expected an unambiguous language receipt or run manifest",
             path.display()
-        ),
+        ))),
     }
 }
 

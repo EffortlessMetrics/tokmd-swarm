@@ -93,6 +93,18 @@ impl std::fmt::Display for InvalidLangProfileFormat {
 
 impl std::error::Error for InvalidLangProfileFormat {}
 
+/// The JSON parsed but its shape or referenced artifact cannot supply a diff.
+#[derive(Debug)]
+pub(crate) struct InvalidDiffReceipt(pub(crate) String);
+
+impl std::fmt::Display for InvalidDiffReceipt {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter.write_str(&self.0)
+    }
+}
+
+impl std::error::Error for InvalidDiffReceipt {}
+
 // Derive the concrete parser error from a nonoptional settings interface.
 trait ResultError {
     type Error;
@@ -229,6 +241,10 @@ fn classify_recovery(err: &Error, chain: &[String]) -> Option<LocalRecovery> {
         if has_context(chain, &["failed to read receipt from "]) {
             return Some(LocalRecovery::Encoding(FileRole::Receipt));
         }
+    }
+
+    if err.is::<InvalidDiffReceipt>() {
+        return Some(LocalRecovery::Json);
     }
 
     let native_io = err
