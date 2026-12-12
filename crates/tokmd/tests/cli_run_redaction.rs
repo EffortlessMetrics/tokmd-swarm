@@ -67,9 +67,12 @@ fn redacted_analysis_matches_the_saved_inventory() -> Result<()> {
                 assert!(!text.contains(name), "{mode} analysis contains {name}");
             }
             assert!(text.contains("Redacted analysis"));
-            // Module names are intentionally retained by the paths-only mode.
-            assert_eq!(text.contains("private_input"), mode == "paths");
+            if mode == "all" {
+                assert!(!text.contains("private_input"));
+            }
         }
+        // Only the JSON report necessarily displays the module column.
+        assert_eq!(json.contains("private_input"), mode == "paths");
 
         let receipt: tokmd_analysis_types::AnalysisReceipt = serde_json::from_str(&json)?;
         assert_eq!(receipt.status, ScanStatus::Partial);
@@ -112,6 +115,57 @@ fn every_redacted_preset_keeps_private_names_out_of_both_formats() -> Result<()>
             assert!(!text.contains("private_"), "{preset:?} {artifact}");
             assert!(!text.contains("unrelated_source"), "{preset:?} {artifact}");
             assert!(text.contains("Redacted analysis"), "{preset:?} {artifact}");
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn stale_analysis_requires_an_explicit_replacement_before_a_redacted_run() -> Result<()> {
+    let dir = tempdir()?;
+    let root = dir.path();
+    fixture(root)?;
+    for name in ["analysis.json", "analysis.md"] {
+        let output = root.join(format!("previous-{name}"));
+        fs::create_dir(&output)?;
+        fs::write(output.join(name), "private_unit.py")?;
+        fs::write(output.join("receipt.json"), "unchanged")?;
+        cargo_bin_cmd!("tokmd")
+            .current_dir(root)
+            .args([
+                "--no-progress",
+                "run",
+                "private_input",
+                "--redact",
+                "all",
+                "--output-dir",
+            ])
+            .arg(&output)
+            .assert()
+            .code(1)
+            .stdout("")
+            .stderr(predicates::str::contains(name));
+        assert_eq!(fs::read_to_string(output.join(name))?, "private_unit.py");
+        assert_eq!(
+            fs::read_to_string(output.join("receipt.json"))?,
+            "unchanged"
+        );
+        assert_eq!(fs::read_dir(&output)?.count(), 2);
+    }
+    Ok(())
+}
+
+#[test]
+fn changing_from_plain_to_redacted_analysis_replaces_both_reports() -> Result<()> {
+    let dir = tempdir()?;
+    let root = dir.path();
+    fixture(root)?;
+    for mode in ["none", "all", "none"] {
+        run(root, "out", mode, "receipt");
+        for name in ["analysis.json", "analysis.md"] {
+            let text = fs::read_to_string(root.join("out").join(name))?;
+            assert_eq!(text.contains("private_input"), mode == "none");
+            assert_eq!(text.contains("Redacted analysis"), mode == "all");
         }
     }
     Ok(())
