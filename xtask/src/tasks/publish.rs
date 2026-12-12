@@ -2848,7 +2848,22 @@ enum PublishErrorKind {
 
 /// Classify the stderr output from cargo publish.
 fn classify_publish_error(stderr: &str) -> PublishErrorKind {
-    let lower = stderr.to_lowercase();
+    // Cargo prints warnings and progress (including sizes) before the
+    // diagnostic. Those lines cannot establish whether an upload failed.
+    let diagnostic = stderr
+        .rsplit_once("\nerror:")
+        .map_or(stderr, |(_, last)| last);
+    let lower = diagnostic.to_lowercase();
+
+    // Give the uncertain outcome precedence even when a nested cause
+    // mentions a dependency, a manifest field or an HTTP status.
+    if lower.contains("network")
+        || lower.contains("connection")
+        || lower.contains("timeout")
+        || lower.contains("timed out")
+    {
+        return PublishErrorKind::NetworkError;
+    }
 
     // Already published - not an error
     if lower.contains("is already uploaded")
@@ -2885,7 +2900,9 @@ fn classify_publish_error(stderr: &str) -> PublishErrorKind {
         || lower.contains("not logged in")
         || lower.contains("authentication")
         || lower.contains("unauthorized")
-        || lower.contains("403")
+        || lower.contains("status 403")
+        || lower.contains("got 403")
+        || lower.contains("403 forbidden")
     {
         return PublishErrorKind::AuthError;
     }
@@ -2895,20 +2912,10 @@ fn classify_publish_error(stderr: &str) -> PublishErrorKind {
         || lower.contains("missing") && lower.contains("field")
         || lower.contains("could not find")
         || lower.contains("failed to package")
-        || lower.contains("license")
-        || lower.contains("readme")
+        || lower.contains("invalid license")
+        || lower.contains("missing readme")
     {
         return PublishErrorKind::ManifestError;
-    }
-
-    // A transport failure can also contain "failed to get". It does not
-    // establish whether the registry accepted the upload.
-    if lower.contains("network")
-        || lower.contains("connection")
-        || lower.contains("timeout")
-        || lower.contains("timed out")
-    {
-        return PublishErrorKind::NetworkError;
     }
 
     // Only a known dependency resolution failure is safe to retry.
@@ -3457,6 +3464,13 @@ mod tests {
             "network failure after sending request",
             "server returned 503",
             "failed to get a response",
+            "Packaged 26 files, 403.2KiB\nerror: connection timed out after upload",
+            "Packaged 26 files, 403.2KiB\nerror: unknown response",
+            "warning: no readme found\nerror: connection timed out after upload",
+            "warning: missing field\nerror: unknown response",
+            "error: failed to get metadata\nCaused by: network timeout",
+            "error: missing field after timeout",
+            "error: returned 403.2 KiB of data",
             "",
         ] {
             let error = publish_failure_kind("tokmd", &args, message)
@@ -3496,6 +3510,10 @@ mod tests {
 
     #[test]
     fn test_classify_auth_error() {
+        assert!(matches!(
+            classify_publish_error("warning: network retry\nerror: got 403 Forbidden"),
+            PublishErrorKind::AuthError
+        ));
         assert!(matches!(
             classify_publish_error("token is invalid"),
             PublishErrorKind::AuthError

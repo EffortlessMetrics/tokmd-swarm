@@ -22,6 +22,7 @@ fn run_xtask(args: &[&str]) -> (String, String, bool) {
     let root = workspace_root();
     let output = Command::new("cargo")
         .arg("run")
+        .arg("--locked")
         .arg("-q")
         .arg("-p")
         .arg("xtask")
@@ -455,8 +456,10 @@ fn publish_plan_shows_execution_command() {
         "plan should show how to execute"
     );
     assert!(
-        stdout.contains("cargo xtask publish"),
-        "execution command should use cargo xtask publish"
+        stdout
+            .lines()
+            .any(|line| line.trim() == "cargo --locked xtask publish --yes"),
+        "execution command should preserve the locked Cargo launch"
     );
 }
 
