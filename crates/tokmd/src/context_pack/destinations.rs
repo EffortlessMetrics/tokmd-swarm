@@ -91,6 +91,14 @@ pub(crate) fn check(args: &CliContextArgs, selected: &[ContextFileRow]) -> Resul
                 path.display(),
                 other.display()
             );
+            // Every entry is a file, including the three bundle artifacts.
+            // Compare resolved path components so siblings can share a prefix.
+            ensure!(
+                !physical.starts_with(resolved) && !resolved.starts_with(&physical),
+                "Output destinations {} and {} conflict. A file cannot also be a parent directory",
+                path.display(),
+                other.display()
+            );
         }
         destinations.push((path, physical, id));
     }

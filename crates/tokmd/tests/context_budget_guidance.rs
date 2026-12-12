@@ -600,6 +600,60 @@ fn bundle_manifest_reports_the_exclusions_applied_to_overlapping_roots() -> Resu
     Ok(())
 }
 
+fn bundle_with_log(root: &Path, flag: &str, output: &str, log: &str) -> Command {
+    let mut cmd = Command::new(env!("CARGO_BIN_EXE_tokmd"));
+    cmd.current_dir(root)
+        .timeout(Duration::from_secs(5))
+        .args(["context", "sample.rs", "--mode", "bundle"])
+        .args([flag, output, "--log", log]);
+    cmd
+}
+
+#[test]
+fn output_files_cannot_be_parent_directories_for_other_destinations() -> Result<()> {
+    let dir = tempdir()?;
+    let root = dir.path();
+    fs::write(root.join("sample.rs"), source(false))?;
+    fs::create_dir(root.join("existing"))?;
+    for (flag, output, log) in [
+        ("--output", "out", "out/log.jsonl"),
+        ("--output", "out/report.txt", "out"),
+        ("--bundle-dir", "out", "out"),
+        ("--bundle-dir", "out", "existing/../out"),
+        ("--bundle-dir", "out", "out/manifest.json/log.jsonl"),
+    ] {
+        let result = bundle_with_log(root, flag, output, log)
+            .assert()
+            .code(1)
+            .stdout("");
+        assert!(!root.join("out").exists(), "{output} with log {log}");
+        result.stderr(predicate::str::contains("parent directory"));
+    }
+    Ok(())
+}
+
+#[test]
+fn output_files_can_share_directories_and_name_prefixes() -> Result<()> {
+    for (flag, log, payload) in [
+        ("--output", "out.jsonl", "out"),
+        ("--bundle-dir", "out/log.jsonl", "out/bundle.txt"),
+    ] {
+        let dir = tempdir()?;
+        let root = dir.path();
+        let content = source(false);
+        fs::write(root.join("sample.rs"), &content)?;
+        bundle_with_log(root, flag, "out", log)
+            .assert()
+            .success()
+            .stdout("");
+        let bundle = fs::read_to_string(root.join(payload))?;
+        assert_eq!(bundle, format!("// === sample.rs ===\n{content}\n"));
+        let record: serde_json::Value = serde_json::from_slice(&fs::read(root.join(log))?)?;
+        assert_eq!(record["total_bytes"], bundle.len());
+    }
+    Ok(())
+}
+
 #[test]
 fn explicit_inputs_are_protected_even_when_excluded_or_over_budget() -> Result<()> {
     let dir = tempdir()?;
