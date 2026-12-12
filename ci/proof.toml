@@ -468,6 +468,7 @@ paths = [
   "xtask/src/tasks/mod.rs",
   "xtask/src/tasks/dates.rs",
   "xtask/src/tasks/no_panic.rs",
+  "xtask/src/tasks/ast_shadow_compare/rust_qualification.rs",
   "xtask/tests/no_panic_w94.rs",
 ]
 packages = ["xtask"]
@@ -748,6 +749,7 @@ paths = [
   "xtask/src/main.rs",
   "xtask/src/tasks/ast_shadow_check.rs",
   "xtask/src/tasks/ast_shadow_compare.rs",
+  "xtask/src/tasks/ast_shadow_compare/**",
   "xtask/src/tasks/mod.rs",
 ]
 packages = ["tokmd-analysis", "xtask"]
