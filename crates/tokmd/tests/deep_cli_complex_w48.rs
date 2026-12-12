@@ -315,15 +315,11 @@ mod sensor_tests {
         }
 
         let dir = tempdir().unwrap();
-        if !crate::common::init_git_repo(dir.path()) {
-            return None;
-        }
+        crate::common::init_git_repo(dir.path());
 
         fs::create_dir_all(dir.path().join("src")).unwrap();
         fs::write(dir.path().join("src/lib.rs"), "fn main() {}\n").unwrap();
-        if !crate::common::git_add_commit(dir.path(), "Initial commit") {
-            return None;
-        }
+        crate::common::git_add_commit(dir.path(), "Initial commit");
 
         let status = tokmd_git::git_cmd()
             .args(["checkout", "-b", "feature"])
@@ -340,9 +336,7 @@ mod sensor_tests {
         )
         .unwrap();
         fs::write(dir.path().join("src/extra.rs"), "fn extra() {}\n").unwrap();
-        if !crate::common::git_add_commit(dir.path(), "Feature changes") {
-            return None;
-        }
+        crate::common::git_add_commit(dir.path(), "Feature changes");
 
         Some(dir)
     }

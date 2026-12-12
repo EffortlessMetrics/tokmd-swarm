@@ -59,27 +59,23 @@ fn get_file_stats_ignores_inherited_git_env_overrides() -> anyhow::Result<()> {
         .args(["config", "user.name", "tokmd"])
         .status()?;
     assert!(status.success(), "git config user.name failed");
-    // Disable commit signing so host signing config doesn't break the fixture.
-    let _ = git_in(repo.path())
-        .args(["config", "commit.gpgsign", "false"])
-        .status();
-    let _ = git_in(repo.path())
-        .args(["config", "tag.gpgsign", "false"])
-        .status();
-
     std::fs::write(repo.path().join("tracked.txt"), "one\n")?;
-    let status = git_in(repo.path()).args(["add", "."]).status()?;
+    let status = git_in(repo.path())
+        .args(["add", "-f", "--", "tracked.txt"])
+        .status()?;
     assert!(status.success(), "git add base failed");
     let status = git_in(repo.path())
-        .args(["commit", "-m", "base"])
+        .args(["commit", "--no-gpg-sign", "-m", "base"])
         .status()?;
     assert!(status.success(), "git commit base failed");
 
     std::fs::write(repo.path().join("tracked.txt"), "one\ntwo\n")?;
-    let status = git_in(repo.path()).args(["add", "."]).status()?;
+    let status = git_in(repo.path())
+        .args(["add", "-f", "--", "tracked.txt"])
+        .status()?;
     assert!(status.success(), "git add head failed");
     let status = git_in(repo.path())
-        .args(["commit", "-m", "head"])
+        .args(["commit", "--no-gpg-sign", "-m", "head"])
         .status()?;
     assert!(status.success(), "git commit head failed");
 

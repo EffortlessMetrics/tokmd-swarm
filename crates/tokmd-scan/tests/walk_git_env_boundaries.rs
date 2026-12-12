@@ -18,7 +18,10 @@ fn init_git_repo(dir: &Path) {
 }
 
 fn git_add(dir: &Path, path: &str) {
-    let status = git_in(dir).args(["add", path]).status().unwrap();
+    let status = git_in(dir)
+        .args(["add", "-f", "--", path])
+        .status()
+        .unwrap();
     assert!(status.success(), "git add {path} failed");
 }
 

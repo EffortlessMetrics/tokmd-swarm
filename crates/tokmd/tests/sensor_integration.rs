@@ -17,17 +17,11 @@ fn sensor_json_outputs_artifacts_and_data() {
     }
 
     let dir = tempdir().unwrap();
-    if !common::init_git_repo(dir.path()) {
-        eprintln!("Skipping: git init failed");
-        return;
-    }
+    common::init_git_repo(dir.path());
 
     std::fs::create_dir_all(dir.path().join("src")).unwrap();
     std::fs::write(dir.path().join("src/lib.rs"), "fn main() {}\n").unwrap();
-    if !common::git_add_commit(dir.path(), "Initial commit") {
-        eprintln!("Skipping: git commit failed");
-        return;
-    }
+    common::git_add_commit(dir.path(), "Initial commit");
 
     common::git_checkout_new_branch(dir.path(), "feature");
 
@@ -37,10 +31,7 @@ fn sensor_json_outputs_artifacts_and_data() {
     )
     .unwrap();
     std::fs::write(dir.path().join("src/extra.rs"), "fn extra() {}\n").unwrap();
-    if !common::git_add_commit(dir.path(), "Add changes") {
-        eprintln!("Skipping: second commit failed");
-        return;
-    }
+    common::git_add_commit(dir.path(), "Add changes");
 
     let output_path = dir
         .path()
@@ -107,23 +98,16 @@ fn sensor_md_outputs_markdown() {
     }
 
     let dir = tempdir().unwrap();
-    if !common::init_git_repo(dir.path()) {
-        eprintln!("Skipping: git init failed");
-        return;
-    }
+    common::init_git_repo(dir.path());
 
     std::fs::create_dir_all(dir.path().join("src")).unwrap();
     std::fs::write(dir.path().join("src/lib.rs"), "fn main() {}\n").unwrap();
-    if !common::git_add_commit(dir.path(), "Initial") {
-        return;
-    }
+    common::git_add_commit(dir.path(), "Initial");
 
     common::git_checkout_new_branch(dir.path(), "feature");
 
     std::fs::write(dir.path().join("src/lib.rs"), "fn main() { }\n").unwrap();
-    if !common::git_add_commit(dir.path(), "Update") {
-        return;
-    }
+    common::git_add_commit(dir.path(), "Update");
 
     let output_path = dir
         .path()
@@ -170,17 +154,11 @@ fn sensor_report_with_risk_findings() {
     }
 
     let dir = tempdir().unwrap();
-    if !common::init_git_repo(dir.path()) {
-        eprintln!("Skipping: git init failed");
-        return;
-    }
+    common::init_git_repo(dir.path());
 
     std::fs::create_dir_all(dir.path().join("src")).unwrap();
     std::fs::write(dir.path().join("src/lib.rs"), "fn main() {}\n").unwrap();
-    if !common::git_add_commit(dir.path(), "Initial commit") {
-        eprintln!("Skipping: git commit failed");
-        return;
-    }
+    common::git_add_commit(dir.path(), "Initial commit");
 
     common::git_checkout_new_branch(dir.path(), "feature");
 
@@ -190,10 +168,7 @@ fn sensor_report_with_risk_findings() {
         "fn main() { let mut x = 0; for i in 0..1000 { x += i; } }\n",
     )
     .unwrap();
-    if !common::git_add_commit(dir.path(), "Add complex code") {
-        eprintln!("Skipping: second commit failed");
-        return;
-    }
+    common::git_add_commit(dir.path(), "Add complex code");
 
     let mut cmd = Command::new(env!("CARGO_BIN_EXE_tokmd"));
     let output = cmd
@@ -235,17 +210,11 @@ fn sensor_report_with_contract_changes() {
     }
 
     let dir = tempdir().unwrap();
-    if !common::init_git_repo(dir.path()) {
-        eprintln!("Skipping: git init failed");
-        return;
-    }
+    common::init_git_repo(dir.path());
 
     std::fs::create_dir_all(dir.path().join("src")).unwrap();
     std::fs::write(dir.path().join("src/lib.rs"), "fn main() {}\n").unwrap();
-    if !common::git_add_commit(dir.path(), "Initial commit") {
-        eprintln!("Skipping: git commit failed");
-        return;
-    }
+    common::git_add_commit(dir.path(), "Initial commit");
 
     common::git_checkout_new_branch(dir.path(), "feature");
 
@@ -256,10 +225,7 @@ fn sensor_report_with_contract_changes() {
     )
     .unwrap();
     std::fs::write(dir.path().join("src/new.rs"), "fn new() {}\n").unwrap();
-    if !common::git_add_commit(dir.path(), "Add changes") {
-        eprintln!("Skipping: second commit failed");
-        return;
-    }
+    common::git_add_commit(dir.path(), "Add changes");
 
     let mut cmd = Command::new(env!("CARGO_BIN_EXE_tokmd"));
     let output = cmd
@@ -298,25 +264,16 @@ fn sensor_envelope_verdict_aggregation() {
     }
 
     let dir = tempdir().unwrap();
-    if !common::init_git_repo(dir.path()) {
-        eprintln!("Skipping: git init failed");
-        return;
-    }
+    common::init_git_repo(dir.path());
 
     std::fs::create_dir_all(dir.path().join("src")).unwrap();
     std::fs::write(dir.path().join("src/lib.rs"), "fn main() {}\n").unwrap();
-    if !common::git_add_commit(dir.path(), "Initial commit") {
-        eprintln!("Skipping: git commit failed");
-        return;
-    }
+    common::git_add_commit(dir.path(), "Initial commit");
 
     common::git_checkout_new_branch(dir.path(), "feature");
 
     std::fs::write(dir.path().join("src/lib.rs"), "fn main() { }\n").unwrap();
-    if !common::git_add_commit(dir.path(), "Update") {
-        eprintln!("Skipping: second commit failed");
-        return;
-    }
+    common::git_add_commit(dir.path(), "Update");
 
     let mut cmd = Command::new(env!("CARGO_BIN_EXE_tokmd"));
     let output = cmd
@@ -378,19 +335,13 @@ fn scenario_docs_only_change_verdict_pass() {
     }
 
     let dir = tempdir().unwrap();
-    if !common::init_git_repo(dir.path()) {
-        eprintln!("Skipping: git init failed");
-        return;
-    }
+    common::init_git_repo(dir.path());
 
     // Main branch: one Rust file + one doc file
     std::fs::create_dir_all(dir.path().join("src")).unwrap();
     std::fs::write(dir.path().join("src/lib.rs"), "fn main() {}\n").unwrap();
     std::fs::write(dir.path().join("README.md"), "# My Project\n").unwrap();
-    if !common::git_add_commit(dir.path(), "Initial commit") {
-        eprintln!("Skipping: initial commit failed");
-        return;
-    }
+    common::git_add_commit(dir.path(), "Initial commit");
 
     // Feature branch: change only docs
     common::git_checkout_new_branch(dir.path(), "feature");
@@ -400,10 +351,7 @@ fn scenario_docs_only_change_verdict_pass() {
         "# My Project\n\nUpdated documentation.\n",
     )
     .unwrap();
-    if !common::git_add_commit(dir.path(), "Update docs") {
-        eprintln!("Skipping: feature commit failed");
-        return;
-    }
+    common::git_add_commit(dir.path(), "Update docs");
 
     let output_path = dir
         .path()
@@ -491,18 +439,12 @@ fn scenario_four_high_complexity_files_verdict_fail() {
     }
 
     let dir = tempdir().unwrap();
-    if !common::init_git_repo(dir.path()) {
-        eprintln!("Skipping: git init failed");
-        return;
-    }
+    common::init_git_repo(dir.path());
 
     // Main branch: minimal Rust file
     std::fs::create_dir_all(dir.path().join("src")).unwrap();
     std::fs::write(dir.path().join("src/lib.rs"), "fn main() {}\n").unwrap();
-    if !common::git_add_commit(dir.path(), "Initial commit") {
-        eprintln!("Skipping: initial commit failed");
-        return;
-    }
+    common::git_add_commit(dir.path(), "Initial commit");
 
     // Feature branch: add 4 files each with CC = 17
     common::git_checkout_new_branch(dir.path(), "feature");
@@ -513,10 +455,7 @@ fn scenario_four_high_complexity_files_verdict_fail() {
         std::fs::write(dir.path().join(&name), high_cc_source(&fn_name)).unwrap();
     }
 
-    if !common::git_add_commit(dir.path(), "Add 4 high-complexity files") {
-        eprintln!("Skipping: feature commit failed");
-        return;
-    }
+    common::git_add_commit(dir.path(), "Add 4 high-complexity files");
 
     // Seed mutants-summary.json so the mutation gate resolves instead of
     // attempting to run cargo-mutants (which may not be installed).

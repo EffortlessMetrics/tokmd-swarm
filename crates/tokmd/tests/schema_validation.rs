@@ -532,24 +532,15 @@ fn test_cockpit_receipt_validates_against_schema() -> Result<()> {
     let dir = tempdir()?;
 
     // Initialize git repo with a main branch and feature branch
-    if !common::init_git_repo(dir.path()) {
-        eprintln!("Skipping: git init failed");
-        return Ok(());
-    }
+    common::init_git_repo(dir.path());
 
     std::fs::write(dir.path().join("lib.rs"), "fn main() {}\n")?;
-    if !common::git_add_commit(dir.path(), "Initial commit") {
-        eprintln!("Skipping: git commit failed");
-        return Ok(());
-    }
+    common::git_add_commit(dir.path(), "Initial commit");
 
     common::git_checkout_new_branch(dir.path(), "feature");
 
     std::fs::write(dir.path().join("new.rs"), "pub fn new_func() {}\n")?;
-    if !common::git_add_commit(dir.path(), "Add new file") {
-        eprintln!("Skipping: second commit failed");
-        return Ok(());
-    }
+    common::git_add_commit(dir.path(), "Add new file");
 
     let schema = load_schema()?;
     let validator = build_validator_for_definition(&schema, "CockpitReceipt")?;

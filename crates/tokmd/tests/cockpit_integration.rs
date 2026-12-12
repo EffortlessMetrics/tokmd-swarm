@@ -46,31 +46,15 @@ fn basic_cockpit_repo() -> Option<TempDir> {
     }
 
     let dir = tempdir().unwrap();
-    if !common::init_git_repo(dir.path()) {
-        eprintln!("Skipping: git init failed");
-        return None;
-    }
+    common::init_git_repo(dir.path());
 
     std::fs::write(dir.path().join("lib.rs"), "fn main() {}").unwrap();
-    if !common::git_add_commit(dir.path(), "Initial commit") {
-        eprintln!("Skipping: git commit failed");
-        return None;
-    }
+    common::git_add_commit(dir.path(), "Initial commit");
 
-    let status = tokmd_git::git_cmd()
-        .args(["checkout", "-b", "feature"])
-        .current_dir(dir.path())
-        .status();
-    if !status.map(|s| s.success()).unwrap_or(false) {
-        eprintln!("Skipping: feature branch checkout failed");
-        return None;
-    }
+    common::git_checkout_new_branch(dir.path(), "feature");
 
     std::fs::write(dir.path().join("new.rs"), "fn new() {}").unwrap();
-    if !common::git_add_commit(dir.path(), "Add new file") {
-        eprintln!("Skipping: second commit failed");
-        return None;
-    }
+    common::git_add_commit(dir.path(), "Add new file");
 
     Some(dir)
 }
@@ -836,26 +820,17 @@ fn test_cockpit_json_format() {
     let dir = tempdir().unwrap();
 
     // Initialize git repo
-    if !common::init_git_repo(dir.path()) {
-        eprintln!("Skipping: git init failed");
-        return;
-    }
+    common::init_git_repo(dir.path());
 
     // Create initial commit on main
     std::fs::write(dir.path().join("lib.rs"), "fn main() {}").unwrap();
-    if !common::git_add_commit(dir.path(), "Initial commit") {
-        eprintln!("Skipping: git commit failed");
-        return;
-    }
+    common::git_add_commit(dir.path(), "Initial commit");
 
     // Create a branch with changes
     common::git_checkout_new_branch(dir.path(), "feature");
 
     std::fs::write(dir.path().join("new.rs"), "fn new() {}").unwrap();
-    if !common::git_add_commit(dir.path(), "Add new file") {
-        eprintln!("Skipping: second commit failed");
-        return;
-    }
+    common::git_add_commit(dir.path(), "Add new file");
 
     // Run cockpit
     let mut cmd = Command::new(env!("CARGO_BIN_EXE_tokmd"));
@@ -871,12 +846,7 @@ fn test_cockpit_json_format() {
         .output()
         .unwrap();
 
-    if !output.status.success() {
-        let stderr = String::from_utf8_lossy(&output.stderr);
-        eprintln!("cockpit failed: {}", stderr);
-        // Don't fail the test - just verify the command is recognized
-        return;
-    }
+    assert!(output.status.success(), "cockpit failed: {output:?}");
 
     let stdout = String::from_utf8(output.stdout).unwrap();
 
@@ -908,22 +878,15 @@ fn test_cockpit_md_format() {
 
     let dir = tempdir().unwrap();
 
-    if !common::init_git_repo(dir.path()) {
-        eprintln!("Skipping: git init failed");
-        return;
-    }
+    common::init_git_repo(dir.path());
 
     std::fs::write(dir.path().join("main.rs"), "fn main() {}").unwrap();
-    if !common::git_add_commit(dir.path(), "Initial") {
-        return;
-    }
+    common::git_add_commit(dir.path(), "Initial");
 
     common::git_checkout_new_branch(dir.path(), "feature");
 
     std::fs::write(dir.path().join("test.rs"), "fn test() {}").unwrap();
-    if !common::git_add_commit(dir.path(), "Add test") {
-        return;
-    }
+    common::git_add_commit(dir.path(), "Add test");
 
     let mut cmd = Command::new(env!("CARGO_BIN_EXE_tokmd"));
     let output = cmd
@@ -936,9 +899,7 @@ fn test_cockpit_md_format() {
         .output()
         .unwrap();
 
-    if !output.status.success() {
-        return;
-    }
+    assert!(output.status.success(), "cockpit failed: {output:?}");
 
     let stdout = String::from_utf8(output.stdout).unwrap();
 
@@ -977,22 +938,15 @@ fn test_cockpit_comment_format() {
 
     let dir = tempdir().unwrap();
 
-    if !common::init_git_repo(dir.path()) {
-        eprintln!("Skipping: git init failed");
-        return;
-    }
+    common::init_git_repo(dir.path());
 
     std::fs::write(dir.path().join("main.rs"), "fn main() {}").unwrap();
-    if !common::git_add_commit(dir.path(), "Initial") {
-        return;
-    }
+    common::git_add_commit(dir.path(), "Initial");
 
     common::git_checkout_new_branch(dir.path(), "feature");
 
     std::fs::write(dir.path().join("review.rs"), "fn review() {}").unwrap();
-    if !common::git_add_commit(dir.path(), "Add review file") {
-        return;
-    }
+    common::git_add_commit(dir.path(), "Add review file");
 
     let mut cmd = Command::new(env!("CARGO_BIN_EXE_tokmd"));
     let output = cmd
@@ -1005,9 +959,7 @@ fn test_cockpit_comment_format() {
         .output()
         .unwrap();
 
-    if !output.status.success() {
-        return;
-    }
+    assert!(output.status.success(), "cockpit failed: {output:?}");
 
     let stdout = String::from_utf8(output.stdout).unwrap();
 
@@ -1032,21 +984,15 @@ fn test_cockpit_md_includes_summary_comparison_with_baseline() {
     }
 
     let dir = tempdir().unwrap();
-    if !common::init_git_repo(dir.path()) {
-        return;
-    }
+    common::init_git_repo(dir.path());
 
     std::fs::write(dir.path().join("main.rs"), "fn main() {}").unwrap();
-    if !common::git_add_commit(dir.path(), "Initial") {
-        return;
-    }
+    common::git_add_commit(dir.path(), "Initial");
 
     common::git_checkout_new_branch(dir.path(), "feature");
 
     std::fs::write(dir.path().join("feature.rs"), "fn feature() {}").unwrap();
-    if !common::git_add_commit(dir.path(), "Add feature") {
-        return;
-    }
+    common::git_add_commit(dir.path(), "Add feature");
 
     // Write a baseline receipt first.
     let baseline_path = dir.path().join("baseline.json");
@@ -1062,9 +1008,10 @@ fn test_cockpit_md_includes_summary_comparison_with_baseline() {
         .arg(&baseline_path)
         .output()
         .unwrap();
-    if !baseline_output.status.success() {
-        return;
-    }
+    assert!(
+        baseline_output.status.success(),
+        "cockpit failed: {baseline_output:?}"
+    );
 
     let mut cmd = Command::new(env!("CARGO_BIN_EXE_tokmd"));
     cmd.current_dir(dir.path())
@@ -1095,21 +1042,15 @@ fn test_cockpit_sections_format() {
 
     let dir = tempdir().unwrap();
 
-    if !common::init_git_repo(dir.path()) {
-        return;
-    }
+    common::init_git_repo(dir.path());
 
     std::fs::write(dir.path().join("app.rs"), "fn app() {}").unwrap();
-    if !common::git_add_commit(dir.path(), "Initial") {
-        return;
-    }
+    common::git_add_commit(dir.path(), "Initial");
 
     common::git_checkout_new_branch(dir.path(), "dev");
 
     std::fs::write(dir.path().join("mod.rs"), "mod app;").unwrap();
-    if !common::git_add_commit(dir.path(), "Add module") {
-        return;
-    }
+    common::git_add_commit(dir.path(), "Add module");
 
     let mut cmd = Command::new(env!("CARGO_BIN_EXE_tokmd"));
     let output = cmd
@@ -1122,9 +1063,7 @@ fn test_cockpit_sections_format() {
         .output()
         .unwrap();
 
-    if !output.status.success() {
-        return;
-    }
+    assert!(output.status.success(), "cockpit failed: {output:?}");
 
     let stdout = String::from_utf8(output.stdout).unwrap();
 
@@ -1154,21 +1093,15 @@ fn test_cockpit_output_file() {
 
     let dir = tempdir().unwrap();
 
-    if !common::init_git_repo(dir.path()) {
-        return;
-    }
+    common::init_git_repo(dir.path());
 
     std::fs::write(dir.path().join("code.rs"), "fn code() {}").unwrap();
-    if !common::git_add_commit(dir.path(), "Initial") {
-        return;
-    }
+    common::git_add_commit(dir.path(), "Initial");
 
     common::git_checkout_new_branch(dir.path(), "test");
 
     std::fs::write(dir.path().join("new.rs"), "fn new() {}").unwrap();
-    if !common::git_add_commit(dir.path(), "New") {
-        return;
-    }
+    common::git_add_commit(dir.path(), "New");
 
     let output_file = dir.path().join("cockpit.json");
 
@@ -1200,21 +1133,15 @@ fn test_cockpit_artifacts_dir() {
 
     let dir = tempdir().unwrap();
 
-    if !common::init_git_repo(dir.path()) {
-        return;
-    }
+    common::init_git_repo(dir.path());
 
     std::fs::write(dir.path().join("code.rs"), "fn code() {}").unwrap();
-    if !common::git_add_commit(dir.path(), "Initial") {
-        return;
-    }
+    common::git_add_commit(dir.path(), "Initial");
 
     common::git_checkout_new_branch(dir.path(), "test");
 
     std::fs::write(dir.path().join("new.rs"), "fn new() {}").unwrap();
-    if !common::git_add_commit(dir.path(), "New") {
-        return;
-    }
+    common::git_add_commit(dir.path(), "New");
 
     let artifacts_dir = dir.path().join("artifacts").join("tokmd");
 
@@ -1259,21 +1186,15 @@ fn test_cockpit_review_packet_dir() {
 
     let dir = tempdir().unwrap();
 
-    if !common::init_git_repo(dir.path()) {
-        return;
-    }
+    common::init_git_repo(dir.path());
 
     std::fs::write(dir.path().join("code.rs"), "fn code() {}").unwrap();
-    if !common::git_add_commit(dir.path(), "Initial") {
-        return;
-    }
+    common::git_add_commit(dir.path(), "Initial");
 
     common::git_checkout_new_branch(dir.path(), "test");
 
     std::fs::write(dir.path().join("new.rs"), "fn new() {}").unwrap();
-    if !common::git_add_commit(dir.path(), "New") {
-        return;
-    }
+    common::git_add_commit(dir.path(), "New");
 
     let packet_dir_arg = std::path::PathBuf::from(".tokmd").join("custom-review");
     let packet_dir = dir.path().join(&packet_dir_arg);
@@ -1488,17 +1409,13 @@ fn test_cockpit_review_packet_bun_ub_sensor_refs() {
 
     let dir = tempdir().unwrap();
 
-    if !common::init_git_repo(dir.path()) {
-        return;
-    }
+    common::init_git_repo(dir.path());
 
     let api_dir = dir.path().join("src").join("runtime").join("api");
     std::fs::create_dir_all(&api_dir).unwrap();
     let api_path = api_dir.join("MarkdownObject.rs");
     std::fs::write(&api_path, "pub fn markdown_object() {}\n").unwrap();
-    if !common::git_add_commit(dir.path(), "Initial") {
-        return;
-    }
+    common::git_add_commit(dir.path(), "Initial");
 
     common::git_checkout_new_branch(dir.path(), "test");
 
@@ -1507,9 +1424,7 @@ fn test_cockpit_review_packet_bun_ub_sensor_refs() {
         "pub fn markdown_object() {}\npub fn native_boundary() {}\n",
     )
     .unwrap();
-    if !common::git_add_commit(dir.path(), "Bun API change") {
-        return;
-    }
+    common::git_add_commit(dir.path(), "Bun API change");
 
     let missing_packet_dir_arg = std::path::PathBuf::from(".tokmd").join("review-missing");
     let missing_packet_dir = dir.path().join(&missing_packet_dir_arg);
@@ -1743,15 +1658,11 @@ fn test_cockpit_file_classification() {
 
     let dir = tempdir().unwrap();
 
-    if !common::init_git_repo(dir.path()) {
-        return;
-    }
+    common::init_git_repo(dir.path());
 
     // Create initial commit
     std::fs::write(dir.path().join("main.rs"), "fn main() {}").unwrap();
-    if !common::git_add_commit(dir.path(), "Initial") {
-        return;
-    }
+    common::git_add_commit(dir.path(), "Initial");
 
     // Create branch with diverse file types
     common::git_checkout_new_branch(dir.path(), "diverse");
@@ -1766,9 +1677,7 @@ fn test_cockpit_file_classification() {
     // Config
     std::fs::write(dir.path().join("Cargo.toml"), "[package]").unwrap();
 
-    if !common::git_add_commit(dir.path(), "Add diverse files") {
-        return;
-    }
+    common::git_add_commit(dir.path(), "Add diverse files");
 
     let mut cmd = Command::new(env!("CARGO_BIN_EXE_tokmd"));
     let output = cmd
@@ -1781,9 +1690,7 @@ fn test_cockpit_file_classification() {
         .output()
         .unwrap();
 
-    if !output.status.success() {
-        return;
-    }
+    assert!(output.status.success(), "cockpit failed: {output:?}");
 
     let stdout = String::from_utf8(output.stdout).unwrap();
     let json: serde_json::Value = serde_json::from_str(&stdout).unwrap();
@@ -1824,19 +1731,14 @@ fn test_evidence_gates_pass_all() {
 
     let dir = tempdir().unwrap();
 
-    if !common::init_git_repo(dir.path()) {
-        eprintln!("Skipping: git init failed");
-        return;
-    }
+    common::init_git_repo(dir.path());
 
     // Create initial commit with balanced files
     std::fs::write(dir.path().join("lib.rs"), "pub fn lib() {}").unwrap();
     std::fs::create_dir(dir.path().join("tests")).unwrap();
     std::fs::write(dir.path().join("tests").join("test.rs"), "fn test() {}").unwrap();
     std::fs::write(dir.path().join("README.md"), "# README").unwrap();
-    if !common::git_add_commit(dir.path(), "Initial") {
-        return;
-    }
+    common::git_add_commit(dir.path(), "Initial");
 
     common::git_checkout_new_branch(dir.path(), "feature");
 
@@ -1847,9 +1749,7 @@ fn test_evidence_gates_pass_all() {
         "fn new_test() {}",
     )
     .unwrap();
-    if !common::git_add_commit(dir.path(), "Add feature") {
-        return;
-    }
+    common::git_add_commit(dir.path(), "Add feature");
 
     let mut cmd = Command::new(env!("CARGO_BIN_EXE_tokmd"));
     let output = cmd
@@ -1864,9 +1764,7 @@ fn test_evidence_gates_pass_all() {
         .output()
         .unwrap();
 
-    if !output.status.success() {
-        return;
-    }
+    assert!(output.status.success(), "cockpit failed: {output:?}");
 
     let stdout = String::from_utf8(output.stdout).unwrap();
     let json: serde_json::Value = serde_json::from_str(&stdout).unwrap();
@@ -1890,25 +1788,18 @@ fn test_evidence_gates_fail_coverage() {
 
     let dir = tempdir().unwrap();
 
-    if !common::init_git_repo(dir.path()) {
-        eprintln!("Skipping: git init failed");
-        return;
-    }
+    common::init_git_repo(dir.path());
 
     // Create initial commit with only code
     std::fs::write(dir.path().join("lib.rs"), "pub fn lib() {}").unwrap();
-    if !common::git_add_commit(dir.path(), "Initial") {
-        return;
-    }
+    common::git_add_commit(dir.path(), "Initial");
 
     common::git_checkout_new_branch(dir.path(), "feature");
 
     // Add more code without tests
     std::fs::write(dir.path().join("new.rs"), "pub fn new() {}").unwrap();
     std::fs::write(dir.path().join("more.rs"), "pub fn more() {}").unwrap();
-    if !common::git_add_commit(dir.path(), "Add code without tests") {
-        return;
-    }
+    common::git_add_commit(dir.path(), "Add code without tests");
 
     let mut cmd = Command::new(env!("CARGO_BIN_EXE_tokmd"));
     let output = cmd
@@ -1923,9 +1814,7 @@ fn test_evidence_gates_fail_coverage() {
         .output()
         .unwrap();
 
-    if !output.status.success() {
-        return;
-    }
+    assert!(output.status.success(), "cockpit failed: {output:?}");
 
     let stdout = String::from_utf8(output.stdout).unwrap();
     let json: serde_json::Value = serde_json::from_str(&stdout).unwrap();
@@ -1958,10 +1847,7 @@ fn test_evidence_gates_fail_supply_chain() {
 
     let dir = tempdir().unwrap();
 
-    if !common::init_git_repo(dir.path()) {
-        eprintln!("Skipping: git init failed");
-        return;
-    }
+    common::init_git_repo(dir.path());
 
     // Create initial commit with Cargo.toml but no lockfile
     std::fs::write(
@@ -1976,9 +1862,7 @@ serde = "1.0"
 "#,
     )
     .unwrap();
-    if !common::git_add_commit(dir.path(), "Initial") {
-        return;
-    }
+    common::git_add_commit(dir.path(), "Initial");
 
     common::git_checkout_new_branch(dir.path(), "feature");
 
@@ -1997,9 +1881,7 @@ anyhow = "1.0"
 "#,
     )
     .unwrap();
-    if !common::git_add_commit(dir.path(), "Add dependencies") {
-        return;
-    }
+    common::git_add_commit(dir.path(), "Add dependencies");
 
     let mut cmd = Command::new(env!("CARGO_BIN_EXE_tokmd"));
     let output = cmd
@@ -2014,9 +1896,7 @@ anyhow = "1.0"
         .output()
         .unwrap();
 
-    if !output.status.success() {
-        return;
-    }
+    assert!(output.status.success(), "cockpit failed: {output:?}");
 
     let stdout = String::from_utf8(output.stdout).unwrap();
     let json: serde_json::Value = serde_json::from_str(&stdout).unwrap();

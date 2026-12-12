@@ -18,9 +18,7 @@ fn tokmd() -> Command {
 fn scaffold(base_files: &[(&str, &str)], feature_files: &[(&str, &str)]) -> tempfile::TempDir {
     let dir = tempdir().unwrap();
 
-    if !common::git_available() || !common::init_git_repo(dir.path()) {
-        panic!("git not available or init failed");
-    }
+    common::init_git_repo(dir.path());
 
     for (name, content) in base_files {
         let path = dir.path().join(name);
@@ -29,7 +27,7 @@ fn scaffold(base_files: &[(&str, &str)], feature_files: &[(&str, &str)]) -> temp
         }
         std::fs::write(&path, content).unwrap();
     }
-    assert!(common::git_add_commit(dir.path(), "Initial commit"));
+    common::git_add_commit(dir.path(), "Initial commit");
 
     common::git_checkout_new_branch(dir.path(), "feature");
 
@@ -40,7 +38,7 @@ fn scaffold(base_files: &[(&str, &str)], feature_files: &[(&str, &str)]) -> temp
         }
         std::fs::write(&path, content).unwrap();
     }
-    assert!(common::git_add_commit(dir.path(), "Feature changes"));
+    common::git_add_commit(dir.path(), "Feature changes");
 
     dir
 }

@@ -265,14 +265,10 @@ fn setup_cockpit_repo() -> Option<tempfile::TempDir> {
     }
     let dir = tempdir().unwrap();
 
-    if !common::init_git_repo(dir.path()) {
-        return None;
-    }
+    common::init_git_repo(dir.path());
 
     fs::write(dir.path().join("lib.rs"), "fn hello() {}\n").unwrap();
-    if !common::git_add_commit(dir.path(), "Initial commit") {
-        return None;
-    }
+    common::git_add_commit(dir.path(), "Initial commit");
 
     let ok = tokmd_git::git_cmd()
         .args(["checkout", "-b", "feature"])
@@ -285,9 +281,7 @@ fn setup_cockpit_repo() -> Option<tempfile::TempDir> {
     }
 
     fs::write(dir.path().join("new.rs"), "fn new_func() {}\n").unwrap();
-    if !common::git_add_commit(dir.path(), "Add new file") {
-        return None;
-    }
+    common::git_add_commit(dir.path(), "Add new file");
 
     Some(dir)
 }

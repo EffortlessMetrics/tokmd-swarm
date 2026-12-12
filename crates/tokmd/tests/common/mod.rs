@@ -64,61 +64,53 @@ pub fn fixture_root() -> &'static Path {
 
 /// Returns `true` when `git --version` succeeds on the current `PATH`.
 pub fn git_available() -> bool {
-    tokmd_git::git_cmd()
-        .arg("--version")
-        .output()
-        .map(|o| o.status.success())
-        .unwrap_or(false)
+    tokmd_git::git_available()
 }
 
-/// Initialise a fresh git repo in `dir` with default branch `main`.
-pub fn init_git_repo(dir: &Path) -> bool {
-    let commands = [
-        vec!["init"],
-        vec!["symbolic-ref", "HEAD", "refs/heads/main"],
-        vec!["config", "user.email", "test@test.com"],
-        vec!["config", "user.name", "Test User"],
-    ];
+// Keep user ignores, commit signing and hooks out of fixture setup. The CLI
+// under test still sees the configuration selected by the test.
+fn git_in(dir: &Path) -> std::process::Command {
+    let mut git = tokmd_git::git_cmd();
+    git.current_dir(dir)
+        .env("GIT_CONFIG_NOSYSTEM", "1")
+        .env("GIT_CONFIG_GLOBAL", dir.join(".git/empty-global"))
+        .env("XDG_CONFIG_HOME", dir.join(".git/xdg"))
+        .env_remove("GIT_CONFIG_COUNT")
+        .env_remove("GIT_CONFIG_PARAMETERS");
+    git
+}
 
-    for args in &commands {
-        let status = tokmd_git::git_cmd().args(args).current_dir(dir).status();
-        if !status.map(|s| s.success()).unwrap_or(false) {
-            return false;
-        }
-    }
-    true
+fn run_git(dir: &Path, args: &[&str]) {
+    let result = git_in(dir).args(args).output();
+    assert!(
+        result.as_ref().is_ok_and(|out| out.status.success()),
+        "fixture git {args:?} failed: {result:?}"
+    );
+}
+
+/// Callers may skip if Git is unavailable. Once started, setup must succeed.
+pub fn init_git_repo(dir: &Path) {
+    run_git(dir, &["init"]);
+    run_git(dir, &["symbolic-ref", "HEAD", "refs/heads/main"]);
+    run_git(dir, &["config", "user.email", "test@test.com"]);
+    run_git(dir, &["config", "user.name", "Test User"]);
 }
 
 /// Create and switch branches before writing the comparison commit.
 pub fn git_checkout_new_branch(dir: &Path, branch: &str) {
-    let status = tokmd_git::git_cmd()
-        .args(["checkout", "-b", branch])
-        .current_dir(dir)
-        .status();
-    assert!(
-        status.as_ref().is_ok_and(|exit| exit.success()),
-        "git checkout -b {branch} failed: {status:?}"
-    );
+    run_git(dir, &["checkout", "-b", branch]);
 }
 
 /// Stage everything and commit with the given `message`.
-pub fn git_add_commit(dir: &Path, message: &str) -> bool {
-    let commands = [vec!["add", "."], vec!["commit", "-m", message]];
-
-    for args in &commands {
-        let status = tokmd_git::git_cmd().args(args).current_dir(dir).status();
-        if !status.map(|s| s.success()).unwrap_or(false) {
-            return false;
-        }
-    }
-    true
+pub fn git_add_commit(dir: &Path, message: &str) {
+    run_git(dir, &["add", "."]);
+    run_git(dir, &["commit", "-m", message]);
 }
 
 /// Return the HEAD commit SHA, or `None` on failure.
 pub fn git_head(dir: &Path) -> Option<String> {
-    tokmd_git::git_cmd()
+    git_in(dir)
         .args(["rev-parse", "HEAD"])
-        .current_dir(dir)
         .output()
         .ok()
         .filter(|o| o.status.success())

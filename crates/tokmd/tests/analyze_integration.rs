@@ -323,13 +323,11 @@ fn analyze_effort_bad_base_ref_fails_with_ref_name() {
         return;
     }
     let dir = tempdir().expect("should create temp dir");
-    if !common::init_git_repo(dir.path()) {
-        return;
-    }
+    common::init_git_repo(dir.path());
     std::fs::create_dir_all(dir.path().join("src")).expect("create src dir");
     std::fs::write(dir.path().join("src/main.rs"), "pub const X: i32 = 1;\n")
         .expect("write src file");
-    assert!(common::git_add_commit(dir.path(), "initial"));
+    common::git_add_commit(dir.path(), "initial");
 
     let output = Command::new(env!("CARGO_BIN_EXE_tokmd"))
         .current_dir(dir.path())
@@ -364,16 +362,14 @@ fn analyze_effort_valid_refs_emit_delta() {
         return;
     }
     let dir = tempdir().expect("should create temp dir");
-    if !common::init_git_repo(dir.path()) {
-        return;
-    }
+    common::init_git_repo(dir.path());
     std::fs::create_dir_all(dir.path().join("src")).expect("create src dir");
     let file = dir.path().join("src/main.rs");
     std::fs::write(&file, "pub const X: i32 = 1;\n").expect("write initial file");
-    assert!(common::git_add_commit(dir.path(), "initial"));
+    common::git_add_commit(dir.path(), "initial");
     std::fs::write(&file, "pub const X: i32 = 1;\npub const Y: i32 = 2;\n")
         .expect("write changed file");
-    assert!(common::git_add_commit(dir.path(), "change"));
+    common::git_add_commit(dir.path(), "change");
 
     let output = Command::new(env!("CARGO_BIN_EXE_tokmd"))
         .current_dir(dir.path())
@@ -418,9 +414,7 @@ fn analyze_bun_ub_valid_refs_emit_scoped_review_packet() {
         return;
     }
     let dir = tempdir().expect("should create temp dir");
-    if !common::init_git_repo(dir.path()) {
-        return;
-    }
+    common::init_git_repo(dir.path());
     let src_dir = dir.path().join("src");
     let test_dir = dir.path().join("test");
     std::fs::create_dir_all(&src_dir).expect("create src dir");
@@ -433,13 +427,13 @@ fn analyze_bun_ub_valid_refs_emit_scoped_review_packet() {
     .expect("write initial file");
     std::fs::write(test_dir.join("leak.rs"), "pub const UNRELATED: i32 = 1;\n")
         .expect("write unrelated file");
-    assert!(common::git_add_commit(dir.path(), "initial"));
+    common::git_add_commit(dir.path(), "initial");
     std::fs::write(
         &file,
         "use std::ffi::c_void;\npub unsafe fn native(value: *mut c_void) -> bool { !value.is_null() }\npub fn boundary_name() -> &'static str { \"bun\" }\n",
     )
     .expect("write changed file");
-    assert!(common::git_add_commit(dir.path(), "change"));
+    common::git_add_commit(dir.path(), "change");
 
     let output = Command::new(env!("CARGO_BIN_EXE_tokmd"))
         .current_dir(dir.path())
@@ -492,9 +486,7 @@ fn analyze_bun_ub_smoke_emits_scoped_json_and_markdown_artifacts() {
         return;
     }
     let dir = tempdir().expect("should create temp dir");
-    if !common::init_git_repo(dir.path()) {
-        return;
-    }
+    common::init_git_repo(dir.path());
 
     let runtime_api_dir = dir.path().join("src").join("runtime").join("api");
     let bindings_dir = dir.path().join("src").join("bun.js").join("bindings");
@@ -526,14 +518,14 @@ fn analyze_bun_ub_smoke_emits_scoped_json_and_markdown_artifacts() {
         "pub fn unrelated_api() -> &'static str { \"outside-scope\" }\n",
     )
     .expect("write unrelated api file");
-    assert!(common::git_add_commit(dir.path(), "initial"));
+    common::git_add_commit(dir.path(), "initial");
 
     std::fs::write(
         &scoped_file,
         "use std::ffi::c_void;\nuse std::ptr::NonNull;\n\npub unsafe extern \"C\" fn markdown_object(ptr: *mut c_void) -> bool {\n    NonNull::new(ptr).is_some()\n}\n\npub fn markdown_boundary_name() -> &'static str { \"bun-runtime-api\" }\n",
     )
     .expect("write scoped changed file");
-    assert!(common::git_add_commit(dir.path(), "runtime api change"));
+    common::git_add_commit(dir.path(), "runtime api change");
 
     let missing_target = fixture_dir.join("missing-target.rs");
     let dangling_link = fixture_dir.join("broken-bun-fixture.rs");
