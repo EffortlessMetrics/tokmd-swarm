@@ -16,13 +16,14 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::thread::sleep;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
+use super::dates;
 use anyhow::{Context, Result, anyhow, bail};
 use cargo_metadata::{DependencyKind, Metadata, MetadataCommand, Package, PackageId};
-use chrono::{DateTime, FixedOffset, Utc};
 use petgraph::algo::toposort;
 use petgraph::graph::DiGraph;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
+use time::{OffsetDateTime, format_description::well_known::Rfc2822};
 
 use crate::cli::PublishArgs;
 
@@ -361,6 +362,7 @@ pub fn run(args: PublishArgs) -> Result<()> {
                 identity
                     .as_ref()
                     .ok_or_else(|| anyhow!("receipt identity was not constructed"))?,
+                dates::timestamp()?,
             ))
         }
         None => None,
@@ -612,8 +614,8 @@ fn validate_no_work_resume(args: &PublishArgs, receipt: Option<&PublishReceipt>)
 fn new_publish_receipt_with_identity(
     plan: &PublishPlan,
     identity: &PublishIdentity,
+    now: String,
 ) -> PublishReceipt {
-    let now = Utc::now().to_rfc3339();
     PublishReceipt {
         schema: PUBLISH_RECEIPT_SCHEMA.to_string(),
         schema_version: PUBLISH_RECEIPT_VERSION,
@@ -710,7 +712,11 @@ fn fixture_publish_identity(plan: &PublishPlan) -> PublishIdentity {
 
 #[cfg(test)]
 fn new_publish_receipt(plan: &PublishPlan) -> PublishReceipt {
-    new_publish_receipt_with_identity(plan, &fixture_publish_identity(plan))
+    new_publish_receipt_with_identity(
+        plan,
+        &fixture_publish_identity(plan),
+        "2026-01-01T00:00:00Z".into(),
+    )
 }
 
 #[cfg(test)]
@@ -1056,7 +1062,7 @@ fn reconcile_inventory(
     receipt: &mut PublishReceipt,
     inventory: &BTreeMap<String, RegistryVersionLookup>,
 ) -> Result<()> {
-    let now = Utc::now().to_rfc3339();
+    let now = dates::timestamp()?;
     let mut blockers = Vec::new();
     let was_complete = receipt.state == PublishRunState::Complete;
     for entry in &mut receipt.crates {
@@ -1233,7 +1239,7 @@ fn update_publish_receipt_entry(
         entry.attempts = entry.attempts.saturating_add(1);
     }
     entry.reason = reason;
-    entry.updated_at = Utc::now().to_rfc3339();
+    entry.updated_at = dates::timestamp()?;
     receipt.state = PublishRunState::InProgress;
     Ok(())
 }
@@ -1308,7 +1314,7 @@ fn update_publish_receipt_visibility_entry(
         "missing" | "yanked" => Some(false),
         _ => None,
     };
-    entry.updated_at = Utc::now().to_rfc3339();
+    entry.updated_at = dates::timestamp()?;
     Ok(())
 }
 
@@ -1457,7 +1463,7 @@ fn run_registry_inventory(
     let complete = registry_inventory_is_complete(&receipts);
     let receipt = RegistryInventoryReceipt {
         schema_version: PUBLISH_REGISTRY_SCHEMA_VERSION,
-        generated_at: Utc::now().to_rfc3339(),
+        generated_at: dates::timestamp()?,
         workspace_version: plan.workspace_version.clone(),
         dependency_check_scope: "workspace_internal_publish_edges",
         status: if complete { "passed" } else { "failed" },
@@ -2775,7 +2781,7 @@ fn classify_publish_error(stderr: &str) -> PublishErrorKind {
 ///
 /// Looks for "try again after <RFC2822 timestamp>" in the stderr text.
 /// Returns the parsed timestamp, or `None` if not found/parseable.
-fn parse_rate_limit_timestamp(stderr: &str) -> Option<DateTime<FixedOffset>> {
+fn parse_rate_limit_timestamp(stderr: &str) -> Option<OffsetDateTime> {
     // Look for "try again after " (case-insensitive) followed by an RFC2822 timestamp.
     // Example: "Please try again after Tue, 24 Feb 2026 16:57:08 GMT"
     let lower = stderr.to_lowercase();
@@ -2790,7 +2796,7 @@ fn parse_rate_limit_timestamp(stderr: &str) -> Option<DateTime<FixedOffset>> {
         .unwrap_or(after.len());
     let timestamp_str = after[..end].trim();
 
-    DateTime::parse_from_rfc2822(timestamp_str).ok()
+    OffsetDateTime::parse(timestamp_str, &Rfc2822).ok()
 }
 
 /// Publish a single crate with retry logic for propagation delays.
@@ -2887,16 +2893,13 @@ fn publish_crate_with_retry(
 
                 // Parse the retry-after timestamp, fall back to default
                 let wait_secs = if let Some(retry_after) = parse_rate_limit_timestamp(&stderr) {
-                    let now = Utc::now();
-                    let until = retry_after.with_timezone(&Utc);
-                    let delta = until.signed_duration_since(now);
-                    if delta.num_seconds() > 0 {
+                    let seconds = (retry_after - OffsetDateTime::now_utc()).whole_seconds();
+                    if seconds > 0 {
                         println!(
                             "  Rate limited by crates.io. Waiting until {} ({}s)...",
-                            retry_after,
-                            delta.num_seconds()
+                            retry_after, seconds
                         );
-                        delta.num_seconds() as u64
+                        seconds as u64
                     } else {
                         // Timestamp is in the past, wait a small amount
                         println!(
@@ -3164,7 +3167,6 @@ fn create_git_tag(args: &PublishArgs, version: &str) -> Result<()> {
 mod tests {
     use super::*;
     use crate::cli::{Commands, XtaskCli};
-    use chrono::Datelike;
     use clap::Parser;
     use std::collections::VecDeque;
     use tempfile::tempdir;
@@ -3375,7 +3377,7 @@ mod tests {
         assert!(ts.is_some(), "should parse RFC2822 timestamp");
         let ts = ts.expect("ts should be Some as checked by assert");
         assert_eq!(ts.year(), 2026);
-        assert_eq!(ts.month(), 2);
+        assert_eq!(ts.month(), time::Month::February);
         assert_eq!(ts.day(), 24);
 
         // No timestamp present
