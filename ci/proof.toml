@@ -1131,6 +1131,7 @@ paths = [
   "crates/tokmd/tests/error_handling_w70.rs",
   "crates/tokmd/tests/file_path_recovery_w904.rs",
   "crates/tokmd/tests/run_diff.rs",
+  "crates/tokmd/tests/diff_source_identity.rs",
   "docs/reference-cli.md",
 ]
 packages = ["tokmd"]
@@ -1142,6 +1143,7 @@ proof = [
   "cargo test -p tokmd --test cli_parser_properties --verbose",
   "cargo test -p tokmd --test config_resolution --verbose",
   "cargo test -p tokmd --test show_config --verbose",
+  "cargo test --locked -p tokmd --test diff_source_identity --verbose",
   "cargo test -p tokmd --test packet_generate_integration --verbose",
   "cargo test -p tokmd --test render_packets_integration --verbose",
   "cargo test -p tokmd --test ub_review_packet_consumer --verbose",
