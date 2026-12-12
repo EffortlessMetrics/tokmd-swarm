@@ -21,6 +21,12 @@ const NON_MATCHING_EXCLUSIONS: &[&str] = &[
     r"blo\cked/*",
     #[cfg(not(windows))]
     r"**\blocked/**",
+    #[cfg(unix)]
+    r"./**\blocked/**",
+    #[cfg(unix)]
+    r"././**\blocked/**",
+    #[cfg(unix)]
+    r".//**\blocked/**",
     "**//*",
     "**/**//*",
 ];
@@ -253,6 +259,12 @@ fn subtree_pruning_preserves_escaped_and_repeated_separators() -> Result<()> {
     for pattern in [
         r"blocked\**",
         r"**/blo\cked/**",
+        #[cfg(unix)]
+        r"./**/blo\cked/**",
+        #[cfg(unix)]
+        r"././**/blo\cked/**",
+        #[cfg(unix)]
+        r".//**/blo\cked/**",
         // Globset consumes a native separator after a leading **. Only on
         // Windows does this spelling match both blocked directories.
         #[cfg(windows)]
@@ -263,6 +275,23 @@ fn subtree_pruning_preserves_escaped_and_repeated_separators() -> Result<()> {
             "export",
             "json",
             &["good.rs"],
+        )?;
+    }
+    Ok(())
+}
+
+#[cfg(unix)]
+#[test]
+fn escaped_leading_backslash_names_a_relative_directory() -> Result<()> {
+    let fixture = Fixture::new()?;
+    fixture.write(r"\root/item.rs", "fn omitted() {}\n")?;
+    fixture.write("root/item.rs", "fn retained() {}\n")?;
+    for pattern in [r"\\root/item.rs", r"./\\root/item.rs"] {
+        assert_complete(
+            fixture.run("export", "json", &["--exclude", pattern])?,
+            "export",
+            "json",
+            &["root/item.rs"],
         )?;
     }
     Ok(())
@@ -495,6 +524,27 @@ mod unix {
             }
         }
         Ok(())
+    }
+
+    #[test]
+    fn full_subtree_escape_handles_a_terminal_literal_backslash() -> Result<()> {
+        let fixture = Fixture::new()?;
+        fixture.write(r"blocked\/omitted.rs", "fn omitted() {}\n")?;
+        fixture.write("blocked/keep.rs", "fn keep() {}\n")?;
+        let extra = ["--exclude", r"blocked\\/**"];
+        assert_complete(
+            fixture.run("export", "json", &extra)?,
+            "export",
+            "json",
+            &["blocked/keep.rs"],
+        )?;
+        let _guard = UnreadableDirectory::new(&fixture.root.join("blocked\\"))?;
+        assert_complete(
+            fixture.run("export", "json", &extra)?,
+            "export",
+            "json",
+            &["blocked/keep.rs"],
+        )
     }
 
     #[test]

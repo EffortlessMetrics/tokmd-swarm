@@ -255,7 +255,12 @@ fn publish_order_every_crate_after_its_deps() -> std::io::Result<()> {
 }
 
 #[test]
-fn publishable_internal_dev_dependencies_use_loose_versions() {
+fn publishable_internal_dev_dependencies_use_loose_versions() -> anyhow::Result<()> {
+    let current = semver::Version::parse(env!("CARGO_PKG_VERSION"))?;
+    let mut expected = String::from(">=1.9, <2");
+    if !current.pre.is_empty() {
+        expected.push_str(&format!(", <={current}"));
+    }
     let crates_dir = workspace_root().join("crates");
     let mut violations = Vec::new();
 
@@ -305,7 +310,11 @@ fn publishable_internal_dev_dependencies_use_loose_versions() {
         };
 
         for (dep_name, dep_value) in dev_deps {
-            if !dep_name.starts_with("tokmd-") {
+            let package_name = dep_value
+                .get("package")
+                .and_then(toml::Value::as_str)
+                .unwrap_or(dep_name);
+            if !package_name.starts_with("tokmd-") {
                 continue;
             }
 
@@ -333,12 +342,14 @@ fn publishable_internal_dev_dependencies_use_loose_versions() {
             }
 
             match dep_table.get("version").and_then(toml::Value::as_str) {
-                Some(">=1.9, <2") => {}
-                Some(version) => violations.push(format!(
-                    "{crate_name} dev-dependency {dep_name} uses {version:?}; expected \">=1.9, <2\""
-                )),
-                None => violations.push(format!(
-                    "{crate_name} dev-dependency {dep_name} must declare loose version \">=1.9, <2\""
+                Some(version) if version == expected => {
+                    let requirement = semver::VersionReq::parse(version)?;
+                    assert!(requirement.matches(&current));
+                    assert!(requirement.matches(&semver::Version::new(1, 9, 0)));
+                    assert!(!requirement.matches(&semver::Version::new(2, 0, 0)));
+                }
+                actual => violations.push(format!(
+                    "{crate_name} dev-dependency {dep_name} uses {actual:?}, expected {expected:?}"
                 )),
             }
         }
@@ -349,6 +360,7 @@ fn publishable_internal_dev_dependencies_use_loose_versions() {
         "publishable internal dev-dependencies must not require unpublished same-version crates:\n  - {}",
         violations.join("\n  - ")
     );
+    Ok(())
 }
 
 // ===========================================================================
@@ -649,4 +661,187 @@ fn workflow_plan_matches_the_human_plan_in_dependency_order() -> std::io::Result
         assert_eq!(json["workspace_version"], env!("CARGO_PKG_VERSION"));
     }
     Ok(())
+}
+
+mod prerelease_dev_dependencies {
+    use std::{
+        fs,
+        path::Path,
+        process::{Command, Output},
+    };
+
+    use anyhow::{Context, Result, ensure};
+
+    const MEMBER: &str = r#"[package]
+name = "tokmd-consumer"
+version.workspace = true
+edition = "2021"
+
+[dev-dependencies]
+alias = { package = "tokmd-helper", path = "../helper", version = ">=1.9, <2" } # keep
+"#;
+    const FILES: [&str; 6] = [
+        "Cargo.toml",
+        "consumer/Cargo.toml",
+        "action.yml",
+        "CITATION.cff",
+        "crates/tokmd-node/package.json",
+        "crates/tokmd-node/npm/package.json",
+    ];
+
+    fn fixture() -> Result<tempfile::TempDir> {
+        let temp = tempfile::tempdir()?;
+        let root = temp.path();
+        for dir in ["helper/src", "consumer/src", "crates/tokmd-node/npm"] {
+            fs::create_dir_all(root.join(dir))?;
+        }
+        fs::write(
+            root.join("Cargo.toml"),
+            r#"[workspace]
+members = ["helper", "consumer"]
+resolver = "2"
+
+[workspace.package]
+version = "1.15.0"
+
+[workspace.dependencies]
+tokmd-helper = { path = "helper", version = "1.15.0" }
+"#,
+        )?;
+        fs::write(
+            root.join("helper/Cargo.toml"),
+            "[package]\nname = 'tokmd-helper'\nversion.workspace = true\nedition = '2021'\n",
+        )?;
+        fs::write(root.join("helper/src/lib.rs"), "")?;
+        fs::write(root.join("consumer/Cargo.toml"), MEMBER)?;
+        fs::write(root.join("consumer/src/lib.rs"), "")?;
+        for path in [
+            "crates/tokmd-node/package.json",
+            "crates/tokmd-node/npm/package.json",
+        ] {
+            fs::write(root.join(path), "{\n  \"version\": \"1.15.0\"\n}\n")?;
+        }
+        fs::write(
+            root.join("action.yml"),
+            "inputs:\n  version:\n    default: '1.15.0'\n",
+        )?;
+        fs::write(
+            root.join("CITATION.cff"),
+            "version: 1.15.0\ndate-released: 2026-01-01\n",
+        )?;
+        Ok(temp)
+    }
+
+    fn run(root: &Path, program: &str, args: &[&str], success: bool) -> Result<Output> {
+        let output = Command::new(program)
+            .current_dir(root)
+            .env("CARGO_NET_OFFLINE", "true")
+            .args(args)
+            .output()?;
+        ensure!(output.status.success() == success, "{args:?}: {output:?}");
+        Ok(output)
+    }
+
+    fn snapshot(root: &Path) -> std::io::Result<Vec<Vec<u8>>> {
+        FILES.iter().map(|path| fs::read(root.join(path))).collect()
+    }
+
+    #[test]
+    fn cargo_resolves_each_bump_and_stable_restores_the_original_range() -> Result<()> {
+        let temp = fixture()?;
+        let root = temp.path();
+        let xtask = env!("CARGO_BIN_EXE_xtask");
+        let before = snapshot(root)?;
+        let preview = run(root, xtask, &["bump", "1.16.0-rc.1", "--dry-run"], true)?;
+        assert!(String::from_utf8(preview.stdout)?.contains("dev-dependency alias"));
+        assert_eq!(before, snapshot(root)?);
+        assert!(!root.join("Cargo.lock").exists());
+        for version in ["1.16.0-rc.1", "1.16.0-rc.2", "1.16.0"] {
+            run(root, xtask, &["bump", version], true)?;
+            let member = fs::read_to_string(root.join("consumer/Cargo.toml"))?;
+            if version == "1.16.0" {
+                assert_eq!(member, MEMBER);
+            } else {
+                assert_eq!(
+                    member,
+                    MEMBER.replace(">=1.9, <2", &format!(">=1.9, <2, <={version}"))
+                );
+            }
+            // Only the intentional fixture version change may refresh this isolated lock.
+            run(
+                root,
+                "cargo",
+                &["metadata", "--offline", "--format-version", "1"],
+                true,
+            )?;
+            let resolved = run(
+                root,
+                "cargo",
+                &["metadata", "--offline", "--locked", "--format-version", "1"],
+                true,
+            )?;
+            let data: serde_json::Value = serde_json::from_slice(&resolved.stdout)?;
+            let packages = data
+                .get("packages")
+                .and_then(serde_json::Value::as_array)
+                .context("Cargo metadata omitted packages")?;
+            assert_eq!(packages.len(), 2);
+            assert!(packages.iter().all(|package| {
+                package.get("version").and_then(serde_json::Value::as_str) == Some(version)
+            }));
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn a_future_major_can_be_previewed_but_needs_a_range_review_to_apply() -> Result<()> {
+        let temp = fixture()?;
+        let root = temp.path();
+        let xtask = env!("CARGO_BIN_EXE_xtask");
+        for source in ["1.15.0", "1.16.0-rc.1"] {
+            run(root, xtask, &["bump", source], true)?;
+            let before = snapshot(root)?;
+            let preview = run(root, xtask, &["bump", "2.0.0", "--dry-run"], true)?;
+            let error = run(root, xtask, &["bump", "2.0.0"], false)?;
+            for output in [preview, error] {
+                assert!(
+                    String::from_utf8(output.stderr)?
+                        .contains("Review the development dependency range")
+                );
+            }
+            assert_eq!(before, snapshot(root)?);
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn unexpected_range_fails_before_writes_and_stale_rc_is_detected() -> Result<()> {
+        let temp = fixture()?;
+        let root = temp.path();
+        let xtask = env!("CARGO_BIN_EXE_xtask");
+        let member = root.join("consumer/Cargo.toml");
+        fs::write(&member, MEMBER.replace(">=1.9, <2", "^1.9"))?;
+        let before = snapshot(root)?;
+        let error = run(root, xtask, &["bump", "1.16.0-rc.1"], false)?;
+        assert!(
+            String::from_utf8(error.stderr)?
+                .contains("Unexpected development requirement for alias")
+        );
+        assert_eq!(before, snapshot(root)?);
+        fs::write(&member, MEMBER)?;
+        run(root, xtask, &["bump", "1.16.0-rc.1"], true)?;
+        fs::write(&member, MEMBER)?;
+        let error = run(root, xtask, &["version-consistency"], false)?;
+        assert!(
+            String::from_utf8(error.stderr)?
+                .contains("dev-dependency tokmd-helper (>=1.9, <2) excludes 1.16.0-rc.1")
+        );
+        run(
+            root,
+            "cargo",
+            &["metadata", "--offline", "--format-version", "1"],
+            false,
+        )?;
+        Ok(())
+    }
 }

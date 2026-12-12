@@ -131,12 +131,10 @@ fn read_lines_with_very_long_line_respects_byte_limit() {
     writeln!(f, "short").unwrap();
 
     let lines = read_lines(&path, 100, 5000).unwrap();
-    assert_eq!(
-        lines.len(),
-        1,
-        "byte limit should stop after first long line"
+    assert!(
+        lines.is_empty(),
+        "a line longer than the budget is incomplete"
     );
-    assert_eq!(lines[0].len(), 10_000);
 }
 
 #[test]

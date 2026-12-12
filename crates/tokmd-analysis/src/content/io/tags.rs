@@ -60,7 +60,7 @@ fn is_delimited_match(text: &str, start: usize, end: usize) -> bool {
     prev_delimited && next_delimited
 }
 
-fn is_tag_continuation(ch: char) -> bool {
+pub(super) fn is_tag_continuation(ch: char) -> bool {
     ch.is_alphanumeric() || ch == '_'
 }
 

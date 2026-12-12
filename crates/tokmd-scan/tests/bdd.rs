@@ -496,14 +496,8 @@ fn given_single_line_file_when_scanned_then_one_code_line() -> Result<()> {
 #[test]
 fn given_no_ignore_vcs_flag_when_scanned_then_gitignored_files_included() -> Result<()> {
     let tmp = TempDir::new()?;
-    // Create a minimal git repo with a .gitignore
-    std::process::Command::new("git")
-        .args(["init"])
-        .current_dir(tmp.path())
-        .stdout(std::process::Stdio::null())
-        .stderr(std::process::Stdio::null())
-        .status()
-        .ok();
+    // The ignore walker only needs a repository marker.
+    fs::create_dir(tmp.path().join(".git"))?;
     write_file(&tmp, ".gitignore", "ignored.rs\n");
     write_file(&tmp, "kept.rs", "fn kept() {}\n");
     write_file(&tmp, "ignored.rs", "fn ignored() {}\n");

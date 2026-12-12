@@ -27,6 +27,13 @@ mod command;
 mod intent;
 mod refs;
 
+// Let unit tests use the same disposable Git setup as integration tests.
+#[cfg(test)]
+extern crate self as tokmd_git;
+#[cfg(test)]
+#[path = "../tests/support/mod.rs"]
+mod support;
+
 pub use command::git_cmd;
 pub use intent::classify_intent;
 pub use refs::{resolve_base_ref, rev_exists};
@@ -146,7 +153,8 @@ fn collect_history_from_child(
 
     for line in reader.lines() {
         let line = line?;
-        if line.trim().is_empty() {
+        // A blank line separates commits. Spaces are valid pathname bytes.
+        if line.is_empty() {
             if let Some(commit) = current.take() {
                 commits.push(commit);
                 if max_commits.is_some_and(|limit| commits.len() >= limit) {
@@ -158,23 +166,7 @@ fn collect_history_from_child(
         }
 
         if current.is_none() {
-            let mut parts = line.splitn(4, '|');
-            let ts = parts.next().unwrap_or("0").parse::<i64>().unwrap_or(0);
-            let author = parts.next().unwrap_or("").to_string();
-            let hash_str = parts.next().unwrap_or("").to_string();
-            let subject = parts.next().unwrap_or("").to_string();
-            let hash = if hash_str.is_empty() {
-                None
-            } else {
-                Some(hash_str)
-            };
-            current = Some(GitCommit {
-                timestamp: ts,
-                author,
-                hash,
-                subject,
-                files: Vec::new(),
-            });
+            current = Some(history_header(&line));
             continue;
         }
 
@@ -183,7 +175,7 @@ fn collect_history_from_child(
                 .map(|limit| commit.files.len() < limit)
                 .unwrap_or(true)
         {
-            commit.files.push(line.trim().to_string());
+            commit.files.push(line);
         }
     }
 
@@ -202,6 +194,28 @@ fn collect_history_from_child(
     }
 
     Ok(commits)
+}
+
+// Split only the first three separators. A subject can contain pipes.
+fn history_header(line: &str) -> GitCommit {
+    let mut parts = line.splitn(4, '|');
+    let timestamp = parts
+        .next()
+        .and_then(|value| value.parse().ok())
+        .unwrap_or(0);
+    let author = parts.next().unwrap_or_default().to_owned();
+    let hash = parts
+        .next()
+        .filter(|value| !value.is_empty())
+        .map(str::to_owned);
+    let subject = parts.next().unwrap_or_default().to_owned();
+    GitCommit {
+        timestamp,
+        author,
+        hash,
+        subject,
+        files: Vec::new(),
+    }
 }
 
 // Own the direct child until it is reaped, including stdout/read error paths.
@@ -252,14 +266,8 @@ pub fn get_added_lines(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::support::git_in as test_git;
     use std::collections::{BTreeMap, BTreeSet};
-    use std::process::Command;
-
-    fn test_git(dir: &Path) -> Command {
-        let mut cmd = git_cmd();
-        cmd.arg("-C").arg(dir);
-        cmd
-    }
 
     fn run_git(dir: &Path, args: &[&str]) {
         let output = test_git(dir).args(args).output().unwrap();

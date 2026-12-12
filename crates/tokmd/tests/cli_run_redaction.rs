@@ -285,3 +285,81 @@ fn changing_from_plain_to_redacted_analysis_replaces_both_reports() -> Result<()
     }
     Ok(())
 }
+
+#[cfg(unix)]
+#[test]
+fn redaction_keeps_literal_backslashes_distinct_across_run_artifacts() -> Result<()> {
+    let dir = tempdir()?;
+    let root = dir.path();
+    let nested = "crates/private_input";
+    let literal = r"crates\private_input";
+    for (name, text) in [
+        (nested, "fn first() {}\n"),
+        (literal, "fn second() {}\nfn third() {}\n"),
+    ] {
+        let input = root.join(name);
+        fs::create_dir_all(&input)?;
+        fs::write(input.join("private_unit.rs"), text)?;
+    }
+    for mode in ["paths", "all"] {
+        cargo_bin_cmd!("tokmd")
+            .current_dir(root)
+            .args(["--no-progress", "--config", "none", "run", nested, literal])
+            .args([
+                "--redact",
+                mode,
+                "--analysis",
+                "receipt",
+                "--output-dir",
+                mode,
+            ])
+            .assert()
+            .success();
+        let output = root.join(mode);
+        for entry in fs::read_dir(&output)? {
+            let file = entry?.path();
+            let text = fs::read_to_string(&file)?;
+            assert!(!text.contains("private_unit"), "filename in {file:?}");
+            if mode == "all" {
+                assert!(!text.contains("private_input"), "module in {file:?}");
+            }
+        }
+
+        let input = fs::read_to_string(output.join("export.jsonl"))?;
+        let mut lines = input.lines();
+        let meta: serde_json::Value = serde_json::from_str(lines.next().context("metadata")?)?;
+        let rows = lines
+            .map(serde_json::from_str)
+            .collect::<Result<Vec<FileRow>, _>>()?;
+        let [first, second] = rows.as_slice() else {
+            anyhow::bail!("expected exactly two files in {mode} export");
+        };
+        assert_ne!(first.path, second.path);
+        assert_ne!(first.module, second.module);
+        let json = fs::read(output.join("analysis.json"))?;
+        let receipt: AnalysisReceipt = serde_json::from_slice(&json)?;
+        let report = receipt.derived.context("analysis metrics")?;
+        assert_eq!((report.totals.files, report.totals.code), (2, 3));
+        assert_eq!(report.max_file.by_module.len(), 2);
+        let actual = report
+            .top
+            .largest_lines
+            .into_iter()
+            .map(|stat| (stat.path, (stat.module, stat.code)))
+            .collect::<BTreeMap<_, _>>();
+        let expected = rows
+            .into_iter()
+            .map(|row| (row.path, (row.module, row.code)))
+            .collect::<BTreeMap<_, _>>();
+        assert_eq!(actual, expected, "{mode} inventory");
+        let [a, b] = receipt.source.inputs.as_slice() else {
+            anyhow::bail!("expected two scan inputs");
+        };
+        assert_ne!(a, b);
+        assert_eq!(
+            serde_json::json!(receipt.source.inputs),
+            meta["scan"]["paths"]
+        );
+    }
+    Ok(())
+}
