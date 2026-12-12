@@ -549,17 +549,18 @@ fn local_index_issue(
         ));
     };
     for row in rows.split(|byte| *byte == 0) {
-        let tab = row
-            .iter()
-            .position(|byte| *byte == b'\t')
-            .context("missing path in Git index record")?;
-        if !row.starts_with(b"H ") || !row[..tab].ends_with(b" 0") {
+        let mut parts = row.splitn(2, |byte| *byte == b'\t');
+        let header = parts.next().context("missing Git index metadata")?;
+        let path = parts.next().context("missing path in Git index record")?;
+        if !header.starts_with(b"H ") || !header.ends_with(b" 0") {
             return Ok(Some(
                 "a source file is not tracked normally (check skip-worktree, assume-unchanged, and merge conflicts)",
             ));
         }
-        if &row[tab + 1..] == b"Cargo.toml" {
-            if root_manifest || !(row.starts_with(b"H 100644 ") || row.starts_with(b"H 100755 ")) {
+        if path == b"Cargo.toml" {
+            if root_manifest
+                || !(header.starts_with(b"H 100644 ") || header.starts_with(b"H 100755 "))
+            {
                 return Ok(Some(
                     "the workspace Cargo.toml must be a single tracked regular file",
                 ));
