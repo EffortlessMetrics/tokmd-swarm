@@ -1,10 +1,8 @@
 #![cfg(feature = "git")]
 
-use std::ffi::OsString;
 use std::path::Path;
 use std::process::Command;
 
-use tempfile::TempDir;
 use tokmd_cockpit::get_file_stats;
 use tokmd_git::GitRangeMode;
 
@@ -16,40 +14,36 @@ fn git_in(dir: &Path) -> Command {
     cmd
 }
 
-struct GitEnvGuard {
-    git_dir: Option<OsString>,
-    git_work_tree: Option<OsString>,
-}
-
-impl Drop for GitEnvGuard {
-    fn drop(&mut self) {
-        match &self.git_dir {
-            Some(value) => unsafe { std::env::set_var("GIT_DIR", value) },
-            None => unsafe { std::env::remove_var("GIT_DIR") },
-        }
-        match &self.git_work_tree {
-            Some(value) => unsafe { std::env::set_var("GIT_WORK_TREE", value) },
-            None => unsafe { std::env::remove_var("GIT_WORK_TREE") },
-        }
-    }
-}
-
-fn poison_git_env(dir: &TempDir) -> GitEnvGuard {
-    let guard = GitEnvGuard {
-        git_dir: std::env::var_os("GIT_DIR"),
-        git_work_tree: std::env::var_os("GIT_WORK_TREE"),
-    };
-    unsafe {
-        std::env::set_var("GIT_DIR", dir.path().join("bogus-git-dir"));
-        std::env::set_var("GIT_WORK_TREE", dir.path().join("bogus-work-tree"));
-    }
-    guard
-}
-
 #[test]
 fn get_file_stats_ignores_inherited_git_env_overrides() {
+    // Run the entire fixture under hook-style overrides, including setup.
+    // The parent and other tests never have to mutate process-wide state.
+    const CHILD: &str = "TOKMD_GIT_FIXTURE_CHILD";
+    if std::env::var_os(CHILD).is_none() {
+        let caller = tempfile::tempdir().unwrap();
+        let output = Command::new(std::env::current_exe().unwrap())
+            .args([
+                "--exact",
+                "get_file_stats_ignores_inherited_git_env_overrides",
+            ])
+            .env(CHILD, "1")
+            .env("GIT_DIR", caller.path().join(".git"))
+            .env("GIT_WORK_TREE", caller.path())
+            .env("GIT_INDEX_FILE", caller.path().join("index"))
+            .output()
+            .unwrap();
+        assert!(
+            caller.path().read_dir().unwrap().next().is_none(),
+            "fixture wrote to the caller's checkout"
+        );
+        assert!(
+            output.status.success() && String::from_utf8_lossy(&output.stdout).contains("1 passed"),
+            "child test failed or was not selected: {output:?}"
+        );
+        return;
+    }
+
     let repo = tempfile::tempdir().unwrap();
-    let poison = tempfile::tempdir().unwrap();
 
     let status = git_in(repo.path())
         .args(["init", "-b", "main"])
@@ -92,7 +86,6 @@ fn get_file_stats_ignores_inherited_git_env_overrides() {
         .unwrap();
     assert!(status.success(), "git commit head failed");
 
-    let _guard = poison_git_env(&poison);
     let stats = get_file_stats(repo.path(), "HEAD~1", "HEAD", GitRangeMode::TwoDot).unwrap();
 
     assert_eq!(stats.len(), 1);
