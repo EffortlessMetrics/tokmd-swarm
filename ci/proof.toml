@@ -224,6 +224,7 @@ proof = [
   "cargo xtask ci-lane-whitelist",
   "cargo test -p xtask ci_gate_contract --verbose",
   "cargo test -p xtask bump --verbose",
+  "cargo test --locked -p xtask --bin xtask tasks::dates --verbose",
   "cargo test -p xtask --test deep_w71 --verbose",
   "cargo test -p xtask --test xtask_contract_w65 --verbose",
   "cargo test -p xtask proof_policy --verbose",
