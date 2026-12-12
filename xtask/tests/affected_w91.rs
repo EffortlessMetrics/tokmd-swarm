@@ -579,6 +579,20 @@ fn affected_integration_changes_select_complete_test_binaries() -> Result<()> {
 }
 
 #[test]
+fn scanner_git_constructor_runs_the_fixture_and_walker_checks() -> Result<()> {
+    let paths = [
+        "crates/tokmd-scan/src/walk/git.rs",
+        "crates/tokmd-scan/src/walk/git/command.rs",
+        "crates/tokmd-scan/tests/walk_git_env_boundaries.rs",
+    ];
+    let command = "cargo test --locked -p tokmd-scan --test walk_git_env_boundaries --verbose";
+    for path in paths {
+        require_proof_once(&[path], "git_subprocess_boundary", command)?;
+    }
+    require_proof_once(&paths, "git_subprocess_boundary", command)
+}
+
+#[test]
 fn affected_version_tool_changes_run_the_shared_discovery_and_consumer_tests() -> Result<()> {
     let paths = [
         "xtask/src/tasks/bump.rs",
