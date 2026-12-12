@@ -258,3 +258,30 @@ fn namespace_members_need_an_exported_path_to_the_module() -> Result<()> {
     }
     Ok(())
 }
+
+#[test]
+fn grouping_preserves_default_class_exports_without_leaking_initializers() -> Result<()> {
+    for (path, grammar) in [
+        ("group.ts", "tree_sitter_typescript"),
+        ("group.tsx", "tree_sitter_tsx"),
+    ] {
+        check(
+            path,
+            "export default ((class Api { run() {} private hide() {} }));\nexport const Local = (class { init() {} });",
+            grammar,
+            &[
+                ("run", "member", [1, 30, 1, 38], true),
+                ("hide", "member", [1, 39, 1, 56], false),
+                ("Local", "variable", [2, 14, 2, 43], true),
+                ("Local.init", "member", [2, 31, 2, 40], false),
+            ],
+        )?;
+        check(
+            path,
+            "export default ({ inside() {} });",
+            grammar,
+            &[("inside", "member", [1, 19, 1, 30], false)],
+        )?;
+    }
+    Ok(())
+}

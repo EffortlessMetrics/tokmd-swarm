@@ -787,6 +787,52 @@ fn affected_integration_changes_select_complete_test_binaries() -> Result<()> {
 }
 
 #[test]
+fn check_isolated_analysis_and_core_fixtures() -> Result<()> {
+    let core = &["crates/tokmd-core/tests/support/git.rs"];
+    require_proof_once(
+        core,
+        "tokmd_cockpit",
+        "cargo test -p tokmd-core --features cockpit --test cockpit_workflow --verbose",
+    )?;
+    require_proof_once(
+        &["crates/tokmd-analysis/tests/support/git.rs"],
+        "native_source_identity",
+        "cargo test --locked -p tokmd-analysis --all-features --test feature_gates_w71 --verbose",
+    )?;
+    let analysis = [
+        "crates/tokmd-analysis/tests/git.rs",
+        "crates/tokmd-analysis/tests/feature_matrix.rs",
+        "crates/tokmd-analysis/tests/support/git.rs",
+    ];
+    let command = "cargo test --locked -p tokmd-analysis --all-features --test git --test feature_matrix --verbose";
+    for path in analysis {
+        require_proof_once(&[path], "analysis_git", command)?;
+    }
+    require_proof_once(&analysis, "analysis_git", command)?;
+    require_proof_once(
+        &["crates/tokmd-analysis/tests/support/git.rs"],
+        "analysis_effort",
+        "cargo test -p tokmd-analysis --all-features effort --verbose",
+    )?;
+    require_proof_once(
+        &["crates/tokmd-core/src/workflows/cockpit.rs"],
+        "tokmd_cockpit",
+        "cargo test --locked -p tokmd-core --features cockpit --doc cockpit_workflow --verbose",
+    )?;
+
+    require_proof_once(
+        &["crates/tokmd-analysis/src/effort/tests/effort_engine.rs"],
+        "analysis_effort",
+        "cargo test --locked -p tokmd-analysis --no-default-features --features effort --lib effort:: --verbose",
+    )?;
+    require_proof_once(
+        &["crates/tokmd/tests/common/mod.rs"],
+        "docs_recipe_tests",
+        "cargo test -p tokmd --test docs --verbose",
+    )
+}
+
+#[test]
 fn git_fixture_changes_run_the_scanner_and_cli_consumers() -> Result<()> {
     let paths = [
         "crates/tokmd-scan/src/walk/git.rs",

@@ -189,7 +189,8 @@ impl ExportContext {
             "module" | "internal_module" if self == Self::Declaration => Self::Module,
             "statement_block" if self == Self::Module => Self::Module,
             "export_statement" if self == Self::Module => Self::Declaration,
-            "ambient_declaration"
+            "parenthesized_expression"
+            | "ambient_declaration"
             | "lexical_declaration"
             | "variable_declaration"
             | "class_declaration"
