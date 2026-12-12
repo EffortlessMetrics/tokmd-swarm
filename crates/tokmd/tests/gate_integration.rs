@@ -824,6 +824,11 @@ fn test_gate_ratchet_no_baseline() {
 // Configured baselines must use the same path provenance as configured policies.
 // Keep these executable regressions in the existing governed gate test target.
 fn configured_baseline_fixture() -> anyhow::Result<TempDir> {
+    // Discovery starts from the child's physical cwd. On macOS the temp
+    // directory can be a symlink, even when the intended file is missing.
+    #[cfg(unix)]
+    let dir = TempDir::new_in(std::env::temp_dir().canonicalize()?)?;
+    #[cfg(not(unix))]
     let dir = TempDir::new()?;
     fs::create_dir(dir.path().join("nested"))?;
     fs::write(dir.path().join("current.json"), r#"{"metric":105}"#)?;
@@ -894,8 +899,10 @@ fn check_baseline_load_error(
         String::from_utf8_lossy(&output.stdout)
     );
     anyhow::ensure!(
-        stderr.contains(expected_detail)
-            && stderr.contains(intended_path.to_string_lossy().as_ref()),
+        stderr.contains(&format!(
+            "{expected_detail} from {}",
+            intended_path.display()
+        )),
         "baseline diagnostic lost its intended path or cause: {stderr}"
     );
     Ok(())
@@ -951,7 +958,7 @@ fn test_gate_configured_baseline_malformed_intended_file_rejects_shadow() -> any
     check_baseline_load_error(
         &mut configured_baseline_command(root, &nested),
         &root.join("baseline.json"),
-        "failed to parse baseline JSON",
+        "Failed to parse baseline JSON",
     )
 }
 
