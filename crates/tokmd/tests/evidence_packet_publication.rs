@@ -204,3 +204,27 @@ fn dangling_artifacts_are_missing_unless_the_manifest_would_create_the_target() 
     }
     Ok(())
 }
+
+#[cfg(unix)]
+#[test]
+fn artifact_aliases_must_survive_staging_directory_cleanup() -> Result<()> {
+    use std::os::unix::fs::symlink;
+
+    let dir = tempfile::tempdir()?;
+    let root = dir.path();
+    fs::create_dir_all(root.join("labels/.tokmd-bundle-stage"))?;
+    fs::create_dir(root.join("data"))?;
+    fs::write(root.join("data/context.md"), "evidence")?;
+    symlink(
+        "labels/.tokmd-bundle-stage/../../data",
+        root.join("transient"),
+    )?;
+    symlink("transient", root.join("alias"))?;
+    index(root, "index.json")
+        .args(["--context-md", "alias/context.md"])
+        .assert()
+        .failure()
+        .stdout("");
+    assert!(!root.join("index.json").try_exists()?);
+    Ok(())
+}

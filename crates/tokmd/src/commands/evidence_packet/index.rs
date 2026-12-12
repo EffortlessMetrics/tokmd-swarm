@@ -34,7 +34,8 @@ pub(super) fn publish(args: &EvidencePacketArgs) -> Result<EvidencePacketManifes
     let inputs = Inputs::new(args, None);
     let mut external = BTreeSet::new();
     let directory = destination_path(dir)?;
-    ensure_outside_stage(output)?;
+    let mut links = BTreeSet::new();
+    check_label(output, &mut links)?;
     ensure_outside_stage(&target)?;
 
     // A missing artifact still owns its name. In particular, a new index
@@ -46,7 +47,7 @@ pub(super) fn publish(args: &EvidencePacketArgs) -> Result<EvidencePacketManifes
         &inputs.syntax,
     ] {
         let path = &artifact.source;
-        ensure_outside_stage(path)?;
+        check_label(path, &mut links)?;
         let (key, physical) = protect_input(&target, path)?;
         ensure!(
             !target.starts_with(key),
@@ -111,6 +112,26 @@ fn parent(path: &Path) -> &Path {
     path.parent()
         .filter(|p| !p.as_os_str().is_empty())
         .unwrap_or_else(|| Path::new("."))
+}
+
+// A label can cross a reservation and return via ".." even when neither
+// its spelling nor the final canonical path contains the stage component.
+// Examine the target spelling of each link once, including parent links.
+fn check_label(label: &Path, checked: &mut BTreeSet<PathBuf>) -> Result<()> {
+    let mut pending = vec![label.to_owned()];
+    while let Some(path) = pending.pop() {
+        ensure_outside_stage(&path)?;
+        for link in path.ancestors().filter(|p| p.is_symlink()) {
+            let Some(name) = link.file_name() else {
+                continue;
+            };
+            let dir = parent(link);
+            if checked.insert(destination_path(dir)?.join(name)) {
+                pending.push(dir.join(std::fs::read_link(link)?));
+            }
+        }
+    }
+    Ok(())
 }
 
 fn ensure_outside_stage(path: &Path) -> Result<()> {
