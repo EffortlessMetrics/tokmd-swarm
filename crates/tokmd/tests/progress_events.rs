@@ -111,30 +111,12 @@ fn cockpit_repo() -> Result<Option<tempfile::TempDir>, Box<dyn std::error::Error
         return Ok(None);
     }
     let dir = tempfile::tempdir()?;
-    if !common::init_git_repo(dir.path()) {
-        eprintln!("Skipping: git init failed");
-        return Ok(None);
-    }
+    common::try_init_git_repo(dir.path())?;
     std::fs::write(dir.path().join("lib.rs"), "fn lib() {}\n")?;
-    if !common::git_add_commit(dir.path(), "initial") {
-        eprintln!("Skipping: initial commit failed");
-        return Ok(None);
-    }
-    let checked_out = std::process::Command::new("git")
-        .args(["checkout", "-b", "feature"])
-        .current_dir(dir.path())
-        .status()
-        .map(|s| s.success())
-        .unwrap_or(false);
-    if !checked_out {
-        eprintln!("Skipping: feature branch checkout failed");
-        return Ok(None);
-    }
+    common::try_git_add_commit(dir.path(), "initial")?;
+    common::try_git_checkout_new_branch(dir.path(), "feature")?;
     std::fs::write(dir.path().join("new.rs"), "fn new() {}\n")?;
-    if !common::git_add_commit(dir.path(), "add new file") {
-        eprintln!("Skipping: second commit failed");
-        return Ok(None);
-    }
+    common::try_git_add_commit(dir.path(), "add new file")?;
     Ok(Some(dir))
 }
 
@@ -272,25 +254,16 @@ fn packet_repo() -> Result<Option<tempfile::TempDir>, Box<dyn std::error::Error>
         return Ok(None);
     }
     let dir = tempfile::tempdir()?;
-    if !common::init_git_repo(dir.path()) {
-        eprintln!("Skipping: git init failed");
-        return Ok(None);
-    }
+    common::try_init_git_repo(dir.path())?;
     let scope_dir = dir.path().join("src").join("runtime").join("api");
     std::fs::create_dir_all(&scope_dir)?;
     std::fs::write(scope_dir.join("MarkdownObject.rs"), "pub fn old() {}\n")?;
-    if !common::git_add_commit(dir.path(), "initial") {
-        eprintln!("Skipping: initial commit failed");
-        return Ok(None);
-    }
+    common::try_git_add_commit(dir.path(), "initial")?;
     std::fs::write(
         scope_dir.join("MarkdownObject.rs"),
         "pub fn old() {}\npub fn new_boundary() {}\n",
     )?;
-    if !common::git_add_commit(dir.path(), "change api") {
-        eprintln!("Skipping: second commit failed");
-        return Ok(None);
-    }
+    common::try_git_add_commit(dir.path(), "change api")?;
     Ok(Some(dir))
 }
 

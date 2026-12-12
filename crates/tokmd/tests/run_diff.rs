@@ -6,8 +6,6 @@ use assert_cmd::Command;
 use assert_cmd::cargo::cargo_bin_cmd;
 use predicates::prelude::*;
 use std::fs;
-#[cfg(feature = "git")]
-use std::process::Command as ProcessCommand;
 use tempfile::tempdir;
 
 #[test]
@@ -499,7 +497,7 @@ fn test_run_with_redact_flag() {
 
 #[cfg(feature = "git")]
 fn git_available() -> bool {
-    ProcessCommand::new("git")
+    tokmd_git::git_cmd()
         .arg("--version")
         .stdout(std::process::Stdio::null())
         .stderr(std::process::Stdio::null())
@@ -510,12 +508,12 @@ fn git_available() -> bool {
 
 #[cfg(feature = "git")]
 fn git_cmd(dir: &std::path::Path, args: &[&str]) {
-    let status = ProcessCommand::new("git")
-        .args(args)
-        .current_dir(dir)
-        .status()
-        .expect("git command failed to run");
-    assert!(status.success(), "git command failed");
+    let status = tokmd_git::git_cmd().args(args).current_dir(dir).status();
+    assert!(
+        status.as_ref().is_ok_and(|exit| exit.success()),
+        "git {:?} failed: {status:?}",
+        args
+    );
 }
 
 // =============================================================================

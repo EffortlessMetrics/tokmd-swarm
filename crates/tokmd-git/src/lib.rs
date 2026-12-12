@@ -27,6 +27,13 @@ mod command;
 mod intent;
 mod refs;
 
+// Let unit tests use the same disposable Git setup as integration tests.
+#[cfg(test)]
+extern crate self as tokmd_git;
+#[cfg(test)]
+#[path = "../tests/support/mod.rs"]
+mod support;
+
 pub use command::git_cmd;
 pub use intent::classify_intent;
 pub use refs::{resolve_base_ref, rev_exists};
@@ -252,14 +259,8 @@ pub fn get_added_lines(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::support::git_in as test_git;
     use std::collections::{BTreeMap, BTreeSet};
-    use std::process::Command;
-
-    fn test_git(dir: &Path) -> Command {
-        let mut cmd = git_cmd();
-        cmd.arg("-C").arg(dir);
-        cmd
-    }
 
     fn run_git(dir: &Path, args: &[&str]) {
         let output = test_git(dir).args(args).output().unwrap();
