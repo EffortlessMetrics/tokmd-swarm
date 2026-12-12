@@ -522,6 +522,36 @@ mod tests {
 
     #[cfg(unix)]
     #[test]
+    fn review_packet_rejects_a_directory_alias_of_the_hosted_copy() -> anyhow::Result<()> {
+        let dir = tempdir()?;
+        write_valid_packet(dir.path());
+        let content = "hosted comment copy";
+        fs::write(dir.path().join(HOSTED_COMMENT_COPY), content)?;
+        std::os::unix::fs::symlink(".", dir.path().join("alias"))?;
+        append_artifact(
+            dir.path(),
+            artifact(
+                "hosted-comment",
+                &format!("alias/{HOSTED_COMMENT_COPY}"),
+                "markdown",
+                "text/markdown",
+                content,
+            ),
+        )?;
+
+        let error = validate_review_packet_dir(dir.path())
+            .err()
+            .ok_or_else(|| anyhow::anyhow!("accepted the reserved hosted comment copy"))?;
+        let message = error.to_string();
+        anyhow::ensure!(
+            message.contains("must not be listed in manifest"),
+            "{message}"
+        );
+        Ok(())
+    }
+
+    #[cfg(unix)]
+    #[test]
     fn packet_json_inputs_must_be_regular_files_before_decoding() -> anyhow::Result<()> {
         for name in ["manifest.json", "evidence.json", "review-map.json"] {
             let dir = tempdir()?;
@@ -597,19 +627,27 @@ mod tests {
 
     #[cfg(unix)]
     fn append_proof_artifact(dir: &Path, path: &str, content: &str) -> anyhow::Result<()> {
+        append_artifact(
+            dir,
+            artifact(
+                "proof-run-observation",
+                path,
+                "tokmd.proof_run_observation.v1",
+                "application/json",
+                content,
+            ),
+        )
+    }
+
+    #[cfg(unix)]
+    fn append_artifact(dir: &Path, entry: Value) -> anyhow::Result<()> {
         let manifest_path = dir.join("manifest.json");
         let mut manifest = super::read_json(&dir.canonicalize()?, "manifest.json")?;
         let artifacts = manifest
             .get_mut("artifacts")
             .and_then(Value::as_array_mut)
             .ok_or_else(|| anyhow::anyhow!("fixture manifest has no artifacts array"))?;
-        artifacts.push(artifact(
-            "proof-run-observation",
-            path,
-            "tokmd.proof_run_observation.v1",
-            "application/json",
-            content,
-        ));
+        artifacts.push(entry);
         fs::write(manifest_path, serde_json::to_string_pretty(&manifest)?)?;
         Ok(())
     }
