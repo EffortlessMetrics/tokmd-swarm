@@ -684,6 +684,16 @@ fn affected_integration_changes_select_complete_test_binaries() -> Result<()> {
         "model_scan_path_normalization",
         "cargo test --locked -p tokmd-scan --test deep --test error_cases --test error_boundary --test error_edge_w73 --test error_handling --test scan_depth_w63 --verbose",
     )?;
+    for path in [
+        "crates/tokmd-core/tests/ffi_parity_w53.rs",
+        "crates/tokmd-core/tests/proptest_expansion_w50.rs",
+    ] {
+        require_proof_once(
+            &[path],
+            "tokmd_core_ffi",
+            "cargo test --locked -p tokmd-core --test ffi_parity_w53 --test proptest_expansion_w50",
+        )?;
+    }
     require_proof_once(
         &["crates/tokmd-core/tests/diff_run_artifacts.rs"],
         "tokmd_core_ffi",
