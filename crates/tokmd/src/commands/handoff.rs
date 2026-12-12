@@ -14,13 +14,8 @@ use crate::cli;
 use anyhow::{Context, Result, ensure};
 use tokmd_model as model;
 use tokmd_scan as scan;
-use tokmd_scan::{
-    add_exclude_pattern,
-    exclude::{DestinationError, output_exclusion},
-};
-use tokmd_types::{
-    FileKind, HANDOFF_SCHEMA_VERSION, HandoffExcludedPath, HandoffManifest, ToolInfo,
-};
+use tokmd_scan::exclude::DestinationError;
+use tokmd_types::{FileKind, HANDOFF_SCHEMA_VERSION, HandoffManifest, ToolInfo};
 
 use crate::context_pack;
 use crate::progress::Progress;
@@ -83,32 +78,42 @@ fn handle_with_selection(
 
     let root = paths.first().cloned().unwrap_or_else(|| PathBuf::from("."));
 
+    let packet_local_proof_route = discover_packet_local_proof_route(
+        args.proof_route.as_deref(),
+        args.review_packet_dir.as_deref(),
+    );
+    let proof_route = args
+        .proof_route
+        .as_deref()
+        .or(packet_local_proof_route.as_deref());
+    let link_inputs = HandoffLinkInputs {
+        review_packet_dir: args.review_packet_dir.as_deref(),
+        review_packet_check: args.review_packet_check.as_deref(),
+        affected: args.affected.as_deref(),
+        proof_plan: args.proof_plan.as_deref(),
+        proof_route,
+        evidence_packet: args.evidence_packet.as_deref(),
+    };
+
     // Scan and create export data
     progress.set_message("Scanning codebase...");
-    let output_paths = context_pack::bundle_scan_paths(
-        &args.out_dir,
+    let destinations = context_pack::handoff_destinations::Plan::prepare(
         &paths,
-        &crate::bundle_generation::HANDOFF_MEMBERS,
-    );
-    let mut excluded_patterns = global.excluded.clone();
-    let mut excluded_paths = Vec::with_capacity(output_paths.len());
-    for path in &output_paths {
-        let (display, pattern) = output_exclusion(&root, path)?;
-        add_exclude_pattern(&mut excluded_patterns, pattern);
-        excluded_paths.push(HandoffExcludedPath {
-            path: display,
-            reason: "output_dir".to_owned(),
-        });
-    }
-
-    // Receipt labels are relative to the first root. Reusing them as user
-    // globs would also prune unrelated files under other directories.
+        &root,
+        &args.out_dir,
+        global.excluded.clone(),
+        link_inputs.linked_paths(),
+        link_inputs.output_names(),
+        link_inputs.previous_receipts(&args.out_dir, &paths),
+    )?;
+    let outputs: Vec<_> = destinations.paths.iter().map(PathBuf::as_path).collect();
     let scan_opts = tokmd_settings::ScanOptions::from(global);
-    let outputs = output_paths
-        .iter()
-        .map(PathBuf::as_path)
-        .collect::<Vec<_>>();
     let languages = scan::scan_excluding_outputs(&paths, &scan_opts, &outputs)?;
+    let sources = context_pack::SourcePaths::from_reports(
+        languages
+            .values()
+            .flat_map(|lang| lang.reports.iter().map(|report| report.name.as_path())),
+    )?;
     let module_roots = args.module_roots.clone().unwrap_or_default();
     let module_depth = args.module_depth.unwrap_or(2);
 
@@ -149,7 +154,7 @@ fn handle_with_selection(
         args.rank_by,
         git_scores.as_ref(),
         &context_pack::SelectOptions {
-            input_paths: &paths,
+            sources: &sources,
             no_smart_exclude: args.no_smart_exclude,
             max_file_pct: args.max_file_pct,
             max_file_tokens: args.max_file_tokens,
@@ -160,8 +165,8 @@ fn handle_with_selection(
     after_selection(&selected)?;
     context_pack::handoff_destinations::check_selected(
         &args.out_dir,
-        &output_paths,
-        &paths,
+        &destinations.paths,
+        &sources,
         &selected,
     )?;
     let smart_excluded_files = select_result.smart_excluded;
@@ -178,7 +183,8 @@ fn handle_with_selection(
 
     // Build intelligence
     progress.set_message("Building intelligence...");
-    let intelligence = build_intelligence(&export, &args, &capabilities, git_scores.as_ref());
+    let intelligence =
+        build_intelligence(&export, &args, &capabilities, git_scores.as_ref(), &sources);
 
     // Write output directory
     progress.set_message("Writing handoff bundle...");
@@ -196,24 +202,8 @@ fn handle_with_selection(
         &intelligence,
         &selected,
         args.compress,
-        &paths,
+        &sources,
     )?;
-    let packet_local_proof_route = discover_packet_local_proof_route(
-        args.proof_route.as_deref(),
-        args.review_packet_dir.as_deref(),
-    );
-    let proof_route = args
-        .proof_route
-        .as_deref()
-        .or(packet_local_proof_route.as_deref());
-    let link_inputs = HandoffLinkInputs {
-        review_packet_dir: args.review_packet_dir.as_deref(),
-        review_packet_check: args.review_packet_check.as_deref(),
-        affected: args.affected.as_deref(),
-        proof_plan: args.proof_plan.as_deref(),
-        proof_route,
-        evidence_packet: args.evidence_packet.as_deref(),
-    };
     let mut link_artifacts = write_link_artifacts(stage, &link_inputs)?;
     payloads.artifacts.append(&mut link_artifacts);
     let total_files = export
@@ -242,13 +232,12 @@ fn handle_with_selection(
     )?;
     payloads.artifacts.push(work_order_artifact);
 
-    // Optional link files are known only after rendering. Protect the actual
-    // member list before replacing any artifact in the destination.
+    // Check the actual inventory one last time before switching generations.
     context_pack::handoff_destinations::check_replacement(
         &args.out_dir,
-        &payloads.artifacts,
+        payloads.artifacts.iter().map(|entry| entry.path.as_str()),
         &paths,
-        link_inputs.paths(),
+        link_inputs.linked_paths(),
     )?;
 
     // Compute token estimation and audit
@@ -273,8 +262,8 @@ fn handle_with_selection(
         capabilities: capabilities.clone(),
         artifacts: payloads.artifacts,
         included_files: selected.clone(),
-        excluded_paths,
-        excluded_patterns,
+        excluded_paths: destinations.excluded,
+        excluded_patterns: destinations.patterns,
         smart_excluded_files,
         total_files,
         bundled_files: selected.len(),

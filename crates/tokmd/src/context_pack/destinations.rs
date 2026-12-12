@@ -7,7 +7,7 @@ use anyhow::{Context, Result, ensure};
 use tokmd_scan::exclude::{DestinationError, destination_path};
 use tokmd_types::ContextFileRow;
 
-use super::render::bundle_source_path;
+use super::SourcePaths;
 use crate::cli::CliContextArgs;
 
 pub(crate) mod handoff;
@@ -104,33 +104,18 @@ fn check_leaf(path: &Path) -> Result<Option<FileId>> {
     Ok(Some(path.canonicalize().with_context(inspect_error)?))
 }
 
-/// Exclude a dedicated directory as a whole. If it contains a requested
-/// root, exclude only this command's generated names, including optional
-/// artifacts a previous generation may have left behind.
-pub(crate) fn scan_paths(dir: &Path, roots: &[PathBuf], members: &[&str]) -> Vec<PathBuf> {
-    let Ok(directory) = dir.canonicalize() else {
-        return vec![dir.to_owned()];
-    };
-    let inputs: Vec<_> = roots
+/// An output tree normally disappears from the scan as a whole. When any
+/// requested input is inside the tree, keep the tree and exclude only the
+/// exact generated members instead. The write checks protect explicit files.
+pub(crate) fn scan_paths(dir: &Path, roots: &[PathBuf], members: &[&str]) -> Option<Vec<PathBuf>> {
+    let directory = dir.canonicalize().ok()?;
+    roots
         .iter()
-        .filter_map(|path| path.canonicalize().ok())
-        .filter(|input| input.starts_with(&directory))
-        .collect();
-    if inputs.is_empty() {
-        return vec![dir.to_owned()];
-    }
-    // A directory or link at an unused optional name is not an artifact.
-    // Never follow that leaf to exclude an unrelated source. Explicit files
-    // remain inputs, with actual write collisions checked before publication.
-    members
-        .iter()
-        .map(|name| dir.join(name))
-        .filter(|path| match path.symlink_metadata() {
-            Ok(meta) if !meta.is_file() => false,
-            Ok(_) => !path.canonicalize().is_ok_and(|file| inputs.contains(&file)),
-            Err(_) => true,
+        .any(|root| {
+            root.canonicalize()
+                .is_ok_and(|path| path.starts_with(&directory))
         })
-        .collect()
+        .then(|| members.iter().map(|name| dir.join(name)).collect())
 }
 
 fn bundle_artifacts(dir: &Path) -> [PathBuf; 3] {
@@ -249,7 +234,11 @@ pub(super) fn check_log_before_append(log: &Path, args: &CliContextArgs) -> Resu
     Ok(())
 }
 
-pub(crate) fn check(args: &CliContextArgs, selected: &[ContextFileRow]) -> Result<()> {
+pub(crate) fn check(
+    args: &CliContextArgs,
+    selected: &[ContextFileRow],
+    sources: &SourcePaths<'_>,
+) -> Result<()> {
     let mut destinations: Vec<(PathBuf, PathBuf, Option<FileId>)> = Vec::new();
     let artifacts = args.bundle_dir.iter().flat_map(|dir| bundle_artifacts(dir));
     for path in args
@@ -335,7 +324,7 @@ pub(crate) fn check(args: &CliContextArgs, selected: &[ContextFileRow]) -> Resul
     // A modeled path can also alias an output. Check only the selected set,
     // never the full inventory.
     for row in selected {
-        check_source(&bundle_source_path(&row.path, roots))?;
+        check_source(&sources.resolve(&row.path)?)?;
     }
     if let Some(log) = args.log.as_deref() {
         check_log_parent(log, args.bundle_dir.as_deref())?;

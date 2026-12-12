@@ -3254,7 +3254,9 @@ On Unix a backslash is part of the filename, including in the saved links.
 
 Both commands exclude the resolved output directory from their scan. If
 it contains a requested scan root, they exclude only their own artifact paths.
-Handoff also skips leftover regular files at its optional link paths.
+In a shared directory, handoff skips recognized receipts at inactive link
+paths. This requires a regular file of at most 1 MiB with the matching
+schema and external link metadata. Other files keep their original bytes.
 An explicit input file remains eligible when that output is unused.
 Directories and symlinks at unused link paths do not hide source files.
 Files with the same name elsewhere remain eligible, and characters such

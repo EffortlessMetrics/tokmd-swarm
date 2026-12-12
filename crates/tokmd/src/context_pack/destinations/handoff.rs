@@ -1,23 +1,62 @@
-//! Keep rendered handoff inputs and linked evidence separate from generated files.
-use std::{
-    collections::HashMap,
-    path::{Path, PathBuf},
-};
+//! Resolve handoff exclusions before scanning or replacing any output.
+
+use std::collections::HashMap;
+use std::path::{Path, PathBuf};
 
 use anyhow::{Result, ensure};
-use tokmd_scan::exclude::DestinationError;
-use tokmd_types::{ArtifactEntry, ContextFileRow};
+use tokmd_scan::exclude::{DestinationError, output_exclusion};
+use tokmd_types::{ContextFileRow, HandoffExcludedPath};
 
-use super::{bundle_key, bundle_source_path, check_leaf};
+use super::{SourcePaths, bundle_key, check_leaf, scan_paths};
 use crate::bundle_generation::STAGE;
 
-/// The scanner sees native names. The renderer opens a path reconstructed
-/// from the selected model row. Check this second spelling before staging
-/// creates any file that could be mistaken for a source.
+pub(crate) struct Plan {
+    pub paths: Vec<PathBuf>,
+    pub excluded: Vec<HandoffExcludedPath>,
+    pub patterns: Vec<String>,
+}
+
+impl Plan {
+    pub(crate) fn prepare(
+        inputs: &[PathBuf],
+        root: &Path,
+        dir: &Path,
+        mut patterns: Vec<String>,
+        links: impl Iterator<Item = PathBuf>,
+        artifacts: Vec<&str>,
+        previous: impl Iterator<Item = PathBuf>,
+    ) -> Result<Self> {
+        check_replacement(dir, artifacts.iter().copied(), inputs, links)?;
+        let (paths, reason) = match scan_paths(dir, inputs, &artifacts) {
+            Some(mut files) => {
+                files.extend(previous);
+                (files, "output_file")
+            }
+            None => (vec![dir.to_owned()], "output_dir"),
+        };
+        let mut excluded = Vec::with_capacity(paths.len());
+        for path in &paths {
+            let (label, pattern) = output_exclusion(root, path)?;
+            tokmd_scan::add_exclude_pattern(&mut patterns, pattern);
+            excluded.push(HandoffExcludedPath {
+                path: label,
+                reason: reason.to_owned(),
+            });
+        }
+        Ok(Self {
+            paths,
+            excluded,
+            patterns,
+        })
+    }
+}
+
+/// Recheck the same native source the renderer will open, including a
+/// symlink or a disappearing source after the scan.
 pub(crate) fn check_selected(
     dir: &Path,
     exclusions: &[PathBuf],
-    roots: &[PathBuf],
+    sources: &SourcePaths<'_>,
     selected: &[ContextFileRow],
 ) -> Result<()> {
     if selected.is_empty() {
@@ -26,7 +65,7 @@ pub(crate) fn check_selected(
     let outputs = Outputs::new(dir, exclusions.iter().cloned())?;
     let mut parents = HashMap::new();
     for row in selected {
-        let input = bundle_source_path(&row.path, roots);
+        let input = sources.resolve(&row.path)?;
         let key = selected_key(&input, &mut parents)?;
         outputs.check_key(&input, &key)?;
     }
@@ -55,16 +94,34 @@ fn selected_key(input: &Path, parents: &mut HashMap<PathBuf, PathBuf>) -> Result
 
 /// Only the files actually produced can replace explicit inputs and links.
 /// A user may link an existing optional file this run will not overwrite.
-pub(crate) fn check_replacement(
+pub(crate) fn check_replacement<'a>(
     dir: &Path,
-    artifacts: &[ArtifactEntry],
+    artifacts: impl Iterator<Item = &'a str>,
     inputs: &[PathBuf],
     links: impl Iterator<Item = PathBuf>,
 ) -> Result<()> {
-    let paths = artifacts.iter().map(|artifact| dir.join(&artifact.path));
-    let outputs = Outputs::new(dir, paths)?;
+    ensure!(
+        dir.to_str().is_some(),
+        DestinationError("Handoff output directory must have a UTF-8 path".into())
+    );
+    let paths: Vec<_> = artifacts.map(|name| dir.join(name)).collect();
+    for path in &paths {
+        if check_leaf(path)?.is_some() {
+            ensure!(
+                path.is_file(),
+                DestinationError(format!(
+                    "Handoff output {} is not a regular file",
+                    path.display()
+                ))
+            );
+        }
+    }
+    let outputs = Outputs::new(dir, paths.into_iter())?;
     for input in inputs {
-        outputs.check_input(input)?;
+        // The scanner owns missing or unreadable root diagnostics.
+        if input.exists() {
+            outputs.check_input(input)?;
+        }
     }
     for link in links {
         ensure!(
@@ -74,12 +131,20 @@ pub(crate) fn check_replacement(
                 link.display()
             ))
         );
-        outputs.check_input(&link)?;
-    }
-    // Publication also checks each existing leaf. Refuse an alias here
-    // before withdrawing the old manifest or touching previous payloads.
-    for artifact in artifacts {
-        check_leaf(&dir.join(&artifact.path))?;
+        let key = bundle_key(&link)?;
+        // A path that will become a new parent directory would also appear
+        // to be evidence that was absent before the command started.
+        ensure!(
+            !outputs
+                .paths
+                .iter()
+                .any(|(output, _)| output.starts_with(&key)),
+            DestinationError(format!(
+                "Handoff output aliases input {}. Choose a separate evidence path",
+                link.display()
+            ))
+        );
+        outputs.check_key(&link, &key)?;
     }
     Ok(())
 }
