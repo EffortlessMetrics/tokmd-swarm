@@ -172,3 +172,112 @@ fn near_and_exact_scans_do_not_reopen_absolute_labels_under_the_caller() -> Resu
     }
     Ok(())
 }
+
+#[test]
+fn parent_relative_and_absolute_assets_keep_native_sizes() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let root = dir.path().canonicalize()?;
+    let caller = root.join("caller");
+    fs::create_dir(&caller)?;
+    let image = root.join("pic.png");
+    fs::write(&image, b"content")?;
+    for path in [image.as_path(), Path::new("../pic.png")] {
+        let output = Command::new(env!("CARGO_BIN_EXE_tokmd"))
+            .current_dir(&caller)
+            .args(["--no-progress", "--config", "none", "analyze"])
+            .arg(path)
+            .args(["--preset", "supply", "--no-git", "--format", "json"])
+            .output()?;
+        ensure!(
+            output.status.success(),
+            "{}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        let receipt: AnalysisReceipt = serde_json::from_slice(&output.stdout)?;
+        let report = receipt.assets.context("expected asset inventory")?;
+        assert_eq!((report.total_files, report.total_bytes), (1, 7), "{path:?}");
+        let top = report.top_files.first().context("top asset")?;
+        assert_eq!(top.bytes, 7);
+        assert_eq!(top.path, tokmd_model::native_report_path(path, None)?);
+    }
+    Ok(())
+}
+
+#[cfg(unix)]
+#[test]
+fn ambiguous_asset_labels_fail_before_building_partial_reports() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let root = dir.path().canonicalize()?;
+    let caller = root.join("caller");
+    let image = root.join("pic.png");
+    let relative = image.strip_prefix("/")?;
+    fs::create_dir_all(caller.join(relative).parent().context("relative image")?)?;
+    fs::write(&image, b"one")?;
+    fs::write(caller.join(relative), b"two")?;
+    for preset in ["supply", "receipt"] {
+        let output = Command::new(env!("CARGO_BIN_EXE_tokmd"))
+            .current_dir(&caller)
+            .args(["--no-progress", "--config", "none", "analyze"])
+            .arg(&image)
+            .arg(relative)
+            .args([
+                "--preset",
+                preset,
+                "--no-git",
+                "--near-dup",
+                "--format",
+                "json",
+            ])
+            .output()?;
+        ensure!(
+            !output.status.success() && output.stdout.is_empty(),
+            "ambiguous {preset} output"
+        );
+        let stderr = String::from_utf8(output.stderr)?;
+        ensure!(stderr.contains("ambiguous source path"), "{stderr}");
+    }
+    Ok(())
+}
+
+#[cfg(feature = "content")]
+#[test]
+fn cargo_license_references_use_selected_files_relative_to_the_manifest() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let root = dir.path().canonicalize()?;
+    let caller = root.join("source/src");
+    fs::create_dir_all(&caller)?;
+    let manifest = root.join("source/Cargo.toml");
+    let legal = root.join("legal.txt");
+    fs::write(&manifest, "[package]\nlicense-file = '../legal.txt'\n")?;
+    fs::write(
+        &legal,
+        "Permission is hereby granted, free of charge, to any person obtaining a copy",
+    )?;
+    fs::write(caller.join("legal.txt"), "Apache License Version 2.0")?;
+    for toml in [manifest.as_path(), Path::new("../Cargo.toml")] {
+        for target in [legal.as_path(), Path::new("../../legal.txt")] {
+            let output = Command::new(env!("CARGO_BIN_EXE_tokmd"))
+                .current_dir(&caller)
+                .args(["--no-progress", "--config", "none", "analyze"])
+                .arg(toml)
+                .arg(target)
+                .arg("legal.txt")
+                .args(["--preset", "security", "--no-git", "--format", "json"])
+                .output()?;
+            ensure!(
+                output.status.success(),
+                "{}",
+                String::from_utf8_lossy(&output.stderr)
+            );
+            let receipt: AnalysisReceipt = serde_json::from_slice(&output.stdout)?;
+            let report = receipt.license.context("expected license report")?;
+            assert_eq!(report.effective.as_deref(), Some("MIT"));
+            assert_eq!(report.findings.len(), 1);
+            assert_eq!(
+                report.findings.first().context("finding")?.source_path,
+                tokmd_model::native_report_path(target, None)?
+            );
+        }
+    }
+    Ok(())
+}

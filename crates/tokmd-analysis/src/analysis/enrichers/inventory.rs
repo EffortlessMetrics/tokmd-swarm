@@ -8,6 +8,7 @@ use super::super::outputs::AnalysisOutputs;
 pub(in crate::analysis) fn run(
     root: &Path,
     files: Option<&[PathBuf]>,
+    live_scan: bool,
     plan: &PresetPlan,
     outputs: &mut AnalysisOutputs,
     warnings: &mut Vec<String>,
@@ -15,7 +16,12 @@ pub(in crate::analysis) fn run(
     if plan.assets {
         #[cfg(feature = "walk")]
         if let Some(list) = files {
-            match crate::assets::build_assets_report(root, list) {
+            let report = if live_scan {
+                crate::assets::build_scanned_assets_report(list)
+            } else {
+                crate::assets::build_assets_report(root, list)
+            };
+            match report {
                 Ok(report) => outputs.assets = Some(report),
                 Err(err) => warnings.push(format!("asset scan failed: {}", err)),
             }

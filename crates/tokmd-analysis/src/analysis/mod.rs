@@ -193,7 +193,14 @@ fn analyze_input(
         ctx.root.as_path()
     };
     let mut outputs = AnalysisOutputs::default();
-    enrichers::inventory::run(file_root, file_slice, &plan, &mut outputs, &mut warnings);
+    enrichers::inventory::run(
+        file_root,
+        file_slice,
+        scanned.is_some(),
+        &plan,
+        &mut outputs,
+        &mut warnings,
+    );
     enrichers::content::run(
         enrichers::content::ContentInput {
             root: file_root,

@@ -124,10 +124,9 @@ pub mod __cli {
             mut languages,
             roots,
             mut files,
-        } = super::scan_native(paths, args, outputs, max_files)?;
+        } = super::scan_native(paths, args, outputs, max_files, super::Origin::Host)?;
         super::rebase_report_paths(&mut languages, &roots);
         super::ensure_source_encoding(&languages)?;
-        let sources = SourcePaths::from_languages(&languages)?.into_owned();
         for path in &mut files {
             let caller = super::roots::rebase_report_path(path, &roots);
             // Preserve absolute roots, aliases and '..' components. Remove
@@ -137,6 +136,7 @@ pub mod __cli {
                 .filter(|c| *c != std::path::Component::CurDir)
                 .collect();
         }
+        let sources = SourcePaths::from_selection(&languages, &files)?.into_owned();
         Ok(AnalysisScan {
             languages,
             root: std::env::current_dir()?,
@@ -165,14 +165,12 @@ fn scan_excluding_outputs(
     args: &ScanOptions,
     outputs: &[&std::path::Path],
 ) -> Result<Languages> {
-    let NativeScan {
-        mut languages,
-        roots,
-        ..
-    } = scan_native(paths, args, outputs, Some(0))?;
-    rebase_report_paths(&mut languages, &roots);
-    ensure_source_encoding(&languages)?;
-    Ok(languages)
+    scan_native(paths, args, outputs, Some(0), Origin::Host)?.into_languages()
+}
+
+enum Origin {
+    Host,
+    Materialized,
 }
 
 struct NativeScan {
@@ -181,11 +179,20 @@ struct NativeScan {
     files: Vec<PathBuf>,
 }
 
+impl NativeScan {
+    fn into_languages(mut self) -> Result<Languages> {
+        rebase_report_paths(&mut self.languages, &self.roots);
+        ensure_source_encoding(&self.languages)?;
+        Ok(self.languages)
+    }
+}
+
 fn scan_native(
     paths: &[PathBuf],
     args: &ScanOptions,
     outputs: &[&std::path::Path],
     max_files: Option<usize>,
+    origin: Origin,
 ) -> Result<NativeScan> {
     for path in paths {
         validate_source_path(path)?;
@@ -201,10 +208,12 @@ fn scan_native(
     }
     let cfg = config_from_scan_options(args);
     ignores.extend(ignored_patterns(args, &roots));
-    // Keep private Git bookkeeping out of both the inventory and analysis,
-    // even with hidden sources enabled. Match the entry, not its ancestors,
-    // so explicitly supplied paths inside .git are still valid roots.
-    let ignore_refs: Vec<_> = ignores.iter().map(String::as_str).chain([".git"]).collect();
+    // Skip discovered Git bookkeeping on the host, including hidden scans.
+    // Explicit roots and materialized SDK inputs remain authoritative.
+    let mut ignore_refs: Vec<_> = ignores.iter().map(String::as_str).collect();
+    if matches!(origin, Origin::Host) {
+        ignore_refs.push(".git");
+    }
     let scan_paths = canonical_scan_paths(&roots);
 
     let files = ensure_complete_walk(&scan_paths, &ignore_refs, &cfg, max_files)?;

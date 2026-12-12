@@ -87,7 +87,7 @@ pub(crate) fn scan_licenses(
             });
         }
         if let Some(value) = fields.reference {
-            if let Some(path) = metadata::relative_to_manifest(rel, &value) {
+            if let Some(path) = metadata::relative_to_manifest(root, rel, &value) {
                 references.insert(path);
             } else {
                 unavailable += 1;
@@ -97,6 +97,7 @@ pub(crate) fn scan_licenses(
     })?;
 
     let text_files = selected_texts(
+        root,
         files,
         &candidates.metadata_files,
         candidates.license_files,
@@ -148,18 +149,27 @@ pub(crate) fn scan_licenses(
 /// Match references against the caller's native paths. A reference never
 /// expands the selection or causes a second read of a manifest.
 fn selected_texts(
+    root: &Path,
     files: &[PathBuf],
     manifests: &[PathBuf],
     direct: Vec<PathBuf>,
     references: &mut BTreeSet<PathBuf>,
 ) -> BTreeSet<PathBuf> {
     let mut texts: BTreeSet<_> = direct.into_iter().collect();
+    // Avoid resolving unrelated source paths for a single custom license.
+    let names: BTreeSet<_> = references
+        .iter()
+        .filter_map(|path| path.file_name().map(ToOwned::to_owned))
+        .collect();
     for rel in files {
         if references.is_empty() {
             break;
         }
-        if references.contains(rel) && manifests.binary_search(rel).is_err() {
-            references.remove(rel);
+        if rel.file_name().is_some_and(|name| names.contains(name))
+            && manifests.binary_search(rel).is_err()
+            && let Some(path) = metadata::selected_path(root, rel)
+            && references.remove(&path)
+        {
             texts.insert(rel.clone());
         }
     }

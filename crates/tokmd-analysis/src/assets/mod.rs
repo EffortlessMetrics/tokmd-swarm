@@ -12,6 +12,21 @@ const ASSET_TOP_N: usize = 10;
 
 /// Build aggregate asset inventory for files produced by a walk.
 pub(crate) fn build_assets_report(root: &Path, files: &[PathBuf]) -> Result<AssetReport> {
+    asset_report_with(files, |rel| {
+        Ok(tokmd_scan::walk::file_size(root, rel).unwrap_or(0))
+    })
+}
+
+/// The live walker already selected the actual source. Its native name can
+/// be absolute or outside the caller's directory. Keep saved rows bounded.
+pub(crate) fn build_scanned_assets_report(files: &[PathBuf]) -> Result<AssetReport> {
+    asset_report_with(files, |path| Ok(path.metadata()?.len()))
+}
+
+fn asset_report_with(
+    files: &[PathBuf],
+    size: impl Fn(&Path) -> Result<u64>,
+) -> Result<AssetReport> {
     let mut categories: BTreeMap<&str, (usize, u64, BTreeSet<String>)> = BTreeMap::new();
     let mut top_files: Vec<AssetFileRow> = Vec::with_capacity(ASSET_TOP_N);
     let mut total_files = 0usize;
@@ -30,7 +45,7 @@ pub(crate) fn build_assets_report(root: &Path, files: &[PathBuf]) -> Result<Asse
             Some(cat) => cat,
             None => continue,
         };
-        let bytes = tokmd_scan::walk::file_size(root, rel).unwrap_or(0);
+        let bytes = size(rel)?;
         total_files += 1;
         total_bytes += bytes;
 

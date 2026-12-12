@@ -188,7 +188,9 @@ pub fn scan_in_memory(inputs: &[InMemoryFile], args: &ScanOptions) -> Result<Mat
     }
 
     let scan_root = vec![root.path().to_path_buf()];
-    let languages = crate::scan(&scan_root, args)?;
+    let languages =
+        crate::scan_native(&scan_root, args, &[], Some(0), crate::Origin::Materialized)?
+            .into_languages()?;
 
     Ok(MaterializedScan {
         languages,
