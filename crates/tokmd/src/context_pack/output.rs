@@ -60,7 +60,7 @@ pub(crate) fn write_to_destination(
             if let Some(ref out_path) = args.output {
                 write_output_file(out_path, &content, args.force)?;
             } else {
-                print!("{content}");
+                crate::stdout::write("context report", content.as_bytes())?;
             }
 
             Ok(total_bytes)
@@ -144,15 +144,16 @@ fn write_bundle_to_destination(
         eprintln!("Wrote {}", out_path.display());
         Ok(bytes)
     } else {
-        let stdout = std::io::stdout();
-        let mut counter = CountingWriter::new(stdout.lock());
-        write_bundle_output(
-            &mut counter,
-            selected,
-            args.compress,
-            args.paths.as_deref().unwrap_or_default(),
-        )?;
-        counter.flush()?;
+        let bytes = crate::stdout::stream("context bundle", |out| {
+            let mut counter = CountingWriter::new(out);
+            write_bundle_output(
+                &mut counter,
+                selected,
+                args.compress,
+                args.paths.as_deref().unwrap_or_default(),
+            )?;
+            Ok(counter.bytes() as usize)
+        })?;
         // Keep opt-in progress-event stderr machine-readable.
         if selected.is_empty()
             && select_result.budget_warning.is_none()
@@ -165,7 +166,7 @@ fn write_bundle_to_destination(
             )
             .unwrap_or_default();
         }
-        Ok(counter.bytes() as usize)
+        Ok(bytes)
     }
 }
 

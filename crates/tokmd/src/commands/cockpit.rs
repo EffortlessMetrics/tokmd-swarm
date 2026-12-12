@@ -105,7 +105,7 @@ pub(crate) fn handle(args: cli::CockpitArgs, global: &cli::GlobalArgs) -> Result
 
             // In sensor mode, always print JSON to stdout for piping
             let output = tokmd_cockpit::render::render_json(&receipt)?;
-            print!("{}", output);
+            crate::stdout::write("cockpit report", output.as_bytes())?;
             return Ok(());
         }
 
@@ -138,7 +138,7 @@ pub(crate) fn handle(args: cli::CockpitArgs, global: &cli::GlobalArgs) -> Result
             })?;
             file.write_all(output.as_bytes())?;
         } else {
-            print!("{}", output);
+            crate::stdout::write("cockpit report", output.as_bytes())?;
         }
 
         Ok(())

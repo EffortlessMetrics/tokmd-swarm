@@ -1,9 +1,8 @@
 #![cfg(feature = "analysis")]
 
-use std::io::{self, Read};
-use std::process::{Command, Output, Stdio};
-use std::time::{Duration, Instant};
-
+use super::{finish, tokmd};
+use std::io;
+use std::process::{Command, Output};
 use tempfile::TempDir;
 
 type TestResult = Result<(), Box<dyn std::error::Error>>;
@@ -28,73 +27,12 @@ fn fixture() -> io::Result<TempDir> {
 }
 
 fn command(root: &TempDir, format: &str) -> Command {
-    let mut command = Command::new(env!("CARGO_BIN_EXE_tokmd"));
-    command
-        .current_dir(root.path())
-        .env("TOKMD_CONFIG", root.path().join("tokmd.toml"))
-        .env("XDG_CONFIG_HOME", root.path())
-        .env("APPDATA", root.path())
-        .env("NO_COLOR", "1")
-        .env_remove("TOKMD_PROFILE")
-        .env_remove("TOKMD_PROGRESS_EVENTS")
-        .env_remove("RUST_BACKTRACE")
-        .env_remove("CLICOLOR_FORCE")
-        .env_remove("FORCE_COLOR")
-        .args([
-            "--no-progress",
-            "analyze",
-            "source",
-            "--preset",
-            "receipt",
-            "--no-git",
-            "--format",
-            format,
-        ])
-        .stdin(Stdio::null())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped());
-    command
-}
-
-fn drain<R: Read>(stream: Option<R>) -> io::Result<Vec<u8>> {
-    let mut bytes = Vec::new();
-    if let Some(mut stream) = stream {
-        stream.read_to_end(&mut bytes)?;
-    }
-    Ok(bytes)
-}
-
-fn finish(mut command: Command) -> io::Result<Output> {
-    let mut child = command.spawn()?;
-    // Drain while the child runs: HTML/JSON can exceed the pipe's capacity.
-    let stdout = child.stdout.take();
-    let stderr = child.stderr.take();
-    let stdout = std::thread::spawn(move || drain(stdout));
-    let stderr = std::thread::spawn(move || drain(stderr));
-    let deadline = Instant::now() + Duration::from_secs(10);
-    let status = loop {
-        if let Some(status) = child.try_wait()? {
-            break status;
-        }
-        if Instant::now() >= deadline {
-            let _ = child.kill();
-            child.wait()?;
-            return Err(io::Error::new(
-                io::ErrorKind::TimedOut,
-                "analysis timed out",
-            ));
-        }
-        std::thread::sleep(Duration::from_millis(10));
-    };
-    Ok(Output {
-        status,
-        stdout: stdout
-            .join()
-            .map_err(|_| io::Error::other("stdout reader failed"))??,
-        stderr: stderr
-            .join()
-            .map_err(|_| io::Error::other("stderr reader failed"))??,
-    })
+    tokmd(
+        root.path(),
+        &[
+            "analyze", "source", "--preset", "receipt", "--no-git", "--format", format,
+        ],
+    )
 }
 
 fn assert_success(output: &Output, format: &str) -> TestResult {
@@ -133,13 +71,13 @@ fn assert_failure(output: &Output, format: &str) {
 fn successful_analysis_stdout_preserves_formats_and_file_bytes() -> TestResult {
     let root = fixture()?;
     for format in formats() {
-        let output = finish(command(&root, format))?;
+        let output = finish(&mut command(&root, format))?;
         assert_success(&output, format)?;
         if matches!(format, "svg" | "midi") {
             let directory = root.path().join(format!("out-{format}"));
             let mut to_file = command(&root, format);
             to_file.arg("--output-dir").arg(&directory);
-            let file_output = finish(to_file)?;
+            let file_output = finish(&mut to_file)?;
             assert!(file_output.status.success(), "{file_output:?}");
             assert!(file_output.stdout.is_empty(), "{file_output:?}");
             assert!(file_output.stderr.is_empty(), "{file_output:?}");
@@ -161,8 +99,8 @@ fn closed_analysis_stdout_returns_error_and_same_argv_recovers() -> TestResult {
         drop(reader); // Closed before spawn: independent of pipe capacity or scheduling.
         let mut failed = command(&root, format);
         failed.stdout(writer);
-        assert_failure(&finish(failed)?, format);
-        assert_success(&finish(command(&root, format))?, format)?;
+        assert_failure(&finish(&mut failed)?, format);
+        assert_success(&finish(&mut command(&root, format))?, format)?;
     }
     Ok(())
 }
@@ -175,8 +113,8 @@ fn full_analysis_stdout_returns_error_and_same_argv_recovers() -> TestResult {
         let full = std::fs::OpenOptions::new().write(true).open("/dev/full")?;
         let mut failed = command(&root, format);
         failed.stdout(full);
-        assert_failure(&finish(failed)?, format);
-        assert_success(&finish(command(&root, format))?, format)?;
+        assert_failure(&finish(&mut failed)?, format);
+        assert_success(&finish(&mut command(&root, format))?, format)?;
     }
     Ok(())
 }

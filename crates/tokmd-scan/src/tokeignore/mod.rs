@@ -16,9 +16,10 @@
 //! * Modifying existing `.tokeignore` files (only create/overwrite)
 
 use std::fs;
+use std::io::Write;
 use std::path::PathBuf;
 
-use anyhow::{Result, bail};
+use anyhow::{Context, Result, bail};
 
 mod templates;
 
@@ -48,7 +49,11 @@ pub fn init_tokeignore(args: &InitArgs) -> Result<Option<PathBuf>> {
     let template = templates::template(args.template);
 
     if args.print {
-        print!("{template}");
+        let mut out = std::io::stdout().lock();
+        out.write_all(template.as_bytes())
+            .context("Failed to write init template to stdout")?;
+        out.flush()
+            .context("Failed to flush init template to stdout")?;
         return Ok(None);
     }
 

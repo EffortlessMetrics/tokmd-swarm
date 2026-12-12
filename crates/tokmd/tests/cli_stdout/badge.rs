@@ -1,8 +1,8 @@
 #![cfg(feature = "analysis")]
 
+use super::{finish, tokmd};
 use std::io;
-use std::process::{Child, Command, Output, Stdio};
-use std::time::{Duration, Instant};
+use std::process::{Command, Output};
 use tempfile::{TempDir, tempdir};
 
 type TestResult = Result<(), Box<dyn std::error::Error>>;
@@ -17,28 +17,7 @@ fn fixture() -> io::Result<TempDir> {
 }
 
 fn command(dir: &TempDir) -> Command {
-    let mut cmd = Command::new(env!("CARGO_BIN_EXE_tokmd"));
-    cmd.current_dir(dir.path())
-        .args(["--no-progress", "badge", "--metric", "lines"])
-        .stdin(Stdio::null())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped());
-    cmd
-}
-
-fn finish(mut child: Child) -> io::Result<Output> {
-    let deadline = Instant::now() + Duration::from_secs(10);
-    loop {
-        if child.try_wait()?.is_some() {
-            return child.wait_with_output();
-        }
-        if Instant::now() >= deadline {
-            let _ = child.kill();
-            child.wait()?;
-            return Err(io::Error::new(io::ErrorKind::TimedOut, "badge timed out"));
-        }
-        std::thread::sleep(Duration::from_millis(10));
-    }
+    tokmd(dir.path(), &["badge", "--metric", "lines"])
 }
 
 fn assert_success(output: &Output) {
@@ -58,10 +37,10 @@ fn assert_output_failure(output: &Output) {
 #[test]
 fn badge_stdout_preserves_exact_svg_and_file_output() -> TestResult {
     let dir = fixture()?;
-    assert_success(&finish(command(&dir).spawn()?)?);
+    assert_success(&finish(&mut command(&dir))?);
 
     let path = dir.path().join("badge.svg");
-    let output = finish(command(&dir).arg("--out").arg(&path).spawn()?)?;
+    let output = finish(command(&dir).arg("--out").arg(&path))?;
     assert!(output.status.success(), "{output:?}");
     assert!(output.stdout.is_empty(), "{output:?}");
     assert!(output.stderr.is_empty(), "{output:?}");
@@ -74,9 +53,9 @@ fn badge_closed_stdout_returns_error_and_same_argv_recovers() -> TestResult {
     let dir = fixture()?;
     let (reader, writer) = io::pipe()?;
     drop(reader); // The reader is closed before spawn, so no consumer race exists.
-    let output = finish(command(&dir).stdout(writer).spawn()?)?;
+    let output = finish(command(&dir).stdout(writer))?;
     assert_output_failure(&output);
-    assert_success(&finish(command(&dir).spawn()?)?);
+    assert_success(&finish(&mut command(&dir))?);
     Ok(())
 }
 
@@ -85,8 +64,12 @@ fn badge_closed_stdout_returns_error_and_same_argv_recovers() -> TestResult {
 fn badge_full_stdout_returns_error_and_same_argv_recovers() -> TestResult {
     let dir = fixture()?;
     let full = std::fs::OpenOptions::new().write(true).open("/dev/full")?;
-    let output = finish(command(&dir).stdout(full).spawn()?)?;
+    let output = finish(command(&dir).stdout(full))?;
+    // The no-LF SVG fits inside stdout's line buffer on Linux.
+    assert!(
+        String::from_utf8_lossy(&output.stderr).contains("Failed to flush badge SVG to stdout:")
+    );
     assert_output_failure(&output);
-    assert_success(&finish(command(&dir).spawn()?)?);
+    assert_success(&finish(&mut command(&dir))?);
     Ok(())
 }

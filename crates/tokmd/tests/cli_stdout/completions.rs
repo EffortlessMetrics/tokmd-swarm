@@ -1,9 +1,10 @@
 //! Completion scripts preserve their bytes and return ordinary output errors.
 
+use super::{finish, tokmd};
 use anyhow::{Context, Result};
 use clap::CommandFactory;
 use std::path::Path;
-use std::process::{Command, Stdio};
+use std::process::Command;
 use tempfile::TempDir;
 
 const SHELLS: [(&str, clap_complete::Shell); 5] = [
@@ -21,16 +22,7 @@ fn root() -> Result<TempDir> {
 }
 
 fn command(root: &Path, shell: &str) -> Command {
-    let mut cmd = Command::new(env!("CARGO_BIN_EXE_tokmd"));
-    cmd.current_dir(root)
-        .env("TOKMD_CONFIG", root.join("tokmd.toml"))
-        .env("XDG_CONFIG_HOME", root)
-        .env("APPDATA", root)
-        .env_remove("TOKMD_PROFILE")
-        .env_remove("TOKMD_PROGRESS_EVENTS")
-        .env_remove("RUST_BACKTRACE")
-        .args(["--no-progress", "completions", shell]);
-    cmd
+    tokmd(root, &["completions", shell])
 }
 
 fn assert_successful_retry(
@@ -38,7 +30,7 @@ fn assert_successful_retry(
     shell: &str,
     generator: clap_complete::Shell,
 ) -> Result<()> {
-    let output = command(root, shell).output().context("run completions")?;
+    let output = finish(&mut command(root, shell)).context("run completions")?;
     anyhow::ensure!(output.status.success(), "{shell}: {output:?}");
     anyhow::ensure!(output.stderr.is_empty(), "{shell}: {output:?}");
     let mut expected = Vec::new();
@@ -79,7 +71,7 @@ fn full_destination_returns_error_then_same_arguments_recover() -> Result<()> {
             .write(true)
             .open("/dev/full")
             .context("open deterministic full destination")?;
-        assert_output_error(command(root.path(), shell).stdout(full).output()?, shell)?;
+        assert_output_error(finish(command(root.path(), shell).stdout(full))?, shell)?;
         assert_successful_retry(root.path(), shell, generator)?;
     }
     Ok(())
@@ -92,10 +84,7 @@ fn closed_pipe_returns_error_then_same_arguments_recover() -> Result<()> {
         // Close before spawning: this does not depend on pipe size or timing.
         let (reader, writer) = std::io::pipe()?;
         drop(reader);
-        let output = command(root.path(), shell)
-            .stdout(writer)
-            .stderr(Stdio::piped())
-            .output()?;
+        let output = finish(command(root.path(), shell).stdout(writer))?;
         assert_output_error(output, shell)?;
         assert_successful_retry(root.path(), shell, generator)?;
     }

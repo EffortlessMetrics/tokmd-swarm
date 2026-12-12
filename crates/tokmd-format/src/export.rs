@@ -36,8 +36,9 @@ pub fn write_export(export: &ExportData, global: &ScanOptions, args: &ExportArgs
         None => {
             let stdout = io::stdout();
             let mut out = stdout.lock();
-            write_export_to(&mut out, export, global, args)?;
-            out.flush()?;
+            write_export_to(&mut out, export, global, args)
+                .context("Failed to write export to stdout")?;
+            out.flush().context("Failed to flush export to stdout")?;
         }
     }
     Ok(())

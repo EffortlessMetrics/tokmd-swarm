@@ -69,16 +69,11 @@ pub(super) fn write_outputs(
         .with_context(|| format!("Failed to create output file: {}", output_path.display()))?;
     file.write_all(json_str.as_bytes())?;
 
-    match args.format {
-        cli::SensorFormat::Json => {
-            print!("{}", json_str);
-        }
-        cli::SensorFormat::Md => {
-            print!("{}", comment_md);
-        }
-    }
-
-    Ok(())
+    let output = match args.format {
+        cli::SensorFormat::Json => json_str,
+        cli::SensorFormat::Md => comment_md,
+    };
+    crate::stdout::write("sensor report", output.as_bytes())
 }
 
 fn render_sensor_md(report: &SensorReport) -> String {

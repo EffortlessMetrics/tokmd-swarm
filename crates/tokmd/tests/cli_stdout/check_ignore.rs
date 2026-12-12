@@ -1,9 +1,9 @@
 //! Check-ignore reports must reach the consumer before returning a decision.
 
+use super::{finish, tokmd};
 use std::process::{Command, Stdio};
-use std::time::{Duration, Instant};
 
-use anyhow::{Result, bail, ensure};
+use anyhow::{Result, ensure};
 use tempfile::TempDir;
 
 struct Fixture(TempDir);
@@ -23,30 +23,13 @@ impl Fixture {
     }
 
     fn command(&self, args: &[&str]) -> Command {
-        let mut command = Command::new(assert_cmd::cargo::cargo_bin!("tokmd"));
-        command.current_dir(self.0.path());
-        for (name, _) in std::env::vars_os() {
-            let key = name.to_string_lossy();
-            if key.starts_with("TOKMD_") || key.starts_with("GIT_") {
-                command.env_remove(name);
-            }
-        }
-        command
-            .env("TOKMD_CONFIG", self.0.path().join("tokmd.toml"))
-            .env("XDG_CONFIG_HOME", self.0.path())
-            .env("APPDATA", self.0.path())
-            .env("GIT_CONFIG_NOSYSTEM", "1")
-            .env("GIT_CONFIG_GLOBAL", self.0.path().join("tokmd.toml"))
-            .env_remove("RUST_BACKTRACE")
-            .args(["--no-progress", "check-ignore"])
-            .args(args);
+        let mut command = tokmd(self.0.path(), &["check-ignore"]);
+        command.args(args);
         command
     }
 
     fn writable(&self, args: &[&str], code: i32, stdout: &str) -> Result<()> {
-        let output = assert_cmd::Command::from_std(self.command(args))
-            .timeout(Duration::from_secs(10))
-            .output()?;
+        let output = finish(&mut self.command(args))?;
         ensure!(output.status.code() == Some(code), "{output:?}");
         ensure!(output.stdout == stdout.as_bytes(), "{output:?}");
         ensure!(output.stderr.is_empty(), "{output:?}");
@@ -54,25 +37,9 @@ impl Fixture {
     }
 
     fn failed_sink(&self, args: &[&str], sink: impl Into<Stdio>) -> Result<()> {
-        let stderr_path = self.0.path().join("stderr.txt");
-        let mut command = self.command(args);
-        command
-            .stdout(sink)
-            .stderr(std::fs::File::create(&stderr_path)?);
-        let mut child = command.spawn()?;
-        let deadline = Instant::now() + Duration::from_secs(10);
-        let status = loop {
-            if let Some(status) = child.try_wait()? {
-                break status;
-            }
-            if Instant::now() >= deadline {
-                child.kill()?;
-                child.wait()?;
-                bail!("check-ignore did not exit before the failed-sink deadline");
-            }
-            std::thread::sleep(Duration::from_millis(10));
-        };
-        let stderr = std::fs::read_to_string(stderr_path)?;
+        let output = finish(self.command(args).stdout(sink))?;
+        let status = output.status;
+        let stderr = String::from_utf8(output.stderr)?;
         ensure!(status.code() == Some(1), "{status:?}: {stderr}");
         ensure!(
             stderr.starts_with("Error: Failed to write check-ignore report to stdout:"),

@@ -1,7 +1,7 @@
 use std::io::{self, Write};
 use std::path::Path;
 
-use anyhow::Result;
+use anyhow::{Context, Result};
 
 use tokmd_settings::ScanOptions;
 use tokmd_types::{
@@ -49,8 +49,10 @@ pub fn write_lang_report_to<W: Write>(
 /// Thin wrapper around [`write_lang_report_to`] for stdout.
 pub fn print_lang_report(report: &LangReport, global: &ScanOptions, args: &LangArgs) -> Result<()> {
     let stdout = io::stdout();
-    let out = stdout.lock();
-    write_lang_report_to(out, report, global, args)
+    let mut out = stdout.lock();
+    write_lang_report_to(&mut out, report, global, args)
+        .context("Failed to write lang report to stdout")?;
+    out.flush().context("Failed to flush lang report to stdout")
 }
 
 // ---------------------
@@ -89,8 +91,11 @@ pub fn print_module_report(
     args: &ModuleArgs,
 ) -> Result<()> {
     let stdout = io::stdout();
-    let out = stdout.lock();
-    write_module_report_to(out, report, global, args)
+    let mut out = stdout.lock();
+    write_module_report_to(&mut out, report, global, args)
+        .context("Failed to write module report to stdout")?;
+    out.flush()
+        .context("Failed to flush module report to stdout")
 }
 
 // -----------------

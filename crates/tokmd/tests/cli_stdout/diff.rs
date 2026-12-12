@@ -1,10 +1,9 @@
 //! Diff transport failures must remain ordinary CLI errors.
 
-use std::process::{Command, Output, Stdio};
-use std::time::{Duration, Instant};
-
-use anyhow::{Context, Result, bail, ensure};
+use super::{finish, tokmd};
+use anyhow::{Context, Result, ensure};
 use serde_json::{Value, json};
+use std::process::Output;
 use tempfile::TempDir;
 
 const MARKDOWN: &str = "\
@@ -92,57 +91,17 @@ impl Fixture {
     }
 
     fn run(&self, options: &[&str], closed_pipe: bool) -> Result<Output> {
-        let stdout_path = self.0.path().join("stdout.txt");
-        let stderr_path = self.0.path().join("stderr.txt");
-        let stdout = if closed_pipe {
-            // Close before spawn: independent of output size and scheduling.
+        let mut cmd = tokmd(
+            self.0.path(),
+            &["--config", "none", "diff", "old.json", "new.json"],
+        );
+        cmd.args(options);
+        if closed_pipe {
             let (reader, writer) = std::io::pipe()?;
             drop(reader);
-            Stdio::from(writer)
-        } else {
-            Stdio::from(std::fs::File::create(&stdout_path)?)
-        };
-        let mut child = Command::new(assert_cmd::cargo::cargo_bin!("tokmd"))
-            .current_dir(self.0.path())
-            .env("TOKMD_CONFIG", self.0.path().join("tokmd.toml"))
-            .env("XDG_CONFIG_HOME", self.0.path())
-            .env("APPDATA", self.0.path())
-            .env_remove("TOKMD_PROFILE")
-            .env_remove("TOKMD_PROGRESS_EVENTS")
-            .env_remove("RUST_BACKTRACE")
-            .args([
-                "--no-progress",
-                "--config",
-                "none",
-                "diff",
-                "old.json",
-                "new.json",
-            ])
-            .args(options)
-            .stdout(stdout)
-            .stderr(Stdio::from(std::fs::File::create(&stderr_path)?))
-            .spawn()?;
-        let deadline = Instant::now() + Duration::from_secs(10);
-        let status = loop {
-            if let Some(status) = child.try_wait()? {
-                break status;
-            }
-            if Instant::now() >= deadline {
-                child.kill()?;
-                child.wait()?;
-                bail!("diff did not exit before the output deadline");
-            }
-            std::thread::sleep(Duration::from_millis(10));
-        };
-        Ok(Output {
-            status,
-            stdout: if closed_pipe {
-                Vec::new()
-            } else {
-                std::fs::read(stdout_path)?
-            },
-            stderr: std::fs::read(stderr_path)?,
-        })
+            cmd.stdout(writer);
+        }
+        Ok(finish(&mut cmd)?)
     }
 
     fn writable(&self, options: &[&str], expected: Option<&str>) -> Result<()> {
@@ -248,4 +207,31 @@ fn compact_markdown_closed_pipe_returns_error_and_retries() -> Result<()> {
 #[test]
 fn json_closed_pipe_returns_error_and_retries() -> Result<()> {
     journey(&["--format", "json"], None)
+}
+
+#[test]
+fn compact_color_choice_preserves_literal_ansi_or_no_color() -> Result<()> {
+    // The fixture sets NO_COLOR. Auto honors it, explicit always overrides it.
+    journey(&["--compact", "--color", "auto"], Some(COMPACT))?;
+    const ANSI: &str = "\
+## Diff: old.json → new.json
+
+### Summary
+
+|Metric|Value|
+|---|---:|
+|From LOC|10|
+|To LOC|12|
+|Delta LOC|\x1b[32m+2\x1b[0m|
+|LOC Change|\x1b[32m+20.0%\x1b[0m|
+|Delta Lines|\x1b[32m+2\x1b[0m|
+|Delta Files|\x1b[33m0\x1b[0m|
+|Delta Bytes|\x1b[32m+20\x1b[0m|
+|Delta Tokens|\x1b[32m+4\x1b[0m|
+|Languages changed|1|
+|Languages added|0|
+|Languages removed|0|
+|Languages modified|1|
+";
+    journey(&["--compact", "--color", "always"], Some(ANSI))
 }

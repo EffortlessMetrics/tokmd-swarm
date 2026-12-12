@@ -1,6 +1,6 @@
 # tokmd CLI Reference
 
-This document details the command-line interface for `tokmd`.
+This document details the command-line interface for `tokmd`. See the [stdout contract](stdout.md) for output framing, file ordering and pipe failures.
 
 ## Global Arguments
 

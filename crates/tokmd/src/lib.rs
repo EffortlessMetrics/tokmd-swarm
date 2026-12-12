@@ -35,11 +35,13 @@ mod git_support;
 #[cfg(feature = "ui")]
 mod interactive;
 mod progress;
+mod stdout;
 mod tool_schema;
 
 use crate::cli::Cli;
-use anyhow::Result;
+use anyhow::{Context, Result};
 use clap::Parser;
+use std::io::Write;
 
 pub use config::{
     ConfigContext, ResolvedConfig, resolve_config, resolve_export, resolve_export_with_config,
@@ -48,7 +50,21 @@ pub use config::{
 };
 
 pub fn run() -> Result<()> {
-    let cli = Cli::parse();
+    let cli = match Cli::try_parse() {
+        Ok(cli) => cli,
+        // Preserve Clap's usage diagnostics and exit code. Its default exit
+        // handler discards write failures, including for --help / --version.
+        Err(error) if error.use_stderr() => error.exit(),
+        Err(error) => {
+            error
+                .print()
+                .context("Failed to write CLI help or version to stdout")?;
+            std::io::stdout()
+                .flush()
+                .context("Failed to flush CLI help or version to stdout")?;
+            return Ok(());
+        }
+    };
     let config::LoadedConfig {
         context: config_ctx,
         legacy_failure,

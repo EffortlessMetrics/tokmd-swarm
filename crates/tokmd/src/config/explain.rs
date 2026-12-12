@@ -171,15 +171,16 @@ pub(crate) fn print_config_report_with_failure(
     resolved: &ResolvedConfig,
     legacy_failure: Option<&anyhow::Error>,
 ) -> Result<()> {
-    let mut stdout = std::io::stdout().lock();
-    write_config_report_with_failure(
-        &mut stdout,
-        ctx,
-        profile_name,
-        profile_source,
-        resolved,
-        legacy_failure,
-    )
+    crate::stdout::stream("configuration report", |out| {
+        write_config_report_with_failure(
+            out,
+            ctx,
+            profile_name,
+            profile_source,
+            resolved,
+            legacy_failure,
+        )
+    })
 }
 
 #[cfg(test)]
