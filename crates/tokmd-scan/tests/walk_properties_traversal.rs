@@ -4,9 +4,6 @@
 //! to verify structural invariants: relative paths, sorting, max_files caps,
 //! and file_size accuracy.
 
-#[path = "../src/walk/git/command.rs"]
-mod fixture_git;
-
 use proptest::prelude::*;
 use std::path::PathBuf;
 use tempfile::TempDir;
@@ -283,6 +280,16 @@ proptest! {
 // Gitignore + traversal interaction
 // ============================================================================
 
+// These properties exercise the fallback walker. A marker enables .gitignore
+// without building a real repository and an empty index for every sample.
+fn ignore_fixture() -> std::io::Result<TempDir> {
+    let tmp = TempDir::new()?;
+    std::fs::create_dir(tmp.path().join(".git"))?;
+    // Give the fixture precedence over global excludes such as *.rs.
+    std::fs::write(tmp.path().join(".gitignore"), "*.log\n!*.rs\n")?;
+    Ok(tmp)
+}
+
 proptest! {
     /// Files matching a .gitignore glob never appear in list_files output.
     #[test]
@@ -290,27 +297,21 @@ proptest! {
         good_names in prop::collection::vec("[a-z]{1,6}\\.rs", 1..=5),
         bad_names in prop::collection::vec("[a-z]{1,6}\\.log", 1..=5),
     ) {
-        let tmp = TempDir::new().unwrap();
-        // git init so .gitignore is honoured by the ignore crate
-        fixture_git::git_cmd()
-            .arg("init")
-            .current_dir(tmp.path())
-            .stdout(std::process::Stdio::null())
-            .stderr(std::process::Stdio::null())
-            .status()
-            .unwrap();
-        std::fs::write(tmp.path().join(".gitignore"), "*.log\n").unwrap();
+        let tmp = ignore_fixture()?;
 
         for name in &good_names {
-            std::fs::write(tmp.path().join(name), "good").unwrap();
+            std::fs::write(tmp.path().join(name), "good")?;
         }
         for name in &bad_names {
-            std::fs::write(tmp.path().join(name), "bad").unwrap();
+            std::fs::write(tmp.path().join(name), "bad")?;
         }
 
-        let files = list_files(tmp.path(), None).unwrap();
+        let files = list_files(tmp.path(), None)?;
         let names: Vec<String> = files.iter().map(|p| p.to_string_lossy().to_string()).collect();
 
+        for good in &good_names {
+            prop_assert!(names.contains(good), "missing control file {}", good);
+        }
         for bad in &bad_names {
             prop_assert!(
                 !names.contains(bad),
@@ -326,22 +327,13 @@ proptest! {
         good_names in prop::collection::hash_set("[a-z]{1,6}\\.rs", 1..=5),
     ) {
         let good_names: Vec<String> = good_names.into_iter().collect();
-        let tmp = TempDir::new().unwrap();
-        // git init so .gitignore is honoured by the ignore crate
-        fixture_git::git_cmd()
-            .arg("init")
-            .current_dir(tmp.path())
-            .stdout(std::process::Stdio::null())
-            .stderr(std::process::Stdio::null())
-            .status()
-            .unwrap();
-        std::fs::write(tmp.path().join(".gitignore"), "*.log\n").unwrap();
+        let tmp = ignore_fixture()?;
 
         for name in &good_names {
-            std::fs::write(tmp.path().join(name), "good").unwrap();
+            std::fs::write(tmp.path().join(name), "good")?;
         }
 
-        let files = list_files(tmp.path(), None).unwrap();
+        let files = list_files(tmp.path(), None)?;
         let names: Vec<String> = files.iter().map(|p| p.to_string_lossy().to_string()).collect();
 
         for good in &good_names {
