@@ -1,7 +1,9 @@
-"""Run the Linux setup and offline checks with local tools and a cached Node."""
+"""Run the Linux setup and offline checks with local tools and a tiny Node archive."""
+import hashlib
 import shutil
 import subprocess
 import sys
+import tarfile
 import tempfile
 import unittest
 from pathlib import Path
@@ -30,14 +32,14 @@ class CloudSetup(unittest.TestCase):
         for name in ("git", "cc"):
             self.tool(base / name, 'test "$1" = --version')
         tools = self.home / ".local/share/tokmd-codex"
-        node = tools / "node/v25.1.0"
-        self.tool(node / "bin/node", 'echo "v25.1.0"')
-        (node.parent / "current").symlink_to(node.name)
+        self.node = tools / "node/v25.1.0"
+        self.env.update(NODE_ARCHIVE="node-v25.1.0-linux-x64.tar.xz", SHA256="0" * 64)
         self.tool(tools / "uv/uv", 'echo "uv"')
         self.tool(cargo / "bin/uname", 'echo "x86_64"')
         self.tool(cargo / "bin/curl", """
 case "$*" in
-    */latest/SHASUMS256.txt) printf '%064d  node-v25.1.0-linux-x64.tar.xz\\n' 0 ;;
+    */latest/SHASUMS256.txt) printf '%s  %s\\n' "$SHA256" "$NODE_ARCHIVE" ;;
+    */v25.1.0/"$NODE_ARCHIVE -o "*) cp "$HOME/$NODE_ARCHIVE" "$7" ;;
     */uv/install.sh) echo 'test -x "$UV_UNMANAGED_INSTALL/uv"' ;;
     *) exit 5 ;;
 esac""")
@@ -52,16 +54,44 @@ if [ "$*" = "$MISSING" ]; then exit 8; fi""")
         path.write_text('#!/bin/sh\nset -e\necho "${0##*/} $*" >> "$TRACE"\n' + body + '\n')
         path.chmod(0o755)
 
-    def invoke(self, *args, missing=""):
+    def cache_node(self):
+        self.tool(self.node / "bin/node", 'echo "v25.1.0"')
+        (self.node.parent / "current").symlink_to(self.node.name)
+
+    def invoke(self, *args, missing="", expected=0):
         self.trace.write_text("")
         result = subprocess.run(
             [shutil.which("bash"), str(SCRIPT), *args], cwd=self.home, capture_output=True,
             text=True, timeout=10, env=dict(self.env, MISSING=missing),
         )
-        self.assertEqual(result.returncode, 8 if missing else 0, result.stderr)
+        self.assertEqual(result.returncode, 8 if missing else expected, result.stderr)
         return self.trace.read_text().splitlines()
 
+    def test_cold_setup_verifies_extracts_and_activates_node(self):
+        for name in ("cp", "mktemp", "mv", "rm", "sha256sum", "tar", "xz"):
+            (self.home / "base" / name).symlink_to(shutil.which(name))
+        archive = self.home / self.env["NODE_ARCHIVE"]
+        source = self.home / "node-v25.1.0-linux-x64"
+        self.tool(source / "bin/node", 'echo "v25.1.0"')
+        with tarfile.open(archive, "w:xz") as bundle:
+            bundle.add(source, arcname=source.name)
+
+        current = self.node.parent / "current"
+        # A mismatched checksum must neither install nor activate the archive.
+        self.invoke(expected=1)
+        self.assertFalse(self.node.exists())
+        self.assertFalse(current.is_symlink())
+        self.env["SHA256"] = hashlib.sha256(archive.read_bytes()).hexdigest()
+        calls = self.invoke()
+        self.assertIn("node --version", calls)
+        self.assertTrue(current.is_symlink())
+        self.assertEqual(current.resolve(), self.node)
+        self.assertEqual((current / "bin/node").read_bytes(), (source / "bin/node").read_bytes())
+        self.assertFalse(list(self.node.parent.glob(".install.*")))
+        self.assertIn("node --version", self.invoke("--check"))
+
     def test_setup_installs_both_gate_components_and_fetches_with_lock(self):
+        self.cache_node()
         for _ in range(2):
             calls = self.invoke()
             for name in ("stable", "1.95.0"):
@@ -72,17 +102,26 @@ if [ "$*" = "$MISSING" ]; then exit 8; fi""")
             self.assertIn("rustup run 1.95.0 cargo fetch --locked --manifest-path Cargo.toml", calls)
 
     def test_documented_gate_works_in_a_new_shell(self):
+        self.cache_node()
         self.invoke()
         gate = "rustup run stable cargo --locked xtask gate --check"
         command = 'export PATH="${CARGO_HOME:-$HOME/.cargo}/bin:$PATH"\n' + gate
-        self.assertIn(command, (ROOT / "CONTRIBUTING.md").read_text())
+        docs = (ROOT / "CONTRIBUTING.md").read_text()
+        self.assertIn(command, docs)
+        self.assertIn("export CARGO_HOME=", docs)
+        tools = ('"$HOME/.local/share/tokmd-codex/node/current/bin/node" --version\n'
+                 '"$HOME/.local/share/tokmd-codex/uv/uv" --version')
+        self.assertIn(tools, docs)
+        env = self.env.copy()
+        env.pop("CARGO_HOME")
         subprocess.run(
-            [shutil.which("bash"), "-ec", command], cwd=self.home,
-            env=self.env, check=True, timeout=10,
+            [shutil.which("bash"), "-ec", tools + '\nexport CARGO_HOME="$HOME/custom cargo"\n' + command],
+            cwd=self.home, env=env, check=True, capture_output=True, timeout=10,
         )
-        self.assertEqual(self.trace.read_text().splitlines()[-1], gate)
+        self.assertEqual(self.trace.read_text().splitlines()[-3:], ["node --version", "uv --version", gate])
 
     def test_check_is_offline_and_stops_on_missing_components_or_cache(self):
+        self.cache_node()
         metadata = "run 1.95.0 cargo metadata --locked --offline --format-version 1"
         required = [f"run {channel} cargo {component} --version"
                     for channel in ("stable", "1.95.0") for component in ("fmt", "clippy")]
