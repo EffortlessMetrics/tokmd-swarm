@@ -802,12 +802,17 @@ kind = "rust"
 paths = [
   "crates/tokmd-analysis/src/assets/**",
   "crates/tokmd-analysis/src/content/**",
+  "crates/tokmd-analysis/src/io_cache.rs",
+  "crates/tokmd-analysis/src/io_trace.rs",
   "crates/tokmd-analysis/tests/synthetic_private_key_security_pipeline.rs",
 ]
 packages = ["tokmd-analysis"]
 proof = [
   "cargo test -p tokmd-analysis --all-features assets --verbose",
   "cargo test -p tokmd-analysis --all-features content --verbose",
+  "cargo test --locked -p tokmd-analysis --all-features --lib io_ --verbose",
+  "cargo test --locked -p tokmd-analysis --no-default-features --lib io_ --verbose",
+  "cargo clippy --locked -p tokmd-analysis --no-default-features --lib -- -D warnings",
 ]
 mutation = true
 coverage = true
@@ -1215,6 +1220,7 @@ proof = [
   "cargo test -p tokmd --test file_path_recovery_w904 --features analysis --locked --verbose",
   "cargo test -p tokmd --test cli_jsonl_recovery --features analysis --locked --verbose",
   "cargo test -p tokmd --test cli_run_receipt --test cli_run_export_references --features analysis --locked --verbose",
+  "cargo test --locked -p tokmd --test cli_run_redaction --features analysis --verbose",
 ]
 mutation = true
 coverage = true
@@ -1624,6 +1630,8 @@ coverage = false
 name = "file_policy"
 kind = "non_rust"
 paths = [
+  "xtask/tests/support/git.rs",
+  "xtask/src/tasks/file_policy.rs",
   "_fix_branch.ps1",
   "run_checks.ps1",
   "run_tests.bat",
@@ -1634,6 +1642,7 @@ paths = [
 ]
 proof = [
   "cargo xtask check-file-policy",
+  "cargo test -p xtask file_policy",
 ]
 reason = "Non-Rust file allowlist governance: every non-Rust file in the repo must match an explicit allow entry."
 mutation = false
