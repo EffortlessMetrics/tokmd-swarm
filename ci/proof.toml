@@ -784,6 +784,7 @@ proof = [
   "cargo test -p tokmd-analysis --all-features assets --verbose",
   "cargo test -p tokmd-analysis --all-features content --verbose",
   "cargo test --locked -p tokmd-analysis --all-features --lib io_ --verbose",
+  "cargo test --locked -p tokmd-analysis --no-default-features --lib io_ --verbose",
   "cargo clippy --locked -p tokmd-analysis --no-default-features --lib -- -D warnings",
 ]
 mutation = true
