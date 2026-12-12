@@ -75,54 +75,23 @@ const HIGH_COMPLEXITY_THRESHOLD: usize = 10;
 /// # assert_eq!(complex(-1), 0);
 /// ```
 pub fn estimate_cyclomatic_complexity(content: &str, language: &str) -> CyclomaticComplexity {
-    let lang = language.to_lowercase();
-    let source = super::CodeLines::new(content, &lang);
-    let lines = source.lines();
-
-    if lines.is_empty() {
-        return CyclomaticComplexity::default();
-    }
-
-    // Get function spans using shared language detection.
-    let spans = functions::function_spans_for_language(&lines, &lang);
-
-    if spans.is_empty() {
-        return CyclomaticComplexity::default();
-    }
-
-    let mut complexities: Vec<(String, usize, usize)> = Vec::new(); // (name, line, cc)
-
-    for span in &spans {
-        let func_name = functions::extract_function_name(&lines, span.start_line, &lang);
-        let func_lines: Vec<&str> = lines[span.start_line..=span.end_line].to_vec();
-        let cc = scoring::calculate_cyclomatic_complexity(&func_lines, &lang);
-        complexities.push((func_name, span.start_line + 1, cc)); // 1-indexed line
-    }
-
-    let total_cc: usize = complexities.iter().map(|(_, _, cc)| cc).sum();
-    let max_cc = complexities.iter().map(|(_, _, cc)| *cc).max().unwrap_or(0);
-    let function_count = complexities.len();
-    let avg_cc = if function_count > 0 {
-        total_cc as f64 / function_count as f64
-    } else {
-        0.0
-    };
-
-    let high_complexity_functions: Vec<HighComplexityFunction> = complexities
-        .iter()
-        .filter(|(_, _, cc)| *cc > HIGH_COMPLEXITY_THRESHOLD)
-        .map(|(name, line, cc)| HighComplexityFunction {
-            name: name.clone(),
-            line: *line,
-            complexity: *cc,
-        })
-        .collect();
-
+    let summary = functions::summarize(
+        content,
+        language,
+        functions::function_spans_for_language,
+        scoring::calculate_cyclomatic_complexity,
+        HIGH_COMPLEXITY_THRESHOLD,
+        |name, line, complexity| HighComplexityFunction {
+            name,
+            line,
+            complexity,
+        },
+    );
     CyclomaticComplexity {
-        total_cc,
-        max_cc,
-        avg_cc,
-        high_complexity_functions,
-        function_count,
+        total_cc: summary.total,
+        max_cc: summary.max,
+        avg_cc: summary.avg,
+        function_count: summary.function_count,
+        high_complexity_functions: summary.high,
     }
 }
