@@ -154,7 +154,13 @@ fn escape_literal_glob_path(display: &str) -> String {
     for ch in display.chars() {
         match ch {
             '\\' => pattern.push_str(r"\\"),
-            // Gitignore trims trailing whitespace unless the glob quotes it.
+            // Globset matches byte classes. Quote a multibyte space as one
+            // literal alternative so gitignore cannot trim a trailing space.
+            c if !c.is_ascii() && c.is_whitespace() => {
+                pattern.push('{');
+                pattern.push(c);
+                pattern.push('}');
+            }
             c if matches!(c, '*' | '?' | '[' | ']' | '{' | '}') || c.is_whitespace() => {
                 pattern.push('[');
                 pattern.push(ch);
@@ -257,6 +263,34 @@ mod tests {
             .flat_map(|lang| lang.reports.iter().map(|report| &report.name))
             .collect();
         assert_eq!(paths, [&sibling]);
+        Ok(())
+    }
+
+    #[test]
+    fn exact_outputs_match_multibyte_whitespace_without_hiding_siblings() -> anyhow::Result<()> {
+        let dir = tempfile::tempdir()?;
+        let root = dir.path();
+        let outputs = [root.join("out\u{a0}pack"), root.join("packet\u{2007}")];
+        let siblings = [root.join("out pack"), root.join("packet")];
+        for path in outputs.iter().chain(&siblings) {
+            std::fs::create_dir(path)?;
+            std::fs::write(path.join("sample.rs"), "fn sample() {}\n")?;
+        }
+        let options = tokmd_settings::ScanOptions {
+            config: tokmd_types::ConfigMode::None,
+            ..Default::default()
+        };
+        let scan = crate::scan_excluding_outputs(
+            &[root.to_path_buf()],
+            &options,
+            &outputs.each_ref().map(PathBuf::as_path),
+        )?;
+        let mut selected: Vec<_> = scan
+            .values()
+            .flat_map(|language| language.reports.iter().map(|report| report.name.clone()))
+            .collect();
+        selected.sort();
+        assert_eq!(selected, siblings.map(|path| path.join("sample.rs")));
         Ok(())
     }
 
