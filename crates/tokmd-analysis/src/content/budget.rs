@@ -8,6 +8,38 @@ use super::io;
 
 pub(crate) const DEFAULT_MAX_FILE_BYTES: u64 = 128 * 1024;
 
+/// Only trust an incomplete trailing code point when the reader actually cut
+/// the file. A malformed byte sequence or a NUL still rejects the whole sample.
+pub(crate) struct SourceSample {
+    bytes: Vec<u8>,
+    clipped: bool,
+}
+
+impl SourceSample {
+    pub(crate) fn as_text(&self) -> Option<&str> {
+        io::as_text(&self.bytes).or_else(|| {
+            if !self.clipped {
+                return None;
+            }
+            let error = std::str::from_utf8(&self.bytes).err()?;
+            if error.error_len().is_some() {
+                return None;
+            }
+            io::as_text(self.bytes.get(..error.valid_up_to())?)
+        })
+    }
+
+    pub(super) fn tag_text(&self) -> Option<&str> {
+        let text = self.as_text()?;
+        // A cut at the end of "TODO" in "TODO_app" is not a delimiter.
+        Some(if self.clipped {
+            text.trim_end_matches(io::is_tag_continuation)
+        } else {
+            text
+        })
+    }
+}
+
 pub(crate) struct ReadBudget {
     remaining: u64,
     per_file: u64,
@@ -37,11 +69,14 @@ impl ReadBudget {
         self.remaining = self.remaining.saturating_sub(bytes as u64);
     }
 
-    pub(crate) fn read_head(&mut self, path: &Path) -> Result<Vec<u8>> {
+    pub(crate) fn read_source(&mut self, path: &Path) -> Result<SourceSample> {
+        let limit = self.limit();
         let mut consumed = 0;
-        let result = io::read_head_counted(path, self.limit(), &mut consumed);
+        let result = io::read_head_counted(path, limit, &mut consumed);
         self.charge(consumed);
-        result
+        let bytes = result?;
+        let clipped = bytes.len() == limit && path.metadata()?.len() > limit as u64;
+        Ok(SourceSample { bytes, clipped })
     }
 
     pub(super) fn read_lines(&mut self, path: &Path, max_lines: usize) -> Result<Vec<String>> {

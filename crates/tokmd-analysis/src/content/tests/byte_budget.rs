@@ -41,8 +41,9 @@ fn todo_charges_binary_files_and_caps_the_last_read() -> Result<()> {
     let dir = tempfile::tempdir()?;
     let root = dir.path();
     let (files, _) = fixture();
-    fs::write(root.join(&files[0]), b"\0\0")?;
-    fs::write(root.join(&files[1]), b"TODO FIXME")?;
+    let [a, b] = &files;
+    fs::write(root.join(a), b"\0\0")?;
+    fs::write(root.join(b), b"TODO FIXME")?;
     for (total, per_file, expected) in [
         (0, u64::MAX, 0),
         (1, u64::MAX, 0),
@@ -71,15 +72,16 @@ fn imports_count_raw_bytes_and_never_parse_a_cut_target() -> Result<()> {
     let dir = tempfile::tempdir()?;
     let root = dir.path();
     let (files, export) = fixture();
+    let [a, b] = &files;
     let last = "use serde_json::Value;";
-    fs::write(root.join(&files[1]), last)?;
+    fs::write(root.join(b), last)?;
     for first in [
         b"\r\n\r\n".as_slice(),
         b"\n\n",
         b"\xff\n",
         b"// \xc3\xa9\r\n",
     ] {
-        fs::write(root.join(&files[0]), first)?;
+        fs::write(root.join(a), first)?;
         let exact = first.len() + last.len();
         for (limit, expected) in [(0, 0), (first.len() + 9, 0), (exact - 1, 0), (exact, 1)] {
             let limits = ContentLimits {
@@ -109,12 +111,10 @@ fn source_metrics_use_only_the_remaining_bytes() -> Result<()> {
     let dir = tempfile::tempdir()?;
     let root = dir.path();
     let (files, export) = fixture();
+    let [a, b] = &files;
     let first = "pub fn kept() { let a = 1; }\n";
-    fs::write(root.join(&files[0]), first)?;
-    fs::write(
-        root.join(&files[1]),
-        "    pub fn ignored() { let b = 2; }\n",
-    )?;
+    fs::write(root.join(a), first)?;
+    fs::write(root.join(b), "    pub fn ignored() { let b = 2; }\n")?;
     let limits = AnalysisLimits {
         max_bytes: Some(first.len() as u64 + 1),
         ..Default::default()
@@ -126,7 +126,7 @@ fn source_metrics_use_only_the_remaining_bytes() -> Result<()> {
     #[cfg(feature = "halstead")]
     {
         use crate::halstead::build_halstead_report;
-        let first = build_halstead_report(root, &files[..1], &export, &limits)?;
+        let first = build_halstead_report(root, std::slice::from_ref(a), &export, &limits)?;
         let both = build_halstead_report(root, &files, &export, &limits)?;
         assert!(first.length > 0);
         assert_eq!(both.length, first.length);
@@ -140,8 +140,9 @@ fn entropy_divides_remaining_bytes_between_head_and_tail() -> Result<()> {
     let dir = tempfile::tempdir()?;
     let root = dir.path();
     let (files, export) = fixture();
-    fs::write(root.join(&files[0]), "aaaa")?;
-    fs::write(root.join(&files[1]), "bbbbbbbb")?;
+    let [a, b] = &files;
+    fs::write(root.join(a), "aaaa")?;
+    fs::write(root.join(b), "bbbbbbbb")?;
     let limits = tokmd_analysis_types::AnalysisLimits {
         max_bytes: Some(7),
         max_file_bytes: Some(5),
@@ -158,8 +159,9 @@ fn cache_hits_spend_the_same_budget_and_exhaustion_skips_missing_files() -> Resu
     let dir = tempfile::tempdir()?;
     let root = dir.path();
     let files = ["a", "b", "missing"].map(PathBuf::from);
-    fs::write(root.join(&files[0]), b"\n")?;
-    fs::write(root.join(&files[1]), b"TODO FIXME")?;
+    let [a, b, _] = &files;
+    fs::write(root.join(a), b"\n")?;
+    fs::write(root.join(b), b"TODO FIXME")?;
     let limits = ContentLimits {
         max_bytes: Some(6),
         max_file_bytes: None,
@@ -170,5 +172,68 @@ fn cache_hits_spend_the_same_budget_and_exhaustion_skips_missing_files() -> Resu
     assert_eq!((first?.total, second?.total), (1, 1));
     assert_eq!(cache.hits, 2);
     assert_eq!(cache.bytes_served, 6);
+    Ok(())
+}
+
+#[test]
+fn clipped_identifiers_do_not_create_new_tags() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let root = dir.path();
+    let files = [PathBuf::from("sample.rs")];
+    let path = root.join("sample.rs");
+    for (source, expected) in [("// TODO_app", 0), ("// TODOé", 0), ("// TODO", 1)] {
+        fs::write(&path, source)?;
+        for cap in 7..=source.len() {
+            let limits = ContentLimits {
+                max_bytes: Some(cap as u64),
+                max_file_bytes: None,
+            };
+            assert_eq!(
+                build_todo_report(root, &files, &limits, 1)?.total,
+                expected,
+                "source {source:?} with cap {cap}"
+            );
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn split_utf8_keeps_complete_source_but_invalid_text_is_still_skipped() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let root = dir.path();
+    let (files, export) = fixture();
+    #[cfg(not(feature = "walk"))]
+    let _ = export;
+    let [a, _] = &files;
+    let path = root.join(a);
+    let files = std::slice::from_ref(a);
+    let prefix = "pub fn ok() {}\n// TODO\n";
+    let cap = prefix.len() as u64 + 1;
+    let limits = ContentLimits {
+        max_bytes: Some(cap),
+        max_file_bytes: None,
+    };
+    for (tail, expected) in [
+        ("é\n".as_bytes(), 1),
+        (b"\xc3".as_slice(), 0),
+        (b"\xff\n", 0),
+        (b"\0\n", 0),
+    ] {
+        fs::write(&path, [prefix.as_bytes(), tail].concat())?;
+        assert_eq!(build_todo_report(root, files, &limits, 1)?.total, expected);
+        #[cfg(feature = "walk")]
+        {
+            let limits = tokmd_analysis_types::AnalysisLimits {
+                max_file_bytes: Some(cap),
+                ..Default::default()
+            };
+            let cc =
+                crate::complexity::build_complexity_report(root, files, &export, &limits, false)?;
+            assert_eq!(cc.total_functions, expected);
+            let api = crate::api_surface::build_api_surface_report(root, files, &export, &limits)?;
+            assert_eq!(api.public_items, expected);
+        }
+    }
     Ok(())
 }

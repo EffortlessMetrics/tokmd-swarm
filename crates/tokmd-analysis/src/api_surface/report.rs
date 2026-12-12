@@ -64,12 +64,12 @@ pub(crate) fn build_api_surface_report(
         }
 
         let path = root.join(rel);
-        let bytes = match budget.read_head(&path) {
+        let sample = match budget.read_source(&path) {
             Ok(b) => b,
             Err(_) => continue,
         };
 
-        let Some(text) = crate::content::io::as_text(&bytes) else {
+        let Some(text) = sample.as_text() else {
             continue;
         };
         let symbols = symbols::extract_symbols(&row.lang, text);

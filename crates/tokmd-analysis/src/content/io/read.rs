@@ -1,7 +1,9 @@
 //! Bounded file-reading helpers for content analysis.
 
 use std::fs::File;
-use std::io::{BufRead, BufReader, Read, Seek, SeekFrom};
+use std::io::{BufRead, BufReader, Read};
+#[cfg_attr(not(fuzzing), cfg(any(test, feature = "walk")))]
+use std::io::{Seek, SeekFrom};
 use std::path::Path;
 
 use anyhow::{Context, Result};
@@ -15,6 +17,7 @@ fn read_head_from(reader: impl Read, max_bytes: usize, consumed: &mut usize) -> 
     Ok(buf)
 }
 
+#[cfg_attr(not(fuzzing), cfg(any(test, feature = "walk")))]
 pub(super) fn read_head(path: &Path, max_bytes: usize) -> Result<Vec<u8>> {
     read_head_counted(path, max_bytes, &mut 0)
 }
@@ -29,6 +32,7 @@ pub(super) fn read_head_counted(
     read_head_from(&mut file, max_bytes, consumed)
 }
 
+#[cfg_attr(not(fuzzing), cfg(any(test, feature = "walk")))]
 pub(super) fn read_head_tail(path: &Path, max_bytes: usize) -> Result<Vec<u8>> {
     if max_bytes == 0 {
         return Ok(Vec::new());
@@ -105,6 +109,7 @@ pub(super) fn read_lines_counted(
     Ok(lines)
 }
 
+#[cfg_attr(not(fuzzing), cfg(any(test, feature = "walk")))]
 pub(super) fn read_text_capped(path: &Path, max_bytes: usize) -> Result<String> {
     let bytes = read_head(path, max_bytes)?;
     Ok(String::from_utf8_lossy(&bytes).to_string())

@@ -33,6 +33,9 @@ mod read;
 #[path = "io/tags.rs"]
 mod tags;
 
+#[cfg(not(fuzzing))]
+pub(super) use tags::is_tag_continuation;
+
 pub fn read_head(path: &Path, max_bytes: usize) -> Result<Vec<u8>> {
     read_head_counted(path, max_bytes, &mut 0)
 }
@@ -65,6 +68,7 @@ pub(super) fn read_head_counted(
     }
 }
 
+#[cfg_attr(not(fuzzing), cfg(any(test, feature = "walk")))]
 pub fn read_head_tail(path: &Path, max_bytes: usize) -> Result<Vec<u8>> {
     #[cfg(not(fuzzing))]
     {
@@ -98,6 +102,7 @@ pub(super) fn read_lines_counted(
     read::read_lines_counted(path, max_lines, max_bytes, consumed)
 }
 
+#[cfg_attr(not(fuzzing), cfg(any(test, feature = "walk")))]
 pub fn read_text_capped(path: &Path, max_bytes: usize) -> Result<String> {
     #[cfg(not(fuzzing))]
     crate::io_trace::record(crate::io_trace::IoReadMode::TextCapped, max_bytes, path);
@@ -161,6 +166,7 @@ pub(crate) fn count_delimited_tags(text: &str, tag_names: &[&str]) -> Vec<(Strin
     tags::count_delimited_tags(text, tag_names)
 }
 
+#[cfg_attr(not(fuzzing), cfg(any(test, feature = "walk")))]
 pub fn entropy_bits_per_byte(bytes: &[u8]) -> f32 {
     bytes::entropy_bits_per_byte(bytes)
 }

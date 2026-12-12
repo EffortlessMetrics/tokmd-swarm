@@ -14,6 +14,7 @@ use tokmd_scan::round_f64;
 use budget::ReadBudget;
 
 pub(crate) mod budget;
+#[cfg(any(test, feature = "walk"))]
 pub(crate) mod complexity;
 pub(crate) mod io;
 
@@ -46,8 +47,8 @@ pub(crate) fn build_todo_report(
             break;
         }
         let path = root.join(rel);
-        let bytes = budget.read_head(&path)?;
-        let Some(text) = crate::content::io::as_text(&bytes) else {
+        let sample = budget.read_source(&path)?;
+        let Some(text) = sample.tag_text() else {
             continue;
         };
         for (tag, count) in crate::content::io::count_delimited_tags(text, &tags) {
