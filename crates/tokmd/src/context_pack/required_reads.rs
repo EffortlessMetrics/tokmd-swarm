@@ -380,7 +380,7 @@ pub(crate) fn policy_exclusions(
 fn context_pack_required_read_matrix() -> Result<()> {
     required_read_matrix(|_, selected, compress| {
         let mut out = Vec::new();
-        super::write_bundle_output(&mut out, selected, compress, &[])?;
+        super::write_bundle_output(&mut out, selected, compress, &super::SourcePaths::Direct)?;
         Ok(out)
     })
 }
@@ -390,7 +390,7 @@ fn context_pack_required_read_matrix() -> Result<()> {
 fn context_pack_dangling_selected_symlink() -> Result<()> {
     dangling_symlink_matrix(|_, selected, compress| {
         let mut out = Vec::new();
-        super::write_bundle_output(&mut out, selected, compress, &[])?;
+        super::write_bundle_output(&mut out, selected, compress, &super::SourcePaths::Direct)?;
         Ok(out)
     })
 }
@@ -399,7 +399,7 @@ fn context_pack_dangling_selected_symlink() -> Result<()> {
 fn context_pack_missing_policy_exclusions() -> Result<()> {
     policy_exclusions(|_, selected, compress| {
         let mut out = Vec::new();
-        super::write_bundle_output(&mut out, selected, compress, &[])?;
+        super::write_bundle_output(&mut out, selected, compress, &super::SourcePaths::Direct)?;
         Ok(out)
     })
 }

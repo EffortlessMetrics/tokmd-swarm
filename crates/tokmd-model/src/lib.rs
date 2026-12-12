@@ -71,8 +71,9 @@ pub fn avg(lines: usize, files: usize) -> usize {
 /// Normalize a path for portable output.
 ///
 /// - Uses `/` separators
-/// - Strips leading `./`
-/// - Optionally strips a user-provided prefix (after normalization)
+/// - Strips repeated leading `./`
+/// - Optionally strips a user-provided prefix (after normalizing both
+///   the path and the prefix the same way)
 ///
 /// # Examples
 ///
@@ -91,48 +92,37 @@ pub fn avg(lines: usize, files: usize) -> usize {
 /// ```
 #[inline]
 pub fn normalize_path(path: &Path, strip_prefix: Option<&Path>) -> String {
-    let s_cow = path.to_string_lossy();
-    let s: Cow<str> = if s_cow.contains('\\') {
-        Cow::Owned(s_cow.replace('\\', "/"))
-    } else {
-        s_cow
-    };
-
-    let mut slice: &str = &s;
-
-    // Strip leading ./ first, so strip_prefix can match against "src/" instead of "./src/"
-    if let Some(stripped) = slice.strip_prefix("./") {
-        slice = stripped;
-    }
-
+    let normalized_path = portable_separators(path);
+    let mut slice = normalized_path.trim_start_matches("./");
     if let Some(prefix) = strip_prefix {
-        let p_cow = prefix.to_string_lossy();
-        // Strip leading ./ from prefix so it can match normalized paths
-        let p_source = p_cow.as_ref();
-        let mut p_slice = p_source.strip_prefix("./").unwrap_or(p_source);
-        let normalized_prefix;
-        if p_slice.contains('\\') {
-            normalized_prefix = p_slice.replace('\\', "/");
-            p_slice = &normalized_prefix;
-        }
-
-        if let Some(stripped) = strip_path_prefix(slice, p_slice) {
+        let normalized_prefix = portable_separators(prefix);
+        let prefix = normalized_prefix.trim_start_matches("./");
+        if !prefix.is_empty()
+            && let Some(stripped) = strip_path_prefix(slice, prefix)
+        {
             slice = stripped;
         }
     }
 
+    // Prefix removal can expose more separators and dot segments.
     slice = slice.trim_start_matches('/');
-
-    // After trimming slashes, we might be left with a leading ./ (e.g. from "/./")
-    if let Some(stripped) = slice.strip_prefix("./") {
-        slice = stripped;
+    while let Some(rest) = slice.strip_prefix("./") {
+        slice = rest.trim_start_matches('/');
     }
-    slice = slice.trim_start_matches('/');
 
-    if slice.len() == s.len() {
-        s.into_owned()
+    if slice.len() == normalized_path.len() {
+        normalized_path.into_owned()
     } else {
-        slice.to_string()
+        slice.to_owned()
+    }
+}
+
+fn portable_separators(path: &Path) -> Cow<'_, str> {
+    let value = path.to_string_lossy();
+    if value.contains('\\') {
+        Cow::Owned(value.replace('\\', "/"))
+    } else {
+        value
     }
 }
 

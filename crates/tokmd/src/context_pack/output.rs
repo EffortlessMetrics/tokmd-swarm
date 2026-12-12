@@ -6,6 +6,7 @@ use std::path::Path;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use anyhow::{Context, Result};
+use tokmd_scan::__cli::DestinationError;
 use tokmd_types::{
     CONTEXT_SCHEMA_VERSION, ContextFileRow, ContextLogRecord, ContextReceipt, SCHEMA_VERSION,
     ToolInfo,
@@ -32,14 +33,15 @@ pub(crate) fn determine_output_destination(args: &cli::CliContextArgs) -> String
 /// are built first because they are bounded receipt-like outputs.
 pub(crate) fn write_to_destination(
     args: &cli::CliContextArgs,
-    selected: &[ContextFileRow],
+    sources: &super::SourcePaths<'_>,
     budget: usize,
     used_tokens: usize,
     utilization: f64,
     select_result: &SelectResult,
 ) -> Result<usize> {
+    let selected = &select_result.selected;
     match args.output_mode {
-        cli::ContextOutput::Bundle => write_bundle_to_destination(args, selected, select_result),
+        cli::ContextOutput::Bundle => write_bundle_to_destination(args, sources, select_result),
         cli::ContextOutput::List | cli::ContextOutput::Json => {
             let content = match args.output_mode {
                 cli::ContextOutput::List => {
@@ -60,7 +62,7 @@ pub(crate) fn write_to_destination(
             if let Some(ref out_path) = args.output {
                 write_output_file(out_path, &content, args.force)?;
             } else {
-                print!("{content}");
+                crate::stdout::bytes("context report", content)?;
             }
 
             Ok(total_bytes)
@@ -102,11 +104,23 @@ pub(crate) fn append_context_log_record(
     append_log_record(path, &log_record)
 }
 
+fn output_open_error(path: &Path, force: bool, action: &str) -> DestinationError {
+    DestinationError(if !force && path.exists() {
+        format!(
+            "Output file already exists: {}. Use --force to overwrite.",
+            path.display()
+        )
+    } else {
+        format!("Failed to {action} output file: {}", path.display())
+    })
+}
+
 fn write_bundle_to_destination(
     args: &cli::CliContextArgs,
-    selected: &[ContextFileRow],
+    sources: &super::SourcePaths<'_>,
     select_result: &SelectResult,
 ) -> Result<usize> {
+    let selected = &select_result.selected;
     if let Some(ref out_path) = args.output {
         let file = if args.force {
             OpenOptions::new()
@@ -120,52 +134,43 @@ fn write_bundle_to_destination(
                 .create_new(true)
                 .open(out_path)
         }
-        .with_context(|| {
-            if !args.force && out_path.exists() {
-                format!(
-                    "Output file already exists: {}. Use --force to overwrite.",
-                    out_path.display()
-                )
-            } else {
-                format!("Failed to create output file: {}", out_path.display())
-            }
-        })?;
+        .with_context(|| output_open_error(out_path, args.force, "create"))?;
 
         let mut counter = CountingWriter::new(file);
-        write_bundle_output(
-            &mut counter,
-            selected,
-            args.compress,
-            args.paths.as_deref().unwrap_or_default(),
-        )?;
+        write_bundle_output(&mut counter, selected, args.compress, sources)?;
         counter.flush()?;
 
         let bytes = counter.bytes() as usize;
-        eprintln!("Wrote {}", out_path.display());
+        crate::diagnostic(format_args!("Wrote {}", out_path.display()));
         Ok(bytes)
     } else {
-        let stdout = std::io::stdout();
-        let mut counter = CountingWriter::new(stdout.lock());
-        write_bundle_output(
-            &mut counter,
-            selected,
-            args.compress,
-            args.paths.as_deref().unwrap_or_default(),
-        )?;
-        counter.flush()?;
+        let mut counter = CountingWriter::new(std::io::stdout().lock());
+        write_bundle_output(&mut counter, selected, args.compress, sources).map_err(|err| {
+            // Source reads already have path context. Only bare writer errors
+            // belong to the consumer, even when both operations use I/O.
+            if err
+                .chain()
+                .next()
+                .is_some_and(|cause| cause.is::<std::io::Error>())
+            {
+                err.context(crate::stdout::writing("context bundle"))
+            } else {
+                err
+            }
+        })?;
+        crate::stdout::flush(&mut counter, "context bundle")?;
+        let bytes = counter.bytes() as usize;
         // Keep opt-in progress-event stderr machine-readable.
         if selected.is_empty()
             && select_result.budget_warning.is_none()
             && std::env::var_os("TOKMD_PROGRESS_EVENTS").is_none()
         {
             // Informational guidance must not fail a successfully written bundle.
-            writeln!(
-                std::io::stderr().lock(),
+            crate::diagnostic(format_args!(
                 "No files were selected for the context bundle. Check the scan paths and ignore rules; use `tokmd check-ignore <path>` or rerun with `--mode json`."
-            )
-            .unwrap_or_default();
+            ));
         }
-        Ok(counter.bytes() as usize)
+        Ok(bytes)
     }
 }
 
@@ -218,20 +223,11 @@ fn write_output_file(path: &Path, content: &str, force: bool) -> Result<()> {
     } else {
         OpenOptions::new().write(true).create_new(true).open(path)
     }
-    .with_context(|| {
-        if !force && path.exists() {
-            format!(
-                "Output file already exists: {}. Use --force to overwrite.",
-                path.display()
-            )
-        } else {
-            format!("Failed to write output file: {}", path.display())
-        }
-    })?;
+    .with_context(|| output_open_error(path, force, "write"))?;
 
     file.write_all(content.as_bytes())
         .with_context(|| format!("Failed to write output file: {}", path.display()))?;
-    eprintln!("Wrote {}", path.display());
+    crate::diagnostic(format_args!("Wrote {}", path.display()));
     Ok(())
 }
 

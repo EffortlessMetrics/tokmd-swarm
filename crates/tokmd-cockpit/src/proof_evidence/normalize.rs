@@ -296,6 +296,7 @@ fn normalize_path_for_ref(path: &Path) -> String {
 mod tests {
     use std::path::PathBuf;
 
+    use anyhow::Context;
     use tokmd_types::cockpit::CommitMatch;
 
     use super::*;
@@ -340,6 +341,103 @@ mod tests {
         );
         assert_eq!(evidence.availability, ProofEvidenceAvailability::Available);
         assert_eq!(evidence.commit_match, CommitMatch::Exact);
+    }
+
+    #[test]
+    fn nonzero_exit_code_preserves_failure_and_policy_across_proof_inputs() -> anyhow::Result<()> {
+        for (mut artifact, source, required, reference) in [
+            (
+                proof_run_summary_artifact("abc123"),
+                "proof-run-summary.json",
+                true,
+                "proof-run-summary.json#/entries/0",
+            ),
+            (
+                proof_run_observation_artifact("abc123"),
+                "proof-run-observation.json",
+                true,
+                "proof-run-observation.json#/scopes/0",
+            ),
+            (
+                proof_executor_observation_artifact("abc123"),
+                "proof-executor-observation.json",
+                false,
+                "proof-executor-observation.json#/scopes/0",
+            ),
+        ] {
+            match &mut artifact {
+                ProofEvidenceArtifact::ProofRunSummary(summary) => {
+                    let entry = summary.entries.first_mut().context("summary entry")?;
+                    entry.exit_code = Some(1);
+                }
+                ProofEvidenceArtifact::ProofRunObservation(observation) => {
+                    let scope = observation.scopes.first_mut().context("run scope")?;
+                    scope.exit_code = Some(1);
+                }
+                ProofEvidenceArtifact::ProofExecutorObservation(observation) => {
+                    observation.status = "passed".into();
+                    observation.execution_status = "executed".into();
+                    observation.counts.executed = 1;
+                    observation.counts.passed = 1;
+                    let scope = observation.scopes.first_mut().context("executor scope")?;
+                    scope.status = "passed".into();
+                    scope.exit_code = Some(1);
+                }
+                _ => anyhow::bail!("expected a proof command fixture"),
+            }
+
+            let evidence = single_evidence(&artifact, source, Some("abc123"));
+            assert_eq!(
+                evidence.execution_status,
+                ProofExecutionStatus::ExecutedFailed,
+                "{source}"
+            );
+            assert_eq!(evidence.required, required, "{source}");
+            assert_eq!(evidence.advisory, !required, "{source}");
+            assert_eq!(evidence.availability, ProofEvidenceAvailability::Available);
+            assert_eq!(evidence.commit_match, CommitMatch::Exact);
+            assert_eq!(evidence.artifact_refs, vec![reference]);
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn summary_no_exit_code_distinguishes_failed_commands_from_unrun_entries() -> anyhow::Result<()>
+    {
+        for required in [true, false] {
+            for (status, reason, expected, availability) in [
+                (
+                    "failed",
+                    "command_failed",
+                    ProofExecutionStatus::ExecutedFailed,
+                    ProofEvidenceAvailability::Available,
+                ),
+                (
+                    "skipped",
+                    "execution_guard_disabled",
+                    ProofExecutionStatus::NotExecuted,
+                    ProofEvidenceAvailability::Missing,
+                ),
+            ] {
+                let mut artifact = proof_run_summary_artifact("abc123");
+                let ProofEvidenceArtifact::ProofRunSummary(summary) = &mut artifact else {
+                    anyhow::bail!("expected a proof-run summary");
+                };
+                let entry = summary.entries.first_mut().context("summary entry")?;
+                entry.status = status.into();
+                entry.skip_reason = reason.into();
+                entry.exit_code = None;
+                entry.required = required;
+
+                let evidence = single_evidence(&artifact, "proof-run-summary.json", Some("abc123"));
+                assert_eq!(evidence.execution_status, expected, "status={status}");
+                assert_eq!(evidence.availability, availability);
+                assert_eq!(evidence.required, required);
+                assert_eq!(evidence.advisory, !required);
+                assert_eq!(evidence.commit_match, CommitMatch::Exact);
+            }
+        }
+        Ok(())
     }
 
     #[test]
