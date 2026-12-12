@@ -15,7 +15,7 @@ pub(super) fn command(root: &Path, args: &[&str]) -> Command {
         .env_remove("TOKMD_PROFILE")
         .env_remove("TOKMD_PROGRESS_EVENTS")
         .env_remove("RUST_BACKTRACE")
-        .arg("--no-progress")
+        .args(["--no-progress", "--config", "none"])
         .args(args);
     cmd
 }
