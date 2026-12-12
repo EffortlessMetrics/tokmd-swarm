@@ -338,6 +338,7 @@ proof = [
   "cargo clippy --locked -p tokmd-core --no-default-features --lib -- -D warnings",
   "cargo check --locked -p tokmd-core --no-default-features --features analysis --lib",
   "cargo test --locked -p tokmd-core --no-default-features --features archive-zip --doc",
+  "cargo test --locked -p tokmd-core --no-default-features --features archive-zip --test archive_zip_ffi_bytemode --verbose",
   "cargo check --locked -p tokmd-core --no-default-features --features cockpit --lib",
   "cargo test -p tokmd-core lang_workflow --verbose",
   "cargo test -p tokmd-core module_workflow --verbose",

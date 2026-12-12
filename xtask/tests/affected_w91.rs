@@ -482,6 +482,7 @@ fn affected_core_ffi_parsers_check_standalone_feature_builds() -> Result<()> {
         "crates/tokmd-core/src/ffi/parse.rs",
         "crates/tokmd-core/src/ffi/settings_parse.rs",
         "crates/tokmd-core/src/ffi/byte_mode.rs",
+        "crates/tokmd-core/tests/archive_zip_ffi_bytemode.rs",
     ];
     require_proofs_once(
         &paths,
@@ -490,6 +491,7 @@ fn affected_core_ffi_parsers_check_standalone_feature_builds() -> Result<()> {
             "cargo clippy --locked -p tokmd-core --no-default-features --lib -- -D warnings",
             "cargo check --locked -p tokmd-core --no-default-features --features analysis --lib",
             "cargo test --locked -p tokmd-core --no-default-features --features archive-zip --doc",
+            "cargo test --locked -p tokmd-core --no-default-features --features archive-zip --test archive_zip_ffi_bytemode --verbose",
             "cargo check --locked -p tokmd-core --no-default-features --features cockpit --lib",
         ],
     )
