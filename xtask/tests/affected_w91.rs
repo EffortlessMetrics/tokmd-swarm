@@ -498,6 +498,24 @@ fn affected_core_ffi_parsers_check_standalone_feature_builds() -> Result<()> {
 }
 
 #[test]
+fn affected_review_scores_cover_both_feature_sets() -> Result<()> {
+    for path in [
+        "crates/tokmd-analysis/src/source_complexity.rs",
+        "crates/tokmd-analysis/src/source_complexity/boundary.rs",
+    ] {
+        require_proofs_once(
+            &[path],
+            "analysis_complexity",
+            &[
+                "cargo test --locked -p tokmd-analysis --no-default-features --lib source_complexity --verbose",
+                "cargo test --locked -p tokmd-analysis --all-features complexity --verbose",
+            ],
+        )?;
+    }
+    Ok(())
+}
+
+#[test]
 fn affected_cli_recovery_and_determinism_select_their_analysis_tests() -> Result<()> {
     let paths = [
         "crates/tokmd/tests/determinism_regression.rs",
