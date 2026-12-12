@@ -46,6 +46,8 @@ pub use cognitive::estimate_cognitive_complexity;
 pub use cyclomatic::estimate_cyclomatic_complexity;
 #[cfg(feature = "walk")]
 pub(crate) use functions::visit_rust_functions;
+#[cfg(feature = "walk")]
+pub(crate) use shared::rust_control_flow;
 
 /// Score a known, already masked Rust span without detecting it again.
 #[cfg(feature = "walk")]

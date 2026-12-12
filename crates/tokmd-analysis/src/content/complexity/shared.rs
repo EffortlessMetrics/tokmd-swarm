@@ -46,7 +46,7 @@ pub(super) fn count_keyword(line: &str, keyword: &str) -> usize {
 
 /// Count each Rust control keyword once, including the if in else-if.
 /// Raw identifiers and longer names that end in a keyword are ordinary code.
-pub(super) fn rust_control_flow(line: &str) -> usize {
+pub(crate) fn rust_control_flow(line: &str) -> usize {
     ["if ", "match ", "for ", "while ", "loop "]
         .into_iter()
         .map(|keyword| {
