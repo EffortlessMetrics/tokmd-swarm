@@ -59,7 +59,7 @@ them. Consumers should match the top-level `schema` string first, then read nest
 
 | Version | Changes |
 |---------|---------|
-| **10** | Added same-pass complexity coverage and per-file outcomes |
+| **10** | Added same-pass complexity coverage, per-file outcomes and a debt ratio based on measured lines |
 | **9** | Added effort estimation report (COCOMO-based projections, size basis, confidence, drivers) |
 | **8** | Near-dup clusters, selection metadata, max_pairs guardrail, runtime stats |
 | **7** | Coupling normalization (Jaccard similarity, Lift), commit intent classification, near-duplicate detection report |
@@ -877,8 +877,14 @@ The technical-debt heuristic divides the measured complexity points by
 comments and blanks, within the prefix actually analyzed. Zero measured lines
 yield no ratio. The field `technical_debt.analyzed_lines` identifies this
 formula. Historical ratios divide by thousands of code lines across all
-exported parent files. They omit this field, even on v10 receipts with
-separate coverage data.
+exported parent files. They omit this field. Use the debt record itself to
+identify the formula, even when a receipt includes coverage metadata.
+
+The analysis v10 migration changes both the coverage record and the debt
+denominator. Rust callers constructing `TechnicalDebtRatio` must set
+`analyzed_lines` to `Some(count)` for the measured formula or `None` for a
+historical value. Deserializing older receipts preserves their original
+ratio, denominator and level.
 
 Compare only complete results with equivalent inputs, settings, limits and
 estimator versions. A partial result describes only the measured input.
