@@ -498,6 +498,18 @@ fn affected_core_ffi_parsers_check_standalone_feature_builds() -> Result<()> {
 }
 
 #[test]
+fn affected_git_patch_sources_run_the_git_unit_suite() -> Result<()> {
+    require_proof_once(
+        &[
+            "crates/tokmd-git/src/added_lines.rs",
+            "crates/tokmd-git/src/lib.rs",
+        ],
+        "git_subprocess_boundary",
+        "cargo test --locked -p tokmd-git --lib --verbose",
+    )
+}
+
+#[test]
 fn affected_cli_recovery_and_determinism_select_their_analysis_tests() -> Result<()> {
     let paths = [
         "crates/tokmd/tests/determinism_regression.rs",
