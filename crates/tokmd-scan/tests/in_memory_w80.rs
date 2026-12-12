@@ -18,6 +18,83 @@ fn default_scan_options() -> ScanOptions {
 }
 
 #[test]
+fn host_unicode_aliases_cannot_replace_materialized_input_bytes() -> Result<()> {
+    let probe = tempfile::tempdir()?;
+    let first = "café.rs";
+    let second = "cafe\u{301}.rs";
+    std::fs::File::create_new(probe.path().join(first))?;
+    let aliases = match std::fs::File::create_new(probe.path().join(second)) {
+        Ok(_) => false,
+        Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => true,
+        Err(error) => return Err(error.into()),
+    };
+    let inputs = [
+        InMemoryFile::new(first, "fn one() {}\n"),
+        InMemoryFile::new(second, "fn two() {}\nfn three() {}\n"),
+    ];
+    let result = scan_in_memory(&inputs, &default_scan_options());
+    if aliases {
+        assert!(result.is_err_and(|error| error.to_string().contains("Duplicate in-memory path")));
+    } else {
+        let scan = result?;
+        for input in inputs {
+            assert_eq!(
+                std::fs::read(scan.strip_prefix().join(input.path))?,
+                input.bytes
+            );
+        }
+        assert_eq!(
+            scan.languages()
+                .values()
+                .map(|lang| lang.reports.len())
+                .sum::<usize>(),
+            2
+        );
+    }
+    Ok(())
+}
+
+#[test]
+fn host_directory_aliases_cannot_change_reported_parent_names() -> Result<()> {
+    for (first, second) in [("Src", "src"), ("café", "cafe\u{301}")] {
+        let probe = tempfile::tempdir()?;
+        std::fs::create_dir(probe.path().join(first))?;
+        let aliases = match std::fs::create_dir(probe.path().join(second)) {
+            Ok(()) => false,
+            Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => true,
+            Err(error) => return Err(error.into()),
+        };
+        let inputs = [
+            InMemoryFile::new(format!("{first}/nested/one.rs"), "fn one() {}\n"),
+            InMemoryFile::new(format!("{second}/nested/two.rs"), "fn two() {}\n"),
+            InMemoryFile::new(format!("{first}/nested/third.rs"), "fn third() {}\n"),
+        ];
+        let result = scan_in_memory(&inputs, &default_scan_options());
+        if aliases {
+            assert!(result.is_err_and(|e| e.to_string().contains("Duplicate in-memory path")));
+        } else {
+            let scan = result?;
+            let mut names = scan
+                .languages()
+                .values()
+                .flat_map(|lang| &lang.reports)
+                .map(|report| {
+                    report
+                        .name
+                        .strip_prefix(scan.strip_prefix())
+                        .map(PathBuf::from)
+                })
+                .collect::<Result<Vec<_>, _>>()?;
+            names.sort();
+            let mut expected = inputs.map(|input| input.path);
+            expected.sort();
+            assert_eq!(names, expected);
+        }
+    }
+    Ok(())
+}
+
+#[test]
 fn scan_in_memory_preserves_logical_paths_and_materializes_files() -> Result<()> {
     let inputs = vec![
         InMemoryFile::new("src/lib.rs", "pub fn alpha() -> usize { 1 }\n"),
