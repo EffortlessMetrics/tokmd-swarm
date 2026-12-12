@@ -4,6 +4,14 @@ use anyhow::{Context, Result, ensure};
 use std::{fs, path::Path};
 use tokmd_git::collect_history;
 
+fn fixture() -> Result<Option<tempfile::TempDir>> {
+    if !tokmd_git::git_available() {
+        eprintln!("skipping Git history fixture because Git is unavailable");
+        return Ok(None);
+    }
+    Ok(Some(tempfile::tempdir()?))
+}
+
 fn git(root: &Path, args: &[&str]) -> Result<()> {
     let out = support::git_in(root)
         .args([
@@ -32,7 +40,9 @@ fn git(root: &Path, args: &[&str]) -> Result<()> {
 
 #[test]
 fn log_preserves_metadata_empty_commits_and_raw_file_names() -> Result<()> {
-    let dir = tempfile::tempdir()?;
+    let Some(dir) = fixture()? else {
+        return Ok(());
+    };
     let root = dir.path();
     git(root, &["init", "-q"])?;
     git(root, &["config", "log.showRoot", "false"])?;
@@ -99,7 +109,9 @@ fn log_preserves_metadata_empty_commits_and_raw_file_names() -> Result<()> {
 #[test]
 fn history_does_not_alias_invalid_names_to_replacement_characters() -> Result<()> {
     use std::os::unix::ffi::OsStrExt;
-    let td = tempfile::tempdir()?;
+    let Some(td) = fixture()? else {
+        return Ok(());
+    };
     let root = td.path();
     git(root, &["init", "-q"])?;
     fs::write(
@@ -115,7 +127,9 @@ fn history_does_not_alias_invalid_names_to_replacement_characters() -> Result<()
 
 #[test]
 fn rejected_parent_never_seeds_a_valid_directory_cache() -> Result<()> {
-    let dir = tempfile::tempdir()?;
+    let Some(dir) = fixture()? else {
+        return Ok(());
+    };
     let root = dir.path();
     git(root, &["init", "-q"])?;
     fs::create_dir_all(root.join("inner/src"))?;

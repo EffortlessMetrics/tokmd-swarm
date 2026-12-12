@@ -232,12 +232,12 @@ fn load_export_from_file(entry: &Path, mut run_dir: Option<PathBuf>) -> Result<E
         export_path: Some(path),
         live: None,
         entry_point: None,
-        // Use the entry's directory even for a direct JSON or JSONL export.
+        // Standalone exports keep scan-relative rows. Only a run supplies a
+        // directory. Resolve bare inputs against the caller, even in reports/.
         // A bare name has an empty parent, reserved for in-memory analysis.
         root: std::path::absolute(
             run_dir
                 .as_deref()
-                .or_else(|| entry.parent())
                 .filter(|path| !path.as_os_str().is_empty())
                 .unwrap_or_else(|| Path::new(".")),
         )?,

@@ -189,14 +189,17 @@ fn moved_exports_cannot_validate_effort_refs_in_a_different_checkout() -> Result
 
 #[cfg(all(feature = "walk", feature = "content"))]
 #[test]
-fn relative_export_parent_does_not_strip_a_row_prefix() -> Result<()> {
+fn standalone_exports_resolve_relative_rows_from_the_scan_caller() -> Result<()> {
     let tmp = tempfile::tempdir()?;
     let root = tmp.path();
     let out = root.join("out");
     fs::create_dir_all(out.join("out"))?;
-    fs::write(root.join("lib.rs"), "fn source() {}\n")?;
+    fs::write(root.join("lib.rs"), "fn source() {}\nfn another() {}\n")?;
     fs::write(out.join("lib.rs"), "fn first() {}\n")?;
-    fs::write(out.join("out/lib.rs"), "fn second() {}\nfn third() {}\n")?;
+    fs::write(
+        out.join("out/lib.rs"),
+        "fn wrong() {}\nfn decoy() {}\nfn third() {}\n",
+    )?;
     for format in ["json", "jsonl"] {
         let name = format!("out/data.{format}");
         let export = isolated(env!("CARGO_BIN_EXE_tokmd"), root)
@@ -239,9 +242,61 @@ fn relative_export_parent_does_not_strip_a_row_prefix() -> Result<()> {
             }
             assert_eq!(
                 counts,
-                BTreeMap::from([("lib.rs", 1), ("out/lib.rs", 2)]),
+                BTreeMap::from([("lib.rs", 2), ("out/lib.rs", 1)]),
                 "{input:?}"
             );
+        }
+    }
+    Ok(())
+}
+
+#[cfg(all(unix, not(target_vendor = "apple")))]
+#[test]
+fn unselected_non_utf8_edits_count_in_the_diff_without_aliasing_a_utf8_row() -> Result<()> {
+    use std::os::unix::ffi::OsStrExt;
+    let tmp = tempfile::tempdir()?;
+    let root = tmp.path();
+    git(root, &["init", "--quiet"])?;
+    let selected = Path::new("bad-�.rs");
+    fs::write(root.join(selected), "fn selected() {}\n")?;
+    git(root, &["add", "."])?;
+    git(root, &["commit", "--quiet", "-m", "selected"])?;
+
+    let invalid = std::ffi::OsStr::from_bytes(b"bad-\xff.rs");
+    fs::write(root.join(invalid), "fn unrelated() {}\n")?;
+    git(root, &["add", "."])?;
+    git(root, &["commit", "--quiet", "-m", "unrelated"])?;
+    fs::write(root.join(selected), "fn changed() {}\n")?;
+    git(root, &["add", "."])?;
+    git(root, &["commit", "--quiet", "-m", "selected again"])?;
+
+    for (head, files, joined) in [("HEAD~1", 1, 0), ("HEAD", 2, 1)] {
+        for git_flag in ["--git", "--no-git"] {
+            let report = estimate(
+                root,
+                &[selected],
+                &[
+                    git_flag,
+                    "--effort-base-ref",
+                    "HEAD~2",
+                    "--effort-head-ref",
+                    head,
+                ],
+            )?;
+            let delta = report
+                .pointer("/effort/delta")
+                .context("missing effort delta")?;
+            for (metric, want) in [
+                ("files_changed", files),
+                ("langs_changed", joined),
+                ("modules_changed", joined),
+            ] {
+                assert_eq!(
+                    delta.get(metric).and_then(Value::as_u64),
+                    Some(want),
+                    "{head} {git_flag} {metric}"
+                );
+            }
         }
     }
     Ok(())

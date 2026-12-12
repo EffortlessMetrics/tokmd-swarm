@@ -81,8 +81,9 @@ pub(crate) fn build_delta(
 
         // The diff covers the entire range. Only its intersection with this
         // inventory contributes module, language, coupling and hotspot joins.
-        for path in changed.keys() {
-            let key = tokmd_io_port::validate_source_path(path)?;
+        // An unrepresentable name cannot match a UTF-8 inventory row. Keep
+        // it in the range totals above, without a lossy alias or a failed join.
+        for key in changed.keys().filter_map(|path| path.to_str()) {
             if let Some((row, label)) = repo.changed_row(key) {
                 changed_modules.insert(row.module.as_str());
                 changed_langs.insert(row.lang.as_str());

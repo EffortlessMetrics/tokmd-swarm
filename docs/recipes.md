@@ -157,7 +157,10 @@ uses the history of `src/lib.rs` for a row named `lib.rs`.
 A saved export has no proof of its origin worktree. The CLI omits Git
 history and effort comparisons with a warning when that identity is
 unavailable. Run the analysis on the original source paths for Git evidence.
-File-based enrichers use the receipt directory for local reads.
+For a standalone JSON or JSONL export, run analysis from the original
+scan directory. Relative file names are resolved there, even when you
+save the export under `reports/`. Passing a run directory or its
+`receipt.json` instead uses the run directory for local reads.
 
 ## 6. Auditing Vendor Dependencies
 
