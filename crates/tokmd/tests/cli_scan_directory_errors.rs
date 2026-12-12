@@ -16,9 +16,10 @@ const FORMATS: &[(&str, &str)] = &[
     ("export", "jsonl"),
 ];
 
-const NON_MATCHING_EXCLUSIONS: [&str; 5] = [
+const NON_MATCHING_EXCLUSIONS: &[&str] = &[
     r"blocked\/**",
     r"blo\cked/*",
+    #[cfg(not(windows))]
     r"**\blocked/**",
     "**//*",
     "**/**//*",
@@ -240,7 +241,7 @@ fn subtree_pruning_preserves_escaped_and_repeated_separators() -> Result<()> {
     }
     // These globs don't match the children. Pruning their parents would
     // silently change which readable files appear in a complete receipt.
-    for pattern in NON_MATCHING_EXCLUSIONS {
+    for &pattern in NON_MATCHING_EXCLUSIONS {
         assert_complete(
             fixture.run("export", "json", &["--exclude", pattern])?,
             "export",
@@ -249,7 +250,14 @@ fn subtree_pruning_preserves_escaped_and_repeated_separators() -> Result<()> {
         )?;
     }
     // Both a portable spelling and an anchored escaped glob still apply.
-    for pattern in [r"blocked\**", r"**/blo\cked/**"] {
+    for pattern in [
+        r"blocked\**",
+        r"**/blo\cked/**",
+        // Globset consumes a native separator after a leading **. Only on
+        // Windows does this spelling match both blocked directories.
+        #[cfg(windows)]
+        r"**\blocked/**",
+    ] {
         assert_complete(
             fixture.run("export", "json", &["--exclude", pattern])?,
             "export",
@@ -449,7 +457,7 @@ mod unix {
         let fixture = Fixture::new()?;
         fixture.write("blocked/keep.rs", "fn keep() {}\n")?;
         let _guard = UnreadableDirectory::new(&fixture.root.join("blocked"))?;
-        for pattern in NON_MATCHING_EXCLUSIONS {
+        for &pattern in NON_MATCHING_EXCLUSIONS {
             assert_directory_error(
                 &fixture.run("export", "json", &["--exclude", pattern])?,
                 "blocked",
