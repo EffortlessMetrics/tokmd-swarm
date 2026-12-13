@@ -10,7 +10,14 @@ use tokmd_analysis_types::AnalysisReceipt;
 fn scan(root: &Path, flags: &[&str], inputs: &[&str], limits: &[&str]) -> Result<AnalysisReceipt> {
     let output = Command::new(env!("CARGO_BIN_EXE_tokmd"))
         .current_dir(root)
-        .args(["--no-progress", "--config", "none"])
+        // Keep the fixture's own ignore rules while isolating user and
+        // parent-directory rules. Only this child process sees the settings.
+        .env("HOME", root)
+        .env("USERPROFILE", root)
+        .env("XDG_CONFIG_HOME", root)
+        .env_remove("TOKMD_CONFIG")
+        .env_remove("TOKMD_PROFILE")
+        .args(["--no-progress", "--config", "none", "--no-ignore-parent"])
         .args(flags)
         .arg("analyze")
         .args(inputs)

@@ -1344,7 +1344,7 @@ fn live_selection_routes_native_asset_encoding_checks() -> Result<()> {
     for path in [
         "crates/tokmd-scan/src/selection.rs",
         "crates/tokmd/src/export_bundle.rs",
-        "crates/tokmd-analysis/src/analysis/scan.rs",
+        "crates/tokmd-analysis/src/analysis/files.rs",
         "crates/tokmd/tests/git_discovery_encoding.rs",
     ] {
         require_proofs_once(

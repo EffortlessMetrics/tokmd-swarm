@@ -44,6 +44,7 @@ fn analyze(root: &Path) -> Result<Value> {
             "--no-progress",
             "--config",
             "none",
+            "--no-ignore",
             "analyze",
             ".",
             "--preset",
