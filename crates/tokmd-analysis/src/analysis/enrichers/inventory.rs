@@ -17,7 +17,7 @@ pub(in crate::analysis) fn run(
         #[cfg(feature = "walk")]
         if let Some(list) = files {
             let report = if live_scan {
-                crate::assets::build_scanned_assets_report(list)
+                crate::assets::build_scanned_assets_report(list, warnings)
             } else {
                 crate::assets::build_assets_report(root, list)
             };

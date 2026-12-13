@@ -12,20 +12,33 @@ const ASSET_TOP_N: usize = 10;
 
 /// Build aggregate asset inventory for files produced by a walk.
 pub(crate) fn build_assets_report(root: &Path, files: &[PathBuf]) -> Result<AssetReport> {
-    asset_report_with(files, |rel| {
-        Ok(tokmd_scan::walk::file_size(root, rel).unwrap_or(0))
+    asset_report_with(files, |rel, _| {
+        tokmd_scan::walk::file_size(root, rel).unwrap_or(0)
     })
 }
 
-/// The live walker already selected the actual source. Its native name can
-/// be absolute or outside the caller's directory. Keep saved rows bounded.
-pub(crate) fn build_scanned_assets_report(files: &[PathBuf]) -> Result<AssetReport> {
-    asset_report_with(files, |path| Ok(path.metadata()?.len()))
+/// A selected file can disappear or be replaced between the walk and this
+/// pass. Keep its inventory row and mark the reported byte count as partial.
+pub(crate) fn build_scanned_assets_report(
+    files: &[PathBuf],
+    warnings: &mut Vec<String>,
+) -> Result<AssetReport> {
+    asset_report_with(files, |path, label| {
+        let reason = match path.metadata() {
+            Ok(meta) if meta.is_file() => return meta.len(),
+            Ok(_) => "not a regular file".to_owned(),
+            Err(err) => err.to_string(),
+        };
+        warnings.push(format!(
+            "asset size unavailable for {label} ({reason}, counted as 0 bytes)"
+        ));
+        0
+    })
 }
 
 fn asset_report_with(
     files: &[PathBuf],
-    size: impl Fn(&Path) -> Result<u64>,
+    mut size: impl FnMut(&Path, &str) -> u64,
 ) -> Result<AssetReport> {
     let mut categories: BTreeMap<&str, (usize, u64, BTreeSet<String>)> = BTreeMap::new();
     let mut top_files: Vec<AssetFileRow> = Vec::with_capacity(ASSET_TOP_N);
@@ -45,7 +58,9 @@ fn asset_report_with(
             Some(cat) => cat,
             None => continue,
         };
-        let bytes = size(rel)?;
+        // Validate every path, including those outside the displayed top ten.
+        let path = asset_path(rel)?;
+        let bytes = size(rel, &path);
         total_files += 1;
         total_bytes += bytes;
 
@@ -56,8 +71,6 @@ fn asset_report_with(
         entry.1 += bytes;
         entry.2.insert(ext.clone());
 
-        // Validate every path, including those outside the displayed top ten.
-        let path = asset_path(rel)?;
         let index = top_files.partition_point(|row| {
             row.bytes > bytes || (row.bytes == bytes && row.path.as_str() <= path.as_ref())
         });
