@@ -148,7 +148,8 @@ fn fallback_runs_exclude_their_actual_destination() -> Result<()> {
     Ok(())
 }
 
-#[cfg(unix)]
+// The fixture needs a filesystem that accepts non-UTF-8 names.
+#[cfg(all(unix, not(target_vendor = "apple")))]
 #[test]
 fn relative_outputs_below_a_non_unicode_ancestor_are_repeatable() -> Result<()> {
     use std::os::unix::ffi::OsStrExt;
@@ -396,7 +397,8 @@ fn analysis_output_rejects_a_fifo_without_waiting_for_a_reader() -> Result<()> {
     Ok(())
 }
 
-#[cfg(unix)]
+// The fixture needs a filesystem that accepts non-UTF-8 names.
+#[cfg(all(unix, not(target_vendor = "apple")))]
 #[test]
 fn non_unicode_output_ancestors_do_not_hide_an_unrelated_absolute_input() -> Result<()> {
     use std::os::unix::ffi::OsStrExt;
