@@ -492,7 +492,8 @@ fn a_context_error_preserves_the_previous_packet_including_syntax() -> anyhow::R
         .args(["--context-budget", "bad-budget", "--no-syntax", SCOPE_FILE])
         .assert()
         .failure()
-        .stderr(predicate::str::contains("budget"));
+        .stderr(predicate::str::contains("budget"))
+        .stderr(predicate::str::contains("Wrote ").not());
     for name in names {
         assert_eq!(
             std::fs::read_to_string(root.join(name))?,

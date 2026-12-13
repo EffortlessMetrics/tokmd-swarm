@@ -92,6 +92,8 @@ fn generate_packet(args: cli::PacketGenerateArgs, global: &cli::GlobalArgs) -> R
     };
     let manifest = evidence_packet::stage_manifest(&packet_args, stage)?;
     generation.publish_packet(with_syntax)?;
+    // Announce the final path only after the whole generation has been installed.
+    crate::diagnostic(format_args!("Wrote {}", dir.join("context.md").display()));
     progress::emit_stage_finish();
     evidence_packet::emit(&manifest)
 }
