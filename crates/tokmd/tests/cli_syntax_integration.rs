@@ -231,3 +231,28 @@ fn receipt_paths(packet: &Value) -> anyhow::Result<Vec<&str>> {
         })
         .collect()
 }
+
+#[cfg(windows)]
+#[test]
+fn syntax_rebases_case_variants_only_for_a_shared_directory() -> anyhow::Result<()> {
+    let tmp = tempdir()?;
+    let cwd = tmp.path().join("vendor/project");
+    std::fs::create_dir_all(&cwd)?;
+    let parent = tmp.path().join("VENDOR/project");
+    let shared = parent.is_dir();
+    std::fs::create_dir_all(&parent)?;
+    let input = parent.join("Source.rs");
+    std::fs::write(&input, "fn example() {}\n")?;
+    let packet = syntax(&cwd, &[input.to_str().context("temporary path")?])?;
+    let (path, status) = if shared {
+        ("Source.rs", "complete")
+    } else {
+        ("../../VENDOR/project/Source.rs", "skipped_generated_or_vendor")
+    };
+    assert_eq!(receipt_paths(&packet)?, [path]);
+    assert_eq!(
+        packet.pointer("/receipts/0/status").and_then(Value::as_str),
+        Some(status)
+    );
+    Ok(())
+}

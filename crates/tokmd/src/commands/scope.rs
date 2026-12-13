@@ -7,14 +7,20 @@ use anyhow::{Result, bail};
 /// Retain symlinks and ".." in the caller's spelling. Resolving either
 /// would silently change which input the receipt describes.
 pub(super) fn scope_label(path: &Path, cwd: &Path) -> Result<String> {
-    if path.is_relative() {
+    if !path.has_root() {
         return relative_label(path);
     }
     #[cfg(windows)]
-    let (path, cwd) = same_volume_paths(path, cwd)?;
+    let (path, base) = same_volume_paths(path, cwd)?;
+    #[cfg(not(windows))]
+    let base = cwd;
     let mut prefix = PathBuf::new();
-    for dir in cwd.ancestors() {
+    for dir in base.ancestors() {
         if let Ok(suffix) = path.strip_prefix(dir) {
+            return relative_label(&prefix.join(suffix));
+        }
+        #[cfg(windows)]
+        if let Some(suffix) = case_alias_suffix(path, dir, cwd) {
             return relative_label(&prefix.join(suffix));
         }
         prefix.push("..");
@@ -48,8 +54,12 @@ fn same_volume_paths<'a>(path: &'a Path, cwd: &'a Path) -> Result<(&'a Path, &'a
         };
         Ok((volume, tail))
     }
-    let (drive, path) = split(path)?;
     let (current, cwd) = split(cwd)?;
+    // A rooted path such as \src\lib.rs inherits the current volume.
+    if path.is_relative() {
+        return Ok((path, cwd));
+    }
+    let (drive, path) = split(path)?;
     let same = match (drive, current) {
         (Prefix::UNC(host, share), Prefix::UNC(other_host, other_share)) => {
             host.eq_ignore_ascii_case(other_host) && share.eq_ignore_ascii_case(other_share)
@@ -60,6 +70,29 @@ fn same_volume_paths<'a>(path: &'a Path, cwd: &'a Path) -> Result<(&'a Path, &'a
         bail!("Cannot express an evidence path relative to the current volume");
     }
     Ok((path, cwd))
+}
+
+// A Windows directory may be case-sensitive. Only rebase a case variant
+// after the filesystem confirms the common ancestor. Never canonicalize
+// the suffix, which can include a symlink or a literal ".." component.
+#[cfg(windows)]
+fn case_alias_suffix<'a>(path: &'a Path, dir: &Path, cwd: &Path) -> Option<&'a Path> {
+    let mut suffix = path.components();
+    for expected in dir.components() {
+        let actual = suffix.next()?.as_os_str();
+        let name = expected.as_os_str();
+        if !actual.eq_ignore_ascii_case(name)
+            && actual.to_str()?.to_uppercase() != name.to_str()?.to_uppercase()
+        {
+            return None;
+        }
+    }
+    let candidate = path.ancestors().nth(suffix.clone().count())?;
+    // Both paths have already been checked for volume equality. Restore
+    // the volume for the filesystem lookup, including on UNC shares.
+    let actual = cwd.join(candidate).canonicalize().ok()?;
+    let expected = cwd.join(dir).canonicalize().ok()?;
+    (actual == expected).then(|| suffix.as_path())
 }
 
 fn relative_label(path: &Path) -> Result<String> {
@@ -104,6 +137,14 @@ mod tests {
             "../outside.rs"
         );
         assert!(scope_label(Path::new(r"D:\project\lib.rs"), cwd).is_err());
+        assert_eq!(
+            scope_label(Path::new(r"\src\main.rs"), cwd)?,
+            "../src/main.rs"
+        );
+        assert_eq!(
+            scope_label(Path::new("/project/src/main.rs"), cwd)?,
+            "src/main.rs"
+        );
         let share = Path::new(r"\\server\share\project");
         assert_eq!(
             scope_label(Path::new(r"\\?\UNC\server\share\project\app.ts"), share)?,
@@ -112,6 +153,10 @@ mod tests {
         assert_eq!(
             scope_label(Path::new(r"\\SERVER\SHARE\project\app.ts"), share)?,
             "app.ts"
+        );
+        assert_eq!(
+            scope_label(Path::new(r"\src\main.rs"), share)?,
+            "../src/main.rs"
         );
         assert_eq!(scope_label(Path::new(r"\\server\share"), share)?, "..");
         assert_eq!(scope_label(share, Path::new(r"\\server\share"))?, "project");
