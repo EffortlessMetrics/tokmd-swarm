@@ -294,16 +294,25 @@ fn syntax_keeps_readable_roots_after_a_directory_walk_fails() -> anyhow::Result<
     std::fs::write(root.join("main.rs"), "fn main() {}")?;
     let permissions = locked.metadata()?.permissions();
     std::fs::set_permissions(&locked, std::fs::Permissions::from_mode(0))?;
-    let denied =
-        std::fs::read_dir(&locked).is_err_and(|e| e.kind() == std::io::ErrorKind::PermissionDenied);
-    let result = scoped::command(root)
-        .args(["syntax", "main.rs", "locked", "./main.rs"])
-        .output();
+    let access = std::fs::read_dir(&locked).map(drop);
+    let paths = ["main.rs", "locked", "./main.rs"];
+    let result = scoped::command(root).arg("syntax").args(paths).output();
     std::fs::set_permissions(&locked, permissions)?;
-    anyhow::ensure!(denied, "fixture requires an unreadable directory");
+
+    let restored = syntax(root, &paths)?;
+    assert_eq!(receipt_paths(&restored)?, ["locked/private.rs", "main.rs"]);
     let result = result?;
-    assert_eq!(result.status.code(), Some(1));
     let packet: Value = serde_json::from_slice(&result.stdout)?;
+    match access {
+        // Privileged runners can enumerate a directory even with mode 000.
+        Ok(()) => {
+            assert!(result.status.success());
+            assert_eq!(packet, restored);
+            return Ok(());
+        }
+        Err(err) => assert_eq!(err.kind(), std::io::ErrorKind::PermissionDenied),
+    }
+    assert_eq!(result.status.code(), Some(1));
     assert_eq!(packet.get("status").and_then(Value::as_str), Some("failed"));
     assert_eq!(receipt_paths(&packet)?, ["main.rs"]);
     assert!(
