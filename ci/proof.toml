@@ -1380,6 +1380,7 @@ proof = [
   "cargo test -p tokmd --test show_config --verbose",
   "cargo test --locked -p tokmd --test diff_source_identity --verbose",
   "cargo test --locked -p tokmd --test cli_check_ignore_git_negation --test cli_error_help_w73 --test cli_explicit_input_recovery --test run_diff --verbose",
+  "cargo test --locked -p tokmd --no-default-features --test evidence_packet_publication --verbose",
   "cargo test --locked -p tokmd --all-features --test packet_generate_integration --verbose",
   "cargo test --locked -p tokmd --no-default-features --features analysis,git,walk,content --test packet_generate_integration an_unavailable_parser --verbose",
   "cargo test -p tokmd --test render_packets_integration --verbose",

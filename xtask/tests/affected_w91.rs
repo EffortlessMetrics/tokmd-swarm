@@ -978,6 +978,16 @@ fn git_fixture_changes_run_all_the_integration_targets() -> Result<()> {
             "cargo test --locked -p tokmd --all-features --test analyze_integration --test evidence_packet_integration --test schema_validation --verbose",
         ],
     )?;
+    for path in [
+        "crates/tokmd/src/commands/evidence_packet/index.rs",
+        "crates/tokmd/tests/evidence_packet_publication.rs",
+    ] {
+        require_proof_once(
+            &[path],
+            "tokmd_cli",
+            "cargo test --locked -p tokmd --no-default-features --test evidence_packet_publication --verbose",
+        )?;
+    }
     require_proofs_once(
         &[
             "crates/tokmd/tests/common/mod.rs",

@@ -70,9 +70,8 @@ fn check_windows_components(path: &Path) -> Result<()> {
     Ok(())
 }
 
-/// Check an individual analysis file, including destinations excluded from
+/// Check an individual report file, including destinations excluded from
 /// the scan itself. The CLI must never write through a known source alias.
-#[cfg(feature = "analysis")]
 pub(crate) fn check_report_file(path: &Path) -> Result<()> {
     check_leaf(path).map(|_| ())
 }
@@ -147,7 +146,7 @@ fn bundle_artifacts(dir: &Path) -> [PathBuf; 3] {
     crate::bundle_generation::CONTEXT_MEMBERS.map(|name| dir.join(name))
 }
 
-fn bundle_key(path: &Path) -> Result<PathBuf> {
+pub(crate) fn bundle_key(path: &Path) -> Result<PathBuf> {
     #[cfg(windows)]
     check_windows_components(path)?;
     let physical = destination_path(path)?;

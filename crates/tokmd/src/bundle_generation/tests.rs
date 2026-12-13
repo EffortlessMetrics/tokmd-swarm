@@ -560,3 +560,21 @@ fn packet_switch_restores_old_syntax_on_every_failed_replacement_or_retirement()
     }
     Ok(())
 }
+
+#[test]
+fn a_failed_single_report_switch_preserves_the_previous_index() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let out = dir.path();
+    fs::write(out.join(MANIFEST), "old index")?;
+    fs::write(out.join("unrelated"), "untouched")?;
+    let name = String::from(MANIFEST);
+    sweep_failures("standalone index", out, &|| {
+        Generation::begin(out, true)?.publish_report(&name, |path| {
+            write_file(path, br#"{"artifacts":[]}"#)?;
+            Ok(())
+        })
+    })?;
+    assert_eq!(fs::read(out.join("unrelated"))?, b"untouched");
+    assert!(!out.join(STAGE).try_exists()?);
+    Ok(())
+}
