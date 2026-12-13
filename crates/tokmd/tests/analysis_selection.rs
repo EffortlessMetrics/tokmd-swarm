@@ -7,9 +7,9 @@ use std::{fs, path::Path, process::Command};
 use anyhow::{Context, Result, ensure};
 use tokmd_analysis_types::AnalysisReceipt;
 
-fn scan(root: &Path, flags: &[&str], inputs: &[&str], limits: &[&str]) -> Result<AnalysisReceipt> {
-    let output = Command::new(env!("CARGO_BIN_EXE_tokmd"))
-        .current_dir(root)
+fn command(root: &Path) -> Command {
+    let mut cmd = Command::new(env!("CARGO_BIN_EXE_tokmd"));
+    cmd.current_dir(root)
         // Keep the fixture's own ignore rules while isolating user and
         // parent-directory rules. Only this child process sees the settings.
         .env("HOME", root)
@@ -17,7 +17,13 @@ fn scan(root: &Path, flags: &[&str], inputs: &[&str], limits: &[&str]) -> Result
         .env("XDG_CONFIG_HOME", root)
         .env_remove("TOKMD_CONFIG")
         .env_remove("TOKMD_PROFILE")
-        .args(["--no-progress", "--config", "none", "--no-ignore-parent"])
+        .env_remove("TOKMD_PROGRESS_EVENTS")
+        .args(["--no-progress", "--config", "none", "--no-ignore-parent"]);
+    cmd
+}
+
+fn scan(root: &Path, flags: &[&str], inputs: &[&str], limits: &[&str]) -> Result<AnalysisReceipt> {
+    let output = command(root)
         .args(flags)
         .arg("analyze")
         .args(inputs)
@@ -146,9 +152,8 @@ fn near_and_exact_scans_do_not_reopen_absolute_labels_under_the_caller() -> Resu
     fs::write(&other, FIRST.repeat(40))?;
 
     for path in [second.as_path(), Path::new("../second.rs")] {
-        let output = Command::new(env!("CARGO_BIN_EXE_tokmd"))
-            .current_dir(&caller)
-            .args(["--no-progress", "--config", "none", "analyze"])
+        let output = command(&caller)
+            .arg("analyze")
             .arg(&real)
             .arg(path)
             .args([
@@ -189,9 +194,8 @@ fn parent_relative_and_absolute_assets_keep_native_sizes() -> Result<()> {
     let image = root.join("pic.png");
     fs::write(&image, b"content")?;
     for path in [image.as_path(), Path::new("../pic.png")] {
-        let output = Command::new(env!("CARGO_BIN_EXE_tokmd"))
-            .current_dir(&caller)
-            .args(["--no-progress", "--config", "none", "analyze"])
+        let output = command(&caller)
+            .arg("analyze")
             .arg(path)
             .args(["--preset", "supply", "--no-git", "--format", "json"])
             .output()?;
@@ -222,9 +226,8 @@ fn ambiguous_asset_labels_fail_before_building_partial_reports() -> Result<()> {
     fs::write(&image, b"one")?;
     fs::write(caller.join(relative), b"two")?;
     for preset in ["supply", "receipt"] {
-        let output = Command::new(env!("CARGO_BIN_EXE_tokmd"))
-            .current_dir(&caller)
-            .args(["--no-progress", "--config", "none", "analyze"])
+        let output = command(&caller)
+            .arg("analyze")
             .arg(&image)
             .arg(relative)
             .args([
@@ -263,9 +266,8 @@ fn cargo_license_references_use_selected_files_relative_to_the_manifest() -> Res
     fs::write(caller.join("legal.txt"), "Apache License Version 2.0")?;
     for toml in [manifest.as_path(), Path::new("../Cargo.toml")] {
         for target in [legal.as_path(), Path::new("../../legal.txt")] {
-            let output = Command::new(env!("CARGO_BIN_EXE_tokmd"))
-                .current_dir(&caller)
-                .args(["--no-progress", "--config", "none", "analyze"])
+            let output = command(&caller)
+                .arg("analyze")
                 .arg(toml)
                 .arg(target)
                 .arg("legal.txt")
@@ -313,16 +315,8 @@ fn explicit_file_aliases_keep_the_same_manifest_and_license_text() -> Result<()>
         (vec!["name.txt"], "name.txt"),
         (vec!["other.toml", "name.txt"], "name.txt"),
     ] {
-        let output = Command::new(env!("CARGO_BIN_EXE_tokmd"))
-            .current_dir(root)
-            .args([
-                "--no-progress",
-                "--config",
-                "none",
-                "analyze",
-                "pkg",
-                "legal.txt",
-            ])
+        let output = command(root)
+            .args(["analyze", "pkg", "legal.txt"])
             .args(&aliases)
             .args(["--preset", "security", "--no-git", "--format", "json"])
             .output()?;
@@ -368,9 +362,8 @@ fn declared_license_alias_must_be_selected_and_is_read_only_once() -> Result<()>
         (vec![".", "stated.txt", "real.txt"], Some("real.txt")),
         (vec![".", "real.txt", "stated.txt"], Some("stated.txt")),
     ] {
-        let output = Command::new(env!("CARGO_BIN_EXE_tokmd"))
-            .current_dir(root)
-            .args(["--no-progress", "--config", "none", "analyze"])
+        let output = command(root)
+            .arg("analyze")
             .args(&inputs)
             .args(["--preset", "security", "--no-git", "--format", "json"])
             .output()?;
