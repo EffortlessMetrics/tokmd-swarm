@@ -298,3 +298,52 @@ fn linked_exports_honor_both_reservations_and_retry_with_the_alias() -> Result<(
     }
     Ok(())
 }
+
+#[test]
+fn gate_retries_json_reports_and_baselines_only_after_the_writer_finishes() -> Result<()> {
+    let dir = tempdir()?;
+    let root = dir.path();
+    fs::write(root.join("tokmd.toml"), "")?;
+    fs::create_dir(root.join("out"))?;
+    fs::write(root.join("policy.toml"), "rules = []\n")?;
+    for path in ["out/report.json", "independent.json"] {
+        fs::write(root.join(path), r#"{"schema_version":2}"#)?;
+    }
+    #[cfg(unix)]
+    std::os::unix::fs::symlink("out/report.json", root.join("alias.json"))?;
+    let inputs = [
+        "out/report.json",
+        #[cfg(unix)]
+        "alias.json",
+    ];
+    let gate = |input: &str, baseline: Option<&str>| {
+        let mut cmd = tokmd(root);
+        cmd.args(["gate", "--format", "json", input, "--policy", "policy.toml"]);
+        if let Some(path) = baseline {
+            cmd.args(["--baseline", path]);
+        }
+        cmd.output()
+    };
+    let stage = root.join("out/.tokmd-bundle-stage");
+    for reserved in [false, true, false] {
+        if reserved {
+            fs::create_dir(&stage)?;
+        } else if stage.try_exists()? {
+            fs::remove_dir(&stage)?;
+        }
+        let control = gate("independent.json", None)?;
+        assert!(control.status.success(), "{control:?}");
+        for path in inputs {
+            for result in [gate(path, None)?, gate("independent.json", Some(path))?] {
+                if reserved {
+                    assert_failure(result, &["in progress or requires recovery"])?;
+                } else {
+                    assert!(result.status.success(), "{result:?}");
+                    let response: Value = serde_json::from_slice(&result.stdout)?;
+                    assert_eq!(response.get("passed"), Some(&Value::Bool(true)));
+                }
+            }
+        }
+    }
+    Ok(())
+}
