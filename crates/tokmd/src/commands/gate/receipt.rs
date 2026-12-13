@@ -17,8 +17,9 @@ pub(super) fn load_or_compute_receipt(
 ) -> Result<serde_json::Value> {
     let input = args.input.clone().unwrap_or_else(|| ".".into());
 
-    if input.extension().map(|e| e == "json").unwrap_or(false) && input.exists() {
-        let content = read_json_text(&input, crate::error_hints::FileRole::Receipt)?;
+    if input.extension().is_some_and(|e| e == "json") {
+        let content =
+            crate::receipt_input::read_gate_json(&input, crate::error_hints::FileRole::Receipt)?;
         return serde_json::from_str(&content)
             .with_context(|| format!("Failed to parse JSON from {}", input.display()));
     }
@@ -31,25 +32,6 @@ pub(super) fn load_or_compute_receipt(
         }
     });
     compute_receipt(&input, preset, global)
-}
-
-// Preserve native read errors; metadata describes the current path and is not
-// atomic with the failed read. Successful reads never require a metadata probe.
-pub(super) fn read_json_text(path: &Path, role: crate::error_hints::FileRole) -> Result<String> {
-    std::fs::read_to_string(path)
-        .map_err(|error| {
-            let directory = matches!(
-                error.kind(),
-                std::io::ErrorKind::IsADirectory | std::io::ErrorKind::PermissionDenied
-            ) && std::fs::metadata(path).is_ok_and(|metadata| metadata.is_dir());
-            let error = anyhow::Error::new(error);
-            if directory {
-                error.context(crate::error_hints::DirectoryRead(role))
-            } else {
-                error
-            }
-        })
-        .with_context(|| format!("Failed to read {} from {}", role.name(), path.display()))
 }
 
 fn compute_receipt(
