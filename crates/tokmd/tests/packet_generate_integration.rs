@@ -12,8 +12,9 @@ mod common;
 mod scoped;
 
 use std::path::Path;
+use std::process::Command;
 
-use assert_cmd::Command;
+use assert_cmd::assert::OutputAssertExt;
 use predicates::prelude::*;
 use serde_json::Value;
 use tempfile::tempdir;
@@ -77,7 +78,7 @@ fn packet_generate_produces_complete_packet() {
 
     let dir = init_repo_with_scope();
 
-    Command::from_std(scoped::command(dir.path()))
+    scoped::command(dir.path())
         .args([
             "packet", "generate", "--base", "main", "--head", "HEAD", SCOPE_FILE,
         ])
@@ -126,7 +127,7 @@ fn packet_generate_no_syntax_omits_optional_artifact() {
 
     let dir = init_repo_with_scope();
 
-    Command::from_std(scoped::command(dir.path()))
+    scoped::command(dir.path())
         .args([
             "packet",
             "generate",
@@ -167,7 +168,7 @@ fn packet_generate_no_syntax_clears_stale_syntax_artifact() {
     )
     .unwrap();
 
-    Command::from_std(scoped::command(dir.path()))
+    scoped::command(dir.path())
         .args([
             "packet",
             "generate",
@@ -194,7 +195,7 @@ fn packet_generate_honors_custom_output_dir() {
 
     let dir = init_repo_with_scope();
 
-    Command::from_std(scoped::command(dir.path()))
+    scoped::command(dir.path())
         .args([
             "packet",
             "generate",
@@ -225,7 +226,7 @@ fn packet_generate_non_effort_preset_does_not_force_effort() {
 
     // A non-effort preset (e.g. receipt) must not force an effort request, which
     // would otherwise trip ref validation (and break non-git builds).
-    Command::from_std(scoped::command(dir.path()))
+    scoped::command(dir.path())
         .args([
             "packet",
             "generate",
@@ -258,7 +259,7 @@ fn packet_generate_syntax_honors_global_exclude() {
 
     let dir = init_repo_with_keep_and_skip();
 
-    Command::from_std(scoped::command(dir.path()))
+    scoped::command(dir.path())
         .args([
             "--exclude",
             "**/skip.rs",
@@ -303,7 +304,7 @@ fn packet_generate_fails_on_unresolved_ref() -> anyhow::Result<()> {
     for preset in ["bun-ub", "health"] {
         for out in ["fresh", "."] {
             std::fs::write(root.join("syntax.json"), "previous")?;
-            Command::from_std(scoped::command(root))
+            scoped::command(root)
                 .args([
                     "packet",
                     "generate",
@@ -345,7 +346,7 @@ fn indexing_existing_files_still_publishes_a_failed_manifest_on_invalid_refs() -
         .args(["--no-syntax", SCOPE_FILE])
         .assert()
         .success();
-    Command::from_std(scoped::command(root))
+    scoped::command(root)
         .args([
             "evidence-packet",
             "--base",
@@ -371,7 +372,7 @@ fn indexing_existing_files_still_publishes_a_failed_manifest_on_invalid_refs() -
 }
 
 fn health_packet(root: &Path, out: &str) -> Command {
-    let mut command = Command::from_std(scoped::command(root));
+    let mut command = scoped::command(root);
     command.args([
         "packet", "generate", "--base", "main", "--head", "HEAD", "--preset", "health", "--out",
         out,

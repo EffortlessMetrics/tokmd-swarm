@@ -243,3 +243,74 @@ fn unsupported_names_do_not_hide_siblings_or_turn_into_lossy_labels() -> anyhow:
     );
     Ok(())
 }
+
+#[test]
+fn syntax_does_not_classify_shared_host_directories_as_source_names() -> anyhow::Result<()> {
+    use anyhow::Context;
+    let temp = tempdir()?;
+    let parent = temp.path().canonicalize()?.join("vendor");
+    let cwd = parent.join("work");
+    std::fs::create_dir_all(&cwd)?;
+    std::fs::create_dir(parent.join("src"))?;
+    let target = parent.join("src/main.rs");
+    std::fs::write(&target, "fn main() {}")?;
+    let absolute = syntax(&cwd, &[target.to_str().context("fixture path")?])?;
+    let relative = syntax(&cwd, &["../src/main.rs"])?;
+    assert_eq!(relative, absolute);
+    assert_eq!(receipt_paths(&relative)?, ["../src/main.rs"]);
+    assert_eq!(
+        relative.get("status").and_then(Value::as_str),
+        Some("complete")
+    );
+
+    #[cfg(unix)]
+    {
+        std::os::unix::fs::symlink("../src/main.rs", cwd.join("alias.py"))?;
+        let alias = syntax(&cwd, &["alias.py"])?;
+        assert_eq!(receipt_paths(&alias)?, ["alias.py"]);
+        assert_eq!(
+            alias.get("status").and_then(Value::as_str),
+            Some("complete")
+        );
+        assert_eq!(
+            alias
+                .pointer("/receipts/0/language")
+                .and_then(Value::as_str),
+            Some("rust")
+        );
+    }
+    Ok(())
+}
+
+#[cfg(unix)]
+#[test]
+fn syntax_keeps_readable_roots_after_a_directory_walk_fails() -> anyhow::Result<()> {
+    use std::os::unix::fs::PermissionsExt;
+    let dir = tempdir()?;
+    let root = dir.path();
+    let locked = root.join("locked");
+    std::fs::create_dir(&locked)?;
+    std::fs::write(locked.join("private.rs"), "fn hidden() {}")?;
+    std::fs::write(root.join("main.rs"), "fn main() {}")?;
+    let permissions = locked.metadata()?.permissions();
+    std::fs::set_permissions(&locked, std::fs::Permissions::from_mode(0))?;
+    let denied =
+        std::fs::read_dir(&locked).is_err_and(|e| e.kind() == std::io::ErrorKind::PermissionDenied);
+    let result = scoped::command(root)
+        .args(["syntax", "main.rs", "locked", "./main.rs"])
+        .output();
+    std::fs::set_permissions(&locked, permissions)?;
+    anyhow::ensure!(denied, "fixture requires an unreadable directory");
+    let result = result?;
+    assert_eq!(result.status.code(), Some(1));
+    let packet: Value = serde_json::from_slice(&result.stdout)?;
+    assert_eq!(packet.get("status").and_then(Value::as_str), Some("failed"));
+    assert_eq!(receipt_paths(&packet)?, ["main.rs"]);
+    assert!(
+        packet
+            .pointer("/errors/0")
+            .and_then(Value::as_str)
+            .is_some_and(|err| err.contains("locked"))
+    );
+    Ok(())
+}

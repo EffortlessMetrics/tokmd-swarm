@@ -38,11 +38,25 @@ fn same_volume_paths<'a>(path: &'a Path, cwd: &'a Path) -> Result<(&'a Path, &'a
             Prefix::VerbatimUNC(server, share) => Prefix::UNC(server, share),
             other => other,
         };
-        Ok((volume, components.as_path()))
+        // A bare UNC share has an implicit root. Removing the prefix
+        // would otherwise leave an empty relative path.
+        let tail = components.as_path();
+        let tail = if tail.as_os_str().is_empty() && path.has_root() {
+            Path::new(r"\")
+        } else {
+            tail
+        };
+        Ok((volume, tail))
     }
     let (drive, path) = split(path)?;
     let (current, cwd) = split(cwd)?;
-    if drive != current {
+    let same = match (drive, current) {
+        (Prefix::UNC(host, share), Prefix::UNC(other_host, other_share)) => {
+            host.eq_ignore_ascii_case(other_host) && share.eq_ignore_ascii_case(other_share)
+        }
+        _ => drive == current,
+    };
+    if !same {
         bail!("Cannot express an evidence path relative to the current volume");
     }
     Ok((path, cwd))
@@ -95,6 +109,13 @@ mod tests {
             scope_label(Path::new(r"\\?\UNC\server\share\project\app.ts"), share)?,
             "app.ts"
         );
+        assert_eq!(
+            scope_label(Path::new(r"\\SERVER\SHARE\project\app.ts"), share)?,
+            "app.ts"
+        );
+        assert_eq!(scope_label(Path::new(r"\\server\share"), share)?, "..");
+        assert_eq!(scope_label(share, Path::new(r"\\server\share"))?, "project");
+        assert!(scope_label(Path::new(r"\\other\share\app.ts"), share).is_err());
         assert!(scope_label(Path::new(r"\\server\other\app.ts"), share).is_err());
         Ok(())
     }

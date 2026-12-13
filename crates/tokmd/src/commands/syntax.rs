@@ -148,13 +148,27 @@ fn collect_files(
     if roots.is_empty() {
         return None;
     }
-    match list_sources(&roots, &tokmd_settings::ScanOptions::from(global)) {
+    let options = tokmd_settings::ScanOptions::from(global);
+    let mut list = |paths: &[PathBuf]| match list_sources(paths, &options) {
         Ok(selection) => Some(selection),
         Err(err) => {
             errors.push(format!("failed to list syntax inputs: {err:#}"));
             None
         }
+    };
+    let selection = list(&roots);
+    if selection.is_some() || roots.len() == 1 {
+        return selection;
     }
+
+    // Keep the failure and salvage the other roots. Only a failed combined
+    // walk needs isolation. Recombine survivors to preserve overlap and alias
+    // precedence, just as on the successful path.
+    roots.retain(|root| list(std::slice::from_ref(root)).is_some());
+    if roots.is_empty() {
+        return None;
+    }
+    list(&roots)
 }
 
 fn parse_selected(
@@ -165,10 +179,12 @@ fn parse_selected(
 ) -> Result<SyntaxParseReceipt> {
     let label = scope_label(path, cwd)?;
     let original = selection.original_path(path);
-    // An alias may cross volumes. Its target is private parser input, not
-    // part of the caller-relative receipt.
+    // A shared host ancestor such as "vendor" is outside the requested
+    // scope. Only a target on another volume needs its full native label.
     let source = (path != original.as_ref())
-        .then(|| tokmd_io_port::source_path_label(original.strip_prefix(cwd).unwrap_or(&original)))
+        .then(|| {
+            scope_label(&original, cwd).or_else(|_| tokmd_io_port::source_path_label(&original))
+        })
         .transpose()?;
     parse_selected_syntax_file(&original, label, source.as_deref(), options)
         .with_context(|| format!("failed to read syntax input {}", input_name(path, cwd)))

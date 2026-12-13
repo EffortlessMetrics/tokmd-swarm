@@ -1275,22 +1275,24 @@ fn agent_guidance_scope_reduces_and_deduplicates_commands() -> Result<()> {
 
 #[test]
 fn syntax_inputs_select_cli_boundary_tests() -> Result<()> {
-    for path in [
-        "crates/tokmd-analysis/src/ast/registry.rs",
-        "crates/tokmd-analysis/src/ast/registry/input.rs",
-        "crates/tokmd-scan/src/selection.rs",
-        "crates/tokmd/src/commands/scope.rs",
-        "crates/tokmd/tests/support/scoped.rs",
-        "crates/tokmd/src/commands/syntax.rs",
-        "crates/tokmd/tests/cli_syntax_integration.rs",
-        "crates/tokmd/tests/cli_syntax_integration/selection.rs",
-    ] {
-        require_proof_once(
-            &[path],
-            "analysis_ast_shadow",
+    require_proofs_once(
+        &[
+            "crates/tokmd-analysis/src/ast/registry.rs",
+            "crates/tokmd-analysis/src/ast/registry/input.rs",
+            "crates/tokmd-scan/src/selection.rs",
+            "crates/tokmd/src/commands/scope.rs",
+            "crates/tokmd/tests/support/scoped.rs",
+            "crates/tokmd/src/commands/syntax.rs",
+            "crates/tokmd/tests/cli_syntax_integration.rs",
+            "crates/tokmd/tests/cli_syntax_integration/selection.rs",
+        ],
+        "analysis_ast_shadow",
+        &[
             "cargo test --locked -p tokmd --all-features --test cli_syntax_integration --verbose",
-        )?;
-    }
+            "cargo test --locked -p tokmd --all-features --lib commands::scope:: --verbose",
+            "cargo test --locked -p tokmd --all-features --test packet_generate_integration --verbose",
+        ],
+    )?;
     require_proof_once(
         &[
             "crates/tokmd-scan/src/completeness.rs",
