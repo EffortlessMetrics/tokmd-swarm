@@ -516,6 +516,14 @@ fn affected_feature_and_content_suites_retain_test_functions() -> Result<()> {
 
 #[test]
 fn native_path_controls_run_the_changed_integration_targets() -> Result<()> {
+    require_proof_once(
+        &[
+            "crates/tokmd-model/src/rows/detection.rs",
+            "crates/tokmd-model/tests/in_memory_rows_w82.rs",
+        ],
+        "native_source_identity",
+        "cargo test --locked -p tokmd-model --test in_memory_rows_w82 --verbose",
+    )?;
     require_proofs_once(
         &["crates/tokmd-analysis/tests/feature_gates_w71.rs"],
         "native_source_identity",
@@ -523,6 +531,15 @@ fn native_path_controls_run_the_changed_integration_targets() -> Result<()> {
             "cargo test --locked -p tokmd-analysis --all-features --test feature_gates_w71 --verbose",
             "cargo test --locked -p tokmd-analysis --no-default-features --test feature_gates_w71 --verbose",
         ],
+    )?;
+    require_proof_once(
+        &[
+            "crates/tokmd-core/src/workflows/analyze/input.rs",
+            "crates/tokmd-core/tests/in_memory_w80.rs",
+            "crates/tokmd-core/tests/workflow_v2.rs",
+        ],
+        "tokmd_core_ffi",
+        "cargo test --locked -p tokmd-core --features analysis --test in_memory_w80 --test workflow_v2 --verbose",
     )?;
     require_proof_once(
         &[

@@ -320099,25 +320099,6 @@ line = 498
 column = 19
 
 [[allow]]
-id = "panic-16985"
-path = "crates/tokmd-model/src/rows.rs"
-family = "range_indexing"
-classification = "production"
-owner = "tokmd-model"
-explanation = "receipted baseline debt; remove or make fallible before expiry"
-expires = "2026-12-31"
-
-[allow.selector]
-kind = "indexing"
-container = "language_from_in_memory_shebang"
-callee = "[]"
-receiver_fingerprint = "bytes[.. bytes . len () . min (READ_LIMIT)]"
-
-[allow.last_seen]
-line = 75
-column = 21
-
-[[allow]]
 id = "panic-16986"
 path = "crates/tokmd-model/tests/bdd.rs"
 family = "element_indexing"

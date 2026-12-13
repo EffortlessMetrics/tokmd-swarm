@@ -33,9 +33,11 @@ authority chain is explicit in code and mirrored in
 [`docs/capabilities/wasm.json`](capabilities/wasm.json):
 
 1. **`tokmd_core::supports_rootless_in_memory_analyze_preset`** — the core gate
-   (`crates/tokmd-core/src/workflows/analyze.rs`). Only `receipt` and `estimate`
-   stay on the pure in-memory row path; every other preset materializes a
-   temporary scan root via `prepare_materialized_in_memory_export`.
+   (`crates/tokmd-core/src/workflows/analyze.rs`). It admits `receipt` and
+   `estimate` without file access. All native presets share the in-memory
+   export rows. For native reports that need files, `analyze_inputs` also
+   writes the selected inputs to a temporary directory. Embedded ignore
+   files cannot change that selection. The directory supplies no Git history.
 2. **`ROOTLESS_ANALYZE_PRESETS`** — the wasm binding constant
    (`crates/tokmd-wasm/src/lib.rs`) advertised through `capabilities()`.
 3. **`commands.analyze.browser_analyze_presets`** — the machine-readable row in
@@ -58,11 +60,11 @@ by the **primary** blocker; several presets hit multiple layers.
 
 | Preset | Primary blocker | What the preset needs | Current rootless behaviour |
 | --- | --- | --- | --- |
-| `health` | browser FFI gate + file-backed enrichers | TODO density, complexity histogram (`needs_files()`) | Not in `ROOTLESS_ANALYZE_PRESETS`; would materialize temp scan root |
+| `health` | browser FFI gate + file-backed enrichers | TODO density, complexity histogram (`needs_files()`) | Native analysis reads the supplied files from a temporary directory |
 | `risk` | git history + file-backed enrichers | Hotspots, coupling, freshness, complexity | Git enrichers require host `git log`; not browser-safe |
-| `supply` | file-backed enrichers | Asset discovery, dependency lockfiles | Requires filesystem walk beyond in-memory rows |
+| `supply` | file-backed enrichers | Asset discovery, dependency lockfiles | Native analysis reads the selected assets and lockfiles |
 | `architecture` | file-backed enrichers | Import graph | Requires content/import scanning on host paths |
-| `topics` | file-backed enrichers | Semantic topic clouds | Requires content scanning |
+| `topics` | browser FFI gate | Semantic topic clouds | Uses inventory labels in native analysis |
 | `security` | file-backed enrichers | License radar, entropy profiling | Requires filesystem/content surfaces |
 | `identity` | git history | Archetype detection, corporate fingerprint | Fingerprint/churn need commit history |
 | `git` | git history | Advanced git metrics | Native `git log` only |
@@ -75,10 +77,9 @@ Shared infrastructure gaps:
 - **Git history** — seven presets enable git enrichers (`receipt`, `estimate`,
   `bun-ub`, `risk`, `identity`, `git`, `deep`). In a rootless/browser context
   git is skipped and warnings are emitted; full signals need a host repository.
-- **Filesystem walk** — enrichers gated by `PresetPlan::needs_files()` (assets,
+- **File access** — enrichers gated by `PresetPlan::needs_files()` (assets,
   deps, TODOs, duplicates, imports, entropy, license, complexity, API surface)
-  expect a validated host root or materialized scan directory, not bare in-memory
-  rows alone.
+  read files under a validated host root or a temporary directory.
 - **WASM preset gate** — even presets that could theoretically degrade (e.g.
   `fun`) are rejected until explicitly added to `ROOTLESS_ANALYZE_PRESETS` and
   proven through the wasm parity tests.

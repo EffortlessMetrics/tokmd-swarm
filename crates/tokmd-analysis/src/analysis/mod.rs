@@ -97,6 +97,7 @@ enum Input<'a> {
     Discover,
     Unbound { original_paths: bool },
     Scanned(&'a tokmd_scan::__cli::AnalysisSelection),
+    Materialized(&'a tokmd_scan::__cli::MaterializedFiles),
 }
 
 /// Analyze the receipt of a live scan with its original caller roots.
@@ -106,6 +107,17 @@ pub fn analyze_scanned(
     selection: &tokmd_scan::__cli::AnalysisSelection,
 ) -> Result<AnalysisReceipt> {
     analyze_input(ctx, req, Input::Scanned(selection))
+}
+
+/// An explicit in-memory inventory supplies file contents but has no worktree.
+/// In particular the temp directory's parent must never supply Git history.
+pub fn analyze_materialized(
+    mut ctx: AnalysisContext,
+    req: AnalysisRequest,
+    files: &tokmd_scan::__cli::MaterializedFiles,
+) -> Result<AnalysisReceipt> {
+    ctx.root.clear();
+    analyze_input(ctx, req, Input::Materialized(files))
 }
 
 fn analyze_input(
@@ -132,6 +144,16 @@ fn analyze_input(
         inventory.disable_unbound_history();
     }
     let has_host_root = files::has_host_root(inventory.root);
+    // File reads and history can have different roots. A live scan kept
+    // caller paths. SDK files live under a private temporary directory.
+    let (file_root, selected) = match input {
+        Input::Scanned(scan) => (std::path::Path::new("."), Some(scan.files())),
+        Input::Materialized(files) => (
+            files.root().unwrap_or(ctx.root.as_path()),
+            Some(files.paths()),
+        ),
+        _ => (ctx.root.as_path(), None),
+    };
     let replay;
     let discovered;
     let (file_slice, file_export, near_export) = match input {
@@ -155,11 +177,11 @@ fn analyze_input(
         }
         _ => {
             discovered = files::collect_required_files(
-                &ctx.root,
+                file_root,
                 analysis_roots.as_deref().unwrap_or_default(),
                 &plan,
                 req.limits.max_files,
-                scanned,
+                selected,
                 &mut warnings,
             );
             (discovered.as_deref(), &ctx.export, Some(&ctx.export))
@@ -185,13 +207,6 @@ fn analyze_input(
         }
     }
 
-    // A live scan retained the caller's native spelling, including absolute
-    // and drive-prefixed paths. Keep that prefix in cross-report lookup keys.
-    let file_root = if scanned.is_some() {
-        std::path::Path::new(".")
-    } else {
-        ctx.root.as_path()
-    };
     let mut outputs = AnalysisOutputs::default();
     enrichers::inventory::run(
         file_root,
@@ -210,7 +225,7 @@ fn analyze_input(
             files: file_slice,
             plan: &plan,
             req: &req,
-            has_host_root,
+            has_host_root: files::has_host_root(file_root),
         },
         &mut derived,
         &mut outputs,
