@@ -1342,6 +1342,8 @@ fn worktree_selection_changes_run_real_source_identity_tests() -> Result<()> {
 #[test]
 fn live_selection_routes_native_asset_encoding_checks() -> Result<()> {
     for path in [
+        "crates/tokmd-scan/src/exclude/destinations.rs",
+        "crates/tokmd/src/context_pack/destinations.rs",
         "crates/tokmd-scan/src/selection.rs",
         "crates/tokmd/src/export_bundle.rs",
         "crates/tokmd-analysis/src/analysis/files.rs",
