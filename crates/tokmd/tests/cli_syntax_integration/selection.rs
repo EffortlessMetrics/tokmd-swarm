@@ -293,7 +293,7 @@ fn syntax_keeps_readable_roots_after_a_directory_walk_fails() -> anyhow::Result<
     std::fs::write(locked.join("private.rs"), "fn hidden() {}")?;
     std::fs::write(root.join("main.rs"), "fn main() {}")?;
     let permissions = locked.metadata()?.permissions();
-    std::fs::set_permissions(&locked, std::fs::Permissions::from_mode(0))?;
+    std::fs::set_permissions(&locked, std::fs::Permissions::from_mode(0o000))?;
     let access = std::fs::read_dir(&locked).map(drop);
     let paths = ["main.rs", "locked", "./main.rs"];
     let result = scoped::command(root).arg("syntax").args(paths).output();
