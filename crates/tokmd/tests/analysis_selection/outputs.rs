@@ -1,12 +1,8 @@
 //! Output files must not become source inputs on later invocations.
-use super::{AnalysisReceipt, Command, Context, FIRST, LAST, Path, Result, counts, ensure, fs};
+use super::{AnalysisReceipt, Context, FIRST, LAST, Path, Result, counts, ensure, fs};
 
 fn report_after_write(root: &Path, args: &[&str], output: &Path) -> Result<AnalysisReceipt> {
-    let result = Command::new(env!("CARGO_BIN_EXE_tokmd"))
-        .current_dir(root)
-        .args(["--no-progress", "--config", "none"])
-        .args(args)
-        .output()?;
+    let result = super::command(root).args(args).output()?;
     ensure!(
         result.status.success(),
         "{}",
@@ -90,19 +86,9 @@ fn automatic_hidden_runs_skip_prior_local_bundles() -> Result<()> {
 }
 
 fn new_run_counts(root: &Path, args: &[&str], runs: &Path) -> Result<(usize, usize, usize)> {
-    let result = Command::new(env!("CARGO_BIN_EXE_tokmd"))
-        .current_dir(root)
+    let result = super::command(root)
         .env("XDG_STATE_HOME", root.join("state"))
-        .args([
-            "--no-progress",
-            "--config",
-            "none",
-            "run",
-            ".",
-            "--hidden",
-            "--analysis",
-            "health",
-        ])
+        .args(["run", ".", "--hidden", "--analysis", "health"])
         .args(args)
         .output()?;
     ensure!(
@@ -219,18 +205,8 @@ fn linked_analysis_output_does_not_replace_source_bytes() -> Result<()> {
             #[cfg(unix)]
             std::os::unix::fs::symlink("x.rs", &output)?;
         }
-        let result = Command::new(env!("CARGO_BIN_EXE_tokmd"))
-            .current_dir(dir.path())
-            .args([
-                "--config",
-                "none",
-                "analyze",
-                ".",
-                "--format",
-                "json",
-                "--output-dir",
-                ".",
-            ])
+        let result = super::command(dir.path())
+            .args(["analyze", ".", "--format", "json", "--output-dir", "."])
             .output()?;
         let bytes = fs::read(&source)?;
         ensure!(
@@ -292,17 +268,8 @@ fn prior_runs_do_not_exclude_member_alias_targets_or_source_directories() -> Res
     fs::write(root.join("a.rs"), LAST)?;
     fs::write(runs.join("keep/x.rs"), FIRST)?;
     let old = runs.join("nested/old");
-    let result = Command::new(env!("CARGO_BIN_EXE_tokmd"))
-        .current_dir(root)
-        .args([
-            "--config",
-            "none",
-            "--no-progress",
-            "run",
-            ".",
-            "--name",
-            "nested/old",
-        ])
+    let result = super::command(root)
+        .args(["run", ".", "--name", "nested/old"])
         .output()?;
     ensure!(
         result.status.success(),
@@ -331,17 +298,8 @@ fn a_run_without_analysis_preserves_sources_named_like_optional_reports() -> Res
     fs::write(root.join("analysis.md/inside.rs"), FIRST)?;
     std::os::unix::fs::symlink("keep.rs", root.join("analysis.json"))?;
     for _ in 0..2 {
-        let result = Command::new(env!("CARGO_BIN_EXE_tokmd"))
-            .current_dir(root)
-            .args([
-                "--no-progress",
-                "--config",
-                "none",
-                "run",
-                ".",
-                "--output-dir",
-                ".",
-            ])
+        let result = super::command(root)
+            .args(["run", ".", "--output-dir", "."])
             .output()?;
         ensure!(
             result.status.success(),
@@ -394,11 +352,7 @@ fn mixed_collections_and_analysis_writers_respect_run_reservations() -> Result<(
             "json",
         ],
     ] {
-        let result = Command::new(env!("CARGO_BIN_EXE_tokmd"))
-            .current_dir(root)
-            .args(["--no-progress", "--config", "none"])
-            .args(args)
-            .output()?;
+        let result = super::command(root).args(args).output()?;
         ensure!(
             !result.status.success() && result.stdout.is_empty(),
             "{args:?} ignored an active reservation"
@@ -421,7 +375,7 @@ fn mixed_collections_and_analysis_writers_respect_run_reservations() -> Result<(
 #[cfg(unix)]
 #[test]
 fn analysis_output_rejects_a_fifo_without_waiting_for_a_reader() -> Result<()> {
-    use assert_cmd::cargo::cargo_bin_cmd;
+    use std::process::Command;
     use std::time::Duration;
 
     let dir = tempfile::tempdir()?;
@@ -431,19 +385,8 @@ fn analysis_output_rejects_a_fifo_without_waiting_for_a_reader() -> Result<()> {
         .arg(root.join("analysis.json"))
         .status()?;
     ensure!(status.success());
-    cargo_bin_cmd!("tokmd")
-        .current_dir(root)
-        .args([
-            "--no-progress",
-            "--config",
-            "none",
-            "analyze",
-            "x.rs",
-            "--format",
-            "json",
-            "--output-dir",
-            ".",
-        ])
+    assert_cmd::Command::from_std(super::command(root))
+        .args(["analyze", "x.rs", "--format", "json", "--output-dir", "."])
         .timeout(Duration::from_secs(5))
         .assert()
         .failure()
@@ -494,15 +437,8 @@ fn saved_parent_rows_cannot_be_replaced_by_the_report() -> Result<()> {
         fs::create_dir(root.join("out"))?;
         let source = root.join("out/analysis.json");
         fs::write(&source, r#"{"note":"TODO"}"#)?;
-        let exported = Command::new(env!("CARGO_BIN_EXE_tokmd"))
-            .current_dir(root)
-            .args([
-                "--no-progress",
-                "export",
-                "./out/analysis.json",
-                "--format",
-                fmt,
-            ])
+        let exported = super::command(root)
+            .args(["export", "./out/analysis.json", "--format", fmt])
             .output()?;
         ensure!(
             exported.status.success(),
@@ -521,21 +457,13 @@ fn saved_parent_rows_cannot_be_replaced_by_the_report() -> Result<()> {
             "json",
             "--output-dir",
         ];
-        let result = Command::new(env!("CARGO_BIN_EXE_tokmd"))
-            .current_dir(root)
-            .args(args)
-            .arg("./out")
-            .output()?;
+        let result = super::command(root).args(args).arg("./out").output()?;
         ensure!(!result.status.success(), "overwrote a {fmt} parent row");
         let error = String::from_utf8_lossy(&result.stderr);
         ensure!(error.contains("saved source"), "{error}");
         assert_eq!(fs::read_to_string(&source)?, r#"{"note":"TODO"}"#);
         assert!(!root.join("out/.tokmd-bundle-stage").try_exists()?);
-        let other = Command::new(env!("CARGO_BIN_EXE_tokmd"))
-            .current_dir(root)
-            .args(args)
-            .arg("other")
-            .output()?;
+        let other = super::command(root).args(args).arg("other").output()?;
         ensure!(
             other.status.success(),
             "{}",
@@ -558,8 +486,7 @@ fn saved_file_and_directory_aliases_cannot_be_overwritten() -> Result<()> {
         fs::write(&destination, r#"{"note":"TODO"}"#)?;
         symlink("out/analysis.json", root.join("selected.md"))?;
         symlink("out", root.join("alias"))?;
-        let export = Command::new(env!("CARGO_BIN_EXE_tokmd"))
-            .current_dir(root)
+        let export = super::command(root)
             .args(["export", "--format", "jsonl", source])
             .output()?;
         ensure!(
@@ -568,8 +495,7 @@ fn saved_file_and_directory_aliases_cannot_be_overwritten() -> Result<()> {
             String::from_utf8_lossy(&export.stderr)
         );
         fs::write(root.join("selected.jsonl"), export.stdout)?;
-        let result = Command::new(env!("CARGO_BIN_EXE_tokmd"))
-            .current_dir(root)
+        let result = super::command(root)
             .args([
                 "analyze",
                 "selected.jsonl",

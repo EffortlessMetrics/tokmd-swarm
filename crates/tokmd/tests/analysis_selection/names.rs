@@ -1,5 +1,5 @@
 //! Explicit roots and optional reports in a shared directory.
-use super::{Command, FIRST, Result, ensure, fs};
+use super::{FIRST, Result, ensure, fs};
 
 #[test]
 fn omitted_optional_report_names_remain_available_as_sources() -> Result<()> {
@@ -13,17 +13,8 @@ fn omitted_optional_report_names_remain_available_as_sources() -> Result<()> {
         (".", vec!["analysis.json", "analysis.md"]),
     ] {
         for _ in 0..2 {
-            let output = Command::new(env!("CARGO_BIN_EXE_tokmd"))
-                .current_dir(root)
-                .args([
-                    "--config",
-                    "none",
-                    "--no-progress",
-                    "run",
-                    input,
-                    "--output-dir",
-                    ".",
-                ])
+            let output = super::command(root)
+                .args(["run", input, "--output-dir", "."])
                 .output()?;
             ensure!(
                 output.status.success(),
@@ -64,9 +55,7 @@ fn an_explicit_input_cannot_be_replaced_by_an_active_output() -> Result<()> {
             "# Source\n"
         };
         fs::write(root.join(name), original)?;
-        let output = Command::new(env!("CARGO_BIN_EXE_tokmd"))
-            .current_dir(root)
-            .args(["--config", "none", "--no-progress"])
+        let output = super::command(root)
             .args(args)
             .args(["--output-dir", "."])
             .output()?;
@@ -91,9 +80,8 @@ fn a_prior_run_report_stays_out_of_implicit_scans_but_can_be_requested_directly(
         (["."].as_slice(), "x.rs"),
         (["analysis.md"].as_slice(), "analysis.md"),
     ] {
-        let output = Command::new(env!("CARGO_BIN_EXE_tokmd"))
-            .current_dir(root)
-            .args(["--config", "none", "--no-progress", "run"])
+        let output = super::command(root)
+            .args(["run"])
             .args(args)
             .args(["--output-dir", "."])
             .output()?;
@@ -123,16 +111,8 @@ fn unresolved_output_directories_cannot_hide_source_conflicts() -> Result<()> {
         let dir = tempfile::tempdir()?;
         let root = dir.path();
         fs::write(root.join(name), "[]")?;
-        let mut cmd = Command::new(env!("CARGO_BIN_EXE_tokmd"));
-        cmd.current_dir(root).args([
-            "--config",
-            "none",
-            "--no-progress",
-            command,
-            name,
-            flag,
-            out,
-        ]);
+        let mut cmd = super::command(root);
+        cmd.args([command, name, flag, out]);
         if command == "analyze" {
             cmd.args(["--format", "json"]);
         }
@@ -169,19 +149,8 @@ fn report_cannot_replace_an_indirect_export_or_intermediate_manifest() -> Result
         };
         fs::write(root.join("analysis.json"), &original)?;
         for entry in [".", "receipt.json", "chain.json"] {
-            let output = Command::new(env!("CARGO_BIN_EXE_tokmd"))
-                .current_dir(root)
-                .args([
-                    "--config",
-                    "none",
-                    "--no-progress",
-                    "analyze",
-                    entry,
-                    "--output-dir",
-                    ".",
-                    "--format",
-                    "json",
-                ])
+            let output = super::command(root)
+                .args(["analyze", entry, "--output-dir", ".", "--format", "json"])
                 .output()?;
             ensure!(
                 !output.status.success() && output.stdout.is_empty(),
@@ -201,34 +170,14 @@ fn directory_discovered_export_links_protect_their_data_file() -> Result<()> {
         let dir = tempfile::tempdir()?;
         let root = dir.path();
         fs::write(root.join("x.rs"), FIRST)?;
-        let data = Command::new(env!("CARGO_BIN_EXE_tokmd"))
-            .current_dir(root)
-            .args([
-                "--config",
-                "none",
-                "--no-progress",
-                "export",
-                "x.rs",
-                "--format",
-                format,
-            ])
+        let data = super::command(root)
+            .args(["export", "x.rs", "--format", format])
             .output()?;
         ensure!(data.status.success(), "could not prepare {alias}");
         fs::write(root.join("analysis.json"), &data.stdout)?;
         std::os::unix::fs::symlink("analysis.json", root.join(alias))?;
-        let output = Command::new(env!("CARGO_BIN_EXE_tokmd"))
-            .current_dir(root)
-            .args([
-                "--config",
-                "none",
-                "--no-progress",
-                "analyze",
-                ".",
-                "--format",
-                "json",
-                "--output-dir",
-                ".",
-            ])
+        let output = super::command(root)
+            .args(["analyze", ".", "--format", "json", "--output-dir", "."])
             .output()?;
         ensure!(
             !output.status.success() && output.stdout.is_empty(),
