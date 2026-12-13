@@ -9,6 +9,9 @@
 //! progress noise, and that the events are absent when the variable is unset.
 
 mod common;
+#[cfg(feature = "analysis")]
+#[path = "support/scoped.rs"]
+mod scoped;
 
 use assert_cmd::Command;
 use predicates::prelude::*;
@@ -273,8 +276,7 @@ fn packet_generate_emits_orchestrator_progress_events_on_stderr() -> TestResult 
     let Some(dir) = packet_repo()? else {
         return Ok(());
     };
-    Command::new(env!("CARGO_BIN_EXE_tokmd"))
-        .current_dir(dir.path())
+    let result = Command::from_std(scoped::command(dir.path()))
         .args([
             "packet",
             "generate",
@@ -283,7 +285,6 @@ fn packet_generate_emits_orchestrator_progress_events_on_stderr() -> TestResult 
             "--head",
             "HEAD",
             "--no-syntax",
-            "--no-progress",
             "src/runtime/api/MarkdownObject.rs",
         ])
         .env("TOKMD_PROGRESS_EVENTS", "1")
@@ -295,6 +296,20 @@ fn packet_generate_emits_orchestrator_progress_events_on_stderr() -> TestResult 
         .stderr(predicate::str::contains("Indexing evidence packet"))
         .stderr(predicate::str::contains(FINISH_LINE))
         .stdout(predicate::str::contains("tokmd.progress").not());
+    let events = std::str::from_utf8(&result.get_output().stderr)?
+        .lines()
+        .map(serde_json::from_str::<serde_json::Value>)
+        .collect::<Result<Vec<_>, _>>()?;
+    assert!(events.iter().all(|event| event["event"] == "tokmd.progress"
+        && event["schema_version"] == 1
+        && matches!(event["kind"].as_str(), Some("update" | "finish"))
+        && event["message"].is_string()));
+    assert_eq!(
+        events.last().and_then(|event| event["kind"].as_str()),
+        Some("finish")
+    );
+    let manifest = dir.path().join("sensors/tokmd/manifest.json");
+    assert_eq!(std::fs::read(manifest)?, result.get_output().stdout);
     Ok(())
 }
 
@@ -304,8 +319,7 @@ fn packet_generate_emits_no_progress_events_when_unset() -> TestResult {
     let Some(dir) = packet_repo()? else {
         return Ok(());
     };
-    Command::new(env!("CARGO_BIN_EXE_tokmd"))
-        .current_dir(dir.path())
+    Command::from_std(scoped::command(dir.path()))
         .args([
             "packet",
             "generate",
@@ -314,7 +328,6 @@ fn packet_generate_emits_no_progress_events_when_unset() -> TestResult {
             "--head",
             "HEAD",
             "--no-syntax",
-            "--no-progress",
             "src/runtime/api/MarkdownObject.rs",
         ])
         .env_remove("TOKMD_PROGRESS_EVENTS")

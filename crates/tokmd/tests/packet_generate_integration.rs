@@ -517,10 +517,22 @@ fn an_unavailable_parser_names_missing_syntax_without_reusing_old_bytes() -> any
     let dir = init_repo_with_scope();
     let root = dir.path();
     std::fs::write(root.join("syntax.json"), "stale")?;
-    health_packet(root, ".")
+    let result = health_packet(root, ".")
+        .env("TOKMD_PROGRESS_EVENTS", "1")
         .args(["--syntax", SCOPE_FILE])
         .assert()
         .success();
+    let events = std::str::from_utf8(&result.get_output().stderr)?
+        .lines()
+        .map(serde_json::from_str::<Value>)
+        .collect::<Result<Vec<_>, _>>()?;
+    assert!(events.iter().any(|event| {
+        event["event"] == "tokmd.progress"
+            && event["kind"] == "update"
+            && event["message"]
+                .as_str()
+                .is_some_and(|m| m.contains("syntax evidence unavailable"))
+    }));
     let manifest = read_manifest_at(&root.join("manifest.json"));
     assert_eq!(
         manifest.get("status").and_then(Value::as_str),
