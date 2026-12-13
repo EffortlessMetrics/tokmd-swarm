@@ -37,10 +37,22 @@ pub enum SourcePaths<'a> {
 impl<'a> SourcePaths<'a> {
     /// Index only source reports that survived scanning and ignore filters.
     pub fn from_languages(languages: &'a Languages) -> Result<Self> {
+        Self::from_selection(languages, &[])
+    }
+
+    // Assets can have no Tokei report but share the same display namespace.
+    // Validate mixed absolute and relative paths before joining by label.
+    pub(super) fn from_selection(
+        languages: &'a Languages,
+        files: &'a [std::path::PathBuf],
+    ) -> Result<Self> {
         Self::from_reports(
             languages
                 .values()
-                .flat_map(|lang| lang.reports.iter().map(|report| report.name.as_path())),
+                .flat_map(|lang| lang.reports.iter().map(|report| report.name.as_path()))
+                // A non-UTF-8 asset has no label to collide with. Preserve it
+                // in the selection so the file pass reports a partial scan.
+                .chain(files.iter().filter_map(|path| path.to_str().map(Path::new))),
         )
     }
 

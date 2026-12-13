@@ -505,6 +505,9 @@ paths = [
   "crates/tokmd/src/export_bundle.rs",
   "crates/tokmd/src/commands/analyze.rs",
   "crates/tokmd/tests/analyze_integration.rs",
+  "crates/tokmd/tests/analysis_selection.rs",
+  "crates/tokmd/tests/git_discovery_encoding.rs",
+  "crates/tokmd-scan/src/selection.rs",
   "crates/tokmd/tests/analysis_replay.rs",
   "crates/tokmd/tests/bdd_analyze_scenarios_w50.rs",
 ]
@@ -515,6 +518,8 @@ proof = [
   "cargo test -p tokmd-analysis --all-features --test orchestration receipt --verbose",
   "cargo test -p tokmd-analysis --all-features feature --verbose",
   "cargo test -p tokmd --test analyze_integration --verbose",
+  "cargo test --locked -p tokmd --all-features --test analysis_selection --verbose",
+  "cargo test --locked -p tokmd --features analysis,walk --test git_discovery_encoding --verbose",
   "cargo test --locked -p tokmd --all-features --test analysis_replay --verbose",
   "cargo test -p tokmd --test bdd_analyze_scenarios_w50 --verbose",
 ]
@@ -996,6 +1001,7 @@ kind = "rust"
 paths = [
   "crates/tokmd-scan/src/sources.rs",
   "crates/tokmd-scan/src/lib.rs",
+  "crates/tokmd-scan/src/selection.rs",
   "crates/tokmd-core/src/workflows/export.rs",
   "crates/tokmd/src/commands/context.rs",
   "crates/tokmd/src/commands/handoff.rs",
@@ -1078,6 +1084,7 @@ paths = [
   "crates/tokmd-scan/src/ignore_patterns.rs",
   "crates/tokmd-scan/src/in_memory.rs",
   "crates/tokmd-scan/src/lib.rs",
+  "crates/tokmd-scan/src/selection.rs",
   "crates/tokmd-scan/src/path/**",
   "crates/tokmd-scan/src/roots.rs",
   "crates/tokmd-scan/tests/**",
@@ -1108,6 +1115,7 @@ paths = [
   "crates/tokmd-scan/src/completeness.rs",
   "crates/tokmd-scan/src/ignore_patterns.rs",
   "crates/tokmd-scan/src/lib.rs",
+  "crates/tokmd-scan/src/selection.rs",
   "crates/tokmd-scan/src/roots.rs",
   "crates/tokmd/tests/cli_scan_directory_errors.rs",
   "crates/tokmd/tests/cli_scan_incomplete_output.rs",
@@ -1145,7 +1153,6 @@ paths = [
   "crates/tokmd-scan/tests/walk.rs",
   "crates/tokmd-scan/tests/walk_git_path_encoding.rs",
   "crates/tokmd/src/git_support.rs",
-  "crates/tokmd/tests/git_discovery_encoding.rs",
 ]
 packages = ["tokmd-git", "tokmd-scan", "tokmd"]
 proof = [
@@ -1156,7 +1163,6 @@ proof = [
   "cargo test --locked -p tokmd-scan --test walk_git_env_boundaries --test walk --verbose",
   "cargo test --locked -p tokmd --lib git_cmd_removes --verbose",
   "cargo test --locked -p tokmd-scan --test walk_git_path_encoding --verbose",
-  "cargo test --locked -p tokmd --features analysis,walk --test git_discovery_encoding --verbose",
 ]
 mutation = true
 coverage = true

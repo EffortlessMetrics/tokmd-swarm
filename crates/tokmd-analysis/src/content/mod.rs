@@ -104,8 +104,8 @@ pub(crate) fn build_import_report(
         if budget.exhausted() {
             break;
         }
-        let rel_str = rel.to_string_lossy().replace('\\', "/");
-        let row = match map.get(&rel_str) {
+        let rel_str = crate::analysis::file_label(rel)?;
+        let row = match map.get(rel_str.as_ref()) {
             Some(r) => *r,
             None => continue,
         };

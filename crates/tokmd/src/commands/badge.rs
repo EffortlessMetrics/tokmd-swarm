@@ -72,7 +72,7 @@ pub(crate) fn handle(args: cli::BadgeArgs, global: &cli::GlobalArgs) -> Result<(
         near_dup_exclude: Vec::new(),
         effort: None,
     };
-    let receipt = bundle.analyze(&args.inputs, source, request)?;
+    let receipt = bundle.analyze(source, request)?;
 
     let value = badge_metric_value(metric, &receipt);
     let label = badge_metric_label(metric);

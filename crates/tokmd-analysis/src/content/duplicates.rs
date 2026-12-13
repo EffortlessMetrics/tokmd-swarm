@@ -61,12 +61,7 @@ pub(crate) fn scan_duplicates(
         }
         // Replace export estimates with sizes already obtained for grouping.
         // Assets outside the language inventory also contribute to density.
-        let label = tokmd_io_port::validate_source_path(rel)?;
-        let label = if cfg!(windows) {
-            label.replace('\\', "/")
-        } else {
-            label.to_owned()
-        };
+        let label = crate::analysis::file_label(rel)?.into_owned();
         let entry = index.entry(label).or_insert(Entry {
             module: "(unknown)",
             bytes: 0,

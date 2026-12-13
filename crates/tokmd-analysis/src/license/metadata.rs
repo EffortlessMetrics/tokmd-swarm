@@ -48,10 +48,11 @@ fn nonempty(value: &str) -> Option<String> {
     (!value.trim().is_empty()).then(|| value.to_owned())
 }
 
-/// A Cargo license-file is relative to its manifest. Resolve it lexically
-/// before matching it against selected native paths. Never open the raw value.
-pub(super) fn relative_to_manifest(manifest: &Path, value: &str) -> Option<PathBuf> {
-    let mut path = manifest.parent()?.to_path_buf();
+/// Resolve the selected manifest, including file aliases. Apply its
+/// license-file value lexically so it can never extend the file selection.
+pub(super) fn relative_to_manifest(root: &Path, manifest: &Path, value: &str) -> Option<PathBuf> {
+    let mut path = root.join(manifest).canonicalize().ok()?;
+    path.pop();
     for part in Path::new(value).components() {
         match part {
             Component::Normal(name) => path.push(name),

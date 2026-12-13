@@ -102,7 +102,7 @@ fn compute_receipt(
         effort: None,
     };
 
-    let receipt = bundle.analyze(&inputs, source, request)?;
+    let receipt = bundle.analyze(source, request)?;
 
     serde_json::to_value(receipt).context("Failed to serialize receipt to JSON")
 }

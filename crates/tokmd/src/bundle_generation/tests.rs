@@ -397,3 +397,126 @@ fn context_requires_a_selection_receipt() -> Result<()> {
 fn handoff_requires_a_map() -> Result<()> {
     reject_incomplete_generation("handoff", "map.jsonl")
 }
+
+#[cfg(feature = "analysis")]
+#[test]
+fn run_replacement_restores_every_artifact_if_installation_fails() -> Result<()> {
+    check_run_replacement(false)?;
+    check_run_replacement(true)
+}
+
+#[cfg(feature = "analysis")]
+fn check_run_replacement(with_analysis: bool) -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let out = dir.path();
+    let inventory = RUN_PAYLOADS.into_iter().chain([RUN_RECEIPT]);
+    for name in inventory.clone().chain(RUN_ANALYSIS) {
+        fs::write(out.join(name), format!("original {name}"))?;
+    }
+    fs::write(out.join("user.txt"), "unrelated")?;
+    let before = snapshot(out)?;
+    // Inject a single failure after each withdrawal, write, copy and install.
+    // Stop when the requested boundary is beyond the successful switch.
+    for fail_at in 1..150 {
+        let generation = Generation::begin(out, true)?;
+        for name in inventory
+            .clone()
+            .chain(RUN_ANALYSIS.into_iter().filter(|_| with_analysis))
+        {
+            fs::write(generation.path().join(name), format!("updated {name}"))?;
+        }
+        FAULT.with_borrow_mut(|fault| *fault = Some(Fault::Once { fail_at, seen: 0 }));
+        let result = generation.publish_run(with_analysis);
+        FAULT.with_borrow_mut(|fault| *fault = None);
+        if result.is_ok() {
+            assert!(fail_at > 12);
+            for name in inventory.clone() {
+                assert_eq!(
+                    fs::read_to_string(out.join(name))?,
+                    format!("updated {name}")
+                );
+            }
+            let expected = if with_analysis { "updated" } else { "original" };
+            for name in ["analysis.md", "analysis.json"] {
+                assert_eq!(
+                    fs::read_to_string(out.join(name))?,
+                    format!("{expected} {name}"),
+                    "analysis requested: {with_analysis}"
+                );
+            }
+            assert_eq!(fs::read(out.join("user.txt"))?, b"unrelated");
+            return Ok(());
+        }
+        ensure!(
+            !out.join(STAGE).try_exists()?,
+            "incomplete recovery at boundary {fail_at}: {result:?}"
+        );
+        assert_eq!(snapshot(out)?, before, "run failure at boundary {fail_at}");
+    }
+    anyhow::bail!("missing successful run boundary")
+}
+
+#[cfg(feature = "analysis")]
+#[test]
+fn failed_cleanup_is_reported_after_publication_without_undoing_it() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let out = dir.path();
+    let generation = Generation::begin(out, true)?;
+    for name in RUN_PAYLOADS
+        .into_iter()
+        .chain(RUN_ANALYSIS)
+        .chain([RUN_RECEIPT])
+    {
+        fs::write(generation.path().join(name), format!("new {name}"))?;
+    }
+    let extra = generation.path().join("unknown");
+    fs::write(&extra, "retain")?;
+    let error = generation
+        .publish_run(true)
+        .err()
+        .context("silently left the stage behind")?;
+    let message = format!("{error:#}");
+    ensure!(
+        message.contains("published") && message.contains(STAGE),
+        "{message}"
+    );
+    assert_eq!(
+        fs::read_to_string(out.join(RUN_RECEIPT))?,
+        "new receipt.json"
+    );
+    assert_eq!(fs::read_to_string(extra)?, "retain");
+    Ok(())
+}
+
+#[cfg(feature = "analysis")]
+#[test]
+fn a_busy_reader_prevents_truncation_and_restores_the_prior_run() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let out = dir.path();
+    let generation = Generation::begin(out, true)?;
+    for name in RUN_PAYLOADS.into_iter().chain([RUN_RECEIPT]) {
+        fs::write(out.join(name), format!("old {name}"))?;
+        fs::write(generation.path().join(name), format!("new {name}"))?;
+    }
+    let export = out.join("export.jsonl");
+    let reader = File::open(&export)?;
+    reader.try_lock_shared()?;
+    assert!(generation.publish_run(false).is_err());
+    reader.unlock()?;
+    drop(reader);
+    for name in RUN_PAYLOADS.into_iter().chain([RUN_RECEIPT]) {
+        assert_eq!(fs::read_to_string(out.join(name))?, format!("old {name}"));
+    }
+    assert!(!out.join(STAGE).try_exists()?);
+
+    let writer = File::options().write(true).open(&export)?;
+    writer.try_lock()?;
+    assert!(crate::receipt_input::read_text(&export).is_err());
+    writer.unlock()?;
+    drop(writer);
+    assert_eq!(
+        crate::receipt_input::read_text(&export)?,
+        "old export.jsonl"
+    );
+    Ok(())
+}

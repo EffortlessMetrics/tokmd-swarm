@@ -5,7 +5,7 @@ use anyhow::Result;
 use globset::{Glob, GlobSetBuilder};
 
 use tokmd_analysis_types::NearDupScope;
-use tokmd_types::{ExportData, FileKind, FileRow};
+use tokmd_types::{FileKind, FileRow};
 
 use super::NearDupLimits;
 
@@ -20,7 +20,7 @@ pub(super) struct SelectedFiles<'a> {
 /// Select parent files eligible for near-duplicate fingerprinting.
 pub(super) fn select_files<'a>(
     root: &Path,
-    export: &'a ExportData,
+    input: impl Into<super::NearInput<'a>>,
     max_files: usize,
     limits: &NearDupLimits,
     exclude_patterns: &[String],
@@ -28,26 +28,27 @@ pub(super) fn select_files<'a>(
     let max_file_bytes = limits.max_file_bytes.unwrap_or(512_000);
     let glob_set = build_glob_set(exclude_patterns)?;
 
-    let mut files: Vec<&FileRow> = export
+    let input = input.into();
+    let mut files = Vec::new();
+    let mut excluded_by_pattern = 0;
+    for row in input
+        .export
         .rows
         .iter()
         .filter(|row| row.kind == FileKind::Parent)
-        .collect();
-
-    let excluded_by_pattern = if let Some(ref glob_set) = glob_set {
-        let before = files.len();
-        files.retain(|row| !glob_set.is_match(&row.path));
-        before - files.len()
-    } else {
-        0
-    };
-
-    // FileRow.bytes can be a line-derived estimate. Filter by actual size
-    // before the ranking cap, then enforce the limit again on the open file.
-    files.retain(|row| {
-        std::fs::metadata(root.join(&row.path)).map_or(row.bytes as u64, |metadata| metadata.len())
-            <= max_file_bytes
-    });
+    {
+        if glob_set.as_ref().is_some_and(|set| set.is_match(&row.path)) {
+            excluded_by_pattern += 1;
+            continue;
+        }
+        // FileRow.bytes can be an estimate. Filter on the real source before
+        // capping and check the open file again before fingerprinting.
+        let path = input.path(root, &row.path)?;
+        let bytes = std::fs::metadata(path).map_or(row.bytes as u64, |metadata| metadata.len());
+        if bytes <= max_file_bytes {
+            files.push(row);
+        }
+    }
 
     files.sort_by(|a, b| b.code.cmp(&a.code).then_with(|| a.path.cmp(&b.path)));
 
@@ -107,6 +108,7 @@ pub(super) fn partition_files<T>(
 mod tests {
     use super::*;
     use tokmd_types::ChildIncludeMode;
+    use tokmd_types::ExportData;
 
     fn row(path: &str, module: &str, lang: &str, code: usize, bytes: usize) -> FileRow {
         FileRow {

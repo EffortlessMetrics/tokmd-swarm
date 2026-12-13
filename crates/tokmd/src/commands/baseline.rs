@@ -106,7 +106,7 @@ pub(crate) fn handle(args: BaselineArgs, global: &GlobalArgs) -> Result<()> {
         effort: None,
     };
 
-    let receipt = bundle.analyze(&inputs, source, request)?;
+    let receipt = bundle.analyze(source, request)?;
     // Generate baseline from analysis receipt
     progress.set_message("Generating baseline...");
     let mut baseline = ComplexityBaseline::from_analysis(&receipt);

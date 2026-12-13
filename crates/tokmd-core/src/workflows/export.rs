@@ -37,15 +37,6 @@ use super::{
 /// assert!(receipt.data.rows.len() > 0);
 /// ```
 pub fn export_workflow(scan: &ScanSettings, export: &ExportSettings) -> Result<ExportReceipt> {
-    export_from_disk(scan, export, None)
-}
-
-/// Only analysis needs the native report names after building the receipt.
-pub(super) fn export_from_disk(
-    scan: &ScanSettings,
-    export: &ExportSettings,
-    sources: Option<&mut tokmd_scan::__cli::SourcePaths<'static>>,
-) -> Result<ExportReceipt> {
     let scan_opts = settings_to_scan_options(scan);
     let paths = scan_paths_or_current_dir(scan);
     let strip_prefix = export.strip_prefix.as_deref();
@@ -61,9 +52,6 @@ pub(super) fn export_from_disk(
         export.max_rows,
     )?;
 
-    if let Some(sources) = sources {
-        *sources = tokmd_scan::__cli::SourcePaths::from_languages(&languages)?.into_owned();
-    }
     Ok(build_export_receipt(&paths, &scan_opts, export, data))
 }
 

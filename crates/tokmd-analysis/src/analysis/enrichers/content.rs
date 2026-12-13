@@ -20,6 +20,7 @@ pub(in crate::analysis) struct ContentInput<'a> {
     pub(in crate::analysis) req: &'a AnalysisRequest,
     pub(in crate::analysis) has_host_root: bool,
     pub(in crate::analysis) near_export: Option<&'a ExportData>,
+    pub(in crate::analysis) sources: Option<&'a tokmd_scan::__cli::SourcePaths<'a>>,
 }
 
 #[cfg(feature = "content")]
@@ -109,7 +110,10 @@ fn run_near_duplicate(
                 };
                 match crate::near_dup::build_near_dup_report(
                     input.root,
-                    candidates,
+                    crate::near_dup::NearInput {
+                        export: candidates,
+                        sources: input.sources,
+                    },
                     req.near_dup_scope,
                     req.near_dup_threshold,
                     req.near_dup_max_files

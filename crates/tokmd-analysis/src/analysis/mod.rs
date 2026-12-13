@@ -14,6 +14,8 @@ mod files;
 mod inventory;
 #[cfg(feature = "git")]
 mod scan;
+#[cfg(any(feature = "walk", feature = "content"))]
+pub(crate) use files::file_label;
 pub(crate) use inventory::Inventory;
 #[cfg(feature = "git")]
 pub(crate) use scan::Scan;
@@ -94,20 +96,16 @@ pub fn analyze_saved(
 enum Input<'a> {
     Discover,
     Unbound { original_paths: bool },
-    Scanned(inventory::Live<'a>),
+    Scanned(&'a tokmd_scan::__cli::AnalysisSelection),
 }
 
 /// Analyze the receipt of a live scan with its original caller roots.
 pub fn analyze_scanned(
     ctx: AnalysisContext,
     req: AnalysisRequest,
-    inputs: &[PathBuf],
-    sources: &tokmd_scan::__cli::SourcePaths<'_>,
+    selection: &tokmd_scan::__cli::AnalysisSelection,
 ) -> Result<AnalysisReceipt> {
-    let cwd = std::env::current_dir()?;
-    let default = [PathBuf::from(".")];
-    let inputs = if inputs.is_empty() { &default } else { inputs };
-    analyze_input(ctx, req, Input::Scanned((&cwd, inputs, sources)))
+    analyze_input(ctx, req, Input::Scanned(selection))
 }
 
 fn analyze_input(
@@ -118,7 +116,7 @@ fn analyze_input(
     let mut warnings = Vec::new();
     let mut derived = setup::build_derived(&ctx.export, &req);
     let analysis_roots =
-        (!matches!(input, Input::Unbound { .. })).then(|| files::analysis_roots(&ctx.source));
+        matches!(input, Input::Discover).then(|| files::analysis_roots(&ctx.source));
     let source = setup::source_with_signature(ctx.source, derived.integrity.hash.clone());
 
     let plan = preset_plan(req.preset);
@@ -127,7 +125,8 @@ fn analyze_input(
         Input::Scanned(live) => Some(live),
         _ => None,
     };
-    let inventory = Inventory::new(&ctx.root, &ctx.export, scanned);
+    let live = scanned.map(|scan| (ctx.root.as_path(), scan.inputs(), scan.sources()));
+    let inventory = Inventory::new(&ctx.root, &ctx.export, live);
     #[cfg(feature = "git")]
     if matches!(input, Input::Unbound { .. }) {
         inventory.disable_unbound_history();
@@ -160,7 +159,7 @@ fn analyze_input(
                 analysis_roots.as_deref().unwrap_or_default(),
                 &plan,
                 req.limits.max_files,
-                has_host_root,
+                scanned,
                 &mut warnings,
             );
             (discovered.as_deref(), &ctx.export, Some(&ctx.export))
@@ -186,13 +185,28 @@ fn analyze_input(
         }
     }
 
+    // A live scan retained the caller's native spelling, including absolute
+    // and drive-prefixed paths. Keep that prefix in cross-report lookup keys.
+    let file_root = if scanned.is_some() {
+        std::path::Path::new(".")
+    } else {
+        ctx.root.as_path()
+    };
     let mut outputs = AnalysisOutputs::default();
-    enrichers::inventory::run(&ctx.root, file_slice, &plan, &mut outputs, &mut warnings);
+    enrichers::inventory::run(
+        file_root,
+        file_slice,
+        scanned.is_some(),
+        &plan,
+        &mut outputs,
+        &mut warnings,
+    );
     enrichers::content::run(
         enrichers::content::ContentInput {
-            root: &ctx.root,
+            root: file_root,
             export: file_export,
             near_export,
+            sources: scanned.map(|scan| scan.sources()),
             files: file_slice,
             plan: &plan,
             req: &req,
@@ -223,7 +237,8 @@ fn analyze_input(
     );
     enrichers::code_quality::run(
         enrichers::code_quality::CodeQualityInput {
-            root: &ctx.root,
+            root: file_root,
+            selection: scanned,
             export: file_export,
             files: file_slice,
             plan: &plan,

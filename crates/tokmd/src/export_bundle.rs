@@ -40,7 +40,7 @@ pub(crate) struct ExportBundle {
     /// The user-provided entry point (e.g., receipt.json or the run directory)
     pub(crate) entry_point: Option<PathBuf>,
     pub(crate) root: PathBuf,
-    live: Option<scan::__cli::SourcePaths<'static>>,
+    live: Option<scan::__cli::AnalysisSelection>,
 }
 
 impl ExportBundle {
@@ -48,7 +48,6 @@ impl ExportBundle {
     /// saved export can describe the same inputs using different coordinates.
     pub(crate) fn analyze(
         self,
-        inputs: &[PathBuf],
         source: tokmd_analysis_types::AnalysisSource,
         request: tokmd_analysis::AnalysisRequest,
     ) -> Result<tokmd_analysis_types::AnalysisReceipt> {
@@ -58,9 +57,7 @@ impl ExportBundle {
             source,
         };
         match self.live {
-            Some(sources) => {
-                tokmd_analysis::__scan::analyze_scanned(ctx, request, inputs, &sources)
-            }
+            Some(selection) => tokmd_analysis::__scan::analyze_scanned(ctx, request, &selection),
             None => tokmd_analysis::__scan::analyze_saved(ctx, request, self.meta.original_paths),
         }
     }
@@ -70,8 +67,17 @@ pub(crate) fn load_export_from_inputs(
     inputs: &[PathBuf],
     global: &cli::GlobalArgs,
 ) -> Result<ExportBundle> {
+    load_for_analysis(inputs, global, None, &[])
+}
+
+pub(crate) fn load_for_analysis(
+    inputs: &[PathBuf],
+    global: &cli::GlobalArgs,
+    max_files: Option<usize>,
+    outputs: &[&Path],
+) -> Result<ExportBundle> {
     if inputs.len() > 1 {
-        return scan_export_from_paths(inputs, global);
+        return scan_export_from_paths(inputs, global, max_files, outputs);
     }
 
     let input = inputs
@@ -85,13 +91,15 @@ pub(crate) fn load_export_from_inputs(
             &["receipt.json", "export.jsonl", "export.json"],
         )?
         else {
-            return scan_export_from_paths(inputs, global);
+            return scan_export_from_paths(inputs, global, max_files, outputs);
         };
         (artifact, Some(input))
-    } else if is_export_file(&input) && input.exists() {
+    } else if is_export_file(&input) {
+        // A writer can withdraw the index between reads. A temporarily
+        // missing receipt must never be reinterpreted as a live source.
         (input, None)
     } else {
-        return scan_export_from_paths(inputs, global);
+        return scan_export_from_paths(inputs, global, max_files, outputs);
     };
 
     let mut bundle = load_export_from_file(&entry, run_dir)?;
@@ -99,9 +107,18 @@ pub(crate) fn load_export_from_inputs(
     Ok(bundle)
 }
 
-fn scan_export_from_paths(paths: &[PathBuf], global: &cli::GlobalArgs) -> Result<ExportBundle> {
+fn scan_export_from_paths(
+    paths: &[PathBuf],
+    global: &cli::GlobalArgs,
+    max_files: Option<usize>,
+    outputs: &[&Path],
+) -> Result<ExportBundle> {
     let scan_opts = tokmd_settings::ScanOptions::from(global);
-    let languages = scan::scan(paths, &scan_opts)?;
+    let scan::__cli::AnalysisScan {
+        languages,
+        root,
+        selection,
+    } = scan::__cli::scan_for_analysis(paths, &scan_opts, max_files, outputs)?;
     let meta = ExportMetaLite::default();
     let export = model::try_create_export_data(
         &languages,
@@ -116,9 +133,9 @@ fn scan_export_from_paths(paths: &[PathBuf], global: &cli::GlobalArgs) -> Result
         export,
         meta,
         export_path: None,
-        live: Some(scan::__cli::SourcePaths::from_languages(&languages)?.into_owned()),
         entry_point: None,
-        root: std::env::current_dir().unwrap_or_else(|_| PathBuf::from(".")),
+        root,
+        live: Some(selection),
     })
 }
 

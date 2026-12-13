@@ -42,14 +42,39 @@ pub(crate) struct NearDupLimits {
     pub(crate) max_file_bytes: Option<u64>,
 }
 
+/// The original spelling of a scanned file can differ from its receipt label.
+#[derive(Clone, Copy)]
+pub(crate) struct NearInput<'a> {
+    pub(crate) export: &'a ExportData,
+    pub(crate) sources: Option<&'a tokmd_scan::__cli::SourcePaths<'a>>,
+}
+
+impl<'a> From<&'a ExportData> for NearInput<'a> {
+    fn from(export: &'a ExportData) -> Self {
+        Self {
+            export,
+            sources: None,
+        }
+    }
+}
+
+impl NearInput<'_> {
+    fn path(&self, root: &Path, label: &str) -> Result<std::path::PathBuf> {
+        match self.sources {
+            Some(sources) => Ok(root.join(sources.resolve(label)?)),
+            None => Ok(root.join(label)),
+        }
+    }
+}
+
 /// Build a near-duplicate report for the given export data.
 #[expect(
     clippy::too_many_arguments,
     reason = "policy:clippy-0003 near-dup report builder threads scope, limits, and export inputs"
 )]
-pub(crate) fn build_near_dup_report(
+pub(crate) fn build_near_dup_report<'a>(
     root: &Path,
-    export: &ExportData,
+    input: impl Into<NearInput<'a>>,
     scope: NearDupScope,
     threshold: f64,
     max_files: usize,
@@ -57,13 +82,14 @@ pub(crate) fn build_near_dup_report(
     limits: &NearDupLimits,
     exclude_patterns: &[String],
 ) -> Result<NearDuplicateReport> {
+    let input = input.into();
     let SelectedFiles {
         files,
         eligible_files,
         files_skipped,
         excluded_by_pattern,
         max_file_bytes,
-    } = select_files(root, export, max_files, limits, exclude_patterns)?;
+    } = select_files(root, input, max_files, limits, exclude_patterns)?;
 
     let params = NearDupParams {
         scope,
@@ -90,7 +116,11 @@ pub(crate) fn build_near_dup_report(
             return None;
         }
         let mut fps = budget
-            .read(&root.join(&row.path), None, read_and_fingerprint)
+            .read(
+                &input.path(root, &row.path).ok()?,
+                None,
+                read_and_fingerprint,
+            )
             .ok()??;
         files_analyzed += 1;
         if fps.is_empty() {

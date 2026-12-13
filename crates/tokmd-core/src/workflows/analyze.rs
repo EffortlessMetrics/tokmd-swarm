@@ -13,8 +13,6 @@ use crate::settings::{AnalyzeSettings, ExportSettings, ScanSettings};
 
 use super::deterministic_in_memory_scan_options;
 
-use tokmd_scan::__cli::SourcePaths;
-
 mod input;
 mod request;
 
@@ -44,20 +42,28 @@ pub(crate) use request::{parse_analysis_preset, parse_effort_request};
 /// assert!(receipt.derived.is_some());
 /// ```
 pub fn analyze_workflow(scan: &ScanSettings, analyze: &AnalyzeSettings) -> Result<AnalysisReceipt> {
-    let mut sources = SourcePaths::Direct;
-    let export_receipt =
-        super::export::export_from_disk(scan, &ExportSettings::default(), Some(&mut sources))?;
-    let root = derive_analysis_root(scan)
-        .or_else(|| std::env::current_dir().ok())
-        .unwrap_or_else(|| PathBuf::from("."));
-
-    let paths: Vec<_> = scan.paths.iter().map(PathBuf::from).collect();
+    let paths = super::scan_paths_or_current_dir(scan);
+    let scan_opts = super::settings_to_scan_options(scan);
+    let request = build_analysis_request(analyze)?;
+    let max_files = analysis::__cli::file_limit(request.preset, request.limits.max_files);
+    let inventory = tokmd_scan::__cli::scan_for_analysis(&paths, &scan_opts, max_files, &[])?;
+    let export = ExportSettings::default();
+    let data = tokmd_model::try_create_export_data(
+        &inventory.languages,
+        &export.module_roots,
+        export.module_depth,
+        export.children,
+        None,
+        export.min_code,
+        export.max_rows,
+    )?;
+    let receipt = crate::build_export_receipt(&paths, &scan_opts, &export, data);
     analyze_with_export_receipt(
-        export_receipt,
+        receipt,
         scan.paths.clone(),
-        root,
-        analyze,
-        Some((&paths, &sources)),
+        inventory.root,
+        request,
+        Some(&inventory.selection),
     )
 }
 
@@ -118,10 +124,9 @@ fn analyze_with_export_receipt(
     export_receipt: ExportReceipt,
     inputs: Vec<String>,
     root: PathBuf,
-    analyze: &AnalyzeSettings,
-    live: Option<(&[PathBuf], &SourcePaths<'_>)>,
+    request: analysis::AnalysisRequest,
+    selection: Option<&tokmd_scan::__cli::AnalysisSelection>,
 ) -> Result<AnalysisReceipt> {
-    let request = build_analysis_request(analyze)?;
     let source = AnalysisSource {
         inputs,
         export_path: None,
@@ -140,9 +145,10 @@ fn analyze_with_export_receipt(
         source,
     };
 
-    match live {
-        Some((inputs, sources)) => analysis::__scan::analyze_scanned(ctx, request, inputs, sources),
-        None => analysis::analyze(ctx, request),
+    if let Some(selection) = selection {
+        analysis::__scan::analyze_scanned(ctx, request, selection)
+    } else {
+        analysis::analyze(ctx, request)
     }
 }
 
@@ -156,32 +162,18 @@ fn analyze_prepared_input(
         root,
         materialized_scan: _materialized_scan,
     } = prepared;
-    analyze_with_export_receipt(export_receipt, logical_inputs, root, analyze, None)
+    analyze_with_export_receipt(
+        export_receipt,
+        logical_inputs,
+        root,
+        build_analysis_request(analyze)?,
+        None,
+    )
 }
 
 fn child_include_mode_to_string(mode: ChildIncludeMode) -> String {
     match mode {
         ChildIncludeMode::Separate => "separate".to_string(),
         ChildIncludeMode::ParentsOnly => "parents-only".to_string(),
-    }
-}
-
-fn derive_analysis_root(scan: &ScanSettings) -> Option<PathBuf> {
-    let first = scan.paths.first()?;
-    if first.trim().is_empty() {
-        return None;
-    }
-
-    let candidate = PathBuf::from(first);
-    let absolute = if candidate.is_absolute() {
-        candidate
-    } else {
-        std::env::current_dir().ok()?.join(candidate)
-    };
-
-    if absolute.is_dir() {
-        Some(absolute)
-    } else {
-        absolute.parent().map(|p| p.to_path_buf())
     }
 }

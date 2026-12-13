@@ -75,7 +75,8 @@ pub(crate) fn build_receipt(
         .iter()
         .map(|path| tokmd_io_port::validate_source_path(path).map(str::to_owned))
         .collect::<Result<Vec<_>, _>>()?;
-    let bundle = export_bundle::load_export_from_inputs(&args.inputs, global)?;
+    let max_files = analysis::__cli::file_limit(analysis_utils::map_preset(preset), args.max_files);
+    let bundle = export_bundle::load_for_analysis(&args.inputs, global, max_files, &[])?;
     let export_path = bundle
         .export_path
         .as_deref()
@@ -142,7 +143,7 @@ pub(crate) fn build_receipt(
         effort,
     };
     progress.set_message("Running analysis...");
-    let receipt = bundle.analyze(&args.inputs, source, request)?;
+    let receipt = bundle.analyze(source, request)?;
 
     progress.finish_and_clear();
 

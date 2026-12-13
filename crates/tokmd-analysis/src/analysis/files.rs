@@ -1,3 +1,4 @@
+use std::borrow::Cow;
 use std::path::{Path, PathBuf};
 
 #[cfg(feature = "walk")]
@@ -7,6 +8,7 @@ use crate::grid::PresetPlan;
 #[cfg(feature = "walk")]
 use anyhow::{Context, Result};
 use tokmd_analysis_types::AnalysisSource;
+use tokmd_scan::__cli::AnalysisSelection;
 
 #[cfg(any(feature = "walk", feature = "content"))]
 pub(super) const ROOTLESS_FILE_ANALYSIS_WARNING: &str =
@@ -14,6 +16,18 @@ pub(super) const ROOTLESS_FILE_ANALYSIS_WARNING: &str =
 #[cfg(feature = "git")]
 pub(super) const ROOTLESS_GIT_ANALYSIS_WARNING: &str =
     "in-memory analysis has no host root; skipping git-backed enrichers";
+
+/// File reads use native paths. Lookup keys use exactly the caller-facing
+/// export spelling, including the omitted leading separator on Unix.
+/// Scan and replay already eliminate redundant components in relative paths.
+#[cfg(any(feature = "walk", feature = "content"))]
+pub(crate) fn file_label(path: &Path) -> anyhow::Result<Cow<'_, str>> {
+    if cfg!(windows) || path.has_root() {
+        Ok(Cow::Owned(tokmd_io_port::source_path_label(path)?))
+    } else {
+        Ok(Cow::Borrowed(tokmd_io_port::validate_source_path(path)?))
+    }
+}
 
 pub(super) fn has_host_root(root: &Path) -> bool {
     !root.as_os_str().is_empty()
@@ -51,37 +65,52 @@ fn source_uses_ad_hoc_paths(source: &AnalysisSource) -> bool {
         && source.export_schema_version.is_none()
 }
 
-pub(super) fn collect_required_files(
+pub(super) fn collect_required_files<'a>(
     root: &Path,
     analysis_roots: &[PathBuf],
     plan: &PresetPlan,
     max_files: Option<usize>,
-    has_host_root: bool,
+    live: Option<&'a AnalysisSelection>,
     warnings: &mut Vec<String>,
-) -> Option<Vec<PathBuf>> {
+) -> Option<Cow<'a, [PathBuf]>> {
     if !plan.needs_files() {
         return None;
     }
 
     #[cfg(feature = "walk")]
     {
-        if has_host_root {
-            match collect_scoped_files(root, analysis_roots, max_files) {
-                Ok(list) => Some(list),
-                Err(err) => {
-                    warnings.push(format!("walk failed: {}", err));
-                    None
-                }
-            }
-        } else {
+        if !has_host_root(root) {
             push_warning_once(warnings, ROOTLESS_FILE_ANALYSIS_WARNING);
-            None
+            return None;
+        }
+
+        let files = match live {
+            Some(scan) => {
+                let files = scan.files();
+                let limit = max_files.unwrap_or(files.len()).min(files.len());
+                let (files, _) = files.split_at(limit);
+                Ok(Cow::Borrowed(files))
+            }
+            None => collect_scoped_files(root, analysis_roots, max_files).map(Cow::Owned),
+        };
+        let validated = files.and_then(|files| {
+            for path in files.iter() {
+                tokmd_io_port::validate_source_path(path)?;
+            }
+            Ok(files)
+        });
+        match validated {
+            Ok(files) => Some(files),
+            Err(error) => {
+                warnings.push(format!("walk failed: {error}"));
+                None
+            }
         }
     }
 
     #[cfg(not(feature = "walk"))]
     {
-        let _ = (root, analysis_roots, max_files, has_host_root);
+        let _ = (root, analysis_roots, max_files, live);
         warnings.push(
             crate::grid::DisabledFeature::FileInventory
                 .warning()
@@ -167,9 +196,6 @@ fn collect_scoped_files(
         }
     }
 
-    for path in &files {
-        tokmd_io_port::validate_source_path(path)?;
-    }
     Ok(files.into_iter().collect())
 }
 
@@ -286,11 +312,14 @@ mod tests {
 
     #[cfg(feature = "walk")]
     #[test]
-    fn collect_required_files_limits_ad_hoc_directory_scope() {
-        let dir = tempfile::tempdir().unwrap();
-        write_file(&dir.path().join("src/main.rs"), "fn main() {}\n");
+    fn collect_required_files_limits_ad_hoc_directory_scope() -> Result<()> {
+        let dir = tempfile::tempdir()?;
+        write_file(
+            &dir.path().join("src/main.rs"),
+            "fn main() -> Result<()> {}\n",
+        );
         write_file(&dir.path().join("test/leak.rs"), "// TODO unrelated\n");
-        fs::create_dir_all(dir.path().join(".git")).unwrap();
+        fs::create_dir_all(dir.path().join(".git"))?;
 
         let mut warnings = Vec::new();
         let files = collect_required_files(
@@ -298,22 +327,26 @@ mod tests {
             &[PathBuf::from("src")],
             &plan_needing_files(),
             None,
-            true,
+            None,
             &mut warnings,
         )
-        .unwrap();
+        .context("expected a file inventory")?;
 
         assert_eq!(files, vec![PathBuf::from("src/main.rs")]);
         assert!(warnings.is_empty());
+        Ok(())
     }
 
     #[cfg(feature = "walk")]
     #[test]
-    fn collect_required_files_limits_ad_hoc_single_file_scope() {
-        let dir = tempfile::tempdir().unwrap();
-        write_file(&dir.path().join("src/main.rs"), "fn main() {}\n");
+    fn collect_required_files_limits_ad_hoc_single_file_scope() -> Result<()> {
+        let dir = tempfile::tempdir()?;
+        write_file(
+            &dir.path().join("src/main.rs"),
+            "fn main() -> Result<()> {}\n",
+        );
         write_file(&dir.path().join("test/leak.rs"), "// TODO unrelated\n");
-        fs::create_dir_all(dir.path().join(".git")).unwrap();
+        fs::create_dir_all(dir.path().join(".git"))?;
 
         let mut warnings = Vec::new();
         let files = collect_required_files(
@@ -321,25 +354,29 @@ mod tests {
             &[PathBuf::from("src/main.rs")],
             &plan_needing_files(),
             None,
-            true,
+            None,
             &mut warnings,
         )
-        .unwrap();
+        .context("expected a file inventory")?;
 
         assert_eq!(files, vec![PathBuf::from("src/main.rs")]);
         assert!(warnings.is_empty());
+        Ok(())
     }
 
     #[cfg(feature = "walk")]
     #[test]
-    fn collect_required_files_dot_scope_preserves_whole_root() {
-        let dir = tempfile::tempdir().unwrap();
-        write_file(&dir.path().join("src/main.rs"), "fn main() {}\n");
+    fn collect_required_files_dot_scope_preserves_whole_root() -> Result<()> {
+        let dir = tempfile::tempdir()?;
+        write_file(
+            &dir.path().join("src/main.rs"),
+            "fn main() -> Result<()> {}\n",
+        );
         write_file(
             &dir.path().join("test/leak.rs"),
             "// TODO related for dot\n",
         );
-        fs::create_dir_all(dir.path().join(".git")).unwrap();
+        fs::create_dir_all(dir.path().join(".git"))?;
 
         let mut warnings = Vec::new();
         let files = collect_required_files(
@@ -347,16 +384,17 @@ mod tests {
             &[PathBuf::from(".")],
             &plan_needing_files(),
             None,
-            true,
+            None,
             &mut warnings,
         )
-        .unwrap();
+        .context("expected a file inventory")?;
 
         assert_eq!(
             files,
             vec![PathBuf::from("src/main.rs"), PathBuf::from("test/leak.rs")]
         );
         assert!(warnings.is_empty());
+        Ok(())
     }
 
     #[cfg(feature = "walk")]

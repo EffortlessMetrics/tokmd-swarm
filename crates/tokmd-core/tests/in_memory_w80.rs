@@ -577,3 +577,37 @@ fn virtual_prefix_keeps_unix_backslash_distinct_and_rejects_an_ambiguous_label()
     assert!(error.to_string().contains("strip prefix"), "{error}");
     Ok(())
 }
+
+#[cfg(feature = "analysis")]
+#[test]
+fn explicit_in_memory_git_paths_agree_across_presets() -> Result<()> {
+    use anyhow::Context;
+    let inputs = [
+        InMemoryFile::new(".git/synthetic.rs", "fn hidden() {} // TODO\n"),
+        InMemoryFile::new("src/a.rs", "fn simple() {}\n"),
+    ];
+    for preset in ["receipt", "health", "supply"] {
+        let receipt = analyze_workflow_from_inputs(
+            &inputs,
+            &scan_options(),
+            &AnalyzeSettings {
+                preset: preset.to_owned(),
+                git: Some(false),
+                ..Default::default()
+            },
+        )?;
+        let totals = receipt.derived.context("missing inventory")?;
+        assert_eq!(totals.totals.files, 2, "{preset}");
+        if preset == "health" {
+            assert_eq!(totals.todo.context("missing tags")?.total, 1);
+            assert_eq!(
+                receipt
+                    .complexity
+                    .context("missing complexity")?
+                    .total_functions,
+                2
+            );
+        }
+    }
+    Ok(())
+}
