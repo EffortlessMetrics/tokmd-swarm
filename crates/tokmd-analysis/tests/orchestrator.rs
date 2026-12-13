@@ -404,6 +404,19 @@ fn a_missing_selected_asset_keeps_the_inventory_and_reports_its_unknown_size() -
         warning.contains(&last.path) && warning.contains("size unavailable"),
         "{warning}"
     );
+    // A directory also has a metadata length. Never bill it as file content.
+    std::fs::create_dir(&lost)?;
+    let replaced = analyze()?;
+    assert_eq!(replaced.status, ScanStatus::Partial);
+    let assets = replaced.assets.context("asset replaced by a directory")?;
+    assert_eq!((assets.total_files, assets.total_bytes), (2, 3));
+    assert!(
+        replaced
+            .warnings
+            .iter()
+            .any(|w| w.contains(&last.path) && w.contains("not a regular file"))
+    );
+    std::fs::remove_dir(&lost)?;
     std::fs::write(lost, [1, 2])?;
     let restored = analyze()?;
     assert_eq!(restored.status, ScanStatus::Complete);

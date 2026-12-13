@@ -65,7 +65,14 @@ pub(crate) fn read_text(path: &Path) -> Result<String> {
     let context = || format!("Failed to read {}", path.display());
     // Directory symlinks are followed by the parent check. For a file
     // symlink, pin the resolved name and check its reservation as well.
-    let entry = path.symlink_metadata().with_context(context)?;
+    let entry = path.symlink_metadata().map_err(|error| {
+        let message = if error.kind() == std::io::ErrorKind::NotFound {
+            format!("Path not found: {}", path.display())
+        } else {
+            context()
+        };
+        anyhow::Error::new(error).context(message)
+    })?;
     let target = entry
         .is_symlink()
         .then(|| path.canonicalize())
