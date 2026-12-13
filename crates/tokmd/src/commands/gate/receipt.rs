@@ -19,7 +19,7 @@ pub(super) fn load_or_compute_receipt(
 
     if input.extension().is_some_and(|e| e == "json") {
         let content =
-            crate::receipt_input::read_gate_json(&input, crate::error_hints::FileRole::Receipt)?;
+            crate::receipt_input::read_gate_json(&input, crate::receipt_input::FileRole::Receipt)?;
         return serde_json::from_str(&content)
             .with_context(|| format!("Failed to parse JSON from {}", input.display()));
     }
