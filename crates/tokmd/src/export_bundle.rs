@@ -1,5 +1,6 @@
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
 use crate::cli;
 use crate::error_hints::JsonlData;
@@ -40,7 +41,7 @@ pub(crate) struct ExportBundle {
     /// The user-provided entry point (e.g., receipt.json or the run directory)
     pub(crate) entry_point: Option<PathBuf>,
     pub(crate) root: PathBuf,
-    live: Option<scan::__cli::AnalysisSelection>,
+    live: Option<Arc<scan::__cli::AnalysisSelection>>,
 }
 
 impl ExportBundle {
@@ -76,6 +77,64 @@ pub(crate) fn load_for_analysis(
     max_files: Option<usize>,
     outputs: &[&Path],
 ) -> Result<ExportBundle> {
+    if let Some(saved) = load_saved(inputs, outputs)? {
+        return Ok(saved);
+    }
+    let opts = tokmd_settings::ScanOptions::from(global);
+    from_scan(scan::__cli::scan_for_analysis(
+        inputs, &opts, max_files, outputs,
+    )?)
+}
+
+/// Reuse the same walk and language reports across a packet. Saved exports
+/// supply their own inventory. Only the live context and syntax share a
+/// selection in that case.
+pub(crate) struct PacketInputs {
+    pub(crate) analysis: ExportBundle,
+    pub(crate) context: tokmd_types::ExportData,
+    pub(crate) selection: Arc<scan::__cli::AnalysisSelection>,
+}
+
+pub(crate) fn load_for_packet(
+    args: &cli::PacketGenerateArgs,
+    global: &cli::GlobalArgs,
+    outputs: &[&Path],
+) -> Result<PacketInputs> {
+    let saved = load_saved(&args.paths, outputs)?;
+    let opts = tokmd_settings::ScanOptions::from(global);
+    let max_files = if cfg!(feature = "ast") && args.want_syntax() {
+        None
+    } else if saved.is_some() {
+        Some(0)
+    } else {
+        tokmd_analysis::__cli::file_limit(crate::analysis_utils::map_preset(args.preset), None)
+    };
+    let scan = scan::__cli::scan_for_analysis(&args.paths, &opts, max_files, outputs)?;
+    let context = model::try_create_export_data(
+        &scan.languages,
+        &[],
+        2,
+        tokmd_types::ChildIncludeMode::ParentsOnly,
+        None,
+        0,
+        0,
+    )?;
+    let (analysis, selection) = match saved {
+        Some(saved) => (saved, Arc::new(scan.selection)),
+        None => {
+            let bundle = from_scan(scan)?;
+            let selection = Arc::clone(bundle.live.as_ref().context("Missing packet selection")?);
+            (bundle, selection)
+        }
+    };
+    Ok(PacketInputs {
+        analysis,
+        context,
+        selection,
+    })
+}
+
+fn load_saved(inputs: &[PathBuf], outputs: &[&Path]) -> Result<Option<ExportBundle>> {
     // Saved receipts bypass the native scan. Resolve every output before
     // dispatch so the same destination rules protect both entry paths.
     let targets = outputs
@@ -94,7 +153,7 @@ pub(crate) fn load_for_analysis(
         );
     }
     if inputs.len() > 1 {
-        return scan_export_from_paths(inputs, global, max_files, outputs);
+        return Ok(None);
     }
 
     let input = inputs
@@ -108,7 +167,7 @@ pub(crate) fn load_for_analysis(
             &["receipt.json", "export.jsonl", "export.json"],
         )?
         else {
-            return scan_export_from_paths(inputs, global, max_files, outputs);
+            return Ok(None);
         };
         (artifact, Some(input))
     } else if is_export_file(&input) {
@@ -116,26 +175,20 @@ pub(crate) fn load_for_analysis(
         // missing receipt must never be reinterpreted as a live source.
         (input, None)
     } else {
-        return scan_export_from_paths(inputs, global, max_files, outputs);
+        return Ok(None);
     };
 
     let mut bundle = load_export_from_file(&entry, run_dir, &targets)?;
     bundle.entry_point = Some(entry);
-    Ok(bundle)
+    Ok(Some(bundle))
 }
 
-fn scan_export_from_paths(
-    paths: &[PathBuf],
-    global: &cli::GlobalArgs,
-    max_files: Option<usize>,
-    outputs: &[&Path],
-) -> Result<ExportBundle> {
-    let scan_opts = tokmd_settings::ScanOptions::from(global);
+fn from_scan(scan: scan::__cli::AnalysisScan) -> Result<ExportBundle> {
     let scan::__cli::AnalysisScan {
         languages,
         root,
         selection,
-    } = scan::__cli::scan_for_analysis(paths, &scan_opts, max_files, outputs)?;
+    } = scan;
     let meta = ExportMetaLite::default();
     let export = model::try_create_export_data(
         &languages,
@@ -152,7 +205,7 @@ fn scan_export_from_paths(
         export_path: None,
         entry_point: None,
         root,
-        live: Some(selection),
+        live: Some(Arc::new(selection)),
     })
 }
 

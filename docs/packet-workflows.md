@@ -92,9 +92,20 @@ status rules for `complete`, `partial`, and `failed`.
 | `--syntax` / `--no-syntax` | on | Request or skip optional `syntax.json`. |
 | `--context-budget` | `64000` | Token budget for `context.md`. |
 
-Optional syntax evidence is best-effort: when it cannot be produced the packet
-degrades to `partial` with a named missing-artifact warning rather than failing.
-Unresolved `--base`/`--head` refs fail the command before artifacts are written.
+You can regenerate a packet inside the directory being scanned. The analysis,
+context, and syntax steps skip the five packet files and their private staging
+directory. Other files in the output directory remain in scope. Choose a
+different output directory if an input uses one of the packet filenames there.
+
+`packet generate` checks both refs in the selected checkout before writing.
+An invalid ref or a failed build leaves the prior packet in place. A requested
+but unavailable parser yields a `partial` packet with a named warning. A
+successful replacement removes stale syntax when syntax is skipped or
+unavailable. The command installs the manifest last. If recovery itself
+fails, follow the diagnostic to the retained staging directory before retrying.
+
+The separate `evidence-packet` command indexes existing files. It writes
+a `failed` manifest for unresolved refs so consumers can inspect the errors.
 
 For UB/crash review triage using `review_signals` and manifest
 `review_priority`, see [Syntax evidence guide](workflows/syntax-evidence-guide.md).

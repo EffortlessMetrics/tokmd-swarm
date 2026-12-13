@@ -158,3 +158,33 @@ fn rejected_parent_never_seeds_a_valid_directory_cache() -> Result<()> {
     }
     Ok(())
 }
+
+#[test]
+fn explicit_roots_must_share_the_same_physical_checkout_in_either_order() -> Result<()> {
+    use tokmd_git::__scan::Worktree;
+    let Some(dir) = fixture()? else {
+        return Ok(());
+    };
+    let root = dir.path();
+    git(root, &["init", "-q"])?;
+    fs::create_dir_all(root.join("inner/src"))?;
+    fs::write(root.join("a.rs"), "fn outer() {}")?;
+    fs::write(root.join("inner/src/b.rs"), "fn inner() {}")?;
+    assert!(Worktree::from_roots(root, &["a.rs".into(), "inner/src/b.rs".into()]).is_some());
+    git(&root.join("inner"), &["init", "-q"])?;
+    for nested in ["inner", "inner/src", "inner/src/b.rs"] {
+        for paths in [["a.rs", nested], [nested, "a.rs"]] {
+            assert!(
+                Worktree::from_roots(root, &paths.map(Into::into)).is_none(),
+                "{paths:?}"
+            );
+        }
+    }
+    assert!(Worktree::from_roots(root, &["inner".into(), "inner/src/b.rs".into()]).is_some());
+    #[cfg(unix)]
+    {
+        std::os::unix::fs::symlink("inner/src", root.join("alias"))?;
+        assert!(Worktree::from_roots(root, &["a.rs".into(), "alias/b.rs".into()]).is_none());
+    }
+    Ok(())
+}

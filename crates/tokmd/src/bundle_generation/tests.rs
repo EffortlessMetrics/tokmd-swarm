@@ -520,3 +520,43 @@ fn a_busy_reader_prevents_truncation_and_restores_the_prior_run() -> Result<()> 
     );
     Ok(())
 }
+
+#[cfg(feature = "analysis")]
+#[test]
+fn packet_switch_restores_old_syntax_on_every_failed_replacement_or_retirement() -> Result<()> {
+    for with_syntax in [false, true] {
+        let dir = tempfile::tempdir()?;
+        let out = dir.path();
+        for name in packet_members() {
+            fs::write(out.join(name), format!("old {name}"))?;
+        }
+        fs::write(out.join("user.txt"), "unrelated")?;
+        sweep_failures("packet", out, &|| {
+            let generation = Generation::begin(out, true)?;
+            let mut entries = Vec::new();
+            for name in PACKET_PAYLOADS
+                .into_iter()
+                .chain(with_syntax.then_some(SYNTAX))
+            {
+                let bytes = format!("new {name}");
+                write_file(&generation.path().join(name), &bytes)?;
+                entries.push(serde_json::json!({
+                    "path": name,
+                    "name": name,
+                    "description": "test",
+                    "bytes": bytes.len(),
+                    "hash": { "algo": "blake3", "hash": blake3::hash(bytes.as_bytes()).to_string() }
+                }));
+            }
+            // This test index lets the common observer check actual payload
+            // bytes at the instant the manifest becomes visible.
+            let index = serde_json::json!({"artifacts": entries});
+            write_file(&generation.path().join(MANIFEST), index.to_string())?;
+            generation.publish_packet(with_syntax)
+        })?;
+        assert_eq!(fs::read_to_string(out.join("user.txt"))?, "unrelated");
+        assert_eq!(out.join(SYNTAX).try_exists()?, with_syntax);
+        assert!(!out.join(STAGE).try_exists()?);
+    }
+    Ok(())
+}

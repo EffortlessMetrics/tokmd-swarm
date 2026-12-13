@@ -31,7 +31,7 @@ pub(crate) fn handle(args: cli::CliAnalyzeArgs, global: &cli::GlobalArgs) -> Res
         .format
         .map(Into::into)
         .unwrap_or(tokmd_types::AnalysisFormat::Md);
-    let receipt = build_receipt(&args, global)?;
+    let receipt = build_receipt(&args, global, None)?;
 
     if let Some(output_dir) = args.output_dir {
         std::fs::create_dir_all(&output_dir)
@@ -52,9 +52,10 @@ pub(crate) fn handle(args: cli::CliAnalyzeArgs, global: &cli::GlobalArgs) -> Res
 /// This is the shared analysis core used by `tokmd analyze` and by the
 /// `tokmd packet generate` orchestrator, which renders the same receipt to
 /// several artifact files.
-pub(crate) fn build_receipt(
+pub(super) fn build_receipt(
     args: &cli::CliAnalyzeArgs,
     global: &cli::GlobalArgs,
+    packet: Option<export_bundle::ExportBundle>,
 ) -> Result<analysis_types::AnalysisReceipt> {
     let progress = Progress::new(!global.no_progress);
 
@@ -78,21 +79,28 @@ pub(crate) fn build_receipt(
         .iter()
         .map(|path| tokmd_io_port::validate_source_path(path).map(str::to_owned))
         .collect::<Result<Vec<_>, _>>()?;
-    let max_files = analysis::__cli::file_limit(analysis_utils::map_preset(preset), args.max_files);
-    let output = args
-        .output_dir
-        .as_ref()
-        .map(|dir| dir.join(analysis_utils::analysis_output_filename(format)));
-    if let (Some(path), Some(dir)) = (&output, &args.output_dir) {
-        crate::receipt_input::ensure_available(dir)?;
-        crate::context_pack::check_report_file(path)?;
-    }
-    let bundle = export_bundle::load_for_analysis(
-        &args.inputs,
-        global,
-        max_files,
-        output.as_deref().as_slice(),
-    )?;
+    let is_packet = packet.is_some();
+    let bundle = match packet {
+        Some(bundle) => bundle,
+        None => {
+            let max_files =
+                analysis::__cli::file_limit(analysis_utils::map_preset(preset), args.max_files);
+            let output = args
+                .output_dir
+                .as_ref()
+                .map(|dir| dir.join(analysis_utils::analysis_output_filename(format)));
+            if let (Some(path), Some(dir)) = (&output, &args.output_dir) {
+                crate::receipt_input::ensure_available(dir)?;
+                crate::context_pack::check_report_file(path)?;
+            }
+            export_bundle::load_for_analysis(
+                &args.inputs,
+                global,
+                max_files,
+                output.as_deref().as_slice(),
+            )?
+        }
+    };
     let export_path = bundle
         .export_path
         .as_deref()
@@ -134,7 +142,11 @@ pub(crate) fn build_receipt(
             cli::AnalysisPreset::Estimate | cli::AnalysisPreset::BunUb
         ),
     )?;
-    validate_effort_refs(&bundle, &args.inputs, effort.as_ref())?;
+    // Packet generation already checked the selected worktree for every
+    // preset before scanning. Direct analysis validates effort refs here.
+    if !is_packet {
+        validate_effort_refs(&bundle, &args.inputs, effort.as_ref())?;
+    }
 
     let request = analysis::AnalysisRequest {
         preset: analysis_utils::map_preset(preset),

@@ -13,7 +13,10 @@ use crate::commands::check_ignore::matches_glob;
 const SYNTAX_RECEIPTS_SCHEMA: &str = "tokmd.syntax_receipts.v1";
 
 pub(crate) fn handle(args: cli::SyntaxArgs, global: &cli::GlobalArgs) -> Result<()> {
-    let packet = build_syntax_packet(&args, &global.excluded)?;
+    let cwd = std::env::current_dir().context("failed to resolve current directory")?;
+    let mut errors = Vec::new();
+    let files = collect_files(&args.paths, &cwd, &global.excluded, &mut errors);
+    let packet = build_syntax_packet(&args, &cwd, &files, errors);
     crate::stdout::line("syntax receipts", serde_json::to_string_pretty(&packet)?)?;
 
     if let Some(errors) = packet.get("errors").and_then(Value::as_array)
@@ -30,16 +33,24 @@ pub(crate) fn handle(args: cli::SyntaxArgs, global: &cli::GlobalArgs) -> Result<
     Ok(())
 }
 
-pub(crate) fn build_syntax_packet(args: &cli::SyntaxArgs, excluded: &[String]) -> Result<Value> {
+#[cfg(feature = "analysis")]
+pub(super) fn from_selection(args: &cli::SyntaxArgs, files: &[PathBuf]) -> Result<Value> {
     let cwd = std::env::current_dir().context("failed to resolve current directory")?;
+    Ok(build_syntax_packet(args, &cwd, files, Vec::new()))
+}
+
+fn build_syntax_packet(
+    args: &cli::SyntaxArgs,
+    cwd: &Path,
+    files: &[PathBuf],
+    mut errors: Vec<String>,
+) -> Value {
     let requested_paths = args
         .paths
         .iter()
-        .map(|path| display_path(path, &cwd))
+        .map(|path| display_path(path, cwd))
         .collect::<Vec<_>>();
-    let mut errors = Vec::new();
     let mut warnings = Vec::new();
-    let files = collect_files(&args.paths, &cwd, excluded, &mut errors);
 
     if files.is_empty() && errors.is_empty() {
         push_unique(&mut warnings, "no files matched syntax path scope");
@@ -51,8 +62,8 @@ pub(crate) fn build_syntax_packet(args: &cli::SyntaxArgs, excluded: &[String]) -
     };
     let mut receipts = Vec::new();
     for path in files {
-        let display = display_path(&path, &cwd);
-        let receipt = match parse_syntax_file(&path, &display, options) {
+        let display = display_path(path, cwd);
+        let receipt = match parse_syntax_file(path, &display, options) {
             Ok(receipt) => receipt,
             Err(err) => {
                 push_unique(
@@ -67,10 +78,13 @@ pub(crate) fn build_syntax_packet(args: &cli::SyntaxArgs, excluded: &[String]) -
         receipts.push(receipt.to_value());
     }
     receipts.sort_by(|left, right| {
-        left["path"]
-            .as_str()
-            .cmp(&right["path"].as_str())
-            .then_with(|| left["status"].as_str().cmp(&right["status"].as_str()))
+        fn key(value: &Value) -> (Option<&str>, Option<&str>) {
+            (
+                value.get("path").and_then(Value::as_str),
+                value.get("status").and_then(Value::as_str),
+            )
+        }
+        key(left).cmp(&key(right))
     });
 
     let status = if !errors.is_empty() {
@@ -81,7 +95,7 @@ pub(crate) fn build_syntax_packet(args: &cli::SyntaxArgs, excluded: &[String]) -
         "complete"
     };
 
-    Ok(json!({
+    json!({
         "schema": SYNTAX_RECEIPTS_SCHEMA,
         "status": status,
         "paths": requested_paths,
@@ -93,7 +107,7 @@ pub(crate) fn build_syntax_packet(args: &cli::SyntaxArgs, excluded: &[String]) -
         "non_claims": [
             "syntax receipts package advisory parser evidence; they do not prove reachability, bug presence, UB presence, safety, or merge readiness"
         ],
-    }))
+    })
 }
 
 fn collect_files(

@@ -14,7 +14,7 @@ pub(crate) use payload::{PayloadWriter, hash_file};
 #[cfg(test)]
 mod tests;
 
-const MANIFEST: &str = "manifest.json";
+pub(crate) const MANIFEST: &str = "manifest.json";
 pub(crate) const STAGE: &str = ".tokmd-bundle-stage";
 // Only these writer-owned names may be moved or removed.
 pub(crate) const CONTEXT_MEMBERS: [&str; 3] = ["bundle.txt", RUN_RECEIPT, MANIFEST];
@@ -34,6 +34,14 @@ const RUN_PAYLOADS: [&str; 3] = ["lang.json", "module.json", "export.jsonl"];
 const RUN_ANALYSIS: [&str; 2] = ["analysis.md", "analysis.json"];
 const RUN_RECEIPT: &str = "receipt.json";
 
+const PACKET_PAYLOADS: [&str; 3] = ["analyze.md", "analyze.json", "context.md"];
+pub(crate) const SYNTAX: &str = "syntax.json";
+
+#[cfg(feature = "analysis")]
+pub(crate) fn packet_members() -> impl Iterator<Item = &'static str> {
+    PACKET_PAYLOADS.into_iter().chain([SYNTAX, MANIFEST])
+}
+
 fn members() -> impl Iterator<Item = &'static str> {
     CONTEXT_MEMBERS
         .into_iter()
@@ -45,6 +53,8 @@ fn members() -> impl Iterator<Item = &'static str> {
         .chain(HANDOFF_OPTIONAL)
         .chain(RUN_PAYLOADS)
         .chain(RUN_ANALYSIS)
+        .chain(PACKET_PAYLOADS)
+        .chain([SYNTAX])
 }
 
 /// Keep the serialized index and the inventory being verified on one value.
@@ -167,14 +177,32 @@ impl Generation {
             names.extend(RUN_ANALYSIS);
         }
         names.push(RUN_RECEIPT);
-        for name in &names {
-            let path = self.stage.join(name);
+        self.publish_files(&names, &[])
+    }
+
+    /// A skipped or unavailable parser must never inherit prior syntax.
+    #[cfg(feature = "analysis")]
+    pub(crate) fn publish_packet(self, with_syntax: bool) -> Result<()> {
+        let mut names = PACKET_PAYLOADS.to_vec();
+        let retired = if with_syntax {
+            names.push(SYNTAX);
+            None
+        } else {
+            Some(SYNTAX)
+        };
+        names.push(MANIFEST);
+        self.publish_files(&names, retired.as_slice())
+    }
+
+    #[cfg(feature = "analysis")]
+    fn publish_files(self, names: &[&str], retired: &[&str]) -> Result<()> {
+        for name in names {
             ensure!(
-                fs::symlink_metadata(&path)?.is_file(),
-                "Invalid staged run artifact {name}"
+                fs::symlink_metadata(self.stage.join(name))?.is_file(),
+                "Invalid staged artifact {name}"
             );
         }
-        switch::replace(self, &names)
+        switch::replace_and_retire(self, names, retired)
     }
 
     pub(crate) fn publish<M: BundleManifest>(self, manifest: &M) -> Result<usize> {

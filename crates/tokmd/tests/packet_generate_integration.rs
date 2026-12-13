@@ -8,6 +8,8 @@
 //! optional artifact, and unresolved refs fail the run.
 
 mod common;
+#[path = "support/scoped.rs"]
+mod scoped;
 
 use std::path::Path;
 
@@ -75,17 +77,9 @@ fn packet_generate_produces_complete_packet() {
 
     let dir = init_repo_with_scope();
 
-    Command::new(env!("CARGO_BIN_EXE_tokmd"))
-        .current_dir(dir.path())
+    Command::from_std(scoped::command(dir.path()))
         .args([
-            "packet",
-            "generate",
-            "--base",
-            "main",
-            "--head",
-            "HEAD",
-            "--no-progress",
-            SCOPE_FILE,
+            "packet", "generate", "--base", "main", "--head", "HEAD", SCOPE_FILE,
         ])
         .assert()
         .success()
@@ -132,8 +126,7 @@ fn packet_generate_no_syntax_omits_optional_artifact() {
 
     let dir = init_repo_with_scope();
 
-    Command::new(env!("CARGO_BIN_EXE_tokmd"))
-        .current_dir(dir.path())
+    Command::from_std(scoped::command(dir.path()))
         .args([
             "packet",
             "generate",
@@ -142,7 +135,6 @@ fn packet_generate_no_syntax_omits_optional_artifact() {
             "--head",
             "HEAD",
             "--no-syntax",
-            "--no-progress",
             SCOPE_FILE,
         ])
         .assert()
@@ -175,8 +167,7 @@ fn packet_generate_no_syntax_clears_stale_syntax_artifact() {
     )
     .unwrap();
 
-    Command::new(env!("CARGO_BIN_EXE_tokmd"))
-        .current_dir(dir.path())
+    Command::from_std(scoped::command(dir.path()))
         .args([
             "packet",
             "generate",
@@ -185,7 +176,6 @@ fn packet_generate_no_syntax_clears_stale_syntax_artifact() {
             "--head",
             "HEAD",
             "--no-syntax",
-            "--no-progress",
             SCOPE_FILE,
         ])
         .assert()
@@ -204,8 +194,7 @@ fn packet_generate_honors_custom_output_dir() {
 
     let dir = init_repo_with_scope();
 
-    Command::new(env!("CARGO_BIN_EXE_tokmd"))
-        .current_dir(dir.path())
+    Command::from_std(scoped::command(dir.path()))
         .args([
             "packet",
             "generate",
@@ -215,7 +204,6 @@ fn packet_generate_honors_custom_output_dir() {
             "HEAD",
             "--out",
             "review/packet",
-            "--no-progress",
             SCOPE_FILE,
         ])
         .assert()
@@ -237,8 +225,7 @@ fn packet_generate_non_effort_preset_does_not_force_effort() {
 
     // A non-effort preset (e.g. receipt) must not force an effort request, which
     // would otherwise trip ref validation (and break non-git builds).
-    Command::new(env!("CARGO_BIN_EXE_tokmd"))
-        .current_dir(dir.path())
+    Command::from_std(scoped::command(dir.path()))
         .args([
             "packet",
             "generate",
@@ -249,7 +236,6 @@ fn packet_generate_non_effort_preset_does_not_force_effort() {
             "--head",
             "HEAD",
             "--no-syntax",
-            "--no-progress",
             SCOPE_FILE,
         ])
         .assert()
@@ -272,8 +258,7 @@ fn packet_generate_syntax_honors_global_exclude() {
 
     let dir = init_repo_with_keep_and_skip();
 
-    Command::new(env!("CARGO_BIN_EXE_tokmd"))
-        .current_dir(dir.path())
+    Command::from_std(scoped::command(dir.path()))
         .args([
             "--exclude",
             "**/skip.rs",
@@ -283,7 +268,6 @@ fn packet_generate_syntax_honors_global_exclude() {
             "main",
             "--head",
             "HEAD",
-            "--no-progress",
             "src",
         ])
         .assert()
@@ -308,26 +292,306 @@ fn packet_generate_syntax_honors_global_exclude() {
     );
 }
 
+#[cfg(feature = "git")]
 #[test]
-fn packet_generate_fails_on_unresolved_ref() {
+fn packet_generate_fails_on_unresolved_ref() -> anyhow::Result<()> {
     if !common::git_available() {
-        return;
+        return Ok(());
     }
-
     let dir = init_repo_with_scope();
+    let root = dir.path();
+    for preset in ["bun-ub", "health"] {
+        for out in ["fresh", "."] {
+            std::fs::write(root.join("syntax.json"), "previous")?;
+            Command::from_std(scoped::command(root))
+                .args([
+                    "packet",
+                    "generate",
+                    "--preset",
+                    preset,
+                    "--out",
+                    out,
+                    "--base",
+                    "does-not-exist",
+                    "--head",
+                    "HEAD",
+                    SCOPE_FILE,
+                ])
+                .assert()
+                .failure()
+                .stderr(predicate::str::contains("could not resolve ref"));
+            assert!(!root.join("fresh").try_exists()?);
+            assert!(!root.join("manifest.json").try_exists()?);
+            assert!(!root.join("analyze.json").try_exists()?);
+            assert_eq!(
+                std::fs::read_to_string(root.join("syntax.json"))?,
+                "previous"
+            );
+        }
+    }
+    Ok(())
+}
 
-    Command::new(env!("CARGO_BIN_EXE_tokmd"))
-        .current_dir(dir.path())
+#[cfg(feature = "git")]
+#[test]
+fn indexing_existing_files_still_publishes_a_failed_manifest_on_invalid_refs() -> anyhow::Result<()>
+{
+    if !common::git_available() {
+        return Ok(());
+    }
+    let dir = init_repo_with_scope();
+    let root = dir.path();
+    health_packet(root, "out")
+        .args(["--no-syntax", SCOPE_FILE])
+        .assert()
+        .success();
+    Command::from_std(scoped::command(root))
         .args([
-            "packet",
-            "generate",
+            "evidence-packet",
             "--base",
             "does-not-exist",
             "--head",
             "HEAD",
-            "--no-progress",
+            "--preset",
+            "health",
+            "--output",
+            "out/manifest.json",
             SCOPE_FILE,
         ])
         .assert()
-        .failure();
+        .failure()
+        .stderr(predicate::str::contains("could not resolve ref"));
+    let manifest = read_manifest_at(&root.join("out/manifest.json"));
+    assert_eq!(
+        manifest.get("status").and_then(Value::as_str),
+        Some("failed")
+    );
+    assert!(manifest.to_string().contains("does-not-exist"));
+    Ok(())
+}
+
+fn health_packet(root: &Path, out: &str) -> Command {
+    let mut command = Command::from_std(scoped::command(root));
+    command.args([
+        "packet", "generate", "--base", "main", "--head", "HEAD", "--preset", "health", "--out",
+        out,
+    ]);
+    command
+}
+
+#[cfg(all(
+    feature = "git",
+    feature = "content",
+    feature = "walk",
+    feature = "ast"
+))]
+#[test]
+fn repeating_a_packet_keeps_siblings_and_omits_only_its_own_files() -> anyhow::Result<()> {
+    if !common::git_available() {
+        return Ok(());
+    }
+    for out in [".", "sensors/[old]"] {
+        let dir = init_repo_with_scope();
+        let root = dir.path();
+        let packet = root.join(out);
+        std::fs::create_dir_all(&packet)?;
+        std::fs::write(packet.join("sibling.rs"), "pub fn kept() {} // TODO\n")?;
+        std::fs::write(root.join("src/analyze.md"), "independent notes\n")?;
+        common::git_add_commit(root, "add sibling inputs");
+        let mut previous = None;
+        for round in 0..2 {
+            let output = health_packet(root, out)
+                .args(["--syntax", "."])
+                .assert()
+                .success();
+            let manifest = read_manifest_at(&packet.join("manifest.json"));
+            assert_validates_against_schema(&manifest);
+            assert_eq!(
+                serde_json::from_slice::<Value>(&output.get_output().stdout)?,
+                manifest
+            );
+            assert!(!manifest.to_string().contains(".tokmd-bundle-stage"));
+            let analysis = read_manifest_at(&packet.join("analyze.json"));
+            assert_eq!(
+                analysis.pointer("/derived/totals/files"),
+                Some(&Value::from(3))
+            );
+            assert_eq!(
+                analysis.pointer("/derived/todo/total"),
+                Some(&Value::from(1))
+            );
+            let context = std::fs::read_to_string(packet.join("context.md"))?;
+            assert!(context.contains("Files: 3\n"), "{context}");
+            assert!(context.contains("sibling.rs") && context.contains("src/analyze.md"));
+            let syntax = read_manifest_at(&packet.join("syntax.json"));
+            let receipts = syntax.get("receipts").and_then(Value::as_array);
+            assert_eq!(receipts.map(Vec::len), Some(3), "{syntax}");
+            let stable = (context, syntax);
+            if let Some(first) = previous.as_ref() {
+                assert_eq!(first, &stable);
+            }
+            previous = Some(stable);
+            if round == 0 {
+                common::git_add_commit(root, "track the packet, too");
+            }
+        }
+        assert!(!packet.join(".tokmd-bundle-stage").try_exists()?);
+    }
+    Ok(())
+}
+
+#[cfg(feature = "git")]
+#[test]
+fn a_context_error_preserves_the_previous_packet_including_syntax() -> anyhow::Result<()> {
+    if !common::git_available() {
+        return Ok(());
+    }
+    let dir = init_repo_with_scope();
+    let root = dir.path();
+    let names = [
+        "analyze.json",
+        "analyze.md",
+        "context.md",
+        "manifest.json",
+        "syntax.json",
+    ];
+    for name in names {
+        std::fs::write(root.join(name), format!("original {name}"))?;
+    }
+    health_packet(root, ".")
+        .args(["--context-budget", "bad-budget", "--no-syntax", SCOPE_FILE])
+        .assert()
+        .failure()
+        .stderr(predicate::str::contains("budget"))
+        .stderr(predicate::str::contains("Wrote ").not());
+    for name in names {
+        assert_eq!(
+            std::fs::read_to_string(root.join(name))?,
+            format!("original {name}")
+        );
+    }
+    assert!(!root.join(".tokmd-bundle-stage").try_exists()?);
+    Ok(())
+}
+
+#[cfg(feature = "git")]
+#[test]
+fn a_packet_must_not_replace_an_explicit_input_or_its_alias() -> anyhow::Result<()> {
+    if !common::git_available() {
+        return Ok(());
+    }
+    for alias in [false, true] {
+        let dir = init_repo_with_scope();
+        let root = dir.path();
+        let input = if alias { "source.rs" } else { "context.md" };
+        std::fs::write(root.join(input), "fn untouched() {}\n")?;
+        if alias {
+            std::fs::hard_link(root.join(input), root.join("syntax.json"))?;
+        }
+        health_packet(root, ".")
+            .args(["--no-syntax", input])
+            .assert()
+            .failure()
+            .stderr(predicate::str::contains(if alias {
+                "multiple hard links"
+            } else {
+                "explicit input"
+            }));
+        assert_eq!(
+            std::fs::read_to_string(root.join(input))?,
+            "fn untouched() {}\n"
+        );
+        assert_eq!(root.join("syntax.json").try_exists()?, alias);
+        assert!(!root.join("analyze.json").try_exists()?);
+        assert!(!root.join(".tokmd-bundle-stage").try_exists()?);
+    }
+    Ok(())
+}
+
+#[cfg(all(feature = "git", not(feature = "ast")))]
+#[test]
+fn an_unavailable_parser_names_missing_syntax_without_reusing_old_bytes() -> anyhow::Result<()> {
+    if !common::git_available() {
+        return Ok(());
+    }
+    let dir = init_repo_with_scope();
+    let root = dir.path();
+    std::fs::write(root.join("syntax.json"), "stale")?;
+    let result = health_packet(root, ".")
+        .env("TOKMD_PROGRESS_EVENTS", "1")
+        .args(["--syntax", SCOPE_FILE])
+        .assert()
+        .success();
+    let events = std::str::from_utf8(&result.get_output().stderr)?
+        .lines()
+        .map(serde_json::from_str::<Value>)
+        .collect::<Result<Vec<_>, _>>()?;
+    assert!(events.iter().any(|event| {
+        event["event"] == "tokmd.progress"
+            && event["kind"] == "update"
+            && event["message"]
+                .as_str()
+                .is_some_and(|m| m.contains("syntax evidence unavailable"))
+    }));
+    let manifest = read_manifest_at(&root.join("manifest.json"));
+    assert_eq!(
+        manifest.get("status").and_then(Value::as_str),
+        Some("partial")
+    );
+    assert!(
+        manifest
+            .to_string()
+            .contains("optional artifact syntax_json missing: syntax.json")
+    );
+    assert!(!manifest.to_string().contains(".tokmd-bundle-stage"));
+    assert!(!root.join("syntax.json").try_exists()?);
+    Ok(())
+}
+
+#[cfg(all(feature = "git", feature = "ast"))]
+#[test]
+fn syntax_uses_the_scanned_inputs_once_even_with_aliases_and_exclusions() -> anyhow::Result<()> {
+    if !common::git_available() {
+        return Ok(());
+    }
+    let dir = init_repo_with_keep_and_skip();
+    let root = dir.path();
+    std::fs::create_dir(root.join("out"))?;
+    std::fs::write(root.join("out/context.md"), "fn stale() {}")?;
+    std::fs::write(root.join("src/askip.rs"), "fn similar() {}")?;
+    std::fs::write(root.join("src/.hidden.rs"), "fn hidden() {}")?;
+    #[cfg(unix)]
+    std::os::unix::fs::symlink("../out/context.md", root.join("src/prior.rs"))?;
+    common::git_add_commit(root, "add tracked inputs and old evidence");
+    std::fs::write(root.join("src/untracked.rs"), "fn extra() {}")?;
+    for _ in 0..2 {
+        health_packet(root, "out")
+            .args([
+                "--syntax",
+                "--exclude",
+                "**/skip.rs",
+                ".",
+                "./src",
+                "src/keep.rs",
+            ])
+            .assert()
+            .success();
+        let syntax = read_manifest_at(&root.join("out/syntax.json"));
+        let paths = syntax
+            .get("receipts")
+            .and_then(Value::as_array)
+            .into_iter()
+            .flatten()
+            .filter_map(|r| r.get("path")?.as_str())
+            .collect::<Vec<_>>();
+        assert_eq!(paths, ["src/askip.rs", "src/keep.rs", "src/untracked.rs"]);
+        let analysis = read_manifest_at(&root.join("out/analyze.json"));
+        assert_eq!(
+            analysis.pointer("/derived/totals/files"),
+            Some(&Value::from(3))
+        );
+        let context = std::fs::read_to_string(root.join("out/context.md"))?;
+        assert!(context.contains("Files: 3\n"), "{context}");
+    }
+    Ok(())
 }

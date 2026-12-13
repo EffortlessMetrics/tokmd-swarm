@@ -19,6 +19,7 @@ impl Worktree {
         let canonical = cwd.join(first).canonicalize().ok()?;
         let repo = crate::repo_root(directory(&canonical)?)?;
         let physical_repo = repo.canonicalize().ok()?;
+        let mut checked = RepositoryKeys::new(&physical_repo);
         let mut direct = cwd == repo;
         let mut roots = HashMap::with_capacity(inputs.len());
         let remaining = rest
@@ -33,6 +34,12 @@ impl Worktree {
             // Reverse that step once per root, including explicit symlinks.
             let target = target.ok()?;
             let prefix = target.strip_prefix(&physical_repo).ok()?;
+            // Being below the same directory does not imply the same Git
+            // worktree. A nested checkout or linked worktree has its own refs.
+            if !roots.is_empty() {
+                let dir = directory(&target)?.strip_prefix(&physical_repo).ok()?;
+                checked.check_directory(dir)?;
+            }
             direct &= spelling.strip_prefix(&repo).ok() == Some(prefix);
             roots.insert(spelling, prefix.to_owned());
         }
@@ -116,14 +123,20 @@ impl<'a> RepositoryKeys<'a> {
         if key.contains(['\\', ':']) {
             return None;
         }
-        let dirs = Path::new(key)
+        self.check_directory(Path::new(key).parent()?)
+    }
+
+    fn check_directory(&mut self, directory: &Path) -> Option<()> {
+        let dirs = directory
             .ancestors()
-            .skip(1)
             .take_while(|p| !p.as_os_str().is_empty());
         let mut depth = 0;
         for dir in dirs.clone() {
             if self.checked_dirs.contains(dir) {
                 break;
+            }
+            if dir.file_name().is_some_and(|name| name == ".git") {
+                return None;
             }
             match self.root.join(dir).join(".git").symlink_metadata() {
                 Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}

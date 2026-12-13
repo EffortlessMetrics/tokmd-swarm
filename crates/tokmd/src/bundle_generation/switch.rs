@@ -14,18 +14,28 @@ struct Switch<'a> {
     rewritten: Vec<&'a str>,
 }
 
-pub(super) fn replace(mut generation: Generation, names: &[&str]) -> Result<()> {
+pub(super) fn replace(generation: Generation, names: &[&str]) -> Result<()> {
+    replace_and_retire(generation, names, &[])
+}
+
+/// Retired members need the same rollback protection as replacements. Save
+/// them after withdrawing the index, but never install them in the new set.
+pub(super) fn replace_and_retire(
+    mut generation: Generation,
+    names: &[&str],
+    retired: &[&str],
+) -> Result<()> {
     let mut switch = Switch {
         dest: &generation.dest,
         stage: &generation.stage,
-        saved: Vec::with_capacity(names.len()),
+        saved: Vec::with_capacity(names.len() + retired.len()),
         installed: Vec::with_capacity(names.len()),
         rewritten: Vec::with_capacity(names.len()),
     };
 
     // On an interrupted switch or a failed recovery, leave the reservation and backups intact.
     generation.keep = true;
-    let result = switch.apply(names);
+    let result = switch.apply(names, retired);
     if let Err(error) = &result
         && let Err(rollback) = switch.rollback()
     {
@@ -59,8 +69,8 @@ impl<'a> Switch<'a> {
         self.stage.join(format!("previous-{name}"))
     }
 
-    fn apply(&mut self, names: &[&'a str]) -> Result<()> {
-        for &name in names.iter().rev() {
+    fn apply(&mut self, names: &[&'a str], retired: &[&'a str]) -> Result<()> {
+        for &name in names.iter().rev().chain(retired) {
             self.withdraw(name)?;
         }
         for &name in names {
