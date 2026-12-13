@@ -5,11 +5,12 @@ use std::path::Path;
 
 use anyhow::Result;
 use assert_cmd::Command;
+#[path = "support/scoped.rs"]
+mod scoped;
 
 fn index(root: &Path, output: &str) -> Command {
-    let mut cmd = Command::new(env!("CARGO_BIN_EXE_tokmd"));
-    cmd.current_dir(root)
-        .args(["evidence-packet", "--output", output, "source.rs"]);
+    let mut cmd = Command::from_std(scoped::command(root));
+    cmd.args(["evidence-packet", "--output", output, "source.rs"]);
     cmd
 }
 
