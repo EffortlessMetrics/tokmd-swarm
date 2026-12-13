@@ -74,6 +74,7 @@ impl BundleManifest for HandoffManifest {
 pub(crate) struct Generation {
     dest: PathBuf,
     stage: PathBuf,
+    single: Option<&'static str>,
     keep: bool,
 }
 
@@ -102,6 +103,7 @@ impl Generation {
         let generation = Self {
             dest: dest.into(),
             stage,
+            single: None,
             keep: false,
         };
         #[cfg(windows)]
@@ -136,6 +138,23 @@ impl Generation {
 
     pub(crate) fn path(&self) -> &Path {
         &self.stage
+    }
+
+    /// Standalone reports share the same reservation and rollback protocol
+    /// as runs. Only the requested report is eligible for replacement.
+    #[cfg(feature = "analysis")]
+    pub(crate) fn publish_report(
+        mut self,
+        name: &'static str,
+        write: impl FnOnce(&Path) -> Result<()>,
+    ) -> Result<()> {
+        ensure!(
+            Path::new(name).file_name() == Some(name.as_ref()),
+            "Invalid report name"
+        );
+        self.single = Some(name);
+        write(&self.stage.join(name))?;
+        switch::replace(self, &[name])
     }
 
     /// A run has no manifest. Its receipt is the index, so withdraw it
@@ -210,7 +229,11 @@ impl Generation {
     fn cleanup(&self) -> io::Result<()> {
         // Remove only known names. A remaining backup or unexpected member
         // keeps the reservation in place and makes remove_dir fail.
-        for name in members() {
+        for name in self
+            .single
+            .into_iter()
+            .chain(members().filter(|_| self.single.is_none()))
+        {
             drop(fs::remove_file(self.stage.join(name)));
             drop(fs::remove_file(self.stage.join(format!("previous-{name}"))));
             drop(fs::remove_file(self.stage.join(format!("original-{name}"))));

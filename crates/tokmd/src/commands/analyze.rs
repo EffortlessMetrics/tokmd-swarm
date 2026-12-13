@@ -36,7 +36,10 @@ pub(crate) fn handle(args: cli::CliAnalyzeArgs, global: &cli::GlobalArgs) -> Res
     if let Some(output_dir) = args.output_dir {
         std::fs::create_dir_all(&output_dir)
             .context("Failed to create analysis output directory")?;
-        analysis_utils::write_analysis_output(&receipt, &output_dir, format)?;
+        let generation = crate::bundle_generation::Generation::begin(&output_dir, true)?;
+        generation.publish_report(analysis_utils::analysis_output_filename(format), |path| {
+            analysis_utils::write_analysis_to_path(&receipt, path, format)
+        })?;
     } else {
         analysis_utils::write_analysis_stdout(&receipt, format)?;
     }
@@ -76,7 +79,20 @@ pub(crate) fn build_receipt(
         .map(|path| tokmd_io_port::validate_source_path(path).map(str::to_owned))
         .collect::<Result<Vec<_>, _>>()?;
     let max_files = analysis::__cli::file_limit(analysis_utils::map_preset(preset), args.max_files);
-    let bundle = export_bundle::load_for_analysis(&args.inputs, global, max_files, &[])?;
+    let output = args
+        .output_dir
+        .as_ref()
+        .map(|dir| dir.join(analysis_utils::analysis_output_filename(format)));
+    if let (Some(path), Some(dir)) = (&output, &args.output_dir) {
+        crate::receipt_input::ensure_available(dir)?;
+        crate::context_pack::check_report_file(path)?;
+    }
+    let bundle = export_bundle::load_for_analysis(
+        &args.inputs,
+        global,
+        max_files,
+        output.as_deref().as_slice(),
+    )?;
     let export_path = bundle
         .export_path
         .as_deref()

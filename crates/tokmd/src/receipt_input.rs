@@ -7,7 +7,7 @@ use anyhow::{Context, Result};
 
 /// A withdrawn receipt is indistinguishable from a bare export or live
 /// source directory without the reservation. It also survives failed recovery.
-fn ensure_available(root: &Path) -> Result<()> {
+pub(crate) fn ensure_available(root: &Path) -> Result<()> {
     let stage = root.join(crate::bundle_generation::STAGE);
     match stage.symlink_metadata() {
         Err(err) if err.kind() == std::io::ErrorKind::NotFound => Ok(()),

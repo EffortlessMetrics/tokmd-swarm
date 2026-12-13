@@ -112,10 +112,65 @@ pub(crate) fn exact_output_patterns(
         // The walker always visits explicitly supplied roots, even when a
         // glob would have pruned the same entry during directory traversal.
         roots.retain(|root| !root.canonical().starts_with(&path));
-        let label = output_label(&path)?;
-        patterns.push(format!("/{}", escape_literal_glob_path(&label)));
+        if !roots.is_empty() && !roots.iter().any(|root| path.starts_with(root.canonical())) {
+            continue;
+        }
+        patterns.push(output_pattern(&path, roots)?);
     }
     Ok(patterns)
+}
+
+fn output_pattern(path: &Path, roots: &[crate::path::ValidatedRoot]) -> anyhow::Result<String> {
+    #[cfg(not(unix))]
+    let _ = roots;
+    #[cfg(unix)]
+    if path.to_str().is_none()
+        && let Some(pattern) = non_unicode_ancestor_pattern(path, roots)
+    {
+        return Ok(pattern);
+    }
+    let label = output_label(path)?;
+    Ok(format!("/{}", escape_literal_glob_path(&label)))
+}
+
+/// A valid caller path can acquire non-UTF-8 ancestors during canonicalization.
+/// Generalize only those components, keeping depth and all visible names exact.
+/// A second root is safe only if we can prove the pattern cannot match there.
+#[cfg(unix)]
+fn non_unicode_ancestor_pattern(
+    path: &Path,
+    roots: &[crate::path::ValidatedRoot],
+) -> Option<String> {
+    let prefix = path
+        .ancestors()
+        .find(|p| p.file_name().is_some_and(|name| name.to_str().is_none()))?;
+    if !roots
+        .iter()
+        .any(|root| root.canonical().starts_with(prefix))
+    {
+        return None;
+    }
+    for root in roots {
+        let input = root.canonical();
+        if !input.starts_with(prefix)
+            && !path
+                .components()
+                .zip(input.components())
+                .any(|(dst, src)| dst != src && dst.as_os_str().to_str().is_some())
+            && !(input.components().count() < path.components().count() && input.is_file())
+        {
+            return None;
+        }
+    }
+    let mut pattern = String::from("/");
+    for part in path.strip_prefix("/").ok()?.components() {
+        pattern.push('/');
+        match part.as_os_str().to_str() {
+            Some(text) => pattern.push_str(&escape_literal_glob_path(text)),
+            None => pattern.push('*'),
+        }
+    }
+    Some(pattern)
 }
 
 /// Quote a literal path whose directory separators have already been rendered as `/`.

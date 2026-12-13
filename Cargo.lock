@@ -2520,7 +2520,6 @@ dependencies = [
  "console",
  "dialoguer",
  "dirs",
- "globset",
  "icu_normalizer",
  "indicatif",
  "insta",

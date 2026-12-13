@@ -23,6 +23,24 @@ fn file_id(meta: &std::fs::Metadata) -> FileId {
     (meta.dev(), meta.ino())
 }
 
+/// Compare existing source aliases without opening the file for reading.
+/// Unix identifies the object through a single stat, including symlinks.
+/// Windows canonicalization also expands alternate spellings of a leaf.
+#[cfg(feature = "analysis")]
+pub(crate) fn file_identity(path: &Path) -> Option<FileId> {
+    #[cfg(unix)]
+    {
+        path.metadata()
+            .ok()
+            .filter(|meta| meta.is_file())
+            .map(|meta| file_id(&meta))
+    }
+    #[cfg(not(unix))]
+    {
+        path.canonicalize().ok()
+    }
+}
+
 #[cfg(windows)]
 fn link_count(path: &Path) -> std::io::Result<u64> {
     use std::os::windows::fs::OpenOptionsExt;
@@ -50,6 +68,13 @@ fn check_windows_components(path: &Path) -> Result<()> {
         }
     }
     Ok(())
+}
+
+/// Check an individual analysis file, including destinations excluded from
+/// the scan itself. The CLI must never write through a known source alias.
+#[cfg(feature = "analysis")]
+pub(crate) fn check_report_file(path: &Path) -> Result<()> {
+    check_leaf(path).map(|_| ())
 }
 
 // A symlink target can disappear from the scan under the output exclusion.
