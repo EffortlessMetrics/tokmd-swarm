@@ -595,3 +595,41 @@ fn syntax_uses_the_scanned_inputs_once_even_with_aliases_and_exclusions() -> any
     }
     Ok(())
 }
+
+#[cfg(all(feature = "git", feature = "ast"))]
+#[test]
+fn packet_matches_an_absolute_input_to_its_caller_relative_syntax_label() -> anyhow::Result<()> {
+    use anyhow::Context;
+    if !common::git_available() {
+        return Ok(());
+    }
+    let dir = init_repo_with_scope();
+    let root = dir.path().canonicalize()?;
+    let response = health_packet(&root, "out")
+        .arg("--syntax")
+        .arg(root.join(SCOPE_FILE))
+        .output()?;
+    anyhow::ensure!(
+        response.status.success(),
+        "{}",
+        String::from_utf8_lossy(&response.stderr)
+    );
+    let manifest: Value = serde_json::from_slice(&response.stdout)?;
+    let syntax = read_manifest_at(&root.join("out/syntax.json"));
+    assert_eq!(
+        syntax.pointer("/paths/0").and_then(Value::as_str),
+        Some(SCOPE_FILE)
+    );
+    assert_eq!(manifest.get("paths"), syntax.get("paths"));
+    let warnings = manifest
+        .get("warnings")
+        .and_then(Value::as_array)
+        .context("warnings")?;
+    assert!(
+        !warnings
+            .iter()
+            .any(|w| w.as_str().is_some_and(|s| s.contains("paths"))),
+        "{warnings:?}"
+    );
+    Ok(())
+}

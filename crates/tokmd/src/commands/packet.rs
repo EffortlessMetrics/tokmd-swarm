@@ -63,7 +63,7 @@ fn generate_packet(args: cli::PacketGenerateArgs, global: &cli::GlobalArgs) -> R
     let mut with_syntax = false;
     if args.want_syntax() {
         progress::emit_stage("Generating syntax evidence...");
-        match build_syntax(&args, inputs.selection.files()) {
+        match build_syntax(&args, inputs.selection.selected_files()) {
             Ok(json) => {
                 // A write failure must not be mistaken for an unavailable parser.
                 bundle_generation::write_file(&stage.join(SYNTAX), json)
@@ -177,7 +177,10 @@ fn context_args(args: &cli::PacketGenerateArgs, output: &Path) -> cli::CliContex
 }
 
 #[cfg(feature = "ast")]
-fn build_syntax(args: &cli::PacketGenerateArgs, files: &[std::path::PathBuf]) -> Result<Vec<u8>> {
+fn build_syntax(
+    args: &cli::PacketGenerateArgs,
+    selection: &tokmd_scan::__cli::SelectedFiles,
+) -> Result<Vec<u8>> {
     use crate::commands::syntax;
 
     let syntax_args = cli::SyntaxArgs {
@@ -185,11 +188,14 @@ fn build_syntax(args: &cli::PacketGenerateArgs, files: &[std::path::PathBuf]) ->
         include_generated_vendor: false,
         paths: args.paths.clone(),
     };
-    let packet = syntax::from_selection(&syntax_args, files)?;
+    let packet = syntax::from_selection(&syntax_args, selection)?;
     Ok(serde_json::to_vec_pretty(&packet)?)
 }
 
 #[cfg(not(feature = "ast"))]
-fn build_syntax(_args: &cli::PacketGenerateArgs, _files: &[std::path::PathBuf]) -> Result<Vec<u8>> {
+fn build_syntax(
+    _args: &cli::PacketGenerateArgs,
+    _selection: &tokmd_scan::__cli::SelectedFiles,
+) -> Result<Vec<u8>> {
     anyhow::bail!("syntax evidence requires the `ast` feature")
 }

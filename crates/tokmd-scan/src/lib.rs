@@ -85,7 +85,9 @@ pub mod __cli {
     pub use crate::sources::{AmbiguousSource, SourcePaths};
 
     pub use crate::in_memory::{LogicalFiles, MaterializedFiles};
-    pub use crate::selection::{AnalysisScan, AnalysisSelection, scan_for_analysis};
+    pub use crate::selection::{
+        AnalysisScan, AnalysisSelection, SelectedFiles, list_sources, scan_for_analysis,
+    };
 
     /// Scan with exact native output destinations excluded. Relative destinations
     /// are resolved from the process working directory, just as they are for writing.
@@ -104,12 +106,14 @@ fn scan_excluding_outputs(
     args: &ScanOptions,
     outputs: &[&std::path::Path],
 ) -> Result<Languages> {
-    scan_native(paths, args, outputs, Some(0), Origin::Host)?.into_languages()
+    scan_native(paths, args, outputs, Some(0), ScanMode::Host)?.into_languages()
 }
 
-enum Origin {
+enum ScanMode {
     Host,
     Materialized,
+    // Select the same native files without opening them for line counting.
+    ListOnly,
 }
 
 struct NativeScan {
@@ -131,7 +135,7 @@ fn scan_native(
     args: &ScanOptions,
     outputs: &[&std::path::Path],
     max_files: Option<usize>,
-    origin: Origin,
+    mode: ScanMode,
 ) -> Result<NativeScan> {
     for path in paths {
         validate_source_path(path)?;
@@ -150,16 +154,18 @@ fn scan_native(
     // Skip discovered Git bookkeeping on the host, including hidden scans.
     // Explicit roots and materialized SDK inputs remain authoritative.
     let mut ignore_refs: Vec<_> = ignores.iter().map(String::as_str).collect();
-    if matches!(origin, Origin::Host) {
+    if !matches!(mode, ScanMode::Materialized) {
         ignore_refs.push(".git");
     }
     let scan_paths = canonical_scan_paths(&roots);
 
     let files = ensure_complete_walk(&scan_paths, &ignore_refs, &cfg, max_files)?;
     let mut languages = Languages::new();
-    languages.get_statistics(&scan_paths, &ignore_refs, &cfg);
-    ensure_complete_scan(&languages)?;
-    coalesce_overlapping_reports(&mut languages, &scan_paths)?;
+    if !matches!(mode, ScanMode::ListOnly) {
+        languages.get_statistics(&scan_paths, &ignore_refs, &cfg);
+        ensure_complete_scan(&languages)?;
+        coalesce_overlapping_reports(&mut languages, &scan_paths)?;
+    }
     Ok(NativeScan {
         languages,
         roots,

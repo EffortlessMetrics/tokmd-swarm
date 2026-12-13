@@ -1275,16 +1275,39 @@ fn agent_guidance_scope_reduces_and_deduplicates_commands() -> Result<()> {
 
 #[test]
 fn syntax_inputs_select_cli_boundary_tests() -> Result<()> {
+    for path in [
+        "crates/tokmd-analysis/src/ast/registry.rs",
+        "crates/tokmd-analysis/src/ast/registry/input.rs",
+        "crates/tokmd-scan/src/selection.rs",
+        "crates/tokmd/src/commands/scope.rs",
+        "crates/tokmd/tests/support/scoped.rs",
+        "crates/tokmd/src/commands/syntax.rs",
+        "crates/tokmd/tests/cli_syntax_integration.rs",
+        "crates/tokmd/tests/cli_syntax_integration/selection.rs",
+    ] {
+        require_proof_once(
+            &[path],
+            "analysis_ast_shadow",
+            "cargo test --locked -p tokmd --all-features --test cli_syntax_integration --verbose",
+        )?;
+    }
     require_proof_once(
         &[
-            "crates/tokmd-analysis/src/ast/registry.rs",
-            "crates/tokmd-analysis/src/ast/registry/input.rs",
+            "crates/tokmd-scan/src/completeness.rs",
+            "crates/tokmd-scan/src/ignore_patterns.rs",
+            "crates/tokmd-scan/src/lib.rs",
+            "crates/tokmd-scan/src/selection.rs",
+            "crates/tokmd-scan/src/roots.rs",
             "crates/tokmd/src/commands/syntax.rs",
+            "crates/tokmd/src/commands/scope.rs",
             "crates/tokmd/tests/cli_syntax_integration.rs",
+            "crates/tokmd/tests/cli_syntax_integration/selection.rs",
+            "crates/tokmd/tests/support/scoped.rs",
         ],
-        "analysis_ast_shadow",
-        "cargo test --locked -p tokmd --all-features --test cli_syntax_integration --verbose",
-    )
+        "scan_completeness",
+        "cargo test --locked -p tokmd --no-default-features --features ast --test cli_syntax_integration --verbose",
+    )?;
+    Ok(())
 }
 
 #[test]

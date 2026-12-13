@@ -748,8 +748,12 @@ paths = [
   "crates/tokmd-analysis/Cargo.toml",
   "crates/tokmd-analysis/examples/ast_shadow_perf.rs",
   "crates/tokmd-analysis/src/ast/**",
+  "crates/tokmd-scan/src/selection.rs",
+  "crates/tokmd/src/commands/scope.rs",
+  "crates/tokmd/tests/support/scoped.rs",
   "crates/tokmd/src/commands/syntax.rs",
   "crates/tokmd/tests/cli_syntax_integration.rs",
+  "crates/tokmd/tests/cli_syntax_integration/**",
   "crates/tokmd-analysis/tests/ast_shadow_backend_taxonomy.rs",
   "fixtures/ast-shadow/**",
   "fixtures/syntax/**",
@@ -1128,12 +1132,18 @@ paths = [
   "crates/tokmd-scan/src/lib.rs",
   "crates/tokmd-scan/src/selection.rs",
   "crates/tokmd-scan/src/roots.rs",
+  "crates/tokmd/src/commands/syntax.rs",
+  "crates/tokmd/src/commands/scope.rs",
+  "crates/tokmd/tests/cli_syntax_integration.rs",
+  "crates/tokmd/tests/cli_syntax_integration/**",
+  "crates/tokmd/tests/support/scoped.rs",
   "crates/tokmd/tests/cli_scan_directory_errors.rs",
   "crates/tokmd/tests/cli_scan_incomplete_output.rs",
   "crates/tokmd/tests/cli_scan_roots.rs",
 ]
 packages = ["tokmd-scan", "tokmd"]
 proof = [
+  "cargo test --locked -p tokmd --no-default-features --features ast --test cli_syntax_integration --verbose",
   "cargo test --locked -p tokmd-scan --lib complete_scan --verbose",
   "cargo test --locked -p tokmd --test cli_scan_directory_errors --test cli_scan_incomplete_output --test cli_scan_roots --verbose",
 ]

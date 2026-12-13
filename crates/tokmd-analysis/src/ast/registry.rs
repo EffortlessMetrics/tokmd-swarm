@@ -9,7 +9,7 @@ use serde_json::{Value, json};
 use tree_sitter::{Language, Parser};
 
 mod input;
-pub use input::parse_syntax_file;
+pub use input::{parse_selected_syntax_file, parse_syntax_file};
 
 pub const DEFAULT_MAX_SYNTAX_BYTES: usize = 1_048_576;
 
@@ -161,20 +161,26 @@ pub fn parse_syntax_receipt(
     source: &str,
     options: SyntaxParseOptions,
 ) -> SyntaxParseReceipt {
-    let Ok(receipt) = parse_with(path, source.len(), options, || Ok::<_, Infallible>(source));
+    let Ok(receipt) = parse_with(
+        normalize_syntax_path(path),
+        None,
+        source.len(),
+        options,
+        || Ok::<_, Infallible>(source),
+    );
     receipt
 }
 
 fn parse_with<S: AsRef<str>, E>(
-    path: &str,
+    normalized_path: String,
+    original_name: Option<&str>,
     source_bytes: usize,
     options: SyntaxParseOptions,
     load: impl FnOnce() -> Result<S, E>,
 ) -> Result<SyntaxParseReceipt, E> {
-    let normalized_path = normalize_syntax_path(path);
-
     if options.skip_generated_vendor
         && let Some(reason) = generated_or_vendor_reason(&normalized_path)
+            .or_else(|| original_name.and_then(generated_or_vendor_reason))
     {
         return Ok(advisory_receipt(
             normalized_path,
@@ -185,7 +191,7 @@ fn parse_with<S: AsRef<str>, E>(
         ));
     }
 
-    let capability = match syntax_capability_for_path(&normalized_path) {
+    let capability = match syntax_capability_for_path(original_name.unwrap_or(&normalized_path)) {
         Some(capability) => capability,
         None => {
             return Ok(advisory_receipt(

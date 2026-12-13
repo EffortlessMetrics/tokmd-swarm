@@ -126,6 +126,16 @@ one or more file receipts are advisory or the scoped path set is empty, and
 failed packet is printed before the command exits nonzero so bots can attach or
 inspect the named error.
 
+The standalone command uses the same native path selection as the scan and
+packet commands. Directory inputs include eligible untracked files. Hidden
+files, ignore rules and exclusion patterns follow the global scan flags.
+An explicitly named file takes precedence over exclusions. Overlapping roots
+produce one receipt per selected file. A file alias keeps the caller’s name
+and uses the target extension for parser selection. The generated and vendor
+policy checks both names. Paths use `/` between components and preserve
+literal backslashes in Unix filenames. Absolute inputs on the same volume
+are expressed relative to the working directory.
+
 The file producer opens each file and checks its size before reading its
 contents. Generated and vendor policy runs first, followed by parser support
 and then the per-file `--max-bytes` limit. These three advisory outcomes report

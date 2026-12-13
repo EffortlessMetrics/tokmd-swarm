@@ -1,147 +1,122 @@
 #![cfg(feature = "ast")]
 
-use assert_cmd::Command;
+mod common;
+#[path = "support/scoped.rs"]
+mod scoped;
+
+#[path = "cli_syntax_integration/selection.rs"]
+mod selection;
+
+use anyhow::Context;
 use serde_json::Value;
 use tempfile::tempdir;
-
-fn tokmd_cmd() -> Command {
-    Command::new(env!("CARGO_BIN_EXE_tokmd"))
-}
 
 fn syntax_fixture() -> &'static str {
     include_str!("../../../fixtures/syntax/typescript/native_boundary.ts")
 }
 
 #[test]
-fn syntax_command_emits_scoped_review_signals() {
-    let dir = tempdir().unwrap();
-    let src = dir.path().join("src").join("runtime");
-    std::fs::create_dir_all(&src).unwrap();
-    std::fs::write(src.join("native_boundary.ts"), syntax_fixture()).unwrap();
-
-    let output = tokmd_cmd()
-        .current_dir(dir.path())
-        .args(["syntax", "src/runtime"])
-        .output()
-        .expect("tokmd syntax should run");
-
-    assert!(
-        output.status.success(),
-        "stderr:\n{}",
-        String::from_utf8_lossy(&output.stderr)
-    );
-    let json: Value = serde_json::from_slice(&output.stdout).unwrap();
-    assert_eq!(json["schema"], "tokmd.syntax_receipts.v1");
-    assert_eq!(json["status"], "complete");
-    assert_eq!(json["paths"][0], "src/runtime");
+fn syntax_command_emits_scoped_review_signals() -> anyhow::Result<()> {
+    let dir = tempdir()?;
+    let src = dir.path().join("src/runtime");
+    std::fs::create_dir_all(&src)?;
+    std::fs::write(src.join("native_boundary.ts"), syntax_fixture())?;
+    let packet = syntax(dir.path(), &["src/runtime"])?;
     assert_eq!(
-        json["receipts"][0]["path"],
-        "src/runtime/native_boundary.ts"
+        packet.get("schema").and_then(Value::as_str),
+        Some("tokmd.syntax_receipts.v1")
     );
-    assert_eq!(json["receipts"][0]["schema"], "tokmd.syntax_receipt.v1");
-    assert!(
-        json["receipts"][0]["review_signals"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .any(|entry| { entry["category"] == "native_boundary" && entry["severity"] == "high" })
+    assert_eq!(
+        packet.get("status").and_then(Value::as_str),
+        Some("complete")
     );
+    assert_eq!(
+        packet.pointer("/paths/0").and_then(Value::as_str),
+        Some("src/runtime")
+    );
+    assert_eq!(receipt_paths(&packet)?, ["src/runtime/native_boundary.ts"]);
+    assert_eq!(
+        packet.pointer("/receipts/0/schema").and_then(Value::as_str),
+        Some("tokmd.syntax_receipt.v1")
+    );
+    let signals = packet
+        .pointer("/receipts/0/review_signals")
+        .and_then(Value::as_array)
+        .context("review signals")?;
+    assert!(signals.iter().any(|entry| {
+        entry.get("category").and_then(Value::as_str) == Some("native_boundary")
+            && entry.get("severity").and_then(Value::as_str) == Some("high")
+    }));
+    Ok(())
 }
 
 #[test]
-fn syntax_command_honors_global_exclude_pattern() {
-    let dir = tempdir().unwrap();
+fn syntax_command_honors_global_exclude_pattern() -> anyhow::Result<()> {
+    let dir = tempdir()?;
     let src = dir.path().join("src");
-    std::fs::create_dir_all(&src).unwrap();
-    std::fs::write(src.join("keep.rs"), "pub fn keep() {}\n").unwrap();
-    std::fs::write(src.join("skip.rs"), "pub fn skip() {}\n").unwrap();
-
-    let output = tokmd_cmd()
-        .current_dir(dir.path())
-        .args(["syntax", "--exclude", "**/skip.rs", "src"])
-        .output()
-        .expect("tokmd syntax should run");
-
-    assert!(
-        output.status.success(),
-        "stderr:\n{}",
-        String::from_utf8_lossy(&output.stderr)
-    );
-    let json: Value = serde_json::from_slice(&output.stdout).unwrap();
-    let paths: Vec<&str> = json["receipts"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .filter_map(|receipt| receipt["path"].as_str())
-        .collect();
-    assert!(
-        paths.contains(&"src/keep.rs"),
-        "kept file should be present: {paths:?}"
-    );
-    assert!(
-        !paths.iter().any(|path| path.ends_with("skip.rs")),
-        "excluded file must not appear in receipts: {paths:?}"
-    );
+    std::fs::create_dir_all(&src)?;
+    std::fs::write(src.join("keep.rs"), "pub fn keep() {}\n")?;
+    std::fs::write(src.join("skip.rs"), "pub fn skip() {}\n")?;
+    let packet = syntax(dir.path(), &["--exclude", "**/skip.rs", "src"])?;
+    assert_eq!(receipt_paths(&packet)?, ["src/keep.rs"]);
+    Ok(())
 }
 
 #[test]
-fn syntax_command_records_advisory_receipts_as_partial() {
-    let dir = tempdir().unwrap();
+fn syntax_command_records_advisory_receipts_as_partial() -> anyhow::Result<()> {
+    let dir = tempdir()?;
     let src = dir.path().join("src");
-    std::fs::create_dir_all(&src).unwrap();
-    std::fs::write(src.join("lib.rs"), "pub fn large_enough() {}\n").unwrap();
-    std::fs::write(dir.path().join("README.md"), "# docs\n").unwrap();
+    std::fs::create_dir_all(&src)?;
+    std::fs::write(src.join("lib.rs"), "pub fn large_enough() {}\n")?;
+    std::fs::write(dir.path().join("README.md"), "# docs\n")?;
 
-    let output = tokmd_cmd()
-        .current_dir(dir.path())
-        .args(["syntax", "--max-bytes", "4", "."])
-        .output()
-        .expect("tokmd syntax should run");
-
-    assert!(
-        output.status.success(),
-        "stderr:\n{}",
-        String::from_utf8_lossy(&output.stderr)
+    let packet = syntax(dir.path(), &["--max-bytes", "4", "."])?;
+    assert_eq!(
+        packet.get("status").and_then(Value::as_str),
+        Some("partial")
     );
-    let json: Value = serde_json::from_slice(&output.stdout).unwrap();
-    assert_eq!(json["status"], "partial");
-    let warnings = json["warnings"].as_array().unwrap();
-    assert!(
-        warnings
-            .iter()
-            .any(|entry| entry.as_str().unwrap().contains("unsupported_language"))
-    );
-    assert!(
-        warnings
-            .iter()
-            .any(|entry| entry.as_str().unwrap().contains("skipped_too_large"))
-    );
+    let warnings = packet
+        .get("warnings")
+        .and_then(Value::as_array)
+        .context("warnings")?;
+    assert_eq!(warnings.len(), 2);
+    for expected in [
+        "README.md: unsupported_language",
+        "src/lib.rs: skipped_too_large",
+    ] {
+        assert!(
+            warnings.iter().any(|entry| entry
+                .as_str()
+                .is_some_and(|message| message.starts_with(expected))),
+            "{warnings:?}"
+        );
+    }
+    Ok(())
 }
 
 #[test]
-fn syntax_command_fails_after_printing_packet_for_missing_input() {
-    let dir = tempdir().unwrap();
-
-    let output = tokmd_cmd()
-        .current_dir(dir.path())
+fn syntax_command_fails_after_printing_packet_for_missing_input() -> anyhow::Result<()> {
+    let dir = tempdir()?;
+    let output = scoped::command(dir.path())
         .args(["syntax", "missing.rs"])
-        .output()
-        .expect("tokmd syntax should run");
-
-    assert!(!output.status.success());
+        .output()?;
+    assert_eq!(output.status.code(), Some(1));
     assert!(
         String::from_utf8_lossy(&output.stderr).contains("syntax receipts failed"),
-        "stderr:\n{}",
-        String::from_utf8_lossy(&output.stderr)
+        "{output:?}"
     );
-    let json: Value = serde_json::from_slice(&output.stdout).unwrap();
-    assert_eq!(json["status"], "failed");
-    assert!(json["errors"][0].as_str().unwrap().contains("missing.rs"));
+    let packet: Value = serde_json::from_slice(&output.stdout)?;
+    assert_eq!(packet.get("status").and_then(Value::as_str), Some("failed"));
+    assert_eq!(
+        packet.pointer("/errors/0").and_then(Value::as_str),
+        Some("syntax input missing: missing.rs")
+    );
+    Ok(())
 }
 
 #[test]
 fn syntax_skips_by_policy_and_size_before_decoding_inputs() -> anyhow::Result<()> {
-    use anyhow::{Context, ensure};
+    use anyhow::ensure;
     let dir = tempdir()?;
     let root = dir.path();
     std::fs::create_dir(root.join("generated"))?;
@@ -150,9 +125,8 @@ fn syntax_skips_by_policy_and_size_before_decoding_inputs() -> anyhow::Result<()
         std::fs::write(root.join(name), [0xff; 9])?;
     }
     std::fs::write(root.join("tiny.py"), "x = 'é'")?;
-    let output = tokmd_cmd()
-        .current_dir(root)
-        .args(["--config", "none", "syntax", "--max-bytes", "8", "."])
+    let output = scoped::command(root)
+        .args(["syntax", "--max-bytes", "8", "."])
         .output()?;
     ensure!(
         output.status.success(),
@@ -200,11 +174,8 @@ fn syntax_still_rejects_unreadable_text_admitted_for_parsing() -> anyhow::Result
     std::fs::write(dir.path().join("generated/raw.rs"), [0xff])?;
     std::fs::write(dir.path().join("empty.rs"), "")?;
     for (limit, success) in [("0", true), ("1", false)] {
-        let output = tokmd_cmd()
-            .current_dir(dir.path())
+        let output = scoped::command(dir.path())
             .args([
-                "--config",
-                "none",
                 "syntax",
                 "--include-generated-vendor",
                 "--max-bytes",
@@ -235,4 +206,28 @@ fn syntax_still_rejects_unreadable_text_admitted_for_parsing() -> anyhow::Result
         }
     }
     Ok(())
+}
+
+fn syntax(root: &std::path::Path, args: &[&str]) -> anyhow::Result<Value> {
+    let result = scoped::command(root).arg("syntax").args(args).output()?;
+    anyhow::ensure!(
+        result.status.success(),
+        "{}",
+        String::from_utf8_lossy(&result.stderr)
+    );
+    Ok(serde_json::from_slice(&result.stdout)?)
+}
+
+fn receipt_paths(packet: &Value) -> anyhow::Result<Vec<&str>> {
+    packet
+        .get("receipts")
+        .and_then(Value::as_array)
+        .context("syntax receipts")?
+        .iter()
+        .map(|r| {
+            r.get("path")
+                .and_then(Value::as_str)
+                .context("receipt path")
+        })
+        .collect()
 }
