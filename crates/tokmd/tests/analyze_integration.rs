@@ -1260,12 +1260,18 @@ fn absolute_analysis_of_two_files_outside_cwd_keeps_both_roots() -> anyhow::Resu
 #[cfg(all(unix, feature = "walk", feature = "content"))]
 #[test]
 fn a_unicode_scan_alias_does_not_expose_an_unprinted_ancestor() -> anyhow::Result<()> {
-    use std::os::unix::ffi::OsStrExt;
     let dir = tempdir()?;
     let root = dir.path();
-    let hidden = root
-        .join(std::ffi::OsStr::from_bytes(b"private-\xff"))
-        .join("child");
+    // Apple filesystems require a UTF-8 name. Still check that neither
+    // spelling of the alias exposes the directory containing the target.
+    #[cfg(target_vendor = "apple")]
+    let ancestor = "private-λ";
+    #[cfg(not(target_vendor = "apple"))]
+    let ancestor = {
+        use std::os::unix::ffi::OsStrExt;
+        std::ffi::OsStr::from_bytes(b"private-\xff")
+    };
+    let hidden = root.join(ancestor).join("child");
     std::fs::create_dir_all(&hidden)?;
     std::fs::write(hidden.join("good.rs"), "fn kept() {}\n")?;
     std::os::unix::fs::symlink(&hidden, root.join("link"))?;
