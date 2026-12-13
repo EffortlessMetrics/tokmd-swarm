@@ -1,6 +1,11 @@
 #![cfg(feature = "analysis")]
 
 mod common;
+#[path = "analysis_selection/names.rs"]
+mod names;
+#[cfg(all(feature = "walk", feature = "content"))]
+#[path = "analysis_selection/outputs.rs"]
+mod outputs;
 
 use std::{fs, path::Path, process::Command};
 

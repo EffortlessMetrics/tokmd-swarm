@@ -94,6 +94,21 @@ Review the files before sharing. If a directory already contains
 or choose another directory. Unrelated files stay in place. A failed run can
 leave older artifacts behind, so share only the files from a successful run.
 
+### Reuse an output directory
+
+Prefer a separate directory for generated files. If you run in a source
+directory, `run` replaces `lang.json`, `module.json`, `export.jsonl` and
+`receipt.json`. Adding `--analysis` also replaces `analysis.md` and
+`analysis.json`. The standalone `analyze --output-dir` command replaces
+only the report for the requested format. These names are reserved for
+output even when you pass the whole directory as input.
+
+A file you name explicitly as an input cannot also be an active output.
+This includes the manifests and data file used to load a saved export.
+When you omit `--analysis`, you can pass `analysis.md` or `analysis.json`
+as an explicit source. A directory scan skips recognized reports from a
+previous run.
+
 ## 3. Quick Health Check with Analysis
 
 Get a comprehensive overview of your codebase's structure and quality signals.

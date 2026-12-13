@@ -79,7 +79,7 @@ pub(crate) fn map_granularity(granularity: cli::ImportGranularity) -> analysis::
     }
 }
 
-fn analysis_output_filename(format: tokmd_types::AnalysisFormat) -> &'static str {
+pub(crate) fn analysis_output_filename(format: tokmd_types::AnalysisFormat) -> &'static str {
     match format {
         tokmd_types::AnalysisFormat::Md => "analysis.md",
         tokmd_types::AnalysisFormat::Json => "analysis.json",
@@ -134,6 +134,7 @@ pub(crate) fn write_analysis_to_path(
     format: tokmd_types::AnalysisFormat,
 ) -> Result<()> {
     let rendered = render(receipt, format)?;
+    crate::context_pack::check_report_file(out_path)?;
     match rendered {
         RenderedOutput::Text(text) => {
             std::fs::write(out_path, text)?;

@@ -76,6 +76,23 @@ pub(crate) fn load_for_analysis(
     max_files: Option<usize>,
     outputs: &[&Path],
 ) -> Result<ExportBundle> {
+    // Saved receipts bypass the native scan. Resolve every output before
+    // dispatch so the same destination rules protect both entry paths.
+    let targets = outputs
+        .iter()
+        .map(|path| scan::__cli::destination_path(path))
+        .collect::<Result<Vec<_>>>()?;
+    for target in &targets {
+        anyhow::ensure!(
+            !inputs
+                .iter()
+                .any(|path| path.canonicalize().is_ok_and(|input| input == *target)),
+            scan::__cli::DestinationError(format!(
+                "Output {} is an explicit input. Choose a different analysis directory",
+                target.display()
+            ))
+        );
+    }
     if inputs.len() > 1 {
         return scan_export_from_paths(inputs, global, max_files, outputs);
     }
@@ -102,7 +119,7 @@ pub(crate) fn load_for_analysis(
         return scan_export_from_paths(inputs, global, max_files, outputs);
     };
 
-    let mut bundle = load_export_from_file(&entry, run_dir)?;
+    let mut bundle = load_export_from_file(&entry, run_dir, &targets)?;
     bundle.entry_point = Some(entry);
     Ok(bundle)
 }
@@ -205,7 +222,11 @@ fn is_export_file(path: &Path) -> bool {
         .is_some_and(|ext| ext.eq_ignore_ascii_case("json") || ext.eq_ignore_ascii_case("jsonl"))
 }
 
-fn load_export_from_file(entry: &Path, mut run_dir: Option<PathBuf>) -> Result<ExportBundle> {
+fn load_export_from_file(
+    entry: &Path,
+    mut run_dir: Option<PathBuf>,
+    targets: &[PathBuf],
+) -> Result<ExportBundle> {
     let mut seen = BTreeSet::new();
     let mut path = entry.to_path_buf();
     let require_manifest = run_dir.is_some() && entry.ends_with("receipt.json");
@@ -241,6 +262,33 @@ fn load_export_from_file(entry: &Path, mut run_dir: Option<PathBuf>) -> Result<E
             .with_context(|| format!("Failed to parse export rows from {}", path.display()))?;
     };
 
+    // The cycle detector already captured the physical identity of each
+    // manifest and the final data file. Without a manifest the directory
+    // can still select a link to the destination as its default export.
+    if !targets.is_empty() && seen.is_empty() {
+        seen.insert(path.canonicalize()?);
+    }
+    for target in targets {
+        anyhow::ensure!(
+            !seen.contains(target),
+            scan::__cli::DestinationError(format!(
+                "Output {} is part of the selected export. Choose a different analysis directory",
+                target.display()
+            ))
+        );
+    }
+    // Standalone exports keep scan-relative rows. Only a run supplies a
+    // directory. Resolve bare inputs against the caller, even in reports/.
+    // A bare name has an empty parent, reserved for in-memory analysis.
+    let root = std::path::absolute(
+        run_dir
+            .as_deref()
+            .filter(|path| !path.as_os_str().is_empty())
+            .unwrap_or_else(|| Path::new(".")),
+    )?;
+    if meta.original_paths && !targets.is_empty() {
+        protect_saved_sources(&root, &export.rows, targets)?;
+    }
     export.module_roots = meta.module_roots.clone();
     export.module_depth = meta.module_depth;
     export.children = meta.children;
@@ -251,16 +299,59 @@ fn load_export_from_file(entry: &Path, mut run_dir: Option<PathBuf>) -> Result<E
         export_path: Some(path),
         live: None,
         entry_point: None,
-        // Standalone exports keep scan-relative rows. Only a run supplies a
-        // directory. Resolve bare inputs against the caller, even in reports/.
-        // A bare name has an empty parent, reserved for in-memory analysis.
-        root: std::path::absolute(
-            run_dir
-                .as_deref()
-                .filter(|path| !path.as_os_str().is_empty())
-                .unwrap_or_else(|| Path::new(".")),
-        )?,
+        root,
     })
+}
+
+/// A local parent in a saved inventory is an input too. Compare the
+/// original names against the same physical root used by replay.
+fn protect_saved_sources(
+    root: &Path,
+    rows: &[tokmd_types::FileRow],
+    targets: &[PathBuf],
+) -> Result<()> {
+    let root = root.canonicalize()?;
+    let relative = targets
+        .iter()
+        .filter_map(|target| target.strip_prefix(&root).ok())
+        .collect::<BTreeSet<_>>();
+    // Even a parent that replay will skip (e.g. a symlink) can name
+    // existing source data. Only probe aliases during an actual replacement.
+    let existing: Vec<_> = targets
+        .iter()
+        .filter_map(|path| crate::context_pack::file_identity(path))
+        .collect();
+    if relative.is_empty() && existing.is_empty() {
+        return Ok(());
+    }
+    for row in rows
+        .iter()
+        .filter(|row| row.kind == tokmd_types::FileKind::Parent)
+    {
+        if cfg!(windows) && row.path.contains(['\\', ':']) {
+            continue;
+        }
+        let path = Path::new(&row.path);
+        let path = path.strip_prefix(".").unwrap_or(path);
+        if !path
+            .components()
+            .all(|part| matches!(part, std::path::Component::Normal(_)))
+        {
+            continue;
+        }
+        let conflicts = relative.contains(path)
+            || (!existing.is_empty()
+                && crate::context_pack::file_identity(&root.join(path))
+                    .is_some_and(|id| existing.contains(&id)));
+        anyhow::ensure!(
+            !conflicts,
+            scan::__cli::DestinationError(format!(
+                "Output would replace the saved source {}. Choose a different analysis directory",
+                root.join(path).display()
+            ))
+        );
+    }
+    Ok(())
 }
 
 fn relative_root(path: &str) -> bool {
@@ -389,6 +480,20 @@ mod tests {
         ChildIncludeMode, ConfigMode, ExportArgsMeta, ExportData, ExportFormat, ExportReceipt,
         FileKind, FileRow, RedactMode, RunReceipt, ScanArgs, ScanStatus, ToolInfo,
     };
+
+    #[test]
+    fn saved_sources_compare_existing_file_identities_across_case_variants() -> Result<()> {
+        let dir = tempfile::tempdir()?;
+        let root = dir.path().canonicalize()?;
+        let target = root.join("analysis.json");
+        std::fs::write(&target, "original")?;
+        let mut row = sample_row();
+        row.path = "ANALYSIS.JSON".into();
+        let alias = root.join(&row.path);
+        let conflict = protect_saved_sources(&root, &[row], &[target]).is_err();
+        assert_eq!(conflict, alias.is_file());
+        Ok(())
+    }
 
     fn sample_row() -> FileRow {
         FileRow {

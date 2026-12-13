@@ -192,7 +192,8 @@ impl<'a> Parents<'a> {
 fn relative_label(label: &str) -> Option<PathBuf> {
     // Exporters use '/' for Windows separators. A literal Unix backslash
     // cannot identify a nested path when the receipt crosses platforms.
-    if cfg!(windows) && label.contains('\\') {
+    // A colon inside a Windows filename selects an alternate stream.
+    if cfg!(windows) && label.contains(['\\', ':']) {
         return None;
     }
     let path = Path::new(label);
@@ -204,4 +205,20 @@ fn relative_label(label: &str) -> Option<PathBuf> {
     }
     let normalized = tokmd_io_port::source_path_label(path).ok()?;
     (!normalized.is_empty()).then(|| PathBuf::from(normalized))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn labels_never_select_windows_streams_or_reinterpret_unix_names() {
+        for label in ["pkg/name:part.rs", r"pkg\name.rs"] {
+            if cfg!(windows) {
+                assert!(relative_label(label).is_none());
+            } else {
+                assert_eq!(relative_label(label).as_deref(), Some(Path::new(label)));
+            }
+        }
+    }
 }
