@@ -63,7 +63,22 @@ pub(crate) fn read_text(path: &Path) -> Result<String> {
     let parent = path.parent().unwrap_or_else(|| Path::new("."));
     ensure_available(parent)?;
     let context = || format!("Failed to read {}", path.display());
-    let metadata = std::fs::metadata(path).with_context(context)?;
+    // Directory symlinks are followed by the parent check. For a file
+    // symlink, pin the resolved name and check its reservation as well.
+    let entry = path.symlink_metadata().with_context(context)?;
+    let target = entry
+        .is_symlink()
+        .then(|| path.canonicalize())
+        .transpose()
+        .with_context(context)?;
+    let target_parent = target.as_deref().and_then(Path::parent);
+    if let Some(dir) = target_parent {
+        ensure_available(dir)?;
+    }
+    let (source, metadata) = match target.as_deref() {
+        Some(source) => (source, source.metadata().with_context(context)?),
+        None => (path, entry),
+    };
     anyhow::ensure!(
         metadata.is_file(),
         "Expected a regular file at {}",
@@ -71,7 +86,7 @@ pub(crate) fn read_text(path: &Path) -> Result<String> {
     );
     // A switch preserves existing file objects. A check of the directory
     // alone cannot detect two generations read through one file handle.
-    let mut file = std::fs::File::open(path).with_context(context)?;
+    let mut file = std::fs::File::open(source).with_context(context)?;
     file.try_lock_shared()
         .map_err(std::io::Error::from)
         .with_context(context)?;
@@ -79,5 +94,8 @@ pub(crate) fn read_text(path: &Path) -> Result<String> {
     let read = file.read_to_string(&mut text);
     read.and(file.unlock()).with_context(context)?;
     ensure_available(parent)?;
+    if let Some(dir) = target_parent {
+        ensure_available(dir)?;
+    }
     Ok(text)
 }

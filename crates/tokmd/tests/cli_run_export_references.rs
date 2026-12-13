@@ -243,3 +243,58 @@ fn non_regular_run_artifacts_fail_before_opening() -> Result<()> {
         &["regular file", "receipt.json"],
     )
 }
+
+#[test]
+fn withdrawn_exports_do_not_fall_back_to_a_live_scan() -> Result<()> {
+    let dir = run()?;
+    let root = dir.path();
+    let reserved = root.join("run/.tokmd-bundle-stage");
+    fs::create_dir(&reserved)?;
+    for name in ["receipt.json", "export.jsonl"] {
+        let input = Path::new("run").join(name);
+        fs::rename(root.join(&input), reserved.join(name))?;
+        assert_failure(
+            analyze(root, &input, "json")?,
+            &["in progress or requires recovery"],
+        )?;
+        fs::rename(reserved.join(name), root.join(&input))?;
+    }
+    fs::remove_dir(&reserved)?;
+    let payload = Path::new("run").join("export.jsonl");
+    assert_receipt(analyze(root, &payload, "json")?, &payload)?;
+    Ok(())
+}
+
+#[cfg(unix)]
+#[test]
+fn linked_exports_honor_both_reservations_and_retry_with_the_alias() -> Result<()> {
+    use std::os::unix::fs::symlink;
+    let dir = run()?;
+    let root = dir.path();
+    let alias = Path::new("aliases/export.jsonl");
+    fs::create_dir(root.join("aliases"))?;
+    symlink("../run/export.jsonl", root.join("aliases/link.jsonl"))?;
+    symlink("link.jsonl", root.join(alias))?;
+    symlink("../run/lang.json", root.join("aliases/lang.json"))?;
+    for parent in ["run", "aliases"] {
+        let stage = root.join(parent).join(".tokmd-bundle-stage");
+        fs::create_dir(&stage)?;
+        assert_failure(
+            analyze(root, alias, "json")?,
+            &["in progress or requires recovery"],
+        )?;
+        assert_failure(
+            tokmd(root)
+                .args(["diff", "aliases/lang.json", "aliases/lang.json"])
+                .output()?,
+            &["in progress or requires recovery"],
+        )?;
+        fs::remove_dir(stage)?;
+        assert_receipt(analyze(root, alias, "json")?, alias)?;
+        tokmd(root)
+            .args(["diff", "aliases/lang.json", "aliases/lang.json"])
+            .assert()
+            .success();
+    }
+    Ok(())
+}

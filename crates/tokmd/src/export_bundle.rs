@@ -94,7 +94,9 @@ pub(crate) fn load_for_analysis(
             return scan_export_from_paths(inputs, global, max_files, outputs);
         };
         (artifact, Some(input))
-    } else if is_export_file(&input) && input.exists() {
+    } else if is_export_file(&input) {
+        // A writer can withdraw the index between reads. A temporarily
+        // missing receipt must never be reinterpreted as a live source.
         (input, None)
     } else {
         return scan_export_from_paths(inputs, global, max_files, outputs);
