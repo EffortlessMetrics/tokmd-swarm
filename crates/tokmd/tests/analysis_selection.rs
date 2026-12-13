@@ -1,31 +1,19 @@
 #![cfg(feature = "analysis")]
 
 mod common;
+#[path = "support/scoped.rs"]
+mod scoped;
+use scoped::command;
 #[path = "analysis_selection/names.rs"]
 mod names;
 #[cfg(all(feature = "walk", feature = "content"))]
 #[path = "analysis_selection/outputs.rs"]
 mod outputs;
 
-use std::{fs, path::Path, process::Command};
+use std::{fs, path::Path};
 
 use anyhow::{Context, Result, ensure};
 use tokmd_analysis_types::AnalysisReceipt;
-
-fn command(root: &Path) -> Command {
-    let mut cmd = Command::new(env!("CARGO_BIN_EXE_tokmd"));
-    cmd.current_dir(root)
-        // Keep the fixture's own ignore rules while isolating user and
-        // parent-directory rules. Only this child process sees the settings.
-        .env("HOME", root)
-        .env("USERPROFILE", root)
-        .env("XDG_CONFIG_HOME", root)
-        .env_remove("TOKMD_CONFIG")
-        .env_remove("TOKMD_PROFILE")
-        .env_remove("TOKMD_PROGRESS_EVENTS")
-        .args(["--no-progress", "--config", "none", "--no-ignore-parent"]);
-    cmd
-}
 
 fn scan(root: &Path, flags: &[&str], inputs: &[&str], limits: &[&str]) -> Result<AnalysisReceipt> {
     let output = command(root)
