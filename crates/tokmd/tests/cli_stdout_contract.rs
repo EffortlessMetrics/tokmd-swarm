@@ -177,7 +177,16 @@ fn shared_pipe_preserves_packet_artifacts_before_the_failed_echo() -> Result<()>
         .timeout(Duration::from_secs(20))
         .output()?;
     assert!(retry.status.success(), "{retry:?}");
-    assert!(String::from_utf8(retry.stderr)?.contains("context.md"));
+    let err = String::from_utf8(retry.stderr)?;
+    let context = std::path::Path::new("sensors/tokmd").join("context.md");
+    let expected = format!("Wrote {}", context.display());
+    assert_eq!(
+        err.lines().filter(|line| *line == expected).count(),
+        1,
+        "{err}"
+    );
+    assert!(!err.contains(".tokmd-bundle-stage"), "{err}");
+    assert!(f.0.path().join(context).is_file());
     assert_eq!(
         serde_json::from_slice::<Value>(&retry.stdout)?,
         serde_json::from_slice::<Value>(&fs::read(manifest)?)?

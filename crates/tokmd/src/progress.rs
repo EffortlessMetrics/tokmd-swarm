@@ -39,6 +39,17 @@ pub(crate) fn emit_stage(message: &str) {
     emit_progress_event("update", message);
 }
 
+/// Preserve human diagnostics in the default mode. An event consumer
+/// must be able to parse each physical line, even for a path with newlines.
+#[cfg(feature = "analysis")]
+pub(crate) fn stage_notice(message: std::fmt::Arguments<'_>) {
+    if progress_events_enabled() {
+        emit_stage(&message.to_string());
+    } else {
+        crate::diagnostic(message);
+    }
+}
+
 /// Emit the orchestrator completion event (a `finish` event to stderr, subject
 /// to `TOKMD_PROGRESS_EVENTS`).
 ///

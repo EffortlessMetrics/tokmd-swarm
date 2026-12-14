@@ -2989,44 +2989,6 @@ line = 366
 column = 21
 
 [[allow]]
-id = "panic-0158"
-path = "crates/tokmd/src/commands/check_ignore.rs"
-family = "element_indexing"
-classification = "production"
-owner = "tokmd"
-explanation = "receipted baseline debt; remove or make fallible before expiry"
-expires = "2026-12-31"
-
-[allow.selector]
-kind = "indexing"
-container = "matches_glob"
-callee = "[]"
-receiver_fingerprint = "parts[0]"
-
-[allow.last_seen]
-line = 249
-column = 25
-
-[[allow]]
-id = "panic-0159"
-path = "crates/tokmd/src/commands/check_ignore.rs"
-family = "element_indexing"
-classification = "production"
-owner = "tokmd"
-explanation = "receipted baseline debt; remove or make fallible before expiry"
-expires = "2026-12-31"
-
-[allow.selector]
-kind = "indexing"
-container = "matches_glob"
-callee = "[]"
-receiver_fingerprint = "parts[1]"
-
-[allow.last_seen]
-line = 250
-column = 25
-
-[[allow]]
 id = "panic-0165"
 path = "crates/tokmd/src/commands/diff.rs"
 family = "element_indexing"
@@ -3063,101 +3025,6 @@ receiver_fingerprint = "args . refs[1]"
 [allow.last_seen]
 line = 114
 column = 41
-
-[[allow]]
-id = "panic-0167"
-path = "crates/tokmd/src/commands/evidence_packet.rs"
-family = "unwrap"
-classification = "test_helper"
-owner = "tokmd"
-explanation = "test helper; preferred fix is fallible test utilities"
-expires = "2026-12-31"
-
-[allow.selector]
-kind = "method_call"
-container = "tests::read_utf8_text_accepts_utf8_json"
-callee = "unwrap"
-receiver_fingerprint = "read_utf8_text (\"analyze_json\" , & path)"
-
-[allow.last_seen]
-line = 778
-column = 19
-
-[[allow]]
-id = "panic-0168"
-path = "crates/tokmd/src/commands/evidence_packet.rs"
-family = "unwrap"
-classification = "test_helper"
-owner = "tokmd"
-explanation = "test helper; preferred fix is fallible test utilities"
-expires = "2026-12-31"
-
-[allow.selector]
-kind = "method_call"
-container = "tests::read_utf8_text_accepts_utf8_json"
-callee = "unwrap"
-receiver_fingerprint = "std :: fs :: write (& path , r#\"{\"status\":\"complete\"}\"#)"
-
-[allow.last_seen]
-line = 776
-column = 8
-
-[[allow]]
-id = "panic-0169"
-path = "crates/tokmd/src/commands/evidence_packet.rs"
-family = "unwrap"
-classification = "test_helper"
-owner = "tokmd"
-explanation = "test helper; preferred fix is fallible test utilities"
-expires = "2026-12-31"
-
-[allow.selector]
-kind = "method_call"
-container = "tests::read_utf8_text_accepts_utf8_json"
-callee = "unwrap"
-receiver_fingerprint = "tempfile :: tempdir ()"
-
-[allow.last_seen]
-line = 774
-column = 18
-
-[[allow]]
-id = "panic-0170"
-path = "crates/tokmd/src/commands/evidence_packet.rs"
-family = "unwrap"
-classification = "test_helper"
-owner = "tokmd"
-explanation = "test helper; preferred fix is fallible test utilities"
-expires = "2026-12-31"
-
-[allow.selector]
-kind = "method_call"
-container = "tests::read_utf8_text_rejects_utf16le_bom"
-callee = "unwrap"
-receiver_fingerprint = "std :: fs :: write (& path , [0xFF_u8 , 0xFE , b'{' , b'}'])"
-
-[allow.last_seen]
-line = 765
-column = 8
-
-[[allow]]
-id = "panic-0171"
-path = "crates/tokmd/src/commands/evidence_packet.rs"
-family = "unwrap"
-classification = "test_helper"
-owner = "tokmd"
-explanation = "test helper; preferred fix is fallible test utilities"
-expires = "2026-12-31"
-
-[allow.selector]
-kind = "method_call"
-container = "tests::read_utf8_text_rejects_utf16le_bom"
-callee = "unwrap"
-receiver_fingerprint = "tempfile :: tempdir ()"
-
-[allow.last_seen]
-line = 763
-column = 18
 
 [[allow]]
 id = "panic-0172"
@@ -3652,82 +3519,6 @@ receiver_fingerprint = "gates . items . iter () . find (| g | g . id == \"diff_c
 [allow.last_seen]
 line = 193
 column = 24
-
-[[allow]]
-id = "panic-0205"
-path = "crates/tokmd/src/commands/syntax.rs"
-family = "element_indexing"
-classification = "production"
-owner = "tokmd"
-explanation = "receipted baseline debt; remove or make fallible before expiry"
-expires = "2026-12-31"
-
-[allow.selector]
-kind = "indexing"
-container = "build_syntax_packet::<closure-1>"
-callee = "[]"
-receiver_fingerprint = "left[\"path\"]"
-
-[allow.last_seen]
-line = 70
-column = 8
-
-[[allow]]
-id = "panic-0206"
-path = "crates/tokmd/src/commands/syntax.rs"
-family = "element_indexing"
-classification = "production"
-owner = "tokmd"
-explanation = "receipted baseline debt; remove or make fallible before expiry"
-expires = "2026-12-31"
-
-[allow.selector]
-kind = "indexing"
-container = "build_syntax_packet::<closure-1>"
-callee = "[]"
-receiver_fingerprint = "right[\"path\"]"
-
-[allow.last_seen]
-line = 72
-column = 18
-
-[[allow]]
-id = "panic-0207"
-path = "crates/tokmd/src/commands/syntax.rs"
-family = "element_indexing"
-classification = "production"
-owner = "tokmd"
-explanation = "receipted baseline debt; remove or make fallible before expiry"
-expires = "2026-12-31"
-
-[allow.selector]
-kind = "indexing"
-container = "build_syntax_packet::<closure-1>::<closure-2>"
-callee = "[]"
-receiver_fingerprint = "left[\"status\"]"
-
-[allow.last_seen]
-line = 73
-column = 26
-
-[[allow]]
-id = "panic-0208"
-path = "crates/tokmd/src/commands/syntax.rs"
-family = "element_indexing"
-classification = "production"
-owner = "tokmd"
-explanation = "receipted baseline debt; remove or make fallible before expiry"
-expires = "2026-12-31"
-
-[allow.selector]
-kind = "indexing"
-container = "build_syntax_packet::<closure-1>::<closure-2>"
-callee = "[]"
-receiver_fingerprint = "right[\"status\"]"
-
-[allow.last_seen]
-line = 73
-column = 55
 
 [[allow]]
 id = "panic-0210"
@@ -27364,310 +27155,6 @@ receiver_fingerprint = "\"failed to run tokmd {}: {err}\" , args . join (\" \")"
 [allow.last_seen]
 line = 21
 column = 30
-
-[[allow]]
-id = "panic-1455"
-path = "crates/tokmd/tests/cli_syntax_integration.rs"
-family = "unwrap"
-classification = "test_helper"
-owner = "tokmd"
-explanation = "test helper; preferred fix is fallible test utilities"
-expires = "2026-12-31"
-
-[allow.selector]
-kind = "method_call"
-container = "syntax_command_emits_scoped_review_signals"
-callee = "unwrap"
-receiver_fingerprint = "serde_json :: from_slice (& output . stdout)"
-
-[allow.last_seen]
-line = 33
-column = 22
-
-[[allow]]
-id = "panic-1456"
-path = "crates/tokmd/tests/cli_syntax_integration.rs"
-family = "unwrap"
-classification = "test_helper"
-owner = "tokmd"
-explanation = "test helper; preferred fix is fallible test utilities"
-expires = "2026-12-31"
-
-[allow.selector]
-kind = "method_call"
-container = "syntax_command_emits_scoped_review_signals"
-callee = "unwrap"
-receiver_fingerprint = "std :: fs :: create_dir_all (& src)"
-
-[allow.last_seen]
-line = 19
-column = 4
-
-[[allow]]
-id = "panic-1457"
-path = "crates/tokmd/tests/cli_syntax_integration.rs"
-family = "unwrap"
-classification = "test_helper"
-owner = "tokmd"
-explanation = "test helper; preferred fix is fallible test utilities"
-expires = "2026-12-31"
-
-[allow.selector]
-kind = "method_call"
-container = "syntax_command_emits_scoped_review_signals"
-callee = "unwrap"
-receiver_fingerprint = "std :: fs :: write (src . join (\"native_boundary.ts\") , syntax_fixture ())"
-
-[allow.last_seen]
-line = 20
-column = 4
-
-[[allow]]
-id = "panic-1458"
-path = "crates/tokmd/tests/cli_syntax_integration.rs"
-family = "unwrap"
-classification = "test_helper"
-owner = "tokmd"
-explanation = "test helper; preferred fix is fallible test utilities"
-expires = "2026-12-31"
-
-[allow.selector]
-kind = "method_call"
-container = "syntax_command_emits_scoped_review_signals"
-callee = "unwrap"
-receiver_fingerprint = "tempdir ()"
-
-[allow.last_seen]
-line = 17
-column = 14
-
-[[allow]]
-id = "panic-1459"
-path = "crates/tokmd/tests/cli_syntax_integration.rs"
-family = "unwrap"
-classification = "test_helper"
-owner = "tokmd"
-explanation = "test helper; preferred fix is fallible test utilities"
-expires = "2026-12-31"
-
-[allow.selector]
-kind = "method_call"
-container = "syntax_command_fails_after_printing_packet_for_missing_input"
-callee = "unwrap"
-receiver_fingerprint = "serde_json :: from_slice (& output . stdout)"
-
-[allow.last_seen]
-line = 101
-column = 22
-
-[[allow]]
-id = "panic-1460"
-path = "crates/tokmd/tests/cli_syntax_integration.rs"
-family = "unwrap"
-classification = "test_helper"
-owner = "tokmd"
-explanation = "test helper; preferred fix is fallible test utilities"
-expires = "2026-12-31"
-
-[allow.selector]
-kind = "method_call"
-container = "syntax_command_fails_after_printing_packet_for_missing_input"
-callee = "unwrap"
-receiver_fingerprint = "tempdir ()"
-
-[allow.last_seen]
-line = 87
-column = 14
-
-[[allow]]
-id = "panic-1461"
-path = "crates/tokmd/tests/cli_syntax_integration.rs"
-family = "unwrap"
-classification = "test_helper"
-owner = "tokmd"
-explanation = "test helper; preferred fix is fallible test utilities"
-expires = "2026-12-31"
-
-[allow.selector]
-kind = "method_call"
-container = "syntax_command_records_advisory_receipts_as_partial"
-callee = "unwrap"
-receiver_fingerprint = "json [\"warnings\"] . as_array ()"
-
-[allow.last_seen]
-line = 72
-column = 19
-
-[[allow]]
-id = "panic-1462"
-path = "crates/tokmd/tests/cli_syntax_integration.rs"
-family = "unwrap"
-classification = "test_helper"
-owner = "tokmd"
-explanation = "test helper; preferred fix is fallible test utilities"
-expires = "2026-12-31"
-
-[allow.selector]
-kind = "method_call"
-container = "syntax_command_records_advisory_receipts_as_partial"
-callee = "unwrap"
-receiver_fingerprint = "serde_json :: from_slice (& output . stdout)"
-
-[allow.last_seen]
-line = 70
-column = 22
-
-[[allow]]
-id = "panic-1463"
-path = "crates/tokmd/tests/cli_syntax_integration.rs"
-family = "unwrap"
-classification = "test_helper"
-owner = "tokmd"
-explanation = "test helper; preferred fix is fallible test utilities"
-expires = "2026-12-31"
-
-[allow.selector]
-kind = "method_call"
-container = "syntax_command_records_advisory_receipts_as_partial"
-callee = "unwrap"
-receiver_fingerprint = "std :: fs :: create_dir_all (& src)"
-
-[allow.last_seen]
-line = 55
-column = 4
-
-[[allow]]
-id = "panic-1464"
-path = "crates/tokmd/tests/cli_syntax_integration.rs"
-family = "unwrap"
-classification = "test_helper"
-owner = "tokmd"
-explanation = "test helper; preferred fix is fallible test utilities"
-expires = "2026-12-31"
-
-[allow.selector]
-kind = "method_call"
-container = "syntax_command_records_advisory_receipts_as_partial"
-callee = "unwrap"
-receiver_fingerprint = "std :: fs :: write (dir . path () . join (\"README.md\") , \"# docs\\n\")"
-
-[allow.last_seen]
-line = 57
-column = 4
-
-[[allow]]
-id = "panic-1465"
-path = "crates/tokmd/tests/cli_syntax_integration.rs"
-family = "unwrap"
-classification = "test_helper"
-owner = "tokmd"
-explanation = "test helper; preferred fix is fallible test utilities"
-expires = "2026-12-31"
-
-[allow.selector]
-kind = "method_call"
-container = "syntax_command_records_advisory_receipts_as_partial"
-callee = "unwrap"
-receiver_fingerprint = "std :: fs :: write (src . join (\"lib.rs\") , \"pub fn large_enough() {}\\n\")"
-
-[allow.last_seen]
-line = 56
-column = 4
-
-[[allow]]
-id = "panic-1466"
-path = "crates/tokmd/tests/cli_syntax_integration.rs"
-family = "unwrap"
-classification = "test_helper"
-owner = "tokmd"
-explanation = "test helper; preferred fix is fallible test utilities"
-expires = "2026-12-31"
-
-[allow.selector]
-kind = "method_call"
-container = "syntax_command_records_advisory_receipts_as_partial"
-callee = "unwrap"
-receiver_fingerprint = "tempdir ()"
-
-[allow.last_seen]
-line = 53
-column = 14
-
-[[allow]]
-id = "panic-1467"
-path = "crates/tokmd/tests/cli_syntax_integration.rs"
-family = "expect"
-classification = "test_helper"
-owner = "tokmd"
-explanation = "test helper; preferred fix is fallible test utilities"
-expires = "2026-12-31"
-
-[allow.selector]
-kind = "method_call"
-container = "syntax_command_emits_scoped_review_signals"
-callee = "expect"
-receiver_fingerprint = "tokmd_cmd () . current_dir (dir . path ()) . args ([\"syntax\" , \"src/runtime\"]) . output ()"
-
-[allow.last_seen]
-line = 22
-column = 17
-
-[[allow]]
-id = "panic-1468"
-path = "crates/tokmd/tests/cli_syntax_integration.rs"
-family = "expect"
-classification = "test_helper"
-owner = "tokmd"
-explanation = "test helper; preferred fix is fallible test utilities"
-expires = "2026-12-31"
-
-[allow.selector]
-kind = "method_call"
-container = "syntax_command_fails_after_printing_packet_for_missing_input"
-callee = "expect"
-receiver_fingerprint = "tokmd_cmd () . current_dir (dir . path ()) . args ([\"syntax\" , \"missing.rs\"]) . output ()"
-
-[allow.last_seen]
-line = 89
-column = 17
-
-[[allow]]
-id = "panic-1469"
-path = "crates/tokmd/tests/cli_syntax_integration.rs"
-family = "expect"
-classification = "test_helper"
-owner = "tokmd"
-explanation = "test helper; preferred fix is fallible test utilities"
-expires = "2026-12-31"
-
-[allow.selector]
-kind = "method_call"
-container = "syntax_command_records_advisory_receipts_as_partial"
-callee = "expect"
-receiver_fingerprint = "tokmd_cmd () . current_dir (dir . path ()) . args ([\"syntax\" , \"--max-bytes\" , \"4\" , \".\"]) . output ()"
-
-[allow.last_seen]
-line = 59
-column = 17
-
-[[allow]]
-id = "panic-1470"
-path = "crates/tokmd/tests/cli_syntax_integration.rs"
-family = "element_indexing"
-classification = "test_helper"
-owner = "tokmd"
-explanation = "test helper; preferred fix is fallible test utilities"
-expires = "2026-12-31"
-
-[allow.selector]
-kind = "indexing"
-container = "syntax_command_records_advisory_receipts_as_partial"
-callee = "[]"
-receiver_fingerprint = "json[\"warnings\"]"
-
-[allow.last_seen]
-line = 72
-column = 19
 
 [[allow]]
 id = "panic-1471"
@@ -87615,177 +87102,6 @@ line = 171
 column = 18
 
 [[allow]]
-id = "panic-4648"
-path = "crates/tokmd-analysis/src/analysis/files.rs"
-family = "unwrap"
-classification = "test_helper"
-owner = "tokmd-analysis"
-explanation = "test helper; preferred fix is fallible test utilities"
-expires = "2026-12-31"
-
-[allow.selector]
-kind = "method_call"
-container = "tests::collect_required_files_dot_scope_preserves_whole_root"
-callee = "unwrap"
-receiver_fingerprint = "collect_required_files (dir . path () , & [PathBuf :: from (\".\")] , & plan_needing_files () , None , true , & mut warnings ,)"
-
-[allow.last_seen]
-line = 319
-column = 20
-
-[[allow]]
-id = "panic-4649"
-path = "crates/tokmd-analysis/src/analysis/files.rs"
-family = "unwrap"
-classification = "test_helper"
-owner = "tokmd-analysis"
-explanation = "test helper; preferred fix is fallible test utilities"
-expires = "2026-12-31"
-
-[allow.selector]
-kind = "method_call"
-container = "tests::collect_required_files_dot_scope_preserves_whole_root"
-callee = "unwrap"
-receiver_fingerprint = "fs :: create_dir_all (dir . path () . join (\".git\"))"
-
-[allow.last_seen]
-line = 316
-column = 8
-
-[[allow]]
-id = "panic-4650"
-path = "crates/tokmd-analysis/src/analysis/files.rs"
-family = "unwrap"
-classification = "test_helper"
-owner = "tokmd-analysis"
-explanation = "test helper; preferred fix is fallible test utilities"
-expires = "2026-12-31"
-
-[allow.selector]
-kind = "method_call"
-container = "tests::collect_required_files_dot_scope_preserves_whole_root"
-callee = "unwrap"
-receiver_fingerprint = "tempfile :: tempdir ()"
-
-[allow.last_seen]
-line = 310
-column = 18
-
-[[allow]]
-id = "panic-4651"
-path = "crates/tokmd-analysis/src/analysis/files.rs"
-family = "unwrap"
-classification = "test_helper"
-owner = "tokmd-analysis"
-explanation = "test helper; preferred fix is fallible test utilities"
-expires = "2026-12-31"
-
-[allow.selector]
-kind = "method_call"
-container = "tests::collect_required_files_limits_ad_hoc_directory_scope"
-callee = "unwrap"
-receiver_fingerprint = "collect_required_files (dir . path () , & [PathBuf :: from (\"src\")] , & plan_needing_files () , None , true , & mut warnings ,)"
-
-[allow.last_seen]
-line = 270
-column = 20
-
-[[allow]]
-id = "panic-4652"
-path = "crates/tokmd-analysis/src/analysis/files.rs"
-family = "unwrap"
-classification = "test_helper"
-owner = "tokmd-analysis"
-explanation = "test helper; preferred fix is fallible test utilities"
-expires = "2026-12-31"
-
-[allow.selector]
-kind = "method_call"
-container = "tests::collect_required_files_limits_ad_hoc_directory_scope"
-callee = "unwrap"
-receiver_fingerprint = "fs :: create_dir_all (dir . path () . join (\".git\"))"
-
-[allow.last_seen]
-line = 267
-column = 8
-
-[[allow]]
-id = "panic-4653"
-path = "crates/tokmd-analysis/src/analysis/files.rs"
-family = "unwrap"
-classification = "test_helper"
-owner = "tokmd-analysis"
-explanation = "test helper; preferred fix is fallible test utilities"
-expires = "2026-12-31"
-
-[allow.selector]
-kind = "method_call"
-container = "tests::collect_required_files_limits_ad_hoc_directory_scope"
-callee = "unwrap"
-receiver_fingerprint = "tempfile :: tempdir ()"
-
-[allow.last_seen]
-line = 264
-column = 18
-
-[[allow]]
-id = "panic-4654"
-path = "crates/tokmd-analysis/src/analysis/files.rs"
-family = "unwrap"
-classification = "test_helper"
-owner = "tokmd-analysis"
-explanation = "test helper; preferred fix is fallible test utilities"
-expires = "2026-12-31"
-
-[allow.selector]
-kind = "method_call"
-container = "tests::collect_required_files_limits_ad_hoc_single_file_scope"
-callee = "unwrap"
-receiver_fingerprint = "collect_required_files (dir . path () , & [PathBuf :: from (\"src/main.rs\")] , & plan_needing_files () , None , true , & mut warnings ,)"
-
-[allow.last_seen]
-line = 293
-column = 20
-
-[[allow]]
-id = "panic-4655"
-path = "crates/tokmd-analysis/src/analysis/files.rs"
-family = "unwrap"
-classification = "test_helper"
-owner = "tokmd-analysis"
-explanation = "test helper; preferred fix is fallible test utilities"
-expires = "2026-12-31"
-
-[allow.selector]
-kind = "method_call"
-container = "tests::collect_required_files_limits_ad_hoc_single_file_scope"
-callee = "unwrap"
-receiver_fingerprint = "fs :: create_dir_all (dir . path () . join (\".git\"))"
-
-[allow.last_seen]
-line = 290
-column = 8
-
-[[allow]]
-id = "panic-4656"
-path = "crates/tokmd-analysis/src/analysis/files.rs"
-family = "unwrap"
-classification = "test_helper"
-owner = "tokmd-analysis"
-explanation = "test helper; preferred fix is fallible test utilities"
-expires = "2026-12-31"
-
-[allow.selector]
-kind = "method_call"
-container = "tests::collect_required_files_limits_ad_hoc_single_file_scope"
-callee = "unwrap"
-receiver_fingerprint = "tempfile :: tempdir ()"
-
-[allow.last_seen]
-line = 287
-column = 18
-
-[[allow]]
 id = "panic-4657"
 path = "crates/tokmd-analysis/src/analysis/files.rs"
 family = "unwrap"
@@ -118547,25 +117863,6 @@ line = 56
 column = 25
 
 [[allow]]
-id = "panic-6293"
-path = "crates/tokmd-analysis/src/content/mod.rs"
-family = "range_indexing"
-classification = "production"
-owner = "tokmd-analysis"
-explanation = "receipted baseline debt; remove or make fallible before expiry"
-expires = "2026-12-31"
-
-[allow.selector]
-kind = "indexing"
-container = "hash_file_full"
-callee = "[]"
-receiver_fingerprint = "buf[.. read]"
-
-[allow.last_seen]
-line = 310
-column = 23
-
-[[allow]]
 id = "panic-6294"
 path = "crates/tokmd-analysis/src/content/tests/bdd.rs"
 family = "unwrap"
@@ -140492,44 +139789,6 @@ line = 107
 column = 8
 
 [[allow]]
-id = "panic-7455"
-path = "crates/tokmd-analysis/src/effort/delta.rs"
-family = "unwrap"
-classification = "test_helper"
-owner = "tokmd-analysis"
-explanation = "test helper; preferred fix is fallible test utilities"
-expires = "2026-12-31"
-
-[allow.selector]
-kind = "method_call"
-container = "tests::build_delta_requires_base_and_head"
-callee = "unwrap"
-receiver_fingerprint = "tempfile :: tempdir ()"
-
-[allow.last_seen]
-line = 208
-column = 18
-
-[[allow]]
-id = "panic-7456"
-path = "crates/tokmd-analysis/src/effort/delta.rs"
-family = "unwrap"
-classification = "test_helper"
-owner = "tokmd-analysis"
-explanation = "test helper; preferred fix is fallible test utilities"
-expires = "2026-12-31"
-
-[allow.selector]
-kind = "method_call"
-container = "tests::build_delta_without_git_feature_errors"
-callee = "unwrap"
-receiver_fingerprint = "tempfile :: tempdir ()"
-
-[allow.last_seen]
-line = 224
-column = 18
-
-[[allow]]
 id = "panic-7457"
 path = "crates/tokmd-analysis/src/effort/size_basis.rs"
 family = "unwrap"
@@ -140872,25 +140131,6 @@ line = 171
 column = 8
 
 [[allow]]
-id = "panic-7475"
-path = "crates/tokmd-analysis/src/effort/tests/effort_engine.rs"
-family = "unwrap"
-classification = "test_helper"
-owner = "tokmd-analysis"
-explanation = "test helper; preferred fix is fallible test utilities"
-expires = "2026-12-31"
-
-[allow.selector]
-kind = "method_call"
-container = "build_effort_report_reports_authored_generated_and_vendored_breakdown"
-callee = "unwrap"
-receiver_fingerprint = "build_effort_report (& root , & export , & derived , None , None , None , None , & req)"
-
-[allow.last_seen]
-line = 396
-column = 8
-
-[[allow]]
 id = "panic-7476"
 path = "crates/tokmd-analysis/src/effort/tests/effort_engine.rs"
 family = "unwrap"
@@ -140908,25 +140148,6 @@ receiver_fingerprint = "fs :: create_dir_all (& root)"
 [allow.last_seen]
 line = 323
 column = 4
-
-[[allow]]
-id = "panic-7477"
-path = "crates/tokmd-analysis/src/effort/tests/effort_engine.rs"
-family = "unwrap"
-classification = "test_helper"
-owner = "tokmd-analysis"
-explanation = "test helper; preferred fix is fallible test utilities"
-expires = "2026-12-31"
-
-[allow.selector]
-kind = "method_call"
-container = "build_effort_report_returns_nonzero_results_for_real_input"
-callee = "unwrap"
-receiver_fingerprint = "build_effort_report (& root , & export , & derived , None , None , None , None , & req)"
-
-[allow.last_seen]
-line = 309
-column = 8
 
 [[allow]]
 id = "panic-7478"
@@ -140948,44 +140169,6 @@ line = 295
 column = 4
 
 [[allow]]
-id = "panic-7479"
-path = "crates/tokmd-analysis/src/effort/tests/effort_engine.rs"
-family = "unwrap"
-classification = "test_helper"
-owner = "tokmd-analysis"
-explanation = "test helper; preferred fix is fallible test utilities"
-expires = "2026-12-31"
-
-[allow.selector]
-kind = "method_call"
-container = "effort_confidence_distinguishes_signal_coverage"
-callee = "unwrap"
-receiver_fingerprint = "build_effort_report (Path :: new (\".\") , & export_low , & make_derived (100 , 0.0 , 0) , None , None , None , None , & req ,)"
-
-[allow.last_seen]
-line = 629
-column = 21
-
-[[allow]]
-id = "panic-7480"
-path = "crates/tokmd-analysis/src/effort/tests/effort_engine.rs"
-family = "unwrap"
-classification = "test_helper"
-owner = "tokmd-analysis"
-explanation = "test helper; preferred fix is fallible test utilities"
-expires = "2026-12-31"
-
-[allow.selector]
-kind = "method_call"
-container = "effort_confidence_distinguishes_signal_coverage"
-callee = "unwrap"
-receiver_fingerprint = "build_effort_report (Path :: new (\".\") , & make_export (1_000) , & derived_high , Some (& git) , Some (& complexity) , Some (& api) , Some (& dup) , & req ,)"
-
-[allow.last_seen]
-line = 727
-column = 22
-
-[[allow]]
 id = "panic-7481"
 path = "crates/tokmd-analysis/src/effort/tests/effort_engine.rs"
 family = "unwrap"
@@ -141003,63 +140186,6 @@ receiver_fingerprint = "fs :: create_dir_all (repo . join (\"src\"))"
 [allow.last_seen]
 line = 754
 column = 4
-
-[[allow]]
-id = "panic-7482"
-path = "crates/tokmd-analysis/src/effort/tests/effort_engine.rs"
-family = "unwrap"
-classification = "test_helper"
-owner = "tokmd-analysis"
-explanation = "test helper; preferred fix is fallible test utilities"
-expires = "2026-12-31"
-
-[allow.selector]
-kind = "method_call"
-container = "effort_delta_infers_changed_files_modules_and_blast_radius"
-callee = "unwrap"
-receiver_fingerprint = "report"
-
-[allow.last_seen]
-line = 790
-column = 21
-
-[[allow]]
-id = "panic-7483"
-path = "crates/tokmd-analysis/src/effort/tests/effort_engine.rs"
-family = "unwrap"
-classification = "test_helper"
-owner = "tokmd-analysis"
-explanation = "test helper; preferred fix is fallible test utilities"
-expires = "2026-12-31"
-
-[allow.selector]
-kind = "method_call"
-container = "effort_driver_extraction_tracks_expected_signal_types"
-callee = "unwrap"
-receiver_fingerprint = "build_effort_report (Path :: new (\".\") , & export , & derived , Some (& git) , Some (& complexity) , Some (& api) , Some (& dup) , & req ,)"
-
-[allow.last_seen]
-line = 567
-column = 17
-
-[[allow]]
-id = "panic-7485"
-path = "crates/tokmd-analysis/src/effort/tests/effort_engine.rs"
-family = "unwrap"
-classification = "test_helper"
-owner = "tokmd-analysis"
-explanation = "test helper; preferred fix is fallible test utilities"
-expires = "2026-12-31"
-
-[allow.selector]
-kind = "method_call"
-container = "monte_carlo_request_threads_through_report_assumptions"
-callee = "unwrap"
-receiver_fingerprint = "build_effort_report (& root , & export , & derived , None , None , None , None , & req)"
-
-[allow.last_seen]
-line = 837
-column = 8
 
 [[allow]]
 id = "panic-7486"
@@ -157079,25 +156205,6 @@ line = 385
 column = 14
 
 [[allow]]
-id = "panic-8329"
-path = "crates/tokmd-analysis/src/git/tests/bdd.rs"
-family = "unwrap"
-classification = "test_helper"
-owner = "tokmd-analysis"
-explanation = "test helper; preferred fix is fallible test utilities"
-expires = "2026-12-31"
-
-[allow.selector]
-kind = "method_call"
-container = "scenario_backslash_paths_normalized"
-callee = "unwrap"
-receiver_fingerprint = "build_git_report (Path :: new (\".\") , & exp , & commits)"
-
-[allow.last_seen]
-line = 455
-column = 17
-
-[[allow]]
 id = "panic-8330"
 path = "crates/tokmd-analysis/src/git/tests/bdd.rs"
 family = "unwrap"
@@ -159359,25 +158466,6 @@ line = 314
 column = 15
 
 [[allow]]
-id = "panic-8449"
-path = "crates/tokmd-analysis/src/git/tests/deep_w39.rs"
-family = "unwrap"
-classification = "test_helper"
-owner = "tokmd-analysis"
-explanation = "test helper; preferred fix is fallible test utilities"
-expires = "2026-12-31"
-
-[allow.selector]
-kind = "method_call"
-container = "backslash_paths_normalized"
-callee = "unwrap"
-receiver_fingerprint = "build_git_report (Path :: new (\".\") , & export , & commits)"
-
-[allow.last_seen]
-line = 287
-column = 17
-
-[[allow]]
 id = "panic-8450"
 path = "crates/tokmd-analysis/src/git/tests/deep_w39.rs"
 family = "unwrap"
@@ -161316,25 +160404,6 @@ line = 211
 column = 16
 
 [[allow]]
-id = "panic-8552"
-path = "crates/tokmd-analysis/src/git/tests/deep_w68.rs"
-family = "unwrap"
-classification = "test_helper"
-owner = "tokmd-analysis"
-explanation = "test helper; preferred fix is fallible test utilities"
-expires = "2026-12-31"
-
-[allow.selector]
-kind = "method_call"
-container = "hotspot_w68::backslash_paths_normalised_to_forward_slash"
-callee = "unwrap"
-receiver_fingerprint = "build_git_report (Path :: new (\".\") , & e , & commits)"
-
-[allow.last_seen]
-line = 92
-column = 16
-
-[[allow]]
 id = "panic-8553"
 path = "crates/tokmd-analysis/src/git/tests/deep_w68.rs"
 family = "unwrap"
@@ -161656,25 +160725,6 @@ receiver_fingerprint = "report . age_distribution . as_ref ()"
 [allow.last_seen]
 line = 480
 column = 15
-
-[[allow]]
-id = "panic-8570"
-path = "crates/tokmd-analysis/src/git/tests/git_analysis_depth_w57.rs"
-family = "unwrap"
-classification = "test_helper"
-owner = "tokmd-analysis"
-explanation = "test helper; preferred fix is fallible test utilities"
-expires = "2026-12-31"
-
-[allow.selector]
-kind = "method_call"
-container = "backslash_paths_normalized"
-callee = "unwrap"
-receiver_fingerprint = "build_git_report (Path :: new (\".\") , & exp , & commits)"
-
-[allow.last_seen]
-line = 546
-column = 17
 
 [[allow]]
 id = "panic-8571"
@@ -166178,25 +165228,6 @@ receiver_fingerprint = "tempdir ()"
 [allow.last_seen]
 line = 309
 column = 18
-
-[[allow]]
-id = "panic-8808"
-path = "crates/tokmd-analysis/src/license/mod.rs"
-family = "range_indexing"
-classification = "production"
-owner = "tokmd-analysis"
-explanation = "receipted baseline debt; remove or make fallible before expiry"
-expires = "2026-12-31"
-
-[allow.selector]
-kind = "indexing"
-container = "parse_toml_key"
-callee = "[]"
-receiver_fingerprint = "['[' , ']'][..]"
-
-[allow.last_seen]
-line = 122
-column = 42
 
 [[allow]]
 id = "panic-8809"
@@ -185598,25 +184629,6 @@ line = 71
 column = 29
 
 [[allow]]
-id = "panic-9830"
-path = "crates/tokmd-analysis/src/near_dup/mod.rs"
-family = "element_indexing"
-classification = "production"
-owner = "tokmd-analysis"
-explanation = "receipted baseline debt; remove or make fallible before expiry"
-expires = "2026-12-31"
-
-[allow.selector]
-kind = "indexing"
-container = "build_near_dup_report"
-callee = "[]"
-receiver_fingerprint = "files[file_idx]"
-
-[allow.last_seen]
-line = 96
-column = 22
-
-[[allow]]
 id = "panic-9831"
 path = "crates/tokmd-analysis/src/near_dup/pairs.rs"
 family = "element_indexing"
@@ -185729,44 +184741,6 @@ receiver_fingerprint = "posting_list[j]"
 [allow.last_seen]
 line = 85
 column = 24
-
-[[allow]]
-id = "panic-9837"
-path = "crates/tokmd-analysis/src/near_dup/selection.rs"
-family = "unwrap"
-classification = "test_helper"
-owner = "tokmd-analysis"
-explanation = "test helper; preferred fix is fallible test utilities"
-expires = "2026-12-31"
-
-[allow.selector]
-kind = "method_call"
-container = "tests::select_files_excludes_patterns_before_capping"
-callee = "unwrap"
-receiver_fingerprint = "select_files (& export , 1 , & NearDupLimits :: default () , & [\"vendor/**\" . to_string ()] ,)"
-
-[allow.last_seen]
-line = 150
-column = 23
-
-[[allow]]
-id = "panic-9838"
-path = "crates/tokmd-analysis/src/near_dup/selection.rs"
-family = "unwrap"
-classification = "test_helper"
-owner = "tokmd-analysis"
-explanation = "test helper; preferred fix is fallible test utilities"
-expires = "2026-12-31"
-
-[allow.selector]
-kind = "method_call"
-container = "tests::select_files_sorts_by_code_then_path_and_caps_count"
-callee = "unwrap"
-receiver_fingerprint = "select_files (& export , 2 , & NearDupLimits :: default () , & [])"
-
-[allow.last_seen]
-line = 134
-column = 23
 
 [[allow]]
 id = "panic-9839"
@@ -192340,25 +191314,6 @@ receiver_fingerprint = "fs :: write (dir . path () . join (\"a.rs\") , & body)"
 
 [allow.last_seen]
 line = 476
-column = 4
-
-[[allow]]
-id = "panic-10185"
-path = "crates/tokmd-analysis/src/near_dup/tests/deep_w68.rs"
-family = "unwrap"
-classification = "test_helper"
-owner = "tokmd-analysis"
-explanation = "test helper; preferred fix is fallible test utilities"
-expires = "2026-12-31"
-
-[allow.selector]
-kind = "method_call"
-container = "large_files_excluded_by_byte_limit"
-callee = "unwrap"
-receiver_fingerprint = "fs :: write (dir . path () . join (\"b.rs\") , & body)"
-
-[allow.last_seen]
-line = 477
 column = 4
 
 [[allow]]
@@ -315197,25 +314152,6 @@ line = 568
 column = 4
 
 [[allow]]
-id = "panic-16704"
-path = "crates/tokmd-git/tests/git_contract_w64.rs"
-family = "unwrap"
-classification = "test_helper"
-owner = "tokmd-git"
-explanation = "test helper; preferred fix is fallible test utilities"
-expires = "2026-12-31"
-
-[allow.selector]
-kind = "method_call"
-container = "boundary_max_commits_zero"
-callee = "unwrap"
-receiver_fingerprint = "collect_history (& repo . path , Some (0) , None)"
-
-[allow.last_seen]
-line = 557
-column = 18
-
-[[allow]]
 id = "panic-16705"
 path = "crates/tokmd-git/tests/git_contract_w64.rs"
 family = "unwrap"
@@ -316448,25 +315384,6 @@ receiver_fingerprint = "make_repo (\"maxone\")"
 
 [allow.last_seen]
 line = 567
-column = 15
-
-[[allow]]
-id = "panic-16770"
-path = "crates/tokmd-git/tests/git_contract_w64.rs"
-family = "expect"
-classification = "test_helper"
-owner = "tokmd-git"
-explanation = "test helper; preferred fix is fallible test utilities"
-expires = "2026-12-31"
-
-[allow.selector]
-kind = "method_call"
-container = "boundary_max_commits_zero"
-callee = "expect"
-receiver_fingerprint = "make_repo (\"maxzero\")"
-
-[allow.last_seen]
-line = 554
 column = 15
 
 [[allow]]
@@ -320496,25 +319413,6 @@ receiver_fingerprint = "rows[0]"
 [allow.last_seen]
 line = 498
 column = 19
-
-[[allow]]
-id = "panic-16985"
-path = "crates/tokmd-model/src/rows.rs"
-family = "range_indexing"
-classification = "production"
-owner = "tokmd-model"
-explanation = "receipted baseline debt; remove or make fallible before expiry"
-expires = "2026-12-31"
-
-[allow.selector]
-kind = "indexing"
-container = "language_from_in_memory_shebang"
-callee = "[]"
-receiver_fingerprint = "bytes[.. bytes . len () . min (READ_LIMIT)]"
-
-[allow.last_seen]
-line = 75
-column = 21
 
 [[allow]]
 id = "panic-16986"
@@ -412474,178 +411372,6 @@ receiver_fingerprint = "serde_json :: from_str (& raw)"
 
 [allow.last_seen]
 line = 1099
-column = 30
-
-
-[[allow]]
-id = "panic-21901"
-path = "crates/tokmd/tests/cli_syntax_integration.rs"
-family = "unwrap"
-classification = "test_helper"
-owner = "tokmd"
-explanation = "test helper; preferred fix is fallible test utilities"
-expires = "2026-12-31"
-
-[allow.selector]
-kind = "method_call"
-container = "syntax_command_honors_global_exclude_pattern"
-callee = "unwrap"
-receiver_fingerprint = "tempdir ()"
-
-[allow.last_seen]
-line = 53
-column = 14
-
-[[allow]]
-id = "panic-21902"
-path = "crates/tokmd/tests/cli_syntax_integration.rs"
-family = "unwrap"
-classification = "test_helper"
-owner = "tokmd"
-explanation = "test helper; preferred fix is fallible test utilities"
-expires = "2026-12-31"
-
-[allow.selector]
-kind = "method_call"
-container = "syntax_command_honors_global_exclude_pattern"
-callee = "unwrap"
-receiver_fingerprint = "std :: fs :: create_dir_all (& src)"
-
-[allow.last_seen]
-line = 55
-column = 4
-
-[[allow]]
-id = "panic-21903"
-path = "crates/tokmd/tests/cli_syntax_integration.rs"
-family = "unwrap"
-classification = "test_helper"
-owner = "tokmd"
-explanation = "test helper; preferred fix is fallible test utilities"
-expires = "2026-12-31"
-
-[allow.selector]
-kind = "method_call"
-container = "syntax_command_honors_global_exclude_pattern"
-callee = "unwrap"
-receiver_fingerprint = "std :: fs :: write (src . join (\"keep.rs\") , \"pub fn keep() {}\\n\")"
-
-[allow.last_seen]
-line = 56
-column = 4
-
-[[allow]]
-id = "panic-21904"
-path = "crates/tokmd/tests/cli_syntax_integration.rs"
-family = "unwrap"
-classification = "test_helper"
-owner = "tokmd"
-explanation = "test helper; preferred fix is fallible test utilities"
-expires = "2026-12-31"
-
-[allow.selector]
-kind = "method_call"
-container = "syntax_command_honors_global_exclude_pattern"
-callee = "unwrap"
-receiver_fingerprint = "std :: fs :: write (src . join (\"skip.rs\") , \"pub fn skip() {}\\n\")"
-
-[allow.last_seen]
-line = 57
-column = 4
-
-[[allow]]
-id = "panic-21905"
-path = "crates/tokmd/tests/cli_syntax_integration.rs"
-family = "expect"
-classification = "test_helper"
-owner = "tokmd"
-explanation = "test helper; preferred fix is fallible test utilities"
-expires = "2026-12-31"
-
-[allow.selector]
-kind = "method_call"
-container = "syntax_command_honors_global_exclude_pattern"
-callee = "expect"
-receiver_fingerprint = "tokmd_cmd () . current_dir (dir . path ()) . args ([\"syntax\" , \"--exclude\" , \"**/skip.rs\" , \"src\"]) . output ()"
-
-[allow.last_seen]
-line = 59
-column = 17
-
-[[allow]]
-id = "panic-21906"
-path = "crates/tokmd/tests/cli_syntax_integration.rs"
-family = "unwrap"
-classification = "test_helper"
-owner = "tokmd"
-explanation = "test helper; preferred fix is fallible test utilities"
-expires = "2026-12-31"
-
-[allow.selector]
-kind = "method_call"
-container = "syntax_command_honors_global_exclude_pattern"
-callee = "unwrap"
-receiver_fingerprint = "serde_json :: from_slice (& output . stdout)"
-
-[allow.last_seen]
-line = 70
-column = 22
-
-[[allow]]
-id = "panic-21907"
-path = "crates/tokmd/tests/cli_syntax_integration.rs"
-family = "unwrap"
-classification = "test_helper"
-owner = "tokmd"
-explanation = "test helper; preferred fix is fallible test utilities"
-expires = "2026-12-31"
-
-[allow.selector]
-kind = "method_call"
-container = "syntax_command_honors_global_exclude_pattern"
-callee = "unwrap"
-receiver_fingerprint = "json [\"receipts\"] . as_array ()"
-
-[allow.last_seen]
-line = 71
-column = 27
-
-[[allow]]
-id = "panic-21908"
-path = "crates/tokmd/tests/cli_syntax_integration.rs"
-family = "element_indexing"
-classification = "test_helper"
-owner = "tokmd"
-explanation = "test helper; preferred fix is fallible test utilities"
-expires = "2026-12-31"
-
-[allow.selector]
-kind = "indexing"
-container = "syntax_command_honors_global_exclude_pattern"
-callee = "[]"
-receiver_fingerprint = "json[\"receipts\"]"
-
-[allow.last_seen]
-line = 71
-column = 27
-
-[[allow]]
-id = "panic-21909"
-path = "crates/tokmd/tests/cli_syntax_integration.rs"
-family = "element_indexing"
-classification = "test_helper"
-owner = "tokmd"
-explanation = "test helper; preferred fix is fallible test utilities"
-expires = "2026-12-31"
-
-[allow.selector]
-kind = "indexing"
-container = "syntax_command_honors_global_exclude_pattern::<closure-0>"
-callee = "[]"
-receiver_fingerprint = "receipt[\"path\"]"
-
-[allow.last_seen]
-line = 75
 column = 30
 
 

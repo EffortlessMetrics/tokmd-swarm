@@ -1,4 +1,3 @@
-use std::borrow::Cow;
 use std::path::{Path, PathBuf};
 
 use crate::cli;
@@ -13,23 +12,46 @@ use tokmd_settings::ScanOptions;
 use crate::analysis_utils;
 use crate::progress::Progress;
 
+mod destination;
 mod redaction;
+
+const RUN_OUTPUTS: [&str; 7] = [
+    "lang.json",
+    "module.json",
+    "export.jsonl",
+    "receipt.json",
+    "analysis.md",
+    "analysis.json",
+    crate::bundle_generation::STAGE,
+];
 
 pub(crate) fn handle(args: cli::RunArgs, global: &cli::GlobalArgs) -> Result<()> {
     let progress = Progress::new(!global.no_progress);
 
-    // 1. Scan once
+    // Scan before creating output directories.
     progress.set_message("Scanning codebase...");
     let scan_opts = ScanOptions::from(global);
-    let effective_scan_opts = scan_options(&args, &scan_opts)?;
-    let languages = scan::scan(&args.paths, &effective_scan_opts)?;
-
-    // 2. Determine output directory
-    let output_dir = create_run_directory(args.output_dir, args.name)?;
     let redact_mode = args
         .redact
         .map(Into::into)
         .unwrap_or(tokmd_types::RedactMode::None);
+    let max_files = match args.analysis {
+        Some(preset) if redact_mode == tokmd_types::RedactMode::None => {
+            analysis::__cli::file_limit(analysis_utils::map_preset(preset), None)
+        }
+        _ => Some(0),
+    };
+    let (
+        scan::__cli::AnalysisScan {
+            languages,
+            root,
+            selection,
+        },
+        output_dir,
+    ) = destination::prepare(&args, &scan_opts, max_files)?;
+    // Reserve before inspecting retained reports. A second run must not be
+    // able to publish plaintext between this check and a redacted switch.
+    let generation = crate::bundle_generation::Generation::begin(&output_dir, true)?;
     if redact_mode != tokmd_types::RedactMode::None && args.analysis.is_none() {
         redaction::check_retained_analysis(&output_dir)?;
     }
@@ -39,7 +61,6 @@ pub(crate) fn handle(args: cli::RunArgs, global: &cli::GlobalArgs) -> Result<()>
         format_args!("Writing run artifacts to: {}", output_dir.display()),
     )?;
 
-    // 3. Generate Reports
     progress.set_message("Generating reports...");
     // Validate identities before writing the first artifact. The three reports
     // use the same unfiltered inventory, including embedded languages.
@@ -54,8 +75,9 @@ pub(crate) fn handle(args: cli::RunArgs, global: &cli::GlobalArgs) -> Result<()>
         0,
     )?;
     let scan_args = format::scan_args(&args.paths, &scan_opts, Some(redact_mode));
+    // Publish the inventory and requested analysis together, with the receipt last.
     write_inventory(
-        &output_dir,
+        generation.path(),
         &export_data,
         &scan_args,
         redact_mode,
@@ -64,88 +86,15 @@ pub(crate) fn handle(args: cli::RunArgs, global: &cli::GlobalArgs) -> Result<()>
     progress.finish_and_clear();
 
     if let Some(preset) = args.analysis {
-        write_analysis(
-            &args.paths,
-            &output_dir,
-            export_data,
-            redact_mode,
-            preset,
-            global,
-        )?;
-    }
-
-    Ok(())
-}
-
-// Keep the caller's exclusions in receipt metadata. Only the scan itself
-// needs to omit artifacts left by an earlier run.
-fn scan_options<'a>(
-    args: &cli::RunArgs,
-    scan_opts: &'a ScanOptions,
-) -> Result<Cow<'a, ScanOptions>> {
-    let mut effective_scan_opts = Cow::Borrowed(scan_opts);
-    if let Some(output_dir) = args.output_dir.as_ref().filter(|path| path.is_dir()) {
-        let output_dir = output_dir
-            .canonicalize()
-            .context("Failed to resolve output directory")?;
-        let normalized = if cfg!(windows) {
-            scan::normalize_slashes(&output_dir.to_string_lossy())
-        } else {
-            // Unix backslashes are filename characters and need glob escaping.
-            output_dir.to_string_lossy().replace('\\', r"\\")
+        let ctx = analysis::AnalysisContext {
+            source: analysis_source(&args.paths, &export_data),
+            root,
+            export: export_data,
         };
-        let escaped = globset::escape(&normalized);
-        // Tokei consumes one leading slash as a gitignore anchor.
-        let anchored = format!("/{}", escaped.trim_end_matches('/'));
-        let output_contains_input = args.paths.iter().any(|path| {
-            path.canonicalize()
-                .is_ok_and(|root| root.starts_with(&output_dir))
-        });
-        if output_contains_input {
-            for name in [
-                "lang.json",
-                "module.json",
-                "export.jsonl",
-                "receipt.json",
-                "analysis.md",
-                "analysis.json",
-            ] {
-                effective_scan_opts
-                    .to_mut()
-                    .excluded
-                    .push(format!("{anchored}/{name}"));
-            }
-        } else {
-            effective_scan_opts
-                .to_mut()
-                .excluded
-                .push(format!("{anchored}/**"));
-        }
+        write_analysis(&generation, ctx, &selection, redact_mode, preset, global)?;
     }
-    Ok(effective_scan_opts)
-}
 
-fn create_run_directory(explicit: Option<PathBuf>, name: Option<String>) -> Result<PathBuf> {
-    let output_dir = if let Some(d) = explicit {
-        std::fs::create_dir_all(&d).context("Failed to create output directory")?;
-        d
-    } else {
-        let run_id = name.unwrap_or_else(|| format!("run-{}", now_ms()));
-        let local_runs = PathBuf::from(".runs/tokmd").join(&run_id);
-
-        // Try repo-local first, fall back to OS state dir if creation fails
-        if std::fs::create_dir_all(&local_runs).is_ok() {
-            local_runs
-        } else {
-            let state_dir = dirs::state_dir()
-                .or_else(dirs::data_local_dir)
-                .unwrap_or_else(std::env::temp_dir);
-            let fallback = state_dir.join("tokmd").join("runs").join(run_id);
-            std::fs::create_dir_all(&fallback).context("Failed to create output directory")?;
-            fallback
-        }
-    };
-    Ok(output_dir)
+    generation.publish_run(args.analysis.is_some())
 }
 
 fn write_inventory(
@@ -232,17 +181,11 @@ fn write_inventory(
     Ok(())
 }
 
-fn write_analysis(
+fn analysis_source(
     paths: &[PathBuf],
-    output_dir: &Path,
-    export_data: tokmd_types::ExportData,
-    redact_mode: tokmd_types::RedactMode,
-    preset: cli::AnalysisPreset,
-    global: &cli::GlobalArgs,
-) -> Result<()> {
-    let progress = Progress::new(!global.no_progress);
-    progress.set_message("Running analysis...");
-    let source = analysis_types::AnalysisSource {
+    export_data: &tokmd_types::ExportData,
+) -> analysis_types::AnalysisSource {
+    analysis_types::AnalysisSource {
         inputs: paths
             .iter()
             .map(|p| format::normalize_scan_input(p))
@@ -255,7 +198,19 @@ fn write_analysis(
         module_roots: export_data.module_roots.clone(),
         module_depth: export_data.module_depth,
         children: analysis_utils::child_include_to_string(export_data.children),
-    };
+    }
+}
+
+fn write_analysis(
+    generation: &crate::bundle_generation::Generation,
+    ctx: analysis::AnalysisContext,
+    selection: &scan::__cli::AnalysisSelection,
+    redact_mode: tokmd_types::RedactMode,
+    preset: cli::AnalysisPreset,
+    global: &cli::GlobalArgs,
+) -> Result<()> {
+    let progress = Progress::new(!global.no_progress);
+    progress.set_message("Running analysis...");
     let args_meta = analysis_types::AnalysisArgsMeta {
         preset: analysis_utils::preset_to_string(preset),
         format: "md+json".to_string(),
@@ -271,8 +226,8 @@ fn write_analysis(
     let notice = redaction::notice(redact_mode);
     let receipt = if let Some(notice) = notice {
         analysis::__cli::analyze_redacted_inventory(
-            export_data,
-            source,
+            ctx.export,
+            ctx.source,
             args_meta,
             redact_mode,
             notice,
@@ -294,16 +249,15 @@ fn write_analysis(
             near_dup_exclude: Vec::new(),
             effort: None,
         };
-        let ctx = analysis::AnalysisContext {
-            export: export_data,
-            root: std::env::current_dir().unwrap_or_else(|_| PathBuf::from(".")),
-            source,
-        };
-        analysis::analyze(ctx, request)?
+        analysis::__scan::analyze_scanned(ctx, request, selection)?
     };
     progress.finish_and_clear();
-    analysis_utils::write_run_markdown(&receipt, output_dir, notice)?;
-    analysis_utils::write_analysis_output(&receipt, output_dir, tokmd_types::AnalysisFormat::Json)?;
+    analysis_utils::write_run_markdown(&receipt, generation.path(), notice)?;
+    analysis_utils::write_analysis_output(
+        &receipt,
+        generation.path(),
+        tokmd_types::AnalysisFormat::Json,
+    )?;
     Ok(())
 }
 

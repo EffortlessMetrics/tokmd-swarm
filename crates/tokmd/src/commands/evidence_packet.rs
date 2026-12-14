@@ -9,7 +9,10 @@ use tokmd_types::{
     EvidencePacketReviewPriorityItem, EvidencePacketStatus,
 };
 
+use super::scope::scope_label;
 use crate::cli;
+
+mod index;
 
 const MAX_REVIEW_PRIORITY_ITEMS: usize = 10;
 
@@ -20,13 +23,72 @@ struct PacketArtifactPaths<'a> {
     syntax_json: Option<&'a Path>,
 }
 
-pub(crate) fn handle(args: cli::EvidencePacketArgs) -> Result<()> {
-    let manifest = build_manifest(&args)?;
-    write_manifest(&args.output, &manifest)?;
+/// Generated artifacts are inspected in a private directory. Only the
+/// published name belongs in diagnostics, references and reproduction steps.
+struct Artifact {
+    label: PathBuf,
+    source: PathBuf,
+}
 
+impl Artifact {
+    fn new(dir: &Path, stage: Option<&Path>, path: Option<&Path>, name: &str) -> Self {
+        let label = path.map(Path::to_owned).unwrap_or_else(|| dir.join(name));
+        let source = stage
+            .map(|root| root.join(name))
+            .unwrap_or_else(|| label.clone());
+        Self { label, source }
+    }
+}
+
+struct Inputs {
+    analyze_md: Artifact,
+    analyze_json: Artifact,
+    context_md: Artifact,
+    syntax: Artifact,
+    generated: bool,
+}
+
+impl Inputs {
+    fn new(args: &cli::EvidencePacketArgs, stage: Option<&Path>) -> Self {
+        let dir = args.output.parent().unwrap_or_else(|| Path::new("."));
+        let resolve = |path: Option<&Path>, name| Artifact::new(dir, stage, path, name);
+        Self {
+            analyze_md: resolve(args.analyze_md.as_deref(), "analyze.md"),
+            analyze_json: resolve(args.analyze_json.as_deref(), "analyze.json"),
+            context_md: resolve(args.context_md.as_deref(), "context.md"),
+            syntax: resolve(args.syntax_json.as_deref(), "syntax.json"),
+            generated: stage.is_some(),
+        }
+    }
+}
+
+pub(crate) fn handle(args: cli::EvidencePacketArgs) -> Result<()> {
+    let manifest = index::publish(&args)?;
+    emit(&manifest)
+}
+
+#[cfg(feature = "analysis")]
+pub(super) fn stage_manifest(
+    args: &cli::EvidencePacketArgs,
+    stage: &Path,
+) -> Result<EvidencePacketManifest> {
+    let manifest = build_manifest(args, Inputs::new(args, Some(stage)))?;
+    // A failed check on newly built evidence must leave the last known
+    // generation intact. Only the standalone index reports failures on disk.
+    check_status(&manifest)?;
+    write_manifest(&stage.join(crate::bundle_generation::MANIFEST), &manifest)?;
+    Ok(manifest)
+}
+
+/// Failed verification is itself evidence. Report it after publication.
+pub(super) fn emit(manifest: &EvidencePacketManifest) -> Result<()> {
     let json = serde_json::to_string_pretty(&manifest)?;
     crate::stdout::line("evidence packet manifest", json)?;
 
+    check_status(manifest)
+}
+
+fn check_status(manifest: &EvidencePacketManifest) -> Result<()> {
     if manifest.status == EvidencePacketStatus::Failed {
         let detail = if manifest.errors.is_empty() {
             "unknown error".to_string()
@@ -39,34 +101,37 @@ pub(crate) fn handle(args: cli::EvidencePacketArgs) -> Result<()> {
     Ok(())
 }
 
-fn build_manifest(args: &cli::EvidencePacketArgs) -> Result<EvidencePacketManifest> {
+fn build_manifest(
+    args: &cli::EvidencePacketArgs,
+    inputs: Inputs,
+) -> Result<EvidencePacketManifest> {
     let cwd = std::env::current_dir().context("failed to resolve current directory")?;
     let preset = preset_to_string(args.preset);
-    let output_dir = args.output.parent().unwrap_or_else(|| Path::new("."));
-    let analyze_md = args
-        .analyze_md
-        .clone()
-        .unwrap_or_else(|| output_dir.join("analyze.md"));
-    let analyze_json = args
-        .analyze_json
-        .clone()
-        .unwrap_or_else(|| output_dir.join("analyze.json"));
-    let context_md = args
-        .context_md
-        .clone()
-        .unwrap_or_else(|| output_dir.join("context.md"));
-    let default_syntax_json = output_dir.join("syntax.json");
-    let syntax_json = args
-        .syntax_json
-        .clone()
-        .or_else(|| default_syntax_json.is_file().then_some(default_syntax_json));
+    let Inputs {
+        analyze_md,
+        analyze_json,
+        context_md,
+        syntax,
+        generated,
+    } = inputs;
+    // Only standalone indexing may discover optional evidence by convention.
+    let syntax_json =
+        (args.syntax_json.is_some() || (!generated && syntax.source.is_file())).then_some(syntax);
 
     let mut warnings = Vec::new();
     let mut errors = Vec::new();
     let mut review_priority = Vec::new();
-    let paths = normalize_paths(&args.paths);
+    let paths = args
+        .paths
+        .iter()
+        .map(|path| scope_label(path, &cwd))
+        .collect::<Result<Vec<_>>>()?;
 
-    validate_refs(&cwd, &args.base, &args.head, &mut errors);
+    // Generation preflights its selected checkout before scanning. An
+    // independent index operation records validation errors in the manifest.
+    if !generated {
+        validate_refs(&cwd, None, &args.base, &args.head, &mut errors);
+    }
     require_artifact("analyze_md", &analyze_md, &mut errors);
     require_artifact("analyze_json", &analyze_json, &mut errors);
     require_artifact("context_md", &context_md, &mut errors);
@@ -74,16 +139,24 @@ fn build_manifest(args: &cli::EvidencePacketArgs) -> Result<EvidencePacketManife
         optional_artifact("syntax_json", path, &mut warnings);
     }
 
-    if analyze_json.is_file() {
-        inspect_analyze_json(&analyze_json, preset, &paths, &mut warnings, &mut errors);
+    if analyze_json.source.is_file() {
+        inspect_analyze_json(
+            &analyze_json,
+            &cwd,
+            preset,
+            &paths,
+            &mut warnings,
+            &mut errors,
+        );
     }
     if let Some(path) = &syntax_json
-        && path.is_file()
+        && path.source.is_file()
     {
         inspect_syntax_json(
             path,
+            &cwd,
             &paths,
-            &manifest_path(path, &cwd),
+            &manifest_path(&path.label, &cwd),
             &mut warnings,
             &mut review_priority,
         );
@@ -98,10 +171,12 @@ fn build_manifest(args: &cli::EvidencePacketArgs) -> Result<EvidencePacketManife
     };
 
     let artifacts = EvidencePacketArtifacts {
-        analyze_md: manifest_path(&analyze_md, &cwd),
-        analyze_json: manifest_path(&analyze_json, &cwd),
-        context_md: manifest_path(&context_md, &cwd),
-        syntax_json: syntax_json.as_ref().map(|path| manifest_path(path, &cwd)),
+        analyze_md: manifest_path(&analyze_md.label, &cwd),
+        analyze_json: manifest_path(&analyze_json.label, &cwd),
+        context_md: manifest_path(&context_md.label, &cwd),
+        syntax_json: syntax_json
+            .as_ref()
+            .map(|path| manifest_path(&path.label, &cwd)),
     };
     let review_priority = rank_review_priority(review_priority);
 
@@ -123,23 +198,46 @@ fn build_manifest(args: &cli::EvidencePacketArgs) -> Result<EvidencePacketManife
             preset,
             &paths,
             PacketArtifactPaths {
-                analyze_md: &analyze_md,
-                analyze_json: &analyze_json,
-                context_md: &context_md,
-                syntax_json: syntax_json.as_deref(),
+                analyze_md: &analyze_md.label,
+                analyze_json: &analyze_json.label,
+                context_md: &context_md.label,
+                syntax_json: syntax_json.as_ref().map(|path| path.label.as_path()),
             },
             &cwd,
         ),
     })
 }
 
+#[cfg(feature = "analysis")]
+pub(super) fn check_generation_refs(args: &cli::PacketGenerateArgs) -> Result<()> {
+    let cwd = std::env::current_dir().context("failed to resolve current directory")?;
+    let mut errors = Vec::new();
+    validate_refs(&cwd, Some(&args.paths), &args.base, &args.head, &mut errors);
+    if !errors.is_empty() {
+        bail!("evidence packet failed: {}", errors.join("; "));
+    }
+    Ok(())
+}
+
 #[cfg(feature = "git")]
-fn validate_refs(cwd: &Path, base: &str, head: &str, errors: &mut Vec<String>) {
+fn validate_refs(
+    cwd: &Path,
+    scope: Option<&[PathBuf]>,
+    base: &str,
+    head: &str,
+    errors: &mut Vec<String>,
+) {
     if !tokmd_git::git_available() {
         push_unique(errors, "git is not available on PATH");
         return;
     }
-    let Some(repo_root) = tokmd_git::repo_root(cwd) else {
+    let repo_root = match scope {
+        Some(paths) => {
+            tokmd_git::__scan::Worktree::from_roots(cwd, paths).map(|tree| tree.repo().to_owned())
+        }
+        None => tokmd_git::repo_root(cwd),
+    };
+    let Some(repo_root) = repo_root else {
         push_unique(
             errors,
             "failed to locate git repository for base/head validation",
@@ -154,38 +252,50 @@ fn validate_refs(cwd: &Path, base: &str, head: &str, errors: &mut Vec<String>) {
 }
 
 #[cfg(not(feature = "git"))]
-fn validate_refs(_cwd: &Path, _base: &str, _head: &str, errors: &mut Vec<String>) {
+fn validate_refs(
+    _cwd: &Path,
+    _scope: Option<&[PathBuf]>,
+    _base: &str,
+    _head: &str,
+    errors: &mut Vec<String>,
+) {
     push_unique(
         errors,
         "base/head validation requires the tokmd git feature",
     );
 }
 
-fn require_artifact(label: &str, path: &Path, errors: &mut Vec<String>) {
-    if !path.is_file() {
+fn require_artifact(label: &str, path: &Artifact, errors: &mut Vec<String>) {
+    if !path.source.is_file() {
         push_unique(
             errors,
-            &format!("required artifact {label} missing: {}", display_path(path)),
+            &format!(
+                "required artifact {label} missing: {}",
+                display_path(&path.label)
+            ),
         );
     }
 }
 
-fn optional_artifact(label: &str, path: &Path, warnings: &mut Vec<String>) {
-    if !path.is_file() {
+fn optional_artifact(label: &str, path: &Artifact, warnings: &mut Vec<String>) {
+    if !path.source.is_file() {
         push_unique(
             warnings,
-            &format!("optional artifact {label} missing: {}", display_path(path)),
+            &format!(
+                "optional artifact {label} missing: {}",
+                display_path(&path.label)
+            ),
         );
     }
 }
 
-fn read_utf8_text(label: &str, path: &Path) -> Result<String, String> {
-    let bytes = match std::fs::read(path) {
+fn read_utf8_text(label: &str, path: &Artifact) -> Result<String, String> {
+    let bytes = match std::fs::read(&path.source) {
         Ok(bytes) => bytes,
         Err(err) => {
             return Err(format!(
                 "failed to read {label} {}: {err}",
-                display_path(path)
+                display_path(&path.label)
             ));
         }
     };
@@ -194,14 +304,14 @@ fn read_utf8_text(label: &str, path: &Path) -> Result<String, String> {
             "{label} {} appears to be UTF-16LE (PowerShell `>` redirect writes UTF-16 on Windows); \
              prefer tokmd --output-dir / --output, or Out-File -Encoding utf8; \
              see docs/evidence-packet.md#windows-powershell",
-            display_path(path)
+            display_path(&path.label)
         ));
     }
     if bytes.starts_with(&[0xFE, 0xFF]) {
         return Err(format!(
             "{label} {} appears to be UTF-16BE; tokmd JSON inputs must be UTF-8; \
              see docs/evidence-packet.md#windows-powershell",
-            display_path(path)
+            display_path(&path.label)
         ));
     }
     match std::str::from_utf8(&bytes) {
@@ -210,13 +320,14 @@ fn read_utf8_text(label: &str, path: &Path) -> Result<String, String> {
             "{label} {} is not valid UTF-8; on Windows PowerShell, bare `>` redirect writes UTF-16LE — \
              use tokmd --output-dir / --output or Out-File -Encoding utf8; \
              see docs/evidence-packet.md#windows-powershell",
-            display_path(path)
+            display_path(&path.label)
         )),
     }
 }
 
 fn inspect_analyze_json(
-    path: &Path,
+    path: &Artifact,
+    cwd: &Path,
     expected_preset: &str,
     expected_paths: &[String],
     warnings: &mut Vec<String>,
@@ -234,7 +345,10 @@ fn inspect_analyze_json(
         Err(err) => {
             push_unique(
                 errors,
-                &format!("failed to parse analyze_json {}: {err}", display_path(path)),
+                &format!(
+                    "failed to parse analyze_json {}: {err}",
+                    display_path(&path.label)
+                ),
             );
             return;
         }
@@ -270,7 +384,7 @@ fn inspect_analyze_json(
             let actual: Vec<String> = inputs
                 .iter()
                 .filter_map(Value::as_str)
-                .map(normalize_manifest_path)
+                .map(|label| evidence_input(label, cwd))
                 .collect();
             if actual.len() != inputs.len() {
                 push_unique(
@@ -305,7 +419,8 @@ fn inspect_analyze_json(
 }
 
 fn inspect_syntax_json(
-    path: &Path,
+    path: &Artifact,
+    cwd: &Path,
     expected_paths: &[String],
     artifact_ref: &str,
     warnings: &mut Vec<String>,
@@ -323,7 +438,10 @@ fn inspect_syntax_json(
         Err(err) => {
             push_unique(
                 warnings,
-                &format!("failed to parse syntax_json {}: {err}", display_path(path)),
+                &format!(
+                    "failed to parse syntax_json {}: {err}",
+                    display_path(&path.label)
+                ),
             );
             return;
         }
@@ -354,7 +472,7 @@ fn inspect_syntax_json(
             let actual: Vec<String> = inputs
                 .iter()
                 .filter_map(Value::as_str)
-                .map(normalize_manifest_path)
+                .map(|label| evidence_input(label, cwd))
                 .collect();
             if actual.len() != inputs.len() {
                 push_unique(warnings, "syntax_json paths contains non-string values");
@@ -561,15 +679,9 @@ fn severity_rank(severity: &str) -> u8 {
 }
 
 fn write_manifest(path: &Path, manifest: &EvidencePacketManifest) -> Result<()> {
-    if let Some(parent) = path.parent()
-        && !parent.as_os_str().is_empty()
-    {
-        std::fs::create_dir_all(parent)
-            .with_context(|| format!("failed to create {}", parent.display()))?;
-    }
     let mut json = serde_json::to_string_pretty(manifest)?;
     json.push('\n');
-    std::fs::write(path, json.as_bytes())
+    crate::bundle_generation::write_file(path, json.as_bytes())
         .with_context(|| format!("failed to write {}", path.display()))
 }
 
@@ -689,25 +801,23 @@ fn reproduce_commands(
     commands
 }
 
-fn normalize_paths(paths: &[PathBuf]) -> Vec<String> {
-    paths
-        .iter()
-        .map(|path| normalize_manifest_path(&path.display().to_string()))
-        .collect()
+// External evidence may contain absolute inputs. Compare both sides in
+// the same caller-relative namespace, without resolving aliases or "..".
+fn evidence_input(label: &str, cwd: &Path) -> String {
+    if label.is_empty() {
+        return String::new();
+    }
+    scope_label(Path::new(label), cwd).unwrap_or_else(|_| normalize_manifest_path(label))
 }
 
 fn normalize_manifest_path(path: &str) -> String {
-    let normalized = tokmd_scan::normalize_slashes(path);
-    normalized.trim_start_matches("./").to_string()
+    #[cfg(windows)]
+    let path = tokmd_scan::normalize_slashes(path);
+    path.trim_start_matches("./").to_owned()
 }
 
 fn manifest_path(path: &Path, cwd: &Path) -> String {
-    let rel = if path.is_absolute() {
-        path.strip_prefix(cwd).unwrap_or(path)
-    } else {
-        path
-    };
-    normalize_manifest_path(&rel.display().to_string())
+    scope_label(path, cwd).unwrap_or_else(|_| display_path(path))
 }
 
 fn display_path(path: &Path) -> String {
@@ -751,31 +861,72 @@ mod tests {
     }
 
     #[test]
-    fn normalize_manifest_path_uses_forward_slashes() {
+    fn normalize_manifest_path_respects_the_host_separator() {
+        let path = r".\src\runtime\api";
+        #[cfg(windows)]
+        assert_eq!(normalize_manifest_path(path), "src/runtime/api");
+        #[cfg(unix)]
+        assert_eq!(normalize_manifest_path(path), path);
         assert_eq!(
-            normalize_manifest_path(".\\src\\runtime\\api"),
+            normalize_manifest_path("./src/runtime/api"),
             "src/runtime/api"
         );
     }
 
     #[test]
-    fn read_utf8_text_rejects_utf16le_bom() {
-        let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join("analyze.json");
-        std::fs::write(&path, [0xFF_u8, 0xFE, b'{', b'}']).unwrap();
-
-        let err = read_utf8_text("analyze_json", &path).unwrap_err();
+    fn read_utf8_text_rejects_utf16le_bom() -> Result<()> {
+        let dir = tempfile::tempdir()?;
+        let artifact = Artifact::new(dir.path(), None, None, "analyze.json");
+        std::fs::write(&artifact.source, [0xFF_u8, 0xFE, b'{', b'}'])?;
+        let err = read_utf8_text("analyze_json", &artifact)
+            .err()
+            .context("accepted UTF-16")?;
         assert!(err.contains("UTF-16LE"));
         assert!(err.contains("PowerShell"));
+        Ok(())
     }
 
     #[test]
-    fn read_utf8_text_accepts_utf8_json() {
-        let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join("analyze.json");
-        std::fs::write(&path, r#"{"status":"complete"}"#).unwrap();
-
-        let text = read_utf8_text("analyze_json", &path).unwrap();
+    fn read_utf8_text_accepts_utf8_json() -> Result<()> {
+        let dir = tempfile::tempdir()?;
+        let artifact = Artifact::new(dir.path(), None, None, "analyze.json");
+        std::fs::write(&artifact.source, r#"{"status":"complete"}"#)?;
+        let text = read_utf8_text("analyze_json", &artifact).map_err(anyhow::Error::msg)?;
         assert!(text.contains("complete"));
+        Ok(())
+    }
+
+    #[cfg(feature = "analysis")]
+    #[test]
+    fn failed_staged_validation_does_not_replace_the_prior_index() -> Result<()> {
+        let dir = tempfile::tempdir()?;
+        let out = dir.path();
+        let index = out.join("manifest.json");
+        std::fs::write(&index, "previous index")?;
+        let args = cli::EvidencePacketArgs {
+            preset: cli::AnalysisPreset::Health,
+            base: "main".to_string(),
+            head: "HEAD".to_string(),
+            output: index.clone(),
+            analyze_md: None,
+            analyze_json: None,
+            context_md: None,
+            syntax_json: None,
+            context_budget: "20000".to_string(),
+            paths: vec![".".into()],
+        };
+        let generation = crate::bundle_generation::Generation::begin(out, true)?;
+        for name in ["analyze.md", "context.md", "analyze.json"] {
+            std::fs::write(generation.path().join(name), "broken")?;
+        }
+        let error = stage_manifest(&args, generation.path())
+            .err()
+            .context("accepted invalid JSON")?;
+        assert!(error.to_string().contains("failed to parse analyze_json"));
+        assert!(!generation.path().join("manifest.json").try_exists()?);
+        drop(generation);
+        assert_eq!(std::fs::read_to_string(&index)?, "previous index");
+        assert_eq!(std::fs::read_dir(out)?.count(), 1);
+        Ok(())
     }
 }

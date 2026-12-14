@@ -1134,6 +1134,12 @@ enum GateRecoveryStateW904 {
     Directory,
     InvalidUtf8,
     MalformedJson,
+    Reserved,
+    Locked,
+    #[cfg(unix)]
+    DeniedParent,
+    #[cfg(unix)]
+    Pipe,
 }
 
 fn matrix_gate_command_w904(
@@ -1194,11 +1200,65 @@ fn matrix_gate_hints_w904(
         (_, GateRecoveryStateW904::InvalidUtf8) => {
             vec!["- Save the baseline file named above as valid UTF-8 text, then retry."]
         }
+        (_, GateRecoveryStateW904::Reserved) => vec![
+            "- Wait for the bundle update to finish. If it was interrupted, recover the bundle before retrying.",
+        ],
+        (_, GateRecoveryStateW904::Locked) => {
+            vec!["- Wait for the file writer to finish, then retry."]
+        }
+        #[cfg(unix)]
+        (_, GateRecoveryStateW904::DeniedParent) => vec![],
+        #[cfg(unix)]
+        (_, GateRecoveryStateW904::Pipe) => vec!["- Select a regular file, then retry."],
         (_, GateRecoveryStateW904::MalformedJson) => vec![
             "- Ensure the file is a tokmd JSON receipt (produced by `tokmd run`, `tokmd export`, or `tokmd analyze`).",
             "- If it was hand-edited or truncated, regenerate the receipt and retry.",
         ],
     }
+}
+
+fn prepare_gate_input_w904(
+    state: GateRecoveryStateW904,
+    selected: &Path,
+    stage: &Path,
+) -> anyhow::Result<Option<std::fs::File>> {
+    let mut writer = None;
+    match state {
+        GateRecoveryStateW904::Reserved => {
+            std::fs::write(selected, r#"{"schema_version":2}"#)?;
+            std::fs::create_dir(stage)?;
+        }
+        GateRecoveryStateW904::Locked => {
+            std::fs::write(selected, r#"{"schema_version":2}"#)?;
+            let file = std::fs::File::options()
+                .read(true)
+                .write(true)
+                .open(selected)?;
+            file.lock()?;
+            writer = Some(file);
+        }
+        #[cfg(unix)]
+        GateRecoveryStateW904::DeniedParent => {
+            std::fs::write(selected, r#"{"schema_version":2}"#)?;
+        }
+        #[cfg(unix)]
+        GateRecoveryStateW904::Pipe => {
+            anyhow::ensure!(Command::new("mkfifo").arg(selected).status()?.success());
+        }
+        GateRecoveryStateW904::Missing => {
+            anyhow::ensure!(!selected.exists(), "missing input fixture already exists");
+        }
+        GateRecoveryStateW904::Directory => {
+            std::fs::create_dir(selected)?;
+        }
+        GateRecoveryStateW904::InvalidUtf8 => {
+            std::fs::write(selected, [0xff_u8])?;
+        }
+        GateRecoveryStateW904::MalformedJson => {
+            std::fs::write(selected, "{broken")?;
+        }
+    }
+    Ok(writer)
 }
 
 fn matrix_gate_journey_w904(
@@ -1227,20 +1287,8 @@ fn matrix_gate_journey_w904(
         String::new()
     };
     std::fs::write(dir.path().join("tokmd.toml"), config)?;
-    match state {
-        GateRecoveryStateW904::Missing => {
-            anyhow::ensure!(!selected.exists(), "missing input fixture already exists");
-        }
-        GateRecoveryStateW904::Directory => {
-            std::fs::create_dir(&selected)?;
-        }
-        GateRecoveryStateW904::InvalidUtf8 => {
-            std::fs::write(&selected, [0xff_u8])?;
-        }
-        GateRecoveryStateW904::MalformedJson => {
-            std::fs::write(&selected, "{broken")?;
-        }
-    }
+    let stage = parent.join(".tokmd-bundle-stage");
+    let writer = prepare_gate_input_w904(state, &selected, &stage)?;
 
     let context = match (role, state) {
         (GateRecoveryRoleW904::Receipt, GateRecoveryStateW904::Missing) => {
@@ -1261,8 +1309,35 @@ fn matrix_gate_journey_w904(
         "matrix {state:?}/{role:?}: BEGIN selected={}",
         selected.display()
     );
-    let failure =
-        matrix_gate_command_w904(role, dir.path(), &selected, &receipt, &policy).output()?;
+    let mut command = assert_cmd::Command::from_std(matrix_gate_command_w904(
+        role,
+        dir.path(),
+        &selected,
+        &receipt,
+        &policy,
+    ));
+    command.timeout(std::time::Duration::from_secs(10));
+    #[cfg(unix)]
+    let failure = if matches!(state, GateRecoveryStateW904::DeniedParent) {
+        use std::os::unix::fs::PermissionsExt;
+        let original = parent.metadata()?.permissions();
+        std::fs::set_permissions(parent, std::fs::Permissions::from_mode(0o000))?;
+        let probe = selected.metadata();
+        let output = command.output();
+        std::fs::set_permissions(parent, original)?;
+        match probe {
+            // A privileged runner can bypass the fixture's directory permissions.
+            Ok(_) => return Ok(()),
+            Err(err) => {
+                anyhow::ensure!(err.kind() == std::io::ErrorKind::PermissionDenied, "{err}")
+            }
+        }
+        output?
+    } else {
+        command.output()?
+    };
+    #[cfg(not(unix))]
+    let failure = command.output()?;
     eprintln!(
         "matrix {state:?}/{role:?}: failure code={:?} stdout_bytes={} stderr={}",
         failure.status.code(),
@@ -1303,6 +1378,16 @@ fn matrix_gate_journey_w904(
 
     // Failure-oracle mismatches do not skip the independent repair/retry phase.
     // The directory removal is nonrecursive and restricted to an empty fixture.
+    if let Some(file) = writer {
+        file.unlock()?;
+    }
+    if matches!(state, GateRecoveryStateW904::Reserved) {
+        std::fs::remove_dir(&stage)?;
+    }
+    #[cfg(unix)]
+    if matches!(state, GateRecoveryStateW904::Pipe) {
+        std::fs::remove_file(&selected)?;
+    }
     if matches!(state, GateRecoveryStateW904::Directory) {
         anyhow::ensure!(selected.is_dir(), "owned directory fixture changed type");
         anyhow::ensure!(
@@ -1372,6 +1457,28 @@ fn matrix_gate_state_w904(state: GateRecoveryStateW904) -> anyhow::Result<()> {
         errors.join("\n")
     );
     Ok(())
+}
+
+#[test]
+fn reserved_gate_inputs_keep_causal_recovery_and_same_argv_retry() -> anyhow::Result<()> {
+    matrix_gate_state_w904(GateRecoveryStateW904::Reserved)
+}
+
+#[test]
+fn locked_gate_inputs_keep_causal_recovery_and_same_argv_retry() -> anyhow::Result<()> {
+    matrix_gate_state_w904(GateRecoveryStateW904::Locked)
+}
+
+#[cfg(unix)]
+#[test]
+fn inaccessible_gate_parents_keep_the_selected_path_and_same_argv_retry() -> anyhow::Result<()> {
+    matrix_gate_state_w904(GateRecoveryStateW904::DeniedParent)
+}
+
+#[cfg(unix)]
+#[test]
+fn pipe_gate_inputs_keep_causal_recovery_and_same_argv_retry() -> anyhow::Result<()> {
+    matrix_gate_state_w904(GateRecoveryStateW904::Pipe)
 }
 
 #[test]

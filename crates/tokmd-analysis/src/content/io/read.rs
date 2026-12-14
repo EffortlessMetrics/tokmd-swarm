@@ -17,8 +17,8 @@ fn read_head_from(reader: impl Read, max_bytes: usize, consumed: &mut usize) -> 
     Ok(buf)
 }
 
-#[cfg_attr(not(fuzzing), cfg(any(test, feature = "walk")))]
-pub(super) fn read_head(path: &Path, max_bytes: usize) -> Result<Vec<u8>> {
+#[cfg(test)]
+fn read_head(path: &Path, max_bytes: usize) -> Result<Vec<u8>> {
     read_head_counted(path, max_bytes, &mut 0)
 }
 
@@ -109,10 +109,21 @@ pub(super) fn read_lines_counted(
     Ok(lines)
 }
 
+#[cfg(test)]
+fn read_text_capped(path: &Path, max_bytes: usize) -> Result<String> {
+    read_text_counted(path, max_bytes, &mut 0)
+}
+
 #[cfg_attr(not(fuzzing), cfg(any(test, feature = "walk")))]
-pub(super) fn read_text_capped(path: &Path, max_bytes: usize) -> Result<String> {
-    let bytes = read_head(path, max_bytes)?;
-    Ok(String::from_utf8_lossy(&bytes).to_string())
+pub(super) fn read_text_counted(
+    path: &Path,
+    max_bytes: usize,
+    consumed: &mut usize,
+) -> Result<String> {
+    let bytes = read_head_counted(path, max_bytes, consumed)?;
+    // Charge the raw input, not the UTF-8 replacement characters.
+    Ok(String::from_utf8(bytes)
+        .unwrap_or_else(|err| String::from_utf8_lossy(err.as_bytes()).into_owned()))
 }
 
 #[cfg(test)]
