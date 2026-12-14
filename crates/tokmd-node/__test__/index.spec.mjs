@@ -93,5 +93,30 @@ for (const entry of ['.', 'npm']) {
     assert.equal(byOptions.mode, 'diff')
     assert.ok(byPath.totals)
     assert.deepEqual(byOptions.totals, byPath.totals)
+
+    // Saved receipts fix the source scope even when a parent ignore rule
+    // or user config would hide both directories from a default scan.
+    const inputs = [
+      { path: 'one.rs', text: 'pub fn one() {}' },
+      { path: 'two.rs', base64: Buffer.from('pub fn two() {}').toString('base64') },
+    ]
+    const after = await api.lang({ inputs, config: 'none', no_ignore: true })
+    assert.equal(after.total.code, 2)
+    assert.equal('inputs' in after.scan, false)
+    await assert.rejects(api.lang({ inputs, paths: [src] }), /invalid_settings/)
+    await assert.rejects(api.lang({ inputs: [{ path: 'one.rs', text: '', base64: '' }] }), /invalid_settings/)
+    await assert.rejects(api.analyze({ ...options, effort_base_ref: 'main' }), /invalid_settings/)
+    const from = join(src, 'lang.json')
+    const to = join(other, 'lang.json')
+    writeFileSync(from, JSON.stringify(summary))
+    writeFileSync(to, JSON.stringify(after))
+    for (const delta of [await api.diff(from, to), await esm.diff({ from, to })]) {
+      assert.equal(delta.from_source, from)
+      assert.equal(delta.to_source, to)
+      assert.equal(delta.totals.old_code, 1)
+      assert.equal(delta.totals.new_code, 2)
+      assert.equal(delta.totals.delta_code, 1)
+      assert.deepEqual(delta.diff_rows.map(row => [row.lang, row.delta_code]), [['Rust', 1]])
+    }
   })
 }

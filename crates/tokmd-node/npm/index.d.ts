@@ -1,6 +1,4 @@
-/** Shared scan inputs. Omit paths to scan the working directory. */
-export interface ScanOptions {
-  paths?: string[];
+interface ScanSettings {
   excluded?: string[];
   config?: "auto" | "none";
   hidden?: boolean;
@@ -11,33 +9,49 @@ export interface ScanOptions {
   treat_doc_strings_as_comments?: boolean;
 }
 
-export interface LangOptions extends ScanOptions {
+/** Each relative input path carries exactly one payload. */
+export type InMemoryFile = { path: string } & (
+  | { text: string; base64?: never }
+  | { base64: string; text?: never }
+);
+
+/** Omit both sources to scan the working directory. */
+export type ScanOptions = ScanSettings & (
+  | { paths?: string[]; inputs?: never }
+  | { inputs: InMemoryFile[]; paths?: never }
+);
+
+export type LangOptions = ScanOptions & {
   top?: number;
   files?: boolean;
   children?: "collapse" | "separate";
   redact?: "none" | "paths" | "all";
-}
+};
 
-interface GroupOptions extends ScanOptions {
+type GroupOptions = ScanOptions & {
   module_roots?: string[];
   module_depth?: number;
   children?: "separate" | "parents-only";
   redact?: "none" | "paths" | "all";
-}
+};
 
-export interface ModuleOptions extends GroupOptions {
+export type ModuleOptions = GroupOptions & {
   top?: number;
-}
+};
 
-export interface ExportOptions extends GroupOptions {
+export type ExportOptions = GroupOptions & {
   format?: "jsonl" | "json" | "csv" | "cyclonedx";
   min_code?: number;
   max_rows?: number;
   meta?: boolean;
   strip_prefix?: string;
-}
+};
 
-export interface AnalyzeOptions extends ScanOptions {
+type EffortRange =
+  | { effort_base_ref: string; effort_head_ref: string }
+  | { effort_base_ref?: never; effort_head_ref?: never };
+
+export type AnalyzeOptions = ScanOptions & EffortRange & {
   preset?: "receipt" | "estimate" | "health" | "risk" | "supply" | "architecture"
     | "topics" | "security" | "identity" | "git" | "deep" | "fun";
   window?: number;
@@ -48,14 +62,12 @@ export interface AnalyzeOptions extends ScanOptions {
   max_commits?: number;
   max_commit_files?: number;
   granularity?: "module" | "file";
-  effort_base_ref?: string;
-  effort_head_ref?: string;
   effort_model?: "cocomo81-basic";
   effort_layer?: "headline" | "why" | "full";
   effort_monte_carlo?: boolean;
   effort_mc_iterations?: number;
   effort_mc_seed?: number;
-}
+};
 
 export interface DiffOptions {
   from: string;
@@ -71,7 +83,7 @@ interface Receipt {
 interface ScanReceipt extends Receipt {
   status: "complete" | "partial";
   warnings: string[];
-  scan: Required<ScanOptions> & { excluded_redacted?: boolean };
+  scan: Required<ScanSettings> & { paths: string[]; excluded_redacted?: boolean };
 }
 
 export interface Totals {
@@ -229,7 +241,7 @@ export function schemaVersion(): number;
  * This is the low-level API that accepts and returns JSON strings.
  * For most use cases, prefer the convenience functions.
  *
- * @param mode - The operation mode ("lang", "module", "export", "analyze", "diff", "version")
+ * @param mode - The operation mode ("lang", "module", "export", "analyze", "cockpit", "diff", "version")
  * @param argsJson - JSON string containing the arguments
  * @returns Promise resolving to JSON string containing the result or error
  *
@@ -245,7 +257,7 @@ export function runJson(mode: string, argsJson: string): Promise<string>;
 /**
  * Run a tokmd operation and return the result as a JavaScript object.
  *
- * @param mode - The operation mode ("lang", "module", "export", "analyze", "diff", "version")
+ * @param mode - The operation mode ("lang", "module", "export", "analyze", "cockpit", "diff", "version")
  * @param args - Object containing the arguments
  * @returns Promise resolving to the result object
  * @throws Error if the operation fails
@@ -328,7 +340,7 @@ export function analyze(options?: AnalyzeOptions): Promise<AnalyzeReceipt>;
 export interface CockpitOptions {
   base?: string;
   head?: string;
-  range_mode?: string;
+  range_mode?: "two-dot" | "2dot" | "three-dot" | "3dot";
   baseline?: string;
 }
 

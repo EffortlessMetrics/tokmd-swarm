@@ -24,7 +24,13 @@ const delta = await diff({ from: '.runs/base/lang.json', to: '.runs/current/lang
 ```
 
 The experimental package is `@tokmd/core`. The wrapper supports both
-`diff({ from, to })` and `diff(from, to)`. See `index.d.ts` for the types.
+`diff({ from, to })` and `diff(from, to)`. For in-memory scans, pass `inputs`
+instead of `paths`. Each input has a relative path and either text or base64
+content. See `index.d.ts` for the types.
+
+```javascript
+const result = await lang({ inputs: [{ path: 'lib.rs', text: 'fn sample() {}' }] });
+```
 
 ## Test the native addon
 
