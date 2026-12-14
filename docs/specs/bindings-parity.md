@@ -45,6 +45,11 @@ exceptions (`TokmdError` / N-API `Error`).
 - Fixture verification receipt (optional): `target/tokmd/reports/bindings-parity-report.json`
 - CI artifact upload from `.github/workflows/bindings-parity.yml`
 
+The Linux job builds and installs a Python wheel in a temporary virtual
+environment. It runs the [Python tests](../../crates/tokmd-python/tests/test_basic.py)
+in isolated mode. These cover imports, success and error envelopes, source
+scans, and a cockpit receipt from a two-commit Git fixture.
+
 ## Compatibility
 
 - Core receipt `schema_version` must match `tokmd_types::SCHEMA_VERSION` (currently `2`).
@@ -66,15 +71,16 @@ The command:
 1. Executes manifest cases against `tokmd_core::ffi::run_json`.
 2. Compares selected cases to golden partial envelopes.
 3. Runs existing Rust binding guard tests:
-   - `cargo test -p tokmd-core --test bindings_parity --all-features`
-   - `cargo test -p tokmd-node --lib --all-features`
-   - `cargo test -p tokmd-python --test property_tests --all-features`
+   - `cargo test --locked -p tokmd-core --test bindings_parity --all-features`
+   - `cargo test --locked -p tokmd-node --lib --all-features`
+   - `cargo test --locked -p tokmd-python --test property_tests --all-features`
 
-CI: advisory job in `.github/workflows/bindings-parity.yml` on PRs touching
-`tokmd-core`, `tokmd-python`, `tokmd-node`, `tokmd-envelope`, or parity fixtures.
+The [advisory workflow](../../.github/workflows/bindings-parity.yml) runs on
+matching pushes to main and on eligible pull requests with explicit
+`ci:qualify` admission. Its path filters include the core, envelope, Python
+and Node crates, the fixtures and the parity checker.
 
 ## Open Questions
 
 - When to promote the lane from advisory to merge gate after stable CI history.
-- Whether to add opt-in Python (`pytest`) / Node (`ava`) runtime checks once native
-  artifacts are built in CI without widening scope beyond envelope parity.
+- Whether to include the Node runtime entry points alongside the Rust binding tests.
