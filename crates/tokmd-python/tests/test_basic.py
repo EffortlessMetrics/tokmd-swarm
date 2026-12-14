@@ -34,6 +34,12 @@ def test_import():
     import tokmd
 
     assert tokmd is not None
+    if prefix := os.environ.get("EXPECTED_TOKMD_WHEEL_PREFIX"):
+        from tokmd import _tokmd
+
+        for module in (tokmd, _tokmd):
+            origin = Path(module.__file__).resolve()
+            assert origin.is_relative_to(Path(prefix).resolve()), origin
 
 
 def test_version():
@@ -191,6 +197,19 @@ def test_cockpit_compares_git_revisions():
     assert surface["insertions"] == 1
     assert surface["deletions"] == 0
 
+    health = result["code_health"]
+    assert type(health["score"]) is int and 0 <= health["score"] <= 100
+    assert health["grade"] in {"A", "B", "C", "D", "F"}
+    assert health["complexity_indicator"] == "low"
+    assert health["large_files_touched"] == 0
+    assert health["warnings"] == []
+
+    risk = result["risk"]
+    assert type(risk["score"]) is int and 0 <= risk["score"] <= 100
+    assert risk["level"] == "low"
+    assert risk["hotspots_touched"] == []
+    assert risk["bus_factor_warnings"] == []
+
 
 def test_diff_accepts_paths():
     """Compare two source paths through the public wrapper."""
@@ -198,6 +217,16 @@ def test_diff_accepts_paths():
 
     result = tokmd.diff("src", "src")
     assert result["mode"] == "diff"
+    assert result["from_source"] == result["to_source"] == "src"
+    assert result["totals"]["delta_code"] == 0
+
+
+def test_diff_rejects_missing_endpoint():
+    """Both inputs are required, even when the first path exists."""
+    import tokmd
+
+    with pytest.raises(tokmd.TokmdError):
+        tokmd.diff("src")
 
 
 class TestLangOptions:

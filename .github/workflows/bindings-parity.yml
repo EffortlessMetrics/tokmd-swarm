@@ -116,8 +116,10 @@ jobs:
               "$work/venv/bin/maturin" build --locked --interpreter "$py" \
                 --manifest-path crates/tokmd-python/Cargo.toml --out "$work/wheels"
               "$py" -m pip install --no-index --no-deps "$work"/wheels/tokmd-*.whl
-              "$py" -I -m pytest -q --import-mode=importlib -p no:cacheprovider \
-                crates/tokmd-python/tests/test_basic.py
+              cp crates/tokmd-python/tests/test_basic.py "$work/"
+              cd "$work"
+              EXPECTED_TOKMD_WHEEL_PREFIX="$work/venv" "$py" -I -m pytest \
+                -q --import-mode=importlib -p no:cacheprovider test_basic.py
             ) >> target/tokmd/reports/bindings-parity-stderr.txt 2>&1
             status=$?
           fi
