@@ -159,10 +159,11 @@ ReadFs trait → HostFs (native std::fs)
 ### Preset System
 
 The [preset grid](../crates/tokmd-analysis/src/grid/presets.rs) selects
-enrichers independently for each preset. The CLI also requests an effort
-estimate by default for `estimate` and `bun-ub`. Other presets can request
-one through the effort options. Availability depends on build features
-and the input.
+enrichers independently for each preset. Both `tokmd analyze` and
+`tokmd packet generate` request a detailed effort report by default for
+`estimate` and `bun-ub`. With `tokmd analyze`, you can also request the report
+for other presets through the effort options. Results depend on the build
+features and the input.
 
 | Preset | Selected analyses beyond the common derived metrics |
 |--------|-----------|

@@ -77,7 +77,7 @@ Each preset selects its own analyses. The features enabled at build time and
 the available files and Git history determine which results can be returned.
 
 - `receipt` requests core metrics, duplicates, Git history, complexity and API surface.
-- `estimate` requests an effort estimate in person-months, a schedule and staffing.
+- `tokmd analyze --preset estimate` reports effort in person-months, schedule and staffing.
 - `health` checks TODO density and complexity.
 - `risk` checks complexity and uses Git history for hotspots, coupling and freshness.
 - `deep` combines content, structure and Git analyses.
