@@ -6,10 +6,7 @@ on:
       - "v*.*.*"
 
 permissions:
-  contents: write
-  attestations: write
-  id-token: write
-  packages: write
+  contents: read
 
 jobs:
   build-release:
@@ -56,11 +53,11 @@ jobs:
 
       - name: Build (cross)
         if: matrix.cross
-        run: cross build --release --target ${{ matrix.target }} --bin tokmd
+        run: cross build --locked --release --target ${{ matrix.target }} --bin tokmd
 
       - name: Build (native)
         if: ${{ !matrix.cross }}
-        run: cargo build --release --target ${{ matrix.target }} --bin tokmd
+        run: cargo build --locked --release --target ${{ matrix.target }} --bin tokmd
 
       - name: Rename Binary
         shell: bash
@@ -75,6 +72,7 @@ jobs:
         uses: actions/upload-artifact@v7.0.1
         with:
           name: ${{ matrix.name }}
+          overwrite: true
           path: ${{ matrix.name }}
 
   build-wasm:
@@ -112,11 +110,13 @@ jobs:
             --mtime='UTC 1970-01-01' \
             -czf "artifacts/tokmd-wasm-${GITHUB_REF_NAME}.tar.gz" \
             -C web/runner/vendor/tokmd-wasm .
-          sha256sum "artifacts/tokmd-wasm-${GITHUB_REF_NAME}.tar.gz" > "artifacts/tokmd-wasm-${GITHUB_REF_NAME}.sha256"
+          cd artifacts
+          sha256sum "tokmd-wasm-${GITHUB_REF_NAME}.tar.gz" > "tokmd-wasm-${GITHUB_REF_NAME}.sha256"
       - name: Upload wasm artifact
         uses: actions/upload-artifact@v7.0.1
         with:
           name: tokmd-wasm-${{ github.ref_name }}
+          overwrite: true
           path: |
             artifacts/tokmd-wasm-${{ github.ref_name }}.tar.gz
             artifacts/tokmd-wasm-${{ github.ref_name }}.sha256
@@ -124,6 +124,10 @@ jobs:
 
   create-release:
     name: Create GitHub Release
+    permissions:
+      contents: write
+      attestations: write
+      id-token: write
     needs:
       - build-release
       - build-wasm
@@ -139,9 +143,13 @@ jobs:
 
       - name: Resolve exact release context
         id: release-context
+        env:
+          GH_TOKEN: ${{ github.token }}
         shell: bash
         run: |
           set -euo pipefail
+          [[ "${GITHUB_REF_NAME}" =~ ^v(0|[1-9][0-9]*)[.](0|[1-9][0-9]*)[.](0|[1-9][0-9]*)(-rc[.][0-9]+)?$ ]]
+          test "$(git rev-parse --verify 'HEAD^{commit}')" = "${GITHUB_SHA}"
           VERSION="${GITHUB_REF_NAME#v}"
           if [[ "${GITHUB_REF_NAME}" == *-* ]]; then
             KIND=rc
@@ -150,6 +158,17 @@ jobs:
           fi
           echo "version=${VERSION}" >> "$GITHUB_OUTPUT"
           echo "kind=${KIND}" >> "$GITHUB_OUTPUT"
+          # Keep immutable published assets on a complete rerun, including a
+          # retry after partial registry success. Never overwrite or append.
+          existing="$(gh api --paginate --slurp "repos/${GITHUB_REPOSITORY}/releases?per_page=100" |
+            jq -cr --arg tag "$GITHUB_REF_NAME" --arg kind "$KIND" '
+              [.[][] | select(.tag_name == $tag)] |
+              if length == 0 then false
+              elif length == 1 and .[0].draft == false and
+                   .[0].prerelease == ($kind == "rc") then true
+              else error("conflicting release object") end')"
+          [[ "$existing" == true || "$existing" == false ]]
+          echo "existing=$existing" >> "$GITHUB_OUTPUT"
 
       - name: Download Artifacts
         uses: actions/download-artifact@v8
@@ -197,9 +216,11 @@ jobs:
 
       - name: Release
         uses: softprops/action-gh-release@v3
-        if: startsWith(github.ref, 'refs/tags/')
+        if: startsWith(github.ref, 'refs/tags/') && steps.release-context.outputs.existing == 'false'
         with:
           files: artifacts/**/*
+          overwrite_files: false
+          fail_on_unmatched_files: true
           generate_release_notes: true
           prerelease: ${{ contains(github.ref_name, '-') }}
           # Stable releases become latest only after crates and exact consumer
@@ -207,6 +228,9 @@ jobs:
           make_latest: false
 
   publish-crates:
+    outputs:
+      artifact_id: ${{ steps.upload.outputs.artifact-id }}
+      artifact_digest: ${{ steps.upload.outputs.artifact-digest }}
     name: Publish to crates.io
     needs: create-release
     # RCs never enter the registry mutation path.
@@ -426,6 +450,7 @@ jobs:
           done
 
       - name: Upload publication evidence even after failure
+        id: upload
         if: always()
         timeout-minutes: 5
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
@@ -440,6 +465,8 @@ jobs:
           retention-days: 30
 
   docker:
+    outputs:
+      digest: ${{ steps.promote.outputs.digest }}
     name: Promote Verified Docker Image
     needs: create-release
     # Publish only the exact tag for both RC and stable releases. Mutable
@@ -465,6 +492,7 @@ jobs:
           password: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Promote verified candidate digest to exact release tag
+        id: promote
         shell: bash
         run: |
           set -euo pipefail
@@ -486,6 +514,7 @@ jobs:
             echo "::error::exact release tag resolved to ${PROMOTED}, expected ${DIGEST}"
             exit 1
           fi
+          echo "digest=${DIGEST}" >> "$GITHUB_OUTPUT"
           {
             echo "## Exact container promotion"
             echo "- source_commit: ${GITHUB_SHA}"
@@ -513,6 +542,8 @@ jobs:
           fi
 
   verify-container:
+    outputs:
+      digest: ${{ needs.docker.outputs.digest }}
     name: Verify exact container artifact
     needs: docker
     if: ${{ github.repository == 'EffortlessMetrics/tokmd' }}
@@ -522,6 +553,7 @@ jobs:
       contents: read
     env:
       VERSION: ${{ github.ref_name }}
+      EXPECTED_DIGEST: ${{ needs.docker.outputs.digest }}
     steps:
       - name: Anonymous pull and version smoke
         shell: bash
@@ -534,10 +566,12 @@ jobs:
           export DOCKER_CONFIG
           REF="${IMAGE}:${VERSION}"
           for attempt in 1 2 3; do
-            if docker --config "${DOCKER_CONFIG}" pull "${REF}" && \
+            if pulled="$(docker --config "${DOCKER_CONFIG}" pull "${REF}" 2>&1)" && \
               OUT="$(docker --config "${DOCKER_CONFIG}" run --rm "${REF}" --version)"; then
+              [[ "$EXPECTED_DIGEST" =~ ^sha256:[0-9a-f]{64}$ ]]
+              test "$(awk '$1 == "Digest:" { print $2 }' <<< "$pulled")" = "$EXPECTED_DIGEST"
               echo "${OUT}"
-              if ! grep -qxE "tokmd ${VERSION}([[:space:]]|$)" <<<"${OUT}"; then
+              if [[ "$OUT" != "tokmd ${VERSION}" ]]; then
                 echo "::error::container reported an unexpected version: ${OUT}"
                 exit 1
               fi
@@ -593,6 +627,10 @@ jobs:
           } >> "$GITHUB_STEP_SUMMARY"
 
   verify-action:
+    permissions:
+      contents: read
+      attestations: read
+      packages: read
     name: Verify exact-tag Action default
     needs: [create-release, verify-container]
     if: ${{ github.repository == 'EffortlessMetrics/tokmd' }}
@@ -602,33 +640,40 @@ jobs:
       tag: ${{ github.ref_name }}
       expected_version: ${{ needs.create-release.outputs.release_version }}
       release_kind: ${{ needs.create-release.outputs.release_kind }}
+      container_digest: ${{ needs.verify-container.outputs.digest }}
 
   finalize-release:
     name: Finalize stable GitHub Release
     needs: [publish-crates, verify-container, verify-action]
-    if: ${{ github.repository == 'EffortlessMetrics/tokmd' && !contains(github.ref_name, '-') }}
+    if: ${{ always() && !cancelled() && github.repository == 'EffortlessMetrics/tokmd' && !contains(github.ref_name, '-') }}
+    concurrency:
+      group: tokmd-stable-latest
+      cancel-in-progress: false
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     permissions:
+      actions: read
       contents: write
     steps:
-      - name: Finalize stable release as latest
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - name: Build the read-only receipt verifier
+        run: cargo build --locked -p xtask
+      - name: Verify receipts and finalize stable release
         env:
           GH_TOKEN: ${{ github.token }}
-          REPOSITORY: ${{ github.repository }}
-          TAG: ${{ github.ref_name }}
-        shell: bash
-        run: |
-          set -euo pipefail
-          release="$(gh api "repos/${REPOSITORY}/releases/tags/${TAG}")"
-          test "$(jq -r '.draft' <<<"${release}")" = false
-          test "$(jq -r '.prerelease' <<<"${release}")" = false
-          gh release edit "${TAG}" --repo "${REPOSITORY}" --draft=false --latest
-          latest="$(gh api "repos/${REPOSITORY}/releases/latest" --jq '.tag_name')"
-          test "${latest}" = "${TAG}"
-          {
-            echo "- stable_release: finalized"
-            echo "- latest_tag: ${latest}"
-          } >> "${GITHUB_STEP_SUMMARY}"
+          NEEDS_RESULTS: ${{ toJSON(needs) }}
+        run: python3 -B scripts/release_finalization.py
+      - name: Retain finalization evidence
+        if: always()
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: release-finalization-${{ github.sha }}-${{ github.run_attempt }}
+          path: tokmd.release_finalization.v1.json
+          if-no-files-found: error
+          retention-days: 30
 
   promote-aliases:
     name: Promote stable aliases

@@ -218,6 +218,27 @@ Produced by `tokmd --format json` or `tokmd lang --format json`.
 }
 ```
 
+## Stable release evidence
+
+`tokmd.release_consumer_smoke.v2.json` records the repository, resolved
+`source_commit`, tag, expected version, release kind, run ID and attempt.
+Each of the ten required observations repeats those values. The evidence
+covers the checksum and provenance checks, SHA-256 of each release asset,
+five platform downloads, the WASM bundle, Nix version, the Action's binary
+download and the exact container digest. Only successful producer jobs,
+successful retrieval and one matching passed entry per surface yield
+`overall: passed`. Version 1 receipts lack this identity and remain historical.
+
+`tokmd.release_finalization.v1.json` records `status`, source commit and tree,
+tag, version, run ID and attempt, release ID, member list, release asset hashes,
+container digest and the immutable publisher and consumer artifact IDs,
+names and digests. The five booleans `release_created`, `assets_complete`,
+`registry_complete`, `consumer_verified` and `latest` record confirmed
+observations. A failed run can have partial evidence and a `reason`. A false
+flag means the state remains unverified, including when readback fails after
+a write. Only `status: passed` with all five flags true establishes completion.
+These operator receipts leave the product's public schemas unchanged.
+
 ## Publication receipt
 
 `cargo xtask publish --receipt <path>` writes

@@ -339,9 +339,11 @@ existence; prereleases intentionally do not replace the latest stable card.
 
 ## 5. Run exact-artifact consumer proof
 
-Dispatch `.github/workflows/release-consumer-smoke.yml` against the publication
-repository and exact tag. It must consume downloaded release artifacts rather
-than rebuilding substitutes.
+Use the tag workflow's call to `.github/workflows/release-consumer-smoke.yml`
+as the authoritative check of the downloaded release assets. Only the
+verified tag run supplies the new container digest. Manual dispatch is a
+diagnostic for tags whose checked-in Action already supports that image.
+It cannot replace the tag run or its finalization evidence.
 
 Required surfaces are release-policy dependent, but the 1.15 train includes:
 

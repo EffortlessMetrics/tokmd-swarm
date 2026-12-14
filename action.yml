@@ -160,6 +160,21 @@ runs:
               fi
             done
 
+            # During the tag run the exact image has passed verify-container,
+            # but is not yet in the published list. Only that producer can
+            # exercise this candidate and only against its observed digest.
+            candidate_digest=""
+            if [[ "${GITHUB_REPOSITORY:-}" == EffortlessMetrics/tokmd &&
+                  "${GITHUB_EVENT_NAME:-}" == push &&
+                  "${GITHUB_REF:-}" == "refs/tags/v${normalized_version}" &&
+                  "${GITHUB_WORKFLOW_REF:-}" == "EffortlessMetrics/tokmd/.github/workflows/release.yml@${GITHUB_REF}" &&
+                  "$image_ref" == ghcr.io/effortlessmetrics/tokmd &&
+                  "$normalized_version" =~ ^[0-9]+[.][0-9]+[.][0-9]+(-rc[.][0-9]+)?$ &&
+                  "${TOKMD_RELEASE_DIGEST:-}" =~ ^sha256:[0-9a-f]{64}$ ]]; then
+              candidate_digest="$TOKMD_RELEASE_DIGEST"
+              tag_supported=true
+            fi
+
             if [ "$tag_supported" != "true" ]; then
               echo "::error::runtime=container is only supported for verification-gated tags (${container_supported_tags// /, }); '${normalized_version}' has not passed the gate in docs/specs/packet-ghcr-runtime.md. It would resolve image '${resolved_image}'. Pin 'version' to a verified tag or use runtime=binary (the default). Mutable tags such as 'latest' are not accepted for the container runtime."
               exit 1
@@ -173,6 +188,12 @@ runs:
             if ! docker --config "$docker_config" pull "$resolved_image"; then
               echo "::error::Failed to anonymously pull ${resolved_image}. Confirm the tag is published and the package is public per docs/specs/packet-ghcr-runtime.md."
               exit 1
+            fi
+
+            if [[ -n "$candidate_digest" ]]; then
+              docker image inspect "$resolved_image" --format '{{json .RepoDigests}}' |
+                jq -e --arg ref "${image_ref}@${candidate_digest}" 'index($ref) != null' >/dev/null
+              resolved_image="${image_ref}@${candidate_digest}"
             fi
 
             # Install a tokmd wrapper that runs the pinned image against the

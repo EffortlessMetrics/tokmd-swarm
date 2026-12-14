@@ -53,7 +53,8 @@ file. Only the live Cargo publish command needs the token. Package checks, tests
 Git and registry reads run with both crates.io token variables removed. The job
 has read-only repository access. RC tags skip this job.
 
-For an authorized retry, rerun the original stable tag workflow. Each attempt
+For an authorized retry, rerun **all jobs** in the original stable tag workflow.
+This refreshes consumer and publisher evidence for the same attempt. Each attempt
 that reached the publisher uploads `release-publish-<commit>-<attempt>`
 for 30 days, including partial results on ordinary failures. Attempts that
 skipped publication keep separate `release-diagnostics-<commit>-<attempt>`
@@ -65,6 +66,27 @@ recovery evidence blocks publication. An attempt with no artifact can be
 skipped only if the earlier job record shows publication never ran. Runner
 loss can leave the result unknown. Preserve all evidence and reconcile the
 registry before any further decision.
+
+### Stable finalization
+
+Retries preserve the existing non-draft Release and assets. Incomplete or
+conflicting assets require separate investigation. Never recreate the tag.
+The tag workflow only sets latest after checking the exact publication
+checkpoint, complete non-yanked registry inventory and all ten consumer
+observations against the same release, source, run and attempt. The finalizer
+downloads `release-publish-<commit>-<attempt>` and
+`consumer-smoke-final-<commit>-<attempt>` from that run, checks their hashes
+and compares the observed downloads with the live Release asset digests.
+The Action smoke must download a new binary on an isolated runner. It refuses
+a preinstalled executable. The release's verified image digest lets the tag
+workflow test its new version before the public container support list changes.
+
+Inspect `release-finalization-<commit>-<attempt>` and the five states in the
+[receipt contract](SCHEMA.md#stable-release-evidence). A failed download,
+missing result or interrupted upload is a stop. Reconcile the Release and
+registry before retrying. The gate checks every observation again on retry
+and leaves an already verified latest release unchanged. RC releases cannot
+enter this job.
 
 For read-only diagnosis, dispatch **Inspect stable crate recovery** from
 publication main with the original tag and its expected commit. It runs
@@ -405,9 +427,11 @@ After tagging, verify independently:
 - attestations are retrievable and verify;
 - the exact GHCR tag resolves to the intended digest.
 
-Then dispatch `.github/workflows/release-consumer-smoke.yml` against the exact
-publication tag. The workflow must download the released artifacts rather than
-rebuild substitutes.
+Use the tag workflow's call to `.github/workflows/release-consumer-smoke.yml`
+as the authoritative check of the downloaded release assets. Only the
+verified tag run supplies the new container digest. Manual dispatch is a
+diagnostic for tags whose checked-in Action already supports that image.
+It cannot replace the tag run or its finalization evidence.
 
 For required surfaces, missing receipts, crashed jobs, `unavailable`, and
 `not_run` fail closed. A consumer failure rejects the RC and requires the next

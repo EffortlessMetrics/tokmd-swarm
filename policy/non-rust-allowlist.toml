@@ -1035,3 +1035,23 @@ surface = "ci"
 classification = "test_fixture"
 reason = "Exercise deadline and qualification behavior against the installed workflow sources."
 covered_by = ["python3 -m unittest discover -s scripts -p ci_workflow_admission_test.py"]
+
+
+[[allow]]
+glob = "scripts/release_finalization.py"
+kind = "tooling"
+owner = "release/publish"
+surface = "release"
+classification = "production"
+reason = "Validate the exact publisher, registry and consumer evidence before stable finalization."
+covered_by = ["python3 -m unittest scripts/release_finalization_test.py"]
+
+
+[[allow]]
+glob = "scripts/release_finalization_test.py"
+kind = "tooling"
+owner = "release/publish"
+surface = "release"
+classification = "test"
+reason = "Validate the exact publisher, registry and consumer evidence before stable finalization."
+covered_by = ["python3 -m unittest scripts/release_finalization_test.py"]
