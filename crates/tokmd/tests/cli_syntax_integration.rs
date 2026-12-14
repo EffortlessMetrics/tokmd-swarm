@@ -264,12 +264,22 @@ fn syntax_rebases_case_variants_only_for_a_shared_directory() -> anyhow::Result<
         // The launcher may spell the temporary root with a short name.
         let raw = tmp.path().join("vendor/project");
         let raw_input = tmp.path().join("VENDOR/project").join("Source.rs");
-        for (base, requested) in [
+        let mut cases = vec![
             (&raw, raw_input.as_path()),
-            (&raw, input.as_path()),
-            (&cwd, raw_input.as_path()),
             (&raw, std::path::Path::new("Source.rs")),
-        ] {
+        ];
+        // A junction can put the two paths on different volumes. Such
+        // aliases deliberately retain separate labels in caller paths.
+        use std::os::windows::fs::MetadataExt;
+        const FILE_ATTRIBUTE_REPARSE_POINT: u32 = 0x400;
+        let crosses_link = tmp.path().ancestors().any(|dir| {
+            dir.symlink_metadata()
+                .is_ok_and(|meta| meta.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT != 0)
+        });
+        if !crosses_link {
+            cases.extend([(&raw, input.as_path()), (&cwd, raw_input.as_path())]);
+        }
+        for (base, requested) in cases {
             let arg = requested.to_str().context("temporary path")?;
             let alternate = syntax(base, &[arg])?;
             assert_eq!(alternate, packet, "cwd {base:?}, input {requested:?}");
