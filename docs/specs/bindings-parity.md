@@ -71,12 +71,14 @@ The command:
 1. Executes manifest cases against `tokmd_core::ffi::run_json`.
 2. Compares selected cases to golden partial envelopes.
 3. Runs existing Rust binding guard tests:
-   - `cargo test -p tokmd-core --test bindings_parity --all-features`
-   - `cargo test -p tokmd-node --lib --all-features`
-   - `cargo test -p tokmd-python --test property_tests --all-features`
+   - `cargo test --locked -p tokmd-core --test bindings_parity --all-features`
+   - `cargo test --locked -p tokmd-node --lib --all-features`
+   - `cargo test --locked -p tokmd-python --test property_tests --all-features`
 
-CI: advisory job in `.github/workflows/bindings-parity.yml` on PRs touching
-`tokmd-core`, `tokmd-python`, `tokmd-node`, `tokmd-envelope`, or parity fixtures.
+The [advisory workflow](../../.github/workflows/bindings-parity.yml) runs on
+matching pushes to main and on eligible pull requests with explicit
+`ci:qualify` admission. Its path filters include the core, envelope, Python
+and Node crates, the fixtures and the parity checker.
 
 ## Open Questions
 
