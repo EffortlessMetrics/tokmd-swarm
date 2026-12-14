@@ -21,6 +21,14 @@ pub enum Commands {
     /// Manage documentation and verify examples
     #[command(alias = "docs-sync")]
     Docs(DocsArgs),
+    /// Create and validate Changie release-note fragments
+    Change(ChangeArgs),
+    /// Check release-note history, configuration and unreleased fragments
+    ChangelogCheck(ChangelogCheckArgs),
+    /// Validate staged changes and require a release-note fragment when needed
+    Precommit(PrecommitArgs),
+    /// Install repository-managed Git hooks
+    Hooks(HooksArgs),
     /// Verify source-of-truth documentation artifact shape and links
     DocArtifacts(DocArtifactsArgs),
     /// Validate the Rust-native proof policy
@@ -184,6 +192,54 @@ pub struct AstShadowCheckArgs {
     /// Optional JSON receipt path for the verifier result.
     #[arg(long)]
     pub json: Option<std::path::PathBuf>,
+}
+
+#[derive(Args, Debug, Clone)]
+pub struct ChangelogCheckArgs {
+    /// Compare with the installed, pinned Changie executable in a temporary directory
+    #[arg(long)]
+    pub verify_tool: bool,
+    /// Preview a nonempty batch for an explicit newer version with the pinned tool
+    #[arg(long, value_name = "VERSION")]
+    pub batch: Option<String>,
+}
+
+#[derive(Args, Debug, Clone)]
+pub struct ChangeArgs {
+    /// Changie kind, such as added, changed, fixed, security, documentation, or internal
+    #[arg(long)]
+    pub kind: String,
+
+    /// Configured Changie component, such as CLI or Release
+    #[arg(long)]
+    pub component: String,
+
+    /// Release-note intent to record
+    #[arg(long)]
+    pub body: String,
+
+    /// Optional output path under .changes/unreleased/
+    #[arg(long)]
+    pub output: Option<std::path::PathBuf>,
+}
+
+#[derive(Args, Debug, Clone, Default)]
+pub struct PrecommitArgs {
+    /// Inspect the Git index rather than the working tree
+    #[arg(long)]
+    pub staged: bool,
+}
+
+#[derive(Args, Debug, Clone)]
+pub struct HooksArgs {
+    #[command(subcommand)]
+    pub command: HooksCommand,
+}
+
+#[derive(Subcommand, Debug, Clone)]
+pub enum HooksCommand {
+    /// Configure this repository to use .githooks
+    Install,
 }
 
 #[derive(Args, Debug, Clone, Default)]
