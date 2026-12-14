@@ -727,6 +727,15 @@ fn affected_cli_recovery_and_determinism_select_their_analysis_tests() -> Result
 }
 
 #[test]
+fn affected_preset_guides_select_the_documentation_check() -> Result<()> {
+    require_proof_once(
+        &["docs/design.md", "docs/explanation.md"],
+        "project_truth_docs",
+        "cargo xtask docs --check",
+    )
+}
+
+#[test]
 fn affected_packet_sources_and_dispatch_select_the_verifier_and_producer() -> Result<()> {
     let paths = [
         "xtask/Cargo.toml",
@@ -801,11 +810,14 @@ fn affected_integration_changes_select_complete_test_binaries() -> Result<()> {
         &[
             "crates/tokmd/tests/cli_check_ignore_git_negation.rs",
             "crates/tokmd/tests/cli_error_help_w73.rs",
+            "crates/tokmd/tests/cli_help_contract_w108.rs",
+            "crates/tokmd/src/cli/parser/analysis.rs",
+            "docs/reference-cli.md",
             "crates/tokmd/tests/cli_explicit_input_recovery.rs",
             "crates/tokmd/tests/run_diff.rs",
         ],
         "tokmd_cli",
-        "cargo test --locked -p tokmd --test cli_check_ignore_git_negation --test cli_error_help_w73 --test cli_explicit_input_recovery --test run_diff --verbose",
+        "cargo test --locked -p tokmd --test cli_check_ignore_git_negation --test cli_error_help_w73 --test cli_help_contract_w108 --test cli_explicit_input_recovery --test run_diff --verbose",
     )?;
     require_proof_once(
         &[
