@@ -23,6 +23,8 @@ pub fn git_in(dir: &Path) -> Command {
         .env_remove("GIT_COMMITTER_DATE")
         .args([
             "-c",
+            "maintenance.auto=false",
+            "-c",
             "user.name=Fixture",
             "-c",
             "user.email=fixture@example.invalid",

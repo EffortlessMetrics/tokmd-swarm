@@ -4,14 +4,6 @@ use anyhow::{Context, Result, ensure};
 use std::{fs, path::Path};
 use tokmd_git::collect_history;
 
-fn fixture() -> Result<Option<tempfile::TempDir>> {
-    if !tokmd_git::git_available() {
-        eprintln!("skipping Git history fixture because Git is unavailable");
-        return Ok(None);
-    }
-    Ok(Some(tempfile::tempdir()?))
-}
-
 fn git(root: &Path, args: &[&str]) -> Result<()> {
     let out = support::git_in(root)
         .args([
@@ -22,14 +14,9 @@ fn git(root: &Path, args: &[&str]) -> Result<()> {
             "-c",
             "commit.gpgsign=false",
         ])
-        .env_remove("GIT_AUTHOR_NAME")
-        .env_remove("GIT_AUTHOR_EMAIL")
-        .env_remove("GIT_AUTHOR_DATE")
-        .env_remove("GIT_COMMITTER_NAME")
-        .env_remove("GIT_COMMITTER_EMAIL")
-        .env_remove("GIT_COMMITTER_DATE")
         .args(args)
-        .output()?;
+        .output()
+        .with_context(|| format!("launch Git fixture {args:?}"))?;
     ensure!(
         out.status.success(),
         "{args:?} failed: {}",
@@ -40,9 +27,7 @@ fn git(root: &Path, args: &[&str]) -> Result<()> {
 
 #[test]
 fn log_preserves_metadata_empty_commits_and_raw_file_names() -> Result<()> {
-    let Some(dir) = fixture()? else {
-        return Ok(());
-    };
+    let dir = tempfile::tempdir()?;
     let root = dir.path();
     git(root, &["init", "-q"])?;
     git(root, &["config", "log.showRoot", "false"])?;
@@ -109,9 +94,7 @@ fn log_preserves_metadata_empty_commits_and_raw_file_names() -> Result<()> {
 #[test]
 fn history_does_not_alias_invalid_names_to_replacement_characters() -> Result<()> {
     use std::os::unix::ffi::OsStrExt;
-    let Some(td) = fixture()? else {
-        return Ok(());
-    };
+    let td = tempfile::tempdir()?;
     let root = td.path();
     git(root, &["init", "-q"])?;
     fs::write(
@@ -127,9 +110,7 @@ fn history_does_not_alias_invalid_names_to_replacement_characters() -> Result<()
 
 #[test]
 fn rejected_parent_never_seeds_a_valid_directory_cache() -> Result<()> {
-    let Some(dir) = fixture()? else {
-        return Ok(());
-    };
+    let dir = tempfile::tempdir()?;
     let root = dir.path();
     git(root, &["init", "-q"])?;
     fs::create_dir_all(root.join("inner/src"))?;
@@ -162,9 +143,7 @@ fn rejected_parent_never_seeds_a_valid_directory_cache() -> Result<()> {
 #[test]
 fn explicit_roots_must_share_the_same_physical_checkout_in_either_order() -> Result<()> {
     use tokmd_git::__scan::Worktree;
-    let Some(dir) = fixture()? else {
-        return Ok(());
-    };
+    let dir = tempfile::tempdir()?;
     let root = dir.path();
     git(root, &["init", "-q"])?;
     fs::create_dir_all(root.join("inner/src"))?;
@@ -186,5 +165,44 @@ fn explicit_roots_must_share_the_same_physical_checkout_in_either_order() -> Res
         std::os::unix::fs::symlink("inner/src", root.join("alias"))?;
         assert!(Worktree::from_roots(root, &["a.rs".into(), "alias/b.rs".into()]).is_none());
     }
+    Ok(())
+}
+
+#[test]
+fn fixture_maintenance_stays_disabled_only_for_the_setup_command() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let root = dir.path();
+    git(root, &["init", "-q"])?;
+    git(root, &["config", "--local", "maintenance.auto", "true"])?;
+    let observed = support::git_in(root)
+        .args(["config", "--get", "maintenance.auto"])
+        .output()?;
+    ensure!(observed.status.success());
+    assert_eq!(observed.stdout.trim_ascii(), b"false");
+    let stored = support::git_in(root)
+        .args(["config", "--local", "--get", "maintenance.auto"])
+        .output()?;
+    ensure!(stored.status.success());
+    assert_eq!(stored.stdout.trim_ascii(), b"true");
+    Ok(())
+}
+
+#[cfg(unix)]
+#[test]
+fn a_missing_git_cannot_pass_a_history_fixture() -> Result<()> {
+    let empty = tempfile::tempdir()?;
+    let case = "rejected_parent_never_seeds_a_valid_directory_cache";
+    let output = std::process::Command::new(std::env::current_exe()?)
+        .args(["--exact", case, "--nocapture"])
+        .env("PATH", empty.path())
+        .output()?;
+    let log = format!(
+        "{}{}",
+        String::from_utf8_lossy(&output.stdout),
+        String::from_utf8_lossy(&output.stderr)
+    );
+    ensure!(!output.status.success(), "missing Git passed: {log}");
+    ensure!(log.contains(case), "no selected history case: {log}");
+    ensure!(log.contains("launch Git fixture"), "wrong failure: {log}");
     Ok(())
 }

@@ -24,6 +24,8 @@ pub(super) fn git(root: &Path, args: &[&str]) -> Result<()> {
         isolated("git", root)
             .args([
                 "-c",
+                "maintenance.auto=false",
+                "-c",
                 "user.name=Fixture",
                 "-c",
                 "user.email=fixture@example.invalid",
