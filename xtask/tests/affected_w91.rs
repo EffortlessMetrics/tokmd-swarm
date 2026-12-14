@@ -697,6 +697,23 @@ fn affected_git_patch_sources_run_the_git_unit_suite() -> Result<()> {
 }
 
 #[test]
+fn affected_cyclonedx_snapshots_run_their_format_tests() -> Result<()> {
+    require_proof_once(
+        &[
+            "crates/tokmd-format/tests/common/mod.rs",
+            "crates/tokmd-format/tests/deep_format_w47.rs",
+            "crates/tokmd-format/tests/format_depth_w63.rs",
+            "crates/tokmd-format/tests/format_tests.rs",
+            "crates/tokmd-format/tests/snapshot_w45.rs",
+            "crates/tokmd-format/tests/snapshot_w74.rs",
+            "crates/tokmd-format/tests/snapshots/format_tests__cyclonedx_snapshot_deterministic.snap",
+        ],
+        "format_core_outputs",
+        "cargo test --locked -p tokmd-format --test deep_format_w47 --test format_depth_w63 --test format_tests --test snapshot_w45 --test snapshot_w74 --verbose",
+    )
+}
+
+#[test]
 fn affected_cli_recovery_and_determinism_select_their_analysis_tests() -> Result<()> {
     let paths = [
         "crates/tokmd/tests/determinism_regression.rs",

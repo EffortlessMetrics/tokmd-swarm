@@ -271725,25 +271725,6 @@ line = 190
 column = 4
 
 [[allow]]
-id = "panic-14459"
-path = "crates/tokmd-format/tests/deep_format_w47.rs"
-family = "expect"
-classification = "test_helper"
-owner = "tokmd-format"
-explanation = "test helper; preferred fix is fallible test utilities"
-expires = "2026-12-31"
-
-[allow.selector]
-kind = "method_call"
-container = "snapshot_cyclonedx_multi_file"
-callee = "expect"
-receiver_fingerprint = "write_export_cyclonedx_with_options (& mut buf , & data , RedactMode :: None , Some (\"urn:uuid:00000000-0000-0000-0000-000000000000\" . into ()) , Some (\"2024-01…#9c8bff36c5eb3cd1"
-
-[allow.last_seen]
-line = 432
-column = 4
-
-[[allow]]
 id = "panic-14460"
 path = "crates/tokmd-format/tests/deep_format_w47.rs"
 family = "expect"
@@ -287837,82 +287818,6 @@ line = 1651
 column = 4
 
 [[allow]]
-id = "panic-15307"
-path = "crates/tokmd-format/tests/format_tests.rs"
-family = "expect"
-classification = "test_helper"
-owner = "tokmd-format"
-explanation = "test helper; preferred fix is fallible test utilities"
-expires = "2026-12-31"
-
-[allow.selector]
-kind = "method_call"
-container = "test_cyclonedx_snapshot_deterministic"
-callee = "expect"
-receiver_fingerprint = "String :: from_utf8 (buffer . into_inner ())"
-
-[allow.last_seen]
-line = 1853
-column = 17
-
-[[allow]]
-id = "panic-15308"
-path = "crates/tokmd-format/tests/format_tests.rs"
-family = "expect"
-classification = "test_helper"
-owner = "tokmd-format"
-explanation = "test helper; preferred fix is fallible test utilities"
-expires = "2026-12-31"
-
-[allow.selector]
-kind = "method_call"
-container = "test_cyclonedx_snapshot_deterministic"
-callee = "expect"
-receiver_fingerprint = "serde_json :: from_str (& output)"
-
-[allow.last_seen]
-line = 1854
-column = 34
-
-[[allow]]
-id = "panic-15309"
-path = "crates/tokmd-format/tests/format_tests.rs"
-family = "expect"
-classification = "test_helper"
-owner = "tokmd-format"
-explanation = "test helper; preferred fix is fallible test utilities"
-expires = "2026-12-31"
-
-[allow.selector]
-kind = "method_call"
-container = "test_cyclonedx_snapshot_deterministic"
-callee = "expect"
-receiver_fingerprint = "serde_json :: to_string_pretty (& json)"
-
-[allow.last_seen]
-line = 1855
-column = 17
-
-[[allow]]
-id = "panic-15310"
-path = "crates/tokmd-format/tests/format_tests.rs"
-family = "expect"
-classification = "test_helper"
-owner = "tokmd-format"
-explanation = "test helper; preferred fix is fallible test utilities"
-expires = "2026-12-31"
-
-[allow.selector]
-kind = "method_call"
-container = "test_cyclonedx_snapshot_deterministic"
-callee = "expect"
-receiver_fingerprint = "tokmd_format :: write_export_cyclonedx_with_options (& mut buffer , & export , tokmd_types :: RedactMode :: None , serial , timestamp ,)"
-
-[allow.last_seen]
-line = 1844
-column = 4
-
-[[allow]]
 id = "panic-15311"
 path = "crates/tokmd-format/tests/format_tests.rs"
 family = "expect"
@@ -299978,25 +299883,6 @@ line = 230
 column = 4
 
 [[allow]]
-id = "panic-15946"
-path = "crates/tokmd-format/tests/snapshot_w45.rs"
-family = "expect"
-classification = "test_helper"
-owner = "tokmd-format"
-explanation = "test helper; preferred fix is fallible test utilities"
-expires = "2026-12-31"
-
-[allow.selector]
-kind = "method_call"
-container = "snapshot_export_cyclonedx_single_file"
-callee = "expect"
-receiver_fingerprint = "write_export_cyclonedx_with_options (& mut buf , & data , RedactMode :: None , Some (\"urn:uuid:00000000-0000-0000-0000-000000000000\" . to_string ()) , Some (\"20…#659accba4482ec17"
-
-[allow.last_seen]
-line = 263
-column = 4
-
-[[allow]]
 id = "panic-15947"
 path = "crates/tokmd-format/tests/snapshot_w45.rs"
 family = "expect"
@@ -300621,63 +300507,6 @@ receiver_fingerprint = "write_module_report_to (& mut buf , report , & default_s
 
 [allow.last_seen]
 line = 308
-column = 4
-
-[[allow]]
-id = "panic-15980"
-path = "crates/tokmd-format/tests/snapshot_w74.rs"
-family = "expect"
-classification = "test_helper"
-owner = "tokmd-format"
-explanation = "test helper; preferred fix is fallible test utilities"
-expires = "2026-12-31"
-
-[allow.selector]
-kind = "method_call"
-container = "w74_export_cyclonedx"
-callee = "expect"
-receiver_fingerprint = "String :: from_utf8 (buf)"
-
-[allow.last_seen]
-line = 504
-column = 14
-
-[[allow]]
-id = "panic-15981"
-path = "crates/tokmd-format/tests/snapshot_w74.rs"
-family = "expect"
-classification = "test_helper"
-owner = "tokmd-format"
-explanation = "test helper; preferred fix is fallible test utilities"
-expires = "2026-12-31"
-
-[allow.selector]
-kind = "method_call"
-container = "w74_export_cyclonedx"
-callee = "expect"
-receiver_fingerprint = "serde_json :: from_str (& out)"
-
-[allow.last_seen]
-line = 505
-column = 36
-
-[[allow]]
-id = "panic-15982"
-path = "crates/tokmd-format/tests/snapshot_w74.rs"
-family = "expect"
-classification = "test_helper"
-owner = "tokmd-format"
-explanation = "test helper; preferred fix is fallible test utilities"
-expires = "2026-12-31"
-
-[allow.selector]
-kind = "method_call"
-container = "w74_export_cyclonedx"
-callee = "expect"
-receiver_fingerprint = "write_export_cyclonedx_with_options (& mut buf , & sample_export_data () , RedactMode :: None , Some (\"urn:uuid:00000000-0000-0000-0000-000000000000\" . into ())…#49302a7462e60f26"
-
-[allow.last_seen]
-line = 496
 column = 4
 
 [[allow]]
