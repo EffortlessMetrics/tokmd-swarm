@@ -10,7 +10,6 @@ use anyhow::{Context, Result, bail, ensure};
 use tempfile::TempDir;
 
 use super::{DIRECTORY, INDEX_VERSION, SCHEMA_VERSION, package_file, package_name, read};
-use crate::tasks::no_panic::owner_from_path;
 
 pub(in crate::tasks::no_panic) struct Baseline {
     split: bool,
@@ -39,7 +38,7 @@ impl Baseline {
 
     pub(in crate::tasks::no_panic) fn buffer(&mut self, source: &Path) -> Result<&mut String> {
         let name = if self.split {
-            let package = owner_from_path(&source.to_string_lossy());
+            let package = super::source_package(source);
             let count = self.counts.entry(package.clone()).or_default();
             let name = package_file(&package, *count);
             ensure!(package_name(&name)? == package, "invalid package {package}");

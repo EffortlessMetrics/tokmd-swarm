@@ -68,6 +68,78 @@ fn portable_and_indexed_ledgers_have_one_identity_set_and_id_sequence() -> Resul
 }
 
 #[test]
+fn package_assignment_uses_the_same_path_as_identity_matching() -> Result<()> {
+    let (root, path) = fixture()?;
+    let mut writer = Baseline::new(root.path(), &path)?;
+    let dotted = entry("alpha", 7).replace("crates/alpha/", "./crates//alpha/./");
+    writer
+        .buffer(Path::new("./crates/alpha/src/lib.rs"))?
+        .push_str(&dotted);
+    writer.write(&path)?;
+    let actual = read(&path)?;
+    let record = actual.allow.first().context("missing alpha")?;
+    let expected = Path::new("crates/alpha/src/lib.rs");
+    assert_eq!(record.identity().path, expected);
+    let part = path.with_file_name(DIRECTORY).join("alpha.toml");
+    let content = fs::read_to_string(&part)?;
+    fs::write(part, content.replace("//alpha/", "//zebra/"))?;
+    assert!(read(&path).is_err());
+    assert_eq!(super::source_package(Path::new("./xtask/a.rs")), "xtask");
+    assert_eq!(super::source_package(Path::new("./fuzz/a.rs")), "fuzz");
+    assert_eq!(super::source_package(Path::new("tools/a.rs")), "workspace");
+    Ok(())
+}
+
+#[test]
+fn outputs_reject_existing_directories_before_installation() -> Result<()> {
+    let (root, index) = fixture()?;
+    let base = root.path();
+    let directory = base.join("reports");
+    fs::create_dir(&directory)?;
+    assert!(Baseline::new(base, &directory).is_err());
+    assert!(super::output::external(base, &directory).is_err());
+    assert!(super::output::receipt(base, &index, &directory).is_err());
+    assert!(directory.is_dir());
+    assert_eq!(next_id(&read(&index)?)?, 92);
+    Ok(())
+}
+
+#[cfg(unix)]
+#[test]
+fn output_paths_cannot_replace_a_socket() -> Result<()> {
+    use std::os::unix::fs::FileTypeExt;
+    use std::os::unix::net::UnixListener;
+
+    let root = tempfile::tempdir()?;
+    let base = root.path();
+    let socket = base.join("sock");
+    let _listener = UnixListener::bind(&socket)?;
+    assert!(Baseline::new(base, &socket).is_err());
+    assert!(super::output::external(base, &socket).is_err());
+    assert!(fs::symlink_metadata(socket)?.file_type().is_socket());
+    Ok(())
+}
+
+#[cfg(unix)]
+#[test]
+fn portable_ledgers_must_be_regular_files_for_reading_and_writing() -> Result<()> {
+    use std::os::unix::fs::symlink;
+
+    let root = tempfile::tempdir()?;
+    let base = root.path();
+    let file = base.join("portable.toml");
+    write_fixture(base, &file, 91)?;
+    let link = base.join("linked.toml");
+    symlink(&file, &link)?;
+    assert!(read(&link).is_err());
+    assert!(write_fixture(base, &link, 99).is_err());
+    assert!(super::output::external(base, &link).is_err());
+    assert_eq!(fs::read_link(&link)?, file);
+    assert_eq!(next_id(&read(&file)?)?, 92);
+    Ok(())
+}
+
+#[test]
 fn replacements_drop_old_parts_and_preserve_global_duplicate_checks() -> Result<()> {
     let (root, path) = fixture()?;
     write_fixture(root.path(), &path, 4)?;
@@ -109,8 +181,12 @@ fn an_index_cannot_hide_parts_mix_formats_or_nest() -> Result<()> {
     let index = fs::read_to_string(&path)?;
     let part = path.with_file_name(DIRECTORY).join("alpha.toml");
     let flat = fs::read_to_string(&part)?;
+    let alpha = "    \"alpha.toml\",";
+    let duplicate = index.replace(alpha, &format!("{alpha}\n{alpha}"));
+    fs::write(&path, duplicate)?;
+    let error = read(&path).err().context("expected duplicate part")?;
+    assert!(error.to_string().contains("duplicate part alpha.toml"));
     for invalid in [
-        index.replace("zebra.toml", "alpha.toml"),
         index.replace("zebra.toml", "../zebra.toml"),
         index.replace("0.4", "0.5"),
         format!("{index}{}", entry("alpha", 1)),

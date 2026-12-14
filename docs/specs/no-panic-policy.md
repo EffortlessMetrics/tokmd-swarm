@@ -101,7 +101,7 @@ finding without changing its meaning.
 
 ## Allowlist Entries
 
-Each `[[allow]]` entry must include:
+Each record in `allow` has the following fields.
 
 - `id`, using the local `panic-NNNN` convention;
 - `path`, as a repo-relative Rust source path;
@@ -111,8 +111,8 @@ Each `[[allow]]` entry must include:
 - `owner`;
 - `explanation`;
 - `expires`, as a future ISO-8601 date;
-- `[allow.selector]` with non-empty identity fields;
-- optional `[allow.last_seen]` review metadata.
+- `selector` with non-empty identity fields;
+- optional `last_seen` review metadata.
 
 An expired entry is a failure in advisory and strict modes. A stale entry, where
 the allowlist identity no longer matches any current finding, is also a failure
@@ -143,9 +143,10 @@ cargo xtask no-panic-propose
 ```
 
 writes proposed entries to `target/no-panic-proposed-allowlist.toml`. Proposed
-entries are drafting material. They become policy only after a maintainer
-copies them into the matching file in `policy/no-panic/`, fills the required review
-fields, and validates the checker.
+entries are drafts. Repeated findings with a shared identity get one
+proposal ID. Copy reviewed blocks to a package page for indexed ledgers or
+directly to the single file for a flat ledger. Fill in the required review
+fields and run the strict checker without regenerating the baseline.
 
 The baseline helper:
 
@@ -167,11 +168,15 @@ combines all entries before checking IDs, selectors, expiry and stale debt.
 ID allocation uses the highest numeric ID across the whole ledger.
 
 The baseline command groups the checked policy by package in deterministic
-pages of up to 1,300 entries. It validates staged files before replacement
+pages of up to 1,300 entries.
+The generator validates staged files before replacement
 and attempts rollback on ordinary installation failures. A failed rollback
-reports where the saved files remain. This assumes one writer and gives no
-guarantee against crashes. Exports to a different `--write` path retain
-the portable, single-file 0.3 format. Standalone 0.3 ledgers remain readable.
+reports where the saved files remain. A refresh requires exclusive access
+through installation. Concurrent checks and crash recovery are unsupported.
+Exports to a different `--write` path retain the portable, single-file 0.3
+format. Standalone 0.3 ledgers remain readable as regular files. Replace
+a symlink with a regular copy before use. The checker rejects symlinks
+at the ledger path and at output destinations, including portable exports.
 The package directory is reserved for indexed files. Reports, proposals,
 receipts and custom exports must stay outside it. The loader rejects an
 absent index if its package directory remains, even in advisory mode.

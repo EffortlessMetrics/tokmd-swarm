@@ -60,7 +60,7 @@ where `selector` is the four-tuple `(kind, container, callee, receiver_fingerpri
 * `receiver_fingerprint` — the textual form of the receiver expression, with
   whitespace collapsed.
 
-Line and column are recorded under `[allow.last_seen]` for review only. They are
+Line and column are recorded in `last_seen` for review only. They are
 never part of the identity, so re-formatting source files does not invalidate
 allowlist entries.
 
@@ -69,13 +69,23 @@ allowlist entries.
 `policy/no-panic-allowlist.toml` is the version 0.4 index. Its `parts` list
 names the version 0.3 files under `policy/no-panic/`. Each source package
 starts with its own file, such as `xtask.toml`. Larger packages continue in
-numbered files, such as `tokmd-analysis.2.toml`. Choose the package from
-the source path. The `owner` field identifies the team responsible for
-that exception.
+numbered files, such as `tokmd-analysis.2.toml`. Use the same normalized
+source path as the checker when choosing the package.
 
-To retire an exception, remove its block from the package file and run
-`cargo xtask check-no-panic-family --strict`. For a new package, list its
-filename in the index and use this format in the package file.
+| Source path | First package file |
+|-------------|--------------------|
+| `crates/<package>/…` | `<package>.toml` |
+| `xtask/…` | `xtask.toml` |
+| `fuzz/…` | `fuzz.toml` |
+| All other paths, including `tools/helper/…` | `workspace.toml` |
+
+The `owner` field identifies the team responsible for the exception.
+To retire an exception, delete its record and run
+`cargo xtask check-no-panic-family --strict`. Remove an empty file and
+its index entry together.
+
+For a new package, list its filename in the index and use this format
+in the package file. Choose an unused ID.
 
 ```toml
 schema_version = "0.3"
@@ -112,8 +122,8 @@ column = 17
    ```
 
    to write `target/no-panic-proposed-allowlist.toml` with selector blocks for
-   every current unallowlisted finding.
-3. Copy each reviewed block to its file under `policy/no-panic/` and fill in
+   each distinct unapproved identity. Repeated occurrences share one proposal.
+3. Put each reviewed block on a [package page](#allowlist-schema) and fill in
    `owner`, `classification`, `explanation`, and a future `expires` date. Use
    `id = "panic-NNNN"` with a zero-padded number of at least four digits that is unique
    across all package files.
@@ -127,7 +137,7 @@ column = 17
    ```
 
    so reviewers can reach the receipt from the suppression site.
-5. Run `cargo xtask check-no-panic-family`. Stale entries (selector no longer
+5. Run `cargo xtask check-no-panic-family --strict`. Stale entries (selector no longer
    matches a finding) and expired entries fail the gate, so removed code or
    missed expirations are caught.
 
@@ -158,8 +168,13 @@ The gate runs in two modes:
   CI and the `no_panic_policy` proof scope run strict mode after the receipted
   baseline landed in `policy/no-panic-allowlist.toml`.
 
-For an intentional full baseline refresh, use a clean checkout with a
-single writer. Review every resulting change, including expiry dates.
+Reserve `no-panic-baseline` for an intentional full refresh. It reassigns
+IDs and replaces reviewed ownership, explanations and expiry dates.
+Use a clean checkout with exclusive access. Pause other writers and
+checkers until the refresh completes. The parts directory and index
+are installed in separate steps, so a concurrent reader can see a
+missing directory or inconsistent files. Review every change and verify
+any source references to exception IDs.
 
 ```bash
 cargo xtask no-panic-baseline --receipt-output policy/no-panic-baseline-receipt.json
@@ -201,13 +216,13 @@ extending `Family` and the AST visitor in `xtask/src/tasks/no_panic.rs`.
 cargo xtask no-panic-propose
 ```
 
-`no-panic-propose` writes proposed allowlist entries to
-`target/no-panic-proposed-allowlist.toml`. Edit each proposed entry to
-fill in `owner`, `classification`, `explanation`, and `expires`, then
-move it to the package file listed by `policy/no-panic-allowlist.toml`.
+`no-panic-propose` writes `target/no-panic-proposed-allowlist.toml`.
+Follow the [workflow](#workflow) to review the entries and put them on
+the appropriate [package page](#allowlist-schema). On a checkout with
+a flat 0.3 ledger, add the reviewed blocks directly to
+`policy/no-panic-allowlist.toml` and leave the parts directory absent.
 
-`no-panic-baseline` materializes the full receipted ledger from current
-findings (deduplicated by selector identity) and is the supported way to
-refresh the committed baseline after debt changes. Re-run
-`cargo xtask check-no-panic-family --strict` to confirm the receipt covers the
-finding.
+Run `cargo xtask check-no-panic-family --strict` directly after editing.
+See [Gate and staging](#gate-and-staging) for an intentional full refresh.
+The index, parts, portable ledgers and output files must be regular files.
+Replace a symlink with a regular copy before reading or writing a ledger.

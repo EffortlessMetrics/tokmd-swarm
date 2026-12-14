@@ -4,9 +4,6 @@
 [files]
 # Extend default ignore list
 extend-exclude = [
-    # Receipted panic-family baseline contains source snippets and hash suffixes
-    # that trigger false positives (e.g. hex fragments like "beed", "withou").
-    "policy/no-panic/*.toml",
     # Lock files
     "Cargo.lock",
     "*.lock",
@@ -24,6 +21,11 @@ extend-exclude = [
 ]
 
 [default]
+# Only the selector's generated source snippet can contain truncated words
+# and short hash suffixes. Check the rest of each exception, including its reason.
+extend-ignore-re = [
+    '(?m)(?:^|, )receiver_fingerprint = "(?:[^"\\\r\n]|\\.)*"',
+]
 # Extend default dictionary with project-specific words
 extend-ignore-identifiers-re = [
     # Hex hashes (blake3, etc.)

@@ -34,8 +34,9 @@ shape so the installed `ripr` binary can validate and consume it directly.
 1. Run the relevant proposal command, such as `cargo xtask no-panic-propose`.
 2. Edit the proposed entry — fill in `owner`, `classification`,
    `explanation`, `expires`. For panic exceptions, put the reviewed block in the
-   [source package file](NO_PANIC_POLICY.md#allowlist-schema).
-3. Re-run the corresponding `check-*` command and confirm clean.
+   [page for reviewed blocks](NO_PANIC_POLICY.md#allowlist-schema).
+3. Run `cargo xtask check-no-panic-family --strict` for panic exceptions.
+   For other changes run the corresponding `check-*` command.
 4. Commit the policy edit alongside the source change so the receipt is
    reviewable.
 

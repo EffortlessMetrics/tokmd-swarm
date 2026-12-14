@@ -34,6 +34,11 @@ fn same_destination(left: &Path, right: &Path) -> Result<bool> {
 }
 
 pub(super) fn is_index(root: &Path, destination: &Path) -> Result<bool> {
+    match fs::symlink_metadata(destination) {
+        Ok(info) => ensure!(info.is_file(), "expected a regular file: {destination:?}"),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+        Err(error) => return Err(error).context("inspect no-panic output"),
+    }
     let index = root.join(ALLOWLIST_PATH);
     let directory = index.with_file_name(DIRECTORY);
     let target = physical(destination)?;
@@ -53,7 +58,6 @@ pub(super) fn is_index(root: &Path, destination: &Path) -> Result<bool> {
     }
     let checked = physical(&index)?;
     if target == checked {
-        ensure!(!destination.is_symlink(), "symlink to no-panic index");
         return Ok(true);
     }
     ensure!(

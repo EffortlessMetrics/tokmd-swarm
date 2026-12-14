@@ -115,31 +115,7 @@ pub fn run_propose(args: NoPanicProposeArgs) -> Result<()> {
     let findings = scan_workspace(&root)?;
     let allowlist = read_allowlist(&root.join(ALLOWLIST_PATH))?;
 
-    let allowed: BTreeSet<Identity> = allowlist
-        .allow
-        .iter()
-        .map(|entry| entry.identity())
-        .collect();
-
-    let next_id = next_id(&allowlist)?;
-    let mut buf = String::new();
-    buf.push_str("# Proposed no-panic allowlist entries.\n");
-    buf.push_str(
-        "# Copy entries into their package file under policy/no-panic/ after filling in\n\
-         # owner, classification, explanation, and a future expires date.\n\n",
-    );
-    buf.push_str(&format!("schema_version = \"{SCHEMA_VERSION}\"\n\n"));
-
-    let mut count = 0usize;
-    for finding in &findings {
-        let identity = finding.identity();
-        if allowed.contains(&identity) {
-            continue;
-        }
-        let id = next_id.checked_add(count).context("panic ID overflow")?;
-        write_proposed_entry(&mut buf, finding, id);
-        count += 1;
-    }
+    let (buf, count) = proposed_entries(&findings, &allowlist)?;
 
     let output = if args.output.is_absolute() {
         args.output.clone()
@@ -160,6 +136,33 @@ pub fn run_propose(args: NoPanicProposeArgs) -> Result<()> {
         output.display()
     );
     Ok(())
+}
+
+fn proposed_entries(findings: &[Finding], allowlist: &AllowlistFile) -> Result<(String, usize)> {
+    let mut seen: BTreeSet<_> = allowlist.allow.iter().map(AllowEntry::identity).collect();
+
+    let next_id = next_id(allowlist)?;
+    let mut buf = String::new();
+    buf.push_str("# Proposed no-panic allowlist entries.\n");
+    buf.push_str(
+        "# Fill in owner, classification, explanation, and a future expires date.\n\
+         # Flat 0.3 ledger: add the reviewed blocks to policy/no-panic-allowlist.toml.\n\
+         # Indexed 0.4 ledger: use a listed package page under policy/no-panic/.\n\
+         # Put blocks on a separate page if the file already uses an inline array.\n\
+         # See docs/NO_PANIC_POLICY.md and run check-no-panic-family --strict.\n\n",
+    );
+    buf.push_str(&format!("schema_version = \"{SCHEMA_VERSION}\"\n\n"));
+
+    let mut count = 0usize;
+    for finding in findings {
+        if !seen.insert(finding.identity()) {
+            continue;
+        }
+        let id = next_id.checked_add(count).context("panic ID overflow")?;
+        write_proposed_entry(&mut buf, finding, id);
+        count += 1;
+    }
+    Ok((buf, count))
 }
 
 pub fn run_baseline(args: NoPanicBaselineArgs) -> Result<()> {
@@ -1209,7 +1212,7 @@ fn toml_string(s: &str) -> String {
             '\n' => out.push_str("\\n"),
             '\r' => out.push_str("\\r"),
             '\t' => out.push_str("\\t"),
-            c if (c as u32) < 0x20 => out.push_str(&format!("\\u{:04X}", c as u32)),
+            c if c.is_ascii_control() => out.push_str(&format!("\\u{:04X}", c as u32)),
             c => out.push(c),
         }
     }
@@ -1235,6 +1238,26 @@ mod tests {
         };
         visitor.visit_file(&syntax);
         visitor.findings
+    }
+
+    #[test]
+    fn proposals_assign_one_id_per_unapproved_identity() -> Result<()> {
+        let findings = parse("fn f() { x.unwrap(); x.unwrap(); y.unwrap(); }");
+        assert_eq!(findings.len(), 3);
+        let empty: AllowlistFile = toml::from_str("schema_version = \"0.3\"")?;
+        let (text, count) = proposed_entries(&findings, &empty)?;
+        let proposed: AllowlistFile = toml::from_str(&text)?;
+        assert_eq!(count, 2);
+        assert_eq!(proposed.allow.len(), 2);
+        assert_eq!(next_id(&proposed)?, 3);
+        let more = parse("fn f() { x.unwrap(); z.unwrap(); }");
+        let (text, count) = proposed_entries(&more, &proposed)?;
+        let added: AllowlistFile = toml::from_str(&text)?;
+        assert_eq!(count, 1);
+        let entry = added.allow.first().context("missing proposal")?;
+        assert_eq!(entry.id, "panic-0003");
+        assert_eq!(entry.selector.receiver_fingerprint, "z");
+        Ok(())
     }
 
     #[test]

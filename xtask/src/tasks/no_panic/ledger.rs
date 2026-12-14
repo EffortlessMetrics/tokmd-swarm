@@ -8,7 +8,7 @@ use std::path::Path;
 use anyhow::{Context, Result, bail, ensure};
 use serde::Deserialize;
 
-use super::{AllowlistFile, SCHEMA_VERSION, owner_from_path};
+use super::{AllowlistFile, SCHEMA_VERSION, normalize_path, owner_from_path};
 
 mod baseline;
 pub(super) mod output;
@@ -23,6 +23,10 @@ const PAGE_SIZE: usize = 1_300;
 struct Index {
     schema_version: String,
     parts: Vec<String>,
+}
+
+fn source_package(path: &Path) -> String {
+    owner_from_path(&normalize_path(path).to_string_lossy())
 }
 
 fn package_name(name: &str) -> Result<&str> {
@@ -138,7 +142,7 @@ pub(super) fn read(path: &Path) -> Result<AllowlistFile> {
         let entries = parse_flat(&fs::read_to_string(&part)?, &part)?;
         for entry in entries.allow {
             ensure!(
-                owner_from_path(&entry.path) == package,
+                source_package(Path::new(&entry.path)) == package,
                 "entry {} belongs to another package in {name}",
                 entry.id
             );
