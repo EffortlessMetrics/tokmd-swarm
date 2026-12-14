@@ -1,12 +1,25 @@
 """Basic tests for tokmd Python bindings."""
 
 import json
+import os
+from pathlib import Path
+import subprocess
+
 import pytest
 
 
 @pytest.fixture(autouse=True)
 def source_tree(tmp_path, monkeypatch):
     """Keep relative scan paths independent of the test runner's directory."""
+    home = tmp_path / ".home"
+    home.mkdir()
+    for name in ("HOME", "USERPROFILE", "XDG_CONFIG_HOME", "APPDATA", "LOCALAPPDATA"):
+        monkeypatch.setenv(name, str(home))
+    for name in tuple(os.environ):
+        if name.startswith(("GIT_", "TOKMD_", "TOKEI_")):
+            monkeypatch.delenv(name)
+    monkeypatch.setenv("GIT_CONFIG_NOSYSTEM", "1")
+    monkeypatch.setenv("GIT_CONFIG_GLOBAL", os.devnull)
     src = tmp_path / "src"
     src.mkdir()
     (src / "lib.rs").write_text("pub fn sample() {}\n", encoding="utf-8")
@@ -49,6 +62,8 @@ def test_module_attributes():
     assert hasattr(tokmd, "__version__")
     assert hasattr(tokmd, "SCHEMA_VERSION")
     assert hasattr(tokmd, "TokmdError")
+    assert "cockpit" in tokmd.__all__
+    assert callable(tokmd.cockpit)
 
 
 def test_run_json_version():
@@ -144,11 +159,43 @@ def test_run_function_error():
         tokmd.run("invalid_mode", {})
 
 
-def test_diff_requires_paths():
-    """Test diff requires from and to paths."""
+def test_cockpit_compares_git_revisions():
+    """Exercise the public wheel import against two disposable commits."""
     import tokmd
 
-    # Should work with valid paths
+    def git(*args):
+        subprocess.run(
+            [
+                "git",
+                "-c", "maintenance.auto=false",
+                "-c", "user.name=Fixture",
+                "-c", "user.email=fixture@example.invalid",
+                *args,
+            ],
+            check=True,
+        )
+
+    git("init", "-q", "-b", "main")
+    git("add", "--force", "--", "src/lib.rs")
+    git("commit", "-qm", "base")
+    with Path("src/lib.rs").open("a", encoding="utf-8") as source:
+        source.write("pub fn added() {}\n")
+    git("commit", "-qam", "change")
+
+    result = tokmd.cockpit(base="HEAD~1", head="HEAD", range_mode="two-dot")
+    assert result["mode"] == "cockpit"
+    assert result["base_ref"] == "HEAD~1"
+    assert result["head_ref"] == "HEAD"
+    surface = result["change_surface"]
+    assert surface["commits"] == surface["files_changed"] == 1
+    assert surface["insertions"] == 1
+    assert surface["deletions"] == 0
+
+
+def test_diff_accepts_paths():
+    """Compare two source paths through the public wrapper."""
+    import tokmd
+
     result = tokmd.diff("src", "src")
     assert result["mode"] == "diff"
 
