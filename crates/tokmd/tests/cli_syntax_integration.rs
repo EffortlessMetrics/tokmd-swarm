@@ -236,9 +236,10 @@ fn receipt_paths(packet: &Value) -> anyhow::Result<Vec<&str>> {
 #[test]
 fn syntax_rebases_case_variants_only_for_a_shared_directory() -> anyhow::Result<()> {
     let tmp = tempdir()?;
-    let cwd = tmp.path().join("vendor/project");
+    let root = tmp.path().canonicalize()?;
+    let cwd = root.join("vendor").join("project");
     std::fs::create_dir_all(&cwd)?;
-    let parent = tmp.path().join("VENDOR/project");
+    let parent = root.join("VENDOR").join("project");
     let shared = parent.is_dir();
     std::fs::create_dir_all(&parent)?;
     let input = parent.join("Source.rs");
@@ -247,12 +248,28 @@ fn syntax_rebases_case_variants_only_for_a_shared_directory() -> anyhow::Result<
     let (path, status) = if shared {
         ("Source.rs", "complete")
     } else {
-        ("../../VENDOR/project/Source.rs", "skipped_generated_or_vendor")
+        (
+            "../../VENDOR/project/Source.rs",
+            "skipped_generated_or_vendor",
+        )
     };
-    assert_eq!(receipt_paths(&packet)?, [path]);
+    assert_eq!(receipt_paths(&packet)?, [path], "{cwd:?} {input:?}");
     assert_eq!(
         packet.pointer("/receipts/0/status").and_then(Value::as_str),
-        Some(status)
+        Some(status),
+        "{cwd:?} {input:?}"
     );
+
+    if shared {
+        // The launcher may spell the temporary root with a short name.
+        let raw = tmp.path().join("vendor").join("project");
+        let relative = syntax(&raw, &["Source.rs"])?;
+        assert_eq!(receipt_paths(&relative)?, ["Source.rs"]);
+        assert_eq!(
+            relative.pointer("/receipts/0/status").and_then(Value::as_str),
+            Some("complete"),
+            "working directory {raw:?}, canonical directory {cwd:?}"
+        );
+    }
     Ok(())
 }

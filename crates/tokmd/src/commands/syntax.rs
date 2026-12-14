@@ -59,8 +59,17 @@ fn build_syntax_packet(
     let mut receipts = Vec::new();
     let mut warnings = Vec::new();
     if let Some(selection) = selection {
+        // Selected targets use canonical paths. A Windows working directory
+        // can use a short name (e.g. RUNNER~1) or a junction instead. Rebase
+        // targets against the same physical directory, once per selection.
+        let physical = if cfg!(windows) {
+            cwd.canonicalize().ok()
+        } else {
+            None
+        };
+        let target_cwd = physical.as_deref().unwrap_or(cwd);
         for path in selection.paths() {
-            match parse_selected(selection, path, cwd, options) {
+            match parse_selected(selection, path, cwd, target_cwd, options) {
                 Ok(receipt) => {
                     push_advisory_warning(&receipt, &mut warnings);
                     receipts.push(receipt.to_value());
@@ -175,6 +184,7 @@ fn parse_selected(
     selection: &SelectedFiles,
     path: &Path,
     cwd: &Path,
+    target_cwd: &Path,
     options: SyntaxParseOptions,
 ) -> Result<SyntaxParseReceipt> {
     let label = scope_label(path, cwd)?;
@@ -183,7 +193,8 @@ fn parse_selected(
     // scope. Only a target on another volume needs its full native label.
     let source = (path != original.as_ref())
         .then(|| {
-            scope_label(&original, cwd).or_else(|_| tokmd_io_port::source_path_label(&original))
+            scope_label(&original, target_cwd)
+                .or_else(|_| tokmd_io_port::source_path_label(&original))
         })
         .transpose()?;
     parse_selected_syntax_file(&original, label, source.as_deref(), options)
