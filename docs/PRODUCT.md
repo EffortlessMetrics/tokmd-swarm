@@ -95,7 +95,7 @@ that threshold.
 | **Git Intelligence** | Hotspots, freshness, coupling, bus factor. |
 | **Context Planning** | Model-neutral token estimation and window-fit analysis. |
 | **Context Packing** | Estimate-budgeted file selection with explicit policies. |
-| **Advisory Syntax** | Explicit syntax and shadow comparisons. |
+| **Advisory Syntax** | `tokmd syntax` for users and `cargo xtask ast-shadow-compare` for development. |
 | **Visualization** | SVG badges, Mermaid diagrams, HTML reports, tree output. |
 
 ## Analysis Presets
@@ -104,12 +104,13 @@ Choose a preset by its focus. Each requests its own set of analyses.
 Build features, available inputs and read limits determine what can be
 measured. See the [CLI reference](reference-cli.md#tokmd-analyze) for the
 options and the [preset grid](../crates/tokmd-analysis/src/grid/presets.rs)
-for the analysis flags. The CLI requests effort estimates separately.
+for the analysis flags. Both `tokmd analyze` and `tokmd packet generate`
+request the detailed effort report by default for `estimate` and `bun-ub`.
 
 | Preset | Focus | Use Case |
 | :--- | :--- | :--- |
 | `receipt` | Core metrics plus duplicate, Git, complexity and API evidence when available | Repository overview |
-| `estimate` | Effort and cost projections | Planning estimates |
+| `estimate` | Effort in person-months, schedule and staffing | Project planning |
 | `bun-ub` | Manual review candidates | Review packet |
 | `health` | TODO density and complexity | Code hygiene review |
 | `risk` | Git metrics and complexity | Risk assessment |
