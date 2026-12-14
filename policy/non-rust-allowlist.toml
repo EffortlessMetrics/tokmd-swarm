@@ -902,6 +902,15 @@ reason = "Playwright browser harness for exact released WASM archive consumer sm
 covered_by = [".github/workflows/release-consumer-smoke.yml"]
 
 [[allow]]
+glob = "scripts/ripr_metric_profile_proof.py"
+kind = "tooling"
+owner = "testing/oracle"
+surface = "test"
+classification = "test"
+reason = "Runs the local RIPR source inventory profile and two-commit corpus through the existing CLI."
+covered_by = ["python3 scripts/ripr_metric_profile_proof.py --corpus-only"]
+
+[[allow]]
 glob = "scripts/release_consumer_smoke_aggregate*.py"
 kind = "tooling"
 owner = "release/consumer"
@@ -981,6 +990,15 @@ surface = "ci"
 classification = "production"
 reason = "Check PR composition and admission before allocating the Rust lane."
 covered_by = ["python3 -m unittest discover -s scripts -p ci_qualification*_test.py"]
+
+[[allow]]
+glob = "scripts/release_preflight_test.py"
+kind = "ci_contract_test"
+owner = "release/ci"
+surface = "release"
+classification = "test_fixture"
+reason = "Exercise release preflight timing, cache outcomes and terminal command records offline."
+covered_by = ["python3 -m unittest scripts/release_preflight_test.py"]
 
 [[allow]]
 glob = "scripts/ci_budget_test.py"

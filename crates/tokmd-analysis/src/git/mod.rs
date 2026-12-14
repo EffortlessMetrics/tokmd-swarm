@@ -1,44 +1,51 @@
 use std::collections::{BTreeMap, BTreeSet};
+#[cfg(test)]
 use std::path::Path;
 
+#[cfg(test)]
 use anyhow::Result;
 use tokmd_analysis_types::{
     BusFactorRow, CommitIntentCounts, CommitIntentReport, CouplingRow, GitReport, HotspotRow,
     ModuleIntentRow,
 };
-use tokmd_types::{ExportData, FileKind, FileRow};
+#[cfg(test)]
+use tokmd_types::ExportData;
 
-use tokmd_analysis_types::normalize_path;
+mod rows;
+pub(crate) use rows::Repository;
+use rows::Rows;
 use tokmd_scan::round_f64;
 
 mod churn;
 mod freshness;
 
-pub(crate) use churn::build_predictive_churn_report;
+#[cfg(test)]
+use churn::build_predictive_churn_report;
+pub(crate) use churn::churn_report;
 use freshness::{build_code_age_distribution, build_freshness_report};
 
-pub(crate) fn build_git_report(
+#[cfg(test)]
+fn build_git_report(
     repo_root: &Path,
     export: &ExportData,
     commits: &[tokmd_git::GitCommit],
 ) -> Result<GitReport> {
-    let mut row_map: BTreeMap<String, (&FileRow, &str)> = BTreeMap::new();
-    for row in export.rows.iter().filter(|r| r.kind == FileKind::Parent) {
-        let key = normalize_path(&row.path, repo_root);
-        row_map.insert(key, (row, row.module.as_str()));
-    }
+    Ok(git_report(&Rows::saved(repo_root, export), commits))
+}
 
-    let mut commit_counts: BTreeMap<String, usize> = BTreeMap::new();
+pub(crate) fn git_report(row_map: &Rows<'_>, commits: &[tokmd_git::GitCommit]) -> GitReport {
+    let mut commit_counts: BTreeMap<&str, usize> = BTreeMap::new();
     let mut authors_by_module: BTreeMap<&str, BTreeSet<&str>> = BTreeMap::new();
-    let mut last_change: BTreeMap<String, i64> = BTreeMap::new();
+    let mut last_change: BTreeMap<&str, i64> = BTreeMap::new();
     let mut max_ts = 0i64;
 
     for commit in commits {
         max_ts = max_ts.max(commit.timestamp);
         for file in &commit.files {
             let key = normalize_git_path(file);
-            if let Some(&(_row, module)) = row_map.get(&key) {
-                *commit_counts.entry(key.clone()).or_insert(0) += 1;
+            if let Some(row) = row_map.get(key) {
+                let module = row.module.as_str();
+                *commit_counts.entry(key).or_insert(0) += 1;
                 authors_by_module
                     .entry(module)
                     .or_default()
@@ -51,12 +58,12 @@ pub(crate) fn build_git_report(
     let mut hotspots: Vec<HotspotRow> = commit_counts
         .iter()
         .filter_map(|(path, commits)| {
-            let &(row, _) = row_map.get(path)?;
+            let row = row_map.get(path)?;
             Some(HotspotRow {
-                path: path.clone(),
+                path: row_map.display_name(path, row).to_owned(),
                 commits: *commits,
                 lines: row.lines,
-                score: row.lines * commits,
+                score: row.lines.saturating_mul(*commits),
             })
         })
         .collect();
@@ -75,13 +82,13 @@ pub(crate) fn build_git_report(
             .then_with(|| a.module.cmp(&b.module))
     });
 
-    let freshness = build_freshness_report(&last_change, &row_map, max_ts);
+    let freshness = build_freshness_report(&last_change, row_map, max_ts);
     let age_distribution = build_code_age_distribution(&last_change, max_ts, commits);
 
-    let coupling = build_coupling(commits, &row_map);
-    let intent = build_intent_report(commits, &row_map);
+    let coupling = build_coupling(commits, row_map);
+    let intent = build_intent_report(commits, row_map);
 
-    Ok(GitReport {
+    GitReport {
         commits_scanned: commits.len(),
         files_seen: commit_counts.len(),
         hotspots,
@@ -90,13 +97,10 @@ pub(crate) fn build_git_report(
         coupling,
         age_distribution: Some(age_distribution),
         intent: Some(intent),
-    })
+    }
 }
 
-fn build_coupling(
-    commits: &[tokmd_git::GitCommit],
-    row_map: &BTreeMap<String, (&FileRow, &str)>,
-) -> Vec<CouplingRow> {
+fn build_coupling(commits: &[tokmd_git::GitCommit], row_map: &Rows<'_>) -> Vec<CouplingRow> {
     let mut pairs: BTreeMap<(&str, &str), usize> = BTreeMap::new();
     let mut touches: BTreeMap<&str, usize> = BTreeMap::new();
     let mut commits_considered: usize = 0;
@@ -105,7 +109,8 @@ fn build_coupling(
         let mut modules: BTreeSet<&str> = BTreeSet::new();
         for file in &commit.files {
             let key = normalize_git_path(file);
-            if let Some(&(_row, module)) = row_map.get(&key) {
+            if let Some(row) = row_map.get(key) {
+                let module = row.module.as_str();
                 modules.insert(module);
             }
         }
@@ -167,10 +172,7 @@ fn build_coupling(
     rows
 }
 
-fn build_intent_report(
-    commits: &[tokmd_git::GitCommit],
-    row_map: &BTreeMap<String, (&FileRow, &str)>,
-) -> CommitIntentReport {
+fn build_intent_report(commits: &[tokmd_git::GitCommit], row_map: &Rows<'_>) -> CommitIntentReport {
     let mut overall = CommitIntentCounts::default();
     let mut by_module_counts: BTreeMap<&str, CommitIntentCounts> = BTreeMap::new();
 
@@ -182,7 +184,8 @@ fn build_intent_report(
         let mut modules: BTreeSet<&str> = BTreeSet::new();
         for file in &commit.files {
             let key = normalize_git_path(file);
-            if let Some(&(_row, module)) = row_map.get(&key) {
+            if let Some(row) = row_map.get(key) {
+                let module = row.module.as_str();
                 modules.insert(module);
             }
         }
@@ -223,12 +226,10 @@ fn build_intent_report(
     }
 }
 
-fn normalize_git_path(path: &str) -> String {
-    let mut out = path.replace('\\', "/");
-    if let Some(stripped) = out.strip_prefix("./") {
-        out = stripped.to_string();
-    }
-    out
+// Git always separates components with '/'. A backslash in a raw log is
+// part of the file name, including when the log is read on Windows.
+fn normalize_git_path(path: &str) -> &str {
+    path.trim_start_matches("./")
 }
 
 #[cfg(test)]

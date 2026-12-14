@@ -157,8 +157,8 @@ fn shared_pipe_keeps_the_output_error_even_with_progress_or_notes() -> Result<()
 #[test]
 fn shared_pipe_preserves_packet_artifacts_before_the_failed_echo() -> Result<()> {
     let f = Fixture::new()?;
-    ensure!(common::init_git_repo(f.0.path()));
-    ensure!(common::git_add_commit(f.0.path(), "fixture"));
+    common::try_init_git_repo(f.0.path())?;
+    common::try_git_add_commit(f.0.path(), "fixture")?;
     let args = [
         "packet",
         "generate",
@@ -177,7 +177,16 @@ fn shared_pipe_preserves_packet_artifacts_before_the_failed_echo() -> Result<()>
         .timeout(Duration::from_secs(20))
         .output()?;
     assert!(retry.status.success(), "{retry:?}");
-    assert!(String::from_utf8(retry.stderr)?.contains("context.md"));
+    let err = String::from_utf8(retry.stderr)?;
+    let context = std::path::Path::new("sensors/tokmd").join("context.md");
+    let expected = format!("Wrote {}", context.display());
+    assert_eq!(
+        err.lines().filter(|line| *line == expected).count(),
+        1,
+        "{err}"
+    );
+    assert!(!err.contains(".tokmd-bundle-stage"), "{err}");
+    assert!(f.0.path().join(context).is_file());
     assert_eq!(
         serde_json::from_slice::<Value>(&retry.stdout)?,
         serde_json::from_slice::<Value>(&fs::read(manifest)?)?
@@ -472,8 +481,8 @@ fn syntax_reports_output_failure_before_invalid_source() -> Result<()> {
 #[test]
 fn evidence_packet_retries_after_rejected_stdout() -> Result<()> {
     let f = Fixture::new()?;
-    ensure!(common::init_git_repo(f.0.path()));
-    ensure!(common::git_add_commit(f.0.path(), "fixture"));
+    common::try_init_git_repo(f.0.path())?;
+    common::try_git_add_commit(f.0.path(), "fixture")?;
     let dir = f.0.path().join("sensors/tokmd");
     fs::create_dir_all(&dir)?;
     fs::write(dir.join("analyze.md"), "# Analysis\n")?;
@@ -573,8 +582,8 @@ fn rendered_packets_retry_with_a_final_newline() -> Result<()> {
 fn git_reports_preserve_artifacts_and_exact_framing() -> Result<()> {
     let f = Fixture::new()?;
     let root = f.0.path();
-    ensure!(common::init_git_repo(root));
-    ensure!(common::git_add_commit(root, "fixture"));
+    common::try_init_git_repo(root)?;
+    common::try_git_add_commit(root, "fixture")?;
     let artifacts = root.join("artifacts/tokmd");
     let sensor_mode = ["cockpit", "--base", "HEAD", "--sensor-mode"];
     f.rejected(&sensor_mode)?;

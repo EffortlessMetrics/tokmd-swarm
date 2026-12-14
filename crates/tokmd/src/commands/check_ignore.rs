@@ -61,6 +61,7 @@ enum IgnoreReason {
     },
     GitTracked, // File is tracked by git; gitignore rules don't apply
     Tokeignore {
+        source: String,
         pattern: String,
     },
     ExcludeFlag {
@@ -69,23 +70,11 @@ enum IgnoreReason {
 }
 
 fn check_path(path: &Path, global: &cli::GlobalArgs, verbose: bool) -> Result<CheckResult> {
-    let path_str = path.display().to_string();
+    let path_str = tokmd_io_port::validate_source_path(path)?.to_owned();
     let mut reasons = Vec::new();
     let mut ignored = false;
 
-    // Check if path exists before asking git/ignore matchers. `try_exists`
-    // keeps access errors distinct from true missing paths.
-    match path.try_exists() {
-        Ok(true) => {}
-        Ok(false) => {
-            return Err(std::io::Error::from(std::io::ErrorKind::NotFound)).with_context(|| {
-                format!("Failed to access path '{}': path does not exist", path_str)
-            });
-        }
-        Err(err) => {
-            return Err(err).with_context(|| format!("failed to access path '{}'", path_str));
-        }
-    }
+    ensure_access(path, &path_str)?;
 
     // 1. Check git ignore (if git is available and we're in a repo)
     if let Some(git_reason) = check_git_ignore(path) {
@@ -97,36 +86,26 @@ fn check_path(path: &Path, global: &cli::GlobalArgs, verbose: bool) -> Result<Ch
     }
 
     // 2. Check --exclude patterns from CLI
-    for pattern in &global.excluded {
-        if matches_glob(pattern, &path_str) {
-            reasons.push(IgnoreReason::ExcludeFlag {
-                pattern: pattern.clone(),
-            });
-            ignored = true;
-        }
-    }
-
-    // 3. Check .tokeignore
-    if let Some(tokeignore_reason) = check_tokeignore(path, &path_str) {
-        reasons.push(tokeignore_reason);
+    for pattern in tokmd_scan::__cli::matching_exclude_flags(path, &global.excluded)? {
+        reasons.push(IgnoreReason::ExcludeFlag { pattern });
         ignored = true;
     }
 
-    // 4. Note if ignore flags would affect this
+    // 3. Check .tokeignore relative to the directory containing the rule.
+    if !global.no_ignore
+        && !global.no_ignore_dot
+        && let Some((source, pattern)) =
+            tokmd_scan::__cli::matching_tokeignore(path, !global.no_ignore_parent)?
+    {
+        reasons.push(IgnoreReason::Tokeignore {
+            source: tokmd_io_port::validate_source_path(&source)?.to_owned(),
+            pattern,
+        });
+        ignored = true;
+    }
+
     if !ignored && verbose {
-        if global.no_ignore {
-            crate::diagnostic(format_args!("  note: --no-ignore is set, ignores disabled"));
-        }
-        if global.no_ignore_vcs {
-            crate::diagnostic(format_args!(
-                "  note: --no-ignore-vcs is set, VCS ignores disabled"
-            ));
-        }
-        if global.no_ignore_dot {
-            crate::diagnostic(format_args!(
-                "  note: --no-ignore-dot is set, .ignore/.tokeignore disabled"
-            ));
-        }
+        explain_ignore_flags(global);
     }
 
     Ok(CheckResult {
@@ -134,6 +113,31 @@ fn check_path(path: &Path, global: &cli::GlobalArgs, verbose: bool) -> Result<Ch
         ignored,
         reasons,
     })
+}
+
+fn ensure_access(path: &Path, path_str: &str) -> Result<()> {
+    match path.try_exists() {
+        Ok(true) => Ok(()),
+        Ok(false) => Err(std::io::Error::from(std::io::ErrorKind::NotFound))
+            .with_context(|| format!("Failed to access path '{path_str}': path does not exist")),
+        Err(err) => Err(err).with_context(|| format!("failed to access path '{path_str}'")),
+    }
+}
+
+fn explain_ignore_flags(global: &cli::GlobalArgs) {
+    if global.no_ignore {
+        crate::diagnostic(format_args!("  note: --no-ignore is set, ignores disabled"));
+    }
+    if global.no_ignore_vcs {
+        crate::diagnostic(format_args!(
+            "  note: --no-ignore-vcs is set, VCS ignores disabled"
+        ));
+    }
+    if global.no_ignore_dot {
+        crate::diagnostic(format_args!(
+            "  note: --no-ignore-dot is set, .ignore/.tokeignore disabled"
+        ));
+    }
 }
 
 fn check_git_ignore(path: &Path) -> Option<IgnoreReason> {
@@ -188,133 +192,41 @@ fn is_git_tracked(path: &Path) -> bool {
         .unwrap_or(false)
 }
 
-fn check_tokeignore(base_path: &Path, path_str: &str) -> Option<IgnoreReason> {
-    // Look for .tokeignore in current directory and parents
-    let mut dir = base_path.parent();
-    while let Some(d) = dir {
-        let tokeignore = d.join(".tokeignore");
-        if let Ok(content) = std::fs::read_to_string(&tokeignore) {
-            for line in content.lines() {
-                let line = line.trim();
-                if line.is_empty() || line.starts_with('#') {
-                    continue;
-                }
-                if matches_glob(line, path_str) {
-                    return Some(IgnoreReason::Tokeignore {
-                        pattern: line.to_string(),
-                    });
-                }
-            }
-        }
-        dir = d.parent();
-    }
-
-    // Also check current working directory
-    let cwd_tokeignore = Path::new(".tokeignore");
-    if let Ok(content) = std::fs::read_to_string(cwd_tokeignore) {
-        for line in content.lines() {
-            let line = line.trim();
-            if line.is_empty() || line.starts_with('#') {
-                continue;
-            }
-            if matches_glob(line, path_str) {
-                return Some(IgnoreReason::Tokeignore {
-                    pattern: line.to_string(),
-                });
-            }
-        }
-    }
-
-    None
-}
-
-pub(crate) fn matches_glob(pattern: &str, path: &str) -> bool {
-    // Simple glob matching (could use the glob crate for more accuracy)
-    // Handle common patterns: *, **, ?
-
-    // Normalize path separators
-    let path = path.replace('\\', "/");
-    let pattern = pattern.replace('\\', "/");
-
-    // Handle negation
-    let (negated, pattern) = if let Some(stripped) = pattern.strip_prefix('!') {
-        (true, stripped)
-    } else {
-        (false, pattern.as_str())
-    };
-
-    let matches = if pattern.contains("**") {
-        // Double-star: match any path segments
-        let parts: Vec<&str> = pattern.split("**").collect();
-        if parts.len() == 2 {
-            let prefix = parts[0].trim_end_matches('/');
-            let suffix = parts[1].trim_start_matches('/');
-
-            let prefix_matches = prefix.is_empty() || path.starts_with(prefix);
-            let suffix_matches = suffix.is_empty() || path.ends_with(suffix);
-            prefix_matches && suffix_matches
-        } else {
-            false
-        }
-    } else if pattern.contains('*') {
-        // Single star: match within path segment
-        let parts: Vec<&str> = pattern.split('*').collect();
-        if parts.len() == 2 {
-            path.starts_with(parts[0]) && path.ends_with(parts[1])
-        } else {
-            // Multiple stars - simplistic handling
-            path.contains(pattern.replace('*', "").as_str())
-        }
-    } else {
-        // Exact match or suffix match
-        path == pattern
-            || path.ends_with(&format!("/{}", pattern))
-            || path.starts_with(&format!("{}/", pattern))
-    };
-
-    if negated { !matches } else { matches }
-}
-
 fn write_result(out: &mut impl Write, result: &CheckResult, verbose: bool) -> std::io::Result<()> {
-    if result.ignored {
-        writeln!(out, "{}: ignored", result.path)?;
-        if verbose {
-            for reason in &result.reasons {
-                match reason {
-                    IgnoreReason::Git {
-                        source,
-                        pattern,
-                        line,
-                    } => {
-                        if let Some(ln) = line {
-                            writeln!(out, "  gitignore: {}:{} -> {}", source, ln, pattern)?;
-                        } else {
-                            writeln!(out, "  gitignore: {} -> {}", source, pattern)?;
-                        }
-                    }
-                    IgnoreReason::Tokeignore { pattern } => {
-                        writeln!(out, "  .tokeignore: {}", pattern)?;
-                    }
-                    IgnoreReason::ExcludeFlag { pattern } => {
-                        writeln!(out, "  --exclude: {}", pattern)?;
-                    }
-                    IgnoreReason::GitTracked => {
-                        writeln!(out, "  git: tracked (gitignore rules don't apply)")?;
-                    }
-                }
-            }
-        }
+    let status = if result.ignored {
+        "ignored"
     } else {
-        writeln!(out, "{}: not ignored", result.path)?;
-        if verbose {
-            for reason in &result.reasons {
-                if let IgnoreReason::GitTracked = reason {
-                    writeln!(out, "  note: tracked by git; gitignore rules don't apply")?;
-                }
+        "not ignored"
+    };
+    writeln!(out, "{}: {status}", result.path)?;
+    if verbose {
+        for reason in &result.reasons {
+            if result.ignored {
+                write_reason(out, reason)?;
+            } else if matches!(reason, IgnoreReason::GitTracked) {
+                writeln!(out, "  note: tracked by git; gitignore rules don't apply")?;
             }
         }
     }
     Ok(())
+}
+
+fn write_reason(out: &mut impl Write, reason: &IgnoreReason) -> std::io::Result<()> {
+    match reason {
+        IgnoreReason::Git {
+            source,
+            pattern,
+            line: Some(line),
+        } => writeln!(out, "  gitignore: {source}:{line} -> {pattern}"),
+        IgnoreReason::Git {
+            source,
+            pattern,
+            line: None,
+        } => writeln!(out, "  gitignore: {source} -> {pattern}"),
+        IgnoreReason::Tokeignore { source, pattern } => writeln!(out, "  {source}: {pattern}"),
+        IgnoreReason::ExcludeFlag { pattern } => writeln!(out, "  --exclude: {pattern}"),
+        IgnoreReason::GitTracked => writeln!(out, "  git: tracked (gitignore rules don't apply)"),
+    }
 }
 
 #[cfg(test)]
@@ -440,6 +352,7 @@ mod tests {
                     line: None,
                 },
                 IgnoreReason::Tokeignore {
+                    source: ".tokeignore".into(),
                     pattern: "*.rs".into(),
                 },
                 IgnoreReason::ExcludeFlag {
@@ -468,24 +381,6 @@ mod tests {
     }
 
     #[test]
-    fn matches_glob_handles_double_star() {
-        assert!(matches_glob("**/main.rs", "src/main.rs"));
-        assert!(matches_glob("src/**", "src/nested/main.rs"));
-    }
-
-    #[test]
-    fn matches_glob_handles_single_star() {
-        assert!(matches_glob("*.rs", "src/main.rs"));
-        assert!(matches_glob("src/*.rs", "src/main.rs"));
-    }
-
-    #[test]
-    fn matches_glob_handles_negation() {
-        assert!(!matches_glob("!*.rs", "src/main.rs"));
-        assert!(matches_glob("!*.js", "src/main.rs"));
-    }
-
-    #[test]
     fn check_tokeignore_matches_parent_dir() -> anyhow::Result<()> {
         let dir = tempdir()?;
         let src_dir = dir.path().join("src");
@@ -495,10 +390,10 @@ mod tests {
         let file_path = src_dir.join("main.rs");
         std::fs::write(&file_path, "fn main() {}\n")?;
 
-        let reason = check_tokeignore(&file_path, file_path.to_string_lossy().as_ref());
+        let reason = tokmd_scan::__cli::matching_tokeignore(&file_path, true)?;
         assert!(matches!(
             reason,
-            Some(IgnoreReason::Tokeignore { pattern }) if pattern == "*.rs"
+            Some((source, pattern)) if source == dir.path().canonicalize()?.join(".tokeignore") && pattern == "*.rs"
         ));
         Ok(())
     }

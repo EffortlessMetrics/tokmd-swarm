@@ -1,6 +1,6 @@
 ---
 source: crates/tokmd-format/tests/snapshot_w74.rs
-expression: "serde_json::to_string_pretty(&pretty).unwrap()"
+expression: "common::cyclonedx_snapshot(&output)"
 ---
 {
   "bomFormat": "CycloneDX",
@@ -117,7 +117,7 @@ expression: "serde_json::to_string_pretty(&pretty).unwrap()"
       {
         "name": "tokmd",
         "vendor": "tokmd",
-        "version": "1.15.0"
+        "version": "[tool-version]"
       }
     ]
   },

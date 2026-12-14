@@ -529,9 +529,10 @@ fn file_rows_paths_use_forward_slashes() {
         &["crates".to_string()],
         2,
         ChildIncludeMode::Separate,
-        None,
+        Some(std::path::Path::new(env!("CARGO_MANIFEST_DIR"))),
     );
 
+    assert!(!rows.is_empty());
     for r in &rows {
         assert!(
             !r.path.contains('\\'),

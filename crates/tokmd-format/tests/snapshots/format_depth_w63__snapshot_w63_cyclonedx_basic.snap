@@ -1,6 +1,6 @@
 ---
 source: crates/tokmd-format/tests/format_depth_w63.rs
-expression: out
+expression: "common::cyclonedx_snapshot(&out)"
 ---
 {
   "bomFormat": "CycloneDX",
@@ -13,7 +13,7 @@ expression: out
       {
         "vendor": "tokmd",
         "name": "tokmd",
-        "version": "1.15.0"
+        "version": "[tool-version]"
       }
     ]
   },
