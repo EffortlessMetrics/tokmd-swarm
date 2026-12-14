@@ -53,8 +53,8 @@ pub(crate) fn build_api_surface_report(
             break;
         }
 
-        let rel_str = normalize_path(&rel.to_string_lossy(), root);
-        let row = match row_map.get(&rel_str) {
+        let rel_str = crate::analysis::file_label(rel)?;
+        let row = match row_map.get(rel_str.as_ref()) {
             Some(r) => *r,
             None => continue,
         };
@@ -105,7 +105,7 @@ pub(crate) fn build_api_surface_report(
         // Track top exporters
         if file_public > 0 {
             exporters.push(ApiExportItem {
-                path: rel_str,
+                path: rel_str.into_owned(),
                 lang: row.lang.clone(),
                 public_items: file_public,
                 total_items: file_total,

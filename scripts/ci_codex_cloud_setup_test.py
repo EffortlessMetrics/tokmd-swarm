@@ -25,7 +25,7 @@ class CloudSetup(unittest.TestCase):
         # Keep downloads and the real rustup out of the fixture's PATH.
         base = self.home / "base"
         base.mkdir(parents=True)
-        for name in ("bash", "sh", "awk", "ln", "mkdir", "sort", "tail"):
+        for name in ("bash", "sh", "awk", "ln", "mkdir", "sort", "tail", "readlink"):
             (base / name).symlink_to(shutil.which(name))
         self.env = dict(
             HOME=str(self.home), CARGO_HOME=str(cargo), PATH=str(base), TRACE=str(self.trace),
@@ -48,7 +48,12 @@ case "$*" in
     */v25.1.0/"$NODE_ARCHIVE -o "*)
         while [ "$1" != "-o" ]; do shift; done
         cp "$HOME/$NODE_ARCHIVE" "$2" ;;
-    */uv/install.sh) echo 'test -x "$UV_UNMANAGED_INSTALL/uv"' ;;
+    *https://sh.rustup.rs)
+        echo 'test "$*" = "-y --default-toolchain none --no-modify-path" || exit 7'
+        echo 'cp "$HOME/rustup-fixture" "$CARGO_HOME/bin/rustup"' ;;
+    */uv/install.sh)
+        echo 'mkdir -p "$UV_UNMANAGED_INSTALL"'
+        echo 'test -x "$UV_UNMANAGED_INSTALL/uv" || cp "$HOME/uv-fixture" "$UV_UNMANAGED_INSTALL/uv"' ;;
     *) exit 5 ;;
 esac""")
         self.tool(cargo / "bin/rustup", """
@@ -97,6 +102,31 @@ if [ "$*" = "$MISSING" ]; then exit 8; fi""")
         self.assertEqual((current / "bin/node").read_bytes(), (source / "bin/node").read_bytes())
         self.assertFalse(list(self.node.parent.glob(".install.*")))
         self.assertIn("node --version", self.invoke("--check"))
+
+    def test_bootstrap_installs_missing_rustup_and_uv_and_checks_the_tools(self):
+        self.cache_node()
+        (self.home / "base/cp").symlink_to(shutil.which("cp"))
+        rustup = Path(self.env["CARGO_HOME"]) / "bin/rustup"
+        uv = self.home / ".local/share/tokmd-codex/uv/uv"
+        rustup.rename(self.home / "rustup-fixture")
+        uv.rename(self.home / "uv-fixture")
+        calls = self.invoke()
+        self.assertTrue(rustup.is_file() and uv.is_file())
+        self.assertTrue(any("https://sh.rustup.rs" in call for call in calls))
+        self.assertTrue(any("https://astral.sh/uv/install.sh" in call for call in calls))
+        self.assertIn("uv --version", calls)
+        self.assertIn("rustup run 1.95.0 cargo metadata --locked --offline --format-version 1", calls)
+
+    def test_wrong_cached_node_version_does_not_replace_the_active_version(self):
+        self.cache_node()
+        bad = self.node.parent / "v25.11.0"
+        self.tool(bad / "bin/node", 'echo "v25.9.0"')
+        self.env["NODE_RELEASES"] = f"{'a' * 64}  node-v25.11.0-linux-x64.tar.xz"
+        self.invoke(expected=1)
+        self.assertEqual((self.node.parent / "current").resolve(), self.node)
+        self.tool(self.node / "bin/node", 'echo "v25.9.0"')
+        calls = self.invoke("--check", expected=1)
+        self.assertFalse(any(call.startswith("curl ") for call in calls))
 
     def test_latest_node_prefers_the_highest_stable_version_for_this_architecture(self):
         # The newest eligible archive is neither the first nor the last match.

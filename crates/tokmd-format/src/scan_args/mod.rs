@@ -30,6 +30,13 @@ pub fn export_strip_prefix_label(path: &Path, redact: bool) -> String {
 #[must_use]
 pub fn normalize_scan_input(p: &Path) -> String {
     let label = native_path_label(p);
+    // Removing "./" first turns ".//src" into an apparent absolute input.
+    // Preserve anchored paths (including UNC prefixes) exactly as supplied.
+    let label = if !p.has_root() && label.contains("//") {
+        tokmd_io_port::source_path_label(p).unwrap_or(label)
+    } else {
+        label
+    };
     let normalized = label.trim_start_matches("./");
     if normalized.is_empty() {
         ".".to_string()
@@ -77,6 +84,17 @@ mod tests {
     fn normalize_scan_input_strips_repeated_dot_slash() {
         let normalized = normalize_scan_input(Path::new("././src/lib.rs"));
         assert_eq!(normalized, "src/lib.rs");
+    }
+
+    #[test]
+    fn normalize_scan_input_preserves_the_root_kind() {
+        for path in [".//src/lib.rs", "././//src//lib.rs", "src//lib.rs"] {
+            assert_eq!(normalize_scan_input(Path::new(path)), "src/lib.rs");
+        }
+        for path in ["/src/lib.rs", "//host/share/lib.rs"] {
+            assert_eq!(normalize_scan_input(Path::new(path)), path);
+        }
+        assert_eq!(normalize_scan_input(Path::new(".///.")), ".");
     }
 
     #[test]

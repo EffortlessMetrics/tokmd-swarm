@@ -7,6 +7,16 @@ tool_root="$HOME/.local/share/tokmd-codex"
 workspace_toolchain=1.95.0
 toolchains=(stable "$workspace_toolchain")
 
+check_node() {
+    local version
+    version=$("$1" --version)
+    if [[ "$version" != "$2" || ! "$version" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+        printf 'Expected Node.js %s, got %s\n' "$2" "$version" >&2
+        return 1
+    fi
+    printf '%s\n' "$version"
+}
+
 if (( $# )); then
     if [[ $# != 1 || $1 != --check ]]; then
         printf 'Usage: bash %s [--check]\n' "$0" >&2
@@ -15,7 +25,8 @@ if (( $# )); then
     export RUSTUP_AUTO_INSTALL=0 CARGO_NET_OFFLINE=true
     git --version
     cc --version
-    "$tool_root/node/current/bin/node" --version
+    active=$(readlink "$tool_root/node/current")
+    check_node "$tool_root/node/current/bin/node" "$active"
     "$tool_root/uv/uv" --version
     for channel in "${toolchains[@]}"; do
         rustup run "$channel" rustc --version
@@ -73,8 +84,11 @@ if [[ ! -x "$node_root/$node_version/bin/node" ]]; then
         mv -T extracted "$node_root/$node_version"
     )
 fi
-"$node_root/$node_version/bin/node" --version
+check_node "$node_root/$node_version/bin/node" "$node_version"
 ln -sfnT "$node_version" "$node_root/current"
 
 curl --proto '=https' --tlsv1.2 -fsSL https://astral.sh/uv/install.sh |
     UV_UNMANAGED_INSTALL="$tool_root/uv" sh
+
+# Verify the same contracts in a new shell before declaring setup successful.
+bash "$0" --check

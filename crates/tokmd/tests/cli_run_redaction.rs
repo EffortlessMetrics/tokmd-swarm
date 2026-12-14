@@ -237,6 +237,69 @@ fn output_snapshot(output: &Path) -> std::io::Result<BTreeMap<OsString, Vec<u8>>
 }
 
 #[test]
+fn failed_run_replacement_restores_the_previous_inventory_and_allows_retry() -> Result<()> {
+    let dir = tempdir()?;
+    let root = dir.path();
+    fixture(root)?;
+    for analysis in [false, true] {
+        let output = root.join(if analysis {
+            "with-analysis"
+        } else {
+            "inventory"
+        });
+        let command = || {
+            let mut cmd = cargo_bin_cmd!("tokmd");
+            cmd.current_dir(root)
+                .args([
+                    "--no-progress",
+                    "--config",
+                    "none",
+                    "run",
+                    "private_input",
+                    "--output-dir",
+                ])
+                .arg(&output);
+            if analysis {
+                cmd.args(["--analysis", "receipt"]);
+            }
+            cmd
+        };
+        command().assert().success();
+        fs::write(output.join("unrelated.bin"), [0, 0xff])?;
+        // Block a late write. A previously successful run must survive intact,
+        // including its receipt, even though the next inventory is different.
+        let name = if analysis {
+            "analysis.json"
+        } else {
+            "export.jsonl"
+        };
+        let old = output.join(name);
+        let parked = root.join(name);
+        fs::rename(&old, &parked)?;
+        let before = output_snapshot(&output)?;
+        fs::create_dir(&old)?;
+        fs::write(
+            root.join(format!("private_input/new-{analysis}.rs")),
+            "fn added() {}\n",
+        )?;
+        command().assert().failure();
+        fs::remove_dir(&old)?;
+        let after = output_snapshot(&output)?;
+        assert_eq!(after.len(), before.len());
+        for (name, bytes) in &before {
+            assert!(after.get(name) == Some(bytes), "changed artifact {name:?}");
+        }
+        fs::rename(parked, &old)?;
+        command().assert().success();
+        let export = fs::read_to_string(output.join("export.jsonl"))?;
+        assert!(export.contains(&format!("new-{analysis}.rs")));
+        assert_eq!(fs::read(output.join("unrelated.bin"))?, [0, 0xff]);
+        assert!(!output.join(".tokmd-bundle-stage").exists());
+    }
+    Ok(())
+}
+
+#[test]
 fn stale_analysis_requires_an_explicit_replacement_before_a_redacted_run() -> Result<()> {
     let dir = tempdir()?;
     let root = dir.path();
@@ -361,5 +424,114 @@ fn redaction_keeps_literal_backslashes_distinct_across_run_artifacts() -> Result
             meta["scan"]["paths"]
         );
     }
+    Ok(())
+}
+
+#[cfg(all(feature = "walk", feature = "content"))]
+#[test]
+fn repeated_health_analysis_never_walks_its_own_run() -> Result<()> {
+    for (scan, output) in [("src", "out"), (".", "out"), ("src", "."), (".", ".")] {
+        let temp = tempdir()?;
+        let root = temp.path();
+        fs::create_dir(root.join("src"))?;
+        fs::write(root.join("src/TODO.rs"), "fn clean() {}\n")?;
+        let command = || {
+            let mut cmd = cargo_bin_cmd!("tokmd");
+            cmd.current_dir(root).args([
+                "--no-progress",
+                "--config",
+                "none",
+                "run",
+                scan,
+                "--output-dir",
+                output,
+            ]);
+            cmd
+        };
+        command().assert().success();
+        fs::rename(root.join("src/TODO.rs"), root.join("src/clean.rs"))?;
+        for _ in 0..2 {
+            command().args(["--analysis", "health"]).assert().success();
+            let receipt: AnalysisReceipt =
+                serde_json::from_slice(&fs::read(root.join(output).join("analysis.json"))?)?;
+            let todo = receipt
+                .derived
+                .and_then(|d| d.todo)
+                .context("health TODO counts")?;
+            assert_eq!(todo.total, 0, "scan {scan} output {output}");
+            assert_eq!(receipt.complexity.map(|c| c.total_functions), Some(1));
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn redaction_checks_retained_reports_only_after_reserving_the_destination() -> Result<()> {
+    let dir = tempdir()?;
+    let root = dir.path();
+    fixture(root)?;
+    let stage = root.join("out/.tokmd-bundle-stage");
+    fs::create_dir_all(&stage)?;
+    fs::write(root.join("out/analysis.json"), "other writer")?;
+    cargo_bin_cmd!("tokmd")
+        .current_dir(root)
+        .args([
+            "--no-progress",
+            "run",
+            "private_input",
+            "--redact",
+            "all",
+            "--output-dir",
+            "out",
+        ])
+        .assert()
+        .failure()
+        .stdout("")
+        .stderr(predicates::str::contains(
+            "Cannot reserve bundle staging directory",
+        ));
+    assert!(stage.is_dir());
+    assert_eq!(
+        fs::read_to_string(root.join("out/analysis.json"))?,
+        "other writer"
+    );
+    Ok(())
+}
+
+#[test]
+fn readers_refuse_incomplete_or_recovering_generations() -> Result<()> {
+    let dir = tempdir()?;
+    let root = dir.path();
+    fixture(root)?;
+    let out = root.join("out");
+    let stage = out.join(".tokmd-bundle-stage");
+    fs::create_dir_all(&stage)?;
+    fs::write(out.join("unrelated.rs"), "fn old() {}\n")?;
+    let reject = |args: &[&str]| {
+        cargo_bin_cmd!("tokmd")
+            .current_dir(root)
+            .args(["--no-progress", "--config", "none"])
+            .args(args)
+            .assert()
+            .failure()
+            .stdout("")
+            .stderr(predicates::str::contains(
+                "in progress or requires recovery",
+            ));
+    };
+    reject(&["analyze", "out"]);
+    // The receipt has been withdrawn, but one or both payloads are visible.
+    fs::write(out.join("export.jsonl"), "")?;
+    fs::write(out.join("lang.json"), "{}")?;
+    for input in ["out", "out/export.jsonl"] {
+        reject(&["analyze", input]);
+    }
+    for input in ["out", "out/lang.json"] {
+        reject(&["diff", input, input]);
+    }
+    // A visible index alone does not prove a backup cleanup succeeded.
+    fs::write(out.join("receipt.json"), "{}")?;
+    reject(&["analyze", "out"]);
+    reject(&["diff", "out", "out"]);
     Ok(())
 }

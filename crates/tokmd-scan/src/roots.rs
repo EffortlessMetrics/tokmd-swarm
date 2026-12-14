@@ -96,7 +96,7 @@ pub(crate) fn rebase_report_paths(languages: &mut Languages, roots: &[ValidatedR
     }
 }
 
-fn rebase_report_path(path: &Path, roots: &[ValidatedRoot]) -> PathBuf {
+pub(super) fn rebase_report_path(path: &Path, roots: &[ValidatedRoot]) -> PathBuf {
     roots
         .iter()
         .filter_map(|root| {

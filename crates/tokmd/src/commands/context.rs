@@ -14,6 +14,29 @@ pub(crate) fn handle(args: cli::CliContextArgs, global: &cli::GlobalArgs) -> Res
     handle_with_selection(args, global, |_| Ok(()))
 }
 
+/// Packet context is a list using the same default ranking, budget, and
+/// file policies as the standalone command, over the already scanned rows.
+#[cfg(feature = "analysis")]
+pub(super) fn write_packet_context(
+    args: &cli::CliContextArgs,
+    export: &tokmd_types::ExportData,
+    sources: &context_pack::SourcePaths<'_>,
+) -> Result<()> {
+    let budget = context_pack::parse_budget(&args.budget)?;
+    let selection = select_context(args, sources, &export.rows, budget, None)?;
+    let selected = &selection.selected;
+    context_pack::check_destinations(args, selected, sources)?;
+    warn_budget(&selection);
+    let (used, utilization) = context_pack::budget_usage(selected, budget);
+    let list = context_pack::format_list_output(selected, budget, used, utilization, args.strategy);
+    let path = args
+        .output
+        .as_deref()
+        .ok_or_else(|| anyhow::anyhow!("Missing context stage"))?;
+    crate::bundle_generation::write_file(path, list)?;
+    Ok(())
+}
+
 fn handle_with_selection(
     args: cli::CliContextArgs,
     global: &cli::GlobalArgs,
@@ -44,11 +67,7 @@ fn handle_with_selection(
     let destinations = plan_outputs(&args, global, &root, &bundle_paths)?;
     let scan_opts = tokmd_settings::ScanOptions::from(global);
     let languages = scan::scan_excluding_outputs(&paths, &scan_opts, &destinations.paths)?;
-    let sources = context_pack::SourcePaths::from_reports(
-        languages
-            .values()
-            .flat_map(|lang| lang.reports.iter().map(|report| report.name.as_path())),
-    )?;
+    let sources = context_pack::SourcePaths::from_languages(&languages)?;
     let module_roots = args.module_roots.as_deref().unwrap_or_default();
     let module_depth = args.module_depth.unwrap_or(2);
 
@@ -69,14 +88,32 @@ fn handle_with_selection(
 
     // Select files based on strategy
     progress.set_message("Selecting files for context...");
+    let select_result = select_context(&args, &sources, &export.rows, budget, git_scores.as_ref())?;
+    let selected = &select_result.selected;
+    context_pack::check_destinations(&args, selected, &sources)?;
+    after_selection(selected)?;
+
+    progress.finish_and_clear();
+
+    warn_budget(&select_result);
+    write_selection(&args, &sources, budget, &destinations, &select_result)
+}
+
+fn select_context(
+    args: &cli::CliContextArgs,
+    sources: &context_pack::SourcePaths<'_>,
+    rows: &[tokmd_types::FileRow],
+    budget: usize,
+    git_scores: Option<&tokmd_core::context_git::GitScores>,
+) -> Result<context_pack::SelectResult> {
     let select_result = context_pack::select_files_with_options(
-        &export.rows,
+        rows,
         budget,
         args.strategy,
         args.rank_by,
-        git_scores.as_ref(),
+        git_scores,
         &context_pack::SelectOptions {
-            sources: &sources,
+            sources,
             no_smart_exclude: args.no_smart_exclude,
             max_file_pct: args.max_file_pct,
             max_file_tokens: args.max_file_tokens,
@@ -96,12 +133,10 @@ fn handle_with_selection(
         );
     }
 
-    let selected = &select_result.selected;
-    context_pack::check_destinations(&args, selected, &sources)?;
-    after_selection(selected)?;
+    Ok(select_result)
+}
 
-    progress.finish_and_clear();
-
+fn warn_budget(select_result: &context_pack::SelectResult) {
     // Keep the opt-in machine progress stream parseable as JSON lines.
     if std::env::var_os("TOKMD_PROGRESS_EVENTS").is_none()
         && let Some(warning) = &select_result.budget_warning
@@ -109,8 +144,6 @@ fn handle_with_selection(
         // Optional guidance must not turn a successful payload into a failure.
         crate::diagnostic(format_args!("{warning}"));
     }
-
-    write_selection(&args, &sources, budget, &destinations, &select_result)
 }
 
 struct OutputPlan<'a> {
@@ -169,7 +202,13 @@ fn ranking_scores(
     {
         return None;
     }
-    let scores = sources.git_scores(paths, rows, args.max_commits, args.max_commit_files);
+    let scores = context_pack::git_scores(
+        sources,
+        paths,
+        rows,
+        args.max_commits,
+        args.max_commit_files,
+    );
     if args.git {
         match &scores {
             Some(scores) if scores.hotspots.is_empty() => crate::diagnostic(format_args!(

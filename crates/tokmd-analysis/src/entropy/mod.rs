@@ -32,9 +32,9 @@ pub(crate) fn build_entropy_report(
         if budget.exhausted() {
             break;
         }
-        let rel_str = rel.to_string_lossy().replace('\\', "/");
+        let rel_str = crate::analysis::file_label(rel)?;
         let module = row_map
-            .get(&rel_str)
+            .get(rel_str.as_ref())
             .map(|r| r.module.clone())
             .unwrap_or_else(|| "(unknown)".to_string());
 
@@ -48,7 +48,7 @@ pub(crate) fn build_entropy_report(
         let class = classify_entropy(entropy);
         if class != EntropyClass::Normal {
             suspects.push(EntropyFinding {
-                path: rel_str,
+                path: rel_str.into_owned(),
                 module,
                 entropy_bits_per_byte: entropy,
                 sample_bytes: bytes.len() as u32,

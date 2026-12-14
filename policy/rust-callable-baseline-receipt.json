@@ -4,7 +4,7 @@
   "package": "tokmd-analysis",
   "language": "Rust",
   "analysis": "syn / quote / proc-macro2, syntax-only v1",
-  "analyzer_lock_blake3": "d41be195f735cf8f9c32b18ff5d17da9ad30316900d2919d0c0b849b8de35e3b",
+  "analyzer_lock_blake3": "2054452f4c12f4f61e7b661d85dfd5084ce8b52a780b8399780e0eb7b16a360a",
   "max_source_bytes": 1048576,
   "thresholds": {
     "parameters": 6,

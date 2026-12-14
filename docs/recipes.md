@@ -94,6 +94,21 @@ Review the files before sharing. If a directory already contains
 or choose another directory. Unrelated files stay in place. A failed run can
 leave older artifacts behind, so share only the files from a successful run.
 
+### Reuse an output directory
+
+Prefer a separate directory for generated files. If you run in a source
+directory, `run` replaces `lang.json`, `module.json`, `export.jsonl` and
+`receipt.json`. Adding `--analysis` also replaces `analysis.md` and
+`analysis.json`. The standalone `analyze --output-dir` command replaces
+only the report for the requested format. These names are reserved for
+output even when you pass the whole directory as input.
+
+A file you name explicitly as an input cannot also be an active output.
+This includes the manifests and data file used to load a saved export.
+When you omit `--analysis`, you can pass `analysis.md` or `analysis.json`
+as an explicit source. A directory scan skips recognized reports from a
+previous run.
+
 ## 3. Quick Health Check with Analysis
 
 Get a comprehensive overview of your codebase's structure and quality signals.
@@ -148,6 +163,31 @@ Compare `total.code` or `rows[].code` between two reports.
 # Diff two runs
 tokmd diff .runs/20260120 .runs/20260127
 ```
+
+For Git hotspots and effort comparisons, a live scan can start in a subdirectory.
+The report keeps the names you scanned and matches them to history in the enclosing
+worktree. For example, running `tokmd analyze --preset risk --git .` inside `src/`
+uses the history of `src/lib.rs` for a row named `lib.rs`.
+
+A saved export has no proof of its origin worktree. The CLI omits Git
+history and effort comparisons with a warning when that identity is
+unavailable. Run the analysis on the original source paths for Git evidence.
+For a standalone JSON or JSONL export, run analysis from the original
+scan directory. Relative file names are resolved there, even when you
+save the export under `reports/`. Passing a run directory or its
+`receipt.json` instead uses the run directory for local reads.
+
+Only original, relative parent rows in the saved inventory can select
+local files. Other files beside the export or in the caller's directory
+do not contribute. A replay reads the current contents of matching files.
+It cannot establish that the bytes match the original scan.
+
+An absolute input can lose its leading separator in a saved label. The CLI
+therefore omits local reads for exports made from absolute inputs, redacted
+or prefix-stripped paths, and row lists without scan metadata.
+A file-backed preset reports partial results when names are unavailable or
+files are missing. For a full asset, dependency or license search, analyze
+the source directory directly.
 
 ## 6. Auditing Vendor Dependencies
 

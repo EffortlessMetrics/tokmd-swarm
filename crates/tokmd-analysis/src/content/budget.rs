@@ -69,14 +69,28 @@ impl ReadBudget {
         self.remaining = self.remaining.saturating_sub(bytes as u64);
     }
 
-    pub(crate) fn read_source(&mut self, path: &Path) -> Result<SourceSample> {
+    fn read_sample<T>(
+        &mut self,
+        path: &Path,
+        read: impl FnOnce(&Path, usize, &mut usize) -> Result<T>,
+    ) -> Result<(T, bool)> {
         let limit = self.limit();
         let mut consumed = 0;
-        let result = io::read_head_counted(path, limit, &mut consumed);
+        let result = read(path, limit, &mut consumed);
         self.charge(consumed);
-        let bytes = result?;
-        let clipped = bytes.len() == limit && path.metadata()?.len() > limit as u64;
+        let value = result?;
+        let clipped = consumed == limit && path.metadata()?.len() > limit as u64;
+        Ok((value, clipped))
+    }
+
+    pub(crate) fn read_source(&mut self, path: &Path) -> Result<SourceSample> {
+        let (bytes, clipped) = self.read_sample(path, io::read_head_counted)?;
         Ok(SourceSample { bytes, clipped })
+    }
+
+    #[cfg(feature = "walk")]
+    pub(crate) fn read_text(&mut self, path: &Path) -> Result<(String, bool)> {
+        self.read_sample(path, io::read_text_counted)
     }
 
     pub(super) fn read_lines(&mut self, path: &Path, max_lines: usize) -> Result<Vec<String>> {

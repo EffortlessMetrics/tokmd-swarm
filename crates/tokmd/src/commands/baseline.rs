@@ -17,6 +17,24 @@ use crate::progress::Progress;
 #[cfg(feature = "git")]
 use tokmd_cockpit::determinism;
 
+fn write_baseline(output: &Path, baseline: &ComplexityBaseline, progress: &Progress) -> Result<()> {
+    // Create output directory if needed
+    if let Some(parent) = output.parent()
+        && !parent.as_os_str().is_empty()
+        && !parent.exists()
+    {
+        std::fs::create_dir_all(parent)
+            .with_context(|| format!("Failed to create directory {}", parent.display()))?;
+    }
+
+    // Write JSON to output path
+    progress.set_message("Writing baseline...");
+    let file = std::fs::File::create(output)
+        .with_context(|| format!("Failed to create baseline file at {}", output.display()))?;
+    serde_json::to_writer_pretty(file, baseline)
+        .with_context(|| format!("Failed to write baseline to {}", output.display()))
+}
+
 pub(crate) fn handle(args: BaselineArgs, global: &GlobalArgs) -> Result<()> {
     let progress = Progress::new(!global.no_progress);
 
@@ -88,14 +106,7 @@ pub(crate) fn handle(args: BaselineArgs, global: &GlobalArgs) -> Result<()> {
         effort: None,
     };
 
-    let ctx = analysis::AnalysisContext {
-        export: bundle.export,
-        root: bundle.root.clone(),
-        source,
-    };
-
-    let receipt = analysis::analyze(ctx, request)?;
-
+    let receipt = bundle.analyze(source, request)?;
     // Generate baseline from analysis receipt
     progress.set_message("Generating baseline...");
     let mut baseline = ComplexityBaseline::from_analysis(&receipt);
@@ -114,26 +125,7 @@ pub(crate) fn handle(args: BaselineArgs, global: &GlobalArgs) -> Result<()> {
         anyhow::bail!("Determinism checks require the 'git' feature. Rebuild with --features git");
     }
 
-    // Create output directory if needed
-    if let Some(parent) = args.output.parent()
-        && !parent.as_os_str().is_empty()
-        && !parent.exists()
-    {
-        std::fs::create_dir_all(parent)
-            .with_context(|| format!("Failed to create directory {}", parent.display()))?;
-    }
-
-    // Write JSON to output path
-    progress.set_message("Writing baseline...");
-    let file = std::fs::File::create(&args.output).with_context(|| {
-        format!(
-            "Failed to create baseline file at {}",
-            args.output.display()
-        )
-    })?;
-    serde_json::to_writer_pretty(file, &baseline)
-        .with_context(|| format!("Failed to write baseline to {}", args.output.display()))?;
-
+    write_baseline(&args.output, &baseline, &progress)?;
     progress.finish_and_clear();
 
     crate::diagnostic(format_args!(

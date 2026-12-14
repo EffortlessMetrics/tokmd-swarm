@@ -350,3 +350,78 @@ fn redacted_run_keeps_existing_client_imports_unambiguous() {
     analyze_redacted_inventory();
     let _ = analyze;
 }
+
+#[cfg(feature = "walk")]
+#[test]
+fn a_missing_selected_asset_keeps_the_inventory_and_reports_its_unknown_size() -> anyhow::Result<()>
+{
+    use anyhow::Context;
+    use tokmd_types::ScanStatus;
+    let dir = tempfile::tempdir()?;
+    let lost = dir.path().join("lost.png");
+    let kept = dir.path().join("kept.png");
+    std::fs::write(&lost, [1, 2])?;
+    std::fs::write(&kept, [3, 4, 5])?;
+    // Remove the file after admission, without relying on a timing race.
+    let scan = tokmd_scan::__cli::scan_for_analysis(
+        &[lost.clone(), kept],
+        &Default::default(),
+        None,
+        &[],
+    )?;
+    let mut export = sample_export();
+    export.rows.clear();
+    let ctx = AnalysisContext {
+        export,
+        root: scan.root,
+        source: sample_source(),
+    };
+    let analyze = || {
+        tokmd_analysis::__scan::analyze_scanned(
+            ctx.clone(),
+            sample_request(AnalysisPreset::Supply),
+            &scan.selection,
+        )
+    };
+    std::fs::remove_file(&lost)?;
+    let receipt = analyze()?;
+    assert_eq!(receipt.status, ScanStatus::Partial);
+    let assets = receipt
+        .assets
+        .context("a failed size must not discard the other assets")?;
+    assert_eq!((assets.total_files, assets.total_bytes), (2, 3));
+    let rows = assets.top_files;
+    assert_eq!(rows.len(), 2);
+    let first = rows.first().context("readable asset")?;
+    assert!(first.path.ends_with("/kept.png"));
+    assert_eq!(first.bytes, 3);
+    let last = rows.last().context("unavailable size")?;
+    assert!(last.path.ends_with("/lost.png"));
+    assert_eq!(last.bytes, 0);
+    assert_eq!(receipt.warnings.len(), 1);
+    let warning = receipt.warnings.first().context("missing file warning")?;
+    assert!(
+        warning.contains(&last.path) && warning.contains("size unavailable"),
+        "{warning}"
+    );
+    // A directory also has a metadata length. Never bill it as file content.
+    std::fs::create_dir(&lost)?;
+    let replaced = analyze()?;
+    assert_eq!(replaced.status, ScanStatus::Partial);
+    let assets = replaced.assets.context("asset replaced by a directory")?;
+    assert_eq!((assets.total_files, assets.total_bytes), (2, 3));
+    assert!(
+        replaced
+            .warnings
+            .iter()
+            .any(|w| w.contains(&last.path) && w.contains("not a regular file"))
+    );
+    std::fs::remove_dir(&lost)?;
+    std::fs::write(lost, [1, 2])?;
+    let restored = analyze()?;
+    assert_eq!(restored.status, ScanStatus::Complete);
+    assert!(restored.warnings.is_empty());
+    let assets = restored.assets.context("restored assets")?;
+    assert_eq!((assets.total_files, assets.total_bytes), (2, 5));
+    Ok(())
+}

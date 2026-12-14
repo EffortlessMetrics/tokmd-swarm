@@ -43,21 +43,18 @@ pub(crate) fn deterministic_in_memory_scan_options(scan_opts: &ScanOptions) -> S
     effective
 }
 
-pub(crate) fn collect_pure_in_memory_rows(
-    inputs: &[InMemoryFile],
+pub(crate) fn collect_pure_in_memory_rows<'a>(
+    inputs: &'a [InMemoryFile],
     scan_opts: &ScanOptions,
     module_roots: &[String],
     module_depth: usize,
     children: ChildIncludeMode,
-) -> Result<(Vec<PathBuf>, Vec<FileRow>)> {
-    let paths = tokmd_scan::normalize_in_memory_paths(inputs)?;
+) -> Result<(tokmd_scan::__cli::LogicalFiles<'a>, Vec<FileRow>)> {
+    let files = tokmd_scan::__cli::LogicalFiles::new(inputs)?;
     let config = tokmd_scan::config_from_scan_options(scan_opts);
-    let row_inputs: Vec<tokmd_model::InMemoryRowInput<'_>> = paths
-        .iter()
-        .zip(inputs)
-        .map(|(path, input)| {
-            tokmd_model::InMemoryRowInput::new(path.as_path(), input.bytes.as_slice())
-        })
+    let row_inputs: Vec<_> = files
+        .entries()
+        .map(|(path, bytes)| tokmd_model::InMemoryRowInput::new(path, bytes))
         .collect();
     let rows = tokmd_model::try_collect_in_memory_file_rows(
         &row_inputs,
@@ -66,7 +63,7 @@ pub(crate) fn collect_pure_in_memory_rows(
         children,
         &config,
     )?;
-    Ok((paths, rows))
+    Ok((files, rows))
 }
 
 pub(crate) fn strip_virtual_export_prefix(

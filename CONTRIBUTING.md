@@ -38,7 +38,10 @@ guidance.
 For the `EffortlessMetrics/tokmd-swarm` environment, open **Settings >
 Codex Cloud > Environments**, choose **Edit** from the environment menu, and
 put this line in **Install script**. Use a setup checkout that contains the
-script and run it from the repository root.
+script and run it from the repository root. Only use a checkout whose setup
+script and dependency changes you trust. The install phase runs the current
+Rust and uv installers from their official sites. The Node archive and its
+checksum come from the same Node.js distribution service.
 
 ```bash
 bash docs/agent-workflows/codex-cloud-setup.sh
@@ -56,10 +59,14 @@ tools and workflow-specific versions on `PATH`.
 "$HOME/.local/share/tokmd-codex/uv/uv" --version
 ```
 
-The base Linux image supplies Git and a native C compiler for normal workspace development.
+Use a glibc-based Linux image for x86-64 or arm64 with Bash, curl, GNU
+coreutils, awk, GNU tar and xz. The image also needs Git and a native C
+compiler for workspace development.
 The image also needs the libatomic runtime (`libatomic1` on Debian/Ubuntu)
 for [official Node.js 25 and later Linux binaries](https://github.com/nodejs/node/blob/v26.x/BUILDING.md#official-binary-platforms-and-toolchains).
-Setup runs the downloaded Node.js binary to verify it starts.
+Setup verifies the reported Node.js version before switching the active
+link, including when it reuses a cached binary. It finishes by running the
+offline preflight.
 
 Both Rust toolchains include rustfmt and Clippy. Rust `1.95.0` matches
 the [MSRV CI step](.github/workflows/ci.yml) and the workspace minimum in
@@ -69,8 +76,8 @@ has no uv pin for this setup.
 
 The install phase needs approved access to the official Rust, Node.js and
 Astral release endpoints and the Cargo registry. It warms the Cargo cache
-with `cargo fetch --locked`. If a task checkout changes `Cargo.lock`, rerun
-setup with approved package access for that checkout. The runtime preflight
+with `cargo fetch --locked`. Review changes to `Cargo.lock` and the setup
+script before rerunning installation with approved package access. The runtime preflight
 below works offline. See the
 [Codex Cloud environment guide](https://learn.chatgpt.com/docs/environments/cloud-environments#customize-installation-and-startup).
 
@@ -92,7 +99,8 @@ bash docs/agent-workflows/codex-cloud-setup.sh --check
 This verifies Git, the C compiler, Node.js, uv, Rust, Cargo, rustfmt and
 Clippy. It checks both Rust toolchains and uses locked Cargo metadata on
 the minimum version to check the dependency cache. Automatic installation
-is disabled. If a check fails, rerun setup with approved package access.
+is disabled. If a check fails, inspect the failing tool or missing cache
+entry before rerunning installation from a trusted checkout.
 The preflight leaves compilation, Cargo Deny, whitelist checks and PR
 qualification to their normal commands.
 
