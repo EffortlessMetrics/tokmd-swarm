@@ -42,6 +42,8 @@ change to a release.
 
 ## Acceptance Matrix
 
+Use this matrix to plan checks. The recorded run below covers only part of it.
+
 | Consumer | Evidence to retain |
 | --- | --- |
 | Inspect a repository | Stable grouping and exclusions, including a repeated run with output under the input root. |
@@ -51,6 +53,38 @@ change to a release.
 | Refresh a bundle | Inject failures on initial creation, replacement and rollback. Inspect the public manifest and all referenced payloads at each boundary. |
 | Interpret metrics | Add unreadable, unsupported or excluded files to a known fixture and check that the smaller measured scope cannot fabricate an improvement. |
 | Use installed artifacts | Exercise the exact candidate under [#678](https://github.com/EffortlessMetrics/tokmd-swarm/issues/678) and installed consumers under [#680](https://github.com/EffortlessMetrics/tokmd-swarm/issues/680), including the supported [browser capabilities](../browser-capability-matrix.md). |
+
+## Recorded source check
+
+The [Linux job](https://github.com/EffortlessMetrics/tokmd-swarm/actions/runs/49244924484/job/151500495462) for [#692](https://github.com/EffortlessMetrics/tokmd-swarm/pull/692)
+tested `97e94c16adbc0a7e338c465e780bf47018b6d79a` with Rust 1.100.1 on
+`x86_64-unknown-linux-gnu`. That checkout combined head
+`08c38b6b3759905b847b183dafa862b5d7d8c674` with main
+`69ffafe4e8736ae81730159d23217a80560af384`. The change was documentation only.
+
+The workspace command `cargo test --locked --all-features` ran these
+integration targets in the `tokmd` package. Each reported zero failed,
+ignored or filtered tests.
+
+| Target | Passed | Observed behavior |
+| --- | ---: | --- |
+| [context_budget_accounting](../../crates/tokmd/tests/context_budget_accounting.rs) | 5 | Greedy and spread estimates for full and multibyte files, plus an absolute root. |
+| [context_head_tail_bounds](../../crates/tokmd/tests/context_head_tail_bounds.rs) | 1 | Bounded excerpts and repair for a giant line. |
+| [context_required_reads](../../crates/tokmd/tests/context_required_reads.rs) | 5 | Failure exit and completion, absolute input and three output conflicts. |
+
+The same run passed the other linked product examples. In the CLI
+package, `markdown_output` passed 12 tests, `cyclonedx_integration` 7,
+`cli_output_formats` 13, `bdd_module_scenarios_w50` 8, `cli_run_redaction` 11,
+`cross_crate_w58` 37, `cli_syntax_integration` 15 and `cli_badge_e2e` 8.
+The analysis library passed 24 cases in `git::moved_tests::bdd`. The CLI
+library passed nine cases in `bundle_generation::tests`, including failed
+replacement and restoration. The [documentation job](https://github.com/EffortlessMetrics/tokmd-swarm/actions/runs/49244924484/job/151500495538)
+passed its artifact and drift checks.
+
+These counts describe that checkout. They leave crash and power-loss
+recovery, installed packages, browser bundles and release acceptance
+unverified. The measurement and comparison work in #688 and #689 remains
+open. Recheck changed behavior against the source being evaluated.
 
 ## Validation
 

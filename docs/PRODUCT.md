@@ -18,8 +18,9 @@ works on its own and as a producer in the Effortless Metrics stack.
 
 ## Product Invariants
 
-These are the contracts we test. The [implementation plan](plans/product-evidence-alignment.md)
-records remaining gaps and the evidence each repair needs.
+Use these requirements to evaluate a result. The
+[implementation plan](plans/product-evidence-alignment.md) distinguishes
+tested behavior from open questions.
 
 ### 1. One Scan, Many Views
 
@@ -71,8 +72,10 @@ single source line is very long.
 
 For each required read, emit the selected content or report failure.
 Identify any explicitly supported partial outcome. A complete bundle
-must agree with its inventory, counts and diagnostics. If replacement
-fails, readers must never see a complete manifest for mixed generations.
+must agree with its inventory, counts and diagnostics. After a failed
+replacement, check the manifest and every payload before accepting a
+generation. [Injected failures](../crates/tokmd/src/bundle_generation/tests.rs)
+exercise restoration of the earlier files. Crash durability remains unverified.
 
 ## Safety Posture
 
@@ -84,19 +87,23 @@ that threshold.
 
 ## Capabilities
 
-| Capability | Feature |
-| :--- | :--- |
-| **Human Summary** | Markdown tables, TSV, Top-N compaction, tree views. |
-| **Machine Receipt** | Versioned JSON receipt families, CycloneDX SBOM. |
-| **Pipeline Feed** | Streaming JSONL/CSV exports. |
-| **Monorepo View** | Module rollup (`crates/`, `packages/`). |
-| **Safety** | Redaction, path normalization, ignore profiles. |
-| **Derived Analytics** | Doc density, test density, distribution, COCOMO. |
-| **Git Intelligence** | Hotspots, freshness, coupling, bus factor. |
-| **Context Planning** | Model-neutral token estimation and window-fit analysis. |
-| **Context Packing** | Estimate-budgeted file selection with explicit policies. |
-| **Advisory Syntax** | `tokmd syntax` for users and `cargo xtask ast-shadow-compare` for development. |
-| **Visualization** | SVG badges, Mermaid diagrams, HTML reports, tree output. |
+These examples describe the source build covered by the
+[recorded Linux run](plans/product-evidence-alignment.md#recorded-source-check).
+Each link points to a test of the stated behavior. A release needs its
+own installed-consumer checks.
+
+| Capability | Example covered by a test |
+| --- | --- |
+| Human summary | [Language and module tables in Markdown](../crates/tokmd/tests/markdown_output.rs) |
+| Machine receipt | [CycloneDX component inventory and metadata](../crates/tokmd/tests/cyclonedx_integration.rs) |
+| Pipeline feed | [CSV headers and JSONL metadata and file rows](../crates/tokmd/tests/cli_output_formats.rs) |
+| Monorepo view | [Module grouping by depth and normalized keys](../crates/tokmd/tests/bdd_module_scenarios_w50.rs) |
+| Redaction | [Names and exclusions in run metadata](../crates/tokmd/tests/cli_run_redaction.rs) |
+| Derived analytics | [Documentation density and COCOMO estimates](../crates/tokmd/tests/cross_crate_w58.rs) |
+| Git history | [Hotspot order, coupling, freshness and author counts](../crates/tokmd-analysis/src/git/tests/bdd.rs) |
+| Context packing | [Policy estimates charged by greedy and spread selection](../crates/tokmd/tests/context_budget_accounting.rs) |
+| Advisory syntax | [Partial receipts, exclusions and read failures](../crates/tokmd/tests/cli_syntax_integration.rs) |
+| Visualization | [SVG badge output and invalid metrics](../crates/tokmd/tests/cli_badge_e2e.rs) |
 
 ## Analysis Presets
 
