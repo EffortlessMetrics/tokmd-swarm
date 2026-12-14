@@ -1858,3 +1858,17 @@ fn test_cyclonedx_snapshot_deterministic() -> Result<(), Box<dyn std::error::Err
     insta::assert_snapshot!(common::cyclonedx_snapshot(&pretty));
     Ok(())
 }
+
+#[test]
+#[should_panic(expected = "expected one CycloneDX tool version matching this build")]
+fn cyclonedx_snapshot_rejects_a_stale_version() {
+    common::cyclonedx_snapshot(r#"{"name": "tokmd", "version": "stale"}"#);
+}
+
+#[test]
+#[should_panic(expected = "expected one CycloneDX tool version matching this build")]
+fn cyclonedx_snapshot_rejects_repeated_versions() {
+    let version = env!("CARGO_PKG_VERSION");
+    let tool = format!(r#"{{"name": "tokmd", "version": "{version}"}}"#);
+    common::cyclonedx_snapshot(&format!("[{tool}, {tool}]"));
+}
