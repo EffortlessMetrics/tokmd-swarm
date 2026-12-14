@@ -1,0 +1,2796 @@
+# Approved panic-family entries. See docs/NO_PANIC_POLICY.md.
+
+schema_version = "0.3"
+
+[[allow]]
+id = "panic-16103"
+path = "crates/tokmd-gate/src/evaluate/rule.rs"
+family = "unreachable"
+classification = "production"
+owner = "tokmd-gate"
+explanation = "receipted baseline debt; remove or make fallible before expiry"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "macro_invocation"
+container = "evaluate_rule"
+callee = "unreachable"
+receiver_fingerprint = ""
+
+[allow.last_seen]
+line = 63
+column = 32
+
+[[allow]]
+id = "panic-16104"
+path = "crates/tokmd-gate/src/lib.rs"
+family = "unwrap"
+classification = "test_helper"
+owner = "tokmd-gate"
+explanation = "test helper; preferred fix is fallible test utilities"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "method_call"
+container = "tests::policy_config_from_toml"
+callee = "unwrap"
+receiver_fingerprint = "PolicyConfig :: from_toml (toml)"
+
+[allow.last_seen]
+line = 197
+column = 21
+
+[[allow]]
+id = "panic-16105"
+path = "crates/tokmd-gate/src/lib.rs"
+family = "unwrap"
+classification = "test_helper"
+owner = "tokmd-gate"
+explanation = "test helper; preferred fix is fallible test utilities"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "method_call"
+container = "tests::ratchet_config_from_toml"
+callee = "unwrap"
+receiver_fingerprint = "RatchetConfig :: from_toml (toml)"
+
+[allow.last_seen]
+line = 223
+column = 21
+
+[[allow]]
+id = "panic-16106"
+path = "crates/tokmd-gate/src/pointer.rs"
+family = "range_indexing"
+classification = "production"
+owner = "tokmd-gate"
+explanation = "receipted baseline debt; remove or make fallible before expiry"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "indexing"
+container = "resolve_pointer"
+callee = "[]"
+receiver_fingerprint = "pointer[1 ..]"
+
+[allow.last_seen]
+line = 40
+column = 17
+
+[[allow]]
+id = "panic-16107"
+path = "crates/tokmd-gate/src/ratchet/change.rs"
+family = "expect"
+classification = "test_helper"
+owner = "tokmd-gate"
+explanation = "test helper; preferred fix is fallible test utilities"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "method_call"
+container = "tests::zero_to_nonzero_is_unbounded_increase"
+callee = "expect"
+receiver_fingerprint = "percentage_change (Some (0.0) , 1.0)"
+
+[allow.last_seen]
+line = 33
+column = 18
+
+[[allow]]
+id = "panic-16108"
+path = "crates/tokmd-gate/src/ratchet/evaluate.rs"
+family = "expect"
+classification = "test_helper"
+owner = "tokmd-gate"
+explanation = "test helper; preferred fix is fallible test utilities"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "method_call"
+container = "tests::negative_change_is_reported_and_passes"
+callee = "expect"
+receiver_fingerprint = "result . change_pct"
+
+[allow.last_seen]
+line = 371
+column = 18
+
+[[allow]]
+id = "panic-16109"
+path = "crates/tokmd-gate/src/ratchet/evaluate.rs"
+family = "expect"
+classification = "test_helper"
+owner = "tokmd-gate"
+explanation = "test helper; preferred fix is fallible test utilities"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "method_call"
+container = "tests::passes_when_current_is_within_max_increase"
+callee = "expect"
+receiver_fingerprint = "result . change_pct"
+
+[allow.last_seen]
+line = 208
+column = 18
+
+[[allow]]
+id = "panic-16110"
+path = "crates/tokmd-gate/src/ratchet.rs"
+family = "unwrap"
+classification = "test_helper"
+owner = "tokmd-gate"
+explanation = "test helper; preferred fix is fallible test utilities"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "method_call"
+container = "tests::test_ratchet_acceptable_increase"
+callee = "unwrap"
+receiver_fingerprint = "result . change_pct"
+
+[allow.last_seen]
+line = 51
+column = 18
+
+[[allow]]
+id = "panic-16111"
+path = "crates/tokmd-gate/src/ratchet.rs"
+family = "unwrap"
+classification = "test_helper"
+owner = "tokmd-gate"
+explanation = "test helper; preferred fix is fallible test utilities"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "method_call"
+container = "tests::test_ratchet_config_from_toml"
+callee = "unwrap"
+receiver_fingerprint = "RatchetConfig :: from_toml (toml)"
+
+[allow.last_seen]
+line = 364
+column = 21
+
+[[allow]]
+id = "panic-16112"
+path = "crates/tokmd-gate/src/types.rs"
+family = "unwrap"
+classification = "test_helper"
+owner = "tokmd-gate"
+explanation = "test helper; preferred fix is fallible test utilities"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "method_call"
+container = "tests::test_parse_policy"
+callee = "unwrap"
+receiver_fingerprint = "PolicyConfig :: from_toml (toml)"
+
+[allow.last_seen]
+line = 399
+column = 21
+
+[[allow]]
+id = "panic-16113"
+path = "crates/tokmd-gate/src/types.rs"
+family = "unwrap"
+classification = "test_helper"
+owner = "tokmd-gate"
+explanation = "test helper; preferred fix is fallible test utilities"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "method_call"
+container = "tests::test_policy_from_file"
+callee = "unwrap"
+receiver_fingerprint = "PolicyConfig :: from_file (& path)"
+
+[allow.last_seen]
+line = 459
+column = 21
+
+[[allow]]
+id = "panic-16114"
+path = "crates/tokmd-gate/src/types.rs"
+family = "unwrap"
+classification = "test_helper"
+owner = "tokmd-gate"
+explanation = "test helper; preferred fix is fallible test utilities"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "method_call"
+container = "tests::test_policy_from_file"
+callee = "unwrap"
+receiver_fingerprint = "SystemTime :: now () . duration_since (UNIX_EPOCH)"
+
+[allow.last_seen]
+line = 452
+column = 20
+
+[[allow]]
+id = "panic-16115"
+path = "crates/tokmd-gate/src/types.rs"
+family = "unwrap"
+classification = "test_helper"
+owner = "tokmd-gate"
+explanation = "test helper; preferred fix is fallible test utilities"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "method_call"
+container = "tests::test_policy_from_file"
+callee = "unwrap"
+receiver_fingerprint = "std :: fs :: write (& path , toml)"
+
+[allow.last_seen]
+line = 457
+column = 8
+
+[[allow]]
+id = "panic-16116"
+path = "crates/tokmd-gate/tests/bdd.rs"
+family = "unwrap"
+classification = "test_helper"
+owner = "tokmd-gate"
+explanation = "test helper; preferred fix is fallible test utilities"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "method_call"
+container = "given_ratchet_toml_when_parsed_then_config_is_correct"
+callee = "unwrap"
+receiver_fingerprint = "tokmd_gate :: RatchetConfig :: from_toml (toml)"
+
+[allow.last_seen]
+line = 832
+column = 17
+
+[[allow]]
+id = "panic-16117"
+path = "crates/tokmd-gate/tests/bdd.rs"
+family = "unwrap"
+classification = "test_helper"
+owner = "tokmd-gate"
+explanation = "test helper; preferred fix is fallible test utilities"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "method_call"
+container = "given_toml_with_all_operators_when_parsed_then_all_rules_load"
+callee = "unwrap"
+receiver_fingerprint = "PolicyConfig :: from_toml (toml)"
+
+[allow.last_seen]
+line = 721
+column = 17
+
+[[allow]]
+id = "panic-16118"
+path = "crates/tokmd-gate/tests/bdd.rs"
+family = "unwrap"
+classification = "test_helper"
+owner = "tokmd-gate"
+explanation = "test helper; preferred fix is fallible test utilities"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "method_call"
+container = "given_toml_with_negate_and_level_when_parsed_then_fields_set"
+callee = "unwrap"
+receiver_fingerprint = "PolicyConfig :: from_toml (toml)"
+
+[allow.last_seen]
+line = 741
+column = 17
+
+[[allow]]
+id = "panic-16119"
+path = "crates/tokmd-gate/tests/bdd.rs"
+family = "element_indexing"
+classification = "test_helper"
+owner = "tokmd-gate"
+explanation = "test helper; preferred fix is fallible test utilities"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "indexing"
+container = "given_failing_rule_with_custom_message_when_evaluated_then_message_is_set"
+callee = "[]"
+receiver_fingerprint = "result . rule_results[0]"
+
+[allow.last_seen]
+line = 804
+column = 14
+
+[[allow]]
+id = "panic-16120"
+path = "crates/tokmd-gate/tests/bdd.rs"
+family = "element_indexing"
+classification = "test_helper"
+owner = "tokmd-gate"
+explanation = "test helper; preferred fix is fallible test utilities"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "indexing"
+container = "given_license_not_in_approved_list_when_in_rule_evaluated_then_fails_with_message"
+callee = "[]"
+receiver_fingerprint = "result . rule_results[0]"
+
+[allow.last_seen]
+line = 335
+column = 23
+
+[[allow]]
+id = "panic-16121"
+path = "crates/tokmd-gate/tests/bdd.rs"
+family = "element_indexing"
+classification = "test_helper"
+owner = "tokmd-gate"
+explanation = "test helper; preferred fix is fallible test utilities"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "indexing"
+container = "given_passing_rule_when_evaluated_then_actual_is_set_and_message_is_none"
+callee = "[]"
+receiver_fingerprint = "result . rule_results[0]"
+
+[allow.last_seen]
+line = 790
+column = 14
+
+[[allow]]
+id = "panic-16122"
+path = "crates/tokmd-gate/tests/bdd.rs"
+family = "element_indexing"
+classification = "test_helper"
+owner = "tokmd-gate"
+explanation = "test helper; preferred fix is fallible test utilities"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "indexing"
+container = "given_toml_with_negate_and_level_when_parsed_then_fields_set"
+callee = "[]"
+receiver_fingerprint = "config . rules[0]"
+
+[allow.last_seen]
+line = 742
+column = 13
+
+[[allow]]
+id = "panic-16123"
+path = "crates/tokmd-gate/tests/deep.rs"
+family = "unwrap"
+classification = "test_helper"
+owner = "tokmd-gate"
+explanation = "test helper; preferred fix is fallible test utilities"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "method_call"
+container = "eval_single"
+callee = "unwrap"
+receiver_fingerprint = "result . rule_results . into_iter () . next ()"
+
+[allow.last_seen]
+line = 47
+column = 4
+
+[[allow]]
+id = "panic-16124"
+path = "crates/tokmd-gate/tests/deep.rs"
+family = "unwrap"
+classification = "test_helper"
+owner = "tokmd-gate"
+explanation = "test helper; preferred fix is fallible test utilities"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "method_call"
+container = "ratchet_deep::ratchet_percentage_calculation_accuracy"
+callee = "unwrap"
+receiver_fingerprint = "rr . change_pct"
+
+[allow.last_seen]
+line = 866
+column = 18
+
+[[allow]]
+id = "panic-16125"
+path = "crates/tokmd-gate/tests/deep.rs"
+family = "unwrap"
+classification = "test_helper"
+owner = "tokmd-gate"
+explanation = "test helper; preferred fix is fallible test utilities"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "method_call"
+container = "ratchet_file::ratchet_config_from_file_roundtrip"
+callee = "unwrap"
+receiver_fingerprint = "RatchetConfig :: from_file (& path)"
+
+[allow.last_seen]
+line = 1108
+column = 21
+
+[[allow]]
+id = "panic-16126"
+path = "crates/tokmd-gate/tests/deep.rs"
+family = "unwrap"
+classification = "test_helper"
+owner = "tokmd-gate"
+explanation = "test helper; preferred fix is fallible test utilities"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "method_call"
+container = "ratchet_file::ratchet_config_from_file_roundtrip"
+callee = "unwrap"
+receiver_fingerprint = "SystemTime :: now () . duration_since (UNIX_EPOCH)"
+
+[allow.last_seen]
+line = 1101
+column = 20
+
+[[allow]]
+id = "panic-16127"
+path = "crates/tokmd-gate/tests/deep.rs"
+family = "unwrap"
+classification = "test_helper"
+owner = "tokmd-gate"
+explanation = "test helper; preferred fix is fallible test utilities"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "method_call"
+container = "ratchet_file::ratchet_config_from_file_roundtrip"
+callee = "unwrap"
+receiver_fingerprint = "std :: fs :: write (& path , toml)"
+
+[allow.last_seen]
+line = 1106
+column = 8
+
+[[allow]]
+id = "panic-16128"
+path = "crates/tokmd-gate/tests/deep.rs"
+family = "unwrap"
+classification = "test_helper"
+owner = "tokmd-gate"
+explanation = "test helper; preferred fix is fallible test utilities"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "method_call"
+container = "serde_deep::full_policy_config_roundtrip_toml_json"
+callee = "unwrap"
+receiver_fingerprint = "PolicyConfig :: from_toml (toml)"
+
+[allow.last_seen]
+line = 1000
+column = 21
+
+[[allow]]
+id = "panic-16129"
+path = "crates/tokmd-gate/tests/deep.rs"
+family = "unwrap"
+classification = "test_helper"
+owner = "tokmd-gate"
+explanation = "test helper; preferred fix is fallible test utilities"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "method_call"
+container = "serde_deep::full_policy_config_roundtrip_toml_json"
+callee = "unwrap"
+receiver_fingerprint = "serde_json :: from_str (& json_str)"
+
+[allow.last_seen]
+line = 1004
+column = 33
+
+[[allow]]
+id = "panic-16130"
+path = "crates/tokmd-gate/tests/deep.rs"
+family = "unwrap"
+classification = "test_helper"
+owner = "tokmd-gate"
+explanation = "test helper; preferred fix is fallible test utilities"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "method_call"
+container = "serde_deep::full_policy_config_roundtrip_toml_json"
+callee = "unwrap"
+receiver_fingerprint = "serde_json :: to_string (& config)"
+
+[allow.last_seen]
+line = 1003
+column = 23
+
+[[allow]]
+id = "panic-16131"
+path = "crates/tokmd-gate/tests/deep.rs"
+family = "unwrap"
+classification = "test_helper"
+owner = "tokmd-gate"
+explanation = "test helper; preferred fix is fallible test utilities"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "method_call"
+container = "serde_deep::gate_result_with_mixed_results_roundtrip"
+callee = "unwrap"
+receiver_fingerprint = "serde_json :: from_str (& json_str)"
+
+[allow.last_seen]
+line = 1072
+column = 31
+
+[[allow]]
+id = "panic-16132"
+path = "crates/tokmd-gate/tests/deep.rs"
+family = "unwrap"
+classification = "test_helper"
+owner = "tokmd-gate"
+explanation = "test helper; preferred fix is fallible test utilities"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "method_call"
+container = "serde_deep::gate_result_with_mixed_results_roundtrip"
+callee = "unwrap"
+receiver_fingerprint = "serde_json :: to_string (& gate)"
+
+[allow.last_seen]
+line = 1071
+column = 23
+
+[[allow]]
+id = "panic-16133"
+path = "crates/tokmd-gate/tests/deep.rs"
+family = "unwrap"
+classification = "test_helper"
+owner = "tokmd-gate"
+explanation = "test helper; preferred fix is fallible test utilities"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "method_call"
+container = "serde_deep::policy_rule_all_operators_roundtrip_json"
+callee = "unwrap"
+receiver_fingerprint = "serde_json :: from_str (& json_str)"
+
+[allow.last_seen]
+line = 964
+column = 37
+
+[[allow]]
+id = "panic-16134"
+path = "crates/tokmd-gate/tests/deep.rs"
+family = "unwrap"
+classification = "test_helper"
+owner = "tokmd-gate"
+explanation = "test helper; preferred fix is fallible test utilities"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "method_call"
+container = "serde_deep::policy_rule_all_operators_roundtrip_json"
+callee = "unwrap"
+receiver_fingerprint = "serde_json :: to_string (op)"
+
+[allow.last_seen]
+line = 963
+column = 27
+
+[[allow]]
+id = "panic-16135"
+path = "crates/tokmd-gate/tests/deep.rs"
+family = "unwrap"
+classification = "test_helper"
+owner = "tokmd-gate"
+explanation = "test helper; preferred fix is fallible test utilities"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "method_call"
+container = "serde_deep::ratchet_config_roundtrip_toml_json"
+callee = "unwrap"
+receiver_fingerprint = "RatchetConfig :: from_toml (toml)"
+
+[allow.last_seen]
+line = 1030
+column = 21
+
+[[allow]]
+id = "panic-16136"
+path = "crates/tokmd-gate/tests/deep.rs"
+family = "unwrap"
+classification = "test_helper"
+owner = "tokmd-gate"
+explanation = "test helper; preferred fix is fallible test utilities"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "method_call"
+container = "serde_deep::ratchet_config_roundtrip_toml_json"
+callee = "unwrap"
+receiver_fingerprint = "serde_json :: from_str (& json_str)"
+
+[allow.last_seen]
+line = 1032
+column = 34
+
+[[allow]]
+id = "panic-16137"
+path = "crates/tokmd-gate/tests/deep.rs"
+family = "unwrap"
+classification = "test_helper"
+owner = "tokmd-gate"
+explanation = "test helper; preferred fix is fallible test utilities"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "method_call"
+container = "serde_deep::ratchet_config_roundtrip_toml_json"
+callee = "unwrap"
+receiver_fingerprint = "serde_json :: to_string (& config)"
+
+[allow.last_seen]
+line = 1031
+column = 23
+
+[[allow]]
+id = "panic-16138"
+path = "crates/tokmd-gate/tests/deep.rs"
+family = "unwrap"
+classification = "test_helper"
+owner = "tokmd-gate"
+explanation = "test helper; preferred fix is fallible test utilities"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "method_call"
+container = "serde_deep::rule_level_roundtrip_json"
+callee = "unwrap"
+receiver_fingerprint = "serde_json :: from_str (& json_str)"
+
+[allow.last_seen]
+line = 973
+column = 34
+
+[[allow]]
+id = "panic-16139"
+path = "crates/tokmd-gate/tests/deep.rs"
+family = "unwrap"
+classification = "test_helper"
+owner = "tokmd-gate"
+explanation = "test helper; preferred fix is fallible test utilities"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "method_call"
+container = "serde_deep::rule_level_roundtrip_json"
+callee = "unwrap"
+receiver_fingerprint = "serde_json :: to_string (level)"
+
+[allow.last_seen]
+line = 972
+column = 27
+
+[[allow]]
+id = "panic-16140"
+path = "crates/tokmd-gate/tests/deep.rs"
+family = "element_indexing"
+classification = "test_helper"
+owner = "tokmd-gate"
+explanation = "test helper; preferred fix is fallible test utilities"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "indexing"
+container = "ratchet_deep::ratchet_percentage_calculation_accuracy"
+callee = "[]"
+receiver_fingerprint = "result . ratchet_results[0]"
+
+[allow.last_seen]
+line = 863
+column = 18
+
+[[allow]]
+id = "panic-16141"
+path = "crates/tokmd-gate/tests/deep_gate_round2_w51.rs"
+family = "unwrap"
+classification = "test_helper"
+owner = "tokmd-gate"
+explanation = "test helper; preferred fix is fallible test utilities"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "method_call"
+container = "gate_result_deterministic_json"
+callee = "unwrap"
+receiver_fingerprint = "serde_json :: to_string (& r1)"
+
+[allow.last_seen]
+line = 627
+column = 13
+
+[[allow]]
+id = "panic-16142"
+path = "crates/tokmd-gate/tests/deep_gate_round2_w51.rs"
+family = "unwrap"
+classification = "test_helper"
+owner = "tokmd-gate"
+explanation = "test helper; preferred fix is fallible test utilities"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "method_call"
+container = "gate_result_deterministic_json"
+callee = "unwrap"
+receiver_fingerprint = "serde_json :: to_string (& r2)"
+
+[allow.last_seen]
+line = 628
+column = 13
+
+[[allow]]
+id = "panic-16143"
+path = "crates/tokmd-gate/tests/deep_gate_round2_w51.rs"
+family = "unwrap"
+classification = "test_helper"
+owner = "tokmd-gate"
+explanation = "test helper; preferred fix is fallible test utilities"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "method_call"
+container = "gate_result_serde_roundtrip"
+callee = "unwrap"
+receiver_fingerprint = "serde_json :: from_str (& json)"
+
+[allow.last_seen]
+line = 659
+column = 27
+
+[[allow]]
+id = "panic-16144"
+path = "crates/tokmd-gate/tests/deep_gate_round2_w51.rs"
+family = "unwrap"
+classification = "test_helper"
+owner = "tokmd-gate"
+explanation = "test helper; preferred fix is fallible test utilities"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "method_call"
+container = "gate_result_serde_roundtrip"
+callee = "unwrap"
+receiver_fingerprint = "serde_json :: to_string (& result)"
+
+[allow.last_seen]
+line = 658
+column = 15
+
+[[allow]]
+id = "panic-16145"
+path = "crates/tokmd-gate/tests/deep_gate_round2_w51.rs"
+family = "unwrap"
+classification = "test_helper"
+owner = "tokmd-gate"
+explanation = "test helper; preferred fix is fallible test utilities"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "method_call"
+container = "ratchet_gate_result_serde_roundtrip"
+callee = "unwrap"
+receiver_fingerprint = "serde_json :: from_str (& json)"
+
+[allow.last_seen]
+line = 676
+column = 34
+
+[[allow]]
+id = "panic-16146"
+path = "crates/tokmd-gate/tests/deep_gate_round2_w51.rs"
+family = "unwrap"
+classification = "test_helper"
+owner = "tokmd-gate"
+explanation = "test helper; preferred fix is fallible test utilities"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "method_call"
+container = "ratchet_gate_result_serde_roundtrip"
+callee = "unwrap"
+receiver_fingerprint = "serde_json :: to_string (& result)"
+
+[allow.last_seen]
+line = 675
+column = 15
+
+[[allow]]
+id = "panic-16147"
+path = "crates/tokmd-gate/tests/deep_gate_round2_w51.rs"
+family = "unwrap"
+classification = "test_helper"
+owner = "tokmd-gate"
+explanation = "test helper; preferred fix is fallible test utilities"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "method_call"
+container = "ratchet_result_deterministic_json"
+callee = "unwrap"
+receiver_fingerprint = "serde_json :: to_string (& r1)"
+
+[allow.last_seen]
+line = 646
+column = 13
+
+[[allow]]
+id = "panic-16148"
+path = "crates/tokmd-gate/tests/deep_gate_round2_w51.rs"
+family = "unwrap"
+classification = "test_helper"
+owner = "tokmd-gate"
+explanation = "test helper; preferred fix is fallible test utilities"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "method_call"
+container = "ratchet_result_deterministic_json"
+callee = "unwrap"
+receiver_fingerprint = "serde_json :: to_string (& r2)"
+
+[allow.last_seen]
+line = 647
+column = 13
+
+[[allow]]
+id = "panic-16149"
+path = "crates/tokmd-gate/tests/deep_gate_round2_w51.rs"
+family = "unwrap"
+classification = "test_helper"
+owner = "tokmd-gate"
+explanation = "test helper; preferred fix is fallible test utilities"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "method_call"
+container = "toml_policy_allow_missing_treats_absent_as_pass"
+callee = "unwrap"
+receiver_fingerprint = "PolicyConfig :: from_toml (r#\" allow_missing = true [[rules]] name = \"check_missing\" pointer = \"/nonexistent\" op = \"lte\" value = 100 \"# ,)"
+
+[allow.last_seen]
+line = 174
+column = 17
+
+[[allow]]
+id = "panic-16150"
+path = "crates/tokmd-gate/tests/deep_gate_round2_w51.rs"
+family = "unwrap"
+classification = "test_helper"
+owner = "tokmd-gate"
+explanation = "test helper; preferred fix is fallible test utilities"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "method_call"
+container = "toml_policy_fail_fast_stops_on_first_error"
+callee = "unwrap"
+receiver_fingerprint = "PolicyConfig :: from_toml (r#\" fail_fast = true [[rules]] name = \"first\" pointer = \"/a\" op = \"eq\" value = 999 [[rules]] name = \"second\" pointer = \"/b\" op = \"eq\"…#6b2d31eab2dc0410"
+
+[allow.last_seen]
+line = 147
+column = 17
+
+[[allow]]
+id = "panic-16151"
+path = "crates/tokmd-gate/tests/deep_gate_round2_w51.rs"
+family = "unwrap"
+classification = "test_helper"
+owner = "tokmd-gate"
+explanation = "test helper; preferred fix is fallible test utilities"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "method_call"
+container = "toml_policy_multiple_rules_mixed"
+callee = "unwrap"
+receiver_fingerprint = "PolicyConfig :: from_toml (r#\" [[rules]] name = \"max_tokens\" pointer = \"/tokens\" op = \"lte\" value = 1000 [[rules]] name = \"min_files\" pointer = \"/files\" op = \"g…#dbdba7f8f6ef7068"
+
+[allow.last_seen]
+line = 123
+column = 17
+
+[[allow]]
+id = "panic-16152"
+path = "crates/tokmd-gate/tests/deep_gate_round2_w51.rs"
+family = "unwrap"
+classification = "test_helper"
+owner = "tokmd-gate"
+explanation = "test helper; preferred fix is fallible test utilities"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "method_call"
+container = "toml_policy_single_rule_fail"
+callee = "unwrap"
+receiver_fingerprint = "PolicyConfig :: from_toml (r#\" [[rules]] name = \"max_tokens\" pointer = \"/tokens\" op = \"lte\" value = 100 \"# ,)"
+
+[allow.last_seen]
+line = 105
+column = 17
+
+[[allow]]
+id = "panic-16153"
+path = "crates/tokmd-gate/tests/deep_gate_round2_w51.rs"
+family = "unwrap"
+classification = "test_helper"
+owner = "tokmd-gate"
+explanation = "test helper; preferred fix is fallible test utilities"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "method_call"
+container = "toml_policy_single_rule_pass"
+callee = "unwrap"
+receiver_fingerprint = "PolicyConfig :: from_toml (r#\" [[rules]] name = \"max_tokens\" pointer = \"/tokens\" op = \"lte\" value = 1000 \"# ,)"
+
+[allow.last_seen]
+line = 87
+column = 17
+
+[[allow]]
+id = "panic-16154"
+path = "crates/tokmd-gate/tests/deep_gate_round2_w51.rs"
+family = "unwrap"
+classification = "test_helper"
+owner = "tokmd-gate"
+explanation = "test helper; preferred fix is fallible test utilities"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "method_call"
+container = "toml_ratchet_config_parse"
+callee = "unwrap"
+receiver_fingerprint = "RatchetConfig :: from_toml (r#\" fail_fast = true allow_missing_baseline = true allow_missing_current = false [[rules]] pointer = \"/complexity\" max_increase_pct …#9d10b79af427739d"
+
+[allow.last_seen]
+line = 193
+column = 17
+
+[[allow]]
+id = "panic-16155"
+path = "crates/tokmd-gate/tests/deep_gate_w47.rs"
+family = "unwrap"
+classification = "test_helper"
+owner = "tokmd-gate"
+explanation = "test helper; preferred fix is fallible test utilities"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "method_call"
+container = "toml_defaults_applied"
+callee = "unwrap"
+receiver_fingerprint = "PolicyConfig :: from_toml (toml)"
+
+[allow.last_seen]
+line = 705
+column = 17
+
+[[allow]]
+id = "panic-16156"
+path = "crates/tokmd-gate/tests/deep_gate_w47.rs"
+family = "unwrap"
+classification = "test_helper"
+owner = "tokmd-gate"
+explanation = "test helper; preferred fix is fallible test utilities"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "method_call"
+container = "toml_roundtrip_complex_policy"
+callee = "unwrap"
+receiver_fingerprint = "PolicyConfig :: from_toml (toml)"
+
+[allow.last_seen]
+line = 686
+column = 17
+
+[[allow]]
+id = "panic-16157"
+path = "crates/tokmd-gate/tests/deep_w42.rs"
+family = "unwrap"
+classification = "test_helper"
+owner = "tokmd-gate"
+explanation = "test helper; preferred fix is fallible test utilities"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "method_call"
+container = "ratchet_config_from_toml_roundtrip"
+callee = "unwrap"
+receiver_fingerprint = "RatchetConfig :: from_toml (toml)"
+
+[allow.last_seen]
+line = 684
+column = 17
+
+[[allow]]
+id = "panic-16158"
+path = "crates/tokmd-gate/tests/deep_w42.rs"
+family = "unwrap"
+classification = "test_helper"
+owner = "tokmd-gate"
+explanation = "test helper; preferred fix is fallible test utilities"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "method_call"
+container = "toml_all_operators"
+callee = "unwrap"
+receiver_fingerprint = "PolicyConfig :: from_toml (& toml)"
+
+[allow.last_seen]
+line = 798
+column = 21
+
+[[allow]]
+id = "panic-16159"
+path = "crates/tokmd-gate/tests/deep_w42.rs"
+family = "unwrap"
+classification = "test_helper"
+owner = "tokmd-gate"
+explanation = "test helper; preferred fix is fallible test utilities"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "method_call"
+container = "toml_complex_policy_with_all_options"
+callee = "unwrap"
+receiver_fingerprint = "PolicyConfig :: from_toml (toml)"
+
+[allow.last_seen]
+line = 417
+column = 17
+
+[[allow]]
+id = "panic-16160"
+path = "crates/tokmd-gate/tests/deep_w42.rs"
+family = "unwrap"
+classification = "test_helper"
+owner = "tokmd-gate"
+explanation = "test helper; preferred fix is fallible test utilities"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "method_call"
+container = "toml_minimal_policy"
+callee = "unwrap"
+receiver_fingerprint = "PolicyConfig :: from_toml (toml)"
+
+[allow.last_seen]
+line = 437
+column = 17
+
+[[allow]]
+id = "panic-16161"
+path = "crates/tokmd-gate/tests/deep_w66.rs"
+family = "unwrap"
+classification = "test_helper"
+owner = "tokmd-gate"
+explanation = "test helper; preferred fix is fallible test utilities"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "method_call"
+container = "policy_config_from_toml_multiple_rules"
+callee = "unwrap"
+receiver_fingerprint = "PolicyConfig :: from_toml (toml)"
+
+[allow.last_seen]
+line = 406
+column = 14
+
+[[allow]]
+id = "panic-16162"
+path = "crates/tokmd-gate/tests/deep_w66.rs"
+family = "unwrap"
+classification = "test_helper"
+owner = "tokmd-gate"
+explanation = "test helper; preferred fix is fallible test utilities"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "method_call"
+container = "ratchet_config_from_toml_with_max_value"
+callee = "unwrap"
+receiver_fingerprint = "RatchetConfig :: from_toml (toml)"
+
+[allow.last_seen]
+line = 427
+column = 14
+
+[[allow]]
+id = "panic-16163"
+path = "crates/tokmd-gate/tests/edge_cases.rs"
+family = "unwrap"
+classification = "test_helper"
+owner = "tokmd-gate"
+explanation = "test helper; preferred fix is fallible test utilities"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "method_call"
+container = "evaluate_single"
+callee = "unwrap"
+receiver_fingerprint = "result . rule_results . into_iter () . next ()"
+
+[allow.last_seen]
+line = 567
+column = 4
+
+[[allow]]
+id = "panic-16164"
+path = "crates/tokmd-gate/tests/edge_cases.rs"
+family = "unwrap"
+classification = "test_helper"
+owner = "tokmd-gate"
+explanation = "test helper; preferred fix is fallible test utilities"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "method_call"
+container = "serde_roundtrips::gate_result_roundtrip_through_json"
+callee = "unwrap"
+receiver_fingerprint = "serde_json :: from_str (& json)"
+
+[allow.last_seen]
+line = 334
+column = 31
+
+[[allow]]
+id = "panic-16165"
+path = "crates/tokmd-gate/tests/edge_cases.rs"
+family = "unwrap"
+classification = "test_helper"
+owner = "tokmd-gate"
+explanation = "test helper; preferred fix is fallible test utilities"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "method_call"
+container = "serde_roundtrips::gate_result_roundtrip_through_json"
+callee = "unwrap"
+receiver_fingerprint = "serde_json :: to_string (& gate)"
+
+[allow.last_seen]
+line = 333
+column = 19
+
+[[allow]]
+id = "panic-16166"
+path = "crates/tokmd-gate/tests/edge_cases.rs"
+family = "unwrap"
+classification = "test_helper"
+owner = "tokmd-gate"
+explanation = "test helper; preferred fix is fallible test utilities"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "method_call"
+container = "serde_roundtrips::policy_config_roundtrip_through_json"
+callee = "unwrap"
+receiver_fingerprint = "serde_json :: from_str (& json)"
+
+[allow.last_seen]
+line = 304
+column = 33
+
+[[allow]]
+id = "panic-16167"
+path = "crates/tokmd-gate/tests/edge_cases.rs"
+family = "unwrap"
+classification = "test_helper"
+owner = "tokmd-gate"
+explanation = "test helper; preferred fix is fallible test utilities"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "method_call"
+container = "serde_roundtrips::policy_config_roundtrip_through_json"
+callee = "unwrap"
+receiver_fingerprint = "serde_json :: to_string (& config)"
+
+[allow.last_seen]
+line = 303
+column = 19
+
+[[allow]]
+id = "panic-16168"
+path = "crates/tokmd-gate/tests/edge_cases.rs"
+family = "unwrap"
+classification = "test_helper"
+owner = "tokmd-gate"
+explanation = "test helper; preferred fix is fallible test utilities"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "method_call"
+container = "serde_roundtrips::ratchet_config_roundtrip_through_json"
+callee = "unwrap"
+receiver_fingerprint = "serde_json :: from_str (& json)"
+
+[allow.last_seen]
+line = 357
+column = 34
+
+[[allow]]
+id = "panic-16169"
+path = "crates/tokmd-gate/tests/edge_cases.rs"
+family = "unwrap"
+classification = "test_helper"
+owner = "tokmd-gate"
+explanation = "test helper; preferred fix is fallible test utilities"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "method_call"
+container = "serde_roundtrips::ratchet_config_roundtrip_through_json"
+callee = "unwrap"
+receiver_fingerprint = "serde_json :: to_string (& config)"
+
+[allow.last_seen]
+line = 356
+column = 19
+
+[[allow]]
+id = "panic-16170"
+path = "crates/tokmd-gate/tests/edge_cases.rs"
+family = "unwrap"
+classification = "test_helper"
+owner = "tokmd-gate"
+explanation = "test helper; preferred fix is fallible test utilities"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "method_call"
+container = "serde_roundtrips::ratchet_gate_result_roundtrip"
+callee = "unwrap"
+receiver_fingerprint = "serde_json :: from_str (& json)"
+
+[allow.last_seen]
+line = 370
+column = 38
+
+[[allow]]
+id = "panic-16171"
+path = "crates/tokmd-gate/tests/edge_cases.rs"
+family = "unwrap"
+classification = "test_helper"
+owner = "tokmd-gate"
+explanation = "test helper; preferred fix is fallible test utilities"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "method_call"
+container = "serde_roundtrips::ratchet_gate_result_roundtrip"
+callee = "unwrap"
+receiver_fingerprint = "serde_json :: to_string (& result)"
+
+[allow.last_seen]
+line = 369
+column = 19
+
+[[allow]]
+id = "panic-16172"
+path = "crates/tokmd-gate/tests/error_boundary.rs"
+family = "unwrap"
+classification = "test_helper"
+owner = "tokmd-gate"
+explanation = "test helper; preferred fix is fallible test utilities"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "method_call"
+container = "empty_toml_string_parses_to_default"
+callee = "unwrap"
+receiver_fingerprint = "PolicyConfig :: from_toml (\"\")"
+
+[allow.last_seen]
+line = 120
+column = 17
+
+[[allow]]
+id = "panic-16173"
+path = "crates/tokmd-gate/tests/error_cases.rs"
+family = "unwrap"
+classification = "test_helper"
+owner = "tokmd-gate"
+explanation = "test helper; preferred fix is fallible test utilities"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "method_call"
+container = "evaluate_missing_field_without_allow_missing_fails"
+callee = "unwrap"
+receiver_fingerprint = "result . rule_results [0] . message . as_deref ()"
+
+[allow.last_seen]
+line = 111
+column = 14
+
+[[allow]]
+id = "panic-16174"
+path = "crates/tokmd-gate/tests/error_cases.rs"
+family = "element_indexing"
+classification = "test_helper"
+owner = "tokmd-gate"
+explanation = "test helper; preferred fix is fallible test utilities"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "indexing"
+container = "evaluate_missing_field_without_allow_missing_fails"
+callee = "[]"
+receiver_fingerprint = "result . rule_results[0]"
+
+[allow.last_seen]
+line = 111
+column = 14
+
+[[allow]]
+id = "panic-16175"
+path = "crates/tokmd-gate/tests/error_handling.rs"
+family = "unwrap"
+classification = "test_helper"
+owner = "tokmd-gate"
+explanation = "test helper; preferred fix is fallible test utilities"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "method_call"
+container = "policy_config_empty_string_parses_to_defaults"
+callee = "unwrap"
+receiver_fingerprint = "PolicyConfig :: from_toml (\"\")"
+
+[allow.last_seen]
+line = 129
+column = 17
+
+[[allow]]
+id = "panic-16176"
+path = "crates/tokmd-gate/tests/error_handling.rs"
+family = "unwrap"
+classification = "test_helper"
+owner = "tokmd-gate"
+explanation = "test helper; preferred fix is fallible test utilities"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "method_call"
+container = "ratchet_config_empty_string_parses_to_defaults"
+callee = "unwrap"
+receiver_fingerprint = "RatchetConfig :: from_toml (\"\")"
+
+[allow.last_seen]
+line = 176
+column = 17
+
+[[allow]]
+id = "panic-16177"
+path = "crates/tokmd-gate/tests/error_handling.rs"
+family = "element_indexing"
+classification = "test_helper"
+owner = "tokmd-gate"
+explanation = "test helper; preferred fix is fallible test utilities"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "indexing"
+container = "missing_pointer_path_without_allow_missing_fails"
+callee = "[]"
+receiver_fingerprint = "result . rule_results[0]"
+
+[allow.last_seen]
+line = 311
+column = 23
+
+[[allow]]
+id = "panic-16178"
+path = "crates/tokmd-gate/tests/error_w70.rs"
+family = "element_indexing"
+classification = "test_helper"
+owner = "tokmd-gate"
+explanation = "test helper; preferred fix is fallible test utilities"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "indexing"
+container = "rule_on_missing_pointer_fails_when_allow_missing_false"
+callee = "[]"
+receiver_fingerprint = "result . rule_results[0]"
+
+[allow.last_seen]
+line = 84
+column = 14
+
+[[allow]]
+id = "panic-16179"
+path = "crates/tokmd-gate/tests/gate_deep_w64.rs"
+family = "unwrap"
+classification = "test_helper"
+owner = "tokmd-gate"
+explanation = "test helper; preferred fix is fallible test utilities"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "method_call"
+container = "gate_result_serde_roundtrip"
+callee = "unwrap"
+receiver_fingerprint = "serde_json :: from_str (& json_str)"
+
+[allow.last_seen]
+line = 963
+column = 25
+
+[[allow]]
+id = "panic-16180"
+path = "crates/tokmd-gate/tests/gate_deep_w64.rs"
+family = "unwrap"
+classification = "test_helper"
+owner = "tokmd-gate"
+explanation = "test helper; preferred fix is fallible test utilities"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "method_call"
+container = "gate_result_serde_roundtrip"
+callee = "unwrap"
+receiver_fingerprint = "serde_json :: to_string (& g)"
+
+[allow.last_seen]
+line = 962
+column = 19
+
+[[allow]]
+id = "panic-16181"
+path = "crates/tokmd-gate/tests/gate_deep_w64.rs"
+family = "unwrap"
+classification = "test_helper"
+owner = "tokmd-gate"
+explanation = "test helper; preferred fix is fallible test utilities"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "method_call"
+container = "parse_empty_toml_gives_default_policy"
+callee = "unwrap"
+receiver_fingerprint = "PolicyConfig :: from_toml (\"\")"
+
+[allow.last_seen]
+line = 531
+column = 12
+
+[[allow]]
+id = "panic-16182"
+path = "crates/tokmd-gate/tests/gate_deep_w64.rs"
+family = "unwrap"
+classification = "test_helper"
+owner = "tokmd-gate"
+explanation = "test helper; preferred fix is fallible test utilities"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "method_call"
+container = "parse_multiple_rules_toml"
+callee = "unwrap"
+receiver_fingerprint = "PolicyConfig :: from_toml (toml)"
+
+[allow.last_seen]
+line = 561
+column = 12
+
+[[allow]]
+id = "panic-16183"
+path = "crates/tokmd-gate/tests/gate_deep_w64.rs"
+family = "unwrap"
+classification = "test_helper"
+owner = "tokmd-gate"
+explanation = "test helper; preferred fix is fallible test utilities"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "method_call"
+container = "parse_ratchet_config_empty_toml"
+callee = "unwrap"
+receiver_fingerprint = "RatchetConfig :: from_toml (\"\")"
+
+[allow.last_seen]
+line = 571
+column = 14
+
+[[allow]]
+id = "panic-16184"
+path = "crates/tokmd-gate/tests/gate_deep_w64.rs"
+family = "unwrap"
+classification = "test_helper"
+owner = "tokmd-gate"
+explanation = "test helper; preferred fix is fallible test utilities"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "method_call"
+container = "policy_config_serde_roundtrip"
+callee = "unwrap"
+receiver_fingerprint = "serde_json :: from_str (& json_str)"
+
+[allow.last_seen]
+line = 946
+column = 27
+
+[[allow]]
+id = "panic-16185"
+path = "crates/tokmd-gate/tests/gate_deep_w64.rs"
+family = "unwrap"
+classification = "test_helper"
+owner = "tokmd-gate"
+explanation = "test helper; preferred fix is fallible test utilities"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "method_call"
+container = "policy_config_serde_roundtrip"
+callee = "unwrap"
+receiver_fingerprint = "serde_json :: to_string (& p)"
+
+[allow.last_seen]
+line = 945
+column = 19
+
+[[allow]]
+id = "panic-16186"
+path = "crates/tokmd-gate/tests/gate_deep_w64.rs"
+family = "element_indexing"
+classification = "test_helper"
+owner = "tokmd-gate"
+explanation = "test helper; preferred fix is fallible test utilities"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "indexing"
+container = "custom_message_appears_on_failure"
+callee = "[]"
+receiver_fingerprint = "result . rule_results[0]"
+
+[allow.last_seen]
+line = 779
+column = 14
+
+[[allow]]
+id = "panic-16187"
+path = "crates/tokmd-gate/tests/gate_deep_w75.rs"
+family = "unwrap"
+classification = "test_helper"
+owner = "tokmd-gate"
+explanation = "test helper; preferred fix is fallible test utilities"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "method_call"
+container = "gate_result_serializes_to_json"
+callee = "unwrap"
+receiver_fingerprint = "serde_json :: from_str (& json_str)"
+
+[allow.last_seen]
+line = 517
+column = 24
+
+[[allow]]
+id = "panic-16188"
+path = "crates/tokmd-gate/tests/gate_deep_w75.rs"
+family = "unwrap"
+classification = "test_helper"
+owner = "tokmd-gate"
+explanation = "test helper; preferred fix is fallible test utilities"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "method_call"
+container = "gate_result_serializes_to_json"
+callee = "unwrap"
+receiver_fingerprint = "serde_json :: to_string (& result)"
+
+[allow.last_seen]
+line = 516
+column = 19
+
+[[allow]]
+id = "panic-16189"
+path = "crates/tokmd-gate/tests/gate_deep_w75.rs"
+family = "unwrap"
+classification = "test_helper"
+owner = "tokmd-gate"
+explanation = "test helper; preferred fix is fallible test utilities"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "method_call"
+container = "policy_from_file_roundtrip"
+callee = "unwrap"
+receiver_fingerprint = "PolicyConfig :: from_file (tmp . path ())"
+
+[allow.last_seen]
+line = 402
+column = 12
+
+[[allow]]
+id = "panic-16190"
+path = "crates/tokmd-gate/tests/gate_deep_w75.rs"
+family = "unwrap"
+classification = "test_helper"
+owner = "tokmd-gate"
+explanation = "test helper; preferred fix is fallible test utilities"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "method_call"
+container = "policy_from_file_roundtrip"
+callee = "unwrap"
+receiver_fingerprint = "tempfile :: NamedTempFile :: new ()"
+
+[allow.last_seen]
+line = 398
+column = 18
+
+[[allow]]
+id = "panic-16191"
+path = "crates/tokmd-gate/tests/gate_deep_w75.rs"
+family = "unwrap"
+classification = "test_helper"
+owner = "tokmd-gate"
+explanation = "test helper; preferred fix is fallible test utilities"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "method_call"
+container = "policy_from_file_roundtrip"
+callee = "unwrap"
+receiver_fingerprint = "tmp . flush ()"
+
+[allow.last_seen]
+line = 400
+column = 4
+
+[[allow]]
+id = "panic-16192"
+path = "crates/tokmd-gate/tests/gate_deep_w75.rs"
+family = "unwrap"
+classification = "test_helper"
+owner = "tokmd-gate"
+explanation = "test helper; preferred fix is fallible test utilities"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "method_call"
+container = "policy_from_file_roundtrip"
+callee = "unwrap"
+receiver_fingerprint = "tmp . write_all (toml . as_bytes ())"
+
+[allow.last_seen]
+line = 399
+column = 4
+
+[[allow]]
+id = "panic-16193"
+path = "crates/tokmd-gate/tests/gate_deep_w75.rs"
+family = "unwrap"
+classification = "test_helper"
+owner = "tokmd-gate"
+explanation = "test helper; preferred fix is fallible test utilities"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "method_call"
+container = "policy_from_toml_string"
+callee = "unwrap"
+receiver_fingerprint = "PolicyConfig :: from_toml (toml)"
+
+[allow.last_seen]
+line = 381
+column = 12
+
+[[allow]]
+id = "panic-16194"
+path = "crates/tokmd-gate/tests/gate_deep_w75.rs"
+family = "unwrap"
+classification = "test_helper"
+owner = "tokmd-gate"
+explanation = "test helper; preferred fix is fallible test utilities"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "method_call"
+container = "ratchet_config_from_toml_string"
+callee = "unwrap"
+receiver_fingerprint = "RatchetConfig :: from_toml (toml)"
+
+[allow.last_seen]
+line = 433
+column = 12
+
+[[allow]]
+id = "panic-16195"
+path = "crates/tokmd-gate/tests/gate_deep_w75.rs"
+family = "unwrap"
+classification = "test_helper"
+owner = "tokmd-gate"
+explanation = "test helper; preferred fix is fallible test utilities"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "method_call"
+container = "ratchet_result_serializes_to_json"
+callee = "unwrap"
+receiver_fingerprint = "serde_json :: from_str (& json_str)"
+
+[allow.last_seen]
+line = 548
+column = 24
+
+[[allow]]
+id = "panic-16196"
+path = "crates/tokmd-gate/tests/gate_deep_w75.rs"
+family = "unwrap"
+classification = "test_helper"
+owner = "tokmd-gate"
+explanation = "test helper; preferred fix is fallible test utilities"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "method_call"
+container = "ratchet_result_serializes_to_json"
+callee = "unwrap"
+receiver_fingerprint = "serde_json :: to_string (& result)"
+
+[allow.last_seen]
+line = 547
+column = 19
+
+[[allow]]
+id = "panic-16197"
+path = "crates/tokmd-gate/tests/gate_deep_w75.rs"
+family = "element_indexing"
+classification = "test_helper"
+owner = "tokmd-gate"
+explanation = "test helper; preferred fix is fallible test utilities"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "indexing"
+container = "custom_failure_message_propagated"
+callee = "[]"
+receiver_fingerprint = "result . rule_results[0]"
+
+[allow.last_seen]
+line = 621
+column = 14
+
+[[allow]]
+id = "panic-16198"
+path = "crates/tokmd-gate/tests/gate_deep_w75.rs"
+family = "element_indexing"
+classification = "test_helper"
+owner = "tokmd-gate"
+explanation = "test helper; preferred fix is fallible test utilities"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "indexing"
+container = "missing_pointer_strict_fails_rule"
+callee = "[]"
+receiver_fingerprint = "result . rule_results[0]"
+
+[allow.last_seen]
+line = 568
+column = 14
+
+[[allow]]
+id = "panic-16199"
+path = "crates/tokmd-gate/tests/gate_deep_w75.rs"
+family = "element_indexing"
+classification = "test_helper"
+owner = "tokmd-gate"
+explanation = "test helper; preferred fix is fallible test utilities"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "indexing"
+container = "rule_result_contains_actual_and_expected"
+callee = "[]"
+receiver_fingerprint = "result . rule_results[0]"
+
+[allow.last_seen]
+line = 529
+column = 14
+
+[[allow]]
+id = "panic-16200"
+path = "crates/tokmd-gate/tests/gate_depth_w57.rs"
+family = "unwrap"
+classification = "test_helper"
+owner = "tokmd-gate"
+explanation = "test helper; preferred fix is fallible test utilities"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "method_call"
+container = "gate_result_serde_roundtrip"
+callee = "unwrap"
+receiver_fingerprint = "serde_json :: from_str (& json)"
+
+[allow.last_seen]
+line = 501
+column = 29
+
+[[allow]]
+id = "panic-16201"
+path = "crates/tokmd-gate/tests/gate_depth_w57.rs"
+family = "unwrap"
+classification = "test_helper"
+owner = "tokmd-gate"
+explanation = "test helper; preferred fix is fallible test utilities"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "method_call"
+container = "gate_result_serde_roundtrip"
+callee = "unwrap"
+receiver_fingerprint = "serde_json :: to_string (& gr)"
+
+[allow.last_seen]
+line = 500
+column = 15
+
+[[allow]]
+id = "panic-16202"
+path = "crates/tokmd-gate/tests/gate_depth_w57.rs"
+family = "unwrap"
+classification = "test_helper"
+owner = "tokmd-gate"
+explanation = "test helper; preferred fix is fallible test utilities"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "method_call"
+container = "policy_from_toml_multiple_rules"
+callee = "unwrap"
+receiver_fingerprint = "PolicyConfig :: from_toml (toml)"
+
+[allow.last_seen]
+line = 455
+column = 12
+
+[[allow]]
+id = "panic-16203"
+path = "crates/tokmd-gate/tests/gate_depth_w57.rs"
+family = "unwrap"
+classification = "test_helper"
+owner = "tokmd-gate"
+explanation = "test helper; preferred fix is fallible test utilities"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "method_call"
+container = "ratchet_from_toml"
+callee = "unwrap"
+receiver_fingerprint = "RatchetConfig :: from_toml (toml)"
+
+[allow.last_seen]
+line = 474
+column = 12
+
+[[allow]]
+id = "panic-16204"
+path = "crates/tokmd-gate/tests/gate_depth_w57.rs"
+family = "unwrap"
+classification = "test_helper"
+owner = "tokmd-gate"
+explanation = "test helper; preferred fix is fallible test utilities"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "method_call"
+container = "ratchet_result_serde_roundtrip"
+callee = "unwrap"
+receiver_fingerprint = "serde_json :: from_str (& json)"
+
+[allow.last_seen]
+line = 523
+column = 32
+
+[[allow]]
+id = "panic-16205"
+path = "crates/tokmd-gate/tests/gate_depth_w57.rs"
+family = "unwrap"
+classification = "test_helper"
+owner = "tokmd-gate"
+explanation = "test helper; preferred fix is fallible test utilities"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "method_call"
+container = "ratchet_result_serde_roundtrip"
+callee = "unwrap"
+receiver_fingerprint = "serde_json :: to_string (& rr)"
+
+[allow.last_seen]
+line = 522
+column = 15
+
+[[allow]]
+id = "panic-16206"
+path = "crates/tokmd-gate/tests/gate_depth_w57.rs"
+family = "unwrap"
+classification = "test_helper"
+owner = "tokmd-gate"
+explanation = "test helper; preferred fix is fallible test utilities"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "method_call"
+container = "rule_level_serde_roundtrip"
+callee = "unwrap"
+receiver_fingerprint = "serde_json :: from_value (json)"
+
+[allow.last_seen]
+line = 552
+column = 32
+
+[[allow]]
+id = "panic-16207"
+path = "crates/tokmd-gate/tests/gate_depth_w57.rs"
+family = "unwrap"
+classification = "test_helper"
+owner = "tokmd-gate"
+explanation = "test helper; preferred fix is fallible test utilities"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "method_call"
+container = "rule_level_serde_roundtrip"
+callee = "unwrap"
+receiver_fingerprint = "serde_json :: to_value (level)"
+
+[allow.last_seen]
+line = 551
+column = 19
+
+[[allow]]
+id = "panic-16208"
+path = "crates/tokmd-gate/tests/gate_depth_w57.rs"
+family = "unwrap"
+classification = "test_helper"
+owner = "tokmd-gate"
+explanation = "test helper; preferred fix is fallible test utilities"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "method_call"
+container = "rule_operator_serde_roundtrip"
+callee = "unwrap"
+receiver_fingerprint = "serde_json :: from_value (json)"
+
+[allow.last_seen]
+line = 543
+column = 35
+
+[[allow]]
+id = "panic-16209"
+path = "crates/tokmd-gate/tests/gate_depth_w57.rs"
+family = "unwrap"
+classification = "test_helper"
+owner = "tokmd-gate"
+explanation = "test helper; preferred fix is fallible test utilities"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "method_call"
+container = "rule_operator_serde_roundtrip"
+callee = "unwrap"
+receiver_fingerprint = "serde_json :: to_value (op)"
+
+[allow.last_seen]
+line = 542
+column = 19
+
+[[allow]]
+id = "panic-16210"
+path = "crates/tokmd-gate/tests/gate_depth_w60.rs"
+family = "unwrap"
+classification = "test_helper"
+owner = "tokmd-gate"
+explanation = "test helper; preferred fix is fallible test utilities"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "method_call"
+container = "gate_result_json_roundtrip"
+callee = "unwrap"
+receiver_fingerprint = "serde_json :: from_str (& json)"
+
+[allow.last_seen]
+line = 894
+column = 27
+
+[[allow]]
+id = "panic-16211"
+path = "crates/tokmd-gate/tests/gate_depth_w60.rs"
+family = "unwrap"
+classification = "test_helper"
+owner = "tokmd-gate"
+explanation = "test helper; preferred fix is fallible test utilities"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "method_call"
+container = "gate_result_json_roundtrip"
+callee = "unwrap"
+receiver_fingerprint = "serde_json :: to_string (& gate)"
+
+[allow.last_seen]
+line = 893
+column = 15
+
+[[allow]]
+id = "panic-16212"
+path = "crates/tokmd-gate/tests/gate_depth_w60.rs"
+family = "unwrap"
+classification = "test_helper"
+owner = "tokmd-gate"
+explanation = "test helper; preferred fix is fallible test utilities"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "method_call"
+container = "given_empty_toml_when_parsed_then_defaults_applied"
+callee = "unwrap"
+receiver_fingerprint = "PolicyConfig :: from_toml (\"\")"
+
+[allow.last_seen]
+line = 814
+column = 17
+
+[[allow]]
+id = "panic-16213"
+path = "crates/tokmd-gate/tests/gate_depth_w60.rs"
+family = "unwrap"
+classification = "test_helper"
+owner = "tokmd-gate"
+explanation = "test helper; preferred fix is fallible test utilities"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "method_call"
+container = "given_ratchet_toml_when_parsed_then_all_fields_set"
+callee = "unwrap"
+receiver_fingerprint = "RatchetConfig :: from_toml (toml)"
+
+[allow.last_seen]
+line = 840
+column = 17
+
+[[allow]]
+id = "panic-16214"
+path = "crates/tokmd-gate/tests/gate_depth_w60.rs"
+family = "unwrap"
+classification = "test_helper"
+owner = "tokmd-gate"
+explanation = "test helper; preferred fix is fallible test utilities"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "method_call"
+container = "given_valid_policy_toml_when_parsed_then_all_fields_set"
+callee = "unwrap"
+receiver_fingerprint = "PolicyConfig :: from_toml (toml)"
+
+[allow.last_seen]
+line = 802
+column = 17
+
+[[allow]]
+id = "panic-16215"
+path = "crates/tokmd-gate/tests/gate_depth_w60.rs"
+family = "unwrap"
+classification = "test_helper"
+owner = "tokmd-gate"
+explanation = "test helper; preferred fix is fallible test utilities"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "method_call"
+container = "rule_level_serde_roundtrip"
+callee = "unwrap"
+receiver_fingerprint = "serde_json :: from_str (& json)"
+
+[allow.last_seen]
+line = 878
+column = 30
+
+[[allow]]
+id = "panic-16216"
+path = "crates/tokmd-gate/tests/gate_depth_w60.rs"
+family = "unwrap"
+classification = "test_helper"
+owner = "tokmd-gate"
+explanation = "test helper; preferred fix is fallible test utilities"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "method_call"
+container = "rule_level_serde_roundtrip"
+callee = "unwrap"
+receiver_fingerprint = "serde_json :: to_string (& variant)"
+
+[allow.last_seen]
+line = 877
+column = 19
+
+[[allow]]
+id = "panic-16217"
+path = "crates/tokmd-gate/tests/gate_depth_w60.rs"
+family = "unwrap"
+classification = "test_helper"
+owner = "tokmd-gate"
+explanation = "test helper; preferred fix is fallible test utilities"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "method_call"
+container = "rule_operator_serde_roundtrip_all_variants"
+callee = "unwrap"
+receiver_fingerprint = "serde_json :: from_str (& json)"
+
+[allow.last_seen]
+line = 869
+column = 33
+
+[[allow]]
+id = "panic-16218"
+path = "crates/tokmd-gate/tests/gate_depth_w60.rs"
+family = "unwrap"
+classification = "test_helper"
+owner = "tokmd-gate"
+explanation = "test helper; preferred fix is fallible test utilities"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "method_call"
+container = "rule_operator_serde_roundtrip_all_variants"
+callee = "unwrap"
+receiver_fingerprint = "serde_json :: to_string (& variant)"
+
+[allow.last_seen]
+line = 868
+column = 19
+
+[[allow]]
+id = "panic-16219"
+path = "crates/tokmd-gate/tests/gate_error_handling_w54.rs"
+family = "unwrap"
+classification = "test_helper"
+owner = "tokmd-gate"
+explanation = "test helper; preferred fix is fallible test utilities"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "method_call"
+container = "policy_config_from_toml_empty"
+callee = "unwrap"
+receiver_fingerprint = "PolicyConfig :: from_toml (\"\")"
+
+[allow.last_seen]
+line = 334
+column = 17
+
+[[allow]]
+id = "panic-16220"
+path = "crates/tokmd-gate/tests/integration.rs"
+family = "unwrap"
+classification = "test_helper"
+owner = "tokmd-gate"
+explanation = "test helper; preferred fix is fallible test utilities"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "method_call"
+container = "workflow_pr_merge_gate_scenario"
+callee = "unwrap"
+receiver_fingerprint = "PolicyConfig :: from_toml (policy_toml)"
+
+[allow.last_seen]
+line = 815
+column = 17
+
+[[allow]]
+id = "panic-16221"
+path = "crates/tokmd-gate/tests/integration.rs"
+family = "unwrap"
+classification = "test_helper"
+owner = "tokmd-gate"
+explanation = "test helper; preferred fix is fallible test utilities"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "method_call"
+container = "workflow_pr_merge_gate_scenario"
+callee = "unwrap"
+receiver_fingerprint = "RatchetConfig :: from_toml (ratchet_toml)"
+
+[allow.last_seen]
+line = 850
+column = 25
+
+[[allow]]
+id = "panic-16222"
+path = "crates/tokmd-gate/tests/integration.rs"
+family = "unwrap"
+classification = "test_helper"
+owner = "tokmd-gate"
+explanation = "test helper; preferred fix is fallible test utilities"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "method_call"
+container = "workflow_toml_driven_policy"
+callee = "unwrap"
+receiver_fingerprint = "PolicyConfig :: from_toml (toml)"
+
+[allow.last_seen]
+line = 282
+column = 17
+
+[[allow]]
+id = "panic-16223"
+path = "crates/tokmd-gate/tests/integration.rs"
+family = "unwrap"
+classification = "test_helper"
+owner = "tokmd-gate"
+explanation = "test helper; preferred fix is fallible test utilities"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "method_call"
+container = "workflow_toml_ratchet_config_roundtrip"
+callee = "unwrap"
+receiver_fingerprint = "RatchetConfig :: from_toml (toml)"
+
+[allow.last_seen]
+line = 606
+column = 17
+
+[[allow]]
+id = "panic-16224"
+path = "crates/tokmd-gate/tests/integration.rs"
+family = "expect"
+classification = "test_helper"
+owner = "tokmd-gate"
+explanation = "test helper; preferred fix is fallible test utilities"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "method_call"
+container = "workflow_gate_result_serialization"
+callee = "expect"
+receiver_fingerprint = "serde_json :: from_str (& json_str)"
+
+[allow.last_seen]
+line = 712
+column = 8
+
+[[allow]]
+id = "panic-16225"
+path = "crates/tokmd-gate/tests/integration.rs"
+family = "expect"
+classification = "test_helper"
+owner = "tokmd-gate"
+explanation = "test helper; preferred fix is fallible test utilities"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "method_call"
+container = "workflow_gate_result_serialization"
+callee = "expect"
+receiver_fingerprint = "serde_json :: to_string (& result)"
+
+[allow.last_seen]
+line = 710
+column = 19
+
+[[allow]]
+id = "panic-16226"
+path = "crates/tokmd-gate/tests/integration.rs"
+family = "expect"
+classification = "test_helper"
+owner = "tokmd-gate"
+explanation = "test helper; preferred fix is fallible test utilities"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "method_call"
+container = "workflow_ratchet_result_serialization"
+callee = "expect"
+receiver_fingerprint = "serde_json :: from_str (& json_str)"
+
+[allow.last_seen]
+line = 743
+column = 8
+
+[[allow]]
+id = "panic-16227"
+path = "crates/tokmd-gate/tests/integration.rs"
+family = "expect"
+classification = "test_helper"
+owner = "tokmd-gate"
+explanation = "test helper; preferred fix is fallible test utilities"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "method_call"
+container = "workflow_ratchet_result_serialization"
+callee = "expect"
+receiver_fingerprint = "serde_json :: to_string (& result)"
+
+[allow.last_seen]
+line = 741
+column = 19
+
+[[allow]]
+id = "panic-16228"
+path = "crates/tokmd-gate/tests/integration.rs"
+family = "element_indexing"
+classification = "test_helper"
+owner = "tokmd-gate"
+explanation = "test helper; preferred fix is fallible test utilities"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "indexing"
+container = "workflow_ratchet_all_metrics_within_bounds"
+callee = "[]"
+receiver_fingerprint = "result . ratchet_results[0]"
+
+[allow.last_seen]
+line = 425
+column = 22
+
+[[allow]]
+id = "panic-16229"
+path = "crates/tokmd-gate/tests/integration.rs"
+family = "element_indexing"
+classification = "test_helper"
+owner = "tokmd-gate"
+explanation = "test helper; preferred fix is fallible test utilities"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "indexing"
+container = "workflow_ratchet_regression_detected"
+callee = "[]"
+receiver_fingerprint = "result . ratchet_results[0]"
+
+[allow.last_seen]
+line = 457
+column = 14
+
+[[allow]]
+id = "panic-16230"
+path = "crates/tokmd-gate/tests/policy_deep.rs"
+family = "unwrap"
+classification = "test_helper"
+owner = "tokmd-gate"
+explanation = "test helper; preferred fix is fallible test utilities"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "method_call"
+container = "eval_single"
+callee = "unwrap"
+receiver_fingerprint = "evaluate_policy (receipt , & policy) . rule_results . into_iter () . next ()"
+
+[allow.last_seen]
+line = 35
+column = 4
+
+[[allow]]
+id = "panic-16231"
+path = "crates/tokmd-gate/tests/policy_deep.rs"
+family = "unwrap"
+classification = "test_helper"
+owner = "tokmd-gate"
+explanation = "test helper; preferred fix is fallible test utilities"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "method_call"
+container = "ratchet_mode::ratchet_no_change_passes"
+callee = "unwrap"
+receiver_fingerprint = "result . ratchet_results [0] . change_pct"
+
+[allow.last_seen]
+line = 798
+column = 18
+
+[[allow]]
+id = "panic-16232"
+path = "crates/tokmd-gate/tests/policy_deep.rs"
+family = "unwrap"
+classification = "test_helper"
+owner = "tokmd-gate"
+explanation = "test helper; preferred fix is fallible test utilities"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "method_call"
+container = "threshold_rules::ratchet_percentage_threshold_within_bounds"
+callee = "unwrap"
+receiver_fingerprint = "result . ratchet_results [0] . change_pct"
+
+[allow.last_seen]
+line = 294
+column = 18
+
+[[allow]]
+id = "panic-16233"
+path = "crates/tokmd-gate/tests/policy_deep.rs"
+family = "unwrap"
+classification = "test_helper"
+owner = "tokmd-gate"
+explanation = "test helper; preferred fix is fallible test utilities"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "method_call"
+container = "toml_parsing::all_operators_parse_from_toml"
+callee = "unwrap"
+receiver_fingerprint = "PolicyConfig :: from_toml (& toml)"
+
+[allow.last_seen]
+line = 1086
+column = 25
+
+[[allow]]
+id = "panic-16234"
+path = "crates/tokmd-gate/tests/policy_deep.rs"
+family = "unwrap"
+classification = "test_helper"
+owner = "tokmd-gate"
+explanation = "test helper; preferred fix is fallible test utilities"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "method_call"
+container = "toml_parsing::both_levels_parse_from_toml"
+callee = "unwrap"
+receiver_fingerprint = "PolicyConfig :: from_toml (& toml)"
+
+[allow.last_seen]
+line = 1108
+column = 25
+
+[[allow]]
+id = "panic-16235"
+path = "crates/tokmd-gate/tests/policy_deep.rs"
+family = "unwrap"
+classification = "test_helper"
+owner = "tokmd-gate"
+explanation = "test helper; preferred fix is fallible test utilities"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "method_call"
+container = "toml_parsing::missing_rules_defaults_to_empty"
+callee = "unwrap"
+receiver_fingerprint = "PolicyConfig :: from_toml (toml)"
+
+[allow.last_seen]
+line = 980
+column = 21
+
+[[allow]]
+id = "panic-16236"
+path = "crates/tokmd-gate/tests/policy_deep.rs"
+family = "unwrap"
+classification = "test_helper"
+owner = "tokmd-gate"
+explanation = "test helper; preferred fix is fallible test utilities"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "method_call"
+container = "toml_parsing::policy_from_file_on_disk"
+callee = "unwrap"
+receiver_fingerprint = "PolicyConfig :: from_file (& path)"
+
+[allow.last_seen]
+line = 1028
+column = 21
+
+[[allow]]
+id = "panic-16237"
+path = "crates/tokmd-gate/tests/policy_deep.rs"
+family = "unwrap"
+classification = "test_helper"
+owner = "tokmd-gate"
+explanation = "test helper; preferred fix is fallible test utilities"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "method_call"
+container = "toml_parsing::policy_from_file_on_disk"
+callee = "unwrap"
+receiver_fingerprint = "SystemTime :: now () . duration_since (UNIX_EPOCH)"
+
+[allow.last_seen]
+line = 1021
+column = 20
+
+[[allow]]
+id = "panic-16238"
+path = "crates/tokmd-gate/tests/policy_deep.rs"
+family = "unwrap"
+classification = "test_helper"
+owner = "tokmd-gate"
+explanation = "test helper; preferred fix is fallible test utilities"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "method_call"
+container = "toml_parsing::policy_from_file_on_disk"
+callee = "unwrap"
+receiver_fingerprint = "std :: fs :: write (& path , toml)"
+
+[allow.last_seen]
+line = 1026
+column = 8
+
+[[allow]]
+id = "panic-16239"
+path = "crates/tokmd-gate/tests/policy_deep.rs"
+family = "unwrap"
+classification = "test_helper"
+owner = "tokmd-gate"
+explanation = "test helper; preferred fix is fallible test utilities"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "method_call"
+container = "toml_parsing::ratchet_config_from_file_on_disk"
+callee = "unwrap"
+receiver_fingerprint = "RatchetConfig :: from_file (& path)"
+
+[allow.last_seen]
+line = 1052
+column = 21
+
+[[allow]]
+id = "panic-16240"
+path = "crates/tokmd-gate/tests/policy_deep.rs"
+family = "unwrap"
+classification = "test_helper"
+owner = "tokmd-gate"
+explanation = "test helper; preferred fix is fallible test utilities"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "method_call"
+container = "toml_parsing::ratchet_config_from_file_on_disk"
+callee = "unwrap"
+receiver_fingerprint = "SystemTime :: now () . duration_since (UNIX_EPOCH)"
+
+[allow.last_seen]
+line = 1045
+column = 20
+
+[[allow]]
+id = "panic-16241"
+path = "crates/tokmd-gate/tests/policy_deep.rs"
+family = "unwrap"
+classification = "test_helper"
+owner = "tokmd-gate"
+explanation = "test helper; preferred fix is fallible test utilities"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "method_call"
+container = "toml_parsing::ratchet_config_from_file_on_disk"
+callee = "unwrap"
+receiver_fingerprint = "std :: fs :: write (& path , toml)"
+
+[allow.last_seen]
+line = 1050
+column = 8
+
+[[allow]]
+id = "panic-16242"
+path = "crates/tokmd-gate/tests/policy_deep.rs"
+family = "unwrap"
+classification = "test_helper"
+owner = "tokmd-gate"
+explanation = "test helper; preferred fix is fallible test utilities"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "method_call"
+container = "toml_parsing::valid_policy_with_all_fields"
+callee = "unwrap"
+receiver_fingerprint = "PolicyConfig :: from_toml (toml)"
+
+[allow.last_seen]
+line = 936
+column = 21
+
+[[allow]]
+id = "panic-16243"
+path = "crates/tokmd-gate/tests/policy_deep.rs"
+family = "unwrap"
+classification = "test_helper"
+owner = "tokmd-gate"
+explanation = "test helper; preferred fix is fallible test utilities"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "method_call"
+container = "toml_parsing::valid_ratchet_config_from_toml"
+callee = "unwrap"
+receiver_fingerprint = "RatchetConfig :: from_toml (toml)"
+
+[allow.last_seen]
+line = 965
+column = 21
+
+[[allow]]
+id = "panic-16244"
+path = "crates/tokmd-gate/tests/policy_deep.rs"
+family = "element_indexing"
+classification = "test_helper"
+owner = "tokmd-gate"
+explanation = "test helper; preferred fix is fallible test utilities"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "indexing"
+container = "ratchet_mode::ratchet_no_change_passes"
+callee = "[]"
+receiver_fingerprint = "result . ratchet_results[0]"
+
+[allow.last_seen]
+line = 798
+column = 18
+
+[[allow]]
+id = "panic-16245"
+path = "crates/tokmd-gate/tests/policy_deep.rs"
+family = "element_indexing"
+classification = "test_helper"
+owner = "tokmd-gate"
+explanation = "test helper; preferred fix is fallible test utilities"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "indexing"
+container = "threshold_rules::ratchet_percentage_threshold_within_bounds"
+callee = "[]"
+receiver_fingerprint = "result . ratchet_results[0]"
+
+[allow.last_seen]
+line = 294
+column = 18
+
+[[allow]]
+id = "panic-16246"
+path = "crates/tokmd-gate/tests/policy_w68.rs"
+family = "unwrap"
+classification = "test_helper"
+owner = "tokmd-gate"
+explanation = "test helper; preferred fix is fallible test utilities"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "method_call"
+container = "policy_from_toml_roundtrip"
+callee = "unwrap"
+receiver_fingerprint = "PolicyConfig :: from_toml (toml)"
+
+[allow.last_seen]
+line = 332
+column = 12
+
+[[allow]]
+id = "panic-16247"
+path = "crates/tokmd-gate/tests/policy_w68.rs"
+family = "unwrap"
+classification = "test_helper"
+owner = "tokmd-gate"
+explanation = "test helper; preferred fix is fallible test utilities"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "method_call"
+container = "ratchet_config_from_toml_parses"
+callee = "unwrap"
+receiver_fingerprint = "RatchetConfig :: from_toml (toml)"
+
+[allow.last_seen]
+line = 350
+column = 17
+
+[[allow]]
+id = "panic-16248"
+path = "crates/tokmd-gate/tests/properties.rs"
+family = "unwrap"
+classification = "test_helper"
+owner = "tokmd-gate"
+explanation = "test helper; preferred fix is fallible test utilities"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "method_call"
+container = "evaluate_single_rule"
+callee = "unwrap"
+receiver_fingerprint = "result . rule_results . into_iter () . next ()"
+
+[allow.last_seen]
+line = 656
+column = 4
+
+[[allow]]
+id = "panic-16249"
+path = "crates/tokmd-gate/tests/proptest_deep.rs"
+family = "unwrap"
+classification = "test_helper"
+owner = "tokmd-gate"
+explanation = "test helper; preferred fix is fallible test utilities"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "method_call"
+container = "eval_one"
+callee = "unwrap"
+receiver_fingerprint = "evaluate_policy (receipt , & policy) . rule_results . into_iter () . next ()"
+
+[allow.last_seen]
+line = 543
+column = 4

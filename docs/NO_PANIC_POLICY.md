@@ -66,6 +66,17 @@ allowlist entries.
 
 ## Allowlist schema
 
+`policy/no-panic-allowlist.toml` is the version 0.4 index. Its `parts` list
+names the version 0.3 files under `policy/no-panic/`. Each source package
+starts with its own file, such as `xtask.toml`. Larger packages continue in
+numbered files, such as `tokmd-analysis.2.toml`. Choose the package from
+the source path. The `owner` field identifies the team responsible for
+that exception.
+
+To retire an exception, remove its block from the package file and run
+`cargo xtask check-no-panic-family --strict`. For a new package, list its
+filename in the index and use this format in the package file.
+
 ```toml
 schema_version = "0.3"
 
@@ -73,10 +84,10 @@ schema_version = "0.3"
 id = "panic-0001"
 path = "crates/tokmd-format/src/render.rs"
 family = "unwrap"
-classification = "test_helper"   # production | test_helper | fixture | tooling
+classification = "test_helper"   # production | test_helper | fixture | tooling | ffi
 owner = "format"
 explanation = "Fixture setup helper; migrate to fallible fixture builder."
-expires = "2026-07-01"           # ISO-8601, future date
+expires = "2099-12-31"           # ISO-8601, future date
 
 [allow.selector]
 kind = "method_call"
@@ -102,16 +113,16 @@ column = 17
 
    to write `target/no-panic-proposed-allowlist.toml` with selector blocks for
    every current unallowlisted finding.
-3. Copy the relevant block(s) into `policy/no-panic-allowlist.toml` and fill in
+3. Copy each reviewed block to its file under `policy/no-panic/` and fill in
    `owner`, `classification`, `explanation`, and a future `expires` date. Use
-   `id = "panic-NNNN"` with a four-digit zero-padded counter that is unique
-   across the file.
+   `id = "panic-NNNN"` with a zero-padded number of at least four digits that is unique
+   across all package files.
 4. In source code, pair the entry with a narrow
 
    ```rust
    #[expect(
        clippy::unwrap_used,
-       reason = "policy:no-panic:panic-0001 — fixture builder, expires 2026-07-01"
+       reason = "policy:no-panic:panic-0001 — fixture builder, expires 2099-12-31"
    )]
    ```
 
@@ -147,7 +158,8 @@ The gate runs in two modes:
   CI and the `no_panic_policy` proof scope run strict mode after the receipted
   baseline landed in `policy/no-panic-allowlist.toml`.
 
-Regenerate the baseline when panic-family debt changes:
+For an intentional full baseline refresh, use a clean checkout with a
+single writer. Review every resulting change, including expiry dates.
 
 ```bash
 cargo xtask no-panic-baseline --receipt-output policy/no-panic-baseline-receipt.json
@@ -156,7 +168,8 @@ cargo xtask check-no-panic-family --strict
 
 The checker is wired into the `no_panic_policy` proof scope in
 `ci/proof.toml` and runs as a strict job in
-`.github/workflows/no-panic-policy.yml` on every PR. The workflow writes the
+`.github/workflows/no-panic-policy.yml` on explicitly qualified PRs and
+pushes to main. The workflow writes the
 uploaded JSON report through `--json-output` so the report path is owned by the
 Rust checker instead of shell stdout redirection. Baseline stats live in
 `policy/no-panic-baseline-receipt.json`.
@@ -186,16 +199,15 @@ extending `Family` and the AST visitor in `xtask/src/tasks/no_panic.rs`.
 
 ```bash
 cargo xtask no-panic-propose
-cargo xtask no-panic-baseline --receipt-output policy/no-panic-baseline-receipt.json
 ```
 
 `no-panic-propose` writes proposed allowlist entries to
 `target/no-panic-proposed-allowlist.toml`. Edit each proposed entry to
 fill in `owner`, `classification`, `explanation`, and `expires`, then
-move the entry into `policy/no-panic-allowlist.toml`.
+move it to the package file listed by `policy/no-panic-allowlist.toml`.
 
 `no-panic-baseline` materializes the full receipted ledger from current
 findings (deduplicated by selector identity) and is the supported way to
 refresh the committed baseline after debt changes. Re-run
-`cargo xtask check-no-panic-family` to confirm the receipt covers the
+`cargo xtask check-no-panic-family --strict` to confirm the receipt covers the
 finding.

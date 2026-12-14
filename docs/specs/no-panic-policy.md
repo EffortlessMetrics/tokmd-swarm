@@ -1,7 +1,7 @@
 # Spec: No-Panic Policy
 
 - Status: active
-- Schema family, if any: `policy/no-panic-allowlist.toml` schema version `0.3`
+- Index version `0.4` in `policy/no-panic-allowlist.toml`, entry format `0.3`
 - Related ADRs: none
 - Related proof scopes: `no_panic_policy`, `project_truth_docs`,
   `proof_control_plane`
@@ -43,7 +43,8 @@ The policy consumes checked repository state:
 
 | Input | Owner | Used for |
 | --- | --- | --- |
-| `policy/no-panic-allowlist.toml` | Machine policy | Receipted panic-family exceptions and allowlist schema version. |
+| `policy/no-panic-allowlist.toml` | Machine policy | Explicit package file index. |
+| `policy/no-panic/*.toml` | Machine policy | Approved version 0.3 exceptions, grouped by source package. |
 | Workspace `*.rs` files | Source code | Semantic panic-family finding discovery. |
 | `xtask/src/tasks/no_panic.rs` | Checker implementation | Family taxonomy, selector identity, report shape, and gate behavior. |
 | `docs/NO_PANIC_POLICY.md` | User guide | Contributor workflow, examples, and rollout guidance. |
@@ -143,7 +144,7 @@ cargo xtask no-panic-propose
 
 writes proposed entries to `target/no-panic-proposed-allowlist.toml`. Proposed
 entries are drafting material. They become policy only after a maintainer
-copies them into `policy/no-panic-allowlist.toml`, fills the required review
+copies them into the matching file in `policy/no-panic/`, fills the required review
 fields, and validates the checker.
 
 The baseline helper:
@@ -156,15 +157,34 @@ materializes the full receipted ledger from current findings, deduplicated by
 selector identity. CI runs `cargo xtask check-no-panic-family --strict` against
 the committed baseline in `policy/no-panic-allowlist.toml`.
 
-## Compatibility
+## Storage and compatibility
 
-Strict rollout is active as of 2026-06-22:
+The 0.4 index contains a schema version and an explicit list of part names.
+The loader requires regular files directly under `policy/no-panic/`. It
+rejects duplicate names, missing or extra files, symlinks, nested indexes,
+unknown versions and entries filed under the wrong source package. It
+combines all entries before checking IDs, selectors, expiry and stale debt.
+ID allocation uses the highest numeric ID across the whole ledger.
+
+The baseline command groups the checked policy by package in deterministic
+pages of up to 1,300 entries. It validates staged files before replacement
+and attempts rollback on ordinary installation failures. A failed rollback
+reports where the saved files remain. This assumes one writer and gives no
+guarantee against crashes. Exports to a different `--write` path retain
+the portable, single-file 0.3 format. Standalone 0.3 ledgers remain readable.
+The package directory is reserved for indexed files. Reports, proposals,
+receipts and custom exports must stay outside it. The loader rejects an
+absent index if its package directory remains, even in advisory mode.
+
+The generation receipt records a particular refresh. Its counts can differ
+from the current files after reviewed edits.
+
+Strict rollout has been active since 2026-06-22.
 
 - `cargo xtask check-no-panic-family` remains advisory by default for local
   exploration;
 - CI and `ci/proof.toml` run `--strict`;
-- `policy/no-panic-allowlist.toml` holds the receipted baseline (21,783 unique
-  identities at rollout);
+- The rollout baseline contained 21,783 unique identities.
 - `policy/no-panic-baseline-receipt.json` records baseline generation stats;
 - `.github/workflows/no-panic-policy.yml` publishes strict JSON report
   artifacts;
@@ -205,6 +225,4 @@ behavior or uploaded report paths change.
 ## Open Questions
 
 - Whether the JSON checker report should eventually get a named schema family.
-- When strict mode should become a required hosted check after the advisory
-  rollout reaches an exact or zero-finding state.
 - Whether assertion macros should join the no-panic taxonomy.
