@@ -501,7 +501,10 @@ mod tests {
         assert_eq!(number("/max_bytes"), Some(5_368_709_120));
         assert_eq!(number("/max_file_bytes"), Some(4_294_967_295));
         assert_eq!(number("/analyze/max_bytes"), Some(4_294_967_296));
-        assert_eq!(number("/analyze/effort_mc_seed"), Some(9_007_199_254_740_991));
+        assert_eq!(
+            number("/analyze/effort_mc_seed"),
+            Some(9_007_199_254_740_991)
+        );
         for path in ["/fraction", "/negative", "/unsafe_integer", "/decimal_text"] {
             assert!(number(path).is_none());
         }
