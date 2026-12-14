@@ -1635,6 +1635,19 @@ mutation = false
 coverage = false
 
 [[scope]]
+name = "cloud_setup"
+kind = "non_rust"
+paths = [
+  "CONTRIBUTING.md",
+  "docs/agent-workflows/codex-cloud-setup.sh",
+  "scripts/ci_codex_cloud_setup_test.py",
+]
+proof = ["python3 -m unittest scripts/ci_codex_cloud_setup_test.py"]
+reason = "Verify the Linux setup and offline tool checks before contributors run the gate."
+mutation = false
+coverage = false
+
+[[scope]]
 name = "project_truth_docs"
 kind = "non_rust"
 paths = [
