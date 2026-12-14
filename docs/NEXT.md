@@ -513,6 +513,7 @@ inside that lane.
 
 ## References
 
+- [Product evidence plan and acceptance tests](plans/product-evidence-alignment.md)
 - Historical drain ledger: [PR_DRAIN.md](../PR_DRAIN.md)
 - External service policy: [external-services.md](external-services.md)
 - Review packet contract: [review-packet.md](review-packet.md)
