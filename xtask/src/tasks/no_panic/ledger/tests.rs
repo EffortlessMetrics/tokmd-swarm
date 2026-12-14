@@ -34,7 +34,9 @@ fn write_fixture(root: &Path, output: &Path, second_id: usize) -> Result<()> {
     let mut writer = Baseline::new(root, output)?;
     for (package, id) in [("zebra", 4), ("alpha", second_id)] {
         let path = format!("crates/{package}/src/lib.rs");
-        writer.buffer(Path::new(&path))?.push_str(&entry(package, id));
+        writer
+            .buffer(Path::new(&path))?
+            .push_str(&entry(package, id));
     }
     writer.write(output)
 }
@@ -198,7 +200,11 @@ fn outputs_cannot_replace_an_index_or_create_files_in_its_directory() -> Result<
     let base = root.path();
     let parts = index.with_file_name(DIRECTORY);
     let nested = parts.join("new/report.json");
-    for path in [parts.join("alpha.toml"), parts.join("proposed.toml"), nested] {
+    for path in [
+        parts.join("alpha.toml"),
+        parts.join("proposed.toml"),
+        nested,
+    ] {
         assert!(Baseline::new(base, &path).is_err());
         assert!(super::output::external(base, &path).is_err());
         assert!(super::output::receipt(base, &index, &path).is_err());

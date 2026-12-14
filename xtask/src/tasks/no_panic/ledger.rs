@@ -78,7 +78,10 @@ fn verify_directory(directory: &Path, parts: &[String]) -> Result<()> {
         let item = item?;
         let name = item.file_name();
         let name = name.to_str().context("invalid no-panic filename")?;
-        ensure!(item.file_type()?.is_file(), "expected a regular file {name}");
+        ensure!(
+            item.file_type()?.is_file(),
+            "expected a regular file {name}"
+        );
         ensure!(expected.remove(name), "unlisted no-panic part {name}");
     }
     if let Some(name) = expected.first() {

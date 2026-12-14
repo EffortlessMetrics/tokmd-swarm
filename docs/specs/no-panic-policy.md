@@ -48,7 +48,7 @@ The policy consumes checked repository state:
 | Workspace `*.rs` files | Source code | Semantic panic-family finding discovery. |
 | `xtask/src/tasks/no_panic.rs` | Checker implementation | Family taxonomy, selector identity, report shape, and gate behavior. |
 | `docs/NO_PANIC_POLICY.md` | User guide | Contributor workflow, examples, and rollout guidance. |
-| `.github/workflows/no-panic-policy.yml` | GitHub Actions workflow | Hosted advisory report generation and artifact upload. |
+| `.github/workflows/no-panic-policy.yml` | GitHub Actions workflow | Hosted strict report generation and artifact upload. |
 | `ci/proof.toml` `no_panic_policy` scope | Proof policy | Local proof commands for checker and workflow changes. |
 
 The semantic checker must not depend on line and column for matching. Line and
@@ -157,7 +157,7 @@ materializes the full receipted ledger from current findings, deduplicated by
 selector identity. CI runs `cargo xtask check-no-panic-family --strict` against
 the committed baseline in `policy/no-panic-allowlist.toml`.
 
-## Storage and compatibility
+## Compatibility
 
 The 0.4 index contains a schema version and an explicit list of part names.
 The loader requires regular files directly under `policy/no-panic/`. It
@@ -179,17 +179,16 @@ absent index if its package directory remains, even in advisory mode.
 The generation receipt records a particular refresh. Its counts can differ
 from the current files after reviewed edits.
 
-Strict rollout has been active since 2026-06-22.
+Strict rollout began on 2026-06-22 with 21,783 unique identities.
+The 2026-06-28 receipt in `policy/no-panic-baseline-receipt.json` records
+a later generation of 21,898 entries. Neither count is a target for future
+edits.
 
-- `cargo xtask check-no-panic-family` remains advisory by default for local
-  exploration;
-- CI and `ci/proof.toml` run `--strict`;
-- The rollout baseline contained 21,783 unique identities.
-- `policy/no-panic-baseline-receipt.json` records baseline generation stats;
-- `.github/workflows/no-panic-policy.yml` publishes strict JSON report
-  artifacts;
-- `docs/NO_PANIC_POLICY.md` remains the contributor-facing guide;
-- no release, publish, signing, Nix, Codecov, or product CLI behavior changes.
+Local `cargo xtask check-no-panic-family` remains advisory by default.
+CI and `ci/proof.toml` use `--strict`. The workflow in
+`.github/workflows/no-panic-policy.yml` publishes the strict JSON report.
+See `docs/NO_PANIC_POLICY.md` for the contributor workflow. The storage
+change leaves release, signing, Nix, Codecov and product CLI behavior intact.
 
 Any change that flips strict mode in CI, changes the allowlist schema version,
 adds a finding family, removes a classification, changes identity matching, or
