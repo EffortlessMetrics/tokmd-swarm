@@ -1,14 +1,14 @@
 //! Policy and ratchet input loading for the `tokmd gate` command.
 
 use crate::cli;
-use crate::config::ResolvedConfig;
+use crate::config::ConfigContext;
 use anyhow::{Context, Result, bail};
 use tokmd_gate::{PolicyConfig, PolicyRule, RatchetConfig, RatchetRule, RuleLevel, RuleOperator};
 
 /// Load policy from file or config.
 pub(super) fn load_policy(
     args: &cli::CliGateArgs,
-    resolved: &ResolvedConfig,
+    config: &ConfigContext,
 ) -> Result<Option<PolicyConfig>> {
     // CLI --policy flag takes precedence.
     if let Some(policy_path) = &args.policy {
@@ -17,11 +17,11 @@ pub(super) fn load_policy(
             .map(Some);
     }
 
-    if let Some(toml) = resolved.toml {
+    if let Some(toml) = &config.toml {
         let gate_config = &toml.gate;
 
         if let Some(policy_path) = &gate_config.policy {
-            let path = configured_path(policy_path, resolved.toml_path);
+            let path = configured_path(policy_path, config.toml_path.as_deref());
             return PolicyConfig::from_file(&path)
                 .with_context(|| format!("Failed to load policy from {}", path.display()))
                 .map(Some);
@@ -60,7 +60,7 @@ fn configured_path(path: &str, config_path: Option<&std::path::Path>) -> std::pa
 /// Load baseline receipt for ratchet comparison.
 pub(super) fn load_baseline(
     args: &cli::CliGateArgs,
-    resolved: &ResolvedConfig,
+    config: &ConfigContext,
 ) -> Result<Option<serde_json::Value>> {
     if let Some(baseline_path) = &args.baseline {
         let content = read_baseline_text(baseline_path)?;
@@ -73,10 +73,10 @@ pub(super) fn load_baseline(
         return Ok(Some(value));
     }
 
-    if let Some(toml) = resolved.toml
+    if let Some(toml) = &config.toml
         && let Some(baseline_path) = &toml.gate.baseline
     {
-        let path = configured_path(baseline_path, resolved.toml_path);
+        let path = configured_path(baseline_path, config.toml_path.as_deref());
         let content = read_baseline_text(&path)?;
         let value: serde_json::Value = serde_json::from_str(&content)
             .with_context(|| format!("Failed to parse baseline JSON from {}", path.display()))?;
@@ -87,13 +87,13 @@ pub(super) fn load_baseline(
 }
 
 fn read_baseline_text(path: &std::path::Path) -> Result<String> {
-    super::receipt::read_json_text(path, crate::error_hints::FileRole::Baseline)
+    crate::receipt_input::read_gate_json(path, crate::receipt_input::FileRole::Baseline)
 }
 
 /// Load ratchet config from file or TOML config.
 pub(super) fn load_ratchet_config(
     args: &cli::CliGateArgs,
-    resolved: &ResolvedConfig,
+    config: &ConfigContext,
 ) -> Result<Option<RatchetConfig>> {
     if let Some(ratchet_path) = &args.ratchet_config {
         let config = RatchetConfig::from_file(ratchet_path).with_context(|| {
@@ -105,7 +105,7 @@ pub(super) fn load_ratchet_config(
         return Ok(Some(config));
     }
 
-    if let Some(toml) = resolved.toml {
+    if let Some(toml) = &config.toml {
         let gate_config = &toml.gate;
 
         if let Some(rules) = &gate_config.ratchet

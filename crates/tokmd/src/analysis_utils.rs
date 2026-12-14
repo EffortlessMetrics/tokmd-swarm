@@ -79,7 +79,7 @@ pub(crate) fn map_granularity(granularity: cli::ImportGranularity) -> analysis::
     }
 }
 
-fn analysis_output_filename(format: tokmd_types::AnalysisFormat) -> &'static str {
+pub(crate) fn analysis_output_filename(format: tokmd_types::AnalysisFormat) -> &'static str {
     match format {
         tokmd_types::AnalysisFormat::Md => "analysis.md",
         tokmd_types::AnalysisFormat::Json => "analysis.json",
@@ -99,16 +99,27 @@ pub(crate) fn write_analysis_output(
     output_dir: &Path,
     format: tokmd_types::AnalysisFormat,
 ) -> Result<()> {
-    let rendered = render(receipt, format)?;
     let out_path = output_dir.join(analysis_output_filename(format));
-    match rendered {
-        RenderedOutput::Text(text) => {
-            std::fs::write(&out_path, text)?;
-        }
-        RenderedOutput::Binary(bytes) => {
-            std::fs::write(&out_path, bytes)?;
-        }
-    }
+    write_analysis_to_path(receipt, &out_path, format)
+}
+
+/// Run-specific notices must also reach readers of the standalone Markdown.
+pub(crate) fn write_run_markdown(
+    receipt: &analysis_types::AnalysisReceipt,
+    output_dir: &Path,
+    notice: Option<&str>,
+) -> Result<()> {
+    use std::io::Write;
+    let format = tokmd_types::AnalysisFormat::Md;
+    let Some(notice) = notice else {
+        return write_analysis_output(receipt, output_dir, format);
+    };
+    let RenderedOutput::Text(markdown) = render(receipt, format)? else {
+        anyhow::bail!("Expected text for the Markdown analysis report");
+    };
+    let mut file = std::fs::File::create(output_dir.join(analysis_output_filename(format)))?;
+    writeln!(file, "> {notice}\n")?;
+    file.write_all(markdown.as_bytes())?;
     Ok(())
 }
 
@@ -123,6 +134,7 @@ pub(crate) fn write_analysis_to_path(
     format: tokmd_types::AnalysisFormat,
 ) -> Result<()> {
     let rendered = render(receipt, format)?;
+    crate::context_pack::check_report_file(out_path)?;
     match rendered {
         RenderedOutput::Text(text) => {
             std::fs::write(out_path, text)?;

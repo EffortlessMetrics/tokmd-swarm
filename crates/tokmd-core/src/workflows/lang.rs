@@ -49,7 +49,8 @@ pub fn lang_workflow(scan: &ScanSettings, lang: &LangSettings) -> Result<LangRec
     let paths = scan_paths_or_current_dir(scan);
 
     let languages = tokmd_scan::scan(&paths, &scan_opts)?;
-    let report = tokmd_model::create_lang_report(&languages, lang.top, lang.files, lang.children);
+    let report =
+        tokmd_model::try_create_lang_report(&languages, lang.top, lang.files, lang.children)?;
 
     Ok(build_lang_receipt(&paths, &scan_opts, lang, report))
 }
@@ -77,10 +78,10 @@ pub fn lang_workflow_from_inputs(
     lang: &LangSettings,
 ) -> Result<LangReceipt> {
     let scan_opts = deterministic_in_memory_scan_options(scan_opts);
-    let (paths, rows) =
+    let (files, rows) =
         collect_pure_in_memory_rows(inputs, &scan_opts, &[], 1, ChildIncludeMode::Separate)?;
     let report =
         tokmd_model::create_lang_report_from_rows(&rows, lang.top, lang.files, lang.children);
 
-    Ok(build_lang_receipt(&paths, &scan_opts, lang, report))
+    Ok(build_lang_receipt(files.paths(), &scan_opts, lang, report))
 }

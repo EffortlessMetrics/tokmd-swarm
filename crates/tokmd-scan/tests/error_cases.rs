@@ -60,10 +60,9 @@ fn scan_empty_directory_returns_empty_languages() {
 }
 
 #[test]
-#[should_panic]
-fn scan_empty_paths_slice_panics_in_tokei() {
-    // tokei panics when given an empty paths slice — this documents the behavior
-    let _ = scan(&[], &default_opts());
+fn scan_rejects_an_empty_root_list() {
+    let error = scan(&[], &default_opts()).expect_err("missing scan roots");
+    assert_eq!(error.to_string(), "At least one scan root is required");
 }
 
 // ── Binary-only directories ────────────────────────────────────────

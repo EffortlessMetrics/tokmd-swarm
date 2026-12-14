@@ -62,12 +62,9 @@ for the boundary between development in `tokmd-swarm` and publication in `tokmd`
 [Mainline integration](https://github.com/EffortlessMetrics/tokmd-swarm/issues/761) coordinates the repair queue on swarm.
 Use the linked issues for current status, acceptance criteria and dependencies.
 
-- Protect native file identity from scan through export ([#764](https://github.com/EffortlessMetrics/tokmd-swarm/issues/764)).
-  Check existing scan repairs against that contract, including
-  [unreadable directories](https://github.com/EffortlessMetrics/tokmd-swarm/issues/743) and [Git filenames](https://github.com/EffortlessMetrics/tokmd-swarm/issues/757).
-- Keep a valid [context or handoff bundle](https://github.com/EffortlessMetrics/tokmd-swarm/issues/687) available across failed
-  refreshes. Measure [spread packing](https://github.com/EffortlessMetrics/tokmd-swarm/issues/691) against fixed budgets and
-  verify that file order and token charges agree.
+- Keep [the planning guides](https://github.com/EffortlessMetrics/tokmd-swarm/issues/767) aligned with the product contract.
+  Record completed repairs with their source and move outstanding work to
+  the issue that owns it.
 - Report [complexity coverage](https://github.com/EffortlessMetrics/tokmd-swarm/issues/688) before interpreting
   [debt ratios or changes in scores](https://github.com/EffortlessMetrics/tokmd-swarm/issues/689). Unmeasured files can change
   the apparent result without improving the code.
@@ -92,6 +89,13 @@ or measured bottleneck.
 
 ### Landed foundations
 
+- [#793](https://github.com/EffortlessMetrics/tokmd-swarm/pull/793) preserves native file identity in modeled and exported
+  inventories ([#764](https://github.com/EffortlessMetrics/tokmd-swarm/issues/764)). [#744](https://github.com/EffortlessMetrics/tokmd-swarm/pull/744) covers
+  [unreadable directories](https://github.com/EffortlessMetrics/tokmd-swarm/issues/743) and [Git filenames](https://github.com/EffortlessMetrics/tokmd-swarm/issues/757).
+- [#789](https://github.com/EffortlessMetrics/tokmd-swarm/pull/789) verifies context and handoff generations during
+  [failed replacement](https://github.com/EffortlessMetrics/tokmd-swarm/issues/687). [#806](https://github.com/EffortlessMetrics/tokmd-swarm/pull/806) measures
+  [spread packing](https://github.com/EffortlessMetrics/tokmd-swarm/issues/691) and indexes selected paths while checking file order
+  and token charges.
 - The [1.15 ledger](docs/releases/1.15-ledger.md) records the stable 1.15.0
   release. Its [incident report](docs/releases/1.15.0-incident.md)
   explains the publication interruption and recovery.

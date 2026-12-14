@@ -86,12 +86,13 @@ mod hotspot_w68 {
     }
 
     #[test]
-    fn backslash_paths_normalised_to_forward_slash() {
-        let e = export(vec![row("src/lib.rs", "src", 50)]);
-        let commits = vec![commit(DAY, "a", "c", &["src\\lib.rs"])];
-        let r = build_git_report(Path::new("."), &e, &commits).unwrap();
+    fn saved_backslash_paths_normalised_to_forward_slash() -> anyhow::Result<()> {
+        let e = export(vec![row("src\\lib.rs", "src", 50)]);
+        let commits = vec![commit(DAY, "a", "c", &["src/lib.rs"])];
+        let r = build_git_report(Path::new("."), &e, &commits)?;
         assert_eq!(r.hotspots.len(), 1);
         assert_eq!(r.hotspots[0].path, "src/lib.rs");
+        Ok(())
     }
 
     #[test]

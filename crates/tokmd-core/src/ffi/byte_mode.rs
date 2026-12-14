@@ -33,9 +33,11 @@ const DEFAULT_ARCHIVE_ROOT: &str = "repo";
 ///
 /// * `root` — the logical repository root admitted entries are rooted under
 ///   (default `"repo"`).
-/// * `archive_limits` — an optional object overriding any of the conservative
-///   ingestion caps (`max_entry_size`, `max_total_size`, `max_entries`,
-///   `max_ratio`); omitted fields keep the engine defaults.
+/// * `archive_limits` — optional ingestion ceilings for `max_entry_size`,
+///   `max_total_size`, `max_entries` and `max_ratio`. Missing or null values
+///   keep the engine default. A request may reduce a limit to zero. Larger
+///   values cannot increase the engine's default limits. Entry counts must
+///   fit the target's pointer width before the ceiling is applied.
 ///
 /// # Arguments
 ///
@@ -53,12 +55,24 @@ const DEFAULT_ARCHIVE_ROOT: &str = "repo";
 ///
 /// # Example
 ///
-/// ```ignore
+/// Given a ZIP buffer with one Rust source file, limit the scan to a single
+/// entry of at most 1024 bytes.
+///
+/// ```
+/// # use std::io::{Cursor, Write};
+/// # let mut writer = zip::ZipWriter::new(Cursor::new(Vec::new()));
+/// # writer.start_file("src/main.rs", zip::write::SimpleFileOptions::default())?;
+/// # writer.write_all(b"fn main() {}\n")?;
+/// # let zip_bytes = writer.finish()?.into_inner();
 /// use tokmd_core::ffi::run_json_bytes;
 ///
-/// let result = run_json_bytes("lang", r#"{"lang": {"files": true}}"#, &zip_bytes);
-/// let parsed: serde_json::Value = serde_json::from_str(&result).unwrap();
+/// let options = r#"{"archive_limits": {"max_entries": 1, "max_entry_size": 1024}}"#;
+/// let result = run_json_bytes("lang", options, &zip_bytes);
+/// let parsed: serde_json::Value = serde_json::from_str(&result)?;
+/// assert_eq!(parsed["ok"], true);
 /// assert_eq!(parsed["data"]["mode"], "lang");
+/// assert_eq!(parsed["data"]["total"]["files"], 1);
+/// # Ok::<(), Box<dyn std::error::Error>>(())
 /// ```
 pub fn run_json_bytes(mode: &str, options_json: &str, archive_bytes: &[u8]) -> String {
     json_response(run_json_bytes_inner(mode, options_json, archive_bytes))
@@ -124,12 +138,69 @@ fn parse_archive_limits(args: &Value) -> Result<ArchiveLimits, TokmdError> {
         Some(_) => return Err(TokmdError::invalid_field("archive_limits", "a JSON object")),
     };
 
+    let cap = |name, ceiling: u64| -> Result<u64, TokmdError> {
+        Ok(parse_optional_u64(obj, name)?
+            .unwrap_or(ceiling)
+            .min(ceiling))
+    };
+    let max_entry_size = cap("max_entry_size", defaults.max_entry_size)?;
+    let max_total_size = cap("max_total_size", defaults.max_total_size)?;
+    let max_entries = parse_optional_usize(obj, "max_entries")?
+        .unwrap_or(defaults.max_entries)
+        .min(defaults.max_entries);
     Ok(ArchiveLimits {
-        max_entry_size: parse_optional_u64(obj, "max_entry_size")?
-            .unwrap_or(defaults.max_entry_size),
-        max_total_size: parse_optional_u64(obj, "max_total_size")?
-            .unwrap_or(defaults.max_total_size),
-        max_entries: parse_optional_usize(obj, "max_entries")?.unwrap_or(defaults.max_entries),
-        max_ratio: parse_optional_u64(obj, "max_ratio")?.unwrap_or(defaults.max_ratio),
+        max_entry_size,
+        max_total_size,
+        max_entries,
+        max_ratio: cap("max_ratio", defaults.max_ratio)?,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn archive_entry_count_must_fit_the_target_before_capping() -> Result<(), TokmdError> {
+        let options = json!({"archive_limits": {"max_entries": u64::from(u32::MAX) + 2}});
+        let parsed = parse_archive_limits(&options);
+        if usize::BITS < 64 {
+            assert!(parsed.is_err());
+        } else {
+            assert_eq!(parsed?, ArchiveLimits::default());
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn archive_limits_bounded_by_engine_defaults() -> Result<(), TokmdError> {
+        let defaults = ArchiveLimits::default();
+        for input in [
+            json!({}),
+            json!({"archive_limits": null}),
+            json!({"archive_limits": {"max_entry_size":null, "max_entries":null}}),
+            json!({"archive_limits":{
+                "max_entry_size":u64::MAX, "max_total_size":u64::MAX,
+                "max_entries":usize::MAX, "max_ratio":u64::MAX
+            }}),
+        ] {
+            assert_eq!(parse_archive_limits(&input)?, defaults);
+        }
+        let mixed = parse_archive_limits(&json!({"archive_limits":{
+            "max_entry_size": 0, "max_total_size": 2048,
+            "max_entries": usize::MAX,
+            "max_ratio": 2
+        }}))?;
+        assert_eq!(
+            mixed,
+            ArchiveLimits {
+                max_entry_size: 0,
+                max_total_size: 2048,
+                max_entries: defaults.max_entries,
+                max_ratio: 2,
+            }
+        );
+        Ok(())
+    }
 }

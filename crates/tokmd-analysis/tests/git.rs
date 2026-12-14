@@ -1,6 +1,9 @@
 #[cfg(feature = "git")]
+#[path = "support/git.rs"]
+mod fixture_git;
+
+#[cfg(feature = "git")]
 mod git_tests {
-    use std::process::Command;
 
     use tempfile::tempdir;
     use tokmd_analysis::{
@@ -10,69 +13,59 @@ mod git_tests {
     use tokmd_analysis_types::{AnalysisArgsMeta, AnalysisSource};
     use tokmd_types::{ChildIncludeMode, ExportData, FileKind, FileRow};
 
-    fn git_cmd(dir: &std::path::Path, args: &[&str]) {
-        let status = Command::new("git")
-            .arg("-C")
-            .arg(dir)
-            .args(args)
-            .status()
-            .expect("git command failed");
-        assert!(status.success());
+    use super::fixture_git::{git_in, run};
+    use anyhow::{Context, Result, ensure};
+
+    fn commit(
+        root: &std::path::Path,
+        name: &str,
+        email: &str,
+        date: &str,
+        message: &str,
+    ) -> Result<()> {
+        let output = git_in(root)
+            .args(["commit", "-m", message])
+            .env("GIT_AUTHOR_NAME", name)
+            .env("GIT_AUTHOR_EMAIL", email)
+            .env("GIT_AUTHOR_DATE", date)
+            .env("GIT_COMMITTER_NAME", name)
+            .env("GIT_COMMITTER_EMAIL", email)
+            .env("GIT_COMMITTER_DATE", date)
+            .output()?;
+        ensure!(
+            output.status.success(),
+            "git commit failed: {}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        Ok(())
     }
 
     #[test]
-    fn git_metrics_basic() {
-        if !tokmd_git::git_available() {
-            return;
-        }
-
-        let dir = tempdir().expect("tempdir");
+    fn git_metrics_basic() -> Result<()> {
+        let dir = tempdir()?;
         let root = dir.path();
-        git_cmd(root, &["init"]);
-        // Disable host commit-signing config from leaking into this fixture.
-        git_cmd(root, &["config", "commit.gpgsign", "false"]);
-        git_cmd(root, &["config", "tag.gpgsign", "false"]);
+        run(root, &["init"])?;
+        std::fs::create_dir_all(root.join("src"))?;
+        std::fs::write(root.join("src/lib.rs"), "fn a() {}\n")?;
+        run(root, &["add", "."])?;
+        commit(
+            root,
+            "Alice",
+            "alice@example.com",
+            "2020-01-01T00:00:00Z",
+            "first",
+        )?;
 
-        std::fs::create_dir_all(root.join("src")).unwrap();
-        std::fs::write(root.join("src/lib.rs"), "fn a() {}\n").unwrap();
-
-        let mut cmd = Command::new("git");
-        cmd.arg("-C")
-            .arg(root)
-            .args(["add", "."])
-            .status()
-            .expect("git add");
-
-        let mut cmd = Command::new("git");
-        cmd.arg("-C")
-            .arg(root)
-            .args(["commit", "-m", "first"])
-            .env("GIT_AUTHOR_NAME", "Alice")
-            .env("GIT_AUTHOR_EMAIL", "alice@example.com")
-            .env("GIT_AUTHOR_DATE", "2020-01-01T00:00:00Z")
-            .env("GIT_COMMITTER_NAME", "Alice")
-            .env("GIT_COMMITTER_EMAIL", "alice@example.com")
-            .env("GIT_COMMITTER_DATE", "2020-01-01T00:00:00Z")
-            .status()
-            .expect("git commit");
-
-        std::fs::write(root.join("src/lib.rs"), "fn a() {}\nfn b() {}\n").unwrap();
-        std::fs::write(root.join("README.md"), "# test\n").unwrap();
-
-        git_cmd(root, &["add", "."]);
-
-        let mut cmd = Command::new("git");
-        cmd.arg("-C")
-            .arg(root)
-            .args(["commit", "-m", "second"])
-            .env("GIT_AUTHOR_NAME", "Bob")
-            .env("GIT_AUTHOR_EMAIL", "bob@example.com")
-            .env("GIT_AUTHOR_DATE", "2020-01-02T00:00:00Z")
-            .env("GIT_COMMITTER_NAME", "Bob")
-            .env("GIT_COMMITTER_EMAIL", "bob@example.com")
-            .env("GIT_COMMITTER_DATE", "2020-01-02T00:00:00Z")
-            .status()
-            .expect("git commit");
+        std::fs::write(root.join("src/lib.rs"), "fn a() {}\nfn b() {}\n")?;
+        std::fs::write(root.join("README.md"), "# test\n")?;
+        run(root, &["add", "."])?;
+        commit(
+            root,
+            "Bob",
+            "bob@example.com",
+            "2020-01-02T00:00:00Z",
+            "second",
+        )?;
 
         let export = ExportData {
             rows: vec![
@@ -151,15 +144,16 @@ mod git_tests {
             effort: None,
         };
 
-        let receipt = analyze(ctx, request).expect("analysis");
-        let git = receipt.git.expect("git report");
+        let receipt = analyze(ctx, request)?;
+        let git = receipt.git.context("git report")?;
         assert_eq!(git.commits_scanned, 2);
         assert!(!git.hotspots.is_empty());
         assert!(!git.bus_factor.is_empty());
-        let age = git.age_distribution.expect("age distribution");
+        let age = git.age_distribution.context("age distribution")?;
         assert_eq!(age.recent_refreshes, 2);
         assert_eq!(age.prior_refreshes, 0);
         assert_eq!(age.refresh_trend, tokmd_analysis_types::TrendClass::Rising);
         assert!(!age.buckets.is_empty());
+        Ok(())
     }
 }

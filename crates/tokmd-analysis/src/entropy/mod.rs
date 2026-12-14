@@ -1,6 +1,7 @@
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
+use crate::content::budget::ReadBudget;
 use anyhow::Result;
 use tokmd_analysis_types::{EntropyClass, EntropyFinding, EntropyReport};
 use tokmd_types::{ExportData, FileKind, FileRow};
@@ -22,23 +23,24 @@ pub(crate) fn build_entropy_report(
     }
 
     let mut suspects = Vec::new();
-    let mut total_bytes = 0u64;
-    let max_total = limits.max_bytes;
-    let per_file_limit = limits.max_file_bytes.unwrap_or(DEFAULT_SAMPLE_BYTES as u64) as usize;
+    let mut budget = ReadBudget::new(
+        limits.max_bytes,
+        limits.max_file_bytes.unwrap_or(DEFAULT_SAMPLE_BYTES as u64),
+    );
 
     for rel in files {
-        if max_total.is_some_and(|limit| total_bytes >= limit) {
+        if budget.exhausted() {
             break;
         }
-        let rel_str = rel.to_string_lossy().replace('\\', "/");
+        let rel_str = crate::analysis::file_label(rel)?;
         let module = row_map
-            .get(&rel_str)
+            .get(rel_str.as_ref())
             .map(|r| r.module.clone())
             .unwrap_or_else(|| "(unknown)".to_string());
 
         let path = root.join(rel);
-        let bytes = crate::content::io::read_head_tail(&path, per_file_limit)?;
-        total_bytes += bytes.len() as u64;
+        let bytes = crate::content::io::read_head_tail(&path, budget.limit())?;
+        budget.charge(bytes.len());
         if bytes.is_empty() {
             continue;
         }
@@ -46,7 +48,7 @@ pub(crate) fn build_entropy_report(
         let class = classify_entropy(entropy);
         if class != EntropyClass::Normal {
             suspects.push(EntropyFinding {
-                path: rel_str,
+                path: rel_str.into_owned(),
                 module,
                 entropy_bits_per_byte: entropy,
                 sample_bytes: bytes.len() as u32,

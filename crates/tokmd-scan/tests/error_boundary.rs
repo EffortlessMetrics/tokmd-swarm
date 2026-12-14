@@ -91,12 +91,10 @@ fn scan_excluding_rs_files_has_no_rust() -> Result<()> {
 // ── Empty paths slice ────────────────────────────────────────────────
 
 #[test]
-fn scan_with_empty_paths_slice_panics_in_tokei() {
-    // tokei panics when given an empty path slice (unwrap on None).
-    // This documents the upstream behavior.
-    let paths: Vec<PathBuf> = vec![];
-    let result = std::panic::catch_unwind(|| scan(&paths, &default_opts()));
-    assert!(result.is_err(), "empty paths should cause a tokei panic");
+fn scan_distinguishes_no_roots_from_an_empty_path() {
+    let absent = scan(&[], &default_opts()).expect_err("missing roots");
+    let blank = scan(&[PathBuf::new()], &default_opts()).expect_err("blank path");
+    assert_ne!(absent.to_string(), blank.to_string());
 }
 
 // ── Path to a file (not directory) ───────────────────────────────────

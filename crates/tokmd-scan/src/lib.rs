@@ -18,21 +18,30 @@ use anyhow::Result;
 use std::path::PathBuf;
 use tokei::{Config, Languages};
 
+use crate::completeness::{ensure_complete_scan, ensure_complete_walk, ensure_source_encoding};
 use crate::ignore_patterns::ignored_patterns;
 pub use crate::in_memory::{
     InMemoryFile, MaterializedScan, normalize_in_memory_paths, scan_in_memory, scan_snapshot,
 };
 #[cfg(feature = "archive-zip")]
 pub use crate::in_memory::{inputs_from_zip_bytes, scan_snapshot_from_zip};
-use crate::roots::{rebase_report_paths, validated_scan_roots};
+use crate::roots::{
+    canonical_scan_paths, coalesce_overlapping_reports, rebase_report_paths, validated_scan_roots,
+};
 // Re-export the archive admission types so `scan_snapshot_from_zip` callers can
 // build limits and match errors without a separate `tokmd-io-port` import.
 #[cfg(feature = "archive-zip")]
 pub use tokmd_io_port::archive::{ArchiveError, ArchiveLimits};
+use tokmd_io_port::validate_source_path;
 use tokmd_settings::ScanOptions;
 use tokmd_types::ConfigMode;
 
 /// Scans a set of paths and computes line counts for each language found.
+///
+/// Supply at least one root. An empty directory is valid and yields an
+/// empty inventory. Repeated or nested roots count each native path once.
+/// A discovered `.git` entry is skipped even when hidden files are included.
+/// As with other exclusions, explicitly supplied roots remain eligible.
 ///
 /// # Examples
 ///
@@ -62,39 +71,106 @@ use tokmd_types::ConfigMode;
 /// # }
 /// ```
 pub fn scan(paths: &[PathBuf], args: &ScanOptions) -> Result<Languages> {
-    let cfg = config_from_scan_options(args);
-    let roots = validated_scan_roots(paths)?;
-    let ignores = ignored_patterns(args, &roots);
-    let ignore_refs: Vec<_> = ignores.iter().map(String::as_str).collect();
-    let scan_paths: Vec<PathBuf> = roots
-        .iter()
-        .map(|root| root.canonical().to_path_buf())
-        .collect();
-
-    let mut languages = Languages::new();
-    languages.get_statistics(&scan_paths, &ignore_refs, &cfg);
-    ensure_complete_scan(&languages)?;
-    rebase_report_paths(&mut languages, &roots);
-
-    Ok(languages)
+    scan_excluding_outputs(paths, args, &[])
 }
 
-// Tokei retains successful reports but marks a language inaccurate when one of
-// its selected files cannot be read. Downstream receipts must not label those
-// incomplete counts as complete, including when no successful reports remain.
-fn ensure_complete_scan(languages: &Languages) -> Result<()> {
-    let mut incomplete: Vec<_> = languages
-        .iter()
-        .filter(|(_, language)| language.inaccurate)
-        .map(|(name, _)| name.to_string())
-        .collect();
-    incomplete.sort_unstable();
-    anyhow::ensure!(
-        incomplete.is_empty(),
-        "Incomplete scan: failed to read selected files for: {}. Resolve source file read or decoding errors and retry",
-        incomplete.join(", ")
-    );
-    Ok(())
+/// Internal support for the matching tokmd CLI. These functions are not part
+/// of the stable scanner API.
+#[doc(hidden)]
+pub mod __cli {
+    use super::{Languages, PathBuf, Result, ScanOptions};
+    pub use crate::exclude::destinations::{DestinationError, destination_path, output_exclusion};
+
+    pub use crate::ignore_patterns::explain::{matching_exclude_flags, matching_tokeignore};
+    pub use crate::sources::{AmbiguousSource, SourcePaths};
+
+    pub use crate::in_memory::{LogicalFiles, MaterializedFiles};
+    pub use crate::selection::{
+        AnalysisScan, AnalysisSelection, SelectedFiles, list_sources, scan_for_analysis,
+    };
+
+    /// Scan with exact native output destinations excluded. Relative destinations
+    /// are resolved from the process working directory, just as they are for writing.
+    /// Configured glob exclusions retain their normal matching rules.
+    pub fn scan_excluding_outputs(
+        paths: &[PathBuf],
+        args: &ScanOptions,
+        outputs: &[&std::path::Path],
+    ) -> Result<Languages> {
+        super::scan_excluding_outputs(paths, args, outputs)
+    }
+}
+
+fn scan_excluding_outputs(
+    paths: &[PathBuf],
+    args: &ScanOptions,
+    outputs: &[&std::path::Path],
+) -> Result<Languages> {
+    scan_native(paths, args, outputs, Some(0), ScanMode::Host)?.into_languages()
+}
+
+enum ScanMode {
+    Host,
+    Materialized,
+    // Select the same native files without opening them for line counting.
+    ListOnly,
+}
+
+struct NativeScan {
+    languages: Languages,
+    roots: Vec<path::ValidatedRoot>,
+    files: Vec<PathBuf>,
+}
+
+impl NativeScan {
+    fn into_languages(mut self) -> Result<Languages> {
+        rebase_report_paths(&mut self.languages, &self.roots);
+        ensure_source_encoding(&self.languages)?;
+        Ok(self.languages)
+    }
+}
+
+fn scan_native(
+    paths: &[PathBuf],
+    args: &ScanOptions,
+    outputs: &[&std::path::Path],
+    max_files: Option<usize>,
+    mode: ScanMode,
+) -> Result<NativeScan> {
+    for path in paths {
+        validate_source_path(path)?;
+    }
+    let mut roots = validated_scan_roots(paths)?;
+    let mut ignores = exclude::destinations::exact_output_patterns(&mut roots, outputs)?;
+    if roots.is_empty() {
+        return Ok(NativeScan {
+            languages: Languages::new(),
+            roots,
+            files: Vec::new(),
+        });
+    }
+    let cfg = config_from_scan_options(args);
+    ignores.extend(ignored_patterns(args, &roots));
+    // Skip discovered Git bookkeeping on the host, including hidden scans.
+    // Explicit roots and materialized SDK inputs remain authoritative.
+    let mut ignore_refs: Vec<_> = ignores.iter().map(String::as_str).collect();
+    if !matches!(mode, ScanMode::Materialized) {
+        ignore_refs.push(".git");
+    }
+    let scan_paths = canonical_scan_paths(&roots);
+
+    let files = ensure_complete_walk(&scan_paths, &ignore_refs, &cfg, max_files)?;
+    let mut languages = Languages::new();
+    if !matches!(mode, ScanMode::ListOnly) {
+        languages.get_statistics(&scan_paths, &ignore_refs, &cfg);
+        ensure_complete_scan(&languages)?;
+        coalesce_overlapping_reports(&mut languages, &scan_paths)?;
+    }
+    Ok(NativeScan {
+        languages,
+        roots,
+        files,
+    })
 }
 
 /// Build the `tokei` config used for a scan from clap-free `ScanOptions`.
@@ -439,12 +515,15 @@ mod tests {
     }
 }
 
+mod completeness;
 pub mod exclude;
 mod ignore_patterns;
 mod in_memory;
 pub mod math;
 pub mod path;
 mod roots;
+mod selection;
+mod sources;
 pub mod tokeignore;
 pub mod walk;
 

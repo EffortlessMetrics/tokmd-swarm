@@ -3,6 +3,9 @@
 //! Covers: crate ordering in publish plan, rate limit detection (429),
 //! dry run behavior, crate dependency resolution, and exclusion validation.
 
+#[path = "support/git.rs"]
+mod git;
+
 use std::collections::BTreeMap;
 use std::path::PathBuf;
 use std::process::Command;
@@ -18,21 +21,20 @@ fn workspace_root() -> PathBuf {
     manifest_dir.parent().unwrap().to_path_buf()
 }
 
-fn run_xtask(args: &[&str]) -> (String, String, bool) {
-    let root = workspace_root();
-    let output = Command::new("cargo")
-        .arg("run")
-        .arg("-q")
-        .arg("-p")
-        .arg("xtask")
-        .arg("--")
+fn run_xtask(args: &[&str]) -> std::io::Result<String> {
+    let output = Command::new(env!("CARGO_BIN_EXE_xtask"))
         .args(args)
-        .current_dir(&root)
-        .output()
-        .expect("failed to run cargo xtask");
+        .current_dir(workspace_root())
+        .output()?;
     let stdout = String::from_utf8_lossy(&output.stdout).to_string();
-    let stderr = String::from_utf8_lossy(&output.stderr).to_string();
-    (stdout, stderr, output.status.success())
+    if !output.status.success() {
+        return Err(std::io::Error::other(format!(
+            "xtask {args:?} failed ({})\nstderr: {}\nstdout: {stdout}",
+            output.status,
+            String::from_utf8_lossy(&output.stderr)
+        )));
+    }
+    Ok(stdout)
 }
 
 fn parse_publish_order(stdout: &str) -> Vec<String> {
@@ -58,16 +60,16 @@ fn parse_publish_order(stdout: &str) -> Vec<String> {
             }
         }
     }
+    assert!(
+        !result.is_empty(),
+        "the publisher must report a nonempty plan"
+    );
     result
 }
 
 #[test]
-fn publish_surface_json_distinguishes_current_and_target_surfaces() {
-    let (stdout, stderr, success) = run_xtask(&["publish-surface", "--json"]);
-    assert!(
-        success,
-        "publish-surface --json failed.\nstderr: {stderr}\nstdout: {stdout}"
-    );
+fn publish_surface_json_distinguishes_current_and_target_surfaces() -> std::io::Result<()> {
+    let stdout = run_xtask(&["publish-surface", "--json"])?;
 
     let report: Value = serde_json::from_str(&stdout).expect("publish-surface JSON should parse");
     let summary = report
@@ -136,6 +138,7 @@ fn publish_surface_json_distinguishes_current_and_target_surfaces() {
         summary["non_crates_io_packages"],
         summary["current_non_crates_io_surface"]
     );
+    Ok(())
 }
 
 // ===========================================================================
@@ -143,8 +146,8 @@ fn publish_surface_json_distinguishes_current_and_target_surfaces() {
 // ===========================================================================
 
 #[test]
-fn publish_order_respects_tier_hierarchy() {
-    let (stdout, _, _) = run_xtask(&["publish", "--plan"]);
+fn publish_order_respects_tier_hierarchy() -> std::io::Result<()> {
+    let stdout = run_xtask(&["publish", "--plan"])?;
     let order = parse_publish_order(&stdout);
 
     // Build a position map for quick lookup
@@ -186,11 +189,12 @@ fn publish_order_respects_tier_hierarchy() {
     if let (Some(&core_p), Some(&cli_p)) = (pos.get("tokmd-core"), pos.get("tokmd")) {
         assert!(core_p < cli_p, "tier 4 (core) before tier 5 (cli)");
     }
+    Ok(())
 }
 
 #[test]
-fn publish_order_settings_before_dependents() {
-    let (stdout, _, _) = run_xtask(&["publish", "--plan"]);
+fn publish_order_settings_before_dependents() -> std::io::Result<()> {
+    let stdout = run_xtask(&["publish", "--plan"])?;
     let order = parse_publish_order(&stdout);
     let pos: BTreeMap<&str, usize> = order
         .iter()
@@ -204,15 +208,16 @@ fn publish_order_settings_before_dependents() {
             "tokmd-settings must come before tokmd-scan"
         );
     }
+    Ok(())
 }
 
 #[test]
-fn publish_order_every_crate_after_its_deps() {
+fn publish_order_every_crate_after_its_deps() -> std::io::Result<()> {
     // Load actual workspace metadata to verify
     let root = workspace_root();
     let crates_dir = root.join("crates");
 
-    let (stdout, _, _) = run_xtask(&["publish", "--plan"]);
+    let stdout = run_xtask(&["publish", "--plan"])?;
     let order = parse_publish_order(&stdout);
     let pos: BTreeMap<&str, usize> = order
         .iter()
@@ -246,10 +251,16 @@ fn publish_order_every_crate_after_its_deps() {
             }
         }
     }
+    Ok(())
 }
 
 #[test]
-fn publishable_internal_dev_dependencies_use_loose_versions() {
+fn publishable_internal_dev_dependencies_use_loose_versions() -> anyhow::Result<()> {
+    let current = semver::Version::parse(env!("CARGO_PKG_VERSION"))?;
+    let mut expected = String::from(">=1.9, <2");
+    if !current.pre.is_empty() {
+        expected.push_str(&format!(", <={current}"));
+    }
     let crates_dir = workspace_root().join("crates");
     let mut violations = Vec::new();
 
@@ -299,7 +310,11 @@ fn publishable_internal_dev_dependencies_use_loose_versions() {
         };
 
         for (dep_name, dep_value) in dev_deps {
-            if !dep_name.starts_with("tokmd-") {
+            let package_name = dep_value
+                .get("package")
+                .and_then(toml::Value::as_str)
+                .unwrap_or(dep_name);
+            if !package_name.starts_with("tokmd-") {
                 continue;
             }
 
@@ -327,12 +342,14 @@ fn publishable_internal_dev_dependencies_use_loose_versions() {
             }
 
             match dep_table.get("version").and_then(toml::Value::as_str) {
-                Some(">=1.9, <2") => {}
-                Some(version) => violations.push(format!(
-                    "{crate_name} dev-dependency {dep_name} uses {version:?}; expected \">=1.9, <2\""
-                )),
-                None => violations.push(format!(
-                    "{crate_name} dev-dependency {dep_name} must declare loose version \">=1.9, <2\""
+                Some(version) if version == expected => {
+                    let requirement = semver::VersionReq::parse(version)?;
+                    assert!(requirement.matches(&current));
+                    assert!(requirement.matches(&semver::Version::new(1, 9, 0)));
+                    assert!(!requirement.matches(&semver::Version::new(2, 0, 0)));
+                }
+                actual => violations.push(format!(
+                    "{crate_name} dev-dependency {dep_name} uses {actual:?}, expected {expected:?}"
                 )),
             }
         }
@@ -343,6 +360,7 @@ fn publishable_internal_dev_dependencies_use_loose_versions() {
         "publishable internal dev-dependencies must not require unpublished same-version crates:\n  - {}",
         violations.join("\n  - ")
     );
+    Ok(())
 }
 
 // ===========================================================================
@@ -403,6 +421,72 @@ fn publish_rate_limit_timeout_cli_arg_exists() {
 // 3. Dry run behavior
 // ===========================================================================
 
+fn offline_publish_workspace() -> std::io::Result<tempfile::TempDir> {
+    // Packaging a real member would couple this test to uncommitted changes
+    // in the developer's checkout and to the local registry cache.
+    let dir = tempfile::tempdir()?;
+    let root = dir.path();
+    std::fs::create_dir(root.join("src"))?;
+    std::fs::write(root.join("src/lib.rs"), "")?;
+    std::fs::write(
+        root.join("Cargo.toml"),
+        "[workspace]\n[package]\nname = 'tokmd'\nversion = '0.0.1'\nedition = '2021'\n",
+    )?;
+    std::fs::write(
+        root.join("Cargo.lock"),
+        "version = 4\n\n[[package]]\nname = 'tokmd'\nversion = '0.0.1'\n",
+    )?;
+
+    std::fs::write(root.join("CHANGELOG.md"), "## [0.0.1]\n")?;
+    Ok(dir)
+}
+
+#[test]
+fn dry_run_reports_validation_without_claiming_an_upload() -> std::io::Result<()> {
+    let dir = offline_publish_workspace()?;
+    let root = dir.path();
+    for mode in ["--dry-run", "--verify"] {
+        let mut command = Command::new(env!("CARGO_BIN_EXE_xtask"));
+        git::scrub_git_repository_env(&mut command);
+        let output = command
+            .args(["publish", mode, "--skip-checks"])
+            .current_dir(root)
+            .env("CARGO_NET_OFFLINE", "true")
+            .env("CARGO_HOME", root.join("cargo-home"))
+            .output()?;
+        let stdout = String::from_utf8_lossy(&output.stdout);
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        assert!(output.status.success(), "{mode}: {stderr} {stdout}");
+        assert!(stdout.contains("[DRY RUN] Validated tokmd"), "{stdout}");
+        assert!(stdout.contains("Validated: 1"), "{stdout}");
+        assert!(!stdout.contains("Publishing "), "{stdout}");
+        assert!(!stdout.contains("Published "), "{stdout}");
+    }
+    Ok(())
+}
+
+#[test]
+fn preflight_requires_successful_git_status_even_with_empty_output() -> std::io::Result<()> {
+    let dir = offline_publish_workspace()?;
+    let root = dir.path();
+    let mut command = Command::new(env!("CARGO_BIN_EXE_xtask"));
+    git::scrub_git_repository_env(&mut command);
+    let output = command
+        .args(["publish", "--dry-run", "--skip-tests"])
+        .current_dir(root)
+        .env("GIT_DIR", root.join("missing.git"))
+        .env("CARGO_NET_OFFLINE", "true")
+        .env("CARGO_HOME", root.join("cargo-home"))
+        .output()?;
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(!output.status.success(), "{stderr} {stdout}");
+    assert!(stderr.contains("git status failed"), "{stderr} {stdout}");
+    assert!(!stdout.contains("Checking package contents"), "{stdout}");
+    assert!(!stdout.contains("Validated:"), "{stdout}");
+    Ok(())
+}
+
 #[test]
 fn publish_dry_run_uses_cargo_package_list() {
     let src = std::fs::read_to_string(workspace_root().join("xtask/src/tasks/publish.rs")).unwrap();
@@ -427,13 +511,12 @@ fn publish_preflight_excludes_xtask_on_windows() {
 }
 
 #[test]
-fn publish_plan_mode_does_not_execute() {
+fn publish_plan_mode_does_not_execute() -> std::io::Result<()> {
     // --plan should return quickly and not attempt actual publishing
     let start = std::time::Instant::now();
-    let (stdout, _, success) = run_xtask(&["publish", "--plan"]);
+    let stdout = run_xtask(&["publish", "--plan"])?;
     let elapsed = start.elapsed();
 
-    assert!(success, "plan mode should succeed");
     assert!(
         stdout.contains("Publish Plan"),
         "should print publish plan header"
@@ -444,20 +527,23 @@ fn publish_plan_mode_does_not_execute() {
         "plan mode should be fast, took {}s",
         elapsed.as_secs()
     );
+    Ok(())
 }
 
 #[test]
-fn publish_plan_shows_execution_command() {
-    let (stdout, _, success) = run_xtask(&["publish", "--plan"]);
-    assert!(success);
+fn publish_plan_shows_execution_command() -> std::io::Result<()> {
+    let stdout = run_xtask(&["publish", "--plan"])?;
     assert!(
         stdout.contains("To execute this plan"),
         "plan should show how to execute"
     );
     assert!(
-        stdout.contains("cargo xtask publish"),
-        "execution command should use cargo xtask publish"
+        stdout
+            .lines()
+            .any(|line| line.trim() == "cargo --locked xtask publish --yes"),
+        "execution command should preserve the locked Cargo launch"
     );
+    Ok(())
 }
 
 // ===========================================================================
@@ -465,9 +551,8 @@ fn publish_plan_shows_execution_command() {
 // ===========================================================================
 
 #[test]
-fn publish_excludes_non_publishable_crates() {
-    let (stdout, _, success) = run_xtask(&["publish", "--plan", "--verbose"]);
-    assert!(success);
+fn publish_excludes_non_publishable_crates() -> std::io::Result<()> {
+    let stdout = run_xtask(&["publish", "--plan", "--verbose"])?;
     let order = parse_publish_order(&stdout);
 
     // Non-publishable crates should not be in the plan
@@ -478,14 +563,15 @@ fn publish_excludes_non_publishable_crates() {
             "{name} should not be in publish plan"
         );
     }
+    Ok(())
 }
 
 #[test]
-fn publish_all_planned_crates_are_workspace_members() {
+fn publish_all_planned_crates_are_workspace_members() -> std::io::Result<()> {
     let root = workspace_root();
     let root_cargo = std::fs::read_to_string(root.join("Cargo.toml")).unwrap();
 
-    let (stdout, _, _) = run_xtask(&["publish", "--plan"]);
+    let stdout = run_xtask(&["publish", "--plan"])?;
     let order = parse_publish_order(&stdout);
 
     for name in &order {
@@ -495,11 +581,12 @@ fn publish_all_planned_crates_are_workspace_members() {
             "planned crate {name} should be a workspace member"
         );
     }
+    Ok(())
 }
 
 #[test]
-fn publish_plan_consistent_crate_count() {
-    let (stdout, _, _) = run_xtask(&["publish", "--plan"]);
+fn publish_plan_consistent_crate_count() -> std::io::Result<()> {
+    let stdout = run_xtask(&["publish", "--plan"])?;
     let order = parse_publish_order(&stdout);
 
     // Parse the declared count from "Publish order (N crates):"
@@ -520,25 +607,25 @@ fn publish_plan_consistent_crate_count() {
         "parsed order length ({}) should match declared count ({declared})",
         order.len()
     );
+    Ok(())
 }
 
 #[test]
-fn publish_plan_dependencies_form_dag() {
+fn publish_plan_dependencies_form_dag() -> std::io::Result<()> {
     // The publish plan should produce a valid topological ordering
     // (no crate appears before a crate it depends on)
-    let (stdout, _, success) = run_xtask(&["publish", "--plan"]);
-    assert!(success, "plan should succeed (implies no cycles)");
+    let stdout = run_xtask(&["publish", "--plan"])?;
 
     let order = parse_publish_order(&stdout);
     // A successful plan output already proves the DAG is valid
     // (petgraph::toposort would fail on cycles)
     assert!(!order.is_empty(), "plan should produce a non-empty order");
+    Ok(())
 }
 
 #[test]
-fn publish_plan_workspace_version_is_semver() {
-    let (stdout, _, success) = run_xtask(&["publish", "--plan"]);
-    assert!(success);
+fn publish_plan_workspace_version_is_semver() -> std::io::Result<()> {
+    let stdout = run_xtask(&["publish", "--plan"])?;
 
     let version_line = stdout
         .lines()
@@ -555,4 +642,206 @@ fn publish_plan_workspace_version_is_semver() {
         semver::Version::parse(version).is_ok(),
         "workspace version should be valid semver: {version}"
     );
+    Ok(())
+}
+
+#[test]
+fn workflow_plan_matches_the_human_plan_in_dependency_order() -> std::io::Result<()> {
+    for filter in [vec![], vec!["--crates", "tokmd-model"]] {
+        let mut args = vec!["publish", "--plan"];
+        args.extend(filter);
+        let human = run_xtask(&args)?;
+        args.push("--json");
+        let json: Value = serde_json::from_str(&run_xtask(&args)?)?;
+        assert_eq!(json["schema"], "tokmd.publish_plan.v1");
+        assert_eq!(
+            json["publish_order"],
+            serde_json::json!(parse_publish_order(&human))
+        );
+        assert_eq!(json["workspace_version"], env!("CARGO_PKG_VERSION"));
+    }
+    Ok(())
+}
+
+mod prerelease_dev_dependencies {
+    use std::{
+        fs,
+        path::Path,
+        process::{Command, Output},
+    };
+
+    use anyhow::{Context, Result, ensure};
+
+    const MEMBER: &str = r#"[package]
+name = "tokmd-consumer"
+version.workspace = true
+edition = "2021"
+
+[dev-dependencies]
+alias = { package = "tokmd-helper", path = "../helper", version = ">=1.9, <2" } # keep
+"#;
+    const FILES: [&str; 6] = [
+        "Cargo.toml",
+        "consumer/Cargo.toml",
+        "action.yml",
+        "CITATION.cff",
+        "crates/tokmd-node/package.json",
+        "crates/tokmd-node/npm/package.json",
+    ];
+
+    fn fixture() -> Result<tempfile::TempDir> {
+        let temp = tempfile::tempdir()?;
+        let root = temp.path();
+        for dir in ["helper/src", "consumer/src", "crates/tokmd-node/npm"] {
+            fs::create_dir_all(root.join(dir))?;
+        }
+        fs::write(
+            root.join("Cargo.toml"),
+            r#"[workspace]
+members = ["helper", "consumer"]
+resolver = "2"
+
+[workspace.package]
+version = "1.15.0"
+
+[workspace.dependencies]
+tokmd-helper = { path = "helper", version = "1.15.0" }
+"#,
+        )?;
+        fs::write(
+            root.join("helper/Cargo.toml"),
+            "[package]\nname = 'tokmd-helper'\nversion.workspace = true\nedition = '2021'\n",
+        )?;
+        fs::write(root.join("helper/src/lib.rs"), "")?;
+        fs::write(root.join("consumer/Cargo.toml"), MEMBER)?;
+        fs::write(root.join("consumer/src/lib.rs"), "")?;
+        for path in [
+            "crates/tokmd-node/package.json",
+            "crates/tokmd-node/npm/package.json",
+        ] {
+            fs::write(root.join(path), "{\n  \"version\": \"1.15.0\"\n}\n")?;
+        }
+        fs::write(
+            root.join("action.yml"),
+            "inputs:\n  version:\n    default: '1.15.0'\n",
+        )?;
+        fs::write(
+            root.join("CITATION.cff"),
+            "version: 1.15.0\ndate-released: 2026-01-01\n",
+        )?;
+        Ok(temp)
+    }
+
+    fn run(root: &Path, program: &str, args: &[&str], success: bool) -> Result<Output> {
+        let output = Command::new(program)
+            .current_dir(root)
+            .env("CARGO_NET_OFFLINE", "true")
+            .args(args)
+            .output()?;
+        ensure!(output.status.success() == success, "{args:?}: {output:?}");
+        Ok(output)
+    }
+
+    fn snapshot(root: &Path) -> std::io::Result<Vec<Vec<u8>>> {
+        FILES.iter().map(|path| fs::read(root.join(path))).collect()
+    }
+
+    #[test]
+    fn cargo_resolves_each_bump_and_stable_restores_the_original_range() -> Result<()> {
+        let temp = fixture()?;
+        let root = temp.path();
+        let xtask = env!("CARGO_BIN_EXE_xtask");
+        let before = snapshot(root)?;
+        let preview = run(root, xtask, &["bump", "1.16.0-rc.1", "--dry-run"], true)?;
+        assert!(String::from_utf8(preview.stdout)?.contains("dev-dependency alias"));
+        assert_eq!(before, snapshot(root)?);
+        assert!(!root.join("Cargo.lock").exists());
+        for version in ["1.16.0-rc.1", "1.16.0-rc.2", "1.16.0"] {
+            run(root, xtask, &["bump", version], true)?;
+            let member = fs::read_to_string(root.join("consumer/Cargo.toml"))?;
+            if version == "1.16.0" {
+                assert_eq!(member, MEMBER);
+            } else {
+                assert_eq!(
+                    member,
+                    MEMBER.replace(">=1.9, <2", &format!(">=1.9, <2, <={version}"))
+                );
+            }
+            // Only the intentional fixture version change may refresh this isolated lock.
+            run(
+                root,
+                "cargo",
+                &["metadata", "--offline", "--format-version", "1"],
+                true,
+            )?;
+            let resolved = run(
+                root,
+                "cargo",
+                &["metadata", "--offline", "--locked", "--format-version", "1"],
+                true,
+            )?;
+            let data: serde_json::Value = serde_json::from_slice(&resolved.stdout)?;
+            let packages = data
+                .get("packages")
+                .and_then(serde_json::Value::as_array)
+                .context("Cargo metadata omitted packages")?;
+            assert_eq!(packages.len(), 2);
+            assert!(packages.iter().all(|package| {
+                package.get("version").and_then(serde_json::Value::as_str) == Some(version)
+            }));
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn a_future_major_can_be_previewed_but_needs_a_range_review_to_apply() -> Result<()> {
+        let temp = fixture()?;
+        let root = temp.path();
+        let xtask = env!("CARGO_BIN_EXE_xtask");
+        for source in ["1.15.0", "1.16.0-rc.1"] {
+            run(root, xtask, &["bump", source], true)?;
+            let before = snapshot(root)?;
+            let preview = run(root, xtask, &["bump", "2.0.0", "--dry-run"], true)?;
+            let error = run(root, xtask, &["bump", "2.0.0"], false)?;
+            for output in [preview, error] {
+                assert!(
+                    String::from_utf8(output.stderr)?
+                        .contains("Review the development dependency range")
+                );
+            }
+            assert_eq!(before, snapshot(root)?);
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn unexpected_range_fails_before_writes_and_stale_rc_is_detected() -> Result<()> {
+        let temp = fixture()?;
+        let root = temp.path();
+        let xtask = env!("CARGO_BIN_EXE_xtask");
+        let member = root.join("consumer/Cargo.toml");
+        fs::write(&member, MEMBER.replace(">=1.9, <2", "^1.9"))?;
+        let before = snapshot(root)?;
+        let error = run(root, xtask, &["bump", "1.16.0-rc.1"], false)?;
+        assert!(
+            String::from_utf8(error.stderr)?
+                .contains("Unexpected development requirement for alias")
+        );
+        assert_eq!(before, snapshot(root)?);
+        fs::write(&member, MEMBER)?;
+        run(root, xtask, &["bump", "1.16.0-rc.1"], true)?;
+        fs::write(&member, MEMBER)?;
+        let error = run(root, xtask, &["version-consistency"], false)?;
+        assert!(
+            String::from_utf8(error.stderr)?
+                .contains("dev-dependency tokmd-helper (>=1.9, <2) excludes 1.16.0-rc.1")
+        );
+        run(
+            root,
+            "cargo",
+            &["metadata", "--offline", "--format-version", "1"],
+            false,
+        )?;
+        Ok(())
+    }
 }

@@ -8,6 +8,7 @@ use std::{
 };
 
 use super::dates;
+use super::workspace::workspace_dev_dependency;
 use anyhow::{Context, Result, bail};
 use cargo_metadata::{Metadata, MetadataCommand, PackageId};
 use semver::Version;
@@ -54,6 +55,20 @@ fn check_cargo_versions(metadata: &Metadata, expected: &str) -> Result<()> {
         // xtask and tokmd-fuzz are intentionally excluded from release-aligned release metadata checks.
         if matches!(package.name.as_str(), "xtask" | "tokmd-fuzz" | "fuzz") {
             continue;
+        }
+
+        // --no-deps metadata still loads a path requirement that rejects
+        // the workspace RC. Check it before the full Cargo resolver runs.
+        for dep in &package.dependencies {
+            let Some(member) = workspace_dev_dependency(metadata, dep) else {
+                continue;
+            };
+            if !dep.req.matches(&member.version) {
+                mismatches.push(format!(
+                    "{} dev-dependency {} ({}) excludes {}",
+                    package.name, dep.name, dep.req, member.version
+                ));
+            }
         }
 
         let package_version = package.version.to_string();
@@ -394,20 +409,8 @@ fn check_case_insensitive_path_collisions(workspace_root: &Path) -> Result<()> {
 }
 
 fn find_workspace_root() -> Result<PathBuf> {
-    let mut dir = std::env::current_dir()?;
-    loop {
-        let cargo_toml = dir.join("Cargo.toml");
-        if cargo_toml.exists() {
-            let content = fs::read_to_string(&cargo_toml)
-                .with_context(|| format!("Failed to read {}", cargo_toml.display()))?;
-            if content.contains("[workspace]") {
-                return Ok(dir);
-            }
-        }
-        if !dir.pop() {
-            bail!("Could not find workspace root (Cargo.toml with [workspace])");
-        }
-    }
+    let start = std::env::current_dir().context("Failed to get current directory")?;
+    super::workspace::find_workspace_root(&start)
 }
 
 fn load_workspace_version(workspace_root: &Path) -> Result<String> {

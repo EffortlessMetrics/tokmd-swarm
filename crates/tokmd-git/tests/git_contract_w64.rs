@@ -2,9 +2,11 @@
 //! commit parsing, file change tracking, hotspot calculation, coupling
 //! detection, determinism, and edge/boundary cases.
 
+mod support;
+
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
-use std::process::Command;
+use support::git_in;
 
 use tokmd_git::{
     CommitIntentKind, GitCommit, GitRangeMode, classify_intent, collect_history, get_added_lines,
@@ -14,14 +16,6 @@ use tokmd_git::{
 // ---------------------------------------------------------------------------
 // Helpers
 // ---------------------------------------------------------------------------
-
-fn git_in(dir: &Path) -> Command {
-    let mut cmd = Command::new("git");
-    cmd.env_remove("GIT_DIR")
-        .env_remove("GIT_WORK_TREE")
-        .current_dir(dir);
-    cmd
-}
 
 fn head_sha(dir: &Path) -> String {
     let out = git_in(dir)
@@ -550,16 +544,15 @@ fn edge_resolve_base_ref_nonexistent() {
 // ===========================================================================
 
 #[test]
-fn boundary_max_commits_zero() {
-    let repo = make_repo("maxzero").expect("repo");
-    // Implementation pushes a commit then checks the limit, so
-    // max_commits=0 may yield 1 commit (the push happens before the check).
-    let commits = collect_history(&repo.path, Some(0), None).unwrap();
-    assert!(
-        commits.len() <= 1,
-        "max_commits=0 yields at most 1, got {}",
-        commits.len()
-    );
+fn boundary_max_commits_zero() -> anyhow::Result<()> {
+    if !git_available() {
+        eprintln!("skipping zero limit fixture because Git is unavailable");
+        return Ok(());
+    }
+    let repo = make_repo("maxzero").ok_or_else(|| anyhow::anyhow!("Git fixture setup failed"))?;
+    let commits = collect_history(&repo.path, Some(0), None)?;
+    assert!(commits.is_empty(), "zero means no commits, got {commits:?}");
+    Ok(())
 }
 
 #[test]
