@@ -50,6 +50,12 @@ environment. It runs the [Python tests](../../crates/tokmd-python/tests/test_bas
 in isolated mode. These cover imports, success and error envelopes, source
 scans, and a cockpit receipt from a two-commit Git fixture.
 
+The same job builds the Linux Node addon and runs both package entry points
+through CommonJS and ES module imports. It tests filesystem and in-memory
+scans, compares saved receipts with both `diff` signatures, and compiles a
+strict TypeScript consumer of the two packages. See the
+[Node binding README](../../crates/tokmd-node/README.md) for local commands.
+
 ## Compatibility
 
 - Core receipt `schema_version` must match `tokmd_types::SCHEMA_VERSION` (currently `2`).
@@ -83,4 +89,3 @@ and Node crates, the fixtures and the parity checker.
 ## Open Questions
 
 - When to promote the lane from advisory to merge gate after stable CI history.
-- Whether to include the Node runtime entry points alongside the Rust binding tests.

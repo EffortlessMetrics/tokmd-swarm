@@ -284,14 +284,20 @@ if (!nativeBinding) {
   throw new Error(`Failed to load native binding`);
 }
 
-const { version, schemaVersion, runJson, run, lang, module, export: exportFn, analyze, diff } = nativeBinding;
+function diff(from, to) {
+  if (typeof from === "string" && typeof to === "string") {
+    return nativeBinding.diff({ from, to });
+  }
+  return nativeBinding.diff(from ?? {});
+}
 
-module.exports.version = version;
-module.exports.schemaVersion = schemaVersion;
-module.exports.runJson = runJson;
-module.exports.run = run;
-module.exports.lang = lang;
-module.exports.module = module;
-module.exports.export = exportFn;
-module.exports.analyze = analyze;
+module.exports.version = nativeBinding.version;
+module.exports.schemaVersion = nativeBinding.schemaVersion;
+module.exports.runJson = nativeBinding.runJson;
+module.exports.run = nativeBinding.run;
+module.exports.lang = nativeBinding.lang;
+module.exports.module = nativeBinding.module;
+module.exports.export = nativeBinding.export;
+module.exports.analyze = nativeBinding.analyze;
+module.exports.cockpit = nativeBinding.cockpit;
 module.exports.diff = diff;
