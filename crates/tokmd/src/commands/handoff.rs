@@ -49,28 +49,7 @@ fn handle_with_selection(
         .clone()
         .unwrap_or_else(|| vec![PathBuf::from(".")]);
 
-    // Check output directory
-    if args.out_dir.exists() {
-        if args.out_dir.is_file() {
-            return Err(crate::error_hints::HandoffOutputFile(args.out_dir.clone()).into());
-        }
-        if !args.force {
-            let inspect = || {
-                DestinationError(format!(
-                    "Failed to inspect output directory: {}",
-                    args.out_dir.display()
-                ))
-            };
-            let mut entries = args.out_dir.read_dir().with_context(inspect)?;
-            ensure!(
-                entries.next().transpose().with_context(inspect)?.is_none(),
-                DestinationError(format!(
-                    "Output directory is not empty: {}. Use --force to overwrite.",
-                    args.out_dir.display()
-                ))
-            );
-        }
-    }
+    check_output_directory(&args)?;
 
     // Parse budget
     let budget = context_pack::parse_budget(&args.budget)?;
@@ -108,24 +87,20 @@ fn handle_with_selection(
     let outputs: Vec<_> = destinations.paths.iter().map(PathBuf::as_path).collect();
     let scan_opts = tokmd_settings::ScanOptions::from(global);
     let languages = scan::scan_excluding_outputs(&paths, &scan_opts, &outputs)?;
-    let sources = context_pack::SourcePaths::from_reports(
-        languages
-            .values()
-            .flat_map(|lang| lang.reports.iter().map(|report| report.name.as_path())),
-    )?;
-    let module_roots = args.module_roots.clone().unwrap_or_default();
+    let sources = context_pack::SourcePaths::from_languages(&languages)?;
+    let module_roots = args.module_roots.as_deref().unwrap_or_default();
     let module_depth = args.module_depth.unwrap_or(2);
 
     progress.set_message("Building export data...");
-    let export = model::create_export_data(
+    let export = model::try_create_export_data(
         &languages,
-        &module_roots,
+        module_roots,
         module_depth,
         tokmd_types::ChildIncludeMode::ParentsOnly,
         None,
         0, // no min_code filter
         0, // no max_rows limit
-    );
+    )?;
 
     // Detect capabilities
     progress.set_message("Detecting capabilities...");
@@ -134,8 +109,9 @@ fn handle_with_selection(
     // Compute git scores if needed
     progress.set_message("Computing git scores...");
     let git_scores = if should_compute_git(&capabilities) {
-        tokmd_core::context_git::compute_git_scores(
-            &root,
+        context_pack::git_scores(
+            &sources,
+            &paths,
             &export.rows,
             args.max_commits,
             args.max_commit_files,
@@ -160,151 +136,209 @@ fn handle_with_selection(
             ..Default::default()
         },
     );
-    let selected = select_result.selected;
-    after_selection(&selected)?;
+    let selected = &select_result.selected;
+    after_selection(selected)?;
     context_pack::handoff_destinations::check_selected(
         &args.out_dir,
         &destinations.paths,
         &sources,
-        &selected,
+        selected,
     )?;
-    let smart_excluded_files = select_result.smart_excluded;
-
-    let used_tokens: usize = selected
-        .iter()
-        .map(|f| f.effective_tokens.unwrap_or(f.tokens))
-        .sum();
-    let utilization = if budget > 0 {
-        (used_tokens as f64 / budget as f64) * 100.0
-    } else {
-        0.0
-    };
-
     // Build intelligence
     progress.set_message("Building intelligence...");
     let intelligence =
         build_intelligence(&export, &args, &capabilities, git_scores.as_ref(), &sources);
 
-    // Write output directory
-    progress.set_message("Writing handoff bundle...");
-    let generation = crate::bundle_generation::Generation::begin(&args.out_dir, args.force)?;
-    let stage = generation.path();
+    let bundle = PreparedBundle {
+        paths,
+        budget,
+        capabilities,
+        destinations,
+        selection: select_result,
+        intelligence,
+        links: link_inputs,
+    };
+    bundle.publish(&args, &export, &sources, &progress)
+}
 
-    let timestamp = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .unwrap_or_default()
-        .as_millis();
+fn check_output_directory(args: &cli::HandoffArgs) -> Result<()> {
+    // Check output directory
+    if args.out_dir.exists() {
+        if args.out_dir.is_file() {
+            return Err(crate::error_hints::HandoffOutputFile(args.out_dir.clone()).into());
+        }
+        if !args.force {
+            let inspect = || {
+                DestinationError(format!(
+                    "Failed to inspect output directory: {}",
+                    args.out_dir.display()
+                ))
+            };
+            let mut entries = args.out_dir.read_dir().with_context(inspect)?;
+            ensure!(
+                entries.next().transpose().with_context(inspect)?.is_none(),
+                DestinationError(format!(
+                    "Output directory is not empty: {}. Use --force to overwrite.",
+                    args.out_dir.display()
+                ))
+            );
+        }
+    }
 
-    let mut payloads = write_payloads(
-        stage,
-        &export,
-        &intelligence,
-        &selected,
-        args.compress,
-        &sources,
-    )?;
-    let mut link_artifacts = write_link_artifacts(stage, &link_inputs)?;
-    payloads.artifacts.append(&mut link_artifacts);
-    let total_files = export
-        .rows
-        .iter()
-        .filter(|r| r.kind == FileKind::Parent)
-        .count();
-    let input_paths: Vec<String> = paths.iter().map(|p| p.display().to_string()).collect();
-    let strategy = format!("{:?}", args.strategy).to_lowercase();
-    let rank_by = format!("{:?}", args.rank_by).to_lowercase();
-    let intelligence_preset = format!("{:?}", args.preset).to_lowercase();
-    let work_order_artifact = write_work_order(
-        stage,
-        &HandoffWorkOrderInputs {
-            inputs: &input_paths,
+    Ok(())
+}
+
+/// All selected rows and destination checks belong to the same scan. Move
+/// them into the manifest only after writing and validating every payload.
+struct PreparedBundle<'a> {
+    paths: Vec<PathBuf>,
+    budget: usize,
+    capabilities: Vec<tokmd_types::CapabilityStatus>,
+    destinations: context_pack::handoff_destinations::Plan,
+    selection: context_pack::SelectResult,
+    intelligence: tokmd_types::HandoffIntelligence,
+    links: HandoffLinkInputs<'a>,
+}
+
+impl PreparedBundle<'_> {
+    fn publish(
+        self,
+        args: &cli::HandoffArgs,
+        export: &tokmd_types::ExportData,
+        sources: &context_pack::SourcePaths<'_>,
+        progress: &Progress,
+    ) -> Result<()> {
+        let Self {
+            paths,
+            budget,
+            capabilities,
+            destinations,
+            selection,
+            intelligence,
+            links: link_inputs,
+        } = self;
+        let selected = selection.selected;
+        let bundled_files = selected.len();
+        let (used_tokens, utilization) = context_pack::budget_usage(&selected, budget);
+
+        progress.set_message("Writing handoff bundle...");
+        let generation = crate::bundle_generation::Generation::begin(&args.out_dir, args.force)?;
+        let stage = generation.path();
+
+        let timestamp = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap_or_default()
+            .as_millis();
+
+        let mut payloads = write_payloads(
+            stage,
+            export,
+            &intelligence,
+            &selected,
+            args.compress,
+            sources,
+        )?;
+        let mut link_artifacts = write_link_artifacts(stage, &link_inputs)?;
+        payloads.artifacts.append(&mut link_artifacts);
+        let total_files = export
+            .rows
+            .iter()
+            .filter(|r| r.kind == FileKind::Parent)
+            .count();
+        let input_paths: Vec<String> = paths.iter().map(|p| p.display().to_string()).collect();
+        let strategy = format!("{:?}", args.strategy).to_lowercase();
+        let rank_by = format!("{:?}", args.rank_by).to_lowercase();
+        let intelligence_preset = format!("{:?}", args.preset).to_lowercase();
+        let work_order_artifact = write_work_order(
+            stage,
+            &HandoffWorkOrderInputs {
+                inputs: &input_paths,
+                budget_tokens: budget,
+                used_tokens,
+                utilization_pct: round_f64(utilization, 2),
+                strategy: &strategy,
+                rank_by: &rank_by,
+                intelligence_preset: &intelligence_preset,
+                total_files,
+                selected: &selected,
+                links: &link_inputs,
+            },
+        )?;
+        payloads.artifacts.push(work_order_artifact);
+
+        // Check the actual inventory one last time before switching generations.
+        context_pack::handoff_destinations::check_replacement(
+            &args.out_dir,
+            payloads.artifacts.iter().map(|entry| entry.path.as_str()),
+            &paths,
+            link_inputs.linked_paths(),
+        )?;
+
+        // Compute token estimation and audit
+        let total_file_bytes: usize = selected.iter().map(|f| f.bytes).sum();
+        let token_estimation = tokmd_types::TokenEstimationMeta::from_bytes(total_file_bytes, 4.0);
+        let code_audit =
+            tokmd_types::TokenAudit::from_output(payloads.code_bytes, total_file_bytes as u64);
+
+        // Write manifest.json
+        let manifest = HandoffManifest {
+            schema_version: HANDOFF_SCHEMA_VERSION,
+            generated_at_ms: timestamp,
+            tool: ToolInfo::current(),
+            mode: "handoff".to_string(),
+            inputs: input_paths,
+            output_dir: args.out_dir.display().to_string(),
             budget_tokens: budget,
             used_tokens,
             utilization_pct: round_f64(utilization, 2),
-            strategy: &strategy,
-            rank_by: &rank_by,
-            intelligence_preset: &intelligence_preset,
+            strategy,
+            rank_by,
+            capabilities,
+            artifacts: payloads.artifacts,
+            included_files: selected,
+            excluded_paths: destinations.excluded,
+            excluded_patterns: destinations.patterns,
+            smart_excluded_files: selection.smart_excluded,
             total_files,
-            selected: &selected,
-            links: &link_inputs,
-        },
-    )?;
-    payloads.artifacts.push(work_order_artifact);
+            bundled_files,
+            intelligence_preset,
+            rank_by_effective: selection
+                .fallback_reason
+                .is_some()
+                .then_some(selection.rank_by_effective),
+            fallback_reason: selection.fallback_reason,
+            excluded_by_policy: selection.excluded_by_policy,
+            token_estimation: Some(token_estimation),
+            code_audit: Some(code_audit),
+        };
 
-    // Check the actual inventory one last time before switching generations.
-    context_pack::handoff_destinations::check_replacement(
-        &args.out_dir,
-        payloads.artifacts.iter().map(|entry| entry.path.as_str()),
-        &paths,
-        link_inputs.linked_paths(),
-    )?;
+        let manifest_bytes = generation.publish(&manifest)?;
 
-    // Compute token estimation and audit
-    let total_file_bytes: usize = selected.iter().map(|f| f.bytes).sum();
-    let token_estimation = tokmd_types::TokenEstimationMeta::from_bytes(total_file_bytes, 4.0);
-    let code_audit =
-        tokmd_types::TokenAudit::from_output(payloads.code_bytes, total_file_bytes as u64);
+        progress.finish_and_clear();
 
-    // Write manifest.json
-    let manifest = HandoffManifest {
-        schema_version: HANDOFF_SCHEMA_VERSION,
-        generated_at_ms: timestamp,
-        tool: ToolInfo::current(),
-        mode: "handoff".to_string(),
-        inputs: input_paths,
-        output_dir: args.out_dir.display().to_string(),
-        budget_tokens: budget,
-        used_tokens,
-        utilization_pct: round_f64(utilization, 2),
-        strategy,
-        rank_by,
-        capabilities: capabilities.clone(),
-        artifacts: payloads.artifacts,
-        included_files: selected.clone(),
-        excluded_paths: destinations.excluded,
-        excluded_patterns: destinations.patterns,
-        smart_excluded_files,
-        total_files,
-        bundled_files: selected.len(),
-        intelligence_preset,
-        rank_by_effective: if select_result.fallback_reason.is_some() {
-            Some(select_result.rank_by_effective.clone())
-        } else {
-            None
-        },
-        fallback_reason: select_result.fallback_reason.clone(),
-        excluded_by_policy: select_result.excluded_by_policy.clone(),
-        token_estimation: Some(token_estimation),
-        code_audit: Some(code_audit),
-    };
+        // Print summary
+        crate::diagnostic(format_args!(
+            "Wrote handoff bundle to {}",
+            args.out_dir.display()
+        ));
+        crate::diagnostic(format_args!("  - manifest.json ({} bytes)", manifest_bytes));
+        crate::diagnostic(format_args!("  - map.jsonl ({} bytes)", payloads.map_bytes));
+        crate::diagnostic(format_args!(
+            "  - intelligence.json ({} bytes)",
+            payloads.intelligence_bytes
+        ));
+        crate::diagnostic(format_args!("  - code.txt ({} bytes)", payloads.code_bytes));
+        crate::diagnostic(format_args!(
+            "  - Token usage: {}/{} ({:.1}%)",
+            used_tokens, budget, utilization
+        ));
+        crate::diagnostic(format_args!(
+            "  - Files: {}/{} bundled",
+            bundled_files, manifest.total_files
+        ));
 
-    let manifest_bytes = generation.publish(&manifest)?;
-
-    progress.finish_and_clear();
-
-    // Print summary
-    crate::diagnostic(format_args!(
-        "Wrote handoff bundle to {}",
-        args.out_dir.display()
-    ));
-    crate::diagnostic(format_args!("  - manifest.json ({} bytes)", manifest_bytes));
-    crate::diagnostic(format_args!("  - map.jsonl ({} bytes)", payloads.map_bytes));
-    crate::diagnostic(format_args!(
-        "  - intelligence.json ({} bytes)",
-        payloads.intelligence_bytes
-    ));
-    crate::diagnostic(format_args!("  - code.txt ({} bytes)", payloads.code_bytes));
-    crate::diagnostic(format_args!(
-        "  - Token usage: {}/{} ({:.1}%)",
-        used_tokens, budget, utilization
-    ));
-    crate::diagnostic(format_args!(
-        "  - Files: {}/{} bundled",
-        selected.len(),
-        manifest.total_files
-    ));
-
-    Ok(())
+        Ok(())
+    }
 }
 
 fn discover_packet_local_proof_route(

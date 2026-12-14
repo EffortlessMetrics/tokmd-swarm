@@ -3,8 +3,8 @@
 //! This module owns the heuristic control-flow, nesting, logical-sequence, and
 //! labeled-jump scoring rules used by the cognitive complexity estimator.
 
-use super::super::rust::RustControlFlow;
 use super::super::shared::{count_keyword, is_comment_line};
+use crate::source_complexity::RustControlFlow;
 
 /// Calculate cognitive complexity for function lines.
 pub(in crate::content::complexity) fn calculate_cognitive_complexity(
@@ -40,8 +40,13 @@ pub(in crate::content::complexity) fn calculate_cognitive_complexity(
         }
 
         // Add complexity for logical operator sequences
+        let has_or = if matches!(lang, "rust" | "rs") {
+            rust.logical_ors(trimmed) != 0
+        } else {
+            trimmed.contains("||") || trimmed.contains(" or ")
+        };
         let (new_in_sequence, seq_complexity) =
-            count_logical_sequences(trimmed, in_logical_sequence);
+            count_logical_sequences(trimmed, has_or, in_logical_sequence);
         complexity += seq_complexity;
         in_logical_sequence = new_in_sequence;
 
@@ -153,9 +158,8 @@ fn count_structure_closes(line: &str, lang: &str) -> usize {
 
 /// Count logical operator sequences that add to cognitive complexity.
 /// Returns (still_in_sequence, complexity_added).
-fn count_logical_sequences(line: &str, was_in_sequence: bool) -> (bool, usize) {
+fn count_logical_sequences(line: &str, has_or: bool, was_in_sequence: bool) -> (bool, usize) {
     let has_and = line.contains("&&") || line.contains(" and ");
-    let has_or = line.contains("||") || line.contains(" or ");
 
     if has_and || has_or {
         // If we weren't in a sequence, starting one adds 1

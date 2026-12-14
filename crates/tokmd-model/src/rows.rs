@@ -1,12 +1,14 @@
 //! File-row collection for model receipts.
 
 use std::collections::{BTreeMap, BTreeSet};
-use std::path::{Path, PathBuf};
+use std::convert::Infallible;
+use std::path::Path;
 
-use tokei::{CodeStats, Config, LanguageType, Languages};
+use tokei::{CodeStats, Config, Languages};
 use tokmd_types::{ChildIncludeMode, FileKind, FileRow};
 
 use crate::module_key::module_key_from_normalized;
+use crate::native::{render_source_path, validated_prefix};
 use crate::normalize_path;
 use crate::sorting::sort_file_rows;
 
@@ -27,6 +29,7 @@ struct Agg {
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
 struct Key<'a> {
     path: String,
+    source: &'a Path,
     lang: &'a str,
     kind: FileKind,
 }
@@ -66,133 +69,7 @@ fn metrics_from_byte_len(bytes: usize) -> (usize, usize) {
     (bytes, tokens)
 }
 
-fn synthetic_detection_path(logical_path: &Path) -> PathBuf {
-    let mut path = PathBuf::from("__tokmd_in_memory_detection__");
-    path.push(logical_path.file_name().unwrap_or(logical_path.as_os_str()));
-    path
-}
-
-fn language_from_in_memory_shebang(bytes: &[u8]) -> Option<LanguageType> {
-    const READ_LIMIT: usize = 128;
-
-    let first_line = bytes[..bytes.len().min(READ_LIMIT)]
-        .split(|b| *b == b'\n')
-        .next()?;
-    let first_line = std::str::from_utf8(first_line).ok()?;
-
-    let direct = LanguageType::list()
-        .iter()
-        .map(|(lang, _)| *lang)
-        .find(|lang| lang.shebangs().contains(&first_line));
-    if direct.is_some() {
-        return direct;
-    }
-
-    let mut words = first_line.split_whitespace();
-    if words.next() == Some("#!/usr/bin/env") {
-        let interpreter = env_interpreter_token(words)?;
-        return language_from_env_interpreter(interpreter);
-    }
-
-    None
-}
-
-fn env_interpreter_token<'a>(words: impl Iterator<Item = &'a str>) -> Option<&'a str> {
-    let mut skip_next = false;
-
-    for word in words {
-        if skip_next {
-            skip_next = false;
-            continue;
-        }
-
-        if word.is_empty() {
-            continue;
-        }
-
-        if looks_like_env_assignment(word) {
-            continue;
-        }
-
-        match word {
-            "-S" | "--split-string" | "-i" | "--ignore-environment" => continue,
-            "-u" | "--unset" | "-C" | "--chdir" | "-P" | "--default-path" | "-a" | "--argv0"
-            | "--default-signal" | "--ignore-signal" | "--block-signal" => {
-                skip_next = true;
-                continue;
-            }
-            _ if word.starts_with("--unset=")
-                || word.starts_with("--chdir=")
-                || word.starts_with("--default-path=")
-                || word.starts_with("--argv0=")
-                || word.starts_with("--default-signal=")
-                || word.starts_with("--ignore-signal=")
-                || word.starts_with("--block-signal=") =>
-            {
-                continue;
-            }
-            _ if word.starts_with('-') => continue,
-            _ => return Some(word),
-        }
-    }
-
-    None
-}
-
-fn looks_like_env_assignment(word: &str) -> bool {
-    let Some((name, _)) = word.split_once('=') else {
-        return false;
-    };
-
-    if name.is_empty() {
-        return false;
-    }
-
-    let mut chars = name.chars();
-    let Some(first) = chars.next() else {
-        return false;
-    };
-
-    if !(first == '_' || first.is_ascii_alphabetic()) {
-        return false;
-    }
-
-    chars.all(|ch| ch == '_' || ch.is_ascii_alphanumeric())
-}
-
-fn language_from_env_interpreter(interpreter: &str) -> Option<LanguageType> {
-    let token = interpreter
-        .rsplit('/')
-        .next()
-        .unwrap_or(interpreter)
-        // Some shells and malformed env invocations can surface "-python3"-style
-        // interpreter tokens; strip the leading dash defensively before matching.
-        .trim_start_matches('-');
-
-    if token.starts_with("python") {
-        return LanguageType::from_file_extension("py");
-    }
-
-    match token {
-        "bash" | "sh" | "zsh" | "ksh" | "fish" => LanguageType::from_name("Bash"),
-        "node" | "nodejs" => LanguageType::from_name("JavaScript"),
-        "ruby" => LanguageType::from_name("Ruby"),
-        "perl" | "perl5" => LanguageType::from_name("Perl"),
-        "php" => LanguageType::from_name("PHP"),
-        "pwsh" | "powershell" => LanguageType::from_name("PowerShell"),
-        _ => None,
-    }
-}
-
-fn detect_in_memory_language(
-    logical_path: &Path,
-    bytes: &[u8],
-    config: &Config,
-) -> Option<LanguageType> {
-    let detection_path = synthetic_detection_path(logical_path);
-    LanguageType::from_path(&detection_path, config)
-        .or_else(|| language_from_in_memory_shebang(bytes))
-}
+mod detection;
 
 #[inline]
 fn insert_row<'a>(
@@ -211,30 +88,53 @@ fn insert_row<'a>(
     entry.1.tokens += tokens;
 }
 
-fn rows_from_map<'a>(map: BTreeMap<Key<'a>, (String, Agg)>) -> Vec<FileRow> {
-    map.into_iter()
-        .map(|(key, (module, agg))| {
-            let lines = agg.code + agg.comments + agg.blanks;
-            FileRow {
-                path: key.path,
-                module,
-                lang: key.lang.to_string(),
-                kind: key.kind,
-                code: agg.code,
-                comments: agg.comments,
-                blanks: agg.blanks,
-                lines,
-                bytes: agg.bytes,
-                tokens: agg.tokens,
-            }
-        })
-        .collect()
+/// Map iteration groups every contribution with the same exported label together.
+/// Distinct native paths must never share a label, even across different languages.
+fn rows_from_map<'a, E>(
+    map: BTreeMap<Key<'a>, (String, Agg)>,
+    collision: fn() -> Result<(), E>,
+) -> Result<Vec<FileRow>, E> {
+    let mut rows: Vec<FileRow> = Vec::with_capacity(map.len());
+    let mut previous_source = None;
+    for (key, (module, agg)) in map {
+        if rows.last().is_some_and(|row| row.path == key.path)
+            && previous_source != Some(key.source)
+        {
+            collision()?;
+        }
+        previous_source = Some(key.source);
+        let lines = agg.code + agg.comments + agg.blanks;
+        rows.push(FileRow {
+            path: key.path,
+            module,
+            lang: key.lang.to_string(),
+            kind: key.kind,
+            code: agg.code,
+            comments: agg.comments,
+            blanks: agg.blanks,
+            lines,
+            bytes: agg.bytes,
+            tokens: agg.tokens,
+        });
+    }
+    sort_file_rows(&mut rows);
+    Ok(rows)
+}
+
+fn reject_alias() -> std::io::Result<()> {
+    Err(std::io::Error::new(
+        std::io::ErrorKind::InvalidData,
+        "Distinct source paths have the same receipt path. Use a common scan root or change the strip prefix and retry",
+    ))
 }
 
 /// Collect `FileRow`s directly from ordered in-memory inputs.
 ///
 /// This path avoids host filesystem metadata and keeps logical paths intact,
 /// which makes it suitable for browser/WASM callers.
+///
+/// This compatibility API accepts representable, unambiguous inputs. Use
+/// [`try_collect_in_memory_file_rows`] to report encoding and label errors for arbitrary paths.
 pub fn collect_in_memory_file_rows(
     inputs: &[InMemoryRowInput<'_>],
     module_roots: &[String],
@@ -242,15 +142,59 @@ pub fn collect_in_memory_file_rows(
     children: ChildIncludeMode,
     config: &Config,
 ) -> Vec<FileRow> {
+    let Ok(rows) = collect_in_memory_file_rows_with(
+        inputs,
+        module_roots,
+        module_depth,
+        children,
+        config,
+        |path| {
+            Ok::<_, Infallible>(
+                render_source_path(path, None).unwrap_or_else(|_| normalize_path(path, None)),
+            )
+        },
+        || Ok(()),
+    );
+    rows
+}
+
+/// Like [`collect_in_memory_file_rows`], rejecting unsupported source names and ambiguous labels
+/// before returning any rows.
+pub fn try_collect_in_memory_file_rows(
+    inputs: &[InMemoryRowInput<'_>],
+    module_roots: &[String],
+    module_depth: usize,
+    children: ChildIncludeMode,
+    config: &Config,
+) -> std::io::Result<Vec<FileRow>> {
+    collect_in_memory_file_rows_with(
+        inputs,
+        module_roots,
+        module_depth,
+        children,
+        config,
+        |path| render_source_path(path, None),
+        reject_alias,
+    )
+}
+
+fn collect_in_memory_file_rows_with<E>(
+    inputs: &[InMemoryRowInput<'_>],
+    module_roots: &[String],
+    module_depth: usize,
+    children: ChildIncludeMode,
+    config: &Config,
+    label: impl Fn(&Path) -> Result<String, E>,
+    collision: fn() -> Result<(), E>,
+) -> Result<Vec<FileRow>, E> {
     let mut map = BTreeMap::new();
 
     for input in inputs {
-        let Some(lang_type) = detect_in_memory_language(input.logical_path, input.bytes, config)
-        else {
+        let path = label(input.logical_path)?;
+        let Some(lang_type) = detection::language(input.logical_path, input.bytes, config) else {
             continue;
         };
 
-        let path = normalize_path(input.logical_path, None);
         let module = module_key_from_normalized(&path, module_roots, module_depth);
         let stats = lang_type.parse_from_slice(input.bytes, config);
         let summary = stats.summarise();
@@ -263,6 +207,7 @@ pub fn collect_in_memory_file_rows(
                     &mut map,
                     Key {
                         path: path.clone(),
+                        source: input.logical_path,
                         lang: child_type.name(),
                         kind: FileKind::Child,
                     },
@@ -278,6 +223,7 @@ pub fn collect_in_memory_file_rows(
             &mut map,
             Key {
                 path,
+                source: input.logical_path,
                 lang: lang_type.name(),
                 kind: FileKind::Parent,
             },
@@ -288,15 +234,17 @@ pub fn collect_in_memory_file_rows(
         );
     }
 
-    let mut rows = rows_from_map(map);
-    sort_file_rows(&mut rows);
-    rows
+    rows_from_map(map, collision)
 }
 
 /// Collect per-file contributions, optionally including embedded language reports.
 ///
-/// This returns one row per (path, lang, kind), aggregated if tokei produced multiple
-/// reports for the same tuple.
+/// This returns one row per native source, language and kind. Reports for the same
+/// tuple are aggregated. Different sources can have identical output labels when
+/// the caller supplies an ambiguous prefix or names outside the UTF-8 contract.
+///
+/// This compatibility API accepts representable, unambiguous inputs. Use
+/// [`try_collect_file_rows`] to report encoding and label errors for arbitrary paths.
 pub fn collect_file_rows(
     languages: &Languages,
     module_roots: &[String],
@@ -304,12 +252,56 @@ pub fn collect_file_rows(
     children: ChildIncludeMode,
     strip_prefix: Option<&Path>,
 ) -> Vec<FileRow> {
+    let Ok(rows) = collect_file_rows_with(
+        languages,
+        module_roots,
+        module_depth,
+        children,
+        |path| {
+            Ok::<_, Infallible>(
+                render_source_path(path, strip_prefix)
+                    .unwrap_or_else(|_| normalize_path(path, strip_prefix)),
+            )
+        },
+        || Ok(()),
+    );
+    rows
+}
+
+/// Like [`collect_file_rows`], rejecting unsupported source names and ambiguous labels
+/// before returning any rows.
+pub fn try_collect_file_rows(
+    languages: &Languages,
+    module_roots: &[String],
+    module_depth: usize,
+    children: ChildIncludeMode,
+    strip_prefix: Option<&Path>,
+) -> std::io::Result<Vec<FileRow>> {
+    let strip_prefix = validated_prefix(strip_prefix)?;
+    collect_file_rows_with(
+        languages,
+        module_roots,
+        module_depth,
+        children,
+        |path| render_source_path(path, strip_prefix),
+        reject_alias,
+    )
+}
+
+fn collect_file_rows_with<E>(
+    languages: &Languages,
+    module_roots: &[String],
+    module_depth: usize,
+    children: ChildIncludeMode,
+    label: impl Fn(&Path) -> Result<String, E>,
+    collision: fn() -> Result<(), E>,
+) -> Result<Vec<FileRow>, E> {
     let mut map = BTreeMap::new();
 
     // Parent reports
     for (lang_type, lang) in languages.iter() {
         for report in &lang.reports {
-            let path = normalize_path(&report.name, strip_prefix);
+            let path = label(&report.name)?;
             let module = module_key_from_normalized(&path, module_roots, module_depth);
             let st = report.stats.summarise();
             let (bytes, tokens) = estimated_file_metrics(&st);
@@ -317,6 +309,7 @@ pub fn collect_file_rows(
                 &mut map,
                 Key {
                     path,
+                    source: &report.name,
                     lang: lang_type.name(),
                     kind: FileKind::Parent,
                 },
@@ -332,13 +325,14 @@ pub fn collect_file_rows(
         for lang in languages.values() {
             for (child_type, reports) in &lang.children {
                 for report in reports {
-                    let path = normalize_path(&report.name, strip_prefix);
+                    let path = label(&report.name)?;
                     let module = module_key_from_normalized(&path, module_roots, module_depth);
                     let st = report.stats.summarise();
                     insert_row(
                         &mut map,
                         Key {
                             path,
+                            source: &report.name,
                             lang: child_type.name(),
                             kind: FileKind::Child,
                         },
@@ -352,14 +346,17 @@ pub fn collect_file_rows(
         }
     }
 
-    let mut rows = rows_from_map(map);
-    sort_file_rows(&mut rows);
-    rows
+    rows_from_map(map, collision)
 }
 
+/// Count parent files by native identity, without building or sorting file rows.
 pub fn unique_parent_file_count(languages: &Languages) -> usize {
-    let rows = collect_file_rows(languages, &[], 1, ChildIncludeMode::ParentsOnly, None);
-    unique_parent_file_count_from_rows(&rows)
+    languages
+        .values()
+        .flat_map(|language| &language.reports)
+        .map(|report| report.name.as_path())
+        .collect::<BTreeSet<_>>()
+        .len()
 }
 
 pub fn unique_parent_file_count_from_rows(file_rows: &[FileRow]) -> usize {
@@ -379,18 +376,6 @@ mod tests {
     use super::*;
 
     #[test]
-    fn looks_like_env_assignment_identifies_valid_names() {
-        assert!(looks_like_env_assignment("FOO=bar"));
-        assert!(looks_like_env_assignment("_FOO=bar"));
-        assert!(looks_like_env_assignment("A_B_C=123"));
-
-        assert!(!looks_like_env_assignment("="));
-        assert!(!looks_like_env_assignment("=bar"));
-        assert!(!looks_like_env_assignment("1FOO=bar"));
-        assert!(!looks_like_env_assignment("FOO-BAR=baz"));
-    }
-
-    #[test]
     fn estimated_file_metrics_derives_bytes_from_line_count() {
         let mut stats = CodeStats::new();
         stats.code = 10;
@@ -407,99 +392,6 @@ mod tests {
         assert_eq!(metrics_from_byte_len(12), (12, 3));
         assert_eq!(metrics_from_byte_len(15), (15, 3));
         assert_eq!(metrics_from_bytes(b"hello world!"), (12, 3));
-    }
-
-    #[test]
-    fn env_interpreter_token_skips_env_arguments() {
-        assert_eq!(
-            env_interpreter_token(vec!["python"].into_iter()),
-            Some("python")
-        );
-
-        assert_eq!(
-            env_interpreter_token(vec!["FOO=bar", "python"].into_iter()),
-            Some("python")
-        );
-
-        assert_eq!(
-            env_interpreter_token(vec!["-S", "-i", "python"].into_iter()),
-            Some("python")
-        );
-        assert_eq!(
-            env_interpreter_token(vec!["--split-string", "python"].into_iter()),
-            Some("python")
-        );
-        assert_eq!(
-            env_interpreter_token(vec!["--ignore-environment", "python"].into_iter()),
-            Some("python")
-        );
-
-        assert_eq!(
-            env_interpreter_token(vec!["-u", "FOO", "-C", "/tmp", "python"].into_iter()),
-            Some("python")
-        );
-        assert_eq!(
-            env_interpreter_token(vec!["--unset", "FOO", "python"].into_iter()),
-            Some("python")
-        );
-
-        assert_eq!(
-            env_interpreter_token(vec!["--unset=FOO", "python"].into_iter()),
-            Some("python")
-        );
-        assert_eq!(
-            env_interpreter_token(vec!["--chdir=/tmp", "python"].into_iter()),
-            Some("python")
-        );
-        assert_eq!(
-            env_interpreter_token(vec!["--default-path=/bin", "python"].into_iter()),
-            Some("python")
-        );
-        assert_eq!(
-            env_interpreter_token(vec!["--argv0=sh", "python"].into_iter()),
-            Some("python")
-        );
-        assert_eq!(
-            env_interpreter_token(vec!["--default-signal=SIGINT", "python"].into_iter()),
-            Some("python")
-        );
-        assert_eq!(
-            env_interpreter_token(vec!["--ignore-signal=SIGINT", "python"].into_iter()),
-            Some("python")
-        );
-        assert_eq!(
-            env_interpreter_token(vec!["--block-signal=SIGINT", "python"].into_iter()),
-            Some("python")
-        );
-
-        assert_eq!(
-            env_interpreter_token(vec!["--unknown-flag", "python"].into_iter()),
-            Some("python")
-        );
-
-        assert_eq!(
-            env_interpreter_token(vec!["", "python"].into_iter()),
-            Some("python")
-        );
-
-        assert_eq!(env_interpreter_token(vec!["FOO=bar"].into_iter()), None);
-    }
-
-    #[test]
-    fn language_from_env_interpreter_recognizes_supported_aliases() {
-        assert_eq!(
-            language_from_env_interpreter("/usr/local/bin/python3"),
-            LanguageType::from_file_extension("py")
-        );
-        assert_eq!(
-            language_from_env_interpreter("nodejs"),
-            LanguageType::from_name("JavaScript")
-        );
-        assert_eq!(
-            language_from_env_interpreter("-bash"),
-            LanguageType::from_name("Bash")
-        );
-        assert_eq!(language_from_env_interpreter("unknown-tool"), None);
     }
 
     #[test]

@@ -66,6 +66,7 @@ tokmd-settings.workspace = true
 
 tokmd-core.workspace = true
 tokmd-format.workspace = true
+tokmd-io-port.workspace = true
 tokmd-types.workspace = true
 tokmd-cockpit = { workspace = true, optional = true }
 tokmd-git = { workspace = true, optional = true }
@@ -75,7 +76,6 @@ console = { version = "0.16.3", optional = true }
 toml = { version = "1.1.2", optional = true }
 indicatif = { version = "0.18.4", optional = true }
 dirs = "6.0.0"
-globset = "0.4.20"
 serde_json.workspace = true
 tokmd-gate.workspace = true
 serde.workspace = true
@@ -90,6 +90,8 @@ icu_normalizer = { version = "2.2.0", default-features = false, features = ["com
 winapi-util = "0.1.11"
 
 [dev-dependencies]
+# Fixture setup also runs in builds without the product Git feature.
+tokmd-git = { path = "../tokmd-git", version = ">=1.9, <2" }
 # Exercise macOS path comparisons on every test host.
 icu_normalizer = { version = "2.2.0", default-features = false, features = ["compiled_data"] }
 assert_cmd = "2.2.2"

@@ -2,11 +2,11 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
+use super::Rows;
 use tokmd_analysis_types::{
     CodeAgeBucket, CodeAgeDistributionReport, FreshnessReport, ModuleFreshnessRow, TrendClass,
 };
 use tokmd_scan::{percentile, round_f64};
-use tokmd_types::FileRow;
 
 use super::normalize_git_path;
 
@@ -15,8 +15,8 @@ const REFRESH_WINDOW_DAYS: i64 = 30;
 const REFRESH_TREND_EPSILON: f64 = 0.10;
 
 pub(super) fn build_freshness_report(
-    last_change: &BTreeMap<String, i64>,
-    row_map: &BTreeMap<String, (&FileRow, &str)>,
+    last_change: &BTreeMap<&str, i64>,
+    row_map: &Rows<'_>,
     reference_ts: i64,
 ) -> FreshnessReport {
     let threshold_days = 365usize;
@@ -26,7 +26,7 @@ pub(super) fn build_freshness_report(
 
     for (path, ts) in last_change {
         let module = match row_map.get(path) {
-            Some((_, module)) => *module,
+            Some(row) => row.module.as_str(),
             None => continue,
         };
         let days = if reference_ts > *ts {
@@ -85,7 +85,7 @@ pub(super) fn build_freshness_report(
 }
 
 pub(super) fn build_code_age_distribution(
-    last_change: &BTreeMap<String, i64>,
+    last_change: &BTreeMap<&str, i64>,
     reference_ts: i64,
     commits: &[tokmd_git::GitCommit],
 ) -> CodeAgeDistributionReport {
@@ -141,9 +141,8 @@ pub(super) fn build_code_age_distribution(
         })
         .collect();
 
-    let tracked_paths: BTreeSet<String> = last_change.keys().cloned().collect();
     let (recent_refreshes, prior_refreshes, refresh_trend) =
-        compute_refresh_trend(commits, reference_ts, &tracked_paths);
+        compute_refresh_trend(commits, reference_ts, last_change);
 
     CodeAgeDistributionReport {
         buckets: bucket_rows,
@@ -156,7 +155,7 @@ pub(super) fn build_code_age_distribution(
 fn compute_refresh_trend(
     commits: &[tokmd_git::GitCommit],
     reference_ts: i64,
-    tracked_paths: &BTreeSet<String>,
+    tracked_paths: &BTreeMap<&str, i64>,
 ) -> (usize, usize, TrendClass) {
     if commits.is_empty() || tracked_paths.is_empty() || reference_ts <= 0 {
         return (0, 0, TrendClass::Flat);
@@ -165,21 +164,21 @@ fn compute_refresh_trend(
     let recent_start = reference_ts - REFRESH_WINDOW_DAYS * SECONDS_PER_DAY;
     let prior_start = recent_start - REFRESH_WINDOW_DAYS * SECONDS_PER_DAY;
 
-    let mut recent_files: BTreeSet<String> = BTreeSet::new();
-    let mut prior_files: BTreeSet<String> = BTreeSet::new();
+    let mut recent_files: BTreeSet<&str> = BTreeSet::new();
+    let mut prior_files: BTreeSet<&str> = BTreeSet::new();
 
     for commit in commits {
         if commit.timestamp >= recent_start {
             for file in &commit.files {
                 let normalized = normalize_git_path(file);
-                if tracked_paths.contains(&normalized) {
+                if tracked_paths.contains_key(normalized) {
                     recent_files.insert(normalized);
                 }
             }
         } else if commit.timestamp >= prior_start {
             for file in &commit.files {
                 let normalized = normalize_git_path(file);
-                if tracked_paths.contains(&normalized) {
+                if tracked_paths.contains_key(normalized) {
                     prior_files.insert(normalized);
                 }
             }

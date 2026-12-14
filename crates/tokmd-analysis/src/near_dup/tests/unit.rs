@@ -704,3 +704,75 @@ fn short_files_produce_no_pairs() {
     // Files too short to produce k-grams -> no fingerprints -> no pairs
     assert!(report.pairs.is_empty());
 }
+
+#[test]
+fn whole_file_budget_uses_selection_order_independent_of_partition() -> anyhow::Result<()> {
+    let dir = TempDir::new()?;
+    let body = rust_body(8);
+    let size = body.len() as u64;
+    for path in ["a.rs", "b.rs", "c.rs"] {
+        std::fs::write(dir.path().join(path), &body)?;
+    }
+    let export = export_from(vec![
+        make_row("c.rs", "first", "Rust", 1, 1),
+        make_row("a.rs", "last", "Rust", 10, 1),
+        make_row("b.rs", "last", "Rust", 9, 1),
+    ]);
+    for scope in [
+        NearDupScope::Module,
+        NearDupScope::Lang,
+        NearDupScope::Global,
+    ] {
+        let limits = NearDupLimits {
+            max_bytes: Some(size * 2),
+            max_file_bytes: Some(size),
+        };
+        let report = build_near_dup_report(dir.path(), &export, scope, 0.9, 3, None, &limits, &[])?;
+        assert_eq!(
+            (
+                report.files_analyzed,
+                report.files_skipped,
+                report.eligible_files
+            ),
+            (2, 1, Some(3))
+        );
+        assert_eq!(report.stats.map(|s| s.bytes_processed), Some(size * 2));
+        let pairs: Vec<_> = report
+            .pairs
+            .iter()
+            .map(|p| (p.left.as_str(), p.right.as_str()))
+            .collect();
+        assert_eq!(pairs, [("a.rs", "b.rs")]);
+    }
+    Ok(())
+}
+
+#[test]
+fn whole_file_budget_charges_invalid_utf8_and_short_files() -> anyhow::Result<()> {
+    let dir = TempDir::new()?;
+    let rows = ["invalid.rs", "short.rs", "extra.rs"]
+        .into_iter()
+        .enumerate()
+        .map(|(i, path)| make_row(path, "root", "Rust", 10 - i, 1))
+        .collect();
+    std::fs::write(dir.path().join("invalid.rs"), [0xff; 5])?;
+    std::fs::write(dir.path().join("short.rs"), b"ab")?;
+    std::fs::write(dir.path().join("extra.rs"), b"c")?;
+    let limits = NearDupLimits {
+        max_bytes: Some(7),
+        max_file_bytes: None,
+    };
+    let report = build_near_dup_report(
+        dir.path(),
+        &export_from(rows),
+        NearDupScope::Global,
+        0.9,
+        3,
+        None,
+        &limits,
+        &[],
+    )?;
+    assert_eq!((report.files_analyzed, report.files_skipped), (1, 2));
+    assert_eq!(report.stats.map(|s| s.bytes_processed), Some(7));
+    Ok(())
+}

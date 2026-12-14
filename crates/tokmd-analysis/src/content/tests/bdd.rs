@@ -613,3 +613,24 @@ fn given_duplicates_when_building_duplicate_report_then_density_has_correct_coun
     assert_eq!(density.wasted_bytes, content.len() as u64);
     assert!(density.wasted_pct_of_codebase > 0.0);
 }
+
+#[test]
+fn directories_in_a_git_walk_do_not_dilute_duplicate_density() -> anyhow::Result<()> {
+    use anyhow::Context;
+
+    let temp = tempfile::tempdir()?;
+    let root = temp.path();
+    std::fs::create_dir(root.join("submodule"))?;
+    let mut export = empty_export();
+    for name in ["a.rs", "b.rs"] {
+        std::fs::write(root.join(name), [b'a'; 100])?;
+        export.rows.push(file_row(name, "root", "Rust", 80));
+    }
+    let paths = ["a.rs", "b.rs", "submodule"].map(PathBuf::from);
+    let report = build_duplicate_report(root, &paths, &export, &ContentLimits::default())?;
+    let density = report.density.context("duplicate density")?;
+    assert_eq!(density.duplicate_files, 2);
+    assert_eq!(density.wasted_bytes, 100);
+    assert_eq!(density.wasted_pct_of_codebase, 0.5);
+    Ok(())
+}

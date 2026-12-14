@@ -1,89 +1,67 @@
-use std::ffi::OsString;
+#[path = "support/git.rs"]
+mod fixture_git;
+
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-use tempfile::TempDir;
 use tokmd_scan::walk::list_files;
 
-fn git_in(dir: &Path) -> Command {
-    let mut cmd = Command::new("git");
-    cmd.env_remove("GIT_DIR")
-        .env_remove("GIT_WORK_TREE")
-        .current_dir(dir);
-    cmd
-}
-
-struct GitEnvGuard {
-    git_dir: Option<OsString>,
-    git_work_tree: Option<OsString>,
-}
-
-impl Drop for GitEnvGuard {
-    fn drop(&mut self) {
-        match &self.git_dir {
-            Some(value) => unsafe { std::env::set_var("GIT_DIR", value) },
-            None => unsafe { std::env::remove_var("GIT_DIR") },
-        }
-        match &self.git_work_tree {
-            Some(value) => unsafe { std::env::set_var("GIT_WORK_TREE", value) },
-            None => unsafe { std::env::remove_var("GIT_WORK_TREE") },
-        }
-    }
-}
-
-fn poison_git_env(dir: &TempDir) -> GitEnvGuard {
-    let guard = GitEnvGuard {
-        git_dir: std::env::var_os("GIT_DIR"),
-        git_work_tree: std::env::var_os("GIT_WORK_TREE"),
-    };
-    unsafe {
-        std::env::set_var("GIT_DIR", dir.path().join("bogus-git-dir"));
-        std::env::set_var("GIT_WORK_TREE", dir.path().join("bogus-work-tree"));
-    }
-    guard
-}
-
 fn init_git_repo(dir: &Path) {
-    let status = git_in(dir).arg("init").status().unwrap();
-    assert!(status.success(), "git init failed");
+    fixture_git::run(dir, &["init"]);
 }
 
 fn git_add(dir: &Path, path: &str) {
-    let status = git_in(dir).args(["add", path]).status().unwrap();
-    assert!(status.success(), "git add {path} failed");
+    fixture_git::run(dir, &["add", "-f", "--", path]);
 }
 
 #[test]
-fn list_files_ignores_inherited_git_env_overrides() {
-    let repo = tempfile::tempdir().unwrap();
-    let poison = tempfile::tempdir().unwrap();
+fn list_files_ignores_inherited_git_env_overrides() -> anyhow::Result<()> {
+    // Run the entire fixture under hook-style overrides, including setup.
+    // The parent and other tests never have to mutate process-wide state.
+    const CHILD: &str = "TOKMD_GIT_FIXTURE_CHILD";
+    if std::env::var_os(CHILD).is_none() {
+        let caller = tempfile::tempdir()?;
+        let config = tempfile::tempdir()?;
+        std::fs::create_dir(config.path().join("git"))?;
+        std::fs::write(config.path().join("git/ignore"), "*.txt\n")?;
+        let output = Command::new(std::env::current_exe()?)
+            .args(["--exact", "list_files_ignores_inherited_git_env_overrides"])
+            .env(CHILD, "1")
+            .env("XDG_CONFIG_HOME", config.path())
+            .env("GIT_CONFIG_GLOBAL", config.path().join("global"))
+            .env("GIT_CONFIG_NOSYSTEM", "1")
+            .env("GIT_DIR", caller.path().join(".git"))
+            .env("GIT_WORK_TREE", caller.path())
+            .env("GIT_INDEX_FILE", caller.path().join("index"))
+            .env("GIT_CONFIG", caller.path().join("config"))
+            .output()?;
+        assert!(
+            caller.path().read_dir()?.next().is_none(),
+            "fixture wrote to the caller's checkout"
+        );
+        assert!(
+            output.status.success() && String::from_utf8_lossy(&output.stdout).contains("1 passed"),
+            "child test failed or was not selected: {output:?}"
+        );
+        return Ok(());
+    }
+
+    let repo = tempfile::tempdir()?;
 
     init_git_repo(repo.path());
-    let status = git_in(repo.path())
-        .args(["config", "user.email", "tokmd@example.com"])
-        .status()
-        .unwrap();
-    assert!(status.success(), "git config user.email failed");
-    let status = git_in(repo.path())
-        .args(["config", "user.name", "tokmd"])
-        .status()
-        .unwrap();
-    assert!(status.success(), "git config user.name failed");
+    fixture_git::run(repo.path(), &["config", "user.email", "tokmd@example.com"]);
+    fixture_git::run(repo.path(), &["config", "user.name", "tokmd"]);
 
-    std::fs::write(repo.path().join("tracked.txt"), "tracked\n").unwrap();
+    std::fs::write(repo.path().join("tracked.txt"), "tracked\n")?;
     git_add(repo.path(), "tracked.txt");
-    let status = git_in(repo.path())
-        .args(["commit", "-m", "tracked"])
-        .status()
-        .unwrap();
-    assert!(status.success(), "git commit failed");
+    fixture_git::run(repo.path(), &["commit", "-m", "tracked"]);
 
-    std::fs::write(repo.path().join("untracked.txt"), "untracked\n").unwrap();
+    std::fs::write(repo.path().join("untracked.txt"), "untracked\n")?;
 
-    let _guard = poison_git_env(&poison);
-    let files = list_files(repo.path(), None).unwrap();
+    let files = list_files(repo.path(), None)?;
 
     assert_eq!(files, vec![std::path::PathBuf::from("tracked.txt")]);
+    Ok(())
 }
 
 #[test]

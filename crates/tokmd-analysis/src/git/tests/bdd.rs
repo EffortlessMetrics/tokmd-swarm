@@ -440,10 +440,10 @@ fn scenario_child_file_kind_excluded() {
 }
 
 // ===========================================================================
-// Scenario: Git path normalization handles backslash and ./ prefix
+// Scenario: Git keeps raw names distinct after stripping ./
 // ===========================================================================
 #[test]
-fn scenario_backslash_paths_normalized() {
+fn scenario_raw_backslash_is_not_a_directory_separator() -> anyhow::Result<()> {
     // Given: commits with backslash paths
     let exp = export(vec![file_row("src/lib.rs", "src", 100)]);
     let commits = vec![
@@ -452,11 +452,12 @@ fn scenario_backslash_paths_normalized() {
     ];
 
     // When
-    let report = build_git_report(Path::new("."), &exp, &commits).unwrap();
+    let report = build_git_report(Path::new("."), &exp, &commits)?;
 
-    // Then: both commits map to the same file
+    // Then: only the slash-separated name belongs to this path
     assert_eq!(report.hotspots.len(), 1);
-    assert_eq!(report.hotspots[0].commits, 2);
+    assert_eq!(report.hotspots[0].commits, 1);
+    Ok(())
 }
 
 // ===========================================================================

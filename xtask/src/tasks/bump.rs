@@ -3,7 +3,10 @@
 //! Updates all version references across the workspace:
 //! - [workspace.package].version in root Cargo.toml
 //! - [workspace.dependencies] version fields for internal crates
+//! - Loose development requirements when entering or leaving a prerelease
 //! - Optionally updates schema version constants
+
+mod dev_dependencies;
 
 use std::fs;
 use std::path::Path;
@@ -111,9 +114,15 @@ pub fn run(args: BumpArgs) -> Result<()> {
     let (final_content, dep_changes) = update_workspace_dependencies(&new_content, &args.version)?;
     changes.extend(dep_changes);
 
-    // 3. Update Node package manifest versions and internal @tokmd/* dependency versions.
-    let node_manifest_updates = plan_node_manifest_updates(&workspace_root, &args.version)?;
-    for update in &node_manifest_updates {
+    // 3. Validate every member and Node manifest change before writing any files.
+    let mut manifest_updates = plan_node_manifest_updates(&workspace_root, &args.version)?;
+    manifest_updates.extend(dev_dependencies::plan(
+        &workspace_root,
+        &current_version,
+        &args.version,
+        args.dry_run,
+    )?);
+    for update in &manifest_updates {
         changes.extend(update.changes.iter().cloned());
     }
 
@@ -198,7 +207,7 @@ pub fn run(args: BumpArgs) -> Result<()> {
         println!("Wrote: {}", citation_path.display());
     }
 
-    for update in &node_manifest_updates {
+    for update in &manifest_updates {
         let manifest_path = workspace_root.join(&update.path);
         fs::write(&manifest_path, &update.updated_content)
             .with_context(|| format!("Failed to write {}", update.path))?;
@@ -222,24 +231,24 @@ pub fn run(args: BumpArgs) -> Result<()> {
             + usize::from(
                 old_citation_version != args.version || old_citation_date != release_date
             )
-            + node_manifest_updates.len()
+            + manifest_updates.len()
             + args.schema.as_ref().map(|s| s.len()).unwrap_or(0)
     );
 
     println!("\nNext steps:");
-    println!("  1. Review changes: git diff");
-    println!("  2. Update CHANGELOG.md with [{}] entry", args.version);
+    println!("  1. Refresh workspace versions with cargo metadata --format-version 1.");
+    println!("  2. Review the lockfile and run cargo metadata --locked --format-version 1.");
+    println!("  3. Regenerate and compare the Rust callable baseline receipt.");
     println!(
-        "  3. Commit: git commit -am \"chore: bump version to {}\"",
+        "  4. Complete docs/releases/release-checklist.md for {}.",
         args.version
     );
-    println!("  4. Publish: cargo xtask publish --plan");
 
     Ok(())
 }
 
 #[derive(Debug, Clone)]
-struct NodeManifestUpdate {
+struct ManifestUpdate {
     path: String,
     updated_content: String,
     changes: Vec<String>,
@@ -453,7 +462,7 @@ fn replace_version_in_dep_line(line: &str, old_version: &str, new_version: &str)
 fn plan_node_manifest_updates(
     workspace_root: &Path,
     new_version: &str,
-) -> Result<Vec<NodeManifestUpdate>> {
+) -> Result<Vec<ManifestUpdate>> {
     let mut updates = Vec::new();
 
     for path in NODE_PACKAGE_MANIFESTS {
@@ -464,7 +473,7 @@ fn plan_node_manifest_updates(
             .with_context(|| format!("Failed to update {path}"))?;
 
         if !changes.is_empty() {
-            updates.push(NodeManifestUpdate {
+            updates.push(ManifestUpdate {
                 path: path.to_string(),
                 updated_content,
                 changes,

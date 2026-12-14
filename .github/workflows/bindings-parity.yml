@@ -103,14 +103,37 @@ jobs:
             2> target/tokmd/reports/bindings-parity-stderr.txt
           status=$?
 
-          # The Rust unit tests run without N-API exports. Exercise the
-          # checked-in JS loaders with the actual Linux runner addon.
+          # Exercise the public package from an installed wheel. Isolated
+          # Python prevents the checkout from satisfying a missing import.
           if [ "$status" -eq 0 ]; then
             (
-              set -e
+              set -euo pipefail
+              work="$(mktemp -d "$RUNNER_TEMP/tokmd-wheel.XXXXXX")"
+              python -m venv "$work/venv"
+              py="$work/venv/bin/python"
+              "$py" -m pip install --disable-pip-version-check --only-binary=:all: \
+                "maturin==1.10.2" "pytest==8.4.2"
+              "$work/venv/bin/maturin" build --locked --interpreter "$py" \
+                --manifest-path crates/tokmd-python/Cargo.toml --out "$work/wheels"
+              "$py" -m pip install --no-index --no-deps "$work"/wheels/tokmd-*.whl
+              cp crates/tokmd-python/tests/test_basic.py "$work/"
+              cd "$work"
+              EXPECTED_TOKMD_WHEEL_PREFIX="$work/venv" "$py" -I -m pytest \
+                -q --import-mode=importlib -p no:cacheprovider test_basic.py
+            ) >> target/tokmd/reports/bindings-parity-stderr.txt 2>&1
+            status=$?
+          fi
+
+          # Use the Linux addon directly so this check needs no npm publish.
+          if [ "$status" -eq 0 ]; then
+            (
+              set -euo pipefail
               cargo build --locked -p tokmd-node
               cp "${CARGO_TARGET_DIR:-target}/debug/libtokmd_node.so" crates/tokmd-node/tokmd.linux-x64-gnu.node
               node --test crates/tokmd-node/__test__/index.spec.mjs
+              npx --yes --package=typescript@5.9.3 tsc --noEmit --strict \
+                --target es2022 --module nodenext crates/tokmd-node/__test__/index.types.ts
+              echo "TypeScript consumer passed"
             ) >> target/tokmd/reports/bindings-parity-stderr.txt 2>&1
             status=$?
           fi
@@ -132,6 +155,12 @@ jobs:
             echo '```'
           } >> "$GITHUB_STEP_SUMMARY"
 
+          if [ "$status" -eq 0 ]; then
+            grep -E ' passed in |^# (tests|pass|fail|skipped) |^TypeScript consumer passed' \
+              target/tokmd/reports/bindings-parity-stderr.txt
+          else
+            tail -n 60 target/tokmd/reports/bindings-parity-stderr.txt
+          fi
           exit "$status"
 
       - name: Allocate phase 5 budget

@@ -1,12 +1,12 @@
 use std::path::Path;
 
+use crate::analysis::Inventory;
 use anyhow::Result;
 use tokmd_analysis_types::{ApiSurfaceReport, ComplexityReport, DuplicateReport, GitReport};
 use tokmd_analysis_types::{
     DerivedReport, EffortAssumptions, EffortDriver, EffortEstimateReport, EffortModel,
     EffortResults, EffortSizeBasis,
 };
-use tokmd_types::ExportData;
 
 use super::cocomo2::cocomo2_baseline;
 use super::cocomo81::cocomo81_baseline;
@@ -17,11 +17,11 @@ use super::monte_carlo::apply_monte_carlo;
 use super::request::{EffortModelKind, EffortRequest};
 use super::size_basis::SizeBasisResult;
 use super::size_basis::build_size_basis;
+use super::uncertainty::apply_uncertainty;
 
 fn has_host_root(root: &Path) -> bool {
     !root.as_os_str().is_empty()
 }
-use super::uncertainty::apply_uncertainty;
 
 /// Build an effort estimate from exported code inventory plus optional enrichers.
 ///
@@ -42,13 +42,8 @@ use super::uncertainty::apply_uncertainty;
 ///
 /// Callers should prefer passing the richest available context instead of
 /// backfilling values later in the formatting layer.
-#[expect(
-    clippy::too_many_arguments,
-    reason = "policy:clippy-0004 effort report aggregates optional enricher inputs at one boundary"
-)]
-pub fn build_effort_report(
-    root: &Path,
-    export: &ExportData,
+pub(crate) fn build_effort_report(
+    inventory: &Inventory<'_>,
     derived: &DerivedReport,
     git: Option<&GitReport>,
     complexity: Option<&ComplexityReport>,
@@ -59,40 +54,22 @@ pub fn build_effort_report(
     let SizeBasisResult {
         basis: size_basis,
         source_confidence: basis_confidence,
-    } = build_size_basis(root, export);
+    } = build_size_basis(inventory.root, inventory.export);
 
     let drivers: Vec<EffortDriver> =
         build_drivers(&size_basis, derived, git, complexity, api_surface, dup);
 
     let delta = match (&req.base_ref, &req.head_ref) {
-        (Some(base), Some(head)) if has_host_root(root) => Some(build_delta(
-            root,
-            export,
-            git,
-            base.as_str(),
-            head.as_str(),
-        )?),
+        (Some(base), Some(head)) if has_host_root(inventory.root) => {
+            Some(build_delta(inventory, git, base.as_str(), head.as_str())?)
+        }
         (Some(_), Some(_)) => {
             anyhow::bail!("effort delta skipped: host root unavailable for base/head references")
         }
         _ => None,
     };
 
-    let (mut effort_model_result, model_name) = match req.model {
-        EffortModelKind::Cocomo81Basic => (
-            cocomo81_baseline(size_basis.kloc_authored),
-            EffortModel::Cocomo81Basic,
-        ),
-        EffortModelKind::Cocomo2Early => (
-            cocomo2_baseline(size_basis.kloc_authored),
-            EffortModel::Cocomo2Early,
-        ),
-        EffortModelKind::Ensemble => {
-            let c1 = cocomo81_baseline(size_basis.kloc_authored);
-            let c2 = cocomo2_baseline(size_basis.kloc_authored);
-            (avg_models(&c1, &c2), EffortModel::Ensemble)
-        }
-    };
+    let (mut effort_model_result, model_name) = baseline(req.model, size_basis.kloc_authored);
 
     let has_delta = delta.is_some();
     let (confidence, confidence_score) = build_confidence(
@@ -189,6 +166,18 @@ fn assumptions_summary(
     }
 
     EffortAssumptions { notes, overrides }
+}
+
+fn baseline(kind: EffortModelKind, kloc: f64) -> (EffortResults, EffortModel) {
+    match kind {
+        EffortModelKind::Cocomo81Basic => (cocomo81_baseline(kloc), EffortModel::Cocomo81Basic),
+        EffortModelKind::Cocomo2Early => (cocomo2_baseline(kloc), EffortModel::Cocomo2Early),
+        EffortModelKind::Ensemble => {
+            let c1 = cocomo81_baseline(kloc);
+            let c2 = cocomo2_baseline(kloc);
+            (avg_models(&c1, &c2), EffortModel::Ensemble)
+        }
+    }
 }
 
 fn avg_models(a: &EffortResults, b: &EffortResults) -> EffortResults {

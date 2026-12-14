@@ -15,7 +15,7 @@
 //! * Git history modification
 //! * Complex git operations (use git2 crate directly if needed)
 
-use std::io::{BufRead, BufReader};
+use std::io::BufReader;
 use std::path::{Path, PathBuf};
 use std::process::{Child, ExitStatus, Stdio};
 
@@ -24,8 +24,23 @@ pub use tokmd_types::CommitIntentKind;
 
 mod added_lines;
 mod command;
+mod history;
+mod worktree;
+
+/// Worktree joins for workspace analysis and context consumers.
+#[doc(hidden)]
+pub mod __scan {
+    pub use crate::worktree::{RepositoryKeys, Worktree};
+}
 mod intent;
 mod refs;
+
+// Let unit tests use the same disposable Git setup as integration tests.
+#[cfg(test)]
+extern crate self as tokmd_git;
+#[cfg(test)]
+#[path = "../tests/support/mod.rs"]
+mod support;
 
 pub use command::git_cmd;
 pub use intent::classify_intent;
@@ -114,8 +129,19 @@ pub fn collect_history(
         .arg("-C")
         .arg(repo_root)
         .arg("log")
-        .arg("--name-only")
-        .arg("--pretty=format:%ct|%ae|%H|%s")
+        .args([
+            "--root",
+            "--no-color",
+            "--no-decorate",
+            "--no-show-signature",
+            "--no-notes",
+            "--no-relative",
+            "--encoding=UTF-8",
+            "--name-only",
+            "-z",
+            history::FORMAT,
+            "--",
+        ])
         .stdout(Stdio::piped())
         .stderr(Stdio::null())
         .spawn()
@@ -140,57 +166,7 @@ fn collect_history_from_child(
         .context("Missing git log stdout")?;
     let reader = BufReader::new(stdout);
 
-    let mut commits: Vec<GitCommit> = Vec::new();
-    let mut current: Option<GitCommit> = None;
-    let mut limited = false;
-
-    for line in reader.lines() {
-        let line = line?;
-        if line.trim().is_empty() {
-            if let Some(commit) = current.take() {
-                commits.push(commit);
-                if max_commits.is_some_and(|limit| commits.len() >= limit) {
-                    limited = true;
-                    break;
-                }
-            }
-            continue;
-        }
-
-        if current.is_none() {
-            let mut parts = line.splitn(4, '|');
-            let ts = parts.next().unwrap_or("0").parse::<i64>().unwrap_or(0);
-            let author = parts.next().unwrap_or("").to_string();
-            let hash_str = parts.next().unwrap_or("").to_string();
-            let subject = parts.next().unwrap_or("").to_string();
-            let hash = if hash_str.is_empty() {
-                None
-            } else {
-                Some(hash_str)
-            };
-            current = Some(GitCommit {
-                timestamp: ts,
-                author,
-                hash,
-                subject,
-                files: Vec::new(),
-            });
-            continue;
-        }
-
-        if let Some(commit) = current.as_mut()
-            && max_commit_files
-                .map(|limit| commit.files.len() < limit)
-                .unwrap_or(true)
-        {
-            commit.files.push(line.trim().to_string());
-        }
-    }
-
-    if let Some(commit) = current.take() {
-        commits.push(commit);
-    }
-
+    let (commits, limited) = history::parse(reader, max_commits, max_commit_files)?;
     if limited {
         child.terminate()?;
         return Ok(commits);
@@ -252,14 +228,8 @@ pub fn get_added_lines(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::support::git_in as test_git;
     use std::collections::{BTreeMap, BTreeSet};
-    use std::process::Command;
-
-    fn test_git(dir: &Path) -> Command {
-        let mut cmd = git_cmd();
-        cmd.arg("-C").arg(dir);
-        cmd
-    }
 
     fn run_git(dir: &Path, args: &[&str]) {
         let output = test_git(dir).args(args).output().unwrap();
@@ -408,8 +378,9 @@ mod history_cleanup_tests {
 
     #[test]
     fn history_limit_terminates_and_reaps_child() -> Result<()> {
-        let mut child =
-            fixture("printf '1|test@example.com|abc|subject\nfile.rs\n\n'; exec sleep 4")?;
+        let mut child = fixture(
+            "printf '\\0001\\000test@example.com\\000abc\\000subject\\000\\nfile.rs\\000\\000'; exec sleep 4",
+        )?;
         let started = Instant::now();
         let commits = collect_history_from_child(&mut child, Some(1), None)?;
         let elapsed = started.elapsed();
@@ -425,7 +396,7 @@ mod history_cleanup_tests {
 
     #[test]
     fn history_read_error_terminates_and_reaps_child() -> Result<()> {
-        let mut child = fixture("printf '\\377\n'; exec sleep 4")?;
+        let mut child = fixture("printf '\\377\\000'; exec sleep 4")?;
         let started = Instant::now();
         let result = collect_history_from_child(&mut child, None, None);
         let elapsed = started.elapsed();
@@ -453,7 +424,7 @@ mod history_cleanup_tests {
     fn history_eof_preserves_success_and_nonzero_failure() -> Result<()> {
         for (exit, success) in [(0, true), (7, false)] {
             let mut child = fixture(&format!(
-                "printf '1|test@example.com|abc|subject\nfile.rs\n'; exit {exit}"
+                "printf '\\0001\\000test@example.com\\000abc\\000subject\\000\\nfile.rs\\000'; exit {exit}"
             ))?;
             let result = collect_history_from_child(&mut child, None, None);
             if success {

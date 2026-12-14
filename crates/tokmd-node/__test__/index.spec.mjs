@@ -116,6 +116,7 @@ for (const entry of ['.', 'npm']) {
       assert.equal(delta.totals.old_code, 1)
       assert.equal(delta.totals.new_code, 2)
       assert.equal(delta.totals.delta_code, 1)
+      assert.equal(delta.totals.delta_files, 1)
       assert.deepEqual(delta.diff_rows.map(row => [row.lang, row.delta_code]), [['Rust', 1]])
     }
   })

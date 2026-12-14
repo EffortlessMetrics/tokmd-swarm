@@ -1,12 +1,13 @@
 #![cfg(feature = "analysis")]
 
+mod common;
+
 use assert_cmd::Command;
 use assert_cmd::cargo::cargo_bin_cmd;
 use predicates::prelude::*;
 use std::{
     fs,
     path::{Path, PathBuf},
-    process::Command as StdCommand,
 };
 
 /// "Docs as tests" - verify that the commands we recommend in README/Recipes actually work.
@@ -52,12 +53,8 @@ fn git_recipe_fixture() -> tempfile::TempDir {
 }
 
 fn run_git(cwd: &Path, args: &[&str]) {
-    let status = StdCommand::new("git")
-        .current_dir(cwd)
-        .args(args)
-        .status()
-        .unwrap();
-    assert!(status.success(), "git {args:?} failed with {status}");
+    let result = common::run_git(cwd, args);
+    assert!(result.is_ok(), "{result:?}");
 }
 
 #[test]
@@ -765,7 +762,7 @@ fn recipe_sensor_json() {
     let fixtures = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
         .join("tests")
         .join("data");
-    let in_git = std::process::Command::new("git")
+    let in_git = tokmd_git::git_cmd()
         .arg("-C")
         .arg(&fixtures)
         .arg("rev-parse")
@@ -962,7 +959,7 @@ fn recipe_cockpit_format() {
     let fixtures = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
         .join("tests")
         .join("data");
-    let in_git = std::process::Command::new("git")
+    let in_git = tokmd_git::git_cmd()
         .arg("-C")
         .arg(&fixtures)
         .arg("rev-parse")

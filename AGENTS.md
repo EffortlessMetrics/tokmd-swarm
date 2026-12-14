@@ -201,9 +201,9 @@ The `tokmd-core` crate provides a clap-free library facade for embedding:
 - Essential for golden snapshot tests and reproducible receipts
 
 ### Path Normalization
-- All paths normalized to forward slashes (`/`) regardless of OS
-- Always use `normalize_path()` before output
-- Module keys computed from normalized paths
+- Render native directory separators as `/` with `native_report_path()`. Preserve literal Unix backslashes inside filenames.
+- Use `normalize_path()` for portable mixed-separator text. Use checked builders for native inputs and handle errors before writing receipts.
+- Compute module keys from the rendered file rows.
 
 ### Children/Embedded Language Handling
 - `ChildrenMode::Collapse`: Merge embedded languages into parent totals
