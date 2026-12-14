@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict'
+import { execFileSync } from 'node:child_process'
 import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import { tmpdir } from 'node:os'
@@ -78,29 +79,52 @@ for (const entry of ['.', 'npm']) {
     assert.equal(analysis.mode, 'analysis')
     assert.equal(analysis.args.preset, 'estimate')
     assert.equal(analysis.derived.totals.code, 1)
+    // Check the serialized settings directly. Derived totals alone cannot
+    // distinguish the supplied limit from an integer truncated to zero.
+    for (const limit of [2 ** 32 - 1, 2 ** 32, 5 * 1024 ** 3, Number.MAX_SAFE_INTEGER]) {
+      const receipt = await api.analyze({
+        ...options, preset: 'estimate', max_bytes: limit,
+        max_file_bytes: limit, effort_mc_seed: limit,
+      })
+      assert.equal(receipt.args.max_bytes, limit)
+      assert.equal(receipt.args.max_file_bytes, limit)
+      assert.equal(receipt.derived.totals.code, 1)
+    }
+    const nested = await esm.run('analyze', {
+      scan: options, analyze: { preset: 'estimate', max_bytes: 2 ** 32 },
+    })
+    assert.equal(nested.args.max_bytes, 2 ** 32)
+    assert.equal(nested.derived.totals.code, 1)
+    for (const limit of [-1, 2 ** 32 + 0.5, Number.MAX_SAFE_INTEGER + 1]) {
+      await assert.rejects(api.analyze({ ...options, max_bytes: limit }), /invalid_settings/)
+    }
     const other = join(dir, 'other')
     mkdirSync(other)
     writeFileSync(join(other, 'lib.rs'), 'pub fn other() {}\npub fn extra() {}\n')
-    const byPath = await api.diff(src, other)
-    const byOptions = await esm.diff({ from: src, to: other })
-    for (const delta of [byPath, byOptions]) {
-      assert.equal(delta.from_source, src)
-      assert.equal(delta.to_source, other)
-      assert.ok(Array.isArray(delta.diff_rows))
-      assert.equal(typeof delta.generated_at_ms, 'number')
-    }
-    assert.equal(byPath.mode, 'diff')
-    assert.equal(byOptions.mode, 'diff')
-    assert.ok(byPath.totals)
-    assert.deepEqual(byOptions.totals, byPath.totals)
+    // Directory diff uses default scan settings. Run it in a separate
+    // process with an isolated home, working directory and Tokei config.
+    const fixture = fileURLToPath(new URL('./directory-diff.mjs', import.meta.url))
+    writeFileSync(join(dir, 'tokei.toml'), [
+      'no_ignore = true',
+      'no_ignore_dot = true',
+      'no_ignore_parent = true',
+      'no_ignore_vcs = true',
+    ].join('\n'))
+    execFileSync(process.execPath, [fixture, dir, src, other], {
+      cwd: dir,
+      env: {
+        ...process.env, HOME: dir, USERPROFILE: dir, XDG_CONFIG_HOME: dir,
+        APPDATA: dir, LOCALAPPDATA: dir, GIT_CONFIG_NOSYSTEM: '1',
+        GIT_CONFIG_GLOBAL: join(dir, 'absent-git-config'),
+      },
+    })
 
-    // Saved receipts fix the source scope even when a parent ignore rule
-    // or user config would hide both directories from a default scan.
+    // Saved receipts enter a separate loader.
     const inputs = [
       { path: 'one.rs', text: 'pub fn one() {}' },
       { path: 'two.rs', base64: Buffer.from('pub fn two() {}').toString('base64') },
     ]
-    const after = await api.lang({ inputs, config: 'none', no_ignore: true })
+    const after = await api.lang({ inputs })
     assert.equal(after.total.code, 2)
     assert.equal('inputs' in after.scan, false)
     await assert.rejects(api.lang({ inputs, paths: [src] }), /invalid_settings/)

@@ -57,6 +57,35 @@ fn encode_args<T: Serialize>(args: &T) -> Result<String> {
     serde_json::to_string(args).map_err(|e| Error::from_reason(format!("JSON error: {}", e)))
 }
 
+// N-API can represent an integral JS Number above u32::MAX as an f64.
+// Restore its JSON integer representation before the core validates types.
+// The object API accepts flat options and one level of per-mode settings.
+// Avoid traversing file payloads or changing runJson's exact JSON input.
+fn normalize_settings(args: &mut serde_json::Value) {
+    if let Some(fields) = args.as_object_mut() {
+        for field in fields.values_mut() {
+            if let Some(group) = field.as_object_mut() {
+                for entry in group.values_mut() {
+                    normalize_unsigned(entry);
+                }
+            } else {
+                normalize_unsigned(field);
+            }
+        }
+    }
+}
+
+fn normalize_unsigned(value: &mut serde_json::Value) {
+    const MAX_SAFE_INTEGER: f64 = 9_007_199_254_740_991.0;
+    if value.is_f64()
+        && let Some(number) = value.as_f64()
+        && (0.0..=MAX_SAFE_INTEGER).contains(&number)
+        && number.fract() == 0.0
+    {
+        *value = serde_json::Value::from(number as u64);
+    }
+}
+
 fn map_envelope_error(err: tokmd_envelope::ffi::EnvelopeExtractError) -> Error {
     Error::from_reason(err.to_string())
 }
@@ -116,6 +145,8 @@ fn extract_envelope(envelope: serde_json::Value) -> Result<serde_json::Value> {
 /// ```
 #[cfg_attr(not(test), napi)]
 pub async fn run(mode: String, args: serde_json::Value) -> Result<serde_json::Value> {
+    let mut args = args;
+    normalize_settings(&mut args);
     run_with_args_json(mode, encode_args(&args)).await
 }
 
@@ -448,6 +479,33 @@ mod tests {
         {
             Err(serde::ser::Error::custom("boom"))
         }
+    }
+
+    #[test]
+    fn object_settings_preserve_only_exact_unsigned_integers() {
+        let mut fields = json!({
+            "max_bytes": 5_368_709_120.0,
+            "max_file_bytes": 4_294_967_295.0,
+            "analyze": {
+                "max_bytes": 4_294_967_296.0,
+                "effort_mc_seed": 9_007_199_254_740_991.0,
+            },
+            "fraction": 4_294_967_296.5,
+            "negative": -1.0,
+            "unsafe_integer": 9_007_199_254_740_992.0,
+            "decimal_text": "4294967296",
+            "inputs": [{"text": "123"}]
+        });
+        normalize_settings(&mut fields);
+        let number = |path| fields.pointer(path).and_then(serde_json::Value::as_u64);
+        assert_eq!(number("/max_bytes"), Some(5_368_709_120));
+        assert_eq!(number("/max_file_bytes"), Some(4_294_967_295));
+        assert_eq!(number("/analyze/max_bytes"), Some(4_294_967_296));
+        assert_eq!(number("/analyze/effort_mc_seed"), Some(9_007_199_254_740_991));
+        for path in ["/fraction", "/negative", "/unsafe_integer", "/decimal_text"] {
+            assert!(number(path).is_none());
+        }
+        assert_eq!(fields.get("inputs"), Some(&json!([{"text": "123"}])));
     }
 
     #[test]

@@ -130,7 +130,29 @@ jobs:
               set -euo pipefail
               cargo build --locked -p tokmd-node
               cp "${CARGO_TARGET_DIR:-target}/debug/libtokmd_node.so" crates/tokmd-node/tokmd.linux-x64-gnu.node
-              node --test crates/tokmd-node/__test__/index.spec.mjs
+              # Require a local load and both installed package layouts.
+              # The default reporter varies with Node and the terminal.
+              node --test --test-reporter=tap crates/tokmd-node/__test__/index.spec.mjs |
+                awk '
+                  { print }
+                  /^ok [0-9]+ - / {
+                    name = $0
+                    sub(/^ok [0-9]+ - /, "", name)
+                    seen[name]++
+                  }
+                  /^# tests [0-9]+$/ { tests = $3 + 0 }
+                  /^# pass [0-9]+$/ { passed = $3 + 0 }
+                  END {
+                    if (tests < 3 || passed != tests ||
+                        seen["the development package loads the adjacent native build"] != 1 ||
+                        seen["load ./index.js from CommonJS and ESM"] != 1 ||
+                        seen["load npm/index.js from CommonJS and ESM"] != 1) {
+                      print "Expected all three Node loaders to pass with no skipped cases."
+                      exit 1
+                    }
+                  }
+                '
+              cmp crates/tokmd-node/index.d.ts crates/tokmd-node/npm/index.d.ts
               npx --yes --package=typescript@5.9.3 tsc --noEmit --strict \
                 --target es2022 --module nodenext crates/tokmd-node/__test__/index.types.ts
               echo "TypeScript consumer passed"

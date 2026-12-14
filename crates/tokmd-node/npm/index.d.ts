@@ -15,11 +15,19 @@ export type InMemoryFile = { path: string } & (
   | { base64: string; text?: never }
 );
 
+type FileScan = ScanSettings & { paths?: string[]; inputs?: never };
+
+// Explicit inputs bypass filesystem exclusions, hidden flags and config lookup.
+type MemoryScan = Omit<ScanSettings, "excluded" | "config" | "hidden"> & {
+  inputs: InMemoryFile[];
+  paths?: never;
+  excluded?: never;
+  config?: never;
+  hidden?: never;
+};
+
 /** Omit both sources to scan the working directory. */
-export type ScanOptions = ScanSettings & (
-  | { paths?: string[]; inputs?: never }
-  | { inputs: InMemoryFile[]; paths?: never }
-);
+export type ScanOptions = FileScan | MemoryScan;
 
 export type LangOptions = ScanOptions & {
   top?: number;
@@ -47,11 +55,12 @@ export type ExportOptions = GroupOptions & {
   strip_prefix?: string;
 };
 
-type EffortRange =
-  | { effort_base_ref: string; effort_head_ref: string }
-  | { effort_base_ref?: never; effort_head_ref?: never };
+type AnalyzeSource =
+  | (FileScan & { effort_base_ref: string; effort_head_ref: string })
+  | (ScanOptions & { effort_base_ref?: never; effort_head_ref?: never });
 
-export type AnalyzeOptions = ScanOptions & EffortRange & {
+/** Integer limits and seeds must be safe JS integers. Use runJson for larger u64 values. */
+export type AnalyzeOptions = AnalyzeSource & {
   preset?: "receipt" | "estimate" | "health" | "risk" | "supply" | "architecture"
     | "topics" | "security" | "identity" | "git" | "deep" | "fun";
   window?: number;
@@ -174,7 +183,18 @@ export interface AnalyzeReceipt extends Receipt, Record<string, unknown> {
   mode: "analysis";
   status: "complete" | "partial";
   warnings: string[];
-  args: { preset: string; format: string; window_tokens: number | null; git: boolean | null };
+  args: {
+    preset: string;
+    format: string;
+    window_tokens: number | null;
+    git: boolean | null;
+    max_files: number | null;
+    max_bytes: number | null;
+    max_file_bytes: number | null;
+    max_commits: number | null;
+    max_commit_files: number | null;
+    import_granularity: string;
+  };
   source: { inputs: string[]; module_roots: string[]; module_depth: number; children: string };
   derived: DerivedMetrics | null;
 }
@@ -269,7 +289,10 @@ export function runJson(mode: string, argsJson: string): Promise<string>;
  * console.log(result.rows[0].lang);
  * ```
  */
-export function run(mode: string, args: object): Promise<Record<string, unknown>>;
+export function run<T extends object>(
+  mode: string,
+  args: T extends readonly unknown[] | Function ? never : T,
+): Promise<Record<string, unknown>>;
 
 /**
  * Scan paths and return a language summary.

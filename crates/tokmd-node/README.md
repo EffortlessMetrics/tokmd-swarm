@@ -26,7 +26,13 @@ const delta = await diff({ from: '.runs/base/lang.json', to: '.runs/current/lang
 The experimental package is `@tokmd/core`. The wrapper supports both
 `diff({ from, to })` and `diff(from, to)`. For in-memory scans, pass `inputs`
 instead of `paths`. Each input has a relative path and either text or base64
-content. See `index.d.ts` for the types.
+content. Explicit inputs bypass filesystem configuration, exclusions and
+hidden-file rules. Git-based effort ranges require a filesystem scan and
+both references. See `index.d.ts` for the types.
+
+For integer limits and seeds, pass nonnegative safe integers (through
+`Number.MAX_SAFE_INTEGER`). To supply a larger unsigned 64-bit value,
+use `runJson` with an exact integer literal in the JSON string.
 
 ```javascript
 const result = await lang({ inputs: [{ path: 'lib.rs', text: 'fn sample() {}' }] });
