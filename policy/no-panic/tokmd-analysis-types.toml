@@ -1,0 +1,5209 @@
+# Approved panic-family entries. See docs/NO_PANIC_POLICY.md.
+
+schema_version = "0.3"
+
+[[allow]]
+id = "panic-11052"
+path = "crates/tokmd-analysis-types/src/effort/assumptions.rs"
+family = "unwrap"
+classification = "test_helper"
+owner = "tokmd-analysis-types"
+explanation = "test helper; preferred fix is fallible test utilities"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "method_call"
+container = "tests::effort_assumptions_roundtrip_preserves_overrides"
+callee = "unwrap"
+receiver_fingerprint = "serde_json :: from_str (& json)"
+
+[allow.last_seen]
+line = 30
+column = 38
+
+[[allow]]
+id = "panic-11053"
+path = "crates/tokmd-analysis-types/src/effort/assumptions.rs"
+family = "unwrap"
+classification = "test_helper"
+owner = "tokmd-analysis-types"
+explanation = "test helper; preferred fix is fallible test utilities"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "method_call"
+container = "tests::effort_assumptions_roundtrip_preserves_overrides"
+callee = "unwrap"
+receiver_fingerprint = "serde_json :: to_string (& assumptions)"
+
+[allow.last_seen]
+line = 29
+column = 19
+
+[[allow]]
+id = "panic-11054"
+path = "crates/tokmd-analysis-types/src/effort/cocomo.rs"
+family = "unwrap"
+classification = "test_helper"
+owner = "tokmd-analysis-types"
+explanation = "test helper; preferred fix is fallible test utilities"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "method_call"
+container = "tests::cocomo_report_roundtrip_preserves_model_coefficients"
+callee = "unwrap"
+receiver_fingerprint = "serde_json :: from_str (& json)"
+
+[allow.last_seen]
+line = 41
+column = 33
+
+[[allow]]
+id = "panic-11055"
+path = "crates/tokmd-analysis-types/src/effort/cocomo.rs"
+family = "unwrap"
+classification = "test_helper"
+owner = "tokmd-analysis-types"
+explanation = "test helper; preferred fix is fallible test utilities"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "method_call"
+container = "tests::cocomo_report_roundtrip_preserves_model_coefficients"
+callee = "unwrap"
+receiver_fingerprint = "serde_json :: to_string (& report)"
+
+[allow.last_seen]
+line = 40
+column = 19
+
+[[allow]]
+id = "panic-11056"
+path = "crates/tokmd-analysis-types/src/effort/estimate.rs"
+family = "unwrap"
+classification = "test_helper"
+owner = "tokmd-analysis-types"
+explanation = "test helper; preferred fix is fallible test utilities"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "method_call"
+container = "tests::effort_estimate_report_roundtrip_preserves_optional_delta_absence"
+callee = "unwrap"
+receiver_fingerprint = "serde_json :: from_str (& json)"
+
+[allow.last_seen]
+line = 80
+column = 41
+
+[[allow]]
+id = "panic-11057"
+path = "crates/tokmd-analysis-types/src/effort/estimate.rs"
+family = "unwrap"
+classification = "test_helper"
+owner = "tokmd-analysis-types"
+explanation = "test helper; preferred fix is fallible test utilities"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "method_call"
+container = "tests::effort_estimate_report_roundtrip_preserves_optional_delta_absence"
+callee = "unwrap"
+receiver_fingerprint = "serde_json :: to_string (& report)"
+
+[allow.last_seen]
+line = 77
+column = 19
+
+[[allow]]
+id = "panic-11058"
+path = "crates/tokmd-analysis-types/src/effort/results.rs"
+family = "unwrap"
+classification = "test_helper"
+owner = "tokmd-analysis-types"
+explanation = "test helper; preferred fix is fallible test utilities"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "method_call"
+container = "tests::effort_results_roundtrip_preserves_bounds"
+callee = "unwrap"
+receiver_fingerprint = "serde_json :: from_str (& json)"
+
+[allow.last_seen]
+line = 39
+column = 34
+
+[[allow]]
+id = "panic-11059"
+path = "crates/tokmd-analysis-types/src/effort/results.rs"
+family = "unwrap"
+classification = "test_helper"
+owner = "tokmd-analysis-types"
+explanation = "test helper; preferred fix is fallible test utilities"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "method_call"
+container = "tests::effort_results_roundtrip_preserves_bounds"
+callee = "unwrap"
+receiver_fingerprint = "serde_json :: to_string (& results)"
+
+[allow.last_seen]
+line = 38
+column = 19
+
+[[allow]]
+id = "panic-11060"
+path = "crates/tokmd-analysis-types/src/effort/size.rs"
+family = "unwrap"
+classification = "test_helper"
+owner = "tokmd-analysis-types"
+explanation = "test helper; preferred fix is fallible test utilities"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "method_call"
+container = "tests::effort_size_basis_roundtrip_preserves_tag_rows"
+callee = "unwrap"
+receiver_fingerprint = "serde_json :: from_str (& json)"
+
+[allow.last_seen]
+line = 58
+column = 36
+
+[[allow]]
+id = "panic-11061"
+path = "crates/tokmd-analysis-types/src/effort/size.rs"
+family = "unwrap"
+classification = "test_helper"
+owner = "tokmd-analysis-types"
+explanation = "test helper; preferred fix is fallible test utilities"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "method_call"
+container = "tests::effort_size_basis_roundtrip_preserves_tag_rows"
+callee = "unwrap"
+receiver_fingerprint = "serde_json :: to_string (& basis)"
+
+[allow.last_seen]
+line = 57
+column = 19
+
+[[allow]]
+id = "panic-11062"
+path = "crates/tokmd-analysis-types/src/util/tests/bdd.rs"
+family = "unwrap"
+classification = "test_helper"
+owner = "tokmd-analysis-types"
+explanation = "test helper; preferred fix is fallible test utilities"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "method_call"
+container = "normalize_root_returns_canonical_for_existing_dir"
+callee = "unwrap"
+receiver_fingerprint = "std :: env :: current_dir ()"
+
+[allow.last_seen]
+line = 316
+column = 14
+
+[[allow]]
+id = "panic-11063"
+path = "crates/tokmd-analysis-types/src/util/tests/unit.rs"
+family = "unwrap"
+classification = "test_helper"
+owner = "tokmd-analysis-types"
+explanation = "test helper; preferred fix is fallible test utilities"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "method_call"
+container = "normalize_root_cwd_returns_absolute"
+callee = "unwrap"
+receiver_fingerprint = "std :: env :: current_dir ()"
+
+[allow.last_seen]
+line = 203
+column = 14
+
+[[allow]]
+id = "panic-11064"
+path = "crates/tokmd-analysis-types/tests/analysis_types_depth_w56.rs"
+family = "unwrap"
+classification = "test_helper"
+owner = "tokmd-analysis-types"
+explanation = "test helper; preferred fix is fallible test utilities"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "method_call"
+container = "api_surface_report_roundtrip"
+callee = "unwrap"
+receiver_fingerprint = "serde_json :: from_str (& json)"
+
+[allow.last_seen]
+line = 763
+column = 33
+
+[[allow]]
+id = "panic-11065"
+path = "crates/tokmd-analysis-types/tests/analysis_types_depth_w56.rs"
+family = "unwrap"
+classification = "test_helper"
+owner = "tokmd-analysis-types"
+explanation = "test helper; preferred fix is fallible test utilities"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "method_call"
+container = "api_surface_report_roundtrip"
+callee = "unwrap"
+receiver_fingerprint = "serde_json :: to_string (& report)"
+
+[allow.last_seen]
+line = 762
+column = 15
+
+[[allow]]
+id = "panic-11066"
+path = "crates/tokmd-analysis-types/tests/analysis_types_depth_w56.rs"
+family = "unwrap"
+classification = "test_helper"
+owner = "tokmd-analysis-types"
+explanation = "test helper; preferred fix is fallible test utilities"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "method_call"
+container = "complexity_baseline_from_receipt_with_complexity"
+callee = "unwrap"
+receiver_fingerprint = "baseline . complexity"
+
+[allow.last_seen]
+line = 553
+column = 13
+
+[[allow]]
+id = "panic-11067"
+path = "crates/tokmd-analysis-types/tests/analysis_types_depth_w56.rs"
+family = "unwrap"
+classification = "test_helper"
+owner = "tokmd-analysis-types"
+explanation = "test helper; preferred fix is fallible test utilities"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "method_call"
+container = "coupling_row_optional_fields_present_when_some"
+callee = "unwrap"
+receiver_fingerprint = "serde_json :: to_string (& row)"
+
+[allow.last_seen]
+line = 697
+column = 15
+
+[[allow]]
+id = "panic-11068"
+path = "crates/tokmd-analysis-types/tests/analysis_types_depth_w56.rs"
+family = "unwrap"
+classification = "test_helper"
+owner = "tokmd-analysis-types"
+explanation = "test helper; preferred fix is fallible test utilities"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "method_call"
+container = "coupling_row_optional_fields_skip_when_none"
+callee = "unwrap"
+receiver_fingerprint = "serde_json :: to_string (& row)"
+
+[allow.last_seen]
+line = 681
+column = 15
+
+[[allow]]
+id = "panic-11069"
+path = "crates/tokmd-analysis-types/tests/analysis_types_depth_w56.rs"
+family = "unwrap"
+classification = "test_helper"
+owner = "tokmd-analysis-types"
+explanation = "test helper; preferred fix is fallible test utilities"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "method_call"
+container = "full_receipt_json_roundtrip_fidelity"
+callee = "unwrap"
+receiver_fingerprint = "serde_json :: from_str (& json)"
+
+[allow.last_seen]
+line = 640
+column = 32
+
+[[allow]]
+id = "panic-11070"
+path = "crates/tokmd-analysis-types/tests/analysis_types_depth_w56.rs"
+family = "unwrap"
+classification = "test_helper"
+owner = "tokmd-analysis-types"
+explanation = "test helper; preferred fix is fallible test utilities"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "method_call"
+container = "full_receipt_json_roundtrip_fidelity"
+callee = "unwrap"
+receiver_fingerprint = "serde_json :: from_str (& serde_json :: to_string_pretty (& back) . unwrap ())"
+
+[allow.last_seen]
+line = 645
+column = 8
+
+[[allow]]
+id = "panic-11071"
+path = "crates/tokmd-analysis-types/tests/analysis_types_depth_w56.rs"
+family = "unwrap"
+classification = "test_helper"
+owner = "tokmd-analysis-types"
+explanation = "test helper; preferred fix is fallible test utilities"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "method_call"
+container = "full_receipt_json_roundtrip_fidelity"
+callee = "unwrap"
+receiver_fingerprint = "serde_json :: to_string_pretty (& back)"
+
+[allow.last_seen]
+line = 645
+column = 30
+
+[[allow]]
+id = "panic-11072"
+path = "crates/tokmd-analysis-types/tests/analysis_types_depth_w56.rs"
+family = "unwrap"
+classification = "test_helper"
+owner = "tokmd-analysis-types"
+explanation = "test helper; preferred fix is fallible test utilities"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "method_call"
+container = "full_receipt_json_roundtrip_fidelity"
+callee = "unwrap"
+receiver_fingerprint = "serde_json :: to_string_pretty (& r)"
+
+[allow.last_seen]
+line = 639
+column = 15
+
+[[allow]]
+id = "panic-11073"
+path = "crates/tokmd-analysis-types/tests/analysis_types_depth_w56.rs"
+family = "unwrap"
+classification = "test_helper"
+owner = "tokmd-analysis-types"
+explanation = "test helper; preferred fix is fallible test utilities"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "method_call"
+container = "minimal_receipt_json_roundtrip"
+callee = "unwrap"
+receiver_fingerprint = "serde_json :: from_str (& json)"
+
+[allow.last_seen]
+line = 214
+column = 32
+
+[[allow]]
+id = "panic-11074"
+path = "crates/tokmd-analysis-types/tests/analysis_types_depth_w56.rs"
+family = "unwrap"
+classification = "test_helper"
+owner = "tokmd-analysis-types"
+explanation = "test helper; preferred fix is fallible test utilities"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "method_call"
+container = "minimal_receipt_json_roundtrip"
+callee = "unwrap"
+receiver_fingerprint = "serde_json :: to_string_pretty (& r)"
+
+[allow.last_seen]
+line = 213
+column = 15
+
+[[allow]]
+id = "panic-11075"
+path = "crates/tokmd-analysis-types/tests/analysis_types_depth_w56.rs"
+family = "unwrap"
+classification = "test_helper"
+owner = "tokmd-analysis-types"
+explanation = "test helper; preferred fix is fallible test utilities"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "method_call"
+container = "minimal_receipt_serializes_to_json"
+callee = "unwrap"
+receiver_fingerprint = "serde_json :: to_string (& r)"
+
+[allow.last_seen]
+line = 205
+column = 15
+
+[[allow]]
+id = "panic-11076"
+path = "crates/tokmd-analysis-types/tests/analysis_types_depth_w56.rs"
+family = "unwrap"
+classification = "test_helper"
+owner = "tokmd-analysis-types"
+explanation = "test helper; preferred fix is fallible test utilities"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "method_call"
+container = "near_dup_report_truncated_default_false"
+callee = "unwrap"
+receiver_fingerprint = "serde_json :: from_str (& json)"
+
+[allow.last_seen]
+line = 725
+column = 36
+
+[[allow]]
+id = "panic-11077"
+path = "crates/tokmd-analysis-types/tests/analysis_types_depth_w56.rs"
+family = "unwrap"
+classification = "test_helper"
+owner = "tokmd-analysis-types"
+explanation = "test helper; preferred fix is fallible test utilities"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "method_call"
+container = "near_dup_report_truncated_default_false"
+callee = "unwrap"
+receiver_fingerprint = "serde_json :: to_string (& report)"
+
+[allow.last_seen]
+line = 724
+column = 15
+
+[[allow]]
+id = "panic-11078"
+path = "crates/tokmd-analysis-types/tests/analysis_types_depth_w56.rs"
+family = "unwrap"
+classification = "test_helper"
+owner = "tokmd-analysis-types"
+explanation = "test helper; preferred fix is fallible test utilities"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "method_call"
+container = "near_dup_scope_serde_roundtrip"
+callee = "unwrap"
+receiver_fingerprint = "serde_json :: from_str (& json)"
+
+[allow.last_seen]
+line = 589
+column = 33
+
+[[allow]]
+id = "panic-11079"
+path = "crates/tokmd-analysis-types/tests/analysis_types_depth_w56.rs"
+family = "unwrap"
+classification = "test_helper"
+owner = "tokmd-analysis-types"
+explanation = "test helper; preferred fix is fallible test utilities"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "method_call"
+container = "near_dup_scope_serde_roundtrip"
+callee = "unwrap"
+receiver_fingerprint = "serde_json :: to_string (& variant)"
+
+[allow.last_seen]
+line = 588
+column = 19
+
+[[allow]]
+id = "panic-11080"
+path = "crates/tokmd-analysis-types/tests/analysis_types_depth_w56.rs"
+family = "unwrap"
+classification = "test_helper"
+owner = "tokmd-analysis-types"
+explanation = "test helper; preferred fix is fallible test utilities"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "method_call"
+container = "receipt_json_keys_are_snake_case"
+callee = "unwrap"
+receiver_fingerprint = "serde_json :: to_string (& r)"
+
+[allow.last_seen]
+line = 652
+column = 15
+
+[[allow]]
+id = "panic-11081"
+path = "crates/tokmd-analysis-types/tests/analysis_types_depth_w56.rs"
+family = "unwrap"
+classification = "test_helper"
+owner = "tokmd-analysis-types"
+explanation = "test helper; preferred fix is fallible test utilities"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "method_call"
+container = "receipt_null_optional_fields_deserialize"
+callee = "unwrap"
+receiver_fingerprint = "serde_json :: from_str (& json)"
+
+[allow.last_seen]
+line = 234
+column = 31
+
+[[allow]]
+id = "panic-11082"
+path = "crates/tokmd-analysis-types/tests/analysis_types_depth_w56.rs"
+family = "unwrap"
+classification = "test_helper"
+owner = "tokmd-analysis-types"
+explanation = "test helper; preferred fix is fallible test utilities"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "method_call"
+container = "receipt_null_optional_fields_deserialize"
+callee = "unwrap"
+receiver_fingerprint = "serde_json :: to_string (& minimal_receipt ())"
+
+[allow.last_seen]
+line = 233
+column = 15
+
+[[allow]]
+id = "panic-11083"
+path = "crates/tokmd-analysis-types/tests/analysis_types_depth_w56.rs"
+family = "unwrap"
+classification = "test_helper"
+owner = "tokmd-analysis-types"
+explanation = "test helper; preferred fix is fallible test utilities"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "method_call"
+container = "receipt_source_fields_preserved"
+callee = "unwrap"
+receiver_fingerprint = "serde_json :: from_str (& json)"
+
+[allow.last_seen]
+line = 246
+column = 32
+
+[[allow]]
+id = "panic-11084"
+path = "crates/tokmd-analysis-types/tests/analysis_types_depth_w56.rs"
+family = "unwrap"
+classification = "test_helper"
+owner = "tokmd-analysis-types"
+explanation = "test helper; preferred fix is fallible test utilities"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "method_call"
+container = "receipt_source_fields_preserved"
+callee = "unwrap"
+receiver_fingerprint = "serde_json :: to_string (& r)"
+
+[allow.last_seen]
+line = 245
+column = 15
+
+[[allow]]
+id = "panic-11085"
+path = "crates/tokmd-analysis-types/tests/analysis_types_depth_w56.rs"
+family = "unwrap"
+classification = "test_helper"
+owner = "tokmd-analysis-types"
+explanation = "test helper; preferred fix is fallible test utilities"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "method_call"
+container = "receipt_with_archetype"
+callee = "unwrap"
+receiver_fingerprint = "back . archetype"
+
+[allow.last_seen]
+line = 316
+column = 15
+
+[[allow]]
+id = "panic-11086"
+path = "crates/tokmd-analysis-types/tests/analysis_types_depth_w56.rs"
+family = "unwrap"
+classification = "test_helper"
+owner = "tokmd-analysis-types"
+explanation = "test helper; preferred fix is fallible test utilities"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "method_call"
+container = "receipt_with_archetype"
+callee = "unwrap"
+receiver_fingerprint = "serde_json :: from_str (& json)"
+
+[allow.last_seen]
+line = 315
+column = 32
+
+[[allow]]
+id = "panic-11087"
+path = "crates/tokmd-analysis-types/tests/analysis_types_depth_w56.rs"
+family = "unwrap"
+classification = "test_helper"
+owner = "tokmd-analysis-types"
+explanation = "test helper; preferred fix is fallible test utilities"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "method_call"
+container = "receipt_with_archetype"
+callee = "unwrap"
+receiver_fingerprint = "serde_json :: to_string (& r)"
+
+[allow.last_seen]
+line = 314
+column = 15
+
+[[allow]]
+id = "panic-11088"
+path = "crates/tokmd-analysis-types/tests/analysis_types_depth_w56.rs"
+family = "unwrap"
+classification = "test_helper"
+owner = "tokmd-analysis-types"
+explanation = "test helper; preferred fix is fallible test utilities"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "method_call"
+container = "receipt_with_complexity_report"
+callee = "unwrap"
+receiver_fingerprint = "back . complexity"
+
+[allow.last_seen]
+line = 353
+column = 12
+
+[[allow]]
+id = "panic-11089"
+path = "crates/tokmd-analysis-types/tests/analysis_types_depth_w56.rs"
+family = "unwrap"
+classification = "test_helper"
+owner = "tokmd-analysis-types"
+explanation = "test helper; preferred fix is fallible test utilities"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "method_call"
+container = "receipt_with_complexity_report"
+callee = "unwrap"
+receiver_fingerprint = "serde_json :: from_str (& json)"
+
+[allow.last_seen]
+line = 352
+column = 32
+
+[[allow]]
+id = "panic-11090"
+path = "crates/tokmd-analysis-types/tests/analysis_types_depth_w56.rs"
+family = "unwrap"
+classification = "test_helper"
+owner = "tokmd-analysis-types"
+explanation = "test helper; preferred fix is fallible test utilities"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "method_call"
+container = "receipt_with_complexity_report"
+callee = "unwrap"
+receiver_fingerprint = "serde_json :: to_string (& r)"
+
+[allow.last_seen]
+line = 351
+column = 15
+
+[[allow]]
+id = "panic-11091"
+path = "crates/tokmd-analysis-types/tests/analysis_types_depth_w56.rs"
+family = "unwrap"
+classification = "test_helper"
+owner = "tokmd-analysis-types"
+explanation = "test helper; preferred fix is fallible test utilities"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "method_call"
+container = "receipt_with_derived_roundtrip"
+callee = "unwrap"
+receiver_fingerprint = "back . derived"
+
+[allow.last_seen]
+line = 225
+column = 18
+
+[[allow]]
+id = "panic-11092"
+path = "crates/tokmd-analysis-types/tests/analysis_types_depth_w56.rs"
+family = "unwrap"
+classification = "test_helper"
+owner = "tokmd-analysis-types"
+explanation = "test helper; preferred fix is fallible test utilities"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "method_call"
+container = "receipt_with_derived_roundtrip"
+callee = "unwrap"
+receiver_fingerprint = "serde_json :: from_str (& json)"
+
+[allow.last_seen]
+line = 224
+column = 32
+
+[[allow]]
+id = "panic-11093"
+path = "crates/tokmd-analysis-types/tests/analysis_types_depth_w56.rs"
+family = "unwrap"
+classification = "test_helper"
+owner = "tokmd-analysis-types"
+explanation = "test helper; preferred fix is fallible test utilities"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "method_call"
+container = "receipt_with_derived_roundtrip"
+callee = "unwrap"
+receiver_fingerprint = "serde_json :: to_string (& r)"
+
+[allow.last_seen]
+line = 223
+column = 15
+
+[[allow]]
+id = "panic-11094"
+path = "crates/tokmd-analysis-types/tests/analysis_types_depth_w56.rs"
+family = "unwrap"
+classification = "test_helper"
+owner = "tokmd-analysis-types"
+explanation = "test helper; preferred fix is fallible test utilities"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "method_call"
+container = "receipt_with_git_report"
+callee = "unwrap"
+receiver_fingerprint = "back . git"
+
+[allow.last_seen]
+line = 385
+column = 14
+
+[[allow]]
+id = "panic-11095"
+path = "crates/tokmd-analysis-types/tests/analysis_types_depth_w56.rs"
+family = "unwrap"
+classification = "test_helper"
+owner = "tokmd-analysis-types"
+explanation = "test helper; preferred fix is fallible test utilities"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "method_call"
+container = "receipt_with_git_report"
+callee = "unwrap"
+receiver_fingerprint = "serde_json :: from_str (& json)"
+
+[allow.last_seen]
+line = 384
+column = 32
+
+[[allow]]
+id = "panic-11096"
+path = "crates/tokmd-analysis-types/tests/analysis_types_depth_w56.rs"
+family = "unwrap"
+classification = "test_helper"
+owner = "tokmd-analysis-types"
+explanation = "test helper; preferred fix is fallible test utilities"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "method_call"
+container = "receipt_with_git_report"
+callee = "unwrap"
+receiver_fingerprint = "serde_json :: to_string (& r)"
+
+[allow.last_seen]
+line = 383
+column = 15
+
+[[allow]]
+id = "panic-11097"
+path = "crates/tokmd-analysis-types/tests/analysis_types_depth_w56.rs"
+family = "unwrap"
+classification = "test_helper"
+owner = "tokmd-analysis-types"
+explanation = "test helper; preferred fix is fallible test utilities"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "method_call"
+container = "scan_status_serde_roundtrip"
+callee = "unwrap"
+receiver_fingerprint = "serde_json :: from_str (& json)"
+
+[allow.last_seen]
+line = 662
+column = 27
+
+[[allow]]
+id = "panic-11098"
+path = "crates/tokmd-analysis-types/tests/analysis_types_depth_w56.rs"
+family = "unwrap"
+classification = "test_helper"
+owner = "tokmd-analysis-types"
+explanation = "test helper; preferred fix is fallible test utilities"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "method_call"
+container = "scan_status_serde_roundtrip"
+callee = "unwrap"
+receiver_fingerprint = "serde_json :: from_str (& json2)"
+
+[allow.last_seen]
+line = 666
+column = 28
+
+[[allow]]
+id = "panic-11099"
+path = "crates/tokmd-analysis-types/tests/analysis_types_depth_w56.rs"
+family = "unwrap"
+classification = "test_helper"
+owner = "tokmd-analysis-types"
+explanation = "test helper; preferred fix is fallible test utilities"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "method_call"
+container = "scan_status_serde_roundtrip"
+callee = "unwrap"
+receiver_fingerprint = "serde_json :: to_string (& ScanStatus :: Complete)"
+
+[allow.last_seen]
+line = 661
+column = 15
+
+[[allow]]
+id = "panic-11100"
+path = "crates/tokmd-analysis-types/tests/analysis_types_depth_w56.rs"
+family = "unwrap"
+classification = "test_helper"
+owner = "tokmd-analysis-types"
+explanation = "test helper; preferred fix is fallible test utilities"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "method_call"
+container = "scan_status_serde_roundtrip"
+callee = "unwrap"
+receiver_fingerprint = "serde_json :: to_string (& ScanStatus :: Partial)"
+
+[allow.last_seen]
+line = 665
+column = 16
+
+[[allow]]
+id = "panic-11101"
+path = "crates/tokmd-analysis-types/tests/analysis_types_depth_w56.rs"
+family = "unwrap"
+classification = "test_helper"
+owner = "tokmd-analysis-types"
+explanation = "test helper; preferred fix is fallible test utilities"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "method_call"
+container = "technical_debt_level_serde_roundtrip"
+callee = "unwrap"
+receiver_fingerprint = "serde_json :: from_str (& json)"
+
+[allow.last_seen]
+line = 619
+column = 39
+
+[[allow]]
+id = "panic-11102"
+path = "crates/tokmd-analysis-types/tests/analysis_types_depth_w56.rs"
+family = "unwrap"
+classification = "test_helper"
+owner = "tokmd-analysis-types"
+explanation = "test helper; preferred fix is fallible test utilities"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "method_call"
+container = "technical_debt_level_serde_roundtrip"
+callee = "unwrap"
+receiver_fingerprint = "serde_json :: to_string (& variant)"
+
+[allow.last_seen]
+line = 618
+column = 19
+
+[[allow]]
+id = "panic-11103"
+path = "crates/tokmd-analysis-types/tests/analysis_types_depth_w61.rs"
+family = "unwrap"
+classification = "test_helper"
+owner = "tokmd-analysis-types"
+explanation = "test helper; preferred fix is fallible test utilities"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "method_call"
+container = "analysis_receipt_json_contains_schema_version"
+callee = "unwrap"
+receiver_fingerprint = "serde_json :: from_str (& json)"
+
+[allow.last_seen]
+line = 714
+column = 33
+
+[[allow]]
+id = "panic-11104"
+path = "crates/tokmd-analysis-types/tests/analysis_types_depth_w61.rs"
+family = "unwrap"
+classification = "test_helper"
+owner = "tokmd-analysis-types"
+explanation = "test helper; preferred fix is fallible test utilities"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "method_call"
+container = "analysis_receipt_json_contains_schema_version"
+callee = "unwrap"
+receiver_fingerprint = "serde_json :: to_string (& r)"
+
+[allow.last_seen]
+line = 713
+column = 15
+
+[[allow]]
+id = "panic-11105"
+path = "crates/tokmd-analysis-types/tests/analysis_types_depth_w61.rs"
+family = "unwrap"
+classification = "test_helper"
+owner = "tokmd-analysis-types"
+explanation = "test helper; preferred fix is fallible test utilities"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "method_call"
+container = "analysis_receipt_minimal_roundtrip"
+callee = "unwrap"
+receiver_fingerprint = "serde_json :: from_str (& json)"
+
+[allow.last_seen]
+line = 705
+column = 32
+
+[[allow]]
+id = "panic-11106"
+path = "crates/tokmd-analysis-types/tests/analysis_types_depth_w61.rs"
+family = "unwrap"
+classification = "test_helper"
+owner = "tokmd-analysis-types"
+explanation = "test helper; preferred fix is fallible test utilities"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "method_call"
+container = "analysis_receipt_minimal_roundtrip"
+callee = "unwrap"
+receiver_fingerprint = "serde_json :: to_string (& r)"
+
+[allow.last_seen]
+line = 704
+column = 15
+
+[[allow]]
+id = "panic-11107"
+path = "crates/tokmd-analysis-types/tests/analysis_types_depth_w61.rs"
+family = "unwrap"
+classification = "test_helper"
+owner = "tokmd-analysis-types"
+explanation = "test helper; preferred fix is fallible test utilities"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "method_call"
+container = "analysis_receipt_scan_status_partial"
+callee = "unwrap"
+receiver_fingerprint = "serde_json :: from_str (& json)"
+
+[allow.last_seen]
+line = 732
+column = 33
+
+[[allow]]
+id = "panic-11108"
+path = "crates/tokmd-analysis-types/tests/analysis_types_depth_w61.rs"
+family = "unwrap"
+classification = "test_helper"
+owner = "tokmd-analysis-types"
+explanation = "test helper; preferred fix is fallible test utilities"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "method_call"
+container = "analysis_receipt_scan_status_partial"
+callee = "unwrap"
+receiver_fingerprint = "serde_json :: to_string (& r)"
+
+[allow.last_seen]
+line = 731
+column = 15
+
+[[allow]]
+id = "panic-11109"
+path = "crates/tokmd-analysis-types/tests/analysis_types_depth_w61.rs"
+family = "unwrap"
+classification = "test_helper"
+owner = "tokmd-analysis-types"
+explanation = "test helper; preferred fix is fallible test utilities"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "method_call"
+container = "analysis_receipt_with_warnings_roundtrip"
+callee = "unwrap"
+receiver_fingerprint = "serde_json :: from_str (& json)"
+
+[allow.last_seen]
+line = 723
+column = 32
+
+[[allow]]
+id = "panic-11110"
+path = "crates/tokmd-analysis-types/tests/analysis_types_depth_w61.rs"
+family = "unwrap"
+classification = "test_helper"
+owner = "tokmd-analysis-types"
+explanation = "test helper; preferred fix is fallible test utilities"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "method_call"
+container = "analysis_receipt_with_warnings_roundtrip"
+callee = "unwrap"
+receiver_fingerprint = "serde_json :: to_string (& r)"
+
+[allow.last_seen]
+line = 722
+column = 15
+
+[[allow]]
+id = "panic-11111"
+path = "crates/tokmd-analysis-types/tests/analysis_types_depth_w61.rs"
+family = "unwrap"
+classification = "test_helper"
+owner = "tokmd-analysis-types"
+explanation = "test helper; preferred fix is fallible test utilities"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "method_call"
+container = "api_surface_report_serde_roundtrip"
+callee = "unwrap"
+receiver_fingerprint = "serde_json :: from_str (& json)"
+
+[allow.last_seen]
+line = 380
+column = 33
+
+[[allow]]
+id = "panic-11112"
+path = "crates/tokmd-analysis-types/tests/analysis_types_depth_w61.rs"
+family = "unwrap"
+classification = "test_helper"
+owner = "tokmd-analysis-types"
+explanation = "test helper; preferred fix is fallible test utilities"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "method_call"
+container = "api_surface_report_serde_roundtrip"
+callee = "unwrap"
+receiver_fingerprint = "serde_json :: to_string (& report)"
+
+[allow.last_seen]
+line = 379
+column = 15
+
+[[allow]]
+id = "panic-11113"
+path = "crates/tokmd-analysis-types/tests/analysis_types_depth_w61.rs"
+family = "unwrap"
+classification = "test_helper"
+owner = "tokmd-analysis-types"
+explanation = "test helper; preferred fix is fallible test utilities"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "method_call"
+container = "baseline_from_analysis_with_complexity"
+callee = "unwrap"
+receiver_fingerprint = "baseline . complexity . as_ref ()"
+
+[allow.last_seen]
+line = 692
+column = 13
+
+[[allow]]
+id = "panic-11114"
+path = "crates/tokmd-analysis-types/tests/analysis_types_depth_w61.rs"
+family = "unwrap"
+classification = "test_helper"
+owner = "tokmd-analysis-types"
+explanation = "test helper; preferred fix is fallible test utilities"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "method_call"
+container = "code_age_distribution_serde_roundtrip"
+callee = "unwrap"
+receiver_fingerprint = "serde_json :: from_str (& json)"
+
+[allow.last_seen]
+line = 401
+column = 42
+
+[[allow]]
+id = "panic-11115"
+path = "crates/tokmd-analysis-types/tests/analysis_types_depth_w61.rs"
+family = "unwrap"
+classification = "test_helper"
+owner = "tokmd-analysis-types"
+explanation = "test helper; preferred fix is fallible test utilities"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "method_call"
+container = "code_age_distribution_serde_roundtrip"
+callee = "unwrap"
+receiver_fingerprint = "serde_json :: to_string (& dist)"
+
+[allow.last_seen]
+line = 400
+column = 15
+
+[[allow]]
+id = "panic-11116"
+path = "crates/tokmd-analysis-types/tests/analysis_types_depth_w61.rs"
+family = "unwrap"
+classification = "test_helper"
+owner = "tokmd-analysis-types"
+explanation = "test helper; preferred fix is fallible test utilities"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "method_call"
+container = "commit_intent_report_serde_roundtrip"
+callee = "unwrap"
+receiver_fingerprint = "serde_json :: from_str (& json)"
+
+[allow.last_seen]
+line = 415
+column = 35
+
+[[allow]]
+id = "panic-11117"
+path = "crates/tokmd-analysis-types/tests/analysis_types_depth_w61.rs"
+family = "unwrap"
+classification = "test_helper"
+owner = "tokmd-analysis-types"
+explanation = "test helper; preferred fix is fallible test utilities"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "method_call"
+container = "commit_intent_report_serde_roundtrip"
+callee = "unwrap"
+receiver_fingerprint = "serde_json :: to_string (& report)"
+
+[allow.last_seen]
+line = 414
+column = 15
+
+[[allow]]
+id = "panic-11118"
+path = "crates/tokmd-analysis-types/tests/analysis_types_depth_w61.rs"
+family = "unwrap"
+classification = "test_helper"
+owner = "tokmd-analysis-types"
+explanation = "test helper; preferred fix is fallible test utilities"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "method_call"
+container = "complexity_risk_all_variants_roundtrip"
+callee = "unwrap"
+receiver_fingerprint = "serde_json :: from_str (& json)"
+
+[allow.last_seen]
+line = 151
+column = 35
+
+[[allow]]
+id = "panic-11119"
+path = "crates/tokmd-analysis-types/tests/analysis_types_depth_w61.rs"
+family = "unwrap"
+classification = "test_helper"
+owner = "tokmd-analysis-types"
+explanation = "test helper; preferred fix is fallible test utilities"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "method_call"
+container = "complexity_risk_all_variants_roundtrip"
+callee = "unwrap"
+receiver_fingerprint = "serde_json :: to_string (& v)"
+
+[allow.last_seen]
+line = 150
+column = 19
+
+[[allow]]
+id = "panic-11120"
+path = "crates/tokmd-analysis-types/tests/analysis_types_depth_w61.rs"
+family = "unwrap"
+classification = "test_helper"
+owner = "tokmd-analysis-types"
+explanation = "test helper; preferred fix is fallible test utilities"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "method_call"
+container = "coupling_row_with_normalization_roundtrip"
+callee = "unwrap"
+receiver_fingerprint = "serde_json :: from_str (& json)"
+
+[allow.last_seen]
+line = 872
+column = 28
+
+[[allow]]
+id = "panic-11121"
+path = "crates/tokmd-analysis-types/tests/analysis_types_depth_w61.rs"
+family = "unwrap"
+classification = "test_helper"
+owner = "tokmd-analysis-types"
+explanation = "test helper; preferred fix is fallible test utilities"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "method_call"
+container = "coupling_row_with_normalization_roundtrip"
+callee = "unwrap"
+receiver_fingerprint = "serde_json :: to_string (& row)"
+
+[allow.last_seen]
+line = 871
+column = 15
+
+[[allow]]
+id = "panic-11122"
+path = "crates/tokmd-analysis-types/tests/analysis_types_depth_w61.rs"
+family = "unwrap"
+classification = "test_helper"
+owner = "tokmd-analysis-types"
+explanation = "test helper; preferred fix is fallible test utilities"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "method_call"
+container = "coupling_row_without_normalization_skips_fields"
+callee = "unwrap"
+receiver_fingerprint = "serde_json :: to_string (& row)"
+
+[allow.last_seen]
+line = 888
+column = 15
+
+[[allow]]
+id = "panic-11123"
+path = "crates/tokmd-analysis-types/tests/analysis_types_depth_w61.rs"
+family = "unwrap"
+classification = "test_helper"
+owner = "tokmd-analysis-types"
+explanation = "test helper; preferred fix is fallible test utilities"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "method_call"
+container = "determinism_baseline_serde_roundtrip"
+callee = "unwrap"
+receiver_fingerprint = "serde_json :: from_str (& json)"
+
+[allow.last_seen]
+line = 798
+column = 36
+
+[[allow]]
+id = "panic-11124"
+path = "crates/tokmd-analysis-types/tests/analysis_types_depth_w61.rs"
+family = "unwrap"
+classification = "test_helper"
+owner = "tokmd-analysis-types"
+explanation = "test helper; preferred fix is fallible test utilities"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "method_call"
+container = "determinism_baseline_serde_roundtrip"
+callee = "unwrap"
+receiver_fingerprint = "serde_json :: to_string (& db)"
+
+[allow.last_seen]
+line = 797
+column = 15
+
+[[allow]]
+id = "panic-11125"
+path = "crates/tokmd-analysis-types/tests/analysis_types_depth_w61.rs"
+family = "unwrap"
+classification = "test_helper"
+owner = "tokmd-analysis-types"
+explanation = "test helper; preferred fix is fallible test utilities"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "method_call"
+container = "determinism_baseline_without_cargo_lock"
+callee = "unwrap"
+receiver_fingerprint = "serde_json :: from_str (& json)"
+
+[allow.last_seen]
+line = 812
+column = 36
+
+[[allow]]
+id = "panic-11126"
+path = "crates/tokmd-analysis-types/tests/analysis_types_depth_w61.rs"
+family = "unwrap"
+classification = "test_helper"
+owner = "tokmd-analysis-types"
+explanation = "test helper; preferred fix is fallible test utilities"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "method_call"
+container = "determinism_baseline_without_cargo_lock"
+callee = "unwrap"
+receiver_fingerprint = "serde_json :: to_string (& db)"
+
+[allow.last_seen]
+line = 811
+column = 15
+
+[[allow]]
+id = "panic-11127"
+path = "crates/tokmd-analysis-types/tests/analysis_types_depth_w61.rs"
+family = "unwrap"
+classification = "test_helper"
+owner = "tokmd-analysis-types"
+explanation = "test helper; preferred fix is fallible test utilities"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "method_call"
+container = "entropy_class_all_variants_roundtrip"
+callee = "unwrap"
+receiver_fingerprint = "serde_json :: from_str (& json)"
+
+[allow.last_seen]
+line = 116
+column = 33
+
+[[allow]]
+id = "panic-11128"
+path = "crates/tokmd-analysis-types/tests/analysis_types_depth_w61.rs"
+family = "unwrap"
+classification = "test_helper"
+owner = "tokmd-analysis-types"
+explanation = "test helper; preferred fix is fallible test utilities"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "method_call"
+container = "entropy_class_all_variants_roundtrip"
+callee = "unwrap"
+receiver_fingerprint = "serde_json :: to_string (& v)"
+
+[allow.last_seen]
+line = 115
+column = 19
+
+[[allow]]
+id = "panic-11129"
+path = "crates/tokmd-analysis-types/tests/analysis_types_depth_w61.rs"
+family = "unwrap"
+classification = "test_helper"
+owner = "tokmd-analysis-types"
+explanation = "test helper; preferred fix is fallible test utilities"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "method_call"
+container = "finding_severity_all_variants_roundtrip"
+callee = "unwrap"
+receiver_fingerprint = "serde_json :: from_str (& json)"
+
+[allow.last_seen]
+line = 215
+column = 36
+
+[[allow]]
+id = "panic-11130"
+path = "crates/tokmd-analysis-types/tests/analysis_types_depth_w61.rs"
+family = "unwrap"
+classification = "test_helper"
+owner = "tokmd-analysis-types"
+explanation = "test helper; preferred fix is fallible test utilities"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "method_call"
+container = "finding_severity_all_variants_roundtrip"
+callee = "unwrap"
+receiver_fingerprint = "serde_json :: to_string (& v)"
+
+[allow.last_seen]
+line = 214
+column = 19
+
+[[allow]]
+id = "panic-11131"
+path = "crates/tokmd-analysis-types/tests/analysis_types_depth_w61.rs"
+family = "unwrap"
+classification = "test_helper"
+owner = "tokmd-analysis-types"
+explanation = "test helper; preferred fix is fallible test utilities"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "method_call"
+container = "function_complexity_detail_full_roundtrip"
+callee = "unwrap"
+receiver_fingerprint = "serde_json :: from_str (& json)"
+
+[allow.last_seen]
+line = 833
+column = 41
+
+[[allow]]
+id = "panic-11132"
+path = "crates/tokmd-analysis-types/tests/analysis_types_depth_w61.rs"
+family = "unwrap"
+classification = "test_helper"
+owner = "tokmd-analysis-types"
+explanation = "test helper; preferred fix is fallible test utilities"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "method_call"
+container = "function_complexity_detail_full_roundtrip"
+callee = "unwrap"
+receiver_fingerprint = "serde_json :: to_string (& detail)"
+
+[allow.last_seen]
+line = 832
+column = 15
+
+[[allow]]
+id = "panic-11133"
+path = "crates/tokmd-analysis-types/tests/analysis_types_depth_w61.rs"
+family = "unwrap"
+classification = "test_helper"
+owner = "tokmd-analysis-types"
+explanation = "test helper; preferred fix is fallible test utilities"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "method_call"
+container = "function_complexity_detail_minimal"
+callee = "unwrap"
+receiver_fingerprint = "serde_json :: to_string (& detail)"
+
+[allow.last_seen]
+line = 850
+column = 15
+
+[[allow]]
+id = "panic-11134"
+path = "crates/tokmd-analysis-types/tests/analysis_types_depth_w61.rs"
+family = "unwrap"
+classification = "test_helper"
+owner = "tokmd-analysis-types"
+explanation = "test helper; preferred fix is fallible test utilities"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "method_call"
+container = "gate_results_serde_roundtrip"
+callee = "unwrap"
+receiver_fingerprint = "serde_json :: from_str (& json)"
+
+[allow.last_seen]
+line = 779
+column = 30
+
+[[allow]]
+id = "panic-11135"
+path = "crates/tokmd-analysis-types/tests/analysis_types_depth_w61.rs"
+family = "unwrap"
+classification = "test_helper"
+owner = "tokmd-analysis-types"
+explanation = "test helper; preferred fix is fallible test utilities"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "method_call"
+container = "gate_results_serde_roundtrip"
+callee = "unwrap"
+receiver_fingerprint = "serde_json :: to_string (& gates)"
+
+[allow.last_seen]
+line = 778
+column = 15
+
+[[allow]]
+id = "panic-11136"
+path = "crates/tokmd-analysis-types/tests/analysis_types_depth_w61.rs"
+family = "unwrap"
+classification = "test_helper"
+owner = "tokmd-analysis-types"
+explanation = "test helper; preferred fix is fallible test utilities"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "method_call"
+container = "halstead_metrics_serde_roundtrip"
+callee = "unwrap"
+receiver_fingerprint = "serde_json :: from_str (& json)"
+
+[allow.last_seen]
+line = 261
+column = 32
+
+[[allow]]
+id = "panic-11137"
+path = "crates/tokmd-analysis-types/tests/analysis_types_depth_w61.rs"
+family = "unwrap"
+classification = "test_helper"
+owner = "tokmd-analysis-types"
+explanation = "test helper; preferred fix is fallible test utilities"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "method_call"
+container = "halstead_metrics_serde_roundtrip"
+callee = "unwrap"
+receiver_fingerprint = "serde_json :: to_string (& h)"
+
+[allow.last_seen]
+line = 260
+column = 15
+
+[[allow]]
+id = "panic-11138"
+path = "crates/tokmd-analysis-types/tests/analysis_types_depth_w61.rs"
+family = "unwrap"
+classification = "test_helper"
+owner = "tokmd-analysis-types"
+explanation = "test helper; preferred fix is fallible test utilities"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "method_call"
+container = "license_source_kind_all_variants_roundtrip"
+callee = "unwrap"
+receiver_fingerprint = "serde_json :: from_str (& json)"
+
+[allow.last_seen]
+line = 136
+column = 38
+
+[[allow]]
+id = "panic-11139"
+path = "crates/tokmd-analysis-types/tests/analysis_types_depth_w61.rs"
+family = "unwrap"
+classification = "test_helper"
+owner = "tokmd-analysis-types"
+explanation = "test helper; preferred fix is fallible test utilities"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "method_call"
+container = "license_source_kind_all_variants_roundtrip"
+callee = "unwrap"
+receiver_fingerprint = "serde_json :: to_string (& v)"
+
+[allow.last_seen]
+line = 135
+column = 19
+
+[[allow]]
+id = "panic-11140"
+path = "crates/tokmd-analysis-types/tests/analysis_types_depth_w61.rs"
+family = "unwrap"
+classification = "test_helper"
+owner = "tokmd-analysis-types"
+explanation = "test helper; preferred fix is fallible test utilities"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "method_call"
+container = "maintainability_index_serde_roundtrip"
+callee = "unwrap"
+receiver_fingerprint = "serde_json :: from_str (& json)"
+
+[allow.last_seen]
+line = 277
+column = 37
+
+[[allow]]
+id = "panic-11141"
+path = "crates/tokmd-analysis-types/tests/analysis_types_depth_w61.rs"
+family = "unwrap"
+classification = "test_helper"
+owner = "tokmd-analysis-types"
+explanation = "test helper; preferred fix is fallible test utilities"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "method_call"
+container = "maintainability_index_serde_roundtrip"
+callee = "unwrap"
+receiver_fingerprint = "serde_json :: to_string (& mi)"
+
+[allow.last_seen]
+line = 276
+column = 15
+
+[[allow]]
+id = "panic-11142"
+path = "crates/tokmd-analysis-types/tests/analysis_types_depth_w61.rs"
+family = "unwrap"
+classification = "test_helper"
+owner = "tokmd-analysis-types"
+explanation = "test helper; preferred fix is fallible test utilities"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "method_call"
+container = "maintainability_index_without_halstead"
+callee = "unwrap"
+receiver_fingerprint = "serde_json :: to_string (& mi)"
+
+[allow.last_seen]
+line = 291
+column = 15
+
+[[allow]]
+id = "panic-11143"
+path = "crates/tokmd-analysis-types/tests/analysis_types_depth_w61.rs"
+family = "unwrap"
+classification = "test_helper"
+owner = "tokmd-analysis-types"
+explanation = "test helper; preferred fix is fallible test utilities"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "method_call"
+container = "near_dup_algorithm_serde_roundtrip"
+callee = "unwrap"
+receiver_fingerprint = "serde_json :: from_str (& json)"
+
+[allow.last_seen]
+line = 317
+column = 33
+
+[[allow]]
+id = "panic-11144"
+path = "crates/tokmd-analysis-types/tests/analysis_types_depth_w61.rs"
+family = "unwrap"
+classification = "test_helper"
+owner = "tokmd-analysis-types"
+explanation = "test helper; preferred fix is fallible test utilities"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "method_call"
+container = "near_dup_algorithm_serde_roundtrip"
+callee = "unwrap"
+receiver_fingerprint = "serde_json :: to_string (& algo)"
+
+[allow.last_seen]
+line = 316
+column = 15
+
+[[allow]]
+id = "panic-11145"
+path = "crates/tokmd-analysis-types/tests/analysis_types_depth_w61.rs"
+family = "unwrap"
+classification = "test_helper"
+owner = "tokmd-analysis-types"
+explanation = "test helper; preferred fix is fallible test utilities"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "method_call"
+container = "near_dup_cluster_serde_roundtrip"
+callee = "unwrap"
+receiver_fingerprint = "serde_json :: from_str (& json)"
+
+[allow.last_seen]
+line = 342
+column = 31
+
+[[allow]]
+id = "panic-11146"
+path = "crates/tokmd-analysis-types/tests/analysis_types_depth_w61.rs"
+family = "unwrap"
+classification = "test_helper"
+owner = "tokmd-analysis-types"
+explanation = "test helper; preferred fix is fallible test utilities"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "method_call"
+container = "near_dup_cluster_serde_roundtrip"
+callee = "unwrap"
+receiver_fingerprint = "serde_json :: to_string (& cluster)"
+
+[allow.last_seen]
+line = 341
+column = 15
+
+[[allow]]
+id = "panic-11147"
+path = "crates/tokmd-analysis-types/tests/analysis_types_depth_w61.rs"
+family = "unwrap"
+classification = "test_helper"
+owner = "tokmd-analysis-types"
+explanation = "test helper; preferred fix is fallible test utilities"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "method_call"
+container = "near_dup_scope_all_variants_roundtrip"
+callee = "unwrap"
+receiver_fingerprint = "serde_json :: from_str (& json)"
+
+[allow.last_seen]
+line = 180
+column = 33
+
+[[allow]]
+id = "panic-11148"
+path = "crates/tokmd-analysis-types/tests/analysis_types_depth_w61.rs"
+family = "unwrap"
+classification = "test_helper"
+owner = "tokmd-analysis-types"
+explanation = "test helper; preferred fix is fallible test utilities"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "method_call"
+container = "near_dup_scope_all_variants_roundtrip"
+callee = "unwrap"
+receiver_fingerprint = "serde_json :: to_string (& v)"
+
+[allow.last_seen]
+line = 179
+column = 19
+
+[[allow]]
+id = "panic-11149"
+path = "crates/tokmd-analysis-types/tests/analysis_types_depth_w61.rs"
+family = "unwrap"
+classification = "test_helper"
+owner = "tokmd-analysis-types"
+explanation = "test helper; preferred fix is fallible test utilities"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "method_call"
+container = "near_dup_stats_serde_roundtrip"
+callee = "unwrap"
+receiver_fingerprint = "serde_json :: from_str (& json)"
+
+[allow.last_seen]
+line = 329
+column = 29
+
+[[allow]]
+id = "panic-11150"
+path = "crates/tokmd-analysis-types/tests/analysis_types_depth_w61.rs"
+family = "unwrap"
+classification = "test_helper"
+owner = "tokmd-analysis-types"
+explanation = "test helper; preferred fix is fallible test utilities"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "method_call"
+container = "near_dup_stats_serde_roundtrip"
+callee = "unwrap"
+receiver_fingerprint = "serde_json :: to_string (& stats)"
+
+[allow.last_seen]
+line = 328
+column = 15
+
+[[allow]]
+id = "panic-11151"
+path = "crates/tokmd-analysis-types/tests/analysis_types_depth_w61.rs"
+family = "unwrap"
+classification = "test_helper"
+owner = "tokmd-analysis-types"
+explanation = "test helper; preferred fix is fallible test utilities"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "method_call"
+container = "sensor_report_alias_serde_roundtrip"
+callee = "unwrap"
+receiver_fingerprint = "serde_json :: from_str (& json)"
+
+[allow.last_seen]
+line = 759
+column = 25
+
+[[allow]]
+id = "panic-11152"
+path = "crates/tokmd-analysis-types/tests/analysis_types_depth_w61.rs"
+family = "unwrap"
+classification = "test_helper"
+owner = "tokmd-analysis-types"
+explanation = "test helper; preferred fix is fallible test utilities"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "method_call"
+container = "sensor_report_alias_serde_roundtrip"
+callee = "unwrap"
+receiver_fingerprint = "serde_json :: to_string (& report)"
+
+[allow.last_seen]
+line = 758
+column = 15
+
+[[allow]]
+id = "panic-11153"
+path = "crates/tokmd-analysis-types/tests/analysis_types_depth_w61.rs"
+family = "unwrap"
+classification = "test_helper"
+owner = "tokmd-analysis-types"
+explanation = "test helper; preferred fix is fallible test utilities"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "method_call"
+container = "technical_debt_level_all_variants_roundtrip"
+callee = "unwrap"
+receiver_fingerprint = "serde_json :: from_str (& json)"
+
+[allow.last_seen]
+line = 166
+column = 39
+
+[[allow]]
+id = "panic-11154"
+path = "crates/tokmd-analysis-types/tests/analysis_types_depth_w61.rs"
+family = "unwrap"
+classification = "test_helper"
+owner = "tokmd-analysis-types"
+explanation = "test helper; preferred fix is fallible test utilities"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "method_call"
+container = "technical_debt_level_all_variants_roundtrip"
+callee = "unwrap"
+receiver_fingerprint = "serde_json :: to_string (& v)"
+
+[allow.last_seen]
+line = 165
+column = 19
+
+[[allow]]
+id = "panic-11155"
+path = "crates/tokmd-analysis-types/tests/analysis_types_depth_w61.rs"
+family = "unwrap"
+classification = "test_helper"
+owner = "tokmd-analysis-types"
+explanation = "test helper; preferred fix is fallible test utilities"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "method_call"
+container = "technical_debt_ratio_serde_roundtrip"
+callee = "unwrap"
+receiver_fingerprint = "serde_json :: from_str (& json)"
+
+[allow.last_seen]
+line = 304
+column = 35
+
+[[allow]]
+id = "panic-11156"
+path = "crates/tokmd-analysis-types/tests/analysis_types_depth_w61.rs"
+family = "unwrap"
+classification = "test_helper"
+owner = "tokmd-analysis-types"
+explanation = "test helper; preferred fix is fallible test utilities"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "method_call"
+container = "technical_debt_ratio_serde_roundtrip"
+callee = "unwrap"
+receiver_fingerprint = "serde_json :: to_string (& td)"
+
+[allow.last_seen]
+line = 303
+column = 15
+
+[[allow]]
+id = "panic-11157"
+path = "crates/tokmd-analysis-types/tests/analysis_types_depth_w61.rs"
+family = "unwrap"
+classification = "test_helper"
+owner = "tokmd-analysis-types"
+explanation = "test helper; preferred fix is fallible test utilities"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "method_call"
+container = "trend_class_all_variants_roundtrip"
+callee = "unwrap"
+receiver_fingerprint = "serde_json :: from_str (& json)"
+
+[allow.last_seen]
+line = 126
+column = 31
+
+[[allow]]
+id = "panic-11158"
+path = "crates/tokmd-analysis-types/tests/analysis_types_depth_w61.rs"
+family = "unwrap"
+classification = "test_helper"
+owner = "tokmd-analysis-types"
+explanation = "test helper; preferred fix is fallible test utilities"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "method_call"
+container = "trend_class_all_variants_roundtrip"
+callee = "unwrap"
+receiver_fingerprint = "serde_json :: to_string (& v)"
+
+[allow.last_seen]
+line = 125
+column = 19
+
+[[allow]]
+id = "panic-11159"
+path = "crates/tokmd-analysis-types/tests/analysis_types_depth_w61.rs"
+family = "unwrap"
+classification = "test_helper"
+owner = "tokmd-analysis-types"
+explanation = "test helper; preferred fix is fallible test utilities"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "method_call"
+container = "verdict_all_variants_roundtrip"
+callee = "unwrap"
+receiver_fingerprint = "serde_json :: from_str (& json)"
+
+[allow.last_seen]
+line = 231
+column = 28
+
+[[allow]]
+id = "panic-11160"
+path = "crates/tokmd-analysis-types/tests/analysis_types_depth_w61.rs"
+family = "unwrap"
+classification = "test_helper"
+owner = "tokmd-analysis-types"
+explanation = "test helper; preferred fix is fallible test utilities"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "method_call"
+container = "verdict_all_variants_roundtrip"
+callee = "unwrap"
+receiver_fingerprint = "serde_json :: to_string (& v)"
+
+[allow.last_seen]
+line = 230
+column = 19
+
+[[allow]]
+id = "panic-11161"
+path = "crates/tokmd-analysis-types/tests/baseline.rs"
+family = "unwrap"
+classification = "test_helper"
+owner = "tokmd-analysis-types"
+explanation = "test helper; preferred fix is fallible test utilities"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "method_call"
+container = "complexity_histogram_to_ascii_formats_lines::<closure-0>"
+callee = "unwrap"
+receiver_fingerprint = "line . split_whitespace () . last ()"
+
+[allow.last_seen]
+line = 74
+column = 12
+
+[[allow]]
+id = "panic-11162"
+path = "crates/tokmd-analysis-types/tests/baseline.rs"
+family = "unwrap"
+classification = "test_helper"
+owner = "tokmd-analysis-types"
+explanation = "test helper; preferred fix is fallible test utilities"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "method_call"
+container = "complexity_histogram_to_ascii_formats_lines::<closure-0>"
+callee = "unwrap"
+receiver_fingerprint = "line . split_whitespace () . last () . unwrap () . parse :: < u32 > ()"
+
+[allow.last_seen]
+line = 74
+column = 12
+
+[[allow]]
+id = "panic-11163"
+path = "crates/tokmd-analysis-types/tests/baseline_fallback.rs"
+family = "unwrap"
+classification = "test_helper"
+owner = "tokmd-analysis-types"
+explanation = "test helper; preferred fix is fallible test utilities"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "method_call"
+container = "complexity_baseline_from_analysis_fallback_totals"
+callee = "unwrap"
+receiver_fingerprint = "serde_json :: from_str (derived_json)"
+
+[allow.last_seen]
+line = 93
+column = 33
+
+[[allow]]
+id = "panic-11164"
+path = "crates/tokmd-analysis-types/tests/coverage_expansion.rs"
+family = "unwrap"
+classification = "test_helper"
+owner = "tokmd-analysis-types"
+explanation = "test helper; preferred fix is fallible test utilities"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "method_call"
+container = "analysis_args_meta_all_fields_roundtrip"
+callee = "unwrap"
+receiver_fingerprint = "serde_json :: from_str (& json)"
+
+[allow.last_seen]
+line = 513
+column = 33
+
+[[allow]]
+id = "panic-11165"
+path = "crates/tokmd-analysis-types/tests/coverage_expansion.rs"
+family = "unwrap"
+classification = "test_helper"
+owner = "tokmd-analysis-types"
+explanation = "test helper; preferred fix is fallible test utilities"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "method_call"
+container = "analysis_args_meta_all_fields_roundtrip"
+callee = "unwrap"
+receiver_fingerprint = "serde_json :: to_string (& args)"
+
+[allow.last_seen]
+line = 512
+column = 15
+
+[[allow]]
+id = "panic-11166"
+path = "crates/tokmd-analysis-types/tests/coverage_expansion.rs"
+family = "unwrap"
+classification = "test_helper"
+owner = "tokmd-analysis-types"
+explanation = "test helper; preferred fix is fallible test utilities"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "method_call"
+container = "analysis_source_all_fields_roundtrip"
+callee = "unwrap"
+receiver_fingerprint = "serde_json :: from_str (& json)"
+
+[allow.last_seen]
+line = 486
+column = 31
+
+[[allow]]
+id = "panic-11167"
+path = "crates/tokmd-analysis-types/tests/coverage_expansion.rs"
+family = "unwrap"
+classification = "test_helper"
+owner = "tokmd-analysis-types"
+explanation = "test helper; preferred fix is fallible test utilities"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "method_call"
+container = "analysis_source_all_fields_roundtrip"
+callee = "unwrap"
+receiver_fingerprint = "serde_json :: to_string (& source)"
+
+[allow.last_seen]
+line = 485
+column = 15
+
+[[allow]]
+id = "panic-11168"
+path = "crates/tokmd-analysis-types/tests/coverage_expansion.rs"
+family = "unwrap"
+classification = "test_helper"
+owner = "tokmd-analysis-types"
+explanation = "test helper; preferred fix is fallible test utilities"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "method_call"
+container = "api_surface_report_roundtrip"
+callee = "unwrap"
+receiver_fingerprint = "serde_json :: from_str (& json)"
+
+[allow.last_seen]
+line = 327
+column = 33
+
+[[allow]]
+id = "panic-11169"
+path = "crates/tokmd-analysis-types/tests/coverage_expansion.rs"
+family = "unwrap"
+classification = "test_helper"
+owner = "tokmd-analysis-types"
+explanation = "test helper; preferred fix is fallible test utilities"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "method_call"
+container = "api_surface_report_roundtrip"
+callee = "unwrap"
+receiver_fingerprint = "serde_json :: to_string (& report)"
+
+[allow.last_seen]
+line = 326
+column = 15
+
+[[allow]]
+id = "panic-11170"
+path = "crates/tokmd-analysis-types/tests/coverage_expansion.rs"
+family = "unwrap"
+classification = "test_helper"
+owner = "tokmd-analysis-types"
+explanation = "test helper; preferred fix is fallible test utilities"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "method_call"
+container = "complexity_baseline_serde_roundtrip"
+callee = "unwrap"
+receiver_fingerprint = "serde_json :: from_str (& json)"
+
+[allow.last_seen]
+line = 586
+column = 35
+
+[[allow]]
+id = "panic-11171"
+path = "crates/tokmd-analysis-types/tests/coverage_expansion.rs"
+family = "unwrap"
+classification = "test_helper"
+owner = "tokmd-analysis-types"
+explanation = "test helper; preferred fix is fallible test utilities"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "method_call"
+container = "complexity_baseline_serde_roundtrip"
+callee = "unwrap"
+receiver_fingerprint = "serde_json :: to_string (& baseline)"
+
+[allow.last_seen]
+line = 585
+column = 15
+
+[[allow]]
+id = "panic-11172"
+path = "crates/tokmd-analysis-types/tests/coverage_expansion.rs"
+family = "unwrap"
+classification = "test_helper"
+owner = "tokmd-analysis-types"
+explanation = "test helper; preferred fix is fallible test utilities"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "method_call"
+container = "complexity_report_minimal_roundtrip"
+callee = "unwrap"
+receiver_fingerprint = "serde_json :: from_str (& json)"
+
+[allow.last_seen]
+line = 372
+column = 33
+
+[[allow]]
+id = "panic-11173"
+path = "crates/tokmd-analysis-types/tests/coverage_expansion.rs"
+family = "unwrap"
+classification = "test_helper"
+owner = "tokmd-analysis-types"
+explanation = "test helper; preferred fix is fallible test utilities"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "method_call"
+container = "complexity_report_minimal_roundtrip"
+callee = "unwrap"
+receiver_fingerprint = "serde_json :: to_string (& report)"
+
+[allow.last_seen]
+line = 371
+column = 15
+
+[[allow]]
+id = "panic-11174"
+path = "crates/tokmd-analysis-types/tests/coverage_expansion.rs"
+family = "unwrap"
+classification = "test_helper"
+owner = "tokmd-analysis-types"
+explanation = "test helper; preferred fix is fallible test utilities"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "method_call"
+container = "complexity_risk_all_variants_snake_case"
+callee = "unwrap"
+receiver_fingerprint = "serde_json :: from_str (& json)"
+
+[allow.last_seen]
+line = 224
+column = 35
+
+[[allow]]
+id = "panic-11175"
+path = "crates/tokmd-analysis-types/tests/coverage_expansion.rs"
+family = "unwrap"
+classification = "test_helper"
+owner = "tokmd-analysis-types"
+explanation = "test helper; preferred fix is fallible test utilities"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "method_call"
+container = "complexity_risk_all_variants_snake_case"
+callee = "unwrap"
+receiver_fingerprint = "serde_json :: to_string (& variant)"
+
+[allow.last_seen]
+line = 222
+column = 19
+
+[[allow]]
+id = "panic-11176"
+path = "crates/tokmd-analysis-types/tests/coverage_expansion.rs"
+family = "unwrap"
+classification = "test_helper"
+owner = "tokmd-analysis-types"
+explanation = "test helper; preferred fix is fallible test utilities"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "method_call"
+container = "duplicate_report_roundtrip"
+callee = "unwrap"
+receiver_fingerprint = "back . density"
+
+[allow.last_seen]
+line = 462
+column = 18
+
+[[allow]]
+id = "panic-11177"
+path = "crates/tokmd-analysis-types/tests/coverage_expansion.rs"
+family = "unwrap"
+classification = "test_helper"
+owner = "tokmd-analysis-types"
+explanation = "test helper; preferred fix is fallible test utilities"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "method_call"
+container = "duplicate_report_roundtrip"
+callee = "unwrap"
+receiver_fingerprint = "serde_json :: from_str (& json)"
+
+[allow.last_seen]
+line = 458
+column = 32
+
+[[allow]]
+id = "panic-11178"
+path = "crates/tokmd-analysis-types/tests/coverage_expansion.rs"
+family = "unwrap"
+classification = "test_helper"
+owner = "tokmd-analysis-types"
+explanation = "test helper; preferred fix is fallible test utilities"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "method_call"
+container = "duplicate_report_roundtrip"
+callee = "unwrap"
+receiver_fingerprint = "serde_json :: to_string (& report)"
+
+[allow.last_seen]
+line = 457
+column = 15
+
+[[allow]]
+id = "panic-11179"
+path = "crates/tokmd-analysis-types/tests/coverage_expansion.rs"
+family = "unwrap"
+classification = "test_helper"
+owner = "tokmd-analysis-types"
+explanation = "test helper; preferred fix is fallible test utilities"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "method_call"
+container = "fun_report_none_eco_roundtrip"
+callee = "unwrap"
+receiver_fingerprint = "serde_json :: from_str (& json)"
+
+[allow.last_seen]
+line = 138
+column = 26
+
+[[allow]]
+id = "panic-11180"
+path = "crates/tokmd-analysis-types/tests/coverage_expansion.rs"
+family = "unwrap"
+classification = "test_helper"
+owner = "tokmd-analysis-types"
+explanation = "test helper; preferred fix is fallible test utilities"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "method_call"
+container = "fun_report_none_eco_roundtrip"
+callee = "unwrap"
+receiver_fingerprint = "serde_json :: to_string (& fun)"
+
+[allow.last_seen]
+line = 137
+column = 15
+
+[[allow]]
+id = "panic-11181"
+path = "crates/tokmd-analysis-types/tests/coverage_expansion.rs"
+family = "unwrap"
+classification = "test_helper"
+owner = "tokmd-analysis-types"
+explanation = "test helper; preferred fix is fallible test utilities"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "method_call"
+container = "fun_report_with_eco_label_roundtrip"
+callee = "unwrap"
+receiver_fingerprint = "back . eco_label"
+
+[allow.last_seen]
+line = 128
+column = 14
+
+[[allow]]
+id = "panic-11182"
+path = "crates/tokmd-analysis-types/tests/coverage_expansion.rs"
+family = "unwrap"
+classification = "test_helper"
+owner = "tokmd-analysis-types"
+explanation = "test helper; preferred fix is fallible test utilities"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "method_call"
+container = "fun_report_with_eco_label_roundtrip"
+callee = "unwrap"
+receiver_fingerprint = "serde_json :: from_str (& json)"
+
+[allow.last_seen]
+line = 127
+column = 26
+
+[[allow]]
+id = "panic-11183"
+path = "crates/tokmd-analysis-types/tests/coverage_expansion.rs"
+family = "unwrap"
+classification = "test_helper"
+owner = "tokmd-analysis-types"
+explanation = "test helper; preferred fix is fallible test utilities"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "method_call"
+container = "fun_report_with_eco_label_roundtrip"
+callee = "unwrap"
+receiver_fingerprint = "serde_json :: to_string (& fun)"
+
+[allow.last_seen]
+line = 126
+column = 15
+
+[[allow]]
+id = "panic-11184"
+path = "crates/tokmd-analysis-types/tests/coverage_expansion.rs"
+family = "unwrap"
+classification = "test_helper"
+owner = "tokmd-analysis-types"
+explanation = "test helper; preferred fix is fallible test utilities"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "method_call"
+container = "git_report_roundtrip"
+callee = "unwrap"
+receiver_fingerprint = "serde_json :: from_str (& json)"
+
+[allow.last_seen]
+line = 421
+column = 26
+
+[[allow]]
+id = "panic-11185"
+path = "crates/tokmd-analysis-types/tests/coverage_expansion.rs"
+family = "unwrap"
+classification = "test_helper"
+owner = "tokmd-analysis-types"
+explanation = "test helper; preferred fix is fallible test utilities"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "method_call"
+container = "git_report_roundtrip"
+callee = "unwrap"
+receiver_fingerprint = "serde_json :: to_string (& report)"
+
+[allow.last_seen]
+line = 420
+column = 15
+
+[[allow]]
+id = "panic-11186"
+path = "crates/tokmd-analysis-types/tests/coverage_expansion.rs"
+family = "unwrap"
+classification = "test_helper"
+owner = "tokmd-analysis-types"
+explanation = "test helper; preferred fix is fallible test utilities"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "method_call"
+container = "near_dup_scope_all_variants_roundtrip"
+callee = "unwrap"
+receiver_fingerprint = "serde_json :: from_str (& json)"
+
+[allow.last_seen]
+line = 200
+column = 33
+
+[[allow]]
+id = "panic-11187"
+path = "crates/tokmd-analysis-types/tests/coverage_expansion.rs"
+family = "unwrap"
+classification = "test_helper"
+owner = "tokmd-analysis-types"
+explanation = "test helper; preferred fix is fallible test utilities"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "method_call"
+container = "near_dup_scope_all_variants_roundtrip"
+callee = "unwrap"
+receiver_fingerprint = "serde_json :: to_string (& variant)"
+
+[allow.last_seen]
+line = 198
+column = 19
+
+[[allow]]
+id = "panic-11188"
+path = "crates/tokmd-analysis-types/tests/coverage_expansion.rs"
+family = "unwrap"
+classification = "test_helper"
+owner = "tokmd-analysis-types"
+explanation = "test helper; preferred fix is fallible test utilities"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "method_call"
+container = "receipt_double_roundtrip_is_stable"
+callee = "unwrap"
+receiver_fingerprint = "serde_json :: from_str (& json1)"
+
+[allow.last_seen]
+line = 107
+column = 31
+
+[[allow]]
+id = "panic-11189"
+path = "crates/tokmd-analysis-types/tests/coverage_expansion.rs"
+family = "unwrap"
+classification = "test_helper"
+owner = "tokmd-analysis-types"
+explanation = "test helper; preferred fix is fallible test utilities"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "method_call"
+container = "receipt_double_roundtrip_is_stable"
+callee = "unwrap"
+receiver_fingerprint = "serde_json :: to_string (& mid)"
+
+[allow.last_seen]
+line = 108
+column = 16
+
+[[allow]]
+id = "panic-11190"
+path = "crates/tokmd-analysis-types/tests/coverage_expansion.rs"
+family = "unwrap"
+classification = "test_helper"
+owner = "tokmd-analysis-types"
+explanation = "test helper; preferred fix is fallible test utilities"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "method_call"
+container = "receipt_double_roundtrip_is_stable"
+callee = "unwrap"
+receiver_fingerprint = "serde_json :: to_string (& receipt)"
+
+[allow.last_seen]
+line = 106
+column = 16
+
+[[allow]]
+id = "panic-11191"
+path = "crates/tokmd-analysis-types/tests/coverage_expansion.rs"
+family = "unwrap"
+classification = "test_helper"
+owner = "tokmd-analysis-types"
+explanation = "test helper; preferred fix is fallible test utilities"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "method_call"
+container = "receipt_with_archetype_roundtrip"
+callee = "unwrap"
+receiver_fingerprint = "back . archetype"
+
+[allow.last_seen]
+line = 94
+column = 15
+
+[[allow]]
+id = "panic-11192"
+path = "crates/tokmd-analysis-types/tests/coverage_expansion.rs"
+family = "unwrap"
+classification = "test_helper"
+owner = "tokmd-analysis-types"
+explanation = "test helper; preferred fix is fallible test utilities"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "method_call"
+container = "receipt_with_archetype_roundtrip"
+callee = "unwrap"
+receiver_fingerprint = "serde_json :: from_str (& json)"
+
+[allow.last_seen]
+line = 92
+column = 32
+
+[[allow]]
+id = "panic-11193"
+path = "crates/tokmd-analysis-types/tests/coverage_expansion.rs"
+family = "unwrap"
+classification = "test_helper"
+owner = "tokmd-analysis-types"
+explanation = "test helper; preferred fix is fallible test utilities"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "method_call"
+container = "receipt_with_archetype_roundtrip"
+callee = "unwrap"
+receiver_fingerprint = "serde_json :: to_string (& receipt)"
+
+[allow.last_seen]
+line = 91
+column = 15
+
+[[allow]]
+id = "panic-11194"
+path = "crates/tokmd-analysis-types/tests/coverage_expansion.rs"
+family = "unwrap"
+classification = "test_helper"
+owner = "tokmd-analysis-types"
+explanation = "test helper; preferred fix is fallible test utilities"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "method_call"
+container = "technical_debt_level_all_variants_snake_case"
+callee = "unwrap"
+receiver_fingerprint = "serde_json :: from_str (& json)"
+
+[allow.last_seen]
+line = 239
+column = 39
+
+[[allow]]
+id = "panic-11195"
+path = "crates/tokmd-analysis-types/tests/coverage_expansion.rs"
+family = "unwrap"
+classification = "test_helper"
+owner = "tokmd-analysis-types"
+explanation = "test helper; preferred fix is fallible test utilities"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "method_call"
+container = "technical_debt_level_all_variants_snake_case"
+callee = "unwrap"
+receiver_fingerprint = "serde_json :: to_string (& variant)"
+
+[allow.last_seen]
+line = 237
+column = 19
+
+[[allow]]
+id = "panic-11196"
+path = "crates/tokmd-analysis-types/tests/coverage_expansion.rs"
+family = "unwrap"
+classification = "test_helper"
+owner = "tokmd-analysis-types"
+explanation = "test helper; preferred fix is fallible test utilities"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "method_call"
+container = "topic_clouds_btreemap_keys_are_sorted"
+callee = "unwrap"
+receiver_fingerprint = "json . find (\"\\\"alpha\\\"\")"
+
+[allow.last_seen]
+line = 275
+column = 20
+
+[[allow]]
+id = "panic-11197"
+path = "crates/tokmd-analysis-types/tests/coverage_expansion.rs"
+family = "unwrap"
+classification = "test_helper"
+owner = "tokmd-analysis-types"
+explanation = "test helper; preferred fix is fallible test utilities"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "method_call"
+container = "topic_clouds_btreemap_keys_are_sorted"
+callee = "unwrap"
+receiver_fingerprint = "json . find (\"\\\"zebra\\\"\")"
+
+[allow.last_seen]
+line = 276
+column = 20
+
+[[allow]]
+id = "panic-11198"
+path = "crates/tokmd-analysis-types/tests/coverage_expansion.rs"
+family = "unwrap"
+classification = "test_helper"
+owner = "tokmd-analysis-types"
+explanation = "test helper; preferred fix is fallible test utilities"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "method_call"
+container = "topic_clouds_btreemap_keys_are_sorted"
+callee = "unwrap"
+receiver_fingerprint = "serde_json :: from_str (& json)"
+
+[allow.last_seen]
+line = 283
+column = 28
+
+[[allow]]
+id = "panic-11199"
+path = "crates/tokmd-analysis-types/tests/coverage_expansion.rs"
+family = "unwrap"
+classification = "test_helper"
+owner = "tokmd-analysis-types"
+explanation = "test helper; preferred fix is fallible test utilities"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "method_call"
+container = "topic_clouds_btreemap_keys_are_sorted"
+callee = "unwrap"
+receiver_fingerprint = "serde_json :: to_string (& back)"
+
+[allow.last_seen]
+line = 284
+column = 16
+
+[[allow]]
+id = "panic-11200"
+path = "crates/tokmd-analysis-types/tests/coverage_expansion.rs"
+family = "unwrap"
+classification = "test_helper"
+owner = "tokmd-analysis-types"
+explanation = "test helper; preferred fix is fallible test utilities"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "method_call"
+container = "topic_clouds_btreemap_keys_are_sorted"
+callee = "unwrap"
+receiver_fingerprint = "serde_json :: to_string (& clouds)"
+
+[allow.last_seen]
+line = 274
+column = 15
+
+[[allow]]
+id = "panic-11201"
+path = "crates/tokmd-analysis-types/tests/schema_compliance_w53.rs"
+family = "unwrap"
+classification = "test_helper"
+owner = "tokmd-analysis-types"
+explanation = "test helper; preferred fix is fallible test utilities"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "method_call"
+container = "analysis_receipt_json_has_required_fields"
+callee = "unwrap"
+receiver_fingerprint = "json . as_object ()"
+
+[allow.last_seen]
+line = 92
+column = 14
+
+[[allow]]
+id = "panic-11202"
+path = "crates/tokmd-analysis-types/tests/schema_compliance_w53.rs"
+family = "unwrap"
+classification = "test_helper"
+owner = "tokmd-analysis-types"
+explanation = "test helper; preferred fix is fallible test utilities"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "method_call"
+container = "analysis_receipt_json_has_required_fields"
+callee = "unwrap"
+receiver_fingerprint = "serde_json :: to_value (& receipt)"
+
+[allow.last_seen]
+line = 91
+column = 22
+
+[[allow]]
+id = "panic-11203"
+path = "crates/tokmd-analysis-types/tests/schema_compliance_w53.rs"
+family = "unwrap"
+classification = "test_helper"
+owner = "tokmd-analysis-types"
+explanation = "test helper; preferred fix is fallible test utilities"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "method_call"
+container = "analysis_receipt_roundtrip"
+callee = "unwrap"
+receiver_fingerprint = "serde_json :: from_str (& json)"
+
+[allow.last_seen]
+line = 178
+column = 32
+
+[[allow]]
+id = "panic-11204"
+path = "crates/tokmd-analysis-types/tests/schema_compliance_w53.rs"
+family = "unwrap"
+classification = "test_helper"
+owner = "tokmd-analysis-types"
+explanation = "test helper; preferred fix is fallible test utilities"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "method_call"
+container = "analysis_receipt_roundtrip"
+callee = "unwrap"
+receiver_fingerprint = "serde_json :: to_string (& receipt)"
+
+[allow.last_seen]
+line = 177
+column = 15
+
+[[allow]]
+id = "panic-11205"
+path = "crates/tokmd-analysis-types/tests/schema_compliance_w53.rs"
+family = "unwrap"
+classification = "test_helper"
+owner = "tokmd-analysis-types"
+explanation = "test helper; preferred fix is fallible test utilities"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "method_call"
+container = "analysis_receipt_schema_version_in_json"
+callee = "unwrap"
+receiver_fingerprint = "serde_json :: to_value (& receipt)"
+
+[allow.last_seen]
+line = 107
+column = 22
+
+[[allow]]
+id = "panic-11206"
+path = "crates/tokmd-analysis-types/tests/schema_compliance_w53.rs"
+family = "unwrap"
+classification = "test_helper"
+owner = "tokmd-analysis-types"
+explanation = "test helper; preferred fix is fallible test utilities"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "method_call"
+container = "analysis_receipt_with_enrichments_roundtrip"
+callee = "unwrap"
+receiver_fingerprint = "serde_json :: from_str (& json)"
+
+[allow.last_seen]
+line = 195
+column = 32
+
+[[allow]]
+id = "panic-11207"
+path = "crates/tokmd-analysis-types/tests/schema_compliance_w53.rs"
+family = "unwrap"
+classification = "test_helper"
+owner = "tokmd-analysis-types"
+explanation = "test helper; preferred fix is fallible test utilities"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "method_call"
+container = "analysis_receipt_with_enrichments_roundtrip"
+callee = "unwrap"
+receiver_fingerprint = "serde_json :: to_string (& receipt)"
+
+[allow.last_seen]
+line = 194
+column = 15
+
+[[allow]]
+id = "panic-11208"
+path = "crates/tokmd-analysis-types/tests/schema_compliance_w53.rs"
+family = "unwrap"
+classification = "test_helper"
+owner = "tokmd-analysis-types"
+explanation = "test helper; preferred fix is fallible test utilities"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "method_call"
+container = "analysis_source_structure"
+callee = "unwrap"
+receiver_fingerprint = "serde_json :: to_value (& receipt)"
+
+[allow.last_seen]
+line = 240
+column = 22
+
+[[allow]]
+id = "panic-11209"
+path = "crates/tokmd-analysis-types/tests/schema_compliance_w53.rs"
+family = "unwrap"
+classification = "test_helper"
+owner = "tokmd-analysis-types"
+explanation = "test helper; preferred fix is fallible test utilities"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "method_call"
+container = "archetype_serializes_correctly"
+callee = "unwrap"
+receiver_fingerprint = "serde_json :: to_value (& arch)"
+
+[allow.last_seen]
+line = 139
+column = 22
+
+[[allow]]
+id = "panic-11210"
+path = "crates/tokmd-analysis-types/tests/schema_compliance_w53.rs"
+family = "unwrap"
+classification = "test_helper"
+owner = "tokmd-analysis-types"
+explanation = "test helper; preferred fix is fallible test utilities"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "method_call"
+container = "complexity_risk_serde_roundtrip"
+callee = "unwrap"
+receiver_fingerprint = "serde_json :: from_str (& json)"
+
+[allow.last_seen]
+line = 228
+column = 35
+
+[[allow]]
+id = "panic-11211"
+path = "crates/tokmd-analysis-types/tests/schema_compliance_w53.rs"
+family = "unwrap"
+classification = "test_helper"
+owner = "tokmd-analysis-types"
+explanation = "test helper; preferred fix is fallible test utilities"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "method_call"
+container = "complexity_risk_serde_roundtrip"
+callee = "unwrap"
+receiver_fingerprint = "serde_json :: to_string (& variant)"
+
+[allow.last_seen]
+line = 227
+column = 19
+
+[[allow]]
+id = "panic-11212"
+path = "crates/tokmd-analysis-types/tests/schema_compliance_w53.rs"
+family = "unwrap"
+classification = "test_helper"
+owner = "tokmd-analysis-types"
+explanation = "test helper; preferred fix is fallible test utilities"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "method_call"
+container = "entropy_report_serializes_correctly"
+callee = "unwrap"
+receiver_fingerprint = "serde_json :: to_value (& report)"
+
+[allow.last_seen]
+line = 148
+column = 22
+
+[[allow]]
+id = "panic-11213"
+path = "crates/tokmd-analysis-types/tests/schema_compliance_w53.rs"
+family = "unwrap"
+classification = "test_helper"
+owner = "tokmd-analysis-types"
+explanation = "test helper; preferred fix is fallible test utilities"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "method_call"
+container = "fun_report_serializes_correctly"
+callee = "unwrap"
+receiver_fingerprint = "serde_json :: to_value (& fun)"
+
+[allow.last_seen]
+line = 155
+column = 22
+
+[[allow]]
+id = "panic-11214"
+path = "crates/tokmd-analysis-types/tests/schema_compliance_w53.rs"
+family = "unwrap"
+classification = "test_helper"
+owner = "tokmd-analysis-types"
+explanation = "test helper; preferred fix is fallible test utilities"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "method_call"
+container = "missing_enrichments_serialize_as_null"
+callee = "unwrap"
+receiver_fingerprint = "serde_json :: to_value (& receipt)"
+
+[allow.last_seen]
+line = 118
+column = 22
+
+[[allow]]
+id = "panic-11215"
+path = "crates/tokmd-analysis-types/tests/schema_compliance_w53.rs"
+family = "unwrap"
+classification = "test_helper"
+owner = "tokmd-analysis-types"
+explanation = "test helper; preferred fix is fallible test utilities"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "method_call"
+container = "preset_metadata_in_args"
+callee = "unwrap"
+receiver_fingerprint = "serde_json :: to_value (& receipt)"
+
+[allow.last_seen]
+line = 208
+column = 22
+
+[[allow]]
+id = "panic-11216"
+path = "crates/tokmd-analysis-types/tests/schema_compliance_w53.rs"
+family = "unwrap"
+classification = "test_helper"
+owner = "tokmd-analysis-types"
+explanation = "test helper; preferred fix is fallible test utilities"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "method_call"
+container = "topic_clouds_serializes_correctly"
+callee = "unwrap"
+receiver_fingerprint = "serde_json :: to_value (& topics)"
+
+[allow.last_seen]
+line = 165
+column = 22
+
+[[allow]]
+id = "panic-11217"
+path = "crates/tokmd-analysis-types/tests/schema_compliance_w53.rs"
+family = "element_indexing"
+classification = "test_helper"
+owner = "tokmd-analysis-types"
+explanation = "test helper; preferred fix is fallible test utilities"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "indexing"
+container = "analysis_source_structure"
+callee = "[]"
+receiver_fingerprint = "json[\"source\"]"
+
+[allow.last_seen]
+line = 241
+column = 18
+
+[[allow]]
+id = "panic-11218"
+path = "crates/tokmd-analysis-types/tests/schema_contract.rs"
+family = "unwrap"
+classification = "test_helper"
+owner = "tokmd-analysis-types"
+explanation = "test helper; preferred fix is fallible test utilities"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "method_call"
+container = "analysis_receipt_json_roundtrip"
+callee = "unwrap"
+receiver_fingerprint = "serde_json :: from_str (& json)"
+
+[allow.last_seen]
+line = 89
+column = 32
+
+[[allow]]
+id = "panic-11219"
+path = "crates/tokmd-analysis-types/tests/schema_contract.rs"
+family = "unwrap"
+classification = "test_helper"
+owner = "tokmd-analysis-types"
+explanation = "test helper; preferred fix is fallible test utilities"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "method_call"
+container = "analysis_receipt_json_roundtrip"
+callee = "unwrap"
+receiver_fingerprint = "serde_json :: to_string (& receipt)"
+
+[allow.last_seen]
+line = 88
+column = 15
+
+[[allow]]
+id = "panic-11220"
+path = "crates/tokmd-analysis-types/tests/schema_contract.rs"
+family = "unwrap"
+classification = "test_helper"
+owner = "tokmd-analysis-types"
+explanation = "test helper; preferred fix is fallible test utilities"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "method_call"
+container = "analysis_receipt_with_all_none_enrichers_roundtrips"
+callee = "unwrap"
+receiver_fingerprint = "serde_json :: from_str (& json)"
+
+[allow.last_seen]
+line = 150
+column = 19
+
+[[allow]]
+id = "panic-11221"
+path = "crates/tokmd-analysis-types/tests/schema_contract.rs"
+family = "unwrap"
+classification = "test_helper"
+owner = "tokmd-analysis-types"
+explanation = "test helper; preferred fix is fallible test utilities"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "method_call"
+container = "analysis_receipt_with_all_none_enrichers_roundtrips"
+callee = "unwrap"
+receiver_fingerprint = "serde_json :: to_string_pretty (& receipt)"
+
+[allow.last_seen]
+line = 149
+column = 15
+
+[[allow]]
+id = "panic-11222"
+path = "crates/tokmd-analysis-types/tests/schema_contract.rs"
+family = "unwrap"
+classification = "test_helper"
+owner = "tokmd-analysis-types"
+explanation = "test helper; preferred fix is fallible test utilities"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "method_call"
+container = "archetype_serializable"
+callee = "unwrap"
+receiver_fingerprint = "serde_json :: from_str (& json)"
+
+[allow.last_seen]
+line = 113
+column = 26
+
+[[allow]]
+id = "panic-11223"
+path = "crates/tokmd-analysis-types/tests/schema_contract.rs"
+family = "unwrap"
+classification = "test_helper"
+owner = "tokmd-analysis-types"
+explanation = "test helper; preferred fix is fallible test utilities"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "method_call"
+container = "archetype_serializable"
+callee = "unwrap"
+receiver_fingerprint = "serde_json :: to_string (& a)"
+
+[allow.last_seen]
+line = 112
+column = 15
+
+[[allow]]
+id = "panic-11224"
+path = "crates/tokmd-analysis-types/tests/schema_contract.rs"
+family = "unwrap"
+classification = "test_helper"
+owner = "tokmd-analysis-types"
+explanation = "test helper; preferred fix is fallible test utilities"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "method_call"
+container = "entropy_report_serializable"
+callee = "unwrap"
+receiver_fingerprint = "serde_json :: from_str (& json)"
+
+[allow.last_seen]
+line = 121
+column = 30
+
+[[allow]]
+id = "panic-11225"
+path = "crates/tokmd-analysis-types/tests/schema_contract.rs"
+family = "unwrap"
+classification = "test_helper"
+owner = "tokmd-analysis-types"
+explanation = "test helper; preferred fix is fallible test utilities"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "method_call"
+container = "entropy_report_serializable"
+callee = "unwrap"
+receiver_fingerprint = "serde_json :: to_string (& r)"
+
+[allow.last_seen]
+line = 120
+column = 15
+
+[[allow]]
+id = "panic-11226"
+path = "crates/tokmd-analysis-types/tests/schema_contract.rs"
+family = "unwrap"
+classification = "test_helper"
+owner = "tokmd-analysis-types"
+explanation = "test helper; preferred fix is fallible test utilities"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "method_call"
+container = "fun_report_serializable"
+callee = "unwrap"
+receiver_fingerprint = "serde_json :: from_str (& json)"
+
+[allow.last_seen]
+line = 140
+column = 26
+
+[[allow]]
+id = "panic-11227"
+path = "crates/tokmd-analysis-types/tests/schema_contract.rs"
+family = "unwrap"
+classification = "test_helper"
+owner = "tokmd-analysis-types"
+explanation = "test helper; preferred fix is fallible test utilities"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "method_call"
+container = "fun_report_serializable"
+callee = "unwrap"
+receiver_fingerprint = "serde_json :: to_string (& r)"
+
+[allow.last_seen]
+line = 139
+column = 15
+
+[[allow]]
+id = "panic-11228"
+path = "crates/tokmd-analysis-types/tests/schema_contract.rs"
+family = "unwrap"
+classification = "test_helper"
+owner = "tokmd-analysis-types"
+explanation = "test helper; preferred fix is fallible test utilities"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "method_call"
+container = "import_report_serializable"
+callee = "unwrap"
+receiver_fingerprint = "serde_json :: from_str (& json)"
+
+[allow.last_seen]
+line = 132
+column = 29
+
+[[allow]]
+id = "panic-11229"
+path = "crates/tokmd-analysis-types/tests/schema_contract.rs"
+family = "unwrap"
+classification = "test_helper"
+owner = "tokmd-analysis-types"
+explanation = "test helper; preferred fix is fallible test utilities"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "method_call"
+container = "import_report_serializable"
+callee = "unwrap"
+receiver_fingerprint = "serde_json :: to_string (& r)"
+
+[allow.last_seen]
+line = 131
+column = 15
+
+[[allow]]
+id = "panic-11230"
+path = "crates/tokmd-analysis-types/tests/schema_contract.rs"
+family = "unwrap"
+classification = "test_helper"
+owner = "tokmd-analysis-types"
+explanation = "test helper; preferred fix is fallible test utilities"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "method_call"
+container = "preset_names_stable"
+callee = "unwrap"
+receiver_fingerprint = "serde_json :: from_str (& json)"
+
+[allow.last_seen]
+line = 194
+column = 23
+
+[[allow]]
+id = "panic-11231"
+path = "crates/tokmd-analysis-types/tests/schema_contract.rs"
+family = "unwrap"
+classification = "test_helper"
+owner = "tokmd-analysis-types"
+explanation = "test helper; preferred fix is fallible test utilities"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "method_call"
+container = "preset_names_stable"
+callee = "unwrap"
+receiver_fingerprint = "serde_json :: to_string (& r)"
+
+[allow.last_seen]
+line = 193
+column = 19
+
+[[allow]]
+id = "panic-11232"
+path = "crates/tokmd-analysis-types/tests/schema_contract.rs"
+family = "unwrap"
+classification = "test_helper"
+owner = "tokmd-analysis-types"
+explanation = "test helper; preferred fix is fallible test utilities"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "method_call"
+container = "schema_version_field_in_json"
+callee = "unwrap"
+receiver_fingerprint = "serde_json :: from_str (& json)"
+
+[allow.last_seen]
+line = 100
+column = 19
+
+[[allow]]
+id = "panic-11233"
+path = "crates/tokmd-analysis-types/tests/schema_contract.rs"
+family = "unwrap"
+classification = "test_helper"
+owner = "tokmd-analysis-types"
+explanation = "test helper; preferred fix is fallible test utilities"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "method_call"
+container = "schema_version_field_in_json"
+callee = "unwrap"
+receiver_fingerprint = "serde_json :: to_string (& receipt)"
+
+[allow.last_seen]
+line = 99
+column = 15
+
+[[allow]]
+id = "panic-11234"
+path = "crates/tokmd-analysis-types/tests/schema_contract.rs"
+family = "unwrap"
+classification = "test_helper"
+owner = "tokmd-analysis-types"
+explanation = "test helper; preferred fix is fallible test utilities"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "method_call"
+container = "unknown_fields_in_json_are_tolerated"
+callee = "unwrap"
+receiver_fingerprint = "serde_json :: from_str (& extended_json)"
+
+[allow.last_seen]
+line = 213
+column = 32
+
+[[allow]]
+id = "panic-11235"
+path = "crates/tokmd-analysis-types/tests/schema_contract.rs"
+family = "unwrap"
+classification = "test_helper"
+owner = "tokmd-analysis-types"
+explanation = "test helper; preferred fix is fallible test utilities"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "method_call"
+container = "unknown_fields_in_json_are_tolerated"
+callee = "unwrap"
+receiver_fingerprint = "serde_json :: from_str (& json)"
+
+[allow.last_seen]
+line = 208
+column = 23
+
+[[allow]]
+id = "panic-11236"
+path = "crates/tokmd-analysis-types/tests/schema_contract.rs"
+family = "unwrap"
+classification = "test_helper"
+owner = "tokmd-analysis-types"
+explanation = "test helper; preferred fix is fallible test utilities"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "method_call"
+container = "unknown_fields_in_json_are_tolerated"
+callee = "unwrap"
+receiver_fingerprint = "serde_json :: to_string (& receipt)"
+
+[allow.last_seen]
+line = 205
+column = 15
+
+[[allow]]
+id = "panic-11237"
+path = "crates/tokmd-analysis-types/tests/schema_contract.rs"
+family = "unwrap"
+classification = "test_helper"
+owner = "tokmd-analysis-types"
+explanation = "test helper; preferred fix is fallible test utilities"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "method_call"
+container = "unknown_fields_in_json_are_tolerated"
+callee = "unwrap"
+receiver_fingerprint = "serde_json :: to_string (& v)"
+
+[allow.last_seen]
+line = 210
+column = 24
+
+[[allow]]
+id = "panic-11238"
+path = "crates/tokmd-analysis-types/tests/schema_contract.rs"
+family = "element_indexing"
+classification = "test_helper"
+owner = "tokmd-analysis-types"
+explanation = "test helper; preferred fix is fallible test utilities"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "indexing"
+container = "unknown_fields_in_json_are_tolerated"
+callee = "[]"
+receiver_fingerprint = "v[\"future_field\"]"
+
+[allow.last_seen]
+line = 209
+column = 4
+
+[[allow]]
+id = "panic-11239"
+path = "crates/tokmd-analysis-types/tests/schema_contract_w66.rs"
+family = "unwrap"
+classification = "test_helper"
+owner = "tokmd-analysis-types"
+explanation = "test helper; preferred fix is fallible test utilities"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "method_call"
+container = "analysis_args_meta_field_names_stable"
+callee = "unwrap"
+receiver_fingerprint = "serde_json :: from_str (& json)"
+
+[allow.last_seen]
+line = 396
+column = 21
+
+[[allow]]
+id = "panic-11240"
+path = "crates/tokmd-analysis-types/tests/schema_contract_w66.rs"
+family = "unwrap"
+classification = "test_helper"
+owner = "tokmd-analysis-types"
+explanation = "test helper; preferred fix is fallible test utilities"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "method_call"
+container = "analysis_args_meta_field_names_stable"
+callee = "unwrap"
+receiver_fingerprint = "serde_json :: to_string (& args)"
+
+[allow.last_seen]
+line = 395
+column = 15
+
+[[allow]]
+id = "panic-11241"
+path = "crates/tokmd-analysis-types/tests/schema_contract_w66.rs"
+family = "unwrap"
+classification = "test_helper"
+owner = "tokmd-analysis-types"
+explanation = "test helper; preferred fix is fallible test utilities"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "method_call"
+container = "analysis_args_meta_field_names_stable"
+callee = "unwrap"
+receiver_fingerprint = "val . as_object ()"
+
+[allow.last_seen]
+line = 397
+column = 14
+
+[[allow]]
+id = "panic-11242"
+path = "crates/tokmd-analysis-types/tests/schema_contract_w66.rs"
+family = "unwrap"
+classification = "test_helper"
+owner = "tokmd-analysis-types"
+explanation = "test helper; preferred fix is fallible test utilities"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "method_call"
+container = "analysis_receipt_envelope_has_schema_version"
+callee = "unwrap"
+receiver_fingerprint = "serde_json :: from_str (& json)"
+
+[allow.last_seen]
+line = 113
+column = 21
+
+[[allow]]
+id = "panic-11243"
+path = "crates/tokmd-analysis-types/tests/schema_contract_w66.rs"
+family = "unwrap"
+classification = "test_helper"
+owner = "tokmd-analysis-types"
+explanation = "test helper; preferred fix is fallible test utilities"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "method_call"
+container = "analysis_receipt_envelope_has_schema_version"
+callee = "unwrap"
+receiver_fingerprint = "serde_json :: to_string (& receipt)"
+
+[allow.last_seen]
+line = 112
+column = 15
+
+[[allow]]
+id = "panic-11244"
+path = "crates/tokmd-analysis-types/tests/schema_contract_w66.rs"
+family = "unwrap"
+classification = "test_helper"
+owner = "tokmd-analysis-types"
+explanation = "test helper; preferred fix is fallible test utilities"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "method_call"
+container = "analysis_receipt_ignores_extra_fields"
+callee = "unwrap"
+receiver_fingerprint = "serde_json :: from_value (json)"
+
+[allow.last_seen]
+line = 158
+column = 32
+
+[[allow]]
+id = "panic-11245"
+path = "crates/tokmd-analysis-types/tests/schema_contract_w66.rs"
+family = "unwrap"
+classification = "test_helper"
+owner = "tokmd-analysis-types"
+explanation = "test helper; preferred fix is fallible test utilities"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "method_call"
+container = "analysis_receipt_ignores_extra_fields"
+callee = "unwrap"
+receiver_fingerprint = "serde_json :: to_value (& receipt)"
+
+[allow.last_seen]
+line = 155
+column = 26
+
+[[allow]]
+id = "panic-11246"
+path = "crates/tokmd-analysis-types/tests/schema_contract_w66.rs"
+family = "unwrap"
+classification = "test_helper"
+owner = "tokmd-analysis-types"
+explanation = "test helper; preferred fix is fallible test utilities"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "method_call"
+container = "analysis_receipt_json_roundtrip"
+callee = "unwrap"
+receiver_fingerprint = "serde_json :: from_str (& json)"
+
+[allow.last_seen]
+line = 104
+column = 32
+
+[[allow]]
+id = "panic-11247"
+path = "crates/tokmd-analysis-types/tests/schema_contract_w66.rs"
+family = "unwrap"
+classification = "test_helper"
+owner = "tokmd-analysis-types"
+explanation = "test helper; preferred fix is fallible test utilities"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "method_call"
+container = "analysis_receipt_json_roundtrip"
+callee = "unwrap"
+receiver_fingerprint = "serde_json :: to_string_pretty (& receipt)"
+
+[allow.last_seen]
+line = 103
+column = 15
+
+[[allow]]
+id = "panic-11248"
+path = "crates/tokmd-analysis-types/tests/schema_contract_w66.rs"
+family = "unwrap"
+classification = "test_helper"
+owner = "tokmd-analysis-types"
+explanation = "test helper; preferred fix is fallible test utilities"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "method_call"
+container = "analysis_receipt_missing_optional_sections_ok"
+callee = "unwrap"
+receiver_fingerprint = "json . as_object_mut ()"
+
+[allow.last_seen]
+line = 166
+column = 14
+
+[[allow]]
+id = "panic-11249"
+path = "crates/tokmd-analysis-types/tests/schema_contract_w66.rs"
+family = "unwrap"
+classification = "test_helper"
+owner = "tokmd-analysis-types"
+explanation = "test helper; preferred fix is fallible test utilities"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "method_call"
+container = "analysis_receipt_missing_optional_sections_ok"
+callee = "unwrap"
+receiver_fingerprint = "serde_json :: from_value (json)"
+
+[allow.last_seen]
+line = 170
+column = 32
+
+[[allow]]
+id = "panic-11250"
+path = "crates/tokmd-analysis-types/tests/schema_contract_w66.rs"
+family = "unwrap"
+classification = "test_helper"
+owner = "tokmd-analysis-types"
+explanation = "test helper; preferred fix is fallible test utilities"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "method_call"
+container = "analysis_receipt_missing_optional_sections_ok"
+callee = "unwrap"
+receiver_fingerprint = "serde_json :: to_value (& receipt)"
+
+[allow.last_seen]
+line = 165
+column = 26
+
+[[allow]]
+id = "panic-11251"
+path = "crates/tokmd-analysis-types/tests/schema_contract_w66.rs"
+family = "unwrap"
+classification = "test_helper"
+owner = "tokmd-analysis-types"
+explanation = "test helper; preferred fix is fallible test utilities"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "method_call"
+container = "analysis_receipt_required_fields_present"
+callee = "unwrap"
+receiver_fingerprint = "serde_json :: from_str (& json)"
+
+[allow.last_seen]
+line = 364
+column = 21
+
+[[allow]]
+id = "panic-11252"
+path = "crates/tokmd-analysis-types/tests/schema_contract_w66.rs"
+family = "unwrap"
+classification = "test_helper"
+owner = "tokmd-analysis-types"
+explanation = "test helper; preferred fix is fallible test utilities"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "method_call"
+container = "analysis_receipt_required_fields_present"
+callee = "unwrap"
+receiver_fingerprint = "serde_json :: to_string (& receipt)"
+
+[allow.last_seen]
+line = 363
+column = 15
+
+[[allow]]
+id = "panic-11253"
+path = "crates/tokmd-analysis-types/tests/schema_contract_w66.rs"
+family = "unwrap"
+classification = "test_helper"
+owner = "tokmd-analysis-types"
+explanation = "test helper; preferred fix is fallible test utilities"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "method_call"
+container = "analysis_receipt_required_fields_present"
+callee = "unwrap"
+receiver_fingerprint = "val . as_object ()"
+
+[allow.last_seen]
+line = 365
+column = 14
+
+[[allow]]
+id = "panic-11254"
+path = "crates/tokmd-analysis-types/tests/schema_contract_w66.rs"
+family = "unwrap"
+classification = "test_helper"
+owner = "tokmd-analysis-types"
+explanation = "test helper; preferred fix is fallible test utilities"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "method_call"
+container = "analysis_receipt_with_all_optional_sections_roundtrip"
+callee = "unwrap"
+receiver_fingerprint = "serde_json :: from_str (& json)"
+
+[allow.last_seen]
+line = 142
+column = 32
+
+[[allow]]
+id = "panic-11255"
+path = "crates/tokmd-analysis-types/tests/schema_contract_w66.rs"
+family = "unwrap"
+classification = "test_helper"
+owner = "tokmd-analysis-types"
+explanation = "test helper; preferred fix is fallible test utilities"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "method_call"
+container = "analysis_receipt_with_all_optional_sections_roundtrip"
+callee = "unwrap"
+receiver_fingerprint = "serde_json :: to_string_pretty (& receipt)"
+
+[allow.last_seen]
+line = 141
+column = 15
+
+[[allow]]
+id = "panic-11256"
+path = "crates/tokmd-analysis-types/tests/schema_contract_w66.rs"
+family = "unwrap"
+classification = "test_helper"
+owner = "tokmd-analysis-types"
+explanation = "test helper; preferred fix is fallible test utilities"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "method_call"
+container = "commit_intent_kind_all_variants_roundtrip"
+callee = "unwrap"
+receiver_fingerprint = "serde_json :: from_str (& json)"
+
+[allow.last_seen]
+line = 421
+column = 37
+
+[[allow]]
+id = "panic-11257"
+path = "crates/tokmd-analysis-types/tests/schema_contract_w66.rs"
+family = "unwrap"
+classification = "test_helper"
+owner = "tokmd-analysis-types"
+explanation = "test helper; preferred fix is fallible test utilities"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "method_call"
+container = "commit_intent_kind_all_variants_roundtrip"
+callee = "unwrap"
+receiver_fingerprint = "serde_json :: to_string (& variant)"
+
+[allow.last_seen]
+line = 420
+column = 19
+
+[[allow]]
+id = "panic-11258"
+path = "crates/tokmd-analysis-types/tests/schema_contract_w66.rs"
+family = "unwrap"
+classification = "test_helper"
+owner = "tokmd-analysis-types"
+explanation = "test helper; preferred fix is fallible test utilities"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "method_call"
+container = "complexity_baseline_json_roundtrip"
+callee = "unwrap"
+receiver_fingerprint = "serde_json :: from_str (& json)"
+
+[allow.last_seen]
+line = 288
+column = 35
+
+[[allow]]
+id = "panic-11259"
+path = "crates/tokmd-analysis-types/tests/schema_contract_w66.rs"
+family = "unwrap"
+classification = "test_helper"
+owner = "tokmd-analysis-types"
+explanation = "test helper; preferred fix is fallible test utilities"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "method_call"
+container = "complexity_baseline_json_roundtrip"
+callee = "unwrap"
+receiver_fingerprint = "serde_json :: to_string_pretty (& baseline)"
+
+[allow.last_seen]
+line = 287
+column = 15
+
+[[allow]]
+id = "panic-11260"
+path = "crates/tokmd-analysis-types/tests/schema_contract_w66.rs"
+family = "unwrap"
+classification = "test_helper"
+owner = "tokmd-analysis-types"
+explanation = "test helper; preferred fix is fallible test utilities"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "method_call"
+container = "near_duplicate_report_json_roundtrip"
+callee = "unwrap"
+receiver_fingerprint = "serde_json :: from_str (& json)"
+
+[allow.last_seen]
+line = 351
+column = 36
+
+[[allow]]
+id = "panic-11261"
+path = "crates/tokmd-analysis-types/tests/schema_contract_w66.rs"
+family = "unwrap"
+classification = "test_helper"
+owner = "tokmd-analysis-types"
+explanation = "test helper; preferred fix is fallible test utilities"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "method_call"
+container = "near_duplicate_report_json_roundtrip"
+callee = "unwrap"
+receiver_fingerprint = "serde_json :: to_string_pretty (& report)"
+
+[allow.last_seen]
+line = 350
+column = 15
+
+[[allow]]
+id = "panic-11262"
+path = "crates/tokmd-analysis-types/tests/schema_contract_w66.rs"
+family = "unwrap"
+classification = "test_helper"
+owner = "tokmd-analysis-types"
+explanation = "test helper; preferred fix is fallible test utilities"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "method_call"
+container = "topic_clouds_json_roundtrip"
+callee = "unwrap"
+receiver_fingerprint = "serde_json :: from_str (& json)"
+
+[allow.last_seen]
+line = 316
+column = 28
+
+[[allow]]
+id = "panic-11263"
+path = "crates/tokmd-analysis-types/tests/schema_contract_w66.rs"
+family = "unwrap"
+classification = "test_helper"
+owner = "tokmd-analysis-types"
+explanation = "test helper; preferred fix is fallible test utilities"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "method_call"
+container = "topic_clouds_json_roundtrip"
+callee = "unwrap"
+receiver_fingerprint = "serde_json :: to_string_pretty (& clouds)"
+
+[allow.last_seen]
+line = 315
+column = 15
+
+[[allow]]
+id = "panic-11264"
+path = "crates/tokmd-analysis-types/tests/schema_contract_w66.rs"
+family = "element_indexing"
+classification = "test_helper"
+owner = "tokmd-analysis-types"
+explanation = "test helper; preferred fix is fallible test utilities"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "indexing"
+container = "analysis_receipt_ignores_extra_fields"
+callee = "[]"
+receiver_fingerprint = "json[\"future_enricher\"]"
+
+[allow.last_seen]
+line = 156
+column = 4
+
+[[allow]]
+id = "panic-11265"
+path = "crates/tokmd-analysis-types/tests/schema_contract_w66.rs"
+family = "element_indexing"
+classification = "test_helper"
+owner = "tokmd-analysis-types"
+explanation = "test helper; preferred fix is fallible test utilities"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "indexing"
+container = "analysis_receipt_ignores_extra_fields"
+callee = "[]"
+receiver_fingerprint = "json[\"v9_section\"]"
+
+[allow.last_seen]
+line = 157
+column = 4
+
+[[allow]]
+id = "panic-11266"
+path = "crates/tokmd-analysis-types/tests/schema_validation.rs"
+family = "unwrap"
+classification = "test_helper"
+owner = "tokmd-analysis-types"
+explanation = "test helper; preferred fix is fallible test utilities"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "method_call"
+container = "analysis_args_meta_optional_fields_null_when_none"
+callee = "unwrap"
+receiver_fingerprint = "serde_json :: to_value (args)"
+
+[allow.last_seen]
+line = 266
+column = 22
+
+[[allow]]
+id = "panic-11267"
+path = "crates/tokmd-analysis-types/tests/schema_validation.rs"
+family = "unwrap"
+classification = "test_helper"
+owner = "tokmd-analysis-types"
+explanation = "test helper; preferred fix is fallible test utilities"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "method_call"
+container = "analysis_args_meta_roundtrip"
+callee = "unwrap"
+receiver_fingerprint = "serde_json :: from_str (& json_str)"
+
+[allow.last_seen]
+line = 256
+column = 41
+
+[[allow]]
+id = "panic-11268"
+path = "crates/tokmd-analysis-types/tests/schema_validation.rs"
+family = "unwrap"
+classification = "test_helper"
+owner = "tokmd-analysis-types"
+explanation = "test helper; preferred fix is fallible test utilities"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "method_call"
+container = "analysis_args_meta_roundtrip"
+callee = "unwrap"
+receiver_fingerprint = "serde_json :: to_string (& args)"
+
+[allow.last_seen]
+line = 255
+column = 19
+
+[[allow]]
+id = "panic-11269"
+path = "crates/tokmd-analysis-types/tests/schema_validation.rs"
+family = "unwrap"
+classification = "test_helper"
+owner = "tokmd-analysis-types"
+explanation = "test helper; preferred fix is fallible test utilities"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "method_call"
+container = "analysis_receipt_json_contains_args_fields"
+callee = "unwrap"
+receiver_fingerprint = "serde_json :: to_value (receipt)"
+
+[allow.last_seen]
+line = 135
+column = 22
+
+[[allow]]
+id = "panic-11270"
+path = "crates/tokmd-analysis-types/tests/schema_validation.rs"
+family = "unwrap"
+classification = "test_helper"
+owner = "tokmd-analysis-types"
+explanation = "test helper; preferred fix is fallible test utilities"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "method_call"
+container = "analysis_receipt_json_contains_required_envelope_fields"
+callee = "unwrap"
+receiver_fingerprint = "serde_json :: to_value (receipt)"
+
+[allow.last_seen]
+line = 109
+column = 22
+
+[[allow]]
+id = "panic-11271"
+path = "crates/tokmd-analysis-types/tests/schema_validation.rs"
+family = "unwrap"
+classification = "test_helper"
+owner = "tokmd-analysis-types"
+explanation = "test helper; preferred fix is fallible test utilities"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "method_call"
+container = "analysis_receipt_json_contains_source_fields"
+callee = "unwrap"
+receiver_fingerprint = "serde_json :: to_value (receipt)"
+
+[allow.last_seen]
+line = 123
+column = 22
+
+[[allow]]
+id = "panic-11272"
+path = "crates/tokmd-analysis-types/tests/schema_validation.rs"
+family = "unwrap"
+classification = "test_helper"
+owner = "tokmd-analysis-types"
+explanation = "test helper; preferred fix is fallible test utilities"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "method_call"
+container = "analysis_receipt_optional_sections_serialize_as_null"
+callee = "unwrap"
+receiver_fingerprint = "serde_json :: to_value (receipt)"
+
+[allow.last_seen]
+line = 192
+column = 22
+
+[[allow]]
+id = "panic-11273"
+path = "crates/tokmd-analysis-types/tests/schema_validation.rs"
+family = "unwrap"
+classification = "test_helper"
+owner = "tokmd-analysis-types"
+explanation = "test helper; preferred fix is fallible test utilities"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "method_call"
+container = "analysis_receipt_roundtrip"
+callee = "unwrap"
+receiver_fingerprint = "serde_json :: from_str (& json_str)"
+
+[allow.last_seen]
+line = 151
+column = 40
+
+[[allow]]
+id = "panic-11274"
+path = "crates/tokmd-analysis-types/tests/schema_validation.rs"
+family = "unwrap"
+classification = "test_helper"
+owner = "tokmd-analysis-types"
+explanation = "test helper; preferred fix is fallible test utilities"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "method_call"
+container = "analysis_receipt_roundtrip"
+callee = "unwrap"
+receiver_fingerprint = "serde_json :: to_string (& receipt)"
+
+[allow.last_seen]
+line = 150
+column = 19
+
+[[allow]]
+id = "panic-11275"
+path = "crates/tokmd-analysis-types/tests/schema_validation.rs"
+family = "unwrap"
+classification = "test_helper"
+owner = "tokmd-analysis-types"
+explanation = "test helper; preferred fix is fallible test utilities"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "method_call"
+container = "analysis_receipt_roundtrip_preserves_null_optional_fields"
+callee = "unwrap"
+receiver_fingerprint = "serde_json :: from_str (& json_str)"
+
+[allow.last_seen]
+line = 166
+column = 40
+
+[[allow]]
+id = "panic-11276"
+path = "crates/tokmd-analysis-types/tests/schema_validation.rs"
+family = "unwrap"
+classification = "test_helper"
+owner = "tokmd-analysis-types"
+explanation = "test helper; preferred fix is fallible test utilities"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "method_call"
+container = "analysis_receipt_roundtrip_preserves_null_optional_fields"
+callee = "unwrap"
+receiver_fingerprint = "serde_json :: to_string (& receipt)"
+
+[allow.last_seen]
+line = 165
+column = 19
+
+[[allow]]
+id = "panic-11277"
+path = "crates/tokmd-analysis-types/tests/schema_validation.rs"
+family = "unwrap"
+classification = "test_helper"
+owner = "tokmd-analysis-types"
+explanation = "test helper; preferred fix is fallible test utilities"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "method_call"
+container = "analysis_receipt_schema_version_field_matches_constant"
+callee = "unwrap"
+receiver_fingerprint = "serde_json :: to_value (receipt)"
+
+[allow.last_seen]
+line = 352
+column = 22
+
+[[allow]]
+id = "panic-11278"
+path = "crates/tokmd-analysis-types/tests/schema_validation.rs"
+family = "unwrap"
+classification = "test_helper"
+owner = "tokmd-analysis-types"
+explanation = "test helper; preferred fix is fallible test utilities"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "method_call"
+container = "analysis_receipt_top_level_keys_are_known"
+callee = "unwrap"
+receiver_fingerprint = "json . as_object ()"
+
+[allow.last_seen]
+line = 285
+column = 14
+
+[[allow]]
+id = "panic-11279"
+path = "crates/tokmd-analysis-types/tests/schema_validation.rs"
+family = "unwrap"
+classification = "test_helper"
+owner = "tokmd-analysis-types"
+explanation = "test helper; preferred fix is fallible test utilities"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "method_call"
+container = "analysis_receipt_top_level_keys_are_known"
+callee = "unwrap"
+receiver_fingerprint = "serde_json :: to_value (receipt)"
+
+[allow.last_seen]
+line = 284
+column = 22
+
+[[allow]]
+id = "panic-11280"
+path = "crates/tokmd-analysis-types/tests/schema_validation.rs"
+family = "unwrap"
+classification = "test_helper"
+owner = "tokmd-analysis-types"
+explanation = "test helper; preferred fix is fallible test utilities"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "method_call"
+container = "analysis_source_optional_fields_absent_when_none"
+callee = "unwrap"
+receiver_fingerprint = "serde_json :: to_value (source)"
+
+[allow.last_seen]
+line = 239
+column = 22
+
+[[allow]]
+id = "panic-11281"
+path = "crates/tokmd-analysis-types/tests/schema_validation.rs"
+family = "unwrap"
+classification = "test_helper"
+owner = "tokmd-analysis-types"
+explanation = "test helper; preferred fix is fallible test utilities"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "method_call"
+container = "analysis_source_roundtrip"
+callee = "unwrap"
+receiver_fingerprint = "serde_json :: from_str (& json_str)"
+
+[allow.last_seen]
+line = 228
+column = 39
+
+[[allow]]
+id = "panic-11282"
+path = "crates/tokmd-analysis-types/tests/schema_validation.rs"
+family = "unwrap"
+classification = "test_helper"
+owner = "tokmd-analysis-types"
+explanation = "test helper; preferred fix is fallible test utilities"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "method_call"
+container = "analysis_source_roundtrip"
+callee = "unwrap"
+receiver_fingerprint = "serde_json :: to_string (& source)"
+
+[allow.last_seen]
+line = 227
+column = 19
+
+[[allow]]
+id = "panic-11283"
+path = "crates/tokmd-analysis-types/tests/schema_validation.rs"
+family = "unwrap"
+classification = "test_helper"
+owner = "tokmd-analysis-types"
+explanation = "test helper; preferred fix is fallible test utilities"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "method_call"
+container = "scan_status_values_in_analysis_context"
+callee = "unwrap"
+receiver_fingerprint = "serde_json :: to_string (& ScanStatus :: Complete)"
+
+[allow.last_seen]
+line = 335
+column = 19
+
+[[allow]]
+id = "panic-11284"
+path = "crates/tokmd-analysis-types/tests/schema_validation.rs"
+family = "unwrap"
+classification = "test_helper"
+owner = "tokmd-analysis-types"
+explanation = "test helper; preferred fix is fallible test utilities"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "method_call"
+container = "scan_status_values_in_analysis_context"
+callee = "unwrap"
+receiver_fingerprint = "serde_json :: to_string (& ScanStatus :: Partial)"
+
+[allow.last_seen]
+line = 336
+column = 18
+
+[[allow]]
+id = "panic-11285"
+path = "crates/tokmd-analysis-types/tests/schema_validation.rs"
+family = "element_indexing"
+classification = "test_helper"
+owner = "tokmd-analysis-types"
+explanation = "test helper; preferred fix is fallible test utilities"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "indexing"
+container = "analysis_receipt_json_contains_args_fields"
+callee = "[]"
+receiver_fingerprint = "json[\"args\"]"
+
+[allow.last_seen]
+line = 136
+column = 16
+
+[[allow]]
+id = "panic-11286"
+path = "crates/tokmd-analysis-types/tests/schema_validation.rs"
+family = "element_indexing"
+classification = "test_helper"
+owner = "tokmd-analysis-types"
+explanation = "test helper; preferred fix is fallible test utilities"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "indexing"
+container = "analysis_receipt_json_contains_source_fields"
+callee = "[]"
+receiver_fingerprint = "json[\"source\"]"
+
+[allow.last_seen]
+line = 124
+column = 18
+
+[[allow]]
+id = "panic-11287"
+path = "crates/tokmd-analysis-types/tests/serde_compat_v2.rs"
+family = "unwrap"
+classification = "test_helper"
+owner = "tokmd-analysis-types"
+explanation = "test helper; preferred fix is fallible test utilities"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "method_call"
+container = "artifact_roundtrip_preserves_type_rename"
+callee = "unwrap"
+receiver_fingerprint = "serde_json :: from_value (json . clone ())"
+
+[allow.last_seen]
+line = 363
+column = 25
+
+[[allow]]
+id = "panic-11288"
+path = "crates/tokmd-analysis-types/tests/serde_compat_v2.rs"
+family = "unwrap"
+classification = "test_helper"
+owner = "tokmd-analysis-types"
+explanation = "test helper; preferred fix is fallible test utilities"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "method_call"
+container = "artifact_roundtrip_preserves_type_rename"
+callee = "unwrap"
+receiver_fingerprint = "serde_json :: to_value (original)"
+
+[allow.last_seen]
+line = 362
+column = 15
+
+[[allow]]
+id = "panic-11289"
+path = "crates/tokmd-analysis-types/tests/serde_compat_v2.rs"
+family = "unwrap"
+classification = "test_helper"
+owner = "tokmd-analysis-types"
+explanation = "test helper; preferred fix is fallible test utilities"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "method_call"
+container = "artifact_type_field_deserializes_from_type_key"
+callee = "unwrap"
+receiver_fingerprint = "serde_json :: from_value (json)"
+
+[allow.last_seen]
+line = 349
+column = 29
+
+[[allow]]
+id = "panic-11290"
+path = "crates/tokmd-analysis-types/tests/serde_compat_v2.rs"
+family = "unwrap"
+classification = "test_helper"
+owner = "tokmd-analysis-types"
+explanation = "test helper; preferred fix is fallible test utilities"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "method_call"
+container = "artifact_type_field_serializes_as_type"
+callee = "unwrap"
+receiver_fingerprint = "serde_json :: to_value (artifact)"
+
+[allow.last_seen]
+line = 331
+column = 15
+
+[[allow]]
+id = "panic-11291"
+path = "crates/tokmd-analysis-types/tests/serde_compat_v2.rs"
+family = "unwrap"
+classification = "test_helper"
+owner = "tokmd-analysis-types"
+explanation = "test helper; preferred fix is fallible test utilities"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "method_call"
+container = "churn_trend_roundtrip_with_classification"
+callee = "unwrap"
+receiver_fingerprint = "serde_json :: from_value (json)"
+
+[allow.last_seen]
+line = 172
+column = 27
+
+[[allow]]
+id = "panic-11292"
+path = "crates/tokmd-analysis-types/tests/serde_compat_v2.rs"
+family = "unwrap"
+classification = "test_helper"
+owner = "tokmd-analysis-types"
+explanation = "test helper; preferred fix is fallible test utilities"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "method_call"
+container = "churn_trend_roundtrip_with_classification"
+callee = "unwrap"
+receiver_fingerprint = "serde_json :: to_value (trend)"
+
+[allow.last_seen]
+line = 170
+column = 15
+
+[[allow]]
+id = "panic-11293"
+path = "crates/tokmd-analysis-types/tests/serde_compat_v2.rs"
+family = "unwrap"
+classification = "test_helper"
+owner = "tokmd-analysis-types"
+explanation = "test helper; preferred fix is fallible test utilities"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "method_call"
+container = "code_age_distribution_uses_trend_class"
+callee = "unwrap"
+receiver_fingerprint = "serde_json :: from_value (json)"
+
+[allow.last_seen]
+line = 249
+column = 42
+
+[[allow]]
+id = "panic-11294"
+path = "crates/tokmd-analysis-types/tests/serde_compat_v2.rs"
+family = "unwrap"
+classification = "test_helper"
+owner = "tokmd-analysis-types"
+explanation = "test helper; preferred fix is fallible test utilities"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "method_call"
+container = "code_age_distribution_uses_trend_class"
+callee = "unwrap"
+receiver_fingerprint = "serde_json :: to_value (dist)"
+
+[allow.last_seen]
+line = 247
+column = 15
+
+[[allow]]
+id = "panic-11295"
+path = "crates/tokmd-analysis-types/tests/serde_compat_v2.rs"
+family = "unwrap"
+classification = "test_helper"
+owner = "tokmd-analysis-types"
+explanation = "test helper; preferred fix is fallible test utilities"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "method_call"
+container = "complexity_risk_all_variants_snake_case"
+callee = "unwrap"
+receiver_fingerprint = "serde_json :: from_str (& json)"
+
+[allow.last_seen]
+line = 87
+column = 35
+
+[[allow]]
+id = "panic-11296"
+path = "crates/tokmd-analysis-types/tests/serde_compat_v2.rs"
+family = "unwrap"
+classification = "test_helper"
+owner = "tokmd-analysis-types"
+explanation = "test helper; preferred fix is fallible test utilities"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "method_call"
+container = "complexity_risk_all_variants_snake_case"
+callee = "unwrap"
+receiver_fingerprint = "serde_json :: to_string (& variant)"
+
+[allow.last_seen]
+line = 81
+column = 19
+
+[[allow]]
+id = "panic-11297"
+path = "crates/tokmd-analysis-types/tests/serde_compat_v2.rs"
+family = "unwrap"
+classification = "test_helper"
+owner = "tokmd-analysis-types"
+explanation = "test helper; preferred fix is fallible test utilities"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "method_call"
+container = "entropy_class_all_variants_snake_case"
+callee = "unwrap"
+receiver_fingerprint = "serde_json :: from_str (& json)"
+
+[allow.last_seen]
+line = 34
+column = 33
+
+[[allow]]
+id = "panic-11298"
+path = "crates/tokmd-analysis-types/tests/serde_compat_v2.rs"
+family = "unwrap"
+classification = "test_helper"
+owner = "tokmd-analysis-types"
+explanation = "test helper; preferred fix is fallible test utilities"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "method_call"
+container = "entropy_class_all_variants_snake_case"
+callee = "unwrap"
+receiver_fingerprint = "serde_json :: to_string (& variant)"
+
+[allow.last_seen]
+line = 28
+column = 19
+
+[[allow]]
+id = "panic-11299"
+path = "crates/tokmd-analysis-types/tests/serde_compat_v2.rs"
+family = "unwrap"
+classification = "test_helper"
+owner = "tokmd-analysis-types"
+explanation = "test helper; preferred fix is fallible test utilities"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "method_call"
+container = "entropy_finding_roundtrip"
+callee = "unwrap"
+receiver_fingerprint = "serde_json :: from_value (json)"
+
+[allow.last_seen]
+line = 157
+column = 31
+
+[[allow]]
+id = "panic-11300"
+path = "crates/tokmd-analysis-types/tests/serde_compat_v2.rs"
+family = "unwrap"
+classification = "test_helper"
+owner = "tokmd-analysis-types"
+explanation = "test helper; preferred fix is fallible test utilities"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "method_call"
+container = "entropy_finding_roundtrip"
+callee = "unwrap"
+receiver_fingerprint = "serde_json :: to_value (finding)"
+
+[allow.last_seen]
+line = 155
+column = 15
+
+[[allow]]
+id = "panic-11301"
+path = "crates/tokmd-analysis-types/tests/serde_compat_v2.rs"
+family = "unwrap"
+classification = "test_helper"
+owner = "tokmd-analysis-types"
+explanation = "test helper; preferred fix is fallible test utilities"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "method_call"
+container = "envelope_capability_state_all_variants_lowercase"
+callee = "unwrap"
+receiver_fingerprint = "serde_json :: from_str (& json)"
+
+[allow.last_seen]
+line = 314
+column = 32
+
+[[allow]]
+id = "panic-11302"
+path = "crates/tokmd-analysis-types/tests/serde_compat_v2.rs"
+family = "unwrap"
+classification = "test_helper"
+owner = "tokmd-analysis-types"
+explanation = "test helper; preferred fix is fallible test utilities"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "method_call"
+container = "envelope_capability_state_all_variants_lowercase"
+callee = "unwrap"
+receiver_fingerprint = "serde_json :: to_string (& variant)"
+
+[allow.last_seen]
+line = 308
+column = 19
+
+[[allow]]
+id = "panic-11303"
+path = "crates/tokmd-analysis-types/tests/serde_compat_v2.rs"
+family = "unwrap"
+classification = "test_helper"
+owner = "tokmd-analysis-types"
+explanation = "test helper; preferred fix is fallible test utilities"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "method_call"
+container = "envelope_re_export_aliases_are_same_type"
+callee = "unwrap"
+receiver_fingerprint = "serde_json :: from_value (json)"
+
+[allow.last_seen]
+line = 439
+column = 29
+
+[[allow]]
+id = "panic-11304"
+path = "crates/tokmd-analysis-types/tests/serde_compat_v2.rs"
+family = "unwrap"
+classification = "test_helper"
+owner = "tokmd-analysis-types"
+explanation = "test helper; preferred fix is fallible test utilities"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "method_call"
+container = "envelope_re_export_aliases_are_same_type"
+callee = "unwrap"
+receiver_fingerprint = "serde_json :: to_value (report)"
+
+[allow.last_seen]
+line = 434
+column = 15
+
+[[allow]]
+id = "panic-11305"
+path = "crates/tokmd-analysis-types/tests/serde_compat_v2.rs"
+family = "unwrap"
+classification = "test_helper"
+owner = "tokmd-analysis-types"
+explanation = "test helper; preferred fix is fallible test utilities"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "method_call"
+container = "file_complexity_roundtrip_with_risk_level"
+callee = "unwrap"
+receiver_fingerprint = "serde_json :: from_value (json)"
+
+[allow.last_seen]
+line = 191
+column = 31
+
+[[allow]]
+id = "panic-11306"
+path = "crates/tokmd-analysis-types/tests/serde_compat_v2.rs"
+family = "unwrap"
+classification = "test_helper"
+owner = "tokmd-analysis-types"
+explanation = "test helper; preferred fix is fallible test utilities"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "method_call"
+container = "file_complexity_roundtrip_with_risk_level"
+callee = "unwrap"
+receiver_fingerprint = "serde_json :: to_value (fc)"
+
+[allow.last_seen]
+line = 189
+column = 15
+
+[[allow]]
+id = "panic-11307"
+path = "crates/tokmd-analysis-types/tests/serde_compat_v2.rs"
+family = "unwrap"
+classification = "test_helper"
+owner = "tokmd-analysis-types"
+explanation = "test helper; preferred fix is fallible test utilities"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "method_call"
+container = "finding_severity_all_variants_lowercase"
+callee = "unwrap"
+receiver_fingerprint = "serde_json :: from_str (& json)"
+
+[allow.last_seen]
+line = 295
+column = 36
+
+[[allow]]
+id = "panic-11308"
+path = "crates/tokmd-analysis-types/tests/serde_compat_v2.rs"
+family = "unwrap"
+classification = "test_helper"
+owner = "tokmd-analysis-types"
+explanation = "test helper; preferred fix is fallible test utilities"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "method_call"
+container = "finding_severity_all_variants_lowercase"
+callee = "unwrap"
+receiver_fingerprint = "serde_json :: to_string (& variant)"
+
+[allow.last_seen]
+line = 289
+column = 19
+
+[[allow]]
+id = "panic-11309"
+path = "crates/tokmd-analysis-types/tests/serde_compat_v2.rs"
+family = "unwrap"
+classification = "test_helper"
+owner = "tokmd-analysis-types"
+explanation = "test helper; preferred fix is fallible test utilities"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "method_call"
+container = "license_source_kind_all_variants_snake_case"
+callee = "unwrap"
+receiver_fingerprint = "serde_json :: from_str (& json)"
+
+[allow.last_seen]
+line = 67
+column = 38
+
+[[allow]]
+id = "panic-11310"
+path = "crates/tokmd-analysis-types/tests/serde_compat_v2.rs"
+family = "unwrap"
+classification = "test_helper"
+owner = "tokmd-analysis-types"
+explanation = "test helper; preferred fix is fallible test utilities"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "method_call"
+container = "license_source_kind_all_variants_snake_case"
+callee = "unwrap"
+receiver_fingerprint = "serde_json :: to_string (& variant)"
+
+[allow.last_seen]
+line = 61
+column = 19
+
+[[allow]]
+id = "panic-11311"
+path = "crates/tokmd-analysis-types/tests/serde_compat_v2.rs"
+family = "unwrap"
+classification = "test_helper"
+owner = "tokmd-analysis-types"
+explanation = "test helper; preferred fix is fallible test utilities"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "method_call"
+container = "near_dup_params_roundtrip_with_scope"
+callee = "unwrap"
+receiver_fingerprint = "serde_json :: from_value (json)"
+
+[allow.last_seen]
+line = 228
+column = 30
+
+[[allow]]
+id = "panic-11312"
+path = "crates/tokmd-analysis-types/tests/serde_compat_v2.rs"
+family = "unwrap"
+classification = "test_helper"
+owner = "tokmd-analysis-types"
+explanation = "test helper; preferred fix is fallible test utilities"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "method_call"
+container = "near_dup_params_roundtrip_with_scope"
+callee = "unwrap"
+receiver_fingerprint = "serde_json :: to_value (params)"
+
+[allow.last_seen]
+line = 226
+column = 15
+
+[[allow]]
+id = "panic-11313"
+path = "crates/tokmd-analysis-types/tests/serde_compat_v2.rs"
+family = "unwrap"
+classification = "test_helper"
+owner = "tokmd-analysis-types"
+explanation = "test helper; preferred fix is fallible test utilities"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "method_call"
+container = "near_dup_scope_all_variants_kebab_case"
+callee = "unwrap"
+receiver_fingerprint = "serde_json :: from_str (& json)"
+
+[allow.last_seen]
+line = 130
+column = 33
+
+[[allow]]
+id = "panic-11314"
+path = "crates/tokmd-analysis-types/tests/serde_compat_v2.rs"
+family = "unwrap"
+classification = "test_helper"
+owner = "tokmd-analysis-types"
+explanation = "test helper; preferred fix is fallible test utilities"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "method_call"
+container = "near_dup_scope_all_variants_kebab_case"
+callee = "unwrap"
+receiver_fingerprint = "serde_json :: to_string (& variant)"
+
+[allow.last_seen]
+line = 124
+column = 19
+
+[[allow]]
+id = "panic-11315"
+path = "crates/tokmd-analysis-types/tests/serde_compat_v2.rs"
+family = "unwrap"
+classification = "test_helper"
+owner = "tokmd-analysis-types"
+explanation = "test helper; preferred fix is fallible test utilities"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "method_call"
+container = "sensor_report_roundtrip_with_verdict_and_severity"
+callee = "unwrap"
+receiver_fingerprint = "report . artifacts . as_ref ()"
+
+[allow.last_seen]
+line = 401
+column = 15
+
+[[allow]]
+id = "panic-11316"
+path = "crates/tokmd-analysis-types/tests/serde_compat_v2.rs"
+family = "unwrap"
+classification = "test_helper"
+owner = "tokmd-analysis-types"
+explanation = "test helper; preferred fix is fallible test utilities"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "method_call"
+container = "sensor_report_roundtrip_with_verdict_and_severity"
+callee = "unwrap"
+receiver_fingerprint = "serde_json :: from_value (json)"
+
+[allow.last_seen]
+line = 397
+column = 31
+
+[[allow]]
+id = "panic-11317"
+path = "crates/tokmd-analysis-types/tests/serde_compat_v2.rs"
+family = "unwrap"
+classification = "test_helper"
+owner = "tokmd-analysis-types"
+explanation = "test helper; preferred fix is fallible test utilities"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "method_call"
+container = "sensor_report_roundtrip_with_verdict_and_severity"
+callee = "unwrap"
+receiver_fingerprint = "serde_json :: to_value (report)"
+
+[allow.last_seen]
+line = 405
+column = 30
+
+[[allow]]
+id = "panic-11318"
+path = "crates/tokmd-analysis-types/tests/serde_compat_v2.rs"
+family = "unwrap"
+classification = "test_helper"
+owner = "tokmd-analysis-types"
+explanation = "test helper; preferred fix is fallible test utilities"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "method_call"
+container = "technical_debt_level_all_variants_snake_case"
+callee = "unwrap"
+receiver_fingerprint = "serde_json :: from_str (& json)"
+
+[allow.last_seen]
+line = 107
+column = 39
+
+[[allow]]
+id = "panic-11319"
+path = "crates/tokmd-analysis-types/tests/serde_compat_v2.rs"
+family = "unwrap"
+classification = "test_helper"
+owner = "tokmd-analysis-types"
+explanation = "test helper; preferred fix is fallible test utilities"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "method_call"
+container = "technical_debt_level_all_variants_snake_case"
+callee = "unwrap"
+receiver_fingerprint = "serde_json :: to_string (& variant)"
+
+[allow.last_seen]
+line = 101
+column = 19
+
+[[allow]]
+id = "panic-11320"
+path = "crates/tokmd-analysis-types/tests/serde_compat_v2.rs"
+family = "unwrap"
+classification = "test_helper"
+owner = "tokmd-analysis-types"
+explanation = "test helper; preferred fix is fallible test utilities"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "method_call"
+container = "technical_debt_ratio_roundtrip"
+callee = "unwrap"
+receiver_fingerprint = "serde_json :: from_value (json)"
+
+[allow.last_seen]
+line = 206
+column = 35
+
+[[allow]]
+id = "panic-11321"
+path = "crates/tokmd-analysis-types/tests/serde_compat_v2.rs"
+family = "unwrap"
+classification = "test_helper"
+owner = "tokmd-analysis-types"
+explanation = "test helper; preferred fix is fallible test utilities"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "method_call"
+container = "technical_debt_ratio_roundtrip"
+callee = "unwrap"
+receiver_fingerprint = "serde_json :: to_value (td)"
+
+[allow.last_seen]
+line = 204
+column = 15
+
+[[allow]]
+id = "panic-11322"
+path = "crates/tokmd-analysis-types/tests/serde_compat_v2.rs"
+family = "unwrap"
+classification = "test_helper"
+owner = "tokmd-analysis-types"
+explanation = "test helper; preferred fix is fallible test utilities"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "method_call"
+container = "trend_class_all_variants_snake_case"
+callee = "unwrap"
+receiver_fingerprint = "serde_json :: from_str (& json)"
+
+[allow.last_seen]
+line = 49
+column = 31
+
+[[allow]]
+id = "panic-11323"
+path = "crates/tokmd-analysis-types/tests/serde_compat_v2.rs"
+family = "unwrap"
+classification = "test_helper"
+owner = "tokmd-analysis-types"
+explanation = "test helper; preferred fix is fallible test utilities"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "method_call"
+container = "trend_class_all_variants_snake_case"
+callee = "unwrap"
+receiver_fingerprint = "serde_json :: to_string (& variant)"
+
+[allow.last_seen]
+line = 47
+column = 19
+
+[[allow]]
+id = "panic-11324"
+path = "crates/tokmd-analysis-types/tests/serde_compat_v2.rs"
+family = "unwrap"
+classification = "test_helper"
+owner = "tokmd-analysis-types"
+explanation = "test helper; preferred fix is fallible test utilities"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "method_call"
+container = "verdict_all_variants_lowercase"
+callee = "unwrap"
+receiver_fingerprint = "serde_json :: from_str (& json)"
+
+[allow.last_seen]
+line = 269
+column = 28
+
+[[allow]]
+id = "panic-11325"
+path = "crates/tokmd-analysis-types/tests/serde_compat_v2.rs"
+family = "unwrap"
+classification = "test_helper"
+owner = "tokmd-analysis-types"
+explanation = "test helper; preferred fix is fallible test utilities"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "method_call"
+container = "verdict_all_variants_lowercase"
+callee = "unwrap"
+receiver_fingerprint = "serde_json :: to_string (& variant)"
+
+[allow.last_seen]
+line = 267
+column = 19

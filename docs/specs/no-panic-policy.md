@@ -1,7 +1,7 @@
 # Spec: No-Panic Policy
 
 - Status: active
-- Schema family, if any: `policy/no-panic-allowlist.toml` schema version `0.3`
+- Index version `0.4` in `policy/no-panic-allowlist.toml`, entry format `0.3`
 - Related ADRs: none
 - Related proof scopes: `no_panic_policy`, `project_truth_docs`,
   `proof_control_plane`
@@ -43,11 +43,12 @@ The policy consumes checked repository state:
 
 | Input | Owner | Used for |
 | --- | --- | --- |
-| `policy/no-panic-allowlist.toml` | Machine policy | Receipted panic-family exceptions and allowlist schema version. |
+| `policy/no-panic-allowlist.toml` | Machine policy | Explicit package file index. |
+| `policy/no-panic/*.toml` | Machine policy | Approved version 0.3 exceptions, grouped by source package. |
 | Workspace `*.rs` files | Source code | Semantic panic-family finding discovery. |
 | `xtask/src/tasks/no_panic.rs` | Checker implementation | Family taxonomy, selector identity, report shape, and gate behavior. |
 | `docs/NO_PANIC_POLICY.md` | User guide | Contributor workflow, examples, and rollout guidance. |
-| `.github/workflows/no-panic-policy.yml` | GitHub Actions workflow | Hosted advisory report generation and artifact upload. |
+| `.github/workflows/no-panic-policy.yml` | GitHub Actions workflow | Hosted strict report generation and artifact upload. |
 | `ci/proof.toml` `no_panic_policy` scope | Proof policy | Local proof commands for checker and workflow changes. |
 
 The semantic checker must not depend on line and column for matching. Line and
@@ -100,7 +101,7 @@ finding without changing its meaning.
 
 ## Allowlist Entries
 
-Each `[[allow]]` entry must include:
+Each record in `allow` has the following fields.
 
 - `id`, using the local `panic-NNNN` convention;
 - `path`, as a repo-relative Rust source path;
@@ -110,8 +111,8 @@ Each `[[allow]]` entry must include:
 - `owner`;
 - `explanation`;
 - `expires`, as a future ISO-8601 date;
-- `[allow.selector]` with non-empty identity fields;
-- optional `[allow.last_seen]` review metadata.
+- `selector` with non-empty identity fields;
+- optional `last_seen` review metadata.
 
 An expired entry is a failure in advisory and strict modes. A stale entry, where
 the allowlist identity no longer matches any current finding, is also a failure
@@ -142,9 +143,10 @@ cargo xtask no-panic-propose
 ```
 
 writes proposed entries to `target/no-panic-proposed-allowlist.toml`. Proposed
-entries are drafting material. They become policy only after a maintainer
-copies them into `policy/no-panic-allowlist.toml`, fills the required review
-fields, and validates the checker.
+entries are drafts. Repeated findings with a shared identity get one
+proposal ID. Copy reviewed blocks to a package page for indexed ledgers or
+directly to the single file for a flat ledger. Fill in the required review
+fields and run the strict checker without regenerating the baseline.
 
 The baseline helper:
 
@@ -158,18 +160,40 @@ the committed baseline in `policy/no-panic-allowlist.toml`.
 
 ## Compatibility
 
-Strict rollout is active as of 2026-06-22:
+The 0.4 index contains a schema version and an explicit list of part names.
+The loader requires regular files directly under `policy/no-panic/`. It
+rejects duplicate names, missing or extra files, symlinks, nested indexes,
+unknown versions and entries filed under the wrong source package. It
+combines all entries before checking IDs, selectors, expiry and stale debt.
+ID allocation uses the highest numeric ID across the whole ledger.
 
-- `cargo xtask check-no-panic-family` remains advisory by default for local
-  exploration;
-- CI and `ci/proof.toml` run `--strict`;
-- `policy/no-panic-allowlist.toml` holds the receipted baseline (21,783 unique
-  identities at rollout);
-- `policy/no-panic-baseline-receipt.json` records baseline generation stats;
-- `.github/workflows/no-panic-policy.yml` publishes strict JSON report
-  artifacts;
-- `docs/NO_PANIC_POLICY.md` remains the contributor-facing guide;
-- no release, publish, signing, Nix, Codecov, or product CLI behavior changes.
+The baseline command groups the checked policy by package in deterministic
+pages of up to 1,300 entries.
+The generator validates staged files before replacement
+and attempts rollback on ordinary installation failures. A failed rollback
+reports where the saved files remain. A refresh requires exclusive access
+through installation. Concurrent checks and crash recovery are unsupported.
+Exports to a different `--write` path retain the portable, single-file 0.3
+format. Standalone 0.3 ledgers remain readable as regular files. Replace
+a symlink with a regular copy before use. The checker rejects symlinks
+at the ledger path and at output destinations, including portable exports.
+The package directory is reserved for indexed files. Reports, proposals,
+receipts and custom exports must stay outside it. The loader rejects an
+absent index if its package directory remains, even in advisory mode.
+
+The generation receipt records a particular refresh. Its counts can differ
+from the current files after reviewed edits.
+
+Strict rollout began on 2026-06-22 with 21,783 unique identities.
+The 2026-06-28 receipt in `policy/no-panic-baseline-receipt.json` records
+a later generation of 21,898 entries. Neither count is a target for future
+edits.
+
+Local `cargo xtask check-no-panic-family` remains advisory by default.
+CI and `ci/proof.toml` use `--strict`. The workflow in
+`.github/workflows/no-panic-policy.yml` publishes the strict JSON report.
+See `docs/NO_PANIC_POLICY.md` for the contributor workflow. The storage
+change leaves release, signing, Nix, Codecov and product CLI behavior intact.
 
 Any change that flips strict mode in CI, changes the allowlist schema version,
 adds a finding family, removes a classification, changes identity matching, or
@@ -205,6 +229,4 @@ behavior or uploaded report paths change.
 ## Open Questions
 
 - Whether the JSON checker report should eventually get a named schema family.
-- When strict mode should become a required hosted check after the advisory
-  rollout reaches an exact or zero-finding state.
 - Whether assertion macros should join the no-panic taxonomy.

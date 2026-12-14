@@ -1359,6 +1359,23 @@ fn syntax_export_adapters_and_truth_select_the_ownership_tests() -> Result<()> {
 }
 
 #[test]
+fn affected_no_panic_parts_and_checker_select_the_strict_gate() -> Result<()> {
+    for path in [
+        "policy/no-panic-allowlist.toml",
+        "policy/no-panic/tokmd-analysis.2.toml",
+        "xtask/src/tasks/no_panic/ledger.rs",
+        "xtask/src/tasks/no_panic/ledger/baseline.rs",
+    ] {
+        require_proof_once(
+            &[path],
+            "no_panic_policy",
+            "cargo xtask check-no-panic-family --strict",
+        )?;
+    }
+    Ok(())
+}
+
+#[test]
 fn affected_rust_qualification_preserves_both_ast_and_no_panic_checks() -> Result<()> {
     let path = "xtask/src/tasks/ast_shadow_compare/rust_qualification.rs";
     require_proof_once(

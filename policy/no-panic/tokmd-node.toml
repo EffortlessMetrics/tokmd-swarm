@@ -1,0 +1,345 @@
+# Approved panic-family entries. See docs/NO_PANIC_POLICY.md.
+
+schema_version = "0.3"
+
+[[allow]]
+id = "panic-17075"
+path = "crates/tokmd-node/src/lib.rs"
+family = "unwrap"
+classification = "test_helper"
+owner = "tokmd-node"
+explanation = "test helper; preferred fix is fallible test utilities"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "method_call"
+container = "tests::core_run_json_unknown_mode_returns_error"
+callee = "unwrap"
+receiver_fingerprint = "serde_json :: from_str (& result)"
+
+[allow.last_seen]
+line = 546
+column = 35
+
+[[allow]]
+id = "panic-17076"
+path = "crates/tokmd-node/src/lib.rs"
+family = "expect"
+classification = "test_helper"
+owner = "tokmd-node"
+explanation = "test helper; preferred fix is fallible test utilities"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "method_call"
+container = "tests::analyze_returns_receipt"
+callee = "expect"
+receiver_fingerprint = "block_on (analyze (Some (json ! ({ \"paths\" : [path] , \"preset\" : \"receipt\" }) ,)))"
+
+[allow.last_seen]
+line = 401
+column = 21
+
+[[allow]]
+id = "panic-17077"
+path = "crates/tokmd-node/src/lib.rs"
+family = "expect"
+classification = "test_helper"
+owner = "tokmd-node"
+explanation = "test helper; preferred fix is fallible test utilities"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "method_call"
+container = "tests::block_on"
+callee = "expect"
+receiver_fingerprint = "tokio :: runtime :: Builder :: new_multi_thread () . worker_threads (2) . build ()"
+
+[allow.last_seen]
+line = 278
+column = 22
+
+[[allow]]
+id = "panic-17078"
+path = "crates/tokmd-node/src/lib.rs"
+family = "expect"
+classification = "test_helper"
+owner = "tokmd-node"
+explanation = "test helper; preferred fix is fallible test utilities"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "method_call"
+container = "tests::core_run_json_returns_valid_json_for_all_modes"
+callee = "expect"
+receiver_fingerprint = "serde_json :: from_str (& result)"
+
+[allow.last_seen]
+line = 535
+column = 16
+
+[[allow]]
+id = "panic-17079"
+path = "crates/tokmd-node/src/lib.rs"
+family = "expect"
+classification = "test_helper"
+owner = "tokmd-node"
+explanation = "test helper; preferred fix is fallible test utilities"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "method_call"
+container = "tests::diff_compares_two_paths"
+callee = "expect"
+receiver_fingerprint = "block_on (diff (Some (json ! ({ \"from\" : path_a , \"to\" : path_b }))))"
+
+[allow.last_seen]
+line = 415
+column = 26
+
+[[allow]]
+id = "panic-17080"
+path = "crates/tokmd-node/src/lib.rs"
+family = "expect"
+classification = "test_helper"
+owner = "tokmd-node"
+explanation = "test helper; preferred fix is fallible test utilities"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "method_call"
+container = "tests::export_accepts_meta_and_strip_prefix_options"
+callee = "expect"
+receiver_fingerprint = "block_on (export_fn (Some (json ! ({ \"paths\" : [path . clone ()] , \"format\" : \"json\" , \"meta\" : false , \"strip_prefix\" : path . clone () , }))))"
+
+[allow.last_seen]
+line = 383
+column = 28
+
+[[allow]]
+id = "panic-17081"
+path = "crates/tokmd-node/src/lib.rs"
+family = "expect"
+classification = "test_helper"
+owner = "tokmd-node"
+explanation = "test helper; preferred fix is fallible test utilities"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "method_call"
+container = "tests::extract_envelope_returns_envelope_when_data_missing"
+callee = "expect"
+receiver_fingerprint = "extract_envelope (envelope . clone ())"
+
+[allow.last_seen]
+line = 430
+column = 21
+
+[[allow]]
+id = "panic-17082"
+path = "crates/tokmd-node/src/lib.rs"
+family = "expect"
+classification = "test_helper"
+owner = "tokmd-node"
+explanation = "test helper; preferred fix is fallible test utilities"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "method_call"
+container = "tests::make_repo"
+callee = "expect"
+receiver_fingerprint = "tempfile :: tempdir ()"
+
+[allow.last_seen]
+line = 293
+column = 18
+
+[[allow]]
+id = "panic-17083"
+path = "crates/tokmd-node/src/lib.rs"
+family = "expect"
+classification = "test_helper"
+owner = "tokmd-node"
+explanation = "test helper; preferred fix is fallible test utilities"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "method_call"
+container = "tests::run_json_invalid_json_returns_error_envelope"
+callee = "expect"
+receiver_fingerprint = "block_on (run_json (\"lang\" . to_string () , \"{\" . to_string ()))"
+
+[allow.last_seen]
+line = 318
+column = 21
+
+[[allow]]
+id = "panic-17084"
+path = "crates/tokmd-node/src/lib.rs"
+family = "expect"
+classification = "test_helper"
+owner = "tokmd-node"
+explanation = "test helper; preferred fix is fallible test utilities"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "method_call"
+container = "tests::run_json_invalid_json_returns_error_envelope"
+callee = "expect"
+receiver_fingerprint = "serde_json :: from_str (& output)"
+
+[allow.last_seen]
+line = 320
+column = 37
+
+[[allow]]
+id = "panic-17085"
+path = "crates/tokmd-node/src/lib.rs"
+family = "expect"
+classification = "test_helper"
+owner = "tokmd-node"
+explanation = "test helper; preferred fix is fallible test utilities"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "method_call"
+container = "tests::run_json_version_returns_envelope"
+callee = "expect"
+receiver_fingerprint = "block_on (run_json (\"version\" . to_string () , \"{}\" . to_string ()))"
+
+[allow.last_seen]
+line = 308
+column = 21
+
+[[allow]]
+id = "panic-17086"
+path = "crates/tokmd-node/src/lib.rs"
+family = "expect"
+classification = "test_helper"
+owner = "tokmd-node"
+explanation = "test helper; preferred fix is fallible test utilities"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "method_call"
+container = "tests::run_json_version_returns_envelope"
+callee = "expect"
+receiver_fingerprint = "serde_json :: from_str (& output)"
+
+[allow.last_seen]
+line = 310
+column = 37
+
+[[allow]]
+id = "panic-17087"
+path = "crates/tokmd-node/src/lib.rs"
+family = "expect"
+classification = "test_helper"
+owner = "tokmd-node"
+explanation = "test helper; preferred fix is fallible test utilities"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "method_call"
+container = "tests::wrappers_scan_small_repo"
+callee = "expect"
+receiver_fingerprint = "block_on (export_fn (Some (json ! ({ \"paths\" : [path . clone ()] , \"format\" : \"json\" }))))"
+
+[allow.last_seen]
+line = 364
+column = 28
+
+[[allow]]
+id = "panic-17088"
+path = "crates/tokmd-node/src/lib.rs"
+family = "expect"
+classification = "test_helper"
+owner = "tokmd-node"
+explanation = "test helper; preferred fix is fallible test utilities"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "method_call"
+container = "tests::wrappers_scan_small_repo"
+callee = "expect"
+receiver_fingerprint = "block_on (lang (Some (json ! ({ \"paths\" : [path . clone ()] , \"files\" : true }))))"
+
+[allow.last_seen]
+line = 337
+column = 26
+
+[[allow]]
+id = "panic-17089"
+path = "crates/tokmd-node/src/lib.rs"
+family = "expect"
+classification = "test_helper"
+owner = "tokmd-node"
+explanation = "test helper; preferred fix is fallible test utilities"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "method_call"
+container = "tests::wrappers_scan_small_repo"
+callee = "expect"
+receiver_fingerprint = "block_on (module_fn (Some (json ! ({ \"paths\" : [path . clone ()] , \"module_roots\" : [\"src\"] , \"module_depth\" : 1 }))))"
+
+[allow.last_seen]
+line = 350
+column = 28
+
+[[allow]]
+id = "panic-17090"
+path = "crates/tokmd-node/src/lib.rs"
+family = "expect"
+classification = "test_helper"
+owner = "tokmd-node"
+explanation = "test helper; preferred fix is fallible test utilities"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "method_call"
+container = "tests::write_file"
+callee = "expect"
+receiver_fingerprint = "fs :: create_dir_all (parent)"
+
+[allow.last_seen]
+line = 288
+column = 8
+
+[[allow]]
+id = "panic-17091"
+path = "crates/tokmd-node/src/lib.rs"
+family = "expect"
+classification = "test_helper"
+owner = "tokmd-node"
+explanation = "test helper; preferred fix is fallible test utilities"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "method_call"
+container = "tests::write_file"
+callee = "expect"
+receiver_fingerprint = "fs :: write (path , contents)"
+
+[allow.last_seen]
+line = 289
+column = 8
+
+[[allow]]
+id = "panic-17092"
+path = "crates/tokmd-node/src/lib.rs"
+family = "panic_macro"
+classification = "test_helper"
+owner = "tokmd-node"
+explanation = "test helper; preferred fix is fallible test utilities"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "macro_invocation"
+container = "tests::run_blocking_maps_join_error::<closure-0>"
+callee = "panic"
+receiver_fingerprint = "\"boom\""
+
+[allow.last_seen]
+line = 469
+column = 43
