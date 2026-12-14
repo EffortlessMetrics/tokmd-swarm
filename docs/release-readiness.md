@@ -30,7 +30,12 @@ next release must close it with a terminal, adequately budgeted result.
 
 ## 1.15.1 reliability controls
 
-The next patch release exists to make the successful 1.15.0 path repeatable:
+Use the [release dependency graph](https://github.com/EffortlessMetrics/tokmd-swarm/issues/523) to find the owner of each control.
+[Source admission](https://github.com/EffortlessMetrics/tokmd-swarm/issues/670) selects the exact version and commits.
+[Release operations](https://github.com/EffortlessMetrics/tokmd-swarm/issues/535) governs publication. The [current roadmap](../ROADMAP.md#current-roadmap-status)
+tracks the separate development work.
+
+The reliability controls cover the following steps.
 
 - create a draft or non-latest stable GitHub Release before registry work;
 - inventory crates.io before mutation and persist one receipt per crate;

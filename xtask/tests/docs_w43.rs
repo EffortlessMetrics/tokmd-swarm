@@ -417,3 +417,56 @@ fn reference_cli_markers_are_paired() {
         );
     }
 }
+
+/// The operating guide, historical summary and workbench all lead to one
+/// active roadmap. General link checks strip fragments and skip the repo root.
+#[test]
+fn planning_pages_share_one_active_roadmap() -> anyhow::Result<()> {
+    use anyhow::{Context, ensure};
+
+    let root = workspace_root();
+    let read = |path: &str| std::fs::read_to_string(root.join(path));
+    let index: toml::Value = toml::from_str(&read(".tokmd-spec/index.toml")?)?;
+    let artifacts = index
+        .get("artifact")
+        .and_then(toml::Value::as_array)
+        .context("missing spec-index artifacts")?;
+    let mut active = artifacts.iter().filter(|item| {
+        item.get("kind").and_then(toml::Value::as_str) == Some("roadmap")
+            && item.get("status").and_then(toml::Value::as_str) == Some("active")
+    });
+    ensure!(
+        active
+            .next()
+            .and_then(|item| item.get("path"))
+            .and_then(toml::Value::as_str)
+            == Some("ROADMAP.md")
+            && active.next().is_none(),
+        "index exactly one active roadmap at the repository root"
+    );
+
+    let roadmap = read("ROADMAP.md")?;
+    ensure!(
+        roadmap
+            .lines()
+            .filter(|line| *line == "## Current Roadmap Status")
+            .count()
+            == 1,
+        "the current roadmap anchor must have a unique destination"
+    );
+    for link in extract_relative_links(&roadmap) {
+        ensure!(root.join(&link).exists(), "broken roadmap link to {link}");
+    }
+    for path in [
+        "docs/ROADMAP.md",
+        "docs/NOW.md",
+        "docs/NEXT.md",
+        "docs/release-readiness.md",
+    ] {
+        ensure!(
+            read(path)?.contains("](../ROADMAP.md#current-roadmap-status)"),
+            "{path} must link to the current roadmap"
+        );
+    }
+    Ok(())
+}
