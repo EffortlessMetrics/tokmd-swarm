@@ -9,6 +9,7 @@ use tokmd_types::{
     EvidencePacketReviewPriorityItem, EvidencePacketStatus,
 };
 
+use super::scope::scope_label;
 use crate::cli;
 
 mod index;
@@ -120,7 +121,11 @@ fn build_manifest(
     let mut warnings = Vec::new();
     let mut errors = Vec::new();
     let mut review_priority = Vec::new();
-    let paths = normalize_paths(&args.paths);
+    let paths = args
+        .paths
+        .iter()
+        .map(|path| scope_label(path, &cwd))
+        .collect::<Result<Vec<_>>>()?;
 
     // Generation preflights its selected checkout before scanning. An
     // independent index operation records validation errors in the manifest.
@@ -135,13 +140,21 @@ fn build_manifest(
     }
 
     if analyze_json.source.is_file() {
-        inspect_analyze_json(&analyze_json, preset, &paths, &mut warnings, &mut errors);
+        inspect_analyze_json(
+            &analyze_json,
+            &cwd,
+            preset,
+            &paths,
+            &mut warnings,
+            &mut errors,
+        );
     }
     if let Some(path) = &syntax_json
         && path.source.is_file()
     {
         inspect_syntax_json(
             path,
+            &cwd,
             &paths,
             &manifest_path(&path.label, &cwd),
             &mut warnings,
@@ -314,6 +327,7 @@ fn read_utf8_text(label: &str, path: &Artifact) -> Result<String, String> {
 
 fn inspect_analyze_json(
     path: &Artifact,
+    cwd: &Path,
     expected_preset: &str,
     expected_paths: &[String],
     warnings: &mut Vec<String>,
@@ -370,7 +384,7 @@ fn inspect_analyze_json(
             let actual: Vec<String> = inputs
                 .iter()
                 .filter_map(Value::as_str)
-                .map(normalize_manifest_path)
+                .map(|label| evidence_input(label, cwd))
                 .collect();
             if actual.len() != inputs.len() {
                 push_unique(
@@ -406,6 +420,7 @@ fn inspect_analyze_json(
 
 fn inspect_syntax_json(
     path: &Artifact,
+    cwd: &Path,
     expected_paths: &[String],
     artifact_ref: &str,
     warnings: &mut Vec<String>,
@@ -457,7 +472,7 @@ fn inspect_syntax_json(
             let actual: Vec<String> = inputs
                 .iter()
                 .filter_map(Value::as_str)
-                .map(normalize_manifest_path)
+                .map(|label| evidence_input(label, cwd))
                 .collect();
             if actual.len() != inputs.len() {
                 push_unique(warnings, "syntax_json paths contains non-string values");
@@ -786,25 +801,23 @@ fn reproduce_commands(
     commands
 }
 
-fn normalize_paths(paths: &[PathBuf]) -> Vec<String> {
-    paths
-        .iter()
-        .map(|path| normalize_manifest_path(&path.display().to_string()))
-        .collect()
+// External evidence may contain absolute inputs. Compare both sides in
+// the same caller-relative namespace, without resolving aliases or "..".
+fn evidence_input(label: &str, cwd: &Path) -> String {
+    if label.is_empty() {
+        return String::new();
+    }
+    scope_label(Path::new(label), cwd).unwrap_or_else(|_| normalize_manifest_path(label))
 }
 
 fn normalize_manifest_path(path: &str) -> String {
-    let normalized = tokmd_scan::normalize_slashes(path);
-    normalized.trim_start_matches("./").to_string()
+    #[cfg(windows)]
+    let path = tokmd_scan::normalize_slashes(path);
+    path.trim_start_matches("./").to_owned()
 }
 
 fn manifest_path(path: &Path, cwd: &Path) -> String {
-    let rel = if path.is_absolute() {
-        path.strip_prefix(cwd).unwrap_or(path)
-    } else {
-        path
-    };
-    normalize_manifest_path(&rel.display().to_string())
+    scope_label(path, cwd).unwrap_or_else(|_| display_path(path))
 }
 
 fn display_path(path: &Path) -> String {
@@ -848,9 +861,14 @@ mod tests {
     }
 
     #[test]
-    fn normalize_manifest_path_uses_forward_slashes() {
+    fn normalize_manifest_path_respects_the_host_separator() {
+        let path = r".\src\runtime\api";
+        #[cfg(windows)]
+        assert_eq!(normalize_manifest_path(path), "src/runtime/api");
+        #[cfg(unix)]
+        assert_eq!(normalize_manifest_path(path), path);
         assert_eq!(
-            normalize_manifest_path(".\\src\\runtime\\api"),
+            normalize_manifest_path("./src/runtime/api"),
             "src/runtime/api"
         );
     }

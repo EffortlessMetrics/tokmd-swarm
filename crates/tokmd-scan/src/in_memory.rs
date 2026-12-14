@@ -265,9 +265,14 @@ pub fn scan_in_memory(inputs: &[InMemoryFile], args: &ScanOptions) -> Result<Mat
     let files = LogicalFiles::new(inputs)?;
     let root = write_inputs(files.entries())?;
     let scan_root = vec![root.path().to_path_buf()];
-    let languages =
-        crate::scan_native(&scan_root, args, &[], Some(0), crate::Origin::Materialized)?
-            .into_languages()?;
+    let languages = crate::scan_native(
+        &scan_root,
+        args,
+        &[],
+        Some(0),
+        crate::ScanMode::Materialized,
+    )?
+    .into_languages()?;
 
     Ok(MaterializedScan {
         languages,

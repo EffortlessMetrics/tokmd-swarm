@@ -13,6 +13,17 @@ pub fn parse_syntax_file(
     label: &str,
     options: SyntaxParseOptions,
 ) -> io::Result<SyntaxParseReceipt> {
+    parse_selected_syntax_file(path, super::normalize_syntax_path(label), None, options)
+}
+
+/// The native scanner has already rendered the label. Preserve its literal
+/// filename bytes and choose the parser by the target of an explicit alias.
+pub fn parse_selected_syntax_file(
+    path: &Path,
+    label: String,
+    original_name: Option<&str>,
+    options: SyntaxParseOptions,
+) -> io::Result<SyntaxParseReceipt> {
     let file = File::open(path)?;
     let metadata = file.metadata()?;
     if !metadata.is_file() {
@@ -20,7 +31,9 @@ pub fn parse_syntax_file(
     }
     let bytes = usize::try_from(metadata.len())
         .map_err(|_| io::Error::other("syntax input size is not representable"))?;
-    parse_with(label, bytes, options, || read_source(&file, bytes))
+    parse_with(label, original_name, bytes, options, || {
+        read_source(&file, bytes)
+    })
 }
 
 fn read_source(file: &File, bytes: usize) -> io::Result<String> {
@@ -85,7 +98,7 @@ mod tests {
             ..Default::default()
         };
         for (name, size) in [("a.rs", 2), ("b.zip", 1), ("vendor/c.py", 1)] {
-            let receipt = parse_with(name, size, options, || {
+            let receipt = parse_with(name.to_owned(), None, size, options, || {
                 Err::<String, _>(io::Error::other("read a skipped file"))
             })?;
             assert_eq!(receipt.source_bytes, size);

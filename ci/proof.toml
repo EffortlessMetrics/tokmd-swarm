@@ -748,8 +748,12 @@ paths = [
   "crates/tokmd-analysis/Cargo.toml",
   "crates/tokmd-analysis/examples/ast_shadow_perf.rs",
   "crates/tokmd-analysis/src/ast/**",
+  "crates/tokmd-scan/src/selection.rs",
+  "crates/tokmd/src/commands/scope.rs",
+  "crates/tokmd/tests/support/scoped.rs",
   "crates/tokmd/src/commands/syntax.rs",
   "crates/tokmd/tests/cli_syntax_integration.rs",
+  "crates/tokmd/tests/cli_syntax_integration/**",
   "crates/tokmd-analysis/tests/ast_shadow_backend_taxonomy.rs",
   "fixtures/ast-shadow/**",
   "fixtures/syntax/**",
@@ -776,6 +780,8 @@ packages = ["tokmd", "tokmd-analysis", "xtask"]
 proof = [
   "cargo test -p tokmd-analysis --features ast ast --verbose",
   "cargo test --locked -p tokmd --all-features --test cli_syntax_integration --verbose",
+  "cargo test --locked -p tokmd --all-features --lib commands::scope:: --verbose",
+  "cargo test --locked -p tokmd --all-features --test packet_generate_integration --verbose",
   "cargo test --locked -p xtask --test ast_export_ownership --verbose",
   "cargo run -p tokmd-analysis --features ast --example ast_shadow_perf -- --iterations 2 --files 2 --functions-per-file 3 --out target/perf/ast-shadow-perf.json",
   "cargo test -p xtask ast_shadow --verbose",
@@ -1128,12 +1134,18 @@ paths = [
   "crates/tokmd-scan/src/lib.rs",
   "crates/tokmd-scan/src/selection.rs",
   "crates/tokmd-scan/src/roots.rs",
+  "crates/tokmd/src/commands/syntax.rs",
+  "crates/tokmd/src/commands/scope.rs",
+  "crates/tokmd/tests/cli_syntax_integration.rs",
+  "crates/tokmd/tests/cli_syntax_integration/**",
+  "crates/tokmd/tests/support/scoped.rs",
   "crates/tokmd/tests/cli_scan_directory_errors.rs",
   "crates/tokmd/tests/cli_scan_incomplete_output.rs",
   "crates/tokmd/tests/cli_scan_roots.rs",
 ]
 packages = ["tokmd-scan", "tokmd"]
 proof = [
+  "cargo test --locked -p tokmd --no-default-features --features ast --test cli_syntax_integration --verbose",
   "cargo test --locked -p tokmd-scan --lib complete_scan --verbose",
   "cargo test --locked -p tokmd --test cli_scan_directory_errors --test cli_scan_incomplete_output --test cli_scan_roots --verbose",
 ]
