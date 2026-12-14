@@ -1,13 +1,12 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 
+use crate::content::budget::ReadBudget;
 use anyhow::Result;
 use tokmd_analysis_types::HalsteadMetrics;
 use tokmd_types::{ExportData, FileKind, FileRow};
 
 use tokmd_analysis_types::{AnalysisLimits, normalize_path};
-
-const DEFAULT_MAX_FILE_BYTES: u64 = 128 * 1024;
 
 mod operators;
 mod tokenizer;
@@ -39,16 +38,14 @@ pub(crate) fn build_halstead_report(
     let mut all_operands: BTreeSet<String> = BTreeSet::new();
     let mut total_ops = 0usize;
     let mut total_opds = 0usize;
-    let mut total_bytes = 0u64;
-    let max_total = limits.max_bytes;
-    let per_file_limit = limits.max_file_bytes.unwrap_or(DEFAULT_MAX_FILE_BYTES) as usize;
+    let mut budget = ReadBudget::source(limits.max_bytes, limits.max_file_bytes);
 
     for rel in files {
-        if max_total.is_some_and(|limit| total_bytes >= limit) {
+        if budget.exhausted() {
             break;
         }
-        let rel_str = rel.to_string_lossy().replace('\\', "/");
-        let row = match row_map.get(&rel_str) {
+        let rel_str = crate::analysis::file_label(rel)?;
+        let row = match row_map.get(rel_str.as_ref()) {
             Some(r) => *r,
             None => continue,
         };
@@ -57,13 +54,12 @@ pub(crate) fn build_halstead_report(
         }
 
         let path = root.join(rel);
-        let bytes = match crate::content::io::read_head(&path, per_file_limit) {
+        let sample = match budget.read_source(&path) {
             Ok(b) => b,
             Err(_) => continue,
         };
-        total_bytes += bytes.len() as u64;
 
-        let Some(text) = crate::content::io::as_text(&bytes) else {
+        let Some(text) = sample.as_text() else {
             continue;
         };
         let lang_lower = row.lang.to_lowercase();

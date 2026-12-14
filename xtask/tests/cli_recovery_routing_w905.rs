@@ -2,7 +2,11 @@
 //! Synthetic observations exercise collector validation, not coverage execution
 //! or the contents of an LCOV artifact. No planned command is executed here.
 
+#[path = "support/git.rs"]
+mod fixture_git;
+
 use anyhow::{Context, Result, ensure};
+use fixture_git::scrub_git_repository_env;
 use serde_json::{Value, json};
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -23,30 +27,6 @@ fn checked_in_policy() -> Result<PathBuf> {
     ensure!(policy.is_absolute(), "checked-in policy must be absolute");
     ensure!(policy.is_file(), "checked-in policy is missing");
     Ok(policy)
-}
-
-fn scrub_git_repository_env(command: &mut Command) {
-    // Git's repository-local environment can override current_dir. Remove it
-    // only from this child; the caller's environment remains untouched.
-    for name in [
-        "GIT_ALTERNATE_OBJECT_DIRECTORIES",
-        "GIT_CONFIG",
-        "GIT_CONFIG_PARAMETERS",
-        "GIT_CONFIG_COUNT",
-        "GIT_OBJECT_DIRECTORY",
-        "GIT_DIR",
-        "GIT_WORK_TREE",
-        "GIT_IMPLICIT_WORK_TREE",
-        "GIT_GRAFT_FILE",
-        "GIT_INDEX_FILE",
-        "GIT_NO_REPLACE_OBJECTS",
-        "GIT_REPLACE_REF_BASE",
-        "GIT_PREFIX",
-        "GIT_SHALLOW_FILE",
-        "GIT_COMMON_DIR",
-    ] {
-        command.env_remove(name);
-    }
 }
 
 fn run_git(repo: &Path, args: &[&str]) -> Result<Output> {

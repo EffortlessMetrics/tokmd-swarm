@@ -265,47 +265,46 @@ fn value_contains(actual: &Value, expected: &Value) -> bool {
     }
 }
 
+fn binding_test_command(repo_root: &Path, args: &[&str]) -> Command {
+    let mut command = Command::new("cargo");
+    command
+        .current_dir(repo_root)
+        .args(["test", "--locked"])
+        .args(args);
+    command
+}
+
 fn run_cargo_tests(repo_root: &Path) -> Result<()> {
-    let steps = [
+    let steps: [(&str, &[&str]); 3] = [
         (
             "tokmd-core bindings_parity integration test",
-            vec![
-                "test".to_string(),
-                "-p".to_string(),
-                "tokmd-core".to_string(),
-                "--test".to_string(),
-                "bindings_parity".to_string(),
-                "--all-features".to_string(),
+            &[
+                "-p",
+                "tokmd-core",
+                "--test",
+                "bindings_parity",
+                "--all-features",
             ],
         ),
         (
             "tokmd-node binding unit tests",
-            vec![
-                "test".to_string(),
-                "-p".to_string(),
-                "tokmd-node".to_string(),
-                "--lib".to_string(),
-                "--all-features".to_string(),
-            ],
+            &["-p", "tokmd-node", "--lib", "--all-features"],
         ),
         (
             "tokmd-python property tests",
-            vec![
-                "test".to_string(),
-                "-p".to_string(),
-                "tokmd-python".to_string(),
-                "--test".to_string(),
-                "property_tests".to_string(),
-                "--all-features".to_string(),
+            &[
+                "-p",
+                "tokmd-python",
+                "--test",
+                "property_tests",
+                "--all-features",
             ],
         ),
     ];
 
     for (label, cargo_args) in steps {
         println!("Running {label}...");
-        let status = Command::new("cargo")
-            .current_dir(repo_root)
-            .args(&cargo_args)
+        let status = binding_test_command(repo_root, cargo_args)
             .status()
             .with_context(|| format!("spawn cargo for {label}"))?;
 
@@ -371,6 +370,15 @@ fn path_display(repo_root: &Path, path: &Path) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn binding_test_command_locks_resolution_before_selecting_the_target() {
+        let root = Path::new("fixture");
+        let command = binding_test_command(root, &["-p", "tokmd-node", "--lib"]);
+        assert_eq!(command.get_current_dir(), Some(root));
+        let args: Vec<_> = command.get_args().collect();
+        assert_eq!(args, ["test", "--locked", "-p", "tokmd-node", "--lib"]);
+    }
 
     #[test]
     fn value_contains_supports_partial_object_matching() {

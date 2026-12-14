@@ -2,7 +2,9 @@
 
 use std::fs::File;
 use std::io::{BufRead, BufReader, Read, Write};
-use std::path::{Path, PathBuf};
+use std::path::Path;
+
+use crate::context_pack::SourcePaths;
 
 use anyhow::Context;
 use tokmd_types::{ContextFileRow, InclusionPolicy};
@@ -94,9 +96,9 @@ pub(crate) fn write_context_bundle_output<W: Write>(
     w: &mut W,
     selected: &[ContextFileRow],
     compress: bool,
-    input_paths: &[PathBuf],
+    sources: &SourcePaths<'_>,
 ) -> anyhow::Result<()> {
-    write_bundle_output(w, selected, compress, FullRead::Stream, input_paths)
+    write_bundle_output(w, selected, compress, FullRead::Stream, sources)
 }
 
 /// Handoff's existing uncompressed Full policy validates UTF-8. Context's
@@ -105,9 +107,9 @@ pub(crate) fn write_handoff_bundle_output<W: Write>(
     w: &mut W,
     selected: &[ContextFileRow],
     compress: bool,
-    input_paths: &[PathBuf],
+    sources: &SourcePaths<'_>,
 ) -> anyhow::Result<()> {
-    write_bundle_output(w, selected, compress, FullRead::Utf8, input_paths)
+    write_bundle_output(w, selected, compress, FullRead::Utf8, sources)
 }
 
 #[derive(Clone, Copy)]
@@ -121,10 +123,10 @@ fn write_bundle_output<W: Write>(
     selected: &[ContextFileRow],
     compress: bool,
     full_read: FullRead,
-    input_paths: &[PathBuf],
+    sources: &SourcePaths<'_>,
 ) -> anyhow::Result<()> {
     for file in selected {
-        let path = bundle_source_path(&file.path, input_paths);
+        let path = sources.resolve(&file.path)?;
         // Full and HeadTail must open/read directly: exists() hides IO errors
         // and can silently omit selected inputs. Summary/Skip need no read.
         match file.policy {
@@ -189,47 +191,6 @@ fn write_bundle_output<W: Write>(
         }
     }
     Ok(())
-}
-
-/// Model receipts normalize away a Unix leading slash. Recover the physical
-/// path from an explicitly absolute scan root, without probing existence or
-/// changing the advertised path. Relative invocations retain their usual path.
-pub(super) fn bundle_source_path<'a>(
-    selected_path: &'a str,
-    input_paths: &[PathBuf],
-) -> std::borrow::Cow<'a, Path> {
-    use std::borrow::Cow;
-    let path = Path::new(selected_path);
-    if path.is_absolute() {
-        return Cow::Borrowed(path);
-    }
-    input_paths
-        .iter()
-        .filter(|root| root.is_absolute())
-        .filter_map(|root| {
-            let normalized_root = tokmd_model::normalize_path(root, None);
-            path.strip_prefix(&normalized_root).ok().map(|relative| {
-                let resolved = if relative.as_os_str().is_empty() {
-                    root.clone()
-                } else {
-                    root.join(relative)
-                };
-                (root, resolved)
-            })
-        })
-        .max_by_key(|(root, _)| root.components().count())
-        .map_or_else(|| Cow::Borrowed(path), |(_, resolved)| Cow::Owned(resolved))
-}
-
-/// Invalidate a previous completion marker before rewriting any payload.
-/// This is not an atomic generation replacement or crash-safety guarantee.
-pub(crate) fn remove_completion_marker(path: &Path) -> anyhow::Result<()> {
-    match std::fs::remove_file(path) {
-        Ok(()) => Ok(()),
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(()),
-        Err(error) => Err(error)
-            .with_context(|| format!("Failed to remove completion marker: {}", path.display())),
-    }
 }
 
 /// Write a bounded head/tail excerpt, validating the complete input as UTF-8.

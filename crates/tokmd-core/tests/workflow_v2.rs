@@ -300,11 +300,22 @@ fn redact_all_hides_filenames_and_modules_in_export() {
     let scan = scan_for(&dir);
     let export = ExportSettings {
         redact: RedactMode::All,
+        module_roots: vec![r"literal\root".into(), "literal/root".into()],
         ..Default::default()
     };
 
     let receipt = export_workflow(&scan, &export).unwrap();
     assert!(!receipt.data.rows.is_empty());
+    assert_eq!(receipt.args.module_roots, receipt.data.module_roots);
+    assert_eq!(receipt.args.module_roots.len(), 2);
+    assert_ne!(receipt.args.module_roots[0], receipt.args.module_roots[1]);
+    assert!(
+        receipt
+            .args
+            .module_roots
+            .iter()
+            .all(|root| root.len() == 16)
+    );
 
     for row in &receipt.data.rows {
         assert!(
@@ -1252,4 +1263,97 @@ fn export_paths_always_use_forward_slashes() {
             row.path
         );
     }
+}
+
+// A downstream 1.15 client may already import a helper with this name.
+#[test]
+fn existing_glob_imports_remain_unambiguous() {
+    mod client {
+        pub fn score_repository_rows() {}
+        pub fn score() {}
+        pub struct RepositoryPaths;
+    }
+    use client::*;
+    use tokmd_core::context_git::*;
+
+    score_repository_rows();
+    score();
+    let _: RepositoryPaths = RepositoryPaths;
+    let _ = compute_git_scores;
+}
+
+#[cfg(feature = "analysis")]
+#[test]
+fn host_analysis_respects_the_selected_file_and_keeps_export_metadata() -> anyhow::Result<()> {
+    use tokmd_core::{analyze_workflow, settings::AnalyzeSettings};
+    let dir = tempfile::tempdir()?;
+    let file = dir.path().canonicalize()?.join("a.rs");
+    fs::write(&file, "pub fn one() {}\npub fn two() {}\n")?;
+    fs::write(dir.path().join("sibling.png"), b"png")?;
+    let scan = ScanSettings::for_paths(vec![file.display().to_string()]);
+    let analyze = |preset: &str| {
+        analyze_workflow(
+            &scan,
+            &AnalyzeSettings {
+                preset: preset.to_owned(),
+                ..Default::default()
+            },
+        )
+    };
+    let health = analyze("health")?;
+    assert_eq!(health.complexity.map(|c| c.total_functions), Some(2));
+    let supply = analyze("supply")?;
+    assert_eq!(supply.assets.map(|a| a.total_files), Some(0));
+    assert_eq!(supply.source.inputs, scan.paths);
+    assert_eq!(
+        supply.source.export_schema_version,
+        Some(tokmd_types::SCHEMA_VERSION)
+    );
+    Ok(())
+}
+
+#[cfg(feature = "analysis")]
+#[test]
+fn host_analysis_applies_exclusions_before_capping_sources_and_assets() -> anyhow::Result<()> {
+    use anyhow::Context;
+    use tokmd_core::{analyze_workflow, settings::AnalyzeSettings};
+
+    let dir = tempfile::tempdir()?;
+    fs::write(dir.path().join("a.rs"), "fn a() {} // FIXME FIXME\n")?;
+    fs::write(dir.path().join("b.rs"), "fn b() {} // TODO\n")?;
+    fs::write(dir.path().join("a.png"), "excluded")?;
+    fs::write(dir.path().join("b.png"), "selected")?;
+    let mut scan = ScanSettings::for_paths(vec![dir.path().display().to_string()]);
+    scan.options.excluded = vec!["a.*".into()];
+    let analyze = |preset: &str| {
+        analyze_workflow(
+            &scan,
+            &AnalyzeSettings {
+                preset: preset.to_owned(),
+                git: Some(false),
+                max_files: Some(2),
+                ..Default::default()
+            },
+        )
+    };
+    let health = analyze("health")?;
+    let derived = health.derived.context("inventory")?;
+    assert_eq!(derived.totals.files, 1);
+    assert_eq!(derived.todo.context("tags")?.total, 1);
+    let complexity = health.complexity.context("complexity")?;
+    assert_eq!(complexity.total_functions, 1);
+    // Absolute inputs keep the same caller-visible names as the export.
+    let label = |name| tokmd_model::native_report_path(&dir.path().join(name), None);
+    assert_eq!(
+        complexity.files.first().map(|file| file.path.as_str()),
+        Some(label("b.rs")?.as_str())
+    );
+    let assets = analyze("supply")?.assets.context("assets")?;
+    assert_eq!(assets.total_files, 1);
+    assert_eq!(assets.total_bytes, 8);
+    assert_eq!(
+        assets.top_files.first().map(|f| f.path.as_str()),
+        Some(label("b.png")?.as_str())
+    );
+    Ok(())
 }

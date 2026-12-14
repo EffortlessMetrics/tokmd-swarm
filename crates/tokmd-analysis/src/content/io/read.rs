@@ -1,24 +1,38 @@
 //! Bounded file-reading helpers for content analysis.
 
 use std::fs::File;
-use std::io::{BufRead, BufReader, Read, Seek, SeekFrom};
+use std::io::{BufRead, BufReader, Read};
+#[cfg_attr(not(fuzzing), cfg(any(test, feature = "walk")))]
+use std::io::{Seek, SeekFrom};
 use std::path::Path;
 
 use anyhow::{Context, Result};
 
-fn read_head_from_file(file: &mut File, max_bytes: usize) -> Result<Vec<u8>> {
-    use std::io::Read as _;
-    let mut buf = Vec::with_capacity(max_bytes);
-    file.take(max_bytes as u64).read_to_end(&mut buf)?;
+fn read_head_from(reader: impl Read, max_bytes: usize, consumed: &mut usize) -> Result<Vec<u8>> {
+    // The cap may be usize::MAX even for tiny files. Grow with the bytes read.
+    let mut buf = Vec::with_capacity(max_bytes.min(8 * 1024));
+    let result = reader.take(max_bytes as u64).read_to_end(&mut buf);
+    *consumed = buf.len();
+    result?;
     Ok(buf)
 }
 
-pub(super) fn read_head(path: &Path, max_bytes: usize) -> Result<Vec<u8>> {
-    let mut file =
-        File::open(path).with_context(|| format!("Failed to open {}", path.display()))?;
-    read_head_from_file(&mut file, max_bytes)
+#[cfg(test)]
+fn read_head(path: &Path, max_bytes: usize) -> Result<Vec<u8>> {
+    read_head_counted(path, max_bytes, &mut 0)
 }
 
+pub(super) fn read_head_counted(
+    path: &Path,
+    max_bytes: usize,
+    consumed: &mut usize,
+) -> Result<Vec<u8>> {
+    let mut file =
+        File::open(path).with_context(|| format!("Failed to open {}", path.display()))?;
+    read_head_from(&mut file, max_bytes, consumed)
+}
+
+#[cfg_attr(not(fuzzing), cfg(any(test, feature = "walk")))]
 pub(super) fn read_head_tail(path: &Path, max_bytes: usize) -> Result<Vec<u8>> {
     if max_bytes == 0 {
         return Ok(Vec::new());
@@ -29,8 +43,8 @@ pub(super) fn read_head_tail(path: &Path, max_bytes: usize) -> Result<Vec<u8>> {
         .metadata()
         .with_context(|| format!("Failed to get metadata for {}", path.display()))?
         .len();
-    if size as usize <= max_bytes {
-        return read_head_from_file(&mut file, max_bytes);
+    if size <= max_bytes as u64 {
+        return read_head_from(&mut file, max_bytes, &mut 0);
     }
 
     let half = max_bytes / 2;
@@ -53,30 +67,63 @@ pub(super) fn read_head_tail(path: &Path, max_bytes: usize) -> Result<Vec<u8>> {
     Ok(head)
 }
 
-pub(super) fn read_lines(path: &Path, max_lines: usize, max_bytes: usize) -> Result<Vec<String>> {
+#[cfg(test)]
+fn read_lines(path: &Path, max_lines: usize, max_bytes: usize) -> Result<Vec<String>> {
+    read_lines_counted(path, max_lines, max_bytes, &mut 0)
+}
+
+pub(super) fn read_lines_counted(
+    path: &Path,
+    max_lines: usize,
+    max_bytes: usize,
+    consumed: &mut usize,
+) -> Result<Vec<String>> {
     if max_lines == 0 || max_bytes == 0 {
         return Ok(Vec::new());
     }
     let file = File::open(path).with_context(|| format!("Failed to open {}", path.display()))?;
-    let reader = BufReader::new(file);
+    // Limit the file *below* buffering. Charge prefetch, terminators, invalid UTF-8
+    // and any partial final line, even when the caller skips a failed read.
+    let mut reader =
+        BufReader::with_capacity(max_bytes.min(8 * 1024), (&file).take(max_bytes as u64));
     let mut lines = Vec::new();
-    let mut bytes = 0usize;
-
-    for line in reader.lines() {
-        let line = line?;
-        bytes += line.len();
-        lines.push(line);
-        if lines.len() >= max_lines || bytes >= max_bytes {
+    while lines.len() < max_lines {
+        let mut line = Vec::new();
+        let read = reader.read_until(b'\n', &mut line);
+        *consumed = max_bytes - reader.get_ref().limit() as usize;
+        if read? == 0 {
             break;
         }
+        if line.last() == Some(&b'\n') {
+            line.pop();
+            if line.last() == Some(&b'\r') {
+                line.pop();
+            }
+        } else if reader.get_ref().limit() == 0 && file.metadata()?.len() > max_bytes as u64 {
+            // Never pass a clipped import to the parser. An unterminated line
+            // ending exactly at EOF is complete and must still be included.
+            break;
+        }
+        lines.push(String::from_utf8(line)?);
     }
-
     Ok(lines)
 }
 
-pub(super) fn read_text_capped(path: &Path, max_bytes: usize) -> Result<String> {
-    let bytes = read_head(path, max_bytes)?;
-    Ok(String::from_utf8_lossy(&bytes).to_string())
+#[cfg(test)]
+fn read_text_capped(path: &Path, max_bytes: usize) -> Result<String> {
+    read_text_counted(path, max_bytes, &mut 0)
+}
+
+#[cfg_attr(not(fuzzing), cfg(any(test, feature = "walk")))]
+pub(super) fn read_text_counted(
+    path: &Path,
+    max_bytes: usize,
+    consumed: &mut usize,
+) -> Result<String> {
+    let bytes = read_head_counted(path, max_bytes, consumed)?;
+    // Charge the raw input, not the UTF-8 replacement characters.
+    Ok(String::from_utf8(bytes)
+        .unwrap_or_else(|err| String::from_utf8_lossy(err.as_bytes()).into_owned()))
 }
 
 #[cfg(test)]
@@ -85,6 +132,37 @@ mod tests {
     use std::io::Write;
 
     use super::*;
+
+    #[test]
+    fn partial_read_error_charges_already_consumed_bytes() {
+        struct Broken;
+
+        impl Read for Broken {
+            fn read(&mut self, _: &mut [u8]) -> std::io::Result<usize> {
+                Err(std::io::Error::other("fixture failure"))
+            }
+        }
+
+        let mut consumed = 0;
+        let result = read_head_from(b"abc".as_slice().chain(Broken), 9, &mut consumed);
+        assert!(result.is_err());
+        assert_eq!(consumed, 3);
+    }
+
+    #[test]
+    fn line_cap_charges_buffered_bytes_and_preserves_complete_utf8() -> Result<()> {
+        let dir = tempfile::tempdir()?;
+        let path = dir.path().join("lines");
+        std::fs::write(&path, "a\r\né🙂\nend")?;
+        let mut used = 0;
+        let lines = read_lines_counted(&path, 1, 6, &mut used)?;
+        assert_eq!(lines, ["a"]);
+        assert_eq!(used, 6);
+        assert_eq!(read_lines(&path, 3, 6)?, ["a"]);
+        assert_eq!(read_lines(&path, 3, 10)?, ["a", "é🙂"]);
+        assert_eq!(read_lines(&path, 3, 13)?, ["a", "é🙂", "end"]);
+        Ok(())
+    }
 
     #[test]
     fn read_head_empty() {
@@ -105,6 +183,29 @@ mod tests {
 
         let bytes = read_head(&path, 10).unwrap();
         assert_eq!(bytes, b"hello");
+    }
+
+    #[test]
+    fn read_head_accepts_a_large_limit_for_a_small_file() -> Result<()> {
+        let dir = tempfile::tempdir()?;
+        let path = dir.path().join("tiny");
+        std::fs::write(&path, b"tiny")?;
+        assert_eq!(read_head(&path, usize::MAX)?, b"tiny");
+        assert_eq!(read_head_tail(&path, usize::MAX)?, b"tiny");
+        assert_eq!(read_text_capped(&path, usize::MAX)?, "tiny");
+        Ok(())
+    }
+
+    #[test]
+    fn read_head_can_grow_to_the_requested_limit() -> Result<()> {
+        let dir = tempfile::tempdir()?;
+        let path = dir.path().join("large");
+        let bytes = vec![b'x'; 32 * 1024];
+        std::fs::write(&path, &bytes)?;
+        let limit = bytes.len() - 1;
+        assert_eq!(read_head(&path, limit)?, bytes[..limit]);
+        assert_eq!(read_head(&path, 0)?, b"");
+        Ok(())
     }
 
     #[test]
@@ -193,12 +294,7 @@ mod tests {
         }
 
         let lines = read_lines(&path, 100, 25).unwrap();
-        assert!(
-            lines.len() >= 2 && lines.len() <= 4,
-            "Expected 2-4 lines, got {}",
-            lines.len()
-        );
-        assert_eq!(lines[0], "line 0000");
+        assert_eq!(lines, ["line 0000", "line 0001"]);
     }
 
     #[test]
@@ -212,9 +308,7 @@ mod tests {
         writeln!(f, "fghij").unwrap();
 
         let lines = read_lines(&path, 100, 10).unwrap();
-        assert_eq!(lines.len(), 2, "Should stop after reaching 10 bytes");
-        assert_eq!(lines[0], "12345");
-        assert_eq!(lines[1], "67890");
+        assert_eq!(lines, ["12345"], "line terminators spend the budget");
     }
 
     #[test]
@@ -239,7 +333,7 @@ mod tests {
         writeln!(f, "ccccc").unwrap();
 
         let lines = read_lines(&path, 100, 9).unwrap();
-        assert_eq!(lines.len(), 2);
+        assert_eq!(lines, ["aaaaa"]);
     }
 
     #[test]

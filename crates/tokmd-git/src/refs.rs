@@ -88,15 +88,9 @@ fn env_base_ref_is_safe(ref_name: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::process::Command;
+    use crate::support::git_in as test_git;
 
-    use crate::{git_available, git_cmd};
-
-    fn test_git(dir: &Path) -> Command {
-        let mut cmd = git_cmd();
-        cmd.arg("-C").arg(dir);
-        cmd
-    }
+    use crate::git_available;
 
     #[test]
     fn rev_exists_finds_head_in_repo() {

@@ -1,8 +1,13 @@
-# NOW / NEXT / LATER
+# Operating history through 1.15.0
 
-> One-screen operational truth. Updated after the strict changelog schema-version
-> guard import (swarm #432 merged at `6347095a`; publication import #2828 landed
-> at `1ce437eb`; `repo-graph --expect aligned` green).
+See the [current roadmap](../ROADMAP.md#current-roadmap-status) for priorities
+and the [operating guide](NEXT.md) for the current development workflow.
+The closeouts and priorities below describe their original checkpoints.
+
+The graph alignment recorded after the changelog schema-version guard
+(swarm #432 at `6347095a`, publication #2828 at `1ce437eb`) applied to
+those two commits. Use the [repository graph check](ci/swarm-routing.md)
+for a fresh observation.
 
 ## Stable release closeout (2026-08-05)
 
@@ -315,7 +320,7 @@ badge, or AST default changes.
   interrupted crates.io publication and immutable-tag recovery remain recorded
   in `docs/releases/1.15.0-incident.md`.
 
-## NOW (active)
+## Position at the 1.15.0 closeout
 
 - **Browser ZIP archive byte-mode upload is wired end-to-end**: the
   `archive-zip` byte-mode chain now reaches the browser. `tokmd_core::ffi::run_json_bytes`
@@ -340,7 +345,7 @@ badge, or AST default changes.
 - **Cockpit and handoff are the evidence surfaces**: keep `tokmd cockpit` as the PR-review surface and `tokmd handoff` as the agent work-order surface unless a fresh accepted contract selects something else.
 - **Main must stay boring**: keep CI green, keep route receipts truthful about changed files and skipped-by-policy lanes, and avoid release-only branch noise in the swarm workbench.
 
-## NEXT (short horizon)
+## Near-term proposals at that checkpoint
 
 - **1.15.1 release-control repair**: move stable GitHub latest/release state
   after registry inventory and exact consumer proof; globally serialize alias
@@ -350,7 +355,7 @@ badge, or AST default changes.
 - **Review evidence consumption**: improve cockpit/review packet reading, hosted-comment, or missing-evidence behavior only when current evidence shows a concrete product or verifier gap.
 - **Measured CI feedback**: improve CI/proof routing and telemetry from receipts; do not weaken proof to make CI look faster.
 
-## LATER (roadmap)
+## Longer-term proposals at that checkpoint
 
 - **Browser/WASM product continuation**: keep browser capability claims explicit and rootless preset work evidence-led. With ZIP byte-mode upload now wired (see NOW), the next browser follow-ons are manual browser smoke against a real archive, streaming/large-archive upload, and tar-family containers; treat each as a fresh evidence-led slice rather than an implicit promise.
 - **MCP/server mode**: expose stable read-only receipt resources before adding long-lived execution surfaces.

@@ -1,9 +1,7 @@
 //! Inclusion-policy preparation for context file selection.
 
-use crate::context_pack::render::bundle_source_path;
 use std::collections::{BTreeMap, BTreeSet};
 
-use tokmd_scan::normalize_slashes as normalize_path;
 use tokmd_types::{
     ContextFileRow, FileClassification, FileKind, FileRow, InclusionPolicy, PolicyExcludedFile,
 };
@@ -26,7 +24,12 @@ fn policy_estimate(path: &str, row: &FileRow, options: &SelectOptions) -> (usize
         return (row.tokens, row.bytes);
     }
 
-    let Ok(meta) = bundle_source_path(path, options.input_paths).metadata() else {
+    let Some(meta) = options
+        .sources
+        .resolve(path)
+        .ok()
+        .and_then(|source| source.metadata().ok())
+    else {
         return (row.tokens, row.bytes);
     };
 
@@ -52,11 +55,12 @@ pub(super) struct PolicySelection {
     file_meta_map: BTreeMap<String, FileContextMeta>,
 }
 
-pub(super) fn prepare_policy_selection(
-    candidate_rows: &[FileRow],
+pub(super) fn prepare_policy_selection<'a>(
+    candidate_rows: impl IntoIterator<Item = &'a FileRow>,
     budget: usize,
     options: &SelectOptions,
 ) -> PolicySelection {
+    let candidate_rows: Vec<_> = candidate_rows.into_iter().collect();
     let file_cap = compute_file_cap(budget, options);
     let mut file_meta_map: BTreeMap<String, FileContextMeta> = BTreeMap::new();
     let mut excluded_by_policy: Vec<PolicyExcludedFile> = Vec::new();
@@ -65,14 +69,14 @@ pub(super) fn prepare_policy_selection(
         .iter()
         .filter(|row| row.kind == FileKind::Parent)
     {
-        let path = normalize_path(&row.path);
-        let (policy_tokens, policy_bytes) = policy_estimate(&path, row, options);
+        let path = row.path.as_str();
+        let (policy_tokens, policy_bytes) = policy_estimate(path, row, options);
         let classifications =
-            classify_file(&path, policy_tokens, row.lines, options.dense_threshold);
+            classify_file(path, policy_tokens, row.lines, options.dense_threshold);
         let (policy, reason) = assign_policy(policy_tokens, file_cap, &classifications);
 
         file_meta_map.insert(
-            path.clone(),
+            path.to_owned(),
             FileContextMeta {
                 classifications: classifications.clone(),
                 policy,
@@ -84,7 +88,7 @@ pub(super) fn prepare_policy_selection(
 
         if matches!(policy, InclusionPolicy::Skip | InclusionPolicy::Summary) {
             excluded_by_policy.push(PolicyExcludedFile {
-                path,
+                path: path.to_owned(),
                 original_tokens: policy_tokens,
                 policy,
                 reason: reason.unwrap_or_default(),
@@ -99,18 +103,17 @@ pub(super) fn prepare_policy_selection(
         .collect();
 
     let pack_rows = candidate_rows
-        .iter()
+        .into_iter()
         .filter(|row| {
             if row.kind != FileKind::Parent {
                 return true;
             }
-            let path = normalize_path(&row.path);
-            !excluded_paths.contains(path.as_str())
+            !excluded_paths.contains(row.path.as_str())
         })
         .map(|row| {
-            let path = normalize_path(&row.path);
+            let path = row.path.as_str();
             if row.kind == FileKind::Parent
-                && let Some(meta) = file_meta_map.get(&path)
+                && let Some(meta) = file_meta_map.get(path)
             {
                 // Preserve the pre-existing token ranking and spine sort keys.
                 // The aggregate budget uses charge() independently.
@@ -138,7 +141,7 @@ pub(super) fn prepare_policy_selection(
 
 impl PolicySelection {
     pub(super) fn charge(&self, row: &FileRow) -> usize {
-        match self.file_meta_map.get(&normalize_path(&row.path)) {
+        match self.file_meta_map.get(&row.path) {
             Some(meta) if row.kind == FileKind::Parent && meta.policy == InclusionPolicy::Full => {
                 meta.original_tokens
             }
@@ -148,8 +151,7 @@ impl PolicySelection {
 
     pub(super) fn annotate_selected(&self, selected: &mut [ContextFileRow]) {
         for file in selected {
-            let path = normalize_path(&file.path);
-            if let Some(meta) = self.file_meta_map.get(&path) {
+            if let Some(meta) = self.file_meta_map.get(&file.path) {
                 file.classifications = meta.classifications.clone();
                 file.policy = meta.policy;
                 file.policy_reason = meta.policy_reason.clone();

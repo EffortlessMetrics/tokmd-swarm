@@ -30,7 +30,12 @@ next release must close it with a terminal, adequately budgeted result.
 
 ## 1.15.1 reliability controls
 
-The next patch release exists to make the successful 1.15.0 path repeatable:
+Use the [release dependency graph](https://github.com/EffortlessMetrics/tokmd-swarm/issues/523) to find the owner of each control.
+[Source admission](https://github.com/EffortlessMetrics/tokmd-swarm/issues/670) selects the exact version and commits.
+[Release operations](https://github.com/EffortlessMetrics/tokmd-swarm/issues/535) governs publication. The [current roadmap](../ROADMAP.md#current-roadmap-status)
+tracks the separate development work.
+
+The reliability controls cover the following steps.
 
 - create a draft or non-latest stable GitHub Release before registry work;
 - inventory crates.io before mutation and persist one receipt per crate;
@@ -39,17 +44,50 @@ The next patch release exists to make the successful 1.15.0 path repeatable:
   consumer proof pass;
 - promote GHCR and Action aliases through the protected, globally serialized,
   forward-only workflow;
-- keep recovery overlays explicit and fixture-tested rather than rewriting
-  package manifests with broad regexes.
+- inspect the original tag during recovery and preserve its committed manifests.
 
 ### Receipt-backed publication resume
 
-The publisher can persist a local, identity-bound `tokmd.publish_receipt.v3` receipt
-after each crate attempt:
+The stable tag job builds the locked Rust publisher before making a registry
+credential available. It verifies the checked-out commit and records the
+version and dependency order from `xtask publish --plan --json`. The same
+operator checks `--expected-plan` against the resolved version and order
+before a new publish or resume. It inventories the plan and checkpoints
+each crate in a `tokmd.publish_receipt.v3`
+file. Only the live Cargo publish command needs the token. Package checks, tests,
+Git and registry reads run with both crates.io token variables removed. The job
+has read-only repository access. RC tags skip this job.
+
+For an authorized retry, rerun the original stable tag workflow. Each attempt
+that reached the publisher uploads `release-publish-<commit>-<attempt>`
+for 30 days, including partial results on ordinary failures. Attempts that
+skipped publication keep separate `release-diagnostics-<commit>-<attempt>`
+artifacts so they cannot hide a previous checkpoint. Check `workflow-identity.json`, the Rust receipt
+and the separate `registry-inventory.json`. A successful command without fresh
+evidence fails the job. The newest applicable artifact must match this run,
+attempt, repository, tag and commit. Missing, malformed, expired or ambiguous
+recovery evidence blocks publication. An attempt with no artifact can be
+skipped only if the earlier job record shows publication never ran. Runner
+loss can leave the result unknown. Preserve all evidence and reconcile the
+registry before any further decision.
+
+For read-only diagnosis, dispatch **Inspect stable crate recovery** from
+publication main with the original tag and its expected commit. It runs
+the current inventory reader against the unmodified historical workspace.
+The recovery artifact records the requested inputs in `request.json` even
+if checkout or metadata fails. Only a matching source and version produce
+`identity.txt`. Inspect `observation.txt` for the last phase and exit code.
+A failed observation may leave partial registry data. A request or verified
+identity alone says nothing about which crates are available. A successful
+observation requires one complete registry inventory in the operator's
+dependency order, including the expected versions and internal dependencies.
+
+The local equivalents below perform real uploads and require separate release
+authorization. Use only the second command when recovering the same plan.
 
 ```bash
-cargo xtask publish --receipt target/publishing/publish-receipt.json --yes
-cargo xtask publish --resume --receipt target/publishing/publish-receipt.json --yes
+cargo --locked xtask publish --receipt target/publishing/publish-receipt.json --bootstrap tokmd-types,tokmd-envelope --yes
+cargo --locked xtask publish --resume --receipt target/publishing/publish-receipt.json --bootstrap tokmd-types,tokmd-envelope --yes
 ```
 
 The resume invocation must repeat the exact original `--crates`, `--exclude`,
@@ -88,13 +126,20 @@ publish-relevant workspace dependency is in the same plan with a version
 requirement matching the planned package version. A successful preflight records
 `dependency_closure: true` for every planned crate. After a non-dry-run upload,
 the publisher performs bounded crates.io visibility observations and records
-`registry_visible`; an unobserved or missing result is retryable on resume rather
-than terminal. A yanked result is terminal but is not usable release proof.
+`registry_visible`. Retry the visibility observation when a previously seen
+version disappears or an upload has an uncertain outcome. A transport error
+or an unrecognized Cargo failure stops a receipt-backed upload immediately.
+The crate stays `in_progress` until a fresh inventory reconciles the attempt.
+Known dependency propagation delays and rate limits retain bounded retries.
+Repeated absence cannot license another upload. The optional `blocked_from` field distinguishes
+those cases from a temporary outage before any upload. A yanked version blocks
+release completion.
 `dependency_closure` remains null until the package/closure proof records that
 fact. Inventory is paced between crates, and live mutation explicitly passes
 `--registry crates-io`; any package that excludes that registry fails before
-publication. The receipt is local recovery state, not a hosted durable upload. It does
-not consume or authenticate the hosted terminal preflight receipt from
+publication. Local runs write only the recovery file. The stable workflow
+retains a copy, but the publisher does not authenticate the separate preflight
+receipt from
 `.github/workflows/release-preflight.yml`; that distinct passed exact-source
 evidence remains a prerequisite operator gate, not publication authorization.
 Receipt completion does not prove a tag, GitHub Release, assets, latest state,

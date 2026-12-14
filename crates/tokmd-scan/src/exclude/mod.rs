@@ -6,7 +6,10 @@ use std::path::Path;
 
 use crate::normalize_rel_path;
 
-/// Normalize an exclude path into a deterministic pattern.
+pub(crate) mod destinations;
+
+/// Normalize a portable exclusion spelling, where both slash styles are separators.
+/// This treats backslashes as separators. It does not escape glob metacharacters.
 ///
 /// Rules:
 /// - if `path` is absolute and under `root`, strip the `root` prefix
@@ -33,6 +36,16 @@ pub fn normalize_exclude_pattern(root: &Path, path: &Path) -> String {
     normalize_rel_path(&rel.to_string_lossy())
 }
 
+/// Retain glob escapes when comparing patterns. Simple portable path spellings
+/// can still use either directory separator.
+fn pattern_key(pattern: &str) -> String {
+    if pattern.contains(r"\\") || pattern.contains(['*', '?', '[', ']', '{', '}']) {
+        pattern.trim_start_matches("./").to_owned()
+    } else {
+        normalize_rel_path(pattern)
+    }
+}
+
 /// Return `true` when `existing` already contains `pattern` after normalization.
 ///
 /// # Examples
@@ -46,10 +59,10 @@ pub fn normalize_exclude_pattern(root: &Path, path: &Path) -> String {
 /// ```
 #[must_use]
 pub fn has_exclude_pattern(existing: &[String], pattern: &str) -> bool {
-    let normalized = normalize_rel_path(pattern);
+    let normalized = pattern_key(pattern);
     existing
         .iter()
-        .any(|candidate| normalize_rel_path(candidate) == normalized)
+        .any(|candidate| pattern_key(candidate) == normalized)
 }
 
 /// Add a pattern only when non-empty and not already present (after normalization).
@@ -106,6 +119,14 @@ mod tests {
             "out/bundle".to_string()
         ));
         assert_eq!(existing.len(), 1);
+    }
+
+    #[test]
+    fn escaped_globs_are_not_deduplicated_as_portable_separators() {
+        let mut patterns = vec![r"one\\two".to_string(), r"one\*.rs".to_string()];
+        assert!(add_exclude_pattern(&mut patterns, "one//two".into()));
+        assert!(add_exclude_pattern(&mut patterns, "one/*.rs".into()));
+        assert!(!add_exclude_pattern(&mut patterns, r"./one\\two".into()));
     }
 
     #[test]

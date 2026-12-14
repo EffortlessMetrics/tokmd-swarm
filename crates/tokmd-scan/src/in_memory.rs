@@ -6,6 +6,7 @@
 use anyhow::Result;
 use std::collections::BTreeSet;
 use std::fs;
+use std::io::Write;
 use std::path::{Component, Path, PathBuf};
 use tokei::Languages;
 
@@ -87,6 +88,7 @@ pub fn normalize_in_memory_paths(inputs: &[InMemoryFile]) -> Result<Vec<PathBuf>
 /// not re-derived from the snapshot; the snapshot supplies the in-scope file set
 /// and bytes only.
 pub fn scan_snapshot(snapshot: &RepoSnapshot, args: &ScanOptions) -> Result<MaterializedScan> {
+    snapshot.validate()?;
     let inputs: Vec<InMemoryFile> = snapshot
         .files()
         .map(|file| InMemoryFile::new(file.path(), file.bytes().to_vec()))
@@ -171,26 +173,147 @@ pub fn inputs_from_zip_bytes(
         .collect())
 }
 
-pub fn scan_in_memory(inputs: &[InMemoryFile], args: &ScanOptions) -> Result<MaterializedScan> {
-    let root = tempfile::tempdir()?;
-    let logical_paths = normalize_in_memory_paths(inputs)?;
+/// Explicit SDK files already form a complete selection. Preserve the caller's
+/// order for metadata and use these same validated paths for file reports.
+pub struct LogicalFiles<'a> {
+    inputs: &'a [InMemoryFile],
+    paths: Vec<PathBuf>,
+}
 
-    for (logical_path, input) in logical_paths.iter().zip(inputs) {
-        let full_path = root.path().join(logical_path);
-        if let Some(parent) = full_path.parent() {
-            fs::create_dir_all(parent)?;
-        }
-        fs::write(full_path, &input.bytes)?;
+impl<'a> LogicalFiles<'a> {
+    pub fn new(inputs: &'a [InMemoryFile]) -> Result<Self> {
+        Ok(Self {
+            inputs,
+            paths: normalize_in_memory_paths(inputs)?,
+        })
     }
 
+    pub fn paths(&self) -> &[PathBuf] {
+        &self.paths
+    }
+
+    pub fn entries(&self) -> impl Iterator<Item = (&Path, &[u8])> {
+        self.paths
+            .iter()
+            .zip(self.inputs)
+            .map(|(path, file)| (path.as_path(), file.bytes.as_slice()))
+    }
+
+    /// Write only the requested prefix, ordered independently of input order.
+    /// An ignore file is data here. Never apply it to this selection again.
+    pub fn materialize(self, limit: Option<usize>) -> Result<MaterializedFiles> {
+        if limit == Some(0) || self.paths.is_empty() {
+            return Ok(MaterializedFiles {
+                root: None,
+                paths: Vec::new(),
+            });
+        }
+        let mut entries: Vec<_> = self.paths.into_iter().zip(self.inputs).collect();
+        if let Some(limit) = limit.filter(|&n| n < entries.len()) {
+            entries.select_nth_unstable_by(limit, |a, b| a.0.cmp(&b.0));
+            entries.truncate(limit);
+        }
+        entries.sort_unstable_by(|a, b| a.0.cmp(&b.0));
+        let root = write_inputs(
+            entries
+                .iter()
+                .map(|(path, input)| (path.as_path(), input.bytes.as_slice())),
+        )?;
+        let paths = entries.into_iter().map(|(path, _)| path).collect();
+        Ok(MaterializedFiles {
+            root: Some(root),
+            paths,
+        })
+    }
+}
+
+/// The temporary root and its exact file list share one lifetime. A temporary
+/// root provides file bytes only and carries no repository identity.
+pub struct MaterializedFiles {
+    root: Option<tempfile::TempDir>,
+    paths: Vec<PathBuf>,
+}
+
+impl MaterializedFiles {
+    /// An empty selection needs neither a directory nor host file access.
+    pub fn root(&self) -> Option<&Path> {
+        self.root.as_ref().map(tempfile::TempDir::path)
+    }
+
+    pub fn paths(&self) -> &[PathBuf] {
+        &self.paths
+    }
+}
+
+fn write_inputs<'a>(
+    files: impl Iterator<Item = (&'a Path, &'a [u8])>,
+) -> Result<tempfile::TempDir> {
+    let root = tempfile::tempdir()?;
+    let mut directories = BTreeSet::new();
+    for (logical_path, bytes) in files {
+        create_parents(root.path(), logical_path, &mut directories)?;
+        let mut file = exclusive(
+            logical_path,
+            fs::File::create_new(root.path().join(logical_path)),
+        )?;
+        file.write_all(bytes)?;
+    }
+    Ok(root)
+}
+
+pub fn scan_in_memory(inputs: &[InMemoryFile], args: &ScanOptions) -> Result<MaterializedScan> {
+    let files = LogicalFiles::new(inputs)?;
+    let root = write_inputs(files.entries())?;
     let scan_root = vec![root.path().to_path_buf()];
-    let languages = crate::scan(&scan_root, args)?;
+    let languages = crate::scan_native(
+        &scan_root,
+        args,
+        &[],
+        Some(0),
+        crate::ScanMode::Materialized,
+    )?
+    .into_languages()?;
 
     Ok(MaterializedScan {
         languages,
-        logical_paths,
+        logical_paths: files.paths,
         root,
     })
+}
+
+// A host can fold case or Unicode. Reuse only exact parent spellings
+// that this scan created, so a differently spelled alias cannot change a
+// file's module name. Keep borrowed prefixes instead of copying the tree.
+fn create_parents<'a>(
+    root: &Path,
+    logical: &'a Path,
+    created: &mut BTreeSet<&'a Path>,
+) -> Result<()> {
+    let mut pending = Vec::new();
+    for dir in logical.ancestors().skip(1) {
+        if dir.as_os_str().is_empty() || created.contains(dir) {
+            break;
+        }
+        pending.push(dir);
+    }
+    for dir in pending.into_iter().rev() {
+        exclusive(dir, fs::create_dir(root.join(dir)))?;
+        created.insert(dir);
+    }
+    Ok(())
+}
+
+fn exclusive<T>(logical: &Path, result: std::io::Result<T>) -> Result<T> {
+    match result {
+        Ok(value) => Ok(value),
+        Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => {
+            anyhow::bail!(
+                "Duplicate in-memory path on this filesystem: {}. Rename the conflicting input and retry",
+                logical.display()
+            );
+        }
+        Err(error) => Err(error.into()),
+    }
 }
 
 fn normalize_logical_paths(
@@ -221,6 +344,7 @@ fn logical_path_key(path: &Path, case_insensitive: bool) -> String {
 }
 
 fn normalize_logical_path(path: &Path) -> Result<PathBuf> {
+    crate::validate_source_path(path)?;
     if path.as_os_str().is_empty() {
         anyhow::bail!("In-memory path must not be empty");
     }
@@ -252,6 +376,23 @@ fn normalize_logical_path(path: &Path) -> Result<PathBuf> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn existing_directory_without_an_exact_known_spelling_is_rejected() -> Result<()> {
+        let root = tempfile::tempdir()?;
+        let file = Path::new("src/lib.rs");
+        let mut known = BTreeSet::new();
+        create_parents(root.path(), file, &mut known)?;
+        create_parents(root.path(), Path::new("src/other.rs"), &mut known)?;
+        // Simulate a directory that already exists under another spelling,
+        // even on a host where every spelling is distinct.
+        let mut other = BTreeSet::from([Path::new("SRC")]);
+        assert!(
+            create_parents(root.path(), file, &mut other)
+                .is_err_and(|error| error.to_string().contains("Duplicate in-memory path"))
+        );
+        Ok(())
+    }
 
     #[test]
     fn normalize_logical_path_strips_dot_segments() -> Result<()> {

@@ -314,8 +314,23 @@ tokmd analyze --preset risk --max-commits 500 --max-commit-files 50
 
 **3. Limit content scanning**:
 ```bash
-tokmd analyze --preset supply --max-bytes 100000000 --max-file-bytes 1000000
+tokmd analyze --preset health --max-bytes 100000000 --max-file-bytes 1000000
 ```
+
+Each content scan has its own allowance. In this example, TODO and complexity
+analysis can each read up to 100 MB, with at most 1 MB per file. The final file
+can be sampled with just the remaining bytes. Setting either limit to zero
+disables these reads. Inventory totals still describe the selected files.
+
+For imports, the allowance includes line endings and bytes already buffered
+from the file. The parser drops an incomplete final line to avoid reporting a
+cut-off import path.
+
+The license scan in `security` and `deep` spends one allowance across
+manifests, then license texts, in path order within each group. Cargo
+`license-file` paths are relative to their manifest and must be in the
+selected file list. If a scan is partial, check its warnings and the file
+and byte limits before interpreting an empty set of findings.
 
 **4. Use lighter presets**:
 ```bash
@@ -424,6 +439,11 @@ Use `tokmd --show-config` to inspect the selected configuration sources,
 then correct the selector or define that name in `[view.NAME]` (or the legacy
 JSON profiles map) and retry. `--show-config` still reports unmatched names
 successfully without scanning.
+
+For `lang` and `module`, a selected profile format outside `md`, `tsv`, and
+`json` also exits with code 2 and empty stdout before scanning. Correct the
+winning profile's `format`, or override it with command-local `--format json`
+(for example, `tokmd --profile ci module --format json`), then retry.
 
 If the error includes `Failed to parse legacy JSON configuration from ...` or
 `Failed to read legacy JSON configuration from ...`, repair the named JSON file

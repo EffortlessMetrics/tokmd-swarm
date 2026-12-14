@@ -18,11 +18,9 @@ Install or confirm:
 - optional `cargo-mutants` or `cargo-fuzz` only when a task specifically needs
   mutation or fuzz evidence.
 
-Then build once from the repository root:
-
-```bash
-cargo build
-```
+Run development commands from the repository root. For a small CLI change,
+start with the [targeted test](#a-small-cli-change). Cargo builds the selected
+package and its dependencies as needed.
 
 On Windows, prefer the repository wrappers for formatting:
 
@@ -80,21 +78,45 @@ proof.
    contract you changed.
 6. Run the narrowest useful proof first, then broaden only as needed.
 
-Useful local proof commands:
+Start with the affected crate and test target, then run the relevant
+documentation and affected-proof checks.
 
 ```bash
-cargo test
-cargo xtask docs --check
-cargo xtask doc-artifacts --check
-cargo xtask affected --base origin/main --head HEAD --json-output target/proof/affected.json
-cargo xtask proof --profile affected --base origin/main --head HEAD --plan --plan-json target/proof/proof-plan.json
+cargo --locked xtask docs --check
+cargo --locked xtask doc-artifacts --check
+cargo --locked xtask affected --base origin/main --head HEAD --json-output target/proof/affected.json
+cargo --locked xtask proof --profile affected --base origin/main --head HEAD --plan --plan-json target/proof/proof-plan.json
 git diff --check
 ```
 
-Use `cargo xtask doc-artifacts --check` when the change touches
+Use `cargo --locked xtask doc-artifacts --check` when the change touches
 `.tokmd-spec/**`, source-of-truth docs, specs, plans, ADRs, templates,
 `.jules/goals/**`, or documentation-control policy. For routine docs, it is
 still useful because it proves the docs-control surface stayed consistent.
+
+### A Small CLI Change
+
+When changing `tokmd lang --help`, list the intended regression first. Run it
+with the same package, target, feature and exact name.
+
+```bash
+cargo test --locked -p tokmd --test cli_error_help_w73 --features analysis help_lang_mentions_format_and_children -- --exact --list
+cargo test --locked -p tokmd --test cli_error_help_w73 --features analysis help_lang_mentions_format_and_children -- --exact
+```
+
+Look for `help_lang_mentions_format_and_children: test` in the list and
+`1 passed` with no failures or ignored tests in the run. If Cargo exits
+successfully with zero tests, check the target, exact name and features.
+
+The entire test target requires `analysis`. Defaults currently enable it.
+Keep `--features analysis` if you add `--no-default-features`, or Cargo can
+silently skip every test in this target. For another target, check its
+`#![cfg(...)]` and `#[cfg(...)]` attributes and the package's `Cargo.toml`.
+Listing tests with `-- --list` also compiles the selected target.
+
+This test checks that help mentions `--format` and `--children`. Choose tests
+that cover your change and broaden proof as needed. The full
+[`Tokmd Rust Result` sequence](testing.md#ci-gates) still applies before merge.
 
 ## What To Expect After Opening A PR
 

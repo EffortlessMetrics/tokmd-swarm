@@ -3,7 +3,67 @@
 //! Validates that docs/*.md internal links are valid, JSON schemas parse,
 //! and SCHEMA.md version references match actual source constants.
 
-use std::path::PathBuf;
+use anyhow::{Context, Result, ensure};
+use std::{fs, path::PathBuf};
+
+#[test]
+fn contributor_cli_recipe_selects_an_enabled_exact_test() -> Result<()> {
+    let root = workspace_root();
+    let guide = fs::read_to_string(root.join("docs/contributor-guide.md"))?.replace("\r\n", "\n");
+    let setup = guide
+        .split_once("## Choose A First Change")
+        .context("missing first-change section")?
+        .0;
+    ensure!(
+        !setup.contains("cargo build"),
+        "CLI contributors should reach targeted tests without a prerequisite broad build"
+    );
+    let recipe = guide
+        .split_once("### A Small CLI Change")
+        .context("missing targeted CLI recipe")?
+        .1
+        .split_once("## What To Expect After Opening A PR")
+        .context("missing next section")?
+        .0;
+    let commands = recipe
+        .split_once("```bash\n")
+        .context("missing CLI recipe commands")?
+        .1
+        .split_once("```")
+        .context("unterminated CLI recipe commands")?
+        .0;
+    let base = "cargo test --locked -p tokmd --test cli_error_help_w73 --features analysis help_lang_mentions_format_and_children -- --exact";
+    let expected = format!("{base} --list\n{base}\n");
+    ensure!(
+        commands == expected,
+        "list and execute the same locked package, target, feature and exact test"
+    );
+
+    // These are independent source landmarks, not names inferred from the docs:
+    // a renamed test or changed feature gate must trigger a recipe update.
+    let source = fs::read_to_string(root.join("crates/tokmd/tests/cli_error_help_w73.rs"))?
+        .replace("\r\n", "\n");
+    ensure!(source.starts_with("#![cfg(feature = \"analysis\")]"));
+    ensure!(
+        source.contains("\n#[test]\nfn help_lang_mentions_format_and_children() {"),
+        "the CLI recipe must still name a registered test"
+    );
+    let manifest: toml::Value =
+        toml::from_str(&fs::read_to_string(root.join("crates/tokmd/Cargo.toml"))?)?;
+    ensure!(
+        manifest
+            .get("features")
+            .and_then(|f| f.get("analysis"))
+            .is_some()
+    );
+    ensure!(
+        recipe.contains("--no-default-features")
+            && recipe.contains("zero tests")
+            && recipe.contains("--features analysis"),
+        "explain the feature-disabled zero-test trap"
+    );
+    Ok(())
+}
 
 /// Find the workspace root.
 fn workspace_root() -> PathBuf {
@@ -356,4 +416,57 @@ fn reference_cli_markers_are_paired() {
             "Unpaired HELP marker for {cmd}: open={has_open}, close={has_close}"
         );
     }
+}
+
+/// The operating guide, historical summary and workbench all lead to one
+/// active roadmap. General link checks strip fragments and skip the repo root.
+#[test]
+fn planning_pages_share_one_active_roadmap() -> anyhow::Result<()> {
+    use anyhow::{Context, ensure};
+
+    let root = workspace_root();
+    let read = |path: &str| std::fs::read_to_string(root.join(path));
+    let index: toml::Value = toml::from_str(&read(".tokmd-spec/index.toml")?)?;
+    let artifacts = index
+        .get("artifact")
+        .and_then(toml::Value::as_array)
+        .context("missing spec-index artifacts")?;
+    let mut active = artifacts.iter().filter(|item| {
+        item.get("kind").and_then(toml::Value::as_str) == Some("roadmap")
+            && item.get("status").and_then(toml::Value::as_str) == Some("active")
+    });
+    ensure!(
+        active
+            .next()
+            .and_then(|item| item.get("path"))
+            .and_then(toml::Value::as_str)
+            == Some("ROADMAP.md")
+            && active.next().is_none(),
+        "index exactly one active roadmap at the repository root"
+    );
+
+    let roadmap = read("ROADMAP.md")?;
+    ensure!(
+        roadmap
+            .lines()
+            .filter(|line| *line == "## Current Roadmap Status")
+            .count()
+            == 1,
+        "the current roadmap anchor must have a unique destination"
+    );
+    for link in extract_relative_links(&roadmap) {
+        ensure!(root.join(&link).exists(), "broken roadmap link to {link}");
+    }
+    for path in [
+        "docs/ROADMAP.md",
+        "docs/NOW.md",
+        "docs/NEXT.md",
+        "docs/release-readiness.md",
+    ] {
+        ensure!(
+            read(path)?.contains("](../ROADMAP.md#current-roadmap-status)"),
+            "{path} must link to the current roadmap"
+        );
+    }
+    Ok(())
 }

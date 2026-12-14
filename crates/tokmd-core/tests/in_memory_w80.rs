@@ -549,3 +549,222 @@ fn analyze_workflow_from_inputs_health_keeps_explicit_hidden_inputs() -> Result<
 
     Ok(())
 }
+
+#[cfg(unix)]
+#[test]
+fn virtual_prefix_keeps_unix_backslash_distinct_and_rejects_an_ambiguous_label() -> Result<()> {
+    let export = ExportSettings {
+        strip_prefix: Some("repo".into()),
+        ..Default::default()
+    };
+    let mut inputs = vec![
+        InMemoryFile::new(r"repo/src\work.rs", "fn flat() {}\n"),
+        InMemoryFile::new("repo/src/work.rs", "fn nested() {}\n"),
+    ];
+    let receipt = export_workflow_from_inputs(&inputs, &scan_options(), &export)?;
+    assert_eq!(
+        receipt
+            .data
+            .rows
+            .iter()
+            .map(|r| (r.path.as_str(), r.module.as_str()))
+            .collect::<Vec<_>>(),
+        [("src/work.rs", "src"), (r"src\work.rs", "(root)")]
+    );
+
+    inputs.push(InMemoryFile::new("src/work.rs", "fn third() {}\n"));
+    let error = export_workflow_from_inputs(&inputs, &scan_options(), &export).unwrap_err();
+    assert!(error.to_string().contains("strip prefix"), "{error}");
+    Ok(())
+}
+
+#[cfg(feature = "analysis")]
+#[test]
+fn explicit_in_memory_git_paths_agree_across_presets() -> Result<()> {
+    use anyhow::Context;
+    let inputs = [
+        InMemoryFile::new(".git/synthetic.rs", "fn hidden() {} // TODO\n"),
+        InMemoryFile::new("src/a.rs", "fn simple() {}\n"),
+    ];
+    for preset in ["receipt", "health", "supply"] {
+        let receipt = analyze_workflow_from_inputs(
+            &inputs,
+            &scan_options(),
+            &AnalyzeSettings {
+                preset: preset.to_owned(),
+                git: Some(false),
+                ..Default::default()
+            },
+        )?;
+        let totals = receipt.derived.context("missing inventory")?;
+        assert_eq!(totals.totals.files, 2, "{preset}");
+        if preset == "health" {
+            assert_eq!(totals.todo.context("missing tags")?.total, 1);
+            assert_eq!(
+                receipt
+                    .complexity
+                    .context("missing complexity")?
+                    .total_functions,
+                2
+            );
+        }
+    }
+    Ok(())
+}
+
+#[cfg(feature = "analysis")]
+#[test]
+fn explicit_inputs_are_independent_of_embedded_ignore_files_in_every_preset() -> Result<()> {
+    use anyhow::Context;
+    for ignore in [".ignore", ".tokeignore", ".gitignore", ".git/info/exclude"] {
+        let inputs = [
+            InMemoryFile::new("src/b.rs", "fn b() {} // TODO\n"),
+            InMemoryFile::new("src/b.png", [137, 80, 78, 71]),
+            InMemoryFile::new("src/a.rs", "fn a() {}\n"),
+            InMemoryFile::new(ignore, "src/b.*\n"),
+            InMemoryFile::new(".git/synthetic.rs", "fn hidden() {}\n"),
+        ];
+        for no_ignore in [false, true] {
+            let scan = ScanOptions {
+                no_ignore,
+                excluded: vec!["src/*".to_string()],
+                ..auto_scan_options()
+            };
+            let exported = export_workflow_from_inputs(&inputs, &scan, &ExportSettings::default())?;
+            let options = |preset: &str| AnalyzeSettings {
+                preset: preset.into(),
+                git: Some(false),
+                ..Default::default()
+            };
+            let pure = analyze_workflow_from_inputs(&inputs, &scan, &options("receipt"))?;
+            let reference = pure.derived.context("missing inventory")?;
+            for preset in ["health", "supply"] {
+                let receipt = analyze_workflow_from_inputs(&inputs, &scan, &options(preset))?;
+                let totals = receipt.derived.context("missing inventory")?;
+                assert_eq!(receipt.source.inputs, exported.scan.paths);
+                assert_eq!(
+                    totals.totals.files, reference.totals.files,
+                    "{ignore} {preset} {no_ignore}"
+                );
+                assert_eq!(
+                    totals.integrity.hash, reference.integrity.hash,
+                    "{ignore} {preset} {no_ignore}"
+                );
+                if preset == "health" {
+                    assert_eq!(totals.todo.context("missing tags")?.total, 1, "{ignore}");
+                    assert_eq!(
+                        receipt
+                            .complexity
+                            .context("missing complexity")?
+                            .total_functions,
+                        3,
+                        "{ignore}"
+                    );
+                } else {
+                    assert_eq!(
+                        receipt.assets.context("missing assets")?.total_files,
+                        1,
+                        "{ignore}"
+                    );
+                }
+            }
+        }
+    }
+    Ok(())
+}
+
+#[cfg(feature = "analysis")]
+#[test]
+fn in_memory_file_limit_selects_sorted_paths_without_changing_totals_or_source_order() -> Result<()>
+{
+    use anyhow::Context;
+    let mut inputs = [
+        InMemoryFile::new("./src/z.rs", "fn z() {} // TODO\n"),
+        InMemoryFile::new("src/b.rs", "fn b() {} // TODO\n"),
+        InMemoryFile::new("src/./a.rs", "fn a() {}\n"),
+    ];
+    for _ in 0..inputs.len() {
+        let scan = scan_options();
+        let export = export_workflow_from_inputs(&inputs, &scan, &ExportSettings::default())?;
+        for (cap, tags) in [(0, 0), (1, 0), (2, 1), (3, 2), (4, 2)] {
+            let request = AnalyzeSettings {
+                preset: "health".into(),
+                max_files: Some(cap),
+                git: Some(true),
+                ..Default::default()
+            };
+            let receipt = analyze_workflow_from_inputs(&inputs, &scan, &request)?;
+            assert_eq!(receipt.source.inputs, export.scan.paths);
+            assert!(receipt.git.is_none());
+            assert!(
+                receipt
+                    .warnings
+                    .iter()
+                    .any(|warning| warning.contains("no host root") && warning.contains("git"))
+            );
+            let derived = receipt.derived.context("missing inventory")?;
+            assert_eq!(derived.totals.files, 3);
+            assert_eq!(derived.totals.code, 3);
+            assert_eq!(
+                derived.todo.context("missing tags")?.total,
+                tags,
+                "limit {cap}"
+            );
+            assert_eq!(
+                receipt
+                    .complexity
+                    .context("missing complexity")?
+                    .total_functions,
+                cap.min(3)
+            );
+        }
+        inputs.rotate_left(1);
+    }
+    Ok(())
+}
+
+#[cfg(feature = "analysis")]
+#[test]
+fn extensionless_sdk_files_never_inherit_a_host_shebang() -> Result<()> {
+    use anyhow::Context;
+    let dir = tempfile::tempdir()?;
+    for name in ["inventorytask", "plain"] {
+        for parent in ["__tokmd_in_memory_detection__", "tools"] {
+            write_file(
+                dir.path(),
+                &format!("{parent}/{name}"),
+                "#!/usr/bin/env bash\necho host\n",
+            );
+        }
+    }
+    let inputs = [
+        InMemoryFile::new(
+            "tools/inventorytask",
+            "#!/usr/bin/env ruby\nputs 'supplied'\n",
+        ),
+        InMemoryFile::new("tools/plain", "no interpreter\n"),
+    ];
+    with_current_dir(dir.path(), || -> Result<()> {
+        let export =
+            export_workflow_from_inputs(&inputs, &scan_options(), &ExportSettings::default())?;
+        assert_eq!(export.data.rows.len(), 1);
+        let row = export.data.rows.first().context("missing script")?;
+        assert_eq!(row.path, "tools/inventorytask");
+        assert_eq!(row.lang, "Ruby");
+        for preset in ["receipt", "health", "supply"] {
+            let receipt = analyze_workflow_from_inputs(
+                &inputs,
+                &scan_options(),
+                &AnalyzeSettings {
+                    preset: preset.into(),
+                    git: Some(false),
+                    ..Default::default()
+                },
+            )?;
+            let report = receipt.derived.context("missing inventory")?;
+            assert_eq!(report.totals.files, 1, "{preset}");
+            assert_eq!(report.totals.code, 1, "{preset}");
+        }
+        Ok(())
+    })
+}
