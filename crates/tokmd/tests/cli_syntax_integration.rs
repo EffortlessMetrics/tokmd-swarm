@@ -262,14 +262,18 @@ fn syntax_rebases_case_variants_only_for_a_shared_directory() -> anyhow::Result<
 
     if shared {
         // The launcher may spell the temporary root with a short name.
-        let raw = tmp.path().join("vendor").join("project");
-        let relative = syntax(&raw, &["Source.rs"])?;
-        assert_eq!(receipt_paths(&relative)?, ["Source.rs"]);
-        assert_eq!(
-            relative.pointer("/receipts/0/status").and_then(Value::as_str),
-            Some("complete"),
-            "working directory {raw:?}, canonical directory {cwd:?}"
-        );
+        let raw = tmp.path().join("vendor/project");
+        let raw_input = tmp.path().join("VENDOR/project").join("Source.rs");
+        for (base, requested) in [
+            (&raw, raw_input.as_path()),
+            (&raw, input.as_path()),
+            (&cwd, raw_input.as_path()),
+            (&raw, std::path::Path::new("Source.rs")),
+        ] {
+            let arg = requested.to_str().context("temporary path")?;
+            let alternate = syntax(base, &[arg])?;
+            assert_eq!(alternate, packet, "cwd {base:?}, input {requested:?}");
+        }
     }
     Ok(())
 }

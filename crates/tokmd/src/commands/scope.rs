@@ -20,7 +20,7 @@ pub(super) fn scope_label(path: &Path, cwd: &Path) -> Result<String> {
             return relative_label(&prefix.join(suffix));
         }
         #[cfg(windows)]
-        if let Some(suffix) = case_alias_suffix(path, dir, cwd) {
+        if let Some(suffix) = windows_alias_suffix(path, dir, cwd) {
             return relative_label(&prefix.join(suffix));
         }
         prefix.push("..");
@@ -72,19 +72,43 @@ fn same_volume_paths<'a>(path: &'a Path, cwd: &'a Path) -> Result<(&'a Path, &'a
     Ok((path, cwd))
 }
 
-// A Windows directory may be case-sensitive. Only rebase a case variant
-// after the filesystem confirms the common ancestor. Never canonicalize
+// A Windows directory may be case-sensitive. Accept alternate spellings
+// only after the filesystem confirms the common ancestor. Never resolve
 // the suffix, which can include a symlink or a literal ".." component.
 #[cfg(windows)]
-fn case_alias_suffix<'a>(path: &'a Path, dir: &Path, cwd: &Path) -> Option<&'a Path> {
+fn windows_alias_suffix<'a>(path: &'a Path, dir: &Path, cwd: &Path) -> Option<&'a Path> {
+    use std::ffi::OsStr;
+    use std::os::windows::fs::MetadataExt;
+
+    // Short names such as RUNNER~1 can appear in a launcher's temp path.
+    // A tilde is a reason to check the directory, never proof of identity.
+    fn may_be_short(name: &OsStr) -> bool {
+        name.as_encoded_bytes()
+            .windows(2)
+            .any(|pair| matches!(pair, [b'~', b'0'..=b'9']))
+    }
+
     let mut suffix = path.components();
-    for expected in dir.components() {
+    for (depth, expected) in dir.components().enumerate() {
         let actual = suffix.next()?.as_os_str();
         let name = expected.as_os_str();
-        if !actual.eq_ignore_ascii_case(name)
-            && actual.to_str()?.to_uppercase() != name.to_str()?.to_uppercase()
+        if actual.eq_ignore_ascii_case(name)
+            || actual.to_str()?.to_uppercase() == name.to_str()?.to_uppercase()
         {
+            continue;
+        }
+        if !may_be_short(actual) && !may_be_short(name) {
             return None;
+        }
+        // Do not mistake a deliberately named symlink or junction for a
+        // DOS alias, even when following it would lead to the same target.
+        const FILE_ATTRIBUTE_REPARSE_POINT: u32 = 0x400;
+        for spelling in [dir, path] {
+            let prefix: PathBuf = spelling.components().take(depth + 1).collect();
+            let entry = cwd.join(prefix).symlink_metadata().ok()?;
+            if entry.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT != 0 {
+                return None;
+            }
         }
     }
     let candidate = path.ancestors().nth(suffix.clone().count())?;
