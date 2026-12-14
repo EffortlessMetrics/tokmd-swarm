@@ -623,7 +623,11 @@ reason = "A malformed exception must stop the checker."
 "#,
         )?;
         let error = fixture_blob_policy(&malformed).err().context("bad glob")?;
-        assert!(error.to_string().contains("invalid fixture blob allow glob"));
+        assert!(
+            error
+                .to_string()
+                .contains("invalid fixture blob allow glob")
+        );
         Ok(())
     }
 
