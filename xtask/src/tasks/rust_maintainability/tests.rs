@@ -2,6 +2,23 @@ use super::*;
 use serde_json::Value;
 use std::fs;
 
+// Check the compiled inputs even on a shallow checkout. Full source
+// comparison still requires the pinned Git commit and stays advisory.
+#[test]
+fn baseline_matches_the_compiled_lockfile_and_syntax_limit() -> Result<()> {
+    let baseline: Value = serde_json::from_str(BASELINE)?;
+    ensure!(
+        baseline.get("analyzer_lock_blake3").and_then(Value::as_str)
+            == Some(analyzer_lock_blake3().as_str()),
+        "Cargo.lock changed. Review cargo --locked xtask rust-maintainability --emit-baseline against the committed receipt"
+    );
+    ensure!(
+        baseline.get("max_source_bytes") == Some(&serde_json::json!(DEFAULT_MAX_SYNTAX_BYTES)),
+        "Syntax byte limit changed. Review the Rust callable baseline"
+    );
+    Ok(())
+}
+
 struct Repo(tempfile::TempDir);
 impl Repo {
     fn init() -> Result<Self> {

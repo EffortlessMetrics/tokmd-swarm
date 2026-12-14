@@ -1,7 +1,7 @@
 //! Check both stages at which Tokei can omit selected input.
 
-use std::path::Path;
-use std::sync::OnceLock;
+use std::path::{Path, PathBuf};
+use std::sync::{Mutex, OnceLock, PoisonError};
 
 use anyhow::Result;
 use ignore::{
@@ -10,17 +10,19 @@ use ignore::{
 };
 use tokei::{Config, Languages};
 
-use crate::ignore_patterns;
+use crate::{ignore_patterns, walk::PathSelector};
 
 // Tokei 14 logs and discards walker errors before a language can be marked
 // inaccurate. Validate the same selection first, then leave counting to Tokei.
-// This adds a traversal without source-content reads or a retained inventory; it
-// does not make the two passes an atomic snapshot of a changing filesystem.
+// Analysis can keep the smallest N selected paths during this traversal,
+// including assets without a language report. A plain inventory retains none.
+// The two passes are not an atomic snapshot of a changing filesystem.
 pub(super) fn ensure_complete_walk(
     paths: &[&Path],
     excluded: &[&str],
     config: &Config,
-) -> Result<()> {
+    max_files: Option<usize>,
+) -> Result<Vec<PathBuf>> {
     let (overrides, subtrees) = walk_exclusions(excluded)?;
     // Walkers always enter explicit roots. Only a proven full-subtree CLI
     // override can omit that validation; a bare directory exclusion cannot.
@@ -28,7 +30,7 @@ pub(super) fn ensure_complete_walk(
         subtrees.is_empty() || !path.is_dir() || !subtrees.matched(path, true).is_ignore()
     });
     let Some(first) = paths.next() else {
-        return Ok(());
+        return Ok(Vec::new());
     };
     let mut walker = WalkBuilder::new(first);
     for path in paths {
@@ -38,7 +40,7 @@ pub(super) fn ensure_complete_walk(
         walker.overrides(overrides.build()?);
     }
     apply_ignore_settings(&mut walker, config);
-    check_access(&walker)
+    check_access(&walker, max_files)
 }
 
 // Only full-subtree patterns may skip the validation of an explicit root.
@@ -76,7 +78,8 @@ fn apply_ignore_settings(walker: &mut WalkBuilder, config: &Config) {
         .parents(ignore && !config.no_ignore_parent.unwrap_or(false));
 }
 
-fn check_access(walker: &WalkBuilder) -> Result<()> {
+fn check_access(walker: &WalkBuilder, max_files: Option<usize>) -> Result<Vec<PathBuf>> {
+    let selected = (max_files != Some(0)).then(|| Mutex::new(PathSelector::new(max_files)));
     // Keep Tokei's walker adapter as well as its selection settings. Parent
     // ignore-file parse errors have no entry depth; preserve their existing
     // best-effort handling rather than calling them directory read failures.
@@ -86,6 +89,17 @@ fn check_access(walker: &WalkBuilder) -> Result<()> {
             Err(error) if error.depth().is_some() && error.is_io() => {
                 failure.get_or_init(|| error);
                 WalkState::Quit
+            }
+            Ok(entry) => {
+                if let Some(selected) = &selected
+                    && entry.file_type().is_some_and(|kind| kind.is_file())
+                {
+                    selected
+                        .lock()
+                        .unwrap_or_else(PoisonError::into_inner)
+                        .push(entry.into_path());
+                }
+                WalkState::Continue
             }
             _ => WalkState::Continue,
         })
@@ -99,7 +113,12 @@ fn check_access(walker: &WalkBuilder) -> Result<()> {
             None => anyhow::anyhow!(message),
         });
     }
-    Ok(())
+    Ok(selected.map_or_else(Vec::new, |files| {
+        files
+            .into_inner()
+            .unwrap_or_else(PoisonError::into_inner)
+            .finish()
+    }))
 }
 
 /// Validate caller-facing names before a model can merge lossy labels. Choose the

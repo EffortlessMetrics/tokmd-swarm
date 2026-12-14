@@ -23,6 +23,7 @@ pub(crate) mod packet;
 pub(crate) mod render;
 #[cfg(feature = "analysis")]
 pub(crate) mod run;
+mod scope;
 pub(crate) mod sensor;
 #[cfg(feature = "ast")]
 pub(crate) mod syntax;

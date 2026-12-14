@@ -124,7 +124,29 @@ Packet status is `complete` when all file receipts are complete, `partial` when
 one or more file receipts are advisory or the scoped path set is empty, and
 `failed` when requested inputs are missing, unreadable, or cannot be walked. A
 failed packet is printed before the command exits nonzero so bots can attach or
-inspect the named error.
+inspect the named error. The standalone command keeps receipts from readable
+roots even when another requested root cannot be walked.
+
+The standalone command uses the same native path selection as the scan and
+packet commands. Directory inputs include eligible untracked files. Hidden
+files, ignore rules and exclusion patterns follow the global scan flags.
+An explicitly named file takes precedence over exclusions. Overlapping roots
+produce one receipt per selected file. A file alias keeps the caller’s name
+and uses the target extension for parser selection. The generated and vendor
+policy checks both names. Paths use `/` between components and preserve
+literal backslashes in Unix filenames. Absolute inputs on the same volume
+are expressed relative to the working directory. Shared ancestors outside
+that scope do not cause a source to be marked as generated or vendored.
+An explicit input on another volume produces an error because it cannot
+be expressed in this path namespace.
+
+The file producer opens each file and checks its size before reading its
+contents. Generated and vendor policy runs first, followed by parser support
+and then the per-file `--max-bytes` limit. These three advisory outcomes report
+the observed size without decoding any bytes. A file exactly at the limit
+is eligible. An eligible source must be complete UTF-8. A read error or a
+detected size change fails that input and the packet. The CLI and packet
+generator use the same rules.
 
 A syntax parse receipt uses schema family `tokmd.syntax_receipt.v1`:
 
@@ -345,7 +367,9 @@ The Python first slice populates:
 ### Lexical exports
 
 A local declaration stays in `symbols`. TypeScript and TSX exports stop at
-function bodies, variable initializers and object literals. A class member
+function bodies, variable initializers and object literals. Parentheses, type
+assertions, `satisfies`, non-null assertions and generic instantiation preserve
+the default export's value. A class member
 marked `private` or `protected` or named with `#` stays out of `exports`.
 Inside a TypeScript namespace, each enclosing namespace must also be
 explicitly exported. Ambient declarations and merged namespaces can have
