@@ -333,3 +333,85 @@ fn c_family_shares_operator_table() {
     assert_eq!(c_ops, csharp_ops);
     assert_eq!(c_ops, php_ops);
 }
+
+#[test]
+fn borrowed_tokens_keep_longest_matches_and_quoted_operands() {
+    let code = String::from(r#"δ>>>=变量 δ>>>=变量 "a\"b" '🦀' _"#);
+    let tokens = tokenize_for_halstead(&code, "TypeScript");
+    assert_eq!(tokens.operators.len(), 1);
+    assert_eq!(tokens.operators.get(">>>="), Some(&2));
+    assert_eq!(tokens.total_operators, 2);
+    assert_eq!(tokens.total_operands, 7);
+    assert_eq!(tokens.operands.len(), 4);
+    assert!(tokens.operands.contains("变量"));
+    assert!(tokens.operands.contains("<string>"));
+    assert!(tokens.operands.contains("_"));
+    // The first identifier is a slice of the input, even after a repeat.
+    assert_eq!(
+        tokens.operands.get("δ").map(|s| s.as_ptr()),
+        Some(code.as_ptr())
+    );
+}
+
+#[test]
+fn every_declared_operator_round_trips_beside_unicode() {
+    for lang in [
+        "Rust",
+        "JavaScript",
+        "TypeScript",
+        "Python",
+        "Go",
+        "C",
+        "C++",
+        "Java",
+        "C#",
+        "PHP",
+        "Ruby",
+    ] {
+        let ops = operators_for_lang(lang);
+        assert!(!ops.is_empty());
+        for &op in ops {
+            let code = format!("π {op} 日");
+            let tokens = tokenize_for_halstead(&code, lang);
+            assert_eq!(tokens.total_operators, 1, "{lang} {op}");
+            assert_eq!(tokens.operators.get(op), Some(&1), "{lang} {op}");
+            assert_eq!(tokens.total_operands, 2, "{lang} {op}");
+            if op.starts_with(|c: char| c.is_ascii_punctuation()) {
+                assert!(op.is_ascii() && op.len() <= 4, "{lang} {op}");
+                let adjacent = format!("π{op}日");
+                let next = tokenize_for_halstead(&adjacent, lang);
+                assert_eq!(next.operators, tokens.operators, "{lang} {op}");
+                assert_eq!(next.operands, tokens.operands, "{lang} {op}");
+            }
+        }
+    }
+}
+
+#[test]
+fn shared_tables_retain_cross_file_counts_after_sources_are_dropped() -> anyhow::Result<()> {
+    use crate::halstead::operators::vocabulary;
+
+    assert!(std::ptr::eq(
+        vocabulary("JavaScript"),
+        vocabulary("TYPESCRIPT")
+    ));
+    assert!(std::ptr::eq(vocabulary("C"), vocabulary("php")));
+    assert!(!std::ptr::eq(vocabulary("Rust"), vocabulary("Go")));
+
+    let dir = tempfile::tempdir()?;
+    std::fs::write(dir.path().join("one.rs"), "let δ = 9;")?;
+    std::fs::write(dir.path().join("two.js"), "const δ = 9;")?;
+    let export = make_export(vec![
+        make_row("one.rs", "Rust"),
+        make_row("two.js", "JavaScript"),
+    ]);
+    let files = [PathBuf::from("one.rs"), PathBuf::from("two.js")];
+    let report = build_halstead_report(dir.path(), &files, &export, &no_limits())?;
+    assert_eq!(report.distinct_operators, 3);
+    assert_eq!(report.distinct_operands, 2);
+    assert_eq!(report.total_operators, 4);
+    assert_eq!(report.total_operands, 4);
+    assert_eq!(report.vocabulary, 5);
+    assert_eq!(report.length, 8);
+    Ok(())
+}

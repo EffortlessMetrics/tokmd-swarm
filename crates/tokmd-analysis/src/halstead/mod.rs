@@ -11,12 +11,15 @@ use tokmd_analysis_types::{AnalysisLimits, normalize_path};
 mod operators;
 mod tokenizer;
 
-pub(crate) use operators::is_halstead_lang;
 #[cfg(test)]
-pub(crate) use operators::operators_for_lang;
+pub(crate) use operators::{is_halstead_lang, operators_for_lang};
 #[cfg(test)]
 pub(crate) use tokenizer::FileTokenCounts;
-pub(crate) use tokenizer::tokenize_for_halstead;
+
+#[cfg(test)]
+pub(crate) fn tokenize_for_halstead<'a>(text: &'a str, lang: &str) -> FileTokenCounts<'a> {
+    tokenizer::tokenize_for_halstead(text, operators::vocabulary(lang))
+}
 
 #[cfg(test)]
 #[path = "tests.rs"]
@@ -34,7 +37,7 @@ pub(crate) fn build_halstead_report(
         row_map.insert(normalize_path(&row.path, root), row);
     }
 
-    let mut all_operators: BTreeMap<String, usize> = BTreeMap::new();
+    let mut all_operators = BTreeSet::<&str>::new();
     let mut all_operands: BTreeSet<String> = BTreeSet::new();
     let mut total_ops = 0usize;
     let mut total_opds = 0usize;
@@ -49,7 +52,8 @@ pub(crate) fn build_halstead_report(
             Some(r) => *r,
             None => continue,
         };
-        if !is_halstead_lang(&row.lang) {
+        let vocabulary = operators::vocabulary(&row.lang);
+        if vocabulary.is_empty() {
             continue;
         }
 
@@ -62,13 +66,13 @@ pub(crate) fn build_halstead_report(
         let Some(text) = sample.as_text() else {
             continue;
         };
-        let lang_lower = row.lang.to_lowercase();
-        let counts = tokenize_for_halstead(text, &lang_lower);
-
-        for (op, count) in counts.operators {
-            *all_operators.entry(op).or_insert(0) += count;
+        let counts = tokenizer::tokenize_for_halstead(text, vocabulary);
+        all_operators.extend(counts.operators.into_keys());
+        for word in counts.operands {
+            if !all_operands.contains(word) {
+                all_operands.insert(word.to_owned());
+            }
         }
-        all_operands.extend(counts.operands);
         total_ops += counts.total_operators;
         total_opds += counts.total_operands;
     }
