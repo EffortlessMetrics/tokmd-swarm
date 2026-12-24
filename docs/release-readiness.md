@@ -317,6 +317,35 @@ assets or registry visibility, run exact released-artifact consumer smoke, or
 authorize GHCR/Action alias promotion. Continue the publication, candidate,
 release-object, registry, consumer, and alias gates separately.
 
+### Public import preflight
+
+For stable, after the history-preserving publication merge and alignment,
+prove the exact public import on protected `EffortlessMetrics/tokmd:main`.
+Start in the clean aligned checkout. Confirm that the first parent is the
+recorded prior public main, the second parent is the reviewed swarm head,
+and the import tree equals that second parent's tree. The preparation
+preflight above remains evidence for its original source only.
+
+```bash
+SOURCE_SHA="$(git rev-parse HEAD^{commit})"
+AFFECTED_BASE_SHA="$(git rev-parse HEAD^1)"
+EXPECTED_VERSION="$(cargo metadata --locked --no-deps --format-version 1 | jq -er '.packages[] | select(.name == "tokmd") | .version')"
+gh workflow run release-preflight.yml \
+  --repo EffortlessMetrics/tokmd \
+  --ref main \
+  -f source_sha="$SOURCE_SHA" \
+  -f affected_base_sha="$AFFECTED_BASE_SHA" \
+  -f expected_version="$EXPECTED_VERSION" \
+  -f release_kind=stable
+```
+
+Find the unique public dispatch by its title, time and head SHA. Check its
+terminal receipt and record the exact IDs and SHA-256 digest for
+[stable component readback](specs/release-status.md#stable-component-readback).
+Keep this evidence and the candidate proof together. Both must finish
+before the original tag push, even on a later release retry. Dispatching
+preflight gives no authority to create a tag or publish.
+
 ## Open first
 
 1. `version-consistency` output.

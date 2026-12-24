@@ -242,8 +242,14 @@ aligned publication merge commit.
 
 ## 3. Prove the unchanged final source before tagging
 
+For stable, run the [public import preflight](../release-readiness.md#public-import-preflight)
+after alignment. Keep its run, attempt, job, upload digest and artifact ID.
+The earlier swarm check covers the preparation commit. The public proof
+covers the new two-parent commit and its first parent.
+
 Dispatch the release-candidate proof from `EffortlessMetrics/tokmd` against the
-exact aligned publication commit.
+exact aligned publication commit. Both stable proofs must succeed before
+the original tag push. Retrying that push workflow cannot move the cutoff.
 
 The candidate receipt must bind at least:
 
@@ -339,9 +345,15 @@ existence; prereleases intentionally do not replace the latest stable card.
 
 ## 5. Run exact-artifact consumer proof
 
-Dispatch `.github/workflows/release-consumer-smoke.yml` against the publication
-repository and exact tag. It must consume downloaded release artifacts rather
-than rebuilding substitutes.
+For stable, retain the installed consumer v2 aggregate from the reusable
+consumer job inside the same tag-push attempt as the publisher and
+finalization. The [component verifier](../specs/release-status.md#stable-component-readback)
+binds those three artifacts together.
+
+For a separate recheck, dispatch `.github/workflows/release-consumer-smoke.yml`
+against the publication repository and exact tag. It must consume downloaded
+release artifacts. Its separate run cannot replace missing evidence from the
+tag-push attempt.
 
 Required surfaces are release-policy dependent, but the 1.15 train includes:
 

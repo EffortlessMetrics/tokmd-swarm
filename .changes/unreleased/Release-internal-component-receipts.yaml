@@ -1,0 +1,3 @@
+component: Release
+kind: internal
+body: "Read back exact stable release components from hosted attempts and published identities through xtask release-status."

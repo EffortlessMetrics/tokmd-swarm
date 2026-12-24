@@ -11,9 +11,9 @@ use serde_json::Value;
 use super::{ReleaseState, StateFact, state_fact};
 
 #[path = "preflight_github.rs"]
-mod github;
+pub(super) mod github;
 #[path = "preflight_archive.rs"]
-mod preflight_archive;
+pub(super) mod preflight_archive;
 
 const WORKFLOW: &str = ".github/workflows/release-preflight.yml";
 const WORKFLOW_BYTES: &[u8] = include_bytes!("../../../.github/workflows/release-preflight.yml");
@@ -24,7 +24,7 @@ const MAX_ARCHIVE: usize = 64 << 20;
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
-struct Manifest {
+pub(super) struct Manifest {
     repository: String,
     tag: String,
     source_sha: String,
@@ -55,6 +55,12 @@ impl Manifest {
         f.take(16385).read_to_end(&mut bytes)?;
         ensure!(bytes.len() <= 16384, "oversized preflight manifest");
         let m: Self = serde_json::from_slice(&bytes).context("parse preflight expectations")?;
+        m.validate(tag, sha, version)?;
+        Ok(m)
+    }
+
+    pub(super) fn validate(&self, tag: &str, sha: &str, version: &str) -> Result<()> {
+        let m = self;
         ensure!(
             matches!(
                 m.repository.as_str(),
@@ -90,7 +96,11 @@ impl Manifest {
             digest.len() == 64 && lower_hex(digest),
             "invalid SHA-256 digest"
         );
-        Ok(m)
+        Ok(())
+    }
+
+    pub(super) fn identifies_import(&self, repository: &str, base: &str) -> bool {
+        self.repository == repository && self.affected_base_sha == base
     }
 }
 
@@ -251,9 +261,27 @@ fn check_artifact(a: &Value, m: &Manifest, repo_id: u64, run_head: &str) -> Resu
 }
 
 fn check_upload_log(bytes: Vec<u8>, step: u64, m: &Manifest) -> Result<()> {
+    verify_upload(
+        bytes,
+        JOB,
+        step,
+        &format!("release-preflight-{}", m.source_sha),
+        m.artifact_id,
+        &m.artifact_digest,
+    )
+}
+
+pub(super) fn verify_upload(
+    bytes: Vec<u8>,
+    job: &str,
+    step: u64,
+    name: &str,
+    id: u64,
+    artifact_digest: &str,
+) -> Result<()> {
     let mut archive = preflight_archive::open_archive(bytes)?;
     // The provider separates step output in its attempt ZIP; other steps cannot supply this entry.
-    let prefix = format!("{JOB}/{step}_");
+    let prefix = format!("{job}/{step}_");
     let mut members = Vec::new();
     for name in archive.file_names() {
         let name = name?;
@@ -272,13 +300,10 @@ fn check_upload_log(bytes: Vec<u8>, step: u64, m: &Manifest) -> Result<()> {
     let mut log = String::new();
     entry.take((1 << 20) + 1).read_to_string(&mut log)?;
     ensure!(log.len() <= 1 << 20, "upload log is too large");
-    let artifact = format!(
-        "Artifact release-preflight-{} successfully finalized. Artifact ID {}",
-        m.source_sha, m.artifact_id
-    );
+    let artifact = format!("Artifact {name} successfully finalized. Artifact ID {id}");
     let digest = format!(
         "SHA256 digest of uploaded artifact is {}",
-        m.artifact_digest
+        artifact_digest
             .strip_prefix("sha256:")
             .context("missing digest")?
     );
@@ -314,7 +339,7 @@ fn check_upload_log(bytes: Vec<u8>, step: u64, m: &Manifest) -> Result<()> {
     Ok(())
 }
 
-fn check_digest(blob: &[u8], expected: &str) -> Result<()> {
+pub(super) fn check_digest(blob: &[u8], expected: &str) -> Result<()> {
     use std::fmt::Write as _;
     let mut actual = String::from("sha256:");
     for byte in Sha256::digest(blob) {
@@ -343,6 +368,15 @@ fn pending_fact(run: &Value, workflow: &[u8]) -> Result<Option<StateFact>> {
 }
 
 fn observe(m: &Manifest, version: &str, binding: Binding) -> Result<StateFact> {
+    Ok(observe_attempt(m, version, binding, false)?.0)
+}
+
+pub(super) fn observe_attempt(
+    m: &Manifest,
+    version: &str,
+    binding: Binding,
+    with_times: bool,
+) -> Result<(StateFact, Option<time::OffsetDateTime>)> {
     let client = github::Client::new();
     let repo = format!("repos/{}", m.repository);
     binding.check_remote(&client, m)?;
@@ -360,7 +394,7 @@ fn observe(m: &Manifest, version: &str, binding: Binding) -> Result<StateFact> {
         1 << 20,
     )?;
     if let Some(pending) = pending_fact(&run, &workflow)? {
-        return Ok(pending);
+        return Ok((pending, None));
     }
     let jobs = client.json(&format!("{attempt}/jobs?per_page=100"))?;
     let (job, step) = check_job(&jobs, m, run_head)?;
@@ -426,7 +460,24 @@ fn observe(m: &Manifest, version: &str, binding: Binding) -> Result<StateFact> {
     {
         evidence.push_str(&format!(" pre-tag protected-main={}", m.source_sha));
     }
-    Ok(fact)
+    let finished = if with_times && fact.state == ReleaseState::Passed {
+        let parse = |v: &Value| -> Result<time::OffsetDateTime> {
+            Ok(time::OffsetDateTime::parse(
+                v.as_str().context("missing attempt time")?,
+                &time::format_description::well_known::Rfc3339,
+            )?)
+        };
+        let finished = parse(field(&run, "/updated_at"))?;
+        let completed = parse(field(job, "/completed_at"))?;
+        ensure!(
+            parse(field(&run, "/run_started_at"))? <= completed && completed <= finished,
+            "invalid preflight job interval"
+        );
+        Some(finished)
+    } else {
+        None
+    };
+    Ok((fact, finished))
 }
 
 #[cfg(test)]

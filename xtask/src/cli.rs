@@ -1953,6 +1953,14 @@ pub struct ReleaseStatusArgs {
     #[arg(long, value_name = "PATH")]
     pub fixture: Option<std::path::PathBuf>,
 
+    /// Read back stable release components from the official producers (lookup coordinates only)
+    #[arg(
+        long,
+        value_name = "PATH",
+        conflicts_with_all = ["fixture", "preflight_manifest", "preflight_source"]
+    )]
+    pub component_manifest: Option<std::path::PathBuf>,
+
     /// Inspect the hosted preflight run and artifact identified by this manifest
     #[arg(long, value_name = "PATH", conflicts_with = "fixture")]
     pub preflight_manifest: Option<std::path::PathBuf>,

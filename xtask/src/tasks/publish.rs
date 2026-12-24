@@ -334,6 +334,10 @@ fn path_is_within(path: &Path, parent: &Path) -> bool {
     }
 }
 
+/// Read-only validation of the existing plan and receipt for stable release status.
+#[path = "release_status/registry.rs"]
+pub(super) mod status;
+
 /// Publish all workspace crates in dependency order.
 pub fn run(args: PublishArgs) -> Result<()> {
     // Keep the historical hidden alias behavior identical to --dry-run.
@@ -639,6 +643,22 @@ fn build_publish_identity(
         bail!("receipt-backed publication requires a clean, committed worktree");
     }
 
+    derive_publish_identity(
+        metadata,
+        plan,
+        bootstrap,
+        git_identity_value("HEAD^{commit}")?,
+        git_identity_value("HEAD^{tree}")?,
+    )
+}
+
+fn derive_publish_identity(
+    metadata: &Metadata,
+    plan: &PublishPlan,
+    bootstrap: &BTreeSet<String>,
+    source_commit: String,
+    source_tree: String,
+) -> Result<PublishIdentity> {
     let planned: BTreeSet<&str> = plan.publish_order.iter().map(String::as_str).collect();
     let root = metadata.workspace_root.as_std_path();
     let mut manifest_digests = BTreeMap::new();
@@ -678,8 +698,8 @@ fn build_publish_identity(
     })?;
 
     Ok(PublishIdentity {
-        source_commit: git_identity_value("HEAD^{commit}")?,
-        source_tree: git_identity_value("HEAD^{tree}")?,
+        source_commit,
+        source_tree,
         registry_id: PUBLISH_REGISTRY_ID.to_string(),
         workspace_version: plan.workspace_version.clone(),
         plan_digest,
