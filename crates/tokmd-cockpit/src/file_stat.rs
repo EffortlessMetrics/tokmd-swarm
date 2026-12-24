@@ -3,6 +3,7 @@
 /// File stat from git diff --numstat.
 #[derive(Debug, Clone)]
 pub struct FileStat {
+    /// Repository-relative UTF-8 destination, or the original path for a deletion.
     pub path: String,
     pub insertions: usize,
     pub deletions: usize,

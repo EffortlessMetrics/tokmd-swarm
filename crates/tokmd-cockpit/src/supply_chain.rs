@@ -10,7 +10,7 @@ use tokmd_types::cockpit::{
     Vulnerability,
 };
 
-use crate::FileStat;
+use crate::change_surface::GitChanges;
 
 /// Compute supply-chain gate evidence.
 ///
@@ -19,18 +19,29 @@ use crate::FileStat;
 #[cfg(feature = "git")]
 pub(crate) fn compute_supply_chain_gate(
     repo_root: &Path,
-    changed_files: &[FileStat],
+    changes: &GitChanges,
 ) -> Result<Option<SupplyChainGate>> {
-    let lock_changed = changed_files.iter().any(|f| f.path.ends_with("Cargo.lock"));
-    if !lock_changed {
+    // An audit from the repository root can only speak for the root
+    // lockfile. Keep moved-away and nested locks visible as untested.
+    let is_lock = |path: &str| path == "Cargo.lock" || path.ends_with("/Cargo.lock");
+    let mut relevant = Vec::new();
+    for (old, path) in changes.pairs() {
+        if is_lock(path) || old.is_some_and(is_lock) {
+            relevant.extend(old.into_iter().chain([path]).map(str::to_owned));
+        }
+    }
+    if relevant.is_empty() {
         return Ok(None);
+    }
+    if !relevant.iter().any(|p| p == "Cargo.lock") || !repo_root.join("Cargo.lock").is_file() {
+        return Ok(Some(pending_supply_chain_gate(relevant)));
     }
 
     let check = Command::new("cargo").arg("audit").arg("--version").output();
     let audit_available = check.as_ref().map(|o| o.status.success()).unwrap_or(false);
 
     if !audit_available {
-        return Ok(Some(pending_supply_chain_gate()));
+        return Ok(Some(pending_supply_chain_gate(relevant)));
     }
 
     let audit_output = Command::new("cargo")
@@ -40,11 +51,19 @@ pub(crate) fn compute_supply_chain_gate(
 
     let output = match audit_output {
         Ok(o) => o,
-        Err(_) => return Ok(Some(pending_supply_chain_gate())),
+        Err(_) => return Ok(Some(pending_supply_chain_gate(relevant))),
     };
 
     let stdout = String::from_utf8_lossy(&output.stdout);
     let (vulnerabilities, advisory_db_version, status) = parse_audit_output(&stdout);
+    if status == GateStatus::Pending || (!output.status.success() && status == GateStatus::Pass) {
+        return Ok(Some(pending_supply_chain_gate(relevant)));
+    }
+    let status = if status == GateStatus::Pass && relevant.len() > 1 {
+        GateStatus::Pending
+    } else {
+        status
+    };
 
     Ok(Some(SupplyChainGate {
         meta: GateMeta {
@@ -52,9 +71,9 @@ pub(crate) fn compute_supply_chain_gate(
             source: EvidenceSource::RanLocal,
             commit_match: CommitMatch::Unknown,
             scope: ScopeCoverage {
-                relevant: vec!["Cargo.lock".to_string()],
+                ratio: 1.0 / relevant.len() as f64,
+                relevant,
                 tested: vec!["Cargo.lock".to_string()],
-                ratio: 1.0,
                 lines_relevant: None,
                 lines_tested: None,
             },
@@ -67,14 +86,14 @@ pub(crate) fn compute_supply_chain_gate(
     }))
 }
 
-fn pending_supply_chain_gate() -> SupplyChainGate {
+fn pending_supply_chain_gate(relevant: Vec<String>) -> SupplyChainGate {
     SupplyChainGate {
         meta: GateMeta {
             status: GateStatus::Pending,
             source: EvidenceSource::RanLocal,
             commit_match: CommitMatch::Unknown,
             scope: ScopeCoverage {
-                relevant: vec!["Cargo.lock".to_string()],
+                relevant,
                 tested: Vec::new(),
                 ratio: 0.0,
                 lines_relevant: None,
@@ -96,10 +115,10 @@ fn parse_audit_output(stdout: &str) -> (Vec<Vulnerability>, Option<String>, Gate
         Ok(audit) => {
             let db_version = audit.database.and_then(|db| db.version);
 
-            let vulns: Vec<Vulnerability> = audit
-                .vulnerabilities
-                .and_then(|v| v.list)
-                .unwrap_or_default()
+            let Some(entries) = audit.vulnerabilities.and_then(|v| v.list) else {
+                return (Vec::new(), db_version, GateStatus::Pending);
+            };
+            let vulns: Vec<Vulnerability> = entries
                 .into_iter()
                 .filter_map(|entry| {
                     let advisory = entry.advisory?;
@@ -176,7 +195,7 @@ mod tests {
 
     #[test]
     fn pending_gate_records_cargo_lock_as_untested() {
-        let gate = pending_supply_chain_gate();
+        let gate = pending_supply_chain_gate(vec!["Cargo.lock".to_owned()]);
 
         assert_eq!(gate.meta.status, GateStatus::Pending);
         assert_eq!(gate.meta.scope.relevant, vec!["Cargo.lock"]);
@@ -238,6 +257,13 @@ mod tests {
         assert_eq!(status, GateStatus::Pass);
         assert_eq!(db_version.as_deref(), Some("2026-05-08"));
         assert!(vulns.is_empty());
+    }
+
+    #[test]
+    fn a_missing_audit_inventory_is_not_an_empty_inventory() {
+        for payload in ["{}", r#"{"vulnerabilities":{}}"#] {
+            assert_eq!(parse_audit_output(payload).2, GateStatus::Pending);
+        }
     }
 
     #[test]

@@ -98,7 +98,16 @@ pub(crate) fn write_context_bundle_output<W: Write>(
     compress: bool,
     sources: &SourcePaths<'_>,
 ) -> anyhow::Result<()> {
-    write_bundle_output(w, selected, compress, FullRead::Stream, sources)
+    write_bundle_output(w, selected, compress, FullRead::Stream, sources)?;
+    Ok(())
+}
+
+/// Actual source bytes dropped by head/tail limits, before any whitespace
+/// compression. A selected head/tail file may fit without an omission.
+#[derive(Clone, Copy, Default)]
+pub(crate) struct HeadTailOmissions {
+    pub(crate) files: usize,
+    pub(crate) bytes: u128,
 }
 
 /// Handoff's existing uncompressed Full policy validates UTF-8. Context's
@@ -108,7 +117,7 @@ pub(crate) fn write_handoff_bundle_output<W: Write>(
     selected: &[ContextFileRow],
     compress: bool,
     sources: &SourcePaths<'_>,
-) -> anyhow::Result<()> {
+) -> anyhow::Result<HeadTailOmissions> {
     write_bundle_output(w, selected, compress, FullRead::Utf8, sources)
 }
 
@@ -124,7 +133,8 @@ fn write_bundle_output<W: Write>(
     compress: bool,
     full_read: FullRead,
     sources: &SourcePaths<'_>,
-) -> anyhow::Result<()> {
+) -> anyhow::Result<HeadTailOmissions> {
+    let mut omissions = HeadTailOmissions::default();
     for file in selected {
         let path = sources.resolve(&file.path)?;
         // Full and HeadTail must open/read directly: exists() hides IO errors
@@ -176,7 +186,11 @@ fn write_bundle_output<W: Write>(
             }
             InclusionPolicy::HeadTail => {
                 writeln!(w, "// === {} ===", file.path)?;
-                write_head_tail(w, &path, file, compress)?;
+                let omitted = write_head_tail(w, &path, file, compress)?;
+                if omitted > 0 {
+                    omissions.files += 1;
+                    omissions.bytes += omitted as u128;
+                }
                 writeln!(w)?;
             }
             InclusionPolicy::Summary | InclusionPolicy::Skip => {
@@ -190,7 +204,7 @@ fn write_bundle_output<W: Write>(
             }
         }
     }
-    Ok(())
+    Ok(omissions)
 }
 
 /// Write a bounded head/tail excerpt, validating the complete input as UTF-8.
@@ -205,7 +219,7 @@ pub(crate) fn write_head_tail<W: Write>(
     path: &Path,
     file: &ContextFileRow,
     compress: bool,
-) -> anyhow::Result<()> {
+) -> anyhow::Result<usize> {
     let mut input =
         File::open(path).with_context(|| format!("Failed to read {}", path.display()))?;
     let allowance = file
@@ -216,8 +230,7 @@ pub(crate) fn write_head_tail<W: Write>(
     // required-read failure. A failed writer may leave counted partial bytes.
     let excerpt = head_tail::capture(&mut input, allowance)
         .with_context(|| format!("Failed to read {}", path.display()))?;
-    head_tail::write(w, excerpt, file, compress, allowance)?;
-    Ok(())
+    Ok(head_tail::write(w, excerpt, file, compress, allowance)?)
 }
 
 #[cfg(test)]
@@ -291,7 +304,7 @@ mod tests {
         anyhow::ensure!(!path.exists(), "missing renderer fixture already exists");
         let mut output = Vec::new();
         let error = match write_head_tail(&mut output, &path, &row, false) {
-            Ok(()) => anyhow::bail!("missing head-tail file unexpectedly rendered"),
+            Ok(_) => anyhow::bail!("missing head-tail file unexpectedly rendered"),
             Err(error) => error,
         };
         let cause = error.downcast_ref::<std::io::Error>().ok_or_else(|| {
@@ -358,7 +371,7 @@ mod tests {
         let row = recovery_row(&path);
         let mut output = Vec::new();
         let error = match write_head_tail(&mut output, &path, &row, false) {
-            Ok(()) => anyhow::bail!("invalid UTF8 head-tail file unexpectedly rendered"),
+            Ok(_) => anyhow::bail!("invalid UTF8 head-tail file unexpectedly rendered"),
             Err(error) => error,
         };
         let cause = error
