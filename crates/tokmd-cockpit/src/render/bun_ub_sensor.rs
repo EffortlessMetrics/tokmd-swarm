@@ -119,6 +119,24 @@ pub(super) fn bun_ub_sensor_refs() -> [&'static str; 5] {
 }
 
 pub(super) fn bun_ub_sensor_commands(path: &str, base_ref: &str, head_ref: &str) -> Vec<String> {
+    // Omit path-specific examples when the path cannot be rendered
+    // unambiguously within the Markdown command. Keep both general commands.
+    if path
+        .chars()
+        .any(|c| c.is_control() || matches!(c, '\u{2028}' | '\u{2029}' | '\'' | '\u{60}'))
+    {
+        return Vec::new();
+    }
+    let quoted;
+    let path = if path
+        .bytes()
+        .all(|b| b.is_ascii_alphanumeric() || b"/._-".contains(&b))
+    {
+        path
+    } else {
+        quoted = format!("'{path}'");
+        &quoted
+    };
     vec![
         format!(
             "tokmd analyze --preset bun-ub --format md --effort-base-ref {base_ref} --effort-head-ref {head_ref} --no-progress {path} > {BUN_UB_ANALYZE_MD_PATH}"
@@ -170,6 +188,25 @@ mod tests {
             "test/cli/install/dangling-symlink"
         ));
         assert!(!review_item_is_bun_ub_scope("src/runtime/internal.rs"));
+    }
+
+    #[test]
+    fn reproduction_examples_do_not_split_unusual_paths() {
+        let commands = bun_ub_sensor_commands("src/runtime/api/file name.rs", "main", "HEAD");
+        assert_eq!(commands.len(), 5);
+        assert!(
+            commands
+                .iter()
+                .all(|c| c.contains("'src/runtime/api/file name.rs'"))
+        );
+        for unsafe_path in [
+            "src/runtime/api/\nnext.rs",
+            "src/runtime/api/a'b.rs",
+            "src/runtime/api/a\u{60}b.rs",
+            "src/runtime/api/a\u{2028}b.rs",
+        ] {
+            assert!(bun_ub_sensor_commands(unsafe_path, "main", "HEAD").is_empty());
+        }
     }
 
     #[test]

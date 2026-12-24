@@ -347,6 +347,16 @@ fn review_map_item_evidence(item: &ReviewItem, receipt: &CockpitReceipt) -> Revi
             continue;
         }
 
+        // A compound gate can be observed for a different file only.
+        if matches!(id, "contracts" | "supply_chain")
+            && meta.is_some_and(|gate| {
+                gate.scope.relevant.contains(&item.path) && !gate.scope.tested.contains(&item.path)
+            })
+        {
+            evidence.missing.push(id);
+            continue;
+        }
+
         match evidence_availability_optional(meta) {
             "available" => evidence.present.push(id),
             "missing" => evidence.missing.push(id),
@@ -438,7 +448,7 @@ pub(super) fn render_review_map_md(
    Review-first signal: {}
    Why it matters: {}",
             rank + 1,
-            item.path,
+            super::path_label(&item.path),
             item.priority,
             review_priority_label(item.priority),
             review_order_reason(item, evidence),

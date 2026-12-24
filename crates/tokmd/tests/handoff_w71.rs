@@ -454,3 +454,123 @@ fn handoff_manifest_tool_has_version() {
         "tool should have version"
     );
 }
+
+#[test]
+fn handoff_work_order_tracks_effective_ranking_and_excerpted_content() -> Result<()> {
+    let dir = tempdir()?;
+    let source = dir.path().join("example");
+    fs::create_dir(&source)?;
+    fs::write(source.join("short.rs"), "pub fn short() {}\n")?;
+    fs::write(source.join("long.rs"), "pub fn long() {}\n".repeat(2_000))?;
+    for metric in ["code", "churn", "hotspot"] {
+        let out = dir.path().join(metric);
+        tokmd_cmd()
+            .current_dir(&source)
+            .args([
+                "handoff",
+                "--rank-by",
+                metric,
+                "--no-git",
+                "--no-smart-exclude",
+                "--budget",
+                "10000",
+                "--max-file-tokens",
+                "500",
+                "--out-dir",
+            ])
+            .arg(&out)
+            .assert()
+            .success();
+        let manifest: serde_json::Value =
+            serde_json::from_slice(&fs::read(out.join("manifest.json"))?)?;
+        let order = fs::read_to_string(out.join("work-order.md"))?;
+        let included = manifest
+            .get("included_files")
+            .and_then(serde_json::Value::as_array)
+            .context("missing selection")?;
+        ensure!(included.len() == 2);
+        ensure!(
+            included
+                .iter()
+                .filter(|f| f.get("policy").and_then(serde_json::Value::as_str)==Some("head_tail"))
+                .count()
+                == 1
+        );
+        ensure!(order.contains("- Rank metric: `code`"));
+        if metric == "code" {
+            ensure!(!order.contains("Requested rank metric"));
+        } else {
+            ensure!(order.contains(&format!("Requested rank metric: `{metric}`")));
+            ensure!(
+                order.contains(
+                    manifest
+                        .get("fallback_reason")
+                        .and_then(serde_json::Value::as_str)
+                        .context("no reason")?
+                )
+            );
+        }
+        ensure!(order.contains("Selection policies: 1 `full`, 1 `head_tail`"));
+        let code = fs::read_to_string(out.join("code.txt"))?;
+        let marker = code
+            .split_once(" bytes omitted]")
+            .context("missing omission marker")?
+            .0;
+        let bytes: usize = marker
+            .rsplit_once('[')
+            .context("missing byte count")?
+            .1
+            .parse()?;
+        ensure!(bytes > 0);
+        ensure!(order.contains(&format!(
+            "Head/tail limits omitted {bytes} source bytes across 1 file."
+        )));
+        ensure!(order.contains("git diff") && order.contains("code.txt"));
+    }
+    Ok(())
+}
+
+#[test]
+fn handoff_head_tail_policy_need_not_omit_any_source() -> Result<()> {
+    let dir = tempdir()?;
+    let source = dir.path().join("files");
+    fs::create_dir(&source)?;
+    // Line-count estimates exceed the cap, but the entire file fits in the
+    // byte allowance. A marker-like string in source must not affect totals.
+    let text = format!("# [42 bytes omitted]\n{}", "x=0\n".repeat(200));
+    fs::write(source.join("small.py"), &text)?;
+    let out = dir.path().join("bundle");
+    tokmd_cmd()
+        .current_dir(&source)
+        .args([
+            "handoff",
+            "--preset",
+            "minimal",
+            "--config",
+            "none",
+            "--no-git",
+            "--max-file-tokens",
+            "500",
+            "--budget",
+            "10000",
+            "--out-dir",
+        ])
+        .arg(&out)
+        .arg(".")
+        .assert()
+        .success();
+    let manifest: serde_json::Value =
+        serde_json::from_slice(&fs::read(out.join("manifest.json"))?)?;
+    ensure!(
+        manifest
+            .pointer("/included_files/0/policy")
+            .and_then(serde_json::Value::as_str)
+            == Some("head_tail")
+    );
+    let order = fs::read_to_string(out.join("work-order.md"))?;
+    let code = fs::read_to_string(out.join("code.txt"))?;
+    ensure!(code.contains(&text));
+    ensure!(order.contains("Selection policies: 0 `full`, 1 `head_tail`"));
+    ensure!(!order.contains("limits omitted") && !order.contains("omitted middle"));
+    Ok(())
+}

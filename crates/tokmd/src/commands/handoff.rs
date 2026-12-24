@@ -258,9 +258,12 @@ impl PreparedBundle<'_> {
                 utilization_pct: round_f64(utilization, 2),
                 strategy: &strategy,
                 rank_by: &rank_by,
+                rank_by_effective: &selection.rank_by_effective,
+                fallback_reason: selection.fallback_reason.as_deref(),
                 intelligence_preset: &intelligence_preset,
                 total_files,
                 selected: &selected,
+                omissions: payloads.omissions,
                 links: &link_inputs,
             },
         )?;

@@ -15,7 +15,7 @@ use contracts::compute_contract_gate;
 use diff_coverage::compute_diff_coverage_gate;
 use mutation::compute_mutation_gate;
 
-use crate::FileStat;
+use crate::change_surface::GitChanges;
 use crate::supply_chain::compute_supply_chain_gate;
 
 pub use determinism_gate::compute_determinism_gate;
@@ -30,17 +30,18 @@ pub(crate) fn compute_evidence(
     repo_root: &PathBuf,
     base: &str,
     head: &str,
-    changed_files: &[FileStat],
+    changes: &GitChanges,
     contracts_info: &Contracts,
     range_mode: tokmd_git::GitRangeMode,
     baseline_path: Option<&Path>,
 ) -> Result<Evidence> {
-    let mutation = compute_mutation_gate(repo_root, base, head, changed_files, range_mode)?;
+    let mutation = compute_mutation_gate(repo_root, base, head, &changes.stats, range_mode)?;
     let diff_coverage = compute_diff_coverage_gate(repo_root, base, head, range_mode)?;
-    let contracts = compute_contract_gate(repo_root, base, head, changed_files, contracts_info)?;
-    let supply_chain = compute_supply_chain_gate(repo_root, changed_files)?;
+    let contracts =
+        compute_contract_gate(repo_root, base, head, changes, contracts_info, range_mode)?;
+    let supply_chain = compute_supply_chain_gate(repo_root, changes)?;
     let determinism = compute_determinism_gate(repo_root, baseline_path)?;
-    let complexity = compute_complexity_gate(repo_root, changed_files)?;
+    let complexity = compute_complexity_gate(repo_root, &changes.stats)?;
 
     // Compute overall status: any Fail -> Fail, all Pass -> Pass, otherwise Pending/Skipped
     let overall_status = compute_overall_status(
