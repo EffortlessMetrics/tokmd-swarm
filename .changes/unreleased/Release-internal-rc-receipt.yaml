@@ -1,0 +1,3 @@
+component: Release
+kind: internal
+body: "Distinguish release-candidate policy from stable verification in version 2 of the release status receipt."
