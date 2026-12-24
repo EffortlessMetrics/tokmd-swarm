@@ -1,0 +1,3 @@
+component: Release
+kind: internal
+body: "Verify release preflight receipts against the selected source, hosted workflow attempt and artifact digest before reporting their status."
