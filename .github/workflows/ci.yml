@@ -4,7 +4,7 @@ on:
   push:
     branches: [ "main" ]
   pull_request:
-    types: [opened, reopened, synchronize, labeled]
+    types: [labeled]
     branches: [ "main" ]
   workflow_dispatch:
     inputs:
@@ -46,6 +46,7 @@ env:
 
 jobs:
   admission:
+    if: github.event_name != 'pull_request' || (github.event.action == 'labeled' && github.event.label.name == 'ci:qualify')
     name: ${{ github.event_name == 'pull_request' && (github.event.action != 'labeled' || github.event.label.name != 'ci:qualify') && 'Observation - ' || '' }}Admit explicit qualification
     runs-on: ubuntu-latest
     timeout-minutes: 1
@@ -120,7 +121,7 @@ jobs:
           fi
 
   tokmd-rust-result:
-    if: always()
+    if: always() && (github.event_name != 'pull_request' || (github.event.action == 'labeled' && github.event.label.name == 'ci:qualify'))
     name: Tokmd Rust Result${{ github.event_name == 'pull_request' && (github.event.action != 'labeled' || github.event.label.name != 'ci:qualify') && ' (qualification not requested)' || '' }}
     outputs:
       source_validated: ${{ steps.source_before.outcome == 'success' && steps.source_after.outcome == 'success' }}
@@ -1827,7 +1828,7 @@ jobs:
     timeout-minutes: ${{ github.event_name == 'pull_request' && 20 || 360 }}
     if: needs.admission.outputs.admitted == 'true' && needs.deny.result == 'success'
     needs: [admission, deny]
-    name: ${{ github.event_name == 'pull_request' && (github.event.action != 'labeled' || github.event.label.name != 'ci:qualify') && 'Observation - ' || '' }}Publish Surface
+    name: ${{ github.event_name == 'pull_request' && (github.event.action != 'labeled' || github.event.label.name != 'ci:qualify') && 'Observation - ' || '' }}Publish Surface + Version consistency
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -1849,6 +1850,7 @@ jobs:
         run: python scripts/ci_budget.py allowance --reserve-seconds 0 --max-minutes 20
 
       - uses: dtolnay/rust-toolchain@stable
+        id: release_toolchain
         if: ${{ steps.phase_budget_2.outcome == 'success' }}
         timeout-minutes: ${{ fromJSON(steps.phase_budget_2.outputs.minutes || '1') }}
       - name: Allocate phase 3 budget
@@ -1875,56 +1877,17 @@ jobs:
         env:
           CI: true
 
-      - name: Finalize shared qualification budget
-        if: ${{ always() && steps.job_budget.outcome == 'success' }}
-        shell: bash
-        run: |
-          set +e
-          python scripts/ci_qualification.py
-          source_status=$?
-          python scripts/ci_budget.py finalize --receipt target/ci-budget-finalization.json
-          budget_status=$?
-          cat target/ci-budget-finalization.json
-          if [ "$source_status" -ne 0 ]; then exit "$source_status"; fi
-          exit "$budget_status"
-
-  version-consistency:
-    timeout-minutes: ${{ github.event_name == 'pull_request' && 20 || 360 }}
-    if: needs.admission.outputs.admitted == 'true' && needs.deny.result == 'success'
-    needs: [admission, deny]
-    name: ${{ github.event_name == 'pull_request' && (github.event.action != 'labeled' || github.event.label.name != 'ci:qualify') && 'Observation - ' || '' }}Version consistency
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - name: Revalidate shared qualification budget
-        id: job_budget
-        shell: bash
-        env:
-          QUALIFICATION_DEADLINE: ${{ needs.admission.outputs.deadline_epoch }}
-        run: |
-          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
-          python scripts/ci_qualification.py
-
-      - name: Allocate phase 2 budget
-        id: phase_budget_2
-        if: ${{ steps.job_budget.outcome == 'success' }}
-        shell: bash
-        run: python scripts/ci_budget.py allowance --reserve-seconds 0 --max-minutes 20
-
-      - uses: dtolnay/rust-toolchain@stable
-        if: ${{ steps.phase_budget_2.outcome == 'success' }}
-        timeout-minutes: ${{ fromJSON(steps.phase_budget_2.outputs.minutes || '1') }}
-      - name: Allocate phase 3 budget
-        id: phase_budget_3
-        if: ${{ steps.job_budget.outcome == 'success' }}
+      # These two blocking checks use the same locked xtask. A failed
+      # surface check still permits metadata diagnostics within the budget.
+      - name: Allocate phase 5 budget
+        id: phase_budget_5
+        if: ${{ !cancelled() && steps.job_budget.outcome == 'success' && steps.release_toolchain.outcome == 'success' }}
         shell: bash
         run: python scripts/ci_budget.py allowance --reserve-seconds 0 --max-minutes 20
 
       - name: Check release metadata alignment
-        if: ${{ steps.phase_budget_3.outcome == 'success' }}
-        timeout-minutes: ${{ fromJSON(steps.phase_budget_3.outputs.minutes || '1') }}
+        if: ${{ !cancelled() && steps.phase_budget_5.outcome == 'success' }}
+        timeout-minutes: ${{ fromJSON(steps.phase_budget_5.outputs.minutes || '1') }}
         run: cargo xtask version-consistency
 
       - name: Finalize shared qualification budget
@@ -2339,7 +2302,6 @@ jobs:
       - typos
       - proptest-smoke
       - publish-plan
-      - version-consistency
       - docs-check
       - nix-pr
       - mutation
@@ -2448,8 +2410,7 @@ jobs:
               "Wasm Compile & Test": "wasm-compile",
               "Typos": "typos",
               "Proptest Smoke": "proptest-smoke",
-              "Publish Surface": "publish-plan",
-              "Version consistency": "version-consistency",
+              "Publish Surface + Version consistency": "publish-plan",
               "Docs Check": "docs-check",
               "Nix PR Package Gate": "nix-pr",
               "Mutation Testing": "mutation",
@@ -2495,6 +2456,8 @@ jobs:
               json.dump(timings, handle, indent=2, sort_keys=True)
               handle.write("\n")
           print(f"CI timings sidecar written with {len(timings)} job(s)")
+          seconds = {k: row["duration_seconds"] for k, row in timings.items()}
+          print("Successful job seconds " + json.dumps(seconds, sort_keys=True))
           PY
 
       - name: Allocate phase 5 budget

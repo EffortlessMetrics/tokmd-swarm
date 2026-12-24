@@ -35,14 +35,21 @@ leaves duration fields `null`. Missing timing is not coerced to zero.
 
 ## CI Workflow Artifact
 
-The `CI (Required)` aggregate job writes the raw needs payload to
-`target/ci/needs.json`, attempts to write hosted job durations to
-`target/ci/timings.json`, then writes `target/ci/ci-actuals.json` with
-`cargo xtask ci-actuals`. The job uploads the raw needs payload, any available
-timing sidecar, and the final receipt as the `ci-actuals` artifact before the
-aggregate job performs its final pass/fail status check.
+The `CI Actuals (Advisory)` job attempts to write the raw needs payload,
+a timing sidecar and the generated receipt under `target/ci/`. Upload of
+the `ci-actuals` artifact is best effort and requires enough time left
+on the shared deadline. A successful job alone cannot prove delivery.
+When the timing step runs, its log also records observed durations before
+the Rust report build. This log omits unsuccessful jobs and cannot
+replace a complete receipt or a full workflow occupancy measurement.
 
-The same step also appends a `CI Actuals (advisory)` table to the workflow
+The shared `Publish Surface + Version consistency` job produces one
+`publish-plan` timing under the existing `publish_surface` lane ID.
+This includes the version check. Never count that duration twice.
+Both policy entries keep their static estimates. Historical separate
+`version-consistency` observations remain readable.
+
+The Rust command also appends a `CI Actuals (advisory)` table to the workflow
 summary. The table names each canonical lane, the observed result, whether the
 job was selected, expected and actual LEM when available, duration, queue time,
 route target, whether a learned estimate source was observed, and explicit skip
@@ -53,9 +60,7 @@ The uploaded receipt is observation-only. It does not change required-status
 selection, make learned estimates gating, or promote skipped lanes into passing
 evidence. PR Plan may later read recent successful `main` `ci-actuals`
 artifacts with `--actuals-dir` to report advisory learned estimate sources, but
-final pass/fail status remains owned by the aggregate status check over the
-original `needs` payload. The aggregate job attempts receipt setup, generation,
-and upload as best-effort telemetry. Hosted timing
+the required status remains `Tokmd Rust Result`. Hosted timing
 collection uses the read-only GitHub Actions jobs API for the current run
 attempt, maps successful job display names back to aggregate `needs` keys, and
 records the first hosted runner label when GitHub exposes one. If that API
