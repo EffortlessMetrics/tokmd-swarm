@@ -299,6 +299,14 @@ fn context_bundle_reads_each_advertised_path_under_an_absolute_native_root() -> 
     Ok(())
 }
 
+#[cfg(all(feature = "git", any(unix, feature = "analysis")))]
+#[path = "source_path_identity/worktree.rs"]
+mod worktree;
+
+#[cfg(all(feature = "git", feature = "analysis"))]
+#[path = "source_path_identity/effort.rs"]
+mod effort;
+
 #[cfg(all(unix, feature = "git"))]
 #[path = "source_path_identity/git.rs"]
 mod git;

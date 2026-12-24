@@ -538,14 +538,15 @@ fn intent_by_module_sorted() {
 // Edge cases
 // ===========================================================================
 
-// 31. Backslash paths in commits get normalized
+// 31. Backslash paths in saved rows get normalized
 #[test]
-fn backslash_paths_normalized() {
-    let exp = export(vec![row("src/lib.rs", "src", 100)]);
-    let commits = vec![commit(1000, "a", "feat: x", &["src\\lib.rs"])];
-    let report = build_git_report(Path::new("."), &exp, &commits).unwrap();
+fn saved_backslash_paths_normalized() -> anyhow::Result<()> {
+    let exp = export(vec![row("src\\lib.rs", "src", 100)]);
+    let commits = vec![commit(1000, "a", "feat: x", &["src/lib.rs"])];
+    let report = build_git_report(Path::new("."), &exp, &commits)?;
     assert_eq!(report.hotspots.len(), 1);
     assert_eq!(report.hotspots[0].path, "src/lib.rs");
+    Ok(())
 }
 
 // 32. Dot-prefixed paths get stripped

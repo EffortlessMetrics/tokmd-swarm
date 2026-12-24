@@ -9,6 +9,14 @@ expression: redacted
     "lang": "Rust",
     "lines_eq_sum": true,
     "module": "<root>",
+    "path": "crates/tokmd-model/src/aggregate.rs"
+  },
+  {
+    "code_gt_zero": true,
+    "kind": "Parent",
+    "lang": "Rust",
+    "lines_eq_sum": true,
+    "module": "<root>",
     "path": "crates/tokmd-model/src/rows.rs"
   },
   {
@@ -17,7 +25,7 @@ expression: redacted
     "lang": "Rust",
     "lines_eq_sum": true,
     "module": "<root>",
-    "path": "crates/tokmd-model/src/aggregate.rs"
+    "path": "crates/tokmd-model/src/rows/detection.rs"
   },
   {
     "code_gt_zero": true,

@@ -78,8 +78,19 @@ pub fn export_workflow_from_inputs(
     scan_opts: &ScanOptions,
     export: &ExportSettings,
 ) -> Result<ExportReceipt> {
+    let (receipt, _) = in_memory_export(inputs, scan_opts, export)?;
+    Ok(receipt)
+}
+
+/// Keep the validated source list for file-backed analysis. Export, receipt
+/// analysis and richer presets always derive the inventory from the same bytes.
+pub(super) fn in_memory_export<'a>(
+    inputs: &'a [InMemoryFile],
+    scan_opts: &ScanOptions,
+    export: &ExportSettings,
+) -> Result<(ExportReceipt, tokmd_scan::__cli::LogicalFiles<'a>)> {
     let scan_opts = deterministic_in_memory_scan_options(scan_opts);
-    let (paths, mut rows) = collect_pure_in_memory_rows(
+    let (files, mut rows) = collect_pure_in_memory_rows(
         inputs,
         &scan_opts,
         &export.module_roots,
@@ -103,5 +114,8 @@ pub fn export_workflow_from_inputs(
         export.max_rows,
     );
 
-    Ok(build_export_receipt(&paths, &scan_opts, export, data))
+    Ok((
+        build_export_receipt(files.paths(), &scan_opts, export, data),
+        files,
+    ))
 }

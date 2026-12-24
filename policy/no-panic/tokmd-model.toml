@@ -1,0 +1,1808 @@
+# Approved panic-family entries. See docs/NO_PANIC_POLICY.md.
+
+schema_version = "0.3"
+
+[[allow]]
+id = "panic-16979"
+path = "crates/tokmd-model/src/aggregate.rs"
+family = "range_indexing"
+classification = "production"
+owner = "tokmd-model"
+explanation = "receipted baseline debt; remove or make fallible before expiry"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "indexing"
+container = "create_lang_report_from_rows"
+callee = "[]"
+receiver_fingerprint = "rows[top ..]"
+
+[allow.last_seen]
+line = 51
+column = 37
+
+[[allow]]
+id = "panic-16980"
+path = "crates/tokmd-model/src/aggregate.rs"
+family = "range_indexing"
+classification = "production"
+owner = "tokmd-model"
+explanation = "receipted baseline debt; remove or make fallible before expiry"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "indexing"
+container = "create_module_report_from_rows"
+callee = "[]"
+receiver_fingerprint = "rows[top ..]"
+
+[allow.last_seen]
+line = 159
+column = 39
+
+[[allow]]
+id = "panic-16981"
+path = "crates/tokmd-model/src/children.rs"
+family = "expect"
+classification = "test_helper"
+owner = "tokmd-model"
+explanation = "test helper; preferred fix is fallible test utilities"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "method_call"
+container = "tests::separate_subtracts_child_lines_from_parent_and_labels_child"
+callee = "expect"
+receiver_fingerprint = "aggregated . iter () . find (| row | row . lang == \"Markdown\")"
+
+[allow.last_seen]
+line = 150
+column = 21
+
+[[allow]]
+id = "panic-16982"
+path = "crates/tokmd-model/src/children.rs"
+family = "expect"
+classification = "test_helper"
+owner = "tokmd-model"
+explanation = "test helper; preferred fix is fallible test utilities"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "method_call"
+container = "tests::separate_subtracts_child_lines_from_parent_and_labels_child"
+callee = "expect"
+receiver_fingerprint = "aggregated . iter () . find (| row | row . lang == \"Rust (embedded)\")"
+
+[allow.last_seen]
+line = 154
+column = 20
+
+[[allow]]
+id = "panic-16983"
+path = "crates/tokmd-model/src/rows.rs"
+family = "element_indexing"
+classification = "test_helper"
+owner = "tokmd-model"
+explanation = "test helper; preferred fix is fallible test utilities"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "indexing"
+container = "tests::collect_in_memory_rows_aggregates_duplicate_path_language_kind"
+callee = "[]"
+receiver_fingerprint = "rows[0]"
+
+[allow.last_seen]
+line = 522
+column = 19
+
+[[allow]]
+id = "panic-16984"
+path = "crates/tokmd-model/src/rows.rs"
+family = "element_indexing"
+classification = "test_helper"
+owner = "tokmd-model"
+explanation = "test helper; preferred fix is fallible test utilities"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "indexing"
+container = "tests::collect_in_memory_rows_detects_env_shebang_without_extension"
+callee = "[]"
+receiver_fingerprint = "rows[0]"
+
+[allow.last_seen]
+line = 498
+column = 19
+
+[[allow]]
+id = "panic-16986"
+path = "crates/tokmd-model/tests/bdd.rs"
+family = "element_indexing"
+classification = "test_helper"
+owner = "tokmd-model"
+explanation = "test helper; preferred fix is fallible test utilities"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "indexing"
+container = "scenario_export_rows_sorted_desc_code_then_asc_path"
+callee = "[]"
+receiver_fingerprint = "pair[0]"
+
+[allow.last_seen]
+line = 197
+column = 23
+
+[[allow]]
+id = "panic-16987"
+path = "crates/tokmd-model/tests/bdd.rs"
+family = "element_indexing"
+classification = "test_helper"
+owner = "tokmd-model"
+explanation = "test helper; preferred fix is fallible test utilities"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "indexing"
+container = "scenario_export_rows_sorted_desc_code_then_asc_path"
+callee = "[]"
+receiver_fingerprint = "pair[1]"
+
+[allow.last_seen]
+line = 197
+column = 33
+
+[[allow]]
+id = "panic-16988"
+path = "crates/tokmd-model/tests/bdd.rs"
+family = "element_indexing"
+classification = "test_helper"
+owner = "tokmd-model"
+explanation = "test helper; preferred fix is fallible test utilities"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "indexing"
+container = "scenario_lang_rows_sorted_desc_code_then_asc_name"
+callee = "[]"
+receiver_fingerprint = "pair[0]"
+
+[allow.last_seen]
+line = 153
+column = 23
+
+[[allow]]
+id = "panic-16989"
+path = "crates/tokmd-model/tests/bdd.rs"
+family = "element_indexing"
+classification = "test_helper"
+owner = "tokmd-model"
+explanation = "test helper; preferred fix is fallible test utilities"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "indexing"
+container = "scenario_lang_rows_sorted_desc_code_then_asc_name"
+callee = "[]"
+receiver_fingerprint = "pair[1]"
+
+[allow.last_seen]
+line = 153
+column = 33
+
+[[allow]]
+id = "panic-16990"
+path = "crates/tokmd-model/tests/bdd.rs"
+family = "element_indexing"
+classification = "test_helper"
+owner = "tokmd-model"
+explanation = "test helper; preferred fix is fallible test utilities"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "indexing"
+container = "scenario_module_rows_sorted_desc_code_then_asc_module"
+callee = "[]"
+receiver_fingerprint = "pair[0]"
+
+[allow.last_seen]
+line = 175
+column = 23
+
+[[allow]]
+id = "panic-16991"
+path = "crates/tokmd-model/tests/bdd.rs"
+family = "element_indexing"
+classification = "test_helper"
+owner = "tokmd-model"
+explanation = "test helper; preferred fix is fallible test utilities"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "indexing"
+container = "scenario_module_rows_sorted_desc_code_then_asc_module"
+callee = "[]"
+receiver_fingerprint = "pair[1]"
+
+[allow.last_seen]
+line = 175
+column = 33
+
+[[allow]]
+id = "panic-16992"
+path = "crates/tokmd-model/tests/bdd_expanded.rs"
+family = "unwrap"
+classification = "test_helper"
+owner = "tokmd-model"
+explanation = "test helper; preferred fix is fallible test utilities"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "method_call"
+container = "workspace_src"
+callee = "unwrap"
+receiver_fingerprint = "manifest . parent ()"
+
+[allow.last_seen]
+line = 40
+column = 4
+
+[[allow]]
+id = "panic-16993"
+path = "crates/tokmd-model/tests/bdd_expanded.rs"
+family = "unwrap"
+classification = "test_helper"
+owner = "tokmd-model"
+explanation = "test helper; preferred fix is fallible test utilities"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "method_call"
+container = "workspace_src"
+callee = "unwrap"
+receiver_fingerprint = "manifest . parent () . unwrap () . parent ()"
+
+[allow.last_seen]
+line = 40
+column = 4
+
+[[allow]]
+id = "panic-16994"
+path = "crates/tokmd-model/tests/bdd_expanded.rs"
+family = "element_indexing"
+classification = "test_helper"
+owner = "tokmd-model"
+explanation = "test helper; preferred fix is fallible test utilities"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "indexing"
+container = "given_export_data_then_rows_sorted_desc_code_then_asc_path"
+callee = "[]"
+receiver_fingerprint = "pair[0]"
+
+[allow.last_seen]
+line = 234
+column = 23
+
+[[allow]]
+id = "panic-16995"
+path = "crates/tokmd-model/tests/bdd_expanded.rs"
+family = "element_indexing"
+classification = "test_helper"
+owner = "tokmd-model"
+explanation = "test helper; preferred fix is fallible test utilities"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "indexing"
+container = "given_export_data_then_rows_sorted_desc_code_then_asc_path"
+callee = "[]"
+receiver_fingerprint = "pair[1]"
+
+[allow.last_seen]
+line = 234
+column = 33
+
+[[allow]]
+id = "panic-16996"
+path = "crates/tokmd-model/tests/bdd_expanded.rs"
+family = "element_indexing"
+classification = "test_helper"
+owner = "tokmd-model"
+explanation = "test helper; preferred fix is fallible test utilities"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "indexing"
+container = "given_module_report_then_rows_sorted_desc_code_then_asc_module"
+callee = "[]"
+receiver_fingerprint = "pair[0]"
+
+[allow.last_seen]
+line = 258
+column = 23
+
+[[allow]]
+id = "panic-16997"
+path = "crates/tokmd-model/tests/bdd_expanded.rs"
+family = "element_indexing"
+classification = "test_helper"
+owner = "tokmd-model"
+explanation = "test helper; preferred fix is fallible test utilities"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "indexing"
+container = "given_module_report_then_rows_sorted_desc_code_then_asc_module"
+callee = "[]"
+receiver_fingerprint = "pair[1]"
+
+[allow.last_seen]
+line = 258
+column = 33
+
+[[allow]]
+id = "panic-16998"
+path = "crates/tokmd-model/tests/bdd_expanded.rs"
+family = "range_indexing"
+classification = "test_helper"
+owner = "tokmd-model"
+explanation = "test helper; preferred fix is fallible test utilities"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "indexing"
+container = "given_top_n_lang_report_then_other_bucket_totals_are_correct"
+callee = "[]"
+receiver_fingerprint = "full . rows[2 ..]"
+
+[allow.last_seen]
+line = 346
+column = 41
+
+[[allow]]
+id = "panic-16999"
+path = "crates/tokmd-model/tests/deep.rs"
+family = "unwrap"
+classification = "test_helper"
+owner = "tokmd-model"
+explanation = "test helper; preferred fix is fallible test utilities"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "method_call"
+container = "both_modes_produce_consistent_rust_code"
+callee = "unwrap"
+receiver_fingerprint = "collapse . rows . iter () . find (| r | r . lang == \"Rust\")"
+
+[allow.last_seen]
+line = 350
+column = 24
+
+[[allow]]
+id = "panic-17000"
+path = "crates/tokmd-model/tests/deep.rs"
+family = "unwrap"
+classification = "test_helper"
+owner = "tokmd-model"
+explanation = "test helper; preferred fix is fallible test utilities"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "method_call"
+container = "both_modes_produce_consistent_rust_code"
+callee = "unwrap"
+receiver_fingerprint = "separate . rows . iter () . find (| r | r . lang == \"Rust\")"
+
+[allow.last_seen]
+line = 351
+column = 24
+
+[[allow]]
+id = "panic-17001"
+path = "crates/tokmd-model/tests/deep_model_w49.rs"
+family = "unwrap"
+classification = "test_helper"
+owner = "tokmd-model"
+explanation = "test helper; preferred fix is fallible test utilities"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "method_call"
+container = "separate_vs_collapse_parent_code_consistent"
+callee = "unwrap"
+receiver_fingerprint = "collapse . rows . iter () . find (| r | r . lang == \"Rust\")"
+
+[allow.last_seen]
+line = 201
+column = 17
+
+[[allow]]
+id = "panic-17002"
+path = "crates/tokmd-model/tests/deep_model_w49.rs"
+family = "unwrap"
+classification = "test_helper"
+owner = "tokmd-model"
+explanation = "test helper; preferred fix is fallible test utilities"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "method_call"
+container = "separate_vs_collapse_parent_code_consistent"
+callee = "unwrap"
+receiver_fingerprint = "separate . rows . iter () . find (| r | r . lang == \"Rust\")"
+
+[allow.last_seen]
+line = 202
+column = 17
+
+[[allow]]
+id = "panic-17003"
+path = "crates/tokmd-model/tests/deep_w38.rs"
+family = "unwrap"
+classification = "test_helper"
+owner = "tokmd-model"
+explanation = "test helper; preferred fix is fallible test utilities"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "method_call"
+container = "both_modes_agree_on_rust_code_count"
+callee = "unwrap"
+receiver_fingerprint = "collapse . rows . iter () . find (| r | r . lang == \"Rust\")"
+
+[allow.last_seen]
+line = 197
+column = 17
+
+[[allow]]
+id = "panic-17004"
+path = "crates/tokmd-model/tests/deep_w38.rs"
+family = "unwrap"
+classification = "test_helper"
+owner = "tokmd-model"
+explanation = "test helper; preferred fix is fallible test utilities"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "method_call"
+container = "both_modes_agree_on_rust_code_count"
+callee = "unwrap"
+receiver_fingerprint = "separate . rows . iter () . find (| r | r . lang == \"Rust\")"
+
+[allow.last_seen]
+line = 198
+column = 17
+
+[[allow]]
+id = "panic-17005"
+path = "crates/tokmd-model/tests/deep_w38.rs"
+family = "element_indexing"
+classification = "test_helper"
+owner = "tokmd-model"
+explanation = "test helper; preferred fix is fallible test utilities"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "indexing"
+container = "lang_report_single_lang_totals_equal_row"
+callee = "[]"
+receiver_fingerprint = "report . rows[0]"
+
+[allow.last_seen]
+line = 45
+column = 15
+
+[[allow]]
+id = "panic-17006"
+path = "crates/tokmd-model/tests/deep_w67.rs"
+family = "unwrap"
+classification = "test_helper"
+owner = "tokmd-model"
+explanation = "test helper; preferred fix is fallible test utilities"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "method_call"
+container = "lang_report_tied_rows_sorted_by_name"
+callee = "unwrap"
+receiver_fingerprint = "dir . path () . to_str ()"
+
+[allow.last_seen]
+line = 211
+column = 26
+
+[[allow]]
+id = "panic-17007"
+path = "crates/tokmd-model/tests/deep_w67.rs"
+family = "unwrap"
+classification = "test_helper"
+owner = "tokmd-model"
+explanation = "test helper; preferred fix is fallible test utilities"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "method_call"
+container = "lang_report_tied_rows_sorted_by_name"
+callee = "unwrap"
+receiver_fingerprint = "std :: fs :: write (dir . path () . join (\"alpha.py\") , \"x = 1\\n\")"
+
+[allow.last_seen]
+line = 208
+column = 4
+
+[[allow]]
+id = "panic-17008"
+path = "crates/tokmd-model/tests/deep_w67.rs"
+family = "unwrap"
+classification = "test_helper"
+owner = "tokmd-model"
+explanation = "test helper; preferred fix is fallible test utilities"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "method_call"
+container = "lang_report_tied_rows_sorted_by_name"
+callee = "unwrap"
+receiver_fingerprint = "std :: fs :: write (dir . path () . join (\"beta.rb\") , \"x = 1\\n\")"
+
+[allow.last_seen]
+line = 209
+column = 4
+
+[[allow]]
+id = "panic-17009"
+path = "crates/tokmd-model/tests/deep_w67.rs"
+family = "unwrap"
+classification = "test_helper"
+owner = "tokmd-model"
+explanation = "test helper; preferred fix is fallible test utilities"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "method_call"
+container = "lang_report_tied_rows_sorted_by_name"
+callee = "unwrap"
+receiver_fingerprint = "tempfile :: TempDir :: new ()"
+
+[allow.last_seen]
+line = 207
+column = 14
+
+[[allow]]
+id = "panic-17010"
+path = "crates/tokmd-model/tests/deep_w67.rs"
+family = "element_indexing"
+classification = "test_helper"
+owner = "tokmd-model"
+explanation = "test helper; preferred fix is fallible test utilities"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "indexing"
+container = "lang_report_tied_rows_sorted_by_name"
+callee = "[]"
+receiver_fingerprint = "window[0]"
+
+[allow.last_seen]
+line = 214
+column = 11
+
+[[allow]]
+id = "panic-17011"
+path = "crates/tokmd-model/tests/deep_w67.rs"
+family = "element_indexing"
+classification = "test_helper"
+owner = "tokmd-model"
+explanation = "test helper; preferred fix is fallible test utilities"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "indexing"
+container = "lang_report_tied_rows_sorted_by_name"
+callee = "[]"
+receiver_fingerprint = "window[1]"
+
+[allow.last_seen]
+line = 214
+column = 29
+
+[[allow]]
+id = "panic-17012"
+path = "crates/tokmd-model/tests/determinism_w66.rs"
+family = "unwrap"
+classification = "test_helper"
+owner = "tokmd-model"
+explanation = "test helper; preferred fix is fallible test utilities"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "method_call"
+container = "children_mode_collapse_report_is_stable"
+callee = "unwrap"
+receiver_fingerprint = "serde_json :: to_string (& report)"
+
+[allow.last_seen]
+line = 239
+column = 16
+
+[[allow]]
+id = "panic-17013"
+path = "crates/tokmd-model/tests/determinism_w66.rs"
+family = "unwrap"
+classification = "test_helper"
+owner = "tokmd-model"
+explanation = "test helper; preferred fix is fallible test utilities"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "method_call"
+container = "children_mode_separate_report_is_stable"
+callee = "unwrap"
+receiver_fingerprint = "serde_json :: to_string (& report)"
+
+[allow.last_seen]
+line = 260
+column = 16
+
+[[allow]]
+id = "panic-17014"
+path = "crates/tokmd-model/tests/determinism_w66.rs"
+family = "unwrap"
+classification = "test_helper"
+owner = "tokmd-model"
+explanation = "test helper; preferred fix is fallible test utilities"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "method_call"
+container = "file_rows_insertion_order_does_not_affect_sorted_output"
+callee = "unwrap"
+receiver_fingerprint = "serde_json :: to_string (& order_a)"
+
+[allow.last_seen]
+line = 144
+column = 17
+
+[[allow]]
+id = "panic-17015"
+path = "crates/tokmd-model/tests/determinism_w66.rs"
+family = "unwrap"
+classification = "test_helper"
+owner = "tokmd-model"
+explanation = "test helper; preferred fix is fallible test utilities"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "method_call"
+container = "file_rows_insertion_order_does_not_affect_sorted_output"
+callee = "unwrap"
+receiver_fingerprint = "serde_json :: to_string (& order_b)"
+
+[allow.last_seen]
+line = 145
+column = 17
+
+[[allow]]
+id = "panic-17016"
+path = "crates/tokmd-model/tests/determinism_w66.rs"
+family = "unwrap"
+classification = "test_helper"
+owner = "tokmd-model"
+explanation = "test helper; preferred fix is fallible test utilities"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "method_call"
+container = "lang_rows_insertion_order_does_not_affect_sorted_output"
+callee = "unwrap"
+receiver_fingerprint = "serde_json :: to_string (& order_a)"
+
+[allow.last_seen]
+line = 100
+column = 17
+
+[[allow]]
+id = "panic-17017"
+path = "crates/tokmd-model/tests/determinism_w66.rs"
+family = "unwrap"
+classification = "test_helper"
+owner = "tokmd-model"
+explanation = "test helper; preferred fix is fallible test utilities"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "method_call"
+container = "lang_rows_insertion_order_does_not_affect_sorted_output"
+callee = "unwrap"
+receiver_fingerprint = "serde_json :: to_string (& order_b)"
+
+[allow.last_seen]
+line = 101
+column = 17
+
+[[allow]]
+id = "panic-17018"
+path = "crates/tokmd-model/tests/determinism_w66.rs"
+family = "unwrap"
+classification = "test_helper"
+owner = "tokmd-model"
+explanation = "test helper; preferred fix is fallible test utilities"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "method_call"
+container = "lang_rows_insertion_order_does_not_affect_sorted_output"
+callee = "unwrap"
+receiver_fingerprint = "serde_json :: to_string (& order_c)"
+
+[allow.last_seen]
+line = 102
+column = 17
+
+[[allow]]
+id = "panic-17019"
+path = "crates/tokmd-model/tests/determinism_w66.rs"
+family = "unwrap"
+classification = "test_helper"
+owner = "tokmd-model"
+explanation = "test helper; preferred fix is fallible test utilities"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "method_call"
+container = "module_report_child_include_mode_serialization_stable"
+callee = "unwrap"
+receiver_fingerprint = "serde_json :: to_string (& report)"
+
+[allow.last_seen]
+line = 397
+column = 20
+
+[[allow]]
+id = "panic-17020"
+path = "crates/tokmd-model/tests/determinism_w66.rs"
+family = "unwrap"
+classification = "test_helper"
+owner = "tokmd-model"
+explanation = "test helper; preferred fix is fallible test utilities"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "method_call"
+container = "module_rows_insertion_order_does_not_affect_sorted_output"
+callee = "unwrap"
+receiver_fingerprint = "serde_json :: to_string (& order_a)"
+
+[allow.last_seen]
+line = 123
+column = 17
+
+[[allow]]
+id = "panic-17021"
+path = "crates/tokmd-model/tests/determinism_w66.rs"
+family = "unwrap"
+classification = "test_helper"
+owner = "tokmd-model"
+explanation = "test helper; preferred fix is fallible test utilities"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "method_call"
+container = "module_rows_insertion_order_does_not_affect_sorted_output"
+callee = "unwrap"
+receiver_fingerprint = "serde_json :: to_string (& order_b)"
+
+[allow.last_seen]
+line = 124
+column = 17
+
+[[allow]]
+id = "panic-17022"
+path = "crates/tokmd-model/tests/determinism_w66.rs"
+family = "unwrap"
+classification = "test_helper"
+owner = "tokmd-model"
+explanation = "test helper; preferred fix is fallible test utilities"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "method_call"
+container = "top_n_folding_is_deterministic"
+callee = "unwrap"
+receiver_fingerprint = "serde_json :: to_string (& rows)"
+
+[allow.last_seen]
+line = 372
+column = 16
+
+[[allow]]
+id = "panic-17023"
+path = "crates/tokmd-model/tests/determinism_w66.rs"
+family = "unwrap"
+classification = "test_helper"
+owner = "tokmd-model"
+explanation = "test helper; preferred fix is fallible test utilities"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "method_call"
+container = "top_n_folding_is_deterministic"
+callee = "unwrap"
+receiver_fingerprint = "serde_json :: to_string (& rows2)"
+
+[allow.last_seen]
+line = 373
+column = 16
+
+[[allow]]
+id = "panic-17024"
+path = "crates/tokmd-model/tests/determinism_w66.rs"
+family = "range_indexing"
+classification = "test_helper"
+owner = "tokmd-model"
+explanation = "test helper; preferred fix is fallible test utilities"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "indexing"
+container = "top_n_folding_is_deterministic"
+callee = "[]"
+receiver_fingerprint = "rows2[top ..]"
+
+[allow.last_seen]
+line = 357
+column = 29
+
+[[allow]]
+id = "panic-17025"
+path = "crates/tokmd-model/tests/determinism_w66.rs"
+family = "range_indexing"
+classification = "test_helper"
+owner = "tokmd-model"
+explanation = "test helper; preferred fix is fallible test utilities"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "indexing"
+container = "top_n_folding_is_deterministic"
+callee = "[]"
+receiver_fingerprint = "rows[top ..]"
+
+[allow.last_seen]
+line = 335
+column = 28
+
+[[allow]]
+id = "panic-17026"
+path = "crates/tokmd-model/tests/edge_cases_w50.rs"
+family = "unwrap"
+classification = "test_helper"
+owner = "tokmd-model"
+explanation = "test helper; preferred fix is fallible test utilities"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "method_call"
+container = "collect_file_rows_root_file_module_is_root"
+callee = "unwrap"
+receiver_fingerprint = "std :: fs :: write (dir . path () . join (\"main.rs\") , \"fn main() {}\\n\")"
+
+[allow.last_seen]
+line = 151
+column = 4
+
+[[allow]]
+id = "panic-17027"
+path = "crates/tokmd-model/tests/edge_cases_w50.rs"
+family = "unwrap"
+classification = "test_helper"
+owner = "tokmd-model"
+explanation = "test helper; preferred fix is fallible test utilities"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "method_call"
+container = "collect_file_rows_root_file_module_is_root"
+callee = "unwrap"
+receiver_fingerprint = "tempfile :: tempdir ()"
+
+[allow.last_seen]
+line = 150
+column = 14
+
+[[allow]]
+id = "panic-17028"
+path = "crates/tokmd-model/tests/edge_cases_w50.rs"
+family = "unwrap"
+classification = "test_helper"
+owner = "tokmd-model"
+explanation = "test helper; preferred fix is fallible test utilities"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "method_call"
+container = "single_file_zero_code_positive_blanks_comments"
+callee = "unwrap"
+receiver_fingerprint = "std :: fs :: write (dir . path () . join (\"empty_code.rs\") , \"// comment\\n// another comment\\n\\n\\n\\n\" ,)"
+
+[allow.last_seen]
+line = 29
+column = 4
+
+[[allow]]
+id = "panic-17029"
+path = "crates/tokmd-model/tests/edge_cases_w50.rs"
+family = "unwrap"
+classification = "test_helper"
+owner = "tokmd-model"
+explanation = "test helper; preferred fix is fallible test utilities"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "method_call"
+container = "single_file_zero_code_positive_blanks_comments"
+callee = "unwrap"
+receiver_fingerprint = "tempfile :: tempdir ()"
+
+[allow.last_seen]
+line = 27
+column = 14
+
+[[allow]]
+id = "panic-17030"
+path = "crates/tokmd-model/tests/from_rows_api_w78.rs"
+family = "unwrap"
+classification = "test_helper"
+owner = "tokmd-model"
+explanation = "test helper; preferred fix is fallible test utilities"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "method_call"
+container = "to_json"
+callee = "unwrap"
+receiver_fingerprint = "serde_json :: to_value (value)"
+
+[allow.last_seen]
+line = 26
+column = 4
+
+[[allow]]
+id = "panic-17031"
+path = "crates/tokmd-model/tests/in_memory_rows_w82.rs"
+family = "expect"
+classification = "test_helper"
+owner = "tokmd-model"
+explanation = "test helper; preferred fix is fallible test utilities"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "method_call"
+container = "collect_in_memory_file_rows_matches_filesystem_rows_with_embedded_children"
+callee = "expect"
+receiver_fingerprint = "TempDir :: new ()"
+
+[allow.last_seen]
+line = 19
+column = 14
+
+[[allow]]
+id = "panic-17032"
+path = "crates/tokmd-model/tests/in_memory_rows_w82.rs"
+family = "expect"
+classification = "test_helper"
+owner = "tokmd-model"
+explanation = "test helper; preferred fix is fallible test utilities"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "method_call"
+container = "collect_in_memory_file_rows_uses_inline_shebang_instead_of_host_file"
+callee = "expect"
+receiver_fingerprint = "TempDir :: new ()"
+
+[allow.last_seen]
+line = 52
+column = 14
+
+[[allow]]
+id = "panic-17033"
+path = "crates/tokmd-model/tests/in_memory_rows_w82.rs"
+family = "expect"
+classification = "test_helper"
+owner = "tokmd-model"
+explanation = "test helper; preferred fix is fallible test utilities"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "method_call"
+container = "write_file"
+callee = "expect"
+receiver_fingerprint = "fs :: create_dir_all (parent)"
+
+[allow.last_seen]
+line = 12
+column = 8
+
+[[allow]]
+id = "panic-17034"
+path = "crates/tokmd-model/tests/in_memory_rows_w82.rs"
+family = "expect"
+classification = "test_helper"
+owner = "tokmd-model"
+explanation = "test helper; preferred fix is fallible test utilities"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "method_call"
+container = "write_file"
+callee = "expect"
+receiver_fingerprint = "fs :: write (path , contents)"
+
+[allow.last_seen]
+line = 14
+column = 4
+
+[[allow]]
+id = "panic-17035"
+path = "crates/tokmd-model/tests/model_depth_w58.rs"
+family = "element_indexing"
+classification = "test_helper"
+owner = "tokmd-model"
+explanation = "test helper; preferred fix is fallible test utilities"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "indexing"
+container = "lang_report_name_tiebreak_ascending"
+callee = "[]"
+receiver_fingerprint = "w[0]"
+
+[allow.last_seen]
+line = 104
+column = 11
+
+[[allow]]
+id = "panic-17036"
+path = "crates/tokmd-model/tests/model_depth_w58.rs"
+family = "element_indexing"
+classification = "test_helper"
+owner = "tokmd-model"
+explanation = "test helper; preferred fix is fallible test utilities"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "indexing"
+container = "lang_report_name_tiebreak_ascending"
+callee = "[]"
+receiver_fingerprint = "w[1]"
+
+[allow.last_seen]
+line = 104
+column = 24
+
+[[allow]]
+id = "panic-17037"
+path = "crates/tokmd-model/tests/model_depth_w63.rs"
+family = "unwrap"
+classification = "test_helper"
+owner = "tokmd-model"
+explanation = "test helper; preferred fix is fallible test utilities"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "method_call"
+container = "blank_only_file_zero_code"
+callee = "unwrap"
+receiver_fingerprint = "fs :: write (dir . path () . join (\"blank.rs\") , \"\\n\\n\\n\")"
+
+[allow.last_seen]
+line = 535
+column = 4
+
+[[allow]]
+id = "panic-17038"
+path = "crates/tokmd-model/tests/model_depth_w63.rs"
+family = "unwrap"
+classification = "test_helper"
+owner = "tokmd-model"
+explanation = "test helper; preferred fix is fallible test utilities"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "method_call"
+container = "blank_only_file_zero_code"
+callee = "unwrap"
+receiver_fingerprint = "tempfile :: tempdir ()"
+
+[allow.last_seen]
+line = 534
+column = 14
+
+[[allow]]
+id = "panic-17039"
+path = "crates/tokmd-model/tests/model_depth_w63.rs"
+family = "unwrap"
+classification = "test_helper"
+owner = "tokmd-model"
+explanation = "test helper; preferred fix is fallible test utilities"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "method_call"
+container = "comment_only_file_zero_code"
+callee = "unwrap"
+receiver_fingerprint = "fs :: write (dir . path () . join (\"cmt.rs\") , \"// only comments\\n// here\\n\")"
+
+[allow.last_seen]
+line = 548
+column = 4
+
+[[allow]]
+id = "panic-17040"
+path = "crates/tokmd-model/tests/model_depth_w63.rs"
+family = "unwrap"
+classification = "test_helper"
+owner = "tokmd-model"
+explanation = "test helper; preferred fix is fallible test utilities"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "method_call"
+container = "comment_only_file_zero_code"
+callee = "unwrap"
+receiver_fingerprint = "tempfile :: tempdir ()"
+
+[allow.last_seen]
+line = 547
+column = 14
+
+[[allow]]
+id = "panic-17041"
+path = "crates/tokmd-model/tests/model_depth_w63.rs"
+family = "unwrap"
+classification = "test_helper"
+owner = "tokmd-model"
+explanation = "test helper; preferred fix is fallible test utilities"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "method_call"
+container = "empty_file_has_zero_code"
+callee = "unwrap"
+receiver_fingerprint = "fs :: write (dir . path () . join (\"empty.rs\") , \"\")"
+
+[allow.last_seen]
+line = 521
+column = 4
+
+[[allow]]
+id = "panic-17042"
+path = "crates/tokmd-model/tests/model_depth_w63.rs"
+family = "unwrap"
+classification = "test_helper"
+owner = "tokmd-model"
+explanation = "test helper; preferred fix is fallible test utilities"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "method_call"
+container = "empty_file_has_zero_code"
+callee = "unwrap"
+receiver_fingerprint = "tempfile :: tempdir ()"
+
+[allow.last_seen]
+line = 520
+column = 14
+
+[[allow]]
+id = "panic-17043"
+path = "crates/tokmd-model/tests/model_depth_w63.rs"
+family = "unwrap"
+classification = "test_helper"
+owner = "tokmd-model"
+explanation = "test helper; preferred fix is fallible test utilities"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "method_call"
+container = "export_data_max_rows"
+callee = "unwrap"
+receiver_fingerprint = "fs :: write (dir . path () . join (format ! (\"f{i}.rs\")) , format ! (\"fn f{i}() {{}}\\n\") ,)"
+
+[allow.last_seen]
+line = 690
+column = 8
+
+[[allow]]
+id = "panic-17044"
+path = "crates/tokmd-model/tests/model_depth_w63.rs"
+family = "unwrap"
+classification = "test_helper"
+owner = "tokmd-model"
+explanation = "test helper; preferred fix is fallible test utilities"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "method_call"
+container = "export_data_max_rows"
+callee = "unwrap"
+receiver_fingerprint = "tempfile :: tempdir ()"
+
+[allow.last_seen]
+line = 688
+column = 14
+
+[[allow]]
+id = "panic-17045"
+path = "crates/tokmd-model/tests/model_depth_w63.rs"
+family = "unwrap"
+classification = "test_helper"
+owner = "tokmd-model"
+explanation = "test helper; preferred fix is fallible test utilities"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "method_call"
+container = "export_data_min_code_filter"
+callee = "unwrap"
+receiver_fingerprint = "fs :: write (dir . path () . join (\"big.rs\") , \"fn a() {}\\nfn b() {}\\nfn c() {}\\nfn d() {}\\nfn e() {}\\n\" ,)"
+
+[allow.last_seen]
+line = 666
+column = 4
+
+[[allow]]
+id = "panic-17046"
+path = "crates/tokmd-model/tests/model_depth_w63.rs"
+family = "unwrap"
+classification = "test_helper"
+owner = "tokmd-model"
+explanation = "test helper; preferred fix is fallible test utilities"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "method_call"
+container = "export_data_min_code_filter"
+callee = "unwrap"
+receiver_fingerprint = "fs :: write (dir . path () . join (\"tiny.rs\") , \"fn f() {}\\n\")"
+
+[allow.last_seen]
+line = 665
+column = 4
+
+[[allow]]
+id = "panic-17047"
+path = "crates/tokmd-model/tests/model_depth_w63.rs"
+family = "unwrap"
+classification = "test_helper"
+owner = "tokmd-model"
+explanation = "test helper; preferred fix is fallible test utilities"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "method_call"
+container = "export_data_min_code_filter"
+callee = "unwrap"
+receiver_fingerprint = "tempfile :: tempdir ()"
+
+[allow.last_seen]
+line = 664
+column = 14
+
+[[allow]]
+id = "panic-17048"
+path = "crates/tokmd-model/tests/model_depth_w63.rs"
+family = "unwrap"
+classification = "test_helper"
+owner = "tokmd-model"
+explanation = "test helper; preferred fix is fallible test utilities"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "method_call"
+container = "file_rows_separate_may_include_children"
+callee = "unwrap"
+receiver_fingerprint = "fs :: write (dir . path () . join (\"page.html\") , \"<html><head><style>body { color: red; }</style></head><body><p>hi</p></body></html>\\n\" ,)"
+
+[allow.last_seen]
+line = 272
+column = 4
+
+[[allow]]
+id = "panic-17049"
+path = "crates/tokmd-model/tests/model_depth_w63.rs"
+family = "unwrap"
+classification = "test_helper"
+owner = "tokmd-model"
+explanation = "test helper; preferred fix is fallible test utilities"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "method_call"
+container = "file_rows_separate_may_include_children"
+callee = "unwrap"
+receiver_fingerprint = "tempfile :: tempdir ()"
+
+[allow.last_seen]
+line = 271
+column = 14
+
+[[allow]]
+id = "panic-17050"
+path = "crates/tokmd-model/tests/model_depth_w63.rs"
+family = "unwrap"
+classification = "test_helper"
+owner = "tokmd-model"
+explanation = "test helper; preferred fix is fallible test utilities"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "method_call"
+container = "lang_report_tied_code_sorted_by_name"
+callee = "unwrap"
+receiver_fingerprint = "fs :: write (dir . path () . join (\"a.py\") , \"x = 1\\n\")"
+
+[allow.last_seen]
+line = 442
+column = 4
+
+[[allow]]
+id = "panic-17051"
+path = "crates/tokmd-model/tests/model_depth_w63.rs"
+family = "unwrap"
+classification = "test_helper"
+owner = "tokmd-model"
+explanation = "test helper; preferred fix is fallible test utilities"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "method_call"
+container = "lang_report_tied_code_sorted_by_name"
+callee = "unwrap"
+receiver_fingerprint = "fs :: write (dir . path () . join (\"b.rs\") , \"fn f() {}\\n\")"
+
+[allow.last_seen]
+line = 443
+column = 4
+
+[[allow]]
+id = "panic-17052"
+path = "crates/tokmd-model/tests/model_depth_w63.rs"
+family = "unwrap"
+classification = "test_helper"
+owner = "tokmd-model"
+explanation = "test helper; preferred fix is fallible test utilities"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "method_call"
+container = "lang_report_tied_code_sorted_by_name"
+callee = "unwrap"
+receiver_fingerprint = "tempfile :: tempdir ()"
+
+[allow.last_seen]
+line = 441
+column = 14
+
+[[allow]]
+id = "panic-17053"
+path = "crates/tokmd-model/tests/model_depth_w63.rs"
+family = "unwrap"
+classification = "test_helper"
+owner = "tokmd-model"
+explanation = "test helper; preferred fix is fallible test utilities"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "method_call"
+container = "temp_multi"
+callee = "unwrap"
+receiver_fingerprint = "fs :: write (dir . path () . join (\"app.py\") , \"def main():\\n print('hi')\\n\\nif __name__ == '__main__':\\n main()\\n\" ,)"
+
+[allow.last_seen]
+line = 44
+column = 4
+
+[[allow]]
+id = "panic-17054"
+path = "crates/tokmd-model/tests/model_depth_w63.rs"
+family = "unwrap"
+classification = "test_helper"
+owner = "tokmd-model"
+explanation = "test helper; preferred fix is fallible test utilities"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "method_call"
+container = "temp_multi"
+callee = "unwrap"
+receiver_fingerprint = "fs :: write (dir . path () . join (\"index.js\") , \"function main() {\\n console.log('hi');\\n}\\nmain();\\n\" ,)"
+
+[allow.last_seen]
+line = 49
+column = 4
+
+[[allow]]
+id = "panic-17055"
+path = "crates/tokmd-model/tests/model_depth_w63.rs"
+family = "unwrap"
+classification = "test_helper"
+owner = "tokmd-model"
+explanation = "test helper; preferred fix is fallible test utilities"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "method_call"
+container = "temp_multi"
+callee = "unwrap"
+receiver_fingerprint = "fs :: write (dir . path () . join (\"main.rs\") , \"fn main() {\\n println!(\\\"hi\\\");\\n}\\n\" ,)"
+
+[allow.last_seen]
+line = 39
+column = 4
+
+[[allow]]
+id = "panic-17056"
+path = "crates/tokmd-model/tests/model_depth_w63.rs"
+family = "unwrap"
+classification = "test_helper"
+owner = "tokmd-model"
+explanation = "test helper; preferred fix is fallible test utilities"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "method_call"
+container = "temp_multi"
+callee = "unwrap"
+receiver_fingerprint = "tempfile :: tempdir ()"
+
+[allow.last_seen]
+line = 38
+column = 14
+
+[[allow]]
+id = "panic-17057"
+path = "crates/tokmd-model/tests/model_depth_w63.rs"
+family = "unwrap"
+classification = "test_helper"
+owner = "tokmd-model"
+explanation = "test helper; preferred fix is fallible test utilities"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "method_call"
+container = "temp_nested_modules"
+callee = "unwrap"
+receiver_fingerprint = "fs :: create_dir_all (& crates_bar)"
+
+[allow.last_seen]
+line = 64
+column = 4
+
+[[allow]]
+id = "panic-17058"
+path = "crates/tokmd-model/tests/model_depth_w63.rs"
+family = "unwrap"
+classification = "test_helper"
+owner = "tokmd-model"
+explanation = "test helper; preferred fix is fallible test utilities"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "method_call"
+container = "temp_nested_modules"
+callee = "unwrap"
+receiver_fingerprint = "fs :: create_dir_all (& crates_foo)"
+
+[allow.last_seen]
+line = 63
+column = 4
+
+[[allow]]
+id = "panic-17059"
+path = "crates/tokmd-model/tests/model_depth_w63.rs"
+family = "unwrap"
+classification = "test_helper"
+owner = "tokmd-model"
+explanation = "test helper; preferred fix is fallible test utilities"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "method_call"
+container = "temp_nested_modules"
+callee = "unwrap"
+receiver_fingerprint = "fs :: create_dir_all (& src)"
+
+[allow.last_seen]
+line = 65
+column = 4
+
+[[allow]]
+id = "panic-17060"
+path = "crates/tokmd-model/tests/model_depth_w63.rs"
+family = "unwrap"
+classification = "test_helper"
+owner = "tokmd-model"
+explanation = "test helper; preferred fix is fallible test utilities"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "method_call"
+container = "temp_nested_modules"
+callee = "unwrap"
+receiver_fingerprint = "fs :: write (crates_bar . join (\"lib.rs\") , \"pub fn bar() {}\\npub fn baz() {}\\n\" ,)"
+
+[allow.last_seen]
+line = 68
+column = 4
+
+[[allow]]
+id = "panic-17061"
+path = "crates/tokmd-model/tests/model_depth_w63.rs"
+family = "unwrap"
+classification = "test_helper"
+owner = "tokmd-model"
+explanation = "test helper; preferred fix is fallible test utilities"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "method_call"
+container = "temp_nested_modules"
+callee = "unwrap"
+receiver_fingerprint = "fs :: write (crates_foo . join (\"lib.rs\") , \"pub fn foo() {}\\n\")"
+
+[allow.last_seen]
+line = 67
+column = 4
+
+[[allow]]
+id = "panic-17062"
+path = "crates/tokmd-model/tests/model_depth_w63.rs"
+family = "unwrap"
+classification = "test_helper"
+owner = "tokmd-model"
+explanation = "test helper; preferred fix is fallible test utilities"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "method_call"
+container = "temp_nested_modules"
+callee = "unwrap"
+receiver_fingerprint = "fs :: write (dir . path () . join (\"Cargo.toml\") , \"[workspace]\\n\")"
+
+[allow.last_seen]
+line = 74
+column = 4
+
+[[allow]]
+id = "panic-17063"
+path = "crates/tokmd-model/tests/model_depth_w63.rs"
+family = "unwrap"
+classification = "test_helper"
+owner = "tokmd-model"
+explanation = "test helper; preferred fix is fallible test utilities"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "method_call"
+container = "temp_nested_modules"
+callee = "unwrap"
+receiver_fingerprint = "fs :: write (src . join (\"main.rs\") , \"fn main() {}\\n\")"
+
+[allow.last_seen]
+line = 73
+column = 4
+
+[[allow]]
+id = "panic-17064"
+path = "crates/tokmd-model/tests/model_depth_w63.rs"
+family = "unwrap"
+classification = "test_helper"
+owner = "tokmd-model"
+explanation = "test helper; preferred fix is fallible test utilities"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "method_call"
+container = "temp_nested_modules"
+callee = "unwrap"
+receiver_fingerprint = "tempfile :: tempdir ()"
+
+[allow.last_seen]
+line = 58
+column = 14
+
+[[allow]]
+id = "panic-17065"
+path = "crates/tokmd-model/tests/model_depth_w63.rs"
+family = "unwrap"
+classification = "test_helper"
+owner = "tokmd-model"
+explanation = "test helper; preferred fix is fallible test utilities"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "method_call"
+container = "temp_rust"
+callee = "unwrap"
+receiver_fingerprint = "fs :: write (dir . path () . join (\"main.rs\") , code)"
+
+[allow.last_seen]
+line = 33
+column = 4
+
+[[allow]]
+id = "panic-17066"
+path = "crates/tokmd-model/tests/model_depth_w63.rs"
+family = "unwrap"
+classification = "test_helper"
+owner = "tokmd-model"
+explanation = "test helper; preferred fix is fallible test utilities"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "method_call"
+container = "temp_rust"
+callee = "unwrap"
+receiver_fingerprint = "tempfile :: tempdir ()"
+
+[allow.last_seen]
+line = 32
+column = 14
+
+[[allow]]
+id = "panic-17067"
+path = "crates/tokmd-model/tests/model_depth_w63.rs"
+family = "element_indexing"
+classification = "test_helper"
+owner = "tokmd-model"
+explanation = "test helper; preferred fix is fallible test utilities"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "indexing"
+container = "lang_report_tied_code_sorted_by_name"
+callee = "[]"
+receiver_fingerprint = "w[0]"
+
+[allow.last_seen]
+line = 447
+column = 11
+
+[[allow]]
+id = "panic-17068"
+path = "crates/tokmd-model/tests/model_depth_w63.rs"
+family = "element_indexing"
+classification = "test_helper"
+owner = "tokmd-model"
+explanation = "test helper; preferred fix is fallible test utilities"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "indexing"
+container = "lang_report_tied_code_sorted_by_name"
+callee = "[]"
+receiver_fingerprint = "w[1]"
+
+[allow.last_seen]
+line = 447
+column = 24
+
+[[allow]]
+id = "panic-17069"
+path = "crates/tokmd-model/tests/model_tests.rs"
+family = "unwrap"
+classification = "test_helper"
+owner = "tokmd-model"
+explanation = "test helper; preferred fix is fallible test utilities"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "method_call"
+container = "export_data_min_code_filters_correctly"
+callee = "unwrap"
+receiver_fingerprint = "all_data . rows . iter () . map (| r | r . code) . max ()"
+
+[allow.last_seen]
+line = 263
+column = 23
+
+[[allow]]
+id = "panic-17070"
+path = "crates/tokmd-model/tests/model_tests.rs"
+family = "element_indexing"
+classification = "test_helper"
+owner = "tokmd-model"
+explanation = "test helper; preferred fix is fallible test utilities"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "indexing"
+container = "export_data_min_code_filter_uses_greater_or_equal"
+callee = "[]"
+receiver_fingerprint = "all_data . rows[0]"
+
+[allow.last_seen]
+line = 983
+column = 24
+
+[[allow]]
+id = "panic-17071"
+path = "crates/tokmd-model/tests/model_tests.rs"
+family = "element_indexing"
+classification = "test_helper"
+owner = "tokmd-model"
+explanation = "test helper; preferred fix is fallible test utilities"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "indexing"
+container = "export_data_sorted_by_code_then_path"
+callee = "[]"
+receiver_fingerprint = "data . rows[i - 1]"
+
+[allow.last_seen]
+line = 341
+column = 20
+
+[[allow]]
+id = "panic-17072"
+path = "crates/tokmd-model/tests/model_tests.rs"
+family = "element_indexing"
+classification = "test_helper"
+owner = "tokmd-model"
+explanation = "test helper; preferred fix is fallible test utilities"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "indexing"
+container = "export_data_sorted_by_code_then_path"
+callee = "[]"
+receiver_fingerprint = "data . rows[i]"
+
+[allow.last_seen]
+line = 342
+column = 20
+
+[[allow]]
+id = "panic-17073"
+path = "crates/tokmd-model/tests/model_tests.rs"
+family = "range_indexing"
+classification = "test_helper"
+owner = "tokmd-model"
+explanation = "test helper; preferred fix is fallible test utilities"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "indexing"
+container = "lang_report_top_truncates_and_adds_other"
+callee = "[]"
+receiver_fingerprint = "full_report . rows[1 ..]"
+
+[allow.last_seen]
+line = 125
+column = 32
+
+[[allow]]
+id = "panic-17074"
+path = "crates/tokmd-model/tests/snapshots.rs"
+family = "range_indexing"
+classification = "test_helper"
+owner = "tokmd-model"
+explanation = "test helper; preferred fix is fallible test utilities"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "indexing"
+container = "portable"
+callee = "[]"
+receiver_fingerprint = "val[pos ..]"
+
+[allow.last_seen]
+line = 31
+column = 8

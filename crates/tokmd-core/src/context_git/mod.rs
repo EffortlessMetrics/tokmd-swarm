@@ -16,6 +16,9 @@ pub struct GitScores {
 }
 
 /// Compute scores for rows whose labels are relative to the Git worktree.
+///
+/// Return repository-relative keys without leading `./` segments. A backslash is
+/// a separator on Windows and part of the filename on Unix.
 #[cfg(feature = "git")]
 pub fn compute_git_scores(
     root: &Path,
@@ -24,12 +27,7 @@ pub fn compute_git_scores(
     max_commit_files: usize,
 ) -> Option<GitScores> {
     let repo_root = tokmd_git::repo_root(root)?;
-    __repository::score(
-        &__repository::RelativeLabels(&repo_root),
-        rows,
-        max_commits,
-        max_commit_files,
-    )
+    __repository::score_relative(&repo_root, rows, max_commits, max_commit_files)
 }
 
 /// Explicit source mapping for callers that retain native input paths.
@@ -342,27 +340,33 @@ mod tests {
     }
 
     #[test]
-    fn test_path_matching_with_normalization() -> Result<()> {
-        // Tests that path normalization works for matching git paths to FileRow paths
-        let rows = vec![FileRow {
-            path: "main.rs".to_string(),
-            module: "(root)".to_string(),
-            lang: "Rust".to_string(),
-            kind: FileKind::Parent,
-            code: 4,
-            comments: 0,
-            blanks: 0,
-            lines: 4,
-            bytes: 40,
-            tokens: 20,
-        }];
+    fn public_scores_preserve_normalized_worktree_keys() -> Result<()> {
+        let rows = [make_row("././main.rs", 4), make_row("./lib.rs", 5)];
         let scores = fixture_scores(&rows)?;
+        assert_eq!(scores.commit_counts.get("main.rs"), Some(&2));
+        assert_eq!(scores.hotspots.get("main.rs"), Some(&8));
+        assert_eq!(scores.commit_counts.get("lib.rs"), Some(&1));
+        assert_eq!(scores.hotspots.get("lib.rs"), Some(&5));
+        assert_eq!(scores.commit_counts.len(), 2);
+        assert_eq!(scores.hotspots.len(), 2);
 
-        // Should find the file despite potential path differences
-        assert!(
-            scores.commit_counts.contains_key("main.rs"),
-            "Should match file after normalization"
-        );
+        // The public API collapses aliases to a single worktree key. Callers
+        // supplying an explicit receipt mapping still require a one-to-one join.
+        let aliases = [make_row("./main.rs", 4), make_row("main.rs", 4)];
+        let scores = fixture_scores(&aliases)?;
+        assert_eq!(scores.hotspots.len(), 1);
+        assert_eq!(scores.hotspots.get("main.rs"), Some(&8));
+        Ok(())
+    }
+
+    #[test]
+    fn public_scores_respect_native_backslashes() -> Result<()> {
+        let rows = [make_row(r".\main.rs", 4)];
+        let scores = fixture_scores(&rows)?;
+        #[cfg(windows)]
+        assert_eq!(scores.hotspots.get("main.rs"), Some(&8));
+        #[cfg(not(windows))]
+        assert!(scores.hotspots.is_empty());
         Ok(())
     }
 }

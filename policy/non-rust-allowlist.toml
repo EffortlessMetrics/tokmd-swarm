@@ -947,6 +947,15 @@ reason = "Fail-closed release consumer receipt aggregation and deterministic con
 covered_by = ["python3 -m unittest scripts/release_consumer_smoke_aggregate_test.py"]
 
 [[allow]]
+glob = "scripts/ci_codex_cloud_setup_test.py"
+kind = "tooling"
+owner = "core/policy"
+surface = "build"
+classification = "test"
+reason = "Exercise the documented Linux setup and offline preflight with local tools."
+covered_by = ["python3 -m unittest scripts/ci_codex_cloud_setup_test.py"]
+
+[[allow]]
 glob = "scripts/ci_observability_clock_test.py"
 kind = "tooling"
 owner = "core/policy"

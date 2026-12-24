@@ -1,23 +1,25 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 
+use crate::content::budget::ReadBudget;
 use anyhow::Result;
 use tokmd_analysis_types::HalsteadMetrics;
 use tokmd_types::{ExportData, FileKind, FileRow};
 
 use tokmd_analysis_types::{AnalysisLimits, normalize_path};
 
-const DEFAULT_MAX_FILE_BYTES: u64 = 128 * 1024;
-
 mod operators;
 mod tokenizer;
 
-pub(crate) use operators::is_halstead_lang;
 #[cfg(test)]
-pub(crate) use operators::operators_for_lang;
+pub(crate) use operators::{is_halstead_lang, operators_for_lang};
 #[cfg(test)]
 pub(crate) use tokenizer::FileTokenCounts;
-pub(crate) use tokenizer::tokenize_for_halstead;
+
+#[cfg(test)]
+pub(crate) fn tokenize_for_halstead<'a>(text: &'a str, lang: &str) -> FileTokenCounts<'a> {
+    tokenizer::tokenize_for_halstead(text, operators::vocabulary(lang))
+}
 
 #[cfg(test)]
 #[path = "tests.rs"]
@@ -35,44 +37,42 @@ pub(crate) fn build_halstead_report(
         row_map.insert(normalize_path(&row.path, root), row);
     }
 
-    let mut all_operators: BTreeMap<String, usize> = BTreeMap::new();
+    let mut all_operators = BTreeSet::<&str>::new();
     let mut all_operands: BTreeSet<String> = BTreeSet::new();
     let mut total_ops = 0usize;
     let mut total_opds = 0usize;
-    let mut total_bytes = 0u64;
-    let max_total = limits.max_bytes;
-    let per_file_limit = limits.max_file_bytes.unwrap_or(DEFAULT_MAX_FILE_BYTES) as usize;
+    let mut budget = ReadBudget::source(limits.max_bytes, limits.max_file_bytes);
 
     for rel in files {
-        if max_total.is_some_and(|limit| total_bytes >= limit) {
+        if budget.exhausted() {
             break;
         }
-        let rel_str = rel.to_string_lossy().replace('\\', "/");
-        let row = match row_map.get(&rel_str) {
+        let rel_str = crate::analysis::file_label(rel)?;
+        let row = match row_map.get(rel_str.as_ref()) {
             Some(r) => *r,
             None => continue,
         };
-        if !is_halstead_lang(&row.lang) {
+        let vocabulary = operators::vocabulary(&row.lang);
+        if vocabulary.is_empty() {
             continue;
         }
 
         let path = root.join(rel);
-        let bytes = match crate::content::io::read_head(&path, per_file_limit) {
+        let sample = match budget.read_source(&path) {
             Ok(b) => b,
             Err(_) => continue,
         };
-        total_bytes += bytes.len() as u64;
 
-        let Some(text) = crate::content::io::as_text(&bytes) else {
+        let Some(text) = sample.as_text() else {
             continue;
         };
-        let lang_lower = row.lang.to_lowercase();
-        let counts = tokenize_for_halstead(text, &lang_lower);
-
-        for (op, count) in counts.operators {
-            *all_operators.entry(op).or_insert(0) += count;
+        let counts = tokenizer::tokenize_for_halstead(text, vocabulary);
+        all_operators.extend(counts.operators.into_keys());
+        for word in counts.operands {
+            if !all_operands.contains(word) {
+                all_operands.insert(word.to_owned());
+            }
         }
-        all_operands.extend(counts.operands);
         total_ops += counts.total_operators;
         total_opds += counts.total_operands;
     }

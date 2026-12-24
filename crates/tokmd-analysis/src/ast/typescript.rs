@@ -168,14 +168,68 @@ fn push_typescript_landmark(
 #[must_use]
 pub fn extract_typescript_facts(root: Node<'_>, source: &str) -> SyntaxFacts {
     let mut facts = SyntaxFacts::default();
-    visit_node(root, source, false, &mut facts);
+    visit_node(root, source, ExportContext::Local, &mut facts);
     facts.normalize();
     facts
 }
 
-fn visit_node(node: Node<'_>, source: &str, exported: bool, facts: &mut SyntaxFacts) {
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum ExportContext {
+    Local,
+    Module,
+    Declaration,
+}
+
+impl ExportContext {
+    // These TypeScript nodes keep the value's identity. Only the value
+    // operand inherits export visibility, never a sibling type annotation.
+    fn wrapped_value(self, node: Node<'_>) -> Option<Node<'_>> {
+        if self != Self::Declaration
+            || !matches!(
+                node.kind(),
+                "as_expression"
+                    | "satisfies_expression"
+                    | "non_null_expression"
+                    | "type_assertion"
+                    | "instantiation_expression"
+            )
+        {
+            return None;
+        }
+        // Angle-bracket assertions put type_arguments before the value.
+        let mut cursor = node.walk();
+        node.named_children(&mut cursor)
+            .find(|child| !child.is_extra() && child.kind() != "type_arguments")
+    }
+
+    fn children(self, kind: &str) -> Self {
+        // Only the file or a public namespace can introduce exports.
+        // Bodies, initializers and object literals start a fresh scope.
+        match kind {
+            "program" => Self::Module,
+            "module" | "internal_module" if self == Self::Declaration => Self::Module,
+            "statement_block" if self == Self::Module => Self::Module,
+            "export_statement" if self == Self::Module => Self::Declaration,
+            "parenthesized_expression"
+            | "ambient_declaration"
+            | "lexical_declaration"
+            | "variable_declaration"
+            | "class_declaration"
+            | "abstract_class_declaration"
+            | "class"
+            | "class_body"
+                if self == Self::Declaration =>
+            {
+                Self::Declaration
+            }
+            _ => Self::Local,
+        }
+    }
+}
+
+fn visit_node(node: Node<'_>, source: &str, context: ExportContext, facts: &mut SyntaxFacts) {
     let kind = node.kind();
-    let exported = exported || kind == "export_statement";
+    let exported = context == ExportContext::Declaration;
 
     match kind {
         "import_statement" => push_static_import(node, source, facts),
@@ -186,7 +240,13 @@ fn visit_node(node: Node<'_>, source: &str, exported: bool, facts: &mut SyntaxFa
             push_named_symbol(node, source, "class", exported, facts);
         }
         "method_definition" | "public_field_definition" => {
-            push_named_symbol(node, source, "member", exported, facts);
+            push_named_symbol(
+                node,
+                source,
+                "member",
+                exported && is_public_member(node, source),
+                facts,
+            );
         }
         "variable_declarator" => {
             push_named_symbol(node, source, "variable", exported, facts);
@@ -202,10 +262,31 @@ fn visit_node(node: Node<'_>, source: &str, exported: bool, facts: &mut SyntaxFa
         _ => {}
     }
 
+    let child_context = context.children(kind);
+    let value = context.wrapped_value(node);
     let mut cursor = node.walk();
     for child in node.children(&mut cursor) {
-        visit_node(child, source, exported, facts);
+        let scope = if Some(child) == value {
+            context
+        } else {
+            child_context
+        };
+        visit_node(child, source, scope, facts);
     }
+}
+
+fn is_public_member(node: Node<'_>, source: &str) -> bool {
+    if node
+        .child_by_field_name("name")
+        .is_some_and(|name| name.kind() == "private_property_identifier")
+    {
+        return false;
+    }
+    let mut cursor = node.walk();
+    !node.named_children(&mut cursor).any(|child| {
+        child.kind() == "accessibility_modifier"
+            && matches!(node_text(source, child), "private" | "protected")
+    })
 }
 
 fn push_named_symbol(

@@ -1,6 +1,8 @@
 #![cfg(feature = "analysis")]
 
 mod common;
+#[path = "support/scoped.rs"]
+mod scoped;
 
 use assert_cmd::Command;
 use predicates::prelude::*;
@@ -130,8 +132,7 @@ fn evidence_packet_manifest_complete_when_artifacts_match() {
     let dir = init_repo_with_scope();
     write_sensor_artifacts(dir.path(), &valid_analyze_json("complete", &[], "bun-ub"));
 
-    Command::new(env!("CARGO_BIN_EXE_tokmd"))
-        .current_dir(dir.path())
+    Command::from_std(scoped::command(dir.path()))
         .args([
             "evidence-packet",
             "--base",
@@ -180,8 +181,7 @@ fn evidence_packet_manifest_records_optional_syntax_artifact() {
     write_sensor_artifacts(dir.path(), &valid_analyze_json("complete", &[], "bun-ub"));
     write_syntax_artifact(dir.path());
 
-    Command::new(env!("CARGO_BIN_EXE_tokmd"))
-        .current_dir(dir.path())
+    Command::from_std(scoped::command(dir.path()))
         .args([
             "evidence-packet",
             "--base",
@@ -250,8 +250,7 @@ fn evidence_packet_manifest_ranks_syntax_review_signals() {
         ]),
     );
 
-    Command::new(env!("CARGO_BIN_EXE_tokmd"))
-        .current_dir(dir.path())
+    Command::from_std(scoped::command(dir.path()))
         .args([
             "evidence-packet",
             "--base",
@@ -297,8 +296,7 @@ fn evidence_packet_manifest_preserves_syntax_warnings_as_partial() {
         &["src/runtime/api/MarkdownObject.rs"],
     );
 
-    Command::new(env!("CARGO_BIN_EXE_tokmd"))
-        .current_dir(dir.path())
+    Command::from_std(scoped::command(dir.path()))
         .args([
             "evidence-packet",
             "--base",
@@ -343,8 +341,7 @@ fn evidence_packet_manifest_preserves_failed_syntax_artifact_as_partial() {
         &["src/runtime/api/MarkdownObject.rs"],
     );
 
-    Command::new(env!("CARGO_BIN_EXE_tokmd"))
-        .current_dir(dir.path())
+    Command::from_std(scoped::command(dir.path()))
         .args([
             "evidence-packet",
             "--base",
@@ -395,8 +392,7 @@ fn evidence_packet_manifest_preserves_malformed_syntax_artifact_as_partial() {
     )
     .unwrap();
 
-    Command::new(env!("CARGO_BIN_EXE_tokmd"))
-        .current_dir(dir.path())
+    Command::from_std(scoped::command(dir.path()))
         .args([
             "evidence-packet",
             "--base",
@@ -443,8 +439,7 @@ fn evidence_packet_manifest_warns_for_explicit_missing_syntax_artifact() {
     let dir = init_repo_with_scope();
     write_sensor_artifacts(dir.path(), &valid_analyze_json("complete", &[], "bun-ub"));
 
-    Command::new(env!("CARGO_BIN_EXE_tokmd"))
-        .current_dir(dir.path())
+    Command::from_std(scoped::command(dir.path()))
         .args([
             "evidence-packet",
             "--base",
@@ -485,8 +480,7 @@ fn evidence_packet_manifest_partial_preserves_analyze_warnings() {
         &valid_analyze_json("partial", &["git scan failed: sample"], "bun-ub"),
     );
 
-    Command::new(env!("CARGO_BIN_EXE_tokmd"))
-        .current_dir(dir.path())
+    Command::from_std(scoped::command(dir.path()))
         .args([
             "evidence-packet",
             "--base",
@@ -525,8 +519,7 @@ fn evidence_packet_manifest_failed_when_required_artifact_missing() {
     )
     .unwrap();
 
-    Command::new(env!("CARGO_BIN_EXE_tokmd"))
-        .current_dir(dir.path())
+    Command::from_std(scoped::command(dir.path()))
         .args([
             "evidence-packet",
             "--base",
@@ -558,8 +551,7 @@ fn evidence_packet_manifest_failed_when_analyze_preset_mismatches() {
     let dir = init_repo_with_scope();
     write_sensor_artifacts(dir.path(), &valid_analyze_json("complete", &[], "receipt"));
 
-    Command::new(env!("CARGO_BIN_EXE_tokmd"))
-        .current_dir(dir.path())
+    Command::from_std(scoped::command(dir.path()))
         .args([
             "evidence-packet",
             "--base",
@@ -594,8 +586,7 @@ fn evidence_packet_manifest_failed_when_analyze_json_is_utf16le() {
     std::fs::write(sensor_dir.join("context.md"), "# Context\n").unwrap();
     std::fs::write(sensor_dir.join("analyze.json"), [0xFF_u8, 0xFE, b'{', b'}']).unwrap();
 
-    Command::new(env!("CARGO_BIN_EXE_tokmd"))
-        .current_dir(dir.path())
+    Command::from_std(scoped::command(dir.path()))
         .args([
             "evidence-packet",
             "--base",
@@ -613,4 +604,34 @@ fn evidence_packet_manifest_failed_when_analyze_json_is_utf16le() {
     assert!(manifest["errors"].as_array().unwrap().iter().any(|err| {
         err.as_str().unwrap().contains("UTF-16LE") && err.as_str().unwrap().contains("PowerShell")
     }));
+}
+
+#[test]
+fn custom_index_names_are_replaceable_and_stdout_matches_disk() -> anyhow::Result<()> {
+    if !common::git_available() {
+        return Ok(());
+    }
+    let dir = init_repo_with_scope();
+    let root = dir.path();
+    write_sensor_artifacts(root, &valid_analyze_json("complete", &[], "bun-ub"));
+    let base = root.join("sensors/tokmd");
+    let output = base.join("custom index.json");
+    for _ in 0..2 {
+        let result = Command::from_std(scoped::command(root))
+            .args([
+                "evidence-packet",
+                "--base",
+                "main",
+                "--head",
+                "HEAD",
+                "--output",
+            ])
+            .arg(&output)
+            .arg("src/runtime/api/MarkdownObject.rs")
+            .assert()
+            .success();
+        assert_eq!(std::fs::read(&output)?, result.get_output().stdout);
+        assert!(!base.join(".tokmd-bundle-stage").try_exists()?);
+    }
+    Ok(())
 }
