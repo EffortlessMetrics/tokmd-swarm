@@ -1,6 +1,6 @@
 //! Read-only GitHub.com transport for the release preflight verifier.
 
-use std::io::Read;
+use std::io::{Read, Write};
 use std::process::{Command, Stdio};
 use std::sync::mpsc;
 use std::thread;
@@ -76,7 +76,7 @@ impl Client {
             .stdin(Stdio::null())
             .stdout(Stdio::piped())
             .stderr(Stdio::null());
-        command_output(command, max, deadline)
+        command_output(command, max, deadline, None)
     }
 
     /// Resolve the actual tag reference, peeling each annotated tag to its
@@ -145,23 +145,48 @@ fn encode_ref_component(reference: &str) -> String {
     encoded
 }
 
-pub(in crate::tasks::release_status) fn bounded_read(
+// One process reads the complete ordered catalog with at most one
+// transfer start per second. Ordinary provider reads keep their deadlines.
+pub(in crate::tasks::release_status) fn bounded_catalog(
     command: Command,
     max: usize,
 ) -> Result<Vec<u8>> {
-    command_output(command, max, Instant::now() + REQUEST_TIMEOUT)
+    command_output(command, max, Instant::now() + Duration::from_secs(60), None)
 }
 
-fn command_output(mut command: Command, max: usize, deadline: Instant) -> Result<Vec<u8>> {
+pub(in crate::tasks::release_status) fn bounded_read(
+    command: Command,
+    max: usize,
+    input: Option<Vec<u8>>,
+) -> Result<Vec<u8>> {
+    command_output(command, max, Instant::now() + REQUEST_TIMEOUT, input)
+}
+
+fn command_output(
+    mut command: Command,
+    max: usize,
+    deadline: Instant,
+    input: Option<Vec<u8>>,
+) -> Result<Vec<u8>> {
+    if input.is_some() {
+        command.stdin(Stdio::piped());
+    }
     let mut child = command.spawn().context("start read-only client")?;
     let result = (|| {
         let stdout = child
             .stdout
             .take()
             .context("open read-only client output")?;
+        let stdin = child.stdin.take();
         let (sender, receiver) = mpsc::sync_channel(1);
         thread::Builder::new()
             .spawn(move || {
+                if let Some(data) = input {
+                    let Some(mut stdin) = stdin else { return };
+                    if stdin.write_all(&data).is_err() {
+                        return;
+                    }
+                }
                 let mut bytes = Vec::new();
                 let read = stdout
                     .take((max as u64).saturating_add(1))

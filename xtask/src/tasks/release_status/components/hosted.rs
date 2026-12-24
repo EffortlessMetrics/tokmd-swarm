@@ -1,6 +1,6 @@
 //! Only the official GitHub repository and fixed read-only APIs supply hosted facts.
 use super::manifest::{Locator, Manifest};
-use super::{Evidence, IMAGE, PUBLIC, SWARM, preflight, unique};
+use super::{Evidence, PUBLIC, SWARM, preflight, unique};
 use anyhow::{Context, Result, ensure};
 use serde_json::{Value, json};
 use std::{collections::BTreeMap, io::Read};
@@ -401,57 +401,16 @@ pub(super) fn image(data: &[u8], digest: &str) -> Result<()> {
     Ok(())
 }
 
-pub(super) fn public_image(reference: &str, digest: &str) -> Result<()> {
-    use std::process::{Command, Stdio};
-    let dir = tempfile::tempdir()?;
-    let mut command = Command::new("docker");
-    command
-        .arg("--config")
-        .arg(dir.path())
-        .args(["buildx", "imagetools", "inspect", "--raw"])
-        .arg(format!("{IMAGE}:{reference}"))
-        .env_remove("DOCKER_AUTH_CONFIG")
-        .stdin(Stdio::null())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::null());
-    let data = preflight::github::bounded_read(command, 1 << 20).context(super::Unavailable)?;
-    image(&data, digest)
-}
+// Use the registry's anonymous, pull-only public endpoint. Running Buildx here
+// would make discovery, credentials and builder state depend on the host.
+const TOKEN: &str =
+    "https://ghcr.io/token?service=ghcr.io&scope=repository:effortlessmetrics/tokmd:pull";
+const INDEX_TYPES: &str = "Accept: application/vnd.oci.image.index.v1+json, application/vnd.docker.distribution.manifest.list.v2+json";
+const INDEX_LIMIT: usize = 1 << 20;
+const HEADER_LIMIT: usize = 64 << 10;
 
-// Check public visibility independently of the upload receipt. The publisher
-// has its own retry and recovery policy, which must never be entered here.
-pub(super) fn visible(plan: &super::Plan) -> Result<bool> {
-    use std::time::{Duration, Instant};
-    let (members, version, delay) = plan.registry_targets();
-    let deadline = Instant::now() + Duration::from_secs(60);
-    for (index, name) in members.iter().enumerate() {
-        if index > 0 {
-            std::thread::sleep(delay);
-        }
-        let remaining = deadline
-            .saturating_duration_since(Instant::now())
-            .as_secs()
-            .min(10);
-        if remaining == 0 {
-            return Err(super::Unavailable.into());
-        }
-        let data = registry_response(name, remaining).context(super::Unavailable)?;
-        if !version_visible(&data, name, version)? {
-            return Ok(false);
-        }
-    }
-    Ok(!members.is_empty())
-}
-
-fn registry_response(name: &str, seconds: u64) -> Result<Vec<u8>> {
+fn https_client(seconds: u64) -> std::process::Command {
     use std::process::{Command, Stdio};
-    ensure!(
-        !name.is_empty()
-            && name
-                .bytes()
-                .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_')),
-        "invalid package identity"
-    );
     let mut command = Command::new(if cfg!(windows) { "curl.exe" } else { "curl" });
     command
         .args([
@@ -460,28 +419,174 @@ fn registry_response(name: &str, seconds: u64) -> Result<Vec<u8>> {
             "=https",
             "--fail",
             "--silent",
+            "--globoff",
             "--connect-timeout",
-            "5",
+            "12",
             "--max-time",
         ])
         .arg(seconds.to_string())
         .args([
             "--user-agent",
             "tokmd-xtask-release-status (https://github.com/EffortlessMetrics/tokmd)",
-            "--write-out",
-            "\\n%{http_code}",
         ])
-        .arg(format!("https://crates.io/api/v1/crates/{name}"))
         .env_remove("CARGO_REGISTRY_TOKEN")
         .env_remove("CARGO_REGISTRIES_CRATES_IO_TOKEN")
+        .env_remove("GH_TOKEN")
+        .env_remove("GITHUB_TOKEN")
+        .env_remove("DOCKER_AUTH_CONFIG")
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::null());
-    let data = preflight::github::bounded_read(command, 4 << 20)?;
-    Ok(data
+    command
+}
+
+fn get(url: &str, seconds: u64) -> std::process::Command {
+    let mut command = https_client(seconds);
+    command.args(["--write-out", "\\n%{http_code}", "--url", url]);
+    command
+}
+
+fn ok_body(response: &[u8]) -> Result<&[u8]> {
+    response
         .strip_suffix(b"\n200")
-        .context("registry response was not HTTP 200")?
-        .to_vec())
+        .context("registry response was not HTTP 200")
+}
+
+pub(super) fn public_header(data: &[u8]) -> Result<Vec<u8>> {
+    let body = unique::parse(ok_body(data)?)?;
+    let token = field(&body, "token")
+        .as_str()
+        .context("missing anonymous pull grant")?;
+    ensure!(
+        (1..=4096).contains(&token.len())
+            && token
+                .bytes()
+                .all(|b| b.is_ascii_alphanumeric() || b"-._~+/=".contains(&b)),
+        "invalid anonymous pull response"
+    );
+    // This short-lived header goes directly to curl's standard input. Never
+    // put it in a command line, an environment variable, a file or a receipt.
+    Ok(format!("Authorization: Bearer {token}\n").into_bytes())
+}
+
+pub(super) fn image_request(reference: &str) -> Result<std::process::Command> {
+    ensure!(
+        reference == "latest"
+            || ((1..=128).contains(&reference.len())
+                && reference
+                    .split('.')
+                    .all(|v| !v.is_empty() && v.bytes().all(|b| b.is_ascii_digit()))),
+        "invalid stable image reference"
+    );
+    let mut command = get(
+        &format!("https://ghcr.io/v2/effortlessmetrics/tokmd/manifests/{reference}"),
+        15,
+    );
+    command.args([
+        "--include",
+        "--suppress-connect-headers",
+        "--header",
+        INDEX_TYPES,
+        "--header",
+        "@-",
+    ]);
+    Ok(command)
+}
+
+pub(super) fn image_response(data: &[u8], digest: &str) -> Result<()> {
+    let raw = ok_body(data)?;
+    let boundary = raw
+        .windows(4)
+        .take(HEADER_LIMIT)
+        .position(|w| w == b"\r\n\r\n")
+        .context("missing image headers")?;
+    let fields = std::str::from_utf8(raw.get(..boundary).context("invalid image headers")?)?;
+    let mut digests = fields.lines().filter_map(|line| {
+        let (key, value) = line.split_once(':')?;
+        key.eq_ignore_ascii_case("Docker-Content-Digest")
+            .then(|| value.trim())
+    });
+    ensure!(
+        digests.next() == Some(digest) && digests.next().is_none(),
+        "ambiguous image digest"
+    );
+    let index = raw.get(boundary + 4..).context("missing image index")?;
+    ensure!(index.len() <= INDEX_LIMIT, "image index too large");
+    image(index, digest)
+}
+
+pub(super) fn public_image(reference: &str, digest: &str) -> Result<()> {
+    let command = image_request(reference)?;
+    let grant = preflight::github::bounded_read(get(TOKEN, 15), 16 << 10, None)
+        .context(super::Unavailable)?;
+    let header = public_header(&grant).context(super::Unavailable)?;
+    let data =
+        preflight::github::bounded_read(command, INDEX_LIMIT + HEADER_LIMIT + 8, Some(header))
+            .context(super::Unavailable)?;
+    image_response(&data, digest)
+}
+
+// Curl serializes transfers on the same HTTPS connection when possible. A
+// record separator cannot occur unescaped inside a valid JSON response.
+const END: u8 = 0x1e;
+const CRATE_LIMIT: usize = 4 << 20;
+const CATALOG_LIMIT: usize = 16 << 20;
+pub(super) fn catalog_request(members: &[String]) -> Result<std::process::Command> {
+    ensure!(!members.is_empty(), "empty publication plan");
+    let mut command = https_client(15);
+    command.args([
+        "--fail-early",
+        "--rate",
+        "1/s",
+        "--write-out",
+        "\x1e%{http_code}\x1e",
+    ]);
+    for name in members {
+        ensure!(
+            !name.is_empty()
+                && name
+                    .bytes()
+                    .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_')),
+            "invalid package identity"
+        );
+        command
+            .arg("--url")
+            .arg(format!("https://crates.io/api/v1/crates/{name}"));
+    }
+    Ok(command)
+}
+
+pub(super) fn catalog_visible(data: &[u8], members: &[String], version: &str) -> Result<bool> {
+    ensure!(!members.is_empty(), "no registry targets");
+    let frames = data
+        .strip_suffix(&[END])
+        .context("truncated registry response")?;
+    let mut items = frames.split(|b| *b == END);
+    let mut all = true;
+    for name in members {
+        let body = items.next().context("missing crate response")?;
+        ensure!(
+            items.next() == Some(b"200".as_slice()) && (1..=CRATE_LIMIT).contains(&body.len()),
+            "invalid registry response"
+        );
+        all &= version_visible(body, name, version)?;
+    }
+    ensure!(items.next().is_none(), "unexpected extra registry results");
+    Ok(all)
+}
+
+// This is a single read-only inventory, independent of the publisher's
+// retries and recovery policy. A partial or unavailable read never passes.
+pub(super) fn visible(plan: &super::Plan) -> Result<bool> {
+    let (members, version, delay) = plan.registry_targets();
+    ensure!(
+        delay <= std::time::Duration::from_secs(1),
+        "registry policy requires a slower lookup"
+    );
+    let command = catalog_request(members)?;
+    let data =
+        preflight::github::bounded_catalog(command, CATALOG_LIMIT).context(super::Unavailable)?;
+    catalog_visible(&data, members, version)
 }
 
 pub(super) fn version_visible(bytes: &[u8], name: &str, version: &str) -> Result<bool> {

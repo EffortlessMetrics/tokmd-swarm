@@ -812,3 +812,119 @@ fn current_registry_read_requires_one_matching_unyanked_version() -> Result<()> 
     ensure!(hosted::version_visible(br#"{"crate":{"id":"foreign","id":"tokmd","name":"tokmd"},"versions":[{"crate":"tokmd","num":"1.15.1","yanked":false}]}"#,name,VERSION).is_err());
     Ok(())
 }
+
+#[test]
+fn only_public_pull_lookups_and_unambiguous_raw_images() -> Result<()> {
+    let header = hosted::public_header(b"{\"token\":\"synthetic-a.B/2+==\"}\n200")?;
+    ensure!(header == b"Authorization: Bearer synthetic-a.B/2+==\n");
+    for reply in [
+        "{\"token\":\"synthetic\"}\n302",
+        "{\"token\":\"a\",\"token\":\"b\"}\n200",
+        "{\"token\":\"\"}\n200",
+        "{\"token\":\"line\\r\\nsecond\"}\n200",
+        "{\"access_token\":\"foreign\"}\n200",
+    ] {
+        ensure!(hosted::public_header(reply.as_bytes()).is_err());
+    }
+    for invalid in [
+        "",
+        ".",
+        "1.",
+        "../latest",
+        "2/foo",
+        "1.15.0?other",
+        "1.15.0#latest",
+        "candidate-0123",
+    ] {
+        ensure!(hosted::image_request(invalid).is_err());
+    }
+    for tag in [VERSION, "1.15", "1", "latest"] {
+        let command = hosted::image_request(tag)?;
+        let args = command
+            .get_args()
+            .filter_map(|s| s.to_str())
+            .collect::<Vec<_>>();
+        ensure!(args.first() == Some(&"--disable") && args.ends_with(&["--header", "@-"]));
+        ensure!(
+            args.iter().any(
+                |s| *s == format!("https://ghcr.io/v2/effortlessmetrics/tokmd/manifests/{tag}")
+            )
+        );
+        ensure!(
+            !args
+                .iter()
+                .any(|s| s.contains("Bearer") || s.contains("synthetic") || s.contains("location"))
+        );
+    }
+    let row = |arch: &str| json!({"digest":HASH,"platform":{"architecture":arch,"os":"linux"}});
+    let index = json!({"schemaVersion":2,"manifests":[row("amd64"),row("arm64")]}).to_string();
+    let expected = sha(index.as_bytes());
+    let wrap = |header: &str, body: &str, status: &str| {
+        format!("HTTP/2 200\r\n{header}\r\n\r\n{body}\n{status}")
+    };
+    let valid = format!("docker-content-digest: {expected}");
+    hosted::image_response(wrap(&valid, &index, "200").as_bytes(), &expected)?;
+    for bad in [
+        wrap(&valid, &index, "301"),
+        wrap("", &index, "200"),
+        wrap(&format!("{valid}\r\n{valid}"), &index, "200"),
+        wrap(&format!("Docker-Content-Digest: {HASH}"), &index, "200"),
+        wrap(&valid, &format!("{index}\n"), "200"),
+    ] {
+        ensure!(hosted::image_response(bad.as_bytes(), &expected).is_err());
+    }
+    Ok(())
+}
+
+#[test]
+fn catalog_preserves_publication_order_rate_and_message_boundaries() -> Result<()> {
+    let names = members();
+    let command = hosted::catalog_request(&names)?;
+    let args = command
+        .get_args()
+        .filter_map(|s| s.to_str())
+        .collect::<Vec<_>>();
+    ensure!(args.first() == Some(&"--disable") && args.windows(2).any(|w| w == ["--rate", "1/s"]));
+    ensure!(!args.contains(&"--parallel") && args.contains(&"--fail-early"));
+    let urls = args
+        .iter()
+        .filter(|x| x.starts_with("https://"))
+        .copied()
+        .collect::<Vec<_>>();
+    ensure!(
+        urls == [
+            "https://crates.io/api/v1/crates/tokmd",
+            "https://crates.io/api/v1/crates/tokmd-types"
+        ]
+    );
+    for bad in [vec![], vec!["tokmd?other".into()], vec!["../tokmd".into()]] {
+        ensure!(hosted::catalog_request(&bad).is_err());
+    }
+    let row = |name: &str| {
+        format!(
+            "{}\x1e200\x1e",
+            json!({"crate":{"name":name,"id":name},"versions":[{"num":VERSION,"crate":name,"yanked":false}]})
+        )
+    };
+    let a = row("tokmd");
+    let b = row("tokmd-types");
+    let complete = format!("{a}{b}");
+    let check = |data: &str| hosted::catalog_visible(data.as_bytes(), &names, VERSION);
+    ensure!(check(&complete)?);
+    for bad in [
+        String::new(),
+        a.clone(),
+        format!("{b}{a}"),
+        format!("{a}{a}"),
+        format!("{a}{b}{a}"),
+        complete.replace("\x1e200", "\x1e301"),
+        complete.replace("\x1e200", "\x1e429"),
+        complete.trim_end_matches('\x1e').to_string(),
+        complete.replace("false", "true"),
+        complete.replace("tokmd-types", "foreign"),
+        complete.replace("\x1e200\x1e", ""),
+    ] {
+        ensure!(!matches!(check(&bad), Ok(true)));
+    }
+    Ok(())
+}

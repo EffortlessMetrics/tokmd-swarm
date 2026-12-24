@@ -268,16 +268,22 @@ checks the exact image, major, minor and latest index digests and the Action
 `v1` target. Legacy producer runs without this evidence remain incomplete.
 Synthetic tests exercise these boundaries without authenticating a release.
 
-The trust boundary includes the installed Git, Cargo, GitHub CLI, Docker
-Buildx and curl, the local source and the official service
-responses. Use existing GitHub CLI read access to the two repositories,
-including Actions metadata, artifacts and attempt logs. Image reads use a
-temporary empty Docker configuration. Curl reads the public crates.io API
-without its default configuration or redirects. Each planned crate must
-have one matching version with the correct name and `yanked: false`.
-Registry readback has a 60-second budget and a one-second pause between
-requests. The command issues no release,
-dispatch, tag, deployment, alias or registry write. Provider errors, expired
+The trust boundary includes the installed Git, Cargo, GitHub CLI and
+curl (7.84 or newer), the local source and the official service responses.
+Use existing GitHub CLI read access to the two repositories, including
+Actions metadata, artifacts and attempt logs. Curl reads the public GHCR
+and crates.io APIs without its default configuration or redirects. GHCR
+readback requests an anonymous pull grant for `effortlessmetrics/tokmd`
+and sends it only through a pipe to a fixed public manifest endpoint.
+It checks the returned digest header, exact index bytes and both Linux
+architectures. Docker, Buildx and user registry credentials are unnecessary.
+
+Each planned crate must have one matching version with the correct name
+and `yanked: false`. One curl process visits the crates in publication order
+with at most one transfer start per second, a 60-second total limit and
+no parallel requests. Each response must have HTTP status 200 and an
+unambiguous identity. The command issues no release, dispatch, tag,
+deployment, alias or registry write. Provider errors, expired
 evidence and failed checks prevent authentication. A later observation
 requires a new invocation. RC policy remains with the v2 ADR-0005 verifier.
 
