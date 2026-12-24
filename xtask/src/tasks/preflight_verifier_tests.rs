@@ -368,3 +368,32 @@ fn a_pre_tag_receipt_must_recheck_the_same_protected_main() -> Result<()> {
     }
     Ok(())
 }
+
+#[test]
+fn rejected_archive_values_stay_out_of_diagnostics() -> Result<()> {
+    let manifest = manifest()?;
+    for receipt in [true, false] {
+        let mut contents = Contents::produced(SHA, None)?;
+        let private = "private-value-sentinel";
+        let corruptions: &[(&str, &str)] = if receipt {
+            &[("receipt.json", "passed")]
+        } else {
+            &[
+                ("commands.jsonl", "identity_check"),
+                ("input.json", "identity_check"),
+            ]
+        };
+        for (name, needle) in corruptions {
+            let data = contents.0.get_mut(*name).context("archive member")?;
+            let text = std::str::from_utf8(data)?;
+            ensure!(text.contains(*needle));
+            *data = text.replace(needle, private).into_bytes();
+        }
+        let error = preflight_archive::verify_archive(contents.bytes()?, &manifest, VERSION)
+            .err()
+            .context("accepted invalid preflight archive")?;
+        ensure!(error.to_string().contains("invalid archived preflight"));
+        ensure!(!error.to_string().contains(private));
+    }
+    Ok(())
+}

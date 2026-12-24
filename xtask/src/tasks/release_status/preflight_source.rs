@@ -62,7 +62,7 @@ pub(super) fn inspect(receipt: &ReleaseStatusReceipt, manifest: &Path, sha: &str
         preflight_verifier::Binding::ProtectedMain,
     );
     // A local change during a slow download must not leave a passing preflight.
-    if fact.state == ReleaseState::Passed && !current() {
+    if fact.state != ReleaseState::Unavailable && !current() {
         return unavailable();
     }
     fact

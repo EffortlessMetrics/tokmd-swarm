@@ -308,8 +308,9 @@ fn release_status_preflight_requires_live_evidence_and_rejects_stale_manifest_be
     );
     ensure!(receipt.get("complete").and_then(Value::as_bool) == Some(false));
 
-    // The original reader blocked in open before checking the file type.
-    fs::remove_file(&status_path)?;
+    // Reuse an existing status file. Comparing input identities must not
+    // open a FIFO, even when the receipt already exists.
+    ensure!(status_path.is_file());
     let fifo = temp.path().join("preflight.fifo");
     ensure!(Command::new("mkfifo").arg(&fifo).status()?.success());
     let mut child = cli().arg("--preflight-manifest").arg(&fifo).spawn()?;
@@ -561,5 +562,51 @@ fn release_status_pre_tag_source_is_explicit_clean_and_does_not_pass_missing_tag
     )?;
     ensure!(detail(inspect(Some(&sha), &status)?)?.contains("clean, matching workspace"));
     ensure!(fixture_git(&root, &["tag", "--list"])?.is_empty());
+    Ok(())
+}
+
+#[test]
+fn release_status_preserves_absent_manifests_and_handles_reused_destinations() -> Result<()> {
+    let temp = tempfile::tempdir()?;
+    let root = temp.path().join("work");
+    tagged_workspace(&root, "evidence destination", "1.15.1")?;
+    let missing = root.join("unused/input.json");
+    let result = root.join("other.json");
+    let inspect = |source: &Path, destination: &Path| {
+        Command::new(env!("CARGO_BIN_EXE_xtask"))
+            .current_dir(&root)
+            .args(["release-status", "--tag", "v1.15.1", "--preflight-manifest"])
+            .arg(source)
+            .arg("--json")
+            .arg(destination)
+            .output()
+    };
+    for _ in 0..2 {
+        let output = inspect(&missing, &result)?;
+        ensure!(output.status.success(), "{output:?}");
+        let receipt: serde_json::Value = serde_json::from_slice(&std::fs::read(&result)?)?;
+        ensure!(
+            receipt
+                .pointer("/preflight/state")
+                .and_then(serde_json::Value::as_str)
+                == Some("unavailable")
+        );
+        ensure!(!missing.exists());
+    }
+    ensure!(!inspect(&missing, &missing)?.status.success());
+    #[cfg(unix)]
+    {
+        let alias = temp.path().join("work-alias");
+        std::os::unix::fs::symlink(&root, &alias)?;
+        ensure!(
+            !inspect(&alias.join("unused/input.json"), &missing)?
+                .status
+                .success()
+        );
+        let leaf = root.join("input-alias");
+        std::os::unix::fs::symlink(&missing, &leaf)?;
+        ensure!(!inspect(&leaf, &missing)?.status.success());
+    }
+    ensure!(!root.join("unused").exists());
     Ok(())
 }

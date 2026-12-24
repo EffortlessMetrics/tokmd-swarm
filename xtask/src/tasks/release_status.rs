@@ -78,6 +78,8 @@ struct ReleaseStatusReceipt {
     // this also rejects an explicit null preflight in a fixture.
     #[serde(skip_deserializing, skip_serializing_if = "Option::is_none")]
     preflight: Option<StateFact>,
+    #[serde(skip_deserializing, skip_serializing_if = "Option::is_none")]
+    preflight_source_sha: Option<String>,
     github_release: StateFact,
     assets: StateFact,
     registry: StateFact,
@@ -99,10 +101,24 @@ pub fn run(args: ReleaseStatusArgs) -> Result<()> {
     };
 
     if let Some(manifest) = args.preflight_manifest.as_deref() {
-        receipt.preflight = Some(match args.preflight_source.as_deref() {
+        let mut fact = match args.preflight_source.as_deref() {
             Some(sha) => preflight_source::inspect(&receipt, manifest, sha),
             None => inspect_preflight(&receipt, manifest),
-        });
+        };
+        if fact.state != ReleaseState::Unavailable {
+            // A remote read may span a checkout change. Preserve the latest
+            // local facts, and invalidate the previous component on a mismatch.
+            let current = inspect_local(&args.tag)?;
+            if current.source != receipt.source || current.git_tag != receipt.git_tag {
+                fact = state_fact(
+                    ReleaseState::Unavailable,
+                    "Local source changed during preflight verification",
+                    None,
+                );
+            }
+            receipt = current;
+        }
+        attach_preflight(&mut receipt, fact, args.preflight_source);
     }
 
     if let Some(path) = args.json.as_deref() {
@@ -129,6 +145,12 @@ pub fn run(args: ReleaseStatusArgs) -> Result<()> {
         state_name(receipt.consumer_proof.state),
     );
     Ok(())
+}
+
+fn attach_preflight(receipt: &mut ReleaseStatusReceipt, fact: StateFact, selected: Option<String>) {
+    // Never echo unverified input in the protected-main identity field.
+    receipt.preflight_source_sha = selected.filter(|_| fact.state != ReleaseState::Unavailable);
+    receipt.preflight = Some(fact);
 }
 
 fn inspect_preflight(receipt: &ReleaseStatusReceipt, manifest: &Path) -> StateFact {
@@ -297,6 +319,7 @@ fn inspect_local_with_git(
         publication: not_run_publication("publication receipt not supplied"),
         git_tag,
         preflight: None,
+        preflight_source_sha: None,
         github_release: not_run("GitHub Release receipt not supplied"),
         assets: not_run("release asset receipt not supplied"),
         registry: not_run("registry inventory receipt not supplied"),
@@ -313,10 +336,30 @@ fn inspect_local_with_git(
     Ok(receipt)
 }
 
+fn open_regular(path: &Path, label: &str) -> Result<fs::File> {
+    if !fs::metadata(path)?.is_file() {
+        bail!("expected a regular {label} file");
+    }
+    let mut options = fs::OpenOptions::new();
+    options.read(true);
+    // A replacement with a FIFO between stat and open must not stall inspection.
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        options.custom_flags(libc::O_NONBLOCK);
+    }
+    let file = options
+        .open(path)
+        .with_context(|| format!("open {label}"))?;
+    if !file.metadata()?.is_file() {
+        bail!("expected a regular {label} file");
+    }
+    Ok(file)
+}
+
 fn load_fixture(path: &Path, expected_tag: &str) -> Result<ReleaseStatusReceipt> {
     let mut content = Vec::new();
-    fs::File::open(path)
-        .context("open release status fixture")?
+    open_regular(path, "release status fixture")?
         .take(MAX_FIXTURE_BYTES + 1)
         .read_to_end(&mut content)
         .context("read release status fixture")?;
@@ -467,6 +510,7 @@ fn validate_fixture(receipt: &ReleaseStatusReceipt, expected_tag: &str) -> Resul
 fn is_complete(receipt: &ReleaseStatusReceipt) -> bool {
     // This slice models stable completion. RC non-promotion evidence is #634.
     receipt.preflight.is_none()
+        && receipt.preflight_source_sha.is_none()
         && receipt
             .tag
             .strip_prefix('v')
@@ -1052,6 +1096,7 @@ mod tests {
             },
             git_tag: passed("tag"),
             preflight: None,
+            preflight_source_sha: None,
             github_release: passed("release"),
             assets: passed("assets"),
             registry: passed("registry"),
@@ -1104,6 +1149,71 @@ mod tests {
         fixture.publication.merge_sha = None;
         if is_complete(&fixture) {
             bail!("absent commit identities cannot prove completion");
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn release_status_schema_separates_pre_tag_evidence_from_tagged_source() -> Result<()> {
+        let schema =
+            serde_json::from_str(include_str!("../../../docs/release-status.schema.json"))?;
+        let validator = jsonschema::validator_for(&schema)?;
+        let mut receipt = complete_fixture();
+        receipt.source.sha = None;
+        receipt.source.state = ReleaseState::Missing;
+        receipt.git_tag.state = ReleaseState::Missing;
+        receipt.complete = false;
+        let sha = "c".repeat(40);
+        for state in [
+            ReleaseState::Pending,
+            ReleaseState::Passed,
+            ReleaseState::Failed,
+            ReleaseState::NotRun,
+            ReleaseState::Unavailable,
+        ] {
+            let fact = state_fact(
+                state,
+                "component observation",
+                Some("workflow attempt".to_string()),
+            );
+            attach_preflight(&mut receipt, fact, Some(sha.clone()));
+            let live = serde_json::to_value(&receipt)?;
+            ensure!(validator.is_valid(&live), "invalid pre-tag {state:?}");
+            ensure!(!is_complete(&receipt));
+            ensure!(serde_json::from_value::<ReleaseStatusReceipt>(live.clone()).is_err());
+            if state == ReleaseState::Unavailable {
+                ensure!(live.get("preflight_source_sha").is_none());
+                continue;
+            }
+            ensure!(
+                live.get("preflight_source_sha")
+                    .and_then(serde_json::Value::as_str)
+                    == Some(sha.as_str())
+            );
+            for (path, invalid) in [
+                ("/preflight_source_sha", serde_json::json!("0".repeat(40))),
+                ("/preflight_source_sha", serde_json::Value::Null),
+                ("/git_tag/state", serde_json::json!("passed")),
+                ("/source/sha", serde_json::json!(sha)),
+                ("/complete", serde_json::json!(true)),
+            ] {
+                let mut bad = live.clone();
+                *bad.pointer_mut(path).context("fixture field")? = invalid;
+                ensure!(!validator.is_valid(&bad), "accepted mismatched {path}");
+            }
+            let mut missing = live.clone();
+            missing
+                .as_object_mut()
+                .context("fixture")?
+                .remove("preflight_source_sha");
+            ensure!(!validator.is_valid(&missing));
+            let mut absent = live;
+            absent
+                .as_object_mut()
+                .context("fixture")?
+                .remove("preflight");
+            ensure!(!validator.is_valid(&absent));
+            ensure!(serde_json::from_value::<ReleaseStatusReceipt>(absent).is_err());
         }
         Ok(())
     }

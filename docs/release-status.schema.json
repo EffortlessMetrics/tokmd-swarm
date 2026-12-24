@@ -46,6 +46,12 @@
     "git_tag": {
       "$ref": "#/definitions/fact"
     },
+    "preflight_source_sha": {
+      "description": "Protected main SHA for a verified pre-tag observation. Offline fixtures must omit this field.",
+      "type": "string",
+      "pattern": "^(?:[0-9a-f]{40}|[0-9a-f]{64})$",
+      "not": { "enum": ["0000000000000000000000000000000000000000", "0000000000000000000000000000000000000000000000000000000000000000"] }
+    },
     "preflight": {
       "description": "Live preflight inspection requested by manifest. Offline fixture input must omit this field.",
       "allOf": [
@@ -102,16 +108,33 @@
       "then": { "properties": { "complete": { "const": false } } }
     },
     {
-      "if": {
+      "if": { "required": ["preflight_source_sha"] },
+      "then": {
         "required": ["preflight"],
         "properties": {
-          "preflight": { "properties": { "state": { "not": { "const": "unavailable" } } } }
+          "preflight": { "properties": { "state": { "not": { "const": "unavailable" } } } },
+          "source": {
+            "properties": {
+              "state": { "const": "missing" },
+              "sha": { "type": "null" },
+              "workspace_version": { "type": "string", "minLength": 1 }
+            }
+          },
+          "git_tag": { "properties": { "state": { "const": "missing" } } }
         }
       },
-      "then": {
-        "properties": {
-          "source": { "properties": { "state": { "const": "passed" } } },
-          "git_tag": { "properties": { "state": { "const": "passed" } } }
+      "else": {
+        "if": {
+          "required": ["preflight"],
+          "properties": {
+            "preflight": { "properties": { "state": { "not": { "const": "unavailable" } } } }
+          }
+        },
+        "then": {
+          "properties": {
+            "source": { "properties": { "state": { "const": "passed" } } },
+            "git_tag": { "properties": { "state": { "const": "passed" } } }
+          }
         }
       }
     },

@@ -135,7 +135,10 @@ The clean checkout, tracked root manifest, exact HEAD and expected version
 must agree with the controller's selection before and after a passing check.
 The repository must report the same protected `main` commit on both reads.
 For this path the workflow must run from that exact commit on `main`.
-The evidence records `pre-tag protected-main=<SHA>`. A moved ref, stale
+On an observed, available pre-tag component the receipt includes
+`preflight_source_sha`. This field is separate from `source.sha` and must
+be absent in offline fixtures. For passing evidence the verifier checks
+both local source and hosted identity again after retrieval. A moved ref, stale
 attempt, unprotected branch or failed lookup cannot produce a passing fact.
 A verified pre-tag result says nothing about a future publication tag.
 

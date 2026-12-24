@@ -1,7 +1,6 @@
 //! Bind downloaded preflight evidence to a GitHub dispatch and an explicit Git source.
 
 use sha2::{Digest, Sha256};
-use std::fs::OpenOptions;
 use std::io::Read;
 use std::path::Path;
 
@@ -51,20 +50,7 @@ fn commit_id(value: &str) -> bool {
 
 impl Manifest {
     fn read(path: &Path, tag: &str, sha: &str, version: &str) -> Result<Self> {
-        ensure!(
-            std::fs::metadata(path)?.is_file(),
-            "expected a regular manifest file"
-        );
-        let mut options = OpenOptions::new();
-        options.read(true);
-        // A concurrent replacement with a FIFO must not stall the subsequent descriptor check.
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::OpenOptionsExt;
-            options.custom_flags(libc::O_NONBLOCK);
-        }
-        let f = options.open(path).context("open preflight expectations")?;
-        ensure!(f.metadata()?.is_file(), "expected a regular manifest file");
+        let f = super::open_regular(path, "manifest")?;
         let mut bytes = Vec::new();
         f.take(16385).read_to_end(&mut bytes)?;
         ensure!(bytes.len() <= 16384, "oversized preflight manifest");
@@ -408,14 +394,16 @@ fn observe(m: &Manifest, version: &str, binding: Binding) -> Result<StateFact> {
         client.bytes(&format!("{attempt}/logs"), MAX_ARCHIVE)?,
         step,
         m,
-    )?;
+    )
+    .context("attempt upload log did not attest the selected artifact and digest")?;
     let blob = client.bytes(&format!("{endpoint}/zip"), MAX_ARCHIVE)?;
     ensure!(
         blob.len() as u64 == size,
         "artifact download length mismatch"
     );
     check_digest(&blob, &m.artifact_digest)?;
-    let mut fact = preflight_archive::verify_archive(blob, m, version)?;
+    let mut fact = preflight_archive::verify_archive(blob, m, version)
+        .context("invalid preflight archive, receipt or command observations")?;
     let enforcement = field(job, "/steps")
         .as_array()
         .context("missing producer steps")?
