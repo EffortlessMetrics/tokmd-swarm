@@ -1241,6 +1241,24 @@ fn shared_dates_change_selects_its_unit_tests_once() -> Result<()> {
 }
 
 #[test]
+fn changelog_source_routes_to_its_focused_validator_proof() -> Result<()> {
+    let policy = workspace_root()?.join("ci/proof.toml");
+    let report = affected_fixture(&["xtask/src/tasks/changelog.rs"], &policy)?;
+    let focused = scope(&report, "release_note_workflow")?;
+    let commands = focused
+        .get("proof")
+        .and_then(serde_json::Value::as_array)
+        .context("focused proof commands missing")?;
+    ensure!(
+        commands
+            .iter()
+            .any(|command| command.as_str() == Some("cargo test --locked -p xtask changelog"))
+    );
+    ensure!(array_len(&report, "unknown_files")? == 0);
+    Ok(())
+}
+
+#[test]
 fn agent_guidance_scope_reduces_and_deduplicates_commands() -> Result<()> {
     let root = workspace_root()?;
     let before_policy = root
@@ -1262,6 +1280,9 @@ fn agent_guidance_scope_reduces_and_deduplicates_commands() -> Result<()> {
         ensure!(array_len(scope(&after, "agent_guidance_docs")?, "proof")? == 2);
     }
 
+    let claude = affected_fixture(&["CLAUDE.md"], &after_policy)?;
+    ensure!(array_len(&claude, "unknown_files")? == 0);
+    ensure!(array_len(scope(&claude, "agent_guidance_docs")?, "proof")? == 2);
     let paired = affected_fixture(&["AGENTS.md", "agents/shared/repo.md"], &after_policy)?;
     let guidance = scope(&paired, "agent_guidance_docs")?;
     let cargo_guard = scope(&paired, "cargo_command_surfaces")?;
