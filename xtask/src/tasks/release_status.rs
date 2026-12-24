@@ -1,5 +1,6 @@
 //! Read-only, fail-closed release state inspection.
 
+mod components;
 mod output;
 mod preflight_source;
 
@@ -86,6 +87,9 @@ struct ReleaseStatusReceipt {
     preflight: Option<StateFact>,
     #[serde(skip_deserializing, skip_serializing_if = "Option::is_none")]
     preflight_source_sha: Option<String>,
+    // This field belongs to live stable inspection only. Offline input cannot supply it.
+    #[serde(skip_deserializing, skip_serializing_if = "Option::is_none")]
+    candidate: Option<StateFact>,
     github_release: StateFact,
     assets: StateFact,
     registry: StateFact,
@@ -127,12 +131,16 @@ pub fn run(args: ReleaseStatusArgs) -> Result<()> {
         attach_preflight(&mut receipt, fact, args.preflight_source);
     }
 
+    if let Some(path) = args.component_manifest.as_deref() {
+        receipt = components::inspect(receipt, path)?;
+    }
     if let Some(path) = args.json.as_deref() {
         let destination = output::check(
             path,
             args.fixture
                 .as_deref()
-                .or(args.preflight_manifest.as_deref()),
+                .or(args.preflight_manifest.as_deref())
+                .or(args.component_manifest.as_deref()),
         )?;
         write_json(&destination, &receipt)?;
     }
@@ -329,6 +337,7 @@ fn inspect_local_with_git(
         git_tag,
         preflight: None,
         preflight_source_sha: None,
+        candidate: None,
         github_release: not_run("GitHub Release receipt not supplied"),
         assets: not_run("release asset receipt not supplied"),
         registry: not_run("registry inventory receipt not supplied"),
@@ -524,6 +533,13 @@ fn validate_fixture(receipt: &ReleaseStatusReceipt, expected_tag: &str) -> Resul
 }
 
 fn is_complete(receipt: &ReleaseStatusReceipt) -> bool {
+    receipt.preflight.is_none()
+        && receipt.preflight_source_sha.is_none()
+        && receipt.candidate.is_none()
+        && required_facts_pass(receipt)
+}
+
+fn required_facts_pass(receipt: &ReleaseStatusReceipt) -> bool {
     let channel = match receipt.tag.strip_prefix('v').and_then(rc::kind) {
         Some("stable") => {
             receipt.rc_policy.is_none() && receipt.registry.state == ReleaseState::Passed
@@ -532,8 +548,6 @@ fn is_complete(receipt: &ReleaseStatusReceipt) -> bool {
         _ => false,
     };
     channel
-        && receipt.preflight.is_none()
-        && receipt.preflight_source_sha.is_none()
         && receipt.source.state == ReleaseState::Passed
         && receipt.publication.state == ReleaseState::Passed
         && publication_graph_is_aligned(&receipt.publication)
@@ -584,7 +598,7 @@ fn manifest_version(content: &str) -> Result<Option<String>> {
         .map(str::to_string))
 }
 
-fn local_git_command(workspace_root: &Path, git: &OsStr) -> Command {
+pub(super) fn local_git_command(workspace_root: &Path, git: &OsStr) -> Command {
     let mut command = Command::new(git);
     command
         .current_dir(workspace_root)
@@ -1117,6 +1131,7 @@ mod tests {
             git_tag: passed("tag"),
             preflight: None,
             preflight_source_sha: None,
+            candidate: None,
             github_release: passed("release"),
             assets: passed("assets"),
             registry: passed("registry"),

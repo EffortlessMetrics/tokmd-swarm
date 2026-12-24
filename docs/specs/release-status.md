@@ -1,7 +1,7 @@
 # Spec: Release status receipt
 
 - Status: active
-- Schema family: `tokmd.release_status.v2`
+- Schema families: `tokmd.release_status.v2` and stable live `tokmd.release_status.v3`
 - Formal schema: [release-status.schema.json](../release-status.schema.json)
 - Related ADRs: `docs/adr/0005-release-train-and-rc-semantics.md`
 - Related proof scopes: `release_metadata`, `workspace_dependency_graph`, `proof_control_plane`
@@ -24,7 +24,7 @@ through another link to the same file.
 
 ## Outputs
 
-The command writes the `tokmd.release_status.v2` receipt described below. It
+By default the command writes the `tokmd.release_status.v2` receipt. It
 reports each release surface independently and derives `complete` from those
 states rather than trusting an imported boolean. The formal JSON Schema binds
 the serialized structure and state-dependent fields; the command additionally
@@ -214,6 +214,79 @@ consumer proofs, aliases, finalization, and release completion still require
 their respective evidence. The operator trusts the installed verifier, local
 tools, and authenticated GitHub service responses. The operation is read-only.
 
+## Stable component readback
+
+Use a clean checkout of the public two-parent import and a trusted build of
+the verifier from that source. Put the [lookup manifest](../release-components.schema.json)
+outside the tracked tree. For example, after the authorized release and
+promotion attempts have finished, the release operator can run
+
+```bash
+cargo --locked xtask release-status --tag "$RELEASE_TAG"   --component-manifest "$LOOKUP_MANIFEST" --json "$FRESH_RECEIPT"
+```
+
+This mode writes [`tokmd.release_status.v3`](../release-status-components.schema.json).
+A successful invocation means that inspection returned a report. Use a fresh
+output file, check the exit code and require the requested tag and source,
+`authenticated: true` and `complete: true` in that invocation's report.
+An error can leave an older output intact. Earlier local, preflight and RC
+modes keep v2. No fixture input is accepted in component mode.
+
+The manifest has schema `tokmd.release_components.v1`. It names the repository
+`EffortlessMetrics/tokmd`, a stable v1 tag, `workspace_version`, the public
+import `source_sha`, its `source_tree`, first parent `publication_base_sha`
+and second parent `swarm_sha`. IDs are numeric. Each locator has `run_id`,
+`run_attempt`, `job_id`, `artifact_id` and an artifact digest in the form
+`sha256:` followed by 64 lowercase hex digits.
+
+| Field | Producer and binding |
+| --- | --- |
+| `preflight` | The protected-main preflight manifest above, for the public source and exact first parent. |
+| `candidate` | Candidate locator, including upload log evidence because the artifact name omits its attempt. |
+| `release` | Tag-push run ID and attempt. The `publisher`, `consumer` and `finalization` locators must all identify that attempt. |
+| `promotion` | The separately authorized main-branch alias promotion locator. |
+
+Missing coordinates leave that component missing or its dependents unrun.
+The parser rejects unknown fields, duplicate keys, mixed attempts and input
+larger than 32 KiB. The operator supplies no verdicts. The verifier checks
+both protected main refs, tag, merge base, parent order and tree. It reads
+the official attempt, matching workflow source, job, required steps and
+named artifact. ZIP members, upload time, byte count and SHA-256 must agree.
+It confirms the current run after retrieval. A source or ref change can
+invalidate the result, so recheck at closeout. Candidate and public
+[import preflight](../release-readiness.md#public-import-preflight) must
+finish strictly before the original tag-push run was created. A later
+attempt's start does not extend that window. The separate promotion must
+start after the successful release attempt ends.
+
+The candidate evidence covers both Linux architectures and mounted packet
+verification. The stable chain requires the existing publisher identity and
+plan, a complete non-yanked registry inventory, fresh registry visibility,
+the ten assets with digests, the installed consumer v2 aggregate and its ten
+surfaces, finalization v1, current latest and promotion v2. The inspector
+checks the exact image, major, minor and latest index digests and the Action
+`v1` target. Legacy producer runs without this evidence remain incomplete.
+Synthetic tests exercise these boundaries without authenticating a release.
+
+The trust boundary includes the installed Git, Cargo, GitHub CLI and
+curl (7.84 or newer), the local source and the official service responses.
+Use existing GitHub CLI read access to the two repositories, including
+Actions metadata, artifacts and attempt logs. Curl reads the public GHCR
+and crates.io APIs without its default configuration or redirects. GHCR
+readback requests an anonymous pull grant for `effortlessmetrics/tokmd`
+and sends it only through a pipe to a fixed public manifest endpoint.
+It checks the returned digest header, exact index bytes and both Linux
+architectures. Docker, Buildx and user registry credentials are unnecessary.
+
+Each planned crate must have one matching version with the correct name
+and `yanked: false`. One curl process visits the crates in publication order
+with at most one transfer start per second, a 60-second total limit and
+no parallel requests. Each response must have HTTP status 200 and an
+unambiguous identity. The command issues no release, dispatch, tag,
+deployment, alias or registry write. Provider errors, expired
+evidence and failed checks prevent authentication. A later observation
+requires a new invocation. RC policy remains with the v2 ADR-0005 verifier.
+
 ## Contract
 
 The receipt schema is `tokmd.release_status.v2`. It reports independent facts
@@ -258,9 +331,8 @@ complete.
 The fixture validator rejects schema/version mismatches, tag mismatches, and
 stale `complete` claims. A structurally complete fixture therefore means that
 all supplied facts satisfy this receipt contract, not that the fixture itself
-proves its evidence came from a trusted release system. The registry, hosted
-Release, publication graph, alias, and consumer receipt adapters remain the
-authoritative follow-up seams.
+proves its evidence came from a trusted release system. For stable verification use the authenticated
+component readback above.
 
 The output must be separate from fixture data and Git metadata. Use an
 untracked path such as `target/release/status.json`. Before creating output

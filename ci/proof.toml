@@ -194,6 +194,8 @@ paths = [
   "xtask/src/tasks/preflight_verifier_tests.rs",
   "xtask/src/tasks/release_status/**",
   "docs/release-status.schema.json",
+  "docs/release-status-components.schema.json",
+  "docs/release-components.schema.json",
   "xtask/tests/release_status_environment.rs",
   "xtask/tests/fixtures/release-status-complete.json",
   "xtask/tests/fixtures/release-status-rc.json",

@@ -157,7 +157,9 @@ fn read_member(
 }
 
 /// Open either authenticated Actions ZIP with the same path, size and count bounds.
-pub(super) fn open_archive(blob: Vec<u8>) -> Result<ZipArchive<Cursor<Vec<u8>>>> {
+pub(in crate::tasks::release_status) fn open_archive(
+    blob: Vec<u8>,
+) -> Result<ZipArchive<Cursor<Vec<u8>>>> {
     let (entries, start) = directory(&blob)?;
     let mut archive = ZipArchive::new(Cursor::new(blob))?;
     ensure!(

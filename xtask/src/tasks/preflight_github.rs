@@ -1,6 +1,6 @@
 //! Read-only GitHub.com transport for the release preflight verifier.
 
-use std::io::Read;
+use std::io::{Read, Write};
 use std::process::{Command, Stdio};
 use std::sync::mpsc;
 use std::thread;
@@ -13,27 +13,35 @@ const JSON_LIMIT: usize = 4 * 1024 * 1024;
 const REQUEST_TIMEOUT: Duration = Duration::from_secs(30);
 const INSPECTION_TIMEOUT: Duration = Duration::from_secs(180);
 
-pub(super) struct Client {
+pub(in crate::tasks::release_status) struct Client {
     deadline: Instant,
 }
 
 impl Client {
-    pub(super) fn new() -> Self {
+    pub(in crate::tasks::release_status) fn new() -> Self {
         Self {
             deadline: Instant::now() + INSPECTION_TIMEOUT,
         }
     }
 
-    pub(super) fn json(&self, endpoint: &str) -> Result<Value> {
+    pub(in crate::tasks::release_status) fn json(&self, endpoint: &str) -> Result<Value> {
         let body = self.get(endpoint, JSON_LIMIT, "application/vnd.github+json")?;
         serde_json::from_slice(&body).context("invalid GitHub JSON response")
     }
 
-    pub(super) fn bytes(&self, endpoint: &str, max: usize) -> Result<Vec<u8>> {
+    pub(in crate::tasks::release_status) fn bytes(
+        &self,
+        endpoint: &str,
+        max: usize,
+    ) -> Result<Vec<u8>> {
         self.get(endpoint, max, "application/vnd.github+json")
     }
 
-    pub(super) fn raw_file(&self, endpoint: &str, max: usize) -> Result<Vec<u8>> {
+    pub(in crate::tasks::release_status) fn raw_file(
+        &self,
+        endpoint: &str,
+        max: usize,
+    ) -> Result<Vec<u8>> {
         self.get(endpoint, max, "application/vnd.github.raw+json")
     }
 
@@ -50,7 +58,8 @@ impl Client {
         let now = Instant::now();
         ensure!(now < self.deadline, "GitHub preflight inspection timed out");
         let deadline = self.deadline.min(now + REQUEST_TIMEOUT);
-        let mut child = Command::new("gh")
+        let mut command = Command::new("gh");
+        command
             .args([
                 "api",
                 "--hostname",
@@ -66,50 +75,19 @@ impl Client {
             .env_remove("GH_FORCE_TTY")
             .stdin(Stdio::null())
             .stdout(Stdio::piped())
-            .stderr(Stdio::null())
-            .spawn()
-            .context("start GitHub CLI for preflight inspection")?;
-        let result = (|| {
-            let stdout = child.stdout.take().context("open GitHub CLI output")?;
-            let (sender, receiver) = mpsc::sync_channel(1);
-            thread::Builder::new()
-                .spawn(move || {
-                    let mut bytes = Vec::new();
-                    let read = stdout
-                        .take((max as u64).saturating_add(1))
-                        .read_to_end(&mut bytes)
-                        .map(|_| bytes);
-                    let _ = sender.send(read);
-                })
-                .context("start GitHub response reader")?;
-            let bytes = receiver
-                .recv_timeout(deadline.saturating_duration_since(Instant::now()))
-                .context("GitHub response timed out or closed")?
-                .context("read GitHub response")?;
-            ensure!(
-                bytes.len() <= max,
-                "GitHub response exceeded its byte limit"
-            );
-            loop {
-                if let Some(status) = child.try_wait().context("wait for GitHub CLI")? {
-                    ensure!(status.success(), "GitHub API request failed with {status}");
-                    return Ok(bytes);
-                }
-                ensure!(Instant::now() < deadline, "GitHub API request timed out");
-                thread::sleep(Duration::from_millis(10));
-            }
-        })();
-        if result.is_err() {
-            let _ = child.kill();
-            let _ = child.wait();
-        }
-        result
+            .stderr(Stdio::null());
+        command_output(command, max, deadline, None)
     }
 
     /// Resolve the actual tag reference, peeling each annotated tag to its
     /// target. A caller-provided commit or a same-named branch cannot stand in
     /// for the tag on the inspected repository.
-    pub(super) fn check_tag(&self, repository: &str, tag: &str, source_sha: &str) -> Result<()> {
+    pub(in crate::tasks::release_status) fn check_tag(
+        &self,
+        repository: &str,
+        tag: &str,
+        source_sha: &str,
+    ) -> Result<()> {
         let encoded = encode_ref_component(tag);
         let reference = self.json(&format!("repos/{repository}/git/ref/tags/{encoded}"))?;
         ensure!(
@@ -165,4 +143,78 @@ fn encode_ref_component(reference: &str) -> String {
         }
     }
     encoded
+}
+
+// One process reads the complete ordered catalog with at most one
+// transfer start per second. Ordinary provider reads keep their deadlines.
+pub(in crate::tasks::release_status) fn bounded_catalog(
+    command: Command,
+    max: usize,
+) -> Result<Vec<u8>> {
+    command_output(command, max, Instant::now() + Duration::from_secs(60), None)
+}
+
+pub(in crate::tasks::release_status) fn bounded_read(
+    command: Command,
+    max: usize,
+    input: Option<Vec<u8>>,
+) -> Result<Vec<u8>> {
+    command_output(command, max, Instant::now() + REQUEST_TIMEOUT, input)
+}
+
+fn command_output(
+    mut command: Command,
+    max: usize,
+    deadline: Instant,
+    input: Option<Vec<u8>>,
+) -> Result<Vec<u8>> {
+    if input.is_some() {
+        command.stdin(Stdio::piped());
+    }
+    let mut child = command.spawn().context("start read-only client")?;
+    let result = (|| {
+        let stdout = child
+            .stdout
+            .take()
+            .context("open read-only client output")?;
+        let stdin = child.stdin.take();
+        let (sender, receiver) = mpsc::sync_channel(1);
+        thread::Builder::new()
+            .spawn(move || {
+                if let Some(data) = input {
+                    let Some(mut stdin) = stdin else { return };
+                    if stdin.write_all(&data).is_err() {
+                        return;
+                    }
+                }
+                let mut bytes = Vec::new();
+                let read = stdout
+                    .take((max as u64).saturating_add(1))
+                    .read_to_end(&mut bytes)
+                    .map(|_| bytes);
+                let _ = sender.send(read);
+            })
+            .context("start client response reader")?;
+        let bytes = receiver
+            .recv_timeout(deadline.saturating_duration_since(Instant::now()))
+            .context("client response timed out or closed")?
+            .context("read client response")?;
+        ensure!(
+            bytes.len() <= max,
+            "client response exceeded its byte limit"
+        );
+        loop {
+            if let Some(status) = child.try_wait().context("wait for read-only client")? {
+                ensure!(status.success(), "client request failed with {status}");
+                return Ok(bytes);
+            }
+            ensure!(Instant::now() < deadline, "client request timed out");
+            thread::sleep(Duration::from_millis(10));
+        }
+    })();
+    if result.is_err() {
+        let _ = child.kill();
+        let _ = child.wait();
+    }
+    result
 }

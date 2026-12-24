@@ -1438,6 +1438,15 @@ fn affected_release_status_plans_verifier_proof_for_each_module() -> Result<()> 
         "xtask/src/tasks/preflight_verifier.rs",
         "xtask/src/tasks/preflight_verifier_tests.rs",
         "xtask/src/tasks/release_status/preflight_source.rs",
+        "xtask/src/tasks/release_status/components.rs",
+        "xtask/src/tasks/release_status/components/hosted.rs",
+        "xtask/src/tasks/release_status/components/receipts.rs",
+        "xtask/src/tasks/release_status/components/manifest.rs",
+        "xtask/src/tasks/release_status/components/unique.rs",
+        "xtask/src/tasks/release_status/components/tests.rs",
+        "xtask/src/tasks/release_status/registry.rs",
+        "docs/release-components.schema.json",
+        "docs/release-status-components.schema.json",
     ] {
         let fixture = changed_fixture(&[file])?;
         let plan_path = fixture.path().join("plan.json");

@@ -1,0 +1,178 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "https://tokmd.dev/schemas/release-components.v1.json",
+  "title": "Stable release evidence lookup v1",
+  "description": "Only official producer coordinates. The verifier checks equality, distinct identities and attempt linkage.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema",
+    "repository",
+    "tag",
+    "workspace_version",
+    "source_sha",
+    "source_tree",
+    "publication_base_sha",
+    "swarm_sha"
+  ],
+  "properties": {
+    "schema": {
+      "const": "tokmd.release_components.v1"
+    },
+    "repository": {
+      "const": "EffortlessMetrics/tokmd"
+    },
+    "tag": {
+      "$ref": "#/definitions/tag"
+    },
+    "workspace_version": {
+      "type": "string",
+      "pattern": "^1\\.(?:0|[1-9][0-9]*)\\.(?:0|[1-9][0-9]*)$"
+    },
+    "source_sha": {
+      "$ref": "#/definitions/commit"
+    },
+    "source_tree": {
+      "$ref": "#/definitions/commit"
+    },
+    "publication_base_sha": {
+      "$ref": "#/definitions/commit"
+    },
+    "swarm_sha": {
+      "$ref": "#/definitions/commit"
+    },
+    "preflight": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "run_id",
+        "run_attempt",
+        "job_id",
+        "artifact_id",
+        "artifact_digest",
+        "repository",
+        "tag",
+        "source_sha",
+        "affected_base_sha",
+        "release_kind"
+      ],
+      "properties": {
+        "run_id": {
+          "$ref": "#/definitions/coordinate"
+        },
+        "run_attempt": {
+          "$ref": "#/definitions/coordinate"
+        },
+        "job_id": {
+          "$ref": "#/definitions/coordinate"
+        },
+        "artifact_id": {
+          "$ref": "#/definitions/coordinate"
+        },
+        "artifact_digest": {
+          "type": "string",
+          "pattern": "^sha256:[0-9a-f]{64}$",
+          "not": {
+            "const": "sha256:0000000000000000000000000000000000000000000000000000000000000000"
+          }
+        },
+        "repository": {
+          "const": "EffortlessMetrics/tokmd"
+        },
+        "tag": {
+          "$ref": "#/definitions/tag"
+        },
+        "source_sha": {
+          "$ref": "#/definitions/commit"
+        },
+        "affected_base_sha": {
+          "$ref": "#/definitions/commit"
+        },
+        "release_kind": {
+          "const": "stable"
+        }
+      }
+    },
+    "candidate": {
+      "$ref": "#/definitions/locator"
+    },
+    "release": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "run_id",
+        "run_attempt"
+      ],
+      "properties": {
+        "run_id": {
+          "$ref": "#/definitions/coordinate"
+        },
+        "run_attempt": {
+          "$ref": "#/definitions/coordinate"
+        },
+        "publisher": {
+          "$ref": "#/definitions/locator"
+        },
+        "consumer": {
+          "$ref": "#/definitions/locator"
+        },
+        "finalization": {
+          "$ref": "#/definitions/locator"
+        }
+      }
+    },
+    "promotion": {
+      "$ref": "#/definitions/locator"
+    }
+  },
+  "definitions": {
+    "commit": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{40}$",
+      "not": {
+        "const": "0000000000000000000000000000000000000000"
+      }
+    },
+    "coordinate": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 18446744073709551615
+    },
+    "tag": {
+      "type": "string",
+      "pattern": "^v1\\.(?:0|[1-9][0-9]*)\\.(?:0|[1-9][0-9]*)$"
+    },
+    "locator": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "run_id",
+        "run_attempt",
+        "job_id",
+        "artifact_id",
+        "artifact_digest"
+      ],
+      "properties": {
+        "run_id": {
+          "$ref": "#/definitions/coordinate"
+        },
+        "run_attempt": {
+          "$ref": "#/definitions/coordinate"
+        },
+        "job_id": {
+          "$ref": "#/definitions/coordinate"
+        },
+        "artifact_id": {
+          "$ref": "#/definitions/coordinate"
+        },
+        "artifact_digest": {
+          "type": "string",
+          "pattern": "^sha256:[0-9a-f]{64}$",
+          "not": {
+            "const": "sha256:0000000000000000000000000000000000000000000000000000000000000000"
+          }
+        }
+      }
+    }
+  }
+}
