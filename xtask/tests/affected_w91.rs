@@ -1300,7 +1300,7 @@ fn agent_guidance_scope_reduces_and_deduplicates_commands() -> Result<()> {
     // The live control-plane command count moves with `ci/proof.toml`; the
     // guidance-scope reduction this test guards is the assertion above.
     let control_plane = scope(&workflow, "proof_control_plane")?;
-    ensure!(array_len(control_plane, "proof")? == 34);
+    ensure!(array_len(control_plane, "proof")? == 35);
     let commands = control_plane
         .get("proof")
         .and_then(serde_json::Value::as_array)
@@ -1309,6 +1309,7 @@ fn agent_guidance_scope_reduces_and_deduplicates_commands() -> Result<()> {
         "python3 -m unittest scripts/ci_observability_clock_test.py",
         "python3 -m unittest discover -s scripts -p ci_[!o]*_test.py",
         "cargo test --locked -p xtask ci_plan --verbose",
+        "cargo test --locked -p xtask release_status --verbose",
     ] {
         ensure!(
             commands
