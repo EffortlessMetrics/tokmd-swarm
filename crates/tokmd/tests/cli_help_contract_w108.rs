@@ -17,19 +17,40 @@ fn help(args: &[&str]) -> Result<String, Box<dyn std::error::Error>> {
 #[test]
 fn analyze_help_explains_representative_presets() -> Result<(), Box<dyn std::error::Error>> {
     let stdout = help(&["analyze", "--help"])?;
-    for needle in [
-        "receipt",
-        "Core derived metrics",
-        "bun-ub",
-        "Manual-candidate UB review",
-        "health",
-        "TODO density",
-        "risk",
-        "git hotspots",
+    for (preset, fields, misleading) in [
+        ("estimate", ["person-months", "staffing"], "cost"),
+        (
+            "health",
+            ["TODO density", "complexity"],
+            "receipt metrics plus",
+        ),
+        (
+            "risk",
+            ["Git hotspots", "complexity"],
+            "health metrics plus",
+        ),
+        ("receipt", ["duplicates", "API surface"], "todo"),
+        ("deep", ["content", "Git"], "all supported"),
     ] {
-        if !stdout.contains(needle) {
-            return Err(format!("analyze help is missing {needle:?}: {stdout}").into());
+        let description = stdout
+            .lines()
+            .find(|line| line.trim_start().starts_with(&format!("- {preset}:")))
+            .ok_or_else(|| format!("analyze help is missing preset {preset}"))?;
+        for field in fields {
+            if !description.contains(field) {
+                return Err(
+                    format!("expected {field} in {preset} help, got {description:?}").into(),
+                );
+            }
         }
+        if description.to_lowercase().contains(misleading) {
+            return Err(format!("misleading {preset} help: {description}").into());
+        }
+    }
+    if !stdout.lines().any(|line| {
+        line.trim_start().starts_with("- bun-ub:") && line.contains("Manual-candidate UB review")
+    }) {
+        return Err("analyze help is missing the bun-ub review description".into());
     }
     Ok(())
 }

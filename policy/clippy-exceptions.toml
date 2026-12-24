@@ -41,15 +41,6 @@ reason = "Near-dup report builder threads scope, limits, and export inputs."
 expires = "2027-06-22"
 
 [[exception]]
-id = "clippy-0004"
-lint = "clippy::too_many_arguments"
-path = "crates/tokmd-analysis/src/effort/model.rs"
-classification = "production"
-owner = "core/analysis"
-reason = "Effort report aggregates optional enricher inputs at one boundary."
-expires = "2027-06-22"
-
-[[exception]]
 id = "clippy-0005"
 lint = "clippy::should_implement_trait"
 path = "crates/tokmd-analysis/src/grid/presets.rs"

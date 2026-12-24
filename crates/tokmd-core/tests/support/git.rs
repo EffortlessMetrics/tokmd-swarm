@@ -20,6 +20,8 @@ pub fn run(root: &Path, args: &[&str]) -> Result<()> {
         .env_remove("GIT_COMMITTER_DATE")
         .args([
             "-c",
+            "maintenance.auto=false",
+            "-c",
             "user.email=test@example.invalid",
             "-c",
             "user.name=Fixture",

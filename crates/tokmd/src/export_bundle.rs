@@ -1,5 +1,6 @@
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
 use crate::cli;
 use crate::error_hints::JsonlData;
@@ -9,6 +10,7 @@ use tokmd_scan as scan;
 
 #[derive(Debug, Clone)]
 pub(crate) struct ExportMetaLite {
+    original_paths: bool,
     pub(crate) schema_version: Option<u32>,
     pub(crate) generated_at_ms: Option<u128>,
     pub(crate) module_roots: Vec<String>,
@@ -19,6 +21,7 @@ pub(crate) struct ExportMetaLite {
 impl Default for ExportMetaLite {
     fn default() -> Self {
         Self {
+            original_paths: false,
             schema_version: None,
             generated_at_ms: None,
             // Expanded defaults to cover standard project structures for ad-hoc scans
@@ -38,14 +41,119 @@ pub(crate) struct ExportBundle {
     /// The user-provided entry point (e.g., receipt.json or the run directory)
     pub(crate) entry_point: Option<PathBuf>,
     pub(crate) root: PathBuf,
+    live: Option<Arc<scan::__cli::AnalysisSelection>>,
+}
+
+impl ExportBundle {
+    /// Only the loader knows whether the rows came from a live scan. A
+    /// saved export can describe the same inputs using different coordinates.
+    pub(crate) fn analyze(
+        self,
+        source: tokmd_analysis_types::AnalysisSource,
+        request: tokmd_analysis::AnalysisRequest,
+    ) -> Result<tokmd_analysis_types::AnalysisReceipt> {
+        let ctx = tokmd_analysis::AnalysisContext {
+            export: self.export,
+            root: self.root,
+            source,
+        };
+        match self.live {
+            Some(selection) => tokmd_analysis::__scan::analyze_scanned(ctx, request, &selection),
+            None => tokmd_analysis::__scan::analyze_saved(ctx, request, self.meta.original_paths),
+        }
+    }
 }
 
 pub(crate) fn load_export_from_inputs(
     inputs: &[PathBuf],
     global: &cli::GlobalArgs,
 ) -> Result<ExportBundle> {
+    load_for_analysis(inputs, global, None, &[])
+}
+
+pub(crate) fn load_for_analysis(
+    inputs: &[PathBuf],
+    global: &cli::GlobalArgs,
+    max_files: Option<usize>,
+    outputs: &[&Path],
+) -> Result<ExportBundle> {
+    if let Some(saved) = load_saved(inputs, outputs)? {
+        return Ok(saved);
+    }
+    let opts = tokmd_settings::ScanOptions::from(global);
+    from_scan(scan::__cli::scan_for_analysis(
+        inputs, &opts, max_files, outputs,
+    )?)
+}
+
+/// Reuse the same walk and language reports across a packet. Saved exports
+/// supply their own inventory. Only the live context and syntax share a
+/// selection in that case.
+pub(crate) struct PacketInputs {
+    pub(crate) analysis: ExportBundle,
+    pub(crate) context: tokmd_types::ExportData,
+    pub(crate) selection: Arc<scan::__cli::AnalysisSelection>,
+}
+
+pub(crate) fn load_for_packet(
+    args: &cli::PacketGenerateArgs,
+    global: &cli::GlobalArgs,
+    outputs: &[&Path],
+) -> Result<PacketInputs> {
+    let saved = load_saved(&args.paths, outputs)?;
+    let opts = tokmd_settings::ScanOptions::from(global);
+    let max_files = if cfg!(feature = "ast") && args.want_syntax() {
+        None
+    } else if saved.is_some() {
+        Some(0)
+    } else {
+        tokmd_analysis::__cli::file_limit(crate::analysis_utils::map_preset(args.preset), None)
+    };
+    let scan = scan::__cli::scan_for_analysis(&args.paths, &opts, max_files, outputs)?;
+    let context = model::try_create_export_data(
+        &scan.languages,
+        &[],
+        2,
+        tokmd_types::ChildIncludeMode::ParentsOnly,
+        None,
+        0,
+        0,
+    )?;
+    let (analysis, selection) = match saved {
+        Some(saved) => (saved, Arc::new(scan.selection)),
+        None => {
+            let bundle = from_scan(scan)?;
+            let selection = Arc::clone(bundle.live.as_ref().context("Missing packet selection")?);
+            (bundle, selection)
+        }
+    };
+    Ok(PacketInputs {
+        analysis,
+        context,
+        selection,
+    })
+}
+
+fn load_saved(inputs: &[PathBuf], outputs: &[&Path]) -> Result<Option<ExportBundle>> {
+    // Saved receipts bypass the native scan. Resolve every output before
+    // dispatch so the same destination rules protect both entry paths.
+    let targets = outputs
+        .iter()
+        .map(|path| scan::__cli::destination_path(path))
+        .collect::<Result<Vec<_>>>()?;
+    for target in &targets {
+        anyhow::ensure!(
+            !inputs
+                .iter()
+                .any(|path| path.canonicalize().is_ok_and(|input| input == *target)),
+            scan::__cli::DestinationError(format!(
+                "Output {} is an explicit input. Choose a different analysis directory",
+                target.display()
+            ))
+        );
+    }
     if inputs.len() > 1 {
-        return scan_export_from_paths(inputs, global);
+        return Ok(None);
     }
 
     let input = inputs
@@ -59,23 +167,28 @@ pub(crate) fn load_export_from_inputs(
             &["receipt.json", "export.jsonl", "export.json"],
         )?
         else {
-            return scan_export_from_paths(inputs, global);
+            return Ok(None);
         };
         (artifact, Some(input))
-    } else if is_export_file(&input) && input.exists() {
+    } else if is_export_file(&input) {
+        // A writer can withdraw the index between reads. A temporarily
+        // missing receipt must never be reinterpreted as a live source.
         (input, None)
     } else {
-        return scan_export_from_paths(inputs, global);
+        return Ok(None);
     };
 
-    let mut bundle = load_export_from_file(&entry, run_dir)?;
+    let mut bundle = load_export_from_file(&entry, run_dir, &targets)?;
     bundle.entry_point = Some(entry);
-    Ok(bundle)
+    Ok(Some(bundle))
 }
 
-fn scan_export_from_paths(paths: &[PathBuf], global: &cli::GlobalArgs) -> Result<ExportBundle> {
-    let scan_opts = tokmd_settings::ScanOptions::from(global);
-    let languages = scan::scan(paths, &scan_opts)?;
+fn from_scan(scan: scan::__cli::AnalysisScan) -> Result<ExportBundle> {
+    let scan::__cli::AnalysisScan {
+        languages,
+        root,
+        selection,
+    } = scan;
     let meta = ExportMetaLite::default();
     let export = model::try_create_export_data(
         &languages,
@@ -91,7 +204,8 @@ fn scan_export_from_paths(paths: &[PathBuf], global: &cli::GlobalArgs) -> Result
         meta,
         export_path: None,
         entry_point: None,
-        root: std::env::current_dir().unwrap_or_else(|_| PathBuf::from(".")),
+        root,
+        live: Some(Arc::new(selection)),
     })
 }
 
@@ -161,7 +275,11 @@ fn is_export_file(path: &Path) -> bool {
         .is_some_and(|ext| ext.eq_ignore_ascii_case("json") || ext.eq_ignore_ascii_case("jsonl"))
 }
 
-fn load_export_from_file(entry: &Path, mut run_dir: Option<PathBuf>) -> Result<ExportBundle> {
+fn load_export_from_file(
+    entry: &Path,
+    mut run_dir: Option<PathBuf>,
+    targets: &[PathBuf],
+) -> Result<ExportBundle> {
     let mut seen = BTreeSet::new();
     let mut path = entry.to_path_buf();
     let require_manifest = run_dir.is_some() && entry.ends_with("receipt.json");
@@ -197,6 +315,33 @@ fn load_export_from_file(entry: &Path, mut run_dir: Option<PathBuf>) -> Result<E
             .with_context(|| format!("Failed to parse export rows from {}", path.display()))?;
     };
 
+    // The cycle detector already captured the physical identity of each
+    // manifest and the final data file. Without a manifest the directory
+    // can still select a link to the destination as its default export.
+    if !targets.is_empty() && seen.is_empty() {
+        seen.insert(path.canonicalize()?);
+    }
+    for target in targets {
+        anyhow::ensure!(
+            !seen.contains(target),
+            scan::__cli::DestinationError(format!(
+                "Output {} is part of the selected export. Choose a different analysis directory",
+                target.display()
+            ))
+        );
+    }
+    // Standalone exports keep scan-relative rows. Only a run supplies a
+    // directory. Resolve bare inputs against the caller, even in reports/.
+    // A bare name has an empty parent, reserved for in-memory analysis.
+    let root = std::path::absolute(
+        run_dir
+            .as_deref()
+            .filter(|path| !path.as_os_str().is_empty())
+            .unwrap_or_else(|| Path::new(".")),
+    )?;
+    if meta.original_paths && !targets.is_empty() {
+        protect_saved_sources(&root, &export.rows, targets)?;
+    }
     export.module_roots = meta.module_roots.clone();
     export.module_depth = meta.module_depth;
     export.children = meta.children;
@@ -205,15 +350,83 @@ fn load_export_from_file(entry: &Path, mut run_dir: Option<PathBuf>) -> Result<E
         export,
         meta,
         export_path: Some(path),
+        live: None,
         entry_point: None,
-        root: run_dir
-            .unwrap_or_else(|| std::env::current_dir().unwrap_or_else(|_| PathBuf::from("."))),
+        root,
     })
+}
+
+/// A local parent in a saved inventory is an input too. Compare the
+/// original names against the same physical root used by replay.
+fn protect_saved_sources(
+    root: &Path,
+    rows: &[tokmd_types::FileRow],
+    targets: &[PathBuf],
+) -> Result<()> {
+    let root = root.canonicalize()?;
+    let relative = targets
+        .iter()
+        .filter_map(|target| target.strip_prefix(&root).ok())
+        .collect::<BTreeSet<_>>();
+    // Even a parent that replay will skip (e.g. a symlink) can name
+    // existing source data. Only probe aliases during an actual replacement.
+    let existing: Vec<_> = targets
+        .iter()
+        .filter_map(|path| crate::context_pack::file_identity(path))
+        .collect();
+    if relative.is_empty() && existing.is_empty() {
+        return Ok(());
+    }
+    for row in rows
+        .iter()
+        .filter(|row| row.kind == tokmd_types::FileKind::Parent)
+    {
+        if cfg!(windows) && row.path.contains(['\\', ':']) {
+            continue;
+        }
+        let path = Path::new(&row.path);
+        let path = path.strip_prefix(".").unwrap_or(path);
+        if !path
+            .components()
+            .all(|part| matches!(part, std::path::Component::Normal(_)))
+        {
+            continue;
+        }
+        let conflicts = relative.contains(path)
+            || (!existing.is_empty()
+                && crate::context_pack::file_identity(&root.join(path))
+                    .is_some_and(|id| existing.contains(&id)));
+        anyhow::ensure!(
+            !conflicts,
+            scan::__cli::DestinationError(format!(
+                "Output would replace the saved source {}. Choose a different analysis directory",
+                root.join(path).display()
+            ))
+        );
+    }
+    Ok(())
+}
+
+fn relative_root(path: &str) -> bool {
+    use std::path::Component;
+    !path.is_empty()
+        && !path.starts_with(['/', '\\'])
+        && path.as_bytes().get(1) != Some(&b':')
+        && Path::new(path)
+            .components()
+            .all(|part| matches!(part, Component::Normal(_) | Component::CurDir))
+}
+
+fn original_paths(args: &tokmd_types::ExportArgsMeta) -> bool {
+    args.redact == tokmd_types::RedactMode::None
+        && args.strip_prefix.is_none()
+        && !args.strip_prefix_redacted
 }
 
 fn load_export_jsonl_content(content: &str) -> Result<(tokmd_types::ExportData, ExportMetaLite)> {
     let mut rows = Vec::new();
     let mut meta = ExportMetaLite::default();
+    let mut seen_meta = false;
 
     for (index, line) in content.lines().enumerate() {
         // Count physical lines before skipping blanks, including CRLF input.
@@ -237,10 +450,27 @@ fn load_export_jsonl_content(content: &str) -> Result<(tokmd_types::ExportData, 
                         line: index + 1,
                         section: "metadata arguments",
                     })?;
+                // An absolute scan root loses its leading separator in the
+                // serialized row label. Never bind it to a relative namesake.
+                meta.original_paths = !seen_meta
+                    && rows.is_empty()
+                    && original_paths(&parsed)
+                    && value
+                        .pointer("/scan/paths")
+                        .and_then(serde_json::Value::as_array)
+                        .is_some_and(|paths| {
+                            !paths.is_empty()
+                                && paths
+                                    .iter()
+                                    .all(|path| path.as_str().is_some_and(relative_root))
+                        });
                 meta.module_roots = parsed.module_roots.clone();
                 meta.module_depth = parsed.module_depth;
                 meta.children = parsed.children;
+            } else {
+                meta.original_paths = false;
             }
+            seen_meta = true;
             continue;
         }
 
@@ -266,6 +496,9 @@ fn load_export_json_content(content: &str) -> Result<(tokmd_types::ExportData, E
     // Try ExportReceipt wrapper first
     if let Ok(receipt) = serde_json::from_str::<tokmd_types::ExportReceipt>(content) {
         let meta = ExportMetaLite {
+            original_paths: original_paths(&receipt.args)
+                && !receipt.scan.paths.is_empty()
+                && receipt.scan.paths.iter().all(|path| relative_root(path)),
             schema_version: Some(receipt.schema_version),
             generated_at_ms: Some(receipt.generated_at_ms),
             module_roots: receipt.args.module_roots.clone(),
@@ -300,6 +533,20 @@ mod tests {
         ChildIncludeMode, ConfigMode, ExportArgsMeta, ExportData, ExportFormat, ExportReceipt,
         FileKind, FileRow, RedactMode, RunReceipt, ScanArgs, ScanStatus, ToolInfo,
     };
+
+    #[test]
+    fn saved_sources_compare_existing_file_identities_across_case_variants() -> Result<()> {
+        let dir = tempfile::tempdir()?;
+        let root = dir.path().canonicalize()?;
+        let target = root.join("analysis.json");
+        std::fs::write(&target, "original")?;
+        let mut row = sample_row();
+        row.path = "ANALYSIS.JSON".into();
+        let alias = root.join(&row.path);
+        let conflict = protect_saved_sources(&root, &[row], &[target]).is_err();
+        assert_eq!(conflict, alias.is_file());
+        Ok(())
+    }
 
     fn sample_row() -> FileRow {
         FileRow {

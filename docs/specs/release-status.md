@@ -190,6 +190,17 @@ proves its evidence came from a trusted release system. The registry, hosted
 Release, publication graph, alias, and consumer receipt adapters remain the
 authoritative follow-up seams.
 
+The output must be separate from fixture data and Git metadata. Use an
+untracked path such as `target/release/status.json`. Before creating output
+directories the writer checks the destination against the index and HEAD,
+including staged deletions. If Git cannot verify a destination inside a
+worktree, select a path outside the worktree. Offline fixture checks with no
+in-worktree output require no Git. Select a regular file rather than a symlink.
+Git diagnostics retain the failed operation and exit status. Fixture parse
+errors report the line and column without copying private paths or values.
+The all-zero Git object ID is never a valid commit, including in SHA-256
+repositories.
+
 JSON output uses a synced temporary file in the destination directory before
 atomic replacement. Preparation failures preserve a previous receipt and clean
 up the temporary file. Abrupt termination can leave a temporary file; directory

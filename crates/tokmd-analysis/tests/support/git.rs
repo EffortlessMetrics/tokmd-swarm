@@ -1,5 +1,7 @@
 //! Run setup commands only in a disposable repository. Production Git reads
-//! still use the caller's configuration.
+//! still use the caller's configuration. With the Git feature enabled,
+//! run the checked setup directly. A failed version probe must never
+//! turn an unexecuted test into a pass.
 
 use std::{path::Path, process::Command};
 
@@ -20,6 +22,8 @@ pub fn git_in(dir: &Path) -> Command {
         .env_remove("GIT_COMMITTER_EMAIL")
         .env_remove("GIT_COMMITTER_DATE")
         .args([
+            "-c",
+            "maintenance.auto=false",
             "-c",
             "user.name=Fixture",
             "-c",

@@ -42,10 +42,6 @@ mod git_tests {
 
     #[test]
     fn git_metrics_basic() -> Result<()> {
-        if !tokmd_git::git_available() {
-            return Ok(());
-        }
-
         let dir = tempdir()?;
         let root = dir.path();
         run(root, &["init"])?;

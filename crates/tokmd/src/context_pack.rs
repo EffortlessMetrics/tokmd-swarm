@@ -9,8 +9,11 @@ mod select;
 mod sources;
 
 pub(crate) use budget::parse_budget;
+#[cfg(feature = "analysis")]
+pub(crate) use destinations::file_identity;
 pub(crate) use destinations::{
-    check as check_destinations, handoff as handoff_destinations, scan_paths as bundle_scan_paths,
+    bundle_key, check as check_destinations, check_report_file, handoff as handoff_destinations,
+    scan_paths as bundle_scan_paths,
 };
 pub(crate) use manifest::write_bundle_directory;
 pub(crate) use output::{
@@ -21,7 +24,7 @@ pub(crate) use render::{
     write_handoff_bundle_output,
 };
 pub(crate) use select::{SelectOptions, SelectResult, select_files_with_options};
-pub(crate) use sources::{AmbiguousSource, SourcePaths};
+pub(crate) use sources::{AmbiguousSource, SourcePaths, git_scores};
 
 /// Report the charge used to select these files, including partial reads.
 pub(crate) fn budget_usage(

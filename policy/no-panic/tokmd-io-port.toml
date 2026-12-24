@@ -1,0 +1,421 @@
+# Approved panic-family entries. See docs/NO_PANIC_POLICY.md.
+
+schema_version = "0.3"
+
+[[allow]]
+id = "panic-16957"
+path = "crates/tokmd-io-port/src/lib.rs"
+family = "unwrap"
+classification = "test_helper"
+owner = "tokmd-io-port"
+explanation = "test helper; preferred fix is fallible test utilities"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "method_call"
+container = "tests::host_fs_exists"
+callee = "unwrap"
+receiver_fingerprint = "std :: fs :: write (& file , \"\")"
+
+[allow.last_seen]
+line = 209
+column = 8
+
+[[allow]]
+id = "panic-16958"
+path = "crates/tokmd-io-port/src/lib.rs"
+family = "unwrap"
+classification = "test_helper"
+owner = "tokmd-io-port"
+explanation = "test helper; preferred fix is fallible test utilities"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "method_call"
+container = "tests::host_fs_exists"
+callee = "unwrap"
+receiver_fingerprint = "tempfile :: tempdir ()"
+
+[allow.last_seen]
+line = 207
+column = 18
+
+[[allow]]
+id = "panic-16959"
+path = "crates/tokmd-io-port/src/lib.rs"
+family = "unwrap"
+classification = "test_helper"
+owner = "tokmd-io-port"
+explanation = "test helper; preferred fix is fallible test utilities"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "method_call"
+container = "tests::host_fs_is_dir"
+callee = "unwrap"
+receiver_fingerprint = "tempfile :: tempdir ()"
+
+[allow.last_seen]
+line = 218
+column = 18
+
+[[allow]]
+id = "panic-16960"
+path = "crates/tokmd-io-port/src/lib.rs"
+family = "unwrap"
+classification = "test_helper"
+owner = "tokmd-io-port"
+explanation = "test helper; preferred fix is fallible test utilities"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "method_call"
+container = "tests::host_fs_is_file"
+callee = "unwrap"
+receiver_fingerprint = "std :: fs :: write (& file , \"x\")"
+
+[allow.last_seen]
+line = 228
+column = 8
+
+[[allow]]
+id = "panic-16961"
+path = "crates/tokmd-io-port/src/lib.rs"
+family = "unwrap"
+classification = "test_helper"
+owner = "tokmd-io-port"
+explanation = "test helper; preferred fix is fallible test utilities"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "method_call"
+container = "tests::host_fs_is_file"
+callee = "unwrap"
+receiver_fingerprint = "tempfile :: tempdir ()"
+
+[allow.last_seen]
+line = 226
+column = 18
+
+[[allow]]
+id = "panic-16962"
+path = "crates/tokmd-io-port/src/lib.rs"
+family = "unwrap"
+classification = "test_helper"
+owner = "tokmd-io-port"
+explanation = "test helper; preferred fix is fallible test utilities"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "method_call"
+container = "tests::host_fs_read_bytes"
+callee = "unwrap"
+receiver_fingerprint = "std :: fs :: write (& file , b\"\\x00\\x01\\x02\")"
+
+[allow.last_seen]
+line = 199
+column = 8
+
+[[allow]]
+id = "panic-16963"
+path = "crates/tokmd-io-port/src/lib.rs"
+family = "unwrap"
+classification = "test_helper"
+owner = "tokmd-io-port"
+explanation = "test helper; preferred fix is fallible test utilities"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "method_call"
+container = "tests::host_fs_read_bytes"
+callee = "unwrap"
+receiver_fingerprint = "tempfile :: tempdir ()"
+
+[allow.last_seen]
+line = 197
+column = 18
+
+[[allow]]
+id = "panic-16964"
+path = "crates/tokmd-io-port/src/lib.rs"
+family = "unwrap"
+classification = "test_helper"
+owner = "tokmd-io-port"
+explanation = "test helper; preferred fix is fallible test utilities"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "method_call"
+container = "tests::host_fs_read_to_string"
+callee = "unwrap"
+receiver_fingerprint = "std :: fs :: write (& file , \"hello world\")"
+
+[allow.last_seen]
+line = 189
+column = 8
+
+[[allow]]
+id = "panic-16965"
+path = "crates/tokmd-io-port/src/lib.rs"
+family = "unwrap"
+classification = "test_helper"
+owner = "tokmd-io-port"
+explanation = "test helper; preferred fix is fallible test utilities"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "method_call"
+container = "tests::host_fs_read_to_string"
+callee = "unwrap"
+receiver_fingerprint = "tempfile :: tempdir ()"
+
+[allow.last_seen]
+line = 187
+column = 18
+
+[[allow]]
+id = "panic-16966"
+path = "crates/tokmd-io-port/tests/deep_w69.rs"
+family = "unwrap"
+classification = "test_helper"
+owner = "tokmd-io-port"
+explanation = "test helper; preferred fix is fallible test utilities"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "method_call"
+container = "w69_hostfs_exists_and_predicates"
+callee = "unwrap"
+receiver_fingerprint = "std :: fs :: write (& f , \"\")"
+
+[allow.last_seen]
+line = 176
+column = 4
+
+[[allow]]
+id = "panic-16967"
+path = "crates/tokmd-io-port/tests/deep_w69.rs"
+family = "unwrap"
+classification = "test_helper"
+owner = "tokmd-io-port"
+explanation = "test helper; preferred fix is fallible test utilities"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "method_call"
+container = "w69_hostfs_exists_and_predicates"
+callee = "unwrap"
+receiver_fingerprint = "tempfile :: tempdir ()"
+
+[allow.last_seen]
+line = 174
+column = 14
+
+[[allow]]
+id = "panic-16968"
+path = "crates/tokmd-io-port/tests/deep_w69.rs"
+family = "unwrap"
+classification = "test_helper"
+owner = "tokmd-io-port"
+explanation = "test helper; preferred fix is fallible test utilities"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "method_call"
+container = "w69_hostfs_read_bytes"
+callee = "unwrap"
+receiver_fingerprint = "std :: fs :: write (& f , [1 , 2 , 3])"
+
+[allow.last_seen]
+line = 168
+column = 4
+
+[[allow]]
+id = "panic-16969"
+path = "crates/tokmd-io-port/tests/deep_w69.rs"
+family = "unwrap"
+classification = "test_helper"
+owner = "tokmd-io-port"
+explanation = "test helper; preferred fix is fallible test utilities"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "method_call"
+container = "w69_hostfs_read_bytes"
+callee = "unwrap"
+receiver_fingerprint = "tempfile :: tempdir ()"
+
+[allow.last_seen]
+line = 166
+column = 14
+
+[[allow]]
+id = "panic-16970"
+path = "crates/tokmd-io-port/tests/deep_w69.rs"
+family = "unwrap"
+classification = "test_helper"
+owner = "tokmd-io-port"
+explanation = "test helper; preferred fix is fallible test utilities"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "method_call"
+container = "w69_hostfs_read_to_string"
+callee = "unwrap"
+receiver_fingerprint = "std :: fs :: write (& f , \"hi\")"
+
+[allow.last_seen]
+line = 160
+column = 4
+
+[[allow]]
+id = "panic-16971"
+path = "crates/tokmd-io-port/tests/deep_w69.rs"
+family = "unwrap"
+classification = "test_helper"
+owner = "tokmd-io-port"
+explanation = "test helper; preferred fix is fallible test utilities"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "method_call"
+container = "w69_hostfs_read_to_string"
+callee = "unwrap"
+receiver_fingerprint = "tempfile :: tempdir ()"
+
+[allow.last_seen]
+line = 158
+column = 14
+
+[[allow]]
+id = "panic-16972"
+path = "crates/tokmd-io-port/tests/io_port_deep_w76.rs"
+family = "unwrap"
+classification = "test_helper"
+owner = "tokmd-io-port"
+explanation = "test helper; preferred fix is fallible test utilities"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "method_call"
+container = "w76_hostfs_binary_roundtrip"
+callee = "unwrap"
+receiver_fingerprint = "std :: fs :: write (& file , & bytes)"
+
+[allow.last_seen]
+line = 176
+column = 4
+
+[[allow]]
+id = "panic-16973"
+path = "crates/tokmd-io-port/tests/io_port_deep_w76.rs"
+family = "unwrap"
+classification = "test_helper"
+owner = "tokmd-io-port"
+explanation = "test helper; preferred fix is fallible test utilities"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "method_call"
+container = "w76_hostfs_binary_roundtrip"
+callee = "unwrap"
+receiver_fingerprint = "tempfile :: tempdir ()"
+
+[allow.last_seen]
+line = 173
+column = 14
+
+[[allow]]
+id = "panic-16974"
+path = "crates/tokmd-io-port/tests/io_port_deep_w76.rs"
+family = "unwrap"
+classification = "test_helper"
+owner = "tokmd-io-port"
+explanation = "test helper; preferred fix is fallible test utilities"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "method_call"
+container = "w76_hostfs_missing_file_returns_error"
+callee = "unwrap"
+receiver_fingerprint = "tempfile :: tempdir ()"
+
+[allow.last_seen]
+line = 164
+column = 14
+
+[[allow]]
+id = "panic-16975"
+path = "crates/tokmd-io-port/tests/io_port_deep_w76.rs"
+family = "unwrap"
+classification = "test_helper"
+owner = "tokmd-io-port"
+explanation = "test helper; preferred fix is fallible test utilities"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "method_call"
+container = "w76_hostfs_read_write_roundtrip"
+callee = "unwrap"
+receiver_fingerprint = "std :: fs :: write (& file , \"good morning\")"
+
+[allow.last_seen]
+line = 151
+column = 4
+
+[[allow]]
+id = "panic-16976"
+path = "crates/tokmd-io-port/tests/io_port_deep_w76.rs"
+family = "unwrap"
+classification = "test_helper"
+owner = "tokmd-io-port"
+explanation = "test helper; preferred fix is fallible test utilities"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "method_call"
+container = "w76_hostfs_read_write_roundtrip"
+callee = "unwrap"
+receiver_fingerprint = "tempfile :: tempdir ()"
+
+[allow.last_seen]
+line = 149
+column = 14
+
+[[allow]]
+id = "panic-16977"
+path = "crates/tokmd-io-port/tests/readfs_contract.rs"
+family = "unwrap"
+classification = "test_helper"
+owner = "tokmd-io-port"
+explanation = "test helper; preferred fix is fallible test utilities"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "method_call"
+container = "contract_read_bytes_matches_read_to_string_for_utf8"
+callee = "unwrap"
+receiver_fingerprint = "fs . read_bytes (Path :: new (\"src/main.rs\"))"
+
+[allow.last_seen]
+line = 45
+column = 19
+
+[[allow]]
+id = "panic-16978"
+path = "crates/tokmd-io-port/tests/readfs_contract.rs"
+family = "unwrap"
+classification = "test_helper"
+owner = "tokmd-io-port"
+explanation = "test helper; preferred fix is fallible test utilities"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "method_call"
+container = "contract_read_bytes_matches_read_to_string_for_utf8"
+callee = "unwrap"
+receiver_fingerprint = "fs . read_to_string (Path :: new (\"src/main.rs\"))"
+
+[allow.last_seen]
+line = 44
+column = 20

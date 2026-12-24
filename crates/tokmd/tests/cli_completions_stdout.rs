@@ -8,12 +8,11 @@ use std::path::Path;
 use std::process::{Command, Stdio};
 use tempfile::TempDir;
 
-// BLAKE3 of raw `tokmd --no-progress completions <shell>` stdout from
-// b3e2ecc017980b4cf7d319c9019b80002be9f3d0, built with --locked and
-// --all-features / --no-default-features. Only ast changes the command graph.
-// Clap names the app "tokmd" on every platform. Keep every byte, including LF.
-// Only module/export --children descriptions changed from 366bfe4e.
-// Review script diffs against that baseline before updating these digests.
+// BLAKE3 of raw `tokmd --no-progress completions <shell>` stdout with --locked
+// and --all-features / --no-default-features. Only ast changes the command graph.
+// Compared with 186827113b0b19a9b9e805ac56db68941e190623, Fish and Zsh
+// embed the revised receipt, estimate, health, risk and deep preset help.
+// Review script diffs before refreshing digests. Preserve every byte, including LF.
 const SHELLS: [(&str, &str); 5] = if cfg!(feature = "ast") {
     [
         (
@@ -26,7 +25,7 @@ const SHELLS: [(&str, &str); 5] = if cfg!(feature = "ast") {
         ),
         (
             "fish",
-            "7737e9670528231846cc54a02e382658fb067b20224a618b85d2d0a20d07c26a",
+            "521872690304da74218ca80c42bada6445e73e8dfbf75a42a03b0cb198ee928c",
         ),
         (
             "powershell",
@@ -34,7 +33,7 @@ const SHELLS: [(&str, &str); 5] = if cfg!(feature = "ast") {
         ),
         (
             "zsh",
-            "6f8e90cd4f92b60dc014d2f8736ac6d33634060ddf1cc0752919e85d42b4805b",
+            "80d1176eb4316a5a4b236be4b130f80e1b401c20faed2b80bda5916824a7f253",
         ),
     ]
 } else {
@@ -49,7 +48,7 @@ const SHELLS: [(&str, &str); 5] = if cfg!(feature = "ast") {
         ),
         (
             "fish",
-            "d2e12b5c87a073a311d1269e0024ca3f02bebb24440faa6e1af118df60329563",
+            "adb795132247c734325721906eac30530b0630d4b0a052838bcaa2da6c30e2a3",
         ),
         (
             "powershell",
@@ -57,7 +56,7 @@ const SHELLS: [(&str, &str); 5] = if cfg!(feature = "ast") {
         ),
         (
             "zsh",
-            "d3b034ac090d5ed144548ad7b8260d278705e3eb0e65823b5fb32ca115a0cc42",
+            "30c2e70fb512315dccdfc998414fcb9252038f87c240cb7055b3e3c32d9ba30e",
         ),
     ]
 };

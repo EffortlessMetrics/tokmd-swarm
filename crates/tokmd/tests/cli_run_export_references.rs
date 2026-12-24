@@ -243,3 +243,107 @@ fn non_regular_run_artifacts_fail_before_opening() -> Result<()> {
         &["regular file", "receipt.json"],
     )
 }
+
+#[test]
+fn withdrawn_exports_do_not_fall_back_to_a_live_scan() -> Result<()> {
+    let dir = run()?;
+    let root = dir.path();
+    let reserved = root.join("run/.tokmd-bundle-stage");
+    fs::create_dir(&reserved)?;
+    for name in ["receipt.json", "export.jsonl"] {
+        let input = Path::new("run").join(name);
+        fs::rename(root.join(&input), reserved.join(name))?;
+        assert_failure(
+            analyze(root, &input, "json")?,
+            &["in progress or requires recovery"],
+        )?;
+        fs::rename(reserved.join(name), root.join(&input))?;
+    }
+    fs::remove_dir(&reserved)?;
+    let payload = Path::new("run").join("export.jsonl");
+    assert_receipt(analyze(root, &payload, "json")?, &payload)?;
+    Ok(())
+}
+
+#[cfg(unix)]
+#[test]
+fn linked_exports_honor_both_reservations_and_retry_with_the_alias() -> Result<()> {
+    use std::os::unix::fs::symlink;
+    let dir = run()?;
+    let root = dir.path();
+    let alias = Path::new("aliases/export.jsonl");
+    fs::create_dir(root.join("aliases"))?;
+    symlink("../run/export.jsonl", root.join("aliases/link.jsonl"))?;
+    symlink("link.jsonl", root.join(alias))?;
+    symlink("../run/lang.json", root.join("aliases/lang.json"))?;
+    for parent in ["run", "aliases"] {
+        let stage = root.join(parent).join(".tokmd-bundle-stage");
+        fs::create_dir(&stage)?;
+        assert_failure(
+            analyze(root, alias, "json")?,
+            &["in progress or requires recovery"],
+        )?;
+        assert_failure(
+            tokmd(root)
+                .args(["diff", "aliases/lang.json", "aliases/lang.json"])
+                .output()?,
+            &["in progress or requires recovery"],
+        )?;
+        fs::remove_dir(stage)?;
+        assert_receipt(analyze(root, alias, "json")?, alias)?;
+        tokmd(root)
+            .args(["diff", "aliases/lang.json", "aliases/lang.json"])
+            .assert()
+            .success();
+    }
+    Ok(())
+}
+
+#[test]
+fn gate_retries_json_reports_and_baselines_only_after_the_writer_finishes() -> Result<()> {
+    let dir = tempdir()?;
+    let root = dir.path();
+    fs::write(root.join("tokmd.toml"), "")?;
+    fs::create_dir(root.join("out"))?;
+    fs::write(root.join("policy.toml"), "rules = []\n")?;
+    for path in ["out/report.json", "independent.json"] {
+        fs::write(root.join(path), r#"{"schema_version":2}"#)?;
+    }
+    #[cfg(unix)]
+    std::os::unix::fs::symlink("out/report.json", root.join("alias.json"))?;
+    let inputs = [
+        "out/report.json",
+        #[cfg(unix)]
+        "alias.json",
+    ];
+    let gate = |input: &str, baseline: Option<&str>| {
+        let mut cmd = tokmd(root);
+        cmd.args(["gate", "--format", "json", input, "--policy", "policy.toml"]);
+        if let Some(path) = baseline {
+            cmd.args(["--baseline", path]);
+        }
+        cmd.output()
+    };
+    let stage = root.join("out/.tokmd-bundle-stage");
+    for reserved in [false, true, false] {
+        if reserved {
+            fs::create_dir(&stage)?;
+        } else if stage.try_exists()? {
+            fs::remove_dir(&stage)?;
+        }
+        let control = gate("independent.json", None)?;
+        assert!(control.status.success(), "{control:?}");
+        for path in inputs {
+            for result in [gate(path, None)?, gate("independent.json", Some(path))?] {
+                if reserved {
+                    assert_failure(result, &["in progress or requires recovery"])?;
+                } else {
+                    assert!(result.status.success(), "{result:?}");
+                    let response: Value = serde_json::from_slice(&result.stdout)?;
+                    assert_eq!(response.get("passed"), Some(&Value::Bool(true)));
+                }
+            }
+        }
+    }
+    Ok(())
+}

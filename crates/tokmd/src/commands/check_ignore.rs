@@ -192,55 +192,6 @@ fn is_git_tracked(path: &Path) -> bool {
         .unwrap_or(false)
 }
 
-/// Legacy display-path matcher used by the syntax command.
-#[cfg(any(feature = "ast", test))]
-pub(crate) fn matches_glob(pattern: &str, path: &str) -> bool {
-    // Simple glob matching (could use the glob crate for more accuracy)
-    // Handle common patterns: *, **, ?
-
-    // Normalize path separators
-    let path = path.replace('\\', "/");
-    let pattern = pattern.replace('\\', "/");
-
-    // Handle negation
-    let (negated, pattern) = if let Some(stripped) = pattern.strip_prefix('!') {
-        (true, stripped)
-    } else {
-        (false, pattern.as_str())
-    };
-
-    let matches = if pattern.contains("**") {
-        // Double-star: match any path segments
-        let parts: Vec<&str> = pattern.split("**").collect();
-        if parts.len() == 2 {
-            let prefix = parts[0].trim_end_matches('/');
-            let suffix = parts[1].trim_start_matches('/');
-
-            let prefix_matches = prefix.is_empty() || path.starts_with(prefix);
-            let suffix_matches = suffix.is_empty() || path.ends_with(suffix);
-            prefix_matches && suffix_matches
-        } else {
-            false
-        }
-    } else if pattern.contains('*') {
-        // Single star: match within path segment
-        let parts: Vec<&str> = pattern.split('*').collect();
-        if parts.len() == 2 {
-            path.starts_with(parts[0]) && path.ends_with(parts[1])
-        } else {
-            // Multiple stars - simplistic handling
-            path.contains(pattern.replace('*', "").as_str())
-        }
-    } else {
-        // Exact match or suffix match
-        path == pattern
-            || path.ends_with(&format!("/{}", pattern))
-            || path.starts_with(&format!("{}/", pattern))
-    };
-
-    if negated { !matches } else { matches }
-}
-
 fn write_result(out: &mut impl Write, result: &CheckResult, verbose: bool) -> std::io::Result<()> {
     let status = if result.ignored {
         "ignored"
@@ -427,24 +378,6 @@ mod tests {
             anyhow::ensure!(out.bytes == expected[..offset]);
         }
         Ok(())
-    }
-
-    #[test]
-    fn matches_glob_handles_double_star() {
-        assert!(matches_glob("**/main.rs", "src/main.rs"));
-        assert!(matches_glob("src/**", "src/nested/main.rs"));
-    }
-
-    #[test]
-    fn matches_glob_handles_single_star() {
-        assert!(matches_glob("*.rs", "src/main.rs"));
-        assert!(matches_glob("src/*.rs", "src/main.rs"));
-    }
-
-    #[test]
-    fn matches_glob_handles_negation() {
-        assert!(!matches_glob("!*.rs", "src/main.rs"));
-        assert!(matches_glob("!*.js", "src/main.rs"));
     }
 
     #[test]

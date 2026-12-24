@@ -47,13 +47,19 @@ status = "active"
 
 [[artifact]]
 id = "now-next-summary"
-kind = "operating-mode"
+kind = "operating-history"
 path = "docs/NOW.md"
+status = "complete"
+
+[[artifact]]
+id = "product-roadmap"
+kind = "roadmap"
+path = "ROADMAP.md"
 status = "active"
 
 [[artifact]]
 id = "swarm-roadmap"
-kind = "roadmap"
+kind = "workbench"
 path = "docs/ROADMAP.md"
 status = "active"
 

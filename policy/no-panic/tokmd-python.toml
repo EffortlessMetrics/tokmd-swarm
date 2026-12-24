@@ -1,0 +1,1390 @@
+# Approved panic-family entries. See docs/NO_PANIC_POLICY.md.
+
+schema_version = "0.3"
+
+[[allow]]
+id = "panic-17093"
+path = "crates/tokmd-python/src/tests.rs"
+family = "unwrap"
+classification = "ffi"
+owner = "tokmd-python"
+explanation = "FFI/binding surface; migrate to fallible error mapping in follow-up"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "method_call"
+container = "build_args_sets_defaults_and_options::<closure-0>"
+callee = "unwrap"
+receiver_fingerprint = "args . get_item (\"paths\")"
+
+[allow.last_seen]
+line = 147
+column = 33
+
+[[allow]]
+id = "panic-17094"
+path = "crates/tokmd-python/src/tests.rs"
+family = "unwrap"
+classification = "ffi"
+owner = "tokmd-python"
+explanation = "FFI/binding surface; migrate to fallible error mapping in follow-up"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "method_call"
+container = "build_args_sets_defaults_and_options::<closure-0>"
+callee = "unwrap"
+receiver_fingerprint = "args . get_item (\"paths\") . unwrap ()"
+
+[allow.last_seen]
+line = 147
+column = 33
+
+[[allow]]
+id = "panic-17095"
+path = "crates/tokmd-python/src/tests.rs"
+family = "unwrap"
+classification = "ffi"
+owner = "tokmd-python"
+explanation = "FFI/binding surface; migrate to fallible error mapping in follow-up"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "method_call"
+container = "build_args_sets_defaults_and_options::<closure-0>"
+callee = "unwrap"
+receiver_fingerprint = "args . get_item (\"paths\") . unwrap () . unwrap () . extract ()"
+
+[allow.last_seen]
+line = 147
+column = 33
+
+[[allow]]
+id = "panic-17096"
+path = "crates/tokmd-python/src/tests.rs"
+family = "unwrap"
+classification = "ffi"
+owner = "tokmd-python"
+explanation = "FFI/binding surface; migrate to fallible error mapping in follow-up"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "method_call"
+container = "build_args_sets_defaults_and_options::<closure-0>"
+callee = "unwrap"
+receiver_fingerprint = "args . get_item (\"top\")"
+
+[allow.last_seen]
+line = 161
+column = 23
+
+[[allow]]
+id = "panic-17097"
+path = "crates/tokmd-python/src/tests.rs"
+family = "unwrap"
+classification = "ffi"
+owner = "tokmd-python"
+explanation = "FFI/binding surface; migrate to fallible error mapping in follow-up"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "method_call"
+container = "build_args_sets_defaults_and_options::<closure-0>"
+callee = "unwrap"
+receiver_fingerprint = "args . get_item (\"top\") . unwrap ()"
+
+[allow.last_seen]
+line = 161
+column = 23
+
+[[allow]]
+id = "panic-17098"
+path = "crates/tokmd-python/src/tests.rs"
+family = "unwrap"
+classification = "ffi"
+owner = "tokmd-python"
+explanation = "FFI/binding surface; migrate to fallible error mapping in follow-up"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "method_call"
+container = "build_args_sets_defaults_and_options::<closure-0>"
+callee = "unwrap"
+receiver_fingerprint = "args . get_item (\"top\") . unwrap () . unwrap () . extract ()"
+
+[allow.last_seen]
+line = 161
+column = 23
+
+[[allow]]
+id = "panic-17099"
+path = "crates/tokmd-python/src/tests.rs"
+family = "unwrap"
+classification = "ffi"
+owner = "tokmd-python"
+explanation = "FFI/binding surface; migrate to fallible error mapping in follow-up"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "method_call"
+container = "core_run_json_unknown_mode_returns_error"
+callee = "unwrap"
+receiver_fingerprint = "serde_json :: from_str (& result)"
+
+[allow.last_seen]
+line = 557
+column = 31
+
+[[allow]]
+id = "panic-17100"
+path = "crates/tokmd-python/src/tests.rs"
+family = "unwrap"
+classification = "ffi"
+owner = "tokmd-python"
+explanation = "FFI/binding surface; migrate to fallible error mapping in follow-up"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "method_call"
+container = "export_forwards_strip_prefix_option::<closure-0>"
+callee = "unwrap"
+receiver_fingerprint = "export_dict . get_item (\"args\")"
+
+[allow.last_seen]
+line = 445
+column = 19
+
+[[allow]]
+id = "panic-17101"
+path = "crates/tokmd-python/src/tests.rs"
+family = "unwrap"
+classification = "ffi"
+owner = "tokmd-python"
+explanation = "FFI/binding surface; migrate to fallible error mapping in follow-up"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "method_call"
+container = "export_forwards_strip_prefix_option::<closure-0>"
+callee = "unwrap"
+receiver_fingerprint = "export_dict . get_item (\"args\") . unwrap ()"
+
+[allow.last_seen]
+line = 445
+column = 19
+
+[[allow]]
+id = "panic-17102"
+path = "crates/tokmd-python/src/tests.rs"
+family = "unwrap"
+classification = "ffi"
+owner = "tokmd-python"
+explanation = "FFI/binding surface; migrate to fallible error mapping in follow-up"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "method_call"
+container = "extract_data_json_valid_success_envelope"
+callee = "unwrap"
+receiver_fingerprint = "serde_json :: from_str (& data)"
+
+[allow.last_seen]
+line = 566
+column = 31
+
+[[allow]]
+id = "panic-17103"
+path = "crates/tokmd-python/src/tests.rs"
+family = "unwrap"
+classification = "ffi"
+owner = "tokmd-python"
+explanation = "FFI/binding surface; migrate to fallible error mapping in follow-up"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "method_call"
+container = "extract_envelope_missing_code_uses_unknown::<closure-0>"
+callee = "unwrap"
+receiver_fingerprint = "dict . set_item (\"error\" , err_dict)"
+
+[allow.last_seen]
+line = 115
+column = 8
+
+[[allow]]
+id = "panic-17104"
+path = "crates/tokmd-python/src/tests.rs"
+family = "unwrap"
+classification = "ffi"
+owner = "tokmd-python"
+explanation = "FFI/binding surface; migrate to fallible error mapping in follow-up"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "method_call"
+container = "extract_envelope_missing_code_uses_unknown::<closure-0>"
+callee = "unwrap"
+receiver_fingerprint = "dict . set_item (\"ok\" , false)"
+
+[allow.last_seen]
+line = 113
+column = 8
+
+[[allow]]
+id = "panic-17105"
+path = "crates/tokmd-python/src/tests.rs"
+family = "unwrap"
+classification = "ffi"
+owner = "tokmd-python"
+explanation = "FFI/binding surface; migrate to fallible error mapping in follow-up"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "method_call"
+container = "extract_envelope_missing_code_uses_unknown::<closure-0>"
+callee = "unwrap"
+receiver_fingerprint = "err_dict . set_item (\"message\" , \"boom\")"
+
+[allow.last_seen]
+line = 114
+column = 8
+
+[[allow]]
+id = "panic-17106"
+path = "crates/tokmd-python/src/tests.rs"
+family = "unwrap"
+classification = "ffi"
+owner = "tokmd-python"
+explanation = "FFI/binding surface; migrate to fallible error mapping in follow-up"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "method_call"
+container = "extract_envelope_missing_message_uses_default::<closure-0>"
+callee = "unwrap"
+receiver_fingerprint = "dict . set_item (\"error\" , err_dict)"
+
+[allow.last_seen]
+line = 128
+column = 8
+
+[[allow]]
+id = "panic-17107"
+path = "crates/tokmd-python/src/tests.rs"
+family = "unwrap"
+classification = "ffi"
+owner = "tokmd-python"
+explanation = "FFI/binding surface; migrate to fallible error mapping in follow-up"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "method_call"
+container = "extract_envelope_missing_message_uses_default::<closure-0>"
+callee = "unwrap"
+receiver_fingerprint = "dict . set_item (\"ok\" , false)"
+
+[allow.last_seen]
+line = 126
+column = 8
+
+[[allow]]
+id = "panic-17108"
+path = "crates/tokmd-python/src/tests.rs"
+family = "unwrap"
+classification = "ffi"
+owner = "tokmd-python"
+explanation = "FFI/binding surface; migrate to fallible error mapping in follow-up"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "method_call"
+container = "extract_envelope_missing_message_uses_default::<closure-0>"
+callee = "unwrap"
+receiver_fingerprint = "err_dict . set_item (\"code\" , \"E\")"
+
+[allow.last_seen]
+line = 127
+column = 8
+
+[[allow]]
+id = "panic-17109"
+path = "crates/tokmd-python/src/tests.rs"
+family = "unwrap"
+classification = "ffi"
+owner = "tokmd-python"
+explanation = "FFI/binding surface; migrate to fallible error mapping in follow-up"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "method_call"
+container = "extract_envelope_returns_data_when_ok::<closure-0>"
+callee = "unwrap"
+receiver_fingerprint = "dict . set_item (\"data\" , \"ok\")"
+
+[allow.last_seen]
+line = 69
+column = 8
+
+[[allow]]
+id = "panic-17110"
+path = "crates/tokmd-python/src/tests.rs"
+family = "unwrap"
+classification = "ffi"
+owner = "tokmd-python"
+explanation = "FFI/binding surface; migrate to fallible error mapping in follow-up"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "method_call"
+container = "extract_envelope_returns_data_when_ok::<closure-0>"
+callee = "unwrap"
+receiver_fingerprint = "dict . set_item (\"ok\" , true)"
+
+[allow.last_seen]
+line = 68
+column = 8
+
+[[allow]]
+id = "panic-17111"
+path = "crates/tokmd-python/src/tests.rs"
+family = "unwrap"
+classification = "ffi"
+owner = "tokmd-python"
+explanation = "FFI/binding surface; migrate to fallible error mapping in follow-up"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "method_call"
+container = "extract_envelope_returns_envelope_when_data_missing::<closure-0>"
+callee = "unwrap"
+receiver_fingerprint = "dict . set_item (\"ok\" , true)"
+
+[allow.last_seen]
+line = 80
+column = 8
+
+[[allow]]
+id = "panic-17112"
+path = "crates/tokmd-python/src/tests.rs"
+family = "unwrap"
+classification = "ffi"
+owner = "tokmd-python"
+explanation = "FFI/binding surface; migrate to fallible error mapping in follow-up"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "method_call"
+container = "extract_envelope_returns_unknown_error_when_error_missing::<closure-0>"
+callee = "unwrap"
+receiver_fingerprint = "dict . set_item (\"ok\" , false)"
+
+[allow.last_seen]
+line = 91
+column = 8
+
+[[allow]]
+id = "panic-17113"
+path = "crates/tokmd-python/src/tests.rs"
+family = "unwrap"
+classification = "ffi"
+owner = "tokmd-python"
+explanation = "FFI/binding surface; migrate to fallible error mapping in follow-up"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "method_call"
+container = "extract_envelope_returns_unknown_error_when_error_not_dict::<closure-0>"
+callee = "unwrap"
+receiver_fingerprint = "dict . set_item (\"error\" , \"boom\")"
+
+[allow.last_seen]
+line = 102
+column = 8
+
+[[allow]]
+id = "panic-17114"
+path = "crates/tokmd-python/src/tests.rs"
+family = "unwrap"
+classification = "ffi"
+owner = "tokmd-python"
+explanation = "FFI/binding surface; migrate to fallible error mapping in follow-up"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "method_call"
+container = "extract_envelope_returns_unknown_error_when_error_not_dict::<closure-0>"
+callee = "unwrap"
+receiver_fingerprint = "dict . set_item (\"ok\" , false)"
+
+[allow.last_seen]
+line = 101
+column = 8
+
+[[allow]]
+id = "panic-17115"
+path = "crates/tokmd-python/src/tests.rs"
+family = "unwrap"
+classification = "ffi"
+owner = "tokmd-python"
+explanation = "FFI/binding surface; migrate to fallible error mapping in follow-up"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "method_call"
+container = "red_test_python_ffi_gil_release_safety::<closure-0>"
+callee = "unwrap"
+receiver_fingerprint = "args . set_item (\"paths\" , vec ! [\"nonexistent_path\" . to_string ()])"
+
+[allow.last_seen]
+line = 918
+column = 8
+
+[[allow]]
+id = "panic-17116"
+path = "crates/tokmd-python/src/tests.rs"
+family = "unwrap"
+classification = "ffi"
+owner = "tokmd-python"
+explanation = "FFI/binding surface; migrate to fallible error mapping in follow-up"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "method_call"
+container = "red_test_python_ffi_gil_release_safety::<closure-0>"
+callee = "unwrap"
+receiver_fingerprint = "dict . set_item (\"test\" , 42)"
+
+[allow.last_seen]
+line = 927
+column = 8
+
+[[allow]]
+id = "panic-17117"
+path = "crates/tokmd-python/src/tests.rs"
+family = "unwrap"
+classification = "ffi"
+owner = "tokmd-python"
+explanation = "FFI/binding surface; migrate to fallible error mapping in follow-up"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "method_call"
+container = "red_test_python_ffi_no_panic_on_empty_paths::<closure-0>"
+callee = "unwrap"
+receiver_fingerprint = "args . set_item (\"paths\" , empty_list)"
+
+[allow.last_seen]
+line = 637
+column = 8
+
+[[allow]]
+id = "panic-17118"
+path = "crates/tokmd-python/src/tests.rs"
+family = "unwrap"
+classification = "ffi"
+owner = "tokmd-python"
+explanation = "FFI/binding surface; migrate to fallible error mapping in follow-up"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "method_call"
+container = "red_test_python_ffi_no_panic_on_empty_paths::<closure-0>"
+callee = "unwrap"
+receiver_fingerprint = "dict . get_item (\"rows\")"
+
+[allow.last_seen]
+line = 647
+column = 27
+
+[[allow]]
+id = "panic-17119"
+path = "crates/tokmd-python/src/tests.rs"
+family = "unwrap"
+classification = "ffi"
+owner = "tokmd-python"
+explanation = "FFI/binding surface; migrate to fallible error mapping in follow-up"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "method_call"
+container = "red_test_python_ffi_no_panic_on_none_paths::<closure-0>"
+callee = "unwrap"
+receiver_fingerprint = "args . set_item (\"paths\" , py . None ())"
+
+[allow.last_seen]
+line = 606
+column = 8
+
+[[allow]]
+id = "panic-17120"
+path = "crates/tokmd-python/src/tests.rs"
+family = "expect"
+classification = "ffi"
+owner = "tokmd-python"
+explanation = "FFI/binding surface; migrate to fallible error mapping in follow-up"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "method_call"
+container = "analyze_returns_receipt::<closure-0>"
+callee = "expect"
+receiver_fingerprint = "analysis_result . cast_bound :: < PyDict > (py)"
+
+[allow.last_seen]
+line = 481
+column = 28
+
+[[allow]]
+id = "panic-17121"
+path = "crates/tokmd-python/src/tests.rs"
+family = "expect"
+classification = "ffi"
+owner = "tokmd-python"
+explanation = "FFI/binding surface; migrate to fallible error mapping in follow-up"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "method_call"
+container = "analyze_returns_receipt::<closure-0>"
+callee = "expect"
+receiver_fingerprint = "analyze (py , Some (vec ! [path]) , Some (\"receipt\") , Some (1000) , Some (false) , Some (10) , Some (4096) , Some (1) , None , false , None , None , None , Non…#bdb044b202b9da6e"
+
+[allow.last_seen]
+line = 461
+column = 30
+
+[[allow]]
+id = "panic-17122"
+path = "crates/tokmd-python/src/tests.rs"
+family = "expect"
+classification = "ffi"
+owner = "tokmd-python"
+explanation = "FFI/binding surface; migrate to fallible error mapping in follow-up"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "method_call"
+container = "build_args_sets_defaults_and_options::<closure-0>"
+callee = "expect"
+receiver_fingerprint = "build_args (py , None , 0 , None , false)"
+
+[allow.last_seen]
+line = 146
+column = 19
+
+[[allow]]
+id = "panic-17123"
+path = "crates/tokmd-python/src/tests.rs"
+family = "expect"
+classification = "ffi"
+owner = "tokmd-python"
+explanation = "FFI/binding surface; migrate to fallible error mapping in follow-up"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "method_call"
+container = "build_args_sets_defaults_and_options::<closure-0>"
+callee = "expect"
+receiver_fingerprint = "build_args (py , Some (vec ! [\"src\" . to_string ()]) , 0 , Some (vec ! []) , false)"
+
+[allow.last_seen]
+line = 166
+column = 19
+
+[[allow]]
+id = "panic-17124"
+path = "crates/tokmd-python/src/tests.rs"
+family = "expect"
+classification = "ffi"
+owner = "tokmd-python"
+explanation = "FFI/binding surface; migrate to fallible error mapping in follow-up"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "method_call"
+container = "build_args_sets_defaults_and_options::<closure-0>"
+callee = "expect"
+receiver_fingerprint = "build_args (py , Some (vec ! [\"src\" . to_string ()]) , 3 , Some (vec ! [\"target\" . to_string ()]) , true ,)"
+
+[allow.last_seen]
+line = 153
+column = 19
+
+[[allow]]
+id = "panic-17125"
+path = "crates/tokmd-python/src/tests.rs"
+family = "expect"
+classification = "ffi"
+owner = "tokmd-python"
+explanation = "FFI/binding surface; migrate to fallible error mapping in follow-up"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "method_call"
+container = "core_run_json_returns_valid_json_for_all_modes"
+callee = "expect"
+receiver_fingerprint = "serde_json :: from_str (& result)"
+
+[allow.last_seen]
+line = 546
+column = 12
+
+[[allow]]
+id = "panic-17126"
+path = "crates/tokmd-python/src/tests.rs"
+family = "expect"
+classification = "ffi"
+owner = "tokmd-python"
+explanation = "FFI/binding surface; migrate to fallible error mapping in follow-up"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "method_call"
+container = "diff_compares_two_paths::<closure-0>"
+callee = "expect"
+receiver_fingerprint = "diff (py , Some (& path_a) , Some (& path_b))"
+
+[allow.last_seen]
+line = 504
+column = 26
+
+[[allow]]
+id = "panic-17127"
+path = "crates/tokmd-python/src/tests.rs"
+family = "expect"
+classification = "ffi"
+owner = "tokmd-python"
+explanation = "FFI/binding surface; migrate to fallible error mapping in follow-up"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "method_call"
+container = "diff_compares_two_paths::<closure-0>"
+callee = "expect"
+receiver_fingerprint = "diff_result . cast_bound :: < PyDict > (py)"
+
+[allow.last_seen]
+line = 505
+column = 24
+
+[[allow]]
+id = "panic-17128"
+path = "crates/tokmd-python/src/tests.rs"
+family = "expect"
+classification = "ffi"
+owner = "tokmd-python"
+explanation = "FFI/binding surface; migrate to fallible error mapping in follow-up"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "method_call"
+container = "export_forwards_strip_prefix_option::<closure-0>"
+callee = "expect"
+receiver_fingerprint = "export (py , Some (vec ! [path . clone ()]) , Some (\"json\") , 0 , 0 , None , 2 , Some (\"separate\") , Some (\"none\") , None , false , false , Some (& path) ,)"
+
+[allow.last_seen]
+line = 428
+column = 28
+
+[[allow]]
+id = "panic-17129"
+path = "crates/tokmd-python/src/tests.rs"
+family = "expect"
+classification = "ffi"
+owner = "tokmd-python"
+explanation = "FFI/binding surface; migrate to fallible error mapping in follow-up"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "method_call"
+container = "export_forwards_strip_prefix_option::<closure-0>"
+callee = "expect"
+receiver_fingerprint = "export_result . cast_bound :: < PyDict > (py)"
+
+[allow.last_seen]
+line = 444
+column = 26
+
+[[allow]]
+id = "panic-17130"
+path = "crates/tokmd-python/src/tests.rs"
+family = "expect"
+classification = "ffi"
+owner = "tokmd-python"
+explanation = "FFI/binding surface; migrate to fallible error mapping in follow-up"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "method_call"
+container = "extract_data_json_valid_success_envelope"
+callee = "expect"
+receiver_fingerprint = "extract_data_json (envelope)"
+
+[allow.last_seen]
+line = 565
+column = 15
+
+[[allow]]
+id = "panic-17131"
+path = "crates/tokmd-python/src/tests.rs"
+family = "expect"
+classification = "ffi"
+owner = "tokmd-python"
+explanation = "FFI/binding surface; migrate to fallible error mapping in follow-up"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "method_call"
+container = "extract_envelope_returns_data_when_ok::<closure-0>"
+callee = "expect"
+receiver_fingerprint = "extract_envelope (py , dict . as_any ())"
+
+[allow.last_seen]
+line = 70
+column = 18
+
+[[allow]]
+id = "panic-17132"
+path = "crates/tokmd-python/src/tests.rs"
+family = "expect"
+classification = "ffi"
+owner = "tokmd-python"
+explanation = "FFI/binding surface; migrate to fallible error mapping in follow-up"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "method_call"
+container = "extract_envelope_returns_data_when_ok::<closure-0>"
+callee = "expect"
+receiver_fingerprint = "obj . extract (py)"
+
+[allow.last_seen]
+line = 71
+column = 28
+
+[[allow]]
+id = "panic-17133"
+path = "crates/tokmd-python/src/tests.rs"
+family = "expect"
+classification = "ffi"
+owner = "tokmd-python"
+explanation = "FFI/binding surface; migrate to fallible error mapping in follow-up"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "method_call"
+container = "extract_envelope_returns_envelope_when_data_missing::<closure-0>"
+callee = "expect"
+receiver_fingerprint = "extract_envelope (py , dict . as_any ())"
+
+[allow.last_seen]
+line = 81
+column = 18
+
+[[allow]]
+id = "panic-17134"
+path = "crates/tokmd-python/src/tests.rs"
+family = "expect"
+classification = "ffi"
+owner = "tokmd-python"
+explanation = "FFI/binding surface; migrate to fallible error mapping in follow-up"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "method_call"
+container = "extract_envelope_returns_envelope_when_data_missing::<closure-0>"
+callee = "expect"
+receiver_fingerprint = "obj . cast_bound :: < PyDict > (py)"
+
+[allow.last_seen]
+line = 82
+column = 18
+
+[[allow]]
+id = "panic-17135"
+path = "crates/tokmd-python/src/tests.rs"
+family = "expect"
+classification = "ffi"
+owner = "tokmd-python"
+explanation = "FFI/binding surface; migrate to fallible error mapping in follow-up"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "method_call"
+container = "make_repo"
+callee = "expect"
+receiver_fingerprint = "tempfile :: tempdir ()"
+
+[allow.last_seen]
+line = 21
+column = 14
+
+[[allow]]
+id = "panic-17136"
+path = "crates/tokmd-python/src/tests.rs"
+family = "expect"
+classification = "ffi"
+owner = "tokmd-python"
+explanation = "FFI/binding surface; migrate to fallible error mapping in follow-up"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "method_call"
+container = "module_from_code"
+callee = "expect"
+receiver_fingerprint = "CString :: new (\"fake.py\")"
+
+[allow.last_seen]
+line = 28
+column = 15
+
+[[allow]]
+id = "panic-17137"
+path = "crates/tokmd-python/src/tests.rs"
+family = "expect"
+classification = "ffi"
+owner = "tokmd-python"
+explanation = "FFI/binding surface; migrate to fallible error mapping in follow-up"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "method_call"
+container = "module_from_code"
+callee = "expect"
+receiver_fingerprint = "CString :: new (code)"
+
+[allow.last_seen]
+line = 27
+column = 15
+
+[[allow]]
+id = "panic-17138"
+path = "crates/tokmd-python/src/tests.rs"
+family = "expect"
+classification = "ffi"
+owner = "tokmd-python"
+explanation = "FFI/binding surface; migrate to fallible error mapping in follow-up"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "method_call"
+container = "module_from_code"
+callee = "expect"
+receiver_fingerprint = "CString :: new (name)"
+
+[allow.last_seen]
+line = 29
+column = 15
+
+[[allow]]
+id = "panic-17139"
+path = "crates/tokmd-python/src/tests.rs"
+family = "expect"
+classification = "ffi"
+owner = "tokmd-python"
+explanation = "FFI/binding surface; migrate to fallible error mapping in follow-up"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "method_call"
+container = "module_from_code"
+callee = "expect"
+receiver_fingerprint = "PyModule :: from_code (py , code . as_c_str () , file . as_c_str () , name . as_c_str ())"
+
+[allow.last_seen]
+line = 30
+column = 4
+
+[[allow]]
+id = "panic-17140"
+path = "crates/tokmd-python/src/tests.rs"
+family = "expect"
+classification = "ffi"
+owner = "tokmd-python"
+explanation = "FFI/binding surface; migrate to fallible error mapping in follow-up"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "method_call"
+container = "red_test_python_ffi_no_panic_on_empty_paths::<closure-0>"
+callee = "expect"
+receiver_fingerprint = "obj . cast_bound :: < PyDict > (py)"
+
+[allow.last_seen]
+line = 646
+column = 27
+
+[[allow]]
+id = "panic-17141"
+path = "crates/tokmd-python/src/tests.rs"
+family = "expect"
+classification = "ffi"
+owner = "tokmd-python"
+explanation = "FFI/binding surface; migrate to fallible error mapping in follow-up"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "method_call"
+container = "run_json_version_returns_envelope::<closure-0>"
+callee = "expect"
+receiver_fingerprint = "run_json (py , \"version\" , \"{}\")"
+
+[allow.last_seen]
+line = 46
+column = 21
+
+[[allow]]
+id = "panic-17142"
+path = "crates/tokmd-python/src/tests.rs"
+family = "expect"
+classification = "ffi"
+owner = "tokmd-python"
+explanation = "FFI/binding surface; migrate to fallible error mapping in follow-up"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "method_call"
+container = "run_json_version_returns_envelope::<closure-0>"
+callee = "expect"
+receiver_fingerprint = "serde_json :: from_str (& output)"
+
+[allow.last_seen]
+line = 47
+column = 37
+
+[[allow]]
+id = "panic-17143"
+path = "crates/tokmd-python/src/tests.rs"
+family = "expect"
+classification = "ffi"
+owner = "tokmd-python"
+explanation = "FFI/binding surface; migrate to fallible error mapping in follow-up"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "method_call"
+container = "wrappers_scan_small_repo::<closure-0>"
+callee = "expect"
+receiver_fingerprint = "export (py , Some (vec ! [path . clone ()]) , Some (\"json\") , 0 , 0 , None , 2 , Some (\"separate\") , Some (\"none\") , None , false , true , None ,)"
+
+[allow.last_seen]
+line = 280
+column = 28
+
+[[allow]]
+id = "panic-17144"
+path = "crates/tokmd-python/src/tests.rs"
+family = "expect"
+classification = "ffi"
+owner = "tokmd-python"
+explanation = "FFI/binding surface; migrate to fallible error mapping in follow-up"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "method_call"
+container = "wrappers_scan_small_repo::<closure-0>"
+callee = "expect"
+receiver_fingerprint = "export_result . cast_bound :: < PyDict > (py)"
+
+[allow.last_seen]
+line = 296
+column = 26
+
+[[allow]]
+id = "panic-17145"
+path = "crates/tokmd-python/src/tests.rs"
+family = "expect"
+classification = "ffi"
+owner = "tokmd-python"
+explanation = "FFI/binding surface; migrate to fallible error mapping in follow-up"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "method_call"
+container = "wrappers_scan_small_repo::<closure-0>"
+callee = "expect"
+receiver_fingerprint = "lang (py , Some (vec ! [path . clone ()]) , 0 , true , Some (\"collapse\") , Some (\"none\") , None , false ,)"
+
+[allow.last_seen]
+line = 235
+column = 26
+
+[[allow]]
+id = "panic-17146"
+path = "crates/tokmd-python/src/tests.rs"
+family = "expect"
+classification = "ffi"
+owner = "tokmd-python"
+explanation = "FFI/binding surface; migrate to fallible error mapping in follow-up"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "method_call"
+container = "wrappers_scan_small_repo::<closure-0>"
+callee = "expect"
+receiver_fingerprint = "lang_result . cast_bound :: < PyDict > (py)"
+
+[allow.last_seen]
+line = 246
+column = 24
+
+[[allow]]
+id = "panic-17147"
+path = "crates/tokmd-python/src/tests.rs"
+family = "expect"
+classification = "ffi"
+owner = "tokmd-python"
+explanation = "FFI/binding surface; migrate to fallible error mapping in follow-up"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "method_call"
+container = "wrappers_scan_small_repo::<closure-0>"
+callee = "expect"
+receiver_fingerprint = "module (py , Some (vec ! [path . clone ()]) , 0 , Some (vec ! [\"src\" . to_string ()]) , 1 , Some (\"separate\") , Some (\"none\") , None , false ,)"
+
+[allow.last_seen]
+line = 257
+column = 28
+
+[[allow]]
+id = "panic-17148"
+path = "crates/tokmd-python/src/tests.rs"
+family = "expect"
+classification = "ffi"
+owner = "tokmd-python"
+explanation = "FFI/binding surface; migrate to fallible error mapping in follow-up"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "method_call"
+container = "wrappers_scan_small_repo::<closure-0>"
+callee = "expect"
+receiver_fingerprint = "module_result . cast_bound :: < PyDict > (py)"
+
+[allow.last_seen]
+line = 269
+column = 26
+
+[[allow]]
+id = "panic-17149"
+path = "crates/tokmd-python/src/tests.rs"
+family = "expect"
+classification = "ffi"
+owner = "tokmd-python"
+explanation = "FFI/binding surface; migrate to fallible error mapping in follow-up"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "method_call"
+container = "wrappers_scan_small_repo_defaults::<closure-0>"
+callee = "expect"
+receiver_fingerprint = "analysis_result . cast_bound :: < PyDict > (py)"
+
+[allow.last_seen]
+line = 407
+column = 28
+
+[[allow]]
+id = "panic-17150"
+path = "crates/tokmd-python/src/tests.rs"
+family = "expect"
+classification = "ffi"
+owner = "tokmd-python"
+explanation = "FFI/binding surface; migrate to fallible error mapping in follow-up"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "method_call"
+container = "wrappers_scan_small_repo_defaults::<closure-0>"
+callee = "expect"
+receiver_fingerprint = "analyze (py , Some (vec ! [path]) , None , None , None , None , None , None , None , false , None , None , None , None , None , None , None ,)"
+
+[allow.last_seen]
+line = 387
+column = 30
+
+[[allow]]
+id = "panic-17151"
+path = "crates/tokmd-python/src/tests.rs"
+family = "expect"
+classification = "ffi"
+owner = "tokmd-python"
+explanation = "FFI/binding surface; migrate to fallible error mapping in follow-up"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "method_call"
+container = "wrappers_scan_small_repo_defaults::<closure-0>"
+callee = "expect"
+receiver_fingerprint = "export (py , Some (vec ! [path . clone ()]) , None , 0 , 0 , Some (vec ! [\"src\" . to_string ()]) , 2 , None , None , None , false , true , None ,)"
+
+[allow.last_seen]
+line = 360
+column = 28
+
+[[allow]]
+id = "panic-17152"
+path = "crates/tokmd-python/src/tests.rs"
+family = "expect"
+classification = "ffi"
+owner = "tokmd-python"
+explanation = "FFI/binding surface; migrate to fallible error mapping in follow-up"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "method_call"
+container = "wrappers_scan_small_repo_defaults::<closure-0>"
+callee = "expect"
+receiver_fingerprint = "export_result . cast_bound :: < PyDict > (py)"
+
+[allow.last_seen]
+line = 376
+column = 26
+
+[[allow]]
+id = "panic-17153"
+path = "crates/tokmd-python/src/tests.rs"
+family = "expect"
+classification = "ffi"
+owner = "tokmd-python"
+explanation = "FFI/binding surface; migrate to fallible error mapping in follow-up"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "method_call"
+container = "wrappers_scan_small_repo_defaults::<closure-0>"
+callee = "expect"
+receiver_fingerprint = "lang (py , Some (vec ! [path . clone ()]) , 0 , false , None , None , None , false ,)"
+
+[allow.last_seen]
+line = 315
+column = 26
+
+[[allow]]
+id = "panic-17154"
+path = "crates/tokmd-python/src/tests.rs"
+family = "expect"
+classification = "ffi"
+owner = "tokmd-python"
+explanation = "FFI/binding surface; migrate to fallible error mapping in follow-up"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "method_call"
+container = "wrappers_scan_small_repo_defaults::<closure-0>"
+callee = "expect"
+receiver_fingerprint = "lang_result . cast_bound :: < PyDict > (py)"
+
+[allow.last_seen]
+line = 326
+column = 24
+
+[[allow]]
+id = "panic-17155"
+path = "crates/tokmd-python/src/tests.rs"
+family = "expect"
+classification = "ffi"
+owner = "tokmd-python"
+explanation = "FFI/binding surface; migrate to fallible error mapping in follow-up"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "method_call"
+container = "wrappers_scan_small_repo_defaults::<closure-0>"
+callee = "expect"
+receiver_fingerprint = "module (py , Some (vec ! [path . clone ()]) , 0 , None , 1 , None , None , None , false ,)"
+
+[allow.last_seen]
+line = 337
+column = 28
+
+[[allow]]
+id = "panic-17156"
+path = "crates/tokmd-python/src/tests.rs"
+family = "expect"
+classification = "ffi"
+owner = "tokmd-python"
+explanation = "FFI/binding surface; migrate to fallible error mapping in follow-up"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "method_call"
+container = "wrappers_scan_small_repo_defaults::<closure-0>"
+callee = "expect"
+receiver_fingerprint = "module_result . cast_bound :: < PyDict > (py)"
+
+[allow.last_seen]
+line = 349
+column = 26
+
+[[allow]]
+id = "panic-17157"
+path = "crates/tokmd-python/src/tests.rs"
+family = "expect"
+classification = "ffi"
+owner = "tokmd-python"
+explanation = "FFI/binding surface; migrate to fallible error mapping in follow-up"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "method_call"
+container = "write_file"
+callee = "expect"
+receiver_fingerprint = "fs :: create_dir_all (parent)"
+
+[allow.last_seen]
+line = 16
+column = 4
+
+[[allow]]
+id = "panic-17158"
+path = "crates/tokmd-python/src/tests.rs"
+family = "expect"
+classification = "ffi"
+owner = "tokmd-python"
+explanation = "FFI/binding surface; migrate to fallible error mapping in follow-up"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "method_call"
+container = "write_file"
+callee = "expect"
+receiver_fingerprint = "fs :: write (path , contents)"
+
+[allow.last_seen]
+line = 17
+column = 4
+
+[[allow]]
+id = "panic-17159"
+path = "crates/tokmd-python/tests/property_tests.rs"
+family = "unwrap"
+classification = "test_helper"
+owner = "tokmd-python"
+explanation = "test helper; preferred fix is fallible test utilities"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "method_call"
+container = "args_strategy"
+callee = "unwrap"
+receiver_fingerprint = "proptest :: string :: string_regex (\"\\\\{.*\\\\}|\\\\[.*\\\\]|null|true|false|[0-9]+|\\\"[^\\\"]*\\\"|\")"
+
+[allow.last_seen]
+line = 21
+column = 4
+
+[[allow]]
+id = "panic-17160"
+path = "crates/tokmd-python/tests/property_tests.rs"
+family = "unwrap"
+classification = "test_helper"
+owner = "tokmd-python"
+explanation = "test helper; preferred fix is fallible test utilities"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "method_call"
+container = "mode_strategy"
+callee = "unwrap"
+receiver_fingerprint = "proptest :: string :: string_regex (\"[a-zA-Z0-9_-]{0,50}\")"
+
+[allow.last_seen]
+line = 16
+column = 4
+
+[[allow]]
+id = "panic-17161"
+path = "crates/tokmd-python/tests/property_tests.rs"
+family = "unwrap"
+classification = "test_helper"
+owner = "tokmd-python"
+explanation = "test helper; preferred fix is fallible test utilities"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "method_call"
+container = "regression_tests::control_characters_in_error_messages"
+callee = "unwrap"
+receiver_fingerprint = "serde_json :: from_str (& result)"
+
+[allow.last_seen]
+line = 358
+column = 30
+
+[[allow]]
+id = "panic-17162"
+path = "crates/tokmd-python/tests/property_tests.rs"
+family = "unwrap"
+classification = "test_helper"
+owner = "tokmd-python"
+explanation = "test helper; preferred fix is fallible test utilities"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "method_call"
+container = "regression_tests::control_characters_in_error_messages"
+callee = "unwrap"
+receiver_fingerprint = "serde_json :: to_string (& envelope)"
+
+[allow.last_seen]
+line = 362
+column = 25
+
+[[allow]]
+id = "panic-17163"
+path = "crates/tokmd-python/tests/property_tests.rs"
+family = "unwrap"
+classification = "test_helper"
+owner = "tokmd-python"
+explanation = "test helper; preferred fix is fallible test utilities"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "method_call"
+container = "regression_tests::null_byte_in_mode_string"
+callee = "unwrap"
+receiver_fingerprint = "serde_json :: from_str (& result)"
+
+[allow.last_seen]
+line = 341
+column = 30
+
+[[allow]]
+id = "panic-17164"
+path = "crates/tokmd-python/tests/property_tests.rs"
+family = "unwrap"
+classification = "test_helper"
+owner = "tokmd-python"
+explanation = "test helper; preferred fix is fallible test utilities"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "method_call"
+container = "regression_tests::unicode_replacement_characters"
+callee = "unwrap"
+receiver_fingerprint = "serde_json :: from_str (& result)"
+
+[allow.last_seen]
+line = 349
+column = 30
+
+[[allow]]
+id = "panic-17165"
+path = "crates/tokmd-python/tests/property_tests.rs"
+family = "unwrap"
+classification = "test_helper"
+owner = "tokmd-python"
+explanation = "test helper; preferred fix is fallible test utilities"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "method_call"
+container = "test_empty_mode_returns_error"
+callee = "unwrap"
+receiver_fingerprint = "serde_json :: from_str (& result)"
+
+[allow.last_seen]
+line = 230
+column = 26

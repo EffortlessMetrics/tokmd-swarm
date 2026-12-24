@@ -1,5 +1,4 @@
 use std::collections::BTreeMap;
-use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 
 use crate::maintainability::compute_maintainability_index;
@@ -11,6 +10,7 @@ use tokmd_analysis_types::TechnicalDebtLevel;
 use tokmd_analysis_types::{ComplexityReport, FileComplexity};
 use tokmd_types::{ExportData, FileKind, FileRow};
 
+use crate::content::budget::{DEFAULT_MAX_FILE_BYTES, ReadBudget};
 use tokmd_analysis_types::{AnalysisLimits, normalize_path};
 
 mod debt;
@@ -39,7 +39,6 @@ use language::{is_complexity_lang, map_language_for_complexity};
 use risk::{classify_risk_extended, estimate_cyclomatic};
 use summary::summarize_file_complexities;
 
-const DEFAULT_MAX_FILE_BYTES: u64 = 128 * 1024;
 const MAX_COMPLEXITY_FILES: usize = 100;
 
 #[cfg(test)]
@@ -64,16 +63,14 @@ pub(crate) fn build_complexity_report(
 
     let mut file_complexities: Vec<FileComplexity> = Vec::new();
     let mut per_file_max_cyclomatic: Vec<usize> = Vec::new();
-    let mut total_bytes = 0u64;
-    let max_total = limits.max_bytes;
-    let per_file_limit = limits.max_file_bytes.unwrap_or(DEFAULT_MAX_FILE_BYTES) as usize;
+    let mut budget = ReadBudget::source(limits.max_bytes, limits.max_file_bytes);
 
     for rel in files {
-        if max_total.is_some_and(|limit| total_bytes >= limit) {
+        if budget.exhausted() {
             break;
         }
-        let rel_str = rel.to_string_lossy().replace('\\', "/");
-        let row = match row_map.get(&rel_str) {
+        let rel_str = crate::analysis::file_label(rel)?;
+        let row = match row_map.get(rel_str.as_ref()) {
             Some(r) => *r,
             None => continue,
         };
@@ -82,13 +79,12 @@ pub(crate) fn build_complexity_report(
         }
 
         let path = root.join(rel);
-        let bytes = match crate::content::io::read_head(&path, per_file_limit) {
+        let sample = match budget.read_source(&path) {
             Ok(b) => b,
             Err(_) => continue,
         };
-        total_bytes += bytes.len() as u64;
 
-        let Some(text) = crate::content::io::as_text(&bytes) else {
+        let Some(text) = sample.as_text() else {
             continue;
         };
         let lang_mapped = map_language_for_complexity(&row.lang);
@@ -136,7 +132,7 @@ pub(crate) fn build_complexity_report(
 
         per_file_max_cyclomatic.push(max_function_cyclomatic);
         file_complexities.push(FileComplexity {
-            path: rel_str,
+            path: rel_str.into_owned(),
             module: row.module.clone(),
             function_count,
             max_function_length,
@@ -205,9 +201,12 @@ pub(crate) fn bounded_complexity_warnings(
         row_map.insert(normalize_path(&row.path, root), row);
     }
 
-    let scoped_files: BTreeSet<String> = files
+    let scoped_files: BTreeMap<_, _> = files
         .iter()
-        .map(|path| path.to_string_lossy().replace('\\', "/"))
+        .filter_map(|path| {
+            let key = crate::analysis::file_label(path).ok()?;
+            Some((key, path.as_path()))
+        })
         .collect();
     let per_file_limit = limits.max_file_bytes.unwrap_or(DEFAULT_MAX_FILE_BYTES);
     let limit_label = if limits.max_file_bytes.is_some() {
@@ -222,7 +221,10 @@ pub(crate) fn bounded_complexity_warnings(
     let mut total_estimated_read_bytes = 0u64;
 
     for (path, row) in row_map {
-        if !scoped_files.contains(&path) || !is_complexity_lang(&row.lang) {
+        let Some(native) = scoped_files.get(path.as_str()) else {
+            continue;
+        };
+        if !is_complexity_lang(&row.lang) {
             continue;
         }
 
@@ -232,7 +234,7 @@ pub(crate) fn bounded_complexity_warnings(
         // model's `row.bytes` (a line-derived estimate since the metadata-free
         // `collect_file_rows` fast path). Fall back to the estimate if the file
         // is unreadable (e.g. removed between scan and warning).
-        let row_bytes = actual_file_bytes(root, &path).unwrap_or(row.bytes as u64);
+        let row_bytes = actual_file_bytes(root, native).unwrap_or(row.bytes as u64);
         let read_bytes = row_bytes.min(per_file_limit);
         total_estimated_read_bytes = total_estimated_read_bytes.saturating_add(read_bytes);
 
@@ -265,7 +267,7 @@ pub(crate) fn bounded_complexity_warnings(
 }
 
 /// Real on-disk size for a repo-relative complexity file, if readable.
-fn actual_file_bytes(root: &Path, rel: &str) -> Option<u64> {
+fn actual_file_bytes(root: &Path, rel: &Path) -> Option<u64> {
     std::fs::metadata(root.join(rel))
         .ok()
         .map(|meta| meta.len())

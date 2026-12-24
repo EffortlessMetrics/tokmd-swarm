@@ -9,7 +9,7 @@ invisible. Each allowlist follows the same schema shape: an entry has an
 |-----------|---------|-------|
 | `policy/clippy-debt.toml` | Temporary Clippy debt for the strict baseline. | per-entry |
 | `policy/clippy-exceptions.toml` (PR 07) | Source-suppression receipts for `#[expect(clippy::...)]`. | per-entry |
-| `policy/no-panic-allowlist.toml` | Semantic no-panic-family receipts. | per-entry |
+| `policy/no-panic-allowlist.toml` | Index of package receipts under `policy/no-panic/`. | per-entry |
 | `policy/non-rust-allowlist.toml` (PR 05) | Non-Rust file surfaces (YAML, Nix, JSON, etc). | per-entry |
 | `policy/ci-lane-whitelist.toml` (PR 02) | CI lane purpose / cost / trigger receipts. | per-lane |
 | `policy/ci-whitelist-exceptions.toml` (PR 02) | Carve-outs for default-PR expensive lanes during transition. | per-exception |
@@ -31,11 +31,12 @@ shape so the installed `ripr` binary can validate and consume it directly.
 
 ## Adding an entry
 
-1. Run the propose command for the relevant ledger (e.g. `cargo xtask
-   no-panic propose`).
+1. Run the relevant proposal command, such as `cargo xtask no-panic-propose`.
 2. Edit the proposed entry — fill in `owner`, `classification`,
-   `explanation`, `expires`.
-3. Re-run the corresponding `check-*` command and confirm clean.
+   `explanation`, `expires`. For panic exceptions, put the reviewed block in the
+   [page for reviewed blocks](NO_PANIC_POLICY.md#allowlist-schema).
+3. Run `cargo xtask check-no-panic-family --strict` for panic exceptions.
+   For other changes run the corresponding `check-*` command.
 4. Commit the policy edit alongside the source change so the receipt is
    reviewable.
 
