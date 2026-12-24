@@ -136,16 +136,29 @@ If you want cache hits across multiple worktrees or checkout roots, use `cargo x
 
 ### Local Hooks
 
-Enable the project's git hooks for automated lint-fix and quality gating:
+Enable the project's git hooks for staged release-note checks and a pre-push
+quality gate:
 
 ```bash
-git config core.hooksPath .githooks
+cargo --locked xtask hooks install
 ```
 
-This is a one-time setup. Two hooks are provided:
+The installer preserves existing hook configurations and refuses to
+deactivate an active hook in Git’s default directory. Reconcile local hooks
+before opting in. The repository supplies two hooks.
 
-- **pre-commit** — Runs `cargo xtask lint-fix` (fmt + clippy --fix + clippy verify), restages fixed files, and runs `typos --diff` (if installed). Only triggers when `.rs`, `Cargo.toml`, or `Cargo.lock` files are staged.
-- **pre-push** — Runs `cargo xtask gate --check` (fmt check + cargo check + clippy + test compile-only) to catch issues before they reach CI.
+- **pre-commit** — Runs only `cargo precommit` against staged paths. It preserves both partial staging and unstaged edits; it does not format, run Clippy, or restage files. User-visible or unknown changes require a staged Changie fragment; create one with `cargo change --kind fixed --component CLI --body "..."`.
+- **pre-push** — Runs `cargo --locked xtask gate --check` (fmt check + cargo check + clippy + test compile-only) to catch issues before they reach CI.
+
+`cargo precommit` inspects only the Git index, never unstaged working-tree
+noise. It does not create fragments silently, run the full workspace gate, or
+overwrite an unrelated existing hook configuration.
+
+Write release notes as prose with inline links and code. Headings, reference
+definitions, HTML blocks and fenced code can hide earlier releases or redirect
+comparison links. Keep the directory sentinel empty and indent YAML with
+spaces. Stage a release batch separately from new fragments so each consumed
+note can be checked against the staged changelog.
 
 You can bypass hooks with `git commit --no-verify` or `git push --no-verify` in emergencies.
 
@@ -229,7 +242,7 @@ cargo test -p xtask --all-features
 
 The workspace manifest excludes `xtask` and `fuzz` from `default-members`.
 Accordingly, root `cargo test` commands do not test `xtask`. The required
-`Tokmd Rust Result` runs `cargo xtask gate --check`, the two commands above,
+`Tokmd Rust Result` runs `cargo --locked xtask gate --check`, the two commands above,
 and `cargo xtask proof-policy --check` serially. It does not claim that
 libFuzzer campaigns, conditional platform jobs, or deeper scheduled lanes ran.
 
@@ -398,7 +411,7 @@ exclude_re = ["impl.*Display", "fn main\\("]
 
 ## Code Style
 
--   Run `cargo xtask lint-fix` to auto-fix formatting and clippy issues.
+-   Run `cargo --locked xtask lint-fix` to auto-fix formatting and clippy issues.
 -   Run `cargo fmt-fix` for a fast, Windows-safe fmt-only fix.
 -   Run `cargo fmt-check` to verify formatting only.
 -   Run `cargo xtask gate --check` to verify the full quality gate locally.

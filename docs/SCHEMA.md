@@ -218,6 +218,26 @@ Produced by `tokmd --format json` or `tokmd lang --format json`.
 }
 ```
 
+## Release status receipt
+
+`cargo --locked xtask release-status` defaults to `tokmd.release_status.v2`, an
+operator receipt separate from the public product families. Its
+[formal JSON Schema](release-status.schema.json) defines the serialized shape
+and state-dependent prerequisites. The [release-status contract](specs/release-status.md)
+also requires matching source/publication commits, tag/version consistency,
+and completion derived from every required surface and the aligned graph.
+Version 2 adds explicit authentication status and the RC evidence contract.
+It rejects v1 inputs. A complete stable release still requires registry
+and alias proof. An RC requires a non-latest prerelease, unchanged stable
+aliases, and a documented registry decision under ADR-0005. Offline receipt
+validation always reports `authenticated: false`.
+
+Stable post-release inspection with `--component-manifest` takes a
+[lookup manifest](release-components.schema.json) and emits a
+[v3 receipt](release-status-components.schema.json). Only live, verified
+readback can set both authentication and completion. Offline v2 fixtures
+cannot supply producer identities for this mode.
+
 ## Publication receipt
 
 `cargo xtask publish --receipt <path>` writes

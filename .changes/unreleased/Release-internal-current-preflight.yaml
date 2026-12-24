@@ -1,0 +1,3 @@
+component: Release
+kind: internal
+body: "Require a fresh, matching preflight receipt and a successful evidence upload before accepting a release decision."

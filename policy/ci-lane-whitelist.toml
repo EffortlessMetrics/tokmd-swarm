@@ -260,7 +260,7 @@ expires          = "2027-02-11"
 [[lane]]
 id               = "version_consistency"
 workflow         = ".github/workflows/ci.yml"
-job              = "${{ github.event_name == 'pull_request' && (github.event.action != 'labeled' || github.event.label.name != 'ci:qualify') && 'Observation - ' || '' }}Version consistency"
+job              = "${{ github.event_name == 'pull_request' && (github.event.action != 'labeled' || github.event.label.name != 'ci:qualify') && 'Observation - ' || '' }}Publish Surface + Version consistency"
 kind             = "release"
 tier             = "frontdoor"
 default_pr       = true
@@ -418,7 +418,7 @@ expires          = "2027-02-11"
 [[lane]]
 id                     = "publish_surface"
 workflow               = ".github/workflows/ci.yml"
-job              = "${{ github.event_name == 'pull_request' && (github.event.action != 'labeled' || github.event.label.name != 'ci:qualify') && 'Observation - ' || '' }}Publish Surface"
+job              = "${{ github.event_name == 'pull_request' && (github.event.action != 'labeled' || github.event.label.name != 'ci:qualify') && 'Observation - ' || '' }}Publish Surface + Version consistency"
 kind                   = "release"
 tier                   = "risk-gated"
 default_pr             = true

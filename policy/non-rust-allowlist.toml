@@ -328,6 +328,33 @@ reason = "Documentation is a first-class tokmd product surface."
 covered_by = ["cargo xtask docs --check"]
 
 [[allow]]
+glob = "xtask/tests/fixtures/release-status-complete.json"
+kind = "test_fixture"
+owner = "release/control-plane"
+surface = "test"
+classification = "test_fixture"
+reason = "Pins the full deterministic release-status serialization contract."
+covered_by = ["cargo test --locked -p xtask release_status"]
+
+[[allow]]
+glob = "xtask/tests/fixtures/release-status-rc.json"
+kind = "test_fixture"
+owner = "release/control-plane"
+surface = "test"
+classification = "test_fixture"
+reason = "Pins the non-promoting RC release-status contract."
+covered_by = ["cargo test --locked -p xtask release_status"]
+
+[[allow]]
+glob = "docs/release-status.schema.json"
+kind = "schema"
+owner = "release/control-plane"
+surface = "contract"
+classification = "production"
+reason = "Versioned read-only release-status receipt structure; semantic identity checks remain in xtask."
+covered_by = ["cargo test --locked -p xtask release_status"]
+
+[[allow]]
 glob = "docs/capabilities/*.json"
 kind = "capability_contract"
 owner = "product/contracts"
@@ -504,6 +531,33 @@ surface = "build"
 classification = "config"
 reason = "Optional git hooks (pre-commit / pre-push)."
 covered_by = []
+
+[[allow]]
+glob = ".changie.yaml"
+kind = "release_notes"
+owner = "release/notes"
+surface = "release"
+classification = "config"
+reason = "Pinned Changie vocabulary and layout are checked against the staged-fragment validator."
+covered_by = ["cargo test --locked -p xtask changelog"]
+
+[[allow]]
+glob = ".changie-version"
+kind = "release_notes"
+owner = "release/notes"
+surface = "release"
+classification = "config"
+reason = "Explicit Changie tool version for reproducible release-note preparation."
+covered_by = ["cargo --locked xtask docs --check"]
+
+[[allow]]
+glob = ".changes/**"
+kind = "release_notes"
+owner = "release/notes"
+surface = "release"
+classification = "config"
+reason = "Historical release notes, header and staged intent are checked against the committed changelog."
+covered_by = ["cargo test --locked -p xtask changelog", "cargo --locked xtask changelog-check", "cargo --locked xtask docs --check"]
 
 [[allow]]
 glob = "contracts/**"

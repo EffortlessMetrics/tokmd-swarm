@@ -300,6 +300,7 @@ jobs:
 
       - name: Materialize terminal preflight input
         if: always()
+        id: materialize
         timeout-minutes: 5
         shell: bash
         run: |
@@ -317,27 +318,45 @@ jobs:
 
       - name: Aggregate terminal release-preflight receipt
         if: always()
+        id: aggregate
         timeout-minutes: 20
         shell: bash
         run: |
-          set +e
+          set -euo pipefail
           mkdir -p "${PREFLIGHT_ROOT}"
-          if [[ -f "${PREFLIGHT_ROOT}/input.json" ]]; then
+          receipt="${PREFLIGHT_ROOT}/receipt.json"
+          log="${PREFLIGHT_ROOT}/aggregate.log"
+          aggregate_exit=1
+          receipt_sha256=""
+          if [[ -e "$receipt" || -L "$receipt" ]]; then
+            # Keep an earlier attempt out of this attempt's evidence archive.
+            mv -T -- "$receipt" "$(mktemp -d "${RUNNER_TEMP}/stale-preflight.XXXXXXXX")/receipt.json"
+            echo "pre-existing receipt, refusing to aggregate" > "$log"
+          elif [[ ! -f "${PREFLIGHT_ROOT}/input.json" ]]; then
+            echo "release-preflight input was not produced" > "$log"
+          else
+            aggregate_exit=0
             cargo xtask release-preflight \
               --input "${PREFLIGHT_ROOT}/input.json" \
-              --output "${PREFLIGHT_ROOT}/receipt.json"
-            aggregate_exit=$?
-          else
-            aggregate_exit=1
-            echo "release-preflight input was not produced" > "${PREFLIGHT_ROOT}/aggregate.log"
+              --output "$receipt" || aggregate_exit=$?
+            # A non-passing decision also has a receipt. Retain it for upload.
+            if [[ -f "$receipt" && ! -L "$receipt" ]]; then
+              receipt_sha256="$(sha256sum < "$receipt" | cut -d ' ' -f 1)"
+            fi
           fi
-          echo "aggregate_exit=${aggregate_exit}" >> "${PREFLIGHT_ROOT}/aggregate.log"
-          exit 0
+          echo "aggregate_exit=${aggregate_exit}" >> "$log"
+          {
+            echo "aggregate_exit=${aggregate_exit}"
+            echo "receipt_sha256=${receipt_sha256}"
+          } >> "$GITHUB_OUTPUT"
 
       - name: Write preflight summary
         if: always()
         timeout-minutes: 5
         shell: bash
+        env:
+          RECEIPT_SHA256: ${{ steps.aggregate.outputs.receipt_sha256 }}
+          AGGREGATE_EXIT: ${{ steps.aggregate.outputs.aggregate_exit }}
         run: |
           {
             echo "## Release preflight"
@@ -345,7 +364,8 @@ jobs:
             echo "- affected_base_sha: ${AFFECTED_BASE_SHA}"
             echo "- expected_version: ${EXPECTED_VERSION}"
             echo "- release_kind: ${RELEASE_KIND}"
-            if [[ -f "${PREFLIGHT_ROOT}/receipt.json" ]]; then
+            echo "- aggregate_exit: ${AGGREGATE_EXIT:-unavailable}"
+            if [[ -n "${RECEIPT_SHA256}" && -f "${PREFLIGHT_ROOT}/receipt.json" ]]; then
               echo "- overall: $(jq -r '.overall' "${PREFLIGHT_ROOT}/receipt.json")"
             else
               echo "- overall: unavailable (receipt was not produced)"
@@ -354,6 +374,7 @@ jobs:
 
       - name: Upload terminal release-preflight evidence
         if: always()
+        id: upload
         timeout-minutes: 10
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
@@ -366,14 +387,36 @@ jobs:
         if: always()
         timeout-minutes: 5
         shell: bash
+        env:
+          INPUT_OUTCOME: ${{ steps.materialize.outcome }}
+          AGGREGATE_OUTCOME: ${{ steps.aggregate.outcome }}
+          AGGREGATE_EXIT: ${{ steps.aggregate.outputs.aggregate_exit }}
+          RECEIPT_SHA256: ${{ steps.aggregate.outputs.receipt_sha256 }}
+          UPLOAD_OUTCOME: ${{ steps.upload.outcome }}
         run: |
           set -euo pipefail
-          if [[ ! -f "${PREFLIGHT_ROOT}/receipt.json" ]]; then
-            echo "::error::terminal release-preflight receipt is missing"
+          if [[ "$INPUT_OUTCOME" != success || "$AGGREGATE_OUTCOME" != success ||
+                "$AGGREGATE_EXIT" != 0 || "$UPLOAD_OUTCOME" != success ]]; then
+            echo "::error::terminal release-preflight input, aggregation or upload failed"
             exit 1
           fi
-          overall="$(jq -r '.overall' "${PREFLIGHT_ROOT}/receipt.json")"
-          if [[ "${overall}" != "passed" ]]; then
-            echo "::error::terminal release-preflight decision is ${overall}"
+          receipt="${PREFLIGHT_ROOT}/receipt.json"
+          if [[ ! -f "$receipt" || -L "$receipt" || -z "$RECEIPT_SHA256" ||
+                "$(sha256sum < "$receipt" | cut -d ' ' -f 1)" != "$RECEIPT_SHA256" ]]; then
+            echo "::error::terminal release-preflight receipt is missing or changed"
+            exit 1
+          fi
+          if ! jq -es '
+            length == 1 and (.[0] |
+              .schema == "tokmd.release_preflight.v2" and .schema_version == 2 and
+              .source_sha == env.SOURCE_SHA and .resolved_source_sha == env.SOURCE_SHA and
+              .affected_base_sha == env.AFFECTED_BASE_SHA and
+              .resolved_affected_base_sha == env.AFFECTED_BASE_SHA and
+              .source_object_type == "commit" and .affected_base_object_type == "commit" and
+              .artifact_name == ("release-preflight-" + env.SOURCE_SHA) and
+              .expected_version == env.EXPECTED_VERSION and .release_kind == env.RELEASE_KIND and
+              .overall == "passed")
+          ' "$receipt" >/dev/null; then
+            echo "::error::terminal release-preflight receipt did not pass for this request"
             exit 1
           fi

@@ -10,7 +10,7 @@ pub(super) fn render(s: &mut String, receipt: &CockpitReceipt) {
     if !receipt.risk.hotspots_touched.is_empty() {
         let _ = writeln!(s, "- **Hotspots touched**:");
         for hotspot in &receipt.risk.hotspots_touched {
-            let _ = writeln!(s, "  - {}", hotspot);
+            let _ = writeln!(s, "  - {}", crate::render::path_label(hotspot));
         }
     }
     if !receipt.risk.bus_factor_warnings.is_empty() {

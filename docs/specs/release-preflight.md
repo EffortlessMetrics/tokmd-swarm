@@ -72,8 +72,14 @@ never a pass.
 
 The workflow records one terminal result for every required command and uploads
 the input, logs, affected-plan output, and decision receipt with `always()`. A
-missing input or receipt is itself a failed workflow outcome; it is never
-treated as a successful release preflight.
+missing input or receipt fails the workflow. Aggregation moves any prior
+receipt outside the archive and fails that attempt. For a fresh receipt it
+records both the command exit code and the SHA-256 of the bytes produced.
+Enforcement requires successful input assembly, aggregation and upload, a
+zero aggregator exit, and the same single passing v2 receipt bound to the
+requested commits, version, release kind and artifact name. A normal failing
+decision still uploads its receipt and logs. Release status separately
+verifies the hosted artifact and reaggregates the archived input.
 
 The optional boolean `bypass_cache` defaults to false on dispatch and in
 reusable calls. Set it to true to exercise the full proof without the Rust
@@ -88,7 +94,8 @@ Clippy, dependency checks and terminal receipt are required in either case.
 - `python3 -m unittest scripts/release_preflight_test.py` exercises the
   workflow shell on Linux using Bash, GNU `timeout` and `jq`. It covers a
   backward clock adjustment, cache bypass, cache failure, version mismatch
-  and exhausted proof budget.
+  and exhausted proof budget. It also checks prior or altered receipts,
+  request identity, failed and cancelled steps, and skipped uploads.
 - fixture tests cover complete pass, missing required command, failed versus
   unavailable precedence, mixed input validation, and invalid identity;
 - `affected_plan` runs `cargo xtask affected` against the immutable base/head

@@ -326,63 +326,6 @@ line = 327
 column = 16
 
 [[allow]]
-id = "panic-11343"
-path = "crates/tokmd-cockpit/src/change_surface.rs"
-family = "element_indexing"
-classification = "production"
-owner = "tokmd-cockpit"
-explanation = "receipted baseline debt; remove or make fallible before expiry"
-expires = "2026-12-31"
-
-[allow.selector]
-kind = "indexing"
-container = "get_file_stats"
-callee = "[]"
-receiver_fingerprint = "parts[0]"
-
-[allow.last_seen]
-line = 36
-column = 29
-
-[[allow]]
-id = "panic-11344"
-path = "crates/tokmd-cockpit/src/change_surface.rs"
-family = "element_indexing"
-classification = "production"
-owner = "tokmd-cockpit"
-explanation = "receipted baseline debt; remove or make fallible before expiry"
-expires = "2026-12-31"
-
-[allow.selector]
-kind = "indexing"
-container = "get_file_stats"
-callee = "[]"
-receiver_fingerprint = "parts[1]"
-
-[allow.last_seen]
-line = 37
-column = 28
-
-[[allow]]
-id = "panic-11345"
-path = "crates/tokmd-cockpit/src/change_surface.rs"
-family = "element_indexing"
-classification = "production"
-owner = "tokmd-cockpit"
-explanation = "receipted baseline debt; remove or make fallible before expiry"
-expires = "2026-12-31"
-
-[allow.selector]
-kind = "indexing"
-container = "get_file_stats"
-callee = "[]"
-receiver_fingerprint = "parts[2]"
-
-[allow.last_seen]
-line = 38
-column = 23
-
-[[allow]]
 id = "panic-11346"
 path = "crates/tokmd-cockpit/src/display.rs"
 family = "element_indexing"

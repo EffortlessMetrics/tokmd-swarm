@@ -44,8 +44,9 @@ jobs:
     if: >-
       github.event_name == 'push' ||
       github.event_name == 'workflow_dispatch' ||
-      contains(github.event.pull_request.labels.*.name, 'coverage') ||
-      contains(github.event.pull_request.labels.*.name, 'full-ci')
+      (github.event.action == 'labeled' && github.event.label.name == 'ci:qualify' &&
+        (contains(github.event.pull_request.labels.*.name, 'coverage') ||
+         contains(github.event.pull_request.labels.*.name, 'full-ci')))
 
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1

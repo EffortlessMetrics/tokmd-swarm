@@ -211,3 +211,300 @@ fn excluding_a_literal_backslash_does_not_hide_a_nested_file() -> Result<()> {
     assert_eq!(changed["evidence"]["determinism"]["status"], "warn");
     Ok(())
 }
+
+fn commit_all(root: &Path) -> Result<()> {
+    for args in [["add", "-A", "--", "."], ["commit", "-q", "-m", "change"]] {
+        let output = isolated(root, "git")
+            .args([
+                "-c",
+                "user.name=Test",
+                "-c",
+                "user.email=test@example.invalid",
+            ])
+            .args(args)
+            .output()?;
+        ensure!(
+            output.status.success(),
+            "git {args:?}: {}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+    }
+    Ok(())
+}
+
+#[test]
+fn review_uses_real_destinations_binary_rows_and_deletion_sources() -> Result<()> {
+    if !tokmd_git::git_available() {
+        return Ok(());
+    }
+    let dir = tempfile::tempdir()?;
+    let root = dir.path().join("repo");
+    checkout(&root, "original.rs")?;
+    fs::write(root.join("deleted.rs"), "// obsolete\n")?;
+    fs::write(root.join("blob.bin"), b"image\0payload")?;
+    commit_all(&root)?;
+    fs::create_dir(root.join("tests"))?;
+    fs::rename(root.join("original.rs"), root.join("tests/moved file.rs"))?;
+    fs::rename(root.join("blob.bin"), root.join("binary.bin"))?;
+    fs::remove_file(root.join("deleted.rs"))?;
+    commit_all(&root)?;
+    let result = cockpit(&root, None)?;
+    let mut rows = result
+        .get("review_plan")
+        .context("review plan")?
+        .as_array()
+        .context("review plan")?
+        .iter()
+        .map(|v| {
+            Ok((
+                v.get("path").and_then(Value::as_str).context("path")?,
+                v.get("lines_changed")
+                    .and_then(Value::as_u64)
+                    .context("churn")?,
+            ))
+        })
+        .collect::<Result<Vec<_>>>()?;
+    rows.sort();
+    assert_eq!(
+        rows,
+        [
+            ("binary.bin", 0),
+            ("deleted.rs", 1),
+            ("tests/moved file.rs", 0)
+        ]
+    );
+    assert_eq!(result["change_surface"]["files_changed"], 3);
+    assert_eq!(result["composition"]["test_ratio"], 1.0);
+    Ok(())
+}
+
+#[cfg(unix)]
+#[test]
+fn git_control_bytes_stay_in_one_markdown_row_and_json_keeps_the_literal_path() -> Result<()> {
+    if !tokmd_git::git_available() {
+        return Ok(());
+    }
+    let dir = tempfile::tempdir()?;
+    let root = dir.path().join("repo");
+    checkout(&root, "old.rs")?;
+    let new = "tests\\file\n- new row\tλ.rs";
+    fs::rename(root.join("old.rs"), root.join(new))?;
+    commit_all(&root)?;
+    let result = cockpit(&root, None)?;
+    assert_eq!(result["review_plan"][0]["path"], new);
+    assert_eq!(result["composition"]["code_pct"], 1.0);
+    let output = tokmd(&root)
+        .args([
+            "cockpit", "--base", "HEAD~1", "--head", "HEAD", "--format", "md",
+        ])
+        .output()?;
+    ensure!(output.status.success(), "cockpit markdown failed");
+    let text = String::from_utf8(output.stdout)?;
+    assert!(text.contains(r"\n- new row\tλ.rs"));
+    assert!(!text.contains("\n- new row"));
+    Ok(())
+}
+
+#[cfg(all(unix, not(target_vendor = "apple")))]
+#[test]
+fn unrepresentable_git_paths_do_not_emit_a_lossy_review_plan() -> Result<()> {
+    use std::os::unix::ffi::OsStrExt;
+    if !tokmd_git::git_available() {
+        return Ok(());
+    }
+    let dir = tempfile::tempdir()?;
+    let root = dir.path().join("repo");
+    checkout(&root, "old.rs")?;
+    fs::rename(
+        root.join("old.rs"),
+        root.join(std::ffi::OsStr::from_bytes(b"new\xff.rs")),
+    )?;
+    commit_all(&root)?;
+    let output = tokmd(&root)
+        .args([
+            "cockpit", "--base", "HEAD~1", "--head", "HEAD", "--format", "json",
+        ])
+        .output()?;
+    ensure!(
+        !output.status.success() && output.stdout.is_empty(),
+        "lossy Git name reported"
+    );
+    ensure!(
+        String::from_utf8_lossy(&output.stderr).contains("non-UTF-8"),
+        "unexpected error: {}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    Ok(())
+}
+
+#[cfg(unix)]
+#[test]
+fn a_hotspot_does_not_inject_an_extra_markdown_row_or_reproduction_command() -> Result<()> {
+    if !tokmd_git::git_available() {
+        return Ok(());
+    }
+    let dir = tempfile::tempdir()?;
+    let root = dir.path().join("repo");
+    checkout(&root, "old.rs")?;
+    let path = "src/runtime/api/source\n- unexpected row.rs";
+    fs::create_dir_all(root.join("src/runtime/api"))?;
+    fs::write(root.join(path), "// code\n".repeat(501))?;
+    commit_all(&root)?;
+    let packet = dir.path().join("packet");
+    let output = tokmd(&root)
+        .args([
+            "cockpit",
+            "--base",
+            "HEAD~1",
+            "--head",
+            "HEAD",
+            "--format",
+            "md",
+            "--review-packet-dir",
+        ])
+        .arg(&packet)
+        .output()?;
+    ensure!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let markdown = String::from_utf8(output.stdout)?;
+    ensure!(
+        markdown.contains("Hotspots touched"),
+        "fixture must produce a hotspot"
+    );
+    for rendered in [markdown, fs::read_to_string(packet.join("review-map.md"))?] {
+        assert!(!rendered.contains("\n- unexpected row"));
+        assert!(rendered.contains(r"\n- unexpected row"));
+    }
+    let map: Value = serde_json::from_slice(&fs::read(packet.join("review-map.json"))?)?;
+    assert_eq!(map["items"][0]["path"], path);
+    let commands = map
+        .pointer("/items/0/reproduce")
+        .context("commands")?
+        .as_array()
+        .context("reproduce commands")?;
+    assert_eq!(commands.len(), 2);
+    assert!(
+        commands
+            .iter()
+            .all(|v| v.as_str().is_some_and(|s| !s.contains(['\r', '\n'])))
+    );
+    Ok(())
+}
+
+#[test]
+fn moves_out_of_a_contract_keep_the_warning_on_the_openable_path() -> Result<()> {
+    if !tokmd_git::git_available() {
+        return Ok(());
+    }
+    let dir = tempfile::tempdir()?;
+    let root = dir.path().join("repo");
+    checkout(&root, "ordinary.rs")?;
+    let command = "crates/tokmd/src/commands/old.rs";
+    let moves = [
+        (command, "internal/new.rs"),
+        ("policy/old.md", "internal/guide.md"),
+        ("docs/SCHEMA.md", "internal/schema.md"),
+        ("Cargo.lock", "internal/version.lock"),
+    ];
+    fs::create_dir(root.join("internal"))?;
+    for (index, (old, _)) in moves.iter().enumerate() {
+        fs::create_dir_all(root.join(old).parent().context("parent")?)?;
+        fs::write(root.join(old), format!("// distinct {index}\n"))?;
+    }
+    commit_all(&root)?;
+    for (old, new) in moves {
+        fs::rename(root.join(old), root.join(new))?;
+    }
+    commit_all(&root)?;
+    let packet = dir.path().join("packet");
+    let output = tokmd(&root)
+        .args([
+            "cockpit",
+            "--base",
+            "HEAD~1",
+            "--head",
+            "HEAD",
+            "--format",
+            "json",
+            "--review-packet-dir",
+        ])
+        .arg(&packet)
+        .output()?;
+    ensure!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let report: Value = serde_json::from_slice(&output.stdout)?;
+    assert_eq!(report["change_surface"]["files_changed"], 4);
+    assert_eq!(report["contracts"]["cli_changed"], true);
+    let gate = report.pointer("/evidence/contracts").context("contracts")?;
+    assert_eq!(gate["cli"]["diff_summary"], "1 command file");
+    assert_eq!(gate["schema"]["status"], "pending");
+    let relevant = gate
+        .pointer("/scope/relevant")
+        .context("relevant")?
+        .as_array()
+        .context("contract scope")?;
+    assert_eq!(relevant.len(), 4);
+    assert!(relevant.iter().any(|name| name == command));
+    let tested = gate
+        .pointer("/scope/tested")
+        .context("tested")?
+        .as_array()
+        .context("contract coverage")?;
+    assert!(tested.iter().any(|name| name == "internal/new.rs"));
+    assert!(!tested.iter().any(|name| name == "internal/schema.md"));
+    assert_eq!(tested.len(), 2);
+    assert_eq!(gate["scope"]["ratio"], 0.5);
+    let lock = report
+        .pointer("/evidence/supply_chain/scope")
+        .context("supply chain")?;
+    assert_eq!(
+        lock["relevant"],
+        serde_json::json!(["Cargo.lock", "internal/version.lock"])
+    );
+    assert_eq!(lock["tested"], serde_json::json!([]));
+    assert_eq!(lock["ratio"], 0.0);
+    let plan = report
+        .get("review_plan")
+        .context("plan")?
+        .as_array()
+        .context("review plan")?;
+    assert_eq!(plan.len(), 4);
+    for path in ["internal/new.rs", "internal/guide.md", "internal/schema.md"] {
+        assert!(plan.iter().any(|item| item["path"] == path
+            && item["priority"] == 1
+            && item["lines_changed"] == 0));
+    }
+    let map: Value = serde_json::from_slice(&fs::read(packet.join("review-map.json"))?)?;
+    let items = map
+        .get("items")
+        .context("items")?
+        .as_array()
+        .context("items")?;
+    for (name, category, gate) in [
+        ("internal/new.rs", "degraded", "contracts"),
+        ("internal/schema.md", "missing", "contracts"),
+        ("internal/version.lock", "missing", "supply_chain"),
+    ] {
+        let item = items
+            .iter()
+            .find(|item| item.get("path").and_then(Value::as_str) == Some(name))
+            .context("moved file")?;
+        assert!(
+            item.get("evidence")
+                .and_then(|e| e.get(category))
+                .context("category")?
+                .as_array()
+                .context("evidence")?
+                .iter()
+                .any(|id| id == gate),
+            "{name} expected {gate} in {category}"
+        );
+    }
+    Ok(())
+}

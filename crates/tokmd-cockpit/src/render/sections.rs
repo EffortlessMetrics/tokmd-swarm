@@ -78,7 +78,12 @@ pub fn render_sections(receipt: &CockpitReceipt) -> String {
         let _ = writeln!(s, "No review items.");
     } else {
         for item in &receipt.review_plan {
-            let _ = writeln!(s, "- {} (priority: {})", item.path, item.priority);
+            let _ = writeln!(
+                s,
+                "- {} (priority: {})",
+                super::path_label(&item.path),
+                item.priority
+            );
         }
     }
     let _ = writeln!(s);

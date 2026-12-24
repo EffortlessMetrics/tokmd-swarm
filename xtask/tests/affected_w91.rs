@@ -385,7 +385,7 @@ fn affected_preserves_newlines_unicode_spaces_and_backslashes() -> Result<()> {
     Ok(())
 }
 
-fn affected_fixture(changed_files: &[&str], policy: &Path) -> Result<serde_json::Value> {
+fn changed_fixture(changed_files: &[&str]) -> Result<tempfile::TempDir> {
     let temp = tempfile::tempdir().context("create affected fixture repo")?;
     let repo = temp.path();
     run_git(repo, &["init", "-q"])?;
@@ -414,11 +414,16 @@ fn affected_fixture(changed_files: &[&str], policy: &Path) -> Result<serde_json:
     run_git(repo, &["add", "--force", "--", "."])?;
     run_git(repo, &["commit", "-q", "-m", "fixture head"])?;
 
+    Ok(temp)
+}
+
+fn affected_fixture(changed_files: &[&str], policy: &Path) -> Result<serde_json::Value> {
+    let fixture = changed_fixture(changed_files)?;
     let output = fixture_command(env!("CARGO_BIN_EXE_xtask"))
         .args(["affected", "--base", "HEAD^", "--head", "HEAD", "--policy"])
         .arg(policy)
         .arg("--json")
-        .current_dir(repo)
+        .current_dir(fixture.path())
         .output()
         .context("run affected fixture")?;
     ensure!(
@@ -1241,6 +1246,24 @@ fn shared_dates_change_selects_its_unit_tests_once() -> Result<()> {
 }
 
 #[test]
+fn changelog_source_routes_to_its_focused_validator_proof() -> Result<()> {
+    let policy = workspace_root()?.join("ci/proof.toml");
+    let report = affected_fixture(&["xtask/src/tasks/changelog.rs"], &policy)?;
+    let focused = scope(&report, "release_note_workflow")?;
+    let commands = focused
+        .get("proof")
+        .and_then(serde_json::Value::as_array)
+        .context("focused proof commands missing")?;
+    ensure!(
+        commands
+            .iter()
+            .any(|command| command.as_str() == Some("cargo test --locked -p xtask changelog"))
+    );
+    ensure!(array_len(&report, "unknown_files")? == 0);
+    Ok(())
+}
+
+#[test]
 fn agent_guidance_scope_reduces_and_deduplicates_commands() -> Result<()> {
     let root = workspace_root()?;
     let before_policy = root
@@ -1262,6 +1285,9 @@ fn agent_guidance_scope_reduces_and_deduplicates_commands() -> Result<()> {
         ensure!(array_len(scope(&after, "agent_guidance_docs")?, "proof")? == 2);
     }
 
+    let claude = affected_fixture(&["CLAUDE.md"], &after_policy)?;
+    ensure!(array_len(&claude, "unknown_files")? == 0);
+    ensure!(array_len(scope(&claude, "agent_guidance_docs")?, "proof")? == 2);
     let paired = affected_fixture(&["AGENTS.md", "agents/shared/repo.md"], &after_policy)?;
     let guidance = scope(&paired, "agent_guidance_docs")?;
     let cargo_guard = scope(&paired, "cargo_command_surfaces")?;
@@ -1279,7 +1305,7 @@ fn agent_guidance_scope_reduces_and_deduplicates_commands() -> Result<()> {
     // The live control-plane command count moves with `ci/proof.toml`; the
     // guidance-scope reduction this test guards is the assertion above.
     let control_plane = scope(&workflow, "proof_control_plane")?;
-    ensure!(array_len(control_plane, "proof")? == 34);
+    ensure!(array_len(control_plane, "proof")? == 35);
     let commands = control_plane
         .get("proof")
         .and_then(serde_json::Value::as_array)
@@ -1288,6 +1314,7 @@ fn agent_guidance_scope_reduces_and_deduplicates_commands() -> Result<()> {
         "python3 -m unittest scripts/ci_observability_clock_test.py",
         "python3 -m unittest discover -s scripts -p ci_[!o]*_test.py",
         "cargo test --locked -p xtask ci_plan --verbose",
+        "cargo test --locked -p xtask release_status --verbose",
     ] {
         ensure!(
             commands
@@ -1395,6 +1422,80 @@ fn affected_rust_qualification_preserves_both_ast_and_no_panic_checks() -> Resul
     )?;
     scope(&docs, "analysis_ast_shadow")?;
     ensure!(scope(&docs, "no_panic_policy").is_err());
+    Ok(())
+}
+
+#[test]
+fn affected_release_status_plans_verifier_proof_for_each_module() -> Result<()> {
+    use serde_json::{Value, json};
+
+    let policy = workspace_root()?.join("ci/proof.toml");
+    for file in [
+        "xtask/src/tasks/release_rc.rs",
+        "xtask/tests/fixtures/release-status-rc.json",
+        "xtask/src/tasks/preflight_archive.rs",
+        "xtask/src/tasks/preflight_github.rs",
+        "xtask/src/tasks/preflight_verifier.rs",
+        "xtask/src/tasks/preflight_verifier_tests.rs",
+        "xtask/src/tasks/release_status/preflight_source.rs",
+        "xtask/src/tasks/release_status/components.rs",
+        "xtask/src/tasks/release_status/components/hosted.rs",
+        "xtask/src/tasks/release_status/components/receipts.rs",
+        "xtask/src/tasks/release_status/components/manifest.rs",
+        "xtask/src/tasks/release_status/components/unique.rs",
+        "xtask/src/tasks/release_status/components/tests.rs",
+        "xtask/src/tasks/release_status/registry.rs",
+        "docs/release-components.schema.json",
+        "docs/release-status-components.schema.json",
+    ] {
+        let fixture = changed_fixture(&[file])?;
+        let plan_path = fixture.path().join("plan.json");
+        let output = fixture_command(env!("CARGO_BIN_EXE_xtask"))
+            .args([
+                "proof",
+                "--plan",
+                "--profile",
+                "affected",
+                "--base",
+                "HEAD^",
+                "--head",
+                "HEAD",
+                "--plan-json",
+            ])
+            .arg(&plan_path)
+            .arg("--policy")
+            .arg(&policy)
+            .current_dir(fixture.path())
+            .output()?;
+        ensure!(
+            output.status.success(),
+            "plan {file}: {}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        let plan: Value = serde_json::from_slice(&fs::read(plan_path)?)?;
+        ensure!(
+            plan.get("changed_files") == Some(&json!([file])),
+            "expected an isolated diff for {file}"
+        );
+        ensure!(
+            array_len(&plan, "unknown_files")? == 0,
+            "unrouted release-status module: {file}"
+        );
+        let commands = plan
+            .get("commands")
+            .and_then(Value::as_array)
+            .context("plan commands")?;
+        ensure!(
+            commands
+                .iter()
+                .any(|entry| entry.get("scope").and_then(Value::as_str)
+                    == Some("proof_control_plane")
+                    && entry.get("required").and_then(Value::as_bool) == Some(true)
+                    && entry.get("command").and_then(Value::as_str)
+                        == Some("cargo test --locked -p xtask release_status --verbose")),
+            "missing required release-status proof for {file}"
+        );
+    }
     Ok(())
 }
 

@@ -1,3 +1,4 @@
+use std::collections::BTreeMap;
 use tokmd_types::cockpit::{Contracts, ReviewItem};
 
 use crate::FileStat;
@@ -5,12 +6,27 @@ use crate::doc_artifacts_evidence::source_of_truth_path;
 
 /// Generate review plan.
 pub fn generate_review_plan(file_stats: &[FileStat], contracts: &Contracts) -> Vec<ReviewItem> {
+    with_origins(file_stats, contracts, &BTreeMap::new())
+}
+
+pub(crate) fn with_origins(
+    file_stats: &[FileStat],
+    contracts: &Contracts,
+    origins: &BTreeMap<String, String>,
+) -> Vec<ReviewItem> {
+    let strongest = |path: &str, classify: &dyn Fn(&str) -> ReviewSignal| {
+        let current = classify(path);
+        match origins.get(path) {
+            Some(old) => current.min(classify(old)),
+            None => current,
+        }
+    };
     let mut items = Vec::new();
 
     for stat in file_stats {
         let lines = stat.insertions + stat.deletions;
         let base_priority = review_priority_for_lines(lines);
-        let signal = ReviewSignal::for_path(&stat.path, contracts);
+        let signal = strongest(&stat.path, &|path| ReviewSignal::for_path(path, contracts));
         let priority = base_priority.min(signal.priority());
         let complexity = if lines > 300 {
             5
@@ -29,10 +45,11 @@ pub fn generate_review_plan(file_stats: &[FileStat], contracts: &Contracts) -> V
         });
     }
 
+    let rank = |path: &str| strongest(path, &review_signal_rank);
     items.sort_by(|a, b| {
         a.priority
             .cmp(&b.priority)
-            .then_with(|| review_signal_rank(&a.path).cmp(&review_signal_rank(&b.path)))
+            .then_with(|| rank(&a.path).cmp(&rank(&b.path)))
             .then_with(|| a.path.cmp(&b.path))
     });
     items

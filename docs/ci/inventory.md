@@ -15,9 +15,9 @@ branch-protection context. Only `Tokmd Rust Result` is a required context on swa
 
 ## Default-PR lanes (`default_pr = true`)
 
-Opening or updating a PR starts observation. An explicit `ci:qualify` request
-identifies the head, base and merge commit for the required checks. The
-catalog classifies the following jobs for an admitted PR. Actual selection
+An explicit `ci:qualify` request identifies the head, base and merge commit.
+Opening a PR or adding an unrelated label starts no runners in this group.
+The catalog classifies the following jobs for an admitted PR. Actual selection
 depends on the workflow and its conditions.
 
 | Lane ID | Job | Workflow | Runner | Base LEM | Blocking | Notes |
@@ -32,9 +32,9 @@ depends on the workflow and its conditions.
 | `feature_boundaries` | Feature Boundaries | `ci.yml` | ubuntu | 5 | yes | Analysis feature combinations + `boundaries-check`. |
 | `typos` | Typos | `ci.yml` | ubuntu | 1 | yes | Pinned checksum-verified typos 1.49.0 install with bounded retries and no fallback, then `typos`. |
 | `cargo_deny` | Cargo Deny | `ci.yml` | ubuntu | 4 | yes | Advisories + licenses. |
-| `version_consistency` | Version consistency | `ci.yml` | ubuntu | 2 | yes | Release metadata alignment. |
+| `version_consistency` | Publish Surface + Version consistency | `ci.yml` | ubuntu | 2 | yes | Release metadata alignment. |
 | `docs_check` | Docs Check | `ci.yml` | ubuntu | 2 | yes | `docs --check` + `doc-artifacts --check`. |
-| `publish_surface` | Publish Surface | `ci.yml` | ubuntu | 2 | yes | `publish-surface --json --verify-publish`. |
+| `publish_surface` | Publish Surface + Version consistency | `ci.yml` | ubuntu | 2 | yes | `publish-surface --json --verify-publish`. |
 | `ci_actuals_advisory` | CI Actuals (Advisory) | `ci.yml` | ubuntu | 1 | no | LEM timing + actuals receipts; not aggregated for branch protection. |
 | `no_bare_self_hosted` | No Bare Self-Hosted Routing | `ci-policy.yml` | ubuntu | 1 | yes | Runner routing policy guard. |
 | `ci_lane_whitelist` | CI Lane Whitelist | `ci-policy.yml` | ubuntu | 3 | no | Strict catalog check. Failure is visible separately from the required Rust result. |

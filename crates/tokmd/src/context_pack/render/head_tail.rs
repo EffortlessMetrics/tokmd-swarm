@@ -153,7 +153,7 @@ pub(super) fn write<W: Write>(
     file: &ContextFileRow,
     compress: bool,
     allowance: usize,
-) -> io::Result<()> {
+) -> io::Result<usize> {
     let head_valid = match std::str::from_utf8(&excerpt.head) {
         Ok(text) => text.len(),
         Err(error) => error.valid_up_to(),
@@ -161,7 +161,8 @@ pub(super) fn write<W: Write>(
     let head = std::str::from_utf8(excerpt.head.get(..head_valid).unwrap_or_default())
         .map_err(invalid_utf8)?;
     if excerpt.total_bytes <= allowance {
-        return fragment(writer, head, compress);
+        fragment(writer, head, compress)?;
+        return Ok(0);
     }
     let tail_bytes = excerpt.tail.make_contiguous();
     let tail_start = tail_bytes
@@ -220,5 +221,6 @@ pub(super) fn write<W: Write>(
         .total_bytes
         .saturating_sub(kept_head.len() + kept_tail.len());
     writeln!(writer, "// ... [{omitted} bytes omitted] ...")?;
-    fragment(writer, kept_tail, compress)
+    fragment(writer, kept_tail, compress)?;
+    Ok(omitted)
 }
