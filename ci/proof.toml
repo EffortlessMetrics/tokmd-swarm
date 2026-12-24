@@ -185,6 +185,7 @@ paths = [
   "xtask/src/tasks/proof_workflow_status.rs",
   "xtask/src/tasks/publish.rs",
   "xtask/src/tasks/release_status.rs",
+  "xtask/src/tasks/release_status/**",
   "docs/release-status.schema.json",
   "xtask/tests/release_status_environment.rs",
   "xtask/tests/fixtures/release-status-complete.json",
