@@ -34,6 +34,12 @@ fn fixture_git(root: &Path, args: &[&str]) -> Result<String> {
 }
 
 fn tagged_workspace(root: &Path, marker: &str, version: &str) -> Result<String> {
+    let sha = committed_workspace(root, marker, version)?;
+    fixture_git(root, &["tag", &format!("v{version}")])?;
+    Ok(sha)
+}
+
+fn committed_workspace(root: &Path, marker: &str, version: &str) -> Result<String> {
     std::fs::create_dir(root)?;
     std::fs::write(
         root.join("Cargo.toml"),
@@ -59,7 +65,6 @@ fn tagged_workspace(root: &Path, marker: &str, version: &str) -> Result<String> 
             marker,
         ],
     )?;
-    fixture_git(root, &["tag", &format!("v{version}")])?;
     fixture_git(root, &["rev-parse", "HEAD"])
 }
 
@@ -254,7 +259,7 @@ fn release_status_preflight_requires_live_evidence_and_rejects_stale_manifest_be
             "fixture supplied a live preflight"
         );
         ensure!(
-            String::from_utf8_lossy(&result.stderr).contains("preflight"),
+            String::from_utf8_lossy(&result.stderr).contains("invalid release status fixture"),
             "{result:?}"
         );
         ensure!(!status_path.exists());
@@ -336,7 +341,7 @@ fn release_status_preflight_requires_live_evidence_and_rejects_stale_manifest_be
 fn release_status_output_preserves_input_source_and_git_metadata() -> Result<()> {
     let temp = tempfile::tempdir()?;
     let workspace = temp.path().join("workspace");
-    tagged_workspace(&workspace, "clean tagged source")?;
+    tagged_workspace(&workspace, "clean tagged source", "1.15.1")?;
     let fixture = workspace.join("sample.json");
     let alias = workspace.join("alias.json");
     let golden = include_bytes!("fixtures/release-status-complete.json");
@@ -484,5 +489,77 @@ fn release_status_temporary_output_errors_omit_paths() -> Result<()> {
         );
         ensure!(!output.exists());
     }
+    Ok(())
+}
+
+#[test]
+fn release_status_pre_tag_source_is_explicit_clean_and_does_not_pass_missing_tags() -> Result<()> {
+    use serde_json::{Value, json};
+    use std::fs;
+
+    let temp = tempfile::tempdir()?;
+    let root = temp.path().join("workspace");
+    let sha = committed_workspace(&root, "source for preflight", "1.15.1")?;
+    let input = temp.path().join("preflight.json");
+    let alias = temp.path().join("same-file.json");
+    let status = temp.path().join("status.json");
+    let stale = "c".repeat(40);
+    ensure!(sha != stale);
+    let expected = serde_json::to_vec(&json!({
+        "repository":"EffortlessMetrics/tokmd-swarm", "source_sha":stale,
+        "affected_base_sha":sha, "tag":"v1.15.1", "release_kind":"stable",
+        "run_id":1001, "run_attempt":2, "job_id":2002, "artifact_id":3003,
+        "artifact_digest":format!("sha256:{}", "0".repeat(64)),
+    }))?;
+    fs::write(&input, &expected)?;
+    fs::hard_link(&input, &alias)?;
+
+    let inspect = |source: Option<&str>, output: &Path| -> Result<Value> {
+        let mut command = Command::new(env!("CARGO_BIN_EXE_xtask"));
+        command
+            .current_dir(&root)
+            .args(["release-status", "--tag", "v1.15.1", "--preflight-manifest"])
+            .arg(&input)
+            .arg("--json")
+            .arg(output);
+        if let Some(source) = source {
+            command.arg("--preflight-source").arg(source);
+        }
+        let result = command.output()?;
+        if output != status {
+            ensure!(!result.status.success());
+            ensure!(fs::read(&input)? == expected);
+            return Ok(Value::Null);
+        }
+        ensure!(result.status.success(), "{result:?}");
+        let receipt: Value = serde_json::from_slice(&fs::read(&status)?)?;
+        ensure!(receipt.pointer("/preflight/state").and_then(Value::as_str) == Some("unavailable"));
+        ensure!(receipt.pointer("/source/state").and_then(Value::as_str) == Some("missing"));
+        ensure!(receipt.pointer("/git_tag/state").and_then(Value::as_str) == Some("missing"));
+        ensure!(receipt.get("complete").and_then(Value::as_bool) == Some(false));
+        Ok(receipt)
+    };
+    let detail = |receipt: Value| -> Result<String> {
+        Ok(receipt
+            .pointer("/preflight/detail")
+            .and_then(Value::as_str)
+            .context("detail")?
+            .to_string())
+    };
+    // A different expected source fails before any hosting lookup.
+    ensure!(detail(inspect(None, &status)?)?.contains("local source and tag"));
+    ensure!(detail(inspect(Some(&sha), &status)?)?.contains("verified release source/tag"));
+    ensure!(detail(inspect(Some(&stale), &status)?)?.contains("clean, matching workspace"));
+    for output in [&input, &alias] {
+        inspect(Some(&sha), output)?;
+    }
+    fs::write(root.join("identity.txt"), "dirty")?;
+    ensure!(detail(inspect(Some(&sha), &status)?)?.contains("clean, matching workspace"));
+    fixture_git(
+        &root,
+        &["update-index", "--assume-unchanged", "identity.txt"],
+    )?;
+    ensure!(detail(inspect(Some(&sha), &status)?)?.contains("clean, matching workspace"));
+    ensure!(fixture_git(&root, &["tag", "--list"])?.is_empty());
     Ok(())
 }

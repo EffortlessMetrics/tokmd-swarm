@@ -1,6 +1,7 @@
 //! Read-only, fail-closed release state inspection.
 
 mod output;
+mod preflight_source;
 
 use std::ffi::OsStr;
 use std::fs;
@@ -98,11 +99,19 @@ pub fn run(args: ReleaseStatusArgs) -> Result<()> {
     };
 
     if let Some(manifest) = args.preflight_manifest.as_deref() {
-        receipt.preflight = Some(inspect_preflight(&receipt, manifest));
+        receipt.preflight = Some(match args.preflight_source.as_deref() {
+            Some(sha) => preflight_source::inspect(&receipt, manifest, sha),
+            None => inspect_preflight(&receipt, manifest),
+        });
     }
 
     if let Some(path) = args.json.as_deref() {
-        let destination = output::check(path, args.fixture.as_deref())?;
+        let destination = output::check(
+            path,
+            args.fixture
+                .as_deref()
+                .or(args.preflight_manifest.as_deref()),
+        )?;
         write_json(&destination, &receipt)?;
     }
 
@@ -133,6 +142,7 @@ fn inspect_preflight(receipt: &ReleaseStatusReceipt, manifest: &Path) -> StateFa
             &receipt.tag,
             sha,
             &receipt.source.expected_version,
+            preflight_verifier::Binding::Tag,
         ),
         _ => state_fact(
             ReleaseState::Unavailable,

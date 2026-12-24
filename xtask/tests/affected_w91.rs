@@ -1414,6 +1414,7 @@ fn affected_release_status_plans_verifier_proof_for_each_module() -> Result<()> 
         "xtask/src/tasks/preflight_github.rs",
         "xtask/src/tasks/preflight_verifier.rs",
         "xtask/src/tasks/preflight_verifier_tests.rs",
+        "xtask/src/tasks/release_status/preflight_source.rs",
     ] {
         let fixture = changed_fixture(&[file])?;
         let plan_path = fixture.path().join("plan.json");
