@@ -385,7 +385,7 @@ fn affected_preserves_newlines_unicode_spaces_and_backslashes() -> Result<()> {
     Ok(())
 }
 
-fn affected_fixture(changed_files: &[&str], policy: &Path) -> Result<serde_json::Value> {
+fn changed_fixture(changed_files: &[&str]) -> Result<tempfile::TempDir> {
     let temp = tempfile::tempdir().context("create affected fixture repo")?;
     let repo = temp.path();
     run_git(repo, &["init", "-q"])?;
@@ -414,11 +414,16 @@ fn affected_fixture(changed_files: &[&str], policy: &Path) -> Result<serde_json:
     run_git(repo, &["add", "--force", "--", "."])?;
     run_git(repo, &["commit", "-q", "-m", "fixture head"])?;
 
+    Ok(temp)
+}
+
+fn affected_fixture(changed_files: &[&str], policy: &Path) -> Result<serde_json::Value> {
+    let fixture = changed_fixture(changed_files)?;
     let output = fixture_command(env!("CARGO_BIN_EXE_xtask"))
         .args(["affected", "--base", "HEAD^", "--head", "HEAD", "--policy"])
         .arg(policy)
         .arg("--json")
-        .current_dir(repo)
+        .current_dir(fixture.path())
         .output()
         .context("run affected fixture")?;
     ensure!(
@@ -1417,6 +1422,69 @@ fn affected_rust_qualification_preserves_both_ast_and_no_panic_checks() -> Resul
     )?;
     scope(&docs, "analysis_ast_shadow")?;
     ensure!(scope(&docs, "no_panic_policy").is_err());
+    Ok(())
+}
+
+#[test]
+fn affected_release_status_plans_verifier_proof_for_each_module() -> Result<()> {
+    use serde_json::{Value, json};
+
+    let policy = workspace_root()?.join("ci/proof.toml");
+    for file in [
+        "xtask/src/tasks/preflight_archive.rs",
+        "xtask/src/tasks/preflight_github.rs",
+        "xtask/src/tasks/preflight_verifier.rs",
+        "xtask/src/tasks/preflight_verifier_tests.rs",
+        "xtask/src/tasks/release_status/preflight_source.rs",
+    ] {
+        let fixture = changed_fixture(&[file])?;
+        let plan_path = fixture.path().join("plan.json");
+        let output = fixture_command(env!("CARGO_BIN_EXE_xtask"))
+            .args([
+                "proof",
+                "--plan",
+                "--profile",
+                "affected",
+                "--base",
+                "HEAD^",
+                "--head",
+                "HEAD",
+                "--plan-json",
+            ])
+            .arg(&plan_path)
+            .arg("--policy")
+            .arg(&policy)
+            .current_dir(fixture.path())
+            .output()?;
+        ensure!(
+            output.status.success(),
+            "plan {file}: {}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        let plan: Value = serde_json::from_slice(&fs::read(plan_path)?)?;
+        ensure!(
+            plan.get("changed_files") == Some(&json!([file])),
+            "expected an isolated diff for {file}"
+        );
+        ensure!(
+            array_len(&plan, "unknown_files")? == 0,
+            "unrouted release-status module: {file}"
+        );
+        let commands = plan
+            .get("commands")
+            .and_then(Value::as_array)
+            .context("plan commands")?;
+        ensure!(
+            commands
+                .iter()
+                .any(|entry| entry.get("scope").and_then(Value::as_str)
+                    == Some("proof_control_plane")
+                    && entry.get("required").and_then(Value::as_bool) == Some(true)
+                    && entry.get("command").and_then(Value::as_str)
+                        == Some("cargo test --locked -p xtask release_status --verbose")),
+            "missing required release-status proof for {file}"
+        );
+    }
     Ok(())
 }
 

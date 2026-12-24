@@ -64,24 +64,59 @@ fn check_worktree(root: &Path, path: &Path) -> Result<()> {
     Ok(())
 }
 
+fn aliases_input(destination: &Path, output: Option<&fs::Metadata>, input: &Path) -> Result<bool> {
+    // Compare the resolved parent and the absent suffix, too. Neither input
+    // nor output needs to exist for the two names to identify the same path.
+    let source = physical_destination(input)?;
+    if source == destination
+        || (cfg!(windows)
+            && source
+                .as_os_str()
+                .eq_ignore_ascii_case(destination.as_os_str()))
+    {
+        return Ok(true);
+    }
+    let Some(output) = output else {
+        return Ok(false);
+    };
+    let evidence = match fs::metadata(input) {
+        Ok(info) if info.is_file() => info,
+        Ok(_) => return Ok(false),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(false),
+        Err(error) => return Err(error).context("inspect release status input"),
+    };
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::MetadataExt;
+        // Reading metadata does not open a FIFO or block on a missing writer.
+        Ok(output.dev() == evidence.dev() && output.ino() == evidence.ino())
+    }
+    #[cfg(not(unix))]
+    {
+        let _ = (output, evidence);
+        Ok(same_file::is_same_file(destination, input)?)
+    }
+}
+
 pub(super) fn check(path: &Path, input: Option<&Path>) -> Result<PathBuf> {
-    match fs::symlink_metadata(path) {
+    let metadata = match fs::symlink_metadata(path) {
         Ok(info) => {
             ensure!(
                 info.is_file(),
                 "choose a regular release status output file"
             );
-            if let Some(input) = input {
-                ensure!(
-                    !same_file::is_same_file(path, input)?,
-                    "output aliases input evidence"
-                );
-            }
+            Some(info)
         }
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => None,
         Err(error) => return Err(error).context("inspect release status output"),
-    }
+    };
     let destination = physical_destination(path)?;
+    if let Some(input) = input {
+        ensure!(
+            !aliases_input(&destination, metadata.as_ref(), input)?,
+            "output aliases input evidence"
+        );
+    }
     ensure!(
         !destination
             .components()

@@ -46,6 +46,25 @@
     "git_tag": {
       "$ref": "#/definitions/fact"
     },
+    "preflight_source_sha": {
+      "description": "Protected main SHA for a verified pre-tag observation. Offline fixtures must omit this field.",
+      "type": "string",
+      "pattern": "^(?:[0-9a-f]{40}|[0-9a-f]{64})$",
+      "not": { "enum": ["0000000000000000000000000000000000000000", "0000000000000000000000000000000000000000000000000000000000000000"] }
+    },
+    "preflight": {
+      "description": "Live preflight inspection requested by manifest. Offline fixture input must omit this field.",
+      "allOf": [
+        { "$ref": "#/definitions/fact" },
+        {
+          "required": ["state", "detail", "evidence"],
+          "properties": {
+            "state": { "enum": ["missing", "pending", "passed", "failed", "unavailable", "not_run"] },
+            "detail": { "type": "string", "minLength": 1 }
+          }
+        }
+      ]
+    },
     "github_release": {
       "$ref": "#/definitions/fact"
     },
@@ -84,6 +103,41 @@
     }
   },
   "allOf": [
+    {
+      "if": { "required": ["preflight"] },
+      "then": { "properties": { "complete": { "const": false } } }
+    },
+    {
+      "if": { "required": ["preflight_source_sha"] },
+      "then": {
+        "required": ["preflight"],
+        "properties": {
+          "preflight": { "properties": { "state": { "not": { "const": "unavailable" } } } },
+          "source": {
+            "properties": {
+              "state": { "const": "missing" },
+              "sha": { "type": "null" },
+              "workspace_version": { "type": "string", "minLength": 1 }
+            }
+          },
+          "git_tag": { "properties": { "state": { "const": "missing" } } }
+        }
+      },
+      "else": {
+        "if": {
+          "required": ["preflight"],
+          "properties": {
+            "preflight": { "properties": { "state": { "not": { "const": "unavailable" } } } }
+          }
+        },
+        "then": {
+          "properties": {
+            "source": { "properties": { "state": { "const": "passed" } } },
+            "git_tag": { "properties": { "state": { "const": "passed" } } }
+          }
+        }
+      }
+    },
     {
       "if": {
         "properties": {

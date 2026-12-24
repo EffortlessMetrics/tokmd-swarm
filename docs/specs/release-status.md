@@ -12,11 +12,15 @@ change GHCR aliases, or move the Action `v1` ref.
 
 ## Inputs
 
-The command requires a Git tag. It optionally accepts a JSON output path and an
-offline receipt fixture assembled from release-system evidence. Fixture mode
-checks the original document against the formal schema, rejects duplicate
-fields and blank evidence for passed facts, and validates field relationships.
-It cannot authenticate a fixture or independently repeat remote checks.
+Supply a Git tag and, optionally, a JSON output path. Plain local inspection and
+offline `--fixture` validation perform no network queries. Fixture mode checks
+the formal schema, duplicate keys, blank evidence and field consistency.
+A fixture cannot authenticate a remote claim. The mutually exclusive
+`--preflight-manifest PATH` option checks hosted preflight evidence against
+a verified local tag by default. Before a tag exists, add the full commit
+selected by the release controller with `--preflight-source SHA`. The
+preflight manifest and fixture cannot serve as output destinations, even
+through another link to the same file.
 
 ## Outputs
 
@@ -51,10 +55,32 @@ cargo --locked xtask release-status \
   --json target/release/status-checked.json
 ```
 
-The current first slice reads the workspace version and local Git tag. Remote
-surfaces are recorded as `not_run` until their authoritative receipts are
-provided through `--fixture`; prose, missing artifacts, and upstream job
-success are never promoted to `passed`.
+Inspect the exact hosted preflight named by a manifest:
+
+```text
+cargo --locked xtask release-status --tag v1.15.1 \
+  --preflight-manifest preflight-input.json --json target/release/status.json
+```
+
+Before tagging, use the expected tag name and the approved full SHA of the
+protected main branch. This example assumes the controller set `SOURCE_SHA`
+and chose version 1.15.1.
+
+```text
+cargo --locked xtask release-status --tag v1.15.1 \
+  --preflight-manifest preflight-input.json --preflight-source "$SOURCE_SHA" \
+  --json target/release/pre-tag-status.json
+```
+
+The pre-tag path keeps both `git_tag` and the tag-bound `source` missing.
+Even a verified preflight leaves `complete` false. This command never
+creates a temporary tag.
+
+Plain local inspection records remote surfaces as `not_run`. Requesting
+preflight inspection adds a `preflight` fact and keeps the other remote
+surfaces at `not_run`. Offline fixture input must omit `preflight`, including
+an explicit null. Previously serialized receipts without this field retain
+their original wire representation and fixture semantics.
 
 Local inspection discovers the workspace from the current directory using the
 parsed `workspace` table in `Cargo.toml`. A comment or string mentioning
@@ -86,12 +112,71 @@ Tag-name validation does not launch Git, so offline fixture validation does not
 require Git to be installed. It follows the Git refname rules for
 `refs/tags/<tag>` and also rejects Unicode whitespace in the supplied tag.
 
+## Live preflight manifest
+
+Provide one JSON object with the following fields. Numeric IDs are positive
+JSON integers and hashes refer to immutable objects.
+
+| Field | Identifies |
+| --- | --- |
+| `repository` | `EffortlessMetrics/tokmd` or `EffortlessMetrics/tokmd-swarm` on GitHub.com |
+| `tag` | The exact requested Git tag |
+| `source_sha`, `affected_base_sha` | Full source and affected-plan base commit IDs |
+| `release_kind` | `stable` or `rc` |
+| `run_id`, `run_attempt`, `job_id` | The workflow run, its attempt, and its job |
+| `artifact_id`, `artifact_digest` | The artifact ID and `sha256:` followed by its lowercase hexadecimal digest |
+
+The manifest supplies lookup coordinates. By default the verified local tag
+and source establish the expected commit and workspace version. Failure to
+verify either fact yields `unavailable` before a hosted lookup.
+
+With `--preflight-source SHA`, the expected tag must be absent locally.
+The clean checkout, tracked root manifest, exact HEAD and expected version
+must agree with the controller's selection before and after a passing check.
+The repository must report the same protected `main` commit on both reads.
+For this path the workflow must run from that exact commit on `main`.
+On an observed, available pre-tag component the receipt includes
+`preflight_source_sha`. This field is separate from `source.sha` and must
+be absent in offline fixtures. For passing evidence the verifier checks
+both local source and hosted identity again after retrieval. A moved ref, stale
+attempt, unprotected branch or failed lookup cannot produce a passing fact.
+A verified pre-tag result says nothing about a future publication tag.
+
+A live inspection uses the host's `gh` executable, its GitHub.com credentials,
+and read access to repository contents, Actions metadata, logs, and artifacts.
+In tag mode it resolves the hosted tag to a commit, including annotated
+tags. Both modes check the workflow bytes against the release-preflight workflow embedded in the
+installed verifier. The supported provenance is a manual `workflow_dispatch`
+of that workflow. Reusable workflow calls and unsupported execution layouts
+yield `unavailable`.
+
+The verifier checks the attempt, its sole expected job, and the upload step
+against service metadata. The job must name the same run attempt and
+workflow commit. The verifier checks the current run and selected Git ref
+again after the download before accepting a pass. In the attempt log, the numbered upload
+step must report exactly one artifact ID and digest. The verifier checks each
+row of `commands.jsonl` against the input used to build the receipt. A filename or a timestamp alone
+cannot associate an artifact with a rerun. The artifact download must match
+that digest, and its terminal preflight receipt and command observations must
+match the source, base, version and explicit dispatch release kind.
+The verifier accepts only the canonical stable or RC tag for that kind. The
+verifier hashes the downloaded bytes in process. Denied access, expired
+evidence, or unverifiable associations produce an unavailable preflight fact.
+GitHub requests have time and byte limits.
+
+A successful preflight references the hosted run, attempt, job, artifact
+and digest. It establishes one release component. Publication, registry health,
+consumer proofs, aliases, finalization, and release completion still require
+their respective evidence. The operator trusts the installed verifier, local
+tools, and authenticated GitHub service responses. The operation is read-only.
+
 ## Contract
 
 The receipt schema is `tokmd.release_status.v1`. It reports independent facts
 for:
 
 - source version and exact tag SHA;
+- hosted preflight provenance and terminal proof when requested;
 - publication merge SHA, parent count, and repository graph ahead/behind;
 - GitHub Release state and asset inventory;
 - registry inventory;
@@ -112,7 +197,7 @@ Each surface uses one of these states:
 | `not_supported` | The surface is outside the current inspection capability. |
 | `not_run` | No evidence was supplied or the check was intentionally not executed. |
 
-The vocabulary applies to supplied fixtures as well as local inspection. In
+The vocabulary applies to legacy fixture components and local inspection. In
 this slice, `not_supported` can be supplied by a fixture; it is not emitted by
 the local inspector, which leaves remote surfaces `not_run`. A fixture surface
 marked `not_supported` keeps `complete` false, just like other non-passed
@@ -185,6 +270,6 @@ does not replace or reinterpret them. A future schema revision must preserve
 
 ## Open Questions
 
-Remote receipt adapters and the closeout consumer are intentionally separate
+The other remote receipt adapters and the closeout consumer are separate
 follow-up slices. They must name their authoritative source and preserve the
 same state vocabulary before being wired into this command.

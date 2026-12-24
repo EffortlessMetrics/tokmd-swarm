@@ -1952,6 +1952,19 @@ pub struct ReleaseStatusArgs {
     /// Offline status fixture containing a tokmd.release_status.v1 receipt
     #[arg(long, value_name = "PATH")]
     pub fixture: Option<std::path::PathBuf>,
+
+    /// Inspect the hosted preflight run and artifact identified by this manifest
+    #[arg(long, value_name = "PATH", conflicts_with = "fixture")]
+    pub preflight_manifest: Option<std::path::PathBuf>,
+
+    /// Verify a pre-tag preflight at the current protected main commit, without passing the tag
+    #[arg(
+        long,
+        value_name = "SHA",
+        requires = "preflight_manifest",
+        conflicts_with = "fixture"
+    )]
+    pub preflight_source: Option<String>,
 }
 
 #[derive(Args, Debug, Clone, Default)]
