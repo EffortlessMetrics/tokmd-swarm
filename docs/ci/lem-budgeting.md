@@ -7,15 +7,16 @@ lanes.
 LEM = wall-clock job minutes × runner multiplier
 ```
 
-The runner multiplier normalizes runner pricing to `ubuntu-latest = 1.0`.
+The repository uses `ubuntu-latest = 1.0` as its estimate baseline. These
+weights are planning inputs and do not establish provider charges.
 
 ## Default multipliers
 
 | Runner | Multiplier | Reasoning |
 |--------|------------|-----------|
 | `ubuntu-latest` | 1.0 | Baseline. |
-| `windows-latest` | 2.0 | GitHub-hosted Windows minutes are billed at 2× Linux. |
-| `macos-latest` | 10.0 | GitHub-hosted macOS minutes are billed at 10× Linux. |
+| `windows-latest` | 2.0 | Windows planning weight. |
+| `macos-latest` | 10.0 | macOS planning weight. |
 | `nix-build` | 4.0 | Nix evaluator + sandbox cost dominates wall-clock. |
 | `external-ai-review` | 4.0 | LLM-bound lane, rate-limit-bound, capped budget. |
 
@@ -34,37 +35,20 @@ The canonical multipliers live in `policy/ci-lane-whitelist.toml` under
 
 ## Worked example
 
-A typical Rust-only PR after gate consolidation (#226 phase 2, #299 phase 3).
-Quality Gate, Proof Policy, and Build & Test (Linux) are folded into the single
-required `tokmd_rust_result` gate:
+An admitted PR starts with 24 default policy entries and 80 LEM of
+static estimates. They include admission (1 LEM) and the serial Rust
+gate (16 LEM). Inspect the [inventory](inventory.md) for each entry.
+An unrelated collaboration event does not request this proof.
 
-```text
-PR Plan (advisory)            1 LEM
-Route CI runner               1 LEM
-Tokmd Rust Result            15 LEM   (gate + test + proof-policy concurrent)
-Affected Proof Plan           4 LEM
-Detect risk packs             2 LEM
-Feature Boundaries            5 LEM
-MSRV Check                    2 LEM
-Docs Check                    2 LEM
-Cargo Deny                    4 LEM
-Publish Surface               2 LEM
-Version consistency           2 LEM
-Typos                         1 LEM
-ripr (advisory)               2 LEM
-PR Cockpit (advisory)         3 LEM
-No-panic / Clippy policy      6 LEM
-CI policy lanes               5 LEM
-Fast proof run (advisory)     5 LEM
-Scoped coverage (advisory)   12 LEM
-                            ------
-                             78 LEM  (high-cost band; measured core CI ~16 LEM)
-```
+For example, selecting Windows adds 40 LEM under the current policy.
+An 80 LEM default with that addition yields 120 LEM before any further
+routing or learned adjustments. The sum is an estimate. Count each actual
+job once when measuring occupancy, including the single runner shared by
+Publish Surface and Version consistency. The two operations have separate
+blocking checks and separate conservative policy entries.
 
-Risk-gated lanes (Windows, WASM, Nix, mutation, proptest) add cost only when
-labels or `full-ci` select them. Pre-consolidation research cited 150+ LEM for
-every-PR fan-out; that path is retired. See
-[timing-refresh-2026-07.md](timing-refresh-2026-07.md) for measured evidence.
+Changed paths and labels can select additional proof. Push, dispatch and
+release triggers follow their own rules.
 
 ## Estimation vs. actuals
 

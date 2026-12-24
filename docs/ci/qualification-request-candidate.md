@@ -59,7 +59,6 @@ command can clear a prior failure. The two owners, risk-pack selections,
 proof obligations and conservative estimates remain in the lane catalog.
 CI Actuals counts the shared runner once under `publish-plan`.
 
-
 ## Shared work boundary
 
 The existing core command boundary now owns one unique child process group and
@@ -84,8 +83,7 @@ Windows cancellation behavior has not been exercised by these local Linux tests.
 The existing blocking risk-path classifier remains blocking and executes in
 parallel with Cargo Deny, as in production. Both precede dependent platform
 proof. Full Rust proof waits for Cargo Deny. No proof is removed/reclassified to
-shorten the critical path. Every old catalog entry remains authoritative; new
-admission/context metadata describes the proposed controls.
+shorten the critical path. The existing lane owners and proof obligations remain in the catalog.
 
 A narrow reporter optimization reuses an already installed compiler only when
 its full version and toolchain equal the compiler selected by the current
