@@ -1,6 +1,10 @@
 # Default PR gate (phase 2, #226)
 
-The required merge check is **`Tokmd Rust Result`** — a single tight gate with
+The [explicit qualification request](qualification-request-candidate.md)
+selects the PR checks below. Apply risk labels before `ci:qualify`. Opening
+a PR or pushing to its branch does not request qualification.
+
+The required merge check is **`Tokmd Rust Result`** with
 advisory `route`, then, run serially and each bounded separately,
 `cargo --locked xtask gate --check`, `cargo test --locked --all-features`,
 `cargo test --locked -p xtask --all-features`, and
@@ -11,7 +15,7 @@ builds, and proof planning. They are visible on the PR but are **not** aggregate
 into a `CI (Required)` job; branch protection should require only `Tokmd Rust
 Result` after the admin step in issue #226.
 
-| Job | Now triggers on PR when... |
+| Job | Selection for an admitted PR |
 |-----|----------------------------|
 | `Tokmd Rust Result` | always (required) |
 | `Route CI runner` | always (advisory) |
@@ -20,15 +24,14 @@ Result` after the admin step in issue #226.
 | `Typos` | always (satellite) |
 | `Docs Check` | always (satellite) |
 | `Feature Boundaries` | always (satellite) |
-| `Publish Surface` | always (satellite) |
-| `Version consistency` | always (satellite) |
+| `Publish Surface + Version consistency` | always (both commands must pass) |
 | `Affected Proof Plan` | pull_request only |
-| `Build & Test (Windows)` | label `windows` / `full-ci` (still on every push) |
+| `Build & Test (Windows)` | Windows paths, `windows` or `full-ci` (also every main push) |
 | `Build & Test (macOS)` | push-only (unchanged) |
-| `Wasm Compile & Test` | label `wasm` / `full-ci` |
-| `Nix PR Package Gate` | label `nix` / `release-check` / `full-ci` |
+| `Wasm Compile & Test` | Wasm paths, `wasm` or `full-ci` |
+| `Nix PR Package Gate` | public repo only, Nix/release paths or `nix`, `release-check`, `full-ci` |
 | `Mutation Testing` | label `mutation` / `full-ci` |
-| `Proptest Smoke` | label `property-tests` / `full-ci` |
+| `Proptest Smoke` | core receipt or analysis paths, `property-tests` or `full-ci` |
 
 ## Retired lanes (folded into `Tokmd Rust Result`)
 
