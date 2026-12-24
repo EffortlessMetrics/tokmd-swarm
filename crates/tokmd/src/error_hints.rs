@@ -1,3 +1,4 @@
+use crate::receipt_input::{DirectoryRead, FileRole, InputProblem, ReadContext};
 use anyhow::Error;
 use clap::CommandFactory;
 
@@ -33,36 +34,6 @@ fn known_subcommands() -> Vec<String> {
         .map(|c| c.get_name().to_string())
         .filter(|name| name != "help")
         .collect()
-}
-
-/// Known UTF-8 JSON reader roles; file loading adds positive directory evidence.
-#[derive(Clone, Copy, Debug)]
-pub(crate) enum FileRole {
-    Baseline,
-    Receipt,
-}
-
-impl FileRole {
-    pub(crate) fn name(self) -> &'static str {
-        match self {
-            Self::Baseline => "baseline",
-            Self::Receipt => "receipt",
-        }
-    }
-}
-
-/// Typed context added after a failed read and positive directory metadata.
-#[derive(Debug)]
-pub(crate) struct DirectoryRead(pub(crate) FileRole);
-
-impl std::fmt::Display for DirectoryRead {
-    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(
-            formatter,
-            "Expected a {} JSON file, but found a directory",
-            self.0.name()
-        )
-    }
 }
 
 /// Positive file metadata for a handoff output destination.
@@ -126,7 +97,10 @@ enum LocalRecovery {
     HandoffFileOutput,
     InvalidTableProfileFormat,
     UnknownProfile,
-    OutputOther,
+    FileOther,
+    BundleReserved,
+    FileLocked,
+    NotRegular,
     Json,
     Toml,
     Transient,
@@ -246,6 +220,20 @@ fn classify_recovery(err: &Error, chain: &[String]) -> Option<LocalRecovery> {
         }
     }
 
+    if let Some(problem) = err.downcast_ref::<InputProblem>() {
+        return Some(match problem {
+            InputProblem::Reserved(_) => LocalRecovery::BundleReserved,
+            InputProblem::NotRegular(_) => LocalRecovery::NotRegular,
+            InputProblem::Changed(_) | InputProblem::Inspect(_) => LocalRecovery::FileOther,
+        });
+    }
+    if err.is::<ReadContext>() {
+        return Some(if io_kind(err, std::io::ErrorKind::WouldBlock) {
+            LocalRecovery::FileLocked
+        } else {
+            LocalRecovery::FileOther
+        });
+    }
     if err.is::<InvalidDiffReceipt>() {
         return Some(LocalRecovery::Json);
     }
@@ -291,7 +279,7 @@ fn classify_recovery(err: &Error, chain: &[String]) -> Option<LocalRecovery> {
         return Some(if transient_cause {
             LocalRecovery::Transient
         } else {
-            LocalRecovery::OutputOther
+            LocalRecovery::FileOther
         });
     }
     if !native_io
@@ -393,6 +381,14 @@ fn authoritative_hints(recovery: LocalRecovery, chain: &[String]) -> Vec<String>
                 diff_hints(&mut out);
             }
         }
+        LocalRecovery::BundleReserved => push_hint(
+            &mut out,
+            "Wait for the bundle update to finish. If it was interrupted, recover the bundle before retrying.",
+        ),
+        LocalRecovery::FileLocked => {
+            push_hint(&mut out, "Wait for the file writer to finish, then retry.")
+        }
+        LocalRecovery::NotRegular => push_hint(&mut out, "Select a regular file, then retry."),
         LocalRecovery::OutputDirectory => push_hint(
             &mut out,
             "The output path is a directory. Select a file path, then retry.",
@@ -407,7 +403,7 @@ fn authoritative_hints(recovery: LocalRecovery, chain: &[String]) -> Vec<String>
         ),
         LocalRecovery::InvalidTableProfileFormat
         | LocalRecovery::UnknownProfile
-        | LocalRecovery::OutputOther => {}
+        | LocalRecovery::FileOther => {}
         LocalRecovery::Json => {
             if diff {
                 diff_hints(&mut out);

@@ -17,6 +17,8 @@
 //!
 //! Run with: `cargo test -p tokmd-format --test format_depth_w63`
 
+mod common;
+
 use std::path::PathBuf;
 
 use proptest::prelude::*;
@@ -1497,7 +1499,7 @@ fn snapshot_w63_cyclonedx_basic() {
             Some("2024-01-15T10:30:00Z".into()),
         )
     });
-    insta::assert_snapshot!(out);
+    insta::assert_snapshot!(common::cyclonedx_snapshot(&out));
 }
 
 #[test]

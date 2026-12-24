@@ -1,5 +1,8 @@
 //! Read-only, fail-closed release state inspection.
 
+mod output;
+mod preflight_source;
+
 use std::ffi::OsStr;
 use std::fs;
 use std::io::{Read, Write};
@@ -81,6 +84,8 @@ struct ReleaseStatusReceipt {
     // this also rejects an explicit null preflight in a fixture.
     #[serde(skip_deserializing, skip_serializing_if = "Option::is_none")]
     preflight: Option<StateFact>,
+    #[serde(skip_deserializing, skip_serializing_if = "Option::is_none")]
+    preflight_source_sha: Option<String>,
     github_release: StateFact,
     assets: StateFact,
     registry: StateFact,
@@ -102,11 +107,34 @@ pub fn run(args: ReleaseStatusArgs) -> Result<()> {
     };
 
     if let Some(manifest) = args.preflight_manifest.as_deref() {
-        receipt.preflight = Some(inspect_preflight(&receipt, manifest));
+        let mut fact = match args.preflight_source.as_deref() {
+            Some(sha) => preflight_source::inspect(&receipt, manifest, sha),
+            None => inspect_preflight(&receipt, manifest),
+        };
+        if fact.state != ReleaseState::Unavailable {
+            // A remote read may span a checkout change. Preserve the latest
+            // local facts, and invalidate the previous component on a mismatch.
+            let current = inspect_local(&args.tag)?;
+            if current.source != receipt.source || current.git_tag != receipt.git_tag {
+                fact = state_fact(
+                    ReleaseState::Unavailable,
+                    "Local source changed during preflight verification",
+                    None,
+                );
+            }
+            receipt = current;
+        }
+        attach_preflight(&mut receipt, fact, args.preflight_source);
     }
 
     if let Some(path) = args.json.as_deref() {
-        write_json(path, &receipt)?;
+        let destination = output::check(
+            path,
+            args.fixture
+                .as_deref()
+                .or(args.preflight_manifest.as_deref()),
+        )?;
+        write_json(&destination, &receipt)?;
     }
 
     let preflight_summary = receipt
@@ -126,6 +154,12 @@ pub fn run(args: ReleaseStatusArgs) -> Result<()> {
     Ok(())
 }
 
+fn attach_preflight(receipt: &mut ReleaseStatusReceipt, fact: StateFact, selected: Option<String>) {
+    // Never echo unverified input in the protected-main identity field.
+    receipt.preflight_source_sha = selected.filter(|_| fact.state != ReleaseState::Unavailable);
+    receipt.preflight = Some(fact);
+}
+
 fn inspect_preflight(receipt: &ReleaseStatusReceipt, manifest: &Path) -> StateFact {
     match (
         receipt.source.state,
@@ -137,6 +171,7 @@ fn inspect_preflight(receipt: &ReleaseStatusReceipt, manifest: &Path) -> StateFa
             &receipt.tag,
             sha,
             &receipt.source.expected_version,
+            preflight_verifier::Binding::Tag,
         ),
         _ => state_fact(
             ReleaseState::Unavailable,
@@ -152,7 +187,9 @@ fn inspect_local(tag: &str) -> Result<ReleaseStatusReceipt> {
 }
 
 fn inspect_local_from(directory: &Path, tag: &str) -> Result<ReleaseStatusReceipt> {
-    let workspace_root = find_workspace_root(directory)?;
+    let workspace_root = find_workspace_root(directory).map_err(|_| {
+        anyhow::anyhow!("cannot locate the workspace; check the [workspace] table in Cargo.toml")
+    })?;
     inspect_local_at(&workspace_root, tag)
 }
 
@@ -171,7 +208,7 @@ fn inspect_local_with_git(
     let workspace_version = match workspace_version(workspace_root) {
         Ok(version) => version,
         Err(error) => {
-            unavailable.push(format!("workspace version unavailable: {error:#}"));
+            unavailable.push(format!("workspace version unavailable: {error}"));
             None
         }
     };
@@ -189,7 +226,7 @@ fn inspect_local_with_git(
             (sha, fact)
         }
         Err(error) => {
-            let detail = format!("local Git tag unavailable: {error:#}");
+            let detail = format!("local Git tag unavailable: {error}");
             unavailable.push(detail.clone());
             (None, state_fact(ReleaseState::Unavailable, &detail, None))
         }
@@ -197,14 +234,14 @@ fn inspect_local_with_git(
     let head_sha = match local_head_sha(workspace_root, git) {
         Ok(sha) => sha,
         Err(error) => {
-            unavailable.push(format!("current Git HEAD unavailable: {error:#}"));
+            unavailable.push(format!("current Git HEAD unavailable: {error}"));
             None
         }
     };
     let tracked_changes = match local_has_tracked_changes(workspace_root, git) {
         Ok(changed) => changed,
         Err(error) => {
-            unavailable.push(format!("tracked source status unavailable: {error:#}"));
+            unavailable.push(format!("tracked source status unavailable: {error}"));
             false
         }
     };
@@ -216,7 +253,7 @@ fn inspect_local_with_git(
     ) {
         Ok(issue) => issue,
         Err(error) => {
-            unavailable.push(format!("tracked source index unavailable: {error:#}"));
+            unavailable.push(format!("tracked source index unavailable: {error}"));
             None
         }
     };
@@ -291,6 +328,7 @@ fn inspect_local_with_git(
         publication: not_run_publication("publication receipt not supplied"),
         git_tag,
         preflight: None,
+        preflight_source_sha: None,
         github_release: not_run("GitHub Release receipt not supplied"),
         assets: not_run("release asset receipt not supplied"),
         registry: not_run("registry inventory receipt not supplied"),
@@ -307,22 +345,46 @@ fn inspect_local_with_git(
     Ok(receipt)
 }
 
+fn open_regular(path: &Path, label: &str) -> Result<fs::File> {
+    if !fs::metadata(path)?.is_file() {
+        bail!("expected a regular {label} file");
+    }
+    let mut options = fs::OpenOptions::new();
+    options.read(true);
+    // A replacement with a FIFO between stat and open must not stall inspection.
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        options.custom_flags(libc::O_NONBLOCK);
+    }
+    let file = options
+        .open(path)
+        .with_context(|| format!("open {label}"))?;
+    if !file.metadata()?.is_file() {
+        bail!("expected a regular {label} file");
+    }
+    Ok(file)
+}
+
 fn load_fixture(path: &Path, expected_tag: &str) -> Result<ReleaseStatusReceipt> {
     let mut content = Vec::new();
-    fs::File::open(path)
-        .with_context(|| format!("open release status fixture {}", path.display()))?
+    open_regular(path, "release status fixture")?
         .take(MAX_FIXTURE_BYTES + 1)
         .read_to_end(&mut content)
-        .with_context(|| format!("read release status fixture {}", path.display()))?;
+        .context("read release status fixture")?;
     if content.len() as u64 > MAX_FIXTURE_BYTES {
         bail!(
-            "release status fixture {} exceeds maximum supported size of {} bytes",
-            path.display(),
+            "release status fixture exceeds maximum supported size of {} bytes",
             MAX_FIXTURE_BYTES
         );
     }
-    let receipt: ReleaseStatusReceipt = serde_json::from_slice(&content)
-        .with_context(|| format!("parse release status fixture {}", path.display()))?;
+    let receipt: ReleaseStatusReceipt = serde_json::from_slice(&content).map_err(|error| {
+        anyhow::anyhow!(
+            "invalid release status fixture at line {}, column {}; check the receipt schema",
+            error.line(),
+            error.column()
+        )
+    })?;
     // Read the typed value first to reject duplicate keys. Check the original
     // document as well: Serde maps absent nullable fields to None.
     let schema: serde_json::Value =
@@ -331,35 +393,20 @@ fn load_fixture(path: &Path, expected_tag: &str) -> Result<ReleaseStatusReceipt>
     let document: serde_json::Value = serde_json::from_slice(&content)?;
     if let Err(error) = validator.validate(&document) {
         bail!(
-            "release status fixture {} violates the schema at {}",
-            path.display(),
+            "release status fixture violates the schema at {}",
             error.instance_path()
         );
     }
-    validate_fixture(&receipt, expected_tag, path)?;
+    validate_fixture(&receipt, expected_tag)?;
     Ok(receipt)
 }
 
-fn validate_fixture(receipt: &ReleaseStatusReceipt, expected_tag: &str, path: &Path) -> Result<()> {
-    if receipt.schema != SCHEMA {
-        bail!(
-            "release status fixture {} has schema `{}`; expected `{SCHEMA}`",
-            path.display(),
-            receipt.schema
-        );
-    }
-    if receipt.schema_version != SCHEMA_VERSION {
-        bail!(
-            "release status fixture {} has schema_version {}; expected {SCHEMA_VERSION}",
-            path.display(),
-            receipt.schema_version
-        );
+fn validate_fixture(receipt: &ReleaseStatusReceipt, expected_tag: &str) -> Result<()> {
+    if receipt.schema != SCHEMA || receipt.schema_version != SCHEMA_VERSION {
+        bail!("release status fixture must use schema {SCHEMA} version {SCHEMA_VERSION}");
     }
     if receipt.tag != expected_tag {
-        bail!(
-            "release status fixture tag `{}` does not match requested `{expected_tag}`",
-            receipt.tag
-        );
+        bail!("release status fixture tag does not match the requested tag");
     }
     validate_tag(&receipt.tag)?;
     if receipt.authenticated {
@@ -367,10 +414,7 @@ fn validate_fixture(receipt: &ReleaseStatusReceipt, expected_tag: &str, path: &P
     }
     let expected_version = receipt.tag.strip_prefix('v').unwrap_or(&receipt.tag);
     if receipt.source.expected_version != expected_version {
-        bail!(
-            "release status fixture source expected_version `{}` does not match tag-derived version `{expected_version}`",
-            receipt.source.expected_version
-        );
+        bail!("release status fixture expected_version does not match the tag-derived version");
     }
     if receipt.source.state == ReleaseState::Passed
         && (receipt.source.workspace_version.as_deref() != Some(expected_version)
@@ -489,6 +533,7 @@ fn is_complete(receipt: &ReleaseStatusReceipt) -> bool {
     };
     channel
         && receipt.preflight.is_none()
+        && receipt.preflight_source_sha.is_none()
         && receipt.source.state == ReleaseState::Passed
         && receipt.publication.state == ReleaseState::Passed
         && publication_graph_is_aligned(&receipt.publication)
@@ -519,7 +564,7 @@ fn source_and_publication_match(receipt: &ReleaseStatusReceipt) -> bool {
         .as_deref()
         .zip(receipt.publication.merge_sha.as_deref())
         .is_some_and(|(source, publication)| {
-            !source.is_empty() && source.eq_ignore_ascii_case(publication)
+            validate_sha("source", Some(source)).is_ok() && source.eq_ignore_ascii_case(publication)
         })
 }
 
@@ -590,10 +635,7 @@ fn local_index_issue(
         .output()
         .context("inspect tracked source index")?;
     if !output.status.success() {
-        bail!(
-            "inspect tracked source index failed: {}",
-            String::from_utf8_lossy(&output.stderr).trim()
-        );
+        bail!("inspect tracked source index failed ({})", output.status);
     }
     // Status can miss edits to any entry marked assume-unchanged or
     // skip-worktree. Keep paths as bytes and split only at the first tab.
@@ -633,10 +675,7 @@ fn local_index_issue(
         .output()
         .context("read tagged workspace manifest")?;
     if !tagged.status.success() {
-        bail!(
-            "read tagged workspace manifest failed: {}",
-            String::from_utf8_lossy(&tagged.stderr).trim()
-        );
+        bail!("read tagged workspace manifest failed ({})", tagged.status);
     }
     let tagged_version = manifest_version(std::str::from_utf8(&tagged.stdout)?)?;
     Ok((tagged_version.as_deref() != Some(version))
@@ -653,11 +692,7 @@ fn local_head_sha(workspace_root: &Path, git: &OsStr) -> Result<Option<String>> 
         if output.status.code() == Some(128) && is_unresolved_head_error(&stderr) {
             return Ok(None);
         }
-        bail!(
-            "resolve current Git HEAD failed with status {}: {}",
-            output.status,
-            stderr.trim()
-        );
+        bail!("resolve current Git HEAD failed ({})", output.status);
     }
     Ok(Some(
         String::from_utf8(output.stdout)
@@ -679,11 +714,7 @@ fn local_has_tracked_changes(workspace_root: &Path, git: &OsStr) -> Result<bool>
         .output()
         .context("inspect tracked Git source")?;
     if !output.status.success() {
-        bail!(
-            "tracked Git status failed with status {}: {}",
-            output.status,
-            String::from_utf8_lossy(&output.stderr).trim()
-        );
+        bail!("tracked Git status failed ({})", output.status);
     }
     Ok(!output.stdout.is_empty())
 }
@@ -706,8 +737,11 @@ fn validate_sha(name: &str, value: Option<&str>) -> Result<()> {
         bail!("passed {name} evidence must contain a SHA");
     };
     let valid_length = matches!(value.len(), 40 | 64);
-    if !valid_length || !value.bytes().all(|byte| byte.is_ascii_hexdigit()) {
-        bail!("passed {name} evidence has an invalid Git SHA `{value}`");
+    if !valid_length
+        || !value.bytes().all(|byte| byte.is_ascii_hexdigit())
+        || value.bytes().all(|byte| byte == b'0')
+    {
+        bail!("passed {name} evidence has an invalid or null Git SHA");
     }
     Ok(())
 }
@@ -738,11 +772,7 @@ fn local_tag_sha(workspace_root: &Path, tag: &str, git: &OsStr) -> Result<Option
         if output.status.code() == Some(1) {
             return Ok(None);
         }
-        bail!(
-            "inspect local Git tag `{tag}` failed with status {}: {}",
-            output.status,
-            String::from_utf8_lossy(&output.stderr).trim()
-        );
+        bail!("inspect local Git tag `{tag}` failed ({})", output.status);
     }
     let commit_reference = format!("{reference}^{{commit}}");
     let output = local_git_command(workspace_root, git)
@@ -751,8 +781,8 @@ fn local_tag_sha(workspace_root: &Path, tag: &str, git: &OsStr) -> Result<Option
         .context("resolve local Git tag commit")?;
     if !output.status.success() {
         bail!(
-            "local Git tag `{tag}` exists but does not resolve to a commit: {}",
-            String::from_utf8_lossy(&output.stderr).trim()
+            "local Git tag `{tag}` exists but does not resolve to a commit ({})",
+            output.status
         );
     }
     let sha = String::from_utf8(output.stdout).context("Git tag SHA is not UTF-8")?;
@@ -833,19 +863,22 @@ fn replace_receipt(path: &Path, write: impl FnOnce(&mut fs::File) -> Result<()>)
         .parent()
         .filter(|parent| !parent.as_os_str().is_empty())
         .unwrap_or_else(|| Path::new("."));
-    fs::create_dir_all(parent).with_context(|| format!("create {}", parent.display()))?;
+    fs::create_dir_all(parent).context("create release status output directory")?;
     let mut pending = tempfile::Builder::new()
         .prefix(".tokmd-release-status-")
         .tempfile_in(parent)
-        .context("prepare release status temporary file")?;
+        // tempfile includes its private destination path in the error chain.
+        .map_err(|error| {
+            anyhow::anyhow!("prepare release status temporary file ({:?})", error.kind())
+        })?;
     write(pending.as_file_mut())?;
     pending
         .as_file()
         .sync_all()
         .context("sync release status")?;
-    pending
-        .persist(path)
-        .with_context(|| format!("install release status {}", path.display()))?;
+    pending.persist(path).map_err(|error| {
+        anyhow::anyhow!("install release status output ({:?})", error.error.kind())
+    })?;
     Ok(())
 }
 
@@ -1022,6 +1055,21 @@ mod tests {
     }
 
     #[test]
+    fn null_object_ids_are_not_commit_evidence() -> Result<()> {
+        let mut receipt = complete_fixture();
+        for width in [40, 64] {
+            receipt.source.sha = Some("0".repeat(width));
+            receipt
+                .publication
+                .merge_sha
+                .clone_from(&receipt.source.sha);
+            ensure!(validate_fixture(&receipt, &receipt.tag).is_err());
+            ensure!(!is_complete(&receipt));
+        }
+        Ok(())
+    }
+
+    #[test]
     fn stable_evidence_cannot_complete_any_other_channel() -> Result<()> {
         let mut unprefixed = complete_fixture();
         unprefixed.tag = "1.15.1".to_owned();
@@ -1035,9 +1083,9 @@ mod tests {
                 !is_complete(&fixture),
                 "stable completion leaked to {version}"
             );
-            ensure!(validate_fixture(&fixture, &fixture.tag, Path::new("fixture.json")).is_err());
+            ensure!(validate_fixture(&fixture, &fixture.tag).is_err());
             fixture.complete = false;
-            validate_fixture(&fixture, &fixture.tag, Path::new("fixture.json"))?;
+            validate_fixture(&fixture, &fixture.tag)?;
         }
         Ok(())
     }
@@ -1068,6 +1116,7 @@ mod tests {
             },
             git_tag: passed("tag"),
             preflight: None,
+            preflight_source_sha: None,
             github_release: passed("release"),
             assets: passed("assets"),
             registry: passed("registry"),
@@ -1115,11 +1164,76 @@ mod tests {
         if !is_complete(&fixture) {
             bail!("hex letter case must not change commit identity");
         }
-        validate_fixture(&fixture, "v1.15.1", Path::new("fixture.json"))?;
+        validate_fixture(&fixture, "v1.15.1")?;
         fixture.source.sha = None;
         fixture.publication.merge_sha = None;
         if is_complete(&fixture) {
             bail!("absent commit identities cannot prove completion");
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn release_status_schema_separates_pre_tag_evidence_from_tagged_source() -> Result<()> {
+        let schema =
+            serde_json::from_str(include_str!("../../../docs/release-status.schema.json"))?;
+        let validator = jsonschema::validator_for(&schema)?;
+        let mut receipt = complete_fixture();
+        receipt.source.sha = None;
+        receipt.source.state = ReleaseState::Missing;
+        receipt.git_tag.state = ReleaseState::Missing;
+        receipt.complete = false;
+        let sha = "c".repeat(40);
+        for state in [
+            ReleaseState::Pending,
+            ReleaseState::Passed,
+            ReleaseState::Failed,
+            ReleaseState::NotRun,
+            ReleaseState::Unavailable,
+        ] {
+            let fact = state_fact(
+                state,
+                "component observation",
+                Some("workflow attempt".to_string()),
+            );
+            attach_preflight(&mut receipt, fact, Some(sha.clone()));
+            let live = serde_json::to_value(&receipt)?;
+            ensure!(validator.is_valid(&live), "invalid pre-tag {state:?}");
+            ensure!(!is_complete(&receipt));
+            ensure!(serde_json::from_value::<ReleaseStatusReceipt>(live.clone()).is_err());
+            if state == ReleaseState::Unavailable {
+                ensure!(live.get("preflight_source_sha").is_none());
+                continue;
+            }
+            ensure!(
+                live.get("preflight_source_sha")
+                    .and_then(serde_json::Value::as_str)
+                    == Some(sha.as_str())
+            );
+            for (path, invalid) in [
+                ("/preflight_source_sha", serde_json::json!("0".repeat(40))),
+                ("/preflight_source_sha", serde_json::Value::Null),
+                ("/git_tag/state", serde_json::json!("passed")),
+                ("/source/sha", serde_json::json!(sha)),
+                ("/complete", serde_json::json!(true)),
+            ] {
+                let mut bad = live.clone();
+                *bad.pointer_mut(path).context("fixture field")? = invalid;
+                ensure!(!validator.is_valid(&bad), "accepted mismatched {path}");
+            }
+            let mut missing = live.clone();
+            missing
+                .as_object_mut()
+                .context("fixture")?
+                .remove("preflight_source_sha");
+            ensure!(!validator.is_valid(&missing));
+            let mut absent = live;
+            absent
+                .as_object_mut()
+                .context("fixture")?
+                .remove("preflight");
+            ensure!(!validator.is_valid(&absent));
+            ensure!(serde_json::from_value::<ReleaseStatusReceipt>(absent).is_err());
         }
         Ok(())
     }
@@ -1206,7 +1320,7 @@ mod tests {
         }
         for complete in [true, false] {
             fixture.complete = complete;
-            if validate_fixture(&fixture, "v1.15.1", Path::new("fixture.json")).is_ok() {
+            if validate_fixture(&fixture, "v1.15.1").is_ok() {
                 bail!("contradictory passed commit identities were accepted");
             }
         }
@@ -1230,8 +1344,7 @@ mod tests {
     fn fixture_validation_rejects_stale_complete_claims() -> Result<()> {
         let mut fixture = complete_fixture();
         fixture.action_alias.state = ReleaseState::Pending;
-        let path = Path::new("fixture.json");
-        if validate_fixture(&fixture, "v1.15.1", path).is_ok() {
+        if validate_fixture(&fixture, "v1.15.1").is_ok() {
             bail!("stale complete claim should be rejected");
         }
         Ok(())
@@ -1266,7 +1379,7 @@ mod tests {
         ensure!(load_fixture(temp.path(), "v1.15.1").is_err());
         let mut blank = complete_fixture();
         blank.assets.evidence = Some("  ".to_string());
-        ensure!(validate_fixture(&blank, &blank.tag, temp.path()).is_err());
+        ensure!(validate_fixture(&blank, &blank.tag).is_err());
         Ok(())
     }
 
@@ -1290,13 +1403,13 @@ mod tests {
     fn fixture_validation_rejects_contradictory_source_evidence() -> Result<()> {
         let mut fixture = complete_fixture();
         fixture.source.expected_version = "1.15.0".to_string();
-        if validate_fixture(&fixture, "v1.15.1", Path::new("fixture.json")).is_ok() {
+        if validate_fixture(&fixture, "v1.15.1").is_ok() {
             bail!("tag and source expected version must agree");
         }
 
         let mut fixture = complete_fixture();
         fixture.source.sha = None;
-        if validate_fixture(&fixture, "v1.15.1", Path::new("fixture.json")).is_ok() {
+        if validate_fixture(&fixture, "v1.15.1").is_ok() {
             bail!("passed source evidence must include a SHA");
         }
         Ok(())
@@ -1306,7 +1419,7 @@ mod tests {
     fn fixture_validation_rejects_missing_publication_merge_sha() -> Result<()> {
         let mut fixture = complete_fixture();
         fixture.publication.merge_sha = None;
-        if validate_fixture(&fixture, "v1.15.1", Path::new("fixture.json")).is_ok() {
+        if validate_fixture(&fixture, "v1.15.1").is_ok() {
             bail!("passed publication evidence must include a merge SHA");
         }
         Ok(())
@@ -1316,13 +1429,13 @@ mod tests {
     fn fixture_validation_rejects_malformed_passed_shas() -> Result<()> {
         let mut fixture = complete_fixture();
         fixture.source.sha = Some("not-a-sha".to_string());
-        if validate_fixture(&fixture, "v1.15.1", Path::new("fixture.json")).is_ok() {
+        if validate_fixture(&fixture, "v1.15.1").is_ok() {
             bail!("passed source evidence must contain a valid Git SHA");
         }
 
         let mut fixture = complete_fixture();
         fixture.publication.merge_sha = Some("f".repeat(39));
-        if validate_fixture(&fixture, "v1.15.1", Path::new("fixture.json")).is_ok() {
+        if validate_fixture(&fixture, "v1.15.1").is_ok() {
             bail!("passed publication evidence must contain a valid Git SHA");
         }
         Ok(())
@@ -1345,25 +1458,25 @@ mod tests {
     fn fixture_validation_rejects_missing_passed_surface_evidence() -> Result<()> {
         let mut fixture = complete_fixture();
         fixture.github_release.evidence = None;
-        if validate_fixture(&fixture, "v1.15.1", Path::new("fixture.json")).is_ok() {
+        if validate_fixture(&fixture, "v1.15.1").is_ok() {
             bail!("passed surfaces must carry evidence");
         }
 
         let mut fixture = complete_fixture();
         fixture.publication.parent_count = None;
-        if validate_fixture(&fixture, "v1.15.1", Path::new("fixture.json")).is_ok() {
+        if validate_fixture(&fixture, "v1.15.1").is_ok() {
             bail!("passed publication must carry graph evidence");
         }
 
         let mut fixture = complete_fixture();
         fixture.source.detail = None;
-        if validate_fixture(&fixture, "v1.15.1", Path::new("fixture.json")).is_ok() {
+        if validate_fixture(&fixture, "v1.15.1").is_ok() {
             bail!("passed source must carry detail evidence");
         }
 
         let mut fixture = complete_fixture();
         fixture.publication.detail = None;
-        if validate_fixture(&fixture, "v1.15.1", Path::new("fixture.json")).is_ok() {
+        if validate_fixture(&fixture, "v1.15.1").is_ok() {
             bail!("passed publication must carry detail evidence");
         }
         Ok(())
@@ -1405,7 +1518,7 @@ mod tests {
             .with_context(|| format!("run git {:?}", args))?;
         if !output.status.success() {
             bail!(
-                "git {:?} failed with status {}: {}",
+                "git {:?} failed ({}): {}",
                 args,
                 output.status,
                 String::from_utf8_lossy(&output.stderr).trim()
@@ -1612,7 +1725,7 @@ mod tests {
         fixture.consumer_proof.state = ReleaseState::NotRun;
         fixture.wasm.state = ReleaseState::NotSupported;
         fixture.complete = false;
-        validate_fixture(&fixture, "v1.15.1", Path::new("fixture.json"))?;
+        validate_fixture(&fixture, "v1.15.1")?;
         if is_complete(&fixture) {
             bail!("incomplete fixture states must not produce a complete receipt");
         }

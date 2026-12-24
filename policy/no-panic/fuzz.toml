@@ -1,0 +1,79 @@
+# Approved panic-family entries. See docs/NO_PANIC_POLICY.md.
+
+schema_version = "0.3"
+
+[[allow]]
+id = "panic-20710"
+path = "fuzz/fuzz_targets/fuzz_ffi_envelope.rs"
+family = "panic_macro"
+classification = "fixture"
+owner = "fuzz"
+explanation = "fuzz harness fixture; migrate when harness supports fallible setup"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "macro_invocation"
+container = "assert_result_eq"
+callee = "panic"
+receiver_fingerprint = "\"mismatched results: left={a:?} right={b:?}\""
+
+[allow.last_seen]
+line = 25
+column = 18
+
+[[allow]]
+id = "panic-20711"
+path = "fuzz/fuzz_targets/fuzz_math_stats.rs"
+family = "range_indexing"
+classification = "fixture"
+owner = "fuzz"
+explanation = "fuzz harness fixture; migrate when harness supports fallible setup"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "indexing"
+container = "read_u64"
+callee = "[]"
+receiver_fingerprint = "arr[.. len]"
+
+[allow.last_seen]
+line = 11
+column = 4
+
+[[allow]]
+id = "panic-20712"
+path = "fuzz/fuzz_targets/fuzz_math_stats.rs"
+family = "range_indexing"
+classification = "fixture"
+owner = "fuzz"
+explanation = "fuzz harness fixture; migrate when harness supports fallible setup"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "indexing"
+container = "read_u64"
+callee = "[]"
+receiver_fingerprint = "bytes[.. len]"
+
+[allow.last_seen]
+line = 11
+column = 32
+
+[[allow]]
+id = "panic-20713"
+path = "fuzz/fuzz_targets/fuzz_run_json.rs"
+family = "expect"
+classification = "fixture"
+owner = "fuzz"
+explanation = "fuzz harness fixture; migrate when harness supports fallible setup"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "method_call"
+container = "assert_envelope_shape"
+callee = "expect"
+receiver_fingerprint = "serde_json :: from_str (& result)"
+
+[allow.last_seen]
+line = 24
+column = 8

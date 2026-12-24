@@ -471,18 +471,18 @@ Options:
           Also emit analysis receipts using this preset
 
           Possible values:
-          - receipt:      Core derived metrics: density, distribution, and COCOMO.
-          - estimate:     Effort estimation with model and cost projections.
+          - receipt:      Core metrics, duplicates, Git history, complexity and API surface.
+          - estimate:     Effort in person-months, schedule and staffing.
           - bun-ub:       Manual-candidate UB review packet analysis.
-          - health:       Receipt metrics plus TODO density and health indicators.
-          - risk:         Health metrics plus git hotspots, coupling, and freshness.
+          - health:       TODO density and code complexity.
+          - risk:         Git hotspots, coupling, freshness and code complexity.
           - supply:       Supply-chain assets, dependency locks, and dependency manifests.
           - architecture: Import graph and architecture-oriented relationships.
           - topics:       Semantic topic clouds and repository themes.
           - security:     License radar and entropy-oriented security profiling.
           - identity:     Repository archetype and organizational identity signals.
           - git:          Predictive churn and advanced git history metrics.
-          - deep:         All supported analysis families except fun outputs.
+          - deep:         Broad content, structure and Git analysis.
           - fun:          Eco-label and novelty-oriented outputs.
 
       --hidden
@@ -581,18 +581,18 @@ Options:
           Analysis preset to run [default: receipt]
 
           Possible values:
-          - receipt:      Core derived metrics: density, distribution, and COCOMO.
-          - estimate:     Effort estimation with model and cost projections.
+          - receipt:      Core metrics, duplicates, Git history, complexity and API surface.
+          - estimate:     Effort in person-months, schedule and staffing.
           - bun-ub:       Manual-candidate UB review packet analysis.
-          - health:       Receipt metrics plus TODO density and health indicators.
-          - risk:         Health metrics plus git hotspots, coupling, and freshness.
+          - health:       TODO density and code complexity.
+          - risk:         Git hotspots, coupling, freshness and code complexity.
           - supply:       Supply-chain assets, dependency locks, and dependency manifests.
           - architecture: Import graph and architecture-oriented relationships.
           - topics:       Semantic topic clouds and repository themes.
           - security:     License radar and entropy-oriented security profiling.
           - identity:     Repository archetype and organizational identity signals.
           - git:          Predictive churn and advanced git history metrics.
-          - deep:         All supported analysis families except fun outputs.
+          - deep:         Broad content, structure and Git analysis.
           - fun:          Eco-label and novelty-oriented outputs.
 
       --config <MODE>
@@ -743,23 +743,13 @@ Examples:
 ```
 <!-- /HELP: analyze -->
 
-**Presets**:
+**Choosing a preset**
 
-| Preset | Includes |
-| :--- | :--- |
-| `receipt` | Core derived metrics (totals, density, distribution, COCOMO) |
-| `estimate` | Effort-focused analysis with model selection and optional base/head deltas |
-| `bun-ub` | Scoped Bun UB review evidence: effort delta, git/churn, imports, complexity, API surface, and duplicate signals |
-| `health` | `receipt` + TODO density |
-| `risk` | `health` + git hotspots, coupling, freshness |
-| `supply` | `risk` + assets + dependency lockfile summary |
-| `architecture` | `supply` + import graph |
-| `topics` | Semantic topic clouds (TF-IDF on paths) |
-| `security` | License radar + entropy profiling |
-| `identity` | Archetype detection + corporate fingerprint |
-| `git` | Predictive churn + advanced git metrics |
-| `deep` | Everything (except fun) |
-| `fun` | Eco-label, novelty outputs |
+Each preset requests its own analyses. Use `health` for TODO density and
+complexity, or `risk` for complexity and Git history. The
+[preset table](design.md#preset-system) lists all 13 presets.
+For effort in person-months, schedule and staffing, choose `estimate`.
+Pass both `--effort-base-ref` and `--effort-head-ref` for a comparison.
 
 **Examples**:
 ```bash
@@ -922,18 +912,18 @@ Options:
           Optional analysis preset to use for the badge
 
           Possible values:
-          - receipt:      Core derived metrics: density, distribution, and COCOMO.
-          - estimate:     Effort estimation with model and cost projections.
+          - receipt:      Core metrics, duplicates, Git history, complexity and API surface.
+          - estimate:     Effort in person-months, schedule and staffing.
           - bun-ub:       Manual-candidate UB review packet analysis.
-          - health:       Receipt metrics plus TODO density and health indicators.
-          - risk:         Health metrics plus git hotspots, coupling, and freshness.
+          - health:       TODO density and code complexity.
+          - risk:         Git hotspots, coupling, freshness and code complexity.
           - supply:       Supply-chain assets, dependency locks, and dependency manifests.
           - architecture: Import graph and architecture-oriented relationships.
           - topics:       Semantic topic clouds and repository themes.
           - security:     License radar and entropy-oriented security profiling.
           - identity:     Repository archetype and organizational identity signals.
           - git:          Predictive churn and advanced git history metrics.
-          - deep:         All supported analysis families except fun outputs.
+          - deep:         Broad content, structure and Git analysis.
           - fun:          Eco-label and novelty-oriented outputs.
 
       --git
@@ -2289,18 +2279,18 @@ Options:
           Analysis preset used to generate analyze.md and analyze.json
 
           Possible values:
-          - receipt:      Core derived metrics: density, distribution, and COCOMO.
-          - estimate:     Effort estimation with model and cost projections.
+          - receipt:      Core metrics, duplicates, Git history, complexity and API surface.
+          - estimate:     Effort in person-months, schedule and staffing.
           - bun-ub:       Manual-candidate UB review packet analysis.
-          - health:       Receipt metrics plus TODO density and health indicators.
-          - risk:         Health metrics plus git hotspots, coupling, and freshness.
+          - health:       TODO density and code complexity.
+          - risk:         Git hotspots, coupling, freshness and code complexity.
           - supply:       Supply-chain assets, dependency locks, and dependency manifests.
           - architecture: Import graph and architecture-oriented relationships.
           - topics:       Semantic topic clouds and repository themes.
           - security:     License radar and entropy-oriented security profiling.
           - identity:     Repository archetype and organizational identity signals.
           - git:          Predictive churn and advanced git history metrics.
-          - deep:         All supported analysis families except fun outputs.
+          - deep:         Broad content, structure and Git analysis.
           - fun:          Eco-label and novelty-oriented outputs.
 
           [default: bun-ub]
@@ -2665,18 +2655,18 @@ Options:
           Analysis preset (for compute-then-gate mode)
 
           Possible values:
-          - receipt:      Core derived metrics: density, distribution, and COCOMO.
-          - estimate:     Effort estimation with model and cost projections.
+          - receipt:      Core metrics, duplicates, Git history, complexity and API surface.
+          - estimate:     Effort in person-months, schedule and staffing.
           - bun-ub:       Manual-candidate UB review packet analysis.
-          - health:       Receipt metrics plus TODO density and health indicators.
-          - risk:         Health metrics plus git hotspots, coupling, and freshness.
+          - health:       TODO density and code complexity.
+          - risk:         Git hotspots, coupling, freshness and code complexity.
           - supply:       Supply-chain assets, dependency locks, and dependency manifests.
           - architecture: Import graph and architecture-oriented relationships.
           - topics:       Semantic topic clouds and repository themes.
           - security:     License radar and entropy-oriented security profiling.
           - identity:     Repository archetype and organizational identity signals.
           - git:          Predictive churn and advanced git history metrics.
-          - deep:         All supported analysis families except fun outputs.
+          - deep:         Broad content, structure and Git analysis.
           - fun:          Eco-label and novelty-oriented outputs.
 
       --format <FORMAT>

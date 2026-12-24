@@ -1,5 +1,5 @@
 //! Withdraw the previous manifest first and advertise the new one last.
-use super::{DestinationError, Generation, StagedWriter, boundary};
+use super::{DestinationError, Generation, StagedWriter, boundary, recovery_name};
 use anyhow::{Result, bail, ensure};
 use std::fs::{self, File};
 use std::io::{self, Write};
@@ -14,18 +14,28 @@ struct Switch<'a> {
     rewritten: Vec<&'a str>,
 }
 
-pub(super) fn replace(mut generation: Generation, names: &[&str]) -> Result<()> {
+pub(super) fn replace(generation: Generation, names: &[&str]) -> Result<()> {
+    replace_and_retire(generation, names, &[])
+}
+
+/// Retired members need the same rollback protection as replacements. Save
+/// them after withdrawing the index, but never install them in the new set.
+pub(super) fn replace_and_retire(
+    mut generation: Generation,
+    names: &[&str],
+    retired: &[&str],
+) -> Result<()> {
     let mut switch = Switch {
         dest: &generation.dest,
         stage: &generation.stage,
-        saved: Vec::with_capacity(names.len()),
+        saved: Vec::with_capacity(names.len() + retired.len()),
         installed: Vec::with_capacity(names.len()),
         rewritten: Vec::with_capacity(names.len()),
     };
 
     // On an interrupted switch or a failed recovery, leave the reservation and backups intact.
     generation.keep = true;
-    let result = switch.apply(names);
+    let result = switch.apply(names, retired);
     if let Err(error) = &result
         && let Err(rollback) = switch.rollback()
     {
@@ -34,21 +44,33 @@ pub(super) fn replace(mut generation: Generation, names: &[&str]) -> Result<()> 
             generation.stage.display()
         )));
     }
-    generation.keep = false;
-    result
+    if result.is_err() {
+        generation.keep = false;
+        return result;
+    }
+
+    // The index is visible. Never roll back on a cleanup error, and never
+    // let Drop retry cleanup after a new writer can own this directory.
+    generation.cleanup().map_err(|error| {
+        DestinationError(format!(
+            "Bundle published but staging cleanup failed at {}: {error}",
+            generation.stage.display()
+        ))
+        .into()
+    })
 }
 
 impl<'a> Switch<'a> {
     fn original(&self, name: &str) -> PathBuf {
-        self.stage.join(format!("original-{name}"))
+        self.stage.join(recovery_name("original", name))
     }
 
     fn backup(&self, name: &str) -> PathBuf {
-        self.stage.join(format!("previous-{name}"))
+        self.stage.join(recovery_name("previous", name))
     }
 
-    fn apply(&mut self, names: &[&'a str]) -> Result<()> {
-        for &name in names.iter().rev() {
+    fn apply(&mut self, names: &[&'a str], retired: &[&'a str]) -> Result<()> {
+        for &name in names.iter().rev().chain(retired) {
             self.withdraw(name)?;
         }
         for &name in names {
@@ -93,9 +115,7 @@ impl<'a> Switch<'a> {
         let staged = self.stage.join(name);
         let source = if self.saved.contains(&name) {
             let path = self.original(name);
-            // The first write can fail after truncation, so record it up front.
-            self.rewritten.push(name);
-            overwrite_existing(&staged, &path)?;
+            overwrite_existing(&staged, &path, || self.rewritten.push(name))?;
             path
         } else {
             staged
@@ -118,7 +138,7 @@ impl<'a> Switch<'a> {
         // Stop at the first recovery failure. Never restore a manifest over mixed payloads.
         for &name in self.saved.iter().rev() {
             if self.rewritten.contains(&name) {
-                overwrite_existing(&self.backup(name), &self.original(name))?;
+                overwrite_existing(&self.backup(name), &self.original(name), || {})?;
             }
             fs::rename(self.original(name), self.dest.join(name))?;
         }
@@ -126,14 +146,36 @@ impl<'a> Switch<'a> {
     }
 }
 
-fn overwrite_existing(source: &Path, dest: &Path) -> io::Result<()> {
+fn overwrite_existing(source: &Path, dest: &Path, before_write: impl FnOnce()) -> io::Result<()> {
     let mut input = File::open(source)?;
-    let mut output = StagedWriter {
-        file: File::options().write(true).truncate(true).open(dest)?,
-        path: dest,
-    };
-    io::copy(&mut input, &mut output)?;
-    output.flush()?;
+    let file = File::options().write(true).open(dest)?;
+    // Renaming a file does not invalidate an open reader. Acquire its lock
+    // before truncation, leaving a busy original intact for a simple rename.
+    file.try_lock().map_err(|err| {
+        let err = io::Error::from(err);
+        let retry = if err.kind() == io::ErrorKind::WouldBlock {
+            ". Retry after readers have finished"
+        } else {
+            ""
+        };
+        io::Error::new(
+            err.kind(),
+            format!(
+                "Cannot lock {} for replacement: {err}{retry}",
+                dest.display()
+            ),
+        )
+    })?;
+    before_write();
+    let mut output = StagedWriter { file, path: dest };
+    let written = output
+        .file
+        .set_len(0)
+        .and_then(|()| io::copy(&mut input, &mut output))
+        .and_then(|_| output.flush());
+    // A fork in another thread can retain the open file until exec. Release
+    // the lock explicitly even on a failed write so rollback can reacquire it.
+    written.and(output.file.unlock())?;
     drop(output);
     verify_copy(source, dest)
 }

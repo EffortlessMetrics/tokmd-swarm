@@ -1,7 +1,6 @@
-//! Bind downloaded preflight evidence to a GitHub Actions dispatch and a verified tag.
+//! Bind downloaded preflight evidence to a GitHub dispatch and an explicit Git source.
 
 use sha2::{Digest, Sha256};
-use std::fs::OpenOptions;
 use std::io::Read;
 use std::path::Path;
 
@@ -46,25 +45,12 @@ fn lower_hex(value: &str) -> bool {
 }
 
 fn commit_id(value: &str) -> bool {
-    matches!(value.len(), 40 | 64) && lower_hex(value)
+    super::validate_sha("preflight commit", Some(value)).is_ok() && lower_hex(value)
 }
 
 impl Manifest {
     fn read(path: &Path, tag: &str, sha: &str, version: &str) -> Result<Self> {
-        ensure!(
-            std::fs::metadata(path)?.is_file(),
-            "expected a regular manifest file"
-        );
-        let mut options = OpenOptions::new();
-        options.read(true);
-        // A concurrent replacement with a FIFO must not stall the subsequent descriptor check.
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::OpenOptionsExt;
-            options.custom_flags(libc::O_NONBLOCK);
-        }
-        let f = options.open(path).context("open preflight expectations")?;
-        ensure!(f.metadata()?.is_file(), "expected a regular manifest file");
+        let f = super::open_regular(path, "manifest")?;
         let mut bytes = Vec::new();
         f.take(16385).read_to_end(&mut bytes)?;
         ensure!(bytes.len() <= 16384, "oversized preflight manifest");
@@ -108,12 +94,58 @@ impl Manifest {
     }
 }
 
-pub(super) fn verify(path: &Path, tag: &str, source: &str, version: &str) -> StateFact {
-    match Manifest::read(path, tag, source, version).and_then(|m| observe(&m, version)) {
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum Binding {
+    Tag,
+    ProtectedMain,
+}
+
+impl Binding {
+    fn check_remote(self, client: &github::Client, m: &Manifest) -> Result<()> {
+        match self {
+            Self::Tag => client.check_tag(&m.repository, &m.tag, &m.source_sha),
+            Self::ProtectedMain => check_main(
+                &client.json(&format!("repos/{}/branches/main", m.repository))?,
+                &m.source_sha,
+            ),
+        }
+    }
+
+    fn check_producer(self, run: &Value, m: &Manifest) -> Result<()> {
+        check_run(run, m)?;
+        if self == Self::ProtectedMain {
+            ensure!(
+                field(run, "/head_branch") == "main"
+                    && field(run, "/head_sha") == m.source_sha.as_str(),
+                "pre-tag workflow did not run on the selected main commit"
+            );
+        }
+        Ok(())
+    }
+}
+
+fn check_main(branch: &Value, sha: &str) -> Result<()> {
+    ensure!(
+        field(branch, "/name") == "main"
+            && field(branch, "/protected") == true
+            && field(branch, "/commit/sha") == sha,
+        "protected main does not match the selected source"
+    );
+    Ok(())
+}
+
+pub(super) fn verify(
+    path: &Path,
+    tag: &str,
+    source: &str,
+    version: &str,
+    binding: Binding,
+) -> StateFact {
+    match Manifest::read(path, tag, source, version).and_then(|m| observe(&m, version, binding)) {
         Ok(fact) => fact,
         Err(error) => state_fact(
             ReleaseState::Unavailable,
-            &format!("Preflight evidence unavailable: {error:#}"),
+            &format!("Preflight evidence unavailable: {error}"),
             None,
         ),
     }
@@ -310,16 +342,16 @@ fn pending_fact(run: &Value, workflow: &[u8]) -> Result<Option<StateFact>> {
     }
 }
 
-fn observe(m: &Manifest, version: &str) -> Result<StateFact> {
+fn observe(m: &Manifest, version: &str, binding: Binding) -> Result<StateFact> {
     let client = github::Client::new();
     let repo = format!("repos/{}", m.repository);
-    client.check_tag(&m.repository, &m.tag, &m.source_sha)?;
+    binding.check_remote(&client, m)?;
     let attempt = format!(
         "{repo}/actions/runs/{}/attempts/{}",
         m.run_id, m.run_attempt
     );
     let run = client.json(&attempt)?;
-    check_run(&run, m)?;
+    binding.check_producer(&run, m)?;
     let run_head = field(&run, "/head_sha")
         .as_str()
         .context("missing workflow revision")?;
@@ -349,14 +381,16 @@ fn observe(m: &Manifest, version: &str) -> Result<StateFact> {
         client.bytes(&format!("{attempt}/logs"), MAX_ARCHIVE)?,
         step,
         m,
-    )?;
+    )
+    .context("attempt upload log did not attest the selected artifact and digest")?;
     let blob = client.bytes(&format!("{endpoint}/zip"), MAX_ARCHIVE)?;
     ensure!(
         blob.len() as u64 == size,
         "artifact download length mismatch"
     );
     check_digest(&blob, &m.artifact_digest)?;
-    let mut fact = preflight_archive::verify_archive(blob, m, version)?;
+    let mut fact = preflight_archive::verify_archive(blob, m, version)
+        .context("invalid preflight archive, receipt or command observations")?;
     let enforcement = field(job, "/steps")
         .as_array()
         .context("missing producer steps")?
@@ -370,10 +404,10 @@ fn observe(m: &Manifest, version: &str) -> Result<StateFact> {
     {
         bail!("receipt pass disagrees with the producer's terminal decision");
     }
-    // A rerun or tag move while downloading evidence invalidates a pass.
+    // A rerun or source-ref move while downloading evidence invalidates a pass.
     if fact.state == ReleaseState::Passed {
         let latest = client.json(&format!("{repo}/actions/runs/{}", m.run_id))?;
-        check_run(&latest, m)?;
+        binding.check_producer(&latest, m)?;
         ensure!(
             field(&latest, "/repository/id").as_u64() == Some(repo_id)
                 && field(&latest, "/head_sha") == run_head
@@ -381,12 +415,17 @@ fn observe(m: &Manifest, version: &str) -> Result<StateFact> {
                 && field(&latest, "/conclusion") == "success",
             "preflight producer changed during verification"
         );
-        client.check_tag(&m.repository, &m.tag, &m.source_sha)?;
+        binding.check_remote(&client, m)?;
     }
     fact.evidence = Some(format!(
         "https://github.com/{}/actions/runs/{}/attempts/{} job={} artifact={} {}",
         m.repository, m.run_id, m.run_attempt, m.job_id, m.artifact_id, m.artifact_digest
     ));
+    if binding == Binding::ProtectedMain
+        && let Some(ref mut evidence) = fact.evidence
+    {
+        evidence.push_str(&format!(" pre-tag protected-main={}", m.source_sha));
+    }
     Ok(fact)
 }
 

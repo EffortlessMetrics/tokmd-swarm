@@ -1387,27 +1387,62 @@ fn generic_ci_docs_open_route_receipt_before_proof_plan() {
     }
 }
 
+// Coverage only runs on selected PRs. Keep its tool requirements in the
+// ordinary Rust suite too. Check the latest setup before the actual probe.
+fn coverage_tools_before_probe(workflow: &str) -> Result<()> {
+    let mut in_setup = false;
+    let mut components = None;
+    for raw in workflow.lines() {
+        let line = raw.split_once('#').map_or(raw, |(code, _)| code).trim();
+        if line == "cargo fmt --version" {
+            let tools: &str = components.context("coverage setup needs explicit components")?;
+            for tool in ["llvm-tools-preview", "rustfmt"] {
+                ensure!(
+                    tools.split(',').any(|name| name.trim() == tool),
+                    "coverage toolchain is missing {tool}"
+                );
+            }
+            return Ok(());
+        }
+        if line.starts_with("- ") {
+            in_setup = false;
+        }
+        let field = line.strip_prefix("- ").unwrap_or(line);
+        if let Some(action) = field.strip_prefix("uses:") {
+            in_setup = action
+                .trim()
+                .trim_matches(['\'', '"'])
+                .starts_with("dtolnay/rust-toolchain@");
+            if in_setup {
+                components = None;
+            }
+        } else if in_setup && let Some(value) = field.strip_prefix("components:") {
+            components = Some(value.trim().trim_matches(['\'', '"']));
+        }
+    }
+    anyhow::bail!("coverage needs a formatter probe before the workspace build")
+}
+
 #[test]
 fn proof_plan_coverage_installs_workspace_test_tools() -> Result<()> {
     let workflow = fs::read_to_string(workspace_root().join(".github/workflows/coverage.yml"))?;
-    let setup = workflow
-        .split("\n      - ")
-        .find(|step| {
-            step.lines()
-                .any(|line| line.trim().starts_with("uses: dtolnay/rust-toolchain@"))
-        })
-        .context("coverage needs a Rust toolchain")?;
-    let components = setup
-        .lines()
-        .find_map(|line| line.trim().strip_prefix("components:"))
-        .context("coverage needs explicit Rust components")?;
-    // The instrumented workspace includes the Cargo alias test's real cargo fmt control.
-    for tool in ["llvm-tools-preview", "rustfmt"] {
-        ensure!(
-            components.split(',').any(|item| item.trim() == tool),
-            "coverage toolchain is missing {tool}"
-        );
+    coverage_tools_before_probe(&workflow)
+}
+
+#[test]
+fn coverage_tools_belong_to_the_last_setup_before_the_probe() -> Result<()> {
+    let setup = r#"
+  - uses: 'dtolnay/rust-toolchain@stable'
+    with:
+      components: "rustfmt, llvm-tools-preview" # either order
+"#;
+    let probe = "  - run: |\n      cargo fmt --version\n";
+    coverage_tools_before_probe(&format!("{setup}{probe}"))?;
+    for required in ["rustfmt", "llvm-tools-preview"] {
+        let replacement = setup.replace(required, "clippy");
+        ensure!(coverage_tools_before_probe(&format!("{setup}{replacement}{probe}")).is_err());
     }
+    ensure!(coverage_tools_before_probe(&format!("{probe}{setup}")).is_err());
     Ok(())
 }
 

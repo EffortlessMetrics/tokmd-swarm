@@ -1,0 +1,1638 @@
+# Approved panic-family entries. See docs/NO_PANIC_POLICY.md.
+
+schema_version = "0.3"
+
+[[allow]]
+id = "panic-20670"
+path = "crates/tokmd-wasm/src/lib.rs"
+family = "expect"
+classification = "test_helper"
+owner = "tokmd-wasm"
+explanation = "test helper; preferred fix is fallible test utilities"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "method_call"
+container = "tests::capabilities_reports_rootless_surface"
+callee = "expect"
+receiver_fingerprint = "serde_json :: from_str (& capabilities_json ())"
+
+[allow.last_seen]
+line = 247
+column = 25
+
+[[allow]]
+id = "panic-20671"
+path = "crates/tokmd-wasm/src/lib.rs"
+family = "expect"
+classification = "test_helper"
+owner = "tokmd-wasm"
+explanation = "test helper; preferred fix is fallible test utilities"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "method_call"
+container = "tests::run_data_json_returns_payload_without_envelope"
+callee = "expect"
+receiver_fingerprint = "run_data_json (\"version\" , \"{}\")"
+
+[allow.last_seen]
+line = 238
+column = 22
+
+[[allow]]
+id = "panic-20672"
+path = "crates/tokmd-wasm/src/lib.rs"
+family = "expect"
+classification = "test_helper"
+owner = "tokmd-wasm"
+explanation = "test helper; preferred fix is fallible test utilities"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "method_call"
+container = "tests::run_data_json_returns_payload_without_envelope"
+callee = "expect"
+receiver_fingerprint = "serde_json :: from_str (& payload)"
+
+[allow.last_seen]
+line = 239
+column = 27
+
+[[allow]]
+id = "panic-20673"
+path = "crates/tokmd-wasm/src/lib.rs"
+family = "expect"
+classification = "test_helper"
+owner = "tokmd-wasm"
+explanation = "test helper; preferred fix is fallible test utilities"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "method_call"
+container = "tests::run_json_analyze_rejects_unsupported_presets"
+callee = "expect"
+receiver_fingerprint = "tokmd_envelope :: ffi :: parse_envelope (& result)"
+
+[allow.last_seen]
+line = 455
+column = 23
+
+[[allow]]
+id = "panic-20674"
+path = "crates/tokmd-wasm/src/lib.rs"
+family = "expect"
+classification = "test_helper"
+owner = "tokmd-wasm"
+explanation = "test helper; preferred fix is fallible test utilities"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "method_call"
+container = "tests::run_json_returns_valid_envelope"
+callee = "expect"
+receiver_fingerprint = "tokmd_envelope :: ffi :: parse_envelope (& result)"
+
+[allow.last_seen]
+line = 230
+column = 23
+
+[[allow]]
+id = "panic-20675"
+path = "crates/tokmd-wasm/src/lib.rs"
+family = "expect"
+classification = "test_helper"
+owner = "tokmd-wasm"
+explanation = "test helper; preferred fix is fallible test utilities"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "method_call"
+container = "tests::run_mode_value_analyze_accepts_nested_case_insensitive_estimate"
+callee = "expect"
+receiver_fingerprint = "run_mode_value (\"analyze\" , & json ! ({ \"inputs\" : fixture_inputs () , \"analyze\" : { \"preset\" : \"Estimate\" } }) ,)"
+
+[allow.last_seen]
+line = 476
+column = 19
+
+[[allow]]
+id = "panic-20676"
+path = "crates/tokmd-wasm/src/lib.rs"
+family = "expect"
+classification = "test_helper"
+owner = "tokmd-wasm"
+explanation = "test helper; preferred fix is fallible test utilities"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "method_call"
+container = "tests::run_mode_value_analyze_estimate_returns_effort_payload"
+callee = "expect"
+receiver_fingerprint = "run_mode_value (\"analyze\" , & json ! ({ \"inputs\" : fixture_inputs () , \"preset\" : \"estimate\" }) ,)"
+
+[allow.last_seen]
+line = 326
+column = 19
+
+[[allow]]
+id = "panic-20677"
+path = "crates/tokmd-wasm/src/lib.rs"
+family = "expect"
+classification = "test_helper"
+owner = "tokmd-wasm"
+explanation = "test helper; preferred fix is fallible test utilities"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "method_call"
+container = "tests::run_mode_value_analyze_receipt_returns_rootless_receipt_payload"
+callee = "expect"
+receiver_fingerprint = "run_mode_value (\"analyze\" , & json ! ({ \"inputs\" : fixture_inputs () , \"preset\" : \"receipt\" }) ,)"
+
+[allow.last_seen]
+line = 350
+column = 19
+
+[[allow]]
+id = "panic-20678"
+path = "crates/tokmd-wasm/src/lib.rs"
+family = "expect"
+classification = "test_helper"
+owner = "tokmd-wasm"
+explanation = "test helper; preferred fix is fallible test utilities"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "method_call"
+container = "tests::run_mode_value_analyze_without_preset_defaults_to_receipt_payload"
+callee = "expect"
+receiver_fingerprint = "run_mode_value (\"analyze\" , & json ! ({ \"inputs\" : fixture_inputs () }) ,)"
+
+[allow.last_seen]
+line = 385
+column = 19
+
+[[allow]]
+id = "panic-20679"
+path = "crates/tokmd-wasm/src/lib.rs"
+family = "expect"
+classification = "test_helper"
+owner = "tokmd-wasm"
+explanation = "test helper; preferred fix is fallible test utilities"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "method_call"
+container = "tests::run_mode_value_export_preserves_logical_paths"
+callee = "expect"
+receiver_fingerprint = "data [\"rows\"] . as_array ()"
+
+[allow.last_seen]
+line = 311
+column = 31
+
+[[allow]]
+id = "panic-20680"
+path = "crates/tokmd-wasm/src/lib.rs"
+family = "expect"
+classification = "test_helper"
+owner = "tokmd-wasm"
+explanation = "test helper; preferred fix is fallible test utilities"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "method_call"
+container = "tests::run_mode_value_export_preserves_logical_paths"
+callee = "expect"
+receiver_fingerprint = "run_mode_value (\"export\" , & json ! ({ \"inputs\" : fixture_inputs () }) ,)"
+
+[allow.last_seen]
+line = 304
+column = 19
+
+[[allow]]
+id = "panic-20681"
+path = "crates/tokmd-wasm/src/lib.rs"
+family = "expect"
+classification = "test_helper"
+owner = "tokmd-wasm"
+explanation = "test helper; preferred fix is fallible test utilities"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "method_call"
+container = "tests::run_mode_value_export_preserves_logical_paths::<closure-0>"
+callee = "expect"
+receiver_fingerprint = "row [\"path\"] . as_str ()"
+
+[allow.last_seen]
+line = 315
+column = 23
+
+[[allow]]
+id = "panic-20682"
+path = "crates/tokmd-wasm/src/lib.rs"
+family = "expect"
+classification = "test_helper"
+owner = "tokmd-wasm"
+explanation = "test helper; preferred fix is fallible test utilities"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "method_call"
+container = "tests::run_mode_value_lang_supports_in_memory_inputs"
+callee = "expect"
+receiver_fingerprint = "run_mode_value (\"lang\" , & json ! ({ \"inputs\" : fixture_inputs () , \"files\" : true }) ,)"
+
+[allow.last_seen]
+line = 288
+column = 19
+
+[[allow]]
+id = "panic-20683"
+path = "crates/tokmd-wasm/src/lib.rs"
+family = "expect"
+classification = "test_helper"
+owner = "tokmd-wasm"
+explanation = "test helper; preferred fix is fallible test utilities"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "method_call"
+container = "tests::validate_analyze_args_accepts_rootless_receipt_and_estimate"
+callee = "expect"
+receiver_fingerprint = "validate_analyze_args_json (r#\"{ \"inputs\": [{ \"path\": \"src/lib.rs\", \"text\": \"pub fn alpha() {}\\n\" }] }\"# ,)"
+
+[allow.last_seen]
+line = 402
+column = 8
+
+[[allow]]
+id = "panic-20684"
+path = "crates/tokmd-wasm/src/lib.rs"
+family = "expect"
+classification = "test_helper"
+owner = "tokmd-wasm"
+explanation = "test helper; preferred fix is fallible test utilities"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "method_call"
+container = "tests::validate_analyze_args_accepts_rootless_receipt_and_estimate"
+callee = "expect"
+receiver_fingerprint = "validate_analyze_args_json (r#\"{ \"inputs\": [{ \"path\": \"src/lib.rs\", \"text\": \"pub fn alpha() {}\\n\" }], \"analyze\": { \"preset\": \"Estimate\" } }\"# ,)"
+
+[allow.last_seen]
+line = 425
+column = 8
+
+[[allow]]
+id = "panic-20685"
+path = "crates/tokmd-wasm/src/lib.rs"
+family = "expect"
+classification = "test_helper"
+owner = "tokmd-wasm"
+explanation = "test helper; preferred fix is fallible test utilities"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "method_call"
+container = "tests::validate_analyze_args_accepts_rootless_receipt_and_estimate"
+callee = "expect"
+receiver_fingerprint = "validate_analyze_args_json (r#\"{ \"inputs\": [{ \"path\": \"src/lib.rs\", \"text\": \"pub fn alpha() {}\\n\" }], \"analyze\": { \"preset\": \"Receipt\" } }\"# ,)"
+
+[allow.last_seen]
+line = 409
+column = 8
+
+[[allow]]
+id = "panic-20686"
+path = "crates/tokmd-wasm/src/lib.rs"
+family = "expect"
+classification = "test_helper"
+owner = "tokmd-wasm"
+explanation = "test helper; preferred fix is fallible test utilities"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "method_call"
+container = "tests::validate_analyze_args_accepts_rootless_receipt_and_estimate"
+callee = "expect"
+receiver_fingerprint = "validate_analyze_args_json (r#\"{ \"inputs\": [{ \"path\": \"src/lib.rs\", \"text\": \"pub fn alpha() {}\\n\" }], \"preset\": \"estimate\" }\"# ,)"
+
+[allow.last_seen]
+line = 417
+column = 8
+
+[[allow]]
+id = "panic-20687"
+path = "crates/tokmd-wasm/src/lib.rs"
+family = "expect"
+classification = "ffi"
+owner = "tokmd-wasm"
+explanation = "FFI/binding surface; migrate to fallible error mapping in follow-up"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "method_call"
+container = "wasm_tests::core_mode_value"
+callee = "expect"
+receiver_fingerprint = "serde_json :: from_str (& data_json)"
+
+[allow.last_seen]
+line = 540
+column = 8
+
+[[allow]]
+id = "panic-20688"
+path = "crates/tokmd-wasm/src/lib.rs"
+family = "expect"
+classification = "ffi"
+owner = "tokmd-wasm"
+explanation = "FFI/binding surface; migrate to fallible error mapping in follow-up"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "method_call"
+container = "wasm_tests::core_mode_value"
+callee = "expect"
+receiver_fingerprint = "tokmd_envelope :: ffi :: extract_data_json (& envelope_json)"
+
+[allow.last_seen]
+line = 539
+column = 12
+
+[[allow]]
+id = "panic-20689"
+path = "crates/tokmd-wasm/src/lib.rs"
+family = "expect"
+classification = "ffi"
+owner = "tokmd-wasm"
+explanation = "FFI/binding surface; migrate to fallible error mapping in follow-up"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "method_call"
+container = "wasm_tests::js_value_to_json"
+callee = "expect"
+receiver_fingerprint = "JSON :: stringify (value)"
+
+[allow.last_seen]
+line = 529
+column = 19
+
+[[allow]]
+id = "panic-20690"
+path = "crates/tokmd-wasm/src/lib.rs"
+family = "expect"
+classification = "ffi"
+owner = "tokmd-wasm"
+explanation = "FFI/binding surface; migrate to fallible error mapping in follow-up"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "method_call"
+container = "wasm_tests::js_value_to_json"
+callee = "expect"
+receiver_fingerprint = "JSON :: stringify (value) . expect (\"serializable JS value\") . as_string ()"
+
+[allow.last_seen]
+line = 529
+column = 19
+
+[[allow]]
+id = "panic-20691"
+path = "crates/tokmd-wasm/src/lib.rs"
+family = "expect"
+classification = "ffi"
+owner = "tokmd-wasm"
+explanation = "FFI/binding surface; migrate to fallible error mapping in follow-up"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "method_call"
+container = "wasm_tests::js_value_to_json"
+callee = "expect"
+receiver_fingerprint = "serde_json :: from_str (& json)"
+
+[allow.last_seen]
+line = 533
+column = 8
+
+[[allow]]
+id = "panic-20692"
+path = "crates/tokmd-wasm/src/lib.rs"
+family = "expect"
+classification = "ffi"
+owner = "tokmd-wasm"
+explanation = "FFI/binding surface; migrate to fallible error mapping in follow-up"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "method_call"
+container = "wasm_tests::parse_js_args"
+callee = "expect"
+receiver_fingerprint = "JSON :: parse (json)"
+
+[allow.last_seen]
+line = 525
+column = 8
+
+[[allow]]
+id = "panic-20693"
+path = "crates/tokmd-wasm/src/lib.rs"
+family = "expect"
+classification = "ffi"
+owner = "tokmd-wasm"
+explanation = "FFI/binding surface; migrate to fallible error mapping in follow-up"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "method_call"
+container = "wasm_tests::run_accepts_nested_case_insensitive_analyze_preset"
+callee = "expect"
+receiver_fingerprint = "run (\"analyze\" , parse_js_args (r#\"{ \"inputs\": [ { \"path\": \"src/lib.rs\", \"text\": \"pub fn alpha() {}\\n\" } ], \"analyze\": { \"preset\": \"Estimate\" } }\"# ,) ,)"
+
+[allow.last_seen]
+line = 824
+column = 19
+
+[[allow]]
+id = "panic-20694"
+path = "crates/tokmd-wasm/src/lib.rs"
+family = "expect"
+classification = "ffi"
+owner = "tokmd-wasm"
+explanation = "FFI/binding surface; migrate to fallible error mapping in follow-up"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "method_call"
+container = "wasm_tests::run_analyze_estimate_reports_analysis_schema_and_matches_core_payload"
+callee = "expect"
+receiver_fingerprint = "run_analyze (parse_js_args (args_json))"
+
+[allow.last_seen]
+line = 739
+column = 19
+
+[[allow]]
+id = "panic-20695"
+path = "crates/tokmd-wasm/src/lib.rs"
+family = "expect"
+classification = "ffi"
+owner = "tokmd-wasm"
+explanation = "FFI/binding surface; migrate to fallible error mapping in follow-up"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "method_call"
+container = "wasm_tests::run_analyze_receipt_matches_core_payload"
+callee = "expect"
+receiver_fingerprint = "run_analyze (parse_js_args (args_json))"
+
+[allow.last_seen]
+line = 766
+column = 19
+
+[[allow]]
+id = "panic-20696"
+path = "crates/tokmd-wasm/src/lib.rs"
+family = "expect"
+classification = "ffi"
+owner = "tokmd-wasm"
+explanation = "FFI/binding surface; migrate to fallible error mapping in follow-up"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "method_call"
+container = "wasm_tests::run_analyze_rejects_unsupported_presets"
+callee = "expect"
+receiver_fingerprint = "err . message () . as_string ()"
+
+[allow.last_seen]
+line = 816
+column = 22
+
+[[allow]]
+id = "panic-20697"
+path = "crates/tokmd-wasm/src/lib.rs"
+family = "expect"
+classification = "ffi"
+owner = "tokmd-wasm"
+explanation = "FFI/binding surface; migrate to fallible error mapping in follow-up"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "method_call"
+container = "wasm_tests::run_analyze_rejects_unsupported_presets"
+callee = "expect"
+receiver_fingerprint = "run_analyze (parse_js_args (r#\"{ \"inputs\": [{ \"path\": \"src/lib.rs\", \"text\": \"pub fn alpha() {}\\n\" }], \"preset\": \"health\" }\"# ,)) . expect_err (\"non-estimate pre…#c01877658735bcda"
+
+[allow.last_seen]
+line = 806
+column = 18
+
+[[allow]]
+id = "panic-20698"
+path = "crates/tokmd-wasm/src/lib.rs"
+family = "expect"
+classification = "ffi"
+owner = "tokmd-wasm"
+explanation = "FFI/binding surface; migrate to fallible error mapping in follow-up"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "method_call"
+container = "wasm_tests::run_analyze_without_preset_defaults_to_receipt"
+callee = "expect"
+receiver_fingerprint = "run_analyze (parse_js_args (r#\"{ \"inputs\": [ { \"path\": \"src/lib.rs\", \"text\": \"pub fn alpha() {}\\n\" } ] }\"# ,))"
+
+[allow.last_seen]
+line = 787
+column = 19
+
+[[allow]]
+id = "panic-20699"
+path = "crates/tokmd-wasm/src/lib.rs"
+family = "expect"
+classification = "ffi"
+owner = "tokmd-wasm"
+explanation = "FFI/binding surface; migrate to fallible error mapping in follow-up"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "method_call"
+container = "wasm_tests::run_export_exercises_js_value_boundary"
+callee = "expect"
+receiver_fingerprint = "run_export (parse_js_args (args_json))"
+
+[allow.last_seen]
+line = 693
+column = 19
+
+[[allow]]
+id = "panic-20700"
+path = "crates/tokmd-wasm/src/lib.rs"
+family = "expect"
+classification = "ffi"
+owner = "tokmd-wasm"
+explanation = "FFI/binding surface; migrate to fallible error mapping in follow-up"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "method_call"
+container = "wasm_tests::run_lang_accepts_raw_json_string_args"
+callee = "expect"
+receiver_fingerprint = "run_lang (JsValue :: from_str (args_json))"
+
+[allow.last_seen]
+line = 850
+column = 19
+
+[[allow]]
+id = "panic-20701"
+path = "crates/tokmd-wasm/src/lib.rs"
+family = "expect"
+classification = "ffi"
+owner = "tokmd-wasm"
+explanation = "FFI/binding surface; migrate to fallible error mapping in follow-up"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "method_call"
+container = "wasm_tests::run_lang_exercises_js_value_boundary"
+callee = "expect"
+receiver_fingerprint = "run_lang (parse_js_args (args_json))"
+
+[allow.last_seen]
+line = 643
+column = 19
+
+[[allow]]
+id = "panic-20702"
+path = "crates/tokmd-wasm/src/lib.rs"
+family = "expect"
+classification = "ffi"
+owner = "tokmd-wasm"
+explanation = "FFI/binding surface; migrate to fallible error mapping in follow-up"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "method_call"
+container = "wasm_tests::run_module_exercises_js_value_boundary"
+callee = "expect"
+receiver_fingerprint = "run_module (parse_js_args (args_json))"
+
+[allow.last_seen]
+line = 668
+column = 19
+
+[[allow]]
+id = "panic-20703"
+path = "crates/tokmd-wasm/src/lib.rs"
+family = "expect"
+classification = "ffi"
+owner = "tokmd-wasm"
+explanation = "FFI/binding surface; migrate to fallible error mapping in follow-up"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "method_call"
+container = "wasm_tests::run_rejects_unsupported_analyze_presets"
+callee = "expect"
+receiver_fingerprint = "err . message () . as_string ()"
+
+[allow.last_seen]
+line = 873
+column = 22
+
+[[allow]]
+id = "panic-20704"
+path = "crates/tokmd-wasm/src/lib.rs"
+family = "expect"
+classification = "ffi"
+owner = "tokmd-wasm"
+explanation = "FFI/binding surface; migrate to fallible error mapping in follow-up"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "method_call"
+container = "wasm_tests::run_rejects_unsupported_analyze_presets"
+callee = "expect"
+receiver_fingerprint = "run (\"analyze\" , parse_js_args (r#\"{ \"inputs\": [{ \"path\": \"src/lib.rs\", \"text\": \"pub fn alpha() {}\\n\" }], \"preset\": \"health\" }\"# ,) ,) . expect_err (\"non-estima…#6d480f0a99ac1471"
+
+[allow.last_seen]
+line = 860
+column = 18
+
+[[allow]]
+id = "panic-20705"
+path = "crates/tokmd-wasm/src/lib.rs"
+family = "expect"
+classification = "ffi"
+owner = "tokmd-wasm"
+explanation = "FFI/binding surface; migrate to fallible error mapping in follow-up"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "method_call"
+container = "wasm_tests::run_surfaces_js_facing_errors"
+callee = "expect"
+receiver_fingerprint = "err . message () . as_string ()"
+
+[allow.last_seen]
+line = 725
+column = 22
+
+[[allow]]
+id = "panic-20706"
+path = "crates/tokmd-wasm/src/lib.rs"
+family = "expect"
+classification = "ffi"
+owner = "tokmd-wasm"
+explanation = "FFI/binding surface; migrate to fallible error mapping in follow-up"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "method_call"
+container = "wasm_tests::run_surfaces_js_facing_errors"
+callee = "expect"
+receiver_fingerprint = "run (\"lang\" , parse_js_args (r#\"{ \"inputs\": [{ \"path\": \"src/lib.rs\", \"text\": \"pub fn alpha() {}\\n\" }], \"paths\": [\"src\"] }\"# ,) ,) . expect_err (\"conflicting inp…#d7fff43cc2b3cdbd"
+
+[allow.last_seen]
+line = 712
+column = 18
+
+[[allow]]
+id = "panic-20707"
+path = "crates/tokmd-wasm/src/lib.rs"
+family = "panic_macro"
+classification = "ffi"
+owner = "tokmd-wasm"
+explanation = "FFI/binding surface; migrate to fallible error mapping in follow-up"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "macro_invocation"
+container = "wasm_tests::assert_generated_at_ms_nonzero::<closure-0>"
+callee = "panic"
+receiver_fingerprint = "\"{label} missing numeric generated_at_ms\""
+
+[allow.last_seen]
+line = 547
+column = 31
+
+[[allow]]
+id = "panic-20708"
+path = "crates/tokmd-wasm/src/lib.rs"
+family = "element_indexing"
+classification = "test_helper"
+owner = "tokmd-wasm"
+explanation = "test helper; preferred fix is fallible test utilities"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "indexing"
+container = "tests::run_mode_value_export_preserves_logical_paths"
+callee = "[]"
+receiver_fingerprint = "data[\"rows\"]"
+
+[allow.last_seen]
+line = 311
+column = 31
+
+[[allow]]
+id = "panic-20709"
+path = "crates/tokmd-wasm/src/lib.rs"
+family = "element_indexing"
+classification = "test_helper"
+owner = "tokmd-wasm"
+explanation = "test helper; preferred fix is fallible test utilities"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "indexing"
+container = "tests::run_mode_value_export_preserves_logical_paths::<closure-0>"
+callee = "[]"
+receiver_fingerprint = "row[\"path\"]"
+
+[allow.last_seen]
+line = 315
+column = 23
+
+[[allow]]
+id = "panic-21880"
+path = "crates/tokmd-wasm/src/lib.rs"
+family = "expect"
+classification = "ffi"
+owner = "tokmd-wasm"
+explanation = "FFI/binding surface; migrate to fallible error mapping in follow-up"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "method_call"
+container = "archive_fixture::tiny_zip"
+callee = "expect"
+receiver_fingerprint = "u32 :: try_from (data . len ())"
+
+[allow.last_seen]
+line = 277
+column = 23
+
+[[allow]]
+id = "panic-21881"
+path = "crates/tokmd-wasm/src/lib.rs"
+family = "expect"
+classification = "ffi"
+owner = "tokmd-wasm"
+explanation = "FFI/binding surface; migrate to fallible error mapping in follow-up"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "method_call"
+container = "archive_fixture::tiny_zip"
+callee = "expect"
+receiver_fingerprint = "u32 :: try_from (body . len ())"
+
+[allow.last_seen]
+line = 278
+column = 25
+
+[[allow]]
+id = "panic-21882"
+path = "crates/tokmd-wasm/src/lib.rs"
+family = "expect"
+classification = "ffi"
+owner = "tokmd-wasm"
+explanation = "FFI/binding surface; migrate to fallible error mapping in follow-up"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "method_call"
+container = "archive_fixture::tiny_zip"
+callee = "expect"
+receiver_fingerprint = "u16 :: try_from (name_bytes . len ())"
+
+[allow.last_seen]
+line = 279
+column = 27
+
+[[allow]]
+id = "panic-21884"
+path = "crates/tokmd-wasm/src/lib.rs"
+family = "expect"
+classification = "ffi"
+owner = "tokmd-wasm"
+explanation = "FFI/binding surface; migrate to fallible error mapping in follow-up"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "method_call"
+container = "archive_fixture::tiny_zip"
+callee = "expect"
+receiver_fingerprint = "u32 :: try_from (central . len ())"
+
+[allow.last_seen]
+line = 318
+column = 27
+
+[[allow]]
+id = "panic-21885"
+path = "crates/tokmd-wasm/src/lib.rs"
+family = "expect"
+classification = "ffi"
+owner = "tokmd-wasm"
+explanation = "FFI/binding surface; migrate to fallible error mapping in follow-up"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "method_call"
+container = "archive_fixture::tiny_zip"
+callee = "expect"
+receiver_fingerprint = "u16 :: try_from (ENTRIES . len ())"
+
+[allow.last_seen]
+line = 319
+column = 26
+
+[[allow]]
+id = "panic-21886"
+path = "crates/tokmd-wasm/src/lib.rs"
+family = "expect"
+classification = "test_helper"
+owner = "tokmd-wasm"
+explanation = "test helper; preferred fix is fallible test utilities"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "method_call"
+container = "tests::core_run_json_bytes_lang_matches_inline_inputs"
+callee = "expect"
+receiver_fingerprint = "serde_json :: from_str (& from_zip_raw)"
+
+[allow.last_seen]
+line = 661
+column = 34
+
+[[allow]]
+id = "panic-21887"
+path = "crates/tokmd-wasm/src/lib.rs"
+family = "expect"
+classification = "test_helper"
+owner = "tokmd-wasm"
+explanation = "test helper; preferred fix is fallible test utilities"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "method_call"
+container = "tests::core_run_json_bytes_lang_matches_inline_inputs"
+callee = "expect"
+receiver_fingerprint = "serde_json :: from_str (& from_json_raw)"
+
+[allow.last_seen]
+line = 663
+column = 12
+
+[[allow]]
+id = "panic-21888"
+path = "crates/tokmd-wasm/src/lib.rs"
+family = "expect"
+classification = "test_helper"
+owner = "tokmd-wasm"
+explanation = "test helper; preferred fix is fallible test utilities"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "method_call"
+container = "tests::core_run_json_bytes_lang_matches_inline_inputs"
+callee = "expect"
+receiver_fingerprint = "from_zip [\"data\"] [\"rows\"] . as_array ()"
+
+[allow.last_seen]
+line = 669
+column = 31
+
+[[allow]]
+id = "panic-21889"
+path = "crates/tokmd-wasm/src/lib.rs"
+family = "element_indexing"
+classification = "test_helper"
+owner = "tokmd-wasm"
+explanation = "test helper; preferred fix is fallible test utilities"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "indexing"
+container = "tests::core_run_json_bytes_lang_matches_inline_inputs"
+callee = "[]"
+receiver_fingerprint = "from_zip [\"data\"][\"rows\"]"
+
+[allow.last_seen]
+line = 669
+column = 31
+
+[[allow]]
+id = "panic-21890"
+path = "crates/tokmd-wasm/src/lib.rs"
+family = "element_indexing"
+classification = "test_helper"
+owner = "tokmd-wasm"
+explanation = "test helper; preferred fix is fallible test utilities"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "indexing"
+container = "tests::core_run_json_bytes_lang_matches_inline_inputs"
+callee = "[]"
+receiver_fingerprint = "from_zip[\"data\"]"
+
+[allow.last_seen]
+line = 669
+column = 31
+
+[[allow]]
+id = "panic-21891"
+path = "crates/tokmd-wasm/src/lib.rs"
+family = "element_indexing"
+classification = "test_helper"
+owner = "tokmd-wasm"
+explanation = "test helper; preferred fix is fallible test utilities"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "indexing"
+container = "tests::core_run_json_bytes_lang_matches_inline_inputs::<closure-0>"
+callee = "[]"
+receiver_fingerprint = "row[\"lang\"]"
+
+[allow.last_seen]
+line = 673
+column = 30
+
+[[allow]]
+id = "panic-21892"
+path = "crates/tokmd-wasm/src/lib.rs"
+family = "expect"
+classification = "test_helper"
+owner = "tokmd-wasm"
+explanation = "test helper; preferred fix is fallible test utilities"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "method_call"
+container = "tests::core_run_json_bytes_rejects_paths_option"
+callee = "expect"
+receiver_fingerprint = "serde_json :: from_str (& raw)"
+
+[allow.last_seen]
+line = 704
+column = 30
+
+[[allow]]
+id = "panic-21893"
+path = "crates/tokmd-wasm/src/lib.rs"
+family = "expect"
+classification = "ffi"
+owner = "tokmd-wasm"
+explanation = "FFI/binding surface; migrate to fallible error mapping in follow-up"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "method_call"
+container = "wasm_tests::run_json_bytes_lang_matches_inline_inputs_over_js_boundary"
+callee = "expect"
+receiver_fingerprint = "serde_json :: from_str (& from_zip_raw)"
+
+[allow.last_seen]
+line = 1055
+column = 12
+
+[[allow]]
+id = "panic-21894"
+path = "crates/tokmd-wasm/src/lib.rs"
+family = "expect"
+classification = "ffi"
+owner = "tokmd-wasm"
+explanation = "FFI/binding surface; migrate to fallible error mapping in follow-up"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "method_call"
+container = "wasm_tests::run_json_bytes_lang_matches_inline_inputs_over_js_boundary"
+callee = "expect"
+receiver_fingerprint = "serde_json :: from_str (& from_json_raw)"
+
+[allow.last_seen]
+line = 1057
+column = 12
+
+[[allow]]
+id = "panic-21895"
+path = "crates/tokmd-wasm/src/lib.rs"
+family = "element_indexing"
+classification = "ffi"
+owner = "tokmd-wasm"
+explanation = "FFI/binding surface; migrate to fallible error mapping in follow-up"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "indexing"
+container = "wasm_tests::run_json_bytes_lang_matches_inline_inputs_over_js_boundary"
+callee = "[]"
+receiver_fingerprint = "from_zip[\"data\"]"
+
+[allow.last_seen]
+line = 1066
+column = 71
+
+[[allow]]
+id = "panic-21896"
+path = "crates/tokmd-wasm/src/lib.rs"
+family = "expect"
+classification = "ffi"
+owner = "tokmd-wasm"
+explanation = "FFI/binding surface; migrate to fallible error mapping in follow-up"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "method_call"
+container = "wasm_tests::run_json_bytes_lang_matches_inline_inputs_over_js_boundary"
+callee = "expect"
+receiver_fingerprint = "from_zip [\"data\"] [\"rows\"] . as_array ()"
+
+[allow.last_seen]
+line = 1068
+column = 31
+
+[[allow]]
+id = "panic-21897"
+path = "crates/tokmd-wasm/src/lib.rs"
+family = "element_indexing"
+classification = "ffi"
+owner = "tokmd-wasm"
+explanation = "FFI/binding surface; migrate to fallible error mapping in follow-up"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "indexing"
+container = "wasm_tests::run_json_bytes_lang_matches_inline_inputs_over_js_boundary"
+callee = "[]"
+receiver_fingerprint = "from_zip [\"data\"][\"rows\"]"
+
+[allow.last_seen]
+line = 1068
+column = 31
+
+[[allow]]
+id = "panic-21899"
+path = "crates/tokmd-wasm/src/lib.rs"
+family = "element_indexing"
+classification = "ffi"
+owner = "tokmd-wasm"
+explanation = "FFI/binding surface; migrate to fallible error mapping in follow-up"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "indexing"
+container = "wasm_tests::run_json_bytes_lang_matches_inline_inputs_over_js_boundary::<closure-0>"
+callee = "[]"
+receiver_fingerprint = "row[\"lang\"]"
+
+[allow.last_seen]
+line = 1072
+column = 30
+
+[[allow]]
+id = "panic-21900"
+path = "crates/tokmd-wasm/src/lib.rs"
+family = "expect"
+classification = "ffi"
+owner = "tokmd-wasm"
+explanation = "FFI/binding surface; migrate to fallible error mapping in follow-up"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "method_call"
+container = "wasm_tests::run_json_bytes_rejects_paths_option"
+callee = "expect"
+receiver_fingerprint = "serde_json :: from_str (& raw)"
+
+[allow.last_seen]
+line = 1099
+column = 30
+
+
+[[allow]]
+id = "panic-21914"
+path = "crates/tokmd-wasm/src/lib.rs"
+family = "expect"
+classification = "test_helper"
+owner = "tokmd-wasm"
+explanation = "test helper; preferred fix is fallible test utilities"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "method_call"
+container = "tests::core_run_json_bytes_analyze_receipt_matches_inline_inputs"
+callee = "expect"
+receiver_fingerprint = "serde_json :: from_str (& from_zip_raw)"
+
+[allow.last_seen]
+line = 742
+column = 34
+
+[[allow]]
+id = "panic-21915"
+path = "crates/tokmd-wasm/src/lib.rs"
+family = "expect"
+classification = "test_helper"
+owner = "tokmd-wasm"
+explanation = "test helper; preferred fix is fallible test utilities"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "method_call"
+container = "tests::core_run_json_bytes_analyze_receipt_matches_inline_inputs"
+callee = "expect"
+receiver_fingerprint = "serde_json :: from_str (& from_json_raw)"
+
+[allow.last_seen]
+line = 744
+column = 12
+
+[[allow]]
+id = "panic-21916"
+path = "crates/tokmd-wasm/src/lib.rs"
+family = "expect"
+classification = "test_helper"
+owner = "tokmd-wasm"
+explanation = "test helper; preferred fix is fallible test utilities"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "method_call"
+container = "tests::core_run_json_bytes_analyze_estimate_matches_inline_inputs"
+callee = "expect"
+receiver_fingerprint = "serde_json :: from_str (& from_zip_raw)"
+
+[allow.last_seen]
+line = 775
+column = 34
+
+[[allow]]
+id = "panic-21917"
+path = "crates/tokmd-wasm/src/lib.rs"
+family = "expect"
+classification = "test_helper"
+owner = "tokmd-wasm"
+explanation = "test helper; preferred fix is fallible test utilities"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "method_call"
+container = "tests::core_run_json_bytes_analyze_estimate_matches_inline_inputs"
+callee = "expect"
+receiver_fingerprint = "serde_json :: from_str (& from_json_raw)"
+
+[allow.last_seen]
+line = 777
+column = 12
+
+[[allow]]
+id = "panic-21918"
+path = "crates/tokmd-wasm/src/lib.rs"
+family = "expect"
+classification = "ffi"
+owner = "tokmd-wasm"
+explanation = "FFI/binding surface; migrate to fallible error mapping in follow-up"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "method_call"
+container = "wasm_tests::run_json_bytes_analyze_receipt_matches_inline_inputs_over_js_boundary"
+callee = "expect"
+receiver_fingerprint = "serde_json :: from_str (& from_zip_raw)"
+
+[allow.last_seen]
+line = 1209
+column = 12
+
+[[allow]]
+id = "panic-21919"
+path = "crates/tokmd-wasm/src/lib.rs"
+family = "expect"
+classification = "ffi"
+owner = "tokmd-wasm"
+explanation = "FFI/binding surface; migrate to fallible error mapping in follow-up"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "method_call"
+container = "wasm_tests::run_json_bytes_analyze_receipt_matches_inline_inputs_over_js_boundary"
+callee = "expect"
+receiver_fingerprint = "serde_json :: from_str (& from_json_raw)"
+
+[allow.last_seen]
+line = 1211
+column = 12
+
+[[allow]]
+id = "panic-21920"
+path = "crates/tokmd-wasm/src/lib.rs"
+family = "element_indexing"
+classification = "ffi"
+owner = "tokmd-wasm"
+explanation = "FFI/binding surface; migrate to fallible error mapping in follow-up"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "indexing"
+container = "wasm_tests::run_json_bytes_analyze_receipt_matches_inline_inputs_over_js_boundary"
+callee = "[]"
+receiver_fingerprint = "from_zip[\"data\"]"
+
+[allow.last_seen]
+line = 1221
+column = 82
+
+[[allow]]
+id = "panic-21921"
+path = "crates/tokmd-wasm/src/lib.rs"
+family = "expect"
+classification = "ffi"
+owner = "tokmd-wasm"
+explanation = "FFI/binding surface; migrate to fallible error mapping in follow-up"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "method_call"
+container = "wasm_tests::run_json_bytes_analyze_estimate_matches_inline_inputs_over_js_boundary"
+callee = "expect"
+receiver_fingerprint = "serde_json :: from_str (& from_zip_raw)"
+
+[allow.last_seen]
+line = 1245
+column = 12
+
+[[allow]]
+id = "panic-21922"
+path = "crates/tokmd-wasm/src/lib.rs"
+family = "expect"
+classification = "ffi"
+owner = "tokmd-wasm"
+explanation = "FFI/binding surface; migrate to fallible error mapping in follow-up"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "method_call"
+container = "wasm_tests::run_json_bytes_analyze_estimate_matches_inline_inputs_over_js_boundary"
+callee = "expect"
+receiver_fingerprint = "serde_json :: from_str (& from_json_raw)"
+
+[allow.last_seen]
+line = 1247
+column = 12
+
+[[allow]]
+id = "panic-21923"
+path = "crates/tokmd-wasm/src/lib.rs"
+family = "element_indexing"
+classification = "ffi"
+owner = "tokmd-wasm"
+explanation = "FFI/binding surface; migrate to fallible error mapping in follow-up"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "indexing"
+container = "wasm_tests::run_json_bytes_analyze_estimate_matches_inline_inputs_over_js_boundary"
+callee = "[]"
+receiver_fingerprint = "from_zip[\"data\"]"
+
+[allow.last_seen]
+line = 1258
+column = 13
+
+[[allow]]
+id = "panic-21924"
+path = "crates/tokmd-wasm/src/lib.rs"
+family = "expect"
+classification = "test_helper"
+owner = "tokmd-wasm"
+explanation = "test helper; preferred fix is fallible test utilities"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "method_call"
+container = "tests::core_run_json_bytes_module_matches_inline_inputs"
+callee = "expect"
+receiver_fingerprint = "serde_json :: from_str (& from_zip_raw)"
+
+[allow.last_seen]
+line = 754
+column = 34
+
+[[allow]]
+id = "panic-21925"
+path = "crates/tokmd-wasm/src/lib.rs"
+family = "expect"
+classification = "test_helper"
+owner = "tokmd-wasm"
+explanation = "test helper; preferred fix is fallible test utilities"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "method_call"
+container = "tests::core_run_json_bytes_module_matches_inline_inputs"
+callee = "expect"
+receiver_fingerprint = "serde_json :: from_str (& from_json_raw)"
+
+[allow.last_seen]
+line = 756
+column = 12
+
+[[allow]]
+id = "panic-21926"
+path = "crates/tokmd-wasm/src/lib.rs"
+family = "expect"
+classification = "test_helper"
+owner = "tokmd-wasm"
+explanation = "test helper; preferred fix is fallible test utilities"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "method_call"
+container = "tests::core_run_json_bytes_export_matches_inline_inputs"
+callee = "expect"
+receiver_fingerprint = "serde_json :: from_str (& from_zip_raw)"
+
+[allow.last_seen]
+line = 782
+column = 34
+
+[[allow]]
+id = "panic-21927"
+path = "crates/tokmd-wasm/src/lib.rs"
+family = "expect"
+classification = "test_helper"
+owner = "tokmd-wasm"
+explanation = "test helper; preferred fix is fallible test utilities"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "method_call"
+container = "tests::core_run_json_bytes_export_matches_inline_inputs"
+callee = "expect"
+receiver_fingerprint = "serde_json :: from_str (& from_json_raw)"
+
+[allow.last_seen]
+line = 784
+column = 12
+
+[[allow]]
+id = "panic-21928"
+path = "crates/tokmd-wasm/src/lib.rs"
+family = "expect"
+classification = "test_helper"
+owner = "tokmd-wasm"
+explanation = "test helper; preferred fix is fallible test utilities"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "method_call"
+container = "tests::core_run_json_bytes_export_matches_inline_inputs"
+callee = "expect"
+receiver_fingerprint = "from_zip [\"data\"] [\"rows\"] . as_array ()"
+
+[allow.last_seen]
+line = 788
+column = 31
+
+[[allow]]
+id = "panic-21929"
+path = "crates/tokmd-wasm/src/lib.rs"
+family = "element_indexing"
+classification = "test_helper"
+owner = "tokmd-wasm"
+explanation = "test helper; preferred fix is fallible test utilities"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "indexing"
+container = "tests::core_run_json_bytes_export_matches_inline_inputs"
+callee = "[]"
+receiver_fingerprint = "from_zip [\"data\"][\"rows\"]"
+
+[allow.last_seen]
+line = 788
+column = 31
+
+[[allow]]
+id = "panic-21930"
+path = "crates/tokmd-wasm/src/lib.rs"
+family = "element_indexing"
+classification = "test_helper"
+owner = "tokmd-wasm"
+explanation = "test helper; preferred fix is fallible test utilities"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "indexing"
+container = "tests::core_run_json_bytes_export_matches_inline_inputs"
+callee = "[]"
+receiver_fingerprint = "from_zip[\"data\"]"
+
+[allow.last_seen]
+line = 788
+column = 31
+
+[[allow]]
+id = "panic-21931"
+path = "crates/tokmd-wasm/src/lib.rs"
+family = "element_indexing"
+classification = "test_helper"
+owner = "tokmd-wasm"
+explanation = "test helper; preferred fix is fallible test utilities"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "indexing"
+container = "tests::core_run_json_bytes_export_matches_inline_inputs::<closure-0>"
+callee = "[]"
+receiver_fingerprint = "row[\"path\"]"
+
+[allow.last_seen]
+line = 792
+column = 30
+
+[[allow]]
+id = "panic-21932"
+path = "crates/tokmd-wasm/src/lib.rs"
+family = "expect"
+classification = "ffi"
+owner = "tokmd-wasm"
+explanation = "FFI/binding surface; migrate to fallible error mapping in follow-up"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "method_call"
+container = "wasm_tests::run_json_bytes_module_matches_inline_inputs_over_js_boundary"
+callee = "expect"
+receiver_fingerprint = "serde_json :: from_str (& from_zip_raw)"
+
+[allow.last_seen]
+line = 1286
+column = 12
+
+[[allow]]
+id = "panic-21933"
+path = "crates/tokmd-wasm/src/lib.rs"
+family = "expect"
+classification = "ffi"
+owner = "tokmd-wasm"
+explanation = "FFI/binding surface; migrate to fallible error mapping in follow-up"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "method_call"
+container = "wasm_tests::run_json_bytes_module_matches_inline_inputs_over_js_boundary"
+callee = "expect"
+receiver_fingerprint = "serde_json :: from_str (& from_json_raw)"
+
+[allow.last_seen]
+line = 1288
+column = 12
+
+[[allow]]
+id = "panic-21934"
+path = "crates/tokmd-wasm/src/lib.rs"
+family = "element_indexing"
+classification = "ffi"
+owner = "tokmd-wasm"
+explanation = "FFI/binding surface; migrate to fallible error mapping in follow-up"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "indexing"
+container = "wasm_tests::run_json_bytes_module_matches_inline_inputs_over_js_boundary"
+callee = "[]"
+receiver_fingerprint = "from_zip[\"data\"]"
+
+[allow.last_seen]
+line = 1297
+column = 73
+
+[[allow]]
+id = "panic-21935"
+path = "crates/tokmd-wasm/src/lib.rs"
+family = "expect"
+classification = "ffi"
+owner = "tokmd-wasm"
+explanation = "FFI/binding surface; migrate to fallible error mapping in follow-up"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "method_call"
+container = "wasm_tests::run_json_bytes_export_matches_inline_inputs_over_js_boundary"
+callee = "expect"
+receiver_fingerprint = "serde_json :: from_str (& from_zip_raw)"
+
+[allow.last_seen]
+line = 1318
+column = 12
+
+[[allow]]
+id = "panic-21936"
+path = "crates/tokmd-wasm/src/lib.rs"
+family = "expect"
+classification = "ffi"
+owner = "tokmd-wasm"
+explanation = "FFI/binding surface; migrate to fallible error mapping in follow-up"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "method_call"
+container = "wasm_tests::run_json_bytes_export_matches_inline_inputs_over_js_boundary"
+callee = "expect"
+receiver_fingerprint = "serde_json :: from_str (& from_json_raw)"
+
+[allow.last_seen]
+line = 1320
+column = 12
+
+[[allow]]
+id = "panic-21937"
+path = "crates/tokmd-wasm/src/lib.rs"
+family = "expect"
+classification = "ffi"
+owner = "tokmd-wasm"
+explanation = "FFI/binding surface; migrate to fallible error mapping in follow-up"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "method_call"
+container = "wasm_tests::run_json_bytes_export_matches_inline_inputs_over_js_boundary"
+callee = "expect"
+receiver_fingerprint = "from_zip [\"data\"] [\"rows\"] . as_array ()"
+
+[allow.last_seen]
+line = 1328
+column = 31
+
+[[allow]]
+id = "panic-21938"
+path = "crates/tokmd-wasm/src/lib.rs"
+family = "element_indexing"
+classification = "ffi"
+owner = "tokmd-wasm"
+explanation = "FFI/binding surface; migrate to fallible error mapping in follow-up"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "indexing"
+container = "wasm_tests::run_json_bytes_export_matches_inline_inputs_over_js_boundary"
+callee = "[]"
+receiver_fingerprint = "from_zip [\"data\"][\"rows\"]"
+
+[allow.last_seen]
+line = 1328
+column = 31
+
+[[allow]]
+id = "panic-21939"
+path = "crates/tokmd-wasm/src/lib.rs"
+family = "element_indexing"
+classification = "ffi"
+owner = "tokmd-wasm"
+explanation = "FFI/binding surface; migrate to fallible error mapping in follow-up"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "indexing"
+container = "wasm_tests::run_json_bytes_export_matches_inline_inputs_over_js_boundary"
+callee = "[]"
+receiver_fingerprint = "from_zip[\"data\"]"
+
+[allow.last_seen]
+line = 1328
+column = 31
+
+[[allow]]
+id = "panic-21940"
+path = "crates/tokmd-wasm/src/lib.rs"
+family = "element_indexing"
+classification = "ffi"
+owner = "tokmd-wasm"
+explanation = "FFI/binding surface; migrate to fallible error mapping in follow-up"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "indexing"
+container = "wasm_tests::run_json_bytes_export_matches_inline_inputs_over_js_boundary::<closure-0>"
+callee = "[]"
+receiver_fingerprint = "row[\"path\"]"
+
+[allow.last_seen]
+line = 1332
+column = 30

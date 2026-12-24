@@ -974,7 +974,7 @@
         "wasted_files": { "type": "integer", "description": "Redundant duplicate files in module (excluding canonical copies)." },
         "duplicated_bytes": { "type": "integer", "description": "Bytes represented by duplicate-group files in module." },
         "wasted_bytes": { "type": "integer", "description": "Wasted duplicate bytes in module." },
-        "module_bytes": { "type": "integer", "description": "Total bytes in module from export rows." },
+        "module_bytes": { "type": "integer", "description": "Total module bytes using observed file sizes where available and export estimates for the remaining parent rows." },
         "density": { "type": "number", "description": "Module wasted duplicate bytes divided by module bytes." }
       }
     },
@@ -1920,7 +1920,7 @@
       "properties": {
         "fingerprinting_ms": { "type": "integer", "minimum": 0 },
         "pairing_ms": { "type": "integer", "minimum": 0 },
-        "bytes_processed": { "type": "integer", "minimum": 0 }
+        "bytes_processed": { "type": "integer", "minimum": 0, "description": "Bytes read during fingerprinting, including reads discarded as invalid text." }
       }
     },
     "NearDuplicateReport": {
@@ -1930,9 +1930,9 @@
       "properties": {
         "params": { "$ref": "#/definitions/NearDupParams" },
         "pairs": { "type": "array", "items": { "$ref": "#/definitions/NearDupPairRow" } },
-        "files_analyzed": { "type": "integer", "minimum": 0 },
-        "files_skipped": { "type": "integer", "minimum": 0 },
-        "eligible_files": { "type": "integer", "minimum": 0 },
+        "files_analyzed": { "type": "integer", "minimum": 0, "description": "Eligible files read in full as text, including files too short to fingerprint." },
+        "files_skipped": { "type": "integer", "minimum": 0, "description": "Eligible files omitted by limits or without a complete text read." },
+        "eligible_files": { "type": "integer", "minimum": 0, "description": "Parent rows remaining after the exclusion and file size filters, before the file count limit." },
         "clusters": { "type": "array", "items": { "$ref": "#/definitions/NearDupCluster" } },
         "truncated": { "type": "boolean", "default": false },
         "excluded_by_pattern": { "type": "integer", "minimum": 0, "description": "Number of files excluded by glob patterns." },

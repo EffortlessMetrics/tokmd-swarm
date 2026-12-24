@@ -16,8 +16,11 @@ Supply a Git tag and, optionally, a JSON output path. Plain local inspection and
 offline `--fixture` validation perform no network queries. Fixture mode checks
 the formal schema, duplicate keys, blank evidence and field consistency.
 A fixture cannot authenticate a remote claim. The mutually exclusive
-`--preflight-manifest PATH` option looks up hosted preflight evidence after
-local source and tag verification passes.
+`--preflight-manifest PATH` option checks hosted preflight evidence against
+a verified local tag by default. Before a tag exists, add the full commit
+selected by the release controller with `--preflight-source SHA`. The
+preflight manifest and fixture cannot serve as output destinations, even
+through another link to the same file.
 
 ## Outputs
 
@@ -104,6 +107,20 @@ cargo --locked xtask release-status --tag v1.15.1 \
   --preflight-manifest preflight-input.json --json target/release/status.json
 ```
 
+Before tagging, use the expected tag name and the approved full SHA of the
+protected main branch. This example assumes the controller set `SOURCE_SHA`
+and chose version 1.15.1.
+
+```text
+cargo --locked xtask release-status --tag v1.15.1 \
+  --preflight-manifest preflight-input.json --preflight-source "$SOURCE_SHA" \
+  --json target/release/pre-tag-status.json
+```
+
+The pre-tag path keeps both `git_tag` and the tag-bound `source` missing.
+Even a verified preflight leaves `complete` false. This command never
+creates a temporary tag.
+
 Plain local inspection records remote surfaces as `not_run`. Requesting
 preflight inspection adds a `preflight` fact and keeps the other remote
 surfaces at `not_run`. Offline fixture input must omit `preflight`, including
@@ -153,22 +170,34 @@ JSON integers and hashes refer to immutable objects.
 | `run_id`, `run_attempt`, `job_id` | The workflow run, its attempt, and its job |
 | `artifact_id`, `artifact_digest` | The artifact ID and `sha256:` followed by its lowercase hexadecimal digest |
 
-The manifest supplies lookup coordinates. The verified local tag and source
-supply the expected commit and workspace version. If either local fact fails,
-the preflight fact is `unavailable` and the command makes no hosted lookup.
+The manifest supplies lookup coordinates. By default the verified local tag
+and source establish the expected commit and workspace version. Failure to
+verify either fact yields `unavailable` before a hosted lookup.
+
+With `--preflight-source SHA`, the expected tag must be absent locally.
+The clean checkout, tracked root manifest, exact HEAD and expected version
+must agree with the controller's selection before and after a passing check.
+The repository must report the same protected `main` commit on both reads.
+For this path the workflow must run from that exact commit on `main`.
+On an observed, available pre-tag component the receipt includes
+`preflight_source_sha`. This field is separate from `source.sha` and must
+be absent in offline fixtures. For passing evidence the verifier checks
+both local source and hosted identity again after retrieval. A moved ref, stale
+attempt, unprotected branch or failed lookup cannot produce a passing fact.
+A verified pre-tag result says nothing about a future publication tag.
 
 A live inspection uses the host's `gh` executable, its GitHub.com credentials,
 and read access to repository contents, Actions metadata, logs, and artifacts.
-It resolves the hosted tag to a commit, including annotated tags, and checks
-the workflow bytes against the release-preflight workflow embedded in the
+In tag mode it resolves the hosted tag to a commit, including annotated
+tags. Both modes check the workflow bytes against the release-preflight workflow embedded in the
 installed verifier. The supported provenance is a manual `workflow_dispatch`
 of that workflow. Reusable workflow calls and unsupported execution layouts
 yield `unavailable`.
 
 The verifier checks the attempt, its sole expected job, and the upload step
 against service metadata. The job must name the same run attempt and
-workflow commit. The verifier checks the current run and hosted tag again
-after the download before accepting a pass. In the attempt log, the numbered upload
+workflow commit. The verifier checks the current run and selected Git ref
+again after the download before accepting a pass. In the attempt log, the numbered upload
 step must report exactly one artifact ID and digest. The verifier checks each
 row of `commands.jsonl` against the input used to build the receipt. A filename or a timestamp alone
 cannot associate an artifact with a rerun. The artifact download must match
@@ -232,6 +261,17 @@ all supplied facts satisfy this receipt contract, not that the fixture itself
 proves its evidence came from a trusted release system. The registry, hosted
 Release, publication graph, alias, and consumer receipt adapters remain the
 authoritative follow-up seams.
+
+The output must be separate from fixture data and Git metadata. Use an
+untracked path such as `target/release/status.json`. Before creating output
+directories the writer checks the destination against the index and HEAD,
+including staged deletions. If Git cannot verify a destination inside a
+worktree, select a path outside the worktree. Offline fixture checks with no
+in-worktree output require no Git. Select a regular file rather than a symlink.
+Git diagnostics retain the failed operation and exit status. Fixture parse
+errors report the line and column without copying private paths or values.
+The all-zero Git object ID is never a valid commit, including in SHA-256
+repositories.
 
 JSON output uses a synced temporary file in the destination directory before
 atomic replacement. Preparation failures preserve a previous receipt and clean

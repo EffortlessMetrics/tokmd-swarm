@@ -185,13 +185,16 @@ pub(super) fn verify_archive(
         JSON_LIMIT,
         &mut observations,
     )?;
-    let expected = reaggregate_archive_input(&input, &observations)?;
+    let expected = reaggregate_archive_input(&input, &observations)
+        .context("invalid archived preflight commands")?;
     let mut receipt_bytes = Vec::new();
     read_member(&mut archive, "receipt.json", JSON_LIMIT, &mut receipt_bytes)?;
     // Typed deserialization rejects duplicate fields and wrong scalar types; comparing
     // the JSON shape also rejects unknown or omitted fields, including optional ones.
-    let receipt: ReleasePreflightReceipt = serde_json::from_slice(&receipt_bytes)?;
-    let recorded: serde_json::Value = serde_json::from_slice(&receipt_bytes)?;
+    let receipt: ReleasePreflightReceipt =
+        serde_json::from_slice(&receipt_bytes).context("invalid archived preflight receipt")?;
+    let recorded: serde_json::Value =
+        serde_json::from_slice(&receipt_bytes).context("invalid archived preflight receipt")?;
     ensure!(
         receipt == expected && recorded == serde_json::to_value(&expected)?,
         "archived preflight receipt differs from the producer aggregate"

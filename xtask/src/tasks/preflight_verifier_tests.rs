@@ -86,6 +86,17 @@ fn exact_attempt_and_artifact_repository_are_checked_independently() -> Result<(
         "display_title": format!("Release preflight {SHA} (stable)")
     });
     check_run(&run, &manifest)?;
+    let binding = super::Binding::ProtectedMain;
+    ensure!(binding.check_producer(&run, &manifest).is_err());
+    let mut exact = run.clone();
+    *exact.get_mut("head_sha").context("workflow head")? = json!(SHA);
+    exact
+        .as_object_mut()
+        .context("workflow")?
+        .insert("head_branch".into(), json!("main"));
+    binding.check_producer(&exact, &manifest)?;
+    *exact.get_mut("head_branch").context("workflow branch")? = json!("other");
+    ensure!(binding.check_producer(&exact, &manifest).is_err());
     let mut queued = run.clone();
     *queued.get_mut("status").context("fixture run status")? = json!("queued");
     check_run(&queued, &manifest)?;
@@ -332,5 +343,57 @@ fn artifact_identity_must_appear_in_the_attempts_upload_step() -> Result<()> {
     }
     let contents = Contents(BTreeMap::from([(path, wrong_id.into_bytes())]));
     ensure!(super::check_upload_log(contents.bytes()?, 12, &manifest).is_err());
+    Ok(())
+}
+
+#[test]
+fn a_pre_tag_receipt_must_recheck_the_same_protected_main() -> Result<()> {
+    let branch = json!({"name": "main", "protected": true, "commit": {"sha": SHA}});
+    super::check_main(&branch, SHA)?;
+    for (path, invalid) in [
+        ("/name", json!("other")),
+        ("/protected", json!(false)),
+        ("/protected", json!("true")),
+        ("/commit/sha", json!(BASE)),
+        ("/commit", Value::Null),
+    ] {
+        let mut changed = branch.clone();
+        *changed.pointer_mut(path).context("fixture branch fact")? = invalid;
+        ensure!(super::check_main(&changed, SHA).is_err());
+    }
+    for length in [40, 64] {
+        ensure!(super::commit_id(&"a".repeat(length)));
+        ensure!(!super::commit_id(&"0".repeat(length)));
+        ensure!(!super::commit_id(&"F".repeat(length)));
+    }
+    Ok(())
+}
+
+#[test]
+fn rejected_archive_values_stay_out_of_diagnostics() -> Result<()> {
+    let manifest = manifest()?;
+    for receipt in [true, false] {
+        let mut contents = Contents::produced(SHA, None)?;
+        let private = "private-value-sentinel";
+        let corruptions: &[(&str, &str)] = if receipt {
+            &[("receipt.json", "passed")]
+        } else {
+            &[
+                ("commands.jsonl", "identity_check"),
+                ("input.json", "identity_check"),
+            ]
+        };
+        for (name, needle) in corruptions {
+            let data = contents.0.get_mut(*name).context("archive member")?;
+            let text = std::str::from_utf8(data)?;
+            ensure!(text.contains(*needle));
+            *data = text.replace(needle, private).into_bytes();
+        }
+        let error = preflight_archive::verify_archive(contents.bytes()?, &manifest, VERSION)
+            .err()
+            .context("accepted invalid preflight archive")?;
+        ensure!(error.to_string().contains("invalid archived preflight"));
+        ensure!(!error.to_string().contains(private));
+    }
     Ok(())
 }
