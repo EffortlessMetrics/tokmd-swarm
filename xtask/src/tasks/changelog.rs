@@ -52,6 +52,7 @@ pub fn run_change(args: ChangeArgs) -> Result<()> {
         bail!("--body must not be empty");
     }
 
+    check::validate_note(body)?;
     let encoded_body = encode_body(body)?;
     let content = format!("component: {component}\nkind: {kind}\nbody: {encoded_body}\n");
     let relative = match args.output {
@@ -109,6 +110,44 @@ fn install_hooks(root: &Path) -> Result<()> {
     prepare_and_enable_hooks(root, configured.as_deref())
 }
 
+fn check_default_hooks(root: &Path) -> Result<()> {
+    // The default hooks can live in a shared Git directory in a linked worktree.
+    let location = run_git(
+        root,
+        ["rev-parse", "--path-format=absolute", "--git-path", "hooks"],
+    )?;
+    if !location.status.success() {
+        bail!("cannot locate the effective default hooks directory");
+    }
+    let directory = std::str::from_utf8(&location.stdout)?.trim_end_matches(['\r', '\n']);
+    let entries = match std::fs::read_dir(directory) {
+        Ok(entries) => entries,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(()),
+        Err(error) => return Err(error).context("inspect the current Git hooks"),
+    };
+    for entry in entries {
+        let entry = entry?;
+        if entry.file_name().as_encoded_bytes().ends_with(b".sample") {
+            continue;
+        }
+        let metadata = entry
+            .path()
+            .metadata()
+            .context("inspect existing Git hook")?;
+        if !metadata.is_file() {
+            continue;
+        }
+        #[cfg(unix)]
+        if metadata.permissions().mode() & 0o111 == 0 {
+            continue;
+        }
+        bail!(
+            "existing Git hook would be disabled; reconcile your hooks before installing .githooks"
+        );
+    }
+    Ok(())
+}
+
 fn prepare_and_enable_hooks(root: &Path, configured: Option<&str>) -> Result<()> {
     if let Some(path) = configured {
         let normalized = path.trim().trim_end_matches('/').trim_end_matches('\\');
@@ -118,6 +157,8 @@ fn prepare_and_enable_hooks(root: &Path, configured: Option<&str>) -> Result<()>
                 path.trim()
             );
         }
+    } else {
+        check_default_hooks(root)?;
     }
 
     let hooks = root.join(".githooks");
@@ -173,10 +214,13 @@ fn validate_staged(root: &Path, paths: &[String]) -> Result<()> {
     let mut deleted_fragment = false;
     // Inspect every staged candidate so an ignored extension cannot hide beside
     // a valid fragment. Deleting an invalid candidate remains repairable.
-    for path in paths
-        .iter()
-        .filter(|path| fragment_name(path).is_some_and(|name| name != ".gitkeep"))
-    {
+    for path in paths.iter().filter(|path| fragment_name(path).is_some()) {
+        if path == ".changes/unreleased/.gitkeep" {
+            if read_index_file(root, path)?.is_some_and(|text| !text.is_empty()) {
+                bail!("the staged .gitkeep must be empty");
+            }
+            continue;
+        }
         match read_index_file(root, path)? {
             Some(content) => {
                 validate_fragment(path, &content)?;
@@ -185,12 +229,18 @@ fn validate_staged(root: &Path, paths: &[String]) -> Result<()> {
             None => deleted_fragment = true,
         }
     }
+    // A sibling fragment cannot exempt a release batch from proving that
+    // every consumed body survived in the staged version.
+    if deleted_fragment
+        && paths.iter().any(|path| {
+            path == "CHANGELOG.md" || (path.starts_with(".changes/") && path.ends_with(".md"))
+        })
+    {
+        check::verify_consumed(root, paths)?;
+        println!("precommit: pass (verified staged changelog batch)");
+        return Ok(());
+    }
     if deleted_fragment && fragments.is_empty() {
-        if paths.iter().any(|path| path == "CHANGELOG.md") {
-            check::verify_consumed(root, paths)?;
-            println!("precommit: pass (verified staged changelog batch)");
-            return Ok(());
-        }
         bail!(
             "precommit: a release-note fragment was deleted without a replacement\n\nCreate one explicitly, then stage it:\n  cargo change --kind changed --component Release --body \"Describe the release-note correction\""
         );
@@ -285,6 +335,7 @@ fn validate_fragment(path: &str, content: &str) -> Result<()> {
     if body.trim().is_empty() {
         bail!("fragment {path} has an empty body");
     }
+    check::validate_note(body)?;
     if let Some(time) = fields.get("time") {
         validate_fragment_time(time).with_context(|| format!("invalid time in fragment {path}"))?;
     }
@@ -321,6 +372,9 @@ fn fragment_fields(content: &str) -> Result<BTreeMap<&str, String>> {
             .any(|ch| needs_yaml_escape(ch) || (ch < ' ' && ch != '\t'))
         {
             bail!("escape control characters and use LF or CRLF line endings");
+        }
+        if line.trim_start_matches(' ').starts_with('\t') {
+            bail!("YAML indentation cannot contain a tab, even on comments or blank lines");
         }
         let trimmed = line.trim_matches([' ', '\t']);
         if trimmed.is_empty() || trimmed.starts_with('#') {
@@ -869,6 +923,15 @@ bash "$1"
             root.path().join(".githooks/pre-push"),
             include_str!("../../../.githooks/pre-push"),
         )?;
+        let custom = root.path().join(".git/hooks/commit-msg");
+        std::fs::create_dir_all(root.path().join(".git/hooks"))?;
+        std::fs::write(&custom, "#!/bin/sh\nexit 0\n")?;
+        #[cfg(unix)]
+        std::fs::set_permissions(&custom, std::fs::Permissions::from_mode(0o755))?;
+        if install_hooks(root.path()).is_ok() || std::fs::read(&config)? != original {
+            bail!("install redirected an active default Git hook");
+        }
+        std::fs::remove_file(custom)?;
         prepare_and_enable_hooks(root.path(), None)?;
         let installed = std::fs::read(&config)?;
         install_hooks(root.path())?;
@@ -1147,6 +1210,30 @@ bash "$1"
             }
         }
         Ok(())
+    }
+
+    #[test]
+    fn staged_yaml_uses_changies_indentation_and_empty_sentinel() -> Result<()> {
+        let body = "component: Release\nkind: fixed\nbody: Note\n";
+        let path = ".changes/unreleased/note.yaml";
+        for prefix in ["\t# note\n", "  \t\n", "\t\r\n"] {
+            if validate_fragment(path, &format!("{prefix}{body}")).is_ok() {
+                bail!("accepted tab indentation in YAML");
+            }
+        }
+        validate_fragment(path, &format!("  # note\twith details\n{body}"))?;
+        let root = tempfile::tempdir()?;
+        run_git_checked(root.path(), ["init", "--quiet"])?;
+        let keep = ".changes/unreleased/.gitkeep";
+        std::fs::create_dir_all(root.path().join(FRAGMENT_DIRECTORY))?;
+        std::fs::write(root.path().join(keep), body)?;
+        run_git_checked(root.path(), ["add", keep])?;
+        std::fs::write(root.path().join(keep), "")?;
+        if validate_staged(root.path(), &staged_paths(root.path())?).is_ok() {
+            bail!("unstaged repair hid a nonempty staged directory sentinel");
+        }
+        run_git_checked(root.path(), ["add", keep])?;
+        validate_staged(root.path(), &staged_paths(root.path())?)
     }
 
     #[test]

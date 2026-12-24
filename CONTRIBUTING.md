@@ -143,7 +143,9 @@ quality gate:
 cargo --locked xtask hooks install
 ```
 
-This is a one-time setup. Two hooks are provided:
+The installer preserves existing hook configurations and refuses to
+deactivate an active hook in Git’s default directory. Reconcile local hooks
+before opting in. The repository supplies two hooks.
 
 - **pre-commit** — Runs only `cargo precommit` against staged paths. It preserves both partial staging and unstaged edits; it does not format, run Clippy, or restage files. User-visible or unknown changes require a staged Changie fragment; create one with `cargo change --kind fixed --component CLI --body "..."`.
 - **pre-push** — Runs `cargo --locked xtask gate --check` (fmt check + cargo check + clippy + test compile-only) to catch issues before they reach CI.
@@ -151,6 +153,12 @@ This is a one-time setup. Two hooks are provided:
 `cargo precommit` inspects only the Git index, never unstaged working-tree
 noise. It does not create fragments silently, run the full workspace gate, or
 overwrite an unrelated existing hook configuration.
+
+Write release notes as prose with inline links and code. Headings, reference
+definitions, HTML blocks and fenced code can hide earlier releases or redirect
+comparison links. Keep the directory sentinel empty and indent YAML with
+spaces. Stage a release batch separately from new fragments so each consumed
+note can be checked against the staged changelog.
 
 You can bypass hooks with `git commit --no-verify` or `git push --no-verify` in emergencies.
 

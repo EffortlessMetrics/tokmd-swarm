@@ -1,0 +1,3 @@
+component: Release
+kind: fixed
+body: "Preserve existing Git hooks and reject release notes that hide changelog history or redirect comparison links."

@@ -140,6 +140,50 @@ fn references(text: &str) -> Result<BTreeMap<String, &str>> {
     Ok(links)
 }
 
+// Changie inserts the decoded body after "- " without Markdown escaping.
+// Keep inline links, code and wrapped prose. Look through list and quote
+// markers because a nested definition can shadow a historical heading.
+pub(super) fn validate_note(text: &str) -> Result<()> {
+    for line in text.split(['\r', '\n']) {
+        let mut body = line.trim();
+        while !body.is_empty() {
+            if let Some(rest) = body.strip_prefix('>') {
+                body = rest.trim_start();
+                continue;
+            }
+            let digits = body.trim_start_matches(|c: char| c.is_ascii_digit());
+            let rest = if digits.len() < body.len() {
+                digits.strip_prefix(['.', ')'])
+            } else {
+                body.strip_prefix(['-', '+', '*'])
+            };
+            if let Some(rest) = rest.filter(|rest| rest.starts_with([' ', '\t'])) {
+                body = rest.trim_start();
+            } else {
+                break;
+            }
+        }
+        if body.is_empty() {
+            continue;
+        }
+        let heading = body.trim_start_matches('#');
+        let underline = body.bytes().all(|c| c == b'-') || body.bytes().all(|c| c == b'=');
+        let atx =
+            heading.len() != body.len() && (heading.is_empty() || heading.starts_with([' ', '\t']));
+        ensure!(
+            !body.contains("]:")
+                && !underline
+                && !atx
+                && !body.starts_with("```")
+                && !body.starts_with("~~~")
+                && !body.starts_with('<')
+                && !body.contains("<!--"),
+            "use inline text and links in release notes; headings, definitions, code fences and HTML blocks can change the release history"
+        );
+    }
+    Ok(())
+}
+
 fn check_batch(notes: &str, version: &Version) -> Result<()> {
     ensure!(
         notes.starts_with(&format!("## [{version}] - "))
@@ -154,6 +198,15 @@ fn check_batch(notes: &str, version: &Version) -> Result<()> {
                 .any(|body| !body.trim().is_empty()),
         "empty, combined or misidentified batch {version}"
     );
+    let definition = format!("[{version}]: ");
+    for line in notes.lines().skip(1) {
+        // Only the version's own standalone comparison link is allowed.
+        // Its exact target is checked once the preceding version is known.
+        if !line.starts_with(&definition) && !line.starts_with("### ") && !line.starts_with("#### ")
+        {
+            validate_note(line)?;
+        }
+    }
     check_headings(notes)
 }
 
@@ -252,6 +305,11 @@ fn prepare(root: &Path, dest: &Path, batch: Option<&str>) -> Result<(String, Ver
             .eq(["## [Unreleased]"]),
         "missing or duplicate Unreleased section"
     );
+    for line in header.lines() {
+        if !matches!(line, "# Changelog" | "## [Unreleased]") {
+            validate_note(line)?;
+        }
+    }
     fs::write(dest.join(".changes/header.tpl.md"), &header)?;
     let mut expected = header;
     for text in versions.values().rev() {
@@ -577,6 +635,32 @@ mod tests {
     }
 
     #[test]
+    fn notes_cannot_redefine_or_hide_earlier_releases() -> Result<()> {
+        let version = Version::new(1, 15, 1);
+        for body in [
+            "[1.15.0]: https://example.invalid",
+            "> [UNRELEASED]: unsafe",
+            "1. [1.14.0]: unsafe",
+            "## [1.15.0] - 2026-08-04",
+            "Example\n\n[1.15.0]\n-----",
+            "Nested\n> 2) ~~~",
+            "Open\n\n```rust",
+            "Open\n\n<!-- hidden",
+            "Open\n\n<pre>",
+        ] {
+            ensure!(validate_note(body).is_err(), "accepted body {body:?}");
+            let text = format!("## [1.15.1] - 2026-08-05\n\n- {body}\n");
+            ensure!(
+                check_batch(&text, &version).is_err(),
+                "accepted batch {body:?}"
+            );
+        }
+        validate_note("Use [the guide](https://example.invalid/) with `cargo test`.\nSee #123.")?;
+        validate_note("[1.15.0] shows the currently shipped behavior.")?;
+        Ok(())
+    }
+
+    #[test]
     fn batches_cannot_shadow_historical_references() -> Result<()> {
         let notes = format!(
             "## [1.16.0] - 2026-08-05\n\n- Example\n\n[1.16.0]: {COMPARE}/v1.15.0...v1.16.0\n"
@@ -643,6 +727,17 @@ mod tests {
         git(root, ["add", "-A"])?;
         install(root, "1.15.1", &notes)?;
         ensure!(validate_staged(root, &staged_paths(root)?).is_err());
+        let sibling = ".changes/unreleased/other.yaml";
+        fs::write(
+            root.join(sibling),
+            "component: CLI\nkind: fixed\nbody: Other\n",
+        )?;
+        git(root, ["add", sibling])?;
+        ensure!(
+            validate_staged(root, &staged_paths(root)?).is_err(),
+            "a new sibling cannot conceal missing consumed notes"
+        );
+        fs::remove_file(root.join(sibling))?;
         git(root, ["add", "-A"])?;
         fs::write(root.join("CHANGELOG.md"), "unstaged drift")?;
         validate_staged(root, &staged_paths(root)?)?;
