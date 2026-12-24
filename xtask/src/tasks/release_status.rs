@@ -757,16 +757,18 @@ fn replace_receipt(path: &Path, write: impl FnOnce(&mut fs::File) -> Result<()>)
     let mut pending = tempfile::Builder::new()
         .prefix(".tokmd-release-status-")
         .tempfile_in(parent)
-        .context("prepare release status temporary file")?;
+        // tempfile includes its private destination path in the error chain.
+        .map_err(|error| {
+            anyhow::anyhow!("prepare release status temporary file ({:?})", error.kind())
+        })?;
     write(pending.as_file_mut())?;
     pending
         .as_file()
         .sync_all()
         .context("sync release status")?;
-    pending
-        .persist(path)
-        .map_err(|error| error.error)
-        .context("install release status output")?;
+    pending.persist(path).map_err(|error| {
+        anyhow::anyhow!("install release status output ({:?})", error.error.kind())
+    })?;
     Ok(())
 }
 

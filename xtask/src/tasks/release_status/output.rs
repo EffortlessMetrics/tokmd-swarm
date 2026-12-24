@@ -38,9 +38,19 @@ fn check_worktree(root: &Path, path: &Path) -> Result<()> {
     if local_head_sha(root, git)?.is_some() {
         command.arg("--with-tree=HEAD");
     }
+    // Protect the first directory we would create too. For instance, a
+    // staged deletion must not let a nested output turn a tracked file
+    // into a new directory. Existing directories can have tracked siblings.
+    let mut protected = path;
+    for parent in path.ancestors().skip(1) {
+        if parent == root || parent.try_exists()? {
+            break;
+        }
+        protected = parent;
+    }
     let output = command
         .arg("--")
-        .arg(path.strip_prefix(root)?)
+        .arg(protected.strip_prefix(root)?)
         .output()
         .context("check release status destination against the Git index")?;
     ensure!(
