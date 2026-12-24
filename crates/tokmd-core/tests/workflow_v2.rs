@@ -1281,3 +1281,79 @@ fn existing_glob_imports_remain_unambiguous() {
     let _: RepositoryPaths = RepositoryPaths;
     let _ = compute_git_scores;
 }
+
+#[cfg(feature = "analysis")]
+#[test]
+fn host_analysis_respects_the_selected_file_and_keeps_export_metadata() -> anyhow::Result<()> {
+    use tokmd_core::{analyze_workflow, settings::AnalyzeSettings};
+    let dir = tempfile::tempdir()?;
+    let file = dir.path().canonicalize()?.join("a.rs");
+    fs::write(&file, "pub fn one() {}\npub fn two() {}\n")?;
+    fs::write(dir.path().join("sibling.png"), b"png")?;
+    let scan = ScanSettings::for_paths(vec![file.display().to_string()]);
+    let analyze = |preset: &str| {
+        analyze_workflow(
+            &scan,
+            &AnalyzeSettings {
+                preset: preset.to_owned(),
+                ..Default::default()
+            },
+        )
+    };
+    let health = analyze("health")?;
+    assert_eq!(health.complexity.map(|c| c.total_functions), Some(2));
+    let supply = analyze("supply")?;
+    assert_eq!(supply.assets.map(|a| a.total_files), Some(0));
+    assert_eq!(supply.source.inputs, scan.paths);
+    assert_eq!(
+        supply.source.export_schema_version,
+        Some(tokmd_types::SCHEMA_VERSION)
+    );
+    Ok(())
+}
+
+#[cfg(feature = "analysis")]
+#[test]
+fn host_analysis_applies_exclusions_before_capping_sources_and_assets() -> anyhow::Result<()> {
+    use anyhow::Context;
+    use tokmd_core::{analyze_workflow, settings::AnalyzeSettings};
+
+    let dir = tempfile::tempdir()?;
+    fs::write(dir.path().join("a.rs"), "fn a() {} // FIXME FIXME\n")?;
+    fs::write(dir.path().join("b.rs"), "fn b() {} // TODO\n")?;
+    fs::write(dir.path().join("a.png"), "excluded")?;
+    fs::write(dir.path().join("b.png"), "selected")?;
+    let mut scan = ScanSettings::for_paths(vec![dir.path().display().to_string()]);
+    scan.options.excluded = vec!["a.*".into()];
+    let analyze = |preset: &str| {
+        analyze_workflow(
+            &scan,
+            &AnalyzeSettings {
+                preset: preset.to_owned(),
+                git: Some(false),
+                max_files: Some(2),
+                ..Default::default()
+            },
+        )
+    };
+    let health = analyze("health")?;
+    let derived = health.derived.context("inventory")?;
+    assert_eq!(derived.totals.files, 1);
+    assert_eq!(derived.todo.context("tags")?.total, 1);
+    let complexity = health.complexity.context("complexity")?;
+    assert_eq!(complexity.total_functions, 1);
+    // Absolute inputs keep the same caller-visible names as the export.
+    let label = |name| tokmd_model::native_report_path(&dir.path().join(name), None);
+    assert_eq!(
+        complexity.files.first().map(|file| file.path.as_str()),
+        Some(label("b.rs")?.as_str())
+    );
+    let assets = analyze("supply")?.assets.context("assets")?;
+    assert_eq!(assets.total_files, 1);
+    assert_eq!(assets.total_bytes, 8);
+    assert_eq!(
+        assets.top_files.first().map(|f| f.path.as_str()),
+        Some(label("b.png")?.as_str())
+    );
+    Ok(())
+}

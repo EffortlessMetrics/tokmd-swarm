@@ -202,9 +202,7 @@ tokmd-core = { path = "crates/tokmd-core", version = "1.15.0" }
 tokmd-format = { path = "crates/tokmd-format", version = "1.15.0" }
 tokmd-git = { path = "crates/tokmd-git", version = "1.15.0" }
 tokmd-model = { path = "crates/tokmd-model", version = "1.15.0" }
-tokmd-wasm = { path = "crates/tokmd-wasm", version = "1.15.0" }
 tokmd-scan = { path = "crates/tokmd-scan", version = "1.15.0" }
-tokmd-sensor = { path = "crates/tokmd-sensor", version = "1.15.0" }
 tokmd-settings = { path = "crates/tokmd-settings", version = "1.15.0" }
 tokmd-types = { path = "crates/tokmd-types", version = "1.15.0" }
 tokmd-io-port = { path = "crates/tokmd-io-port", version = "1.15.0" }

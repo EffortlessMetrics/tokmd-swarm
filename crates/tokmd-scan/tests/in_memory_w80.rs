@@ -145,3 +145,35 @@ fn scan_in_memory_keeps_backing_root_alive_for_metadata_reads() -> Result<()> {
 
     Ok(())
 }
+
+#[test]
+fn materialized_analysis_only_writes_the_sorted_prefix_and_cleans_it_up() -> Result<()> {
+    use tokmd_scan::__cli::LogicalFiles;
+    let inputs = [
+        InMemoryFile::new("z/ignored.rs", vec![0; 128 * 1024]),
+        InMemoryFile::new("./b.rs", "fn b() {}\n"),
+        InMemoryFile::new("a.rs", "fn a() {}\n"),
+    ];
+    let files = LogicalFiles::new(&inputs)?;
+    assert_eq!(
+        files.paths(),
+        ["z/ignored.rs", "b.rs", "a.rs"].map(PathBuf::from)
+    );
+
+    let selected = files.materialize(Some(1))?;
+    let root = selected
+        .root()
+        .ok_or_else(|| anyhow::anyhow!("missing materialized file root"))?
+        .to_path_buf();
+    assert_eq!(selected.paths(), [PathBuf::from("a.rs")]);
+    assert_eq!(std::fs::read_to_string(root.join("a.rs"))?, "fn a() {}\n");
+    assert_eq!(std::fs::read_dir(&root)?.count(), 1);
+    drop(selected);
+    assert!(!root.exists());
+
+    let empty = LogicalFiles::new(&inputs)?.materialize(Some(0))?;
+    assert!(empty.paths().is_empty());
+    assert!(empty.root().is_none());
+    assert!(LogicalFiles::new(&[])?.materialize(None)?.root().is_none());
+    Ok(())
+}

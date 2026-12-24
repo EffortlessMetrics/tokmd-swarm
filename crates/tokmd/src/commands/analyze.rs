@@ -1,4 +1,4 @@
-use std::path::Path;
+use std::path::PathBuf;
 
 use crate::cli;
 use anyhow::{Context, Result, bail};
@@ -31,12 +31,15 @@ pub(crate) fn handle(args: cli::CliAnalyzeArgs, global: &cli::GlobalArgs) -> Res
         .format
         .map(Into::into)
         .unwrap_or(tokmd_types::AnalysisFormat::Md);
-    let receipt = build_receipt(&args, global)?;
+    let receipt = build_receipt(&args, global, None)?;
 
     if let Some(output_dir) = args.output_dir {
         std::fs::create_dir_all(&output_dir)
             .context("Failed to create analysis output directory")?;
-        analysis_utils::write_analysis_output(&receipt, &output_dir, format)?;
+        let generation = crate::bundle_generation::Generation::begin(&output_dir, true)?;
+        generation.publish_report(analysis_utils::analysis_output_filename(format), |path| {
+            analysis_utils::write_analysis_to_path(&receipt, path, format)
+        })?;
     } else {
         analysis_utils::write_analysis_stdout(&receipt, format)?;
     }
@@ -49,9 +52,10 @@ pub(crate) fn handle(args: cli::CliAnalyzeArgs, global: &cli::GlobalArgs) -> Res
 /// This is the shared analysis core used by `tokmd analyze` and by the
 /// `tokmd packet generate` orchestrator, which renders the same receipt to
 /// several artifact files.
-pub(crate) fn build_receipt(
+pub(super) fn build_receipt(
     args: &cli::CliAnalyzeArgs,
     global: &cli::GlobalArgs,
+    packet: Option<export_bundle::ExportBundle>,
 ) -> Result<analysis_types::AnalysisReceipt> {
     let progress = Progress::new(!global.no_progress);
 
@@ -75,7 +79,28 @@ pub(crate) fn build_receipt(
         .iter()
         .map(|path| tokmd_io_port::validate_source_path(path).map(str::to_owned))
         .collect::<Result<Vec<_>, _>>()?;
-    let bundle = export_bundle::load_export_from_inputs(&args.inputs, global)?;
+    let is_packet = packet.is_some();
+    let bundle = match packet {
+        Some(bundle) => bundle,
+        None => {
+            let max_files =
+                analysis::__cli::file_limit(analysis_utils::map_preset(preset), args.max_files);
+            let output = args
+                .output_dir
+                .as_ref()
+                .map(|dir| dir.join(analysis_utils::analysis_output_filename(format)));
+            if let (Some(path), Some(dir)) = (&output, &args.output_dir) {
+                crate::receipt_input::ensure_available(dir)?;
+                crate::context_pack::check_report_file(path)?;
+            }
+            export_bundle::load_for_analysis(
+                &args.inputs,
+                global,
+                max_files,
+                output.as_deref().as_slice(),
+            )?
+        }
+    };
     let export_path = bundle
         .export_path
         .as_deref()
@@ -117,7 +142,11 @@ pub(crate) fn build_receipt(
             cli::AnalysisPreset::Estimate | cli::AnalysisPreset::BunUb
         ),
     )?;
-    validate_effort_refs(&bundle.root, effort.as_ref())?;
+    // Packet generation already checked the selected worktree for every
+    // preset before scanning. Direct analysis validates effort refs here.
+    if !is_packet {
+        validate_effort_refs(&bundle, &args.inputs, effort.as_ref())?;
+    }
 
     let request = analysis::AnalysisRequest {
         preset: analysis_utils::map_preset(preset),
@@ -141,13 +170,8 @@ pub(crate) fn build_receipt(
         near_dup_exclude: args.near_dup_exclude.clone(),
         effort,
     };
-    let ctx = analysis::AnalysisContext {
-        export: bundle.export,
-        root: bundle.root,
-        source,
-    };
     progress.set_message("Running analysis...");
-    let receipt = analysis::analyze(ctx, request)?;
+    let receipt = bundle.analyze(source, request)?;
 
     progress.finish_and_clear();
 
@@ -204,7 +228,11 @@ fn parse_effort_request(
 }
 
 #[cfg(feature = "git")]
-fn validate_effort_refs(root: &Path, effort: Option<&analysis::EffortRequest>) -> Result<()> {
+fn validate_effort_refs(
+    bundle: &export_bundle::ExportBundle,
+    inputs: &[PathBuf],
+    effort: Option<&analysis::EffortRequest>,
+) -> Result<()> {
     let Some(effort) = effort else {
         return Ok(());
     };
@@ -212,10 +240,24 @@ fn validate_effort_refs(root: &Path, effort: Option<&analysis::EffortRequest>) -
         return Ok(());
     };
 
+    // Only a live scan knows which checkout to validate. For saved
+    // inventories the analysis layer must establish a worktree binding
+    // before it can resolve revisions or issue a partial receipt.
+    if bundle.export_path.is_some() {
+        return Ok(());
+    }
+    let root = &bundle.root;
     if root.as_os_str().is_empty() {
         bail!("effort delta skipped: host root unavailable for base/head references");
     }
-    let repo_root = tokmd_git::repo_root(root).with_context(|| {
+    // A live scan may name a file or directory in another checkout.
+    let repo_root = if !inputs.is_empty() {
+        tokmd_git::__scan::Worktree::from_roots(root, inputs)
+            .map(|worktree| worktree.repo().to_owned())
+    } else {
+        tokmd_git::repo_root(root)
+    }
+    .with_context(|| {
         format!(
             "effort delta skipped: failed to locate git repository from {}",
             root.display()
@@ -230,7 +272,11 @@ fn validate_effort_refs(root: &Path, effort: Option<&analysis::EffortRequest>) -
 }
 
 #[cfg(not(feature = "git"))]
-fn validate_effort_refs(_root: &Path, effort: Option<&analysis::EffortRequest>) -> Result<()> {
+fn validate_effort_refs(
+    _bundle: &export_bundle::ExportBundle,
+    _inputs: &[PathBuf],
+    effort: Option<&analysis::EffortRequest>,
+) -> Result<()> {
     let Some(effort) = effort else {
         return Ok(());
     };

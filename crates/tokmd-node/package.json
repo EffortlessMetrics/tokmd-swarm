@@ -49,15 +49,17 @@
   },
   "scripts": {
     "artifacts": "napi artifacts",
-    "build": "napi build --platform --release",
-    "build:debug": "napi build --platform",
+    "build": "napi build --platform --release --no-js --dts tokmd.generated.d.ts",
+    "build:debug": "napi build --platform --no-js --dts tokmd.generated.d.ts",
     "prepublishOnly": "napi prepublish -t npm",
-    "test": "node --test test/*.js",
+    "test": "node --test __test__/index.spec.mjs",
+    "test:types": "tsc --noEmit --strict --target es2022 --module nodenext __test__/index.types.ts",
     "universal": "napi universal",
     "version": "napi version"
   },
   "devDependencies": {
-    "@napi-rs/cli": "^3.6.2"
+    "@napi-rs/cli": "^3.6.2",
+    "typescript": "^5.9.3"
   },
   "optionalDependencies": {
     "@tokmd/core-win32-x64-msvc": "1.15.0",

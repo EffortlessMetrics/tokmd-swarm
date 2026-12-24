@@ -102,37 +102,44 @@ pub fn list_files_from_memfs(
 /// Retain deterministic lexicographic membership without retaining every path
 /// when a limit is configured. Determinism requires observing the full input
 /// stream, but the limited form keeps selection memory bounded by the limit.
-struct PathSelector {
+pub(super) struct PathSelector {
     limit: Option<usize>,
     smallest: BTreeSet<PathBuf>,
 }
 
 impl PathSelector {
-    fn new(limit: Option<usize>) -> Self {
+    pub(super) fn new(limit: Option<usize>) -> Self {
         Self {
             limit,
             smallest: BTreeSet::new(),
         }
     }
 
-    fn push(&mut self, path: PathBuf) {
+    pub(super) fn push(&mut self, path: PathBuf) {
         self.smallest.insert(path);
         if self.limit.is_some_and(|limit| self.smallest.len() > limit) {
             self.smallest.pop_last();
         }
     }
 
-    fn finish(self) -> Vec<PathBuf> {
+    pub(super) fn finish(self) -> Vec<PathBuf> {
         self.smallest.into_iter().collect()
     }
 }
 
 pub fn license_candidates(files: &[PathBuf]) -> LicenseCandidates {
+    license_candidates_by(files, |path| path)
+}
+
+pub(super) fn license_candidates_by<'a>(
+    files: &'a [PathBuf],
+    original: impl Fn(&'a Path) -> &'a Path,
+) -> LicenseCandidates {
     let mut license_files = Vec::new();
     let mut metadata_files = Vec::new();
 
     for rel in files {
-        let name = rel
+        let name = original(rel)
             .file_name()
             .and_then(|n| n.to_str())
             .unwrap_or("")

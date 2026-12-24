@@ -99,11 +99,20 @@ pub(super) fn read_lines_counted(
     read::read_lines_counted(path, max_lines, max_bytes, consumed)
 }
 
-#[cfg_attr(not(fuzzing), cfg(any(test, feature = "walk")))]
+#[cfg(test)]
 pub fn read_text_capped(path: &Path, max_bytes: usize) -> Result<String> {
+    read_text_counted(path, max_bytes, &mut 0)
+}
+
+#[cfg_attr(not(fuzzing), cfg(any(test, feature = "walk")))]
+pub(super) fn read_text_counted(
+    path: &Path,
+    max_bytes: usize,
+    consumed: &mut usize,
+) -> Result<String> {
     #[cfg(not(fuzzing))]
     crate::io_trace::record(crate::io_trace::IoReadMode::TextCapped, max_bytes, path);
-    read::read_text_capped(path, max_bytes)
+    read::read_text_counted(path, max_bytes, consumed)
 }
 
 /// Borrow the bytes as text (`&str`) when text-like, else `None`.

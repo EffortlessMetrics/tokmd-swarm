@@ -50,6 +50,14 @@ assert!(report.context_window.as_ref().is_some_and(|window| window.fits));
 - Analysis leaf implementations are owner modules inside this crate, not separate public crates to depend on or restore.
 - Rendering analysis receipts belongs in `tokmd-format::analysis`.
 
+### Git paths
+
+Live scans retain the caller’s file labels. History, churn and effort deltas
+match those labels to the selected files in one Git worktree. If the scan
+crosses checkouts, analysis reports a warning and omits Git enrichment.
+For saved data, supply worktree-relative row names for Git comparisons.
+An export does not record the original working directory.
+
 ## Go deeper
 - Tutorial: [Tutorial](../../docs/tutorial.md)
 - How-to: [Recipes](../../docs/recipes.md)

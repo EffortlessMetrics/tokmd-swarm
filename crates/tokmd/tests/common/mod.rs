@@ -72,6 +72,7 @@ pub fn git_available() -> bool {
 pub(super) fn git_in(dir: &Path) -> std::process::Command {
     let mut git = tokmd_git::git_cmd();
     git.current_dir(dir)
+        .args(["-c", "maintenance.auto=false"])
         .env("GIT_CONFIG_NOSYSTEM", "1")
         .env("GIT_CONFIG_GLOBAL", dir.join(".git/empty-global"))
         .env("XDG_CONFIG_HOME", dir.join(".git/xdg"))

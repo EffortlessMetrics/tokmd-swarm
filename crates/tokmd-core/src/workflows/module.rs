@@ -85,7 +85,7 @@ pub fn module_workflow_from_inputs(
     module: &ModuleSettings,
 ) -> Result<ModuleReceipt> {
     let scan_opts = deterministic_in_memory_scan_options(scan_opts);
-    let (paths, rows) = collect_pure_in_memory_rows(
+    let (files, rows) = collect_pure_in_memory_rows(
         inputs,
         &scan_opts,
         &module.module_roots,
@@ -100,5 +100,10 @@ pub fn module_workflow_from_inputs(
         module.top,
     );
 
-    Ok(build_module_receipt(&paths, &scan_opts, module, report))
+    Ok(build_module_receipt(
+        files.paths(),
+        &scan_opts,
+        module,
+        report,
+    ))
 }

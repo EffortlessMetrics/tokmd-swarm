@@ -87,7 +87,8 @@ fuzz_target!(|data: &[u8]| {
     // Paths are always one-to-one with input paths.
     assert_eq!(args.paths.len(), paths.len());
 
-    // Normalization invariant: output paths never contain backslashes.
+    // Windows separators become slashes. A Unix backslash is a filename byte.
+    #[cfg(windows)]
     assert!(args.paths.iter().all(|p| !p.contains('\\')));
 
     let should_redact = matches!(redact, Some(RedactMode::Paths | RedactMode::All));
@@ -113,6 +114,14 @@ fuzz_target!(|data: &[u8]| {
     } else {
         let expected_paths: Vec<String> = paths.iter().map(|p| normalize_scan_input(p)).collect();
         assert_eq!(args.paths, expected_paths);
+        #[cfg(unix)]
+        for (source, label) in paths.iter().zip(&args.paths) {
+            assert_eq!(source.is_absolute(), label.starts_with('/'));
+            assert_eq!(
+                source.as_os_str().as_encoded_bytes().contains(&b'\\'),
+                label.contains('\\')
+            );
+        }
         assert_eq!(args.excluded, excluded);
     }
 
