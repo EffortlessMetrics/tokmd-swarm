@@ -165,6 +165,8 @@ paths = [
   "xtask/src/tasks/ci_plan.rs",
   "xtask/src/tasks/ci_route.rs",
   "xtask/src/tasks/ci_runner_health.rs",
+  "xtask/src/tasks/changelog.rs",
+  "xtask/src/tasks/changelog/check.rs",
   "xtask/src/tasks/coverage_receipt.rs",
   "xtask/src/tasks/doc_artifacts.rs",
   "xtask/src/tasks/file_policy.rs",
@@ -290,13 +292,14 @@ name = "agent_guidance_docs"
 kind = "non_rust"
 paths = [
   "AGENTS.md",
+  "CLAUDE.md",
   "agents/shared/**",
 ]
 proof = [
   "cargo xtask docs --check",
   "cargo xtask doc-artifacts --check --json target/docs/doc-artifacts-check.json",
 ]
-reason = "agents/shared/** is canonical shared guidance and AGENTS.md is its repo-local mirror; route either side and future shared guidance through both repo docs guards without selecting Rust control-plane tests."
+reason = "Route the shared agent guidance and its AGENTS.md and CLAUDE.md entry points through both documentation checks."
 mutation = false
 coverage = false
 
@@ -485,6 +488,8 @@ paths = [
   "xtask/src/main.rs",
   "xtask/src/tasks/mod.rs",
   "xtask/src/tasks/dates.rs",
+  "xtask/src/tasks/changelog.rs",
+  "xtask/src/tasks/changelog/check.rs",
   "xtask/src/tasks/no_panic.rs",
   "xtask/src/tasks/no_panic/**",
   "xtask/src/tasks/ast_shadow_compare/rust_qualification.rs",
@@ -1697,6 +1702,28 @@ paths = [
 ]
 proof = ["cargo xtask docs --check"]
 reason = "Top-level architecture, ADR, design, roadmap, requirements, proposal/spec/plan/template, and audit docs are project truth surfaces; edits should route to documentation checks instead of appearing as unknown files."
+mutation = false
+coverage = false
+
+[[scope]]
+name = "release_note_workflow"
+kind = "rust"
+paths = [
+  "CHANGELOG.md",
+  ".changes/**",
+  ".changie-version",
+  ".changie.yaml",
+  ".cargo/config.toml",
+  ".githooks/pre-commit",
+  ".githooks/pre-push",
+  "xtask/src/tasks/changelog.rs",
+  "xtask/src/tasks/changelog/check.rs",
+  "xtask/src/tasks/lint_fix.rs",
+  "docs/changelog-workflow.md",
+]
+packages = ["xtask"]
+proof = ["cargo test --locked -p xtask changelog", "cargo --locked xtask changelog-check", "cargo --locked xtask docs --check"]
+reason = "Changie configuration and fragments share a pinned contract with the staged validator; focused fixtures check canonical keys, layout drift, index isolation, and safe creation, while docs checks cover the workflow guide."
 mutation = false
 coverage = false
 
