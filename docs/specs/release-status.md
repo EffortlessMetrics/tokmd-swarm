@@ -1,7 +1,7 @@
 # Spec: Release status receipt
 
 - Status: active
-- Schema family: `tokmd.release_status.v1`
+- Schema family: `tokmd.release_status.v2`
 - Formal schema: [release-status.schema.json](../release-status.schema.json)
 - Related ADRs: `docs/adr/0005-release-train-and-rc-semantics.md`
 - Related proof scopes: `release_metadata`, `workspace_dependency_graph`, `proof_control_plane`
@@ -24,19 +24,64 @@ through another link to the same file.
 
 ## Outputs
 
-The command writes the `tokmd.release_status.v1` receipt described below. It
+The command writes the `tokmd.release_status.v2` receipt described below. It
 reports each release surface independently and derives `complete` from those
 states rather than trusting an imported boolean. The formal JSON Schema binds
 the serialized structure and state-dependent fields; the command additionally
 checks tag/version relationships, commit identity and the exact completion
 calculation. Schema validity alone does not authenticate imported evidence.
 
-Stable completion requires the release workflow’s exact `vMAJOR.MINOR.PATCH`
-form. An absent prefix or build metadata leaves the release incomplete. RC and other
-prerelease tags can be inspected, but always remain incomplete: stable alias
-promotion is not an RC requirement. Policy-aware RC completion and explicit
-non-promotion evidence are tracked in
-[#634](https://github.com/EffortlessMetrics/tokmd-swarm/issues/634).
+Version 2 supersedes the unreleased v1 operator format. It adds
+`authenticated`, the optional `rc_policy` observation and a registry-only
+`policy_inapplicable` state. The verifier rejects v1 rather than inferring a
+policy decision or remote provenance from legacy fields. Recreate those
+receipts from the original evidence. Product CLI receipt versions are
+unchanged. Local inspection, preflight-only inspection and offline fixture
+validation always report `authenticated: false` for the entire release.
+
+### Stable and RC requirements
+
+Completion requires an exact `vMAJOR.MINOR.PATCH` or
+`vMAJOR.MINOR.PATCH-rc.N` with canonical SemVer numbers and no build metadata.
+The preflight verifier applies the same classification. The release workflow
+treats hyphenated tags conservatively as prereleases. That check alone
+cannot make an arbitrary prerelease a valid RC. Other well-formed Git
+references can be inspected but remain incomplete. Stable completion
+requires every surface to pass and forbids an RC observation.
+
+An RC requires the same source, two-parent publication, graph, exact
+products and consumer coverage. Its `rc_policy` records the tag, workspace
+version, source SHA, run ID, attempt and SHA-256 digest of the observation
+receipt. The release must be a prerelease and must stay off latest.
+The before and after targets must match for Action `v1` and each stable GHCR
+alias (major, major.minor and latest). For an RC the passing alias facts
+mean unchanged targets. Finalization means verified non-promotion.
+
+Until the first stable release of a new minor line, its major.minor image
+may be absent. Only a patch-zero RC can report its minor target as
+`{"confirmed_absent": "1.16"}` for `v1.16.0-rc.1`. The named alias must match
+the release line. Both observations must confirm absence and cite the same
+RC receipt. A failed lookup, missing field, null, changed digest or appearance
+of the alias during the run cannot establish non-promotion. Major and latest
+always require observed digests. An offline example cannot prove absence
+at the registry.
+
+The GitHub Release, registry, consumer, alias and finalization facts must
+reference the same publication attempt and observation receipt. The exact
+form is `https://github.com/EffortlessMetrics/tokmd/actions/runs/RUN/attempts/ATTEMPT#sha256:DIGEST`.
+See the [offline RC example](../../xtask/tests/fixtures/release-status-rc.json).
+All identifiers and digests in this example are synthetic.
+
+Under [ADR-0005](../adr/0005-release-train-and-rc-semantics.md), the default
+`omitted_by_adr_0005` decision requires `registry.state` to be
+`policy_inapplicable` and its detail to be `ADR-0005`. An
+`explicitly_authorized` publication instead requires a passed registry
+inventory with distinct SHA-256 references for authorization and inventory.
+The command can check consistency of these fields offline. It cannot grant
+authorization, publish packages or certify that the referenced run exists.
+Missing observations, unavailable checks or unproven aliases keep an RC
+incomplete. Keep failed observations as failed surface facts and omit the
+success-only policy record.
 
 ## Commands
 
@@ -79,8 +124,7 @@ creates a temporary tag.
 Plain local inspection records remote surfaces as `not_run`. Requesting
 preflight inspection adds a `preflight` fact and keeps the other remote
 surfaces at `not_run`. Offline fixture input must omit `preflight`, including
-an explicit null. Previously serialized receipts without this field retain
-their original wire representation and fixture semantics.
+an explicit null. This field is reserved for the hosted adapter.
 
 Local inspection discovers the workspace from the current directory using the
 parsed `workspace` table in `Cargo.toml`. A comment or string mentioning
@@ -172,7 +216,7 @@ tools, and authenticated GitHub service responses. The operation is read-only.
 
 ## Contract
 
-The receipt schema is `tokmd.release_status.v1`. It reports independent facts
+The receipt schema is `tokmd.release_status.v2`. It reports independent facts
 for:
 
 - source version and exact tag SHA;
@@ -196,16 +240,15 @@ Each surface uses one of these states:
 | `unavailable` | The authoritative source could not be queried. |
 | `not_supported` | The surface is outside the current inspection capability. |
 | `not_run` | No evidence was supplied or the check was intentionally not executed. |
+| `policy_inapplicable` | The RC registry omission is supported by the recorded ADR-0005 decision. |
 
-The vocabulary applies to legacy fixture components and local inspection. In
+The vocabulary applies to fixture components and local inspection. In
 this slice, `not_supported` can be supplied by a fixture; it is not emitted by
-the local inspector, which leaves remote surfaces `not_run`. A fixture surface
-marked `not_supported` keeps `complete` false, just like other non-passed
-states. No adapter capability is inferred from the presence of that enum value.
+the local inspector, which leaves remote surfaces `not_run`. A fixture surface marked `not_supported` keeps `complete` false. No adapter capability is inferred from the presence of that enum value.
 
-`complete` is derived, not trusted from prose: it is true only for a stable
-semver tag when every release surface is `passed`, publication has exactly two
-parents, and both repository graph counters are zero. The source/tag SHA and publication merge
+The verifier derives `complete` from the channel requirements above.
+Publication must have exactly two parents and both repository graph
+counters must be zero. The source/tag SHA and publication merge
 SHA must identify the same commit (hexadecimal letter case is insignificant).
 Fixtures that mark both surfaces passed while naming different commits are
 rejected even if they claim `complete: false`. A status receipt can therefore be useful
@@ -259,10 +302,10 @@ does not replace or reinterpret them. A future schema revision must preserve
 - Executable fixtures reject staged and unstaged tracked changes at a matching
   tag and preserve source contents. Full receipt bytes match a checked-in golden
   fixture, and injected output failure preserves the previous valid receipt.
-- Release completion must remain false for prerelease or non-semver tags, or
-  unless every required surface is
-  `passed`, source and publication identify the same commit, publication has
-  two parents, and graph ahead/behind is `0/0`.
+- RC cases must reject moved aliases, latest promotion, missing evidence,
+  noncanonical tags and registry omissions on stable releases.
+- Every channel must require matching source and publication commits,
+  two publication parents and a graph ahead/behind count of `0/0`.
 - Serialized complete/incomplete receipts must satisfy the formal schema;
   fixtures cover unknown fields/states, invalid types, missing required fields
   and passed-state prerequisites. Semantic tests separately reject mixed commit

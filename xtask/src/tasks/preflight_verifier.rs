@@ -70,23 +70,10 @@ impl Manifest {
             m.tag == tag && m.source_sha == sha && m.tag.strip_prefix('v') == Some(version),
             "manifest does not identify the verified release source/tag"
         );
-        let parsed = semver::Version::parse(version).context("invalid release version")?;
-        let expected_kind = if parsed.pre.is_empty() {
-            "stable"
-        } else {
-            let number = parsed
-                .pre
-                .as_str()
-                .strip_prefix("rc.")
-                .context("invalid release candidate")?;
-            ensure!(
-                !number.is_empty() && number.bytes().all(|b| b.is_ascii_digit()),
-                "invalid RC number"
-            );
-            "rc"
-        };
+        let expected_kind =
+            super::rc::kind(version).context("invalid release version or RC number")?;
         ensure!(
-            parsed.build.is_empty() && m.release_kind == expected_kind,
+            m.release_kind == expected_kind,
             "release tag and preflight kind disagree"
         );
         ensure!(

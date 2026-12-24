@@ -17,9 +17,11 @@ use crate::cli::ReleaseStatusArgs;
 
 #[path = "preflight_verifier.rs"]
 mod preflight_verifier;
+#[path = "release_rc.rs"]
+mod rc;
 
-const SCHEMA: &str = "tokmd.release_status.v1";
-const SCHEMA_VERSION: u32 = 1;
+const SCHEMA: &str = "tokmd.release_status.v2";
+const SCHEMA_VERSION: u32 = 2;
 const MAX_FIXTURE_BYTES: u64 = 1024 * 1024;
 
 #[derive(Debug, Clone, Copy, Deserialize, Serialize, PartialEq, Eq)]
@@ -32,6 +34,7 @@ enum ReleaseState {
     Unavailable,
     NotSupported,
     NotRun,
+    PolicyInapplicable,
 }
 
 #[derive(Debug, Clone, Deserialize, Serialize, PartialEq, Eq)]
@@ -71,6 +74,9 @@ struct ReleaseStatusReceipt {
     schema: String,
     schema_version: u32,
     tag: String,
+    authenticated: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    rc_policy: Option<rc::Observation>,
     source: SourceFact,
     publication: PublicationFact,
     git_tag: StateFact,
@@ -137,9 +143,10 @@ pub fn run(args: ReleaseStatusArgs) -> Result<()> {
         .map(|fact| format!(" preflight={}", state_name(fact.state)))
         .unwrap_or_default();
     println!(
-        "release status: tag={} complete={} source={} registry={} consumer_proof={}{preflight_summary}",
+        "release status: tag={} complete={} authenticated={} source={} registry={} consumer_proof={}{preflight_summary}",
         receipt.tag,
         receipt.complete,
+        receipt.authenticated,
         state_name(receipt.source.state),
         state_name(receipt.registry.state),
         state_name(receipt.consumer_proof.state),
@@ -314,6 +321,8 @@ fn inspect_local_with_git(
     let receipt = ReleaseStatusReceipt {
         schema: SCHEMA.to_string(),
         schema_version: SCHEMA_VERSION,
+        authenticated: false,
+        rc_policy: None,
         tag: tag.to_string(),
         source,
         publication: not_run_publication("publication receipt not supplied"),
@@ -400,6 +409,9 @@ fn validate_fixture(receipt: &ReleaseStatusReceipt, expected_tag: &str) -> Resul
         bail!("release status fixture tag does not match the requested tag");
     }
     validate_tag(&receipt.tag)?;
+    if receipt.authenticated {
+        bail!("offline release facts cannot authenticate remote evidence");
+    }
     let expected_version = receipt.tag.strip_prefix('v').unwrap_or(&receipt.tag);
     if receipt.source.expected_version != expected_version {
         bail!("release status fixture expected_version does not match the tag-derived version");
@@ -433,6 +445,9 @@ fn validate_fixture(receipt: &ReleaseStatusReceipt, expected_tag: &str) -> Resul
         ("wasm", &receipt.wasm),
         ("finalization", &receipt.finalization),
     ] {
+        if fact.state == ReleaseState::PolicyInapplicable && name != "registry" {
+            bail!("{name} cannot be policy-inapplicable");
+        }
         validate_passed_state_fact(name, fact)?;
     }
     if receipt.source.state == ReleaseState::Passed
@@ -497,6 +512,7 @@ fn validate_fixture(receipt: &ReleaseStatusReceipt, expected_tag: &str) -> Resul
     {
         bail!("passed source and publication evidence must name the same commit");
     }
+    rc::validate(receipt)?;
     let computed = is_complete(receipt);
     if receipt.complete != computed {
         bail!(
@@ -508,14 +524,16 @@ fn validate_fixture(receipt: &ReleaseStatusReceipt, expected_tag: &str) -> Resul
 }
 
 fn is_complete(receipt: &ReleaseStatusReceipt) -> bool {
-    // This slice models stable completion. RC non-promotion evidence is #634.
-    receipt.preflight.is_none()
+    let channel = match receipt.tag.strip_prefix('v').and_then(rc::kind) {
+        Some("stable") => {
+            receipt.rc_policy.is_none() && receipt.registry.state == ReleaseState::Passed
+        }
+        Some("rc") => receipt.rc_policy.is_some() && rc::validate(receipt).is_ok(),
+        _ => false,
+    };
+    channel
+        && receipt.preflight.is_none()
         && receipt.preflight_source_sha.is_none()
-        && receipt
-            .tag
-            .strip_prefix('v')
-            .and_then(|value| semver::Version::parse(value).ok())
-            .is_some_and(|version| version.pre.is_empty() && version.build.is_empty())
         && receipt.source.state == ReleaseState::Passed
         && receipt.publication.state == ReleaseState::Passed
         && publication_graph_is_aligned(&receipt.publication)
@@ -523,7 +541,6 @@ fn is_complete(receipt: &ReleaseStatusReceipt) -> bool {
         && receipt.git_tag.state == ReleaseState::Passed
         && receipt.github_release.state == ReleaseState::Passed
         && receipt.assets.state == ReleaseState::Passed
-        && receipt.registry.state == ReleaseState::Passed
         && receipt.ghcr_exact.state == ReleaseState::Passed
         && receipt.ghcr_aliases.state == ReleaseState::Passed
         && receipt.action_exact.state == ReleaseState::Passed
@@ -828,6 +845,7 @@ fn state_name(state: ReleaseState) -> &'static str {
         ReleaseState::Unavailable => "unavailable",
         ReleaseState::NotSupported => "not_supported",
         ReleaseState::NotRun => "not_run",
+        ReleaseState::PolicyInapplicable => "policy_inapplicable",
     }
 }
 
@@ -1052,7 +1070,7 @@ mod tests {
     }
 
     #[test]
-    fn completion_is_limited_to_stable_release_tags() -> Result<()> {
+    fn stable_evidence_cannot_complete_any_other_channel() -> Result<()> {
         let mut unprefixed = complete_fixture();
         unprefixed.tag = "1.15.1".to_owned();
         ensure!(!is_complete(&unprefixed));
@@ -1076,6 +1094,8 @@ mod tests {
         ReleaseStatusReceipt {
             schema: SCHEMA.to_string(),
             schema_version: SCHEMA_VERSION,
+            authenticated: false,
+            rc_policy: None,
             tag: "v1.15.1".to_string(),
             source: SourceFact {
                 state: ReleaseState::Passed,
@@ -1253,7 +1273,7 @@ mod tests {
             }
         }
         for (pointer, replacement) in [
-            ("/schema_version", serde_json::json!(2)),
+            ("/schema_version", serde_json::json!(1)),
             ("/source/sha", serde_json::json!("not-a-sha")),
             ("/registry/state", serde_json::json!("unknown")),
             ("/registry/detail", serde_json::Value::Null),
@@ -1726,6 +1746,7 @@ mod tests {
             (ReleaseState::Unavailable, "\"unavailable\""),
             (ReleaseState::NotSupported, "\"not_supported\""),
             (ReleaseState::NotRun, "\"not_run\""),
+            (ReleaseState::PolicyInapplicable, "\"policy_inapplicable\""),
         ];
         for (state, expected) in cases {
             let json = serde_json::to_string(&state).context("serialize state")?;

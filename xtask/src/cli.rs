@@ -1949,7 +1949,7 @@ pub struct ReleaseStatusArgs {
     #[arg(long, value_name = "PATH")]
     pub json: Option<std::path::PathBuf>,
 
-    /// Offline status fixture containing a tokmd.release_status.v1 receipt
+    /// Offline tokmd.release_status.v2 fixture. Does not authenticate evidence
     #[arg(long, value_name = "PATH")]
     pub fixture: Option<std::path::PathBuf>,
 

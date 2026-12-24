@@ -1431,6 +1431,8 @@ fn affected_release_status_plans_verifier_proof_for_each_module() -> Result<()> 
 
     let policy = workspace_root()?.join("ci/proof.toml");
     for file in [
+        "xtask/src/tasks/release_rc.rs",
+        "xtask/tests/fixtures/release-status-rc.json",
         "xtask/src/tasks/preflight_archive.rs",
         "xtask/src/tasks/preflight_github.rs",
         "xtask/src/tasks/preflight_verifier.rs",
