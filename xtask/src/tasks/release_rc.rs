@@ -43,6 +43,15 @@ struct Targets {
     ghcr_latest: String,
 }
 
+impl Targets {
+    fn same_targets(&self, other: &Self) -> bool {
+        self.action_v1.eq_ignore_ascii_case(&other.action_v1)
+            && self.ghcr_major == other.ghcr_major
+            && self.ghcr_minor == other.ghcr_minor
+            && self.ghcr_latest == other.ghcr_latest
+    }
+}
+
 #[derive(Debug, Clone, Deserialize, Serialize, PartialEq, Eq)]
 #[serde(tag = "policy", rename_all = "snake_case", deny_unknown_fields)]
 enum Registry {
@@ -111,7 +120,10 @@ pub(super) fn validate(receipt: &ReleaseStatusReceipt) -> Result<()> {
         fact.prerelease && !fact.latest,
         "RC must be a non-latest prerelease"
     );
-    ensure!(fact.before == fact.after, "RC changed stable targets");
+    ensure!(
+        fact.before.same_targets(&fact.after),
+        "RC changed stable targets"
+    );
     validate_sha("Action v1", Some(&fact.before.action_v1))?;
     ensure!(
         digest(&fact.before.ghcr_major)
@@ -257,6 +269,33 @@ mod tests {
                 *target(&mut changed, side, key)? = missing.clone();
             }
             ensure!(read(&changed).is_err(), "accepted absence for {key}");
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn only_action_commit_identity_is_case_insensitive() -> Result<()> {
+        for side in ["before", "after"] {
+            for length in [40, 64] {
+                let mut doc: Value = serde_json::from_str(FIXTURE)?;
+                for name in ["before", "after"] {
+                    let digit = if name == side { "B" } else { "b" };
+                    *doc.pointer_mut(&format!("/rc_policy/{name}/action_v1"))
+                        .context("action alias")? = json!(digit.repeat(length));
+                }
+                let receipt = read(&doc)?;
+                ensure!(receipt.complete && !receipt.authenticated);
+                ensure!(serde_json::to_value(receipt)? == doc);
+                for name in ["ghcr_major", "ghcr_minor", "ghcr_latest"] {
+                    let mut changed = doc.clone();
+                    let field = changed
+                        .pointer_mut(&format!("/rc_policy/{side}/{name}"))
+                        .context("image alias")?;
+                    let digest = field.as_str().context("digest")?;
+                    *field = json!(digest.to_ascii_uppercase().replace("SHA256:", "sha256:"));
+                    ensure!(read(&changed).is_err(), "case folded {name}");
+                }
+            }
         }
         Ok(())
     }
