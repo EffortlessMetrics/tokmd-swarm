@@ -185,6 +185,8 @@ fn development_aliases_preserve_task_arguments() -> Result<()> {
     let fixture = alias_fixture()?;
     for (alias, expected) in [
         ("xtask", vec![]),
+        ("change", vec!["change"]),
+        ("precommit", vec!["precommit", "--staged"]),
         ("fmt-check", vec!["lint-fix", "--check", "--no-clippy"]),
         ("fmt-fix", vec!["lint-fix", "--no-clippy"]),
         ("gate-check", vec!["gate", "--check"]),

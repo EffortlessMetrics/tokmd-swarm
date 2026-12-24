@@ -174,6 +174,7 @@ fn proof_policy_includes_current_product_scopes() {
     assert!(proof_control_paths.contains("xtask/src/tasks/ci_plan.rs"));
     assert!(proof_control_proof.contains("cargo test --locked -p xtask ci_plan --verbose"));
     assert!(!proof_control_paths.contains("AGENTS.md"));
+    assert!(!proof_control_paths.contains("CLAUDE.md"));
     assert!(!proof_control_paths.contains("agents/shared/**"));
 
     let user_guides = scopes
@@ -398,7 +399,7 @@ fn proof_policy_includes_current_product_scopes() {
 
     assert_eq!(
         agent_guidance_paths,
-        BTreeSet::from(["AGENTS.md", "agents/shared/**"])
+        BTreeSet::from(["AGENTS.md", "CLAUDE.md", "agents/shared/**"])
     );
     assert_eq!(
         agent_guidance_proof,
