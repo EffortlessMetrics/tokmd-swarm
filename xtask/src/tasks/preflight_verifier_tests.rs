@@ -162,7 +162,7 @@ fn attempt_job_must_match_its_workflow_revision_and_attempt() -> Result<()> {
 fn changed_download_bytes_reject_original_digest() -> Result<()> {
     check_digest(b"abc", DIGEST)?;
     ensure!(
-        check_digest(b"abd", DIGEST).is_err(),
+        check_digest(b"ab\x64", DIGEST).is_err(),
         "changed bytes accepted"
     );
     Ok(())
