@@ -46,20 +46,20 @@ Use `tokmd-core` instead when you need the same workflows embedded in Rust or FF
 
 ### Tutorial
 
-- [Root README](../../README.md)
-- [Tutorial](../../docs/tutorial.md)
+- [Root README](https://github.com/EffortlessMetrics/tokmd/blob/main/README.md)
+- [Tutorial](https://github.com/EffortlessMetrics/tokmd/blob/main/docs/tutorial.md)
 
 ### How-to
 
-- [Recipes](../../docs/recipes.md)
-- [Troubleshooting](../../docs/troubleshooting.md)
+- [Recipes](https://github.com/EffortlessMetrics/tokmd/blob/main/docs/recipes.md)
+- [Troubleshooting](https://github.com/EffortlessMetrics/tokmd/blob/main/docs/troubleshooting.md)
 
 ### Reference
 
-- [CLI Reference](../../docs/reference-cli.md)
-- [Schema](../../docs/SCHEMA.md)
+- [CLI Reference](https://github.com/EffortlessMetrics/tokmd/blob/main/docs/reference-cli.md)
+- [Schema](https://github.com/EffortlessMetrics/tokmd/blob/main/docs/SCHEMA.md)
 
 ### Explanation
 
-- [Architecture](../../docs/architecture.md)
-- [Design](../../docs/design.md)
+- [Architecture](https://github.com/EffortlessMetrics/tokmd/blob/main/docs/architecture.md)
+- [Design](https://github.com/EffortlessMetrics/tokmd/blob/main/docs/design.md)
