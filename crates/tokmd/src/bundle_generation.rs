@@ -91,6 +91,20 @@ fn recovery_name(prefix: &str, name: &str) -> String {
     }
 }
 
+#[cfg(windows)]
+fn icacls(path: &Path, args: &[&str]) -> Result<()> {
+    let system_root = std::env::var_os("SystemRoot").context("Missing Windows system root")?;
+    let status = std::process::Command::new(PathBuf::from(system_root).join("System32/icacls.exe"))
+        .arg(path)
+        .args(args)
+        .arg("/Q")
+        .stdout(std::process::Stdio::null())
+        .status()
+        .with_context(|| format!("Could not run icacls on {}", path.display()))?;
+    ensure!(status.success(), "icacls failed on {}", path.display());
+    Ok(())
+}
+
 pub(crate) struct Generation {
     dest: PathBuf,
     stage: PathBuf,
@@ -127,21 +141,12 @@ impl Generation {
             keep: false,
         };
         #[cfg(windows)]
-        {
-            // Restrict only the new empty reservation before any payload is created.
-            let status = std::process::Command::new(
-                PathBuf::from(
-                    std::env::var_os("SystemRoot").context("Missing Windows system root")?,
-                )
-                .join("System32/icacls.exe"),
-            )
-            .arg(&generation.stage)
-            .args(["/inheritance:r", "/grant:r", "*S-1-3-4:(OI)(CI)F", "/Q"])
-            .stdout(std::process::Stdio::null())
-            .status()
-            .context("Could not restrict the Windows bundle staging directory")?;
-            ensure!(status.success(), "Cannot make bundle staging private");
-        }
+        // Restrict only the new empty reservation before any payload is created.
+        icacls(
+            &generation.stage,
+            &["/inheritance:r", "/grant:r", "*S-1-3-4:(OI)(CI)F"],
+        )
+        .context("Cannot make bundle staging private")?;
         if !force {
             for entry in fs::read_dir(dest)? {
                 ensure!(
