@@ -67,7 +67,7 @@ pub(crate) struct LoadedConfig {
 /// profiles, while preserving successful unselected and matching-view commands.
 pub(crate) fn load_config_checked() -> Result<LoadedConfig> {
     let mut unsearchable = None;
-    let toml_result = discover_toml_config(true, &mut unsearchable)?;
+    let toml_result = discover_toml_config(true, &mut unsearchable);
     let (json, legacy_failure) = match load_json_config_checked(&mut unsearchable) {
         Ok(json) => (json, None),
         Err(error) => (None, Some(error)),
@@ -78,6 +78,7 @@ pub(crate) fn load_config_checked() -> Result<LoadedConfig> {
             path.display()
         ));
     }
+    let toml_result = toml_result?;
     Ok(LoadedConfig {
         context: ConfigContext {
             toml: toml_result.as_ref().map(|(config, _)| config.clone()),
