@@ -46,6 +46,8 @@ impl<'a> Repository<'a> {
 pub(crate) struct Rows<'a> {
     files: BTreeMap<Cow<'a, str>, &'a FileRow>,
     live: bool,
+    /// Scanned files that belong to a checkout nested in this worktree.
+    pub(crate) unmapped: usize,
 }
 
 impl<'a> Rows<'a> {
@@ -54,19 +56,29 @@ impl<'a> Rows<'a> {
         let files = parents(export)
             .map(|row| (Cow::Owned(normalize_path(&row.path, repo)), row))
             .collect();
-        Self { files, live: false }
+        Self {
+            files,
+            live: false,
+            unmapped: 0,
+        }
     }
 
     fn scan(checkout: &Worktree, scan: &Scan<'_>, export: &'a ExportData) -> Result<Self> {
         let mut files = BTreeMap::new();
+        let mut unmapped = 0;
         let mut keys = RepositoryKeys::new(checkout.repo());
         for row in parents(export) {
             let source = scan.source(&row.path)?;
             let key = checkout
                 .candidate_key(&row.path, &source)
                 .context("selected files cannot be mapped to one Git worktree")?;
-            keys.check(&key)
-                .context("selected files cannot be mapped to one Git worktree")?;
+            if !keys
+                .check(&key)
+                .context("selected files cannot be mapped to one Git worktree")?
+            {
+                unmapped += 1;
+                continue;
+            }
             if let Some(other) = files.insert(key, row) {
                 ensure!(
                     other.path == row.path,
@@ -74,7 +86,15 @@ impl<'a> Rows<'a> {
                 );
             }
         }
-        Ok(Self { files, live: true })
+        ensure!(
+            unmapped == 0 || !files.is_empty(),
+            "selected files belong to checkouts nested in the Git worktree"
+        );
+        Ok(Self {
+            files,
+            live: true,
+            unmapped,
+        })
     }
 
     pub(super) fn get(&self, key: &str) -> Option<&'a FileRow> {
