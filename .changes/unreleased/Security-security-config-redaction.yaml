@@ -1,0 +1,3 @@
+component: Security
+kind: security
+body: "Stop `tokmd export` from writing real paths when configured redaction cannot be applied. An unrecognized `redact` value in `tokmd.toml`, such as `path`, was ignored; it is now an error with exit code 2 that names the key, the value and the accepted `none`, `paths` and `all`. A `redact` setting in a selected legacy `config.json` profile was also ignored and now applies. On upgrade, an export that passed with a misspelled value will fail until you correct it or pass `--redact`, and exports using such a legacy profile will contain hashed paths."

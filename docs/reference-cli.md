@@ -3180,6 +3180,11 @@ Profile settings are merged with command-line arguments, with CLI taking precede
 tokmd --profile llm export --format csv
 ```
 
+For `redact`, `tokmd export` uses `--redact`, then the selected view, then
+`[export]`, then the selected profile in the legacy `config.json`. If the value
+it finds in `tokmd.toml` is not `none`, `paths` or `all`, the command exits with
+code `2` before scanning instead of exporting unredacted paths.
+
 ### Configuration Examples
 
 **Monorepo with multiple package roots**:

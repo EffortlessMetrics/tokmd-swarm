@@ -2,6 +2,7 @@ use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result, bail};
 use tokmd_settings::{Profile, TomlConfig, UserConfig, ViewProfile};
+use tokmd_types::RedactMode;
 
 pub mod explain;
 mod resolve;
@@ -332,6 +333,15 @@ impl ResolvedConfig<'_> {
         self.toml_view
             .and_then(|v| v.redact.as_deref())
             .or_else(|| self.toml.and_then(|t| t.export.redact.as_deref()))
+            .or_else(|| {
+                self.json_profile
+                    .and_then(|p| p.redact)
+                    .map(|mode| match mode {
+                        RedactMode::None => "none",
+                        RedactMode::Paths => "paths",
+                        RedactMode::All => "all",
+                    })
+            })
     }
 
     /// Get meta flag.

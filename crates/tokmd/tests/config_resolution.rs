@@ -1555,3 +1555,191 @@ fn selected_profile_module_valid_toml_formats_override_invalid_legacy() -> anyho
     }
     Ok(())
 }
+
+#[test]
+fn export_redact_precedence_is_cli_then_view_then_section_then_legacy_profile() -> anyhow::Result<()>
+{
+    use tokmd::cli::{CliExportArgs, RedactMode as CliRedactMode};
+    use tokmd::{ResolvedConfig, resolve_export_with_config};
+    use tokmd_settings::{ExportConfig, TomlConfig, ViewProfile};
+    use tokmd_types::RedactMode;
+
+    let section = |redact: Option<&str>| TomlConfig {
+        export: ExportConfig {
+            redact: redact.map(str::to_string),
+            ..Default::default()
+        },
+        ..Default::default()
+    };
+    let (unset, none) = (section(None), section(Some("none")));
+    let view = ViewProfile {
+        redact: Some("paths".to_string()),
+        ..Default::default()
+    };
+    let legacy = Profile {
+        redact: Some(RedactMode::All),
+        ..Default::default()
+    };
+
+    for (cli, toml_view, toml, expected) in [
+        (None, None, &unset, RedactMode::All),
+        (None, None, &none, RedactMode::None),
+        (None, Some(&view), &none, RedactMode::Paths),
+        (
+            Some(CliRedactMode::None),
+            Some(&view),
+            &unset,
+            RedactMode::None,
+        ),
+        (Some(CliRedactMode::Paths), None, &unset, RedactMode::Paths),
+    ] {
+        let args = CliExportArgs {
+            paths: None,
+            format: None,
+            output: None,
+            module_roots: None,
+            module_depth: None,
+            children: None,
+            min_code: None,
+            max_rows: None,
+            redact: cli,
+            meta: None,
+            strip_prefix: None,
+        };
+        let resolved = ResolvedConfig {
+            toml_view,
+            json_profile: Some(&legacy),
+            toml: Some(toml),
+        };
+        let actual = resolve_export_with_config(&args, &resolved).redact;
+        anyhow::ensure!(
+            actual == expected,
+            "expected {expected:?}, got {actual:?}: cli={cli:?}, view={}, section={:?}",
+            toml_view.is_some(),
+            toml.export.redact
+        );
+    }
+    Ok(())
+}
+
+fn export_redact_fixture(repo: &std::path::Path) -> anyhow::Result<()> {
+    let source = repo.join("private_area");
+    std::fs::create_dir_all(&source)?;
+    std::fs::write(source.join("sample.rs"), "fn a() {}\nfn b() {}\n")?;
+    Ok(())
+}
+
+fn export_redact_stdout(output: &std::process::Output) -> anyhow::Result<&str> {
+    anyhow::ensure!(
+        output.status.code() == Some(0) && output.stderr.is_empty(),
+        "export failed or emitted stderr: {output:?}"
+    );
+    let stdout = std::str::from_utf8(&output.stdout)?;
+    anyhow::ensure!(
+        stdout.contains("\"lang\":\"Rust\""),
+        "export has no Rust row: {stdout}"
+    );
+    Ok(stdout)
+}
+
+#[test]
+fn export_redact_invalid_toml_value_fails_before_output() -> anyhow::Result<()> {
+    let dir = tempfile::tempdir()?;
+    let repo = dir.path().join("ordinary-repo");
+    export_redact_fixture(&repo)?;
+    // Words in the pathname must not attract unrelated recovery hints.
+    let config_dir = dir.path().join("rate_limit").join("timeout");
+    std::fs::create_dir_all(&config_dir)?;
+    let selected_config = config_dir.join("selected.toml");
+
+    for (config, key, value) in [
+        ("[export]\nredact = \"path\"\n", "export.redact", "path"),
+        (
+            "[export]\nredact = \"all\"\n[view.audit]\nredact = \"full\"\n",
+            "view.audit.redact",
+            "full",
+        ),
+    ] {
+        std::fs::write(&selected_config, config)?;
+        let run = |extra: &[&str]| {
+            first_use_command(&repo, &selected_config)
+                .env(
+                    "TOKMD_PROFILE",
+                    if key == "export.redact" { "" } else { "audit" },
+                )
+                .arg("export")
+                .args(extra)
+                .output()
+        };
+        let output = run(&[])?;
+        let stderr = std::str::from_utf8(&output.stderr)?;
+        let expected = format!(
+            "Error: Invalid {key} value {value:?} in {}; expected none, paths, all. Fix the configuration or pass --redact.\n",
+            selected_config.display()
+        );
+        anyhow::ensure!(
+            output.status.code() == Some(2) && output.stdout.is_empty() && stderr == expected,
+            "invalid configured redaction must fail before output: {output:?}"
+        );
+        // An explicit mode makes the configured value irrelevant.
+        let overridden = run(&["--redact", "all"])?;
+        anyhow::ensure!(
+            !export_redact_stdout(&overridden)?.contains("private_area"),
+            "--redact all did not override the configuration: {overridden:?}"
+        );
+    }
+
+    // An invalid value that a valid view supersedes cannot affect the output.
+    std::fs::write(
+        &selected_config,
+        "[export]\nredact = \"path\"\n[view.audit]\nredact = \"all\"\n",
+    )?;
+    let output = first_use_command(&repo, &selected_config)
+        .args(["--profile", "audit", "export"])
+        .output()?;
+    anyhow::ensure!(
+        !export_redact_stdout(&output)?.contains("private_area"),
+        "selected view did not redact: {output:?}"
+    );
+    Ok(())
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn export_redact_from_legacy_profile_is_applied_and_reported() -> anyhow::Result<()> {
+    let dir = tempfile::tempdir()?;
+    let repo = dir.path().join("ordinary-repo");
+    export_redact_fixture(&repo)?;
+    let selected_config = dir.path().join("selected.toml");
+    std::fs::write(&selected_config, "")?;
+    let user_config = dir.path().join("user-config");
+    let legacy_dir = user_config.join("tokmd");
+    std::fs::create_dir_all(&legacy_dir)?;
+    std::fs::write(
+        legacy_dir.join("config.json"),
+        r#"{"profiles":{"share":{"redact":"all"}},"repos":{}}"#,
+    )?;
+    let run = |args: &[&str]| {
+        profile_selection_command(&repo, &selected_config, &user_config)
+            .args(["--profile", "share"])
+            .args(args)
+            .output()
+    };
+
+    let redacted = run(&["export"])?;
+    anyhow::ensure!(
+        !export_redact_stdout(&redacted)?.contains("private_area"),
+        "legacy profile redaction was dropped: {redacted:?}"
+    );
+    let overridden = run(&["export", "--redact", "none"])?;
+    anyhow::ensure!(
+        export_redact_stdout(&overridden)?.contains("private_area/sample.rs"),
+        "--redact none did not override the legacy profile: {overridden:?}"
+    );
+    let report = run(&["--show-config"])?;
+    anyhow::ensure!(
+        String::from_utf8_lossy(&report.stdout).contains("redact:         all"),
+        "--show-config must report the legacy redaction: {report:?}"
+    );
+    Ok(())
+}
