@@ -1464,7 +1464,8 @@ proof = [
   "cargo test --locked -p tokmd --lib bundle_generation --verbose",
   "cargo test --locked -p tokmd --lib context_pack --verbose",
   "cargo test --locked -p tokmd --lib commands::handoff:: --verbose",
-  "cargo test --locked -p tokmd --test context* --test deep_context_handoff_w51 --test handoff_* --test windows_output_permissions --verbose",
+  "cargo test --locked -p tokmd --test context* --test deep_context_handoff_w51 --test handoff_* --verbose",
+  "cargo test --locked -p tokmd --test windows_output_permissions --verbose",
 ]
 mutation = true
 coverage = true
