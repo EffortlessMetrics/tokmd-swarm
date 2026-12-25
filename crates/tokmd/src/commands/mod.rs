@@ -33,7 +33,7 @@ use crate::cli;
 use anyhow::{Error, Result};
 use clap::ValueEnum;
 
-use crate::config::{ConfigContext, ResolvedConfig};
+use crate::config::{self, ConfigContext, ResolvedConfig};
 
 #[derive(Debug)]
 pub(crate) struct UsageError(String);
@@ -77,11 +77,9 @@ fn validate_table_profile_format(
         } else {
             "the selected profile".to_string()
         };
-        return Err(Error::new(crate::error_hints::InvalidTableProfileFormat(
-            format!(
-                "Invalid {command} format {value:?} in {source}; expected md, tsv, json. Fix the selected profile or pass --format json."
-            ),
-        )));
+        return Err(Error::new(crate::error_hints::InvalidConfigValue(format!(
+            "Invalid {command} format {value:?} in {source}; expected md, tsv, json. Fix the selected profile or pass --format json."
+        ))));
     }
     Ok(())
 }
@@ -119,7 +117,16 @@ pub(crate) fn dispatch(
         cli::Commands::Module(args) => {
             module::handle(args, global, resolved, context.toml_path.as_deref())
         }
-        cli::Commands::Export(args) => export::handle(args, global, resolved),
+        cli::Commands::Export(args) => {
+            let profile_name = config::get_profile_name(cli.profile.as_ref());
+            export::handle(
+                args,
+                global,
+                resolved,
+                profile_name.as_deref(),
+                context.toml_path.as_deref(),
+            )
+        }
         #[cfg(feature = "analysis")]
         cli::Commands::Analyze(args) => analyze::handle(args, global),
         #[cfg(feature = "analysis")]
