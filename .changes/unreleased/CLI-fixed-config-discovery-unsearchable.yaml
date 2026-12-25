@@ -1,0 +1,3 @@
+component: CLI
+kind: fixed
+body: "Skip automatic config locations that cannot be searched, with one stderr note, instead of failing every command. A `tokmd.toml` that exists but is malformed or unreadable, or a bad `TOKMD_CONFIG`, now stops the CLI; 1.15.0 silently ignored it, so fix or remove such a file before upgrading."
