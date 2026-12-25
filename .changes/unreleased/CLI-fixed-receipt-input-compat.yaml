@@ -1,0 +1,3 @@
+component: CLI
+kind: fixed
+body: "Read explicitly selected Unix pipes in `diff` and `gate`, including piped baselines. Require regular files for discovered run artifacts and configured baselines. Only unsupported locks allow unlocked reads. Library diffs recognize complete run manifests and scan unrelated `receipt.json` files, and standalone `syntax` accepts inputs on another Windows drive while evidence packets keep relative scope."

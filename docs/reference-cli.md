@@ -2743,6 +2743,11 @@ Examples:
 
 `INPUT` is positional: pass either an analysis receipt or a path to scan. If omitted, `tokmd gate` scans `.`.
 
+On Unix, an explicit receipt or `--baseline` can be a pipe. For example,
+`tokmd analyze . --format json | tokmd gate /dev/stdin --policy tokmd-gate.toml`
+checks the analysis produced by the first command. A baseline selected through
+`tokmd.toml` must resolve to a regular file.
+
 | Option | Description | Default |
 | :--- | :--- | :--- |
 | `--policy <PATH>` | Path to policy TOML file. | from config |

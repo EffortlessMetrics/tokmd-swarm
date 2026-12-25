@@ -1139,7 +1139,7 @@ enum GateRecoveryStateW904 {
     #[cfg(unix)]
     DeniedParent,
     #[cfg(unix)]
-    Pipe,
+    Device,
 }
 
 fn matrix_gate_command_w904(
@@ -1209,7 +1209,7 @@ fn matrix_gate_hints_w904(
         #[cfg(unix)]
         (_, GateRecoveryStateW904::DeniedParent) => vec![],
         #[cfg(unix)]
-        (_, GateRecoveryStateW904::Pipe) => vec!["- Select a regular file, then retry."],
+        (_, GateRecoveryStateW904::Device) => vec!["- Select a regular file, then retry."],
         (_, GateRecoveryStateW904::MalformedJson) => vec![
             "- Ensure the file is a tokmd JSON receipt (produced by `tokmd run`, `tokmd export`, or `tokmd analyze`).",
             "- If it was hand-edited or truncated, regenerate the receipt and retry.",
@@ -1242,8 +1242,8 @@ fn prepare_gate_input_w904(
             std::fs::write(selected, r#"{"schema_version":2}"#)?;
         }
         #[cfg(unix)]
-        GateRecoveryStateW904::Pipe => {
-            anyhow::ensure!(Command::new("mkfifo").arg(selected).status()?.success());
+        GateRecoveryStateW904::Device => {
+            std::os::unix::fs::symlink("/dev/null", selected)?;
         }
         GateRecoveryStateW904::Missing => {
             anyhow::ensure!(!selected.exists(), "missing input fixture already exists");
@@ -1385,7 +1385,7 @@ fn matrix_gate_journey_w904(
         std::fs::remove_dir(&stage)?;
     }
     #[cfg(unix)]
-    if matches!(state, GateRecoveryStateW904::Pipe) {
+    if matches!(state, GateRecoveryStateW904::Device) {
         std::fs::remove_file(&selected)?;
     }
     if matches!(state, GateRecoveryStateW904::Directory) {
@@ -1477,8 +1477,116 @@ fn inaccessible_gate_parents_keep_the_selected_path_and_same_argv_retry() -> any
 
 #[cfg(unix)]
 #[test]
-fn pipe_gate_inputs_keep_causal_recovery_and_same_argv_retry() -> anyhow::Result<()> {
-    matrix_gate_state_w904(GateRecoveryStateW904::Pipe)
+fn gate_evaluates_the_selected_pipe_instead_of_scanning_it() -> anyhow::Result<()> {
+    let dir = tempfile::tempdir()?;
+    let policy = dir.path().join("policy.toml");
+    std::fs::write(
+        &policy,
+        r#"[[rules]]
+name = "max_tokens"
+pointer = "/derived/totals/tokens"
+op = "lte"
+value = 500000
+level = "error"
+"#,
+    )?;
+    std::fs::write(dir.path().join("tokmd.toml"), "")?;
+    let run = || {
+        let mut command = assert_cmd::Command::from_std(matrix_gate_command_w904(
+            GateRecoveryRoleW904::Receipt,
+            dir.path(),
+            Path::new("/dev/stdin"),
+            &dir.path().join("unused.json"),
+            &policy,
+        ));
+        command.timeout(std::time::Duration::from_secs(5));
+        command
+    };
+    for (tokens, passed) in [(1, true), (500001, false)] {
+        let receipt = serde_json::json!({"derived":{"totals":{"tokens":tokens}}});
+        let output = run().write_stdin(receipt.to_string()).output()?;
+        let result: serde_json::Value = serde_json::from_slice(&output.stdout)?;
+        assert_eq!(
+            result.get("passed").and_then(serde_json::Value::as_bool),
+            Some(passed)
+        );
+        assert_eq!(output.status.success(), passed);
+    }
+    run()
+        .write_stdin("not a receipt")
+        .assert()
+        .failure()
+        .stderr(predicates::str::contains(
+            "Failed to parse JSON from /dev/stdin",
+        ));
+    Ok(())
+}
+
+#[cfg(unix)]
+#[test]
+fn gate_refuses_an_idle_configured_baseline_and_a_reserved_named_pipe() -> anyhow::Result<()> {
+    let dir = tempfile::tempdir()?;
+    let selected = dir.path().join("baseline.json");
+    let receipt = dir.path().join("current.json");
+    let policy = dir.path().join("policy.toml");
+    std::fs::write(&receipt, r#"{"schema_version":2}"#)?;
+    std::fs::write(&policy, "rules = []\n")?;
+    anyhow::ensure!(Command::new("mkfifo").arg(&selected).status()?.success());
+    let config = dir.path().join("tokmd.toml");
+    std::fs::write(&config, "[gate]\nbaseline = \"baseline.json\"\n")?;
+    for (role, expected) in [
+        (
+            GateRecoveryRoleW904::ConfigBaseline,
+            "Expected a regular file",
+        ),
+        (GateRecoveryRoleW904::Receipt, "Bundle update in progress"),
+    ] {
+        if matches!(role, GateRecoveryRoleW904::Receipt) {
+            std::fs::write(&config, "")?;
+            std::fs::create_dir(dir.path().join(".tokmd-bundle-stage"))?;
+        }
+        assert_cmd::Command::from_std(matrix_gate_command_w904(
+            role,
+            dir.path(),
+            &selected,
+            &receipt,
+            &policy,
+        ))
+        .timeout(std::time::Duration::from_secs(5))
+        .assert()
+        .failure()
+        .stderr(predicates::str::contains(expected));
+    }
+    Ok(())
+}
+
+#[cfg(unix)]
+#[test]
+fn gate_reads_a_piped_baseline() -> anyhow::Result<()> {
+    let dir = tempfile::tempdir()?;
+    let receipt = dir.path().join("current.json");
+    let policy = dir.path().join("policy.toml");
+    std::fs::write(&receipt, r#"{"schema_version":2}"#)?;
+    std::fs::write(&policy, "rules = []\n")?;
+    std::fs::write(dir.path().join("tokmd.toml"), "")?;
+    assert_cmd::Command::from_std(matrix_gate_command_w904(
+        GateRecoveryRoleW904::CliBaseline,
+        dir.path(),
+        std::path::Path::new("/dev/stdin"),
+        &receipt,
+        &policy,
+    ))
+    .timeout(std::time::Duration::from_secs(10))
+    .write_stdin(r#"{"schema_version":2}"#)
+    .assert()
+    .success();
+    Ok(())
+}
+
+#[cfg(unix)]
+#[test]
+fn device_gate_inputs_keep_causal_recovery_and_same_argv_retry() -> anyhow::Result<()> {
+    matrix_gate_state_w904(GateRecoveryStateW904::Device)
 }
 
 #[test]
