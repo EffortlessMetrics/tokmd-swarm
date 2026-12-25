@@ -1788,6 +1788,11 @@ fn parse_retry_after(value: &str) -> Option<Duration> {
 fn fetch_registry_crate(crate_name: &str) -> Result<RegistryFetch, String> {
     let curl = if cfg!(windows) { "curl.exe" } else { "curl" };
     let url = format!("https://crates.io/api/v1/crates/{crate_name}");
+    // Redirects can add several header blocks. Keep every one out of the
+    // catalog stream: blank lines are also legal JSON whitespace.
+    let headers = tempfile::NamedTempFile::new()
+        .map_err(|error| format!("cannot create registry header file: {error}"))?
+        .into_temp_path();
     let output = unprivileged_command(curl)
         .args([
             "--silent",
@@ -1800,11 +1805,9 @@ fn fetch_registry_crate(crate_name: &str) -> Result<RegistryFetch, String> {
             "--user-agent",
             "tokmd-xtask-registry-inventory",
             "--dump-header",
-            "-",
-            "--write-out",
-            "\n%{http_code}",
-            &url,
         ])
+        .arg(&headers)
+        .args(["--write-out", "\n%{http_code}", &url])
         .output()
         .map_err(|error| format!("failed to execute {curl}: {error}"))?;
 
@@ -1812,42 +1815,58 @@ fn fetch_registry_crate(crate_name: &str) -> Result<RegistryFetch, String> {
         return Err(String::from_utf8_lossy(&output.stderr).trim().to_string());
     }
 
-    let response = String::from_utf8_lossy(&output.stdout);
-    let (headers_and_body, status) = response
-        .trim_end()
-        .rsplit_once('\n')
-        .ok_or_else(|| "crates.io response omitted HTTP status".to_string())?;
-    let status: u16 = status
-        .parse()
-        .map_err(|error| format!("invalid crates.io HTTP status: {error}"))?;
+    let mut fetched = decode_registry_output(&output.stdout)?;
+    if is_registry_rate_limited(fetched.status) {
+        let bytes = fs::read(&headers)
+            .map_err(|error| format!("cannot read registry response headers: {error}"))?;
+        fetched.retry_after = header_value(&String::from_utf8_lossy(&bytes), "retry-after");
+    }
+    Ok(fetched)
+}
 
-    let (headers, body) = split_registry_headers(headers_and_body);
+/// Only curl's final status line is outside the body. Never discard a
+/// prefix or repair invalid UTF-8 before deciding whether a version exists.
+fn decode_registry_output(response: &[u8]) -> Result<RegistryFetch, String> {
+    let mut fields = response.rsplitn(2, |byte| *byte == b'\n');
+    let status = fields
+        .next()
+        .filter(|value| value.len() == 3 && value.iter().all(u8::is_ascii_digit))
+        .and_then(|value| std::str::from_utf8(value).ok())
+        .and_then(|value| value.parse::<u16>().ok())
+        .ok_or_else(|| "invalid crates.io HTTP status".to_string())?;
+    let bytes = fields
+        .next()
+        .ok_or_else(|| "missing crates.io HTTP status separator".to_string())?;
+    // Non-success responses may contain a binary error page. Keep their
+    // status so the existing rate-limit and missing-crate handling still runs.
+    let body = if status == 200 {
+        std::str::from_utf8(bytes)
+            .map_err(|error| format!("invalid crates.io response encoding: {error}"))?
+            .to_owned()
+    } else {
+        String::new()
+    };
     Ok(RegistryFetch {
         status,
-        body: body.to_string(),
-        retry_after: header_value(headers, "retry-after"),
+        body,
+        retry_after: None,
     })
 }
 
-/// Split `--dump-header -` output from the response body.
-///
-/// `--location` can emit several header blocks, so the body starts after the
-/// *last* blank line separating a header block from what follows it.
-fn split_registry_headers(response: &str) -> (&str, &str) {
-    response
-        .rsplit_once("\r\n\r\n")
-        .or_else(|| response.rsplit_once("\n\n"))
-        .unwrap_or(("", response))
-}
-
-/// Case-insensitively read a header value from a raw header block.
+/// Only the final response can set the wait for a rate-limited request.
 fn header_value(headers: &str, name: &str) -> Option<String> {
-    headers.lines().rev().find_map(|line| {
-        let (key, value) = line.split_once(':')?;
-        key.trim()
-            .eq_ignore_ascii_case(name)
-            .then(|| value.trim().to_string())
-    })
+    // curl also writes trailers after the empty line. Start at the last HTTP
+    // status line, then stop at the end of its headers, before any trailers.
+    let last = headers.rsplit_once("\nHTTP/").map_or(headers, |(_, s)| s);
+    last.lines()
+        .skip(1)
+        .take_while(|line| !line.is_empty())
+        .find_map(|line| {
+            let (key, value) = line.split_once(':')?;
+            key.trim()
+                .eq_ignore_ascii_case(name)
+                .then(|| value.trim().to_string())
+        })
 }
 
 // Deserialize identity fields directly so duplicate keys cannot replace
@@ -3975,12 +3994,36 @@ mod tests {
     }
 
     #[test]
-    fn registry_headers_split_from_body_across_redirects() {
-        let response = "HTTP/2 301\r\nlocation: https://crates.io/x\r\n\r\nHTTP/2 429\r\nretry-after: 12\r\n\r\n{\"versions\":[]}";
-        let (headers, body) = split_registry_headers(response);
-        assert_eq!(body, "{\"versions\":[]}");
+    fn registry_retry_after_comes_from_the_final_response() {
+        let headers = "HTTP/2 301\r\nretry-after: 51\r\n\r\nHTTP/2 429\r\nretry-after: 12\r\n\r\n";
         assert_eq!(header_value(headers, "Retry-After").as_deref(), Some("12"));
         assert!(header_value(headers, "x-absent").is_none());
+        let no_delay = "HTTP/2 301\nRetry-After: 12\n\nHTTP/2 503\n\n";
+        assert!(header_value(no_delay, "retry-after").is_none());
+        let trailers = "HTTP/1.1 429 Too Many Requests\r\nRetry-After: 8\r\n\
+            Transfer-Encoding: chunked\r\nTrailer: X-Check\r\n\r\nX-Check: 1\r\n";
+        assert_eq!(header_value(trailers, "retry-after").as_deref(), Some("8"));
+        assert!(header_value(trailers, "x-check").is_none());
+        let trailing_only = "HTTP/2 301\nRetry-After: 12\n\nHTTP/2 503\n\nRetry-After: 6\n";
+        assert!(header_value(trailing_only, "retry-after").is_none());
+    }
+
+    #[test]
+    fn registry_fetch_preserves_body_bytes_and_error_statuses() -> Result<()> {
+        let ok = decode_registry_output(b"{\r\n\r\n}\r\n\r\n\n200").map_err(anyhow::Error::msg)?;
+        assert_eq!(ok.status, 200);
+        assert_eq!(ok.body, "{\r\n\r\n}\r\n\r\n");
+        assert!(decode_registry_output(b"{\"note\":\"\xff\"}\n200").is_err());
+        for status in [404, 429, 503] {
+            let data = [b"\xff\n".as_slice(), status.to_string().as_bytes()].concat();
+            let response = decode_registry_output(&data).map_err(anyhow::Error::msg)?;
+            assert_eq!(response.status, status);
+            assert!(response.body.is_empty());
+        }
+        for data in ["", "200", "value\n", "{}\n+200", "{}\n0200", "{}\nabc"] {
+            assert!(decode_registry_output(data.as_bytes()).is_err());
+        }
+        Ok(())
     }
 
     #[test]
