@@ -101,6 +101,14 @@ held for the live run; never remove it until the owning publisher is proven
 stopped. Parent directories are created automatically. Paths containing `..`
 are rejected, and containment is checked through existing symlink, junction,
 and case aliases so a nominal `target/` path cannot escape into tracked state.
+Name a file below `target/`. Naming the receipt `target` itself would put its
+lock beside the ignored directory. A link from `target/` to external storage
+is supported. A directory, a link into a tracked directory or a dangling link
+is rejected before the lock is created.
+
+The lock and recovery snapshots use the receipt's native path. If that path
+cannot be shown as UTF-8, reuse the original `--receipt` argument and options
+with `--resume`. A displayed replacement character can name a different file.
 
 Development-only bootstrap cycles are opt-in and plan-bound. For the two
 known bootstrap crates, an intentional release may pass
