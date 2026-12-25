@@ -1106,6 +1106,9 @@ tokmd diff .runs/baseline .runs/current
 # Compare git refs (scans each)
 tokmd diff main HEAD
 
+# Compare a release tag to current HEAD
+tokmd diff v1.0.0 HEAD
+
 # Equivalent explicit form
 tokmd diff --from main --to HEAD
 

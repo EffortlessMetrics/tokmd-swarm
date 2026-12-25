@@ -128,20 +128,31 @@ fn resolve_lang_report(input: &str, global: &cli::GlobalArgs) -> Result<LangRepo
     if path.exists() {
         return input::load_lang_report(&path);
     }
-    if looks_like_missing_path(input, &path) {
+    // An extension alone is ambiguous: `old.json` is a file, `v1.0.0` is a tag.
+    if is_explicit_path(input, &path) || (path.extension().is_some() && !resolves_to_commit(input))
+    {
         bail!("invalid reference or path '{}': path does not exist", input);
     }
 
     lang_report_from_git_ref(input, global)
 }
 
-fn looks_like_missing_path(input: &str, path: &Path) -> bool {
+fn is_explicit_path(input: &str, path: &Path) -> bool {
     path.is_absolute()
-        || path.extension().is_some()
         || input.starts_with("./")
         || input.starts_with("../")
         || input.starts_with(".\\")
         || input.starts_with("..\\")
+}
+
+#[cfg(not(feature = "git"))]
+fn resolves_to_commit(_revision: &str) -> bool {
+    false
+}
+
+#[cfg(feature = "git")]
+fn resolves_to_commit(revision: &str) -> bool {
+    tokmd_git::repo_root(Path::new(".")).is_some_and(|root| tokmd_git::rev_exists(&root, revision))
 }
 
 #[cfg(not(feature = "git"))]
@@ -212,6 +223,8 @@ impl GitWorktree {
             .arg("worktree")
             .arg("add")
             .arg("--detach")
+            // A ref name may start with a dash; never parse it as an option.
+            .arg("--")
             .arg(&path)
             .arg(revision)
             .stdout(std::process::Stdio::null())

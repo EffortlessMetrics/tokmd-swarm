@@ -1,0 +1,3 @@
+component: CLI
+kind: fixed
+body: "Accept Git tags and branches whose names contain a dot, such as `v1.0.0` and `release/1.1`, in `tokmd diff`. Missing files still report a missing-path error, inside or outside a repository."

@@ -70,15 +70,20 @@ compatible source paths.
 A missing input is classified as path-like when any of these are true:
 
 - it is an absolute path;
-- it has a file extension;
+- it has a file extension and does not resolve to a commit in the current
+  repository;
 - it starts with `./`;
 - it starts with `../`;
 - it starts with `.\\`;
 - it starts with `..\\`.
 
 Inputs that do not match those path-like rules remain eligible for git revision
-resolution. Examples include `HEAD`, `main`, branch names, tag names, and other
-extensionless ref names.
+resolution. Examples include `HEAD`, `main`, branch names, and tag names,
+including dotted names such as `v1.0.0` and `release/1.1`.
+
+The commit check applies only to inputs whose sole path-like trait is the
+extension. If git or a repository is unavailable, the check does not resolve
+and the input stays a missing path.
 
 ## Outputs
 
@@ -129,6 +134,7 @@ current-behavior tests:
 
 ```bash
 cargo test --locked -p tokmd --test diff_source_identity --verbose
+cargo test --locked -p tokmd --test run_diff dotted --verbose
 cargo test -p tokmd --test cli_error_paths_w51 diff_nonexistent_before_after --verbose
 cargo test -p tokmd --test cli_error_paths_w51 --verbose
 cargo test -p tokmd --test cli_errors_w66 diff_with_nonexistent_files_produces_error --verbose
