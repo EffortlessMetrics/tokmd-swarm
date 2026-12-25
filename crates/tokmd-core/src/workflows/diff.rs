@@ -99,6 +99,10 @@ fn run_artifact_lang_path(path: &Path) -> Option<PathBuf> {
 /// The name alone is not evidence. Source trees contain unrelated receipts,
 /// and tokmd context bundles use the same filename.
 fn is_run_manifest(path: &Path) -> bool {
+    // Reading a pipe or device found in a source tree could block forever.
+    if !path.is_file() {
+        return false;
+    }
     let Some(manifest) = std::fs::read(path)
         .ok()
         .and_then(|content| serde_json::from_slice::<Value>(&content).ok())
