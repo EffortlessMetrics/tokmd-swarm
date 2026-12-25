@@ -6,6 +6,7 @@ import shutil
 import subprocess
 import tempfile
 import textwrap
+import time
 import unittest
 from pathlib import Path
 
@@ -123,16 +124,18 @@ class ActionInputTests(unittest.TestCase):
             self.assertIn("PR comment enabled: `false`", content)
             self.assertIn("Command exit status: `2`", content)
 
-    def packet(self, stale, tokmd):
+    def packet(self, stale, tokmd, *, future=False):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             manifest = root / "sensors/tokmd/manifest.json"
             manifest.parent.mkdir(parents=True)
             if stale:
                 manifest.write_text(f'{{"status": "{stale}"}}', encoding="utf-8")
+                if future:
+                    ahead = time.time() + 3600
+                    os.utime(manifest, (ahead, ahead))
             for name, script in (
-                # Outlast the coarsest file timestamp before writing a manifest.
-                ("tokmd", f'[ "$1" = packet ] || exit 0\nsleep 0.1\n{tokmd}'),
+                ("tokmd", f'[ "$1" = packet ] || exit 0\n{tokmd}'),
                 ("git", "exit 0"),
             ):
                 command = root / name
@@ -161,10 +164,68 @@ class ActionInputTests(unittest.TestCase):
                 self.assertIn("::error::tokmd packet generate failed", result.stdout)
                 self.assertEqual(output, "")
 
+    def test_packet_requires_a_matching_current_manifest(self):
+        for stale, tokmd, code in [
+            ("failed", "exit 3", 3),
+            ("complete", "exit 0", 1),
+            (None, "exit 0", 1),
+            ("failed", """echo '{"status":"failed","errors":["new"]}'; exit 1""", 1),
+            ("complete", """echo '{"status":"partial"}'; exit 0""", 1),
+            (None, """echo '{}' | tee sensors/tokmd/manifest.json""", 1),
+            (None, """echo '{"status":"other"}' | tee sensors/tokmd/manifest.json; exit 3""", 3),
+            (None, """echo '{"status":"partial now"}' | tee sensors/tokmd/manifest.json""", 1),
+            (None, """echo '{"status":"failed","status":"complete"}' | tee sensors/tokmd/manifest.json""", 1),
+            (None, """echo '{"status":"complete","warnings":[NaN]}' | tee sensors/tokmd/manifest.json""", 1),
+            (None, """echo 'invalid' | tee sensors/tokmd/manifest.json""", 1),
+            (None, """echo '{"status":"complete","errors":"oops"}' | tee sensors/tokmd/manifest.json""", 1),
+            (None, """echo '{"status":"complete"}' | tee sensors/tokmd/manifest.json; exit 3""", 3),
+        ]:
+            with self.subTest(stale=stale, tokmd=tokmd):
+                result, output = self.packet(stale, tokmd, future=True)
+                self.assertEqual(result.returncode, code, result)
+                self.assertIn("::error::tokmd packet generate failed", result.stdout)
+                self.assertEqual(output, "")
+
+    def test_current_unfamiliar_packet_status_keeps_the_documented_warning(self):
+        command = """echo '{"status":"future-state"}' | tee sensors/tokmd/manifest.json"""
+        result, output = self.packet("failed", command)
+        self.assertEqual(result.returncode, 0, result)
+        self.assertIn("packet-status=future-state\n", output)
+        with tempfile.TemporaryDirectory() as directory:
+            for policy in ["failed", "partial", "never"]:
+                with self.subTest(policy=policy):
+                    checked = execute(
+                        "Enforce packet failure policy", Path(directory),
+                        PACKET_STATUS="future-state", FAIL_ON=policy,
+                    )
+                    self.assertEqual(checked.returncode, 0, checked)
+                    self.assertIn("::warning::Unexpected evidence packet status", checked.stdout)
+
+    def test_matching_packet_counts_survive_different_line_endings(self):
+        command = r"""cat >sensors/tokmd/manifest.json <<'JSON'
+{
+  "status": "partial",
+  "warnings": ["one", "two"],
+  "review_priority": ["item"]
+}
+JSON
+awk '{printf "%s\r\n", $0}' sensors/tokmd/manifest.json"""
+        result, output = self.packet("failed", command)
+        self.assertEqual(result.returncode, 0, result)
+        self.assertIn("packet-status=partial\n", output)
+        self.assertIn("review-priority-count=1\n", output)
+        self.assertIn("warnings-count=2\n", output)
+        self.assertIn("errors-count=0\n", output)
+
     def test_current_packet_status_is_left_to_the_failure_policy(self):
-        write = 'printf \'{"status": "%s"}\' >sensors/tokmd/manifest.json; exit %s'
+        # Both supported CLI generations print the manifest after writing it.
+        # Preserve that contract even when the file clock runs behind the runner.
+        write = """echo '{"status": "%s"}' | tee sensors/tokmd/manifest.json
+touch -t 200101010000 sensors/tokmd/manifest.json
+exit %s"""
         for stale, status, code in [
             (None, "failed", 1), ("complete", "failed", 1), ("failed", "complete", 0),
+            ("failed", "partial", 0),
         ]:
             with self.subTest(stale=stale, status=status):
                 result, output = self.packet(stale, write.replace("%s", status, 1).replace("%s", str(code)))

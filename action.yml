@@ -573,45 +573,53 @@ runs:
 
             packet_args+=(--no-progress "${scan_paths[@]}")
 
-            # A nonzero exit is a status failure (governed by fail-on) only when
-            # this run wrote a `failed` manifest, as 1.15.0 does for bad refs.
-            # Later versions keep the previous packet when generation fails, so
-            # an older manifest says nothing about this run. That case is a hard
-            # runtime error, like a missing manifest, and always fails the Action.
-            packet_started="$(mktemp)"
-            set +e
-            tokmd packet "${packet_args[@]}"
-            packet_cmd_status=$?
-            set -e
-            packet_is_current="false"
-            if [ "$packet_manifest_file" -nt "$packet_started" ]; then
-              packet_is_current="true"
+            # The CLI prints the published manifest, even on a status failure.
+            # A runtime error can leave an older file in place. Compare against
+            # this invocation, since file times can be coarse or skewed.
+            packet_cmd_status=0
+            packet_json="$(tokmd packet "${packet_args[@]}")" || packet_cmd_status=$?
+            if [ -n "$packet_json" ]; then
+              printf '%s\n' "$packet_json"
             fi
-            rm -f "$packet_started"
+            if ! packet_fields="$(python3 -c '
+        import json, pathlib, re, sys
 
-            if [ ! -f "$packet_manifest_file" ]; then
-              echo "::error::tokmd packet generate failed before writing $packet_manifest_file (exit $packet_cmd_status)"
-              exit "${packet_cmd_status:-1}"
+        def normalize(data):
+            return data.replace(b"\r\n", b"\n").rstrip(b"\n")
+
+        def unique_fields(pairs):
+            fields = dict(pairs)
+            if len(fields) != len(pairs):
+                sys.exit("Duplicate field in packet manifest")
+            return fields
+
+        path = pathlib.Path(sys.argv[1])
+        current = normalize(sys.stdin.buffer.read())
+        if not current or not path.is_file() or current != normalize(path.read_bytes()):
+            sys.exit("No matching manifest for this invocation")
+        try:
+            packet = json.loads(
+                current, object_pairs_hook=unique_fields,
+                parse_constant=lambda _: sys.exit("Invalid JSON number"),
+            )
+        except ValueError:
+            sys.exit("Invalid packet JSON")
+        status = packet.get("status") if isinstance(packet, dict) else None
+        # Preserve policy warnings for unfamiliar tokens without letting
+        # a status introduce extra fields or output lines.
+        if not isinstance(status, str) or not re.fullmatch(r"[A-Za-z0-9_.-]+", status):
+            sys.exit("Invalid packet status")
+        if sys.argv[2] != "0" and status != "failed":
+            sys.exit("A nonzero exit requires a failed packet")
+        groups = [packet.get(key, []) for key in ("review_priority", "warnings", "errors")]
+        if not all(isinstance(group, list) for group in groups):
+            sys.exit("Invalid packet counts")
+        print(status, *map(len, groups))
+        ' "$packet_manifest_file" "$packet_cmd_status" <<< "$packet_json")"; then
+              echo "::error::tokmd packet generate failed to provide a current manifest at $packet_manifest_file (exit $packet_cmd_status)"
+              exit "$((packet_cmd_status == 0 ? 1 : packet_cmd_status))"
             fi
-
-            # Parse the manifest once and emit the fields the Action reports,
-            # using .get fallbacks so a missing optional key never raises.
-            mapfile -t packet_fields < <(python3 -c 'import json, sys; d = json.load(open(sys.argv[1], encoding="utf-8")); print(d.get("status") or "unknown"); print(len(d.get("review_priority") or [])); print(len(d.get("warnings") or [])); print(len(d.get("errors") or []))' "$packet_manifest_file")
-
-            if [ "${#packet_fields[@]}" -lt 4 ]; then
-              echo "::error::failed to parse packet manifest $packet_manifest_file"
-              exit 1
-            fi
-
-            packet_status="${packet_fields[0]}"
-            review_priority_count="${packet_fields[1]}"
-            warnings_count="${packet_fields[2]}"
-            errors_count="${packet_fields[3]}"
-
-            if [ "$packet_cmd_status" -ne 0 ] && { [ "$packet_is_current" != "true" ] || [ "$packet_status" != "failed" ]; }; then
-              echo "::error::tokmd packet generate failed (exit $packet_cmd_status) without reporting the failure in $packet_manifest_file"
-              exit "$packet_cmd_status"
-            fi
+            read -r packet_status review_priority_count warnings_count errors_count <<< "$packet_fields"
             ;;
           *)
             echo "::error::Unsupported tokmd action mode '$mode'. Supported values: module, export, gate, cockpit, sensor, baseline, packet. Omit mode for the default module + export flow."
