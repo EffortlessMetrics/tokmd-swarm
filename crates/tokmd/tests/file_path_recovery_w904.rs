@@ -1201,7 +1201,7 @@ fn matrix_gate_hints_w904(
             vec!["- Save the baseline file named above as valid UTF-8 text, then retry."]
         }
         (_, GateRecoveryStateW904::Reserved) => vec![
-            "- Wait for the bundle update to finish. If it was interrupted, recover the bundle before retrying.",
+            "- Wait for the bundle update to finish. If no tokmd process is using the staging directory named above, save any previous-* backups you need from it, delete it, then recreate the reports.",
         ],
         (_, GateRecoveryStateW904::Locked) => {
             vec!["- Wait for the file writer to finish, then retry."]

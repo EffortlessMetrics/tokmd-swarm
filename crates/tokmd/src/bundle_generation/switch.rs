@@ -33,6 +33,9 @@ pub(super) fn replace_and_retire(
         rewritten: Vec::with_capacity(names.len()),
     };
 
+    if let Some(owner) = &generation.owner {
+        owner.set_len(1)?;
+    }
     // On an interrupted switch or a failed recovery, leave the reservation and backups intact.
     generation.keep = true;
     let result = switch.apply(names, retired);

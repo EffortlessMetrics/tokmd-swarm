@@ -578,3 +578,65 @@ fn a_failed_single_report_switch_preserves_the_previous_index() -> Result<()> {
     assert!(!out.join(STAGE).try_exists()?);
     Ok(())
 }
+
+/// Leave the reservation as a killed process would.
+fn abandon(mut generation: Generation) -> Result<()> {
+    generation.keep = true;
+    let owner = generation.owner.as_ref().context("missing marker")?;
+    // A child forked by another test can hold a copy of the handle.
+    owner.unlock()?;
+    Ok(())
+}
+
+#[test]
+fn an_abandoned_update_is_reclaimed_only_while_the_public_files_are_intact() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let out = dir.path();
+    let stage = out.join(STAGE);
+    let refused = |reason: &str| -> Result<()> {
+        let error = Generation::begin(out, true)
+            .err()
+            .context("took over a reservation")?
+            .to_string();
+        ensure!(
+            error.contains(&stage.display().to_string()) && error.contains(reason),
+            "{error}"
+        );
+        Ok(())
+    };
+
+    let live = Generation::begin(out, true)?;
+    write_file(&live.path().join(RUN_RECEIPT), "partial")?;
+    refused("another tokmd process is using it")?;
+    assert!(crate::receipt_input::ensure_available(out).is_err());
+    ensure!(fs::read(stage.join(RUN_RECEIPT))? == b"partial");
+    abandon(live)?;
+    crate::receipt_input::ensure_available(out)?;
+
+    // Not even an empty destination counts the abandoned update as content.
+    let next = Generation::begin(out, false)?;
+    assert!(!stage.join(RUN_RECEIPT).try_exists()?);
+
+    // A file from elsewhere stops the removal of everything beside it.
+    write_file(&next.path().join(RUN_RECEIPT), "partial")?;
+    fs::write(stage.join("notes"), "keep")?;
+    abandon(next)?;
+    let before = snapshot(&stage)?;
+    refused("delete it, then retry")?;
+    assert!(crate::receipt_input::ensure_available(out).is_err());
+    assert_eq!(snapshot(&stage)?, before);
+    fs::remove_file(stage.join("notes"))?;
+
+    // A first publication has no backups. The marker alone records the switch.
+    let switching = Generation::begin(out, true)?;
+    switching
+        .owner
+        .as_ref()
+        .context("missing marker")?
+        .set_len(1)?;
+    abandon(switching)?;
+    refused("delete it, then retry")?;
+    assert!(crate::receipt_input::ensure_available(out).is_err());
+    assert!(stage.is_dir());
+    Ok(())
+}

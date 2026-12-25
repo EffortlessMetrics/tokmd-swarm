@@ -383,7 +383,7 @@ fn authoritative_hints(recovery: LocalRecovery, chain: &[String]) -> Vec<String>
         }
         LocalRecovery::BundleReserved => push_hint(
             &mut out,
-            "Wait for the bundle update to finish. If it was interrupted, recover the bundle before retrying.",
+            "Wait for the bundle update to finish. If no tokmd process is using the staging directory named above, save any previous-* backups you need from it, delete it, then recreate the reports.",
         ),
         LocalRecovery::FileLocked => {
             push_hint(&mut out, "Wait for the file writer to finish, then retry.")

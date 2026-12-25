@@ -80,3 +80,25 @@ fn artifacts_stay_usable_when_the_directory_grants_nothing_inheritable() -> anyh
     assert!(!std::fs::read(out.join("receipt.json"))?.is_empty());
     run(source.path(), &out)
 }
+
+#[test]
+fn a_rooted_forward_slash_path_is_not_an_icacls_switch() -> anyhow::Result<()> {
+    let source = source()?;
+    let parent = TempDir::new()?;
+    // Drop the drive prefix. Windows adds that of the current directory.
+    let mut out = String::new();
+    for part in parent.path().join("out").components() {
+        if let std::path::Component::Normal(name) = part {
+            out.push('/');
+            out.push_str(&name.to_string_lossy());
+        }
+    }
+    let output = Command::new(env!("CARGO_BIN_EXE_tokmd"))
+        .current_dir(parent.path())
+        .args(["run", "--output-dir", &out])
+        .arg(source.path())
+        .output()?;
+    anyhow::ensure!(output.status.success(), "{out}: {output:?}");
+    assert!(parent.path().join("out/receipt.json").is_file());
+    Ok(())
+}

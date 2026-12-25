@@ -5,6 +5,8 @@ use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result};
 
+use crate::bundle_generation::Reservation;
+
 /// Known UTF-8 JSON reader roles; file loading adds positive directory evidence.
 #[derive(Clone, Copy, Debug)]
 pub(crate) enum FileRole {
@@ -87,12 +89,16 @@ impl std::error::Error for InputProblem {}
 
 /// A withdrawn receipt is indistinguishable from a bare export or live
 /// source directory without the reservation. It also survives failed recovery.
+/// A writer that died before its switch left the public files as they were.
 pub(crate) fn ensure_available(root: &Path) -> Result<()> {
     let stage = root.join(crate::bundle_generation::STAGE);
     match stage.symlink_metadata() {
         Err(err) if err.kind() == std::io::ErrorKind::NotFound => Ok(()),
         Err(err) => Err(err).context(InputProblem::Inspect(stage)),
-        Ok(_) => Err(InputProblem::Reserved(stage).into()),
+        Ok(_) => match Reservation::inspect(&stage, false) {
+            Ok(Reservation::Abandoned(_)) => Ok(()),
+            _ => Err(InputProblem::Reserved(stage).into()),
+        },
     }
 }
 

@@ -1,9 +1,9 @@
 //! Flat bundle replacement. The manifest is withdrawn first and installed last.
-use std::fs::{self, File};
+use std::fs::{self, File, TryLockError};
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 
-use anyhow::{Context, Result, ensure};
+use anyhow::{Context, Result, bail, ensure};
 use tokmd_scan::__cli::DestinationError;
 use tokmd_types::{ArtifactEntry, ContextBundleManifest, HandoffManifest};
 
@@ -16,6 +16,9 @@ mod tests;
 
 pub(crate) const MANIFEST: &str = "manifest.json";
 pub(crate) const STAGE: &str = ".tokmd-bundle-stage";
+/// The writer of a staging directory locks this file until it finishes or
+/// dies. Any content means that the public files may no longer be intact.
+const OWNER: &str = "owner.lock";
 // Only these writer-owned names may be moved or removed.
 pub(crate) const CONTEXT_MEMBERS: [&str; 3] = ["bundle.txt", RUN_RECEIPT, MANIFEST];
 pub(crate) const HANDOFF_REQUIRED: [&str; 5] = [
@@ -95,7 +98,8 @@ fn recovery_name(prefix: &str, name: &str) -> String {
 fn icacls(path: &Path, args: &[&str]) -> Result<()> {
     let system_root = std::env::var_os("SystemRoot").context("Missing Windows system root")?;
     let status = std::process::Command::new(PathBuf::from(system_root).join("System32/icacls.exe"))
-        .arg(path)
+        // icacls parses a leading forward slash as a switch.
+        .arg(std::path::absolute(path)?)
         .args(args)
         .arg("/Q")
         .stdout(std::process::Stdio::null())
@@ -105,10 +109,55 @@ fn icacls(path: &Path, args: &[&str]) -> Result<()> {
     Ok(())
 }
 
+/// What an existing staging directory says about its writer.
+pub(crate) enum Reservation {
+    Active,
+    /// The writer died before it touched a public file. The handle keeps
+    /// the lock used for the inspection.
+    Abandoned(File),
+    /// Backups, unknown files or no usable marker. Only a person can decide.
+    Unresolved,
+}
+
+impl Reservation {
+    /// Only a writer can take over. Readers may lack write access, and share
+    /// the lock so that they do not refuse each other.
+    pub(crate) fn inspect(stage: &Path, writer: bool) -> io::Result<Self> {
+        let marker = stage.join(OWNER);
+        if !stage.symlink_metadata()?.is_dir() || !marker.symlink_metadata()?.is_file() {
+            return Ok(Self::Unresolved);
+        }
+        let owner = File::options().read(true).write(writer).open(marker)?;
+        let locked = if writer {
+            owner.try_lock()
+        } else {
+            owner.try_lock_shared()
+        };
+        match locked {
+            Ok(()) => {}
+            Err(TryLockError::WouldBlock) => return Ok(Self::Active),
+            Err(TryLockError::Error(error)) => return Err(error),
+        }
+        if owner.metadata()?.len() != 0 {
+            return Ok(Self::Unresolved);
+        }
+        for entry in fs::read_dir(stage)? {
+            let entry = entry?;
+            let name = entry.file_name();
+            if !entry.file_type()?.is_file() || !members().chain([OWNER]).any(|known| name == known)
+            {
+                return Ok(Self::Unresolved);
+            }
+        }
+        Ok(Self::Abandoned(owner))
+    }
+}
+
 pub(crate) struct Generation {
     dest: PathBuf,
     stage: PathBuf,
     single: Option<String>,
+    owner: Option<File>,
     keep: bool,
 }
 
@@ -128,16 +177,45 @@ impl Generation {
             std::os::unix::fs::DirBuilderExt::mode(&mut private, 0o700);
             private
         };
-        builder.create(&stage).with_context(|| {
+        let mut created = builder.create(&stage);
+        if matches!(&created, Err(error) if error.kind() == io::ErrorKind::AlreadyExists) {
+            let refuse = |reason: &str| {
+                DestinationError(format!(
+                    "Cannot reserve bundle staging directory {}: {reason}",
+                    stage.display()
+                ))
+            };
+            match Reservation::inspect(&stage, true).unwrap_or(Reservation::Unresolved) {
+                Reservation::Active => bail!(refuse(
+                    "another tokmd process is using it. Retry after that process has finished"
+                )),
+                Reservation::Unresolved => bail!(refuse(
+                    "it is in use, or an earlier update did not finish. If no tokmd process is using it, save any \
+                     previous-* backups you need from it, delete it, then retry"
+                )),
+                Reservation::Abandoned(owner) => Self {
+                    dest: dest.into(),
+                    stage: stage.clone(),
+                    single: None,
+                    owner: Some(owner),
+                    keep: true,
+                }
+                .cleanup()
+                .with_context(|| refuse("cannot remove an abandoned update"))?,
+            }
+            created = builder.create(&stage);
+        }
+        created.with_context(|| {
             DestinationError(format!(
                 "Cannot reserve bundle staging directory {}",
                 stage.display()
             ))
         })?;
-        let generation = Self {
+        let mut generation = Self {
             dest: dest.into(),
             stage,
             single: None,
+            owner: None,
             keep: false,
         };
         #[cfg(windows)]
@@ -147,6 +225,18 @@ impl Generation {
             &["/inheritance:r", "/grant:r", "*S-1-3-4:(OI)(CI)F"],
         )
         .context("Cannot make bundle staging private")?;
+        // Lock the marker before it gets its name. A visible unlocked marker
+        // then always belongs to a writer that is gone.
+        let unnamed = generation.stage.join("owner.new");
+        let owner = File::create_new(&unnamed)?;
+        if owner.try_lock().is_ok() {
+            fs::rename(&unnamed, generation.stage.join(OWNER))?;
+            generation.owner = Some(owner);
+        } else {
+            // Without file locks, an interrupted update needs manual recovery.
+            drop(owner);
+            fs::remove_file(unnamed)?;
+        }
         if !force {
             for entry in fs::read_dir(dest)? {
                 ensure!(
@@ -268,7 +358,7 @@ impl Generation {
         Ok(names)
     }
 
-    fn cleanup(&self) -> io::Result<()> {
+    fn cleanup(&mut self) -> io::Result<()> {
         // Remove only known names. A remaining backup or unexpected member
         // keeps the reservation in place and makes remove_dir fail.
         let remove = |name: &str| {
@@ -284,6 +374,12 @@ impl Generation {
             remove(name);
         } else {
             members().for_each(remove);
+        }
+        if let Some(owner) = self.owner.take() {
+            // Another process may have opened the marker already. Its content
+            // stops that process from taking over the next writer's directory.
+            owner.set_len(1)?;
+            fs::remove_file(self.stage.join(OWNER))?;
         }
         fs::remove_dir(&self.stage)
     }
