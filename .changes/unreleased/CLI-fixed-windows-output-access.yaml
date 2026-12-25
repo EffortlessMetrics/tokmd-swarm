@@ -1,3 +1,0 @@
-component: CLI
-kind: fixed
-body: "On Windows, new report and bundle files inherit the access of their output directory instead of being readable only by their owner."

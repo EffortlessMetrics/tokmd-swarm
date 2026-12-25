@@ -129,7 +129,8 @@ impl<'a> Switch<'a> {
         if !self.saved.contains(&name) {
             super::icacls(&dest, &["/reset"])?;
             // A directory without inheritable entries leaves an empty ACL.
-            if File::options().read(true).write(true).open(&dest).is_err() {
+            let opened = File::options().read(true).write(true).open(&dest);
+            if opened.is_err_and(|error| error.kind() == io::ErrorKind::PermissionDenied) {
                 super::icacls(&dest, &["/grant", "*S-1-3-4:F"])?;
             }
         }
