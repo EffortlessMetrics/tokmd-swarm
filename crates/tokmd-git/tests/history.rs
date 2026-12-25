@@ -104,7 +104,78 @@ fn history_does_not_alias_invalid_names_to_replacement_characters() -> Result<()
     fs::write(root.join("bad-�.rs"), "fn unicode() {}")?;
     git(root, &["add", "."])?;
     git(root, &["commit", "-qm", "ambiguous if decoded lossily"])?;
-    assert!(collect_history(root, None, None).is_err());
+    git(root, &["rm", "-q", "--", "bad-\u{fffd}.rs"])?;
+    git(root, &["commit", "-qm", "later"])?;
+    let history = collect_history(root, None, None)?;
+    let [later, first] = history.as_slice() else {
+        anyhow::bail!("unexpected history: {history:?}")
+    };
+    for commit in [later, first] {
+        assert_eq!(commit.files, ["bad-\u{fffd}.rs"], "{}", commit.subject);
+    }
+    Ok(())
+}
+
+#[test]
+fn a_commit_without_a_parsable_date_keeps_the_rest_of_the_history() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let root = dir.path();
+    git(root, &["init", "-q"])?;
+    fs::write(root.join("a.rs"), "fn a() {}\n")?;
+    git(root, &["add", "."])?;
+    git(root, &["commit", "-qm", "dated"])?;
+    let read = |args: &[&str]| -> Result<String> {
+        let out = support::git_in(root).args(args).output()?;
+        ensure!(
+            out.status.success(),
+            "{args:?} failed: {}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+        Ok(String::from_utf8(out.stdout)?.trim().to_owned())
+    };
+    let parent = read(&["rev-parse", "HEAD"])?;
+    let tree = read(&["rev-parse", "HEAD^{tree}"])?;
+    // Some importers wrote commits like this one. Git reads them, but
+    // `git commit` cannot create one.
+    let raw = root.join(".git/undated");
+    fs::write(
+        &raw,
+        format!(
+            "tree {tree}\nparent {parent}\nauthor A <a@x> 1 +0000\ncommitter A <a@x>\n\nundated\n"
+        ),
+    )?;
+    let raw = raw.to_str().context("UTF-8 temp directory")?;
+    let undated = read(&["hash-object", "-t", "commit", "-w", "--literally", raw])?;
+    git(root, &["update-ref", "HEAD", &undated])?;
+    let history = collect_history(root, None, None)?;
+    let [undated, dated] = history.as_slice() else {
+        anyhow::bail!("unexpected history: {history:?}")
+    };
+    assert_eq!(
+        (undated.subject.as_str(), undated.timestamp),
+        ("undated", 0)
+    );
+    assert!(dated.timestamp > 0);
+    assert_eq!(dated.files, ["a.rs"]);
+    Ok(())
+}
+
+#[test]
+fn relative_diffs_cannot_hide_or_shorten_history_names() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let root = dir.path();
+    git(root, &["init", "-q"])?;
+    git(root, &["config", "diff.relative", "true"])?;
+    fs::create_dir(root.join("sub"))?;
+    fs::write(root.join("a.rs"), "fn a() {}\n")?;
+    fs::write(root.join("sub/b.rs"), "fn b() {}\n")?;
+    git(root, &["add", "."])?;
+    git(root, &["commit", "-qm", "both"])?;
+    let history = collect_history(&root.join("sub"), None, None)?;
+    let [only] = history.as_slice() else {
+        anyhow::bail!("unexpected history: {history:?}")
+    };
+    assert_eq!(only.files, ["a.rs", "sub/b.rs"]);
     Ok(())
 }
 
@@ -123,18 +194,12 @@ fn rejected_parent_never_seeds_a_valid_directory_cache() -> Result<()> {
         let key = worktree
             .candidate_key(&label, Path::new(&label))
             .context("candidate")?;
-        assert!(keys.check(&key).is_none(), "{label}");
+        assert_eq!(keys.check(&key), Some(false), "{label}");
     }
-    assert!(keys.check("sibling/ok.rs").is_some());
-    for name in [
-        "",
-        "a//b",
-        "/tmp/file",
-        "a/../b",
-        ".git/config",
-        "a/./b",
-        "bad\0name",
-    ] {
+    assert_eq!(keys.check("sibling/ok.rs"), Some(true));
+    assert_eq!(keys.check("inner.rs"), Some(true));
+    assert_eq!(keys.check(".git/hooks/pre-commit"), Some(false));
+    for name in ["", "a//b", "/tmp/file", "a/../b", "a/./b", "bad\0name"] {
         assert!(keys.check(name).is_none(), "{name:?}");
     }
     Ok(())

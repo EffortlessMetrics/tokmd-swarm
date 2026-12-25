@@ -55,4 +55,15 @@ impl<'a> Inventory<'a> {
             .as_ref()
             .map_err(|error| anyhow::anyhow!("{error:#}"))
     }
+
+    /// Disclose the files left out of a join that some enricher requested.
+    #[cfg(feature = "git")]
+    pub(super) fn unmapped_warning(&self) -> Option<String> {
+        let unmapped = self.repository.get()?.as_ref().ok()?.rows.unmapped;
+        (unmapped != 0).then(|| {
+            format!(
+                "git metrics omit {unmapped} scanned file(s) in nested Git checkouts; analyze those checkouts separately"
+            )
+        })
+    }
 }
