@@ -1850,28 +1850,40 @@ fn header_value(headers: &str, name: &str) -> Option<String> {
     })
 }
 
-// Deserialize the identity fields directly so a duplicate key cannot replace
-// an earlier crate name, version or yank flag before validation.
+// Deserialize identity fields directly so duplicate keys cannot replace
+// earlier evidence. Flattening the unused metadata requires JSON objects at
+// all three levels (plain Serde structs also accept positional arrays).
 #[derive(Deserialize)]
 struct RegistryCatalog {
     #[serde(rename = "crate")]
     package: RegistryPackage,
     versions: Vec<RegistryRelease>,
+    #[serde(flatten)]
+    _metadata: serde::de::IgnoredAny,
 }
 
 #[derive(Deserialize)]
 struct RegistryPackage {
     id: String,
     name: String,
+    num_versions: Option<usize>,
+    versions: Option<Vec<u64>>,
+    yanked: Option<bool>,
+    default_version: Option<String>,
+    #[serde(flatten)]
+    _metadata: serde::de::IgnoredAny,
 }
 
 #[derive(Deserialize)]
 struct RegistryRelease {
+    id: Option<u64>,
     #[serde(rename = "crate")]
     package: String,
     num: String,
     yanked: bool,
     created_at: Option<String>,
+    #[serde(flatten)]
+    _metadata: serde::de::IgnoredAny,
 }
 
 fn registry_release(
@@ -1879,22 +1891,46 @@ fn registry_release(
     crate_name: &str,
     version: &str,
 ) -> Result<Option<RegistryRelease>> {
-    let catalog: RegistryCatalog = serde_json::from_str(body)?;
-    if catalog.package.id != crate_name || catalog.package.name != crate_name {
+    let RegistryCatalog {
+        package, versions, ..
+    } = serde_json::from_str(body)?;
+    if package.id != crate_name || package.name != crate_name {
         bail!("registry package does not match the requested crate");
     }
-    // Absence can authorize a first upload. Check the catalog even if there
-    // is no matching row, and never let row order decide a conflicting result.
-    let mut selected = None;
-    for row in catalog.versions {
-        if row.package != crate_name || semver::Version::parse(&row.num).is_err() {
+    // Absence can authorize a first upload. Validate the full catalog before
+    // looking up the requested version, including any advertised totals.
+    if versions.is_empty() || package.num_versions.is_some_and(|n| n != versions.len()) {
+        bail!("empty or incomplete registry version list");
+    }
+    let mut numbers = BTreeSet::new();
+    let mut ids = BTreeSet::new();
+    for row in &versions {
+        if row.package != crate_name
+            || semver::Version::parse(&row.num).is_err()
+            || !numbers.insert(row.num.as_str())
+            || row.id.is_some_and(|id| !ids.insert(id))
+        {
             bail!("invalid registry version identity");
         }
-        if row.num == version && selected.replace(row).is_some() {
-            bail!("duplicate registry version {version}");
-        }
     }
-    Ok(selected)
+    if let Some(advertised) = package.versions
+        && (advertised.len() != versions.len()
+            || ids.len() != versions.len()
+            || advertised.into_iter().collect::<BTreeSet<_>>() != ids)
+    {
+        bail!("registry version IDs disagree with the catalog");
+    }
+    if package
+        .default_version
+        .as_deref()
+        .is_some_and(|v| !numbers.contains(v))
+        || package
+            .yanked
+            .is_some_and(|all| all != versions.iter().all(|row| row.yanked))
+    {
+        bail!("registry summary disagrees with the catalog");
+    }
+    Ok(versions.into_iter().find(|row| row.num == version))
 }
 
 fn parse_registry_version_response(
@@ -3791,6 +3827,10 @@ mod tests {
             format!(r#"{{"crate":{identity},"versions":[{versions}]}}"#)
         };
         for body in [
+            format!("[{package},[{row}]]"),
+            response(r#"["tokmd","tokmd"]"#, row),
+            response(package, r#"["tokmd","1.15.0",false,null]"#),
+            response(package, ""),
             response(r#"{"id":"other","name":"other"}"#, other),
             response(r#"{"id":"other","name":"tokmd"}"#, row),
             response(r#"{"id":"tokmd","name":"other"}"#, row),
@@ -3824,6 +3864,51 @@ mod tests {
                 "unexpected registry decision for {body}: {lookup:?}"
             );
         }
+        Ok(())
+    }
+
+    #[test]
+    fn registry_response_checks_the_full_catalog_before_deciding_absence() -> Result<()> {
+        let catalog = serde_json::json!({
+            "crate": {"id":"tokmd", "name":"tokmd", "num_versions":2,
+                      "versions":[2,1], "yanked":false, "default_version":"1.15.0"},
+            "versions":[
+                {"id":1, "crate":"tokmd", "num":"1.14.0", "yanked":true},
+                {"id":2, "crate":"tokmd", "num":"1.15.0", "yanked":false}
+            ],
+            "other_metadata": 0.5
+        });
+        let lookup = |value: &Value, version| {
+            parse_registry_version_response("tokmd", version, 200, &value.to_string()).state
+        };
+        anyhow::ensure!(lookup(&catalog, "1.15.0") == "present");
+        anyhow::ensure!(lookup(&catalog, "1.14.0") == "yanked");
+        anyhow::ensure!(lookup(&catalog, "1.16.0") == "missing");
+        for (path, change) in [
+            ("/crate/versions", serde_json::json!([1, 1])),
+            ("/crate/num_versions", serde_json::json!(3)),
+            ("/crate/default_version", serde_json::json!("1.16.0")),
+            ("/crate/yanked", serde_json::json!(true)),
+            ("/versions/1/id", serde_json::json!(3)),
+            ("/versions/1/id", serde_json::json!(1)),
+            ("/versions/1/num", serde_json::json!("1.14.0")),
+        ] {
+            let mut changed = catalog.clone();
+            *changed
+                .pointer_mut(path)
+                .context("registry fixture field")? = change;
+            for version in ["1.15.0", "1.16.0"] {
+                anyhow::ensure!(
+                    lookup(&changed, version) == "unavailable",
+                    "{path}: {version}"
+                );
+            }
+        }
+        let mut no_ids = catalog;
+        *no_ids
+            .pointer_mut("/crate/versions")
+            .context("version IDs")? = Value::Null;
+        anyhow::ensure!(lookup(&no_ids, "1.15.0") == "present");
         Ok(())
     }
 
