@@ -1,3 +1,3 @@
 component: Packets
 kind: fixed
-body: "The cockpit supply-chain gate now fails when cargo-audit lists a vulnerability. Real cargo-audit output previously passed, so upgrading can turn an existing gate red."
+body: "The cockpit supply-chain gate now fails when cargo-audit lists a vulnerability. Real cargo-audit output previously passed, so upgrading can turn an existing gate red. This includes minor vulnerabilities and ones that were already in `Cargo.lock`, because cargo-audit checks the whole file and its reports usually carry no severity label."
