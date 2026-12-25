@@ -1453,6 +1453,7 @@ paths = [
   "crates/tokmd/tests/context_destinations/**",
   "crates/tokmd/tests/deep_context_handoff_w51.rs",
   "crates/tokmd/tests/handoff_*.rs",
+  "crates/tokmd/tests/windows_output_permissions.rs",
   "docs/handoff.schema.json",
   "docs/handoff-schema.md",
 ]
@@ -1464,6 +1465,7 @@ proof = [
   "cargo test --locked -p tokmd --lib context_pack --verbose",
   "cargo test --locked -p tokmd --lib commands::handoff:: --verbose",
   "cargo test --locked -p tokmd --test context* --test deep_context_handoff_w51 --test handoff_* --verbose",
+  "cargo test --locked -p tokmd --test windows_output_permissions --verbose",
 ]
 mutation = true
 coverage = true
@@ -1969,6 +1971,7 @@ paths = [
 ]
 proof = [
   "cargo test --locked -p xtask --bin xtask tasks::ci_plan::tests::ffi_size_parsers_select_native_and_wasm_checks -- --exact",
+  "cargo test --locked -p xtask --bin xtask tasks::ci_plan::tests::windows_bundle_paths_select_windows_without_expanding_unrelated_cli_checks -- --exact",
   "cargo xtask proof-policy --check",
 ]
 reason = "PR Plan policy data: risk-pack routing and the LEM-aware advisory plan."

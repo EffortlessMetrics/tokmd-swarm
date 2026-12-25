@@ -139,9 +139,7 @@ fn invalid_utf8_in_history_does_not_become_a_replacement_character() -> Result<(
     fs::remove_file(past)?;
     fs::write(root.join("\u{fffd}.rs"), "fn new() {}\n")?;
     commit(root, "replacement character")?;
-    let receipt = analyze(root, &[Path::new(".")])?;
-    expect_unavailable(&receipt, "invalid utf-8");
-    Ok(())
+    expect_history(root, &[Path::new(".")], &[("\u{fffd}.rs", 1)])
 }
 
 #[test]
@@ -157,6 +155,36 @@ fn a_nested_checkout_does_not_inherit_the_outer_worktree_history() -> Result<()>
     fs::write(child.join("name.rs"), "fn nested() {}\n")?;
     let receipt = analyze(root, &[Path::new(".")])?;
     expect_unavailable(&receipt, "worktree");
+
+    // Other files keep their own history, and the gap is disclosed.
+    fs::write(root.join("main.rs"), "fn main() {}\n")?;
+    git(root, &["add", "main.rs"])?;
+    git(root, &["commit", "--quiet", "-m", "outer file"])?;
+    let receipt = analyze(root, &[Path::new(".")])?;
+    expect_rows(&receipt, &[("main.rs", 1)])?;
+    assert!(receipt.get("corporate_fingerprint").is_some());
+    let warnings = receipt
+        .get("warnings")
+        .and_then(Value::as_array)
+        .context("warnings")?
+        .iter()
+        .filter_map(Value::as_str)
+        .filter(|warning| warning.contains("nested Git checkouts"))
+        .collect::<Vec<_>>();
+    let [warning] = warnings.as_slice() else {
+        anyhow::bail!("expected one coverage warning in {receipt}")
+    };
+    assert!(warning.contains("omit 1 scanned file"), "{warning}");
+    assert_eq!(
+        receipt.get("status").and_then(Value::as_str),
+        Some("partial")
+    );
+
+    // Naming both checkouts is a request that no single history can answer.
+    expect_unavailable(
+        &analyze(root, &[Path::new("main.rs"), Path::new("sub")])?,
+        "worktree",
+    );
     Ok(())
 }
 

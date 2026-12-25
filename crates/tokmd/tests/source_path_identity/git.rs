@@ -227,6 +227,29 @@ fn discovered_nested_worktree_cannot_inherit_outer_history() -> Result<()> {
     assert!(!required.status.success());
     assert!(required.stdout.is_empty());
     assert!(String::from_utf8(required.stderr)?.contains("Git scores required"));
+
+    for body in ["// one\nfn outer() {}\n", "// two\nfn outer() {}\n"] {
+        fs::write(root.join("outer.rs"), body)?;
+        git(root, &["add", "outer.rs"])?;
+        git(root, &["commit", "--quiet", "-m", "outer file"])?;
+    }
+    let output = rank(root, &["--require-git-scores"])?;
+    let stderr = String::from_utf8_lossy(&output.stderr).into_owned();
+    assert!(
+        stderr.contains("1 scanned file(s) in nested Git checkouts"),
+        "{stderr}"
+    );
+    let receipt: Value = serde_json::from_str(&success(output)?)?;
+    assert!(receipt.get("fallback_reason").is_none(), "{receipt}");
+    // The outer file has two lines and two commits. The nested file keeps its
+    // single code line rather than two commits of an obsolete namesake.
+    for (name, expected) in [("outer.rs", 4), ("alias/live.rs", 1)] {
+        let row = array(&receipt, "files")?
+            .iter()
+            .find(|row| row.get("path").and_then(Value::as_str) == Some(name))
+            .with_context(|| format!("missing {name}"))?;
+        assert_eq!(row.get("value").and_then(Value::as_u64), Some(expected));
+    }
     Ok(())
 }
 
