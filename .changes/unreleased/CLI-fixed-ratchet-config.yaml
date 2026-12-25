@@ -1,0 +1,3 @@
+component: CLI
+kind: fixed
+body: "`tokmd gate --ratchet-config` now reads the documented `[[gate.ratchet]]` form. It previously passed with zero rules evaluated, so an existing gate can turn red."
