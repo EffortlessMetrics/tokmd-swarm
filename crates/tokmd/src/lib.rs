@@ -100,7 +100,7 @@ pub fn exit_code(err: &anyhow::Error) -> i32 {
     if err.downcast_ref::<commands::UsageError>().is_some()
         || err.downcast_ref::<config::UnknownProfile>().is_some()
         || err
-            .downcast_ref::<error_hints::InvalidTableProfileFormat>()
+            .downcast_ref::<error_hints::InvalidConfigValue>()
             .is_some()
     {
         2

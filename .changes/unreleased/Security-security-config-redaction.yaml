@@ -1,0 +1,3 @@
+component: Security
+kind: security
+body: "Previously, `tokmd export` could write real paths when it ignored a misspelled TOML redaction mode or a selected legacy `config.json` profile’s `redact` setting. An invalid effective TOML mode now stops the export with exit code 2. Correct the value to `none`, `paths` or `all` (case-insensitive), or pass `--redact`. The legacy setting now applies when neither the CLI nor TOML specifies a mode. Only `paths` and `all` hash file paths."

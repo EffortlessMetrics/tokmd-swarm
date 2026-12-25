@@ -3209,6 +3209,13 @@ Profile settings are merged with command-line arguments, with CLI taking precede
 tokmd --profile llm export --format csv
 ```
 
+`tokmd export` checks `--redact` first, then the selected TOML view,
+`[export]` and finally the selected legacy `config.json` profile. The first
+setting wins. Only the effective TOML value is validated. It accepts
+`none`, `paths` and `all` case-insensitively (for example, `ALL`). Any other
+effective TOML value makes the command exit with code `2` before scanning
+or opening the output file. The `paths` and `all` modes hash file paths.
+
 ### Configuration Examples
 
 **Monorepo with multiple package roots**:
