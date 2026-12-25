@@ -24,7 +24,9 @@ invalid path input.
 
 `tokmd diff` classifies inputs in this order:
 
-1. Existing filesystem paths are loaded as receipt inputs.
+1. Existing filesystem paths are loaded as receipt inputs. Broken links and
+   inspection failures remain input errors. A withdrawn receipt in a reserved
+   bundle also blocks selection of a same-named Git revision.
 2. Missing inputs that are clearly path-like fail as missing paths before git
    revision resolution.
 3. Remaining inputs are resolved as git revisions.
@@ -44,6 +46,8 @@ An extension alone is ambiguous, because version tags and release branches such
 as `v1.0.0` and `release/1.1` also contain a dot. For those inputs only, the
 command asks git whether the input names a commit. If it does not, or git or a
 repository is unavailable, the missing-path error stands.
+Use `./old.json` to require a local path even if a revision named `old.json`
+exists.
 
 The command preserves git revision resolution for ordinary non-path tokens such
 as `HEAD`, branch names, tags, and other extensionless ref names.

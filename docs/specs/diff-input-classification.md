@@ -14,7 +14,8 @@ git revision.
 The command must classify each input in this order:
 
 1. If the input exists as a filesystem path, load a language receipt from that
-   path.
+   path. A broken link still selects that entry. Report inspection failures
+   and invalid receipts without falling back to Git.
 2. If the input does not exist but is clearly path-like, fail with an invalid
    reference/path error before trying git revision resolution.
 3. Otherwise, resolve the input as a git revision.
@@ -84,6 +85,10 @@ including dotted names such as `v1.0.0` and `release/1.1`.
 The commit check applies only to inputs whose sole path-like trait is the
 extension. If git or a repository is unavailable, the check does not resolve
 and the input stays a missing path.
+For a dotted revision, a reserved bundle directory prevents a withdrawn
+receipt from being mistaken for the revision. If the receipt reappears
+during selection, read the receipt. Use `./old.json` to require a local file
+even when a commit is available under the name `old.json`.
 
 ## Outputs
 
