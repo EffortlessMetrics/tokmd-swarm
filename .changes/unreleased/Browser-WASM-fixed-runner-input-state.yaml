@@ -1,0 +1,3 @@
+component: Browser/WASM
+kind: fixed
+body: "Keep the loaded repository or local files when the browser runner changes mode, instead of running the built-in sample. Show only the archive size in the page log for ZIP runs, so large archives reach the worker."

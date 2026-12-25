@@ -59,6 +59,7 @@ const state = {
     latestResult: null,
     latestSource: null,
     latestIngest: null,
+    latestInputs: null,
     latestArchiveBytes: null,
     latestLoadError: null,
     latestAuthIssue: null,
@@ -91,25 +92,27 @@ function sampleInputs() {
 }
 
 function sampleArgsForMode(mode) {
+    const inputs = state.latestInputs ?? sampleInputs();
+
     switch (mode) {
         case "lang":
             return {
-                inputs: sampleInputs(),
+                inputs,
                 files: true,
             };
         case "module":
         case "export":
             return {
-                inputs: sampleInputs(),
+                inputs,
             };
         case "analyze":
             return {
-                inputs: sampleInputs(),
+                inputs,
                 preset: defaultAnalyzePreset(),
             };
         default:
             return {
-                inputs: sampleInputs(),
+                inputs,
             };
     }
 }
@@ -157,7 +160,15 @@ function setStatus(output, message, tone = "neutral") {
 function appendLog(label, payload) {
     const block = document.createElement("pre");
     block.className = "log-entry";
-    block.textContent = `${label}\n${JSON.stringify(payload, null, 2)}`;
+    // JSON.stringify writes a typed array as one line per byte, which can exceed
+    // the engine's maximum string length for archives of a few tens of MiB.
+    const text = JSON.stringify(
+        payload,
+        (_key, value) =>
+            value instanceof Uint8Array ? { byteLength: value.byteLength } : value,
+        2
+    );
+    block.textContent = `${label}\n${text}`;
     logOutput.prepend(block);
 }
 
@@ -851,6 +862,7 @@ loadRepoButton.addEventListener("click", async () => {
         clearArchiveBytes();
         state.latestSource = result.source;
         state.latestIngest = result.ingest;
+        state.latestInputs = result.inputs;
         state.latestLoadError = null;
         state.latestAuthIssue = null;
         renderRepoCapabilities();
@@ -965,6 +977,7 @@ loadLocalButton.addEventListener("click", async () => {
         clearArchiveBytes();
         state.latestSource = source;
         state.latestIngest = ingest;
+        state.latestInputs = inputs;
         state.latestLoadError = null;
         renderRepoCapabilities();
         renderIngestSummary();
@@ -1039,6 +1052,7 @@ if (loadZipButton && zipArchiveInput) {
             }
 
             state.latestArchiveBytes = archiveBytes;
+            state.latestInputs = null;
             state.latestSource = {
                 repo: file.name,
                 ref: "browser",

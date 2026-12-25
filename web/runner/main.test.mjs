@@ -754,3 +754,171 @@ test("repo load uses the loaded wasm analyze preset fallback", async (t) => {
     assert.doesNotMatch(argsInput.value, /"preset": "estimate"/);
     assert.match(argsInput.value, /src\/lib\.rs/);
 });
+
+test("mode changes keep loaded inputs instead of restoring the sample", async (t) => {
+    const harness = installBrowserHarness(t, {
+        storage: createMemoryStorage(),
+        fetchImpl: async (url) => {
+            if (url.includes("/git/trees/")) {
+                return jsonResponse({
+                    tree: [{ path: "src/repo.rs", size: 18, type: "blob" }],
+                });
+            }
+
+            if (url.includes("/contents/src/repo.rs")) {
+                return textResponse("pub fn repo() {}\n");
+            }
+
+            throw new Error(`unexpected fetch url: ${url}`);
+        },
+    });
+
+    await import(`./main.js?modeKeepsInputs=${Date.now()}`);
+    const worker = FakeWorker.instances[0];
+    const modeInput = harness.element("[data-mode]");
+    const argsInput = harness.element("[data-args]");
+    const runButton = harness.element("[data-run]");
+    const ready = {
+        type: "ready",
+        protocolVersion: 2,
+        capabilities: {
+            modes: ["lang", "module", "export", "analyze"],
+            analyzePresets: ["receipt", "estimate"],
+            wasm: true,
+            downloads: true,
+            progress: true,
+            cancel: false,
+            zipball: true,
+        },
+        engine: {
+            version: "test",
+            schemaVersion: 2,
+            analysisSchemaVersion: 9,
+        },
+    };
+    const runInMode = async (mode) => {
+        modeInput.value = mode;
+        await modeInput.dispatchEvent({ type: "change" });
+        await runButton.click();
+        return worker.messages.at(-1);
+    };
+
+    worker.emit(ready);
+
+    const sampleRun = await runInMode("module");
+    assert.deepEqual(
+        sampleRun.args.inputs.map((input) => input.path),
+        ["src/lib.rs", "tests/basic.py"]
+    );
+
+    harness.element("[data-local-files]").files = [
+        {
+            name: "local.rs",
+            size: 18,
+            async text() {
+                return "pub fn local() {}\n";
+            },
+        },
+    ];
+    await harness.element("[data-load-local]").click();
+
+    const localInputs = [{ path: "local.rs", text: "pub fn local() {}\n" }];
+    for (const [mode, options] of [
+        ["export", {}],
+        ["analyze", { preset: "estimate" }],
+        ["module", {}],
+        ["lang", { files: true }],
+    ]) {
+        const message = await runInMode(mode);
+        assert.equal(message.mode, mode);
+        assert.deepEqual(message.args, { inputs: localInputs, ...options });
+    }
+
+    // The worker can also force a mode change when it stops advertising a mode.
+    worker.emit({ ...ready, capabilities: { ...ready.capabilities, modes: ["export"] } });
+    assert.equal(modeInput.value, "export");
+    assert.deepEqual(JSON.parse(argsInput.value), { inputs: localInputs });
+    worker.emit(ready);
+
+    harness.element("[data-repo]").value = "EffortlessMetrics/mode-change";
+    await harness.element("[data-load-repo]").click();
+
+    const repoRun = await runInMode("analyze");
+    assert.deepEqual(repoRun.args, {
+        inputs: [{ path: "src/repo.rs", text: "pub fn repo() {}\n" }],
+        preset: "estimate",
+    });
+
+    harness.element("[data-zip-archive]").files = [
+        {
+            name: "source.zip",
+            async arrayBuffer() {
+                return new Uint8Array([80, 75, 3, 4]).buffer;
+            },
+        },
+    ];
+    await harness.element("[data-load-zip]").click();
+
+    const zipRun = await runInMode("export");
+    assert.deepEqual(zipRun.args, {});
+    assert.equal(zipRun.archiveBytes.byteLength, 4);
+});
+
+test("ZIP runs post the archive bytes but log only their size", async (t) => {
+    const harness = installBrowserHarness(t, {
+        storage: createMemoryStorage(),
+        fetchImpl: async () => {
+            throw new Error("fetch should not run");
+        },
+    });
+
+    await import(`./main.js?zipRunLog=${Date.now()}`);
+    const worker = FakeWorker.instances[0];
+
+    worker.emit({
+        type: "ready",
+        protocolVersion: 2,
+        capabilities: {
+            modes: ["lang", "module", "export", "analyze"],
+            analyzePresets: ["receipt", "estimate"],
+            wasm: true,
+            downloads: true,
+            progress: true,
+            cancel: false,
+            zipball: true,
+        },
+        engine: {
+            version: "test",
+            schemaVersion: 2,
+            analysisSchemaVersion: 9,
+        },
+    });
+
+    const archiveBytes = new Uint8Array(100_000).fill(7);
+    harness.element("[data-zip-archive]").files = [
+        {
+            name: "source.zip",
+            async arrayBuffer() {
+                return archiveBytes.buffer;
+            },
+        },
+    ];
+    await harness.element("[data-load-zip]").click();
+    await harness.element("[data-run]").click();
+
+    const message = worker.messages.at(-1);
+    assert.equal(message.type, "run");
+    assert.ok(message.archiveBytes instanceof Uint8Array);
+    assert.equal(message.archiveBytes.byteLength, archiveBytes.byteLength);
+
+    const runLog = harness.element("[data-log]").children[0].textContent;
+    assert.match(runLog, /^main -> worker\n/);
+    assert.ok(runLog.length < 1_000, `run log has ${runLog.length} characters`);
+    assert.deepEqual(JSON.parse(runLog.slice(runLog.indexOf("\n"))), {
+        type: "run",
+        requestId: "run-1",
+        mode: "lang",
+        args: { lang: { files: true } },
+        archiveBytes: { byteLength: 100_000 },
+    });
+});
