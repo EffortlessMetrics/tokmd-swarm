@@ -1390,7 +1390,9 @@ fn assert_host_effort(
     let response: serde_json::Value =
         serde_json::from_str(&run_json("analyze", &options.to_string()))?;
     assert_eq!(response["ok"], true, "{response}");
-    let ffi = &response["data"]["effort"]["size_basis"];
+    let ffi = response
+        .pointer("/data/effort/size_basis")
+        .context("FFI response missing effort size basis")?;
     assert_eq!(ffi["generated_lines"], generated, "{paths:?}");
     assert_eq!(ffi["vendored_lines"], vendored, "{paths:?}");
     assert_eq!(ffi["authored_lines"], authored, "{paths:?}");

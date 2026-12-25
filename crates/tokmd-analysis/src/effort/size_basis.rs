@@ -196,7 +196,7 @@ mod tests {
     }
 
     #[test]
-    fn size_basis_detects_generated_sentinels() {
+    fn size_basis_detects_generated_sentinels() -> anyhow::Result<()> {
         let dir = tempdir().unwrap();
         let src = dir.path().join("src");
         fs::create_dir_all(&src).unwrap();
@@ -223,13 +223,14 @@ mod tests {
             children: tokmd_types::ChildIncludeMode::Separate,
         };
 
-        let res = build_size_basis(&Inventory::new(dir.path(), &export, None)).unwrap();
+        let res = build_size_basis(&Inventory::new(dir.path(), &export, None))?;
         assert_eq!(res.basis.generated_lines, 12);
         assert_eq!(res.basis.authored_lines, 0);
+        Ok(())
     }
 
     #[test]
-    fn size_basis_uses_gitattributes_over_heuristics() {
+    fn size_basis_uses_gitattributes_over_heuristics() -> anyhow::Result<()> {
         let dir = tempdir().unwrap();
         let mut ga = File::create(dir.path().join(".gitattributes")).unwrap();
         writeln!(ga, "src/lib.rs linguist-generated").unwrap();
@@ -252,8 +253,9 @@ mod tests {
             children: tokmd_types::ChildIncludeMode::Separate,
         };
 
-        let res = build_size_basis(&Inventory::new(dir.path(), &export, None)).unwrap();
+        let res = build_size_basis(&Inventory::new(dir.path(), &export, None))?;
         assert_eq!(res.basis.generated_lines, 40);
+        Ok(())
     }
 
     #[test]
@@ -297,7 +299,7 @@ mod tests {
     }
 
     #[test]
-    fn size_basis_with_empty_root_does_not_read_current_dir_metadata() {
+    fn size_basis_with_empty_root_does_not_read_current_dir_metadata() -> anyhow::Result<()> {
         let dir = tempdir().unwrap();
         fs::create_dir_all(dir.path().join("src")).unwrap();
         let mut ga = File::create(dir.path().join(".gitattributes")).unwrap();
@@ -325,11 +327,12 @@ mod tests {
         };
 
         let res = with_current_dir(dir.path(), || {
-            build_size_basis(&Inventory::new(Path::new(""), &export, None)).unwrap()
-        });
+            build_size_basis(&Inventory::new(Path::new(""), &export, None))
+        })?;
 
         assert_eq!(res.basis.generated_lines, 0);
         assert_eq!(res.basis.vendored_lines, 0);
         assert_eq!(res.basis.authored_lines, 40);
+        Ok(())
     }
 }
