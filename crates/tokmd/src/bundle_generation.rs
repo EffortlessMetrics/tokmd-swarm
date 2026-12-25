@@ -127,8 +127,14 @@ impl Reservation {
     /// the lock so that they do not refuse each other.
     pub(crate) fn inspect(stage: &Path, writer: bool) -> io::Result<Self> {
         let marker = stage.join(OWNER);
-        if !stage.symlink_metadata()?.is_dir() || !marker.symlink_metadata()?.is_file() {
+        if !stage.symlink_metadata()?.is_dir() {
             return Ok(Self::Unresolved);
+        }
+        match marker.symlink_metadata() {
+            Ok(meta) if meta.is_file() => {}
+            Ok(_) => return Ok(Self::Unresolved),
+            Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(Self::Unresolved),
+            Err(error) => return Err(error),
         }
         let owner = File::options().read(true).write(writer).open(marker)?;
         let locked = if writer {
@@ -141,7 +147,7 @@ impl Reservation {
             Err(TryLockError::WouldBlock) => return Ok(Self::Active),
             Err(TryLockError::Error(error)) => return Err(error),
         }
-        if owner.metadata()?.len() != 0 || switch::ensure_single_link(&owner).is_err() {
+        if owner.metadata()?.len() != 0 || !switch::has_single_link(&owner)? {
             return Ok(Self::Unresolved);
         }
         for entry in fs::read_dir(stage)? {
@@ -189,7 +195,9 @@ impl Generation {
                     stage.display()
                 ))
             };
-            match Reservation::inspect(&stage, true).unwrap_or(Reservation::Unresolved) {
+            match Reservation::inspect(&stage, true)
+                .with_context(|| refuse("cannot inspect the existing reservation"))?
+            {
                 Reservation::Active => bail!(refuse(
                     "another tokmd process is using it. Retry after that process has finished"
                 )),

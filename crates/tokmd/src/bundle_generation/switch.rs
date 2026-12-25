@@ -225,26 +225,32 @@ fn verify_copy(source: &Path, dest: &Path) -> io::Result<()> {
     Ok(())
 }
 
-pub(super) fn ensure_single_link(file: &File) -> Result<()> {
+pub(super) fn has_single_link(file: &File) -> io::Result<bool> {
     #[cfg(unix)]
     {
         use std::os::unix::fs::MetadataExt;
         let metadata = file.metadata()?;
-        ensure!(
-            metadata.nlink() == 1 && metadata.mode() & 0o7000 == 0,
-            "Refusing to rewrite a multiply-linked or special-mode artifact"
-        );
+        Ok(metadata.nlink() == 1 && metadata.mode() & 0o7000 == 0)
     }
     #[cfg(windows)]
-    ensure!(
-        winapi_util::file::information(file)?.number_of_links() == 1,
-        "Refusing to rewrite a multiply-linked artifact"
-    );
+    {
+        Ok(winapi_util::file::information(file)?.number_of_links() == 1)
+    }
     #[cfg(not(any(unix, windows)))]
     {
         let _ = file;
-        bail!("Cannot verify output file links on this platform");
+        Err(io::Error::new(
+            io::ErrorKind::Unsupported,
+            "Cannot verify output file links on this platform",
+        ))
     }
+}
+
+pub(super) fn ensure_single_link(file: &File) -> Result<()> {
+    ensure!(
+        has_single_link(file)?,
+        "Refusing to rewrite a multiply-linked or special-mode artifact"
+    );
     Ok(())
 }
 

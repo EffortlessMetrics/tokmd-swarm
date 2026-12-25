@@ -42,6 +42,66 @@ fn abandoned(dir: &Path) -> Result<std::path::PathBuf> {
     Ok(stage)
 }
 
+#[cfg(unix)]
+#[test]
+fn inspection_errors_preserve_the_cause_and_never_trigger_cleanup() -> Result<()> {
+    use std::os::unix::fs::PermissionsExt;
+
+    let dir = tempfile::tempdir()?;
+    let root = dir.path();
+    fs::create_dir(root.join("src"))?;
+    fs::write(root.join("src/lib.rs"), "fn source() {}\n")?;
+    let run = ["run", "src", "--output-dir", "out"];
+    let diff = ["diff", "out", "out"];
+    succeeds(root, &run)?;
+    let public = root.join("out/export.jsonl");
+    let before = fs::read(&public)?;
+    let stage = abandoned(&root.join("out"))?;
+    let marker = stage.join("owner.lock");
+    let partial = fs::read(stage.join("lang.json"))?;
+
+    // Only the missing marker should suggest manual recovery.
+    fs::remove_file(&marker)?;
+    let missing = bounded(root, &run)?;
+    ensure!(missing.status.code() == Some(1));
+    ensure!(String::from_utf8(missing.stderr)?.contains("move the entire staging directory"));
+    fs::write(&marker, "")?;
+
+    for (mode, args) in [(0o400, &run[..]), (0o000, &diff[..])] {
+        fs::set_permissions(&marker, fs::Permissions::from_mode(mode))?;
+        // A privileged process may still be able to open this fixture.
+        if let Err(denied) = fs::File::options()
+            .read(true)
+            .write(mode == 0o400)
+            .open(&marker)
+        {
+            ensure!(
+                denied.kind() == std::io::ErrorKind::PermissionDenied,
+                "{denied}"
+            );
+            if mode == 0o400 {
+                succeeds(root, &diff)?;
+            }
+            let output = bounded(root, args)?;
+            let error = String::from_utf8(output.stderr)?;
+            ensure!(output.status.code() == Some(1), "{args:?}: {error}");
+            ensure!(error.contains(".tokmd-bundle-stage"), "{error}");
+            ensure!(error.contains(&denied.to_string()), "{error}");
+            ensure!(
+                !error.contains("move the entire staging directory"),
+                "{error}"
+            );
+        }
+        fs::set_permissions(&marker, fs::Permissions::from_mode(0o600))?;
+        ensure!(fs::read(&public)? == before);
+        ensure!(fs::read(stage.join("lang.json"))? == partial);
+        ensure!(fs::read(&marker)?.is_empty());
+    }
+    succeeds(root, &run)?;
+    ensure!(!stage.try_exists()?);
+    Ok(())
+}
+
 #[test]
 fn hidden_analysis_to_stdout_omits_only_the_abandoned_input_stage() -> Result<()> {
     let dir = tempfile::tempdir()?;

@@ -103,7 +103,10 @@ pub(crate) fn abandoned_stage(root: &Path) -> Result<Option<PathBuf>> {
         Err(err) => Err(err).context(InputProblem::Inspect(stage)),
         Ok(_) => match Reservation::inspect(&stage, false) {
             Ok(Reservation::Abandoned(_)) => Ok(Some(stage)),
-            _ => Err(InputProblem::Reserved(stage).into()),
+            Ok(Reservation::Active | Reservation::Unresolved) => {
+                Err(InputProblem::Reserved(stage).into())
+            }
+            Err(err) => Err(err).context(InputProblem::Inspect(stage)),
         },
     }
 }
