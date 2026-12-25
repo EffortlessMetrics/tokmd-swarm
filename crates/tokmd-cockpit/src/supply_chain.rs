@@ -271,10 +271,12 @@ mod tests {
 
         assert_eq!(gate.meta.status, GateStatus::Fail);
         assert_eq!(gate.meta.scope.tested, vec!["Cargo.lock"]);
-        assert_eq!(gate.vulnerabilities.len(), 1);
-        assert_eq!(gate.vulnerabilities[0].id, "RUSTSEC-2021-0003");
-        assert_eq!(gate.vulnerabilities[0].package, "smallvec");
-        assert_eq!(gate.vulnerabilities[0].severity, "unknown");
+        let found: Vec<_> = gate
+            .vulnerabilities
+            .iter()
+            .map(|v| (v.id.as_str(), v.package.as_str(), v.severity.as_str()))
+            .collect();
+        assert_eq!(found, [("RUSTSEC-2021-0003", "smallvec", "unknown")]);
         assert_eq!(
             gate.advisory_db_version.as_deref(),
             Some("bc59f0e1a3b483937cc168f612e1fee83e0216ec")
@@ -300,7 +302,7 @@ mod tests {
             parse_audit_output(r#"{"vulnerabilities":{"list":[{"package":{"name":"example"}}]}}"#);
 
         assert_eq!(status, GateStatus::Fail);
-        assert_eq!(vulns[0].package, "example");
+        assert!(vulns.iter().map(|v| v.package.as_str()).eq(["example"]));
     }
 
     #[test]
