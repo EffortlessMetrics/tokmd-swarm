@@ -1688,3 +1688,49 @@ fn existing_discovered_config_that_cannot_load_stays_an_error() -> anyhow::Resul
     }
     Ok(())
 }
+
+#[test]
+#[cfg(target_os = "linux")]
+fn malformed_user_config_error_follows_the_skipped_location_note() -> anyhow::Result<()> {
+    use std::os::unix::fs::PermissionsExt;
+
+    let dir = tempfile::tempdir()?;
+    let locked = dir.path().join("locked");
+    let repo = locked.join("nested/repo");
+    let user_config = dir.path().join("user-config");
+    std::fs::create_dir_all(&repo)?;
+    std::fs::create_dir_all(user_config.join("tokmd"))?;
+    let malformed = user_config.join("tokmd/tokmd.toml");
+    std::fs::write(&malformed, "not = [valid")?;
+    // The working directory must be entered before its ancestor is locked.
+    let output = assert_cmd::Command::new("sh")
+        .args(["-c", "chmod 0 ../.. && exec \"$0\" --show-config"])
+        .arg(env!("CARGO_BIN_EXE_tokmd"))
+        .current_dir(&repo)
+        .env_remove("TOKMD_CONFIG")
+        .env_remove("TOKMD_PROFILE")
+        .env("XDG_CONFIG_HOME", &user_config)
+        .output();
+    // Root can search any directory, so the condition cannot be produced there.
+    let enforced = repo
+        .symlink_metadata()
+        .is_err_and(|error| error.kind() == std::io::ErrorKind::PermissionDenied);
+    std::fs::set_permissions(&locked, std::fs::Permissions::from_mode(0o700))?;
+    if !enforced {
+        return Ok(());
+    }
+
+    let output = output?;
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    anyhow::ensure!(
+        output.status.code() == Some(1)
+            && output.stdout.is_empty()
+            && stderr.starts_with(&format!(
+                "note: skipped config location {}: ",
+                repo.join("tokmd.toml").display()
+            ))
+            && stderr.contains(malformed.to_string_lossy().as_ref()),
+        "expected the skipped location and the malformed file: {output:?}"
+    );
+    Ok(())
+}
