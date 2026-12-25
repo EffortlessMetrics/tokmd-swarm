@@ -118,6 +118,9 @@ fn history_does_not_alias_invalid_names_to_replacement_characters() -> Result<()
 
 #[test]
 fn a_commit_without_a_parsable_date_keeps_the_rest_of_the_history() -> Result<()> {
+    if !tokmd_git::git_available() {
+        return Ok(());
+    }
     let dir = tempfile::tempdir()?;
     let root = dir.path();
     git(root, &["init", "-q"])?;
@@ -162,6 +165,9 @@ fn a_commit_without_a_parsable_date_keeps_the_rest_of_the_history() -> Result<()
 
 #[test]
 fn relative_diffs_cannot_hide_or_shorten_history_names() -> Result<()> {
+    if !tokmd_git::git_available() {
+        return Ok(());
+    }
     let dir = tempfile::tempdir()?;
     let root = dir.path();
     git(root, &["init", "-q"])?;
