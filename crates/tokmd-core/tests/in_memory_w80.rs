@@ -15,6 +15,7 @@ use tokmd_core::{
     ffi::run_json,
     lang_workflow, lang_workflow_from_inputs, module_workflow, module_workflow_from_inputs,
     settings::{ExportSettings, LangSettings, ModuleSettings, ScanOptions, ScanSettings},
+    timed_module_workflow,
 };
 #[cfg(feature = "analysis")]
 use tokmd_core::{analyze_workflow_from_inputs, settings::AnalyzeSettings};
@@ -164,15 +165,13 @@ fn module_receipts_redact_all_like_export_receipts() -> Result<()> {
         redact: Some(RedactMode::All),
         ..Default::default()
     };
-    let export = export_workflow_from_inputs(
-        &fixture_inputs(),
-        &scan.options,
-        &ExportSettings {
-            redact: RedactMode::All,
-            ..Default::default()
-        },
-    )?;
-    let export_modules: BTreeSet<_> = export.data.rows.iter().map(|row| &row.module).collect();
+    let export_settings = ExportSettings {
+        redact: RedactMode::All,
+        ..Default::default()
+    };
+    let export = export_workflow_from_inputs(&fixture_inputs(), &scan.options, &export_settings)?;
+    // Timed scans keep the absolute root. Compare them with export using the same keys.
+    let timed_export = export_workflow(&scan, &export_settings)?;
     let request = serde_json::json!({
         "paths": scan.paths,
         "module_roots": module.module_roots,
@@ -187,22 +186,30 @@ fn module_receipts_redact_all_like_export_receipts() -> Result<()> {
             .unwrap_or_default(),
     )?;
 
-    for (source, receipt) in [
-        ("path", module_workflow(&scan, &module)?),
+    for (source, receipt, reference) in [
+        ("path", module_workflow(&scan, &module)?, &export),
+        (
+            "timed",
+            timed_module_workflow(&scan, &module)?.receipt,
+            &timed_export,
+        ),
         (
             "inputs",
             module_workflow_from_inputs(&fixture_inputs(), &scan.options, &module)?,
+            &export,
         ),
-        ("ffi", ffi),
+        ("ffi", ffi, &export),
     ] {
+        let export_modules: BTreeSet<_> =
+            reference.data.rows.iter().map(|row| &row.module).collect();
         let modules: BTreeSet<_> = receipt.report.rows.iter().map(|row| &row.module).collect();
         assert_eq!(modules, export_modules, "{source}");
         assert_eq!(
-            receipt.args.module_roots, export.args.module_roots,
+            receipt.args.module_roots, reference.args.module_roots,
             "{source}"
         );
         assert_eq!(
-            receipt.report.module_roots, export.data.module_roots,
+            receipt.report.module_roots, reference.data.module_roots,
             "{source}"
         );
 

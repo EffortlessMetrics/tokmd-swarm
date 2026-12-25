@@ -64,8 +64,9 @@ pub(crate) fn build_module_receipt(
         for row in &mut report.rows {
             row.module = tokmd_format::redact::receipt_path_hash(&row.module);
         }
+        report.module_roots =
+            tokmd_format::redact::redact_module_roots(&report.module_roots, redact);
     }
-    report.module_roots = tokmd_format::redact::redact_module_roots(&report.module_roots, redact);
 
     ModuleReceipt {
         schema_version: SCHEMA_VERSION,
