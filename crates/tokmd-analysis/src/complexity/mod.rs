@@ -63,6 +63,7 @@ pub(crate) fn build_complexity_report(
 
     let mut file_complexities: Vec<FileComplexity> = Vec::new();
     let mut per_file_max_cyclomatic: Vec<usize> = Vec::new();
+    let mut unscored_declarations = 0;
     let mut budget = ReadBudget::source(limits.max_bytes, limits.max_file_bytes);
 
     for rel in files {
@@ -88,7 +89,7 @@ pub(crate) fn build_complexity_report(
             continue;
         };
         let lang_mapped = map_language_for_complexity(&row.lang);
-        let (function_count, max_function_length) = count_functions(&row.lang, text);
+        let (function_count, max_function_length, declarations) = count_functions(&row.lang, text);
         let cyclomatic_analysis =
             crate::content::complexity::estimate_cyclomatic_complexity(text, lang_mapped);
         let (cyclomatic, max_function_cyclomatic) = if cyclomatic_analysis.function_count > 0 {
@@ -130,6 +131,8 @@ pub(crate) fn build_complexity_report(
             None
         };
 
+        // A file with nothing but declarations still adds one file-level score.
+        unscored_declarations += declarations.min(function_count.saturating_sub(1));
         per_file_max_cyclomatic.push(max_function_cyclomatic);
         file_complexities.push(FileComplexity {
             path: rel_str.into_owned(),
@@ -152,7 +155,11 @@ pub(crate) fn build_complexity_report(
     });
 
     // Compute aggregates before truncating
-    let summary = summarize_file_complexities(&file_complexities, &per_file_max_cyclomatic);
+    let summary = summarize_file_complexities(
+        &file_complexities,
+        &per_file_max_cyclomatic,
+        unscored_declarations,
+    );
 
     // Generate histogram from all files before truncating
     let histogram =

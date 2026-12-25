@@ -1,4 +1,4 @@
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use anyhow::Result;
 use tokmd_analysis_types::{AnalysisArgsMeta, AnalysisReceipt, AnalysisSource, NearDupScope};
@@ -96,17 +96,20 @@ pub fn analyze_saved(
 enum Input<'a> {
     Discover,
     Unbound { original_paths: bool },
-    Scanned(&'a tokmd_scan::__cli::AnalysisSelection),
+    Scanned(&'a tokmd_scan::__cli::AnalysisSelection, Option<&'a Path>),
     Materialized(&'a tokmd_scan::__cli::MaterializedFiles),
 }
 
-/// Analyze the receipt of a live scan with its original caller roots.
+/// Analyze the receipt of a live scan with its original caller roots. The
+/// `.gitattributes` for effort come from the context root unless a caller that
+/// can scan a repository outside its working directory names another folder.
 pub fn analyze_scanned(
     ctx: AnalysisContext,
     req: AnalysisRequest,
     selection: &tokmd_scan::__cli::AnalysisSelection,
+    attributes_root: Option<&Path>,
 ) -> Result<AnalysisReceipt> {
-    analyze_input(ctx, req, Input::Scanned(selection))
+    analyze_input(ctx, req, Input::Scanned(selection, attributes_root))
 }
 
 /// An explicit in-memory inventory supplies file contents but has no worktree.
@@ -133,12 +136,19 @@ fn analyze_input(
 
     let plan = preset_plan(req.preset);
     let include_git = req.git.unwrap_or(plan.git);
-    let scanned = match input {
-        Input::Scanned(live) => Some(live),
-        _ => None,
+    let (scanned, attributes_root) = match input {
+        Input::Scanned(live, attributes_root) => (Some(live), attributes_root),
+        _ => (None, None),
     };
     let live = scanned.map(|scan| (ctx.root.as_path(), scan.inputs(), scan.sources()));
-    let inventory = Inventory::new(&ctx.root, &ctx.export, live);
+    #[cfg_attr(not(feature = "effort"), allow(unused_mut))]
+    let mut inventory = Inventory::new(&ctx.root, &ctx.export, live);
+    #[cfg(feature = "effort")]
+    if let Some(root) = attributes_root {
+        inventory.attributes_root = root;
+    }
+    #[cfg(not(feature = "effort"))]
+    let _ = attributes_root;
     #[cfg(feature = "git")]
     if matches!(input, Input::Unbound { .. }) {
         inventory.disable_unbound_history();
@@ -147,7 +157,7 @@ fn analyze_input(
     // File reads and history can have different roots. A live scan kept
     // caller paths. SDK files live under a private temporary directory.
     let (file_root, selected) = match input {
-        Input::Scanned(scan) => (std::path::Path::new("."), Some(scan.files())),
+        Input::Scanned(scan, _) => (Path::new("."), Some(scan.files())),
         Input::Materialized(files) => (
             files.root().unwrap_or(ctx.root.as_path()),
             Some(files.paths()),

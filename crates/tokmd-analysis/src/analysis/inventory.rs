@@ -19,6 +19,9 @@ pub(super) type Live<'a> = (
 pub(crate) struct Inventory<'a> {
     pub(crate) root: &'a Path,
     pub(crate) export: &'a ExportData,
+    /// Holds the `.gitattributes` that classify the effort size basis.
+    #[cfg(feature = "effort")]
+    pub(crate) attributes_root: &'a Path,
     #[cfg(feature = "git")]
     scanned: Option<Scan<'a>>,
     #[cfg(feature = "git")]
@@ -32,6 +35,8 @@ impl<'a> Inventory<'a> {
         Self {
             root,
             export,
+            #[cfg(feature = "effort")]
+            attributes_root: root,
             #[cfg(feature = "git")]
             scanned: scanned.map(Scan::new),
             #[cfg(feature = "git")]

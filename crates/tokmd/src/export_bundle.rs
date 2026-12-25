@@ -58,7 +58,9 @@ impl ExportBundle {
             source,
         };
         match self.live {
-            Some(selection) => tokmd_analysis::__scan::analyze_scanned(ctx, request, &selection),
+            Some(selection) => {
+                tokmd_analysis::__scan::analyze_scanned(ctx, request, &selection, None)
+            }
             None => tokmd_analysis::__scan::analyze_saved(ctx, request, self.meta.original_paths),
         }
     }

@@ -7,12 +7,13 @@
 use std::path::{Path, PathBuf};
 use std::{fs, io::BufRead, io::BufReader};
 
+use tokmd_analysis_types::normalize_path;
 use tokmd_types::FileRow;
 
 use super::FileKind;
 
 pub(super) fn classify_file(root: &Path, path: &str, row: &FileRow) -> FileKind {
-    if looks_generated_dir(path) || has_generated_sentinel(root, path) {
+    if looks_generated_dir(path) || has_generated_sentinel(root, &normalize_path(&row.path, root)) {
         FileKind::Generated
     } else if looks_vendored_dir(path) {
         FileKind::Vendored

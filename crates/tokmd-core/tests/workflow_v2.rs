@@ -1357,3 +1357,35 @@ fn host_analysis_applies_exclusions_before_capping_sources_and_assets() -> anyho
     );
     Ok(())
 }
+
+#[cfg(feature = "analysis")]
+#[test]
+fn host_effort_reads_gitattributes_from_the_scanned_repository() -> anyhow::Result<()> {
+    use anyhow::Context;
+    use tokmd_core::{analyze_workflow, settings::AnalyzeSettings};
+
+    let dir = tempfile::tempdir()?;
+    let main = dir.path().join("main.rs");
+    fs::write(
+        dir.path().join(".gitattributes"),
+        "*.pb.rs linguist-generated\n",
+    )?;
+    fs::write(dir.path().join("a.pb.rs"), "fn a() {}\nfn b() {}\n")?;
+    fs::write(&main, "fn main() {}\n")?;
+    // A selected file uses the attributes beside it.
+    for first in [dir.path(), main.as_path()] {
+        let scan = ScanSettings::for_paths(vec![
+            first.display().to_string(),
+            dir.path().join("a.pb.rs").display().to_string(),
+        ]);
+        let settings = AnalyzeSettings {
+            preset: "estimate".to_owned(),
+            git: Some(false),
+            ..Default::default()
+        };
+        let effort = analyze_workflow(&scan, &settings)?.effort;
+        let basis = effort.context("effort estimate")?.size_basis;
+        assert_eq!((basis.generated_lines, basis.authored_lines), (2, 1));
+    }
+    Ok(())
+}
