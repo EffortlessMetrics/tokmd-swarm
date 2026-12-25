@@ -1,0 +1,3 @@
+component: Packets
+kind: fixed
+body: "The cockpit supply-chain gate now fails when cargo-audit lists a vulnerability. Real cargo-audit output previously passed, so upgrading can turn an existing gate red."
