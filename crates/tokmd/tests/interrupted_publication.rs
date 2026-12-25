@@ -67,7 +67,7 @@ fn inspection_errors_preserve_the_cause_and_never_trigger_cleanup() -> Result<()
     ensure!(String::from_utf8(missing.stderr)?.contains("move the entire staging directory"));
     fs::write(&marker, "")?;
 
-    for (mode, args) in [(0o400, &run[..]), (0o000, &diff[..])] {
+    for (mode, args) in [(0o400, run.as_slice()), (0o000, diff.as_slice())] {
         fs::set_permissions(&marker, fs::Permissions::from_mode(mode))?;
         // A privileged process may still be able to open this fixture.
         if let Err(denied) = fs::File::options()
