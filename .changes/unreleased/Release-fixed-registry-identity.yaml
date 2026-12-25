@@ -1,0 +1,3 @@
+component: Release
+kind: fixed
+body: "Registry checks now stop when a crates.io response names a different package or gives conflicting evidence for the requested version. Retry the inventory before resuming publication."

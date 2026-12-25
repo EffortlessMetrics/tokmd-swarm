@@ -117,7 +117,13 @@ because they do not bind immutable source identity.
 
 `--resume` repeats live inventory for every planned crate; persisted visibility
 is never skip authority by itself. Present non-yanked versions are reconciled
-without upload. Yanked, unavailable, changed-source, changed-tree, changed-plan,
+without upload. For a successful crates.io lookup, the package ID, name and
+version rows must identify the requested crate. A malformed catalog or more
+than one row for the requested version makes the observation `unavailable`.
+Recheck the inventory before resuming. Such a response establishes neither
+presence nor absence.
+
+Yanked, unavailable, changed-source, changed-tree, changed-plan,
 changed-manifest, changed-registry, and changed-bootstrap evidence fails closed.
 Receipt-backed publication rejects `--skip-checks`, `--skip-git-check`, `--from`,
 and `--tag`. Before the first upload, preflight checks the package file list for every
