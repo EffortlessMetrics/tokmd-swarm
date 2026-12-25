@@ -723,7 +723,7 @@ tokmd-helper = { path = "helper", version = "1.15.0" }
         }
         fs::write(
             root.join("action.yml"),
-            "inputs:\n  version:\n    default: '1.15.0'\n",
+            "inputs:\n  version:\n    default: '1.15.0'\n    container_supported_tags=\"1.15.0\"\n",
         )?;
         fs::write(
             root.join("CITATION.cff"),
@@ -758,6 +758,11 @@ tokmd-helper = { path = "helper", version = "1.15.0" }
         assert!(!root.join("Cargo.lock").exists());
         for version in ["1.16.0-rc.1", "1.16.0-rc.2", "1.16.0"] {
             run(root, xtask, &["bump", version], true)?;
+            let action = fs::read_to_string(root.join("action.yml"))?;
+            assert!(
+                action.contains(&format!("container_supported_tags=\"1.15.0 {version}\"")),
+                "{action}"
+            );
             let member = fs::read_to_string(root.join("consumer/Cargo.toml"))?;
             if version == "1.16.0" {
                 assert_eq!(member, MEMBER);
