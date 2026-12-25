@@ -105,11 +105,22 @@ mod tests {
     }
 
     #[test]
-    fn repository_scoring_declines_nested_checkouts() -> Result<()> {
+    fn repository_scoring_leaves_out_nested_checkouts() -> Result<()> {
         let repo = create_test_repo()?;
-        std::fs::create_dir_all(repo.path().join("sub/.git"))?;
-        let rows = [make_row("lib.rs", 1), make_row("sub/src/main.rs", 1)];
-        assert!(compute_git_scores(repo.path(), &rows, 100, 100).is_none());
+        let root = repo.path();
+        // The outer history also names a file that the checkout now holds.
+        std::fs::create_dir_all(root.join("sub/src"))?;
+        std::fs::write(root.join("sub/src/main.rs"), "1")?;
+        super::git_setup::run(root, &["add", "sub"])?;
+        super::git_setup::run(root, &["commit", "--quiet", "-m", "c4"])?;
+        std::fs::create_dir(root.join("sub/.git"))?;
+        let nested = make_row("sub/src/main.rs", 1);
+        assert!(compute_git_scores(root, std::slice::from_ref(&nested), 100, 100).is_none());
+        let scores = compute_git_scores(root, &[make_row("lib.rs", 1), nested], 100, 100)
+            .context("scores for the outer file")?;
+        let expected = BTreeMap::from([("lib.rs".to_owned(), 1)]);
+        assert_eq!(scores.hotspots, expected);
+        assert_eq!(scores.commit_counts, expected);
         Ok(())
     }
 
@@ -140,14 +151,20 @@ mod tests {
         std::fs::create_dir_all(repo.path().join("sub"))?;
         std::fs::write(repo.path().join("sub/.git"), "gitdir: ../.git")?;
         let paths = Mapped(repo.path());
-        let scores = __repository::score(&paths, &[make_row("alias", 7)], 100, 100)
-            .context("map a receipt label to the two commits for main.rs")?;
-        assert_eq!(scores.hotspots, BTreeMap::from([("alias".to_owned(), 14)]));
-        assert_eq!(
-            scores.commit_counts,
-            BTreeMap::from([("alias".to_owned(), 2)])
-        );
-        for other in ["missing", "second", "outside", "nested"] {
+        for (rows, expected) in [
+            (vec![make_row("alias", 7)], 0),
+            (vec![make_row("alias", 7), make_row("nested", 4)], 1),
+        ] {
+            let (scores, unmapped) = __repository::score(&paths, &rows, 100, 100)
+                .context("map a receipt label to the two commits for main.rs")?;
+            assert_eq!(scores.hotspots, BTreeMap::from([("alias".to_owned(), 14)]));
+            assert_eq!(
+                scores.commit_counts,
+                BTreeMap::from([("alias".to_owned(), 2)])
+            );
+            assert_eq!(unmapped, expected);
+        }
+        for other in ["missing", "second", "outside"] {
             let rows = [make_row("alias", 7), make_row(other, 4)];
             assert!(
                 __repository::score(&paths, &rows, 100, 100).is_none(),

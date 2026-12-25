@@ -16,13 +16,15 @@ fn icacls(path: &Path, args: &[&str]) -> anyhow::Result<String> {
 }
 
 /// Access entries reported by icacls, without the leading path.
+/// Hosted runners do not mark an ordinary file's entries as inherited, so drop
+/// that marker and compare only who has which access.
 fn access(path: &Path) -> anyhow::Result<Vec<String>> {
     Ok(icacls(path, &[])?
         .replace(&path.display().to_string(), "")
         .lines()
         .map(str::trim)
         .take_while(|line| !line.is_empty())
-        .map(str::to_owned)
+        .map(|line| line.replace("(I)", ""))
         .collect())
 }
 
