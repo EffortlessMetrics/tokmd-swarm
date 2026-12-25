@@ -1743,3 +1743,136 @@ fn export_redact_from_legacy_profile_is_applied_and_reported() -> anyhow::Result
     );
     Ok(())
 }
+
+#[cfg(target_os = "linux")]
+fn discovered_config_command(
+    repo: &std::path::Path,
+    user_config: &std::path::Path,
+) -> assert_cmd::Command {
+    let mut command = profile_selection_command(repo, repo, user_config);
+    command.env_remove("TOKMD_CONFIG");
+    command
+}
+
+#[test]
+#[cfg(target_os = "linux")]
+fn discovered_config_below_a_file_is_absent() -> anyhow::Result<()> {
+    let dir = tempfile::tempdir()?;
+    let source = dir.path().join("sample.rs");
+    std::fs::write(&source, "pub fn one() {}\npub fn two() {}\n")?;
+    let output = discovered_config_command(dir.path(), &source)
+        .args(["lang", "--format", "json"])
+        .arg(&source)
+        .output()?;
+    first_use_json_with_files(&output, false)?;
+    Ok(())
+}
+
+#[test]
+#[cfg(target_os = "linux")]
+fn unsearchable_discovered_config_is_absent_with_one_note() -> anyhow::Result<()> {
+    use std::os::unix::fs::PermissionsExt;
+
+    let dir = tempfile::tempdir()?;
+    let locked = dir.path().join("locked");
+    let repo = locked.join("nested/repo");
+    let outside = dir.path().join("outside");
+    let absent = dir.path().join("absent");
+    std::fs::create_dir_all(&repo)?;
+    std::fs::create_dir(&outside)?;
+    std::fs::write(repo.join("sample.rs"), "pub fn one() {}\n")?;
+    let selected = locked.join("selected.toml");
+    std::fs::write(&selected, "")?;
+    let local = dir.path().join("local");
+    std::fs::create_dir(&local)?;
+    std::fs::write(local.join("tokmd.toml"), "")?;
+
+    std::fs::set_permissions(&locked, std::fs::Permissions::from_mode(0o000))?;
+    // Root can search any directory, so the condition cannot be produced there.
+    let enforced = selected
+        .symlink_metadata()
+        .is_err_and(|error| error.kind() == std::io::ErrorKind::PermissionDenied);
+    let user_config = discovered_config_command(&outside, &locked)
+        .args(["lang", "--format", "json"])
+        .output();
+    // The local TOML ends TOML discovery, leaving only the legacy JSON probe.
+    let legacy = discovered_config_command(&local, &locked)
+        .arg("--show-config")
+        .output();
+    let explicit = discovered_config_command(&outside, &absent)
+        .env("TOKMD_CONFIG", &selected)
+        .arg("--show-config")
+        .output();
+    std::fs::set_permissions(&locked, std::fs::Permissions::from_mode(0o700))?;
+    // The working directory must be entered before its ancestor is locked.
+    let ancestor = assert_cmd::Command::new("sh")
+        .args(["-c", "chmod 0 ../.. && exec \"$0\" --show-config"])
+        .arg(env!("CARGO_BIN_EXE_tokmd"))
+        .current_dir(&repo)
+        .env_remove("TOKMD_CONFIG")
+        .env_remove("TOKMD_PROFILE")
+        .env("XDG_CONFIG_HOME", &absent)
+        .output();
+    std::fs::set_permissions(&locked, std::fs::Permissions::from_mode(0o700))?;
+    if !enforced {
+        return Ok(());
+    }
+
+    for (output, skipped) in [
+        (user_config?, locked.join("tokmd/tokmd.toml")),
+        (legacy?, locked.join("tokmd/config.json")),
+        (ancestor?, repo.join("tokmd.toml")),
+    ] {
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        anyhow::ensure!(
+            output.status.success()
+                && !output.stdout.is_empty()
+                && stderr.lines().count() == 1
+                && stderr.starts_with(&format!(
+                    "note: skipped config location {}: ",
+                    skipped.display()
+                )),
+            "unsearchable location must be skipped with one note: {output:?}"
+        );
+    }
+    let explicit = explicit?;
+    anyhow::ensure!(
+        explicit.status.code() == Some(1)
+            && explicit.stdout.is_empty()
+            && String::from_utf8_lossy(&explicit.stderr)
+                .contains(selected.to_string_lossy().as_ref()),
+        "TOKMD_CONFIG must stay a hard error: {explicit:?}"
+    );
+    Ok(())
+}
+
+#[test]
+#[cfg(target_os = "linux")]
+fn existing_discovered_config_that_cannot_load_stays_an_error() -> anyhow::Result<()> {
+    let dir = tempfile::tempdir()?;
+    let repo = dir.path().join("repo");
+    let user_config = dir.path().join("user-config");
+    std::fs::create_dir(&repo)?;
+    std::fs::create_dir_all(user_config.join("tokmd"))?;
+    let blocker = dir.path().join("blocker");
+    std::fs::write(&blocker, "")?;
+    for config in [
+        repo.join("tokmd.toml"),
+        user_config.join("tokmd/tokmd.toml"),
+    ] {
+        // The link exists, but its target fails with the same error as a bad parent.
+        std::os::unix::fs::symlink(blocker.join("target.toml"), &config)?;
+        let output = discovered_config_command(&repo, &user_config)
+            .arg("--show-config")
+            .output()?;
+        anyhow::ensure!(
+            output.status.code() == Some(1)
+                && output.stdout.is_empty()
+                && String::from_utf8_lossy(&output.stderr)
+                    .contains(config.to_string_lossy().as_ref()),
+            "existing unreadable config must stop the CLI: {output:?}"
+        );
+        std::fs::remove_file(&config)?;
+    }
+    Ok(())
+}

@@ -47,7 +47,7 @@ impl ConfigContext {
 /// Load configuration on a best-effort basis for existing library callers.
 /// The CLI uses `load_config_checked` so a selected invalid file is reported.
 pub fn load_config() -> ConfigContext {
-    let toml_result = discover_toml_config(false).ok().flatten();
+    let toml_result = discover_toml_config(false, &mut None).ok().flatten();
     let json = load_json_config();
 
     ConfigContext {
@@ -66,11 +66,18 @@ pub(crate) struct LoadedConfig {
 /// TOML failures are fatal. Retain legacy failures for diagnostics and selected
 /// profiles, while preserving successful unselected and matching-view commands.
 pub(crate) fn load_config_checked() -> Result<LoadedConfig> {
-    let toml_result = discover_toml_config(true)?;
-    let (json, legacy_failure) = match load_json_config_checked() {
+    let mut unsearchable = None;
+    let toml_result = discover_toml_config(true, &mut unsearchable)?;
+    let (json, legacy_failure) = match load_json_config_checked(&mut unsearchable) {
         Ok(json) => (json, None),
         Err(error) => (None, Some(error)),
     };
+    if let Some((path, error)) = unsearchable {
+        crate::diagnostic(format_args!(
+            "note: skipped config location {}: {error}",
+            path.display()
+        ));
+    }
     Ok(LoadedConfig {
         context: ConfigContext {
             toml: toml_result.as_ref().map(|(config, _)| config.clone()),
@@ -95,7 +102,10 @@ fn sanitize_selector(value: &str) -> Option<String> {
 /// 2. ./tokmd.toml (current directory)
 /// 3. Parent directories up to root
 /// 4. ~/.config/tokmd/tokmd.toml (user config)
-fn discover_toml_config(strict: bool) -> Result<Option<(TomlConfig, PathBuf)>> {
+fn discover_toml_config(
+    strict: bool,
+    unsearchable: &mut Option<(PathBuf, std::io::Error)>,
+) -> Result<Option<(TomlConfig, PathBuf)>> {
     // 1. Check TOKMD_CONFIG environment variable
     if let Ok(config_path) = std::env::var("TOKMD_CONFIG")
         && let Some(config_path) = sanitize_selector(&config_path)
@@ -114,8 +124,10 @@ fn discover_toml_config(strict: bool) -> Result<Option<(TomlConfig, PathBuf)>> {
         let mut dir = Some(cwd.as_path());
         while let Some(d) = dir {
             let config_path = d.join("tokmd.toml");
-            if let Some(result) = try_load_toml(&config_path, strict)? {
-                return Ok(Some(result));
+            match try_load_toml(&config_path, strict) {
+                Ok(None) => {}
+                Err(_) if !shown_to_exist(&config_path, unsearchable) => {}
+                result => return result,
             }
             dir = d.parent();
         }
@@ -124,12 +136,29 @@ fn discover_toml_config(strict: bool) -> Result<Option<(TomlConfig, PathBuf)>> {
     // 3. Check user config directory
     if let Some(config_dir) = dirs::config_dir() {
         let user_config_path = config_dir.join("tokmd").join("tokmd.toml");
-        if let Some(result) = try_load_toml(&user_config_path, strict)? {
-            return Ok(Some(result));
+        match try_load_toml(&user_config_path, strict) {
+            Err(_) if !shown_to_exist(&user_config_path, unsearchable) => {}
+            result => return result,
         }
     }
 
     Ok(None)
+}
+
+/// After a discovered candidate failed to load, decide whether it exists.
+/// Nobody selected that path, so only a file that is there may report an error.
+/// Keeps the first location whose lookup was inconclusive.
+fn shown_to_exist(path: &Path, unsearchable: &mut Option<(PathBuf, std::io::Error)>) -> bool {
+    use std::io::ErrorKind::{NotADirectory, NotFound};
+
+    // Do not follow links: a link to an unreadable target is still a config file.
+    let Err(error) = path.symlink_metadata() else {
+        return true;
+    };
+    if !matches!(error.kind(), NotFound | NotADirectory) {
+        unsearchable.get_or_insert_with(|| (path.to_path_buf(), error));
+    }
+    false
 }
 
 /// Try to load a TOML config file if it exists.
@@ -145,14 +174,20 @@ fn try_load_toml(path: &Path, strict: bool) -> Result<Option<(TomlConfig, PathBu
 
 /// Load legacy JSON configuration from user config directory.
 fn load_json_config() -> Option<UserConfig> {
-    load_json_config_checked().ok().flatten()
+    load_json_config_checked(&mut None).ok().flatten()
 }
 
-fn load_json_config_checked() -> Result<Option<UserConfig>> {
+fn load_json_config_checked(
+    unsearchable: &mut Option<(PathBuf, std::io::Error)>,
+) -> Result<Option<UserConfig>> {
     let Some(config_dir) = dirs::config_dir() else {
         return Ok(None);
     };
-    load_json_config_from(&config_dir.join("tokmd").join("config.json"))
+    let path = config_dir.join("tokmd").join("config.json");
+    match load_json_config_from(&path) {
+        Err(_) if !shown_to_exist(&path, unsearchable) => Ok(None),
+        result => result,
+    }
 }
 
 fn load_json_config_from(path: &Path) -> Result<Option<UserConfig>> {
