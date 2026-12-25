@@ -1,0 +1,3 @@
+component: Release
+kind: internal
+body: "Stage the exact Action container tag during a version bump. The version check rejects missing tags, mutable aliases and ambiguous declarations. If the workspace already has the intended version, correct the tag list in action.yml directly."
