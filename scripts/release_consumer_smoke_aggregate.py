@@ -35,6 +35,8 @@ JOB_SURFACES = {
     "action-container-smoke": ("action-container",),
 }
 
+AGGREGATE_FILE = "tokmd.release_consumer_smoke.v1.json"
+
 
 def aggregate_entries(
     receipts: list[dict[str, Any]],
@@ -108,10 +110,29 @@ def aggregate_entries(
 
 
 def main() -> None:
+    identity = {
+        "schema": "tokmd.release_consumer_smoke.v1",
+        "repository": os.environ["RELEASE_REPOSITORY"],
+        "tag": os.environ["TAG"],
+        "expected_version": os.environ["EXPECTED_VERSION"],
+        "release_kind": os.environ["RELEASE_KIND"],
+    }
     receipts: list[dict[str, Any]] = []
     for path in Path("receipts").glob("*.json"):
         try:
-            receipts.append(json.loads(path.read_text(encoding="utf-8")))
+            entry = json.loads(path.read_text(encoding="utf-8"))
+            # A rerun downloads every consumer-smoke-* artifact of the workflow
+            # run, including the aggregate an earlier attempt uploaded. That is
+            # this script's own output, not surface evidence. Anything else
+            # under the same name is still judged, and fails, as a receipt.
+            if (
+                path.name == AGGREGATE_FILE
+                and isinstance(entry, dict)
+                and entry.keys() == {*identity, "overall", "entries"}
+                and all(entry[key] == value for key, value in identity.items())
+            ):
+                continue
+            receipts.append(entry)
         except (OSError, ValueError) as error:
             receipts.append(
                 {
@@ -129,15 +150,11 @@ def main() -> None:
     )
     entries = result["entries"]
     receipt = {
-        "schema": "tokmd.release_consumer_smoke.v1",
-        "repository": os.environ["RELEASE_REPOSITORY"],
-        "tag": os.environ["TAG"],
-        "expected_version": os.environ["EXPECTED_VERSION"],
-        "release_kind": os.environ["RELEASE_KIND"],
+        **identity,
         "overall": result["overall"],
         "entries": [entries[key] for key in sorted(entries)],
     }
-    Path("tokmd.release_consumer_smoke.v1.json").write_text(
+    Path(AGGREGATE_FILE).write_text(
         json.dumps(receipt, indent=2) + "\n", encoding="utf-8"
     )
     with Path("release-consumer-smoke.md").open("w", encoding="utf-8") as output:

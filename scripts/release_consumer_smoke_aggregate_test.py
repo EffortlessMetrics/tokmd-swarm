@@ -159,7 +159,7 @@ class AggregateFailClosedTests(unittest.TestCase):
 
 
 class AggregateEntrypointTests(unittest.TestCase):
-    def run_aggregate(self, items, jobs):
+    def run_aggregate(self, items, jobs, extra_files=None):
         script = Path(__file__).with_name("release_consumer_smoke_aggregate.py")
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
@@ -168,6 +168,8 @@ class AggregateEntrypointTests(unittest.TestCase):
                 (root / "receipts" / f"{index:02d}.json").write_text(
                     json.dumps(item), encoding="utf-8"
                 )
+            for name, text in (extra_files or {}).items():
+                (root / "receipts" / name).write_text(text, encoding="utf-8")
             env = dict(os.environ)
             env.update(
                 NEEDS_RESULTS=json.dumps(jobs),
@@ -221,6 +223,46 @@ class AggregateEntrypointTests(unittest.TestCase):
     def test_non_object_json_retains_a_failed_receipt(self):
         result = self.run_aggregate(receipts(all_passed()) + [None], all_jobs_succeeded())
         self.assertEqual(result["overall"], "failed")
+
+    def failed_attempt(self):
+        jobs = all_jobs_succeeded()
+        jobs["nix-smoke"]["result"] = "failure"
+        previous = self.run_aggregate(receipts(all_passed()), jobs)
+        self.assertEqual(previous["overall"], "failed")
+        return previous
+
+    def test_rerun_ignores_the_previous_attempts_aggregate(self):
+        extra = {"tokmd.release_consumer_smoke.v1.json": json.dumps(self.failed_attempt())}
+        result = self.run_aggregate(receipts(all_passed()), all_jobs_succeeded(), extra)
+        self.assertEqual(result["overall"], "passed", result["entries"])
+        self.assertEqual(len(result["entries"]), len(REQUIRED_SURFACES))
+
+    def test_previous_aggregate_supplies_no_evidence_for_this_attempt(self):
+        previous = self.run_aggregate(receipts(all_passed()), all_jobs_succeeded())
+        self.assertEqual(previous["overall"], "passed")
+        extra = {"tokmd.release_consumer_smoke.v1.json": json.dumps(previous)}
+        statuses = all_passed()
+        del statuses["nix"]
+        result = self.run_aggregate(receipts(statuses), all_jobs_succeeded(), extra)
+        self.assertEqual(result["overall"], "failed")
+
+    def test_only_this_releases_own_aggregate_is_ignored(self):
+        previous = self.failed_attempt()
+        own_name = "tokmd.release_consumer_smoke.v1.json"
+        cases = {
+            "other file name": ("unknown.json", json.dumps(previous)),
+            "other tag": (own_name, json.dumps(dict(previous, tag="v1.15.0"))),
+            "other repository": (own_name, json.dumps(dict(previous, repository="other/tokmd"))),
+            "missing field": (own_name, json.dumps({"schema": previous["schema"]})),
+            "surface receipt": (own_name, json.dumps({"kind": "wasm", "status": "passed"})),
+            "claims a surface": (own_name, json.dumps(dict(previous, kind="wasm"))),
+            "not an object": (own_name, "[]"),
+            "truncated": (own_name, "{"),
+        }
+        for label, (name, text) in cases.items():
+            with self.subTest(case=label):
+                result = self.run_aggregate(receipts(all_passed()), all_jobs_succeeded(), {name: text})
+                self.assertEqual(result["overall"], "failed")
 
 
 # Execute the real workflow run blocks with isolated fake child executables.
