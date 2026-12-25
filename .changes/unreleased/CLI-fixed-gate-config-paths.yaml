@@ -1,0 +1,3 @@
+component: CLI
+kind: fixed
+body: "Relative `policy` and `baseline` paths under `[gate]` in `tokmd.toml` are now resolved from the directory of that file. 1.15.0 used the current directory, so a gate started in a subdirectory may now read a different policy or baseline and change its verdict. Relative `--policy` and `--baseline` paths still use the current directory."

@@ -1,3 +1,3 @@
 component: Action
 kind: fixed
-body: "The Action now checks `version` even when `tokmd` is already installed on the runner. Use `latest` or a full release such as `v1.15.0`. An incomplete value such as `1.15`, or an empty one, now fails the step."
+body: "The Action now validates the format of `version` even when `tokmd` is already installed on the runner. It still uses the installed binary, whatever its version. Use a full release such as `v1.15.0`, or `latest` with the default binary runtime. An incomplete value such as `1.15`, or an empty one, now fails the step."

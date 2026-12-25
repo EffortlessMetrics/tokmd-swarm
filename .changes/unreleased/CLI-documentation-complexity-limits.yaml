@@ -1,3 +1,3 @@
 component: CLI
 kind: documentation
-body: "Known limitation: complexity and maintainability estimates are still inaccurate for some code, as in 1.15.0. Per-function scores leave out Go methods with receivers. Python functions with a multi-line signature are cut off before their body. Exported TypeScript functions and methods with a return type are missing from function counts. Avoid strict gate limits on these values for such code."
+body: "Known limitation: complexity and maintainability estimates are still inaccurate for some code, as in 1.15.0. File complexity totals and cognitive scores leave out Go methods with receivers. Python functions with a multi-line signature are cut off before their body. Exported TypeScript functions and methods with a return type are missing from function counts. Avoid strict gate limits on these values for such code."
