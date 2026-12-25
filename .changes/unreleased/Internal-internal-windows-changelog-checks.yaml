@@ -1,0 +1,3 @@
+component: Internal
+kind: internal
+body: "Check the staged index and directory junctions in selected Windows jobs when the Git hooks or changelog implementation change."

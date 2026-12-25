@@ -4,6 +4,7 @@ import {
     isArchiveRunArgsForMode,
     isRunMessage,
     MESSAGE_TYPES,
+    resolveRunInputs,
     sampleArchiveArgsForMode,
 } from "./messages.js";
 import {
@@ -160,12 +161,17 @@ function setStatus(output, message, tone = "neutral") {
 function appendLog(label, payload) {
     const block = document.createElement("pre");
     block.className = "log-entry";
-    // JSON.stringify writes a typed array as one line per byte, which can exceed
-    // the engine's maximum string length for archives of a few tens of MiB.
+    // Omit source text and archive bytes from the log, preserving the payload. Serializing
+    // each byte separately can exceed the engine's maximum string length.
+    const inputs = payload?.type === MESSAGE_TYPES.RUN ? resolveRunInputs(payload.args) : null;
     const text = JSON.stringify(
         payload,
-        (_key, value) =>
-            value instanceof Uint8Array ? { byteLength: value.byteLength } : value,
+        (_key, value) => {
+            if (inputs && value === inputs) {
+                return { count: inputs.length };
+            }
+            return value instanceof Uint8Array ? { byteLength: value.byteLength } : value;
+        },
         2
     );
     block.textContent = `${label}\n${text}`;
@@ -195,20 +201,30 @@ function currentArgsOrSample(mode) {
 }
 
 function argsWithInputs(inputs) {
-    const nextArgs = {
-        ...currentArgsOrSample(modeInput.value),
-        inputs,
-    };
-
-    if (
-        modeInput.value === "analyze" &&
-        typeof nextArgs.preset !== "string" &&
-        typeof nextArgs.analyze?.preset !== "string"
-    ) {
-        nextArgs.preset = defaultAnalyzePreset();
+    const mode = modeInput.value;
+    const args = currentArgsOrSample(mode);
+    // In-memory lang runs accept files at the top level only.
+    if (mode === "lang" && args.lang && isArchiveRunArgsForMode(mode, args)) {
+        return { inputs, files: args.lang.files ?? false };
     }
 
-    return nextArgs;
+    // Replace inputs in the selected form. The protocol rejects both at once.
+    if (args.scan?.inputs !== undefined) {
+        delete args.inputs;
+        args.scan.inputs = inputs;
+    } else {
+        args.inputs = inputs;
+    }
+
+    if (
+        mode === "analyze" &&
+        typeof args.preset !== "string" &&
+        typeof args.analyze?.preset !== "string"
+    ) {
+        args.preset = defaultAnalyzePreset();
+    }
+
+    return args;
 }
 
 function normalizeLocalFilePath(file, index) {
@@ -883,7 +899,8 @@ loadRepoButton.addEventListener("click", async () => {
         );
     } catch (error) {
         const repoError = error instanceof Error ? error : new Error(String(error));
-        if (repoError.ingest) {
+        // Keep the summary paired with the inputs still available to Run.
+        if (repoError.ingest && !state.latestInputs && !state.latestArchiveBytes) {
             state.latestSource = {
                 repo,
                 ref,

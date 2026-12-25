@@ -101,6 +101,14 @@ held for the live run; never remove it until the owning publisher is proven
 stopped. Parent directories are created automatically. Paths containing `..`
 are rejected, and containment is checked through existing symlink, junction,
 and case aliases so a nominal `target/` path cannot escape into tracked state.
+Name a file below `target/`. Naming the receipt `target` itself would put its
+lock beside the ignored directory. A link from `target/` to external storage
+is supported. A directory, a link into a tracked directory or a dangling link
+is rejected before the lock is created.
+
+The lock and recovery snapshots use the receipt's native path. If that path
+cannot be shown as UTF-8, reuse the original `--receipt` argument and options
+with `--resume`. A displayed replacement character can name a different file.
 
 Development-only bootstrap cycles are opt-in and plan-bound. For the two
 known bootstrap crates, an intentional release may pass
@@ -117,7 +125,14 @@ because they do not bind immutable source identity.
 
 `--resume` repeats live inventory for every planned crate; persisted visibility
 is never skip authority by itself. Present non-yanked versions are reconciled
-without upload. Yanked, unavailable, changed-source, changed-tree, changed-plan,
+without upload. For a successful crates.io lookup, the package ID, name and
+version rows must identify the requested crate. Each version must appear
+once. The rows must agree with the reported count, version IDs, default
+version and overall yank status when supplied. An empty, malformed or
+inconsistent catalog gives `unavailable`. Recheck the inventory before
+resuming. Such a response establishes neither presence nor absence.
+
+Yanked, unavailable, changed-source, changed-tree, changed-plan,
 changed-manifest, changed-registry, and changed-bootstrap evidence fails closed.
 Receipt-backed publication rejects `--skip-checks`, `--skip-git-check`, `--from`,
 and `--tag`. Before the first upload, preflight checks the package file list for every

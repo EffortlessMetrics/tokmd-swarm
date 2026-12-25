@@ -9,7 +9,7 @@ use tokmd_types::{
     EvidencePacketReviewPriorityItem, EvidencePacketStatus,
 };
 
-use super::scope::scope_label;
+use super::scope::{packet_scope_label, scope_label};
 use crate::cli;
 
 mod index;
@@ -124,7 +124,7 @@ fn build_manifest(
     let paths = args
         .paths
         .iter()
-        .map(|path| scope_label(path, &cwd))
+        .map(|path| packet_scope_label(path, &cwd))
         .collect::<Result<Vec<_>>>()?;
 
     // Generation preflights its selected checkout before scanning. An

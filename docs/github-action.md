@@ -218,10 +218,14 @@ artifact paths, the reproduction command, and the packet non-claims.
 
 #### Packet status and `fail-on`
 
-`mode: packet` separates two failure sources: the **packet status** recorded in
-`manifest.json`, and **runtime errors** that prevent a manifest from being
-written. The `fail-on` input governs only the first; runtime errors always fail
-the job.
+`mode: packet` checks that the manifest printed by this invocation of
+`tokmd packet generate` matches the saved `manifest.json`. An earlier packet can
+remain on disk when generation fails. A missing, malformed or mismatched
+manifest fails the step without setting packet outputs, even with
+`fail-on: never`. The Action rejects missing or duplicate status fields.
+After a successful command, it passes an unfamiliar status token to the
+policy step, which logs a warning. Tokens can contain ASCII letters, digits,
+underscores, periods and hyphens.
 
 `tokmd packet generate` assigns one of three statuses (see
 [Evidence packet workflow spec](specs/evidence-packet-workflow.md#status-semantics)
@@ -242,7 +246,7 @@ in CI logs:
 | `complete` | Pass | Pass | Pass |
 | `partial` | Pass | **Fail** — `::error::...status is 'partial' and fail-on=partial` | Pass |
 | `failed` | **Fail** — `::error::...status is 'failed'` | **Fail** — `::error::...status is 'failed'` | Pass with `::warning::...fail-on=never; not failing the job` |
-| unexpected | Pass with `::warning::Unexpected evidence packet status` | Pass with `::warning::` | Pass with `::warning::` |
+| Unexpected token after a successful command | Pass with `::warning::Unexpected evidence packet status` | Pass with `::warning::` | Pass with `::warning::` |
 
 Read the three consumer-facing situations this way:
 
@@ -256,11 +260,11 @@ Read the three consumer-facing situations this way:
   warning that bounds the evidence. The manifest, `warnings-count`, and
   `packet-status` outputs let downstream jobs decide whether to act on it.
 - **Action fails.** A `failed` status fails the job under the default and
-  `fail-on: partial`; only `fail-on: never` downgrades it to a warning. On top
-  of that, a **runtime error** — an invalid `fail-on`/`syntax` value, an
-  unresolved `base`/`head` ref, or `tokmd packet generate` exiting before it
-  writes `manifest.json` — fails the job regardless of `fail-on`, because there
-  is no trustworthy packet status to honor.
+  `fail-on: partial`. Only `fail-on: never` downgrades it to a warning.
+  Invalid settings and runtime errors always fail the job. A nonzero exit
+  reaches the policy check only when the command has produced a matching
+  `failed` manifest. For example, with an unresolved head, some presets
+  record a failed verification while others stop before writing a packet.
 
 `fail-on: never` is the most permissive setting: it never fails the job for a
 packet status, but it does not suppress runtime errors. Use it when you want the

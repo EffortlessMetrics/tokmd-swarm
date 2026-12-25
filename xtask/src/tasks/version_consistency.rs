@@ -15,7 +15,7 @@ use semver::Version;
 use serde_json::Value as JsonValue;
 use toml::Value as TomlValue;
 
-use super::action_manifest::extract_action_default_version;
+use super::action_manifest::{extract_action_container_tags, extract_action_default_version};
 use crate::cli::VersionConsistencyArgs;
 
 const NODE_PACKAGE_MANIFESTS: &[&str] = &[
@@ -175,6 +175,22 @@ fn check_action_version(workspace_root: &Path, expected: &str) -> Result<()> {
         );
     }
     println!("  ✓ Action default version matches {}.", expected);
+
+    // The tag workflow runs the container Action at this exact version, for RCs
+    // too, while crates may already be publishing.
+    let tags = extract_action_container_tags(&content)?;
+    if tags
+        .split(' ')
+        .any(|tag| tag.contains('-') && tag != expected)
+    {
+        bail!("action.yml container_supported_tags ({tags}) has a stale prerelease");
+    }
+    if !tags.split(' ').any(|tag| tag == expected) {
+        bail!(
+            "action.yml container_supported_tags ({tags}) does not include workspace version ({expected})"
+        );
+    }
+    println!("  ✓ Action container tags include {}.", expected);
     Ok(())
 }
 
@@ -750,9 +766,44 @@ mod tests {
         let temp = tempfile::tempdir()?;
         fs::write(
             temp.path().join("action.yml"),
-            "inputs:\n  version:\n    default: '1.14.0'\n  paths:\n    default: '.'\n",
+            "inputs:\n  version:\n    default: '1.14.0'\n  paths:\n    default: '.'\n    container_supported_tags=\"1.13.0 1.14.0\"\n",
         )?;
         check_action_version(temp.path(), "1.14.0")
+    }
+
+    #[test]
+    fn action_container_tags_must_include_the_exact_workspace_version() -> Result<()> {
+        let temp = tempfile::tempdir()?;
+        for (version, tags) in [
+            ("1.15.1", "1.14.0 1.15.0"),
+            ("1.15.1", "1.14.0 1.15.1-rc.1"),
+            ("1.16.0-rc.1", "1.15.0 1.16.0"),
+            ("1.15.1", "1.15.1 latest"),
+            ("1.15.1", "1.15.1 1.15"),
+            ("1.15.1", "1.15.1 1.14.0+build.1"),
+            ("1.15.1", "1.15.1 1.15.1-rc.1"),
+            ("1.15.1", "1.15.1 1.15.1"),
+            ("1.15.1", "1.15.1\"\n    container_supported_tags=\"1.15.0"),
+            ("1.16.0-rc.2", "1.15.1 1.16.0-rc.1 1.16.0-rc.2"),
+        ] {
+            fs::write(
+                temp.path().join("action.yml"),
+                format!(
+                    "inputs:\n  version:\n    default: '{version}'\n    container_supported_tags=\"{tags}\"\n"
+                ),
+            )?;
+            let error = check_action_version(temp.path(), version)
+                .err()
+                .with_context(|| format!("{version} must be rejected when tags are {tags}"))?;
+            assert!(error.to_string().contains("container_supported_tags"));
+        }
+
+        fs::write(
+            temp.path().join("action.yml"),
+            "inputs:\n  version:\n    default: '1.15.1'\n",
+        )?;
+        assert!(check_action_version(temp.path(), "1.15.1").is_err());
+        Ok(())
     }
 
     #[test]

@@ -93,11 +93,17 @@ pub(super) fn build_receipt(
                 crate::receipt_input::ensure_available(dir)?;
                 crate::context_pack::check_report_file(path)?;
             }
+            // An abandoned update beside the report is not source either.
+            let stage = args
+                .output_dir
+                .as_ref()
+                .map(|dir| dir.join(crate::bundle_generation::STAGE));
+            let outputs = output.iter().chain(&stage).map(PathBuf::as_path);
             export_bundle::load_for_analysis(
                 &args.inputs,
                 global,
                 max_files,
-                output.as_deref().as_slice(),
+                &outputs.collect::<Vec<_>>(),
             )?
         }
     };
