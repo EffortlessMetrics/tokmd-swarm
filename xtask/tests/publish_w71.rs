@@ -37,6 +37,68 @@ fn run_xtask(args: &[&str]) -> std::io::Result<String> {
     Ok(stdout)
 }
 
+#[cfg(unix)]
+#[test]
+fn registry_inventory_checks_the_entire_response_body() -> anyhow::Result<()> {
+    use std::fs;
+    use std::os::unix::fs::PermissionsExt;
+
+    let dir = tempfile::tempdir()?;
+    let curl = dir.path().join("curl");
+    fs::write(
+        &curl,
+        r#"#!/bin/sh
+set -eu
+while [ "$1" != "--dump-header" ]; do shift; done
+headers() { printf 'HTTP/2 200\r\n\r\n'; }
+if [ "$2" = "-" ]; then headers; else headers > "$2"; fi
+printf '%s\n200' "$CATALOG"
+"#,
+    )?;
+    fs::set_permissions(&curl, fs::Permissions::from_mode(0o700))?;
+    let path = std::env::var_os("PATH").unwrap_or_default();
+    let path = std::env::join_paths(
+        std::iter::once(dir.path().to_owned()).chain(std::env::split_paths(&path)),
+    )?;
+    let name = "tokmd-io-port";
+    let catalog = |version: &str, yanked: bool| {
+        serde_json::json!({
+            "crate": {"id": name, "name": name},
+            "versions": [{"crate": name, "num": version, "yanked": yanked}]
+        })
+    };
+    let visible = catalog(env!("CARGO_PKG_VERSION"), false);
+    let yanked = catalog(env!("CARGO_PKG_VERSION"), true);
+    let old = catalog("0.0.1", false);
+    for (label, body, expected) in [
+        (
+            "conflict",
+            format!("{yanked}\r\n\r\n{visible}"),
+            "unavailable",
+        ),
+        (
+            "false-absence",
+            format!("{visible}\r\n\r\n{old}"),
+            "unavailable",
+        ),
+        ("whitespace", format!("{visible}\r\n\r\n"), "present"),
+    ] {
+        let receipt = dir.path().join(format!("{label}.json"));
+        let result = Command::new(env!("CARGO_BIN_EXE_xtask"))
+            .current_dir(workspace_root())
+            .env("PATH", &path)
+            .env("CATALOG", body)
+            .args(["publish", "--crates", name, "--registry-inventory"])
+            .arg(&receipt)
+            .output()?;
+        let inventory: Value = serde_json::from_slice(&fs::read(receipt)?)?;
+        let state = inventory.pointer("/crates/0/state").and_then(Value::as_str);
+        assert_eq!(state, Some(expected), "{label}");
+        assert_eq!(result.status.success(), expected == "present", "{label}");
+    }
+    Ok(())
+}
+
 fn parse_publish_order(stdout: &str) -> Vec<String> {
     let mut result = Vec::new();
     let mut in_order = false;
