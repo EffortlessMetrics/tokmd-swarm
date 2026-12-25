@@ -55,9 +55,21 @@ pub(crate) fn compute_supply_chain_gate(
     };
 
     let stdout = String::from_utf8_lossy(&output.stdout);
-    let (vulnerabilities, advisory_db_version, status) = parse_audit_output(&stdout);
-    if status == GateStatus::Pending || (!output.status.success() && status == GateStatus::Pass) {
-        return Ok(Some(pending_supply_chain_gate(relevant)));
+    Ok(Some(audited_supply_chain_gate(
+        relevant,
+        &stdout,
+        output.status.success(),
+    )))
+}
+
+fn audited_supply_chain_gate(
+    relevant: Vec<String>,
+    stdout: &str,
+    audit_succeeded: bool,
+) -> SupplyChainGate {
+    let (vulnerabilities, advisory_db_version, status) = parse_audit_output(stdout);
+    if status == GateStatus::Pending || (!audit_succeeded && status == GateStatus::Pass) {
+        return pending_supply_chain_gate(relevant);
     }
     let status = if status == GateStatus::Pass && relevant.len() > 1 {
         GateStatus::Pending
@@ -65,7 +77,7 @@ pub(crate) fn compute_supply_chain_gate(
         status
     };
 
-    Ok(Some(SupplyChainGate {
+    SupplyChainGate {
         meta: GateMeta {
             status,
             source: EvidenceSource::RanLocal,
@@ -83,7 +95,7 @@ pub(crate) fn compute_supply_chain_gate(
         vulnerabilities,
         denied: Vec::new(),
         advisory_db_version,
-    }))
+    }
 }
 
 fn pending_supply_chain_gate(relevant: Vec<String>) -> SupplyChainGate {
@@ -113,39 +125,38 @@ fn parse_audit_output(stdout: &str) -> (Vec<Vulnerability>, Option<String>, Gate
 
     match parsed {
         Ok(audit) => {
-            let db_version = audit.database.and_then(|db| db.version);
+            let db_version = audit.database.and_then(|db| db.last_commit.or(db.version));
 
             let Some(entries) = audit.vulnerabilities.and_then(|v| v.list) else {
                 return (Vec::new(), db_version, GateStatus::Pending);
             };
             let vulns: Vec<Vulnerability> = entries
                 .into_iter()
-                .filter_map(|entry| {
-                    let advisory = entry.advisory?;
-                    Some(Vulnerability {
+                .map(|entry| {
+                    let advisory = entry.advisory.unwrap_or_default();
+                    Vulnerability {
                         id: advisory.id.unwrap_or_default(),
                         package: entry.package.and_then(|p| p.name).unwrap_or_default(),
-                        severity: advisory
-                            .severity
-                            .clone()
-                            .unwrap_or_else(|| "unknown".to_string()),
+                        severity: advisory.severity.unwrap_or_else(|| "unknown".to_string()),
                         title: advisory.title.unwrap_or_default(),
-                    })
+                    }
                 })
                 .collect();
 
-            let has_critical_or_high = vulns.iter().any(|v| {
-                let sev = v.severity.to_lowercase();
-                sev == "critical" || sev == "high"
-            });
-            let has_medium = vulns.iter().any(|v| v.severity.to_lowercase() == "medium");
-
-            let status = if has_critical_or_high {
-                GateStatus::Fail
-            } else if has_medium {
+            // RustSec advisories carry an optional CVSS vector, not a severity
+            // word, and cargo-audit rejects every listed vulnerability. Only an
+            // explicit lower severity may soften that verdict.
+            let status = if vulns.is_empty() {
+                GateStatus::Pass
+            } else if vulns.iter().all(|v| {
+                matches!(
+                    v.severity.to_ascii_lowercase().as_str(),
+                    "low" | "medium" | "moderate"
+                )
+            }) {
                 GateStatus::Warn
             } else {
-                GateStatus::Pass
+                GateStatus::Fail
             };
 
             (vulns, db_version, status)
@@ -161,7 +172,9 @@ struct AuditOutput {
 }
 
 #[derive(Deserialize)]
+#[serde(rename_all = "kebab-case")]
 struct AuditDatabase {
+    last_commit: Option<String>,
     version: Option<String>,
 }
 
@@ -176,7 +189,7 @@ struct AuditVulnEntry {
     package: Option<AuditPackage>,
 }
 
-#[derive(Deserialize)]
+#[derive(Default, Deserialize)]
 struct AuditAdvisory {
     id: Option<String>,
     severity: Option<String>,
@@ -190,7 +203,7 @@ struct AuditPackage {
 
 #[cfg(test)]
 mod tests {
-    use super::{parse_audit_output, pending_supply_chain_gate};
+    use super::{audited_supply_chain_gate, parse_audit_output, pending_supply_chain_gate};
     use tokmd_types::cockpit::GateStatus;
 
     #[test]
@@ -224,6 +237,69 @@ mod tests {
         assert_eq!(status, GateStatus::Fail);
         assert_eq!(db_version.as_deref(), Some("2026-05-08"));
         assert_eq!(vulns.len(), 1);
+        assert_eq!(vulns[0].package, "example");
+    }
+
+    /// Trimmed from `cargo audit --json` for a lockfile holding smallvec 1.6.0.
+    const REAL_AUDIT_OUTPUT: &str = r#"{
+  "database": {
+    "advisory-count": 1691,
+    "last-commit": "bc59f0e1a3b483937cc168f612e1fee83e0216ec",
+    "last-updated": "2026-12-24T13:07:25+01:00"
+  },
+  "vulnerabilities": {
+    "found": true,
+    "count": 1,
+    "list": [
+      {
+        "advisory": {
+          "id": "RUSTSEC-2021-0003",
+          "package": "smallvec",
+          "title": "Buffer overflow in SmallVec::insert_many",
+          "cvss": "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H"
+        },
+        "package": { "name": "smallvec", "version": "1.6.0" }
+      }
+    ]
+  }
+}"#;
+
+    #[test]
+    fn real_audit_findings_fail_the_gate_and_stay_in_the_receipt() {
+        let gate =
+            audited_supply_chain_gate(vec!["Cargo.lock".to_owned()], REAL_AUDIT_OUTPUT, false);
+
+        assert_eq!(gate.meta.status, GateStatus::Fail);
+        assert_eq!(gate.meta.scope.tested, vec!["Cargo.lock"]);
+        assert_eq!(gate.vulnerabilities.len(), 1);
+        assert_eq!(gate.vulnerabilities[0].id, "RUSTSEC-2021-0003");
+        assert_eq!(gate.vulnerabilities[0].package, "smallvec");
+        assert_eq!(gate.vulnerabilities[0].severity, "unknown");
+        assert_eq!(
+            gate.advisory_db_version.as_deref(),
+            Some("bc59f0e1a3b483937cc168f612e1fee83e0216ec")
+        );
+    }
+
+    #[test]
+    fn an_unsuccessful_audit_without_findings_is_not_a_pass() {
+        let clean = r#"{"vulnerabilities":{"list":[]}}"#;
+        let status = |succeeded| {
+            audited_supply_chain_gate(vec!["Cargo.lock".to_owned()], clean, succeeded)
+                .meta
+                .status
+        };
+
+        assert_eq!(status(true), GateStatus::Pass);
+        assert_eq!(status(false), GateStatus::Pending);
+    }
+
+    #[test]
+    fn a_listed_entry_without_advisory_details_is_not_dropped() {
+        let (vulns, _, status) =
+            parse_audit_output(r#"{"vulnerabilities":{"list":[{"package":{"name":"example"}}]}}"#);
+
+        assert_eq!(status, GateStatus::Fail);
         assert_eq!(vulns[0].package, "example");
     }
 
