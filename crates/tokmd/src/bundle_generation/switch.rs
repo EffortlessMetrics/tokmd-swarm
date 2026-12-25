@@ -1,7 +1,7 @@
 //! Withdraw the previous manifest first and advertise the new one last.
 use super::{DestinationError, Generation, StagedWriter, boundary, recovery_name};
 use anyhow::{Result, bail, ensure};
-use std::fs::{self, File};
+use std::fs::{self, File, TryLockError};
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 
@@ -165,21 +165,20 @@ fn overwrite_existing(source: &Path, dest: &Path, before_write: impl FnOnce()) -
     let file = File::options().write(true).open(dest)?;
     // Renaming a file does not invalidate an open reader. Acquire its lock
     // before truncation, leaving a busy original intact for a simple rename.
-    file.try_lock().map_err(|err| {
-        let err = io::Error::from(err);
-        let retry = if err.kind() == io::ErrorKind::WouldBlock {
-            ". Retry after readers have finished"
-        } else {
-            ""
-        };
-        io::Error::new(
-            err.kind(),
-            format!(
-                "Cannot lock {} for replacement: {err}{retry}",
-                dest.display()
-            ),
-        )
-    })?;
+    let locked = match file.try_lock() {
+        Ok(()) => true,
+        Err(TryLockError::WouldBlock) => {
+            return Err(io::Error::new(
+                io::ErrorKind::WouldBlock,
+                format!(
+                    "Cannot lock {} for replacement. Retry after readers have finished",
+                    dest.display()
+                ),
+            ));
+        }
+        // Without file locks, no reader can hold one either.
+        Err(TryLockError::Error(_)) => false,
+    };
     before_write();
     let mut output = StagedWriter { file, path: dest };
     let written = output
@@ -189,7 +188,7 @@ fn overwrite_existing(source: &Path, dest: &Path, before_write: impl FnOnce()) -
         .and_then(|_| output.flush());
     // A fork in another thread can retain the open file until exec. Release
     // the lock explicitly even on a failed write so rollback can reacquire it.
-    written.and(output.file.unlock())?;
+    written.and(if locked { output.file.unlock() } else { Ok(()) })?;
     drop(output);
     verify_copy(source, dest)
 }
