@@ -174,14 +174,18 @@ fn check_output_directory(args: &cli::HandoffArgs) -> Result<()> {
                     args.out_dir.display()
                 ))
             };
-            let mut entries = args.out_dir.read_dir().with_context(inspect)?;
-            ensure!(
-                entries.next().transpose().with_context(inspect)?.is_none(),
-                DestinationError(format!(
-                    "Output directory is not empty: {}. Use --force to overwrite.",
-                    args.out_dir.display()
-                ))
-            );
+            for entry in args.out_dir.read_dir().with_context(inspect)? {
+                ensure!(
+                    entry.with_context(inspect)?.file_name() == crate::bundle_generation::STAGE,
+                    DestinationError(format!(
+                        "Output directory is not empty: {}. Use --force to overwrite.",
+                        args.out_dir.display()
+                    ))
+                );
+                // Only an abandoned reservation may be left behind. The
+                // publisher checks the contents again under its own lock.
+                crate::receipt_input::ensure_available(&args.out_dir)?;
+            }
         }
     }
 
@@ -258,9 +262,12 @@ impl PreparedBundle<'_> {
                 utilization_pct: round_f64(utilization, 2),
                 strategy: &strategy,
                 rank_by: &rank_by,
+                rank_by_effective: &selection.rank_by_effective,
+                fallback_reason: selection.fallback_reason.as_deref(),
                 intelligence_preset: &intelligence_preset,
                 total_files,
                 selected: &selected,
+                omissions: payloads.omissions,
                 links: &link_inputs,
             },
         )?;

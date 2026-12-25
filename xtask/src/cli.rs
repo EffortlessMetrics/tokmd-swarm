@@ -14,6 +14,8 @@ pub enum Commands {
     Bump(BumpArgs),
     /// Publish all crates in dependency order
     Publish(PublishArgs),
+    /// Inspect release state without mutating release surfaces
+    ReleaseStatus(ReleaseStatusArgs),
     /// Audit the publish surface and optional package/publish dry-run closure checks
     PublishSurface(PublishSurfaceArgs),
     /// Generate PR cockpit metrics for CI
@@ -21,6 +23,14 @@ pub enum Commands {
     /// Manage documentation and verify examples
     #[command(alias = "docs-sync")]
     Docs(DocsArgs),
+    /// Create and validate Changie release-note fragments
+    Change(ChangeArgs),
+    /// Check release-note history, configuration and unreleased fragments
+    ChangelogCheck(ChangelogCheckArgs),
+    /// Validate staged changes and require a release-note fragment when needed
+    Precommit(PrecommitArgs),
+    /// Install repository-managed Git hooks
+    Hooks(HooksArgs),
     /// Verify source-of-truth documentation artifact shape and links
     DocArtifacts(DocArtifactsArgs),
     /// Validate the Rust-native proof policy
@@ -184,6 +194,54 @@ pub struct AstShadowCheckArgs {
     /// Optional JSON receipt path for the verifier result.
     #[arg(long)]
     pub json: Option<std::path::PathBuf>,
+}
+
+#[derive(Args, Debug, Clone)]
+pub struct ChangelogCheckArgs {
+    /// Compare with the installed, pinned Changie executable in a temporary directory
+    #[arg(long)]
+    pub verify_tool: bool,
+    /// Preview a nonempty batch for an explicit newer version with the pinned tool
+    #[arg(long, value_name = "VERSION")]
+    pub batch: Option<String>,
+}
+
+#[derive(Args, Debug, Clone)]
+pub struct ChangeArgs {
+    /// Changie kind, such as added, changed, fixed, security, documentation, or internal
+    #[arg(long)]
+    pub kind: String,
+
+    /// Configured Changie component, such as CLI or Release
+    #[arg(long)]
+    pub component: String,
+
+    /// Release-note intent to record
+    #[arg(long)]
+    pub body: String,
+
+    /// Optional output path under .changes/unreleased/
+    #[arg(long)]
+    pub output: Option<std::path::PathBuf>,
+}
+
+#[derive(Args, Debug, Clone, Default)]
+pub struct PrecommitArgs {
+    /// Inspect the Git index rather than the working tree
+    #[arg(long)]
+    pub staged: bool,
+}
+
+#[derive(Args, Debug, Clone)]
+pub struct HooksArgs {
+    #[command(subcommand)]
+    pub command: HooksCommand,
+}
+
+#[derive(Subcommand, Debug, Clone)]
+pub enum HooksCommand {
+    /// Configure this repository to use .githooks
+    Install,
 }
 
 #[derive(Args, Debug, Clone, Default)]
@@ -1879,6 +1937,42 @@ pub struct PublishArgs {
     /// Skip confirmation prompt (required for non-dry-run without TTY)
     #[arg(long, short = 'y')]
     pub yes: bool,
+}
+
+#[derive(Args, Debug, Clone)]
+pub struct ReleaseStatusArgs {
+    /// Git tag to inspect, for example v1.15.1
+    #[arg(long)]
+    pub tag: String,
+
+    /// Optional machine-readable output path
+    #[arg(long, value_name = "PATH")]
+    pub json: Option<std::path::PathBuf>,
+
+    /// Offline tokmd.release_status.v2 fixture. Does not authenticate evidence
+    #[arg(long, value_name = "PATH")]
+    pub fixture: Option<std::path::PathBuf>,
+
+    /// Read back stable release components from the official producers (lookup coordinates only)
+    #[arg(
+        long,
+        value_name = "PATH",
+        conflicts_with_all = ["fixture", "preflight_manifest", "preflight_source"]
+    )]
+    pub component_manifest: Option<std::path::PathBuf>,
+
+    /// Inspect the hosted preflight run and artifact identified by this manifest
+    #[arg(long, value_name = "PATH", conflicts_with = "fixture")]
+    pub preflight_manifest: Option<std::path::PathBuf>,
+
+    /// Verify a pre-tag preflight at the current protected main commit, without passing the tag
+    #[arg(
+        long,
+        value_name = "SHA",
+        requires = "preflight_manifest",
+        conflicts_with = "fixture"
+    )]
+    pub preflight_source: Option<String>,
 }
 
 #[derive(Args, Debug, Clone, Default)]

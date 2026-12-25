@@ -23,6 +23,7 @@ env:
 jobs:
 
   no-bare-self-hosted:
+    if: github.event_name != 'pull_request' || (github.event.action == 'labeled' && github.event.label.name == 'ci:qualify')
     name: ${{ github.event_name == 'pull_request' && (github.event.action != 'labeled' || github.event.label.name != 'ci:qualify') && 'Observation - ' || '' }}No Bare Self-Hosted Routing
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -64,6 +65,7 @@ jobs:
           exit "$budget_status"
 
   ci-lane-whitelist:
+    if: github.event_name != 'pull_request' || (github.event.action == 'labeled' && github.event.label.name == 'ci:qualify')
     timeout-minutes: ${{ github.event_name == 'pull_request' && 20 || 360 }}
     name: ${{ github.event_name == 'pull_request' && (github.event.action != 'labeled' || github.event.label.name != 'ci:qualify') && 'Observation - ' || '' }}CI Lane Whitelist
     runs-on: ubuntu-latest
@@ -167,6 +169,7 @@ jobs:
           exit "$budget_status"
 
   ci-gate-contract-reference:
+    if: github.event_name != 'pull_request' || (github.event.action == 'labeled' && github.event.label.name == 'ci:qualify')
     timeout-minutes: ${{ github.event_name == 'pull_request' && 20 || 360 }}
     name: ${{ github.event_name == 'pull_request' && (github.event.action != 'labeled' || github.event.label.name != 'ci:qualify') && 'Observation - ' || '' }}CI Gate Contract (reference)
     runs-on: ubuntu-latest
@@ -232,6 +235,7 @@ jobs:
           exit "$budget_status"
 
   ci-gate-contract-live-gap:
+    if: github.event_name != 'pull_request' || (github.event.action == 'labeled' && github.event.label.name == 'ci:qualify')
     timeout-minutes: ${{ github.event_name == 'pull_request' && 20 || 360 }}
     name: ${{ github.event_name == 'pull_request' && (github.event.action != 'labeled' || github.event.label.name != 'ci:qualify') && 'Observation - ' || '' }}CI Gate Contract (live gap)
     runs-on: ubuntu-latest

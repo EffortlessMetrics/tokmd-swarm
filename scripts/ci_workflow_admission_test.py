@@ -7,6 +7,7 @@ import re
 import shutil
 import subprocess
 import tempfile
+import textwrap
 import unittest
 
 import ci_qualification_test as request_fixture
@@ -46,12 +47,93 @@ const output=contexts.map(([event,action,label])=>{
         qualified, pushed, *observations = json.loads(run.stdout)
         self.assertEqual(qualified, pushed, 'Non-PR names must retain the qualification names')
         self.assertIn('Tokmd Rust Result', qualified)
-        self.assertEqual(len(templates), 36)
+        self.assertEqual(len(templates), 35)
         for index, (workflow, job, _) in enumerate(templates):
             with self.subTest(workflow=workflow, job=job):
                 for names in observations:
                     self.assertNotIn(names[index], qualified,
                         'An observation can overwrite an existing qualification context on the same head')
+
+    def test_shared_release_checks_keep_both_blocking_commands_and_renew_only_remaining_time(self):
+        source = (ROOT / '.github/workflows/ci.yml').read_text()
+        workflow = dict(jobs(source))
+        self.assertNotIn('version-consistency', workflow)
+        release = workflow['publish-plan']
+        self.assertEqual(release.count('dtolnay/rust-toolchain@stable'), 1)
+        self.assertNotIn('continue-on-error', release)
+        self.assertIn("needs.deny.result == 'success'", release)
+        commands = re.findall(r'^        run: (cargo .+)$', release, re.MULTILINE)
+        self.assertEqual(commands, ['cargo xtask publish-surface --json --verify-publish',
+                                    'cargo xtask version-consistency'])
+        self.assertLess(release.index(commands[0]), release.index('id: phase_budget_5'))
+        self.assertLess(release.index(commands[1]), release.index('Finalize shared qualification budget'))
+        metadata = release.split('      - name: Allocate phase 5 budget', 1)[1].split(
+            '      - name: Finalize shared qualification budget', 1)[0]
+        self.assertIn('python scripts/ci_budget.py allowance --reserve-seconds 0 --max-minutes 20', metadata)
+        self.assertIn('fromJSON(steps.phase_budget_5.outputs.minutes', metadata)
+        guards = re.findall(r'^        if: \$\{\{ (.+) \}\}$', metadata, re.MULTILINE)
+        self.assertEqual(len(guards), 2)
+        program = r"""const [allocate, check] = JSON.parse(process.argv[1]);
+const status = outcome => ({outcome});
+for (const [stop, source, setup, surface, budget, admitted, executed] of [
+  [false,'success','success','success','success',true,true],
+  [false,'success','success','failure','success',true,true],
+  [false,'success','success','success','failure',true,false],
+  [false,'failure','skipped','skipped','skipped',false,false],
+  [false,'success','failure','skipped','skipped',false,false],
+  [true,'success','success','success','success',false,false],
+]) {
+  const cancelled = () => stop;
+  const success = () => surface === 'success';
+  const steps = {job_budget:status(source),release_toolchain:status(setup),phase_budget_5:status(budget)};
+  if (eval(allocate) !== admitted || eval(check) !== executed)
+    throw Error(JSON.stringify({stop,source,setup,surface,budget}));
+}"""
+        run = subprocess.run([NODE, '-e', program, json.dumps(guards)], capture_output=True, text=True, timeout=5)
+        self.assertEqual(run.returncode, 0, run.stderr)
+        actuals = workflow['ci-actuals']
+        self.assertIn('      - publish-plan\n', actuals)
+        self.assertIn('"Publish Surface + Version consistency": "publish-plan"', actuals)
+        self.assertNotIn('version-consistency', actuals)
+
+    def test_job_selection_ignores_other_labels_even_when_qualification_label_is_present(self):
+        # Evaluate the literal job guards before checkout. The Rust verdict must
+        # still start on an explicit request when admission or the baseline fails.
+        conditions = {}
+        for name in ('ci', *WORKFLOWS):
+            source = (ROOT / f'.github/workflows/{name}.yml').read_text()
+            for job, body in jobs(source):
+                if name == 'ci' and job not in ('admission', 'tokmd-rust-result'):
+                    continue
+                match = re.search(r'^    if: (.+(?:\n      .+)*)$', body, re.MULTILINE)
+                self.assertIsNotNone(match, (name, job))
+                conditions[f'{name}/{job}'] = match.group(1).removeprefix('>-').strip()
+        self.assertEqual(len(conditions), 18)
+        program = r"""const guards = JSON.parse(process.argv[1]);
+const always = () => true;
+const contains = (values, value) => values.includes(value);
+const samples = [
+  ['pull_request','labeled','ci:qualify',[]],
+  ['pull_request','labeled','ci:qualify',['coverage']],
+  ['pull_request','labeled','ci:qualify',['full-ci']],
+  ['pull_request','labeled','windows',['ci:qualify','coverage']],
+  ['pull_request','labeled','coverage',['ci:qualify','coverage']],
+  ['pull_request','synchronize','ci:qualify',['ci:qualify','full-ci']],
+  ['pull_request','opened','',['ci:qualify','full-ci']],
+  ['push','','',[]], ['workflow_dispatch','','',[]],
+];
+for (const [job, guard] of Object.entries(guards)) {
+  const actual = samples.map(([event, action, label, labels]) => {
+    const github = {event_name:event, event:{action,label:{name:label}}};
+    return eval(guard.replaceAll('github.event.pull_request.labels.*.name', 'labels'));
+  });
+  const expected = [job !== 'coverage/coverage',true,true,false,false,false,false,true,true];
+  if (JSON.stringify(actual) !== JSON.stringify(expected)) {
+    throw Error(JSON.stringify({job, actual, expected}));
+  }
+}"""
+        run = subprocess.run([NODE, '-e', program, json.dumps(conditions)], capture_output=True, text=True, timeout=5)
+        self.assertEqual(run.returncode, 0, run.stderr)
 
     def test_actual_triggers_and_every_job_gate_precede_heavywork(self):
         count = 0
@@ -154,6 +236,73 @@ process.stdout.write(String(eval(expression)));"""
             self.assertEqual(run.returncode,0,run.stderr)
             self.assertEqual(run.stdout,expected)
 
+    def test_platform_failures_are_named_without_wrapping_the_cargo_result(self):
+        workflow = dict(jobs((ROOT / '.github/workflows/ci.yml').read_text()))
+        matcher = 'ci/rust-test-matcher.json'
+        for job, emit in [('build-macos', 'echo'), ('build-windows', 'Write-Output')]:
+            with self.subTest(job=job):
+                run = step_script(textwrap.indent(workflow[job], '  '), 'Run tests')
+                self.assertEqual(run.strip().splitlines(), [
+                    f"{emit} '::add-matcher::{matcher}'",
+                    'cargo test --all-features --verbose',
+                ])
+                self.assertNotIn('continue-on-error', workflow[job])
+        rule, = json.loads((ROOT / matcher).read_text())['problemMatcher']
+        self.assertEqual(rule['owner'], 'tokmd-rust-tests')
+        pattern, = rule['pattern']
+        for line in [
+            'test selected_pipes_and_unlinked_descriptors_are_read ... FAILED',
+            'test module::case ... FAILED',
+            "thread 'case' (13) panicked at crates/tokmd/tests/read.rs:19:6:",
+            r"thread 'module::case' panicked at tests\failed.rs:1:2:",
+            'error: test failed, to rerun pass `-p tokmd --test diff_source_identity`',
+        ]:
+            match = re.fullmatch(pattern['regexp'], line)
+            self.assertIsNotNone(match)
+            self.assertEqual(match[pattern['message']], line)
+        for line in ['test module::case ... ok', 'test module::case ... ignored',
+                     'test result: ok. 1 passed; 0 failed', 'a test module::case ... FAILED']:
+            self.assertIsNone(re.search(pattern['regexp'], line))
+
+    def test_windows_changelog_checks_are_scoped_budgeted_and_nonempty(self):
+        workflow = dict(jobs((ROOT / '.github/workflows/ci.yml').read_text()))
+        self.assertIn('windows_changelog: ${{ steps.detect.outputs.windows_changelog }}',
+                      workflow['detect'])
+        windows = workflow['build-windows']
+        self.assertNotIn('windows_changelog', windows.split('    steps:', 1)[0])
+        self.assertLess(windows.index('cargo test --all-features --verbose'),
+                        windows.index('id: phase_budget_5'))
+        phase = windows.split('id: phase_budget_5', 1)[1].split('Finalize shared', 1)[0]
+        self.assertIn("steps.job_budget.outcome == 'success' && needs.detect.outputs.windows_changelog == 'true'", phase)
+        self.assertIn('scripts/ci_budget.py allowance --reserve-seconds 0', phase)
+        self.assertIn("steps.phase_budget_5.outcome == 'success'", phase)
+        self.assertIn('fromJSON(steps.phase_budget_5.outputs.minutes', phase)
+        self.assertNotIn('continue-on-error', windows)
+        script = step_script(textwrap.indent(windows, '  '), 'Check staged fragments and junctions')
+        names = ['tasks::changelog::tests::' + name for name in (
+            'hooks_install_rejects_an_aliased_directory',
+            'fragment_creation_rejects_directory_aliases',
+            'staged_validation_uses_index_content_and_rejects_noncanonical_keys',
+        )]
+        rows = [f'test {name} ... ok\r\n' for name in names]
+        complete = ''.join(rows)
+        with tempfile.TemporaryDirectory() as folder:
+            for output, status, expected in [
+                (complete, 0, True), (complete, 1, False), ('', 0, False),
+                *[(complete.replace(row, ''), 0, False) for row in rows],
+                (complete.replace('... ok', '... ignored', 1), 0, False),
+            ]:
+                with self.subTest(output=output, status=status):
+                    fixture = 'cargo() { printf "%s\\n" "$@" > args; printf "%s" "$ROWS"; return "$RC"; }\n'
+                    child = subprocess.run(['bash', '-c', fixture + script], cwd=folder,
+                                           env=dict(os.environ, RUNNER_TEMP=folder, ROWS=output, RC=str(status)),
+                                           capture_output=True, text=True)
+                    self.assertEqual(child.returncode == 0, expected, child.stderr)
+                    args = (Path(folder) / 'args').read_text().splitlines()
+                    self.assertEqual(args, ['test', '--locked', '-p', 'xtask', '--bin', 'xtask',
+                                            '--all-features', '--', '--exact', '--test-threads=1',
+                                            '--color', 'never', *names])
+
     def test_satellite_windows_and_companion_phases_refresh_the_same_deadline(self):
         paths = [ROOT / '.github/workflows/ci.yml'] + [ROOT / f'.github/workflows/{name}.yml' for name in WORKFLOWS]
         checked = 0
@@ -170,7 +319,7 @@ process.stdout.write(String(eval(expression)));"""
                     self.assertNotIn('fromJSON(steps.job_budget.outputs.minutes',body)
                     self.assertIn('scripts/ci_budget.py finalize',body)
                     checked += 1
-        self.assertEqual(checked,33)
+        self.assertEqual(checked,32)
 
 
 if __name__ == '__main__':

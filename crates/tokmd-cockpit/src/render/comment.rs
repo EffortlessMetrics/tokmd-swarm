@@ -152,7 +152,7 @@ pub fn render_comment_md(receipt: &CockpitReceipt) -> String {
     if !priority_items.is_empty() {
         let _ = writeln!(s, "**Priority review items**:");
         for item in priority_items {
-            let _ = writeln!(s, "- {} ({})", item.path, item.reason);
+            let _ = writeln!(s, "- {} ({})", super::path_label(&item.path), item.reason);
         }
         let _ = writeln!(s);
     }

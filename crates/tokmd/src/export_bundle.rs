@@ -58,7 +58,9 @@ impl ExportBundle {
             source,
         };
         match self.live {
-            Some(selection) => tokmd_analysis::__scan::analyze_scanned(ctx, request, &selection),
+            Some(selection) => {
+                tokmd_analysis::__scan::analyze_scanned(ctx, request, &selection, None)
+            }
             None => tokmd_analysis::__scan::analyze_saved(ctx, request, self.meta.original_paths),
         }
     }
@@ -81,9 +83,38 @@ pub(crate) fn load_for_analysis(
         return Ok(saved);
     }
     let opts = tokmd_settings::ScanOptions::from(global);
-    from_scan(scan::__cli::scan_for_analysis(
-        inputs, &opts, max_files, outputs,
-    )?)
+    from_scan(scan_live(inputs, &opts, max_files, outputs)?)
+}
+
+/// A killed first write may have left a partial report beside live source.
+/// Exclude the inspected input stage even for stdout and unrelated destinations.
+fn scan_live(
+    inputs: &[PathBuf],
+    opts: &tokmd_settings::ScanOptions,
+    max_files: Option<usize>,
+    outputs: &[&Path],
+) -> Result<scan::__cli::AnalysisScan> {
+    let default_root = [PathBuf::from(".")];
+    let roots = if inputs.is_empty() {
+        &default_root
+    } else {
+        inputs
+    };
+    let mut stages = Vec::new();
+    for root in roots {
+        if root.is_dir()
+            && let Some(stage) = crate::receipt_input::abandoned_stage(root)?
+        {
+            stages.push(stage);
+        }
+    }
+    let mut excluded = outputs.to_vec();
+    for stage in &stages {
+        if !excluded.contains(&stage.as_path()) {
+            excluded.push(stage);
+        }
+    }
+    scan::__cli::scan_for_analysis(inputs, opts, max_files, &excluded)
 }
 
 /// Reuse the same walk and language reports across a packet. Saved exports
@@ -109,7 +140,7 @@ pub(crate) fn load_for_packet(
     } else {
         tokmd_analysis::__cli::file_limit(crate::analysis_utils::map_preset(args.preset), None)
     };
-    let scan = scan::__cli::scan_for_analysis(&args.paths, &opts, max_files, outputs)?;
+    let scan = scan_live(&args.paths, &opts, max_files, outputs)?;
     let context = model::try_create_export_data(
         &scan.languages,
         &[],

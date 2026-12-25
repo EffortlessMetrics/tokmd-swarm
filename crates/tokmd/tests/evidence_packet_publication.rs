@@ -94,9 +94,15 @@ fn indexing_resolves_aliases_on_either_side() -> Result<()> {
 fn missing_evidence_still_publishes_a_diagnostic_manifest() -> Result<()> {
     let dir = tempfile::tempdir()?;
     let root = dir.path();
-    for output in ["custom index.json", "new/index.json"] {
+    for output in [
+        "custom index.json",
+        "new/index.json",
+        "owner.lock",
+        "analysis.xml",
+    ] {
         for _ in 0..2 {
             let result = index(root, output).assert().failure();
+            assert!(!root.join(".tokmd-bundle-stage").try_exists()?);
             let bytes = fs::read(root.join(output))?;
             assert_eq!(bytes, result.get_output().stdout);
             let manifest: serde_json::Value = serde_json::from_slice(&bytes)?;

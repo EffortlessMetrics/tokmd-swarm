@@ -46,6 +46,27 @@ pub fn render_md(receipt: &AnalysisReceipt) -> String {
     out.push_str("# tokmd analysis\n\n");
     let _ = writeln!(out, "Preset: `{}`\n", receipt.args.preset);
 
+    if receipt.status == tokmd_types::ScanStatus::Partial {
+        out.push_str("> **Partial analysis**\n");
+        if !receipt.warnings.is_empty() {
+            // Diagnostic strings may include repository-controlled text or
+            // local paths. Keep the summary bounded and point to the receipt.
+            let _ = writeln!(
+                out,
+                "> Warnings: {}. See `warnings` in the JSON analysis receipt.",
+                receipt.warnings.len()
+            );
+            if receipt
+                .warnings
+                .iter()
+                .any(|w| w.starts_with("complexity scan bounded:"))
+            {
+                out.push_str("> Complexity metrics cover only part of the eligible source.\n");
+            }
+        }
+        out.push('\n');
+    }
+
     if !receipt.source.inputs.is_empty() {
         inputs::render_inputs(&mut out, &receipt.source.inputs);
     }
@@ -127,6 +148,26 @@ fn fmt_f64(value: f64, decimals: usize) -> String {
 mod tests {
     use super::*;
     use tokmd_analysis_types::*;
+
+    #[test]
+    fn markdown_marks_partial_analysis_without_reprinting_raw_diagnostics() {
+        let mut receipt = minimal_receipt();
+        let original = render_md(&receipt);
+        assert!(!original.contains("Partial analysis"));
+        receipt.status = tokmd_types::ScanStatus::Partial;
+        assert!(render_md(&receipt).contains("Partial analysis"));
+        receipt.warnings = vec![
+            "complexity scan bounded: at least 962223 byte(s) of eligible source were outside the scanned content window".into(),
+            "walk failed: /private/path\n## Untrusted heading".into(),
+        ];
+        let md = render_md(&receipt);
+        assert!(md.contains("**Partial analysis**"));
+        assert!(md.contains("Warnings: 2"));
+        assert!(md.contains("Complexity metrics cover only part of the eligible source"));
+        assert!(md.contains("warnings") && md.contains("JSON"));
+        assert!(!md.contains("/private/path") && !md.contains("Untrusted heading"));
+        assert!(md.find("Partial analysis") < md.find("## Inputs"));
+    }
 
     fn minimal_receipt() -> AnalysisReceipt {
         AnalysisReceipt {

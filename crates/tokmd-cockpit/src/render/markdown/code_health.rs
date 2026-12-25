@@ -25,7 +25,12 @@ pub(super) fn render(s: &mut String, receipt: &CockpitReceipt) {
     if !receipt.code_health.warnings.is_empty() {
         let _ = writeln!(s, "- **Warnings**:");
         for warning in &receipt.code_health.warnings {
-            let _ = writeln!(s, "  - {}: {}", warning.path, warning.message);
+            let _ = writeln!(
+                s,
+                "  - {}: {}",
+                crate::render::path_label(&warning.path),
+                warning.message
+            );
         }
     }
     let _ = writeln!(s);

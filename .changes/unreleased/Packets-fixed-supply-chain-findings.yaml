@@ -1,0 +1,3 @@
+component: Packets
+kind: fixed
+body: "When the root `Cargo.lock` changes, `tokmd cockpit` checks the whole lockfile. In 1.15.0 a `cargo audit` report could pass despite listed vulnerabilities. A finding without a severity label now fails the supply-chain gate, even for a minor or pre-existing vulnerability. The gate warns when all findings are explicitly labeled low, medium or moderate."

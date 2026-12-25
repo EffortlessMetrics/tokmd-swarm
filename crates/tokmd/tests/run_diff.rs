@@ -1347,6 +1347,140 @@ mod diff_stdout_contract {
     }
 
     #[test]
+    fn dotted_refs_resolve_as_git_revisions() -> Result<()> {
+        let fixture = Fixture::new()?;
+        fixture.git(&["tag", "v1.0.0", "HEAD~1"])?;
+        fixture.git(&["branch", "release/1.1", "HEAD"])?;
+        // A regular file at a prefix cannot contain the selected operand.
+        fs::write(fixture.repo.join("release"), "local release notes")?;
+        // `git tag` refuses a leading dash, but a fetched ref can still have one.
+        fixture.git(&["update-ref", "refs/tags/--force.1", "HEAD"])?;
+        let before = fixture.worktrees()?;
+        for to in ["HEAD", "release/1.1", "--force.1"] {
+            let output = fixture
+                .tokmd()
+                .args(["diff", "--format", "json", "--", "v1.0.0", to])
+                .output()?;
+            fixture.ensure_worktrees_unchanged(&before)?;
+            let receipt = complete_json_receipt(&output)?;
+            ensure_receipt(&receipt, "v1.0.0", to)?;
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn dotted_ref_never_overrides_a_selected_receipt() -> Result<()> {
+        let fixture = Fixture::new()?;
+        fixture.git(&["branch", "old.json", "HEAD"])?;
+        let before = fixture.worktrees()?;
+        // The branch points at the new code. Only the saved receipt has the old rows.
+        let path = fixture.repo.join("old.json");
+        fs::copy(
+            fixture.save_lang_receipt("saved", OLD_RUST, OLD_PYTHON)?,
+            &path,
+        )?;
+        let output = fixture
+            .tokmd()
+            .args([
+                "diff", "--from", "old.json", "--to", "HEAD", "--format", "json",
+            ])
+            .output()?;
+        fixture.ensure_worktrees_unchanged(&before)?;
+        ensure_receipt(&complete_json_receipt(&output)?, "old.json", "HEAD")?;
+
+        fs::write(&path, "{")?;
+        ensure_rejected_receipt(&fixture, "old.json", &before, "old.json")
+    }
+
+    #[test]
+    #[cfg(unix)]
+    fn dotted_ref_never_overrides_a_dangling_receipt_link() -> Result<()> {
+        let fixture = Fixture::new()?;
+        fixture.git(&["branch", "old.json", "HEAD~1"])?;
+        let before = fixture.worktrees()?;
+        std::os::unix::fs::symlink("gone.json", fixture.repo.join("old.json"))?;
+        ensure_rejected_receipt(&fixture, "old.json", &before, "old.json")
+    }
+
+    #[test]
+    #[cfg(unix)]
+    fn dotted_ref_does_not_hide_a_path_inspection_error() -> Result<()> {
+        let fixture = Fixture::new()?;
+        fixture.git(&["branch", "loop/old.json", "HEAD~1"])?;
+        let before = fixture.worktrees()?;
+        std::os::unix::fs::symlink("loop", fixture.repo.join("loop"))?;
+        ensure_rejected_receipt(&fixture, "loop/old.json", &before, "Failed to inspect")
+    }
+
+    #[test]
+    fn dotted_ref_never_overrides_a_withdrawn_receipt() -> Result<()> {
+        let fixture = Fixture::new()?;
+        fixture.git(&["branch", "run/receipt.json", "HEAD~1"])?;
+        let before = fixture.worktrees()?;
+        fs::create_dir_all(fixture.repo.join("run/.tokmd-bundle-stage"))?;
+        ensure_rejected_receipt(&fixture, "run/receipt.json", &before, ".tokmd-bundle-stage")
+    }
+
+    fn ensure_rejected_receipt(
+        fixture: &Fixture,
+        operand: &str,
+        before: &[u8],
+        expected: &str,
+    ) -> Result<()> {
+        let output = fixture
+            .tokmd()
+            .args(["diff", operand, "HEAD", "--format", "json"])
+            .output()?;
+        fixture.ensure_worktrees_unchanged(before)?;
+        let stderr = std::str::from_utf8(&output.stderr)?;
+        ensure!(
+            output.status.code() == Some(1)
+                && output.stdout.is_empty()
+                && stderr.contains(operand)
+                && stderr.contains(expected)
+                && !stderr.contains("Preparing worktree"),
+            "selected receipt failure must not fall back to Git: {output:?}"
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn unresolved_dotted_inputs_stay_missing_paths() -> Result<()> {
+        let fixture = Fixture::new()?;
+        fixture.git(&["tag", "v1.0.0", "HEAD~1"])?;
+        let before = fixture.worktrees()?;
+        let outside = tempdir()?;
+        // Explicitly relative inputs never name a revision, and outside a
+        // repository the repository precondition must not replace the error.
+        for (dir, input) in [
+            (fixture.repo.as_path(), "missing.json"),
+            (fixture.repo.as_path(), "v9.9.9"),
+            (fixture.repo.as_path(), "./v1.0.0"),
+            (outside.path(), "missing.json"),
+            (outside.path(), "v1.0.0"),
+        ] {
+            let output = fixture
+                .tokmd()
+                .current_dir(dir)
+                .args(["diff", input, "HEAD"])
+                .output()?;
+            let stderr = std::str::from_utf8(&output.stderr)?;
+            ensure!(
+                output.status.code() == Some(1)
+                    && output.stdout.is_empty()
+                    && stderr.contains(&format!(
+                        "invalid reference or path '{input}': path does not exist"
+                    ))
+                    && stderr.contains("ensure they both exist locally")
+                    && stderr.contains("ensure the branch, tag, or commit exists")
+                    && !stderr.contains("not inside a git repository"),
+                "expected a missing-path error for {input}: {output:?}"
+            );
+        }
+        fixture.ensure_worktrees_unchanged(&before)
+    }
+
+    #[test]
     fn git_markdown_stdout_starts_with_report() -> Result<()> {
         let fixture = Fixture::new()?;
         let before = fixture.worktrees()?;

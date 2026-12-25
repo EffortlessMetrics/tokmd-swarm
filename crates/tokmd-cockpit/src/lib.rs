@@ -100,36 +100,37 @@ pub fn compute_cockpit(
         .as_millis() as u64;
 
     // Get changed files with their stats
-    let file_stats = get_file_stats(repo_root, base, head, range_mode)?;
+    let changes = change_surface::git_changes(repo_root, base, head, range_mode)?;
+    let file_stats = &changes.stats;
 
     // Get change surface from git
-    let change_surface = compute_change_surface(repo_root, base, head, &file_stats, range_mode)?;
+    let change_surface = compute_change_surface(repo_root, base, head, file_stats, range_mode)?;
 
     // Compute composition with test ratio
-    let composition = compute_composition(&file_stats);
+    let composition = composition::from_git(file_stats);
 
     // Detect contract changes
-    let contracts = detect_contracts(&file_stats);
+    let contracts = detect_contracts(&changes.touched());
 
     // Compute code health
-    let code_health = compute_code_health(&file_stats, &contracts);
+    let code_health = compute_code_health(file_stats, &contracts);
 
     // Compute all gate evidence
     let evidence = compute_evidence(
         repo_root,
         base,
         head,
-        &file_stats,
+        &changes,
         &contracts,
         range_mode,
         baseline_path,
     )?;
 
     // Generate review plan with complexity scores
-    let review_plan = generate_review_plan(&file_stats, &contracts);
+    let review_plan = review_plan::with_origins(file_stats, &contracts, &changes.origins);
 
     // Compute risk based on various factors
-    let risk = compute_risk_owned(file_stats, &contracts, &code_health);
+    let risk = compute_risk_owned(changes.stats, &contracts, &code_health);
 
     Ok(CockpitReceipt {
         schema_version: COCKPIT_SCHEMA_VERSION,

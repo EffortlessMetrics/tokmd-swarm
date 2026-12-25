@@ -1,0 +1,3 @@
+component: CLI
+kind: fixed
+body: "Duplicate density in `tokmd analyze` now uses file sizes from metadata where available. Rows outside the selection can still use estimates. The percentage can change for the same source."

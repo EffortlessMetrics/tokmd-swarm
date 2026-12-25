@@ -129,7 +129,7 @@ fn context_pack_head_tail_writer_fault_keeps_partial_byte_count() -> Result<()> 
             remaining: stop,
         });
         let error = match write_head_tail(&mut writer, &path, &row(4), false) {
-            Ok(()) => anyhow::bail!("injected writer fault unexpectedly succeeded"),
+            Ok(_) => anyhow::bail!("injected writer fault unexpectedly succeeded"),
             Err(error) => error,
         };
         ensure!(

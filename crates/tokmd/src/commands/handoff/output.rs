@@ -1,7 +1,7 @@
 //! Handoff bundle output writers.
 
 use crate::bundle_generation::{PayloadWriter, boundary, write_file};
-use crate::context_pack::SourcePaths;
+use crate::context_pack::{HeadTailOmissions, SourcePaths};
 #[cfg(test)]
 use std::fs;
 use std::io::Write;
@@ -26,6 +26,7 @@ pub(super) struct HandoffPayloads {
     pub(super) map_bytes: u64,
     pub(super) intelligence_bytes: u64,
     pub(super) code_bytes: u64,
+    pub(super) omissions: HeadTailOmissions,
     pub(super) artifacts: Vec<ArtifactEntry>,
 }
 
@@ -36,9 +37,12 @@ pub(super) struct HandoffWorkOrderInputs<'a> {
     pub(super) utilization_pct: f64,
     pub(super) strategy: &'a str,
     pub(super) rank_by: &'a str,
+    pub(super) rank_by_effective: &'a str,
+    pub(super) fallback_reason: Option<&'a str>,
     pub(super) intelligence_preset: &'a str,
     pub(super) total_files: usize,
     pub(super) selected: &'a [ContextFileRow],
+    pub(super) omissions: HeadTailOmissions,
     pub(super) links: &'a HandoffLinkInputs<'a>,
 }
 
@@ -63,7 +67,8 @@ pub(super) fn write_payloads(
     boundary("hash", &intelligence_path)?;
 
     let code_path = out_dir.join("code.txt");
-    let (code_bytes, code_hash) = write_code_bundle(&code_path, selected, compress, sources)?;
+    let (code_bytes, code_hash, omissions) =
+        write_code_bundle(&code_path, selected, compress, sources)?;
 
     let artifacts = vec![
         ArtifactEntry {
@@ -109,6 +114,7 @@ pub(super) fn write_payloads(
         map_bytes,
         intelligence_bytes,
         code_bytes,
+        omissions,
         artifacts,
     })
 }
@@ -215,13 +221,41 @@ fn push_bundle_summary_section(out: &mut String, order: &HandoffWorkOrderInputs<
     out.push_str(&format!("- Used tokens: {}\n", order.used_tokens));
     out.push_str(&format!("- Utilization: {:.2}%\n", order.utilization_pct));
     out.push_str(&format!("- Strategy: `{}`\n", order.strategy));
-    out.push_str(&format!("- Rank metric: `{}`\n", order.rank_by));
+    out.push_str(&format!("- Rank metric: `{}`\n", order.rank_by_effective));
+    if let Some(reason) = order.fallback_reason {
+        out.push_str(&format!(
+            "- Requested rank metric: `{}` ({reason})\n",
+            order.rank_by
+        ));
+    }
     out.push_str(&format!(
         "- Intelligence preset: `{}`\n",
         order.intelligence_preset
     ));
     out.push_str(&format!("- Bundled files: {}\n", order.selected.len()));
     out.push_str(&format!("- Total scanned files: {}\n", order.total_files));
+    let mut full = 0;
+    let mut excerpts = 0;
+    for file in order.selected {
+        match file.policy {
+            InclusionPolicy::Full => full += 1,
+            InclusionPolicy::HeadTail => excerpts += 1,
+            InclusionPolicy::Summary | InclusionPolicy::Skip => {}
+        }
+    }
+    if excerpts > 0 {
+        out.push_str(&format!(
+            "- Selection policies: {full} `full`, {excerpts} `head_tail`.\n"
+        ));
+    }
+    let HeadTailOmissions { files, bytes } = order.omissions;
+    if files > 0 {
+        let suffix = if files == 1 { "" } else { "s" };
+        out.push_str(&format!(
+            "- Head/tail limits omitted {bytes} source bytes across {files} file{suffix}.\n"
+        ));
+        out.push_str("- Check `code.txt` for omission markers and inspect the source checkout. Use `git diff <base> <head> -- <path>` to review the full change.\n");
+    }
 }
 
 fn push_changed_surfaces_section(
@@ -664,11 +698,13 @@ fn write_code_bundle(
     selected: &[ContextFileRow],
     compress: bool,
     sources: &SourcePaths<'_>,
-) -> Result<(u64, String)> {
+) -> Result<(u64, String, HeadTailOmissions)> {
     let mut writer = PayloadWriter::create(path)
         .with_context(|| DestinationError(format!("Failed to create {}", path.display())))?;
-    crate::context_pack::write_handoff_bundle_output(&mut writer, selected, compress, sources)?;
-    Ok(writer.finish()?)
+    let omissions =
+        crate::context_pack::write_handoff_bundle_output(&mut writer, selected, compress, sources)?;
+    let (bytes, digest) = writer.finish()?;
+    Ok((bytes, digest, omissions))
 }
 
 fn hash_bytes(bytes: &[u8]) -> String {
@@ -689,7 +725,8 @@ mod tests {
         if path.exists() {
             fs::remove_file(&path)?;
         }
-        let (bytes, digest) = write_code_bundle(&path, selected, compress, &SourcePaths::Direct)?;
+        let (bytes, digest, _) =
+            write_code_bundle(&path, selected, compress, &SourcePaths::Direct)?;
         let output = fs::read(&path)?;
         assert_eq!(digest, hash_bytes(&output));
         anyhow::ensure!(

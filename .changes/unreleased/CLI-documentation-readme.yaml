@@ -1,0 +1,3 @@
+component: CLI
+kind: documentation
+body: "Link to the maintained public guides from the packaged tokmd README so readers can follow the links from docs.rs."

@@ -1,0 +1,3 @@
+component: Internal
+kind: internal
+body: "Align the expiry of the manual GHCR runtime check with the release container check on February 2, 2027. Workflow permissions, triggers and required checks stay unchanged."

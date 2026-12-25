@@ -410,6 +410,11 @@ selected file and exits before producing a receipt. Fix that file and retry;
 `tokmd init --force` is not a configuration repair command. If you set
 `TOKMD_CONFIG`, check that the selected file exists and is readable first.
 
+A discovered location that cannot be searched, such as an inherited `HOME` that
+belongs to another user, counts as having no configuration. The CLI prints one
+`note: skipped config location ...` line on stderr and continues. Restore access
+to that directory, or set `TOKMD_CONFIG`, if it holds settings you need.
+
 ### Common Issues
 
 **1. Wrong section names**

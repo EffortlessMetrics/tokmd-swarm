@@ -1,0 +1,3 @@
+component: CLI
+kind: fixed
+body: "An unknown selected profile now exits 2 on ordinary commands. Version 1.15.0 ignored it. `--profile` (also `--view`) takes precedence over `TOKMD_PROFILE`. `lang` and `module` also exit 2 for an invalid effective profile `format`. Pass `--format` to override it. Use `--show-config` to inspect the selection."

@@ -388,7 +388,7 @@ class ProductionPathTests(unittest.TestCase):
         pr = triggers.split("  pull_request:\n", 1)[1].split("  workflow_dispatch:", 1)[0]
         types = re.search(r"^    types: \[(.+)\]$", pr, re.MULTILINE).group(1)
         actual = {value.strip() for value in types.split(",")}
-        self.assertEqual(actual, {"opened", "reopened", "synchronize", "labeled"})
+        self.assertEqual(actual, {"labeled"})
         self.assertNotIn("ready_for_review", actual)
         self.assertNotIn("converted_to_draft", actual)
         self.assertIn('branches: [ "main" ]', pr)
@@ -426,10 +426,10 @@ class ProductionPathTests(unittest.TestCase):
             self.assertRegex(body, r"(?m)^    needs:.*admission|^      - admission$")
             if name == "tokmd-rust-result":
                 self.assertIn('    name: Tokmd Rust Result${{', body)
-                self.assertIn("    if: always()\n", body)
+                self.assertIn("    if: always() && (", body)
             else:
                 self.assertIn("needs.admission.outputs.admitted == 'true'", body)
-        self.assertEqual(seen, 19)
+        self.assertEqual(seen, 18)
 
     def test_expensive_jobs_wait_for_the_blocking_baseline(self):
         jobs = re.split(r"^  ([a-z][a-z0-9-]*):\n", self.source.split("jobs:\n", 1)[1], flags=re.MULTILINE)

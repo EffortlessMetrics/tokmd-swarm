@@ -2545,6 +2545,65 @@ fn ci_required_execution_requires_explicit_ci_opt_in() {
     );
 }
 
+#[cfg(target_os = "linux")]
+#[test]
+fn required_proof_reuses_running_xtask_after_cargo_replaces_its_path() -> Result<()> {
+    use std::os::unix::fs::PermissionsExt;
+
+    let temp = tempfile::tempdir()?;
+    let root = temp.path();
+    let xtask = root.join("test xtask");
+    let replacement = root.join("next build");
+    let cargo = root.join("cargo");
+    let summary = root.join("proof-run.json");
+    fs::copy(env!("CARGO_BIN_EXE_xtask"), &xtask)?;
+    fs::write(&replacement, "replacement")?;
+    // Fast proof runs cargo fmt-check before its nested xtask commands.
+    // Simulate Cargo relinking the launcher without touching the real binary.
+    fs::write(
+        &cargo,
+        r#"#!/bin/sh
+set -eu
+[ "$#" = 1 ] && [ "$1" = fmt-check ] || exit 64
+mv -- "$REPLACEMENT" "$LAUNCHER"
+"#,
+    )?;
+    fs::set_permissions(&cargo, fs::Permissions::from_mode(0o700))?;
+    let path = std::env::var_os("PATH").context("missing PATH")?;
+    let path =
+        std::env::join_paths(std::iter::once(root.to_owned()).chain(std::env::split_paths(&path)))?;
+    let result = Command::new(&xtask)
+        .current_dir(workspace_root())
+        .env_remove("CI")
+        .env("PATH", path)
+        .env("REPLACEMENT", replacement)
+        .env("LAUNCHER", &xtask)
+        .args([
+            "proof",
+            "--profile",
+            "fast",
+            "--run-required",
+            "--allow-local-required-execution",
+            "--proof-run-summary",
+        ])
+        .arg(&summary)
+        .output()?;
+
+    ensure!(
+        fs::read(&xtask)? == b"replacement",
+        "launcher was not replaced"
+    );
+    ensure!(
+        result.status.success(),
+        "{}",
+        String::from_utf8_lossy(&result.stderr)
+    );
+    let report: serde_json::Value = serde_json::from_slice(&fs::read(summary)?)?;
+    assert_eq!(report["status"], "passed");
+    assert_eq!(report["counts"]["passed"], 4);
+    Ok(())
+}
+
 #[test]
 fn local_required_execution_can_write_zero_command_summary() {
     let temp = tempfile::tempdir().expect("tempdir");
