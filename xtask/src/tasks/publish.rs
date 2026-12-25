@@ -22,7 +22,6 @@ use cargo_metadata::{DependencyKind, Metadata, MetadataCommand, Package, Package
 use petgraph::algo::toposort;
 use petgraph::graph::DiGraph;
 use serde::{Deserialize, Serialize};
-use serde_json::Value;
 use time::{OffsetDateTime, format_description::well_known::Rfc2822};
 
 use crate::cli::PublishArgs;
@@ -1851,6 +1850,89 @@ fn header_value(headers: &str, name: &str) -> Option<String> {
     })
 }
 
+// Deserialize identity fields directly so duplicate keys cannot replace
+// earlier evidence. Flattening the unused metadata requires JSON objects at
+// all three levels (plain Serde structs also accept positional arrays).
+#[derive(Deserialize)]
+struct RegistryCatalog {
+    #[serde(rename = "crate")]
+    package: RegistryPackage,
+    versions: Vec<RegistryRelease>,
+    #[serde(flatten)]
+    _metadata: serde::de::IgnoredAny,
+}
+
+#[derive(Deserialize)]
+struct RegistryPackage {
+    id: String,
+    name: String,
+    num_versions: Option<usize>,
+    versions: Option<Vec<u64>>,
+    yanked: Option<bool>,
+    default_version: Option<String>,
+    #[serde(flatten)]
+    _metadata: serde::de::IgnoredAny,
+}
+
+#[derive(Deserialize)]
+struct RegistryRelease {
+    id: Option<u64>,
+    #[serde(rename = "crate")]
+    package: String,
+    num: String,
+    yanked: bool,
+    created_at: Option<String>,
+    #[serde(flatten)]
+    _metadata: serde::de::IgnoredAny,
+}
+
+fn registry_release(
+    body: &str,
+    crate_name: &str,
+    version: &str,
+) -> Result<Option<RegistryRelease>> {
+    let RegistryCatalog {
+        package, versions, ..
+    } = serde_json::from_str(body)?;
+    if package.id != crate_name || package.name != crate_name {
+        bail!("registry package does not match the requested crate");
+    }
+    // Absence can authorize a first upload. Validate the full catalog before
+    // looking up the requested version, including any advertised totals.
+    if versions.is_empty() || package.num_versions.is_some_and(|n| n != versions.len()) {
+        bail!("empty or incomplete registry version list");
+    }
+    let mut numbers = BTreeSet::new();
+    let mut ids = BTreeSet::new();
+    for row in &versions {
+        if row.package != crate_name
+            || semver::Version::parse(&row.num).is_err()
+            || !numbers.insert(row.num.as_str())
+            || row.id.is_some_and(|id| !ids.insert(id))
+        {
+            bail!("invalid registry version identity");
+        }
+    }
+    if let Some(advertised) = package.versions
+        && (advertised.len() != versions.len()
+            || ids.len() != versions.len()
+            || advertised.into_iter().collect::<BTreeSet<_>>() != ids)
+    {
+        bail!("registry version IDs disagree with the catalog");
+    }
+    if package
+        .default_version
+        .as_deref()
+        .is_some_and(|v| !numbers.contains(v))
+        || package
+            .yanked
+            .is_some_and(|all| all != versions.iter().all(|row| row.yanked))
+    {
+        bail!("registry summary disagrees with the catalog");
+    }
+    Ok(versions.into_iter().find(|row| row.num == version))
+}
+
 fn parse_registry_version_response(
     crate_name: &str,
     version: &str,
@@ -1872,52 +1954,24 @@ fn parse_registry_version_response(
         };
     }
 
-    let parsed: Value = match serde_json::from_str(body) {
-        Ok(parsed) => parsed,
-        Err(error) => {
-            return RegistryVersionLookup {
-                state: "unavailable",
-                published_at: None,
-                error: Some(format!(
-                    "invalid crates.io response for {crate_name}: {error}"
-                )),
-            };
-        }
-    };
-    let Some(versions) = parsed.get("versions").and_then(Value::as_array) else {
-        return RegistryVersionLookup {
-            state: "unavailable",
-            published_at: None,
-            error: Some("crates.io response omitted versions".to_string()),
-        };
-    };
-    let Some(version_entry) = versions
-        .iter()
-        .find(|entry| entry.get("num").and_then(Value::as_str) == Some(version))
-    else {
-        return RegistryVersionLookup {
+    match registry_release(body, crate_name, version) {
+        Ok(Some(row)) => RegistryVersionLookup {
+            state: if row.yanked { "yanked" } else { "present" },
+            published_at: row.created_at,
+            error: None,
+        },
+        Ok(None) => RegistryVersionLookup {
             state: "missing",
             published_at: None,
             error: None,
-        };
-    };
-    // Every other unexpected response shape here fails closed. An absent or
-    // non-boolean `yanked` field must too, otherwise the receipt would call a
-    // crate publishable on evidence the registry never gave.
-    let Some(yanked) = version_entry.get("yanked").and_then(Value::as_bool) else {
-        return RegistryVersionLookup {
+        },
+        Err(error) => RegistryVersionLookup {
             state: "unavailable",
             published_at: None,
-            error: Some("crates.io version entry omitted a boolean yanked field".to_string()),
-        };
-    };
-    RegistryVersionLookup {
-        state: if yanked { "yanked" } else { "present" },
-        published_at: version_entry
-            .get("created_at")
-            .and_then(Value::as_str)
-            .map(str::to_string),
-        error: None,
+            error: Some(format!(
+                "invalid crates.io response for {crate_name}: {error}"
+            )),
+        },
     }
 }
 
@@ -3445,6 +3499,7 @@ mod tests {
     use super::*;
     use crate::cli::{Commands, XtaskCli};
     use clap::Parser;
+    use serde_json::Value;
     use std::collections::VecDeque;
     use tempfile::tempdir;
 
@@ -3714,9 +3769,10 @@ mod tests {
     #[test]
     fn registry_response_distinguishes_present_yanked_and_missing() {
         let body = r#"{
+            "crate":{"id":"tokmd","name":"tokmd"},
             "versions": [
-                {"num":"1.15.0","yanked":false,"created_at":"2026-08-01T00:00:00Z"},
-                {"num":"1.14.0","yanked":true,"created_at":"2026-07-01T00:00:00Z"}
+                {"crate":"tokmd","num":"1.15.0","yanked":false,"created_at":"2026-08-01T00:00:00Z"},
+                {"crate":"tokmd","num":"1.14.0","yanked":true,"created_at":"2026-07-01T00:00:00Z"}
             ]
         }"#;
 
@@ -3755,9 +3811,105 @@ mod tests {
         assert_eq!(html.state, "unavailable");
 
         // A version entry without a boolean `yanked` field proves nothing.
-        let body = r#"{"versions":[{"num":"1.15.0","created_at":"2026-08-01T00:00:00Z"}]}"#;
+        let body = r#"{"crate":{"id":"tokmd","name":"tokmd"},
+            "versions":[{"crate":"tokmd","num":"1.15.0","created_at":"2026-08-01T00:00:00Z"}]}"#;
         let no_yanked = parse_registry_version_response("tokmd", "1.15.0", 200, body);
         assert_eq!(no_yanked.state, "unavailable");
+    }
+
+    #[test]
+    fn registry_response_requires_unambiguous_crate_and_version_identity() -> Result<()> {
+        let row = r#"{"crate":"tokmd","num":"1.15.0","yanked":false}"#;
+        let other = r#"{"crate":"other","num":"1.15.0","yanked":false}"#;
+        let yanked = r#"{"crate":"tokmd","num":"1.15.0","yanked":true}"#;
+        let package = r#"{"id":"tokmd","name":"tokmd"}"#;
+        let response = |identity: &str, versions: &str| {
+            format!(r#"{{"crate":{identity},"versions":[{versions}]}}"#)
+        };
+        for body in [
+            format!("[{package},[{row}]]"),
+            response(r#"["tokmd","tokmd"]"#, row),
+            response(package, r#"["tokmd","1.15.0",false,null]"#),
+            response(package, ""),
+            response(r#"{"id":"other","name":"other"}"#, other),
+            response(r#"{"id":"other","name":"tokmd"}"#, row),
+            response(r#"{"id":"tokmd","name":"other"}"#, row),
+            response(package, other),
+            response(package, r#"{"num":"1.15.0","yanked":false}"#),
+            response(package, &format!("{row},{yanked}")),
+            response(package, &format!("{yanked},{row}")),
+            response(package, &format!("{row},{row}")),
+            response(r#"{"id":"other","id":"tokmd","name":"tokmd"}"#, row),
+            response(
+                package,
+                r#"{"crate":"tokmd","num":"1.15.0","yanked":true,"yanked":false}"#,
+            ),
+            // A malformed or foreign catalog cannot establish absence on resume.
+            response(
+                package,
+                r#"{"crate":"other","num":"1.14.0","yanked":false}"#,
+            ),
+            response(package, r#"{"crate":"tokmd","num":null,"yanked":false}"#),
+            response(
+                package,
+                r#"{"crate":"tokmd","num":"invalid","yanked":false}"#,
+            ),
+            response(package, "null"),
+        ] {
+            let lookup = parse_registry_version_response("tokmd", "1.15.0", 200, &body);
+            anyhow::ensure!(
+                lookup.state == "unavailable"
+                    && lookup.published_at.is_none()
+                    && lookup.error.is_some(),
+                "unexpected registry decision for {body}: {lookup:?}"
+            );
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn registry_response_checks_the_full_catalog_before_deciding_absence() -> Result<()> {
+        let catalog = serde_json::json!({
+            "crate": {"id":"tokmd", "name":"tokmd", "num_versions":2,
+                      "versions":[2,1], "yanked":false, "default_version":"1.15.0"},
+            "versions":[
+                {"id":1, "crate":"tokmd", "num":"1.14.0", "yanked":true},
+                {"id":2, "crate":"tokmd", "num":"1.15.0", "yanked":false}
+            ],
+            "other_metadata": 0.5
+        });
+        let lookup = |value: &Value, version| {
+            parse_registry_version_response("tokmd", version, 200, &value.to_string()).state
+        };
+        anyhow::ensure!(lookup(&catalog, "1.15.0") == "present");
+        anyhow::ensure!(lookup(&catalog, "1.14.0") == "yanked");
+        anyhow::ensure!(lookup(&catalog, "1.16.0") == "missing");
+        for (path, change) in [
+            ("/crate/versions", serde_json::json!([1, 1])),
+            ("/crate/num_versions", serde_json::json!(3)),
+            ("/crate/default_version", serde_json::json!("1.16.0")),
+            ("/crate/yanked", serde_json::json!(true)),
+            ("/versions/1/id", serde_json::json!(3)),
+            ("/versions/1/id", serde_json::json!(1)),
+            ("/versions/1/num", serde_json::json!("1.14.0")),
+        ] {
+            let mut changed = catalog.clone();
+            *changed
+                .pointer_mut(path)
+                .context("registry fixture field")? = change;
+            for version in ["1.15.0", "1.16.0"] {
+                anyhow::ensure!(
+                    lookup(&changed, version) == "unavailable",
+                    "{path}: {version}"
+                );
+            }
+        }
+        let mut no_ids = catalog;
+        *no_ids
+            .pointer_mut("/crate/versions")
+            .context("version IDs")? = Value::Null;
+        anyhow::ensure!(lookup(&no_ids, "1.15.0") == "present");
+        Ok(())
     }
 
     #[test]
@@ -4102,6 +4254,35 @@ mod tests {
             .iter()
             .map(|name| (name.clone(), fixture_lookup(state)))
             .collect()
+    }
+
+    #[test]
+    fn foreign_catalog_blocks_resume_until_the_exact_crate_is_seen() -> Result<()> {
+        let plan = receipt_test_plan();
+        let directory = tempdir()?;
+        let path = directory.path().join("publish.json");
+        let mut receipt = new_publish_receipt(&plan);
+        mark_dependency_closure_verified(&mut receipt);
+        let mut inventory = uniform_inventory(&plan, "present");
+        let body = r#"{"crate":{"id":"tokmd-core","name":"tokmd-core"},
+            "versions":[{"crate":"tokmd-core","num":"1.15.0","yanked":false}]}"#;
+        inventory.insert(
+            "tokmd".into(),
+            parse_registry_version_response("tokmd", &plan.workspace_version, 200, body),
+        );
+        anyhow::ensure!(reconcile_inventory(&path, &mut receipt, &inventory).is_err());
+        let mut resumed = load_publish_receipt(&path, &plan)?;
+        anyhow::ensure!(resumed.state == PublishRunState::Incomplete);
+        anyhow::ensure!(resumed.crates.iter().any(|entry| {
+            entry.name == "tokmd"
+                && entry.state == PublishReceiptState::Blocked
+                && entry.registry_visible.is_none()
+        }));
+        reconcile_inventory(&path, &mut resumed, &uniform_inventory(&plan, "present"))?;
+        anyhow::ensure!(resumed.state == PublishRunState::Complete);
+        anyhow::ensure!(crates_to_publish(&plan, 0, Some(&resumed)).is_empty());
+        anyhow::ensure!(resumed.crates.iter().all(|entry| entry.attempts == 0));
+        Ok(())
     }
 
     #[test]
