@@ -1,0 +1,3 @@
+component: Release
+kind: documentation
+body: "Record the 1.16.0 target, the CLI changes behind it and the remaining release checks by owner."
