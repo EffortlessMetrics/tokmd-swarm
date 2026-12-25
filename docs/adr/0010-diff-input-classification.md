@@ -24,7 +24,9 @@ invalid path input.
 
 `tokmd diff` classifies inputs in this order:
 
-1. Existing filesystem paths are loaded as receipt inputs.
+1. Existing filesystem paths are loaded as receipt inputs. Broken links and
+   inspection failures remain input errors. A withdrawn receipt in a reserved
+   bundle also blocks selection of a same-named Git revision.
 2. Missing inputs that are clearly path-like fail as missing paths before git
    revision resolution.
 3. Remaining inputs are resolved as git revisions.
@@ -33,11 +35,19 @@ The path-like classification intentionally covers conservative, user-obvious
 path shapes:
 
 - absolute paths;
-- inputs with a file extension;
+- inputs with a file extension that do not resolve to a commit in the current
+  repository;
 - inputs prefixed with `./`;
 - inputs prefixed with `../`;
 - inputs prefixed with `.\\`;
 - inputs prefixed with `..\\`.
+
+An extension alone is ambiguous, because version tags and release branches such
+as `v1.0.0` and `release/1.1` also contain a dot. For those inputs only, the
+command asks git whether the input names a commit. If it does not, or git or a
+repository is unavailable, the missing-path error stands.
+Use `./old.json` to require a local path even if a revision named `old.json`
+exists.
 
 The command preserves git revision resolution for ordinary non-path tokens such
 as `HEAD`, branch names, tags, and other extensionless ref names.
@@ -54,8 +64,9 @@ as `HEAD`, branch names, tags, and other extensionless ref names.
 
 ## Alternatives
 
-- Try git resolution before path classification. This was rejected because it
-  can hide a missing file behind an unrelated git-repository precondition.
+- Try git resolution before path classification for every input. This was
+  rejected because it can hide a missing file behind an unrelated
+  git-repository precondition.
 - Treat every missing token as a path. This was rejected because it would break
   normal git revision inputs.
 - Require explicit flags for path versus git inputs. This was rejected as a
@@ -68,6 +79,8 @@ as `HEAD`, branch names, tags, and other extensionless ref names.
 - `crates/tokmd/tests/cli_error_paths_w51.rs` verifies that missing file-like
   diff inputs fail as invalid references/paths and do not require a git
   repository.
+- `crates/tokmd/tests/run_diff.rs` verifies dotted refs and the missing-path
+  error for dotted inputs that do not resolve.
 - `crates/tokmd/tests/cli_errors_w66.rs` keeps the broader CLI error behavior
   covered.
 - Any future change to the heuristic must update the related spec, CLI tests,
