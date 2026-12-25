@@ -6,6 +6,7 @@
 use std::io::{self, Write};
 
 use anyhow::{Context, Result};
+use tokmd_cockpit::render::path_label;
 use tokmd_envelope::{Artifact, GateResults, SensorReport};
 
 use crate::cli;
@@ -95,10 +96,20 @@ fn render_sensor_md(report: &SensorReport) -> Result<String, std::fmt::Error> {
         writeln!(s, "### Findings")?;
         writeln!(s)?;
         for f in &report.findings {
+            // Pull request authors choose file names. A code span keeps their
+            // Markdown, HTML and mentions inert in the posted comment.
+            let message = f
+                .location
+                .as_ref()
+                .and_then(|at| Some((&at.path, f.message.strip_prefix(&at.path)?)))
+                .map_or_else(
+                    || path_label(&f.message),
+                    |(path, rest)| format!("`{}`{rest}", path_label(path)),
+                );
             writeln!(
                 s,
                 "- **[{}]** {}.{}: {} — {}",
-                f.severity, f.check_id, f.code, f.title, f.message
+                f.severity, f.check_id, f.code, f.title, message
             )?;
         }
         writeln!(s)?;
@@ -125,6 +136,8 @@ mod tests {
         findings as envelope_findings,
     };
 
+    use super::super::super::cockpit::{Risk, RiskLevel};
+    use super::super::findings::emit_risk_findings;
     use super::*;
 
     #[test]
@@ -193,6 +206,49 @@ mod tests {
         assert!(md.contains("risk.hotspot"));
         assert!(md.contains("### Gates (warn)"));
         assert!(md.contains("mutation"));
+        Ok(())
+    }
+
+    #[test]
+    fn file_names_cannot_add_markdown_to_the_comment() -> Result<()> {
+        let hotspot = "src/a\n\n**Verdict**: pass\r\u{2028}`@octocat` <img src=x>.rs";
+        let mut report = SensorReport::new(
+            ToolMeta::tokmd("1.0.0", "sensor"),
+            "2024-01-01T00:00:00Z".to_string(),
+            Verdict::Fail,
+            "Summary text".to_string(),
+        );
+        emit_risk_findings(
+            &mut report,
+            &Risk {
+                hotspots_touched: vec![hotspot.to_string()],
+                bus_factor_warnings: vec!["src/owner.rs".to_string()],
+                level: RiskLevel::High,
+                score: 80,
+            },
+        );
+
+        let md = render_sensor_md(&report)?;
+        let findings: Vec<_> = md.lines().filter(|line| line.starts_with("- ")).collect();
+        assert_eq!(
+            findings,
+            [
+                "- **[warn]** risk.hotspot: Hotspot file touched — \
+                 `src/a\\n\\n**Verdict**: pass\\r\\u{2028}\\u{60}@octocat\\u{60} <img src=x>.rs` \
+                 is a high-churn file",
+                "- **[warn]** risk.bus_factor: Bus factor warning — \
+                 `src/owner.rs` has single-author ownership",
+            ]
+        );
+        let verdicts: Vec<_> = md
+            .lines()
+            .filter(|line| line.starts_with("**Verdict**"))
+            .collect();
+        assert_eq!(verdicts, ["**Verdict**: fail"]);
+
+        // The JSON report keeps the literal name so consumers can open the file.
+        let finding = report.findings.first().context("hotspot finding")?;
+        assert_eq!(finding.message, format!("{hotspot} is a high-churn file"));
         Ok(())
     }
 }
