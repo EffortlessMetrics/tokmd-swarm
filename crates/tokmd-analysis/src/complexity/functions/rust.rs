@@ -2,14 +2,15 @@
 
 use crate::content::complexity::visit_rust_functions;
 
-pub(in crate::complexity) fn count_rust_functions(lines: &[&str]) -> (usize, usize) {
+/// Returns the function count, the longest body and the declarations without a body.
+pub(in crate::complexity) fn count_rust_functions(lines: &[&str]) -> (usize, usize, usize) {
     let mut count = 0;
     let mut max_len = 0;
-    visit_rust_functions(lines, |start, end, _| {
+    let declarations = visit_rust_functions(lines, |start, end, _| {
         count += 1;
         if let Some(end) = end {
             max_len = max_len.max(end - start + 1);
         }
     });
-    (count, max_len)
+    (count, max_len, declarations)
 }

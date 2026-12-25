@@ -751,6 +751,22 @@ complexity, or `risk` for complexity and Git history. The
 For effort in person-months, schedule and staffing, choose `estimate`.
 Pass both `--effort-base-ref` and `--effort-head-ref` for a comparison.
 
+**Reading the results**
+
+- A Rust trait with three declarations and one method of complexity 2 has
+  four functions and an `avg_cyclomatic` of 2. Completed declarations
+  ending in `;` contribute to the count. Only the method contributes to
+  this average. A file containing only declarations still contributes
+  one file-level score. Review thresholds when comparing older receipts.
+- For live scans, effort classification reads generated-file markers from
+  the selected files. It recognizes `vendor/` and `generated/` even as the
+  first directory in the path. The CLI reads `.gitattributes` in its working directory.
+  Library and FFI scans use the first input directory, or the parent of
+  the first input file. They do not search parent directories for more rules.
+- A low-entropy sample shortened by the remaining `--max-bytes` budget
+  is inconclusive. A complete short file can still appear in the findings,
+  as can a sample limited only by `--max-file-bytes`.
+
 **Examples**:
 ```bash
 # Basic derived analysis in Markdown
@@ -1106,12 +1122,20 @@ tokmd diff .runs/baseline .runs/current
 # Compare git refs (scans each)
 tokmd diff main HEAD
 
+# Compare a release tag to current HEAD
+tokmd diff v1.0.0 HEAD
+
 # Equivalent explicit form
-tokmd diff --from main --to HEAD
+tokmd diff --from v1.0.0 --to HEAD
 
 # Compare a run to current state
 tokmd diff .runs/baseline .
 ```
+
+An existing receipt takes precedence over a Git ref of the same name.
+If `old.json` is absent and Git resolves that name to a commit, `tokmd diff`
+compares the commit. Use `./old.json` to require a local receipt. A broken
+link, unreadable entry or withdrawn bundle receipt reports an input error.
 
 ### `tokmd init`
 
@@ -2719,6 +2743,11 @@ Examples:
 
 `INPUT` is positional: pass either an analysis receipt or a path to scan. If omitted, `tokmd gate` scans `.`.
 
+On Unix, an explicit receipt or `--baseline` can be a pipe. For example,
+`tokmd analyze . --format json | tokmd gate /dev/stdin --policy tokmd-gate.toml`
+checks the analysis produced by the first command. A baseline selected through
+`tokmd.toml` must resolve to a regular file.
+
 | Option | Description | Default |
 | :--- | :--- | :--- |
 | `--policy <PATH>` | Path to policy TOML file. | from config |
@@ -3259,8 +3288,13 @@ replace files. This also applies to `run`, `analyze` and `packet generate`.
 It needs file locks that work across all hosts sharing the directory.
 Windows and WSL do not see each other's locks, so do not write to one
 directory from both at the same time.
-After a later interruption, or if staging holds unknown files, writers stop.
-Preserve the staging directory and inspect its
-`previous-*` backups before recovery. Then delete it. Restore old payloads before their
-matching manifest and verify hashes. These filesystem moves do not guarantee
-power-loss durability. Cleanup removes individual writer-owned files only.
+If a writer stops before its locked marker becomes visible, later commands
+cannot establish ownership of the staging directory. That case, an interruption
+during replacement, or any unknown file in staging requires manual recovery.
+First confirm that no writer on any host is using the directory. Move the
+entire staging directory aside and keep it intact, including `original-*`,
+`previous-*` and any files you do not recognize. Inspect the saved files
+alongside the public reports. Restore old payloads before their matching
+manifest and verify the hashes before retrying. Keep the saved copy until
+you have verified recovery. These filesystem moves do not guarantee power-loss
+durability. Automatic cleanup removes only known writer-owned files.

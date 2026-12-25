@@ -19,6 +19,9 @@ pub(crate) const STAGE: &str = ".tokmd-bundle-stage";
 /// The writer of a staging directory locks this file until it finishes or
 /// dies. Any content means that the public files may no longer be intact.
 const OWNER: &str = "owner.lock";
+/// The public name of a standalone report is arbitrary, including owner.lock.
+/// Only this private name is eligible for pre-switch staging cleanup.
+const REPORT: &str = "single-report";
 // Only these writer-owned names may be moved or removed.
 pub(crate) const CONTEXT_MEMBERS: [&str; 3] = ["bundle.txt", RUN_RECEIPT, MANIFEST];
 pub(crate) const HANDOFF_REQUIRED: [&str; 5] = [
@@ -138,13 +141,14 @@ impl Reservation {
             Err(TryLockError::WouldBlock) => return Ok(Self::Active),
             Err(TryLockError::Error(error)) => return Err(error),
         }
-        if owner.metadata()?.len() != 0 {
+        if owner.metadata()?.len() != 0 || switch::ensure_single_link(&owner).is_err() {
             return Ok(Self::Unresolved);
         }
         for entry in fs::read_dir(stage)? {
             let entry = entry?;
             let name = entry.file_name();
-            if !entry.file_type()?.is_file() || !members().chain([OWNER]).any(|known| name == known)
+            if !entry.file_type()?.is_file()
+                || !members().chain([OWNER, REPORT]).any(|known| name == known)
             {
                 return Ok(Self::Unresolved);
             }
@@ -190,8 +194,9 @@ impl Generation {
                     "another tokmd process is using it. Retry after that process has finished"
                 )),
                 Reservation::Unresolved => bail!(refuse(
-                    "it is in use, or an earlier update did not finish. If no tokmd process is using it, save any \
-                     previous-* backups you need from it, delete it, then retry"
+                    "it is in use, or an earlier update did not finish. Once all writers are idle, move the entire \
+                     staging directory aside. Inspect previous-*, original-* and unknown files. Restore and verify \
+                     the old reports before retrying"
                 )),
                 Reservation::Abandoned(owner) => Self {
                     dest: dest.into(),
@@ -229,13 +234,21 @@ impl Generation {
         // then always belongs to a writer that is gone.
         let unnamed = generation.stage.join("owner.new");
         let owner = File::create_new(&unnamed)?;
-        if owner.try_lock().is_ok() {
-            fs::rename(&unnamed, generation.stage.join(OWNER))?;
-            generation.owner = Some(owner);
-        } else {
-            // Without file locks, an interrupted update needs manual recovery.
-            drop(owner);
-            fs::remove_file(unnamed)?;
+        match owner.try_lock() {
+            Ok(()) => {
+                fs::rename(&unnamed, generation.stage.join(OWNER))?;
+                generation.owner = Some(owner);
+            }
+            Err(error) => {
+                drop(owner);
+                fs::remove_file(unnamed)?;
+                // No marker means an interruption needs manual recovery.
+                if !matches!(&error, TryLockError::Error(e) if e.kind()==io::ErrorKind::Unsupported)
+                {
+                    return Err(io::Error::from(error))
+                        .context("Cannot lock bundle staging marker");
+                }
+            }
         }
         if !force {
             for entry in fs::read_dir(dest)? {
@@ -267,7 +280,7 @@ impl Generation {
             "Invalid report name"
         );
         self.single = Some(name.to_owned());
-        write(&self.stage.join(name))?;
+        write(&self.stage.join(REPORT))?;
         switch::replace(self, &[name])
     }
 
@@ -362,7 +375,6 @@ impl Generation {
         // Remove only known names. A remaining backup or unexpected member
         // keeps the reservation in place and makes remove_dir fail.
         let remove = |name: &str| {
-            drop(fs::remove_file(self.stage.join(name)));
             drop(fs::remove_file(
                 self.stage.join(recovery_name("previous", name)),
             ));
@@ -370,14 +382,19 @@ impl Generation {
                 self.stage.join(recovery_name("original", name)),
             ));
         };
+        drop(fs::remove_file(self.stage.join(REPORT)));
         if let Some(name) = self.single.as_deref() {
             remove(name);
         } else {
-            members().for_each(remove);
+            members().for_each(|name| {
+                drop(fs::remove_file(self.stage.join(name)));
+                remove(name);
+            });
         }
         if let Some(mut owner) = self.owner.take() {
             // Another process may have opened the marker already. Its content
             // stops that process from taking over the next writer's directory.
+            switch::ensure_single_link(&owner).map_err(io::Error::other)?;
             owner.write_all(b"x")?;
             fs::remove_file(self.stage.join(OWNER))?;
         }

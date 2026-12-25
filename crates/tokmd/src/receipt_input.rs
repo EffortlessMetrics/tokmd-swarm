@@ -1,5 +1,6 @@
 //! Select a run artifact without treating a broken link as a missing name.
 
+use std::fs::{File, TryLockError};
 use std::io::Read;
 use std::path::{Path, PathBuf};
 
@@ -91,12 +92,17 @@ impl std::error::Error for InputProblem {}
 /// source directory without the reservation. It also survives failed recovery.
 /// A writer that died before its switch left the public files as they were.
 pub(crate) fn ensure_available(root: &Path) -> Result<()> {
+    abandoned_stage(root).map(|_| ())
+}
+
+/// Only an inspected, abandoned reservation can be ignored during a live scan.
+pub(crate) fn abandoned_stage(root: &Path) -> Result<Option<PathBuf>> {
     let stage = root.join(crate::bundle_generation::STAGE);
     match stage.symlink_metadata() {
-        Err(err) if err.kind() == std::io::ErrorKind::NotFound => Ok(()),
+        Err(err) if err.kind() == std::io::ErrorKind::NotFound => Ok(None),
         Err(err) => Err(err).context(InputProblem::Inspect(stage)),
         Ok(_) => match Reservation::inspect(&stage, false) {
-            Ok(Reservation::Abandoned(_)) => Ok(()),
+            Ok(Reservation::Abandoned(_)) => Ok(Some(stage)),
             _ => Err(InputProblem::Reserved(stage).into()),
         },
     }
@@ -139,15 +145,71 @@ fn find_entry(root: &Path, names: &[&str]) -> Result<Option<PathBuf>> {
 /// A FIFO at a conventional filename would block even directory discovery.
 /// Follow symlinks, but require a regular file before opening the target.
 pub(crate) fn read_text(path: &Path) -> Result<String> {
-    read_checked(path, None)
+    read_checked(path, None, false)
 }
 
 #[cfg(feature = "analysis")]
-pub(crate) fn read_gate_json(path: &Path, role: FileRole) -> Result<String> {
-    read_checked(path, Some(role))
+pub(crate) fn read_configured_baseline(path: &Path) -> Result<String> {
+    read_checked(path, Some(FileRole::Baseline), false)
 }
 
-fn read_checked(path: &Path, role: Option<FileRole>) -> Result<String> {
+/// Only a directly selected operand can be a pipe. Named pipes still
+/// participate in the reservation checks for the entry and its target.
+pub(crate) fn read_operand(path: &Path, role: Option<FileRole>) -> Result<String> {
+    read_checked(path, role, true)
+}
+
+#[cfg(unix)]
+fn is_descriptor(path: &Path) -> bool {
+    path == Path::new("/dev/stdin")
+        || (matches!(path.parent(), Some(dir) if dir == Path::new("/dev/fd") || dir == Path::new("/proc/self/fd"))
+            && path
+                .file_name()
+                .is_some_and(|name| name.as_encoded_bytes().iter().all(u8::is_ascii_digit)))
+}
+
+fn is_pipe(meta: &std::fs::Metadata) -> bool {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::FileTypeExt;
+        meta.file_type().is_fifo()
+    }
+    #[cfg(not(unix))]
+    {
+        let _ = meta;
+        false
+    }
+}
+
+#[cfg(all(unix, feature = "analysis"))]
+pub(crate) fn is_stream_operand(path: &Path) -> bool {
+    is_descriptor(path) || path.metadata().is_ok_and(|meta| is_pipe(&meta))
+}
+
+/// Linux names anonymous pipes and deleted files in /proc without a
+/// resolvable pathname. Only the explicit descriptor can open that object.
+fn resolve_target(path: &Path, operand: bool) -> std::io::Result<Option<PathBuf>> {
+    #[cfg(not(unix))]
+    let _ = operand;
+    match path.canonicalize() {
+        Ok(target) => Ok(Some(target)),
+        #[cfg(unix)]
+        Err(error)
+            if operand && is_descriptor(path) && error.kind() == std::io::ErrorKind::NotFound =>
+        {
+            use std::os::unix::fs::MetadataExt;
+            let meta = path.metadata()?;
+            if is_pipe(&meta) || (meta.is_file() && meta.nlink() == 0) {
+                Ok(None)
+            } else {
+                Err(error)
+            }
+        }
+        Err(error) => Err(error),
+    }
+}
+
+fn read_checked(path: &Path, role: Option<FileRole>, operand: bool) -> Result<String> {
     let parent = path.parent().unwrap_or_else(|| Path::new("."));
     let context = || ReadContext {
         role,
@@ -166,15 +228,17 @@ fn read_checked(path: &Path, role: Option<FileRole>) -> Result<String> {
     })?;
     let target = entry
         .is_symlink()
-        .then(|| path.canonicalize())
+        .then(|| resolve_target(path, operand))
         .transpose()
-        .with_context(context)?;
+        .with_context(context)?
+        .flatten();
     let target_parent = target.as_deref().and_then(Path::parent);
     if let Some(dir) = target_parent {
         ensure_available(dir).with_context(context)?;
     }
     let (source, metadata) = match target.as_deref() {
         Some(source) => (source, source.metadata().with_context(context)?),
+        None if entry.is_symlink() => (path, path.metadata().with_context(context)?),
         None => (path, entry),
     };
     if metadata.is_dir()
@@ -182,10 +246,19 @@ fn read_checked(path: &Path, role: Option<FileRole>) -> Result<String> {
     {
         return Err(directory_error(source, role)).with_context(context);
     }
-    if !metadata.is_file() {
+    let pipe = operand && is_pipe(&metadata);
+    if !metadata.is_file() && !pipe {
         return Err(InputProblem::NotRegular(path.to_owned())).with_context(context);
     }
-    let text = read_locked(source).with_context(context)?;
+    let text = if pipe {
+        std::fs::read_to_string(source)
+    } else {
+        File::open(source).and_then(|file| {
+            let lock = file.try_lock_shared();
+            read_locked(file, lock)
+        })
+    }
+    .with_context(context)?;
     ensure_available(parent).with_context(context)?;
     if let Some(dir) = target_parent {
         ensure_available(dir).with_context(context)?;
@@ -196,20 +269,80 @@ fn read_checked(path: &Path, role: Option<FileRole>) -> Result<String> {
 // Preserve the platform's original directory error, including on Windows
 // where opening a directory for reading may fail with PermissionDenied.
 fn directory_error(source: &Path, role: FileRole) -> anyhow::Error {
-    let error = match std::fs::File::open(source).and_then(|mut file| file.read(&mut [0])) {
+    let error = match File::open(source).and_then(|mut file| file.read(&mut [0])) {
         Err(error) => anyhow::Error::new(error),
         Ok(_) => anyhow::anyhow!("Input changed while reading"),
     };
     error.context(DirectoryRead(role))
 }
 
-fn read_locked(source: &Path) -> std::io::Result<String> {
+fn read_locked(mut file: File, lock: Result<(), TryLockError>) -> std::io::Result<String> {
     // A switch preserves existing file objects. A check of the directory
     // alone cannot detect two generations read through one file handle.
-    let mut file = std::fs::File::open(source)?;
-    file.try_lock_shared().map_err(std::io::Error::from)?;
+    let locked = match lock {
+        Ok(()) => true,
+        Err(TryLockError::Error(error)) if error.kind() == std::io::ErrorKind::Unsupported => false,
+        Err(error) => return Err(error.into()),
+    };
     let mut text = String::new();
     let read = file.read_to_string(&mut text);
-    read.and(file.unlock())?;
+    if locked {
+        read.and(file.unlock())?;
+    } else {
+        read?;
+    }
     Ok(text)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn unlinked_regular_descriptor_still_observes_a_writer_lock() -> Result<()> {
+        use std::io::Write;
+        use std::os::fd::AsRawFd;
+        let mut file = tempfile::tempfile()?;
+        file.write_all(b"saved")?;
+        let path = PathBuf::from(format!("/proc/self/fd/{}", file.as_raw_fd()));
+        file.try_lock()?;
+        let blocked = read_operand(&path, None)
+            .err()
+            .context("read through a writer lock")?;
+        assert_eq!(
+            blocked
+                .downcast_ref::<std::io::Error>()
+                .map(|error| error.kind()),
+            Some(std::io::ErrorKind::WouldBlock)
+        );
+        file.unlock()?;
+        assert_eq!(read_operand(&path, None)?, "saved");
+        Ok(())
+    }
+
+    #[test]
+    fn only_unsupported_locks_allow_unlocked_reading() -> Result<()> {
+        let dir = tempfile::tempdir()?;
+        let path = dir.path().join("lang.json");
+        std::fs::write(&path, "saved")?;
+        let unavailable = std::io::Error::from(std::io::ErrorKind::Unsupported);
+        assert_eq!(
+            read_locked(File::open(&path)?, Err(TryLockError::Error(unavailable)))?,
+            "saved"
+        );
+        for kind in [
+            std::io::ErrorKind::PermissionDenied,
+            std::io::ErrorKind::Other,
+        ] {
+            let failure = read_locked(File::open(&path)?, Err(TryLockError::Error(kind.into())));
+            assert_eq!(failure.err().map(|error| error.kind()), Some(kind));
+        }
+        let busy = read_locked(File::open(&path)?, Err(TryLockError::WouldBlock));
+        assert_eq!(
+            busy.err().map(|error| error.kind()),
+            Some(std::io::ErrorKind::WouldBlock)
+        );
+        Ok(())
+    }
 }

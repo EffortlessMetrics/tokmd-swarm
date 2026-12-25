@@ -5,7 +5,7 @@ use std::fs;
 use std::path::Path;
 use std::process::Command;
 
-use anyhow::{Result, ensure};
+use anyhow::{Context, Result, ensure};
 
 fn tokmd(root: &Path, args: &[&str]) -> Command {
     let mut command = Command::new(env!("CARGO_BIN_EXE_tokmd"));
@@ -18,8 +18,123 @@ fn tokmd(root: &Path, args: &[&str]) -> Command {
 }
 
 fn succeeds(root: &Path, args: &[&str]) -> Result<()> {
-    let output = tokmd(root, args).output()?;
+    let output = bounded(root, args)?;
     ensure!(output.status.success(), "{args:?}: {output:?}");
+    Ok(())
+}
+
+fn bounded(root: &Path, args: &[&str]) -> Result<std::process::Output> {
+    let output = assert_cmd::Command::from_std(tokmd(root, args))
+        .timeout(std::time::Duration::from_secs(30))
+        .output()?;
+    ensure!(
+        output.status.code().is_some(),
+        "{args:?} timed out or was interrupted"
+    );
+    Ok(output)
+}
+
+fn abandoned(dir: &Path) -> Result<std::path::PathBuf> {
+    let stage = dir.join(".tokmd-bundle-stage");
+    fs::create_dir_all(&stage)?;
+    fs::write(stage.join("owner.lock"), "")?;
+    fs::write(stage.join("lang.json"), "{\"unfinished\": true}\n")?;
+    Ok(stage)
+}
+
+#[test]
+fn hidden_analysis_to_stdout_omits_only_the_abandoned_input_stage() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let root = dir.path();
+    let src = root.join("src");
+    let stage = abandoned(&src)?;
+    fs::write(src.join("lib.rs"), "fn source() {}\n")?;
+    fs::create_dir(src.join(".other"))?;
+    fs::write(src.join(".other/lang.json"), "{}\n")?;
+    let output = bounded(
+        root,
+        &["--hidden", "analyze", "src", "--no-git", "--format", "json"],
+    )?;
+    ensure!(output.status.success(), "{output:?}");
+    let report: serde_json::Value = serde_json::from_slice(&output.stdout)?;
+    let files = report
+        .pointer("/derived/totals/files")
+        .context("missing file count")?;
+    ensure!(files == 2, "expected two live files, saw {files}");
+    ensure!(fs::read(stage.join("lang.json"))? == b"{\"unfinished\": true}\n");
+    Ok(())
+}
+
+#[test]
+fn hidden_gate_omits_the_abandoned_input_stage() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let root = dir.path();
+    let src = root.join("src");
+    let stage = abandoned(&src)?;
+    fs::write(src.join("lib.rs"), "fn source() {}\n")?;
+    fs::write(
+        root.join("gate.toml"),
+        r#"[[rules]]
+name = "source files"
+pointer = "/derived/totals/files"
+op = "eq"
+value = 1
+level = "error"
+"#,
+    )?;
+    let output = bounded(
+        root,
+        &[
+            "--hidden",
+            "gate",
+            "src",
+            "--format",
+            "json",
+            "--policy",
+            "gate.toml",
+        ],
+    )?;
+    ensure!(output.status.success(), "{output:?}");
+    let report: serde_json::Value = serde_json::from_slice(&output.stdout)?;
+    ensure!(report.get("passed") == Some(&serde_json::Value::Bool(true)));
+    ensure!(stage.join("lang.json").is_file());
+    Ok(())
+}
+
+#[test]
+fn handoff_without_force_retries_only_an_otherwise_empty_output() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let root = dir.path();
+    fs::create_dir(root.join("src"))?;
+    fs::write(root.join("src/lib.rs"), "fn source() {}\n")?;
+    let stage = abandoned(&root.join("out"))?;
+    let args = ["handoff", "src", "--no-git", "--output-dir", "out"];
+    succeeds(root, &args)?;
+    ensure!(root.join("out/manifest.json").is_file() && !stage.try_exists()?);
+    let saved = fs::read(root.join("out/manifest.json"))?;
+    abandoned(&root.join("out"))?;
+    let output = bounded(root, &args)?;
+    ensure!(!output.status.success());
+    ensure!(fs::read(root.join("out/manifest.json"))? == saved);
+    ensure!(stage.join("lang.json").is_file());
+    Ok(())
+}
+
+#[test]
+fn multiply_linked_marker_preserves_the_other_file_and_the_stage() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let root = dir.path();
+    let stage = abandoned(&root.join("out"))?;
+    fs::hard_link(stage.join("owner.lock"), root.join("other"))?;
+    fs::create_dir(root.join("src"))?;
+    fs::write(root.join("src/lib.rs"), "fn source() {}\n")?;
+    let output = bounded(root, &["run", "src", "--output-dir", "out"])?;
+    ensure!(
+        fs::read(root.join("other"))?.is_empty(),
+        "changed a linked file"
+    );
+    ensure!(!output.status.success());
+    ensure!(stage.join("lang.json").is_file());
     Ok(())
 }
 
@@ -87,19 +202,34 @@ fn an_abandoned_update_is_never_scanned_as_source() -> Result<()> {
     Ok(())
 }
 
-// A full stdout pipe holds the writer at a known point. Linux has a fixed
-// default pipe capacity.
+// Hold the writer at its first stdout message without assuming a kernel
+// pipe capacity or doing a blocking write before the test timeout.
 #[cfg(target_os = "linux")]
 mod killed {
-    use std::io::Write;
+    use std::io::{ErrorKind, Write};
+    use std::os::fd::OwnedFd;
+    use std::os::unix::net::UnixStream;
     use std::process::{Child, Stdio};
     use std::time::{Duration, Instant};
 
-    use anyhow::Context;
-
     use super::*;
 
-    const PIPE_CAPACITY: usize = 64 * 1024;
+    fn blocked_stdout() -> Result<(UnixStream, Stdio)> {
+        let (reader, mut writer) = UnixStream::pair()?;
+        writer.set_nonblocking(true)?;
+        let deadline = Instant::now() + Duration::from_secs(5);
+        loop {
+            ensure!(Instant::now() < deadline, "could not fill stdout buffer");
+            match writer.write(&[b'x'; 4096]) {
+                Ok(0) => anyhow::bail!("closed stdout before spawn"),
+                Ok(_) => {}
+                Err(err) if err.kind() == ErrorKind::WouldBlock => break,
+                Err(err) => return Err(err.into()),
+            }
+        }
+        writer.set_nonblocking(false)?;
+        Ok((reader, Stdio::from(OwnedFd::from(writer))))
+    }
 
     struct Killed(Child);
 
@@ -111,7 +241,7 @@ mod killed {
     }
 
     fn refused(root: &Path, args: &[&str], reason: &str) -> Result<()> {
-        let output = tokmd(root, args).output()?;
+        let output = bounded(root, args)?;
         let error = String::from_utf8(output.stderr)?;
         ensure!(
             output.status.code() == Some(1) && error.contains(reason),
@@ -145,9 +275,8 @@ mod killed {
             let previous = fs::read(root.join("out/export.jsonl"))?;
 
             // The run announces its destination after the reservation and before
-            // the first artifact. It cannot pass a full pipe.
-            let (reader, mut filler) = std::io::pipe()?;
-            filler.write_all(&vec![b'x'; PIPE_CAPACITY])?;
+            // the first artifact. No reader drains the buffer.
+            let (reader, filler) = blocked_stdout()?;
             let mut writer = Killed(
                 tokmd(root, &run)
                     .stdout(filler)

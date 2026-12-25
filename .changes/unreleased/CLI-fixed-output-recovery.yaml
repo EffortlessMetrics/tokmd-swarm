@@ -1,3 +1,3 @@
 component: CLI
 kind: fixed
-body: "Commands that write an output directory recover it after an earlier process was killed before replacing files, where file locks are available. Upgrading can make a passing setup fail: a directory that another tokmd process is writing is refused, and one whose writer was killed while replacing files stays blocked until you delete its `.tokmd-bundle-stage`."
+body: "Retry interrupted report generation when an abandoned marker confirms that no public files were replaced. Ignore verified abandoned staging during analysis and gate scans. Preserve active or uncertain updates for recovery, handle custom report names and retain existing reports when locking fails unexpectedly."

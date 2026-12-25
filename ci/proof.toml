@@ -1973,6 +1973,7 @@ paths = [
 ]
 proof = [
   "cargo test --locked -p xtask --bin xtask tasks::ci_plan::tests::ffi_size_parsers_select_native_and_wasm_checks -- --exact",
+  "cargo test --locked -p xtask --bin xtask tasks::ci_plan::tests::windows_bundle_paths_select_windows_without_expanding_unrelated_cli_checks -- --exact",
   "cargo xtask proof-policy --check",
 ]
 reason = "PR Plan policy data: risk-pack routing and the LEM-aware advisory plan."

@@ -9,6 +9,7 @@ use std::path::{Path, PathBuf};
 struct Switch<'a> {
     dest: &'a Path,
     stage: &'a Path,
+    standalone: bool,
     saved: Vec<&'a str>,
     installed: Vec<&'a str>,
     rewritten: Vec<&'a str>,
@@ -28,6 +29,7 @@ pub(super) fn replace_and_retire(
     let mut switch = Switch {
         dest: &generation.dest,
         stage: &generation.stage,
+        standalone: generation.single.is_some(),
         saved: Vec::with_capacity(names.len() + retired.len()),
         installed: Vec::with_capacity(names.len()),
         rewritten: Vec::with_capacity(names.len()),
@@ -35,6 +37,7 @@ pub(super) fn replace_and_retire(
 
     if let Some(owner) = &generation.owner {
         // Resizing through a renamed handle fails on Windows drives in WSL.
+        ensure_single_link(owner)?;
         (&*owner).write_all(b"x")?;
     }
     // On an interrupted switch or a failed recovery, leave the reservation and backups intact.
@@ -116,7 +119,9 @@ impl<'a> Switch<'a> {
     }
 
     fn install(&mut self, name: &'a str) -> Result<()> {
-        let staged = self.stage.join(name);
+        let staged = self
+            .stage
+            .join(if self.standalone { super::REPORT } else { name });
         let source = if self.saved.contains(&name) {
             let path = self.original(name);
             overwrite_existing(&staged, &path, || self.rewritten.push(name))?;
@@ -162,11 +167,20 @@ impl<'a> Switch<'a> {
 }
 
 fn overwrite_existing(source: &Path, dest: &Path, before_write: impl FnOnce()) -> io::Result<()> {
+    overwrite_with_lock(source, dest, before_write, File::try_lock)
+}
+
+fn overwrite_with_lock(
+    source: &Path,
+    dest: &Path,
+    before_write: impl FnOnce(),
+    lock: impl FnOnce(&File) -> Result<(), TryLockError>,
+) -> io::Result<()> {
     let mut input = File::open(source)?;
     let file = File::options().write(true).open(dest)?;
     // Renaming a file does not invalidate an open reader. Acquire its lock
     // before truncation, leaving a busy original intact for a simple rename.
-    let locked = match file.try_lock() {
+    let locked = match lock(&file) {
         Ok(()) => true,
         Err(TryLockError::WouldBlock) => {
             return Err(io::Error::new(
@@ -177,8 +191,8 @@ fn overwrite_existing(source: &Path, dest: &Path, before_write: impl FnOnce()) -
                 ),
             ));
         }
-        // Without file locks, no reader can hold one either.
-        Err(TryLockError::Error(_)) => false,
+        Err(TryLockError::Error(error)) if error.kind() == io::ErrorKind::Unsupported => false,
+        Err(TryLockError::Error(error)) => return Err(error),
     };
     before_write();
     let mut output = StagedWriter { file, path: dest };
@@ -211,7 +225,7 @@ fn verify_copy(source: &Path, dest: &Path) -> io::Result<()> {
     Ok(())
 }
 
-fn ensure_single_link(file: &File) -> Result<()> {
+pub(super) fn ensure_single_link(file: &File) -> Result<()> {
     #[cfg(unix)]
     {
         use std::os::unix::fs::MetadataExt;
@@ -232,4 +246,49 @@ fn ensure_single_link(file: &File) -> Result<()> {
         bail!("Cannot verify output file links on this platform");
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn only_unsupported_locking_allows_replacement_without_a_lock() -> Result<()> {
+        let root = tempfile::tempdir()?;
+        let source = root.path().join("new");
+        let dest = root.path().join("saved");
+        fs::write(&source, b"updated")?;
+        fs::write(&dest, b"retain this")?;
+        for kind in [
+            io::ErrorKind::PermissionDenied,
+            io::ErrorKind::Other,
+            io::ErrorKind::WouldBlock,
+        ] {
+            let mut started = false;
+            let result = overwrite_with_lock(
+                &source,
+                &dest,
+                || started = true,
+                |_| {
+                    if kind == io::ErrorKind::WouldBlock {
+                        Err(TryLockError::WouldBlock)
+                    } else {
+                        Err(TryLockError::Error(kind.into()))
+                    }
+                },
+            );
+            assert_eq!(result.err().map(|error| error.kind()), Some(kind));
+            assert!(!started);
+            assert_eq!(fs::read(&dest)?, b"retain this");
+        }
+        let mut started = false;
+        overwrite_with_lock(
+            &source,
+            &dest,
+            || started = true,
+            |_| Err(TryLockError::Error(io::ErrorKind::Unsupported.into())),
+        )?;
+        assert!(started);
+        assert_eq!(fs::read(&dest)?, b"updated");
+        Ok(())
+    }
 }
