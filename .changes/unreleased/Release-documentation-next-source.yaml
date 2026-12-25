@@ -1,0 +1,3 @@
+component: Release
+kind: documentation
+body: "Record the source range, compatibility limits and release blockers by owner for the release after 1.15.0."
