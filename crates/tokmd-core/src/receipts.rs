@@ -57,8 +57,16 @@ pub(crate) fn build_module_receipt(
     paths: &[PathBuf],
     scan_opts: &ScanOptions,
     module: &ModuleSettings,
-    report: ModuleReport,
+    mut report: ModuleReport,
 ) -> ModuleReceipt {
+    let redact = module.redact.unwrap_or(RedactMode::None);
+    if redact == RedactMode::All {
+        for row in &mut report.rows {
+            row.module = tokmd_format::redact::receipt_path_hash(&row.module);
+        }
+    }
+    report.module_roots = tokmd_format::redact::redact_module_roots(&report.module_roots, redact);
+
     ModuleReceipt {
         schema_version: SCHEMA_VERSION,
         generated_at_ms: now_ms(),
@@ -70,7 +78,7 @@ pub(crate) fn build_module_receipt(
         args: ModuleArgsMeta {
             format: "json".to_string(),
             top: module.top,
-            module_roots: module.module_roots.clone(),
+            module_roots: tokmd_format::redact::redact_module_roots(&module.module_roots, redact),
             module_depth: module.module_depth,
             children: module.children,
         },

@@ -1,4 +1,5 @@
 use anyhow::Result;
+use std::collections::BTreeSet;
 #[cfg(feature = "analysis")]
 use std::env;
 use std::fs;
@@ -10,13 +11,14 @@ use std::sync::{Mutex, OnceLock};
 
 use tempfile::TempDir;
 use tokmd_core::{
-    InMemoryFile, export_workflow, export_workflow_from_inputs, lang_workflow,
-    lang_workflow_from_inputs, module_workflow_from_inputs,
+    InMemoryFile, export_workflow, export_workflow_from_inputs,
+    ffi::run_json,
+    lang_workflow, lang_workflow_from_inputs, module_workflow, module_workflow_from_inputs,
     settings::{ExportSettings, LangSettings, ModuleSettings, ScanOptions, ScanSettings},
 };
 #[cfg(feature = "analysis")]
 use tokmd_core::{analyze_workflow_from_inputs, settings::AnalyzeSettings};
-use tokmd_types::ConfigMode;
+use tokmd_types::{ConfigMode, ModuleReceipt, RedactMode};
 
 fn scan_options() -> ScanOptions {
     ScanOptions {
@@ -147,6 +149,91 @@ fn module_workflow_from_inputs_uses_virtual_relative_module_keys() -> Result<()>
     );
     assert_eq!(actual.report.total.files, 3);
     assert_eq!(actual.report.total.code, 3);
+
+    Ok(())
+}
+
+#[test]
+fn module_receipts_redact_all_like_export_receipts() -> Result<()> {
+    let dir = fixture_dir();
+    let scan = ScanSettings {
+        paths: vec![dir.path().display().to_string()],
+        options: scan_options(),
+    };
+    let module = ModuleSettings {
+        redact: Some(RedactMode::All),
+        ..Default::default()
+    };
+    let export = export_workflow_from_inputs(
+        &fixture_inputs(),
+        &scan.options,
+        &ExportSettings {
+            redact: RedactMode::All,
+            ..Default::default()
+        },
+    )?;
+    let export_modules: BTreeSet<_> = export.data.rows.iter().map(|row| &row.module).collect();
+    let request = serde_json::json!({
+        "paths": scan.paths,
+        "module_roots": module.module_roots,
+        "redact": "all",
+    });
+    let mut envelope: serde_json::Value =
+        serde_json::from_str(&run_json("module", &request.to_string()))?;
+    let ffi: ModuleReceipt = serde_json::from_value(
+        envelope
+            .get_mut("data")
+            .map(serde_json::Value::take)
+            .unwrap_or_default(),
+    )?;
+
+    for (source, receipt) in [
+        ("path", module_workflow(&scan, &module)?),
+        (
+            "inputs",
+            module_workflow_from_inputs(&fixture_inputs(), &scan.options, &module)?,
+        ),
+        ("ffi", ffi),
+    ] {
+        let modules: BTreeSet<_> = receipt.report.rows.iter().map(|row| &row.module).collect();
+        assert_eq!(modules, export_modules, "{source}");
+        assert_eq!(
+            receipt.args.module_roots, export.args.module_roots,
+            "{source}"
+        );
+        assert_eq!(
+            receipt.report.module_roots, export.data.module_roots,
+            "{source}"
+        );
+
+        let json = serde_json::to_string(&receipt)?;
+        for name in ["crates", "packages", "src", "tests"] {
+            assert!(!json.contains(name), "{source} receipt leaks {name}");
+        }
+    }
+
+    Ok(())
+}
+
+#[test]
+fn module_receipt_redact_paths_keeps_module_names() -> Result<()> {
+    let module = ModuleSettings {
+        redact: Some(RedactMode::Paths),
+        ..Default::default()
+    };
+    let receipt = module_workflow_from_inputs(&fixture_inputs(), &scan_options(), &module)?;
+
+    assert_eq!(
+        receipt
+            .report
+            .rows
+            .iter()
+            .map(|row| row.module.as_str())
+            .collect::<Vec<_>>(),
+        vec!["crates/app", "src", "tests"]
+    );
+    assert_eq!(receipt.args.module_roots, module.module_roots);
+    assert_eq!(receipt.report.module_roots, module.module_roots);
 
     Ok(())
 }
