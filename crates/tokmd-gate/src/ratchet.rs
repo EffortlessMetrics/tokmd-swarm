@@ -344,6 +344,25 @@ mod tests {
     }
 
     #[test]
+    fn gate_table_form_matches_the_standalone_form() -> Result<(), Box<dyn std::error::Error>> {
+        let rule = "pointer = \"/complexity/avg_cyclomatic\"\nmax_increase_pct = 0.0\n";
+        let gate = RatchetConfig::from_toml(&format!(
+            "[gate]\nallow_missing_current = true\n[[gate.ratchet]]\n{rule}"
+        ))?;
+        let standalone =
+            RatchetConfig::from_toml(&format!("allow_missing_current = true\n[[rules]]\n{rule}"))?;
+        assert_eq!(gate.rules.len(), 1);
+        assert_eq!(
+            serde_json::to_value(&gate)?,
+            serde_json::to_value(&standalone)?
+        );
+
+        let both = RatchetConfig::from_toml(&format!("[[rules]]\n{rule}[[gate.ratchet]]\n{rule}"))?;
+        assert_eq!(both.rules.len(), 2);
+        Ok(())
+    }
+
+    #[test]
     fn test_ratchet_config_from_toml() {
         let toml = r#"
 fail_fast = true

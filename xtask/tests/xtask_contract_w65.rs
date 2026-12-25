@@ -808,7 +808,7 @@ description = "The text [workspace] is not a table"
         }
         fs::write(
             root.join("action.yml"),
-            "inputs:\n  version:\n    default: '8.7.6'\n",
+            "inputs:\n  version:\n    default: '8.7.6'\n    container_supported_tags=\"8.7.6\"\n",
         )?;
         fs::write(
             root.join("CITATION.cff"),

@@ -4,6 +4,23 @@ use std::path::{Path, PathBuf};
 
 use anyhow::{Result, bail};
 
+/// Packet inputs must be portable because the manifest also records
+/// commands to run from a different checkout.
+pub(super) fn packet_scope_label(path: &Path, cwd: &Path) -> Result<String> {
+    #[cfg(windows)]
+    {
+        let drive_relative = !path.has_root()
+            && matches!(
+                path.components().next(),
+                Some(std::path::Component::Prefix(_))
+            );
+        if drive_relative || (path.has_root() && same_volume_paths(path, cwd)?.is_none()) {
+            bail!("Cannot express an evidence path relative to the current volume");
+        }
+    }
+    scope_label(path, cwd)
+}
+
 /// Retain symlinks and ".." in the caller's spelling. Resolving either
 /// would silently change which input the receipt describes.
 pub(super) fn scope_label(path: &Path, cwd: &Path) -> Result<String> {
@@ -11,7 +28,10 @@ pub(super) fn scope_label(path: &Path, cwd: &Path) -> Result<String> {
         return relative_label(path);
     }
     #[cfg(windows)]
-    let (path, base) = same_volume_paths(path, cwd)?;
+    let Some((path, base)) = same_volume_paths(path, cwd)? else {
+        // No relative path exists between volumes, so keep the full input.
+        return Ok(tokmd_io_port::validate_source_path(path)?.replace('\\', "/"));
+    };
     #[cfg(not(windows))]
     let base = cwd;
     let mut prefix = PathBuf::new();
@@ -32,7 +52,7 @@ pub(super) fn scope_label(path: &Path, cwd: &Path) -> Result<String> {
 // caller specified an ordinary drive or UNC path. Compare the volume before
 // stripping either prefix so a path on another drive cannot become a sibling.
 #[cfg(windows)]
-fn same_volume_paths<'a>(path: &'a Path, cwd: &'a Path) -> Result<(&'a Path, &'a Path)> {
+fn same_volume_paths<'a>(path: &'a Path, cwd: &'a Path) -> Result<Option<(&'a Path, &'a Path)>> {
     use std::path::{Component, Prefix};
     fn split(path: &Path) -> Result<(Prefix<'_>, &Path)> {
         let mut components = path.components();
@@ -57,7 +77,7 @@ fn same_volume_paths<'a>(path: &'a Path, cwd: &'a Path) -> Result<(&'a Path, &'a
     let (current, cwd) = split(cwd)?;
     // A rooted path such as \src\lib.rs inherits the current volume.
     if path.is_relative() {
-        return Ok((path, cwd));
+        return Ok(Some((path, cwd)));
     }
     let (drive, path) = split(path)?;
     let same = match (drive, current) {
@@ -66,10 +86,7 @@ fn same_volume_paths<'a>(path: &'a Path, cwd: &'a Path) -> Result<(&'a Path, &'a
         }
         _ => drive == current,
     };
-    if !same {
-        bail!("Cannot express an evidence path relative to the current volume");
-    }
-    Ok((path, cwd))
+    Ok(same.then_some((path, cwd)))
 }
 
 // A Windows directory may be case-sensitive. Accept alternate spellings
@@ -131,7 +148,7 @@ mod tests {
     #[test]
     fn scoped_labels_keep_the_working_directory_and_native_components() -> Result<()> {
         let cwd = std::env::current_dir()?;
-        assert_eq!(scope_label(&cwd, &cwd)?, ".");
+        assert_eq!(packet_scope_label(&cwd, &cwd)?, ".");
         assert_eq!(scope_label(Path::new("./"), &cwd)?, ".");
         assert_eq!(
             scope_label(&cwd.join("src/./file.rs"), &cwd)?,
@@ -150,6 +167,33 @@ mod tests {
 
     #[cfg(windows)]
     #[test]
+    fn windows_packet_inputs_must_be_relative_to_the_current_volume() -> Result<()> {
+        let cwd = Path::new(r"C:\project");
+        let share = Path::new(r"\\server\share\project");
+        for (path, base) in [
+            (r"D:src\lib.rs", cwd),
+            (r"C:src\lib.rs", cwd),
+            (r"D:\project\lib.rs", cwd),
+            (r"\\?\D:\project\lib.rs", cwd),
+            (r"\\server\share\project\lib.rs", cwd),
+            (r"\\other\share\app.ts", share),
+            (r"\\server\other\app.ts", share),
+        ] {
+            assert!(packet_scope_label(Path::new(path), base).is_err());
+        }
+        assert_eq!(
+            packet_scope_label(Path::new(r"C:\project\lib.rs"), cwd)?,
+            "lib.rs"
+        );
+        assert_eq!(
+            packet_scope_label(Path::new(r"\\server\share\project\lib.rs"), share)?,
+            "lib.rs"
+        );
+        Ok(())
+    }
+
+    #[cfg(windows)]
+    #[test]
     fn windows_evidence_labels_check_the_volume_before_rebasing() -> Result<()> {
         let cwd = Path::new(r"C:\project");
         assert_eq!(
@@ -160,7 +204,10 @@ mod tests {
             scope_label(Path::new(r"C:\outside.rs"), cwd)?,
             "../outside.rs"
         );
-        assert!(scope_label(Path::new(r"D:\project\lib.rs"), cwd).is_err());
+        assert_eq!(
+            scope_label(Path::new(r"D:\project\lib.rs"), cwd)?,
+            "D:/project/lib.rs"
+        );
         assert_eq!(
             scope_label(Path::new(r"\src\main.rs"), cwd)?,
             "../src/main.rs"
@@ -184,8 +231,14 @@ mod tests {
         );
         assert_eq!(scope_label(Path::new(r"\\server\share"), share)?, "..");
         assert_eq!(scope_label(share, Path::new(r"\\server\share"))?, "project");
-        assert!(scope_label(Path::new(r"\\other\share\app.ts"), share).is_err());
-        assert!(scope_label(Path::new(r"\\server\other\app.ts"), share).is_err());
+        assert_eq!(
+            scope_label(Path::new(r"\\other\share\app.ts"), share)?,
+            "//other/share/app.ts"
+        );
+        assert_eq!(
+            scope_label(Path::new(r"\\server\other\app.ts"), share)?,
+            "//server/other/app.ts"
+        );
         Ok(())
     }
 }

@@ -145,9 +145,10 @@ runs:
             normalized_version="${requested_version#v}"
             resolved_image="${image_ref}:${normalized_version}"
 
-            # Verification-gated container-runtime tags. A tag is added here only
-            # after its anonymous pull + `tokmd --version` + mounted-repository
-            # `complete` packet smoke have passed for that exact tag (gate steps
+            # Verification-gated container-runtime tags. `cargo xtask bump` stages
+            # the exact release tag here so the tag workflow can smoke it. The tag
+            # is supported only after its anonymous pull + `tokmd --version` +
+            # mounted-repository `complete` packet smoke have passed (gate steps
             # 1-7 via the GHCR Container Smoke lane). Mutable tags ('latest',
             # major/minor aliases) are intentionally excluded so the recorded
             # tokmd-version output stays reproducible.

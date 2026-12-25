@@ -1108,6 +1108,14 @@ fn render_github_outputs(plan: &PlanOutput) -> String {
         hit("release") || glob_changed("crates/", "/Cargo.toml"),
     );
     outputs.insert("wasm", hit("wasm"));
+    // Refine an existing Windows job without selecting it for every release note.
+    outputs.insert(
+        "windows_changelog",
+        changed(".githooks/pre-commit")
+            || changed(".githooks/pre-push")
+            || changed("xtask/src/tasks/changelog.rs")
+            || glob_changed("xtask/src/tasks/changelog/", ".rs"),
+    );
     outputs.insert("windows_path", hit("git_io"));
 
     let mut out = String::new();
@@ -1180,6 +1188,45 @@ mod tests {
                     file.path
                 );
             }
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn windows_bundle_paths_select_windows_without_expanding_unrelated_cli_checks() -> Result<()> {
+        let workspace = workspace_root()?;
+        let whitelist: WhitelistFile =
+            parse_toml(&workspace.join("policy/ci-lane-whitelist.toml"), "lanes")?;
+        let packs: RiskPacksFile =
+            parse_toml(&workspace.join("policy/ci-risk-packs.toml"), "packs")?;
+        let lanes = route_lane_index(&whitelist);
+        for (path, windows) in [
+            ("crates/tokmd/src/bundle_generation.rs", true),
+            ("crates/tokmd/src/bundle_generation/switch.rs", true),
+            ("crates/tokmd/tests/windows_output_permissions.rs", true),
+            ("crates/tokmd/src/commands/lang.rs", false),
+            ("crates/tokmd-format/src/redact/mod.rs", false),
+        ] {
+            let files = vec![path.to_owned()];
+            let route = route_changed_files(&files, &packs, &lanes)?;
+            assert_eq!(route.matched_by_pack.get("core_receipts"), Some(&files));
+            assert_eq!(
+                route.matched_by_pack.contains_key("git_io"),
+                windows,
+                "{path}"
+            );
+            let [file] = route.changed_files.as_slice() else {
+                bail!("expected one route for {path}");
+            };
+            assert!(
+                file.lanes.iter().any(|id| id == "tokmd_rust_result"),
+                "{path}"
+            );
+            assert_eq!(
+                file.lanes.iter().any(|id| id == "build_test_windows"),
+                windows,
+                "{path}"
+            );
         }
         Ok(())
     }
@@ -1986,6 +2033,29 @@ mod tests {
         assert_eq!(actuals["typos"], vec![30.0]);
         assert_eq!(actuals["version_consistency"], vec![120.0]);
         assert_eq!(actuals["wasm_compile_test"], vec![360.0]);
+    }
+
+    #[test]
+    fn changelog_proof_only_refines_an_already_selected_windows_job() {
+        let mut plan = plan_for_budget("normal", 0, Vec::new());
+        for (path, selected) in [
+            (".githooks/pre-commit", true),
+            (".githooks/pre-push", true),
+            ("xtask/src/tasks/changelog.rs", true),
+            ("xtask/src/tasks/changelog/check.rs", true),
+            ("xtask/src/tasks/changelog/future.rs", true),
+            ("xtask/src/tasks/changelog-extra.rs", false),
+            ("xtask/src/tasks/changelog/notes.md", false),
+            ("xtask/src/tasks/ci_plan.rs", false),
+            (".changes/unreleased/CLI-fixed.yaml", false),
+            ("crates/tokmd/src/main.rs", false),
+        ] {
+            plan.changed_files = vec!["README.md".into(), path.into()];
+            let output = render_github_outputs(&plan);
+            let expected = format!("windows_changelog={selected}");
+            assert!(output.lines().any(|s| s == expected), "{path}: {output}");
+            assert!(output.contains("windows_path=false\n"), "{path}: {output}");
+        }
     }
 
     #[test]
