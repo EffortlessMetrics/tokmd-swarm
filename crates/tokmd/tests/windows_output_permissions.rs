@@ -16,8 +16,8 @@ fn icacls(path: &Path, args: &[&str]) -> anyhow::Result<String> {
 }
 
 /// Access entries reported by icacls, without the leading path.
-/// Hosted runners do not mark an ordinary file's entries as inherited, so drop
-/// that marker and compare only who has which access.
+/// On a hosted runner, an ordinary file's entries were not marked inherited, so
+/// drop that marker and compare only who has which access.
 fn access(path: &Path) -> anyhow::Result<Vec<String>> {
     Ok(icacls(path, &[])?
         .replace(&path.display().to_string(), "")
@@ -57,7 +57,11 @@ fn new_run_artifacts_inherit_directory_access_and_replacements_keep_theirs() -> 
     let inherited = access(&ordinary)?;
     assert!(!inherited.is_empty());
     for name in ["lang.json", "module.json", "export.jsonl", "receipt.json"] {
-        assert_eq!(access(&out.path().join(name))?, inherited, "{name}");
+        let report = out.path().join(name);
+        assert_eq!(access(&report)?, inherited, "{name}");
+        // A copy of the same access would not follow later directory changes.
+        let marked = icacls(&report, &[])?.matches("(I)").count();
+        assert_eq!(marked, inherited.len(), "{name}");
     }
 
     // Everyone: read. A user-managed entry must survive replacement.
@@ -81,4 +85,26 @@ fn artifacts_stay_usable_when_the_directory_grants_nothing_inheritable() -> anyh
     run(source.path(), &out)?;
     assert!(!std::fs::read(out.join("receipt.json"))?.is_empty());
     run(source.path(), &out)
+}
+
+#[test]
+fn a_rooted_forward_slash_path_is_not_an_icacls_switch() -> anyhow::Result<()> {
+    let source = source()?;
+    let parent = TempDir::new()?;
+    // Drop the drive prefix. Windows adds that of the current directory.
+    let mut out = String::new();
+    for part in parent.path().join("out").components() {
+        if let std::path::Component::Normal(name) = part {
+            out.push('/');
+            out.push_str(&name.to_string_lossy());
+        }
+    }
+    let output = Command::new(env!("CARGO_BIN_EXE_tokmd"))
+        .current_dir(parent.path())
+        .args(["run", "--output-dir", &out])
+        .arg(source.path())
+        .output()?;
+    anyhow::ensure!(output.status.success(), "{out}: {output:?}");
+    assert!(parent.path().join("out/receipt.json").is_file());
+    Ok(())
 }

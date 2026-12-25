@@ -1201,7 +1201,7 @@ fn matrix_gate_hints_w904(
             vec!["- Save the baseline file named above as valid UTF-8 text, then retry."]
         }
         (_, GateRecoveryStateW904::Reserved) => vec![
-            "- Wait for the bundle update to finish. If it was interrupted, recover the bundle before retrying.",
+            "- Wait for the bundle update to finish. Once all writers are idle, move the entire staging directory aside. Inspect previous-*, original-* and unknown files. Restore and verify the old reports before retrying.",
         ],
         (_, GateRecoveryStateW904::Locked) => {
             vec!["- Wait for the file writer to finish, then retry."]

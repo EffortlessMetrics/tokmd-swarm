@@ -3281,9 +3281,20 @@ Directories and symlinks at unused link paths do not hide source files.
 Files with the same name elsewhere remain eligible, and characters such
 as brackets in an output path are literal.
 
-Only listed artifacts belong to the current generation. Another
-writer or an interrupted run holding the staging name blocks a new refresh.
-After an interruption, preserve the staging directory and inspect its
-`previous-*` backups before recovery. Restore old payloads before their
-matching manifest and verify hashes. These filesystem moves do not guarantee
-power-loss durability. Cleanup removes individual writer-owned files only.
+Only listed artifacts belong to the current generation. A live writer
+holding the staging name blocks a new refresh. The next writer to the same
+directory removes the staging of a writer that was killed before it began to
+replace files. This also applies to `run`, `analyze` and `packet generate`.
+It needs file locks that work across all hosts sharing the directory.
+Windows and WSL do not see each other's locks, so do not write to one
+directory from both at the same time.
+If a writer stops before its locked marker becomes visible, later commands
+cannot establish ownership of the staging directory. That case, an interruption
+during replacement, or any unknown file in staging requires manual recovery.
+First confirm that no writer on any host is using the directory. Move the
+entire staging directory aside and keep it intact, including `original-*`,
+`previous-*` and any files you do not recognize. Inspect the saved files
+alongside the public reports. Restore old payloads before their matching
+manifest and verify the hashes before retrying. Keep the saved copy until
+you have verified recovery. These filesystem moves do not guarantee power-loss
+durability. Automatic cleanup removes only known writer-owned files.
