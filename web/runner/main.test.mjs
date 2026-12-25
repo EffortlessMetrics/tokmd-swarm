@@ -947,7 +947,7 @@ test("ZIP runs log only the size and allow switching back to local files", async
     });
 
     const archiveBytes = new Uint8Array(100_000).fill(7);
-    harness.element("[data-zip-archive]").files = [
+    const zipSelection = [
         {
             name: "source.zip",
             async arrayBuffer() {
@@ -955,6 +955,7 @@ test("ZIP runs log only the size and allow switching back to local files", async
             },
         },
     ];
+    harness.element("[data-zip-archive]").files = zipSelection;
     await harness.element("[data-load-zip]").click();
     await harness.element("[data-run]").click();
 
@@ -994,6 +995,7 @@ test("ZIP runs log only the size and allow switching back to local files", async
     });
 
     // The ZIP parser uses the nested object exclusively when both forms exist.
+    harness.element("[data-zip-archive]").files = zipSelection;
     await harness.element("[data-load-zip]").click();
     harness.element("[data-args]").value = JSON.stringify({ lang: {}, files: true });
     await harness.element("[data-load-local]").click();
