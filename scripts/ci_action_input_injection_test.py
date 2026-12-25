@@ -1,5 +1,6 @@
 """Offline contracts for the actual Bash steps in the tokmd composite Action."""
 
+import os
 import re
 import shutil
 import subprocess
@@ -121,6 +122,54 @@ class ActionInputTests(unittest.TestCase):
             self.assertIn("Artifact upload enabled: `true`", content)
             self.assertIn("PR comment enabled: `false`", content)
             self.assertIn("Command exit status: `2`", content)
+
+    def packet(self, stale, tokmd):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            manifest = root / "sensors/tokmd/manifest.json"
+            manifest.parent.mkdir(parents=True)
+            if stale:
+                manifest.write_text(f'{{"status": "{stale}"}}', encoding="utf-8")
+            for name, script in (
+                # Outlast the coarsest file timestamp before writing a manifest.
+                ("tokmd", f'[ "$1" = packet ] || exit 0\nsleep 0.1\n{tokmd}'),
+                ("git", "exit 0"),
+            ):
+                command = root / name
+                command.write_text(f"#!/bin/sh\n{script}\n", encoding="utf-8")
+                command.chmod(0o755)
+            output = root / "output"
+            result = execute(
+                "Generate Receipts", root, PATH=f"{root}:{os.environ['PATH']}", TMPDIR=str(root),
+                GITHUB_OUTPUT=str(output), TOKMD_ACTION_MODE="packet", TOKMD_ACTION_PATHS=".",
+                TOKMD_ACTION_FORMAT="json", TOKMD_ACTION_REVIEW_PACKET="false",
+                TOKMD_ACTION_BASE="main", TOKMD_ACTION_HEAD="HEAD", TOKMD_ACTION_PRESET="bun-ub",
+                TOKMD_ACTION_CONTEXT_BUDGET="64000", TOKMD_ACTION_SYNTAX="true",
+                TOKMD_ACTION_FAIL_ON="never",
+            )
+            return result, output.read_text(encoding="utf-8") if output.exists() else ""
+
+    def test_failed_packet_command_never_reports_another_run(self):
+        write = 'printf \'{"status": "%s"}\' >sensors/tokmd/manifest.json; exit 3'
+        for stale, tokmd in [
+            (None, "exit 3"), ("complete", "exit 3"), ("partial", "exit 3"), ("failed", "exit 3"),
+            (None, write.replace("%s", "complete")),
+        ]:
+            with self.subTest(stale=stale, tokmd=tokmd):
+                result, output = self.packet(stale, tokmd)
+                self.assertEqual(result.returncode, 3, result)
+                self.assertIn("::error::tokmd packet generate failed", result.stdout)
+                self.assertEqual(output, "")
+
+    def test_current_packet_status_is_left_to_the_failure_policy(self):
+        write = 'printf \'{"status": "%s"}\' >sensors/tokmd/manifest.json; exit %s'
+        for stale, status, code in [
+            (None, "failed", 1), ("complete", "failed", 1), ("failed", "complete", 0),
+        ]:
+            with self.subTest(stale=stale, status=status):
+                result, output = self.packet(stale, write.replace("%s", status, 1).replace("%s", str(code)))
+                self.assertEqual(result.returncode, 0, result)
+                self.assertIn(f"packet-status={status}\n", output)
 
     def test_failure_step_preserves_only_valid_nonzero_exit_statuses(self):
         with tempfile.TemporaryDirectory() as directory:

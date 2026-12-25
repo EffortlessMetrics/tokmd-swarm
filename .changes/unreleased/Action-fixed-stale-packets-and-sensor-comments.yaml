@@ -1,0 +1,3 @@
+component: Action
+kind: fixed
+body: "Fail packet mode when `tokmd packet generate` fails without writing a new `failed` manifest, instead of reporting an older packet as the current result; workflows that passed on a stale packet now fail, even with `fail-on: never`. Show file names in sensor comments as escaped inline code so they cannot add Markdown to a pull request comment."

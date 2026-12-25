@@ -572,14 +572,21 @@ runs:
 
             packet_args+=(--no-progress "${scan_paths[@]}")
 
-            # `tokmd packet generate` writes manifest.json before it exits
-            # nonzero on a failed packet, so a nonzero exit with a manifest
-            # present is a status failure (governed by fail-on), while a missing
-            # manifest is a hard runtime error that must always fail the Action.
+            # A nonzero exit is a status failure (governed by fail-on) only when
+            # this run wrote a `failed` manifest, as 1.15.0 does for bad refs.
+            # Later versions keep the previous packet when generation fails, so
+            # an older manifest says nothing about this run. That case is a hard
+            # runtime error, like a missing manifest, and always fails the Action.
+            packet_started="$(mktemp)"
             set +e
             tokmd packet "${packet_args[@]}"
             packet_cmd_status=$?
             set -e
+            packet_is_current="false"
+            if [ "$packet_manifest_file" -nt "$packet_started" ]; then
+              packet_is_current="true"
+            fi
+            rm -f "$packet_started"
 
             if [ ! -f "$packet_manifest_file" ]; then
               echo "::error::tokmd packet generate failed before writing $packet_manifest_file (exit $packet_cmd_status)"
@@ -599,6 +606,11 @@ runs:
             review_priority_count="${packet_fields[1]}"
             warnings_count="${packet_fields[2]}"
             errors_count="${packet_fields[3]}"
+
+            if [ "$packet_cmd_status" -ne 0 ] && { [ "$packet_is_current" != "true" ] || [ "$packet_status" != "failed" ]; }; then
+              echo "::error::tokmd packet generate failed (exit $packet_cmd_status) without reporting the failure in $packet_manifest_file"
+              exit "$packet_cmd_status"
+            fi
             ;;
           *)
             echo "::error::Unsupported tokmd action mode '$mode'. Supported values: module, export, gate, cockpit, sensor, baseline, packet. Omit mode for the default module + export flow."
