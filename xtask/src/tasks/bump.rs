@@ -140,11 +140,9 @@ pub fn run(args: BumpArgs) -> Result<()> {
         ));
     }
     let updated_action = update_action_container_tags(&updated_action, &args.version)?;
-    let old_container_tags = extract_action_container_tags(&action_content);
-    let new_container_tags = extract_action_container_tags(&updated_action);
-    if let (Some(old), Some(new)) = (old_container_tags, new_container_tags)
-        && old != new
-    {
+    let old = extract_action_container_tags(&action_content)?;
+    let new = extract_action_container_tags(&updated_action)?;
+    if old != new {
         changes.push(format!(
             "action.yml: container_supported_tags = \"{old}\" -> \"{new}\""
         ));
@@ -808,6 +806,29 @@ edition = "2021"
 
         assert!(update_action_container_tags("inputs:\n", "1.15.1").is_err());
         assert!(update_action_container_tags(&action("latest"), "1.15.1").is_err());
+        Ok(())
+    }
+
+    #[test]
+    fn action_container_bump_targets_one_live_declaration() -> Result<()> {
+        let tags = r#"container_supported_tags="1.15.0""#;
+        let commented = format!("  # {tags}\r\n  {tags}\r\n");
+        assert_eq!(
+            update_action_container_tags(&commented, "1.15.1")?,
+            format!("  # {tags}\r\n  container_supported_tags=\"1.15.0 1.15.1\"\r\n")
+        );
+        for other in [
+            tags,
+            "container_supported_tags='1.15.0'",
+            "export container_supported_tags=latest",
+            "container_supported_tags+=\" latest\"",
+        ] {
+            let duplicate = format!("{tags}\n{other}\n");
+            assert!(
+                update_action_container_tags(&duplicate, "1.15.1").is_err(),
+                "accepted a second assignment: {other}"
+            );
+        }
         Ok(())
     }
 

@@ -1,4 +1,4 @@
-use anyhow::{Context, Result};
+use anyhow::{Context, Result, ensure};
 use semver::Version;
 
 pub(crate) fn update_action_default_version(
@@ -79,34 +79,56 @@ pub(crate) fn extract_action_default_version(content: &str) -> Option<&str> {
     None
 }
 
-/// Stage the exact release tag for `runtime: container`.
-///
-/// Verified stable tags stay. Prerelease tags are dropped because only the
-/// exact RC or stable tag being released may be staged.
-pub(crate) fn update_action_container_tags(content: &str, new_version: &str) -> Result<String> {
-    let old_tags = extract_action_container_tags(content)
+const TAG_DECLARATION: &str = "container_supported_tags=\"";
+
+/// Read the single literal shell assignment used by the container runtime.
+/// Reject other assignments instead of validating one value while Bash uses another.
+pub(crate) fn extract_action_container_tags(content: &str) -> Result<&str> {
+    let mut assignments = content.lines().map(str::trim).filter(|line| {
+        !line.starts_with('#')
+            && (line.contains("container_supported_tags=")
+                || line.contains("container_supported_tags+="))
+    });
+    let line = assignments
+        .next()
         .context("Missing container_supported_tags in action.yml")?;
-    let mut tags = Vec::new();
-    for tag in old_tags.split_whitespace() {
+    ensure!(
+        assignments.next().is_none(),
+        "Multiple container_supported_tags declarations in action.yml"
+    );
+    let tags = line
+        .strip_prefix(TAG_DECLARATION)
+        .and_then(|s| s.strip_suffix('"'))
+        .context("Expected one literal container_supported_tags assignment in action.yml")?;
+    let mut seen = std::collections::BTreeSet::new();
+    for tag in tags.split(' ') {
         let version = Version::parse(tag).with_context(|| {
             format!("container_supported_tags in action.yml has a non-concrete tag: {tag:?}")
         })?;
-        if version.pre.is_empty() && tag != new_version {
-            tags.push(tag);
-        }
+        ensure!(
+            version.build.is_empty() && seen.insert(tag),
+            "Duplicate tag or build metadata in action.yml container_supported_tags: {tag:?}"
+        );
     }
-    tags.push(new_version);
-    Ok(content.replacen(
-        &format!("container_supported_tags=\"{old_tags}\""),
-        &format!("container_supported_tags=\"{}\"", tags.join(" ")),
-        1,
-    ))
+    Ok(tags)
 }
 
-pub(crate) fn extract_action_container_tags(content: &str) -> Option<&str> {
-    content.lines().find_map(|line| {
-        line.trim()
-            .strip_prefix("container_supported_tags=\"")?
-            .strip_suffix('"')
-    })
+/// Preserve earlier stable releases and stage only the requested prerelease.
+pub(crate) fn update_action_container_tags(content: &str, new_version: &str) -> Result<String> {
+    let old_tags = extract_action_container_tags(content)?;
+    // A validated SemVer without build metadata has a hyphen only for prereleases.
+    let mut tags: Vec<_> = old_tags
+        .split(' ')
+        .filter(|tag| !tag.contains('-') && *tag != new_version)
+        .collect();
+    tags.push(new_version);
+    let mut result = String::with_capacity(content.len() + new_version.len() + 1);
+    for line in content.split_inclusive('\n') {
+        if line.trim_start().starts_with(TAG_DECLARATION) {
+            result.push_str(&line.replacen(old_tags, &tags.join(" "), 1));
+        } else {
+            result.push_str(line);
+        }
+    }
+    Ok(result)
 }

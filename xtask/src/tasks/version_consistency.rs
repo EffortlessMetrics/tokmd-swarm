@@ -178,9 +178,14 @@ fn check_action_version(workspace_root: &Path, expected: &str) -> Result<()> {
 
     // The tag workflow runs the container Action at this exact version, for RCs
     // too, while crates may already be publishing.
-    let tags = extract_action_container_tags(&content)
-        .context("Missing container_supported_tags in action.yml")?;
-    if !tags.split_whitespace().any(|tag| tag == expected) {
+    let tags = extract_action_container_tags(&content)?;
+    if tags
+        .split(' ')
+        .any(|tag| tag.contains('-') && tag != expected)
+    {
+        bail!("action.yml container_supported_tags ({tags}) has a stale prerelease");
+    }
+    if !tags.split(' ').any(|tag| tag == expected) {
         bail!(
             "action.yml container_supported_tags ({tags}) does not include workspace version ({expected})"
         );
@@ -773,6 +778,13 @@ mod tests {
             ("1.15.1", "1.14.0 1.15.0"),
             ("1.15.1", "1.14.0 1.15.1-rc.1"),
             ("1.16.0-rc.1", "1.15.0 1.16.0"),
+            ("1.15.1", "1.15.1 latest"),
+            ("1.15.1", "1.15.1 1.15"),
+            ("1.15.1", "1.15.1 1.14.0+build.1"),
+            ("1.15.1", "1.15.1 1.15.1-rc.1"),
+            ("1.15.1", "1.15.1 1.15.1"),
+            ("1.15.1", "1.15.1\"\n    container_supported_tags=\"1.15.0"),
+            ("1.16.0-rc.2", "1.15.1 1.16.0-rc.1 1.16.0-rc.2"),
         ] {
             fs::write(
                 temp.path().join("action.yml"),

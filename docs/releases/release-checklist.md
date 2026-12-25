@@ -105,7 +105,9 @@ landed.
 - update version-bearing snapshots, SBOMs, and generated docs;
 - stage only the exact RC/stable container tag required by the release design.
   The bump adds it to `container_supported_tags` in `action.yml` and removes
-  prerelease tags. Update the status table in
+  earlier prerelease tags. If the workspace already has the target version,
+  edit the single tag list directly. A same-version bump does nothing. Run
+  `cargo xtask version-consistency` again. Update the status table in
   [`packet-ghcr-runtime.md`](../specs/packet-ghcr-runtime.md#verification-status);
 - update the version-specific readiness report and ledger without claiming
   evidence that has not run.
