@@ -1,0 +1,3 @@
+component: CLI
+kind: fixed
+body: "Complexity values change for the same source. In Rust, operators inside strings and empty closure bars (`||`) no longer count as decisions, and an unmatched brace in a literal no longer hides the functions after it. In Rust, Go, C and JavaScript, `} else {` no longer adds a nesting level. Averages, risk levels and maintainability scores can move too. Regenerate complexity baselines after upgrading, and review gate limits on these values."

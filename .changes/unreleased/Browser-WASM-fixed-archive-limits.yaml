@@ -1,0 +1,3 @@
+component: Browser/WASM
+kind: fixed
+body: "The `archive_limits` options can now only lower the default ZIP limits. Larger values are capped at the defaults, so an archive accepted in 1.15.0 with raised limits can now be rejected. The defaults are 64 MiB per entry, 1 GiB in total, 65,536 entries and a compression ratio of 100."

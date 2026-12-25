@@ -1,0 +1,3 @@
+component: CLI
+kind: fixed
+body: "`tokmd gate` no longer skips a broken part of its setup when the remaining rules pass. A missing or invalid policy file beside valid ratchet rules now exits 2. Ratchet rules beside a policy but without a baseline now exit 1. Repair the policy, and supply a baseline with `--baseline` or `baseline` under `[gate]`."

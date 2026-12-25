@@ -1,0 +1,3 @@
+component: CLI
+kind: changed
+body: "On Windows, `tokmd syntax` and `tokmd packet generate` now exit 1 when the input is on a different drive from the current directory. Run them from the drive that holds the input."

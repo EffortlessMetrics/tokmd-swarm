@@ -1,0 +1,3 @@
+component: CLI
+kind: fixed
+body: "`tokmd module` and the `module.json` written by `tokmd run` no longer count embedded code twice, such as scripts in HTML or code blocks in Markdown. Code, line and average values can be lower than in 1.15.0 for the same source. Regenerate saved module reports before comparing them."

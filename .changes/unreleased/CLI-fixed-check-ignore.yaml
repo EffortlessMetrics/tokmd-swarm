@@ -1,0 +1,3 @@
+component: CLI
+kind: fixed
+body: "`tokmd check-ignore` now reports a file re-included by a `!` rule in `.gitignore` as not ignored and exits 1. 1.15.0 reported it as ignored and exited 0. Check scripts that use this exit code."
