@@ -249,7 +249,7 @@ fn write_analysis(
             near_dup_exclude: Vec::new(),
             effort: None,
         };
-        analysis::__scan::analyze_scanned(ctx, request, selection)?
+        analysis::__scan::analyze_scanned(ctx, request, selection, None)?
     };
     progress.finish_and_clear();
     analysis_utils::write_run_markdown(&receipt, generation.path(), notice)?;

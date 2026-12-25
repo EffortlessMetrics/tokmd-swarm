@@ -1,0 +1,3 @@
+component: Security
+kind: security
+body: "With `redact: all`, library, FFI, Python, Node and WASM module receipts now hash module names and both module-root lists. Identical module keys produce the same hashes as export. In nested requests, put `redact` inside `module`. Use `paths` or `none` for lookups by name. Regenerate older receipts before sharing them because they can contain clear names."

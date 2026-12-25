@@ -1681,6 +1681,17 @@ fn export_redact_invalid_toml_value_fails_before_output() -> anyhow::Result<()> 
             output.status.code() == Some(2) && output.stdout.is_empty() && stderr == expected,
             "invalid configured redaction must fail before output: {output:?}"
         );
+        let destination = repo.join("existing.jsonl");
+        std::fs::write(&destination, "keep this receipt")?;
+        let file_output = run(&["--output", "existing.jsonl"])?;
+        anyhow::ensure!(
+            file_output.status.code() == Some(2)
+                && file_output.stdout.is_empty()
+                && file_output.stderr == output.stderr
+                && std::fs::read_to_string(&destination)? == "keep this receipt",
+            "invalid redaction wrote a file or changed the diagnostic: {file_output:?}"
+        );
+
         // An explicit mode makes the configured value irrelevant.
         let overridden = run(&["--redact", "all"])?;
         anyhow::ensure!(
@@ -1692,7 +1703,7 @@ fn export_redact_invalid_toml_value_fails_before_output() -> anyhow::Result<()> 
     // An invalid value that a valid view supersedes cannot affect the output.
     std::fs::write(
         &selected_config,
-        "[export]\nredact = \"path\"\n[view.audit]\nredact = \"all\"\n",
+        "[export]\nredact = \"path\"\n[view.audit]\nredact = \"ALL\"\n",
     )?;
     let output = first_use_command(&repo, &selected_config)
         .args(["--profile", "audit", "export"])
@@ -1920,5 +1931,34 @@ fn malformed_user_config_error_follows_the_skipped_location_note() -> anyhow::Re
             && stderr.contains(malformed.to_string_lossy().as_ref()),
         "expected the skipped location and the malformed file: {output:?}"
     );
+    Ok(())
+}
+
+#[test]
+#[cfg(target_os = "linux")]
+fn fatal_toml_error_does_not_wait_for_legacy_json() -> anyhow::Result<()> {
+    let dir = tempfile::tempdir()?;
+    let config = dir.path().join("tokmd");
+    std::fs::create_dir(&config)?;
+    // Opening the legacy FIFO without a writer would block the TOML diagnostic.
+    assert_cmd::Command::new("mkfifo")
+        .arg(config.join("config.json"))
+        .assert()
+        .success();
+    let malformed = dir.path().join("bad.toml");
+    std::fs::write(&malformed, "not = [valid")?;
+    for selected in [malformed, dir.path().join("missing.toml")] {
+        let output = profile_selection_command(dir.path(), &selected, dir.path())
+            .arg("--show-config")
+            .timeout(std::time::Duration::from_secs(5))
+            .output()?;
+        anyhow::ensure!(
+            output.status.code() == Some(1)
+                && output.stdout.is_empty()
+                && String::from_utf8_lossy(&output.stderr)
+                    .contains(selected.to_string_lossy().as_ref()),
+            "expected an immediate error for the selected TOML: {output:?}"
+        );
+    }
     Ok(())
 }

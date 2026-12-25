@@ -634,3 +634,39 @@ fn packet_matches_an_absolute_input_to_its_caller_relative_syntax_label() -> any
     );
     Ok(())
 }
+
+#[cfg(all(
+    feature = "git",
+    feature = "content",
+    feature = "walk",
+    feature = "ast"
+))]
+#[test]
+fn a_hidden_packet_does_not_index_an_abandoned_input_stage() -> anyhow::Result<()> {
+    if !common::git_available() {
+        return Ok(());
+    }
+    let dir = init_repo_with_scope();
+    let root = dir.path();
+    let stage = root.join("src/.tokmd-bundle-stage");
+    std::fs::create_dir(&stage)?;
+    std::fs::write(stage.join("owner.lock"), "")?;
+    std::fs::write(stage.join("lang.json"), "{\"partial\":")?;
+    let output = health_packet(root, "out")
+        .args(["--hidden", "--syntax", "src"])
+        .assert()
+        .success();
+    let manifest: Value = serde_json::from_slice(&output.get_output().stdout)?;
+    assert_validates_against_schema(&manifest);
+    let analysis: Value = serde_json::from_slice(&std::fs::read(root.join("out/analyze.json"))?)?;
+    assert_eq!(
+        analysis.pointer("/derived/totals/files"),
+        Some(&Value::from(1))
+    );
+    for name in ["analyze.json", "context.md", "syntax.json", "manifest.json"] {
+        let report = std::fs::read_to_string(root.join("out").join(name))?;
+        assert!(!report.contains(".tokmd-bundle-stage"), "{name}");
+    }
+    assert_eq!(std::fs::read(stage.join("lang.json"))?, b"{\"partial\":");
+    Ok(())
+}

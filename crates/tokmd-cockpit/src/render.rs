@@ -31,9 +31,10 @@ pub use review_packet::{
 };
 pub use sections::render_sections;
 
-// Keep each path on one line in human-readable output. The JSON path
-// stays literal so readers can open the file at HEAD.
-fn path_label(path: &str) -> String {
+/// Keep each path on one line in human-readable output. The JSON path
+/// stays literal so readers can open the file at HEAD.
+#[doc(hidden)]
+pub fn path_label(path: &str) -> String {
     let mut label = String::with_capacity(path.len());
     for ch in path.chars() {
         if ch.is_control() || matches!(ch, '\u{2028}' | '\u{2029}') {
