@@ -206,32 +206,30 @@ fn run_semver_check(repo_root: &Path) -> SemverSubGate {
     let stdout = String::from_utf8_lossy(&output.stdout);
     let combined = format!("{}{}", stdout, stderr);
 
-    // Parse breaking changes from output lines
-    // cargo-semver-checks output format: "--- failure[kind]: message ---" or similar
-    let mut breaking_changes: Vec<BreakingChange> = Vec::new();
-    for line in combined.lines() {
-        let trimmed = line.trim();
-        if trimmed.contains("BREAKING") || trimmed.starts_with("--- failure[") {
-            breaking_changes.push(BreakingChange {
-                kind: "semver".to_string(),
-                path: String::new(),
-                message: trimmed.to_string(),
-            });
-        }
-    }
+    failed_semver_gate(&combined)
+}
 
-    if breaking_changes.is_empty() {
-        return SemverSubGate {
-            status: GateStatus::Pending,
-            breaking_changes,
-        };
-    }
-
-    // Limit output
-    breaking_changes.truncate(20);
+/// Classify output from a `cargo semver-checks` run that exited non-zero.
+fn failed_semver_gate(output: &str) -> SemverSubGate {
+    // Each failed lint starts with `--- failure <lint id>: <summary> ---`.
+    let breaking_changes: Vec<BreakingChange> = output
+        .lines()
+        .map(str::trim)
+        .filter(|line| line.starts_with("--- failure"))
+        .take(20)
+        .map(|line| BreakingChange {
+            kind: "semver".to_string(),
+            path: String::new(),
+            message: line.to_string(),
+        })
+        .collect();
 
     SemverSubGate {
-        status: GateStatus::Fail,
+        status: if breaking_changes.is_empty() {
+            GateStatus::Pending
+        } else {
+            GateStatus::Fail
+        },
         breaking_changes,
     }
 }
@@ -344,6 +342,50 @@ fn run_schema_diff(repo_root: &Path, range: &str) -> SchemaSubGate {
 mod tests {
     use super::*;
     use crate::FileStat;
+
+    /// Trimmed from cargo-semver-checks 0.51.0 for a crate that removed `gone`
+    /// and dropped a parameter from `arity`.
+    const REAL_SEMVER_FAILURE: &str = "
+--- failure function_missing: pub fn removed or renamed ---
+
+Failed in:
+  function witness::gone, previously in file src/lib.rs:1
+
+--- failure function_parameter_count_changed: pub fn parameter count changed ---
+
+Failed in:
+  witness::arity now takes 0 parameters instead of 1, in src/lib.rs:1
+    Checking witness v0.1.0 -> v0.1.0 (no change; assume minor)
+     Checked [   0.024s] 202 checks: 200 pass, 2 fail, 0 warn, 58 skip
+     Summary semver requires new major version: 2 major and 0 minor checks failed
+";
+
+    #[test]
+    fn real_semver_failures_fail_the_gate() {
+        let gate = failed_semver_gate(REAL_SEMVER_FAILURE);
+
+        assert_eq!(gate.status, GateStatus::Fail);
+        let messages: Vec<_> = gate
+            .breaking_changes
+            .iter()
+            .map(|change| change.message.as_str())
+            .collect();
+        assert_eq!(
+            messages,
+            [
+                "--- failure function_missing: pub fn removed or renamed ---",
+                "--- failure function_parameter_count_changed: pub fn parameter count changed ---",
+            ]
+        );
+    }
+
+    #[test]
+    fn a_semver_tool_error_stays_pending() {
+        let gate = failed_semver_gate("error: path '../nope' is not a directory or a manifest\n");
+
+        assert_eq!(gate.status, GateStatus::Pending);
+        assert!(gate.breaking_changes.is_empty());
+    }
 
     #[test]
     fn a_pending_api_move_cannot_borrow_cli_coverage() {

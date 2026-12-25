@@ -1542,7 +1542,7 @@ A compound gate checking API semver, CLI, and schema compatibility.
 | :--- | :--- | :--- |
 | `vulnerabilities` | `array` | Detected vulnerabilities from cargo-audit. |
 | `denied` | `array` | Denied packages from cargo-deny. |
-| `advisory_db_version` | `string\|null` | Version of the advisory database used. |
+| `advisory_db_version` | `string\|null` | Advisory database commit, or its version when no commit is reported. |
 
 ##### Vulnerability
 
@@ -1550,7 +1550,7 @@ A compound gate checking API semver, CLI, and schema compatibility.
 | :--- | :--- | :--- |
 | `id` | `string` | Advisory ID (e.g., RUSTSEC-2024-0001). |
 | `package` | `string` | Affected package name. |
-| `severity` | `string` | Severity level. |
+| `severity` | `string` | Severity level, or `unknown` when cargo-audit reports none. Any severity other than `low`, `medium` or `moderate` fails the gate. |
 | `title` | `string` | Advisory title. |
 
 #### Determinism Gate (`determinism`)
