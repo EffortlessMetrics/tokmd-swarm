@@ -1734,3 +1734,32 @@ fn malformed_user_config_error_follows_the_skipped_location_note() -> anyhow::Re
     );
     Ok(())
 }
+
+#[test]
+#[cfg(target_os = "linux")]
+fn fatal_toml_error_does_not_wait_for_legacy_json() -> anyhow::Result<()> {
+    let dir = tempfile::tempdir()?;
+    let config = dir.path().join("tokmd");
+    std::fs::create_dir(&config)?;
+    // Opening the legacy FIFO without a writer would block the TOML diagnostic.
+    assert_cmd::Command::new("mkfifo")
+        .arg(config.join("config.json"))
+        .assert()
+        .success();
+    let malformed = dir.path().join("bad.toml");
+    std::fs::write(&malformed, "not = [valid")?;
+    for selected in [malformed, dir.path().join("missing.toml")] {
+        let output = profile_selection_command(dir.path(), &selected, dir.path())
+            .arg("--show-config")
+            .timeout(std::time::Duration::from_secs(5))
+            .output()?;
+        anyhow::ensure!(
+            output.status.code() == Some(1)
+                && output.stdout.is_empty()
+                && String::from_utf8_lossy(&output.stderr)
+                    .contains(selected.to_string_lossy().as_ref()),
+            "expected an immediate error for the selected TOML: {output:?}"
+        );
+    }
+    Ok(())
+}

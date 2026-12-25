@@ -66,18 +66,21 @@ pub(crate) struct LoadedConfig {
 /// profiles, while preserving successful unselected and matching-view commands.
 pub(crate) fn load_config_checked() -> Result<LoadedConfig> {
     let mut unsearchable = None;
-    let toml_result = discover_toml_config(true, &mut unsearchable);
-    let (json, legacy_failure) = match load_json_config_checked(&mut unsearchable) {
-        Ok(json) => (json, None),
-        Err(error) => (None, Some(error)),
-    };
+    // Report any skipped location before the fatal TOML diagnostic, without
+    // touching a potentially blocking legacy file after discovery failed.
+    let configs = discover_toml_config(true, &mut unsearchable)
+        .map(|toml| (toml, load_json_config_checked(&mut unsearchable)));
     if let Some((path, error)) = unsearchable {
         crate::diagnostic(format_args!(
             "note: skipped config location {}: {error}",
             path.display()
         ));
     }
-    let toml_result = toml_result?;
+    let (toml_result, legacy) = configs?;
+    let (json, legacy_failure) = match legacy {
+        Ok(json) => (json, None),
+        Err(error) => (None, Some(error)),
+    };
     Ok(LoadedConfig {
         context: ConfigContext {
             toml: toml_result.as_ref().map(|(config, _)| config.clone()),
