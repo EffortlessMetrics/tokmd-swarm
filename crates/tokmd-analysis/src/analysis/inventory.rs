@@ -19,6 +19,11 @@ pub(super) type Live<'a> = (
 pub(crate) struct Inventory<'a> {
     pub(crate) root: &'a Path,
     pub(crate) export: &'a ExportData,
+    /// Holds the `.gitattributes` that classify the effort size basis.
+    #[cfg(feature = "effort")]
+    pub(crate) attributes_root: &'a Path,
+    #[cfg(feature = "effort")]
+    pub(crate) sources: Option<&'a tokmd_scan::__cli::SourcePaths<'a>>,
     #[cfg(feature = "git")]
     scanned: Option<Scan<'a>>,
     #[cfg(feature = "git")]
@@ -27,11 +32,15 @@ pub(crate) struct Inventory<'a> {
 
 impl<'a> Inventory<'a> {
     pub(crate) fn new(root: &'a Path, export: &'a ExportData, scanned: Option<Live<'a>>) -> Self {
-        #[cfg(not(feature = "git"))]
+        #[cfg(not(any(feature = "git", feature = "effort")))]
         let _ = scanned;
         Self {
             root,
             export,
+            #[cfg(feature = "effort")]
+            attributes_root: root,
+            #[cfg(feature = "effort")]
+            sources: scanned.map(|(_, _, sources)| sources),
             #[cfg(feature = "git")]
             scanned: scanned.map(Scan::new),
             #[cfg(feature = "git")]
@@ -54,5 +63,16 @@ impl<'a> Inventory<'a> {
             .get_or_init(|| Repository::resolve(self.root, self.scanned.as_ref(), self.export))
             .as_ref()
             .map_err(|error| anyhow::anyhow!("{error:#}"))
+    }
+
+    /// Disclose the files left out of a join that some enricher requested.
+    #[cfg(feature = "git")]
+    pub(super) fn unmapped_warning(&self) -> Option<String> {
+        let unmapped = self.repository.get()?.as_ref().ok()?.rows.unmapped;
+        (unmapped != 0).then(|| {
+            format!(
+                "git metrics omit {unmapped} scanned file(s) in nested Git checkouts; analyze those checkouts separately"
+            )
+        })
     }
 }

@@ -1,3 +1,3 @@
 component: CLI
 kind: fixed
-body: "Duplicate density in `tokmd analyze` is now based on the real sizes of the files it reads instead of line-based estimates. The percentages can change for the same source."
+body: "Duplicate density in `tokmd analyze` now uses file sizes from metadata where available. Rows outside the selection can still use estimates. The percentage can change for the same source."

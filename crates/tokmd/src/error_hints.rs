@@ -52,17 +52,17 @@ impl std::fmt::Display for HandoffOutputFile {
 
 impl std::error::Error for HandoffOutputFile {}
 
-/// A selected table format has no valid fallback and already names its local repair.
+/// A configured value has no valid fallback and already names its local repair.
 #[derive(Debug)]
-pub(crate) struct InvalidTableProfileFormat(pub(crate) String);
+pub(crate) struct InvalidConfigValue(pub(crate) String);
 
-impl std::fmt::Display for InvalidTableProfileFormat {
+impl std::fmt::Display for InvalidConfigValue {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         formatter.write_str(&self.0)
     }
 }
 
-impl std::error::Error for InvalidTableProfileFormat {}
+impl std::error::Error for InvalidConfigValue {}
 
 /// The JSON parsed but its shape or referenced artifact cannot supply a diff.
 #[derive(Debug)]
@@ -95,7 +95,7 @@ enum LocalRecovery {
     OutputDirectory,
     OutputParentNotDirectory,
     HandoffFileOutput,
-    InvalidTableProfileFormat,
+    InvalidConfigValue,
     UnknownProfile,
     FileOther,
     BundleReserved,
@@ -177,8 +177,8 @@ fn classify_recovery(err: &Error, chain: &[String]) -> Option<LocalRecovery> {
     {
         return Some(LocalRecovery::UnknownProfile);
     }
-    if err.downcast_ref::<InvalidTableProfileFormat>().is_some() {
-        return Some(LocalRecovery::InvalidTableProfileFormat);
+    if err.downcast_ref::<InvalidConfigValue>().is_some() {
+        return Some(LocalRecovery::InvalidConfigValue);
     }
     if let Some(directory) = err.downcast_ref::<DirectoryRead>() {
         return Some(LocalRecovery::Directory(directory.0));
@@ -383,7 +383,7 @@ fn authoritative_hints(recovery: LocalRecovery, chain: &[String]) -> Vec<String>
         }
         LocalRecovery::BundleReserved => push_hint(
             &mut out,
-            "Wait for the bundle update to finish. If it was interrupted, recover the bundle before retrying.",
+            "Wait for the bundle update to finish. Once all writers are idle, move the entire staging directory aside. Inspect previous-*, original-* and unknown files. Restore and verify the old reports before retrying.",
         ),
         LocalRecovery::FileLocked => {
             push_hint(&mut out, "Wait for the file writer to finish, then retry.")
@@ -401,7 +401,7 @@ fn authoritative_hints(recovery: LocalRecovery, chain: &[String]) -> Vec<String>
             &mut out,
             "Select a directory path for handoff output, then retry.",
         ),
-        LocalRecovery::InvalidTableProfileFormat
+        LocalRecovery::InvalidConfigValue
         | LocalRecovery::UnknownProfile
         | LocalRecovery::FileOther => {}
         LocalRecovery::Json => {

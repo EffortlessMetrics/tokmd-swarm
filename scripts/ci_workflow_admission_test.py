@@ -7,6 +7,7 @@ import re
 import shutil
 import subprocess
 import tempfile
+import textwrap
 import unittest
 
 import ci_qualification_test as request_fixture
@@ -234,6 +235,73 @@ process.stdout.write(String(eval(expression)));"""
             run = subprocess.run([NODE,'-e',program,expression,event,qualified,phase], capture_output=True,text=True,timeout=3)
             self.assertEqual(run.returncode,0,run.stderr)
             self.assertEqual(run.stdout,expected)
+
+    def test_platform_failures_are_named_without_wrapping_the_cargo_result(self):
+        workflow = dict(jobs((ROOT / '.github/workflows/ci.yml').read_text()))
+        matcher = 'ci/rust-test-matcher.json'
+        for job, emit in [('build-macos', 'echo'), ('build-windows', 'Write-Output')]:
+            with self.subTest(job=job):
+                run = step_script(textwrap.indent(workflow[job], '  '), 'Run tests')
+                self.assertEqual(run.strip().splitlines(), [
+                    f"{emit} '::add-matcher::{matcher}'",
+                    'cargo test --all-features --verbose',
+                ])
+                self.assertNotIn('continue-on-error', workflow[job])
+        rule, = json.loads((ROOT / matcher).read_text())['problemMatcher']
+        self.assertEqual(rule['owner'], 'tokmd-rust-tests')
+        pattern, = rule['pattern']
+        for line in [
+            'test selected_pipes_and_unlinked_descriptors_are_read ... FAILED',
+            'test module::case ... FAILED',
+            "thread 'case' (13) panicked at crates/tokmd/tests/read.rs:19:6:",
+            r"thread 'module::case' panicked at tests\failed.rs:1:2:",
+            'error: test failed, to rerun pass `-p tokmd --test diff_source_identity`',
+        ]:
+            match = re.fullmatch(pattern['regexp'], line)
+            self.assertIsNotNone(match)
+            self.assertEqual(match[pattern['message']], line)
+        for line in ['test module::case ... ok', 'test module::case ... ignored',
+                     'test result: ok. 1 passed; 0 failed', 'a test module::case ... FAILED']:
+            self.assertIsNone(re.search(pattern['regexp'], line))
+
+    def test_windows_changelog_checks_are_scoped_budgeted_and_nonempty(self):
+        workflow = dict(jobs((ROOT / '.github/workflows/ci.yml').read_text()))
+        self.assertIn('windows_changelog: ${{ steps.detect.outputs.windows_changelog }}',
+                      workflow['detect'])
+        windows = workflow['build-windows']
+        self.assertNotIn('windows_changelog', windows.split('    steps:', 1)[0])
+        self.assertLess(windows.index('cargo test --all-features --verbose'),
+                        windows.index('id: phase_budget_5'))
+        phase = windows.split('id: phase_budget_5', 1)[1].split('Finalize shared', 1)[0]
+        self.assertIn("steps.job_budget.outcome == 'success' && needs.detect.outputs.windows_changelog == 'true'", phase)
+        self.assertIn('scripts/ci_budget.py allowance --reserve-seconds 0', phase)
+        self.assertIn("steps.phase_budget_5.outcome == 'success'", phase)
+        self.assertIn('fromJSON(steps.phase_budget_5.outputs.minutes', phase)
+        self.assertNotIn('continue-on-error', windows)
+        script = step_script(textwrap.indent(windows, '  '), 'Check staged fragments and junctions')
+        names = ['tasks::changelog::tests::' + name for name in (
+            'hooks_install_rejects_an_aliased_directory',
+            'fragment_creation_rejects_directory_aliases',
+            'staged_validation_uses_index_content_and_rejects_noncanonical_keys',
+        )]
+        rows = [f'test {name} ... ok\r\n' for name in names]
+        complete = ''.join(rows)
+        with tempfile.TemporaryDirectory() as folder:
+            for output, status, expected in [
+                (complete, 0, True), (complete, 1, False), ('', 0, False),
+                *[(complete.replace(row, ''), 0, False) for row in rows],
+                (complete.replace('... ok', '... ignored', 1), 0, False),
+            ]:
+                with self.subTest(output=output, status=status):
+                    fixture = 'cargo() { printf "%s\\n" "$@" > args; printf "%s" "$ROWS"; return "$RC"; }\n'
+                    child = subprocess.run(['bash', '-c', fixture + script], cwd=folder,
+                                           env=dict(os.environ, RUNNER_TEMP=folder, ROWS=output, RC=str(status)),
+                                           capture_output=True, text=True)
+                    self.assertEqual(child.returncode == 0, expected, child.stderr)
+                    args = (Path(folder) / 'args').read_text().splitlines()
+                    self.assertEqual(args, ['test', '--locked', '-p', 'xtask', '--bin', 'xtask',
+                                            '--all-features', '--', '--exact', '--test-threads=1',
+                                            '--color', 'never', *names])
 
     def test_satellite_windows_and_companion_phases_refresh_the_same_deadline(self):
         paths = [ROOT / '.github/workflows/ci.yml'] + [ROOT / f'.github/workflows/{name}.yml' for name in WORKFLOWS]

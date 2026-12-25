@@ -1190,6 +1190,12 @@ fn split_command(command: &str) -> Result<(String, Vec<String>)> {
 fn resolve_executor_command(command: &str) -> Result<(String, Vec<String>)> {
     let (program, args) = split_command(command)?;
     if program == "cargo" && args.first().map(String::as_str) == Some("xtask") {
+        // A preceding Cargo test can replace target/debug/xtask. On Linux
+        // current_exe() then names a deleted file. Execute the running image
+        // directly so later proof commands use the same build.
+        #[cfg(target_os = "linux")]
+        let current_exe = PathBuf::from("/proc/self/exe");
+        #[cfg(not(target_os = "linux"))]
         let current_exe =
             env::current_exe().context("resolve current xtask executable for proof command")?;
         return Ok((
@@ -2203,6 +2209,9 @@ coverage = "cargo-llvm-cov"
             .expect("cargo xtask commands should resolve");
 
         assert_ne!(program, "cargo");
+        #[cfg(target_os = "linux")]
+        assert_eq!(program, "/proc/self/exe");
+        #[cfg(not(target_os = "linux"))]
         assert!(program.ends_with(".exe") || program.contains("xtask"));
         assert_eq!(args, vec!["docs", "--check"]);
     }

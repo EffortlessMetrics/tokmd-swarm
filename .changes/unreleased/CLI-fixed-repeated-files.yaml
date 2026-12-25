@@ -1,3 +1,3 @@
 component: CLI
 kind: fixed
-body: "Files are counted once when scan paths overlap, as in `tokmd lang . src`. `run` and `analyze` also leave out reports that an earlier run wrote to the same output directory. Totals can be lower than in 1.15.0."
+body: "Overlapping scan paths such as `tokmd lang . src` now count each file once. `run` excludes its own bundle outputs and `analyze` excludes its selected report file. Totals can be lower than in 1.15.0."
