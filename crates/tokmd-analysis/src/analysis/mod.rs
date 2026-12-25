@@ -284,6 +284,9 @@ fn analyze_input(
     );
     #[cfg(not(feature = "effort"))]
     let effort: Option<tokmd_analysis_types::EffortEstimateReport> = None;
+    // History and effort share one join, so report its gaps only once.
+    #[cfg(feature = "git")]
+    warnings.extend(inventory.unmapped_warning());
 
     Ok(receipt(
         source, req.args, derived, outputs, effort, warnings,
