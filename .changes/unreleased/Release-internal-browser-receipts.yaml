@@ -1,0 +1,3 @@
+component: Release
+kind: internal
+body: "Check the ZIP selection, reported paths, file counts and downloaded analysis in the browser release smoke test. Verify a local file after switching away from the archive."
