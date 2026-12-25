@@ -23,8 +23,8 @@ The first syntax receipt slice must:
 - keep generated and vendor paths skipped by policy unless explicitly included
   by a future caller;
 - keep large-file skips bounded by a recorded byte limit;
-- avoid network access, global parser discovery, timestamps, absolute paths,
-  and nondeterministic ordering;
+- avoid network access, global parser discovery, timestamps, implicit host
+  paths, and nondeterministic ordering;
 - leave default `tokmd analyze`, `tokmd cockpit`, `tokmd context`,
   `tokmd handoff`, FFI, Python, Node, and WASM outputs unchanged until a later
   schema-reviewed receipt promotion.
@@ -52,7 +52,8 @@ does not require network or environment-specific setup.
 
 The first syntax receipt builder accepts:
 
-- a normalized or normalizable repository-relative path;
+- a normalized or normalizable repository-relative path, with the standalone
+  Windows volume exception described below;
 - caller-supplied source text;
 - a parser option set containing the maximum syntax byte limit and generated or
   vendor skip policy;
@@ -90,8 +91,9 @@ Every receipt records:
 - derived review signals that normalize language-specific seams into advisory
   categories for later review-priority consumers.
 
-The output must avoid timestamps, absolute paths, environment-specific temporary
-directories, and nondeterministic ordering.
+The output must avoid timestamps, implicit host paths and nondeterministic
+ordering. Only explicit standalone inputs on another Windows volume may use
+an absolute label.
 
 ## Receipt Shape
 
@@ -138,7 +140,8 @@ literal backslashes in Unix filenames. Absolute inputs on the same volume
 are expressed relative to the working directory. Shared ancestors outside
 that scope do not cause a source to be marked as generated or vendored.
 An explicit input on another Windows volume keeps its full path, such as
-`D:/repo/src/lib.rs`, because no relative path to it exists.
+`D:/repo/src/lib.rs`, because no relative path to it exists. An evidence packet
+requires relative scope and rejects such inputs, including other UNC shares.
 
 The file producer opens each file and checks its size before reading its
 contents. Generated and vendor policy runs first, followed by parser support

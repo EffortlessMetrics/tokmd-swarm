@@ -69,7 +69,7 @@ fn load_lang_report(source: &str) -> Result<LangReport> {
         }
     }
 
-    if let Some(lang_path) = run_artifact_lang_path(path) {
+    if let Some(lang_path) = run_artifact_lang_path(path)? {
         return load_lang_receipt(&lang_path);
     }
 
@@ -85,44 +85,77 @@ fn is_canonical_lang_receipt(path: &Path) -> bool {
 
 /// Resolve repo-owned run artifacts without changing the existing ability to
 /// diff arbitrary source directories and files through the binding facade.
-fn run_artifact_lang_path(path: &Path) -> Option<PathBuf> {
+fn run_artifact_lang_path(path: &Path) -> Result<Option<PathBuf>> {
     let root = if path.is_dir() {
         path
-    } else if path.file_name()? == "receipt.json" {
+    } else if path.file_name() == Some("receipt.json".as_ref()) {
         path.parent().unwrap_or(path)
     } else {
-        return None;
+        return Ok(None);
     };
-    is_run_manifest(&root.join("receipt.json")).then(|| root.join("lang.json"))
+    Ok(is_run_manifest(&root.join("receipt.json"))?.then(|| root.join("lang.json")))
 }
 
 /// The name alone is not evidence. Source trees contain unrelated receipts,
 /// and tokmd context bundles use the same filename.
-fn is_run_manifest(path: &Path) -> bool {
-    // Reading a pipe or device found in a source tree could block forever.
-    if !path.is_file() {
-        return false;
-    }
-    let Some(manifest) = std::fs::read(path)
-        .ok()
-        .and_then(|content| serde_json::from_slice::<Value>(&content).ok())
-    else {
-        return false;
+fn is_run_manifest(path: &Path) -> Result<bool> {
+    // Skip devices and pipes during source discovery. A present manifest
+    // whose target cannot be inspected is different from an absent entry.
+    let entry = match path.symlink_metadata() {
+        Ok(meta) => meta,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(false),
+        Err(error) => {
+            return Err(error).with_context(|| format!("Failed to inspect {}", path.display()));
+        }
     };
-    let text = |key| manifest.get(key).and_then(Value::as_str);
-    text("mode") == Some("run")
-        || ["lang_file", "module_file", "export_file"]
-            .into_iter()
-            .all(|key| text(key).is_some())
-        || manifest
-            .get("artifacts")
-            .and_then(Value::as_array)
-            .is_some_and(|names| names.iter().any(|name| name == "lang.json"))
+    let target = if entry.is_symlink() {
+        path.metadata()
+            .with_context(|| format!("Failed to inspect {}", path.display()))?
+    } else {
+        entry
+    };
+    if !target.is_file() {
+        return Ok(false);
+    }
+    let content =
+        std::fs::read(path).with_context(|| format!("Failed to read {}", path.display()))?;
+    let Ok(manifest) = serde_json::from_slice::<Value>(&content) else {
+        return Ok(false);
+    };
+    if let Some(mode) = manifest.get("mode") {
+        return Ok(mode == "run");
+    }
+    if manifest.get("artifacts").is_none() {
+        // Current tokmd run output has no mode field.
+        return Ok(manifest.get("rows").is_none()
+            && serde_json::from_slice::<tokmd_types::RunReceipt>(&content).is_ok());
+    }
+
+    // As in the CLI, only an artifacts-only object is a legacy run.
+    #[derive(serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    struct LegacyRun {
+        artifacts: Vec<String>,
+    }
+    Ok(
+        serde_json::from_slice::<LegacyRun>(&content).is_ok_and(|run| {
+            run.artifacts
+                .iter()
+                .filter(|name| *name == "lang.json")
+                .count()
+                == 1
+        }),
+    )
 }
 
 fn load_lang_receipt(path: &Path) -> Result<LangReport> {
-    let content = std::fs::read_to_string(path)
-        .with_context(|| format!("Failed to read run language receipt {}", path.display()))?;
+    let context = || format!("Failed to read run language receipt {}", path.display());
+    anyhow::ensure!(
+        path.metadata().with_context(context)?.is_file(),
+        "{}: Expected a regular file",
+        context()
+    );
+    let content = std::fs::read_to_string(path).with_context(context)?;
     let receipt: LangReceipt = serde_json::from_str(&content)
         .with_context(|| format!("Failed to parse run language receipt {}", path.display()))?;
     Ok(receipt.report)

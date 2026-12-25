@@ -1,0 +1,3 @@
+component: CLI
+kind: changed
+body: "A `tokmd.toml` that exists but is malformed or unreadable, or a bad `TOKMD_CONFIG`, now stops the CLI before it reads legacy JSON. Version 1.15.0 silently ignored the error. Fix or remove the invalid file before upgrading. Automatic config locations that cannot be searched are still skipped, now with one stderr note."

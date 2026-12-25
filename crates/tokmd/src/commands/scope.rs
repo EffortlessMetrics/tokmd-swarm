@@ -4,6 +4,23 @@ use std::path::{Path, PathBuf};
 
 use anyhow::{Result, bail};
 
+/// Packet inputs must be portable because the manifest also records
+/// commands to run from a different checkout.
+pub(super) fn packet_scope_label(path: &Path, cwd: &Path) -> Result<String> {
+    #[cfg(windows)]
+    {
+        let drive_relative = !path.has_root()
+            && matches!(
+                path.components().next(),
+                Some(std::path::Component::Prefix(_))
+            );
+        if drive_relative || (path.has_root() && same_volume_paths(path, cwd)?.is_none()) {
+            bail!("Cannot express an evidence path relative to the current volume");
+        }
+    }
+    scope_label(path, cwd)
+}
+
 /// Retain symlinks and ".." in the caller's spelling. Resolving either
 /// would silently change which input the receipt describes.
 pub(super) fn scope_label(path: &Path, cwd: &Path) -> Result<String> {
@@ -131,7 +148,7 @@ mod tests {
     #[test]
     fn scoped_labels_keep_the_working_directory_and_native_components() -> Result<()> {
         let cwd = std::env::current_dir()?;
-        assert_eq!(scope_label(&cwd, &cwd)?, ".");
+        assert_eq!(packet_scope_label(&cwd, &cwd)?, ".");
         assert_eq!(scope_label(Path::new("./"), &cwd)?, ".");
         assert_eq!(
             scope_label(&cwd.join("src/./file.rs"), &cwd)?,
@@ -145,6 +162,33 @@ mod tests {
         assert_eq!(scope_label(Path::new(r"src/a\b.rs"), &cwd)?, r"src/a\b.rs");
         #[cfg(windows)]
         assert_eq!(scope_label(Path::new(r"src\a\b.rs"), &cwd)?, "src/a/b.rs");
+        Ok(())
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn windows_packet_inputs_must_be_relative_to_the_current_volume() -> Result<()> {
+        let cwd = Path::new(r"C:\project");
+        let share = Path::new(r"\\server\share\project");
+        for (path, base) in [
+            (r"D:src\lib.rs", cwd),
+            (r"C:src\lib.rs", cwd),
+            (r"D:\project\lib.rs", cwd),
+            (r"\\?\D:\project\lib.rs", cwd),
+            (r"\\server\share\project\lib.rs", cwd),
+            (r"\\other\share\app.ts", share),
+            (r"\\server\other\app.ts", share),
+        ] {
+            assert!(packet_scope_label(Path::new(path), base).is_err());
+        }
+        assert_eq!(
+            packet_scope_label(Path::new(r"C:\project\lib.rs"), cwd)?,
+            "lib.rs"
+        );
+        assert_eq!(
+            packet_scope_label(Path::new(r"\\server\share\project\lib.rs"), share)?,
+            "lib.rs"
+        );
         Ok(())
     }
 

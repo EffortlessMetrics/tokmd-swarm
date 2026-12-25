@@ -1,3 +1,3 @@
 component: CLI
 kind: fixed
-body: "Saved receipts can again be read from filesystems without file locks, `diff` operands and `gate` receipts and baselines can be pipes, library diffs scan source trees that contain an unrelated `receipt.json`, and `syntax` accepts inputs on another Windows drive."
+body: "Read explicitly selected Unix pipes in `diff` and `gate`, including piped baselines. Require regular files for discovered run artifacts and configured baselines. Only unsupported locks allow unlocked reads. Library diffs recognize complete run manifests and scan unrelated `receipt.json` files, and standalone `syntax` accepts inputs on another Windows drive while evidence packets keep relative scope."

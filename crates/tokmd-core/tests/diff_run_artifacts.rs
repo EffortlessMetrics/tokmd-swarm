@@ -154,6 +154,31 @@ fn unrelated_receipt_json_does_not_select_a_run() -> Result<()> {
     let root = TempDir::new().context("create fixture root")?;
     for (dir, receipt, code) in [
         ("old", r#"{"paid":true}"#, "fn a() {}\n"),
+        (
+            "other_mode",
+            r#"{"mode":"bundle","artifacts":["lang.json"]}"#,
+            "fn a() {}\nfn b() {}\n",
+        ),
+        (
+            "extra",
+            r#"{"paid":true,"artifacts":["lang.json"]}"#,
+            "fn a() {}\nfn b() {}\n",
+        ),
+        (
+            "null",
+            r#"{"artifacts":["lang.json",null]}"#,
+            "fn a() {}\nfn b() {}\n",
+        ),
+        (
+            "duplicate",
+            r#"{"artifacts":["lang.json","lang.json"]}"#,
+            "fn a() {}\nfn b() {}\n",
+        ),
+        (
+            "partial",
+            r#"{"lang_file":"lang.json","module_file":"module.json","export_file":"export.jsonl"}"#,
+            "fn a() {}\nfn b() {}\n",
+        ),
         ("invalid", "not json", "fn a() {}\nfn b() {}\n"),
         (
             "bundle",
@@ -167,7 +192,15 @@ fn unrelated_receipt_json_does_not_select_a_run() -> Result<()> {
         fs::write(source.join("receipt.json"), receipt).context("write receipt")?;
     }
     let old = root.path().join("old");
-    for dir in ["invalid", "bundle"] {
+    for dir in [
+        "invalid",
+        "bundle",
+        "other_mode",
+        "extra",
+        "null",
+        "duplicate",
+        "partial",
+    ] {
         let args = serde_json::json!({ "from": old, "to": root.path().join(dir) });
         let result: serde_json::Value = serde_json::from_str(&run_json("diff", &args.to_string()))
             .context("parse FFI envelope")?;
@@ -359,5 +392,43 @@ fn ffi_preserves_json_source_compatibility_and_canonical_receipt_errors() -> Res
         .context("FFI error has no message")?;
     ensure!(message.contains("lang.json"));
     ensure!(message.contains("missing field"));
+    Ok(())
+}
+
+#[cfg(unix)]
+#[test]
+fn discovered_run_inputs_fail_on_an_unreadable_manifest_or_a_fifo() -> Result<()> {
+    let root = TempDir::new()?;
+    let source = root.path().to_string_lossy().into_owned();
+    let settings = DiffSettings {
+        from: source.clone(),
+        to: source,
+    };
+    let manifest = root.path().join("receipt.json");
+    let lang = root.path().join("lang.json");
+    fs::write(&manifest, r#"{"mode":"run"}"#)?;
+    ensure!(
+        std::process::Command::new("mkfifo")
+            .arg(&lang)
+            .status()?
+            .success()
+    );
+    let (tx, rx) = std::sync::mpsc::channel();
+    let request = settings.clone();
+    let worker = std::thread::spawn(move || tx.send(diff_workflow(&request).map(|_| ())));
+    let error = rx
+        .recv_timeout(std::time::Duration::from_secs(5))
+        .context("diff blocked on a discovered FIFO")?
+        .err()
+        .context("accepted lang.json pipe")?;
+    ensure!(format!("{error:#}").contains("Expected a regular file"));
+    ensure!(matches!(worker.join(), Ok(Ok(()))));
+    fs::remove_file(&lang)?;
+    fs::remove_file(&manifest)?;
+    std::os::unix::fs::symlink("receipt.json", &manifest)?;
+    let failure = diff_workflow(&settings)
+        .err()
+        .context("ignored uninspectable receipt")?;
+    ensure!(format!("{failure:#}").contains("receipt.json"));
     Ok(())
 }

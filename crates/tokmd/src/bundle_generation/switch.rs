@@ -123,6 +123,17 @@ impl<'a> Switch<'a> {
         let dest = self.dest.join(name);
         fs::rename(source, &dest)?;
         self.installed.push(name);
+        // A rename keeps the private staging ACL. Give a new file the access
+        // its directory grants. A replaced file already has its own ACL back.
+        #[cfg(windows)]
+        if !self.saved.contains(&name) {
+            super::icacls(&dest, &["/reset"])?;
+            // A directory without inheritable entries leaves an empty ACL.
+            let opened = File::options().read(true).write(true).open(&dest);
+            if opened.is_err_and(|error| error.kind() == io::ErrorKind::PermissionDenied) {
+                super::icacls(&dest, &["/grant", "*S-1-3-4:F"])?;
+            }
+        }
         boundary("install", &dest)?;
         Ok(())
     }

@@ -14,7 +14,8 @@ git revision.
 The command must classify each input in this order:
 
 1. If the input exists as a filesystem path, load a language receipt from that
-   path.
+   path. A broken link still selects that entry. Report inspection failures
+   and invalid receipts without falling back to Git.
 2. If the input does not exist but is clearly path-like, fail with an invalid
    reference/path error before trying git revision resolution.
 3. Otherwise, resolve the input as a git revision.
@@ -56,7 +57,12 @@ The CLI resolves existing paths as follows.
 The shared `tokmd-core` diff facade used by the Python and Node bindings also
 accepts source paths for compatibility. It recognizes a run-artifact directory
 when `receipt.json` is a tokmd run manifest, and resolves that directory to
-`lang.json`. Any other `receipt.json` is ordinary source. A
+`lang.json`. An explicit mode other than `run` rules out a run, even if a
+legacy artifact list mentions `lang.json`. A readable, unrelated `receipt.json`
+is ordinary source. Without a mode, the facade recognizes a complete
+`RunReceipt` or a legacy object containing only a string array named
+`artifacts` with exactly one `lang.json` entry. Discovery skips pipes and devices at that name and reports
+inspection or read failures. A selected sibling must resolve to a regular file. A
 `receipt.json` input is parsed directly first when it is itself a language
 receipt; otherwise a run manifest resolves to sibling `lang.json`.
 Missing or malformed sibling language receipts fail with artifact-path context
@@ -73,15 +79,24 @@ compatible source paths.
 A missing input is classified as path-like when any of these are true:
 
 - it is an absolute path;
-- it has a file extension;
+- it has a file extension and does not resolve to a commit in the current
+  repository;
 - it starts with `./`;
 - it starts with `../`;
 - it starts with `.\\`;
 - it starts with `..\\`.
 
 Inputs that do not match those path-like rules remain eligible for git revision
-resolution. Examples include `HEAD`, `main`, branch names, tag names, and other
-extensionless ref names.
+resolution. Examples include `HEAD`, `main`, branch names, and tag names,
+including dotted names such as `v1.0.0` and `release/1.1`.
+
+The commit check applies only to inputs whose sole path-like trait is the
+extension. If git or a repository is unavailable, the check does not resolve
+and the input stays a missing path.
+For a dotted revision, a reserved bundle directory prevents a withdrawn
+receipt from being mistaken for the revision. If the receipt reappears
+during selection, read the receipt. Use `./old.json` to require a local file
+even when a commit is available under the name `old.json`.
 
 ## Outputs
 
@@ -132,6 +147,7 @@ current-behavior tests:
 
 ```bash
 cargo test --locked -p tokmd --test diff_source_identity --verbose
+cargo test --locked -p tokmd --test run_diff dotted --verbose
 cargo test -p tokmd --test cli_error_paths_w51 diff_nonexistent_before_after --verbose
 cargo test -p tokmd --test cli_error_paths_w51 --verbose
 cargo test -p tokmd --test cli_errors_w66 diff_with_nonexistent_files_produces_error --verbose

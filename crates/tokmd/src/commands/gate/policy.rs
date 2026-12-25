@@ -77,7 +77,7 @@ pub(super) fn load_baseline(
         && let Some(baseline_path) = &toml.gate.baseline
     {
         let path = configured_path(baseline_path, config.toml_path.as_deref());
-        let content = read_baseline_text(&path)?;
+        let content = crate::receipt_input::read_configured_baseline(&path)?;
         let value: serde_json::Value = serde_json::from_str(&content)
             .with_context(|| format!("Failed to parse baseline JSON from {}", path.display()))?;
         return Ok(Some(value));

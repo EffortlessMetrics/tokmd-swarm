@@ -223,6 +223,12 @@ The `1.15.0` entry is staged by the unreleased stable-prep commit but remains
 unsupported until the pre-tag candidate and exact-tag verification receipts pass.
 Each new stable tag must re-enter the verification gate and be added to the
 Action's supported-tag set before its container runtime is called supported.
+`cargo xtask bump` stages the exact RC or stable tag and removes previous
+prerelease tags. Keep one literal `container_supported_tags` assignment with
+one space between concrete versions. `cargo xtask version-consistency`
+requires the workspace version and rejects duplicates, mutable aliases,
+build metadata and stale prereleases. Staging does not mean the tag has
+passed the gate.
 
 ## Claim Boundary
 
