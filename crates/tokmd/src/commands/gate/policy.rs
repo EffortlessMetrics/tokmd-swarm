@@ -87,7 +87,7 @@ pub(super) fn load_baseline(
 }
 
 fn read_baseline_text(path: &std::path::Path) -> Result<String> {
-    crate::receipt_input::read_gate_json(path, crate::receipt_input::FileRole::Baseline)
+    crate::receipt_input::read_operand(path, Some(crate::receipt_input::FileRole::Baseline))
 }
 
 /// Load ratchet config from file or TOML config.

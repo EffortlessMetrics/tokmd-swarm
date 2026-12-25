@@ -1,5 +1,6 @@
 //! Select a run artifact without treating a broken link as a missing name.
 
+use std::fs::{File, TryLockError};
 use std::io::Read;
 use std::path::{Path, PathBuf};
 
@@ -136,9 +137,28 @@ pub(crate) fn read_text(path: &Path) -> Result<String> {
     read_checked(path, None)
 }
 
-#[cfg(feature = "analysis")]
-pub(crate) fn read_gate_json(path: &Path, role: FileRole) -> Result<String> {
-    read_checked(path, Some(role))
+/// Read an input the caller named, which may be a pipe such as `<(command)`.
+/// Artifacts found inside a directory must use `read_text` instead.
+pub(crate) fn read_operand(path: &Path, role: Option<FileRole>) -> Result<String> {
+    #[cfg(unix)]
+    if is_stream(path) {
+        return std::fs::read_to_string(path).with_context(|| ReadContext {
+            role,
+            path: path.to_owned(),
+        });
+    }
+    read_checked(path, role)
+}
+
+/// A pipe or an unlinked here-document behind `/dev/fd` has no filename to
+/// resolve, and no bundle switch can replace it.
+#[cfg(unix)]
+fn is_stream(path: &Path) -> bool {
+    use std::os::unix::fs::{FileTypeExt, MetadataExt};
+
+    path.metadata().is_ok_and(|meta| {
+        meta.file_type().is_fifo() || (meta.nlink() == 0 && path.canonicalize().is_err())
+    })
 }
 
 fn read_checked(path: &Path, role: Option<FileRole>) -> Result<String> {
@@ -179,7 +199,12 @@ fn read_checked(path: &Path, role: Option<FileRole>) -> Result<String> {
     if !metadata.is_file() {
         return Err(InputProblem::NotRegular(path.to_owned())).with_context(context);
     }
-    let text = read_locked(source).with_context(context)?;
+    let text = File::open(source)
+        .and_then(|file| {
+            let lock = file.try_lock_shared();
+            read_locked(file, lock)
+        })
+        .with_context(context)?;
     ensure_available(parent).with_context(context)?;
     if let Some(dir) = target_parent {
         ensure_available(dir).with_context(context)?;
@@ -190,20 +215,52 @@ fn read_checked(path: &Path, role: Option<FileRole>) -> Result<String> {
 // Preserve the platform's original directory error, including on Windows
 // where opening a directory for reading may fail with PermissionDenied.
 fn directory_error(source: &Path, role: FileRole) -> anyhow::Error {
-    let error = match std::fs::File::open(source).and_then(|mut file| file.read(&mut [0])) {
+    let error = match File::open(source).and_then(|mut file| file.read(&mut [0])) {
         Err(error) => anyhow::Error::new(error),
         Ok(_) => anyhow::anyhow!("Input changed while reading"),
     };
     error.context(DirectoryRead(role))
 }
 
-fn read_locked(source: &Path) -> std::io::Result<String> {
+fn read_locked(mut file: File, lock: Result<(), TryLockError>) -> std::io::Result<String> {
     // A switch preserves existing file objects. A check of the directory
     // alone cannot detect two generations read through one file handle.
-    let mut file = std::fs::File::open(source)?;
-    file.try_lock_shared().map_err(std::io::Error::from)?;
+    let locked = match lock {
+        Ok(()) => true,
+        Err(error @ TryLockError::WouldBlock) => return Err(error.into()),
+        // Some network and virtual filesystems have no advisory locks, and the
+        // error code varies. Only contention shows that a writer is active.
+        Err(TryLockError::Error(_)) => false,
+    };
     let mut text = String::new();
     let read = file.read_to_string(&mut text);
-    read.and(file.unlock())?;
+    if locked {
+        read.and(file.unlock())?;
+    } else {
+        read?;
+    }
     Ok(text)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_a_contended_lock_prevents_reading() -> Result<()> {
+        let dir = tempfile::tempdir()?;
+        let path = dir.path().join("lang.json");
+        std::fs::write(&path, "saved")?;
+        let unavailable = std::io::Error::from(std::io::ErrorKind::Unsupported);
+        assert_eq!(
+            read_locked(File::open(&path)?, Err(TryLockError::Error(unavailable)))?,
+            "saved"
+        );
+        let busy = read_locked(File::open(&path)?, Err(TryLockError::WouldBlock));
+        assert_eq!(
+            busy.err().map(|error| error.kind()),
+            Some(std::io::ErrorKind::WouldBlock)
+        );
+        Ok(())
+    }
 }

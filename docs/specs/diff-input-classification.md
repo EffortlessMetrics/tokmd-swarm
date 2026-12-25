@@ -45,17 +45,20 @@ The CLI resolves existing paths as follows.
   `artifacts`) is ambiguous even when the conflicting value is `null`.
 - A directory selects its `receipt.json` when present. Only an absent manifest
   permits loading `lang.json` directly. A dangling link counts as present.
-- Inputs must resolve to regular files. Language and run receipts must match
-  the current core receipt schema version. Missing, unreadable, malformed,
-  incompatible or ambiguous inputs fail with source context. The CLI never
-  substitutes an unrelated sibling.
+- A directly selected input may also be a pipe, including shell process
+  substitution and `/dev/stdin`. All other inputs, including every artifact
+  found through a directory or manifest, must resolve to regular files.
+- Language and run receipts must match the current core receipt schema version.
+  Missing, unreadable, malformed, incompatible or ambiguous inputs fail with
+  source context. The CLI never substitutes an unrelated sibling.
 - JSON and Markdown output identify the selected source on each side.
 
 The shared `tokmd-core` diff facade used by the Python and Node bindings also
 accepts source paths for compatibility. It recognizes a run-artifact directory
-when `receipt.json` is present, and resolves that directory to `lang.json`. A
+when `receipt.json` is a tokmd run manifest, and resolves that directory to
+`lang.json`. Any other `receipt.json` is ordinary source. A
 `receipt.json` input is parsed directly first when it is itself a language
-receipt; otherwise an existing manifest resolves to sibling `lang.json`.
+receipt; otherwise a run manifest resolves to sibling `lang.json`.
 Missing or malformed sibling language receipts fail with artifact-path context
 rather than falling back to scanning JSON artifacts as source. A source
 directory that merely contains a file named `lang.json` remains a source scan.

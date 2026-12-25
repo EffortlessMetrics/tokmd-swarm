@@ -150,6 +150,72 @@ fn source_directory_with_lang_json_but_no_manifest_is_scanned() -> Result<()> {
 }
 
 #[test]
+fn unrelated_receipt_json_does_not_select_a_run() -> Result<()> {
+    let root = TempDir::new().context("create fixture root")?;
+    for (dir, receipt, code) in [
+        ("old", r#"{"paid":true}"#, "fn a() {}\n"),
+        ("invalid", "not json", "fn a() {}\nfn b() {}\n"),
+        (
+            "bundle",
+            r#"{"mode":"bundle","artifacts":[{"name":"lang.json"}]}"#,
+            "fn a() {}\nfn b() {}\n",
+        ),
+    ] {
+        let source = root.path().join(dir);
+        fs::create_dir(&source).context("create source directory")?;
+        fs::write(source.join("lib.rs"), code).context("write source")?;
+        fs::write(source.join("receipt.json"), receipt).context("write receipt")?;
+    }
+    let old = root.path().join("old");
+    for dir in ["invalid", "bundle"] {
+        let args = serde_json::json!({ "from": old, "to": root.path().join(dir) });
+        let result: serde_json::Value = serde_json::from_str(&run_json("diff", &args.to_string()))
+            .context("parse FFI envelope")?;
+        ensure!(
+            result.pointer("/data/totals/delta_code") == Some(&serde_json::json!(1)),
+            "{dir}: {result}"
+        );
+    }
+
+    let diff = diff_workflow(&DiffSettings {
+        from: old.join("receipt.json").to_string_lossy().into_owned(),
+        to: old.join("lib.rs").to_string_lossy().into_owned(),
+    })
+    .context("diff an unrelated receipt file")?;
+    ensure!(
+        diff.diff_rows
+            .iter()
+            .any(|row| row.lang == "JSON" && row.old_code > 0)
+    );
+    Ok(())
+}
+
+#[test]
+fn written_run_manifests_select_their_language_receipt() -> Result<()> {
+    for manifest in [
+        r#"{"schema_version":2,"generated_at_ms":0,"lang_file":"lang.json","module_file":"module.json","export_file":"export.jsonl"}"#,
+        r#"{"artifacts":["lang.json","module.json"]}"#,
+    ] {
+        let root = fixture_runs()?;
+        for run in ["run-old", "run-new"] {
+            fs::write(root.path().join(run).join("receipt.json"), manifest)
+                .context("write manifest")?;
+        }
+        let diff = diff_workflow(&DiffSettings {
+            from: root.path().join("run-old").to_string_lossy().into_owned(),
+            to: root
+                .path()
+                .join("run-new/receipt.json")
+                .to_string_lossy()
+                .into_owned(),
+        })
+        .context("diff written runs")?;
+        assert_artifact_delta(&diff)?;
+    }
+    Ok(())
+}
+
+#[test]
 fn missing_receipt_json_does_not_load_an_unrelated_sibling() -> Result<()> {
     let root = fixture_runs()?;
     let missing = root.path().join("missing/receipt.json");

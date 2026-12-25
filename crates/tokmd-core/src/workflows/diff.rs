@@ -3,6 +3,7 @@
 use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result};
+use serde_json::Value;
 use tokmd_types::{DiffReceipt, LangReceipt, LangReport};
 
 use crate::settings::{DiffSettings, LangSettings, ScanSettings};
@@ -85,16 +86,34 @@ fn is_canonical_lang_receipt(path: &Path) -> bool {
 /// Resolve repo-owned run artifacts without changing the existing ability to
 /// diff arbitrary source directories and files through the binding facade.
 fn run_artifact_lang_path(path: &Path) -> Option<PathBuf> {
-    if path.is_dir() {
-        let lang_path = path.join("lang.json");
-        if path.join("receipt.json").is_file() {
-            return Some(lang_path);
-        }
+    let root = if path.is_dir() {
+        path
+    } else if path.file_name()? == "receipt.json" {
+        path.parent().unwrap_or(path)
+    } else {
         return None;
-    }
+    };
+    is_run_manifest(&root.join("receipt.json")).then(|| root.join("lang.json"))
+}
 
-    (path.is_file() && path.file_name()? == "receipt.json")
-        .then(|| path.parent().unwrap_or(path).join("lang.json"))
+/// The name alone is not evidence. Source trees contain unrelated receipts,
+/// and tokmd context bundles use the same filename.
+fn is_run_manifest(path: &Path) -> bool {
+    let Some(manifest) = std::fs::read(path)
+        .ok()
+        .and_then(|content| serde_json::from_slice::<Value>(&content).ok())
+    else {
+        return false;
+    };
+    let text = |key| manifest.get(key).and_then(Value::as_str);
+    text("mode") == Some("run")
+        || ["lang_file", "module_file", "export_file"]
+            .into_iter()
+            .all(|key| text(key).is_some())
+        || manifest
+            .get("artifacts")
+            .and_then(Value::as_array)
+            .is_some_and(|names| names.iter().any(|name| name == "lang.json"))
 }
 
 fn load_lang_receipt(path: &Path) -> Result<LangReport> {

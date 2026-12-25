@@ -430,7 +430,7 @@ fn bare_legacy_receipt_resolves_once_and_stays_within_its_run() -> Result<()> {
 
 #[cfg(unix)]
 #[test]
-fn non_regular_receipts_are_rejected_before_opening() -> Result<()> {
+fn a_discovered_pipe_is_rejected_before_opening() -> Result<()> {
     let root = tempdir()?;
     let run = root.path().join("run");
     fs::create_dir(&run)?;
@@ -441,21 +441,74 @@ fn non_regular_receipts_are_rejected_before_opening() -> Result<()> {
     Command::new("mkfifo").arg(&from).assert().success();
 
     // No writer connects to this FIFO. Opening it for reading would hang.
-    for input in [&run, &from] {
-        tokmd()
-            .timeout(Duration::from_secs(3))
-            .args(["diff", "--format", "json"])
-            .arg(input)
-            .arg(&to)
-            .assert()
-            .code(1)
-            .stdout("")
-            .stderr(predicates::str::contains("regular file"))
-            .stderr(predicates::str::contains(from.display().to_string()));
-    }
+    tokmd()
+        .timeout(Duration::from_secs(3))
+        .args(["diff", "--format", "json"])
+        .arg(&run)
+        .arg(&to)
+        .assert()
+        .code(1)
+        .stdout("")
+        .stderr(predicates::str::contains("regular file"))
+        .stderr(predicates::str::contains(from.display().to_string()));
 
     fs::remove_file(&from)?;
     assert_delta(&run, &to)
+}
+
+#[cfg(unix)]
+#[test]
+fn selected_pipes_and_unlinked_descriptors_are_read() -> Result<()> {
+    let root = tempdir()?;
+    let to = root.path().join("new.json");
+    fs::write(&to, receipt(25))?;
+    let diff = |from: &Path| {
+        let mut command = tokmd();
+        command
+            .timeout(Duration::from_secs(10))
+            .args(["diff", "--format", "json"])
+            .arg(from)
+            .arg(&to);
+        command
+    };
+    let stdin = Path::new("/dev/stdin");
+    diff(stdin)
+        .write_stdin(receipt(10))
+        .assert()
+        .success()
+        .stdout(predicates::str::contains(r#""delta_code":15"#));
+
+    let fifo = root.path().join("old.json");
+    Command::new("mkfifo").arg(&fifo).assert().success();
+    let writer = std::thread::spawn({
+        let fifo = fifo.clone();
+        move || fs::write(fifo, receipt(10))
+    });
+    diff(&fifo)
+        .assert()
+        .success()
+        .stdout(predicates::str::contains(r#""delta_code":15"#));
+    writer
+        .join()
+        .map_err(|_| anyhow::anyhow!("pipe writer panicked"))??;
+
+    // Shells can store a here-document in a file that no longer has a name.
+    let unlinked = root.path().join("unlinked.json");
+    fs::write(&unlinked, receipt(10))?;
+    let file = fs::File::open(&unlinked)?;
+    fs::remove_file(&unlinked)?;
+    let output = std::process::Command::new(env!("CARGO_BIN_EXE_tokmd"))
+        .args(["diff", "--format", "json"])
+        .arg(stdin)
+        .arg(&to)
+        .stdin(file)
+        .output()?;
+    anyhow::ensure!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    Ok(())
 }
 
 #[cfg(unix)]

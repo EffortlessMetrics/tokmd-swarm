@@ -137,8 +137,8 @@ policy checks both names. Paths use `/` between components and preserve
 literal backslashes in Unix filenames. Absolute inputs on the same volume
 are expressed relative to the working directory. Shared ancestors outside
 that scope do not cause a source to be marked as generated or vendored.
-An explicit input on another volume produces an error because it cannot
-be expressed in this path namespace.
+An explicit input on another Windows volume keeps its full path, such as
+`D:/repo/src/lib.rs`, because no relative path to it exists.
 
 The file producer opens each file and checks its size before reading its
 contents. Generated and vendor policy runs first, followed by parser support
