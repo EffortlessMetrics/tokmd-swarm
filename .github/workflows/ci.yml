@@ -603,6 +603,7 @@ jobs:
       nix: ${{ steps.detect.outputs.nix }}
       release: ${{ steps.detect.outputs.release }}
       windows_path: ${{ steps.detect.outputs.windows_path }}
+      windows_changelog: ${{ steps.detect.outputs.windows_changelog }}
       core_receipts: ${{ steps.detect.outputs.core_receipts }}
       analysis: ${{ steps.detect.outputs.analysis }}
     steps:
@@ -836,9 +837,39 @@ jobs:
     - name: Run tests
       if: ${{ steps.phase_budget_4.outcome == 'success' }}
       timeout-minutes: ${{ fromJSON(steps.phase_budget_4.outputs.minutes || '1') }}
-      run: cargo test --all-features --verbose
       env:
         CI: true
+      run: |
+        Write-Output '::add-matcher::ci/rust-test-matcher.json'
+        cargo test --all-features --verbose
+
+    - name: Allocate phase 5 budget
+      id: phase_budget_5
+      if: ${{ steps.job_budget.outcome == 'success' && needs.detect.outputs.windows_changelog == 'true' }}
+      shell: bash
+      run: python scripts/ci_budget.py allowance --reserve-seconds 0 --max-minutes 20
+
+    - name: Check staged fragments and junctions
+      if: ${{ steps.phase_budget_5.outcome == 'success' }}
+      timeout-minutes: ${{ fromJSON(steps.phase_budget_5.outputs.minutes || '1') }}
+      shell: bash
+      run: |
+        set -euo pipefail
+        tests=(
+          tasks::changelog::tests::hooks_install_rejects_an_aliased_directory
+          tasks::changelog::tests::fragment_creation_rejects_directory_aliases
+          tasks::changelog::tests::staged_validation_uses_index_content_and_rejects_noncanonical_keys
+        )
+        log="$RUNNER_TEMP/changelog-tests.log"
+        cargo test --locked -p xtask --bin xtask --all-features -- \
+          --exact --test-threads=1 --color never "${tests[@]}" | tee "$log"
+        # A stale Cargo filter can succeed without running any matching test.
+        for name in "${tests[@]}"; do
+          if ! tr -d '\r' < "$log" | grep -Fx "test $name ... ok" > /dev/null; then
+            echo "Expected a passing result for $name" >&2
+            exit 1
+          fi
+        done
 
     - name: Finalize shared qualification budget
       if: ${{ always() && steps.job_budget.outcome == 'success' }}
@@ -907,9 +938,11 @@ jobs:
     - name: Run tests
       if: ${{ steps.phase_budget_4.outcome == 'success' }}
       timeout-minutes: ${{ fromJSON(steps.phase_budget_4.outputs.minutes || '1') }}
-      run: cargo test --all-features --verbose
       env:
         CI: true
+      run: |
+        echo '::add-matcher::ci/rust-test-matcher.json'
+        cargo test --all-features --verbose
 
     - name: Finalize shared qualification budget
       if: ${{ always() && steps.job_budget.outcome == 'success' }}
