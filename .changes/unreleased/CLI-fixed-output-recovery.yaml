@@ -1,3 +1,3 @@
 component: CLI
 kind: fixed
-body: "Commands that write an output directory recover it after an earlier process was killed before replacing files. Upgrading can make a passing setup fail: a directory that another tokmd process is writing is refused, and one whose writer was killed while replacing files stays blocked until you delete its `.tokmd-bundle-stage`."
+body: "Commands that write an output directory recover it after an earlier process was killed before replacing files, where file locks are available. Upgrading can make a passing setup fail: a directory that another tokmd process is writing is refused, and one whose writer was killed while replacing files stays blocked until you delete its `.tokmd-bundle-stage`."

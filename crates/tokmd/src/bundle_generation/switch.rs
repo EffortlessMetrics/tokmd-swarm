@@ -34,7 +34,8 @@ pub(super) fn replace_and_retire(
     };
 
     if let Some(owner) = &generation.owner {
-        owner.set_len(1)?;
+        // Resizing through a renamed handle fails on Windows drives in WSL.
+        (&*owner).write_all(b"x")?;
     }
     // On an interrupted switch or a failed recovery, leave the reservation and backups intact.
     generation.keep = true;

@@ -375,10 +375,10 @@ impl Generation {
         } else {
             members().for_each(remove);
         }
-        if let Some(owner) = self.owner.take() {
+        if let Some(mut owner) = self.owner.take() {
             // Another process may have opened the marker already. Its content
             // stops that process from taking over the next writer's directory.
-            owner.set_len(1)?;
+            owner.write_all(b"x")?;
             fs::remove_file(self.stage.join(OWNER))?;
         }
         fs::remove_dir(&self.stage)
