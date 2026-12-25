@@ -1,0 +1,3 @@
+component: Release
+kind: internal
+body: "Stage the exact release tag for the Action container runtime during version bumps. The version consistency check now fails when `action.yml` does not list the workspace version in `container_supported_tags`; run `cargo xtask bump` or add the tag before release."

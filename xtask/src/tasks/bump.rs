@@ -15,7 +15,9 @@ use super::dates;
 use anyhow::{Context, Result, bail};
 use serde_json::Value as JsonValue;
 
-use super::action_manifest::update_action_default_version;
+use super::action_manifest::{
+    extract_action_container_tags, update_action_container_tags, update_action_default_version,
+};
 use super::workspace::find_workspace_root;
 use crate::cli::BumpArgs;
 
@@ -137,6 +139,17 @@ pub fn run(args: BumpArgs) -> Result<()> {
             old_action_version, args.version
         ));
     }
+    let updated_action = update_action_container_tags(&updated_action, &args.version)?;
+    let old_container_tags = extract_action_container_tags(&action_content);
+    let new_container_tags = extract_action_container_tags(&updated_action);
+    if let (Some(old), Some(new)) = (old_container_tags, new_container_tags)
+        && old != new
+    {
+        changes.push(format!(
+            "action.yml: container_supported_tags = \"{old}\" -> \"{new}\""
+        ));
+    }
+    let action_changed = updated_action != action_content;
 
     // 5. Keep the software citation record lockstep with the release metadata.
     let citation_path = workspace_root.join(CITATION_FILE);
@@ -197,7 +210,7 @@ pub fn run(args: BumpArgs) -> Result<()> {
     fs::write(&cargo_toml_path, &final_content).context("Failed to write root Cargo.toml")?;
     println!("\nWrote: {}", cargo_toml_path.display());
 
-    if old_action_version != args.version {
+    if action_changed {
         fs::write(&action_path, &updated_action).context("Failed to write action.yml")?;
         println!("Wrote: {}", action_path.display());
     }
@@ -227,7 +240,7 @@ pub fn run(args: BumpArgs) -> Result<()> {
     println!("Version bumped: {} -> {}", current_version, args.version);
     println!(
         "Files modified: {}",
-        1 + usize::from(old_action_version != args.version)
+        1 + usize::from(action_changed)
             + usize::from(
                 old_citation_version != args.version || old_citation_date != release_date
             )
@@ -772,6 +785,29 @@ edition = "2021"
         assert!(updated.contains("version:\n  default: 'outer'"));
         assert!(updated.contains("inputs:\n  version:\n    default: '1.15.0'"));
         assert!(updated.contains("  paths:\n    default: '.'"));
+        Ok(())
+    }
+
+    #[test]
+    fn container_tags_keep_stable_releases_and_replace_prereleases() -> Result<()> {
+        let action =
+            |tags: &str| format!("  a: 1\n    container_supported_tags=\"{tags}\"\n  b: 2");
+
+        for (old, version, new) in [
+            ("1.14.0 1.15.0", "1.15.1", "1.14.0 1.15.0 1.15.1"),
+            ("1.14.0", "1.15.0-rc.1", "1.14.0 1.15.0-rc.1"),
+            ("1.14.0 1.15.0-rc.1", "1.15.0-rc.2", "1.14.0 1.15.0-rc.2"),
+            ("1.14.0 1.15.0-rc.2", "1.15.0", "1.14.0 1.15.0"),
+            ("1.14.0 1.15.0", "1.15.0", "1.14.0 1.15.0"),
+        ] {
+            assert_eq!(
+                update_action_container_tags(&action(old), version)?,
+                action(new)
+            );
+        }
+
+        assert!(update_action_container_tags("inputs:\n", "1.15.1").is_err());
+        assert!(update_action_container_tags(&action("latest"), "1.15.1").is_err());
         Ok(())
     }
 

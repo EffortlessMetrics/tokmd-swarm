@@ -1,4 +1,5 @@
 use anyhow::{Context, Result};
+use semver::Version;
 
 pub(crate) fn update_action_default_version(
     content: &str,
@@ -76,4 +77,36 @@ pub(crate) fn extract_action_default_version(content: &str) -> Option<&str> {
         }
     }
     None
+}
+
+/// Stage the exact release tag for `runtime: container`.
+///
+/// Verified stable tags stay. Prerelease tags are dropped because only the
+/// exact RC or stable tag being released may be staged.
+pub(crate) fn update_action_container_tags(content: &str, new_version: &str) -> Result<String> {
+    let old_tags = extract_action_container_tags(content)
+        .context("Missing container_supported_tags in action.yml")?;
+    let mut tags = Vec::new();
+    for tag in old_tags.split_whitespace() {
+        let version = Version::parse(tag).with_context(|| {
+            format!("container_supported_tags in action.yml has a non-concrete tag: {tag:?}")
+        })?;
+        if version.pre.is_empty() && tag != new_version {
+            tags.push(tag);
+        }
+    }
+    tags.push(new_version);
+    Ok(content.replacen(
+        &format!("container_supported_tags=\"{old_tags}\""),
+        &format!("container_supported_tags=\"{}\"", tags.join(" ")),
+        1,
+    ))
+}
+
+pub(crate) fn extract_action_container_tags(content: &str) -> Option<&str> {
+    content.lines().find_map(|line| {
+        line.trim()
+            .strip_prefix("container_supported_tags=\"")?
+            .strip_suffix('"')
+    })
 }
