@@ -1,0 +1,13 @@
+{
+  "problemMatcher": [
+    {
+      "owner": "tokmd-rust-tests",
+      "pattern": [
+        {
+          "regexp": "^(test \\S{1,512} \\.\\.\\. FAILED|thread '[^']{1,512}'(?: \\([0-9]+\\))? panicked at .{1,512}\\.rs:[0-9]+:[0-9]+:|error: test failed, to rerun pass .{1,512})$",
+          "message": 1
+        }
+      ]
+    }
+  ]
+}

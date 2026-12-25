@@ -14,6 +14,22 @@ head alone cannot prove the tree, parent or workflow of a later push. The
 existing native job limits on non-PR companion workflows are separate.
 A work deadline does not cap queue delay or service cleanup.
 
+For Rust changes, `cargo --locked xtask check-no-panic-family --strict`
+can catch new findings before submitting a request. The affected command
+plan may omit this check even when the hosted policy will run it.
+
+For a PR that changes `.githooks/pre-commit`, `.githooks/pre-push`,
+`xtask/src/tasks/changelog.rs` or Rust files under `xtask/src/tasks/changelog/`,
+set the `windows` label before qualification to exercise the staged index and
+both junction guards on Windows. These three xtask tests run after the
+default tests within the same job and deadline. Changing a release note
+alone leaves this step off.
+
+The Windows and macOS test steps register a GitHub problem matcher for
+failed Rust test names, panic locations and Cargo's rerun commands. Check
+the job annotations first if a large verbose log does not open. Cargo's
+exit status still decides the step result. macOS runs on pushes to main.
+
 ## Request and subject
 
 Use exactly one PR-body manifest per request.
