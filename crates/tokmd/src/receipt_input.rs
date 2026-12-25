@@ -175,20 +175,37 @@ pub(crate) fn is_stream_operand(path: &Path) -> bool {
     is_descriptor(path) || path.metadata().is_ok_and(|meta| is_pipe(&meta))
 }
 
+#[cfg(unix)]
+fn is_pipe_or_unlinked_file(meta: &std::fs::Metadata) -> bool {
+    use std::os::unix::fs::MetadataExt;
+    is_pipe(meta) || (meta.is_file() && meta.nlink() == 0)
+}
+
 /// Linux names anonymous pipes and deleted files in /proc without a
 /// resolvable pathname. Only the explicit descriptor can open that object.
 fn resolve_target(path: &Path, operand: bool) -> std::io::Result<Option<PathBuf>> {
     #[cfg(not(unix))]
     let _ = operand;
+    // Darwin's /dev/stdin points to fd/0. Its devfs descriptor has no
+    // stable filename for realpath to recover. Keep that device path, so
+    // both the pipe and an unlinked file open the inherited descriptor.
+    // Inspect the device entry itself. Links (including Linux procfs) and
+    // still-named regular files must keep the normal reservation checks.
+    #[cfg(unix)]
+    if operand && path == Path::new("/dev/stdin") {
+        let target = Path::new("/dev").join(path.read_link()?);
+        if target == Path::new("/dev/fd/0") && is_pipe_or_unlinked_file(&target.symlink_metadata()?)
+        {
+            return Ok(Some(target));
+        }
+    }
     match path.canonicalize() {
         Ok(target) => Ok(Some(target)),
         #[cfg(unix)]
         Err(error)
             if operand && is_descriptor(path) && error.kind() == std::io::ErrorKind::NotFound =>
         {
-            use std::os::unix::fs::MetadataExt;
-            let meta = path.metadata()?;
-            if is_pipe(&meta) || (meta.is_file() && meta.nlink() == 0) {
+            if is_pipe_or_unlinked_file(&path.metadata()?) {
                 Ok(None)
             } else {
                 Err(error)
@@ -286,6 +303,21 @@ fn read_locked(mut file: File, lock: Result<(), TryLockError>) -> std::io::Resul
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(unix)]
+    #[test]
+    fn descriptor_shortcut_excludes_links_and_named_files() -> Result<()> {
+        let dir = tempfile::tempdir()?;
+        let name = dir.path().join("lang.json");
+        let link = dir.path().join("link");
+        let file = File::create(&name)?;
+        std::os::unix::fs::symlink(&name, &link)?;
+        assert!(!is_pipe_or_unlinked_file(&link.symlink_metadata()?));
+        assert!(!is_pipe_or_unlinked_file(&file.metadata()?));
+        std::fs::remove_file(&name)?;
+        assert!(is_pipe_or_unlinked_file(&file.metadata()?));
+        Ok(())
+    }
 
     #[cfg(target_os = "linux")]
     #[test]
