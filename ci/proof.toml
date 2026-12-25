@@ -137,6 +137,7 @@ paths = [
   ".factory/skills/review-guidelines/SKILL.md",
   ".github/agents/ci-fix-forward.agent.md",
   "ci/proof.toml",
+  "ci/rust-test-matcher.json",
   "codecov.yml",
   "fixtures/ci-gate-contract/**",
   "fixtures/tokmd-packets/**",

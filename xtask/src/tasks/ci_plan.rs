@@ -1108,6 +1108,14 @@ fn render_github_outputs(plan: &PlanOutput) -> String {
         hit("release") || glob_changed("crates/", "/Cargo.toml"),
     );
     outputs.insert("wasm", hit("wasm"));
+    // Refine an existing Windows job without selecting it for every release note.
+    outputs.insert(
+        "windows_changelog",
+        changed(".githooks/pre-commit")
+            || changed(".githooks/pre-push")
+            || changed("xtask/src/tasks/changelog.rs")
+            || glob_changed("xtask/src/tasks/changelog/", ".rs"),
+    );
     outputs.insert("windows_path", hit("git_io"));
 
     let mut out = String::new();
@@ -2025,6 +2033,29 @@ mod tests {
         assert_eq!(actuals["typos"], vec![30.0]);
         assert_eq!(actuals["version_consistency"], vec![120.0]);
         assert_eq!(actuals["wasm_compile_test"], vec![360.0]);
+    }
+
+    #[test]
+    fn changelog_proof_only_refines_an_already_selected_windows_job() {
+        let mut plan = plan_for_budget("normal", 0, Vec::new());
+        for (path, selected) in [
+            (".githooks/pre-commit", true),
+            (".githooks/pre-push", true),
+            ("xtask/src/tasks/changelog.rs", true),
+            ("xtask/src/tasks/changelog/check.rs", true),
+            ("xtask/src/tasks/changelog/future.rs", true),
+            ("xtask/src/tasks/changelog-extra.rs", false),
+            ("xtask/src/tasks/changelog/notes.md", false),
+            ("xtask/src/tasks/ci_plan.rs", false),
+            (".changes/unreleased/CLI-fixed.yaml", false),
+            ("crates/tokmd/src/main.rs", false),
+        ] {
+            plan.changed_files = vec!["README.md".into(), path.into()];
+            let output = render_github_outputs(&plan);
+            let expected = format!("windows_changelog={selected}");
+            assert!(output.lines().any(|s| s == expected), "{path}: {output}");
+            assert!(output.contains("windows_path=false\n"), "{path}: {output}");
+        }
     }
 
     #[test]
