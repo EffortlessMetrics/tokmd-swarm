@@ -7,6 +7,7 @@
 //! - Requires confirmation for actual publishing (or explicit --yes)
 
 use std::collections::{BTreeMap, BTreeSet, HashSet};
+use std::ffi::OsString;
 use std::fs;
 use std::fs::File;
 use std::io::{self, IsTerminal, Write};
@@ -203,20 +204,31 @@ fn acquire_publish_receipt_lock(
         fs::create_dir_all(parent)
             .with_context(|| format!("create publication receipt parent {}", parent.display()))?;
     }
-    let lock_path = PathBuf::from(format!("{}.lock", path.display()));
+    // Display text can map a native path to a different sibling or parent.
+    let mut lock_name = path.as_os_str().to_owned();
+    lock_name.push(".lock");
+    let lock_path = PathBuf::from(lock_name);
     let mut file = fs::OpenOptions::new()
         .create_new(true)
         .write(true)
         .open(&lock_path)
-        .with_context(|| {
-            format!(
-                "publication receipt lock {} already exists; another publisher may be active (remove it only after proving no publisher owns it)",
-                lock_path.display()
-            )
+        .map_err(|error| {
+            let detail = if error.kind() == io::ErrorKind::AlreadyExists {
+                format!(
+                    "publication receipt lock {lock_path:?} already exists. Another publisher may be active. Remove the lock only after proving no publisher owns it"
+                )
+            } else {
+                format!("create publication receipt lock {lock_path:?}")
+            };
+            anyhow!(error).context(detail)
         })?;
     writeln!(file, "pid={}", std::process::id())?;
     writeln!(file, "lock_nonce={}", receipt_nonce())?;
-    writeln!(file, "receipt_path={}", path.display())?;
+    if let Some(name) = path.to_str() {
+        writeln!(file, "receipt_path={name}")?;
+    } else {
+        writeln!(file, "receipt_path_native={path:?}")?;
+    }
     if let Some(identity) = identity {
         writeln!(file, "identity_digest={}", canonical_digest(identity)?)?;
     }
@@ -235,33 +247,37 @@ fn validated_publish_receipt_path(path: &Path, workspace_root: &Path) -> Result<
         bail!("publication receipt paths must not contain `..`");
     }
 
-    let workspace_root = canonicalize_with_missing_tail(workspace_root)?;
-    let target_root = canonicalize_with_missing_tail(&workspace_root.join("target"))?;
-    let absolute_path = if path.is_absolute() {
-        path.to_path_buf()
-    } else {
-        workspace_root.join(path)
-    };
-    let resolved_path = canonicalize_with_missing_tail(&absolute_path)?;
+    if !path.is_absolute() && !path.starts_with("target") {
+        bail!(
+            "a relative publication receipt must be under ignored target/; use target/publishing/publish-receipt.json"
+        );
+    }
 
-    if path.is_absolute() {
-        if path_is_within(&resolved_path, &workspace_root)
-            && !path_is_within(&resolved_path, &target_root)
-        {
-            bail!(
-                "a receipt inside the worktree must be under ignored target/; use target/publishing/publish-receipt.json or a path outside the worktree"
-            );
-        }
-    } else {
-        let mut components = path.components();
-        if components
-            .next()
-            .is_none_or(|component| component.as_os_str() != "target")
-        {
-            bail!(
-                "a relative publication receipt must be under ignored target/; use target/publishing/publish-receipt.json"
-            );
-        }
+    // file_name() strips trailing separators and "/.". Those spellings
+    // require a directory and can make a dangling link look absent.
+    if !path.file_name().is_some_and(|name| {
+        path.as_os_str()
+            .as_encoded_bytes()
+            .ends_with(name.as_encoded_bytes())
+    }) {
+        bail!("a publication receipt must name a file");
+    }
+    let workspace_root = canonicalize_with_missing_tail(workspace_root)?;
+    let resolved_path = canonicalize_with_missing_tail(&workspace_root.join(path))?;
+    // Only the literal target/ tree is ignored. Resolving target itself could
+    // grant its destination (e.g. docs/) the same exemption. Check the parent
+    // so the sibling lock and recovery files also stay under target/.
+    if path_is_within(&resolved_path, &workspace_root)
+        && !resolved_path
+            .parent()
+            .is_some_and(|parent| path_is_within(parent, &workspace_root.join("target")))
+    {
+        bail!(
+            "a receipt inside the worktree must be under ignored target/; use target/publishing/publish-receipt.json or a path outside the worktree"
+        );
+    }
+    if resolved_path.try_exists()? && !resolved_path.is_file() {
+        bail!("a publication receipt must name a regular file");
     }
     Ok(resolved_path)
 }
@@ -269,7 +285,10 @@ fn validated_publish_receipt_path(path: &Path, workspace_root: &Path) -> Result<
 fn canonicalize_with_missing_tail(path: &Path) -> Result<PathBuf> {
     let mut existing = path;
     let mut tail = Vec::new();
-    while !existing.exists() {
+    // A dangling symlink is an existing entry with an unverified destination,
+    // not a missing tail that can be appended to a verified ancestor.
+    while fs::symlink_metadata(existing).is_err_and(|error| error.kind() == io::ErrorKind::NotFound)
+    {
         let name = existing.file_name().ok_or_else(|| {
             anyhow!(
                 "publication receipt path has no existing ancestor: {}",
@@ -840,30 +859,41 @@ fn load_publish_receipt(path: &Path, plan: &PublishPlan) -> Result<PublishReceip
     load_publish_receipt_for_identity(path, plan, &fixture_publish_identity(plan))
 }
 
-fn recovery_prefixes(path: &Path) -> Result<(PathBuf, String, String)> {
+fn receipt_snapshot_name(path: &Path, suffix: &str) -> Result<OsString> {
+    let mut name = OsString::from(".");
+    name.push(
+        path.file_name()
+            .context("publication receipt path has no file name")?,
+    );
+    name.push(suffix);
+    Ok(name)
+}
+
+fn recovery_candidates(path: &Path) -> Result<Vec<PathBuf>> {
     let parent = path
         .parent()
         .filter(|parent| !parent.as_os_str().is_empty())
-        .unwrap_or_else(|| Path::new("."))
-        .to_path_buf();
-    let file_name = path
-        .file_name()
-        .ok_or_else(|| anyhow!("publication receipt path has no file name"))?
-        .to_string_lossy();
-    Ok((
-        parent,
-        format!(".{file_name}.backup-"),
-        format!(".{file_name}.tmp-"),
-    ))
+        .unwrap_or_else(|| Path::new("."));
+    let prefixes = [
+        receipt_snapshot_name(path, ".backup-")?,
+        receipt_snapshot_name(path, ".tmp-")?,
+    ];
+    let mut candidates = Vec::new();
+    for entry in fs::read_dir(parent)? {
+        let entry = entry?;
+        let name = entry.file_name();
+        if prefixes.iter().any(|prefix| {
+            name.as_encoded_bytes()
+                .starts_with(prefix.as_encoded_bytes())
+        }) {
+            candidates.push(entry.path());
+        }
+    }
+    Ok(candidates)
 }
 
 fn has_publish_recovery_candidates(path: &Path) -> Result<bool> {
-    let (parent, backup_prefix, temp_prefix) = recovery_prefixes(path)?;
-    Ok(fs::read_dir(parent)?.flatten().any(|entry| {
-        let name = entry.file_name();
-        let name = name.to_string_lossy();
-        name.starts_with(&backup_prefix) || name.starts_with(&temp_prefix)
-    }))
+    Ok(!recovery_candidates(path)?.is_empty())
 }
 
 fn recover_publish_receipt(
@@ -871,21 +901,8 @@ fn recover_publish_receipt(
     plan: &PublishPlan,
     identity: &PublishIdentity,
 ) -> Result<PublishReceipt> {
-    let (parent, backup_prefix, temp_prefix) = recovery_prefixes(path)?;
-    let file_name = path
-        .file_name()
-        .ok_or_else(|| anyhow!("publication receipt path has no file name"))?
-        .to_string_lossy();
     let mut candidates = vec![path.to_path_buf()];
-    if let Ok(entries) = fs::read_dir(&parent) {
-        for entry in entries.flatten() {
-            let name = entry.file_name();
-            let name = name.to_string_lossy();
-            if name.starts_with(&backup_prefix) || name.starts_with(&temp_prefix) {
-                candidates.push(entry.path());
-            }
-        }
-    }
+    candidates.extend(recovery_candidates(path)?);
 
     let mut valid: Vec<(PathBuf, PublishReceipt, Vec<u8>)> = Vec::new();
     let mut canonical_error = None;
@@ -932,11 +949,8 @@ fn recover_publish_receipt(
         }
     }
     if chosen.0 != path {
-        let recovery_temp = parent.join(format!(
-            ".{file_name}.tmp-recovery-{}-{}",
-            std::process::id(),
-            receipt_nonce()
-        ));
+        let suffix = format!(".tmp-recovery-{}-{}", std::process::id(), receipt_nonce());
+        let recovery_temp = path.with_file_name(receipt_snapshot_name(path, &suffix)?);
         let mut file = fs::OpenOptions::new()
             .create_new(true)
             .write(true)
@@ -1011,20 +1025,13 @@ fn write_publish_receipt(path: &Path, receipt: &PublishReceipt) -> Result<()> {
     let mut snapshot = receipt.clone();
     snapshot.generation = prior_generation.max(receipt.generation).saturating_add(1);
     let json = serde_json::to_string_pretty(&snapshot).context("serialize publication receipt")?;
-    let parent = path
-        .parent()
-        .filter(|parent| !parent.as_os_str().is_empty())
-        .unwrap_or_else(|| Path::new("."));
-    let file_name = path
-        .file_name()
-        .ok_or_else(|| anyhow!("publication receipt path has no file name"))?
-        .to_string_lossy();
-    let temp_path = parent.join(format!(
-        ".{file_name}.tmp-{}-{}-{}",
+    let suffix = format!(
+        ".tmp-{}-{}-{}",
         std::process::id(),
         receipt_nonce(),
         RECEIPT_TEMP_COUNTER.fetch_add(1, Ordering::Relaxed)
-    ));
+    );
+    let temp_path = path.with_file_name(receipt_snapshot_name(path, &suffix)?);
     let mut temp = fs::OpenOptions::new()
         .create_new(true)
         .write(true)
@@ -1064,20 +1071,13 @@ fn install_publish_receipt(temp_path: &Path, path: &Path) -> Result<()> {
         return Ok(());
     }
 
-    let parent = path
-        .parent()
-        .filter(|parent| !parent.as_os_str().is_empty())
-        .unwrap_or_else(|| Path::new("."));
-    let file_name = path
-        .file_name()
-        .ok_or_else(|| anyhow!("publication receipt path has no file name"))?
-        .to_string_lossy();
-    let backup_path = parent.join(format!(
-        ".{file_name}.backup-{}-{}-{}",
+    let suffix = format!(
+        ".backup-{}-{}-{}",
         std::process::id(),
         receipt_nonce(),
         RECEIPT_TEMP_COUNTER.fetch_add(1, Ordering::Relaxed)
-    ));
+    );
+    let backup_path = path.with_file_name(receipt_snapshot_name(path, &suffix)?);
     fs::rename(path, &backup_path)
         .with_context(|| format!("stage existing publication receipt {}", path.display()))?;
 
@@ -2238,10 +2238,10 @@ fn shell_argument(value: &str) -> String {
 fn reconstruct_publish_command(args: &PublishArgs) -> String {
     let mut parts = vec!["cargo --locked xtask publish".to_string()];
     if let Some(path) = &args.receipt {
-        parts.push(format!(
-            "--receipt {}",
-            shell_argument(&path.to_string_lossy())
-        ));
+        let Some(name) = path.to_str() else {
+            return "Use the original --receipt path and options. The native path cannot be shown as a UTF-8 command.".to_owned();
+        };
+        parts.push(format!("--receipt {}", shell_argument(name)));
     }
     if args.resume {
         parts.push("--resume".to_string());
@@ -2394,9 +2394,12 @@ fn resume_instruction(receipt_path: Option<&Path>, args: &PublishArgs) -> String
     let Some(path) = receipt_path else {
         return "rerun after inspecting the failure".to_string();
     };
+    let Some(name) = path.to_str() else {
+        return "resume with the original --receipt path and options, adding --resume. The native path cannot be shown as a UTF-8 command.".to_owned();
+    };
     let mut command = format!(
         "resume with: cargo --locked xtask publish --resume --receipt {}",
-        shell_argument(&path.to_string_lossy())
+        shell_argument(name)
     );
     for (flag, names) in [
         ("--crates", &args.crates),
@@ -4027,39 +4030,224 @@ mod tests {
         Ok(())
     }
 
-    #[cfg(unix)]
     #[test]
-    fn publication_receipt_path_rejects_symlink_alias_into_tracked_worktree() -> Result<()> {
-        use std::os::unix::fs::symlink;
-
+    fn publication_receipt_path_keeps_lock_and_snapshots_under_target() -> Result<()> {
         let workspace = tempdir()?;
-        let tracked = workspace.path().join("tracked");
-        fs::create_dir_all(&tracked)?;
-        let outside = tempdir()?;
-        let alias = outside.path().join("alias");
-        symlink(&tracked, &alias)?;
-        if validated_publish_receipt_path(&alias.join("publish.json"), workspace.path()).is_ok() {
-            bail!("a symlink alias must not bypass worktree containment");
+        for path in [PathBuf::from("target"), workspace.path().join("target")] {
+            if validated_publish_receipt_path(&path, workspace.path()).is_ok() {
+                bail!("a receipt named target would put its siblings in the worktree root");
+            }
         }
         Ok(())
     }
 
-    #[cfg(windows)]
+    #[test]
+    fn publication_receipt_path_requires_a_file_destination() -> Result<()> {
+        let workspace = tempdir()?;
+        let outside = tempdir()?;
+        fs::create_dir_all(workspace.path().join("target/dir"))?;
+        for path in [
+            Path::new("target/dir"),
+            outside.path(),
+            Path::new("target/absent/"),
+            Path::new("target/absent/."),
+        ] {
+            if validated_publish_receipt_path(path, workspace.path()).is_ok() {
+                bail!("a directory cannot serve as a receipt: {}", path.display());
+            }
+        }
+        Ok(())
+    }
+
+    #[cfg(any(unix, windows))]
+    fn create_receipt_directory_alias(destination: &Path, alias: &Path) -> Result<()> {
+        #[cfg(unix)]
+        std::os::unix::fs::symlink(destination, alias)?;
+        #[cfg(windows)]
+        {
+            // Use a junction so the regression runs without symlink privileges.
+            let output = Command::new("powershell.exe")
+                .args([
+                    "-NoProfile",
+                    "-NonInteractive",
+                    "-Command",
+                    "$ErrorActionPreference = 'Stop'; New-Item -ItemType Junction -Path $env:TOKMD_ALIAS -Target $env:TOKMD_DESTINATION | Out-Null",
+                ])
+                .env("TOKMD_ALIAS", alias)
+                .env("TOKMD_DESTINATION", destination)
+                .output()
+                .context("create publication receipt test junction")?;
+            if !output.status.success() {
+                bail!(
+                    "create test junction failed: {}",
+                    String::from_utf8_lossy(&output.stderr)
+                );
+            }
+        }
+        Ok(())
+    }
+
+    #[cfg(any(unix, windows))]
     #[test]
     fn publication_receipt_path_rejects_directory_alias_into_tracked_worktree() -> Result<()> {
-        use std::os::windows::fs::symlink_dir;
-
         let workspace = tempdir()?;
         let tracked = workspace.path().join("tracked");
         fs::create_dir_all(&tracked)?;
         let outside = tempdir()?;
         let alias = outside.path().join("alias");
-        if symlink_dir(&tracked, &alias).is_err() {
-            return Ok(());
-        }
+        create_receipt_directory_alias(&tracked, &alias)?;
         if validated_publish_receipt_path(&alias.join("publish.json"), workspace.path()).is_ok() {
             bail!("a directory alias must not bypass worktree containment");
         }
+        Ok(())
+    }
+
+    #[cfg(any(unix, windows))]
+    #[test]
+    fn publication_receipt_path_rejects_alias_below_target() -> Result<()> {
+        let workspace = tempdir()?;
+        let tracked = workspace.path().join("docs");
+        let target = workspace.path().join("target");
+        fs::create_dir(&tracked)?;
+        fs::create_dir(&target)?;
+        create_receipt_directory_alias(&tracked, &target.join("alias"))?;
+        let relative = Path::new("target/alias/missing/publish.json");
+        for path in [relative.to_path_buf(), workspace.path().join(relative)] {
+            if validated_publish_receipt_path(&path, workspace.path()).is_ok() {
+                bail!("accepted a receipt aliased into docs: {}", path.display());
+            }
+        }
+        Ok(())
+    }
+
+    #[cfg(any(unix, windows))]
+    #[test]
+    fn publication_receipt_path_rejects_target_aliased_to_tracked_directory() -> Result<()> {
+        let workspace = tempdir()?;
+        let tracked = workspace.path().join("docs");
+        fs::create_dir(&tracked)?;
+        create_receipt_directory_alias(&tracked, &workspace.path().join("target"))?;
+        let relative = Path::new("target/missing/publish.json");
+        for path in [
+            relative.to_path_buf(),
+            workspace.path().join(relative),
+            tracked.join("missing/publish.json"),
+        ] {
+            if validated_publish_receipt_path(&path, workspace.path()).is_ok() {
+                bail!("aliased target must not authorize docs: {}", path.display());
+            }
+        }
+        Ok(())
+    }
+
+    #[cfg(any(unix, windows))]
+    #[test]
+    fn publication_receipt_path_accepts_target_aliased_outside_worktree() -> Result<()> {
+        let workspace = tempdir()?;
+        let outside = tempdir()?;
+        create_receipt_directory_alias(outside.path(), &workspace.path().join("target"))?;
+        let path = validated_publish_receipt_path(
+            Path::new("target/missing/publish.json"),
+            workspace.path(),
+        )?;
+        if path != outside.path().canonicalize()?.join("missing/publish.json") {
+            bail!("receipt must use the resolved external target");
+        }
+        for path in [PathBuf::from("target"), workspace.path().join("target")] {
+            if validated_publish_receipt_path(&path, workspace.path()).is_ok() {
+                bail!("the external directory itself must not be a receipt");
+            }
+        }
+        Ok(())
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn publication_receipt_path_rejects_dangling_alias() -> Result<()> {
+        let workspace = tempdir()?;
+        let target = workspace.path().join("target");
+        fs::create_dir(&target)?;
+        std::os::unix::fs::symlink(workspace.path().join("absent"), target.join("alias"))?;
+        for path in [
+            "target/alias",
+            "target/alias/",
+            "target/alias/.",
+            "target/alias/missing/publish.json",
+        ] {
+            if validated_publish_receipt_path(Path::new(path), workspace.path()).is_ok() {
+                bail!("a dangling link cannot establish containment: {path}");
+            }
+        }
+        Ok(())
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn publication_receipt_lock_preserves_the_native_parent() -> Result<()> {
+        use std::os::unix::ffi::OsStrExt;
+        let workspace = tempdir()?;
+        let target = workspace.path().join("target");
+        let physical = target.join(std::ffi::OsStr::from_bytes(b"run-\xff"));
+        let tracked = workspace.path().join("docs");
+        fs::create_dir_all(&physical)?;
+        fs::create_dir(&tracked)?;
+        create_receipt_directory_alias(&physical, &target.join("alias"))?;
+        create_receipt_directory_alias(&tracked, &target.join("run-\u{fffd}"))?;
+        let path = validated_publish_receipt_path(
+            Path::new("target/alias/publish.json"),
+            workspace.path(),
+        )?;
+        let lock = acquire_publish_receipt_lock(&path, None)?;
+        let expected = physical.join("publish.json.lock");
+        anyhow::ensure!(expected.is_file());
+        anyhow::ensure!(fs::read_to_string(&expected)?.contains("receipt_path_native="));
+        anyhow::ensure!(!tracked.join("publish.json.lock").try_exists()?);
+        let error = acquire_publish_receipt_lock(&path, None)
+            .err()
+            .context("a second publisher acquired the same native lock")?;
+        anyhow::ensure!(
+            error
+                .to_string()
+                .contains(&format!("{:?}", expected.canonicalize()?))
+        );
+        let args = PublishArgs {
+            receipt: Some(path.clone()),
+            ..Default::default()
+        };
+        for message in [
+            resume_instruction(Some(&path), &args),
+            reconstruct_publish_command(&args),
+        ] {
+            anyhow::ensure!(message.contains("original --receipt"));
+            anyhow::ensure!(!message.contains('\u{fffd}') && !message.contains("--yes"));
+        }
+        drop(lock);
+        anyhow::ensure!(!expected.try_exists()?);
+        Ok(())
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn publication_receipt_recovery_distinguishes_native_file_names() -> Result<()> {
+        use std::os::unix::ffi::OsStrExt;
+        let directory = tempdir()?;
+        let path = directory
+            .path()
+            .join(std::ffi::OsStr::from_bytes(b"run-\xff.json"));
+        let plan = receipt_test_plan();
+        let mut receipt = new_publish_receipt(&plan);
+        receipt.generation = 2;
+        let other = directory.path().join(".run-\u{fffd}.json.tmp-other");
+        write_recovery_candidate(&other, &receipt)?;
+        anyhow::ensure!(!has_publish_recovery_candidates(&path)?);
+        anyhow::ensure!(load_publish_receipt(&path, &plan).is_err());
+        let own = directory
+            .path()
+            .join(std::ffi::OsStr::from_bytes(b".run-\xff.json.backup-own"));
+        write_recovery_candidate(&own, &receipt)?;
+        anyhow::ensure!(has_publish_recovery_candidates(&path)?);
+        anyhow::ensure!(load_publish_receipt(&path, &plan)? == receipt);
+        anyhow::ensure!(other.is_file());
         Ok(())
     }
 
