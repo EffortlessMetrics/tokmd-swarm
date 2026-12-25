@@ -54,7 +54,7 @@ pub(crate) fn build_effort_report(
     let SizeBasisResult {
         basis: size_basis,
         source_confidence: basis_confidence,
-    } = build_size_basis(inventory.root, inventory.attributes_root, inventory.export);
+    } = build_size_basis(inventory)?;
 
     let drivers: Vec<EffortDriver> =
         build_drivers(&size_basis, derived, git, complexity, api_surface, dup);

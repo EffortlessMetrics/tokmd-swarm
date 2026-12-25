@@ -1,0 +1,3 @@
+component: CLI
+kind: fixed
+body: "Rust declarations still count as functions but no longer dilute the average complexity of methods with bodies. Recheck gates that use this average. Effort estimates recognize top-level vendor and generated folders, read markers in selected files and use the first input’s directory for library and FFI attribute rules. A total byte limit that shortens an entropy sample no longer creates a low-entropy finding."

@@ -1,3 +1,0 @@
-component: Internal
-kind: internal
-body: "Restore three 1.15.0 analysis results before release: Rust declarations without a body no longer lower avg_cyclomatic, library and FFI effort estimates read .gitattributes from the scanned path, and a sample cut short by --max-bytes is no longer a low-entropy suspect."

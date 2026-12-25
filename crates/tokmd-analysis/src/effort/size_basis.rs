@@ -1,10 +1,10 @@
 use std::collections::BTreeMap;
-use std::path::Path;
+use std::path::PathBuf;
 
 use super::classify::{ClassKind, FileKind, classify_row, load_gitattributes, tag_name};
+use crate::analysis::Inventory;
 use tokmd_analysis_types::normalize_path;
 use tokmd_analysis_types::{EffortSizeBasis, EffortTagSizeRow};
-use tokmd_types::ExportData;
 
 #[derive(Debug)]
 pub struct SizeBasisResult {
@@ -12,11 +12,21 @@ pub struct SizeBasisResult {
     pub source_confidence: f64,
 }
 
-pub fn build_size_basis(
-    root: &Path,
-    attributes_root: &Path,
-    export: &ExportData,
-) -> SizeBasisResult {
+// Display labels can lose an absolute path's leading slash. Only a live
+// scan knows how to recover it. Rootless receipts never read a host file.
+fn source_file(inventory: &Inventory<'_>, label: &str) -> anyhow::Result<Option<PathBuf>> {
+    let root = inventory.root;
+    if root.as_os_str().is_empty() {
+        return Ok(None);
+    }
+    Ok(Some(match inventory.sources {
+        Some(sources) => root.join(sources.resolve(label)?),
+        None => root.join(normalize_path(label, root)),
+    }))
+}
+
+pub(super) fn build_size_basis(inventory: &Inventory<'_>) -> anyhow::Result<SizeBasisResult> {
+    let attributes_root = inventory.attributes_root;
     let rules = load_gitattributes(attributes_root);
     let mut total_lines = 0usize;
     let mut generated_lines = 0usize;
@@ -24,9 +34,16 @@ pub fn build_size_basis(
     let mut by_tag: BTreeMap<String, (usize, usize)> = BTreeMap::new();
     let mut unknown_lines = 0usize;
 
-    for row in &export.rows {
-        let normalized = normalize_path(&row.path, attributes_root);
-        let (class, tag) = classify_row(root, &normalized, &rules, row);
+    for row in &inventory.export.rows {
+        let file = source_file(inventory, &row.path)?;
+        let normalized = match file
+            .as_deref()
+            .and_then(|p| p.strip_prefix(attributes_root).ok())
+        {
+            Some(relative) => relative.to_string_lossy().replace('\\', "/"),
+            None => normalize_path(&row.path, attributes_root),
+        };
+        let (class, tag) = classify_row(attributes_root, &normalized, &rules, row, file.as_deref());
 
         let code = row.code;
         total_lines = total_lines.saturating_add(code);
@@ -121,10 +138,10 @@ pub fn build_size_basis(
         by_tag: by_tag_rows,
     };
 
-    SizeBasisResult {
+    Ok(SizeBasisResult {
         basis,
         source_confidence: classification_confidence,
-    }
+    })
 }
 
 fn accumulate_tag(
@@ -155,6 +172,7 @@ mod tests {
     use std::path::{Path, PathBuf};
     use std::sync::{Mutex, OnceLock};
     use tempfile::tempdir;
+    use tokmd_types::ExportData;
 
     static CWD_LOCK: OnceLock<Mutex<()>> = OnceLock::new();
 
@@ -205,7 +223,7 @@ mod tests {
             children: tokmd_types::ChildIncludeMode::Separate,
         };
 
-        let res = build_size_basis(dir.path(), dir.path(), &export);
+        let res = build_size_basis(&Inventory::new(dir.path(), &export, None)).unwrap();
         assert_eq!(res.basis.generated_lines, 12);
         assert_eq!(res.basis.authored_lines, 0);
     }
@@ -234,7 +252,7 @@ mod tests {
             children: tokmd_types::ChildIncludeMode::Separate,
         };
 
-        let res = build_size_basis(dir.path(), dir.path(), &export);
+        let res = build_size_basis(&Inventory::new(dir.path(), &export, None)).unwrap();
         assert_eq!(res.basis.generated_lines, 40);
     }
 
@@ -268,7 +286,9 @@ mod tests {
             children: tokmd_types::ChildIncludeMode::Separate,
         };
 
-        let basis = build_size_basis(dir.path(), &repo, &export).basis;
+        let mut inventory = Inventory::new(dir.path(), &export, None);
+        inventory.attributes_root = &repo;
+        let basis = build_size_basis(&inventory)?.basis;
 
         assert_eq!(basis.generated_lines, 15);
         assert_eq!(basis.vendored_lines, 0);
@@ -305,7 +325,7 @@ mod tests {
         };
 
         let res = with_current_dir(dir.path(), || {
-            build_size_basis(Path::new(""), Path::new(""), &export)
+            build_size_basis(&Inventory::new(Path::new(""), &export, None)).unwrap()
         });
 
         assert_eq!(res.basis.generated_lines, 0);
