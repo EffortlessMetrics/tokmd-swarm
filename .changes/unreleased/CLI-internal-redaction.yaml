@@ -1,0 +1,3 @@
+component: CLI
+kind: internal
+body: "Avoid repeated copying of long relative path prefixes during redaction while retaining path hashes and safe filename extensions."
