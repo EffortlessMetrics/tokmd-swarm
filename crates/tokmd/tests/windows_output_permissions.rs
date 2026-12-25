@@ -16,8 +16,8 @@ fn icacls(path: &Path, args: &[&str]) -> anyhow::Result<String> {
 }
 
 /// Access entries reported by icacls, without the leading path.
-/// Hosted runners do not mark an ordinary file's entries as inherited, so drop
-/// that marker and compare only who has which access.
+/// On a hosted runner, an ordinary file's entries were not marked inherited, so
+/// drop that marker and compare only who has which access.
 fn access(path: &Path) -> anyhow::Result<Vec<String>> {
     Ok(icacls(path, &[])?
         .replace(&path.display().to_string(), "")
@@ -57,7 +57,11 @@ fn new_run_artifacts_inherit_directory_access_and_replacements_keep_theirs() -> 
     let inherited = access(&ordinary)?;
     assert!(!inherited.is_empty());
     for name in ["lang.json", "module.json", "export.jsonl", "receipt.json"] {
-        assert_eq!(access(&out.path().join(name))?, inherited, "{name}");
+        let report = out.path().join(name);
+        assert_eq!(access(&report)?, inherited, "{name}");
+        // A copy of the same access would not follow later directory changes.
+        let marked = icacls(&report, &[])?.matches("(I)").count();
+        assert_eq!(marked, inherited.len(), "{name}");
     }
 
     // Everyone: read. A user-managed entry must survive replacement.
