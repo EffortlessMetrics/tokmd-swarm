@@ -1,0 +1,3 @@
+component: Internal
+kind: internal
+body: "Run Windows tests during PR qualification when the bundle writer or its Windows access tests change."
