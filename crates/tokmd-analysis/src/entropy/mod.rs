@@ -23,10 +23,8 @@ pub(crate) fn build_entropy_report(
     }
 
     let mut suspects = Vec::new();
-    let mut budget = ReadBudget::new(
-        limits.max_bytes,
-        limits.max_file_bytes.unwrap_or(DEFAULT_SAMPLE_BYTES as u64),
-    );
+    let sample_bytes = limits.max_file_bytes.unwrap_or(DEFAULT_SAMPLE_BYTES as u64);
+    let mut budget = ReadBudget::new(limits.max_bytes, sample_bytes);
 
     for rel in files {
         if budget.exhausted() {
@@ -39,13 +37,21 @@ pub(crate) fn build_entropy_report(
             .unwrap_or_else(|| "(unknown)".to_string());
 
         let path = root.join(rel);
-        let bytes = crate::content::io::read_head_tail(&path, budget.limit())?;
+        let limit = budget.limit();
+        let bytes = crate::content::io::read_head_tail(&path, limit)?;
         budget.charge(bytes.len());
         if bytes.is_empty() {
             continue;
         }
         let entropy = crate::content::io::entropy_bits_per_byte(&bytes);
         let class = classify_entropy(entropy);
+        // A few leftover bytes have low entropy whatever the file contains.
+        if class == EntropyClass::Low
+            && (limit as u64) < sample_bytes
+            && path.metadata().is_ok_and(|m| m.len() > limit as u64)
+        {
+            continue;
+        }
         if class != EntropyClass::Normal {
             suspects.push(EntropyFinding {
                 path: rel_str.into_owned(),

@@ -751,6 +751,22 @@ complexity, or `risk` for complexity and Git history. The
 For effort in person-months, schedule and staffing, choose `estimate`.
 Pass both `--effort-base-ref` and `--effort-head-ref` for a comparison.
 
+**Reading the results**
+
+- A Rust trait with three declarations and one method of complexity 2 has
+  four functions and an `avg_cyclomatic` of 2. Completed declarations
+  ending in `;` contribute to the count. Only the method contributes to
+  this average. A file containing only declarations still contributes
+  one file-level score. Review thresholds when comparing older receipts.
+- For live scans, effort classification reads generated-file markers from
+  the selected files. It recognizes `vendor/` and `generated/` even as the
+  first directory in the path. The CLI reads `.gitattributes` in its working directory.
+  Library and FFI scans use the first input directory, or the parent of
+  the first input file. They do not search parent directories for more rules.
+- A low-entropy sample shortened by the remaining `--max-bytes` budget
+  is inconclusive. A complete short file can still appear in the findings,
+  as can a sample limited only by `--max-file-bytes`.
+
 **Examples**:
 ```bash
 # Basic derived analysis in Markdown
