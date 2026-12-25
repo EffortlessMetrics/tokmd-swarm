@@ -1454,6 +1454,7 @@ paths = [
   "crates/tokmd/tests/deep_context_handoff_w51.rs",
   "crates/tokmd/tests/handoff_*.rs",
   "crates/tokmd/tests/interrupted_publication.rs",
+  "crates/tokmd/tests/windows_output_permissions.rs",
   "docs/handoff.schema.json",
   "docs/handoff-schema.md",
 ]
@@ -1466,6 +1467,7 @@ proof = [
   "cargo test --locked -p tokmd --lib commands::handoff:: --verbose",
   "cargo test --locked -p tokmd --test context* --test deep_context_handoff_w51 --test handoff_* --verbose",
   "cargo test --locked -p tokmd --test interrupted_publication --features analysis --verbose",
+  "cargo test --locked -p tokmd --test windows_output_permissions --verbose",
 ]
 mutation = true
 coverage = true
