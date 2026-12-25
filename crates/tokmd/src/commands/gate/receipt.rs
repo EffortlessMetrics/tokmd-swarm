@@ -17,9 +17,15 @@ pub(super) fn load_or_compute_receipt(
 ) -> Result<serde_json::Value> {
     let input = args.input.clone().unwrap_or_else(|| ".".into());
 
-    if input.extension().is_some_and(|e| e == "json") {
-        let content =
-            crate::receipt_input::read_gate_json(&input, crate::receipt_input::FileRole::Receipt)?;
+    let receipt = input.extension().is_some_and(|e| e == "json");
+    #[cfg(unix)]
+    let receipt =
+        receipt || (args.input.is_some() && crate::receipt_input::is_stream_operand(&input));
+    if receipt {
+        let content = crate::receipt_input::read_operand(
+            &input,
+            Some(crate::receipt_input::FileRole::Receipt),
+        )?;
         return serde_json::from_str(&content)
             .with_context(|| format!("Failed to parse JSON from {}", input.display()));
     }

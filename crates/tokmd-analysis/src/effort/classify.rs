@@ -53,9 +53,8 @@ pub(super) fn classify_row(
     path: &str,
     rules: &[GitAttrRule],
     row: &FileRow,
+    file: Option<&Path>,
 ) -> (ClassKind, FileKind) {
-    let _lower = path.to_lowercase();
-
     for rule in rules {
         if matches_path_pattern(path, root, &rule.pattern) {
             return (
@@ -69,7 +68,10 @@ pub(super) fn classify_row(
         }
     }
 
-    let kind = classify_file(root, path, row);
+    // The first input can itself be inside vendor/ or generated/. Retain
+    // the caller's directory components for heuristics. Only attribute
+    // patterns above are relative to the directory containing the rules.
+    let kind = classify_file(file, &row.path, row);
 
     let class = match kind {
         FileKind::Generated => ClassKind::Generated,
@@ -115,7 +117,7 @@ mod tests {
             kind: ClassKind::Generated,
         }];
         let row = make_row("src/lib.rs");
-        let (class, kind) = classify_row(Path::new(""), "src/lib.rs", &rules, &row);
+        let (class, kind) = classify_row(Path::new(""), "src/lib.rs", &rules, &row, None);
         assert_eq!(class, ClassKind::Generated);
         assert!(matches!(kind, FileKind::Generated));
     }
@@ -127,7 +129,7 @@ mod tests {
             kind: ClassKind::Vendored,
         }];
         let row = make_row("vendor/foo.rs");
-        let (class, kind) = classify_row(Path::new(""), "vendor/foo.rs", &rules, &row);
+        let (class, kind) = classify_row(Path::new(""), "vendor/foo.rs", &rules, &row, None);
         assert_eq!(class, ClassKind::Vendored);
         assert!(matches!(kind, FileKind::Vendored));
     }
@@ -141,7 +143,7 @@ mod tests {
             kind: ClassKind::Unknown,
         }];
         let row = make_row("src/lib.rs");
-        let (class, kind) = classify_row(Path::new(""), "src/lib.rs", &rules, &row);
+        let (class, kind) = classify_row(Path::new(""), "src/lib.rs", &rules, &row, None);
         assert_eq!(class, ClassKind::Unknown);
         assert!(matches!(kind, FileKind::Core));
     }
@@ -152,7 +154,7 @@ mod tests {
         // through `looks_test_path` to FileKind::Tests / ClassKind::Unknown.
         let rules: Vec<GitAttrRule> = Vec::new();
         let row = make_row("src/foo_test.rs");
-        let (class, kind) = classify_row(Path::new(""), "src/foo_test.rs", &rules, &row);
+        let (class, kind) = classify_row(Path::new(""), "src/foo_test.rs", &rules, &row, None);
         assert_eq!(class, ClassKind::Unknown);
         assert!(matches!(kind, FileKind::Tests));
     }
@@ -168,6 +170,7 @@ mod tests {
             "target/generated/bundle.min.js",
             &rules,
             &row,
+            None,
         );
         assert_eq!(class, ClassKind::Generated);
         assert!(matches!(kind, FileKind::Generated));

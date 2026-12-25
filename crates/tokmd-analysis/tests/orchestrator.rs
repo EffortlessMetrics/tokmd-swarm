@@ -381,6 +381,7 @@ fn a_missing_selected_asset_keeps_the_inventory_and_reports_its_unknown_size() -
             ctx.clone(),
             sample_request(AnalysisPreset::Supply),
             &scan.selection,
+            None,
         )
     };
     std::fs::remove_file(&lost)?;

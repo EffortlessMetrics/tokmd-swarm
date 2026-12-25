@@ -2,6 +2,8 @@
 
 use anyhow::{Context, Result};
 use assert_cmd::Command;
+#[cfg(unix)]
+use assert_cmd::assert::OutputAssertExt;
 use serde_json::{Value, json};
 use std::fs;
 use std::path::Path;
@@ -430,7 +432,7 @@ fn bare_legacy_receipt_resolves_once_and_stays_within_its_run() -> Result<()> {
 
 #[cfg(unix)]
 #[test]
-fn non_regular_receipts_are_rejected_before_opening() -> Result<()> {
+fn a_discovered_pipe_is_rejected_before_opening() -> Result<()> {
     let root = tempdir()?;
     let run = root.path().join("run");
     fs::create_dir(&run)?;
@@ -441,21 +443,118 @@ fn non_regular_receipts_are_rejected_before_opening() -> Result<()> {
     Command::new("mkfifo").arg(&from).assert().success();
 
     // No writer connects to this FIFO. Opening it for reading would hang.
-    for input in [&run, &from] {
-        tokmd()
-            .timeout(Duration::from_secs(3))
-            .args(["diff", "--format", "json"])
-            .arg(input)
-            .arg(&to)
-            .assert()
-            .code(1)
-            .stdout("")
-            .stderr(predicates::str::contains("regular file"))
-            .stderr(predicates::str::contains(from.display().to_string()));
-    }
+    tokmd()
+        .timeout(Duration::from_secs(3))
+        .args(["diff", "--format", "json"])
+        .arg(&run)
+        .arg(&to)
+        .assert()
+        .code(1)
+        .stdout("")
+        .stderr(predicates::str::contains("regular file"))
+        .stderr(predicates::str::contains(from.display().to_string()));
 
     fs::remove_file(&from)?;
     assert_delta(&run, &to)
+}
+
+#[cfg(unix)]
+fn stream_diff(from: &Path, to: &Path) -> Command {
+    let mut command = tokmd();
+    command.args(["diff", "--format", "json"]).arg(from).arg(to);
+    command
+}
+
+#[cfg(unix)]
+#[test]
+fn selected_stdin_pipe_is_read() -> Result<()> {
+    let root = tempdir()?;
+    let to = root.path().join("new.json");
+    fs::write(&to, receipt(25))?;
+    stream_diff(Path::new("/dev/stdin"), &to)
+        .write_stdin(receipt(10))
+        .assert()
+        .success()
+        .stdout(predicates::str::contains(r#""delta_code":15"#));
+    Ok(())
+}
+
+#[cfg(unix)]
+#[test]
+fn selected_named_pipe_is_read() -> Result<()> {
+    let root = tempdir()?;
+    let to = root.path().join("new.json");
+    fs::write(&to, receipt(25))?;
+    let fifo = root.path().join("old.json");
+    Command::new("mkfifo").arg(&fifo).assert().success();
+    let writer = std::thread::spawn({
+        let fifo = fifo.clone();
+        move || fs::write(fifo, receipt(10))
+    });
+    stream_diff(&fifo, &to)
+        .assert()
+        .success()
+        .stdout(predicates::str::contains(r#""delta_code":15"#));
+    writer
+        .join()
+        .map_err(|_| anyhow::anyhow!("pipe writer panicked"))??;
+    Ok(())
+}
+
+#[cfg(unix)]
+fn file_stdin_diff(file: fs::File, to: &Path) -> std::process::Command {
+    // assert_cmd supplies a pipe for stdin. Preserve the actual open file.
+    let mut command = std::process::Command::new(env!("CARGO_BIN_EXE_tokmd"));
+    command
+        .args(["--no-progress", "--config", "none"])
+        .args(["diff", "--format", "json", "/dev/stdin"])
+        .arg(to)
+        .stdin(file);
+    command
+}
+
+#[cfg(unix)]
+#[test]
+fn selected_unlinked_stdin_file_is_read() -> Result<()> {
+    // Shells can store a here-document in a file that no longer has a name.
+    let root = tempdir()?;
+    let to = root.path().join("new.json");
+    fs::write(&to, receipt(25))?;
+    let unlinked = root.path().join("unlinked.json");
+    fs::write(&unlinked, receipt(10))?;
+    let file = fs::File::open(&unlinked)?;
+    fs::remove_file(&unlinked)?;
+    file_stdin_diff(file, &to)
+        .assert()
+        .success()
+        .stdout(predicates::str::contains(r#""delta_code":15"#));
+    Ok(())
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn named_stdin_file_still_observes_the_target_reservation() -> Result<()> {
+    let root = tempdir()?;
+    let to = root.path().join("new.json");
+    fs::write(&to, receipt(25))?;
+    let run = root.path().join("run");
+    fs::create_dir(&run)?;
+    let from = run.join("lang.json");
+    fs::write(&from, receipt(10))?;
+    let stage = run.join(".tokmd-bundle-stage");
+    fs::create_dir(&stage)?;
+    file_stdin_diff(fs::File::open(&from)?, &to)
+        .assert()
+        .failure()
+        .stdout("")
+        .stderr(predicates::str::contains("Bundle update in progress"))
+        .stderr(predicates::str::contains(stage.display().to_string()));
+    fs::remove_dir(&stage)?;
+    file_stdin_diff(fs::File::open(&from)?, &to)
+        .assert()
+        .success()
+        .stdout(predicates::str::contains(r#""delta_code":15"#));
+    Ok(())
 }
 
 #[cfg(unix)]

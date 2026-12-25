@@ -1,0 +1,3 @@
+component: CLI
+kind: fixed
+body: "Keep Git metrics and rankings for a repository that contains a submodule, a nested checkout, a non-UTF-8 name or text, or a commit without a valid date. Files in nested checkouts get no history from the outer repository; when 1.15.0 reported such a scan as complete, analysis now adds a warning and reports partial status, so a check that rejects warnings or partial receipts can start failing until the nested checkout is excluded."

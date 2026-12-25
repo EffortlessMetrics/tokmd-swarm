@@ -383,7 +383,7 @@ fn authoritative_hints(recovery: LocalRecovery, chain: &[String]) -> Vec<String>
         }
         LocalRecovery::BundleReserved => push_hint(
             &mut out,
-            "Wait for the bundle update to finish. If it was interrupted, recover the bundle before retrying.",
+            "Wait for the bundle update to finish. Once all writers are idle, move the entire staging directory aside. Inspect previous-*, original-* and unknown files. Restore and verify the old reports before retrying.",
         ),
         LocalRecovery::FileLocked => {
             push_hint(&mut out, "Wait for the file writer to finish, then retry.")

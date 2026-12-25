@@ -6,19 +6,21 @@ mod rust;
 pub(super) use crate::source_complexity::is_rust_fn_start;
 pub(super) use rust::count_rust_functions;
 
-pub(super) fn count_functions(lang: &str, text: &str) -> (usize, usize) {
+/// Only Rust reports its declarations, the last value, apart from functions with a body.
+pub(super) fn count_functions(lang: &str, text: &str) -> (usize, usize, usize) {
     let lang = lang.to_lowercase();
     let source = crate::content::complexity::CodeLines::new(text, &lang);
     let lines = source.lines();
-    match lang.as_str() {
-        "rust" => count_rust_functions(&lines),
+    let (count, max_len) = match lang.as_str() {
+        "rust" => return count_rust_functions(&lines),
         "javascript" | "typescript" => count_js_functions(&lines),
         "python" => count_python_functions(&lines),
         "go" => count_go_functions(&lines),
         "c" | "c++" | "java" | "c#" | "php" => count_c_style_functions(&lines),
         "ruby" => count_ruby_functions(&lines),
         _ => (0, 0),
-    }
+    };
+    (count, max_len, 0)
 }
 
 fn count_js_functions(lines: &[&str]) -> (usize, usize) {

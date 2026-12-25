@@ -485,6 +485,35 @@ fn test_gate_ratchet_passing() {
 }
 
 #[test]
+fn documented_ratchet_file_is_enforced() -> anyhow::Result<()> {
+    let dir = TempDir::new()?;
+    let baseline = dir.path().join("baseline.json");
+    let current = dir.path().join("current.json");
+    let ratchet = dir.path().join("ratchet.toml");
+    fs::write(&baseline, r#"{"complexity":{"avg_cyclomatic":2.0}}"#)?;
+    fs::write(&current, r#"{"complexity":{"avg_cyclomatic":9.0}}"#)?;
+    // The form documented for ratchet.toml in docs/reference-cli.md.
+    fs::write(
+        &ratchet,
+        "[[gate.ratchet]]\npointer = \"/complexity/avg_cyclomatic\"\nmax_increase_pct = 0.0\n",
+    )?;
+
+    tokmd()
+        .arg("gate")
+        .arg(&current)
+        .arg("--baseline")
+        .arg(&baseline)
+        .arg("--ratchet-config")
+        .arg(&ratchet)
+        .assert()
+        .failure()
+        .stdout(predicate::str::contains(
+            "[FAIL] /complexity/avg_cyclomatic",
+        ));
+    Ok(())
+}
+
+#[test]
 fn test_gate_ratchet_only_passes_without_policy() -> anyhow::Result<()> {
     let dir = TempDir::new()?;
     let baseline = create_test_baseline(&dir);
