@@ -3257,6 +3257,8 @@ holding the staging name blocks a new refresh. The next writer to the same
 directory removes the staging of a writer that was killed before it began to
 replace files. This also applies to `run`, `analyze` and `packet generate`.
 It needs file locks that work across all hosts sharing the directory.
+Windows and WSL do not see each other's locks, so do not write to one
+directory from both at the same time.
 After a later interruption, or if staging holds unknown files, writers stop.
 Preserve the staging directory and inspect its
 `previous-*` backups before recovery. Then delete it. Restore old payloads before their
