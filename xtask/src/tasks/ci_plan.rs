@@ -1185,6 +1185,45 @@ mod tests {
     }
 
     #[test]
+    fn windows_bundle_paths_select_windows_without_expanding_unrelated_cli_checks() -> Result<()> {
+        let workspace = workspace_root()?;
+        let whitelist: WhitelistFile =
+            parse_toml(&workspace.join("policy/ci-lane-whitelist.toml"), "lanes")?;
+        let packs: RiskPacksFile =
+            parse_toml(&workspace.join("policy/ci-risk-packs.toml"), "packs")?;
+        let lanes = route_lane_index(&whitelist);
+        for (path, windows) in [
+            ("crates/tokmd/src/bundle_generation.rs", true),
+            ("crates/tokmd/src/bundle_generation/switch.rs", true),
+            ("crates/tokmd/tests/windows_output_permissions.rs", true),
+            ("crates/tokmd/src/commands/lang.rs", false),
+            ("crates/tokmd-format/src/redact/mod.rs", false),
+        ] {
+            let files = vec![path.to_owned()];
+            let route = route_changed_files(&files, &packs, &lanes)?;
+            assert_eq!(route.matched_by_pack.get("core_receipts"), Some(&files));
+            assert_eq!(
+                route.matched_by_pack.contains_key("git_io"),
+                windows,
+                "{path}"
+            );
+            let [file] = route.changed_files.as_slice() else {
+                bail!("expected one route for {path}");
+            };
+            assert!(
+                file.lanes.iter().any(|id| id == "tokmd_rust_result"),
+                "{path}"
+            );
+            assert_eq!(
+                file.lanes.iter().any(|id| id == "build_test_windows"),
+                windows,
+                "{path}"
+            );
+        }
+        Ok(())
+    }
+
+    #[test]
     fn ci_plan_detected_rename_preserves_both_routes_and_output_flags() -> Result<()> {
         let fixture = diff_fixture()?;
         let root = fixture.path();
