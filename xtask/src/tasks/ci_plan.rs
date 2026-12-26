@@ -23,6 +23,8 @@ use anyhow::{Context, Result, bail};
 use globset::{Glob, GlobSet, GlobSetBuilder};
 use serde::{Deserialize, Serialize};
 
+mod eligibility;
+
 use crate::cli::CiPlanArgs;
 use crate::tasks::affected::parse_diff_paths;
 
@@ -65,6 +67,8 @@ struct Lane {
     base_lem: u64,
     #[serde(default)]
     expensive: bool,
+    #[serde(default)]
+    allowed_triggers: Vec<String>,
     #[serde(default)]
     labels: Vec<String>,
 }
@@ -231,8 +235,7 @@ pub fn run(args: CiPlanArgs) -> Result<()> {
     let mut hits: Vec<RiskPackHit> = Vec::new();
     let mut selected: BTreeMap<String, LaneSelection> = BTreeMap::new();
 
-    let labels_set: BTreeSet<&str> = labels.iter().map(|s| s.as_str()).collect();
-    let want_full_ci = labels_set.contains("full-ci");
+    let want_full_ci = job_requested(&labels, "full-ci");
 
     // Always-on default-PR lanes from the whitelist (frontdoor + cheap
     // policy lanes). Risk packs add to this rather than replacing it.
@@ -272,7 +275,7 @@ pub fn run(args: CiPlanArgs) -> Result<()> {
                 });
             }
         }
-        if want_full_ci || labels_set.contains(name.as_str()) {
+        if want_full_ci || job_requested(&labels, name) {
             for lane_id in &pack.deep_lanes {
                 if let Some(lane) = lane_index.get(lane_id.as_str()) {
                     selected.entry(lane.id.clone()).or_insert_with(|| {
@@ -288,7 +291,7 @@ pub fn run(args: CiPlanArgs) -> Result<()> {
         }
     }
 
-    for (lane, label) in label_selected_lanes(&whitelist, &labels_set) {
+    for (lane, label) in label_selected_lanes(&whitelist, &labels) {
         selected.entry(lane.id.clone()).or_insert_with(|| {
             lane_to_selection(
                 lane,
@@ -312,8 +315,24 @@ pub fn run(args: CiPlanArgs) -> Result<()> {
         }
     }
 
+    // Reconcile every selection path once. Keep the route and output flags
+    // independent of the budget so a cost estimate cannot disable a job.
+    let excluded = eligibility::reconcile_pr(
+        &whitelist,
+        &mut selected,
+        &actuals,
+        &labels,
+        &changed,
+        &hits,
+    );
     let selected_ids: BTreeSet<String> = selected.keys().cloned().collect();
-    let skipped_by_policy = skipped_by_policy(&whitelist, &selected_ids, &route_analysis, &actuals);
+    let skipped_by_policy = skipped_by_policy(
+        &whitelist,
+        &excluded,
+        &selected_ids,
+        &route_analysis,
+        &actuals,
+    );
     let route_receipt = ProofPackRouteReceipt {
         schema: "tokmd.proof_pack_route.v1",
         schema_version: 5,
@@ -414,9 +433,15 @@ pub fn run(args: CiPlanArgs) -> Result<()> {
     Ok(())
 }
 
+// Actions contains() ignores case. Keep the original spelling in receipts
+// and leave explicit budget overrides to budget_label_flags.
+fn job_requested(labels: &[String], name: &str) -> bool {
+    labels.iter().any(|label| label.eq_ignore_ascii_case(name))
+}
+
 fn label_selected_lanes<'a>(
     whitelist: &'a WhitelistFile,
-    labels_set: &BTreeSet<&str>,
+    labels: &[String],
 ) -> Vec<(&'a Lane, &'a str)> {
     whitelist
         .lane
@@ -424,7 +449,7 @@ fn label_selected_lanes<'a>(
         .filter_map(|lane| {
             lane.labels
                 .iter()
-                .find(|label| labels_set.contains(label.as_str()))
+                .find(|label| job_requested(labels, label))
                 .map(|label| (lane, label.as_str()))
         })
         .collect()
@@ -708,6 +733,7 @@ fn route_policy(
 
 fn skipped_by_policy(
     whitelist: &WhitelistFile,
+    excluded: &BTreeMap<String, &'static str>,
     selected_ids: &BTreeSet<String>,
     route: &RouteAnalysis,
     actuals: &BTreeMap<String, Vec<f64>>,
@@ -725,11 +751,22 @@ fn skipped_by_policy(
             let direct_matched_files = matched_files_for_lane(route, &lane.id, false);
             let deep_matched_files = matched_files_for_lane(route, &lane.id, true);
 
-            if !lane.expensive && direct_matched_files.is_empty() && deep_matched_files.is_empty() {
+            let exclusion = excluded.get(&lane.id);
+            if exclusion.is_none()
+                && !lane.expensive
+                && direct_matched_files.is_empty()
+                && deep_matched_files.is_empty()
+            {
                 return None;
             }
 
-            let (reason, matched_files) = if !deep_matched_files.is_empty() {
+            let (reason, matched_files) = if let Some(&reason) = exclusion {
+                let mut files = deep_matched_files;
+                files.extend(direct_matched_files);
+                files.sort();
+                files.dedup();
+                (reason, files)
+            } else if !deep_matched_files.is_empty() {
                 ("deep_lane_requires_label", deep_matched_files)
             } else if !direct_matched_files.is_empty() {
                 ("not_selected_by_policy", direct_matched_files)
@@ -1099,14 +1136,9 @@ fn render_github_outputs(plan: &PlanOutput) -> String {
     outputs.insert("analysis", hit("analysis"));
     outputs.insert("core_receipts", hit("core_receipts"));
     outputs.insert("git_io", hit("git_io"));
-    outputs.insert(
-        "nix",
-        changed("flake.nix") || changed("flake.lock") || changed("Dockerfile"),
-    );
-    outputs.insert(
-        "release",
-        hit("release") || glob_changed("crates/", "/Cargo.toml"),
-    );
+    let (nix, release) = eligibility::nix_release_flags(&plan.changed_files, &plan.risk_packs_hit);
+    outputs.insert("nix", nix);
+    outputs.insert("release", release);
     outputs.insert("wasm", hit("wasm"));
     // Refine an existing Windows job without selecting it for every release note.
     outputs.insert(
@@ -1116,7 +1148,10 @@ fn render_github_outputs(plan: &PlanOutput) -> String {
             || changed("xtask/src/tasks/changelog.rs")
             || glob_changed("xtask/src/tasks/changelog/", ".rs"),
     );
-    outputs.insert("windows_path", hit("git_io"));
+    outputs.insert(
+        "windows_path",
+        eligibility::windows_path(&plan.risk_packs_hit),
+    );
 
     let mut out = String::new();
     for (key, value) in outputs {
@@ -1392,6 +1427,7 @@ mod tests {
             runner: "ubuntu_latest".into(),
             base_lem: 1,
             expensive,
+            allowed_triggers: Vec::new(),
             labels: Vec::new(),
         }
     }
@@ -1537,7 +1573,13 @@ mod tests {
         );
 
         let selected_ids = BTreeSet::from(["rust_fast_gate".to_string()]);
-        let skipped = skipped_by_policy(&whitelist, &selected_ids, &route, &BTreeMap::new());
+        let skipped = skipped_by_policy(
+            &whitelist,
+            &BTreeMap::new(),
+            &selected_ids,
+            &route,
+            &BTreeMap::new(),
+        );
         let windows_skip = skipped
             .iter()
             .find(|skip| skip.lane == "build_test_windows")
@@ -1605,7 +1647,13 @@ mod tests {
         );
 
         let selected_ids = BTreeSet::from(["docs_check".to_string()]);
-        let skipped = skipped_by_policy(&whitelist, &selected_ids, &route, &BTreeMap::new());
+        let skipped = skipped_by_policy(
+            &whitelist,
+            &BTreeMap::new(),
+            &selected_ids,
+            &route,
+            &BTreeMap::new(),
+        );
         assert!(
             skipped
                 .iter()
@@ -1695,7 +1743,13 @@ mod tests {
         let route = route_changed_files(&changed, &risk_packs, &lane_index).expect("route");
         let selected_ids = BTreeSet::from(["docs_check".to_string()]);
 
-        let skipped = skipped_by_policy(&whitelist, &selected_ids, &route, &BTreeMap::new());
+        let skipped = skipped_by_policy(
+            &whitelist,
+            &BTreeMap::new(),
+            &selected_ids,
+            &route,
+            &BTreeMap::new(),
+        );
 
         assert!(skipped.iter().any(|skip| {
             skip.lane == "rust_coverage"
@@ -1747,7 +1801,13 @@ mod tests {
         assert_eq!(route.unmatched_files, vec!["legacy/readme.txt"]);
         assert!(!is_docs_only_route(&route));
         assert_eq!(route.matched_by_pack, former_route.matched_by_pack);
-        let skipped = skipped_by_policy(&whitelist, &selected, &route, &BTreeMap::new());
+        let skipped = skipped_by_policy(
+            &whitelist,
+            &BTreeMap::new(),
+            &selected,
+            &route,
+            &BTreeMap::new(),
+        );
         assert!(skipped.iter().any(|skip| {
             skip.lane == "rust_coverage" && skip.reason == "not_selected_for_changed_surface"
         }));
@@ -1769,7 +1829,13 @@ mod tests {
             vec![300.0, 400.0, 600.0, 700.0, 900.0],
         );
 
-        let skipped = skipped_by_policy(&whitelist, &selected_ids, &route, &actuals);
+        let skipped = skipped_by_policy(
+            &whitelist,
+            &BTreeMap::new(),
+            &selected_ids,
+            &route,
+            &actuals,
+        );
 
         let coverage_skip = skipped
             .iter()
@@ -1793,7 +1859,13 @@ mod tests {
         let route = route_changed_files(&changed, &risk_packs, &lane_index).expect("route");
         let selected_ids = BTreeSet::new();
 
-        let skipped = skipped_by_policy(&whitelist, &selected_ids, &route, &BTreeMap::new());
+        let skipped = skipped_by_policy(
+            &whitelist,
+            &BTreeMap::new(),
+            &selected_ids,
+            &route,
+            &BTreeMap::new(),
+        );
 
         assert!(skipped.iter().any(|skip| {
             skip.lane == "rust_fast_gate"
@@ -1815,7 +1887,13 @@ mod tests {
         };
         let selected_ids = BTreeSet::new();
 
-        let skipped = skipped_by_policy(&whitelist, &selected_ids, &route, &BTreeMap::new());
+        let skipped = skipped_by_policy(
+            &whitelist,
+            &BTreeMap::new(),
+            &selected_ids,
+            &route,
+            &BTreeMap::new(),
+        );
 
         assert!(skipped.iter().any(|skip| {
             skip.lane == "rust_coverage"
@@ -1870,9 +1948,9 @@ mod tests {
     #[test]
     fn label_selected_lanes_follow_whitelist_metadata() {
         let whitelist = route_test_whitelist();
-        let labels_set: BTreeSet<&str> = ["coverage", "windows"].into_iter().collect();
+        let labels = ["coverage".to_string(), "Windows".to_string()];
 
-        let selected = label_selected_lanes(&whitelist, &labels_set)
+        let selected = label_selected_lanes(&whitelist, &labels)
             .into_iter()
             .map(|(lane, label)| (lane.id.clone(), label.to_string()))
             .collect::<Vec<_>>();
@@ -1899,6 +1977,7 @@ mod tests {
             runner: "windows_latest".into(),
             base_lem: 10,
             expensive: false,
+            allowed_triggers: Vec::new(),
             labels: Vec::new(),
         };
         let mut multipliers = BTreeMap::new();
@@ -1929,6 +2008,7 @@ mod tests {
             runner: "ubuntu_latest".into(),
             base_lem: 5,
             expensive: false,
+            allowed_triggers: Vec::new(),
             labels: Vec::new(),
         };
         let multipliers = BTreeMap::new();

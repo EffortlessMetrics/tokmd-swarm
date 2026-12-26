@@ -23,6 +23,16 @@ rollout intent:
 - Visibly nudge for elevated band so reviewers know the PR is broad.
 - Refuse the worst case (>125) without an explicit override.
 
+## PR eligibility
+
+The [planner](pr-plan.md) checks the event and repository before charging
+requested jobs. A `wasm` label on a swarm PR keeps the WASM compile and test
+lane. It cannot start the public Nix package gate or the release consumer.
+The route receipt retains their estimates and explains the exclusions.
+A local plan with missing context keeps the conservative estimate. To replay
+a swarm PR locally, set `GITHUB_EVENT_NAME=pull_request` and
+`GITHUB_REPOSITORY=EffortlessMetrics/tokmd-swarm` for the planner command.
+
 ## Static and learned estimates
 
 `base_lem` in `policy/ci-lane-whitelist.toml` is the static floor. The hosted

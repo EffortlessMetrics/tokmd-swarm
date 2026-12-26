@@ -7,11 +7,11 @@ Labels select expensive lanes that ordinary PRs skip. The PR Plan job (PR
 
 | Label | Effect |
 |-------|--------|
-| `full-ci` | Run every default-blocking lane: Windows, WASM, Nix, mutation, proptest expansion, all-features. |
-| `wasm` | Add WASM compile + Node/browser runner tests. |
+| `full-ci` | Run every default-blocking lane: Windows, WASM, Nix on public PRs, mutation, proptest expansion, all-features. |
+| `wasm` | Add WASM compile and runner tests. The released browser ZIP smoke runs only by dispatch or workflow call. |
 | `windows` | Add Windows guardrail lane. |
-| `nix` | Add Nix flake + package build. |
-| `release-check` | Add publish surface + version consistency + Nix. |
+| `nix` | Add the Nix flake and package build on public PRs. |
+| `release-check` | Add publish surface and version consistency checks, plus Nix on public PRs. |
 | `mutation` | Add cargo-mutants on changed files. |
 | `property-tests` | Expand proptest smoke past the default short budget. |
 | `coverage` | Add the advisory Rust coverage lane. Coverage remains non-required and Codecov upload remains token-gated. |
