@@ -502,14 +502,14 @@ fn selected_named_pipe_is_read() -> Result<()> {
 }
 
 #[cfg(unix)]
-fn file_stdin_diff(file: fs::File, to: &Path) -> std::process::Command {
-    // assert_cmd supplies a pipe for stdin. Preserve the actual open file.
+fn stdin_diff(stdin: impl Into<std::process::Stdio>, to: &Path) -> std::process::Command {
+    // assert_cmd supplies a pipe for stdin. Preserve the actual descriptor.
     let mut command = std::process::Command::new(env!("CARGO_BIN_EXE_tokmd"));
     command
         .args(["--no-progress", "--config", "none"])
         .args(["diff", "--format", "json", "/dev/stdin"])
         .arg(to)
-        .stdin(file);
+        .stdin(stdin);
     command
 }
 
@@ -524,33 +524,105 @@ fn selected_unlinked_stdin_file_is_read() -> Result<()> {
     fs::write(&unlinked, receipt(10))?;
     let file = fs::File::open(&unlinked)?;
     fs::remove_file(&unlinked)?;
-    file_stdin_diff(file, &to)
+    stdin_diff(file, &to)
         .assert()
         .success()
         .stdout(predicates::str::contains(r#""delta_code":15"#));
     Ok(())
 }
 
-#[cfg(target_os = "linux")]
+// Linux and macOS can report the current name of an open file.
+#[cfg(any(target_os = "linux", target_os = "macos"))]
 #[test]
 fn named_stdin_file_still_observes_the_target_reservation() -> Result<()> {
     let root = tempdir()?;
     let to = root.path().join("new.json");
     fs::write(&to, receipt(25))?;
-    let run = root.path().join("run");
+    let run = root.path().canonicalize()?.join("run");
     fs::create_dir(&run)?;
     let from = run.join("lang.json");
     fs::write(&from, receipt(10))?;
     let stage = run.join(".tokmd-bundle-stage");
     fs::create_dir(&stage)?;
-    file_stdin_diff(fs::File::open(&from)?, &to)
+    stdin_diff(fs::File::open(&from)?, &to)
         .assert()
         .failure()
         .stdout("")
         .stderr(predicates::str::contains("Bundle update in progress"))
         .stderr(predicates::str::contains(stage.display().to_string()));
     fs::remove_dir(&stage)?;
-    file_stdin_diff(fs::File::open(&from)?, &to)
+    stdin_diff(fs::File::open(&from)?, &to)
+        .assert()
+        .success()
+        .stdout(predicates::str::contains(r#""delta_code":15"#));
+    Ok(())
+}
+
+#[cfg(unix)]
+#[test]
+fn stdin_file_behind_an_unsearchable_directory_is_read() -> Result<()> {
+    use std::os::unix::fs::PermissionsExt;
+    let root = tempdir()?;
+    let to = root.path().join("new.json");
+    fs::write(&to, receipt(25))?;
+    let private = root.path().join("private");
+    fs::create_dir(&private)?;
+    let from = private.join("old.json");
+    fs::write(&from, receipt(10))?;
+    let link = root.path().join("link.json");
+    std::os::unix::fs::symlink(&from, &link)?;
+    let file = fs::File::open(&from)?;
+
+    fs::set_permissions(&private, fs::Permissions::from_mode(0o000))?;
+    // The superuser can search every directory, so only check a real denial.
+    let denied = fs::metadata(&from).is_err();
+    let descriptor = stdin_diff(file, &to).output();
+    let named = stream_diff(&link, &to).output();
+    fs::set_permissions(&private, fs::Permissions::from_mode(0o700))?;
+
+    descriptor?
+        .assert()
+        .success()
+        .stdout(predicates::str::contains(r#""delta_code":15"#));
+    // Only an inherited descriptor avoids the pathname. A link needs it.
+    if denied {
+        named?.assert().failure().stdout("");
+    }
+    Ok(())
+}
+
+#[cfg(unix)]
+#[test]
+fn stdin_file_is_read_after_only_its_opened_name_is_removed() -> Result<()> {
+    let root = tempdir()?;
+    let to = root.path().join("new.json");
+    fs::write(&to, receipt(25))?;
+    let from = root.path().join("old.json");
+    fs::write(&from, receipt(10))?;
+    fs::hard_link(&from, root.path().join("backup.json"))?;
+    let file = fs::File::open(&from)?;
+    // A new file at the old name must not replace the selected one.
+    fs::remove_file(&from)?;
+    fs::write(&from, receipt(20))?;
+    stdin_diff(file, &to)
+        .assert()
+        .success()
+        .stdout(predicates::str::contains(r#""delta_code":15"#));
+    Ok(())
+}
+
+#[cfg(unix)]
+#[test]
+fn selected_stdin_socket_is_read() -> Result<()> {
+    use std::io::Write;
+    // Node connects a child's piped stdin through a socket pair.
+    let root = tempdir()?;
+    let to = root.path().join("new.json");
+    fs::write(&to, receipt(25))?;
+    let (mut parent, child) = std::os::unix::net::UnixStream::pair()?;
+    parent.write_all(&receipt(10))?;
+    drop(parent);
+    stdin_diff(std::os::fd::OwnedFd::from(child), &to)
         .assert()
         .success()
         .stdout(predicates::str::contains(r#""delta_code":15"#));

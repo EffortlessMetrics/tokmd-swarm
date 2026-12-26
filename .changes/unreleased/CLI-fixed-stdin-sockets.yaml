@@ -1,0 +1,3 @@
+component: CLI
+kind: fixed
+body: "On Linux, `diff` and `gate` read a receipt from `/dev/stdin` when stdin is a socket, as when Node supplies piped input to a child process."

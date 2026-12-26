@@ -189,44 +189,79 @@ pub(crate) fn is_stream_operand(path: &Path) -> bool {
     is_descriptor(path) || path.metadata().is_ok_and(|meta| is_pipe(&meta))
 }
 
+/// A socket has no reader-side pathname. Only an inherited descriptor, such as
+/// the stdin that Node gives a child process, can select one.
 #[cfg(unix)]
-fn is_pipe_or_unlinked_file(meta: &std::fs::Metadata) -> bool {
-    use std::os::unix::fs::MetadataExt;
-    is_pipe(meta) || (meta.is_file() && meta.nlink() == 0)
+fn is_socket_descriptor(path: &Path, meta: &std::fs::Metadata) -> bool {
+    use std::os::unix::fs::FileTypeExt;
+    is_descriptor(path) && meta.file_type().is_socket()
 }
 
-/// Linux names anonymous pipes and deleted files in /proc without a
-/// resolvable pathname. Only the explicit descriptor can open that object.
-fn resolve_target(path: &Path, operand: bool) -> std::io::Result<Option<PathBuf>> {
+/// The object to read, and the name whose directory can reserve it.
+struct Target {
+    source: PathBuf,
+    name: Option<PathBuf>,
+}
+
+fn resolve_target(path: &Path, operand: bool) -> std::io::Result<Target> {
     #[cfg(not(unix))]
     let _ = operand;
-    // Darwin's /dev/stdin points to fd/0. Its devfs descriptor has no
-    // stable filename for realpath to recover. Keep that device path, so
-    // both the pipe and an unlinked file open the inherited descriptor.
-    // Inspect the device entry itself. Links (including Linux procfs) and
-    // still-named regular files must keep the normal reservation checks.
+    // A descriptor already selects its object. Its pathname may be gone,
+    // unsearchable or reused, so it only locates the reservation to check.
     #[cfg(unix)]
-    if operand && path == Path::new("/dev/stdin") {
-        let target = Path::new("/dev").join(path.read_link()?);
-        if target == Path::new("/dev/fd/0") && is_pipe_or_unlinked_file(&target.symlink_metadata()?)
-        {
-            return Ok(Some(target));
-        }
+    if operand && is_descriptor(path) {
+        return Ok(Target {
+            source: path.to_owned(),
+            name: descriptor_name(&path.metadata()?, || find_name(path))?,
+        });
     }
-    match path.canonicalize() {
-        Ok(target) => Ok(Some(target)),
-        #[cfg(unix)]
+    let source = path.canonicalize()?;
+    Ok(Target {
+        name: Some(source.clone()),
+        source,
+    })
+}
+
+/// Name the regular file behind a descriptor. Pipes, sockets and unlinked
+/// files have no name. If a file's name cannot be reached, neither can a
+/// reservation beside it, and the shared lock still excludes an active writer.
+#[cfg(unix)]
+fn descriptor_name(
+    meta: &std::fs::Metadata,
+    find: impl FnOnce() -> std::io::Result<PathBuf>,
+) -> std::io::Result<Option<PathBuf>> {
+    use std::io::ErrorKind;
+    use std::os::unix::fs::MetadataExt;
+    if !meta.is_file() || meta.nlink() == 0 {
+        return Ok(None);
+    }
+    match find() {
+        Ok(name) => Ok(Some(name)),
         Err(error)
-            if operand && is_descriptor(path) && error.kind() == std::io::ErrorKind::NotFound =>
+            if matches!(
+                error.kind(),
+                ErrorKind::NotFound | ErrorKind::PermissionDenied
+            ) =>
         {
-            if is_pipe_or_unlinked_file(&path.metadata()?) {
-                Ok(None)
-            } else {
-                Err(error)
-            }
+            Ok(None)
         }
         Err(error) => Err(error),
     }
+}
+
+/// Linux procfs links lead to the name of the open file.
+#[cfg(all(unix, not(target_os = "macos")))]
+fn find_name(path: &Path) -> std::io::Result<PathBuf> {
+    path.canonicalize()
+}
+
+/// Darwin's realpath invents `/dev/fd/<filename>` for a file on stdin, so ask
+/// the descriptor. `/dev/stdin` is the only descriptor link on this platform.
+#[cfg(target_os = "macos")]
+fn find_name(_path: &Path) -> std::io::Result<PathBuf> {
+    use std::os::unix::ffi::OsStrExt;
+    let name = rustix::fs::getpath(std::io::stdin())?;
+    Path::new(std::ffi::OsStr::from_bytes(name.as_bytes())).canonicalize()
 }
 
 fn read_checked(path: &Path, role: Option<FileRole>, operand: bool) -> Result<String> {
@@ -250,15 +285,16 @@ fn read_checked(path: &Path, role: Option<FileRole>, operand: bool) -> Result<St
         .is_symlink()
         .then(|| resolve_target(path, operand))
         .transpose()
-        .with_context(context)?
-        .flatten();
-    let target_parent = target.as_deref().and_then(Path::parent);
+        .with_context(context)?;
+    let target_parent = target
+        .as_ref()
+        .and_then(|target| target.name.as_deref())
+        .and_then(Path::parent);
     if let Some(dir) = target_parent {
         ensure_available(dir).with_context(context)?;
     }
-    let (source, metadata) = match target.as_deref() {
-        Some(source) => (source, source.metadata().with_context(context)?),
-        None if entry.is_symlink() => (path, path.metadata().with_context(context)?),
+    let (source, metadata) = match target.as_ref() {
+        Some(Target { source, .. }) => (source.as_path(), source.metadata().with_context(context)?),
         None => (path, entry),
     };
     if metadata.is_dir()
@@ -267,10 +303,17 @@ fn read_checked(path: &Path, role: Option<FileRole>, operand: bool) -> Result<St
         return Err(directory_error(source, role)).with_context(context);
     }
     let pipe = operand && is_pipe(&metadata);
-    if !metadata.is_file() && !pipe {
+    #[cfg(unix)]
+    let socket = operand && is_socket_descriptor(path, &metadata);
+    #[cfg(not(unix))]
+    let socket = false;
+    if !metadata.is_file() && !pipe && !socket {
         return Err(InputProblem::NotRegular(path.to_owned())).with_context(context);
     }
-    let text = if pipe {
+    let text = if socket && path == Path::new("/dev/stdin") {
+        // Linux cannot open a socket through its procfs link.
+        std::io::read_to_string(std::io::stdin())
+    } else if pipe || socket {
         std::fs::read_to_string(source)
     } else {
         File::open(source).and_then(|file| {
@@ -318,18 +361,49 @@ fn read_locked(mut file: File, lock: Result<(), TryLockError>) -> std::io::Resul
 mod tests {
     use super::*;
 
+    // The lookup stands in for the platform call, so this covers macOS rules.
     #[cfg(unix)]
     #[test]
-    fn descriptor_shortcut_excludes_links_and_named_files() -> Result<()> {
+    fn only_a_reachable_file_name_locates_a_reservation() -> Result<()> {
+        use std::io::ErrorKind;
         let dir = tempfile::tempdir()?;
-        let name = dir.path().join("lang.json");
-        let link = dir.path().join("link");
-        let file = File::create(&name)?;
-        std::os::unix::fs::symlink(&name, &link)?;
-        assert!(!is_pipe_or_unlinked_file(&link.symlink_metadata()?));
-        assert!(!is_pipe_or_unlinked_file(&file.metadata()?));
-        std::fs::remove_file(&name)?;
-        assert!(is_pipe_or_unlinked_file(&file.metadata()?));
+        let path = dir.path().join("lang.json");
+        let file = File::create(&path)?;
+        let named = file.metadata()?;
+        assert_eq!(
+            descriptor_name(&named, || Ok(path.clone()))?.as_ref(),
+            Some(&path)
+        );
+        for kind in [ErrorKind::NotFound, ErrorKind::PermissionDenied] {
+            assert_eq!(descriptor_name(&named, || Err(kind.into()))?, None);
+        }
+        let failure = descriptor_name(&named, || Err(ErrorKind::Other.into()));
+        assert_eq!(
+            failure.err().map(|error| error.kind()),
+            Some(ErrorKind::Other)
+        );
+
+        std::fs::remove_file(&path)?;
+        for unnamed in [file.metadata()?, dir.path().metadata()?] {
+            assert_eq!(descriptor_name(&unnamed, || Ok(path.clone()))?, None);
+        }
+        Ok(())
+    }
+
+    // A socket file is an endpoint, not a stream that an operand can select.
+    #[cfg(unix)]
+    #[test]
+    fn a_socket_pathname_is_not_a_receipt() -> Result<()> {
+        let dir = tempfile::tempdir()?;
+        let path = dir.path().join("old.json");
+        let _listener = std::os::unix::net::UnixListener::bind(&path)?;
+        let failure = read_operand(&path, None)
+            .err()
+            .context("read a socket file")?;
+        assert!(matches!(
+            failure.downcast_ref::<InputProblem>(),
+            Some(InputProblem::NotRegular(_))
+        ));
         Ok(())
     }
 
