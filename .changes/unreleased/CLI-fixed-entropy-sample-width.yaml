@@ -1,0 +1,3 @@
+component: CLI
+kind: fixed
+body: "Entropy analysis now warns and omits the report when a sample cannot fit the receipt or host buffer. Large limits still work for small files and smaller total budgets."

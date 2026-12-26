@@ -780,6 +780,11 @@ Pass both `--effort-base-ref` and `--effort-head-ref` for a comparison.
 - A low-entropy sample shortened by the remaining `--max-bytes` budget
   is inconclusive. A complete short file can still appear in the findings,
   as can a sample limited only by `--max-file-bytes`.
+- The entropy sample must fit both the receipt's 32-bit unsigned byte count
+  and a single buffer on the host. A large limit is valid for a small file.
+  If a sample exceeds either bound, the analysis receipt reports partial
+  status with a warning and omits the entire entropy report, including
+  earlier findings. Reduce `--max-file-bytes` or `--max-bytes` and retry.
 
 **Examples**:
 ```bash
