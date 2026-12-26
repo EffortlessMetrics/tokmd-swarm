@@ -20,7 +20,7 @@ pub(crate) use output::{
     append_context_log_record, determine_output_destination, write_to_destination,
 };
 pub(crate) use render::{
-    CountingWriter, HeadTailOmissions, format_list_output,
+    BundleReadStats, CountingWriter, format_list_output,
     write_context_bundle_output as write_bundle_output, write_handoff_bundle_output,
 };
 pub(crate) use select::{SelectOptions, SelectResult, select_files_with_options};

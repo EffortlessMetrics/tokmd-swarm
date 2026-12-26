@@ -570,7 +570,83 @@ fn handoff_head_tail_policy_need_not_omit_any_source() -> Result<()> {
     let order = fs::read_to_string(out.join("work-order.md"))?;
     let code = fs::read_to_string(out.join("code.txt"))?;
     ensure!(code.contains(&text));
+    ensure!(order.contains(&format!(
+        "The renderer read {} bytes from 1 file before excerpting or compression.",
+        text.len()
+    )));
     ensure!(order.contains("Selection policies: 0 `full`, 1 `head_tail`"));
     ensure!(!order.contains("limits omitted") && !order.contains("omitted middle"));
+    Ok(())
+}
+
+#[test]
+fn handoff_reports_measured_reads_and_output_separately_from_estimates() -> Result<()> {
+    let dir = tempdir()?;
+    let source = dir.path().join("src");
+    fs::create_dir(&source)?;
+    // Blank lines, multibyte text, CRLF and a final bare CR exercise both
+    // Full render paths. HeadTail still reads the omitted middle.
+    let short = "x = 'λ'\r\n \r\n\r\ny = 2\r";
+    let long = "n = '界'\r\n\r\n".repeat(2_000);
+    fs::write(source.join("short.py"), short)?;
+    fs::write(source.join("long.py"), &long)?;
+    let source_bytes = short.len() + long.len();
+    for strategy in ["greedy", "spread"] {
+        for compress in [false, true] {
+            let out = dir.path().join(format!("{strategy}-{compress}"));
+            let mut cmd = tokmd_cmd();
+            cmd.current_dir(&source).args([
+                "handoff",
+                "--config",
+                "none",
+                "--preset",
+                "minimal",
+                "--no-git",
+                "--no-smart-exclude",
+                "--strategy",
+                strategy,
+                "--budget",
+                "10000",
+                "--max-file-tokens",
+                "500",
+            ]);
+            if compress {
+                cmd.arg("--compress");
+            }
+            cmd.arg("--out-dir").arg(&out).arg(".").assert().success();
+            let manifest: serde_json::Value =
+                serde_json::from_slice(&fs::read(out.join("manifest.json"))?)?;
+            let order = fs::read_to_string(out.join("work-order.md"))?;
+            let code = fs::read_to_string(out.join("code.txt"))?;
+            ensure!(order.contains("Selection policies: 1 `full`, 1 `head_tail`"));
+            ensure!(order.contains("Head/tail limits omitted"));
+            let estimate = manifest
+                .pointer("/token_estimation/source_bytes")
+                .and_then(serde_json::Value::as_u64)
+                .context("missing byte estimate")?;
+            ensure!(estimate > source_bytes as u64);
+            ensure!(
+                manifest
+                    .pointer("/code_audit/output_bytes")
+                    .and_then(serde_json::Value::as_u64)
+                    == Some(code.len() as u64)
+            );
+            ensure!(code.contains(if compress {
+                "x = 'λ'\ny = 2\r\n"
+            } else {
+                short
+            }));
+            ensure!(order.contains(&format!(
+                "The renderer read {source_bytes} bytes from 2 files before excerpting or compression."
+            )));
+            ensure!(order.contains(&format!(
+                "`code.txt` contains {} bytes including headings and separators.",
+                code.len()
+            )));
+            ensure!(
+                order.contains("`map.jsonl`") && order.contains("`token_estimation.source_bytes`")
+            );
+        }
+    }
     Ok(())
 }

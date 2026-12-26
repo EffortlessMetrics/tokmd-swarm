@@ -1,0 +1,3 @@
+component: Packets
+kind: fixed
+body: "Distinguish measured source reads and code.txt size from estimated byte counts in handoff work orders."

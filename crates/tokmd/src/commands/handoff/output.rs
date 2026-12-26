@@ -1,7 +1,7 @@
 //! Handoff bundle output writers.
 
 use crate::bundle_generation::{PayloadWriter, boundary, write_file};
-use crate::context_pack::{HeadTailOmissions, SourcePaths};
+use crate::context_pack::{BundleReadStats, SourcePaths};
 #[cfg(test)]
 use std::fs;
 use std::io::Write;
@@ -26,7 +26,7 @@ pub(super) struct HandoffPayloads {
     pub(super) map_bytes: u64,
     pub(super) intelligence_bytes: u64,
     pub(super) code_bytes: u64,
-    pub(super) omissions: HeadTailOmissions,
+    pub(super) reads: BundleReadStats,
     pub(super) artifacts: Vec<ArtifactEntry>,
 }
 
@@ -41,8 +41,9 @@ pub(super) struct HandoffWorkOrderInputs<'a> {
     pub(super) fallback_reason: Option<&'a str>,
     pub(super) intelligence_preset: &'a str,
     pub(super) total_files: usize,
+    pub(super) code_bytes: u64,
     pub(super) selected: &'a [ContextFileRow],
-    pub(super) omissions: HeadTailOmissions,
+    pub(super) reads: BundleReadStats,
     pub(super) links: &'a HandoffLinkInputs<'a>,
 }
 
@@ -67,7 +68,7 @@ pub(super) fn write_payloads(
     boundary("hash", &intelligence_path)?;
 
     let code_path = out_dir.join("code.txt");
-    let (code_bytes, code_hash, omissions) =
+    let (code_bytes, code_hash, reads) =
         write_code_bundle(&code_path, selected, compress, sources)?;
 
     let artifacts = vec![
@@ -114,7 +115,7 @@ pub(super) fn write_payloads(
         map_bytes,
         intelligence_bytes,
         code_bytes,
-        omissions,
+        reads,
         artifacts,
     })
 }
@@ -248,7 +249,21 @@ fn push_bundle_summary_section(out: &mut String, order: &HandoffWorkOrderInputs<
             "- Selection policies: {full} `full`, {excerpts} `head_tail`.\n"
         ));
     }
-    let HeadTailOmissions { files, bytes } = order.omissions;
+    let BundleReadStats {
+        source_files,
+        source_bytes,
+        omitted_files: files,
+        omitted_bytes: bytes,
+    } = order.reads;
+    let suffix = if source_files == 1 { "" } else { "s" };
+    out.push_str(&format!(
+        "- The renderer read {source_bytes} bytes from {source_files} file{suffix} before excerpting or compression.\n"
+    ));
+    out.push_str(&format!(
+        "- `code.txt` contains {} bytes including headings and separators.\n",
+        order.code_bytes
+    ));
+    out.push_str("- Byte counts in `map.jsonl` and `token_estimation.source_bytes` in `manifest.json` are estimates.\n");
     if files > 0 {
         let suffix = if files == 1 { "" } else { "s" };
         out.push_str(&format!(
@@ -698,13 +713,13 @@ fn write_code_bundle(
     selected: &[ContextFileRow],
     compress: bool,
     sources: &SourcePaths<'_>,
-) -> Result<(u64, String, HeadTailOmissions)> {
+) -> Result<(u64, String, BundleReadStats)> {
     let mut writer = PayloadWriter::create(path)
         .with_context(|| DestinationError(format!("Failed to create {}", path.display())))?;
-    let omissions =
+    let reads =
         crate::context_pack::write_handoff_bundle_output(&mut writer, selected, compress, sources)?;
     let (bytes, digest) = writer.finish()?;
-    Ok((bytes, digest, omissions))
+    Ok((bytes, digest, reads))
 }
 
 fn hash_bytes(bytes: &[u8]) -> String {

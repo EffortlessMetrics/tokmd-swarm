@@ -267,7 +267,8 @@ impl PreparedBundle<'_> {
                 intelligence_preset: &intelligence_preset,
                 total_files,
                 selected: &selected,
-                omissions: payloads.omissions,
+                reads: payloads.reads,
+                code_bytes: payloads.code_bytes,
                 links: &link_inputs,
             },
         )?;

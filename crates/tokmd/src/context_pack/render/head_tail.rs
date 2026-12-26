@@ -10,7 +10,7 @@ pub(super) const READ_BYTES: usize = 8 * 1024;
 pub(super) struct Excerpt {
     head: Vec<u8>,
     tail: VecDeque<u8>,
-    total_bytes: usize,
+    pub(super) total_bytes: usize,
     total_lines: usize,
     #[cfg(test)]
     pub(super) max_retained: usize,
