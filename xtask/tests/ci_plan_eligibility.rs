@@ -208,6 +208,27 @@ fn ci_plan_pr_eligibility_preserves_real_work_and_budget_enforcement() -> Result
         ensure!(other.has(BROWSER) && other.has(NIX), "{repo} {event}");
     }
 
+    fs::create_dir(root.join("docs"))?;
+    fs::write(root.join("docs/install.md"), "install\n")?;
+    git(root, &["add", "docs"])?;
+    git(root, &["commit", "-qm", "install guide"])?;
+    let guide = plan(root, PUBLIC, pr, r#"["coverage","ci:qualify"]"#)?;
+    let baseline = plan(root, PUBLIC, pr, r#"["ci:qualify"]"#)?;
+    ensure!(guide.flags == baseline.flags && guide.flags.contains("release=true\n"));
+    ensure!(
+        guide.has(NIX) && guide.excluded("rust_coverage", "coverage_path_not_selected"),
+        "guide charged {} vs {} without coverage",
+        guide.plan.estimated_lem,
+        baseline.plan.estimated_lem
+    );
+    ensure!(guide.success && guide.plan.estimated_lem == baseline.plan.estimated_lem);
+    let all_docs = plan(root, SWARM, pr, r#"["full-ci"]"#)?;
+    ensure!(all_docs.excluded("rust_coverage", "coverage_path_not_selected"));
+    let local = plan(root, PUBLIC, "workflow_dispatch", r#"["coverage"]"#)?;
+    ensure!(local.has("rust_coverage"));
+    let unknown = plan(root, "unknown", pr, r#"["coverage"]"#)?;
+    ensure!(unknown.has("rust_coverage"));
+
     fs::create_dir(root.join("xtask"))?;
     fs::write(root.join("xtask/example.rs"), "")?;
     git(root, &["add", "xtask"])?;
@@ -231,6 +252,10 @@ fn ci_plan_pr_eligibility_preserves_real_work_and_budget_enforcement() -> Result
     let windows = plan(root, SWARM, pr, "[]")?;
     ensure!(windows.flags.contains("windows_path=true\n") && windows.has("build_test_windows"));
 
+    let covered = plan(root, PUBLIC, pr, r#"["Coverage"]"#)?;
+    ensure!(covered.has("rust_coverage") && covered.has("build_test_windows"));
+    ensure!(covered.plan.band == "override-required" && !covered.success);
+
     fs::write(root.join("flake.nix"), "{}\n")?;
     git(root, &["add", "flake.nix"])?;
     git(root, &["commit", "-qm", "flake"])?;
@@ -238,5 +263,17 @@ fn ci_plan_pr_eligibility_preserves_real_work_and_budget_enforcement() -> Result
     ensure!(flake.flags.contains("nix=true\n") && flake.has(NIX));
     let swarm = plan(root, SWARM, pr, r#"["release-check"]"#)?;
     ensure!(!swarm.has(NIX) && !swarm.has("release_consumer_binary"));
+
+    // The workspace fixture must stay a valid Cargo project. Exercise a
+    // root workflow input and a deletion without modifying Cargo.toml.
+    fs::write(root.join("codecov.yml"), "codecov: {}\n")?;
+    git(root, &["add", "codecov.yml"])?;
+    git(root, &["commit", "-qm", "coverage input"])?;
+    let config = plan(root, PUBLIC, pr, r#"["coverage"]"#)?;
+    ensure!(config.has("rust_coverage") && !config.has(NIX));
+    git(root, &["rm", "-q", "codecov.yml"])?;
+    git(root, &["commit", "-qm", "remove coverage input"])?;
+    let removed = plan(root, SWARM, pr, r#"["coverage"]"#)?;
+    ensure!(removed.has("rust_coverage"));
     Ok(())
 }

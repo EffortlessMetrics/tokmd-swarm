@@ -36,6 +36,9 @@ split or an explicit override label is present.
    package gate, and only for a Nix or release path or a matching label.
    A deep risk pack can recommend Windows. Count that job only when
    `windows_path`, the `windows` label or `full-ci` selects it.
+   A coverage request counts only when at least one changed path matches
+   the PR filter in `coverage.yml`. For example, `docs/install.md` alone
+   selects public Nix but does not start coverage.
    Keep the conservative catalog estimate for other or unknown contexts.
    The route still records skipped jobs and the path flags still drive CI.
 8. Classify the band:
@@ -176,6 +179,8 @@ learned estimate sample:
   a matching path or label.
 - `windows_trigger_not_selected` records a Windows recommendation without
   the path or job label required by the workflow.
+- `coverage_path_not_selected` records a coverage request outside the
+  coverage workflow's PR path filter.
 - `trigger_excludes_pull_request` records a requested lane whose catalog
   triggers exclude PRs, such as the released WASM consumer.
 - `deep_lane_requires_label` means a matching surface has label-gated deep proof

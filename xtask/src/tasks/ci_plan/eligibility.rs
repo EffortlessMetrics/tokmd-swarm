@@ -6,6 +6,17 @@ use super::{
 
 const NIX: &str = "nix_pr_package_gate";
 
+// Mirror the pull_request paths in coverage.yml. The planner already
+// supplies both sides of a rename and includes removed files.
+fn coverage_path(path: &str) -> bool {
+    path.starts_with("crates/")
+        || path.starts_with("xtask/")
+        || matches!(
+            path,
+            "Cargo.toml" | "Cargo.lock" | ".github/workflows/coverage.yml" | "codecov.yml"
+        )
+}
+
 pub(super) fn windows_path(hits: &[RiskPackHit]) -> bool {
     hits.iter().any(|pack| pack.name == "git_io")
 }
@@ -54,6 +65,8 @@ pub(super) fn reconcile_pr(
     for lane in &whitelist.lane {
         let reason = if lane.id == "build_test_windows" && !request_windows {
             "windows_trigger_not_selected"
+        } else if lane.id == "rust_coverage" && !changed.iter().any(|path| coverage_path(path)) {
+            "coverage_path_not_selected"
         } else if lane.id == NIX {
             if !publication {
                 "publication_repository_only"
