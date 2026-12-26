@@ -27,11 +27,7 @@ trait Evidence {
     fn bytes(&self, path: &str, max: usize) -> Result<Vec<u8>>;
     fn raw(&self, path: &str) -> Result<Vec<u8>>;
     fn tag(&self, tag: &str, source: &str) -> Result<()>;
-    fn preflight(
-        &self,
-        p: &preflight::Manifest,
-        version: &str,
-    ) -> Result<(StateFact, Option<time::OffsetDateTime>)>;
+    fn preflight(&self, p: &preflight::Manifest, version: &str) -> Result<preflight::Attempt>;
     fn registry(&self, receipt: &Value) -> Result<bool>;
     fn image(&self, reference: &str, digest: &str) -> Result<()>;
 }
@@ -65,11 +61,7 @@ impl Evidence for Live {
             .check_tag(PUBLIC, tag, source)
             .context(Unavailable)
     }
-    fn preflight(
-        &self,
-        p: &preflight::Manifest,
-        version: &str,
-    ) -> Result<(StateFact, Option<time::OffsetDateTime>)> {
+    fn preflight(&self, p: &preflight::Manifest, version: &str) -> Result<preflight::Attempt> {
         preflight::observe_attempt(p, version, preflight::Binding::ProtectedMain, true)
             .context(Unavailable)
     }
@@ -236,13 +228,31 @@ fn installed(
     result
 }
 
-fn release(api: &impl Evidence, m: &Manifest, receipt: &mut Receipt) -> Option<receipts::Assets> {
+fn release(
+    api: &impl Evidence,
+    m: &Manifest,
+    receipt: &mut Receipt,
+    body: Option<&str>,
+) -> Option<receipts::Assets> {
     let evidence = format!("https://github.com/{PUBLIC}/releases/tag/{}", m.tag);
     let value = checked(&mut receipt.github_release, evidence.clone(), || {
         let v = api.json(&format!("repos/{PUBLIC}/releases/tags/{}", m.tag))?;
         receipts::release(&v, m)?;
         Ok(v)
     })?;
+    // The same identity-bound response also carries the asset inventory.
+    // A missing or stale copy must not suppress independent asset checks.
+    if let Some(expected) = body {
+        if receipts::check_body(&value, expected).is_err() {
+            receipt.github_release = state_fact(
+                State::Failed,
+                "The served Release text does not match the verified preflight copy.",
+                Some(evidence.clone()),
+            );
+        }
+    } else {
+        receipt.github_release = not_run("Verify the preflight copy before checking Release text.");
+    }
     checked(&mut receipt.assets, evidence, || {
         receipts::assets(&value, m)
     })
@@ -252,7 +262,7 @@ fn latest(api: &impl Evidence, m: &Manifest, index: &receipts::Assets) -> Result
     let current = api.json(&format!("repos/{PUBLIC}/releases/latest"))?;
     let observed = receipts::assets(&current, m)?;
     ensure!(
-        observed.id == index.id && observed.digests == index.digests,
+        observed.id == index.id && observed.digests == index.digests && observed.body == index.body,
         "latest moved"
     );
     Ok(())
@@ -304,22 +314,19 @@ fn observe(api: &impl Evidence, m: &Manifest, names: &[String], receipt: &mut Re
     if !graph(receipt, api, m) {
         return;
     }
-    let (decision, preflight_end) = match &m.preflight {
+    let attempt = match &m.preflight {
         Some(p) => api
             .preflight(p, &m.workspace_version)
-            .unwrap_or_else(|e| (failure(&e), None)),
-        None => (missing(), None),
+            .unwrap_or_else(|e| preflight::Attempt::incomplete(failure(&e))),
+        None => preflight::Attempt::incomplete(missing()),
     };
-    receipt.preflight = Some(decision);
-    if receipt
-        .preflight
-        .as_ref()
-        .is_some_and(|p| p.state == State::Passed)
-    {
+    if attempt.fact.state == State::Passed && attempt.body.is_some() {
         receipt.preflight_source_sha = Some(m.source_sha.clone());
     }
+    receipt.preflight = Some(attempt.fact);
+    let preflight_end = attempt.finished;
     let candidate = candidate(api, m, receipt);
-    let index = release(api, m, receipt);
+    let index = release(api, m, receipt, attempt.body.as_deref());
     let Some(r) = &m.release else {
         receipt.registry = missing();
         receipt.consumer_proof = missing();
@@ -339,6 +346,10 @@ fn observe(api: &impl Evidence, m: &Manifest, names: &[String], receipt: &mut Re
     let (Some(publisher), Some(consumer)) = (publisher, consumer) else {
         return;
     };
+    if receipt.github_release.state != State::Passed {
+        receipt.finalization = not_run("Verify the tagged Release text before checking latest.");
+        return;
+    }
     let x = receipts::Inputs {
         names,
         publisher: &publisher,

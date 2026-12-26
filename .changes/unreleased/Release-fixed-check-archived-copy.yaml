@@ -1,0 +1,3 @@
+component: Release
+kind: fixed
+body: "Release status now checks the archived notes against the selected source. Stable verification checks that the tag and latest release serve the reviewed text. Asset checks remain visible when those notes cannot be verified."

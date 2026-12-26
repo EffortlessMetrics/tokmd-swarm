@@ -367,8 +367,68 @@ fn pending_fact(run: &Value, workflow: &[u8]) -> Result<Option<StateFact>> {
     }
 }
 
+/// The body remains private to this inspection. It is never accepted as
+/// a manifest field, logged as a diagnostic or serialized in the receipt.
+pub(super) struct Attempt {
+    pub(super) fact: StateFact,
+    pub(super) finished: Option<time::OffsetDateTime>,
+    pub(super) body: Option<String>,
+}
+
+impl Attempt {
+    pub(super) fn incomplete(fact: StateFact) -> Self {
+        Self {
+            fact,
+            finished: None,
+            body: None,
+        }
+    }
+}
+
+fn checked_body(root: &Path, m: &Manifest) -> Result<String> {
+    use std::ffi::OsStr;
+    let git = OsStr::new("git");
+    ensure!(
+        super::local_head_sha(root, git)?.as_deref() == Some(m.source_sha.as_str())
+            && !super::local_has_tracked_changes(root, git)?,
+        "release body source changed"
+    );
+    check_inputs(root, m)?;
+    crate::tasks::changelog::check::release_body(root, &m.tag)
+}
+
+fn check_inputs(root: &Path, m: &Manifest) -> Result<()> {
+    let git = std::ffi::OsStr::new("git");
+    // General source checks ignore untracked outputs. Never let an untracked
+    // input (even a gitignored narrative or ledger) stand in for a release file.
+    let mut files = super::local_git_command(root, git);
+    files.env("GIT_OPTIONAL_LOCKS", "0").args([
+        "ls-files",
+        "--others",
+        "-z",
+        "--",
+        ".changes",
+        ".changie.yaml",
+        ".changie-version",
+        "CHANGELOG.md",
+        "Cargo.toml",
+    ]);
+    if m.release_kind == "stable" {
+        let key = m.tag.strip_prefix('v').context("missing stable tag")?;
+        for suffix in ["", "-readiness", "-ledger"] {
+            files.arg(format!("docs/releases/{key}{suffix}.md"));
+        }
+    }
+    let others = files.output()?;
+    ensure!(
+        others.status.success() && others.stdout.is_empty(),
+        "unverified release body input"
+    );
+    Ok(())
+}
+
 fn observe(m: &Manifest, version: &str, binding: Binding) -> Result<StateFact> {
-    Ok(observe_attempt(m, version, binding, false)?.0)
+    Ok(observe_attempt(m, version, binding, false)?.fact)
 }
 
 pub(super) fn observe_attempt(
@@ -376,7 +436,7 @@ pub(super) fn observe_attempt(
     version: &str,
     binding: Binding,
     with_times: bool,
-) -> Result<(StateFact, Option<time::OffsetDateTime>)> {
+) -> Result<Attempt> {
     let client = github::Client::new();
     let repo = format!("repos/{}", m.repository);
     binding.check_remote(&client, m)?;
@@ -394,7 +454,7 @@ pub(super) fn observe_attempt(
         1 << 20,
     )?;
     if let Some(pending) = pending_fact(&run, &workflow)? {
-        return Ok((pending, None));
+        return Ok(Attempt::incomplete(pending));
     }
     let jobs = client.json(&format!("{attempt}/jobs?per_page=100"))?;
     let (job, step) = check_job(&jobs, m, run_head)?;
@@ -423,8 +483,12 @@ pub(super) fn observe_attempt(
         "artifact download length mismatch"
     );
     check_digest(&blob, &m.artifact_digest)?;
-    let mut fact = preflight_archive::verify_archive(blob, m, version)
-        .context("invalid preflight archive, receipt or command observations")?;
+    let mut observed = preflight_archive::verify_archive(blob, m, version, || {
+        let root = super::find_workspace_root(&std::env::current_dir()?)?;
+        checked_body(&root, m)
+    })
+    .context("invalid preflight archive, receipt or command observations")?;
+    let fact = &mut observed.fact;
     let enforcement = field(job, "/steps")
         .as_array()
         .context("missing producer steps")?
@@ -477,7 +541,8 @@ pub(super) fn observe_attempt(
     } else {
         None
     };
-    Ok((fact, finished))
+    observed.finished = finished;
+    Ok(observed)
 }
 
 #[cfg(test)]
