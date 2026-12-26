@@ -606,7 +606,12 @@ fn schema_literal(source: &str, name: &str) -> Result<(std::ops::Range<usize>, u
     else {
         bail!("Expected an integer literal for {name}");
     };
+    // syn strips the UTF-8 BOM and shebang before assigning spans. The
+    // replacement is applied to the original source, including both prefixes.
+    let prefix = usize::from(source.starts_with('\u{feff}')) * '\u{feff}'.len_utf8()
+        + file.shebang.as_ref().map_or(0, String::len);
     let span = value.span().byte_range();
+    let span = span.start + prefix..span.end + prefix;
     let token = value.to_string();
     ensure!(
         source.get(span.clone()) == Some(token.as_str()) && matches!(value.suffix(), "" | "u32"),
@@ -873,6 +878,28 @@ version='1.2.3' # preserve this
             plan_schema_updates(root.path(), &[first, "TOOL_SCHEMA_VERSION=3".into()]).is_err()
         );
         assert_eq!(fs::read_to_string(path)?, source);
+        Ok(())
+    }
+
+    #[test]
+    fn schema_literal_keeps_source_offsets_after_file_prefixes() -> Result<()> {
+        for prefix in [
+            "",
+            "\u{feff}",
+            "#!/usr/bin/env rustx\n",
+            "\u{feff}#!/bin/rust-λ\r\n",
+            "#![allow(unused)]\n",
+            "\u{feff}#![allow(unused)]\r\n",
+        ] {
+            let source =
+                format!("{prefix}// λ 17u32\r\npub const SCHEMA_VERSION: u32 = 17u32; // keep\r\n");
+            let (span, version) = schema_literal(&source, "SCHEMA_VERSION")?;
+            assert_eq!(version, 17);
+            assert_eq!(source.get(span.clone()), Some("17u32"));
+            let mut edited = source.clone();
+            edited.replace_range(span, "4");
+            assert_eq!(edited, source.replace("= 17u32;", "= 4;"));
+        }
         Ok(())
     }
 
