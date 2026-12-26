@@ -1,0 +1,3 @@
+component: CLI
+kind: fixed
+body: "`tokmd gate` compares integer policy bounds without rounding adjacent receipt values above 2^53. Ordered rules now fail on nonfinite operands and integer strings outside the signed 128-bit range even with negation. Both changes can affect exit status. String equality stays case sensitive and ratchet percentages are unchanged."

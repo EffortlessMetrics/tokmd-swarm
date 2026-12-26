@@ -3,25 +3,6 @@
 schema_version = "0.3"
 
 [[allow]]
-id = "panic-16103"
-path = "crates/tokmd-gate/src/evaluate/rule.rs"
-family = "unreachable"
-classification = "production"
-owner = "tokmd-gate"
-explanation = "receipted baseline debt; remove or make fallible before expiry"
-expires = "2026-12-31"
-
-[allow.selector]
-kind = "macro_invocation"
-container = "evaluate_rule"
-callee = "unreachable"
-receiver_fingerprint = ""
-
-[allow.last_seen]
-line = 63
-column = 32
-
-[[allow]]
 id = "panic-16104"
 path = "crates/tokmd-gate/src/lib.rs"
 family = "unwrap"

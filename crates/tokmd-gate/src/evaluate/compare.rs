@@ -1,7 +1,76 @@
 //! Rule value comparison helpers for gate policy evaluation.
 
-use crate::numeric::value_to_f64;
 use serde_json::Value;
+use std::cmp::Ordering;
+
+#[derive(Clone, Copy)]
+enum Numeric {
+    Integer(i128),
+    Float(f64),
+}
+
+fn numeric(value: &Value) -> Option<Numeric> {
+    // JSON stores integers as i64 or u64. Keep both domains, and signed
+    // integer strings, exact instead of rounding adjacent values above 2^53.
+    if let Some(i) = value.as_i64() {
+        return Some(Numeric::Integer(i.into()));
+    }
+    if let Some(u) = value.as_u64() {
+        return Some(Numeric::Integer(u.into()));
+    }
+    let float = match value.as_str() {
+        Some(s) if !s.contains(['.', 'e', 'E']) => return s.parse().ok().map(Numeric::Integer),
+        Some(s) => s.parse::<f64>().ok()?,
+        None => value.as_f64()?,
+    };
+    float.is_finite().then_some(Numeric::Float(float))
+}
+
+fn integer_float_order(integer: i128, float: f64) -> Ordering {
+    // Both powers of two are exact. Guard the saturating cast at +2^127
+    // and below -2^127 before comparing the signed fractional remainder.
+    if float >= -(i128::MIN as f64) {
+        return Ordering::Less;
+    }
+    if float < i128::MIN as f64 {
+        return Ordering::Greater;
+    }
+    integer.cmp(&(float as i128)).then_with(|| {
+        if float.fract() > 0.0 {
+            Ordering::Less
+        } else if float.fract() < 0.0 {
+            Ordering::Greater
+        } else {
+            Ordering::Equal
+        }
+    })
+}
+
+impl Numeric {
+    fn order(self, other: Self) -> Ordering {
+        use Numeric::*;
+        match (self, other) {
+            (Integer(a), Integer(b)) => a.cmp(&b),
+            (Integer(i), Float(f)) => integer_float_order(i, f),
+            (Float(f), Integer(i)) => integer_float_order(i, f).reverse(),
+            (Float(a), Float(b)) if a == b => Ordering::Equal, // includes -0.0 and 0.0
+            (Float(a), Float(b)) => a.total_cmp(&b),
+        }
+    }
+
+    fn equal(self, other: Self) -> bool {
+        use Numeric::*;
+        match (self, other) {
+            (Float(a), Float(b)) => (a - b).abs() < f64::EPSILON,
+            // A finite float with a fraction is below 2^52 in magnitude.
+            // An integer within EPSILON can always be represented exactly.
+            (Integer(i), Float(f)) | (Float(f), Integer(i)) if f.fract() != 0.0 => {
+                ((i as f64) - f).abs() < f64::EPSILON
+            }
+            _ => self.order(other).is_eq(),
+        }
+    }
+}
 
 /// Compare two values numerically.
 pub(super) fn compare_numeric<F>(
@@ -10,13 +79,35 @@ pub(super) fn compare_numeric<F>(
     cmp: F,
 ) -> Result<bool, &'static str>
 where
-    F: Fn(f64, f64) -> bool,
+    F: Fn(Ordering) -> bool,
 {
-    let actual_num = value_to_f64(actual).ok_or("actual value is not numeric")?;
+    let actual_num = numeric(actual).ok_or("actual value is not numeric")?;
     let expected_num = expected
-        .and_then(value_to_f64)
+        .and_then(numeric)
         .ok_or("expected value is missing or not numeric")?;
-    Ok(cmp(actual_num, expected_num))
+    Ok(cmp(actual_num.order(expected_num)))
+}
+
+// Ordered rules reject integer text outside i128. A mixed equality
+// comparison can still match a finite float exactly. At this magnitude
+// every representable float is integral. Fixed precision prints its full
+// integer (at most 309 digits), without rounding the supplied text.
+fn matches_wide_integer(value: &Value, float: f64) -> bool {
+    let Some(text) = value.as_str() else {
+        return false;
+    };
+    if float.abs() < -(i128::MIN as f64) {
+        return false;
+    }
+    let digits = if float.is_sign_negative() {
+        let Some(rest) = text.strip_prefix('-') else {
+            return false;
+        };
+        rest
+    } else {
+        text.strip_prefix('+').unwrap_or(text)
+    };
+    digits.trim_start_matches('0') == format!("{:.0}", float.abs())
 }
 
 /// Compare two values for equality.
@@ -32,13 +123,12 @@ pub(super) fn compare_equal(
         return Ok(a == b);
     }
 
-    // For numeric types, compare as f64 to handle int/float mismatches.
-    if let (Some(a), Some(b)) = (value_to_f64(actual), value_to_f64(expected)) {
-        return Ok((a - b).abs() < f64::EPSILON);
-    }
-
-    // For other types, use JSON equality.
-    Ok(actual == expected)
+    Ok(match (numeric(actual), numeric(expected)) {
+        (Some(a), Some(b)) => a.equal(b),
+        (None, Some(Numeric::Float(f))) => matches_wide_integer(actual, f),
+        (Some(Numeric::Float(f)), None) => matches_wide_integer(expected, f),
+        _ => actual == expected,
+    })
 }
 
 /// Check if actual value is in a list of expected values.
@@ -91,75 +181,139 @@ mod tests {
     // ── compare_numeric ────────────────────────────────────────────────
     #[test]
     fn compare_numeric_gt_true_when_actual_exceeds_expected() {
-        let result = compare_numeric(&json!(10), Some(&json!(5)), |a, b| a > b);
+        let result = compare_numeric(&json!(10), Some(&json!(5)), Ordering::is_gt);
         assert_eq!(result, Ok(true));
     }
 
     #[test]
     fn compare_numeric_gt_false_when_actual_equals_expected() {
-        let result = compare_numeric(&json!(5), Some(&json!(5)), |a, b| a > b);
+        let result = compare_numeric(&json!(5), Some(&json!(5)), Ordering::is_gt);
         assert_eq!(result, Ok(false));
     }
 
     #[test]
     fn compare_numeric_gte_true_at_boundary() {
-        let result = compare_numeric(&json!(5), Some(&json!(5)), |a, b| a >= b);
+        let result = compare_numeric(&json!(5), Some(&json!(5)), Ordering::is_ge);
         assert_eq!(result, Ok(true));
     }
 
     #[test]
     fn compare_numeric_lt_true_when_actual_below_expected() {
-        let result = compare_numeric(&json!(3), Some(&json!(5)), |a, b| a < b);
+        let result = compare_numeric(&json!(3), Some(&json!(5)), Ordering::is_lt);
         assert_eq!(result, Ok(true));
     }
 
     #[test]
     fn compare_numeric_lte_true_at_boundary() {
-        let result = compare_numeric(&json!(5), Some(&json!(5)), |a, b| a <= b);
+        let result = compare_numeric(&json!(5), Some(&json!(5)), Ordering::is_le);
         assert_eq!(result, Ok(true));
     }
 
     #[test]
     fn compare_numeric_coerces_numeric_strings() {
-        // Numeric strings should coerce via value_to_f64.
-        let result = compare_numeric(&json!("12.5"), Some(&json!(10)), |a, b| a > b);
+        let result = compare_numeric(&json!("12.5"), Some(&json!(10)), Ordering::is_gt);
         assert_eq!(result, Ok(true));
     }
 
     #[test]
     fn compare_numeric_errors_when_actual_not_numeric() {
-        let result = compare_numeric(&json!("abc"), Some(&json!(1)), |a, b| a > b);
+        let result = compare_numeric(&json!("abc"), Some(&json!(1)), Ordering::is_gt);
         assert_eq!(result, Err("actual value is not numeric"));
     }
 
     #[test]
     fn compare_numeric_errors_when_expected_missing() {
-        let result = compare_numeric(&json!(1), None, |a, b| a > b);
+        let result = compare_numeric(&json!(1), None, Ordering::is_gt);
         assert_eq!(result, Err("expected value is missing or not numeric"));
     }
 
     #[test]
     fn compare_numeric_errors_when_expected_not_numeric() {
-        let result = compare_numeric(&json!(1), Some(&json!(true)), |a, b| a > b);
+        let result = compare_numeric(&json!(1), Some(&json!(true)), Ordering::is_gt);
         assert_eq!(result, Err("expected value is missing or not numeric"));
     }
 
     #[test]
-    fn compare_numeric_nan_string_breaks_ordering() {
-        // "NaN" as a string coerces via str::parse::<f64>, which DOES parse to
-        // f64::NAN. All ordering comparisons against NaN must return false.
+    fn compare_numeric_nan_string_errors_in_both_positions() {
         let nan = json!("NaN");
+        for op in [Ordering::is_gt, Ordering::is_lt, Ordering::is_eq] {
+            assert_eq!(
+                compare_numeric(&nan, Some(&json!(1)), op),
+                Err("actual value is not numeric")
+            );
+            assert_eq!(
+                compare_numeric(&json!(1), Some(&nan), op),
+                Err("expected value is missing or not numeric")
+            );
+        }
+    }
+
+    #[test]
+    fn mixed_numbers_preserve_fractions_signed_zero_and_exact_limits() {
+        for (a, b) in [
+            (json!(0), json!(-0.0)),
+            (json!(-0.0), json!(0.0)),
+            (json!(i128::MIN.to_string()), json!(i128::MIN as f64)),
+            (json!(0), json!(f64::EPSILON / 2.0)),
+        ] {
+            assert_eq!(compare_equal(&a, Some(&b)), Ok(true));
+            assert_eq!(compare_equal(&b, Some(&a)), Ok(true));
+        }
         assert_eq!(
-            compare_numeric(&nan, Some(&json!(1)), |a, b| a > b),
+            compare_numeric(&json!(-0.0), Some(&json!(0.0)), Ordering::is_lt),
             Ok(false)
         );
         assert_eq!(
-            compare_numeric(&nan, Some(&json!(1)), |a, b| a < b),
+            compare_numeric(
+                &json!(i128::MAX.to_string()),
+                Some(&json!(-(i128::MIN as f64))),
+                Ordering::is_lt
+            ),
+            Ok(true)
+        );
+        assert_eq!(
+            compare_equal(&json!(0), Some(&json!(f64::EPSILON))),
+            Ok(false)
+        );
+    }
+
+    #[test]
+    fn wide_integer_text_matches_only_the_exact_float_in_both_directions() {
+        let pos = json!(2.0_f64.powi(127));
+        let exact = "170141183460469231731687303715884105728";
+        let adjacent = "170141183460469231731687303715884105729";
+        let negative = json!(-2.0_f64.powi(128));
+        let signed = "-340282366920938463463374607431768211456";
+        for (text, number, matches) in [
+            (exact, &pos, true),
+            ("+000170141183460469231731687303715884105728", &pos, true),
+            (adjacent, &pos, false),
+            ("-170141183460469231731687303715884105728", &pos, false),
+            ("170141183460469231731687303715884105728x", &pos, false),
+            ("++170141183460469231731687303715884105728", &pos, false),
+            (signed, &negative, true),
+            (
+                "-000340282366920938463463374607431768211456",
+                &negative,
+                true,
+            ),
+            ("-340282366920938463463374607431768211455", &negative, false),
+            ("340282366920938463463374607431768211456", &negative, false),
+        ] {
+            let value = json!(text);
+            for (left, right) in [(&value, number), (number, &value)] {
+                assert_eq!(compare_equal(left, Some(right)), Ok(matches));
+                assert_eq!(compare_in(left, Some(&vec![right.clone()])), Ok(matches));
+                assert_eq!(compare_contains(&json!([left]), Some(right)), Ok(matches));
+            }
+        }
+        assert_eq!(
+            compare_equal(&json!(exact), Some(&json!(format!("+{exact}")))),
             Ok(false)
         );
         assert_eq!(
-            compare_numeric(&nan, Some(&json!(1)), |a, b| (a - b).abs() < f64::EPSILON),
-            Ok(false)
+            compare_numeric(&json!(exact), Some(&pos), Ordering::is_le),
+            Err("actual value is not numeric")
         );
     }
 
@@ -180,7 +334,6 @@ mod tests {
 
     #[test]
     fn compare_equal_numeric_int_float_mismatch_is_equal() {
-        // 42 (int) == 42.0 (float) via f64 coercion.
         assert_eq!(compare_equal(&json!(42), Some(&json!(42.0))), Ok(true));
     }
 

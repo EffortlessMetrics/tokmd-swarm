@@ -1043,3 +1043,91 @@ fn test_gate_configured_baseline_env_selected_config_uses_its_own_directory() ->
 
     check_baseline_verdict(&mut command, 1, 1.0)
 }
+
+#[test]
+fn gate_preserves_large_integer_thresholds_and_rejects_nonfinite_ordering()
+-> Result<(), Box<dyn std::error::Error>> {
+    use serde_json::{Value, json};
+    let dir = TempDir::new()?;
+    for (tokens, op, limit, negate, pass) in [
+        (
+            json!(9007199254740993_u64),
+            "lte",
+            "9007199254740992",
+            false,
+            false,
+        ),
+        (
+            json!("9007199254740993"),
+            "gt",
+            "9007199254740992",
+            false,
+            true,
+        ),
+        (
+            json!(9007199254740992_u64),
+            "lte",
+            "9007199254740992",
+            false,
+            true,
+        ),
+        (json!("NaN"), "lte", "9007199254740992", true, false),
+        (json!("inf"), "gt", "9007199254740992", false, false),
+        (
+            json!("170141183460469231731687303715884105728"),
+            "eq",
+            "1.7014118346046923e38",
+            false,
+            true,
+        ),
+        (
+            json!("170141183460469231731687303715884105729"),
+            "ne",
+            "1.7014118346046923e38",
+            false,
+            true,
+        ),
+    ] {
+        fs::write(
+            dir.path().join("receipt.json"),
+            serde_json::to_vec(&json!({"derived":{"totals":{"tokens":tokens}}}))?,
+        )?;
+        let policy = format!(
+            r#"[[rules]]
+name = "bound"
+pointer = "/derived/totals/tokens"
+op = "{op}"
+value = {limit}
+negate = {negate}
+level = "error"
+"#
+        );
+        fs::write(dir.path().join("rules.toml"), policy)?;
+        let result = tokmd()
+            .current_dir(dir.path())
+            .args([
+                "gate",
+                "receipt.json",
+                "--config",
+                "none",
+                "--policy",
+                "rules.toml",
+                "--format",
+                "json",
+            ])
+            .assert()
+            .code(i32::from(!pass));
+        let receipt: Value = serde_json::from_slice(&result.get_output().stdout)?;
+        assert_eq!(receipt.get("passed"), Some(&json!(pass)));
+        assert_eq!(receipt.get("total_errors"), Some(&json!(u8::from(!pass))));
+        assert_eq!(
+            receipt.pointer("/policy/rule_results/0/actual"),
+            Some(&tokens)
+        );
+        assert_eq!(
+            receipt.pointer("/policy/rule_results/0/passed"),
+            Some(&json!(pass))
+        );
+    }
+    Ok(())
+}
