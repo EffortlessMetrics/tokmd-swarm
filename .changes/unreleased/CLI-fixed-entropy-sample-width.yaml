@@ -1,3 +1,3 @@
 component: CLI
 kind: fixed
-body: "Entropy analysis now warns and omits the report when a sample cannot fit the receipt or host buffer. Large limits still work for small files and smaller total budgets."
+body: "If an entropy sample cannot fit the receipt or host buffer, analysis now reports partial status with a warning and omits the entropy report. Large limits still work for small files and smaller total budgets."

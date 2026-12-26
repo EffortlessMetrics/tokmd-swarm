@@ -46,10 +46,20 @@ pub(super) fn read_head_tail(path: &Path, max_bytes: usize) -> Result<Vec<u8>> {
 }
 
 #[cfg_attr(not(fuzzing), cfg(any(test, feature = "walk")))]
-fn read_head_tail_from(mut file: impl Read + Seek, size: u64, max_bytes: usize) -> Result<Vec<u8>> {
+fn read_head_tail_from(file: impl Read + Seek, size: u64, max_bytes: usize) -> Result<Vec<u8>> {
     // The receipt stores a u32 length, and a byte buffer must fit in isize.
     // Bound the effective sample, not an unrestricted request for a tiny file.
     let ceiling = (u32::MAX as usize).min(isize::MAX as usize);
+    read_bounded_sample(file, size, max_bytes, ceiling)
+}
+
+#[cfg_attr(not(fuzzing), cfg(any(test, feature = "walk")))]
+fn read_bounded_sample(
+    mut file: impl Read + Seek,
+    size: u64,
+    max_bytes: usize,
+    ceiling: usize,
+) -> Result<Vec<u8>> {
     let requested = size.min(max_bytes as u64);
     anyhow::ensure!(
         requested <= ceiling as u64,
@@ -262,8 +272,15 @@ mod tests {
     fn entropy_checks_split_samples_and_preserves_small_limits() -> Result<()> {
         let ceiling = (u32::MAX as usize).min(isize::MAX as usize);
         let mut tiny = std::io::Cursor::new(b"tiny");
-        let result = read_head_tail_from(&mut tiny, u64::MAX, ceiling + 1);
-        assert!(result.is_err());
+        // Even if the guard regresses, a split must never allocate GiBs in a test.
+        let error = read_bounded_sample(&mut tiny, u64::MAX, 5, 4)
+            .err()
+            .context("accepted a split larger than the receipt limit")?;
+        assert!(
+            error
+                .to_string()
+                .contains("entropy sample of 5 bytes exceeds the 4-byte limit")
+        );
         assert_eq!(tiny.position(), 0);
         assert_eq!(read_head_tail_from(&mut tiny, u64::MAX, 1)?, b"t");
         assert_eq!(
