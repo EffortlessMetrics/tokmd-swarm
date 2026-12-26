@@ -43,11 +43,14 @@ pub(super) fn render(root: &Path, latest: &Version, tag: &str) -> Result<String>
         }
         let batch = read(&root.join(format!(".changes/{key}.md")))?;
         let narrative = stable_notes(root, key)?;
-        check_copy(&batch)?;
-        // Exact repeated bullets are detectable. Prose and compatibility
-        // claims still need independent review against the selected source.
-        let changes = categorized_changes(&batch)?;
-        check_repeated_copy(&narrative, &changes)?;
+        categorized_changes(&batch)?;
+        // Compare complete items. Interpreting the compatibility claims
+        // still needs independent review against the selected source.
+        let changes = copy_items(&batch)?;
+        ensure!(
+            changes.is_disjoint(&copy_items(&narrative)?),
+            "duplicate Changie entry in narrative"
+        );
         format!("{narrative}\n\n{batch}")
     } else {
         format!(
@@ -76,38 +79,70 @@ fn visible_copy(line: &str) -> bool {
         .any(|c| !c.is_whitespace() && !c.is_ascii_punctuation())
 }
 
-fn check_repeated_copy(narrative: &str, changes: &BTreeSet<String>) -> Result<()> {
-    let mut item = String::new();
-    for line in narrative.lines().chain([""]) {
-        let copy = super::note_body(line);
-        if copy.is_empty() || copy != line.trim() || line.starts_with('#') {
-            ensure!(
-                !changes.contains(&item),
-                "duplicate Changie entry in narrative"
-            );
-            item.clear();
-        }
-        if !copy.is_empty() && !line.starts_with('#') {
-            ensure!(
-                !changes.contains(copy),
-                "duplicate Changie entry in narrative"
-            );
-            if !item.is_empty() {
-                item.push(' ');
-            }
-            item.push_str(copy);
-        }
+// Only the documented prose, list and quote subset is accepted. Strip
+// containers before checking markers. An ordered list number is not prose.
+fn unquote(mut text: &str) -> (usize, &str) {
+    let mut depth = 0;
+    while let Some(rest) = text.trim_start().strip_prefix('>') {
+        text = rest.strip_prefix(' ').unwrap_or(rest);
+        depth += 1;
     }
-    Ok(())
+    (depth, text)
+}
+
+// Use the same boundaries on both sides. A soft break or repeated quote
+// prefix continues the item. A blank line can continue a list only when
+// the next paragraph is indented beneath its marker.
+fn copy_items(text: &str) -> Result<BTreeSet<String>> {
+    check_copy(text)?;
+    let mut items = Vec::<String>::new();
+    let mut gap = true;
+    let mut in_list = false;
+    let mut depth = 0;
+    for line in text.lines() {
+        if (line.starts_with('#') && line.trim_start_matches('#').starts_with(' '))
+            || (line.starts_with('[') && line.contains("]:"))
+        {
+            in_list = false;
+            gap = true;
+            continue;
+        }
+        let (quotes, unquoted) = unquote(line);
+        let copy = super::note_body(line);
+        if copy.is_empty() {
+            gap = true;
+            continue;
+        }
+        let marker = copy != unquoted.trim();
+        let nested = in_list && (unquoted.starts_with("  ") || unquoted.starts_with('\t'));
+        if marker || (gap && !nested) || (quotes != 0 && quotes != depth) {
+            items.push(String::new());
+            depth = quotes;
+            in_list = marker;
+        }
+        let item = items.last_mut().context("expected release copy")?;
+        if !item.is_empty() {
+            item.push(if gap { '\n' } else { ' ' });
+        }
+        item.push_str(copy);
+        gap = false;
+    }
+    ensure!(
+        !items.iter().any(|item| item.lines().any(unfinished)),
+        "release copy contains an unresolved marker"
+    );
+    Ok(items
+        .into_iter()
+        .map(|item| item.replace('\n', " "))
+        .collect())
 }
 
 // General history permits the historical import and synthetic samples.
 // New stable bodies must also have Changie's component and kind grouping.
-fn categorized_changes(batch: &str) -> Result<BTreeSet<String>> {
+fn categorized_changes(batch: &str) -> Result<()> {
     let mut component = false;
     let mut kind = false;
     let mut filled = false;
-    let mut changes = Vec::<String>::new();
     let mut gap = false;
     for line in batch.lines().skip(1) {
         if line.trim().is_empty() {
@@ -136,7 +171,6 @@ fn categorized_changes(batch: &str) -> Result<BTreeSet<String>> {
                 kind && visible_copy(body),
                 "uncategorized or empty batch entry"
             );
-            changes.push(body.trim().to_owned());
             filled = true;
         } else if line.starts_with('[') && line.contains("]:") {
             // The earlier history check verified the version comparison.
@@ -144,18 +178,16 @@ fn categorized_changes(batch: &str) -> Result<BTreeSet<String>> {
         } else {
             // Changie prefixes just the first line. A soft wrap stays in
             // the list item, but a new paragraph needs list indentation.
+            let indented = line.starts_with("  ") || line.starts_with('\t');
             ensure!(
-                filled && (!gap || line.starts_with("  ") || line.starts_with('\t')),
-                "unexpected text in release batch"
+                filled && (indented || (!gap && super::note_body(line) == line.trim())),
+                "unexpected block outside a Changie item"
             );
-            let item = changes.last_mut().context("missing batch item")?;
-            item.push(' ');
-            item.push_str(line.trim());
         }
         gap = false;
     }
     ensure!(filled, "missing categorized batch entry");
-    Ok(changes.into_iter().collect())
+    Ok(())
 }
 
 // tokmd reports TODO Density and counts TODO/FIXME/HACK tags. Those
@@ -182,8 +214,7 @@ fn check_copy(text: &str) -> Result<()> {
         !text.trim().is_empty()
             && !text.contains(['\0', '\r'])
             && !text.contains("<!--")
-            && !text.contains("{{")
-            && !text.lines().any(unfinished),
+            && !text.contains("{{"),
         "release copy contains empty or unresolved content"
     );
     Ok(())
@@ -228,7 +259,6 @@ fn stable_notes(root: &Path, key: &str) -> Result<String> {
         read(&dir.join(name))
     };
     let text = checked(&format!("{key}.md"))?;
-    check_copy(&text)?;
     let mut lines = text.lines();
     let title = format!("# tokmd {key}");
     ensure!(lines.next() == Some(title.as_str()), "expected {title}");
@@ -532,6 +562,45 @@ mod tests {
     }
 
     #[test]
+    fn compare_complete_entries_across_list_and_quote_styles() -> Result<()> {
+        let batch = copy_items("- Faster scans.\nNo flags are needed.")?;
+        for copy in [
+            "> Faster scans.\n> No flags are needed.",
+            "> - Faster scans.\n>   No flags are needed.",
+            "1. Faster scans.\n\n   No flags are needed.",
+            "> 1. Faster scans.\n>\n>    No flags are needed.",
+            "- Faster scans.\n\n  No flags are needed.",
+        ] {
+            ensure!(copy_items(copy)? == batch, "{copy}");
+        }
+        for distinct in [
+            "1. Faster scans.\n2. No flags are needed.",
+            "* Faster scans.\n+ No flags are needed.",
+            "Faster scans.\n\nNo flags are needed.",
+            "> - Faster scans.\n>   Two flags are needed.",
+        ] {
+            ensure!(copy_items(distinct)?.is_disjoint(&batch), "{distinct}");
+        }
+        ensure!(copy_items("- > A distinct fix.")? == copy_items("1. A distinct fix.")?);
+        Ok(())
+    }
+
+    #[test]
+    fn list_numbers_are_not_prose_around_editorial_markers() -> Result<()> {
+        for marker in ["1. `TODO`", "2) `FIXME`", "> - 3. `TODO`", "- 1. `TODO`"] {
+            ensure!(copy_items(marker).is_err(), "{marker}");
+        }
+        for valid in [
+            "1. See `TODO` and `FIXME` tags.",
+            "- The TODO\nDensity report lists generated files.",
+            "> The TODO\n> Density report lists generated files.",
+        ] {
+            ensure!(copy_items(valid).is_ok(), "{valid}");
+        }
+        Ok(())
+    }
+
+    #[test]
     fn import_and_uncategorized_release_bodies_are_rejected() -> Result<()> {
         let tmp = sample()?;
         workspace(tmp.path(), "1.15.0")?;
@@ -547,6 +616,9 @@ mod tests {
             "### CLI\n#### Added\n#### Fixed\n- Empty section",
             "### CLI\n#### Fixed\n- >",
             "### CLI\n#### Fixed\n- A change\n\nOutside the list",
+            "### CLI\n#### Fixed\n- A change\n+ Other list",
+            "### CLI\n#### Fixed\n- A change\n1. Different list",
+            "### CLI\n#### Fixed\n- A change\n> New quote",
             "### CLI\n#### Fixed\n- A change\n### Release",
         ] {
             ensure!(categorized_changes(&format!("## [1.16.0] - 2026-12-01\n{bad}\n")).is_err());
