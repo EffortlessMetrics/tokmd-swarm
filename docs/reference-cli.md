@@ -1824,6 +1824,13 @@ Examples:
 | `anthropic` | Anthropic tool use format (`{"tools": [...]}` with `input_schema`) |
 | `clap` | Raw internal schema structure |
 
+For [tool schema v2](SCHEMA.md#tool-schema-tool_schema_version), pass JSON
+booleans for flags and arrays of strings for paths. For example, an
+`analyze` request with `{"inputs":["src"],"no_git":true}` maps to
+`tokmd analyze --no-git src`. The CLI validates the combination of
+arguments. Use `tokmd tools --format jsonschema` to check the contract
+version before generating bindings for a provider.
+
 **Examples**:
 ```bash
 # Generate OpenAI-compatible function schema

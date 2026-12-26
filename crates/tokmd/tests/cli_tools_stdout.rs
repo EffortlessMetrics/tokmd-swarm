@@ -78,7 +78,7 @@ fn journey(format: &str, pretty: bool) -> Result<()> {
                 ]
             );
             assert_eq!(value["$schema"], "https://json-schema.org/draft-07/schema#");
-            assert_eq!(value["schema_version"], 1);
+            assert_eq!(value["schema_version"], 2);
             assert_eq!(value["name"], "tokmd");
             (value.get("tools").context("tools")?, "parameters")
         }
@@ -87,7 +87,7 @@ fn journey(format: &str, pretty: bool) -> Result<()> {
                 keys,
                 ["description", "name", "schema_version", "tools", "version"]
             );
-            assert_eq!(value["schema_version"], 1);
+            assert_eq!(value["schema_version"], 2);
             assert_eq!(value["name"], "tokmd");
             (value.get("tools").context("tools")?, "parameters")
         }
