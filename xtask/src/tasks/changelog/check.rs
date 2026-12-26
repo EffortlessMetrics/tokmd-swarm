@@ -19,6 +19,13 @@ const COMPARE: &str = "https://github.com/EffortlessMetrics/tokmd/compare";
 const HISTORY: &str = "ca1fd54ebdee7b9432bb7438b4c4d4979c6206c7f8948e113439fe2a3843eabc";
 const CONFIG: &str = "f0f1954a486bfae37aabb4db165497fda74b7e50d003af66875351e7237504af";
 
+/// Render a verified source checkout without invoking Changie or printing the body.
+pub(crate) fn release_body(root: &Path, tag: &str) -> Result<String> {
+    let staged = tempfile::tempdir().context("prepare disposable changelog copy")?;
+    let (_, latest) = prepare(root, staged.path(), None)?;
+    release::render(root, &latest, tag)
+}
+
 pub(crate) fn run(args: ChangelogCheckArgs) -> Result<()> {
     let root = repository_root()?;
     let staged = tempfile::tempdir().context("prepare disposable changelog copy")?;

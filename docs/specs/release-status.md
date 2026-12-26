@@ -208,6 +208,13 @@ verifier hashes the downloaded bytes in process. Denied access, expired
 evidence, or unverifiable associations produce an unavailable preflight fact.
 GitHub requests have time and byte limits.
 
+For a passing aggregate, the verifier renders the expected release body with
+the same checks as `changelog-check --release-tag`. The archived
+`release-body.md` must match byte for byte, including its final newline.
+Untracked or ignored files cannot supply a missing changelog, narrative,
+readiness record or ledger. A failed or unrun producer may have no body.
+The verifier keeps its non-passing result.
+
 A successful preflight references the hosted run, attempt, job, artifact
 and digest. It establishes one release component. Publication, registry health,
 consumer proofs, aliases, finalization, and release completion still require
@@ -267,6 +274,13 @@ surfaces, finalization v1, current latest and promotion v2. The inspector
 checks the exact image, major, minor and latest index digests and the Action
 `v1` target. Legacy producer runs without this evidence remain incomplete.
 Synthetic tests exercise these boundaries without authenticating a release.
+
+The stable Release must start with the full verified Markdown. The checker
+accepts a generated appendix after a blank line. The tag and both latest
+reads must return the same full text, including any appendix. Only CRLF and
+trailing newlines are normalized in the API responses. A passing comparison
+establishes the curated prefix and agreement between reads. It does not
+verify the completeness of the generated list of changes.
 
 The trust boundary includes the installed Git, Cargo, GitHub CLI and
 curl (7.84 or newer), the local source and the official service responses.

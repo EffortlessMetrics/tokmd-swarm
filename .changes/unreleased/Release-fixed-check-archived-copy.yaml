@@ -1,0 +1,3 @@
+component: Release
+kind: fixed
+body: "Release status now checks the archived notes against the selected source. Stable verification also checks that GitHub serves the reviewed text and that the tag and latest release agree."

@@ -5,7 +5,7 @@ use std::io::{self, Cursor, Read};
 use anyhow::{Context, Result, ensure};
 use zip::ZipArchive;
 
-use super::{Manifest, ReleaseState, StateFact, state_fact};
+use super::{Attempt, Manifest, ReleaseState, state_fact};
 use crate::tasks::release_preflight::{
     CommandStatus, ReleasePreflightReceipt, reaggregate_archive_input,
 };
@@ -176,7 +176,8 @@ pub(super) fn verify_archive(
     blob: Vec<u8>,
     manifest: &Manifest,
     version: &str,
-) -> Result<StateFact> {
+    render: impl FnOnce() -> Result<String>,
+) -> Result<Attempt> {
     let mut archive = open_archive(blob)?;
     let mut input = Vec::new();
     read_member(&mut archive, "input.json", JSON_LIMIT, &mut input)?;
@@ -218,9 +219,31 @@ pub(super) fn verify_archive(
         CommandStatus::NotRun => ReleaseState::NotRun,
         CommandStatus::Cancelled | CommandStatus::Unavailable => ReleaseState::Unavailable,
     };
-    Ok(state_fact(
+    let fact = state_fact(
         state,
         &format!("validated v2 preflight aggregate: {:?}", receipt.overall),
         None,
-    ))
+    );
+    if state != ReleaseState::Passed {
+        return Ok(Attempt::incomplete(fact));
+    }
+    // A failing command may never have produced a body. For a pass, bind
+    // the exact file, including its final newline, to the checked source.
+    let body = render()?;
+    let mut archived = Vec::new();
+    read_member(
+        &mut archive,
+        "release-body.md",
+        u64::try_from(body.len())?,
+        &mut archived,
+    )?;
+    ensure!(
+        !body.trim().is_empty() && archived == body.as_bytes(),
+        "archived release body differs from the release source"
+    );
+    Ok(Attempt {
+        fact,
+        finished: None,
+        body: Some(body),
+    })
 }

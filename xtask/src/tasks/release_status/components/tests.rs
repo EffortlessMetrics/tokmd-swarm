@@ -9,6 +9,7 @@ use std::{
 use zip::{ZipWriter, write::SimpleFileOptions};
 
 const TAG: &str = "v1.15.1";
+const BODY: &str = "# tokmd 1.15.1\n\nReviewed notes.\n";
 const VERSION: &str = "1.15.1";
 const SHA: &str = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
 const BASE: &str = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb";
@@ -46,6 +47,7 @@ struct Mock {
     json: BTreeMap<String, Value>,
     bytes: BTreeMap<String, Vec<u8>>,
     registry: bool,
+    first_latest: std::cell::Cell<Option<Value>>,
     preflight: State,
     preflight_end: Option<&'static str>,
     moved: Option<&'static str>,
@@ -53,6 +55,11 @@ struct Mock {
 
 impl Evidence for Mock {
     fn json(&self, path: &str) -> Result<Value> {
+        if path.ends_with("/releases/latest")
+            && let Some(first) = self.first_latest.take()
+        {
+            return Ok(first);
+        }
         self.json
             .get(path)
             .cloned()
@@ -76,18 +83,16 @@ impl Evidence for Mock {
         ensure!([TAG, "v1"].contains(&tag) && source == SHA && Some(tag) != self.moved);
         Ok(())
     }
-    fn preflight(
-        &self,
-        _: &preflight::Manifest,
-        version: &str,
-    ) -> Result<(StateFact, Option<time::OffsetDateTime>)> {
+    fn preflight(&self, _: &preflight::Manifest, version: &str) -> Result<preflight::Attempt> {
         ensure!(version == VERSION);
-        Ok((
-            fact(self.preflight, "simulated preflight component"),
-            self.preflight_end
+        Ok(preflight::Attempt {
+            fact: fact(self.preflight, "simulated preflight component"),
+            finished: self
+                .preflight_end
                 .map(|x| hosted::time(&json!(x)))
                 .transpose()?,
-        ))
+            body: (self.preflight == State::Passed).then(|| BODY.to_owned()),
+        })
     }
     fn registry(&self, receipt: &Value) -> Result<bool> {
         ensure!(
@@ -192,6 +197,7 @@ impl Mock {
             json: BTreeMap::new(),
             bytes: BTreeMap::new(),
             registry: true,
+            first_latest: std::cell::Cell::default(),
             preflight: State::Passed,
             preflight_end: Some("2026-10-11T00:42:00Z"),
             moved: None,
@@ -215,8 +221,7 @@ impl Mock {
             json!({"status":"ahead","behind_by":0,"merge_base_commit":{"sha":BASE}}),
         );
         let assets=bundled_assets().into_iter().map(|(name,hash)|json!({"name":name,"size":19,"digest":format!("sha256:{hash}"),"state":"uploaded"})).collect::<Vec<_>>();
-        let release =
-            json!({"tag_name":TAG,"draft":false,"prerelease":false,"id":300,"assets":assets});
+        let release = json!({"tag_name":TAG,"draft":false,"prerelease":false,"id":300,"assets":assets,"body":BODY});
         api.json
             .insert(format!("{REPO}/releases/tags/{TAG}"), release.clone());
         api.json.insert(format!("{REPO}/releases/latest"), release);
@@ -430,6 +435,78 @@ fn full_chain_derives_readiness_but_simulated_transport_never_authenticates() ->
     ensure!(ready(&r), "{r:?}");
     ensure!(!super::super::is_complete(&r));
     ensure!(serde_json::from_value::<Receipt>(serde_json::to_value(&r)?).is_err());
+    Ok(())
+}
+
+#[test]
+fn release_copy_must_reach_the_tag_and_both_latest_reads() -> Result<()> {
+    let tag = format!("{REPO}/releases/tags/{TAG}");
+    let latest = format!("{REPO}/releases/latest");
+    let (mut api, coords) = fixture()?;
+    for path in [&tag, &latest] {
+        let baseline = api.json(path)?;
+        for value in [
+            None,
+            Some(json!(null)),
+            Some(json!("")),
+            Some(json!("# tokmd 1.15.0\n\nReviewed notes.")),
+            Some(json!(format!("    {BODY}"))),
+            Some(json!(format!("{BODY}extra text"))),
+            Some(json!(format!("{BODY}\n## generated elsewhere"))),
+        ] {
+            let mut changed = baseline.clone();
+            let fields = changed.as_object_mut().context("fixture Release")?;
+            fields.remove("body");
+            if let Some(value) = value {
+                fields.insert("body".into(), value);
+            }
+            api.json.insert(path.clone(), changed);
+            ensure!(!ready(&inspect_fixture(&api, &coords)?), "{path}");
+        }
+        api.json.insert(path.clone(), baseline);
+    }
+    // Accept a generated appendix and transport line endings when both
+    // endpoints still carry the same copy.
+    for tail in ["", "\n## Generated\n\n* Reviewed change"] {
+        let served = format!("{BODY}{tail}");
+        for (path, text) in [
+            (&tag, served.replace('\n', "\r\n")),
+            (&latest, served.trim_end_matches('\n').to_owned()),
+        ] {
+            let fields = api.json.get_mut(path).context("fixture Release")?;
+            *fields.get_mut("body").context("fixture body")? = json!(text);
+        }
+        ensure!(ready(&inspect_fixture(&api, &coords)?));
+    }
+    Ok(())
+}
+
+#[test]
+fn identical_stale_copy_and_late_edits_cannot_establish_readiness() -> Result<()> {
+    let tag = format!("{REPO}/releases/tags/{TAG}");
+    let latest = format!("{REPO}/releases/latest");
+    for stale in [
+        "# tokmd 1.15.0\n\nReviewed notes.",
+        "    # tokmd 1.15.1\n\nReviewed notes.",
+        "# tokmd 1.15.1\n\nReviewed notes.\nnot a separate appendix",
+    ] {
+        let (mut api, coords) = fixture()?;
+        for path in [&tag, &latest] {
+            let response = api.json.get_mut(path).context("fixture Release")?;
+            *response.get_mut("body").context("fixture body")? = json!(stale);
+        }
+        let receipt = inspect_fixture(&api, &coords)?;
+        ensure!(receipt.github_release.state == State::Failed && !ready(&receipt));
+    }
+    // The first latest check matches the tag. A change to just the generated
+    // appendix during alias inspection must invalidate the prior observation.
+    let (mut api, coords) = fixture()?;
+    api.first_latest.set(Some(api.json(&latest)?));
+    let response = api.json.get_mut(&latest).context("fixture Release")?;
+    *response.get_mut("body").context("fixture body")? =
+        json!(format!("{BODY}\nReplacement appendix"));
+    let receipt = inspect_fixture(&api, &coords)?;
+    ensure!(receipt.finalization.state == State::Unavailable && !ready(&receipt));
     Ok(())
 }
 
