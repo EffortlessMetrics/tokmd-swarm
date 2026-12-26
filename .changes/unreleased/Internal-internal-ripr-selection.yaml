@@ -1,0 +1,3 @@
+component: Internal
+kind: internal
+body: "Check all 17 RIPR exclusion rules independently and report selected tests.rs and fixtures.rs totals with a pinned extraction and a module health comparison. Name the owner of each observation and show how to check rename destinations, recover omitted tests and count physical paths."
