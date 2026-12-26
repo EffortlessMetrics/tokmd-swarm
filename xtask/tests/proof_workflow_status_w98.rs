@@ -9,28 +9,20 @@ fn workspace_root() -> PathBuf {
     manifest_dir.parent().unwrap().to_path_buf()
 }
 
-fn run_xtask(args: &[&str]) -> (String, String, bool) {
+fn run_xtask(args: &[&str]) -> std::io::Result<(String, String, bool)> {
     let root = workspace_root();
-    let mut command = Command::new("cargo");
-    command
-        .arg("run")
-        .arg("-q")
-        .arg("-p")
-        .arg("xtask")
-        .arg("--")
-        .args(args)
-        .current_dir(&root)
-        .env_remove("CI");
+    let mut command = Command::new(env!("CARGO_BIN_EXE_xtask"));
+    command.args(args).current_dir(&root).env_remove("CI");
 
-    let output = command.output().expect("failed to run cargo xtask");
+    let output = command.output()?;
     let stdout = String::from_utf8_lossy(&output.stdout).to_string();
     let stderr = String::from_utf8_lossy(&output.stderr).to_string();
-    (stdout, stderr, output.status.success())
+    Ok((stdout, stderr, output.status.success()))
 }
 
 #[test]
-fn proof_workflow_status_help_mentions_fast_inputs() {
-    let (stdout, stderr, success) = run_xtask(&["proof-workflow-status", "--help"]);
+fn proof_workflow_status_help_mentions_fast_inputs() -> std::io::Result<()> {
+    let (stdout, stderr, success) = run_xtask(&["proof-workflow-status", "--help"])?;
 
     assert!(
         success,
@@ -66,11 +58,12 @@ fn proof_workflow_status_help_mentions_fast_inputs() {
     );
     assert!(stdout.contains("--summary-md"), "stdout: {stdout}");
     assert!(stdout.contains("--env-output"), "stdout: {stdout}");
+    Ok(())
 }
 
 #[test]
-fn proof_workflow_status_check_help_mentions_receipt_output() {
-    let (stdout, stderr, success) = run_xtask(&["proof-workflow-status-check", "--help"]);
+fn proof_workflow_status_check_help_mentions_receipt_output() -> std::io::Result<()> {
+    let (stdout, stderr, success) = run_xtask(&["proof-workflow-status-check", "--help"])?;
 
     assert!(
         success,
@@ -78,10 +71,11 @@ fn proof_workflow_status_check_help_mentions_receipt_output() {
     );
     assert!(stdout.contains("--status"), "stdout: {stdout}");
     assert!(stdout.contains("--json"), "stdout: {stdout}");
+    Ok(())
 }
 
 #[test]
-fn proof_workflow_status_writes_and_checks_fast_packet() {
+fn proof_workflow_status_writes_and_checks_fast_packet() -> std::io::Result<()> {
     let paths = FixturePaths::new("proof-workflow-status-ok");
     paths.reset();
     paths.write_sources();
@@ -112,7 +106,7 @@ fn proof_workflow_status_writes_and_checks_fast_packet() {
         paths.summary_md_arg(),
         "--env-output",
         paths.env_output_arg(),
-    ]);
+    ])?;
 
     assert!(
         success,
@@ -158,7 +152,7 @@ fn proof_workflow_status_writes_and_checks_fast_packet() {
         paths.status_arg(),
         "--json",
         paths.check_arg(),
-    ]);
+    ])?;
 
     assert!(
         success,
@@ -170,10 +164,11 @@ fn proof_workflow_status_writes_and_checks_fast_packet() {
     assert_eq!(receipt["source_artifacts"], 5);
     assert_eq!(receipt["command_statuses"], 3);
     assert_eq!(receipt["recommended_exit_code"], 0);
+    Ok(())
 }
 
 #[test]
-fn proof_workflow_status_preserves_first_nonzero_fast_status_priority() {
+fn proof_workflow_status_preserves_first_nonzero_fast_status_priority() -> std::io::Result<()> {
     let paths = FixturePaths::new("proof-workflow-status-nonzero");
     paths.reset();
     paths.write_sources();
@@ -198,7 +193,7 @@ fn proof_workflow_status_preserves_first_nonzero_fast_status_priority() {
         paths.proof_run_observation_arg(),
         "--json",
         paths.status_arg(),
-    ]);
+    ])?;
 
     assert!(
         success,
@@ -207,10 +202,11 @@ fn proof_workflow_status_preserves_first_nonzero_fast_status_priority() {
 
     let packet = read_json(&paths.status);
     assert_eq!(packet["recommended_exit_code"], 7);
+    Ok(())
 }
 
 #[test]
-fn proof_workflow_status_writes_and_checks_scoped_executor_packet() {
+fn proof_workflow_status_writes_and_checks_scoped_executor_packet() -> std::io::Result<()> {
     let paths = FixturePaths::new("proof-workflow-status-scoped-ok");
     paths.reset();
     paths.write_sources();
@@ -251,7 +247,7 @@ fn proof_workflow_status_writes_and_checks_scoped_executor_packet() {
         paths.summary_md_arg(),
         "--env-output",
         paths.env_output_arg(),
-    ]);
+    ])?;
 
     assert!(
         success,
@@ -296,7 +292,7 @@ fn proof_workflow_status_writes_and_checks_scoped_executor_packet() {
         paths.status_arg(),
         "--json",
         paths.check_arg(),
-    ]);
+    ])?;
 
     assert!(
         success,
@@ -308,10 +304,11 @@ fn proof_workflow_status_writes_and_checks_scoped_executor_packet() {
     assert_eq!(receipt["source_artifacts"], 8);
     assert_eq!(receipt["command_statuses"], 5);
     assert_eq!(receipt["recommended_exit_code"], 0);
+    Ok(())
 }
 
 #[test]
-fn proof_workflow_status_preserves_first_nonzero_scoped_status_priority() {
+fn proof_workflow_status_preserves_first_nonzero_scoped_status_priority() -> std::io::Result<()> {
     let paths = FixturePaths::new("proof-workflow-status-scoped-nonzero");
     paths.reset();
     paths.write_sources();
@@ -348,7 +345,7 @@ fn proof_workflow_status_preserves_first_nonzero_scoped_status_priority() {
         paths.proof_executor_observation_collection_arg(),
         "--json",
         paths.status_arg(),
-    ]);
+    ])?;
 
     assert!(
         success,
@@ -357,10 +354,11 @@ fn proof_workflow_status_preserves_first_nonzero_scoped_status_priority() {
 
     let packet = read_json(&paths.status);
     assert_eq!(packet["recommended_exit_code"], 9);
+    Ok(())
 }
 
 #[test]
-fn proof_workflow_status_check_rejects_absolute_source_paths() {
+fn proof_workflow_status_check_rejects_absolute_source_paths() -> std::io::Result<()> {
     let paths = FixturePaths::new("proof-workflow-status-bad-path");
     paths.reset();
     paths.write_sources();
@@ -385,7 +383,7 @@ fn proof_workflow_status_check_rejects_absolute_source_paths() {
         paths.proof_run_observation_arg(),
         "--json",
         paths.status_arg(),
-    ]);
+    ])?;
     assert!(
         success,
         "proof-workflow-status fixture failed. stderr: {stderr}"
@@ -403,10 +401,11 @@ fn proof_workflow_status_check_rejects_absolute_source_paths() {
         "proof-workflow-status-check",
         "--status",
         paths.status_arg(),
-    ]);
+    ])?;
 
     assert!(!success, "check unexpectedly passed. stdout: {stdout}");
     assert!(stderr.contains("repo-relative"), "stderr: {stderr}");
+    Ok(())
 }
 
 struct FixturePaths {

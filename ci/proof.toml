@@ -219,6 +219,7 @@ paths = [
   "xtask/tests/ci_actuals_w96.rs",
   "xtask/tests/coverage_receipt_w95.rs",
   "xtask/tests/deep_w71.rs",
+  "xtask/tests/support/xtask.rs",
   "xtask/tests/docs_schema_w72.rs",
   "xtask/tests/docs_w43.rs",
   "xtask/tests/fixture_blobs_w83.rs",
@@ -269,6 +270,24 @@ proof = [
   "cargo test --locked -p xtask release_status --verbose",
   "cargo test -p xtask repo_graph --verbose -- --test-threads=1",
   "cargo test -p xtask --test required_gate_locked_commands_w108 --locked --verbose",
+]
+mutation = false
+coverage = false
+
+[[scope]]
+name = "xtask_cli_tests"
+kind = "rust"
+paths = [
+  "xtask/tests/ci_gate_contract_w102.rs",
+  "xtask/tests/coverage_receipt_w95.rs",
+  "xtask/tests/deep_w43.rs",
+  "xtask/tests/deep_xtask_w52.rs",
+  "xtask/tests/support/xtask.rs",
+  "xtask/tests/xtask_deep_w74.rs",
+]
+packages = ["xtask"]
+proof = [
+  "cargo test --locked -p xtask --test ci_gate_contract_w102 --test coverage_receipt_w95 --test deep_w43 --test deep_xtask_w52 --test xtask_deep_w74 --verbose",
 ]
 mutation = false
 coverage = false
@@ -466,6 +485,7 @@ paths = [
   "xtask/src/tasks/lint_policy.rs",
   "xtask/src/tasks/mod.rs",
   "xtask/tests/lint_policy_w93.rs",
+  "xtask/tests/support/xtask.rs",
 ]
 packages = ["xtask"]
 proof = [
@@ -499,6 +519,7 @@ paths = [
   "xtask/src/tasks/no_panic/**",
   "xtask/src/tasks/ast_shadow_compare/rust_qualification.rs",
   "xtask/tests/no_panic_w94.rs",
+  "xtask/tests/support/xtask.rs",
 ]
 packages = ["xtask"]
 proof = [

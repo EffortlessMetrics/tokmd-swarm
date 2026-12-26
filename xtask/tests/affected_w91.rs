@@ -583,6 +583,43 @@ fn native_path_controls_run_the_changed_integration_targets() -> Result<()> {
 }
 
 #[test]
+fn xtask_cli_changes_select_complete_test_binaries() -> Result<()> {
+    let helper = "xtask/tests/support/xtask.rs";
+    require_proofs_once(
+        &[helper],
+        "proof_control_plane",
+        &[
+            "cargo test -p xtask --test deep_w71 --verbose",
+            "cargo test -p xtask --test xtask_contract_w65 --verbose",
+            "cargo test -p xtask fixture_blob --verbose",
+            "cargo test --locked -p xtask --test affected_w91 --test ci_actuals_w96 --test cli_recovery_routing_w905 --test proof_plan_w92 --test proof_policy_w90 --verbose",
+        ],
+    )?;
+    for (owner, command) in [
+        ("lint_policy", "cargo test -p xtask lint_policy --verbose"),
+        ("no_panic_policy", "cargo test -p xtask no_panic --verbose"),
+    ] {
+        require_proof_once(&[helper], owner, command)?;
+    }
+    // Name filters miss the coverage receipt tests and three CI gate assertions.
+    for path in [
+        helper,
+        "xtask/tests/ci_gate_contract_w102.rs",
+        "xtask/tests/coverage_receipt_w95.rs",
+        "xtask/tests/deep_w43.rs",
+        "xtask/tests/deep_xtask_w52.rs",
+        "xtask/tests/xtask_deep_w74.rs",
+    ] {
+        require_proof_once(
+            &[path],
+            "xtask_cli_tests",
+            "cargo test --locked -p xtask --test ci_gate_contract_w102 --test coverage_receipt_w95 --test deep_w43 --test deep_xtask_w52 --test xtask_deep_w74 --verbose",
+        )?;
+    }
+    Ok(())
+}
+
+#[test]
 fn tool_schema_changes_select_the_producer_and_cli_clients() -> Result<()> {
     for path in [
         "crates/tokmd/src/tool_schema.rs",

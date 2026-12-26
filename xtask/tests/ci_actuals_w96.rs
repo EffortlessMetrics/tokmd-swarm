@@ -1,6 +1,9 @@
+#[path = "support/xtask.rs"]
+mod xtask_cli;
+use xtask_cli::run_xtask;
+
 use std::fs;
 use std::path::PathBuf;
-use std::process::Command;
 
 use anyhow::{Context, Result};
 
@@ -12,23 +15,6 @@ fn workspace_root() -> PathBuf {
         .to_path_buf()
 }
 
-fn run_xtask(args: &[&str]) -> (String, String, bool) {
-    let root = workspace_root();
-    let output = Command::new("cargo")
-        .arg("run")
-        .arg("-q")
-        .arg("-p")
-        .arg("xtask")
-        .arg("--")
-        .args(args)
-        .current_dir(&root)
-        .output()
-        .expect("failed to run cargo xtask");
-    let stdout = String::from_utf8_lossy(&output.stdout).to_string();
-    let stderr = String::from_utf8_lossy(&output.stderr).to_string();
-    (stdout, stderr, output.status.success())
-}
-
 fn workflow_step<'a>(job: &'a str, marker: &str) -> Result<&'a str> {
     job.split("\n      - ")
         .find(|step| step.starts_with(marker))
@@ -36,17 +22,18 @@ fn workflow_step<'a>(job: &'a str, marker: &str) -> Result<&'a str> {
 }
 
 #[test]
-fn ci_actuals_help_mentions_receipt_inputs() {
-    let (stdout, stderr, success) = run_xtask(&["ci-actuals", "--help"]);
+fn ci_actuals_help_mentions_receipt_inputs() -> std::io::Result<()> {
+    let (stdout, stderr, success) = run_xtask(&["ci-actuals", "--help"])?;
 
     assert!(success, "ci-actuals --help failed. stderr: {stderr}");
     assert!(stdout.contains("--needs"), "stdout: {stdout}");
     assert!(stdout.contains("--timings"), "stdout: {stdout}");
     assert!(stdout.contains("--output"), "stdout: {stdout}");
+    Ok(())
 }
 
 #[test]
-fn ci_actuals_writes_schema_stable_receipt() {
+fn ci_actuals_writes_schema_stable_receipt() -> std::io::Result<()> {
     let temp = tempfile::tempdir().expect("tempdir");
     let needs = temp.path().join("needs.json");
     let timings = temp.path().join("timings.json");
@@ -82,7 +69,7 @@ fn ci_actuals_writes_schema_stable_receipt() {
         summary.to_str().expect("summary path"),
         "--sha",
         "abc123",
-    ]);
+    ])?;
 
     assert!(success, "ci-actuals failed. stderr: {stderr}");
     assert!(
@@ -150,6 +137,7 @@ fn ci_actuals_writes_schema_stable_receipt() {
             .contains("| `mutation` skip reason |  |  |  |  |  |  |  | not_selected_by_policy |"),
         "{summary_body}"
     );
+    Ok(())
 }
 
 #[test]

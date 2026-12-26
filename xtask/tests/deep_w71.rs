@@ -3,9 +3,12 @@
 //! Covers: boundaries-check logic, docs check logic, publish plan ordering,
 //! version bump logic, schema version detection, and deterministic output.
 
+#[path = "support/xtask.rs"]
+mod xtask_cli;
+use xtask_cli::run_xtask;
+
 use std::collections::BTreeSet;
 use std::path::PathBuf;
-use std::process::Command;
 
 // ---------------------------------------------------------------------------
 // Helpers
@@ -14,23 +17,6 @@ use std::process::Command;
 fn workspace_root() -> PathBuf {
     let manifest_dir = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
     manifest_dir.parent().unwrap().to_path_buf()
-}
-
-fn run_xtask(args: &[&str]) -> (String, String, bool) {
-    let root = workspace_root();
-    let output = Command::new("cargo")
-        .arg("run")
-        .arg("-q")
-        .arg("-p")
-        .arg("xtask")
-        .arg("--")
-        .args(args)
-        .current_dir(&root)
-        .output()
-        .expect("failed to run cargo xtask");
-    let stdout = String::from_utf8_lossy(&output.stdout).to_string();
-    let stderr = String::from_utf8_lossy(&output.stderr).to_string();
-    (stdout, stderr, output.status.success())
 }
 
 /// Parse the publish plan output and extract crate names in order.
@@ -70,13 +56,14 @@ fn read_root_cargo_toml() -> toml::Table {
 // ===========================================================================
 
 #[test]
-fn boundaries_check_succeeds_on_current_repo() {
-    let (stdout, stderr, success) = run_xtask(&["boundaries-check"]);
+fn boundaries_check_succeeds_on_current_repo() -> std::io::Result<()> {
+    let (stdout, stderr, success) = run_xtask(&["boundaries-check"])?;
     assert!(success, "boundaries-check failed. stderr: {stderr}");
     assert!(
         stdout.contains("OK"),
         "should print success message: {stdout}"
     );
+    Ok(())
 }
 
 #[test]
@@ -231,8 +218,8 @@ fn docs_markers_cover_known_commands() {
 }
 
 #[test]
-fn docs_check_mode_either_passes_or_reports_drift() {
-    let (stdout, stderr, success) = run_xtask(&["docs", "--check"]);
+fn docs_check_mode_either_passes_or_reports_drift() -> std::io::Result<()> {
+    let (stdout, stderr, success) = run_xtask(&["docs", "--check"])?;
     if success {
         assert!(
             stdout.contains("up to date"),
@@ -244,6 +231,7 @@ fn docs_check_mode_either_passes_or_reports_drift() {
             "failure should mention drift: {stderr}"
         );
     }
+    Ok(())
 }
 
 #[test]
@@ -264,8 +252,8 @@ fn docs_task_normalizes_crlf_and_exe_suffix() {
 // ===========================================================================
 
 #[test]
-fn publish_plan_tier0_before_tier1() {
-    let (stdout, _, _) = run_xtask(&["publish", "--plan"]);
+fn publish_plan_tier0_before_tier1() -> std::io::Result<()> {
+    let (stdout, _, _) = run_xtask(&["publish", "--plan"])?;
     let order = parse_publish_order(&stdout);
     let types_pos = order.iter().position(|n| n == "tokmd-types");
     let scan_pos = order.iter().position(|n| n == "tokmd-scan");
@@ -277,22 +265,24 @@ fn publish_plan_tier0_before_tier1() {
     if let (Some(t), Some(m)) = (types_pos, model_pos) {
         assert!(t < m, "tokmd-types must come before tokmd-model");
     }
+    Ok(())
 }
 
 #[test]
-fn publish_plan_format_after_scan() {
-    let (stdout, _, _) = run_xtask(&["publish", "--plan"]);
+fn publish_plan_format_after_scan() -> std::io::Result<()> {
+    let (stdout, _, _) = run_xtask(&["publish", "--plan"])?;
     let order = parse_publish_order(&stdout);
     let scan_pos = order.iter().position(|n| n == "tokmd-scan");
     let format_pos = order.iter().position(|n| n == "tokmd-format");
     if let (Some(s), Some(f)) = (scan_pos, format_pos) {
         assert!(s < f, "tokmd-scan must come before tokmd-format");
     }
+    Ok(())
 }
 
 #[test]
-fn publish_plan_analysis_types_before_analysis() {
-    let (stdout, _, _) = run_xtask(&["publish", "--plan"]);
+fn publish_plan_analysis_types_before_analysis() -> std::io::Result<()> {
+    let (stdout, _, _) = run_xtask(&["publish", "--plan"])?;
     let order = parse_publish_order(&stdout);
     let at_pos = order.iter().position(|n| n == "tokmd-analysis-types");
     let a_pos = order.iter().position(|n| n == "tokmd-analysis");
@@ -302,22 +292,24 @@ fn publish_plan_analysis_types_before_analysis() {
             "tokmd-analysis-types must come before tokmd-analysis"
         );
     }
+    Ok(())
 }
 
 #[test]
-fn publish_plan_core_before_cli_binary() {
-    let (stdout, _, _) = run_xtask(&["publish", "--plan"]);
+fn publish_plan_core_before_cli_binary() -> std::io::Result<()> {
+    let (stdout, _, _) = run_xtask(&["publish", "--plan"])?;
     let order = parse_publish_order(&stdout);
     let core_pos = order.iter().position(|n| n == "tokmd-core");
     let cli_pos = order.iter().position(|n| n == "tokmd");
     if let (Some(c), Some(cli)) = (core_pos, cli_pos) {
         assert!(c < cli, "tokmd-core must come before tokmd");
     }
+    Ok(())
 }
 
 #[test]
-fn publish_plan_cli_is_last_or_near_last() {
-    let (stdout, _, _) = run_xtask(&["publish", "--plan"]);
+fn publish_plan_cli_is_last_or_near_last() -> std::io::Result<()> {
+    let (stdout, _, _) = run_xtask(&["publish", "--plan"])?;
     let order = parse_publish_order(&stdout);
     if let Some(cli_pos) = order.iter().position(|n| n == "tokmd") {
         // CLI should be in the last 3 positions (allowing for python/node)
@@ -327,11 +319,12 @@ fn publish_plan_cli_is_last_or_near_last() {
             order.len()
         );
     }
+    Ok(())
 }
 
 #[test]
-fn publish_plan_no_duplicates() {
-    let (stdout, _, _) = run_xtask(&["publish", "--plan"]);
+fn publish_plan_no_duplicates() -> std::io::Result<()> {
+    let (stdout, _, _) = run_xtask(&["publish", "--plan"])?;
     let order = parse_publish_order(&stdout);
     let unique: BTreeSet<&str> = order.iter().map(|s| s.as_str()).collect();
     assert_eq!(
@@ -339,11 +332,12 @@ fn publish_plan_no_duplicates() {
         unique.len(),
         "publish plan must not have duplicates"
     );
+    Ok(())
 }
 
 #[test]
-fn publish_plan_all_crates_start_with_tokmd() {
-    let (stdout, _, _) = run_xtask(&["publish", "--plan"]);
+fn publish_plan_all_crates_start_with_tokmd() -> std::io::Result<()> {
+    let (stdout, _, _) = run_xtask(&["publish", "--plan"])?;
     let order = parse_publish_order(&stdout);
     for name in &order {
         assert!(
@@ -351,11 +345,12 @@ fn publish_plan_all_crates_start_with_tokmd() {
             "unexpected crate in plan: {name}"
         );
     }
+    Ok(())
 }
 
 #[test]
-fn publish_plan_shows_flags_section() {
-    let (stdout, _, success) = run_xtask(&["publish", "--plan"]);
+fn publish_plan_shows_flags_section() -> std::io::Result<()> {
+    let (stdout, _, success) = run_xtask(&["publish", "--plan"])?;
     assert!(success);
     assert!(
         stdout.contains("Flags:"),
@@ -365,6 +360,7 @@ fn publish_plan_shows_flags_section() {
         stdout.contains("--dry-run:"),
         "plan output should show dry-run flag"
     );
+    Ok(())
 }
 
 // ===========================================================================
@@ -372,67 +368,73 @@ fn publish_plan_shows_flags_section() {
 // ===========================================================================
 
 #[test]
-fn bump_dry_run_shows_planned_changes() {
-    let (stdout, _, success) = run_xtask(&["bump", "99.88.77", "--dry-run"]);
+fn bump_dry_run_shows_planned_changes() -> std::io::Result<()> {
+    let (stdout, _, success) = run_xtask(&["bump", "99.88.77", "--dry-run"])?;
     assert!(success, "bump --dry-run should succeed");
     assert!(stdout.contains("Planned changes"));
     assert!(stdout.contains("DRY RUN"));
     assert!(stdout.contains("99.88.77"));
+    Ok(())
 }
 
 #[test]
-fn bump_rejects_invalid_semver() {
+fn bump_rejects_invalid_semver() -> std::io::Result<()> {
     let cases = ["1.0", "not.a.version", "1.0.0.0", ""];
     for bad in &cases {
-        let (_, stderr, success) = run_xtask(&["bump", bad, "--dry-run"]);
+        let (_, stderr, success) = run_xtask(&["bump", bad, "--dry-run"])?;
         assert!(
             !success,
             "bump should reject invalid version '{bad}'. stderr: {stderr}"
         );
     }
+    Ok(())
 }
 
 #[test]
-fn bump_dry_run_shows_current_and_new_version() {
-    let (stdout, _, success) = run_xtask(&["bump", "77.66.55", "--dry-run"]);
+fn bump_dry_run_shows_current_and_new_version() -> std::io::Result<()> {
+    let (stdout, _, success) = run_xtask(&["bump", "77.66.55", "--dry-run"])?;
     assert!(success);
     assert!(stdout.contains("Current version:"));
     assert!(stdout.contains("77.66.55"));
+    Ok(())
 }
 
 #[test]
-fn bump_dry_run_does_not_modify_files() {
+fn bump_dry_run_does_not_modify_files() -> std::io::Result<()> {
     let root = workspace_root();
     let before = std::fs::read_to_string(root.join("Cargo.toml")).unwrap();
-    let (_, _, success) = run_xtask(&["bump", "99.99.99", "--dry-run"]);
+    let (_, _, success) = run_xtask(&["bump", "99.99.99", "--dry-run"])?;
     assert!(success);
     let after = std::fs::read_to_string(root.join("Cargo.toml")).unwrap();
     assert_eq!(before, after, "dry-run should not modify Cargo.toml");
+    Ok(())
 }
 
 #[test]
-fn bump_schema_dry_run_shows_schema_updates() {
+fn bump_schema_dry_run_shows_schema_updates() -> std::io::Result<()> {
     let (stdout, _, success) = run_xtask(&[
         "bump",
         "99.99.99",
         "--dry-run",
         "--schema",
         "SCHEMA_VERSION=99",
-    ]);
+    ])?;
     assert!(success);
     assert!(stdout.contains("Schema version updates"));
     assert!(stdout.contains("SCHEMA_VERSION"));
+    Ok(())
 }
 
 #[test]
-fn bump_rejects_unknown_schema_constant() {
+fn bump_rejects_unknown_schema_constant() -> std::io::Result<()> {
     let (_, stderr, success) =
-        run_xtask(&["bump", "1.0.0", "--dry-run", "--schema", "BOGUS_CONSTANT=1"]);
+        run_xtask(&["bump", "1.0.0", "--dry-run", "--schema", "BOGUS_CONSTANT=1"])?;
     assert!(!success);
     assert!(
         stderr.contains("Unknown schema constant") || stderr.contains("BOGUS_CONSTANT"),
         "should reject unknown constant: {stderr}"
     );
+    Ok(())
 }
 
 // ===========================================================================
@@ -532,18 +534,19 @@ fn schema_version_values_are_positive() {
 // ===========================================================================
 
 #[test]
-fn publish_plan_is_deterministic() {
-    let (stdout1, _, _) = run_xtask(&["publish", "--plan"]);
-    let (stdout2, _, _) = run_xtask(&["publish", "--plan"]);
+fn publish_plan_is_deterministic() -> std::io::Result<()> {
+    let (stdout1, _, _) = run_xtask(&["publish", "--plan"])?;
+    let (stdout2, _, _) = run_xtask(&["publish", "--plan"])?;
     let order1 = parse_publish_order(&stdout1);
     let order2 = parse_publish_order(&stdout2);
     assert_eq!(order1, order2, "publish plan should be deterministic");
+    Ok(())
 }
 
 #[test]
-fn boundaries_check_is_deterministic() {
-    let (stdout1, _, s1) = run_xtask(&["boundaries-check"]);
-    let (stdout2, _, s2) = run_xtask(&["boundaries-check"]);
+fn boundaries_check_is_deterministic() -> std::io::Result<()> {
+    let (stdout1, _, s1) = run_xtask(&["boundaries-check"])?;
+    let (stdout2, _, s2) = run_xtask(&["boundaries-check"])?;
     assert_eq!(
         s1, s2,
         "boundaries check should have consistent exit status"
@@ -552,16 +555,18 @@ fn boundaries_check_is_deterministic() {
         stdout1, stdout2,
         "boundaries check output should be deterministic"
     );
+    Ok(())
 }
 
 #[test]
-fn bump_dry_run_is_deterministic() {
-    let (stdout1, _, _) = run_xtask(&["bump", "42.42.42", "--dry-run"]);
-    let (stdout2, _, _) = run_xtask(&["bump", "42.42.42", "--dry-run"]);
+fn bump_dry_run_is_deterministic() -> std::io::Result<()> {
+    let (stdout1, _, _) = run_xtask(&["bump", "42.42.42", "--dry-run"])?;
+    let (stdout2, _, _) = run_xtask(&["bump", "42.42.42", "--dry-run"])?;
     assert_eq!(
         stdout1, stdout2,
         "bump dry-run output should be deterministic"
     );
+    Ok(())
 }
 
 // ===========================================================================

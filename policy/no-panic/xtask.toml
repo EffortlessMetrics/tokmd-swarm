@@ -11517,25 +11517,6 @@ line = 312
 column = 21
 
 [[allow]]
-id = "panic-21333"
-path = "xtask/tests/ci_actuals_w96.rs"
-family = "expect"
-classification = "tooling"
-owner = "xtask"
-explanation = "xtask helper; migrate to fallible path in follow-up"
-expires = "2026-12-31"
-
-[allow.selector]
-kind = "method_call"
-container = "run_xtask"
-callee = "expect"
-receiver_fingerprint = "Command :: new (\"cargo\") . arg (\"run\") . arg (\"-q\") . arg (\"-p\") . arg (\"xtask\") . arg (\"--\") . args (args) . current_dir (& root) . output ()"
-
-[allow.last_seen]
-line = 15
-column = 17
-
-[[allow]]
 id = "panic-21334"
 path = "xtask/tests/ci_actuals_w96.rs"
 family = "expect"
@@ -11840,25 +11821,6 @@ line = 67
 column = 14
 
 [[allow]]
-id = "panic-21350"
-path = "xtask/tests/ci_gate_contract_w102.rs"
-family = "expect"
-classification = "tooling"
-owner = "xtask"
-explanation = "xtask helper; migrate to fallible path in follow-up"
-expires = "2026-12-31"
-
-[allow.selector]
-kind = "method_call"
-container = "run_xtask"
-callee = "expect"
-receiver_fingerprint = "Command :: new (\"cargo\") . arg (\"run\") . arg (\"-q\") . arg (\"-p\") . arg (\"xtask\") . arg (\"--\") . args (args) . current_dir (& root) . output ()"
-
-[allow.last_seen]
-line = 14
-column = 17
-
-[[allow]]
 id = "panic-21351"
 path = "xtask/tests/ci_gate_contract_w102.rs"
 family = "expect"
@@ -12087,25 +12049,6 @@ line = 40
 column = 15
 
 [[allow]]
-id = "panic-21363"
-path = "xtask/tests/coverage_receipt_w95.rs"
-family = "expect"
-classification = "tooling"
-owner = "xtask"
-explanation = "xtask helper; migrate to fallible path in follow-up"
-expires = "2026-12-31"
-
-[allow.selector]
-kind = "method_call"
-container = "run_xtask"
-callee = "expect"
-receiver_fingerprint = "Command :: new (\"cargo\") . arg (\"run\") . arg (\"-q\") . arg (\"-p\") . arg (\"xtask\") . arg (\"--\") . args (args) . current_dir (& root) . output ()"
-
-[allow.last_seen]
-line = 12
-column = 17
-
-[[allow]]
 id = "panic-21364"
 path = "xtask/tests/deep_w43.rs"
 family = "unwrap"
@@ -12199,120 +12142,6 @@ receiver_fingerprint = "manifest_dir . parent ()"
 [allow.last_seen]
 line = 10
 column = 4
-
-[[allow]]
-id = "panic-21369"
-path = "xtask/tests/deep_w43.rs"
-family = "expect"
-classification = "tooling"
-owner = "xtask"
-explanation = "xtask helper; migrate to fallible path in follow-up"
-expires = "2026-12-31"
-
-[allow.selector]
-kind = "method_call"
-container = "cli_boundaries_check_help"
-callee = "expect"
-receiver_fingerprint = "Command :: new (\"cargo\") . args ([\"run\" , \"-q\" , \"-p\" , \"xtask\" , \"--\" , \"boundaries-check\" , \"--help\" ,]) . current_dir (workspace_root ()) . output ()"
-
-[allow.last_seen]
-line = 96
-column = 17
-
-[[allow]]
-id = "panic-21370"
-path = "xtask/tests/deep_w43.rs"
-family = "expect"
-classification = "tooling"
-owner = "xtask"
-explanation = "xtask helper; migrate to fallible path in follow-up"
-expires = "2026-12-31"
-
-[allow.selector]
-kind = "method_call"
-container = "cli_bump_help_shows_schema_flag"
-callee = "expect"
-receiver_fingerprint = "Command :: new (\"cargo\") . args ([\"run\" , \"-q\" , \"-p\" , \"xtask\" , \"--\" , \"bump\" , \"--help\"]) . current_dir (workspace_root ()) . output ()"
-
-[allow.last_seen]
-line = 57
-column = 17
-
-[[allow]]
-id = "panic-21371"
-path = "xtask/tests/deep_w43.rs"
-family = "expect"
-classification = "tooling"
-owner = "xtask"
-explanation = "xtask helper; migrate to fallible path in follow-up"
-expires = "2026-12-31"
-
-[allow.selector]
-kind = "method_call"
-container = "cli_docs_help_shows_check_and_update"
-callee = "expect"
-receiver_fingerprint = "Command :: new (\"cargo\") . args ([\"run\" , \"-q\" , \"-p\" , \"xtask\" , \"--\" , \"docs\" , \"--help\"]) . current_dir (workspace_root ()) . output ()"
-
-[allow.last_seen]
-line = 84
-column = 17
-
-[[allow]]
-id = "panic-21372"
-path = "xtask/tests/deep_w43.rs"
-family = "expect"
-classification = "tooling"
-owner = "xtask"
-explanation = "xtask helper; migrate to fallible path in follow-up"
-expires = "2026-12-31"
-
-[allow.selector]
-kind = "method_call"
-container = "cli_help_succeeds"
-callee = "expect"
-receiver_fingerprint = "Command :: new (\"cargo\") . args ([\"run\" , \"-q\" , \"-p\" , \"xtask\" , \"--\" , \"--help\"]) . current_dir (workspace_root ()) . output ()"
-
-[allow.last_seen]
-line = 35
-column = 17
-
-[[allow]]
-id = "panic-21373"
-path = "xtask/tests/deep_w43.rs"
-family = "expect"
-classification = "tooling"
-owner = "xtask"
-explanation = "xtask helper; migrate to fallible path in follow-up"
-expires = "2026-12-31"
-
-[allow.selector]
-kind = "method_call"
-container = "cli_publish_help_shows_flags"
-callee = "expect"
-receiver_fingerprint = "Command :: new (\"cargo\") . args ([\"run\" , \"-q\" , \"-p\" , \"xtask\" , \"--\" , \"publish\" , \"--help\"]) . current_dir (workspace_root ()) . output ()"
-
-[allow.last_seen]
-line = 69
-column = 17
-
-[[allow]]
-id = "panic-21374"
-path = "xtask/tests/deep_w43.rs"
-family = "expect"
-classification = "tooling"
-owner = "xtask"
-explanation = "xtask helper; migrate to fallible path in follow-up"
-expires = "2026-12-31"
-
-[allow.selector]
-kind = "method_call"
-container = "run_xtask"
-callee = "expect"
-receiver_fingerprint = "Command :: new (\"cargo\") . arg (\"run\") . arg (\"-q\") . arg (\"-p\") . arg (\"xtask\") . arg (\"--\") . args (args) . current_dir (& root) . output ()"
-
-[allow.last_seen]
-line = 16
-column = 17
 
 [[allow]]
 id = "panic-21375"
@@ -12733,25 +12562,6 @@ line = 16
 column = 4
 
 [[allow]]
-id = "panic-21397"
-path = "xtask/tests/deep_w71.rs"
-family = "expect"
-classification = "tooling"
-owner = "xtask"
-explanation = "xtask helper; migrate to fallible path in follow-up"
-expires = "2026-12-31"
-
-[allow.selector]
-kind = "method_call"
-container = "run_xtask"
-callee = "expect"
-receiver_fingerprint = "Command :: new (\"cargo\") . arg (\"run\") . arg (\"-q\") . arg (\"-p\") . arg (\"xtask\") . arg (\"--\") . args (args) . current_dir (& root) . output ()"
-
-[allow.last_seen]
-line = 21
-column = 17
-
-[[allow]]
 id = "panic-21398"
 path = "xtask/tests/deep_w71.rs"
 family = "range_indexing"
@@ -13111,25 +12921,6 @@ receiver_fingerprint = "stdout . lines () . find (| l | l . contains (\"crates):
 [allow.last_seen]
 line = 284
 column = 21
-
-[[allow]]
-id = "panic-21417"
-path = "xtask/tests/deep_xtask_w52.rs"
-family = "expect"
-classification = "tooling"
-owner = "xtask"
-explanation = "xtask helper; migrate to fallible path in follow-up"
-expires = "2026-12-31"
-
-[allow.selector]
-kind = "method_call"
-container = "run_xtask"
-callee = "expect"
-receiver_fingerprint = "Command :: new (\"cargo\") . arg (\"run\") . arg (\"-q\") . arg (\"-p\") . arg (\"xtask\") . arg (\"--\") . args (args) . current_dir (& root) . output ()"
-
-[allow.last_seen]
-line = 16
-column = 17
 
 [[allow]]
 id = "panic-21418"
@@ -15165,25 +14956,6 @@ line = 42
 column = 14
 
 [[allow]]
-id = "panic-21525"
-path = "xtask/tests/fixture_blobs_w83.rs"
-family = "expect"
-classification = "tooling"
-owner = "xtask"
-explanation = "xtask helper; migrate to fallible path in follow-up"
-expires = "2026-12-31"
-
-[allow.selector]
-kind = "method_call"
-container = "run_xtask"
-callee = "expect"
-receiver_fingerprint = "Command :: new (\"cargo\") . arg (\"run\") . arg (\"-q\") . arg (\"-p\") . arg (\"xtask\") . arg (\"--\") . args (args) . current_dir (& root) . output ()"
-
-[allow.last_seen]
-line = 11
-column = 17
-
-[[allow]]
 id = "panic-21526"
 path = "xtask/tests/fuzz_dict_w100.rs"
 family = "expect"
@@ -15298,25 +15070,6 @@ line = 6
 column = 4
 
 [[allow]]
-id = "panic-21532"
-path = "xtask/tests/lint_policy_w93.rs"
-family = "expect"
-classification = "tooling"
-owner = "xtask"
-explanation = "xtask helper; migrate to fallible path in follow-up"
-expires = "2026-12-31"
-
-[allow.selector]
-kind = "method_call"
-container = "run_xtask"
-callee = "expect"
-receiver_fingerprint = "Command :: new (\"cargo\") . arg (\"run\") . arg (\"-q\") . arg (\"-p\") . arg (\"xtask\") . arg (\"--\") . args (args) . current_dir (& root) . output ()"
-
-[allow.last_seen]
-line = 11
-column = 17
-
-[[allow]]
 id = "panic-21533"
 path = "xtask/tests/no_panic_w94.rs"
 family = "unwrap"
@@ -15429,25 +15182,6 @@ receiver_fingerprint = "fs :: read_to_string (root . join (\".github/workflows/n
 [allow.last_seen]
 line = 122
 column = 19
-
-[[allow]]
-id = "panic-21539"
-path = "xtask/tests/no_panic_w94.rs"
-family = "expect"
-classification = "tooling"
-owner = "xtask"
-explanation = "xtask helper; migrate to fallible path in follow-up"
-expires = "2026-12-31"
-
-[allow.selector]
-kind = "method_call"
-container = "run_xtask"
-callee = "expect"
-receiver_fingerprint = "Command :: new (\"cargo\") . arg (\"run\") . arg (\"-q\") . arg (\"-p\") . arg (\"xtask\") . arg (\"--\") . args (args) . current_dir (& root) . output ()"
-
-[allow.last_seen]
-line = 12
-column = 17
 
 [[allow]]
 id = "panic-21540"
@@ -17787,25 +17521,6 @@ line = 608
 column = 18
 
 [[allow]]
-id = "panic-21663"
-path = "xtask/tests/proof_plan_w92.rs"
-family = "expect"
-classification = "tooling"
-owner = "xtask"
-explanation = "xtask helper; migrate to fallible path in follow-up"
-expires = "2026-12-31"
-
-[allow.selector]
-kind = "method_call"
-container = "run_xtask_with_env"
-callee = "expect"
-receiver_fingerprint = "command . output ()"
-
-[allow.last_seen]
-line = 30
-column = 17
-
-[[allow]]
 id = "panic-21664"
 path = "xtask/tests/proof_plan_w92.rs"
 family = "expect"
@@ -18889,25 +18604,6 @@ line = 31
 column = 4
 
 [[allow]]
-id = "panic-21721"
-path = "xtask/tests/proof_policy_w90.rs"
-family = "expect"
-classification = "tooling"
-owner = "xtask"
-explanation = "xtask helper; migrate to fallible path in follow-up"
-expires = "2026-12-31"
-
-[allow.selector]
-kind = "method_call"
-container = "run_xtask"
-callee = "expect"
-receiver_fingerprint = "Command :: new (\"cargo\") . arg (\"run\") . arg (\"-q\") . arg (\"-p\") . arg (\"xtask\") . arg (\"--\") . args (args) . current_dir (& root) . output ()"
-
-[allow.last_seen]
-line = 13
-column = 17
-
-[[allow]]
 id = "panic-21722"
 path = "xtask/tests/proof_policy_w90.rs"
 family = "element_indexing"
@@ -19780,25 +19476,6 @@ receiver_fingerprint = "path . strip_prefix (workspace_root ()) . expect (\"fixt
 [allow.last_seen]
 line = 601
 column = 4
-
-[[allow]]
-id = "panic-21768"
-path = "xtask/tests/proof_workflow_status_w98.rs"
-family = "expect"
-classification = "tooling"
-owner = "xtask"
-explanation = "xtask helper; migrate to fallible path in follow-up"
-expires = "2026-12-31"
-
-[allow.selector]
-kind = "method_call"
-container = "run_xtask"
-callee = "expect"
-receiver_fingerprint = "command . output ()"
-
-[allow.last_seen]
-line = 25
-column = 17
 
 [[allow]]
 id = "panic-21769"
@@ -21207,63 +20884,6 @@ line = 276
 column = 17
 
 [[allow]]
-id = "panic-21844"
-path = "xtask/tests/xtask_contract_w65.rs"
-family = "unwrap"
-classification = "tooling"
-owner = "xtask"
-explanation = "xtask helper; migrate to fallible path in follow-up"
-expires = "2026-12-31"
-
-[allow.selector]
-kind = "method_call"
-container = "cli_gate_help_shows_check_flag"
-callee = "unwrap"
-receiver_fingerprint = "Command :: new (\"cargo\") . args ([\"run\" , \"-q\" , \"-p\" , \"xtask\" , \"--\" , \"gate\" , \"--help\"]) . current_dir (workspace_root ()) . output ()"
-
-[allow.last_seen]
-line = 582
-column = 17
-
-[[allow]]
-id = "panic-21845"
-path = "xtask/tests/xtask_contract_w65.rs"
-family = "unwrap"
-classification = "tooling"
-owner = "xtask"
-explanation = "xtask helper; migrate to fallible path in follow-up"
-expires = "2026-12-31"
-
-[allow.selector]
-kind = "method_call"
-container = "cli_help_succeeds_and_mentions_tasks"
-callee = "unwrap"
-receiver_fingerprint = "Command :: new (\"cargo\") . args ([\"run\" , \"-q\" , \"-p\" , \"xtask\" , \"--\" , \"--help\"]) . current_dir (workspace_root ()) . output ()"
-
-[allow.last_seen]
-line = 547
-column = 17
-
-[[allow]]
-id = "panic-21846"
-path = "xtask/tests/xtask_contract_w65.rs"
-family = "unwrap"
-classification = "tooling"
-owner = "xtask"
-explanation = "xtask helper; migrate to fallible path in follow-up"
-expires = "2026-12-31"
-
-[allow.selector]
-kind = "method_call"
-container = "cli_lint_fix_help_shows_flags"
-callee = "unwrap"
-receiver_fingerprint = "Command :: new (\"cargo\") . args ([\"run\" , \"-q\" , \"-p\" , \"xtask\" , \"--\" , \"lint-fix\" , \"--help\"]) . current_dir (workspace_root ()) . output ()"
-
-[allow.last_seen]
-line = 594
-column = 17
-
-[[allow]]
 id = "panic-21847"
 path = "xtask/tests/xtask_contract_w65.rs"
 family = "unwrap"
@@ -21414,25 +21034,6 @@ receiver_fingerprint = "manifest_dir . parent ()"
 [allow.last_seen]
 line = 17
 column = 4
-
-[[allow]]
-id = "panic-21855"
-path = "xtask/tests/xtask_contract_w65.rs"
-family = "expect"
-classification = "tooling"
-owner = "xtask"
-explanation = "xtask helper; migrate to fallible path in follow-up"
-expires = "2026-12-31"
-
-[allow.selector]
-kind = "method_call"
-container = "run_xtask"
-callee = "expect"
-receiver_fingerprint = "Command :: new (\"cargo\") . arg (\"run\") . arg (\"-q\") . arg (\"-p\") . arg (\"xtask\") . arg (\"--\") . args (args) . current_dir (& root) . output ()"
-
-[allow.last_seen]
-line = 22
-column = 17
 
 [[allow]]
 id = "panic-21856"
@@ -21587,44 +21188,6 @@ line = 376
 column = 20
 
 [[allow]]
-id = "panic-21864"
-path = "xtask/tests/xtask_deep_w74.rs"
-family = "unwrap"
-classification = "tooling"
-owner = "xtask"
-explanation = "xtask helper; migrate to fallible path in follow-up"
-expires = "2026-12-31"
-
-[allow.selector]
-kind = "method_call"
-container = "publish_order_analysis_deps_before_analysis"
-callee = "unwrap"
-receiver_fingerprint = "std :: fs :: read_to_string (& cargo_toml)"
-
-[allow.last_seen]
-line = 535
-column = 18
-
-[[allow]]
-id = "panic-21865"
-path = "xtask/tests/xtask_deep_w74.rs"
-family = "unwrap"
-classification = "tooling"
-owner = "xtask"
-explanation = "xtask helper; migrate to fallible path in follow-up"
-expires = "2026-12-31"
-
-[allow.selector]
-kind = "method_call"
-container = "publish_order_analysis_deps_before_analysis"
-callee = "unwrap"
-receiver_fingerprint = "toml :: from_str (& content)"
-
-[allow.last_seen]
-line = 536
-column = 29
-
-[[allow]]
 id = "panic-21866"
 path = "xtask/tests/xtask_deep_w74.rs"
 family = "unwrap"
@@ -21680,101 +21243,6 @@ receiver_fingerprint = "root_toml . lines () . find (| l | l . trim () . starts_
 [allow.last_seen]
 line = 377
 column = 26
-
-[[allow]]
-id = "panic-21869"
-path = "xtask/tests/xtask_deep_w74.rs"
-family = "expect"
-classification = "tooling"
-owner = "xtask"
-explanation = "xtask helper; migrate to fallible path in follow-up"
-expires = "2026-12-31"
-
-[allow.selector]
-kind = "method_call"
-container = "cockpit_help_shows_base_head_format"
-callee = "expect"
-receiver_fingerprint = "Command :: new (\"cargo\") . args ([\"run\" , \"-q\" , \"-p\" , \"xtask\" , \"--\" , \"cockpit\" , \"--help\"]) . current_dir (workspace_root ()) . output ()"
-
-[allow.last_seen]
-line = 714
-column = 17
-
-[[allow]]
-id = "panic-21870"
-path = "xtask/tests/xtask_deep_w74.rs"
-family = "expect"
-classification = "tooling"
-owner = "xtask"
-explanation = "xtask helper; migrate to fallible path in follow-up"
-expires = "2026-12-31"
-
-[allow.selector]
-kind = "method_call"
-container = "lint_fix_help_shows_check_and_no_clippy"
-callee = "expect"
-receiver_fingerprint = "Command :: new (\"cargo\") . args ([\"run\" , \"-q\" , \"-p\" , \"xtask\" , \"--\" , \"lint-fix\" , \"--help\"]) . current_dir (workspace_root ()) . output ()"
-
-[allow.last_seen]
-line = 627
-column = 17
-
-[[allow]]
-id = "panic-21871"
-path = "xtask/tests/xtask_deep_w74.rs"
-family = "expect"
-classification = "tooling"
-owner = "xtask"
-explanation = "xtask helper; migrate to fallible path in follow-up"
-expires = "2026-12-31"
-
-[allow.selector]
-kind = "method_call"
-container = "run_xtask"
-callee = "expect"
-receiver_fingerprint = "Command :: new (\"cargo\") . arg (\"run\") . arg (\"-q\") . arg (\"-p\") . arg (\"xtask\") . arg (\"--\") . args (args) . current_dir (& root) . output ()"
-
-[allow.last_seen]
-line = 23
-column = 17
-
-[[allow]]
-id = "panic-21872"
-path = "xtask/tests/xtask_deep_w74.rs"
-family = "expect"
-classification = "tooling"
-owner = "xtask"
-explanation = "xtask helper; migrate to fallible path in follow-up"
-expires = "2026-12-31"
-
-[allow.selector]
-kind = "method_call"
-container = "sccache_help_shows_wrapper_flags"
-callee = "expect"
-receiver_fingerprint = "Command :: new (\"cargo\") . args ([\"run\" , \"-q\" , \"-p\" , \"xtask\" , \"--\" , \"sccache\" , \"--help\"]) . current_dir (workspace_root ()) . output ()"
-
-[allow.last_seen]
-line = 669
-column = 17
-
-[[allow]]
-id = "panic-21873"
-path = "xtask/tests/xtask_deep_w74.rs"
-family = "expect"
-classification = "tooling"
-owner = "xtask"
-explanation = "xtask helper; migrate to fallible path in follow-up"
-expires = "2026-12-31"
-
-[allow.selector]
-kind = "method_call"
-container = "trim_target_help_shows_trim_flags"
-callee = "expect"
-receiver_fingerprint = "Command :: new (\"cargo\") . args ([\"run\" , \"-q\" , \"-p\" , \"xtask\" , \"--\" , \"trim-target\" , \"--help\"]) . current_dir (workspace_root ()) . output ()"
-
-[allow.last_seen]
-line = 646
-column = 17
 
 [[allow]]
 id = "panic-21874"

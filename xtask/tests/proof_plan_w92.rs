@@ -10,30 +10,25 @@ fn workspace_root() -> PathBuf {
     manifest_dir.parent().unwrap().to_path_buf()
 }
 
-fn run_xtask(args: &[&str]) -> (String, String, bool) {
+fn run_xtask(args: &[&str]) -> std::io::Result<(String, String, bool)> {
     run_xtask_with_env(args, &[])
 }
 
-fn run_xtask_with_env(args: &[&str], envs: &[(&str, &str)]) -> (String, String, bool) {
+fn run_xtask_with_env(
+    args: &[&str],
+    envs: &[(&str, &str)],
+) -> std::io::Result<(String, String, bool)> {
     let root = workspace_root();
-    let mut command = Command::new("cargo");
-    command
-        .arg("run")
-        .arg("-q")
-        .arg("-p")
-        .arg("xtask")
-        .arg("--")
-        .args(args)
-        .current_dir(&root)
-        .env_remove("CI");
+    let mut command = Command::new(env!("CARGO_BIN_EXE_xtask"));
+    command.args(args).current_dir(&root).env_remove("CI");
     for (key, value) in envs {
         command.env(key, value);
     }
 
-    let output = command.output().expect("failed to run cargo xtask");
+    let output = command.output()?;
     let stdout = String::from_utf8_lossy(&output.stdout).to_string();
     let stderr = String::from_utf8_lossy(&output.stderr).to_string();
-    (stdout, stderr, output.status.success())
+    Ok((stdout, stderr, output.status.success()))
 }
 
 #[derive(Default)]
@@ -728,8 +723,8 @@ fn typos_install_contract_is_immutable_verified_and_fail_closed() -> Result<()> 
 }
 
 #[test]
-fn proof_help_mentions_profile_and_plan() {
-    let (stdout, stderr, success) = run_xtask(&["proof", "--help"]);
+fn proof_help_mentions_profile_and_plan() -> std::io::Result<()> {
+    let (stdout, stderr, success) = run_xtask(&["proof", "--help"])?;
 
     assert!(success, "proof --help failed. stderr: {stderr}");
     assert!(stdout.contains("--profile"), "stdout: {stdout}");
@@ -762,11 +757,12 @@ fn proof_help_mentions_profile_and_plan() {
         stdout.contains("--allow-local-evidence-execution"),
         "stdout: {stdout}"
     );
+    Ok(())
 }
 
 #[test]
-fn proof_artifacts_check_help_mentions_executor_paths() {
-    let (stdout, stderr, success) = run_xtask(&["proof-artifacts-check", "--help"]);
+fn proof_artifacts_check_help_mentions_executor_paths() -> std::io::Result<()> {
+    let (stdout, stderr, success) = run_xtask(&["proof-artifacts-check", "--help"])?;
 
     assert!(
         success,
@@ -774,11 +770,12 @@ fn proof_artifacts_check_help_mentions_executor_paths() {
     );
     assert!(stdout.contains("--executor-summary"), "stdout: {stdout}");
     assert!(stdout.contains("--executor-manifest"), "stdout: {stdout}");
+    Ok(())
 }
 
 #[test]
-fn proof_execution_artifacts_check_help_mentions_executor_paths() {
-    let (stdout, stderr, success) = run_xtask(&["proof-execution-artifacts-check", "--help"]);
+fn proof_execution_artifacts_check_help_mentions_executor_paths() -> std::io::Result<()> {
+    let (stdout, stderr, success) = run_xtask(&["proof-execution-artifacts-check", "--help"])?;
 
     assert!(
         success,
@@ -786,22 +783,24 @@ fn proof_execution_artifacts_check_help_mentions_executor_paths() {
     );
     assert!(stdout.contains("--executor-summary"), "stdout: {stdout}");
     assert!(stdout.contains("--executor-manifest"), "stdout: {stdout}");
+    Ok(())
 }
 
 #[test]
-fn proof_run_artifacts_check_help_mentions_summary_path() {
-    let (stdout, stderr, success) = run_xtask(&["proof-run-artifacts-check", "--help"]);
+fn proof_run_artifacts_check_help_mentions_summary_path() -> std::io::Result<()> {
+    let (stdout, stderr, success) = run_xtask(&["proof-run-artifacts-check", "--help"])?;
 
     assert!(
         success,
         "proof-run-artifacts-check --help failed. stderr: {stderr}"
     );
     assert!(stdout.contains("--proof-run-summary"), "stdout: {stdout}");
+    Ok(())
 }
 
 #[test]
-fn proof_run_observation_help_mentions_summary_path_and_output() {
-    let (stdout, stderr, success) = run_xtask(&["proof-run-observation", "--help"]);
+fn proof_run_observation_help_mentions_summary_path_and_output() -> std::io::Result<()> {
+    let (stdout, stderr, success) = run_xtask(&["proof-run-observation", "--help"])?;
 
     assert!(
         success,
@@ -809,11 +808,12 @@ fn proof_run_observation_help_mentions_summary_path_and_output() {
     );
     assert!(stdout.contains("--proof-run-summary"), "stdout: {stdout}");
     assert!(stdout.contains("--output"), "stdout: {stdout}");
+    Ok(())
 }
 
 #[test]
-fn proof_run_observations_summary_help_mentions_observation_paths() {
-    let (stdout, stderr, success) = run_xtask(&["proof-run-observations-summary", "--help"]);
+fn proof_run_observations_summary_help_mentions_observation_paths() -> std::io::Result<()> {
+    let (stdout, stderr, success) = run_xtask(&["proof-run-observations-summary", "--help"])?;
 
     assert!(
         success,
@@ -824,11 +824,12 @@ fn proof_run_observations_summary_help_mentions_observation_paths() {
     assert!(stdout.contains("--source-runs-json"), "stdout: {stdout}");
     assert!(stdout.contains("--output"), "stdout: {stdout}");
     assert!(stdout.contains("--summary-md"), "stdout: {stdout}");
+    Ok(())
 }
 
 #[test]
-fn proof_run_pr_policy_help_mentions_policy_and_output() {
-    let (stdout, stderr, success) = run_xtask(&["proof-run-pr-policy", "--help"]);
+fn proof_run_pr_policy_help_mentions_policy_and_output() -> std::io::Result<()> {
+    let (stdout, stderr, success) = run_xtask(&["proof-run-pr-policy", "--help"])?;
 
     assert!(
         success,
@@ -836,10 +837,11 @@ fn proof_run_pr_policy_help_mentions_policy_and_output() {
     );
     assert!(stdout.contains("--proof-policy-json"), "stdout: {stdout}");
     assert!(stdout.contains("--github-output"), "stdout: {stdout}");
+    Ok(())
 }
 
 #[test]
-fn proof_run_pr_policy_writes_github_output_artifact() {
+fn proof_run_pr_policy_writes_github_output_artifact() -> std::io::Result<()> {
     let root = workspace_root();
     let policy = root
         .join("target")
@@ -855,7 +857,7 @@ fn proof_run_pr_policy_writes_github_output_artifact() {
 
     let policy_arg = policy.to_string_lossy().to_string();
     let output_arg = output.to_string_lossy().to_string();
-    let (_, stderr, success) = run_xtask(&["proof-policy", "--json-output", &policy_arg]);
+    let (_, stderr, success) = run_xtask(&["proof-policy", "--json-output", &policy_arg])?;
     assert!(success, "proof-policy fixture failed. stderr: {stderr}");
 
     let (stdout, stderr, success) = run_xtask(&[
@@ -864,7 +866,7 @@ fn proof_run_pr_policy_writes_github_output_artifact() {
         &policy_arg,
         "--github-output",
         &output_arg,
-    ]);
+    ])?;
 
     assert!(
         success,
@@ -877,11 +879,12 @@ fn proof_run_pr_policy_writes_github_output_artifact() {
 
     let body = fs::read_to_string(output).expect("proof-run PR output should be readable");
     assert_eq!(body, "profile=fast\nartifact_name=fast-proof-run\n");
+    Ok(())
 }
 
 #[test]
-fn proof_execution_observation_help_mentions_executor_paths_and_output() {
-    let (stdout, stderr, success) = run_xtask(&["proof-execution-observation", "--help"]);
+fn proof_execution_observation_help_mentions_executor_paths_and_output() -> std::io::Result<()> {
+    let (stdout, stderr, success) = run_xtask(&["proof-execution-observation", "--help"])?;
 
     assert!(
         success,
@@ -890,11 +893,12 @@ fn proof_execution_observation_help_mentions_executor_paths_and_output() {
     assert!(stdout.contains("--executor-summary"), "stdout: {stdout}");
     assert!(stdout.contains("--executor-manifest"), "stdout: {stdout}");
     assert!(stdout.contains("--output"), "stdout: {stdout}");
+    Ok(())
 }
 
 #[test]
-fn proof_execution_observations_summary_help_mentions_observation_paths() {
-    let (stdout, stderr, success) = run_xtask(&["proof-execution-observations-summary", "--help"]);
+fn proof_execution_observations_summary_help_mentions_observation_paths() -> std::io::Result<()> {
+    let (stdout, stderr, success) = run_xtask(&["proof-execution-observations-summary", "--help"])?;
 
     assert!(
         success,
@@ -915,11 +919,12 @@ fn proof_execution_observations_summary_help_mentions_observation_paths() {
     assert!(stdout.contains("--promotion-readiness"), "stdout: {stdout}");
     assert!(stdout.contains("--output"), "stdout: {stdout}");
     assert!(stdout.contains("--summary-md"), "stdout: {stdout}");
+    Ok(())
 }
 
 #[test]
-fn proof_observation_thresholds_help_mentions_policy_and_overrides() {
-    let (stdout, stderr, success) = run_xtask(&["proof-observation-thresholds", "--help"]);
+fn proof_observation_thresholds_help_mentions_policy_and_overrides() -> std::io::Result<()> {
+    let (stdout, stderr, success) = run_xtask(&["proof-observation-thresholds", "--help"])?;
 
     assert!(
         success,
@@ -933,10 +938,11 @@ fn proof_observation_thresholds_help_mentions_policy_and_overrides() {
         stdout.contains("--min-passing-collector-runs"),
         "stdout: {stdout}"
     );
+    Ok(())
 }
 
 #[test]
-fn proof_observation_thresholds_writes_env_artifact() {
+fn proof_observation_thresholds_writes_env_artifact() -> std::io::Result<()> {
     let root = workspace_root();
     let policy = root
         .join("target")
@@ -952,7 +958,7 @@ fn proof_observation_thresholds_writes_env_artifact() {
 
     let policy_arg = policy.to_string_lossy().to_string();
     let env_arg = env.to_string_lossy().to_string();
-    let (_, stderr, success) = run_xtask(&["proof-policy", "--json-output", &policy_arg]);
+    let (_, stderr, success) = run_xtask(&["proof-policy", "--json-output", &policy_arg])?;
     assert!(success, "proof-policy fixture failed. stderr: {stderr}");
 
     let (stdout, stderr, success) = run_xtask(&[
@@ -963,7 +969,7 @@ fn proof_observation_thresholds_writes_env_artifact() {
         &env_arg,
         "--min-executed",
         "7",
-    ]);
+    ])?;
 
     assert!(
         success,
@@ -985,11 +991,12 @@ fn proof_observation_thresholds_writes_env_artifact() {
         env_body.contains("MIN_EXECUTED_SOURCE=workflow_dispatch"),
         "{env_body}"
     );
+    Ok(())
 }
 
 #[test]
-fn proof_executor_pr_policy_help_mentions_policy_env_and_override() {
-    let (stdout, stderr, success) = run_xtask(&["proof-executor-pr-policy", "--help"]);
+fn proof_executor_pr_policy_help_mentions_policy_env_and_override() -> std::io::Result<()> {
+    let (stdout, stderr, success) = run_xtask(&["proof-executor-pr-policy", "--help"])?;
 
     assert!(
         success,
@@ -998,10 +1005,11 @@ fn proof_executor_pr_policy_help_mentions_policy_env_and_override() {
     assert!(stdout.contains("--proof-policy-json"), "stdout: {stdout}");
     assert!(stdout.contains("--env-output"), "stdout: {stdout}");
     assert!(stdout.contains("--max-commands"), "stdout: {stdout}");
+    Ok(())
 }
 
 #[test]
-fn proof_executor_pr_policy_writes_env_artifact() {
+fn proof_executor_pr_policy_writes_env_artifact() -> std::io::Result<()> {
     let root = workspace_root();
     let policy = root
         .join("target")
@@ -1017,7 +1025,7 @@ fn proof_executor_pr_policy_writes_env_artifact() {
 
     let policy_arg = policy.to_string_lossy().to_string();
     let env_arg = env.to_string_lossy().to_string();
-    let (_, stderr, success) = run_xtask(&["proof-policy", "--json-output", &policy_arg]);
+    let (_, stderr, success) = run_xtask(&["proof-policy", "--json-output", &policy_arg])?;
     assert!(success, "proof-policy fixture failed. stderr: {stderr}");
 
     let (stdout, stderr, success) = run_xtask(&[
@@ -1028,7 +1036,7 @@ fn proof_executor_pr_policy_writes_env_artifact() {
         &env_arg,
         "--max-commands",
         "5",
-    ]);
+    ])?;
 
     assert!(
         success,
@@ -1060,11 +1068,12 @@ fn proof_executor_pr_policy_writes_env_artifact() {
         env_body.contains("PROOF_EXECUTOR_PR_CODECOV_UPLOAD=false"),
         "{env_body}"
     );
+    Ok(())
 }
 
 #[test]
-fn proof_observation_run_ids_help_mentions_input_and_output() {
-    let (stdout, stderr, success) = run_xtask(&["proof-observation-run-ids", "--help"]);
+fn proof_observation_run_ids_help_mentions_input_and_output() -> std::io::Result<()> {
+    let (stdout, stderr, success) = run_xtask(&["proof-observation-run-ids", "--help"])?;
 
     assert!(
         success,
@@ -1072,10 +1081,11 @@ fn proof_observation_run_ids_help_mentions_input_and_output() {
     );
     assert!(stdout.contains("--runs-json"), "stdout: {stdout}");
     assert!(stdout.contains("--output"), "stdout: {stdout}");
+    Ok(())
 }
 
 #[test]
-fn proof_observation_run_ids_writes_ids_in_source_order() {
+fn proof_observation_run_ids_writes_ids_in_source_order() -> std::io::Result<()> {
     let root = workspace_root();
     let dir = root.join("target").join("proof-run-ids-w92");
     let runs = dir.join("runs.json");
@@ -1102,7 +1112,7 @@ fn proof_observation_run_ids_writes_ids_in_source_order() {
         &runs_arg,
         "--output",
         &output_arg,
-    ]);
+    ])?;
 
     assert!(
         success,
@@ -1114,6 +1124,7 @@ fn proof_observation_run_ids_writes_ids_in_source_order() {
     );
     let body = fs::read_to_string(output).expect("run ids artifact should be readable");
     assert_eq!(body, "333\n222\n111\n");
+    Ok(())
 }
 
 #[test]
@@ -1552,7 +1563,7 @@ fn ci_plan_default_workload_does_not_charge_context_metadata() -> Result<()> {
         "--json-out",
         &plan_arg,
         "--no-budget-annotations",
-    ]);
+    ])?;
     ensure!(success, "ci-plan failed: {stdout}\n{stderr}");
     let value: serde_json::Value = serde_json::from_str(&fs::read_to_string(plan)?)?;
     let selected = value
@@ -1577,7 +1588,7 @@ fn ci_plan_default_workload_does_not_charge_context_metadata() -> Result<()> {
 }
 
 #[test]
-fn ci_plan_writes_proof_pack_route_receipt_artifact() {
+fn ci_plan_writes_proof_pack_route_receipt_artifact() -> std::io::Result<()> {
     let root = workspace_root();
     let plan = root
         .join("target")
@@ -1606,7 +1617,7 @@ fn ci_plan_writes_proof_pack_route_receipt_artifact() {
         "--route-json-out",
         &route_arg,
         "--no-budget-annotations",
-    ]);
+    ])?;
 
     assert!(
         success,
@@ -1674,10 +1685,11 @@ fn ci_plan_writes_proof_pack_route_receipt_artifact() {
         coverage_skip.get("learned_p50_lem").is_none(),
         "static skipped rows should omit learned percentile fields"
     );
+    Ok(())
 }
 
 #[test]
-fn proof_plan_json_writes_plan_report_artifact() {
+fn proof_plan_json_writes_plan_report_artifact() -> std::io::Result<()> {
     let root = workspace_root();
     let path = root
         .join("target")
@@ -1699,7 +1711,7 @@ fn proof_plan_json_writes_plan_report_artifact() {
         "--plan",
         "--plan-json",
         &path_arg,
-    ]);
+    ])?;
 
     assert!(success, "proof --plan-json failed. stderr: {stderr}");
     assert!(stdout.contains("\"schema\": \"tokmd.proof_plan.v1\""));
@@ -1713,6 +1725,7 @@ fn proof_plan_json_writes_plan_report_artifact() {
 
     assert_eq!(written_json["schema"], "tokmd.proof_plan.v1");
     assert_eq!(written_json, stdout_json);
+    Ok(())
 }
 
 #[test]
@@ -2314,7 +2327,7 @@ fn proof_observation_collection_workflow_summarizes_downloaded_executor_runs() {
 }
 
 #[test]
-fn affected_proof_plan_reports_no_changes_for_same_ref() {
+fn affected_proof_plan_reports_no_changes_for_same_ref() -> std::io::Result<()> {
     let (stdout, stderr, success) = run_xtask(&[
         "proof",
         "--profile",
@@ -2324,7 +2337,7 @@ fn affected_proof_plan_reports_no_changes_for_same_ref() {
         "--head",
         "HEAD",
         "--plan",
-    ]);
+    ])?;
 
     assert!(success, "proof --plan failed. stderr: {stderr}");
     let value: serde_json::Value =
@@ -2337,10 +2350,11 @@ fn affected_proof_plan_reports_no_changes_for_same_ref() {
     assert_eq!(value["head"], "HEAD");
     assert!(value["commands"].as_array().unwrap().is_empty());
     assert!(value["unknown_files"].as_array().unwrap().is_empty());
+    Ok(())
 }
 
 #[test]
-fn proof_artifacts_check_accepts_generated_executor_artifacts() {
+fn proof_artifacts_check_accepts_generated_executor_artifacts() -> std::io::Result<()> {
     let temp = tempfile::tempdir().expect("tempdir");
     let summary_path = temp.path().join("executor-summary.json");
     let manifest_path = temp.path().join("executor-manifest.json");
@@ -2360,7 +2374,7 @@ fn proof_artifacts_check_accepts_generated_executor_artifacts() {
         &summary_arg,
         "--executor-manifest",
         &manifest_arg,
-    ]);
+    ])?;
     assert!(
         success,
         "proof artifact generation failed. stderr: {stderr}"
@@ -2372,26 +2386,28 @@ fn proof_artifacts_check_accepts_generated_executor_artifacts() {
         &summary_arg,
         "--executor-manifest",
         &manifest_arg,
-    ]);
+    ])?;
 
     assert!(success, "proof-artifacts-check failed. stderr: {stderr}");
     assert!(stdout.contains("Proof artifacts OK"), "stdout: {stdout}");
     assert!(stdout.contains("0 command(s)"), "stdout: {stdout}");
+    Ok(())
 }
 
 #[test]
-fn proof_without_plan_refuses_to_execute() {
-    let (_stdout, stderr, success) = run_xtask(&["proof", "--profile", "affected"]);
+fn proof_without_plan_refuses_to_execute() -> std::io::Result<()> {
+    let (_stdout, stderr, success) = run_xtask(&["proof", "--profile", "affected"])?;
 
     assert!(!success, "proof without an execution opt-in should fail");
     assert!(
         stderr.contains("--plan") && stderr.contains("--run-required"),
         "stderr: {stderr}"
     );
+    Ok(())
 }
 
 #[test]
-fn proof_plan_refuses_required_execution_mode() {
+fn proof_plan_refuses_required_execution_mode() -> std::io::Result<()> {
     let (_stdout, stderr, success) = run_xtask(&[
         "proof",
         "--profile",
@@ -2402,15 +2418,16 @@ fn proof_plan_refuses_required_execution_mode() {
         "HEAD",
         "--plan",
         "--run-required",
-    ]);
+    ])?;
 
     assert!(!success, "proof --plan --run-required should fail");
     assert!(stderr.contains("--run-required"), "stderr: {stderr}");
     assert!(stderr.contains("--plan"), "stderr: {stderr}");
+    Ok(())
 }
 
 #[test]
-fn proof_plan_refuses_execute_executor_mode() {
+fn proof_plan_refuses_execute_executor_mode() -> std::io::Result<()> {
     let (_stdout, stderr, success) = run_xtask(&[
         "proof",
         "--profile",
@@ -2422,15 +2439,16 @@ fn proof_plan_refuses_execute_executor_mode() {
         "--plan",
         "--executor-mode",
         "execute",
-    ]);
+    ])?;
 
     assert!(!success, "proof --plan --executor-mode execute should fail");
     assert!(stderr.contains("--plan"), "stderr: {stderr}");
     assert!(stderr.contains("execute"), "stderr: {stderr}");
+    Ok(())
 }
 
 #[test]
-fn required_execution_refuses_advisory_executor_mode() {
+fn required_execution_refuses_advisory_executor_mode() -> std::io::Result<()> {
     let (_stdout, stderr, success) = run_xtask(&[
         "proof",
         "--profile",
@@ -2442,7 +2460,7 @@ fn required_execution_refuses_advisory_executor_mode() {
         "--run-required",
         "--executor-mode",
         "execute",
-    ]);
+    ])?;
 
     assert!(
         !success,
@@ -2453,10 +2471,11 @@ fn required_execution_refuses_advisory_executor_mode() {
         stderr.contains("--executor-mode execute"),
         "stderr: {stderr}"
     );
+    Ok(())
 }
 
 #[test]
-fn proof_plan_rejects_zero_executor_max_commands() {
+fn proof_plan_rejects_zero_executor_max_commands() -> std::io::Result<()> {
     let (_stdout, stderr, success) = run_xtask(&[
         "proof",
         "--profile",
@@ -2468,7 +2487,7 @@ fn proof_plan_rejects_zero_executor_max_commands() {
         "--plan",
         "--executor-max-commands",
         "0",
-    ]);
+    ])?;
 
     assert!(
         !success,
@@ -2478,10 +2497,11 @@ fn proof_plan_rejects_zero_executor_max_commands() {
         stderr.contains("--executor-max-commands"),
         "stderr: {stderr}"
     );
+    Ok(())
 }
 
 #[test]
-fn local_required_execution_requires_explicit_local_opt_in() {
+fn local_required_execution_requires_explicit_local_opt_in() -> std::io::Result<()> {
     let temp = tempfile::tempdir().expect("tempdir");
     let summary_path = temp.path().join("proof-run-summary.json");
     let summary_arg = summary_path.to_string_lossy().to_string();
@@ -2497,7 +2517,7 @@ fn local_required_execution_requires_explicit_local_opt_in() {
         "--run-required",
         "--proof-run-summary",
         &summary_arg,
-    ]);
+    ])?;
 
     assert!(
         !success,
@@ -2511,10 +2531,11 @@ fn local_required_execution_requires_explicit_local_opt_in() {
         !summary_path.exists(),
         "summary should not be written before guard opt-in"
     );
+    Ok(())
 }
 
 #[test]
-fn ci_required_execution_requires_explicit_ci_opt_in() {
+fn ci_required_execution_requires_explicit_ci_opt_in() -> std::io::Result<()> {
     let temp = tempfile::tempdir().expect("tempdir");
     let summary_path = temp.path().join("proof-run-summary.json");
     let summary_arg = summary_path.to_string_lossy().to_string();
@@ -2533,7 +2554,7 @@ fn ci_required_execution_requires_explicit_ci_opt_in() {
             &summary_arg,
         ],
         &[("CI", "true")],
-    );
+    )?;
 
     assert!(
         !success,
@@ -2543,6 +2564,7 @@ fn ci_required_execution_requires_explicit_ci_opt_in() {
         stderr.contains("--allow-ci-required-execution"),
         "stderr: {stderr}"
     );
+    Ok(())
 }
 
 #[cfg(target_os = "linux")]
@@ -2605,7 +2627,7 @@ mv -- "$REPLACEMENT" "$LAUNCHER"
 }
 
 #[test]
-fn local_required_execution_can_write_zero_command_summary() {
+fn local_required_execution_can_write_zero_command_summary() -> std::io::Result<()> {
     let temp = tempfile::tempdir().expect("tempdir");
     let summary_path = temp.path().join("proof-run-summary.json");
     let summary_arg = summary_path.to_string_lossy().to_string();
@@ -2622,7 +2644,7 @@ fn local_required_execution_can_write_zero_command_summary() {
         "--allow-local-required-execution",
         "--proof-run-summary",
         &summary_arg,
-    ]);
+    ])?;
 
     assert!(success, "local required execution failed. stderr: {stderr}");
     let value: serde_json::Value =
@@ -2652,7 +2674,7 @@ fn local_required_execution_can_write_zero_command_summary() {
         "proof-run-artifacts-check",
         "--proof-run-summary",
         &summary_arg,
-    ]);
+    ])?;
     assert!(
         success,
         "proof-run-artifacts-check failed. stderr: {stderr}"
@@ -2676,7 +2698,7 @@ fn local_required_execution_can_write_zero_command_summary() {
         &summary_arg,
         "--output",
         &observation_arg,
-    ]);
+    ])?;
     assert!(success, "proof-run-observation failed. stderr: {stderr}");
     assert!(
         stdout.contains("Proof run observation OK: 0 executed required command(s)"),
@@ -2695,7 +2717,7 @@ fn local_required_execution_can_write_zero_command_summary() {
         "proof-run-observations-summary",
         "--observation",
         &observation_arg,
-    ]);
+    ])?;
     assert!(
         success,
         "proof-run-observations-summary failed. stderr: {stderr}"
@@ -2729,7 +2751,7 @@ fn local_required_execution_can_write_zero_command_summary() {
         &observation_arg,
         "--source-runs-json",
         &source_runs_arg,
-    ]);
+    ])?;
     assert!(
         success,
         "proof-run-observations-summary --source-runs-json failed. stderr: {stderr}"
@@ -2751,7 +2773,7 @@ fn local_required_execution_can_write_zero_command_summary() {
         "proof-run-observations-summary",
         "--observations-dir",
         &temp.path().to_string_lossy(),
-    ]);
+    ])?;
     assert!(
         success,
         "proof-run-observations-summary --observations-dir failed. stderr: {stderr}"
@@ -2776,7 +2798,7 @@ fn local_required_execution_can_write_zero_command_summary() {
         &collection_arg,
         "--summary-md",
         &summary_md_arg,
-    ]);
+    ])?;
     assert!(
         success,
         "proof-run-observations-summary --summary-md failed. stderr: {stderr}"
@@ -2792,10 +2814,11 @@ fn local_required_execution_can_write_zero_command_summary() {
         summary_md.contains("| Executed commands | 0 |"),
         "{summary_md}"
     );
+    Ok(())
 }
 
 #[test]
-fn local_execute_requires_explicit_local_opt_in() {
+fn local_execute_requires_explicit_local_opt_in() -> std::io::Result<()> {
     let temp = tempfile::tempdir().expect("tempdir");
     let summary_path = temp.path().join("executor-summary.json");
     let manifest_path = temp.path().join("executor-manifest.json");
@@ -2816,17 +2839,18 @@ fn local_execute_requires_explicit_local_opt_in() {
         &summary_arg,
         "--executor-manifest",
         &manifest_arg,
-    ]);
+    ])?;
 
     assert!(!success, "local execute should require explicit opt-in");
     assert!(
         stderr.contains("--allow-local-evidence-execution"),
         "stderr: {stderr}"
     );
+    Ok(())
 }
 
 #[test]
-fn local_execute_can_write_zero_command_executor_artifacts() {
+fn local_execute_can_write_zero_command_executor_artifacts() -> std::io::Result<()> {
     let temp = tempfile::tempdir().expect("tempdir");
     let summary_path = temp.path().join("executor-summary.json");
     let manifest_path = temp.path().join("executor-manifest.json");
@@ -2848,7 +2872,7 @@ fn local_execute_can_write_zero_command_executor_artifacts() {
         &summary_arg,
         "--executor-manifest",
         &manifest_arg,
-    ]);
+    ])?;
 
     assert!(success, "local execute failed. stderr: {stderr}");
     let value: serde_json::Value =
@@ -2881,7 +2905,7 @@ fn local_execute_can_write_zero_command_executor_artifacts() {
         &summary_arg,
         "--executor-manifest",
         &manifest_arg,
-    ]);
+    ])?;
     assert!(
         success,
         "proof-execution-artifacts-check failed. stderr: {stderr}"
@@ -2907,7 +2931,7 @@ fn local_execute_can_write_zero_command_executor_artifacts() {
         &manifest_arg,
         "--output",
         &observation_arg,
-    ]);
+    ])?;
     assert!(
         success,
         "proof-execution-observation failed. stderr: {stderr}"
@@ -2929,7 +2953,7 @@ fn local_execute_can_write_zero_command_executor_artifacts() {
         "proof-execution-observations-summary",
         "--observation",
         &observation_arg,
-    ]);
+    ])?;
     assert!(
         success,
         "proof-execution-observations-summary failed. stderr: {stderr}"
@@ -2962,7 +2986,7 @@ fn local_execute_can_write_zero_command_executor_artifacts() {
         &observation_arg,
         "--source-runs-json",
         &source_runs_arg,
-    ]);
+    ])?;
     assert!(
         success,
         "proof-execution-observations-summary --source-runs-json failed. stderr: {stderr}"
@@ -2984,7 +3008,7 @@ fn local_execute_can_write_zero_command_executor_artifacts() {
         "proof-execution-observations-summary",
         "--observations-dir",
         &temp.path().to_string_lossy(),
-    ]);
+    ])?;
     assert!(
         success,
         "proof-execution-observations-summary --observations-dir failed. stderr: {stderr}"
@@ -3012,7 +3036,7 @@ fn local_execute_can_write_zero_command_executor_artifacts() {
         &collection_arg,
         "--summary-md",
         &summary_md_arg,
-    ]);
+    ])?;
     assert!(
         success,
         "proof-execution-observations-summary --summary-md failed. stderr: {stderr}"
@@ -3049,7 +3073,7 @@ fn local_execute_can_write_zero_command_executor_artifacts() {
         "1",
         "--promotion-readiness",
         &readiness_arg,
-    ]);
+    ])?;
     assert!(
         success,
         "proof-execution-observations-summary --promotion-readiness failed. stderr: {stderr}"
@@ -3072,7 +3096,7 @@ fn local_execute_can_write_zero_command_executor_artifacts() {
         &observation_arg,
         "--min-executed",
         "1",
-    ]);
+    ])?;
     assert!(
         !success,
         "collection threshold should reject zero executed observations"
@@ -3085,7 +3109,7 @@ fn local_execute_can_write_zero_command_executor_artifacts() {
         &summary_arg,
         "--executor-manifest",
         &manifest_arg,
-    ]);
+    ])?;
     assert!(
         !success,
         "no-execution verifier should reject executed artifacts"
@@ -3094,11 +3118,12 @@ fn local_execute_can_write_zero_command_executor_artifacts() {
         stderr.contains("proof-execution-artifacts-check"),
         "stderr: {stderr}"
     );
+    Ok(())
 }
 
 #[test]
-fn fast_proof_plan_includes_policy_and_guardrails() {
-    let (stdout, stderr, success) = run_xtask(&["proof", "--profile", "fast", "--plan"]);
+fn fast_proof_plan_includes_policy_and_guardrails() -> std::io::Result<()> {
+    let (stdout, stderr, success) = run_xtask(&["proof", "--profile", "fast", "--plan"])?;
 
     assert!(success, "proof fast --plan failed. stderr: {stderr}");
     let value: serde_json::Value =
@@ -3123,10 +3148,11 @@ fn fast_proof_plan_includes_policy_and_guardrails() {
             .iter()
             .any(|cmd| cmd["command"] == "cargo xtask boundaries-check")
     );
+    Ok(())
 }
 
 #[test]
-fn proof_plan_writes_markdown_summary_artifact() {
+fn proof_plan_writes_markdown_summary_artifact() -> std::io::Result<()> {
     let temp = tempfile::tempdir().expect("tempdir");
     let summary_path = temp.path().join("proof-plan.md");
     let summary_arg = summary_path.to_string_lossy().to_string();
@@ -3141,7 +3167,7 @@ fn proof_plan_writes_markdown_summary_artifact() {
         "--plan",
         "--summary-md",
         &summary_arg,
-    ]);
+    ])?;
 
     assert!(success, "proof --summary-md failed. stderr: {stderr}");
     let value: serde_json::Value =
@@ -3152,10 +3178,11 @@ fn proof_plan_writes_markdown_summary_artifact() {
     assert!(summary.contains("## Proof Plan Summary"));
     assert!(summary.contains("No proof commands planned."));
     assert!(!summary.contains("### Executor Guard"));
+    Ok(())
 }
 
 #[test]
-fn proof_plan_markdown_summary_includes_executor_guard_when_requested() {
+fn proof_plan_markdown_summary_includes_executor_guard_when_requested() -> std::io::Result<()> {
     let temp = tempfile::tempdir().expect("tempdir");
     let summary_path = temp.path().join("proof-plan.md");
     let summary_arg = summary_path.to_string_lossy().to_string();
@@ -3179,7 +3206,7 @@ fn proof_plan_markdown_summary_includes_executor_guard_when_requested() {
             "dry-run",
         ],
         &[("CI", "true")],
-    );
+    )?;
 
     assert!(
         success,
@@ -3198,10 +3225,11 @@ fn proof_plan_markdown_summary_includes_executor_guard_when_requested() {
         serde_json::from_str(&executor).expect("executor summary should be valid JSON");
     assert_eq!(executor["execution_guard"]["enabled"], false);
     assert_eq!(executor["counts"]["executed"], 0);
+    Ok(())
 }
 
 #[test]
-fn proof_plan_writes_evidence_json_artifact() {
+fn proof_plan_writes_evidence_json_artifact() -> std::io::Result<()> {
     let temp = tempfile::tempdir().expect("tempdir");
     let evidence_path = temp.path().join("proof-evidence.json");
     let evidence_arg = evidence_path.to_string_lossy().to_string();
@@ -3216,7 +3244,7 @@ fn proof_plan_writes_evidence_json_artifact() {
         "--plan",
         "--evidence-json",
         &evidence_arg,
-    ]);
+    ])?;
 
     assert!(success, "proof --evidence-json failed. stderr: {stderr}");
     let value: serde_json::Value =
@@ -3232,10 +3260,11 @@ fn proof_plan_writes_evidence_json_artifact() {
     assert_eq!(evidence["counts"]["coverage"]["executed"], 0);
     assert_eq!(evidence["counts"]["mutation"]["executed"], 0);
     assert!(evidence["entries"].as_array().unwrap().is_empty());
+    Ok(())
 }
 
 #[test]
-fn proof_plan_writes_executor_summary_artifact() {
+fn proof_plan_writes_executor_summary_artifact() -> std::io::Result<()> {
     let temp = tempfile::tempdir().expect("tempdir");
     let executor_path = temp.path().join("executor-summary.json");
     let executor_arg = executor_path.to_string_lossy().to_string();
@@ -3250,7 +3279,7 @@ fn proof_plan_writes_executor_summary_artifact() {
         "--plan",
         "--executor-summary",
         &executor_arg,
-    ]);
+    ])?;
 
     assert!(success, "proof --executor-summary failed. stderr: {stderr}");
     let value: serde_json::Value =
@@ -3281,10 +3310,11 @@ fn proof_plan_writes_executor_summary_artifact() {
     assert_eq!(summary["counts"]["dry_run"], 0);
     assert_eq!(summary["counts"]["executed"], 0);
     assert!(summary["entries"].as_array().unwrap().is_empty());
+    Ok(())
 }
 
 #[test]
-fn proof_plan_writes_executor_manifest_artifact() {
+fn proof_plan_writes_executor_manifest_artifact() -> std::io::Result<()> {
     let temp = tempfile::tempdir().expect("tempdir");
     let manifest_path = temp.path().join("executor-manifest.json");
     let manifest_arg = manifest_path.to_string_lossy().to_string();
@@ -3297,7 +3327,7 @@ fn proof_plan_writes_executor_manifest_artifact() {
         &manifest_arg,
         "--executor-mode",
         "dry-run",
-    ]);
+    ])?;
 
     assert!(
         success,
@@ -3320,10 +3350,11 @@ fn proof_plan_writes_executor_manifest_artifact() {
     assert_eq!(manifest["selection"]["selected"], 0);
     assert_eq!(manifest["selection"]["executed"], 0);
     assert!(manifest["commands"].as_array().unwrap().is_empty());
+    Ok(())
 }
 
 #[test]
-fn proof_plan_writes_dry_run_executor_summary_artifact() {
+fn proof_plan_writes_dry_run_executor_summary_artifact() -> std::io::Result<()> {
     let temp = tempfile::tempdir().expect("tempdir");
     let executor_path = temp.path().join("executor-summary.json");
     let executor_arg = executor_path.to_string_lossy().to_string();
@@ -3336,7 +3367,7 @@ fn proof_plan_writes_dry_run_executor_summary_artifact() {
         &executor_arg,
         "--executor-mode",
         "dry-run",
-    ]);
+    ])?;
 
     assert!(
         success,
@@ -3365,10 +3396,11 @@ fn proof_plan_writes_dry_run_executor_summary_artifact() {
     assert_eq!(summary["counts"]["required_excluded"], 1);
     assert_eq!(summary["counts"]["executed"], 0);
     assert!(summary["entries"].as_array().unwrap().is_empty());
+    Ok(())
 }
 
 #[test]
-fn ci_executor_summary_requires_explicit_evidence_execution_opt_in() {
+fn ci_executor_summary_requires_explicit_evidence_execution_opt_in() -> std::io::Result<()> {
     let temp = tempfile::tempdir().expect("tempdir");
     let blocked_path = temp.path().join("blocked-executor-summary.json");
     let blocked_arg = blocked_path.to_string_lossy().to_string();
@@ -3386,7 +3418,7 @@ fn ci_executor_summary_requires_explicit_evidence_execution_opt_in() {
             &blocked_arg,
         ],
         &[("CI", "true")],
-    );
+    )?;
 
     assert!(
         success,
@@ -3424,7 +3456,7 @@ fn ci_executor_summary_requires_explicit_evidence_execution_opt_in() {
             "--allow-ci-evidence-execution",
         ],
         &[("CI", "true")],
-    );
+    )?;
 
     assert!(
         success,
@@ -3440,4 +3472,5 @@ fn ci_executor_summary_requires_explicit_evidence_execution_opt_in() {
         "ci_explicit_opt_in_enabled"
     );
     assert_eq!(enabled["counts"]["executed"], 0);
+    Ok(())
 }

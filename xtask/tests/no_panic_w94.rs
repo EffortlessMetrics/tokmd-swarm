@@ -1,34 +1,20 @@
+#[path = "support/xtask.rs"]
+mod xtask_cli;
+use xtask_cli::run_xtask;
+
 use std::fs;
 use std::path::PathBuf;
-use std::process::Command;
 
 fn workspace_root() -> PathBuf {
     let manifest_dir = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
     manifest_dir.parent().unwrap().to_path_buf()
 }
 
-fn run_xtask(args: &[&str]) -> (String, String, bool) {
-    let root = workspace_root();
-    let output = Command::new("cargo")
-        .arg("run")
-        .arg("-q")
-        .arg("-p")
-        .arg("xtask")
-        .arg("--")
-        .args(args)
-        .current_dir(&root)
-        .output()
-        .expect("failed to run cargo xtask");
-    let stdout = String::from_utf8_lossy(&output.stdout).to_string();
-    let stderr = String::from_utf8_lossy(&output.stderr).to_string();
-    (stdout, stderr, output.status.success())
-}
-
 #[test]
-fn check_no_panic_family_advisory_mode_passes() {
+fn check_no_panic_family_advisory_mode_passes() -> std::io::Result<()> {
     // Advisory mode (the default) reports findings without failing on
     // unallowlisted ones; only schema/shape, expired, and stale entries block.
-    let (stdout, stderr, success) = run_xtask(&["check-no-panic-family"]);
+    let (stdout, stderr, success) = run_xtask(&["check-no-panic-family"])?;
 
     assert!(
         success,
@@ -42,10 +28,11 @@ fn check_no_panic_family_advisory_mode_passes() {
         stdout.contains("finding(s)"),
         "stdout missing finding count: {stdout}"
     );
+    Ok(())
 }
 
 #[test]
-fn check_no_panic_family_emits_json_report() {
+fn check_no_panic_family_emits_json_report() -> std::io::Result<()> {
     let root = workspace_root();
     let path = root
         .join("target")
@@ -61,7 +48,7 @@ fn check_no_panic_family_emits_json_report() {
         "--json",
         "--json-output",
         &path_arg,
-    ]);
+    ])?;
 
     assert!(
         success,
@@ -87,11 +74,12 @@ fn check_no_panic_family_emits_json_report() {
     let written_json: serde_json::Value =
         serde_json::from_str(&written).expect("written no-panic report should be JSON");
     assert_eq!(written_json, stdout_json);
+    Ok(())
 }
 
 #[test]
-fn check_no_panic_family_help_mentions_json_output() {
-    let (stdout, stderr, success) = run_xtask(&["check-no-panic-family", "--help"]);
+fn check_no_panic_family_help_mentions_json_output() -> std::io::Result<()> {
+    let (stdout, stderr, success) = run_xtask(&["check-no-panic-family", "--help"])?;
 
     assert!(
         success,
@@ -100,11 +88,12 @@ fn check_no_panic_family_help_mentions_json_output() {
     assert!(stdout.contains("--json"), "stdout: {stdout}");
     assert!(stdout.contains("--json-output"), "stdout: {stdout}");
     assert!(stdout.contains("--strict"), "stdout: {stdout}");
+    Ok(())
 }
 
 #[test]
-fn check_no_panic_family_strict_mode_passes() {
-    let (stdout, stderr, success) = run_xtask(&["check-no-panic-family", "--strict"]);
+fn check_no_panic_family_strict_mode_passes() -> std::io::Result<()> {
+    let (stdout, stderr, success) = run_xtask(&["check-no-panic-family", "--strict"])?;
 
     assert!(
         success,
@@ -114,6 +103,7 @@ fn check_no_panic_family_strict_mode_passes() {
         stdout.contains("0 unallowlisted"),
         "strict gate should have zero unallowlisted findings: {stdout}"
     );
+    Ok(())
 }
 
 #[test]
@@ -142,11 +132,12 @@ fn no_panic_workflow_uses_json_output_artifact() {
 }
 
 #[test]
-fn xtask_help_mentions_no_panic_gate() {
-    let (stdout, stderr, success) = run_xtask(&["--help"]);
+fn xtask_help_mentions_no_panic_gate() -> std::io::Result<()> {
+    let (stdout, stderr, success) = run_xtask(&["--help"])?;
 
     assert!(success, "xtask --help failed. stderr: {stderr}");
     assert!(stdout.contains("check-no-panic-family"), "stdout: {stdout}");
     assert!(stdout.contains("no-panic-propose"), "stdout: {stdout}");
     assert!(stdout.contains("no-panic-baseline"), "stdout: {stdout}");
+    Ok(())
 }
