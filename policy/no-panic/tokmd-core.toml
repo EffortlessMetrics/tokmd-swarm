@@ -22,44 +22,6 @@ line = 515
 column = 26
 
 [[allow]]
-id = "panic-11890"
-path = "crates/tokmd-core/src/ffi/inputs.rs"
-family = "element_indexing"
-classification = "production"
-owner = "tokmd-core"
-explanation = "receipted baseline debt; remove or make fallible before expiry"
-expires = "2026-12-31"
-
-[allow.selector]
-kind = "indexing"
-container = "looks_like_windows_drive_path"
-callee = "[]"
-receiver_fingerprint = "bytes[0]"
-
-[allow.last_seen]
-line = 186
-column = 44
-
-[[allow]]
-id = "panic-11891"
-path = "crates/tokmd-core/src/ffi/inputs.rs"
-family = "element_indexing"
-classification = "production"
-owner = "tokmd-core"
-explanation = "receipted baseline debt; remove or make fallible before expiry"
-expires = "2026-12-31"
-
-[allow.selector]
-kind = "indexing"
-container = "looks_like_windows_drive_path"
-callee = "[]"
-receiver_fingerprint = "bytes[1]"
-
-[allow.last_seen]
-line = 186
-column = 24
-
-[[allow]]
 id = "panic-11892"
 path = "crates/tokmd-core/src/ffi/parse.rs"
 family = "unwrap"

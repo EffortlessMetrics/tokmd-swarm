@@ -90,10 +90,10 @@ pub(super) fn estimate_cyclomatic_simple(lang: &str, text: &str) -> usize {
 /// Check if a trimmed line starts a Rust function definition.
 /// Handles all visibility qualifiers including `pub(in path)`, extern "ABI", etc.
 fn is_rust_fn_start_simple(trimmed: &str) -> bool {
-    let Some(fn_pos) = trimmed.find("fn ") else {
+    let Some((prefix, _)) = trimmed.split_once("fn ") else {
         return false;
     };
-    let prefix = trimmed[..fn_pos].trim();
+    let prefix = prefix.trim();
     if prefix.is_empty() {
         return true;
     }
@@ -104,8 +104,8 @@ fn is_rust_fn_start_simple(trimmed: &str) -> bool {
             break;
         }
         if rest.starts_with("pub(") {
-            if let Some(close) = rest.find(')') {
-                rest = &rest[close + 1..];
+            if let Some((_, suffix)) = rest.split_once(')') {
+                rest = suffix;
             } else {
                 return false;
             }
@@ -117,11 +117,11 @@ fn is_rust_fn_start_simple(trimmed: &str) -> bool {
             rest = r;
         } else if let Some(r) = rest.strip_prefix("const") {
             rest = r;
-        } else if rest.starts_with("extern") {
-            rest = rest["extern".len()..].trim_start();
-            if rest.starts_with('"') {
-                if let Some(close) = rest[1..].find('"') {
-                    rest = &rest[close + 2..];
+        } else if let Some(after_extern) = rest.strip_prefix("extern") {
+            rest = after_extern.trim_start();
+            if let Some(abi) = rest.strip_prefix('"') {
+                if let Some((_, suffix)) = abi.split_once('"') {
+                    rest = suffix;
                 } else {
                     return false;
                 }
@@ -245,6 +245,26 @@ fn count_ruby_functions_simple(lines: &[&str]) -> (usize, usize) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn rust_function_prefixes_preserve_quoted_abi_and_visibility_boundaries() {
+        for line in [
+            "fn free() {}",
+            "pub(in crate::例) async fn run() {}",
+            r#"pub(crate) unsafe extern "C" fn convert() {}"#,
+            "extern fn open() {}",
+        ] {
+            assert!(is_rust_fn_start_simple(line), "{line}");
+        }
+        for line in [
+            "pub(crate fn broken() {}",
+            r#"extern "C fn broken() {}"#,
+            "let callback = fn value() {}",
+            "pub type Callback = fn();",
+        ] {
+            assert!(!is_rust_fn_start_simple(line), "{line}");
+        }
+    }
 
     #[test]
     fn test_count_functions_simple_rust() {

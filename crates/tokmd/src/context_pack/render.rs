@@ -196,8 +196,9 @@ fn write_bundle_output<W: Write>(
                             break;
                         }
                         reads.source_bytes += n as u128;
-                        last = Some(buf[n - 1]);
-                        w.write_all(&buf[..n])?;
+                        let chunk = buf.get(..n).context("read exceeded the stream buffer")?;
+                        last = chunk.last().copied();
+                        w.write_all(chunk)?;
                         reads.wrote_source = true;
                     }
                     if last != Some(b'\n') {
