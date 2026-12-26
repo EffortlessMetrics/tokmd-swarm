@@ -1,0 +1,3 @@
+component: Release
+kind: internal
+body: "Let a rerun of a failed release consumer smoke pass by ignoring the aggregate receipt an earlier attempt uploaded. Unknown, duplicate and malformed surface receipts still fail."
