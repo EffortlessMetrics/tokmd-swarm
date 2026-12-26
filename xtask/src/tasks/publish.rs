@@ -2947,7 +2947,9 @@ fn compute_publish_order(
         if !publishable.contains(pkg.name.as_str()) {
             continue;
         }
-        let from_idx = indices[pkg.name.as_str()];
+        let &from_idx = indices
+            .get(pkg.name.as_str())
+            .with_context(|| format!("Missing publish graph node for {}", pkg.name))?;
 
         for dep in &pkg.dependencies {
             if !is_publish_dependency(&dep.kind) {
@@ -2962,15 +2964,21 @@ fn compute_publish_order(
     }
 
     // Topological sort
-    let sorted = toposort(&graph, None).map_err(|cycle| {
-        let node = graph[cycle.node_id()];
-        anyhow!("Dependency cycle detected involving: {}", node)
-    })?;
+    let sorted =
+        toposort(&graph, None).map_err(|cycle| match graph.node_weight(cycle.node_id()) {
+            Some(node) => anyhow!("Dependency cycle detected involving: {node}"),
+            None => anyhow!("Dependency cycle detected at an unknown publish graph node"),
+        })?;
 
-    Ok(sorted
+    sorted
         .into_iter()
-        .map(|idx| graph[idx].to_string())
-        .collect())
+        .map(|idx| {
+            graph
+                .node_weight(idx)
+                .map(|name| (*name).to_owned())
+                .context("Unknown node in publish order")
+        })
+        .collect()
 }
 
 /// Add transitive workspace dependencies to the set.
@@ -3131,17 +3139,18 @@ fn publish_failure_kind(
 fn parse_rate_limit_timestamp(stderr: &str) -> Option<OffsetDateTime> {
     // Look for "try again after " (case-insensitive) followed by an RFC2822 timestamp.
     // Example: "Please try again after Tue, 24 Feb 2026 16:57:08 GMT"
-    let lower = stderr.to_lowercase();
+    // ASCII case folding preserves byte offsets even when a crate name or
+    // another part of the diagnostic contains expanding Unicode lowercase.
     let marker = "try again after ";
-    let pos = lower.find(marker)?;
-    let after = &stderr[pos + marker.len()..];
+    let pos = stderr.to_ascii_lowercase().find(marker)?;
+    let after = stderr.get(pos + marker.len()..)?;
 
-    // The timestamp ends at " or ", a quote, or a newline
-    let end = after
-        .find(" or ")
-        .or_else(|| after.find(['"', '\n', '\r']))
-        .unwrap_or(after.len());
-    let timestamp_str = after[..end].trim();
+    // Stop at the first boundary. Later diagnostic lines may contain " or ".
+    let line = after.split(['"', '\n', '\r']).next()?;
+    let timestamp_str = line
+        .split_once(" or ")
+        .map_or(line, |(date, _)| date)
+        .trim();
 
     OffsetDateTime::parse(timestamp_str, &Rfc2822).ok()
 }
@@ -3769,14 +3778,31 @@ mod tests {
     }
 
     #[test]
-    fn test_parse_rate_limit_timestamp() {
+    fn retry_marker_honors_original_utf8_offsets() {
+        let time = "Tue, 24 Feb 2026 16:57:08 GMT";
+        let parsed = parse_rate_limit_timestamp(&format!("try again after {time}"));
+        assert!(parsed.is_some());
+        for tail in ["", " or contact support", "\nhelp: retry or exit", "\""] {
+            let msg = format!("429 crate İ 🎁 rate limit. Try AGAIN After {time}{tail}");
+            assert_eq!(parse_rate_limit_timestamp(&msg), parsed, "{msg}");
+        }
+    }
+
+    #[test]
+    fn malformed_rate_limit_text_keeps_fallback_available() {
+        for suffix in ["é", "", "🕒", "bad date"] {
+            let msg = format!("429 rate limit: İ try again after {suffix}");
+            assert!(parse_rate_limit_timestamp(&msg).is_none());
+        }
+    }
+
+    #[test]
+    fn test_parse_rate_limit_timestamp() -> Result<()> {
         // Full crates.io error message
         let stderr = "the remote server responded with an error (status 429 Too Many Requests): \
                        You have published too many new crates in a short period of time. \
                        Please try again after Tue, 24 Feb 2026 16:57:08 GMT or email help@crates.io";
-        let ts = parse_rate_limit_timestamp(stderr);
-        assert!(ts.is_some(), "should parse RFC2822 timestamp");
-        let ts = ts.expect("ts should be Some as checked by assert");
+        let ts = parse_rate_limit_timestamp(stderr).context("should parse RFC2822 timestamp")?;
         assert_eq!(ts.year(), 2026);
         assert_eq!(ts.month(), time::Month::February);
         assert_eq!(ts.day(), 24);
@@ -3786,6 +3812,7 @@ mod tests {
 
         // Marker present but invalid timestamp
         assert!(parse_rate_limit_timestamp("try again after not-a-real-timestamp").is_none());
+        Ok(())
     }
 
     #[test]

@@ -1,0 +1,3 @@
+component: Internal
+kind: fixed
+body: "`cargo xtask docs` updates only standalone help blocks, rejects nested markers and runs help commands with the workspace lockfile held fixed."
