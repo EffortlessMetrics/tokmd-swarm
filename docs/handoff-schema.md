@@ -73,6 +73,30 @@ Artifacts include size and optional hash. Hashing uses **blake3**.
 manifest inputs, selected files, and optional review/proof/evidence-packet link
 inputs. It may summarize readable linked receipts for triage, but it does not
 verify external receipts and does not replace their source artifacts.
+
+The work order distinguishes three byte counts.
+
+- The renderer counts the bytes it reads from selected `full` and `head_tail`
+  files, including line endings, omitted middles and blank lines. Skipped and
+  summary rows contribute zero. This count covers the render pass only.
+- The size of `code.txt` includes headings, separators and any omission markers
+  after excerpting and optional compression. It matches `code_audit.output_bytes`.
+- Inventory bytes in `map.jsonl` and the selected-file estimate in
+  `manifest.json` at `token_estimation.source_bytes` are estimates. Use the
+  work order for measured input and output sizes. The head/tail omission count
+  excludes whitespace removed by compression and files outside the selection.
+  The `code_audit.overhead_bytes` estimate subtracts the selected-file
+  estimate from the output size with a floor of zero. Both it and
+  `overhead_pct` can be zero when headings are present.
+
+A `head_tail` policy and its reason describe the selection decision. With a
+very small budget the excerpt can contain only a heading and an omission
+marker. The CLI summary and work order count bytes omitted by the limits
+before compression. They warn when the renderer read nonempty input
+but wrote no source lines across the bundle, including when compression
+removed all remaining lines. Read the files directly, raise the budget
+and per-file cap, or rerun without `--compress`.
+
 The link artifacts are packet-local JSON files that point at external review,
 proof, or evidence-packet receipts. They do not copy those external receipts
 into the handoff and do not replace the review-packet verifier or the linked

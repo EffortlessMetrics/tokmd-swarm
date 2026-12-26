@@ -1,7 +1,7 @@
 //! Handoff bundle output writers.
 
 use crate::bundle_generation::{PayloadWriter, boundary, write_file};
-use crate::context_pack::{HeadTailOmissions, SourcePaths};
+use crate::context_pack::{BundleReadStats, SourcePaths};
 #[cfg(test)]
 use std::fs;
 use std::io::Write;
@@ -26,7 +26,7 @@ pub(super) struct HandoffPayloads {
     pub(super) map_bytes: u64,
     pub(super) intelligence_bytes: u64,
     pub(super) code_bytes: u64,
-    pub(super) omissions: HeadTailOmissions,
+    pub(super) reads: BundleReadStats,
     pub(super) artifacts: Vec<ArtifactEntry>,
 }
 
@@ -41,8 +41,9 @@ pub(super) struct HandoffWorkOrderInputs<'a> {
     pub(super) fallback_reason: Option<&'a str>,
     pub(super) intelligence_preset: &'a str,
     pub(super) total_files: usize,
+    pub(super) code_bytes: u64,
     pub(super) selected: &'a [ContextFileRow],
-    pub(super) omissions: HeadTailOmissions,
+    pub(super) reads: BundleReadStats,
     pub(super) links: &'a HandoffLinkInputs<'a>,
 }
 
@@ -67,7 +68,7 @@ pub(super) fn write_payloads(
     boundary("hash", &intelligence_path)?;
 
     let code_path = out_dir.join("code.txt");
-    let (code_bytes, code_hash, omissions) =
+    let (code_bytes, code_hash, reads) =
         write_code_bundle(&code_path, selected, compress, sources)?;
 
     let artifacts = vec![
@@ -114,7 +115,7 @@ pub(super) fn write_payloads(
         map_bytes,
         intelligence_bytes,
         code_bytes,
-        omissions,
+        reads,
         artifacts,
     })
 }
@@ -214,6 +215,23 @@ fn push_start_here_section(out: &mut String, links: &HandoffLinkInputs<'_>) {
     }
 }
 
+pub(super) fn omission_summary(reads: BundleReadStats) -> Option<String> {
+    let bytes = reads.omitted_bytes;
+    if bytes == 0 {
+        return (reads.source_bytes > 0 && !reads.wrote_source).then(|| {
+            "No source text remains in code.txt. Compression removed every source line. Rerun without --compress.".to_owned()
+        });
+    }
+    let files = reads.omitted_files;
+    let suffix = if files == 1 { "" } else { "s" };
+    let mut summary =
+        format!("Head/tail limits omitted {bytes} source bytes across {files} file{suffix}.");
+    if !reads.wrote_source {
+        summary.push_str(" No source text remains in code.txt. Read the files directly, increase --budget and the per-file cap, or omit --compress.");
+    }
+    Some(summary)
+}
+
 fn push_bundle_summary_section(out: &mut String, order: &HandoffWorkOrderInputs<'_>) {
     out.push_str("\n## Bundle Summary\n\n");
     out.push_str(&format!("- Inputs: {}\n", order.inputs.join(", ")));
@@ -248,12 +266,23 @@ fn push_bundle_summary_section(out: &mut String, order: &HandoffWorkOrderInputs<
             "- Selection policies: {full} `full`, {excerpts} `head_tail`.\n"
         ));
     }
-    let HeadTailOmissions { files, bytes } = order.omissions;
-    if files > 0 {
-        let suffix = if files == 1 { "" } else { "s" };
-        out.push_str(&format!(
-            "- Head/tail limits omitted {bytes} source bytes across {files} file{suffix}.\n"
-        ));
+    let BundleReadStats {
+        source_files,
+        source_bytes,
+        ..
+    } = order.reads;
+    let suffix = if source_files == 1 { "" } else { "s" };
+    out.push_str(&format!(
+        "- The renderer read {source_bytes} bytes from {source_files} file{suffix} before excerpting or compression.\n"
+    ));
+    out.push_str(&format!(
+        "- `code.txt` contains {} bytes including headings and separators.\n",
+        order.code_bytes
+    ));
+    out.push_str("- Byte counts in `map.jsonl` and `token_estimation.source_bytes` in `manifest.json` are estimates.\n");
+    out.push_str("- `code_audit.overhead_bytes` and `overhead_pct` use the selected-file estimate. They can be zero even when headings are present.\n");
+    if let Some(summary) = omission_summary(order.reads) {
+        out.push_str(&format!("- {summary}\n"));
         out.push_str("- Check `code.txt` for omission markers and inspect the source checkout. Use `git diff <base> <head> -- <path>` to review the full change.\n");
     }
 }
@@ -698,13 +727,13 @@ fn write_code_bundle(
     selected: &[ContextFileRow],
     compress: bool,
     sources: &SourcePaths<'_>,
-) -> Result<(u64, String, HeadTailOmissions)> {
+) -> Result<(u64, String, BundleReadStats)> {
     let mut writer = PayloadWriter::create(path)
         .with_context(|| DestinationError(format!("Failed to create {}", path.display())))?;
-    let omissions =
+    let reads =
         crate::context_pack::write_handoff_bundle_output(&mut writer, selected, compress, sources)?;
     let (bytes, digest) = writer.finish()?;
-    Ok((bytes, digest, omissions))
+    Ok((bytes, digest, reads))
 }
 
 fn hash_bytes(bytes: &[u8]) -> String {
@@ -797,6 +826,19 @@ mod tests {
         assert!(contents.contains("src/lib.rs"));
         assert!(!contents.contains("Markdown"));
         Ok(())
+    }
+
+    #[test]
+    fn handoff_warns_only_if_nonempty_reads_left_no_source() {
+        let mut reads = BundleReadStats::default();
+        assert!(omission_summary(reads).is_none());
+        reads.source_files = 1;
+        reads.source_bytes = 3;
+        assert!(omission_summary(reads).is_some_and(|message| {
+            message.contains("--compress") && !message.contains("limits omitted")
+        }));
+        reads.wrote_source = true;
+        assert!(omission_summary(reads).is_none());
     }
 
     #[test]

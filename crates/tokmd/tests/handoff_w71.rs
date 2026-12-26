@@ -570,7 +570,194 @@ fn handoff_head_tail_policy_need_not_omit_any_source() -> Result<()> {
     let order = fs::read_to_string(out.join("work-order.md"))?;
     let code = fs::read_to_string(out.join("code.txt"))?;
     ensure!(code.contains(&text));
+    ensure!(order.contains(&format!(
+        "The renderer read {} bytes from 1 file before excerpting or compression.",
+        text.len()
+    )));
     ensure!(order.contains("Selection policies: 0 `full`, 1 `head_tail`"));
     ensure!(!order.contains("limits omitted") && !order.contains("omitted middle"));
+    Ok(())
+}
+
+#[test]
+fn handoff_reports_measured_reads_and_output_separately_from_estimates() -> Result<()> {
+    let dir = tempdir()?;
+    let source = dir.path().join("src");
+    fs::create_dir(&source)?;
+    // Blank lines, multibyte text, CRLF and a final bare CR exercise both
+    // Full render paths. HeadTail still reads the omitted middle.
+    let short = "x = 'λ'\r\n \r\n\r\ny = 2\r";
+    let long = "n = '界'\r\n\r\n".repeat(2_000);
+    fs::write(source.join("short.py"), short)?;
+    fs::write(source.join("long.py"), &long)?;
+    let source_bytes = short.len() + long.len();
+    for strategy in ["greedy", "spread"] {
+        for compress in [false, true] {
+            let out = dir.path().join(format!("{strategy}-{compress}"));
+            let mut cmd = tokmd_cmd();
+            cmd.current_dir(&source).args([
+                "handoff",
+                "--config",
+                "none",
+                "--preset",
+                "minimal",
+                "--no-git",
+                "--no-smart-exclude",
+                "--strategy",
+                strategy,
+                "--budget",
+                "10000",
+                "--max-file-tokens",
+                "500",
+            ]);
+            if compress {
+                cmd.arg("--compress");
+            }
+            cmd.arg("--out-dir").arg(&out).arg(".").assert().success();
+            let manifest: serde_json::Value =
+                serde_json::from_slice(&fs::read(out.join("manifest.json"))?)?;
+            let order = fs::read_to_string(out.join("work-order.md"))?;
+            let code = fs::read_to_string(out.join("code.txt"))?;
+            ensure!(order.contains("Selection policies: 1 `full`, 1 `head_tail`"));
+            ensure!(order.contains("Head/tail limits omitted"));
+            let estimate = manifest
+                .pointer("/token_estimation/source_bytes")
+                .and_then(serde_json::Value::as_u64)
+                .context("missing byte estimate")?;
+            ensure!(estimate > source_bytes as u64);
+            ensure!(
+                manifest
+                    .pointer("/code_audit/output_bytes")
+                    .and_then(serde_json::Value::as_u64)
+                    == Some(code.len() as u64)
+            );
+            ensure!(code.contains(if compress {
+                "x = 'λ'\ny = 2\r\n"
+            } else {
+                short
+            }));
+            ensure!(order.contains(&format!(
+                "The renderer read {source_bytes} bytes from 2 files before excerpting or compression."
+            )));
+            ensure!(order.contains(&format!(
+                "`code.txt` contains {} bytes including headings and separators.",
+                code.len()
+            )));
+            ensure!(
+                order.contains("`map.jsonl`") && order.contains("`token_estimation.source_bytes`")
+            );
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn handoff_distinguishes_empty_excerpts_from_partial_and_complete_output() -> Result<()> {
+    let dir = tempdir()?;
+    let source = dir.path().join("src");
+    fs::create_dir(&source)?;
+    let text = "def only_source():\n    return \"a very specific middle\"\n".repeat(40);
+    fs::write(source.join("only.py"), &text)?;
+    for (budget, all, some) in [
+        ("1", true, true),
+        ("50", false, true),
+        ("10000", false, false),
+    ] {
+        let out = dir.path().join(budget);
+        let run = tokmd_cmd()
+            .current_dir(&source)
+            .args([
+                "handoff",
+                "--config",
+                "none",
+                "--preset",
+                "minimal",
+                "--no-git",
+                "--no-smart-exclude",
+                "--budget",
+                budget,
+                "--max-file-tokens",
+                budget,
+                "--out-dir",
+            ])
+            .arg(&out)
+            .arg(".")
+            .assert()
+            .success();
+        let stderr = std::str::from_utf8(&run.get_output().stderr)?;
+        let order = fs::read_to_string(out.join("work-order.md"))?;
+        let code = fs::read_to_string(out.join("code.txt"))?;
+        ensure!(code.contains("bytes omitted") == some);
+        ensure!(code.contains("def only_source") != all);
+        for message in [stderr, order.as_str()] {
+            ensure!(
+                message.contains("Head/tail limits omitted") == some,
+                "{budget} {message}"
+            );
+            ensure!(
+                message.contains("No source text remains") == all,
+                "{budget} {message}"
+            );
+            if all {
+                ensure!(message.contains(&format!("omitted {} source bytes", text.len())));
+                ensure!(message.contains("--budget"));
+            }
+        }
+        ensure!(order.contains("`code_audit.overhead_bytes`"));
+    }
+    Ok(())
+}
+
+#[test]
+fn handoff_counts_retained_fragments_after_blank_line_compression() -> Result<()> {
+    let dir = tempdir()?;
+    let source = dir.path().join("src");
+    fs::create_dir(&source)?;
+    let pad = "\n".repeat(64);
+    fs::write(source.join("padded.py"), format!("{pad}x=1\n{pad}"))?;
+    for mixed in [false, true] {
+        if mixed {
+            fs::write(source.join("visible.py"), "y=2\n")?;
+        }
+        let out = dir.path().join(format!("out-{mixed}"));
+        let run = tokmd_cmd()
+            .current_dir(&source)
+            .args([
+                "handoff",
+                "--config",
+                "none",
+                "--preset",
+                "minimal",
+                "--no-git",
+                "--no-smart-exclude",
+                "--budget",
+                "1000",
+                "--max-file-tokens",
+                "10",
+                "--compress",
+                "--out-dir",
+            ])
+            .arg(&out)
+            .arg(".")
+            .assert()
+            .success();
+        let stderr = std::str::from_utf8(&run.get_output().stderr)?;
+        let order = fs::read_to_string(out.join("work-order.md"))?;
+        let code = fs::read_to_string(out.join("code.txt"))?;
+        // The allowance keeps 40 newline bytes. Compression removes them.
+        // Only the 92 bytes removed by the excerpt count toward the marker.
+        ensure!(code.contains("[92 bytes omitted]") && !code.contains("x=1"));
+        ensure!(code.contains("y=2") == mixed);
+        for message in [stderr, order.as_str()] {
+            ensure!(message.contains("omitted 92 source bytes"));
+            ensure!(
+                message.contains("No source text remains") != mixed,
+                "{message}"
+            );
+        }
+        if mixed {
+            ensure!(order.contains("1 `full`, 1 `head_tail`"));
+        }
+    }
     Ok(())
 }
