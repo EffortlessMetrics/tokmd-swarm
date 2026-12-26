@@ -144,29 +144,38 @@ fn references(text: &str) -> Result<BTreeMap<String, &str>> {
     Ok(links)
 }
 
+// Match the same nested list and quote markers in fragment validation
+// and release copy. Allow an ordered marker by itself to be empty.
+fn note_body(line: &str) -> &str {
+    let mut body = line.trim();
+    while !body.is_empty() {
+        if let Some(rest) = body.strip_prefix('>') {
+            body = rest.trim_start();
+            continue;
+        }
+        let digits = body.trim_start_matches(|c: char| c.is_ascii_digit());
+        let rest = if digits.len() < body.len() {
+            digits.strip_prefix(['.', ')'])
+        } else {
+            body.strip_prefix(['-', '+', '*'])
+        };
+        if let Some(rest) = rest.filter(|rest| {
+            rest.starts_with([' ', '\t']) || (rest.is_empty() && digits.len() < body.len())
+        }) {
+            body = rest.trim_start();
+        } else {
+            break;
+        }
+    }
+    body
+}
+
 // Changie inserts the decoded body after "- " without Markdown escaping.
 // Keep inline links, code and wrapped prose. Look through list and quote
 // markers because a nested definition can shadow a historical heading.
 pub(super) fn validate_note(text: &str) -> Result<()> {
     for line in text.split(['\r', '\n']) {
-        let mut body = line.trim();
-        while !body.is_empty() {
-            if let Some(rest) = body.strip_prefix('>') {
-                body = rest.trim_start();
-                continue;
-            }
-            let digits = body.trim_start_matches(|c: char| c.is_ascii_digit());
-            let rest = if digits.len() < body.len() {
-                digits.strip_prefix(['.', ')'])
-            } else {
-                body.strip_prefix(['-', '+', '*'])
-            };
-            if let Some(rest) = rest.filter(|rest| rest.starts_with([' ', '\t'])) {
-                body = rest.trim_start();
-            } else {
-                break;
-            }
-        }
+        let body = note_body(line);
         if body.is_empty() {
             continue;
         }

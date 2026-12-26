@@ -168,6 +168,12 @@ Replace the version everywhere for a different release. Record the evidence
 available before the tag. Keep pending observations explicit and add actual
 results during closeout.
 
+Use actual text after a list or quote marker. A wrapped fragment stays in its
+list item. A new paragraph in that item needs at least two spaces of indentation.
+The product terms `TODO Density`, `TODO tags`, `FIXME tags` and `TODO/FIXME/HACK`
+are valid. Quote literal `TODO` and `FIXME` names with backticks in a sentence.
+A marker on its own still fails.
+
 The checker rejects missing sections, uncategorized entries, stale history,
 unresolved markers such as `TBD`, and exact duplicates of Changie bullets.
 Review the wording against the frozen scope, especially defaults, failure

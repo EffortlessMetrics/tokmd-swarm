@@ -47,13 +47,7 @@ pub(super) fn render(root: &Path, latest: &Version, tag: &str) -> Result<String>
         // Exact repeated bullets are detectable. Prose and compatibility
         // claims still need independent review against the selected source.
         let changes = categorized_changes(&batch)?;
-        for line in narrative.lines() {
-            let copy = line.trim().trim_start_matches("- ").trim();
-            ensure!(
-                copy.is_empty() || !changes.contains(copy),
-                "duplicate Changie entry in narrative"
-            );
-        }
+        check_repeated_copy(&narrative, &changes)?;
         format!("{narrative}\n\n{batch}")
     } else {
         format!(
@@ -76,14 +70,50 @@ pub(super) fn render(root: &Path, latest: &Version, tag: &str) -> Result<String>
     Ok(body)
 }
 
+fn visible_copy(line: &str) -> bool {
+    super::note_body(line)
+        .chars()
+        .any(|c| !c.is_whitespace() && !c.is_ascii_punctuation())
+}
+
+fn check_repeated_copy(narrative: &str, changes: &BTreeSet<String>) -> Result<()> {
+    let mut item = String::new();
+    for line in narrative.lines().chain([""]) {
+        let copy = super::note_body(line);
+        if copy.is_empty() || copy != line.trim() || line.starts_with('#') {
+            ensure!(
+                !changes.contains(&item),
+                "duplicate Changie entry in narrative"
+            );
+            item.clear();
+        }
+        if !copy.is_empty() && !line.starts_with('#') {
+            ensure!(
+                !changes.contains(copy),
+                "duplicate Changie entry in narrative"
+            );
+            if !item.is_empty() {
+                item.push(' ');
+            }
+            item.push_str(copy);
+        }
+    }
+    Ok(())
+}
+
 // General history permits the historical import and synthetic samples.
 // New stable bodies must also have Changie's component and kind grouping.
-fn categorized_changes(batch: &str) -> Result<BTreeSet<&str>> {
+fn categorized_changes(batch: &str) -> Result<BTreeSet<String>> {
     let mut component = false;
     let mut kind = false;
     let mut filled = false;
-    let mut changes = BTreeSet::new();
-    for line in batch.lines().skip(1).filter(|s| !s.trim().is_empty()) {
+    let mut changes = Vec::<String>::new();
+    let mut gap = false;
+    for line in batch.lines().skip(1) {
+        if line.trim().is_empty() {
+            gap = true;
+            continue;
+        }
         if let Some(name) = line.strip_prefix("### ") {
             ensure!(
                 (!component || filled) && COMPONENTS.contains(&name),
@@ -103,20 +133,48 @@ fn categorized_changes(batch: &str) -> Result<BTreeSet<&str>> {
             filled = false;
         } else if let Some(body) = line.strip_prefix("- ") {
             ensure!(
-                kind && !body.trim().is_empty(),
+                kind && visible_copy(body),
                 "uncategorized or empty batch entry"
             );
-            changes.insert(body.trim());
+            changes.push(body.trim().to_owned());
             filled = true;
+        } else if line.starts_with('[') && line.contains("]:") {
+            // The earlier history check verified the version comparison.
+            ensure!(filled, "unexpected comparison link in release batch");
         } else {
+            // Changie prefixes just the first line. A soft wrap stays in
+            // the list item, but a new paragraph needs list indentation.
             ensure!(
-                filled && (line.starts_with(char::is_whitespace) || line.starts_with('[')),
+                filled && (!gap || line.starts_with("  ") || line.starts_with('\t')),
                 "unexpected text in release batch"
             );
+            let item = changes.last_mut().context("missing batch item")?;
+            item.push(' ');
+            item.push_str(line.trim());
         }
+        gap = false;
     }
     ensure!(filled, "missing categorized batch entry");
-    Ok(changes)
+    Ok(changes.into_iter().collect())
+}
+
+// tokmd reports TODO Density and counts TODO/FIXME/HACK tags. Those
+// product names, and inline code in prose, are not editorial instructions.
+fn unfinished(line: &str) -> bool {
+    let mut text = line
+        .to_ascii_lowercase()
+        .replace("todo/fixme/hack", "tags")
+        .replace("todo density", "density")
+        .replace("todo tags", "tags")
+        .replace("fixme tags", "tags");
+    if text.contains('`') {
+        let prose = text.replace("`todo`", "").replace("`fixme`", "");
+        if prose.chars().any(char::is_alphanumeric) {
+            text = prose;
+        }
+    }
+    text.split(|c: char| !c.is_alphanumeric())
+        .any(|word| matches!(word, "tbd" | "todo" | "fixme" | "placeholder"))
 }
 
 fn check_copy(text: &str) -> Result<()> {
@@ -125,11 +183,7 @@ fn check_copy(text: &str) -> Result<()> {
             && !text.contains(['\0', '\r'])
             && !text.contains("<!--")
             && !text.contains("{{")
-            && !text.split(|c: char| !c.is_alphanumeric()).any(|word| {
-                ["TBD", "TODO", "FIXME", "PLACEHOLDER"]
-                    .iter()
-                    .any(|marker| word.eq_ignore_ascii_case(marker))
-            }),
+            && !text.lines().any(unfinished),
         "release copy contains empty or unresolved content"
     );
     Ok(())
@@ -202,7 +256,7 @@ fn stable_notes(root: &Path, key: &str) -> Result<String> {
                 indent.len() < 4 && !indent.contains('\t'),
                 "indented release copy"
             );
-            has_text = true;
+            has_text |= visible_copy(line);
         }
     }
     ensure!(
@@ -215,12 +269,13 @@ fn stable_notes(root: &Path, key: &str) -> Result<String> {
     let (_, verification) = text
         .split_once("\n## Verification\n")
         .context("missing verification section")?;
-    let references = verification
-        .split("\n\n")
+    let lines = verification.lines().collect::<Vec<_>>();
+    let references = lines
+        .split(|line| line.trim_matches([' ', '\t']).is_empty())
         .filter_map(|paragraph| {
             paragraph
-                .trim_matches('\n')
-                .lines()
+                .iter()
+                .copied()
                 .map(record_link)
                 .collect::<Option<Vec<_>>>()
         })
@@ -411,6 +466,72 @@ mod tests {
     }
 
     #[test]
+    fn wrapped_changie_body_and_product_terms_remain_renderable() -> Result<()> {
+        let tmp = stable()?;
+        let root = tmp.path();
+        for name in [".changes/1.16.0.md", "CHANGELOG.md"] {
+            let file = root.join(name);
+            fs::write(
+                &file,
+                read(&file)?.replace("A distinct fix.", "Faster scans.\nNo flags are needed."),
+            )?;
+        }
+        let path = root.join("docs/releases/1.16.0.md");
+        let copy = read(&path)?
+            .replace(
+                "Details for Highlights.",
+                "> - The TODO Density report counts TODO/FIXME/HACK tags.",
+            )
+            .replace(
+                "Details for Verification.\n\n",
+                "Read the `TODO` tags.\n \t \n",
+            );
+        fs::write(&path, &copy)?;
+        ensure!(body(root, "v1.16.0")?.contains("- Faster scans.\nNo flags are needed."));
+        for duplicate in [
+            "1. Faster scans. No flags are needed.",
+            "* Faster scans.\nNo flags are needed.",
+        ] {
+            fs::write(&path, copy.replace("Details for Compatibility.", duplicate))?;
+            ensure!(body(root, "v1.16.0").is_err());
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn empty_markers_and_repeated_list_items_are_not_release_copy() -> Result<()> {
+        let tmp = stable()?;
+        let root = tmp.path();
+        let path = root.join("docs/releases/1.16.0.md");
+        let text = read(&path)?;
+        for invalid in [
+            ">",
+            "> - >",
+            "*",
+            "1.",
+            "`TODO`",
+            "TODO: explain.",
+            "Please FIXME.",
+        ] {
+            for replace in ["A release for testing.", "Details for Highlights."] {
+                fs::write(&path, text.replace(replace, invalid))?;
+                ensure!(body(root, "v1.16.0").is_err(), "{replace} {invalid}");
+            }
+        }
+        for prefix in ["* ", "+ ", "1. ", "2) ", "1.\t", "> - "] {
+            fs::write(
+                &path,
+                text.replace(
+                    "Details for Highlights.",
+                    &format!("{prefix}A distinct fix."),
+                ),
+            )?;
+            ensure!(body(root, "v1.16.0").is_err(), "{prefix}");
+        }
+        Ok(())
+    }
+
+    #[test]
     fn import_and_uncategorized_release_bodies_are_rejected() -> Result<()> {
         let tmp = sample()?;
         workspace(tmp.path(), "1.15.0")?;
@@ -424,6 +545,8 @@ mod tests {
             "#### Fixed\n- No component",
             "### Wrong\n#### Fixed\n- Invalid",
             "### CLI\n#### Added\n#### Fixed\n- Empty section",
+            "### CLI\n#### Fixed\n- >",
+            "### CLI\n#### Fixed\n- A change\n\nOutside the list",
             "### CLI\n#### Fixed\n- A change\n### Release",
         ] {
             ensure!(categorized_changes(&format!("## [1.16.0] - 2026-12-01\n{bad}\n")).is_err());
