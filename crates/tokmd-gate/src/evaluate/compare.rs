@@ -88,6 +88,28 @@ where
     Ok(cmp(actual_num.order(expected_num)))
 }
 
+// Ordered rules reject integer text outside i128. A mixed equality
+// comparison can still match a finite float exactly. At this magnitude
+// every representable float is integral. Fixed precision prints its full
+// integer (at most 309 digits), without rounding the supplied text.
+fn matches_wide_integer(value: &Value, float: f64) -> bool {
+    let Some(text) = value.as_str() else {
+        return false;
+    };
+    if float.abs() < -(i128::MIN as f64) {
+        return false;
+    }
+    let digits = if float.is_sign_negative() {
+        let Some(rest) = text.strip_prefix('-') else {
+            return false;
+        };
+        rest
+    } else {
+        text.strip_prefix('+').unwrap_or(text)
+    };
+    digits.trim_start_matches('0') == format!("{:.0}", float.abs())
+}
+
 /// Compare two values for equality.
 pub(super) fn compare_equal(
     actual: &Value,
@@ -101,12 +123,12 @@ pub(super) fn compare_equal(
         return Ok(a == b);
     }
 
-    if let (Some(a), Some(b)) = (numeric(actual), numeric(expected)) {
-        return Ok(a.equal(b));
-    }
-
-    // For other types, use JSON equality.
-    Ok(actual == expected)
+    Ok(match (numeric(actual), numeric(expected)) {
+        (Some(a), Some(b)) => a.equal(b),
+        (None, Some(Numeric::Float(f))) => matches_wide_integer(actual, f),
+        (Some(Numeric::Float(f)), None) => matches_wide_integer(expected, f),
+        _ => actual == expected,
+    })
 }
 
 /// Check if actual value is in a list of expected values.
@@ -252,6 +274,46 @@ mod tests {
         assert_eq!(
             compare_equal(&json!(0), Some(&json!(f64::EPSILON))),
             Ok(false)
+        );
+    }
+
+    #[test]
+    fn wide_integer_text_matches_only_the_exact_float_in_both_directions() {
+        let pos = json!(2.0_f64.powi(127));
+        let exact = "170141183460469231731687303715884105728";
+        let adjacent = "170141183460469231731687303715884105729";
+        let negative = json!(-2.0_f64.powi(128));
+        let signed = "-340282366920938463463374607431768211456";
+        for (text, number, matches) in [
+            (exact, &pos, true),
+            ("+000170141183460469231731687303715884105728", &pos, true),
+            (adjacent, &pos, false),
+            ("-170141183460469231731687303715884105728", &pos, false),
+            ("170141183460469231731687303715884105728x", &pos, false),
+            ("++170141183460469231731687303715884105728", &pos, false),
+            (signed, &negative, true),
+            (
+                "-000340282366920938463463374607431768211456",
+                &negative,
+                true,
+            ),
+            ("-340282366920938463463374607431768211455", &negative, false),
+            ("340282366920938463463374607431768211456", &negative, false),
+        ] {
+            let value = json!(text);
+            for (left, right) in [(&value, number), (number, &value)] {
+                assert_eq!(compare_equal(left, Some(right)), Ok(matches));
+                assert_eq!(compare_in(left, Some(&vec![right.clone()])), Ok(matches));
+                assert_eq!(compare_contains(&json!([left]), Some(right)), Ok(matches));
+            }
+        }
+        assert_eq!(
+            compare_equal(&json!(exact), Some(&json!(format!("+{exact}")))),
+            Ok(false)
+        );
+        assert_eq!(
+            compare_numeric(&json!(exact), Some(&pos), Ordering::is_le),
+            Err("actual value is not numeric")
         );
     }
 

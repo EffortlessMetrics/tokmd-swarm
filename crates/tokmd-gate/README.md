@@ -26,6 +26,15 @@ level = "error"
 
 Supported operators: `>`, `>=`, `<`, `<=`, `==`, `!=`, `in`, `contains`, and `exists`.
 
+Ordered comparisons keep JSON integers and signed decimal integer strings
+exact through the `i128` range. An out-of-range integer string or nonfinite
+number fails an ordered comparison even under negation. Missing JSON pointers
+still follow `allow_missing`. Decimal points and exponents select `f64`
+semantics. Equality between two strings is case sensitive. A wider integer
+string can still equal a finite float if it spells the exact integer represented by that float. An adjacent
+integer that rounds to the same float remains distinct. The same equality
+rules apply to `in` and array `contains`. Ratchet percentages are separate.
+
 ## Example
 
 ```rust

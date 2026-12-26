@@ -1049,12 +1049,44 @@ fn gate_preserves_large_integer_thresholds_and_rejects_nonfinite_ordering()
 -> Result<(), Box<dyn std::error::Error>> {
     use serde_json::{Value, json};
     let dir = TempDir::new()?;
-    for (tokens, op, negate, pass) in [
-        (json!(9007199254740993_u64), "lte", false, false),
-        (json!("9007199254740993"), "gt", false, true),
-        (json!(9007199254740992_u64), "lte", false, true),
-        (json!("NaN"), "lte", true, false),
-        (json!("inf"), "gt", false, false),
+    for (tokens, op, limit, negate, pass) in [
+        (
+            json!(9007199254740993_u64),
+            "lte",
+            "9007199254740992",
+            false,
+            false,
+        ),
+        (
+            json!("9007199254740993"),
+            "gt",
+            "9007199254740992",
+            false,
+            true,
+        ),
+        (
+            json!(9007199254740992_u64),
+            "lte",
+            "9007199254740992",
+            false,
+            true,
+        ),
+        (json!("NaN"), "lte", "9007199254740992", true, false),
+        (json!("inf"), "gt", "9007199254740992", false, false),
+        (
+            json!("170141183460469231731687303715884105728"),
+            "eq",
+            "1.7014118346046923e38",
+            false,
+            true,
+        ),
+        (
+            json!("170141183460469231731687303715884105729"),
+            "ne",
+            "1.7014118346046923e38",
+            false,
+            true,
+        ),
     ] {
         fs::write(
             dir.path().join("receipt.json"),
@@ -1065,7 +1097,7 @@ fn gate_preserves_large_integer_thresholds_and_rejects_nonfinite_ordering()
 name = "bound"
 pointer = "/derived/totals/tokens"
 op = "{op}"
-value = 9007199254740992
+value = {limit}
 negate = {negate}
 level = "error"
 "#
