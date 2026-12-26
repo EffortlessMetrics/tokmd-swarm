@@ -195,7 +195,9 @@ fn stable_notes(root: &Path, key: &str) -> Result<String> {
             // Keep this narrative from redefining the comparison link or
             // turning the rest of the combined release into a code block.
             super::validate_note(line)?;
-            let indent = &line[..line.len() - line.trim_start().len()];
+            let indent = line
+                .strip_suffix(line.trim_start())
+                .context("invalid release indentation")?;
             ensure!(
                 indent.len() < 4 && !indent.contains('\t'),
                 "indented release copy"
