@@ -102,6 +102,17 @@ pub fn render_comment_md(receipt: &CockpitReceipt) -> String {
         );
     }
     if let Some(ref cx) = receipt.evidence.complexity
+        && cx.files_analyzed < cx.meta.scope.relevant.len()
+    {
+        let _ = writeln!(
+            s,
+            "- Complexity: {:?} (measured {}/{} Rust files)",
+            cx.meta.status,
+            cx.files_analyzed,
+            cx.meta.scope.relevant.len()
+        );
+    }
+    if let Some(ref cx) = receipt.evidence.complexity
         && cx.threshold_exceeded
     {
         let _ = writeln!(

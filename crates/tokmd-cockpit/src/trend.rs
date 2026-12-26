@@ -58,7 +58,10 @@ pub fn load_and_compute_trend(
         baseline_generated_at_ms: Some(baseline.generated_at_ms),
         health: Some(health),
         risk: Some(risk),
-        complexity: Some(complexity),
+        complexity: complexity
+            .avg_cyclomatic_delta
+            .is_some()
+            .then_some(complexity),
     })
 }
 
@@ -100,12 +103,30 @@ pub fn compute_metric_trend(current: f64, previous: f64, higher_is_better: bool)
     }
 }
 
-/// Compute complexity trend indicator.
+/// Compute complexity trend indicator. For a partial scope the direction
+/// has no meaning. Check the optional delta before displaying the direction.
 pub fn compute_complexity_trend(
     current: &CockpitReceipt,
     baseline: &CockpitReceipt,
 ) -> TrendIndicator {
-    // Compare complexity gate results if available
+    // Older receipts could list every path as tested even though fewer
+    // files were analyzed. A falling average may just be a missing file.
+    if [current, baseline].iter().any(|receipt| {
+        receipt.evidence.complexity.as_ref().is_some_and(|gate| {
+            gate.files_analyzed < gate.meta.scope.relevant.len()
+                || gate.meta.scope.tested.len() < gate.meta.scope.relevant.len()
+        })
+    }) {
+        return TrendIndicator {
+            direction: TrendDirection::Stable,
+            summary: "Complexity comparison unavailable (incomplete scope)".to_string(),
+            files_increased: 0,
+            files_decreased: 0,
+            avg_cyclomatic_delta: None,
+            avg_cognitive_delta: None,
+        };
+    }
+
     let current_complexity = current
         .evidence
         .complexity

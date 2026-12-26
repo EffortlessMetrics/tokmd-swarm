@@ -41,7 +41,9 @@ pub(crate) fn compute_evidence(
         compute_contract_gate(repo_root, base, head, changes, contracts_info, range_mode)?;
     let supply_chain = compute_supply_chain_gate(repo_root, changes)?;
     let determinism = compute_determinism_gate(repo_root, baseline_path)?;
-    let complexity = compute_complexity_gate(repo_root, &changes.stats)?;
+    let complexity = compute_complexity_gate(repo_root, &changes.stats, |path| {
+        changes.regular_files.contains(path)
+    })?;
 
     // Compute overall status: any Fail -> Fail, all Pass -> Pass, otherwise Pending/Skipped
     let overall_status = compute_overall_status(

@@ -347,8 +347,8 @@ fn review_map_item_evidence(item: &ReviewItem, receipt: &CockpitReceipt) -> Revi
             continue;
         }
 
-        // A compound gate can be observed for a different file only.
-        if matches!(id, "contracts" | "supply_chain")
+        // A gate can be observed for a different file only.
+        if matches!(id, "contracts" | "supply_chain" | "complexity")
             && meta.is_some_and(|gate| {
                 gate.scope.relevant.contains(&item.path) && !gate.scope.tested.contains(&item.path)
             })

@@ -1,6 +1,9 @@
 //! Git diff file-stat collection and change-surface metrics.
 
-use std::{collections::BTreeMap, path::Path};
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    path::Path,
+};
 
 use anyhow::{Context, Result, bail, ensure};
 use tokmd_types::cockpit::ChangeSurface;
@@ -21,6 +24,8 @@ pub fn get_file_stats(
 pub(crate) struct GitChanges {
     pub stats: Vec<FileStat>,
     pub origins: BTreeMap<String, String>,
+    /// Exact regular-file destinations in the requested Git tree.
+    pub regular_files: BTreeSet<String>,
 }
 
 impl GitChanges {
@@ -56,6 +61,8 @@ pub(crate) fn git_changes(
         .args([
             "diff",
             "--numstat",
+            "--raw",
+            "--no-color",
             "-z",
             "--find-renames",
             "--no-ext-diff",
@@ -75,6 +82,34 @@ pub(crate) fn git_changes(
     parse_numstat(&output.stdout)
 }
 
+/// Read destination modes from the raw prefix of the same diff. A deleted
+/// name can still open a different file through a replacement directory
+/// symlink or a case-insensitive checkout. Numstat alone loses that fact.
+fn read_destination<'a>(
+    header: &str,
+    records: &mut impl Iterator<Item = &'a str>,
+    regular_files: &mut BTreeSet<String>,
+) -> Result<()> {
+    let mut fields = header.split_ascii_whitespace();
+    let mode = fields.nth(1).context("missing Git destination mode")?;
+    // Skip the two object names. Only copies and renames have two paths.
+    let status = fields.nth(2).context("missing Git change status")?;
+    if status.starts_with(['R', 'C']) {
+        records
+            .next()
+            .filter(|p| !p.is_empty())
+            .context("missing Git change source")?;
+    }
+    let path = records
+        .next()
+        .filter(|p| !p.is_empty())
+        .context("missing Git change path")?;
+    if matches!(mode, "100644" | "100755") {
+        regular_files.insert(path.to_owned());
+    }
+    Ok(())
+}
+
 /// With -z Git emits a NUL after the second tab for a rename, followed
 /// by the two complete paths. Deletions keep their old name.
 fn parse_numstat(bytes: &[u8]) -> Result<GitChanges> {
@@ -88,6 +123,10 @@ fn parse_numstat(bytes: &[u8]) -> Result<GitChanges> {
     let mut records = text.split_terminator('\0');
     let mut changes = GitChanges::default();
     while let Some(record) = records.next() {
+        if record.starts_with(':') {
+            read_destination(record, &mut records, &mut changes.regular_files)?;
+            continue;
+        }
         let mut fields = record.splitn(3, '\t');
         let added = fields.next().context("missing Git insertion count")?;
         let removed = fields.next().context("missing Git deletion count")?;
@@ -203,6 +242,29 @@ mod tests {
             Some("old.bin")
         );
         assert!(parse_numstat(b"")?.stats.is_empty());
+        Ok(())
+    }
+
+    #[test]
+    fn raw_prefix_distinguishes_destinations_from_deletions_and_links() -> Result<()> {
+        let changes = parse_numstat(
+            b":100644 100755 1234 5678 R090\0before.rs\0:after\nfile.rs\0\
+              :100644 000000 1234 0000 D\0old/a.rs\0\
+              :000000 120000 0000 abcd A\0link.rs\0\
+              1\t1\t\0before.rs\0:after\nfile.rs\0\
+              0\t1\told/a.rs\0\
+              1\t0\tlink.rs\0",
+        )?;
+        assert_eq!(
+            changes.regular_files,
+            BTreeSet::from([":after\nfile.rs".to_owned()])
+        );
+        assert_eq!(changes.stats.len(), 3);
+        assert_eq!(
+            changes.origins.get(":after\nfile.rs").map(String::as_str),
+            Some("before.rs")
+        );
+        assert!(parse_numstat(b":100644 100644 1234 5678 R100\0old.rs\0").is_err());
         Ok(())
     }
 
