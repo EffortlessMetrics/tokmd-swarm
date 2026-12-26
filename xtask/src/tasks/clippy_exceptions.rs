@@ -272,25 +272,20 @@ fn scan_body(path: &str, body: &str, known_ids: &BTreeSet<&str>, findings: &mut 
 }
 
 fn extract_reason(line: &str) -> Option<String> {
-    let needle = "reason";
-    let idx = line.find(needle)?;
-    let rest = &line[idx + needle.len()..];
+    let (_, rest) = line.split_once("reason")?;
     let rest = rest.trim_start();
     let rest = rest.strip_prefix('=')?.trim_start();
     let rest = rest.strip_prefix('"')?;
-    let end = rest.find('"')?;
-    Some(rest[..end].to_string())
+    let (reason, _) = rest.split_once('"')?;
+    Some(reason.to_string())
 }
 
 fn extract_policy_id(reason: &str) -> Option<String> {
-    let needle = "policy:";
-    let idx = reason.find(needle)?;
-    let rest = &reason[idx + needle.len()..];
+    let (_, rest) = reason.split_once("policy:")?;
     // Take while alphanumeric / dash.
-    let end = rest
-        .find(|c: char| !(c.is_ascii_alphanumeric() || c == '-' || c == '_'))
-        .unwrap_or(rest.len());
-    let id = &rest[..end];
+    let id = rest
+        .split(|c: char| !(c.is_ascii_alphanumeric() || c == '-' || c == '_'))
+        .next()?;
     if id.is_empty() {
         None
     } else {
@@ -439,6 +434,40 @@ mod tests {
             extract_policy_id("policy:clippy-0001 generated table").as_deref(),
             Some("clippy-0001"),
         );
+    }
+
+    #[test]
+    fn extract_reason_handles_boundaries() {
+        for (line, expected) in [
+            ("", None),
+            ("reason", None),
+            ("reason =", None),
+            ("reason = \"open", None),
+            ("reason=\"\"", Some("")),
+            (
+                "\u{e9} reason = \"\u{e9}\" reason = \"later\"",
+                Some("\u{e9}"),
+            ),
+            // Only the first `reason` is considered.
+            ("reasons, reason = \"x\"", None),
+        ] {
+            assert_eq!(extract_reason(line).as_deref(), expected, "{line:?}");
+        }
+    }
+
+    #[test]
+    fn extract_policy_id_handles_boundaries() {
+        for (reason, expected) in [
+            ("", None),
+            ("clippy-0001", None),
+            ("policy:", None),
+            ("policy: clippy-0001", None),
+            ("policy:\u{e9}", None),
+            ("policy:clippy-0001", Some("clippy-0001")),
+            ("\u{e9} policy:a_1\u{e9} policy:b", Some("a_1")),
+        ] {
+            assert_eq!(extract_policy_id(reason).as_deref(), expected, "{reason:?}");
+        }
     }
 
     #[test]
