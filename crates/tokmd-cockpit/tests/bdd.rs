@@ -1800,3 +1800,75 @@ fn scenario_load_trend_valid_baseline() {
     let risk = trend.risk.unwrap();
     assert_eq!(risk.direction, TrendDirection::Improving); // lower risk is better
 }
+
+#[test]
+fn scenario_diff_coverage_only_attaches_to_observed_paths() -> anyhow::Result<()> {
+    let dir = tempfile::tempdir()?;
+    let mut receipt = minimal_receipt();
+    receipt.evidence.diff_coverage = Some(DiffCoverageGate {
+        meta: GateMeta {
+            status: GateStatus::Warn,
+            source: EvidenceSource::CiArtifact,
+            commit_match: CommitMatch::Unknown,
+            scope: ScopeCoverage {
+                relevant: vec!["observed.rs".into(), "omitted.rs".into()],
+                tested: vec!["observed.rs".into()],
+                ratio: 0.5,
+                lines_relevant: Some(2),
+                lines_tested: Some(1),
+            },
+            evidence_commit: None,
+            evidence_generated_at_ms: None,
+        },
+        lines_added: 2,
+        lines_covered: 1,
+        coverage_pct: 0.5,
+        uncovered_hunks: vec![UncoveredHunk {
+            file: "omitted.rs".into(),
+            start_line: 1,
+            end_line: 1,
+        }],
+    });
+    receipt.review_plan = ["observed.rs", "omitted.rs"]
+        .into_iter()
+        .map(|path| ReviewItem {
+            path: path.into(),
+            reason: "one added line".into(),
+            priority: 1,
+            complexity: None,
+            lines_changed: Some(1),
+        })
+        .collect();
+
+    let packet = dir.path().join("review");
+    tokmd_cockpit::render::write_review_packet(&packet, &receipt)?;
+    let map: serde_json::Value =
+        serde_json::from_slice(&std::fs::read(packet.join("review-map.json"))?)?;
+    for (file, category, other) in [
+        ("observed.rs", "degraded", "missing"),
+        ("omitted.rs", "missing", "degraded"),
+    ] {
+        let item = map
+            .get("items")
+            .and_then(serde_json::Value::as_array)
+            .into_iter()
+            .flatten()
+            .find(|v| v.get("path").and_then(serde_json::Value::as_str) == Some(file))
+            .ok_or_else(|| anyhow::anyhow!("missing review row for {file}"))?;
+        let contains_coverage = |group: &str| {
+            item.get("evidence")
+                .and_then(|ev| ev.get(group))
+                .and_then(serde_json::Value::as_array)
+                .is_some_and(|g| g.iter().any(|v| v == "diff_coverage"))
+        };
+        assert!(
+            contains_coverage(category),
+            "{file} needs {category} evidence"
+        );
+        assert!(
+            !contains_coverage(other),
+            "{file} must not also carry {other} evidence"
+        );
+    }
+    Ok(())
+}

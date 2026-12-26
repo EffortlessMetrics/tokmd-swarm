@@ -17,64 +17,60 @@ pub(super) type LcovData = BTreeMap<String, BTreeMap<usize, usize>>;
 #[cfg(feature = "git")]
 pub(super) fn parse_lcov(repo_root: &Path, content: &str) -> LcovData {
     let mut lcov_data: LcovData = BTreeMap::new();
-    let mut current_file: Option<String> = None;
-    let mut current_lines: BTreeMap<usize, usize> = BTreeMap::new();
-
-    for line in content.lines() {
-        if let Some(sf) = line.strip_prefix("SF:") {
-            current_file = Some(normalize_source_path(repo_root, sf));
-            current_lines.clear();
-        } else if let Some(da) = line.strip_prefix("DA:") {
-            if current_file.is_some()
-                && let Some((line_no, count)) = parse_da_record(da)
-            {
-                current_lines.insert(line_no, count);
+    let mut lines = content.lines().peekable();
+    while let Some(line) = lines.next() {
+        let Some(sf) = line.strip_prefix("SF:").filter(|path| !path.is_empty()) else {
+            continue;
+        };
+        let file = normalize_source_path(repo_root, sf);
+        let hits = lcov_data.entry(file).or_default();
+        // The next SF also starts a record if a producer omitted the terminator.
+        while let Some(record) = lines.next_if(|line| !line.starts_with("SF:")) {
+            if record == "end_of_record" {
+                break;
             }
-        } else if line == "end_of_record"
-            && let Some(file) = current_file.take()
-        {
-            let lines = std::mem::take(&mut current_lines);
-            merge_record(&mut lcov_data, file, lines);
+            if let Some((line_no, count)) = record.strip_prefix("DA:").and_then(parse_da_record) {
+                let total = hits.entry(line_no).or_default();
+                *total = total.saturating_add(count);
+            }
         }
     }
-
-    // Some generators omit the trailing `end_of_record`; flush any pending
-    // record so its data is not silently dropped.
-    if let Some(file) = current_file.take() {
-        let lines = std::mem::take(&mut current_lines);
-        merge_record(&mut lcov_data, file, lines);
-    }
-
     lcov_data
 }
 
 #[cfg(feature = "git")]
 fn normalize_source_path(repo_root: &Path, raw: &str) -> String {
-    let path = raw.replace('\\', "/");
-    if let Ok(abs) = Path::new(&path).canonicalize()
-        && let Ok(rel) = abs.strip_prefix(repo_root.canonicalize().unwrap_or_default())
-    {
-        return rel.to_string_lossy().replace('\\', "/");
-    }
-    path
+    // Match the repository name, even when an existing file is a symlink.
+    // Relative records are rooted in the repository, never the process cwd.
+    let path = Path::new(raw);
+    let relative = if path.is_absolute() {
+        path.strip_prefix(repo_root).ok().or_else(|| {
+            let root = repo_root.canonicalize().ok()?;
+            path.strip_prefix(root).ok()
+        })
+    } else {
+        Some(path)
+    };
+    // Components remove redundant separators and interior dots. Keep ".."
+    // because resolving a parent through a symlink can change the Git name.
+    let key: std::path::PathBuf = relative
+        .unwrap_or(path)
+        .components()
+        .filter(|c| *c != std::path::Component::CurDir)
+        .collect();
+    crate::file_stat::evidence_path_key(&key.to_string_lossy())
 }
 
 #[cfg(feature = "git")]
 fn parse_da_record(da: &str) -> Option<(usize, usize)> {
-    let (line_no, count) = da.split_once(',')?;
-    Some((line_no.parse().ok()?, count.parse().ok()?))
-}
-
-#[cfg(feature = "git")]
-fn merge_record(lcov_data: &mut LcovData, file: String, lines: BTreeMap<usize, usize>) {
-    match lcov_data.entry(file) {
-        std::collections::btree_map::Entry::Occupied(mut entry) => {
-            entry.get_mut().extend(lines);
-        }
-        std::collections::btree_map::Entry::Vacant(entry) => {
-            entry.insert(lines);
-        }
+    // LCOV permits an optional third field containing a line checksum.
+    let mut fields = da.split(',');
+    let line = fields.next()?.parse().ok()?;
+    let hits = fields.next()?.parse().ok()?;
+    if line == 0 || fields.next().is_some_and(str::is_empty) || fields.next().is_some() {
+        return None;
     }
+    Some((line, hits))
 }
 
 #[cfg(all(test, feature = "git"))]
@@ -82,11 +78,6 @@ mod tests {
     use super::*;
 
     fn root() -> std::path::PathBuf {
-        // SF: paths in these fixtures must NOT exist relative to cwd, otherwise
-        // `normalize_source_path` will canonicalize them and the key in the
-        // result map becomes an absolute path. We use a deliberately exotic
-        // prefix so the canonicalize attempt always fails and the raw repo-
-        // relative path is preserved verbatim.
         std::path::PathBuf::from("/__tokmd_lcov_test_nonexistent_root__")
     }
 
@@ -135,5 +126,61 @@ mod tests {
         let file = data.get(FAKE_PATH).expect("file present");
         assert_eq!(file.len(), 1);
         assert_eq!(file.get(&2), Some(&1));
+    }
+
+    #[test]
+    fn diff_coverage_keeps_hits_across_repeated_lines_and_optional_checksums() {
+        for body in [
+            "DA:1,7\nDA:1,0",
+            "DA:1,0\nDA:1,7",
+            "DA:1,7\nend_of_record\nSF:src/a.rs\nDA:1,0",
+            "DA:1,7\nSF:src/a.rs\nDA:1,0",
+            "DA:1,7,OYDZpuc1Bv+guUUC4pUYQw",
+        ] {
+            let data = parse_lcov(&root(), &format!("SF:src/a.rs\n{body}\n"));
+            assert_eq!(
+                data.get("src/a.rs").and_then(|m| m.get(&1)),
+                Some(&7),
+                "{body}"
+            );
+        }
+    }
+
+    #[test]
+    fn diff_coverage_rejects_malformed_records_and_bounds_hit_sums() {
+        let data = parse_lcov(
+            &root(),
+            &format!(
+                "SF:./src/a.rs\nDA:1,{}\nDA:1,1\nDA:0,4\nDA:2,1,\nDA:3,4,c,d\nDA:4,fail\nDA:5,-1\nend_of_record\n",
+                usize::MAX
+            ),
+        );
+        assert_eq!(
+            data.get("src/a.rs"),
+            Some(&BTreeMap::from([(1, usize::MAX)]))
+        );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn diff_coverage_does_not_follow_a_symlink_into_another_git_name() -> anyhow::Result<()> {
+        let temp = tempfile::tempdir()?;
+        std::fs::write(temp.path().join("real.rs"), "fn real() {}\n")?;
+        let alias = temp.path().join("alias.rs");
+        std::os::unix::fs::symlink("real.rs", &alias)?;
+        let data = parse_lcov(temp.path(), &format!("SF:{}\nDA:1,1\n", alias.display()));
+        assert!(data.contains_key("alias.rs"));
+        assert!(!data.contains_key("real.rs"));
+        Ok(())
+    }
+
+    #[test]
+    fn diff_coverage_handles_dot_components_without_collapsing_parents() {
+        let data = parse_lcov(
+            &root(),
+            "SF:././src/./a.rs\nDA:1,1\nSF:src//a.rs\nDA:1,2\nSF:elsewhere/../src/a.rs\nDA:1,4\n",
+        );
+        assert_eq!(data.get("src/a.rs").and_then(|hits| hits.get(&1)), Some(&3));
+        assert_eq!(data.len(), 2);
     }
 }

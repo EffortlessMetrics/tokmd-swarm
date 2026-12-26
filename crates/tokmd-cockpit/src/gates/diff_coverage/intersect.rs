@@ -17,6 +17,7 @@ use super::lcov::LcovData;
 pub(super) struct Intersection {
     pub total_added: usize,
     pub total_covered: usize,
+    pub relevant_files: BTreeSet<String>,
     pub tested_files: BTreeSet<String>,
     pub uncovered_hunks: Vec<UncoveredHunk>,
 }
@@ -32,24 +33,30 @@ pub(super) fn intersect(
     let mut total_added = 0usize;
     let mut total_covered = 0usize;
     let mut uncovered_hunks: Vec<UncoveredHunk> = Vec::new();
+    let mut relevant_files = BTreeSet::new();
     let mut tested_files: BTreeSet<String> = BTreeSet::new();
 
     for (file_path, lines) in added_lines {
-        let file_path_str = file_path.to_string_lossy().replace('\\', "/");
+        if lines.is_empty() {
+            continue;
+        }
+        let file_path_str = crate::file_stat::evidence_path_key(&file_path.to_string_lossy());
         total_added += lines.len();
 
-        let uncovered_in_file =
-            partition_file(lines, lcov_data.get(&file_path_str), &mut total_covered);
-        if lcov_data.contains_key(&file_path_str) {
+        let record = lcov_data.get(&file_path_str);
+        let (uncovered_in_file, observed) = partition_file(lines, record, &mut total_covered);
+        if observed {
             tested_files.insert(file_path_str.clone());
         }
 
         flush_uncovered_hunks(&file_path_str, &uncovered_in_file, &mut uncovered_hunks);
+        relevant_files.insert(file_path_str);
     }
 
     Intersection {
         total_added,
         total_covered,
+        relevant_files,
         tested_files,
         uncovered_hunks,
     }
@@ -58,26 +65,32 @@ pub(super) fn intersect(
 /// Split a file's added lines into covered vs. uncovered.
 ///
 /// Increments `total_covered` for each line with a hit > 0; returns the
-/// uncovered set in ascending order.
+/// uncovered set in ascending order. A zero count is still an observation,
+/// but a record for an unchanged line tells us nothing about the diff.
 #[cfg(feature = "git")]
 fn partition_file(
     added: &BTreeSet<usize>,
     file_lcov: Option<&BTreeMap<usize, usize>>,
     total_covered: &mut usize,
-) -> Vec<usize> {
+) -> (Vec<usize>, bool) {
     let Some(file_lcov) = file_lcov else {
         // Whole file is absent from LCOV → every added line is uncovered.
-        return added.iter().copied().collect();
+        return (added.iter().copied().collect(), false);
     };
 
     let mut uncovered = Vec::new();
+    let mut observed = false;
     for &line in added {
-        match file_lcov.get(&line) {
-            Some(&count) if count > 0 => *total_covered += 1,
-            _ => uncovered.push(line),
+        if let Some(&count) = file_lcov.get(&line) {
+            observed = true;
+            if count > 0 {
+                *total_covered += 1;
+                continue;
+            }
         }
+        uncovered.push(line);
     }
-    uncovered
+    (uncovered, observed)
 }
 
 /// Coalesce consecutive uncovered line numbers into hunks and append them.
@@ -92,10 +105,13 @@ pub(super) fn flush_uncovered_hunks(
     }
     let mut sorted = uncovered.to_vec();
     sorted.sort_unstable();
-    let mut start = sorted[0];
-    let mut end = sorted[0];
-    for &line in &sorted[1..] {
-        if line == end + 1 {
+    let Some((&first, rest)) = sorted.split_first() else {
+        return;
+    };
+    let mut start = first;
+    let mut end = first;
+    for &line in rest {
+        if end.checked_add(1) == Some(line) {
             end = line;
         } else {
             hunks.push(UncoveredHunk {
@@ -191,5 +207,61 @@ mod tests {
         assert_eq!(result.uncovered_hunks[0].end_line, 2);
         assert_eq!(result.uncovered_hunks[1].start_line, 4);
         assert_eq!(result.uncovered_hunks[1].end_line, 4);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn diff_coverage_keeps_both_git_paths_distinct() {
+        let files = ["a/b.rs", r"a\b.rs"];
+        let added = BTreeMap::from(files.map(|name| (PathBuf::from(name), BTreeSet::from([1]))));
+        for path in files {
+            let lcov = super::super::lcov::parse_lcov(
+                std::path::Path::new("."),
+                &format!("SF:{path}\nDA:1,1\n"),
+            );
+            let result = intersect(&added, &lcov);
+            assert_eq!((result.total_added, result.total_covered), (2, 1));
+            assert_eq!(result.tested_files, BTreeSet::from([path.to_owned()]));
+            let missing: Vec<_> = result
+                .uncovered_hunks
+                .iter()
+                .map(|h| h.file.as_str())
+                .collect();
+            assert_eq!(
+                missing,
+                files
+                    .into_iter()
+                    .filter(|name| *name != path)
+                    .collect::<Vec<_>>()
+            );
+        }
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn diff_coverage_matches_native_separators_to_git_paths() {
+        let added = BTreeMap::from([(PathBuf::from("a/b.rs"), BTreeSet::from([1]))]);
+        let lcov =
+            super::super::lcov::parse_lcov(std::path::Path::new("."), "SF:a\\b.rs\nDA:1,1\n");
+        assert_eq!(intersect(&added, &lcov).total_covered, 1);
+    }
+
+    #[test]
+    fn diff_coverage_only_reports_observed_added_lines_as_tested() {
+        let file = "src/a.rs";
+        let added = BTreeMap::from([(PathBuf::from(file), BTreeSet::from([3]))]);
+        for (records, observed, hits) in [
+            (BTreeMap::new(), false, 0),
+            (BTreeMap::from([(2, 9)]), false, 0),
+            (BTreeMap::from([(3, 0)]), true, 0),
+            (BTreeMap::from([(3, 9)]), true, 1),
+        ] {
+            let lcov = BTreeMap::from([(file.to_owned(), records)]);
+            let result = intersect(&added, &lcov);
+            assert!(result.relevant_files.contains(file));
+            assert_eq!(result.tested_files.contains(file), observed);
+            assert_eq!((result.total_covered, result.total_added), (hits, 1));
+            assert_eq!(result.uncovered_hunks.len(), 1 - hits);
+        }
     }
 }

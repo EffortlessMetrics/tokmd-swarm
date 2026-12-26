@@ -15,8 +15,6 @@ use std::path::Path;
 use anyhow::Result;
 use tokmd_types::cockpit::*;
 
-use crate::round_pct;
-
 mod artifact;
 mod intersect;
 mod lcov;
@@ -63,7 +61,9 @@ pub(in crate::gates) fn compute_diff_coverage_gate(
         return Ok(None);
     }
 
-    let coverage_pct = round_pct(summary.total_covered as f64 / summary.total_added as f64);
+    // Keep the actual fraction in the receipt. Rounding before comparison
+    // can promote 159/200 to Pass or 99/200 to Warn.
+    let coverage_pct = summary.total_covered as f64 / summary.total_added as f64;
     let status = coverage_status(coverage_pct);
 
     // Cap the report size to keep the gate output manageable.
@@ -75,7 +75,7 @@ pub(in crate::gates) fn compute_diff_coverage_gate(
             source: EvidenceSource::CiArtifact,
             commit_match: CommitMatch::Unknown,
             scope: ScopeCoverage {
-                relevant: lcov_data.keys().cloned().collect(),
+                relevant: summary.relevant_files.into_iter().collect(),
                 tested: summary.tested_files.into_iter().collect(),
                 ratio: coverage_pct,
                 lines_relevant: Some(summary.total_added),
@@ -158,5 +158,63 @@ mod tests {
         assert_eq!(gate.coverage_pct, 1.0);
         assert_eq!(gate.meta.scope.lines_relevant, Some(1));
         assert_eq!(gate.meta.scope.lines_tested, Some(1));
+    }
+
+    #[test]
+    fn diff_coverage_compares_unrounded_ratios_and_records_changed_scope() -> anyhow::Result<()> {
+        let dir = tempfile::tempdir()?;
+        let root = dir.path();
+        let git = |args: &[&str]| -> anyhow::Result<()> {
+            let status = tokmd_git::git_cmd()
+                .current_dir(root)
+                .args([
+                    "-c",
+                    "user.name=Fixture",
+                    "-c",
+                    "user.email=test@example.invalid",
+                    "-c",
+                    "commit.gpgsign=false",
+                ])
+                .args(args)
+                .status()?;
+            anyhow::ensure!(status.success(), "git {args:?} exited with {status}");
+            Ok(())
+        };
+        git(&["init", "-b", "main"])?;
+        git(&["commit", "--allow-empty", "-m", "base"])?;
+        std::fs::write(root.join("src.rs"), "fn x() {}\n".repeat(199))?;
+        std::fs::write(root.join("missing.rs"), "fn missing() {}\n")?;
+        git(&["add", "."])?;
+        git(&["commit", "-m", "two paths"])?;
+        for (covered, expected) in [
+            (159, GateStatus::Warn),
+            (99, GateStatus::Fail),
+            (160, GateStatus::Pass),
+            (100, GateStatus::Warn),
+        ] {
+            let records = (1..=covered)
+                .map(|n| format!("DA:{n},1\n"))
+                .collect::<String>();
+            std::fs::write(
+                root.join("lcov.info"),
+                format!("SF:unrelated.rs\nDA:1,1\nend_of_record\nSF:src.rs\n{records}"),
+            )?;
+            let gate = compute_diff_coverage_gate(
+                root,
+                "HEAD~1",
+                "HEAD",
+                tokmd_git::GitRangeMode::TwoDot,
+            )?
+            .ok_or_else(|| anyhow::anyhow!("missing diff coverage for {covered} hits"))?;
+            assert_eq!(gate.lines_added, 200);
+            assert_eq!(gate.lines_covered, covered);
+            assert_eq!(gate.meta.status, expected);
+            assert_eq!(gate.coverage_pct, covered as f64 / 200.0);
+            assert_eq!(gate.meta.scope.ratio, gate.coverage_pct);
+            assert_eq!(gate.meta.scope.relevant, ["missing.rs", "src.rs"]);
+            assert_eq!(gate.meta.scope.tested, ["src.rs"]);
+            assert_eq!(gate.meta.commit_match, CommitMatch::Unknown);
+        }
+        Ok(())
     }
 }
