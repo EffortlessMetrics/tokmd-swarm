@@ -419,24 +419,50 @@ fn gate_runtime_guard_allows_curated_jules_provenance() {
 
 #[test]
 fn bump_same_version_is_noop() -> std::io::Result<()> {
-    // Read the current workspace version and try bumping to it.
-    let root_toml = std::fs::read_to_string(workspace_root().join("Cargo.toml")).unwrap();
-    let current_version = root_toml
-        .lines()
-        .find(|l| l.trim().starts_with("version = \""))
-        .and_then(|l| {
-            let start = l.find('"')? + 1;
-            let end = l[start..].find('"')? + start;
-            Some(l[start..end].to_string())
-        })
-        .expect("should find workspace version");
-
-    let (stdout, _, success) = run_xtask(&["bump", &current_version, "--dry-run"])?;
+    // The xtask package inherits workspace.package.version.
+    let current_version = env!("CARGO_PKG_VERSION");
+    let (stdout, _, success) = run_xtask(&["bump", current_version, "--dry-run"])?;
     assert!(success, "bumping to same version should succeed");
     assert!(
         stdout.contains("Nothing to do") || stdout.contains("already"),
         "same-version bump should be a no-op: {stdout}"
     );
+    Ok(())
+}
+
+#[test]
+fn bump_same_version_checks_explicit_schema_requests() -> Result<()> {
+    let current = tokmd_analysis_types::ANALYSIS_SCHEMA_VERSION;
+    let request = |schema: &str| {
+        run_xtask(&[
+            "bump",
+            env!("CARGO_PKG_VERSION"),
+            "--dry-run",
+            "--schema",
+            schema,
+        ])
+    };
+    let matching = format!("ANALYSIS_SCHEMA_VERSION={current}");
+    let (output, _, ok) = request(&matching)?;
+    ensure!(
+        ok && output.contains("Nothing to do"),
+        "matching retry must be a no-op"
+    );
+    let mismatch = format!("ANALYSIS_SCHEMA_VERSION={}", current ^ 1);
+    for (input, reason) in [
+        (mismatch, "schema change is pending"),
+        (
+            "UNKNOWN_SCHEMA_VERSION=1".to_owned(),
+            "Unknown schema constant",
+        ),
+        (format!("{matching},{matching}"), "Duplicate schema request"),
+    ] {
+        let (stdout, stderr, success) = request(&input)?;
+        ensure!(
+            !success && stderr.contains(reason) && !stdout.contains("Nothing to do"),
+            "unexpected retry result for {input}: {stdout} {stderr}"
+        );
+    }
     Ok(())
 }
 

@@ -20637,25 +20637,6 @@ line = 104
 column = 33
 
 [[allow]]
-id = "panic-21863"
-path = "xtask/tests/xtask_deep_w74.rs"
-family = "unwrap"
-classification = "tooling"
-owner = "xtask"
-explanation = "xtask helper; migrate to fallible path in follow-up"
-expires = "2026-12-31"
-
-[allow.selector]
-kind = "method_call"
-container = "bump_same_version_is_noop"
-callee = "unwrap"
-receiver_fingerprint = "std :: fs :: read_to_string (workspace_root () . join (\"Cargo.toml\"))"
-
-[allow.last_seen]
-line = 376
-column = 20
-
-[[allow]]
 id = "panic-21866"
 path = "xtask/tests/xtask_deep_w74.rs"
 family = "unwrap"
@@ -20692,63 +20673,6 @@ receiver_fingerprint = "manifest_dir . parent ()"
 [allow.last_seen]
 line = 18
 column = 4
-
-[[allow]]
-id = "panic-21868"
-path = "xtask/tests/xtask_deep_w74.rs"
-family = "expect"
-classification = "tooling"
-owner = "xtask"
-explanation = "xtask helper; migrate to fallible path in follow-up"
-expires = "2026-12-31"
-
-[allow.selector]
-kind = "method_call"
-container = "bump_same_version_is_noop"
-callee = "expect"
-receiver_fingerprint = "root_toml . lines () . find (| l | l . trim () . starts_with (\"version = \\\"\")) . and_then (| l | { let start = l . find ('\"') ? + 1 ; let end = l [start ..] . f…#c1da3fbdb1b94c5d"
-
-[allow.last_seen]
-line = 377
-column = 26
-
-[[allow]]
-id = "panic-21874"
-path = "xtask/tests/xtask_deep_w74.rs"
-family = "range_indexing"
-classification = "tooling"
-owner = "xtask"
-explanation = "xtask helper; migrate to fallible path in follow-up"
-expires = "2026-12-31"
-
-[allow.selector]
-kind = "indexing"
-container = "bump_same_version_is_noop::<closure-1>"
-callee = "[]"
-receiver_fingerprint = "l[start .. end]"
-
-[allow.last_seen]
-line = 383
-column = 17
-
-[[allow]]
-id = "panic-21875"
-path = "xtask/tests/xtask_deep_w74.rs"
-family = "range_indexing"
-classification = "tooling"
-owner = "xtask"
-explanation = "xtask helper; migrate to fallible path in follow-up"
-expires = "2026-12-31"
-
-[allow.selector]
-kind = "indexing"
-container = "bump_same_version_is_noop::<closure-1>"
-callee = "[]"
-receiver_fingerprint = "l[start ..]"
-
-[allow.last_seen]
-line = 382
-column = 22
 
 [[allow]]
 id = "panic-21876"

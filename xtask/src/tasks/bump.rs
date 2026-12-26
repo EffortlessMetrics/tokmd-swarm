@@ -88,7 +88,14 @@ pub fn run(args: BumpArgs) -> Result<()> {
     println!("New version:     {}", args.version);
     println!();
 
+    // A retry can be a no-op only if every requested schema agrees, too.
+    let schemas = plan_schema_updates(&workspace_root, args.schema.as_deref().unwrap_or_default())?;
     if current_version == args.version {
+        if let Some(change) = schemas.iter().flat_map(|plan| &plan.changes).next() {
+            bail!(
+                "Version {current_version} is already set but a schema change is pending: {change}"
+            );
+        }
         println!("Version is already {}. Nothing to do.", args.version);
         return Ok(());
     }
@@ -166,15 +173,14 @@ pub fn run(args: BumpArgs) -> Result<()> {
         println!("  - {}", change);
     }
 
-    if let Some(bumps) = &args.schema {
-        let plans = plan_schema_updates(&workspace_root, bumps)?;
+    if !schemas.is_empty() {
         println!("\nSchema version updates:");
-        for planned in &plans {
+        for planned in &schemas {
             for change in &planned.changes {
                 println!("  - {change}");
             }
         }
-        manifest_updates.extend(plans);
+        manifest_updates.extend(schemas);
     }
 
     if args.dry_run {
@@ -650,6 +656,9 @@ fn plan_schema_updates(root: &Path, bumps: &[String]) -> Result<Vec<ManifestUpda
         };
         let (span, current) = schema_literal(&update.updated_content, &name)
             .with_context(|| format!("Read {name} in {path}"))?;
+        if current == next {
+            continue;
+        }
         update
             .updated_content
             .replace_range(span, &next.to_string());
@@ -661,6 +670,7 @@ fn plan_schema_updates(root: &Path, bumps: &[String]) -> Result<Vec<ManifestUpda
             .changes
             .push(format!("{name}: {current} -> {next} (in {path})"));
     }
+    updates.retain(|update| !update.changes.is_empty());
     Ok(updates)
 }
 
@@ -844,6 +854,9 @@ version='1.2.3' # preserve this
         let source = "// λ pub const CONTEXT_SCHEMA_VERSION: u32 = 3;\r\npub const CONTEXT_SCHEMA_VERSION: u32 = 71; // keep\r\npub const HANDOFF_SCHEMA_VERSION: u32 = 95;";
         fs::write(&path, source)?;
         let first = "CONTEXT_SCHEMA_VERSION=100".to_string();
+        let same = "CONTEXT_SCHEMA_VERSION=71".to_owned();
+        assert!(plan_schema_updates(root.path(), std::slice::from_ref(&same))?.is_empty());
+        assert!(plan_schema_updates(root.path(), &[same.clone(), same]).is_err());
         let second = "HANDOFF_SCHEMA_VERSION=5".to_string();
         let plans = plan_schema_updates(root.path(), &[first.clone(), second])?;
         let [plan] = plans.as_slice() else {
