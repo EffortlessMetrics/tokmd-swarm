@@ -1,0 +1,3 @@
+component: CLI
+kind: fixed
+body: "Top-N reports keep real group names intact. When a module or language is named Other, the final summary uses an unused label so consumers indexing by name keep both counts. Use the row after the requested limit to identify the summary."

@@ -19,7 +19,7 @@ These arguments apply when you invoke `tokmd` directly without an explicit subco
 | `-v, --verbose` | Enable verbose logging. |
 | `--no-progress` | Disable progress spinners (useful for CI/non-TTY). Does not disable machine-readable progress events; see [`docs/specs/progress-events.md`](specs/progress-events.md). |
 | `--format <FORMAT>` | Output format (`md`, `tsv`, `json`). Default is `md`. |
-| `--top <TOP>` | Show only the top N rows (by code lines), plus an "Other" row if needed. Use 0 to show all rows. |
+| `--top <TOP>` | Show only the top N rows (by code lines), plus a summary row if needed ("Other" unless taken). Use 0 to show all rows. |
 | `--files` | Include file counts and average lines per file. |
 | `--children <CHILDREN>` | How to handle embedded languages (`collapse`, `separate`). Default is `collapse`. |
 | `--profile <PROFILE>` | Configuration profile to use (e.g., `llm_safe`, `ci`). Alias: `--view`. |
@@ -115,7 +115,7 @@ Options:
           [default: auto]
 
       --top <TOP>
-          Show only the top N rows (by code lines), plus an "Other" row if needed. Use 0 to show all rows
+          Show only the top N rows (by code lines), plus a summary row if needed ("Other" unless taken). Use 0 to show all rows
 
       --files
           Include file counts and average lines per file
@@ -173,8 +173,8 @@ Examples:
 
 | Option | Description | Default |
 | :--- | :--- | :--- |
-| `-f, --format <FMT>` | Output format: `md` (Markdown table), `tsv`, `json`. | `md` |
-| `-t, --top <N>` | Only show the top N languages (by lines of code). Others grouped as "Other". | `0` (all) |
+| `--format <FMT>` | Choose `md` (Markdown table), `tsv` or `json`. | `md` |
+| `--top <N>` | Only show the top N languages (by lines of code). A final row groups the remainder. | `0` (all) |
 | `--children <MODE>` | How to handle embedded languages (e.g., JS inside HTML). | `collapse` (`lang`), `separate` (`module`, `export`) |
 | | `collapse`: Embedded code counts toward the parent file's language. | |
 | | `separate`: Embedded code is counted separately under its own language. | |
@@ -188,6 +188,14 @@ tokmd --format json --top 5 --hidden
 ### `tokmd module`
 
 Generates a summary grouped by **Module** (directory structure).
+
+For both `module` and `lang`, a positive `--top N` keeps up to N named rows.
+When there are more groups, the final row after those N rows summarizes
+the rest. Identify that row by its position. A real directory can be named
+`Other`. The summary uses `Other` unless a real group has that name, even
+if the group is hidden by the limit. In a collision, the first available
+label is `Other (remaining)`, then `Other (remaining 2)`, and so on.
+Use `--top 0` for every group without a summary row.
 
 <!-- HELP: module -->
 ```text
@@ -225,7 +233,7 @@ Options:
           [default: auto]
 
       --top <TOP>
-          Show only the top N modules (by code lines), plus an "Other" row if needed. Use 0 to show all rows
+          Show only the top N modules (by code lines), plus a summary row if needed ("Other" unless taken). Use 0 to show all rows
 
       --hidden
           Count hidden files and directories
