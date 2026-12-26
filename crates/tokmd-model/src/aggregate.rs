@@ -13,6 +13,30 @@ use crate::children::aggregate_lang_rows;
 use crate::sorting::{sort_file_rows, sort_lang_rows, sort_module_rows};
 use crate::{avg, collect_file_rows, try_collect_file_rows, unique_parent_file_count_from_rows};
 
+// A top value of zero means unlimited. A limit at or beyond the row
+// count also leaves no tail to fold.
+fn folded_tail<T>(rows: &[T], top: usize) -> Option<&[T]> {
+    if top == 0 {
+        return None;
+    }
+    rows.get(top..).filter(|tail| !tail.is_empty())
+}
+
+// Reserve every real name, including the ones hidden in the folded tail.
+// Only allocate a lookup set for reports with an actual collision.
+fn avoid_fold_collision<'a>(label: &mut String, names: impl Iterator<Item = &'a str> + Clone) {
+    if !names.clone().any(|name| name == label.as_str()) {
+        return;
+    }
+    let used: BTreeSet<_> = names.collect();
+    *label = "Other (remaining)".to_owned();
+    let mut ordinal = 2usize;
+    while used.contains(label.as_str()) {
+        *label = format!("Other (remaining {ordinal})");
+        ordinal += 1;
+    }
+}
+
 /// Build a language summary from representable, unambiguous paths.
 /// Use [`try_create_lang_report`] for arbitrary native input.
 pub fn create_lang_report(
@@ -62,8 +86,9 @@ pub fn create_lang_report_from_rows(
         avg_lines: avg(total_lines, total_files),
     };
 
-    if top > 0 && rows.len() > top {
-        let other = fold_other_lang(&rows[top..]);
+    if let Some(tail) = folded_tail(&rows, top) {
+        let mut other = fold_other_lang(tail);
+        avoid_fold_collision(&mut other.lang, rows.iter().map(|row| row.lang.as_str()));
         rows.truncate(top);
         rows.push(other);
     }
@@ -199,8 +224,12 @@ pub fn create_module_report_from_rows(
 
     sort_module_rows(&mut rows);
 
-    if top > 0 && rows.len() > top {
-        let other = fold_other_module(&rows[top..]);
+    if let Some(tail) = folded_tail(&rows, top) {
+        let mut other = fold_other_module(tail);
+        avoid_fold_collision(
+            &mut other.module,
+            rows.iter().map(|row| row.module.as_str()),
+        );
         rows.truncate(top);
         rows.push(other);
     }
