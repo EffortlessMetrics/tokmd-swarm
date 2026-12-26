@@ -1,6 +1,8 @@
 //! Spend estimates for supported pull request contexts. The catalog and
 //! risk-pack routes also describe jobs that run only outside the PR.
-use super::{BTreeMap, BTreeSet, LaneSelection, RiskPackHit, WhitelistFile, lane_to_selection};
+use super::{
+    BTreeMap, LaneSelection, RiskPackHit, WhitelistFile, job_requested, lane_to_selection,
+};
 
 const NIX: &str = "nix_pr_package_gate";
 
@@ -19,7 +21,7 @@ pub(super) fn reconcile_pr(
     whitelist: &WhitelistFile,
     selected: &mut BTreeMap<String, LaneSelection>,
     actuals: &BTreeMap<String, Vec<f64>>,
-    labels: &BTreeSet<&str>,
+    labels: &[String],
     changed: &[String],
     hits: &[RiskPackHit],
 ) -> BTreeMap<String, &'static str> {
@@ -39,11 +41,9 @@ pub(super) fn reconcile_pr(
     let (nix, release) = nix_release_flags(changed, hits);
     let request_nix = nix
         || release
-        || labels.iter().any(|name| {
-            ["nix", "release-check", "full-ci"]
-                .iter()
-                .any(|label| name.eq_ignore_ascii_case(label))
-        });
+        || ["nix", "release-check", "full-ci"]
+            .iter()
+            .any(|label| job_requested(labels, label));
     for lane in &whitelist.lane {
         let reason = if lane.id == NIX {
             if !publication {

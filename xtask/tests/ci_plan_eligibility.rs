@@ -38,6 +38,7 @@ struct Lane {
 
 #[derive(Deserialize)]
 struct Plan {
+    labels: Vec<String>,
     lanes_selected: Vec<Lane>,
     estimated_lem: u64,
     band: String,
@@ -45,6 +46,7 @@ struct Plan {
 
 #[derive(Deserialize)]
 struct Route {
+    labels: Vec<String>,
     skipped_by_policy: Vec<Skipped>,
 }
 
@@ -162,12 +164,38 @@ fn ci_plan_pr_eligibility_preserves_real_work_and_budget_enforcement() -> Result
     ensure!(label.excluded(NIX, "publication_repository_only"));
     ensure!(label.excluded(BROWSER, "trigger_excludes_pull_request"));
 
+    // Job labels match the case-insensitive Actions contains() checks.
+    // Preserve the spelling in both receipts and keep overrides explicit.
+    let mixed = plan(
+        root,
+        SWARM,
+        pr,
+        r#"[{"name":"wasm"},{"name":"Windows"},{"name":"ci:qualify"}]"#,
+    )?;
+    let lower = plan(root, SWARM, pr, r#"["wasm","windows","ci:qualify"]"#)?;
+    ensure!(mixed.plan.labels == ["wasm", "Windows", "ci:qualify"]);
+    ensure!(mixed.route.labels == mixed.plan.labels);
+    ensure!(mixed.has("build_test_windows") && mixed.flags == lower.flags);
+    ensure!(mixed.plan.estimated_lem == lower.plan.estimated_lem);
+    ensure!(mixed.plan.band == "override-required" && !mixed.success && !lower.success);
+    let upper = plan(
+        root,
+        SWARM,
+        pr,
+        r#"["windows","WASM","CI-BUDGET-OVERRIDE"]"#,
+    )?;
+    ensure!(upper.plan.estimated_lem == lower.plan.estimated_lem && !upper.success);
+
     let public = plan(root, PUBLIC, pr, wasm)?;
     ensure!(public.excluded(NIX, "nix_trigger_not_selected") && !public.has(BROWSER));
     let nix = plan(root, PUBLIC, pr, r#"["wasm","nix"]"#)?;
     ensure!(nix.has(NIX) && !nix.has("release_consumer_nix") && !nix.has(BROWSER));
     let full = plan(root, SWARM, pr, r#"["full-ci"]"#)?;
     ensure!(full.has("wasm_compile_test") && !full.has(NIX) && !full.has(BROWSER));
+
+    let mixed_full = plan(root, SWARM, pr, r#"["Full-CI"]"#)?;
+    ensure!(full.plan.estimated_lem == mixed_full.plan.estimated_lem);
+    ensure!(full.success && !mixed_full.success);
 
     for (repo, event) in [
         (PUBLIC, "workflow_call"),
@@ -186,6 +214,14 @@ fn ci_plan_pr_eligibility_preserves_real_work_and_budget_enforcement() -> Result
     )?;
     ensure!(costly.has("build_test_windows") && costly.has("rust_coverage"));
     ensure!(costly.plan.band == "override-required" && !costly.success);
+
+    fs::create_dir(root.join("xtask"))?;
+    fs::write(root.join("xtask/example.rs"), "")?;
+    git(root, &["add", "xtask"])?;
+    git(root, &["commit", "-qm", "policy"])?;
+    let deep = plan(root, SWARM, pr, r#"["PoLiCy","coverage"]"#)?;
+    ensure!(deep.has("build_test_windows") && deep.has("rust_coverage"));
+    ensure!(deep.plan.band == "override-required" && !deep.success);
 
     fs::write(root.join("flake.nix"), "{}\n")?;
     git(root, &["add", "flake.nix"])?;

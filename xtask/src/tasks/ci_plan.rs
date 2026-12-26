@@ -235,8 +235,7 @@ pub fn run(args: CiPlanArgs) -> Result<()> {
     let mut hits: Vec<RiskPackHit> = Vec::new();
     let mut selected: BTreeMap<String, LaneSelection> = BTreeMap::new();
 
-    let labels_set: BTreeSet<&str> = labels.iter().map(|s| s.as_str()).collect();
-    let want_full_ci = labels_set.contains("full-ci");
+    let want_full_ci = job_requested(&labels, "full-ci");
 
     // Always-on default-PR lanes from the whitelist (frontdoor + cheap
     // policy lanes). Risk packs add to this rather than replacing it.
@@ -276,7 +275,7 @@ pub fn run(args: CiPlanArgs) -> Result<()> {
                 });
             }
         }
-        if want_full_ci || labels_set.contains(name.as_str()) {
+        if want_full_ci || job_requested(&labels, name) {
             for lane_id in &pack.deep_lanes {
                 if let Some(lane) = lane_index.get(lane_id.as_str()) {
                     selected.entry(lane.id.clone()).or_insert_with(|| {
@@ -292,7 +291,7 @@ pub fn run(args: CiPlanArgs) -> Result<()> {
         }
     }
 
-    for (lane, label) in label_selected_lanes(&whitelist, &labels_set) {
+    for (lane, label) in label_selected_lanes(&whitelist, &labels) {
         selected.entry(lane.id.clone()).or_insert_with(|| {
             lane_to_selection(
                 lane,
@@ -322,7 +321,7 @@ pub fn run(args: CiPlanArgs) -> Result<()> {
         &whitelist,
         &mut selected,
         &actuals,
-        &labels_set,
+        &labels,
         &changed,
         &hits,
     );
@@ -434,9 +433,15 @@ pub fn run(args: CiPlanArgs) -> Result<()> {
     Ok(())
 }
 
+// Actions contains() ignores case. Keep the original spelling in receipts
+// and leave explicit budget overrides to budget_label_flags.
+fn job_requested(labels: &[String], name: &str) -> bool {
+    labels.iter().any(|label| label.eq_ignore_ascii_case(name))
+}
+
 fn label_selected_lanes<'a>(
     whitelist: &'a WhitelistFile,
-    labels_set: &BTreeSet<&str>,
+    labels: &[String],
 ) -> Vec<(&'a Lane, &'a str)> {
     whitelist
         .lane
@@ -444,7 +449,7 @@ fn label_selected_lanes<'a>(
         .filter_map(|lane| {
             lane.labels
                 .iter()
-                .find(|label| labels_set.contains(label.as_str()))
+                .find(|label| job_requested(labels, label))
                 .map(|label| (lane, label.as_str()))
         })
         .collect()
@@ -1940,9 +1945,9 @@ mod tests {
     #[test]
     fn label_selected_lanes_follow_whitelist_metadata() {
         let whitelist = route_test_whitelist();
-        let labels_set: BTreeSet<&str> = ["coverage", "windows"].into_iter().collect();
+        let labels = ["coverage".to_string(), "Windows".to_string()];
 
-        let selected = label_selected_lanes(&whitelist, &labels_set)
+        let selected = label_selected_lanes(&whitelist, &labels)
             .into_iter()
             .map(|(lane, label)| (lane.id.clone(), label.to_string()))
             .collect::<Vec<_>>();

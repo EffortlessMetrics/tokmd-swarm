@@ -26,7 +26,9 @@ split or an explicit override label is present.
    `deep_lanes`.
 6. Include any lane whose `policy/ci-lane-whitelist.toml` entry names a
    matching lane-selection label, such as `windows`, `wasm`, `coverage`, or
-   `mutation`.
+   `mutation`. Job and risk-pack labels ignore ASCII case to match GitHub
+   Actions. Receipts preserve the original spelling. Budget acknowledgements
+   and overrides still require the exact label names.
 7. Check PR eligibility before summing runner-multiplied estimates.
    When `GITHUB_EVENT_NAME=pull_request` and `GITHUB_REPOSITORY` identifies
    `EffortlessMetrics/tokmd` or `EffortlessMetrics/tokmd-swarm`, omit jobs
