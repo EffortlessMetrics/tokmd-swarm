@@ -151,10 +151,19 @@ its own text, in this order.
 6. Known boundaries
 7. Verification
 
-In Verification, link to both checked-in records by exact public tag. For
-example, use Markdown destinations
-`https://github.com/EffortlessMetrics/tokmd/blob/v1.16.0/docs/releases/1.16.0-readiness.md`
-and `https://github.com/EffortlessMetrics/tokmd/blob/v1.16.0/docs/releases/1.16.0-ledger.md`.
+Use ordinary paragraphs, lists and inline code in the narrative. Avoid code
+blocks, HTML, additional headings and link definitions. These can hide sections
+or redirect the batch comparison.
+
+In Verification, put the two public links in a separate paragraph. Leave a
+blank line before and after the links. Use one link per line with an unindented,
+plain text label containing letters, numbers, spaces or hyphens.
+
+```markdown
+[Readiness report](https://github.com/EffortlessMetrics/tokmd/blob/v1.16.0/docs/releases/1.16.0-readiness.md)
+[Release ledger](https://github.com/EffortlessMetrics/tokmd/blob/v1.16.0/docs/releases/1.16.0-ledger.md)
+```
+
 Replace the version everywhere for a different release. Record the evidence
 available before the tag. Keep pending observations explicit and add actual
 results during closeout.

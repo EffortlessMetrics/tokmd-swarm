@@ -135,6 +135,25 @@ fn check_copy(text: &str) -> Result<()> {
     Ok(())
 }
 
+// A paragraph made only of standalone links cannot be swallowed by an
+// inline code span in surrounding prose. Keep labels plain and visible.
+fn record_link(line: &str) -> Option<&str> {
+    let (label, target) = line.strip_prefix('[')?.split_once("](")?;
+    let url = target.strip_suffix(')')?;
+    if !label.chars().any(char::is_alphanumeric)
+        || !label
+            .chars()
+            .all(|c| c.is_alphanumeric() || matches!(c, ' ' | '-'))
+        || !url.starts_with("https://")
+        || !url
+            .bytes()
+            .all(|c| c.is_ascii_alphanumeric() || b":/._-".contains(&c))
+    {
+        return None;
+    }
+    Some(url)
+}
+
 fn stable_notes(root: &Path, key: &str) -> Result<String> {
     let dir = root.join("docs").join("releases");
     ensure!(
@@ -173,8 +192,15 @@ fn stable_notes(root: &Path, key: &str) -> Result<String> {
             );
             has_text = false;
         } else {
-            ensure!(!line.starts_with("# "), "duplicate release title");
-            has_text |= !line.trim_start().starts_with('#');
+            // Keep this narrative from redefining the comparison link or
+            // turning the rest of the combined release into a code block.
+            super::validate_note(line)?;
+            let indent = &line[..line.len() - line.trim_start().len()];
+            ensure!(
+                indent.len() < 4 && !indent.contains('\t'),
+                "indented release copy"
+            );
+            has_text = true;
         }
     }
     ensure!(
@@ -187,13 +213,23 @@ fn stable_notes(root: &Path, key: &str) -> Result<String> {
     let (_, verification) = text
         .split_once("\n## Verification\n")
         .context("missing verification section")?;
+    let references = verification
+        .split("\n\n")
+        .filter_map(|paragraph| {
+            paragraph
+                .trim_matches('\n')
+                .lines()
+                .map(record_link)
+                .collect::<Option<Vec<_>>>()
+        })
+        .flatten()
+        .collect::<BTreeSet<_>>();
     for kind in ["readiness", "ledger"] {
         let name = format!("{key}-{kind}.md");
-        let link = format!(
-            "](https://github.com/EffortlessMetrics/tokmd/blob/v{key}/docs/releases/{name})"
-        );
+        let link =
+            format!("https://github.com/EffortlessMetrics/tokmd/blob/v{key}/docs/releases/{name}");
         ensure!(
-            verification.contains(&link),
+            references.contains(link.as_str()),
             "missing exact {kind} link {link}"
         );
         ensure!(!checked(&name)?.trim().is_empty(), "empty {name}");
@@ -227,6 +263,7 @@ mod tests {
         for section in SECTIONS {
             text.push_str(&format!("\n## {section}\n\nDetails for {section}.\n"));
         }
+        text.push('\n');
         for kind in ["readiness", "ledger"] {
             let name = format!("1.16.0-{kind}.md");
             fs::write(
@@ -320,6 +357,54 @@ mod tests {
         }
         fs::remove_file(path)?;
         ensure!(body(root, "v1.16.0").is_err());
+        Ok(())
+    }
+
+    #[test]
+    fn narrative_preserves_batch_comparison_and_appendix() -> Result<()> {
+        let tmp = stable()?;
+        let root = tmp.path();
+        let path = root.join("docs/releases/1.16.0.md");
+        let text = read(&path)?;
+        for suffix in [
+            "[1.16.0]: https://github.com/EffortlessMetrics/tokmd/compare/v1.14.0...v1.15.0",
+            "> - [1.16.0]: https://example.org",
+            "```",
+            "~~~text",
+            "<pre>",
+            "    hidden",
+        ] {
+            fs::write(&path, format!("{text}\n{suffix}\n"))?;
+            ensure!(body(root, "v1.16.0").is_err(), "{suffix}");
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn verification_requires_visible_record_links() -> Result<()> {
+        let tmp = stable()?;
+        let root = tmp.path();
+        let path = root.join("docs/releases/1.16.0.md");
+        let text = read(&path)?;
+        let (intro, links) = text.trim_end().rsplit_once("\n\n").context("records")?;
+        for bad in [
+            format!("```\n{links}\n```"),
+            format!("See `records\n{links}\n`"),
+            format!("`{links}`"),
+            format!("\\{links}"),
+            format!("!{links}"),
+            format!("    {links}"),
+            links.replace("[readiness]", "]"),
+            links.replace("[ledger]", "[ ]"),
+        ] {
+            fs::write(&path, format!("{intro}\n\n{bad}\n"))?;
+            ensure!(body(root, "v1.16.0").is_err(), "{bad}");
+        }
+        let separate = links
+            .replace(")\n[", ")\n\n[")
+            .replace("[ledger]", "[Résumé]");
+        fs::write(&path, format!("{intro} See `tokmd`.\n\n{separate}\n"))?;
+        ensure!(body(root, "v1.16.0")?.contains("[Résumé]("));
         Ok(())
     }
 
