@@ -169,6 +169,7 @@ paths = [
   "xtask/src/tasks/ci_runner_health.rs",
   "xtask/src/tasks/changelog.rs",
   "xtask/src/tasks/changelog/check.rs",
+  "xtask/src/tasks/changelog/check/release.rs",
   "xtask/src/tasks/coverage_receipt.rs",
   "xtask/src/tasks/doc_artifacts.rs",
   "xtask/src/tasks/file_policy.rs",
@@ -517,6 +518,7 @@ paths = [
   "xtask/src/tasks/dates.rs",
   "xtask/src/tasks/changelog.rs",
   "xtask/src/tasks/changelog/check.rs",
+  "xtask/src/tasks/changelog/check/release.rs",
   "xtask/src/tasks/no_panic.rs",
   "xtask/src/tasks/no_panic/**",
   "xtask/src/tasks/ast_shadow_compare/rust_qualification.rs",
@@ -1769,8 +1771,10 @@ paths = [
   ".githooks/pre-push",
   "xtask/src/tasks/changelog.rs",
   "xtask/src/tasks/changelog/check.rs",
+  "xtask/src/tasks/changelog/check/release.rs",
   "xtask/src/tasks/lint_fix.rs",
   "docs/changelog-workflow.md",
+  ".github/workflows/release.yml",
 ]
 packages = ["xtask"]
 proof = ["cargo test --locked -p xtask changelog", "cargo --locked xtask changelog-check", "cargo --locked xtask docs --check"]

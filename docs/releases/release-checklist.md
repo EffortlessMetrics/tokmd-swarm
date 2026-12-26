@@ -130,6 +130,17 @@ version-only change should update the analyzer lock digest and preserve
 the measurements. Review the diff before including the updated receipt in
 the release-preparation PR.
 
+### Check the GitHub Release body
+
+Run `cargo --locked xtask changelog-check --release-tag "$tag"` on the exact
+preparation source. For stable releases follow the
+[release body guide](../changelog-workflow.md#preview-the-github-release-body).
+Review the narrative, the current Changie batch and both evidence links
+together. Reconcile compatibility claims with the accepted scope. For RCs
+check the prerelease notice and the exact candidate tag. Compare the result
+with the published body during release-object verification, allowing GitHub
+to append its generated list under `Merged changes`.
+
 ### Required preflight
 
 Run the repository-native commands against committed source:

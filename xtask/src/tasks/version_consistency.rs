@@ -429,7 +429,7 @@ fn find_workspace_root() -> Result<PathBuf> {
     super::workspace::find_workspace_root(&start)
 }
 
-fn load_workspace_version(workspace_root: &Path) -> Result<String> {
+pub(super) fn load_workspace_version(workspace_root: &Path) -> Result<String> {
     let manifest = read_toml(&workspace_root.join("Cargo.toml"))?;
     let workspace = manifest
         .get("workspace")
