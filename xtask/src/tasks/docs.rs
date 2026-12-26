@@ -256,7 +256,7 @@ mod tests {
     #[test]
     fn only_rewrite_original_standalone_marker_pairs() -> Result<()> {
         for newline in ["\n", "\r\n"] {
-            let intro = "Exemple — <!-- /HELP: lang --> and <!-- HELP: module --> tokens.\n";
+            let intro = "Example — <!-- /HELP: lang --> and <!-- HELP: module --> tokens.\n";
             let mut content = intro.to_owned();
             let mut expected = intro.to_owned();
             for &(command, id) in HELP_MARKERS {
