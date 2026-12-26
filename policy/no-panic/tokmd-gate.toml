@@ -41,25 +41,6 @@ line = 223
 column = 21
 
 [[allow]]
-id = "panic-16106"
-path = "crates/tokmd-gate/src/pointer.rs"
-family = "range_indexing"
-classification = "production"
-owner = "tokmd-gate"
-explanation = "receipted baseline debt; remove or make fallible before expiry"
-expires = "2026-12-31"
-
-[allow.selector]
-kind = "indexing"
-container = "resolve_pointer"
-callee = "[]"
-receiver_fingerprint = "pointer[1 ..]"
-
-[allow.last_seen]
-line = 40
-column = 17
-
-[[allow]]
 id = "panic-16107"
 path = "crates/tokmd-gate/src/ratchet/change.rs"
 family = "expect"
