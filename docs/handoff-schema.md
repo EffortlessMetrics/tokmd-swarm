@@ -85,6 +85,15 @@ The work order distinguishes three byte counts.
   `manifest.json` at `token_estimation.source_bytes` are estimates. Use the
   work order for measured input and output sizes. The head/tail omission count
   excludes whitespace removed by compression and files outside the selection.
+  The `code_audit.overhead_bytes` estimate subtracts the selected-file
+  estimate from the output size with a floor of zero. Both it and
+  `overhead_pct` can be zero when headings are present.
+
+A `head_tail` policy and its reason describe the selection decision. With a
+very small budget the excerpt can contain only a heading and an omission
+marker. The CLI summary and work order report the bytes omitted by the
+limits and warn when those limits removed every source byte. Read the
+source directly or raise the budget and per-file cap before reviewing it.
 
 The link artifacts are packet-local JSON files that point at external review,
 proof, or evidence-packet receipts. They do not copy those external receipts

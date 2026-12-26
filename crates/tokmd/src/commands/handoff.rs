@@ -344,6 +344,9 @@ impl PreparedBundle<'_> {
             "  - Files: {}/{} bundled",
             bundled_files, manifest.total_files
         ));
+        if let Some(summary) = output::omission_summary(payloads.reads) {
+            crate::diagnostic(format_args!("  - {summary}"));
+        }
 
         Ok(())
     }

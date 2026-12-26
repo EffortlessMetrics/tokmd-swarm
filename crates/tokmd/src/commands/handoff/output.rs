@@ -215,6 +215,21 @@ fn push_start_here_section(out: &mut String, links: &HandoffLinkInputs<'_>) {
     }
 }
 
+pub(super) fn omission_summary(reads: BundleReadStats) -> Option<String> {
+    let bytes = reads.omitted_bytes;
+    if bytes == 0 {
+        return None;
+    }
+    let files = reads.omitted_files;
+    let suffix = if files == 1 { "" } else { "s" };
+    let mut summary =
+        format!("Head/tail limits omitted {bytes} source bytes across {files} file{suffix}.");
+    if bytes == reads.source_bytes {
+        summary.push_str(" No source text remains in code.txt. Read the files directly or increase --budget and the per-file cap.");
+    }
+    Some(summary)
+}
+
 fn push_bundle_summary_section(out: &mut String, order: &HandoffWorkOrderInputs<'_>) {
     out.push_str("\n## Bundle Summary\n\n");
     out.push_str(&format!("- Inputs: {}\n", order.inputs.join(", ")));
@@ -252,8 +267,7 @@ fn push_bundle_summary_section(out: &mut String, order: &HandoffWorkOrderInputs<
     let BundleReadStats {
         source_files,
         source_bytes,
-        omitted_files: files,
-        omitted_bytes: bytes,
+        ..
     } = order.reads;
     let suffix = if source_files == 1 { "" } else { "s" };
     out.push_str(&format!(
@@ -264,11 +278,9 @@ fn push_bundle_summary_section(out: &mut String, order: &HandoffWorkOrderInputs<
         order.code_bytes
     ));
     out.push_str("- Byte counts in `map.jsonl` and `token_estimation.source_bytes` in `manifest.json` are estimates.\n");
-    if files > 0 {
-        let suffix = if files == 1 { "" } else { "s" };
-        out.push_str(&format!(
-            "- Head/tail limits omitted {bytes} source bytes across {files} file{suffix}.\n"
-        ));
+    out.push_str("- `code_audit.overhead_bytes` and `overhead_pct` use the selected-file estimate. They can be zero even when headings are present.\n");
+    if let Some(summary) = omission_summary(order.reads) {
+        out.push_str(&format!("- {summary}\n"));
         out.push_str("- Check `code.txt` for omission markers and inspect the source checkout. Use `git diff <base> <head> -- <path>` to review the full change.\n");
     }
 }

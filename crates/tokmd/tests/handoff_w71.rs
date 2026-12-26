@@ -650,3 +650,60 @@ fn handoff_reports_measured_reads_and_output_separately_from_estimates() -> Resu
     }
     Ok(())
 }
+
+#[test]
+fn handoff_distinguishes_empty_excerpts_from_partial_and_complete_output() -> Result<()> {
+    let dir = tempdir()?;
+    let source = dir.path().join("src");
+    fs::create_dir(&source)?;
+    let text = "def only_source():\n    return \"a very specific middle\"\n".repeat(40);
+    fs::write(source.join("only.py"), &text)?;
+    for (budget, all, some) in [
+        ("1", true, true),
+        ("50", false, true),
+        ("10000", false, false),
+    ] {
+        let out = dir.path().join(budget);
+        let run = tokmd_cmd()
+            .current_dir(&source)
+            .args([
+                "handoff",
+                "--config",
+                "none",
+                "--preset",
+                "minimal",
+                "--no-git",
+                "--no-smart-exclude",
+                "--budget",
+                budget,
+                "--max-file-tokens",
+                budget,
+                "--out-dir",
+            ])
+            .arg(&out)
+            .arg(".")
+            .assert()
+            .success();
+        let stderr = std::str::from_utf8(&run.get_output().stderr)?;
+        let order = fs::read_to_string(out.join("work-order.md"))?;
+        let code = fs::read_to_string(out.join("code.txt"))?;
+        ensure!(code.contains("bytes omitted") == some);
+        ensure!(code.contains("def only_source") != all);
+        for message in [stderr, order.as_str()] {
+            ensure!(
+                message.contains("Head/tail limits omitted") == some,
+                "{budget} {message}"
+            );
+            ensure!(
+                message.contains("No source text remains") == all,
+                "{budget} {message}"
+            );
+            if all {
+                ensure!(message.contains(&format!("omitted {} source bytes", text.len())));
+                ensure!(message.contains("--budget"));
+            }
+        }
+        ensure!(order.contains("`code_audit.overhead_bytes`"));
+    }
+    Ok(())
+}
