@@ -29,13 +29,21 @@ complete repair list.
 - an immutable lowercase 40- or 64-character commit-object `affected_base_sha` that is
   an ancestor of the source;
 - the independently resolved source/base commit IDs and object types;
-- a non-empty expected version;
+- a stable version or `X.Y.Z-rc.N` matching the requested release kind, without
+  a `v` prefix or build metadata;
 - `release_kind` (`rc` or `stable`); and
 - command results for the required IDs:
   `identity_check`, `affected_plan`, `proof_plan`, `fmt_check`, `gate_check`, `version_consistency`,
   `publish_surface`, `doc_artifacts`, `docs_check`, `proof_policy`,
   `no_panic`, `workspace_tests`, `clippy`, `cargo_deny`, `publish_dry_run`,
   `browser_tests`, and `browser_wasm_archive`.
+
+The existing `doc_artifacts` observation checks the documentation and renders
+the [GitHub Release body](../changelog-workflow.md#preview-the-github-release-body)
+for the same version. Both checks must succeed and `release-body.md` must be
+nonempty. This preview is part of the preflight archive. It is excluded from
+the public release assets. Historic receipts from earlier workflow revisions
+do not establish this check.
 
 ## Outputs
 

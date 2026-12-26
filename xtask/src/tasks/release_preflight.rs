@@ -178,6 +178,12 @@ fn aggregate(input: PreflightInput) -> Result<ReleasePreflightReceipt> {
         bail!("release preflight release_kind must be `rc` or `stable`");
     }
 
+    if super::release_status::release_kind(input.expected_version.trim())
+        != Some(input.release_kind.as_str())
+    {
+        bail!("release preflight expected_version does not match release_kind");
+    }
+
     let mut by_id = BTreeMap::new();
     let mut empty_ids = Vec::new();
     let mut unknown_ids = Vec::new();
@@ -674,6 +680,34 @@ mod tests {
                 command(CommandStatus::Cancelled),
             ]) == CommandStatus::Failed
         );
+        Ok(())
+    }
+
+    #[test]
+    fn preflight_kind_and_version_must_identify_the_same_release_train() -> Result<()> {
+        for (version, kind, accepted) in [
+            ("1.15.0", "stable", true),
+            ("1.15.0", "rc", false),
+            ("1.16.0-rc.1", "rc", true),
+            ("1.16.0-rc.1", "stable", false),
+            ("1.16.0-rc.01", "rc", false),
+            ("1.16.0-beta.1", "rc", false),
+            ("1.16.0+build", "stable", false),
+            ("v1.16.0", "stable", false),
+        ] {
+            let mut candidate = input(passed_commands())?;
+            candidate.expected_version = version.to_owned();
+            candidate.release_kind = kind.to_owned();
+            let result = aggregate(candidate);
+            if accepted {
+                ensure!(result?.overall == CommandStatus::Passed);
+            } else {
+                let error = result
+                    .err()
+                    .context("a contradictory version and release kind passed")?;
+                ensure!(error.to_string().contains("does not match release_kind"));
+            }
+        }
         Ok(())
     }
 

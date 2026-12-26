@@ -43,6 +43,14 @@ git() {
 cargo() {
     echo "cargo $*" >> calls
     case "$1 $2" in
+        '--locked xtask')
+            [[ "$*" == "--locked xtask changelog-check --release-tag v${EXPECTED_VERSION}" ]] || return 2
+            case "$BODY" in
+                valid) echo "## v${EXPECTED_VERSION}" ;;
+                empty) return 0 ;;
+                failed) echo 'partial release notes'; return 1 ;;
+                *) return 2 ;;
+            esac ;;
         'gate-check '*) sleep 0.03 ;;
         'xtask affected') echo '{"unknown_files":[]}' > "$PREFLIGHT_ROOT/affected.json" ;;
         'metadata --locked') echo '{"packages":[{"name":"tokmd","version":"1.0.0"}]}' ;;
@@ -54,7 +62,7 @@ export -f cargo npm
 
 
 class ReleasePreflightTests(unittest.TestCase):
-    def exercise(self, *, bypass, outcome, version="1.0.0", budget=60):
+    def exercise(self, *, bypass, outcome, version="1.0.0", budget=60, body="valid"):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             env = {
@@ -62,7 +70,7 @@ class ReleasePreflightTests(unittest.TestCase):
                 "GITHUB_ENV": "env", "GITHUB_STEP_SUMMARY": "summary",
                 "SOURCE_SHA": "a" * 40, "AFFECTED_BASE_SHA": "a" * 40,
                 "RELEASE_KIND": "stable", "EXPECTED_VERSION": version,
-                "PROOF_BUDGET_SECONDS": str(budget),
+                "PROOF_BUDGET_SECONDS": str(budget), "BODY": body,
                 "BYPASS_REQUESTED": str(bypass).lower(), "CACHE_OUTCOME": outcome,
             }
 
@@ -100,6 +108,13 @@ class ReleasePreflightTests(unittest.TestCase):
                 self.assertGreater(times["gate_check"], 0)
                 calls = (root / "calls").read_text().splitlines()
                 self.assertIn("cargo test --locked --workspace --all-features", calls)
+                self.assertIn(
+                    f"cargo --locked xtask changelog-check --release-tag v{version}", calls
+                )
+                if body == "valid":
+                    self.assertEqual(
+                        (root / "out/release-body.md").read_text(), f"## v{version}\n"
+                    )
                 self.assertEqual(calls[-1], "npm --prefix web/runner test")
             else:
                 self.assertFalse((root / "calls").exists())
@@ -109,6 +124,12 @@ class ReleasePreflightTests(unittest.TestCase):
         for bypass, outcome in [(True, "skipped"), (False, "failure")]:
             with self.subTest(outcome=outcome):
                 self.assertEqual(self.exercise(bypass=bypass, outcome=outcome), {})
+
+    def test_missing_or_failed_release_body_fails_doc_artifacts(self):
+        for body in ["empty", "failed"]:
+            with self.subTest(body=body):
+                failed = self.exercise(bypass=False, outcome="success", body=body)
+                self.assertEqual(failed, {"doc_artifacts": "failed"})
 
     def test_version_failure_remains_recordable_across_clock_changes(self):
         failed = self.exercise(bypass=True, outcome="skipped", version="1.0.1")

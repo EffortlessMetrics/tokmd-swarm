@@ -204,6 +204,9 @@ pub struct ChangelogCheckArgs {
     /// Preview a nonempty batch for an explicit newer version with the pinned tool
     #[arg(long, value_name = "VERSION")]
     pub batch: Option<String>,
+    /// Render a checked GitHub Release body for the exact workspace tag
+    #[arg(long, value_name = "TAG", conflicts_with = "batch")]
+    pub release_tag: Option<String>,
 }
 
 #[derive(Args, Debug, Clone)]
