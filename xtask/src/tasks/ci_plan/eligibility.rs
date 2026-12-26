@@ -1,0 +1,82 @@
+//! Spend estimates for supported pull request contexts. The catalog and
+//! risk-pack routes also describe jobs that run only outside the PR.
+use super::{BTreeMap, BTreeSet, LaneSelection, RiskPackHit, WhitelistFile, lane_to_selection};
+
+const NIX: &str = "nix_pr_package_gate";
+
+pub(super) fn nix_release_flags(changed: &[String], hits: &[RiskPackHit]) -> (bool, bool) {
+    let nix = changed
+        .iter()
+        .any(|path| matches!(path.as_str(), "flake.nix" | "flake.lock" | "Dockerfile"));
+    let release = hits.iter().any(|pack| pack.name == "release")
+        || changed
+            .iter()
+            .any(|path| path.starts_with("crates/") && path.ends_with("/Cargo.toml"));
+    (nix, release)
+}
+
+pub(super) fn reconcile_pr(
+    whitelist: &WhitelistFile,
+    selected: &mut BTreeMap<String, LaneSelection>,
+    actuals: &BTreeMap<String, Vec<f64>>,
+    labels: &BTreeSet<&str>,
+    changed: &[String],
+    hits: &[RiskPackHit],
+) -> BTreeMap<String, &'static str> {
+    let mut excluded = BTreeMap::new();
+    // Outside a known PR (including release calls and offline plans), keep
+    // the conservative catalog estimate. Never infer the repo from a branch.
+    if std::env::var("GITHUB_EVENT_NAME").as_deref() != Ok("pull_request") {
+        return excluded;
+    }
+    let repo = std::env::var("GITHUB_REPOSITORY").unwrap_or_default();
+    let publication = repo.eq_ignore_ascii_case("EffortlessMetrics/tokmd");
+    if !publication && !repo.eq_ignore_ascii_case("EffortlessMetrics/tokmd-swarm") {
+        return excluded;
+    }
+
+    // Mirror the nix-pr job in ci.yml, including label-free path triggers.
+    let (nix, release) = nix_release_flags(changed, hits);
+    let request_nix = nix
+        || release
+        || labels.iter().any(|name| {
+            ["nix", "release-check", "full-ci"]
+                .iter()
+                .any(|label| name.eq_ignore_ascii_case(label))
+        });
+    for lane in &whitelist.lane {
+        let reason = if lane.id == NIX {
+            if !publication {
+                "publication_repository_only"
+            } else if !request_nix {
+                "nix_trigger_not_selected"
+            } else {
+                selected.entry(lane.id.clone()).or_insert_with(|| {
+                    lane_to_selection(
+                        lane,
+                        &whitelist.runner_multipliers,
+                        actuals,
+                        "publication:nix-pr",
+                    )
+                });
+                continue;
+            }
+        } else if !lane.allowed_triggers.is_empty()
+            && lane.allowed_triggers.iter().all(|event| {
+                matches!(
+                    event.as_str(),
+                    "workflow_call" | "workflow_dispatch" | "push" | "schedule"
+                )
+            })
+        {
+            // Missing or unknown trigger metadata is not proof of ineligibility.
+            "trigger_excludes_pull_request"
+        } else {
+            continue;
+        };
+        if selected.remove(&lane.id).is_some() {
+            excluded.insert(lane.id.clone(), reason);
+        }
+    }
+    excluded
+}

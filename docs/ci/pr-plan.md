@@ -27,7 +27,13 @@ split or an explicit override label is present.
 6. Include any lane whose `policy/ci-lane-whitelist.toml` entry names a
    matching lane-selection label, such as `windows`, `wasm`, `coverage`, or
    `mutation`.
-7. Compute the runner-multiplied LEM estimate per lane and the total.
+7. Check PR eligibility before summing runner-multiplied estimates.
+   When `GITHUB_EVENT_NAME=pull_request` and `GITHUB_REPOSITORY` identifies
+   `EffortlessMetrics/tokmd` or `EffortlessMetrics/tokmd-swarm`, omit jobs
+   restricted to other triggers. Only the publication repo can run the Nix
+   package gate, and only for a Nix or release path or a matching label.
+   Keep the conservative catalog estimate for other or unknown contexts.
+   The route still records skipped jobs and the path flags still drive CI.
 8. Classify the band:
 
    | Band | LEM range |
@@ -161,6 +167,11 @@ proof can be audited without opening the lane whitelist. The estimate fields
 explain policy cost; they do not mean the skipped lane ran, passed, or seeded a
 learned estimate sample:
 
+- `publication_repository_only` records a requested Nix gate on a swarm PR.
+- `nix_trigger_not_selected` records a Nix estimate on a public PR without
+  a matching path or label.
+- `trigger_excludes_pull_request` records a requested lane whose catalog
+  triggers exclude PRs, such as the released WASM consumer.
 - `deep_lane_requires_label` means a matching surface has label-gated deep proof
   that was not requested.
 - `not_selected_by_policy` means the lane matched the changed surface directly,
