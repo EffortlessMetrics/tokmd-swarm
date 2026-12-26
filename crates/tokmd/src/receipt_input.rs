@@ -156,8 +156,9 @@ pub(crate) fn read_configured_baseline(path: &Path) -> Result<String> {
     read_checked(path, Some(FileRole::Baseline), false)
 }
 
-/// Only a directly selected operand can be a pipe. Named pipes still
-/// participate in the reservation checks for the entry and its target.
+/// Only a directly selected operand can be a pipe. One selected by pathname
+/// still participates in the reservation checks for the entry and its target.
+/// One inherited as a descriptor does not: bundle members are regular files.
 pub(crate) fn read_operand(path: &Path, role: Option<FileRole>) -> Result<String> {
     read_checked(path, role, true)
 }
@@ -240,7 +241,7 @@ fn descriptor_name(
         Err(error)
             if matches!(
                 error.kind(),
-                ErrorKind::NotFound | ErrorKind::PermissionDenied
+                ErrorKind::NotFound | ErrorKind::NotADirectory | ErrorKind::PermissionDenied
             ) =>
         {
             Ok(None)
@@ -374,7 +375,11 @@ mod tests {
             descriptor_name(&named, || Ok(path.clone()))?.as_ref(),
             Some(&path)
         );
-        for kind in [ErrorKind::NotFound, ErrorKind::PermissionDenied] {
+        for kind in [
+            ErrorKind::NotFound,
+            ErrorKind::NotADirectory,
+            ErrorKind::PermissionDenied,
+        ] {
             assert_eq!(descriptor_name(&named, || Err(kind.into()))?, None);
         }
         let failure = descriptor_name(&named, || Err(ErrorKind::Other.into()));

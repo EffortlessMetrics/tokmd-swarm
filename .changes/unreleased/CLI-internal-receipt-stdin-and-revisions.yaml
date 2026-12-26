@@ -1,3 +1,3 @@
 component: CLI
 kind: internal
-body: "Read a named file or socket on `/dev/stdin` on macOS, and a file on `/dev/stdin` on Linux whose original pathname is unavailable. Pass revisions that are not legal filenames, such as `HEAD@{2026-01-31 10:00:00}` and `:/text` on Windows, to Git in `diff`. 1.15.0 was not affected."
+body: "Read a named file or socket on `/dev/stdin` on macOS, and a file on `/dev/stdin` on Linux whose original pathname is gone, unsearchable or now passes through a file. Pass revisions that are not legal filenames, such as `HEAD@{2026-01-31 10:00:00}` and `:/text` on Windows, to Git in `diff`. 1.15.0 was not affected."

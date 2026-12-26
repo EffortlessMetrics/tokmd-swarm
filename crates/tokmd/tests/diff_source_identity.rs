@@ -613,6 +613,28 @@ fn stdin_file_is_read_after_only_its_opened_name_is_removed() -> Result<()> {
 
 #[cfg(unix)]
 #[test]
+fn stdin_file_is_read_after_a_file_replaces_its_directory() -> Result<()> {
+    let root = tempdir()?;
+    let to = root.path().join("new.json");
+    fs::write(&to, receipt(25))?;
+    let run = root.path().join("run");
+    fs::create_dir(&run)?;
+    let from = run.join("old.json");
+    fs::write(&from, receipt(10))?;
+    // The second name keeps the file linked, so its first name is looked up.
+    fs::hard_link(&from, root.path().join("backup.json"))?;
+    let file = fs::File::open(&from)?;
+    fs::remove_dir_all(&run)?;
+    fs::write(&run, "")?;
+    stdin_diff(file, &to)
+        .assert()
+        .success()
+        .stdout(predicates::str::contains(r#""delta_code":15"#));
+    Ok(())
+}
+
+#[cfg(unix)]
+#[test]
 fn selected_stdin_socket_is_read() -> Result<()> {
     use std::io::Write;
     // Node connects a child's piped stdin through a socket pair.
