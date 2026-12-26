@@ -524,8 +524,8 @@ paths = [
 packages = ["xtask"]
 proof = [
   # Strict mode: every panic-family finding must be receipted in
-  # policy/no-panic-allowlist.toml. Regenerate the baseline with
-  # `cargo xtask no-panic-baseline` when debt changes.
+  # policy/no-panic-allowlist.toml. Retire obsolete entries and review
+  # individual proposals from `cargo xtask no-panic-propose` for new debt.
   "cargo xtask check-no-panic-family --strict",
   "cargo test -p xtask no_panic --verbose",
   "cargo clippy -p xtask --all-targets -- -D warnings",

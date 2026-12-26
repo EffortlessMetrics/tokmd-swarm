@@ -113,6 +113,10 @@ fn no_panic_workflow_uses_strict_json_output_artifact() {
         .expect("no-panic workflow should be readable");
 
     assert!(
+        workflow.contains("no-panic-propose") && !workflow.contains("no-panic-baseline"),
+        "workflow should guide reviewers to scoped proposals"
+    );
+    assert!(
         workflow.contains("--strict"),
         "workflow should run the no-panic checker in strict mode"
     );
@@ -139,5 +143,73 @@ fn xtask_help_mentions_no_panic_gate() -> std::io::Result<()> {
     assert!(stdout.contains("check-no-panic-family"), "stdout: {stdout}");
     assert!(stdout.contains("no-panic-propose"), "stdout: {stdout}");
     assert!(stdout.contains("no-panic-baseline"), "stdout: {stdout}");
+    Ok(())
+}
+
+#[test]
+fn no_panic_baseline_validates_expiry_before_writing_any_output() -> anyhow::Result<()> {
+    use std::process::Command;
+
+    let temp = tempfile::tempdir()?;
+    let root = temp.path();
+    fs::create_dir(root.join("src"))?;
+    fs::write(
+        root.join("Cargo.toml"),
+        "[package]\nname='expiry_fixture'\nversion='0.0.0'\nedition='2024'\n[workspace]\n",
+    )?;
+    fs::write(
+        root.join("src/lib.rs"),
+        "fn f(x: Option<u8>) { x.unwrap(); }",
+    )?;
+    let run = |args: &[&str]| {
+        Command::new(env!("CARGO_BIN_EXE_xtask"))
+            .current_dir(root)
+            .args([
+                "no-panic-baseline",
+                "--write",
+                "out/page.toml",
+                "--receipt-output",
+                "out/receipt.json",
+            ])
+            .args(args)
+            .output()
+    };
+    let today = time::OffsetDateTime::now_utc().date();
+    let date = today.to_string();
+    let expires = (today + time::Duration::days(7)).to_string();
+    let signed = format!("+{expires}");
+    let invalid: [&[&str]; 5] = [
+        &[],
+        &["--expires", "2000-01-01"],
+        &["--expires", &date],
+        &["--expires", "2027-02-29"],
+        &["--expires", &signed],
+    ];
+    for args in invalid {
+        let output = run(args)?;
+        let err = String::from_utf8_lossy(&output.stderr);
+        assert!(
+            !output.status.success() && err.contains("--expires"),
+            "{args:?} gave {output:?}"
+        );
+        assert!(!root.join("out").exists(), "{args:?} created output");
+    }
+
+    let output = run(&["--expires", &expires])?;
+    assert!(output.status.success(), "{output:?}");
+    let page = fs::read_to_string(root.join("out/page.toml"))?;
+    let receipt = fs::read_to_string(root.join("out/receipt.json"))?;
+    let data: serde_json::Value = serde_json::from_str(&receipt)?;
+    assert_eq!(data.get("entry_count"), Some(&serde_json::json!(1)));
+    assert_eq!(
+        data.get("expires").and_then(serde_json::Value::as_str),
+        Some(expires.as_str())
+    );
+    assert!(page.contains(&format!("expires = \"{expires}\"")));
+
+    assert!(!run(&["--expires", "2000-01-01"])?.status.success());
+    assert_eq!(fs::read_to_string(root.join("out/page.toml"))?, page);
+    assert_eq!(fs::read_to_string(root.join("out/receipt.json"))?, receipt);
+    assert!(!root.join("policy").exists());
     Ok(())
 }

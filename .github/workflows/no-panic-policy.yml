@@ -83,10 +83,9 @@ jobs:
             echo ""
             echo "Strict gate passed."
             echo ""
-            echo "Baseline generation command (run when panic-family debt changes):"
-            echo '```'
-            echo "cargo xtask no-panic-baseline --receipt-output policy/no-panic-baseline-receipt.json"
-            echo '```'
+            echo "Remove obsolete records and review remaining exceptions with their owners."
+            echo 'For new findings, run `cargo xtask no-panic-propose` and review the proposed entries.'
+            echo "See docs/NO_PANIC_POLICY.md for expiry and review steps."
             echo ""
             echo '```'
             cat target/tokmd/reports/no-panic-stderr.txt

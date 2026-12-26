@@ -165,11 +165,24 @@ fn proposed_entries(findings: &[Finding], allowlist: &AllowlistFile) -> Result<(
     Ok((buf, count))
 }
 
+fn validate_baseline_expiry(value: &str, today: time::Date) -> Result<()> {
+    let expiry = dates::parse_date(value)
+        .with_context(|| format!("parse baseline --expires {value:?} as YYYY-MM-DD"))?;
+    // The shared ledger reader accepts a signed year. New receipts promise
+    // exactly YYYY-MM-DD and preserve the supplied string verbatim.
+    if value.len() != 10 || expiry.to_string() != value {
+        bail!("baseline --expires must use YYYY-MM-DD, got {value:?}");
+    }
+    if expiry <= today {
+        bail!("baseline --expires must be after {today} UTC, got {value}");
+    }
+    Ok(())
+}
+
 pub fn run_baseline(args: NoPanicBaselineArgs) -> Result<()> {
+    validate_baseline_expiry(&args.expires, dates::today())?;
     let root = workspace_root()?;
     let findings = scan_workspace(&root)?;
-    dates::parse_date(&args.expires)
-        .with_context(|| format!("parse baseline expires date {:?}", args.expires))?;
 
     let mut unique_findings: BTreeMap<Identity, Finding> = BTreeMap::new();
     for finding in findings {
@@ -269,7 +282,7 @@ fn write_proposed_entry(buf: &mut String, finding: &Finding, id: usize) {
     );
     buf.push_str("owner = \"TODO\"\n");
     buf.push_str("explanation = \"TODO: why this panic-family debt is acceptable for now\"\n");
-    buf.push_str("expires = \"TODO\"          # ISO-8601 (e.g. 2026-12-31)\n\n");
+    buf.push_str("expires = \"TODO\"          # future UTC date (YYYY-MM-DD)\n\n");
 
     write_selector_and_last_seen(buf, finding);
 }
@@ -1087,13 +1100,20 @@ impl Report {
 }
 
 fn evaluate(findings: &[Finding], allowlist: &AllowlistFile) -> Result<Report> {
+    evaluate_on(findings, allowlist, dates::today())
+}
+
+fn evaluate_on(
+    findings: &[Finding],
+    allowlist: &AllowlistFile,
+    today: time::Date,
+) -> Result<Report> {
     let mut report = Report {
         finding_count: findings.len(),
         ..Report::default()
     };
 
     // Shape validation -------------------------------------------------------
-    let today = dates::today();
     let mut seen_ids: BTreeSet<&str> = BTreeSet::new();
     let mut entry_index: BTreeMap<Identity, &AllowEntry> = BTreeMap::new();
     for entry in &allowlist.allow {
@@ -1602,6 +1622,64 @@ receiver_fingerprint = "no::longer::here()"
         let report = evaluate(&[], &allowlist).expect("evaluate");
         assert_eq!(report.stale.len(), 1, "{report:?}");
         assert!(report.has_errors());
+    }
+
+    #[test]
+    fn baseline_requires_a_real_future_day() -> Result<()> {
+        let today = time::macros::date!(2026 - 12 - 31);
+        for invalid in [
+            "",
+            "2026-12-30",
+            "2026-12-31",
+            "2027-02-29",
+            "2027-01-01T00:00:00Z",
+            "+2028-02-29",
+        ] {
+            assert!(
+                validate_baseline_expiry(invalid, today).is_err(),
+                "{invalid}"
+            );
+        }
+        validate_baseline_expiry("2027-01-01", today)?;
+        validate_baseline_expiry("2028-02-29", today)
+    }
+
+    #[test]
+    fn saved_entry_is_valid_through_its_last_utc_day_in_both_modes() -> Result<()> {
+        let findings = parse("fn f() { x.unwrap(); }");
+        let allowlist: AllowlistFile = toml::from_str(
+            r#"
+schema_version = "0.3"
+[[allow]]
+id = "panic-0003"
+path = "test.rs"
+family = "unwrap"
+classification = "test_helper"
+owner = "xtask"
+explanation = "Isolated fixture for the year boundary"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "method_call"
+container = "f"
+callee = "unwrap"
+receiver_fingerprint = "x"
+"#,
+        )?;
+        let last = evaluate_on(&findings, &allowlist, time::macros::date!(2026 - 12 - 31))?;
+        assert_eq!(last.matched_count, 1);
+        assert!(
+            !last.has_errors() && !last.has_blocking_errors(),
+            "{last:?}"
+        );
+
+        let next = evaluate_on(&findings, &allowlist, time::macros::date!(2027 - 01 - 01))?;
+        assert_eq!(next.matched_count, 1);
+        assert_eq!(next.expired.len(), 1);
+        assert_eq!(next.error_count(), 1);
+        assert_eq!(next.blocking_error_count(), 1);
+        assert!(next.has_errors() && next.has_blocking_errors(), "{next:?}");
+        Ok(())
     }
 
     #[test]
