@@ -42,13 +42,38 @@ EXTRACTED = "crates/ripr/src/leaf.rs"
 TS = "editors/vscode/src/extension.ts"
 XTASK = "xtask/src/main.rs"
 EMBEDDED = "xtask/src/example.md"
-CONTROL = {
-    "generated": "crates/ripr/src/generated/table.rs",
-    "test": "crates/ripr/src/nested/tests/check.rs",
-    "fixture": "crates/ripr/src/fixtures/example.rs",
-    "vendored": "crates/ripr/src/vendor/example.rs",
-    "build-output": "xtask/src/out/artifact.rs",
+# Each rule has a path that no other rule excludes. The names below the
+# table are selected by v1 even though they can contain tests and fixtures.
+RULE_CONTROLS = {
+    "**/generated/**": "crates/ripr/src/generated/table.rs",
+    "**/*.generated.rs": "crates/ripr/src/schema.generated.rs",
+    "**/*.generated.ts": "editors/vscode/src/schema.generated.ts",
+    "**/test/**": "xtask/src/test/example.rs",
+    "**/tests/**": "crates/ripr/src/nested/tests/check.rs",
+    "**/*_test.rs": "crates/ripr/src/cli_test.rs",
+    "**/*_tests.rs": "crates/ripr/src/cli_tests.rs",
+    "**/*.test.ts": "editors/vscode/src/client.test.ts",
+    "**/*.spec.ts": "editors/vscode/src/client.spec.ts",
+    "**/fixture/**": "xtask/src/fixture/example.rs",
+    "**/fixtures/**": "crates/ripr/src/fixtures/example.rs",
+    "**/vendor/**": "crates/ripr/src/vendor/example.rs",
+    "**/vendored/**": "xtask/src/vendored/helper.rs",
+    "**/node_modules/**": "editors/vscode/src/node_modules/a/index.ts",
+    "**/dist/**": "editors/vscode/src/dist/index.ts",
+    "**/out/**": "xtask/src/out/artifact.rs",
+    "**/target/**": "crates/ripr/src/target/output.rs",
 }
+# Preserve the representative path per category in earlier proof records.
+CONTROL = {
+    "generated": RULE_CONTROLS["**/generated/**"],
+    "test": RULE_CONTROLS["**/tests/**"],
+    "fixture": RULE_CONTROLS["**/fixtures/**"],
+    "vendored": RULE_CONTROLS["**/vendor/**"],
+    "build-output": RULE_CONTROLS["**/out/**"],
+}
+SELECTED_NAMES = ("tests.rs", "fixtures.rs")
+NAMED_TESTS = "crates/ripr/src/nested/tests.rs"
+NAMED_FIXTURES = "xtask/src/fixtures.rs"
 
 
 def canonical(value):
@@ -166,7 +191,14 @@ def observe(binary, repo, env, exclusions):
     require(len(observed_modules) == len(modules["rows"]), "duplicate module row")
     require(totals == observed_modules, "module identities or totals differ from export")
 
-    return {"repository": identity, "tokmd": exports["tool"], "files": files, "modules": observed_modules}
+    # These are subsets of the measured rows. Do not add them to module
+    # totals or use the basename as a claim about the contents of a file.
+    by_name = {}
+    for name in SELECTED_NAMES:
+        rows = [row for path, row in files.items() if path.rsplit("/", 1)[-1] == name]
+        by_name[name] = {"files": len(rows), "lines": sum(row["lines"] for row in rows)}
+    return {"repository": identity, "tokmd": exports["tool"], "files": files,
+            "modules": observed_modules, "selected_basenames": by_name}
 
 
 def write(root, path, content):
@@ -179,8 +211,12 @@ def corpus(binary, root, env, exclusions):
     root.mkdir()
     git(root, env, "init", "-q", "--template=", "--object-format=sha1")
     git(root, env, "remote", "add", "origin", "https://example.invalid/ripr-profile-corpus.git")
-    for path in (OLD, REMOVED, XTASK, *CONTROL.values()):
+    require(len(exclusions) == len(set(exclusions)) and set(exclusions) == RULE_CONTROLS.keys(),
+            "each exclusion needs a rule control")
+    require(len(set(RULE_CONTROLS.values())) == len(exclusions), "duplicate rule control path")
+    for path in (REMOVED, XTASK, NAMED_FIXTURES, *RULE_CONTROLS.values()):
         write(root, path, "fn example() {}\n")
+    write(root, NAMED_TESTS, "#[test]\nfn example() {}\n")
     write(root, OLD, "fn rename_origin() {}\n")
     write(root, MAIN, "// comment\n\nfn retained() {}\nfn extracted() {}\n")
     write(root, TS, "export const extension = 1;\n")
@@ -188,17 +224,30 @@ def corpus(binary, root, env, exclusions):
     git(root, env, "add", ".")
     git(root, env, "commit", "-qm", "base")
     base = observe(binary, root, env, exclusions)
-    require(set(base["files"]) == {MAIN, OLD, REMOVED, TS, XTASK, EMBEDDED}, "unexpected base selection")
+    common = {MAIN, TS, XTASK, EMBEDDED, NAMED_TESTS, NAMED_FIXTURES}
+    require(set(base["files"]) == common | {OLD, REMOVED}, "unexpected base selection")
+    require(base["selected_basenames"] == {
+        "tests.rs": {"files": 1, "lines": 2},
+        "fixtures.rs": {"files": 1, "lines": 1},
+    }, "selected basename counts differ")
     markdown = base["files"][EMBEDDED]
     require((markdown["lines"], markdown["code"]) == (5, 1), "embedded Rust must count once")
-    require(CONTROL.keys() == EXCLUSIONS.keys(), "missing exclusion control")
-    for category, path in CONTROL.items():
-        other_exclusions = [
-            pattern for key, rules in EXCLUSIONS.items() if key != category for pattern in rules
-        ]
-        control = scan(binary, root, env, "export", other_exclusions)
-        require({row["path"] for row in control["rows"]} == set(base["files"]) | {path},
-                f"{category} control did not change only its own case")
+
+    def check_removal(rules):
+        remaining = [rule for rule in exclusions if rule not in rules]
+        control = scan(binary, root, env, "export", remaining)
+        selected = [row["path"] for row in control["rows"]]
+        expected = set(base["files"]) | {RULE_CONTROLS[rule] for rule in rules}
+        require(len(selected) == len(expected) and set(selected) == expected,
+                f"removing {rules} must select only their own additional files")
+
+    require(CONTROL.keys() == EXCLUSIONS.keys(), "missing category control")
+    for category, rules in EXCLUSIONS.items():
+        require(CONTROL[category] in {RULE_CONTROLS[rule] for rule in rules},
+                f"missing representative file for {category}")
+        check_removal(rules)
+        for pattern in rules:
+            check_removal([pattern])
 
     git(root, env, "mv", OLD, RENAMED)
     git(root, env, "rm", "-q", REMOVED)
@@ -208,8 +257,8 @@ def corpus(binary, root, env, exclusions):
     git(root, env, "commit", "-qm", "head")
     head = observe(binary, root, env, exclusions)
     diff = git(root, env, "diff", "--name-status", "--find-renames=100%", "HEAD^", "HEAD")
-    require(set(head["files"]) == {MAIN, RENAMED, EXTRACTED, TS, XTASK, EMBEDDED},
-            "unexpected head selection")
+    require(set(head["files"]) == common | {RENAMED, EXTRACTED}, "unexpected head selection")
+    require(head["selected_basenames"] == base["selected_basenames"], "split changed name subsets")
     require(f"R100\t{OLD}\t{RENAMED}" in diff.splitlines(), "missing exact rename")
     require(f"D\t{REMOVED}" in diff.splitlines(), "missing deletion")
     require(base["files"][OLD]["blob"] == head["files"][RENAMED]["blob"], "rename lost blob identity")
@@ -230,7 +279,8 @@ def corpus(binary, root, env, exclusions):
         require(str(error) == f"missing or redirected HEAD file: {TS}", "unexpected missing-file failure")
     else:
         raise RuntimeError("accepted a missing tracked file")
-    return {"base": base, "head": head, "changes": diff.splitlines(), "category_controls": CONTROL}
+    return {"base": base, "head": head, "changes": diff.splitlines(),
+            "category_controls": CONTROL, "rule_controls": RULE_CONTROLS}
 
 
 def build_tokmd():
