@@ -67,6 +67,32 @@ fn proof_policy_help_mentions_json_output() -> std::io::Result<()> {
 }
 
 #[test]
+fn proof_policy_runs_the_derived_mutant_target() {
+    let policy = repo_policy();
+    let derived_proof = policy
+        .get("scope")
+        .and_then(toml::Value::as_array)
+        .into_iter()
+        .flatten()
+        .find(|scope| scope.get("name").and_then(toml::Value::as_str) == Some("analysis_derived"))
+        .and_then(|scope| scope.get("proof")?.as_array())
+        .into_iter()
+        .flatten()
+        .filter_map(toml::Value::as_str)
+        .collect::<BTreeSet<_>>();
+    assert!(
+        derived_proof.contains("cargo test -p tokmd-analysis --all-features derived --verbose")
+    );
+    // A name filter matches test names, so it can skip the whole integration target.
+    assert!(derived_proof.contains(
+        "cargo test --locked -p tokmd-analysis --all-features --test mutant_killers --verbose"
+    ));
+    assert!(
+        !derived_proof.contains("cargo test -p tokmd-analysis --all-features mutant --verbose")
+    );
+}
+
+#[test]
 fn proof_policy_includes_current_product_scopes() {
     let value = repo_policy();
     let scopes = value["scope"]
