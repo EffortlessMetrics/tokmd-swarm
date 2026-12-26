@@ -238,11 +238,21 @@ fn release(
     let value = checked(&mut receipt.github_release, evidence.clone(), || {
         let v = api.json(&format!("repos/{PUBLIC}/releases/tags/{}", m.tag))?;
         receipts::release(&v, m)?;
-        if let Some(expected) = body {
-            receipts::check_body(&v, expected)?;
-        }
         Ok(v)
     })?;
+    // The same identity-bound response also carries the asset inventory.
+    // A missing or stale copy must not suppress independent asset checks.
+    if let Some(expected) = body {
+        if receipts::check_body(&value, expected).is_err() {
+            receipt.github_release = state_fact(
+                State::Failed,
+                "The served Release text does not match the verified preflight copy.",
+                Some(evidence.clone()),
+            );
+        }
+    } else {
+        receipt.github_release = not_run("Verify the preflight copy before checking Release text.");
+    }
     checked(&mut receipt.assets, evidence, || {
         receipts::assets(&value, m)
     })
@@ -336,6 +346,10 @@ fn observe(api: &impl Evidence, m: &Manifest, names: &[String], receipt: &mut Re
     let (Some(publisher), Some(consumer)) = (publisher, consumer) else {
         return;
     };
+    if receipt.github_release.state != State::Passed {
+        receipt.finalization = not_run("Verify the tagged Release text before checking latest.");
+        return;
+    }
     let x = receipts::Inputs {
         names,
         publisher: &publisher,

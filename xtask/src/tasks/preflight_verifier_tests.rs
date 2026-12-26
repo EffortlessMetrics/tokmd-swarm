@@ -284,6 +284,9 @@ fn release_inputs_must_not_come_from_untracked_or_ignored_files() -> Result<()> 
         "docs/releases/1.15.0-ledger.md",
         ".changes/1.15.0.md",
         "CHANGELOG.md",
+        ".changie.yaml",
+        ".changie-version",
+        "Cargo.toml",
     ] {
         let path = root.join(file);
         fs::write(&path, "untracked")?;

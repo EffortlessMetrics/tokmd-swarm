@@ -411,6 +411,7 @@ fn check_inputs(root: &Path, m: &Manifest) -> Result<()> {
         ".changie.yaml",
         ".changie-version",
         "CHANGELOG.md",
+        "Cargo.toml",
     ]);
     if m.release_kind == "stable" {
         let key = m.tag.strip_prefix('v').context("missing stable tag")?;

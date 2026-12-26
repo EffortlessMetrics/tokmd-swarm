@@ -282,6 +282,11 @@ trailing newlines are normalized in the API responses. A passing comparison
 establishes the curated prefix and agreement between reads. It does not
 verify the completeness of the generated list of changes.
 
+With a valid release identity but no verified preflight copy, `github_release`
+stays `not_run`. A mismatch with the verified copy gives `failed`. Both cases
+leave finalization unrun. Asset digests and consumers can still be checked
+independently against the identified release.
+
 The trust boundary includes the installed Git, Cargo, GitHub CLI and
 curl (7.84 or newer), the local source and the official service responses.
 Use existing GitHub CLI read access to the two repositories, including

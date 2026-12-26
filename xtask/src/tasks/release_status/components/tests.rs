@@ -89,6 +89,7 @@ impl Evidence for Mock {
             fact: fact(self.preflight, "simulated preflight component"),
             finished: self
                 .preflight_end
+                .filter(|_| self.preflight == State::Passed)
                 .map(|x| hosted::time(&json!(x)))
                 .transpose()?,
             body: (self.preflight == State::Passed).then(|| BODY.to_owned()),
@@ -497,6 +498,9 @@ fn identical_stale_copy_and_late_edits_cannot_establish_readiness() -> Result<()
         }
         let receipt = inspect_fixture(&api, &coords)?;
         ensure!(receipt.github_release.state == State::Failed && !ready(&receipt));
+        ensure!(receipt.assets.state == State::Passed);
+        ensure!(receipt.consumer_proof.state == State::Passed);
+        ensure!(receipt.finalization.state == State::NotRun);
     }
     // The first latest check matches the tag. A change to just the generated
     // appendix during alias inspection must invalidate the prior observation.
@@ -507,6 +511,32 @@ fn identical_stale_copy_and_late_edits_cannot_establish_readiness() -> Result<()
         json!(format!("{BODY}\nReplacement appendix"));
     let receipt = inspect_fixture(&api, &coords)?;
     ensure!(receipt.finalization.state == State::Unavailable && !ready(&receipt));
+    Ok(())
+}
+
+#[test]
+fn unverified_copy_keeps_release_unrun_and_assets_observable() -> Result<()> {
+    let tag = format!("{REPO}/releases/tags/{TAG}");
+    for state in [State::Missing, State::Unavailable, State::Failed] {
+        for served in [json!(null), json!("stale"), json!(BODY)] {
+            let (mut api, mut coords) = fixture()?;
+            if state == State::Missing {
+                coords
+                    .as_object_mut()
+                    .context("manifest")?
+                    .remove("preflight");
+            } else {
+                api.preflight = state;
+            }
+            let response = api.json.get_mut(&tag).context("fixture Release")?;
+            *response.get_mut("body").context("fixture body")? = served;
+            let r = inspect_fixture(&api, &coords)?;
+            ensure!(r.preflight.as_ref().is_some_and(|p| p.state == state));
+            ensure!(r.github_release.state == State::NotRun);
+            ensure!(r.assets.state == State::Passed && r.consumer_proof.state == State::Passed);
+            ensure!(r.finalization.state == State::NotRun && !ready(&r));
+        }
+    }
     Ok(())
 }
 
