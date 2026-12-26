@@ -1,0 +1,3 @@
+component: Packets
+kind: fixed
+body: "Diff coverage no longer counts lines added to documents, configuration, data files and lockfiles as uncovered unless the LCOV report records those files, so coverage percentages and gate results can improve. A change with only such files has no diff coverage gate. Cockpit comments show file names as escaped inline code so they cannot add Markdown to a pull request comment."
