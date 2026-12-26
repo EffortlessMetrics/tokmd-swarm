@@ -22,24 +22,12 @@ pub(super) fn is_comment_line(trimmed: &str, lang: &str) -> bool {
 
 /// Count occurrences of keyword ensuring it's a word boundary.
 pub(super) fn count_keyword(line: &str, keyword: &str) -> usize {
-    let mut count = 0;
-    let mut pos = 0;
-
-    while let Some(idx) = line[pos..].find(keyword) {
-        let abs_pos = pos + idx;
-        // Check it's at word boundary (not part of larger identifier)
-        let before_ok = abs_pos == 0
-            || !line[..abs_pos]
-                .chars()
-                .last()
-                .map(|c| c.is_alphanumeric() || c == '_')
-                .unwrap_or(false);
-
-        if before_ok {
-            count += 1;
-        }
-        pos = abs_pos + keyword.len();
-    }
-
-    count
+    line.match_indices(keyword)
+        .filter(|(pos, _)| {
+            // Check it's at word boundary (not part of larger identifier)
+            line.get(..*pos)
+                .and_then(|before| before.chars().next_back())
+                .is_none_or(|c| !(c.is_alphanumeric() || c == '_'))
+        })
+        .count()
 }

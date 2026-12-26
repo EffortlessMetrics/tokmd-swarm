@@ -26,21 +26,15 @@ pub(super) fn extract_symbols(lines: &[&str]) -> Vec<Symbol> {
 
 fn is_pub_item(trimmed: &str) -> bool {
     // Match pub items, including pub(crate), pub(super), pub(in ...)
-    if !trimmed.starts_with("pub ") && !trimmed.starts_with("pub(") {
-        return false;
-    }
-
-    // Find the part after the pub qualifier
-    let after_pub = if trimmed.starts_with("pub(") {
-        // Find matching close paren
-        if let Some(close) = trimmed.find(')') {
-            trimmed[close + 1..].trim_start()
-        } else {
+    let after_pub = if let Some(rest) = trimmed.strip_prefix("pub ") {
+        rest
+    } else if let Some(restricted) = trimmed.strip_prefix("pub(") {
+        let Some((_, rest)) = restricted.split_once(')') else {
             return false;
-        }
+        };
+        rest.trim_start()
     } else {
-        // "pub " prefix
-        &trimmed[4..]
+        return false;
     };
 
     // Now check for item keywords

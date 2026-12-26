@@ -148,7 +148,7 @@ fn count_c_style_functions(lines: &[&str]) -> (usize, usize) {
         let trimmed = line.trim();
 
         let looks_like_fn = trimmed.ends_with(") {")
-            || (trimmed.ends_with(')') && i + 1 < lines.len() && lines[i + 1].trim() == "{");
+            || (trimmed.ends_with(')') && lines.get(i + 1).is_some_and(|next| next.trim() == "{"));
 
         let is_control = trimmed.starts_with("if ")
             || trimmed.starts_with("if(")

@@ -5,8 +5,8 @@ use super::find_brace_end_at;
 pub(in crate::complexity) fn detect_fn_spans_js(lines: &[&str]) -> Vec<(usize, usize, String)> {
     let mut spans = Vec::new();
     let mut i = 0;
-    while i < lines.len() {
-        let trimmed = lines[i].trim();
+    while let Some(line) = lines.get(i) {
+        let trimmed = line.trim();
         let is_fn = trimmed.starts_with("function ")
             || trimmed.starts_with("async function ")
             || trimmed.starts_with("export function ")
@@ -29,8 +29,7 @@ pub(in crate::complexity) fn detect_fn_spans_js(lines: &[&str]) -> Vec<(usize, u
 }
 
 fn extract_js_fn_name(line: &str) -> String {
-    if let Some(idx) = line.find("function ") {
-        let after = &line[idx + 9..];
+    if let Some((_, after)) = line.split_once("function ") {
         let name: String = after
             .chars()
             .take_while(|c| c.is_alphanumeric() || *c == '_' || *c == '$')
@@ -39,9 +38,9 @@ fn extract_js_fn_name(line: &str) -> String {
             return name;
         }
     }
-    if let Some(paren_idx) = line.find('(') {
-        let before = line[..paren_idx].trim();
+    if let Some((before, _)) = line.split_once('(') {
         let name: String = before
+            .trim()
             .chars()
             .rev()
             .take_while(|c| c.is_alphanumeric() || *c == '_' || *c == '$')
