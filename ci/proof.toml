@@ -1035,6 +1035,25 @@ mutation = true
 coverage = true
 
 [[scope]]
+name = "tokmd_tool_schemas"
+kind = "rust"
+paths = [
+  "crates/tokmd/src/tool_schema.rs",
+  "crates/tokmd/src/cli/parser/tools.rs",
+  "crates/tokmd/src/commands/tools.rs",
+  "crates/tokmd/tests/cli_tools_e2e.rs",
+  "crates/tokmd/tests/cli_tools_stdout.rs",
+  "crates/tokmd/tests/tools_integration.rs",
+]
+packages = ["tokmd"]
+proof = [
+  "cargo test --locked -p tokmd --lib tool_schema::tests:: --verbose",
+  "cargo test --locked -p tokmd --test cli_tools_e2e --test cli_tools_stdout --test tools_integration --verbose",
+]
+coverage = true
+mutation = true
+
+[[scope]]
 name = "native_source_identity"
 kind = "rust"
 paths = [

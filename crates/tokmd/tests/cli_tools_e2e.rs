@@ -200,3 +200,113 @@ fn tools_invalid_format_fails() -> anyhow::Result<()> {
         .failure();
     Ok(())
 }
+
+fn check_property(format: &str, tool: &str, arg: &str, property: &Value) -> anyhow::Result<()> {
+    if let Some(default) = property.get("default") {
+        anyhow::ensure!(
+            format == "jsonschema",
+            "{format} leaked a default for {tool}.{arg}"
+        );
+        anyhow::ensure!(
+            jsonschema::validator_for(property)?.is_valid(default),
+            "{format} {tool}.{arg} has an invalid default"
+        );
+    }
+    match property.get("type").and_then(Value::as_str) {
+        Some("boolean") => {
+            let validator = jsonschema::validator_for(property)?;
+            for flag in [false, true] {
+                anyhow::ensure!(
+                    validator.is_valid(&Value::Bool(flag))
+                        && !validator.is_valid(&Value::String(flag.to_string())),
+                    "{format} {tool}.{arg} must accept {flag} only as a boolean"
+                );
+            }
+        }
+        Some("array") => anyhow::ensure!(
+            property.pointer("/items/type").and_then(Value::as_str) == Some("string"),
+            "{format} {tool}.{arg} needs string elements"
+        ),
+        _ => {}
+    }
+    Ok(())
+}
+
+fn check_invocations(format: &str, name: &str, schema: &Value) -> anyhow::Result<()> {
+    use serde_json::json;
+    let validator = jsonschema::validator_for(schema)?;
+    match name {
+        "diff" => {
+            anyhow::ensure!(validator.is_valid(&json!({"refs":["main","HEAD"]})));
+            anyhow::ensure!(validator.is_valid(&json!({"from":"main","to":"HEAD"})));
+            for refs in [vec![], vec!["main"], vec!["main", "HEAD", "extra"]] {
+                anyhow::ensure!(!validator.is_valid(&json!({"refs":refs})));
+            }
+        }
+        "check-ignore" | "syntax" | "evidence-packet" => {
+            anyhow::ensure!(!validator.is_valid(&json!({"paths":[]})));
+            anyhow::ensure!(validator.is_valid(&json!({"paths":["src","lib.rs"]})));
+        }
+        "analyze" => {
+            anyhow::ensure!(validator.is_valid(&json!({"inputs":["src","lib.rs"], "no_git":true})));
+            anyhow::ensure!(!validator.is_valid(&json!({"inputs":["src"], "no_git":"true"})));
+            anyhow::ensure!(!validator.is_valid(&json!({"inputs":[false]})));
+        }
+        _ => {}
+    }
+    if format == "jsonschema" && matches!(name, "run" | "analyze" | "badge") {
+        let key = if name == "run" { "paths" } else { "inputs" };
+        anyhow::ensure!(
+            schema.pointer(&format!("/properties/{key}/default")) == Some(&json!(["."])),
+            "{name}.{key} needs an array default"
+        );
+    }
+    Ok(())
+}
+
+#[test]
+fn tools_emit_typed_array_items_and_usable_defaults() -> anyhow::Result<()> {
+    for (format, container, schema_key) in [
+        ("jsonschema", "tools", "parameters"),
+        ("openai", "functions", "parameters"),
+        ("anthropic", "tools", "input_schema"),
+    ] {
+        let output = tokmd_cmd().args(["tools", "--format", format]).output()?;
+        anyhow::ensure!(output.status.success());
+        let parsed: Value = serde_json::from_slice(&output.stdout)?;
+        let tools = parsed
+            .get(container)
+            .and_then(Value::as_array)
+            .context("advertised tools")?;
+        let mut seen = std::collections::BTreeSet::new();
+        for tool in tools {
+            let name = tool
+                .get("name")
+                .and_then(Value::as_str)
+                .context("tool name")?;
+            anyhow::ensure!(seen.insert(name), "{format} repeats {name}");
+            let schema = tool.get(schema_key).context("tool schema")?;
+            let properties = schema
+                .get("properties")
+                .and_then(Value::as_object)
+                .context("parameters")?;
+            for (key, property) in properties {
+                check_property(format, name, key, property)?;
+            }
+            check_invocations(format, name, schema)?;
+        }
+        for name in [
+            "diff",
+            "check-ignore",
+            "evidence-packet",
+            "analyze",
+            "badge",
+            "run",
+        ] {
+            anyhow::ensure!(seen.contains(name), "{format} omitted {name}");
+        }
+        #[cfg(feature = "ast")]
+        anyhow::ensure!(seen.contains("syntax"), "{format} omitted syntax");
+    }
+    Ok(())
+}

@@ -25,7 +25,7 @@ pub enum ToolSchemaFormat {
 }
 
 /// Schema version for tool definitions.
-pub const TOOL_SCHEMA_VERSION: u32 = 1;
+pub const TOOL_SCHEMA_VERSION: u32 = 2;
 
 /// Top-level schema output with envelope metadata.
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -83,6 +83,10 @@ pub struct ParameterSchema {
     /// Enum values if applicable.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub enum_values: Option<Vec<String>>,
+
+    /// A positional group that clap accepts only as a whole (e.g. two refs).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub positional_arity: Option<usize>,
 }
 
 /// Build the tool schema from a clap `Command`.
@@ -163,6 +167,18 @@ fn build_parameter_schema(arg: &Arg) -> ParameterSchema {
         Some(enum_values)
     };
 
+    // The number of values for one occurrence of a repeatable option
+    // does not limit how many times a caller may supply that option.
+    let positional_arity = arg
+        .get_num_args()
+        .filter(|range| {
+            arg.is_positional()
+                && param_type == "array"
+                && range.min_values() > 1
+                && range.min_values() == range.max_values()
+        })
+        .map(|range| range.min_values());
+
     ParameterSchema {
         name,
         description,
@@ -170,6 +186,7 @@ fn build_parameter_schema(arg: &Arg) -> ParameterSchema {
         required,
         default,
         enum_values,
+        positional_arity,
     }
 }
 
@@ -197,49 +214,75 @@ pub fn render_output(
     }
 }
 
+/// Describe each repeated CLI value as an individual string. Only the
+/// standalone JSON Schema includes defaults.
+fn render_parameters(tool: &ToolDefinition, include_defaults: bool) -> Value {
+    let properties: BTreeMap<String, Value> = tool
+        .parameters
+        .iter()
+        .map(|p| {
+            let array = p.param_type == "array";
+            let mut property = serde_json::Map::new();
+            property.insert("type".into(), json!(p.param_type));
+            if let Some(desc) = &p.description {
+                property.insert("description".into(), json!(desc));
+            }
+            if include_defaults && let Some(default) = &p.default {
+                let value = match p.param_type.as_str() {
+                    "array" => Some(json!([default])),
+                    "boolean" => default.parse::<bool>().ok().map(Value::Bool),
+                    "integer" => default.parse::<i64>().ok().map(Value::from),
+                    _ => Some(json!(default)),
+                };
+                if let Some(value) = value {
+                    property.insert("default".into(), value);
+                }
+            }
+            if array {
+                let items = match &p.enum_values {
+                    Some(values) => json!({"type": "string", "enum": values}),
+                    None => json!({"type": "string"}),
+                };
+                property.insert("items".into(), items);
+                if let Some(count) = p.positional_arity {
+                    property.insert("minItems".into(), json!(count));
+                    property.insert("maxItems".into(), json!(count));
+                } else if p.required {
+                    property.insert("minItems".into(), json!(1));
+                }
+            } else if p.param_type == "string"
+                && let Some(values) = &p.enum_values
+            {
+                property.insert("enum".into(), json!(values));
+            }
+            (p.name.clone(), Value::Object(property))
+        })
+        .collect();
+
+    let required: Vec<&str> = tool
+        .parameters
+        .iter()
+        .filter(|p| p.required)
+        .map(|p| p.name.as_str())
+        .collect();
+
+    json!({
+        "type": "object",
+        "properties": properties,
+        "required": required,
+    })
+}
+
 /// Render as JSON Schema format.
 fn render_jsonschema(schema: &ToolSchemaOutput, pretty: bool) -> Result<String> {
     let tools_schema: Vec<Value> = schema
         .tools
         .iter()
         .map(|tool| {
-            let properties: BTreeMap<String, Value> = tool
-                .parameters
-                .iter()
-                .map(|p| {
-                    let mut prop = json!({
-                        "type": p.param_type,
-                    });
-
-                    if let Some(desc) = &p.description {
-                        prop["description"] = json!(desc);
-                    }
-                    if let Some(def) = &p.default {
-                        prop["default"] = json!(def);
-                    }
-                    if let Some(enums) = &p.enum_values {
-                        prop["enum"] = json!(enums);
-                    }
-
-                    (p.name.clone(), prop)
-                })
-                .collect();
-
-            let required: Vec<&str> = tool
-                .parameters
-                .iter()
-                .filter(|p| p.required)
-                .map(|p| p.name.as_str())
-                .collect();
-
             json!({
                 "name": tool.name,
                 "description": tool.description,
-                "parameters": {
-                    "type": "object",
-                    "properties": properties,
-                    "required": required,
-                }
+                "parameters": render_parameters(tool, true),
             })
         })
         .collect();
@@ -266,40 +309,10 @@ fn render_openai(schema: &ToolSchemaOutput, pretty: bool) -> Result<String> {
         .tools
         .iter()
         .map(|tool| {
-            let properties: BTreeMap<String, Value> = tool
-                .parameters
-                .iter()
-                .map(|p| {
-                    let mut prop = json!({
-                        "type": p.param_type,
-                    });
-
-                    if let Some(desc) = &p.description {
-                        prop["description"] = json!(desc);
-                    }
-                    if let Some(enums) = &p.enum_values {
-                        prop["enum"] = json!(enums);
-                    }
-
-                    (p.name.clone(), prop)
-                })
-                .collect();
-
-            let required: Vec<&str> = tool
-                .parameters
-                .iter()
-                .filter(|p| p.required)
-                .map(|p| p.name.as_str())
-                .collect();
-
             json!({
                 "name": tool.name,
                 "description": tool.description,
-                "parameters": {
-                    "type": "object",
-                    "properties": properties,
-                    "required": required,
-                }
+                "parameters": render_parameters(tool, false),
             })
         })
         .collect();
@@ -321,40 +334,10 @@ fn render_anthropic(schema: &ToolSchemaOutput, pretty: bool) -> Result<String> {
         .tools
         .iter()
         .map(|tool| {
-            let properties: BTreeMap<String, Value> = tool
-                .parameters
-                .iter()
-                .map(|p| {
-                    let mut prop = json!({
-                        "type": p.param_type,
-                    });
-
-                    if let Some(desc) = &p.description {
-                        prop["description"] = json!(desc);
-                    }
-                    if let Some(enums) = &p.enum_values {
-                        prop["enum"] = json!(enums);
-                    }
-
-                    (p.name.clone(), prop)
-                })
-                .collect();
-
-            let required: Vec<&str> = tool
-                .parameters
-                .iter()
-                .filter(|p| p.required)
-                .map(|p| p.name.as_str())
-                .collect();
-
             json!({
                 "name": tool.name,
                 "description": tool.description,
-                "input_schema": {
-                    "type": "object",
-                    "properties": properties,
-                    "required": required,
-                }
+                "input_schema": render_parameters(tool, false),
             })
         })
         .collect();
@@ -415,6 +398,32 @@ mod tests {
             .find(|tool| tool.name == "sub")
             .expect("subcommand should exist");
         assert_eq!(sub.parameters.len(), 2);
+    }
+
+    #[test]
+    fn repeated_enums_validate_each_item_and_flags_use_native_booleans() -> Result<()> {
+        let cmd = Command::new("test")
+            .arg(
+                Arg::new("kind")
+                    .long("kind")
+                    .action(ArgAction::Append)
+                    .value_parser(["file", "module"])
+                    .default_value("file"),
+            )
+            .arg(
+                Arg::new("flag")
+                    .long("flag")
+                    .action(ArgAction::SetTrue)
+                    .default_value("false"),
+            );
+        let tool = build_tool_definition(&cmd, None);
+        let schema = render_parameters(&tool, true);
+        anyhow::ensure!(schema.pointer("/properties/flag/default") == Some(&json!(false)));
+        anyhow::ensure!(schema.pointer("/properties/kind/default") == Some(&json!(["file"])));
+        let validator = jsonschema::validator_for(&schema)?;
+        anyhow::ensure!(validator.is_valid(&json!({"kind":["file","module"],"flag":false})));
+        anyhow::ensure!(!validator.is_valid(&json!({"kind":["file","invalid"]})));
+        Ok(())
     }
 
     #[test]

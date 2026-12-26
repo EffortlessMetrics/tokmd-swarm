@@ -1,0 +1,3 @@
+component: CLI
+kind: changed
+body: "Tool schema v2 accepts boolean flags and describes repeated arguments as arrays of strings. Single path options such as output_dir still take a string. Pass two values for diff.refs and at least one path for required path lists. The JSON Schema defaults for analyze.inputs, badge.inputs and run.paths are now [\".\"]."

@@ -583,6 +583,28 @@ fn native_path_controls_run_the_changed_integration_targets() -> Result<()> {
 }
 
 #[test]
+fn tool_schema_changes_select_the_producer_and_cli_clients() -> Result<()> {
+    for path in [
+        "crates/tokmd/src/tool_schema.rs",
+        "crates/tokmd/src/cli/parser/tools.rs",
+        "crates/tokmd/src/commands/tools.rs",
+        "crates/tokmd/tests/cli_tools_e2e.rs",
+        "crates/tokmd/tests/cli_tools_stdout.rs",
+        "crates/tokmd/tests/tools_integration.rs",
+    ] {
+        require_proofs_once(
+            &[path],
+            "tokmd_tool_schemas",
+            &[
+                "cargo test --locked -p tokmd --lib tool_schema::tests:: --verbose",
+                "cargo test --locked -p tokmd --test cli_tools_e2e --test cli_tools_stdout --test tools_integration --verbose",
+            ],
+        )?;
+    }
+    Ok(())
+}
+
+#[test]
 fn native_source_identity_runs_the_receipt_and_consumer_tests() -> Result<()> {
     for path in [
         "crates/tokmd-core/src/context_git/repository.rs",
