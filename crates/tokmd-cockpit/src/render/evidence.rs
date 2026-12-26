@@ -176,8 +176,8 @@ impl EvidenceAvailabilityCounts {
 pub(super) fn evidence_counts(receipt: &CockpitReceipt) -> EvidenceAvailabilityCounts {
     let mut counts = EvidenceAvailabilityCounts::default();
 
-    for (_, meta) in review_packet_evidence_gate_specs(receipt) {
-        match evidence_availability_optional(meta) {
+    for (id, meta) in review_packet_evidence_gate_specs(receipt) {
+        match aggregate_availability(id, meta) {
             "available" => counts.available += 1,
             "degraded" => counts.degraded += 1,
             "stale" => counts.stale += 1,
@@ -200,7 +200,7 @@ pub(super) fn review_packet_evidence_capabilities(receipt: &CockpitReceipt) -> V
     let mut missing = Vec::new();
 
     for (id, meta) in review_packet_evidence_gate_specs(receipt) {
-        match evidence_availability_optional(meta) {
+        match aggregate_availability(id, meta) {
             "available" => available.push(id),
             "degraded" => degraded.push(id),
             "stale" => stale.push(id),
@@ -263,7 +263,7 @@ fn evidence_gate(id: &str, meta: Option<&GateMeta>) -> Value {
         Some(meta) => json!({
             "id": id,
             "status": meta.status,
-            "availability": evidence_availability(meta),
+            "availability": aggregate_availability(id, Some(meta)),
             "source": meta.source,
             "commit_match": meta.commit_match,
             "scope": {
@@ -293,6 +293,19 @@ fn evidence_gate(id: &str, meta: Option<&GateMeta>) -> Value {
             "evidence_generated_at_ms": null,
         }),
     }
+}
+
+// A measured file may have fresh evidence even when the gate as a whole
+// missed another file. Keep the per-item freshness calculation separate.
+fn aggregate_availability(id: &str, meta: Option<&GateMeta>) -> &'static str {
+    let availability = evidence_availability_optional(meta);
+    if id == "complexity"
+        && availability == "available"
+        && meta.is_some_and(|gate| gate.scope.tested.len() < gate.scope.relevant.len())
+    {
+        return "degraded";
+    }
+    availability
 }
 
 fn evidence_availability(meta: &GateMeta) -> &'static str {

@@ -390,6 +390,7 @@ Failed in:
     #[test]
     fn a_pending_api_move_cannot_borrow_cli_coverage() {
         let changes = GitChanges {
+            regular_files: Default::default(),
             stats: ["internal/api.rs", "internal/new.rs"]
                 .into_iter()
                 .map(|name| FileStat {
