@@ -5,6 +5,10 @@
 //! non-analysis crates, task registration completeness, and edge-case
 //! argument handling.
 
+#[path = "support/xtask.rs"]
+mod xtask_cli;
+use xtask_cli::run_xtask;
+
 use std::collections::BTreeMap;
 use std::path::PathBuf;
 use std::process::Command;
@@ -16,23 +20,6 @@ use std::process::Command;
 fn workspace_root() -> PathBuf {
     let manifest_dir = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
     manifest_dir.parent().unwrap().to_path_buf()
-}
-
-fn run_xtask(args: &[&str]) -> (String, String, bool) {
-    let root = workspace_root();
-    let output = Command::new("cargo")
-        .arg("run")
-        .arg("-q")
-        .arg("-p")
-        .arg("xtask")
-        .arg("--")
-        .args(args)
-        .current_dir(&root)
-        .output()
-        .expect("failed to run cargo xtask");
-    let stdout = String::from_utf8_lossy(&output.stdout).to_string();
-    let stderr = String::from_utf8_lossy(&output.stderr).to_string();
-    (stdout, stderr, output.status.success())
 }
 
 fn parse_publish_order(stdout: &str) -> Vec<String> {
@@ -199,9 +186,9 @@ fn publish_reconstruct_command_includes_scope_filters() {
 }
 
 #[test]
-fn publish_plan_with_crates_filter() {
+fn publish_plan_with_crates_filter() -> std::io::Result<()> {
     // --crates with a known crate should succeed and include transitive deps.
-    let (stdout, stderr, success) = run_xtask(&["publish", "--plan", "--crates", "tokmd-types"]);
+    let (stdout, stderr, success) = run_xtask(&["publish", "--plan", "--crates", "tokmd-types"])?;
     assert!(
         success,
         "publish --plan --crates tokmd-types should succeed. stderr: {stderr}"
@@ -216,17 +203,19 @@ fn publish_plan_with_crates_filter() {
         !order.iter().any(|n| n == "tokmd"),
         "filtered plan should not include the CLI binary"
     );
+    Ok(())
 }
 
 #[test]
-fn publish_plan_with_nonexistent_crate_fails() {
+fn publish_plan_with_nonexistent_crate_fails() -> std::io::Result<()> {
     let (_, stderr, success) =
-        run_xtask(&["publish", "--plan", "--crates", "nonexistent-crate-xyz"]);
+        run_xtask(&["publish", "--plan", "--crates", "nonexistent-crate-xyz"])?;
     assert!(!success, "plan with nonexistent crate should fail");
     assert!(
         stderr.contains("nonexistent-crate-xyz"),
         "error should mention the bad crate name: {stderr}"
     );
+    Ok(())
 }
 
 // ===========================================================================
@@ -271,9 +260,9 @@ fn docs_task_uses_cargo_run_for_help() {
 }
 
 #[test]
-fn docs_no_flags_does_not_fail() {
+fn docs_no_flags_does_not_fail() -> std::io::Result<()> {
     // Running `cargo xtask docs` (no --check, no --update) should succeed.
-    let (stdout, stderr, success) = run_xtask(&["docs"]);
+    let (stdout, stderr, success) = run_xtask(&["docs"])?;
     assert!(
         success,
         "docs without flags should not error. stderr: {stderr}"
@@ -282,6 +271,7 @@ fn docs_no_flags_does_not_fail() {
         stdout.contains("up to date") || stdout.contains("Updated"),
         "should report status: {stdout}"
     );
+    Ok(())
 }
 
 // ===========================================================================
@@ -371,7 +361,7 @@ fn gate_runtime_guard_allows_curated_jules_provenance() {
 // ===========================================================================
 
 #[test]
-fn bump_same_version_is_noop() {
+fn bump_same_version_is_noop() -> std::io::Result<()> {
     // Read the current workspace version and try bumping to it.
     let root_toml = std::fs::read_to_string(workspace_root().join("Cargo.toml")).unwrap();
     let current_version = root_toml
@@ -384,40 +374,43 @@ fn bump_same_version_is_noop() {
         })
         .expect("should find workspace version");
 
-    let (stdout, _, success) = run_xtask(&["bump", &current_version, "--dry-run"]);
+    let (stdout, _, success) = run_xtask(&["bump", &current_version, "--dry-run"])?;
     assert!(success, "bumping to same version should succeed");
     assert!(
         stdout.contains("Nothing to do") || stdout.contains("already"),
         "same-version bump should be a no-op: {stdout}"
     );
+    Ok(())
 }
 
 #[test]
-fn bump_schema_invalid_format_rejected() {
+fn bump_schema_invalid_format_rejected() -> std::io::Result<()> {
     // Schema bump without '=' separator should fail.
     let (_, stderr, success) =
-        run_xtask(&["bump", "1.0.0", "--dry-run", "--schema", "SCHEMA_VERSION"]);
+        run_xtask(&["bump", "1.0.0", "--dry-run", "--schema", "SCHEMA_VERSION"])?;
     assert!(!success, "schema without = should fail");
     assert!(
         stderr.contains("NAME=VERSION") || stderr.contains("format"),
         "should explain required format: {stderr}"
     );
+    Ok(())
 }
 
 #[test]
-fn bump_schema_non_numeric_version_rejected() {
+fn bump_schema_non_numeric_version_rejected() -> std::io::Result<()> {
     let (_, stderr, success) = run_xtask(&[
         "bump",
         "1.0.0",
         "--dry-run",
         "--schema",
         "SCHEMA_VERSION=abc",
-    ]);
+    ])?;
     assert!(!success, "non-numeric schema version should fail");
     assert!(
         stderr.contains("Invalid") || stderr.contains("abc"),
         "should report parsing failure: {stderr}"
     );
+    Ok(())
 }
 
 #[test]
@@ -504,8 +497,8 @@ fn all_task_modules_declared_in_mod_rs() {
 // ===========================================================================
 
 #[test]
-fn publish_order_envelope_before_sensor() {
-    let (stdout, _, _) = run_xtask(&["publish", "--plan"]);
+fn publish_order_envelope_before_sensor() -> std::io::Result<()> {
+    let (stdout, _, _) = run_xtask(&["publish", "--plan"])?;
     let order = parse_publish_order(&stdout);
     let pos: BTreeMap<&str, usize> = order
         .iter()
@@ -519,10 +512,11 @@ fn publish_order_envelope_before_sensor() {
             "tokmd-envelope must come before tokmd-sensor"
         );
     }
+    Ok(())
 }
 
 #[test]
-fn publish_order_analysis_deps_before_analysis() {
+fn publish_order_analysis_deps_before_analysis() -> std::io::Result<()> {
     // tokmd-analysis's own workspace deps should appear before it.
     let root = workspace_root();
     let cargo_toml = root
@@ -530,7 +524,7 @@ fn publish_order_analysis_deps_before_analysis() {
         .join("tokmd-analysis")
         .join("Cargo.toml");
     if !cargo_toml.exists() {
-        return;
+        return Ok(());
     }
     let content = std::fs::read_to_string(&cargo_toml).unwrap();
     let table: toml::Table = toml::from_str(&content).unwrap();
@@ -545,7 +539,7 @@ fn publish_order_analysis_deps_before_analysis() {
         })
         .unwrap_or_default();
 
-    let (stdout, _, _) = run_xtask(&["publish", "--plan"]);
+    let (stdout, _, _) = run_xtask(&["publish", "--plan"])?;
     let order = parse_publish_order(&stdout);
     let pos: BTreeMap<&str, usize> = order
         .iter()
@@ -555,7 +549,7 @@ fn publish_order_analysis_deps_before_analysis() {
 
     let analysis_pos = match pos.get("tokmd-analysis") {
         Some(&p) => p,
-        None => return,
+        None => return Ok(()),
     };
 
     for dep in &deps {
@@ -566,11 +560,12 @@ fn publish_order_analysis_deps_before_analysis() {
             );
         }
     }
+    Ok(())
 }
 
 #[test]
-fn publish_order_retired_config_before_core_if_present() {
-    let (stdout, _, _) = run_xtask(&["publish", "--plan"]);
+fn publish_order_retired_config_before_core_if_present() -> std::io::Result<()> {
+    let (stdout, _, _) = run_xtask(&["publish", "--plan"])?;
     let order = parse_publish_order(&stdout);
     let pos: BTreeMap<&str, usize> = order
         .iter()
@@ -584,6 +579,7 @@ fn publish_order_retired_config_before_core_if_present() {
             "tokmd-config must come before tokmd-core if it ever appears in a legacy publish plan"
         );
     }
+    Ok(())
 }
 
 // ===========================================================================
@@ -591,9 +587,9 @@ fn publish_order_retired_config_before_core_if_present() {
 // ===========================================================================
 
 #[test]
-fn publish_plan_invalid_exclude_dependency_fails() {
+fn publish_plan_invalid_exclude_dependency_fails() -> std::io::Result<()> {
     // Excluding tokmd-types should fail because many crates depend on it.
-    let (_, stderr, success) = run_xtask(&["publish", "--plan", "--exclude", "tokmd-types"]);
+    let (_, stderr, success) = run_xtask(&["publish", "--plan", "--exclude", "tokmd-types"])?;
     assert!(
         !success,
         "excluding a critical dep (tokmd-types) should fail"
@@ -602,10 +598,11 @@ fn publish_plan_invalid_exclude_dependency_fails() {
         stderr.contains("Cannot exclude") || stderr.contains("depends on"),
         "should explain the dependency violation: {stderr}"
     );
+    Ok(())
 }
 
 #[test]
-fn publish_plan_invalid_from_crate_fails() {
+fn publish_plan_invalid_from_crate_fails() -> std::io::Result<()> {
     // --from with a nonexistent crate should fail (tested on non-plan mode
     // which validates --from against the order).
     let (_, stderr, success) = run_xtask(&[
@@ -614,21 +611,21 @@ fn publish_plan_invalid_from_crate_fails() {
         "--skip-checks",
         "--from",
         "nonexistent-crate",
-    ]);
+    ])?;
     assert!(!success, "--from with nonexistent crate should fail");
     assert!(
         stderr.contains("nonexistent-crate") || stderr.contains("not found"),
         "should report the bad --from crate: {stderr}"
     );
+    Ok(())
 }
 
 #[test]
-fn lint_fix_help_shows_check_and_no_clippy() {
-    let output = Command::new("cargo")
-        .args(["run", "-q", "-p", "xtask", "--", "lint-fix", "--help"])
+fn lint_fix_help_shows_check_and_no_clippy() -> std::io::Result<()> {
+    let output = Command::new(env!("CARGO_BIN_EXE_xtask"))
+        .args(["lint-fix", "--help"])
         .current_dir(workspace_root())
-        .output()
-        .expect("failed to run lint-fix --help");
+        .output()?;
     let stdout = String::from_utf8_lossy(&output.stdout);
     assert!(output.status.success());
     assert!(
@@ -639,15 +636,15 @@ fn lint_fix_help_shows_check_and_no_clippy() {
         stdout.contains("--no-clippy"),
         "lint-fix should have --no-clippy flag"
     );
+    Ok(())
 }
 
 #[test]
-fn trim_target_help_shows_trim_flags() {
-    let output = Command::new("cargo")
-        .args(["run", "-q", "-p", "xtask", "--", "trim-target", "--help"])
+fn trim_target_help_shows_trim_flags() -> std::io::Result<()> {
+    let output = Command::new(env!("CARGO_BIN_EXE_xtask"))
+        .args(["trim-target", "--help"])
         .current_dir(workspace_root())
-        .output()
-        .expect("failed to run trim-target --help");
+        .output()?;
     let stdout = String::from_utf8_lossy(&output.stdout);
     assert!(output.status.success(), "trim-target --help should succeed");
     assert!(
@@ -662,15 +659,15 @@ fn trim_target_help_shows_trim_flags() {
         stdout.contains("--keep-incremental"),
         "trim-target should have --keep-incremental flag"
     );
+    Ok(())
 }
 
 #[test]
-fn sccache_help_shows_wrapper_flags() {
-    let output = Command::new("cargo")
-        .args(["run", "-q", "-p", "xtask", "--", "sccache", "--help"])
+fn sccache_help_shows_wrapper_flags() -> std::io::Result<()> {
+    let output = Command::new(env!("CARGO_BIN_EXE_xtask"))
+        .args(["sccache", "--help"])
         .current_dir(workspace_root())
-        .output()
-        .expect("failed to run sccache --help");
+        .output()?;
     let stdout = String::from_utf8_lossy(&output.stdout);
     assert!(output.status.success(), "sccache --help should succeed");
     for flag in &[
@@ -682,6 +679,7 @@ fn sccache_help_shows_wrapper_flags() {
     ] {
         assert!(stdout.contains(flag), "sccache help should mention {flag}");
     }
+    Ok(())
 }
 
 #[test]
@@ -710,12 +708,11 @@ fn sccache_task_sets_wrapper_and_incremental_policy() {
 }
 
 #[test]
-fn cockpit_help_shows_base_head_format() {
-    let output = Command::new("cargo")
-        .args(["run", "-q", "-p", "xtask", "--", "cockpit", "--help"])
+fn cockpit_help_shows_base_head_format() -> std::io::Result<()> {
+    let output = Command::new(env!("CARGO_BIN_EXE_xtask"))
+        .args(["cockpit", "--help"])
         .current_dir(workspace_root())
-        .output()
-        .expect("failed to run cockpit --help");
+        .output()?;
     let stdout = String::from_utf8_lossy(&output.stdout);
     assert!(output.status.success());
     assert!(stdout.contains("--base"), "cockpit should have --base flag");
@@ -724,4 +721,5 @@ fn cockpit_help_shows_base_head_format() {
         stdout.contains("--format"),
         "cockpit should have --format flag"
     );
+    Ok(())
 }

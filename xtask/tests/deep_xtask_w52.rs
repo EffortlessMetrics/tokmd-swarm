@@ -1,8 +1,11 @@
 //! Deep xtask tests for boundaries checking, docs checking, publish planning,
 //! and schema bumping.
 
+#[path = "support/xtask.rs"]
+mod xtask_cli;
+use xtask_cli::run_xtask;
+
 use std::path::PathBuf;
-use std::process::Command;
 
 /// Find the workspace root by walking up from the xtask manifest directory.
 fn workspace_root() -> PathBuf {
@@ -10,34 +13,17 @@ fn workspace_root() -> PathBuf {
     manifest_dir.parent().unwrap().to_path_buf()
 }
 
-/// Run `cargo xtask <args>` and return (stdout, stderr, success).
-fn run_xtask(args: &[&str]) -> (String, String, bool) {
-    let root = workspace_root();
-    let output = Command::new("cargo")
-        .arg("run")
-        .arg("-q")
-        .arg("-p")
-        .arg("xtask")
-        .arg("--")
-        .args(args)
-        .current_dir(&root)
-        .output()
-        .expect("failed to run cargo xtask");
-    let stdout = String::from_utf8_lossy(&output.stdout).to_string();
-    let stderr = String::from_utf8_lossy(&output.stderr).to_string();
-    (stdout, stderr, output.status.success())
-}
-
 // ΓöÇΓöÇ Boundaries check tests ΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇ
 
 #[test]
-fn boundaries_check_succeeds_on_clean_repo() {
-    let (stdout, stderr, success) = run_xtask(&["boundaries-check"]);
+fn boundaries_check_succeeds_on_clean_repo() -> std::io::Result<()> {
+    let (stdout, stderr, success) = run_xtask(&["boundaries-check"])?;
     assert!(
         success,
         "boundaries-check should pass in a clean repo. stderr: {stderr}"
     );
     assert!(stdout.contains("OK"), "should print OK message: {stdout}");
+    Ok(())
 }
 
 #[test]
@@ -205,9 +191,9 @@ fn docs_reference_cli_has_paired_help_markers() {
 }
 
 #[test]
-fn docs_check_detects_drift_or_passes() {
+fn docs_check_detects_drift_or_passes() -> std::io::Result<()> {
     // --check either succeeds (no drift) or fails with a specific message.
-    let (stdout, stderr, success) = run_xtask(&["docs", "--check"]);
+    let (stdout, stderr, success) = run_xtask(&["docs", "--check"])?;
     if success {
         assert!(
             stdout.contains("up to date"),
@@ -219,35 +205,38 @@ fn docs_check_detects_drift_or_passes() {
             "failure should mention drift: {stderr}"
         );
     }
+    Ok(())
 }
 
 #[test]
-fn docs_task_without_flags_reports_status() {
+fn docs_task_without_flags_reports_status() -> std::io::Result<()> {
     // Running `cargo xtask docs` (no --check, no --update) should still succeed
     // and report the current status.
-    let (stdout, _stderr, success) = run_xtask(&["docs"]);
+    let (stdout, _stderr, success) = run_xtask(&["docs"])?;
     assert!(success, "docs without flags should succeed");
     assert!(
         stdout.contains("up to date") || stdout.contains("Updated"),
         "should report documentation status: {stdout}"
     );
+    Ok(())
 }
 
 // ΓöÇΓöÇ Publish plan tests ΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇ
 
 #[test]
-fn publish_plan_succeeds_and_shows_version() {
-    let (stdout, stderr, success) = run_xtask(&["publish", "--plan"]);
+fn publish_plan_succeeds_and_shows_version() -> std::io::Result<()> {
+    let (stdout, stderr, success) = run_xtask(&["publish", "--plan"])?;
     assert!(success, "publish --plan should succeed. stderr: {stderr}");
     assert!(
         stdout.contains("Workspace version:"),
         "should show workspace version: {stdout}"
     );
+    Ok(())
 }
 
 #[test]
-fn publish_plan_types_before_cli() {
-    let (stdout, _, success) = run_xtask(&["publish", "--plan"]);
+fn publish_plan_types_before_cli() -> std::io::Result<()> {
+    let (stdout, _, success) = run_xtask(&["publish", "--plan"])?;
     assert!(success);
     // tokmd-types (tier 0) must appear before the cli crate tokmd (tier 5)
     let types_pos = stdout.find("tokmd-types");
@@ -259,11 +248,12 @@ fn publish_plan_types_before_cli() {
     if let (Some(types_idx), Some(_cli_idx)) = (types_pos, cli_pos) {
         assert!(types_idx > 0, "tokmd-types should be in the plan");
     }
+    Ok(())
 }
 
 #[test]
-fn publish_plan_excludes_xtask_and_fuzz() {
-    let (stdout, _, success) = run_xtask(&["publish", "--plan", "--verbose"]);
+fn publish_plan_excludes_xtask_and_fuzz() -> std::io::Result<()> {
+    let (stdout, _, success) = run_xtask(&["publish", "--plan", "--verbose"])?;
     assert!(success);
     // xtask and fuzz should appear in exclusions, not in publish order
     assert!(
@@ -274,11 +264,12 @@ fn publish_plan_excludes_xtask_and_fuzz() {
         stdout.contains("xtask") || stdout.contains("IsXtask"),
         "xtask should appear in excluded crates"
     );
+    Ok(())
 }
 
 #[test]
-fn publish_plan_crate_count_is_positive() {
-    let (stdout, _, success) = run_xtask(&["publish", "--plan"]);
+fn publish_plan_crate_count_is_positive() -> std::io::Result<()> {
+    let (stdout, _, success) = run_xtask(&["publish", "--plan"])?;
     assert!(success);
     // Parse the "Publish order (N crates):" line
     let count_line = stdout
@@ -292,50 +283,54 @@ fn publish_plan_crate_count_is_positive() {
         .and_then(|n| n.parse().ok())
         .unwrap_or(0);
     assert!(num > 0, "should plan to publish at least one crate");
+    Ok(())
 }
 
 #[test]
-fn publish_plan_verbose_shows_exclusion_reasons() {
-    let (stdout, _, success) = run_xtask(&["publish", "--plan", "--verbose"]);
+fn publish_plan_verbose_shows_exclusion_reasons() -> std::io::Result<()> {
+    let (stdout, _, success) = run_xtask(&["publish", "--plan", "--verbose"])?;
     assert!(success);
     // Verbose output should include exclusion reason annotations
     assert!(
         stdout.contains("Excluded crates"),
         "verbose output should list excluded crates section"
     );
+    Ok(())
 }
 
 // ΓöÇΓöÇ Schema bump tests ΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇ
 
 #[test]
-fn bump_dry_run_detects_schema_locations() {
+fn bump_dry_run_detects_schema_locations() -> std::io::Result<()> {
     let (stdout, _, success) = run_xtask(&[
         "bump",
         "99.99.99",
         "--dry-run",
         "--schema",
         "SCHEMA_VERSION=99",
-    ]);
+    ])?;
     assert!(success, "bump --dry-run with schema should succeed");
     assert!(stdout.contains("SCHEMA_VERSION"));
     assert!(stdout.contains("99"));
     assert!(stdout.contains("DRY RUN"));
+    Ok(())
 }
 
 #[test]
-fn bump_dry_run_rejects_unknown_schema_constant() {
+fn bump_dry_run_rejects_unknown_schema_constant() -> std::io::Result<()> {
     let (_, stderr, success) = run_xtask(&[
         "bump",
         "99.99.99",
         "--dry-run",
         "--schema",
         "NONEXISTENT_SCHEMA=1",
-    ]);
+    ])?;
     assert!(!success, "unknown schema constant should fail");
     assert!(
         stderr.contains("Unknown schema constant") || stderr.contains("NONEXISTENT_SCHEMA"),
         "should mention unknown constant: {stderr}"
     );
+    Ok(())
 }
 
 #[test]
@@ -360,8 +355,8 @@ fn bump_schema_constants_exist_in_source() {
 }
 
 #[test]
-fn bump_dry_run_shows_current_and_new_version() {
-    let (stdout, _, success) = run_xtask(&["bump", "88.77.66", "--dry-run"]);
+fn bump_dry_run_shows_current_and_new_version() -> std::io::Result<()> {
+    let (stdout, _, success) = run_xtask(&["bump", "88.77.66", "--dry-run"])?;
     assert!(success);
     assert!(
         stdout.contains("Current version:"),
@@ -372,4 +367,5 @@ fn bump_dry_run_shows_current_and_new_version() {
         stdout.contains("Planned changes"),
         "should show planned changes"
     );
+    Ok(())
 }

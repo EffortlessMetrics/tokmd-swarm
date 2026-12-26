@@ -1,28 +1,14 @@
+#[path = "support/xtask.rs"]
+mod xtask_cli;
+use xtask_cli::run_xtask;
+
 use std::collections::BTreeSet;
 use std::fs;
 use std::path::PathBuf;
-use std::process::Command;
 
 fn workspace_root() -> PathBuf {
     let manifest_dir = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
     manifest_dir.parent().unwrap().to_path_buf()
-}
-
-fn run_xtask(args: &[&str]) -> (String, String, bool) {
-    let root = workspace_root();
-    let output = Command::new("cargo")
-        .arg("run")
-        .arg("-q")
-        .arg("-p")
-        .arg("xtask")
-        .arg("--")
-        .args(args)
-        .current_dir(&root)
-        .output()
-        .expect("failed to run cargo xtask");
-    let stdout = String::from_utf8_lossy(&output.stdout).to_string();
-    let stderr = String::from_utf8_lossy(&output.stderr).to_string();
-    (stdout, stderr, output.status.success())
 }
 
 fn repo_policy() -> toml::Value {
@@ -32,8 +18,8 @@ fn repo_policy() -> toml::Value {
 }
 
 #[test]
-fn proof_policy_check_accepts_repo_policy() {
-    let (stdout, stderr, success) = run_xtask(&["proof-policy", "--check"]);
+fn proof_policy_check_accepts_repo_policy() -> std::io::Result<()> {
+    let (stdout, stderr, success) = run_xtask(&["proof-policy", "--check"])?;
 
     assert!(success, "proof-policy --check failed. stderr: {stderr}");
     assert!(stdout.contains("Proof policy OK"), "stdout: {stdout}");
@@ -66,16 +52,18 @@ fn proof_policy_check_accepts_repo_policy() {
         stdout.contains("pr-artifact-fast-proof-run"),
         "stdout: {stdout}"
     );
+    Ok(())
 }
 
 #[test]
-fn proof_policy_help_mentions_json_output() {
-    let (stdout, stderr, success) = run_xtask(&["proof-policy", "--help"]);
+fn proof_policy_help_mentions_json_output() -> std::io::Result<()> {
+    let (stdout, stderr, success) = run_xtask(&["proof-policy", "--help"])?;
 
     assert!(success, "proof-policy --help failed. stderr: {stderr}");
     assert!(stdout.contains("--check"), "stdout: {stdout}");
     assert!(stdout.contains("--json"), "stdout: {stdout}");
     assert!(stdout.contains("--json-output"), "stdout: {stdout}");
+    Ok(())
 }
 
 #[test]
@@ -463,8 +451,8 @@ fn proof_policy_declares_advisory_fast_proof_run_rule() {
 }
 
 #[test]
-fn proof_policy_json_reports_current_schema() {
-    let (stdout, stderr, success) = run_xtask(&["proof-policy", "--json"]);
+fn proof_policy_json_reports_current_schema() -> std::io::Result<()> {
+    let (stdout, stderr, success) = run_xtask(&["proof-policy", "--json"])?;
 
     assert!(success, "proof-policy --json failed. stderr: {stderr}");
     let value: serde_json::Value =
@@ -508,10 +496,11 @@ fn proof_policy_json_reports_current_schema() {
     assert_eq!(value["proof_run"]["pr"]["profile"], "fast");
     assert_eq!(value["proof_run"]["pr"]["required"], false);
     assert_eq!(value["proof_run"]["pr"]["artifact_name"], "fast-proof-run");
+    Ok(())
 }
 
 #[test]
-fn proof_policy_json_output_writes_report_artifact() {
+fn proof_policy_json_output_writes_report_artifact() -> std::io::Result<()> {
     let root = workspace_root();
     let path = root
         .join("target")
@@ -523,7 +512,7 @@ fn proof_policy_json_output_writes_report_artifact() {
 
     let path_arg = path.to_string_lossy().to_string();
     let (stdout, stderr, success) =
-        run_xtask(&["proof-policy", "--json", "--json-output", &path_arg]);
+        run_xtask(&["proof-policy", "--json", "--json-output", &path_arg])?;
 
     assert!(
         success,
@@ -540,12 +529,14 @@ fn proof_policy_json_output_writes_report_artifact() {
 
     assert_eq!(written_json["schema"], "tokmd.proof_policy.v1");
     assert_eq!(written_json, stdout_json);
+    Ok(())
 }
 
 #[test]
-fn xtask_help_mentions_proof_policy() {
-    let (stdout, stderr, success) = run_xtask(&["--help"]);
+fn xtask_help_mentions_proof_policy() -> std::io::Result<()> {
+    let (stdout, stderr, success) = run_xtask(&["--help"])?;
 
     assert!(success, "xtask --help failed. stderr: {stderr}");
     assert!(stdout.contains("proof-policy"), "stdout: {stdout}");
+    Ok(())
 }

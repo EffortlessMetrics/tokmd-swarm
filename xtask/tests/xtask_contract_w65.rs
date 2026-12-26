@@ -4,6 +4,10 @@
 //! docs validation, schema version extraction, gate steps, lint-fix structure,
 //! CLI argument parsing, workspace metadata contracts, and BDD scenarios.
 
+#[path = "support/xtask.rs"]
+mod xtask_cli;
+use xtask_cli::run_xtask;
+
 use std::collections::BTreeSet;
 use std::path::PathBuf;
 use std::process::Command;
@@ -15,23 +19,6 @@ use std::process::Command;
 fn workspace_root() -> PathBuf {
     let manifest_dir = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
     manifest_dir.parent().unwrap().to_path_buf()
-}
-
-fn run_xtask(args: &[&str]) -> (String, String, bool) {
-    let root = workspace_root();
-    let output = Command::new("cargo")
-        .arg("run")
-        .arg("-q")
-        .arg("-p")
-        .arg("xtask")
-        .arg("--")
-        .args(args)
-        .current_dir(&root)
-        .output()
-        .expect("failed to run cargo xtask");
-    let stdout = String::from_utf8_lossy(&output.stdout).to_string();
-    let stderr = String::from_utf8_lossy(&output.stderr).to_string();
-    (stdout, stderr, output.status.success())
 }
 
 fn read_root_cargo_toml() -> toml::Table {
@@ -85,18 +72,19 @@ fn parse_publish_order(stdout: &str) -> Vec<String> {
 // ===========================================================================
 
 #[test]
-fn publish_plan_succeeds() {
-    let (stdout, stderr, success) = run_xtask(&["publish", "--plan"]);
+fn publish_plan_succeeds() -> std::io::Result<()> {
+    let (stdout, stderr, success) = run_xtask(&["publish", "--plan"])?;
     assert!(success, "publish --plan failed. stderr: {stderr}");
     assert!(
         stdout.contains("Publish order"),
         "should contain publish order: {stdout}"
     );
+    Ok(())
 }
 
 #[test]
-fn publish_plan_types_before_scan() {
-    let (stdout, _, _) = run_xtask(&["publish", "--plan"]);
+fn publish_plan_types_before_scan() -> std::io::Result<()> {
+    let (stdout, _, _) = run_xtask(&["publish", "--plan"])?;
     let order = parse_publish_order(&stdout);
     let types_pos = order.iter().position(|n| n == "tokmd-types");
     let scan_pos = order.iter().position(|n| n == "tokmd-scan");
@@ -106,44 +94,48 @@ fn publish_plan_types_before_scan() {
             "tokmd-types (pos {t}) must come before tokmd-scan (pos {s})"
         );
     }
+    Ok(())
 }
 
 #[test]
-fn publish_plan_types_before_model() {
-    let (stdout, _, _) = run_xtask(&["publish", "--plan"]);
+fn publish_plan_types_before_model() -> std::io::Result<()> {
+    let (stdout, _, _) = run_xtask(&["publish", "--plan"])?;
     let order = parse_publish_order(&stdout);
     let types_pos = order.iter().position(|n| n == "tokmd-types");
     let model_pos = order.iter().position(|n| n == "tokmd-model");
     if let (Some(t), Some(m)) = (types_pos, model_pos) {
         assert!(t < m, "tokmd-types must come before tokmd-model");
     }
+    Ok(())
 }
 
 #[test]
-fn publish_plan_scan_before_format() {
-    let (stdout, _, _) = run_xtask(&["publish", "--plan"]);
+fn publish_plan_scan_before_format() -> std::io::Result<()> {
+    let (stdout, _, _) = run_xtask(&["publish", "--plan"])?;
     let order = parse_publish_order(&stdout);
     let scan_pos = order.iter().position(|n| n == "tokmd-scan");
     let format_pos = order.iter().position(|n| n == "tokmd-format");
     if let (Some(s), Some(f)) = (scan_pos, format_pos) {
         assert!(s < f, "tokmd-scan must come before tokmd-format");
     }
+    Ok(())
 }
 
 #[test]
-fn publish_plan_core_before_cli() {
-    let (stdout, _, _) = run_xtask(&["publish", "--plan"]);
+fn publish_plan_core_before_cli() -> std::io::Result<()> {
+    let (stdout, _, _) = run_xtask(&["publish", "--plan"])?;
     let order = parse_publish_order(&stdout);
     let core_pos = order.iter().position(|n| n == "tokmd-core");
     let cli_pos = order.iter().position(|n| n == "tokmd");
     if let (Some(c), Some(cli)) = (core_pos, cli_pos) {
         assert!(c < cli, "tokmd-core must come before tokmd (CLI)");
     }
+    Ok(())
 }
 
 #[test]
-fn publish_plan_no_duplicates() {
-    let (stdout, _, _) = run_xtask(&["publish", "--plan"]);
+fn publish_plan_no_duplicates() -> std::io::Result<()> {
+    let (stdout, _, _) = run_xtask(&["publish", "--plan"])?;
     let order = parse_publish_order(&stdout);
     let unique: BTreeSet<&str> = order.iter().map(|s| s.as_str()).collect();
     assert_eq!(
@@ -151,11 +143,12 @@ fn publish_plan_no_duplicates() {
         unique.len(),
         "publish plan should not have duplicates"
     );
+    Ok(())
 }
 
 #[test]
-fn publish_plan_all_crates_start_with_tokmd() {
-    let (stdout, _, _) = run_xtask(&["publish", "--plan"]);
+fn publish_plan_all_crates_start_with_tokmd() -> std::io::Result<()> {
+    let (stdout, _, _) = run_xtask(&["publish", "--plan"])?;
     let order = parse_publish_order(&stdout);
     for name in &order {
         assert!(
@@ -163,41 +156,45 @@ fn publish_plan_all_crates_start_with_tokmd() {
             "unexpected crate in publish plan: {name}"
         );
     }
+    Ok(())
 }
 
 #[test]
-fn publish_plan_excludes_xtask() {
-    let (stdout, _, _) = run_xtask(&["publish", "--plan"]);
+fn publish_plan_excludes_xtask() -> std::io::Result<()> {
+    let (stdout, _, _) = run_xtask(&["publish", "--plan"])?;
     let order = parse_publish_order(&stdout);
     assert!(
         !order.contains(&"xtask".to_string()),
         "xtask should not be in publish plan"
     );
+    Ok(())
 }
 
 #[test]
-fn publish_plan_excludes_fuzz() {
-    let (stdout, _, _) = run_xtask(&["publish", "--plan"]);
+fn publish_plan_excludes_fuzz() -> std::io::Result<()> {
+    let (stdout, _, _) = run_xtask(&["publish", "--plan"])?;
     let order = parse_publish_order(&stdout);
     assert!(
         !order.iter().any(|n| n == "tokmd-fuzz" || n == "fuzz"),
         "fuzz crate should not be in publish plan"
     );
+    Ok(())
 }
 
 #[test]
-fn publish_plan_crate_count_positive() {
-    let (stdout, _, _) = run_xtask(&["publish", "--plan"]);
+fn publish_plan_crate_count_positive() -> std::io::Result<()> {
+    let (stdout, _, _) = run_xtask(&["publish", "--plan"])?;
     let order = parse_publish_order(&stdout);
     assert!(
         !order.is_empty(),
         "publish plan must include at least one crate"
     );
+    Ok(())
 }
 
 #[test]
-fn publish_plan_verbose_lists_exclusion_reasons() {
-    let (stdout, _, success) = run_xtask(&["publish", "--plan", "--verbose"]);
+fn publish_plan_verbose_lists_exclusion_reasons() -> std::io::Result<()> {
+    let (stdout, _, success) = run_xtask(&["publish", "--plan", "--verbose"])?;
     assert!(success);
     assert!(
         stdout.contains("Excluded crates"),
@@ -207,23 +204,26 @@ fn publish_plan_verbose_lists_exclusion_reasons() {
         stdout.contains("IsXtask") || stdout.contains("xtask"),
         "should mention xtask exclusion"
     );
+    Ok(())
 }
 
 #[test]
-fn publish_plan_shows_workspace_version() {
-    let (stdout, _, success) = run_xtask(&["publish", "--plan"]);
+fn publish_plan_shows_workspace_version() -> std::io::Result<()> {
+    let (stdout, _, success) = run_xtask(&["publish", "--plan"])?;
     assert!(success);
     assert!(stdout.contains("Workspace version:"));
+    Ok(())
 }
 
 #[test]
-fn publish_plan_shows_execution_command() {
-    let (stdout, _, success) = run_xtask(&["publish", "--plan"]);
+fn publish_plan_shows_execution_command() -> std::io::Result<()> {
+    let (stdout, _, success) = run_xtask(&["publish", "--plan"])?;
     assert!(success);
     assert!(
         stdout.contains("To execute this plan"),
         "should show execution command"
     );
+    Ok(())
 }
 
 // ===========================================================================
@@ -231,10 +231,11 @@ fn publish_plan_shows_execution_command() {
 // ===========================================================================
 
 #[test]
-fn boundaries_check_passes_on_clean_repo() {
-    let (stdout, stderr, success) = run_xtask(&["boundaries-check"]);
+fn boundaries_check_passes_on_clean_repo() -> std::io::Result<()> {
+    let (stdout, stderr, success) = run_xtask(&["boundaries-check"])?;
     assert!(success, "boundaries-check should pass. stderr: {stderr}");
     assert!(stdout.contains("OK"));
+    Ok(())
 }
 
 #[test]
@@ -368,8 +369,8 @@ fn docs_reference_cli_has_paired_markers() {
 }
 
 #[test]
-fn docs_check_succeeds_or_reports_drift() {
-    let (stdout, stderr, success) = run_xtask(&["docs", "--check"]);
+fn docs_check_succeeds_or_reports_drift() -> std::io::Result<()> {
+    let (stdout, stderr, success) = run_xtask(&["docs", "--check"])?;
     if success {
         assert!(stdout.contains("up to date"));
     } else {
@@ -378,16 +379,18 @@ fn docs_check_succeeds_or_reports_drift() {
             "failure should mention drift: {stderr}"
         );
     }
+    Ok(())
 }
 
 #[test]
-fn docs_without_flags_reports_status() {
-    let (stdout, _stderr, success) = run_xtask(&["docs"]);
+fn docs_without_flags_reports_status() -> std::io::Result<()> {
+    let (stdout, _stderr, success) = run_xtask(&["docs"])?;
     assert!(success, "docs without flags should succeed");
     assert!(
         stdout.contains("up to date") || stdout.contains("Updated"),
         "should report documentation status"
     );
+    Ok(())
 }
 
 // ===========================================================================
@@ -457,33 +460,35 @@ fn schema_version_handoff_exists() {
 }
 
 #[test]
-fn bump_dry_run_validates_known_schema_constants() {
+fn bump_dry_run_validates_known_schema_constants() -> std::io::Result<()> {
     let (stdout, _, success) = run_xtask(&[
         "bump",
         "99.99.99",
         "--dry-run",
         "--schema",
         "SCHEMA_VERSION=99",
-    ]);
+    ])?;
     assert!(success, "bump --dry-run with schema should succeed");
     assert!(stdout.contains("SCHEMA_VERSION"));
     assert!(stdout.contains("99"));
+    Ok(())
 }
 
 #[test]
-fn bump_dry_run_rejects_unknown_schema() {
+fn bump_dry_run_rejects_unknown_schema() -> std::io::Result<()> {
     let (_, stderr, success) = run_xtask(&[
         "bump",
         "99.99.99",
         "--dry-run",
         "--schema",
         "FAKE_VERSION=1",
-    ]);
+    ])?;
     assert!(!success, "unknown schema constant should fail");
     assert!(
         stderr.contains("Unknown schema constant") || stderr.contains("FAKE_VERSION"),
         "should mention unknown constant"
     );
+    Ok(())
 }
 
 // ===========================================================================
@@ -543,63 +548,66 @@ fn gate_excludes_python_crate() {
 // ===========================================================================
 
 #[test]
-fn cli_help_succeeds_and_mentions_tasks() {
-    let output = Command::new("cargo")
-        .args(["run", "-q", "-p", "xtask", "--", "--help"])
+fn cli_help_succeeds_and_mentions_tasks() -> std::io::Result<()> {
+    let output = Command::new(env!("CARGO_BIN_EXE_xtask"))
+        .args(["--help"])
         .current_dir(workspace_root())
-        .output()
-        .unwrap();
+        .output()?;
     assert!(output.status.success());
     let stdout = String::from_utf8_lossy(&output.stdout);
     assert!(stdout.contains("Development tasks for tokmd"));
+    Ok(())
 }
 
 #[test]
-fn cli_bump_requires_version() {
-    let (_, stderr, success) = run_xtask(&["bump"]);
+fn cli_bump_requires_version() -> std::io::Result<()> {
+    let (_, stderr, success) = run_xtask(&["bump"])?;
     assert!(!success);
     assert!(stderr.contains("required") || stderr.contains("Usage"));
+    Ok(())
 }
 
 #[test]
-fn cli_publish_plan_flag_accepted() {
-    let (_, _, success) = run_xtask(&["publish", "--plan"]);
+fn cli_publish_plan_flag_accepted() -> std::io::Result<()> {
+    let (_, _, success) = run_xtask(&["publish", "--plan"])?;
     assert!(success, "--plan flag should be accepted");
+    Ok(())
 }
 
 #[test]
-fn cli_unknown_subcommand_fails() {
-    let (_, stderr, success) = run_xtask(&["nonexistent-command-xyz"]);
+fn cli_unknown_subcommand_fails() -> std::io::Result<()> {
+    let (_, stderr, success) = run_xtask(&["nonexistent-command-xyz"])?;
     assert!(!success);
     assert!(
         stderr.contains("error") || stderr.contains("unrecognized"),
         "should show error for unknown subcommand"
     );
+    Ok(())
 }
 
 #[test]
-fn cli_gate_help_shows_check_flag() {
-    let output = Command::new("cargo")
-        .args(["run", "-q", "-p", "xtask", "--", "gate", "--help"])
+fn cli_gate_help_shows_check_flag() -> std::io::Result<()> {
+    let output = Command::new(env!("CARGO_BIN_EXE_xtask"))
+        .args(["gate", "--help"])
         .current_dir(workspace_root())
-        .output()
-        .unwrap();
+        .output()?;
     assert!(output.status.success());
     let stdout = String::from_utf8_lossy(&output.stdout);
     assert!(stdout.contains("--check"));
+    Ok(())
 }
 
 #[test]
-fn cli_lint_fix_help_shows_flags() {
-    let output = Command::new("cargo")
-        .args(["run", "-q", "-p", "xtask", "--", "lint-fix", "--help"])
+fn cli_lint_fix_help_shows_flags() -> std::io::Result<()> {
+    let output = Command::new(env!("CARGO_BIN_EXE_xtask"))
+        .args(["lint-fix", "--help"])
         .current_dir(workspace_root())
-        .output()
-        .unwrap();
+        .output()?;
     assert!(output.status.success());
     let stdout = String::from_utf8_lossy(&output.stdout);
     assert!(stdout.contains("--check"));
     assert!(stdout.contains("--no-clippy"));
+    Ok(())
 }
 
 // ===========================================================================
@@ -660,8 +668,8 @@ fn workspace_all_member_dirs_exist() {
 // ===========================================================================
 
 #[test]
-fn publish_plan_types_before_dependents() {
-    let (stdout, _, _) = run_xtask(&["publish", "--plan"]);
+fn publish_plan_types_before_dependents() -> std::io::Result<()> {
+    let (stdout, _, _) = run_xtask(&["publish", "--plan"])?;
     let order = parse_publish_order(&stdout);
     // tokmd-types is tier-0 and a direct dependency of scan, model, format
     let types_pos = order.iter().position(|n| n == "tokmd-types");
@@ -676,11 +684,12 @@ fn publish_plan_types_before_dependents() {
             );
         }
     }
+    Ok(())
 }
 
 #[test]
-fn publish_plan_cli_is_last_or_near_last() {
-    let (stdout, _, _) = run_xtask(&["publish", "--plan"]);
+fn publish_plan_cli_is_last_or_near_last() -> std::io::Result<()> {
+    let (stdout, _, _) = run_xtask(&["publish", "--plan"])?;
     let order = parse_publish_order(&stdout);
     let cli_pos = order.iter().position(|n| n == "tokmd");
     if let Some(pos) = cli_pos {
@@ -691,6 +700,7 @@ fn publish_plan_cli_is_last_or_near_last() {
             order.len()
         );
     }
+    Ok(())
 }
 
 // ===========================================================================
@@ -701,55 +711,59 @@ fn publish_plan_cli_is_last_or_near_last() {
 /// When running boundaries-check
 /// Then all analysis crates pass boundary validation.
 #[test]
-fn bdd_given_clean_workspace_when_boundaries_check_then_passes() {
-    let (stdout, stderr, success) = run_xtask(&["boundaries-check"]);
+fn bdd_given_clean_workspace_when_boundaries_check_then_passes() -> std::io::Result<()> {
+    let (stdout, stderr, success) = run_xtask(&["boundaries-check"])?;
     assert!(success, "stderr: {stderr}");
     assert!(stdout.contains("OK"));
+    Ok(())
 }
 
 /// Given the publish task
 /// When running with --plan flag
 /// Then it shows ordered crates and does not attempt actual publishing.
 #[test]
-fn bdd_given_publish_when_plan_then_shows_order_no_publish() {
-    let (stdout, _, success) = run_xtask(&["publish", "--plan"]);
+fn bdd_given_publish_when_plan_then_shows_order_no_publish() -> std::io::Result<()> {
+    let (stdout, _, success) = run_xtask(&["publish", "--plan"])?;
     assert!(success);
     assert!(stdout.contains("Publish order"));
     assert!(stdout.contains("Flags:"));
     assert!(!stdout.contains("Publishing"));
+    Ok(())
 }
 
 /// Given the bump task
 /// When running with an invalid version string
 /// Then it exits with an error mentioning semver format.
 #[test]
-fn bdd_given_bump_when_invalid_version_then_error() {
-    let (_, stderr, success) = run_xtask(&["bump", "invalid", "--dry-run"]);
+fn bdd_given_bump_when_invalid_version_then_error() -> std::io::Result<()> {
+    let (_, stderr, success) = run_xtask(&["bump", "invalid", "--dry-run"])?;
     assert!(!success);
     assert!(
         stderr.contains("semver") || stderr.contains("MAJOR.MINOR.PATCH"),
         "error should mention semver: {stderr}"
     );
+    Ok(())
 }
 
 /// Given the bump task
 /// When running with --dry-run and valid version
 /// Then it shows planned changes without modifying files.
 #[test]
-fn bdd_given_bump_when_dry_run_then_shows_plan() {
-    let (stdout, _, success) = run_xtask(&["bump", "99.99.99", "--dry-run"]);
+fn bdd_given_bump_when_dry_run_then_shows_plan() -> std::io::Result<()> {
+    let (stdout, _, success) = run_xtask(&["bump", "99.99.99", "--dry-run"])?;
     assert!(success);
     assert!(stdout.contains("DRY RUN"));
     assert!(stdout.contains("Planned changes"));
     assert!(stdout.contains("99.99.99"));
+    Ok(())
 }
 
 /// Given a publish plan with verbose mode
 /// When checking for non-publishable crate handling
 /// Then excluded crates are listed with reasons.
 #[test]
-fn bdd_given_verbose_plan_when_checking_exclusions_then_reasons_shown() {
-    let (stdout, _, success) = run_xtask(&["publish", "--plan", "--verbose"]);
+fn bdd_given_verbose_plan_when_checking_exclusions_then_reasons_shown() -> std::io::Result<()> {
+    let (stdout, _, success) = run_xtask(&["publish", "--plan", "--verbose"])?;
     assert!(success);
     assert!(stdout.contains("Excluded crates"));
     // Should mention xtask in the excluded crates section
@@ -757,6 +771,7 @@ fn bdd_given_verbose_plan_when_checking_exclusions_then_reasons_shown() {
         stdout.contains("xtask"),
         "should list xtask in excluded crates"
     );
+    Ok(())
 }
 
 mod nested_version_commands {
