@@ -10,7 +10,7 @@ pub(super) const READ_BYTES: usize = 8 * 1024;
 pub(super) struct Excerpt {
     head: Vec<u8>,
     tail: VecDeque<u8>,
-    pub(super) total_bytes: usize,
+    total_bytes: usize,
     total_lines: usize,
     #[cfg(test)]
     pub(super) max_retained: usize,
@@ -138,13 +138,21 @@ fn last_lines(text: &str, count: usize) -> &str {
         .unwrap_or_default()
 }
 
-fn fragment<W: Write>(writer: &mut W, text: &str, compress: bool) -> io::Result<()> {
+fn fragment<W: Write>(writer: &mut W, text: &str, compress: bool) -> io::Result<bool> {
+    let mut wrote_source = false;
     for line in text.lines() {
         if !compress || !line.trim().is_empty() {
             writeln!(writer, "{line}")?;
+            wrote_source = true;
         }
     }
-    Ok(())
+    Ok(wrote_source)
+}
+
+pub(super) struct Rendered {
+    pub(super) source_bytes: usize,
+    pub(super) omitted_bytes: usize,
+    pub(super) wrote_source: bool,
 }
 
 pub(super) fn write<W: Write>(
@@ -153,7 +161,7 @@ pub(super) fn write<W: Write>(
     file: &ContextFileRow,
     compress: bool,
     allowance: usize,
-) -> io::Result<usize> {
+) -> io::Result<Rendered> {
     let head_valid = match std::str::from_utf8(&excerpt.head) {
         Ok(text) => text.len(),
         Err(error) => error.valid_up_to(),
@@ -161,8 +169,11 @@ pub(super) fn write<W: Write>(
     let head = std::str::from_utf8(excerpt.head.get(..head_valid).unwrap_or_default())
         .map_err(invalid_utf8)?;
     if excerpt.total_bytes <= allowance {
-        fragment(writer, head, compress)?;
-        return Ok(0);
+        return Ok(Rendered {
+            source_bytes: excerpt.total_bytes,
+            omitted_bytes: 0,
+            wrote_source: fragment(writer, head, compress)?,
+        });
     }
     let tail_bytes = excerpt.tail.make_contiguous();
     let tail_start = tail_bytes
@@ -216,11 +227,15 @@ pub(super) fn write<W: Write>(
             kept_head = prefix(head, allowance);
         }
     }
-    fragment(writer, kept_head, compress)?;
+    let wrote_head = fragment(writer, kept_head, compress)?;
     let omitted = excerpt
         .total_bytes
         .saturating_sub(kept_head.len() + kept_tail.len());
     writeln!(writer, "// ... [{omitted} bytes omitted] ...")?;
-    fragment(writer, kept_tail, compress)?;
-    Ok(omitted)
+    let wrote_tail = fragment(writer, kept_tail, compress)?;
+    Ok(Rendered {
+        source_bytes: excerpt.total_bytes,
+        omitted_bytes: omitted,
+        wrote_source: wrote_head || wrote_tail,
+    })
 }

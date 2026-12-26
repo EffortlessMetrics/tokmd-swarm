@@ -707,3 +707,57 @@ fn handoff_distinguishes_empty_excerpts_from_partial_and_complete_output() -> Re
     }
     Ok(())
 }
+
+#[test]
+fn handoff_counts_retained_fragments_after_blank_line_compression() -> Result<()> {
+    let dir = tempdir()?;
+    let source = dir.path().join("src");
+    fs::create_dir(&source)?;
+    let pad = "\n".repeat(64);
+    fs::write(source.join("padded.py"), format!("{pad}x=1\n{pad}"))?;
+    for mixed in [false, true] {
+        if mixed {
+            fs::write(source.join("visible.py"), "y=2\n")?;
+        }
+        let out = dir.path().join(format!("out-{mixed}"));
+        let run = tokmd_cmd()
+            .current_dir(&source)
+            .args([
+                "handoff",
+                "--config",
+                "none",
+                "--preset",
+                "minimal",
+                "--no-git",
+                "--no-smart-exclude",
+                "--budget",
+                "1000",
+                "--max-file-tokens",
+                "10",
+                "--compress",
+                "--out-dir",
+            ])
+            .arg(&out)
+            .arg(".")
+            .assert()
+            .success();
+        let stderr = std::str::from_utf8(&run.get_output().stderr)?;
+        let order = fs::read_to_string(out.join("work-order.md"))?;
+        let code = fs::read_to_string(out.join("code.txt"))?;
+        // The allowance keeps 40 newline bytes. Compression removes them.
+        // Only the 92 bytes removed by the excerpt count toward the marker.
+        ensure!(code.contains("[92 bytes omitted]") && !code.contains("x=1"));
+        ensure!(code.contains("y=2") == mixed);
+        for message in [stderr, order.as_str()] {
+            ensure!(message.contains("omitted 92 source bytes"));
+            ensure!(
+                message.contains("No source text remains") != mixed,
+                "{message}"
+            );
+        }
+        if mixed {
+            ensure!(order.contains("1 `full`, 1 `head_tail`"));
+        }
+    }
+    Ok(())
+}

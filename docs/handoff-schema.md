@@ -91,9 +91,11 @@ The work order distinguishes three byte counts.
 
 A `head_tail` policy and its reason describe the selection decision. With a
 very small budget the excerpt can contain only a heading and an omission
-marker. The CLI summary and work order report the bytes omitted by the
-limits and warn when those limits removed every source byte. Read the
-source directly or raise the budget and per-file cap before reviewing it.
+marker. The CLI summary and work order count bytes omitted by the limits
+before compression. They warn when the renderer read nonempty input
+but wrote no source lines across the bundle, including when compression
+removed all remaining lines. Read the files directly, raise the budget
+and per-file cap, or rerun without `--compress`.
 
 The link artifacts are packet-local JSON files that point at external review,
 proof, or evidence-packet receipts. They do not copy those external receipts

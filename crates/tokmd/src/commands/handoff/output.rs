@@ -218,14 +218,16 @@ fn push_start_here_section(out: &mut String, links: &HandoffLinkInputs<'_>) {
 pub(super) fn omission_summary(reads: BundleReadStats) -> Option<String> {
     let bytes = reads.omitted_bytes;
     if bytes == 0 {
-        return None;
+        return (reads.source_bytes > 0 && !reads.wrote_source).then(|| {
+            "No source text remains in code.txt. Compression removed every source line. Rerun without --compress.".to_owned()
+        });
     }
     let files = reads.omitted_files;
     let suffix = if files == 1 { "" } else { "s" };
     let mut summary =
         format!("Head/tail limits omitted {bytes} source bytes across {files} file{suffix}.");
-    if bytes == reads.source_bytes {
-        summary.push_str(" No source text remains in code.txt. Read the files directly or increase --budget and the per-file cap.");
+    if !reads.wrote_source {
+        summary.push_str(" No source text remains in code.txt. Read the files directly, increase --budget and the per-file cap, or omit --compress.");
     }
     Some(summary)
 }
@@ -824,6 +826,19 @@ mod tests {
         assert!(contents.contains("src/lib.rs"));
         assert!(!contents.contains("Markdown"));
         Ok(())
+    }
+
+    #[test]
+    fn handoff_warns_only_if_nonempty_reads_left_no_source() {
+        let mut reads = BundleReadStats::default();
+        assert!(omission_summary(reads).is_none());
+        reads.source_files = 1;
+        reads.source_bytes = 3;
+        assert!(omission_summary(reads).is_some_and(|message| {
+            message.contains("--compress") && !message.contains("limits omitted")
+        }));
+        reads.wrote_source = true;
+        assert!(omission_summary(reads).is_none());
     }
 
     #[test]

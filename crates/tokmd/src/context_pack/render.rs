@@ -108,6 +108,8 @@ pub(crate) fn write_context_bundle_output<W: Write>(
 pub(crate) struct BundleReadStats {
     pub(crate) source_files: usize,
     pub(crate) source_bytes: u128,
+    // Source fragments only, after compression. Excludes markers and headings.
+    pub(crate) wrote_source: bool,
     // Head/tail limits only, before any whitespace compression.
     pub(crate) omitted_files: usize,
     pub(crate) omitted_bytes: u128,
@@ -167,6 +169,7 @@ fn write_bundle_output<W: Write>(
                             .unwrap_or(&line);
                         if !text.trim().is_empty() {
                             writeln!(w, "{text}")?;
+                            reads.wrote_source = true;
                         }
                     }
                     writeln!(w)?;
@@ -175,6 +178,7 @@ fn write_bundle_output<W: Write>(
                         .with_context(|| format!("Failed to read file: {}", path.display()))?;
                     reads.source_bytes += content.len() as u128;
                     w.write_all(content.as_bytes())?;
+                    reads.wrote_source |= !content.is_empty();
                     if !content.ends_with('\n') {
                         writeln!(w)?;
                     }
@@ -194,6 +198,7 @@ fn write_bundle_output<W: Write>(
                         reads.source_bytes += n as u128;
                         last = Some(buf[n - 1]);
                         w.write_all(&buf[..n])?;
+                        reads.wrote_source = true;
                     }
                     if last != Some(b'\n') {
                         w.write_all(b"\n")?;
@@ -204,12 +209,13 @@ fn write_bundle_output<W: Write>(
             }
             InclusionPolicy::HeadTail => {
                 writeln!(w, "// === {} ===", file.path)?;
-                let (consumed, omitted) = write_head_tail(w, &path, file, compress)?;
+                let rendered = write_head_tail(w, &path, file, compress)?;
                 reads.source_files += 1;
-                reads.source_bytes += consumed as u128;
-                if omitted > 0 {
+                reads.source_bytes += rendered.source_bytes as u128;
+                reads.wrote_source |= rendered.wrote_source;
+                if rendered.omitted_bytes > 0 {
                     reads.omitted_files += 1;
-                    reads.omitted_bytes += omitted as u128;
+                    reads.omitted_bytes += rendered.omitted_bytes as u128;
                 }
                 writeln!(w)?;
             }
@@ -228,19 +234,19 @@ fn write_bundle_output<W: Write>(
 }
 
 /// Write a bounded head/tail excerpt, validating the complete input as UTF-8.
-/// Return (source bytes read, source bytes omitted by the excerpt limit).
+/// Report bytes read, pre-compression omissions and actual source emission.
 ///
 /// The retained-source allowance is four bytes per effective token. Path
 /// headers and the final bundle separator belong to the caller. The body adds
 /// at most one fixed-format omission marker and two fragment-final newlines;
 /// these framing bytes are counted in the existing output audit. This is an
 /// excerpt safety bound, not exact tokenization or a global output-size cap.
-pub(crate) fn write_head_tail<W: Write>(
+fn write_head_tail<W: Write>(
     w: &mut W,
     path: &Path,
     file: &ContextFileRow,
     compress: bool,
-) -> anyhow::Result<(usize, usize)> {
+) -> anyhow::Result<head_tail::Rendered> {
     let mut input =
         File::open(path).with_context(|| format!("Failed to read {}", path.display()))?;
     let allowance = file
@@ -251,9 +257,7 @@ pub(crate) fn write_head_tail<W: Write>(
     // required-read failure. A failed writer may leave counted partial bytes.
     let excerpt = head_tail::capture(&mut input, allowance)
         .with_context(|| format!("Failed to read {}", path.display()))?;
-    let consumed = excerpt.total_bytes;
-    let omitted = head_tail::write(w, excerpt, file, compress, allowance)?;
-    Ok((consumed, omitted))
+    Ok(head_tail::write(w, excerpt, file, compress, allowance)?)
 }
 
 #[cfg(test)]
