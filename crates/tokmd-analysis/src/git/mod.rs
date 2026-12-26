@@ -127,10 +127,9 @@ fn build_coupling(commits: &[tokmd_git::GitCommit], row_map: &Rows<'_>) -> Vec<C
             }
         }
         let modules: Vec<&str> = modules.into_iter().collect();
-        for i in 0..modules.len() {
-            let left = modules[i];
+        for (i, left) in modules.iter().enumerate() {
             for right in modules.iter().skip(i + 1) {
-                let key = (left, *right);
+                let key = (*left, *right);
                 *pairs.entry(key).or_insert(0) += 1;
             }
         }

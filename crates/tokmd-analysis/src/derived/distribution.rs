@@ -56,14 +56,14 @@ pub(super) fn build_histogram(rows: &[&FileRow]) -> Vec<HistogramBucket> {
     let mut counts = vec![0usize; buckets.len()];
     for row in rows {
         let size = row.lines;
-        for (idx, (_label, min, max)) in buckets.iter().enumerate() {
+        for ((_label, min, max), count) in buckets.iter().zip(&mut counts) {
             let in_range = if let Some(max) = max {
                 size >= *min && size <= *max
             } else {
                 size >= *min
             };
             if in_range {
-                counts[idx] += 1;
+                *count += 1;
                 break;
             }
         }

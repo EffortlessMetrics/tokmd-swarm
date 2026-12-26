@@ -5456,63 +5456,6 @@ line = 247
 column = 18
 
 [[allow]]
-id = "panic-6290"
-path = "crates/tokmd-analysis/src/content/io/tags.rs"
-family = "range_indexing"
-classification = "production"
-owner = "tokmd-analysis"
-explanation = "receipted baseline debt; remove or make fallible before expiry"
-expires = "2026-12-31"
-
-[allow.selector]
-kind = "indexing"
-container = "count_delimited_matches"
-callee = "[]"
-receiver_fingerprint = "haystack[start ..]"
-
-[allow.last_seen]
-line = 40
-column = 29
-
-[[allow]]
-id = "panic-6291"
-path = "crates/tokmd-analysis/src/content/io/tags.rs"
-family = "range_indexing"
-classification = "production"
-owner = "tokmd-analysis"
-explanation = "receipted baseline debt; remove or make fallible before expiry"
-expires = "2026-12-31"
-
-[allow.selector]
-kind = "indexing"
-container = "is_delimited_match"
-callee = "[]"
-receiver_fingerprint = "text[.. start]"
-
-[allow.last_seen]
-line = 52
-column = 25
-
-[[allow]]
-id = "panic-6292"
-path = "crates/tokmd-analysis/src/content/io/tags.rs"
-family = "range_indexing"
-classification = "production"
-owner = "tokmd-analysis"
-explanation = "receipted baseline debt; remove or make fallible before expiry"
-expires = "2026-12-31"
-
-[allow.selector]
-kind = "indexing"
-container = "is_delimited_match"
-callee = "[]"
-receiver_fingerprint = "text[end ..]"
-
-[allow.last_seen]
-line = 56
-column = 25
-
-[[allow]]
 id = "panic-6294"
 path = "crates/tokmd-analysis/src/content/tests/bdd.rs"
 family = "unwrap"
