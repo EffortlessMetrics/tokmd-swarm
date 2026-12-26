@@ -155,7 +155,6 @@ column = 17
 ```bash
 cargo xtask check-no-panic-family            # advisory (default)
 cargo xtask check-no-panic-family --strict   # blocking (CI mode)
-cargo xtask no-panic-baseline                # regenerate receipted ledger
 cargo xtask check-no-panic-family --json-output target/tokmd/reports/no-panic-report.json
 ```
 
@@ -168,7 +167,12 @@ The gate runs in two modes:
   CI and the `no_panic_policy` proof scope run strict mode after the receipted
   baseline landed in `policy/no-panic-allowlist.toml`.
 
-Reserve `no-panic-baseline` for an intentional full refresh. It reassigns
+An existing entry is valid through its expiry date in UTC. Both modes
+reject it on the following day. For routine changes, remove obsolete
+entries and review individual proposals with the owning team.
+
+Reserve `no-panic-baseline` for an intentional full refresh. It requires
+an explicit `--expires YYYY-MM-DD` after the current UTC day. It reassigns
 IDs and replaces reviewed ownership, explanations and expiry dates.
 Use a clean checkout with exclusive access. Pause other writers and
 checkers until the refresh completes. The parts directory and index
@@ -177,9 +181,16 @@ missing directory or inconsistent files. Review every change and verify
 any source references to exception IDs.
 
 ```bash
-cargo xtask no-panic-baseline --receipt-output policy/no-panic-baseline-receipt.json
-cargo xtask check-no-panic-family --strict
+# Set REVIEWED_EXPIRY to the agreed future date before exporting a review copy.
+cargo xtask no-panic-baseline --expires "$REVIEWED_EXPIRY" \
+  --write target/no-panic-review.toml \
+  --receipt-output target/no-panic-review.json
 ```
+
+This writes a flat review copy. Omitting `--write` replaces the live index
+and package pages. Keep the historical receipt intact. Run
+`cargo xtask check-no-panic-family --strict` against the actual ledger
+after any reviewed edits.
 
 The checker is wired into the `no_panic_policy` proof scope in
 `ci/proof.toml` and runs as a strict job in

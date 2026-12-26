@@ -1156,19 +1156,9 @@ pub struct NoPanicBaselineArgs {
     #[arg(long, value_name = "PATH")]
     pub receipt_output: Option<std::path::PathBuf>,
 
-    /// ISO-8601 expiry date applied to every generated baseline entry
-    #[arg(long, default_value = "2026-12-31")]
+    /// Reviewed expiry for all generated entries, strictly after today (UTC)
+    #[arg(long, value_name = "YYYY-MM-DD")]
     pub expires: String,
-}
-
-impl Default for NoPanicBaselineArgs {
-    fn default() -> Self {
-        Self {
-            write: std::path::PathBuf::from("policy/no-panic-allowlist.toml"),
-            receipt_output: None,
-            expires: "2026-12-31".to_string(),
-        }
-    }
 }
 
 #[derive(Args, Debug, Clone)]
