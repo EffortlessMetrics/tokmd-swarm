@@ -1445,10 +1445,35 @@ fn host_effort_keeps_vendor_component_when_a_file_is_the_first_input() -> anyhow
     let dir = tempfile::tempdir()?;
     let folder = dir.path().join("vendor/pkg/src");
     fs::create_dir_all(&folder)?;
+    // Without a checkout, nothing separates vendor/ from the host folders.
+    fs::create_dir(dir.path().join(".git"))?;
     let source = folder.join("lib.rs");
     fs::write(&source, "fn dependency() {}\n")?;
     for path in [&source, &folder] {
         assert_host_effort(&[path], 0, 1, 0)?;
+    }
+    Ok(())
+}
+
+#[cfg(feature = "analysis")]
+#[test]
+fn host_effort_ignores_folders_above_the_input() -> anyhow::Result<()> {
+    let dir = tempfile::tempdir()?;
+    for ancestor in ["build", "target", "dist", "generated", "deps", "vendor"] {
+        let repo = dir.path().join(ancestor).join("project");
+        fs::create_dir_all(repo.join("vendor"))?;
+        fs::create_dir_all(repo.join("src/generated"))?;
+        fs::write(repo.join("src/main.rs"), "fn main() {}\n")?;
+        fs::write(repo.join("vendor/lib.rs"), "fn a() {}\nfn b() {}\n")?;
+        fs::write(
+            repo.join("src/generated/api.rs"),
+            "fn c() {}\nfn d() {}\nfn e() {}\n",
+        )?;
+        assert_host_effort(&[&repo], 3, 2, 1)?;
+        assert_host_effort(&[&repo.join("src/main.rs")], 0, 0, 1)?;
+        // A checkout also gives separately selected folders their context.
+        fs::create_dir(repo.join(".git"))?;
+        assert_host_effort(&[&repo.join("src"), &repo.join("vendor")], 3, 2, 1)?;
     }
     Ok(())
 }

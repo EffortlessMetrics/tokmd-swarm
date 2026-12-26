@@ -10,11 +10,13 @@ use tokmd_types::FileRow;
 
 mod gitattributes;
 mod heuristics;
+mod scan_roots;
 
 use gitattributes::matches_path_pattern;
 pub(super) use gitattributes::{GitAttrRule, load_gitattributes};
 use heuristics::classify_file;
 pub(super) use heuristics::tag_name;
+pub(super) use scan_roots::ScanRoots;
 
 #[derive(Debug, Clone, Copy)]
 pub(super) enum FileKind {
@@ -52,6 +54,7 @@ pub(super) fn classify_row(
     root: &Path,
     path: &str,
     rules: &[GitAttrRule],
+    anchored: &str,
     row: &FileRow,
     file: Option<&Path>,
 ) -> (ClassKind, FileKind) {
@@ -68,10 +71,10 @@ pub(super) fn classify_row(
         }
     }
 
-    // The first input can itself be inside vendor/ or generated/. Retain
-    // the caller's directory components for heuristics. Only attribute
-    // patterns above are relative to the directory containing the rules.
-    let kind = classify_file(file, &row.path, row);
+    // Attribute patterns above are relative to the folder with the rules.
+    // The first input can itself be inside vendor/ or generated/, so the
+    // heuristics use the path from the scan root instead.
+    let kind = classify_file(file, anchored, row);
 
     let class = match kind {
         FileKind::Generated => ClassKind::Generated,
@@ -117,7 +120,8 @@ mod tests {
             kind: ClassKind::Generated,
         }];
         let row = make_row("src/lib.rs");
-        let (class, kind) = classify_row(Path::new(""), "src/lib.rs", &rules, &row, None);
+        let (class, kind) =
+            classify_row(Path::new(""), "src/lib.rs", &rules, &row.path, &row, None);
         assert_eq!(class, ClassKind::Generated);
         assert!(matches!(kind, FileKind::Generated));
     }
@@ -129,7 +133,14 @@ mod tests {
             kind: ClassKind::Vendored,
         }];
         let row = make_row("vendor/foo.rs");
-        let (class, kind) = classify_row(Path::new(""), "vendor/foo.rs", &rules, &row, None);
+        let (class, kind) = classify_row(
+            Path::new(""),
+            "vendor/foo.rs",
+            &rules,
+            &row.path,
+            &row,
+            None,
+        );
         assert_eq!(class, ClassKind::Vendored);
         assert!(matches!(kind, FileKind::Vendored));
     }
@@ -143,7 +154,8 @@ mod tests {
             kind: ClassKind::Unknown,
         }];
         let row = make_row("src/lib.rs");
-        let (class, kind) = classify_row(Path::new(""), "src/lib.rs", &rules, &row, None);
+        let (class, kind) =
+            classify_row(Path::new(""), "src/lib.rs", &rules, &row.path, &row, None);
         assert_eq!(class, ClassKind::Unknown);
         assert!(matches!(kind, FileKind::Core));
     }
@@ -154,7 +166,14 @@ mod tests {
         // through `looks_test_path` to FileKind::Tests / ClassKind::Unknown.
         let rules: Vec<GitAttrRule> = Vec::new();
         let row = make_row("src/foo_test.rs");
-        let (class, kind) = classify_row(Path::new(""), "src/foo_test.rs", &rules, &row, None);
+        let (class, kind) = classify_row(
+            Path::new(""),
+            "src/foo_test.rs",
+            &rules,
+            &row.path,
+            &row,
+            None,
+        );
         assert_eq!(class, ClassKind::Unknown);
         assert!(matches!(kind, FileKind::Tests));
     }
@@ -169,6 +188,7 @@ mod tests {
             Path::new(""),
             "target/generated/bundle.min.js",
             &rules,
+            &row.path,
             &row,
             None,
         );

@@ -27,6 +27,49 @@ fn estimate(cwd: &Path, inputs: &[&Path], extra: &[&str]) -> Result<Value> {
     Ok(serde_json::from_str(&success(out)?)?)
 }
 
+fn size_basis(receipt: &Value) -> Result<[Option<u64>; 3]> {
+    let basis = receipt
+        .pointer("/effort/size_basis")
+        .context("missing effort size basis")?;
+    Ok(["generated_lines", "vendored_lines", "authored_lines"]
+        .map(|key| basis.get(key).and_then(Value::as_u64)))
+}
+
+#[test]
+fn folders_above_the_input_do_not_classify_its_files() -> Result<()> {
+    let temp = tempfile::tempdir()?;
+    let build = temp.path().join("build");
+    let project = build.join("project");
+    let other = temp.path().join("other");
+    fs::create_dir_all(project.join("vendor"))?;
+    fs::create_dir(&other)?;
+    fs::write(project.join("main.rs"), "fn main() {}\n")?;
+    fs::write(project.join("vendor/lib.rs"), "fn a() {}\nfn b() {}\n")?;
+    let want = [Some(0), Some(2), Some(1)];
+    let parent = Path::new("../build/project");
+    for (cwd, input) in [
+        (&project, Path::new(".")),
+        (&project, project.as_path()),
+        (&other, project.as_path()),
+        (&other, parent),
+    ] {
+        let receipt = estimate(cwd, &[input], &["--no-git"])?;
+        assert_eq!(size_basis(&receipt)?, want, "{input:?}");
+        // The saved rows have the same labels, and the receipt names the input.
+        for format in ["json", "jsonl"] {
+            let saved = temp.path().join(format!("saved.{format}"));
+            let export = tokmd(cwd)
+                .args(["export", "--format", format])
+                .arg(input)
+                .output()?;
+            fs::write(&saved, success(export)?)?;
+            let receipt = estimate(cwd, &[&saved], &["--no-git"])?;
+            assert_eq!(size_basis(&receipt)?, want, "{format} {input:?}");
+        }
+    }
+    Ok(())
+}
+
 #[test]
 fn unbound_run_cannot_borrow_effort_refs_from_a_manifest_directory() -> Result<()> {
     let temp = tempfile::tempdir()?;
