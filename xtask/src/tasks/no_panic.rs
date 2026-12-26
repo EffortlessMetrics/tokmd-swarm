@@ -168,6 +168,11 @@ fn proposed_entries(findings: &[Finding], allowlist: &AllowlistFile) -> Result<(
 fn validate_baseline_expiry(value: &str, today: time::Date) -> Result<()> {
     let expiry = dates::parse_date(value)
         .with_context(|| format!("parse baseline --expires {value:?} as YYYY-MM-DD"))?;
+    // The shared ledger reader accepts a signed year. New receipts promise
+    // exactly YYYY-MM-DD and preserve the supplied string verbatim.
+    if value.len() != 10 || expiry.to_string() != value {
+        bail!("baseline --expires must use YYYY-MM-DD, got {value:?}");
+    }
     if expiry <= today {
         bail!("baseline --expires must be after {today} UTC, got {value}");
     }
@@ -1628,6 +1633,7 @@ receiver_fingerprint = "no::longer::here()"
             "2026-12-31",
             "2027-02-29",
             "2027-01-01T00:00:00Z",
+            "+2028-02-29",
         ] {
             assert!(
                 validate_baseline_expiry(invalid, today).is_err(),

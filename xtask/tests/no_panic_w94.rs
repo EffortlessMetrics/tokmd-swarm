@@ -176,11 +176,14 @@ fn no_panic_baseline_validates_expiry_before_writing_any_output() -> anyhow::Res
     };
     let today = time::OffsetDateTime::now_utc().date();
     let date = today.to_string();
-    let invalid: [&[&str]; 4] = [
+    let expires = (today + time::Duration::days(7)).to_string();
+    let signed = format!("+{expires}");
+    let invalid: [&[&str]; 5] = [
         &[],
         &["--expires", "2000-01-01"],
         &["--expires", &date],
         &["--expires", "2027-02-29"],
+        &["--expires", &signed],
     ];
     for args in invalid {
         let output = run(args)?;
@@ -192,7 +195,6 @@ fn no_panic_baseline_validates_expiry_before_writing_any_output() -> anyhow::Res
         assert!(!root.join("out").exists(), "{args:?} created output");
     }
 
-    let expires = (today + time::Duration::days(7)).to_string();
     let output = run(&["--expires", &expires])?;
     assert!(output.status.success(), "{output:?}");
     let page = fs::read_to_string(root.join("out/page.toml"))?;
