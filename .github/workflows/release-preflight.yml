@@ -287,7 +287,10 @@ jobs:
             fi'
           run_command publish_surface 900 \
             'cargo xtask publish-surface --json --verify-publish | tee "${PREFLIGHT_ROOT}/publish-surface.json"'
-          run_command doc_artifacts 300 'cargo xtask doc-artifacts --check --json "${PREFLIGHT_ROOT}/doc-artifacts.json"'
+          run_command doc_artifacts 300 '
+            cargo xtask doc-artifacts --check --json "${PREFLIGHT_ROOT}/doc-artifacts.json" &&
+            cargo --locked xtask changelog-check --release-tag "v${EXPECTED_VERSION}" > "${PREFLIGHT_ROOT}/release-body.md" &&
+            test -s "${PREFLIGHT_ROOT}/release-body.md"'
           run_command docs_check 600 'cargo xtask docs --check'
           run_command proof_policy 300 'cargo xtask proof-policy --check'
           run_command no_panic 300 'cargo xtask check-no-panic-family --strict'

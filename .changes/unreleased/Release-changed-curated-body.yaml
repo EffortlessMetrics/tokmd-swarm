@@ -1,0 +1,3 @@
+component: Release
+kind: changed
+body: Render the stable GitHub Release from reviewed notes and the matching Changie batch. Check the body and distinguish release candidates from stable versions during preflight.

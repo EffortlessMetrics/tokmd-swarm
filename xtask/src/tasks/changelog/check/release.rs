@@ -1,0 +1,440 @@
+//! Read-only GitHub Release body assembly from a checked Changie history.
+
+use super::super::{COMPONENTS, KINDS};
+use super::{FRAGMENT_DIRECTORY, read};
+use crate::tasks::release_status::release_kind;
+use crate::tasks::version_consistency::load_workspace_version;
+use anyhow::{Context, Result, ensure};
+use semver::Version;
+use std::collections::BTreeSet;
+use std::{fs, path::Path};
+
+const SECTIONS: &[&str] = &[
+    "Highlights",
+    "Release reliability",
+    "Changelog workflow",
+    "Documentation and first-hour UX",
+    "Compatibility",
+    "Known boundaries",
+    "Verification",
+];
+
+/// The caller has already checked the pin, the ordered batches, history and
+/// comparison links. The GitHub action appends its commit list after this body.
+pub(super) fn render(root: &Path, latest: &Version, tag: &str) -> Result<String> {
+    let key = tag
+        .strip_prefix('v')
+        .context("expected a release tag vX.Y.Z or vX.Y.Z-rc.N")?;
+    let kind = release_kind(key).context("expected a stable tag vX.Y.Z or vX.Y.Z-rc.N")?;
+    ensure!(
+        key == load_workspace_version(root)?,
+        "release tag {tag} must match the workspace version exactly, without build metadata"
+    );
+    let notes = if kind == "stable" {
+        ensure!(
+            key == latest.to_string() && format!("{key}.md") != super::BASELINE,
+            "no current standalone Changie batch for {tag}"
+        );
+        for entry in fs::read_dir(root.join(FRAGMENT_DIRECTORY))? {
+            ensure!(
+                entry?.file_name() == ".gitkeep",
+                "batch the remaining fragments before {tag}"
+            );
+        }
+        let batch = read(&root.join(format!(".changes/{key}.md")))?;
+        let narrative = stable_notes(root, key)?;
+        check_copy(&batch)?;
+        // Exact repeated bullets are detectable. Prose and compatibility
+        // claims still need independent review against the selected source.
+        let changes = categorized_changes(&batch)?;
+        for line in narrative.lines() {
+            let copy = line.trim().trim_start_matches("- ").trim();
+            ensure!(
+                copy.is_empty() || !changes.contains(copy),
+                "duplicate Changie entry in narrative"
+            );
+        }
+        format!("{narrative}\n\n{batch}")
+    } else {
+        format!(
+            "# tokmd {key}\n\nThis prerelease is for testing. It does not replace the latest stable release. \
+             Select the exact `{tag}` assets to try it."
+        )
+    };
+    // GitHub may return no generated notes, even on a successful request.
+    let body = format!(
+        "{}\n\n## Merged changes\n\n[Commit history through {tag}](https://github.com/EffortlessMetrics/tokmd/commits/{tag})\n",
+        notes.trim_end()
+    );
+    // The action takes a single environment variable on Linux. Keep it below
+    // 128 KiB in UTF-8 and leave room before the action's 125,000-code-point
+    // truncation limit for the generated appendix.
+    ensure!(
+        body.len() <= 120_000,
+        "curated release body would be truncated"
+    );
+    Ok(body)
+}
+
+// General history permits the historical import and synthetic samples.
+// New stable bodies must also have Changie's component and kind grouping.
+fn categorized_changes(batch: &str) -> Result<BTreeSet<&str>> {
+    let mut component = false;
+    let mut kind = false;
+    let mut filled = false;
+    let mut changes = BTreeSet::new();
+    for line in batch.lines().skip(1).filter(|s| !s.trim().is_empty()) {
+        if let Some(name) = line.strip_prefix("### ") {
+            ensure!(
+                (!component || filled) && COMPONENTS.contains(&name),
+                "invalid or empty batch component"
+            );
+            component = true;
+            kind = false;
+            filled = false;
+        } else if let Some(name) = line.strip_prefix("#### ") {
+            ensure!(
+                component
+                    && (!kind || filled)
+                    && KINDS.iter().any(|key| key.eq_ignore_ascii_case(name)),
+                "invalid or empty batch kind"
+            );
+            kind = true;
+            filled = false;
+        } else if let Some(body) = line.strip_prefix("- ") {
+            ensure!(
+                kind && !body.trim().is_empty(),
+                "uncategorized or empty batch entry"
+            );
+            changes.insert(body.trim());
+            filled = true;
+        } else {
+            ensure!(
+                filled && (line.starts_with(char::is_whitespace) || line.starts_with('[')),
+                "unexpected text in release batch"
+            );
+        }
+    }
+    ensure!(filled, "missing categorized batch entry");
+    Ok(changes)
+}
+
+fn check_copy(text: &str) -> Result<()> {
+    ensure!(
+        !text.trim().is_empty()
+            && !text.contains(['\0', '\r'])
+            && !text.contains("<!--")
+            && !text.contains("{{")
+            && !text.split(|c: char| !c.is_alphanumeric()).any(|word| {
+                ["TBD", "TODO", "FIXME", "PLACEHOLDER"]
+                    .iter()
+                    .any(|marker| word.eq_ignore_ascii_case(marker))
+            }),
+        "release copy contains empty or unresolved content"
+    );
+    Ok(())
+}
+
+fn stable_notes(root: &Path, key: &str) -> Result<String> {
+    let dir = root.join("docs").join("releases");
+    ensure!(
+        fs::symlink_metadata(root.join("docs"))?.is_dir()
+            && fs::symlink_metadata(&dir)?.is_dir()
+            && dir.canonicalize()? == root.canonicalize()?.join("docs").join("releases"),
+        "expected a regular docs/releases directory"
+    );
+    // A case-insensitive local checkout must not pass a link that is broken on GitHub.
+    let names = fs::read_dir(&dir)?
+        .map(|entry| entry.map(|file| file.file_name()))
+        .collect::<std::io::Result<BTreeSet<_>>>()?;
+    let checked = |name: &str| -> Result<String> {
+        ensure!(
+            names.contains(std::ffi::OsStr::new(name)),
+            "missing exact filename {name}"
+        );
+        read(&dir.join(name))
+    };
+    let text = checked(&format!("{key}.md"))?;
+    check_copy(&text)?;
+    let mut lines = text.lines();
+    let title = format!("# tokmd {key}");
+    ensure!(lines.next() == Some(title.as_str()), "expected {title}");
+    let mut sections = SECTIONS.iter();
+    let mut has_text = false;
+    for line in lines {
+        if line.trim().is_empty() {
+            continue;
+        }
+        if let Some(heading) = line.strip_prefix("## ") {
+            ensure!(has_text, "missing thesis or empty section before {heading}");
+            ensure!(
+                sections.next().copied() == Some(heading),
+                "unexpected or out-of-order section {heading}"
+            );
+            has_text = false;
+        } else {
+            ensure!(!line.starts_with("# "), "duplicate release title");
+            has_text |= !line.trim_start().starts_with('#');
+        }
+    }
+    ensure!(
+        has_text && sections.next().is_none(),
+        "missing release section or verification text"
+    );
+
+    // A relative Markdown link in a repository file points somewhere else
+    // when copied to a GitHub Release. Bind both references to this exact tag.
+    let (_, verification) = text
+        .split_once("\n## Verification\n")
+        .context("missing verification section")?;
+    for kind in ["readiness", "ledger"] {
+        let name = format!("{key}-{kind}.md");
+        let link = format!(
+            "](https://github.com/EffortlessMetrics/tokmd/blob/v{key}/docs/releases/{name})"
+        );
+        ensure!(
+            verification.contains(&link),
+            "missing exact {kind} link {link}"
+        );
+        ensure!(!checked(&name)?.trim().is_empty(), "empty {name}");
+    }
+    Ok(text.trim_end().to_owned())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::super::{
+        comparison, prepare,
+        tests::{install, sample},
+    };
+    use super::*;
+
+    fn workspace(root: &Path, version: &str) -> Result<()> {
+        fs::write(
+            root.join("Cargo.toml"),
+            format!("[workspace.package]\nversion = '{version}'\n"),
+        )?;
+        Ok(())
+    }
+
+    fn stable() -> Result<tempfile::TempDir> {
+        let tmp = sample()?;
+        let root = tmp.path();
+        workspace(root, "1.16.0")?;
+        let dir = root.join("docs").join("releases");
+        fs::create_dir_all(&dir)?;
+        let mut text = String::from("# tokmd 1.16.0\n\nA release for testing.\n");
+        for section in SECTIONS {
+            text.push_str(&format!("\n## {section}\n\nDetails for {section}.\n"));
+        }
+        for kind in ["readiness", "ledger"] {
+            let name = format!("1.16.0-{kind}.md");
+            fs::write(
+                dir.join(&name),
+                "These records document the reviewed scope.\n",
+            )?;
+            text.push_str(&format!("[{kind}](https://github.com/EffortlessMetrics/tokmd/blob/v1.16.0/docs/releases/{name})\n"));
+        }
+        fs::write(dir.join("1.16.0.md"), text)?;
+        let link = comparison(&Version::new(1, 15, 0), &Version::new(1, 16, 0));
+        install(
+            root,
+            "1.16.0",
+            &format!(
+                "## [1.16.0] - 2026-12-01\n\n### CLI\n\n#### fixed\n\n- A distinct fix.\n\n{link}\n"
+            ),
+        )?;
+        Ok(tmp)
+    }
+
+    fn body(root: &Path, tag: &str) -> Result<String> {
+        let staged = tempfile::tempdir()?;
+        let (_, latest) = prepare(root, staged.path(), None)?;
+        render(root, &latest, tag)
+    }
+
+    #[test]
+    fn release_narrative_precedes_one_exact_batch_then_generated_appendix() -> Result<()> {
+        let tmp = stable()?;
+        let root = tmp.path();
+        let batch = read(&root.join(".changes/1.16.0.md"))?;
+        let narrative = read(&root.join("docs/releases/1.16.0.md"))?;
+        let actual = body(root, "v1.16.0")?;
+        ensure!(
+            actual
+                == format!(
+                    "{narrative}\n{batch}\n## Merged changes\n\n[Commit history through v1.16.0](https://github.com/EffortlessMetrics/tokmd/commits/v1.16.0)\n"
+                )
+        );
+        ensure!(actual.matches("A distinct fix.").count() == 1);
+        fs::write(root.join("CHANGELOG.md"), "stale")?;
+        ensure!(body(root, "v1.16.0").is_err());
+        Ok(())
+    }
+
+    #[test]
+    fn wrong_tag_unbatched_change_and_missing_evidence_fail() -> Result<()> {
+        let tmp = stable()?;
+        let root = tmp.path();
+        for tag in [
+            "1.16.0",
+            "v1.15.0",
+            "v1.16.0-rc.1",
+            "v1.16.0+build",
+            "v1.16.0/rc",
+        ] {
+            ensure!(body(root, tag).is_err(), "{tag}");
+        }
+        workspace(root, "1.17.0")?;
+        ensure!(body(root, "v1.17.0").is_err());
+        workspace(root, "1.16.0")?;
+        let new = root.join(FRAGMENT_DIRECTORY).join("CLI-fixed-new.yaml");
+        fs::write(&new, "component: CLI\nkind: fixed\nbody: Another change.\n")?;
+        ensure!(body(root, "v1.16.0").is_err());
+        fs::remove_file(new)?;
+        ensure!(body(root, "v1.16.0").is_ok());
+        fs::remove_file(root.join("docs/releases/1.16.0-ledger.md"))?;
+        ensure!(body(root, "v1.16.0").is_err());
+        Ok(())
+    }
+
+    #[test]
+    fn stale_links_placeholders_and_empty_sections_are_rejected() -> Result<()> {
+        let tmp = stable()?;
+        let root = tmp.path();
+        let path = root.join("docs/releases/1.16.0.md");
+        let text = read(&path)?;
+        for bad in [
+            text.replace("blob/v1.16.0", "blob/main"),
+            text.replace("Details for Highlights.", ""),
+            text.replace("tokmd 1.16.0", "tokmd 1.15.0"),
+            text.replace("## Verification", "## Plan"),
+            text.replace("Details for Highlights.", "ToDo"),
+            text.replace("Details for Highlights.", "- A distinct fix."),
+            text.replace("A release for testing.", ""),
+            format!("{text}\n<!-- outstanding -->"),
+            format!("{text}\n{}", "x".repeat(125_000)),
+        ] {
+            fs::write(&path, bad)?;
+            ensure!(body(root, "v1.16.0").is_err());
+        }
+        fs::remove_file(path)?;
+        ensure!(body(root, "v1.16.0").is_err());
+        Ok(())
+    }
+
+    #[test]
+    fn import_and_uncategorized_release_bodies_are_rejected() -> Result<()> {
+        let tmp = sample()?;
+        workspace(tmp.path(), "1.15.0")?;
+        let error = body(tmp.path(), "v1.15.0")
+            .err()
+            .context("accepted historical import")?;
+        ensure!(error.to_string().contains("standalone"));
+        for bad in [
+            "- Ungrouped",
+            "### CLI\n- No kind",
+            "#### Fixed\n- No component",
+            "### Wrong\n#### Fixed\n- Invalid",
+            "### CLI\n#### Added\n#### Fixed\n- Empty section",
+            "### CLI\n#### Fixed\n- A change\n### Release",
+        ] {
+            ensure!(categorized_changes(&format!("## [1.16.0] - 2026-12-01\n{bad}\n")).is_err());
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn matched_but_unfinished_batch_is_rejected() -> Result<()> {
+        let tmp = stable()?;
+        let root = tmp.path();
+        for name in [".changes/1.16.0.md", "CHANGELOG.md"] {
+            let file = root.join(name);
+            fs::write(&file, read(&file)?.replace("A distinct fix.", "TBD"))?;
+        }
+        let staged = tempfile::tempdir()?;
+        let (_, latest) = prepare(root, staged.path(), None)?;
+        ensure!(render(root, &latest, "v1.16.0").is_err());
+        Ok(())
+    }
+
+    #[test]
+    fn rc_uses_matching_version_without_a_stable_batch_or_promotion() -> Result<()> {
+        let tmp = sample()?;
+        let root = tmp.path();
+        workspace(root, "1.16.0-rc.1")?;
+        let actual = body(root, "v1.16.0-rc.1")?;
+        ensure!(actual.starts_with("# tokmd 1.16.0-rc.1\n\nThis prerelease"));
+        ensure!(actual.ends_with(
+            "[Commit history through v1.16.0-rc.1](https://github.com/EffortlessMetrics/tokmd/commits/v1.16.0-rc.1)\n"
+        ));
+        ensure!(actual.contains("does not replace the latest stable release"));
+        ensure!(!actual.contains("## [1.15.0]"));
+        for key in [
+            "1.16.0-rc",
+            "1.16.0-beta.1",
+            "1.16.0-rc.01",
+            "1.16.0-rc.2.3",
+            "1.16.0-rc.1+build",
+        ] {
+            workspace(root, key)?;
+            ensure!(body(root, &format!("v{key}")).is_err());
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn release_inputs_accept_crlf_and_unicode_but_need_exact_filenames() -> Result<()> {
+        let tmp = stable()?;
+        let root = tmp.path().join("checkout ünicode");
+        fs::create_dir(&root)?;
+        for item in [
+            ".changes",
+            ".changie.yaml",
+            ".changie-version",
+            "CHANGELOG.md",
+            "Cargo.toml",
+            "docs",
+        ] {
+            fs::rename(tmp.path().join(item), root.join(item))?;
+        }
+        let file = root.join("docs/releases/1.16.0.md");
+        fs::write(
+            &file,
+            read(&file)?
+                .replace("A release for testing.", "Résumé.")
+                .replace('\n', "\r\n"),
+        )?;
+        let actual = body(&root, "v1.16.0")?;
+        ensure!(actual.contains("Résumé.") && !actual.contains('\r'));
+        let renamed = file.with_extension("MD");
+        fs::rename(&file, &renamed)?;
+        ensure!(body(&root, "v1.16.0").is_err());
+        Ok(())
+    }
+
+    #[test]
+    fn tag_workflow_passes_validated_body_before_appendix() -> Result<()> {
+        let workflow =
+            include_str!("../../../../../.github/workflows/release.yml").replace("\r\n", "\n");
+        let (_, job) = workflow
+            .split_once("\n  create-release:\n")
+            .context("create-release job")?;
+        let (job, _) = job
+            .split_once("\n  publish-crates:\n")
+            .context("end of create-release")?;
+        let (_, rest) = job
+            .split_once(r#"cargo --locked xtask changelog-check --release-tag "$GITHUB_REF_NAME" > "$RUNNER_TEMP/tokmd-release.md""#)
+            .context("exact-tag checker")?;
+        ensure!(rest.contains(r#"test -s "$RUNNER_TEMP/tokmd-release.md""#));
+        let (_, action) = rest
+            .split_once("uses: softprops/action-gh-release@")
+            .context("release action follows validator")?;
+        ensure!(rest.contains(r#">> "$GITHUB_OUTPUT""#));
+        ensure!(action.contains("body: ${{ steps.release-notes.outputs.body }}"));
+        ensure!(!action.contains("body_path:"));
+        ensure!(action.contains("generate_release_notes: true"));
+        ensure!(action.contains("make_latest: false"));
+        Ok(())
+    }
+}

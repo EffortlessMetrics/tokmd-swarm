@@ -127,6 +127,54 @@ and the committed fragments, without invoking Changie. Keep version bumps
 and other source edits in separate commits from this cleanup.
 Publication follows the [release checklist](releases/release-checklist.md).
 
+## Preview the GitHub Release body
+
+Run this after preparing the workspace version. Use the proposed tag, including
+the leading `v`. This command writes Markdown to stdout. It does not create a
+tag or contact GitHub.
+
+```bash
+cargo --locked xtask changelog-check --release-tag "$tag"
+```
+
+For a stable version such as `1.16.0`, finish the batch above and leave only
+`.gitkeep` in `.changes/unreleased/`. Put the narrative in
+`docs/releases/1.16.0.md`. Start with `# tokmd 1.16.0` and a paragraph explaining
+who benefits and how to upgrade. Give each of these second-level headings
+its own text, in this order.
+
+1. Highlights
+2. Release reliability
+3. Changelog workflow
+4. Documentation and first-hour UX
+5. Compatibility
+6. Known boundaries
+7. Verification
+
+In Verification, link to both checked-in records by exact public tag. For
+example, use Markdown destinations
+`https://github.com/EffortlessMetrics/tokmd/blob/v1.16.0/docs/releases/1.16.0-readiness.md`
+and `https://github.com/EffortlessMetrics/tokmd/blob/v1.16.0/docs/releases/1.16.0-ledger.md`.
+Replace the version everywhere for a different release. Record the evidence
+available before the tag. Keep pending observations explicit and add actual
+results during closeout.
+
+The checker rejects missing sections, uncategorized entries, stale history,
+unresolved markers such as `TBD`, and exact duplicates of Changie bullets.
+Review the wording against the frozen scope, especially defaults, failure
+behavior, browser capabilities and any schema or toolchain changes. Keep
+the checked body within 120,000 UTF-8 bytes, including the batch and
+the commit history link. The command appends the checked version file,
+then links to the history at the exact tag under Merged changes. The link
+stays useful when GitHub generates no additional text. On creation and
+retry, compare the complete rendered prefix with the release body and
+check that the appendix appears only once.
+
+Keep the staged consumption result with the release evidence. The tag checkout alone cannot prove how fragments were removed.
+The preflight archive includes the rendered body for comparison. A matching
+`vX.Y.Z-rc.N` prints a short prerelease notice instead of the stable narrative.
+Use `--batch` separately while preparing a new batch.
+
 ## Evidence boundary
 
 The Changie files record release-note intent. They do not prove a release was

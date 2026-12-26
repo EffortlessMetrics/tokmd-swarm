@@ -1,5 +1,7 @@
 //! Read-only historical import and explicit Changie batch previews.
 
+mod release;
+
 use super::{FRAGMENT_DIRECTORY, repository_root, validate_fragment};
 use crate::{cli::ChangelogCheckArgs, tasks::dates};
 use anyhow::{Context, Result, ensure};
@@ -33,7 +35,9 @@ pub(crate) fn run(args: ChangelogCheckArgs) -> Result<()> {
             "pinned Changie output differs from CHANGELOG.md"
         );
     }
-    if let Some(version) = args.batch {
+    if let Some(tag) = args.release_tag {
+        print!("{}", release::render(&root, &latest, &tag)?);
+    } else if let Some(version) = args.batch {
         let notes = changie(
             staged.path(),
             &["batch", &version, "--allow-no-changes=false", "--dry-run"],
@@ -462,7 +466,7 @@ fn check_bullets(notes: &str, mut bullets: Vec<(&str, String)>) -> Result<()> {
 mod tests {
     use super::*;
 
-    fn sample() -> Result<tempfile::TempDir> {
+    pub(super) fn sample() -> Result<tempfile::TempDir> {
         let root = tempfile::tempdir()?;
         let here = root.path();
         fs::create_dir_all(here.join(FRAGMENT_DIRECTORY))?;
@@ -565,7 +569,7 @@ mod tests {
         ensure!(preview(root, Some("1.15.1")).is_err());
         Ok(())
     }
-    fn install(root: &Path, version: &str, contents: &str) -> Result<()> {
+    pub(super) fn install(root: &Path, version: &str, contents: &str) -> Result<()> {
         let file = root.join(".changes/1.15.0.md");
         let history = read(&file)?.replace("v1.15.0...main", &format!("v{version}...main"));
         fs::write(file, &history)?;
