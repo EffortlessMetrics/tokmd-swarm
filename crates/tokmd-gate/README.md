@@ -26,14 +26,20 @@ level = "error"
 
 Supported operators: `>`, `>=`, `<`, `<=`, `==`, `!=`, `in`, `contains`, and `exists`.
 
-Ordered comparisons keep JSON integers and signed decimal integer strings
-exact through the `i128` range. An out-of-range integer string or nonfinite
-number fails an ordered comparison even under negation. Missing JSON pointers
-still follow `allow_missing`. Decimal points and exponents select `f64`
-semantics. Equality between two strings is case sensitive. A wider integer
-string can still equal a finite float if it spells the exact integer represented by that float. An adjacent
-integer that rounds to the same float remains distinct. The same equality
-rules apply to `in` and array `contains`. Ratchet percentages are separate.
+Ordered comparisons preserve JSON integers from `i64::MIN` through
+`u64::MAX`. The receipt parser can round larger magnitudes to `f64` before
+a rule sees them. For exact ordering outside those bounds, use decimal
+integer strings that fit in `i128`. For example, write
+`"18446744073709551617"` in a JSON receipt. Decimal points and exponents
+use `f64` semantics.
+
+An integer string outside `i128` or a nonfinite number fails an ordered
+comparison even under negation. Missing pointers still follow `allow_missing`.
+Two strings compare for equality case sensitively. A wider integer string can
+equal a finite float if it spells the exact integer represented by that float.
+An adjacent integer that rounds to the same float remains distinct. The same
+equality rules apply to `in` and array `contains`. Ratchet percentages are
+separate.
 
 ## Example
 
