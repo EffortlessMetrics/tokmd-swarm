@@ -9,6 +9,7 @@
 mod xtask_cli;
 use xtask_cli::run_xtask;
 
+use anyhow::{Context, Result, ensure};
 use std::collections::BTreeMap;
 use std::path::PathBuf;
 use std::process::Command;
@@ -496,89 +497,85 @@ fn all_task_modules_declared_in_mod_rs() {
 // 7. Crate ordering: fine-grained dependency constraints
 // ===========================================================================
 
-#[test]
-fn publish_order_envelope_before_sensor() -> std::io::Result<()> {
-    let (stdout, _, _) = run_xtask(&["publish", "--plan"])?;
-    let order = parse_publish_order(&stdout);
-    let pos: BTreeMap<&str, usize> = order
-        .iter()
-        .enumerate()
-        .map(|(i, n)| (n.as_str(), i))
-        .collect();
-
-    if let (Some(&env_p), Some(&sensor_p)) = (pos.get("tokmd-envelope"), pos.get("tokmd-sensor")) {
-        assert!(
-            env_p < sensor_p,
-            "tokmd-envelope must come before tokmd-sensor"
+fn publish_positions(
+    (stdout, stderr, success): (String, String, bool),
+) -> Result<BTreeMap<String, usize>> {
+    ensure!(success, "publish --plan failed: {stderr}");
+    let mut pos = BTreeMap::new();
+    for (index, name) in parse_publish_order(&stdout).into_iter().enumerate() {
+        ensure!(
+            pos.insert(name.clone(), index).is_none(),
+            "duplicate crate {name}"
         );
     }
+    ensure!(!pos.is_empty(), "missing publish order in {stdout}");
+    Ok(pos)
+}
+
+fn require_predecessor(pos: &BTreeMap<String, usize>, dep: &str, name: &str) -> Result<()> {
+    let before = pos
+        .get(dep)
+        .with_context(|| format!("missing dependency {dep}"))?;
+    let after = pos
+        .get(name)
+        .with_context(|| format!("missing dependent {name}"))?;
+    ensure!(
+        before < after,
+        "{dep} (pos {before}) must precede {name} (pos {after})"
+    );
     Ok(())
 }
 
 #[test]
-fn publish_order_analysis_deps_before_analysis() -> std::io::Result<()> {
-    // tokmd-analysis's own workspace deps should appear before it.
-    let root = workspace_root();
-    let cargo_toml = root
-        .join("crates")
-        .join("tokmd-analysis")
-        .join("Cargo.toml");
-    if !cargo_toml.exists() {
-        return Ok(());
-    }
-    let content = std::fs::read_to_string(&cargo_toml).unwrap();
-    let table: toml::Table = toml::from_str(&content).unwrap();
-    let deps: Vec<String> = table
+fn publish_order_envelope_before_sensor() -> Result<()> {
+    let pos = publish_positions(run_xtask(&["publish", "--plan"])?)?;
+    require_predecessor(&pos, "tokmd-envelope", "tokmd-sensor")
+}
+
+#[test]
+fn publish_order_analysis_deps_before_analysis() -> Result<()> {
+    let cargo_toml = workspace_root().join("crates/tokmd-analysis/Cargo.toml");
+    let content = std::fs::read_to_string(cargo_toml)?;
+    let table: toml::Table = toml::from_str(&content)?;
+    let deps = table
         .get("dependencies")
-        .and_then(|d| d.as_table())
-        .map(|d| {
-            d.keys()
-                .filter(|k| k.starts_with("tokmd-"))
-                .cloned()
-                .collect()
-        })
-        .unwrap_or_default();
+        .and_then(toml::Value::as_table)
+        .context("tokmd-analysis dependencies")?;
+    let pos = publish_positions(run_xtask(&["publish", "--plan"])?)?;
+    let mut checked = 0;
+    for dep in deps.keys().filter(|name| name.starts_with("tokmd-")) {
+        require_predecessor(&pos, dep, "tokmd-analysis")?;
+        checked += 1;
+    }
+    ensure!(
+        checked > 0,
+        "expected workspace dependencies for tokmd-analysis"
+    );
+    Ok(())
+}
 
-    let (stdout, _, _) = run_xtask(&["publish", "--plan"])?;
-    let order = parse_publish_order(&stdout);
-    let pos: BTreeMap<&str, usize> = order
-        .iter()
-        .enumerate()
-        .map(|(i, n)| (n.as_str(), i))
-        .collect();
-
-    let analysis_pos = match pos.get("tokmd-analysis") {
-        Some(&p) => p,
-        None => return Ok(()),
-    };
-
-    for dep in &deps {
-        if let Some(&dep_pos) = pos.get(dep.as_str()) {
-            assert!(
-                dep_pos < analysis_pos,
-                "{dep} (pos {dep_pos}) should come before tokmd-analysis (pos {analysis_pos})"
-            );
-        }
+#[test]
+fn publish_order_retired_config_before_core_if_present() -> Result<()> {
+    let pos = publish_positions(run_xtask(&["publish", "--plan"])?)?;
+    ensure!(pos.contains_key("tokmd-core"), "missing tokmd-core");
+    if pos.contains_key("tokmd-config") {
+        require_predecessor(&pos, "tokmd-config", "tokmd-core")?;
     }
     Ok(())
 }
 
 #[test]
-fn publish_order_retired_config_before_core_if_present() -> std::io::Result<()> {
-    let (stdout, _, _) = run_xtask(&["publish", "--plan"])?;
-    let order = parse_publish_order(&stdout);
-    let pos: BTreeMap<&str, usize> = order
-        .iter()
-        .enumerate()
-        .map(|(i, n)| (n.as_str(), i))
-        .collect();
-
-    if let (Some(&cfg_p), Some(&core_p)) = (pos.get("tokmd-config"), pos.get("tokmd-core")) {
-        assert!(
-            cfg_p < core_p,
-            "tokmd-config must come before tokmd-core if it ever appears in a legacy publish plan"
-        );
-    }
+fn publish_order_rejects_failed_incomplete_or_reversed_plans() -> Result<()> {
+    let plan = "Publish order (2 crates):\n1. tokmd-types\n2. tokmd-analysis\n";
+    assert!(publish_positions((plan.into(), "interrupted".into(), false)).is_err());
+    assert!(publish_positions((String::new(), String::new(), true)).is_err());
+    let duplicate = plan.replace("tokmd-analysis", "tokmd-types");
+    assert!(publish_positions((duplicate, String::new(), true)).is_err());
+    let pos = publish_positions((plan.into(), String::new(), true))?;
+    require_predecessor(&pos, "tokmd-types", "tokmd-analysis")?;
+    assert!(require_predecessor(&pos, "tokmd-scan", "tokmd-analysis").is_err());
+    assert!(require_predecessor(&pos, "tokmd-types", "tokmd-core").is_err());
+    assert!(require_predecessor(&pos, "tokmd-analysis", "tokmd-types").is_err());
     Ok(())
 }
 

@@ -21188,44 +21188,6 @@ line = 376
 column = 20
 
 [[allow]]
-id = "panic-21864"
-path = "xtask/tests/xtask_deep_w74.rs"
-family = "unwrap"
-classification = "tooling"
-owner = "xtask"
-explanation = "xtask helper; migrate to fallible path in follow-up"
-expires = "2026-12-31"
-
-[allow.selector]
-kind = "method_call"
-container = "publish_order_analysis_deps_before_analysis"
-callee = "unwrap"
-receiver_fingerprint = "std :: fs :: read_to_string (& cargo_toml)"
-
-[allow.last_seen]
-line = 535
-column = 18
-
-[[allow]]
-id = "panic-21865"
-path = "xtask/tests/xtask_deep_w74.rs"
-family = "unwrap"
-classification = "tooling"
-owner = "xtask"
-explanation = "xtask helper; migrate to fallible path in follow-up"
-expires = "2026-12-31"
-
-[allow.selector]
-kind = "method_call"
-container = "publish_order_analysis_deps_before_analysis"
-callee = "unwrap"
-receiver_fingerprint = "toml :: from_str (& content)"
-
-[allow.last_seen]
-line = 536
-column = 29
-
-[[allow]]
 id = "panic-21866"
 path = "xtask/tests/xtask_deep_w74.rs"
 family = "unwrap"
