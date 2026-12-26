@@ -212,8 +212,11 @@ fn docs_check_detects_drift_or_passes() -> std::io::Result<()> {
 fn docs_task_without_flags_reports_status() -> std::io::Result<()> {
     // Running `cargo xtask docs` (no --check, no --update) should still succeed
     // and report the current status.
-    let (stdout, _stderr, success) = run_xtask(&["docs"])?;
-    assert!(success, "docs without flags should succeed");
+    let (stdout, stderr, success) = run_xtask(&["docs"])?;
+    assert!(
+        success,
+        "docs without flags should succeed. stderr: {stderr}"
+    );
     assert!(
         stdout.contains("up to date") || stdout.contains("Updated"),
         "should report documentation status: {stdout}"

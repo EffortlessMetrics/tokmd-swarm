@@ -384,8 +384,11 @@ fn docs_check_succeeds_or_reports_drift() -> std::io::Result<()> {
 
 #[test]
 fn docs_without_flags_reports_status() -> std::io::Result<()> {
-    let (stdout, _stderr, success) = run_xtask(&["docs"])?;
-    assert!(success, "docs without flags should succeed");
+    let (stdout, stderr, success) = run_xtask(&["docs"])?;
+    assert!(
+        success,
+        "docs without flags should succeed. stderr: {stderr}"
+    );
     assert!(
         stdout.contains("up to date") || stdout.contains("Updated"),
         "should report documentation status"
