@@ -611,44 +611,6 @@ line = 65
 column = 20
 
 [[allow]]
-id = "panic-11372"
-path = "crates/tokmd-cockpit/src/gates/diff_coverage/intersect.rs"
-family = "element_indexing"
-classification = "production"
-owner = "tokmd-cockpit"
-explanation = "receipted baseline debt; remove or make fallible before expiry"
-expires = "2026-12-31"
-
-[allow.selector]
-kind = "indexing"
-container = "flush_uncovered_hunks"
-callee = "[]"
-receiver_fingerprint = "sorted[0]"
-
-[allow.last_seen]
-line = 95
-column = 20
-
-[[allow]]
-id = "panic-11373"
-path = "crates/tokmd-cockpit/src/gates/diff_coverage/intersect.rs"
-family = "range_indexing"
-classification = "production"
-owner = "tokmd-cockpit"
-explanation = "receipted baseline debt; remove or make fallible before expiry"
-expires = "2026-12-31"
-
-[allow.selector]
-kind = "indexing"
-container = "flush_uncovered_hunks"
-callee = "[]"
-receiver_fingerprint = "sorted[1 ..]"
-
-[allow.last_seen]
-line = 97
-column = 18
-
-[[allow]]
 id = "panic-11374"
 path = "crates/tokmd-cockpit/src/gates/diff_coverage/lcov.rs"
 family = "expect"
