@@ -1462,18 +1462,22 @@ fn affected_no_panic_parts_and_checker_select_the_strict_gate() -> Result<()> {
 }
 
 #[test]
-fn affected_rust_qualification_preserves_both_ast_and_no_panic_checks() -> Result<()> {
-    let path = "xtask/src/tasks/ast_shadow_compare/rust_qualification.rs";
-    require_proof_once(
-        &[path],
-        "analysis_ast_shadow",
-        "cargo test -p xtask ast_shadow --verbose",
-    )?;
-    require_proof_once(
-        &[path],
-        "no_panic_policy",
-        "cargo xtask check-no-panic-family --strict",
-    )?;
+fn affected_function_qualification_preserves_both_ast_and_no_panic_checks() -> Result<()> {
+    for path in [
+        "xtask/src/tasks/ast_shadow_compare/qualification.rs",
+        "xtask/src/tasks/ast_shadow_compare/qualification/corpus.rs",
+    ] {
+        require_proof_once(
+            &[path],
+            "analysis_ast_shadow",
+            "cargo test -p xtask ast_shadow --verbose",
+        )?;
+        require_proof_once(
+            &[path],
+            "no_panic_policy",
+            "cargo xtask check-no-panic-family --strict",
+        )?;
+    }
 
     let docs = affected_fixture(
         &["docs/specs/ast-shadow.md"],

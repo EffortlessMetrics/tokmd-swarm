@@ -32,7 +32,7 @@ The first shadow slice may read:
 
 - normalized repository-relative source paths;
 - a repo-owned corpus manifest such as `policy/ast-shadow-corpus.toml` for
-  repeatable evidence collection across Rust, TypeScript, and Python files;
+  repeatable evidence collection across Rust, TypeScript, TSX, and Python files;
 - source text for files selected by the shadow runner;
 - heuristic facts already produced by existing analysis modules;
 - AST capability metadata from `tokmd-analysis` when built with
@@ -201,49 +201,82 @@ shadow evidence into public receipts must:
 - keep browser/WASM capability reporting honest;
 - update proof scopes before public behavior changes.
 
-## Rust qualification corpus
+## Function qualification corpus
 
-The [literal function oracle](../../xtask/src/tasks/ast_shadow_compare/rust_qualification.rs)
-covers [nested modules, inherent impls, nested functions, and Unicode](../../fixtures/ast-shadow/rust/qualified-symbols.rs),
-plus [incomplete input](../../fixtures/ast-shadow/rust/parse-degraded.rs). Its
-lexical identities are fixture-local. Byte ranges use zero-based UTF-8 offsets
-and an exclusive end. Line and byte-column numbers are one-based with an
-exclusive end column. The tests run the same source with LF and CRLF. Each
-preceding CR shifts the byte offset by one and leaves the tested line and
-column unchanged.
+Run `cargo test --locked -p xtask --bin xtask ast_shadow` for the
+[literal function oracle v1](../../xtask/src/tasks/ast_shadow_compare/qualification/corpus.rs)
+and its [checks](../../xtask/src/tasks/ast_shadow_compare/qualification.rs).
+The eight files form a subset of the [comparison manifest](../../policy/ast-shadow-corpus.toml).
+Each case binds a repository path, language, BLAKE3 digest of the LF source,
+declaration kind, lexical owner and name, byte range and line span. These
+identify occurrences in that fixture only. The tests make no claim about
+runtime dispatch, resolved types or stable identities across edits.
 
-The parser found all seven expected function occurrences with exact ranges.
-The existing shadow diff keys landmarks by kind, short name, and lines, so the
-two line-1 `repeat` functions collapse to one match. The syntax receipt retains
-distinct spans for them. Neither receipt emits the enclosing identities in
-the literal oracle.
+The syntax receipt reports one-based lines and UTF-8 byte columns with an
+exclusive end. The checks convert those positions to zero-based, half-open
+byte ranges in the actual source. Rust landmarks also expose byte offsets
+directly. Each preceding CR adds one byte in the CRLF run. The columns stay
+the same. Enclosing syntax spans distinguish repeated names in TypeScript,
+TSX and Python. Rust receipts omit module and impl owners, so a separate
+`syn` traversal checks the literal Rust paths against the clean source.
 
-| Backend on the five unambiguous clean function keys | Exact | Extra | Missing |
-| --- | ---: | ---: | ---: |
-| Shadow runner heuristic | 4 | 1 | 1 |
-| Tree-sitter Rust | 5 | 0 | 0 |
+### Comparable function keys
 
-The heuristic reports `ghost` on line 18 from a raw string and misses `éclair` on
-line 16. The accuracy counts exclude both line-1 occurrences and the incomplete
-file. The incomplete file reports `parse_degraded` and retains `ok` as recovered
-evidence. These counts apply only to function line keys in this fixture.
+The shadow artifacts expose kind, short name and start and end lines per
+file. Check all occurrences before comparing those keys. Exclude both
+line-1 `repeat` occurrences in each of Rust and TypeScript because their
+keys collide. Rust has one heuristic hit on this key and TypeScript has
+none. Neither result identifies a specific declaration.
 
-The three shadow JSON files are byte-identical across runs with reversed input
-order. The tests pin both fixtures' source digests, the locked Tree-sitter
-runtime, and the Rust grammar. Run them with
-`cargo test --locked -p xtask --bin xtask ast_shadow`. The wrong-oracle controls
-change a short name, a byte offset, and a UTF-8 column. A separate same-width
-module rename leaves the emitted names and ranges intact and still fails the
-source digest check.
+| Clean fixture | Occurrences | Comparable | Parser exact | Heuristic exact | Heuristic extra | Heuristic missing |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| [Rust](../../fixtures/ast-shadow/rust/qualified-symbols.rs) | 7 | 5 | 5 | 4 | 1 | 1 |
+| [TypeScript](../../fixtures/syntax/typescript/qualified_symbols.ts) | 5 | 3 | 3 | 2 | 1 | 1 |
+| [TSX](../../fixtures/syntax/typescript/qualified_symbols.tsx) | 4 | 4 | 4 | 3 | 1 | 1 |
+| [Python](../../fixtures/syntax/python/qualified_symbols.py) | 4 | 4 | 4 | 3 | 1 | 1 |
 
-A local Rust 1.95.0 check (`59807616e1fa2540724bfbac14d7976d7e4a3860`,
-Linux x86-64) emitted MIR for the clean fixture using
-`rustc --edition=2024 --crate-type lib --emit=mir`. MIR prints
-`left::repeat` and `right::repeat`, omitting their common `scope::` prefix,
-and shows both impl receivers. It prints the two nested function names
-unqualified. The compiler rejected the incomplete fixture with an unclosed
-delimiter. This check corroborates those compiler observations only. The
-fixture oracle supplies the lexical identities and source ranges for the tests.
+Both backends have the same number of comparable observations as expected
+keys in each row. The parser has zero extras and misses. The heuristic
+picks up `ghost` inside a string and misses `éclair` in Rust, TypeScript
+and Python. In TSX the quoted `}` in a JSX attribute ends `First` a line
+early. That single range error costs one extra and one missing key.
+
+Each malformed file reports `parse_degraded`. The parser recovers `ok` and
+the heuristic also reports `broken`. All four recovered `ok` matches and
+the ambiguous Rust hit contribute to the raw diff's 17 matches. Only 12
+are comparable exact heuristic hits. The four malformed files never enter
+the table. An unsupported extension returns `unsupported_language` from
+syntax and the runner rejects it before writing artifacts.
+
+The checks pin the locked parser versions, repeat syntax serialization and
+compare all three shadow JSON files byte for byte across normal, reversed
+and CRLF inputs. Wrong owners, names, offsets and UTF-8 columns must fail.
+A same-width module rename leaves the emitted Rust names and spans intact
+but changes the source digest and the independently parsed owner.
+
+### Independent observations
+
+Local Linux x86-64 checks on the pinned sources used the following tools.
+No language service runs in the product or in the focused tests.
+
+- Rust 1.95.0 (`59807616e1fa2540724bfbac14d7976d7e4a3860`) and 1.101.0
+  (`4fe83d837d4fb63f0c49e9bf5c74ea07cb8ced25`) with
+  `rustc --edition=2024 --crate-type lib --emit=mir` printed
+  `left::repeat` and `right::repeat` without their common `scope::`
+  prefix and showed both impl receivers. MIR left the two nested names
+  unqualified. Both compilers rejected the incomplete source.
+- TypeScript 5.9.3 `createSourceFile` in TS and TSX modes agreed on all
+  nine clean owner paths and ranges for LF and CRLF. Start at the
+  `function` token after `export` or at the method name. Convert UTF-16
+  positions to UTF-8 prefix lengths. Both incomplete files gave TS1005.
+- CPython 3.12.14 `ast.parse` agreed on the four clean function paths
+  and ranges for both line endings. Its columns are zero-based byte
+  offsets. It rejected the incomplete file at line 5.
+
+[Issue #766](https://github.com/EffortlessMetrics/tokmd-swarm/issues/766)
+still tracks broader constructs, other fact families, semantic boundaries
+and cross-platform evidence. These results apply only to this advisory
+function corpus.
 
 ## Function-Boundary Candidate Promotion Criteria
 

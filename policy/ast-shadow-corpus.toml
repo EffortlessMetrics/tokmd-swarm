@@ -40,6 +40,24 @@ category = "fixture_parse_degraded"
 expected_signal = "parse_degraded"
 
 [[file]]
+path = "fixtures/syntax/typescript/qualified_symbols.ts"
+reason = "same-line methods, nested functions, Unicode and a string decoy"
+category = "fixture_qualification"
+expected_signal = "function_boundary_mismatch"
+
+[[file]]
+path = "fixtures/syntax/typescript/qualified_symbols.tsx"
+reason = "nested JSX functions with repeated names and a quoted closing brace"
+category = "fixture_qualification"
+expected_signal = "function_boundary_mismatch"
+
+[[file]]
+path = "fixtures/syntax/typescript/parse_degraded.tsx"
+reason = "recovered JSX before an incomplete function"
+category = "fixture_parse_degraded"
+expected_signal = "parse_degraded"
+
+[[file]]
 path = "fixtures/ast-shadow/python/basic.py"
 reason = "Python baseline fixture with imports, one function, and simple control-flow landmarks"
 category = "fixture_baseline"
@@ -50,6 +68,12 @@ path = "fixtures/ast-shadow/python/parse-degraded.py"
 reason = "Python fixture that keeps parse degradation explicit in the candidate corpus"
 category = "fixture_parse_degraded"
 expected_signal = "parse_degraded"
+
+[[file]]
+path = "fixtures/syntax/python/qualified_symbols.py"
+reason = "nested and async definitions with repeated names, Unicode and a string decoy"
+category = "fixture_qualification"
+expected_signal = "function_boundary_mismatch"
 
 [[file]]
 path = "crates/tokmd-analysis/src/ast/rust.rs"

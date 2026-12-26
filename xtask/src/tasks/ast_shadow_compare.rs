@@ -1031,7 +1031,7 @@ fn block_end_line(lines: &[&str], start: usize) -> usize {
 }
 
 #[cfg(test)]
-mod rust_qualification;
+mod qualification;
 
 #[cfg(test)]
 mod tests {
