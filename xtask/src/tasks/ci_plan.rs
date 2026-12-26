@@ -1148,7 +1148,10 @@ fn render_github_outputs(plan: &PlanOutput) -> String {
             || changed("xtask/src/tasks/changelog.rs")
             || glob_changed("xtask/src/tasks/changelog/", ".rs"),
     );
-    outputs.insert("windows_path", hit("git_io"));
+    outputs.insert(
+        "windows_path",
+        eligibility::windows_path(&plan.risk_packs_hit),
+    );
 
     let mut out = String::new();
     for (key, value) in outputs {

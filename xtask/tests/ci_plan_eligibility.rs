@@ -192,6 +192,7 @@ fn ci_plan_pr_eligibility_preserves_real_work_and_budget_enforcement() -> Result
     ensure!(nix.has(NIX) && !nix.has("release_consumer_nix") && !nix.has(BROWSER));
     let full = plan(root, SWARM, pr, r#"["full-ci"]"#)?;
     ensure!(full.has("wasm_compile_test") && !full.has(NIX) && !full.has(BROWSER));
+    ensure!(full.has("build_test_windows"));
 
     let mixed_full = plan(root, SWARM, pr, r#"["Full-CI"]"#)?;
     ensure!(full.plan.estimated_lem == mixed_full.plan.estimated_lem);
@@ -206,22 +207,29 @@ fn ci_plan_pr_eligibility_preserves_real_work_and_budget_enforcement() -> Result
         let other = plan(root, repo, event, wasm)?;
         ensure!(other.has(BROWSER) && other.has(NIX), "{repo} {event}");
     }
-    let costly = plan(
-        root,
-        SWARM,
-        pr,
-        r#"["wasm","windows","coverage","mutation"]"#,
-    )?;
-    ensure!(costly.has("build_test_windows") && costly.has("rust_coverage"));
-    ensure!(costly.plan.band == "override-required" && !costly.success);
 
     fs::create_dir(root.join("xtask"))?;
     fs::write(root.join("xtask/example.rs"), "")?;
     git(root, &["add", "xtask"])?;
     git(root, &["commit", "-qm", "policy"])?;
-    let deep = plan(root, SWARM, pr, r#"["PoLiCy","coverage"]"#)?;
-    ensure!(deep.has("build_test_windows") && deep.has("rust_coverage"));
-    ensure!(deep.plan.band == "override-required" && !deep.success);
+    let coverage = plan(root, SWARM, pr, r#"["coverage","ci:qualify"]"#)?;
+    let deep = plan(root, SWARM, pr, r#"["PoLiCy","coverage","ci:qualify"]"#)?;
+    ensure!(deep.flags == coverage.flags && deep.flags.contains("windows_path=false\n"));
+    ensure!(deep.excluded("build_test_windows", "windows_trigger_not_selected"));
+    ensure!(deep.has("rust_coverage") && deep.success);
+    ensure!(deep.plan.estimated_lem == coverage.plan.estimated_lem);
+    let costly = plan(root, SWARM, pr, r#"["Windows","coverage","ci:qualify"]"#)?;
+    ensure!(costly.has("build_test_windows") && costly.has("rust_coverage"));
+    ensure!(costly.plan.band == "override-required" && !costly.success);
+    let unknown = plan(root, "unknown", pr, r#"["policy"]"#)?;
+    ensure!(unknown.has("build_test_windows"));
+
+    fs::create_dir_all(root.join("crates/tokmd-git"))?;
+    fs::write(root.join("crates/tokmd-git/example.rs"), "")?;
+    git(root, &["add", "crates"])?;
+    git(root, &["commit", "-qm", "git"])?;
+    let windows = plan(root, SWARM, pr, "[]")?;
+    ensure!(windows.flags.contains("windows_path=true\n") && windows.has("build_test_windows"));
 
     fs::write(root.join("flake.nix"), "{}\n")?;
     git(root, &["add", "flake.nix"])?;

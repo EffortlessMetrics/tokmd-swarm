@@ -6,6 +6,10 @@ use super::{
 
 const NIX: &str = "nix_pr_package_gate";
 
+pub(super) fn windows_path(hits: &[RiskPackHit]) -> bool {
+    hits.iter().any(|pack| pack.name == "git_io")
+}
+
 pub(super) fn nix_release_flags(changed: &[String], hits: &[RiskPackHit]) -> (bool, bool) {
     let nix = changed
         .iter()
@@ -44,8 +48,13 @@ pub(super) fn reconcile_pr(
         || ["nix", "release-check", "full-ci"]
             .iter()
             .any(|label| job_requested(labels, label));
+    // A deep risk pack can recommend Windows without triggering the job.
+    let request_windows =
+        windows_path(hits) || job_requested(labels, "windows") || job_requested(labels, "full-ci");
     for lane in &whitelist.lane {
-        let reason = if lane.id == NIX {
+        let reason = if lane.id == "build_test_windows" && !request_windows {
+            "windows_trigger_not_selected"
+        } else if lane.id == NIX {
             if !publication {
                 "publication_repository_only"
             } else if !request_nix {
