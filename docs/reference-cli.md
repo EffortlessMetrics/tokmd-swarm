@@ -3084,6 +3084,7 @@ min_code = 10
 max_rows = 500
 
 # Redaction mode: "none", "paths", or "all" (default: "none")
+# Also applies to `tokmd run`
 redact = "none"
 
 # Output format: "jsonl", "csv", "cyclonedx" (default: "jsonl")
@@ -3236,12 +3237,18 @@ Profile settings are merged with command-line arguments, with CLI taking precede
 tokmd --profile llm export --format csv
 ```
 
-`tokmd export` checks `--redact` first, then the selected TOML view,
-`[export]` and finally the selected legacy `config.json` profile. The first
-setting wins. Only the effective TOML value is validated. It accepts
+`tokmd export` and `tokmd run` check `--redact` first, then the selected TOML
+view, `[export]` and finally the selected legacy `config.json` profile. The
+first setting wins. Only the effective TOML value is validated. It accepts
 `none`, `paths` and `all` case-insensitively (for example, `ALL`). Any other
 effective TOML value makes the command exit with code `2` before scanning
-or opening the output file. The `paths` and `all` modes hash file paths.
+or writing output. The command also exits with code `2` if a profile is
+selected, neither `--redact` nor TOML sets a mode, and `config.json` cannot be
+read or parsed. The `paths` and `all` modes hash file paths.
+
+`tokmd run` uses no other profile or `[export]` setting. Other commands have
+no `--redact` option and do not apply a configured mode, so their output can
+contain real paths and module names.
 
 ### Configuration Examples
 

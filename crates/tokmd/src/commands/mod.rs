@@ -84,6 +84,45 @@ fn validate_table_profile_format(
     Ok(())
 }
 
+/// Settle the redaction mode before a command scans or writes file paths.
+/// `--redact` supersedes the configuration. Otherwise, an unusable request
+/// must stop the command, because ignoring it would write real paths.
+fn effective_redact(
+    cli_redact: Option<cli::RedactMode>,
+    resolved: &ResolvedConfig,
+    profile_name: Option<&str>,
+    toml_path: Option<&std::path::Path>,
+    legacy_failure: Option<Error>,
+) -> Result<Option<cli::RedactMode>> {
+    if cli_redact.is_some() {
+        return Ok(cli_redact);
+    }
+    let Some(value) = resolved.redact() else {
+        // The unreadable legacy profile is the last place that can set a mode.
+        return match legacy_failure {
+            Some(failure) => Err(failure.context(crate::error_hints::InvalidConfigValue(
+                "Cannot determine the redaction mode of the selected profile. Repair the legacy JSON configuration, set redact in the TOML view or pass --redact.".to_string(),
+            ))),
+            None => Ok(None),
+        };
+    };
+    if let Ok(mode) = cli::RedactMode::from_str(value, true) {
+        return Ok(Some(mode));
+    }
+    let view_sets_redact = resolved.toml_view.is_some_and(|view| view.redact.is_some());
+    let key = match profile_name {
+        Some(name) if view_sets_redact => format!("view.{name}.redact"),
+        _ => "export.redact".to_string(),
+    };
+    let source = toml_path.map_or_else(
+        || "the TOML config".to_string(),
+        |path| path.display().to_string(),
+    );
+    Err(Error::new(crate::error_hints::InvalidConfigValue(format!(
+        "Invalid {key} value {value:?} in {source}; expected none, paths, all. Fix the configuration or pass --redact."
+    ))))
+}
+
 fn reject_implicit_lang_options_with_subcommand(cli: &cli::Cli) -> Result<()> {
     if cli.command.is_some()
         && (cli.lang.format.is_some()
@@ -102,14 +141,27 @@ pub(crate) fn dispatch(
     cli: cli::Cli,
     resolved: &ResolvedConfig,
     context: &ConfigContext,
+    legacy_failure: Option<Error>,
 ) -> Result<()> {
     reject_implicit_lang_options_with_subcommand(&cli)?;
     let explicit_command = cli.command.is_some();
     let global = &cli.global;
+    let redact = |cli_redact| {
+        effective_redact(
+            cli_redact,
+            resolved,
+            config::get_profile_name(cli.profile.as_ref()).as_deref(),
+            context.toml_path.as_deref(),
+            legacy_failure,
+        )
+    };
     let result = match cli.command.unwrap_or(cli::Commands::Lang(cli.lang.clone())) {
         cli::Commands::Completions(args) => completions::handle(args),
         #[cfg(feature = "analysis")]
-        cli::Commands::Run(args) => run::handle(args, global),
+        cli::Commands::Run(mut args) => redact(args.redact).and_then(|mode| {
+            args.redact = mode;
+            run::handle(args, global)
+        }),
         cli::Commands::Diff(args) => diff::handle(args, global),
         cli::Commands::Lang(args) => {
             lang::handle(args, global, resolved, context.toml_path.as_deref())
@@ -117,16 +169,10 @@ pub(crate) fn dispatch(
         cli::Commands::Module(args) => {
             module::handle(args, global, resolved, context.toml_path.as_deref())
         }
-        cli::Commands::Export(args) => {
-            let profile_name = config::get_profile_name(cli.profile.as_ref());
-            export::handle(
-                args,
-                global,
-                resolved,
-                profile_name.as_deref(),
-                context.toml_path.as_deref(),
-            )
-        }
+        cli::Commands::Export(mut args) => redact(args.redact).and_then(|mode| {
+            args.redact = mode;
+            export::handle(args, global, resolved)
+        }),
         #[cfg(feature = "analysis")]
         cli::Commands::Analyze(args) => analyze::handle(args, global),
         #[cfg(feature = "analysis")]
