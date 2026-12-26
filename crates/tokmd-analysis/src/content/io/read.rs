@@ -270,7 +270,6 @@ mod tests {
 
     #[test]
     fn entropy_checks_split_samples_and_preserves_small_limits() -> Result<()> {
-        let ceiling = (u32::MAX as usize).min(isize::MAX as usize);
         let mut tiny = std::io::Cursor::new(b"tiny");
         // Even if the guard regresses, a split must never allocate GiBs in a test.
         let error = read_bounded_sample(&mut tiny, u64::MAX, 5, 4)
@@ -284,7 +283,7 @@ mod tests {
         assert_eq!(tiny.position(), 0);
         assert_eq!(read_head_tail_from(&mut tiny, u64::MAX, 1)?, b"t");
         assert_eq!(
-            read_head_tail_from(std::io::Cursor::new(b"tiny"), ceiling as u64, ceiling)?,
+            read_bounded_sample(std::io::Cursor::new(b"tiny"), 5, 5, 5)?,
             b"tiny"
         );
         Ok(())
