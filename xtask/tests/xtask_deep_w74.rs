@@ -250,6 +250,62 @@ fn docs_task_markers_list_covers_all_subcommands() {
 }
 
 #[test]
+fn docs_check_and_update_cannot_repair_the_workspace_lock() -> Result<()> {
+    use std::fs;
+
+    // Invoke the built xtask directly so the development alias cannot
+    // mask an unlocked Cargo subprocess. No dependency or network needed.
+    for stale in [false, true] {
+        for flag in ["--check", "--update"] {
+            let tmp = tempfile::tempdir()?;
+            let root = tmp.path();
+            fs::create_dir(root.join("src"))?;
+            fs::create_dir(root.join("docs"))?;
+            fs::write(
+                root.join("Cargo.toml"),
+                r#"[workspace]
+[package]
+name = "tokmd"
+version = "1.0.0"
+edition = "2021"
+"#,
+            )?;
+            fs::write(root.join("src/main.rs"), "fn main() {}")?;
+            let reference = root.join("docs/reference-cli.md");
+            let bytes = fs::read(workspace_root().join("docs/reference-cli.md"))?;
+            fs::write(&reference, &bytes)?;
+            let lock = root.join("Cargo.lock");
+            let old = b"version = 3\n\n[[package]]\nname = \"tokmd\"\nversion = \"0.9.0\"\n";
+            if stale {
+                fs::write(&lock, old)?;
+            }
+            let result = Command::new(env!("CARGO_BIN_EXE_xtask"))
+                .args(["docs", flag])
+                .current_dir(root)
+                .env("CARGO_NET_OFFLINE", "true")
+                .env("CARGO_TARGET_DIR", root.join("target"))
+                .output()?;
+            let err = String::from_utf8_lossy(&result.stderr);
+            ensure!(
+                !result.status.success(),
+                "{flag} succeeded with stale={stale}"
+            );
+            if stale {
+                ensure!(fs::read(lock)? == old, "{flag} changed the lock");
+            } else {
+                ensure!(!lock.try_exists()?, "{flag} created a lock");
+            }
+            ensure!(fs::read(reference)? == bytes, "{flag} changed the docs");
+            ensure!(
+                err.contains("tokmd --help failed") && err.contains("--locked"),
+                "expected lock failure for {flag}, stale={stale}: {err}"
+            );
+        }
+    }
+    Ok(())
+}
+
+#[test]
 fn docs_task_uses_cargo_run_for_help() {
     // Verify docs task invokes `cargo run -p tokmd` (not the binary directly)
     // so it works without a pre-built binary.
@@ -415,13 +471,38 @@ fn bump_schema_non_numeric_version_rejected() -> std::io::Result<()> {
 }
 
 #[test]
-fn bump_workspace_dep_update_targets_tokmd_prefix() {
-    // The update_workspace_dependencies function should only touch tokmd-* deps.
-    let src = read_source("xtask/src/tasks/bump.rs");
-    assert!(
-        src.contains(r#"starts_with("tokmd")"#),
-        "workspace dep update should only target tokmd-* crates"
-    );
+fn bump_workspace_dep_update_targets_tokmd_prefix() -> Result<()> {
+    let source = read_source("Cargo.toml");
+    let root: toml::Table = toml::from_str(&source)?;
+    let dependencies = root
+        .get("workspace")
+        .and_then(|v| v.get("dependencies"))
+        .and_then(toml::Value::as_table)
+        .context("missing workspace.dependencies")?;
+    let mut expected = dependencies
+        .iter()
+        .filter(|(name, dep)| {
+            let package = dep
+                .get("package")
+                .and_then(toml::Value::as_str)
+                .unwrap_or(name);
+            (package == "tokmd" || package.starts_with("tokmd-")) && dep.get("version").is_some()
+        })
+        .map(|(name, _)| name.as_str())
+        .collect::<Vec<_>>();
+    let (stdout, stderr, success) = run_xtask(&["bump", "99.99.99", "--dry-run"])?;
+    ensure!(success, "could not preview the workspace update: {stderr}");
+    let mut actual = stdout
+        .lines()
+        .filter_map(|s| s.trim_start().strip_prefix("- Cargo.toml: "))
+        .filter_map(|s| s.split_once(" version = ").map(|(name, _)| name))
+        .collect::<Vec<_>>();
+    expected.sort_unstable();
+    actual.sort_unstable();
+    assert!(expected.contains(&"tokmd-core"));
+    assert_eq!(actual, expected);
+    assert_eq!(read_source("Cargo.toml"), source);
+    Ok(())
 }
 
 // ===========================================================================

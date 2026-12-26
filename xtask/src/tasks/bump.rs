@@ -12,7 +12,7 @@ use std::fs;
 use std::path::Path;
 
 use super::dates;
-use anyhow::{Context, Result, bail};
+use anyhow::{Context, Result, bail, ensure};
 use serde_json::Value as JsonValue;
 
 use super::action_manifest::{
@@ -28,8 +28,6 @@ struct SchemaVersionLocation {
     path: &'static str,
     /// Constant name to match.
     constant: &'static str,
-    /// Current version for display.
-    current: u32,
 }
 
 /// Known schema version locations in the codebase.
@@ -37,37 +35,30 @@ const SCHEMA_LOCATIONS: &[SchemaVersionLocation] = &[
     SchemaVersionLocation {
         path: "crates/tokmd-types/src/lib.rs",
         constant: "SCHEMA_VERSION",
-        current: 2,
     },
     SchemaVersionLocation {
         path: "crates/tokmd-analysis-types/src/lib.rs",
         constant: "ANALYSIS_SCHEMA_VERSION",
-        current: 9,
     },
     SchemaVersionLocation {
         path: "crates/tokmd-types/src/cockpit.rs",
         constant: "COCKPIT_SCHEMA_VERSION",
-        current: 3,
     },
     SchemaVersionLocation {
         path: "crates/tokmd/src/tool_schema.rs",
         constant: "TOOL_SCHEMA_VERSION",
-        current: 1,
     },
     SchemaVersionLocation {
         path: "crates/tokmd-types/src/context.rs",
         constant: "CONTEXT_SCHEMA_VERSION",
-        current: 4,
     },
     SchemaVersionLocation {
         path: "crates/tokmd-types/src/context.rs",
         constant: "CONTEXT_BUNDLE_SCHEMA_VERSION",
-        current: 2,
     },
     SchemaVersionLocation {
         path: "crates/tokmd-types/src/context.rs",
         constant: "HANDOFF_SCHEMA_VERSION",
-        current: 5,
     },
 ];
 
@@ -175,28 +166,15 @@ pub fn run(args: BumpArgs) -> Result<()> {
         println!("  - {}", change);
     }
 
-    // Schema version updates - validate first
-    if let Some(schema_bumps) = &args.schema {
+    if let Some(bumps) = &args.schema {
+        let plans = plan_schema_updates(&workspace_root, bumps)?;
         println!("\nSchema version updates:");
-        for bump in schema_bumps {
-            let (name, new_ver) = parse_schema_bump(bump)?;
-            if let Some(loc) = SCHEMA_LOCATIONS.iter().find(|l| l.constant == name) {
-                println!(
-                    "  - {}: {} -> {} (in {})",
-                    name, loc.current, new_ver, loc.path
-                );
-            } else {
-                bail!(
-                    "Unknown schema constant: {}. Known constants: {}",
-                    name,
-                    SCHEMA_LOCATIONS
-                        .iter()
-                        .map(|l| l.constant)
-                        .collect::<Vec<_>>()
-                        .join(", ")
-                );
+        for planned in &plans {
+            for change in &planned.changes {
+                println!("  - {change}");
             }
         }
+        manifest_updates.extend(plans);
     }
 
     if args.dry_run {
@@ -225,14 +203,6 @@ pub fn run(args: BumpArgs) -> Result<()> {
         println!("Wrote: {}", manifest_path.display());
     }
 
-    // Apply schema version updates if specified
-    if let Some(schema_bumps) = &args.schema {
-        for bump in schema_bumps {
-            let (name, new_ver) = parse_schema_bump(bump)?;
-            update_schema_version(&workspace_root, &name, new_ver)?;
-        }
-    }
-
     // Summary
     println!("\n=== Summary ===");
     println!("Version bumped: {} -> {}", current_version, args.version);
@@ -243,7 +213,6 @@ pub fn run(args: BumpArgs) -> Result<()> {
                 old_citation_version != args.version || old_citation_date != release_date
             )
             + manifest_updates.len()
-            + args.schema.as_ref().map(|s| s.len()).unwrap_or(0)
     );
 
     println!("\nNext steps:");
@@ -321,153 +290,120 @@ fn update_citation_metadata(
     Ok((result, old_version, old_date))
 }
 
-/// Extract the current workspace version from Cargo.toml content.
+/// Read the actual TOML string and its span. Preserve comments, unrelated
+/// version-like keys, whitespace and the caller's quote style.
+fn version_edit(
+    source: &str,
+    value: &toml::Spanned<toml::de::DeValue<'_>>,
+    next: &str,
+) -> Result<(std::ops::Range<usize>, String)> {
+    let previous = value
+        .get_ref()
+        .as_str()
+        .context("Expected a version string")?;
+    let span = value.span();
+    let literal = source
+        .get(span.clone())
+        .context("Invalid TOML version span")?;
+    let quote = literal.chars().next().context("Empty TOML version")?;
+    ensure!(
+        matches!(quote, '\'' | '"') && literal == format!("{quote}{previous}{quote}"),
+        "Expected a plain TOML version string"
+    );
+    Ok((span, format!("{quote}{next}{quote}")))
+}
+
+fn workspace_version<'a, 'src>(
+    root: &'a toml::de::DeTable<'src>,
+) -> Result<&'a toml::Spanned<toml::de::DeValue<'src>>> {
+    root.get("workspace")
+        .and_then(|v| v.get_ref().get("package"))
+        .and_then(|v| v.get_ref().get("version"))
+        .context("Could not find version in [workspace.package]")
+}
+
 fn extract_workspace_version(content: &str) -> Result<String> {
-    // Look for version = "x.y.z" in [workspace.package] section
-    let mut in_workspace_package = false;
-    for line in content.lines() {
-        let trimmed = line.trim();
-        if trimmed == "[workspace.package]" {
-            in_workspace_package = true;
-            continue;
-        }
-        if in_workspace_package && trimmed.starts_with('[') {
-            break;
-        }
-        if in_workspace_package
-            && trimmed.starts_with("version")
-            && let Some(version) = extract_quoted_value(trimmed)
-        {
-            return Ok(version.to_string());
-        }
-    }
-    bail!("Could not find version in [workspace.package]")
+    let document = toml::de::DeTable::parse(content)?;
+    workspace_version(document.get_ref())?
+        .get_ref()
+        .as_str()
+        .map(str::to_owned)
+        .context("Expected a string version in [workspace.package]")
 }
 
-/// Extract a quoted value from a line like `key = "value"`.
-fn extract_quoted_value(line: &str) -> Option<&str> {
-    let start = line.find('"')? + 1;
-    let end = line[start..].find('"')? + start;
-    Some(&line[start..end])
-}
-
-/// Update [workspace.package].version in Cargo.toml content.
 fn update_workspace_package_version(content: &str, new_version: &str) -> Result<String> {
-    let mut result = String::with_capacity(content.len());
-    let mut in_workspace_package = false;
-    let mut version_updated = false;
-
-    for line in content.lines() {
-        let trimmed = line.trim();
-
-        if trimmed == "[workspace.package]" {
-            in_workspace_package = true;
-            result.push_str(line);
-            result.push('\n');
-            continue;
-        }
-
-        if in_workspace_package && trimmed.starts_with('[') {
-            in_workspace_package = false;
-        }
-
-        if in_workspace_package && trimmed.starts_with("version") && !version_updated {
-            // Replace the version line
-            let indent = line.len() - line.trim_start().len();
-            let spaces = &line[..indent];
-            result.push_str(spaces);
-            result.push_str(&format!("version = \"{}\"\n", new_version));
-            version_updated = true;
-            continue;
-        }
-
-        result.push_str(line);
-        result.push('\n');
-    }
-
-    // Remove trailing newline if original didn't have one
-    if !content.ends_with('\n') && result.ends_with('\n') {
-        result.pop();
-    }
-
-    if !version_updated {
-        bail!("Failed to update [workspace.package].version");
-    }
-
-    Ok(result)
+    let document = toml::de::DeTable::parse(content)?;
+    let version = workspace_version(document.get_ref())?;
+    let (span, next) = version_edit(content, version, new_version)?;
+    let mut updated = content.to_owned();
+    updated.replace_range(span, &next);
+    ensure!(
+        extract_workspace_version(&updated)? == new_version,
+        "Workspace version did not update"
+    );
+    Ok(updated)
 }
 
-/// Update [workspace.dependencies] internal crate version fields.
 fn update_workspace_dependencies(
     content: &str,
     new_version: &str,
 ) -> Result<(String, Vec<String>)> {
-    let mut result = String::with_capacity(content.len());
-    let mut changes = Vec::new();
-    let mut in_workspace_deps = false;
-
-    for line in content.lines() {
-        let trimmed = line.trim();
-
-        if trimmed == "[workspace.dependencies]" {
-            in_workspace_deps = true;
-            result.push_str(line);
-            result.push('\n');
+    let document = toml::de::DeTable::parse(content)?;
+    let Some(deps) = document
+        .get_ref()
+        .get("workspace")
+        .and_then(|workspace| workspace.get_ref().get("dependencies"))
+    else {
+        return Ok((content.to_owned(), Vec::new()));
+    };
+    let deps = deps
+        .get_ref()
+        .as_table()
+        .context("Expected [workspace.dependencies]")?;
+    let mut edits = Vec::new();
+    for (key, dependency) in deps {
+        let name = key.get_ref().as_ref();
+        let package = dependency
+            .get_ref()
+            .get("package")
+            .and_then(|p| p.get_ref().as_str())
+            .unwrap_or(name);
+        if package != "tokmd" && !package.starts_with("tokmd-") {
             continue;
         }
-
-        if in_workspace_deps && trimmed.starts_with('[') && trimmed != "[workspace.dependencies]" {
-            in_workspace_deps = false;
-        }
-
-        if in_workspace_deps && trimmed.starts_with("tokmd") {
-            // Parse the crate name and check if it has a version field
-            if let Some(crate_name) = trimmed.split(&['=', ' '][..]).next() {
-                let crate_name = crate_name.trim();
-                // Check if this line has a version field
-                if let Some(old_version) = extract_version_from_dep_line(trimmed) {
-                    // Replace the version
-                    let new_line = replace_version_in_dep_line(line, &old_version, new_version);
-                    changes.push(format!(
-                        "Cargo.toml: {} version = \"{}\" -> \"{}\"",
-                        crate_name, old_version, new_version
-                    ));
-                    result.push_str(&new_line);
-                    result.push('\n');
-                    continue;
-                }
-            }
-        }
-
-        result.push_str(line);
-        result.push('\n');
+        let Some(version) = dependency.get_ref().get("version") else {
+            continue;
+        };
+        let old = version
+            .get_ref()
+            .as_str()
+            .with_context(|| format!("Expected a version string for {name}"))?;
+        let (span, next) = version_edit(content, version, new_version)?;
+        let change = format!("Cargo.toml: {name} version = \"{old}\" -> \"{new_version}\"");
+        edits.push((span, next, name, change));
     }
-
-    // Remove trailing newline if original didn't have one
-    if !content.ends_with('\n') && result.ends_with('\n') {
-        result.pop();
+    edits.sort_by_key(|(span, ..)| span.start);
+    let mut updated = content.to_owned();
+    for (span, text, ..) in edits.iter().rev() {
+        updated.replace_range(span.clone(), text);
     }
-
-    Ok((result, changes))
-}
-
-/// Extract version from a dependency line like `foo = { path = "...", version = "1.0.0" }`.
-fn extract_version_from_dep_line(line: &str) -> Option<String> {
-    // Look for version = "x.y.z" pattern
-    let version_start = line.find("version")?;
-    let after_version = &line[version_start..];
-    let quote_start = after_version.find('"')? + 1;
-    let remaining = &after_version[quote_start..];
-    let quote_end = remaining.find('"')?;
-    Some(remaining[..quote_end].to_string())
-}
-
-/// Replace version in a dependency line.
-fn replace_version_in_dep_line(line: &str, old_version: &str, new_version: &str) -> String {
-    // Find and replace version = "old" with version = "new"
-    let pattern = format!("version = \"{}\"", old_version);
-    let replacement = format!("version = \"{}\"", new_version);
-    line.replace(&pattern, &replacement)
+    let check = toml::de::DeTable::parse(&updated)?;
+    let mut changes = Vec::new();
+    for (_, _, name, change) in edits {
+        let actual = check
+            .get_ref()
+            .get("workspace")
+            .and_then(|v| v.get_ref().get("dependencies"))
+            .and_then(|v| v.get_ref().get(name))
+            .and_then(|v| v.get_ref().get("version"))
+            .and_then(|v| v.get_ref().as_str());
+        ensure!(
+            actual == Some(new_version),
+            "Failed to update dependency {name}"
+        );
+        changes.push(change);
+    }
+    Ok((updated, changes))
 }
 
 fn plan_node_manifest_updates(
@@ -575,129 +511,157 @@ fn update_node_manifest_versions(
         bail!("Failed to find top-level version in {path}");
     }
 
-    let _: JsonValue = serde_json::from_str(&result)
+    // Changing JSON by line preserves the checked-in layout. Compare the whole
+    // result to a structured edit so nested keys and unrelated values cannot
+    // produce an apparently successful plan.
+    let mut expected: JsonValue = serde_json::from_str(content)?;
+    let top = expected
+        .get_mut("version")
+        .context("Missing package version")?;
+    ensure!(top.is_string(), "Non-string package version in {path}");
+    *top = new_version.into();
+    for section in ["dependencies", "optionalDependencies", "peerDependencies"] {
+        if let Some(deps) = expected.get_mut(section) {
+            for (name, value) in deps.as_object_mut().context("Expected dependency object")? {
+                if name.starts_with("@tokmd/") {
+                    ensure!(
+                        value.is_string(),
+                        "Non-string requirement for {name} in {path}"
+                    );
+                    *value = new_version.into();
+                }
+            }
+        }
+    }
+    let updated: JsonValue = serde_json::from_str(&result)
         .with_context(|| format!("Updated {path} is not valid JSON"))?;
+    ensure!(
+        updated == expected,
+        "Unexpected Node manifest changes in {path}"
+    );
 
     Ok((result, changes))
 }
 
 fn extract_json_key(line: &str) -> Option<&str> {
-    let trimmed = line.trim();
-    let remainder = trimmed.strip_prefix('"')?;
-    let key_end = remainder.find('"')?;
-    Some(&remainder[..key_end])
+    line.trim()
+        .strip_prefix('"')?
+        .split_once('"')
+        .map(|(key, _)| key)
 }
 
 fn extract_json_string_value(line: &str) -> Option<String> {
-    let colon_index = line.find(':')?;
-    let value_part = &line[colon_index + 1..];
-    let quote_start = value_part.find('"')? + 1;
-    let remainder = &value_part[quote_start..];
-    let quote_end = remainder.find('"')?;
-    Some(remainder[..quote_end].to_string())
+    let (_, value) = line.split_once(':')?;
+    let value = value.trim();
+    serde_json::from_str(value.strip_suffix(',').unwrap_or(value)).ok()
 }
 
 fn replace_json_string_value(line: &str, new_value: &str) -> Result<String> {
-    let colon_index = line
-        .find(':')
-        .with_context(|| format!("Expected ':' in JSON line: {line}"))?;
-    let value_start = line[colon_index + 1..]
-        .find('"')
-        .with_context(|| format!("Expected opening quote in JSON line: {line}"))?
-        + colon_index
-        + 2;
-    let value_end = line[value_start..]
-        .find('"')
-        .with_context(|| format!("Expected closing quote in JSON line: {line}"))?
-        + value_start;
-
-    Ok(format!(
-        "{}{}{}",
-        &line[..value_start],
-        new_value,
-        &line[value_end..]
-    ))
+    let (key, raw) = line.split_once(':').context("Expected ':' in JSON field")?;
+    let old = raw.trim();
+    let old = old.strip_suffix(',').unwrap_or(old).trim_end();
+    let _: String = serde_json::from_str(old).context("Expected one JSON string field")?;
+    let replacement = serde_json::to_string(new_value)?;
+    Ok(format!("{key}:{}", raw.replacen(old, &replacement, 1)))
 }
 
-/// Parse a schema bump argument like "SCHEMA_VERSION=3" or "ANALYSIS_SCHEMA_VERSION=5".
+/// Parse a schema bump argument like "SCHEMA_VERSION=3".
 fn parse_schema_bump(bump: &str) -> Result<(String, u32)> {
-    let parts: Vec<&str> = bump.split('=').collect();
-    if parts.len() != 2 {
-        bail!("Schema bump must be in format NAME=VERSION, got: {}", bump);
-    }
-    let name = parts[0].trim().to_string();
-    let version: u32 = parts[1]
+    let (name, number) = bump
+        .split_once('=')
+        .filter(|(name, value)| !name.trim().is_empty() && !value.contains('='))
+        .with_context(|| format!("Schema bump must be in format NAME=VERSION, got: {bump}"))?;
+    let version = number
         .trim()
         .parse()
-        .with_context(|| format!("Invalid schema version number: {}", parts[1]))?;
-    Ok((name, version))
+        .with_context(|| format!("Invalid schema version number: {number}"))?;
+    Ok((name.trim().to_owned(), version))
 }
 
-/// Update a schema version constant in a source file.
-fn update_schema_version(
-    workspace_root: &Path,
-    constant_name: &str,
-    new_version: u32,
-) -> Result<()> {
-    // Find the location for this constant
-    let location = SCHEMA_LOCATIONS
-        .iter()
-        .find(|l| l.constant == constant_name)
-        .with_context(|| {
-            format!(
-                "Unknown schema constant: {}. Known constants: {}",
-                constant_name,
-                SCHEMA_LOCATIONS
-                    .iter()
-                    .map(|l| l.constant)
-                    .collect::<Vec<_>>()
-                    .join(", ")
-            )
-        })?;
+fn schema_literal(source: &str, name: &str) -> Result<(std::ops::Range<usize>, u32)> {
+    let file = syn::parse_file(source)?;
+    let mut matches = file.items.iter().filter_map(|item| match item {
+        syn::Item::Const(c) if c.ident == name => Some(c),
+        _ => None,
+    });
+    let item = matches
+        .next()
+        .with_context(|| format!("Missing schema constant {name}"))?;
+    ensure!(matches.next().is_none(), "Duplicate schema constant {name}");
+    ensure!(
+        matches!(item.vis, syn::Visibility::Public(_))
+            && matches!(item.ty.as_ref(), syn::Type::Path(ty) if ty.path.is_ident("u32")),
+        "Expected pub const {name}: u32"
+    );
+    let syn::Expr::Lit(syn::ExprLit {
+        lit: syn::Lit::Int(value),
+        ..
+    }) = item.expr.as_ref()
+    else {
+        bail!("Expected an integer literal for {name}");
+    };
+    let span = value.span().byte_range();
+    let token = value.to_string();
+    ensure!(
+        source.get(span.clone()) == Some(token.as_str()) && matches!(value.suffix(), "" | "u32"),
+        "Unexpected schema literal for {name}"
+    );
+    Ok((span, value.base10_parse()?))
+}
 
-    let file_path = workspace_root.join(location.path);
-    let content = fs::read_to_string(&file_path)
-        .with_context(|| format!("Failed to read {}", location.path))?;
-
-    // Find and replace the constant definition
-    let pattern = format!("pub const {}: u32 = ", constant_name);
-    let mut result = String::with_capacity(content.len());
-    let mut found = false;
-
-    for line in content.lines() {
-        if line.trim_start().starts_with(&pattern) {
-            // Replace this line
-            let indent = line.len() - line.trim_start().len();
-            let spaces = &line[..indent];
-            result.push_str(spaces);
-            result.push_str(&format!(
-                "pub const {}: u32 = {};\n",
-                constant_name, new_version
-            ));
-            found = true;
-        } else {
-            result.push_str(line);
-            result.push('\n');
-        }
-    }
-
-    // Remove trailing newline if original didn't have one
-    if !content.ends_with('\n') && result.ends_with('\n') {
-        result.pop();
-    }
-
-    if !found {
-        bail!(
-            "Could not find 'pub const {}: u32 = ...' in {}",
-            constant_name,
-            location.path
+/// Plan every requested edit before writing anything. Several constants share
+/// context.rs, so each next edit must see the previous planned value.
+fn plan_schema_updates(root: &Path, bumps: &[String]) -> Result<Vec<ManifestUpdate>> {
+    let mut updates = Vec::<ManifestUpdate>::new();
+    let mut seen = std::collections::BTreeSet::new();
+    for bump in bumps {
+        let (name, next) = parse_schema_bump(bump)?;
+        ensure!(
+            seen.insert(name.clone()),
+            "Duplicate schema request for {name}"
         );
+        let location = SCHEMA_LOCATIONS
+            .iter()
+            .find(|l| l.constant == name)
+            .with_context(|| {
+                format!(
+                    "Unknown schema constant: {name}. Known constants: {}",
+                    SCHEMA_LOCATIONS
+                        .iter()
+                        .map(|l| l.constant)
+                        .collect::<Vec<_>>()
+                        .join(", ")
+                )
+            })?;
+        let path = location.path;
+        let update = if let Some(existing) = updates.iter_mut().find(|u| u.path == path) {
+            existing
+        } else {
+            let source = fs::read_to_string(root.join(path))
+                .with_context(|| format!("Failed to read {path}"))?;
+            updates.push(ManifestUpdate {
+                path: path.to_owned(),
+                updated_content: source,
+                changes: Vec::new(),
+            });
+            updates
+                .last_mut()
+                .context("Expected a schema file update")?
+        };
+        let (span, current) = schema_literal(&update.updated_content, &name)
+            .with_context(|| format!("Read {name} in {path}"))?;
+        update
+            .updated_content
+            .replace_range(span, &next.to_string());
+        ensure!(
+            schema_literal(&update.updated_content, &name)?.1 == next,
+            "Could not verify {name} in {path}"
+        );
+        update
+            .changes
+            .push(format!("{name}: {current} -> {next} (in {path})"));
     }
-
-    fs::write(&file_path, &result).with_context(|| format!("Failed to write {}", location.path))?;
-    println!("Wrote: {}", file_path.display());
-
-    Ok(())
+    Ok(updates)
 }
 
 #[cfg(test)]
@@ -722,7 +686,25 @@ mod tests {
     }
 
     #[test]
-    fn test_extract_workspace_version() {
+    fn compact_workspace_requirement_is_updated_without_touching_comments() -> Result<()> {
+        let before = "[workspace.dependencies]\ntokmd-core={path='crates/core',version=\"1.15.0\"} # version = \"1.15.0\"";
+        let (after, changes) = update_workspace_dependencies(before, "1.16.0")?;
+        assert_eq!(changes.len(), 1);
+        assert_eq!(after, before.replacen("1.15.0", "1.16.0", 1));
+        Ok(())
+    }
+
+    #[test]
+    fn workspace_version_key_is_exact() -> Result<()> {
+        let before = "[workspace.package]\nversion_hint = \"0.0.1\"\nversion = \"1.15.0\" # keep";
+        assert_eq!(extract_workspace_version(before)?, "1.15.0");
+        let after = update_workspace_package_version(before, "1.16.0")?;
+        assert_eq!(after, before.replace("1.15.0", "1.16.0"));
+        Ok(())
+    }
+
+    #[test]
+    fn test_extract_workspace_version() -> Result<()> {
         let content = r#"
 [workspace]
 members = ["crates/foo"]
@@ -731,22 +713,20 @@ members = ["crates/foo"]
 version = "1.2.3"
 edition = "2021"
 "#;
-        assert_eq!(
-            extract_workspace_version(content).expect("Should extract valid workspace version"),
-            "1.2.3"
-        );
+        assert_eq!(extract_workspace_version(content)?, "1.2.3");
+        Ok(())
     }
 
     #[test]
-    fn test_update_workspace_package_version() {
+    fn test_update_workspace_package_version() -> Result<()> {
         let content = r#"[workspace.package]
 version = "1.2.3"
 edition = "2021"
 "#;
-        let result = update_workspace_package_version(content, "1.3.0")
-            .expect("Should update valid workspace version");
+        let result = update_workspace_package_version(content, "1.3.0")?;
         assert!(result.contains("version = \"1.3.0\""));
         assert!(!result.contains("version = \"1.2.3\""));
+        Ok(())
     }
 
     #[test]
@@ -833,38 +813,92 @@ edition = "2021"
     }
 
     #[test]
-    fn test_extract_version_from_dep_line() {
-        let line = r#"tokmd-types = { path = "crates/tokmd-types", version = "1.2.3" }"#;
-        assert_eq!(
-            extract_version_from_dep_line(line),
-            Some("1.2.3".to_string())
-        );
-
-        let line_no_version = r#"tokmd-types = { path = "crates/tokmd-types" }"#;
-        assert_eq!(extract_version_from_dep_line(line_no_version), None);
+    fn test_extract_version_from_dep_line() -> Result<()> {
+        let source = "[workspace.dependencies]\ntokmd-types = { path = \"crates/tokmd-types\", version = \"1.2.3\" }\ntokmd-core = { path = \"crates/tokmd-core\" }";
+        let (after, changes) = update_workspace_dependencies(source, "1.3.0")?;
+        assert_eq!(changes.len(), 1);
+        assert_eq!(after, source.replace("1.2.3", "1.3.0"));
+        Ok(())
     }
 
     #[test]
-    fn test_replace_version_in_dep_line() {
-        let line = r#"tokmd-types = { path = "crates/tokmd-types", version = "1.2.3" }"#;
-        let result = replace_version_in_dep_line(line, "1.2.3", "1.3.0");
-        assert_eq!(
-            result,
-            r#"tokmd-types = { path = "crates/tokmd-types", version = "1.3.0" }"#
-        );
+    fn test_replace_version_in_dep_line() -> Result<()> {
+        let source = r#"[workspace.dependencies]
+tokmd-types = { path = "crates/tokmd-types", version = "1.2.3" }
+alias = { path = 'crates/tokmd-core', version='1.2.3', package='tokmd-core' }
+tokmd-no = { package = "third-party", version = "9" }
+[workspace.dependencies.tokmd-analysis]
+version='1.2.3' # preserve this
+"#;
+        let (after, changes) = update_workspace_dependencies(source, "1.3.0")?;
+        assert_eq!(changes.len(), 3);
+        assert_eq!(after, source.replace("1.2.3", "1.3.0"));
+        Ok(())
     }
 
     #[test]
-    fn test_parse_schema_bump() {
-        let (name, version) =
-            parse_schema_bump("SCHEMA_VERSION=3").expect("Should parse valid schema bump");
+    fn plan_schema_updates_reads_declarations_and_groups_files() -> Result<()> {
+        let root = tempfile::tempdir()?;
+        let path = root.path().join("crates/tokmd-types/src/context.rs");
+        fs::create_dir_all(path.parent().context("expected parent")?)?;
+        let source = "// λ pub const CONTEXT_SCHEMA_VERSION: u32 = 3;\r\npub const CONTEXT_SCHEMA_VERSION: u32 = 71; // keep\r\npub const HANDOFF_SCHEMA_VERSION: u32 = 95;";
+        fs::write(&path, source)?;
+        let first = "CONTEXT_SCHEMA_VERSION=100".to_string();
+        let second = "HANDOFF_SCHEMA_VERSION=5".to_string();
+        let plans = plan_schema_updates(root.path(), &[first.clone(), second])?;
+        let [plan] = plans.as_slice() else {
+            bail!("expected one file")
+        };
+        assert_eq!(
+            plan.updated_content,
+            source.replace("71;", "100;").replace("95;", "5;")
+        );
+        assert!(plan.changes.iter().any(|c| c.contains("71 -> 100")));
+        assert!(plan.changes.iter().any(|c| c.contains("95 -> 5")));
+        assert!(plan_schema_updates(root.path(), &[first.clone(), first.clone()]).is_err());
+        assert!(
+            plan_schema_updates(root.path(), &[first, "TOOL_SCHEMA_VERSION=3".into()]).is_err()
+        );
+        assert_eq!(fs::read_to_string(path)?, source);
+        Ok(())
+    }
+
+    #[test]
+    fn schema_plan_rejects_ambiguous_or_computed_values() {
+        for source in [
+            "// pub const SCHEMA_VERSION: u32 = 1;",
+            "pub const SCHEMA_VERSION: u32 = 1; pub const SCHEMA_VERSION: u32 = 2;",
+            "pub const SCHEMA_VERSION: u32 = 1 + 2;",
+            "pub const SCHEMA_VERSION: usize = 1;",
+        ] {
+            assert!(
+                schema_literal(source, "SCHEMA_VERSION").is_err(),
+                "{source}"
+            );
+        }
+    }
+
+    #[test]
+    fn reject_unintended_node_version_edits() {
+        for source in [
+            "{\n  \"version\": 42, \"name\": \"tokmd\"\n}",
+            "{\n  \"meta\": {\n    \"version\": \"1.0.0\"\n  },\n  \"version\": \"2.0.0\"\n}",
+            "{\n  \"version\": \"2.0.0\",\n  \"dependencies\": { \"@tokmd/core\": \"2.0.0\" }\n}",
+        ] {
+            assert!(update_node_manifest_versions(source, "fixture", "3.0.0").is_err());
+        }
+    }
+
+    #[test]
+    fn test_parse_schema_bump() -> Result<()> {
+        let (name, version) = parse_schema_bump("SCHEMA_VERSION=3")?;
         assert_eq!(name, "SCHEMA_VERSION");
         assert_eq!(version, 3);
 
-        let (name, version) = parse_schema_bump("ANALYSIS_SCHEMA_VERSION = 5")
-            .expect("Should parse valid schema bump with spaces");
+        let (name, version) = parse_schema_bump("ANALYSIS_SCHEMA_VERSION = 5")?;
         assert_eq!(name, "ANALYSIS_SCHEMA_VERSION");
         assert_eq!(version, 5);
+        Ok(())
     }
 
     #[test]
@@ -874,7 +908,7 @@ edition = "2021"
     }
 
     #[test]
-    fn updates_node_manifest_versions_in_place() {
+    fn updates_node_manifest_versions_in_place() -> Result<()> {
         let content = r#"{
   "name": "@tokmd/core",
   "version": "1.8.1",
@@ -886,21 +920,22 @@ edition = "2021"
 }"#;
 
         let (updated, changes) =
-            update_node_manifest_versions(content, "crates/tokmd-node/package.json", "1.9.0")
-                .expect("node manifest should update");
+            update_node_manifest_versions(content, "crates/tokmd-node/package.json", "1.9.0")?;
 
         assert!(updated.contains("\"version\": \"1.9.0\""));
         assert!(updated.contains("\"@tokmd/core-win32-x64-msvc\": \"1.9.0\""));
         assert!(updated.contains("\"@tokmd/core-linux-x64-gnu\": \"1.9.0\""));
         assert!(updated.contains("\"chalk\": \"^5.0.0\""));
         assert_eq!(changes.len(), 3);
+        Ok(())
     }
 
     #[test]
-    fn replace_json_string_value_preserves_json_line_shape() {
+    fn replace_json_string_value_preserves_json_line_shape() -> Result<()> {
         let line = r#"    "@tokmd/core-linux-x64-gnu": "1.8.1","#;
-        let updated = replace_json_string_value(line, "1.9.0").expect("value should replace");
+        let updated = replace_json_string_value(line, "1.9.0")?;
         assert_eq!(updated, r#"    "@tokmd/core-linux-x64-gnu": "1.9.0","#);
+        Ok(())
     }
 
     #[test]
