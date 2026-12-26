@@ -71,6 +71,53 @@ fn folders_above_the_input_do_not_classify_its_files() -> Result<()> {
 }
 
 #[test]
+fn parent_inputs_keep_their_folder_names_inside_a_checkout() -> Result<()> {
+    let temp = tempfile::tempdir()?;
+    let repo = temp.path().join("build/repo");
+    let app = repo.join("a");
+    let deep = app.join("b/c");
+    fs::create_dir_all(&deep)?;
+    fs::create_dir(repo.join(".git"))?;
+    for (folder, want) in [
+        ("vendor", [Some(0), Some(1), Some(0)]),
+        ("target", [Some(1), Some(0), Some(0)]),
+        ("src", [Some(0), Some(0), Some(1)]),
+    ] {
+        fs::create_dir(app.join(folder))?;
+        fs::write(app.join(folder).join("lib.rs"), "fn a() {}\n")?;
+        for (cwd, input) in [
+            (app.join("b"), Path::new("..").join(folder)),
+            (deep.clone(), Path::new("../..").join(folder)),
+            (deep.clone(), app.join(folder)),
+        ] {
+            let receipt = estimate(&cwd, &[&input], &["--no-git"])?;
+            assert_eq!(size_basis(&receipt)?, want, "{input:?}");
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn saved_exports_drop_the_folders_above_each_input() -> Result<()> {
+    let temp = tempfile::tempdir()?;
+    let project = temp.path().join("build/project");
+    let (app, lib) = (project.join("app"), project.join("lib"));
+    fs::create_dir_all(&app)?;
+    fs::create_dir_all(lib.join("vendor"))?;
+    fs::write(app.join("main.rs"), "fn main() {}\n")?;
+    fs::write(lib.join("vendor/lib.rs"), "fn a() {}\nfn b() {}\n")?;
+    let saved = temp.path().join("saved.json");
+    let export = tokmd(temp.path())
+        .args(["export", "--format", "json"])
+        .args([&app, &lib])
+        .output()?;
+    fs::write(&saved, success(export)?)?;
+    let receipt = estimate(temp.path(), &[&saved], &["--no-git"])?;
+    assert_eq!(size_basis(&receipt)?, [Some(0), Some(2), Some(1)]);
+    Ok(())
+}
+
+#[test]
 fn unbound_run_cannot_borrow_effort_refs_from_a_manifest_directory() -> Result<()> {
     let temp = tempfile::tempdir()?;
     let root = temp.path();
