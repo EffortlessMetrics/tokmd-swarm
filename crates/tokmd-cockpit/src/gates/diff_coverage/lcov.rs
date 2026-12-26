@@ -80,12 +80,45 @@ fn strip_repo_root<'a>(path: &'a Path, root: &Path) -> Option<&'a Path> {
         (Prefix::UNC(host, share), Prefix::UNC(other_host, other_share)) => {
             host.eq_ignore_ascii_case(other_host) && share.eq_ignore_ascii_case(other_share)
         }
+        (Prefix::Disk(a), Prefix::Disk(b)) => a.eq_ignore_ascii_case(&b),
         _ => drive == root_drive,
     };
     if !same_volume {
         return None;
     }
     path.strip_prefix(root).ok()
+}
+
+// An absolute SF path can reach the checkout through an alias that Git
+// resolves when reporting its root. Stop at the first matching directory.
+// Following a symlink below it, even one pointing back to the checkout,
+// would transfer evidence to a different Git name.
+#[cfg(feature = "git")]
+fn strip_checkout_alias<'a>(path: &'a Path, canonical_root: &Path) -> Option<&'a Path> {
+    use std::path::{Component, PathBuf};
+
+    let mut prefix = PathBuf::new();
+    for part in path.parent()?.components() {
+        match part {
+            Component::ParentDir => return None,
+            // Do not probe an unrelated network share or device. Matching
+            // UNC paths are already handled by the lexical prefix checks.
+            #[cfg(windows)]
+            Component::Prefix(volume)
+                if !matches!(
+                    volume.kind(),
+                    std::path::Prefix::Disk(_) | std::path::Prefix::VerbatimDisk(_)
+                ) =>
+            {
+                return None;
+            }
+            _ => prefix.push(part),
+        }
+        if matches!(part, Component::Normal(_)) && prefix.canonicalize().ok()? == canonical_root {
+            return path.strip_prefix(&prefix).ok();
+        }
+    }
+    None
 }
 
 #[cfg(feature = "git")]
@@ -96,7 +129,7 @@ fn normalize_source_path(repo_root: &Path, raw: &str) -> String {
     let relative = if path.is_absolute() {
         strip_repo_root(path, repo_root).or_else(|| {
             let root = repo_root.canonicalize().ok()?;
-            strip_repo_root(path, &root)
+            strip_repo_root(path, &root).or_else(|| strip_checkout_alias(path, &root))
         })
     } else {
         Some(path)
@@ -217,6 +250,8 @@ mod tests {
         for (root, source) in [
             (r"\\?\C:\repo", r"C:\repo\src\a.rs"),
             (r"C:\repo", r"\\?\C:\repo\src\a.rs"),
+            (r"C:\repo", r"c:\repo\src\a.rs"),
+            (r"c:\repo", r"\\?\C:\repo\src\a.rs"),
             (r"\\?\UNC\host\share\repo", r"\\host\share\repo\src\a.rs"),
             (r"\\host\share", r"\\?\UNC\host\share\src\a.rs"),
         ] {
@@ -237,6 +272,42 @@ mod tests {
             normalize_source_path(Path::new("."), &source.to_string_lossy()),
             "src/a.rs"
         );
+        Ok(())
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn diff_coverage_matches_checkout_aliases_without_resolving_git_names() -> anyhow::Result<()> {
+        use std::os::unix::fs::symlink;
+
+        let temp = tempfile::tempdir()?;
+        let dir = temp.path().canonicalize()?;
+        let root = dir.join("checkout");
+        let alias = dir.join("alias");
+        std::fs::create_dir_all(root.join("src"))?;
+        std::fs::write(root.join("src/a.rs"), "fn a() {}\n")?;
+        symlink(&root, &alias)?;
+        symlink(&dir, dir.join("workspace"))?;
+        symlink("src/a.rs", root.join("leaf.rs"))?;
+        symlink("src", root.join("other"))?;
+        symlink(".", root.join("back"))?;
+
+        let relative = |path: &Path| normalize_source_path(&root, &path.to_string_lossy());
+        for checkout in [&alias, &dir.join("workspace/checkout")] {
+            for suffix in [
+                "src/a.rs",
+                "src/missing.rs",
+                "leaf.rs",
+                "other/a.rs",
+                "back/src/a.rs",
+                "other/../src/a.rs",
+            ] {
+                assert_eq!(relative(&checkout.join(suffix)), suffix);
+            }
+        }
+        let unrelated = dir.join("unrelated");
+        symlink(root.join("src"), &unrelated)?;
+        assert_ne!(relative(&unrelated.join("a.rs")), "src/a.rs");
         Ok(())
     }
 
