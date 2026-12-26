@@ -43,6 +43,66 @@ fn strip_repo_root<'a>(path: &'a Path, root: &Path) -> Option<&'a Path> {
     path.strip_prefix(root).ok()
 }
 
+#[cfg(all(feature = "git", windows))]
+fn same_unc_share(a: std::path::Prefix<'_>, b: std::path::Prefix<'_>) -> bool {
+    use std::path::Prefix::{UNC, VerbatimUNC};
+    matches!(
+        (a, b),
+        (UNC(host, share) | VerbatimUNC(host, share),
+         UNC(other_host, other_share) | VerbatimUNC(other_host, other_share))
+        if host.eq_ignore_ascii_case(other_host) && share.eq_ignore_ascii_case(other_share)
+    )
+}
+
+// UNC shares may preserve case or distinguish it. Probe only a case variant
+// of an actual checkout component under its known parent. Never walk the SF
+// path below the checkout, or query a host/share supplied by the report.
+#[cfg(all(feature = "git", any(test, windows)))]
+fn strip_checkout_case_alias<'a>(
+    path: &'a Path,
+    canonical_root: &Path,
+    mut same_directory: impl FnMut(&Path, &Path) -> bool,
+) -> Option<&'a Path> {
+    use std::path::{Component, PathBuf};
+
+    let mut tail = path.components();
+    let mut parent = PathBuf::new();
+    let mut differences = Vec::new();
+    for expected in canonical_root.components() {
+        match (expected, tail.next()?) {
+            #[cfg(windows)]
+            (Component::Prefix(a), Component::Prefix(b)) if same_unc_share(a.kind(), b.kind()) => {}
+            (Component::RootDir, Component::RootDir) => {}
+            (Component::Normal(a), Component::Normal(b)) if a.eq_ignore_ascii_case(b) => {
+                if a != b {
+                    differences.push((parent.join(b), parent.join(a)));
+                }
+            }
+            _ => return None,
+        }
+        parent.push(expected);
+    }
+    // Check the entire prefix before the first filesystem operation.
+    if differences.is_empty()
+        || !differences
+            .iter()
+            .all(|(candidate, known)| same_directory(candidate, known))
+    {
+        return None;
+    }
+    Some(tail.as_path())
+}
+
+#[cfg(all(feature = "git", windows))]
+fn same_checkout_directory(candidate: &Path, known: &Path) -> bool {
+    use std::os::windows::fs::MetadataExt;
+
+    const FILE_ATTRIBUTE_REPARSE_POINT: u32 = 0x0400;
+    candidate.symlink_metadata().is_ok_and(|meta| {
+        meta.is_dir() && meta.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT == 0
+    }) && candidate.canonicalize().is_ok_and(|actual| actual == known)
+}
+
 // canonicalize() returns a verbatim Windows path. Compare equivalent drive
 // and UNC prefixes without resolving the source itself through a symlink.
 #[cfg(all(feature = "git", windows))]
@@ -77,9 +137,7 @@ fn strip_repo_root<'a>(path: &'a Path, root: &Path) -> Option<&'a Path> {
     let (drive, path) = split(path)?;
     let (root_drive, root) = split(root)?;
     let same_volume = match (drive, root_drive) {
-        (Prefix::UNC(host, share), Prefix::UNC(other_host, other_share)) => {
-            host.eq_ignore_ascii_case(other_host) && share.eq_ignore_ascii_case(other_share)
-        }
+        (Prefix::UNC(..), Prefix::UNC(..)) => same_unc_share(drive, root_drive),
         (Prefix::Disk(a), Prefix::Disk(b)) => a.eq_ignore_ascii_case(&b),
         _ => drive == root_drive,
     };
@@ -101,8 +159,7 @@ fn strip_checkout_alias<'a>(path: &'a Path, canonical_root: &Path) -> Option<&'a
     for part in path.parent()?.components() {
         match part {
             Component::ParentDir => return None,
-            // Do not probe an unrelated network share or device. Matching
-            // UNC paths are already handled by the lexical prefix checks.
+            // Never walk arbitrary UNC paths or device prefixes.
             #[cfg(windows)]
             Component::Prefix(volume)
                 if !matches!(
@@ -110,7 +167,7 @@ fn strip_checkout_alias<'a>(path: &'a Path, canonical_root: &Path) -> Option<&'a
                     std::path::Prefix::Disk(_) | std::path::Prefix::VerbatimDisk(_)
                 ) =>
             {
-                return None;
+                return strip_checkout_case_alias(path, canonical_root, same_checkout_directory);
             }
             _ => prefix.push(part),
         }
@@ -242,6 +299,70 @@ mod tests {
             data.get("src/a.rs"),
             Some(&BTreeMap::from([(1, usize::MAX)]))
         );
+    }
+
+    #[test]
+    fn diff_coverage_checkout_case_requires_identity_and_preserves_git_suffix() {
+        let root = Path::new("/Work/Repo");
+        let path = Path::new("/work/repo/ALIAS/Missing.rs");
+        let mut probes = Vec::new();
+        let suffix = strip_checkout_case_alias(path, root, |candidate, known| {
+            probes.push((candidate.to_owned(), known.to_owned()));
+            true
+        });
+        assert_eq!(suffix, Some(Path::new("ALIAS/Missing.rs")));
+        assert_eq!(
+            probes,
+            [
+                (Path::new("/work").to_owned(), Path::new("/Work").to_owned()),
+                (
+                    Path::new("/Work/repo").to_owned(),
+                    Path::new("/Work/Repo").to_owned()
+                ),
+            ]
+        );
+        assert!(strip_checkout_case_alias(path, root, |_, _| false).is_none());
+        assert!(strip_checkout_case_alias(path, root, |_, known| known != root).is_none());
+        for other in ["/work/Other/a", "/work/../a", "/work", "/Work/Repo/a"] {
+            let mut count = 0;
+            let result = strip_checkout_case_alias(Path::new(other), root, |_, _| {
+                count += 1;
+                true
+            });
+            assert!(result.is_none());
+            assert_eq!(count, 0);
+        }
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn diff_coverage_unc_cases_use_only_the_known_share() {
+        let root = Path::new(r"\\?\UNC\Host\Share\Repo");
+        for source in [
+            r"\\host\share\repo\src\A.rs",
+            r"\\?\UNC\HOST\SHARE\repo\src\A.rs",
+        ] {
+            let suffix = strip_checkout_case_alias(Path::new(source), root, |candidate, known| {
+                assert_eq!(candidate, Path::new(r"\\?\UNC\Host\Share\repo"));
+                assert_eq!(known, root);
+                true
+            });
+            assert_eq!(suffix, Some(Path::new(r"src\A.rs")));
+        }
+        for source in [
+            r"\\other\share\repo\a",
+            r"\\host\other\repo\a",
+            r"\\.\Device\repo\a",
+            r"C:\repo\a",
+        ] {
+            let mut count = 0;
+            let rejected = strip_checkout_case_alias(Path::new(source), root, |_, _| {
+                count += 1;
+                true
+            });
+            assert!(rejected.is_none());
+            assert_eq!(count, 0);
+        }
     }
 
     #[cfg(windows)]
