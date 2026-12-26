@@ -190,12 +190,18 @@ tokmd --format json --top 5 --hidden
 Generates a summary grouped by **Module** (directory structure).
 
 For both `module` and `lang`, a positive `--top N` keeps up to N named rows.
-When there are more groups, the final row after those N rows summarizes
-the rest. Identify that row by its position. A real directory can be named
-`Other`. The summary uses `Other` unless a real group has that name, even
-if the group is hidden by the limit. In a collision, the first available
-label is `Other (remaining)`, then `Other (remaining 2)`, and so on.
-Use `--top 0` for every group without a summary row.
+If more groups exist, one extra row summarizes the rest. Use `--top 0` to
+show every group without a summary.
+
+In JSON, `rows[N]` is the summary only when N is positive and the array
+contains more than N rows. The `total` object is separate. In Markdown
+and TSV, count only data rows. Exclude the table header, any separator
+and the final `Total` footer. Exactly N data rows means there is no summary.
+
+A real group can be named `Other`. The summary uses `Other` unless a real
+group has that name, even if the group is hidden by the limit. In a
+collision, the first available label is `Other (remaining)`, then
+`Other (remaining 2)`, and so on.
 
 <!-- HELP: module -->
 ```text
