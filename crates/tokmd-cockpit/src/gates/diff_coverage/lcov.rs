@@ -38,15 +38,65 @@ pub(super) fn parse_lcov(repo_root: &Path, content: &str) -> LcovData {
     lcov_data
 }
 
+#[cfg(all(feature = "git", not(windows)))]
+fn strip_repo_root<'a>(path: &'a Path, root: &Path) -> Option<&'a Path> {
+    path.strip_prefix(root).ok()
+}
+
+// canonicalize() returns a verbatim Windows path. Compare equivalent drive
+// and UNC prefixes without resolving the source itself through a symlink.
+#[cfg(all(feature = "git", windows))]
+fn strip_repo_root<'a>(path: &'a Path, root: &Path) -> Option<&'a Path> {
+    use std::path::{Component, Prefix};
+
+    fn split(path: &Path) -> Option<(Prefix<'_>, &Path)> {
+        if !path.is_absolute() {
+            return None;
+        }
+        let mut components = path.components();
+        let Component::Prefix(part) = components.next()? else {
+            return None;
+        };
+        let volume = match part.kind() {
+            Prefix::VerbatimDisk(drive) => Prefix::Disk(drive),
+            Prefix::VerbatimUNC(server, share) => Prefix::UNC(server, share),
+            other => other,
+        };
+        // A UNC share can have an implicit root and no remaining tail.
+        let tail = components.as_path();
+        Some((
+            volume,
+            if tail.as_os_str().is_empty() {
+                Path::new(r"\")
+            } else {
+                tail
+            },
+        ))
+    }
+
+    let (drive, path) = split(path)?;
+    let (root_drive, root) = split(root)?;
+    let same_volume = match (drive, root_drive) {
+        (Prefix::UNC(host, share), Prefix::UNC(other_host, other_share)) => {
+            host.eq_ignore_ascii_case(other_host) && share.eq_ignore_ascii_case(other_share)
+        }
+        _ => drive == root_drive,
+    };
+    if !same_volume {
+        return None;
+    }
+    path.strip_prefix(root).ok()
+}
+
 #[cfg(feature = "git")]
 fn normalize_source_path(repo_root: &Path, raw: &str) -> String {
     // Match the repository name, even when an existing file is a symlink.
     // Relative records are rooted in the repository, never the process cwd.
     let path = Path::new(raw);
     let relative = if path.is_absolute() {
-        path.strip_prefix(repo_root).ok().or_else(|| {
+        strip_repo_root(path, repo_root).or_else(|| {
             let root = repo_root.canonicalize().ok()?;
-            path.strip_prefix(root).ok()
+            strip_repo_root(path, &root)
         })
     } else {
         Some(path)
@@ -159,6 +209,35 @@ mod tests {
             data.get("src/a.rs"),
             Some(&BTreeMap::from([(1, usize::MAX)]))
         );
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn diff_coverage_matches_absolute_windows_roots_across_prefixes() -> anyhow::Result<()> {
+        for (root, source) in [
+            (r"\\?\C:\repo", r"C:\repo\src\a.rs"),
+            (r"C:\repo", r"\\?\C:\repo\src\a.rs"),
+            (r"\\?\UNC\host\share\repo", r"\\host\share\repo\src\a.rs"),
+            (r"\\host\share", r"\\?\UNC\host\share\src\a.rs"),
+        ] {
+            assert_eq!(normalize_source_path(Path::new(root), source), "src/a.rs");
+        }
+        for (root, source) in [
+            (r"\\?\C:\repo", r"D:\repo\src\a.rs"),
+            (r"\\host\share", r"\\?\UNC\host\other\src\a.rs"),
+            (r"C:repo", r"C:\repo\src\a.rs"),
+            (r"C:\repo", r"C:repo\src\a.rs"),
+            (r"C:\repo", r"\repo\src\a.rs"),
+            (r"C:\repo", r"\\?\C:\repo2\src\a.rs"),
+        ] {
+            assert!(strip_repo_root(Path::new(source), Path::new(root)).is_none());
+        }
+        let source = std::env::current_dir()?.join("src").join("a.rs");
+        assert_eq!(
+            normalize_source_path(Path::new("."), &source.to_string_lossy()),
+            "src/a.rs"
+        );
+        Ok(())
     }
 
     #[cfg(unix)]
