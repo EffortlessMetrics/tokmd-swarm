@@ -794,45 +794,50 @@ fn push_hint(out: &mut Vec<String>, hint: &str) {
 }
 
 fn levenshtein(a: &str, b: &str) -> usize {
-    let a_chars: Vec<char> = a.chars().collect();
-    let b_chars: Vec<char> = b.chars().collect();
-
-    if a_chars.is_empty() {
-        return b_chars.len();
-    }
-    if b_chars.is_empty() {
-        return a_chars.len();
-    }
-
-    let mut d = vec![vec![0; b_chars.len() + 1]; a_chars.len() + 1];
-
-    for (i, row) in d.iter_mut().enumerate().take(a_chars.len() + 1) {
-        row[0] = i;
-    }
-    for (j, item) in d[0].iter_mut().enumerate().take(b_chars.len() + 1) {
-        *item = j;
-    }
-
-    for i in 1..=a_chars.len() {
-        for j in 1..=b_chars.len() {
-            let cost = if a_chars[i - 1] == b_chars[j - 1] {
-                0
-            } else {
-                1
-            };
-            d[i][j] = std::cmp::min(
-                std::cmp::min(d[i - 1][j] + 1, d[i][j - 1] + 1),
-                d[i - 1][j - 1] + cost,
-            );
+    // Keep one row for the shorter string. Distances count Unicode scalar
+    // values, including when the input contains multibyte characters.
+    let (rows, columns) = if a.chars().count() < b.chars().count() {
+        (b, a)
+    } else {
+        (a, b)
+    };
+    let mut costs: Vec<usize> = (1..=columns.chars().count()).collect();
+    let mut left = costs.len();
+    for (i, row) in rows.chars().enumerate() {
+        let mut diagonal = i;
+        left = i + 1;
+        for (above, column) in costs.iter_mut().zip(columns.chars()) {
+            let substitution = diagonal + usize::from(row != column);
+            left = (left + 1).min(*above + 1).min(substitution);
+            diagonal = *above;
+            *above = left;
         }
     }
-
-    d[a_chars.len()][b_chars.len()]
+    left
 }
 
 #[cfg(test)]
 mod tests {
     use anyhow::anyhow;
+
+    #[test]
+    fn command_distance_preserves_unicode_and_both_empty_boundaries() {
+        for (a, b, distance) in [
+            ("", "", 0),
+            ("", "分析", 2),
+            ("diff", "diff", 0),
+            ("analyze", "Analyze", 1),
+            ("module", "modules", 1),
+            ("ab", "ba", 2),
+            ("aλ界", "a🙂", 2),
+            ("é", "e\u{301}", 2),
+            ("kitten", "sitting", 3),
+        ] {
+            assert_eq!(super::levenshtein(a, b), distance);
+            assert_eq!(super::levenshtein(b, a), distance);
+        }
+        assert_eq!(super::levenshtein(&"a".repeat(32_768), "a"), 32_767);
+    }
 
     #[test]
     fn json_receipt_parse_guidance_ignores_toml_in_paths() -> anyhow::Result<()> {

@@ -85,6 +85,13 @@ mod ui_impl {
     use indicatif::{ProgressBar, ProgressStyle};
     use std::time::Duration;
 
+    const SPINNER_TEMPLATE: &str = "{spinner:.cyan} {msg}";
+
+    #[test]
+    fn interactive_spinner_template_parses() {
+        assert!(ProgressStyle::with_template(SPINNER_TEMPLATE).is_ok());
+    }
+
     /// A progress indicator that wraps indicatif.
     pub struct Progress {
         bar: Option<ProgressBar>,
@@ -104,8 +111,8 @@ mod ui_impl {
             let bar = if should_show {
                 let pb = ProgressBar::new_spinner();
                 pb.set_style(
-                    ProgressStyle::with_template("{spinner:.cyan} {msg}")
-                        .expect("progress template is static and must be valid")
+                    ProgressStyle::with_template(SPINNER_TEMPLATE)
+                        .unwrap_or_else(|_| ProgressStyle::default_spinner())
                         .tick_strings(&["⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏", " "]),
                 );
                 pb.enable_steady_tick(Duration::from_millis(80));

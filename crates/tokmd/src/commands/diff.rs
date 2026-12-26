@@ -111,10 +111,10 @@ fn resolve_targets(args: &cli::DiffArgs) -> Result<(String, String)> {
                 "Use either two positional refs/paths or --from/--to, not both. {DIFF_USAGE_HINT}"
             );
         }
-        // `refs` is constrained to exactly 2 by clap's `num_args = 2`, so any
-        // other count is rejected before `handle` runs; the mutually-exclusive
-        // arm above and the no-args arm below cover the real misuse paths.
-        return Ok((args.refs[0].clone(), args.refs[1].clone()));
+        let [from, to] = args.refs.as_slice() else {
+            bail!("Provide exactly two positional refs/paths. {DIFF_USAGE_HINT}");
+        };
+        return Ok((from.clone(), to.clone()));
     }
 
     match (&args.from, &args.to) {
@@ -307,4 +307,31 @@ fn make_temp_dir(prefix: &str) -> Result<PathBuf> {
     }
 
     bail!("Failed to create a unique temp directory for diff")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn diff_target_resolution_rejects_malformed_programmatic_counts() -> Result<()> {
+        let mut args = cli::DiffArgs {
+            from: None,
+            to: None,
+            refs: Vec::new(),
+            format: Default::default(),
+            compact: false,
+            color: Default::default(),
+        };
+        for name in ["first", "second", "third"] {
+            args.refs.push(name.to_owned());
+            let result = resolve_targets(&args);
+            if args.refs.len() == 2 {
+                assert_eq!(result?, ("first".to_owned(), "second".to_owned()));
+            } else {
+                assert!(result.is_err_and(|e| e.to_string().contains(DIFF_USAGE_HINT)));
+            }
+        }
+        Ok(())
+    }
 }

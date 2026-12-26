@@ -1124,25 +1124,6 @@ line = 67
 column = 33
 
 [[allow]]
-id = "panic-7333"
-path = "crates/tokmd-analysis/src/derived/languages.rs"
-family = "unwrap"
-classification = "production"
-owner = "tokmd-analysis"
-explanation = "receipted baseline debt; remove or make fallible before expiry"
-expires = "2026-12-31"
-
-[allow.selector]
-kind = "method_call"
-container = "build_lang_purity_report"
-callee = "unwrap"
-receiver_fingerprint = "by_module . get_mut (row . module . as_str ())"
-
-[allow.last_seen]
-line = 15
-column = 12
-
-[[allow]]
 id = "panic-7334"
 path = "crates/tokmd-analysis/src/derived/tests/bdd.rs"
 family = "unwrap"
