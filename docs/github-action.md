@@ -235,7 +235,7 @@ for the authoritative rules):
 | :----- | :------------ |
 | `complete` | All required artifacts exist, base/head refs resolved, and no warnings or errors were recorded. |
 | `partial` | Required artifacts exist, but non-fatal warnings bound the evidence — for example optional `syntax.json` is missing, malformed, or degraded. The manifest still records named warnings. |
-| `failed` | A required artifact is missing, refs did not resolve, `analyze.json` could not be parsed, or the preset/paths did not match the requested scope. The manifest is still written with named errors. |
+| `failed` | A required artifact is missing, refs did not resolve, `analyze.json` could not be parsed, or the preset/paths did not match the requested scope. `tokmd` 1.15.0 can save a manifest with named errors. Later versions exit without publishing a packet. |
 
 The Action maps each status to a job outcome through `fail-on`. The table also
 shows the GitHub log annotation the Action emits so you can recognize each case
@@ -262,9 +262,11 @@ Read the three consumer-facing situations this way:
 - **Action fails.** A `failed` status fails the job under the default and
   `fail-on: partial`. Only `fail-on: never` downgrades it to a warning.
   Invalid settings and runtime errors always fail the job. A nonzero exit
-  reaches the policy check only when the command has produced a matching
-  `failed` manifest. For example, with an unresolved head, some presets
-  record a failed verification while others stop before writing a packet.
+  reaches the policy check only when the command has printed a matching
+  `failed` manifest. With an unresolved head, `tokmd` 1.15.0 does this for
+  every preset except `bun-ub` and `estimate`. Later versions print no
+  manifest on failure and leave any earlier packet in place, so the step
+  fails without packet outputs under every `fail-on` setting.
 
 `fail-on: never` is the most permissive setting: it never fails the job for a
 packet status, but it does not suppress runtime errors. Use it when you want the

@@ -573,9 +573,10 @@ runs:
 
             packet_args+=(--no-progress "${scan_paths[@]}")
 
-            # The CLI prints the published manifest, even on a status failure.
-            # A runtime error can leave an older file in place. Compare against
-            # this invocation, since file times can be coarse or skewed.
+            # tokmd 1.15.0 can print a failed manifest and exit nonzero. Later
+            # versions print nothing on failure and keep an older packet in place.
+            # Compare against this invocation, since file times can be coarse or
+            # skewed.
             packet_cmd_status=0
             packet_json="$(tokmd packet "${packet_args[@]}")" || packet_cmd_status=$?
             if [ -n "$packet_json" ]; then

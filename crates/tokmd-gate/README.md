@@ -19,12 +19,12 @@ CI needs explicit pass/fail rules over structured receipts, not ad hoc scripts.
 [[rules]]
 name = "max_tokens"
 pointer = "/derived/totals/tokens"
-op = "<="
+op = "lte"
 value = 500000
 level = "error"
 ```
 
-Supported operators: `>`, `>=`, `<`, `<=`, `==`, `!=`, `in`, `contains`, and `exists`.
+Supported operators: `gt`, `gte`, `lt`, `lte`, `eq`, `ne`, `in`, `contains`, and `exists`.
 
 Ordered comparisons preserve JSON integers from `i64::MIN` through
 `u64::MAX`. The receipt parser can round larger magnitudes to `f64` before
@@ -38,8 +38,11 @@ comparison even under negation. Missing pointers still follow `allow_missing`.
 Two strings compare for equality case sensitively. A wider integer string can
 equal a finite float if it spells the exact integer represented by that float.
 An adjacent integer that rounds to the same float remains distinct. The same
-equality rules apply to `in` and array `contains`. Ratchet percentages are
-separate.
+equality rules apply to `in` and array `contains`.
+
+Ratchet rules use `f64` for both `max_value` and `max_increase_pct`. Integers
+above 2^53 can round, and a `"NaN"` string in the receipt passes both limits.
+A rule without `max_increase_pct` does not compare against the baseline.
 
 ## Example
 

@@ -192,8 +192,10 @@ Rules:
 
 - Do not mark a packet `complete` when the real state is `partial` or `failed`.
 - Optional syntax degradation must not hide required analyze/context validity.
-- `failed` packets must still write `manifest.json` so consumers can inspect
-  named errors.
+- `tokmd evidence-packet` must still write `manifest.json` for a `failed` packet
+  so consumers can inspect named errors.
+- `tokmd packet generate` must exit nonzero without publishing or printing a
+  `failed` manifest. It leaves any earlier packet in place.
 - Syntax evidence is advisory. Failed or malformed `syntax.json` degrades to
   `partial` with warnings unless a downstream workflow explicitly requires
   syntax and treats missing syntax as failure outside this spec.
@@ -205,7 +207,7 @@ Rules:
 | Local CLI manual sequence | Developer and maintainer fallback; canonical proof path. | implemented |
 | Local CLI orchestration (`tokmd packet generate`) | Thin wrapper over the manual sequence. | implemented |
 | GitHub Action (`EffortlessMetrics/tokmd`, `mode: packet`) | Default PR workflow UX with prebuilt binary runtime. | implemented |
-| GHCR container runtime | Optional pinned Linux/container runtime for workflows. | pending public visibility verification |
+| GHCR container runtime | Optional pinned Linux/container runtime for workflows. | implemented for [verified exact tags](packet-ghcr-runtime.md#verification-status) |
 | Cargo install / release binary | Local development and manual fallback, not default CI path. | implemented |
 | `nix run` | Optional local install path. | implemented |
 

@@ -356,6 +356,36 @@ testdata/large/
 
 ---
 
+## Complexity Scores Change Without Source Changes
+
+### Symptom
+The technical debt ratio or maintainability index from `tokmd analyze` moves,
+but the source code did not change.
+
+### Causes
+
+- Both scores count code in every selected file, including files without
+  complexity results such as JSON. The complexity values come only from
+  measured source files. Adding a large data file can lower the debt ratio.
+- A source file that is not valid UTF-8 text or contains NUL bytes has no
+  complexity result. The report gives no warning and its status can stay
+  `complete`. Files over the byte limits do produce a warning.
+
+### Solutions
+
+Compare scores only between reports with the same file selection, limits and
+`tokmd` version. Exclude data files from both reports:
+
+```bash
+tokmd analyze . --preset health --exclude '**/*.json'
+```
+
+To find an unmeasured source file, look for its path under `/complexity/files`
+in the JSON report. That list holds at most 100 files, so analyze a large tree
+in smaller parts.
+
+---
+
 ## Memory Usage Optimization
 
 ### Symptom
