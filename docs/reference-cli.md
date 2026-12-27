@@ -2790,7 +2790,7 @@ Options:
           Don't respect ignore files in parent directories
 
       --fail-fast
-          Fail fast on first error
+          Stop each rule set after its first error
 
       --no-ignore-dot
           Don't respect .ignore and .tokeignore files (including in parent directories)
@@ -2844,9 +2844,20 @@ same input and preset. A saved analysis receipt keeps its original fields.
 | `--policy <PATH>` | Path to policy TOML file. | from config |
 | `--ratchet-config <PATH>` | Path to ratchet config TOML file. | from config |
 | `--baseline <PATH>` | Path to baseline JSON file for ratchet comparison. | from config |
-| `--preset <PRESET>` | Analysis preset for compute-then-gate mode. | `health` with `--baseline`, otherwise `receipt` |
+| `--preset <PRESET>` | Analysis preset for compute-then-gate mode. | From config or the scan defaults below |
 | `--format <FMT>` | Output format: `text`, `json`. | `text` |
-| `--fail-fast` | Accepted but currently has no effect. Set `fail_fast` as described below. | `false` |
+| `--fail-fast` | Stop each rule set after its first error. | `false` |
+
+When computing an analysis, `--preset` overrides `[gate].preset` in
+`tokmd.toml`. Without either, the default is `health` with `--baseline` and
+`receipt` otherwise. Setting only a baseline path in `tokmd.toml` leaves
+the default at `receipt`. Use a preset listed by `tokmd gate --help`.
+An invalid selected preset in the configuration exits 2 before gate JSON
+is written.
+
+These settings apply to scans, export JSONL and run directories. A saved
+analysis `.json` file or an explicit Unix stream already supplies the
+receipt. In that case the configured preset is ignored.
 
 **Policy Sources** (in order of precedence):
 1. `--policy <path>` CLI argument
@@ -2868,7 +2879,8 @@ rules in that set are not evaluated or reported. Set it where the rules live:
 - under `[gate]` in `tokmd.toml`, for inline `[[gate.rules]]` and `[[gate.ratchet]]`
 
 Policy and ratchet rules are separate sets, so a stop in one does not skip the
-other. The `--fail-fast` option does not turn this on.
+other. Use `--fail-fast` to enable this behavior for both sets, even if a file
+sets `fail_fast = false`. A warning alone does not stop either set.
 
 **Pointer Rules**:
 Ratchets use [JSON Pointer (RFC 6901)](https://datatracker.ietf.org/doc/html/rfc6901) to reference values in the baseline.
@@ -2888,7 +2900,7 @@ jq -r 'paths(scalars) as $p | "/" + ($p | map(tostring) | join("/"))' baseline.j
 |------|---------|
 | `0` | No error-level rule failed. Warnings alone allow success. |
 | `1` | An error-level rule failed, or evaluation failed, for example while reading a receipt or baseline. |
-| `2` | Invalid arguments, policy or ratchet configuration. |
+| `2` | Invalid arguments, selected preset, policy or ratchet configuration. |
 
 **Policy File Format** (`policy.toml`):
 ```toml
@@ -2972,8 +2984,8 @@ tokmd gate --preset health --policy policy.toml
 # Gate with JSON output for CI parsing
 tokmd gate --format json --policy policy.toml
 
-# Stop at the first failed error rule: set fail_fast = true in policy.toml
-tokmd gate --policy policy.toml
+# Stop each rule set at its first error
+tokmd gate --fail-fast --policy policy.toml
 ```
 
 **Using inline rules in tokmd.toml**:
@@ -3251,7 +3263,7 @@ metric = "lines"
 # Path to the baseline receipt for ratchet rules
 # baseline = ".tokmd/baseline.json"
 
-# Analysis preset for compute-then-gate mode (default: "receipt")
+# For scans, this overrides the default even when you pass --baseline.
 preset = "receipt"
 
 # Stop inline rules at the first failed error rule (default: false)

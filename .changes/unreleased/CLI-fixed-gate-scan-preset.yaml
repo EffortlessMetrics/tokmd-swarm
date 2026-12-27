@@ -1,0 +1,3 @@
+component: CLI
+kind: fixed
+body: "`tokmd gate` now uses `[gate].preset` in `tokmd.toml` when scanning without `--preset`. Earlier versions ignored this setting, so a scan can now produce a different verdict. A selected invalid preset exits 2. Check the name with `tokmd gate --help`. Saved analysis JSON is unaffected. A run directory or an export JSONL file still requires analysis."
