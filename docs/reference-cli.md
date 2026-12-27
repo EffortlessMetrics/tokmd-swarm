@@ -807,8 +807,10 @@ Pass both `--effort-base-ref` and `--effort-head-ref` for a comparison.
   When a saved row could belong to either root, analysis warns you.
   Test density uses those rows' saved labels, and analysis omits the
   effort estimate. The CLI refuses to write a report over a possible
-  local source even when the label is ambiguous. Analyze the original
-  paths or export them separately.
+  local source even when the label is ambiguous. If a relative input
+  contains `..` and cannot be matched inside the replay directory, use
+  a fresh output directory to avoid replacing a file of the same name.
+  Analyze the original paths or export them separately.
   Replay treats a saved input such as `D:/build/app` as a Windows
   path. If `D:` is a literal directory on Unix, analyze the live path
   to keep the folder names above `app` in the classification.

@@ -428,11 +428,11 @@ fn protect_saved_sources(
         .iter()
         .filter_map(|target| target.strip_prefix(&root).ok())
         .collect::<BTreeSet<_>>();
-    // Even a parent that replay will skip (e.g. a symlink) can name
+    // Even a row that replay will skip (e.g. a symlink) can name
     // existing source data. Only probe aliases during an actual replacement.
     let existing: Vec<_> = targets
         .iter()
-        .filter_map(|path| crate::context_pack::file_identity(path))
+        .filter_map(|path| crate::context_pack::file_identity(path).map(|id| (path, id)))
         .collect();
     if relative.is_empty() && existing.is_empty() {
         return Ok(());
@@ -443,26 +443,65 @@ fn protect_saved_sources(
         }
         let path = Path::new(&row.path);
         let path = path.strip_prefix(".").unwrap_or(path);
-        if !inputs.may_be_local(path)
-            || !path
-                .components()
-                .all(|part| matches!(part, std::path::Component::Normal(_)))
-        {
+        if !inputs.may_be_local(path) || path.has_root() {
             continue;
         }
-        let conflicts = relative.contains(path)
-            || (!existing.is_empty()
-                && crate::context_pack::file_identity(&root.join(path))
-                    .is_some_and(|id| existing.contains(&id)));
+        let matches_existing = |file: &Path| {
+            crate::context_pack::file_identity(file)
+                .is_some_and(|id| existing.iter().any(|(_, target)| *target == id))
+        };
+        let conflicts = if path
+            .components()
+            .all(|part| matches!(part, std::path::Component::Normal(_)))
+        {
+            relative.contains(path) || (!existing.is_empty() && matches_existing(&root.join(path)))
+        } else if existing.is_empty() {
+            false
+        } else if let Some(file) = bounded_source(&root, path) {
+            matches_existing(&file)
+        } else {
+            // Do not follow a saved parent outside the replay root. When
+            // identity is uncertain, only withhold same-name replacements.
+            existing.iter().any(|(target, _)| {
+                target
+                    .file_name()
+                    .zip(path.file_name())
+                    .is_some_and(|(a, b)| a.eq_ignore_ascii_case(b))
+            })
+        };
         anyhow::ensure!(
             !conflicts,
             scan::__cli::DestinationError(format!(
-                "Output would replace the saved source {}. Choose a different analysis directory",
+                "Output could replace the saved source {}. Choose a different analysis directory",
                 root.join(path).display()
             ))
         );
     }
     Ok(())
+}
+
+/// Resolve an output conflict through plain directories only. Never pass a
+/// saved ".." to the filesystem, or use the result to read a marker.
+fn bounded_source(root: &Path, path: &Path) -> Option<PathBuf> {
+    use std::path::Component;
+    let mut dir = root.to_owned();
+    for component in path.parent()?.components() {
+        match component {
+            Component::Normal(name) => {
+                dir.push(name);
+                if !dir.symlink_metadata().ok()?.is_dir() {
+                    return None;
+                }
+            }
+            Component::ParentDir if dir != root => {
+                dir.pop();
+            }
+            Component::CurDir => {}
+            _ => return None,
+        }
+    }
+    let file = dir.join(path.file_name()?);
+    file.symlink_metadata().ok()?.is_file().then_some(file)
 }
 
 fn original_names(args: &tokmd_types::ExportArgsMeta, paths: &[PathBuf]) -> bool {
@@ -616,6 +655,26 @@ mod tests {
                 protect_saved_sources(&root, &[row], std::slice::from_ref(&target), &inputs);
             assert!(result.is_err());
         }
+        Ok(())
+    }
+
+    #[test]
+    fn unresolved_parent_names_guard_only_existing_same_name_outputs() -> Result<()> {
+        let dir = tempfile::tempdir()?;
+        let root = dir.path().canonicalize()?;
+        let inputs = SavedInputs::new(&[PathBuf::from("../other")]);
+        let target = root.join("analysis.json");
+        let mut row = sample_row();
+        row.path = "../other/analysis.json".into();
+        let rows = [row];
+        let targets = std::slice::from_ref(&target);
+        assert!(bounded_source(&root, Path::new("../other/analysis.json")).is_none());
+        protect_saved_sources(&root, &rows, targets, &inputs)?;
+        std::fs::write(&target, "old")?;
+        assert!(protect_saved_sources(&root, &rows, targets, &inputs).is_err());
+        let other = root.join("analysis.md");
+        std::fs::write(&other, "unrelated")?;
+        protect_saved_sources(&root, &rows, &[other], &inputs)?;
         Ok(())
     }
 

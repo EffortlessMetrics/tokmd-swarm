@@ -17,6 +17,7 @@ use super::{AnalysisRequest, PresetPlan};
 pub struct SavedInputs {
     local: BTreeSet<PathBuf>,
     other: BTreeSet<PathBuf>,
+    output_only: BTreeSet<PathBuf>,
 }
 
 impl SavedInputs {
@@ -39,6 +40,11 @@ impl SavedInputs {
             if relative {
                 names.local.insert(label.into());
             } else {
+                // A relative path through a parent directory is not a
+                // marker source, but output could still replace that file.
+                if !input.has_root() {
+                    names.output_only.insert(PathBuf::from(&label));
+                }
                 names.other.insert(label.into());
             }
         }
@@ -48,11 +54,16 @@ impl SavedInputs {
     /// A possible local source must be protected from output replacement,
     /// even if a second input prevents us from reading its marker.
     pub fn may_be_local(&self, path: &Path) -> bool {
-        self.other.is_empty() || path.ancestors().any(|p| self.local.contains(p))
+        self.other.is_empty()
+            || path
+                .ancestors()
+                .any(|p| self.local.contains(p) || self.output_only.contains(p))
     }
 
     fn allows_marker(&self, path: &Path) -> bool {
-        self.may_be_local(path) && !path.ancestors().any(|p| self.other.contains(p))
+        self.other.is_empty()
+            || (path.ancestors().any(|p| self.local.contains(p))
+                && !path.ancestors().any(|p| self.other.contains(p)))
     }
 }
 

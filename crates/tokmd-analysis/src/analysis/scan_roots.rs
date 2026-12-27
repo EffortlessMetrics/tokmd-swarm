@@ -123,17 +123,26 @@ impl<'scan> ScanRoots<'scan> {
                     strip_folder(label, &root.input)?
                 };
                 lost_separator |= root.lost_separator;
-                Some(match root.prefix.as_deref() {
+                let relative = match root.prefix.as_deref() {
                     Some("") => Cow::Borrowed(below),
                     Some(input) if below.is_empty() => Cow::Borrowed(input),
                     Some(input) => Cow::Owned(format!("{input}/{below}")),
                     // The input is the file itself.
                     None if below.is_empty() => Cow::Borrowed(label.rsplit('/').next()?),
                     None => Cow::Borrowed(below),
-                })
+                };
+                // Live labels use the most specific declared input. Its
+                // inherited prefix already accounts for enclosing roots.
+                // Saved labels lack that physical identity.
+                let rank = if root.rooted.is_some() {
+                    root.input.len()
+                } else {
+                    relative.len()
+                };
+                Some((rank, relative))
             })
-            .max_by_key(|relative| relative.len());
-        let Some(relative) = anchored else {
+            .max_by_key(|(rank, _)| *rank);
+        let Some((_, relative)) = anchored else {
             return Ok(Cow::Borrowed(label));
         };
         if lost_separator
@@ -156,7 +165,7 @@ impl<'scan> ScanRoots<'scan> {
 /// declared live inputs. Cancelling components as text would count siblings
 /// as descendants when a link precedes the parent component.
 fn enclosing_inputs<'a>(inputs: &'a [PathBuf], cwd: &Path) -> BTreeMap<&'a Path, String> {
-    if inputs.len() < 2 || !inputs.iter().any(|p| names_host_folders(p, false)) {
+    if inputs.len() < 2 {
         return BTreeMap::new();
     }
     let targets: Vec<_> = inputs
@@ -165,9 +174,16 @@ fn enclosing_inputs<'a>(inputs: &'a [PathBuf], cwd: &Path) -> BTreeMap<&'a Path,
         .collect();
     // One physical root can have several caller spellings. Prefer a
     // caller-relative name over a host path, irrespective of input order.
-    let mut folders = BTreeMap::<&Path, (bool, &Path)>::new();
+    // With several relative aliases prefer a direct spelling. A link's
+    // name must not hide a selected vendor or test directory.
+    let physical_cwd = cwd.canonicalize().unwrap_or_else(|_| cwd.to_owned());
+    let mut folders = BTreeMap::<&Path, (bool, bool, &Path)>::new();
     for &(input, ref target) in &targets {
-        let choice = (!names_host_folders(input, false), input);
+        let choice = (
+            !names_host_folders(input, false),
+            physical_cwd.join(input) == *target,
+            input,
+        );
         folders
             .entry(target)
             .and_modify(|prior| *prior = (*prior).max(choice))
@@ -176,7 +192,7 @@ fn enclosing_inputs<'a>(inputs: &'a [PathBuf], cwd: &Path) -> BTreeMap<&'a Path,
     targets
         .iter()
         .filter_map(|&(input, ref target)| {
-            let (outer, &(plain, anchor)) = target
+            let (outer, &(plain, _, anchor)) = target
                 .ancestors()
                 .filter_map(|folder| Some((folder, folders.get(folder)?)))
                 .last()?;
@@ -191,7 +207,12 @@ fn enclosing_inputs<'a>(inputs: &'a [PathBuf], cwd: &Path) -> BTreeMap<&'a Path,
                 PathBuf::from(path_in_checkout(anchor, cwd).unwrap_or_default())
             };
             let path = prefix.join(target.strip_prefix(outer).ok()?);
-            Some((input, source_path_label(&path).ok()?))
+            let prefix = source_path_label(&path).ok()?;
+            // Preserve the fast path for ordinary overlapping names.
+            if !names_host_folders(input, false) && source_path_label(input).ok()? == prefix {
+                return None;
+            }
+            Some((input, prefix))
         })
         .collect()
 }

@@ -250,9 +250,20 @@ fn outer_selection_keeps_the_folder_of_a_nested_checkout() -> Result<()> {
 #[cfg(unix)]
 #[test]
 fn an_ambiguous_label_cannot_authorize_replacing_a_source() -> Result<()> {
+    check_ambiguous_replacement("shared")
+}
+
+#[cfg(unix)]
+#[test]
+fn an_ambiguous_parent_label_cannot_authorize_replacing_a_source() -> Result<()> {
+    check_ambiguous_replacement("cover/../shared")
+}
+
+#[cfg(unix)]
+fn check_ambiguous_replacement(input: &str) -> Result<()> {
     let tmp = tempfile::tempdir()?;
     let cwd = tmp.path().join("caller");
-    let outside = tmp.path().join("shared");
+    let outside = tmp.path().join(input);
     let relative = outside.strip_prefix("/")?;
     let local = relative.join("analysis.json");
     let data = r#"{"note":"keep the original"}"#;
@@ -260,6 +271,10 @@ fn an_ambiguous_label_cannot_authorize_replacing_a_source() -> Result<()> {
     fs::create_dir_all(cwd.join(relative))?;
     fs::write(outside.join("other.rs"), "fn plain() {}\n")?;
     fs::write(cwd.join(&local), data)?;
+    let output = cwd.join(relative).canonicalize()?;
+    let unrelated = cwd.join("reports");
+    fs::create_dir(&unrelated)?;
+    fs::write(unrelated.join("analysis.json"), "older report")?;
     for format in ["json", "jsonl"] {
         for path in [relative, local.as_path()] {
             let export = tokmd(&cwd)
@@ -280,7 +295,7 @@ fn an_ambiguous_label_cannot_authorize_replacing_a_source() -> Result<()> {
                     "json",
                     "--output-dir",
                 ])
-                .arg(relative)
+                .arg(&output)
                 .output()?;
             assert_eq!(
                 fs::read_to_string(cwd.join(&local))?,
@@ -289,7 +304,27 @@ fn an_ambiguous_label_cannot_authorize_replacing_a_source() -> Result<()> {
             );
             assert!(!out.status.success());
             assert!(String::from_utf8_lossy(&out.stderr).contains("saved source"));
-            assert_eq!(fs::read_dir(cwd.join(relative))?.count(), 1);
+            assert_eq!(fs::read_dir(&output)?.count(), 1);
+            success(
+                tokmd(&cwd)
+                    .arg("analyze")
+                    .arg(&saved)
+                    .args([
+                        "--preset",
+                        "estimate",
+                        "--no-git",
+                        "--format",
+                        "json",
+                        "--output-dir",
+                    ])
+                    .arg(&unrelated)
+                    .output()?,
+            )?;
+            let report: Value =
+                serde_json::from_slice(&fs::read(unrelated.join("analysis.json"))?)?;
+            assert!(has_warning(&report, "ambiguous scan roots")?);
+            assert!(report.get("effort").is_none_or(Value::is_null));
+            assert_eq!(fs::read_to_string(cwd.join(&local))?, data);
         }
     }
     Ok(())
@@ -320,5 +355,43 @@ fn unmatched_embedded_languages_warn_once_per_file() -> Result<()> {
     fs::write(&saved, success(export)?)?;
     let replay = estimate(&cwd, &[&saved], &["--no-git"])?;
     assert!(has_warning(&replay, "could not match 1 file")?);
+    Ok(())
+}
+
+#[cfg(unix)]
+#[test]
+fn directory_alias_length_does_not_decide_whether_code_is_vendored() -> Result<()> {
+    let tmp = tempfile::tempdir()?;
+    let cwd = tmp.path();
+    let project = cwd.join("project");
+    fs::create_dir_all(project.join("vendor"))?;
+    fs::write(project.join("app.rs"), "fn app() {}\n")?;
+    fs::write(project.join("vendor/lib.rs"), "fn dep() {}\n")?;
+    for name in ["v", "long_alias", "zzz_alias"] {
+        std::os::unix::fs::symlink("vendor", project.join(name))?;
+        for outer in [project.as_path(), Path::new("project")] {
+            let alias = outer.join(name);
+            for inputs in [[outer, alias.as_path()], [alias.as_path(), outer]] {
+                let live = estimate(cwd, &inputs, &["--no-git"])?;
+                assert_eq!(
+                    size_basis(&live)?,
+                    [Some(0), Some(1), Some(1)],
+                    "{inputs:?}"
+                );
+            }
+        }
+        // If both spellings name exactly the same physical directory,
+        // prefer the directly named folder over a lexically later alias.
+        let direct = Path::new("project/vendor");
+        let alias = Path::new("project").join(name);
+        for inputs in [[direct, alias.as_path()], [alias.as_path(), direct]] {
+            let live = estimate(cwd, &inputs, &["--no-git"])?;
+            assert_eq!(
+                size_basis(&live)?,
+                [Some(0), Some(1), Some(0)],
+                "{inputs:?}"
+            );
+        }
+    }
     Ok(())
 }
