@@ -110,6 +110,15 @@ class ReviewRegressions(unittest.TestCase):
                         self.assertIn(f"steps.{phase}.outcome == 'success'", action)
         self.assertGreaterEqual(checked, 5)
 
+    def test_advisory_build_profile_is_local_to_the_review_step(self):
+        source = (ROOT / '.github/workflows/ci.yml').read_text()
+        review = block(source, 'UB Review (advisory)')
+        option = 'CARGO_PROFILE_RELEASE_OPT_LEVEL'
+        self.assertEqual(source.count(option), 1)
+        self.assertRegex(review, rf"(?m)^( +)env:\n\1  {option}: '0'$")
+        self.assertIn('uses: EffortlessMetrics/ub-review@', review)
+        self.assertIn('tool-bundle: core', review)
+
     def test_advisory_review_leaves_two_minutes_for_selected_final_reporting(self):
         source = (ROOT / '.github/workflows/ci.yml').read_text()
         env = dict(os.environ, CI_BUDGET_MONO_NS=str(time.monotonic_ns() + 365_000_000_000),

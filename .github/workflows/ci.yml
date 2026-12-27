@@ -346,6 +346,10 @@ jobs:
         if: ${{ steps.review_budget.outcome == 'success' && success() && needs.admission.outputs.admitted == 'true' && !cancelled() && github.event_name == 'pull_request' && github.event.pull_request.head.repo.fork == false }}
         continue-on-error: true
         uses: EffortlessMetrics/ub-review@e1e41124e0468b3714827fd32574c8c583803b72
+        # These tools run once. Save compiler time within the advisory budget
+        # while keeping the action's locked sensor installs and full core bundle.
+        env:
+          CARGO_PROFILE_RELEASE_OPT_LEVEL: '0'
         with:
           preset: bun-ub
           mode: review-direct
