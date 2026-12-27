@@ -1366,7 +1366,7 @@ Indicators of contract-level changes.
 
 ### Evidence (`evidence`)
 
-Hard gates for quality assurance. Contains gate results with pass/fail status.
+The `evidence` object contains individual checks and their combined status.
 
 ```json
 {
@@ -1398,14 +1398,14 @@ All gate status fields use one of these values:
 | :--- | :--- |
 | `"pass"` | Gate passed all checks. |
 | `"fail"` | Gate failed one or more checks. |
-| `"skipped"` | No relevant files changed; gate not applicable. |
+| `"warn"` | A check raised a warning. |
+| `"skipped"` | The check did not apply. |
 | `"pending"` | Results not available and couldn't run locally. |
 
-The `overall_status` is computed as follows:
-- If any gate is `"fail"` → `"fail"`
-- If all gates are `"pass"` → `"pass"`
-- If any gate is `"pending"` (and none failed) → `"pending"`
-- Otherwise (mix of pass and skipped) → `"pass"`
+To read `overall_status`, check the available gates in order of precedence.
+A failure takes priority over a pending result, then a warning, then a pass.
+If every gate was skipped, the result is `"skipped"`. Optional gates can be
+absent.
 
 #### Gate Metadata (`GateMeta`)
 
@@ -1425,10 +1425,10 @@ All gates include common metadata fields (flattened into the gate object):
 | Field | Type | Description |
 | :--- | :--- | :--- |
 | `relevant` | `array` | Files in scope for the gate. |
-| `tested` | `array` | Files actually tested. |
-| `ratio` | `float` | Coverage ratio (tested/relevant, 0.0-1.0). |
+| `tested` | `array` | Files for which the gate found evidence. |
+| `ratio` | `float` | Coverage fraction from 0 to 1. Diff coverage measures lines. |
 | `lines_relevant` | `integer\|null` | Lines in scope (for line-level gates). |
-| `lines_tested` | `integer\|null` | Lines actually tested (for line-level gates). |
+| `lines_tested` | `integer\|null` | Covered lines for a line-level gate. |
 
 #### Mutation Gate (`mutation`)
 
@@ -1479,18 +1479,41 @@ Cache reuse is intentionally commit-pinned and scope-complete.
 
 #### Diff Coverage Gate (`diff_coverage`)
 
+The gate compares added lines with an LCOV report. An exact path keeps its
+own record. To match a different spelling, the gate requires one tracked
+name and a regular file at the destination in the requested Git revision.
+Matching a case difference also requires both paths to resolve to the same
+regular file without following symbolic links.
+
+`scope.tested` includes a file if LCOV reports at least one added line,
+even if its hit count is zero. Only positive hits count toward `lines_covered`
+and `scope.lines_tested`. Both `scope.ratio` and `coverage_pct` equal
+`lines_covered / lines_added`. The status is `pass` at 80% or above, `warn`
+from 50% to below 80%, and `fail` below 50%. When no added lines are in
+scope, the gate is absent.
+
+In this example, the diff adds a symbolic link at `src/Foo.rs` and the
+report names its target, `src/foo.rs`. The target's hit gives no credit to
+the link. The report does not establish which commit ran.
+
 ```json
 {
   "diff_coverage": {
-    "status": "pass",
-    "source": "ran_local",
-    "commit_match": "exact",
-    "scope": { ... },
-    "lines_added": 100,
-    "lines_covered": 85,
-    "coverage_pct": 0.85,
+    "status": "fail",
+    "source": "ci_artifact",
+    "commit_match": "unknown",
+    "scope": {
+      "relevant": ["src/Foo.rs"],
+      "tested": [],
+      "ratio": 0.0,
+      "lines_relevant": 1,
+      "lines_tested": 0
+    },
+    "lines_added": 1,
+    "lines_covered": 0,
+    "coverage_pct": 0.0,
     "uncovered_hunks": [
-      { "file": "src/new.rs", "start_line": 45, "end_line": 52 }
+      { "file": "src/Foo.rs", "start_line": 1, "end_line": 1 }
     ]
   }
 }
@@ -1498,9 +1521,9 @@ Cache reuse is intentionally commit-pinned and scope-complete.
 
 | Field | Type | Description |
 | :--- | :--- | :--- |
-| `lines_added` | `integer` | Lines added to files that coverage can measure. Documents, configuration, data and lockfiles count only when the report records them. |
+| `lines_added` | `integer` | Added lines in scope. Recognized document, configuration, data and lockfile names count only if present in LCOV, even with zero hits. Unrecognized names count without a record. |
 | `lines_covered` | `integer` | Lines covered by tests. |
-| `coverage_pct` | `float` | Coverage percentage (0.0-1.0). |
+| `coverage_pct` | `float` | Fraction of added lines covered, from 0 to 1. |
 | `uncovered_hunks` | `array` | Hunks of uncovered code. |
 
 #### Contract Diff Gate (`contracts`)

@@ -1405,7 +1405,7 @@
     "GateStatus": {
       "type": "string",
       "enum": ["pass", "warn", "fail", "skipped", "pending"],
-      "description": "Status of a gate check. 'pass' = gate passed, 'fail' = gate failed, 'skipped' = no relevant files changed, 'pending' = results not available."
+      "description": "Status of a gate check. A failure takes precedence over a pending result, then a warning, then a pass. If all gates were skipped the combined status is skipped."
     },
     "EvidenceSource": {
       "type": "string",
@@ -1423,10 +1423,10 @@
       "required": ["relevant", "tested", "ratio"],
       "properties": {
         "relevant": { "type": "array", "items": { "type": "string" }, "description": "Files in scope for the gate." },
-        "tested": { "type": "array", "items": { "type": "string" }, "description": "Files actually tested." },
-        "ratio": { "type": "number", "description": "Coverage ratio (tested/relevant, 0.0-1.0)." },
+        "tested": { "type": "array", "items": { "type": "string" }, "description": "Files with evidence. For diff coverage, this includes zero-hit observations of added lines." },
+        "ratio": { "type": "number", "description": "Coverage fraction from 0 to 1. Diff coverage divides covered lines by added lines." },
         "lines_relevant": { "type": "integer", "description": "Lines in scope (for line-level gates)." },
-        "lines_tested": { "type": "integer", "description": "Lines actually tested (for line-level gates)." }
+        "lines_tested": { "type": "integer", "description": "Covered lines for a line-level gate. Diff coverage counts added lines with a positive hit count." }
       }
     },
     "GateMeta": {
@@ -1480,9 +1480,9 @@
         "scope": { "$ref": "#/definitions/ScopeCoverage" },
         "evidence_commit": { "type": "string", "description": "SHA this evidence was generated for." },
         "evidence_generated_at_ms": { "type": "integer", "description": "Timestamp when evidence was generated (ms since epoch)." },
-        "lines_added": { "type": "integer", "description": "Lines added to files that coverage can measure. Documents, configuration, data and lockfiles count only when the report records them." },
+        "lines_added": { "type": "integer", "description": "Added lines in scope. Recognized document, configuration, data and lockfile names count only if present in LCOV, even with zero hits. Unrecognized names count without a record." },
         "lines_covered": { "type": "integer", "description": "Lines covered by tests." },
-        "coverage_pct": { "type": "number", "description": "Coverage percentage." },
+        "coverage_pct": { "type": "number", "description": "Fraction of added lines covered, from 0 to 1." },
         "uncovered_hunks": { "type": "array", "items": { "$ref": "#/definitions/UncoveredHunk" }, "description": "Uncovered code hunks." }
       }
     },

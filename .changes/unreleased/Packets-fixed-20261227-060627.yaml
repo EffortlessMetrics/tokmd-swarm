@@ -1,0 +1,3 @@
+component: Packets
+kind: fixed
+body: "Diff coverage checks the destination in the requested Git revision before assigning hits from another path spelling. A hit on the target of a symbolic link can no longer give the link credit through a case or separator change."

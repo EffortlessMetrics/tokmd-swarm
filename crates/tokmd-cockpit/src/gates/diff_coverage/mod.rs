@@ -40,6 +40,7 @@ pub(in crate::gates) fn compute_diff_coverage_gate(
     base: &str,
     head: &str,
     range_mode: tokmd_git::GitRangeMode,
+    regular_files: &std::collections::BTreeSet<String>,
 ) -> Result<Option<DiffCoverageGate>> {
     let added_lines = match tokmd_git::get_added_lines(repo_root, base, head, range_mode) {
         Ok(lines) if !lines.is_empty() => lines,
@@ -60,6 +61,7 @@ pub(in crate::gates) fn compute_diff_coverage_gate(
         repo_root,
         lcov::parse_lcov(repo_root, &content),
         &added_lines,
+        regular_files,
         || tracked_paths(repo_root, head),
     );
 
@@ -146,47 +148,22 @@ mod tests {
     }
 
     #[test]
-    fn diff_coverage_gate_flushes_unterminated_final_lcov_record() {
-        let dir = tempfile::tempdir().unwrap();
-        std::fs::create_dir_all(dir.path().join("src")).unwrap();
-        std::fs::write(dir.path().join("src/lib.rs"), "fn a() {}\n").unwrap();
+    fn diff_coverage_gate_flushes_unterminated_final_lcov_record() -> anyhow::Result<()> {
+        let repo = fixture_repo(&["src/lib.rs"])?;
+        let root = repo.path();
+        let file = root.join("src/lib.rs");
+        let mut content = std::fs::read_to_string(&file)?;
+        content.push_str("fn b() {}\n");
+        std::fs::write(file, content)?;
+        fixture_git(root, &["add", "src/lib.rs"])?;
+        fixture_git(root, &["commit", "-q", "-m", "add second line"])?;
 
-        let git = |args: &[&str]| {
-            let status = tokmd_git::git_cmd()
-                .args(args)
-                .current_dir(dir.path())
-                .status()
-                .unwrap();
-            assert!(status.success(), "git {:?} failed", args);
-        };
-
-        git(&["init", "-b", "main"]);
-        git(&["config", "user.email", "tokmd@example.com"]);
-        git(&["config", "user.name", "tokmd"]);
-        // Keep the test self-contained: a global gpgsign=true on the host
-        // would otherwise refuse our commits.
-        git(&["config", "commit.gpgsign", "false"]);
-        git(&["add", "."]);
-        git(&["commit", "-m", "base"]);
-
-        std::fs::write(dir.path().join("src/lib.rs"), "fn a() {}\nfn b() {}\n").unwrap();
-        git(&["add", "."]);
-        git(&["commit", "-m", "head"]);
-
-        std::fs::write(dir.path().join("lcov.info"), "SF:src/lib.rs\nDA:2,1\n").unwrap();
-
-        let gate = compute_diff_coverage_gate(
-            dir.path(),
-            "HEAD~1",
-            "HEAD",
-            tokmd_git::GitRangeMode::TwoDot,
-        )
-        .unwrap()
-        .expect("diff coverage gate should exist");
-
+        let gate = gate_for(root, "SF:src/lib.rs\nDA:2,1\n")?
+            .ok_or_else(|| anyhow::anyhow!("missing gate for unterminated record"))?;
         assert_eq!(gate.coverage_pct, 1.0);
         assert_eq!(gate.meta.scope.lines_relevant, Some(1));
         assert_eq!(gate.meta.scope.lines_tested, Some(1));
+        Ok(())
     }
 
     #[test]
@@ -228,13 +205,8 @@ mod tests {
                 root.join("lcov.info"),
                 format!("SF:unrelated.rs\nDA:1,1\nend_of_record\nSF:src.rs\n{records}"),
             )?;
-            let gate = compute_diff_coverage_gate(
-                root,
-                "HEAD~1",
-                "HEAD",
-                tokmd_git::GitRangeMode::TwoDot,
-            )?
-            .ok_or_else(|| anyhow::anyhow!("missing diff coverage for {covered} hits"))?;
+            let gate = gate_at_head(root)?
+                .ok_or_else(|| anyhow::anyhow!("missing diff coverage for {covered} hits"))?;
             assert_eq!(gate.lines_added, 200);
             assert_eq!(gate.lines_covered, covered);
             assert_eq!(gate.meta.status, expected);
@@ -285,9 +257,15 @@ mod tests {
         Ok(dir)
     }
 
+    fn gate_at_head(root: &Path) -> anyhow::Result<Option<DiffCoverageGate>> {
+        let mode = tokmd_git::GitRangeMode::TwoDot;
+        let changes = crate::change_surface::git_changes(root, "HEAD~1", "HEAD", mode)?;
+        compute_diff_coverage_gate(root, "HEAD~1", "HEAD", mode, &changes.regular_files)
+    }
+
     fn gate_for(root: &Path, lcov: &str) -> anyhow::Result<Option<DiffCoverageGate>> {
         std::fs::write(root.join("lcov.info"), lcov)?;
-        compute_diff_coverage_gate(root, "HEAD~1", "HEAD", tokmd_git::GitRangeMode::TwoDot)
+        gate_at_head(root)
     }
 
     fn tested_files(root: &Path, source: &str) -> anyhow::Result<Vec<String>> {
@@ -409,6 +387,44 @@ mod tests {
         assert!(tested_files(untracked.path(), r"a\b.c")?.is_empty());
         let literal = fixture_repo(&[r"a\b.c"])?;
         assert!(tested_files(literal.path(), "a/b.c")?.is_empty());
+        Ok(())
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn diff_coverage_does_not_transfer_hits_to_a_tracked_link() -> anyhow::Result<()> {
+        let repo = fixture_repo(&["src/seed.rs"])?;
+        let root = repo.path();
+        let link = root.join("src/Foo.rs");
+        std::os::unix::fs::symlink("foo.rs", &link)?;
+        fixture_git(root, &["-c", "core.symlinks=true", "add", "src/Foo.rs"])?;
+        fixture_git(root, &["commit", "-q", "-m", "link"])?;
+
+        // On a case-sensitive host the link target can shadow the Git name.
+        let target = root.join("src/foo.rs");
+        if !target.is_symlink() {
+            std::fs::write(&target, "one line\n")?;
+            assert!(tested_files(root, "src/foo.rs")?.is_empty());
+        }
+        // Exact records stay with their Git path.
+        assert_eq!(tested_files(root, "src/Foo.rs")?, ["src/Foo.rs"]);
+        assert!(tested_files(root, r"src\Foo.rs")?.is_empty());
+
+        // The checkout can differ from the requested revision.
+        std::fs::remove_file(&link)?;
+        std::fs::write(&link, "one line\n")?;
+        assert!(tested_files(root, r"src\Foo.rs")?.is_empty());
+        Ok(())
+    }
+
+    #[test]
+    fn diff_coverage_counts_unrecognized_names_without_a_record() -> anyhow::Result<()> {
+        let repo = fixture_repo(&["README", "README.md", "Cargo.lock"])?;
+        let gate = gate_for(repo.path(), "SF:README.md\nDA:1,0\n")?
+            .ok_or_else(|| anyhow::anyhow!("missing document scope"))?;
+        assert_eq!(gate.meta.scope.relevant, ["README", "README.md"]);
+        assert_eq!(gate.meta.scope.tested, ["README.md"]);
+        assert_eq!((gate.lines_added, gate.lines_covered), (2, 0));
         Ok(())
     }
 
