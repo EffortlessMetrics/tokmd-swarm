@@ -1,3 +1,3 @@
 component: Release
 kind: internal
-body: "Reject a preflight range with identical trees or a passing archive that repeats the source ID as the base. Keep failed identity evidence. When recovering missing observations, preserve interrupted logs and avoid duplicate rows on jq 1.6."
+body: "Reject a preflight range with identical trees or a passing archive that repeats the source ID as the base. Keep failed identity evidence. When recovering missing observations, keep one row per line, reject malformed lines, preserve interrupted logs and avoid duplicates on jq 1.6."

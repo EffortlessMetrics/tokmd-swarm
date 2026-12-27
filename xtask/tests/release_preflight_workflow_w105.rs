@@ -101,7 +101,8 @@ fn release_preflight_reserves_finalization_and_uploads_failures() -> Result<()> 
     .sum::<u16>();
     ensure!(proof_minutes < proof_step_minutes);
     ensure!(maximum_setup_minutes + proof_step_minutes + finalization_minutes < job_minutes);
-    ensure!(text.contains(": > \"${PREFLIGHT_ROOT}/logs/${id}.log\""));
+    ensure!(text.contains(": >> \"${PREFLIGHT_ROOT}/logs/${id}.log\""));
+    ensure!(!text.contains(": > \"${PREFLIGHT_ROOT}/logs/${id}.log\""));
     Ok(())
 }
 

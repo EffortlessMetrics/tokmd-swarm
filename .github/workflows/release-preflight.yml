@@ -313,19 +313,27 @@ jobs:
         shell: bash
         run: |
           mkdir -p "${PREFLIGHT_ROOT}/logs"
-          touch "${PREFLIGHT_ROOT}/commands.jsonl"
+          records="${PREFLIGHT_ROOT}/commands.jsonl"
+          touch "${records}"
+          # The archive reader expects exactly one observation per line.
+          observed="$(jq -Rnc '[inputs | fromjson | .id // error("missing command ID")]' "${records}")" || exit 1
+          last_byte="$(tail -c 1 "${records}")" || exit 1
           for id in identity_check affected_plan proof_plan fmt_check gate_check version_consistency publish_surface doc_artifacts docs_check proof_policy no_panic workspace_tests clippy cargo_deny publish_dry_run browser_wasm_archive browser_tests; do
-            # jq 1.6 can report no match when a later JSONL row has a different ID.
-            recorded="$(jq -s --arg id "${id}" 'any(.[]; .id == $id)' "${PREFLIGHT_ROOT}/commands.jsonl")" || exit 1
+            # jq 1.6 can lose earlier matches when filtering a stream with -e.
+            recorded="$(jq --arg id "${id}" 'index($id) != null' <<<"${observed}")" || exit 1
             if [[ "${recorded}" == false ]]; then
+              if [[ -n "${last_byte}" ]]; then
+                printf '\n' >> "${records}"
+                last_byte=""
+              fi
               # An interrupted command may already have written diagnostic output.
               : >> "${PREFLIGHT_ROOT}/logs/${id}.log"
               jq -cn --arg id "${id}" --arg status not_run --arg log "logs/${id}.log" \
                 --arg detail "observation was not recorded before finalization" --argjson duration_ms 0 \
-                '{id:$id,status:$status,duration_ms:$duration_ms,log:$log,detail:$detail}' >> "${PREFLIGHT_ROOT}/commands.jsonl"
+                '{id:$id,status:$status,duration_ms:$duration_ms,log:$log,detail:$detail}' >> "${records}"
             fi
           done
-          jq -s '{schema:"tokmd.release_preflight_input.v2",schema_version:2,source_sha:env.SOURCE_SHA,affected_base_sha:env.AFFECTED_BASE_SHA,resolved_source_sha:env.RESOLVED_SOURCE_SHA,resolved_affected_base_sha:env.RESOLVED_AFFECTED_BASE_SHA,source_object_type:env.SOURCE_OBJECT_TYPE,affected_base_object_type:env.AFFECTED_BASE_OBJECT_TYPE,expected_version:env.EXPECTED_VERSION,release_kind:env.RELEASE_KIND,commands:.}' "${PREFLIGHT_ROOT}/commands.jsonl" > "${PREFLIGHT_ROOT}/input.json"
+          jq -s '{schema:"tokmd.release_preflight_input.v2",schema_version:2,source_sha:env.SOURCE_SHA,affected_base_sha:env.AFFECTED_BASE_SHA,resolved_source_sha:env.RESOLVED_SOURCE_SHA,resolved_affected_base_sha:env.RESOLVED_AFFECTED_BASE_SHA,source_object_type:env.SOURCE_OBJECT_TYPE,affected_base_object_type:env.AFFECTED_BASE_OBJECT_TYPE,expected_version:env.EXPECTED_VERSION,release_kind:env.RELEASE_KIND,commands:.}' "${records}" > "${PREFLIGHT_ROOT}/input.json"
 
       - name: Aggregate terminal release-preflight receipt
         if: always()

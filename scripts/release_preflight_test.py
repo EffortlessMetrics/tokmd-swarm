@@ -162,7 +162,8 @@ class ReleasePreflightTests(unittest.TestCase):
             for name in ["identity_check", "fmt_check", "gate_check"]:
                 (logs / f"{name}.log").write_text(f"evidence for {name}\n")
             records = root / "commands.jsonl"
-            records.write_text("".join(json.dumps(row) + "\n" for row in rows))
+            # An interrupted write can leave a valid last row without its newline.
+            records.write_text("\n".join(json.dumps(row) for row in rows))
             for _ in range(2):
                 result = self.materialize(root)
                 self.assertEqual(result.returncode, 0, result.stderr)
@@ -170,6 +171,9 @@ class ReleasePreflightTests(unittest.TestCase):
                 self.assertEqual(commands[:2], rows)
                 self.assertEqual(len(commands), 17)
                 self.assertEqual(len({row["id"] for row in commands}), 17)
+                archived = records.read_bytes().splitlines()
+                self.assertEqual(len(archived), 17)
+                self.assertEqual([json.loads(line) for line in archived], commands)
                 self.assertTrue(all(row["status"] == "not_run" for row in commands[2:]))
                 for name in ["identity_check", "fmt_check", "gate_check"]:
                     self.assertEqual(
@@ -180,11 +184,16 @@ class ReleasePreflightTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             records = root / "commands.jsonl"
-            partial = b'{"id":"identity_check"}\n{"id":'
-            records.write_bytes(partial)
-            self.assertNotEqual(self.materialize(root).returncode, 0)
-            self.assertEqual(records.read_bytes(), partial)
-            self.assertFalse((root / "input.json").exists())
+            for partial in [
+                b'{"id":"identity_check"}\n{"id":',
+                b'{"id":"identity_check"}{"id":"fmt_check"}\n',
+                b'{"id":"identity_check"}\n\n',
+            ]:
+                with self.subTest(partial=partial):
+                    records.write_bytes(partial)
+                    self.assertNotEqual(self.materialize(root).returncode, 0)
+                    self.assertEqual(records.read_bytes(), partial)
+                    self.assertFalse((root / "input.json").exists())
 
 
 class TerminalDecisionTests(unittest.TestCase):
