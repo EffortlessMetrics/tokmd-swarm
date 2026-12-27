@@ -1,3 +1,3 @@
 component: Internal
 kind: internal
-body: "Remove unchecked indexing from the sparkline, finding fingerprint, path redaction, JSON pointer, commit intent, percentile and walk error helpers. Results are unchanged."
+body: "Remove unchecked indexing from the flat sparkline case and the finding fingerprint, path redaction, JSON pointer, commit intent, percentile and walk error helpers. Results are unchanged."
