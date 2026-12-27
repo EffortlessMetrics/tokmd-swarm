@@ -827,7 +827,10 @@ Pass both `--effort-base-ref` and `--effort-head-ref` for a comparison.
   slot in the marker file limit and stay out of parent-only reports.
   With live paths or a standalone export, the CLI reads `.gitattributes` in
   its working directory. With a run directory or its `receipt.json`, the
-  CLI uses the run directory.
+  CLI uses the run directory. When several live inputs name the same
+  folder or file, patterns match its physical name relative to the rules
+  directory, or its scan name outside that directory. A single alias and
+  a saved export keep their original spelling.
   Library and FFI scans use the first input directory, or the parent of
   the first input file. They do not search parent directories for more rules.
 - A low-entropy sample shortened by the remaining `--max-bytes` budget

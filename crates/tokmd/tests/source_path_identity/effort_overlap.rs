@@ -463,3 +463,40 @@ fn saved_parent_paths_also_protect_local_file_and_directory_links() -> Result<()
     }
     Ok(())
 }
+
+#[cfg(unix)]
+#[test]
+fn equal_inputs_match_attributes_by_source_without_renaming_a_single_alias() -> Result<()> {
+    let tmp = tempfile::tempdir()?;
+    let cwd = tmp.path();
+    fs::create_dir(cwd.join("libext"))?;
+    fs::write(cwd.join("libext/lib.rs"), "fn dep() {}\n")?;
+    fs::write(
+        cwd.join(".gitattributes"),
+        "libext/lib.rs linguist-vendored\nzzz_alias/lib.rs linguist-generated\n",
+    )?;
+    for name in ["short", "zzz_alias"] {
+        std::os::unix::fs::symlink("libext", cwd.join(name))?;
+    }
+    let alias = Path::new("zzz_alias");
+    let one = estimate(cwd, &[alias], &["--no-git"])?;
+    assert_eq!(size_basis(&one)?, [Some(1), Some(0), Some(0)]);
+    for root in [cwd, Path::new(".")] {
+        for first in ["libext", "short"] {
+            let direct = root.join(first);
+            let link = root.join(alias);
+            for inputs in [
+                [direct.as_path(), link.as_path()],
+                [link.as_path(), direct.as_path()],
+            ] {
+                let live = estimate(cwd, &inputs, &["--no-git"])?;
+                assert_eq!(
+                    size_basis(&live)?,
+                    [Some(0), Some(1), Some(0)],
+                    "{inputs:?}"
+                );
+            }
+        }
+    }
+    Ok(())
+}

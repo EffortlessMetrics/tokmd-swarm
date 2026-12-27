@@ -32,6 +32,7 @@ fn orphan_paths(rows: &[FileRow]) -> BTreeSet<&str> {
 pub(super) fn build_size_basis(inventory: &Inventory<'_>) -> anyhow::Result<SizeBasisResult> {
     let attributes_root = inventory.attributes_root;
     let rules = load_gitattributes(attributes_root);
+    let physical_root = std::cell::OnceCell::new();
     let mut total_lines = 0usize;
     let mut generated_lines = 0usize;
     let mut vendored_lines = 0usize;
@@ -45,18 +46,39 @@ pub(super) fn build_size_basis(inventory: &Inventory<'_>) -> anyhow::Result<Size
         }
         let source = inventory.marker_path(&row.path)?;
         let file = source.as_deref().map(|path| inventory.root.join(path));
-        let normalized = match file
-            .as_deref()
-            .and_then(|p| p.strip_prefix(attributes_root).ok())
-        {
-            Some(relative) => relative.to_string_lossy().replace('\\', "/"),
-            None => normalize_path(&row.path, attributes_root),
+        let anchored = inventory.roots.checked(&row.path)?;
+        let shared = if rules.is_empty() {
+            None
+        } else {
+            file.as_deref()
+                .and_then(|p| inventory.roots.shared_target(p))
+        };
+        let normalized = if let Some(target) = shared {
+            let root = physical_root.get_or_init(|| {
+                attributes_root
+                    .canonicalize()
+                    .unwrap_or_else(|_| attributes_root.to_owned())
+            });
+            // Outside the rules directory use the stable scan name, so
+            // patterns cannot accidentally match a host directory.
+            match target.strip_prefix(root) {
+                Ok(relative) => relative.to_string_lossy().replace('\\', "/"),
+                Err(_) => anchored.trim_start_matches('/').to_owned(),
+            }
+        } else {
+            match file
+                .as_deref()
+                .and_then(|p| p.strip_prefix(attributes_root).ok())
+            {
+                Some(relative) => relative.to_string_lossy().replace('\\', "/"),
+                None => normalize_path(&row.path, attributes_root),
+            }
         };
         let (class, tag) = classify_row(
             attributes_root,
             &normalized,
             &rules,
-            &inventory.roots.checked(&row.path)?,
+            &anchored,
             row,
             file.as_deref(),
         );

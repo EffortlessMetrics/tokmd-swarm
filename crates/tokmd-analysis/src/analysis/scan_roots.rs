@@ -26,6 +26,8 @@ pub struct ScanRoots<'scan> {
     sources: Option<&'scan SourcePaths<'scan>>,
     host: Vec<ScanRoot>,
     saved_relative: Vec<String>,
+    #[cfg(feature = "effort")]
+    shared: BTreeMap<PathBuf, PathBuf>,
 }
 
 impl<'scan> ScanRoots<'scan> {
@@ -38,7 +40,7 @@ impl<'scan> ScanRoots<'scan> {
         let host: Vec<_> = inputs
             .iter()
             .filter_map(|input| {
-                let inherited = enclosing.get(input.as_path());
+                let inherited = enclosing.prefixes.get(input.as_path());
                 if inherited.is_none() && !names_host_folders(input, live.is_none()) {
                     return None;
                 }
@@ -75,7 +77,31 @@ impl<'scan> ScanRoots<'scan> {
             sources: None,
             host,
             saved_relative,
+            #[cfg(feature = "effort")]
+            shared: enclosing.shared,
         }
+    }
+
+    /// Match rules by the common target when a live scanner could emit
+    /// either spelling. Do not resolve individual files or saved labels.
+    #[cfg(feature = "effort")]
+    pub(crate) fn shared_target(&self, file: &Path) -> Option<PathBuf> {
+        if self.shared.is_empty() {
+            return None;
+        }
+        let base = file
+            .ancestors()
+            .find(|base| self.shared.contains_key(*base))?;
+        let suffix = file.strip_prefix(base).ok()?;
+        if suffix.components().any(|part| part == Component::ParentDir) {
+            return None;
+        }
+        let target = self.shared.get(base)?;
+        Some(if suffix.as_os_str().is_empty() {
+            target.clone()
+        } else {
+            target.join(suffix)
+        })
     }
 
     /// Anchor a label at its scan root. An input inside a checkout keeps the
@@ -161,12 +187,19 @@ impl<'scan> ScanRoots<'scan> {
     }
 }
 
+#[derive(Default)]
+struct Enclosing<'a> {
+    prefixes: BTreeMap<&'a Path, String>,
+    #[cfg(feature = "effort")]
+    shared: BTreeMap<PathBuf, PathBuf>,
+}
+
 /// A nested input can own a row whose label contains "..". Resolve only
 /// declared live inputs. Cancelling components as text would count siblings
 /// as descendants when a link precedes the parent component.
-fn enclosing_inputs<'a>(inputs: &'a [PathBuf], cwd: &Path) -> BTreeMap<&'a Path, String> {
+fn enclosing_inputs<'a>(inputs: &'a [PathBuf], cwd: &Path) -> Enclosing<'a> {
     if inputs.len() < 2 {
-        return BTreeMap::new();
+        return Enclosing::default();
     }
     let targets: Vec<_> = inputs
         .iter()
@@ -195,7 +228,7 @@ fn enclosing_inputs<'a>(inputs: &'a [PathBuf], cwd: &Path) -> BTreeMap<&'a Path,
             })
             .or_insert(choice);
     }
-    targets
+    let prefixes = targets
         .iter()
         .filter_map(|&(input, ref target)| {
             let (outer, &(plain, _, anchor)) = target
@@ -227,7 +260,16 @@ fn enclosing_inputs<'a>(inputs: &'a [PathBuf], cwd: &Path) -> BTreeMap<&'a Path,
             }
             Some((input, prefix))
         })
-        .collect()
+        .collect();
+    Enclosing {
+        prefixes,
+        #[cfg(feature = "effort")]
+        shared: targets
+            .iter()
+            .filter(|(_, target)| aliases.contains(target.as_path()))
+            .map(|(input, target)| (cwd.join(input), target.clone()))
+            .collect(),
+    }
 }
 
 fn names_host_folders(input: &Path, saved: bool) -> bool {
