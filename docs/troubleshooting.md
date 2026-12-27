@@ -844,15 +844,31 @@ path = "/some/path"
 ```toml
 # Wrong
 [rules]
-name = "test"
+name = "has-totals"
 
-# Correct - rules is an array
+# Correct - rules is an array, and every rule needs name, pointer and op
 [[rules]]
-name = "test"
+name = "has-totals"
+pointer = "/derived/totals"
+op = "exists"
 ```
 
-**3. Invalid comparison operators**:
-Ensure you're using valid operators: `>`, `>=`, `<`, `<=`, `==`, `!=`
+**3. Invalid key or operator names**:
+Rules use `op` and `value`, not `operator` and `threshold`. A misspelled
+`value` key is ignored, so the rule loads and then fails with
+`expected value is missing`.
+
+In a policy file, `op` must be one of these names. Symbols such as `>=` are
+rejected.
+
+| Operator | Meaning |
+|----------|---------|
+| `gt`, `gte` | Greater than, greater than or equal |
+| `lt`, `lte` | Less than, less than or equal |
+| `eq`, `ne` | Equal, not equal |
+| `in` | The value is in the `values` list |
+| `contains` | The string or array contains `value` |
+| `exists` | The pointer resolves; needs no `value` |
 
 **Solutions**:
 
@@ -866,7 +882,7 @@ tokmd gate . --policy .tokmd-gates.toml --format json
 ### JSON Pointer Not Found
 
 **Symptom**:
-`tokmd gate` fails with "JSON pointer not found" or similar path resolution error.
+A `tokmd gate` rule fails with `Pointer '...' not found in receipt`.
 
 **Cause**:
 The JSON pointer in your policy rule doesn't match the structure of the input data.
@@ -874,19 +890,21 @@ The JSON pointer in your policy rule doesn't match the structure of the input da
 **Diagnosis**:
 
 **1. Inspect the actual JSON structure**:
+`tokmd gate <path>` checks an analysis receipt with the `receipt` preset. If you
+gate a saved receipt or use another preset, inspect that receipt instead.
 ```bash
-tokmd cockpit --format json | jq 'keys'
-tokmd cockpit --format json | jq '.metrics | keys'
+tokmd analyze . --preset receipt --format json | jq 'keys'
+tokmd analyze . --preset receipt --format json | jq '.derived | keys'
 ```
 
 **2. Check your pointer syntax**:
 JSON pointers use `/` as separator and are case-sensitive:
 ```toml
 # Correct pointer syntax
-pointer = "/metrics/test_coverage/value"
+pointer = "/derived/doc_density/total/ratio"
 
 # Wrong - using dots instead of slashes
-pointer = ".metrics.test_coverage.value"
+pointer = ".derived.doc_density.total.ratio"
 ```
 
 **Solutions**:
@@ -894,21 +912,25 @@ pointer = ".metrics.test_coverage.value"
 **1. Use valid JSON pointer syntax**:
 ```toml
 [[rules]]
-name = "coverage-check"
-pointer = "/metrics/test_coverage/value"
-operator = ">="
-threshold = 80
+name = "min-doc-density"
+pointer = "/derived/doc_density/total/ratio"
+op = "gte"
+value = 0.05
 ```
 
 **2. Handle nested arrays**:
 Use numeric indices for array elements:
 ```toml
-pointer = "/evidence_gates/0/status"
+[[rules]]
+name = "largest-file"
+pointer = "/derived/top/largest_lines/0/lines"
+op = "lte"
+value = 5000
 ```
 
 **3. Test your pointer interactively**:
 ```bash
-tokmd cockpit --format json | jq '.metrics.test_coverage.value'
+tokmd analyze . --preset receipt --format json | jq '.derived.doc_density.total.ratio'
 ```
 
 ---
@@ -933,47 +955,61 @@ tokmd gate . --policy .tokmd-gates.toml --format json | jq '.policy.rule_results
 **Common Causes**:
 
 **1. Type mismatch**:
-Comparing a string value with a numeric threshold:
+Comparing a string value with a number:
 ```toml
-# This will fail if status is a string
-pointer = "/status"
-operator = "=="
-threshold = 1
+# Wrong - mode is a string, so this rule always fails
+[[rules]]
+name = "mode-as-number"
+pointer = "/mode"
+op = "eq"
+value = 1
 
-# Use string comparison for string values
-pointer = "/status"
-operator = "=="
-value = "pass"
+# Correct - compare a string with a string
+[[rules]]
+name = "mode-as-string"
+pointer = "/mode"
+op = "eq"
+value = "analysis"
 ```
 
-**2. Null or missing values**:
-The pointed value doesn't exist or is null. Add a fallback:
+**2. Missing values**:
+A pointer that does not resolve fails its rule. To pass such rules instead, set
+`allow_missing` at the top of the policy file, before the first `[[rules]]`. It
+applies to every rule in the file and has no per-rule form. A `null` value is
+not missing.
 ```toml
+allow_missing = true
+
 [[rules]]
-name = "coverage-check"
-pointer = "/metrics/test_coverage/value"
-operator = ">="
-threshold = 80
-on_missing = "skip"  # or "fail"
+name = "max-avg-cyclomatic"
+pointer = "/complexity/avg_cyclomatic"
+op = "lte"
+value = 10
 ```
 
 **3. Incorrect operator for the comparison**:
 ```toml
-# Wrong - using string operator for numeric comparison
-operator = "contains"
-threshold = 80
+# Wrong - contains works only on strings and arrays, so this rule always fails
+[[rules]]
+name = "code-contains"
+pointer = "/derived/totals/code"
+op = "contains"
+value = 80
 
 # Correct
-operator = ">="
-threshold = 80
+[[rules]]
+name = "min-code"
+pointer = "/derived/totals/code"
+op = "gte"
+value = 80
 ```
 
 **Solutions**:
 
 **1. Validate input data first**:
 ```bash
-tokmd cockpit --format json > cockpit.json
-cat cockpit.json | jq '.metrics'
+tokmd analyze . --preset receipt --format json > analysis.json
+jq '.derived.totals' analysis.json
 ```
 
 **2. Test rules incrementally**:
@@ -982,8 +1018,7 @@ Start with simple rules and add complexity:
 [[rules]]
 name = "simple-test"
 pointer = "/schema_version"
-operator = "=="
-threshold = 2
+op = "exists"
 ```
 
 **3. Check the gate command documentation**:

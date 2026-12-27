@@ -1,0 +1,3 @@
+component: CLI
+kind: documentation
+body: "The `tokmd gate` troubleshooting examples now use the `op` and `value` keys, named operators such as `gte`, and pointers that exist in an analysis receipt. The old examples used `operator` and `threshold` and exited 2, and their per-rule `on_missing` key never existed; use `allow_missing` at the top of the policy file. The CLI reference now says that `--fail-fast` is accepted but has no effect. Set `fail_fast = true` in the policy file, or under `[gate]` for inline rules, instead."

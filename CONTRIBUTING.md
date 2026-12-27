@@ -488,9 +488,11 @@ When adding new features with heavy dependencies, consider making them optional.
 
 ## Publishing to crates.io
 
-Publishing is handled via `cargo xtask publish`, which ensures correct dependency order, validates packaging, and handles propagation delays. See [RELEASE.md](RELEASE.md) for the full release process, including the CI-driven tag workflow.
+Releases are published by the release workflow after a verified tag is pushed. Follow [RELEASE.md](RELEASE.md) for the full process. Do not run `cargo xtask publish --yes` locally as a release step: it uploads real crates outside that workflow.
 
-### Workflow
+### Local checks
+
+These commands upload nothing:
 
 ```bash
 # 1. Review the publish plan
@@ -498,17 +500,11 @@ cargo xtask publish --plan --verbose
 
 # 2. Validate packaging (runs cargo package --list for each crate)
 cargo xtask publish --dry-run
-
-# 3. Publish for real (requires confirmation)
-cargo xtask publish --yes
-
-# 4. Publish and create git tag
-cargo xtask publish --yes --tag
 ```
 
 ### Pre-publish checks
 
-The xtask runs these checks before publishing:
+The dry run makes these checks:
 - Clean git working directory
 - Version consistency across all crates
 - CHANGELOG.md contains the version
@@ -518,18 +514,13 @@ Skip individual checks with `--skip-git-check`, `--skip-version-check`, `--skip-
 
 ### Resuming after failure
 
-If publishing fails partway through:
-```bash
-cargo xtask publish --from tokmd-format --yes
-```
+If publishing stops partway through, follow [Receipt-backed publication resume](docs/release-readiness.md#receipt-backed-publication-resume).
 
 ### Justfile shortcuts
 
 ```bash
 just publish-plan   # cargo xtask publish --plan --verbose
 just publish-dry    # cargo xtask publish --dry-run
-just publish        # cargo xtask publish --yes
-just publish-tag    # cargo xtask publish --yes --tag
 ```
 
 ## Language Bindings

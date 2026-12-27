@@ -96,8 +96,11 @@ mod tests {
 
     #[test]
     fn winnow_keeps_the_rightmost_minimum_of_each_window() {
-        for modulus in [1, 2, 7, 1000] {
-            for count in [0, 1, K - 1, K, K + W - 2, K + W - 1, K + W, 200] {
+        // Tokens that repeat every W - 1 put the minimum at both ends of some
+        // windows. Whatever its phase, taking the leftmost one changes the
+        // number of fingerprints at K + W or K + W + 1 tokens.
+        for modulus in [1, 2, W - 1, 7, 1000] {
+            for count in [0, 1, K - 1, K, K + W - 2, K + W - 1, K + W, K + W + 1, 200] {
                 let words: Vec<String> = (0..count)
                     .map(|i| format!("t{}", i * i % modulus))
                     .collect();

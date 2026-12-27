@@ -2791,7 +2791,7 @@ checks the analysis produced by the first command. A baseline selected through
 | `--baseline <PATH>` | Path to baseline JSON file for ratchet comparison. | from config |
 | `--preset <PRESET>` | Analysis preset for compute-then-gate mode. | `receipt` |
 | `--format <FMT>` | Output format: `text`, `json`. | `text` |
-| `--fail-fast` | Stop on first error. | `false` |
+| `--fail-fast` | Accepted but currently has no effect. Set `fail_fast` as described below. | `false` |
 
 **Policy Sources** (in order of precedence):
 1. `--policy <path>` CLI argument
@@ -2805,6 +2805,15 @@ checks the analysis produced by the first command. A baseline selected through
 Relative `policy` and `baseline` paths under `[gate]` start at the directory
 that contains the loaded `tokmd.toml`. Relative `--policy`, `--baseline` and
 `--ratchet-config` paths start at the current directory.
+
+**Stopping at the First Error**:
+`fail_fast = true` stops a rule set after its first failed `error` rule. Later
+rules in that set are not evaluated or reported. Set it where the rules live:
+- at the top of a `--policy` or `--ratchet-config` file, for that file
+- under `[gate]` in `tokmd.toml`, for inline `[[gate.rules]]` and `[[gate.ratchet]]`
+
+Policy and ratchet rules are separate sets, so a stop in one does not skip the
+other. The `--fail-fast` option does not turn this on.
 
 **Pointer Rules**:
 Ratchets use [JSON Pointer (RFC 6901)](https://datatracker.ietf.org/doc/html/rfc6901) to reference values in the baseline.
@@ -2908,8 +2917,8 @@ tokmd gate --preset health --policy policy.toml
 # Gate with JSON output for CI parsing
 tokmd gate --format json --policy policy.toml
 
-# Fail fast on first error
-tokmd gate --fail-fast --policy policy.toml
+# Stop at the first failed error rule: set fail_fast = true in policy.toml
+tokmd gate --policy policy.toml
 ```
 
 **Using inline rules in tokmd.toml**:
@@ -3186,7 +3195,7 @@ metric = "lines"
 # Analysis preset for compute-then-gate mode (default: "receipt")
 preset = "receipt"
 
-# Stop on first error (default: false)
+# Stop inline rules at the first failed error rule (default: false)
 fail_fast = false
 
 # Inline policy rules (alternative to external policy file)
