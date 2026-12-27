@@ -776,7 +776,7 @@ Pass both `--effort-base-ref` and `--effort-head-ref` for a comparison.
   the selected files. It recognizes `vendor/` and `generated/` even as the
   first directory in the path. Folders above the scan root do not count.
   For an absolute or `..` input, that root is the Git checkout containing
-  the input, or the input itself outside a checkout. An absolute path to a
+  the input, or the input itself outside a checkout. An absolute or `..` path to a
   `vendor/` folder outside a checkout therefore counts as authored code.
   Saved exports do not record the checkout, so each absolute or `..` input
   is its own root. Export the whole project to keep the names of its
@@ -2777,7 +2777,8 @@ Examples:
 
 `INPUT` is positional: pass either an analysis receipt or a path to scan. If omitted, `tokmd gate` scans `.`.
 
-On Unix, an explicit receipt or `--baseline` can be a pipe. For example,
+On Unix, an explicit receipt or `--baseline` can be a pipe. `/dev/stdin` can
+also be a socket. For example,
 `tokmd analyze . --format json | tokmd gate /dev/stdin --policy tokmd-gate.toml`
 checks the analysis produced by the first command. A baseline selected through
 `tokmd.toml` must resolve to a regular file.
