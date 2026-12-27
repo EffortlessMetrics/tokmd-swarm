@@ -14,6 +14,7 @@ use crate::export_bundle;
 pub(super) fn load_or_compute_receipt(
     args: &cli::CliGateArgs,
     global: &cli::GlobalArgs,
+    configured_preset: Option<&str>,
 ) -> Result<serde_json::Value> {
     let input = args.input.clone().unwrap_or_else(|| ".".into());
 
@@ -30,13 +31,19 @@ pub(super) fn load_or_compute_receipt(
             .with_context(|| format!("Failed to parse JSON from {}", input.display()));
     }
 
-    let preset = args.preset.unwrap_or_else(|| {
-        if args.baseline.is_some() {
-            cli::AnalysisPreset::Health
-        } else {
-            cli::AnalysisPreset::Receipt
-        }
-    });
+    // Saved receipts already contain their analysis. Parse only the winning scan option.
+    let preset = match (args.preset, configured_preset) {
+        (Some(value), _) => value,
+        (None, Some(name)) => <cli::AnalysisPreset as clap::ValueEnum>::from_str(name, false)
+            .map_err(|_| {
+                super::super::UsageError::context(
+                    anyhow::anyhow!("Choose a preset listed by tokmd gate --help"),
+                    "Invalid [gate].preset",
+                )
+            })?,
+        (None, None) if args.baseline.is_some() => cli::AnalysisPreset::Health,
+        (None, None) => cli::AnalysisPreset::Receipt,
+    };
     compute_receipt(&input, preset, global)
 }
 
@@ -112,33 +119,37 @@ mod tests {
     }
 
     #[test]
-    fn load_or_compute_receipt_reads_json_input() {
-        let temp = tempfile::tempdir().unwrap();
+    fn load_or_compute_receipt_reads_json_input() -> Result<()> {
+        let temp = tempfile::tempdir()?;
         let receipt_path = temp.path().join("receipt.json");
-        std::fs::write(&receipt_path, r#"{"schema_version": 2, "ok": true}"#).unwrap();
+        std::fs::write(&receipt_path, r#"{"schema_version": 2, "ok": true}"#)?;
 
         let loaded = load_or_compute_receipt(
             &gate_args_with_input(receipt_path),
             &cli::GlobalArgs::default(),
-        )
-        .unwrap();
+            Some("invalid"),
+        )?;
 
         assert_eq!(loaded["schema_version"], 2);
         assert_eq!(loaded["ok"], true);
+        Ok(())
     }
 
     #[test]
-    fn load_or_compute_receipt_reports_invalid_json_input() {
-        let temp = tempfile::tempdir().unwrap();
+    fn load_or_compute_receipt_reports_invalid_json_input() -> Result<()> {
+        let temp = tempfile::tempdir()?;
         let receipt_path = temp.path().join("receipt.json");
-        std::fs::write(&receipt_path, "{not-json").unwrap();
+        std::fs::write(&receipt_path, "{not-json")?;
 
         let err = load_or_compute_receipt(
             &gate_args_with_input(receipt_path),
             &cli::GlobalArgs::default(),
+            Some("invalid"),
         )
-        .unwrap_err();
+        .err()
+        .context("invalid JSON should fail")?;
 
         assert!(err.to_string().contains("Failed to parse JSON"));
+        Ok(())
     }
 }

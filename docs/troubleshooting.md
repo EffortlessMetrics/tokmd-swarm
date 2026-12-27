@@ -898,10 +898,12 @@ The JSON pointer in your policy rule doesn't match the structure of the input da
 
 **1. Inspect the actual JSON structure**:
 Match the input and preset you used for the gate. The examples below assume
-`tokmd gate . --preset receipt`. When you scan without `--preset`, the
-default is `health` if you pass `--baseline` and `receipt` otherwise. Replace
-`--preset receipt` with `--preset health` in these commands for that baseline
-case. For a saved analysis receipt, inspect the JSON file directly.
+`tokmd gate . --preset receipt`. When you scan without `--preset`, check
+`[gate].preset` in `tokmd.toml` first. If neither is set, use `health`
+when you pass `--baseline` and `receipt` otherwise. A baseline set only
+in `tokmd.toml` leaves that default at `receipt`. Replace `--preset receipt`
+in these commands with the preset used for the scan. For a saved analysis
+receipt, inspect the JSON file directly.
 ```bash
 tokmd analyze . --preset receipt --format json | jq 'keys'
 tokmd analyze . --preset receipt --format json | jq '.derived | keys'

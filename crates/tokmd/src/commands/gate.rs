@@ -39,7 +39,11 @@ pub(crate) fn handle(
     config: &ConfigContext,
 ) -> Result<()> {
     // Load or compute receipt (current state)
-    let receipt = receipt::load_or_compute_receipt(&args, global)?;
+    let preset = config
+        .toml
+        .as_ref()
+        .and_then(|toml| toml.gate.preset.as_deref());
+    let receipt = receipt::load_or_compute_receipt(&args, global, preset)?;
 
     // Load policy from file, CLI args, or config (may be None if only ratchet is used)
     let policy = policy::load_policy(&args, config)
@@ -85,13 +89,18 @@ pub(crate) fn handle(
         );
     }
 
-    // Evaluate policy rules (if present)
-    let policy_result = policy.as_ref().map(|p| evaluate_policy(&receipt, p));
+    // The switch enables early stopping independently in each set. An absent
+    // switch leaves the setting on the selected file or inline rules intact.
+    let policy_result = policy.map(|mut policy| {
+        policy.fail_fast |= args.fail_fast;
+        evaluate_policy(&receipt, &policy)
+    });
 
     // Evaluate ratchet rules (if baseline and ratchet config present)
-    let ratchet_result = match (&baseline, &ratchet_config) {
-        (Some(baseline_value), Some(ratchet)) => {
-            Some(evaluate_ratchet_policy(ratchet, baseline_value, &receipt))
+    let ratchet_result = match (&baseline, ratchet_config) {
+        (Some(baseline_value), Some(mut ratchet)) => {
+            ratchet.fail_fast |= args.fail_fast;
+            Some(evaluate_ratchet_policy(&ratchet, baseline_value, &receipt))
         }
         _ => None,
     };

@@ -1,0 +1,3 @@
+component: CLI
+kind: fixed
+body: "The `tokmd gate --fail-fast` switch now stops each rule set at its first error. Results and totals include only the rules evaluated. Warnings do not stop evaluation, and both policy and ratchet rules still run."
