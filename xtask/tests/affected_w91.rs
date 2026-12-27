@@ -791,6 +791,15 @@ fn affected_cli_recovery_and_determinism_select_their_analysis_tests() -> Result
 }
 
 #[test]
+fn affected_browser_zip_guide_selects_the_documentation_check() -> Result<()> {
+    require_proof_once(
+        &["docs/browser-zip-smoke.md"],
+        "user_guides",
+        "cargo xtask docs --check",
+    )
+}
+
+#[test]
 fn affected_preset_guides_select_the_documentation_check() -> Result<()> {
     require_proof_once(
         &["docs/design.md", "docs/explanation.md"],

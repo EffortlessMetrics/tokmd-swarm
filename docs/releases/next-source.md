@@ -26,8 +26,8 @@ Swarm adds 243 single-parent commits. Publication has no unique commits.
 The swarm commits touch 921 distinct paths. At the end, 916 differ
 (345 added, 570 modified and one deleted). Five paths were added and
 later removed. PRs 826/835, 793/854 and 935/941 accounted for three
-implementation files. PRs 867/929 removed a WASM policy file added in
-the same range. PRs 895/939 did the same for a CLI release note.
+implementation files. PR 867 added a WASM policy file that PR 929 removed.
+PR 895 added a CLI release note that PR 939 removed.
 
 ## Included source and compatibility
 
@@ -100,8 +100,8 @@ A separate distribution decision applies to the experimental bindings.
   absent. Require a value explicitly if a missing estimate must fail a gate.
 - [PR 948](https://github.com/EffortlessMetrics/tokmd-swarm/pull/948#issuecomment-8120224580)
   fixed six false passes in a [15-case preset comparison](https://github.com/EffortlessMetrics/tokmd-swarm/issues/670#issuecomment-8119918807)
-  on RIPR. Check `--preset` and `[gate].preset` when scanning, replaying a run or reading
-  an export. Supplied JSON analysis keeps its recorded preset.
+  on RIPR. Check `--preset` and `[gate].preset` when scanning, replaying a
+  run or reading an export. Supplied JSON analysis keeps its recorded preset.
   With `--fail-fast`, the first failed error ends that rule set. Warnings
   let evaluation continue. Totals cover only evaluated rules.
 
@@ -130,6 +130,8 @@ not establish public availability or select a release commit.
 - [The saved bundle audit](https://github.com/EffortlessMetrics/tokmd-swarm/issues/534#issuecomment-8110224976)
   shows why a full-file source budget can be smaller than the rendered
   estimate. File headers added 168 bytes after selection in that example.
+  Run `tokmd context --output-dir DIR` and check `bundle_audit.tokens_est`
+  in `DIR/receipt.json`. Single-file JSON output omits the audit.
 - When exercising the [local walkthrough](https://github.com/EffortlessMetrics/tokmd-swarm/issues/680#issuecomment-8109611109),
   repeat the scan. The revised local packet destination kept all 1,973
   parent rows unchanged. Put artifacts outside the checkout for scans
