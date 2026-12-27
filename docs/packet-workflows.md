@@ -229,8 +229,8 @@ These are the `mode: packet` inputs. See the
 | `context-budget` | `64000` | Token budget for `context.md`. |
 | `artifact` | `true` | Upload the packet directory as a workflow artifact. |
 | `fail-on` | `failed` | Failure policy: `failed`, `partial`, or `never`. |
-| `runtime` | `binary` | Runtime mode: `binary` (default), or `container` (anonymous GHCR pull + mounted run; Linux+Docker only; verification-gated tags only). |
-| `image` | `ghcr.io/effortlessmetrics/tokmd` | Container image reference (without tag) for `runtime: container`. The tag is derived from `version`. Only verification-gated tags are accepted; mutable tags such as `latest` are rejected. |
+| `runtime` | `binary` | Use `container` on Linux with Docker for an anonymous pull and mounted run. Pin a [verified tag](specs/packet-ghcr-runtime.md#verification-status) listed by your Action ref. |
+| `image` | `ghcr.io/effortlessmetrics/tokmd` | Container image reference without a tag. The Action appends the normalized `version`. Verify an override separately. |
 
 ### Outputs
 
@@ -278,24 +278,25 @@ jobs, including the exact stable container and mounted packet; see the [release
 ledger](releases/1.15-ledger.md), Action/container ledger, and consumer run
 `30965258655`. The container runtime is gate-verified and wired for `v1.15.0`:
 the `runtime: container` Action path anonymously pulls that tag and runs it
-against the mounted workspace. Each new stable tag still needs
-post-release verification (gate steps 1-7) and must be added to the Action's
-supported-tag set before its container runtime is called supported.
+against the mounted workspace.
 
-The Action's `runtime: container` path:
+Pin `version` explicitly. Check that the selected Action ref lists the tag
+and that the publication image has passed the [full verification gate](specs/packet-ghcr-runtime.md#verification-gate).
+Both `1.14.0` and `1.15.0` have passed. During release preparation,
+`cargo xtask bump` can stage a new default and list its tag so the first
+container smoke test can run. That tag remains pending until verification
+finishes. The publication results cover only the default image.
 
-- requires a Linux runner with Docker available;
-- accepts only verification-gated tags. `v1.15.0` is a supported container tag:
-  its exact digest and anonymous mounted-packet gate are recorded in the
-  release ledger. Any other tag,
-  including mutable aliases such as `latest`, `1.14`, and `1`, is a hard error
-  pointing at the spec;
-- anonymously pulls `<image>:<normalized-version>` with an isolated docker config
-  (no ambient ghcr.io credentials);
-- runs `tokmd` via a wrapper that bind-mounts `$GITHUB_WORKSPACE` and runs as the
-  host user so repo-relative scoped paths and base/head refs resolve identically
-  to the binary runtime and written artifacts stay host-readable;
-- never silently falls back to the binary runtime.
+The container runtime requires Linux and Docker. The Action strips one
+leading `v` from `version` and checks the resulting tag against the list in
+`action.yml`. Unlisted versions and mutable aliases such as `latest`, `1.14`
+and `1` fail before the pull.
+
+The Action pulls `<image>:<normalized-version>` anonymously using an isolated
+Docker configuration. A wrapper mounts `$GITHUB_WORKSPACE` and runs `tokmd` as
+the host user so paths and Git refs resolve as they do for the binary runtime
+and the host user can read the artifacts. The Action never silently falls
+back to the binary runtime.
 
 Action shape (for a verification-gated tag):
 
@@ -357,7 +358,7 @@ A packet workflow does not:
    container` wired in `action.yml` for verification-gated tags; `v1.14.0` and
    `v1.15.0` are verified, with the `v1.15.0` exact digest and mounted-packet
    receipt recorded in `docs/releases/1.15-ledger.md`.) Re-verify on each
-   release and extend the supported-tag set only after the gate passes.
+   release. Record support for a staged tag only after the gate passes.
 7. Wire downstream `ub-review` consumption after the Action path is stable.
 
 ## Related Docs

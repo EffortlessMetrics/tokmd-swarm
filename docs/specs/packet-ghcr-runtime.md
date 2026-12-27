@@ -13,15 +13,14 @@
 
 The `EffortlessMetrics/tokmd` GitHub Action exposes a `runtime` input that
 selects how the Action obtains the `tokmd` binary it runs. `runtime` accepts
-`binary` (the default) and `container` for exact tags that passed the full
-verification gate. Mutable and unverified container tags are rejected with a
-hard error. This spec owns the normative contract and rollout gate for that
-secondary runtime.
+`binary` (the default) and `container`. The selected Action ref lists the
+exact versions it can attempt to pull. For supported use, explicitly pin
+a listed version that has also passed the [verification gate](#verification-gate)
+for the publication image. See [verification status](#verification-status).
 
-`runtime: container` means the Action obtains `tokmd` from a pinned OCI image
-pulled from the **publication** registry
-(`ghcr.io/effortlessmetrics/tokmd`) instead of downloading a prebuilt release
-binary. Once implemented, every Action `mode` (`module`, `export`, `gate`,
+With `runtime: container`, the Action obtains `tokmd` from a pinned OCI image.
+The default is the **publication** image (`ghcr.io/effortlessmetrics/tokmd`).
+Every Action `mode` (`module`, `export`, `gate`,
 `cockpit`, `sensor`, `baseline`, `packet`, and the default flow) must produce
 byte-identical artifacts under `runtime: container` and `runtime: binary` for
 the same inputs and the same `tokmd` version. The container is a runtime
@@ -68,24 +67,20 @@ The container runtime path consumes these Action inputs:
 
 | Input | Status | Default | Used for |
 | --- | --- | --- | --- |
-| `runtime` | implemented (`binary` and gated `container`) | `binary` | Selects binary download vs container pull. |
-| `version` | implemented | explicit concrete tag for `container`; binary default is governed by the selected Action ref | Resolves the image tag for the container runtime; container callers must use a concrete verified tag. |
-| `image` | implemented | `ghcr.io/effortlessmetrics/tokmd` | Container image reference (without tag) when `runtime: container`. The Action resolves `<image>:<normalized-version>`, accepts only verification-gated tags, and anonymously pulls and runs that image against the mounted workspace. |
+| `runtime` | implemented | `binary` | Selects binary download or container pull. |
+| `version` | implemented | Version pinned by the selected Action ref | Resolves the image tag. Container callers should explicitly pin a verified tag because the default can advance to a staged version. |
+| `image` | implemented | `ghcr.io/effortlessmetrics/tokmd` | Container image reference without a tag. For a listed version the Action attempts an anonymous pull of `<image>:<normalized-version>`. Publication verification does not cover image overrides. |
 | existing per-mode inputs | implemented | — | Unchanged; the runtime does not alter mode behavior. |
 
 Input rules (implemented):
 
 - When `runtime` is not `binary` or `container`, the Action must fail with a
   clear error naming the received value. (Implemented.)
-- When `runtime: container` and `version` is a concrete version, the resolved
-  image reference is `<image>:<normalized-version>` where the version is
-  normalized to the published tag form (for example `1.14.0`, matching the
-  publication GHCR tag vocabulary in `docs/specs/swarm-ghcr-image.md`).
-  (Implemented.)
-- When `runtime: container`, the Action accepts only tags whose full
-  verification gate (steps 1-7 below) has passed for that exact tag. Any other
-  tag is a hard error pointing at this spec; the Action does not pull it and
-  does not silently fall back to the binary runtime. (Implemented.)
+- For `runtime: container`, the Action strips one leading `v` from `version`.
+  Both `v1.14.0` and `1.14.0` resolve to the image tag `1.14.0`.
+- The Action refuses unlisted versions before the pull. A release bump
+  stages one exact version so its verification can run. Support requires
+  the full gate for that tag.
 - When `runtime: container` and `version` is `latest` (or any mutable
   major/minor alias), the Action rejects it with a hard error rather than
   pulling a mutable tag, so the recorded `tokmd-version` output stays
@@ -131,10 +126,9 @@ This spec does not change:
 - swarm workbench GHCR ownership or claim boundary;
 - branch-protection gates, proof promotion, Codecov defaults, or AST defaults.
 
-The `container` branch in `action.yml` is implemented: for a
-verification-gated tag it anonymously pulls `<image>:<normalized-version>` and
-runs it against the mounted workspace; for any non-gated or mutable tag it keeps
-the hard error pointing at this spec. Any change to the `runtime` input
+The `container` branch in `action.yml` checks the version list before it
+attempts an anonymous pull and mounted run. It never silently falls back to
+the binary runtime. Any change to the `runtime` input
 vocabulary, the `image` input, the container invocation contract, the supported
 (gate-verified) tag set, or the verification gate must update this spec and
 `docs/packet-workflows.md` in the same change.
@@ -215,10 +209,9 @@ summary copied into `docs/releases/1.14-ledger.md`.
 PR B then wired the `runtime: container` path in `action.yml`: it replaces the
 old hard error with an anonymous `docker pull` of the verification-gated tag plus
 a mounted-workspace `docker run` wrapper (matching the GHCR Container Smoke mount
-pattern). The Action supports the exact tags `1.14.0` and `1.15.0`; mutable tags
-(`latest`, `1.14`, `1`) and any non-gated tag remain hard errors pointing at this
-spec. The container-runtime test in `.github/workflows/test-action.yml` exercises
-both the supported-tag success path and the unverified/mutable rejection paths.
+pattern). The verified publication tags are `1.14.0` and `1.15.0`.
+The container tests in `.github/workflows/test-action.yml` exercise a verified
+tag, an unlisted version and a mutable alias.
 
 The `1.15.0` image was promoted from its pre-tag candidate and passed the gate on
 **2026-08-05**. The tag resolves anonymously to digest
