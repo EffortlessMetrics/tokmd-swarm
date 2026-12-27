@@ -1679,6 +1679,7 @@ paths = [
   "docs/browser.md",
   "docs/browser-capability-matrix.md",
   "docs/browser-to-native.md",
+  "docs/browser-zip-smoke.md",
   "docs/evidence-packet.md",
   "docs/examples/**",
   "docs/how-to-add-a-packet-field.md",

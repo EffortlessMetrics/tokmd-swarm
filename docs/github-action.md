@@ -98,7 +98,7 @@ multiline or malformed value fails before a download.
 | `syntax` | no | `true` | For `mode: packet`, whether to request optional `syntax.json` evidence. |
 | `context-budget` | no | `64000` | For `mode: packet`, the token budget for `context.md`. |
 | `fail-on` | no | `failed` | For `mode: packet`, the packet status failure policy: `failed`, `partial`, or `never`. |
-| `runtime` | no | `binary` | Runtime used to obtain `tokmd`: `binary` (default) or `container`. `container` anonymously pulls the publication GHCR image and runs it against the mounted workspace; it requires a Linux runner with Docker and only accepts verification-gated tags (currently `1.14.0`). Pin `version` to a verified tag — mutable tags such as `latest` are rejected. See `docs/specs/packet-ghcr-runtime.md`. |
+| `runtime` | no | `binary` | Choose `binary` or `container`. On a Linux runner with Docker, `container` pulls the GHCR image anonymously and runs it against the mounted workspace. Pin `version` to a [verified tag](specs/packet-ghcr-runtime.md#verification-status) supported by your Action ref. The container runtime rejects mutable tags such as `latest`. |
 | `image` | no | `ghcr.io/effortlessmetrics/tokmd` | Container image reference (without tag) for `runtime: container`. The tag is derived from `version`. Only verification-gated tags are accepted (see `docs/specs/packet-ghcr-runtime.md`). |
 
 ## Outputs

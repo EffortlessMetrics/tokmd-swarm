@@ -1,0 +1,3 @@
+component: CLI
+kind: fixed
+body: "`tokmd context` now uses the same source token estimate to select and report full files. File headers can raise the final estimate above the budget. For the rendered estimate, run `tokmd context --output-dir DIR` and read `bundle_audit.tokens_est` in `DIR/receipt.json`. For handoff, check `code_audit.tokens_est` in the manifest."
