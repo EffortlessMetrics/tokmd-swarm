@@ -480,28 +480,26 @@ fn protect_saved_sources(
     Ok(())
 }
 
-/// Resolve an output conflict through plain directories only. Never pass a
-/// saved ".." to the filesystem, or use the result to read a marker.
+/// Resolve each segment before stepping to its physical parent. Keep
+/// every result inside the replay root. Never use it to read a marker.
 fn bounded_source(root: &Path, path: &Path) -> Option<PathBuf> {
     use std::path::Component;
-    let mut dir = root.to_owned();
-    for component in path.parent()?.components() {
+    let mut relative = PathBuf::new();
+    for component in path.components() {
         match component {
-            Component::Normal(name) => {
-                dir.push(name);
-                if !dir.symlink_metadata().ok()?.is_dir() {
+            Component::Normal(name) => relative.push(name),
+            Component::ParentDir => {
+                let folder = scan::canonicalize_bounded_path(root, &relative).ok()?;
+                if !folder.is_dir() {
                     return None;
                 }
-            }
-            Component::ParentDir if dir != root => {
-                dir.pop();
+                relative = folder.parent()?.strip_prefix(root).ok()?.to_owned();
             }
             Component::CurDir => {}
             _ => return None,
         }
     }
-    let file = dir.join(path.file_name()?);
-    file.symlink_metadata().ok()?.is_file().then_some(file)
+    scan::canonicalize_bounded_path(root, relative).ok()
 }
 
 fn original_names(args: &tokmd_types::ExportArgsMeta, paths: &[PathBuf]) -> bool {

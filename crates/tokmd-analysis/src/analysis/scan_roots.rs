@@ -5,7 +5,7 @@
 //! the source and must not reach the directory heuristics.
 
 use std::borrow::Cow;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Component, Path, PathBuf};
 
 use tokmd_io_port::source_path_label;
@@ -178,6 +178,7 @@ fn enclosing_inputs<'a>(inputs: &'a [PathBuf], cwd: &Path) -> BTreeMap<&'a Path,
     // name must not hide a selected vendor or test directory.
     let physical_cwd = cwd.canonicalize().unwrap_or_else(|_| cwd.to_owned());
     let mut folders = BTreeMap::<&Path, (bool, bool, &Path)>::new();
+    let mut aliases = BTreeSet::new();
     for &(input, ref target) in &targets {
         let choice = (
             !names_host_folders(input, false),
@@ -186,7 +187,12 @@ fn enclosing_inputs<'a>(inputs: &'a [PathBuf], cwd: &Path) -> BTreeMap<&'a Path,
         );
         folders
             .entry(target)
-            .and_modify(|prior| *prior = (*prior).max(choice))
+            .and_modify(|prior| {
+                if prior.2 != input {
+                    aliases.insert(target.as_path());
+                }
+                *prior = (*prior).max(choice);
+            })
             .or_insert(choice);
     }
     targets
@@ -196,13 +202,20 @@ fn enclosing_inputs<'a>(inputs: &'a [PathBuf], cwd: &Path) -> BTreeMap<&'a Path,
                 .ancestors()
                 .filter_map(|folder| Some((folder, folders.get(folder)?)))
                 .last()?;
-            // An ordinary non-overlapping path already has its correct name.
-            // Equal aliases need a common anchor only for differing spellings.
-            if target == outer && (input == anchor || !plain) {
+            let shared = aliases.contains(outer);
+            if target == outer && !shared {
                 return None;
             }
             let prefix = if plain {
                 anchor.to_owned()
+            } else if shared {
+                // The scanner displays the last equal-depth spelling. Use
+                // one physical checkout name regardless of which one won.
+                match path_in_checkout(outer, cwd) {
+                    Some(name) => PathBuf::from(name),
+                    None if outer.is_file() => PathBuf::from(outer.file_name()?),
+                    None => PathBuf::new(),
+                }
             } else {
                 PathBuf::from(path_in_checkout(anchor, cwd).unwrap_or_default())
             };

@@ -395,3 +395,71 @@ fn directory_alias_length_does_not_decide_whether_code_is_vendored() -> Result<(
     }
     Ok(())
 }
+
+#[cfg(unix)]
+#[test]
+fn equal_host_aliases_inherit_one_checkout_relative_folder() -> Result<()> {
+    let tmp = tempfile::tempdir()?;
+    let project = tmp.path().join("project");
+    let cwd = project.join("caller");
+    fs::create_dir_all(&cwd)?;
+    fs::create_dir(project.join("vendor"))?;
+    git(&project, &["init", "--quiet"])?;
+    fs::write(project.join("vendor/lib.rs"), "fn dep() {}\n")?;
+    for name in ["v", "zzz_alias"] {
+        std::os::unix::fs::symlink("vendor", project.join(name))?;
+    }
+    for root in [project.as_path(), Path::new("..")] {
+        for pair in [["vendor", "v"], ["vendor", "zzz_alias"], ["v", "zzz_alias"]] {
+            let [a, b] = pair.map(|name| root.join(name));
+            for inputs in [[a.as_path(), b.as_path()], [b.as_path(), a.as_path()]] {
+                let live = estimate(&cwd, &inputs, &["--no-git"])?;
+                assert_eq!(
+                    size_basis(&live)?,
+                    [Some(0), Some(1), Some(0)],
+                    "{inputs:?}"
+                );
+            }
+        }
+    }
+    Ok(())
+}
+
+#[cfg(unix)]
+#[test]
+fn saved_parent_paths_also_protect_local_file_and_directory_links() -> Result<()> {
+    use std::os::unix::fs::symlink;
+    let tmp = tempfile::tempdir()?;
+    let cwd = tmp.path();
+    let source = cwd.join("out/analysis.json");
+    let data = r#"{"note":"preserve the original"}"#;
+    fs::create_dir(cwd.join("out"))?;
+    fs::create_dir(cwd.join("cover"))?;
+    fs::write(&source, data)?;
+    symlink("out/analysis.json", cwd.join("selected.md"))?;
+    symlink("cover", cwd.join("alias"))?;
+    for input in ["cover/../selected.md", "alias/../selected.md"] {
+        let export = tokmd(cwd)
+            .args(["export", "--format", "jsonl", input])
+            .output()?;
+        fs::write(cwd.join("saved.jsonl"), success(export)?)?;
+        let out = tokmd(cwd)
+            .args([
+                "analyze",
+                "saved.jsonl",
+                "--preset",
+                "estimate",
+                "--no-git",
+                "--output-dir",
+                "out",
+                "--format",
+                "json",
+            ])
+            .output()?;
+        assert_eq!(fs::read_to_string(&source)?, data, "{input}");
+        assert!(!out.status.success());
+        assert!(String::from_utf8_lossy(&out.stderr).contains("saved source"));
+        assert_eq!(fs::read_dir(cwd.join("out"))?.count(), 1);
+    }
+    Ok(())
+}

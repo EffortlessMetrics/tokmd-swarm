@@ -11,8 +11,8 @@ use tokmd_types::{ExportData, FileKind, FileRow};
 use super::{AnalysisRequest, PresetPlan};
 
 /// In a mixed export, only an unambiguous relative input can identify
-/// a file on the replay host. The writer uses the same rule when protecting
-/// those files from analysis outputs.
+/// a marker file on the replay host. A writer must also protect possible
+/// local sources that are too ambiguous to use as markers.
 #[derive(Default)]
 pub struct SavedInputs {
     local: BTreeSet<PathBuf>,
