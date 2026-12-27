@@ -265,8 +265,10 @@ Read the three consumer-facing situations this way:
   reaches the policy check only when the command has printed a matching
   `failed` manifest. With an unresolved head, `tokmd` 1.15.0 does this for
   every preset except `bun-ub` and `estimate`. Later versions print no
-  manifest on failure and leave any earlier packet in place, so the step
-  fails without packet outputs under every `fail-on` setting.
+  manifest on failure, so the step fails without packet outputs under every
+  `fail-on` setting. A failure before publication leaves any earlier packet
+  in place. If only the staging cleanup fails, the new packet is already
+  installed.
 
 `fail-on: never` is the most permissive setting: it never fails the job for a
 packet status, but it does not suppress runtime errors. Use it when you want the

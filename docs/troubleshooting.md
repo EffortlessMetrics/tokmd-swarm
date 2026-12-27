@@ -367,8 +367,8 @@ but the source code did not change.
 - Both scores count code in every selected file, including files without
   complexity results such as JSON. The complexity values come only from
   measured source files. Adding a large data file can lower the debt ratio.
-- A source file that is not valid UTF-8 text or contains NUL bytes has no
-  complexity result. The report gives no warning and its status can stay
+- A source file has no complexity result if the part tokmd reads is not valid
+  UTF-8 text or contains NUL bytes. The report gives no warning and its status can stay
   `complete`. Files over the byte limits do produce a warning.
 
 ### Solutions

@@ -41,7 +41,8 @@ An adjacent integer that rounds to the same float remains distinct. The same
 equality rules apply to `in` and array `contains`.
 
 Ratchet rules use `f64` for both `max_value` and `max_increase_pct`. Integers
-above 2^53 can round, and a `"NaN"` string in the receipt passes both limits.
+above 2^53 can round. A `"NaN"` string in the receipt passes `max_value`, and
+also passes `max_increase_pct` when the baseline is a nonzero number.
 A rule without `max_increase_pct` does not compare against the baseline.
 
 ## Example

@@ -574,7 +574,7 @@ runs:
             packet_args+=(--no-progress "${scan_paths[@]}")
 
             # tokmd 1.15.0 can print a failed manifest and exit nonzero. Later
-            # versions print nothing on failure and keep an older packet in place.
+            # versions print nothing on failure. An older packet can still be there.
             # Compare against this invocation, since file times can be coarse or
             # skewed.
             packet_cmd_status=0
