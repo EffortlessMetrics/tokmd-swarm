@@ -315,8 +315,11 @@ jobs:
           mkdir -p "${PREFLIGHT_ROOT}/logs"
           touch "${PREFLIGHT_ROOT}/commands.jsonl"
           for id in identity_check affected_plan proof_plan fmt_check gate_check version_consistency publish_surface doc_artifacts docs_check proof_policy no_panic workspace_tests clippy cargo_deny publish_dry_run browser_wasm_archive browser_tests; do
-            if ! jq -e --arg id "${id}" 'select(.id == $id)' "${PREFLIGHT_ROOT}/commands.jsonl" >/dev/null; then
-              : > "${PREFLIGHT_ROOT}/logs/${id}.log"
+            # jq 1.6 can report no match when a later JSONL row has a different ID.
+            recorded="$(jq -s --arg id "${id}" 'any(.[]; .id == $id)' "${PREFLIGHT_ROOT}/commands.jsonl")" || exit 1
+            if [[ "${recorded}" == false ]]; then
+              # An interrupted command may already have written diagnostic output.
+              : >> "${PREFLIGHT_ROOT}/logs/${id}.log"
               jq -cn --arg id "${id}" --arg status not_run --arg log "logs/${id}.log" \
                 --arg detail "observation was not recorded before finalization" --argjson duration_ms 0 \
                 '{id:$id,status:$status,duration_ms:$duration_ms,log:$log,detail:$detail}' >> "${PREFLIGHT_ROOT}/commands.jsonl"

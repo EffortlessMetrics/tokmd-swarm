@@ -142,6 +142,50 @@ class ReleasePreflightTests(unittest.TestCase):
         self.assertEqual(len(missing), 16)
         self.assertEqual(set(missing.values()), {"not_run"})
 
+    def materialize(self, root):
+        block = step("Materialize terminal preflight input")
+        return subprocess.run(
+            ["bash", "-eo", "pipefail", "-c", textwrap.dedent(block.split("        run: |\n")[1])],
+            cwd=root, env={"PATH": os.environ["PATH"], "PREFLIGHT_ROOT": str(root)},
+            capture_output=True, timeout=20,
+        )
+
+    def test_recovery_preserves_recorded_rows_and_interrupted_logs(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            logs = root / "logs"
+            logs.mkdir()
+            rows = [
+                dict(id=name, status=status, duration_ms=23, log=f"logs/{name}.log")
+                for name, status in [("identity_check", "passed"), ("fmt_check", "failed")]
+            ]
+            for name in ["identity_check", "fmt_check", "gate_check"]:
+                (logs / f"{name}.log").write_text(f"evidence for {name}\n")
+            records = root / "commands.jsonl"
+            records.write_text("".join(json.dumps(row) + "\n" for row in rows))
+            for _ in range(2):
+                result = self.materialize(root)
+                self.assertEqual(result.returncode, 0, result.stderr)
+                commands = json.loads((root / "input.json").read_bytes())["commands"]
+                self.assertEqual(commands[:2], rows)
+                self.assertEqual(len(commands), 17)
+                self.assertEqual(len({row["id"] for row in commands}), 17)
+                self.assertTrue(all(row["status"] == "not_run" for row in commands[2:]))
+                for name in ["identity_check", "fmt_check", "gate_check"]:
+                    self.assertEqual(
+                        (logs / f"{name}.log").read_text(), f"evidence for {name}\n"
+                    )
+
+    def test_malformed_observation_stops_recovery_before_appending(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            records = root / "commands.jsonl"
+            partial = b'{"id":"identity_check"}\n{"id":'
+            records.write_bytes(partial)
+            self.assertNotEqual(self.materialize(root).returncode, 0)
+            self.assertEqual(records.read_bytes(), partial)
+            self.assertFalse((root / "input.json").exists())
+
 
 class TerminalDecisionTests(unittest.TestCase):
     """Run the actual finalization shell with an injected aggregator and upload outcome."""
