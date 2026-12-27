@@ -2570,27 +2570,39 @@ fn ci_required_execution_requires_explicit_ci_opt_in() -> std::io::Result<()> {
 #[cfg(target_os = "linux")]
 #[test]
 fn required_proof_reuses_running_xtask_after_cargo_replaces_its_path() -> Result<()> {
-    use std::os::unix::fs::PermissionsExt;
-
     let temp = tempfile::tempdir()?;
     let root = temp.path();
     let xtask = root.join("test xtask");
     let replacement = root.join("next build");
     let cargo = root.join("cargo");
     let summary = root.join("proof-run.json");
-    fs::copy(env!("CARGO_BIN_EXE_xtask"), &xtask)?;
     fs::write(&replacement, "replacement")?;
-    // Fast proof runs cargo fmt-check before its nested xtask commands.
-    // Simulate Cargo relinking the launcher without touching the real binary.
-    fs::write(
-        &cargo,
-        r#"#!/bin/sh
+    // A parallel test can fork while we write either executable and keep
+    // the writer open until exec (ETXTBSY). Only the setup child opens
+    // these files for writing, and it exits before the proof starts.
+    let setup = Command::new("sh")
+        .args([
+            "-ec",
+            r#"cp "$1" "$2"
+cat > "$3" <<'CARGO'
+#!/bin/sh
 set -eu
 [ "$#" = 1 ] && [ "$1" = fmt-check ] || exit 64
 mv -- "$REPLACEMENT" "$LAUNCHER"
+CARGO
+chmod 700 "$3"
 "#,
-    )?;
-    fs::set_permissions(&cargo, fs::Permissions::from_mode(0o700))?;
+            "install-proof-fixture",
+        ])
+        .arg(env!("CARGO_BIN_EXE_xtask"))
+        .arg(&xtask)
+        .arg(&cargo)
+        .output()
+        .context("prepare the Linux proof executables")?;
+    ensure!(setup.status.success(), "proof fixture setup: {setup:?}");
+
+    // Fast proof runs cargo fmt-check before its nested xtask commands.
+    // Simulate Cargo relinking the launcher without touching the real binary.
     let path = std::env::var_os("PATH").context("missing PATH")?;
     let path =
         std::env::join_paths(std::iter::once(root.to_owned()).chain(std::env::split_paths(&path)))?;
@@ -2609,7 +2621,8 @@ mv -- "$REPLACEMENT" "$LAUNCHER"
             "--proof-run-summary",
         ])
         .arg(&summary)
-        .output()?;
+        .output()
+        .context("launch the private xtask copy")?;
 
     ensure!(
         fs::read(&xtask)? == b"replacement",

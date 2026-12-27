@@ -1,0 +1,3 @@
+component: Internal
+kind: internal
+body: "Isolate writes to the Linux proof test executables so parallel tests cannot keep them busy when the launcher starts."
