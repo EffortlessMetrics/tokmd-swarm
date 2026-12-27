@@ -7,8 +7,8 @@ pub(in crate::complexity) fn detect_fn_spans_c_style(
 ) -> Vec<(usize, usize, String)> {
     let mut spans = Vec::new();
     let mut i = 0;
-    while i < lines.len() {
-        let trimmed = lines[i].trim();
+    while let Some(line) = lines.get(i) {
+        let trimmed = line.trim();
         let looks_like_fn = (trimmed.ends_with(") {") || trimmed.ends_with("){"))
             && !trimmed.starts_with("if ")
             && !trimmed.starts_with("if(")
@@ -34,9 +34,9 @@ pub(in crate::complexity) fn detect_fn_spans_c_style(
 }
 
 fn extract_c_fn_name(line: &str) -> String {
-    if let Some(paren_idx) = line.find('(') {
-        let before = line[..paren_idx].trim();
+    if let Some((before, _)) = line.split_once('(') {
         let name: String = before
+            .trim()
             .chars()
             .rev()
             .take_while(|c| c.is_alphanumeric() || *c == '_')

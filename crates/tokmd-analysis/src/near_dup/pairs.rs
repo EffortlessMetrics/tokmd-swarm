@@ -79,10 +79,8 @@ fn shared_fingerprint_counts(
         if posting_list.len() > MAX_POSTINGS {
             continue;
         }
-        for i in 0..posting_list.len() {
-            for j in (i + 1)..posting_list.len() {
-                let a = posting_list[i];
-                let b = posting_list[j];
+        for (i, &a) in posting_list.iter().enumerate() {
+            for &b in posting_list.iter().skip(i + 1) {
                 if a == b {
                     continue;
                 }
@@ -182,5 +180,21 @@ mod tests {
         let pair_shared = shared_fingerprint_counts(&inverted);
 
         assert_eq!(pair_shared.get(&(0, 1)), Some(&2));
+    }
+
+    #[test]
+    fn posting_lists_count_every_pair_up_to_the_limit() {
+        let inverted = BTreeMap::from([
+            (1, vec![]),
+            (2, vec![0]),
+            (3, vec![2, 0, 1]),
+            (4, vec![1, 2]),
+            (5, (0..=MAX_POSTINGS).collect()),
+        ]);
+
+        assert_eq!(
+            shared_fingerprint_counts(&inverted),
+            BTreeMap::from([((0, 1), 1), ((0, 2), 1), ((1, 2), 2)])
+        );
     }
 }

@@ -72,26 +72,19 @@ fn validate_ast_shadow_dir(dir: &Path) -> Result<AstShadowCheckReport> {
     }
 
     let artifacts = default_shadow_artifacts();
-    let expected = [
-        ("heuristic", artifacts.heuristic),
-        ("ast", artifacts.ast),
-        ("diff", artifacts.diff),
-    ];
-
     let heuristic = read_json(&dir.join(artifacts.heuristic), artifacts.heuristic)?;
     let ast = read_json(&dir.join(artifacts.ast), artifacts.ast)?;
     let diff = read_json(&dir.join(artifacts.diff), artifacts.diff)?;
+    let expected = [
+        ("heuristic", artifacts.heuristic, &heuristic),
+        ("ast", artifacts.ast, &ast),
+        ("diff", artifacts.diff, &diff),
+    ];
 
     let mut errors = Vec::new();
     let mut verified = Vec::with_capacity(expected.len());
 
-    for (kind, path) in expected {
-        let value = match kind {
-            "heuristic" => &heuristic,
-            "ast" => &ast,
-            "diff" => &diff,
-            _ => unreachable!("known AST shadow artifact kind"),
-        };
+    for (kind, path, value) in expected {
         validate_schema_and_kind(value, path, kind, &mut errors);
         validate_no_environment_leakage(value, path, &mut errors);
         verified.push(VerifiedAstShadowArtifact {
@@ -450,11 +443,8 @@ fn validate_relative_artifact_path(path: &str, label: &str, errors: &mut Vec<Str
 
 fn is_absolute_like(value: &str) -> bool {
     let normalized = value.replace('\\', "/");
-    let bytes = normalized.as_bytes();
     normalized.starts_with('/')
-        || bytes
-            .get(0..2)
-            .is_some_and(|prefix| prefix[0].is_ascii_alphabetic() && prefix[1] == b':')
+        || matches!(normalized.as_bytes(), [drive, b':', ..] if drive.is_ascii_alphabetic())
 }
 
 fn looks_like_temp_dir(value: &str) -> bool {
@@ -609,6 +599,39 @@ mod tests {
         let error = validate_ast_shadow_dir(temp.path()).expect_err("absolute paths should fail");
 
         assert!(error.to_string().contains("absolute"));
+        Ok(())
+    }
+
+    #[test]
+    fn absolute_like_requires_a_root_or_ascii_drive_prefix() {
+        for value in ["/", "/repo", "\\repo", "C:", "c:x", "C:/repo", "C:\\repo"] {
+            assert!(is_absolute_like(value), "{value:?}");
+        }
+        for value in ["", "C", ":", "1:/repo", "\u{e9}:/repo", "src/C:/repo"] {
+            assert!(!is_absolute_like(value), "{value:?}");
+        }
+    }
+
+    #[test]
+    fn each_artifact_is_checked_against_its_own_kind() -> Result<()> {
+        for kind in ["heuristic", "ast", "diff"] {
+            let temp = valid_artifact_dir()?;
+            let label = format!("{kind}.json");
+            let path = temp.path().join(&label);
+            let mut artifact = read_json(&path, &label)?;
+            artifact
+                .as_object_mut()
+                .with_context(|| format!("{label} is not an object"))?
+                .insert("kind".to_owned(), json!("other"));
+            write_json(&path, &artifact)?;
+
+            let Err(error) = validate_ast_shadow_dir(temp.path()) else {
+                bail!("{label} with the wrong kind should fail");
+            };
+            let message = error.to_string();
+            assert!(message.contains(&label), "{message}");
+            assert!(message.contains(&format!("`{kind}`")), "{message}");
+        }
         Ok(())
     }
 

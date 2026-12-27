@@ -331,7 +331,7 @@ path = "crates/tokmd-node/src/lib.rs"
 family = "panic_macro"
 classification = "test_helper"
 owner = "tokmd-node"
-explanation = "test helper; preferred fix is fallible test utilities"
+explanation = "deliberate panic injected to exercise the JoinError mapping in run_blocking"
 expires = "2026-12-31"
 
 [allow.selector]

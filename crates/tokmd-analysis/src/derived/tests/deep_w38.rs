@@ -395,6 +395,19 @@ mod histogram_w38 {
     }
 
     #[test]
+    fn bucket_limits_are_inclusive() {
+        let rows = [0, 50, 51, 200, 201, 500, 501, 1000, 1001]
+            .map(|lines| make_simple(&format!("src/{lines}.rs"), "Rust", lines))
+            .to_vec();
+        let files: Vec<usize> = derive_report(&export(rows), None)
+            .histogram
+            .iter()
+            .map(|bucket| bucket.files)
+            .collect();
+        assert_eq!(files, [2, 2, 2, 2, 1]);
+    }
+
+    #[test]
     fn histogram_pct_sums_to_one() {
         let rows: Vec<FileRow> = (1..=10)
             .map(|i| make_simple(&format!("src/{i}.rs"), "Rust", i * 100))

@@ -577,10 +577,10 @@ fn looks_like_absolute_path(value: &str) -> bool {
                 .trim_matches(|ch: char| matches!(ch, ',' | ';' | ')' | '(' | '[' | ']'))
                 .replace('\\', "/");
             normalized.starts_with('/')
-                || (normalized.len() >= 3
-                    && normalized.as_bytes()[1] == b':'
-                    && normalized.as_bytes()[2] == b'/'
-                    && normalized.as_bytes()[0].is_ascii_alphabetic())
+                || matches!(
+                    normalized.as_bytes(),
+                    [drive, b':', b'/', ..] if drive.is_ascii_alphabetic()
+                )
         })
 }
 
@@ -1057,5 +1057,15 @@ mod tests {
             err.to_string().contains("unsupported CI route lane"),
             "unexpected error: {err}"
         );
+    }
+
+    #[test]
+    fn absolute_path_detection_requires_a_root_or_ascii_drive_prefix() {
+        for value in ["/", "C:/", "c:\\ci", "read (C:/ci), then stop", "`/tmp/x`"] {
+            assert!(looks_like_absolute_path(value), "{value:?}");
+        }
+        for value in ["", "C", "C:", "C:x", "1:/ci", "\u{e9}:/ci", "src/lib.rs"] {
+            assert!(!looks_like_absolute_path(value), "{value:?}");
+        }
     }
 }

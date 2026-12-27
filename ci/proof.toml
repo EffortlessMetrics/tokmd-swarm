@@ -1223,6 +1223,17 @@ mutation = true
 coverage = true
 
 [[scope]]
+name = "scan_math"
+kind = "rust"
+paths = ["crates/tokmd-scan/src/math/**"]
+packages = ["tokmd-scan"]
+proof = [
+  "cargo test --locked -p tokmd-scan --lib math:: --verbose",
+]
+mutation = true
+coverage = true
+
+[[scope]]
 name = "git_subprocess_boundary"
 kind = "rust"
 paths = [
