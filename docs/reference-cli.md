@@ -556,6 +556,17 @@ Examples:
 - `receipt.json` — Core run receipt
 - `analysis.json` / `analysis.md` — Derived metrics when `--analysis <PRESET>` is supplied
 
+To save the effort breakdown, use `tokmd run --analysis estimate` and check
+`effort.size_basis` in `analysis.json`. The `bun-ub` preset also requests
+this report. With `--redact paths` or `--redact all`, analysis uses only
+the inventory and omits the detailed estimate. Markdown can still show a
+basic COCOMO estimate from the line count.
+
+Check `source.module_roots` when comparing estimates. A run groups `src/`
+as one module. Direct analysis of the same paths splits `src/` by its
+first subdirectory. A commit that touches `src/a/x.rs` and `src/b/y.rs`
+can therefore add a coupling factor only in the direct analysis.
+
 **Example**:
 ```bash
 # Save a baseline run
@@ -772,6 +783,11 @@ Pass both `--effort-base-ref` and `--effort-head-ref` for a comparison.
   ending in `;` contribute to the count. Only the method contributes to
   this average. A file containing only declarations still contributes
   one file-level score. Review thresholds when comparing older receipts.
+- Effort estimates count embedded code once per parent. An HTML file
+  with eight lines of code, including one line of JavaScript and one of CSS,
+  contributes eight lines. If a filtered export keeps only the two child
+  rows, those rows contribute two lines to effort and no parent files to
+  the derived totals.
 - For live scans, effort classification reads generated-file markers from
   the selected files. It recognizes `vendor/` and `generated/` even as the
   first directory in the path. Folders above the scan root do not count.
@@ -780,8 +796,27 @@ Pass both `--effort-base-ref` and `--effort-head-ref` for a comparison.
   `vendor/` folder outside a checkout therefore counts as authored code.
   Saved exports do not record the checkout, so each absolute or `..` input
   is its own root. Export the whole project to keep the names of its
-  top-level folders.
-  The CLI reads `.gitattributes` in its working directory.
+  top-level folders. A live scan distinguishes absolute and relative paths
+  even when their displayed labels share a prefix. Test density, context
+  selection and handoff use that distinction too, before any redaction.
+  When a saved row could belong to either root, analysis warns you.
+  Test density uses those rows' saved labels, and analysis omits the
+  effort estimate.
+  Analyze the original paths or export them separately.
+  Replay treats a saved input such as `D:/build/app` as a Windows
+  path. If `D:` is a literal directory on Unix, analyze the live path
+  to keep the folder names above `app` in the classification.
+  An effort estimate needs the original file names and scan roots. A
+  redacted export, a stripped prefix, or missing or repeated export
+  metadata leaves those names uncertain. Analysis reports a warning,
+  marks the result partial and omits the estimate. A gate on vendored
+  lines then sees a missing field. Use the source paths or a fresh
+  unredacted export with metadata to check a policy that requires it.
+  On replay, only matched local parent files with original relative names
+  can supply generated-file markers. The file limit applies to this lookup.
+  With live paths or a standalone export, the CLI reads `.gitattributes` in
+  its working directory. With a run directory or its `receipt.json`, the
+  CLI uses the run directory.
   Library and FFI scans use the first input directory, or the parent of
   the first input file. They do not search parent directories for more rules.
 - A low-entropy sample shortened by the remaining `--max-bytes` budget
@@ -2783,6 +2818,12 @@ also be a socket. For example,
 `tokmd analyze . --format json | tokmd gate /dev/stdin --policy tokmd-gate.toml`
 checks the analysis produced by the first command. A baseline selected through
 `tokmd.toml` must resolve to a regular file.
+
+For a rule on `/effort/size_basis/vendored_lines`, run
+`tokmd gate src --preset estimate --policy tokmd-gate.toml`. Both
+`estimate` and `bun-ub` request effort when computing an analysis.
+If the field is missing, check the warnings from `tokmd analyze` with the
+same input and preset. A saved analysis receipt keeps its original fields.
 
 | Option | Description | Default |
 | :--- | :--- | :--- |

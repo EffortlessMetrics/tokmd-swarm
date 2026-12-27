@@ -8,9 +8,18 @@ use anyhow::{Context, Result};
 use tokmd_model as model;
 use tokmd_scan as scan;
 
+/// Absolute and parent paths can still identify folders in a saved label.
+/// Only original relative names can also be matched to files on this host.
+#[derive(Debug, Clone, Copy, Eq, PartialEq)]
+enum SavedNames {
+    Unavailable,
+    LabelsOnly,
+    Relative,
+}
+
 #[derive(Debug, Clone)]
 pub(crate) struct ExportMetaLite {
-    original_paths: bool,
+    names: SavedNames,
     /// The recorded paths of the original scan.
     inputs: Vec<PathBuf>,
     pub(crate) schema_version: Option<u32>,
@@ -23,7 +32,7 @@ pub(crate) struct ExportMetaLite {
 impl Default for ExportMetaLite {
     fn default() -> Self {
         Self {
-            original_paths: false,
+            names: SavedNames::Unavailable,
             inputs: Vec::new(),
             schema_version: None,
             generated_at_ms: None,
@@ -64,12 +73,27 @@ impl ExportBundle {
             Some(selection) => {
                 tokmd_analysis::__scan::analyze_scanned(ctx, request, &selection, None)
             }
-            None => tokmd_analysis::__scan::analyze_saved(
-                ctx,
-                request,
-                self.meta.original_paths,
-                &self.meta.inputs,
-            ),
+            None => {
+                let mut request = request;
+                let omit_effort =
+                    self.meta.names == SavedNames::Unavailable && request.effort.is_some();
+                if omit_effort {
+                    request.effort = None;
+                }
+                let mut receipt = tokmd_analysis::__scan::analyze_saved(
+                    ctx,
+                    request,
+                    self.meta.names == SavedNames::Relative,
+                    &self.meta.inputs,
+                )?;
+                if omit_effort {
+                    receipt.warnings.push(
+                        "effort estimate omitted because the saved export lacks verified original path labels. Analyze the source paths or use an unredacted export with metadata and no stripped prefix".into(),
+                    );
+                    receipt.status = tokmd_types::ScanStatus::Partial;
+                }
+                Ok(receipt)
+            }
         }
     }
 }
@@ -378,7 +402,7 @@ fn load_export_from_file(
             .filter(|path| !path.as_os_str().is_empty())
             .unwrap_or_else(|| Path::new(".")),
     )?;
-    if meta.original_paths && !targets.is_empty() {
+    if meta.names == SavedNames::Relative && !targets.is_empty() {
         protect_saved_sources(&root, &export.rows, targets)?;
     }
     export.module_roots = meta.module_roots.clone();
@@ -456,10 +480,22 @@ fn relative_root(path: &str) -> bool {
             .all(|part| matches!(part, Component::Normal(_) | Component::CurDir))
 }
 
-fn original_paths(args: &tokmd_types::ExportArgsMeta) -> bool {
-    args.redact == tokmd_types::RedactMode::None
-        && args.strip_prefix.is_none()
-        && !args.strip_prefix_redacted
+fn saved_names(args: &tokmd_types::ExportArgsMeta, paths: &[PathBuf]) -> SavedNames {
+    if args.redact != tokmd_types::RedactMode::None
+        || args.strip_prefix.is_some()
+        || args.strip_prefix_redacted
+        || paths.is_empty()
+        || paths.iter().any(|path| path.as_os_str().is_empty())
+    {
+        SavedNames::Unavailable
+    } else if paths
+        .iter()
+        .all(|path| path.to_str().is_some_and(relative_root))
+    {
+        SavedNames::Relative
+    } else {
+        SavedNames::LabelsOnly
+    }
 }
 
 fn load_export_jsonl_content(content: &str) -> Result<(tokmd_types::ExportData, ExportMetaLite)> {
@@ -496,25 +532,20 @@ fn load_export_jsonl_content(content: &str) -> Result<(tokmd_types::ExportData, 
                         line: index + 1,
                         section: "metadata arguments",
                     })?;
-                // An absolute scan root loses its leading separator in the
-                // serialized row label. Never bind it to a relative namesake.
-                meta.original_paths = !seen_meta
-                    && rows.is_empty()
-                    && original_paths(&parsed)
-                    && value
-                        .pointer("/scan/paths")
-                        .and_then(serde_json::Value::as_array)
-                        .is_some_and(|paths| {
-                            !paths.is_empty()
-                                && paths
-                                    .iter()
-                                    .all(|path| path.as_str().is_some_and(relative_root))
-                        });
+                let complete_paths = value
+                    .pointer("/scan/paths")
+                    .and_then(serde_json::Value::as_array)
+                    .is_some_and(|paths| paths.len() == meta.inputs.len());
+                meta.names = if !seen_meta && rows.is_empty() && complete_paths {
+                    saved_names(&parsed, &meta.inputs)
+                } else {
+                    SavedNames::Unavailable
+                };
                 meta.module_roots = parsed.module_roots.clone();
                 meta.module_depth = parsed.module_depth;
                 meta.children = parsed.children;
             } else {
-                meta.original_paths = false;
+                meta.names = SavedNames::Unavailable;
             }
             seen_meta = true;
             continue;
@@ -541,11 +572,10 @@ fn load_export_jsonl_content(content: &str) -> Result<(tokmd_types::ExportData, 
 fn load_export_json_content(content: &str) -> Result<(tokmd_types::ExportData, ExportMetaLite)> {
     // Try ExportReceipt wrapper first
     if let Ok(receipt) = serde_json::from_str::<tokmd_types::ExportReceipt>(content) {
+        let inputs: Vec<_> = receipt.scan.paths.into_iter().map(PathBuf::from).collect();
         let meta = ExportMetaLite {
-            original_paths: original_paths(&receipt.args)
-                && !receipt.scan.paths.is_empty()
-                && receipt.scan.paths.iter().all(|path| relative_root(path)),
-            inputs: receipt.scan.paths.into_iter().map(PathBuf::from).collect(),
+            names: saved_names(&receipt.args, &inputs),
+            inputs,
             schema_version: Some(receipt.schema_version),
             generated_at_ms: Some(receipt.generated_at_ms),
             module_roots: receipt.args.module_roots.clone(),

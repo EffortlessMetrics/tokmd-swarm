@@ -27,7 +27,7 @@ mod saved;
 mod setup;
 
 use outputs::AnalysisOutputs;
-pub use redaction::analyze_redacted_inventory;
+pub use redaction::{analyze_redacted_inventory, analyze_redacted_selection};
 
 /// Canonical preset enum for analysis orchestration.
 pub type AnalysisPreset = PresetKind;
@@ -151,6 +151,7 @@ fn analyze_input(
         Input::Scanned(live, attributes_root) => (Some(live), attributes_root),
         _ => (None, None),
     };
+    let replay;
     let live = scanned.map(|scan| (ctx.root.as_path(), scan.inputs(), scan.sources()));
     let mut inventory = Inventory::new(&ctx.root, &ctx.export, live);
     #[cfg(feature = "effort")]
@@ -161,6 +162,9 @@ fn analyze_input(
     let _ = attributes_root;
     if let Input::Unbound { inputs, .. } = input {
         inventory.roots = ScanRoots::new(inputs, None);
+        if inventory.roots.has_ambiguous_parent(&ctx.export.rows) {
+            warnings.push("saved export has ambiguous scan roots. Test density uses the saved labels. Analyze the original paths or export them separately".to_string());
+        }
     }
     let mut derived = setup::build_derived(&inventory, &req);
     let source = setup::source_with_signature(ctx.source, derived.integrity.hash.clone());
@@ -179,7 +183,6 @@ fn analyze_input(
         ),
         _ => (ctx.root.as_path(), None),
     };
-    let replay;
     let discovered;
     let (file_slice, file_export, near_export) = match input {
         Input::Unbound { original_paths, .. } => {
@@ -212,6 +215,10 @@ fn analyze_input(
             (discovered.as_deref(), &ctx.export, Some(&ctx.export))
         }
     };
+    #[cfg(feature = "effort")]
+    if matches!(input, Input::Unbound { .. }) {
+        inventory.saved_files = Some(file_slice.unwrap_or_default());
+    }
     // Some enrichers still join by labels that treat either slash as a separator.
     // Supply's native asset and lockfile rows can carry a literal Unix backslash.
     #[cfg(all(unix, feature = "effort"))]

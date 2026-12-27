@@ -54,6 +54,13 @@ pub(crate) fn granularity_to_string(granularity: cli::ImportGranularity) -> Stri
     }
 }
 
+pub(crate) fn requests_effort(preset: cli::AnalysisPreset) -> bool {
+    matches!(
+        preset,
+        cli::AnalysisPreset::Estimate | cli::AnalysisPreset::BunUb
+    )
+}
+
 pub(crate) fn map_preset(preset: cli::AnalysisPreset) -> analysis::AnalysisPreset {
     match preset {
         cli::AnalysisPreset::Receipt => analysis::AnalysisPreset::Receipt,

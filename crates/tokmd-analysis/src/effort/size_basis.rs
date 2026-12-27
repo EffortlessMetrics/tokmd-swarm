@@ -1,10 +1,10 @@
-use std::collections::BTreeMap;
-use std::path::PathBuf;
+use std::collections::{BTreeMap, BTreeSet};
 
 use super::classify::{ClassKind, FileKind, classify_row, load_gitattributes, tag_name};
 use crate::analysis::Inventory;
 use tokmd_analysis_types::normalize_path;
 use tokmd_analysis_types::{EffortSizeBasis, EffortTagSizeRow};
+use tokmd_types::{FileKind as RowKind, FileRow};
 
 #[derive(Debug)]
 pub struct SizeBasisResult {
@@ -12,17 +12,21 @@ pub struct SizeBasisResult {
     pub source_confidence: f64,
 }
 
-// Display labels can lose an absolute path's leading slash. Only a live
-// scan knows how to recover it. Rootless receipts never read a host file.
-fn source_file(inventory: &Inventory<'_>, label: &str) -> anyhow::Result<Option<PathBuf>> {
-    let root = inventory.root;
-    if root.as_os_str().is_empty() {
-        return Ok(None);
+// Parents already include their embedded languages. A filtered export
+// can retain several child rows without their parent, in any order.
+// Index only paths with children so parent-only scans need no extra storage.
+fn orphan_paths(rows: &[FileRow]) -> BTreeSet<&str> {
+    let mut paths: BTreeSet<_> = rows
+        .iter()
+        .filter(|row| row.kind == RowKind::Child)
+        .map(|row| row.path.as_str())
+        .collect();
+    if !paths.is_empty() {
+        for row in rows.iter().filter(|row| row.kind == RowKind::Parent) {
+            paths.remove(row.path.as_str());
+        }
     }
-    Ok(Some(match inventory.sources {
-        Some(sources) => root.join(sources.resolve(label)?),
-        None => root.join(normalize_path(label, root)),
-    }))
+    paths
 }
 
 pub(super) fn build_size_basis(inventory: &Inventory<'_>) -> anyhow::Result<SizeBasisResult> {
@@ -34,8 +38,13 @@ pub(super) fn build_size_basis(inventory: &Inventory<'_>) -> anyhow::Result<Size
     let mut by_tag: BTreeMap<String, (usize, usize)> = BTreeMap::new();
     let mut unknown_lines = 0usize;
 
+    let orphans = orphan_paths(&inventory.export.rows);
     for row in &inventory.export.rows {
-        let file = source_file(inventory, &row.path)?;
+        if row.kind == RowKind::Child && !orphans.contains(row.path.as_str()) {
+            continue;
+        }
+        let source = inventory.marker_path(&row.path)?;
+        let file = source.as_deref().map(|path| inventory.root.join(path));
         let normalized = match file
             .as_deref()
             .and_then(|p| p.strip_prefix(attributes_root).ok())
@@ -47,7 +56,7 @@ pub(super) fn build_size_basis(inventory: &Inventory<'_>) -> anyhow::Result<Size
             attributes_root,
             &normalized,
             &rules,
-            &inventory.roots.anchor(&row.path),
+            &inventory.roots.checked(&row.path)?,
             row,
             file.as_deref(),
         );

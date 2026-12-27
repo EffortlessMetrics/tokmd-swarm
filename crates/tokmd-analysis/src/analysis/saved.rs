@@ -24,7 +24,11 @@ pub(super) fn select<'a>(
     req: &AnalysisRequest,
     warnings: &mut Vec<String>,
 ) -> Option<Selection<'a>> {
-    if !plan.needs_files() && !req.near_dup {
+    #[cfg(feature = "effort")]
+    let markers = req.effort.is_some();
+    #[cfg(not(feature = "effort"))]
+    let markers = false;
+    if !plan.needs_files() && !req.near_dup && !markers {
         return None;
     }
     if !cfg!(feature = "walk") && plan.needs_files() {
@@ -71,7 +75,7 @@ pub(super) fn select<'a>(
 
     // Near-duplicate selection filters and ranks the full set before capping.
     // The other enrichers take the first N available files in native order.
-    if plan.needs_files() && parents.rows.len() > limit {
+    if (plan.needs_files() || markers) && parents.rows.len() > limit {
         warnings.push(format!(
             "saved export has {} candidate files, exceeding max_files={limit}",
             parents.rows.len()
@@ -189,7 +193,7 @@ impl<'a> Parents<'a> {
     }
 }
 
-fn relative_label(label: &str) -> Option<PathBuf> {
+pub(super) fn relative_label(label: &str) -> Option<PathBuf> {
     // Exporters use '/' for Windows separators. A literal Unix backslash
     // cannot identify a nested path when the receipt crosses platforms.
     // A colon inside a Windows filename selects an alternate stream.

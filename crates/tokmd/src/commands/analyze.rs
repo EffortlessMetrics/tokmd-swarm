@@ -141,13 +141,7 @@ pub(super) fn build_receipt(
         Some(cli::NearDupScope::Lang) => analysis::NearDupScope::Lang,
         Some(cli::NearDupScope::Global) => analysis::NearDupScope::Global,
     };
-    let effort = parse_effort_request(
-        args,
-        matches!(
-            preset,
-            cli::AnalysisPreset::Estimate | cli::AnalysisPreset::BunUb
-        ),
-    )?;
+    let effort = parse_effort_request(args, analysis_utils::requests_effort(preset))?;
     // Packet generation already checked the selected worktree for every
     // preset before scanning. Direct analysis validates effort refs here.
     if !is_packet {

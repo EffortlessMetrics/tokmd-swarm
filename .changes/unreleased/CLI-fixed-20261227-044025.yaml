@@ -1,0 +1,3 @@
+component: CLI
+kind: fixed
+body: "Effort estimates count embedded code once, keep sibling inputs separate and ignore empty .git placeholders. When absolute and relative inputs share a displayed prefix, live test density and context selection keep the files separate. Saved exports use generated-file markers only from matched local files and warn when a file limit excludes them. When a saved row could belong to both absolute and relative inputs, including paths with `..`, the CLI warns and omits the estimate. Analyze the original paths or export them separately."

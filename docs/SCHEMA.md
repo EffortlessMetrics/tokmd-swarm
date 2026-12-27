@@ -757,7 +757,10 @@ Present when `--git` is enabled or preset includes git analysis.
 
 ### Effort Estimate Report (Optional)
 
-Present when the `estimate` preset is used or when explicit `--effort-*` flags request effort estimation.
+The CLI requests this object for the `estimate` and `bun-ub` presets, or
+when you set effort options on `tokmd analyze`. A redacted run uses the
+inventory only and omits this object. If estimation fails, check `warnings`
+and `status`. Markdown can still show a basic estimate from `derived.cocomo`.
 
 ```json
 {
@@ -896,7 +899,7 @@ Present when the `estimate` preset is used or when explicit `--effort-*` flags r
 | `dup.near` | Explicit `--near-dup` | Near-duplicate file detection with configurable similarity threshold |
 | `dup` | `receipt`, `estimate`, `bun-ub`, `deep` | Duplicate file detection with module-level duplication density |
 | `complexity` | `health`, `risk`, `deep` | Cyclomatic/cognitive metrics, maintainability, and technical-debt ratio |
-| `effort` | `estimate` or explicit `--effort-*` flags | COCOMO-based effort projections, optional base/head delta, and Monte Carlo metadata |
+| `effort` | `estimate`, `bun-ub` or explicit effort options | COCOMO-based effort projections, optional base/head delta, and Monte Carlo metadata |
 | `fun` | `fun` | Novelty outputs (eco-label) |
 
 ### Duplicate comparisons under limits

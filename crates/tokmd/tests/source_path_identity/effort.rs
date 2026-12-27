@@ -38,6 +38,8 @@ fn size_basis(receipt: &Value) -> Result<[Option<u64>; 3]> {
 #[test]
 fn folders_above_the_input_do_not_classify_its_files() -> Result<()> {
     let temp = tempfile::tempdir()?;
+    // Some hosts leave an empty placeholder above the selected inputs.
+    fs::create_dir(temp.path().join(".git"))?;
     let build = temp.path().join("build");
     let project = build.join("project");
     let other = temp.path().join("other");
@@ -77,7 +79,7 @@ fn parent_inputs_keep_their_folder_names_inside_a_checkout() -> Result<()> {
     let app = repo.join("a");
     let deep = app.join("b/c");
     fs::create_dir_all(&deep)?;
-    fs::create_dir(repo.join(".git"))?;
+    git(&repo, &["init", "--quiet"])?;
     for (folder, want) in [
         ("vendor", [Some(0), Some(1), Some(0)]),
         ("target", [Some(1), Some(0), Some(0)]),
@@ -391,3 +393,6 @@ fn unselected_non_utf8_edits_count_in_the_diff_without_aliasing_a_utf8_row() -> 
     }
     Ok(())
 }
+
+#[path = "effort_replay.rs"]
+mod replay;

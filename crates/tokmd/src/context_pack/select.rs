@@ -44,7 +44,7 @@ pub struct SelectOptions<'a> {
     /// Use the same scanned sources for cost estimates and rendering.
     pub sources: &'a super::SourcePaths<'a>,
     /// Folders above these roots do not classify a file.
-    pub roots: ScanRoots,
+    pub roots: ScanRoots<'a>,
     pub no_smart_exclude: bool,
     /// Maximum fraction of budget a single file may consume (default 0.15).
     pub max_file_pct: f64,

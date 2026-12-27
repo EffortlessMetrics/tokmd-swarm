@@ -225,12 +225,13 @@ fn write_analysis(
     };
     let notice = redaction::notice(redact_mode);
     let receipt = if let Some(notice) = notice {
-        analysis::__cli::analyze_redacted_inventory(
+        analysis::__cli::analyze_redacted_selection(
             ctx.export,
             ctx.source,
             args_meta,
             redact_mode,
             notice,
+            Some(selection),
         )?
     } else {
         let request = analysis::AnalysisRequest {
@@ -247,7 +248,7 @@ fn write_analysis(
             near_dup_scope: analysis::NearDupScope::Module,
             near_dup_max_pairs: None,
             near_dup_exclude: Vec::new(),
-            effort: None,
+            effort: analysis_utils::requests_effort(preset).then(analysis::EffortRequest::default),
         };
         analysis::__scan::analyze_scanned(ctx, request, selection, None)?
     };

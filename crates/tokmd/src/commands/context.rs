@@ -118,7 +118,8 @@ fn select_context(
             roots: ScanRoots::new(
                 args.paths.as_deref().unwrap_or_default(),
                 Some(Path::new(".")),
-            ),
+            )
+            .with_sources(sources),
             no_smart_exclude: args.no_smart_exclude,
             max_file_pct: args.max_file_pct,
             max_file_tokens: args.max_file_tokens,

@@ -1447,6 +1447,7 @@ fn host_effort_keeps_vendor_component_when_a_file_is_the_first_input() -> anyhow
     fs::create_dir_all(&folder)?;
     // Without a checkout, nothing separates vendor/ from the host folders.
     fs::create_dir(dir.path().join(".git"))?;
+    fs::write(dir.path().join(".git/HEAD"), "ref: refs/heads/main\n")?;
     let source = folder.join("lib.rs");
     fs::write(&source, "fn dependency() {}\n")?;
     for path in [&source, &folder] {
@@ -1473,6 +1474,7 @@ fn host_effort_ignores_folders_above_the_input() -> anyhow::Result<()> {
         assert_host_effort(&[&repo.join("src/main.rs")], 0, 0, 1)?;
         // A checkout also gives separately selected folders their context.
         fs::create_dir(repo.join(".git"))?;
+        fs::write(repo.join(".git/HEAD"), "ref: refs/heads/main\n")?;
         assert_host_effort(&[&repo.join("src"), &repo.join("vendor")], 3, 2, 1)?;
     }
     Ok(())

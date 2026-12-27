@@ -147,7 +147,7 @@ fn folders_inside_a_checkout_still_classify_a_selected_path() -> Result<()> {
     let repo = temp.path().join("repo");
     let app = repo.join("app");
     fs::create_dir_all(&app)?;
-    fs::create_dir(repo.join(".git"))?;
+    super::worktree::git(&repo, &["init", "--quiet"])?;
     for folder in ["tests", "vendor"] {
         fs::create_dir(repo.join(folder))?;
         fs::write(repo.join(folder).join("lib.rs"), "fn a() {}\n")?;
@@ -167,6 +167,115 @@ fn folders_inside_a_checkout_still_classify_a_selected_path() -> Result<()> {
             expected(&[("lib.rs", "vendored")]),
             "{vendor:?}"
         );
+    }
+    Ok(())
+}
+
+// Mixed roots can share a label prefix without sharing a file. Give the
+// absolute project its own checkout so the host directory cannot classify it.
+#[cfg(unix)]
+fn mixed_sources(base: &Path, host: &str, content: &str) -> Result<(PathBuf, PathBuf, PathBuf)> {
+    let cwd = base.join("caller");
+    let absolute = base.canonicalize()?.join(host).join("app");
+    let relative = absolute.strip_prefix("/")?.to_owned();
+    fs::create_dir_all(&absolute)?;
+    super::worktree::git(&absolute, &["init", "--quiet"])?;
+    fs::create_dir_all(cwd.join(&relative))?;
+    fs::write(absolute.join("outside.rs"), "fn outside() {}\n")?;
+    fs::write(cwd.join(&relative).join("inside.rs"), content)?;
+    Ok((cwd, absolute, relative))
+}
+
+#[cfg(unix)]
+#[test]
+fn mixed_roots_preserve_test_density_before_redaction() -> Result<()> {
+    let tmp = tempfile::tempdir()?;
+    let (cwd, first, second) = mixed_sources(tmp.path(), "tests", "fn inner() {}\n")?;
+    let want = [Some(1), Some(1)];
+    for paths in [[&first, &second], [&second, &first]] {
+        let run = |args: &[&str]| {
+            success(
+                isolated(env!("CARGO_BIN_EXE_tokmd"), &cwd)
+                    .args(["--config", "none"])
+                    .args(args)
+                    .args(paths)
+                    .output()?,
+            )
+        };
+        assert_eq!(density(&run(&ANALYZE)?)?, want);
+        for mode in ["none", "paths", "all"] {
+            let out = tempfile::tempdir()?;
+            run(&[
+                "run",
+                "--analysis",
+                "receipt",
+                "--redact",
+                mode,
+                "--output-dir",
+                out.path().to_str().context("UTF-8 output")?,
+            ])?;
+            let receipt = fs::read_to_string(out.path().join("analysis.json"))?;
+            assert_eq!(density(&receipt)?, want, "{mode}");
+            if mode != "none" {
+                assert!(!receipt.contains("inside.rs") && !receipt.contains("outside.rs"));
+            }
+        }
+        let file = cwd.join("saved.json");
+        fs::write(&file, run(&["export", "--format", "json"])?)?;
+        let saved = tokmd(&cwd, &ANALYZE, &file)?;
+        assert_eq!(density(&saved)?, [Some(2), Some(0)]);
+        let replay: Value = serde_json::from_str(&saved)?;
+        assert_eq!(super::field(&replay, "status")?, "partial");
+        assert!(
+            super::array(&replay, "warnings")?
+                .iter()
+                .filter_map(Value::as_str)
+                .any(|warning| warning.contains("Test density uses the saved labels"))
+        );
+    }
+    Ok(())
+}
+
+#[cfg(unix)]
+#[test]
+fn mixed_roots_keep_large_vendored_files_out_of_context_and_handoff() -> Result<()> {
+    let tmp = tempfile::tempdir()?;
+    let content = (0..80)
+        .map(|i| format!("fn part_{i}() {{}}\n"))
+        .collect::<String>();
+    let (cwd, first, second) = mixed_sources(tmp.path(), "vendor", &content)?;
+    for paths in [[&first, &second], [&second, &first]] {
+        let run = |args: &[&str]| {
+            success(
+                isolated(env!("CARGO_BIN_EXE_tokmd"), &cwd)
+                    .args(["--config", "none"])
+                    .args(args)
+                    .args(["--max-file-tokens", "128"])
+                    .args(paths)
+                    .output()?,
+            )
+        };
+        let context = run(&CONTEXT)?;
+        let out = tempfile::tempdir()?;
+        let bundle = out.path().join("handoff");
+        run(&[
+            "handoff",
+            "--out-dir",
+            bundle.to_str().context("UTF-8 output")?,
+        ])?;
+        let handoff = fs::read_to_string(bundle.join("manifest.json"))?;
+        for (report, field) in [(&context, "files"), (&handoff, "included_files")] {
+            assert_eq!(classes(report, field)?, expected(&[("outside.rs", "")]));
+            assert_eq!(
+                classes(report, "excluded_by_policy")?,
+                expected(&[("inside.rs", "vendored")])
+            );
+            let parsed: Value = serde_json::from_str(report)?;
+            let excluded = super::array(&parsed, "excluded_by_policy")?
+                .first()
+                .context("excluded file")?;
+            assert_eq!(super::field(excluded, "policy")?, "skip");
+        }
     }
     Ok(())
 }
