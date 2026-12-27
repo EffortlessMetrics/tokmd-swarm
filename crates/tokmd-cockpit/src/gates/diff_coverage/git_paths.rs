@@ -18,20 +18,31 @@ pub(super) fn attribute_records(
     repo_root: &Path,
     records: LcovData,
     added_lines: &BTreeMap<PathBuf, BTreeSet<usize>>,
+    regular_files: &BTreeSet<String>,
     tracked: impl FnOnce() -> Option<Vec<String>>,
 ) -> LcovData {
     let changed: BTreeSet<String> = added_lines
         .keys()
         .map(|path| evidence_path_key(&path.to_string_lossy()))
         .collect();
-    let changed_folds: BTreeSet<String> = changed.iter().map(|path| fold(path)).collect();
     let (mut attributed, others): (LcovData, LcovData) = records
         .into_iter()
         .partition(|(key, _)| changed.contains(key));
-    let candidates: Vec<_> = others
+    if others.is_empty() {
+        return attributed;
+    }
+    let mut spellings: BTreeMap<String, Vec<String>> = changed
+        .iter()
+        .map(|path| (fold(path), Vec::new()))
+        .collect();
+    let mut candidates: BTreeMap<_, _> = others
         .into_iter()
-        .filter_map(|(key, hits)| Some((portable_spelling(repo_root, &key)?, key, hits)))
-        .filter(|(portable, ..)| changed_folds.contains(&fold(portable)))
+        .filter_map(|(key, hits)| {
+            let portable = portable_spelling(repo_root, &key)?;
+            spellings
+                .contains_key(&fold(&portable))
+                .then_some((key, (portable, hits)))
+        })
         .collect();
     if candidates.is_empty() {
         return attributed;
@@ -40,13 +51,22 @@ pub(super) fn attribute_records(
         return attributed;
     };
 
-    for (portable, key, hits) in candidates {
-        // The report names this tracked file, even though the diff does not.
-        if tracked.contains(&key) {
-            continue;
+    // Group the tracked names once. An unchanged literal name still owns
+    // its record, even if interpreting separators would change its group.
+    for name in tracked {
+        candidates.remove(&name);
+        if let Some(group) = spellings.get_mut(&fold(&name)) {
+            group.push(name);
         }
+    }
+    for (portable, hits) in candidates.into_values() {
         let same_file = |a: &str, b: &str| same_regular_file(repo_root, a, b);
-        if let Some(name) = tracked_name(&portable, &tracked, same_file) {
+        // Keep links in the ambiguity check, but never transfer hits to
+        // one. The raw diff knows its mode even in a different checkout.
+        if let Some(group) = spellings.get(&fold(&portable))
+            && let Some(name) = tracked_name(&portable, group, same_file)
+            && regular_files.contains(name)
+        {
             let merged = attributed.entry(name.to_owned()).or_default();
             for (line, count) in hits {
                 let total = merged.entry(line).or_default();
@@ -96,30 +116,93 @@ fn tracked_name<'a>(
 ///
 /// A symlink has its own Git name, so it never stands in for its target.
 fn same_regular_file(repo_root: &Path, reported: &str, tracked: &str) -> bool {
+    regular_path(repo_root, reported)
+        .is_some_and(|actual| regular_path(repo_root, tracked).is_some_and(|known| known == actual))
+}
+
+fn regular_path(repo_root: &Path, name: &str) -> Option<PathBuf> {
     let mut path = repo_root.to_path_buf();
-    for part in Path::new(reported).components() {
-        if !matches!(part, Component::Normal(_)) {
-            return false;
-        }
+    let mut parts = Path::new(name).components().peekable();
+    while let Some(part) = parts.next() {
+        let Component::Normal(part) = part else {
+            return None;
+        };
         path.push(part);
-        if !path
-            .symlink_metadata()
-            .is_ok_and(|meta| !meta.file_type().is_symlink())
-        {
-            return false;
+        let kind = path.symlink_metadata().ok()?.file_type();
+        if parts.peek().is_none() {
+            return if kind.is_file() {
+                path.canonicalize().ok()
+            } else {
+                None
+            };
+        }
+        if !kind.is_dir() {
+            return None;
         }
     }
-    path.canonicalize().is_ok_and(|actual| {
-        repo_root
-            .join(tracked)
-            .canonicalize()
-            .is_ok_and(|known| known == actual)
-    })
+    None
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(unix)]
+    #[test]
+    fn diff_coverage_keeps_literal_owners_across_spelling_groups() -> anyhow::Result<()> {
+        // A different checkout can lack the literal name in the Git tree.
+        let repo = tempfile::tempdir()?;
+        let hits = BTreeMap::from([(1, 1)]);
+        let records = [r".\src\a.rs", r"src\b.rs", r".\src\b.rs", r"src\c.rs"]
+            .map(|path| (path.to_owned(), hits.clone()))
+            .into();
+        let changed = ["src/a.rs", "src/b.rs", "src/c.rs"];
+        let lines = changed
+            .map(|path| (PathBuf::from(path), BTreeSet::from([1])))
+            .into();
+        let regular = changed.map(str::to_owned).into();
+        let attributed = attribute_records(repo.path(), records, &lines, &regular, || {
+            Some(
+                [
+                    r".\src\a.rs",
+                    "src/a.rs",
+                    "src/b.rs",
+                    "src/c.rs",
+                    "src/C.rs",
+                ]
+                .map(str::to_owned)
+                .into(),
+            )
+        });
+        // Only a is blocked. Both aliases of b contribute, and the exact
+        // portable spelling of c wins despite the differently cased twin.
+        assert_eq!(
+            attributed,
+            BTreeMap::from([
+                ("src/b.rs".to_owned(), BTreeMap::from([(1, 2)])),
+                ("src/c.rs".to_owned(), hits),
+            ])
+        );
+        Ok(())
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn diff_coverage_checks_both_names_before_comparing_files() -> anyhow::Result<()> {
+        let dir = tempfile::tempdir()?;
+        let root = dir.path();
+        std::fs::create_dir(root.join("src"))?;
+        std::fs::write(root.join("src/app.rs"), "one line\n")?;
+        std::os::unix::fs::symlink("src/app.rs", root.join("alias.rs"))?;
+        std::os::unix::fs::symlink("src", root.join("linked"))?;
+        assert!(same_regular_file(root, "src/app.rs", "src/app.rs"));
+        for alias in ["alias.rs", "linked/app.rs"] {
+            assert!(!same_regular_file(root, alias, "src/app.rs"));
+            assert!(!same_regular_file(root, "src/app.rs", alias));
+        }
+        assert!(!same_regular_file(root, "src", "src"));
+        Ok(())
+    }
 
     #[test]
     fn diff_coverage_case_match_needs_one_tracked_name_and_file_identity() {

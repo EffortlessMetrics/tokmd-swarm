@@ -643,72 +643,62 @@ git log --oneline v1.3.0..v1.4.0  # Two-dot for direct comparison
 
 ### Understanding Gate Statuses
 
-**Symptom**:
-Confusion about what the different gate statuses (pass, fail, skipped, pending) mean in cockpit output.
+Run the following commands from the repository root. Change `main` to the
+base you want to compare with `HEAD`. Use `--format json` to inspect the
+receipt.
 
-**Explanation**:
+```bash
+tokmd cockpit --base main --head HEAD --format json | jq '.evidence'
+```
+
+Check `.evidence.overall_status` first. The table lists the statuses in
+order of precedence.
 
 | Status | Meaning |
 |--------|---------|
-| `pass` | The evidence gate met its threshold or passed its check |
-| `fail` | The evidence gate did not meet its threshold |
-| `skipped` | The gate was not evaluated (feature disabled or data unavailable) |
-| `pending` | The gate requires manual verification or external input |
+| `fail` | A check failed. Inspect its measurements. |
+| `pending` | A check still needs evidence. |
+| `warn` | A check raised a warning. |
+| `pass` | All checks passed, or some passed and the rest were skipped. |
+| `skipped` | All checks were skipped. |
 
-**Diagnosis**:
-
-Check individual gate details in the JSON output:
-```bash
-tokmd cockpit --format json | jq '.evidence_gates'
-```
-
-**Common causes of `skipped` status**:
-- Feature not enabled at compile time (e.g., `git` feature)
-- Required data not available (e.g., no CI artifacts)
-- Gate explicitly disabled in configuration
-
----
+An individual gate can report `skipped`. An optional gate can also be absent.
 
 ### Evidence Gate Failures
 
-**Symptom**:
-One or more evidence gates show `fail` status and you need to understand why.
+List failed checks by name, then inspect how many files and lines changed.
 
-**Diagnosis**:
-
-**1. Check the detailed cockpit output**:
 ```bash
-tokmd cockpit --format json | jq '.evidence_gates[] | select(.status == "fail")'
+tokmd cockpit --base main --head HEAD --format json | jq '.evidence | to_entries[] | select(.value | type == "object") | select(.value.status == "fail")'
+tokmd cockpit --base main --head HEAD --format json | jq '.change_surface'
 ```
 
-**2. Review the specific metric values**:
+For diff coverage, check the result and the reported uncovered hunks.
+
 ```bash
-tokmd cockpit --format json | jq '.metrics'
+tokmd cockpit --base main --head HEAD --format json | jq '.evidence.diff_coverage // "No diff coverage result"'
 ```
 
-**Solutions**:
+If there is no result, check that the range contains added lines in scope
+and that the report is readable. Cockpit searches for `coverage/lcov.info`,
+`target/coverage/lcov.info`, then `lcov.info`. Verify which revision produced
+the report before using it as evidence.
 
-**1. Test coverage gate failures**:
-If test coverage is below threshold, add more tests:
-```bash
-# Check current coverage
-tokmd cockpit --format json | jq '.evidence_gates[] | select(.name == "test_coverage")'
-```
+A file in `scope.tested` can have zero hits. Compare `lines_covered` with
+`lines_added`, check the reported paths against the diff, and add tests for
+uncovered behavior. Cockpit limits the number of `uncovered_hunks` it lists.
+See [diff coverage](SCHEMA.md#diff-coverage-gate-diff_coverage) for the
+thresholds and path matching rules.
 
-**2. Documentation gate failures**:
-Ensure documentation meets the required standards.
+For Rust style and lint issues in this workspace, run the local checks.
 
-**3. Code quality gate failures**:
-Run the relevant linters and fix issues:
 ```bash
 cargo clippy -- -D warnings
 cargo fmt-check
 ```
 
-On Windows, prefer `cargo fmt-check` over `cargo fmt --all --check`; the full workspace can exceed Cargo's formatter argv budget and fail with `os error 206`.
-
-**4. Adjust thresholds if appropriate**:
-If the default thresholds are too strict for your project, configure custom thresholds in `tokmd.toml`.
+On Windows, `cargo fmt-check` avoids the long argument list that can cause
+`cargo fmt --all --check` to fail with `os error 206`.
 
 ---
 

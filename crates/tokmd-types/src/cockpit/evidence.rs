@@ -80,14 +80,17 @@ pub struct GateMeta {
 pub struct ScopeCoverage {
     /// Files in scope for the gate.
     pub relevant: Vec<String>,
-    /// Files actually tested.
+    /// Files with evidence. For diff coverage, this includes zero-hit
+    /// observations of added lines.
     pub tested: Vec<String>,
-    /// Coverage ratio (tested/relevant, 0.0-1.0).
+    /// Coverage fraction from 0 to 1. Diff coverage divides covered lines
+    /// by added lines.
     pub ratio: f64,
     /// Lines in scope (optional, for line-level gates).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub lines_relevant: Option<usize>,
-    /// Lines actually tested (optional, for line-level gates).
+    /// Covered lines for a line-level gate. Diff coverage counts added
+    /// lines with a positive hit count.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub lines_tested: Option<usize>,
 }
@@ -118,6 +121,7 @@ pub struct DiffCoverageGate {
     pub meta: GateMeta,
     pub lines_added: usize,
     pub lines_covered: usize,
+    /// Fraction of added lines covered, from 0 to 1.
     pub coverage_pct: f64,
     pub uncovered_hunks: Vec<UncoveredHunk>,
 }
