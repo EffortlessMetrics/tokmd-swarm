@@ -792,8 +792,10 @@ Pass both `--effort-base-ref` and `--effort-head-ref` for a comparison.
   the selected files. It recognizes `vendor/` and `generated/` even as the
   first directory in the path. Folders above the scan root do not count.
   For an absolute or `..` input, that root is the Git checkout containing
-  the input, or the input itself outside a checkout. An absolute or `..` path to a
-  `vendor/` folder outside a checkout therefore counts as authored code.
+  the input, or the input itself outside a checkout. Selecting only an
+  absolute or `..` path to a `vendor/` folder outside a checkout therefore
+  counts its code as authored. When inputs overlap, a live scan keeps
+  folders under the outermost input, even if a nested path contains `..`.
   Saved exports do not record the checkout, so each absolute or `..` input
   is its own root. Export the whole project to keep the names of its
   top-level folders. A live scan distinguishes absolute and relative paths
@@ -812,8 +814,11 @@ Pass both `--effort-base-ref` and `--effort-head-ref` for a comparison.
   marks the result partial and omits the estimate. A gate on vendored
   lines then sees a missing field. Use the source paths or a fresh
   unredacted export with metadata to check a policy that requires it.
-  On replay, only matched local parent files with original relative names
-  can supply generated-file markers. The file limit applies to this lookup.
+  On replay, only matched local files with original relative names can
+  supply generated-file markers. A disjoint absolute or `..` input does
+  not block a relative file's marker. If a filter removed a parent row,
+  its embedded languages can still use the file's marker. They share one
+  slot in the marker file limit and stay out of parent-only reports.
   With live paths or a standalone export, the CLI reads `.gitattributes` in
   its working directory. With a run directory or its `receipt.json`, the
   CLI uses the run directory.

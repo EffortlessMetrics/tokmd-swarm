@@ -5,6 +5,7 @@
 //! the source and must not reach the directory heuristics.
 
 use std::borrow::Cow;
+use std::collections::BTreeMap;
 use std::path::{Component, Path, PathBuf};
 
 use tokmd_io_port::source_path_label;
@@ -16,8 +17,8 @@ struct ScanRoot {
     rooted: Option<bool>,
     /// Only a leading separator disappears. A drive prefix remains in the label.
     lost_separator: bool,
-    /// The input's path from its checkout, if the scan can still see one.
-    in_checkout: Option<String>,
+    /// The input's path from its checkout or an enclosing live input.
+    prefix: Option<String>,
 }
 
 #[derive(Default)]
@@ -31,6 +32,9 @@ impl<'scan> ScanRoots<'scan> {
     /// `live` is the directory from which a live scan resolved its inputs.
     /// A saved scan can come from another host, so do not inspect this one.
     pub fn new(inputs: &[PathBuf], live: Option<&Path>) -> Self {
+        let mut enclosing = live
+            .map(|cwd| enclosing_inputs(inputs, cwd))
+            .unwrap_or_default();
         let host: Vec<_> = inputs
             .iter()
             .filter(|input| names_host_folders(input, live.is_none()))
@@ -45,7 +49,9 @@ impl<'scan> ScanRoots<'scan> {
                     input: label,
                     rooted: live.map(|_| input.has_root()),
                     lost_separator,
-                    in_checkout: live.and_then(|cwd| path_in_checkout(input, cwd)),
+                    prefix: live
+                        .and_then(|cwd| path_in_checkout(input, cwd))
+                        .or_else(|| enclosing.remove(input.as_path())),
                 })
             })
             .collect();
@@ -114,7 +120,7 @@ impl<'scan> ScanRoots<'scan> {
                     strip_folder(label, &root.input)?
                 };
                 lost_separator |= root.lost_separator;
-                Some(match root.in_checkout.as_deref() {
+                Some(match root.prefix.as_deref() {
                     Some("") => Cow::Borrowed(below),
                     Some(input) if below.is_empty() => Cow::Borrowed(input),
                     Some(input) => Cow::Owned(format!("{input}/{below}")),
@@ -141,6 +147,48 @@ impl<'scan> ScanRoots<'scan> {
         // Keep a separator for heuristics such as `/tests/`.
         Ok(Cow::Owned(format!("/{relative}")))
     }
+}
+
+/// A nested input can own a row whose label contains "..". Resolve only
+/// declared live inputs. Cancelling components as text would count siblings
+/// as descendants when a link precedes the parent component.
+fn enclosing_inputs<'a>(inputs: &'a [PathBuf], cwd: &Path) -> BTreeMap<&'a Path, String> {
+    if inputs.len() < 2 || !inputs.iter().any(|p| names_host_folders(p, false)) {
+        return BTreeMap::new();
+    }
+    let targets: Vec<_> = inputs
+        .iter()
+        .filter_map(|input| Some((input.as_path(), cwd.join(input).canonicalize().ok()?)))
+        .collect();
+    let mut folders = BTreeMap::<&Path, &Path>::new();
+    for (input, target) in &targets {
+        // Plain relative inputs keep their own names, even when the
+        // same enclosing folder was also passed by absolute path.
+        let prefix = if names_host_folders(input, false) {
+            Path::new("")
+        } else {
+            input
+        };
+        folders
+            .entry(target)
+            .and_modify(|prior| *prior = (*prior).max(prefix))
+            .or_insert(prefix);
+    }
+    targets
+        .iter()
+        .filter_map(|&(input, ref target)| {
+            if !names_host_folders(input, false) {
+                return None;
+            }
+            let (outer, prefix) = target
+                .ancestors()
+                .skip(1)
+                .filter_map(|folder| Some((folder, folders.get(folder)?)))
+                .last()?;
+            let path = prefix.join(target.strip_prefix(outer).ok()?);
+            Some((input, source_path_label(&path).ok()?))
+        })
+        .collect()
 }
 
 fn names_host_folders(input: &Path, saved: bool) -> bool {

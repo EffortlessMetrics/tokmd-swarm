@@ -3,14 +3,62 @@
 //! need a normalized view of the available parent rows.
 
 use std::borrow::Cow;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Component, Path, PathBuf};
 
 use tokmd_types::{ExportData, FileKind, FileRow};
 
 use super::{AnalysisRequest, PresetPlan};
 
+/// In a mixed export, only an unambiguous relative input can identify
+/// a file on the replay host. The writer uses the same rule when protecting
+/// those files from analysis outputs.
+#[derive(Default)]
+pub struct SavedInputs {
+    local: BTreeSet<PathBuf>,
+    other: BTreeSet<PathBuf>,
+}
+
+impl SavedInputs {
+    pub fn new(inputs: &[PathBuf]) -> Self {
+        let mut names = Self::default();
+        for input in inputs {
+            let Ok(label) = tokmd_io_port::source_path_label(input) else {
+                // An unknown prefix can overlap every row.
+                names.other.insert(PathBuf::new());
+                continue;
+            };
+            let relative = input.to_str().is_some_and(|path| {
+                !path.is_empty()
+                    && !path.starts_with(['/', '\\'])
+                    && path.as_bytes().get(1) != Some(&b':')
+                    && input
+                        .components()
+                        .all(|part| matches!(part, Component::Normal(_) | Component::CurDir))
+            });
+            if relative {
+                names.local.insert(label.into());
+            } else {
+                names.other.insert(label.into());
+            }
+        }
+        names
+    }
+
+    /// Check an already normalized, relative file label. An ordinary
+    /// all-relative export (or the legacy unbound API) needs no extra filter.
+    pub fn allows(&self, path: &Path) -> bool {
+        self.other.is_empty()
+            || (path.ancestors().any(|p| self.local.contains(p))
+                && !path.ancestors().any(|p| self.other.contains(p)))
+    }
+}
+
 pub(super) struct Selection<'a> {
+    /// Reuse the parent list unless a mixed scan or orphan language
+    /// needs a separate ordered selection for generated-file markers.
+    #[cfg(feature = "effort")]
+    pub(super) marker_files: Option<Vec<PathBuf>>,
     pub(super) files: Vec<PathBuf>,
     pub(super) inventory: Cow<'a, ExportData>,
     pub(super) candidates: Option<ExportData>,
@@ -19,7 +67,7 @@ pub(super) struct Selection<'a> {
 pub(super) fn select<'a>(
     root: &Path,
     export: &'a ExportData,
-    original_paths: bool,
+    original_paths: Option<SavedInputs>,
     plan: &PresetPlan,
     req: &AnalysisRequest,
     warnings: &mut Vec<String>,
@@ -39,9 +87,16 @@ pub(super) fn select<'a>(
         );
         return None;
     }
-    if !original_paths {
+    let Some(inputs) = original_paths else {
         warnings.push("saved export lacks original relative file names. Rerun analysis on the source paths for file-backed reports".into());
         return None;
+    };
+    let markers_only = !inputs.other.is_empty();
+    if markers_only {
+        warnings.push("saved export lacks original relative file names for some inputs. Only unambiguous local files can supply generated-file markers. Rerun analysis on the source paths for file-backed reports".into());
+        if !markers || inputs.local.is_empty() {
+            return None;
+        }
     }
     if req.limits.max_files == Some(0) {
         warnings.push("saved export file-backed reports disabled by max_files=0".into());
@@ -53,25 +108,29 @@ pub(super) fn select<'a>(
     };
 
     let limit = req.limits.max_files.unwrap_or(usize::MAX);
-    let validate = if req.near_dup { usize::MAX } else { limit };
+    let near = req.near_dup && !markers_only;
+    let validate = if near { usize::MAX } else { limit };
     // A file that moved since export still contributes its saved estimate to
     // aggregate metrics. Never let near detection change their denominators.
     let mut parents = Parents::group(export);
-    let inventory = parents
-        .normalized(export)
-        .map_or(Cow::Borrowed(export), Cow::Owned);
+    let inventory = if markers_only {
+        // Filter before looking up files or spending a slot in max_files.
+        parents.rows.retain(|path, _| inputs.allows(path));
+        Cow::Borrowed(export)
+    } else {
+        parents
+            .normalized(export)
+            .map_or(Cow::Borrowed(export), Cow::Owned)
+    };
     let count = parents.rows.len();
-    parents.retain_local(&root, validate);
+    // A filtered export can keep several embedded languages but no
+    // parent. Validate their shared path once, alongside actual parents.
+    if markers {
+        parents.include_orphans(export, &inputs);
+    }
+    let separate = markers_only || parents.rows.len() != count;
+    parents.retain_local(&root, if markers_only { 0 } else { validate }, limit);
     parents.warn(warnings);
-    if parents.rows.is_empty() {
-        if parents.missing == 0 {
-            warnings.push("saved export has no local parent files".into());
-        }
-        return None;
-    }
-    if plan.assets || plan.deps || plan.license {
-        warnings.push("saved export covers only listed source files. Scan the original paths to include assets, lockfiles and license texts outside the inventory".into());
-    }
 
     // Near-duplicate selection filters and ranks the full set before capping.
     // The other enrichers take the first N available files in native order.
@@ -81,13 +140,30 @@ pub(super) fn select<'a>(
             parents.rows.len()
         ));
     }
-    let candidates = if req.near_dup && parents.rows.len() < count {
+    #[cfg(feature = "effort")]
+    let marker_files = separate.then(|| parents.rows.keys().take(limit).cloned().collect());
+    // Child paths never enter the inventory or near-duplicate candidates.
+    if markers_only {
+        parents.rows.clear();
+    } else if separate {
+        parents.rows.retain(|_, row| row.kind == FileKind::Parent);
+    }
+    if parents.rows.is_empty() {
+        if !markers_only && parents.missing == 0 && (plan.needs_files() || near) {
+            warnings.push("saved export has no local parent files".into());
+        }
+    } else if plan.assets || plan.deps || plan.license {
+        warnings.push("saved export covers only listed source files. Scan the original paths to include assets, lockfiles and license texts outside the inventory".into());
+    }
+    let candidates = if near && parents.rows.len() < count {
         parents.normalized(export)
     } else {
         None
     };
     let files = parents.rows.into_keys().take(limit).collect();
     Some(Selection {
+        #[cfg(feature = "effort")]
+        marker_files,
         files,
         inventory,
         candidates,
@@ -129,15 +205,29 @@ impl<'a> Parents<'a> {
         selected
     }
 
-    fn retain_local(&mut self, root: &Path, limit: usize) {
+    fn include_orphans(&mut self, export: &'a ExportData, inputs: &SavedInputs) {
+        for row in export.rows.iter().filter(|row| row.kind == FileKind::Child) {
+            if let Some(path) = relative_label(&row.path) {
+                if inputs.allows(&path) {
+                    self.rows.entry(path).or_insert(row);
+                }
+            } else {
+                self.missing += 1;
+            }
+        }
+    }
+
+    fn retain_local(&mut self, root: &Path, parent_limit: usize, marker_limit: usize) {
         // Canonicalize each parent once. Checking the leaf without following
         // links keeps a moved label from reading data under another path.
         let mut parents = BTreeMap::new();
         let mut available = 0;
-        self.rows.retain(|path, _| {
-            // Uninspected rows remain in the inventory, outside the selected
-            // prefix. Near detection always requests the full candidate set.
-            if available == limit {
+        let mut parent_files = 0;
+        self.rows.retain(|path, row| {
+            // An orphan uses a marker slot but cannot displace a parent
+            // from the prefix used by other file-backed reports.
+            let is_parent = row.kind == FileKind::Parent;
+            if available >= marker_limit && (!is_parent || parent_files >= parent_limit) {
                 return true;
             }
             let parent = path.parent().unwrap_or(Path::new(""));
@@ -155,6 +245,7 @@ impl<'a> Parents<'a> {
                     .is_ok_and(|metadata| metadata.is_file());
             if matched {
                 available += 1;
+                parent_files += usize::from(is_parent);
             } else {
                 self.missing += 1;
             }
@@ -164,7 +255,7 @@ impl<'a> Parents<'a> {
 
     fn warn(&self, warnings: &mut Vec<String>) {
         if self.missing > 0 {
-            warnings.push(format!("saved export could not match {} parent file(s) to local sources. Rerun analysis on the original source paths", self.missing));
+            warnings.push(format!("saved export could not match {} file(s) to local sources. Rerun analysis on the original source paths", self.missing));
         }
         if self.repeated > 0 {
             warnings.push(format!("saved export has {} repeated parent row(s). File-backed reports count each path once", self.repeated));

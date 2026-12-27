@@ -29,7 +29,7 @@ pub(crate) struct Inventory<'a> {
     pub(crate) roots: ScanRoots<'a>,
     #[cfg(feature = "effort")]
     pub(crate) sources: Option<&'a tokmd_scan::__cli::SourcePaths<'a>>,
-    /// Saved markers may only come from the validated, ordered parent files.
+    /// Saved markers may only come from the validated, ordered file labels.
     /// An empty slice means replay selected no local files.
     #[cfg(feature = "effort")]
     pub(super) saved_files: Option<&'a [PathBuf]>,

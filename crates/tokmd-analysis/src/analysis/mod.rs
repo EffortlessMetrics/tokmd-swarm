@@ -18,6 +18,7 @@ mod scan_roots;
 #[cfg(any(feature = "walk", feature = "content"))]
 pub(crate) use files::file_label;
 pub(crate) use inventory::Inventory;
+pub use saved::SavedInputs;
 #[cfg(feature = "git")]
 pub(crate) use scan::Scan;
 pub use scan_roots::ScanRoots;
@@ -185,16 +186,25 @@ fn analyze_input(
     };
     let discovered;
     let (file_slice, file_export, near_export) = match input {
-        Input::Unbound { original_paths, .. } => {
+        Input::Unbound {
+            original_paths,
+            inputs,
+        } => {
             replay = saved::select(
                 inventory.root,
                 &ctx.export,
-                original_paths,
+                original_paths.then(|| SavedInputs::new(inputs)),
                 &plan,
                 &req,
                 &mut warnings,
             );
-            match &replay {
+            #[cfg(feature = "effort")]
+            {
+                inventory.saved_files = Some(replay.as_ref().map_or(&[], |saved| {
+                    saved.marker_files.as_deref().unwrap_or(&saved.files)
+                }));
+            }
+            match replay.as_ref().filter(|saved| !saved.files.is_empty()) {
                 Some(saved) => (
                     Some(saved.files.as_slice()),
                     saved.inventory.as_ref(),
@@ -215,10 +225,6 @@ fn analyze_input(
             (discovered.as_deref(), &ctx.export, Some(&ctx.export))
         }
     };
-    #[cfg(feature = "effort")]
-    if matches!(input, Input::Unbound { .. }) {
-        inventory.saved_files = Some(file_slice.unwrap_or_default());
-    }
     // Some enrichers still join by labels that treat either slash as a separator.
     // Supply's native asset and lockfile rows can carry a literal Unix backslash.
     #[cfg(all(unix, feature = "effort"))]

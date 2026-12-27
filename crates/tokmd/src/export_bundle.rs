@@ -5,21 +5,13 @@ use std::sync::Arc;
 use crate::cli;
 use crate::error_hints::JsonlData;
 use anyhow::{Context, Result};
+use tokmd_analysis::__cli::SavedInputs;
 use tokmd_model as model;
 use tokmd_scan as scan;
 
-/// Absolute and parent paths can still identify folders in a saved label.
-/// Only original relative names can also be matched to files on this host.
-#[derive(Debug, Clone, Copy, Eq, PartialEq)]
-enum SavedNames {
-    Unavailable,
-    LabelsOnly,
-    Relative,
-}
-
 #[derive(Debug, Clone)]
 pub(crate) struct ExportMetaLite {
-    names: SavedNames,
+    original_names: bool,
     /// The recorded paths of the original scan.
     inputs: Vec<PathBuf>,
     pub(crate) schema_version: Option<u32>,
@@ -32,7 +24,7 @@ pub(crate) struct ExportMetaLite {
 impl Default for ExportMetaLite {
     fn default() -> Self {
         Self {
-            names: SavedNames::Unavailable,
+            original_names: false,
             inputs: Vec::new(),
             schema_version: None,
             generated_at_ms: None,
@@ -75,15 +67,14 @@ impl ExportBundle {
             }
             None => {
                 let mut request = request;
-                let omit_effort =
-                    self.meta.names == SavedNames::Unavailable && request.effort.is_some();
+                let omit_effort = !self.meta.original_names && request.effort.is_some();
                 if omit_effort {
                     request.effort = None;
                 }
                 let mut receipt = tokmd_analysis::__scan::analyze_saved(
                     ctx,
                     request,
-                    self.meta.names == SavedNames::Relative,
+                    self.meta.original_names,
                     &self.meta.inputs,
                 )?;
                 if omit_effort {
@@ -402,8 +393,13 @@ fn load_export_from_file(
             .filter(|path| !path.as_os_str().is_empty())
             .unwrap_or_else(|| Path::new(".")),
     )?;
-    if meta.names == SavedNames::Relative && !targets.is_empty() {
-        protect_saved_sources(&root, &export.rows, targets)?;
+    if meta.original_names && !targets.is_empty() {
+        protect_saved_sources(
+            &root,
+            &export.rows,
+            targets,
+            &SavedInputs::new(&meta.inputs),
+        )?;
     }
     export.module_roots = meta.module_roots.clone();
     export.module_depth = meta.module_depth;
@@ -419,12 +415,13 @@ fn load_export_from_file(
     })
 }
 
-/// A local parent in a saved inventory is an input too. Compare the
+/// A local source (even an orphan child's file) is an input too. Compare the
 /// original names against the same physical root used by replay.
 fn protect_saved_sources(
     root: &Path,
     rows: &[tokmd_types::FileRow],
     targets: &[PathBuf],
+    inputs: &SavedInputs,
 ) -> Result<()> {
     let root = root.canonicalize()?;
     let relative = targets
@@ -440,18 +437,16 @@ fn protect_saved_sources(
     if relative.is_empty() && existing.is_empty() {
         return Ok(());
     }
-    for row in rows
-        .iter()
-        .filter(|row| row.kind == tokmd_types::FileKind::Parent)
-    {
+    for row in rows {
         if cfg!(windows) && row.path.contains(['\\', ':']) {
             continue;
         }
         let path = Path::new(&row.path);
         let path = path.strip_prefix(".").unwrap_or(path);
-        if !path
-            .components()
-            .all(|part| matches!(part, std::path::Component::Normal(_)))
+        if !inputs.allows(path)
+            || !path
+                .components()
+                .all(|part| matches!(part, std::path::Component::Normal(_)))
         {
             continue;
         }
@@ -470,32 +465,12 @@ fn protect_saved_sources(
     Ok(())
 }
 
-fn relative_root(path: &str) -> bool {
-    use std::path::Component;
-    !path.is_empty()
-        && !path.starts_with(['/', '\\'])
-        && path.as_bytes().get(1) != Some(&b':')
-        && Path::new(path)
-            .components()
-            .all(|part| matches!(part, Component::Normal(_) | Component::CurDir))
-}
-
-fn saved_names(args: &tokmd_types::ExportArgsMeta, paths: &[PathBuf]) -> SavedNames {
-    if args.redact != tokmd_types::RedactMode::None
-        || args.strip_prefix.is_some()
-        || args.strip_prefix_redacted
-        || paths.is_empty()
-        || paths.iter().any(|path| path.as_os_str().is_empty())
-    {
-        SavedNames::Unavailable
-    } else if paths
-        .iter()
-        .all(|path| path.to_str().is_some_and(relative_root))
-    {
-        SavedNames::Relative
-    } else {
-        SavedNames::LabelsOnly
-    }
+fn original_names(args: &tokmd_types::ExportArgsMeta, paths: &[PathBuf]) -> bool {
+    args.redact == tokmd_types::RedactMode::None
+        && args.strip_prefix.is_none()
+        && !args.strip_prefix_redacted
+        && !paths.is_empty()
+        && paths.iter().all(|path| !path.as_os_str().is_empty())
 }
 
 fn load_export_jsonl_content(content: &str) -> Result<(tokmd_types::ExportData, ExportMetaLite)> {
@@ -536,16 +511,15 @@ fn load_export_jsonl_content(content: &str) -> Result<(tokmd_types::ExportData, 
                     .pointer("/scan/paths")
                     .and_then(serde_json::Value::as_array)
                     .is_some_and(|paths| paths.len() == meta.inputs.len());
-                meta.names = if !seen_meta && rows.is_empty() && complete_paths {
-                    saved_names(&parsed, &meta.inputs)
-                } else {
-                    SavedNames::Unavailable
-                };
+                meta.original_names = !seen_meta
+                    && rows.is_empty()
+                    && complete_paths
+                    && original_names(&parsed, &meta.inputs);
                 meta.module_roots = parsed.module_roots.clone();
                 meta.module_depth = parsed.module_depth;
                 meta.children = parsed.children;
             } else {
-                meta.names = SavedNames::Unavailable;
+                meta.original_names = false;
             }
             seen_meta = true;
             continue;
@@ -574,7 +548,7 @@ fn load_export_json_content(content: &str) -> Result<(tokmd_types::ExportData, E
     if let Ok(receipt) = serde_json::from_str::<tokmd_types::ExportReceipt>(content) {
         let inputs: Vec<_> = receipt.scan.paths.into_iter().map(PathBuf::from).collect();
         let meta = ExportMetaLite {
-            names: saved_names(&receipt.args, &inputs),
+            original_names: original_names(&receipt.args, &inputs),
             inputs,
             schema_version: Some(receipt.schema_version),
             generated_at_ms: Some(receipt.generated_at_ms),
@@ -620,8 +594,28 @@ mod tests {
         let mut row = sample_row();
         row.path = "ANALYSIS.JSON".into();
         let alias = root.join(&row.path);
-        let conflict = protect_saved_sources(&root, &[row], &[target]).is_err();
+        let conflict =
+            protect_saved_sources(&root, &[row], &[target], &SavedInputs::default()).is_err();
         assert_eq!(conflict, alias.is_file());
+        Ok(())
+    }
+
+    #[test]
+    fn mixed_export_protects_local_sources_including_orphans() -> Result<()> {
+        let dir = tempfile::tempdir()?;
+        let root = dir.path().canonicalize()?;
+        let inputs = SavedInputs::new(&[PathBuf::from("out"), PathBuf::from("../sibling")]);
+        let target = root.join("out/analysis.json");
+        std::fs::create_dir(root.join("out"))?;
+        std::fs::write(&target, "keep")?;
+        for kind in [FileKind::Parent, FileKind::Child] {
+            let mut row = sample_row();
+            row.kind = kind;
+            row.path = "out/analysis.json".into();
+            let result =
+                protect_saved_sources(&root, &[row], std::slice::from_ref(&target), &inputs);
+            assert!(result.is_err());
+        }
         Ok(())
     }
 
