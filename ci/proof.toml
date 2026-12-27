@@ -1733,6 +1733,8 @@ name = "project_truth_docs"
 kind = "non_rust"
 paths = [
   "CONTRIBUTING.md",
+  # Contributor command shortcuts documented in CONTRIBUTING.md.
+  "Justfile",
   "ROADMAP.md",
   "tokmd-role.md",
   "docs/contributor-guide.md",
