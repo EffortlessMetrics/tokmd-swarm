@@ -3075,6 +3075,10 @@ Configuration is loaded from the first file found (highest to lowest priority):
 | `TOKMD_CONFIG` | Path to configuration file (overrides automatic discovery) |
 | `TOKMD_PROFILE` | Default profile to use (equivalent to `--profile`) |
 
+A blank value counts as unset. If `TOKMD_CONFIG` or the effective profile
+selector (`--profile`, else `TOKMD_PROFILE`) contains a control character or is
+not valid UTF-8, the command exits with code `2` before scanning.
+
 ### Full Configuration Schema
 
 ```toml
@@ -3266,7 +3270,14 @@ first setting wins. Only the effective TOML value is validated. It accepts
 effective TOML value makes the command exit with code `2` before scanning
 or writing output. The command also exits with code `2` if a profile is
 selected, neither `--redact` nor TOML sets a mode, and `config.json` cannot be
-read or parsed. The `paths` and `all` modes hash file paths.
+read or parsed, or its directory cannot be searched. The `paths` and `all` modes
+hash file paths.
+
+When a `paths` or `all` mode applies to `tokmd run` without `--analysis`, the
+command exits with code `1` if the output directory holds an older
+`analysis.json` or `analysis.md`. This also happens when a configured mode newly
+applies to an existing directory. Use a fresh output directory, or pass
+`--analysis` to replace both reports.
 
 `tokmd run` uses no other profile or `[export]` setting. Other commands have
 no `--redact` option and do not apply a configured mode, so their output can

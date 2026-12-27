@@ -63,7 +63,7 @@ pub fn run() -> Result<()> {
         context: config_ctx,
         legacy_failure,
     } = config::load_config_checked()?;
-    let profile_name = config::get_profile_name(cli.profile.as_ref());
+    let profile_name = config::checked_profile_name(cli.profile.as_ref())?;
     let resolved = config::resolve_config(&config_ctx, profile_name.as_deref());
     if cli.show_config {
         let source = match (cli.profile.as_ref(), profile_name.as_ref()) {

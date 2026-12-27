@@ -1908,6 +1908,179 @@ fn unreadable_legacy_redaction_stops_export_and_run_before_output() -> anyhow::R
 }
 
 #[cfg(target_os = "linux")]
+#[test]
+fn unusable_selectors_stop_export_and_run_before_output() -> anyhow::Result<()> {
+    use std::ffi::OsStr;
+    use std::os::unix::ffi::OsStrExt;
+
+    let dir = tempfile::tempdir()?;
+    let repo = dir.path().join("ordinary-repo");
+    export_redact_fixture(&repo)?;
+    let config = "[export]\nredact = \"all\"\n[view.share]\nmin_code = 1\n";
+    let selected_config = dir.path().join("selected.toml");
+    std::fs::write(&selected_config, "[view.share]\nredact = \"all\"\n")?;
+    let writers: &[&[&str]] = &[
+        &["export", "--output", "result"],
+        #[cfg(feature = "analysis")]
+        &["run", "--output-dir", "result"],
+    ];
+    let rejected = |source: &str, value: &OsStr, output: std::process::Output| {
+        let expected = format!(
+            "Error: Invalid {source} value {value:?}; expected UTF-8 text without control characters. Correct or remove it, then retry.\n"
+        );
+        anyhow::ensure!(
+            output.status.code() == Some(2)
+                && output.stdout.is_empty()
+                && String::from_utf8_lossy(&output.stderr) == expected
+                && !repo.join("result").exists(),
+            "unusable {source} must stop before output: {output:?}"
+        );
+        Ok(())
+    };
+
+    // Both names belong to real files that request redaction.
+    for name in [b"rate_limit-\xff.toml".as_slice(), b"base ref-\x01.toml"] {
+        let path = dir.path().join(OsStr::from_bytes(name));
+        std::fs::write(&path, config)?;
+        for args in writers {
+            let output = first_use_command(&repo, &path).args(*args).output()?;
+            rejected("TOKMD_CONFIG", path.as_os_str(), output)?;
+        }
+    }
+    for value in [b"share\xff".as_slice(), b"sha\x01re"] {
+        let value = OsStr::from_bytes(value);
+        for args in writers {
+            let output = first_use_command(&repo, &selected_config)
+                .env("TOKMD_PROFILE", value)
+                .args(*args)
+                .output()?;
+            rejected("TOKMD_PROFILE", value, output)?;
+        }
+    }
+    for args in writers {
+        // The environment must not stand in for an unusable command-line choice.
+        let output = first_use_command(&repo, &selected_config)
+            .env("TOKMD_PROFILE", "share")
+            .args(["--profile", "sha\x01re"])
+            .args(*args)
+            .output()?;
+        rejected("--profile", OsStr::new("sha\x01re"), output)?;
+    }
+
+    // A usable --profile supersedes the variable, and blank still means unset.
+    let superseded = first_use_command(&repo, &selected_config)
+        .env("TOKMD_PROFILE", OsStr::from_bytes(b"share\xff"))
+        .args(["--profile", "share", "export"])
+        .output()?;
+    anyhow::ensure!(
+        !export_redact_stdout(&superseded)?.contains("private_area"),
+        "--profile did not supersede TOKMD_PROFILE: {superseded:?}"
+    );
+    let blank = profile_selection_command(&repo, std::path::Path::new(" "), dir.path())
+        .env("TOKMD_PROFILE", " ")
+        .args(["--profile", "", "export"])
+        .output()?;
+    anyhow::ensure!(
+        export_redact_stdout(&blank)?.contains("private_area/sample.rs"),
+        "blank selectors must stay unset: {blank:?}"
+    );
+    Ok(())
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn unsearchable_legacy_redaction_stops_export_and_run_before_output() -> anyhow::Result<()> {
+    use std::os::unix::fs::PermissionsExt;
+
+    let dir = tempfile::tempdir()?;
+    let repo = dir.path().join("ordinary-repo");
+    export_redact_fixture(&repo)?;
+    let selected_config = dir.path().join("selected.toml");
+    let user_config = dir.path().join("user-config");
+    let locked = user_config.join("tokmd");
+    let legacy = locked.join("config.json");
+    std::fs::create_dir_all(&locked)?;
+    std::fs::write(
+        &legacy,
+        r#"{"profiles":{"share":{"redact":"all"}},"repos":{}}"#,
+    )?;
+    let run = |config: &str, args: &[&str]| -> anyhow::Result<std::process::Output> {
+        std::fs::write(&selected_config, config)?;
+        std::fs::set_permissions(&locked, std::fs::Permissions::from_mode(0o000))?;
+        let output = profile_selection_command(&repo, &selected_config, &user_config)
+            .args(args)
+            .output();
+        std::fs::set_permissions(&locked, std::fs::Permissions::from_mode(0o700))?;
+        Ok(output?)
+    };
+    std::fs::set_permissions(&locked, std::fs::Permissions::from_mode(0o000))?;
+    // Root can search any directory, so the condition cannot be produced there.
+    let enforced = legacy
+        .symlink_metadata()
+        .is_err_and(|error| error.kind() == std::io::ErrorKind::PermissionDenied);
+    std::fs::set_permissions(&locked, std::fs::Permissions::from_mode(0o700))?;
+    if !enforced {
+        return Ok(());
+    }
+
+    let note = format!("note: skipped config location {}: ", legacy.display());
+    let writers: &[&[&str]] = &[
+        &["--profile", "share", "export", "--output", "result"],
+        #[cfg(feature = "analysis")]
+        &["--profile", "share", "run", "--output-dir", "result"],
+    ];
+    for args in writers {
+        let output = run("[view.share]\nmin_code = 1\n", args)?;
+        let stderr = std::str::from_utf8(&output.stderr)?;
+        anyhow::ensure!(
+            output.status.code() == Some(2)
+                && output.stdout.is_empty()
+                && !repo.join("result").exists()
+                && stderr.starts_with(&note)
+                && stderr.contains("Cannot determine the redaction mode")
+                && stderr.contains("Failed to read legacy JSON configuration")
+                && !stderr.contains("Hints:"),
+            "unsearchable legacy redaction must fail closed: {args:?}: {output:?}"
+        );
+    }
+
+    // The hidden file cannot matter without its profile, to a command that
+    // never redacts, or when the CLI or TOML supplies the mode.
+    let view = "[view.share]\nmin_code = 1\n";
+    let unaffected: [(&str, &[&str], bool); 5] = [
+        (view, &["export"], true),
+        (view, &["--profile", "share", "module"], true),
+        (
+            view,
+            &["--profile", "share", "export", "--redact", "none"],
+            true,
+        ),
+        (
+            "[view.share]\nredact = \"all\"\n",
+            &["--profile", "share", "export"],
+            false,
+        ),
+        (
+            "[export]\nredact = \"all\"\n[view.share]\n",
+            &["--profile", "share", "export"],
+            false,
+        ),
+    ];
+    for (config, args, visible) in unaffected {
+        let output = run(config, args)?;
+        let stderr = std::str::from_utf8(&output.stderr)?;
+        anyhow::ensure!(
+            output.status.success()
+                && stderr.starts_with(&note)
+                && stderr.lines().count() == 1
+                && String::from_utf8_lossy(&output.stdout).contains("private_area") == visible,
+            "unsearchable legacy location changed {args:?} for {config:?}: {output:?}"
+        );
+    }
+    Ok(())
+}
+
+#[cfg(target_os = "linux")]
 fn discovered_config_command(
     repo: &std::path::Path,
     user_config: &std::path::Path,
