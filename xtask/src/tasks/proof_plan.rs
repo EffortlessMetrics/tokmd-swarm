@@ -1126,7 +1126,16 @@ fn execute_entry(command: &ProofPlanCommand) -> Result<ProofExecutorEntry> {
     }
 
     let (program, args) = resolve_executor_command(&command.command)?;
-    let mut child = Command::new(&program);
+    #[cfg(windows)]
+    let executable = if program == "npm" {
+        find_windows_npm()
+            .with_context(|| format!("failed to run executor command `{}`", command.command))?
+    } else {
+        PathBuf::from(&program)
+    };
+    #[cfg(not(windows))]
+    let executable = &program;
+    let mut child = Command::new(executable);
     child.args(&args);
     if let Some(target_dir) = executor_cargo_target_dir(&program, &args) {
         fs::create_dir_all(&target_dir).with_context(|| {
@@ -1157,6 +1166,21 @@ fn execute_entry(command: &ProofPlanCommand) -> Result<ProofExecutorEntry> {
         skip_reason: if passed { "" } else { "command_failed" }.to_string(),
         exit_code: status.code(),
     })
+}
+
+/// Finds the npm launcher on Windows, where a bare `npm` starts only `npm.exe`.
+///
+/// Node installs `npm.cmd`. Naming that file lets the standard library quote
+/// each argument for the batch file, and refuse one that it cannot quote.
+/// Relative `PATH` entries are skipped so the working folder cannot supply npm.
+#[cfg(windows)]
+fn find_windows_npm() -> Result<PathBuf> {
+    let path = env::var_os("PATH").context("PATH is not set")?;
+    env::split_paths(&path)
+        .filter(|directory| directory.is_absolute())
+        .flat_map(|directory| [directory.join("npm.exe"), directory.join("npm.cmd")])
+        .find(|candidate| candidate.is_file())
+        .context("npm.exe or npm.cmd was not found on PATH")
 }
 
 fn emit_failed_executor_output(command: &ProofPlanCommand, stdout: &[u8], stderr: &[u8]) {

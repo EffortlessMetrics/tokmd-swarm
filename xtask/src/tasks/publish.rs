@@ -4251,7 +4251,8 @@ mod tests {
         Ok(())
     }
 
-    #[cfg(unix)]
+    // Apple filesystems require a UTF-8 name.
+    #[cfg(all(unix, not(target_vendor = "apple")))]
     #[test]
     fn publication_receipt_lock_preserves_the_native_parent() -> Result<()> {
         use std::os::unix::ffi::OsStrExt;
@@ -4296,7 +4297,8 @@ mod tests {
         Ok(())
     }
 
-    #[cfg(unix)]
+    // Apple filesystems require a UTF-8 name.
+    #[cfg(all(unix, not(target_vendor = "apple")))]
     #[test]
     fn publication_receipt_recovery_distinguishes_native_file_names() -> Result<()> {
         use std::os::unix::ffi::OsStrExt;
