@@ -93,23 +93,25 @@ cargo --locked xtask changelog-check
 
 For the renderer check, install the exact version from `.changie-version`
 from the [Changie releases](https://github.com/miniscruff/changie/releases).
-Verify the archive against the published checksums. The following example
-previews a patch after 1.15.0. Supply the version selected during release
-review.
+Verify the archive against the published checksums. This example previews 1.16.0, the
+[version selected for review](releases/next-source.md). For a later release,
+substitute the version selected during that review.
 
 ```bash
 cargo --locked xtask changelog-check --verify-tool
 preview="$(mktemp)"
-cargo --locked xtask changelog-check --batch 1.15.1 > "$preview" && cat "$preview"
+cargo --locked xtask changelog-check --batch 1.16.0 > "$preview" && cat "$preview"
 ```
 
 Both commands run the pinned renderer in a disposable copy. An interrupted
 preview leaves every input in the checkout intact. A batch requires a newer
 stable version and at least one valid fragment. Empty batches, duplicate
 headings, repeated link definitions and implicit version selection fail.
-Check any notes already under Unreleased in the header against the preview.
-Carry each one into the new release or leave it in Unreleased. Changie only
-batches the fragment files.
+Compare each note under Unreleased in `.changes/header.tpl.md` with the
+preview. Changie batches only the fragment files. If advice should ship but
+is missing, commit a fragment for it first and repeat the preview. The staged
+check can then detect a dropped bullet. Leave advice for later releases in
+Unreleased.
 
 Keep the preview outside `.changes/` until the command succeeds. The output
 includes the comparison link to the previous version. After review, install

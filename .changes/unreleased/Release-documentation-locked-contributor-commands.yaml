@@ -1,0 +1,3 @@
+component: Release
+kind: documentation
+body: "Development commands honor the committed Cargo lockfile. Use `cargo change` to record a release note and `cargo precommit` to check the staged files."

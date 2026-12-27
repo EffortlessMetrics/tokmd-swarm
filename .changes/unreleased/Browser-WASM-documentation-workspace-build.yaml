@@ -1,0 +1,3 @@
+component: Browser/WASM
+kind: documentation
+body: "Build the browser runner from the full workspace with `npm --prefix web/runner run build:wasm:archive-zip`. The standalone `tokmd-wasm` crate does not inherit the workspace patch that lets `home` 0.5.12 compile for `wasm32-unknown-unknown`."

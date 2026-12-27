@@ -34,6 +34,12 @@ From the repository root:
 
 ## 1. Build the `archive-zip` WASM bundle
 
+Run the build from a full checkout. Cargo uses the workspace's
+[patched copy of `home`](specs/dependency-maintenance.md#vendored-home-patch).
+If a standalone build of the packaged `tokmd-wasm` fails with E0425 for
+`home_dir_inner`, switch to the checkout at the version you want to test.
+Keep its `Cargo.lock` and `vendor/home-0.5.12` directory together.
+
 The default `build:wasm` script builds analysis support **without**
 decompression dependencies. ZIP upload requires the explicit feature gate:
 
