@@ -1480,7 +1480,7 @@
         "scope": { "$ref": "#/definitions/ScopeCoverage" },
         "evidence_commit": { "type": "string", "description": "SHA this evidence was generated for." },
         "evidence_generated_at_ms": { "type": "integer", "description": "Timestamp when evidence was generated (ms since epoch)." },
-        "lines_added": { "type": "integer", "description": "Total lines added in diff." },
+        "lines_added": { "type": "integer", "description": "Lines added to files that coverage can measure. Documents, configuration, data and lockfiles count only when the report records them." },
         "lines_covered": { "type": "integer", "description": "Lines covered by tests." },
         "coverage_pct": { "type": "number", "description": "Coverage percentage." },
         "uncovered_hunks": { "type": "array", "items": { "$ref": "#/definitions/UncoveredHunk" }, "description": "Uncovered code hunks." }

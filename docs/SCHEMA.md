@@ -1498,7 +1498,7 @@ Cache reuse is intentionally commit-pinned and scope-complete.
 
 | Field | Type | Description |
 | :--- | :--- | :--- |
-| `lines_added` | `integer` | Total lines added in the diff. |
+| `lines_added` | `integer` | Lines added to files that coverage can measure. Documents, configuration, data and lockfiles count only when the report records them. |
 | `lines_covered` | `integer` | Lines covered by tests. |
 | `coverage_pct` | `float` | Coverage percentage (0.0-1.0). |
 | `uncovered_hunks` | `array` | Hunks of uncovered code. |

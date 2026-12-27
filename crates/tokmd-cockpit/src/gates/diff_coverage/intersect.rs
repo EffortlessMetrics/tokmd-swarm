@@ -24,7 +24,8 @@ pub(super) struct Intersection {
 
 /// Intersect each file's added lines with its LCOV record.
 ///
-/// Files missing from LCOV contribute all their added lines as uncovered.
+/// Source files missing from LCOV contribute all their added lines as
+/// uncovered. Documents and data files count only when LCOV records them.
 #[cfg(feature = "git")]
 pub(super) fn intersect(
     added_lines: &BTreeMap<PathBuf, BTreeSet<usize>>,
@@ -41,9 +42,12 @@ pub(super) fn intersect(
             continue;
         }
         let file_path_str = crate::file_stat::evidence_path_key(&file_path.to_string_lossy());
+        let record = lcov_data.get(&file_path_str);
+        if record.is_none() && is_never_instrumented(&file_path_str) {
+            continue;
+        }
         total_added += lines.len();
 
-        let record = lcov_data.get(&file_path_str);
         let (uncovered_in_file, observed) = partition_file(lines, record, &mut total_covered);
         if observed {
             tested_files.insert(file_path_str.clone());
@@ -60,6 +64,26 @@ pub(super) fn intersect(
         tested_files,
         uncovered_hunks,
     }
+}
+
+/// Documents, configuration, data and lockfiles have no executable lines.
+///
+/// Anything unrecognized may be source and still needs evidence.
+#[cfg(feature = "git")]
+fn is_never_instrumented(path: &str) -> bool {
+    let name = path.rsplit_once('/').map_or(path, |(_, name)| name);
+    let name = name.to_ascii_lowercase();
+    let extension = name.rsplit_once('.').map_or("", |(_, extension)| extension);
+    matches!(
+        extension,
+        // Documents.
+        "md" | "markdown" | "txt" | "rst" | "adoc"
+            // Configuration, data and lockfiles.
+            | "json" | "jsonc" | "json5" | "toml" | "yaml" | "yml" | "xml" | "ini" | "csv" | "tsv" | "lock"
+    ) || matches!(
+        name.as_str(),
+        "license" | "go.mod" | "go.sum" | ".gitignore" | ".gitattributes" | ".editorconfig"
+    )
 }
 
 /// Split a file's added lines into covered vs. uncovered.
