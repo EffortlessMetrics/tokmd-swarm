@@ -1,0 +1,3 @@
+component: Internal
+kind: fixed
+body: "On Windows, required proof runs can start npm from a standard Node installation, which provides `npm.cmd` instead of `npm.exe`. A missing npm still stops the run before it writes a proof summary."
