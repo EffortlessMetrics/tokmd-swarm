@@ -4829,25 +4829,6 @@ line = 52
 column = 18
 
 [[allow]]
-id = "panic-6227"
-path = "crates/tokmd-analysis/src/content/io/bytes.rs"
-family = "element_indexing"
-classification = "production"
-owner = "tokmd-analysis"
-explanation = "receipted baseline debt; remove or make fallible before expiry"
-expires = "2026-12-31"
-
-[allow.selector]
-kind = "indexing"
-container = "entropy_bits_per_byte"
-callee = "[]"
-receiver_fingerprint = "counts[* b as usize]"
-
-[allow.last_seen]
-line = 29
-column = 8
-
-[[allow]]
 id = "panic-6228"
 path = "crates/tokmd-analysis/src/content/io/read.rs"
 family = "unwrap"

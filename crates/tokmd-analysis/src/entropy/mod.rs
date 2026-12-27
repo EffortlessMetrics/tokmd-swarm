@@ -2,7 +2,7 @@ use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
 use crate::content::budget::ReadBudget;
-use anyhow::Result;
+use anyhow::{Context, Result};
 use tokmd_analysis_types::{EntropyClass, EntropyFinding, EntropyReport};
 use tokmd_types::{ExportData, FileKind, FileRow};
 
@@ -57,7 +57,8 @@ pub(crate) fn build_entropy_report(
                 path: rel_str.into_owned(),
                 module,
                 entropy_bits_per_byte: entropy,
-                sample_bytes: bytes.len() as u32,
+                sample_bytes: u32::try_from(bytes.len())
+                    .context("entropy sample exceeds receipt width")?,
                 class,
             });
         }
@@ -134,6 +135,32 @@ mod tests {
             data.push((x & 0xFF) as u8);
         }
         fs::write(path, data).unwrap();
+    }
+
+    #[test]
+    fn entropy_receipt_uses_the_effective_sample_length() -> Result<()> {
+        let dir = tempdir()?;
+        let path = "all-bytes.bin";
+        let bytes = (0..=u8::MAX).collect::<Vec<_>>().repeat(2);
+        fs::write(dir.path().join(path), bytes)?;
+        let files = [PathBuf::from(path)];
+        let export = export_for_paths(&[path]);
+        for (total, expected) in [(Some(256), 256), (None, 512)] {
+            let limits = AnalysisLimits {
+                max_file_bytes: Some(u64::MAX),
+                max_bytes: total,
+                ..Default::default()
+            };
+            let report = build_entropy_report(dir.path(), &files, &export, &limits)?;
+            let finding = report
+                .suspects
+                .first()
+                .context("missing high-entropy sample")?;
+            assert_eq!(finding.sample_bytes, expected);
+            assert_eq!(finding.class, EntropyClass::High);
+            assert_eq!(finding.entropy_bits_per_byte, 8.0);
+        }
+        Ok(())
     }
 
     #[test]
