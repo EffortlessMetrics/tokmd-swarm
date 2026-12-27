@@ -659,7 +659,7 @@ order of precedence.
 | `fail` | A check failed. Inspect its measurements. |
 | `pending` | A check still needs evidence. |
 | `warn` | A check raised a warning. |
-| `pass` | At least one check passed and any others were skipped. |
+| `pass` | All checks passed, or some passed and the rest were skipped. |
 | `skipped` | All checks were skipped. |
 
 An individual gate can report `skipped`. An optional gate can also be absent.
