@@ -36,33 +36,22 @@ pub(super) fn build_integrity_report(rows: &[&FileRow]) -> IntegrityReport {
 }
 
 fn compare_integrity_rows(a: &FileRow, b: &FileRow) -> std::cmp::Ordering {
-    let a_bytes = a.path.as_bytes();
-    let b_bytes = b.path.as_bytes();
-    let min_len = a_bytes.len().min(b_bytes.len());
-
-    let ord = a_bytes[..min_len].cmp(&b_bytes[..min_len]);
-    if ord != std::cmp::Ordering::Equal {
-        return ord;
-    }
-
-    if a_bytes.len() == b_bytes.len() {
-        return compare_usize_pair_ascii(a.bytes, a.lines, b.bytes, b.lines);
-    }
-
-    let boundary = if a_bytes.len() < b_bytes.len() {
-        b':'.cmp(&b_bytes[min_len])
-    } else {
-        a_bytes[min_len].cmp(&b':')
+    let a_path = a.path.as_bytes();
+    let Some((b_head, b_rest)) = b.path.as_bytes().split_at_checked(a_path.len()) else {
+        // `b` has the shorter path, so compare from its side.
+        return compare_integrity_rows(b, a).reverse();
     };
-    if boundary != std::cmp::Ordering::Equal {
-        return boundary;
-    }
 
-    // A colon in the longer path matches the shorter path's record delimiter.
-    // The remaining path bytes must still be compared with the numeric fields;
-    // distinct complete records must not compare equal at that boundary.
-    format!("{}:{}:{}", a.path, a.bytes, a.lines)
-        .cmp(&format!("{}:{}:{}", b.path, b.bytes, b.lines))
+    a_path.cmp(b_head).then_with(|| match b_rest.first() {
+        None => compare_usize_pair_ascii(a.bytes, a.lines, b.bytes, b.lines),
+        // A colon in the longer path matches the shorter path's record delimiter.
+        // The remaining path bytes must still be compared with the numeric fields;
+        // distinct complete records must not compare equal at that boundary.
+        Some(next) => b':'.cmp(next).then_with(|| {
+            format!("{}:{}:{}", a.path, a.bytes, a.lines)
+                .cmp(&format!("{}:{}:{}", b.path, b.bytes, b.lines))
+        }),
+    })
 }
 
 fn compare_usize_pair_ascii(
@@ -79,7 +68,7 @@ fn compare_usize_pair_ascii(
 }
 
 fn write_usize_pair_ascii(buf: &mut [u8; 64], bytes: usize, lines: usize) -> usize {
-    let mut len = write_usize_ascii(&mut buf[..], bytes);
+    let mut len = write_usize_ascii(buf, bytes);
     buf[len] = b':';
     len += 1;
     len + write_usize_ascii(&mut buf[len..], lines)
@@ -159,6 +148,12 @@ mod tests {
             ("", 0, 0, ":x.rs", 20, 2),
             (":x.rs", 20, 2, "", 0, 0),
             ("", 0, 0, "", 0, 0),
+            ("a.rs", 10, 1, "a.rs:", 20, 2),
+            ("a.rs:", 20, 2, "a.rs", 10, 1),
+            ("a.rs!", 20, 2, "a.rs", 10, 1),
+            ("a.rs;", 20, 2, "a.rs", 10, 1),
+            ("b", 10, 1, "a.rs", 20, 2),
+            ("a.rs", 20, 2, "b", 10, 1),
         ];
 
         for (p1, b1, l1, p2, b2, l2) in cases {

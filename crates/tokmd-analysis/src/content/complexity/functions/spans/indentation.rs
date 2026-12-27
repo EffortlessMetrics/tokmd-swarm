@@ -10,22 +10,22 @@ pub(super) fn detect_indented_functions(lines: &[&str], pattern: &Regex) -> Vec<
     let mut spans = Vec::new();
     let mut i = 0;
 
-    while i < lines.len() {
-        if pattern.is_match(lines[i]) {
+    while let Some(line) = lines.get(i) {
+        if pattern.is_match(line) {
             let mut start = i;
-            let base_indent = get_indent(lines[i]);
+            let base_indent = get_indent(line);
 
             // Walk upward to include decorator lines at the same indent level.
             // Skip blank lines only tentatively; commit only if a decorator is found.
             {
                 let mut probe = start;
-                while probe > 0 {
-                    let prev = lines[probe - 1].trim();
+                while let Some(prev_line) = probe.checked_sub(1).and_then(|prev| lines.get(prev)) {
+                    let prev = prev_line.trim();
                     if prev.is_empty() {
                         probe -= 1;
                         continue;
                     }
-                    let prev_indent = get_indent(lines[probe - 1]);
+                    let prev_indent = get_indent(prev_line);
                     if prev_indent == base_indent && prev.starts_with('@') {
                         probe -= 1;
                         start = probe;

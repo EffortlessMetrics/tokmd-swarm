@@ -24,8 +24,9 @@ pub fn sparkline(values: &[f64]) -> String {
         return String::new();
     }
 
+    const MIDDLE_BAR: char = '\u{2584}';
     const BARS: &[char] = &[
-        '\u{2581}', '\u{2582}', '\u{2583}', '\u{2584}', '\u{2585}', '\u{2586}', '\u{2587}',
+        '\u{2581}', '\u{2582}', '\u{2583}', MIDDLE_BAR, '\u{2585}', '\u{2586}', '\u{2587}',
         '\u{2588}',
     ];
     let min = values
@@ -42,7 +43,7 @@ pub fn sparkline(values: &[f64]) -> String {
     }
 
     if (max - min).abs() < f64::EPSILON {
-        return std::iter::repeat_n(BARS[3], values.len()).collect();
+        return std::iter::repeat_n(MIDDLE_BAR, values.len()).collect();
     }
 
     let span = max - min;
@@ -139,6 +140,12 @@ mod tests {
         let chars: Vec<char> = result.chars().collect();
         assert_eq!(chars[0], chars[1]);
         assert_eq!(chars[1], chars[2]);
+    }
+
+    #[test]
+    fn sparkline_flat_values_use_the_middle_bar() {
+        assert_eq!(sparkline(&[5.0]), "\u{2584}");
+        assert_eq!(sparkline(&[0.0, 0.0, 0.0]), "\u{2584}\u{2584}\u{2584}");
     }
 
     #[test]

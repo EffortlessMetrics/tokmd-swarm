@@ -29,15 +29,10 @@ pub fn classify_intent(subject: &str) -> CommitIntentKind {
 
 /// Parse a conventional commit prefix like `feat(scope)!: description`.
 fn parse_conventional_prefix(subject: &str) -> Option<CommitIntentKind> {
-    let colon_pos = subject.find(':')?;
-    let prefix = &subject[..colon_pos];
+    let (prefix, _) = subject.split_once(':')?;
 
     // Strip optional (scope) and trailing !
-    let prefix = if let Some(paren_pos) = prefix.find('(') {
-        &prefix[..paren_pos]
-    } else {
-        prefix
-    };
+    let prefix = prefix.split_once('(').map_or(prefix, |(kind, _)| kind);
     let prefix = prefix.trim_end_matches('!');
 
     match prefix.to_ascii_lowercase().as_str() {
@@ -105,11 +100,12 @@ fn keyword_heuristic(subject: &str) -> CommitIntentKind {
 
 /// Check if a word appears as a word boundary match in the subject.
 fn contains_word(haystack: &str, word: &str) -> bool {
+    let bytes = haystack.as_bytes();
     for (idx, _) in haystack.match_indices(word) {
-        let before_ok = idx == 0 || !haystack.as_bytes()[idx - 1].is_ascii_alphanumeric();
-        let after_idx = idx + word.len();
-        let after_ok =
-            after_idx >= haystack.len() || !haystack.as_bytes()[after_idx].is_ascii_alphanumeric();
+        let before = idx.checked_sub(1).and_then(|before| bytes.get(before));
+        let before_ok = !before.is_some_and(u8::is_ascii_alphanumeric);
+        let after = bytes.get(idx + word.len());
+        let after_ok = !after.is_some_and(u8::is_ascii_alphanumeric);
         if before_ok && after_ok {
             return true;
         }
@@ -174,5 +170,31 @@ mod tests {
         assert!(contains_word("fix-parser", "fix"));
         assert!(!contains_word("prefix parser", "fix"));
         assert!(!contains_word("fixture", "fix"));
+    }
+
+    #[test]
+    fn contains_word_handles_subject_edges_and_multibyte_neighbors() {
+        assert!(contains_word("fix", "fix"));
+        assert!(contains_word("parser fix", "fix"));
+        assert!(contains_word("prefix fix", "fix"));
+        assert!(contains_word("\u{e9}fix\u{e9}", "fix"));
+        assert!(!contains_word("prefix", "fix"));
+        assert!(!contains_word("", "fix"));
+    }
+
+    #[test]
+    fn conventional_prefix_handles_missing_and_multibyte_parts() {
+        assert_eq!(parse_conventional_prefix("fix parser"), None);
+        assert_eq!(parse_conventional_prefix(": fix"), None);
+        assert_eq!(parse_conventional_prefix("(core): fix"), None);
+        assert_eq!(parse_conventional_prefix("\u{e9}: fix"), None);
+        assert_eq!(
+            parse_conventional_prefix("fix(\u{e9}(core))!: a: b"),
+            Some(CommitIntentKind::Fix)
+        );
+        assert_eq!(
+            parse_conventional_prefix("fix(core: open scope"),
+            Some(CommitIntentKind::Fix)
+        );
     }
 }

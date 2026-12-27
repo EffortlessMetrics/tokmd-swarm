@@ -46,6 +46,11 @@ ZIP archive upload requires the `archive-zip` feature at build time:
 npm --prefix web/runner run build:wasm:archive-zip
 ```
 
+Use the repository's committed `Cargo.lock` for both builds. The scripts
+run `cargo tree --locked` first because wasm-pack reads package metadata
+before it passes `--locked` to Cargo for the build. Restore a missing lockfile or
+check the manifest changes if that first command fails.
+
 Manual browser verification steps live in
 [`docs/browser-zip-smoke.md`](../../docs/browser-zip-smoke.md).
 

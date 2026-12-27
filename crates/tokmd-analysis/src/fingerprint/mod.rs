@@ -61,11 +61,11 @@ pub(crate) fn build_corporate_fingerprint(
 }
 
 fn extract_domain(email: &str) -> Option<String> {
-    let parts: Vec<&str> = email.split('@').collect();
-    if parts.len() != 2 {
+    let (_, domain) = email.split_once('@')?;
+    if domain.contains('@') {
         return None;
     }
-    Some(parts[1].to_string())
+    Some(domain.to_string())
 }
 
 fn normalize_domain(domain: &str) -> String {
@@ -117,6 +117,24 @@ mod unit_tests {
 
         assert!(report.domains.iter().any(|d| d.domain == "public-email"));
         assert!(report.domains.iter().any(|d| d.domain == "acme.com"));
+    }
+
+    #[test]
+    fn extract_domain_requires_exactly_one_separator() {
+        for (email, expected) in [
+            ("", None),
+            ("dev", None),
+            ("dev@corp.io", Some("corp.io")),
+            ("dev@", Some("")),
+            ("@corp.io", Some("corp.io")),
+            ("@", Some("")),
+            ("dev@@corp.io", None),
+            ("dev@corp@io", None),
+            ("dev@corp.io@", None),
+            ("@dev@corp.io", None),
+        ] {
+            assert_eq!(extract_domain(email).as_deref(), expected, "{email:?}");
+        }
     }
 }
 

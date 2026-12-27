@@ -1,6 +1,8 @@
 //! Source coordinates owned by one analysis. Resolve the selected checkout
 //! only if a Git enricher or an effort comparison actually requests it.
 
+#[cfg(feature = "effort")]
+use std::borrow::Cow;
 use std::path::{Path, PathBuf};
 
 use tokmd_types::ExportData;
@@ -22,6 +24,9 @@ pub(crate) struct Inventory<'a> {
     /// Holds the `.gitattributes` that classify the effort size basis.
     #[cfg(feature = "effort")]
     pub(crate) attributes_root: &'a Path,
+    /// The caller's scan inputs, which the row labels start with.
+    #[cfg(feature = "effort")]
+    pub(crate) inputs: Cow<'a, [PathBuf]>,
     #[cfg(feature = "effort")]
     pub(crate) sources: Option<&'a tokmd_scan::__cli::SourcePaths<'a>>,
     #[cfg(feature = "git")]
@@ -39,6 +44,11 @@ impl<'a> Inventory<'a> {
             export,
             #[cfg(feature = "effort")]
             attributes_root: root,
+            #[cfg(feature = "effort")]
+            inputs: scanned.map_or_else(
+                || Cow::Owned(vec![root.to_path_buf()]),
+                |(_, inputs, _)| Cow::Borrowed(inputs),
+            ),
             #[cfg(feature = "effort")]
             sources: scanned.map(|(_, _, sources)| sources),
             #[cfg(feature = "git")]

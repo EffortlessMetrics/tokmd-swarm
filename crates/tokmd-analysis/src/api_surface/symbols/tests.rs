@@ -354,6 +354,14 @@ fn has_doc_comment_with_doc_attribute() {
     assert!(has_doc_comment(&lines, 1));
 }
 
+#[test]
+fn has_doc_comment_beyond_the_last_line_is_false() {
+    let lines = ["/// documented"];
+    assert!(has_doc_comment(&lines, 1));
+    assert!(!has_doc_comment(&lines, 2));
+    assert!(!has_doc_comment(&[], 1));
+}
+
 // -------
 // Go var/const
 // -------
@@ -444,4 +452,18 @@ fn rust_pub_unmatched_paren_no_panic() {
     let syms = extract_symbols("rust", code);
     // Unmatched paren should not match as pub item
     assert!(syms.is_empty() || !syms[0].is_public);
+}
+
+#[test]
+fn receivers_and_visibility_split_at_the_first_closing_paren() {
+    let visibility = |lang, code| -> Vec<bool> {
+        extract_symbols(lang, code)
+            .iter()
+            .map(|symbol| symbol.is_public)
+            .collect()
+    };
+    let go = "func (t *T)Tight() {}\nfunc (界 T) 世() {}\nfunc (t *T\nfunc ()";
+    assert_eq!(visibility("go", go), [true, false]);
+    let rust = "pub(in a::b)fn f() {}\npub(crate) \u{3000}struct S;\npub()\npub \npub 界";
+    assert_eq!(visibility("rust", rust), [true, true]);
 }

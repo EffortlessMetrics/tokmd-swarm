@@ -111,14 +111,14 @@ pub(super) fn build_code_age_distribution(
 
     let mut counts = vec![0usize; buckets.len()];
     for age in &ages_days {
-        for (idx, (_label, min_days, max_days)) in buckets.iter().enumerate() {
+        for ((_label, min_days, max_days), count) in buckets.iter().zip(&mut counts) {
             let in_range = if let Some(max_days) = max_days {
                 *age >= *min_days && *age <= *max_days
             } else {
                 *age >= *min_days
             };
             if in_range {
-                counts[idx] += 1;
+                *count += 1;
                 break;
             }
         }

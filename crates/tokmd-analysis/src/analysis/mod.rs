@@ -80,22 +80,34 @@ pub fn analyze(ctx: AnalysisContext, req: AnalysisRequest) -> Result<AnalysisRec
 /// A legacy CLI file records labels but no worktree identity. A current
 /// directory or a directory containing a copy cannot prove its origin.
 pub fn analyze_unbound(ctx: AnalysisContext, req: AnalysisRequest) -> Result<AnalysisReceipt> {
-    analyze_saved(ctx, req, true)
+    analyze_saved(ctx, req, true, &[])
 }
 
 /// Saved labels can only identify local files when the exporter retained
 /// the original names. Neither case can establish Git worktree identity.
+/// `inputs` are the recorded paths of the original scan.
 pub fn analyze_saved(
     ctx: AnalysisContext,
     req: AnalysisRequest,
     original_paths: bool,
+    inputs: &[PathBuf],
 ) -> Result<AnalysisReceipt> {
-    analyze_input(ctx, req, Input::Unbound { original_paths })
+    analyze_input(
+        ctx,
+        req,
+        Input::Unbound {
+            original_paths,
+            inputs,
+        },
+    )
 }
 
 enum Input<'a> {
     Discover,
-    Unbound { original_paths: bool },
+    Unbound {
+        original_paths: bool,
+        inputs: &'a [PathBuf],
+    },
     Scanned(&'a tokmd_scan::__cli::AnalysisSelection, Option<&'a Path>),
     Materialized(&'a tokmd_scan::__cli::MaterializedFiles),
 }
@@ -149,6 +161,14 @@ fn analyze_input(
     }
     #[cfg(not(feature = "effort"))]
     let _ = attributes_root;
+    if let Input::Unbound { inputs, .. } = input {
+        #[cfg(feature = "effort")]
+        {
+            inventory.inputs = inputs.into();
+        }
+        #[cfg(not(feature = "effort"))]
+        let _ = inputs;
+    }
     #[cfg(feature = "git")]
     if matches!(input, Input::Unbound { .. }) {
         inventory.disable_unbound_history();
@@ -167,7 +187,7 @@ fn analyze_input(
     let replay;
     let discovered;
     let (file_slice, file_export, near_export) = match input {
-        Input::Unbound { original_paths } => {
+        Input::Unbound { original_paths, .. } => {
             replay = saved::select(
                 inventory.root,
                 &ctx.export,

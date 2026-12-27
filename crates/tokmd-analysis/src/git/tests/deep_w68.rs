@@ -121,6 +121,24 @@ mod coupling_w68 {
     use super::*;
 
     #[test]
+    fn coupling_pairs_every_module_in_a_commit_once() -> anyhow::Result<()> {
+        let e = export(vec![
+            row("c.rs", "c", 1),
+            row("a.rs", "a", 1),
+            row("b.rs", "b", 1),
+        ]);
+        let commits = [commit(DAY, "a", "c", &["c.rs", "a.rs", "b.rs"])];
+        let report = build_git_report(Path::new("."), &e, &commits)?;
+        let pairs: Vec<_> = report
+            .coupling
+            .iter()
+            .map(|pair| (pair.left.as_str(), pair.right.as_str(), pair.count))
+            .collect();
+        assert_eq!(pairs, [("a", "b", 1), ("a", "c", 1), ("b", "c", 1)]);
+        Ok(())
+    }
+
+    #[test]
     fn coupling_jaccard_range_zero_to_one() {
         let e = export(vec![
             row("src/a.rs", "alpha", 50),
@@ -301,6 +319,22 @@ mod age_distribution_w68 {
         let r = build_git_report(Path::new("."), &e, &commits).unwrap();
         let dist = r.age_distribution.unwrap();
         assert_eq!(dist.buckets.len(), 5);
+    }
+
+    #[test]
+    fn bucket_limits_are_inclusive() -> anyhow::Result<()> {
+        let now = 500 * DAY;
+        let ages = [0, 30, 31, 90, 91, 180, 181, 365, 366];
+        let e = export(ages.map(|age| row(&format!("{age}.rs"), "src", 1)).to_vec());
+        let commits = ages.map(|age| commit(now - age * DAY, "a", "c", &[&format!("{age}.rs")]));
+        let files: Vec<usize> = build_git_report(Path::new("."), &e, &commits)?
+            .age_distribution
+            .iter()
+            .flat_map(|age| &age.buckets)
+            .map(|bucket| bucket.files)
+            .collect();
+        assert_eq!(files, [2, 2, 2, 2, 1]);
+        Ok(())
     }
 
     #[test]

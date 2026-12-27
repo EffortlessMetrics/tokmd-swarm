@@ -7,15 +7,15 @@ pub(super) fn detect_c_style_functions(lines: &[&str]) -> Vec<FunctionSpan> {
     let mut spans = Vec::new();
     let mut i = 0;
 
-    while i < lines.len() {
-        let line = lines[i];
+    while let Some(line) = lines.get(i) {
         let trimmed = line.trim();
 
         // Heuristic: function declaration ends with `) {` or `)` followed by `{` on next line.
         let looks_like_fn = trimmed.ends_with(") {")
             || (trimmed.ends_with(')')
-                && i + 1 < lines.len()
-                && lines[i + 1].trim().starts_with('{'));
+                && lines
+                    .get(i + 1)
+                    .is_some_and(|next| next.trim().starts_with('{')));
 
         // Exclude control structures.
         let is_control = trimmed.starts_with("if ")
