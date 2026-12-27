@@ -12,6 +12,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use crate::cli;
 use anyhow::{Context, Result, ensure};
+use tokmd_analysis::__cli::ScanRoots;
 use tokmd_model as model;
 use tokmd_scan::__cli::{self as scan, DestinationError};
 use tokmd_types::{FileKind, HANDOFF_SCHEMA_VERSION, HandoffManifest, ToolInfo};
@@ -130,6 +131,7 @@ fn handle_with_selection(
         git_scores.as_ref(),
         &context_pack::SelectOptions {
             sources: &sources,
+            roots: ScanRoots::new(&paths, Some(Path::new("."))),
             no_smart_exclude: args.no_smart_exclude,
             max_file_pct: args.max_file_pct,
             max_file_tokens: args.max_file_tokens,

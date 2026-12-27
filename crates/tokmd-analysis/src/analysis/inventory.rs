@@ -1,14 +1,13 @@
 //! Source coordinates owned by one analysis. Resolve the selected checkout
 //! only if a Git enricher or an effort comparison actually requests it.
 
-#[cfg(feature = "effort")]
-use std::borrow::Cow;
 use std::path::{Path, PathBuf};
 
 use tokmd_types::ExportData;
 
 #[cfg(feature = "git")]
 use super::Scan;
+use super::ScanRoots;
 #[cfg(feature = "git")]
 use crate::git::Repository;
 
@@ -25,8 +24,7 @@ pub(crate) struct Inventory<'a> {
     #[cfg(feature = "effort")]
     pub(crate) attributes_root: &'a Path,
     /// The caller's scan inputs, which the row labels start with.
-    #[cfg(feature = "effort")]
-    pub(crate) inputs: Cow<'a, [PathBuf]>,
+    pub(crate) roots: ScanRoots,
     #[cfg(feature = "effort")]
     pub(crate) sources: Option<&'a tokmd_scan::__cli::SourcePaths<'a>>,
     #[cfg(feature = "git")]
@@ -37,17 +35,14 @@ pub(crate) struct Inventory<'a> {
 
 impl<'a> Inventory<'a> {
     pub(crate) fn new(root: &'a Path, export: &'a ExportData, scanned: Option<Live<'a>>) -> Self {
-        #[cfg(not(any(feature = "git", feature = "effort")))]
-        let _ = scanned;
         Self {
             root,
             export,
             #[cfg(feature = "effort")]
             attributes_root: root,
-            #[cfg(feature = "effort")]
-            inputs: scanned.map_or_else(
-                || Cow::Owned(vec![root.to_path_buf()]),
-                |(_, inputs, _)| Cow::Borrowed(inputs),
+            roots: scanned.map_or_else(
+                || ScanRoots::new(&[root.to_path_buf()], None),
+                |(cwd, inputs, _)| ScanRoots::new(inputs, Some(cwd)),
             ),
             #[cfg(feature = "effort")]
             sources: scanned.map(|(_, _, sources)| sources),
