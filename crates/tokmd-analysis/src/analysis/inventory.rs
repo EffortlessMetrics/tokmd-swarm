@@ -1,6 +1,8 @@
 //! Source coordinates owned by one analysis. Resolve the selected checkout
 //! only if a Git enricher or an effort comparison actually requests it.
 
+#[cfg(feature = "effort")]
+use std::borrow::Cow;
 use std::path::{Path, PathBuf};
 
 use tokmd_types::ExportData;
@@ -24,9 +26,13 @@ pub(crate) struct Inventory<'a> {
     #[cfg(feature = "effort")]
     pub(crate) attributes_root: &'a Path,
     /// The caller's scan inputs, which the row labels start with.
-    pub(crate) roots: ScanRoots,
+    pub(crate) roots: ScanRoots<'a>,
     #[cfg(feature = "effort")]
     pub(crate) sources: Option<&'a tokmd_scan::__cli::SourcePaths<'a>>,
+    /// Saved markers may only come from the validated, ordered file labels.
+    /// An empty slice means replay selected no local files.
+    #[cfg(feature = "effort")]
+    pub(super) saved_files: Option<&'a [PathBuf]>,
     #[cfg(feature = "git")]
     scanned: Option<Scan<'a>>,
     #[cfg(feature = "git")]
@@ -42,15 +48,40 @@ impl<'a> Inventory<'a> {
             attributes_root: root,
             roots: scanned.map_or_else(
                 || ScanRoots::new(&[root.to_path_buf()], None),
-                |(cwd, inputs, _)| ScanRoots::new(inputs, Some(cwd)),
+                |(cwd, inputs, sources)| ScanRoots::new(inputs, Some(cwd)).with_sources(sources),
             ),
             #[cfg(feature = "effort")]
             sources: scanned.map(|(_, _, sources)| sources),
+            #[cfg(feature = "effort")]
+            saved_files: None,
             #[cfg(feature = "git")]
             scanned: scanned.map(Scan::new),
             #[cfg(feature = "git")]
             repository: std::cell::OnceCell::new(),
         }
+    }
+
+    /// Preserve the native spelling until the scan root has been selected.
+    #[cfg(feature = "effort")]
+    pub(crate) fn marker_path<'s>(
+        &'s self,
+        label: &'s str,
+    ) -> anyhow::Result<Option<Cow<'s, Path>>> {
+        if self.root.as_os_str().is_empty() {
+            return Ok(None);
+        }
+        if let Some(sources) = self.sources {
+            return sources.resolve(label).map(Some);
+        }
+        if let Some(files) = self.saved_files {
+            return Ok(super::saved::relative_label(label)
+                .filter(|path| files.binary_search(path).is_ok())
+                .map(Cow::Owned));
+        }
+        // Direct callers may supply a local inventory without a recorded scan.
+        Ok(Some(Cow::Owned(
+            tokmd_analysis_types::normalize_path(label, self.root).into(),
+        )))
     }
 
     #[cfg(feature = "git")]

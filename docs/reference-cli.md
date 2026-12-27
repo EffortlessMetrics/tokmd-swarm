@@ -556,6 +556,17 @@ Examples:
 - `receipt.json` — Core run receipt
 - `analysis.json` / `analysis.md` — Derived metrics when `--analysis <PRESET>` is supplied
 
+To save the effort breakdown, use `tokmd run --analysis estimate` and check
+`effort.size_basis` in `analysis.json`. The `bun-ub` preset also requests
+this report. With `--redact paths` or `--redact all`, analysis uses only
+the inventory and omits the detailed estimate. Markdown can still show a
+basic COCOMO estimate from the line count.
+
+Check `source.module_roots` when comparing estimates. A run groups `src/`
+as one module. Direct analysis of the same paths splits `src/` by its
+first subdirectory. A commit that touches `src/a/x.rs` and `src/b/y.rs`
+can therefore add a coupling factor only in the direct analysis.
+
 **Example**:
 ```bash
 # Save a baseline run
@@ -772,16 +783,54 @@ Pass both `--effort-base-ref` and `--effort-head-ref` for a comparison.
   ending in `;` contribute to the count. Only the method contributes to
   this average. A file containing only declarations still contributes
   one file-level score. Review thresholds when comparing older receipts.
+- Effort estimates count embedded code once per parent. An HTML file
+  with eight lines of code, including one line of JavaScript and one of CSS,
+  contributes eight lines. If a filtered export keeps only the two child
+  rows, those rows contribute two lines to effort and no parent files to
+  the derived totals.
 - For live scans, effort classification reads generated-file markers from
   the selected files. It recognizes `vendor/` and `generated/` even as the
   first directory in the path. Folders above the scan root do not count.
   For an absolute or `..` input, that root is the Git checkout containing
-  the input, or the input itself outside a checkout. An absolute or `..` path to a
-  `vendor/` folder outside a checkout therefore counts as authored code.
+  the input, or the input itself outside a checkout. Selecting only an
+  absolute or `..` path to a `vendor/` folder outside a checkout therefore
+  counts its code as authored. When inputs overlap, a live scan keeps
+  folders under the outermost input, even if a nested path contains `..`
+  or starts another checkout. If the same folder is named by both an
+  absolute path and an ordinary relative path, live classification uses
+  the relative name.
   Saved exports do not record the checkout, so each absolute or `..` input
   is its own root. Export the whole project to keep the names of its
-  top-level folders.
-  The CLI reads `.gitattributes` in its working directory.
+  top-level folders. A live scan distinguishes absolute and relative paths
+  even when their displayed labels share a prefix. Test density, context
+  selection and handoff use that distinction too, before any redaction.
+  When a saved row could belong to either root, analysis warns you.
+  Test density uses those rows' saved labels, and analysis omits the
+  effort estimate. The CLI refuses to write a report over a possible
+  local source even when the label is ambiguous. If a relative input
+  contains `..` and cannot be matched inside the replay directory, use
+  a fresh output directory to avoid replacing a file of the same name.
+  Analyze the original paths or export them separately.
+  Replay treats a saved input such as `D:/build/app` as a Windows
+  path. If `D:` is a literal directory on Unix, analyze the live path
+  to keep the folder names above `app` in the classification.
+  An effort estimate needs the original file names and scan roots. A
+  redacted export, a stripped prefix, or missing or repeated export
+  metadata leaves those names uncertain. Analysis reports a warning,
+  marks the result partial and omits the estimate. A gate on vendored
+  lines then sees a missing field. Use the source paths or a fresh
+  unredacted export with metadata to check a policy that requires it.
+  On replay, only matched local files with original relative names can
+  supply generated-file markers. A disjoint absolute or `..` input does
+  not block a relative file's marker. If a filter removed a parent row,
+  its embedded languages can still use the file's marker. They share one
+  slot in the marker file limit and stay out of parent-only reports.
+  With live paths or a standalone export, the CLI reads `.gitattributes` in
+  its working directory. With a run directory or its `receipt.json`, the
+  CLI uses the run directory. When several live inputs name the same
+  folder or file, patterns match its physical name relative to the rules
+  directory, or its scan name outside that directory. A single alias and
+  a saved export keep their original spelling.
   Library and FFI scans use the first input directory, or the parent of
   the first input file. They do not search parent directories for more rules.
 - A low-entropy sample shortened by the remaining `--max-bytes` budget
@@ -2783,6 +2832,12 @@ also be a socket. For example,
 `tokmd analyze . --format json | tokmd gate /dev/stdin --policy tokmd-gate.toml`
 checks the analysis produced by the first command. A baseline selected through
 `tokmd.toml` must resolve to a regular file.
+
+For a rule on `/effort/size_basis/vendored_lines`, run
+`tokmd gate src --preset estimate --policy tokmd-gate.toml`. Both
+`estimate` and `bun-ub` request effort when computing an analysis.
+If the field is missing, check the warnings from `tokmd analyze` with the
+same input and preset. A saved analysis receipt keeps its original fields.
 
 | Option | Description | Default |
 | :--- | :--- | :--- |

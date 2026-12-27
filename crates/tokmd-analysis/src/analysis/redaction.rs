@@ -26,16 +26,36 @@ use super::{AnalysisOutputs, ScanRoots, receipt};
 ///
 /// Rejects [`RedactMode::None`]. Use [`crate::analyze`] for ordinary analysis.
 pub fn analyze_redacted_inventory(
+    export: ExportData,
+    source: AnalysisSource,
+    args: AnalysisArgsMeta,
+    mode: RedactMode,
+    notice: &str,
+) -> Result<AnalysisReceipt> {
+    analyze_redacted_selection(export, source, args, mode, notice, None)
+}
+
+/// Use the live selection to distinguish absolute and relative inputs before redaction.
+///
+/// # Errors
+///
+/// Rejects an unredacted mode just like [analyze_redacted_inventory].
+pub fn analyze_redacted_selection(
     mut export: ExportData,
     mut source: AnalysisSource,
     args: AnalysisArgsMeta,
     mode: RedactMode,
     notice: &str,
+    selection: Option<&tokmd_scan::__cli::AnalysisSelection>,
 ) -> Result<AnalysisReceipt> {
     ensure!(mode != RedactMode::None, "Expected a redacted inventory");
     // Classification needs the inputs before their labels are hashed.
-    let inputs: Vec<_> = source.inputs.iter().map(PathBuf::from).collect();
-    let roots = ScanRoots::new(&inputs, Some(Path::new(".")));
+    let roots = if let Some(live) = selection {
+        ScanRoots::new(live.inputs(), Some(Path::new("."))).with_sources(live.sources())
+    } else {
+        let inputs: Vec<_> = source.inputs.iter().map(PathBuf::from).collect();
+        ScanRoots::new(&inputs, Some(Path::new(".")))
+    };
     for input in &mut source.inputs {
         *input = redact_receipt_path(input);
     }

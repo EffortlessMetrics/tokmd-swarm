@@ -5,12 +5,13 @@ use std::sync::Arc;
 use crate::cli;
 use crate::error_hints::JsonlData;
 use anyhow::{Context, Result};
+use tokmd_analysis::__cli::SavedInputs;
 use tokmd_model as model;
 use tokmd_scan as scan;
 
 #[derive(Debug, Clone)]
 pub(crate) struct ExportMetaLite {
-    original_paths: bool,
+    original_names: bool,
     /// The recorded paths of the original scan.
     inputs: Vec<PathBuf>,
     pub(crate) schema_version: Option<u32>,
@@ -23,7 +24,7 @@ pub(crate) struct ExportMetaLite {
 impl Default for ExportMetaLite {
     fn default() -> Self {
         Self {
-            original_paths: false,
+            original_names: false,
             inputs: Vec::new(),
             schema_version: None,
             generated_at_ms: None,
@@ -64,12 +65,26 @@ impl ExportBundle {
             Some(selection) => {
                 tokmd_analysis::__scan::analyze_scanned(ctx, request, &selection, None)
             }
-            None => tokmd_analysis::__scan::analyze_saved(
-                ctx,
-                request,
-                self.meta.original_paths,
-                &self.meta.inputs,
-            ),
+            None => {
+                let mut request = request;
+                let omit_effort = !self.meta.original_names && request.effort.is_some();
+                if omit_effort {
+                    request.effort = None;
+                }
+                let mut receipt = tokmd_analysis::__scan::analyze_saved(
+                    ctx,
+                    request,
+                    self.meta.original_names,
+                    &self.meta.inputs,
+                )?;
+                if omit_effort {
+                    receipt.warnings.push(
+                        "effort estimate omitted because the saved export lacks verified original path labels. Analyze the source paths or use an unredacted export with metadata and no stripped prefix".into(),
+                    );
+                    receipt.status = tokmd_types::ScanStatus::Partial;
+                }
+                Ok(receipt)
+            }
         }
     }
 }
@@ -378,8 +393,13 @@ fn load_export_from_file(
             .filter(|path| !path.as_os_str().is_empty())
             .unwrap_or_else(|| Path::new(".")),
     )?;
-    if meta.original_paths && !targets.is_empty() {
-        protect_saved_sources(&root, &export.rows, targets)?;
+    if meta.original_names && !targets.is_empty() {
+        protect_saved_sources(
+            &root,
+            &export.rows,
+            targets,
+            &SavedInputs::new(&meta.inputs),
+        )?;
     }
     export.module_roots = meta.module_roots.clone();
     export.module_depth = meta.module_depth;
@@ -395,50 +415,64 @@ fn load_export_from_file(
     })
 }
 
-/// A local parent in a saved inventory is an input too. Compare the
+/// A local source (even an orphan child's file) is an input too. Compare the
 /// original names against the same physical root used by replay.
 fn protect_saved_sources(
     root: &Path,
     rows: &[tokmd_types::FileRow],
     targets: &[PathBuf],
+    inputs: &SavedInputs,
 ) -> Result<()> {
     let root = root.canonicalize()?;
     let relative = targets
         .iter()
         .filter_map(|target| target.strip_prefix(&root).ok())
         .collect::<BTreeSet<_>>();
-    // Even a parent that replay will skip (e.g. a symlink) can name
+    // Even a row that replay will skip (e.g. a symlink) can name
     // existing source data. Only probe aliases during an actual replacement.
     let existing: Vec<_> = targets
         .iter()
-        .filter_map(|path| crate::context_pack::file_identity(path))
+        .filter_map(|path| crate::context_pack::file_identity(path).map(|id| (path, id)))
         .collect();
     if relative.is_empty() && existing.is_empty() {
         return Ok(());
     }
-    for row in rows
-        .iter()
-        .filter(|row| row.kind == tokmd_types::FileKind::Parent)
-    {
+    for row in rows {
         if cfg!(windows) && row.path.contains(['\\', ':']) {
             continue;
         }
         let path = Path::new(&row.path);
         let path = path.strip_prefix(".").unwrap_or(path);
-        if !path
+        if !inputs.may_be_local(path) || path.has_root() {
+            continue;
+        }
+        let matches_existing = |file: &Path| {
+            crate::context_pack::file_identity(file)
+                .is_some_and(|id| existing.iter().any(|(_, target)| *target == id))
+        };
+        let conflicts = if path
             .components()
             .all(|part| matches!(part, std::path::Component::Normal(_)))
         {
-            continue;
-        }
-        let conflicts = relative.contains(path)
-            || (!existing.is_empty()
-                && crate::context_pack::file_identity(&root.join(path))
-                    .is_some_and(|id| existing.contains(&id)));
+            relative.contains(path) || (!existing.is_empty() && matches_existing(&root.join(path)))
+        } else if existing.is_empty() {
+            false
+        } else if let Some(file) = bounded_source(&root, path) {
+            matches_existing(&file)
+        } else {
+            // Do not follow a saved parent outside the replay root. When
+            // identity is uncertain, only withhold same-name replacements.
+            existing.iter().any(|(target, _)| {
+                target
+                    .file_name()
+                    .zip(path.file_name())
+                    .is_some_and(|(a, b)| a.eq_ignore_ascii_case(b))
+            })
+        };
         anyhow::ensure!(
             !conflicts,
             scan::__cli::DestinationError(format!(
-                "Output would replace the saved source {}. Choose a different analysis directory",
+                "Output could replace the saved source {}. Choose a different analysis directory",
                 root.join(path).display()
             ))
         );
@@ -446,20 +480,34 @@ fn protect_saved_sources(
     Ok(())
 }
 
-fn relative_root(path: &str) -> bool {
+/// Resolve each segment before stepping to its physical parent. Keep
+/// every result inside the replay root. Never use it to read a marker.
+fn bounded_source(root: &Path, path: &Path) -> Option<PathBuf> {
     use std::path::Component;
-    !path.is_empty()
-        && !path.starts_with(['/', '\\'])
-        && path.as_bytes().get(1) != Some(&b':')
-        && Path::new(path)
-            .components()
-            .all(|part| matches!(part, Component::Normal(_) | Component::CurDir))
+    let mut relative = PathBuf::new();
+    for component in path.components() {
+        match component {
+            Component::Normal(name) => relative.push(name),
+            Component::ParentDir => {
+                let folder = scan::canonicalize_bounded_path(root, &relative).ok()?;
+                if !folder.is_dir() {
+                    return None;
+                }
+                relative = folder.parent()?.strip_prefix(root).ok()?.to_owned();
+            }
+            Component::CurDir => {}
+            _ => return None,
+        }
+    }
+    scan::canonicalize_bounded_path(root, relative).ok()
 }
 
-fn original_paths(args: &tokmd_types::ExportArgsMeta) -> bool {
+fn original_names(args: &tokmd_types::ExportArgsMeta, paths: &[PathBuf]) -> bool {
     args.redact == tokmd_types::RedactMode::None
         && args.strip_prefix.is_none()
         && !args.strip_prefix_redacted
+        && !paths.is_empty()
+        && paths.iter().all(|path| !path.as_os_str().is_empty())
 }
 
 fn load_export_jsonl_content(content: &str) -> Result<(tokmd_types::ExportData, ExportMetaLite)> {
@@ -496,25 +544,19 @@ fn load_export_jsonl_content(content: &str) -> Result<(tokmd_types::ExportData, 
                         line: index + 1,
                         section: "metadata arguments",
                     })?;
-                // An absolute scan root loses its leading separator in the
-                // serialized row label. Never bind it to a relative namesake.
-                meta.original_paths = !seen_meta
+                let complete_paths = value
+                    .pointer("/scan/paths")
+                    .and_then(serde_json::Value::as_array)
+                    .is_some_and(|paths| paths.len() == meta.inputs.len());
+                meta.original_names = !seen_meta
                     && rows.is_empty()
-                    && original_paths(&parsed)
-                    && value
-                        .pointer("/scan/paths")
-                        .and_then(serde_json::Value::as_array)
-                        .is_some_and(|paths| {
-                            !paths.is_empty()
-                                && paths
-                                    .iter()
-                                    .all(|path| path.as_str().is_some_and(relative_root))
-                        });
+                    && complete_paths
+                    && original_names(&parsed, &meta.inputs);
                 meta.module_roots = parsed.module_roots.clone();
                 meta.module_depth = parsed.module_depth;
                 meta.children = parsed.children;
             } else {
-                meta.original_paths = false;
+                meta.original_names = false;
             }
             seen_meta = true;
             continue;
@@ -541,11 +583,10 @@ fn load_export_jsonl_content(content: &str) -> Result<(tokmd_types::ExportData, 
 fn load_export_json_content(content: &str) -> Result<(tokmd_types::ExportData, ExportMetaLite)> {
     // Try ExportReceipt wrapper first
     if let Ok(receipt) = serde_json::from_str::<tokmd_types::ExportReceipt>(content) {
+        let inputs: Vec<_> = receipt.scan.paths.into_iter().map(PathBuf::from).collect();
         let meta = ExportMetaLite {
-            original_paths: original_paths(&receipt.args)
-                && !receipt.scan.paths.is_empty()
-                && receipt.scan.paths.iter().all(|path| relative_root(path)),
-            inputs: receipt.scan.paths.into_iter().map(PathBuf::from).collect(),
+            original_names: original_names(&receipt.args, &inputs),
+            inputs,
             schema_version: Some(receipt.schema_version),
             generated_at_ms: Some(receipt.generated_at_ms),
             module_roots: receipt.args.module_roots.clone(),
@@ -590,8 +631,48 @@ mod tests {
         let mut row = sample_row();
         row.path = "ANALYSIS.JSON".into();
         let alias = root.join(&row.path);
-        let conflict = protect_saved_sources(&root, &[row], &[target]).is_err();
+        let conflict =
+            protect_saved_sources(&root, &[row], &[target], &SavedInputs::default()).is_err();
         assert_eq!(conflict, alias.is_file());
+        Ok(())
+    }
+
+    #[test]
+    fn mixed_export_protects_local_sources_including_orphans() -> Result<()> {
+        let dir = tempfile::tempdir()?;
+        let root = dir.path().canonicalize()?;
+        let inputs = SavedInputs::new(&[PathBuf::from("out"), PathBuf::from("../sibling")]);
+        let target = root.join("out/analysis.json");
+        std::fs::create_dir(root.join("out"))?;
+        std::fs::write(&target, "keep")?;
+        for kind in [FileKind::Parent, FileKind::Child] {
+            let mut row = sample_row();
+            row.kind = kind;
+            row.path = "out/analysis.json".into();
+            let result =
+                protect_saved_sources(&root, &[row], std::slice::from_ref(&target), &inputs);
+            assert!(result.is_err());
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn unresolved_parent_names_guard_only_existing_same_name_outputs() -> Result<()> {
+        let dir = tempfile::tempdir()?;
+        let root = dir.path().canonicalize()?;
+        let inputs = SavedInputs::new(&[PathBuf::from("../other")]);
+        let target = root.join("analysis.json");
+        let mut row = sample_row();
+        row.path = "../other/analysis.json".into();
+        let rows = [row];
+        let targets = std::slice::from_ref(&target);
+        assert!(bounded_source(&root, Path::new("../other/analysis.json")).is_none());
+        protect_saved_sources(&root, &rows, targets, &inputs)?;
+        std::fs::write(&target, "old")?;
+        assert!(protect_saved_sources(&root, &rows, targets, &inputs).is_err());
+        let other = root.join("analysis.md");
+        std::fs::write(&other, "unrelated")?;
+        protect_saved_sources(&root, &rows, &[other], &inputs)?;
         Ok(())
     }
 

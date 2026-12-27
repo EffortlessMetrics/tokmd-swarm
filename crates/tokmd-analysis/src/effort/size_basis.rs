@@ -1,10 +1,10 @@
-use std::collections::BTreeMap;
-use std::path::PathBuf;
+use std::collections::{BTreeMap, BTreeSet};
 
 use super::classify::{ClassKind, FileKind, classify_row, load_gitattributes, tag_name};
 use crate::analysis::Inventory;
 use tokmd_analysis_types::normalize_path;
 use tokmd_analysis_types::{EffortSizeBasis, EffortTagSizeRow};
+use tokmd_types::{FileKind as RowKind, FileRow};
 
 #[derive(Debug)]
 pub struct SizeBasisResult {
@@ -12,42 +12,73 @@ pub struct SizeBasisResult {
     pub source_confidence: f64,
 }
 
-// Display labels can lose an absolute path's leading slash. Only a live
-// scan knows how to recover it. Rootless receipts never read a host file.
-fn source_file(inventory: &Inventory<'_>, label: &str) -> anyhow::Result<Option<PathBuf>> {
-    let root = inventory.root;
-    if root.as_os_str().is_empty() {
-        return Ok(None);
+// Parents already include their embedded languages. A filtered export
+// can retain several child rows without their parent, in any order.
+// Index only paths with children so parent-only scans need no extra storage.
+fn orphan_paths(rows: &[FileRow]) -> BTreeSet<&str> {
+    let mut paths: BTreeSet<_> = rows
+        .iter()
+        .filter(|row| row.kind == RowKind::Child)
+        .map(|row| row.path.as_str())
+        .collect();
+    if !paths.is_empty() {
+        for row in rows.iter().filter(|row| row.kind == RowKind::Parent) {
+            paths.remove(row.path.as_str());
+        }
     }
-    Ok(Some(match inventory.sources {
-        Some(sources) => root.join(sources.resolve(label)?),
-        None => root.join(normalize_path(label, root)),
-    }))
+    paths
 }
 
 pub(super) fn build_size_basis(inventory: &Inventory<'_>) -> anyhow::Result<SizeBasisResult> {
     let attributes_root = inventory.attributes_root;
     let rules = load_gitattributes(attributes_root);
+    let physical_root = std::cell::OnceCell::new();
     let mut total_lines = 0usize;
     let mut generated_lines = 0usize;
     let mut vendored_lines = 0usize;
     let mut by_tag: BTreeMap<String, (usize, usize)> = BTreeMap::new();
     let mut unknown_lines = 0usize;
 
+    let orphans = orphan_paths(&inventory.export.rows);
     for row in &inventory.export.rows {
-        let file = source_file(inventory, &row.path)?;
-        let normalized = match file
-            .as_deref()
-            .and_then(|p| p.strip_prefix(attributes_root).ok())
-        {
-            Some(relative) => relative.to_string_lossy().replace('\\', "/"),
-            None => normalize_path(&row.path, attributes_root),
+        if row.kind == RowKind::Child && !orphans.contains(row.path.as_str()) {
+            continue;
+        }
+        let source = inventory.marker_path(&row.path)?;
+        let file = source.as_deref().map(|path| inventory.root.join(path));
+        let anchored = inventory.roots.checked(&row.path)?;
+        let shared = if rules.is_empty() {
+            None
+        } else {
+            file.as_deref()
+                .and_then(|p| inventory.roots.shared_target(p))
+        };
+        let normalized = if let Some(target) = shared {
+            let root = physical_root.get_or_init(|| {
+                attributes_root
+                    .canonicalize()
+                    .unwrap_or_else(|_| attributes_root.to_owned())
+            });
+            // Outside the rules directory use the stable scan name, so
+            // patterns cannot accidentally match a host directory.
+            match target.strip_prefix(root) {
+                Ok(relative) => relative.to_string_lossy().replace('\\', "/"),
+                Err(_) => anchored.trim_start_matches('/').to_owned(),
+            }
+        } else {
+            match file
+                .as_deref()
+                .and_then(|p| p.strip_prefix(attributes_root).ok())
+            {
+                Some(relative) => relative.to_string_lossy().replace('\\', "/"),
+                None => normalize_path(&row.path, attributes_root),
+            }
         };
         let (class, tag) = classify_row(
             attributes_root,
             &normalized,
             &rules,
-            &inventory.roots.anchor(&row.path),
+            &anchored,
             row,
             file.as_deref(),
         );

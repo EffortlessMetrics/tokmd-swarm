@@ -18,6 +18,7 @@ mod scan_roots;
 #[cfg(any(feature = "walk", feature = "content"))]
 pub(crate) use files::file_label;
 pub(crate) use inventory::Inventory;
+pub use saved::SavedInputs;
 #[cfg(feature = "git")]
 pub(crate) use scan::Scan;
 pub use scan_roots::ScanRoots;
@@ -27,7 +28,7 @@ mod saved;
 mod setup;
 
 use outputs::AnalysisOutputs;
-pub use redaction::analyze_redacted_inventory;
+pub use redaction::{analyze_redacted_inventory, analyze_redacted_selection};
 
 /// Canonical preset enum for analysis orchestration.
 pub type AnalysisPreset = PresetKind;
@@ -151,6 +152,7 @@ fn analyze_input(
         Input::Scanned(live, attributes_root) => (Some(live), attributes_root),
         _ => (None, None),
     };
+    let replay;
     let live = scanned.map(|scan| (ctx.root.as_path(), scan.inputs(), scan.sources()));
     let mut inventory = Inventory::new(&ctx.root, &ctx.export, live);
     #[cfg(feature = "effort")]
@@ -161,6 +163,9 @@ fn analyze_input(
     let _ = attributes_root;
     if let Input::Unbound { inputs, .. } = input {
         inventory.roots = ScanRoots::new(inputs, None);
+        if inventory.roots.has_ambiguous_parent(&ctx.export.rows) {
+            warnings.push("saved export has ambiguous scan roots. Test density uses the saved labels. Analyze the original paths or export them separately".to_string());
+        }
     }
     let mut derived = setup::build_derived(&inventory, &req);
     let source = setup::source_with_signature(ctx.source, derived.integrity.hash.clone());
@@ -179,19 +184,27 @@ fn analyze_input(
         ),
         _ => (ctx.root.as_path(), None),
     };
-    let replay;
     let discovered;
     let (file_slice, file_export, near_export) = match input {
-        Input::Unbound { original_paths, .. } => {
+        Input::Unbound {
+            original_paths,
+            inputs,
+        } => {
             replay = saved::select(
                 inventory.root,
                 &ctx.export,
-                original_paths,
+                original_paths.then(|| SavedInputs::new(inputs)),
                 &plan,
                 &req,
                 &mut warnings,
             );
-            match &replay {
+            #[cfg(feature = "effort")]
+            {
+                inventory.saved_files = Some(replay.as_ref().map_or(&[], |saved| {
+                    saved.marker_files.as_deref().unwrap_or(&saved.files)
+                }));
+            }
+            match replay.as_ref().filter(|saved| !saved.files.is_empty()) {
                 Some(saved) => (
                     Some(saved.files.as_slice()),
                     saved.inventory.as_ref(),
