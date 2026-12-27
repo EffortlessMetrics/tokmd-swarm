@@ -29,8 +29,7 @@ fn extract_item_name(trimmed: &str) -> Option<String> {
     if let Some(rest) = trimmed.strip_prefix("func ") {
         let rest = if rest.starts_with('(') {
             // Method receiver: skip to closing paren
-            let close = rest.find(')')?;
-            rest[close + 1..].trim_start()
+            rest.split_once(')')?.1.trim_start()
         } else {
             rest
         };

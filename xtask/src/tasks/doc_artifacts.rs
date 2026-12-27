@@ -799,13 +799,12 @@ fn inline_code_spans(content: &str) -> Vec<String> {
         }
 
         let mut rest = line;
-        while let Some(start) = rest.find('`') {
-            let after_start = &rest[start + 1..];
-            let Some(end) = after_start.find('`') else {
+        while let Some((_, after_start)) = rest.split_once('`') {
+            let Some((span, tail)) = after_start.split_once('`') else {
                 break;
             };
-            spans.push(after_start[..end].to_string());
-            rest = &after_start[end + 1..];
+            spans.push(span.to_string());
+            rest = tail;
         }
     }
     spans
@@ -906,6 +905,23 @@ mod tests {
     use std::fs;
 
     use super::*;
+
+    #[test]
+    fn inline_code_spans_handle_delimiter_boundaries() {
+        for (content, expected) in [
+            ("", vec![]),
+            ("`", vec![]),
+            ("``", vec![""]),
+            ("`a`", vec!["a"]),
+            ("`a``b` `open", vec!["a", "b"]),
+            ("\u{e9}`\u{e9}`\u{e9}", vec!["\u{e9}"]),
+            // Spans do not cross lines, and fenced lines are skipped.
+            ("`a\nb`", vec![]),
+            ("```\n`a`\n```\n`b`", vec!["b"]),
+        ] {
+            assert_eq!(inline_code_spans(content), expected, "{content:?}");
+        }
+    }
 
     #[test]
     fn valid_fixture_passes() {

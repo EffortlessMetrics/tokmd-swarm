@@ -287,8 +287,8 @@ fn workflow_contract_by_label(label: &str) -> Option<&'static WorkflowContract> 
     }
 }
 
-fn source_path<'a>(args: &'a ProofWorkflowStatusArgs, role: &str) -> &'a Path {
-    match role {
+fn source_path<'a>(args: &'a ProofWorkflowStatusArgs, role: &str) -> Result<&'a Path> {
+    let path = match role {
         "proof_policy" => &args.proof_policy,
         "proof_plan" => &args.proof_plan,
         "proof_run_summary" => &args.proof_run_summary,
@@ -300,8 +300,9 @@ fn source_path<'a>(args: &'a ProofWorkflowStatusArgs, role: &str) -> &'a Path {
         "proof_execution_artifacts_check" => &args.proof_execution_artifacts_check,
         "proof_executor_observation" => &args.proof_executor_observation,
         "proof_executor_observation_collection" => &args.proof_executor_observation_collection,
-        _ => unreachable!("unknown proof workflow source role: {role}"),
-    }
+        _ => bail!("unknown proof workflow source role: {role}"),
+    };
+    Ok(path)
 }
 
 fn load_sources(
@@ -310,7 +311,7 @@ fn load_sources(
 ) -> Result<Vec<SourceArtifact>> {
     roles
         .iter()
-        .map(|role| load_source_artifact(*role, source_path(args, role.role)))
+        .map(|role| load_source_artifact(*role, source_path(args, role.role)?))
         .collect()
 }
 
@@ -921,5 +922,57 @@ mod tests {
             recommended_exit_code(&statuses, &SCOPED_COVERAGE_REQUIRED_STATUSES),
             9
         );
+    }
+
+    fn status_args() -> ProofWorkflowStatusArgs {
+        ProofWorkflowStatusArgs {
+            workflow_kind: ProofWorkflowKind::FastProofRun,
+            statuses: Vec::new(),
+            proof_policy: "missing/proof_policy.json".into(),
+            proof_plan: "missing/proof_plan.json".into(),
+            proof_run_summary: "missing/proof_run_summary.json".into(),
+            proof_run_artifacts_check: "missing/proof_run_artifacts_check.json".into(),
+            proof_run_observation: "missing/proof_run_observation.json".into(),
+            affected: "missing/affected.json".into(),
+            executor_summary: "missing/executor_summary.json".into(),
+            executor_manifest: "missing/executor_manifest.json".into(),
+            proof_execution_artifacts_check: "missing/proof_execution_artifacts_check.json".into(),
+            proof_executor_observation: "missing/proof_executor_observation.json".into(),
+            proof_executor_observation_collection:
+                "missing/proof_executor_observation_collection.json".into(),
+            json: "missing/status.json".into(),
+            summary_md: None,
+            env_output: None,
+        }
+    }
+
+    #[test]
+    fn every_declared_source_role_resolves_to_its_own_argument() -> Result<()> {
+        let args = status_args();
+        for contract in [&FAST_PROOF_CONTRACT, &SCOPED_COVERAGE_CONTRACT] {
+            for role in contract.sources {
+                let expected = format!("missing/{}.json", role.role);
+                assert_eq!(source_path(&args, role.role)?, Path::new(&expected));
+            }
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn undeclared_source_role_is_an_error() -> Result<()> {
+        const UNKNOWN: &[SourceRole] = &[SourceRole {
+            role: "other",
+            expected_schema: "tokmd.other.v1",
+        }];
+
+        let Err(error) = load_sources(&status_args(), UNKNOWN) else {
+            bail!("an unknown source role should fail");
+        };
+
+        assert_eq!(
+            error.to_string(),
+            "unknown proof workflow source role: other"
+        );
+        Ok(())
     }
 }

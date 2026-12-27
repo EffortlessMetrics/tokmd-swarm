@@ -82,6 +82,9 @@ Choose a fresh output directory when preparing files to share.
 tokmd run src --redact all --analysis receipt --output-dir shared-run
 ```
 
+A configured `redact` mode also applies to `tokmd run`. Pass `--redact` to
+override it.
+
 Both analysis reports use only the scan inventory. They preserve counts,
 directory depths and test classification. The JSON status is `partial`, and
 the Markdown report explains why. File content, Git history and name-based

@@ -459,63 +459,6 @@ line = 620
 column = 8
 
 [[allow]]
-id = "panic-20738"
-path = "xtask/src/tasks/ast_shadow_check.rs"
-family = "unreachable"
-classification = "tooling"
-owner = "xtask"
-explanation = "xtask helper; migrate to fallible path in follow-up"
-expires = "2026-12-31"
-
-[allow.selector]
-kind = "macro_invocation"
-container = "validate_ast_shadow_dir"
-callee = "unreachable"
-receiver_fingerprint = "\"known AST shadow artifact kind\""
-
-[allow.last_seen]
-line = 93
-column = 17
-
-[[allow]]
-id = "panic-20739"
-path = "xtask/src/tasks/ast_shadow_check.rs"
-family = "element_indexing"
-classification = "tooling"
-owner = "xtask"
-explanation = "xtask helper; migrate to fallible path in follow-up"
-expires = "2026-12-31"
-
-[allow.selector]
-kind = "indexing"
-container = "is_absolute_like::<closure-0>"
-callee = "[]"
-receiver_fingerprint = "prefix[0]"
-
-[allow.last_seen]
-line = 457
-column = 34
-
-[[allow]]
-id = "panic-20740"
-path = "xtask/src/tasks/ast_shadow_check.rs"
-family = "element_indexing"
-classification = "tooling"
-owner = "xtask"
-explanation = "xtask helper; migrate to fallible path in follow-up"
-expires = "2026-12-31"
-
-[allow.selector]
-kind = "indexing"
-container = "is_absolute_like::<closure-0>"
-callee = "[]"
-receiver_fingerprint = "prefix[1]"
-
-[allow.last_seen]
-line = 457
-column = 69
-
-[[allow]]
 id = "panic-20741"
 path = "xtask/src/tasks/ast_shadow_check.rs"
 family = "element_indexing"
@@ -723,63 +666,6 @@ receiver_fingerprint = "tempfile :: tempdir ()"
 [allow.last_seen]
 line = 891
 column = 19
-
-[[allow]]
-id = "panic-20752"
-path = "xtask/src/tasks/ast_shadow_compare.rs"
-family = "unreachable"
-classification = "tooling"
-owner = "xtask"
-explanation = "xtask helper; migrate to fallible path in follow-up"
-expires = "2026-12-31"
-
-[allow.selector]
-kind = "macro_invocation"
-container = "add_landmark_kind_counts"
-callee = "unreachable"
-receiver_fingerprint = "\"unexpected landmark diff field\""
-
-[allow.last_seen]
-line = 448
-column = 17
-
-[[allow]]
-id = "panic-20753"
-path = "xtask/src/tasks/ast_shadow_compare.rs"
-family = "element_indexing"
-classification = "tooling"
-owner = "xtask"
-explanation = "xtask helper; migrate to fallible path in follow-up"
-expires = "2026-12-31"
-
-[allow.selector]
-kind = "indexing"
-container = "heuristic_rust_landmarks"
-callee = "[]"
-receiver_fingerprint = "lines[line_index]"
-
-[allow.last_seen]
-line = 728
-column = 19
-
-[[allow]]
-id = "panic-20754"
-path = "xtask/src/tasks/ast_shadow_compare.rs"
-family = "range_indexing"
-classification = "tooling"
-owner = "xtask"
-explanation = "xtask helper; migrate to fallible path in follow-up"
-expires = "2026-12-31"
-
-[allow.selector]
-kind = "indexing"
-container = "heuristic_rust_landmarks"
-callee = "[]"
-receiver_fingerprint = "lines[line_index ..= end_line - 1]"
-
-[allow.last_seen]
-line = 734
-column = 43
 
 [[allow]]
 id = "panic-20755"
@@ -1656,25 +1542,6 @@ line = 1382
 column = 19
 
 [[allow]]
-id = "panic-20826"
-path = "xtask/src/tasks/ci_plan.rs"
-family = "element_indexing"
-classification = "tooling"
-owner = "xtask"
-explanation = "xtask helper; migrate to fallible path in follow-up"
-expires = "2026-12-31"
-
-[allow.selector]
-kind = "indexing"
-container = "percentile"
-callee = "[]"
-receiver_fingerprint = "sorted[rank . min (sorted . len () - 1)]"
-
-[allow.last_seen]
-line = 919
-column = 4
-
-[[allow]]
 id = "panic-20827"
 path = "xtask/src/tasks/ci_plan.rs"
 family = "element_indexing"
@@ -2207,63 +2074,6 @@ line = 768
 column = 12
 
 [[allow]]
-id = "panic-20855"
-path = "xtask/src/tasks/ci_route.rs"
-family = "element_indexing"
-classification = "tooling"
-owner = "xtask"
-explanation = "xtask helper; migrate to fallible path in follow-up"
-expires = "2026-12-31"
-
-[allow.selector]
-kind = "indexing"
-container = "looks_like_absolute_path::<closure-1>"
-callee = "[]"
-receiver_fingerprint = "normalized . as_bytes ()[0]"
-
-[allow.last_seen]
-line = 583
-column = 23
-
-[[allow]]
-id = "panic-20856"
-path = "xtask/src/tasks/ci_route.rs"
-family = "element_indexing"
-classification = "tooling"
-owner = "xtask"
-explanation = "xtask helper; migrate to fallible path in follow-up"
-expires = "2026-12-31"
-
-[allow.selector]
-kind = "indexing"
-container = "looks_like_absolute_path::<closure-1>"
-callee = "[]"
-receiver_fingerprint = "normalized . as_bytes ()[1]"
-
-[allow.last_seen]
-line = 581
-column = 23
-
-[[allow]]
-id = "panic-20857"
-path = "xtask/src/tasks/ci_route.rs"
-family = "element_indexing"
-classification = "tooling"
-owner = "xtask"
-explanation = "xtask helper; migrate to fallible path in follow-up"
-expires = "2026-12-31"
-
-[allow.selector]
-kind = "indexing"
-container = "looks_like_absolute_path::<closure-1>"
-callee = "[]"
-receiver_fingerprint = "normalized . as_bytes ()[2]"
-
-[allow.last_seen]
-line = 582
-column = 23
-
-[[allow]]
 id = "panic-20858"
 path = "xtask/src/tasks/ci_runner_health.rs"
 family = "expect"
@@ -2452,139 +2262,6 @@ receiver_fingerprint = "to_pretty_json (& receipt)"
 [allow.last_seen]
 line = 345
 column = 19
-
-[[allow]]
-id = "panic-20868"
-path = "xtask/src/tasks/ci_runner_health.rs"
-family = "element_indexing"
-classification = "tooling"
-owner = "xtask"
-explanation = "xtask helper; migrate to fallible path in follow-up"
-expires = "2026-12-31"
-
-[allow.selector]
-kind = "indexing"
-container = "looks_like_absolute_path::<closure-1>"
-callee = "[]"
-receiver_fingerprint = "normalized . as_bytes ()[0]"
-
-[allow.last_seen]
-line = 293
-column = 23
-
-[[allow]]
-id = "panic-20869"
-path = "xtask/src/tasks/ci_runner_health.rs"
-family = "element_indexing"
-classification = "tooling"
-owner = "xtask"
-explanation = "xtask helper; migrate to fallible path in follow-up"
-expires = "2026-12-31"
-
-[allow.selector]
-kind = "indexing"
-container = "looks_like_absolute_path::<closure-1>"
-callee = "[]"
-receiver_fingerprint = "normalized . as_bytes ()[1]"
-
-[allow.last_seen]
-line = 291
-column = 23
-
-[[allow]]
-id = "panic-20870"
-path = "xtask/src/tasks/ci_runner_health.rs"
-family = "element_indexing"
-classification = "tooling"
-owner = "xtask"
-explanation = "xtask helper; migrate to fallible path in follow-up"
-expires = "2026-12-31"
-
-[allow.selector]
-kind = "indexing"
-container = "looks_like_absolute_path::<closure-1>"
-callee = "[]"
-receiver_fingerprint = "normalized . as_bytes ()[2]"
-
-[allow.last_seen]
-line = 292
-column = 23
-
-[[allow]]
-id = "panic-20871"
-path = "xtask/src/tasks/clippy_exceptions.rs"
-family = "range_indexing"
-classification = "tooling"
-owner = "xtask"
-explanation = "xtask helper; migrate to fallible path in follow-up"
-expires = "2026-12-31"
-
-[allow.selector]
-kind = "indexing"
-container = "extract_policy_id"
-callee = "[]"
-receiver_fingerprint = "reason[idx + needle . len () ..]"
-
-[allow.last_seen]
-line = 288
-column = 16
-
-[[allow]]
-id = "panic-20872"
-path = "xtask/src/tasks/clippy_exceptions.rs"
-family = "range_indexing"
-classification = "tooling"
-owner = "xtask"
-explanation = "xtask helper; migrate to fallible path in follow-up"
-expires = "2026-12-31"
-
-[allow.selector]
-kind = "indexing"
-container = "extract_policy_id"
-callee = "[]"
-receiver_fingerprint = "rest[.. end]"
-
-[allow.last_seen]
-line = 293
-column = 14
-
-[[allow]]
-id = "panic-20873"
-path = "xtask/src/tasks/clippy_exceptions.rs"
-family = "range_indexing"
-classification = "tooling"
-owner = "xtask"
-explanation = "xtask helper; migrate to fallible path in follow-up"
-expires = "2026-12-31"
-
-[allow.selector]
-kind = "indexing"
-container = "extract_reason"
-callee = "[]"
-receiver_fingerprint = "line[idx + needle . len () ..]"
-
-[allow.last_seen]
-line = 277
-column = 16
-
-[[allow]]
-id = "panic-20874"
-path = "xtask/src/tasks/clippy_exceptions.rs"
-family = "range_indexing"
-classification = "tooling"
-owner = "xtask"
-explanation = "xtask helper; migrate to fallible path in follow-up"
-expires = "2026-12-31"
-
-[allow.selector]
-kind = "indexing"
-container = "extract_reason"
-callee = "[]"
-receiver_fingerprint = "rest[.. end]"
-
-[allow.last_seen]
-line = 282
-column = 9
 
 [[allow]]
 id = "panic-20875"
@@ -4181,63 +3858,6 @@ receiver_fingerprint = "serde_json :: from_str (& body)"
 [allow.last_seen]
 line = 1358
 column = 8
-
-[[allow]]
-id = "panic-20959"
-path = "xtask/src/tasks/doc_artifacts.rs"
-family = "range_indexing"
-classification = "tooling"
-owner = "xtask"
-explanation = "xtask helper; migrate to fallible path in follow-up"
-expires = "2026-12-31"
-
-[allow.selector]
-kind = "indexing"
-container = "inline_code_spans"
-callee = "[]"
-receiver_fingerprint = "after_start[.. end]"
-
-[allow.last_seen]
-line = 807
-column = 23
-
-[[allow]]
-id = "panic-20960"
-path = "xtask/src/tasks/doc_artifacts.rs"
-family = "range_indexing"
-classification = "tooling"
-owner = "xtask"
-explanation = "xtask helper; migrate to fallible path in follow-up"
-expires = "2026-12-31"
-
-[allow.selector]
-kind = "indexing"
-container = "inline_code_spans"
-callee = "[]"
-receiver_fingerprint = "after_start[end + 1 ..]"
-
-[allow.last_seen]
-line = 808
-column = 20
-
-[[allow]]
-id = "panic-20961"
-path = "xtask/src/tasks/doc_artifacts.rs"
-family = "range_indexing"
-classification = "tooling"
-owner = "xtask"
-explanation = "xtask helper; migrate to fallible path in follow-up"
-expires = "2026-12-31"
-
-[allow.selector]
-kind = "indexing"
-container = "inline_code_spans"
-callee = "[]"
-receiver_fingerprint = "rest[start + 1 ..]"
-
-[allow.last_seen]
-line = 803
-column = 31
 
 [[allow]]
 id = "panic-20963"
@@ -8931,25 +8551,6 @@ receiver_fingerprint = "parse_command_statuses (& [\"affected_status=0\" . to_st
 [allow.last_seen]
 line = 907
 column = 23
-
-[[allow]]
-id = "panic-21210"
-path = "xtask/src/tasks/proof_workflow_status.rs"
-family = "unreachable"
-classification = "tooling"
-owner = "xtask"
-explanation = "xtask helper; migrate to fallible path in follow-up"
-expires = "2026-12-31"
-
-[allow.selector]
-kind = "macro_invocation"
-container = "source_path"
-callee = "unreachable"
-receiver_fingerprint = "\"unknown proof workflow source role: {role}\""
-
-[allow.last_seen]
-line = 303
-column = 13
 
 [[allow]]
 id = "panic-21219"

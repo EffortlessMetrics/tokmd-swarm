@@ -79,8 +79,9 @@ pub fn run() -> Result<()> {
             legacy_failure.as_ref(),
         );
     }
-    config::check_selected_profile(&config_ctx, profile_name.as_deref(), legacy_failure)?;
-    commands::dispatch(cli, &resolved, &config_ctx)
+    let legacy_failure =
+        config::check_selected_profile(&config_ctx, profile_name.as_deref(), legacy_failure)?;
+    commands::dispatch(cli, &resolved, &config_ctx, legacy_failure)
 }
 
 /// Diagnostic writes are best effort. A closed stderr must not turn a

@@ -899,3 +899,64 @@ fn rust_bare_macro_words_and_const_impls_preserve_following_loops() {
         assert_single_rust_branch(&format!("fn branch() {{\n    {body}\n}}"));
     }
 }
+
+#[test]
+fn function_names_fall_back_at_missing_delimiters() {
+    let go = [
+        "func (t *T {}",
+        "func (t T)Tight() {}",
+        "func (界 T) 世() {}",
+        "func {}",
+    ];
+    assert_eq!(
+        detect_fn_spans_go(&go),
+        [
+            (0, 0, "<unknown>".to_owned()),
+            (1, 1, "Tight".to_owned()),
+            (2, 2, "世".to_owned()),
+            (3, 3, "<unknown>".to_owned()),
+        ]
+    );
+    let js = ["x => {}", "export function (a) {}", "界.on(x => {})"];
+    assert_eq!(
+        detect_fn_spans_js(&js),
+        [
+            (0, 0, "<anonymous>".to_owned()),
+            (1, 1, "function".to_owned()),
+            (2, 2, "on".to_owned()),
+        ]
+    );
+    let c = ["x) {}", "x) {", "}", "int 界(void) {", "}", "(void) {", "}"];
+    assert_eq!(
+        detect_fn_spans_c_style(&c),
+        [
+            (1, 2, "<unknown>".to_owned()),
+            (3, 4, "界".to_owned()),
+            (5, 6, "<unknown>".to_owned()),
+        ]
+    );
+}
+
+#[test]
+fn python_spans_reach_the_first_and_last_lines() {
+    let lines = [
+        "@first",
+        "",
+        "async def 界():",
+        "    pass",
+        "# note",
+        "",
+        "  @other",
+        "def ():",
+    ];
+    assert_eq!(
+        detect_fn_spans_python(&lines),
+        [(0, 6, "界".to_owned()), (7, 7, "<unknown>".to_owned())]
+    );
+}
+
+#[test]
+fn c_style_counts_need_a_brace_after_a_final_signature() {
+    assert_eq!(count_functions("c", "int f(void)"), (0, 0, 0));
+    assert_eq!(count_functions("c", "int f(void)\n{\n}"), (1, 3, 0));
+}

@@ -49,10 +49,9 @@ pub(super) fn tokenize_for_halstead<'a>(text: &'a str, ops: &Vocabulary) -> File
                 // Punctuation operators are ASCII and at most four bytes.
                 // A following identifier or symbol can begin with any Unicode scalar.
                 for byte_idx in (1..=remaining.len().min(4)).rev() {
-                    if !remaining.is_char_boundary(byte_idx) {
+                    let Some(candidate) = remaining.get(..byte_idx) else {
                         continue;
-                    }
-                    let candidate = &remaining[..byte_idx];
+                    };
                     if let Some(&op) = ops.get(candidate) {
                         *operators.entry(op).or_insert(0) += 1;
                         total_operators += 1;

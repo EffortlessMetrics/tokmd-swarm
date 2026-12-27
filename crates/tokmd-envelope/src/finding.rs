@@ -163,7 +163,7 @@ impl Finding {
         let identity = format!("{}\0{}\0{}\0{}", tool_name, self.check_id, self.code, path);
         let hash = blake3::hash(identity.as_bytes());
         let hex = hash.to_hex();
-        hex[..32].to_string()
+        hex.chars().take(32).collect()
     }
 
     /// Auto-compute and set fingerprint. Builder pattern.

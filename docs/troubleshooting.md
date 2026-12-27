@@ -457,7 +457,11 @@ line and column. `tokmd --show-config` reports this captured failure and repair
 guidance even when no profile is selected; it does not scan or produce a receipt.
 A missing legacy file remains optional. Commands without a profile selector,
 or with a matching TOML view, retain their existing successful fallback when
-the legacy file cannot be loaded.
+the legacy file cannot be loaded. The exception is `export` or `run` with a
+selected profile. If neither `--redact` nor TOML sets a redaction mode, the
+command exits with code 2 before scanning, because the unreadable file may
+request redaction. Repair the file, set `redact` in the TOML view or pass
+`--redact`.
 
 **3. Environment variable override**
 
