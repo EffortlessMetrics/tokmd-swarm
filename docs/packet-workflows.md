@@ -104,10 +104,15 @@ checkout when scanning hidden files. If `sensors/tokmd/` contains only
 generated artifacts, use `tokmd --top 8 --files --exclude sensors/tokmd`
 to inspect the checkout without them.
 
-`context.md` lists the files selected within the context budget. Open the
-source at the recorded revision to read those files. For change review,
-check the complete Git diff too. A handoff can omit every new test call
-even when the file is listed, as in the
+`context.md` lists the files selected within the context budget. Read them
+in the checkout used for the scan. A packet can record `origin/main` and
+`HEAD` literally, and both can move. When sharing a packet, save the
+resolved commits at scan time with `git rev-parse origin/main HEAD` for
+this example. Preserve modified and untracked inputs separately.
+
+For change review, also check the complete Git diff between the saved
+commits. A handoff can omit every new test call even when the file is
+listed, as in the
 [RIPR receiving check](specs/ripr-metric-profile.md#what-a-receiving-reviewer-can-recover).
 
 `packet generate` checks both refs in the selected checkout before writing.
