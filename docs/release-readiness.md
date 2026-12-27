@@ -28,10 +28,10 @@ cargo xtask publish --dry-run
 Do not reopen 1.15.0 artifact recovery because of that bounded local gap. The
 next release must close it with a terminal, adequately budgeted result.
 
-## 1.15.1 reliability controls
+## Release controls for 1.16.0
 
-Use the [release dependency graph](https://github.com/EffortlessMetrics/tokmd-swarm/issues/523) to find the owner of each control.
-[Source admission](https://github.com/EffortlessMetrics/tokmd-swarm/issues/670) selects the exact version and commits.
+The [maintainer selected 1.16.0](https://github.com/EffortlessMetrics/tokmd-swarm/issues/523).
+[Source admission](https://github.com/EffortlessMetrics/tokmd-swarm/issues/670) records the reviewed commits and freeze decision.
 [Release operations](https://github.com/EffortlessMetrics/tokmd-swarm/issues/535) governs publication. The [current roadmap](../ROADMAP.md#current-roadmap-status)
 tracks the separate development work.
 
@@ -186,6 +186,9 @@ job, timeout, missing receipt, or unavailable required surface is not a pass.
 
 ## Run first
 
+[Check the four recorded inputs](#check-the-four-inputs) on the committed
+source. Keep those values for both the local plan and the hosted run.
+
 Check version alignment:
 
 ```bash
@@ -217,14 +220,14 @@ publishing docs changed, plan affected proof:
 
 ```bash
 cargo xtask affected \
-  --base origin/main \
-  --head HEAD \
+  --base "$AFFECTED_BASE_SHA" \
+  --head "$SOURCE_SHA" \
   --json-output target/proof/affected-release.json
 
 cargo xtask proof \
   --profile affected \
-  --base origin/main \
-  --head HEAD \
+  --base "$AFFECTED_BASE_SHA" \
+  --head "$SOURCE_SHA" \
   --plan \
   --plan-json target/proof/proof-plan-release.json \
   --evidence-json target/proof/proof-evidence-release.json
@@ -245,9 +248,9 @@ cargo xtask doc-artifacts --check
 cargo xtask docs --check
 cargo xtask proof-policy --check
 cargo xtask check-no-panic-family --strict
-cargo test --workspace --all-features
-cargo clippy --workspace --all-targets --all-features -- -D warnings
-cargo deny --all-features check
+cargo test --locked --workspace --all-features
+cargo clippy --locked --workspace --all-targets --all-features -- -D warnings
+cargo deny --locked --all-features check
 cargo xtask publish --dry-run
 npm --prefix web/runner test
 npm --prefix web/runner run build:wasm:archive-zip
@@ -265,15 +268,48 @@ hosted or adequately budgeted result before release acceptance.
 
 ## Hosted terminal preflight
 
-After release-preparation source is committed, run the hosted preflight against
-immutable commit identities. The workflow definition is dispatched from
-`main`; `source_sha` selects the exact committed tree being proved. In Bash:
+### Check the four inputs
+
+Use the exact values recorded by the [release operator](https://github.com/EffortlessMetrics/tokmd-swarm/issues/535).
+In a clean full checkout, set `SOURCE_SHA` to the reviewed source commit and
+`AFFECTED_BASE_SHA` to the start of the reviewed range. Set `EXPECTED_VERSION`
+without the leading `v` and `RELEASE_KIND` to `stable` or `rc`. Keep the same
+Bash session for the following commands.
+
+After landing, `git merge-base origin/main HEAD` can select the source itself.
+That produces a successful plan with zero changed files. For the public
+import use the recorded prior public main and verify the two parents
+[below](#public-import-preflight).
 
 ```bash
-SOURCE_SHA="$(git rev-parse HEAD^{commit})"
-AFFECTED_BASE_SHA="$(git merge-base origin/main HEAD)"
-EXPECTED_VERSION="$(cargo metadata --no-deps --format-version 1 | jq -r '.packages[] | select(.name == "tokmd") | .version' | head -n 1)"
-RELEASE_KIND=rc
+set -euo pipefail
+: "${SOURCE_SHA:?}" "${AFFECTED_BASE_SHA:?}" "${EXPECTED_VERSION:?}" "${RELEASE_KIND:?}"
+export GIT_NO_REPLACE_OBJECTS=1
+changes=$(git status --porcelain)
+test -z "$changes"
+test "$(git rev-parse --is-shallow-repository)" = false
+test "$(git rev-parse HEAD)" = "$SOURCE_SHA"
+test "$(git rev-parse --verify --end-of-options "$AFFECTED_BASE_SHA^{commit}")" = "$AFFECTED_BASE_SHA"
+git merge-base --is-ancestor "$AFFECTED_BASE_SHA" "$SOURCE_SHA"
+base_tree=$(git rev-parse "$AFFECTED_BASE_SHA^{tree}")
+source_tree=$(git rev-parse "$SOURCE_SHA^{tree}")
+test "$source_tree" != "$base_tree"
+version=$(cargo metadata --locked --format-version 1 | jq -er '
+  .workspace_members as $ids | .packages[]
+  | select(.name == "tokmd" and (.id as $id | $ids | index($id) != null)) | .version')
+test "$version" = "$EXPECTED_VERSION"
+[[ "$RELEASE_KIND:$version" =~ ^stable:[0-9]+\.[0-9]+\.[0-9]+$ ||
+   "$RELEASE_KIND:$version" =~ ^rc:[0-9]+\.[0-9]+\.[0-9]+-rc\.[0-9]+$ ]]
+```
+
+### Dispatch the preparation check
+
+With an approved preparation run, use the workflow on swarm `main`.
+For the aligned public import use the [public dispatch](#public-import-preflight)
+instead. PowerShell users can assign the four reviewed values with
+`$env:NAME = ...` and pass `$env:NAME` to `gh`.
+
+```bash
 DISPATCHED_AFTER="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
 
 gh workflow run release-preflight.yml \
@@ -285,22 +321,21 @@ gh workflow run release-preflight.yml \
   -f release_kind="$RELEASE_KIND"
 ```
 
-Do not use a moving branch or tag for either SHA. If the preparation branch is
-based on an older `main`, use its actual immutable merge base, not a later
-`origin/main`. For stable, change only `RELEASE_KIND=stable` after selecting
-the exact stable source. PowerShell users should assign the same four values
-with `$env:NAME = ...` and pass `$env:NAME` to `gh`.
-
-The Actions run is attached to the dispatch ref (`main`), not to the source SHA
-input. After dispatch, identify the new run by its exact display title and the
-pre-dispatch timestamp, then verify the downloaded receipt identities:
+Identify the new run by its dispatch branch (`main`), exact display
+title and the pre-dispatch timestamp. Another branch can request the same
+source and release kind. If more than 20 dispatches could fall in this
+interval, check the full history before selecting a run.
 
 ```bash
 RUN_TITLE="Release preflight $SOURCE_SHA ($RELEASE_KIND)"
 export DISPATCHED_AFTER RUN_TITLE
 RUN_ID=""
 for attempt in {1..12}; do
-  RUN_IDS="$(gh run list --repo EffortlessMetrics/tokmd-swarm --workflow release-preflight.yml --event workflow_dispatch --limit 20 --json databaseId,displayTitle,createdAt --jq '.[] | select(.displayTitle == env.RUN_TITLE and .createdAt >= env.DISPATCHED_AFTER) | .databaseId')"
+  RUN_IDS="$(gh run list --repo EffortlessMetrics/tokmd-swarm \
+    --workflow release-preflight.yml --event workflow_dispatch --branch main \
+    --limit 20 --json databaseId,headBranch,displayTitle,createdAt \
+    --jq '.[] | select(.headBranch == "main" and .displayTitle == env.RUN_TITLE
+      and .createdAt >= env.DISPATCHED_AFTER) | .databaseId')"
   RUN_COUNT="$(printf '%s\n' "$RUN_IDS" | grep -cE '^[0-9]+$' || true)"
   if test "$RUN_COUNT" -gt 1; then
     echo "multiple matching preflight runs found; inspect Actions without guessing" >&2
@@ -313,8 +348,21 @@ if test -z "$RUN_ID"; then
   echo "no matching preflight run appeared before the polling deadline" >&2
   exit 1
 fi
-gh run watch "$RUN_ID" --repo EffortlessMetrics/tokmd-swarm --exit-status
-gh run download "$RUN_ID" --repo EffortlessMetrics/tokmd-swarm --name "release-preflight-$SOURCE_SHA" --dir target/release-preflight-download
+```
+
+### Retain the preparation evidence
+
+Use a fresh download directory even when a run fails. Keep the run's
+exit status so that a successful download alone cannot pass the check.
+
+```bash
+set -euo pipefail
+watch_status=0
+gh run watch "$RUN_ID" --repo EffortlessMetrics/tokmd-swarm --exit-status || watch_status=$?
+download=$(mktemp -d)
+gh run download "$RUN_ID" --repo EffortlessMetrics/tokmd-swarm --name "release-preflight-$SOURCE_SHA" --dir "$download"
+printf 'Preflight evidence in %s\n' "$download"
+test "$watch_status" -eq 0
 ```
 
 Read `receipt.json` first, then `identity.txt`, `commands.jsonl`, `affected.json`, and the log
@@ -325,6 +373,45 @@ log, zero affected unknown files, and terminal workflow success. A missing
 artifact, receipt, or command—or `failed`, `cancelled`, `unavailable`,
 `not_run`, or timeout—is a stop. Retry with a new dispatch using the same
 immutable inputs; never edit or reinterpret the prior receipt.
+
+### Verify a pre-tag component on protected main
+
+A preparation branch can prove its own commands. For pre-tag acceptance,
+the dispatch commit, protected `main` and your clean checkout must all be
+`SOURCE_SHA`. The expected tag must be absent locally. Keep the downloaded
+evidence for diagnosis. Set `PREFLIGHT_REPO` to the repository used for
+the dispatch. Keep its `RUN_ID` and record `RUN_ATTEMPT`, `JOB_ID`,
+`ARTIFACT_ID` and `ARTIFACT_DIGEST` from that attempt. Use the upload
+step's `sha256:` digest with 64 lowercase hex digits.
+
+Build a fresh [manifest](specs/release-status.md#live-preflight-manifest)
+from those values. The verifier checks the service records, downloads the
+archive independently and compares the release text to your source.
+
+```bash
+set -euo pipefail
+: "${RUN_ID:?}" "${RUN_ATTEMPT:?}" "${JOB_ID:?}" "${ARTIFACT_ID:?}" "${ARTIFACT_DIGEST:?}"
+status_dir=$(mktemp -d)
+jq -n --arg repo "$PREFLIGHT_REPO" --arg tag "v$EXPECTED_VERSION" \
+  --arg source "$SOURCE_SHA" --arg base "$AFFECTED_BASE_SHA" --arg kind "$RELEASE_KIND" \
+  --argjson run "$RUN_ID" --argjson attempt "$RUN_ATTEMPT" --argjson job "$JOB_ID" \
+  --argjson artifact "$ARTIFACT_ID" --arg digest "$ARTIFACT_DIGEST" '
+  {repository: $repo, tag: $tag, source_sha: $source, affected_base_sha: $base,
+   release_kind: $kind, run_id: $run, run_attempt: $attempt, job_id: $job,
+   artifact_id: $artifact, artifact_digest: $digest}' >"$status_dir/input.json"
+cargo --locked xtask release-status --tag "v$EXPECTED_VERSION" \
+  --preflight-source "$SOURCE_SHA" --preflight-manifest "$status_dir/input.json" \
+  --json "$status_dir/status.json"
+printf 'Pre-tag status in %s\n' "$status_dir/status.json"
+jq -e --arg source "$SOURCE_SHA" --arg tag "v$EXPECTED_VERSION" '
+  .schema == "tokmd.release_status.v2" and .tag == $tag and
+  .preflight.state == "passed" and .preflight_source_sha == $source and
+  .git_tag.state == "missing" and .source.state == "missing" and
+  .complete == false' "$status_dir/status.json"
+```
+
+The inspection can exit zero while reporting `unavailable`. Require the
+JSON check to pass. At this stage the release is still incomplete.
 
 A passed preflight proves only the recorded source-side checks. It does not
 publish crates, create or verify a tag or GitHub Release, prove downloadable
@@ -340,11 +427,25 @@ Start in the clean aligned checkout. Confirm that the first parent is the
 recorded prior public main, the second parent is the reviewed swarm head,
 and the import tree equals that second parent's tree. The preparation
 preflight above remains evidence for its original source only.
+[Check the four inputs](#check-the-four-inputs) with this public source and
+its prior public main. Set `REVIEWED_SWARM_SHA` to the exact reviewed
+second parent. Run these commands in the same Bash session.
 
 ```bash
-SOURCE_SHA="$(git rev-parse HEAD^{commit})"
-AFFECTED_BASE_SHA="$(git rev-parse HEAD^1)"
-EXPECTED_VERSION="$(cargo metadata --locked --no-deps --format-version 1 | jq -er '.packages[] | select(.name == "tokmd") | .version')"
+set -euo pipefail
+test "$RELEASE_KIND" = stable
+test "$(git rev-parse HEAD)" = "$SOURCE_SHA"
+test "$(git log -1 --format=%P HEAD)" = "$AFFECTED_BASE_SHA ${REVIEWED_SWARM_SHA:?}"
+git merge-base --is-ancestor "$AFFECTED_BASE_SHA" "$REVIEWED_SWARM_SHA"
+import_tree=$(git rev-parse HEAD^{tree})
+reviewed_tree=$(git rev-parse "$REVIEWED_SWARM_SHA^{tree}")
+test "$import_tree" = "$reviewed_tree"
+```
+
+After these checks pass, start the public run and record its new `RUN_ID`.
+
+```bash
+DISPATCHED_AFTER="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
 gh workflow run release-preflight.yml \
   --repo EffortlessMetrics/tokmd \
   --ref main \
@@ -354,8 +455,10 @@ gh workflow run release-preflight.yml \
   -f release_kind=stable
 ```
 
-Find the unique public dispatch by its title, time and head SHA. Check its
-terminal receipt and record the exact IDs and SHA-256 digest for
+Find the unique public dispatch by its title, time and head SHA. Wait for
+terminal success and set `RUN_ID` to its ID. Check its
+terminal receipt and [verify the pre-tag component](#verify-a-pre-tag-component-on-protected-main)
+with `PREFLIGHT_REPO=EffortlessMetrics/tokmd`. Retain its exact IDs and SHA-256 digest for
 [stable component readback](specs/release-status.md#stable-component-readback).
 Keep this evidence and the candidate proof together. Both must finish
 before the original tag push, even on a later release retry. Dispatching
@@ -398,6 +501,9 @@ target/publishing/version-consistency.txt
 
 ## Stop conditions
 
+For a stable release, stop unless the [public import preflight](#public-import-preflight)
+has a verified passing receipt for the two-parent import and its first parent.
+
 Stop before release mutation when:
 
 - `publish-surface` reports any violation;
@@ -428,7 +534,8 @@ For an ordinary release-prep PR:
 5. Squash-merge the swarm PR.
 6. Import the exact swarm tip into `tokmd` with a merge commit.
 7. Assert two parents, fast-forward swarm, and prove graph `0/0`.
-8. Prove the unchanged aligned publication source with the candidate workflow.
+8. For stable, run and verify the [public import preflight](#public-import-preflight).
+   Run the candidate workflow on that same aligned commit for every release.
 9. Tag only that proven publication commit.
 10. Verify the GitHub Release object and exact asset set separately.
 11. Run the exact-artifact consumer-smoke workflow.

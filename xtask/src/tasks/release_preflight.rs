@@ -304,6 +304,9 @@ fn aggregate(input: PreflightInput) -> Result<ReleasePreflightReceipt> {
         command.id == "identity_check" && command.status == CommandStatus::Passed
     });
     if identity_passed {
+        if source_sha == affected_base_sha {
+            bail!("release preflight affected base must differ from source");
+        }
         validate_sha("resolved_source_sha", &input.resolved_source_sha)?;
         validate_sha(
             "resolved_affected_base_sha",
@@ -633,6 +636,28 @@ mod tests {
         let tag = aggregate(serde_json::from_value(value)?)
             .expect_err("annotated tag object was accepted");
         ensure!(tag.to_string().contains("commit objects"));
+        Ok(())
+    }
+
+    #[test]
+    fn repeated_preflight_commit_cannot_pass_but_preserves_a_failed_identity() -> Result<()> {
+        let mut candidate = input(passed_commands())?;
+        candidate
+            .affected_base_sha
+            .clone_from(&candidate.source_sha);
+        candidate
+            .resolved_affected_base_sha
+            .clone_from(&candidate.source_sha);
+        ensure!(aggregate(candidate.clone()).is_err());
+        let identity = candidate
+            .commands
+            .iter_mut()
+            .find(|c| c.id == "identity_check")
+            .ok_or_else(|| anyhow::anyhow!("identity fixture is missing"))?;
+        identity.status = CommandStatus::Failed;
+        let receipt = aggregate(candidate)?;
+        ensure!(receipt.overall == CommandStatus::Failed);
+        ensure!(receipt.source_sha == receipt.affected_base_sha);
         Ok(())
     }
 

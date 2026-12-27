@@ -2113,6 +2113,8 @@ name = "release_preflight"
 kind = "rust"
 paths = [
   ".github/workflows/release-preflight.yml",
+  "docs/releases/release-checklist.md",
+  "docs/release-readiness.md",
   "scripts/release_preflight_test.py",
   "xtask/src/cli.rs",
   "xtask/src/main.rs",
