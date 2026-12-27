@@ -185,7 +185,10 @@ fn is_skippable_walk_error(err: &ignore::Error) -> bool {
 fn walk_error_path(err: &ignore::Error) -> Option<&Path> {
     match err {
         ignore::Error::WithPath { path, .. } => Some(path.as_path()),
-        ignore::Error::Partial(errors) if errors.len() == 1 => walk_error_path(&errors[0]),
+        ignore::Error::Partial(errors) => match errors.as_slice() {
+            [only] => walk_error_path(only),
+            _ => None,
+        },
         ignore::Error::WithLineNumber { err, .. } | ignore::Error::WithDepth { err, .. } => {
             walk_error_path(err)
         }
@@ -255,6 +258,32 @@ fn memfs_relative_path(path: &Path, root: &Path) -> Option<PathBuf> {
 mod tests {
     use super::*;
     use std::fs;
+
+    // ---- walk_error_path tests ----
+
+    #[test]
+    fn walk_error_path_unwraps_only_single_partial_errors() {
+        let with_path = |path: &str| ignore::Error::WithPath {
+            path: PathBuf::from(path),
+            err: Box::new(ignore::Error::InvalidDefinition),
+        };
+
+        let single = ignore::Error::WithDepth {
+            depth: 1,
+            err: Box::new(ignore::Error::Partial(vec![with_path("gone")])),
+        };
+        assert_eq!(walk_error_path(&single), Some(Path::new("gone")));
+
+        let several = ignore::Error::Partial(vec![with_path("a"), with_path("b")]);
+        assert_eq!(walk_error_path(&several), None);
+        assert_eq!(walk_error_path(&ignore::Error::Partial(Vec::new())), None);
+        assert_eq!(
+            walk_error_path(&ignore::Error::Partial(vec![
+                ignore::Error::InvalidDefinition
+            ])),
+            None
+        );
+    }
 
     // ---- license_candidates tests ----
 

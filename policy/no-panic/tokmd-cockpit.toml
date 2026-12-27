@@ -326,25 +326,6 @@ line = 327
 column = 16
 
 [[allow]]
-id = "panic-11346"
-path = "crates/tokmd-cockpit/src/display.rs"
-family = "element_indexing"
-classification = "production"
-owner = "tokmd-cockpit"
-explanation = "receipted baseline debt; remove or make fallible before expiry"
-expires = "2026-12-31"
-
-[allow.selector]
-kind = "indexing"
-container = "sparkline"
-callee = "[]"
-receiver_fingerprint = "BARS[3]"
-
-[allow.last_seen]
-line = 45
-column = 35
-
-[[allow]]
 id = "panic-11347"
 path = "crates/tokmd-cockpit/src/display.rs"
 family = "element_indexing"

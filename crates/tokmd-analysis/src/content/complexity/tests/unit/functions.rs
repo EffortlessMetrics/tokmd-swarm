@@ -1,4 +1,7 @@
 use super::super::analyze_functions;
+use super::super::estimate_cyclomatic_complexity;
+use super::super::functions::function_spans_for_cognitive_language;
+use super::super::shared::count_keyword;
 
 // ========================
 // Rust tests
@@ -527,4 +530,57 @@ fn rust_method_declarations_do_not_capture_the_next_body() {
 fn rust_declarations_without_bodies_have_no_function_lengths() {
     let text = format!("trait T {{\n{}}}", "    fn a(&self);\n".repeat(1024));
     assert_eq!(analyze_functions(&text, "rust").function_count, 0);
+}
+
+#[test]
+fn spans_reach_the_first_and_last_lines() {
+    let spans = |lang, lines: &[&str]| -> Vec<(usize, usize)> {
+        function_spans_for_cognitive_language(lines, lang)
+            .iter()
+            .map(|span| (span.start_line, span.end_line))
+            .collect()
+    };
+    let python = ["@first", "", "def f():", "    pass", "  @other", "def g():"];
+    assert_eq!(spans("python", &python), [(0, 4), (5, 5)]);
+    assert_eq!(spans("go", &["func f() {", "}", "func g()"]), [(0, 1)]);
+    assert_eq!(
+        spans("js", &["function f() {", "}", "function g()"]),
+        [(0, 1)]
+    );
+    assert_eq!(spans("c", &["int f()", "{ }", "int g()"]), [(0, 1)]);
+}
+
+#[test]
+fn high_scores_name_functions_from_their_declaration() {
+    for (language, declaration, expected) in [
+        ("python", "def 界():", "界"),
+        ("js", "function f() {", "f"),
+        ("js", "const g = () => {", "g"),
+        ("js", "let h = () => {", "h"),
+        ("js", "async 界(a) {", "界"),
+        ("go", "func k() {", "k"),
+    ] {
+        let code = format!("{declaration}\n{}}}", "    if (a) { }\n".repeat(11));
+        let result = estimate_cyclomatic_complexity(&code, language);
+        let names: Vec<_> = result
+            .high_complexity_functions
+            .iter()
+            .map(|function| function.name.as_str())
+            .collect();
+        assert_eq!(names, [expected], "{declaration}");
+    }
+}
+
+#[test]
+fn keywords_count_only_at_word_boundaries() {
+    for (line, expected) in [
+        ("", 0),
+        ("if ", 1),
+        ("if if if", 2),
+        ("xif 界if _if 1if ", 0),
+        (".if (if →if ", 3),
+    ] {
+        assert_eq!(count_keyword(line, "if "), expected, "{line:?}");
+    }
+    assert_eq!(count_keyword("&&&&&", "&&"), 2);
 }

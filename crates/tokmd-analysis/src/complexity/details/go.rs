@@ -5,8 +5,8 @@ use super::find_brace_end_at;
 pub(in crate::complexity) fn detect_fn_spans_go(lines: &[&str]) -> Vec<(usize, usize, String)> {
     let mut spans = Vec::new();
     let mut i = 0;
-    while i < lines.len() {
-        let trimmed = lines[i].trim();
+    while let Some(line) = lines.get(i) {
+        let trimmed = line.trim();
         if trimmed.starts_with("func ") {
             let name = extract_go_fn_name(trimmed);
             let start = i;
@@ -24,14 +24,11 @@ pub(in crate::complexity) fn detect_fn_spans_go(lines: &[&str]) -> Vec<(usize, u
 }
 
 fn extract_go_fn_name(line: &str) -> String {
-    if let Some(idx) = line.find("func ") {
-        let after = &line[idx + 5..];
+    if let Some((_, after)) = line.split_once("func ") {
         let after = if after.starts_with('(') {
-            if let Some(close) = after.find(')') {
-                after[close + 1..].trim_start()
-            } else {
-                after
-            }
+            after
+                .split_once(')')
+                .map_or(after, |(_, rest)| rest.trim_start())
         } else {
             after
         };
