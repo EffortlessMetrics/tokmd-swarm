@@ -2080,6 +2080,7 @@ paths = [
   "CHANGELOG.md",
   "CITATION.cff",
   "Formula/tokmd.rb",
+  "RELEASE.md",
   "aur/.SRCINFO",
   "aur/PKGBUILD",
   "bucket/tokmd.json",

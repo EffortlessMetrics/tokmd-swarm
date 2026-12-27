@@ -1,3 +1,3 @@
 component: Packets
 kind: changed
-body: "The cockpit contract gate fails only when cargo-semver-checks reports failed API checks. Tool and build errors are now pending instead of failed."
+body: "The API check in the cockpit contract gate now fails only when cargo-semver-checks reports failed checks. Its tool and build errors are now pending instead of failed. A breaking change to `docs/schema.json` can still fail the contract gate."

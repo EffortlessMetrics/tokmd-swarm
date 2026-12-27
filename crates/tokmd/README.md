@@ -31,11 +31,11 @@ tokmd diff main HEAD
 tokmd context --budget 128k --mode bundle --output context.txt
 ```
 
-Feature flags:
+The default build enables every feature except `alias-tok`. To install a smaller
+set, list the features you need:
 
-```toml
-[dependencies]
-tokmd = { workspace = true, features = ["git", "content"] }
+```bash
+cargo install tokmd --locked --no-default-features --features analysis,git,walk,content
 ```
 
 When an existing `--output-dir` is inside the scanned tree, TokMD skips that output directory while scanning. If the output directory contains a requested scan root, TokMD skips only its own generated run files, so source files remain in scope.
