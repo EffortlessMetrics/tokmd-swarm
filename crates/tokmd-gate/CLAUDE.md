@@ -59,7 +59,8 @@ pub struct GateResult {
 ## Implementation Details
 
 - Uses RFC 6901 JSON Pointer syntax for value resolution
-- Numeric comparisons support both integers and floats (converts to f64)
+- Policy rules compare integers as `i128` and other numbers as `f64`
+- Ratchet rules convert all values to `f64`
 - String values in JSON are coerced to numbers for numeric comparisons
 - `fail_fast` mode stops evaluation on first error-level failure
 - `allow_missing` treats missing pointers as pass instead of error
