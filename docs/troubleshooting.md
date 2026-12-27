@@ -903,8 +903,11 @@ The JSON pointer in your policy rule doesn't match the structure of the input da
 **Diagnosis**:
 
 **1. Inspect the actual JSON structure**:
-`tokmd gate <path>` checks an analysis receipt with the `receipt` preset. If you
-gate a saved receipt or use another preset, inspect that receipt instead.
+Match the input and preset you used for the gate. The examples below assume
+`tokmd gate . --preset receipt`. When you scan without `--preset`, the
+default is `health` if you pass `--baseline` and `receipt` otherwise. Replace
+`--preset receipt` with `--preset health` in these commands for that baseline
+case. For a saved analysis receipt, inspect the JSON file directly.
 ```bash
 tokmd analyze . --preset receipt --format json | jq 'keys'
 tokmd analyze . --preset receipt --format json | jq '.derived | keys'
@@ -986,10 +989,12 @@ value = "analysis"
 ```
 
 **2. Missing values**:
-A pointer that does not resolve fails its rule. To pass such rules instead, set
-`allow_missing` at the top of the policy file, before the first `[[rules]]`. It
-applies to every rule in the file and has no per-rule form. A `null` value is
-not missing.
+A missing pointer fails a comparison by default. To let comparisons pass
+when the pointer is missing, set `allow_missing = true` at the top of the
+policy file, before the first `[[rules]]`. There is no per-rule setting.
+
+An `exists` rule still checks whether the pointer resolves. Use `negate = true`
+with `exists` to require its absence. A JSON `null` counts as present.
 ```toml
 allow_missing = true
 

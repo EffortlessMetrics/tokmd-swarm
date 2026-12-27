@@ -123,10 +123,12 @@ column = 17
 
    to write `target/no-panic-proposed-allowlist.toml` with selector blocks for
    each distinct unapproved identity. Repeated occurrences share one proposal.
-   Outside `xtask/` and `fuzz/`, proposals suggest `test_helper` for integration
-   tests, benches, `src/**/tests.rs` and modules that only `cfg(test)` builds
-   compile. Confirm that suggestion during review. All other proposals leave
-   `classification` as `TODO`.
+   Outside `xtask/` and `fuzz/`, proposals suggest `test_helper` for test-only
+   findings, paths under `tests/` or `benches/`, and files named `tests.rs`
+   under `src/`. A container that starts with `tests::` or contains
+   `::tests::` gets the same suggestion, even for an unconditional
+   `mod tests`. Check whether production builds include that code before
+   accepting the suggestion. Other proposals leave `classification` as `TODO`.
 3. Put each reviewed block on a [package page](#allowlist-schema) and fill in
    `owner`, `classification`, `explanation`, and a future `expires` date. Use
    `id = "panic-NNNN"` with a zero-padded number of at least four digits that is unique

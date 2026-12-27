@@ -2789,7 +2789,7 @@ checks the analysis produced by the first command. A baseline selected through
 | `--policy <PATH>` | Path to policy TOML file. | from config |
 | `--ratchet-config <PATH>` | Path to ratchet config TOML file. | from config |
 | `--baseline <PATH>` | Path to baseline JSON file for ratchet comparison. | from config |
-| `--preset <PRESET>` | Analysis preset for compute-then-gate mode. | `receipt` |
+| `--preset <PRESET>` | Analysis preset for compute-then-gate mode. | `health` with `--baseline`, otherwise `receipt` |
 | `--format <FMT>` | Output format: `text`, `json`. | `text` |
 | `--fail-fast` | Accepted but currently has no effect. Set `fail_fast` as described below. | `false` |
 
@@ -2831,9 +2831,9 @@ jq -r 'paths(scalars) as $p | "/" + ($p | map(tostring) | join("/"))' baseline.j
 **Exit Codes**:
 | Code | Meaning |
 |------|---------|
-| `0` | All rules passed |
-| `1` | One or more rules failed |
-| `2` | Policy error (invalid file, parse error) |
+| `0` | No error-level rule failed. Warnings alone allow success. |
+| `1` | An error-level rule failed, or evaluation failed, for example while reading a receipt or baseline. |
+| `2` | Invalid arguments, policy or ratchet configuration. |
 
 **Policy File Format** (`policy.toml`):
 ```toml
