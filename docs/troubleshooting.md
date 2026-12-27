@@ -848,8 +848,10 @@ cat .tokmd-gates.toml | python -c "import sys, tomllib; tomllib.loads(sys.stdin.
 ```toml
 # Wrong - missing quotes around string with special chars
 path = /some/path
+```
 
-# Correct
+Quote string values in TOML.
+```toml
 path = "/some/path"
 ```
 
@@ -858,8 +860,10 @@ path = "/some/path"
 # Wrong
 [rules]
 name = "has-totals"
+```
 
-# Correct - rules is an array, and every rule needs name, pointer and op
+Use an array of rules. Give each rule a name, pointer and operator.
+```toml
 [[rules]]
 name = "has-totals"
 pointer = "/derived/totals"

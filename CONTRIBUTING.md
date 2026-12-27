@@ -488,7 +488,10 @@ When adding new features with heavy dependencies, consider making them optional.
 
 ## Publishing to crates.io
 
-Releases are published by the release workflow after a verified tag is pushed. Follow [RELEASE.md](RELEASE.md) for the full process. Do not run `cargo xtask publish --yes` locally as a release step: it uploads real crates outside that workflow.
+The release workflow publishes crates after a verified tag is pushed. Follow
+[RELEASE.md](RELEASE.md) for the full process. Running `cargo xtask publish --yes`
+locally uploads real crates outside the release workflow. Keep local checks
+to the plan and dry run below.
 
 ### Local checks
 
@@ -504,11 +507,11 @@ cargo xtask publish --dry-run
 
 ### Pre-publish checks
 
-The dry run makes these checks:
-- Clean git working directory
-- Version consistency across all crates
-- CHANGELOG.md contains the version
-- All tests pass
+By default the dry run checks for a clean working tree, consistent versions
+across publishable workspace crates and the version in `CHANGELOG.md`.
+It also checks the dependency closure and package contents. It runs the
+locked workspace tests with all features, excluding `tokmd-fuzz`. On Windows
+it also excludes `xtask` because the running executable is locked.
 
 Skip individual checks with `--skip-git-check`, `--skip-version-check`, `--skip-changelog-check`, `--skip-tests`, or all with `--skip-checks`.
 

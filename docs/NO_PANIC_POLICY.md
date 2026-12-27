@@ -124,8 +124,8 @@ column = 17
    to write `target/no-panic-proposed-allowlist.toml` with selector blocks for
    each distinct unapproved identity. Repeated occurrences share one proposal.
    Outside `xtask/` and `fuzz/`, proposals suggest `test_helper` for test-only
-   findings, paths under `tests/` or `benches/`, and files named `tests.rs`
-   under `src/`. A container that starts with `tests::` or contains
+   findings, paths containing `/tests/` or `/benches/`, and files named
+   `tests.rs` under `src/`. A container that starts with `tests::` or contains
    `::tests::` gets the same suggestion, even for an unconditional
    `mod tests`. Check whether production builds include that code before
    accepting the suggestion. Other proposals leave `classification` as `TODO`.
