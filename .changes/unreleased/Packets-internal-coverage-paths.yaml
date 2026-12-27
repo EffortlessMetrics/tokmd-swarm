@@ -1,0 +1,3 @@
+component: Packets
+kind: internal
+body: "Restore LCOV matching for paths with `..`, Windows separators and host-equivalent letter case. A record moves to a changed file only when one tracked file can carry it."
