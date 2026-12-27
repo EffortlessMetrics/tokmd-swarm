@@ -432,16 +432,17 @@ impl std::error::Error for UnknownProfile {}
 
 /// Normal CLI commands must not silently discard a selected profile.
 /// Keep public best-effort resolution and `--show-config` diagnostics separate.
+/// If a TOML view matches, return the legacy failure that may hide a setting.
 pub(crate) fn check_selected_profile(
     ctx: &ConfigContext,
     name: Option<&str>,
     legacy_failure: Option<anyhow::Error>,
-) -> Result<()> {
+) -> Result<Option<anyhow::Error>> {
     let Some(name) = name else {
-        return Ok(());
+        return Ok(None);
     };
     if ctx.get_toml_view(name).is_some() || ctx.get_json_profile(name).is_some() {
-        return Ok(());
+        return Ok(legacy_failure);
     }
 
     let names: std::collections::BTreeSet<&str> = ctx

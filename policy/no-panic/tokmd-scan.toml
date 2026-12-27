@@ -174,25 +174,6 @@ line = 364
 column = 19
 
 [[allow]]
-id = "panic-17175"
-path = "crates/tokmd-scan/src/math/mod.rs"
-family = "element_indexing"
-classification = "production"
-owner = "tokmd-scan"
-explanation = "receipted baseline debt; remove or make fallible before expiry"
-expires = "2026-12-31"
-
-[allow.selector]
-kind = "indexing"
-container = "percentile"
-callee = "[]"
-receiver_fingerprint = "sorted[idx . min (sorted . len () - 1)]"
-
-[allow.last_seen]
-line = 86
-column = 4
-
-[[allow]]
 id = "panic-17176"
 path = "crates/tokmd-scan/src/path/bounded_path.rs"
 family = "unwrap"
@@ -2262,25 +2243,6 @@ receiver_fingerprint = "tempfile :: tempdir ()"
 [allow.last_seen]
 line = 426
 column = 23
-
-[[allow]]
-id = "panic-17285"
-path = "crates/tokmd-scan/src/walk/mod.rs"
-family = "element_indexing"
-classification = "production"
-owner = "tokmd-scan"
-explanation = "receipted baseline debt; remove or make fallible before expiry"
-expires = "2026-12-31"
-
-[allow.selector]
-kind = "indexing"
-container = "walk_error_path"
-callee = "[]"
-receiver_fingerprint = "errors[0]"
-
-[allow.last_seen]
-line = 170
-column = 80
 
 [[allow]]
 id = "panic-17286"

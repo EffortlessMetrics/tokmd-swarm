@@ -79,11 +79,11 @@ pub fn safe_ratio(numer: usize, denom: usize) -> f64 {
 /// ```
 #[must_use]
 pub fn percentile(sorted: &[usize], pct: f64) -> f64 {
-    if sorted.is_empty() {
+    let Some(last) = sorted.last() else {
         return 0.0;
-    }
+    };
     let idx = (pct * (sorted.len() as f64 - 1.0)).ceil() as usize;
-    sorted[idx.min(sorted.len() - 1)] as f64
+    *sorted.get(idx).unwrap_or(last) as f64
 }
 
 /// Return the Gini coefficient for an ascending-sorted integer slice.
@@ -156,6 +156,17 @@ mod tests {
         let values = [10usize, 20, 30, 40, 50];
         assert_eq!(percentile(&values, 0.0), 10.0);
         assert_eq!(percentile(&values, 0.9), 50.0);
+    }
+
+    #[test]
+    fn percentile_clamps_out_of_range_requests() {
+        let values = [10usize, 20, 30];
+        assert_eq!(percentile(&values, 1.0), 30.0);
+        assert_eq!(percentile(&values, 100.0), 30.0);
+        assert_eq!(percentile(&values, f64::INFINITY), 30.0);
+        assert_eq!(percentile(&values, -1.0), 10.0);
+        assert_eq!(percentile(&values, f64::NAN), 10.0);
+        assert_eq!(percentile(&[], 1.0), 0.0);
     }
 
     #[test]

@@ -470,6 +470,15 @@ reason = "Proof policy authoring and scope coverage."
 covered_by = ["cargo xtask proof-policy --check"]
 
 [[allow]]
+glob = "ci/rust-test-matcher.json"
+kind = "ci_problem_matcher"
+owner = "release/ci"
+surface = "ci"
+classification = "config"
+reason = "GitHub problem matcher that names failed Rust tests and doctests in platform jobs."
+covered_by = ["python3 -m unittest discover -s scripts -p ci_workflow_admission_test.py"]
+
+[[allow]]
 glob = "agents/**"
 kind = "agents"
 owner = "core/policy"

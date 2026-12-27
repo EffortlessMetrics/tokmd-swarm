@@ -450,12 +450,10 @@ pub const PRESET_GRID: [PresetGridRow; 13] = [
 ];
 
 pub fn preset_plan_for(preset: PresetKind) -> PresetPlan {
-    let mut i = 0;
-    while i < PRESET_GRID.len() {
-        if PRESET_GRID[i].preset == preset {
-            return PRESET_GRID[i].plan;
+    for row in &PRESET_GRID {
+        if row.preset == preset {
+            return row.plan;
         }
-        i += 1;
     }
     unreachable!();
 }
@@ -472,6 +470,9 @@ mod unit_tests {
     fn preset_table_covers_all_presets() {
         for preset in PresetKind::all() {
             assert!(PRESET_GRID.iter().any(|row| row.preset == *preset));
+        }
+        for row in &PRESET_GRID {
+            assert_eq!(preset_plan_for(row.preset), row.plan);
         }
         assert_eq!(PRESET_GRID.len(), PresetKind::all().len());
     }

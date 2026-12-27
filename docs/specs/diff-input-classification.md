@@ -15,7 +15,9 @@ The command must classify each input in this order:
 
 1. If the input exists as a filesystem path, load a language receipt from that
    path. A broken link still selects that entry. Report inspection failures
-   and invalid receipts without falling back to Git.
+   and invalid receipts without falling back to Git. Text that is not a legal
+   filename on the platform, such as `HEAD@{2026-01-31 10:00:00}` or `:/text`
+   on Windows, does not exist as a path.
 2. If the input does not exist but is clearly path-like, fail with an invalid
    reference/path error before trying git revision resolution.
 3. Otherwise, resolve the input as a git revision.
@@ -47,8 +49,12 @@ The CLI resolves existing paths as follows.
 - A directory selects its `receipt.json` when present. Only an absent manifest
   permits loading `lang.json` directly. A dangling link counts as present.
 - A directly selected input may also be a pipe, including shell process
-  substitution and `/dev/stdin`. All other inputs, including every artifact
-  found through a directory or manifest, must resolve to regular files.
+  substitution and `/dev/stdin`, or a socket on `/dev/stdin`. All other inputs,
+  including every artifact found through a directory or manifest, must resolve
+  to regular files.
+- A regular file on `/dev/stdin` is read through its descriptor, even when its
+  pathname is gone or unsearchable. While that name can be reached, a bundle
+  reservation in its directory still refuses the read.
 - Language and run receipts must match the current core receipt schema version.
   Missing, unreadable, malformed, incompatible or ambiguous inputs fail with
   source context. The CLI never substitutes an unrelated sibling.

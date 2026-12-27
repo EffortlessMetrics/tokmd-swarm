@@ -212,25 +212,6 @@ line = 228
 column = 23
 
 [[allow]]
-id = "panic-13095"
-path = "crates/tokmd-envelope/src/finding.rs"
-family = "range_indexing"
-classification = "production"
-owner = "tokmd-envelope"
-explanation = "receipted baseline debt; remove or make fallible before expiry"
-expires = "2026-12-31"
-
-[allow.selector]
-kind = "indexing"
-container = "Finding::compute_fingerprint"
-callee = "[]"
-receiver_fingerprint = "hex[.. 32]"
-
-[allow.last_seen]
-line = 166
-column = 8
-
-[[allow]]
 id = "panic-13096"
 path = "crates/tokmd-envelope/src/finding.rs"
 family = "range_indexing"

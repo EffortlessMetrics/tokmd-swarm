@@ -9,8 +9,8 @@ pub(super) fn detect_brace_functions(lines: &[&str], pattern: &Regex) -> Vec<Fun
     let mut spans = Vec::new();
     let mut i = 0;
 
-    while i < lines.len() {
-        if pattern.is_match(lines[i]) {
+    while let Some(line) = lines.get(i) {
+        if pattern.is_match(line) {
             let start = i;
             if let Some(end) = find_brace_end(lines, i) {
                 spans.push(FunctionSpan {
