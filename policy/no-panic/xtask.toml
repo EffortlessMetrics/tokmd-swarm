@@ -2267,9 +2267,9 @@ column = 19
 id = "panic-20875"
 path = "xtask/src/tasks/coverage_receipt.rs"
 family = "expect"
-classification = "tooling"
+classification = "test_helper"
 owner = "xtask"
-explanation = "xtask helper; migrate to fallible path in follow-up"
+explanation = "test helper; preferred fix is fallible test utilities"
 expires = "2026-12-31"
 
 [allow.selector]
@@ -2286,9 +2286,9 @@ column = 22
 id = "panic-20876"
 path = "xtask/src/tasks/coverage_receipt.rs"
 family = "expect"
-classification = "tooling"
+classification = "test_helper"
 owner = "xtask"
-explanation = "xtask helper; migrate to fallible path in follow-up"
+explanation = "test helper; preferred fix is fallible test utilities"
 expires = "2026-12-31"
 
 [allow.selector]
@@ -2305,9 +2305,9 @@ column = 8
 id = "panic-20877"
 path = "xtask/src/tasks/coverage_receipt.rs"
 family = "expect"
-classification = "tooling"
+classification = "test_helper"
 owner = "xtask"
-explanation = "xtask helper; migrate to fallible path in follow-up"
+explanation = "test helper; preferred fix is fallible test utilities"
 expires = "2026-12-31"
 
 [allow.selector]
@@ -2324,9 +2324,9 @@ column = 23
 id = "panic-20878"
 path = "xtask/src/tasks/coverage_receipt.rs"
 family = "expect"
-classification = "tooling"
+classification = "test_helper"
 owner = "xtask"
-explanation = "xtask helper; migrate to fallible path in follow-up"
+explanation = "test helper; preferred fix is fallible test utilities"
 expires = "2026-12-31"
 
 [allow.selector]
@@ -2343,9 +2343,9 @@ column = 19
 id = "panic-20879"
 path = "xtask/src/tasks/coverage_receipt.rs"
 family = "expect"
-classification = "tooling"
+classification = "test_helper"
 owner = "xtask"
-explanation = "xtask helper; migrate to fallible path in follow-up"
+explanation = "test helper; preferred fix is fallible test utilities"
 expires = "2026-12-31"
 
 [allow.selector]
@@ -2362,9 +2362,9 @@ column = 22
 id = "panic-20880"
 path = "xtask/src/tasks/coverage_receipt.rs"
 family = "expect"
-classification = "tooling"
+classification = "test_helper"
 owner = "xtask"
-explanation = "xtask helper; migrate to fallible path in follow-up"
+explanation = "test helper; preferred fix is fallible test utilities"
 expires = "2026-12-31"
 
 [allow.selector]
@@ -2381,9 +2381,9 @@ column = 8
 id = "panic-20881"
 path = "xtask/src/tasks/coverage_receipt.rs"
 family = "expect"
-classification = "tooling"
+classification = "test_helper"
 owner = "xtask"
-explanation = "xtask helper; migrate to fallible path in follow-up"
+explanation = "test helper; preferred fix is fallible test utilities"
 expires = "2026-12-31"
 
 [allow.selector]
@@ -2400,9 +2400,9 @@ column = 8
 id = "panic-20882"
 path = "xtask/src/tasks/coverage_receipt.rs"
 family = "expect"
-classification = "tooling"
+classification = "test_helper"
 owner = "xtask"
-explanation = "xtask helper; migrate to fallible path in follow-up"
+explanation = "test helper; preferred fix is fallible test utilities"
 expires = "2026-12-31"
 
 [allow.selector]
@@ -2419,9 +2419,9 @@ column = 8
 id = "panic-20883"
 path = "xtask/src/tasks/coverage_receipt.rs"
 family = "expect"
-classification = "tooling"
+classification = "test_helper"
 owner = "xtask"
-explanation = "xtask helper; migrate to fallible path in follow-up"
+explanation = "test helper; preferred fix is fallible test utilities"
 expires = "2026-12-31"
 
 [allow.selector]
@@ -2438,9 +2438,9 @@ column = 19
 id = "panic-20884"
 path = "xtask/src/tasks/coverage_receipt.rs"
 family = "expect"
-classification = "tooling"
+classification = "test_helper"
 owner = "xtask"
-explanation = "xtask helper; migrate to fallible path in follow-up"
+explanation = "test helper; preferred fix is fallible test utilities"
 expires = "2026-12-31"
 
 [allow.selector]
@@ -2457,9 +2457,9 @@ column = 22
 id = "panic-20885"
 path = "xtask/src/tasks/coverage_receipt.rs"
 family = "expect"
-classification = "tooling"
+classification = "test_helper"
 owner = "xtask"
-explanation = "xtask helper; migrate to fallible path in follow-up"
+explanation = "test helper; preferred fix is fallible test utilities"
 expires = "2026-12-31"
 
 [allow.selector]
@@ -2476,9 +2476,9 @@ column = 8
 id = "panic-20886"
 path = "xtask/src/tasks/coverage_receipt.rs"
 family = "expect"
-classification = "tooling"
+classification = "test_helper"
 owner = "xtask"
-explanation = "xtask helper; migrate to fallible path in follow-up"
+explanation = "test helper; preferred fix is fallible test utilities"
 expires = "2026-12-31"
 
 [allow.selector]
@@ -2495,9 +2495,9 @@ column = 8
 id = "panic-20887"
 path = "xtask/src/tasks/coverage_receipt.rs"
 family = "expect"
-classification = "tooling"
+classification = "test_helper"
 owner = "xtask"
-explanation = "xtask helper; migrate to fallible path in follow-up"
+explanation = "test helper; preferred fix is fallible test utilities"
 expires = "2026-12-31"
 
 [allow.selector]
@@ -2514,9 +2514,9 @@ column = 19
 id = "panic-20888"
 path = "xtask/src/tasks/coverage_receipt.rs"
 family = "expect"
-classification = "tooling"
+classification = "test_helper"
 owner = "xtask"
-explanation = "xtask helper; migrate to fallible path in follow-up"
+explanation = "test helper; preferred fix is fallible test utilities"
 expires = "2026-12-31"
 
 [allow.selector]
@@ -2533,9 +2533,9 @@ column = 19
 id = "panic-20889"
 path = "xtask/src/tasks/coverage_receipt.rs"
 family = "expect"
-classification = "tooling"
+classification = "test_helper"
 owner = "xtask"
-explanation = "xtask helper; migrate to fallible path in follow-up"
+explanation = "test helper; preferred fix is fallible test utilities"
 expires = "2026-12-31"
 
 [allow.selector]
@@ -2552,9 +2552,9 @@ column = 8
 id = "panic-20890"
 path = "xtask/src/tasks/coverage_receipt.rs"
 family = "expect"
-classification = "tooling"
+classification = "test_helper"
 owner = "xtask"
-explanation = "xtask helper; migrate to fallible path in follow-up"
+explanation = "test helper; preferred fix is fallible test utilities"
 expires = "2026-12-31"
 
 [allow.selector]
@@ -2571,9 +2571,9 @@ column = 8
 id = "panic-20891"
 path = "xtask/src/tasks/coverage_receipt.rs"
 family = "expect"
-classification = "tooling"
+classification = "test_helper"
 owner = "xtask"
-explanation = "xtask helper; migrate to fallible path in follow-up"
+explanation = "test helper; preferred fix is fallible test utilities"
 expires = "2026-12-31"
 
 [allow.selector]
@@ -2590,9 +2590,9 @@ column = 8
 id = "panic-20892"
 path = "xtask/src/tasks/coverage_receipt.rs"
 family = "expect"
-classification = "tooling"
+classification = "test_helper"
 owner = "xtask"
-explanation = "xtask helper; migrate to fallible path in follow-up"
+explanation = "test helper; preferred fix is fallible test utilities"
 expires = "2026-12-31"
 
 [allow.selector]
@@ -2609,9 +2609,9 @@ column = 8
 id = "panic-20893"
 path = "xtask/src/tasks/coverage_receipt.rs"
 family = "expect"
-classification = "tooling"
+classification = "test_helper"
 owner = "xtask"
-explanation = "xtask helper; migrate to fallible path in follow-up"
+explanation = "test helper; preferred fix is fallible test utilities"
 expires = "2026-12-31"
 
 [allow.selector]
@@ -2628,9 +2628,9 @@ column = 38
 id = "panic-20894"
 path = "xtask/src/tasks/coverage_receipt.rs"
 family = "expect"
-classification = "tooling"
+classification = "test_helper"
 owner = "xtask"
-explanation = "xtask helper; migrate to fallible path in follow-up"
+explanation = "test helper; preferred fix is fallible test utilities"
 expires = "2026-12-31"
 
 [allow.selector]
@@ -16897,9 +16897,9 @@ column = 4
 id = "panic-21680"
 path = "xtask/tests/proof_policy_w90.rs"
 family = "expect"
-classification = "tooling"
+classification = "test_helper"
 owner = "xtask"
-explanation = "xtask helper; migrate to fallible path in follow-up"
+explanation = "test helper; preferred fix is fallible test utilities"
 expires = "2026-12-31"
 
 [allow.selector]
@@ -16916,9 +16916,9 @@ column = 13
 id = "panic-21681"
 path = "xtask/tests/proof_policy_w90.rs"
 family = "expect"
-classification = "tooling"
+classification = "test_helper"
 owner = "xtask"
-explanation = "xtask helper; migrate to fallible path in follow-up"
+explanation = "test helper; preferred fix is fallible test utilities"
 expires = "2026-12-31"
 
 [allow.selector]
@@ -16935,9 +16935,9 @@ column = 20
 id = "panic-21682"
 path = "xtask/tests/proof_policy_w90.rs"
 family = "expect"
-classification = "tooling"
+classification = "test_helper"
 owner = "xtask"
-explanation = "xtask helper; migrate to fallible path in follow-up"
+explanation = "test helper; preferred fix is fallible test utilities"
 expires = "2026-12-31"
 
 [allow.selector]
@@ -16954,9 +16954,9 @@ column = 13
 id = "panic-21683"
 path = "xtask/tests/proof_policy_w90.rs"
 family = "expect"
-classification = "tooling"
+classification = "test_helper"
 owner = "xtask"
-explanation = "xtask helper; migrate to fallible path in follow-up"
+explanation = "test helper; preferred fix is fallible test utilities"
 expires = "2026-12-31"
 
 [allow.selector]
@@ -16973,9 +16973,9 @@ column = 20
 id = "panic-21684"
 path = "xtask/tests/proof_policy_w90.rs"
 family = "expect"
-classification = "tooling"
+classification = "test_helper"
 owner = "xtask"
-explanation = "xtask helper; migrate to fallible path in follow-up"
+explanation = "test helper; preferred fix is fallible test utilities"
 expires = "2026-12-31"
 
 [allow.selector]
@@ -17011,9 +17011,9 @@ column = 16
 id = "panic-21686"
 path = "xtask/tests/proof_policy_w90.rs"
 family = "expect"
-classification = "tooling"
+classification = "test_helper"
 owner = "xtask"
-explanation = "xtask helper; migrate to fallible path in follow-up"
+explanation = "test helper; preferred fix is fallible test utilities"
 expires = "2026-12-31"
 
 [allow.selector]
@@ -17220,9 +17220,9 @@ column = 30
 id = "panic-21697"
 path = "xtask/tests/proof_policy_w90.rs"
 family = "expect"
-classification = "tooling"
+classification = "test_helper"
 owner = "xtask"
-explanation = "xtask helper; migrate to fallible path in follow-up"
+explanation = "test helper; preferred fix is fallible test utilities"
 expires = "2026-12-31"
 
 [allow.selector]
@@ -17239,9 +17239,9 @@ column = 24
 id = "panic-21698"
 path = "xtask/tests/proof_policy_w90.rs"
 family = "expect"
-classification = "tooling"
+classification = "test_helper"
 owner = "xtask"
-explanation = "xtask helper; migrate to fallible path in follow-up"
+explanation = "test helper; preferred fix is fallible test utilities"
 expires = "2026-12-31"
 
 [allow.selector]
@@ -17258,9 +17258,9 @@ column = 24
 id = "panic-21699"
 path = "xtask/tests/proof_policy_w90.rs"
 family = "expect"
-classification = "tooling"
+classification = "test_helper"
 owner = "xtask"
-explanation = "xtask helper; migrate to fallible path in follow-up"
+explanation = "test helper; preferred fix is fallible test utilities"
 expires = "2026-12-31"
 
 [allow.selector]
@@ -17391,9 +17391,9 @@ column = 30
 id = "panic-21706"
 path = "xtask/tests/proof_policy_w90.rs"
 family = "expect"
-classification = "tooling"
+classification = "test_helper"
 owner = "xtask"
-explanation = "xtask helper; migrate to fallible path in follow-up"
+explanation = "test helper; preferred fix is fallible test utilities"
 expires = "2026-12-31"
 
 [allow.selector]
@@ -17467,9 +17467,9 @@ column = 27
 id = "panic-21710"
 path = "xtask/tests/proof_policy_w90.rs"
 family = "expect"
-classification = "tooling"
+classification = "test_helper"
 owner = "xtask"
-explanation = "xtask helper; migrate to fallible path in follow-up"
+explanation = "test helper; preferred fix is fallible test utilities"
 expires = "2026-12-31"
 
 [allow.selector]
@@ -17600,9 +17600,9 @@ column = 8
 id = "panic-21717"
 path = "xtask/tests/proof_policy_w90.rs"
 family = "expect"
-classification = "tooling"
+classification = "test_helper"
 owner = "xtask"
-explanation = "xtask helper; migrate to fallible path in follow-up"
+explanation = "test helper; preferred fix is fallible test utilities"
 expires = "2026-12-31"
 
 [allow.selector]
@@ -17619,9 +17619,9 @@ column = 8
 id = "panic-21718"
 path = "xtask/tests/proof_policy_w90.rs"
 family = "expect"
-classification = "tooling"
+classification = "test_helper"
 owner = "xtask"
-explanation = "xtask helper; migrate to fallible path in follow-up"
+explanation = "test helper; preferred fix is fallible test utilities"
 expires = "2026-12-31"
 
 [allow.selector]
@@ -17676,9 +17676,9 @@ column = 4
 id = "panic-21722"
 path = "xtask/tests/proof_policy_w90.rs"
 family = "element_indexing"
-classification = "tooling"
+classification = "test_helper"
 owner = "xtask"
-explanation = "xtask helper; migrate to fallible path in follow-up"
+explanation = "test helper; preferred fix is fallible test utilities"
 expires = "2026-12-31"
 
 [allow.selector]
@@ -17695,9 +17695,9 @@ column = 13
 id = "panic-21723"
 path = "xtask/tests/proof_policy_w90.rs"
 family = "element_indexing"
-classification = "tooling"
+classification = "test_helper"
 owner = "xtask"
-explanation = "xtask helper; migrate to fallible path in follow-up"
+explanation = "test helper; preferred fix is fallible test utilities"
 expires = "2026-12-31"
 
 [allow.selector]
@@ -17714,9 +17714,9 @@ column = 20
 id = "panic-21724"
 path = "xtask/tests/proof_policy_w90.rs"
 family = "element_indexing"
-classification = "tooling"
+classification = "test_helper"
 owner = "xtask"
-explanation = "xtask helper; migrate to fallible path in follow-up"
+explanation = "test helper; preferred fix is fallible test utilities"
 expires = "2026-12-31"
 
 [allow.selector]
@@ -17733,9 +17733,9 @@ column = 13
 id = "panic-21725"
 path = "xtask/tests/proof_policy_w90.rs"
 family = "element_indexing"
-classification = "tooling"
+classification = "test_helper"
 owner = "xtask"
-explanation = "xtask helper; migrate to fallible path in follow-up"
+explanation = "test helper; preferred fix is fallible test utilities"
 expires = "2026-12-31"
 
 [allow.selector]
@@ -17752,9 +17752,9 @@ column = 20
 id = "panic-21726"
 path = "xtask/tests/proof_policy_w90.rs"
 family = "element_indexing"
-classification = "tooling"
+classification = "test_helper"
 owner = "xtask"
-explanation = "xtask helper; migrate to fallible path in follow-up"
+explanation = "test helper; preferred fix is fallible test utilities"
 expires = "2026-12-31"
 
 [allow.selector]
@@ -17790,9 +17790,9 @@ column = 16
 id = "panic-21728"
 path = "xtask/tests/proof_policy_w90.rs"
 family = "element_indexing"
-classification = "tooling"
+classification = "test_helper"
 owner = "xtask"
-explanation = "xtask helper; migrate to fallible path in follow-up"
+explanation = "test helper; preferred fix is fallible test utilities"
 expires = "2026-12-31"
 
 [allow.selector]
@@ -17999,9 +17999,9 @@ column = 30
 id = "panic-21739"
 path = "xtask/tests/proof_policy_w90.rs"
 family = "element_indexing"
-classification = "tooling"
+classification = "test_helper"
 owner = "xtask"
-explanation = "xtask helper; migrate to fallible path in follow-up"
+explanation = "test helper; preferred fix is fallible test utilities"
 expires = "2026-12-31"
 
 [allow.selector]
@@ -18018,9 +18018,9 @@ column = 24
 id = "panic-21740"
 path = "xtask/tests/proof_policy_w90.rs"
 family = "element_indexing"
-classification = "tooling"
+classification = "test_helper"
 owner = "xtask"
-explanation = "xtask helper; migrate to fallible path in follow-up"
+explanation = "test helper; preferred fix is fallible test utilities"
 expires = "2026-12-31"
 
 [allow.selector]
@@ -18037,9 +18037,9 @@ column = 24
 id = "panic-21741"
 path = "xtask/tests/proof_policy_w90.rs"
 family = "element_indexing"
-classification = "tooling"
+classification = "test_helper"
 owner = "xtask"
-explanation = "xtask helper; migrate to fallible path in follow-up"
+explanation = "test helper; preferred fix is fallible test utilities"
 expires = "2026-12-31"
 
 [allow.selector]
@@ -18113,9 +18113,9 @@ column = 28
 id = "panic-21745"
 path = "xtask/tests/proof_policy_w90.rs"
 family = "element_indexing"
-classification = "tooling"
+classification = "test_helper"
 owner = "xtask"
-explanation = "xtask helper; migrate to fallible path in follow-up"
+explanation = "test helper; preferred fix is fallible test utilities"
 expires = "2026-12-31"
 
 [allow.selector]
@@ -18132,9 +18132,9 @@ column = 22
 id = "panic-21746"
 path = "xtask/tests/proof_policy_w90.rs"
 family = "element_indexing"
-classification = "tooling"
+classification = "test_helper"
 owner = "xtask"
-explanation = "xtask helper; migrate to fallible path in follow-up"
+explanation = "test helper; preferred fix is fallible test utilities"
 expires = "2026-12-31"
 
 [allow.selector]

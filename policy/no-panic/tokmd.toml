@@ -3388,9 +3388,9 @@ column = 24
 id = "panic-0214"
 path = "crates/tokmd/src/context_pack/select/tests.rs"
 family = "expect"
-classification = "production"
+classification = "test_helper"
 owner = "tokmd"
-explanation = "receipted baseline debt; remove or make fallible before expiry"
+explanation = "test helper; preferred fix is fallible test utilities"
 expires = "2026-12-31"
 
 [allow.selector]
@@ -3407,9 +3407,9 @@ column = 14
 id = "panic-0215"
 path = "crates/tokmd/src/context_pack/select/tests.rs"
 family = "expect"
-classification = "production"
+classification = "test_helper"
 owner = "tokmd"
-explanation = "receipted baseline debt; remove or make fallible before expiry"
+explanation = "test helper; preferred fix is fallible test utilities"
 expires = "2026-12-31"
 
 [allow.selector]
@@ -3426,9 +3426,9 @@ column = 16
 id = "panic-0216"
 path = "crates/tokmd/src/context_pack/select/tests.rs"
 family = "expect"
-classification = "production"
+classification = "test_helper"
 owner = "tokmd"
-explanation = "receipted baseline debt; remove or make fallible before expiry"
+explanation = "test helper; preferred fix is fallible test utilities"
 expires = "2026-12-31"
 
 [allow.selector]
@@ -3445,9 +3445,9 @@ column = 23
 id = "panic-0217"
 path = "crates/tokmd/src/context_pack/select/tests.rs"
 family = "expect"
-classification = "production"
+classification = "test_helper"
 owner = "tokmd"
-explanation = "receipted baseline debt; remove or make fallible before expiry"
+explanation = "test helper; preferred fix is fallible test utilities"
 expires = "2026-12-31"
 
 [allow.selector]
@@ -3540,9 +3540,9 @@ column = 40
 id = "panic-0235"
 path = "crates/tokmd/src/progress.rs"
 family = "expect"
-classification = "production"
+classification = "test_helper"
 owner = "tokmd"
-explanation = "receipted baseline debt; remove or make fallible before expiry"
+explanation = "test helper; preferred fix is fallible test utilities"
 expires = "2026-12-31"
 
 [allow.selector]

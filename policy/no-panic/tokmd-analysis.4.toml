@@ -1317,9 +1317,9 @@ column = 25
 id = "panic-8664"
 path = "crates/tokmd-analysis/src/grid/presets.rs"
 family = "expect"
-classification = "production"
+classification = "test_helper"
 owner = "tokmd-analysis"
-explanation = "receipted baseline debt; remove or make fallible before expiry"
+explanation = "test helper; preferred fix is fallible test utilities"
 expires = "2026-12-31"
 
 [allow.selector]

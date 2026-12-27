@@ -1,3 +1,3 @@
 component: Internal
 kind: internal
-body: "Classify `src/**/tests.rs` and modules compiled only with `cfg(test)` as test code in no-panic proposals and baselines. Finding identities, expiry checks and the current ledger are unchanged."
+body: "Classify `src/**/tests.rs` and modules compiled only with `cfg(test)` as test code in no-panic proposals and baselines. Correct the classification and explanation of 152 reviewed ledger records to match. Finding identities and expiry checks are unchanged."

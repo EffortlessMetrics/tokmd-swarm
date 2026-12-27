@@ -1184,9 +1184,9 @@ column = 12
 id = "panic-11405"
 path = "crates/tokmd-cockpit/src/proof_evidence/fixtures.rs"
 family = "expect"
-classification = "production"
+classification = "fixture"
 owner = "tokmd-cockpit"
-explanation = "receipted baseline debt; remove or make fallible before expiry"
+explanation = "test-only proof-evidence fixture; parses JSON literals built in the same module"
 expires = "2026-12-31"
 
 [allow.selector]

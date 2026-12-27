@@ -6,9 +6,9 @@ schema_version = "0.3"
 id = "panic-4647"
 path = "crates/tokmd-analysis/examples/ast_shadow_perf.rs"
 family = "element_indexing"
-classification = "production"
+classification = "tooling"
 owner = "tokmd-analysis"
-explanation = "receipted baseline debt; remove or make fallible before expiry"
+explanation = "Cargo example benchmark; paths holds one entry per generated source"
 expires = "2026-12-31"
 
 [allow.selector]
@@ -7435,9 +7435,9 @@ column = 14
 id = "panic-5051"
 path = "crates/tokmd-analysis/src/archetype/mod.rs"
 family = "unwrap"
-classification = "production"
+classification = "test_helper"
 owner = "tokmd-analysis"
-explanation = "receipted baseline debt; remove or make fallible before expiry"
+explanation = "test helper; preferred fix is fallible test utilities"
 expires = "2026-12-31"
 
 [allow.selector]
