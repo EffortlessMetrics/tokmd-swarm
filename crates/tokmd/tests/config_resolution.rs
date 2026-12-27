@@ -1755,6 +1755,158 @@ fn export_redact_from_legacy_profile_is_applied_and_reported() -> anyhow::Result
     Ok(())
 }
 
+#[cfg(feature = "analysis")]
+#[test]
+fn run_applies_configured_redaction_unless_the_cli_overrides_it() -> anyhow::Result<()> {
+    let dir = tempfile::tempdir()?;
+    let repo = dir.path().join("ordinary-repo");
+    export_redact_fixture(&repo)?;
+    let selected_config = dir.path().join("selected.toml");
+
+    let cases: [(&str, &[&str], bool, bool); 4] = [
+        ("[export]\nredact = \"ALL\"\n", &["run"], false, false),
+        (
+            "[export]\nredact = \"none\"\n[view.audit]\nredact = \"paths\"\n",
+            &["--profile", "audit", "run"],
+            false,
+            true,
+        ),
+        // An explicit mode wins, even over an invalid configured value.
+        (
+            "[view.audit]\nredact = \"all\"\n",
+            &["--profile", "audit", "run", "--redact", "none"],
+            true,
+            true,
+        ),
+        (
+            "[view.audit]\nredact = \"full\"\n",
+            &["--profile", "audit", "run", "--redact", "all"],
+            false,
+            false,
+        ),
+    ];
+    for (index, (config, args, path_visible, module_visible)) in cases.into_iter().enumerate() {
+        std::fs::write(&selected_config, config)?;
+        let destination = dir.path().join(format!("run-{index}"));
+        let output = first_use_command(&repo, &selected_config)
+            .args(args)
+            .args(["--analysis", "receipt", "--output-dir"])
+            .arg(&destination)
+            .output()?;
+        anyhow::ensure!(
+            output.status.code() == Some(0),
+            "run failed for {config:?}: {output:?}"
+        );
+        for name in ["export.jsonl", "analysis.json"] {
+            let text = std::fs::read_to_string(destination.join(name))?;
+            anyhow::ensure!(
+                text.contains("sample.rs") == path_visible
+                    && text.contains("private_area") == module_visible,
+                "wrong redaction in {name} for {config:?} {args:?}: {text}"
+            );
+        }
+    }
+    Ok(())
+}
+
+#[cfg(feature = "analysis")]
+#[test]
+fn run_rejects_invalid_configured_redaction_before_output() -> anyhow::Result<()> {
+    let dir = tempfile::tempdir()?;
+    let repo = dir.path().join("ordinary-repo");
+    export_redact_fixture(&repo)?;
+    let selected_config = dir.path().join("selected.toml");
+    std::fs::write(&selected_config, "[view.audit]\nredact = \"full\"\n")?;
+    let destination = dir.path().join("run");
+    let output = first_use_command(&repo, &selected_config)
+        .args(["--profile", "audit", "run", "--output-dir"])
+        .arg(&destination)
+        .output()?;
+    let expected = format!(
+        "Error: Invalid view.audit.redact value \"full\" in {}; expected none, paths, all. Fix the configuration or pass --redact.\n",
+        selected_config.display()
+    );
+    anyhow::ensure!(
+        output.status.code() == Some(2)
+            && output.stdout.is_empty()
+            && std::str::from_utf8(&output.stderr)? == expected
+            && !destination.exists(),
+        "invalid configured redaction must stop the run before output: {output:?}"
+    );
+    Ok(())
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn unreadable_legacy_redaction_stops_export_and_run_before_output() -> anyhow::Result<()> {
+    let dir = tempfile::tempdir()?;
+    let repo = dir.path().join("ordinary-repo");
+    export_redact_fixture(&repo)?;
+    let selected_config = dir.path().join("selected.toml");
+    let user_config = dir.path().join("user-config");
+    let legacy = user_config.join("tokmd/config.json");
+    std::fs::create_dir_all(user_config.join("tokmd"))?;
+    let run = |args: &[&str]| {
+        profile_selection_command(&repo, &selected_config, &user_config)
+            .args(args)
+            .output()
+    };
+    let destination = repo.join("result");
+    let writers: &[&[&str]] = &[
+        &["--profile", "share", "export", "--output", "result"],
+        #[cfg(feature = "analysis")]
+        &["--profile", "share", "run", "--output-dir", "result"],
+    ];
+
+    for malformed in [
+        r#"{"profiles":{"share":{"redact":"ALL"}},"repos":{}}"#,
+        r#"{"profiles":"#,
+    ] {
+        std::fs::write(&legacy, malformed)?;
+        std::fs::write(&selected_config, "[view.share]\nmin_code = 1\n")?;
+        for args in writers {
+            let output = run(args)?;
+            let stderr = std::str::from_utf8(&output.stderr)?;
+            anyhow::ensure!(
+                output.status.code() == Some(2)
+                    && output.stdout.is_empty()
+                    && !destination.exists()
+                    && stderr.contains("Cannot determine the redaction mode")
+                    && stderr.contains("Failed to parse legacy JSON configuration")
+                    && stderr.contains(legacy.to_string_lossy().as_ref())
+                    && !stderr.contains("Hints:"),
+                "unreadable legacy redaction must fail closed: {args:?}: {output:?}"
+            );
+        }
+
+        // The legacy file cannot matter without its profile, or when the CLI
+        // or TOML supplies the mode.
+        let unaffected: [&[&str]; 2] = [
+            &["export"],
+            &["--profile", "share", "export", "--redact", "none"],
+        ];
+        for args in unaffected {
+            let output = run(args)?;
+            anyhow::ensure!(
+                export_redact_stdout(&output)?.contains("private_area"),
+                "unrelated legacy failure changed {args:?}: {output:?}"
+            );
+        }
+        for config in [
+            "[view.share]\nredact = \"all\"\n",
+            "[export]\nredact = \"all\"\n[view.share]\n",
+        ] {
+            std::fs::write(&selected_config, config)?;
+            let output = run(&["--profile", "share", "export"])?;
+            anyhow::ensure!(
+                !export_redact_stdout(&output)?.contains("private_area"),
+                "TOML redaction was not applied for {config:?}: {output:?}"
+            );
+        }
+    }
+    Ok(())
+}
+
 #[cfg(target_os = "linux")]
 fn discovered_config_command(
     repo: &std::path::Path,
