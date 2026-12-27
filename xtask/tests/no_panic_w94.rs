@@ -213,3 +213,121 @@ fn no_panic_baseline_validates_expiry_before_writing_any_output() -> anyhow::Res
     assert!(!root.join("policy").exists());
     Ok(())
 }
+
+#[test]
+fn no_panic_generators_recognise_test_only_modules() -> anyhow::Result<()> {
+    use std::collections::BTreeMap;
+    use std::process::Command;
+
+    let temp = tempfile::tempdir()?;
+    let root = temp.path();
+    let unwrap = "fn f(x: Option<u8>) { x.unwrap(); }\n";
+    // Path, source, and whether every panic site in it is test-only.
+    let files = [
+        (
+            "src/lib.rs",
+            "#[cfg(test)]\nmod fixtures;\n\
+             #[cfg(all(test, feature = \"extra\"))]\nmod gated_all;\n\
+             #[cfg(any(test, feature = \"extra\"))]\nmod gated_any;\n\
+             #[cfg(not(test))]\nmod gated_not;\n\
+             #[cfg(test)]\n#[path = \"shared.rs\"]\nmod shared_in_tests;\nmod shared;\n\
+             #[cfg(test)]\n#[path = \"other/../moved.rs\"]\nmod renamed;\n\
+             mod area;\nmod inner_gate;\nmod inline;\n\
+             mod outer { #[cfg(test)] mod checks; mod live; }\n"
+                .to_owned(),
+            false,
+        ),
+        ("src/fixtures.rs", format!("mod child;\n{unwrap}"), true),
+        ("src/fixtures/child.rs", unwrap.to_owned(), true),
+        ("src/gated_all/mod.rs", unwrap.to_owned(), true),
+        ("src/gated_any.rs", unwrap.to_owned(), false),
+        ("src/gated_not.rs", unwrap.to_owned(), false),
+        ("src/shared.rs", unwrap.to_owned(), false),
+        ("src/moved.rs", unwrap.to_owned(), true),
+        ("src/area/mod.rs", "mod tests;\n".to_owned(), false),
+        ("src/area/tests.rs", unwrap.to_owned(), true),
+        (
+            "src/inner_gate.rs",
+            format!("#![cfg(test)]\n{unwrap}"),
+            true,
+        ),
+        (
+            "src/inline.rs",
+            format!("#[cfg(test)]\nmod unit_tests {{ {unwrap} }}\n"),
+            true,
+        ),
+        ("src/outer/checks.rs", unwrap.to_owned(), true),
+        ("src/outer/live.rs", unwrap.to_owned(), false),
+        // One identity covers both modules, so it is still production debt.
+        (
+            "src/bin/tool.rs",
+            format!(
+                "#[cfg(test)]\nmod x {{ {unwrap} }}\n#[cfg(not(test))]\nmod x {{ {unwrap} }}\nfn main() {{}}\n"
+            ),
+            false,
+        ),
+    ];
+    fs::create_dir(root.join("src"))?;
+    fs::write(
+        root.join("Cargo.toml"),
+        "[package]\nname='surface_fixture'\nversion='0.0.0'\nedition='2024'\n[features]\nextra=[]\n[workspace]\n",
+    )?;
+    let mut expected = BTreeMap::new();
+    for (path, source, test_only) in &files {
+        let file = root.join(path);
+        if let Some(parent) = file.parent() {
+            fs::create_dir_all(parent)?;
+        }
+        fs::write(file, source)?;
+        if source.contains("unwrap()") {
+            expected.insert((*path).to_owned(), *test_only);
+        }
+    }
+
+    let expires = time::OffsetDateTime::now_utc().date() + time::Duration::days(7);
+    let expires = expires.to_string();
+    let baseline = [
+        "no-panic-baseline",
+        "--write",
+        "out/baseline.toml",
+        "--expires",
+        &expires,
+    ];
+    let propose = ["no-panic-propose", "--output", "out/proposed.toml"];
+    for (args, page, other) in [
+        (baseline.as_slice(), "out/baseline.toml", "production"),
+        (propose.as_slice(), "out/proposed.toml", "TODO"),
+    ] {
+        let output = Command::new(env!("CARGO_BIN_EXE_xtask"))
+            .current_dir(root)
+            .args(args)
+            .output()?;
+        assert!(output.status.success(), "{output:?}");
+        let page: toml::Value = toml::from_str(&fs::read_to_string(root.join(page))?)?;
+        let mut actual = BTreeMap::new();
+        for entry in page
+            .get("allow")
+            .and_then(toml::Value::as_array)
+            .into_iter()
+            .flatten()
+        {
+            let field = |name| entry.get(name).and_then(toml::Value::as_str);
+            let path = field("path").unwrap_or_default().to_owned();
+            let class = field("classification").unwrap_or_default().to_owned();
+            assert_eq!(
+                actual.insert(path.clone(), class),
+                None,
+                "{path} is repeated"
+            );
+        }
+        let expected: BTreeMap<_, _> = expected
+            .iter()
+            .map(|(path, test_only)| {
+                let class = if *test_only { "test_helper" } else { other };
+                (path.clone(), class.to_owned())
+            })
+            .collect();
+        assert_eq!(actual, expected, "{args:?}");
+    }
+    Ok(())
+}

@@ -123,6 +123,9 @@ column = 17
 
    to write `target/no-panic-proposed-allowlist.toml` with selector blocks for
    each distinct unapproved identity. Repeated occurrences share one proposal.
+   Proposals suggest `test_helper` for integration tests, benches,
+   `src/**/tests.rs` and modules that only `cfg(test)` builds compile. Confirm
+   that suggestion during review.
 3. Put each reviewed block on a [package page](#allowlist-schema) and fill in
    `owner`, `classification`, `explanation`, and a future `expires` date. Use
    `id = "panic-NNNN"` with a zero-padded number of at least four digits that is unique

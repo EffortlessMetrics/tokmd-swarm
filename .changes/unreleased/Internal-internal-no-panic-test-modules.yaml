@@ -1,0 +1,3 @@
+component: Internal
+kind: internal
+body: "Classify `src/**/tests.rs` and modules compiled only with `cfg(test)` as test code in no-panic proposals and baselines. Finding identities, expiry checks and the current ledger are unchanged."
