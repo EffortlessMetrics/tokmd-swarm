@@ -1,0 +1,3 @@
+component: Browser/WASM
+kind: fixed
+body: "Both browser build commands check the workspace Cargo.lock before wasm-pack reads package metadata. A missing or stale lockfile now stops the build without recreating or updating the file."
