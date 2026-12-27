@@ -15,8 +15,8 @@ The `EffortlessMetrics/tokmd` GitHub Action exposes a `runtime` input that
 selects how the Action obtains the `tokmd` binary it runs. `runtime` accepts
 `binary` (the default) and `container`. The selected Action ref lists the
 exact versions it can attempt to pull. For supported use, explicitly pin
-a listed version that has also passed the [verification gate](#verification-gate)
-for the publication image. See [verification status](#verification-status).
+a listed version with a [verified publication image](#verification-status).
+Each new tag must pass the [verification gate](#verification-gate).
 
 With `runtime: container`, the Action obtains `tokmd` from a pinned OCI image.
 The default is the **publication** image (`ghcr.io/effortlessmetrics/tokmd`).
@@ -164,6 +164,12 @@ release ledger, per `docs/specs/publishing-evidence.md`.
 
 ### Verification Status
 
+Each row records the checks in force on its verification date. In June,
+step 1 required the publication release pipeline to push the image. The
+`1.14.0` release used that process. On 2026-08-03, step 1 changed to
+require promotion of a pre-tag candidate without rebuilding. That requirement
+applies to `1.15.0` and subsequent releases.
+
 | Tag | Visibility (steps 1-5) | Runtime exec (steps 6-7) | Container runtime |
 | --- | --- | --- | --- |
 | `1.14.0` (concrete patch tag) | verified-public (2026-06-26) | verified (2026-06-26) | **gate-passed and wired**; accepted by `action.yml` `runtime: container` |
@@ -171,7 +177,7 @@ release ledger, per `docs/specs/publishing-evidence.md`.
 | `1.14` / `1` / `latest` (mutable aliases) | verified-public (2026-06-26) | n/a | **rejected** by `action.yml`; mutable tags are not accepted for the container runtime |
 
 On **2026-06-26**, anonymous registry-API verification (no Docker on the
-verification host) confirmed gate steps 1-4 and the registry-level portion of
+verification host) confirmed the June gate's steps 1-4 and the registry-level portion of
 step 5 for `1.14.0` and its `1.14` / `1` / `latest` aliases: an unauthenticated
 pull token resolved every tag to HTTP 200 with one shared OCI image index
 digest `sha256:bd214464…b914b096`, and the `linux/amd64` config blob was
@@ -200,8 +206,8 @@ and discharged gate steps 6-7 for `1.14.0` from an anonymous context: anonymous
 the verified-public visibility digest), the container reported `tokmd 1.14.0`
 (step 6), and a mounted-repository `tokmd packet generate --no-syntax` produced a
 `status: complete` `tokmd.evidence-packet/v1` manifest with
-`tokmd_version: 1.14.0` (step 7). All seven gate steps now pass for `1.14.0`, so
-the container runtime is gate-verified for that tag. Receipt:
+`tokmd_version: 1.14.0` (step 7). This completed the June gate for `1.14.0`.
+The receipt is
 `target/publishing/ghcr-visibility-1.14.0-runtime-exec.md` (under the gitignored
 `target/` tree, uploaded as the `ghcr-container-smoke-receipt-1.14.0` artifact);
 summary copied into `docs/releases/1.14-ledger.md`.

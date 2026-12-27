@@ -219,7 +219,7 @@ These are the `mode: packet` inputs. See the
 
 | Input | Default | Meaning |
 | --- | --- | --- |
-| `version` | `latest` | `tokmd` release to download. Pin it for stable workflows. |
+| `version` | Version pinned by the selected Action ref | Omitting the input inherits that pin. For `container`, specify a verified tag explicitly. A literal `latest` fails in container mode. |
 | `preset` | `bun-ub` | Packet preset for `analyze.md` / `analyze.json`. |
 | `base` | inferred | Base ref for effort delta and packet metadata. |
 | `head` | `HEAD` | Head ref for effort delta and packet metadata. |
@@ -281,11 +281,14 @@ the `runtime: container` Action path anonymously pulls that tag and runs it
 against the mounted workspace.
 
 Pin `version` explicitly. Check that the selected Action ref lists the tag
-and that the publication image has passed the [full verification gate](specs/packet-ghcr-runtime.md#verification-gate).
-Both `1.14.0` and `1.15.0` have passed. During release preparation,
-`cargo xtask bump` can stage a new default and list its tag so the first
-container smoke test can run. That tag remains pending until verification
-finishes. The publication results cover only the default image.
+and that the [verification record](specs/packet-ghcr-runtime.md#verification-status)
+covers the publication image. The `1.14.0` image passed the June checks.
+In August, the release workflow promoted the `1.15.0` image from a pre-tag candidate
+without rebuilding it. These results cover only the default image.
+
+During release preparation, `cargo xtask bump` can stage a new default and
+list its tag so the Action smoke test can run against that exact tag. Each
+new tag remains pending until it passes the [full verification gate](specs/packet-ghcr-runtime.md#verification-gate).
 
 The container runtime requires Linux and Docker. The Action strips one
 leading `v` from `version` and checks the resulting tag against the list in
@@ -304,7 +307,7 @@ Action shape (for a verification-gated tag):
 with:
   runtime: container
   image: ghcr.io/effortlessmetrics/tokmd
-  version: 1.14.0
+  version: '1.15.0'
 ```
 
 The image should include:

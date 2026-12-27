@@ -1,6 +1,8 @@
 # GitHub Action Reference
 
-The root `EffortlessMetrics/tokmd` composite Action installs a released `tokmd` binary, runs one workflow mode, and optionally uploads generated files or posts a pull request comment.
+The root `EffortlessMetrics/tokmd` composite Action runs one workflow mode
+using a binary or a container. It can upload generated files or post a pull
+request comment.
 
 For a shorter adoption path with copy-ready receipt and review-packet workflows,
 start with [GitHub Action quickstart](action-quickstart.md). This page is the
@@ -71,6 +73,10 @@ The binary runtime accepts a release version with an optional `v` prefix and
 optional prerelease suffix. It prepends `v` to a bare version when downloading
 release assets. Only an explicit `latest` selects the moving release. An empty,
 multiline or malformed value fails before a download.
+
+After validating `version`, the binary runtime reuses any `tokmd` already on
+`PATH` without checking that its version matches. Use a clean runner when you
+need to test the selected download.
 
 | `version` input | Release tag |
 | :-------------- | :---------- |
