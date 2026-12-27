@@ -11216,9 +11216,9 @@ column = 19
 id = "panic-10498"
 path = "crates/tokmd-analysis/src/topics/mod.rs"
 family = "unwrap"
-classification = "production"
+classification = "test_helper"
 owner = "tokmd-analysis"
-explanation = "receipted baseline debt; remove or make fallible before expiry"
+explanation = "test helper; preferred fix is fallible test utilities"
 expires = "2026-12-31"
 
 [allow.selector]
@@ -11235,9 +11235,9 @@ column = 19
 id = "panic-10499"
 path = "crates/tokmd-analysis/src/topics/mod.rs"
 family = "unwrap"
-classification = "production"
+classification = "test_helper"
 owner = "tokmd-analysis"
-explanation = "receipted baseline debt; remove or make fallible before expiry"
+explanation = "test helper; preferred fix is fallible test utilities"
 expires = "2026-12-31"
 
 [allow.selector]
