@@ -809,17 +809,24 @@ mod tests {
     #[test]
     fn action_default_version_rejects_latest_and_mismatches() -> Result<()> {
         let temp = tempfile::tempdir()?;
-        fs::write(
-            temp.path().join("action.yml"),
-            "inputs:\n  version:\n    default: 'latest'\n",
-        )?;
-        assert!(check_action_version(temp.path(), "1.14.0").is_err());
-
-        fs::write(
-            temp.path().join("action.yml"),
-            "inputs:\n  version:\n    default: '1.13.0'\n",
-        )?;
-        assert!(check_action_version(temp.path(), "1.14.0").is_err());
+        for (default, reason) in [
+            ("latest", "must be concrete semver"),
+            ("1.13.0", "is out of sync with workspace version"),
+        ] {
+            // Valid tags leave the default as the only defect.
+            fs::write(
+                temp.path().join("action.yml"),
+                format!(
+                    "inputs:\n  version:\n    default: '{default}'\n    container_supported_tags=\"1.13.0 1.14.0\"\n"
+                ),
+            )?;
+            let error = check_action_version(temp.path(), "1.14.0")
+                .err()
+                .with_context(|| format!("default {default} must be rejected"))?
+                .to_string();
+            assert!(error.contains("inputs.version.default"), "{error}");
+            assert!(error.contains(reason), "{error}");
+        }
         Ok(())
     }
 
