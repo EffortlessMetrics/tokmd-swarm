@@ -256,12 +256,19 @@ process.stdout.write(String(eval(expression)));"""
             "thread 'case' (13) panicked at crates/tokmd/tests/read.rs:19:6:",
             r"thread 'module::case' panicked at tests\failed.rs:1:2:",
             'error: test failed, to rerun pass `-p tokmd --test diff_source_identity`',
+            'test crates/tokmd-core/src/lib.rs - (line 12) ... FAILED',
+            r'test crates\tokmd-core\src\lib.rs - ffi::run_json (line 12) ... FAILED',
+            'test src/lib.rs - checked (line 3) - compile fail ... FAILED',
+            'test module::case - should panic ... FAILED',
+            'error: doctest failed, to rerun pass `-p tokmd-core --doc`',
         ]:
             match = re.fullmatch(pattern['regexp'], line)
             self.assertIsNotNone(match)
             self.assertEqual(match[pattern['message']], line)
         for line in ['test module::case ... ok', 'test module::case ... ignored',
-                     'test result: ok. 1 passed; 0 failed', 'a test module::case ... FAILED']:
+                     'test result: ok. 1 passed; 0 failed', 'a test module::case ... FAILED',
+                     'test src/lib.rs - checked (line 3) ... ok',
+                     'test result: FAILED. 0 passed; 1 failed']:
             self.assertIsNone(re.search(pattern['regexp'], line))
 
     def test_windows_changelog_checks_are_scoped_budgeted_and_nonempty(self):
