@@ -312,10 +312,33 @@ fn archive_requires_the_requested_source_and_each_command_log() -> Result<()> {
     let missing = fixture_archive(contents.bytes()?, &manifest, VERSION);
     ensure!(missing.is_err(), "absent command log accepted");
 
-    let stale = Contents::produced(BASE, None)?;
+    // The stale archive must pass its own identity check before we reject its source.
+    let stale = Contents::produced(WORKFLOW_HEAD, None)?;
     ensure!(
         fixture_archive(stale.bytes()?, &manifest, VERSION).is_err(),
         "different source accepted"
+    );
+    Ok(())
+}
+
+#[test]
+fn archive_rejects_repeated_ids_even_if_input_receipt_and_manifest_agree() -> Result<()> {
+    let mut manifest = manifest()?;
+    manifest.affected_base_sha = SHA.to_owned();
+    let mut files = Contents::produced(SHA, None)?;
+    for name in ["input.json", "receipt.json"] {
+        let data = files.0.get_mut(name).context("archive member")?;
+        let text = std::str::from_utf8(data)?;
+        ensure!(text.matches(BASE).count() == 2);
+        *data = text.replace(BASE, SHA).into_bytes();
+    }
+    let error = fixture_archive(files.bytes()?, &manifest, VERSION)
+        .err()
+        .context("accepted a passing receipt with a repeated identity")?;
+    ensure!(
+        error
+            .to_string()
+            .contains("invalid archived preflight commands")
     );
     Ok(())
 }

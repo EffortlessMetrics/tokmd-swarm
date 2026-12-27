@@ -9,7 +9,7 @@ on:
         required: true
         type: string
       affected_base_sha:
-        description: Exact immutable base SHA for affected planning
+        description: Exact ancestor commit SHA with a different tree for affected planning
         required: true
         type: string
       expected_version:
@@ -34,7 +34,7 @@ on:
         required: true
         type: string
       affected_base_sha:
-        description: Exact immutable base SHA for affected planning
+        description: Exact ancestor commit SHA with a different tree for affected planning
         required: true
         type: string
       expected_version:
@@ -130,6 +130,11 @@ jobs:
           fi
           if ! git merge-base --is-ancestor "${AFFECTED_BASE_SHA}" "${SOURCE_SHA}"; then
             echo "affected base must be an ancestor of source"; status=failed
+          fi
+          if ! source_tree="$(git rev-parse --verify "${requested_source}^{tree}")" ||
+             ! base_tree="$(git rev-parse --verify "${requested_base}^{tree}")" ||
+             [[ "$source_tree" == "$base_tree" ]]; then
+            echo "affected base and source must resolve to different trees"; status=failed
           fi
           } >"${identity_log}" 2>&1
           if [[ "${status}" != passed ]]; then detail="immutable identity validation failed"; fi
@@ -415,6 +420,7 @@ jobs:
               .source_sha == env.SOURCE_SHA and .resolved_source_sha == env.SOURCE_SHA and
               .affected_base_sha == env.AFFECTED_BASE_SHA and
               .resolved_affected_base_sha == env.AFFECTED_BASE_SHA and
+              .source_sha != .affected_base_sha and
               .source_object_type == "commit" and .affected_base_object_type == "commit" and
               .artifact_name == ("release-preflight-" + env.SOURCE_SHA) and
               .expected_version == env.EXPECTED_VERSION and .release_kind == env.RELEASE_KIND and

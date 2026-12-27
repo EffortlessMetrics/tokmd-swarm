@@ -143,7 +143,9 @@ to append its generated list under `Merged changes`.
 
 ### Required preflight
 
-Run the repository-native commands against committed source:
+[Check the four recorded inputs](../release-readiness.md#check-the-four-inputs)
+on the committed source. Keep the same Bash session for the local plan
+and the hosted check.
 
 ```bash
 cargo fmt-check
@@ -156,21 +158,21 @@ cargo xtask proof-policy --check
 cargo xtask check-no-panic-family --strict
 
 cargo xtask affected \
-  --base origin/main \
-  --head HEAD \
+  --base "$AFFECTED_BASE_SHA" \
+  --head "$SOURCE_SHA" \
   --json-output target/proof/affected-release.json
 
 cargo xtask proof \
   --profile affected \
-  --base origin/main \
-  --head HEAD \
+  --base "$AFFECTED_BASE_SHA" \
+  --head "$SOURCE_SHA" \
   --plan \
   --plan-json target/proof/proof-plan-release.json \
   --evidence-json target/proof/proof-evidence-release.json
 
-cargo test --workspace --all-features
-cargo clippy --workspace --all-targets --all-features -- -D warnings
-cargo deny --all-features check
+cargo test --locked --workspace --all-features
+cargo clippy --locked --workspace --all-targets --all-features -- -D warnings
+cargo deny --locked --all-features check
 cargo xtask publish --dry-run
 
 npm --prefix web/runner test

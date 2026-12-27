@@ -8,11 +8,14 @@
 
 ## Contract
 
-The workflow verifies commit-object existence, exact checkout, and base
-ancestry. The Rust-owned `release-preflight` command validates the recorded
+The workflow verifies commit-object existence, exact checkout, base
+ancestry and different endpoint trees. The Rust-owned `release-preflight` command validates the recorded
 identity observation, requested/resolved equality, object-type fields, and
-required command set, then writes one terminal decision receipt. It does not
-independently query Git, execute release commands, or publish any artifact.
+required command set, then writes one terminal decision receipt. A passed
+identity requires distinct commit IDs. A failed identity can record a repeated
+ID so the failure is visible in the archive. The reader cannot compare trees
+from commit IDs alone. It does not independently query Git, execute release
+commands, or publish any artifact.
 
 The aggregate is `passed` only when every required command is `passed`.
 Missing, failed, cancelled, unavailable, or not-run commands remain terminal
@@ -27,7 +30,7 @@ complete repair list.
 
 - an immutable lowercase 40- or 64-character commit-object `source_sha`;
 - an immutable lowercase 40- or 64-character commit-object `affected_base_sha` that is
-  an ancestor of the source;
+  an ancestor of the source with a different tree;
 - the independently resolved source/base commit IDs and object types;
 - a stable version or `X.Y.Z-rc.N` matching the requested release kind, without
   a `v` prefix or build metadata;

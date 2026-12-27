@@ -36,7 +36,9 @@ git() {
     case "$1" in
         cat-file) echo commit ;;
         fetch|merge-base) return 0 ;;
-        rev-parse) echo "$SOURCE_SHA" ;;
+        rev-parse)
+            if [[ "$*" == *"$AFFECTED_BASE_SHA"* ]]; then echo "$AFFECTED_BASE_SHA"
+            else echo "$SOURCE_SHA"; fi ;;
         *) return 1 ;;
     esac
 }
@@ -68,7 +70,7 @@ class ReleasePreflightTests(unittest.TestCase):
             env = {
                 "PATH": os.environ["PATH"], "PREFLIGHT_ROOT": "out",
                 "GITHUB_ENV": "env", "GITHUB_STEP_SUMMARY": "summary",
-                "SOURCE_SHA": "a" * 40, "AFFECTED_BASE_SHA": "a" * 40,
+                "SOURCE_SHA": "a" * 40, "AFFECTED_BASE_SHA": "b" * 40,
                 "RELEASE_KIND": "stable", "EXPECTED_VERSION": version,
                 "PROOF_BUDGET_SECONDS": str(budget), "BODY": body,
                 "BYPASS_REQUESTED": str(bypass).lower(), "CACHE_OUTCOME": outcome,
@@ -146,7 +148,7 @@ class TerminalDecisionTests(unittest.TestCase):
 
     def terminal(self, *, stale=False, status="passed", code=0, write=True,
                  upload="success", materialize="success", aggregate="success",
-                 mutate=None, missing_input=False, overrides=None, double=False):
+                 mutate=None, missing_input=False, overrides=None, double=False, same_base=False):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             evidence = root / "out"
@@ -159,6 +161,8 @@ class TerminalDecisionTests(unittest.TestCase):
                 "AFFECTED_BASE_SHA": "b" * 40, "EXPECTED_VERSION": "1.0.0",
                 "RELEASE_KIND": "stable", "EXIT_CODE": str(code),
             }
+            if same_base:
+                env["AFFECTED_BASE_SHA"] = env["SOURCE_SHA"]
             generated = {
                 "schema": "tokmd.release_preflight.v2", "schema_version": 2,
                 "source_sha": env["SOURCE_SHA"], "resolved_source_sha": env["SOURCE_SHA"],
@@ -232,6 +236,9 @@ cargo() {
             with self.subTest(case=case):
                 self.assertNotEqual(self.terminal(**case)[0], 0)
 
+    def test_matching_receipt_for_a_repeated_sha_cannot_pass(self):
+        self.assertNotEqual(self.terminal(same_base=True)[0], 0)
+
     def test_wrong_identity_cannot_pass_even_with_successful_aggregation(self):
         for key, value in {
             "schema": "tokmd.release_preflight.v1", "schema_version": 1,
@@ -259,3 +266,210 @@ cargo() {
             "RECEIPT_SHA256": "aggregate.outputs.receipt_sha256",
         }.items():
             self.assertIn("          " + key + ": ${{ steps." + value + " }}", block.splitlines())
+
+
+class OperatorGuideTests(unittest.TestCase):
+    """Run the local checks in the published Bash examples without dispatching."""
+
+    def setUp(self):
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.root = Path(temp.name) / "workspace"
+        self.root.mkdir()
+        self.env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
+        self.env.update(GIT_CONFIG_NOSYSTEM="1", GIT_CONFIG_GLOBAL=os.devnull, TMPDIR=temp.name)
+        self.git("init", "-q")
+        self.base = self.commit("initial")
+        self.head = self.commit("candidate")
+        # The documented commands may run after the branch has landed.
+        self.git("update-ref", "refs/remotes/origin/main", self.head)
+        self.env.update(SOURCE_SHA=self.head, AFFECTED_BASE_SHA=self.base, RUN_ID="321",
+                        RELEASE_KIND="stable", EXPECTED_VERSION="1.16.0")
+
+    def git(self, *args):
+        return subprocess.check_output(
+            ["git", "-c", "user.name=Test", "-c", "user.email=test@example.invalid", *args],
+            cwd=self.root, env=self.env, text=True,
+        ).strip()
+
+    def commit(self, name):
+        (self.root / "input").write_text(name)
+        self.git("add", "input")
+        self.git("commit", "-qm", name)
+        return self.git("rev-parse", "HEAD")
+
+    def example(self, heading, stubs, *, block_index=0, **values):
+        guide = WORKFLOW.parents[2] / "docs/release-readiness.md"
+        section = guide.read_text(encoding="utf-8").split(f"### {heading}\n", 1)[1]
+        blocks = section.split("\n### ", 1)[0].split("```bash\n")[1:]
+        block = blocks[block_index].split("```", 1)[0]
+        self.assertNotIn("gh workflow run", block)
+        return subprocess.run(
+            ["bash", "-c", "gh() { exit 93; }\n" + stubs + block],
+            cwd=self.root, env={**self.env, **values}, capture_output=True, text=True, timeout=10,
+        )
+
+    def test_producer_requires_changed_tree_and_ancestor(self):
+        self.git("remote", "add", "origin", ".")
+        self.git("commit", "--allow-empty", "-qm", "same tree")
+        source = self.git("rev-parse", "HEAD")
+        sibling = self.git("commit-tree", self.base + "^{tree}", "-p", self.base, "-m", "sibling")
+        script = textwrap.dedent(
+            step("Verify immutable source and affected base").split("        run: |\n")[1]
+        )
+        for base, valid in [(self.base, True), (source, False), (self.head, False), (sibling, False)]:
+            with self.subTest(base=base):
+                env = dict(self.env, SOURCE_SHA=source, AFFECTED_BASE_SHA=base,
+                           PREFLIGHT_ROOT="evidence", GITHUB_ENV=base)
+                subprocess.run(
+                    ["bash", "-eo", "pipefail", "-c", script], cwd=self.root, env=env,
+                    check=True, timeout=10, stdout=subprocess.DEVNULL,
+                )
+                self.assertIn(f"IDENTITY_VERIFIED={str(valid).lower()}",
+                              (self.root / base).read_text().splitlines())
+                row = json.loads((self.root / "evidence/commands.jsonl").read_text())
+                self.assertEqual(row["id"], "identity_check")
+                self.assertEqual(row["status"], "passed" if valid else "failed")
+
+    def test_dispatch_inputs_keep_the_recorded_range_and_version(self):
+        stub = r"""
+cargo() {
+    [[ "$*" == "metadata --locked --format-version 1" ]] || exit 91
+    printf '{"workspace_members":["cli"],"packages":[{"name":"tokmd","id":"cli","version":"%s"}]}\n' "$VERSION"
+}
+"""
+        for version, kind in [("1.16.0", "stable"), ("1.16.0-rc.2", "rc")]:
+            result = self.example("Check the four inputs", stub, VERSION=version,
+                                  EXPECTED_VERSION=version, RELEASE_KIND=kind)
+            self.assertEqual(result.returncode, 0, result.stderr)
+        tree = self.git("rev-parse", "HEAD^{tree}")
+        self.git("commit", "--allow-empty", "-qm", "same tree")
+        newer = self.git("rev-parse", "HEAD")
+        self.git("checkout", "--detach", "-q", self.head)
+        for changes in [
+            {"AFFECTED_BASE_SHA": self.head}, {"AFFECTED_BASE_SHA": "origin/main"},
+            {"AFFECTED_BASE_SHA": tree}, {"AFFECTED_BASE_SHA": newer},
+            {"SOURCE_SHA": self.base}, {"RELEASE_KIND": "rc"}, {"EXPECTED_VERSION": "1.16.1"},
+        ]:
+            with self.subTest(changes=changes):
+                result = self.example("Check the four inputs", stub, VERSION="1.16.0", **changes)
+                self.assertNotEqual(result.returncode, 0)
+        self.git("checkout", "--detach", "-q", newer)
+        result = self.example("Check the four inputs", stub, VERSION="1.16.0",
+                              SOURCE_SHA=newer, AFFECTED_BASE_SHA=self.head)
+        self.assertNotEqual(result.returncode, 0)
+
+    def test_both_local_plans_use_the_selected_commits(self):
+        for name in ["release-readiness.md", "releases/release-checklist.md"]:
+            guide = (WORKFLOW.parents[2] / "docs" / name).read_text(encoding="utf-8")
+            for task in ["affected", "proof"]:
+                with self.subTest(guide=name, task=task):
+                    command = guide.split(f"cargo xtask {task} ", 1)[1].split("\n\n", 1)[0]
+                    self.assertIn('--base "$AFFECTED_BASE_SHA"', command)
+                    self.assertIn('--head "$SOURCE_SHA"', command)
+
+    def test_public_import_needs_ordered_parents_and_the_reviewed_tree(self):
+        tree = self.git("rev-parse", self.base + "^{tree}")
+        sibling = self.git("commit-tree", tree, "-p", self.base, "-m", "other public work")
+        for first, second, content, expected in [
+            (self.base, self.head, self.head, True),
+            (self.head, self.base, self.head, False),
+            (self.base, self.head, self.base, False),
+            (sibling, self.head, self.head, False),
+        ]:
+            with self.subTest(first=first, second=second, content=content):
+                tree = self.git("rev-parse", content + "^{tree}")
+                merge = self.git("commit-tree", tree, "-p", first, "-p", second, "-m", "import")
+                self.git("checkout", "--detach", "-q", merge)
+                result = self.example("Public import preflight", "", SOURCE_SHA=merge,
+                                      REVIEWED_SWARM_SHA=self.head,
+                                      AFFECTED_BASE_SHA=sibling if first == sibling else self.base)
+                self.assertEqual(result.returncode == 0, expected, result.stderr)
+
+    def test_dispatch_poll_requires_one_fresh_main_run(self):
+        # Exercise the actual jq filter even when a listing is delayed.
+        stub = r"""
+set -euo pipefail
+trap 'printf "%s\n" "$RUN_ID"' EXIT
+gh() {
+    [[ "$1 $2" == "run list" && "$*" == *"--jq "* ]] || exit 95
+    jq -r "${!#}" <<<"$RUNS"
+}
+sleep() { RUNS="$NEXT"; }
+"""
+        start = "2026-01-02T03:04:05Z"
+        title = f"Release preflight {self.head} (stable)"
+        main = dict(databaseId=456, displayTitle=title, createdAt=start, headBranch="main")
+        other = dict(main, databaseId=789, headBranch="other")
+        stale = dict(main, databaseId=101, createdAt="2026-01-02T03:04:04Z")
+        wrong_title = dict(main, databaseId=102, displayTitle=title + " extra")
+        for first, later, expected in [
+            ([other], [other], "no matching"),
+            ([other], [main, other], "456"),
+            ([stale, wrong_title], [stale, wrong_title], "no matching"),
+            ([main, dict(main, databaseId=457)], [], "multiple matching"),
+            ([main, stale, wrong_title], [], "456"),
+        ]:
+            with self.subTest(first=first, later=later):
+                result = self.example(
+                    "Dispatch the preparation check", stub, block_index=1,
+                    DISPATCHED_AFTER=start, RUNS=json.dumps(first), NEXT=json.dumps(later),
+                )
+                if expected == "456":
+                    self.assertEqual(result.returncode, 0, result.stderr)
+                    self.assertEqual(result.stdout.strip(), expected)
+                else:
+                    self.assertNotEqual(result.returncode, 0, result.stdout)
+                    self.assertIn(expected, result.stderr)
+
+    def test_failed_watch_still_downloads_evidence_and_remains_failed(self):
+        stub = r"""
+gh() {
+    case "$1 $2" in
+        'run watch') return "$WATCH" ;;
+        'run download')
+            [[ "$3" == "$RUN_ID" && -d "${!#}" ]] || exit 94
+            echo "${!#}" >>"$TMPDIR/downloads"
+            return "$DOWNLOAD" ;;
+        *) exit 95 ;;
+    esac
+}
+"""
+        for watch, download in [(0, 0), (1, 0), (0, 1)]:
+            result = self.example("Retain the preparation evidence", stub,
+                                  WATCH=str(watch), DOWNLOAD=str(download))
+            self.assertEqual(result.returncode == 0, not (watch or download), result.stderr)
+        paths = (self.root.parent / "downloads").read_text().splitlines()
+        self.assertEqual(len(paths), 3)
+        self.assertEqual(len(set(paths)), 3)
+
+    def test_pre_tag_readback_checks_the_component_even_on_exit_zero(self):
+        stub = r"""
+cargo() {
+    [[ "$*" == "--locked xtask release-status --tag v1.16.0 --preflight-source $SOURCE_SHA --preflight-manifest $status_dir/input.json --json $status_dir/status.json" ]] || exit 92
+    cp "$status_dir/input.json" "$TMPDIR/received.json"
+    printf '%s\n' "$STATUS" >"$status_dir/status.json"
+}
+"""
+        value = dict(schema="tokmd.release_status.v2", tag="v1.16.0", complete=False,
+                     git_tag={"state": "missing"}, source={"state": "missing"},
+                     preflight_source_sha=self.head, preflight={"state": "passed"})
+        digest = "sha256:" + "a" * 64
+        for repo in ["EffortlessMetrics/tokmd-swarm", "EffortlessMetrics/tokmd"]:
+            for delta in [{}, {"preflight": {"state": "unavailable"}},
+                          {"preflight_source_sha": self.base},
+                          {"preflight": {"state": "failed"}}, {"complete": True}]:
+                with self.subTest(repository=repo, status=delta):
+                    captured = self.root.parent / "received.json"
+                    captured.unlink(missing_ok=True)
+                    result = self.example(
+                        "Verify a pre-tag component on protected main", stub, PREFLIGHT_REPO=repo,
+                        RUN_ATTEMPT="2", JOB_ID="456", ARTIFACT_ID="789", ARTIFACT_DIGEST=digest,
+                        STATUS=json.dumps({**value, **delta}),
+                    )
+                    self.assertEqual(result.returncode == 0, not delta, result.stderr)
+                    self.assertEqual(json.loads(captured.read_text()), dict(
+                        repository=repo, tag="v1.16.0", source_sha=self.head,
+                        affected_base_sha=self.base, release_kind="stable", run_id=321,
+                        run_attempt=2, job_id=456, artifact_id=789, artifact_digest=digest,
+                    ))
