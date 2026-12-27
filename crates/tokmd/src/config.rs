@@ -1,3 +1,4 @@
+use std::ffi::OsStr;
 use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result, bail};
@@ -101,6 +102,20 @@ fn sanitize_selector(value: &str) -> Option<String> {
     }
 }
 
+/// Blank means unset. Any other unusable value was meant to select a source, so
+/// dropping it could silently drop the redaction mode that the source sets.
+fn checked_selector(source: &str, value: &OsStr) -> Result<Option<String>> {
+    let text = value.to_str();
+    let selector = text.and_then(sanitize_selector);
+    if selector.is_none() && text.is_none_or(|text| !text.trim().is_empty()) {
+        return Err(crate::error_hints::InvalidConfigValue(format!(
+            "Invalid {source} value {value:?}; expected UTF-8 text without control characters. Correct or remove it, then retry."
+        ))
+        .into());
+    }
+    Ok(selector)
+}
+
 /// Discover TOML configuration following the precedence chain:
 /// 1. TOKMD_CONFIG env var (explicit path)
 /// 2. ./tokmd.toml (current directory)
@@ -111,9 +126,14 @@ fn discover_toml_config(
     unsearchable: &mut Option<(PathBuf, std::io::Error)>,
 ) -> Result<Option<(TomlConfig, PathBuf)>> {
     // 1. Check TOKMD_CONFIG environment variable
-    if let Ok(config_path) = std::env::var("TOKMD_CONFIG")
-        && let Some(config_path) = sanitize_selector(&config_path)
-    {
+    let selected = match std::env::var_os("TOKMD_CONFIG") {
+        Some(value) => match checked_selector("TOKMD_CONFIG", &value) {
+            Err(error) if strict => return Err(error),
+            selected => selected.unwrap_or_default(),
+        },
+        None => None,
+    };
+    if let Some(config_path) = selected {
         let path = PathBuf::from(&config_path);
         if let Some(result) = try_load_toml(&path, strict)? {
             return Ok(Some(result));
@@ -188,10 +208,16 @@ fn load_json_config_checked(
         return Ok(None);
     };
     let path = config_dir.join("tokmd").join("config.json");
-    match load_json_config_from(&path) {
-        Err(_) if !shown_to_exist(&path, unsearchable) => Ok(None),
-        result => result,
+    let result = load_json_config_from(&path);
+    let mut skipped = None;
+    if result.is_err() && !shown_to_exist(&path, &mut skipped) {
+        let Some(location) = skipped else {
+            return Ok(None);
+        };
+        // The file may exist, so keep the failure for a selected profile.
+        unsearchable.get_or_insert(location);
     }
+    result
 }
 
 fn load_json_config_from(path: &Path) -> Result<Option<UserConfig>> {
@@ -242,6 +268,19 @@ pub fn get_profile_name(cli_profile: Option<&String>) -> Option<String> {
     std::env::var("TOKMD_PROFILE")
         .ok()
         .and_then(|name| sanitize_selector(&name))
+}
+
+/// Select the profile like `get_profile_name`, but reject an unusable selector.
+pub(crate) fn checked_profile_name(cli_profile: Option<&String>) -> Result<Option<String>> {
+    if let Some(name) = cli_profile
+        && let Some(name) = checked_selector("--profile", name.as_ref())?
+    {
+        return Ok(Some(name));
+    }
+    match std::env::var_os("TOKMD_PROFILE") {
+        Some(name) => checked_selector("TOKMD_PROFILE", &name),
+        None => Ok(None),
+    }
 }
 
 /// Resolve a JSON profile by name (legacy).

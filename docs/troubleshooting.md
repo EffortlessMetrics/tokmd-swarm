@@ -440,10 +440,17 @@ selected file and exits before producing a receipt. Fix that file and retry;
 `tokmd init --force` is not a configuration repair command. If you set
 `TOKMD_CONFIG`, check that the selected file exists and is readable first.
 
+`Invalid TOKMD_CONFIG value ...` (exit code 2) means that the value contains a
+control character or is not valid UTF-8. Rename the file if its name causes the
+problem. `TOKMD_PROFILE` and `--profile` report the same error. A blank value
+counts as unset.
+
 A discovered location that cannot be searched, such as an inherited `HOME` that
 belongs to another user, counts as having no configuration. The CLI prints one
 `note: skipped config location ...` line on stderr and continues. Restore access
-to that directory, or set `TOKMD_CONFIG`, if it holds settings you need.
+to that directory, or set `TOKMD_CONFIG`, if it holds settings you need. With a
+selected profile, `export` and `run` can stop instead, as described below for a
+legacy file that cannot be loaded.
 
 ### Common Issues
 
@@ -490,8 +497,14 @@ or with a matching TOML view, retain their existing successful fallback when
 the legacy file cannot be loaded. The exception is `export` or `run` with a
 selected profile. If neither `--redact` nor TOML sets a redaction mode, the
 command exits with code 2 before scanning, because the unreadable file may
-request redaction. Repair the file, set `redact` in the TOML view or pass
-`--redact`.
+request redaction. The same applies if the directory that holds `config.json`
+cannot be searched, even if the file does not exist. Repair the file or restore
+access, set `redact` in the TOML view or pass `--redact`.
+
+If `run` reports that the output directory contains an existing `analysis.json`
+or `analysis.md` and exits with code 1, a `paths` or `all` mode now applies, and
+the older analysis may contain real paths. Use a fresh output directory, or pass
+`--analysis` to replace both reports.
 
 **3. Environment variable override**
 
