@@ -23,7 +23,6 @@ parts = [
     "tokmd-sensor.toml",
     "tokmd-settings.toml",
     "tokmd-types.toml",
-    "tokmd-wasm.toml",
     "tokmd.2.toml",
     "tokmd.3.toml",
     "tokmd.4.toml",

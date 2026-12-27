@@ -5,29 +5,33 @@ use std::ffi::CString;
 use std::fs;
 use std::path::Path;
 
-fn with_py<F: FnOnce(Python<'_>)>(f: F) {
+fn with_py<T>(f: impl FnOnce(Python<'_>) -> T) -> T {
     Python::initialize();
-    Python::attach(f);
+    Python::attach(f)
 }
 
-fn write_file(root: &Path, rel: &str, contents: &str) {
+fn write_file(root: &Path, rel: &str, contents: &str) -> std::io::Result<()> {
     let path = root.join(rel);
     let parent = path.parent().unwrap_or(root);
-    fs::create_dir_all(parent).expect("create parent dirs");
-    fs::write(path, contents).expect("write file");
+    fs::create_dir_all(parent)?;
+    fs::write(path, contents)
 }
 
-fn make_repo(contents: &str) -> tempfile::TempDir {
-    let dir = tempfile::tempdir().expect("create temp dir");
-    write_file(dir.path(), "src/lib.rs", contents);
-    dir
+fn make_repo(contents: &str) -> std::io::Result<tempfile::TempDir> {
+    let dir = tempfile::tempdir()?;
+    write_file(dir.path(), "src/lib.rs", contents)?;
+    Ok(dir)
 }
 
-fn module_from_code<'py>(py: Python<'py>, code: &str, name: &str) -> Bound<'py, PyModule> {
-    let code = CString::new(code).expect("code");
-    let file = CString::new("fake.py").expect("file");
-    let name = CString::new(name).expect("name");
-    PyModule::from_code(py, code.as_c_str(), file.as_c_str(), name.as_c_str()).expect("fake module")
+fn module_from_code<'py>(
+    py: Python<'py>,
+    code: &str,
+    name: &str,
+) -> PyResult<Bound<'py, PyModule>> {
+    let code = CString::new(code)?;
+    let file = CString::new("fake.py")?;
+    let name = CString::new(name)?;
+    PyModule::from_code(py, code.as_c_str(), file.as_c_str(), name.as_c_str())
 }
 
 #[test]
@@ -41,14 +45,16 @@ fn version_and_schema_version_are_valid() {
 }
 
 #[test]
-fn run_json_version_returns_envelope() {
+fn run_json_version_returns_envelope() -> PyResult<()> {
     with_py(|py| {
-        let output = run_json(py, "version", "{}").expect("run_json should succeed");
-        let env: serde_json::Value = serde_json::from_str(&output).expect("parse json");
+        let output = run_json(py, "version", "{}")?;
+        let env: serde_json::Value = serde_json::from_str(&output)
+            .map_err(|error| pyo3::exceptions::PyValueError::new_err(error.to_string()))?;
         assert!(env["ok"].as_bool().unwrap_or(false));
         assert!(!env["data"]["version"].as_str().unwrap_or("").is_empty());
         assert!(env["data"]["schema_version"].as_u64().unwrap_or(0) > 0);
-    });
+        Ok(())
+    })
 }
 
 #[test]
@@ -62,73 +68,79 @@ fn run_invalid_mode_returns_error() {
 }
 
 #[test]
-fn extract_envelope_returns_data_when_ok() {
+fn extract_envelope_returns_data_when_ok() -> PyResult<()> {
     with_py(|py| {
         let dict = PyDict::new(py);
-        dict.set_item("ok", true).unwrap();
-        dict.set_item("data", "ok").unwrap();
-        let obj = extract_envelope(py, dict.as_any()).expect("extract data");
-        let value: String = obj.extract(py).expect("extract string");
+        dict.set_item("ok", true)?;
+        dict.set_item("data", "ok")?;
+        let obj = extract_envelope(py, dict.as_any())?;
+        let value: String = obj.extract(py)?;
         assert_eq!(value, "ok");
-    });
+        Ok(())
+    })
 }
 
 #[test]
-fn extract_envelope_returns_envelope_when_data_missing() {
+fn extract_envelope_returns_envelope_when_data_missing() -> PyResult<()> {
     with_py(|py| {
         let dict = PyDict::new(py);
-        dict.set_item("ok", true).unwrap();
-        let obj = extract_envelope(py, dict.as_any()).expect("extract envelope");
-        let out = obj.cast_bound::<PyDict>(py).expect("dict");
-        assert!(out.get_item("data").unwrap().is_none());
-    });
+        dict.set_item("ok", true)?;
+        let obj = extract_envelope(py, dict.as_any())?;
+        let out = obj.cast_bound::<PyDict>(py)?;
+        assert!(out.get_item("data")?.is_none());
+        Ok(())
+    })
 }
 
 #[test]
-fn extract_envelope_returns_unknown_error_when_error_missing() {
+fn extract_envelope_returns_unknown_error_when_error_missing() -> PyResult<()> {
     with_py(|py| {
         let dict = PyDict::new(py);
-        dict.set_item("ok", false).unwrap();
+        dict.set_item("ok", false)?;
         let err = extract_envelope(py, dict.as_any()).unwrap_err();
         assert!(err.to_string().contains("Unknown error"));
-    });
+        Ok(())
+    })
 }
 
 #[test]
-fn extract_envelope_returns_unknown_error_when_error_not_dict() {
+fn extract_envelope_returns_unknown_error_when_error_not_dict() -> PyResult<()> {
     with_py(|py| {
         let dict = PyDict::new(py);
-        dict.set_item("ok", false).unwrap();
-        dict.set_item("error", "boom").unwrap();
+        dict.set_item("ok", false)?;
+        dict.set_item("error", "boom")?;
         let err = extract_envelope(py, dict.as_any()).unwrap_err();
         assert!(err.to_string().contains("Unknown error"));
-    });
+        Ok(())
+    })
 }
 
 #[test]
-fn extract_envelope_missing_code_uses_unknown() {
+fn extract_envelope_missing_code_uses_unknown() -> PyResult<()> {
     with_py(|py| {
         let dict = PyDict::new(py);
         let err_dict = PyDict::new(py);
-        dict.set_item("ok", false).unwrap();
-        err_dict.set_item("message", "boom").unwrap();
-        dict.set_item("error", err_dict).unwrap();
+        dict.set_item("ok", false)?;
+        err_dict.set_item("message", "boom")?;
+        dict.set_item("error", err_dict)?;
         let err = extract_envelope(py, dict.as_any()).unwrap_err();
         assert!(err.to_string().contains("unknown"));
-    });
+        Ok(())
+    })
 }
 
 #[test]
-fn extract_envelope_missing_message_uses_default() {
+fn extract_envelope_missing_message_uses_default() -> PyResult<()> {
     with_py(|py| {
         let dict = PyDict::new(py);
         let err_dict = PyDict::new(py);
-        dict.set_item("ok", false).unwrap();
-        err_dict.set_item("code", "E").unwrap();
-        dict.set_item("error", err_dict).unwrap();
+        dict.set_item("ok", false)?;
+        err_dict.set_item("code", "E")?;
+        dict.set_item("error", err_dict)?;
         let err = extract_envelope(py, dict.as_any()).unwrap_err();
         assert!(err.to_string().contains("Unknown error"));
-    });
+        Ok(())
+    })
 }
 
 #[test]
@@ -141,14 +153,14 @@ fn extract_envelope_invalid_format_errors() {
 }
 
 #[test]
-fn build_args_sets_defaults_and_options() {
+fn build_args_sets_defaults_and_options() -> PyResult<()> {
     with_py(|py| {
-        let args = build_args(py, None, 0, None, false).expect("build_args should succeed");
-        let paths: Vec<String> = args.get_item("paths").unwrap().unwrap().extract().unwrap();
+        let args = build_args(py, None, 0, None, false)?;
+        let paths: Vec<String> = args.as_any().get_item("paths")?.extract()?;
         assert_eq!(paths, vec!["."]);
-        assert!(args.get_item("top").unwrap().is_none());
-        assert!(args.get_item("excluded").unwrap().is_none());
-        assert!(args.get_item("hidden").unwrap().is_none());
+        assert!(args.get_item("top")?.is_none());
+        assert!(args.get_item("excluded")?.is_none());
+        assert!(args.get_item("hidden")?.is_none());
 
         let args = build_args(
             py,
@@ -156,17 +168,16 @@ fn build_args_sets_defaults_and_options() {
             3,
             Some(vec!["target".to_string()]),
             true,
-        )
-        .expect("build_args should succeed");
-        let top: i64 = args.get_item("top").unwrap().unwrap().extract().unwrap();
+        )?;
+        let top: i64 = args.as_any().get_item("top")?.extract()?;
         assert_eq!(top, 3);
-        assert!(args.get_item("excluded").unwrap().is_some());
-        assert!(args.get_item("hidden").unwrap().is_some());
+        assert!(args.get_item("excluded")?.is_some());
+        assert!(args.get_item("hidden")?.is_some());
 
-        let args = build_args(py, Some(vec!["src".to_string()]), 0, Some(vec![]), false)
-            .expect("build_args should succeed");
-        assert!(args.get_item("excluded").unwrap().is_none());
-    });
+        let args = build_args(py, Some(vec!["src".to_string()]), 0, Some(vec![]), false)?;
+        assert!(args.get_item("excluded")?.is_none());
+        Ok(())
+    })
 }
 
 #[test]
@@ -185,51 +196,54 @@ fn run_with_json_module_import_error() {
 }
 
 #[test]
-fn run_with_json_module_dumps_error() {
+fn run_with_json_module_dumps_error() -> PyResult<()> {
     with_py(|py| {
         let module = module_from_code(
             py,
             "def dumps(x):\n    raise ValueError('nope')\n\ndef loads(s):\n    return {'ok': True, 'data': {}}",
             "fake_dumps_error",
-        );
+        )?;
         let args = PyDict::new(py);
         let err = run_with_json_module(py, "version", &args, Ok(module)).unwrap_err();
         assert!(err.to_string().contains("nope"));
-    });
+        Ok(())
+    })
 }
 
 #[test]
-fn run_with_json_module_dumps_non_string() {
+fn run_with_json_module_dumps_non_string() -> PyResult<()> {
     with_py(|py| {
         let module = module_from_code(
             py,
             "def dumps(x):\n    return 123\n\ndef loads(s):\n    return {'ok': True, 'data': {}}",
             "fake_dumps_non_string",
-        );
+        )?;
         let args = PyDict::new(py);
         let err = run_with_json_module(py, "version", &args, Ok(module)).unwrap_err();
         assert!(!err.to_string().is_empty());
-    });
+        Ok(())
+    })
 }
 
 #[test]
-fn run_with_json_module_loads_error() {
+fn run_with_json_module_loads_error() -> PyResult<()> {
     with_py(|py| {
         let module = module_from_code(
             py,
             "def dumps(x):\n    return \"{}\"\n\ndef loads(s):\n    raise ValueError('bad')",
             "fake_loads_error",
-        );
+        )?;
         let args = PyDict::new(py);
         let err = run_with_json_module(py, "version", &args, Ok(module)).unwrap_err();
         assert!(err.to_string().contains("bad"));
-    });
+        Ok(())
+    })
 }
 
 #[test]
-fn wrappers_scan_small_repo() {
+fn wrappers_scan_small_repo() -> PyResult<()> {
     with_py(|py| {
-        let repo = make_repo("fn main() { println!(\"hi\"); }\n");
+        let repo = make_repo("fn main() { println!(\"hi\"); }\n")?;
         let path = repo.path().to_string_lossy().to_string();
 
         let lang_result = lang(
@@ -241,16 +255,10 @@ fn wrappers_scan_small_repo() {
             Some("none"),
             None,
             false,
-        )
-        .expect("lang should succeed");
-        let lang_dict = lang_result.cast_bound::<PyDict>(py).expect("lang dict");
+        )?;
+        let lang_dict = lang_result.cast_bound::<PyDict>(py)?;
         assert_eq!(
-            lang_dict
-                .get_item("mode")
-                .unwrap()
-                .unwrap()
-                .extract::<String>()
-                .unwrap(),
+            lang_dict.as_any().get_item("mode")?.extract::<String>()?,
             "lang"
         );
 
@@ -264,16 +272,10 @@ fn wrappers_scan_small_repo() {
             Some("none"),
             None,
             false,
-        )
-        .expect("module should succeed");
-        let module_dict = module_result.cast_bound::<PyDict>(py).expect("module dict");
+        )?;
+        let module_dict = module_result.cast_bound::<PyDict>(py)?;
         assert_eq!(
-            module_dict
-                .get_item("mode")
-                .unwrap()
-                .unwrap()
-                .extract::<String>()
-                .unwrap(),
+            module_dict.as_any().get_item("mode")?.extract::<String>()?,
             "module"
         );
 
@@ -291,25 +293,20 @@ fn wrappers_scan_small_repo() {
             false,
             true,
             None,
-        )
-        .expect("export should succeed");
-        let export_dict = export_result.cast_bound::<PyDict>(py).expect("export dict");
+        )?;
+        let export_dict = export_result.cast_bound::<PyDict>(py)?;
         assert_eq!(
-            export_dict
-                .get_item("mode")
-                .unwrap()
-                .unwrap()
-                .extract::<String>()
-                .unwrap(),
+            export_dict.as_any().get_item("mode")?.extract::<String>()?,
             "export"
         );
-    });
+        Ok(())
+    })
 }
 
 #[test]
-fn wrappers_scan_small_repo_defaults() {
+fn wrappers_scan_small_repo_defaults() -> PyResult<()> {
     with_py(|py| {
-        let repo = make_repo("fn main() { println!(\"hi\"); }\n");
+        let repo = make_repo("fn main() { println!(\"hi\"); }\n")?;
         let path = repo.path().to_string_lossy().to_string();
 
         let lang_result = lang(
@@ -321,16 +318,10 @@ fn wrappers_scan_small_repo_defaults() {
             None,
             None,
             false,
-        )
-        .expect("lang should succeed");
-        let lang_dict = lang_result.cast_bound::<PyDict>(py).expect("lang dict");
+        )?;
+        let lang_dict = lang_result.cast_bound::<PyDict>(py)?;
         assert_eq!(
-            lang_dict
-                .get_item("mode")
-                .unwrap()
-                .unwrap()
-                .extract::<String>()
-                .unwrap(),
+            lang_dict.as_any().get_item("mode")?.extract::<String>()?,
             "lang"
         );
 
@@ -344,16 +335,10 @@ fn wrappers_scan_small_repo_defaults() {
             None,
             None,
             false,
-        )
-        .expect("module should succeed");
-        let module_dict = module_result.cast_bound::<PyDict>(py).expect("module dict");
+        )?;
+        let module_dict = module_result.cast_bound::<PyDict>(py)?;
         assert_eq!(
-            module_dict
-                .get_item("mode")
-                .unwrap()
-                .unwrap()
-                .extract::<String>()
-                .unwrap(),
+            module_dict.as_any().get_item("mode")?.extract::<String>()?,
             "module"
         );
 
@@ -371,16 +356,10 @@ fn wrappers_scan_small_repo_defaults() {
             false,
             true,
             None,
-        )
-        .expect("export should succeed");
-        let export_dict = export_result.cast_bound::<PyDict>(py).expect("export dict");
+        )?;
+        let export_dict = export_result.cast_bound::<PyDict>(py)?;
         assert_eq!(
-            export_dict
-                .get_item("mode")
-                .unwrap()
-                .unwrap()
-                .extract::<String>()
-                .unwrap(),
+            export_dict.as_any().get_item("mode")?.extract::<String>()?,
             "export"
         );
 
@@ -402,27 +381,23 @@ fn wrappers_scan_small_repo_defaults() {
             None,
             None,
             None,
-        )
-        .expect("analyze should succeed");
-        let analysis_dict = analysis_result
-            .cast_bound::<PyDict>(py)
-            .expect("analysis dict");
+        )?;
+        let analysis_dict = analysis_result.cast_bound::<PyDict>(py)?;
         assert_eq!(
             analysis_dict
-                .get_item("mode")
-                .unwrap()
-                .unwrap()
-                .extract::<String>()
-                .unwrap(),
+                .as_any()
+                .get_item("mode")?
+                .extract::<String>()?,
             "analysis"
         );
-    });
+        Ok(())
+    })
 }
 
 #[test]
-fn export_forwards_strip_prefix_option() {
+fn export_forwards_strip_prefix_option() -> PyResult<()> {
     with_py(|py| {
-        let repo = make_repo("fn main() { println!(\"hi\"); }\n");
+        let repo = make_repo("fn main() { println!(\"hi\"); }\n")?;
         let path = repo.path().to_string_lossy().to_string();
 
         let export_result = export(
@@ -439,24 +414,18 @@ fn export_forwards_strip_prefix_option() {
             false,
             false,
             Some(&path),
-        )
-        .expect("export should succeed");
-        let export_dict = export_result.cast_bound::<PyDict>(py).expect("export dict");
-        let args = export_dict.get_item("args").unwrap().unwrap();
-        assert_eq!(
-            args.get_item("strip_prefix")
-                .unwrap()
-                .extract::<String>()
-                .unwrap(),
-            path
-        );
-    });
+        )?;
+        let export_dict = export_result.cast_bound::<PyDict>(py)?;
+        let args = export_dict.as_any().get_item("args")?;
+        assert_eq!(args.get_item("strip_prefix")?.extract::<String>()?, path);
+        Ok(())
+    })
 }
 
 #[test]
-fn analyze_returns_receipt() {
+fn analyze_returns_receipt() -> PyResult<()> {
     with_py(|py| {
-        let repo = make_repo("fn main() {}\n");
+        let repo = make_repo("fn main() {}\n")?;
         let path = repo.path().to_string_lossy().to_string();
         let analysis_result = analyze(
             py,
@@ -476,43 +445,35 @@ fn analyze_returns_receipt() {
             None,
             None,
             None,
-        )
-        .expect("analyze should succeed");
-        let analysis_dict = analysis_result
-            .cast_bound::<PyDict>(py)
-            .expect("analysis dict");
+        )?;
+        let analysis_dict = analysis_result.cast_bound::<PyDict>(py)?;
         assert_eq!(
             analysis_dict
-                .get_item("mode")
-                .unwrap()
-                .unwrap()
-                .extract::<String>()
-                .unwrap(),
+                .as_any()
+                .get_item("mode")?
+                .extract::<String>()?,
             "analysis"
         );
-    });
+        Ok(())
+    })
 }
 
 #[test]
-fn diff_compares_two_paths() {
+fn diff_compares_two_paths() -> PyResult<()> {
     with_py(|py| {
-        let repo_a = make_repo("fn main() { println!(\"a\"); }\n");
-        let repo_b = make_repo("fn main() { println!(\"b\"); }\n");
+        let repo_a = make_repo("fn main() { println!(\"a\"); }\n")?;
+        let repo_b = make_repo("fn main() { println!(\"b\"); }\n")?;
         let path_a = repo_a.path().to_string_lossy().to_string();
         let path_b = repo_b.path().to_string_lossy().to_string();
 
-        let diff_result = diff(py, Some(&path_a), Some(&path_b)).expect("diff should succeed");
-        let diff_dict = diff_result.cast_bound::<PyDict>(py).expect("diff dict");
+        let diff_result = diff(py, Some(&path_a), Some(&path_b))?;
+        let diff_dict = diff_result.cast_bound::<PyDict>(py)?;
         assert_eq!(
-            diff_dict
-                .get_item("mode")
-                .unwrap()
-                .unwrap()
-                .extract::<String>()
-                .unwrap(),
+            diff_dict.as_any().get_item("mode")?.extract::<String>()?,
             "diff"
         );
-    });
+        Ok(())
+    })
 }
 
 // ========================================================================
@@ -538,33 +499,35 @@ fn core_schema_version_matches_binding() {
 }
 
 #[test]
-fn core_run_json_returns_valid_json_for_all_modes() {
+fn core_run_json_returns_valid_json_for_all_modes() -> serde_json::Result<()> {
     let modes = ["lang", "module", "export", "analyze", "diff", "version"];
     for mode in modes {
         let result = tokmd_core::ffi::run_json(mode, "{}");
-        let v: serde_json::Value =
-            serde_json::from_str(&result).expect("run_json must return valid JSON");
+        let v: serde_json::Value = serde_json::from_str(&result)?;
         assert!(
             v.get("ok").is_some(),
             "envelope for mode '{mode}' missing 'ok'"
         );
     }
+    Ok(())
 }
 
 #[test]
-fn core_run_json_unknown_mode_returns_error() {
+fn core_run_json_unknown_mode_returns_error() -> serde_json::Result<()> {
     let result = tokmd_core::ffi::run_json("bogus", "{}");
-    let v: serde_json::Value = serde_json::from_str(&result).unwrap();
+    let v: serde_json::Value = serde_json::from_str(&result)?;
     assert_eq!(v["ok"], false);
     assert_eq!(v["error"]["code"].as_str(), Some("unknown_mode"));
+    Ok(())
 }
 
 #[test]
-fn extract_data_json_valid_success_envelope() {
+fn extract_data_json_valid_success_envelope() -> Result<(), Box<dyn std::error::Error>> {
     let envelope = r#"{"ok":true,"data":{"mode":"lang"}}"#;
-    let data = extract_data_json(envelope).expect("should extract data");
-    let v: serde_json::Value = serde_json::from_str(&data).unwrap();
+    let data = extract_data_json(envelope)?;
+    let v: serde_json::Value = serde_json::from_str(&data)?;
     assert_eq!(v["mode"].as_str(), Some("lang"));
+    Ok(())
 }
 
 #[test]
@@ -599,11 +562,11 @@ fn map_envelope_error_preserves_message() {
 /// CONTRACT: Passing None where a path is expected should raise Python
 /// TypeError/ValueError, NOT panic the interpreter.
 #[test]
-fn red_test_python_ffi_no_panic_on_none_paths() {
+fn red_test_python_ffi_no_panic_on_none_paths() -> PyResult<()> {
     with_py(|py| {
         let args = PyDict::new(py);
         // Set paths to None (invalid) - should not panic
-        args.set_item("paths", py.None()).unwrap();
+        args.set_item("paths", py.None())?;
 
         // This should return Err(PyErr), NOT panic
         let result = run(py, "lang", &args);
@@ -624,17 +587,18 @@ fn red_test_python_ffi_no_panic_on_none_paths() {
             "CONTRACT VIOLATION: Error should mention paths or be TokmdError/TypeError, got: {}",
             err_str
         );
-    });
+        Ok(())
+    })
 }
 
 /// CONTRACT: Empty paths list should produce graceful error, not panic.
 #[test]
-fn red_test_python_ffi_no_panic_on_empty_paths() {
+fn red_test_python_ffi_no_panic_on_empty_paths() -> PyResult<()> {
     with_py(|py| {
         // Pass empty paths vector
         let args = PyDict::new(py);
         let empty_list = PyList::empty(py);
-        args.set_item("paths", empty_list).unwrap();
+        args.set_item("paths", empty_list)?;
 
         // Should not panic
         let result = run(py, "lang", &args);
@@ -643,8 +607,8 @@ fn red_test_python_ffi_no_panic_on_empty_paths() {
         match result {
             Ok(obj) => {
                 // If it returns Ok, the result should indicate no files found
-                let dict = obj.cast_bound::<PyDict>(py).expect("should be dict");
-                let rows = dict.get_item("rows").unwrap();
+                let dict = obj.cast_bound::<PyDict>(py)?;
+                let rows = dict.get_item("rows")?;
                 assert!(rows.is_some(), "Result should have rows field");
             }
             Err(err) => {
@@ -652,7 +616,8 @@ fn red_test_python_ffi_no_panic_on_empty_paths() {
                 let _ = err.to_string(); // Just verify we can stringify the error
             }
         }
-    });
+        Ok(())
+    })
 }
 
 /// CONTRACT: Invalid UTF-8 in paths should produce error, not panic.
@@ -730,14 +695,19 @@ fn red_test_python_ffi_io_error_translation() {
     });
 }
 
-/// CONTRACT: Permission errors should translate to Python exceptions.
+/// Exercise the typed core-to-Python error path even on a privileged test runner.
 #[test]
 fn red_test_python_ffi_permission_error_translation() {
-    // This test documents the expected behavior for permission errors
-    // CONTRACT: When tokmd encounters a permission error:
-    // - Must NOT panic
-    // - Must return Err(PyErr)
-    // - Python exception should contain "permission" or "access" in message
+    with_py(|py| {
+        let denied = std::io::Error::new(std::io::ErrorKind::PermissionDenied, "permission denied");
+        let core_error = tokmd_core::error::TokmdError::from(denied);
+        let envelope = tokmd_core::error::ResponseEnvelope::error(&core_error).to_json();
+        let error = extract_data_json(&envelope).expect_err("permission error must reach Python");
+        assert!(error.is_instance_of::<TokmdError>(py));
+        let message = error.to_string();
+        assert!(message.contains("[io_error]"), "{message}");
+        assert!(message.contains("permission denied"), "{message}");
+    });
 }
 
 // CONTRACT 2: All public functions return PyResult (type safety)
@@ -780,13 +750,18 @@ fn red_test_python_ffi_schema_version_returns_valid_number() {
 
 /// CONTRACT: All wrapper functions return PyResult (verified at runtime).
 #[test]
-fn red_test_python_ffi_all_wrappers_return_pyresult() {
-    let repo = make_repo("fn sample() {}\n");
+fn red_test_python_ffi_all_wrappers_return_pyresult() -> PyResult<()> {
+    let repo = make_repo("fn sample() {}\n")?;
     let temp_path = repo.path().to_string_lossy().to_string();
 
     with_py(|py| {
-        // lang() - should return PyResult
-        let _ = lang(
+        let check_mode = |result: PyResult<Py<PyAny>>, expected: &str| -> PyResult<()> {
+            let receipt = result?;
+            let mode: String = receipt.bind(py).get_item("mode")?.extract()?;
+            assert_eq!(mode, expected);
+            Ok(())
+        };
+        let result = lang(
             py,
             Some(vec![temp_path.clone()]),
             0,
@@ -796,9 +771,9 @@ fn red_test_python_ffi_all_wrappers_return_pyresult() {
             None,
             false,
         );
+        check_mode(result, "lang")?;
 
-        // module() - should return PyResult
-        let _ = module(
+        let result = module(
             py,
             Some(vec![temp_path.clone()]),
             0,
@@ -809,9 +784,9 @@ fn red_test_python_ffi_all_wrappers_return_pyresult() {
             None,
             false,
         );
+        check_mode(result, "module")?;
 
-        // export() - should return PyResult
-        let _ = export(
+        let result = export(
             py,
             Some(vec![temp_path.clone()]),
             None,
@@ -826,9 +801,9 @@ fn red_test_python_ffi_all_wrappers_return_pyresult() {
             true,
             None,
         );
+        check_mode(result, "export")?;
 
-        // analyze() - should return PyResult
-        let _ = analyze(
+        let result = analyze(
             py,
             Some(vec![temp_path.clone()]),
             None,
@@ -847,13 +822,28 @@ fn red_test_python_ffi_all_wrappers_return_pyresult() {
             None,
             None,
         );
+        check_mode(result, "analysis")?;
 
-        // diff() - should return PyResult
-        let _ = diff(py, Some(&temp_path), Some(&temp_path));
+        let result = diff(py, Some(&temp_path), Some(&temp_path));
+        check_mode(result, "diff")?;
 
-        // cockpit() - should return PyResult
-        let _ = cockpit(py, None, None, None, None);
-    });
+        // A fixed empty range avoids running contract probes on unrelated branch changes.
+        match cockpit(py, Some("HEAD"), Some("HEAD"), None, None) {
+            Ok(receipt) => check_mode(Ok(receipt), "cockpit")?,
+            Err(error) => {
+                assert!(error.is_instance_of::<TokmdError>(py));
+                // Packaged test sources can lack Git or a repository.
+                let message = error.to_string();
+                assert!(
+                    message.contains("git is not available")
+                        || message.contains("not inside a git repository")
+                        || message.contains("base ref 'HEAD' not found"),
+                    "{message}"
+                );
+            }
+        }
+        Ok(())
+    })
 }
 
 // CONTRACT 3: Internal error handling invariants
@@ -911,12 +901,11 @@ fn red_test_python_ffi_json_error_handling() {
 
 /// CONTRACT: Functions releasing GIL should not panic on error.
 #[test]
-fn red_test_python_ffi_gil_release_safety() {
+fn red_test_python_ffi_gil_release_safety() -> PyResult<()> {
     with_py(|py| {
         // Functions like run_json release the GIL during execution
         let args = PyDict::new(py);
-        args.set_item("paths", vec!["nonexistent_path".to_string()])
-            .unwrap();
+        args.set_item("paths", vec!["nonexistent_path".to_string()])?;
 
         // This releases GIL - should be safe
         let result = run(py, "analyze", &args);
@@ -924,9 +913,10 @@ fn red_test_python_ffi_gil_release_safety() {
         // After run() returns (Ok or Err), GIL should be valid
         // Try another Python operation to verify GIL state
         let dict = PyDict::new(py);
-        dict.set_item("test", 42).unwrap();
+        dict.set_item("test", 42)?;
 
         // Original result should be available
         let _ = result;
-    });
+        Ok(())
+    })
 }
