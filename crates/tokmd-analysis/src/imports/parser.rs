@@ -62,8 +62,8 @@ fn parse_js_imports<S: AsRef<str>>(lines: &[S]) -> Vec<String> {
         {
             imports.push(target);
         }
-        if let Some(idx) = trimmed.find("require(")
-            && let Some(target) = extract_quoted(&trimmed[idx..])
+        if let Some((_, call)) = trimmed.split_once("require(")
+            && let Some(target) = extract_quoted(call)
         {
             imports.push(target);
         }
@@ -256,6 +256,20 @@ mod tests {
         ];
         let imports = parse_imports("JavaScript", &lines);
         assert_eq!(imports, vec!["fs", "path"]);
+    }
+
+    #[test]
+    fn test_parse_js_require_starts_at_the_first_call() {
+        for (line, expected) in [
+            ("const é = 'ü'; const fs = require('fs');", Some("fs")),
+            ("require('a'); require('b')", Some("a")),
+            ("require(require('a'))", Some("a")),
+            ("'fs' + require(", None),
+            ("require('')", None),
+        ] {
+            let imports = parse_imports("JavaScript", &[line]);
+            assert_eq!(imports, Vec::from_iter(expected), "{line}");
+        }
     }
 
     #[test]

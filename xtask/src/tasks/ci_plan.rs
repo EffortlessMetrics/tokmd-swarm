@@ -913,11 +913,15 @@ fn lane_to_selection(
         .unwrap_or(1.0);
     let static_lem = ((lane.base_lem as f64) * multiplier).round() as u64;
 
-    let (estimate_source, estimated, p50, p90, p95) = match actuals.get(&lane.id) {
-        Some(samples) if !samples.is_empty() => {
-            let p50_secs = percentile(samples, 0.50);
-            let p90_secs = percentile(samples, 0.90);
-            let p95_secs = percentile(samples, 0.95);
+    let quantiles = actuals.get(&lane.id).and_then(|samples| {
+        Some((
+            percentile(samples, 0.50)?,
+            percentile(samples, 0.90)?,
+            percentile(samples, 0.95)?,
+        ))
+    });
+    let (estimate_source, estimated, p50, p90, p95) = match quantiles {
+        Some((p50_secs, p90_secs, p95_secs)) => {
             let to_lem = |secs: f64| (secs / 60.0) * multiplier;
             let p50_lem = to_lem(p50_secs);
             let p90_lem = to_lem(p90_secs);
@@ -933,7 +937,7 @@ fn lane_to_selection(
                 Some(p95_lem),
             )
         }
-        _ => ("static".to_string(), static_lem, None, None, None),
+        None => ("static".to_string(), static_lem, None, None, None),
     };
 
     LaneSelection {
@@ -953,14 +957,13 @@ fn lane_to_selection(
     }
 }
 
-fn percentile(samples: &[f64], p: f64) -> f64 {
-    if samples.is_empty() {
-        return 0.0;
-    }
+/// Nearest-rank percentile, or `None` when there are no samples.
+fn percentile(samples: &[f64], p: f64) -> Option<f64> {
+    let last = samples.len().checked_sub(1)?;
     let mut sorted: Vec<f64> = samples.to_vec();
     sorted.sort_by(|a, b| a.partial_cmp(b).unwrap_or(std::cmp::Ordering::Equal));
-    let rank = (p * (sorted.len() as f64 - 1.0)).round() as usize;
-    sorted[rank.min(sorted.len() - 1)]
+    let rank = (p * last as f64).round() as usize;
+    sorted.get(rank.min(last)).copied()
 }
 
 /// Walk a directory of past `ci-actuals.json` artifacts and collect per-job
@@ -1991,8 +1994,11 @@ mod tests {
     #[test]
     fn percentile_basic_quantiles() {
         let samples = vec![10.0, 20.0, 30.0, 40.0, 50.0, 60.0, 70.0, 80.0, 90.0, 100.0];
-        assert_eq!(percentile(&samples, 0.50), 60.0);
-        assert!((percentile(&samples, 0.90) - 90.0).abs() < 1e-9);
+        assert_eq!(percentile(&samples, 0.50), Some(60.0));
+        assert_eq!(percentile(&samples, 0.90), Some(90.0));
+        assert_eq!(percentile(&samples, 0.0), Some(10.0));
+        assert_eq!(percentile(&samples, 1.0), Some(100.0));
+        assert_eq!(percentile(&[], 0.50), None);
     }
 
     #[test]
@@ -2019,6 +2025,40 @@ mod tests {
         assert!(sel.estimated_lem >= 11);
         assert_eq!(sel.estimate_source, "learned-p50");
         assert!(sel.learned_p50_lem.is_some());
+    }
+
+    #[test]
+    fn lane_to_selection_handles_empty_and_single_actuals() {
+        let lane = Lane {
+            id: "x".into(),
+            workflow: "w.yml".into(),
+            job: "X".into(),
+            kind: "rust".into(),
+            tier: "frontdoor".into(),
+            default_pr: true,
+            blocking: true,
+            runner: "ubuntu_latest".into(),
+            base_lem: 5,
+            expensive: false,
+            allowed_triggers: Vec::new(),
+            labels: Vec::new(),
+        };
+        let multipliers = BTreeMap::new();
+
+        let empty = BTreeMap::from([("x".to_string(), Vec::new())]);
+        let sel = lane_to_selection(&lane, &multipliers, &empty, "test");
+        assert_eq!(sel.estimate_source, "static");
+        assert_eq!(sel.estimated_lem, 5);
+        assert_eq!(sel.learned_p50_lem, None);
+        assert_eq!(sel.learned_p90_lem, None);
+        assert_eq!(sel.learned_p95_lem, None);
+
+        let single = BTreeMap::from([("x".to_string(), vec![600.0])]);
+        let sel = lane_to_selection(&lane, &multipliers, &single, "test");
+        assert_eq!(sel.estimate_source, "learned-p50");
+        assert_eq!(sel.learned_p50_lem, Some(10.0));
+        assert_eq!(sel.learned_p90_lem, Some(10.0));
+        assert_eq!(sel.learned_p95_lem, Some(10.0));
     }
 
     #[test]

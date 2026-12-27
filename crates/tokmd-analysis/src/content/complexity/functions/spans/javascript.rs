@@ -11,9 +11,7 @@ pub(super) fn detect_js_functions(lines: &[&str]) -> Vec<FunctionSpan> {
     let mut spans = Vec::new();
     let mut i = 0;
 
-    while i < lines.len() {
-        let line = lines[i];
-
+    while let Some(line) = lines.get(i) {
         if JS_FUNCTION.is_match(line) || JS_ARROW.is_match(line) || JS_METHOD.is_match(line) {
             // Avoid matching control structures like if(...) {
             if is_likely_function_start(line) {
