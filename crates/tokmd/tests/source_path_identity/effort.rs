@@ -394,5 +394,8 @@ fn unselected_non_utf8_edits_count_in_the_diff_without_aliasing_a_utf8_row() -> 
     Ok(())
 }
 
+#[path = "effort_overlap.rs"]
+mod overlap;
+
 #[path = "effort_replay.rs"]
 mod replay;

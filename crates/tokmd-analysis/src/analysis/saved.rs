@@ -45,12 +45,14 @@ impl SavedInputs {
         names
     }
 
-    /// Check an already normalized, relative file label. An ordinary
-    /// all-relative export (or the legacy unbound API) needs no extra filter.
-    pub fn allows(&self, path: &Path) -> bool {
-        self.other.is_empty()
-            || (path.ancestors().any(|p| self.local.contains(p))
-                && !path.ancestors().any(|p| self.other.contains(p)))
+    /// A possible local source must be protected from output replacement,
+    /// even if a second input prevents us from reading its marker.
+    pub fn may_be_local(&self, path: &Path) -> bool {
+        self.other.is_empty() || path.ancestors().any(|p| self.local.contains(p))
+    }
+
+    fn allows_marker(&self, path: &Path) -> bool {
+        self.may_be_local(path) && !path.ancestors().any(|p| self.other.contains(p))
     }
 }
 
@@ -115,7 +117,7 @@ pub(super) fn select<'a>(
     let mut parents = Parents::group(export);
     let inventory = if markers_only {
         // Filter before looking up files or spending a slot in max_files.
-        parents.rows.retain(|path, _| inputs.allows(path));
+        parents.rows.retain(|path, _| inputs.allows_marker(path));
         Cow::Borrowed(export)
     } else {
         parents
@@ -149,7 +151,7 @@ pub(super) fn select<'a>(
         parents.rows.retain(|_, row| row.kind == FileKind::Parent);
     }
     if parents.rows.is_empty() {
-        if !markers_only && parents.missing == 0 && (plan.needs_files() || near) {
+        if !markers_only && parents.missing.is_empty() && (plan.needs_files() || near) {
             warnings.push("saved export has no local parent files".into());
         }
     } else if plan.assets || plan.deps || plan.license {
@@ -175,7 +177,7 @@ struct Parents<'a> {
     rows: BTreeMap<PathBuf, &'a FileRow>,
     renamed: bool,
     repeated: usize,
-    missing: usize,
+    missing: BTreeSet<&'a str>,
 }
 
 impl<'a> Parents<'a> {
@@ -187,7 +189,7 @@ impl<'a> Parents<'a> {
             .filter(|row| row.kind == FileKind::Parent)
         {
             let Some(path) = relative_label(&row.path) else {
-                selected.missing += 1;
+                selected.missing.insert(&row.path);
                 continue;
             };
             selected.renamed |= path.as_os_str() != std::ffi::OsStr::new(&row.path);
@@ -208,11 +210,11 @@ impl<'a> Parents<'a> {
     fn include_orphans(&mut self, export: &'a ExportData, inputs: &SavedInputs) {
         for row in export.rows.iter().filter(|row| row.kind == FileKind::Child) {
             if let Some(path) = relative_label(&row.path) {
-                if inputs.allows(&path) {
+                if inputs.allows_marker(&path) {
                     self.rows.entry(path).or_insert(row);
                 }
             } else {
-                self.missing += 1;
+                self.missing.insert(&row.path);
             }
         }
     }
@@ -247,15 +249,15 @@ impl<'a> Parents<'a> {
                 available += 1;
                 parent_files += usize::from(is_parent);
             } else {
-                self.missing += 1;
+                self.missing.insert(&row.path);
             }
             matched
         });
     }
 
     fn warn(&self, warnings: &mut Vec<String>) {
-        if self.missing > 0 {
-            warnings.push(format!("saved export could not match {} file(s) to local sources. Rerun analysis on the original source paths", self.missing));
+        if !self.missing.is_empty() {
+            warnings.push(format!("saved export could not match {} file(s) to local sources. Rerun analysis on the original source paths", self.missing.len()));
         }
         if self.repeated > 0 {
             warnings.push(format!("saved export has {} repeated parent row(s). File-backed reports count each path once", self.repeated));
@@ -263,7 +265,7 @@ impl<'a> Parents<'a> {
     }
 
     fn normalized(&self, export: &ExportData) -> Option<ExportData> {
-        if !self.renamed && self.repeated == 0 && self.missing == 0 {
+        if !self.renamed && self.repeated == 0 && self.missing.is_empty() {
             return None;
         }
         let rows = self

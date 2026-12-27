@@ -443,7 +443,7 @@ fn protect_saved_sources(
         }
         let path = Path::new(&row.path);
         let path = path.strip_prefix(".").unwrap_or(path);
-        if !inputs.allows(path)
+        if !inputs.may_be_local(path)
             || !path
                 .components()
                 .all(|part| matches!(part, std::path::Component::Normal(_)))

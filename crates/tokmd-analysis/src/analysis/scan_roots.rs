@@ -32,13 +32,16 @@ impl<'scan> ScanRoots<'scan> {
     /// `live` is the directory from which a live scan resolved its inputs.
     /// A saved scan can come from another host, so do not inspect this one.
     pub fn new(inputs: &[PathBuf], live: Option<&Path>) -> Self {
-        let mut enclosing = live
+        let enclosing = live
             .map(|cwd| enclosing_inputs(inputs, cwd))
             .unwrap_or_default();
         let host: Vec<_> = inputs
             .iter()
-            .filter(|input| names_host_folders(input, live.is_none()))
             .filter_map(|input| {
+                let inherited = enclosing.get(input.as_path());
+                if inherited.is_none() && !names_host_folders(input, live.is_none()) {
+                    return None;
+                }
                 let label = source_path_label(input).ok()?;
                 let lost_separator = live.is_none()
                     && input.to_str()?.starts_with(std::path::is_separator)
@@ -49,9 +52,9 @@ impl<'scan> ScanRoots<'scan> {
                     input: label,
                     rooted: live.map(|_| input.has_root()),
                     lost_separator,
-                    prefix: live
-                        .and_then(|cwd| path_in_checkout(input, cwd))
-                        .or_else(|| enclosing.remove(input.as_path())),
+                    prefix: inherited
+                        .cloned()
+                        .or_else(|| live.and_then(|cwd| path_in_checkout(input, cwd))),
                 })
             })
             .collect();
@@ -160,31 +163,33 @@ fn enclosing_inputs<'a>(inputs: &'a [PathBuf], cwd: &Path) -> BTreeMap<&'a Path,
         .iter()
         .filter_map(|input| Some((input.as_path(), cwd.join(input).canonicalize().ok()?)))
         .collect();
-    let mut folders = BTreeMap::<&Path, &Path>::new();
-    for (input, target) in &targets {
-        // Plain relative inputs keep their own names, even when the
-        // same enclosing folder was also passed by absolute path.
-        let prefix = if names_host_folders(input, false) {
-            Path::new("")
-        } else {
-            input
-        };
+    // One physical root can have several caller spellings. Prefer a
+    // caller-relative name over a host path, irrespective of input order.
+    let mut folders = BTreeMap::<&Path, (bool, &Path)>::new();
+    for &(input, ref target) in &targets {
+        let choice = (!names_host_folders(input, false), input);
         folders
             .entry(target)
-            .and_modify(|prior| *prior = (*prior).max(prefix))
-            .or_insert(prefix);
+            .and_modify(|prior| *prior = (*prior).max(choice))
+            .or_insert(choice);
     }
     targets
         .iter()
         .filter_map(|&(input, ref target)| {
-            if !names_host_folders(input, false) {
-                return None;
-            }
-            let (outer, prefix) = target
+            let (outer, &(plain, anchor)) = target
                 .ancestors()
-                .skip(1)
                 .filter_map(|folder| Some((folder, folders.get(folder)?)))
                 .last()?;
+            // An ordinary non-overlapping path already has its correct name.
+            // Equal aliases need a common anchor only for differing spellings.
+            if target == outer && (input == anchor || !plain) {
+                return None;
+            }
+            let prefix = if plain {
+                anchor.to_owned()
+            } else {
+                PathBuf::from(path_in_checkout(anchor, cwd).unwrap_or_default())
+            };
             let path = prefix.join(target.strip_prefix(outer).ok()?);
             Some((input, source_path_label(&path).ok()?))
         })

@@ -795,7 +795,10 @@ Pass both `--effort-base-ref` and `--effort-head-ref` for a comparison.
   the input, or the input itself outside a checkout. Selecting only an
   absolute or `..` path to a `vendor/` folder outside a checkout therefore
   counts its code as authored. When inputs overlap, a live scan keeps
-  folders under the outermost input, even if a nested path contains `..`.
+  folders under the outermost input, even if a nested path contains `..`
+  or starts another checkout. If the same folder is named by both an
+  absolute path and an ordinary relative path, live classification uses
+  the relative name.
   Saved exports do not record the checkout, so each absolute or `..` input
   is its own root. Export the whole project to keep the names of its
   top-level folders. A live scan distinguishes absolute and relative paths
@@ -803,8 +806,9 @@ Pass both `--effort-base-ref` and `--effort-head-ref` for a comparison.
   selection and handoff use that distinction too, before any redaction.
   When a saved row could belong to either root, analysis warns you.
   Test density uses those rows' saved labels, and analysis omits the
-  effort estimate.
-  Analyze the original paths or export them separately.
+  effort estimate. The CLI refuses to write a report over a possible
+  local source even when the label is ambiguous. Analyze the original
+  paths or export them separately.
   Replay treats a saved input such as `D:/build/app` as a Windows
   path. If `D:` is a literal directory on Unix, analyze the live path
   to keep the folder names above `app` in the classification.
