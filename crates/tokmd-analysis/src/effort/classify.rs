@@ -10,13 +10,11 @@ use tokmd_types::FileRow;
 
 mod gitattributes;
 mod heuristics;
-mod scan_roots;
 
 use gitattributes::matches_path_pattern;
 pub(super) use gitattributes::{GitAttrRule, load_gitattributes};
 use heuristics::classify_file;
 pub(super) use heuristics::tag_name;
-pub(super) use scan_roots::ScanRoots;
 
 #[derive(Debug, Clone, Copy)]
 pub(super) enum FileKind {

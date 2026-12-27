@@ -2,6 +2,7 @@ use std::path::{Path, PathBuf};
 
 use crate::cli;
 use anyhow::Result;
+use tokmd_analysis::__cli::ScanRoots;
 use tokmd_model as model;
 use tokmd_scan::__cli as scan;
 use tokmd_scan::add_exclude_pattern;
@@ -114,6 +115,10 @@ fn select_context(
         git_scores,
         &context_pack::SelectOptions {
             sources,
+            roots: ScanRoots::new(
+                args.paths.as_deref().unwrap_or_default(),
+                Some(Path::new(".")),
+            ),
             no_smart_exclude: args.no_smart_exclude,
             max_file_pct: args.max_file_pct,
             max_file_tokens: args.max_file_tokens,
