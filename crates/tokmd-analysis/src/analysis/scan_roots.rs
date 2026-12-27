@@ -17,12 +17,13 @@ struct ScanRoot {
 
 /// Only inputs that name folders above or beside the working directory. Other
 /// labels are already relative to it.
-pub(in crate::effort) struct ScanRoots(Vec<ScanRoot>);
+#[derive(Default)]
+pub struct ScanRoots(Vec<ScanRoot>);
 
 impl ScanRoots {
     /// `live` is the directory from which a live scan resolved its inputs.
     /// A saved scan can come from another host, so do not inspect this one.
-    pub(in crate::effort) fn new(inputs: &[PathBuf], live: Option<&Path>) -> Self {
+    pub fn new(inputs: &[PathBuf], live: Option<&Path>) -> Self {
         Self(
             inputs
                 .iter()
@@ -40,7 +41,7 @@ impl ScanRoots {
     /// Anchor a label at its scan root. An input inside a checkout keeps the
     /// checkout's own folders, so selecting its `vendor/` still says so.
     /// Overlapping inputs use the outermost root.
-    pub(in crate::effort) fn anchor<'a>(&self, label: &'a str) -> Cow<'a, str> {
+    pub fn anchor<'a>(&self, label: &'a str) -> Cow<'a, str> {
         self.0
             .iter()
             .filter_map(|root| {

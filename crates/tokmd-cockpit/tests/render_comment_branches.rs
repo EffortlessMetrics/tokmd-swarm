@@ -520,9 +520,26 @@ fn priority_items_section_includes_priority_one_and_two() {
     let md = render_comment_md(&r);
 
     assert!(md.contains("**Priority review items**"));
-    assert!(md.contains("- src/p1.rs (API surface)"));
-    assert!(md.contains("- src/p2.rs (hotspot)"));
+    assert!(md.contains("- `src/p1.rs` (API surface)"));
+    assert!(md.contains("- `src/p2.rs` (hotspot)"));
     assert!(!md.contains("src/p3.rs"));
+}
+
+#[test]
+fn priority_items_keep_file_names_inert() {
+    let mut r = base_receipt();
+    r.review_plan = vec![ReviewItem {
+        path: "src/@name **ok** <img src=x> `code`\n# x.rs".to_string(),
+        reason: "large change".to_string(),
+        priority: 1,
+        complexity: None,
+        lines_changed: None,
+    }];
+
+    let md = render_comment_md(&r);
+
+    let expected = r"- `src/@name **ok** <img src=x> \u{60}code\u{60}\n# x.rs` (large change)";
+    assert!(md.lines().any(|line| line == expected), "{md}");
 }
 
 // ---------------------------------------------------------------------------

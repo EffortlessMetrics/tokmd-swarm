@@ -173,7 +173,7 @@ release ledger, per `docs/specs/publishing-evidence.md`.
 | Tag | Visibility (steps 1-5) | Runtime exec (steps 6-7) | Container runtime |
 | --- | --- | --- | --- |
 | `1.14.0` (concrete patch tag) | verified-public (2026-06-26) | verified (2026-06-26) | **gate-passed and wired**; accepted by `action.yml` `runtime: container` |
-| `1.15.0` (stable candidate tag) | pending candidate proof | pending exact-tag runtime proof | **staged, not yet supported**; do not tag until the candidate gate passes |
+| `1.15.0` (concrete patch tag) | verified-public (2026-08-05) | verified (2026-08-05) | **gate-passed and wired**; accepted by `action.yml` `runtime: container` |
 | `1.14` / `1` / `latest` (mutable aliases) | verified-public (2026-06-26) | n/a | **rejected** by `action.yml`; mutable tags are not accepted for the container runtime |
 
 On **2026-06-26**, anonymous registry-API verification (no Docker on the
@@ -215,12 +215,18 @@ summary copied into `docs/releases/1.14-ledger.md`.
 PR B then wired the `runtime: container` path in `action.yml`: it replaces the
 old hard error with an anonymous `docker pull` of the verification-gated tag plus
 a mounted-workspace `docker run` wrapper (matching the GHCR Container Smoke mount
-pattern). The published Action currently supports `1.14.0`; mutable tags
+pattern). The Action supports the exact tags `1.14.0` and `1.15.0`; mutable tags
 (`latest`, `1.14`, `1`) and any non-gated tag remain hard errors pointing at this
 spec. The container-runtime test in `.github/workflows/test-action.yml` exercises
 both the supported-tag success path and the unverified/mutable rejection paths.
-The `1.15.0` entry is staged by the unreleased stable-prep commit but remains
-unsupported until the pre-tag candidate and exact-tag verification receipts pass.
+
+The `1.15.0` image was promoted from its pre-tag candidate and passed the gate on
+**2026-08-05**. The tag resolves anonymously to digest
+`sha256:53269109c4088274760183f75707e8b776d2a72a5840fab7378d765130a467e4`, and the
+container packet job passed in
+[consumer run 30965258655](https://github.com/EffortlessMetrics/tokmd/actions/runs/30965258655).
+See the [1.15 ledger](../releases/1.15-ledger.md#action-and-container-ledger).
+
 Each new stable tag must re-enter the verification gate and be added to the
 Action's supported-tag set before its container runtime is called supported.
 `cargo xtask bump` stages the exact RC or stable tag and removes previous

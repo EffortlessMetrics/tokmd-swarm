@@ -1,7 +1,7 @@
 use std::collections::BTreeMap;
 use std::path::PathBuf;
 
-use super::classify::{ClassKind, FileKind, ScanRoots, classify_row, load_gitattributes, tag_name};
+use super::classify::{ClassKind, FileKind, classify_row, load_gitattributes, tag_name};
 use crate::analysis::Inventory;
 use tokmd_analysis_types::normalize_path;
 use tokmd_analysis_types::{EffortSizeBasis, EffortTagSizeRow};
@@ -28,8 +28,6 @@ fn source_file(inventory: &Inventory<'_>, label: &str) -> anyhow::Result<Option<
 pub(super) fn build_size_basis(inventory: &Inventory<'_>) -> anyhow::Result<SizeBasisResult> {
     let attributes_root = inventory.attributes_root;
     let rules = load_gitattributes(attributes_root);
-    let live = inventory.sources.map(|_| inventory.root);
-    let roots = ScanRoots::new(&inventory.inputs, live);
     let mut total_lines = 0usize;
     let mut generated_lines = 0usize;
     let mut vendored_lines = 0usize;
@@ -49,7 +47,7 @@ pub(super) fn build_size_basis(inventory: &Inventory<'_>) -> anyhow::Result<Size
             attributes_root,
             &normalized,
             &rules,
-            &roots.anchor(&row.path),
+            &inventory.roots.anchor(&row.path),
             row,
             file.as_deref(),
         );

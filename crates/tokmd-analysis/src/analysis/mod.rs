@@ -14,11 +14,13 @@ mod files;
 mod inventory;
 #[cfg(feature = "git")]
 mod scan;
+mod scan_roots;
 #[cfg(any(feature = "walk", feature = "content"))]
 pub(crate) use files::file_label;
 pub(crate) use inventory::Inventory;
 #[cfg(feature = "git")]
 pub(crate) use scan::Scan;
+pub use scan_roots::ScanRoots;
 mod outputs;
 mod redaction;
 mod saved;
@@ -141,11 +143,8 @@ fn analyze_input(
     input: Input<'_>,
 ) -> Result<AnalysisReceipt> {
     let mut warnings = Vec::new();
-    let mut derived = setup::build_derived(&ctx.export, &req);
     let analysis_roots =
         matches!(input, Input::Discover).then(|| files::analysis_roots(&ctx.source));
-    let source = setup::source_with_signature(ctx.source, derived.integrity.hash.clone());
-
     let plan = preset_plan(req.preset);
     let include_git = req.git.unwrap_or(plan.git);
     let (scanned, attributes_root) = match input {
@@ -153,7 +152,6 @@ fn analyze_input(
         _ => (None, None),
     };
     let live = scanned.map(|scan| (ctx.root.as_path(), scan.inputs(), scan.sources()));
-    #[cfg_attr(not(feature = "effort"), allow(unused_mut))]
     let mut inventory = Inventory::new(&ctx.root, &ctx.export, live);
     #[cfg(feature = "effort")]
     if let Some(root) = attributes_root {
@@ -162,13 +160,10 @@ fn analyze_input(
     #[cfg(not(feature = "effort"))]
     let _ = attributes_root;
     if let Input::Unbound { inputs, .. } = input {
-        #[cfg(feature = "effort")]
-        {
-            inventory.inputs = inputs.into();
-        }
-        #[cfg(not(feature = "effort"))]
-        let _ = inputs;
+        inventory.roots = ScanRoots::new(inputs, None);
     }
+    let mut derived = setup::build_derived(&inventory, &req);
+    let source = setup::source_with_signature(ctx.source, derived.integrity.hash.clone());
     #[cfg(feature = "git")]
     if matches!(input, Input::Unbound { .. }) {
         inventory.disable_unbound_history();

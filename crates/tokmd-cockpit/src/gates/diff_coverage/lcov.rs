@@ -179,22 +179,77 @@ fn strip_checkout_alias<'a>(path: &'a Path, canonical_root: &Path) -> Option<&'a
 }
 
 #[cfg(feature = "git")]
-fn normalize_source_path(repo_root: &Path, raw: &str) -> String {
+fn strip_checkout<'a>(path: &'a Path, repo_root: &Path) -> Option<&'a Path> {
+    if !path.is_absolute() {
+        return None;
+    }
+    strip_repo_root(path, repo_root).or_else(|| {
+        let root = repo_root.canonicalize().ok()?;
+        strip_repo_root(path, &root).or_else(|| strip_checkout_alias(path, &root))
+    })
+}
+
+// Resolve each ".." only when it leaves a real directory. The parent of a
+// symlink's target has another name, and a missing directory might have been
+// a symlink where the report was written.
+#[cfg(feature = "git")]
+fn resolve_parents(repo_root: &Path, path: &Path) -> Option<std::path::PathBuf> {
+    use std::path::{Component, PathBuf};
+
+    let mut resolved = if path.is_absolute() {
+        // Never walk arbitrary UNC paths or device prefixes.
+        #[cfg(windows)]
+        if !matches!(
+            path.components().next(),
+            Some(Component::Prefix(volume)) if matches!(
+                volume.kind(),
+                std::path::Prefix::Disk(_) | std::path::Prefix::VerbatimDisk(_)
+            )
+        ) {
+            return None;
+        }
+        PathBuf::new()
+    } else if matches!(
+        path.components().next(),
+        Some(Component::Prefix(_) | Component::RootDir)
+    ) {
+        return None;
+    } else {
+        repo_root.canonicalize().ok()?
+    };
+    for part in path.components() {
+        match part {
+            Component::CurDir => {}
+            Component::ParentDir => {
+                if !resolved.symlink_metadata().ok()?.is_dir() || !resolved.pop() {
+                    return None;
+                }
+            }
+            _ => resolved.push(part),
+        }
+    }
+    Some(resolved)
+}
+
+#[cfg(feature = "git")]
+pub(super) fn normalize_source_path(repo_root: &Path, raw: &str) -> String {
     // Match the repository name, even when an existing file is a symlink.
     // Relative records are rooted in the repository, never the process cwd.
     let path = Path::new(raw);
-    let relative = if path.is_absolute() {
-        strip_repo_root(path, repo_root).or_else(|| {
-            let root = repo_root.canonicalize().ok()?;
-            strip_repo_root(path, &root).or_else(|| strip_checkout_alias(path, &root))
-        })
-    } else {
-        Some(path)
-    };
-    // Components remove redundant separators and interior dots. Keep ".."
-    // because resolving a parent through a symlink can change the Git name.
-    let key: std::path::PathBuf = relative
-        .unwrap_or(path)
+    let mut path = strip_checkout(path, repo_root).unwrap_or(path);
+    let resolved;
+    if path
+        .components()
+        .any(|c| c == std::path::Component::ParentDir)
+    {
+        resolved = resolve_parents(repo_root, path);
+        path = resolved
+            .as_deref()
+            .and_then(|resolved| strip_checkout(resolved, repo_root))
+            .unwrap_or(path);
+    }
+    // Components remove redundant separators and interior dots.
+    let key: std::path::PathBuf = path
         .components()
         .filter(|c| *c != std::path::Component::CurDir)
         .collect();

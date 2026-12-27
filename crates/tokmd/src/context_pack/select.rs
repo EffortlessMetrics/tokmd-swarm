@@ -1,6 +1,7 @@
 //! File selection algorithms for LLM context packing.
 
 use crate::cli::{ContextStrategy, ValueMetric};
+use tokmd_analysis::__cli::ScanRoots;
 use tokmd_core::context_git::GitScores;
 use tokmd_core::context_policy::{
     DEFAULT_MAX_FILE_TOKENS, assign_policy as assign_context_policy,
@@ -42,6 +43,8 @@ fn is_spine_file(path: &str) -> bool {
 pub struct SelectOptions<'a> {
     /// Use the same scanned sources for cost estimates and rendering.
     pub sources: &'a super::SourcePaths<'a>,
+    /// Folders above these roots do not classify a file.
+    pub roots: ScanRoots,
     pub no_smart_exclude: bool,
     /// Maximum fraction of budget a single file may consume (default 0.15).
     pub max_file_pct: f64,
@@ -61,6 +64,7 @@ impl Default for SelectOptions<'_> {
     fn default() -> Self {
         Self {
             sources: &super::SourcePaths::Direct,
+            roots: ScanRoots::default(),
             no_smart_exclude: false,
             max_file_pct: 0.15,
             max_file_tokens: None,

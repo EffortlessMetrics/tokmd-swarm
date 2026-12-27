@@ -776,7 +776,7 @@ Pass both `--effort-base-ref` and `--effort-head-ref` for a comparison.
   the selected files. It recognizes `vendor/` and `generated/` even as the
   first directory in the path. Folders above the scan root do not count.
   For an absolute or `..` input, that root is the Git checkout containing
-  the input, or the input itself outside a checkout. An absolute path to a
+  the input, or the input itself outside a checkout. An absolute or `..` path to a
   `vendor/` folder outside a checkout therefore counts as authored code.
   Saved exports do not record the checkout, so each absolute or `..` input
   is its own root. Export the whole project to keep the names of its
@@ -1154,8 +1154,9 @@ tokmd diff v1.0.0 HEAD
 # Equivalent explicit form
 tokmd diff --from v1.0.0 --to HEAD
 
-# Compare a run to current state
-tokmd diff .runs/baseline .
+# Compare a saved run to the current state
+tokmd run --output-dir .runs/current
+tokmd diff .runs/baseline .runs/current
 ```
 
 An existing receipt takes precedence over a Git ref of the same name.
@@ -2777,7 +2778,8 @@ Examples:
 
 `INPUT` is positional: pass either an analysis receipt or a path to scan. If omitted, `tokmd gate` scans `.`.
 
-On Unix, an explicit receipt or `--baseline` can be a pipe. For example,
+On Unix, an explicit receipt or `--baseline` can be a pipe. `/dev/stdin` can
+also be a socket. For example,
 `tokmd analyze . --format json | tokmd gate /dev/stdin --policy tokmd-gate.toml`
 checks the analysis produced by the first command. A baseline selected through
 `tokmd.toml` must resolve to a regular file.
@@ -2799,6 +2801,10 @@ checks the analysis produced by the first command. A baseline selected through
 **Ratchet Sources** (in order of precedence):
 1. `--ratchet-config <path>` CLI argument
 2. `[[gate.ratchet]]` inline rules in `tokmd.toml`
+
+Relative `policy` and `baseline` paths under `[gate]` start at the directory
+that contains the loaded `tokmd.toml`. Relative `--policy`, `--baseline` and
+`--ratchet-config` paths start at the current directory.
 
 **Pointer Rules**:
 Ratchets use [JSON Pointer (RFC 6901)](https://datatracker.ietf.org/doc/html/rfc6901) to reference values in the baseline.
@@ -2857,7 +2863,7 @@ Ratchet rules ensure metrics improve (or don't regress) over time by comparing a
 # In tokmd.toml or ratchet.toml
 [[gate.ratchet]]
 pointer = "/complexity/avg_cyclomatic"   # JSON pointer to metric in baseline
-max_increase_pct = 0.0                   # Strict no-regression (default)
+max_increase_pct = 0.0                   # No increase allowed (omit to skip the baseline comparison)
 # max_increase_pct = 5.0                 # Allow 5% regression
 max_value = 10.0                         # Absolute ceiling (fail if > 10 regardless of baseline)
 level = "error"
@@ -2869,6 +2875,11 @@ max_increase_pct = 2.0
 level = "warn"
 description = "Average function length"
 ```
+
+`max_increase_pct` has no default. A rule without it does not compare against
+the baseline. Set `max_increase_pct`, `max_value` or both. In a
+`--ratchet-config` file, `level` must be exactly `warn` or `error`.
+Ratchet limits use floating point, so integers above 2^53 can round.
 
 **Supported Operators**:
 | Operator | Description |
@@ -3166,7 +3177,11 @@ metric = "lines"
 # =============================================================================
 [gate]
 # Path to external policy file (alternative to inline rules)
+# Relative paths start at the directory that contains this file.
 # policy = "policy.toml"
+
+# Path to the baseline receipt for ratchet rules
+# baseline = ".tokmd/baseline.json"
 
 # Analysis preset for compute-then-gate mode (default: "receipt")
 preset = "receipt"

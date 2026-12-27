@@ -307,6 +307,10 @@ mod worktree;
 #[path = "source_path_identity/effort.rs"]
 mod effort;
 
+#[cfg(all(feature = "git", feature = "analysis"))]
+#[path = "source_path_identity/host_folders.rs"]
+mod host_folders;
+
 #[cfg(all(unix, feature = "git"))]
 #[path = "source_path_identity/git.rs"]
 mod git;
