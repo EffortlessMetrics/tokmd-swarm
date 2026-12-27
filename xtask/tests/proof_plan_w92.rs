@@ -2627,6 +2627,153 @@ mv -- "$REPLACEMENT" "$LAUNCHER"
 }
 
 #[test]
+fn required_proof_runs_the_installed_npm_command() -> Result<()> {
+    #[path = "support/git.rs"]
+    mod git_env;
+
+    let temp = tempfile::tempdir()?;
+    let repo = temp.path().join("repo");
+    let tools = temp.path().join("node tools");
+    let log = temp.path().join("npm-args.txt");
+    let summary = temp.path().join("proof-run.json");
+    fs::create_dir_all(repo.join("ci"))?;
+    fs::create_dir(&tools)?;
+
+    let isolated = |program: &std::ffi::OsStr| {
+        let mut command = Command::new(program);
+        git_env::scrub_git_repository_env(&mut command);
+        command.current_dir(&repo);
+        command
+    };
+    let git = |args: &[&str]| -> Result<()> {
+        let output = isolated("git".as_ref()).args(args).output()?;
+        ensure!(output.status.success(), "git {args:?}: {output:?}");
+        Ok(())
+    };
+    git(&["init", "-q"])?;
+    git(&["config", "user.email", "fixture@example.invalid"])?;
+    git(&["config", "user.name", "npm fixture"])?;
+    git(&["config", "commit.gpgsign", "false"])?;
+    git(&["commit", "-q", "--allow-empty", "-m", "base"])?;
+    let planned = "npm --prefix web/runner run %PATH% a^b x=1,2 !z!";
+    fs::write(
+        repo.join("ci/proof.toml"),
+        format!(
+            r#"
+schema = "tokmd.proof_policy.v1"
+[proof_run.pr]
+default_enabled = true
+profile = "fast"
+required = false
+artifact_name = "fast-proof-run"
+[[scope]]
+name = "runner"
+kind = "non_rust"
+reason = "npm fixture"
+paths = ["ci/**"]
+proof = ["{planned}"]
+[[dependency_boundary]]
+name = "retired"
+packages = ["fixture"]
+forbid = ["tokmd-config"]
+reason = "npm fixture"
+"#
+        ),
+    )?;
+    git(&["add", "--force", "--", "."])?;
+    git(&["commit", "-qm", "head"])?;
+
+    // Git is needed for the plan. Nothing else on PATH may supply npm.
+    let git_name = format!("git{}", std::env::consts::EXE_SUFFIX);
+    let git_path = std::env::split_paths(&std::env::var_os("PATH").context("missing PATH")?)
+        .map(|directory| directory.join(&git_name))
+        .find(|path| path.is_file())
+        .context("missing git")?;
+    #[cfg(windows)]
+    let git_only = git_path.parent().context("missing git folder")?.to_owned();
+    #[cfg(unix)]
+    let git_only = {
+        let directory = temp.path().join("git only");
+        fs::create_dir(&directory)?;
+        std::os::unix::fs::symlink(&git_path, directory.join("git"))?;
+        directory
+    };
+
+    let install = |directory: &std::path::Path, exit: i32| -> Result<()> {
+        #[cfg(windows)]
+        fs::write(
+            directory.join("npm.cmd"),
+            format!("@ECHO OFF\r\n>\"%NPM_LOG%\" ECHO(%*\r\nEXIT /B {exit}\r\n"),
+        )?;
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let npm = directory.join("npm");
+            fs::write(
+                &npm,
+                format!("#!/bin/sh\nprintf '%s' \"$*\" > \"$NPM_LOG\"\nexit {exit}\n"),
+            )?;
+            fs::set_permissions(&npm, fs::Permissions::from_mode(0o700))?;
+        }
+        Ok(())
+    };
+    let run = || -> Result<std::process::Output> {
+        Ok(isolated(env!("CARGO_BIN_EXE_xtask").as_ref())
+            .env_remove("CI")
+            .env("NPM_LOG", &log)
+            .env("PATH", std::env::join_paths([&tools, &git_only])?)
+            .args(["proof", "--profile", "affected", "--base", "HEAD^"])
+            .args(["--head", "HEAD", "--run-required"])
+            .args(["--allow-local-required-execution", "--proof-run-summary"])
+            .arg(&summary)
+            .output()?)
+    };
+
+    // Files that Windows cannot start directly, and a command in the working
+    // folder, do not count as an installed npm.
+    #[cfg(windows)]
+    {
+        fs::write(tools.join("npm"), "#!/bin/sh\nexit 0\n")?;
+        fs::write(tools.join("npm.ps1"), "exit 0\n")?;
+    }
+    install(&repo, 0)?;
+    let missing = run()?;
+    let stderr = String::from_utf8_lossy(&missing.stderr);
+    ensure!(!missing.status.success(), "missing npm passed");
+    ensure!(
+        stderr.contains(&format!("failed to run executor command `{planned}`")),
+        "{stderr}"
+    );
+    ensure!(!summary.exists(), "missing npm produced a receipt");
+    ensure!(!log.exists(), "npm ran from the working folder");
+
+    for (exit, status) in [(0, "passed"), (7, "failed")] {
+        install(&tools, exit)?;
+        let output = run()?;
+        ensure!(output.status.success() == (exit == 0), "{output:?}");
+        // Windows quotes the arguments that contain command characters.
+        let arguments = fs::read_to_string(&log)?.replace('"', "");
+        ensure!(
+            format!("npm {}", arguments.trim()) == planned,
+            "npm received {arguments}"
+        );
+        let receipt: serde_json::Value = serde_json::from_slice(&fs::read(&summary)?)?;
+        let entry = receipt.pointer("/entries/0").context("missing entry")?;
+        for (value, expected) in [
+            (receipt.get("status"), serde_json::json!(status)),
+            (entry.get("status"), serde_json::json!(status)),
+            (entry.get("command"), serde_json::json!(planned)),
+            (entry.get("exit_code"), serde_json::json!(exit)),
+        ] {
+            ensure!(value == Some(&expected), "{value:?} is not {expected}");
+        }
+        fs::remove_file(&summary)?;
+        fs::remove_file(&log)?;
+    }
+    Ok(())
+}
+
+#[test]
 fn local_required_execution_can_write_zero_command_summary() -> std::io::Result<()> {
     let temp = tempfile::tempdir().expect("tempdir");
     let summary_path = temp.path().join("proof-run-summary.json");

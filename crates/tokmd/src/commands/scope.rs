@@ -133,7 +133,7 @@ fn windows_alias_suffix<'a>(path: &'a Path, dir: &Path, cwd: &Path) -> Option<&'
     // the volume for the filesystem lookup, including on UNC shares.
     let actual = cwd.join(candidate).canonicalize().ok()?;
     let expected = cwd.join(dir).canonicalize().ok()?;
-    (actual == expected).then(|| suffix.as_path())
+    (actual == expected).then_some(suffix.as_path())
 }
 
 fn relative_label(path: &Path) -> Result<String> {

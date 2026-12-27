@@ -474,14 +474,10 @@ fn cleaned_string(source: &str, node: Node<'_>) -> Option<String> {
 
 fn cleaned_literal(text: &str) -> Option<String> {
     let trimmed = text.trim();
-    if trimmed.len() >= 2 {
-        let first = trimmed.as_bytes()[0];
-        let last = trimmed.as_bytes()[trimmed.len() - 1];
-        if matches!(first, b'\'' | b'"' | b'`') && first == last {
-            return Some(trimmed[1..trimmed.len() - 1].to_owned());
-        }
-    }
-    None
+    ['\'', '"', '`']
+        .into_iter()
+        .find_map(|quote| trimmed.strip_prefix(quote)?.strip_suffix(quote))
+        .map(str::to_owned)
 }
 
 fn named_imports(source: &str, node: Node<'_>) -> Vec<String> {
@@ -551,8 +547,25 @@ fn looks_native_or_binding(text: &str) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use super::compact_text;
+    use super::{cleaned_literal, compact_text};
     use crate::ast::{SyntaxParseOptions, SyntaxParseStatus, parse_syntax_receipt};
+
+    #[test]
+    fn literals_need_a_matching_pair_of_quotes() {
+        for (text, expected) in [
+            ("", None),
+            ("'", None),
+            ("ab", None),
+            ("'a\"", None),
+            ("界'", None),
+            ("''", Some("")),
+            ("'''", Some("'")),
+            (" \"a'b\" ", Some("a'b")),
+            ("`界`", Some("界")),
+        ] {
+            assert_eq!(cleaned_literal(text).as_deref(), expected, "{text:?}");
+        }
+    }
 
     #[test]
     fn previews_keep_the_byte_limit_after_collapsing_whitespace() {

@@ -285,13 +285,21 @@ for path in "${paths[@]}"; do
 done
 "$TOKMD" handoff --preset standard --strategy spread --budget 60000 \
   --config none --no-progress --output-dir "$out/handoff" "${paths[@]}"
-git diff --no-textconv --no-ext-diff --no-color --unified=0 --find-renames \
+git diff --no-textconv --no-ext-diff --no-color --binary --full-index \
+  --unified=3 --find-renames \
   "$before" "$after" -- > "$out/complete.diff"
+sha256sum "$out/complete.diff"
 git diff --no-textconv --no-ext-diff --no-color --unified=0 \
   "$before" "$after" -- crates/ripr/tests/literal_row_honesty.rs \
   | grep -Ec '^\+[[:space:]]*(case|control)\($'
 printf 'Full patch and handoff saved in %s\n' "$out"
 ```
+
+The count should be 19. With the paths and refs above, the complete patch
+had SHA-256 `70977e1d1117a8d79a0a90517fa7717a71d91a439ef90c83b1c5649ac2f00aae`
+at Git abbreviation lengths 8, 9, and 12. Keep `--full-index` when comparing
+patch bytes across checkouts. Otherwise Git can shorten the blob IDs
+differently even when the two trees match.
 
 ### Physical paths and displayed language rows
 

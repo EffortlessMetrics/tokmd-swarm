@@ -1444,6 +1444,41 @@ mod diff_stdout_contract {
         Ok(())
     }
 
+    // Windows forbids a colon in a filename, and every platform limits the
+    // length of one. Such text cannot name a receipt, but Git accepts it.
+    #[test]
+    fn revisions_that_are_not_legal_filenames_reach_git() -> Result<()> {
+        let fixture = Fixture::new()?;
+        let before = fixture.worktrees()?;
+        let long = format!("HEAD{}", "~0".repeat(150));
+        for (from, to) in [
+            ("HEAD~1", long.as_str()),
+            (":/baseline", "HEAD"),
+            ("HEAD@{2001-01-01 00:00:00}", "HEAD"),
+        ] {
+            let output = fixture
+                .tokmd()
+                .args(["diff", "--format", "json", from, to])
+                .output()?;
+            fixture.ensure_worktrees_unchanged(&before)?;
+            ensure_receipt(&complete_json_receipt(&output)?, from, to)?;
+        }
+
+        // A name that cannot exist is still a missing path, not a revision,
+        // when the caller marks it as a path.
+        let path = format!("./{long}");
+        let output = fixture.tokmd().args(["diff", &path, "HEAD"]).output()?;
+        fixture.ensure_worktrees_unchanged(&before)?;
+        let stderr = std::str::from_utf8(&output.stderr)?;
+        ensure!(
+            output.status.code() == Some(1)
+                && output.stdout.is_empty()
+                && stderr.contains("path does not exist"),
+            "expected a missing-path error: {output:?}"
+        );
+        Ok(())
+    }
+
     #[test]
     fn unresolved_dotted_inputs_stay_missing_paths() -> Result<()> {
         let fixture = Fixture::new()?;
