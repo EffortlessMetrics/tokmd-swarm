@@ -774,7 +774,14 @@ Pass both `--effort-base-ref` and `--effort-head-ref` for a comparison.
   one file-level score. Review thresholds when comparing older receipts.
 - For live scans, effort classification reads generated-file markers from
   the selected files. It recognizes `vendor/` and `generated/` even as the
-  first directory in the path. The CLI reads `.gitattributes` in its working directory.
+  first directory in the path. Folders above the scan root do not count.
+  For an absolute or `..` input, that root is the Git checkout containing
+  the input, or the input itself outside a checkout. An absolute path to a
+  `vendor/` folder outside a checkout therefore counts as authored code.
+  Saved exports do not record the checkout, so each absolute or `..` input
+  is its own root. Export the whole project to keep the names of its
+  top-level folders.
+  The CLI reads `.gitattributes` in its working directory.
   Library and FFI scans use the first input directory, or the parent of
   the first input file. They do not search parent directories for more rules.
 - A low-entropy sample shortened by the remaining `--max-bytes` budget

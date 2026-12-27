@@ -11,6 +11,8 @@ use tokmd_scan as scan;
 #[derive(Debug, Clone)]
 pub(crate) struct ExportMetaLite {
     original_paths: bool,
+    /// The recorded paths of the original scan.
+    inputs: Vec<PathBuf>,
     pub(crate) schema_version: Option<u32>,
     pub(crate) generated_at_ms: Option<u128>,
     pub(crate) module_roots: Vec<String>,
@@ -22,6 +24,7 @@ impl Default for ExportMetaLite {
     fn default() -> Self {
         Self {
             original_paths: false,
+            inputs: Vec::new(),
             schema_version: None,
             generated_at_ms: None,
             // Expanded defaults to cover standard project structures for ad-hoc scans
@@ -61,7 +64,12 @@ impl ExportBundle {
             Some(selection) => {
                 tokmd_analysis::__scan::analyze_scanned(ctx, request, &selection, None)
             }
-            None => tokmd_analysis::__scan::analyze_saved(ctx, request, self.meta.original_paths),
+            None => tokmd_analysis::__scan::analyze_saved(
+                ctx,
+                request,
+                self.meta.original_paths,
+                &self.meta.inputs,
+            ),
         }
     }
 }
@@ -475,6 +483,13 @@ fn load_export_jsonl_content(content: &str) -> Result<(tokmd_types::ExportData, 
             if let Some(generated) = value.get("generated_at_ms").and_then(|v| v.as_u64()) {
                 meta.generated_at_ms = Some(generated as u128);
             }
+            meta.inputs = value
+                .pointer("/scan/paths")
+                .and_then(serde_json::Value::as_array)
+                .into_iter()
+                .flatten()
+                .filter_map(|path| path.as_str().map(PathBuf::from))
+                .collect();
             if let Some(args) = value.get("args") {
                 let parsed: tokmd_types::ExportArgsMeta = serde_json::from_value(args.clone())
                     .context(JsonlData {
@@ -530,6 +545,7 @@ fn load_export_json_content(content: &str) -> Result<(tokmd_types::ExportData, E
             original_paths: original_paths(&receipt.args)
                 && !receipt.scan.paths.is_empty()
                 && receipt.scan.paths.iter().all(|path| relative_root(path)),
+            inputs: receipt.scan.paths.into_iter().map(PathBuf::from).collect(),
             schema_version: Some(receipt.schema_version),
             generated_at_ms: Some(receipt.generated_at_ms),
             module_roots: receipt.args.module_roots.clone(),
