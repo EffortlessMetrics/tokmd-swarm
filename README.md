@@ -61,7 +61,7 @@ tokmd cockpit --base origin/main --head HEAD --review-packet-dir .tokmd/review
 tokmd packet generate \
   --base origin/main \
   --head HEAD \
-  --output-dir sensors/tokmd \
+  --output-dir .tokmd/packet \
   .
 
 # 4. Prepare a coding-agent handoff
@@ -79,9 +79,14 @@ Open the resulting artifacts in this order:
 
 1. the terminal summary from `tokmd --top 8 --files`;
 2. `.tokmd/review/comment.md`, then `.tokmd/review/review-map.md`;
-3. `sensors/tokmd/manifest.json`, then its indexed `analyze.md` and
+3. `.tokmd/packet/manifest.json`, then its indexed `analyze.md` and
    `context.md` artifacts;
 4. `.handoff/work-order.md`, then `.handoff/manifest.json`.
+
+The default scan skips hidden directories, so these outputs stay out of the
+next inventory. If you scan hidden files, write the outputs outside the
+checkout. For a second handoff, choose a fresh directory such as
+`--output-dir .handoff-next` and open the work order there.
 
 These are evidence surfaces, not automatic merge authority. Packet warnings,
 missing evidence, and advisory syntax signals remain explicit non-claims.

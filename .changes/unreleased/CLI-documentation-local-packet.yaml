@@ -1,0 +1,3 @@
+component: CLI
+kind: documentation
+body: "Keep the local walkthrough's packet out of later default scans and show how to recover the full change when a handoff omits lines."

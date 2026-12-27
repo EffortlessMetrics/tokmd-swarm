@@ -97,6 +97,19 @@ context, and syntax steps skip the five packet files and their private staging
 directory. Other files in the output directory remain in scope. Choose a
 different output directory if an input uses one of the packet filenames there.
 
+That exclusion applies to packet generation. A later inventory or handoff
+can count the generated JSON as source. For local work, use
+`--output-dir .tokmd/packet` with the default scan or write outside the
+checkout when scanning hidden files. If `sensors/tokmd/` contains only
+generated artifacts, use `tokmd --top 8 --files --exclude sensors/tokmd`
+to inspect the checkout without them.
+
+`context.md` lists the files selected within the context budget. Open the
+source at the recorded revision to read those files. For change review,
+check the complete Git diff too. A handoff can omit every new test call
+even when the file is listed, as in the
+[RIPR receiving check](specs/ripr-metric-profile.md#what-a-receiving-reviewer-can-recover).
+
 `packet generate` checks both refs in the selected checkout before writing.
 An invalid ref or a failed build leaves the prior packet in place. A requested
 but unavailable parser yields a `partial` packet with a named warning. A
