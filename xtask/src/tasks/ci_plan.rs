@@ -353,7 +353,7 @@ pub fn run(args: CiPlanArgs) -> Result<()> {
     validate_route_receipt(&route_receipt)?;
 
     let lanes_selected: Vec<LaneSelection> = selected.into_values().collect();
-    let estimated_lem: u64 = lanes_selected.iter().map(|l| l.estimated_lem).sum();
+    let estimated_lem = total_estimated_lem(&lanes_selected);
     let band = classify_band(estimated_lem, budget);
 
     let plan = PlanOutput {
@@ -966,13 +966,230 @@ fn percentile(samples: &[f64], p: f64) -> Option<f64> {
     sorted.get(rank.min(last)).copied()
 }
 
+/// A copied cache file is still the same job observation. Run IDs are
+/// repository-scoped. Reruns and jobs in a different lane remain distinct.
+#[derive(Clone, Eq, Ord, PartialEq, PartialOrd)]
+struct Attempt {
+    repo: String,
+    run: u64,
+    attempt: u64,
+}
+
+struct ActualsInput {
+    current: bool,
+    attempt: Option<Attempt>,
+}
+
+impl ActualsInput {
+    fn from_receipt(value: &serde_json::Value) -> Option<Self> {
+        use crate::tasks::ci_actuals::CI_ACTUALS_SCHEMA;
+
+        // Earlier receipts may lack a version number, status or run context.
+        // A malformed current receipt must not fall through to legacy defaults.
+        let schema = match value.get("schema") {
+            Some(field) => field.as_str()?,
+            None => "",
+        };
+        let version = match schema {
+            CI_ACTUALS_SCHEMA => 3,
+            "tokmd.ci_actuals.v2" => 2,
+            "tokmd.ci_actuals.v1" => 1,
+            other if other.starts_with("tokmd.ci_actuals.") => return None,
+            _ => 0,
+        };
+        let current = schema == CI_ACTUALS_SCHEMA;
+        if let Some(field) = value.get("schema_version") {
+            if version != 0 && field.as_u64() != Some(version) {
+                return None;
+            }
+            if version == 0 && field.as_u64() == Some(3) {
+                return None;
+            }
+        } else if current {
+            return None;
+        }
+        if (current || value.get("status").is_some()) && !value.pointer("/status/ok")?.as_bool()? {
+            return None;
+        }
+        let local = Self {
+            current,
+            attempt: None,
+        };
+        if current {
+            validate_timing_counts(value)?;
+        }
+        if version == 0 || value.get("github").is_none() {
+            return Some(local);
+        }
+        let context = value.get("github")?.as_object()?;
+        let run = context.get("run_id")?;
+        let attempt = context.get("run_attempt")?;
+        if run.is_null() && attempt.is_null() {
+            // Standalone ci-actuals has no stable attempt to deduplicate.
+            return Some(local);
+        }
+        let repo = value.get("repo")?.as_str()?.trim();
+        let run = run.as_str()?.parse::<u64>().ok()?;
+        let attempt = attempt.as_str()?.parse::<u64>().ok()?;
+        if repo.is_empty() || run == 0 || attempt == 0 {
+            return None;
+        }
+        Some(Self {
+            current,
+            attempt: Some(Attempt {
+                repo: repo.to_ascii_lowercase(),
+                run,
+                attempt,
+            }),
+        })
+    }
+
+    fn seconds(&self, keys: &[String], job: &serde_json::Value) -> Option<f64> {
+        // Earlier unversioned and v2 telemetry can omit the result.
+        // An explicitly malformed value is never a successful result.
+        let legacy = !self.current;
+        match job.get("result") {
+            None if legacy => {}
+            Some(v) if v.as_str() == Some("success") => {}
+            _ => return None,
+        }
+        if (self.current || job.get("selected").is_some()) && !job.get("selected")?.as_bool()? {
+            return None;
+        }
+        if (self.current || job.get("timing_status").is_some())
+            && job.get("timing_status")?.as_str()? != "measured"
+        {
+            return None;
+        }
+        if self.current {
+            // Earlier v3 receipts used a different macOS lane ID.
+            let lane = job.get("lane_id")?.as_str()?;
+            if !keys.iter().any(|key| key == lane) {
+                return None;
+            }
+        }
+        let seconds = match job.get("duration_seconds") {
+            None if legacy => job.get("actual_seconds")?,
+            field => field?,
+        }
+        .as_f64()?;
+        if self.current
+            && let Some(minutes) = job.get("duration_minutes")
+        {
+            // The producer derives minutes from seconds. Allow only rounding
+            // from reading the two serialized numbers independently.
+            let expected = seconds / 60.0;
+            if (minutes.as_f64()? - expected).abs() > 4.0 * f64::EPSILON * expected.abs() {
+                return None;
+            }
+        }
+        (seconds.is_finite() && seconds > 0.0).then_some(seconds)
+    }
+}
+
+/// Cross-check the v3 collector's accounting before a copy can displace a
+/// good sample. A skipped or failed job can have timing without being eligible
+/// for the planner, so count the recorded durations independently of results.
+fn validate_timing_counts(receipt: &serde_json::Value) -> Option<()> {
+    use serde_json::Value;
+    let status = receipt.get("status")?;
+    let jobs = receipt.get("jobs")?.as_array()?;
+    let mut measured = BTreeSet::new();
+    let mut missing = BTreeSet::new();
+    for job in jobs {
+        let name = job.get("name")?.as_str()?;
+        if job.get("duration_seconds").is_some_and(Value::is_number) {
+            measured.insert(name);
+        } else {
+            missing.insert(name);
+        }
+    }
+    if status.get("job_count")?.as_u64()? != jobs.len() as u64
+        || status.get("timed_job_count")?.as_u64()? != measured.len() as u64
+        || jobs.len() != measured.len() + missing.len()
+        || !measured.is_disjoint(&missing)
+    {
+        return None;
+    }
+    if let Some(rows) = status.get("missing_timing") {
+        let rows = rows.as_array()?;
+        if missing.len() != rows.len()
+            || rows
+                .iter()
+                .map(Value::as_str)
+                .collect::<Option<BTreeSet<_>>>()?
+                != missing
+        {
+            return None;
+        }
+    }
+    if let Some(rows) = status.get("unused_timing") {
+        for name in rows.as_array()? {
+            if measured.contains(name.as_str()?) {
+                return None;
+            }
+        }
+    }
+    Some(())
+}
+
+#[derive(Default)]
+struct TimingSamples {
+    by_job: BTreeMap<String, Vec<f64>>,
+    // A conflict invalidates that sample regardless of traversal order.
+    by_attempt: BTreeMap<(Attempt, String), Option<f64>>,
+}
+
+impl TimingSamples {
+    fn add_receipt(&mut self, value: &serde_json::Value) {
+        let Some(source) = ActualsInput::from_receipt(value) else {
+            return;
+        };
+        let Some(jobs) = value.get("jobs").and_then(|j| j.as_array()) else {
+            return;
+        };
+        for job in jobs {
+            let Some(name) = job.get("name").and_then(|n| n.as_str()) else {
+                continue;
+            };
+            let keys = actual_lane_keys(name);
+            let Some(seconds) = source.seconds(&keys, job) else {
+                continue;
+            };
+            for key in keys {
+                if let Some(attempt) = &source.attempt {
+                    self.by_attempt
+                        .entry((attempt.clone(), key))
+                        .and_modify(|prior| {
+                            if *prior != Some(seconds) {
+                                *prior = None;
+                            }
+                        })
+                        .or_insert(Some(seconds));
+                } else {
+                    self.by_job.entry(key).or_default().push(seconds);
+                }
+            }
+        }
+    }
+
+    fn finish(mut self) -> BTreeMap<String, Vec<f64>> {
+        for ((_, key), sample) in self.by_attempt {
+            if let Some(seconds) = sample {
+                self.by_job.entry(key).or_default().push(seconds);
+            }
+        }
+        self.by_job
+    }
+}
+
 /// Walk a directory of past `ci-actuals.json` artifacts and collect per-job
 /// `duration_seconds` samples keyed by lane id. Files that fail to parse are
 /// skipped — actuals are advisory.
 fn load_actuals(dir: &Path) -> Result<BTreeMap<String, Vec<f64>>> {
-    let mut by_job: BTreeMap<String, Vec<f64>> = BTreeMap::new();
+    let mut samples = TimingSamples::default();
     if !dir.is_dir() {
-        return Ok(by_job);
+        return Ok(BTreeMap::new());
     }
     for entry in walkdir::WalkDir::new(dir).max_depth(3) {
         let entry = match entry {
@@ -997,28 +1214,9 @@ fn load_actuals(dir: &Path) -> Result<BTreeMap<String, Vec<f64>>> {
         let Ok(value) = serde_json::from_str::<serde_json::Value>(&body) else {
             continue;
         };
-        let Some(jobs) = value.get("jobs").and_then(|j| j.as_array()) else {
-            continue;
-        };
-        for job in jobs {
-            if !actual_job_allows_learning(job) {
-                continue;
-            }
-            let (Some(name), Some(seconds)) = (
-                job.get("name").and_then(|v| v.as_str()),
-                actual_duration_seconds(job),
-            ) else {
-                continue;
-            };
-            if seconds <= 0.0 {
-                continue;
-            }
-            for key in actual_lane_keys(name) {
-                by_job.entry(key).or_default().push(seconds);
-            }
-        }
+        samples.add_receipt(&value);
     }
-    Ok(by_job)
+    Ok(samples.finish())
 }
 
 pub(crate) fn actual_lane_keys(name: &str) -> Vec<String> {
@@ -1031,6 +1229,11 @@ pub(crate) fn actual_lane_keys(name: &str) -> Vec<String> {
     let normalized = name.replace('-', "_");
     keys.insert(normalized);
 
+    // Earlier v3 receipts advertised this macOS alias. Keep it alongside
+    // the current whitelist id without creating another timing sample.
+    if name == "build-macos" {
+        keys.insert("build_test_macos".to_string());
+    }
     if let Some(alias) = ci_needs_key_lane_alias(name) {
         keys.insert(alias.to_string());
     }
@@ -1047,7 +1250,9 @@ pub(crate) fn ci_needs_key_lane_alias(name: &str) -> Option<&'static str> {
         "msrv" => Some("msrv_check"),
         "build" => Some("build_test_linux"),
         "build-windows" => Some("build_test_windows"),
-        "build-macos" => Some("build_test_macos"),
+        "build-macos" | "build_test_macos" => Some("build_macos_push"),
+        "affected-plan" => Some("affected_proof_plan"),
+        "fast-proof-run" => Some("fast_proof_run_advisory"),
         "gate" => Some("quality_gate"),
         "deny" => Some("cargo_deny"),
         "wasm-compile" => Some("wasm_compile_test"),
@@ -1058,17 +1263,13 @@ pub(crate) fn ci_needs_key_lane_alias(name: &str) -> Option<&'static str> {
     }
 }
 
-fn actual_job_allows_learning(job: &serde_json::Value) -> bool {
-    match job.get("result").and_then(|v| v.as_str()) {
-        Some("success") | None => true,
-        Some(_) => false,
-    }
-}
-
-fn actual_duration_seconds(job: &serde_json::Value) -> Option<f64> {
-    job.get("duration_seconds")
-        .or_else(|| job.get("actual_seconds"))
-        .and_then(|v| v.as_f64())
+fn total_estimated_lem(lanes: &[LaneSelection]) -> u64 {
+    // An extreme estimate must stay above the hard ceiling, even in a
+    // release build where an overflowing sum would otherwise wrap.
+    lanes
+        .iter()
+        .map(|l| l.estimated_lem)
+        .fold(0, u64::saturating_add)
 }
 
 fn classify_band(lem: u64, budget: Budget) -> &'static str {
@@ -1528,18 +1729,19 @@ mod tests {
     }
 
     #[test]
-    fn match_paths_basic() {
+    fn match_paths_basic() -> Result<()> {
         let files = vec![
             "crates/tokmd/src/main.rs".to_string(),
             "docs/README.md".to_string(),
         ];
         let globs = vec!["crates/tokmd/**".to_string()];
-        let matched = match_paths(&globs, &files).expect("globs valid");
+        let matched = match_paths(&globs, &files).context("globs valid")?;
         assert_eq!(matched, vec!["crates/tokmd/src/main.rs".to_string()]);
+        Ok(())
     }
 
     #[test]
-    fn proof_pack_route_maps_files_and_unmatched_paths() {
+    fn proof_pack_route_maps_files_and_unmatched_paths() -> Result<()> {
         let whitelist = route_test_whitelist();
         let lane_index = route_lane_index(&whitelist);
         let risk_packs = route_test_risk_packs();
@@ -1548,23 +1750,18 @@ mod tests {
             "unowned/input.txt".to_string(),
         ];
 
-        let route = route_changed_files(&changed, &risk_packs, &lane_index).expect("route");
+        let route = route_changed_files(&changed, &risk_packs, &lane_index).context("route")?;
 
-        assert_eq!(route.changed_files.len(), 1);
-        assert_eq!(
-            route.changed_files[0].changed_file,
-            "crates/tokmd/src/main.rs"
-        );
-        assert_eq!(route.changed_files[0].path, "crates/tokmd/src/main.rs");
-        assert_eq!(route.changed_files[0].surface, "core");
-        assert_eq!(
-            route.changed_files[0].required_packs,
-            vec!["core".to_string()]
-        );
-        assert_eq!(route.changed_files[0].proof_packs, vec!["core".to_string()]);
-        assert_eq!(route.changed_files[0].policy, "blocking");
-        let serialized =
-            serde_json::to_value(&route.changed_files[0]).expect("serialize route file");
+        let [file] = route.changed_files.as_slice() else {
+            bail!("expected a single routed file");
+        };
+        assert_eq!(file.changed_file, "crates/tokmd/src/main.rs");
+        assert_eq!(file.path, "crates/tokmd/src/main.rs");
+        assert_eq!(file.surface, "core");
+        assert_eq!(file.required_packs, vec!["core".to_string()]);
+        assert_eq!(file.proof_packs, vec!["core".to_string()]);
+        assert_eq!(file.policy, "blocking");
+        let serialized = serde_json::to_value(file).context("serialize route file")?;
         assert_eq!(serialized["changed_file"], "crates/tokmd/src/main.rs");
         assert_eq!(serialized["path"], "crates/tokmd/src/main.rs");
         assert_eq!(serialized["required_packs"], serde_json::json!(["core"]));
@@ -1586,7 +1783,7 @@ mod tests {
         let windows_skip = skipped
             .iter()
             .find(|skip| skip.lane == "build_test_windows")
-            .expect("windows deep lane should be skipped by policy");
+            .context("windows deep lane should be skipped by policy")?;
         assert_eq!(windows_skip.reason, "deep_lane_requires_label");
         assert_eq!(
             windows_skip.matched_files,
@@ -1609,10 +1806,11 @@ mod tests {
         let reason_counts = skipped_reason_counts(&skipped);
         assert_eq!(reason_counts["deep_lane_requires_label"], 2);
         assert_eq!(reason_counts["not_selected_for_changed_surface"], 1);
+        Ok(())
     }
 
     #[test]
-    fn specific_docs_pack_supersedes_generic_docs_pack() {
+    fn specific_docs_pack_supersedes_generic_docs_pack() -> Result<()> {
         let whitelist = route_test_whitelist();
         let lane_index = route_lane_index(&whitelist);
         let mut risk_packs = route_test_risk_packs();
@@ -1628,18 +1826,17 @@ mod tests {
         );
         let changed = vec!["docs/handoff.md".to_string()];
 
-        let route = route_changed_files(&changed, &risk_packs, &lane_index).expect("route");
+        let route = route_changed_files(&changed, &risk_packs, &lane_index).context("route")?;
 
-        assert_eq!(route.changed_files.len(), 1);
-        assert_eq!(route.changed_files[0].surface, "handoff_review_packet");
+        let [file] = route.changed_files.as_slice() else {
+            bail!("expected a single routed file");
+        };
+        assert_eq!(file.surface, "handoff_review_packet");
         assert_eq!(
-            route.changed_files[0].required_packs,
+            file.required_packs,
             vec!["handoff_review_packet".to_string()]
         );
-        assert_eq!(
-            route.changed_files[0].proof_packs,
-            vec!["handoff_review_packet".to_string()]
-        );
+        assert_eq!(file.proof_packs, vec!["handoff_review_packet".to_string()]);
         assert_eq!(
             route.matched_by_pack["handoff_review_packet"],
             vec!["docs/handoff.md".to_string()]
@@ -1663,19 +1860,20 @@ mod tests {
                 .any(|skip| { skip.lane == "rust_coverage" && skip.reason == "docs_only_change" }),
             "authority docs remain docs-only for unrelated expensive proof skips"
         );
+        Ok(())
     }
 
     #[test]
-    fn workspace_policy_routes_handoff_review_paths_to_named_pack() {
-        let root = workspace_root().expect("workspace root");
+    fn workspace_policy_routes_handoff_review_paths_to_named_pack() -> Result<()> {
+        let root = workspace_root().context("workspace root")?;
         let whitelist: WhitelistFile = parse_toml(
             &root.join("policy/ci-lane-whitelist.toml"),
             "ci-lane-whitelist",
         )
-        .expect("lane whitelist should parse");
+        .context("lane whitelist should parse")?;
         let risk_packs: RiskPacksFile =
             parse_toml(&root.join("policy/ci-risk-packs.toml"), "ci-risk-packs")
-                .expect("risk packs should parse");
+                .context("risk packs should parse")?;
         let lane_index = route_lane_index(&whitelist);
         let changed = vec![
             "docs/handoff.md".to_string(),
@@ -1685,7 +1883,7 @@ mod tests {
             "docs/specs/proof-workflow-status.md".to_string(),
         ];
 
-        let route = route_changed_files(&changed, &risk_packs, &lane_index).expect("route");
+        let route = route_changed_files(&changed, &risk_packs, &lane_index).context("route")?;
 
         assert!(route.unmatched_files.is_empty());
         assert_eq!(
@@ -1709,6 +1907,7 @@ mod tests {
                 "{file:?}"
             );
         }
+        Ok(())
     }
 
     #[test]
@@ -1738,12 +1937,12 @@ mod tests {
     }
 
     #[test]
-    fn skipped_policy_reports_docs_only_reason() {
+    fn skipped_policy_reports_docs_only_reason() -> Result<()> {
         let whitelist = route_test_whitelist();
         let lane_index = route_lane_index(&whitelist);
         let risk_packs = route_test_risk_packs();
         let changed = vec!["docs/ci/pr-plan.md".to_string()];
-        let route = route_changed_files(&changed, &risk_packs, &lane_index).expect("route");
+        let route = route_changed_files(&changed, &risk_packs, &lane_index).context("route")?;
         let selected_ids = BTreeSet::from(["docs_check".to_string()]);
 
         let skipped = skipped_by_policy(
@@ -1767,6 +1966,7 @@ mod tests {
         }));
         let reason_counts = skipped_reason_counts(&skipped);
         assert_eq!(reason_counts["docs_only_change"], 2);
+        Ok(())
     }
 
     #[test]
@@ -1819,12 +2019,12 @@ mod tests {
     }
 
     #[test]
-    fn skipped_policy_rows_reuse_learned_estimates() {
+    fn skipped_policy_rows_reuse_learned_estimates() -> Result<()> {
         let whitelist = route_test_whitelist();
         let lane_index = route_lane_index(&whitelist);
         let risk_packs = route_test_risk_packs();
         let changed = vec!["docs/ci/pr-plan.md".to_string()];
-        let route = route_changed_files(&changed, &risk_packs, &lane_index).expect("route");
+        let route = route_changed_files(&changed, &risk_packs, &lane_index).context("route")?;
         let selected_ids = BTreeSet::from(["docs_check".to_string()]);
         let mut actuals: BTreeMap<String, Vec<f64>> = BTreeMap::new();
         actuals.insert(
@@ -1843,7 +2043,7 @@ mod tests {
         let coverage_skip = skipped
             .iter()
             .find(|skip| skip.lane == "rust_coverage")
-            .expect("coverage skip should be present");
+            .context("coverage skip should be present")?;
         assert_eq!(coverage_skip.status, "skipped_by_policy");
         assert_eq!(coverage_skip.reason, "docs_only_change");
         assert_eq!(coverage_skip.estimate_source, "learned-p50");
@@ -1851,15 +2051,16 @@ mod tests {
         assert!(coverage_skip.learned_p50_lem.is_some());
         assert!(coverage_skip.learned_p90_lem.is_some());
         assert!(coverage_skip.learned_p95_lem.is_some());
+        Ok(())
     }
 
     #[test]
-    fn skipped_policy_reports_unselected_direct_match_reason() {
+    fn skipped_policy_reports_unselected_direct_match_reason() -> Result<()> {
         let whitelist = route_test_whitelist();
         let lane_index = route_lane_index(&whitelist);
         let risk_packs = route_test_risk_packs();
         let changed = vec!["crates/tokmd/src/main.rs".to_string()];
-        let route = route_changed_files(&changed, &risk_packs, &lane_index).expect("route");
+        let route = route_changed_files(&changed, &risk_packs, &lane_index).context("route")?;
         let selected_ids = BTreeSet::new();
 
         let skipped = skipped_by_policy(
@@ -1878,6 +2079,7 @@ mod tests {
         }));
         let reason_counts = skipped_reason_counts(&skipped);
         assert_eq!(reason_counts["not_selected_by_policy"], 1);
+        Ok(())
     }
 
     #[test]
@@ -2062,8 +2264,8 @@ mod tests {
     }
 
     #[test]
-    fn load_actuals_consumes_ci_actuals_duration_seconds() {
-        let temp = tempfile::tempdir().expect("tempdir");
+    fn load_actuals_consumes_ci_actuals_duration_seconds() -> Result<()> {
+        let temp = tempfile::tempdir().context("tempdir")?;
         let path = temp.path().join("ci-actuals.json");
         fs::write(
             &path,
@@ -2078,11 +2280,11 @@ mod tests {
                     {"name": "skipped_lane", "result": "skipped", "duration_seconds": 300.0}
                 ]
             }))
-            .expect("serialize fixture"),
+            .context("serialize fixture")?,
         )
-        .expect("write fixture");
+        .context("write fixture")?;
 
-        let actuals = load_actuals(temp.path()).expect("load actuals");
+        let actuals = load_actuals(temp.path()).context("load actuals")?;
 
         assert_eq!(actuals["build_test_linux"], vec![600.0]);
         assert_eq!(actuals["legacy_lane"], vec![120.0]);
@@ -2102,11 +2304,12 @@ mod tests {
             !actuals.contains_key("skipped_lane"),
             "skipped jobs should not seed learned estimates"
         );
+        Ok(())
     }
 
     #[test]
-    fn load_actuals_aliases_ci_required_needs_keys_to_lane_ids() {
-        let temp = tempfile::tempdir().expect("tempdir");
+    fn load_actuals_aliases_ci_required_needs_keys_to_lane_ids() -> Result<()> {
+        let temp = tempfile::tempdir().context("tempdir")?;
         let path = temp.path().join("ci-actuals.json");
         fs::write(
             &path,
@@ -2131,11 +2334,11 @@ mod tests {
                     {"name": "wasm-compile", "result": "success", "duration_seconds": 360.0}
                 ]
             }))
-            .expect("serialize fixture"),
+            .context("serialize fixture")?,
         )
-        .expect("write fixture");
+        .context("write fixture")?;
 
-        let actuals = load_actuals(temp.path()).expect("load actuals");
+        let actuals = load_actuals(temp.path()).context("load actuals")?;
 
         assert_eq!(actuals["ci_detect_risk_packs"], vec![60.0]);
         assert_eq!(actuals["msrv_check"], vec![300.0]);
@@ -2153,6 +2356,7 @@ mod tests {
         assert_eq!(actuals["typos"], vec![30.0]);
         assert_eq!(actuals["version_consistency"], vec![120.0]);
         assert_eq!(actuals["wasm_compile_test"], vec![360.0]);
+        Ok(())
     }
 
     #[test]
@@ -2332,5 +2536,268 @@ mod tests {
                 hard_limit_lem: 125,
             },
         }
+    }
+
+    #[test]
+    fn proof_and_macos_actuals_seed_each_lane_once_per_successful_sample() -> Result<()> {
+        let temp = tempfile::tempdir()?;
+        fs::write(
+            temp.path().join("actuals.json"),
+            r#"{"jobs":[
+                {"name":"affected-plan","result":"success","duration_seconds":82},
+                {"name":"fast-proof-run","result":"success","duration_seconds":88},
+                {"name":"fast-proof-run","result":"skipped","duration_seconds":99},
+                {"name":"build-macos","result":"success","duration_seconds":120},
+                {"name":"build_test_macos","result":"success","duration_seconds":150}
+            ]}"#,
+        )?;
+        let samples = load_actuals(temp.path())?;
+        for (key, expected) in [
+            ("affected_proof_plan", vec![82.0]),
+            ("fast_proof_run_advisory", vec![88.0]),
+            ("build_macos_push", vec![120.0, 150.0]),
+            ("build_test_macos", vec![120.0, 150.0]),
+        ] {
+            assert_eq!(samples.get(key), Some(&expected), "{key}");
+        }
+        Ok(())
+    }
+
+    fn cached_actuals(id: &str, attempt: &str, seconds: u64) -> serde_json::Value {
+        serde_json::json!({
+            "schema":"tokmd.ci_actuals.v3",
+            "schema_version":3,
+            "repo":"tokmd",
+            "workflow":"CI",
+            "sha":"abc",
+            "github":{"run_id":id, "run_attempt":attempt},
+            "status":{"ok":true,"job_count":1,"timed_job_count":1},
+            "jobs":[{
+                "name":"build-macos", "lane_id":"build_macos_push",
+                "selected":true,"result":"success","duration_seconds":seconds,
+                "timing_status":"measured"
+            }]
+        })
+    }
+
+    fn cache_sample(dir: &Path, file: &str, sample: &serde_json::Value) -> Result<()> {
+        fs::write(dir.join(file), serde_json::to_vec(sample)?)?;
+        Ok(())
+    }
+
+    #[test]
+    fn ci_actuals_count_each_identified_attempt_and_lane_once() -> Result<()> {
+        let dir = tempfile::tempdir()?;
+        let cache = dir.path();
+        let first = cached_actuals("55", "1", 90);
+        cache_sample(cache, "a.json", &first)?;
+        cache_sample(cache, "copied.json", &first)?;
+        let mut old = first.clone();
+        *old.pointer_mut("/jobs/0/lane_id").context("macOS lane")? =
+            serde_json::json!("build_test_macos");
+        cache_sample(cache, "historical.json", &old)?;
+        cache_sample(cache, "rerun.json", &cached_actuals("55", "2", 140))?;
+        cache_sample(cache, "other.json", &cached_actuals("56", "1", 90))?;
+        let mut fork = first.clone();
+        *fork.get_mut("repo").context("repository")? = serde_json::json!("other");
+        cache_sample(cache, "fork.json", &fork)?;
+        let mut samples = load_actuals(cache)?;
+        for key in ["build_test_macos", "build_macos_push", "build-macos"] {
+            let values = samples.get_mut(key).context("expected macOS samples")?;
+            values.sort_by(f64::total_cmp);
+            assert_eq!(*values, [90.0, 90.0, 90.0, 140.0], "{key}");
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn conflicting_attempt_samples_do_not_depend_on_file_order() -> Result<()> {
+        for values in [[120, 150, 120], [150, 120, 120], [120, 120, 150]] {
+            let dir = tempfile::tempdir()?;
+            for (n, seconds) in values.into_iter().enumerate() {
+                cache_sample(
+                    dir.path(),
+                    &format!("{n}.json"),
+                    &cached_actuals("55", "1", seconds),
+                )?;
+            }
+            cache_sample(dir.path(), "other.json", &cached_actuals("56", "1", 300))?;
+            let samples = load_actuals(dir.path())?;
+            assert_eq!(samples.get("build_macos_push"), Some(&vec![300.0]));
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn ci_plan_skips_inconsistent_receipts_and_unsuccessful_samples() -> Result<()> {
+        use serde_json::json;
+        for (path, value) in [
+            ("/schema", json!(null)),
+            ("/schema", json!("tokmd.ci_actuals.v2")),
+            ("/schema_version", json!(2)),
+            ("/status/ok", json!(false)),
+            ("/status/job_count", json!(0)),
+            ("/status/timed_job_count", json!(0)),
+            ("/schema", json!("unknown")),
+            ("/github/run_attempt", json!(false)),
+            ("/github/run_id", json!(" ")),
+            ("/jobs/0/lane_id", json!("quality_gate")),
+            ("/jobs/0/selected", json!(false)),
+            ("/jobs/0/result", json!(null)),
+            ("/jobs/0/result", json!(false)),
+            ("/jobs/0/result", json!("cancelled")),
+            ("/jobs/0/timing_status", json!("missing")),
+            ("/jobs/0/duration_seconds", json!(-1)),
+        ] {
+            let dir = tempfile::tempdir()?;
+            let mut sample = cached_actuals("77", "1", 120);
+            *sample.pointer_mut(path).context("fixture field")? = value;
+            cache_sample(dir.path(), "invalid.json", &sample)?;
+            assert!(load_actuals(dir.path())?.is_empty(), "{path}");
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn missing_results_remain_compatible_only_with_older_inputs() -> Result<()> {
+        use serde_json::json;
+        let dir = tempfile::tempdir()?;
+        let mut bad = cached_actuals("77", "1", 120);
+        bad.pointer_mut("/jobs/0")
+            .and_then(serde_json::Value::as_object_mut)
+            .context("job")?
+            .remove("result");
+        cache_sample(dir.path(), "missing.json", &bad)?;
+        cache_sample(
+            dir.path(),
+            "custom.json",
+            &json!({"jobs":[
+                {"name":"build-macos","actual_seconds":41},
+                {"name":"build-macos","actual_seconds":78,"result":false}
+            ]}),
+        )?;
+        cache_sample(
+            dir.path(),
+            "v2.json",
+            &json!({
+                "schema":"tokmd.ci_actuals.v2","jobs":[{"name":"build-macos","duration_seconds":49}]
+            }),
+        )?;
+        let mut samples = load_actuals(dir.path())?;
+        let values = samples
+            .get_mut("build_macos_push")
+            .context("legacy samples")?;
+        values.sort_by(f64::total_cmp);
+        assert_eq!(*values, [41.0, 49.0]);
+        Ok(())
+    }
+
+    #[test]
+    fn local_receipts_and_other_jobs_in_an_attempt_keep_their_samples() -> Result<()> {
+        use serde_json::json;
+        let dir = tempfile::tempdir()?;
+        let mut local = cached_actuals("55", "1", 100);
+        *local.get_mut("github").context("local metadata")? =
+            json!({"run_id":null,"run_attempt":null});
+        cache_sample(dir.path(), "local.json", &local)?;
+        cache_sample(dir.path(), "hosted.json", &cached_actuals("55", "1", 100))?;
+        let mut next = cached_actuals("55", "1", 90);
+        *next.pointer_mut("/jobs/0/name").context("job")? = json!("detect");
+        *next.pointer_mut("/jobs/0/lane_id").context("lane")? = json!("ci_detect_risk_packs");
+        cache_sample(dir.path(), "other.json", &next)?;
+        let rows = load_actuals(dir.path())?;
+        assert_eq!(rows.get("build_macos_push"), Some(&vec![100.0, 100.0]));
+        assert_eq!(rows.get("ci_detect_risk_packs"), Some(&vec![90.0]));
+        Ok(())
+    }
+
+    #[test]
+    fn learned_totals_do_not_wrap_below_the_hard_limit() {
+        let actuals = BTreeMap::from([("slow".to_owned(), vec![1.0e30])]);
+        let selected = ["slow", "fast"].map(|id| {
+            let lane = test_lane_with_default_pr(id, true, true, false);
+            lane_to_selection(&lane, &BTreeMap::new(), &actuals, "default_pr")
+        });
+        assert_eq!(total_estimated_lem(&selected), u64::MAX);
+    }
+
+    #[test]
+    fn old_receipts_use_the_recorded_attempt_when_available() -> Result<()> {
+        use serde_json::json;
+
+        let dir = tempfile::tempdir()?;
+        let cache = dir.path();
+        // v1 carried a result and timing but no selected flag or lane ID.
+        let v1 = json!({
+            "schema":"tokmd.ci_actuals.v1","schema_version":1,
+            "github":{"run_id":"55","run_attempt":"1"},"repo":"tokmd",
+            "status":{"ok":true},
+            "jobs":[{"name":"build-macos","result":"success","duration_seconds":60,
+                      "timing_status":"measured"}]
+        });
+        let mut v2 = cached_actuals("55", "2", 120);
+        *v2.get_mut("schema").context("schema")? = json!("tokmd.ci_actuals.v2");
+        *v2.get_mut("schema_version").context("version")? = json!(2);
+        *v2.pointer_mut("/jobs/0/lane_id").context("old alias")? = json!("build_test_macos");
+
+        for name in ["v1.json", "copy-v1.json"] {
+            cache_sample(cache, name, &v1)?;
+        }
+        for name in ["v2.json", "copy-v2.json"] {
+            cache_sample(cache, name, &v2)?;
+        }
+        let mut rows = load_actuals(cache)?;
+        let samples = rows
+            .get_mut("build_macos_push")
+            .context("expected both attempts")?;
+        samples.sort_by(f64::total_cmp);
+        assert_eq!(*samples, [60.0, 120.0]);
+        Ok(())
+    }
+
+    #[test]
+    fn local_v3_example_accepts_absent_github_and_cross_checks_the_summary() -> Result<()> {
+        use serde_json::json;
+        let dir = tempfile::tempdir()?;
+        let mut sample = cached_actuals("55", "1", 75);
+        sample.as_object_mut().context("receipt")?.remove("github");
+        let job = sample.pointer_mut("/jobs/0").context("job")?;
+        *job = json!({"name":"docs-check","lane_id":"docs_check","result":"success",
+            "selected":true,"timing_status":"measured","duration_seconds":75,"duration_minutes":1.25});
+        cache_sample(dir.path(), "local.json", &sample)?;
+        assert_eq!(
+            load_actuals(dir.path())?.get("docs_check"),
+            Some(&vec![75.0])
+        );
+        for field in ["missing_timing", "unused_timing"] {
+            let mut bad = sample.clone();
+            bad.get_mut("status")
+                .and_then(|s| s.as_object_mut())
+                .context("status")?
+                .insert(field.to_owned(), json!(["docs-check"]));
+            cache_sample(dir.path(), "local.json", &bad)?;
+            assert!(load_actuals(dir.path())?.is_empty(), "{field}");
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn contradictory_minutes_cannot_displace_a_measured_attempt() -> Result<()> {
+        use serde_json::json;
+        let dir = tempfile::tempdir()?;
+        let mut sample = cached_actuals("55", "1", 874);
+        sample
+            .pointer_mut("/jobs/0")
+            .and_then(|j| j.as_object_mut())
+            .context("job")?
+            .insert("duration_minutes".into(), json!(874.0 / 60.0));
+        cache_sample(dir.path(), "ok.json", &sample)?;
+        *sample
+            .pointer_mut("/jobs/0/duration_seconds")
+            .context("seconds")? = json!(3600);
+        cache_sample(dir.path(), "conflicting.json", &sample)?;
+        let rows = load_actuals(dir.path())?;
+        assert_eq!(rows.get("build_macos_push"), Some(&vec![874.0]));
+        Ok(())
     }
 }

@@ -259,7 +259,8 @@ selection, not proof that those jobs executed or passed:
 ## CI Actuals Interpretation
 
 `target/ci/ci-actuals.json` is written by the advisory `CI Actuals (Advisory)`
-job from the same run's `needs` payload. Open it when you need the observed
+job using the same run's `needs` payload and optional timing observations.
+Open it when you need the observed
 required-job results and timing coverage behind the required `Tokmd Rust Result`
 check.
 
@@ -269,8 +270,10 @@ Treat the fields as telemetry, not a replacement verdict:
   every CI job passed.
 - `jobs[].result` is the per-required-job result from GitHub Actions `needs`.
   Use it to find failed, cancelled, skipped, or successful inputs to the
-  aggregate.
-- `jobs[].summary_key` is the aggregate `needs` key, while `jobs[].lane_id`
+  aggregate. Two proof jobs can also appear when already complete and
+  successful at sampling time. The aggregate does not wait for `affected-plan`
+  or `fast-proof-run`. Their absence alone says nothing about their outcome.
+- `jobs[].summary_key` is the workflow job ID, while `jobs[].lane_id`
   and `jobs[].aliases` make the row usable by canonical lane-id planning.
 - `jobs[].selected` records whether the workflow selected the job for
   execution. Skipped rows include `skip_reason` when the workflow exposed one,
@@ -286,9 +289,9 @@ Treat the fields as telemetry, not a replacement verdict:
 - `duration_seconds`, `duration_minutes`, `runner`, and `cache_hit` are cost
   observations. They do not promote learned estimates, change required gates,
   or make a skipped job passing evidence.
-- `status.unused_timing` records timing sidecar entries that did not match a
-  required job key, so routing or timing-name drift can be spotted without
-  treating the receipt as stronger proof.
+- `status.unused_timing` records timing sidecar entries the reader could
+  not use. Check for name drift and proof observations that conflict with
+  direct `needs` results.
 
 The aggregate CI job also appends a `CI Actuals (advisory)` table to the
 workflow summary. Use it for first-read diagnosis of selected lanes, expected

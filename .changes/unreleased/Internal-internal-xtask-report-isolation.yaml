@@ -1,0 +1,3 @@
+component: Internal
+kind: internal
+body: "Keep repository graph and no-panic test reports in private temporary directories. Isolate graph fixtures from inherited Git paths and retire 18 test exceptions."

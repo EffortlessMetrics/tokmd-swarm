@@ -1473,12 +1473,12 @@ Options:
           Append JSONL record to log file (metadata only, not content)
 
       --max-file-pct <MAX_FILE_PCT>
-          Maximum fraction of budget a single file may consume (0.0–1.0)
+          Maximum fraction of a finite token budget per file (greater than 0 and at most 1)
 
           [default: 0.15]
 
       --max-file-tokens <MAX_FILE_TOKENS>
-          Hard cap on tokens per file (overrides percentage-based cap)
+          Per-file token limit (default 16000). The smaller of this limit and the --max-file-pct share applies. --budget unlimited ignores both limits
 
       --require-git-scores
           Error if git scores are unavailable when using churn/hotspot ranking
@@ -1657,12 +1657,12 @@ Options:
           [default: 100]
 
       --max-file-pct <MAX_FILE_PCT>
-          Maximum fraction of budget a single file may consume (0.0–1.0)
+          Maximum fraction of a finite token budget per file (greater than 0 and at most 1)
 
           [default: 0.15]
 
       --max-file-tokens <MAX_FILE_TOKENS>
-          Hard cap on tokens per file (overrides percentage-based cap)
+          Per-file token limit (default 16000). The smaller of this limit and the --max-file-pct share applies. --budget unlimited ignores both limits
 
       --review-packet-dir <REVIEW_PACKET_DIR>
           Link an existing cockpit review packet directory from the handoff bundle.
@@ -2834,11 +2834,12 @@ Examples:
 
 `INPUT` is positional: pass either an analysis receipt or a path to scan. If omitted, `tokmd gate` scans `.`.
 
-On Unix, an explicit receipt or `--baseline` can be a pipe. `/dev/stdin` can
-also be a socket. For example,
+On Unix, an explicit receipt or `--baseline` can be a pipe.
 `tokmd analyze . --format json | tokmd gate /dev/stdin --policy tokmd-gate.toml`
-checks the analysis produced by the first command. A baseline selected through
-`tokmd.toml` must resolve to a regular file.
+checks the analysis produced by the first command. If a parent process
+supplies a socket as stdin, use `/dev/stdin` or `/dev/fd/0`. Linux also accepts
+`/proc/self/fd/0`. A baseline selected through `tokmd.toml` must resolve to
+a regular file.
 
 For a rule on `/effort/size_basis/vendored_lines`, run
 `tokmd gate src --preset estimate --policy tokmd-gate.toml`. Both

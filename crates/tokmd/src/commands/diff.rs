@@ -130,7 +130,7 @@ fn resolve_lang_report(input: &str, global: &cli::GlobalArgs) -> Result<LangRepo
 
     let path = Path::new(input);
     // Inspect the directory entry itself. A dangling link still selects a receipt.
-    let missing = match path.symlink_metadata() {
+    let missing = match crate::receipt_input::operand_entry(path) {
         Ok(_) => return input::load_lang_report(path),
         // Text that is not a legal filename here, such as `HEAD@{10:00}` on
         // Windows, cannot name a receipt either. Git may still accept it.

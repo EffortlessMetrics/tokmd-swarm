@@ -3,25 +3,6 @@
 schema_version = "0.3"
 
 [[allow]]
-id = "panic-4647"
-path = "crates/tokmd-analysis/examples/ast_shadow_perf.rs"
-family = "element_indexing"
-classification = "tooling"
-owner = "tokmd-analysis"
-explanation = "Cargo example benchmark; paths holds one entry per generated source"
-expires = "2026-12-31"
-
-[allow.selector]
-kind = "indexing"
-container = "run_benchmark::<closure-1>"
-callee = "[]"
-receiver_fingerprint = "paths[index]"
-
-[allow.last_seen]
-line = 171
-column = 18
-
-[[allow]]
 id = "panic-4657"
 path = "crates/tokmd-analysis/src/analysis/files.rs"
 family = "unwrap"

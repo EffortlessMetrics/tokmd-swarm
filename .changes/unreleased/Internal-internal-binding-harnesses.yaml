@@ -1,0 +1,3 @@
+component: Internal
+kind: internal
+body: "Check boolean status in binding tests, report setup errors directly and keep valid JSON objects out of invalid request cases. Retire 24 Node and Python test exceptions while preserving the worker failure test."

@@ -301,29 +301,32 @@ pub async fn diff(options: Option<serde_json::Value>) -> Result<serde_json::Valu
 mod tests {
     use super::*;
     use serde_json::json;
-    use std::fs;
-    use std::future::Future;
-    use std::path::Path;
+    use std::io;
 
-    fn block_on<T>(future: impl Future<Output = Result<T>>) -> Result<T> {
-        let runtime = tokio::runtime::Builder::new_multi_thread()
+    type TestResult = std::result::Result<(), Box<dyn std::error::Error>>;
+
+    fn runtime() -> io::Result<tokio::runtime::Runtime> {
+        tokio::runtime::Builder::new_multi_thread()
             .worker_threads(2)
             .build()
-            .expect("build tokio runtime");
-        runtime.block_on(future)
     }
 
-    fn write_file(root: &Path, rel: &str, contents: &str) {
-        let path = root.join(rel);
-        let parent = path.parent().unwrap_or(root);
-        fs::create_dir_all(parent).expect("create parent dirs");
-        fs::write(path, contents).expect("write file");
+    fn make_repo(contents: &str) -> io::Result<tempfile::TempDir> {
+        let dir = tempfile::tempdir()?;
+        let src = dir.path().join("src");
+        std::fs::create_dir_all(&src)?;
+        std::fs::write(src.join("lib.rs"), contents)?;
+        Ok(dir)
     }
 
-    fn make_repo(contents: &str) -> tempfile::TempDir {
-        let dir = tempfile::tempdir().expect("create temp dir");
-        write_file(dir.path(), "src/lib.rs", contents);
-        dir
+    fn check_error<T>(outcome: Result<T>, expected: &str) -> TestResult {
+        let error = outcome.err().ok_or("expected binding error, got success")?;
+        let message = error.to_string();
+        assert!(
+            message.contains(expected),
+            "expected {expected:?} in {message:?}"
+        );
+        Ok(())
     }
 
     #[test]
@@ -335,41 +338,41 @@ mod tests {
     }
 
     #[test]
-    fn run_json_version_returns_envelope() {
-        let output = block_on(run_json("version".to_string(), "{}".to_string()))
-            .expect("run_json should succeed");
-        let env: serde_json::Value = serde_json::from_str(&output).expect("parse json");
+    fn run_json_version_returns_envelope() -> TestResult {
+        let output = runtime()?.block_on(run_json("version".to_string(), "{}".to_string()))?;
+        let env: serde_json::Value = serde_json::from_str(&output)?;
         assert!(env["ok"].as_bool().unwrap_or(false));
         assert!(!env["data"]["version"].as_str().unwrap_or("").is_empty());
         assert!(env["data"]["schema_version"].as_u64().unwrap_or(0) > 0);
+        Ok(())
     }
 
     #[test]
-    fn run_json_invalid_json_returns_error_envelope() {
-        let output = block_on(run_json("lang".to_string(), "{".to_string()))
-            .expect("run_json should return envelope");
-        let env: serde_json::Value = serde_json::from_str(&output).expect("parse json");
+    fn run_json_invalid_json_returns_error_envelope() -> TestResult {
+        let output = runtime()?.block_on(run_json("lang".to_string(), "{".to_string()))?;
+        let env: serde_json::Value = serde_json::from_str(&output)?;
         assert!(!env["ok"].as_bool().unwrap_or(true));
         assert_eq!(env["error"]["code"].as_str().unwrap_or(""), "invalid_json");
+        Ok(())
     }
 
     #[test]
-    fn run_invalid_mode_returns_error() {
-        let err = block_on(run("nope".to_string(), json!({}))).unwrap_err();
-        let message = err.to_string();
-        assert!(message.contains("unknown_mode"));
+    fn run_invalid_mode_returns_error() -> TestResult {
+        check_error(
+            runtime()?.block_on(run("nope".to_string(), json!({}))),
+            "unknown_mode",
+        )
     }
 
     #[test]
-    fn wrappers_scan_small_repo() {
-        let repo = make_repo("fn main() { println!(\"hi\"); }\n");
+    fn wrappers_scan_small_repo() -> TestResult {
+        let repo = make_repo("fn main() { println!(\"hi\"); }\n")?;
         let path = repo.path().to_string_lossy().to_string();
 
-        let lang_result = block_on(lang(Some(json!({
+        let lang_result = runtime()?.block_on(lang(Some(json!({
             "paths": [path.clone()],
             "files": true
-        }))))
-        .expect("lang should succeed");
+        }))))?;
         assert_eq!(lang_result["mode"].as_str().unwrap_or(""), "lang");
         assert!(
             lang_result["rows"]
@@ -378,12 +381,11 @@ mod tests {
                 .unwrap_or(false)
         );
 
-        let module_result = block_on(module_fn(Some(json!({
+        let module_result = runtime()?.block_on(module_fn(Some(json!({
             "paths": [path.clone()],
             "module_roots": ["src"],
             "module_depth": 1
-        }))))
-        .expect("module should succeed");
+        }))))?;
         assert_eq!(module_result["mode"].as_str().unwrap_or(""), "module");
         assert!(
             module_result["rows"]
@@ -392,11 +394,10 @@ mod tests {
                 .unwrap_or(false)
         );
 
-        let export_result = block_on(export_fn(Some(json!({
+        let export_result = runtime()?.block_on(export_fn(Some(json!({
             "paths": [path.clone()],
             "format": "json"
-        }))))
-        .expect("export should succeed");
+        }))))?;
         assert_eq!(export_result["mode"].as_str().unwrap_or(""), "export");
         assert!(
             export_result["rows"]
@@ -404,69 +405,69 @@ mod tests {
                 .map(|r| !r.is_empty())
                 .unwrap_or(false)
         );
+        Ok(())
     }
 
     #[test]
-    fn export_accepts_meta_and_strip_prefix_options() {
-        let repo = make_repo("fn main() { println!(\"hi\"); }\n");
+    fn export_accepts_meta_and_strip_prefix_options() -> TestResult {
+        let repo = make_repo("fn main() { println!(\"hi\"); }\n")?;
         let path = repo.path().to_string_lossy().to_string();
 
-        let export_result = block_on(export_fn(Some(json!({
+        let export_result = runtime()?.block_on(export_fn(Some(json!({
             "paths": [path.clone()],
             "format": "json",
             "meta": false,
             "strip_prefix": path.clone(),
-        }))))
-        .expect("export should succeed");
+        }))))?;
 
         assert_eq!(
             export_result["args"]["strip_prefix"].as_str().unwrap_or(""),
             path
         );
+        Ok(())
     }
 
     #[test]
-    fn analyze_returns_receipt() {
-        let repo = make_repo("fn main() {}\n");
+    fn analyze_returns_receipt() -> TestResult {
+        let repo = make_repo("fn main() {}\n")?;
         let path = repo.path().to_string_lossy().to_string();
-        let result = block_on(analyze(Some(
+        let result = runtime()?.block_on(analyze(Some(
             json!({ "paths": [path], "preset": "receipt" }),
-        )))
-        .expect("analyze should succeed");
+        )))?;
         assert_eq!(result["mode"].as_str().unwrap_or(""), "analysis");
+        Ok(())
     }
 
     #[test]
-    fn diff_compares_two_paths() {
-        let repo_a = make_repo("fn main() { println!(\"a\"); }\n");
-        let repo_b = make_repo("fn main() { println!(\"b\"); }\n");
+    fn diff_compares_two_paths() -> TestResult {
+        let repo_a = make_repo("fn main() { println!(\"a\"); }\n")?;
+        let repo_b = make_repo("fn main() { println!(\"b\"); }\n")?;
         let path_a = repo_a.path().to_string_lossy().to_string();
         let path_b = repo_b.path().to_string_lossy().to_string();
 
-        let diff_result = block_on(diff(Some(json!({
+        let diff_result = runtime()?.block_on(diff(Some(json!({
             "from": path_a,
             "to": path_b
-        }))))
-        .expect("diff should succeed");
+        }))))?;
         assert_eq!(diff_result["mode"].as_str().unwrap_or(""), "diff");
         assert!(diff_result.get("totals").is_some());
+        Ok(())
     }
 
     #[test]
-    fn extract_envelope_returns_envelope_when_data_missing() {
+    fn extract_envelope_returns_envelope_when_data_missing() -> TestResult {
         let envelope = json!({
             "ok": true,
             "mode": "version"
         });
-        let result = extract_envelope(envelope.clone()).expect("should return envelope");
+        let result = extract_envelope(envelope.clone())?;
         assert_eq!(result, envelope);
+        Ok(())
     }
 
     #[test]
-    fn extract_envelope_returns_unknown_error_when_error_missing() {
-        let err = extract_envelope(json!({ "ok": false })).unwrap_err();
-        let message = err.to_string();
-        assert!(message.contains("Unknown error"));
+    fn extract_envelope_returns_unknown_error_when_error_missing() -> TestResult {
+        check_error(extract_envelope(json!({ "ok": false })), "Unknown error")
     }
 
     #[derive(Debug)]
@@ -512,24 +513,22 @@ mod tests {
     }
 
     #[test]
-    fn encode_args_maps_serde_error() {
-        let err = encode_args(&BadSerialize).unwrap_err();
-        let message = err.to_string();
-        assert!(message.contains("JSON error"));
+    fn encode_args_maps_serde_error() -> TestResult {
+        check_error(encode_args(&BadSerialize), "JSON error")
     }
 
     #[test]
-    fn parse_envelope_maps_json_error() {
-        let err = parse_envelope("{").unwrap_err();
-        let message = err.to_string();
-        assert!(message.contains("JSON parse error"));
+    fn parse_envelope_maps_json_error() -> TestResult {
+        check_error(parse_envelope("{"), "JSON parse error")
     }
 
     #[test]
-    fn run_blocking_maps_join_error() {
-        let err = block_on(run_blocking(|| panic!("boom"))).unwrap_err();
-        let message = err.to_string();
-        assert!(message.contains("Task join error"));
+    fn run_blocking_maps_join_error() -> TestResult {
+        // Only the worker should fail. Propagate runtime setup errors separately.
+        check_error(
+            runtime()?.block_on(run_blocking(|| panic!("boom"))),
+            "Task join error",
+        )
     }
 
     #[test]
@@ -540,25 +539,27 @@ mod tests {
     }
 
     #[test]
-    fn run_with_args_json_propagates_encode_error() {
-        let err = block_on(run_with_args_json(
-            "lang".to_string(),
-            Err(Error::from_reason("encode fail")),
-        ))
-        .unwrap_err();
-        assert!(err.to_string().contains("encode fail"));
+    fn run_with_args_json_propagates_encode_error() -> TestResult {
+        check_error(
+            runtime()?.block_on(run_with_args_json(
+                "lang".to_string(),
+                Err(Error::from_reason("encode fail")),
+            )),
+            "encode fail",
+        )
     }
 
     #[test]
-    fn parse_and_extract_propagates_result_error() {
-        let err = parse_and_extract(Err(Error::from_reason("join fail"))).unwrap_err();
-        assert!(err.to_string().contains("join fail"));
+    fn parse_and_extract_propagates_result_error() -> TestResult {
+        check_error(
+            parse_and_extract(Err(Error::from_reason("join fail"))),
+            "join fail",
+        )
     }
 
     #[test]
-    fn parse_and_extract_maps_json_error() {
-        let err = parse_and_extract(Ok("{".to_string())).unwrap_err();
-        assert!(err.to_string().contains("JSON parse error"));
+    fn parse_and_extract_maps_json_error() -> TestResult {
+        check_error(parse_and_extract(Ok("{".to_string())), "JSON parse error")
     }
 
     // ========================================================================
@@ -588,25 +589,26 @@ mod tests {
     }
 
     #[test]
-    fn core_run_json_returns_valid_json_for_all_modes() {
+    fn core_run_json_returns_valid_json_for_all_modes() -> TestResult {
         let modes = ["lang", "module", "export", "analyze", "diff", "version"];
         for mode in modes {
             let result = tokmd_core::ffi::run_json(mode, "{}");
-            let v: serde_json::Value =
-                serde_json::from_str(&result).expect("run_json must return valid JSON");
+            let v: serde_json::Value = serde_json::from_str(&result)?;
             assert!(
-                v.get("ok").is_some(),
-                "envelope for mode '{mode}' missing 'ok'"
+                v.get("ok").is_some_and(serde_json::Value::is_boolean),
+                "envelope for mode '{mode}' missing boolean 'ok'"
             );
         }
+        Ok(())
     }
 
     #[test]
-    fn core_run_json_unknown_mode_returns_error() {
+    fn core_run_json_unknown_mode_returns_error() -> TestResult {
         let result = tokmd_core::ffi::run_json("bogus", "{}");
-        let v: serde_json::Value = serde_json::from_str(&result).unwrap();
+        let v: serde_json::Value = serde_json::from_str(&result)?;
         assert_eq!(v["ok"], false);
         assert_eq!(v["error"]["code"].as_str(), Some("unknown_mode"));
+        Ok(())
     }
 
     #[test]

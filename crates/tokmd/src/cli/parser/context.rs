@@ -85,11 +85,12 @@ pub struct CliContextArgs {
     #[arg(long, value_name = "PATH")]
     pub log: Option<PathBuf>,
 
-    /// Maximum fraction of budget a single file may consume (0.0–1.0).
+    /// Maximum fraction of a finite token budget per file (greater than 0 and at most 1).
     #[arg(long, default_value = "0.15", value_parser = super::validate::budget_fraction)]
     pub max_file_pct: f64,
 
-    /// Hard cap on tokens per file (overrides percentage-based cap).
+    /// Per-file token limit (default 16000). The smaller of this limit and
+    /// the --max-file-pct share applies. --budget unlimited ignores both limits.
     #[arg(long, value_parser = super::validate::positive_usize)]
     pub max_file_tokens: Option<usize>,
 
@@ -199,11 +200,12 @@ pub struct HandoffArgs {
     #[arg(long, default_value = "100", value_parser = super::validate::positive_usize)]
     pub max_commit_files: usize,
 
-    /// Maximum fraction of budget a single file may consume (0.0–1.0).
+    /// Maximum fraction of a finite token budget per file (greater than 0 and at most 1).
     #[arg(long, default_value = "0.15", value_parser = super::validate::budget_fraction)]
     pub max_file_pct: f64,
 
-    /// Hard cap on tokens per file (overrides percentage-based cap).
+    /// Per-file token limit (default 16000). The smaller of this limit and
+    /// the --max-file-pct share applies. --budget unlimited ignores both limits.
     #[arg(long, value_parser = super::validate::positive_usize)]
     pub max_file_tokens: Option<usize>,
 

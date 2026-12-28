@@ -13,6 +13,7 @@ use super::scope::{packet_scope_label, scope_label};
 use crate::cli;
 
 mod index;
+mod syntax_index;
 
 const MAX_REVIEW_PRIORITY_ITEMS: usize = 10;
 
@@ -299,30 +300,31 @@ fn read_utf8_text(label: &str, path: &Artifact) -> Result<String, String> {
             ));
         }
     };
+    String::from_utf8(bytes).map_err(|e| encoding_error(label, path, e.as_bytes()))
+}
+
+fn encoding_error(label: &str, path: &Artifact, bytes: &[u8]) -> String {
     if bytes.starts_with(&[0xFF, 0xFE]) {
-        return Err(format!(
+        return format!(
             "{label} {} appears to be UTF-16LE (PowerShell `>` redirect writes UTF-16 on Windows); \
              prefer tokmd --output-dir / --output, or Out-File -Encoding utf8; \
              see docs/evidence-packet.md#windows-powershell",
             display_path(&path.label)
-        ));
+        );
     }
     if bytes.starts_with(&[0xFE, 0xFF]) {
-        return Err(format!(
+        return format!(
             "{label} {} appears to be UTF-16BE; tokmd JSON inputs must be UTF-8; \
              see docs/evidence-packet.md#windows-powershell",
             display_path(&path.label)
-        ));
+        );
     }
-    match std::str::from_utf8(&bytes) {
-        Ok(text) => Ok(text.to_string()),
-        Err(_) => Err(format!(
-            "{label} {} is not valid UTF-8; on Windows PowerShell, bare `>` redirect writes UTF-16LE — \
+    format!(
+        "{label} {} is not valid UTF-8; on Windows PowerShell, bare `>` redirect writes UTF-16LE — \
              use tokmd --output-dir / --output or Out-File -Encoding utf8; \
              see docs/evidence-packet.md#windows-powershell",
-            display_path(&path.label)
-        )),
-    }
+        display_path(&path.label)
+    )
 }
 
 fn inspect_analyze_json(
@@ -426,27 +428,14 @@ fn inspect_syntax_json(
     warnings: &mut Vec<String>,
     review_priority: &mut Vec<EvidencePacketReviewPriorityItem>,
 ) {
-    let content = match read_utf8_text("syntax_json", path) {
-        Ok(content) => content,
+    let index = match syntax_index::read(path, artifact_ref) {
+        Ok(index) => index,
         Err(message) => {
             push_unique(warnings, &message);
             return;
         }
     };
-    let json: Value = match serde_json::from_str(&content) {
-        Ok(json) => json,
-        Err(err) => {
-            push_unique(
-                warnings,
-                &format!(
-                    "failed to parse syntax_json {}: {err}",
-                    display_path(&path.label)
-                ),
-            );
-            return;
-        }
-    };
-
+    let json = index.header;
     match json.get("schema").and_then(Value::as_str) {
         Some("tokmd.syntax_receipts.v1") => {}
         Some(other) => push_unique(
@@ -494,12 +483,10 @@ fn inspect_syntax_json(
             for item in items {
                 match item.as_str() {
                     Some(warning) if !warning.is_empty() => {
-                        push_unique(warnings, &format!("syntax_json warning: {warning}"))
+                        warnings.push(format!("syntax_json warning: {warning}"))
                     }
                     Some(_) => {}
-                    None => {
-                        push_unique(warnings, "syntax_json warnings contains non-string values")
-                    }
+                    None => warnings.push("syntax_json warnings contains non-string values".into()),
                 }
             }
         }
@@ -511,94 +498,91 @@ fn inspect_syntax_json(
             for item in items {
                 match item.as_str() {
                     Some(error) if !error.is_empty() => {
-                        push_unique(warnings, &format!("syntax_json error: {error}"))
+                        warnings.push(format!("syntax_json error: {error}"))
                     }
                     Some(_) => {}
-                    None => push_unique(warnings, "syntax_json errors contains non-string values"),
+                    None => warnings.push("syntax_json errors contains non-string values".into()),
                 }
             }
         }
         None => push_unique(warnings, "syntax_json is missing errors"),
     }
 
-    collect_syntax_review_priority(&json, artifact_ref, warnings, review_priority);
+    if let Some(rows) = index.rows {
+        warnings.extend(rows.warnings);
+        review_priority.extend(rows.priority);
+    } else {
+        warnings.push("syntax_json is missing receipts".into());
+    }
+    // A tree can have thousands of advisory files. Deduplicate once in
+    // first-seen order to avoid a linear scan per message.
+    let mut seen = std::collections::BTreeSet::new();
+    warnings.retain(|warning| seen.insert(warning.clone()));
 }
 
-fn collect_syntax_review_priority(
-    json: &Value,
+fn collect_receipt_priority(
+    receipt: &Value,
+    receipt_index: usize,
     artifact_ref: &str,
     warnings: &mut Vec<String>,
     review_priority: &mut Vec<EvidencePacketReviewPriorityItem>,
 ) {
-    let receipts = match json.get("receipts").and_then(Value::as_array) {
-        Some(receipts) => receipts,
-        None => {
-            push_unique(warnings, "syntax_json is missing receipts");
-            return;
-        }
+    let Some(path) = receipt.get("path").and_then(Value::as_str) else {
+        warnings.push(format!(
+            "syntax_json receipt {receipt_index} is missing path"
+        ));
+        return;
+    };
+    let Some(signals) = receipt.get("review_signals").and_then(Value::as_array) else {
+        warnings.push(format!(
+            "syntax_json receipt {receipt_index} is missing review_signals"
+        ));
+        return;
     };
 
-    for (receipt_index, receipt) in receipts.iter().enumerate() {
-        let Some(path) = receipt.get("path").and_then(Value::as_str) else {
-            push_unique(
-                warnings,
-                &format!("syntax_json receipt {receipt_index} is missing path"),
-            );
+    for (signal_index, signal) in signals.iter().enumerate() {
+        let Some(category) =
+            syntax_signal_string(signal, "category", receipt_index, signal_index, warnings)
+        else {
             continue;
         };
-        let Some(signals) = receipt.get("review_signals").and_then(Value::as_array) else {
-            push_unique(
-                warnings,
-                &format!("syntax_json receipt {receipt_index} is missing review_signals"),
-            );
+        let Some(severity) =
+            syntax_signal_string(signal, "severity", receipt_index, signal_index, warnings)
+        else {
+            continue;
+        };
+        let Some(kind) =
+            syntax_signal_string(signal, "kind", receipt_index, signal_index, warnings)
+        else {
+            continue;
+        };
+        let Some(reason) =
+            syntax_signal_string(signal, "reason", receipt_index, signal_index, warnings)
+        else {
+            continue;
+        };
+        let Some(evidence) =
+            syntax_signal_string(signal, "evidence", receipt_index, signal_index, warnings)
+        else {
+            continue;
+        };
+        let Some(score) = syntax_signal_score(signal, receipt_index, signal_index, warnings) else {
             continue;
         };
 
-        for (signal_index, signal) in signals.iter().enumerate() {
-            let Some(category) =
-                syntax_signal_string(signal, "category", receipt_index, signal_index, warnings)
-            else {
-                continue;
-            };
-            let Some(severity) =
-                syntax_signal_string(signal, "severity", receipt_index, signal_index, warnings)
-            else {
-                continue;
-            };
-            let Some(kind) =
-                syntax_signal_string(signal, "kind", receipt_index, signal_index, warnings)
-            else {
-                continue;
-            };
-            let Some(reason) =
-                syntax_signal_string(signal, "reason", receipt_index, signal_index, warnings)
-            else {
-                continue;
-            };
-            let Some(evidence) =
-                syntax_signal_string(signal, "evidence", receipt_index, signal_index, warnings)
-            else {
-                continue;
-            };
-            let Some(score) = syntax_signal_score(signal, receipt_index, signal_index, warnings)
-            else {
-                continue;
-            };
-
-            review_priority.push(EvidencePacketReviewPriorityItem {
-                rank: 0,
-                path: normalize_manifest_path(path),
-                category,
-                severity,
-                score,
-                kind,
-                reason,
-                evidence,
-                refs: vec![format!(
-                    "{artifact_ref}#/receipts/{receipt_index}/review_signals/{signal_index}"
-                )],
-            });
-        }
+        review_priority.push(EvidencePacketReviewPriorityItem {
+            rank: 0,
+            path: normalize_manifest_path(path),
+            category,
+            severity,
+            score,
+            kind,
+            reason,
+            evidence,
+            refs: vec![format!(
+                "{artifact_ref}#/receipts/{receipt_index}/review_signals/{signal_index}"
+            )],
+        });
     }
 }
 
@@ -612,21 +596,15 @@ fn syntax_signal_string(
     match signal.get(field).and_then(Value::as_str) {
         Some(value) if !value.is_empty() => Some(value.to_string()),
         Some(_) => {
-            push_unique(
-                warnings,
-                &format!(
+            warnings.push(format!(
                     "syntax_json receipt {receipt_index} review_signals {signal_index} has empty {field}"
-                ),
-            );
+                ));
             None
         }
         None => {
-            push_unique(
-                warnings,
-                &format!(
+            warnings.push(format!(
                     "syntax_json receipt {receipt_index} review_signals {signal_index} is missing {field}"
-                ),
-            );
+                ));
             None
         }
     }
@@ -639,12 +617,9 @@ fn syntax_signal_score(
     warnings: &mut Vec<String>,
 ) -> Option<u32> {
     let Some(score) = signal.get("score").and_then(Value::as_u64) else {
-        push_unique(
-            warnings,
-            &format!(
-                "syntax_json receipt {receipt_index} review_signals {signal_index} is missing score"
-            ),
-        );
+        warnings.push(format!(
+            "syntax_json receipt {receipt_index} review_signals {signal_index} is missing score"
+        ));
         return None;
     };
     Some(u32::try_from(score).unwrap_or(u32::MAX))

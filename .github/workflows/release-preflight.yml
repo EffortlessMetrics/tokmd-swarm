@@ -318,6 +318,7 @@ jobs:
           # The archive reader expects exactly one observation per line.
           observed="$(jq -Rnc '[inputs | fromjson | .id // error("missing command ID")]' "${records}")" || exit 1
           last_byte="$(tail -c 1 "${records}")" || exit 1
+          missing=()
           for id in identity_check affected_plan proof_plan fmt_check gate_check version_consistency publish_surface doc_artifacts docs_check proof_policy no_panic workspace_tests clippy cargo_deny publish_dry_run browser_wasm_archive browser_tests; do
             # jq 1.6 can lose earlier matches when filtering a stream with -e.
             recorded="$(jq --arg id "${id}" 'index($id) != null' <<<"${observed}")" || exit 1
@@ -331,8 +332,40 @@ jobs:
               jq -cn --arg id "${id}" --arg status not_run --arg log "logs/${id}.log" \
                 --arg detail "observation was not recorded before finalization" --argjson duration_ms 0 \
                 '{id:$id,status:$status,duration_ms:$duration_ms,log:$log,detail:$detail}' >> "${records}"
+              continue
             fi
+            # Use the same fixed paths as the archive reader. Other commands
+            # can be silent, but the workspace test harness always emits output.
+            files=("logs/${id}.log")
+            case "${id}" in
+              affected_plan) files+=(affected.json) ;;
+              proof_plan) files+=(proof-plan.json proof-evidence.json) ;;
+              doc_artifacts) files+=(release-body.md) ;;
+            esac
+            for path in "${files[@]}"; do
+              file="${PREFLIGHT_ROOT}/${path}"
+              if [[ -f "$file" && ! -L "$file" ]] &&
+                 [[ -s "$file" || ( "$path" == logs/* && "$id" != workspace_tests ) ]]; then
+                continue
+              fi
+              missing+=("${id}:${path}")
+              break
+            done
           done
+          if (( ${#missing[@]} )); then
+            # Only downgrade successful observations. Keep the JSONL stream
+            # and input in sync for independent reaggregation after upload.
+            checked="$(mktemp "${PREFLIGHT_ROOT}/commands.XXXXXXXX")"
+            jq -Rnr --args '
+              ($ARGS.positional | map(split(":") | {key:.[0], value:.[1]}) | from_entries) as $missing |
+              inputs as $line | ($line | fromjson) as $row |
+              if $row.status == "passed" and $missing[$row.id] != null then
+                $row | .status = "unavailable" |
+                .detail = "command passed but required evidence is unavailable: \($missing[$row.id])" | tojson
+              else $line end
+            ' "${missing[@]}" < "${records}" > "${checked}"
+            mv -T -- "${checked}" "${records}"
+          fi
           jq -s '{schema:"tokmd.release_preflight_input.v2",schema_version:2,source_sha:env.SOURCE_SHA,affected_base_sha:env.AFFECTED_BASE_SHA,resolved_source_sha:env.RESOLVED_SOURCE_SHA,resolved_affected_base_sha:env.RESOLVED_AFFECTED_BASE_SHA,source_object_type:env.SOURCE_OBJECT_TYPE,affected_base_object_type:env.AFFECTED_BASE_OBJECT_TYPE,expected_version:env.EXPECTED_VERSION,release_kind:env.RELEASE_KIND,commands:.}' "${records}" > "${PREFLIGHT_ROOT}/input.json"
 
       - name: Aggregate terminal release-preflight receipt

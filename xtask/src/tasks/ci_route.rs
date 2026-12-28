@@ -611,26 +611,27 @@ mod tests {
     }
 
     #[test]
-    fn github_hosted_fallback_receipt_is_deterministic() {
+    fn github_hosted_fallback_receipt_is_deterministic() -> Result<()> {
         let receipt = CiRouteReceipt::github_hosted_fallback(
             trusted_context(),
             CiRouteReason::SelfHostedCapacityFull,
         );
 
-        let json = receipt.to_pretty_json().expect("json");
+        let json = receipt.to_pretty_json().context("json")?;
 
         assert_eq!(
             json,
             "{\n  \"schema\": \"tokmd.ci_route.v1\",\n  \"lane\": \"rust-small\",\n  \"target\": \"github-hosted\",\n  \"reason\": \"self_hosted_capacity_full\",\n  \"trusted_event\": true,\n  \"event_name\": \"pull_request\",\n  \"repo\": \"EffortlessMetrics/tokmd-swarm\",\n  \"head_sha\": \"abc123\",\n  \"eligible_runners\": 0,\n  \"busy_runners\": 0,\n  \"healthy_runners\": 0,\n  \"health\": \"unknown\",\n  \"health_age_seconds\": null,\n  \"disk_free_bytes\": null,\n  \"scratch_free_bytes\": null,\n  \"min_free_bytes\": null,\n  \"fallback_allowed\": true,\n  \"selected_runner_label\": \"ubuntu-24.04\",\n  \"selected_runner\": null,\n  \"warnings\": [],\n  \"errors\": []\n}\n"
         );
+        Ok(())
     }
 
     #[test]
-    fn older_route_receipts_without_health_fields_still_deserialize() {
+    fn older_route_receipts_without_health_fields_still_deserialize() -> Result<()> {
         let receipt: CiRouteReceipt = serde_json::from_str(
             "{\n  \"schema\": \"tokmd.ci_route.v1\",\n  \"lane\": \"rust-small\",\n  \"target\": \"github-hosted\",\n  \"reason\": \"self_hosted_capacity_full\",\n  \"trusted_event\": true,\n  \"event_name\": \"pull_request\",\n  \"repo\": \"EffortlessMetrics/tokmd-swarm\",\n  \"head_sha\": \"abc123\",\n  \"eligible_runners\": 0,\n  \"busy_runners\": 0,\n  \"healthy_runners\": 0,\n  \"fallback_allowed\": true,\n  \"selected_runner_label\": \"ubuntu-24.04\",\n  \"selected_runner\": null,\n  \"warnings\": [],\n  \"errors\": []\n}\n",
         )
-        .expect("old receipt should deserialize");
+        .context("old receipt should deserialize")?;
 
         assert_eq!(receipt.health, None);
         assert_eq!(receipt.health_age_seconds, None);
@@ -638,6 +639,7 @@ mod tests {
         assert_eq!(receipt.scratch_free_bytes, None);
         assert_eq!(receipt.min_free_bytes, None);
         assert!(validate_route_receipt(&receipt).is_ok());
+        Ok(())
     }
 
     #[test]
@@ -652,10 +654,11 @@ mod tests {
     }
 
     #[test]
-    fn reason_enum_uses_stable_snake_case() {
-        let value = serde_json::to_value(CiRouteReason::RunnerApiUnavailable).expect("reason");
+    fn reason_enum_uses_stable_snake_case() -> Result<()> {
+        let value = serde_json::to_value(CiRouteReason::RunnerApiUnavailable).context("reason")?;
 
         assert_eq!(value, serde_json::json!("runner_api_unavailable"));
+        Ok(())
     }
 
     #[test]
@@ -761,18 +764,15 @@ mod tests {
     fn write_health_receipt(
         dir: &tempfile::TempDir,
         receipt: &CiRunnerHealthReceipt,
-    ) -> std::path::PathBuf {
+    ) -> Result<std::path::PathBuf> {
         let path = dir.path().join("runner-health.json");
-        fs::write(
-            &path,
-            serde_json::to_string_pretty(receipt).expect("health json"),
-        )
-        .expect("write health");
-        path
+        fs::write(&path, serde_json::to_string_pretty(receipt)?)
+            .with_context(|| format!("write {}", path.display()))?;
+        Ok(path)
     }
 
     #[test]
-    fn same_repo_pr_can_select_self_hosted_when_capacity_is_healthy() {
+    fn same_repo_pr_can_select_self_hosted_when_capacity_is_healthy() -> Result<()> {
         let receipt = decide_route(&CiRouteArgs {
             trusted_event: Some(true),
             eligible_runners: 2,
@@ -782,20 +782,21 @@ mod tests {
             selected_runner: Some("CPX42".to_string()),
             ..route_args()
         })
-        .expect("route");
+        .context("route")?;
 
         assert_eq!(receipt.target, CiRouteTarget::SelfHosted);
         assert_eq!(receipt.reason, CiRouteReason::TrustedCapacityAvailable);
         assert_eq!(receipt.selected_runner.as_deref(), Some("CPX42"));
+        Ok(())
     }
 
     #[test]
-    fn fresh_healthy_health_receipt_can_select_self_hosted() {
-        let dir = tempfile::tempdir().expect("tempdir");
+    fn fresh_healthy_health_receipt_can_select_self_hosted() -> Result<()> {
+        let dir = tempfile::tempdir().context("tempdir")?;
         let health_json = write_health_receipt(
             &dir,
             &health_receipt(CiRunnerHealthStatus::Healthy, 1_700_000_000_000),
-        );
+        )?;
 
         let receipt = decide_route(&CiRouteArgs {
             trusted_event: Some(true),
@@ -803,7 +804,7 @@ mod tests {
             now_ms: Some(1_700_000_000_500),
             ..route_args()
         })
-        .expect("route");
+        .context("route")?;
 
         assert_eq!(receipt.target, CiRouteTarget::SelfHosted);
         assert_eq!(receipt.reason, CiRouteReason::TrustedCapacityAvailable);
@@ -815,15 +816,16 @@ mod tests {
         assert_eq!(receipt.disk_free_bytes, Some(16 * 1024 * 1024 * 1024));
         assert_eq!(receipt.scratch_free_bytes, Some(16 * 1024 * 1024 * 1024));
         assert_eq!(receipt.min_free_bytes, Some(8 * 1024 * 1024 * 1024));
+        dir.close().context("clean up runner fixture")
     }
 
     #[test]
-    fn stale_health_receipt_routes_to_github_hosted() {
-        let dir = tempfile::tempdir().expect("tempdir");
+    fn stale_health_receipt_routes_to_github_hosted() -> Result<()> {
+        let dir = tempfile::tempdir().context("tempdir")?;
         let health_json = write_health_receipt(
             &dir,
             &health_receipt(CiRunnerHealthStatus::Healthy, 1_700_000_000_000),
-        );
+        )?;
 
         let receipt = decide_route(&CiRouteArgs {
             trusted_event: Some(true),
@@ -831,7 +833,7 @@ mod tests {
             now_ms: Some(1_700_000_901_001),
             ..route_args()
         })
-        .expect("route");
+        .context("route")?;
 
         assert_eq!(receipt.target, CiRouteTarget::GithubHosted);
         assert_eq!(receipt.reason, CiRouteReason::RunnerHealthStale);
@@ -842,15 +844,16 @@ mod tests {
                 .warnings
                 .contains(&"runner_health_receipt_stale".to_string())
         );
+        dir.close().context("clean up runner fixture")
     }
 
     #[test]
-    fn degraded_health_receipt_routes_to_github_hosted() {
-        let dir = tempfile::tempdir().expect("tempdir");
+    fn degraded_health_receipt_routes_to_github_hosted() -> Result<()> {
+        let dir = tempfile::tempdir().context("tempdir")?;
         let health_json = write_health_receipt(
             &dir,
             &health_receipt(CiRunnerHealthStatus::Degraded, 1_700_000_000_000),
-        );
+        )?;
 
         let receipt = decide_route(&CiRouteArgs {
             trusted_event: Some(true),
@@ -858,22 +861,23 @@ mod tests {
             now_ms: Some(1_700_000_000_500),
             ..route_args()
         })
-        .expect("route");
+        .context("route")?;
 
         assert_eq!(receipt.target, CiRouteTarget::GithubHosted);
         assert_eq!(receipt.reason, CiRouteReason::RunnerHealthDegraded);
         assert_eq!(receipt.eligible_runners, 1);
         assert_eq!(receipt.healthy_runners, 0);
         assert_eq!(receipt.health.as_deref(), Some("degraded"));
+        dir.close().context("clean up runner fixture")
     }
 
     #[test]
-    fn low_scratch_health_receipt_uses_low_scratch_reason() {
-        let dir = tempfile::tempdir().expect("tempdir");
+    fn low_scratch_health_receipt_uses_low_scratch_reason() -> Result<()> {
+        let dir = tempfile::tempdir().context("tempdir")?;
         let mut health = health_receipt(CiRunnerHealthStatus::Degraded, 1_700_000_000_000);
         health.reason = "scratch_free_below_guard".to_string();
         health.scratch_free_bytes = Some(1024);
-        let health_json = write_health_receipt(&dir, &health);
+        let health_json = write_health_receipt(&dir, &health)?;
 
         let receipt = decide_route(&CiRouteArgs {
             trusted_event: Some(true),
@@ -881,7 +885,7 @@ mod tests {
             now_ms: Some(1_700_000_000_500),
             ..route_args()
         })
-        .expect("route");
+        .context("route")?;
 
         assert_eq!(receipt.target, CiRouteTarget::GithubHosted);
         assert_eq!(receipt.reason, CiRouteReason::LowScratch);
@@ -890,15 +894,16 @@ mod tests {
         assert_eq!(receipt.health.as_deref(), Some("degraded"));
         assert_eq!(receipt.scratch_free_bytes, Some(1024));
         assert_eq!(receipt.min_free_bytes, Some(8 * 1024 * 1024 * 1024));
+        dir.close().context("clean up runner fixture")
     }
 
     #[test]
-    fn quarantined_health_receipt_routes_to_github_hosted() {
-        let dir = tempfile::tempdir().expect("tempdir");
+    fn quarantined_health_receipt_routes_to_github_hosted() -> Result<()> {
+        let dir = tempfile::tempdir().context("tempdir")?;
         let health_json = write_health_receipt(
             &dir,
             &health_receipt(CiRunnerHealthStatus::Quarantined, 1_700_000_000_000),
-        );
+        )?;
 
         let receipt = decide_route(&CiRouteArgs {
             trusted_event: Some(true),
@@ -906,16 +911,17 @@ mod tests {
             now_ms: Some(1_700_000_000_500),
             ..route_args()
         })
-        .expect("route");
+        .context("route")?;
 
         assert_eq!(receipt.target, CiRouteTarget::GithubHosted);
         assert_eq!(receipt.reason, CiRouteReason::RunnerQuarantined);
         assert_eq!(receipt.health.as_deref(), Some("quarantined"));
+        dir.close().context("clean up runner fixture")
     }
 
     #[test]
-    fn unreadable_health_receipt_falls_back_to_unknown_state() {
-        let dir = tempfile::tempdir().expect("tempdir");
+    fn unreadable_health_receipt_falls_back_to_unknown_state() -> Result<()> {
+        let dir = tempfile::tempdir().context("tempdir")?;
         let health_json = dir.path().join("missing-health.json");
 
         let receipt = decide_route(&CiRouteArgs {
@@ -923,7 +929,7 @@ mod tests {
             health_json: Some(health_json),
             ..route_args()
         })
-        .expect("route");
+        .context("route")?;
 
         assert_eq!(receipt.target, CiRouteTarget::GithubHosted);
         assert_eq!(receipt.reason, CiRouteReason::UnknownState);
@@ -932,10 +938,11 @@ mod tests {
                 .warnings
                 .contains(&"runner_health_receipt_unavailable".to_string())
         );
+        dir.close().context("clean up runner fixture")
     }
 
     #[test]
-    fn fork_pr_routes_to_github_hosted() {
+    fn fork_pr_routes_to_github_hosted() -> Result<()> {
         let receipt = decide_route(&CiRouteArgs {
             trusted_event: Some(false),
             fork_pr: true,
@@ -945,14 +952,15 @@ mod tests {
             selected_runner: Some("CPX42".to_string()),
             ..route_args()
         })
-        .expect("route");
+        .context("route")?;
 
         assert_eq!(receipt.target, CiRouteTarget::GithubHosted);
         assert_eq!(receipt.reason, CiRouteReason::ForkPullRequest);
+        Ok(())
     }
 
     #[test]
-    fn missing_token_routes_to_github_hosted() {
+    fn missing_token_routes_to_github_hosted() -> Result<()> {
         let receipt = decide_route(&CiRouteArgs {
             trusted_event: Some(true),
             runner_token_available: Some(false),
@@ -962,14 +970,15 @@ mod tests {
             selected_runner: Some("CPX42".to_string()),
             ..route_args()
         })
-        .expect("route");
+        .context("route")?;
 
         assert_eq!(receipt.target, CiRouteTarget::GithubHosted);
         assert_eq!(receipt.reason, CiRouteReason::RunnerTokenUnavailable);
+        Ok(())
     }
 
     #[test]
-    fn api_unavailable_routes_to_github_hosted() {
+    fn api_unavailable_routes_to_github_hosted() -> Result<()> {
         let receipt = decide_route(&CiRouteArgs {
             trusted_event: Some(true),
             runner_api_available: Some(false),
@@ -979,14 +988,15 @@ mod tests {
             selected_runner: Some("CPX42".to_string()),
             ..route_args()
         })
-        .expect("route");
+        .context("route")?;
 
         assert_eq!(receipt.target, CiRouteTarget::GithubHosted);
         assert_eq!(receipt.reason, CiRouteReason::RunnerApiUnavailable);
+        Ok(())
     }
 
     #[test]
-    fn force_github_hosted_routes_to_github_hosted() {
+    fn force_github_hosted_routes_to_github_hosted() -> Result<()> {
         let receipt = decide_route(&CiRouteArgs {
             trusted_event: Some(true),
             mode: CiRouteMode::ForceGithubHosted,
@@ -996,14 +1006,15 @@ mod tests {
             selected_runner: Some("CPX42".to_string()),
             ..route_args()
         })
-        .expect("route");
+        .context("route")?;
 
         assert_eq!(receipt.target, CiRouteTarget::GithubHosted);
         assert_eq!(receipt.reason, CiRouteReason::ManualForceGithubHosted);
+        Ok(())
     }
 
     #[test]
-    fn force_self_hosted_is_denied_for_untrusted_events() {
+    fn force_self_hosted_is_denied_for_untrusted_events() -> Result<()> {
         let receipt = decide_route(&CiRouteArgs {
             trusted_event: Some(false),
             mode: CiRouteMode::ForceSelfHosted,
@@ -1013,15 +1024,16 @@ mod tests {
             selected_runner: Some("CPX42".to_string()),
             ..route_args()
         })
-        .expect("route");
+        .context("route")?;
 
         assert_eq!(receipt.target, CiRouteTarget::GithubHosted);
         assert_eq!(receipt.reason, CiRouteReason::ManualForceSelfHostedDenied);
+        Ok(())
     }
 
     #[test]
-    fn run_writes_receipt_and_github_outputs() {
-        let dir = tempfile::tempdir().expect("tempdir");
+    fn run_writes_receipt_and_github_outputs() -> Result<()> {
+        let dir = tempfile::tempdir().context("tempdir")?;
         let json = dir.path().join("route.json");
         let github_output = dir.path().join("github-output.txt");
 
@@ -1032,17 +1044,46 @@ mod tests {
             fork_pr: true,
             ..route_args()
         })
-        .expect("run route helper");
+        .context("run route helper")?;
 
         let receipt: CiRouteReceipt =
-            serde_json::from_str(&fs::read_to_string(json).expect("read receipt"))
-                .expect("parse receipt");
+            serde_json::from_str(&fs::read_to_string(json).context("read receipt")?)
+                .context("parse receipt")?;
         assert_eq!(receipt.reason, CiRouteReason::ForkPullRequest);
         assert!(
             fs::read_to_string(github_output)
-                .expect("read outputs")
+                .context("read outputs")?
                 .contains("target=github-hosted")
         );
+        dir.close().context("clean up runner fixture")
+    }
+
+    #[test]
+    fn route_outputs_append_all_fields_without_replacing_existing_values() -> Result<()> {
+        let dir = tempfile::tempdir()?;
+        let json = dir.path().join("reports/route.json");
+        let output = dir.path().join("github-output.txt");
+        fs::write(&output, "existing=preserved\n")?;
+        run(CiRouteArgs {
+            json: json.clone(),
+            github_output: Some(output.clone()),
+            trusted_event: Some(false),
+            fork_pr: true,
+            ..route_args()
+        })?;
+
+        let receipt: CiRouteReceipt = serde_json::from_slice(&fs::read(&json)?)?;
+        assert_eq!(receipt.target, CiRouteTarget::GithubHosted);
+        assert_eq!(receipt.reason, CiRouteReason::ForkPullRequest);
+        assert_eq!(receipt.selected_runner_label, DEFAULT_GITHUB_HOSTED_LABEL);
+        assert_eq!(
+            fs::read_to_string(&output)?,
+            format!(
+                "existing=preserved\ntarget=github-hosted\nreason=fork_pull_request\nselected_runner_label={DEFAULT_GITHUB_HOSTED_LABEL}\nreceipt_path={}\n",
+                json.display()
+            )
+        );
+        dir.close().context("clean up route outputs")
     }
 
     #[test]

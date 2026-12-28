@@ -10,6 +10,8 @@ mod xtask_cli;
 use xtask_cli::run_xtask;
 
 use anyhow::{Context, Result, ensure};
+#[path = "support/analysis.rs"]
+mod analysis;
 use std::collections::BTreeMap;
 use std::path::PathBuf;
 use std::process::Command;
@@ -19,8 +21,7 @@ use std::process::Command;
 // ---------------------------------------------------------------------------
 
 fn workspace_root() -> PathBuf {
-    let manifest_dir = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
-    manifest_dir.parent().unwrap().to_path_buf()
+    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("..")
 }
 
 fn parse_publish_order(stdout: &str) -> Vec<String> {
@@ -37,8 +38,7 @@ fn parse_publish_order(stdout: &str) -> Vec<String> {
             {
                 break;
             }
-            if let Some(dot_pos) = trimmed.find(". ") {
-                let name_part = &trimmed[dot_pos + 2..];
+            if let Some((_, name_part)) = trimmed.split_once(". ") {
                 let name = name_part.split_whitespace().next().unwrap_or("");
                 if !name.is_empty() {
                     result.push(name.to_string());
@@ -49,8 +49,9 @@ fn parse_publish_order(stdout: &str) -> Vec<String> {
     result
 }
 
-fn read_source(relative: &str) -> String {
-    std::fs::read_to_string(workspace_root().join(relative)).unwrap()
+fn read_source(relative: &str) -> Result<String> {
+    std::fs::read_to_string(workspace_root().join(relative))
+        .with_context(|| format!("read {relative}"))
 }
 
 // ===========================================================================
@@ -58,38 +59,30 @@ fn read_source(relative: &str) -> String {
 // ===========================================================================
 
 #[test]
-fn boundaries_check_forbidden_list_covers_higher_tiers() {
+fn boundaries_check_forbidden_list_covers_higher_tiers() -> anyhow::Result<()> {
     // The proof policy must prevent analysis crates (tier 3) from depending
     // on retired compatibility crates.
-    let src = read_source("xtask/src/tasks/boundaries_check.rs");
-    let policy = read_source("ci/proof.toml");
+    let src = read_source("xtask/src/tasks/boundaries_check.rs")?;
+    let policy = read_source("ci/proof.toml")?;
     assert!(
         src.contains("load_checked_policy") && policy.contains("tokmd-config"),
         "proof policy must block retired tokmd-config"
     );
+    Ok(())
 }
 
 #[test]
-fn boundaries_no_analysis_crate_depends_on_core() {
+fn boundaries_no_analysis_crate_depends_on_core() -> anyhow::Result<()> {
     // tokmd-core is tier 4 — analysis crates (tier 3) must not depend on it.
     let root = workspace_root();
     let crates_dir = root.join("crates");
     let mut checked = 0u32;
 
-    for entry in std::fs::read_dir(&crates_dir)
-        .unwrap()
-        .filter_map(|e| e.ok())
-    {
+    for entry in analysis::directories(&crates_dir)? {
         let name = entry.file_name().to_string_lossy().to_string();
-        if !name.starts_with("tokmd-analysis") {
-            continue;
-        }
         let cargo_toml = entry.path().join("Cargo.toml");
-        if !cargo_toml.exists() {
-            continue;
-        }
-        let content = std::fs::read_to_string(&cargo_toml).unwrap();
-        let table: toml::Table = toml::from_str(&content).unwrap();
+        let content = std::fs::read_to_string(&cargo_toml)?;
+        let table: toml::Table = toml::from_str(&content)?;
 
         if let Some(toml::Value::Table(deps)) = table.get("dependencies") {
             assert!(
@@ -103,16 +96,18 @@ fn boundaries_no_analysis_crate_depends_on_core() {
         checked > 0,
         "should have checked at least one analysis crate"
     );
+    Ok(())
 }
 
 #[test]
-fn boundaries_check_scans_sorted_manifests() {
+fn boundaries_check_scans_sorted_manifests() -> anyhow::Result<()> {
     // The source collects and sorts manifests for deterministic ordering.
-    let src = read_source("xtask/src/tasks/boundaries_check.rs");
+    let src = read_source("xtask/src/tasks/boundaries_check.rs")?;
     assert!(
         src.contains("manifests.sort()"),
         "boundaries_check should sort manifests for determinism"
     );
+    Ok(())
 }
 
 // ===========================================================================
@@ -120,8 +115,8 @@ fn boundaries_check_scans_sorted_manifests() {
 // ===========================================================================
 
 #[test]
-fn publish_classifies_already_published() {
-    let src = read_source("xtask/src/tasks/publish.rs");
+fn publish_classifies_already_published() -> anyhow::Result<()> {
+    let src = read_source("xtask/src/tasks/publish.rs")?;
     assert!(
         src.contains("is already uploaded"),
         "should detect 'is already uploaded' pattern"
@@ -130,11 +125,12 @@ fn publish_classifies_already_published() {
         src.contains("already exists"),
         "should detect 'already exists' pattern"
     );
+    Ok(())
 }
 
 #[test]
-fn publish_classifies_auth_errors() {
-    let src = read_source("xtask/src/tasks/publish.rs");
+fn publish_classifies_auth_errors() -> anyhow::Result<()> {
+    let src = read_source("xtask/src/tasks/publish.rs")?;
     assert!(
         src.contains("not logged in"),
         "should detect 'not logged in' auth error"
@@ -143,11 +139,12 @@ fn publish_classifies_auth_errors() {
         src.contains("unauthorized"),
         "should detect 'unauthorized' auth error"
     );
+    Ok(())
 }
 
 #[test]
-fn publish_classifies_propagation_delay() {
-    let src = read_source("xtask/src/tasks/publish.rs");
+fn publish_classifies_propagation_delay() -> anyhow::Result<()> {
+    let src = read_source("xtask/src/tasks/publish.rs")?;
     assert!(
         src.contains("no matching package named"),
         "should detect propagation delay via 'no matching package named'"
@@ -156,23 +153,25 @@ fn publish_classifies_propagation_delay() {
         src.contains("failed to select a version"),
         "should detect propagation delay via version selection failure"
     );
+    Ok(())
 }
 
 #[test]
-fn publish_classifies_network_errors() {
-    let src = read_source("xtask/src/tasks/publish.rs");
+fn publish_classifies_network_errors() -> anyhow::Result<()> {
+    let src = read_source("xtask/src/tasks/publish.rs")?;
     for pattern in &["network", "connection", "timeout", "timed out"] {
         assert!(
             src.contains(pattern),
             "should detect network error pattern: {pattern}"
         );
     }
+    Ok(())
 }
 
 #[test]
-fn publish_reconstruct_command_includes_scope_filters() {
+fn publish_reconstruct_command_includes_scope_filters() -> anyhow::Result<()> {
     // The reconstruct function should preserve --crates, --exclude, --from flags.
-    let src = read_source("xtask/src/tasks/publish.rs");
+    let src = read_source("xtask/src/tasks/publish.rs")?;
     assert!(
         src.contains("reconstruct_publish_command"),
         "should have reconstruct_publish_command helper"
@@ -184,6 +183,7 @@ fn publish_reconstruct_command_includes_scope_filters() {
             "reconstruct_publish_command should handle {flag}"
         );
     }
+    Ok(())
 }
 
 #[test]
@@ -224,10 +224,10 @@ fn publish_plan_with_nonexistent_crate_fails() -> std::io::Result<()> {
 // ===========================================================================
 
 #[test]
-fn docs_task_markers_list_covers_all_subcommands() {
+fn docs_task_markers_list_covers_all_subcommands() -> anyhow::Result<()> {
     // The docs task has a `markers` array that should include every major
     // CLI subcommand to keep reference-cli.md in sync.
-    let src = read_source("xtask/src/tasks/docs.rs");
+    let src = read_source("xtask/src/tasks/docs.rs")?;
     let required = [
         "lang",
         "module",
@@ -247,6 +247,7 @@ fn docs_task_markers_list_covers_all_subcommands() {
             "docs task markers should include \"{cmd}\""
         );
     }
+    Ok(())
 }
 
 #[test]
@@ -306,14 +307,15 @@ edition = "2021"
 }
 
 #[test]
-fn docs_task_uses_cargo_run_for_help() {
+fn docs_task_uses_cargo_run_for_help() -> anyhow::Result<()> {
     // Verify docs task invokes `cargo run -p tokmd` (not the binary directly)
     // so it works without a pre-built binary.
-    let src = read_source("xtask/src/tasks/docs.rs");
+    let src = read_source("xtask/src/tasks/docs.rs")?;
     assert!(
         src.contains(r#""cargo""#) && src.contains(r#""-p""#) && src.contains(r#""tokmd""#),
         "docs task should invoke cargo run -p tokmd for --help output"
     );
+    Ok(())
 }
 
 #[test]
@@ -336,21 +338,22 @@ fn docs_no_flags_does_not_fail() -> std::io::Result<()> {
 // ===========================================================================
 
 #[test]
-fn gate_steps_include_fmt_check_clippy_test() {
+fn gate_steps_include_fmt_check_clippy_test() -> anyhow::Result<()> {
     // Verify the STEPS constant covers the four critical pipeline stages.
-    let src = read_source("xtask/src/tasks/gate.rs");
+    let src = read_source("xtask/src/tasks/gate.rs")?;
     for label in &["fmt", "check", "clippy", "test"] {
         assert!(
             src.contains(label),
             "gate STEPS should include a '{label}' step"
         );
     }
+    Ok(())
 }
 
 #[test]
-fn gate_fmt_step_has_check_mode_variant() {
+fn gate_fmt_step_has_check_mode_variant() -> anyhow::Result<()> {
     // The fmt step should have a check_args variant that adds `--check`.
-    let src = read_source("xtask/src/tasks/gate.rs");
+    let src = read_source("xtask/src/tasks/gate.rs")?;
     assert!(
         src.contains("check_args: Some"),
         "at least one step should have a check_args variant"
@@ -359,50 +362,55 @@ fn gate_fmt_step_has_check_mode_variant() {
         src.contains("\"--check\""),
         "check_args should include --check flag"
     );
+    Ok(())
 }
 
 #[test]
-fn gate_excludes_tokmd_python() {
+fn gate_excludes_tokmd_python() -> anyhow::Result<()> {
     // tokmd-python requires PyO3/maturin and should be excluded from gate checks.
-    let src = read_source("xtask/src/tasks/gate.rs");
+    let src = read_source("xtask/src/tasks/gate.rs")?;
     assert!(
         src.contains("tokmd-python"),
         "gate steps should exclude tokmd-python"
     );
+    Ok(())
 }
 
 #[test]
-fn gate_excludes_xtask_from_compile_only_step() {
-    let src = read_source("xtask/src/tasks/gate.rs");
+fn gate_excludes_xtask_from_compile_only_step() -> anyhow::Result<()> {
+    let src = read_source("xtask/src/tasks/gate.rs")?;
     assert!(
         src.contains("\"xtask\""),
         "gate compile-only step should exclude xtask to avoid self-rebuild conflicts"
     );
+    Ok(())
 }
 
 #[test]
-fn gate_reports_pass_fail_count() {
+fn gate_reports_pass_fail_count() -> anyhow::Result<()> {
     // The gate runner should print a summary like "gate result: N/M steps passed".
-    let src = read_source("xtask/src/tasks/gate.rs");
+    let src = read_source("xtask/src/tasks/gate.rs")?;
     assert!(
         src.contains("gate result:"),
         "gate should print 'gate result:' summary"
     );
+    Ok(())
 }
 
 #[test]
-fn gate_check_flag_exists_in_cli() {
-    let src = read_source("xtask/src/cli.rs");
+fn gate_check_flag_exists_in_cli() -> anyhow::Result<()> {
+    let src = read_source("xtask/src/cli.rs")?;
     // GateArgs should have a --check flag
     assert!(
         src.contains("pub check: bool") || src.contains("check:"),
         "GateArgs should have a check flag"
     );
+    Ok(())
 }
 
 #[test]
-fn gate_runtime_guard_allows_curated_jules_provenance() {
-    let src = read_source("xtask/src/tasks/gate.rs");
+fn gate_runtime_guard_allows_curated_jules_provenance() -> anyhow::Result<()> {
+    let src = read_source("xtask/src/tasks/gate.rs")?;
     assert!(
         !src.contains("\".jules/runs\""),
         "gate should not blanket-block intentional .jules/runs provenance"
@@ -411,6 +419,7 @@ fn gate_runtime_guard_allows_curated_jules_provenance() {
         src.contains("Curated `.jules/deps/**` history is allowed"),
         "gate should document the curated .jules/deps allowance"
     );
+    Ok(())
 }
 
 // ===========================================================================
@@ -498,7 +507,7 @@ fn bump_schema_non_numeric_version_rejected() -> std::io::Result<()> {
 
 #[test]
 fn bump_workspace_dep_update_targets_tokmd_prefix() -> Result<()> {
-    let source = read_source("Cargo.toml");
+    let source = read_source("Cargo.toml")?;
     let root: toml::Table = toml::from_str(&source)?;
     let dependencies = root
         .get("workspace")
@@ -527,7 +536,7 @@ fn bump_workspace_dep_update_targets_tokmd_prefix() -> Result<()> {
     actual.sort_unstable();
     assert!(expected.contains(&"tokmd-core"));
     assert_eq!(actual, expected);
-    assert_eq!(read_source("Cargo.toml"), source);
+    assert_eq!(read_source("Cargo.toml")?, source);
     Ok(())
 }
 
@@ -536,10 +545,10 @@ fn bump_workspace_dep_update_targets_tokmd_prefix() -> Result<()> {
 // ===========================================================================
 
 #[test]
-fn all_commands_dispatched_in_main() {
+fn all_commands_dispatched_in_main() -> anyhow::Result<()> {
     // Every Commands variant from cli.rs should be matched in main.rs.
-    let cli_src = read_source("xtask/src/cli.rs");
-    let main_src = read_source("xtask/src/main.rs");
+    let cli_src = read_source("xtask/src/cli.rs")?;
+    let main_src = read_source("xtask/src/main.rs")?;
 
     // Extract variant names from the Commands enum
     let mut variants = Vec::new();
@@ -575,11 +584,12 @@ fn all_commands_dispatched_in_main() {
             "Command variant {variant} should be dispatched in main.rs"
         );
     }
+    Ok(())
 }
 
 #[test]
-fn all_task_modules_declared_in_mod_rs() {
-    let mod_src = read_source("xtask/src/tasks/mod.rs");
+fn all_task_modules_declared_in_mod_rs() -> anyhow::Result<()> {
+    let mod_src = read_source("xtask/src/tasks/mod.rs")?;
     let expected_modules = [
         "boundaries_check",
         "bump",
@@ -598,6 +608,7 @@ fn all_task_modules_declared_in_mod_rs() {
             "tasks/mod.rs should declare pub mod {module}"
         );
     }
+    Ok(())
 }
 
 // ===========================================================================
@@ -787,8 +798,8 @@ fn sccache_help_shows_wrapper_flags() -> std::io::Result<()> {
 }
 
 #[test]
-fn sccache_task_sets_wrapper_and_incremental_policy() {
-    let src = read_source("xtask/src/tasks/sccache.rs");
+fn sccache_task_sets_wrapper_and_incremental_policy() -> anyhow::Result<()> {
+    let src = read_source("xtask/src/tasks/sccache.rs")?;
     assert!(
         src.contains("RUSTC_WRAPPER"),
         "sccache task should set RUSTC_WRAPPER"
@@ -809,6 +820,7 @@ fn sccache_task_sets_wrapper_and_incremental_policy() {
         src.contains("cargo with-sccache test"),
         "sccache check output should document the repo-native opt-in path"
     );
+    Ok(())
 }
 
 #[test]

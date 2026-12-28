@@ -7,6 +7,7 @@ import json
 import os
 from pathlib import Path
 import subprocess
+import sys
 import tempfile
 
 RIPR_REMOTE = "https://github.com/EffortlessMetrics/ripr-swarm.git"
@@ -151,16 +152,51 @@ def tracked_files(repo, env, head):
     return tree
 
 
-def check_tree_bytes(repo, tree, object_format):
+def count_lines(data):
+    """A final nonempty fragment contributes a physical line but no LF."""
+    lf = data.count(b"\n")
+    return lf, lf + int(bool(data) and not data.endswith(b"\n"))
+
+
+def check_tree_bytes(repo, tree, object_format, *, line_counts=None):
     for path, expected in tree.items():
         target = repo / path
         require(target.is_file() and target.resolve() == target, f"missing or redirected HEAD file: {path}")
         data = target.read_bytes()
         oid = hashlib.new(object_format, f"blob {len(data)}\0".encode() + data).hexdigest()
         require(oid == expected, f"checkout bytes differ from HEAD: {path}")
+        if line_counts is not None:
+            line_counts[path] = count_lines(data)
 
 
-def observe(binary, repo, env, exclusions):
+def line_comparison(files, counts):
+    """Compare the same selected paths. Never add excluded paths or child rows."""
+    parents = newlines = physical = 0
+    differences = []
+    for path, row in sorted(files.items()):
+        parent = row["lines"]
+        lf, lines = counts[path]
+        parents += parent
+        newlines += lf
+        physical += lines
+        if parent != lines or lf != lines:
+            differences.append((parent, lf, lines, path))
+    return (parents, newlines, physical), differences
+
+
+def report_lines(live, counts, tool_digest):
+    files = live["files"]
+    (parents, newlines, physical), differences = line_comparison(files, counts)
+    print(f"RIPR {live['repository']['head']}  tokmd SHA-256 {tool_digest}", file=sys.stderr)
+    print(f"{len(files)} selected of {len(counts)} tracked regular files under the roots", file=sys.stderr)
+    print(f"{parents} parent lines, {newlines} LF bytes, {physical} physical lines", file=sys.stderr)
+    print(f"{len(differences)} files with different counts", file=sys.stderr)
+    print("parent\tLF\tphysical\tpath", file=sys.stderr)
+    for parent, lf, lines, path in differences:
+        print(parent, lf, lines, json.dumps(path), sep="\t", file=sys.stderr)
+
+
+def observe(binary, repo, env, exclusions, *, line_counts=None):
     identity = checkout_identity(repo, env)
     tree = tracked_files(repo, env, identity["head"])
     object_format = git(repo, env, "rev-parse", "--show-object-format").strip()
@@ -170,7 +206,7 @@ def observe(binary, repo, env, exclusions):
     require(exports == scan(binary, repo, env, "export", exclusions), "export reproduction differs")
     require(modules == scan(binary, repo, env, "module", exclusions), "module reproduction differs")
     require(identity == checkout_identity(repo, env), "checkout identity changed during scans")
-    check_tree_bytes(repo, tree, object_format)
+    check_tree_bytes(repo, tree, object_format, line_counts=line_counts)
 
     files = {}
     totals = {}
@@ -223,7 +259,8 @@ def corpus(binary, root, env, exclusions):
     write(root, EMBEDDED, "# Example\n\n```rust\nfn embedded() {}\n```\n")
     git(root, env, "add", ".")
     git(root, env, "commit", "-qm", "base")
-    base = observe(binary, root, env, exclusions)
+    counts = {}
+    base = observe(binary, root, env, exclusions, line_counts=counts)
     common = {MAIN, TS, XTASK, EMBEDDED, NAMED_TESTS, NAMED_FIXTURES}
     require(set(base["files"]) == common | {OLD, REMOVED}, "unexpected base selection")
     require(base["selected_basenames"] == {
@@ -232,6 +269,14 @@ def corpus(binary, root, env, exclusions):
     }, "selected basename counts differ")
     markdown = base["files"][EMBEDDED]
     require((markdown["lines"], markdown["code"]) == (5, 1), "embedded Rust must count once")
+    require(set(counts) == set(base["files"]) | set(RULE_CONTROLS.values()), "missing verified corpus files")
+    require(line_comparison(base["files"], counts) == ((16, 16, 16), []), "unexpected corpus line totals")
+    # Exercise each difference independently of the installed parser version.
+    require(count_lines(b"") == (0, 0) and count_lines(b"\r\n\n") == (2, 2), "empty or CRLF line count")
+    require(line_comparison(
+        {"b": {"lines": 2}, "a": {"lines": 1}},
+        {"a": count_lines(b"one\ntwo\n"), "b": count_lines(b"one\ntwo")},
+    ) == ((3, 3, 4), [(1, 2, 2, "a"), (2, 1, 2, "b")]), "lost scanner or final-line difference")
 
     def check_removal(rules):
         remaining = [rule for rule in exclusions if rule not in rules]
@@ -301,11 +346,15 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--corpus-only", action="store_true",
                         help="Run the local controls only. Build tokmd if no binary was supplied.")
+    parser.add_argument("--compare-lines", action="store_true",
+                        help="Compare selected parent lines, LF bytes and physical lines on stderr.")
     parser.add_argument("tokmd", type=Path, nargs="?")
     parser.add_argument("ripr", type=Path, nargs="?")
     parser.add_argument("ripr_head", nargs="?")
     args = parser.parse_args()
     if args.corpus_only:
+        if args.compare_lines:
+            parser.error("--compare-lines requires a RIPR checkout")
         if args.ripr is not None:
             parser.error("--corpus-only takes at most a tokmd binary")
     elif not args.ripr_head:
@@ -333,10 +382,13 @@ def main():
         parent.mkdir()
         sample = corpus(binary, parent / "corpus", env, exclusions)
         live = None
+        counts = {} if args.compare_lines else None
         if not args.corpus_only:
-            live = observe(binary, ripr, env, exclusions)
+            live = observe(binary, ripr, env, exclusions, line_counts=counts)
             require(live["repository"] == expected and live["files"], "missing or mismatched RIPR result")
         require(file_digest(binary) == tool_digest, "tokmd executable changed during the proof")
+        if live is not None and counts is not None:
+            report_lines(live, counts, tool_digest)
         print(canonical({
             "profile": "ripr_inventory_v1",
             "metric_definition_version": 1,

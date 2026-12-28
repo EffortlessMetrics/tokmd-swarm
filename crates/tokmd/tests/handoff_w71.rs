@@ -10,6 +10,7 @@ mod common;
 use anyhow::{Context, Result, ensure};
 use assert_cmd::Command;
 use predicates::prelude::*;
+use serde_json::Value;
 use std::fs;
 use tempfile::tempdir;
 
@@ -20,22 +21,7 @@ fn tokmd_cmd() -> Command {
 }
 
 /// Helper: run handoff and return parsed manifest JSON.
-fn run_handoff(extra: &[&str]) -> serde_json::Value {
-    let dir = tempdir().unwrap();
-    let out_dir = dir.path().join("ho");
-
-    let mut cmd = tokmd_cmd();
-    cmd.arg("handoff").arg("--out-dir").arg(&out_dir);
-    for a in extra {
-        cmd.arg(a);
-    }
-    cmd.assert().success();
-
-    let manifest = fs::read_to_string(out_dir.join("manifest.json")).unwrap();
-    serde_json::from_str(&manifest).unwrap()
-}
-
-fn run_handoff_fallible(extra: &[&str]) -> anyhow::Result<serde_json::Value> {
+fn run_handoff(extra: &[&str]) -> Result<Value> {
     let dir = tempdir()?;
     let out_dir = dir.path().join("ho");
     let mut cmd = tokmd_cmd();
@@ -55,42 +41,46 @@ fn run_handoff_fallible(extra: &[&str]) -> anyhow::Result<serde_json::Value> {
 // ===========================================================================
 
 #[test]
-fn handoff_rank_by_code() -> anyhow::Result<()> {
-    let parsed = run_handoff_fallible(&["--rank-by", "code", "--budget", "10k"])?;
-    anyhow::ensure!(parsed["rank_by"].as_str() == Some("code"));
-    anyhow::ensure!(parsed["rank_by_effective"].is_null());
-    anyhow::ensure!(parsed["fallback_reason"].is_null());
+fn handoff_rank_by_code() -> Result<()> {
+    let parsed = run_handoff(&["--rank-by", "code", "--budget", "10k"])?;
+    ensure!(parsed.get("rank_by").and_then(Value::as_str) == Some("code"));
+    ensure!(parsed.get("rank_by_effective").is_none_or(Value::is_null));
+    ensure!(parsed.get("fallback_reason").is_none_or(Value::is_null));
     Ok(())
 }
 
 #[test]
-fn handoff_rank_by_tokens() {
-    let parsed = run_handoff(&["--rank-by", "tokens", "--budget", "10k"]);
-    assert_eq!(parsed["rank_by"].as_str(), Some("tokens"));
+fn handoff_rank_by_tokens() -> Result<()> {
+    let parsed = run_handoff(&["--rank-by", "tokens", "--budget", "10k"])?;
+    assert_eq!(
+        parsed.get("rank_by").and_then(Value::as_str),
+        Some("tokens")
+    );
+    Ok(())
 }
 
 #[test]
-fn handoff_rank_by_hotspot_no_git_fallback() -> anyhow::Result<()> {
+fn handoff_rank_by_hotspot_no_git_fallback() -> Result<()> {
     // With --no-git, hotspot ranking should gracefully fallback
-    let parsed = run_handoff_fallible(&["--rank-by", "hotspot", "--no-git", "--budget", "10k"])?;
-    anyhow::ensure!(parsed["budget_tokens"].is_number());
-    anyhow::ensure!(parsed["rank_by"].as_str() == Some("hotspot"));
-    anyhow::ensure!(parsed["rank_by_effective"].as_str() == Some("code"));
-    anyhow::ensure!(
-        parsed["fallback_reason"].as_str()
+    let parsed = run_handoff(&["--rank-by", "hotspot", "--no-git", "--budget", "10k"])?;
+    ensure!(parsed.get("budget_tokens").is_some_and(Value::is_number));
+    ensure!(parsed.get("rank_by").and_then(Value::as_str) == Some("hotspot"));
+    ensure!(parsed.get("rank_by_effective").and_then(Value::as_str) == Some("code"));
+    ensure!(
+        parsed.get("fallback_reason").and_then(Value::as_str)
             == Some("hotspot requires git scores; falling back to code lines")
     );
     Ok(())
 }
 
 #[test]
-fn handoff_rank_by_churn_no_git_fallback() -> anyhow::Result<()> {
-    let parsed = run_handoff_fallible(&["--rank-by", "churn", "--no-git", "--budget", "10k"])?;
-    anyhow::ensure!(parsed["budget_tokens"].is_number());
-    anyhow::ensure!(parsed["rank_by"].as_str() == Some("churn"));
-    anyhow::ensure!(parsed["rank_by_effective"].as_str() == Some("code"));
-    anyhow::ensure!(
-        parsed["fallback_reason"].as_str()
+fn handoff_rank_by_churn_no_git_fallback() -> Result<()> {
+    let parsed = run_handoff(&["--rank-by", "churn", "--no-git", "--budget", "10k"])?;
+    ensure!(parsed.get("budget_tokens").is_some_and(Value::is_number));
+    ensure!(parsed.get("rank_by").and_then(Value::as_str) == Some("churn"));
+    ensure!(parsed.get("rank_by_effective").and_then(Value::as_str) == Some("code"));
+    ensure!(
+        parsed.get("fallback_reason").and_then(Value::as_str)
             == Some("churn requires git scores; falling back to code lines")
     );
     Ok(())
@@ -101,8 +91,8 @@ fn handoff_rank_by_churn_no_git_fallback() -> anyhow::Result<()> {
 // ===========================================================================
 
 #[test]
-fn handoff_preset_deep_succeeds() {
-    let dir = tempdir().unwrap();
+fn handoff_preset_deep_succeeds() -> Result<()> {
+    let dir = tempdir()?;
     let out_dir = dir.path().join("ho_deep");
 
     tokmd_cmd()
@@ -120,11 +110,12 @@ fn handoff_preset_deep_succeeds() {
 
     assert!(out_dir.join("manifest.json").exists());
     assert!(out_dir.join("intelligence.json").exists());
+    Ok(())
 }
 
 #[test]
-fn handoff_preset_deep_intelligence_has_derived() {
-    let dir = tempdir().unwrap();
+fn handoff_preset_deep_intelligence_has_derived() -> Result<()> {
+    let dir = tempdir()?;
     let out_dir = dir.path().join("ho_deep_i");
 
     tokmd_cmd()
@@ -140,12 +131,13 @@ fn handoff_preset_deep_intelligence_has_derived() {
         .assert()
         .success();
 
-    let intel = fs::read_to_string(out_dir.join("intelligence.json")).unwrap();
-    let parsed: serde_json::Value = serde_json::from_str(&intel).unwrap();
+    let intel = fs::read_to_string(out_dir.join("intelligence.json"))?;
+    let parsed: Value = serde_json::from_str(&intel)?;
 
     // Deep preset should include tree and derived metrics
-    assert!(parsed["tree"].is_string());
-    assert!(parsed["derived"].is_object());
+    assert!(parsed.get("tree").is_some_and(Value::is_string));
+    assert!(parsed.get("derived").is_some_and(Value::is_object));
+    Ok(())
 }
 
 #[test]
@@ -170,17 +162,14 @@ fn handoff_risk_no_git_records_hotspot_warning() -> Result<()> {
 
     let intel = fs::read_to_string(out_dir.join("intelligence.json"))
         .context("read handoff intelligence artifact")?;
-    let parsed: serde_json::Value =
-        serde_json::from_str(&intel).context("parse handoff intelligence JSON")?;
+    let parsed: Value = serde_json::from_str(&intel).context("parse handoff intelligence JSON")?;
     let warnings = parsed
         .get("warnings")
-        .and_then(serde_json::Value::as_array)
+        .and_then(Value::as_array)
         .context("handoff intelligence warnings should be an array")?;
 
     ensure!(
-        parsed
-            .get("hotspots")
-            .is_some_and(serde_json::Value::is_null),
+        parsed.get("hotspots").is_some_and(Value::is_null),
         "risk no-git intelligence should have null hotspots"
     );
     ensure!(
@@ -195,19 +184,24 @@ fn handoff_risk_no_git_records_hotspot_warning() -> Result<()> {
 }
 
 #[test]
-fn handoff_manifest_records_intelligence_preset() {
-    let parsed = run_handoff(&["--preset", "minimal", "--budget", "5k"]);
+fn handoff_manifest_records_intelligence_preset() -> Result<()> {
+    let parsed = run_handoff(&["--preset", "minimal", "--budget", "5k"])?;
     assert_eq!(
-        parsed["intelligence_preset"].as_str(),
+        parsed.get("intelligence_preset").and_then(Value::as_str),
         Some("minimal"),
         "manifest should record the intelligence preset"
     );
+    Ok(())
 }
 
 #[test]
-fn handoff_manifest_records_deep_preset() {
-    let parsed = run_handoff(&["--preset", "deep", "--budget", "20k"]);
-    assert_eq!(parsed["intelligence_preset"].as_str(), Some("deep"));
+fn handoff_manifest_records_deep_preset() -> Result<()> {
+    let parsed = run_handoff(&["--preset", "deep", "--budget", "20k"])?;
+    assert_eq!(
+        parsed.get("intelligence_preset").and_then(Value::as_str),
+        Some("deep")
+    );
+    Ok(())
 }
 
 // ===========================================================================
@@ -215,33 +209,49 @@ fn handoff_manifest_records_deep_preset() {
 // ===========================================================================
 
 #[test]
-fn handoff_manifest_has_total_and_bundled_files() {
-    let parsed = run_handoff(&["--budget", "10k"]);
+fn handoff_manifest_has_total_and_bundled_files() -> Result<()> {
+    let parsed = run_handoff(&["--budget", "10k"])?;
 
     assert!(
-        parsed["total_files"].is_number(),
+        parsed.get("total_files").is_some_and(Value::is_number),
         "manifest should have total_files"
     );
     assert!(
-        parsed["bundled_files"].is_number(),
+        parsed.get("bundled_files").is_some_and(Value::is_number),
         "manifest should have bundled_files"
     );
 
-    let total = parsed["total_files"].as_u64().unwrap();
-    let bundled = parsed["bundled_files"].as_u64().unwrap();
+    let total = parsed
+        .get("total_files")
+        .and_then(Value::as_u64)
+        .context("missing or invalid total_files")?;
+    let bundled = parsed
+        .get("bundled_files")
+        .and_then(Value::as_u64)
+        .context("missing or invalid bundled_files")?;
     assert!(
         bundled <= total,
         "bundled_files ({bundled}) should be <= total_files ({total})"
     );
+    Ok(())
 }
 
 #[test]
-fn handoff_manifest_utilization_pct_consistent() {
-    let parsed = run_handoff(&["--budget", "10k"]);
+fn handoff_manifest_utilization_pct_consistent() -> Result<()> {
+    let parsed = run_handoff(&["--budget", "10k"])?;
 
-    let budget = parsed["budget_tokens"].as_f64().unwrap();
-    let used = parsed["used_tokens"].as_f64().unwrap();
-    let pct = parsed["utilization_pct"].as_f64().unwrap();
+    let budget = parsed
+        .get("budget_tokens")
+        .and_then(Value::as_f64)
+        .context("missing or invalid budget_tokens")?;
+    let used = parsed
+        .get("used_tokens")
+        .and_then(Value::as_f64)
+        .context("missing or invalid used_tokens")?;
+    let pct = parsed
+        .get("utilization_pct")
+        .and_then(Value::as_f64)
+        .context("missing or invalid utilization_pct")?;
 
     if budget > 0.0 {
         let expected_pct = (used / budget) * 100.0;
@@ -250,6 +260,7 @@ fn handoff_manifest_utilization_pct_consistent() {
             "utilization_pct ({pct}) should be ~{expected_pct}"
         );
     }
+    Ok(())
 }
 
 // ===========================================================================
@@ -257,8 +268,8 @@ fn handoff_manifest_utilization_pct_consistent() {
 // ===========================================================================
 
 #[test]
-fn handoff_max_file_pct_accepted() {
-    let dir = tempdir().unwrap();
+fn handoff_max_file_pct_accepted() -> Result<()> {
+    let dir = tempdir()?;
     let out_dir = dir.path().join("ho_mfp");
 
     tokmd_cmd()
@@ -275,11 +286,12 @@ fn handoff_max_file_pct_accepted() {
         .success();
 
     assert!(out_dir.join("manifest.json").exists());
+    Ok(())
 }
 
 #[test]
-fn handoff_max_file_tokens_accepted() {
-    let dir = tempdir().unwrap();
+fn handoff_max_file_tokens_accepted() -> Result<()> {
+    let dir = tempdir()?;
     let out_dir = dir.path().join("ho_mft");
 
     tokmd_cmd()
@@ -296,6 +308,7 @@ fn handoff_max_file_tokens_accepted() {
         .success();
 
     assert!(out_dir.join("manifest.json").exists());
+    Ok(())
 }
 
 // ===========================================================================
@@ -303,8 +316,8 @@ fn handoff_max_file_tokens_accepted() {
 // ===========================================================================
 
 #[test]
-fn handoff_no_smart_exclude_accepted() {
-    let dir = tempdir().unwrap();
+fn handoff_no_smart_exclude_accepted() -> Result<()> {
+    let dir = tempdir()?;
     let out_dir = dir.path().join("ho_nse");
 
     tokmd_cmd()
@@ -320,16 +333,20 @@ fn handoff_no_smart_exclude_accepted() {
         .success();
 
     assert!(out_dir.join("manifest.json").exists());
+    Ok(())
 }
 
 #[test]
-fn handoff_smart_excluded_files_field_present() {
-    let parsed = run_handoff(&["--budget", "10k"]);
+fn handoff_smart_excluded_files_field_present() -> Result<()> {
+    let parsed = run_handoff(&["--budget", "10k"])?;
     // smart_excluded_files should be an array (possibly empty for fixture)
     assert!(
-        parsed["smart_excluded_files"].is_array(),
+        parsed
+            .get("smart_excluded_files")
+            .is_some_and(Value::is_array),
         "manifest should have smart_excluded_files array"
     );
+    Ok(())
 }
 
 // ===========================================================================
@@ -337,8 +354,8 @@ fn handoff_smart_excluded_files_field_present() {
 // ===========================================================================
 
 #[test]
-fn handoff_module_depth_accepted() {
-    let dir = tempdir().unwrap();
+fn handoff_module_depth_accepted() -> Result<()> {
+    let dir = tempdir()?;
     let out_dir = dir.path().join("ho_md");
 
     tokmd_cmd()
@@ -355,6 +372,7 @@ fn handoff_module_depth_accepted() {
         .success();
 
     assert!(out_dir.join("manifest.json").exists());
+    Ok(())
 }
 
 // ===========================================================================
@@ -362,17 +380,23 @@ fn handoff_module_depth_accepted() {
 // ===========================================================================
 
 #[test]
-fn handoff_included_files_rows_have_expected_fields() {
-    let parsed = run_handoff(&["--budget", "50k"]);
+fn handoff_included_files_rows_have_expected_fields() -> Result<()> {
+    let parsed = run_handoff(&["--budget", "50k"])?;
 
-    let included = parsed["included_files"].as_array().unwrap();
-    if included.is_empty() {
-        return; // Fixture too small for budget – skip
-    }
-
-    let first = &included[0];
-    assert!(first["path"].is_string(), "should have path");
-    assert!(first["tokens"].is_number(), "should have tokens");
+    let included = parsed
+        .get("included_files")
+        .and_then(Value::as_array)
+        .context("missing or invalid included_files")?;
+    let first = included.first().context("fixture should select files")?;
+    assert!(
+        first.get("path").is_some_and(Value::is_string),
+        "should have path"
+    );
+    assert!(
+        first.get("tokens").is_some_and(Value::is_number),
+        "should have tokens"
+    );
+    Ok(())
 }
 
 // ===========================================================================
@@ -380,20 +404,29 @@ fn handoff_included_files_rows_have_expected_fields() {
 // ===========================================================================
 
 #[test]
-fn handoff_rank_by_code_deterministic() {
-    let get_files = || {
-        let parsed = run_handoff(&["--rank-by", "code", "--budget", "10k"]);
-        parsed["included_files"]
-            .as_array()
-            .unwrap()
+fn handoff_rank_by_code_deterministic() -> Result<()> {
+    let get_files = || -> Result<Vec<String>> {
+        let parsed = run_handoff(&["--rank-by", "code", "--budget", "10k"])?;
+        let selected = parsed
+            .get("included_files")
+            .and_then(Value::as_array)
+            .context("missing included_files")?;
+        ensure!(!selected.is_empty(), "fixture should select files");
+        selected
             .iter()
-            .map(|f| f["path"].as_str().unwrap().to_string())
-            .collect::<Vec<_>>()
+            .map(|f| {
+                f.get("path")
+                    .and_then(Value::as_str)
+                    .context("missing path")
+                    .map(str::to_owned)
+            })
+            .collect()
     };
 
-    let run1 = get_files();
-    let run2 = get_files();
+    let run1 = get_files()?;
+    let run2 = get_files()?;
     assert_eq!(run1, run2, "rank-by code should be deterministic");
+    Ok(())
 }
 
 // ===========================================================================
@@ -401,8 +434,8 @@ fn handoff_rank_by_code_deterministic() {
 // ===========================================================================
 
 #[test]
-fn handoff_invalid_preset_rejected() {
-    let dir = tempdir().unwrap();
+fn handoff_invalid_preset_rejected() -> Result<()> {
+    let dir = tempdir()?;
     let out_dir = dir.path().join("ho_bad");
 
     tokmd_cmd()
@@ -411,6 +444,7 @@ fn handoff_invalid_preset_rejected() {
         .assert()
         .failure()
         .stderr(predicate::str::contains("invalid value"));
+    Ok(())
 }
 
 // ===========================================================================
@@ -418,8 +452,8 @@ fn handoff_invalid_preset_rejected() {
 // ===========================================================================
 
 #[test]
-fn handoff_compress_with_deep_preset() {
-    let dir = tempdir().unwrap();
+fn handoff_compress_with_deep_preset() -> Result<()> {
+    let dir = tempdir()?;
     let out_dir = dir.path().join("ho_c_d");
 
     tokmd_cmd()
@@ -436,9 +470,10 @@ fn handoff_compress_with_deep_preset() {
         .assert()
         .success();
 
-    let code = fs::read_to_string(out_dir.join("code.txt")).unwrap();
+    let code = fs::read_to_string(out_dir.join("code.txt"))?;
     // Compressed code should still have file markers
     assert!(code.contains("// ==="));
+    Ok(())
 }
 
 // ===========================================================================
@@ -446,13 +481,19 @@ fn handoff_compress_with_deep_preset() {
 // ===========================================================================
 
 #[test]
-fn handoff_manifest_tool_has_version() {
-    let parsed = run_handoff(&["--budget", "5k"]);
-    assert_eq!(parsed["tool"]["name"].as_str(), Some("tokmd"));
+fn handoff_manifest_tool_has_version() -> Result<()> {
+    let parsed = run_handoff(&["--budget", "5k"])?;
+    assert_eq!(
+        parsed.pointer("/tool/name").and_then(Value::as_str),
+        Some("tokmd")
+    );
     assert!(
-        parsed["tool"]["version"].is_string(),
+        parsed
+            .pointer("/tool/version")
+            .is_some_and(Value::is_string),
         "tool should have version"
     );
+    Ok(())
 }
 
 #[test]
@@ -481,18 +522,17 @@ fn handoff_work_order_tracks_effective_ranking_and_excerpted_content() -> Result
             .arg(&out)
             .assert()
             .success();
-        let manifest: serde_json::Value =
-            serde_json::from_slice(&fs::read(out.join("manifest.json"))?)?;
+        let manifest: Value = serde_json::from_slice(&fs::read(out.join("manifest.json"))?)?;
         let order = fs::read_to_string(out.join("work-order.md"))?;
         let included = manifest
             .get("included_files")
-            .and_then(serde_json::Value::as_array)
+            .and_then(Value::as_array)
             .context("missing selection")?;
         ensure!(included.len() == 2);
         ensure!(
             included
                 .iter()
-                .filter(|f| f.get("policy").and_then(serde_json::Value::as_str)==Some("head_tail"))
+                .filter(|f| f.get("policy").and_then(Value::as_str) == Some("head_tail"))
                 .count()
                 == 1
         );
@@ -505,7 +545,7 @@ fn handoff_work_order_tracks_effective_ranking_and_excerpted_content() -> Result
                 order.contains(
                     manifest
                         .get("fallback_reason")
-                        .and_then(serde_json::Value::as_str)
+                        .and_then(Value::as_str)
                         .context("no reason")?
                 )
             );
@@ -559,12 +599,11 @@ fn handoff_head_tail_policy_need_not_omit_any_source() -> Result<()> {
         .arg(".")
         .assert()
         .success();
-    let manifest: serde_json::Value =
-        serde_json::from_slice(&fs::read(out.join("manifest.json"))?)?;
+    let manifest: Value = serde_json::from_slice(&fs::read(out.join("manifest.json"))?)?;
     ensure!(
         manifest
             .pointer("/included_files/0/policy")
-            .and_then(serde_json::Value::as_str)
+            .and_then(Value::as_str)
             == Some("head_tail")
     );
     let order = fs::read_to_string(out.join("work-order.md"))?;
@@ -614,21 +653,20 @@ fn handoff_reports_measured_reads_and_output_separately_from_estimates() -> Resu
                 cmd.arg("--compress");
             }
             cmd.arg("--out-dir").arg(&out).arg(".").assert().success();
-            let manifest: serde_json::Value =
-                serde_json::from_slice(&fs::read(out.join("manifest.json"))?)?;
+            let manifest: Value = serde_json::from_slice(&fs::read(out.join("manifest.json"))?)?;
             let order = fs::read_to_string(out.join("work-order.md"))?;
             let code = fs::read_to_string(out.join("code.txt"))?;
             ensure!(order.contains("Selection policies: 1 `full`, 1 `head_tail`"));
             ensure!(order.contains("Head/tail limits omitted"));
             let estimate = manifest
                 .pointer("/token_estimation/source_bytes")
-                .and_then(serde_json::Value::as_u64)
+                .and_then(Value::as_u64)
                 .context("missing byte estimate")?;
             ensure!(estimate > source_bytes as u64);
             ensure!(
                 manifest
                     .pointer("/code_audit/output_bytes")
-                    .and_then(serde_json::Value::as_u64)
+                    .and_then(Value::as_u64)
                     == Some(code.len() as u64)
             );
             ensure!(code.contains(if compress {

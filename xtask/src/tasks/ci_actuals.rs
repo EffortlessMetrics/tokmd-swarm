@@ -7,7 +7,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::path::{Path, PathBuf};
 
-const CI_ACTUALS_SCHEMA: &str = "tokmd.ci_actuals.v3";
+pub(crate) const CI_ACTUALS_SCHEMA: &str = "tokmd.ci_actuals.v3";
 
 #[derive(Debug, Deserialize)]
 struct NeedEntry {
@@ -26,6 +26,7 @@ enum TimingInput {
 
 #[derive(Debug, Deserialize)]
 struct TimingObject {
+    observed_result: Option<String>,
     duration_seconds: Option<f64>,
     seconds: Option<f64>,
     queue_seconds: Option<f64>,
@@ -36,6 +37,7 @@ struct TimingObject {
 
 #[derive(Debug, Clone, PartialEq)]
 struct TimingRecord {
+    observed_result: Option<String>,
     duration_seconds: Option<f64>,
     queue_seconds: Option<f64>,
     actual_lem: Option<f64>,
@@ -132,11 +134,26 @@ pub fn run(args: CiActualsArgs) -> Result<()> {
 
 fn ci_actuals_receipt(root: &Path, args: &CiActualsArgs) -> Result<CiActualsReceipt> {
     let needs_path = resolve_path(root, &args.needs);
-    let needs: BTreeMap<String, NeedEntry> = read_json(&needs_path)?;
+    let mut needs: BTreeMap<String, NeedEntry> = read_json(&needs_path)?;
     let timings = match &args.timings {
         Some(path) => read_timings(&resolve_path(root, path))?,
         None => BTreeMap::new(),
     };
+
+    // These jobs run independently of the aggregate. A duration alone
+    // says nothing about the result. Direct needs always take precedence.
+    const PROOF_JOBS: [&str; 2] = ["affected-plan", "fast-proof-run"];
+    for name in PROOF_JOBS {
+        if let Some(sample) = timings.get(name)
+            && sample.observed_result.as_deref() == Some("success")
+            && sample.duration_seconds.is_some()
+        {
+            needs.entry(name.to_owned()).or_insert_with(|| NeedEntry {
+                result: Some("success".to_owned()),
+                outputs: BTreeMap::new(),
+            });
+        }
+    }
 
     let mut used_timings = BTreeSet::new();
     let mut missing_timing = Vec::new();
@@ -144,7 +161,12 @@ fn ci_actuals_receipt(root: &Path, args: &CiActualsArgs) -> Result<CiActualsRece
     let mut jobs = Vec::new();
 
     for (name, need) in needs {
-        let timing = timings.get(&name);
+        let timing = timings.get(&name).filter(|sample| {
+            !PROOF_JOBS.contains(&name.as_str())
+                || sample.observed_result.is_none()
+                || (sample.observed_result.as_deref() == Some("success")
+                    && need.result.as_deref() == Some("success"))
+        });
         if timing.is_some() {
             used_timings.insert(name.clone());
         }
@@ -373,6 +395,7 @@ fn read_timings(path: &Path) -> Result<BTreeMap<String, TimingRecord>> {
 fn timing_record(input: TimingInput) -> Result<TimingRecord> {
     let record = match input {
         TimingInput::Seconds(seconds) => TimingRecord {
+            observed_result: None,
             duration_seconds: Some(seconds),
             queue_seconds: None,
             actual_lem: None,
@@ -380,6 +403,7 @@ fn timing_record(input: TimingInput) -> Result<TimingRecord> {
             cache_hit: None,
         },
         TimingInput::Object(object) => TimingRecord {
+            observed_result: object.observed_result,
             duration_seconds: object.duration_seconds.or(object.seconds),
             queue_seconds: object.queue_seconds,
             actual_lem: object.actual_lem,
@@ -513,14 +537,15 @@ fn resolve_path(root: &Path, path: &Path) -> PathBuf {
 mod tests {
     use super::*;
 
-    fn write_json(path: &Path, value: &serde_json::Value) {
-        let body = serde_json::to_string_pretty(value).expect("serialize json fixture");
-        fs::write(path, body).expect("write json fixture");
+    fn write_json(path: &Path, value: &serde_json::Value) -> Result<()> {
+        let body = serde_json::to_string_pretty(value).context("serialize json fixture")?;
+        fs::write(path, body).context("write json fixture")?;
+        Ok(())
     }
 
     #[test]
-    fn receipt_preserves_missing_timing_as_missing() {
-        let temp = tempfile::tempdir().expect("tempdir");
+    fn receipt_preserves_missing_timing_as_missing() -> Result<()> {
+        let temp = tempfile::tempdir().context("tempdir")?;
         let needs = temp.path().join("needs.json");
         write_json(
             &needs,
@@ -528,7 +553,7 @@ mod tests {
                 "docs-check": {"result": "success", "outputs": {"docs": "ok"}},
                 "mutation": {"result": "skipped", "outputs": {}}
             }),
-        );
+        )?;
 
         let args = CiActualsArgs {
             needs,
@@ -537,21 +562,24 @@ mod tests {
             ..CiActualsArgs::default()
         };
 
-        let receipt = ci_actuals_receipt(Path::new("."), &args).expect("receipt");
+        let receipt = ci_actuals_receipt(Path::new("."), &args).context("receipt")?;
         assert_eq!(receipt.schema, CI_ACTUALS_SCHEMA);
         assert_eq!(receipt.sha, "abc123");
         assert_eq!(receipt.status.job_count, 2);
+        let [docs, mutation] = receipt.jobs.as_slice() else {
+            bail!("expected both job rows");
+        };
         assert_eq!(receipt.status.timed_job_count, 0);
         assert_eq!(receipt.status.missing_timing, ["docs-check", "mutation"]);
-        assert_eq!(receipt.jobs[0].summary_key, "docs-check");
-        assert_eq!(receipt.jobs[0].lane_id, "docs_check");
-        assert!(receipt.jobs[0].selected);
-        assert_eq!(receipt.jobs[1].summary_key, "mutation");
-        assert_eq!(receipt.jobs[1].lane_id, "mutation_required");
-        assert_eq!(receipt.jobs[1].aliases, ["mutation", "mutation_required"]);
-        assert!(!receipt.jobs[1].selected);
+        assert_eq!(docs.summary_key, "docs-check");
+        assert_eq!(docs.lane_id, "docs_check");
+        assert!(docs.selected);
+        assert_eq!(mutation.summary_key, "mutation");
+        assert_eq!(mutation.lane_id, "mutation_required");
+        assert_eq!(mutation.aliases, ["mutation", "mutation_required"]);
+        assert!(!mutation.selected);
         assert_eq!(
-            receipt.jobs[1].skip_reason.as_deref(),
+            mutation.skip_reason.as_deref(),
             Some("github_actions_condition_false")
         );
         assert!(
@@ -566,11 +594,12 @@ mod tests {
                 .iter()
                 .all(|job| job.timing_status == "missing")
         );
+        Ok(())
     }
 
     #[test]
-    fn receipt_merges_timing_sidecar_and_sorts_jobs() {
-        let temp = tempfile::tempdir().expect("tempdir");
+    fn receipt_merges_timing_sidecar_and_sorts_jobs() -> Result<()> {
+        let temp = tempfile::tempdir().context("tempdir")?;
         let needs = temp.path().join("needs.json");
         let timings = temp.path().join("timings.json");
         write_json(
@@ -587,7 +616,7 @@ mod tests {
                     }
                 }
             }),
-        );
+        )?;
         write_json(
             &timings,
             &serde_json::json!({
@@ -601,7 +630,7 @@ mod tests {
                 "unused": 12.0,
                 "z-build": 120.0
             }),
-        );
+        )?;
 
         let args = CiActualsArgs {
             needs,
@@ -610,24 +639,25 @@ mod tests {
             ..CiActualsArgs::default()
         };
 
-        let receipt = ci_actuals_receipt(Path::new("."), &args).expect("receipt");
+        let receipt = ci_actuals_receipt(Path::new("."), &args).context("receipt")?;
         assert_eq!(receipt.status.job_count, 2);
+        let [docs, build] = receipt.jobs.as_slice() else {
+            bail!("expected both job rows");
+        };
         assert_eq!(receipt.status.timed_job_count, 2);
         assert_eq!(receipt.status.unused_timing, ["unused"]);
-        assert_eq!(receipt.jobs[0].name, "a-docs");
-        assert_eq!(receipt.jobs[0].duration_seconds, Some(90.0));
-        assert_eq!(receipt.jobs[0].duration_minutes, Some(1.5));
-        assert_eq!(receipt.jobs[0].route_target.as_deref(), Some("hosted"));
-        assert_eq!(receipt.jobs[0].estimated_lem, Some(3.5));
-        assert_eq!(receipt.jobs[0].actual_lem, Some(2.0));
-        assert_eq!(receipt.jobs[0].queue_seconds, Some(4.0));
-        assert_eq!(
-            receipt.jobs[0].estimate_source.as_deref(),
-            Some("learned-p50")
-        );
-        assert_eq!(receipt.jobs[0].runner.as_deref(), Some("ubuntu-latest"));
-        assert_eq!(receipt.jobs[0].cache_hit, Some(true));
-        assert_eq!(receipt.jobs[1].name, "z-build");
+        assert_eq!(docs.name, "a-docs");
+        assert_eq!(docs.duration_seconds, Some(90.0));
+        assert_eq!(docs.duration_minutes, Some(1.5));
+        assert_eq!(docs.route_target.as_deref(), Some("hosted"));
+        assert_eq!(docs.estimated_lem, Some(3.5));
+        assert_eq!(docs.actual_lem, Some(2.0));
+        assert_eq!(docs.queue_seconds, Some(4.0));
+        assert_eq!(docs.estimate_source.as_deref(), Some("learned-p50"));
+        assert_eq!(docs.runner.as_deref(), Some("ubuntu-latest"));
+        assert_eq!(docs.cache_hit, Some(true));
+        assert_eq!(build.name, "z-build");
+        Ok(())
     }
 
     #[test]
