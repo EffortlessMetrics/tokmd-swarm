@@ -121,6 +121,17 @@ cargo xtask proof-run-artifacts-check --proof-run-summary target/proof-run/proof
 cargo xtask proof-run-observation --proof-run-summary target/proof-run/proof-run-summary.json --output target/proof-run/proof-run-observation.json
 ```
 
+For required proof, the checker and observation writer validate the profile,
+base and head labels, each command and scope, the recorded local or CI opt-in
+and the count arithmetic. Within one run each combination of scope, kind and
+command must be unique. The same command can occur in different scopes or
+in separate runs. A comparison with no required commands can pass with zero
+entries. A compact observation retains the context and reason but
+omits the opt-in flags and artifact paths. The collector rechecks its retained
+fields and the combined counts. Keep the original summary for the full check.
+These consistency checks cannot establish the identity of the producer or
+replay the commands.
+
 Verify or collect advisory executor artifacts only when they already exist:
 
 ```bash

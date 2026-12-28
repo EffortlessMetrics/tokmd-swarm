@@ -4544,44 +4544,6 @@ line = 2794
 column = 12
 
 [[allow]]
-id = "panic-21019"
-path = "xtask/src/tasks/proof_artifacts_check.rs"
-family = "unwrap"
-classification = "tooling"
-owner = "xtask"
-explanation = "xtask helper; migrate to fallible path in follow-up"
-expires = "2026-12-31"
-
-[allow.selector]
-kind = "method_call"
-container = "tests::accepts_matching_required_proof_run_summary"
-callee = "unwrap"
-receiver_fingerprint = "validate_proof_run_summary (& summary)"
-
-[allow.last_seen]
-line = 3411
-column = 21
-
-[[allow]]
-id = "panic-21020"
-path = "xtask/src/tasks/proof_artifacts_check.rs"
-family = "unwrap"
-classification = "tooling"
-owner = "xtask"
-explanation = "xtask helper; migrate to fallible path in follow-up"
-expires = "2026-12-31"
-
-[allow.selector]
-kind = "method_call"
-container = "tests::accepts_zero_command_required_proof_run_summary"
-callee = "unwrap"
-receiver_fingerprint = "validate_proof_run_summary (& summary)"
-
-[allow.last_seen]
-line = 3617
-column = 21
-
-[[allow]]
 id = "panic-21021"
 path = "xtask/src/tasks/proof_artifacts_check.rs"
 family = "unwrap"
@@ -4598,25 +4560,6 @@ receiver_fingerprint = "proof_execution_observation (& summary , & manifest)"
 
 [allow.last_seen]
 line = 3004
-column = 26
-
-[[allow]]
-id = "panic-21022"
-path = "xtask/src/tasks/proof_artifacts_check.rs"
-family = "unwrap"
-classification = "tooling"
-owner = "xtask"
-explanation = "xtask helper; migrate to fallible path in follow-up"
-expires = "2026-12-31"
-
-[allow.selector]
-kind = "method_call"
-container = "tests::builds_compact_proof_run_observation"
-callee = "unwrap"
-receiver_fingerprint = "proof_run_observation (& summary)"
-
-[allow.last_seen]
-line = 3426
 column = 26
 
 [[allow]]
@@ -4696,44 +4639,6 @@ line = 3261
 column = 20
 
 [[allow]]
-id = "panic-21027"
-path = "xtask/src/tasks/proof_artifacts_check.rs"
-family = "unwrap"
-classification = "tooling"
-owner = "xtask"
-explanation = "xtask helper; migrate to fallible path in follow-up"
-expires = "2026-12-31"
-
-[allow.selector]
-kind = "method_call"
-container = "tests::rejects_failed_proof_run_observation_for_collection"
-callee = "unwrap"
-receiver_fingerprint = "proof_run_observation (& proof_run_summary ())"
-
-[allow.last_seen]
-line = 3583
-column = 30
-
-[[allow]]
-id = "panic-21028"
-path = "xtask/src/tasks/proof_artifacts_check.rs"
-family = "unwrap"
-classification = "tooling"
-owner = "xtask"
-explanation = "xtask helper; migrate to fallible path in follow-up"
-expires = "2026-12-31"
-
-[allow.selector]
-kind = "method_call"
-container = "tests::rejects_failed_proof_run_observation_for_collection"
-callee = "unwrap"
-receiver_fingerprint = "serde_json :: to_value (observation)"
-
-[allow.last_seen]
-line = 3586
-column = 20
-
-[[allow]]
 id = "panic-21029"
 path = "xtask/src/tasks/proof_artifacts_check.rs"
 family = "unwrap"
@@ -4810,44 +4715,6 @@ line = 3213
 column = 26
 
 [[allow]]
-id = "panic-21033"
-path = "xtask/src/tasks/proof_artifacts_check.rs"
-family = "unwrap"
-classification = "tooling"
-owner = "xtask"
-explanation = "xtask helper; migrate to fallible path in follow-up"
-expires = "2026-12-31"
-
-[allow.selector]
-kind = "method_call"
-container = "tests::rejects_proof_run_observation_count_drift_for_collection"
-callee = "unwrap"
-receiver_fingerprint = "proof_run_observation (& proof_run_summary ())"
-
-[allow.last_seen]
-line = 3596
-column = 30
-
-[[allow]]
-id = "panic-21034"
-path = "xtask/src/tasks/proof_artifacts_check.rs"
-family = "unwrap"
-classification = "tooling"
-owner = "xtask"
-explanation = "xtask helper; migrate to fallible path in follow-up"
-expires = "2026-12-31"
-
-[allow.selector]
-kind = "method_call"
-container = "tests::rejects_proof_run_observation_count_drift_for_collection"
-callee = "unwrap"
-receiver_fingerprint = "serde_json :: to_value (observation)"
-
-[allow.last_seen]
-line = 3599
-column = 20
-
-[[allow]]
 id = "panic-21035"
 path = "xtask/src/tasks/proof_artifacts_check.rs"
 family = "unwrap"
@@ -4864,25 +4731,6 @@ receiver_fingerprint = "proof_execution_observation (& summary , & manifest)"
 
 [allow.last_seen]
 line = 3150
-column = 26
-
-[[allow]]
-id = "panic-21036"
-path = "xtask/src/tasks/proof_artifacts_check.rs"
-family = "unwrap"
-classification = "tooling"
-owner = "xtask"
-explanation = "xtask helper; migrate to fallible path in follow-up"
-expires = "2026-12-31"
-
-[allow.selector]
-kind = "method_call"
-container = "tests::renders_proof_run_observation_collection_markdown_summary"
-callee = "unwrap"
-receiver_fingerprint = "proof_run_observation (& proof_run_summary ())"
-
-[allow.last_seen]
-line = 3556
 column = 26
 
 [[allow]]
@@ -4905,25 +4753,6 @@ line = 3116
 column = 20
 
 [[allow]]
-id = "panic-21038"
-path = "xtask/src/tasks/proof_artifacts_check.rs"
-family = "unwrap"
-classification = "tooling"
-owner = "xtask"
-explanation = "xtask helper; migrate to fallible path in follow-up"
-expires = "2026-12-31"
-
-[allow.selector]
-kind = "method_call"
-container = "tests::summarizes_proof_run_observation_window_against_source_runs"
-callee = "unwrap"
-receiver_fingerprint = "proof_run_observation (& proof_run_summary ())"
-
-[allow.last_seen]
-line = 3523
-column = 20
-
-[[allow]]
 id = "panic-21039"
 path = "xtask/src/tasks/proof_artifacts_check.rs"
 family = "unwrap"
@@ -4940,25 +4769,6 @@ receiver_fingerprint = "proof_execution_observation (& summary , & manifest)"
 
 [allow.last_seen]
 line = 3042
-column = 20
-
-[[allow]]
-id = "panic-21040"
-path = "xtask/src/tasks/proof_artifacts_check.rs"
-family = "unwrap"
-classification = "tooling"
-owner = "xtask"
-explanation = "xtask helper; migrate to fallible path in follow-up"
-expires = "2026-12-31"
-
-[allow.selector]
-kind = "method_call"
-container = "tests::summarizes_successful_proof_run_observations_by_profile_scope_and_guard"
-callee = "unwrap"
-receiver_fingerprint = "proof_run_observation (& proof_run_summary ())"
-
-[allow.last_seen]
-line = 3445
 column = 20
 
 [[allow]]
@@ -5111,25 +4921,6 @@ receiver_fingerprint = "collection . window"
 
 [allow.last_seen]
 line = 3137
-column = 21
-
-[[allow]]
-id = "panic-21049"
-path = "xtask/src/tasks/proof_artifacts_check.rs"
-family = "expect"
-classification = "tooling"
-owner = "xtask"
-explanation = "xtask helper; migrate to fallible path in follow-up"
-expires = "2026-12-31"
-
-[allow.selector]
-kind = "method_call"
-container = "tests::summarizes_proof_run_observation_window_against_source_runs"
-callee = "expect"
-receiver_fingerprint = "collection . window"
-
-[allow.last_seen]
-line = 3544
 column = 21
 
 [[allow]]
@@ -5491,139 +5282,6 @@ receiver_fingerprint = "summary[\"execution_guard\"]"
 
 [allow.last_seen]
 line = 2941
-column = 8
-
-[[allow]]
-id = "panic-21069"
-path = "xtask/src/tasks/proof_artifacts_check.rs"
-family = "element_indexing"
-classification = "tooling"
-owner = "xtask"
-explanation = "xtask helper; migrate to fallible path in follow-up"
-expires = "2026-12-31"
-
-[allow.selector]
-kind = "indexing"
-container = "tests::accepts_zero_command_required_proof_run_summary"
-callee = "[]"
-receiver_fingerprint = "summary [\"counts\"][\"advisory_skipped\"]"
-
-[allow.last_seen]
-line = 3612
-column = 8
-
-[[allow]]
-id = "panic-21070"
-path = "xtask/src/tasks/proof_artifacts_check.rs"
-family = "element_indexing"
-classification = "tooling"
-owner = "xtask"
-explanation = "xtask helper; migrate to fallible path in follow-up"
-expires = "2026-12-31"
-
-[allow.selector]
-kind = "indexing"
-container = "tests::accepts_zero_command_required_proof_run_summary"
-callee = "[]"
-receiver_fingerprint = "summary [\"counts\"][\"commands_total\"]"
-
-[allow.last_seen]
-line = 3610
-column = 8
-
-[[allow]]
-id = "panic-21071"
-path = "xtask/src/tasks/proof_artifacts_check.rs"
-family = "element_indexing"
-classification = "tooling"
-owner = "xtask"
-explanation = "xtask helper; migrate to fallible path in follow-up"
-expires = "2026-12-31"
-
-[allow.selector]
-kind = "indexing"
-container = "tests::accepts_zero_command_required_proof_run_summary"
-callee = "[]"
-receiver_fingerprint = "summary [\"counts\"][\"executed\"]"
-
-[allow.last_seen]
-line = 3613
-column = 8
-
-[[allow]]
-id = "panic-21072"
-path = "xtask/src/tasks/proof_artifacts_check.rs"
-family = "element_indexing"
-classification = "tooling"
-owner = "xtask"
-explanation = "xtask helper; migrate to fallible path in follow-up"
-expires = "2026-12-31"
-
-[allow.selector]
-kind = "indexing"
-container = "tests::accepts_zero_command_required_proof_run_summary"
-callee = "[]"
-receiver_fingerprint = "summary [\"counts\"][\"passed\"]"
-
-[allow.last_seen]
-line = 3614
-column = 8
-
-[[allow]]
-id = "panic-21073"
-path = "xtask/src/tasks/proof_artifacts_check.rs"
-family = "element_indexing"
-classification = "tooling"
-owner = "xtask"
-explanation = "xtask helper; migrate to fallible path in follow-up"
-expires = "2026-12-31"
-
-[allow.selector]
-kind = "indexing"
-container = "tests::accepts_zero_command_required_proof_run_summary"
-callee = "[]"
-receiver_fingerprint = "summary [\"counts\"][\"required_planned\"]"
-
-[allow.last_seen]
-line = 3611
-column = 8
-
-[[allow]]
-id = "panic-21074"
-path = "xtask/src/tasks/proof_artifacts_check.rs"
-family = "element_indexing"
-classification = "tooling"
-owner = "xtask"
-explanation = "xtask helper; migrate to fallible path in follow-up"
-expires = "2026-12-31"
-
-[allow.selector]
-kind = "indexing"
-container = "tests::accepts_zero_command_required_proof_run_summary"
-callee = "[]"
-receiver_fingerprint = "summary[\"counts\"]"
-
-[allow.last_seen]
-line = 3610
-column = 8
-
-[[allow]]
-id = "panic-21075"
-path = "xtask/src/tasks/proof_artifacts_check.rs"
-family = "element_indexing"
-classification = "tooling"
-owner = "xtask"
-explanation = "xtask helper; migrate to fallible path in follow-up"
-expires = "2026-12-31"
-
-[allow.selector]
-kind = "indexing"
-container = "tests::accepts_zero_command_required_proof_run_summary"
-callee = "[]"
-receiver_fingerprint = "summary[\"entries\"]"
-
-[allow.last_seen]
-line = 3615
 column = 8
 
 [[allow]]
@@ -7128,234 +6786,6 @@ line = 3282
 column = 8
 
 [[allow]]
-id = "panic-21155"
-path = "xtask/src/tasks/proof_artifacts_check.rs"
-family = "element_indexing"
-classification = "tooling"
-owner = "xtask"
-explanation = "xtask helper; migrate to fallible path in follow-up"
-expires = "2026-12-31"
-
-[allow.selector]
-kind = "indexing"
-container = "tests::rejects_required_proof_run_summary_with_advisory_entry"
-callee = "[]"
-receiver_fingerprint = "summary [\"entries\"] [0][\"required\"]"
-
-[allow.last_seen]
-line = 3642
-column = 8
-
-[[allow]]
-id = "panic-21156"
-path = "xtask/src/tasks/proof_artifacts_check.rs"
-family = "element_indexing"
-classification = "tooling"
-owner = "xtask"
-explanation = "xtask helper; migrate to fallible path in follow-up"
-expires = "2026-12-31"
-
-[allow.selector]
-kind = "indexing"
-container = "tests::rejects_required_proof_run_summary_with_advisory_entry"
-callee = "[]"
-receiver_fingerprint = "summary [\"entries\"][0]"
-
-[allow.last_seen]
-line = 3642
-column = 8
-
-[[allow]]
-id = "panic-21157"
-path = "xtask/src/tasks/proof_artifacts_check.rs"
-family = "element_indexing"
-classification = "tooling"
-owner = "xtask"
-explanation = "xtask helper; migrate to fallible path in follow-up"
-expires = "2026-12-31"
-
-[allow.selector]
-kind = "indexing"
-container = "tests::rejects_required_proof_run_summary_with_advisory_entry"
-callee = "[]"
-receiver_fingerprint = "summary[\"entries\"]"
-
-[allow.last_seen]
-line = 3642
-column = 8
-
-[[allow]]
-id = "panic-21158"
-path = "xtask/src/tasks/proof_artifacts_check.rs"
-family = "element_indexing"
-classification = "tooling"
-owner = "xtask"
-explanation = "xtask helper; migrate to fallible path in follow-up"
-expires = "2026-12-31"
-
-[allow.selector]
-kind = "indexing"
-container = "tests::rejects_required_proof_run_summary_with_failed_commands"
-callee = "[]"
-receiver_fingerprint = "summary [\"counts\"][\"failed\"]"
-
-[allow.last_seen]
-line = 3627
-column = 8
-
-[[allow]]
-id = "panic-21159"
-path = "xtask/src/tasks/proof_artifacts_check.rs"
-family = "element_indexing"
-classification = "tooling"
-owner = "xtask"
-explanation = "xtask helper; migrate to fallible path in follow-up"
-expires = "2026-12-31"
-
-[allow.selector]
-kind = "indexing"
-container = "tests::rejects_required_proof_run_summary_with_failed_commands"
-callee = "[]"
-receiver_fingerprint = "summary [\"counts\"][\"passed\"]"
-
-[allow.last_seen]
-line = 3626
-column = 8
-
-[[allow]]
-id = "panic-21160"
-path = "xtask/src/tasks/proof_artifacts_check.rs"
-family = "element_indexing"
-classification = "tooling"
-owner = "xtask"
-explanation = "xtask helper; migrate to fallible path in follow-up"
-expires = "2026-12-31"
-
-[allow.selector]
-kind = "indexing"
-container = "tests::rejects_required_proof_run_summary_with_failed_commands"
-callee = "[]"
-receiver_fingerprint = "summary [\"entries\"] [0][\"exit_code\"]"
-
-[allow.last_seen]
-line = 3630
-column = 8
-
-[[allow]]
-id = "panic-21161"
-path = "xtask/src/tasks/proof_artifacts_check.rs"
-family = "element_indexing"
-classification = "tooling"
-owner = "xtask"
-explanation = "xtask helper; migrate to fallible path in follow-up"
-expires = "2026-12-31"
-
-[allow.selector]
-kind = "indexing"
-container = "tests::rejects_required_proof_run_summary_with_failed_commands"
-callee = "[]"
-receiver_fingerprint = "summary [\"entries\"] [0][\"skip_reason\"]"
-
-[allow.last_seen]
-line = 3629
-column = 8
-
-[[allow]]
-id = "panic-21162"
-path = "xtask/src/tasks/proof_artifacts_check.rs"
-family = "element_indexing"
-classification = "tooling"
-owner = "xtask"
-explanation = "xtask helper; migrate to fallible path in follow-up"
-expires = "2026-12-31"
-
-[allow.selector]
-kind = "indexing"
-container = "tests::rejects_required_proof_run_summary_with_failed_commands"
-callee = "[]"
-receiver_fingerprint = "summary [\"entries\"] [0][\"status\"]"
-
-[allow.last_seen]
-line = 3628
-column = 8
-
-[[allow]]
-id = "panic-21163"
-path = "xtask/src/tasks/proof_artifacts_check.rs"
-family = "element_indexing"
-classification = "tooling"
-owner = "xtask"
-explanation = "xtask helper; migrate to fallible path in follow-up"
-expires = "2026-12-31"
-
-[allow.selector]
-kind = "indexing"
-container = "tests::rejects_required_proof_run_summary_with_failed_commands"
-callee = "[]"
-receiver_fingerprint = "summary [\"entries\"][0]"
-
-[allow.last_seen]
-line = 3628
-column = 8
-
-[[allow]]
-id = "panic-21164"
-path = "xtask/src/tasks/proof_artifacts_check.rs"
-family = "element_indexing"
-classification = "tooling"
-owner = "xtask"
-explanation = "xtask helper; migrate to fallible path in follow-up"
-expires = "2026-12-31"
-
-[allow.selector]
-kind = "indexing"
-container = "tests::rejects_required_proof_run_summary_with_failed_commands"
-callee = "[]"
-receiver_fingerprint = "summary[\"counts\"]"
-
-[allow.last_seen]
-line = 3626
-column = 8
-
-[[allow]]
-id = "panic-21165"
-path = "xtask/src/tasks/proof_artifacts_check.rs"
-family = "element_indexing"
-classification = "tooling"
-owner = "xtask"
-explanation = "xtask helper; migrate to fallible path in follow-up"
-expires = "2026-12-31"
-
-[allow.selector]
-kind = "indexing"
-container = "tests::rejects_required_proof_run_summary_with_failed_commands"
-callee = "[]"
-receiver_fingerprint = "summary[\"entries\"]"
-
-[allow.last_seen]
-line = 3628
-column = 8
-
-[[allow]]
-id = "panic-21166"
-path = "xtask/src/tasks/proof_artifacts_check.rs"
-family = "element_indexing"
-classification = "tooling"
-owner = "xtask"
-explanation = "xtask helper; migrate to fallible path in follow-up"
-expires = "2026-12-31"
-
-[allow.selector]
-kind = "indexing"
-container = "tests::rejects_required_proof_run_summary_with_failed_commands"
-callee = "[]"
-receiver_fingerprint = "summary[\"status\"]"
-
-[allow.last_seen]
-line = 3625
-column = 8
-
-[[allow]]
 id = "panic-21167"
 path = "xtask/src/tasks/proof_artifacts_check.rs"
 family = "element_indexing"
@@ -7413,25 +6843,6 @@ line = 3118
 column = 8
 
 [[allow]]
-id = "panic-21170"
-path = "xtask/src/tasks/proof_artifacts_check.rs"
-family = "element_indexing"
-classification = "tooling"
-owner = "xtask"
-explanation = "xtask helper; migrate to fallible path in follow-up"
-expires = "2026-12-31"
-
-[allow.selector]
-kind = "indexing"
-container = "tests::summarizes_proof_run_observation_window_against_source_runs"
-callee = "[]"
-receiver_fingerprint = "second . scopes[0]"
-
-[allow.last_seen]
-line = 3525
-column = 8
-
-[[allow]]
 id = "panic-21171"
 path = "xtask/src/tasks/proof_artifacts_check.rs"
 family = "element_indexing"
@@ -7448,25 +6859,6 @@ receiver_fingerprint = "second . scopes[0]"
 
 [allow.last_seen]
 line = 3044
-column = 8
-
-[[allow]]
-id = "panic-21172"
-path = "xtask/src/tasks/proof_artifacts_check.rs"
-family = "element_indexing"
-classification = "tooling"
-owner = "xtask"
-explanation = "xtask helper; migrate to fallible path in follow-up"
-expires = "2026-12-31"
-
-[allow.selector]
-kind = "indexing"
-container = "tests::summarizes_successful_proof_run_observations_by_profile_scope_and_guard"
-callee = "[]"
-receiver_fingerprint = "second . scopes[0]"
-
-[allow.last_seen]
-line = 3450
 column = 8
 
 [[allow]]

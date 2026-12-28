@@ -1029,6 +1029,14 @@ fn ci_env_enabled() -> bool {
         .unwrap_or(false)
 }
 
+pub(super) fn proof_run_enabled_reason(ci: bool) -> &'static str {
+    if ci {
+        "ci_explicit_required_opt_in_enabled"
+    } else {
+        "local_explicit_required_opt_in_enabled"
+    }
+}
+
 fn proof_run_execution_guard_for(
     ci: bool,
     allow_ci_required_execution: bool,
@@ -1044,9 +1052,8 @@ fn proof_run_execution_guard_for(
         allow_ci_required_execution,
         allow_local_required_execution,
     ) {
-        (true, true, _) => "ci_explicit_required_opt_in_enabled",
+        (true, true, _) | (false, _, true) => proof_run_enabled_reason(ci),
         (true, false, _) => "ci_requires_--allow-ci-required-execution",
-        (false, _, true) => "local_explicit_required_opt_in_enabled",
         (false, true, false) => "not_ci_execution_context",
         (false, false, false) => "local_requires_--allow-local-required-execution",
     };
