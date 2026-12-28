@@ -128,6 +128,69 @@ for (const [stop, source, setup, surface, budget, admitted, executed] of [
         self.assertIn('"Publish Surface + Version consistency": "publish-plan"', actuals)
         self.assertNotIn('version-consistency', actuals)
 
+    def test_ci_timings_observe_proof_jobs_in_the_current_attempt_without_waiting(self):
+        workflow = dict(jobs((ROOT / '.github/workflows/ci.yml').read_text()))
+        actuals = workflow.pop('ci-actuals')
+        needs = actuals.split('    needs:\n', 1)[1].split('    steps:\n', 1)[0]
+        proofs = {'affected-plan', 'fast-proof-run'}
+        self.assertCountEqual(re.findall(r'^      - (\S+)$', needs, re.MULTILINE), workflow.keys() - proofs)
+
+        # Exercise the literal sidecar with qualified display names. Only the
+        # observation prefix or suffix is conditional in these job names.
+        rows, expected = [], {}
+        for seconds, (key, body) in enumerate(workflow.items(), start=1):
+            template = re.search(r'^    name: (.+)$', body, re.MULTILINE).group(1)
+            name = re.sub(r'\$\{\{ .*? \}\}', '', template)
+            rows.append(dict(name=name, status='completed', conclusion='success', labels=['ubuntu-latest'],
+                             started_at='2026-01-01T00:00:00Z',
+                             completed_at=f'2026-01-01T00:00:{seconds:02d}Z'))
+            expected[key] = dict(duration_seconds=seconds, runner='ubuntu-latest')
+            if key in proofs:
+                expected[key]['observed_result'] = 'success'
+        # Include unsuccessful, incomplete and unknown jobs. A full first
+        # page forces the collector to fetch the successful rows on page two.
+        excluded = [dict(rows[0], conclusion=r, completed_at='2026-01-01T00:02:00Z')
+                    for r in ('skipped', 'failure', 'cancelled')]
+        excluded += [dict(rows[1], started_at=None), dict(rows[2], completed_at=None)]
+        script = step_script(actuals, 'Generate CI timings sidecar')
+        sidecar = script.split("python - <<'PY'\n", 1)[1].split('\nPY\n', 1)[0]
+        harness = """
+import io, json, runpy, sys
+from unittest.mock import patch
+pages = iter(enumerate(json.load(sys.stdin), start=1))
+def request(req, timeout):
+    page, jobs = next(pages)
+    expected = f'https://api.github.com/repos/example/repo/actions/runs/123/attempts/2/jobs?per_page=100&page={page}'
+    if req.full_url != expected:
+        raise AssertionError(req.full_url)
+    return io.StringIO(json.dumps({'jobs': jobs}))
+with patch('urllib.request.urlopen', request):
+    runpy.run_path('sidecar.py')
+"""
+
+        def collect(payload):
+            pages = [[dict(rows[0], name='unknown')] * 100, payload]
+            with tempfile.TemporaryDirectory() as directory:
+                root = Path(directory)
+                (root / 'target/ci').mkdir(parents=True)
+                (root / 'sidecar.py').write_text(sidecar)
+                run = subprocess.run([sys.executable, '-I', '-c', harness], cwd=root, input=json.dumps(pages),
+                                     env=dict(GITHUB_REPOSITORY='example/repo', GITHUB_RUN_ID='123',
+                                              GITHUB_RUN_ATTEMPT='2'), text=True, capture_output=True, timeout=5)
+                self.assertEqual(run.returncode, 0, run.stderr)
+                return json.loads((root / 'target/ci/timings.json').read_text())
+
+        self.assertEqual(collect(rows + excluded), expected)
+        partial = [row for key, row in zip(workflow, rows) if key != 'fast-proof-run']
+        self.assertEqual(collect(partial), {k: v for k, v in expected.items() if k != 'fast-proof-run'})
+        for change in (dict(status='in_progress'), dict(conclusion='skipped'), dict(conclusion='failure'),
+                       dict(completed_at=None), dict(started_at='invalid'), dict(started_at=42),
+                       dict(started_at='2026-01-01T00:00:00'), dict(completed_at='2025-12-31T23:59:59Z')):
+            with self.subTest(change=change):
+                partial = [dict(row, **change) if key in proofs else row
+                           for key, row in zip(workflow, rows)]
+                self.assertEqual(collect(partial), {k: v for k, v in expected.items() if k not in proofs})
+
     def test_job_selection_ignores_other_labels_even_when_qualification_label_is_present(self):
         # Evaluate the literal job guards before checkout. The Rust verdict must
         # still start on an explicit request when admission or the baseline fails.

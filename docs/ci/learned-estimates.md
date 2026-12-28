@@ -52,11 +52,15 @@ cache. For longer durable history across runs, copy artifacts into a
 long-lived store (for example, an object bucket or an ad-hoc nightly that
 aggregates recent runs) and pass that local cache as `--actuals-dir`.
 
-The aggregate `CI (Required)` receipt records GitHub Actions `needs` keys such
-as `build`, `msrv`, `docs-check`, `mutation`, and `nix-pr`. The planner normalizes
-hyphenated keys and maps known aggregate keys back to lane ids such as
-`build_test_linux`, `msrv_check`, `docs_check`, `mutation_required`, and
-`nix_pr_package_gate` before applying learned estimates.
+The advisory `ci-actuals` receipt uses workflow job IDs. The planner maps
+`build-macos` and the earlier `build_test_macos` name to `build_macos_push`.
+An alias points to the same sample and adds no execution time.
+
+The hosted cache reads successful main runs. The PR-only `affected-plan`
+and `fast-proof-run` normally supply no samples there. A local directory
+that includes successful PR observations can supply samples for
+`affected_proof_plan` and `fast_proof_run_advisory`. Keep that population
+separate when comparing a local plan with a hosted plan.
 
 The planner also accepts legacy cached artifacts that used `actual_seconds`,
 but the Rust-owned `ci-actuals` receipt writes `duration_seconds`.

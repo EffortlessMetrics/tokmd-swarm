@@ -1,0 +1,3 @@
+component: Internal
+kind: internal
+body: "Record already successful affected planning and fast proof jobs without making the CI timing collector wait. Use current proof and macOS lane IDs and keep the earlier macOS alias readable."
