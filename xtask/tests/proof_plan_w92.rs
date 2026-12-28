@@ -1,13 +1,23 @@
 use std::collections::BTreeMap;
 use std::fs;
-use std::path::PathBuf;
+use std::path::Path;
 use std::process::Command;
 
 use anyhow::{Context, Result, ensure};
 
-fn workspace_root() -> PathBuf {
-    let manifest_dir = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
-    manifest_dir.parent().unwrap().to_path_buf()
+fn workspace_root() -> std::io::Result<&'static Path> {
+    Path::new(env!("CARGO_MANIFEST_DIR"))
+        .parent()
+        .ok_or_else(|| std::io::Error::other("xtask manifest directory has no workspace parent"))
+}
+
+fn fixture_arg(path: &Path) -> std::io::Result<&str> {
+    path.to_str().ok_or_else(|| {
+        std::io::Error::new(
+            std::io::ErrorKind::InvalidData,
+            format!("fixture path must be UTF-8 for the test command: {path:?}"),
+        )
+    })
 }
 
 fn run_xtask(args: &[&str]) -> std::io::Result<(String, String, bool)> {
@@ -18,9 +28,9 @@ fn run_xtask_with_env(
     args: &[&str],
     envs: &[(&str, &str)],
 ) -> std::io::Result<(String, String, bool)> {
-    let root = workspace_root();
+    let root = workspace_root()?;
     let mut command = Command::new(env!("CARGO_BIN_EXE_xtask"));
-    command.args(args).current_dir(&root).env_remove("CI");
+    command.args(args).current_dir(root).env_remove("CI");
     for (key, value) in envs {
         command.env(key, value);
     }
@@ -436,7 +446,7 @@ fn admitted_typos_install_surface(workflow: &str) -> Result<String> {
 
 #[test]
 fn typos_admission_wrapper_rejects_unreviewed_controls() -> Result<()> {
-    let workflow = fs::read_to_string(workspace_root().join(".github/workflows/ci.yml"))?;
+    let workflow = fs::read_to_string(workspace_root()?.join(".github/workflows/ci.yml"))?;
     admitted_typos_install_surface(&workflow)?;
     for (original, replacement) in [
         ("    needs: [admission, deny]\n", "    needs: [admission]\n"),
@@ -518,7 +528,7 @@ fn typos_admission_wrapper_rejects_unreviewed_controls() -> Result<()> {
 
 #[test]
 fn typos_admission_projection_rejects_owned_step_drift() -> Result<()> {
-    let workflow = fs::read_to_string(workspace_root().join(".github/workflows/ci.yml"))?;
+    let workflow = fs::read_to_string(workspace_root()?.join(".github/workflows/ci.yml"))?;
     let appended = mutate_typos_job(&workflow, |section| {
         section.replacen(
             "          python scripts/ci_qualification.py\n\n",
@@ -561,7 +571,7 @@ fn typos_admission_projection_rejects_owned_step_drift() -> Result<()> {
 
 #[test]
 fn typos_install_contract_is_immutable_verified_and_fail_closed() -> Result<()> {
-    let source = fs::read_to_string(workspace_root().join(".github/workflows/ci.yml"))?;
+    let source = fs::read_to_string(workspace_root()?.join(".github/workflows/ci.yml"))?;
     let workflow = admitted_typos_install_surface(&source)?;
     typos_job_contract(&workflow)?;
 
@@ -841,31 +851,22 @@ fn proof_run_pr_policy_help_mentions_policy_and_output() -> std::io::Result<()> 
 }
 
 #[test]
-fn proof_run_pr_policy_writes_github_output_artifact() -> std::io::Result<()> {
-    let root = workspace_root();
-    let policy = root
-        .join("target")
-        .join("proof-run-pr-policy-w92")
-        .join("proof-policy.json");
-    let output = root
-        .join("target")
-        .join("proof-run-pr-policy-w92")
-        .join("proof-run-pr.outputs");
-    if output.exists() {
-        fs::remove_file(&output).expect("stale proof-run PR output fixture should be removable");
-    }
+fn proof_run_pr_policy_writes_github_output_artifact() -> Result<()> {
+    let temp = tempfile::tempdir()?;
+    let policy = temp.path().join("proof-policy.json");
+    let output = temp.path().join("proof-run-pr.outputs");
 
-    let policy_arg = policy.to_string_lossy().to_string();
-    let output_arg = output.to_string_lossy().to_string();
-    let (_, stderr, success) = run_xtask(&["proof-policy", "--json-output", &policy_arg])?;
+    let policy_arg = fixture_arg(&policy)?;
+    let output_arg = fixture_arg(&output)?;
+    let (_, stderr, success) = run_xtask(&["proof-policy", "--json-output", policy_arg])?;
     assert!(success, "proof-policy fixture failed. stderr: {stderr}");
 
     let (stdout, stderr, success) = run_xtask(&[
         "proof-run-pr-policy",
         "--proof-policy-json",
-        &policy_arg,
+        policy_arg,
         "--github-output",
-        &output_arg,
+        output_arg,
     ])?;
 
     assert!(
@@ -877,7 +878,7 @@ fn proof_run_pr_policy_writes_github_output_artifact() -> std::io::Result<()> {
         "stdout: {stdout}"
     );
 
-    let body = fs::read_to_string(output).expect("proof-run PR output should be readable");
+    let body = fs::read_to_string(output).context("proof-run PR output should be readable")?;
     assert_eq!(body, "profile=fast\nartifact_name=fast-proof-run\n");
     Ok(())
 }
@@ -942,31 +943,22 @@ fn proof_observation_thresholds_help_mentions_policy_and_overrides() -> std::io:
 }
 
 #[test]
-fn proof_observation_thresholds_writes_env_artifact() -> std::io::Result<()> {
-    let root = workspace_root();
-    let policy = root
-        .join("target")
-        .join("proof-thresholds-w92")
-        .join("proof-policy.json");
-    let env = root
-        .join("target")
-        .join("proof-thresholds-w92")
-        .join("thresholds.env");
-    if env.exists() {
-        fs::remove_file(&env).expect("stale thresholds fixture should be removable");
-    }
+fn proof_observation_thresholds_writes_env_artifact() -> Result<()> {
+    let temp = tempfile::tempdir()?;
+    let policy = temp.path().join("proof-policy.json");
+    let env = temp.path().join("thresholds.env");
 
-    let policy_arg = policy.to_string_lossy().to_string();
-    let env_arg = env.to_string_lossy().to_string();
-    let (_, stderr, success) = run_xtask(&["proof-policy", "--json-output", &policy_arg])?;
+    let policy_arg = fixture_arg(&policy)?;
+    let env_arg = fixture_arg(&env)?;
+    let (_, stderr, success) = run_xtask(&["proof-policy", "--json-output", policy_arg])?;
     assert!(success, "proof-policy fixture failed. stderr: {stderr}");
 
     let (stdout, stderr, success) = run_xtask(&[
         "proof-observation-thresholds",
         "--proof-policy-json",
-        &policy_arg,
+        policy_arg,
         "--env-output",
-        &env_arg,
+        env_arg,
         "--min-executed",
         "7",
     ])?;
@@ -980,7 +972,7 @@ fn proof_observation_thresholds_writes_env_artifact() -> std::io::Result<()> {
         "stdout: {stdout}"
     );
 
-    let env_body = fs::read_to_string(&env).expect("threshold env artifact should be readable");
+    let env_body = fs::read_to_string(&env).context("threshold env artifact should be readable")?;
     assert!(env_body.contains("RUN_LIMIT=100"), "{env_body}");
     assert!(
         env_body.contains("RUN_LIMIT_SOURCE=ci/proof.toml"),
@@ -1009,31 +1001,22 @@ fn proof_executor_pr_policy_help_mentions_policy_env_and_override() -> std::io::
 }
 
 #[test]
-fn proof_executor_pr_policy_writes_env_artifact() -> std::io::Result<()> {
-    let root = workspace_root();
-    let policy = root
-        .join("target")
-        .join("proof-executor-pr-policy-w92")
-        .join("proof-policy.json");
-    let env = root
-        .join("target")
-        .join("proof-executor-pr-policy-w92")
-        .join("proof-executor-pr.env");
-    if env.exists() {
-        fs::remove_file(&env).expect("stale executor PR policy fixture should be removable");
-    }
+fn proof_executor_pr_policy_writes_env_artifact() -> Result<()> {
+    let temp = tempfile::tempdir()?;
+    let policy = temp.path().join("proof-policy.json");
+    let env = temp.path().join("proof-executor-pr.env");
 
-    let policy_arg = policy.to_string_lossy().to_string();
-    let env_arg = env.to_string_lossy().to_string();
-    let (_, stderr, success) = run_xtask(&["proof-policy", "--json-output", &policy_arg])?;
+    let policy_arg = fixture_arg(&policy)?;
+    let env_arg = fixture_arg(&env)?;
+    let (_, stderr, success) = run_xtask(&["proof-policy", "--json-output", policy_arg])?;
     assert!(success, "proof-policy fixture failed. stderr: {stderr}");
 
     let (stdout, stderr, success) = run_xtask(&[
         "proof-executor-pr-policy",
         "--proof-policy-json",
-        &policy_arg,
+        policy_arg,
         "--env-output",
-        &env_arg,
+        env_arg,
         "--max-commands",
         "5",
     ])?;
@@ -1047,7 +1030,8 @@ fn proof_executor_pr_policy_writes_env_artifact() -> std::io::Result<()> {
         "stdout: {stdout}"
     );
 
-    let env_body = fs::read_to_string(&env).expect("executor PR env artifact should be readable");
+    let env_body =
+        fs::read_to_string(&env).context("executor PR env artifact should be readable")?;
     assert!(
         env_body.contains("PROOF_EXECUTOR_MAX_COMMANDS=5"),
         "{env_body}"
@@ -1085,12 +1069,10 @@ fn proof_observation_run_ids_help_mentions_input_and_output() -> std::io::Result
 }
 
 #[test]
-fn proof_observation_run_ids_writes_ids_in_source_order() -> std::io::Result<()> {
-    let root = workspace_root();
-    let dir = root.join("target").join("proof-run-ids-w92");
-    let runs = dir.join("runs.json");
-    let output = dir.join("run-ids.txt");
-    fs::create_dir_all(&dir).expect("run id fixture dir should be creatable");
+fn proof_observation_run_ids_writes_ids_in_source_order() -> Result<()> {
+    let temp = tempfile::tempdir()?;
+    let runs = temp.path().join("runs.json");
+    let output = temp.path().join("run-ids.txt");
     fs::write(
         &runs,
         r#"[
@@ -1099,19 +1081,16 @@ fn proof_observation_run_ids_writes_ids_in_source_order() -> std::io::Result<()>
   {"databaseId":111,"headSha":"a"}
 ]"#,
     )
-    .expect("run-list fixture should be writable");
-    if output.exists() {
-        fs::remove_file(&output).expect("stale run ids fixture should be removable");
-    }
+    .context("run-list fixture should be writable")?;
 
-    let runs_arg = runs.to_string_lossy().to_string();
-    let output_arg = output.to_string_lossy().to_string();
+    let runs_arg = fixture_arg(&runs)?;
+    let output_arg = fixture_arg(&output)?;
     let (stdout, stderr, success) = run_xtask(&[
         "proof-observation-run-ids",
         "--runs-json",
-        &runs_arg,
+        runs_arg,
         "--output",
-        &output_arg,
+        output_arg,
     ])?;
 
     assert!(
@@ -1122,15 +1101,15 @@ fn proof_observation_run_ids_writes_ids_in_source_order() -> std::io::Result<()>
         stdout.contains("proof observation run ids: wrote 3 id(s)"),
         "stdout: {stdout}"
     );
-    let body = fs::read_to_string(output).expect("run ids artifact should be readable");
+    let body = fs::read_to_string(output).context("run ids artifact should be readable")?;
     assert_eq!(body, "333\n222\n111\n");
     Ok(())
 }
 
 #[test]
-fn affected_plan_ci_blocks_on_planner_generation_failures() {
-    let ci = fs::read_to_string(workspace_root().join(".github/workflows/ci.yml"))
-        .expect("ci workflow should be readable");
+fn affected_plan_ci_blocks_on_planner_generation_failures() -> Result<()> {
+    let ci = fs::read_to_string(workspace_root()?.join(".github/workflows/ci.yml"))
+        .context("ci workflow should be readable")?;
 
     assert!(
         ci.contains("Affected/proof-plan artifact generation is blocking"),
@@ -1166,12 +1145,13 @@ fn affected_plan_ci_blocks_on_planner_generation_failures() {
         ),
         "affected-plan job must still fail when proof artifact verification fails"
     );
+    Ok(())
 }
 
 #[test]
-fn ci_workflow_keeps_pr_docs_evidence_routable() {
-    let ci = fs::read_to_string(workspace_root().join(".github/workflows/ci.yml"))
-        .expect("ci workflow should be readable");
+fn ci_workflow_keeps_pr_docs_evidence_routable() -> Result<()> {
+    let ci = fs::read_to_string(workspace_root()?.join(".github/workflows/ci.yml"))
+        .context("ci workflow should be readable")?;
 
     assert!(
         ci.contains("pull_request:"),
@@ -1189,25 +1169,26 @@ fn ci_workflow_keeps_pr_docs_evidence_routable() {
         ci.contains("affected-plan:"),
         "CI workflow should keep affected proof planning available to PRs"
     );
+    Ok(())
 }
 
 #[test]
-fn blocking_default_pr_static_lanes_stay_fork_safe_on_hosted_runners() {
-    let root = workspace_root();
+fn blocking_default_pr_static_lanes_stay_fork_safe_on_hosted_runners() -> Result<()> {
+    let root = workspace_root()?;
     let ci = fs::read_to_string(root.join(".github/workflows/ci.yml"))
-        .expect("ci workflow should be readable");
+        .context("ci workflow should be readable")?;
     let ci_policy = fs::read_to_string(root.join(".github/workflows/ci-policy.yml"))
-        .expect("ci-policy workflow should be readable");
+        .context("ci-policy workflow should be readable")?;
     let default_pr_gate = fs::read_to_string(root.join("docs/ci/default-pr-gate.md"))
-        .expect("default PR gate docs should be readable");
+        .context("default PR gate docs should be readable")?;
     let lane_whitelist = fs::read_to_string(root.join("policy/ci-lane-whitelist.toml"))
-        .expect("CI lane whitelist should be readable");
+        .context("CI lane whitelist should be readable")?;
 
     let typos_section = ci
         .split("  typos:")
         .nth(1)
         .and_then(|section| section.split("  proptest-smoke:").next())
-        .expect("CI workflow should define typos before proptest-smoke");
+        .context("CI workflow should define typos before proptest-smoke")?;
     assert!(
         typos_section.contains("runs-on: ubuntu-latest"),
         "Typos must stay on a hosted runner so fork PRs keep cheap blocking typo proof"
@@ -1221,7 +1202,7 @@ fn blocking_default_pr_static_lanes_stay_fork_safe_on_hosted_runners() {
         .split("  no-bare-self-hosted:")
         .nth(1)
         .and_then(|section| section.split("  ci-lane-whitelist:").next())
-        .expect("CI policy workflow should define no-bare-self-hosted before ci-lane-whitelist");
+        .context("CI policy workflow should define no-bare-self-hosted before ci-lane-whitelist")?;
     assert!(
         no_bare_section.contains("runs-on: ubuntu-latest"),
         "No Bare Self-Hosted Routing must stay hosted because it scans workflow text only"
@@ -1241,16 +1222,16 @@ fn blocking_default_pr_static_lanes_stay_fork_safe_on_hosted_runners() {
     );
 
     let whitelist: toml::Value =
-        toml::from_str(&lane_whitelist).expect("CI lane whitelist should parse as TOML");
+        toml::from_str(&lane_whitelist).context("CI lane whitelist should parse as TOML")?;
     let lanes = whitelist
         .get("lane")
         .and_then(toml::Value::as_array)
-        .expect("CI lane whitelist should have lane entries");
+        .context("CI lane whitelist should have lane entries")?;
     for lane_id in ["typos", "no_bare_self_hosted"] {
         let lane = lanes
             .iter()
             .find(|lane| lane.get("id").and_then(toml::Value::as_str) == Some(lane_id))
-            .unwrap_or_else(|| panic!("lane {lane_id} should be listed in the CI whitelist"));
+            .with_context(|| format!("lane {lane_id} should be listed in the CI whitelist"))?;
 
         assert_eq!(
             lane.get("default_pr").and_then(toml::Value::as_bool),
@@ -1268,17 +1249,18 @@ fn blocking_default_pr_static_lanes_stay_fork_safe_on_hosted_runners() {
             "lane {lane_id} should stay on the hosted runner unless a separate fork-safe path exists"
         );
     }
+    Ok(())
 }
 
 #[test]
-fn ci_detect_uses_parent_fallback_for_manual_receipts() {
-    let ci = fs::read_to_string(workspace_root().join(".github/workflows/ci.yml"))
-        .expect("ci workflow should be readable");
+fn ci_detect_uses_parent_fallback_for_manual_receipts() -> Result<()> {
+    let ci = fs::read_to_string(workspace_root()?.join(".github/workflows/ci.yml"))
+        .context("ci workflow should be readable")?;
     let detect_section = ci
         .split("  detect:")
         .nth(1)
         .and_then(|section| section.split("  msrv:").next())
-        .expect("CI workflow should define detect and msrv jobs");
+        .context("CI workflow should define detect and msrv jobs")?;
 
     assert!(
         detect_section.contains("PUSH_BEFORE: ${{ github.event.before || '' }}"),
@@ -1296,6 +1278,7 @@ fn ci_detect_uses_parent_fallback_for_manual_receipts() {
         detect_section.contains("base_ref=\"HEAD\""),
         "detect job should retain a neutral single-commit fallback when no parent exists"
     );
+    Ok(())
 }
 
 // Routed Rust Small workflow retired in phase 3 (#299): the
@@ -1307,11 +1290,11 @@ fn ci_detect_uses_parent_fallback_for_manual_receipts() {
 // artifacts.
 
 #[test]
-fn routed_rust_small_docs_explain_result_receipt_fields() {
-    let artifacts = fs::read_to_string(workspace_root().join("docs/artifacts.md"))
-        .expect("artifact glossary should be readable");
-    let routing = fs::read_to_string(workspace_root().join("docs/ci/swarm-routing.md"))
-        .expect("swarm routing docs should be readable");
+fn routed_rust_small_docs_explain_result_receipt_fields() -> Result<()> {
+    let artifacts = fs::read_to_string(workspace_root()?.join("docs/artifacts.md"))
+        .context("artifact glossary should be readable")?;
+    let routing = fs::read_to_string(workspace_root()?.join("docs/ci/swarm-routing.md"))
+        .context("swarm routing docs should be readable")?;
 
     assert!(
         artifacts.contains("Debug routed Rust Small")
@@ -1339,30 +1322,31 @@ fn routed_rust_small_docs_explain_result_receipt_fields() {
         routing.contains("Open the receipt before reading runner logs"),
         "swarm routing docs should preserve the routed result reading order"
     );
+    Ok(())
 }
 
 #[test]
-fn generic_ci_docs_open_route_receipt_before_proof_plan() {
-    let artifacts = fs::read_to_string(workspace_root().join("docs/artifacts.md"))
-        .expect("artifact glossary should be readable");
-    let user_paths = fs::read_to_string(workspace_root().join("docs/user-paths.md"))
-        .expect("user paths docs should be readable");
-    let workflows = fs::read_to_string(workspace_root().join("docs/workflows.md"))
-        .expect("workflow docs should be readable");
+fn generic_ci_docs_open_route_receipt_before_proof_plan() -> Result<()> {
+    let artifacts = fs::read_to_string(workspace_root()?.join("docs/artifacts.md"))
+        .context("artifact glossary should be readable")?;
+    let user_paths = fs::read_to_string(workspace_root()?.join("docs/user-paths.md"))
+        .context("user paths docs should be readable")?;
+    let workflows = fs::read_to_string(workspace_root()?.join("docs/workflows.md"))
+        .context("workflow docs should be readable")?;
     let user_ci = user_paths
         .split("## Read CI Proof Evidence")
         .nth(1)
-        .expect("user paths should include the CI proof evidence section")
+        .context("user paths should include the CI proof evidence section")?
         .split("## Try Browser Mode")
         .next()
-        .expect("user paths CI section should end before browser mode");
+        .context("user paths CI section should end before browser mode")?;
     let workflow_ci = workflows
         .split("## Plan CI Proof Evidence")
         .nth(1)
-        .expect("workflows should include the CI proof evidence section")
+        .context("workflows should include the CI proof evidence section")?
         .split("## Summarize Proof Observations")
         .next()
-        .expect("workflow CI section should end before proof observations");
+        .context("workflow CI section should end before proof observations")?;
 
     assert!(
         artifacts.contains(
@@ -1378,13 +1362,13 @@ fn generic_ci_docs_open_route_receipt_before_proof_plan() {
         );
         let affected_idx = docs
             .find("target/proof/affected.json")
-            .expect("docs should mention affected.json");
+            .context("docs should mention affected.json")?;
         let route_idx = docs
             .find("target/ci/proof-pack-route.json")
-            .expect("docs should mention proof-pack-route.json");
+            .context("docs should mention proof-pack-route.json")?;
         let proof_plan_idx = docs
             .find("target/proof/proof-plan.json")
-            .expect("docs should mention proof-plan.json");
+            .context("docs should mention proof-plan.json")?;
         assert!(
             affected_idx < route_idx && route_idx < proof_plan_idx,
             "generic CI docs should open affected, then proof-pack-route, then proof-plan"
@@ -1396,6 +1380,7 @@ fn generic_ci_docs_open_route_receipt_before_proof_plan() {
             "generic CI docs should explain skipped-by-policy route evidence"
         );
     }
+    Ok(())
 }
 
 // Coverage only runs on selected PRs. Keep its tool requirements in the
@@ -1436,7 +1421,7 @@ fn coverage_tools_before_probe(workflow: &str) -> Result<()> {
 
 #[test]
 fn proof_plan_coverage_installs_workspace_test_tools() -> Result<()> {
-    let workflow = fs::read_to_string(workspace_root().join(".github/workflows/coverage.yml"))?;
+    let workflow = fs::read_to_string(workspace_root()?.join(".github/workflows/coverage.yml"))?;
     coverage_tools_before_probe(&workflow)
 }
 
@@ -1458,16 +1443,16 @@ fn coverage_tools_belong_to_the_last_setup_before_the_probe() -> Result<()> {
 }
 
 #[test]
-fn coverage_workflow_preflights_route_before_expensive_coverage() {
-    let workflow = fs::read_to_string(workspace_root().join(".github/workflows/coverage.yml"))
-        .expect("coverage workflow should be readable");
+fn coverage_workflow_preflights_route_before_expensive_coverage() -> Result<()> {
+    let workflow = fs::read_to_string(workspace_root()?.join(".github/workflows/coverage.yml"))
+        .context("coverage workflow should be readable")?;
 
     let route_step = workflow
         .find("Generate coverage route receipt")
-        .expect("coverage workflow should generate a route receipt");
+        .context("coverage workflow should generate a route receipt")?;
     let coverage_step = workflow
         .find("cargo llvm-cov clean --workspace")
-        .expect("coverage workflow should run cargo llvm-cov");
+        .context("coverage workflow should run cargo llvm-cov")?;
 
     assert!(
         route_step < coverage_step,
@@ -1509,19 +1494,20 @@ fn coverage_workflow_preflights_route_before_expensive_coverage() {
         workflow.contains("if-no-files-found: error"),
         "missing coverage route receipts should fail artifact upload"
     );
+    Ok(())
 }
 
 #[test]
-fn coverage_workflow_uploads_status_before_failing_coverage() {
-    let workflow = fs::read_to_string(workspace_root().join(".github/workflows/coverage.yml"))
-        .expect("coverage workflow should be readable");
+fn coverage_workflow_uploads_status_before_failing_coverage() -> Result<()> {
+    let workflow = fs::read_to_string(workspace_root()?.join(".github/workflows/coverage.yml"))
+        .context("coverage workflow should be readable")?;
 
     let upload_step = workflow
         .find("Upload coverage artifacts")
-        .expect("coverage workflow should upload coverage artifacts");
+        .context("coverage workflow should upload coverage artifacts")?;
     let failure_step = workflow
         .find("Fail on coverage command failure")
-        .expect("coverage workflow should fail after uploading status artifacts");
+        .context("coverage workflow should fail after uploading status artifacts")?;
 
     assert!(
         upload_step < failure_step,
@@ -1547,13 +1533,14 @@ fn coverage_workflow_uploads_status_before_failing_coverage() {
         workflow.contains("steps.coverage_run.outputs.overall_status == '1'"),
         "coverage command failures should be re-raised after artifact upload"
     );
+    Ok(())
 }
 
 #[test]
 fn ci_plan_default_workload_does_not_charge_context_metadata() -> Result<()> {
     let directory = tempfile::tempdir()?;
     let plan = directory.path().join("plan.json");
-    let plan_arg = plan.to_string_lossy().to_string();
+    let plan_arg = fixture_arg(&plan)?;
     let (stdout, stderr, success) = run_xtask(&[
         "ci-plan",
         "--base",
@@ -1561,7 +1548,7 @@ fn ci_plan_default_workload_does_not_charge_context_metadata() -> Result<()> {
         "--head",
         "HEAD",
         "--json-out",
-        &plan_arg,
+        plan_arg,
         "--no-budget-annotations",
     ])?;
     ensure!(success, "ci-plan failed: {stdout}\n{stderr}");
@@ -1588,24 +1575,13 @@ fn ci_plan_default_workload_does_not_charge_context_metadata() -> Result<()> {
 }
 
 #[test]
-fn ci_plan_writes_proof_pack_route_receipt_artifact() -> std::io::Result<()> {
-    let root = workspace_root();
-    let plan = root
-        .join("target")
-        .join("ci-plan-route-w92")
-        .join("ci-plan.json");
-    let route = root
-        .join("target")
-        .join("ci-plan-route-w92")
-        .join("proof-pack-route.json");
-    for path in [&plan, &route] {
-        if path.exists() {
-            fs::remove_file(path).expect("stale ci-plan route fixture should be removable");
-        }
-    }
+fn ci_plan_writes_proof_pack_route_receipt_artifact() -> Result<()> {
+    let temp = tempfile::tempdir()?;
+    let plan = temp.path().join("ci-plan.json");
+    let route = temp.path().join("proof-pack-route.json");
 
-    let plan_arg = plan.to_string_lossy().to_string();
-    let route_arg = route.to_string_lossy().to_string();
+    let plan_arg = fixture_arg(&plan)?;
+    let route_arg = fixture_arg(&route)?;
     let (stdout, stderr, success) = run_xtask(&[
         "ci-plan",
         "--base",
@@ -1613,9 +1589,9 @@ fn ci_plan_writes_proof_pack_route_receipt_artifact() -> std::io::Result<()> {
         "--head",
         "HEAD",
         "--json-out",
-        &plan_arg,
+        plan_arg,
         "--route-json-out",
-        &route_arg,
+        route_arg,
         "--no-budget-annotations",
     ])?;
 
@@ -1633,42 +1609,49 @@ fn ci_plan_writes_proof_pack_route_receipt_artifact() -> std::io::Result<()> {
         "proof-pack route artifact should be written"
     );
 
-    let written = fs::read_to_string(route).expect("route artifact should be readable");
+    let written = fs::read_to_string(route).context("route artifact should be readable")?;
     let value: serde_json::Value =
-        serde_json::from_str(&written).expect("route artifact should be valid JSON");
+        serde_json::from_str(&written).context("route artifact should be valid JSON")?;
 
     assert_eq!(value["schema"], "tokmd.proof_pack_route.v1");
     assert_eq!(value["schema_version"], 5);
     assert_eq!(value["base"], "HEAD");
     assert_eq!(value["head"], "HEAD");
-    assert!(value["changed_files"].as_array().unwrap().is_empty());
-    assert!(value["unmatched_files"].as_array().unwrap().is_empty());
+    assert_eq!(value["changed_files"], serde_json::json!([]));
+    assert_eq!(value["unmatched_files"], serde_json::json!([]));
     assert_eq!(value["summary"]["changed_file_count"], 0);
     assert_eq!(value["summary"]["routed_file_count"], 0);
     assert_eq!(value["summary"]["unmatched_file_count"], 0);
+    let skipped_rows = value
+        .get("skipped_by_policy")
+        .and_then(serde_json::Value::as_array)
+        .context("skipped rows should be an array")?;
+    let summary = value
+        .get("summary")
+        .context("route should include a summary")?;
+    let skipped = summary
+        .get("skipped_lane_count")
+        .and_then(serde_json::Value::as_u64)
+        .context("skipped lane count should be numeric")?;
+    assert_eq!(skipped, skipped_rows.len() as u64);
+    let reason_counts = summary
+        .get("skipped_reason_counts")
+        .and_then(serde_json::Value::as_object)
+        .context("summary should include skipped reason counts")?;
+    let reason_total = reason_counts.values().try_fold(0_u64, |total, count| {
+        let count = count.as_u64().context("reason count should be numeric")?;
+        total
+            .checked_add(count)
+            .context("skipped reason counts overflowed")
+    })?;
     assert_eq!(
-        value["summary"]["skipped_lane_count"].as_u64().unwrap(),
-        value["skipped_by_policy"].as_array().unwrap().len() as u64
-    );
-    let reason_counts = value["summary"]["skipped_reason_counts"]
-        .as_object()
-        .expect("summary should include skipped reason counts");
-    let reason_total: u64 = reason_counts
-        .values()
-        .map(|count| count.as_u64().expect("reason count should be numeric"))
-        .sum();
-    assert_eq!(
-        value["summary"]["skipped_lane_count"].as_u64().unwrap(),
-        reason_total,
+        skipped, reason_total,
         "summary reason counts should account for every skipped lane"
     );
-    let skipped_rows = value["skipped_by_policy"]
-        .as_array()
-        .expect("skipped rows should be an array");
     let coverage_skip = skipped_rows
         .iter()
-        .find(|row| row["lane"] == "rust_coverage")
-        .expect("rust coverage should be represented as a skipped policy row");
+        .find(|row| row.get("lane").and_then(serde_json::Value::as_str) == Some("rust_coverage"))
+        .context("rust coverage should be represented as a skipped policy row")?;
     assert_eq!(coverage_skip["status"], "skipped_by_policy");
     assert_eq!(coverage_skip["reason"], "no_changed_files");
     assert_eq!(coverage_skip["lane_kind"], "coverage");
@@ -1689,17 +1672,11 @@ fn ci_plan_writes_proof_pack_route_receipt_artifact() -> std::io::Result<()> {
 }
 
 #[test]
-fn proof_plan_json_writes_plan_report_artifact() -> std::io::Result<()> {
-    let root = workspace_root();
-    let path = root
-        .join("target")
-        .join("proof-plan-w92")
-        .join("proof-plan.json");
-    if path.exists() {
-        fs::remove_file(&path).expect("stale proof-plan fixture should be removable");
-    }
+fn proof_plan_json_writes_plan_report_artifact() -> Result<()> {
+    let temp = tempfile::tempdir()?;
+    let path = temp.path().join("proof-plan.json");
 
-    let path_arg = path.to_string_lossy().to_string();
+    let path_arg = fixture_arg(&path)?;
     let (stdout, stderr, success) = run_xtask(&[
         "proof",
         "--profile",
@@ -1710,18 +1687,18 @@ fn proof_plan_json_writes_plan_report_artifact() -> std::io::Result<()> {
         "HEAD",
         "--plan",
         "--plan-json",
-        &path_arg,
+        path_arg,
     ])?;
 
     assert!(success, "proof --plan-json failed. stderr: {stderr}");
     assert!(stdout.contains("\"schema\": \"tokmd.proof_plan.v1\""));
     assert!(path.exists(), "proof plan artifact should be written");
 
-    let written = fs::read_to_string(&path).expect("proof plan artifact should be readable");
+    let written = fs::read_to_string(&path).context("proof plan artifact should be readable")?;
     let stdout_json: serde_json::Value =
-        serde_json::from_str(&stdout).expect("stdout proof plan should be JSON");
+        serde_json::from_str(&stdout).context("stdout proof plan should be JSON")?;
     let written_json: serde_json::Value =
-        serde_json::from_str(&written).expect("written proof plan should be JSON");
+        serde_json::from_str(&written).context("written proof plan should be JSON")?;
 
     assert_eq!(written_json["schema"], "tokmd.proof_plan.v1");
     assert_eq!(written_json, stdout_json);
@@ -1729,13 +1706,13 @@ fn proof_plan_json_writes_plan_report_artifact() -> std::io::Result<()> {
 }
 
 #[test]
-fn fast_proof_run_ci_job_is_advisory_and_verified() {
-    let ci = fs::read_to_string(workspace_root().join(".github/workflows/ci.yml"))
-        .expect("ci workflow should be readable");
+fn fast_proof_run_ci_job_is_advisory_and_verified() -> Result<()> {
+    let ci = fs::read_to_string(workspace_root()?.join(".github/workflows/ci.yml"))
+        .context("ci workflow should be readable")?;
     let actuals_section = ci
         .split("  ci-actuals:")
         .nth(1)
-        .expect("CI workflow should define advisory ci-actuals job");
+        .context("CI workflow should define advisory ci-actuals job")?;
 
     assert!(ci.contains("fast-proof-run:"), "fast proof job missing");
     assert!(
@@ -1852,19 +1829,19 @@ fn fast_proof_run_ci_job_is_advisory_and_verified() {
     );
     let proof_run_exit = ci
         .find("if [ \"${proof_run_status}\" -ne 0 ]; then")
-        .expect("proof_run_status exit check should remain");
+        .context("proof_run_status exit check should remain")?;
     let proof_run_artifacts_exit = ci
         .find("if [ \"${proof_run_artifacts_status}\" -ne 0 ]; then")
-        .expect("proof_run_artifacts_status exit check should remain");
+        .context("proof_run_artifacts_status exit check should remain")?;
     let proof_run_observation_exit = ci
         .find("if [ \"${proof_run_observation_status}\" -ne 0 ]; then")
-        .expect("proof_run_observation_status exit check should remain");
+        .context("proof_run_observation_status exit check should remain")?;
     let proof_workflow_status_exit = ci
         .find("if [ \"${proof_workflow_status_status}\" -ne 0 ]; then")
-        .expect("proof_workflow_status_status exit check should be present");
+        .context("proof_workflow_status_status exit check should be present")?;
     let proof_workflow_status_check_exit = ci
         .find("if [ \"${proof_workflow_status_check_status}\" -ne 0 ]; then")
-        .expect("proof_workflow_status_check_status exit check should be present");
+        .context("proof_workflow_status_check_status exit check should be present")?;
     assert!(
         proof_run_exit < proof_run_artifacts_exit
             && proof_run_artifacts_exit < proof_run_observation_exit
@@ -1886,17 +1863,18 @@ fn fast_proof_run_ci_job_is_advisory_and_verified() {
         !actuals_section.contains("- fast-proof-run"),
         "ci-actuals advisory job must not depend on the advisory fast proof runner"
     );
+    Ok(())
 }
 
 #[test]
-fn ci_mutation_job_uses_rust_owned_mutation_scope_selector() {
-    let ci = fs::read_to_string(workspace_root().join(".github/workflows/ci.yml"))
-        .expect("ci workflow should be readable");
+fn ci_mutation_job_uses_rust_owned_mutation_scope_selector() -> Result<()> {
+    let ci = fs::read_to_string(workspace_root()?.join(".github/workflows/ci.yml"))
+        .context("ci workflow should be readable")?;
     let mutation_section = ci
         .split("  mutation:")
         .nth(1)
         .and_then(|section| section.split("  ci-actuals:").next())
-        .expect("CI workflow should define mutation and ci-actuals jobs");
+        .context("CI workflow should define mutation and ci-actuals jobs")?;
 
     assert!(
         mutation_section.contains("cargo xtask mutation-scope"),
@@ -1970,15 +1948,16 @@ fn ci_mutation_job_uses_rust_owned_mutation_scope_selector() {
         !mutation_section.contains("grep -v '/tests/'"),
         "CI mutation job should not keep duplicate shell filter logic"
     );
+    Ok(())
 }
 
 #[test]
-fn scoped_coverage_executor_is_pr_visible_but_not_required() {
-    let root = workspace_root();
+fn scoped_coverage_executor_is_pr_visible_but_not_required() -> Result<()> {
+    let root = workspace_root()?;
     let executor = fs::read_to_string(root.join(".github/workflows/proof-executor.yml"))
-        .expect("proof executor workflow should be readable");
-    let ci =
-        fs::read_to_string(root.join(".github/workflows/ci.yml")).expect("ci workflow readable");
+        .context("proof executor workflow should be readable")?;
+    let ci = fs::read_to_string(root.join(".github/workflows/ci.yml"))
+        .context("ci workflow readable")?;
 
     assert!(
         executor.contains("pull_request:"),
@@ -2136,25 +2115,25 @@ fn scoped_coverage_executor_is_pr_visible_but_not_required() {
     );
     let affected_exit = executor
         .find("if [ \"${affected_status}\" -ne 0 ]; then")
-        .expect("affected_status exit check should remain");
+        .context("affected_status exit check should remain")?;
     let executor_exit = executor
         .find("if [ \"${executor_status}\" -ne 0 ]; then")
-        .expect("executor_status exit check should remain");
+        .context("executor_status exit check should remain")?;
     let verifier_exit = executor
         .find("if [ \"${verifier_status}\" -ne 0 ]; then")
-        .expect("verifier_status exit check should remain");
+        .context("verifier_status exit check should remain")?;
     let observation_exit = executor
         .find("if [ \"${observation_status}\" -ne 0 ]; then")
-        .expect("observation_status exit check should remain");
+        .context("observation_status exit check should remain")?;
     let collection_exit = executor
         .find("if [ \"${collection_status}\" -ne 0 ]; then")
-        .expect("collection_status exit check should remain");
+        .context("collection_status exit check should remain")?;
     let workflow_status_exit = executor
         .find("if [ \"${proof_workflow_status_status}\" -ne 0 ]; then")
-        .expect("proof_workflow_status_status exit check should be present");
+        .context("proof_workflow_status_status exit check should be present")?;
     let workflow_status_check_exit = executor
         .find("if [ \"${proof_workflow_status_check_status}\" -ne 0 ]; then")
-        .expect("proof_workflow_status_check_status exit check should be present");
+        .context("proof_workflow_status_check_status exit check should be present")?;
     assert!(
         affected_exit < executor_exit
             && executor_exit < verifier_exit
@@ -2184,16 +2163,17 @@ fn scoped_coverage_executor_is_pr_visible_but_not_required() {
         !ci.contains("scoped-coverage-executor"),
         "required CI aggregate must not depend on the executor experiment"
     );
+    Ok(())
 }
 
 #[test]
-fn proof_observation_collection_workflow_summarizes_downloaded_executor_runs() {
-    let root = workspace_root();
+fn proof_observation_collection_workflow_summarizes_downloaded_executor_runs() -> Result<()> {
+    let root = workspace_root()?;
     let collector =
         fs::read_to_string(root.join(".github/workflows/proof-observation-collection.yml"))
-            .expect("proof observation collection workflow should be readable");
-    let ci =
-        fs::read_to_string(root.join(".github/workflows/ci.yml")).expect("ci workflow readable");
+            .context("proof observation collection workflow should be readable")?;
+    let ci = fs::read_to_string(root.join(".github/workflows/ci.yml"))
+        .context("ci workflow readable")?;
 
     assert!(
         collector.contains("workflow_dispatch:"),
@@ -2324,10 +2304,11 @@ fn proof_observation_collection_workflow_summarizes_downloaded_executor_runs() {
         !ci.contains("proof-observation-collection"),
         "required CI aggregate must not depend on the manual collector"
     );
+    Ok(())
 }
 
 #[test]
-fn affected_proof_plan_reports_no_changes_for_same_ref() -> std::io::Result<()> {
+fn affected_proof_plan_reports_no_changes_for_same_ref() -> Result<()> {
     let (stdout, stderr, success) = run_xtask(&[
         "proof",
         "--profile",
@@ -2341,25 +2322,25 @@ fn affected_proof_plan_reports_no_changes_for_same_ref() -> std::io::Result<()> 
 
     assert!(success, "proof --plan failed. stderr: {stderr}");
     let value: serde_json::Value =
-        serde_json::from_str(&stdout).expect("proof --plan should emit JSON");
+        serde_json::from_str(&stdout).context("proof --plan should emit JSON")?;
 
     assert_eq!(value["schema"], "tokmd.proof_plan.v1");
     assert_eq!(value["ok"], true);
     assert_eq!(value["profile"], "affected");
     assert_eq!(value["base"], "HEAD");
     assert_eq!(value["head"], "HEAD");
-    assert!(value["commands"].as_array().unwrap().is_empty());
-    assert!(value["unknown_files"].as_array().unwrap().is_empty());
+    assert_eq!(value["commands"], serde_json::json!([]));
+    assert_eq!(value["unknown_files"], serde_json::json!([]));
     Ok(())
 }
 
 #[test]
 fn proof_artifacts_check_accepts_generated_executor_artifacts() -> std::io::Result<()> {
-    let temp = tempfile::tempdir().expect("tempdir");
+    let temp = tempfile::tempdir()?;
     let summary_path = temp.path().join("executor-summary.json");
     let manifest_path = temp.path().join("executor-manifest.json");
-    let summary_arg = summary_path.to_string_lossy().to_string();
-    let manifest_arg = manifest_path.to_string_lossy().to_string();
+    let summary_arg = fixture_arg(&summary_path)?;
+    let manifest_arg = fixture_arg(&manifest_path)?;
 
     let (_stdout, stderr, success) = run_xtask(&[
         "proof",
@@ -2371,9 +2352,9 @@ fn proof_artifacts_check_accepts_generated_executor_artifacts() -> std::io::Resu
         "HEAD",
         "--plan",
         "--executor-summary",
-        &summary_arg,
+        summary_arg,
         "--executor-manifest",
-        &manifest_arg,
+        manifest_arg,
     ])?;
     assert!(
         success,
@@ -2383,9 +2364,9 @@ fn proof_artifacts_check_accepts_generated_executor_artifacts() -> std::io::Resu
     let (stdout, stderr, success) = run_xtask(&[
         "proof-artifacts-check",
         "--executor-summary",
-        &summary_arg,
+        summary_arg,
         "--executor-manifest",
-        &manifest_arg,
+        manifest_arg,
     ])?;
 
     assert!(success, "proof-artifacts-check failed. stderr: {stderr}");
@@ -2502,9 +2483,9 @@ fn proof_plan_rejects_zero_executor_max_commands() -> std::io::Result<()> {
 
 #[test]
 fn local_required_execution_requires_explicit_local_opt_in() -> std::io::Result<()> {
-    let temp = tempfile::tempdir().expect("tempdir");
+    let temp = tempfile::tempdir()?;
     let summary_path = temp.path().join("proof-run-summary.json");
-    let summary_arg = summary_path.to_string_lossy().to_string();
+    let summary_arg = fixture_arg(&summary_path)?;
 
     let (_stdout, stderr, success) = run_xtask(&[
         "proof",
@@ -2516,7 +2497,7 @@ fn local_required_execution_requires_explicit_local_opt_in() -> std::io::Result<
         "HEAD",
         "--run-required",
         "--proof-run-summary",
-        &summary_arg,
+        summary_arg,
     ])?;
 
     assert!(
@@ -2536,9 +2517,9 @@ fn local_required_execution_requires_explicit_local_opt_in() -> std::io::Result<
 
 #[test]
 fn ci_required_execution_requires_explicit_ci_opt_in() -> std::io::Result<()> {
-    let temp = tempfile::tempdir().expect("tempdir");
+    let temp = tempfile::tempdir()?;
     let summary_path = temp.path().join("proof-run-summary.json");
-    let summary_arg = summary_path.to_string_lossy().to_string();
+    let summary_arg = fixture_arg(&summary_path)?;
 
     let (_stdout, stderr, success) = run_xtask_with_env(
         &[
@@ -2551,7 +2532,7 @@ fn ci_required_execution_requires_explicit_ci_opt_in() -> std::io::Result<()> {
             "HEAD",
             "--run-required",
             "--proof-run-summary",
-            &summary_arg,
+            summary_arg,
         ],
         &[("CI", "true")],
     )?;
@@ -2607,7 +2588,7 @@ chmod 700 "$3"
     let path =
         std::env::join_paths(std::iter::once(root.to_owned()).chain(std::env::split_paths(&path)))?;
     let result = Command::new(&xtask)
-        .current_dir(workspace_root())
+        .current_dir(workspace_root()?)
         .env_remove("CI")
         .env("PATH", path)
         .env("REPLACEMENT", replacement)
@@ -2787,10 +2768,10 @@ reason = "npm fixture"
 }
 
 #[test]
-fn local_required_execution_can_write_zero_command_summary() -> std::io::Result<()> {
-    let temp = tempfile::tempdir().expect("tempdir");
+fn local_required_execution_can_write_zero_command_summary() -> Result<()> {
+    let temp = tempfile::tempdir()?;
     let summary_path = temp.path().join("proof-run-summary.json");
-    let summary_arg = summary_path.to_string_lossy().to_string();
+    let summary_arg = fixture_arg(&summary_path)?;
 
     let (stdout, stderr, success) = run_xtask(&[
         "proof",
@@ -2803,17 +2784,17 @@ fn local_required_execution_can_write_zero_command_summary() -> std::io::Result<
         "--run-required",
         "--allow-local-required-execution",
         "--proof-run-summary",
-        &summary_arg,
+        summary_arg,
     ])?;
 
     assert!(success, "local required execution failed. stderr: {stderr}");
     let value: serde_json::Value =
-        serde_json::from_str(&stdout).expect("proof run should still emit JSON plan");
+        serde_json::from_str(&stdout).context("proof run should still emit JSON plan")?;
     assert_eq!(value["schema"], "tokmd.proof_plan.v1");
 
-    let summary = fs::read_to_string(summary_path).expect("summary should be written");
+    let summary = fs::read_to_string(&summary_path).context("summary should be written")?;
     let summary: serde_json::Value =
-        serde_json::from_str(&summary).expect("summary should be valid JSON");
+        serde_json::from_str(&summary).context("summary should be valid JSON")?;
     assert_eq!(summary["schema"], "tokmd.proof_run_summary.v1");
     assert_eq!(summary["status"], "passed");
     assert_eq!(summary["execution_status"], "executed");
@@ -2828,12 +2809,12 @@ fn local_required_execution_can_write_zero_command_summary() -> std::io::Result<
     assert_eq!(summary["counts"]["executed"], 0);
     assert_eq!(summary["counts"]["passed"], 0);
     assert_eq!(summary["counts"]["failed"], 0);
-    assert!(summary["entries"].as_array().unwrap().is_empty());
+    assert_eq!(summary["entries"], serde_json::json!([]));
 
     let (stdout, stderr, success) = run_xtask(&[
         "proof-run-artifacts-check",
         "--proof-run-summary",
-        &summary_arg,
+        summary_arg,
     ])?;
     assert!(
         success,
@@ -2849,15 +2830,19 @@ fn local_required_execution_can_write_zero_command_summary() -> std::io::Result<
         .join("runs")
         .join("25502593070")
         .join("proof-run-observation.json");
-    fs::create_dir_all(observation_path.parent().unwrap())
-        .expect("proof-run observation parent should be writable");
-    let observation_arg = observation_path.to_string_lossy().to_string();
+    fs::create_dir_all(
+        observation_path
+            .parent()
+            .context("observation path has no parent")?,
+    )
+    .context("proof-run observation parent should be writable")?;
+    let observation_arg = fixture_arg(&observation_path)?;
     let (stdout, stderr, success) = run_xtask(&[
         "proof-run-observation",
         "--proof-run-summary",
-        &summary_arg,
+        summary_arg,
         "--output",
-        &observation_arg,
+        observation_arg,
     ])?;
     assert!(success, "proof-run-observation failed. stderr: {stderr}");
     assert!(
@@ -2865,32 +2850,32 @@ fn local_required_execution_can_write_zero_command_summary() -> std::io::Result<
         "stdout: {stdout}"
     );
     let observation =
-        fs::read_to_string(observation_path).expect("proof-run observation should be written");
+        fs::read_to_string(&observation_path).context("proof-run observation should be written")?;
     let observation: serde_json::Value =
-        serde_json::from_str(&observation).expect("observation should be valid JSON");
+        serde_json::from_str(&observation).context("observation should be valid JSON")?;
     assert_eq!(observation["schema"], "tokmd.proof_run_observation.v1");
     assert_eq!(observation["execution_status"], "executed");
     assert_eq!(observation["counts"]["executed"], 0);
-    assert!(observation["scopes"].as_array().unwrap().is_empty());
+    assert_eq!(observation["scopes"], serde_json::json!([]));
 
     let (stdout, stderr, success) = run_xtask(&[
         "proof-run-observations-summary",
         "--observation",
-        &observation_arg,
+        observation_arg,
     ])?;
     assert!(
         success,
         "proof-run-observations-summary failed. stderr: {stderr}"
     );
     let collection: serde_json::Value =
-        serde_json::from_str(&stdout).expect("proof-run collection should be valid JSON");
+        serde_json::from_str(&stdout).context("proof-run collection should be valid JSON")?;
     assert_eq!(
         collection["schema"],
         "tokmd.proof_run_observation_collection.v1"
     );
     assert_eq!(collection["counts"]["observations"], 1);
     assert_eq!(collection["counts"]["executed"], 0);
-    assert!(collection["scopes"].as_array().unwrap().is_empty());
+    assert_eq!(collection["scopes"], serde_json::json!([]));
     assert_eq!(collection["profiles"][0]["profile"], "affected");
     assert_eq!(collection["guards"][0]["observations"], 1);
     assert!(
@@ -2903,22 +2888,22 @@ fn local_required_execution_can_write_zero_command_summary() -> std::io::Result<
         &source_runs_path,
         r#"[{"databaseId":25502593070,"event":"pull_request","headBranch":"main","headSha":"abc123","createdAt":"2026-05-07T14:46:00Z","url":"https://github.com/EffortlessMetrics/tokmd/actions/runs/25502593070"},{"databaseId":25502593071,"event":"pull_request","headBranch":"feature","headSha":"def456","createdAt":"2026-05-07T14:47:00Z","url":"https://github.com/EffortlessMetrics/tokmd/actions/runs/25502593071"}]"#,
     )
-    .expect("source proof runs JSON should be writable");
-    let source_runs_arg = source_runs_path.to_string_lossy().to_string();
+    .context("source proof runs JSON should be writable")?;
+    let source_runs_arg = fixture_arg(&source_runs_path)?;
     let (stdout, stderr, success) = run_xtask(&[
         "proof-run-observations-summary",
         "--observation",
-        &observation_arg,
+        observation_arg,
         "--source-runs-json",
-        &source_runs_arg,
+        source_runs_arg,
     ])?;
     assert!(
         success,
         "proof-run-observations-summary --source-runs-json failed. stderr: {stderr}"
     );
     let collection: serde_json::Value =
-        serde_json::from_str(&stdout).expect("source-run collection should be valid JSON");
-    let expected_source = source_runs_path.to_string_lossy().replace('\\', "/");
+        serde_json::from_str(&stdout).context("source-run collection should be valid JSON")?;
+    let expected_source = source_runs_arg.replace('\\', "/");
     assert_eq!(collection["window"]["source"], expected_source);
     assert_eq!(collection["window"]["expected_runs"], 2);
     assert_eq!(collection["window"]["observed_runs"], 1);
@@ -2932,14 +2917,14 @@ fn local_required_execution_can_write_zero_command_summary() -> std::io::Result<
     let (stdout, stderr, success) = run_xtask(&[
         "proof-run-observations-summary",
         "--observations-dir",
-        &temp.path().to_string_lossy(),
+        fixture_arg(temp.path())?,
     ])?;
     assert!(
         success,
         "proof-run-observations-summary --observations-dir failed. stderr: {stderr}"
     );
-    let collection: serde_json::Value =
-        serde_json::from_str(&stdout).expect("directory proof-run collection should be valid JSON");
+    let collection: serde_json::Value = serde_json::from_str(&stdout)
+        .context("directory proof-run collection should be valid JSON")?;
     assert_eq!(
         collection["schema"],
         "tokmd.proof_run_observation_collection.v1"
@@ -2947,25 +2932,25 @@ fn local_required_execution_can_write_zero_command_summary() -> std::io::Result<
     assert_eq!(collection["counts"]["observations"], 1);
 
     let collection_path = temp.path().join("proof-run-observation-collection.json");
-    let collection_arg = collection_path.to_string_lossy().to_string();
+    let collection_arg = fixture_arg(&collection_path)?;
     let summary_md_path = temp.path().join("proof-run-observation-collection.md");
-    let summary_md_arg = summary_md_path.to_string_lossy().to_string();
+    let summary_md_arg = fixture_arg(&summary_md_path)?;
     let (stdout, stderr, success) = run_xtask(&[
         "proof-run-observations-summary",
         "--observation",
-        &observation_arg,
+        observation_arg,
         "--output",
-        &collection_arg,
+        collection_arg,
         "--summary-md",
-        &summary_md_arg,
+        summary_md_arg,
     ])?;
     assert!(
         success,
         "proof-run-observations-summary --summary-md failed. stderr: {stderr}"
     );
     assert!(stdout.contains("wrote"), "stdout: {stdout}");
-    let summary_md =
-        fs::read_to_string(summary_md_path).expect("proof-run summary markdown should be written");
+    let summary_md = fs::read_to_string(summary_md_path)
+        .context("proof-run summary markdown should be written")?;
     assert!(
         summary_md.contains("# Proof Run Observation Collection"),
         "{summary_md}"
@@ -2979,11 +2964,11 @@ fn local_required_execution_can_write_zero_command_summary() -> std::io::Result<
 
 #[test]
 fn local_execute_requires_explicit_local_opt_in() -> std::io::Result<()> {
-    let temp = tempfile::tempdir().expect("tempdir");
+    let temp = tempfile::tempdir()?;
     let summary_path = temp.path().join("executor-summary.json");
     let manifest_path = temp.path().join("executor-manifest.json");
-    let summary_arg = summary_path.to_string_lossy().to_string();
-    let manifest_arg = manifest_path.to_string_lossy().to_string();
+    let summary_arg = fixture_arg(&summary_path)?;
+    let manifest_arg = fixture_arg(&manifest_path)?;
 
     let (_stdout, stderr, success) = run_xtask(&[
         "proof",
@@ -2996,9 +2981,9 @@ fn local_execute_requires_explicit_local_opt_in() -> std::io::Result<()> {
         "--executor-mode",
         "execute",
         "--executor-summary",
-        &summary_arg,
+        summary_arg,
         "--executor-manifest",
-        &manifest_arg,
+        manifest_arg,
     ])?;
 
     assert!(!success, "local execute should require explicit opt-in");
@@ -3010,12 +2995,12 @@ fn local_execute_requires_explicit_local_opt_in() -> std::io::Result<()> {
 }
 
 #[test]
-fn local_execute_can_write_zero_command_executor_artifacts() -> std::io::Result<()> {
-    let temp = tempfile::tempdir().expect("tempdir");
+fn local_execute_can_write_zero_command_executor_artifacts() -> Result<()> {
+    let temp = tempfile::tempdir()?;
     let summary_path = temp.path().join("executor-summary.json");
     let manifest_path = temp.path().join("executor-manifest.json");
-    let summary_arg = summary_path.to_string_lossy().to_string();
-    let manifest_arg = manifest_path.to_string_lossy().to_string();
+    let summary_arg = fixture_arg(&summary_path)?;
+    let manifest_arg = fixture_arg(&manifest_path)?;
 
     let (stdout, stderr, success) = run_xtask(&[
         "proof",
@@ -3029,19 +3014,19 @@ fn local_execute_can_write_zero_command_executor_artifacts() -> std::io::Result<
         "execute",
         "--allow-local-evidence-execution",
         "--executor-summary",
-        &summary_arg,
+        summary_arg,
         "--executor-manifest",
-        &manifest_arg,
+        manifest_arg,
     ])?;
 
     assert!(success, "local execute failed. stderr: {stderr}");
     let value: serde_json::Value =
-        serde_json::from_str(&stdout).expect("proof execute should still emit JSON plan");
+        serde_json::from_str(&stdout).context("proof execute should still emit JSON plan")?;
     assert_eq!(value["schema"], "tokmd.proof_plan.v1");
 
-    let summary = fs::read_to_string(summary_path).expect("summary should be written");
+    let summary = fs::read_to_string(&summary_path).context("summary should be written")?;
     let summary: serde_json::Value =
-        serde_json::from_str(&summary).expect("summary should be valid JSON");
+        serde_json::from_str(&summary).context("summary should be valid JSON")?;
     assert_eq!(summary["mode"], "execute");
     assert_eq!(summary["execution_status"], "executed");
     assert_eq!(summary["execution_guard"]["enabled"], true);
@@ -3052,9 +3037,9 @@ fn local_execute_can_write_zero_command_executor_artifacts() -> std::io::Result<
     assert_eq!(summary["counts"]["executed"], 0);
     assert_eq!(summary["counts"]["failed"], 0);
 
-    let manifest = fs::read_to_string(manifest_path).expect("manifest should be written");
+    let manifest = fs::read_to_string(&manifest_path).context("manifest should be written")?;
     let manifest: serde_json::Value =
-        serde_json::from_str(&manifest).expect("manifest should be valid JSON");
+        serde_json::from_str(&manifest).context("manifest should be valid JSON")?;
     assert_eq!(manifest["mode"], "execute");
     assert_eq!(manifest["selection"]["selected"], 0);
     assert_eq!(manifest["selection"]["executed"], 0);
@@ -3062,9 +3047,9 @@ fn local_execute_can_write_zero_command_executor_artifacts() -> std::io::Result<
     let (stdout, stderr, success) = run_xtask(&[
         "proof-execution-artifacts-check",
         "--executor-summary",
-        &summary_arg,
+        summary_arg,
         "--executor-manifest",
-        &manifest_arg,
+        manifest_arg,
     ])?;
     assert!(
         success,
@@ -3080,17 +3065,21 @@ fn local_execute_can_write_zero_command_executor_artifacts() -> std::io::Result<
         .join("runs")
         .join("25502593070")
         .join("proof-executor-observation.json");
-    fs::create_dir_all(observation_path.parent().unwrap())
-        .expect("observation parent should be writable");
-    let observation_arg = observation_path.to_string_lossy().to_string();
+    fs::create_dir_all(
+        observation_path
+            .parent()
+            .context("observation path has no parent")?,
+    )
+    .context("observation parent should be writable")?;
+    let observation_arg = fixture_arg(&observation_path)?;
     let (stdout, stderr, success) = run_xtask(&[
         "proof-execution-observation",
         "--executor-summary",
-        &summary_arg,
+        summary_arg,
         "--executor-manifest",
-        &manifest_arg,
+        manifest_arg,
         "--output",
-        &observation_arg,
+        observation_arg,
     ])?;
     assert!(
         success,
@@ -3100,34 +3089,39 @@ fn local_execute_can_write_zero_command_executor_artifacts() -> std::io::Result<
         stdout.contains("Proof execution observation OK"),
         "stdout: {stdout}"
     );
-    let observation = fs::read_to_string(observation_path).expect("observation should be written");
+    let observation =
+        fs::read_to_string(&observation_path).context("observation should be written")?;
     let observation: serde_json::Value =
-        serde_json::from_str(&observation).expect("observation should be valid JSON");
+        serde_json::from_str(&observation).context("observation should be valid JSON")?;
     assert_eq!(observation["schema"], "tokmd.proof_executor_observation.v1");
     assert_eq!(observation["execution_status"], "executed");
     assert_eq!(observation["counts"]["selected"], 0);
     assert_eq!(observation["counts"]["executed"], 0);
-    assert!(observation["scopes"].as_array().unwrap().is_empty());
+    assert_eq!(observation["scopes"], serde_json::json!([]));
 
     let (stdout, stderr, success) = run_xtask(&[
         "proof-execution-observations-summary",
         "--observation",
-        &observation_arg,
+        observation_arg,
     ])?;
     assert!(
         success,
         "proof-execution-observations-summary failed. stderr: {stderr}"
     );
     let collection: serde_json::Value =
-        serde_json::from_str(&stdout).expect("collection should be valid JSON");
+        serde_json::from_str(&stdout).context("collection should be valid JSON")?;
     assert_eq!(
         collection["schema"],
         "tokmd.proof_executor_observation_collection.v1"
     );
     assert_eq!(collection["counts"]["observations"], 1);
     assert_eq!(collection["counts"]["executed"], 0);
-    assert!(collection["scopes"].as_array().unwrap().is_empty());
-    assert_eq!(collection["sources"].as_array().unwrap().len(), 1);
+    assert_eq!(collection["scopes"], serde_json::json!([]));
+    let sources = collection
+        .get("sources")
+        .and_then(serde_json::Value::as_array)
+        .context("collection sources should be an array")?;
+    assert_eq!(sources.len(), 1);
     assert!(
         collection.get("window").is_none(),
         "source-run window should be omitted unless requested: {collection}"
@@ -3138,22 +3132,22 @@ fn local_execute_can_write_zero_command_executor_artifacts() -> std::io::Result<
         &source_runs_path,
         r#"[{"databaseId":25502593070,"event":"pull_request","headBranch":"main","headSha":"abc123","createdAt":"2026-05-07T14:46:00Z","url":"https://github.com/EffortlessMetrics/tokmd/actions/runs/25502593070"},{"databaseId":25502593071,"event":"pull_request","headBranch":"feature","headSha":"def456","createdAt":"2026-05-07T14:47:00Z","url":"https://github.com/EffortlessMetrics/tokmd/actions/runs/25502593071"}]"#,
     )
-    .expect("source runs JSON should be writable");
-    let source_runs_arg = source_runs_path.to_string_lossy().to_string();
+    .context("source runs JSON should be writable")?;
+    let source_runs_arg = fixture_arg(&source_runs_path)?;
     let (stdout, stderr, success) = run_xtask(&[
         "proof-execution-observations-summary",
         "--observation",
-        &observation_arg,
+        observation_arg,
         "--source-runs-json",
-        &source_runs_arg,
+        source_runs_arg,
     ])?;
     assert!(
         success,
         "proof-execution-observations-summary --source-runs-json failed. stderr: {stderr}"
     );
     let collection: serde_json::Value =
-        serde_json::from_str(&stdout).expect("source-run collection should be valid JSON");
-    let expected_source = source_runs_path.to_string_lossy().replace('\\', "/");
+        serde_json::from_str(&stdout).context("source-run collection should be valid JSON")?;
+    let expected_source = source_runs_arg.replace('\\', "/");
     assert_eq!(collection["window"]["source"], expected_source);
     assert_eq!(collection["window"]["expected_runs"], 2);
     assert_eq!(collection["window"]["observed_runs"], 1);
@@ -3167,14 +3161,14 @@ fn local_execute_can_write_zero_command_executor_artifacts() -> std::io::Result<
     let (stdout, stderr, success) = run_xtask(&[
         "proof-execution-observations-summary",
         "--observations-dir",
-        &temp.path().to_string_lossy(),
+        fixture_arg(temp.path())?,
     ])?;
     assert!(
         success,
         "proof-execution-observations-summary --observations-dir failed. stderr: {stderr}"
     );
     let collection: serde_json::Value =
-        serde_json::from_str(&stdout).expect("directory collection should be valid JSON");
+        serde_json::from_str(&stdout).context("directory collection should be valid JSON")?;
     assert_eq!(
         collection["schema"],
         "tokmd.proof_executor_observation_collection.v1"
@@ -3185,24 +3179,25 @@ fn local_execute_can_write_zero_command_executor_artifacts() -> std::io::Result<
     let collection_path = temp
         .path()
         .join("proof-executor-observation-collection.json");
-    let collection_arg = collection_path.to_string_lossy().to_string();
+    let collection_arg = fixture_arg(&collection_path)?;
     let summary_path = temp.path().join("proof-executor-observation-collection.md");
-    let summary_md_arg = summary_path.to_string_lossy().to_string();
+    let summary_md_arg = fixture_arg(&summary_path)?;
     let (stdout, stderr, success) = run_xtask(&[
         "proof-execution-observations-summary",
         "--observation",
-        &observation_arg,
+        observation_arg,
         "--output",
-        &collection_arg,
+        collection_arg,
         "--summary-md",
-        &summary_md_arg,
+        summary_md_arg,
     ])?;
     assert!(
         success,
         "proof-execution-observations-summary --summary-md failed. stderr: {stderr}"
     );
     assert!(stdout.contains("wrote"), "stdout: {stdout}");
-    let summary_md = fs::read_to_string(summary_path).expect("summary markdown should be written");
+    let summary_md =
+        fs::read_to_string(summary_path).context("summary markdown should be written")?;
     assert!(
         summary_md.contains("# Proof Executor Observation Collection"),
         "{summary_md}"
@@ -3217,22 +3212,22 @@ fn local_execute_can_write_zero_command_executor_artifacts() -> std::io::Result<
         &collector_runs_path,
         r#"[{"databaseId":25502593070,"event":"workflow_dispatch","headBranch":"main","headSha":"abc123","createdAt":"2026-05-07T14:46:00Z","url":"https://github.com/EffortlessMetrics/tokmd/actions/runs/25502593070"}]"#,
     )
-    .expect("collector runs JSON should be writable");
-    let collector_runs_arg = collector_runs_path.to_string_lossy().to_string();
+    .context("collector runs JSON should be writable")?;
+    let collector_runs_arg = fixture_arg(&collector_runs_path)?;
     let readiness_path = temp.path().join("proof-executor-promotion-readiness.json");
-    let readiness_arg = readiness_path.to_string_lossy().to_string();
+    let readiness_arg = fixture_arg(&readiness_path)?;
     let (stdout, stderr, success) = run_xtask(&[
         "proof-execution-observations-summary",
         "--observation",
-        &observation_arg,
+        observation_arg,
         "--output",
-        &collection_arg,
+        collection_arg,
         "--collector-runs-json",
-        &collector_runs_arg,
+        collector_runs_arg,
         "--min-passing-collector-runs",
         "1",
         "--promotion-readiness",
-        &readiness_arg,
+        readiness_arg,
     ])?;
     assert!(
         success,
@@ -3240,9 +3235,9 @@ fn local_execute_can_write_zero_command_executor_artifacts() -> std::io::Result<
     );
     assert!(stdout.contains("promotion-readiness"), "stdout: {stdout}");
     let readiness =
-        fs::read_to_string(readiness_path).expect("promotion readiness should be written");
+        fs::read_to_string(readiness_path).context("promotion readiness should be written")?;
     let readiness: serde_json::Value =
-        serde_json::from_str(&readiness).expect("readiness should be valid JSON");
+        serde_json::from_str(&readiness).context("readiness should be valid JSON")?;
     assert_eq!(
         readiness["schema"],
         "tokmd.proof_executor_promotion_readiness.v1"
@@ -3253,7 +3248,7 @@ fn local_execute_can_write_zero_command_executor_artifacts() -> std::io::Result<
     let (_stdout, stderr, success) = run_xtask(&[
         "proof-execution-observations-summary",
         "--observation",
-        &observation_arg,
+        observation_arg,
         "--min-executed",
         "1",
     ])?;
@@ -3266,9 +3261,9 @@ fn local_execute_can_write_zero_command_executor_artifacts() -> std::io::Result<
     let (_stdout, stderr, success) = run_xtask(&[
         "proof-artifacts-check",
         "--executor-summary",
-        &summary_arg,
+        summary_arg,
         "--executor-manifest",
-        &manifest_arg,
+        manifest_arg,
     ])?;
     assert!(
         !success,
@@ -3282,15 +3277,16 @@ fn local_execute_can_write_zero_command_executor_artifacts() -> std::io::Result<
 }
 
 #[test]
-fn fast_proof_plan_includes_policy_and_guardrails() -> std::io::Result<()> {
+fn fast_proof_plan_includes_policy_and_guardrails() -> Result<()> {
     let (stdout, stderr, success) = run_xtask(&["proof", "--profile", "fast", "--plan"])?;
 
     assert!(success, "proof fast --plan failed. stderr: {stderr}");
     let value: serde_json::Value =
-        serde_json::from_str(&stdout).expect("proof fast --plan should emit JSON");
-    let commands = value["commands"]
-        .as_array()
-        .expect("commands should be array");
+        serde_json::from_str(&stdout).context("proof fast --plan should emit JSON")?;
+    let commands = value
+        .get("commands")
+        .and_then(serde_json::Value::as_array)
+        .context("commands should be an array")?;
 
     assert_eq!(value["profile"], "fast");
     assert!(
@@ -3312,10 +3308,10 @@ fn fast_proof_plan_includes_policy_and_guardrails() -> std::io::Result<()> {
 }
 
 #[test]
-fn proof_plan_writes_markdown_summary_artifact() -> std::io::Result<()> {
-    let temp = tempfile::tempdir().expect("tempdir");
+fn proof_plan_writes_markdown_summary_artifact() -> Result<()> {
+    let temp = tempfile::tempdir()?;
     let summary_path = temp.path().join("proof-plan.md");
-    let summary_arg = summary_path.to_string_lossy().to_string();
+    let summary_arg = fixture_arg(&summary_path)?;
     let (stdout, stderr, success) = run_xtask(&[
         "proof",
         "--profile",
@@ -3326,15 +3322,15 @@ fn proof_plan_writes_markdown_summary_artifact() -> std::io::Result<()> {
         "HEAD",
         "--plan",
         "--summary-md",
-        &summary_arg,
+        summary_arg,
     ])?;
 
     assert!(success, "proof --summary-md failed. stderr: {stderr}");
     let value: serde_json::Value =
-        serde_json::from_str(&stdout).expect("proof --plan should still emit JSON");
+        serde_json::from_str(&stdout).context("proof --plan should still emit JSON")?;
     assert_eq!(value["schema"], "tokmd.proof_plan.v1");
 
-    let summary = fs::read_to_string(summary_path).expect("summary should be written");
+    let summary = fs::read_to_string(summary_path).context("summary should be written")?;
     assert!(summary.contains("## Proof Plan Summary"));
     assert!(summary.contains("No proof commands planned."));
     assert!(!summary.contains("### Executor Guard"));
@@ -3342,12 +3338,12 @@ fn proof_plan_writes_markdown_summary_artifact() -> std::io::Result<()> {
 }
 
 #[test]
-fn proof_plan_markdown_summary_includes_executor_guard_when_requested() -> std::io::Result<()> {
-    let temp = tempfile::tempdir().expect("tempdir");
+fn proof_plan_markdown_summary_includes_executor_guard_when_requested() -> Result<()> {
+    let temp = tempfile::tempdir()?;
     let summary_path = temp.path().join("proof-plan.md");
-    let summary_arg = summary_path.to_string_lossy().to_string();
+    let summary_arg = fixture_arg(&summary_path)?;
     let executor_path = temp.path().join("executor-summary.json");
-    let executor_arg = executor_path.to_string_lossy().to_string();
+    let executor_arg = fixture_arg(&executor_path)?;
     let (_stdout, stderr, success) = run_xtask_with_env(
         &[
             "proof",
@@ -3359,9 +3355,9 @@ fn proof_plan_markdown_summary_includes_executor_guard_when_requested() -> std::
             "HEAD",
             "--plan",
             "--summary-md",
-            &summary_arg,
+            summary_arg,
             "--executor-summary",
-            &executor_arg,
+            executor_arg,
             "--executor-mode",
             "dry-run",
         ],
@@ -3372,7 +3368,7 @@ fn proof_plan_markdown_summary_includes_executor_guard_when_requested() -> std::
         success,
         "proof --summary-md with executor summary failed. stderr: {stderr}"
     );
-    let summary = fs::read_to_string(summary_path).expect("summary should be written");
+    let summary = fs::read_to_string(summary_path).context("summary should be written")?;
     assert!(summary.contains("### Executor Guard"));
     assert!(summary.contains("| Mode | `dry_run` |"));
     assert!(summary.contains("| Guard enabled | `false` |"));
@@ -3380,19 +3376,20 @@ fn proof_plan_markdown_summary_includes_executor_guard_when_requested() -> std::
     assert!(summary.contains("ci_requires_--allow-ci-evidence-execution"));
     assert!(summary.contains("| Executed commands | 0 |"));
 
-    let executor = fs::read_to_string(executor_path).expect("executor summary should be written");
+    let executor =
+        fs::read_to_string(executor_path).context("executor summary should be written")?;
     let executor: serde_json::Value =
-        serde_json::from_str(&executor).expect("executor summary should be valid JSON");
+        serde_json::from_str(&executor).context("executor summary should be valid JSON")?;
     assert_eq!(executor["execution_guard"]["enabled"], false);
     assert_eq!(executor["counts"]["executed"], 0);
     Ok(())
 }
 
 #[test]
-fn proof_plan_writes_evidence_json_artifact() -> std::io::Result<()> {
-    let temp = tempfile::tempdir().expect("tempdir");
+fn proof_plan_writes_evidence_json_artifact() -> Result<()> {
+    let temp = tempfile::tempdir()?;
     let evidence_path = temp.path().join("proof-evidence.json");
-    let evidence_arg = evidence_path.to_string_lossy().to_string();
+    let evidence_arg = fixture_arg(&evidence_path)?;
     let (stdout, stderr, success) = run_xtask(&[
         "proof",
         "--profile",
@@ -3403,31 +3400,31 @@ fn proof_plan_writes_evidence_json_artifact() -> std::io::Result<()> {
         "HEAD",
         "--plan",
         "--evidence-json",
-        &evidence_arg,
+        evidence_arg,
     ])?;
 
     assert!(success, "proof --evidence-json failed. stderr: {stderr}");
     let value: serde_json::Value =
-        serde_json::from_str(&stdout).expect("proof --plan should still emit JSON");
+        serde_json::from_str(&stdout).context("proof --plan should still emit JSON")?;
     assert_eq!(value["schema"], "tokmd.proof_plan.v1");
 
-    let evidence = fs::read_to_string(evidence_path).expect("evidence should be written");
+    let evidence = fs::read_to_string(evidence_path).context("evidence should be written")?;
     let evidence: serde_json::Value =
-        serde_json::from_str(&evidence).expect("evidence should be valid JSON");
+        serde_json::from_str(&evidence).context("evidence should be valid JSON")?;
     assert_eq!(evidence["schema"], "tokmd.proof_evidence_plan.v1");
     assert_eq!(evidence["status"], "planned");
     assert_eq!(evidence["execution_status"], "not_executed");
     assert_eq!(evidence["counts"]["coverage"]["executed"], 0);
     assert_eq!(evidence["counts"]["mutation"]["executed"], 0);
-    assert!(evidence["entries"].as_array().unwrap().is_empty());
+    assert_eq!(evidence["entries"], serde_json::json!([]));
     Ok(())
 }
 
 #[test]
-fn proof_plan_writes_executor_summary_artifact() -> std::io::Result<()> {
-    let temp = tempfile::tempdir().expect("tempdir");
+fn proof_plan_writes_executor_summary_artifact() -> Result<()> {
+    let temp = tempfile::tempdir()?;
     let executor_path = temp.path().join("executor-summary.json");
-    let executor_arg = executor_path.to_string_lossy().to_string();
+    let executor_arg = fixture_arg(&executor_path)?;
     let (stdout, stderr, success) = run_xtask(&[
         "proof",
         "--profile",
@@ -3438,17 +3435,18 @@ fn proof_plan_writes_executor_summary_artifact() -> std::io::Result<()> {
         "HEAD",
         "--plan",
         "--executor-summary",
-        &executor_arg,
+        executor_arg,
     ])?;
 
     assert!(success, "proof --executor-summary failed. stderr: {stderr}");
     let value: serde_json::Value =
-        serde_json::from_str(&stdout).expect("proof --plan should still emit JSON");
+        serde_json::from_str(&stdout).context("proof --plan should still emit JSON")?;
     assert_eq!(value["schema"], "tokmd.proof_plan.v1");
 
-    let summary = fs::read_to_string(executor_path).expect("executor summary should be written");
+    let summary =
+        fs::read_to_string(executor_path).context("executor summary should be written")?;
     let summary: serde_json::Value =
-        serde_json::from_str(&summary).expect("executor summary should be valid JSON");
+        serde_json::from_str(&summary).context("executor summary should be valid JSON")?;
     assert_eq!(summary["schema"], "tokmd.proof_executor_summary.v1");
     assert_eq!(summary["mode"], "prototype");
     assert_eq!(summary["status"], "prototype");
@@ -3469,22 +3467,22 @@ fn proof_plan_writes_executor_summary_artifact() -> std::io::Result<()> {
     assert_eq!(summary["counts"]["selected"], 0);
     assert_eq!(summary["counts"]["dry_run"], 0);
     assert_eq!(summary["counts"]["executed"], 0);
-    assert!(summary["entries"].as_array().unwrap().is_empty());
+    assert_eq!(summary["entries"], serde_json::json!([]));
     Ok(())
 }
 
 #[test]
-fn proof_plan_writes_executor_manifest_artifact() -> std::io::Result<()> {
-    let temp = tempfile::tempdir().expect("tempdir");
+fn proof_plan_writes_executor_manifest_artifact() -> Result<()> {
+    let temp = tempfile::tempdir()?;
     let manifest_path = temp.path().join("executor-manifest.json");
-    let manifest_arg = manifest_path.to_string_lossy().to_string();
+    let manifest_arg = fixture_arg(&manifest_path)?;
     let (stdout, stderr, success) = run_xtask(&[
         "proof",
         "--profile",
         "deep",
         "--plan",
         "--executor-manifest",
-        &manifest_arg,
+        manifest_arg,
         "--executor-mode",
         "dry-run",
     ])?;
@@ -3494,13 +3492,14 @@ fn proof_plan_writes_executor_manifest_artifact() -> std::io::Result<()> {
         "proof --executor-manifest failed. stderr: {stderr}"
     );
     let value: serde_json::Value =
-        serde_json::from_str(&stdout).expect("proof --plan should still emit JSON");
+        serde_json::from_str(&stdout).context("proof --plan should still emit JSON")?;
     assert_eq!(value["schema"], "tokmd.proof_plan.v1");
     assert_eq!(value["profile"], "deep");
 
-    let manifest = fs::read_to_string(manifest_path).expect("executor manifest should be written");
+    let manifest =
+        fs::read_to_string(manifest_path).context("executor manifest should be written")?;
     let manifest: serde_json::Value =
-        serde_json::from_str(&manifest).expect("executor manifest should be valid JSON");
+        serde_json::from_str(&manifest).context("executor manifest should be valid JSON")?;
     assert_eq!(manifest["schema"], "tokmd.proof_executor_manifest.v1");
     assert_eq!(manifest["mode"], "dry_run");
     assert_eq!(manifest["family"], "coverage");
@@ -3509,22 +3508,22 @@ fn proof_plan_writes_executor_manifest_artifact() -> std::io::Result<()> {
     assert_eq!(manifest["selection"]["required_included"], false);
     assert_eq!(manifest["selection"]["selected"], 0);
     assert_eq!(manifest["selection"]["executed"], 0);
-    assert!(manifest["commands"].as_array().unwrap().is_empty());
+    assert_eq!(manifest["commands"], serde_json::json!([]));
     Ok(())
 }
 
 #[test]
-fn proof_plan_writes_dry_run_executor_summary_artifact() -> std::io::Result<()> {
-    let temp = tempfile::tempdir().expect("tempdir");
+fn proof_plan_writes_dry_run_executor_summary_artifact() -> Result<()> {
+    let temp = tempfile::tempdir()?;
     let executor_path = temp.path().join("executor-summary.json");
-    let executor_arg = executor_path.to_string_lossy().to_string();
+    let executor_arg = fixture_arg(&executor_path)?;
     let (stdout, stderr, success) = run_xtask(&[
         "proof",
         "--profile",
         "deep",
         "--plan",
         "--executor-summary",
-        &executor_arg,
+        executor_arg,
         "--executor-mode",
         "dry-run",
     ])?;
@@ -3534,13 +3533,14 @@ fn proof_plan_writes_dry_run_executor_summary_artifact() -> std::io::Result<()> 
         "proof --executor-mode dry-run failed. stderr: {stderr}"
     );
     let value: serde_json::Value =
-        serde_json::from_str(&stdout).expect("proof --plan should still emit JSON");
+        serde_json::from_str(&stdout).context("proof --plan should still emit JSON")?;
     assert_eq!(value["schema"], "tokmd.proof_plan.v1");
     assert_eq!(value["profile"], "deep");
 
-    let summary = fs::read_to_string(executor_path).expect("executor summary should be written");
+    let summary =
+        fs::read_to_string(executor_path).context("executor summary should be written")?;
     let summary: serde_json::Value =
-        serde_json::from_str(&summary).expect("executor summary should be valid JSON");
+        serde_json::from_str(&summary).context("executor summary should be valid JSON")?;
     assert_eq!(summary["schema"], "tokmd.proof_executor_summary.v1");
     assert_eq!(summary["mode"], "dry_run");
     assert_eq!(summary["status"], "dry_run");
@@ -3555,15 +3555,15 @@ fn proof_plan_writes_dry_run_executor_summary_artifact() -> std::io::Result<()> 
     assert_eq!(summary["counts"]["selected"], 0);
     assert_eq!(summary["counts"]["required_excluded"], 1);
     assert_eq!(summary["counts"]["executed"], 0);
-    assert!(summary["entries"].as_array().unwrap().is_empty());
+    assert_eq!(summary["entries"], serde_json::json!([]));
     Ok(())
 }
 
 #[test]
-fn ci_executor_summary_requires_explicit_evidence_execution_opt_in() -> std::io::Result<()> {
-    let temp = tempfile::tempdir().expect("tempdir");
+fn ci_executor_summary_requires_explicit_evidence_execution_opt_in() -> Result<()> {
+    let temp = tempfile::tempdir()?;
     let blocked_path = temp.path().join("blocked-executor-summary.json");
-    let blocked_arg = blocked_path.to_string_lossy().to_string();
+    let blocked_arg = fixture_arg(&blocked_path)?;
     let (stdout, stderr, success) = run_xtask_with_env(
         &[
             "proof",
@@ -3575,7 +3575,7 @@ fn ci_executor_summary_requires_explicit_evidence_execution_opt_in() -> std::io:
             "HEAD",
             "--plan",
             "--executor-summary",
-            &blocked_arg,
+            blocked_arg,
         ],
         &[("CI", "true")],
     )?;
@@ -3585,12 +3585,12 @@ fn ci_executor_summary_requires_explicit_evidence_execution_opt_in() -> std::io:
         "CI proof executor summary failed. stderr: {stderr}"
     );
     let value: serde_json::Value =
-        serde_json::from_str(&stdout).expect("proof --plan should still emit JSON");
+        serde_json::from_str(&stdout).context("proof --plan should still emit JSON")?;
     assert_eq!(value["schema"], "tokmd.proof_plan.v1");
 
-    let blocked = fs::read_to_string(blocked_path).expect("executor summary should be written");
+    let blocked = fs::read_to_string(blocked_path).context("executor summary should be written")?;
     let blocked: serde_json::Value =
-        serde_json::from_str(&blocked).expect("executor summary should be valid JSON");
+        serde_json::from_str(&blocked).context("executor summary should be valid JSON")?;
     assert_eq!(blocked["execution_guard"]["ci"], true);
     assert_eq!(blocked["execution_guard"]["enabled"], false);
     assert_eq!(
@@ -3600,7 +3600,7 @@ fn ci_executor_summary_requires_explicit_evidence_execution_opt_in() -> std::io:
     assert_eq!(blocked["counts"]["executed"], 0);
 
     let enabled_path = temp.path().join("enabled-executor-summary.json");
-    let enabled_arg = enabled_path.to_string_lossy().to_string();
+    let enabled_arg = fixture_arg(&enabled_path)?;
     let (_stdout, stderr, success) = run_xtask_with_env(
         &[
             "proof",
@@ -3612,7 +3612,7 @@ fn ci_executor_summary_requires_explicit_evidence_execution_opt_in() -> std::io:
             "HEAD",
             "--plan",
             "--executor-summary",
-            &enabled_arg,
+            enabled_arg,
             "--allow-ci-evidence-execution",
         ],
         &[("CI", "true")],
@@ -3622,9 +3622,9 @@ fn ci_executor_summary_requires_explicit_evidence_execution_opt_in() -> std::io:
         success,
         "CI proof executor summary with opt-in failed. stderr: {stderr}"
     );
-    let enabled = fs::read_to_string(enabled_path).expect("executor summary should be written");
+    let enabled = fs::read_to_string(enabled_path).context("executor summary should be written")?;
     let enabled: serde_json::Value =
-        serde_json::from_str(&enabled).expect("executor summary should be valid JSON");
+        serde_json::from_str(&enabled).context("executor summary should be valid JSON")?;
     assert_eq!(enabled["execution_guard"]["ci"], true);
     assert_eq!(enabled["execution_guard"]["enabled"], true);
     assert_eq!(

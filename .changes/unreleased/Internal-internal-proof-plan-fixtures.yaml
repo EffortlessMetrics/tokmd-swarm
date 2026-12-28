@@ -1,0 +1,3 @@
+component: Internal
+kind: internal
+body: "Give proof-plan tests private output directories and report fixture failures with context. Retire the 138 panic exceptions that covered this suite."
