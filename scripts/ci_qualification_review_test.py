@@ -119,6 +119,43 @@ class ReviewRegressions(unittest.TestCase):
         self.assertIn('uses: EffortlessMetrics/ub-review@', review)
         self.assertIn('tool-bundle: core', review)
 
+    def test_live_gate_restores_reference_dependencies_without_requiring_a_hit(self):
+        policy = dict(jobs((ROOT / '.github/workflows/ci-policy.yml').read_text()))
+        reference = 'ci-gate-contract-reference'
+        live = policy['ci-gate-contract-live-gap']
+        self.assertIn('fixtures/ci-gate-contract/reference-ci.yml', policy[reference])
+        allocate = block(live, 'Allocate live dependency cache budget')
+        restore = block(live, 'Restore reference dependencies (best effort)')
+        verify = block(live, 'Verify live ci.yml matches single-tight gate contract')
+        self.assertIn('id: cache_budget', allocate)
+        self.assertIn("steps.qualification_gate.outcome == 'success'", allocate)
+        self.assertLess(live.index(allocate), live.index(restore))
+        self.assertLess(live.index(restore), live.index('id: phase_budget_3'))
+        self.assertIn('continue-on-error: true', allocate)
+        self.assertIn('continue-on-error: true', restore)
+        self.assertIn("steps.cache_budget.outcome == 'success'", restore)
+        self.assertIn('fromJSON(steps.cache_budget.outputs.minutes', restore)
+        self.assertIn('uses: Swatinem/rust-cache@', restore)
+        self.assertIn(f'shared-key: {reference}\n', restore)
+        self.assertIn("save-if: 'false'", restore)
+        self.assertIn("steps.phase_budget_3.outcome == 'success'", verify)
+        self.assertNotIn('cache', verify)
+        self.assertNotIn('continue-on-error', verify)
+        self.assertIn('cargo xtask ci-gate-contract --check --workflow .github/workflows/ci.yml', verify)
+
+        # With less than three minutes left, preserve the live check's time.
+        for seconds, code in [(170, 124), (600, 0)]:
+            output = self.root / f'allowance-{seconds}'
+            env = dict(os.environ, CI_BUDGET_MONO_NS=str(time.monotonic_ns() + seconds * 10**9),
+                       GITHUB_OUTPUT=str(output))
+            run = subprocess.run(['bash', '-e', '-c', script(allocate)], cwd=ROOT,
+                                 env=env, capture_output=True, text=True, timeout=3)
+            self.assertEqual(run.returncode, code, run.stderr)
+            if code == 0:
+                self.assertEqual(output.read_text(), 'minutes=1\n')
+            else:
+                self.assertFalse(output.exists())
+
     def test_advisory_review_leaves_two_minutes_for_selected_final_reporting(self):
         source = (ROOT / '.github/workflows/ci.yml').read_text()
         env = dict(os.environ, CI_BUDGET_MONO_NS=str(time.monotonic_ns() + 365_000_000_000),
