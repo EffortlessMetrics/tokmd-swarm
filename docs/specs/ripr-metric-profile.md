@@ -133,6 +133,47 @@ turn. Only the affected paths may appear. It checks an exact rename,
 deletion, a file split, both selected basename subsets, and expected
 repository-relative file and module names.
 
+## Checking line counts on the same paths
+
+Pass `--compare-lines` on a full observation to compare the selected
+parent rows with the bytes verified against Git. The normal JSON on
+stdout stays the same. Keep the diagnostic on stderr alongside it.
+
+```bash
+python3 scripts/ripr_metric_profile_proof.py --compare-lines \
+  "$TOKMD" "$RIPR" "$RIPR_HEAD" >profile.json 2>lines.txt
+```
+
+Check the exit status before using either file. The diagnostic identifies
+the RIPR commit and tokmd executable, then shows the selected and tracked
+file counts. Its totals cover only selected files. It lists every path
+where the three counts disagree, in path order, with JSON quoting.
+
+- Parent lines come from the scanner. They include embedded contributions once.
+- LF counts each newline byte, including one per CRLF pair.
+- Physical lines count LF bytes plus one for a nonempty final fragment.
+  Empty files contribute zero.
+
+On [RIPR #22303](https://github.com/EffortlessMetrics/ripr-swarm/compare/a201b7fd704fe72cab614aef5cd4b173fa6effbc...94213c23409ca544858d0d0a00f62061388f9deb),
+the Linux 1.15.0 release executable and the installed
+[`c1205c0b`](https://github.com/EffortlessMetrics/tokmd-swarm/commit/c1205c0be0bbe7d3967839555d788ed7cbb124e6)
+build agreed. Use the [binary digests](https://github.com/EffortlessMetrics/tokmd/issues/2863#issuecomment-8148916219)
+to distinguish them.
+
+| Same profile at each commit | Parent | Head | Change |
+| --- | ---: | ---: | ---: |
+| Tracked regular files under the roots | 4,209 | 4,210 | +1 |
+| Selected files | 3,224 | 3,225 | +1 |
+| Selected parent lines | 2,492,333 | 2,492,813 | +480 |
+| Selected physical lines | 2,494,959 | 2,495,441 | +482 |
+
+At head, 691 Rust files had fewer parent lines than physical lines.
+One other file lacked its final newline, bringing the LF total to
+2,495,440. The [new Rust file](https://github.com/EffortlessMetrics/ripr-swarm/blob/94213c23409ca544858d0d0a00f62061388f9deb/crates/ripr/src/analysis/language/python/boundary/one_sided_raise.rs)
+had 213 parent lines and 215 physical lines. Six of ten changed paths
+were in scope. Use the full Git diff for all 904 additions and 81 deletions.
+The diagnostic leaves the profile metrics and RIPR thresholds unchanged.
+
 ## A change outside the selected roots
 
 Compare [RIPR #20918](https://github.com/EffortlessMetrics/ripr-swarm/compare/40e39af9691ee1d0fcce2d22e6c68482ee68e089...a820aa8eec739ab8fb2dac0d197947d7579081e2)
@@ -358,7 +399,7 @@ reported two additional files and 6,142 additional lines. The smaller
 selection includes `changelog.d/19988-row-pins.md`, a two-line file with
 zero code. Its Markdown group is absent from the smaller language report.
 When the specification joins it, the whole Markdown group appears. Use
-export parents for physical inventory and the language diff to explain
+export parents for the path inventory and the language diff to explain
 changes in displayed groups. Neither result measures test coverage.
 
 ## Compatibility
