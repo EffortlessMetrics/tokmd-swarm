@@ -254,6 +254,38 @@ plan opened at the head commit. The source build opened all nine, and their
 bytes matched the destination blobs. Compare the review plan to the actual
 destinations even when the code totals match.
 
+When another reviewer receives a packet, run
+`cargo --locked xtask review-packet-check --dir "$packet" --json "$check"`
+in the tokmd workspace. Use absolute paths for the received directory and
+a new check receipt outside it. Require a successful exit and `ok: true`
+in that fresh receipt. A failed check can leave an older receipt in place.
+Read the advisory verdict separately from the artifact integrity check.
+
+In the RIPR checkout, follow each review map item’s `source_index` to the
+corresponding `cockpit.json` review plan entry. Check that the paths agree
+and open the intended Git blob. For the nine-path relocation, verify the
+packet’s base and head against the expected commits, then read the raw
+NUL-delimited status and path fields with
+
+```bash
+base=77336e84d9403e3ef26d7f26ec77614b5bed2082
+head=3eaad5c64276837bbf368523d7ea090c74597345
+git diff --find-renames --name-status -z "$base" "$head" --
+```
+
+Expect six `M` records and three renames (one `R099` and two `R100`).
+Each rename has the old path followed by the new path. Use the new path
+at the head even if the released map shows Git’s brace notation. For a
+deletion, read the base blob instead. Keep the original packet and record
+any discrepancy.
+
+To carry those references into handoff, add
+`--review-packet-dir "$packet" --review-packet-check "$check"` to the
+handoff command. Inspect `review-links.json` at the destination. These links
+point outside the bundle. Moving the handoff alone leaves the packet and
+receipt behind. Compare `map.jsonl` with the actual excerpts in `code.txt`
+before relying on a file’s contents.
+
 On the [seven-path
 change](https://github.com/EffortlessMetrics/ripr-swarm/compare/0fbd4186ba5ac1e6c3c4437e405cf8aca65d2777...c138abcdaa7af6d8b21dedd3fa2e64cd5395cacb),
 the source handoff at a 60,000-token budget omitted 1,589,435 bytes. Only
