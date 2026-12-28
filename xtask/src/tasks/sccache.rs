@@ -367,6 +367,7 @@ mod tests {
         should_disable_incremental, should_use_ephemeral_target_dir, stable_hash64,
         windows_explicit_sccache_candidates, winget_sccache_path,
     };
+    use anyhow::{Context, Result};
     use std::ffi::OsStr;
     use std::path::{Path, PathBuf};
 
@@ -442,53 +443,55 @@ mod tests {
     }
 
     #[test]
-    fn winget_sccache_path_discovers_nested_binary() {
-        let root = temp_dir("winget-sccache");
+    fn winget_sccache_path_discovers_nested_binary() -> Result<()> {
+        let dir = tempfile::tempdir()?;
+        let root = dir.path();
         let package = root.join("Mozilla.sccache_Microsoft.Winget.Source_8wekyb3d8bbwe");
         let version = package.join("sccache-v0.10.0-x86_64-pc-windows-msvc");
-        std::fs::create_dir_all(&version).unwrap();
+        std::fs::create_dir_all(&version)?;
         let binary = version.join("sccache.exe");
-        std::fs::write(&binary, b"").unwrap();
+        std::fs::write(&binary, b"")?;
 
-        assert_eq!(winget_sccache_path(&root), Some(binary));
+        assert_eq!(winget_sccache_path(root), Some(binary));
+        dir.close().context("clean up sccache fixture")
     }
 
     #[test]
-    fn compose_basedirs_prefers_explicit_paths() {
-        let root = temp_dir("basedirs");
+    fn compose_basedirs_prefers_explicit_paths() -> Result<()> {
+        let dir = tempfile::tempdir()?;
+        let root = dir.path();
         let first = root.join("repo-a");
         let second = root.join("repo-b");
-        std::fs::create_dir_all(&first).unwrap();
-        std::fs::create_dir_all(&second).unwrap();
+        std::fs::create_dir_all(&first)?;
+        std::fs::create_dir_all(&second)?;
 
         let value = compose_basedirs(
             &[PathBuf::from("repo-a"), second.clone()],
-            &root,
+            root,
             Some(OsStr::new("ignored")),
         )
-        .expect("basedirs should compose")
-        .expect("basedirs should be present");
+        .context("basedirs should compose")?
+        .context("basedirs should be present")?;
         let actual: Vec<PathBuf> = std::env::split_paths(&value).collect();
         assert_eq!(actual, vec![first, second]);
-
-        let _ = std::fs::remove_dir_all(&root);
+        dir.close().context("clean up sccache fixture")
     }
 
     #[test]
-    fn compose_basedirs_falls_back_to_inherited_env() {
-        let root = temp_dir("basedirs-env");
+    fn compose_basedirs_falls_back_to_inherited_env() -> Result<()> {
+        let dir = tempfile::tempdir()?;
+        let root = dir.path();
         let inherited = if cfg!(windows) {
             OsStr::new(r"C:\Code\Rust;D:\Cache")
         } else {
             OsStr::new("/code/rust:/cache")
         };
 
-        let value = compose_basedirs(&[], &root, Some(inherited))
-            .expect("inherited env should be accepted")
-            .expect("inherited env should be present");
+        let value = compose_basedirs(&[], root, Some(inherited))
+            .context("inherited env should be accepted")?
+            .context("inherited env should be present")?;
         assert_eq!(value, inherited);
-
-        let _ = std::fs::remove_dir_all(&root);
+        dir.close().context("clean up sccache fixture")
     }
 
     #[test]
@@ -508,18 +511,5 @@ mod tests {
     fn should_not_use_ephemeral_target_dir_for_build_runs() {
         let args = vec!["build".to_string(), "-p".to_string(), "tokmd".to_string()];
         assert!(!should_use_ephemeral_target_dir(&args, false));
-    }
-
-    fn temp_dir(label: &str) -> PathBuf {
-        let path = std::env::temp_dir().join(format!(
-            "tokmd-sccache-{label}-{}-{}",
-            std::process::id(),
-            std::time::SystemTime::now()
-                .duration_since(std::time::UNIX_EPOCH)
-                .unwrap()
-                .as_nanos()
-        ));
-        std::fs::create_dir_all(&path).unwrap();
-        path
     }
 }
