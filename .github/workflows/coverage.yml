@@ -204,9 +204,10 @@ jobs:
         env:
           CI: true
         run: |
-          set +e
           mkdir -p target/coverage
 
+          # Capture llvm-cov failures for upload, but propagate errors writing evidence.
+          set +e
           cargo llvm-cov clean --workspace
           clean_status=$?
 
@@ -214,6 +215,7 @@ jobs:
           json_status=skipped
           lcov_status=skipped
           text_status=skipped
+          tee_status=0
 
           if [ "${clean_status}" -eq 0 ]; then
             cargo llvm-cov test \
@@ -232,8 +234,11 @@ jobs:
             lcov_status=$?
 
             cargo llvm-cov report --text | tee coverage.txt
-            text_status=${PIPESTATUS[0]}
+            text_pipe=("${PIPESTATUS[@]}")
+            text_status=${text_pipe[0]}
+            tee_status=${text_pipe[1]}
           fi
+          set -e
 
           overall_status=0
           for status in "${clean_status}" "${test_status}" "${json_status}" "${lcov_status}" "${text_status}"; do
@@ -280,7 +285,7 @@ jobs:
               ("lcov.info", "lcov"),
           ]:
               item = Path(path)
-              exists = item.exists()
+              exists = item.is_file()
               size = item.stat().st_size if exists else 0
               artifacts.append(
                   {
@@ -325,6 +330,10 @@ jobs:
             echo "Status receipt: \`target/coverage/coverage-status.json\`"
           } >> "$GITHUB_STEP_SUMMARY"
 
+          if [ "$tee_status" -ne 0 ]; then
+            echo "::error::Failed to write coverage.txt" >&2
+            exit "$tee_status"
+          fi
           echo "overall_status=${overall_status}" >> "$GITHUB_OUTPUT"
 
       - name: Allocate phase 10 budget
@@ -338,9 +347,10 @@ jobs:
         if: ${{ (steps.coverage_run.outputs.overall_status == '0') && (github.event_name != 'pull_request' || steps.phase_budget_10.outcome == 'success') }}
         run: |
           set -euo pipefail
-          test -s coverage.json
-          test -s lcov.info
-          test -s coverage.txt
+          for report in coverage.json lcov.info coverage.txt; do
+            test -f "$report"
+            test -s "$report"
+          done
 
       - name: Allocate phase 11 budget
         id: phase_budget_11
