@@ -4,14 +4,14 @@
 mod xtask_cli;
 use xtask_cli::run_xtask;
 
+#[path = "support/analysis.rs"]
+mod analysis;
 use std::path::PathBuf;
 use std::process::Command;
 
-/// Find the workspace root by walking up from the current file's location.
+/// The xtask manifest lives one level below the workspace root.
 fn workspace_root() -> PathBuf {
-    let manifest_dir = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
-    // xtask/ -> workspace root
-    manifest_dir.parent().unwrap().to_path_buf()
+    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("..")
 }
 
 // ── CLI argument parsing tests ──────────────────────────────────────────
@@ -115,43 +115,27 @@ fn boundaries_check_passes() -> std::io::Result<()> {
 }
 
 #[test]
-fn boundaries_analysis_crates_exist() {
+fn boundaries_analysis_crates_exist() -> anyhow::Result<()> {
     let root = workspace_root();
     let crates_dir = root.join("crates");
-    let has_analysis = std::fs::read_dir(&crates_dir)
-        .unwrap()
-        .filter_map(|e| e.ok())
-        .any(|e| {
-            e.file_name()
-                .to_str()
-                .map(|n| n.starts_with("tokmd-analysis"))
-                .unwrap_or(false)
-        });
+    let has_analysis = !analysis::directories(&crates_dir)?.is_empty();
     assert!(
         has_analysis,
         "should have at least one tokmd-analysis-* crate"
     );
+    Ok(())
 }
 
 #[test]
-fn boundaries_forbidden_dep_not_present() {
+fn boundaries_forbidden_dep_not_present() -> anyhow::Result<()> {
     // Verify that no analysis crate depends on retired tokmd-config.
     let root = workspace_root();
     let crates_dir = root.join("crates");
-    for entry in std::fs::read_dir(&crates_dir)
-        .unwrap()
-        .filter_map(|e| e.ok())
-    {
+    for entry in analysis::directories(&crates_dir)? {
         let name = entry.file_name().to_string_lossy().to_string();
-        if !name.starts_with("tokmd-analysis") {
-            continue;
-        }
         let cargo_toml = entry.path().join("Cargo.toml");
-        if !cargo_toml.exists() {
-            continue;
-        }
-        let content = std::fs::read_to_string(&cargo_toml).unwrap();
-        let table: toml::Table = toml::from_str(&content).unwrap();
+        let content = std::fs::read_to_string(&cargo_toml)?;
+        let table: toml::Table = toml::from_str(&content)?;
         for dep_table in &["dependencies", "dev-dependencies", "build-dependencies"] {
             if let Some(toml::Value::Table(deps)) = table.get(*dep_table) {
                 assert!(
@@ -161,6 +145,7 @@ fn boundaries_forbidden_dep_not_present() {
             }
         }
     }
+    Ok(())
 }
 
 // ── Publish plan tests ─────────────────────────────────────────────────

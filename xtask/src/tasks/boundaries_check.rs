@@ -9,8 +9,13 @@ use std::path::{Path, PathBuf};
 /// retired packages such as tokmd-config stay guarded by policy, not code.
 const PROOF_POLICY_PATH: &str = "ci/proof.toml";
 
-/// Cargo.toml tables that declare dependencies.
-const DEP_TABLES: &[&str] = &["dependencies", "dev-dependencies", "build-dependencies"];
+/// Cargo uses the hyphenated spelling when both are present. Older
+/// editions also accept the underscore spelling, including under targets.
+const DEP_TABLES: &[(&str, Option<&str>)] = &[
+    ("dependencies", None),
+    ("dev-dependencies", Some("dev_dependencies")),
+    ("build-dependencies", Some("build_dependencies")),
+];
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 struct BoundaryViolation {
@@ -68,23 +73,97 @@ fn load_checked_policy(path: &Path) -> Result<ProofPolicy> {
 
 fn collect_analysis_manifests(repo_root: &Path) -> Result<Vec<PathBuf>> {
     let crates_dir = repo_root.join("crates");
-    let mut manifests: Vec<_> = std::fs::read_dir(&crates_dir)
-        .with_context(|| format!("failed to read {}", crates_dir.display()))?
-        .filter_map(|entry| {
-            let entry = entry.ok()?;
-            let name = entry.file_name();
-            let name = name.to_str()?;
-            if name.starts_with("tokmd-analysis") {
-                let cargo_toml = entry.path().join("Cargo.toml");
-                if cargo_toml.exists() {
-                    return Some(cargo_toml);
-                }
-            }
-            None
-        })
-        .collect();
+    let entries = std::fs::read_dir(&crates_dir)
+        .with_context(|| format!("failed to read {}", crates_dir.display()))?;
+    let mut manifests = Vec::new();
+    for entry in entries {
+        let entry = entry.with_context(|| format!("failed to list {}", crates_dir.display()))?;
+        if !entry
+            .file_name()
+            .to_string_lossy()
+            .starts_with("tokmd-analysis")
+        {
+            continue;
+        }
+        let path = entry.path();
+        if path
+            .metadata()
+            .with_context(|| format!("inspect {}", path.display()))?
+            .is_dir()
+        {
+            manifests.push(path.join("Cargo.toml"));
+        }
+    }
     manifests.sort();
     Ok(manifests)
+}
+
+fn read_manifest(path: &Path) -> Result<toml::Table> {
+    let content =
+        std::fs::read_to_string(path).with_context(|| format!("read {}", path.display()))?;
+    toml::from_str(&content).with_context(|| format!("parse {}", path.display()))
+}
+
+// Cargo keeps the package name under `package` for a renamed dependency.
+// An inherited declaration takes its identity from the workspace table.
+fn dependency_package<'a>(
+    key: &'a str,
+    value: &'a toml::Value,
+    workspace: &'a toml::Table,
+) -> Result<&'a str> {
+    let declaration = match value.get("workspace") {
+        None => value,
+        Some(toml::Value::Boolean(true)) => workspace
+            .get("workspace")
+            .and_then(|w| w.get("dependencies"))
+            .and_then(|deps| deps.get(key))
+            .with_context(|| format!("missing workspace.dependencies.{key}"))?,
+        Some(_) => bail!("invalid workspace flag for {key}, expected true"),
+    };
+    if declaration.is_str() {
+        return Ok(key);
+    }
+    let spec = declaration
+        .as_table()
+        .with_context(|| format!("invalid dependency declaration for {key}"))?;
+    if spec.contains_key("workspace") {
+        bail!("workspace.dependencies.{key} cannot inherit from the workspace");
+    }
+    match spec.get("package") {
+        None => Ok(key),
+        Some(name) => name
+            .as_str()
+            .filter(|name| !name.trim().is_empty())
+            .with_context(|| format!("invalid package name for {key}")),
+    }
+}
+
+fn dependency_tables(manifest: &toml::Table) -> Result<Vec<(String, &toml::Table)>> {
+    let mut sections = vec![(String::new(), manifest)];
+    if let Some(targets) = manifest.get("target") {
+        for (target, section) in targets.as_table().context("invalid target table")? {
+            sections.push((
+                format!("target.{target}."),
+                section.as_table().context("invalid target section")?,
+            ));
+        }
+    }
+    let mut tables = Vec::new();
+    for (prefix, section) in sections {
+        for &(canonical, legacy) in DEP_TABLES {
+            let entry = section
+                .get_key_value(canonical)
+                .or_else(|| legacy.and_then(|name| section.get_key_value(name)));
+            if let Some((name, deps)) = entry {
+                let label = format!("{prefix}{name}");
+                let entries = deps
+                    .as_table()
+                    .with_context(|| format!("invalid [{label}]"))?;
+                tables.push((label, entries));
+            }
+        }
+    }
+    Ok(tables)
 }
 
 fn collect_boundary_violations(
@@ -93,35 +172,45 @@ fn collect_boundary_violations(
     policy: &ProofPolicy,
 ) -> Result<Vec<BoundaryViolation>> {
     let mut violations = Vec::new();
+    let root_manifest = repo_root.join("Cargo.toml");
+    let workspace = if root_manifest.try_exists()? {
+        read_manifest(&root_manifest)?
+    } else {
+        toml::Table::new()
+    };
 
     for manifest in manifests {
-        let content = std::fs::read_to_string(manifest)?;
-        let table: toml::Table = toml::from_str(&content)?;
-
+        let table = read_manifest(manifest)?;
         let crate_name = table
             .get("package")
             .and_then(|p| p.get("name"))
-            .and_then(|n| n.as_str())
-            .unwrap_or("unknown");
-
+            .and_then(toml::Value::as_str)
+            .with_context(|| format!("missing package.name in {}", manifest.display()))?;
         let rel_path = manifest
             .strip_prefix(repo_root)
             .unwrap_or(manifest)
             .display();
-
-        for &dep_table in DEP_TABLES {
-            if let Some(toml::Value::Table(deps)) = table.get(dep_table) {
-                for boundary in matching_boundaries(&policy.dependency_boundary, crate_name) {
-                    for dep in deps.keys() {
-                        if boundary.forbid.iter().any(|forbidden| forbidden == dep) {
-                            violations.push(BoundaryViolation {
-                                rel_path: rel_path.to_string(),
-                                crate_name: crate_name.to_string(),
-                                dep_table: dep_table.to_string(),
-                                dep: dep.to_string(),
-                                boundary: boundary.name.clone(),
-                            });
-                        }
+        let boundaries = matching_boundaries(&policy.dependency_boundary, crate_name);
+        let tables = dependency_tables(&table)
+            .with_context(|| format!("read dependency tables in {rel_path}"))?;
+        for (dep_table, deps) in tables {
+            for (key, value) in deps {
+                let package = dependency_package(key, value, &workspace)
+                    .with_context(|| format!("{rel_path} [{dep_table}] {key}"))?;
+                for boundary in &boundaries {
+                    // Keep the original key check as well as the resolved package check.
+                    if let Some(dep) = boundary
+                        .forbid
+                        .iter()
+                        .find(|dep| *dep == key || *dep == package)
+                    {
+                        violations.push(BoundaryViolation {
+                            rel_path: rel_path.to_string(),
+                            crate_name: crate_name.to_string(),
+                            dep_table: dep_table.clone(),
+                            dep: dep.clone(),
+                            boundary: boundary.name.clone(),
+                        });
                     }
                 }
             }
@@ -155,18 +244,16 @@ mod tests {
         load_checked_policy, matching_boundaries,
     };
     use crate::proof::policy::parse_policy_str;
+    use anyhow::{Context, Result, bail};
     use std::fs;
     use std::path::PathBuf;
     use tempfile::tempdir;
 
     fn workspace_root() -> PathBuf {
-        PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-            .parent()
-            .expect("workspace root")
-            .to_path_buf()
+        PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("..")
     }
 
-    fn minimal_policy(forbid: &[&str]) -> crate::proof::policy_ast::ProofPolicy {
+    fn minimal_policy(forbid: &[&str]) -> Result<crate::proof::policy_ast::ProofPolicy> {
         let forbid = forbid
             .iter()
             .map(|dep| format!("\"{dep}\""))
@@ -183,12 +270,15 @@ forbid = [{forbid}]
 reason = "tokmd-config is retired."
 "#
         ))
-        .expect("policy should parse")
     }
 
-    fn write_manifest(root: &std::path::Path, crate_name: &str, dependency: &str) -> PathBuf {
+    fn write_manifest(
+        root: &std::path::Path,
+        crate_name: &str,
+        dependency: &str,
+    ) -> Result<PathBuf> {
         let crate_dir = root.join("crates").join(crate_name);
-        fs::create_dir_all(&crate_dir).expect("create crate dir");
+        fs::create_dir_all(&crate_dir)?;
         let manifest = crate_dir.join("Cargo.toml");
         fs::write(
             &manifest,
@@ -203,44 +293,46 @@ edition = "2024"
 {dependency} = {{ path = "../{dependency}" }}
 "#
             ),
-        )
-        .expect("write manifest");
-        manifest
+        )?;
+        Ok(manifest)
     }
 
     #[test]
-    fn repo_policy_loads_dependency_boundaries() {
-        let policy = load_checked_policy(&workspace_root().join("ci/proof.toml"))
-            .expect("repo proof policy should load");
+    fn repo_policy_loads_dependency_boundaries() -> Result<()> {
+        let policy = load_checked_policy(&workspace_root().join("ci/proof.toml"))?;
 
         assert!(policy.dependency_boundary.iter().any(|boundary| {
             boundary.name == "retired_tokmd_config_must_not_return"
                 && boundary.forbid.iter().any(|dep| dep == "tokmd-config")
         }));
+        Ok(())
     }
 
     #[test]
-    fn missing_policy_is_reported() {
-        let dir = tempdir().expect("tempdir");
-        let err = load_checked_policy(&dir.path().join("missing.toml"))
-            .expect_err("missing policy should fail");
-
+    fn missing_policy_is_reported() -> Result<()> {
+        let dir = tempdir()?;
+        let Err(err) = load_checked_policy(&dir.path().join("missing.toml")) else {
+            bail!("missing policy should fail");
+        };
         assert!(err.to_string().contains("failed to read"));
+        Ok(())
     }
 
     #[test]
-    fn malformed_policy_is_reported() {
-        let dir = tempdir().expect("tempdir");
+    fn malformed_policy_is_reported() -> Result<()> {
+        let dir = tempdir()?;
         let path = dir.path().join("proof.toml");
-        fs::write(&path, "schema = [").expect("write malformed policy");
+        fs::write(&path, "schema = [")?;
 
-        let err = load_checked_policy(&path).expect_err("malformed policy should fail");
-
+        let Err(err) = load_checked_policy(&path) else {
+            bail!("malformed policy should fail");
+        };
         assert!(err.to_string().contains("failed to parse"));
+        Ok(())
     }
 
     #[test]
-    fn matching_boundaries_supports_star_and_prefix_selectors() {
+    fn matching_boundaries_supports_star_and_prefix_selectors() -> Result<()> {
         let policy = parse_policy_str(
             r#"
 schema = "tokmd.proof_policy.v1"
@@ -257,24 +349,23 @@ packages = ["tokmd-analysis*"]
 forbid = ["tokmd-core"]
 reason = "analysis packages"
 "#,
-        )
-        .expect("policy should parse");
+        )?;
 
         let matches = matching_boundaries(&policy.dependency_boundary, "tokmd-analysis");
 
         assert_eq!(matches.len(), 2);
         assert_eq!(matches[0].name, "all");
         assert_eq!(matches[1].name, "analysis");
+        Ok(())
     }
 
     #[test]
-    fn policy_rule_detects_forbidden_dependency() {
-        let dir = tempdir().expect("tempdir");
-        let manifest = write_manifest(dir.path(), "tokmd-analysis-demo", "tokmd-config");
-        let policy = minimal_policy(&["tokmd-config"]);
+    fn policy_rule_detects_forbidden_dependency() -> Result<()> {
+        let dir = tempdir()?;
+        let manifest = write_manifest(dir.path(), "tokmd-analysis-demo", "tokmd-config")?;
+        let policy = minimal_policy(&["tokmd-config"])?;
 
-        let violations = collect_boundary_violations(dir.path(), &[manifest], &policy)
-            .expect("collect violations");
+        let violations = collect_boundary_violations(dir.path(), &[manifest], &policy)?;
 
         assert_eq!(
             violations,
@@ -287,27 +378,205 @@ reason = "analysis packages"
                 boundary: "retired_tokmd_config_must_not_return".to_string(),
             }]
         );
+        Ok(())
     }
 
     #[test]
-    fn analysis_manifest_collection_remains_sorted() {
-        let dir = tempdir().expect("tempdir");
-        write_manifest(dir.path(), "tokmd-analysis-zed", "tokmd-types");
-        write_manifest(dir.path(), "tokmd-analysis-alpha", "tokmd-types");
-        write_manifest(dir.path(), "tokmd-model", "tokmd-types");
+    fn analysis_manifest_collection_remains_sorted() -> Result<()> {
+        let dir = tempdir()?;
+        write_manifest(dir.path(), "tokmd-analysis-zed", "tokmd-types")?;
+        write_manifest(dir.path(), "tokmd-analysis-alpha", "tokmd-types")?;
+        write_manifest(dir.path(), "tokmd-model", "tokmd-types")?;
 
-        let manifests = collect_analysis_manifests(dir.path()).expect("collect manifests");
+        let manifests = collect_analysis_manifests(dir.path())?;
         let names = manifests
             .iter()
             .map(|path| {
                 path.parent()
-                    .unwrap()
-                    .file_name()
-                    .unwrap()
-                    .to_string_lossy()
+                    .and_then(|p| p.file_name())
+                    .context("manifest has no parent name")
+                    .map(|name| name.to_string_lossy())
             })
-            .collect::<Vec<_>>();
+            .collect::<Result<Vec<_>>>()?;
 
         assert_eq!(names, vec!["tokmd-analysis-alpha", "tokmd-analysis-zed"]);
+        Ok(())
+    }
+
+    #[test]
+    fn check_resolves_aliases_across_dependency_tables() -> Result<()> {
+        let dir = tempdir()?;
+        let root = dir.path();
+        fs::write(
+            root.join("Cargo.toml"),
+            r#"
+[workspace.dependencies]
+old = { package = "tokmd-config", path = "crates/tokmd-config" }
+new = { package = "tokmd-settings", path = "crates/tokmd-settings" }
+"#,
+        )?;
+        let manifest = write_manifest(root, "tokmd-analysis-demo", "tokmd-types")?;
+        fs::write(
+            &manifest,
+            r#"
+[package]
+name = "tokmd-analysis-demo"
+version = "0.0.0"
+edition = "2024"
+
+[dependencies]
+old.workspace = true
+new.workspace = true
+
+[dev-dependencies]
+old = { package = "tokmd-config", path = "../tokmd-config" }
+
+[target.'cfg(windows)'.build-dependencies]
+old = { package = "tokmd-config", path = "../tokmd-config" }
+
+[target.'cfg(target_os = "macos")'.dependencies]
+old.workspace = true
+new.workspace = true
+"#,
+        )?;
+        let policy = minimal_policy(&["tokmd-config"])?;
+        let violations = collect_boundary_violations(root, &[manifest], &policy)?;
+        assert!(violations.iter().all(|v| v.dep == "tokmd-config"));
+        let mut tables = violations
+            .iter()
+            .map(|v| v.dep_table.as_str())
+            .collect::<Vec<_>>();
+        tables.sort_unstable();
+        assert_eq!(
+            tables,
+            [
+                "dependencies",
+                "dev-dependencies",
+                r#"target.cfg(target_os = "macos").dependencies"#,
+                "target.cfg(windows).build-dependencies",
+            ]
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn legacy_table_spellings_are_fallbacks_within_each_target() -> Result<()> {
+        let dir = tempdir()?;
+        let root = dir.path();
+        let manifest = write_manifest(root, "tokmd-analysis-demo", "tokmd-types")?;
+        let policy = minimal_policy(&["tokmd-config"])?;
+        for kind in ["dev", "build"] {
+            for (prefix, label) in [("", ""), ("target.'cfg(windows)'.", "target.cfg(windows).")] {
+                let legacy = format!(
+                    r#"[package]
+name = "tokmd-analysis-demo"
+version = "0.0.0"
+edition = "2021"
+[{prefix}{kind}_dependencies]
+renamed = {{ package = "tokmd-config", path = "../tokmd-config" }}
+"#
+                );
+                fs::write(&manifest, &legacy)?;
+                let manifests = std::slice::from_ref(&manifest);
+                let blocked = collect_boundary_violations(root, manifests, &policy)?;
+                let [violation] = blocked.as_slice() else {
+                    bail!("expected one violation for {prefix}{kind}_dependencies");
+                };
+                assert_eq!(violation.dep_table, format!("{label}{kind}_dependencies"));
+                assert_eq!(violation.dep, "tokmd-config");
+
+                let both =
+                    format!("{legacy}[{prefix}{kind}-dependencies]\ntokmd-settings = \"1\"\n");
+                fs::write(&manifest, both)?;
+                assert!(collect_boundary_violations(root, manifests, &policy)?.is_empty());
+            }
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn invalid_declarations_cannot_be_treated_as_package_names() -> Result<()> {
+        let dir = tempdir()?;
+        let root = dir.path();
+        let manifest = write_manifest(root, "tokmd-analysis-demo", "alias")?;
+        let policy = minimal_policy(&["tokmd-config"])?;
+        let inherited = "{ workspace = true }";
+        for (local, shared, message) in [
+            (r#"{ workspace = "true" }"#, "1", "workspace flag"),
+            ("{ workspace = false }", "1", "workspace flag"),
+            ("42", "1", "invalid dependency declaration"),
+            (inherited, "42", "invalid dependency declaration"),
+            (inherited, inherited, "cannot inherit"),
+            (inherited, "{ package = 42 }", "invalid package"),
+            ("{ package = 42 }", "1", "invalid package"),
+            (r#"{ package = "" }"#, "1", "invalid package"),
+        ] {
+            fs::write(
+                root.join("Cargo.toml"),
+                format!("[workspace.dependencies]\nalias = {shared}\n"),
+            )?;
+            fs::write(
+                &manifest,
+                format!(
+                    "[package]\nname = \"tokmd-analysis-demo\"\n[dependencies]\nalias = {local}\n"
+                ),
+            )?;
+            let Err(err) =
+                collect_boundary_violations(root, std::slice::from_ref(&manifest), &policy)
+            else {
+                bail!("accepted local {local} with workspace declaration {shared}");
+            };
+            let diagnostic = format!("{err:#}");
+            assert!(diagnostic.contains("tokmd-analysis-demo"));
+            assert!(diagnostic.contains("[dependencies] alias"));
+            assert!(diagnostic.contains(message), "{diagnostic}");
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn forbidden_local_dependency_key_still_fails() -> Result<()> {
+        let dir = tempdir()?;
+        let manifest = write_manifest(dir.path(), "tokmd-analysis-demo", "tokmd-config")?;
+        let text = fs::read_to_string(&manifest)?.replace(
+            r#"path = "../tokmd-config""#,
+            r#"package = "tokmd-settings", path = "../tokmd-settings""#,
+        );
+        fs::write(&manifest, text)?;
+        let policy = minimal_policy(&["tokmd-config"])?;
+        let violations = collect_boundary_violations(dir.path(), &[manifest], &policy)?;
+        assert_eq!(violations.len(), 1);
+        assert!(violations.iter().all(|v| v.dep == "tokmd-config"));
+        Ok(())
+    }
+
+    #[test]
+    fn unresolved_workspace_dependency_reports_its_manifest() -> Result<()> {
+        let dir = tempdir()?;
+        let manifest = write_manifest(dir.path(), "tokmd-analysis-demo", "legacy")?;
+        let text =
+            fs::read_to_string(&manifest)?.replace(r#"path = "../legacy""#, "workspace = true");
+        fs::write(&manifest, text)?;
+        let policy = minimal_policy(&["tokmd-config"])?;
+        let Err(err) = collect_boundary_violations(dir.path(), &[manifest], &policy) else {
+            bail!("missing workspace dependency was accepted");
+        };
+        let diagnostic = format!("{err:#}");
+        assert!(diagnostic.contains("tokmd-analysis-demo"));
+        assert!(diagnostic.contains("missing workspace.dependencies.legacy"));
+        Ok(())
+    }
+
+    #[test]
+    fn incomplete_analysis_directory_cannot_silently_drop_out() -> Result<()> {
+        let dir = tempdir()?;
+        fs::create_dir_all(dir.path().join("crates/tokmd-analysis-incomplete"))?;
+        let manifests = collect_analysis_manifests(dir.path())?;
+        let policy = minimal_policy(&["tokmd-config"])?;
+        let Err(err) = collect_boundary_violations(dir.path(), &manifests, &policy) else {
+            bail!("missing analysis manifest was accepted");
+        };
+        assert!(err.to_string().contains("tokmd-analysis-incomplete"));
+        Ok(())
     }
 }

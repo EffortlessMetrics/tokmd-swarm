@@ -223,6 +223,8 @@ paths = [
   "xtask/tests/coverage_receipt_w95.rs",
   "xtask/tests/deep_w71.rs",
   "xtask/tests/support/xtask.rs",
+  "xtask/tests/support/analysis.rs",
+  "xtask/tests/support/members.rs",
   "xtask/tests/support/docs.rs",
   "xtask/tests/docs_schema_w72.rs",
   "xtask/tests/docs_w43.rs",
@@ -279,6 +281,15 @@ mutation = false
 coverage = false
 
 [[scope]]
+name = "analysis_boundary_checker"
+kind = "rust"
+paths = ["xtask/src/tasks/boundaries_check.rs"]
+packages = ["xtask"]
+proof = ["cargo test --locked -p xtask --bin xtask tasks::boundaries_check --verbose"]
+mutation = false
+coverage = false
+
+[[scope]]
 name = "xtask_cli_tests"
 kind = "rust"
 paths = [
@@ -287,6 +298,8 @@ paths = [
   "xtask/tests/deep_w43.rs",
   "xtask/tests/deep_xtask_w52.rs",
   "xtask/tests/support/xtask.rs",
+  "xtask/tests/support/analysis.rs",
+  "xtask/tests/support/members.rs",
   "xtask/tests/xtask_deep_w74.rs",
 ]
 packages = ["xtask"]
