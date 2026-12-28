@@ -924,11 +924,10 @@ mod tests {
     }
 
     #[test]
-    fn valid_fixture_passes() {
-        let temp = tempfile::tempdir().unwrap();
-        write_valid_fixture(temp.path());
+    fn valid_fixture_passes() -> Result<()> {
+        let temp = valid_fixture()?;
 
-        let report = check(temp.path(), Path::new("policy/doc-artifacts.toml")).unwrap();
+        let report = check(temp.path(), Path::new("policy/doc-artifacts.toml"))?;
 
         assert!(report.errors.is_empty(), "{:?}", report.errors);
         assert_eq!(report.active_goals, 1);
@@ -936,18 +935,18 @@ mod tests {
         assert_eq!(report.family_files, 4);
         assert_eq!(report.spec_index_artifacts, 1);
         assert_eq!(report.spec_index_lanes, 0);
+        Ok(())
     }
 
     #[test]
-    fn json_receipt_reports_success_counts() {
-        let temp = tempfile::tempdir().unwrap();
-        write_valid_fixture(temp.path());
-        let report = check(temp.path(), Path::new("policy/doc-artifacts.toml")).unwrap();
+    fn json_receipt_reports_success_counts() -> Result<()> {
+        let temp = valid_fixture()?;
+        let report = check(temp.path(), Path::new("policy/doc-artifacts.toml"))?;
         let output = temp.path().join("target/doc-artifacts-check.json");
 
-        write_receipt(temp.path(), &output, &report).unwrap();
+        write_receipt(temp.path(), &output, &report)?;
 
-        let receipt = read_json(&output);
+        let receipt = read_json(&output)?;
         assert_eq!(receipt["schema"], CHECK_SCHEMA);
         assert_eq!(receipt["ok"], true);
         assert_eq!(receipt["checked"]["required_docs"], 2);
@@ -955,50 +954,57 @@ mod tests {
         assert_eq!(receipt["checked"]["active_goals"], 1);
         assert_eq!(receipt["checked"]["spec_index_artifacts"], 1);
         assert_eq!(receipt["checked"]["spec_index_lanes"], 0);
-        assert_eq!(receipt["errors"].as_array().expect("errors array").len(), 0);
+        assert_eq!(
+            receipt
+                .get("errors")
+                .and_then(serde_json::Value::as_array)
+                .context("errors array")?
+                .len(),
+            0
+        );
+        Ok(())
     }
 
     #[test]
-    fn json_receipt_reports_failure_errors() {
-        let temp = tempfile::tempdir().unwrap();
-        write_valid_fixture(temp.path());
+    fn json_receipt_reports_failure_errors() -> Result<()> {
+        let temp = valid_fixture()?;
         fs::write(
             temp.path().join(".jules/goals/active.toml"),
             active_goal("missing.md", "tokmd.jules.active_goal.v1"),
-        )
-        .unwrap();
-        let report = check(temp.path(), Path::new("policy/doc-artifacts.toml")).unwrap();
+        )?;
+        let report = check(temp.path(), Path::new("policy/doc-artifacts.toml"))?;
         let output = Path::new("target/doc-artifacts-check.json");
 
-        write_receipt(temp.path(), output, &report).unwrap();
+        write_receipt(temp.path(), output, &report)?;
 
-        let receipt = read_json(&temp.path().join(output));
+        let receipt = read_json(&temp.path().join(output))?;
         assert_eq!(receipt["schema"], CHECK_SCHEMA);
         assert_eq!(receipt["ok"], false);
-        assert!(
-            receipt["errors"]
-                .as_array()
-                .expect("errors array")
-                .iter()
-                .any(|error| error
-                    .as_str()
-                    .expect("error string")
-                    .contains("points at missing path")),
-            "{receipt:#}"
-        );
+        let errors = receipt
+            .get("errors")
+            .and_then(serde_json::Value::as_array)
+            .context("errors array")?;
+        let mut found = false;
+        for error in errors {
+            found |= error
+                .as_str()
+                .context("error string")?
+                .contains("points at missing path");
+        }
+        assert!(found, "{receipt:#}");
+
+        Ok(())
     }
 
     #[test]
-    fn broken_active_goal_link_fails() {
-        let temp = tempfile::tempdir().unwrap();
-        write_valid_fixture(temp.path());
+    fn broken_active_goal_link_fails() -> Result<()> {
+        let temp = valid_fixture()?;
         fs::write(
             temp.path().join(".jules/goals/active.toml"),
             active_goal("missing.md", "tokmd.jules.active_goal.v1"),
-        )
-        .unwrap();
+        )?;
 
-        let report = check(temp.path(), Path::new("policy/doc-artifacts.toml")).unwrap();
+        let report = check(temp.path(), Path::new("policy/doc-artifacts.toml"))?;
 
         assert!(
             report
@@ -1008,19 +1014,19 @@ mod tests {
             "{:?}",
             report.errors
         );
+        Ok(())
     }
 
     #[test]
-    fn extra_active_goal_links_are_validated() {
-        let temp = tempfile::tempdir().unwrap();
-        write_valid_fixture(temp.path());
+    fn extra_active_goal_links_are_validated() -> Result<()> {
+        let temp = valid_fixture()?;
         let goal = active_goal("docs/source-of-truth.md", "tokmd.jules.active_goal.v1").replace(
             "adr_readme = \"docs/adr/README.md\"",
             "adr_readme = \"docs/adr/README.md\"\nreview_packet_contract = \"missing.md\"",
         );
-        fs::write(temp.path().join(".jules/goals/active.toml"), goal).unwrap();
+        fs::write(temp.path().join(".jules/goals/active.toml"), goal)?;
 
-        let report = check(temp.path(), Path::new("policy/doc-artifacts.toml")).unwrap();
+        let report = check(temp.path(), Path::new("policy/doc-artifacts.toml"))?;
 
         assert!(
             report.errors.iter().any(|error| {
@@ -1030,19 +1036,18 @@ mod tests {
             "{:?}",
             report.errors
         );
+        Ok(())
     }
 
     #[test]
-    fn spec_index_rejects_tool_local_paths() {
-        let temp = tempfile::tempdir().unwrap();
-        write_valid_fixture(temp.path());
+    fn spec_index_rejects_tool_local_paths() -> Result<()> {
+        let temp = valid_fixture()?;
         fs::write(
             temp.path().join(".tokmd-spec/index.toml"),
             spec_index(".jules/goals/active.toml"),
-        )
-        .unwrap();
+        )?;
 
-        let report = check(temp.path(), Path::new("policy/doc-artifacts.toml")).unwrap();
+        let report = check(temp.path(), Path::new("policy/doc-artifacts.toml"))?;
 
         assert!(
             report.errors.iter().any(|error| {
@@ -1052,19 +1057,18 @@ mod tests {
             "{:?}",
             report.errors
         );
+        Ok(())
     }
 
     #[test]
-    fn spec_index_rejects_missing_paths() {
-        let temp = tempfile::tempdir().unwrap();
-        write_valid_fixture(temp.path());
+    fn spec_index_rejects_missing_paths() -> Result<()> {
+        let temp = valid_fixture()?;
         fs::write(
             temp.path().join(".tokmd-spec/index.toml"),
             spec_index("docs/missing.md"),
-        )
-        .unwrap();
+        )?;
 
-        let report = check(temp.path(), Path::new("policy/doc-artifacts.toml")).unwrap();
+        let report = check(temp.path(), Path::new("policy/doc-artifacts.toml"))?;
 
         assert!(
             report
@@ -1074,19 +1078,19 @@ mod tests {
             "{:?}",
             report.errors
         );
+        Ok(())
     }
 
     #[test]
-    fn spec_index_rejects_duplicate_ids() {
-        let temp = tempfile::tempdir().unwrap();
-        write_valid_fixture(temp.path());
+    fn spec_index_rejects_duplicate_ids() -> Result<()> {
+        let temp = valid_fixture()?;
         let index = spec_index("docs/source-of-truth.md").replace(
             "[[artifact]]\nid = \"source-of-truth-model\"",
             "[[artifact]]\nid = \"source-of-truth-model\"\nkind = \"spec\"\npath = \"docs/specs/doc-artifacts.md\"\nstatus = \"draft\"\n\n[[artifact]]\nid = \"source-of-truth-model\"",
         );
-        fs::write(temp.path().join(".tokmd-spec/index.toml"), index).unwrap();
+        fs::write(temp.path().join(".tokmd-spec/index.toml"), index)?;
 
-        let report = check(temp.path(), Path::new("policy/doc-artifacts.toml")).unwrap();
+        let report = check(temp.path(), Path::new("policy/doc-artifacts.toml"))?;
 
         assert!(
             report
@@ -1096,17 +1100,17 @@ mod tests {
             "{:?}",
             report.errors
         );
+        Ok(())
     }
 
     #[test]
-    fn spec_index_rejects_unknown_statuses() {
-        let temp = tempfile::tempdir().unwrap();
-        write_valid_fixture(temp.path());
+    fn spec_index_rejects_unknown_statuses() -> Result<()> {
+        let temp = valid_fixture()?;
         let index = spec_index("docs/source-of-truth.md")
             .replace("status = \"active\"", "status = \"review-maybe\"");
-        fs::write(temp.path().join(".tokmd-spec/index.toml"), index).unwrap();
+        fs::write(temp.path().join(".tokmd-spec/index.toml"), index)?;
 
-        let report = check(temp.path(), Path::new("policy/doc-artifacts.toml")).unwrap();
+        let report = check(temp.path(), Path::new("policy/doc-artifacts.toml"))?;
 
         assert!(
             report.errors.iter().any(|error| {
@@ -1116,18 +1120,17 @@ mod tests {
             "{:?}",
             report.errors
         );
+        Ok(())
     }
 
     #[test]
-    fn missing_policy_file_reference_fails() {
-        let temp = tempfile::tempdir().unwrap();
-        write_valid_fixture(temp.path());
-        let policy = fs::read_to_string(temp.path().join("policy/doc-artifacts.toml"))
-            .unwrap()
+    fn missing_policy_file_reference_fails() -> Result<()> {
+        let temp = valid_fixture()?;
+        let policy = fs::read_to_string(temp.path().join("policy/doc-artifacts.toml"))?
             .replace("path = \"ci/proof.toml\"", "path = \"ci/missing.toml\"");
-        fs::write(temp.path().join("policy/doc-artifacts.toml"), policy).unwrap();
+        fs::write(temp.path().join("policy/doc-artifacts.toml"), policy)?;
 
-        let report = check(temp.path(), Path::new("policy/doc-artifacts.toml")).unwrap();
+        let report = check(temp.path(), Path::new("policy/doc-artifacts.toml"))?;
 
         assert!(
             report.errors.iter().any(|error| {
@@ -1137,21 +1140,19 @@ mod tests {
             "{:?}",
             report.errors
         );
+        Ok(())
     }
 
     #[test]
-    fn policy_file_reference_requires_verifier_command() {
-        let temp = tempfile::tempdir().unwrap();
-        write_valid_fixture(temp.path());
-        let policy = fs::read_to_string(temp.path().join("policy/doc-artifacts.toml"))
-            .unwrap()
-            .replace(
-                "covered_by = [\"cargo xtask proof-policy --check\"]",
-                "covered_by = []",
-            );
-        fs::write(temp.path().join("policy/doc-artifacts.toml"), policy).unwrap();
+    fn policy_file_reference_requires_verifier_command() -> Result<()> {
+        let temp = valid_fixture()?;
+        let policy = fs::read_to_string(temp.path().join("policy/doc-artifacts.toml"))?.replace(
+            "covered_by = [\"cargo xtask proof-policy --check\"]",
+            "covered_by = []",
+        );
+        fs::write(temp.path().join("policy/doc-artifacts.toml"), policy)?;
 
-        let report = check(temp.path(), Path::new("policy/doc-artifacts.toml")).unwrap();
+        let report = check(temp.path(), Path::new("policy/doc-artifacts.toml"))?;
 
         assert!(
             report.errors.iter().any(|error| {
@@ -1161,19 +1162,18 @@ mod tests {
             "{:?}",
             report.errors
         );
+        Ok(())
     }
 
     #[test]
-    fn missing_required_section_fails() {
-        let temp = tempfile::tempdir().unwrap();
-        write_valid_fixture(temp.path());
+    fn missing_required_section_fails() -> Result<()> {
+        let temp = valid_fixture()?;
         fs::write(
             temp.path().join("docs/plans/doc-artifacts-check.md"),
             "# Plan: Documentation Artifact Checker\n\n- Status: active\n\n## Goal\n",
-        )
-        .unwrap();
+        )?;
 
-        let report = check(temp.path(), Path::new("policy/doc-artifacts.toml")).unwrap();
+        let report = check(temp.path(), Path::new("policy/doc-artifacts.toml"))?;
 
         assert!(
             report
@@ -1183,19 +1183,18 @@ mod tests {
             "{:?}",
             report.errors
         );
+        Ok(())
     }
 
     #[test]
-    fn missing_inline_source_path_reference_fails() {
-        let temp = tempfile::tempdir().unwrap();
-        write_valid_fixture(temp.path());
+    fn missing_inline_source_path_reference_fails() -> Result<()> {
+        let temp = valid_fixture()?;
         fs::write(
             temp.path().join("docs/specs/doc-artifacts.md"),
             "# Spec: Documentation Artifacts\n\n- Status: active\n\nRelated ADR: `docs/adr/missing.md`\n\n## Contract\n\n## Inputs\n\n## Outputs\n\n## Compatibility\n\n## Proof Requirements\n",
-        )
-        .unwrap();
+        )?;
 
-        let report = check(temp.path(), Path::new("policy/doc-artifacts.toml")).unwrap();
+        let report = check(temp.path(), Path::new("policy/doc-artifacts.toml"))?;
 
         assert!(
             report.errors.iter().any(|error| {
@@ -1205,19 +1204,18 @@ mod tests {
             "{:?}",
             report.errors
         );
+        Ok(())
     }
 
     #[test]
-    fn invalid_adr_filename_fails() {
-        let temp = tempfile::tempdir().unwrap();
-        write_valid_fixture(temp.path());
+    fn invalid_adr_filename_fails() -> Result<()> {
+        let temp = valid_fixture()?;
         fs::rename(
             temp.path().join("docs/adr/0000-adr-process.md"),
             temp.path().join("docs/adr/process.md"),
-        )
-        .unwrap();
+        )?;
 
-        let report = check(temp.path(), Path::new("policy/doc-artifacts.toml")).unwrap();
+        let report = check(temp.path(), Path::new("policy/doc-artifacts.toml"))?;
 
         assert!(
             report
@@ -1227,19 +1225,18 @@ mod tests {
             "{:?}",
             report.errors
         );
+        Ok(())
     }
 
     #[test]
-    fn unknown_active_goal_schema_fails() {
-        let temp = tempfile::tempdir().unwrap();
-        write_valid_fixture(temp.path());
+    fn unknown_active_goal_schema_fails() -> Result<()> {
+        let temp = valid_fixture()?;
         fs::write(
             temp.path().join(".jules/goals/active.toml"),
             active_goal("docs/source-of-truth.md", "tokmd.jules.active_goal.v9"),
-        )
-        .unwrap();
+        )?;
 
-        let report = check(temp.path(), Path::new("policy/doc-artifacts.toml")).unwrap();
+        let report = check(temp.path(), Path::new("policy/doc-artifacts.toml"))?;
 
         assert!(
             report
@@ -1249,9 +1246,12 @@ mod tests {
             "{:?}",
             report.errors
         );
+        Ok(())
     }
 
-    fn write_valid_fixture(root: &Path) {
+    fn valid_fixture() -> Result<tempfile::TempDir> {
+        let temp = tempfile::tempdir().context("create doc-artifacts fixture")?;
+        let root = temp.path();
         for dir in [
             "docs/proposals",
             "docs/specs",
@@ -1262,58 +1262,50 @@ mod tests {
             ".jules/goals",
             "policy",
         ] {
-            fs::create_dir_all(root.join(dir)).unwrap();
+            fs::create_dir_all(root.join(dir))?;
         }
-        fs::write(root.join("ci/proof.toml"), "").unwrap();
+        fs::write(root.join("ci/proof.toml"), "")?;
         fs::write(
             root.join("policy/doc-artifacts.toml"),
             include_str!("../../../policy/doc-artifacts.toml"),
-        )
-        .unwrap();
+        )?;
         fs::write(
             root.join(".tokmd-spec/README.md"),
             "# tokmd repo-native spec namespace\n\n## Durable ownership\n\n## External and awareness-only namespaces\n\n## Source-of-truth chain\n",
-        )
-        .unwrap();
+        )?;
         fs::write(
             root.join(".tokmd-spec/index.toml"),
             spec_index("docs/source-of-truth.md"),
-        )
-        .unwrap();
+        )?;
         fs::write(
             root.join("docs/source-of-truth.md"),
             "# Source of Truth Model\n\n## Goal\n\n## Artifact Roles\n\n## Conflict Resolution\n\n## Lifecycle\n\n## Review Expectations\n",
-        )
-        .unwrap();
-        fs::write(root.join("docs/proposals/README.md"), "# Proposals\n").unwrap();
-        fs::write(root.join("docs/specs/README.md"), "# Specs\n").unwrap();
-        fs::write(root.join("docs/adr/README.md"), "# ADRs\n").unwrap();
-        fs::write(root.join("docs/plans/README.md"), "# Plans\n").unwrap();
+        )?;
+        fs::write(root.join("docs/proposals/README.md"), "# Proposals\n")?;
+        fs::write(root.join("docs/specs/README.md"), "# Specs\n")?;
+        fs::write(root.join("docs/adr/README.md"), "# ADRs\n")?;
+        fs::write(root.join("docs/plans/README.md"), "# Plans\n")?;
         fs::write(
             root.join("docs/proposals/source-of-truth.md"),
             "# Proposal: Source of Truth\n\n- Status: proposed\n\n## Problem\n\n## Goals\n\n## Non-goals\n\n## Options\n\n## Recommendation\n\n## Open Questions\n",
-        )
-        .unwrap();
+        )?;
         fs::write(
             root.join("docs/specs/doc-artifacts.md"),
             "# Spec: Documentation Artifacts\n\n- Status: active\n\n## Contract\n\n## Inputs\n\n## Outputs\n\n## Compatibility\n\n## Proof Requirements\n",
-        )
-        .unwrap();
+        )?;
         fs::write(
             root.join("docs/adr/0000-adr-process.md"),
             "# ADR-0000: ADR Process\n\n- Status: accepted\n\n## Context\n\n## Decision\n\n## Consequences\n",
-        )
-        .unwrap();
+        )?;
         fs::write(
             root.join("docs/plans/doc-artifacts-check.md"),
             "# Plan: Documentation Artifact Checker\n\n- Status: active\n\n## Goal\n\n## Non-goals\n\n## Work Packets\n\n## Validation\n\n## Stop Conditions\n",
-        )
-        .unwrap();
+        )?;
         fs::write(
             root.join(".jules/goals/active.toml"),
             active_goal("docs/source-of-truth.md", "tokmd.jules.active_goal.v1"),
-        )
-        .unwrap();
+        )?;
+        Ok(temp)
     }
 
     fn active_goal(source_of_truth: &str, schema: &str) -> String {
@@ -1369,8 +1361,8 @@ status = "active"
         )
     }
 
-    fn read_json(path: &Path) -> serde_json::Value {
-        let body = fs::read_to_string(path).expect("read json receipt");
-        serde_json::from_str(&body).expect("parse json receipt")
+    fn read_json(path: &Path) -> Result<serde_json::Value> {
+        let body = fs::read_to_string(path).with_context(|| format!("read {}", path.display()))?;
+        serde_json::from_str(&body).with_context(|| format!("parse {}", path.display()))
     }
 }
