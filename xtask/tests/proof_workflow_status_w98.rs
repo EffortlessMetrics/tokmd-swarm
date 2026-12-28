@@ -1,18 +1,20 @@
 use std::fs;
+use std::io::{Error, Result};
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
 use serde_json::{Value, json};
 
-fn workspace_root() -> PathBuf {
-    let manifest_dir = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
-    manifest_dir.parent().unwrap().to_path_buf()
+fn workspace_root() -> Result<&'static Path> {
+    Path::new(env!("CARGO_MANIFEST_DIR"))
+        .parent()
+        .ok_or_else(|| Error::other("missing xtask parent"))
 }
 
-fn run_xtask(args: &[&str]) -> std::io::Result<(String, String, bool)> {
-    let root = workspace_root();
+fn run_xtask(args: &[&str]) -> Result<(String, String, bool)> {
+    let root = workspace_root()?;
     let mut command = Command::new(env!("CARGO_BIN_EXE_xtask"));
-    command.args(args).current_dir(&root).env_remove("CI");
+    command.args(args).current_dir(root).env_remove("CI");
 
     let output = command.output()?;
     let stdout = String::from_utf8_lossy(&output.stdout).to_string();
@@ -21,7 +23,7 @@ fn run_xtask(args: &[&str]) -> std::io::Result<(String, String, bool)> {
 }
 
 #[test]
-fn proof_workflow_status_help_mentions_fast_inputs() -> std::io::Result<()> {
+fn proof_workflow_status_help_mentions_fast_inputs() -> Result<()> {
     let (stdout, stderr, success) = run_xtask(&["proof-workflow-status", "--help"])?;
 
     assert!(
@@ -62,7 +64,7 @@ fn proof_workflow_status_help_mentions_fast_inputs() -> std::io::Result<()> {
 }
 
 #[test]
-fn proof_workflow_status_check_help_mentions_receipt_output() -> std::io::Result<()> {
+fn proof_workflow_status_check_help_mentions_receipt_output() -> Result<()> {
     let (stdout, stderr, success) = run_xtask(&["proof-workflow-status-check", "--help"])?;
 
     assert!(
@@ -75,10 +77,8 @@ fn proof_workflow_status_check_help_mentions_receipt_output() -> std::io::Result
 }
 
 #[test]
-fn proof_workflow_status_writes_and_checks_fast_packet() -> std::io::Result<()> {
-    let paths = FixturePaths::new("proof-workflow-status-ok");
-    paths.reset();
-    paths.write_sources();
+fn proof_workflow_status_writes_and_checks_fast_packet() -> Result<()> {
+    let paths = FixturePaths::new("proof-workflow-status-ok")?;
 
     let (stdout, stderr, success) = run_xtask(&[
         "proof-workflow-status",
@@ -91,21 +91,21 @@ fn proof_workflow_status_writes_and_checks_fast_packet() -> std::io::Result<()> 
         "--status",
         "proof_run_observation_status=0",
         "--proof-policy",
-        paths.proof_policy_arg(),
+        rel_str(&paths.proof_policy)?,
         "--proof-plan",
-        paths.proof_plan_arg(),
+        rel_str(&paths.proof_plan)?,
         "--proof-run-summary",
-        paths.proof_run_summary_arg(),
+        rel_str(&paths.proof_run_summary)?,
         "--proof-run-artifacts-check",
-        paths.proof_run_artifacts_check_arg(),
+        rel_str(&paths.proof_run_artifacts_check)?,
         "--proof-run-observation",
-        paths.proof_run_observation_arg(),
+        rel_str(&paths.proof_run_observation)?,
         "--json",
-        paths.status_arg(),
+        rel_str(&paths.status)?,
         "--summary-md",
-        paths.summary_md_arg(),
+        rel_str(&paths.summary_md)?,
         "--env-output",
-        paths.env_output_arg(),
+        rel_str(&paths.env_output)?,
     ])?;
 
     assert!(
@@ -117,7 +117,7 @@ fn proof_workflow_status_writes_and_checks_fast_packet() -> std::io::Result<()> 
         "stdout: {stdout}"
     );
 
-    let packet = read_json(&paths.status);
+    let packet = read_json(&paths.status)?;
     assert_eq!(packet["schema"], "tokmd.proof_workflow_status.v1");
     assert_eq!(packet["mode"], "workflow_status_only");
     assert_eq!(packet["workflow_kind"], "fast_proof_run");
@@ -126,10 +126,10 @@ fn proof_workflow_status_writes_and_checks_fast_packet() -> std::io::Result<()> 
     assert_eq!(packet["policy_guardrails"]["required_gate"], false);
     assert_eq!(packet["policy_guardrails"]["codecov_default_upload"], false);
     assert_eq!(packet["recommended_exit_code"], 0);
-    assert_eq!(packet["source_artifacts"].as_array().unwrap().len(), 5);
-    assert_eq!(packet["command_statuses"].as_array().unwrap().len(), 3);
+    assert_eq!(packet["source_artifacts"].as_array().map(Vec::len), Some(5));
+    assert_eq!(packet["command_statuses"].as_array().map(Vec::len), Some(3));
 
-    let markdown = fs::read_to_string(&paths.summary_md).expect("summary should be readable");
+    let markdown = fs::read_to_string(&paths.summary_md)?;
     assert!(markdown.contains("## Fast Proof Run"), "{markdown}");
     assert!(
         markdown.contains("Fast proof-run artifact generation is advisory"),
@@ -140,7 +140,7 @@ fn proof_workflow_status_writes_and_checks_fast_packet() -> std::io::Result<()> 
         "{markdown}"
     );
 
-    let env_output = fs::read_to_string(&paths.env_output).expect("env output should be readable");
+    let env_output = fs::read_to_string(&paths.env_output)?;
     assert_eq!(
         env_output,
         "ok=true\nrecommended_exit_code=0\nworkflow_kind=fast_proof_run\n"
@@ -149,16 +149,16 @@ fn proof_workflow_status_writes_and_checks_fast_packet() -> std::io::Result<()> 
     let (stdout, stderr, success) = run_xtask(&[
         "proof-workflow-status-check",
         "--status",
-        paths.status_arg(),
+        rel_str(&paths.status)?,
         "--json",
-        paths.check_arg(),
+        rel_str(&paths.check)?,
     ])?;
 
     assert!(
         success,
         "proof-workflow-status-check failed. stdout: {stdout}\nstderr: {stderr}"
     );
-    let receipt = read_json(&paths.check);
+    let receipt = read_json(&paths.check)?;
     assert_eq!(receipt["schema"], "tokmd.proof_workflow_status_check.v1");
     assert_eq!(receipt["ok"], true);
     assert_eq!(receipt["source_artifacts"], 5);
@@ -168,10 +168,8 @@ fn proof_workflow_status_writes_and_checks_fast_packet() -> std::io::Result<()> 
 }
 
 #[test]
-fn proof_workflow_status_preserves_first_nonzero_fast_status_priority() -> std::io::Result<()> {
-    let paths = FixturePaths::new("proof-workflow-status-nonzero");
-    paths.reset();
-    paths.write_sources();
+fn proof_workflow_status_preserves_first_nonzero_fast_status_priority() -> Result<()> {
+    let paths = FixturePaths::new("proof-workflow-status-nonzero")?;
 
     let (stdout, stderr, success) = run_xtask(&[
         "proof-workflow-status",
@@ -182,17 +180,17 @@ fn proof_workflow_status_preserves_first_nonzero_fast_status_priority() -> std::
         "--status",
         "proof_run_observation_status=3",
         "--proof-policy",
-        paths.proof_policy_arg(),
+        rel_str(&paths.proof_policy)?,
         "--proof-plan",
-        paths.proof_plan_arg(),
+        rel_str(&paths.proof_plan)?,
         "--proof-run-summary",
-        paths.proof_run_summary_arg(),
+        rel_str(&paths.proof_run_summary)?,
         "--proof-run-artifacts-check",
-        paths.proof_run_artifacts_check_arg(),
+        rel_str(&paths.proof_run_artifacts_check)?,
         "--proof-run-observation",
-        paths.proof_run_observation_arg(),
+        rel_str(&paths.proof_run_observation)?,
         "--json",
-        paths.status_arg(),
+        rel_str(&paths.status)?,
     ])?;
 
     assert!(
@@ -200,16 +198,14 @@ fn proof_workflow_status_preserves_first_nonzero_fast_status_priority() -> std::
         "proof-workflow-status failed. stdout: {stdout}\nstderr: {stderr}"
     );
 
-    let packet = read_json(&paths.status);
+    let packet = read_json(&paths.status)?;
     assert_eq!(packet["recommended_exit_code"], 7);
     Ok(())
 }
 
 #[test]
-fn proof_workflow_status_writes_and_checks_scoped_executor_packet() -> std::io::Result<()> {
-    let paths = FixturePaths::new("proof-workflow-status-scoped-ok");
-    paths.reset();
-    paths.write_sources();
+fn proof_workflow_status_writes_and_checks_scoped_executor_packet() -> Result<()> {
+    let paths = FixturePaths::new("proof-workflow-status-scoped-ok")?;
 
     let (stdout, stderr, success) = run_xtask(&[
         "proof-workflow-status",
@@ -226,27 +222,27 @@ fn proof_workflow_status_writes_and_checks_scoped_executor_packet() -> std::io::
         "--status",
         "collection_status=0",
         "--proof-policy",
-        paths.proof_policy_arg(),
+        rel_str(&paths.proof_policy)?,
         "--affected",
-        paths.affected_arg(),
+        rel_str(&paths.affected)?,
         "--proof-plan",
-        paths.proof_plan_arg(),
+        rel_str(&paths.proof_plan)?,
         "--executor-summary",
-        paths.executor_summary_arg(),
+        rel_str(&paths.executor_summary)?,
         "--executor-manifest",
-        paths.executor_manifest_arg(),
+        rel_str(&paths.executor_manifest)?,
         "--proof-execution-artifacts-check",
-        paths.proof_execution_artifacts_check_arg(),
+        rel_str(&paths.proof_execution_artifacts_check)?,
         "--proof-executor-observation",
-        paths.proof_executor_observation_arg(),
+        rel_str(&paths.proof_executor_observation)?,
         "--proof-executor-observation-collection",
-        paths.proof_executor_observation_collection_arg(),
+        rel_str(&paths.proof_executor_observation_collection)?,
         "--json",
-        paths.status_arg(),
+        rel_str(&paths.status)?,
         "--summary-md",
-        paths.summary_md_arg(),
+        rel_str(&paths.summary_md)?,
         "--env-output",
-        paths.env_output_arg(),
+        rel_str(&paths.env_output)?,
     ])?;
 
     assert!(
@@ -258,7 +254,7 @@ fn proof_workflow_status_writes_and_checks_scoped_executor_packet() -> std::io::
         "stdout: {stdout}"
     );
 
-    let packet = read_json(&paths.status);
+    let packet = read_json(&paths.status)?;
     assert_eq!(packet["schema"], "tokmd.proof_workflow_status.v1");
     assert_eq!(packet["workflow_kind"], "scoped_coverage_executor");
     assert_eq!(packet["advisory"], true);
@@ -266,10 +262,10 @@ fn proof_workflow_status_writes_and_checks_scoped_executor_packet() -> std::io::
     assert_eq!(packet["policy_guardrails"]["required_gate"], false);
     assert_eq!(packet["policy_guardrails"]["codecov_default_upload"], false);
     assert_eq!(packet["recommended_exit_code"], 0);
-    assert_eq!(packet["source_artifacts"].as_array().unwrap().len(), 8);
-    assert_eq!(packet["command_statuses"].as_array().unwrap().len(), 5);
+    assert_eq!(packet["source_artifacts"].as_array().map(Vec::len), Some(8));
+    assert_eq!(packet["command_statuses"].as_array().map(Vec::len), Some(5));
 
-    let markdown = fs::read_to_string(&paths.summary_md).expect("summary should be readable");
+    let markdown = fs::read_to_string(&paths.summary_md)?;
     assert!(
         markdown.contains("## Scoped Coverage Executor"),
         "{markdown}"
@@ -280,7 +276,7 @@ fn proof_workflow_status_writes_and_checks_scoped_executor_packet() -> std::io::
     );
     assert!(markdown.contains("| proof executor | 0 |"), "{markdown}");
 
-    let env_output = fs::read_to_string(&paths.env_output).expect("env output should be readable");
+    let env_output = fs::read_to_string(&paths.env_output)?;
     assert_eq!(
         env_output,
         "ok=true\nrecommended_exit_code=0\nworkflow_kind=scoped_coverage_executor\n"
@@ -289,16 +285,16 @@ fn proof_workflow_status_writes_and_checks_scoped_executor_packet() -> std::io::
     let (stdout, stderr, success) = run_xtask(&[
         "proof-workflow-status-check",
         "--status",
-        paths.status_arg(),
+        rel_str(&paths.status)?,
         "--json",
-        paths.check_arg(),
+        rel_str(&paths.check)?,
     ])?;
 
     assert!(
         success,
         "proof-workflow-status-check failed. stdout: {stdout}\nstderr: {stderr}"
     );
-    let receipt = read_json(&paths.check);
+    let receipt = read_json(&paths.check)?;
     assert_eq!(receipt["schema"], "tokmd.proof_workflow_status_check.v1");
     assert_eq!(receipt["ok"], true);
     assert_eq!(receipt["source_artifacts"], 8);
@@ -308,10 +304,8 @@ fn proof_workflow_status_writes_and_checks_scoped_executor_packet() -> std::io::
 }
 
 #[test]
-fn proof_workflow_status_preserves_first_nonzero_scoped_status_priority() -> std::io::Result<()> {
-    let paths = FixturePaths::new("proof-workflow-status-scoped-nonzero");
-    paths.reset();
-    paths.write_sources();
+fn proof_workflow_status_preserves_first_nonzero_scoped_status_priority() -> Result<()> {
+    let paths = FixturePaths::new("proof-workflow-status-scoped-nonzero")?;
 
     let (stdout, stderr, success) = run_xtask(&[
         "proof-workflow-status",
@@ -328,23 +322,23 @@ fn proof_workflow_status_preserves_first_nonzero_scoped_status_priority() -> std
         "--status",
         "collection_status=5",
         "--proof-policy",
-        paths.proof_policy_arg(),
+        rel_str(&paths.proof_policy)?,
         "--affected",
-        paths.affected_arg(),
+        rel_str(&paths.affected)?,
         "--proof-plan",
-        paths.proof_plan_arg(),
+        rel_str(&paths.proof_plan)?,
         "--executor-summary",
-        paths.executor_summary_arg(),
+        rel_str(&paths.executor_summary)?,
         "--executor-manifest",
-        paths.executor_manifest_arg(),
+        rel_str(&paths.executor_manifest)?,
         "--proof-execution-artifacts-check",
-        paths.proof_execution_artifacts_check_arg(),
+        rel_str(&paths.proof_execution_artifacts_check)?,
         "--proof-executor-observation",
-        paths.proof_executor_observation_arg(),
+        rel_str(&paths.proof_executor_observation)?,
         "--proof-executor-observation-collection",
-        paths.proof_executor_observation_collection_arg(),
+        rel_str(&paths.proof_executor_observation_collection)?,
         "--json",
-        paths.status_arg(),
+        rel_str(&paths.status)?,
     ])?;
 
     assert!(
@@ -352,16 +346,14 @@ fn proof_workflow_status_preserves_first_nonzero_scoped_status_priority() -> std
         "proof-workflow-status failed. stdout: {stdout}\nstderr: {stderr}"
     );
 
-    let packet = read_json(&paths.status);
+    let packet = read_json(&paths.status)?;
     assert_eq!(packet["recommended_exit_code"], 9);
     Ok(())
 }
 
 #[test]
-fn proof_workflow_status_check_rejects_absolute_source_paths() -> std::io::Result<()> {
-    let paths = FixturePaths::new("proof-workflow-status-bad-path");
-    paths.reset();
-    paths.write_sources();
+fn proof_workflow_status_check_rejects_absolute_source_paths() -> Result<()> {
+    let paths = FixturePaths::new("proof-workflow-status-bad-path")?;
 
     let (_, stderr, success) = run_xtask(&[
         "proof-workflow-status",
@@ -372,35 +364,37 @@ fn proof_workflow_status_check_rejects_absolute_source_paths() -> std::io::Resul
         "--status",
         "proof_run_observation_status=0",
         "--proof-policy",
-        paths.proof_policy_arg(),
+        rel_str(&paths.proof_policy)?,
         "--proof-plan",
-        paths.proof_plan_arg(),
+        rel_str(&paths.proof_plan)?,
         "--proof-run-summary",
-        paths.proof_run_summary_arg(),
+        rel_str(&paths.proof_run_summary)?,
         "--proof-run-artifacts-check",
-        paths.proof_run_artifacts_check_arg(),
+        rel_str(&paths.proof_run_artifacts_check)?,
         "--proof-run-observation",
-        paths.proof_run_observation_arg(),
+        rel_str(&paths.proof_run_observation)?,
         "--json",
-        paths.status_arg(),
+        rel_str(&paths.status)?,
     ])?;
     assert!(
         success,
         "proof-workflow-status fixture failed. stderr: {stderr}"
     );
 
-    let mut packet = read_json(&paths.status);
-    packet["source_artifacts"][0]["path"] = json!(if cfg!(windows) {
+    let mut packet = read_json(&paths.status)?;
+    *packet
+        .pointer_mut("/source_artifacts/0/path")
+        .ok_or_else(|| Error::other("first source artifact path"))? = json!(if cfg!(windows) {
         "C:/tmp/proof-policy.json"
     } else {
         "/tmp/proof-policy.json"
     });
-    write_json(&paths.status, &packet);
+    write_json(&paths.status, &packet)?;
 
     let (stdout, stderr, success) = run_xtask(&[
         "proof-workflow-status-check",
         "--status",
-        paths.status_arg(),
+        rel_str(&paths.status)?,
     ])?;
 
     assert!(!success, "check unexpectedly passed. stdout: {stdout}");
@@ -409,7 +403,7 @@ fn proof_workflow_status_check_rejects_absolute_source_paths() -> std::io::Resul
 }
 
 struct FixturePaths {
-    root: PathBuf,
+    _dir: tempfile::TempDir,
     proof_policy: PathBuf,
     proof_plan: PathBuf,
     proof_run_summary: PathBuf,
@@ -428,9 +422,12 @@ struct FixturePaths {
 }
 
 impl FixturePaths {
-    fn new(name: &str) -> Self {
-        let root = workspace_root().join("target").join(name);
-        Self {
+    fn new(name: &str) -> Result<Self> {
+        let target = workspace_root()?.join("target");
+        fs::create_dir_all(&target)?;
+        let dir = tempfile::Builder::new().prefix(name).tempdir_in(target)?;
+        let root = dir.path();
+        let paths = Self {
             proof_policy: root.join("proof-policy.json"),
             proof_plan: root.join("proof-plan.json"),
             proof_run_summary: root.join("proof-run-summary.json"),
@@ -447,18 +444,13 @@ impl FixturePaths {
             summary_md: root.join("proof-workflow-status.md"),
             env_output: root.join("proof-workflow-status.env"),
             check: root.join("proof-workflow-status-check.json"),
-            root,
-        }
+            _dir: dir,
+        };
+        paths.write_sources()?;
+        Ok(paths)
     }
 
-    fn reset(&self) {
-        if self.root.exists() {
-            fs::remove_dir_all(&self.root).expect("stale fixture dir should be removable");
-        }
-        fs::create_dir_all(&self.root).expect("fixture dir should be creatable");
-    }
-
-    fn write_sources(&self) {
+    fn write_sources(&self) -> Result<()> {
         write_json(
             &self.proof_policy,
             &json!({
@@ -476,129 +468,59 @@ impl FixturePaths {
                     "promotion": {"default_codecov_upload": false}
                 }
             }),
-        );
-        write_json(&self.proof_plan, &json!({"schema": "tokmd.proof_plan.v1"}));
+        )?;
+        write_json(&self.proof_plan, &json!({"schema": "tokmd.proof_plan.v1"}))?;
         write_json(
             &self.proof_run_summary,
             &json!({"schema": "tokmd.proof_run_summary.v1", "entries": []}),
-        );
+        )?;
         write_json(
             &self.proof_run_artifacts_check,
             &json!({"schema": "tokmd.proof_run_artifacts_check.v1", "ok": true}),
-        );
+        )?;
         write_json(
             &self.proof_run_observation,
             &json!({"schema": "tokmd.proof_run_observation.v1", "entries": []}),
-        );
+        )?;
         write_json(
             &self.affected,
             &json!({"schema": "tokmd.affected.v1", "unknown_files": []}),
-        );
+        )?;
         write_json(
             &self.executor_summary,
             &json!({"schema": "tokmd.proof_executor_summary.v1", "commands": []}),
-        );
+        )?;
         write_json(
             &self.executor_manifest,
             &json!({"schema": "tokmd.proof_executor_manifest.v1", "commands": []}),
-        );
+        )?;
         write_json(
             &self.proof_execution_artifacts_check,
             &json!({"schema": "tokmd.proof_execution_artifacts_check.v1", "ok": true}),
-        );
+        )?;
         write_json(
             &self.proof_executor_observation,
             &json!({"schema": "tokmd.proof_executor_observation.v1", "entries": []}),
-        );
+        )?;
         write_json(
             &self.proof_executor_observation_collection,
             &json!({"schema": "tokmd.proof_executor_observation_collection.v1", "entries": []}),
-        );
-    }
-
-    fn proof_policy_arg(&self) -> &str {
-        rel_str(&self.proof_policy)
-    }
-
-    fn proof_plan_arg(&self) -> &str {
-        rel_str(&self.proof_plan)
-    }
-
-    fn proof_run_summary_arg(&self) -> &str {
-        rel_str(&self.proof_run_summary)
-    }
-
-    fn proof_run_artifacts_check_arg(&self) -> &str {
-        rel_str(&self.proof_run_artifacts_check)
-    }
-
-    fn proof_run_observation_arg(&self) -> &str {
-        rel_str(&self.proof_run_observation)
-    }
-
-    fn affected_arg(&self) -> &str {
-        rel_str(&self.affected)
-    }
-
-    fn executor_summary_arg(&self) -> &str {
-        rel_str(&self.executor_summary)
-    }
-
-    fn executor_manifest_arg(&self) -> &str {
-        rel_str(&self.executor_manifest)
-    }
-
-    fn proof_execution_artifacts_check_arg(&self) -> &str {
-        rel_str(&self.proof_execution_artifacts_check)
-    }
-
-    fn proof_executor_observation_arg(&self) -> &str {
-        rel_str(&self.proof_executor_observation)
-    }
-
-    fn proof_executor_observation_collection_arg(&self) -> &str {
-        rel_str(&self.proof_executor_observation_collection)
-    }
-
-    fn status_arg(&self) -> &str {
-        rel_str(&self.status)
-    }
-
-    fn summary_md_arg(&self) -> &str {
-        rel_str(&self.summary_md)
-    }
-
-    fn env_output_arg(&self) -> &str {
-        rel_str(&self.env_output)
-    }
-
-    fn check_arg(&self) -> &str {
-        rel_str(&self.check)
+        )?;
+        Ok(())
     }
 }
 
-fn read_json(path: &Path) -> Value {
-    let raw = fs::read_to_string(path).expect("json fixture should be readable");
-    serde_json::from_str(&raw).expect("json fixture should parse")
+fn read_json(path: &Path) -> Result<Value> {
+    Ok(serde_json::from_slice(&fs::read(path)?)?)
 }
 
-fn write_json(path: &Path, value: &Value) {
-    if let Some(parent) = path.parent() {
-        fs::create_dir_all(parent).expect("json parent should be creatable");
-    }
-    fs::write(
-        path,
-        format!(
-            "{}\n",
-            serde_json::to_string_pretty(value).expect("fixture should serialize")
-        ),
-    )
-    .expect("json fixture should be writable");
+fn write_json(path: &Path, value: &Value) -> Result<()> {
+    fs::write(path, format!("{}\n", serde_json::to_string_pretty(value)?))
 }
 
-fn rel_str(path: &Path) -> &str {
-    path.strip_prefix(workspace_root())
-        .expect("fixture path should be under workspace")
+fn rel_str(path: &Path) -> Result<&str> {
+    path.strip_prefix(workspace_root()?)
+        .map_err(Error::other)?
         .to_str()
-        .expect("fixture path should be utf-8")
+        .ok_or_else(|| Error::other("fixture path must be UTF-8"))
 }
