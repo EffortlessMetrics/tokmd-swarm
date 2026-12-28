@@ -6,13 +6,18 @@ mod indentation;
 mod javascript;
 mod names;
 mod patterns;
+mod rust;
+
+use rust::detect_rust_functions;
+#[cfg(feature = "walk")]
+pub(crate) use rust::visit_rust_functions;
 
 use brace::detect_brace_functions;
 use c_style::detect_c_style_functions;
 use indentation::detect_indented_functions;
 use javascript::detect_js_functions;
 pub(in crate::content::complexity) use names::extract_function_name;
-use patterns::{GO_FUNC, PYTHON_DEF, RUST_FN};
+use patterns::{GO_FUNC, PYTHON_DEF};
 
 /// Detected function with its position and estimated length.
 #[derive(Debug, Clone)]
@@ -35,7 +40,7 @@ pub(in crate::content::complexity) fn function_spans_for_language(
     lang: &str,
 ) -> Vec<FunctionSpan> {
     match lang {
-        "rust" | "rs" => detect_brace_functions(lines, &RUST_FN),
+        "rust" | "rs" => detect_rust_functions(lines),
         "python" | "py" => detect_indented_functions(lines, &PYTHON_DEF),
         "javascript" | "js" | "typescript" | "ts" | "jsx" | "tsx" => detect_js_functions(lines),
         "go" => detect_brace_functions(lines, &GO_FUNC),

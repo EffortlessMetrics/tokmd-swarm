@@ -23,6 +23,7 @@ env:
 jobs:
 
   no-bare-self-hosted:
+    if: github.event_name != 'pull_request' || (github.event.action == 'labeled' && github.event.label.name == 'ci:qualify')
     name: ${{ github.event_name == 'pull_request' && (github.event.action != 'labeled' || github.event.label.name != 'ci:qualify') && 'Observation - ' || '' }}No Bare Self-Hosted Routing
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -64,6 +65,7 @@ jobs:
           exit "$budget_status"
 
   ci-lane-whitelist:
+    if: github.event_name != 'pull_request' || (github.event.action == 'labeled' && github.event.label.name == 'ci:qualify')
     timeout-minutes: ${{ github.event_name == 'pull_request' && 20 || 360 }}
     name: ${{ github.event_name == 'pull_request' && (github.event.action != 'labeled' || github.event.label.name != 'ci:qualify') && 'Observation - ' || '' }}CI Lane Whitelist
     runs-on: ubuntu-latest
@@ -100,7 +102,8 @@ jobs:
         if: ${{ (github.event_name != 'pull_request' || steps.phase_budget_3.outcome == 'success') }}
         timeout-minutes: ${{ github.event_name == 'pull_request' && fromJSON(steps.phase_budget_3.outputs.minutes || '1') || 360 }}
         with:
-          save-if: ${{ github.ref == 'refs/heads/main' }}
+          shared-key: ci-gate-contract-reference
+          save-if: 'false'
 
       - name: Allocate phase 4 budget
         id: phase_budget_4
@@ -167,6 +170,7 @@ jobs:
           exit "$budget_status"
 
   ci-gate-contract-reference:
+    if: github.event_name != 'pull_request' || (github.event.action == 'labeled' && github.event.label.name == 'ci:qualify')
     timeout-minutes: ${{ github.event_name == 'pull_request' && 20 || 360 }}
     name: ${{ github.event_name == 'pull_request' && (github.event.action != 'labeled' || github.event.label.name != 'ci:qualify') && 'Observation - ' || '' }}CI Gate Contract (reference)
     runs-on: ubuntu-latest
@@ -232,6 +236,7 @@ jobs:
           exit "$budget_status"
 
   ci-gate-contract-live-gap:
+    if: github.event_name != 'pull_request' || (github.event.action == 'labeled' && github.event.label.name == 'ci:qualify')
     timeout-minutes: ${{ github.event_name == 'pull_request' && 20 || 360 }}
     name: ${{ github.event_name == 'pull_request' && (github.event.action != 'labeled' || github.event.label.name != 'ci:qualify') && 'Observation - ' || '' }}CI Gate Contract (live gap)
     runs-on: ubuntu-latest
@@ -257,6 +262,23 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
         if: ${{ (github.event_name != 'pull_request' || steps.phase_budget_2.outcome == 'success') }}
         timeout-minutes: ${{ github.event_name == 'pull_request' && fromJSON(steps.phase_budget_2.outputs.minutes || '1') || 360 }}
+
+      - name: Allocate live dependency cache budget
+        id: cache_budget
+        if: ${{ github.event_name == 'pull_request' && steps.qualification_gate.outcome == 'success' }}
+        continue-on-error: true
+        shell: bash
+        run: python scripts/ci_budget.py allowance --reserve-seconds 120 --max-minutes 1
+
+      # Only the reference job on main saves this cache. Always check the live workflow below.
+      - name: Restore reference dependencies (best effort)
+        if: ${{ github.event_name != 'pull_request' || steps.cache_budget.outcome == 'success' }}
+        continue-on-error: true
+        timeout-minutes: ${{ fromJSON(steps.cache_budget.outputs.minutes || '1') }}
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+        with:
+          shared-key: ci-gate-contract-reference
+          save-if: 'false'
 
       - name: Allocate phase 3 budget
         id: phase_budget_3

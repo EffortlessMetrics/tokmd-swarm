@@ -6,8 +6,6 @@ use assert_cmd::Command;
 use assert_cmd::cargo::cargo_bin_cmd;
 use predicates::prelude::*;
 use std::fs;
-#[cfg(feature = "git")]
-use std::process::Command as ProcessCommand;
 use tempfile::tempdir;
 
 #[test]
@@ -42,6 +40,78 @@ fn test_run_generates_artifacts() {
     let receipt_content = fs::read_to_string(output_dir.join("receipt.json")).unwrap();
     assert!(receipt_content.contains("lang.json"));
     assert!(receipt_content.contains("schema_version"));
+}
+
+#[test]
+fn run_analysis_uses_the_inventory_written_to_the_export() -> anyhow::Result<()> {
+    use anyhow::Context;
+
+    let dir = tempdir()?;
+    let root = dir.path();
+    let output = root.join("out");
+    fs::create_dir(root.join("src"))?;
+    fs::write(
+        root.join("src/alpha.rs"),
+        "// note\npub fn alpha() {}\n\npub fn beta() {}\n",
+    )?;
+    fs::write(root.join("src/gamma.py"), "def gamma():\n    return 3\n")?;
+    cargo_bin_cmd!("tokmd")
+        .current_dir(root)
+        .args([
+            "--no-progress",
+            "--config",
+            "none",
+            "run",
+            "src",
+            "--output-dir",
+            "out",
+            "--analysis",
+            "receipt",
+        ])
+        .assert()
+        .success();
+
+    let run: tokmd_types::RunReceipt =
+        serde_json::from_slice(&fs::read(output.join("receipt.json"))?)?;
+    let export = fs::read_to_string(output.join(&run.export_file))?;
+    let mut lines = export.lines();
+    let meta: serde_json::Value = serde_json::from_str(lines.next().context("export metadata")?)?;
+    let rows = lines
+        .map(serde_json::from_str)
+        .collect::<Result<Vec<tokmd_types::FileRow>, _>>()?;
+    let mut paths: Vec<_> = rows.iter().map(|row| row.path.as_str()).collect();
+    paths.sort_unstable();
+    assert_eq!(paths, ["src/alpha.rs", "src/gamma.py"]);
+
+    let analysis: tokmd_analysis_types::AnalysisReceipt =
+        serde_json::from_slice(&fs::read(output.join("analysis.json"))?)?;
+    let source = analysis.source;
+    assert_eq!(source.inputs, ["src"]);
+    assert_eq!(
+        source.export_path.as_deref(),
+        Some(run.export_file.as_str())
+    );
+    assert_eq!(source.export_schema_version, Some(run.schema_version));
+    assert_eq!(
+        meta["args"]["module_roots"],
+        serde_json::json!(source.module_roots)
+    );
+    let report = analysis.derived.context("analysis totals")?;
+    let totals = report.totals;
+    assert_eq!(
+        (
+            totals.files,
+            totals.code,
+            totals.comments,
+            totals.blanks,
+            totals.lines
+        ),
+        (2, 4, 1, 1, 6)
+    );
+    assert_eq!(report.max_file.overall.path, "src/alpha.rs");
+    let markdown = fs::read_to_string(output.join("analysis.md"))?;
+    assert!(markdown.contains("|2|4|1|1|6|"));
+    Ok(())
 }
 
 #[test]
@@ -423,27 +493,6 @@ fn test_run_with_redact_flag() {
             );
         }
     }
-}
-
-#[cfg(feature = "git")]
-fn git_available() -> bool {
-    ProcessCommand::new("git")
-        .arg("--version")
-        .stdout(std::process::Stdio::null())
-        .stderr(std::process::Stdio::null())
-        .status()
-        .map(|status| status.success())
-        .unwrap_or(false)
-}
-
-#[cfg(feature = "git")]
-fn git_cmd(dir: &std::path::Path, args: &[&str]) {
-    let status = ProcessCommand::new("git")
-        .args(args)
-        .current_dir(dir)
-        .status()
-        .expect("git command failed to run");
-    assert!(status.success(), "git command failed");
 }
 
 // =============================================================================
@@ -1041,39 +1090,72 @@ fn test_run_redact_with_absolute_paths() {
 }
 
 #[test]
+fn fixture_commits_ignore_caller_identity_and_dates() {
+    let command = common::git_in(std::path::Path::new("."));
+    for key in [
+        "GIT_AUTHOR_NAME",
+        "GIT_AUTHOR_EMAIL",
+        "GIT_AUTHOR_DATE",
+        "GIT_COMMITTER_NAME",
+        "GIT_COMMITTER_EMAIL",
+        "GIT_COMMITTER_DATE",
+    ] {
+        assert!(
+            command
+                .get_envs()
+                .any(|(name, value)| name == key && value.is_none()),
+            "fixture inherits {key}"
+        );
+    }
+}
+
 #[cfg(feature = "git")]
-fn test_diff_git_refs() {
-    if !git_available() {
-        return;
+fn isolated_diff(repo: &std::path::Path, empty_config: &std::path::Path) -> Command {
+    let mut command = cargo_bin_cmd!("tokmd");
+    command.current_dir(repo);
+    for (name, _) in std::env::vars_os() {
+        let key = name.to_string_lossy();
+        if key.starts_with("GIT_") || key.starts_with("TOKMD_") {
+            command.env_remove(name);
+        }
+    }
+    command
+        .env("GIT_CONFIG_NOSYSTEM", "1")
+        .env("GIT_CONFIG_SYSTEM", empty_config)
+        .env("GIT_CONFIG_GLOBAL", empty_config)
+        .env("XDG_CONFIG_HOME", repo.join(".git/xdg"))
+        .env("TOKMD_CONFIG", empty_config)
+        .env("LC_ALL", "C")
+        .args(["--no-progress", "--config", "none"]);
+    command
+}
+
+#[test]
+#[cfg(feature = "git")]
+fn test_diff_git_refs() -> std::io::Result<()> {
+    if !common::git_available() {
+        return Ok(());
     }
 
-    let dir = tempdir().unwrap();
+    let dir = tempdir()?;
     let repo = dir.path().join("repo");
-    fs::create_dir_all(&repo).unwrap();
-
-    git_cmd(&repo, &["init"]);
-    git_cmd(&repo, &["config", "user.email", "test@example.com"]);
-    git_cmd(&repo, &["config", "user.name", "Tokmd Test"]);
-
+    let config = dir.path().join("empty.toml");
+    fs::write(&config, "")?;
     let src_dir = repo.join("src");
-    fs::create_dir_all(&src_dir).unwrap();
-    fs::write(src_dir.join("lib.rs"), "fn a() {}\n").unwrap();
-    git_cmd(&repo, &["add", "."]);
-    git_cmd(&repo, &["commit", "-m", "initial"]);
+    fs::create_dir_all(&src_dir)?;
+    common::try_init_git_repo(&repo)?;
+    fs::write(src_dir.join("lib.rs"), "fn a() {}\n")?;
+    common::try_git_add_commit(&repo, "initial")?;
+    fs::write(src_dir.join("lib.rs"), "fn a() {}\nfn b() {}\n")?;
+    common::try_git_add_commit(&repo, "add b")?;
 
-    fs::write(src_dir.join("lib.rs"), "fn a() {}\nfn b() {}\n").unwrap();
-    git_cmd(&repo, &["add", "."]);
-    git_cmd(&repo, &["commit", "-m", "add b"]);
-
-    let mut cmd: Command = cargo_bin_cmd!("tokmd");
-    cmd.current_dir(&repo)
-        .arg("diff")
-        .arg("HEAD~1")
-        .arg("HEAD")
+    isolated_diff(&repo, &config)
+        .args(["diff", "HEAD~1", "HEAD"])
         .assert()
         .success()
         .stdout(predicate::str::contains("## Diff:"))
         .stdout(predicate::str::contains("Rust"));
+    Ok(())
 }
 
 #[cfg(feature = "git")]
@@ -1137,6 +1219,7 @@ mod diff_stdout_contract {
                 .env("GIT_CONFIG_NOSYSTEM", "1")
                 .env("GIT_CONFIG_SYSTEM", &self.empty_config)
                 .env("GIT_CONFIG_GLOBAL", &self.empty_config)
+                .env("XDG_CONFIG_HOME", self.repo.join(".git/xdg"))
                 .env("LC_ALL", "C");
             let output = command
                 .output()
@@ -1146,22 +1229,7 @@ mod diff_stdout_contract {
         }
 
         fn tokmd(&self) -> Command {
-            let mut command = cargo_bin_cmd!("tokmd");
-            command.current_dir(&self.repo);
-            for (name, _) in std::env::vars_os() {
-                let key = name.to_string_lossy();
-                if key.starts_with("GIT_") || key.starts_with("TOKMD_") {
-                    command.env_remove(name);
-                }
-            }
-            command
-                .env("GIT_CONFIG_NOSYSTEM", "1")
-                .env("GIT_CONFIG_SYSTEM", &self.empty_config)
-                .env("GIT_CONFIG_GLOBAL", &self.empty_config)
-                .env("TOKMD_CONFIG", &self.empty_config)
-                .env("LC_ALL", "C")
-                .args(["--no-progress", "--config", "none"]);
-            command
+            super::isolated_diff(&self.repo, &self.empty_config)
         }
 
         fn worktrees(&self) -> Result<Vec<u8>> {
@@ -1276,6 +1344,175 @@ mod diff_stdout_contract {
         fixture.ensure_worktrees_unchanged(&before)?;
         let receipt = complete_json_receipt(&output)?;
         ensure_receipt(&receipt, "HEAD~1", "HEAD")
+    }
+
+    #[test]
+    fn dotted_refs_resolve_as_git_revisions() -> Result<()> {
+        let fixture = Fixture::new()?;
+        fixture.git(&["tag", "v1.0.0", "HEAD~1"])?;
+        fixture.git(&["branch", "release/1.1", "HEAD"])?;
+        // A regular file at a prefix cannot contain the selected operand.
+        fs::write(fixture.repo.join("release"), "local release notes")?;
+        // `git tag` refuses a leading dash, but a fetched ref can still have one.
+        fixture.git(&["update-ref", "refs/tags/--force.1", "HEAD"])?;
+        let before = fixture.worktrees()?;
+        for to in ["HEAD", "release/1.1", "--force.1"] {
+            let output = fixture
+                .tokmd()
+                .args(["diff", "--format", "json", "--", "v1.0.0", to])
+                .output()?;
+            fixture.ensure_worktrees_unchanged(&before)?;
+            let receipt = complete_json_receipt(&output)?;
+            ensure_receipt(&receipt, "v1.0.0", to)?;
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn dotted_ref_never_overrides_a_selected_receipt() -> Result<()> {
+        let fixture = Fixture::new()?;
+        fixture.git(&["branch", "old.json", "HEAD"])?;
+        let before = fixture.worktrees()?;
+        // The branch points at the new code. Only the saved receipt has the old rows.
+        let path = fixture.repo.join("old.json");
+        fs::copy(
+            fixture.save_lang_receipt("saved", OLD_RUST, OLD_PYTHON)?,
+            &path,
+        )?;
+        let output = fixture
+            .tokmd()
+            .args([
+                "diff", "--from", "old.json", "--to", "HEAD", "--format", "json",
+            ])
+            .output()?;
+        fixture.ensure_worktrees_unchanged(&before)?;
+        ensure_receipt(&complete_json_receipt(&output)?, "old.json", "HEAD")?;
+
+        fs::write(&path, "{")?;
+        ensure_rejected_receipt(&fixture, "old.json", &before, "old.json")
+    }
+
+    #[test]
+    #[cfg(unix)]
+    fn dotted_ref_never_overrides_a_dangling_receipt_link() -> Result<()> {
+        let fixture = Fixture::new()?;
+        fixture.git(&["branch", "old.json", "HEAD~1"])?;
+        let before = fixture.worktrees()?;
+        std::os::unix::fs::symlink("gone.json", fixture.repo.join("old.json"))?;
+        ensure_rejected_receipt(&fixture, "old.json", &before, "old.json")
+    }
+
+    #[test]
+    #[cfg(unix)]
+    fn dotted_ref_does_not_hide_a_path_inspection_error() -> Result<()> {
+        let fixture = Fixture::new()?;
+        fixture.git(&["branch", "loop/old.json", "HEAD~1"])?;
+        let before = fixture.worktrees()?;
+        std::os::unix::fs::symlink("loop", fixture.repo.join("loop"))?;
+        ensure_rejected_receipt(&fixture, "loop/old.json", &before, "Failed to inspect")
+    }
+
+    #[test]
+    fn dotted_ref_never_overrides_a_withdrawn_receipt() -> Result<()> {
+        let fixture = Fixture::new()?;
+        fixture.git(&["branch", "run/receipt.json", "HEAD~1"])?;
+        let before = fixture.worktrees()?;
+        fs::create_dir_all(fixture.repo.join("run/.tokmd-bundle-stage"))?;
+        ensure_rejected_receipt(&fixture, "run/receipt.json", &before, ".tokmd-bundle-stage")
+    }
+
+    fn ensure_rejected_receipt(
+        fixture: &Fixture,
+        operand: &str,
+        before: &[u8],
+        expected: &str,
+    ) -> Result<()> {
+        let output = fixture
+            .tokmd()
+            .args(["diff", operand, "HEAD", "--format", "json"])
+            .output()?;
+        fixture.ensure_worktrees_unchanged(before)?;
+        let stderr = std::str::from_utf8(&output.stderr)?;
+        ensure!(
+            output.status.code() == Some(1)
+                && output.stdout.is_empty()
+                && stderr.contains(operand)
+                && stderr.contains(expected)
+                && !stderr.contains("Preparing worktree"),
+            "selected receipt failure must not fall back to Git: {output:?}"
+        );
+        Ok(())
+    }
+
+    // Windows forbids a colon in a filename, and every platform limits the
+    // length of one. Such text cannot name a receipt, but Git accepts it.
+    #[test]
+    fn revisions_that_are_not_legal_filenames_reach_git() -> Result<()> {
+        let fixture = Fixture::new()?;
+        let before = fixture.worktrees()?;
+        let long = format!("HEAD{}", "~0".repeat(150));
+        for (from, to) in [
+            ("HEAD~1", long.as_str()),
+            (":/baseline", "HEAD"),
+            ("HEAD@{2001-01-01 00:00:00}", "HEAD"),
+        ] {
+            let output = fixture
+                .tokmd()
+                .args(["diff", "--format", "json", from, to])
+                .output()?;
+            fixture.ensure_worktrees_unchanged(&before)?;
+            ensure_receipt(&complete_json_receipt(&output)?, from, to)?;
+        }
+
+        // A name that cannot exist is still a missing path, not a revision,
+        // when the caller marks it as a path.
+        let path = format!("./{long}");
+        let output = fixture.tokmd().args(["diff", &path, "HEAD"]).output()?;
+        fixture.ensure_worktrees_unchanged(&before)?;
+        let stderr = std::str::from_utf8(&output.stderr)?;
+        ensure!(
+            output.status.code() == Some(1)
+                && output.stdout.is_empty()
+                && stderr.contains("path does not exist"),
+            "expected a missing-path error: {output:?}"
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn unresolved_dotted_inputs_stay_missing_paths() -> Result<()> {
+        let fixture = Fixture::new()?;
+        fixture.git(&["tag", "v1.0.0", "HEAD~1"])?;
+        let before = fixture.worktrees()?;
+        let outside = tempdir()?;
+        // Explicitly relative inputs never name a revision, and outside a
+        // repository the repository precondition must not replace the error.
+        for (dir, input) in [
+            (fixture.repo.as_path(), "missing.json"),
+            (fixture.repo.as_path(), "v9.9.9"),
+            (fixture.repo.as_path(), "./v1.0.0"),
+            (outside.path(), "missing.json"),
+            (outside.path(), "v1.0.0"),
+        ] {
+            let output = fixture
+                .tokmd()
+                .current_dir(dir)
+                .args(["diff", input, "HEAD"])
+                .output()?;
+            let stderr = std::str::from_utf8(&output.stderr)?;
+            ensure!(
+                output.status.code() == Some(1)
+                    && output.stdout.is_empty()
+                    && stderr.contains(&format!(
+                        "invalid reference or path '{input}': path does not exist"
+                    ))
+                    && stderr.contains("ensure they both exist locally")
+                    && stderr.contains("ensure the branch, tag, or commit exists")
+                    && !stderr.contains("not inside a git repository"),
+                "expected a missing-path error for {input}: {output:?}"
+            );
+        }
+        fixture.ensure_worktrees_unchanged(&before)
     }
 
     #[test]

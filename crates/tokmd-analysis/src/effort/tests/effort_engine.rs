@@ -17,10 +17,10 @@
 //! - deterministic for the same inputs,
 //! - honest about missing signals,
 //! - stable at the contract level.
+use crate::analysis::Inventory;
 use std::collections::BTreeMap;
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::process::Command;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use crate::effort::{
@@ -62,22 +62,6 @@ fn mk_temp_dir(prefix: &str) -> PathBuf {
 fn write_file(path: &Path, body: &str) {
     fs::create_dir_all(path.parent().unwrap_or_else(|| Path::new("."))).unwrap();
     fs::write(path, body).unwrap();
-}
-
-/// Run a git command inside a temporary scenario repository.
-fn git(repo: &Path, args: &[&str]) {
-    let status = Command::new("git")
-        .arg("-C")
-        .arg(repo)
-        .args(args)
-        .status()
-        .unwrap();
-    assert!(
-        status.success(),
-        "git command failed: git {} {}",
-        repo.display(),
-        args.join(" ")
-    );
 }
 
 /// Build a compact `ExportData` fixture with predictable per-file inventory.
@@ -288,7 +272,7 @@ fn cocomo81_baseline_matches_internal_factorization() {
 }
 
 #[test]
-fn build_effort_report_returns_nonzero_results_for_real_input() {
+fn build_effort_report_returns_nonzero_results_for_real_input() -> anyhow::Result<()> {
     let export = make_export(1_050);
     let derived = make_derived(1_050, 0.08, 2);
     let root = mk_temp_dir("tokmd-effort-report");
@@ -305,20 +289,28 @@ fn build_effort_report_returns_nonzero_results_for_real_input() {
         mc_seed: None,
     };
 
-    let report =
-        build_effort_report(&root, &export, &derived, None, None, None, None, &req).unwrap();
+    let report = build_effort_report(
+        &Inventory::new(&root, &export, None),
+        &derived,
+        None,
+        None,
+        None,
+        None,
+        &req,
+    )?;
     assert_eq!(report.size_basis.authored_lines, 1_050);
     assert!(report.results.effort_pm_p50 > 0.0);
     assert!(report.results.effort_pm_low > 0.0);
     assert!(report.results.effort_pm_p80 >= report.results.effort_pm_p50);
     assert!(report.results.schedule_months_low > 0.0);
     assert!(report.results.staff_p50 > 0.0);
+    Ok(())
 }
 
 /// Verifies that the top-level effort builder reports authored/generated/vendored
 /// size basis fields from file classification, not just total code lines.
 #[test]
-fn build_effort_report_reports_authored_generated_and_vendored_breakdown() {
+fn build_effort_report_reports_authored_generated_and_vendored_breakdown() -> anyhow::Result<()> {
     let root = mk_temp_dir("tokmd-effort-size-basis");
     fs::create_dir_all(&root).unwrap();
     let _guard = TempDirGuard(root.clone());
@@ -392,8 +384,15 @@ fn build_effort_report_reports_authored_generated_and_vendored_breakdown() {
         mc_seed: None,
     };
 
-    let report =
-        build_effort_report(&root, &export, &derived, None, None, None, None, &req).unwrap();
+    let report = build_effort_report(
+        &Inventory::new(&root, &export, None),
+        &derived,
+        None,
+        None,
+        None,
+        None,
+        &req,
+    )?;
     assert_eq!(report.size_basis.total_lines, 170);
     assert_eq!(report.size_basis.authored_lines, 100);
     assert_eq!(report.size_basis.generated_lines, 50);
@@ -416,6 +415,7 @@ fn build_effort_report_reports_authored_generated_and_vendored_breakdown() {
         .expect("vendored tag row");
     assert_eq!(generated_tag.lines, 50);
     assert_eq!(vendored_tag.lines, 20);
+    Ok(())
 }
 
 // -----------------------------------------------------------------------------
@@ -423,7 +423,7 @@ fn build_effort_report_reports_authored_generated_and_vendored_breakdown() {
 // -----------------------------------------------------------------------------
 
 #[test]
-fn effort_driver_extraction_tracks_expected_signal_types() {
+fn effort_driver_extraction_tracks_expected_signal_types() -> anyhow::Result<()> {
     let export = ExportData {
         rows: vec![
             FileRow {
@@ -565,16 +565,14 @@ fn effort_driver_extraction_tracks_expected_signal_types() {
         mc_seed: None,
     };
     let report = build_effort_report(
-        Path::new("."),
-        &export,
+        &Inventory::new(Path::new("."), &export, None),
         &derived,
         Some(&git),
         Some(&complexity),
         Some(&api),
         Some(&dup),
         &req,
-    )
-    .unwrap();
+    )?;
 
     let keys: Vec<&str> = report
         .drivers
@@ -592,6 +590,7 @@ fn effort_driver_extraction_tracks_expected_signal_types() {
     assert!(keys.contains(&"duplication"));
     assert!(keys.contains(&"test_density"));
     assert!(keys.contains(&"polyglot_spread"));
+    Ok(())
 }
 
 // -----------------------------------------------------------------------------
@@ -599,7 +598,7 @@ fn effort_driver_extraction_tracks_expected_signal_types() {
 // -----------------------------------------------------------------------------
 
 #[test]
-fn effort_confidence_distinguishes_signal_coverage() {
+fn effort_confidence_distinguishes_signal_coverage() -> anyhow::Result<()> {
     let export_low = ExportData {
         rows: vec![FileRow {
             path: "mystery/random.bin".to_string(),
@@ -627,16 +626,14 @@ fn effort_confidence_distinguishes_signal_coverage() {
         mc_seed: None,
     };
     let report_low = build_effort_report(
-        Path::new("."),
-        &export_low,
+        &Inventory::new(Path::new("."), &export_low, None),
         &make_derived(100, 0.0, 0),
         None,
         None,
         None,
         None,
         &req,
-    )
-    .unwrap();
+    )?;
     let low_conf = &report_low.confidence;
 
     assert_eq!(low_conf.level, EffortConfidenceLevel::Low);
@@ -725,20 +722,19 @@ fn effort_confidence_distinguishes_signal_coverage() {
     };
 
     let report_high = build_effort_report(
-        Path::new("."),
-        &make_export(1_000),
+        &Inventory::new(Path::new("."), &make_export(1_000), None),
         &derived_high,
         Some(&git),
         Some(&complexity),
         Some(&api),
         Some(&dup),
         &req,
-    )
-    .unwrap();
+    )?;
     let high_conf = &report_high.confidence;
     assert_eq!(high_conf.level, EffortConfidenceLevel::High);
     assert!(high_conf.reasons.is_empty());
     assert!(high_conf.data_coverage_pct.unwrap_or(0.0) > 0.72);
+    Ok(())
 }
 
 // -----------------------------------------------------------------------------
@@ -749,29 +745,25 @@ fn effort_confidence_distinguishes_signal_coverage() {
 /// section with changed-file counts, blast radius, and bounded effort impact when
 /// git delta support is enabled.
 #[test]
-fn effort_delta_infers_changed_files_modules_and_blast_radius() {
+fn effort_delta_infers_changed_files_modules_and_blast_radius() -> anyhow::Result<()> {
     let repo = mk_temp_dir("tokmd-effort-delta");
     fs::create_dir_all(repo.join("src")).unwrap();
     let _guard = TempDirGuard(repo.clone());
 
-    git(&repo, &["init"]);
-    git(&repo, &["config", "user.name", "tokmd-tests"]);
-    git(&repo, &["config", "user.email", "tokmd-tests@example.com"]);
-    // Disable commit signing so environments with a global signing config
-    // (e.g. some sandboxes) don't make this fixture unable to record commits.
-    git(&repo, &["config", "commit.gpgsign", "false"]);
-    git(&repo, &["config", "tag.gpgsign", "false"]);
-
-    write_file(&repo.join("src/main.rs"), "fn main() {}\n");
-    git(&repo, &["add", "."]);
-    git(&repo, &["commit", "-m", "initial"]);
-
-    write_file(
-        &repo.join("src/main.rs"),
-        "fn main() {\n    println!(\"hello\");\n}\n",
-    );
-    git(&repo, &["add", "."]);
-    git(&repo, &["commit", "-m", "add output"]);
+    #[cfg(feature = "git")]
+    {
+        use crate::effort::fixture_git;
+        fixture_git(&repo, &["init", "--quiet"])?;
+        write_file(&repo.join("src/main.rs"), "fn main() {}\n");
+        fixture_git(&repo, &["add", "."])?;
+        fixture_git(&repo, &["commit", "-qm", "initial"])?;
+        write_file(
+            &repo.join("src/main.rs"),
+            "fn main() {\n    println!(\"hello\");\n}\n",
+        );
+        fixture_git(&repo, &["add", "."])?;
+        fixture_git(&repo, &["commit", "-qm", "add output"])?;
+    }
 
     let export = make_export(12);
     let derived = make_derived(12, 0.0, 1);
@@ -785,9 +777,17 @@ fn effort_delta_infers_changed_files_modules_and_blast_radius() {
         mc_seed: None,
     };
 
-    let report = build_effort_report(&repo, &export, &derived, None, None, None, None, &req);
+    let report = build_effort_report(
+        &Inventory::new(&repo, &export, None),
+        &derived,
+        None,
+        None,
+        None,
+        None,
+        &req,
+    );
     if cfg!(feature = "git") {
-        let report = report.unwrap();
+        let report = report?;
         let delta = report
             .delta
             .expect("delta should be populated when base/head refs are provided");
@@ -811,10 +811,11 @@ fn effort_delta_infers_changed_files_modules_and_blast_radius() {
                 .contains("delta estimation requires the tokmd-git feature")
         );
     }
+    Ok(())
 }
 
 #[test]
-fn monte_carlo_request_threads_through_report_assumptions() {
+fn monte_carlo_request_threads_through_report_assumptions() -> anyhow::Result<()> {
     // Reaches the `monte_carlo: true` branches in build_effort_report and
     // assumptions_summary without pinning the stochastic implementation.
     let export = make_export(2_000);
@@ -833,8 +834,15 @@ fn monte_carlo_request_threads_through_report_assumptions() {
         mc_seed: Some(7),
     };
 
-    let report =
-        build_effort_report(&root, &export, &derived, None, None, None, None, &req).unwrap();
+    let report = build_effort_report(
+        &Inventory::new(&root, &export, None),
+        &derived,
+        None,
+        None,
+        None,
+        None,
+        &req,
+    )?;
 
     // The Monte Carlo placeholder must keep the report consistent.
     assert!(report.results.effort_pm_p50 > 0.0);
@@ -856,4 +864,5 @@ fn monte_carlo_request_threads_through_report_assumptions() {
     let value = mc_override.unwrap();
     assert!(value.contains("iterations=1000"));
     assert!(value.contains("seed=Some(7)"));
+    Ok(())
 }

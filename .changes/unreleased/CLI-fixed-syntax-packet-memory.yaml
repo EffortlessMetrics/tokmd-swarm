@@ -1,0 +1,3 @@
+component: CLI
+kind: fixed
+body: "Large repositories use less memory with `tokmd syntax`, `tokmd packet generate` and `tokmd evidence-packet`. The packet keeps the syntax receipts and links up to ten review signals to their original positions."

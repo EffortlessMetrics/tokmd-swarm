@@ -24,6 +24,7 @@ concurrency:
 
 jobs:
   test-action:
+    if: github.event_name != 'pull_request' || (github.event.action == 'labeled' && github.event.label.name == 'ci:qualify')
     timeout-minutes: ${{ github.event_name == 'pull_request' && 20 || 360 }}
     name: ${{ github.event_name == 'pull_request' && (github.event.action != 'labeled' || github.event.label.name != 'ci:qualify') && 'Observation - ' || '' }}Test tokmd-receipt Action
     runs-on: ${{ matrix.os }}
@@ -121,6 +122,7 @@ jobs:
           exit "$budget_status"
 
   test-formats:
+    if: github.event_name != 'pull_request' || (github.event.action == 'labeled' && github.event.label.name == 'ci:qualify')
     timeout-minutes: ${{ github.event_name == 'pull_request' && 20 || 360 }}
     name: ${{ github.event_name == 'pull_request' && (github.event.action != 'labeled' || github.event.label.name != 'ci:qualify') && 'Observation - ' || '' }}Test export formats
     runs-on: ubuntu-latest
@@ -187,6 +189,7 @@ jobs:
           exit "$budget_status"
 
   test-modes:
+    if: github.event_name != 'pull_request' || (github.event.action == 'labeled' && github.event.label.name == 'ci:qualify')
     timeout-minutes: ${{ github.event_name == 'pull_request' && 20 || 360 }}
     name: ${{ github.event_name == 'pull_request' && (github.event.action != 'labeled' || github.event.label.name != 'ci:qualify') && 'Observation - ' || '' }}Test explicit modes
     runs-on: ubuntu-latest
@@ -1067,6 +1070,7 @@ jobs:
           exit "$budget_status"
 
   test-packet:
+    if: github.event_name != 'pull_request' || (github.event.action == 'labeled' && github.event.label.name == 'ci:qualify')
     timeout-minutes: ${{ github.event_name == 'pull_request' && 20 || 360 }}
     name: ${{ github.event_name == 'pull_request' && (github.event.action != 'labeled' || github.event.label.name != 'ci:qualify') && 'Observation - ' || '' }}Test packet mode
     runs-on: ubuntu-latest

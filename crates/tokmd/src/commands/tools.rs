@@ -2,7 +2,7 @@
 
 use crate::cli;
 use crate::tool_schema::{build_tool_schema, render_output};
-use anyhow::{Context, Result};
+use anyhow::Result;
 use clap::CommandFactory;
 use std::io::{self, Write};
 
@@ -15,10 +15,7 @@ pub(crate) fn handle(args: cli::ToolsArgs) -> Result<()> {
 }
 
 fn write_output(out: &mut impl Write, output: &str) -> Result<()> {
-    out.write_all(output.as_bytes())
-        .and_then(|()| out.write_all(b"\n"))
-        .context("Failed to write tool schema to stdout")?;
-    out.flush().context("Failed to flush tool schema to stdout")
+    crate::stdout::write_to(out, "tool schema", |out| Ok(writeln!(out, "{output}")?))
 }
 
 #[cfg(test)]

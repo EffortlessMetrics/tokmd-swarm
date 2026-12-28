@@ -17,6 +17,8 @@ use tokmd_analysis_types::{
 };
 use tokmd_types::ExportData;
 
+use crate::content::whole_file::WholeFileBudget;
+
 mod clusters;
 mod fingerprint;
 mod pairs;
@@ -40,14 +42,39 @@ pub(crate) struct NearDupLimits {
     pub(crate) max_file_bytes: Option<u64>,
 }
 
+/// The original spelling of a scanned file can differ from its receipt label.
+#[derive(Clone, Copy)]
+pub(crate) struct NearInput<'a> {
+    pub(crate) export: &'a ExportData,
+    pub(crate) sources: Option<&'a tokmd_scan::__cli::SourcePaths<'a>>,
+}
+
+impl<'a> From<&'a ExportData> for NearInput<'a> {
+    fn from(export: &'a ExportData) -> Self {
+        Self {
+            export,
+            sources: None,
+        }
+    }
+}
+
+impl NearInput<'_> {
+    fn path(&self, root: &Path, label: &str) -> Result<std::path::PathBuf> {
+        match self.sources {
+            Some(sources) => Ok(root.join(sources.resolve(label)?)),
+            None => Ok(root.join(label)),
+        }
+    }
+}
+
 /// Build a near-duplicate report for the given export data.
 #[expect(
     clippy::too_many_arguments,
     reason = "policy:clippy-0003 near-dup report builder threads scope, limits, and export inputs"
 )]
-pub(crate) fn build_near_dup_report(
+pub(crate) fn build_near_dup_report<'a>(
     root: &Path,
-    export: &ExportData,
+    input: impl Into<NearInput<'a>>,
     scope: NearDupScope,
     threshold: f64,
     max_files: usize,
@@ -55,13 +82,14 @@ pub(crate) fn build_near_dup_report(
     limits: &NearDupLimits,
     exclude_patterns: &[String],
 ) -> Result<NearDuplicateReport> {
+    let input = input.into();
     let SelectedFiles {
         files,
         eligible_files,
         files_skipped,
         excluded_by_pattern,
         max_file_bytes,
-    } = select_files(export, max_files, limits, exclude_patterns)?;
+    } = select_files(root, input, max_files, limits, exclude_patterns)?;
 
     let params = NearDupParams {
         scope,
@@ -78,35 +106,31 @@ pub(crate) fn build_near_dup_report(
         exclude_patterns: exclude_patterns.to_vec(),
     };
 
-    let files_analyzed = files.len();
-
-    // Partition files by scope
-    let partitions = partition_files(&files, scope);
-
-    let mut bytes_processed: u64 = 0;
-
     let fp_start = std::time::Instant::now();
-
-    // Phase 1: Fingerprinting
-    // We collect all partition fingerprints first, then pair them.
-    let mut partition_fps: Vec<Vec<(usize, Vec<u64>)>> = Vec::new();
-    for partition in &partitions {
-        let mut file_fingerprints: Vec<(usize, Vec<u64>)> = Vec::new();
-        for &file_idx in partition {
-            let row = files[file_idx];
-            let file_path = root.join(&row.path);
-            match read_and_fingerprint(&file_path) {
-                Ok(mut fps) if !fps.is_empty() => {
-                    fps.sort_unstable();
-                    fps.dedup();
-                    bytes_processed += row.bytes as u64;
-                    file_fingerprints.push((file_idx, fps));
-                }
-                _ => {}
-            }
+    let mut budget = WholeFileBudget::new(limits.max_bytes, Some(max_file_bytes));
+    let mut files_analyzed = 0;
+    // Spend the budget in selection order. Changing the comparison scope must
+    // not give earlier module names priority over higher-ranked files.
+    let partition_fps = partition_files(&files, scope, |index, row| {
+        if budget.remaining() == 0 {
+            return None;
         }
-        partition_fps.push(file_fingerprints);
-    }
+        let mut fps = budget
+            .read(
+                &input.path(root, &row.path).ok()?,
+                None,
+                read_and_fingerprint,
+            )
+            .ok()??;
+        files_analyzed += 1;
+        if fps.is_empty() {
+            return None;
+        }
+        fps.sort_unstable();
+        fps.dedup();
+        Some((index, fps))
+    });
+    let files_skipped = files_skipped + (files.len() - files_analyzed);
 
     let fingerprinting_ms = fp_start.elapsed().as_millis() as u64;
     // Phase 2: Pairing
@@ -136,7 +160,7 @@ pub(crate) fn build_near_dup_report(
     let stats = Some(NearDupStats {
         fingerprinting_ms,
         pairing_ms,
-        bytes_processed,
+        bytes_processed: budget.used(),
     });
 
     Ok(NearDuplicateReport {

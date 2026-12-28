@@ -8,50 +8,12 @@ mod common;
 
 use assert_cmd::Command;
 use serde_json::Value;
-use tempfile::tempdir;
 
 fn tokmd() -> Command {
     Command::new(env!("CARGO_BIN_EXE_tokmd"))
 }
 
-/// Scaffold a two-branch git repo: main → feature.
-fn scaffold_git_repo(
-    base_files: &[(&str, &str)],
-    feature_files: &[(&str, &str)],
-) -> tempfile::TempDir {
-    let dir = tempdir().unwrap();
-
-    if !common::git_available() || !common::init_git_repo(dir.path()) {
-        panic!("git not available or init failed");
-    }
-
-    for (name, content) in base_files {
-        let path = dir.path().join(name);
-        if let Some(parent) = path.parent() {
-            std::fs::create_dir_all(parent).unwrap();
-        }
-        std::fs::write(&path, content).unwrap();
-    }
-    assert!(common::git_add_commit(dir.path(), "Initial commit"));
-
-    let _ = std::process::Command::new("git")
-        .args(["checkout", "-b", "feature"])
-        .current_dir(dir.path())
-        .status();
-
-    for (name, content) in feature_files {
-        let path = dir.path().join(name);
-        if let Some(parent) = path.parent() {
-            std::fs::create_dir_all(parent).unwrap();
-        }
-        std::fs::write(&path, content).unwrap();
-    }
-    assert!(common::git_add_commit(dir.path(), "Feature changes"));
-
-    dir
-}
-
-fn run_sensor_json(dir: &std::path::Path) -> Option<Value> {
+fn run_sensor_json(dir: &std::path::Path) -> anyhow::Result<Value> {
     let output_path = dir.join("artifacts").join("tokmd").join("report.json");
 
     let output = tokmd()
@@ -63,13 +25,9 @@ fn run_sensor_json(dir: &std::path::Path) -> Option<Value> {
         .output()
         .expect("run tokmd sensor");
 
-    if !output.status.success() {
-        eprintln!("sensor failed: {}", String::from_utf8_lossy(&output.stderr));
-        return None;
-    }
+    assert!(output.status.success(), "tokmd failed: {output:?}");
 
-    let stdout = String::from_utf8(output.stdout).expect("utf8");
-    Some(serde_json::from_str(&stdout).expect("valid JSON"))
+    Ok(serde_json::from_slice(&output.stdout)?)
 }
 
 // ---------------------------------------------------------------------------
@@ -77,59 +35,52 @@ fn run_sensor_json(dir: &std::path::Path) -> Option<Value> {
 // ---------------------------------------------------------------------------
 
 #[test]
-fn sensor_json_schema_is_report_v1() {
+fn sensor_json_schema_is_report_v1() -> anyhow::Result<()> {
     if !common::git_available() {
-        return;
+        return Ok(());
     }
 
-    let dir = scaffold_git_repo(
+    let dir = common::scaffold_git_repo(
         &[("src/lib.rs", "fn main() {}\n")],
         &[("src/lib.rs", "fn main() { println!(\"hi\"); }\n")],
-    );
+    )?;
 
-    let json = match run_sensor_json(dir.path()) {
-        Some(j) => j,
-        None => return,
-    };
+    let json = run_sensor_json(dir.path())?;
 
     assert_eq!(json["schema"], "sensor.report.v1");
+    Ok(())
 }
 
 #[test]
-fn sensor_json_has_tool_metadata() {
+fn sensor_json_has_tool_metadata() -> anyhow::Result<()> {
     if !common::git_available() {
-        return;
+        return Ok(());
     }
 
-    let dir = scaffold_git_repo(
+    let dir = common::scaffold_git_repo(
         &[("src/lib.rs", "fn main() {}\n")],
         &[("src/lib.rs", "fn main() { }\n")],
-    );
+    )?;
 
-    let json = match run_sensor_json(dir.path()) {
-        Some(j) => j,
-        None => return,
-    };
+    let json = run_sensor_json(dir.path())?;
 
     assert_eq!(json["tool"]["name"], "tokmd");
     assert!(json["tool"]["version"].is_string());
+    Ok(())
 }
 
 #[test]
-fn sensor_json_has_verdict() {
+fn sensor_json_has_verdict() -> anyhow::Result<()> {
     if !common::git_available() {
-        return;
+        return Ok(());
     }
 
-    let dir = scaffold_git_repo(
+    let dir = common::scaffold_git_repo(
         &[("src/lib.rs", "fn main() {}\n")],
         &[("src/lib.rs", "fn main() { }\n")],
-    );
+    )?;
 
-    let json = match run_sensor_json(dir.path()) {
-        Some(j) => j,
-        None => return,
-    };
+    let json = run_sensor_json(dir.path())?;
 
     let verdict = json["verdict"].as_str().unwrap_or("");
     let valid = ["pass", "fail", "warn", "skip", "pending"];
@@ -137,70 +88,65 @@ fn sensor_json_has_verdict() {
         valid.contains(&verdict),
         "verdict should be one of {valid:?}, got: {verdict}"
     );
+    Ok(())
 }
 
 #[test]
-fn sensor_json_has_summary_string() {
+fn sensor_json_has_summary_string() -> anyhow::Result<()> {
     if !common::git_available() {
-        return;
+        return Ok(());
     }
 
-    let dir = scaffold_git_repo(
+    let dir = common::scaffold_git_repo(
         &[("src/lib.rs", "fn main() {}\n")],
         &[("src/lib.rs", "fn main() { }\n")],
-    );
+    )?;
 
-    let json = match run_sensor_json(dir.path()) {
-        Some(j) => j,
-        None => return,
-    };
+    let json = run_sensor_json(dir.path())?;
 
     assert!(json["summary"].is_string(), "summary should be a string");
     assert!(
         !json["summary"].as_str().unwrap().is_empty(),
         "summary should not be empty"
     );
+    Ok(())
 }
 
 #[test]
-fn sensor_json_has_findings_array() {
+fn sensor_json_has_findings_array() -> anyhow::Result<()> {
     if !common::git_available() {
-        return;
+        return Ok(());
     }
 
-    let dir = scaffold_git_repo(
+    let dir = common::scaffold_git_repo(
         &[("src/lib.rs", "fn main() {}\n")],
         &[("src/lib.rs", "fn main() { }\n")],
-    );
+    )?;
 
-    let json = match run_sensor_json(dir.path()) {
-        Some(j) => j,
-        None => return,
-    };
+    let json = run_sensor_json(dir.path())?;
 
     assert!(json["findings"].is_array(), "findings should be an array");
+    Ok(())
 }
 
 #[test]
-fn sensor_json_has_generated_at_timestamp() {
+fn sensor_json_has_generated_at_timestamp() -> anyhow::Result<()> {
     if !common::git_available() {
-        return;
+        return Ok(());
     }
 
-    let dir = scaffold_git_repo(
+    let dir = common::scaffold_git_repo(
         &[("src/lib.rs", "fn main() {}\n")],
         &[("src/lib.rs", "fn main() { }\n")],
-    );
+    )?;
 
-    let json = match run_sensor_json(dir.path()) {
-        Some(j) => j,
-        None => return,
-    };
+    let json = run_sensor_json(dir.path())?;
 
     assert!(
         json["generated_at"].is_string(),
         "generated_at should be ISO 8601 string"
     );
+    Ok(())
 }
 
 // ---------------------------------------------------------------------------
@@ -208,15 +154,15 @@ fn sensor_json_has_generated_at_timestamp() {
 // ---------------------------------------------------------------------------
 
 #[test]
-fn sensor_creates_report_and_sidecar_files() {
+fn sensor_creates_report_and_sidecar_files() -> anyhow::Result<()> {
     if !common::git_available() {
-        return;
+        return Ok(());
     }
 
-    let dir = scaffold_git_repo(
+    let dir = common::scaffold_git_repo(
         &[("src/lib.rs", "fn main() {}\n")],
         &[("src/lib.rs", "fn main() { println!(\"hi\"); }\n")],
-    );
+    )?;
 
     let report_path = dir
         .path()
@@ -233,9 +179,7 @@ fn sensor_creates_report_and_sidecar_files() {
         .output()
         .unwrap();
 
-    if !output.status.success() {
-        return;
-    }
+    assert!(output.status.success(), "tokmd failed: {output:?}");
 
     assert!(report_path.exists(), "report.json should be created");
 
@@ -251,23 +195,21 @@ fn sensor_creates_report_and_sidecar_files() {
         sidecar.exists(),
         "cockpit_receipt.json sidecar should be created"
     );
+    Ok(())
 }
 
 #[test]
-fn sensor_json_artifacts_list_has_expected_ids() {
+fn sensor_json_artifacts_list_has_expected_ids() -> anyhow::Result<()> {
     if !common::git_available() {
-        return;
+        return Ok(());
     }
 
-    let dir = scaffold_git_repo(
+    let dir = common::scaffold_git_repo(
         &[("src/lib.rs", "fn main() {}\n")],
         &[("src/lib.rs", "fn main() { println!(\"hello\"); }\n")],
-    );
+    )?;
 
-    let json = match run_sensor_json(dir.path()) {
-        Some(j) => j,
-        None => return,
-    };
+    let json = run_sensor_json(dir.path())?;
 
     let artifacts = json["artifacts"].as_array().expect("artifacts array");
     let ids: Vec<&str> = artifacts.iter().filter_map(|a| a["id"].as_str()).collect();
@@ -278,6 +220,7 @@ fn sensor_json_artifacts_list_has_expected_ids() {
             "artifacts should contain '{expected}', got: {ids:?}"
         );
     }
+    Ok(())
 }
 
 // ---------------------------------------------------------------------------
@@ -285,15 +228,15 @@ fn sensor_json_artifacts_list_has_expected_ids() {
 // ---------------------------------------------------------------------------
 
 #[test]
-fn sensor_md_produces_markdown_report() {
+fn sensor_md_produces_markdown_report() -> anyhow::Result<()> {
     if !common::git_available() {
-        return;
+        return Ok(());
     }
 
-    let dir = scaffold_git_repo(
+    let dir = common::scaffold_git_repo(
         &[("src/lib.rs", "fn main() {}\n")],
         &[("src/lib.rs", "fn main() { }\n")],
-    );
+    )?;
 
     let report_path = dir
         .path()
@@ -310,15 +253,14 @@ fn sensor_md_produces_markdown_report() {
         .output()
         .unwrap();
 
-    if !output.status.success() {
-        return;
-    }
+    assert!(output.status.success(), "tokmd failed: {output:?}");
 
     let stdout = String::from_utf8(output.stdout).unwrap();
     assert!(
         stdout.contains("## Sensor Report: tokmd"),
         "markdown should contain Sensor Report header"
     );
+    Ok(())
 }
 
 // ---------------------------------------------------------------------------
@@ -326,20 +268,17 @@ fn sensor_md_produces_markdown_report() {
 // ---------------------------------------------------------------------------
 
 #[test]
-fn sensor_data_section_has_gates() {
+fn sensor_data_section_has_gates() -> anyhow::Result<()> {
     if !common::git_available() {
-        return;
+        return Ok(());
     }
 
-    let dir = scaffold_git_repo(
+    let dir = common::scaffold_git_repo(
         &[("src/lib.rs", "fn main() {}\n")],
         &[("src/lib.rs", "fn main() { println!(\"hello\"); }\n")],
-    );
+    )?;
 
-    let json = match run_sensor_json(dir.path()) {
-        Some(j) => j,
-        None => return,
-    };
+    let json = run_sensor_json(dir.path())?;
 
     assert!(json["data"].is_object(), "data should be present");
     assert!(
@@ -350,29 +289,28 @@ fn sensor_data_section_has_gates() {
         json["data"]["gates"]["items"].is_array(),
         "data.gates.items should be an array"
     );
+    Ok(())
 }
 
 #[test]
-fn sensor_gates_contain_mutation_gate() {
+fn sensor_gates_contain_mutation_gate() -> anyhow::Result<()> {
     if !common::git_available() {
-        return;
+        return Ok(());
     }
 
-    let dir = scaffold_git_repo(
+    let dir = common::scaffold_git_repo(
         &[("src/lib.rs", "fn main() {}\n")],
         &[("src/lib.rs", "fn main() { println!(\"hi\"); }\n")],
-    );
+    )?;
 
-    let json = match run_sensor_json(dir.path()) {
-        Some(j) => j,
-        None => return,
-    };
+    let json = run_sensor_json(dir.path())?;
 
     let items = json["data"]["gates"]["items"]
         .as_array()
         .expect("gate items");
     let mutation = items.iter().find(|g| g["id"] == "mutation");
     assert!(mutation.is_some(), "mutation gate should always be present");
+    Ok(())
 }
 
 // ---------------------------------------------------------------------------
@@ -380,15 +318,15 @@ fn sensor_gates_contain_mutation_gate() {
 // ---------------------------------------------------------------------------
 
 #[test]
-fn sensor_on_disk_report_matches_stdout() {
+fn sensor_on_disk_report_matches_stdout() -> anyhow::Result<()> {
     if !common::git_available() {
-        return;
+        return Ok(());
     }
 
-    let dir = scaffold_git_repo(
+    let dir = common::scaffold_git_repo(
         &[("src/lib.rs", "fn main() {}\n")],
         &[("src/lib.rs", "fn main() { }\n")],
-    );
+    )?;
 
     let report_path = dir
         .path()
@@ -405,9 +343,7 @@ fn sensor_on_disk_report_matches_stdout() {
         .output()
         .unwrap();
 
-    if !output.status.success() {
-        return;
-    }
+    assert!(output.status.success(), "tokmd failed: {output:?}");
 
     let stdout_json: Value =
         serde_json::from_slice(&output.stdout).expect("valid JSON from stdout");
@@ -422,6 +358,7 @@ fn sensor_on_disk_report_matches_stdout() {
         stdout_json["verdict"], disk_json["verdict"],
         "verdict should match between stdout and disk"
     );
+    Ok(())
 }
 
 // ---------------------------------------------------------------------------
@@ -429,23 +366,20 @@ fn sensor_on_disk_report_matches_stdout() {
 // ---------------------------------------------------------------------------
 
 #[test]
-fn sensor_docs_only_change_produces_skip_verdict() {
+fn sensor_docs_only_change_produces_skip_verdict() -> anyhow::Result<()> {
     if !common::git_available() {
-        return;
+        return Ok(());
     }
 
-    let dir = scaffold_git_repo(
+    let dir = common::scaffold_git_repo(
         &[
             ("src/lib.rs", "fn main() {}\n"),
             ("README.md", "# Project\n"),
         ],
         &[("README.md", "# Project\n\nUpdated docs.\n")],
-    );
+    )?;
 
-    let json = match run_sensor_json(dir.path()) {
-        Some(j) => j,
-        None => return,
-    };
+    let json = run_sensor_json(dir.path())?;
 
     assert_eq!(
         json["verdict"], "skip",
@@ -458,6 +392,7 @@ fn sensor_docs_only_change_produces_skip_verdict() {
         findings.is_empty(),
         "docs-only change should have no findings"
     );
+    Ok(())
 }
 
 // ---------------------------------------------------------------------------
@@ -465,20 +400,17 @@ fn sensor_docs_only_change_produces_skip_verdict() {
 // ---------------------------------------------------------------------------
 
 #[test]
-fn sensor_json_has_capabilities_or_null() {
+fn sensor_json_has_capabilities_or_null() -> anyhow::Result<()> {
     if !common::git_available() {
-        return;
+        return Ok(());
     }
 
-    let dir = scaffold_git_repo(
+    let dir = common::scaffold_git_repo(
         &[("src/lib.rs", "fn main() {}\n")],
         &[("src/lib.rs", "fn main() { }\n")],
-    );
+    )?;
 
-    let json = match run_sensor_json(dir.path()) {
-        Some(j) => j,
-        None => return,
-    };
+    let json = run_sensor_json(dir.path())?;
 
     // capabilities may be null or an object – both are valid
     let cap = &json["capabilities"];
@@ -486,4 +418,5 @@ fn sensor_json_has_capabilities_or_null() {
         cap.is_null() || cap.is_object(),
         "capabilities should be null or object, got: {cap}"
     );
+    Ok(())
 }

@@ -1,8 +1,11 @@
 //! Git diff file-stat collection and change-surface metrics.
 
-use std::path::Path;
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    path::Path,
+};
 
-use anyhow::{Context, Result, bail};
+use anyhow::{Context, Result, bail, ensure};
 use tokmd_types::cockpit::ChangeSurface;
 
 use crate::FileStat;
@@ -14,37 +17,151 @@ pub fn get_file_stats(
     head: &str,
     range_mode: tokmd_git::GitRangeMode,
 ) -> Result<Vec<FileStat>> {
+    Ok(git_changes(repo_root, base, head, range_mode)?.stats)
+}
+
+#[derive(Default)]
+pub(crate) struct GitChanges {
+    pub stats: Vec<FileStat>,
+    pub origins: BTreeMap<String, String>,
+    /// Exact regular-file destinations in the requested Git tree.
+    pub regular_files: BTreeSet<String>,
+}
+
+impl GitChanges {
+    /// Count each change once. Policy checks must also see the old path.
+    pub fn touched(&self) -> Vec<&str> {
+        self.stats
+            .iter()
+            .map(AsRef::as_ref)
+            .chain(self.origins.values().map(String::as_str))
+            .collect()
+    }
+
+    pub fn pairs(&self) -> impl Iterator<Item = (Option<&str>, &str)> {
+        self.stats.iter().map(|row| {
+            (
+                self.origins.get(&row.path).map(String::as_str),
+                row.path.as_str(),
+            )
+        })
+    }
+}
+
+pub(crate) fn git_changes(
+    repo_root: &Path,
+    base: &str,
+    head: &str,
+    range_mode: tokmd_git::GitRangeMode,
+) -> Result<GitChanges> {
     let range = range_mode.format(base, head);
     let output = tokmd_git::git_cmd()
         .arg("-C")
         .arg(repo_root)
-        .args(["diff", "--numstat", &range])
+        .args([
+            "diff",
+            "--numstat",
+            "--raw",
+            "--no-color",
+            "-z",
+            "--find-renames",
+            "--no-ext-diff",
+            "--no-textconv",
+            "--end-of-options",
+            &range,
+            "--",
+        ])
         .output()
         .context("Failed to run git diff --numstat")?;
-
     if !output.status.success() {
-        let stderr = String::from_utf8_lossy(&output.stderr);
-        bail!("git diff --numstat failed: {}", stderr.trim());
+        bail!(
+            "git diff --numstat failed: {}",
+            String::from_utf8_lossy(&output.stderr).trim()
+        );
     }
+    parse_numstat(&output.stdout)
+}
 
-    let stdout = String::from_utf8_lossy(&output.stdout);
-    let mut stats = Vec::new();
+/// Read destination modes from the raw prefix of the same diff. A deleted
+/// name can still open a different file through a replacement directory
+/// symlink or a case-insensitive checkout. Numstat alone loses that fact.
+fn read_destination<'a>(
+    header: &str,
+    records: &mut impl Iterator<Item = &'a str>,
+    regular_files: &mut BTreeSet<String>,
+) -> Result<()> {
+    let mut fields = header.split_ascii_whitespace();
+    let mode = fields.nth(1).context("missing Git destination mode")?;
+    // Skip the two object names. Only copies and renames have two paths.
+    let status = fields.nth(2).context("missing Git change status")?;
+    if status.starts_with(['R', 'C']) {
+        records
+            .next()
+            .filter(|p| !p.is_empty())
+            .context("missing Git change source")?;
+    }
+    let path = records
+        .next()
+        .filter(|p| !p.is_empty())
+        .context("missing Git change path")?;
+    if matches!(mode, "100644" | "100755") {
+        regular_files.insert(path.to_owned());
+    }
+    Ok(())
+}
 
-    for line in stdout.lines() {
-        let parts: Vec<&str> = line.split('\t').collect();
-        if parts.len() == 3 {
-            let insertions = parts[0].parse().unwrap_or(0);
-            let deletions = parts[1].parse().unwrap_or(0);
-            let path = parts[2].to_string();
-            stats.push(FileStat {
-                path,
-                insertions,
-                deletions,
-            });
+/// With -z Git emits a NUL after the second tab for a rename, followed
+/// by the two complete paths. Deletions keep their old name.
+fn parse_numstat(bytes: &[u8]) -> Result<GitChanges> {
+    let text = std::str::from_utf8(bytes).context(
+        "Git diff contains a non-UTF-8 path that cannot be represented in a cockpit receipt",
+    )?;
+    ensure!(
+        text.is_empty() || text.ends_with('\0'),
+        "unterminated Git numstat record"
+    );
+    let mut records = text.split_terminator('\0');
+    let mut changes = GitChanges::default();
+    while let Some(record) = records.next() {
+        if record.starts_with(':') {
+            read_destination(record, &mut records, &mut changes.regular_files)?;
+            continue;
         }
+        let mut fields = record.splitn(3, '\t');
+        let added = fields.next().context("missing Git insertion count")?;
+        let removed = fields.next().context("missing Git deletion count")?;
+        let (insertions, deletions) = match (added, removed) {
+            ("-", "-") => (0, 0),
+            _ => (
+                added.parse().context("invalid Git insertion count")?,
+                removed.parse().context("invalid Git deletion count")?,
+            ),
+        };
+        let mut path = fields.next().context("missing Git diff path")?;
+        if path.is_empty() {
+            let old = records
+                .next()
+                .filter(|s| !s.is_empty())
+                .context("missing Git rename source")?;
+            path = records
+                .next()
+                .filter(|s| !s.is_empty())
+                .context("missing Git rename destination")?;
+            ensure!(
+                changes
+                    .origins
+                    .insert(path.to_owned(), old.to_owned())
+                    .is_none(),
+                "duplicate Git rename destination"
+            );
+        }
+        changes.stats.push(FileStat {
+            path: path.to_owned(),
+            insertions,
+            deletions,
+        });
     }
-
-    Ok(stats)
+    Ok(changes)
 }
 
 /// Compute change surface metrics.
@@ -59,7 +176,7 @@ pub(crate) fn compute_change_surface(
     let output = tokmd_git::git_cmd()
         .arg("-C")
         .arg(repo_root)
-        .args(["rev-list", "--count", &range])
+        .args(["rev-list", "--count", "--end-of-options", &range, "--"])
         .output()
         .context("Failed to run git rev-list --count")?;
 
@@ -110,6 +227,64 @@ pub(crate) fn compute_change_surface(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn numstat_preserves_the_actual_path_and_binary_rows() -> Result<()> {
+        let changes = parse_numstat(b"2\t1\tone\tline\n.rs\0-\t-\t\0old.bin\0new.bin\0")?;
+        let rows: Vec<_> = changes
+            .stats
+            .iter()
+            .map(|f| (f.path.as_str(), f.insertions, f.deletions))
+            .collect();
+        assert_eq!(rows, [("one\tline\n.rs", 2, 1), ("new.bin", 0, 0)]);
+        assert_eq!(
+            changes.origins.get("new.bin").map(String::as_str),
+            Some("old.bin")
+        );
+        assert!(parse_numstat(b"")?.stats.is_empty());
+        Ok(())
+    }
+
+    #[test]
+    fn raw_prefix_distinguishes_destinations_from_deletions_and_links() -> Result<()> {
+        let changes = parse_numstat(
+            b":100644 100755 1234 5678 R090\0before.rs\0:after\nfile.rs\0\
+              :100644 000000 1234 0000 D\0old/a.rs\0\
+              :000000 120000 0000 abcd A\0link.rs\0\
+              1\t1\t\0before.rs\0:after\nfile.rs\0\
+              0\t1\told/a.rs\0\
+              1\t0\tlink.rs\0",
+        )?;
+        assert_eq!(
+            changes.regular_files,
+            BTreeSet::from([":after\nfile.rs".to_owned()])
+        );
+        assert_eq!(changes.stats.len(), 3);
+        assert_eq!(
+            changes.origins.get(":after\nfile.rs").map(String::as_str),
+            Some("before.rs")
+        );
+        assert!(parse_numstat(b":100644 100644 1234 5678 R100\0old.rs\0").is_err());
+        Ok(())
+    }
+
+    #[test]
+    fn numstat_rejects_missing_or_lossy_records() {
+        for bad in [
+            "0\t0\tp",
+            "0\t0\0",
+            "0\t0\t\0",
+            "0\t0\t\0old\0",
+            "0\t0\t\0\0new\0",
+            "0\t0\t\0old\0\0",
+            "?\t2\tp\0",
+            "0\t-\tp\0",
+            "0\t0\t\0a\0b\x000\t0\t\0c\0b\0",
+        ] {
+            assert!(parse_numstat(bad.as_bytes()).is_err(), "{bad:?}");
+        }
+        assert!(parse_numstat(b"0\t0\t\xff.rs\0").is_err());
+    }
 
     fn make_stat(path: &str, insertions: usize, deletions: usize) -> FileStat {
         FileStat {

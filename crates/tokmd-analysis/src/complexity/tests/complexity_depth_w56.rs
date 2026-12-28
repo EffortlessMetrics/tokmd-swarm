@@ -99,10 +99,7 @@ fn histogram_all_files_in_single_bucket() {
         .collect();
     let h = generate_complexity_histogram(&files, 5);
     assert_eq!(h.total, 10);
-    assert_eq!(h.counts[0], 10);
-    for i in 1..7 {
-        assert_eq!(h.counts[i], 0);
-    }
+    assert_eq!(h.counts, vec![10, 0, 0, 0, 0, 0, 0]);
 }
 
 // ───────────────────── histogram – determinism ─────────────────────

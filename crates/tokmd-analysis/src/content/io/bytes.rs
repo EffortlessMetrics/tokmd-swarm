@@ -30,13 +30,17 @@ pub fn hash_file(path: &Path, max_bytes: usize) -> Result<String> {
     Ok(hash_bytes(&bytes))
 }
 
+#[cfg_attr(not(fuzzing), cfg(any(test, feature = "walk")))]
 pub fn entropy_bits_per_byte(bytes: &[u8]) -> f32 {
     if bytes.is_empty() {
         return 0.0;
     }
-    let mut counts = [0u32; 256];
-    for b in bytes {
-        counts[*b as usize] += 1;
+    // No bin can exceed the length of the input slice.
+    let mut counts = [0usize; 256];
+    for &byte in bytes {
+        if let Some(count) = counts.get_mut(usize::from(byte)) {
+            *count += 1;
+        }
     }
     let len = bytes.len() as f32;
     let mut entropy = 0.0f32;

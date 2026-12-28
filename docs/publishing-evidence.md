@@ -136,14 +136,14 @@ tokmd publishes one consumer-facing GHCR image from the **publication repository
 - `ghcr.io/effortlessmetrics/tokmd` — supported public secondary runtime for
   stable releases from the publication repo.
 
-The **swarm workbench** (`EffortlessMetrics/tokmd-swarm`) publishes a separate
-image at `ghcr.io/effortlessmetrics/tokmd-swarm` via
-`.github/workflows/swarm-ghcr.yml` (`main` and `sha-*` tags only). Under the
-dual-repo topology (`docs/specs/repo-topology.md`), publication semver Docker
-tags remain owned by `tokmd`. Swarm GHCR is **verified-public** for `:main` as
-of 2026-06-24 (issue #264 closed), recorded in `docs/specs/swarm-ghcr-image.md`.
-It remains a workbench/experimental runtime: do not document swarm GHCR as a
-supported end-user install or publication release runtime.
+The **swarm workbench** qualifies an experimental Linux amd64 image without
+registry writes in `.github/workflows/swarm-ghcr.yml`. Only deliberate dispatch
+of `.github/workflows/swarm-ghcr-publish.yml` on swarm `main` can publish those
+qualified bytes to `ghcr.io/effortlessmetrics/tokmd-swarm:sha-<full SHA>`.
+Updating the workbench `main` tag requires an explicit additional selection.
+The June 24, 2026 public visibility check of `:main` was a historical bootstrap
+observation. Verify current visibility separately. See
+[`docs/specs/swarm-ghcr-image.md`](specs/swarm-ghcr-image.md) for that contract.
 
 As of **2026-06-21**, maintainer verification records
 `ghcr.io/effortlessmetrics/tokmd` as **verified-public** for `v1.13.1`. New

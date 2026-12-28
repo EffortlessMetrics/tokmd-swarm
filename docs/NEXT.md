@@ -1,6 +1,28 @@
-# Next Program
+# Development workflow
 
-The generated PR drain is complete. `PR_DRAIN.md` is now a historical ledger for the duplicate/stale queue and should only change for PR-drain-specific corrections. Active product and control-plane work moves here.
+## Current Operating Mode
+
+Use the [current roadmap](../ROADMAP.md#current-roadmap-status) to find the
+issue that owns a change. [#761](https://github.com/EffortlessMetrics/tokmd-swarm/issues/761) coordinates the repair queue on
+`EffortlessMetrics/tokmd-swarm`. Check the issue, open pull requests and
+affected paths before starting a second implementation. The
+[earlier generated PR drain](../PR_DRAIN.md) records a different queue.
+
+Follow the [contributor guide](contributor-guide.md) for local checks.
+Before a protected squash, verify the exact head and base, resolve review
+findings and check the required `Tokmd Rust Result`. After merging, check
+the landed tree and the new main workflows. Branch counts and CI states
+belong in dated receipts.
+
+[Source admission](https://github.com/EffortlessMetrics/tokmd-swarm/issues/670) selects the release range and version.
+[Release operations](https://github.com/EffortlessMetrics/tokmd-swarm/issues/535) governs publication in `EffortlessMetrics/tokmd`.
+See the [repository model](ci/swarm-routing.md) for the import path.
+
+## Operating record through 1.15.0
+
+The following notes describe earlier decisions, constraints and closeouts.
+The paused Jules goal applies to Jules. The issue owners linked from the
+roadmap determine what to work on now.
 
 Factory Droid PR #1541 was declined in its original external-service form. A
 later safe Droid migration is now active through the pinned
@@ -8,7 +30,7 @@ later safe Droid migration is now active through the pinned
 trusted-actor guards, disabled raw debug artifacts, and the service policy in
 `docs/external-services.md`.
 
-## Current Operating Mode
+### Proof observations
 
 The Rust-native proof control plane is in routine-observation mode. It now owns
 proof policy, affected planning, scoped advisory execution, executor
@@ -215,18 +237,7 @@ wrapper receipt yet: existing publish-surface, version-consistency, affected,
 proof-plan, and proof-evidence artifacts remain sufficient until a named
 consumer proves otherwise.
 
-There is no selected implementation lane outside AST/syntax productization.
-`.jules/goals/active.toml` is paused as the current Jules-local machine-readable
-state. New work outside the AST lane should start only from a fresh consumer,
-missing artifact, workflow pain, or product gap. Do not treat the Jules-local
-state file as Codex's active-lane controller. Do not reopen proof, architecture,
-user-path, publishing, or release-readiness work by inertia.
-
-Roadmap selection and durable near/mid-term lane ranking now live in
-`docs/ROADMAP.md`. Keep `docs/NEXT.md` focused on current operating state,
-active constraints, and immediate work-packet decisions.
-
-## Next Work Packets
+## Earlier work packets
 
 The `v1.15.0` stable release is complete. Its interrupted crates.io
 publication, recovery, final consumer matrix, alias promotion, and history
@@ -502,6 +513,7 @@ inside that lane.
 
 ## References
 
+- [Product evidence plan and acceptance tests](plans/product-evidence-alignment.md)
 - Historical drain ledger: [PR_DRAIN.md](../PR_DRAIN.md)
 - External service policy: [external-services.md](external-services.md)
 - Review packet contract: [review-packet.md](review-packet.md)

@@ -22,6 +22,7 @@ env:
 
 jobs:
   pr-plan:
+    if: github.event_name != 'pull_request' || (github.event.action == 'labeled' && github.event.label.name == 'ci:qualify')
     timeout-minutes: ${{ github.event_name == 'pull_request' && 20 || 360 }}
     name: ${{ github.event_name == 'pull_request' && (github.event.action != 'labeled' || github.event.label.name != 'ci:qualify') && 'Observation - ' || '' }}PR Plan (advisory)
     runs-on: ubuntu-latest

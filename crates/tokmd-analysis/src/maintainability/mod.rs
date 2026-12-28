@@ -4,6 +4,7 @@ mod index;
 
 pub(crate) use index::compute_maintainability_index;
 
+#[cfg(any(feature = "halstead", test))]
 use tokmd_analysis_types::{ComplexityReport, HalsteadMetrics};
 
 #[cfg(test)]
@@ -15,6 +16,7 @@ mod moved_tests;
 /// The maintainability index is recomputed only when:
 /// - `complexity.maintainability_index` is present, and
 /// - `halstead.volume` is positive.
+#[cfg(any(feature = "halstead", test))]
 pub(crate) fn attach_halstead_metrics(
     complexity: &mut ComplexityReport,
     halstead: HalsteadMetrics,

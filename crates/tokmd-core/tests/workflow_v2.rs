@@ -300,11 +300,22 @@ fn redact_all_hides_filenames_and_modules_in_export() {
     let scan = scan_for(&dir);
     let export = ExportSettings {
         redact: RedactMode::All,
+        module_roots: vec![r"literal\root".into(), "literal/root".into()],
         ..Default::default()
     };
 
     let receipt = export_workflow(&scan, &export).unwrap();
     assert!(!receipt.data.rows.is_empty());
+    assert_eq!(receipt.args.module_roots, receipt.data.module_roots);
+    assert_eq!(receipt.args.module_roots.len(), 2);
+    assert_ne!(receipt.args.module_roots[0], receipt.args.module_roots[1]);
+    assert!(
+        receipt
+            .args
+            .module_roots
+            .iter()
+            .all(|root| root.len() == 16)
+    );
 
     for row in &receipt.data.rows {
         assert!(
@@ -1252,4 +1263,219 @@ fn export_paths_always_use_forward_slashes() {
             row.path
         );
     }
+}
+
+// A downstream 1.15 client may already import a helper with this name.
+#[test]
+fn existing_glob_imports_remain_unambiguous() {
+    mod client {
+        pub fn score_repository_rows() {}
+        pub fn score() {}
+        pub struct RepositoryPaths;
+    }
+    use client::*;
+    use tokmd_core::context_git::*;
+
+    score_repository_rows();
+    score();
+    let _: RepositoryPaths = RepositoryPaths;
+    let _ = compute_git_scores;
+}
+
+#[cfg(feature = "analysis")]
+#[test]
+fn host_analysis_respects_the_selected_file_and_keeps_export_metadata() -> anyhow::Result<()> {
+    use tokmd_core::{analyze_workflow, settings::AnalyzeSettings};
+    let dir = tempfile::tempdir()?;
+    let file = dir.path().canonicalize()?.join("a.rs");
+    fs::write(&file, "pub fn one() {}\npub fn two() {}\n")?;
+    fs::write(dir.path().join("sibling.png"), b"png")?;
+    let scan = ScanSettings::for_paths(vec![file.display().to_string()]);
+    let analyze = |preset: &str| {
+        analyze_workflow(
+            &scan,
+            &AnalyzeSettings {
+                preset: preset.to_owned(),
+                ..Default::default()
+            },
+        )
+    };
+    let health = analyze("health")?;
+    assert_eq!(health.complexity.map(|c| c.total_functions), Some(2));
+    let supply = analyze("supply")?;
+    assert_eq!(supply.assets.map(|a| a.total_files), Some(0));
+    assert_eq!(supply.source.inputs, scan.paths);
+    assert_eq!(
+        supply.source.export_schema_version,
+        Some(tokmd_types::SCHEMA_VERSION)
+    );
+    Ok(())
+}
+
+#[cfg(feature = "analysis")]
+#[test]
+fn host_analysis_applies_exclusions_before_capping_sources_and_assets() -> anyhow::Result<()> {
+    use anyhow::Context;
+    use tokmd_core::{analyze_workflow, settings::AnalyzeSettings};
+
+    let dir = tempfile::tempdir()?;
+    fs::write(dir.path().join("a.rs"), "fn a() {} // FIXME FIXME\n")?;
+    fs::write(dir.path().join("b.rs"), "fn b() {} // TODO\n")?;
+    fs::write(dir.path().join("a.png"), "excluded")?;
+    fs::write(dir.path().join("b.png"), "selected")?;
+    let mut scan = ScanSettings::for_paths(vec![dir.path().display().to_string()]);
+    scan.options.excluded = vec!["a.*".into()];
+    let analyze = |preset: &str| {
+        analyze_workflow(
+            &scan,
+            &AnalyzeSettings {
+                preset: preset.to_owned(),
+                git: Some(false),
+                max_files: Some(2),
+                ..Default::default()
+            },
+        )
+    };
+    let health = analyze("health")?;
+    let derived = health.derived.context("inventory")?;
+    assert_eq!(derived.totals.files, 1);
+    assert_eq!(derived.todo.context("tags")?.total, 1);
+    let complexity = health.complexity.context("complexity")?;
+    assert_eq!(complexity.total_functions, 1);
+    // Absolute inputs keep the same caller-visible names as the export.
+    let label = |name| tokmd_model::native_report_path(&dir.path().join(name), None);
+    assert_eq!(
+        complexity.files.first().map(|file| file.path.as_str()),
+        Some(label("b.rs")?.as_str())
+    );
+    let assets = analyze("supply")?.assets.context("assets")?;
+    assert_eq!(assets.total_files, 1);
+    assert_eq!(assets.total_bytes, 8);
+    assert_eq!(
+        assets.top_files.first().map(|f| f.path.as_str()),
+        Some(label("b.png")?.as_str())
+    );
+    Ok(())
+}
+
+#[cfg(feature = "analysis")]
+fn assert_host_effort(
+    paths: &[&std::path::Path],
+    generated: usize,
+    vendored: usize,
+    authored: usize,
+) -> anyhow::Result<()> {
+    use anyhow::Context;
+    use tokmd_core::{analyze_workflow, settings::AnalyzeSettings};
+
+    let scan = ScanSettings::for_paths(paths.iter().map(|p| p.display().to_string()).collect());
+    let settings = AnalyzeSettings {
+        preset: "estimate".to_owned(),
+        git: Some(false),
+        ..Default::default()
+    };
+    let effort = analyze_workflow(&scan, &settings)?.effort;
+    let basis = effort.context("effort estimate")?.size_basis;
+    assert_eq!(
+        (
+            basis.generated_lines,
+            basis.vendored_lines,
+            basis.authored_lines
+        ),
+        (generated, vendored, authored),
+        "{paths:?}"
+    );
+
+    let options = serde_json::json!({"paths": paths, "preset": "estimate", "git": false});
+    let response: serde_json::Value =
+        serde_json::from_str(&run_json("analyze", &options.to_string()))?;
+    assert_eq!(response["ok"], true, "{response}");
+    let ffi = response
+        .pointer("/data/effort/size_basis")
+        .context("FFI response missing effort size basis")?;
+    assert_eq!(ffi["generated_lines"], generated, "{paths:?}");
+    assert_eq!(ffi["vendored_lines"], vendored, "{paths:?}");
+    assert_eq!(ffi["authored_lines"], authored, "{paths:?}");
+    Ok(())
+}
+
+#[cfg(feature = "analysis")]
+#[test]
+fn host_effort_reads_gitattributes_from_the_scanned_repository() -> anyhow::Result<()> {
+    let dir = tempfile::tempdir()?;
+    let main = dir.path().join("main.rs");
+    let generated = dir.path().join("a.pb.rs");
+    fs::write(
+        dir.path().join(".gitattributes"),
+        "*.pb.rs linguist-generated\n",
+    )?;
+    fs::write(&generated, "fn a() {}\nfn b() {}\n")?;
+    fs::write(&main, "fn main() {}\n")?;
+    // A selected file uses the attributes beside it.
+    for first in [dir.path(), main.as_path()] {
+        assert_host_effort(&[first, &generated], 2, 0, 1)?;
+    }
+    Ok(())
+}
+
+#[cfg(feature = "analysis")]
+#[test]
+fn host_effort_matches_rules_and_reads_markers_using_selected_files() -> anyhow::Result<()> {
+    let cwd = std::env::current_dir()?;
+    let dir = tempfile::tempdir_in(&cwd)?;
+    let repo = dir.path().join("project");
+    fs::create_dir_all(repo.join("models"))?;
+    fs::write(repo.join(".gitattributes"), "models/ linguist-generated\n")?;
+    fs::write(repo.join("models/schema.rs"), "fn a() {}\nfn b() {}\n")?;
+    fs::write(
+        repo.join("client.rs"),
+        "// Generated by a tool\nfn c() {}\n",
+    )?;
+    fs::write(repo.join("main.rs"), "fn main() {}\n")?;
+    // On Unix the leading slash is absent from display labels.
+    for path in [repo.as_path(), repo.strip_prefix(&cwd)?] {
+        assert_host_effort(&[path], 3, 0, 1)?;
+    }
+    Ok(())
+}
+
+#[cfg(feature = "analysis")]
+#[test]
+fn host_effort_keeps_vendor_component_when_a_file_is_the_first_input() -> anyhow::Result<()> {
+    let dir = tempfile::tempdir()?;
+    let folder = dir.path().join("vendor/pkg/src");
+    fs::create_dir_all(&folder)?;
+    // Without a checkout, nothing separates vendor/ from the host folders.
+    fs::create_dir(dir.path().join(".git"))?;
+    fs::write(dir.path().join(".git/HEAD"), "ref: refs/heads/main\n")?;
+    let source = folder.join("lib.rs");
+    fs::write(&source, "fn dependency() {}\n")?;
+    for path in [&source, &folder] {
+        assert_host_effort(&[path], 0, 1, 0)?;
+    }
+    Ok(())
+}
+
+#[cfg(feature = "analysis")]
+#[test]
+fn host_effort_ignores_folders_above_the_input() -> anyhow::Result<()> {
+    let dir = tempfile::tempdir()?;
+    for ancestor in ["build", "target", "dist", "generated", "deps", "vendor"] {
+        let repo = dir.path().join(ancestor).join("project");
+        fs::create_dir_all(repo.join("vendor"))?;
+        fs::create_dir_all(repo.join("src/generated"))?;
+        fs::write(repo.join("src/main.rs"), "fn main() {}\n")?;
+        fs::write(repo.join("vendor/lib.rs"), "fn a() {}\nfn b() {}\n")?;
+        fs::write(
+            repo.join("src/generated/api.rs"),
+            "fn c() {}\nfn d() {}\nfn e() {}\n",
+        )?;
+        assert_host_effort(&[&repo], 3, 2, 1)?;
+        assert_host_effort(&[&repo.join("src/main.rs")], 0, 0, 1)?;
+        // A checkout also gives separately selected folders their context.
+        fs::create_dir(repo.join(".git"))?;
+        fs::write(repo.join(".git/HEAD"), "ref: refs/heads/main\n")?;
+        assert_host_effort(&[&repo.join("src"), &repo.join("vendor")], 3, 2, 1)?;
+    }
+    Ok(())
 }

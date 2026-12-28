@@ -33,15 +33,13 @@ pub(crate) fn handle(args: cli::RenderArgs) -> Result<()> {
         fs::write(&output, &markdown)
             .with_context(|| format!("failed to write {}", output.display()))?;
     } else {
-        let mut stdout = std::io::stdout().lock();
-        stdout
-            .write_all(markdown.as_bytes())
-            .context("failed to write rendered packet to stdout")?;
-        if !markdown.ends_with('\n') {
-            stdout
-                .write_all(b"\n")
-                .context("failed to write trailing newline")?;
-        }
+        crate::stdout::emit("rendered packet", |stdout| {
+            stdout.write_all(markdown.as_bytes())?;
+            if !markdown.ends_with('\n') {
+                stdout.write_all(b"\n")?;
+            }
+            Ok(())
+        })?;
     }
 
     Ok(())

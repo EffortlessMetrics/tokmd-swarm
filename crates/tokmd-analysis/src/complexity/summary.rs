@@ -20,6 +20,7 @@ pub(super) struct ComplexitySummary {
 pub(super) fn summarize_file_complexities(
     files: &[FileComplexity],
     per_file_max_cyclomatic: &[usize],
+    unscored_declarations: usize,
 ) -> ComplexitySummary {
     debug_assert_eq!(files.len(), per_file_max_cyclomatic.len());
     let total_functions: usize = files.iter().map(|f| f.function_count).sum();
@@ -46,10 +47,11 @@ pub(super) fn summarize_file_complexities(
             .filter(|f| f.function_count > 0)
             .map(|f| f.cyclomatic_complexity)
             .sum();
-        if total_functions == 0 {
+        let scored_functions = total_functions.saturating_sub(unscored_declarations);
+        if scored_functions == 0 {
             0.0
         } else {
-            round_f64(total_cyclo as f64 / total_functions as f64, 2)
+            round_f64(total_cyclo as f64 / scored_functions as f64, 2)
         }
     };
 
@@ -128,7 +130,7 @@ mod tests {
 
     #[test]
     fn empty_input_produces_zero_summary() {
-        let summary = summarize_file_complexities(&[], &[]);
+        let summary = summarize_file_complexities(&[], &[], 0);
 
         assert_eq!(summary.total_functions, 0);
         assert_eq!(summary.avg_function_length, 0.0);
@@ -151,7 +153,7 @@ mod tests {
         ];
 
         let per_file_max = [2, 5, 0];
-        let summary = summarize_file_complexities(&files, &per_file_max);
+        let summary = summarize_file_complexities(&files, &per_file_max, 0);
 
         assert_eq!(summary.total_functions, 6);
         assert_eq!(summary.avg_function_length, 10.33);
@@ -173,7 +175,7 @@ mod tests {
         ];
 
         let per_file_max = [7, 8];
-        let summary = summarize_file_complexities(&files, &per_file_max);
+        let summary = summarize_file_complexities(&files, &per_file_max, 0);
 
         assert_eq!(summary.avg_cyclomatic, 5.0);
         assert_eq!(summary.max_cyclomatic, 8);

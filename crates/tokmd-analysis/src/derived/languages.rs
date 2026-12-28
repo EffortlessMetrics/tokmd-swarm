@@ -8,18 +8,8 @@ pub(super) fn build_lang_purity_report(rows: &[&FileRow]) -> LangPurityReport {
     let mut by_module: BTreeMap<&str, BTreeMap<&str, usize>> = BTreeMap::new();
 
     for row in rows {
-        let entry = if let Some(existing) = by_module.get_mut(row.module.as_str()) {
-            existing
-        } else {
-            by_module.insert(row.module.as_str(), BTreeMap::new());
-            by_module.get_mut(row.module.as_str()).unwrap()
-        };
-
-        if let Some(val) = entry.get_mut(row.lang.as_str()) {
-            *val += row.lines;
-        } else {
-            entry.insert(row.lang.as_str(), row.lines);
-        }
+        let languages = by_module.entry(row.module.as_str()).or_default();
+        *languages.entry(row.lang.as_str()).or_default() += row.lines;
     }
 
     let mut out = Vec::new();

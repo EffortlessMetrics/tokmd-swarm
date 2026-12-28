@@ -1,7 +1,32 @@
 """Basic tests for tokmd Python bindings."""
 
 import json
+import os
+from pathlib import Path
+import subprocess
+
 import pytest
+
+
+@pytest.fixture(autouse=True)
+def source_tree(tmp_path, monkeypatch):
+    """Keep relative scan paths independent of the test runner's directory."""
+    home = tmp_path / ".home"
+    home.mkdir()
+    for name in ("HOME", "USERPROFILE", "XDG_CONFIG_HOME", "APPDATA", "LOCALAPPDATA"):
+        monkeypatch.setenv(name, str(home))
+    for name in tuple(os.environ):
+        if name.startswith(("GIT_", "TOKMD_", "TOKEI_")):
+            monkeypatch.delenv(name)
+    monkeypatch.setenv("GIT_CONFIG_NOSYSTEM", "1")
+    monkeypatch.setenv("GIT_CONFIG_GLOBAL", os.devnull)
+    src = tmp_path / "src"
+    src.mkdir()
+    (src / "lib.rs").write_text("pub fn sample() {}\n", encoding="utf-8")
+    (tmp_path / "tokei.toml").write_text(
+        'types = ["Rust"]\nno_ignore_parent = true\n', encoding="utf-8"
+    )
+    monkeypatch.chdir(tmp_path)
 
 
 def test_import():
@@ -9,6 +34,12 @@ def test_import():
     import tokmd
 
     assert tokmd is not None
+    if prefix := os.environ.get("EXPECTED_TOKMD_WHEEL_PREFIX"):
+        from tokmd import _tokmd
+
+        for module in (tokmd, _tokmd):
+            origin = Path(module.__file__).resolve()
+            assert origin.is_relative_to(Path(prefix).resolve()), origin
 
 
 def test_version():
@@ -37,40 +68,38 @@ def test_module_attributes():
     assert hasattr(tokmd, "__version__")
     assert hasattr(tokmd, "SCHEMA_VERSION")
     assert hasattr(tokmd, "TokmdError")
+    assert "cockpit" in tokmd.__all__
+    assert callable(tokmd.cockpit)
 
 
 def test_run_json_version():
-    """Test run_json with version mode."""
+    """The low-level API preserves the core success envelope."""
     import tokmd
 
-    result = tokmd.run_json("version", "{}")
-    data = json.loads(result)
-
-    assert "version" in data
-    assert "schema_version" in data
+    result = json.loads(tokmd.run_json("version", "{}"))
+    assert result["ok"] is True
+    assert "error" not in result
+    assert result["data"]["version"] == tokmd.version()
+    assert result["data"]["schema_version"] == tokmd.schema_version()
 
 
 def test_run_json_invalid_mode():
-    """Test run_json returns error for invalid mode."""
+    """An unknown mode returns the core error envelope."""
     import tokmd
 
-    result = tokmd.run_json("invalid_mode", "{}")
-    data = json.loads(result)
-
-    assert data.get("error") is True
-    assert "code" in data
-    assert "message" in data
+    result = json.loads(tokmd.run_json("invalid_mode", "{}"))
+    assert result["ok"] is False
+    assert "data" not in result
+    assert result["error"]["code"] == "unknown_mode"
+    assert "invalid_mode" in result["error"]["message"]
 
 
 def test_run_json_invalid_json():
-    """Test run_json returns error for invalid JSON."""
+    """Python validates the JSON argument before dispatching to core."""
     import tokmd
 
-    result = tokmd.run_json("lang", "not valid json")
-    data = json.loads(result)
-
-    assert data.get("error") is True
-    assert data.get("code") == "invalid_json"
+    with pytest.raises(ValueError, match="Invalid JSON in args_json"):
+        tokmd.run_json("lang", "not valid json")
 
 
 def test_lang_basic():
@@ -83,6 +112,7 @@ def test_lang_basic():
     assert "schema_version" in result
     assert "rows" in result
     assert isinstance(result["rows"], list)
+    assert [row["lang"] for row in result["rows"]] == ["Rust"]
 
 
 def test_lang_with_top():
@@ -135,13 +165,68 @@ def test_run_function_error():
         tokmd.run("invalid_mode", {})
 
 
-def test_diff_requires_paths():
-    """Test diff requires from and to paths."""
+def test_cockpit_compares_git_revisions():
+    """Exercise the public wheel import against two disposable commits."""
     import tokmd
 
-    # Should work with valid paths
+    def git(*args):
+        subprocess.run(
+            [
+                "git",
+                "-c", "maintenance.auto=false",
+                "-c", "user.name=Fixture",
+                "-c", "user.email=fixture@example.invalid",
+                *args,
+            ],
+            check=True,
+        )
+
+    git("init", "-q", "-b", "main")
+    git("add", "--force", "--", "src/lib.rs")
+    git("commit", "-qm", "base")
+    with Path("src/lib.rs").open("a", encoding="utf-8") as source:
+        source.write("pub fn added() {}\n")
+    git("commit", "-qam", "change")
+
+    result = tokmd.cockpit(base="HEAD~1", head="HEAD", range_mode="two-dot")
+    assert result["mode"] == "cockpit"
+    assert result["base_ref"] == "HEAD~1"
+    assert result["head_ref"] == "HEAD"
+    surface = result["change_surface"]
+    assert surface["commits"] == surface["files_changed"] == 1
+    assert surface["insertions"] == 1
+    assert surface["deletions"] == 0
+
+    health = result["code_health"]
+    assert type(health["score"]) is int and 0 <= health["score"] <= 100
+    assert health["grade"] in {"A", "B", "C", "D", "F"}
+    assert health["complexity_indicator"] == "low"
+    assert health["large_files_touched"] == 0
+    assert health["warnings"] == []
+
+    risk = result["risk"]
+    assert type(risk["score"]) is int and 0 <= risk["score"] <= 100
+    assert risk["level"] == "low"
+    assert risk["hotspots_touched"] == []
+    assert risk["bus_factor_warnings"] == []
+
+
+def test_diff_accepts_paths():
+    """Compare two source paths through the public wrapper."""
+    import tokmd
+
     result = tokmd.diff("src", "src")
     assert result["mode"] == "diff"
+    assert result["from_source"] == result["to_source"] == "src"
+    assert result["totals"]["delta_code"] == 0
+
+
+def test_diff_rejects_missing_endpoint():
+    """Both inputs are required, even when the first path exists."""
+    import tokmd
+
+    with pytest.raises(tokmd.TokmdError):
+        tokmd.diff("src")
 
 
 class TestLangOptions:

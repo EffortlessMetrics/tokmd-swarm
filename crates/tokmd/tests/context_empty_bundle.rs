@@ -28,7 +28,7 @@ impl Fixture {
     }
 
     fn init_git(&self) -> anyhow::Result<()> {
-        let output = ProcessCommand::new("git")
+        let output = tokmd_git::git_cmd()
             .args(["init", "--quiet"])
             .current_dir(&self.root)
             .output()?;

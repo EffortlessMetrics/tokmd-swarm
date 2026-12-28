@@ -1,9 +1,11 @@
 //! Deep tests for tokmd-git: history analysis, hotspot detection,
 //! coupling patterns, bus factor, freshness, and determinism.
 
+mod support;
+
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
-use std::process::Command;
+use support::git_in;
 
 use tokmd_git::{
     CommitIntentKind, GitCommit, GitRangeMode, classify_intent, collect_history, get_added_lines,
@@ -13,14 +15,6 @@ use tokmd_git::{
 // ---------------------------------------------------------------------------
 // Helpers
 // ---------------------------------------------------------------------------
-
-fn git_in(dir: &Path) -> Command {
-    let mut cmd = Command::new("git");
-    cmd.env_remove("GIT_DIR")
-        .env_remove("GIT_WORK_TREE")
-        .current_dir(dir);
-    cmd
-}
 
 fn head_sha(dir: &Path) -> String {
     let out = git_in(dir)

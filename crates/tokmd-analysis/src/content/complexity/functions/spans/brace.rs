@@ -4,13 +4,13 @@ use regex::Regex;
 
 use super::FunctionSpan;
 
-/// Detect functions in brace-based languages (Rust, Go).
+/// Detect Go functions using brace-delimited bodies.
 pub(super) fn detect_brace_functions(lines: &[&str], pattern: &Regex) -> Vec<FunctionSpan> {
     let mut spans = Vec::new();
     let mut i = 0;
 
-    while i < lines.len() {
-        if pattern.is_match(lines[i]) {
+    while let Some(line) = lines.get(i) {
+        if pattern.is_match(line) {
             let start = i;
             if let Some(end) = find_brace_end(lines, i) {
                 spans.push(FunctionSpan {

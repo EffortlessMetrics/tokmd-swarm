@@ -13,15 +13,15 @@
 //! Like [`crate::io_trace`], the cache is **thread-local and scope-gated**: it
 //! is only active while a [`scope`] is installed on the current thread, and it
 //! is dropped when the scope returns. When no scope is active,
-//! [`get_or_read_bytes`] performs a single thread-local `Option` check and then
+//! `get_or_read_bytes` performs a single thread-local `Option` check and then
 //! calls the reader directly, so the default `analyze` path is byte-for-byte
 //! unchanged. This is a prototype instrument, not a product cache: it is only
 //! ever installed by `cargo xtask perf-smoke --cache-io`.
 //!
 //! ## Scope of caching
 //!
-//! Only the byte-returning read modes ([`IoReadMode::Head`] and
-//! [`IoReadMode::HeadTail`]) are cached, because those are the modes that fire
+//! The cache covers [`crate::io_trace::IoReadMode::Head`] and
+//! [`crate::io_trace::IoReadMode::HeadTail`]. Both read modes fire
 //! under the measured `health`/`security` presets and both return `Vec<u8>`.
 //! `read_lines` and `read_text_capped` are intentionally not cached in this
 //! prototype (the health preset never exercises them, and `read_text_capped`
@@ -32,10 +32,13 @@
 use std::cell::RefCell;
 use std::collections::BTreeMap;
 
-use anyhow::Result;
-use std::path::Path;
-
-use crate::io_trace::IoReadMode;
+use crate::io_trace::ReadKey;
+#[cfg(any(feature = "content", test))]
+use {
+    crate::io_trace::{IoReadMode, read_key},
+    anyhow::Result,
+    std::path::Path,
+};
 
 /// Aggregated read-cache statistics for a single [`scope`].
 #[derive(Debug, Clone, Copy, Default)]
@@ -66,7 +69,7 @@ impl IoCacheReport {
 
 #[derive(Default)]
 struct IoCacheState {
-    entries: BTreeMap<(IoReadMode, usize, String), Vec<u8>>,
+    entries: BTreeMap<ReadKey, Vec<u8>>,
     lookups: u64,
     hits: u64,
     bytes_served: u64,
@@ -89,40 +92,6 @@ thread_local! {
     static ACTIVE: RefCell<Option<IoCacheState>> = const { RefCell::new(None) };
 }
 
-fn scope_active() -> bool {
-    ACTIVE.with(|cell| cell.try_borrow().map(|g| g.is_some()).unwrap_or(false))
-}
-
-/// Look up a cached value, recording a lookup and (on hit) a served-bytes count.
-///
-/// The borrow is released before returning so the caller's reader never runs
-/// while the cache is borrowed.
-fn cache_get(key: &(IoReadMode, usize, String)) -> Option<Vec<u8>> {
-    ACTIVE.with(|cell| {
-        let mut guard = cell.try_borrow_mut().ok()?;
-        let state = guard.as_mut()?;
-        state.lookups = state.lookups.saturating_add(1);
-        match state.entries.get(key) {
-            Some(bytes) => {
-                state.hits = state.hits.saturating_add(1);
-                state.bytes_served = state.bytes_served.saturating_add(bytes.len() as u64);
-                Some(bytes.clone())
-            }
-            None => None,
-        }
-    })
-}
-
-fn cache_insert(key: (IoReadMode, usize, String), bytes: &[u8]) {
-    ACTIVE.with(|cell| {
-        if let Ok(mut guard) = cell.try_borrow_mut()
-            && let Some(state) = guard.as_mut()
-        {
-            state.entries.entry(key).or_insert_with(|| bytes.to_vec());
-        }
-    });
-}
-
 /// Serve a byte read from the request-scoped cache when a [`scope`] is active,
 /// otherwise call `read` directly.
 ///
@@ -130,21 +99,40 @@ fn cache_insert(key: (IoReadMode, usize, String), bytes: &[u8]) {
 /// cache, and the bytes are returned. On a hit the cached bytes are cloned and
 /// returned without invoking `read`, so the file is not re-opened. The returned
 /// bytes are always identical to a fresh read of the same key.
+#[cfg(any(feature = "content", test))]
 pub(crate) fn get_or_read_bytes(
     mode: IoReadMode,
     max_bytes: usize,
     path: &Path,
     read: impl FnOnce() -> Result<Vec<u8>>,
 ) -> Result<Vec<u8>> {
-    if !scope_active() {
+    // Release the borrow before calling the reader. It may start a nested scope.
+    let lookup = ACTIVE.with(|cell| {
+        let mut guard = cell.try_borrow_mut().ok()?;
+        let state = guard.as_mut()?;
+        state.lookups = state.lookups.saturating_add(1);
+        let key = read_key(mode, max_bytes, path);
+        let hit = state.entries.get(&key);
+        if let Some(bytes) = hit {
+            state.hits = state.hits.saturating_add(1);
+            state.bytes_served = state.bytes_served.saturating_add(bytes.len() as u64);
+        }
+        Some((key, hit.cloned()))
+    });
+    let Some((key, hit)) = lookup else {
         return read();
-    }
-    let key = (mode, max_bytes, path.to_string_lossy().into_owned());
-    if let Some(bytes) = cache_get(&key) {
+    };
+    if let Some(bytes) = hit {
         return Ok(bytes);
     }
     let bytes = read()?;
-    cache_insert(key, &bytes);
+    ACTIVE.with(|cell| {
+        if let Ok(mut guard) = cell.try_borrow_mut()
+            && let Some(state) = guard.as_mut()
+        {
+            state.entries.entry(key).or_insert_with(|| bytes.clone());
+        }
+    });
     Ok(bytes)
 }
 
@@ -241,6 +229,52 @@ mod tests {
         Ok(())
     }
 
+    #[cfg(any(unix, windows))]
+    #[test]
+    fn native_names_with_the_same_display_keep_distinct_bytes_and_counts() -> Result<()> {
+        use std::ffi::OsString;
+        #[cfg(unix)]
+        use std::os::unix::ffi::OsStringExt;
+        #[cfg(windows)]
+        use std::os::windows::ffi::OsStringExt;
+
+        #[cfg(unix)]
+        let names = [0xff, 0xfe].map(|byte| OsString::from_vec(vec![byte]));
+        #[cfg(windows)]
+        let names = [0xd800, 0xd801].map(|unit| OsString::from_wide(&[unit]));
+        let [left, right] = names.each_ref().map(Path::new);
+        let replacement = Path::new("�");
+        assert_ne!(left, right);
+        for name in [left, right] {
+            assert_ne!(name, replacement);
+            assert_eq!(name.to_string_lossy(), replacement.to_string_lossy());
+        }
+
+        let calls = std::cell::Cell::new(0);
+        let read = |path: &Path, bytes: &'static [u8]| {
+            crate::io_trace::record(IoReadMode::Head, 16, path);
+            get_or_read_bytes(IoReadMode::Head, 16, path, || read_calls(&calls, bytes))
+        };
+        let ((result, cache), trace) = crate::io_trace::scope(|| {
+            scope(|| -> Result<()> {
+                assert_eq!(read(left, b"first")?, b"first");
+                assert_eq!(read(right, b"second")?, b"second");
+                assert_eq!(read(replacement, b"third")?, b"third");
+                assert_eq!(read(left, b"cached")?, b"first");
+                Ok(())
+            })
+        });
+        result?;
+        assert_eq!(calls.get(), 3);
+        assert_eq!(
+            (cache.lookups, cache.entries, cache.hits, cache.misses),
+            (4, 3, 1, 3)
+        );
+        assert_eq!((trace.unique_paths, trace.unique_keys), (3, 3));
+        assert_eq!((trace.total_opens, trace.duplicate_key_opens), (4, 1));
+        Ok(())
+    }
+
     #[test]
     fn different_mode_or_limit_are_distinct_keys() {
         let counter = std::cell::Cell::new(0);
@@ -278,6 +312,24 @@ mod tests {
     }
 
     #[test]
+    fn reader_can_nest_a_scope_before_the_outer_miss_is_stored() -> Result<()> {
+        let path = Path::new("nested.rs");
+        let read = |value: u8| get_or_read_bytes(IoReadMode::Head, 1, path, || Ok(vec![value]));
+        let (result, outer) = scope(|| -> Result<_> {
+            let bytes = get_or_read_bytes(IoReadMode::Head, 1, path, || {
+                let (nested, inner) = scope(|| read(1));
+                assert_eq!(nested?, [1]);
+                assert_eq!((inner.entries, inner.hits), (1, 0));
+                Ok(vec![2])
+            })?;
+            Ok((bytes, read(3)?))
+        });
+        assert_eq!(result?, (vec![2], vec![2]));
+        assert_eq!((outer.entries, outer.hits, outer.misses), (1, 1, 1));
+        Ok(())
+    }
+
+    #[test]
     fn nested_scopes_are_isolated() {
         let counter = std::cell::Cell::new(0);
         let ((), outer) = scope(|| {
@@ -310,6 +362,37 @@ mod content_wiring_tests {
     use std::io::Write;
 
     use super::*;
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn cached_file_reads_preserve_native_names_and_read_modes() -> Result<()> {
+        use crate::content::io::{read_head, read_head_tail};
+        use std::ffi::OsStr;
+        use std::os::unix::ffi::OsStrExt;
+
+        let dir = tempfile::tempdir()?;
+        let left = dir.path().join(OsStr::from_bytes(b"sample-\xfe.rs"));
+        let right = dir.path().join(OsStr::from_bytes(b"sample-\xff.rs"));
+        assert_eq!(left.to_string_lossy(), right.to_string_lossy());
+        std::fs::write(&left, b"left__AB")?;
+        std::fs::write(&right, b"left__CD")?;
+
+        // The heads match. Only the tails distinguish these files.
+        let ((result, cache), trace) = crate::io_trace::scope(|| {
+            scope(|| -> Result<()> {
+                assert_eq!(read_head_tail(&left, 4)?, b"leAB");
+                assert_eq!(read_head_tail(&right, 4)?, b"leCD");
+                assert_eq!(read_head(&left, 4)?, b"left");
+                assert_eq!(read_head_tail(&left, 4)?, b"leAB");
+                Ok(())
+            })
+        });
+        result?;
+        assert_eq!((cache.lookups, cache.misses, cache.hits), (4, 3, 1));
+        assert_eq!((trace.unique_paths, trace.unique_keys), (2, 3));
+        assert_eq!(trace.duplicate_key_opens, 1);
+        Ok(())
+    }
 
     #[test]
     fn facade_read_head_is_served_from_cache_on_repeat() -> Result<()> {

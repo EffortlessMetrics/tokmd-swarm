@@ -96,6 +96,13 @@ fn coverage_receipt(args: &CoverageReceiptArgs) -> Result<CoverageReceipt> {
     for input in inputs {
         match fs::metadata(input.path) {
             Ok(metadata) => {
+                if !metadata.is_file() {
+                    bail!(
+                        "coverage receipt requires a regular file for {}: {}",
+                        input.kind,
+                        input.path.display()
+                    );
+                }
                 let bytes = metadata.len();
                 let path = display_path(input.path);
                 let non_empty = bytes > 0;
@@ -167,14 +174,14 @@ mod tests {
     use std::path::PathBuf;
 
     #[test]
-    fn receipt_records_artifact_sizes_and_status() {
-        let temp = tempfile::tempdir().expect("tempdir");
+    fn receipt_records_artifact_sizes_and_status() -> Result<()> {
+        let temp = tempfile::tempdir()?;
         let coverage_json = temp.path().join("coverage.json");
         let coverage_text = temp.path().join("coverage.txt");
         let lcov = temp.path().join("lcov.info");
-        fs::write(&coverage_json, "{}\n").expect("coverage json");
-        fs::write(&coverage_text, "coverage\n").expect("coverage text");
-        fs::write(&lcov, "TN:\nSF:src/lib.rs\nend_of_record\n").expect("lcov");
+        fs::write(&coverage_json, "{}\n").context("coverage json")?;
+        fs::write(&coverage_text, "coverage\n").context("coverage text")?;
+        fs::write(&lcov, "TN:\nSF:src/lib.rs\nend_of_record\n").context("lcov")?;
 
         let args = CoverageReceiptArgs {
             coverage_json,
@@ -185,7 +192,7 @@ mod tests {
             ..CoverageReceiptArgs::default()
         };
 
-        let receipt = coverage_receipt(&args).expect("receipt");
+        let receipt = coverage_receipt(&args)?;
         assert_eq!(receipt.schema, COVERAGE_RECEIPT_SCHEMA);
         assert_eq!(receipt.schema_version, 1);
         assert_eq!(receipt.sha, "abc123");
@@ -193,16 +200,17 @@ mod tests {
         assert_eq!(receipt.artifacts.len(), 3);
         assert!(receipt.artifacts.iter().all(|artifact| artifact.non_empty));
         assert!(receipt.artifacts.iter().all(|artifact| artifact.bytes > 0));
+        Ok(())
     }
 
     #[test]
-    fn receipt_reports_missing_and_empty_artifacts() {
-        let temp = tempfile::tempdir().expect("tempdir");
+    fn receipt_reports_missing_and_empty_artifacts() -> Result<()> {
+        let temp = tempfile::tempdir()?;
         let coverage_json = temp.path().join("coverage.json");
         let coverage_text = temp.path().join("coverage.txt");
         let lcov = temp.path().join("lcov.info");
-        fs::write(&coverage_json, "{}\n").expect("coverage json");
-        fs::File::create(&coverage_text).expect("coverage text");
+        fs::write(&coverage_json, "{}\n").context("coverage json")?;
+        fs::File::create(&coverage_text).context("coverage text")?;
 
         let args = CoverageReceiptArgs {
             coverage_json,
@@ -212,24 +220,23 @@ mod tests {
             ..CoverageReceiptArgs::default()
         };
 
-        let receipt = coverage_receipt(&args).expect("receipt");
+        let receipt = coverage_receipt(&args)?;
         assert!(!receipt.status.ok);
-        assert_eq!(receipt.status.empty.len(), 1);
-        assert_eq!(receipt.status.missing.len(), 1);
-        assert!(receipt.status.empty[0].ends_with("coverage.txt"));
-        assert!(receipt.status.missing[0].ends_with("lcov.info"));
+        assert_eq!(receipt.status.empty, [display_path(&args.coverage_text)]);
+        assert_eq!(receipt.status.missing, [display_path(&args.lcov)]);
+        Ok(())
     }
 
     #[test]
-    fn run_writes_pretty_json_receipt() {
-        let temp = tempfile::tempdir().expect("tempdir");
+    fn run_writes_pretty_json_receipt() -> Result<()> {
+        let temp = tempfile::tempdir()?;
         let coverage_json = temp.path().join("coverage.json");
         let coverage_text = temp.path().join("coverage.txt");
         let lcov = temp.path().join("lcov.info");
         let output = temp.path().join("out").join("coverage-receipt.json");
-        fs::write(&coverage_json, "{}\n").expect("coverage json");
-        fs::write(&coverage_text, "coverage\n").expect("coverage text");
-        fs::write(&lcov, "TN:\nSF:src/lib.rs\nend_of_record\n").expect("lcov");
+        fs::write(&coverage_json, "{}\n").context("coverage json")?;
+        fs::write(&coverage_text, "coverage\n").context("coverage text")?;
+        fs::write(&lcov, "TN:\nSF:src/lib.rs\nend_of_record\n").context("lcov")?;
 
         let args = CoverageReceiptArgs {
             coverage_json,
@@ -240,11 +247,19 @@ mod tests {
             ..CoverageReceiptArgs::default()
         };
 
-        run(args).expect("run");
-        let body = fs::read_to_string(output).expect("receipt body");
-        let json: serde_json::Value = serde_json::from_str(&body).expect("receipt json");
-        assert_eq!(json["schema"], COVERAGE_RECEIPT_SCHEMA);
-        assert_eq!(json["status"]["ok"], true);
+        run(args)?;
+        let body = fs::read_to_string(output).context("receipt body")?;
+        let json: serde_json::Value = serde_json::from_str(&body).context("receipt json")?;
+        assert_eq!(
+            json.get("schema").and_then(serde_json::Value::as_str),
+            Some(COVERAGE_RECEIPT_SCHEMA)
+        );
+        assert_eq!(
+            json.pointer("/status/ok")
+                .and_then(serde_json::Value::as_bool),
+            Some(true)
+        );
+        Ok(())
     }
 
     #[test]
@@ -254,11 +269,11 @@ mod tests {
     }
 
     #[test]
-    fn file_create_is_not_enough_for_non_empty_artifacts() {
-        let temp = tempfile::tempdir().expect("tempdir");
+    fn file_create_is_not_enough_for_non_empty_artifacts() -> Result<()> {
+        let temp = tempfile::tempdir()?;
         let path = temp.path().join("empty.txt");
-        let mut file = fs::File::create(&path).expect("create empty");
-        file.flush().expect("flush");
+        let mut file = fs::File::create(&path).context("create empty")?;
+        file.flush().context("flush")?;
         let args = CoverageReceiptArgs {
             coverage_json: path.clone(),
             coverage_text: path.clone(),
@@ -267,7 +282,8 @@ mod tests {
             ..CoverageReceiptArgs::default()
         };
 
-        let receipt = coverage_receipt(&args).expect("receipt");
+        let receipt = coverage_receipt(&args)?;
         assert_eq!(receipt.status.empty.len(), 3);
+        Ok(())
     }
 }

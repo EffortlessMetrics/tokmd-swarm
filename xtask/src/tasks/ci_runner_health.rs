@@ -287,10 +287,10 @@ fn looks_like_absolute_path(value: &str) -> bool {
                 .trim_matches(|ch: char| matches!(ch, ',' | ';' | ')' | '(' | '[' | ']'))
                 .replace('\\', "/");
             normalized.starts_with('/')
-                || (normalized.len() >= 3
-                    && normalized.as_bytes()[1] == b':'
-                    && normalized.as_bytes()[2] == b'/'
-                    && normalized.as_bytes()[0].is_ascii_alphabetic())
+                || matches!(
+                    normalized.as_bytes(),
+                    [drive, b':', b'/', ..] if drive.is_ascii_alphabetic()
+                )
         })
 }
 
@@ -340,57 +340,94 @@ mod tests {
     }
 
     #[test]
-    fn runner_health_receipt_is_deterministic() {
-        let receipt = runner_health_receipt(&args()).expect("receipt");
-        let json = to_pretty_json(&receipt).expect("json");
+    fn runner_health_receipt_is_deterministic() -> Result<()> {
+        let receipt = runner_health_receipt(&args()).context("receipt")?;
+        let json = to_pretty_json(&receipt).context("json")?;
 
         assert_eq!(
             json,
             "{\n  \"schema\": \"tokmd.ci_runner_health.v1\",\n  \"runner_name\": \"CPX42\",\n  \"labels\": [\n    \"em-ci-small\",\n    \"linux\",\n    \"self-hosted\"\n  ],\n  \"generated_at_ms\": 1700000000000,\n  \"status\": \"healthy\",\n  \"reason\": \"healthy\",\n  \"disk_free_bytes\": 17179869184,\n  \"scratch_free_bytes\": 17179869184,\n  \"min_free_bytes\": 8589934592,\n  \"rustc\": {\n    \"available\": true,\n    \"version\": \"rustc 1.95.0\"\n  },\n  \"git\": {\n    \"available\": true,\n    \"version\": \"git version 2.50.0\"\n  },\n  \"docker\": {\n    \"available\": false,\n    \"version\": null\n  },\n  \"warnings\": [],\n  \"errors\": []\n}\n"
         );
+        Ok(())
     }
 
     #[test]
-    fn low_scratch_degrades_health() {
+    fn low_scratch_degrades_health() -> Result<()> {
         let receipt = runner_health_receipt(&CiRunnerHealthArgs {
             scratch_free_bytes: Some(1024),
             ..args()
         })
-        .expect("receipt");
+        .context("receipt")?;
 
         assert_eq!(receipt.status, CiRunnerHealthStatus::Degraded);
         assert_eq!(receipt.reason, "scratch_free_below_guard");
+        Ok(())
     }
 
     #[test]
-    fn explicit_quarantine_wins() {
+    fn disk_and_scratch_guards_accept_the_limit_and_reject_one_byte_less() -> Result<()> {
+        let min = 8_u64 * 1024 * 1024 * 1024;
+        for (disk, scratch, status, reason) in [
+            (min, min, CiRunnerHealthStatus::Healthy, "healthy"),
+            (
+                min - 1,
+                min,
+                CiRunnerHealthStatus::Degraded,
+                "disk_free_below_guard",
+            ),
+            (
+                min,
+                min - 1,
+                CiRunnerHealthStatus::Degraded,
+                "scratch_free_below_guard",
+            ),
+        ] {
+            let receipt = runner_health_receipt(&CiRunnerHealthArgs {
+                min_free_bytes: min,
+                disk_free_bytes: Some(disk),
+                scratch_free_bytes: Some(scratch),
+                ..args()
+            })?;
+            assert_eq!(receipt.status, status);
+            assert_eq!(receipt.reason, reason);
+            assert_eq!(receipt.disk_free_bytes, Some(disk));
+            assert_eq!(receipt.scratch_free_bytes, Some(scratch));
+            assert_eq!(receipt.min_free_bytes, min);
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn explicit_quarantine_wins() -> Result<()> {
         let receipt = runner_health_receipt(&CiRunnerHealthArgs {
             status: Some(CiRunnerHealthStatusArg::Quarantined),
             reason: Some("manual_quarantine".to_string()),
             ..args()
         })
-        .expect("receipt");
+        .context("receipt")?;
 
         assert_eq!(receipt.status, CiRunnerHealthStatus::Quarantined);
         assert_eq!(receipt.reason, "manual_quarantine");
+        Ok(())
     }
 
     #[test]
-    fn missing_git_degrades_health() {
+    fn missing_git_degrades_health() -> Result<()> {
         let receipt = runner_health_receipt(&CiRunnerHealthArgs {
             git_available: Some(false),
             git_version: None,
             ..args()
         })
-        .expect("receipt");
+        .context("receipt")?;
 
         assert_eq!(receipt.status, CiRunnerHealthStatus::Degraded);
         assert_eq!(receipt.reason, "git_unavailable");
+        Ok(())
     }
 
     #[test]
-    fn rejects_secret_like_values() {
-        let mut receipt = runner_health_receipt(&args()).expect("receipt");
+    fn rejects_secret_like_values() -> Result<()> {
+        let mut receipt = runner_health_receipt(&args()).context("receipt")?;
         receipt.warnings.push("token=ghp_example".to_string());
 
         let err = validate_runner_health_receipt(&receipt).expect_err("secret");
@@ -399,11 +436,12 @@ mod tests {
             err.to_string().contains("secret-looking"),
             "unexpected error: {err}"
         );
+        Ok(())
     }
 
     #[test]
-    fn rejects_absolute_machine_paths() {
-        let mut receipt = runner_health_receipt(&args()).expect("receipt");
+    fn rejects_absolute_machine_paths() -> Result<()> {
+        let mut receipt = runner_health_receipt(&args()).context("receipt")?;
         receipt
             .errors
             .push("read C:/ci-scratch/health.json".to_string());
@@ -414,20 +452,32 @@ mod tests {
             err.to_string().contains("absolute path"),
             "unexpected error: {err}"
         );
+        Ok(())
     }
 
     #[test]
-    fn run_writes_receipt() {
-        let dir = tempfile::tempdir().expect("tempdir");
+    fn run_writes_receipt() -> Result<()> {
+        let dir = tempfile::tempdir().context("tempdir")?;
         let json = dir.path().join("health.json");
 
         run(CiRunnerHealthArgs {
             json: json.clone(),
             ..args()
         })
-        .expect("run health");
+        .context("run health")?;
 
-        let receipt = read_runner_health_receipt(&json).expect("read receipt");
+        let receipt = read_runner_health_receipt(&json).context("read receipt")?;
         assert_eq!(receipt.status, CiRunnerHealthStatus::Healthy);
+        dir.close().context("clean up runner fixture")
+    }
+
+    #[test]
+    fn absolute_path_detection_requires_a_root_or_ascii_drive_prefix() {
+        for value in ["/", "C:/", "c:\\ci", "read (C:/ci), then stop", "`/tmp/x`"] {
+            assert!(looks_like_absolute_path(value), "{value:?}");
+        }
+        for value in ["", "C", "C:", "C:x", "1:/ci", "\u{e9}:/ci", "src/lib.rs"] {
+            assert!(!looks_like_absolute_path(value), "{value:?}");
+        }
     }
 }

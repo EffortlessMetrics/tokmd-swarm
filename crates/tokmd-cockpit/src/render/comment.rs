@@ -102,6 +102,17 @@ pub fn render_comment_md(receipt: &CockpitReceipt) -> String {
         );
     }
     if let Some(ref cx) = receipt.evidence.complexity
+        && cx.files_analyzed < cx.meta.scope.relevant.len()
+    {
+        let _ = writeln!(
+            s,
+            "- Complexity: {:?} (measured {}/{} Rust files)",
+            cx.meta.status,
+            cx.files_analyzed,
+            cx.meta.scope.relevant.len()
+        );
+    }
+    if let Some(ref cx) = receipt.evidence.complexity
         && cx.threshold_exceeded
     {
         let _ = writeln!(
@@ -152,7 +163,9 @@ pub fn render_comment_md(receipt: &CockpitReceipt) -> String {
     if !priority_items.is_empty() {
         let _ = writeln!(s, "**Priority review items**:");
         for item in priority_items {
-            let _ = writeln!(s, "- {} ({})", item.path, item.reason);
+            // Pull request authors choose file names. A code span keeps their
+            // Markdown, HTML and mentions inert in the posted comment.
+            let _ = writeln!(s, "- `{}` ({})", super::path_label(&item.path), item.reason);
         }
         let _ = writeln!(s);
     }

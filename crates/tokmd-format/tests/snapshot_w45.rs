@@ -3,6 +3,8 @@
 //! Covers output format gaps: module TSV/JSON single-row, export CSV
 //! single-file, diff JSON no-changes, and top-N lang filtering.
 
+mod common;
+
 use std::path::PathBuf;
 
 use tokmd_format::{
@@ -257,7 +259,7 @@ fn snapshot_export_csv_multi_file() {
 // ── export CycloneDX single file ──────────────────────────────────────
 
 #[test]
-fn snapshot_export_cyclonedx_single_file() {
+fn snapshot_export_cyclonedx_single_file() -> Result<(), Box<dyn std::error::Error>> {
     let data = single_file_export();
     let mut buf = Vec::new();
     write_export_cyclonedx_with_options(
@@ -266,9 +268,10 @@ fn snapshot_export_cyclonedx_single_file() {
         RedactMode::None,
         Some("urn:uuid:00000000-0000-0000-0000-000000000000".to_string()),
         Some("2024-01-01T00:00:00Z".to_string()),
-    )
-    .expect("operation must succeed");
-    insta::assert_snapshot!(String::from_utf8(buf).expect("output must be valid UTF-8"));
+    )?;
+    let output = String::from_utf8(buf)?;
+    insta::assert_snapshot!(common::cyclonedx_snapshot(&output));
+    Ok(())
 }
 
 // ── diff JSON no changes ──────────────────────────────────────────────

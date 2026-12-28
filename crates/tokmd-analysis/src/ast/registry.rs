@@ -1,3 +1,5 @@
+use std::convert::Infallible;
+
 use super::capability::{AstLanguage, SYNTAX_RECEIPT_SCHEMA_VERSION};
 use super::facts::SyntaxFacts;
 use super::python::extract_python_facts;
@@ -5,6 +7,9 @@ use super::rust::extract_rust_facts;
 use super::typescript::extract_typescript_facts;
 use serde_json::{Value, json};
 use tree_sitter::{Language, Parser};
+
+mod input;
+pub use input::{parse_selected_syntax_file, parse_syntax_file};
 
 pub const DEFAULT_MAX_SYNTAX_BYTES: usize = 1_048_576;
 
@@ -156,36 +161,51 @@ pub fn parse_syntax_receipt(
     source: &str,
     options: SyntaxParseOptions,
 ) -> SyntaxParseReceipt {
-    let normalized_path = normalize_syntax_path(path);
-    let source_bytes = source.len();
+    let Ok(receipt) = parse_with(
+        normalize_syntax_path(path),
+        None,
+        source.len(),
+        options,
+        || Ok::<_, Infallible>(source),
+    );
+    receipt
+}
 
+fn parse_with<S: AsRef<str>, E>(
+    normalized_path: String,
+    original_name: Option<&str>,
+    source_bytes: usize,
+    options: SyntaxParseOptions,
+    load: impl FnOnce() -> Result<S, E>,
+) -> Result<SyntaxParseReceipt, E> {
     if options.skip_generated_vendor
         && let Some(reason) = generated_or_vendor_reason(&normalized_path)
+            .or_else(|| original_name.and_then(generated_or_vendor_reason))
     {
-        return advisory_receipt(
+        return Ok(advisory_receipt(
             normalized_path,
             None,
             SyntaxParseStatus::SkippedGeneratedOrVendor,
             reason,
             source_bytes,
-        );
+        ));
     }
 
-    let capability = match syntax_capability_for_path(&normalized_path) {
+    let capability = match syntax_capability_for_path(original_name.unwrap_or(&normalized_path)) {
         Some(capability) => capability,
         None => {
-            return advisory_receipt(
+            return Ok(advisory_receipt(
                 normalized_path,
                 None,
                 SyntaxParseStatus::UnsupportedLanguage,
                 "no locked Tree-sitter parser for file extension",
                 source_bytes,
-            );
+            ));
         }
     };
 
     if source_bytes > options.max_bytes {
-        return advisory_receipt(
+        return Ok(advisory_receipt(
             normalized_path,
             Some(capability),
             SyntaxParseStatus::SkippedTooLarge,
@@ -194,9 +214,23 @@ pub fn parse_syntax_receipt(
                 options.max_bytes
             ),
             source_bytes,
-        );
+        ));
     }
 
+    let source = load()?;
+    Ok(parse_supported(
+        normalized_path,
+        capability,
+        source.as_ref(),
+    ))
+}
+
+fn parse_supported(
+    normalized_path: String,
+    capability: &SyntaxParserCapability,
+    source: &str,
+) -> SyntaxParseReceipt {
+    let source_bytes = source.len();
     let mut parser = Parser::new();
     let language: Language = match capability.language {
         AstLanguage::Python => tree_sitter_python::LANGUAGE.into(),
@@ -287,15 +321,12 @@ fn syntax_extension(path: &str) -> Option<String> {
 }
 
 fn generated_or_vendor_reason(path: &str) -> Option<&'static str> {
-    let normalized = normalize_syntax_path(path).to_ascii_lowercase();
-    let segments = normalized.split('/').collect::<Vec<_>>();
-    if segments
-        .iter()
-        .any(|segment| matches!(*segment, "vendor" | "node_modules"))
-    {
-        return Some("generated/vendor policy excluded this file");
-    }
-    if normalized.contains("/generated/")
+    let normalized = path.to_ascii_lowercase();
+    if normalized
+        .split('/')
+        .any(|segment| matches!(segment, "vendor" | "node_modules"))
+        || normalized.starts_with("generated/")
+        || normalized.contains("/generated/")
         || normalized.contains(".generated.")
         || normalized.contains(".gen.")
     {
@@ -842,6 +873,7 @@ mod tests {
             "vendor/crate/src/lib.rs",
             "node_modules/pkg/index.ts",
             "src/generated/model.py",
+            "generated/model.py",
             "src/api.generated.ts",
         ] {
             let receipt =

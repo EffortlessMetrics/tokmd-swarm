@@ -166,7 +166,7 @@ pub fn derive_panic_seam_summary(
 
     for seam in panic_seams {
         let containing = containing_symbol(&facts.symbols, seam.span);
-        let guard_status = guard_status_for(seam.span, &guard_spans);
+        let guard_status = guard_status_for(seam.span, &guard_spans, containing);
         let input_hints = input_hints_from_evidence(&seam.evidence, containing);
         let input_source =
             classify_input_source(language, containing, &input_hints, &seam.evidence);
@@ -212,19 +212,26 @@ pub fn derive_panic_seam_summary(
     Some(PanicSeamSummary { entries, counts })
 }
 
+fn contains(outer: SyntaxSpan, inner: SyntaxSpan) -> bool {
+    (outer.start_line, outer.start_column) <= (inner.start_line, inner.start_column)
+        && (inner.end_line, inner.end_column) <= (outer.end_line, outer.end_column)
+}
+
 fn containing_symbol(symbols: &[SyntaxSymbol], seam_span: SyntaxSpan) -> Option<&SyntaxSymbol> {
     symbols
         .iter()
-        .filter(|symbol| {
-            symbol.span.start_line <= seam_span.start_line
-                && symbol.span.end_line >= seam_span.start_line
-        })
-        .max_by_key(|symbol| symbol.span.start_line)
+        .filter(|symbol| contains(symbol.span, seam_span))
+        .max_by_key(|symbol| (symbol.span.start_line, symbol.span.start_column))
 }
 
-fn guard_status_for(seam_span: SyntaxSpan, guard_spans: &[SyntaxSpan]) -> GuardStatus {
-    let guarded = guard_spans.iter().any(|guard| {
-        guard.start_line <= seam_span.start_line && guard.end_line >= seam_span.start_line
+fn guard_status_for(
+    seam_span: SyntaxSpan,
+    guard_spans: &[SyntaxSpan],
+    owner: Option<&SyntaxSymbol>,
+) -> GuardStatus {
+    // A guard around a nested function declaration does not guard its body.
+    let guarded = guard_spans.iter().any(|&guard| {
+        contains(guard, seam_span) && owner.is_none_or(|symbol| contains(symbol.span, guard))
     });
     if guarded {
         GuardStatus::Guarded

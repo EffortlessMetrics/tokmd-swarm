@@ -1,12 +1,13 @@
 #![cfg(feature = "analysis")]
 
+mod common;
+
 use assert_cmd::Command;
 use assert_cmd::cargo::cargo_bin_cmd;
 use predicates::prelude::*;
 use std::{
     fs,
     path::{Path, PathBuf},
-    process::Command as StdCommand,
 };
 
 /// "Docs as tests" - verify that the commands we recommend in README/Recipes actually work.
@@ -52,12 +53,8 @@ fn git_recipe_fixture() -> tempfile::TempDir {
 }
 
 fn run_git(cwd: &Path, args: &[&str]) {
-    let status = StdCommand::new("git")
-        .current_dir(cwd)
-        .args(args)
-        .status()
-        .unwrap();
-    assert!(status.success(), "git {args:?} failed with {status}");
+    let result = common::run_git(cwd, args);
+    assert!(result.is_ok(), "{result:?}");
 }
 
 #[test]
@@ -465,6 +462,119 @@ fn recipe_run_and_diff() {
 }
 
 #[test]
+fn recipe_release_comparison_uses_current_saved_run() -> Result<(), Box<dyn std::error::Error>> {
+    let docs = include_str!("../../../docs/recipes.md");
+    let workflow = docs
+        .split_once("**Release comparison**:")
+        .ok_or("missing release comparison recipe")?
+        .1
+        .split_once("```bash\n")
+        .ok_or("missing release comparison commands")?
+        .1
+        .split_once("# After release:")
+        .ok_or("missing post-release boundary")?
+        .0;
+    let commands: Vec<Vec<&str>> = workflow
+        .lines()
+        .map(str::trim)
+        .filter(|line| !line.is_empty() && !line.starts_with('#'))
+        .map(|line| {
+            line.strip_prefix("tokmd ")
+                .map(|args| args.split_whitespace().collect())
+                .ok_or("expected a tokmd command")
+        })
+        .collect::<Result<_, _>>()?;
+    let diff_args = commands
+        .iter()
+        .find(|args| args.first() == Some(&"diff"))
+        .ok_or("missing release diff command")?;
+
+    let tmp = tempfile::tempdir()?;
+    let repo = tmp.path().join("repo");
+    fs::create_dir_all(repo.join("src"))?;
+    let source = repo.join("src/main.rs");
+    fs::write(&source, "fn main() {}\n")?;
+    let selected_config = tmp.path().join("selected.toml");
+    fs::write(&selected_config, "")?;
+    let command = || {
+        let mut cmd = tokmd_in(&repo);
+        cmd.env("TOKMD_CONFIG", &selected_config)
+            .env_remove("TOKMD_PROFILE")
+            .env_remove("TOKMD_PROGRESS_EVENTS")
+            .env("NO_COLOR", "1")
+            .args(["--config", "none", "--no-ignore-parent", "--no-progress"]);
+        cmd
+    };
+    command()
+        .args([
+            "run",
+            "--analysis",
+            "receipt",
+            "--output-dir",
+            ".tokmd/baselines/v1.0.0",
+        ])
+        .assert()
+        .success();
+    let baseline_dir = repo.join(".tokmd/baselines/v1.0.0");
+    let mut baseline_files = Vec::new();
+    for entry in fs::read_dir(&baseline_dir)? {
+        let path = entry?.path();
+        baseline_files.push((path.clone(), fs::read(path)?));
+    }
+    assert!(!baseline_files.is_empty());
+    fs::write(
+        &source,
+        "fn main() {\n    let value = 1;\n    println!(\"{value}\");\n}\n",
+    )?;
+    assert!(!repo.join("lang.json").exists());
+
+    // A missing current run must fail before producing a Markdown report.
+    // The exact documented diff argv is retried after its capture step below.
+    command()
+        .args(diff_args)
+        .assert()
+        .code(1)
+        .stdout(predicate::str::is_empty())
+        .stderr(predicate::str::contains("Failed to load diff source"));
+
+    let mut comparison = None;
+    for args in &commands {
+        let output = command().args(args).output()?;
+        assert!(
+            output.status.success(),
+            "documented command {args:?} failed: {}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        if args.first() == Some(&"diff") {
+            comparison = Some(output);
+        }
+    }
+    let comparison = comparison.ok_or("release recipe did not execute diff")?;
+    let markdown = String::from_utf8(comparison.stdout)?;
+    // Literal source oracle: the baseline has one Rust LOC, the checkout four.
+    assert!(markdown.contains("|LOC|1|4|+3|"), "{markdown}");
+    assert!(markdown.contains("|Rust|1|4|+3|"), "{markdown}");
+    assert!(comparison.stderr.is_empty());
+
+    assert_eq!(
+        fs::read_dir(&baseline_dir)?
+            .collect::<Result<Vec<_>, _>>()?
+            .len(),
+        baseline_files.len()
+    );
+    for (path, bytes) in baseline_files {
+        assert_eq!(
+            fs::read(&path)?,
+            bytes,
+            "baseline changed: {}",
+            path.display()
+        );
+    }
+    assert!(!repo.join("lang.json").exists());
+    Ok(())
+}
+
+#[test]
 fn recipe_context_budget() {
     // "tokmd context --budget 128k"
     tokmd()
@@ -652,7 +762,7 @@ fn recipe_sensor_json() {
     let fixtures = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
         .join("tests")
         .join("data");
-    let in_git = std::process::Command::new("git")
+    let in_git = tokmd_git::git_cmd()
         .arg("-C")
         .arg(&fixtures)
         .arg("rev-parse")
@@ -849,7 +959,7 @@ fn recipe_cockpit_format() {
     let fixtures = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
         .join("tests")
         .join("data");
-    let in_git = std::process::Command::new("git")
+    let in_git = tokmd_git::git_cmd()
         .arg("-C")
         .arg(&fixtures)
         .arg("rev-parse")
@@ -868,4 +978,97 @@ fn recipe_cockpit_format() {
         .arg("md")
         .assert()
         .success();
+}
+
+#[test]
+fn troubleshooting_gate_examples_run_on_an_analysis_receipt() -> anyhow::Result<()> {
+    use anyhow::Context;
+    use serde_json::Value;
+
+    let dir = tempfile::tempdir()?;
+    let config = dir.path().join("tokmd.toml");
+    fs::write(&config, "")?;
+    let source: String = (0..100)
+        .map(|i| format!("/// Sample\nfn sample_{i}() {{}}\n"))
+        .collect();
+    fs::write(dir.path().join("sample.rs"), source)?;
+    let receipt = tokmd_in(dir.path())
+        .env("TOKMD_CONFIG", &config)
+        .env_remove("TOKMD_PROFILE")
+        .args([
+            "--config",
+            "none",
+            "analyze",
+            "sample.rs",
+            "--preset",
+            "receipt",
+            "--format",
+            "json",
+        ])
+        .assert()
+        .success();
+    fs::write(
+        dir.path().join("analysis.json"),
+        &receipt.get_output().stdout,
+    )?;
+
+    let guide = include_str!("../../../docs/troubleshooting.md").replace("\r\n", "\n");
+    let section = guide
+        .split_once("\n## Gate Command Issues\n")
+        .context("missing gate troubleshooting section")?
+        .1
+        .split_once("\n## ")
+        .context("missing next section")?
+        .0;
+    let mut tested = 0;
+    for example in section.split("```toml\n").skip(1) {
+        let (policy, _) = example.split_once("```").context("unclosed TOML example")?;
+        if !policy.contains("[[rules]]") {
+            continue;
+        }
+        fs::write(dir.path().join("policy.toml"), policy)?;
+        let result = tokmd_in(dir.path())
+            .env("TOKMD_CONFIG", &config)
+            .env_remove("TOKMD_PROFILE")
+            .args([
+                "--config",
+                "none",
+                "gate",
+                "analysis.json",
+                "--policy",
+                "policy.toml",
+                "--format",
+                "json",
+            ])
+            .output()?;
+        let report: Value = serde_json::from_slice(&result.stdout).with_context(|| {
+            format!(
+                "policy {policy}: {}",
+                String::from_utf8_lossy(&result.stderr)
+            )
+        })?;
+        let rules = report
+            .pointer("/policy/rule_results")
+            .and_then(Value::as_array)
+            .context("missing evaluated rules")?;
+        assert_eq!(rules.len(), policy.matches("[[rules]]").count());
+        let mut failed = false;
+        for rule in rules {
+            let name = rule
+                .get("name")
+                .and_then(Value::as_str)
+                .context("rule name")?;
+            let expected = !matches!(name, "mode-as-number" | "code-contains");
+            assert_eq!(
+                rule.get("passed").and_then(Value::as_bool),
+                Some(expected),
+                "{name}"
+            );
+            failed |= !expected;
+        }
+        assert_eq!(result.status.code(), Some(i32::from(failed)));
+        tested += 1;
+    }
+    assert_eq!(tested, 7);
+    Ok(())
 }

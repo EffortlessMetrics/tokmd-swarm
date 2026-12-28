@@ -1004,8 +1004,16 @@ fn baseline_directory_can_be_replaced_and_retried(configured: bool) -> anyhow::R
             failure.stdout.is_empty(),
             "baseline directory failure emitted stdout"
         );
+        let expected = if configured {
+            baseline.as_path()
+        } else {
+            Path::new(selected_path)
+        };
         anyhow::ensure!(
-            stderr.contains(&format!("Failed to read baseline from {selected_path}")),
+            stderr.contains(&format!(
+                "Failed to read baseline from {}",
+                expected.display()
+            )),
             "missing selected baseline read context: {stderr}"
         );
         anyhow::ensure!(
@@ -1126,6 +1134,12 @@ enum GateRecoveryStateW904 {
     Directory,
     InvalidUtf8,
     MalformedJson,
+    Reserved,
+    Locked,
+    #[cfg(unix)]
+    DeniedParent,
+    #[cfg(unix)]
+    Device,
 }
 
 fn matrix_gate_command_w904(
@@ -1186,11 +1200,65 @@ fn matrix_gate_hints_w904(
         (_, GateRecoveryStateW904::InvalidUtf8) => {
             vec!["- Save the baseline file named above as valid UTF-8 text, then retry."]
         }
+        (_, GateRecoveryStateW904::Reserved) => vec![
+            "- Wait for the bundle update to finish. Once all writers are idle, move the entire staging directory aside. Inspect previous-*, original-* and unknown files. Restore and verify the old reports before retrying.",
+        ],
+        (_, GateRecoveryStateW904::Locked) => {
+            vec!["- Wait for the file writer to finish, then retry."]
+        }
+        #[cfg(unix)]
+        (_, GateRecoveryStateW904::DeniedParent) => vec![],
+        #[cfg(unix)]
+        (_, GateRecoveryStateW904::Device) => vec!["- Select a regular file, then retry."],
         (_, GateRecoveryStateW904::MalformedJson) => vec![
             "- Ensure the file is a tokmd JSON receipt (produced by `tokmd run`, `tokmd export`, or `tokmd analyze`).",
             "- If it was hand-edited or truncated, regenerate the receipt and retry.",
         ],
     }
+}
+
+fn prepare_gate_input_w904(
+    state: GateRecoveryStateW904,
+    selected: &Path,
+    stage: &Path,
+) -> anyhow::Result<Option<std::fs::File>> {
+    let mut writer = None;
+    match state {
+        GateRecoveryStateW904::Reserved => {
+            std::fs::write(selected, r#"{"schema_version":2}"#)?;
+            std::fs::create_dir(stage)?;
+        }
+        GateRecoveryStateW904::Locked => {
+            std::fs::write(selected, r#"{"schema_version":2}"#)?;
+            let file = std::fs::File::options()
+                .read(true)
+                .write(true)
+                .open(selected)?;
+            file.lock()?;
+            writer = Some(file);
+        }
+        #[cfg(unix)]
+        GateRecoveryStateW904::DeniedParent => {
+            std::fs::write(selected, r#"{"schema_version":2}"#)?;
+        }
+        #[cfg(unix)]
+        GateRecoveryStateW904::Device => {
+            std::os::unix::fs::symlink("/dev/null", selected)?;
+        }
+        GateRecoveryStateW904::Missing => {
+            anyhow::ensure!(!selected.exists(), "missing input fixture already exists");
+        }
+        GateRecoveryStateW904::Directory => {
+            std::fs::create_dir(selected)?;
+        }
+        GateRecoveryStateW904::InvalidUtf8 => {
+            std::fs::write(selected, [0xff_u8])?;
+        }
+        GateRecoveryStateW904::MalformedJson => {
+            std::fs::write(selected, "{broken")?;
+        }
+    }
+    Ok(writer)
 }
 
 fn matrix_gate_journey_w904(
@@ -1219,20 +1287,8 @@ fn matrix_gate_journey_w904(
         String::new()
     };
     std::fs::write(dir.path().join("tokmd.toml"), config)?;
-    match state {
-        GateRecoveryStateW904::Missing => {
-            anyhow::ensure!(!selected.exists(), "missing input fixture already exists");
-        }
-        GateRecoveryStateW904::Directory => {
-            std::fs::create_dir(&selected)?;
-        }
-        GateRecoveryStateW904::InvalidUtf8 => {
-            std::fs::write(&selected, [0xff_u8])?;
-        }
-        GateRecoveryStateW904::MalformedJson => {
-            std::fs::write(&selected, "{broken")?;
-        }
-    }
+    let stage = parent.join(".tokmd-bundle-stage");
+    let writer = prepare_gate_input_w904(state, &selected, &stage)?;
 
     let context = match (role, state) {
         (GateRecoveryRoleW904::Receipt, GateRecoveryStateW904::Missing) => {
@@ -1253,8 +1309,35 @@ fn matrix_gate_journey_w904(
         "matrix {state:?}/{role:?}: BEGIN selected={}",
         selected.display()
     );
-    let failure =
-        matrix_gate_command_w904(role, dir.path(), &selected, &receipt, &policy).output()?;
+    let mut command = assert_cmd::Command::from_std(matrix_gate_command_w904(
+        role,
+        dir.path(),
+        &selected,
+        &receipt,
+        &policy,
+    ));
+    command.timeout(std::time::Duration::from_secs(10));
+    #[cfg(unix)]
+    let failure = if matches!(state, GateRecoveryStateW904::DeniedParent) {
+        use std::os::unix::fs::PermissionsExt;
+        let original = parent.metadata()?.permissions();
+        std::fs::set_permissions(parent, std::fs::Permissions::from_mode(0o000))?;
+        let probe = selected.metadata();
+        let output = command.output();
+        std::fs::set_permissions(parent, original)?;
+        match probe {
+            // A privileged runner can bypass the fixture's directory permissions.
+            Ok(_) => return Ok(()),
+            Err(err) => {
+                anyhow::ensure!(err.kind() == std::io::ErrorKind::PermissionDenied, "{err}")
+            }
+        }
+        output?
+    } else {
+        command.output()?
+    };
+    #[cfg(not(unix))]
+    let failure = command.output()?;
     eprintln!(
         "matrix {state:?}/{role:?}: failure code={:?} stdout_bytes={} stderr={}",
         failure.status.code(),
@@ -1295,6 +1378,16 @@ fn matrix_gate_journey_w904(
 
     // Failure-oracle mismatches do not skip the independent repair/retry phase.
     // The directory removal is nonrecursive and restricted to an empty fixture.
+    if let Some(file) = writer {
+        file.unlock()?;
+    }
+    if matches!(state, GateRecoveryStateW904::Reserved) {
+        std::fs::remove_dir(&stage)?;
+    }
+    #[cfg(unix)]
+    if matches!(state, GateRecoveryStateW904::Device) {
+        std::fs::remove_file(&selected)?;
+    }
     if matches!(state, GateRecoveryStateW904::Directory) {
         anyhow::ensure!(selected.is_dir(), "owned directory fixture changed type");
         anyhow::ensure!(
@@ -1364,6 +1457,136 @@ fn matrix_gate_state_w904(state: GateRecoveryStateW904) -> anyhow::Result<()> {
         errors.join("\n")
     );
     Ok(())
+}
+
+#[test]
+fn reserved_gate_inputs_keep_causal_recovery_and_same_argv_retry() -> anyhow::Result<()> {
+    matrix_gate_state_w904(GateRecoveryStateW904::Reserved)
+}
+
+#[test]
+fn locked_gate_inputs_keep_causal_recovery_and_same_argv_retry() -> anyhow::Result<()> {
+    matrix_gate_state_w904(GateRecoveryStateW904::Locked)
+}
+
+#[cfg(unix)]
+#[test]
+fn inaccessible_gate_parents_keep_the_selected_path_and_same_argv_retry() -> anyhow::Result<()> {
+    matrix_gate_state_w904(GateRecoveryStateW904::DeniedParent)
+}
+
+#[cfg(unix)]
+#[test]
+fn gate_evaluates_the_selected_pipe_instead_of_scanning_it() -> anyhow::Result<()> {
+    let dir = tempfile::tempdir()?;
+    let policy = dir.path().join("policy.toml");
+    std::fs::write(
+        &policy,
+        r#"[[rules]]
+name = "max_tokens"
+pointer = "/derived/totals/tokens"
+op = "lte"
+value = 500000
+level = "error"
+"#,
+    )?;
+    std::fs::write(dir.path().join("tokmd.toml"), "")?;
+    let run = || {
+        let mut command = assert_cmd::Command::from_std(matrix_gate_command_w904(
+            GateRecoveryRoleW904::Receipt,
+            dir.path(),
+            Path::new("/dev/stdin"),
+            &dir.path().join("unused.json"),
+            &policy,
+        ));
+        command.timeout(std::time::Duration::from_secs(5));
+        command
+    };
+    for (tokens, passed) in [(1, true), (500001, false)] {
+        let receipt = serde_json::json!({"derived":{"totals":{"tokens":tokens}}});
+        let output = run().write_stdin(receipt.to_string()).output()?;
+        let result: serde_json::Value = serde_json::from_slice(&output.stdout)?;
+        assert_eq!(
+            result.get("passed").and_then(serde_json::Value::as_bool),
+            Some(passed)
+        );
+        assert_eq!(output.status.success(), passed);
+    }
+    run()
+        .write_stdin("not a receipt")
+        .assert()
+        .failure()
+        .stderr(predicates::str::contains(
+            "Failed to parse JSON from /dev/stdin",
+        ));
+    Ok(())
+}
+
+#[cfg(unix)]
+#[test]
+fn gate_refuses_an_idle_configured_baseline_and_a_reserved_named_pipe() -> anyhow::Result<()> {
+    let dir = tempfile::tempdir()?;
+    let selected = dir.path().join("baseline.json");
+    let receipt = dir.path().join("current.json");
+    let policy = dir.path().join("policy.toml");
+    std::fs::write(&receipt, r#"{"schema_version":2}"#)?;
+    std::fs::write(&policy, "rules = []\n")?;
+    anyhow::ensure!(Command::new("mkfifo").arg(&selected).status()?.success());
+    let config = dir.path().join("tokmd.toml");
+    std::fs::write(&config, "[gate]\nbaseline = \"baseline.json\"\n")?;
+    for (role, expected) in [
+        (
+            GateRecoveryRoleW904::ConfigBaseline,
+            "Expected a regular file",
+        ),
+        (GateRecoveryRoleW904::Receipt, "Bundle update in progress"),
+    ] {
+        if matches!(role, GateRecoveryRoleW904::Receipt) {
+            std::fs::write(&config, "")?;
+            std::fs::create_dir(dir.path().join(".tokmd-bundle-stage"))?;
+        }
+        assert_cmd::Command::from_std(matrix_gate_command_w904(
+            role,
+            dir.path(),
+            &selected,
+            &receipt,
+            &policy,
+        ))
+        .timeout(std::time::Duration::from_secs(5))
+        .assert()
+        .failure()
+        .stderr(predicates::str::contains(expected));
+    }
+    Ok(())
+}
+
+#[cfg(unix)]
+#[test]
+fn gate_reads_a_piped_baseline() -> anyhow::Result<()> {
+    let dir = tempfile::tempdir()?;
+    let receipt = dir.path().join("current.json");
+    let policy = dir.path().join("policy.toml");
+    std::fs::write(&receipt, r#"{"schema_version":2}"#)?;
+    std::fs::write(&policy, "rules = []\n")?;
+    std::fs::write(dir.path().join("tokmd.toml"), "")?;
+    assert_cmd::Command::from_std(matrix_gate_command_w904(
+        GateRecoveryRoleW904::CliBaseline,
+        dir.path(),
+        std::path::Path::new("/dev/stdin"),
+        &receipt,
+        &policy,
+    ))
+    .timeout(std::time::Duration::from_secs(10))
+    .write_stdin(r#"{"schema_version":2}"#)
+    .assert()
+    .success();
+    Ok(())
+}
+
+#[cfg(unix)]
+#[test]
+fn device_gate_inputs_keep_causal_recovery_and_same_argv_retry() -> anyhow::Result<()> {
+    matrix_gate_state_w904(GateRecoveryStateW904::Device)
 }
 
 #[test]

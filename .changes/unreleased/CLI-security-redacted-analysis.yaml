@@ -1,0 +1,3 @@
+component: CLI
+kind: security
+body: "In 1.15.0, `tokmd run --redact ... --analysis ...` could expose paths, module names and source details such as imports in `analysis.json` and `analysis.md`, even with `--redact all`. Treat those names as disclosed if you shared these reports. Restrict access to affected copies, remove exposed artifacts where feasible and regenerate the reports. Use `--redact all` to hide module names. `--redact paths` leaves them readable. Redacted analysis now uses the scan inventory only and has `partial` status. A redacted run without `--analysis` exits 1 if the output directory still holds an older analysis."

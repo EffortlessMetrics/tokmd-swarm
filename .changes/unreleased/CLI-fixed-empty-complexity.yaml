@@ -1,0 +1,3 @@
+component: CLI
+kind: fixed
+body: "Markdown analysis now says when no files were measured for complexity. A measured file with zero functions still shows its numeric results."

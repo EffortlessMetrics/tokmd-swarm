@@ -239,7 +239,7 @@
     },
     "ChildIncludeMode": {
       "enum": ["separate", "parents-only"],
-      "description": "How embedded languages are handled in module/export reports. 'separate' includes child rows, 'parents-only' excludes them."
+      "description": "Child detail collection mode. 'separate' includes embedded-language detail rows and 'parents-only' omits them. Export emits the collected rows. Both modes count embedded code once per parent row in module summaries."
     },
     "AnalysisReceipt": {
       "type": "object",
@@ -974,7 +974,7 @@
         "wasted_files": { "type": "integer", "description": "Redundant duplicate files in module (excluding canonical copies)." },
         "duplicated_bytes": { "type": "integer", "description": "Bytes represented by duplicate-group files in module." },
         "wasted_bytes": { "type": "integer", "description": "Wasted duplicate bytes in module." },
-        "module_bytes": { "type": "integer", "description": "Total bytes in module from export rows." },
+        "module_bytes": { "type": "integer", "description": "Total module bytes using observed file sizes where available and export estimates for the remaining parent rows." },
         "density": { "type": "number", "description": "Module wasted duplicate bytes divided by module bytes." }
       }
     },
@@ -1405,7 +1405,7 @@
     "GateStatus": {
       "type": "string",
       "enum": ["pass", "warn", "fail", "skipped", "pending"],
-      "description": "Status of a gate check. 'pass' = gate passed, 'fail' = gate failed, 'skipped' = no relevant files changed, 'pending' = results not available."
+      "description": "Status of a gate check. A failure takes precedence over a pending result, then a warning, then a pass. If all gates were skipped the combined status is skipped."
     },
     "EvidenceSource": {
       "type": "string",
@@ -1423,10 +1423,10 @@
       "required": ["relevant", "tested", "ratio"],
       "properties": {
         "relevant": { "type": "array", "items": { "type": "string" }, "description": "Files in scope for the gate." },
-        "tested": { "type": "array", "items": { "type": "string" }, "description": "Files actually tested." },
-        "ratio": { "type": "number", "description": "Coverage ratio (tested/relevant, 0.0-1.0)." },
+        "tested": { "type": "array", "items": { "type": "string" }, "description": "Files with evidence. For diff coverage, this includes zero-hit observations of added lines." },
+        "ratio": { "type": "number", "description": "Coverage fraction from 0 to 1. Diff coverage divides covered lines by added lines." },
         "lines_relevant": { "type": "integer", "description": "Lines in scope (for line-level gates)." },
-        "lines_tested": { "type": "integer", "description": "Lines actually tested (for line-level gates)." }
+        "lines_tested": { "type": "integer", "description": "Covered lines for a line-level gate. Diff coverage counts added lines with a positive hit count." }
       }
     },
     "GateMeta": {
@@ -1480,9 +1480,9 @@
         "scope": { "$ref": "#/definitions/ScopeCoverage" },
         "evidence_commit": { "type": "string", "description": "SHA this evidence was generated for." },
         "evidence_generated_at_ms": { "type": "integer", "description": "Timestamp when evidence was generated (ms since epoch)." },
-        "lines_added": { "type": "integer", "description": "Total lines added in diff." },
+        "lines_added": { "type": "integer", "description": "Added lines in scope. Recognized document, configuration, data and lockfile names count only if present in LCOV, even with zero hits. Unrecognized names count without a record." },
         "lines_covered": { "type": "integer", "description": "Lines covered by tests." },
-        "coverage_pct": { "type": "number", "description": "Coverage percentage." },
+        "coverage_pct": { "type": "number", "description": "Fraction of added lines covered, from 0 to 1." },
         "uncovered_hunks": { "type": "array", "items": { "$ref": "#/definitions/UncoveredHunk" }, "description": "Uncovered code hunks." }
       }
     },
@@ -1920,7 +1920,7 @@
       "properties": {
         "fingerprinting_ms": { "type": "integer", "minimum": 0 },
         "pairing_ms": { "type": "integer", "minimum": 0 },
-        "bytes_processed": { "type": "integer", "minimum": 0 }
+        "bytes_processed": { "type": "integer", "minimum": 0, "description": "Bytes read during fingerprinting, including reads discarded as invalid text." }
       }
     },
     "NearDuplicateReport": {
@@ -1930,9 +1930,9 @@
       "properties": {
         "params": { "$ref": "#/definitions/NearDupParams" },
         "pairs": { "type": "array", "items": { "$ref": "#/definitions/NearDupPairRow" } },
-        "files_analyzed": { "type": "integer", "minimum": 0 },
-        "files_skipped": { "type": "integer", "minimum": 0 },
-        "eligible_files": { "type": "integer", "minimum": 0 },
+        "files_analyzed": { "type": "integer", "minimum": 0, "description": "Eligible files read in full as text, including files too short to fingerprint." },
+        "files_skipped": { "type": "integer", "minimum": 0, "description": "Eligible files omitted by limits or without a complete text read." },
+        "eligible_files": { "type": "integer", "minimum": 0, "description": "Parent rows remaining after the exclusion and file size filters, before the file count limit." },
         "clusters": { "type": "array", "items": { "$ref": "#/definitions/NearDupCluster" } },
         "truncated": { "type": "boolean", "default": false },
         "excluded_by_pattern": { "type": "integer", "minimum": 0, "description": "Number of files excluded by glob patterns." },

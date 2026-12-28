@@ -22,7 +22,7 @@ pub struct CliLangArgs {
     #[arg(long, value_enum)]
     pub format: Option<TableFormat>,
 
-    /// Show only the top N rows (by code lines), plus an "Other" row if needed.
+    /// Show only the top N rows (by code lines), plus a summary row if needed ("Other" unless taken).
     /// Use 0 to show all rows.
     #[arg(long)]
     pub top: Option<usize>,

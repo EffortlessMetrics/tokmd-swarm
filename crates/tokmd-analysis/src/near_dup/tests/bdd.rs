@@ -558,7 +558,7 @@ mod limits {
         let dir = TempDir::new().unwrap();
         let content = source_text(100, 0);
         write_file(&dir, "small.rs", &content);
-        write_file(&dir, "big.rs", &content);
+        write_file(&dir, "big.rs", &"x".repeat(600_000));
 
         let rows = vec![
             make_file_row("small.rs", "root", "Rust", 100, 100),

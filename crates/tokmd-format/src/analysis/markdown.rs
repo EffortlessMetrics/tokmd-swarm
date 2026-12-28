@@ -46,6 +46,36 @@ pub fn render_md(receipt: &AnalysisReceipt) -> String {
     out.push_str("# tokmd analysis\n\n");
     let _ = writeln!(out, "Preset: `{}`\n", receipt.args.preset);
 
+    // The histogram counts files before display truncation. An empty top
+    // list or zero functions alone cannot establish an empty measurement.
+    let no_complexity_samples = receipt.complexity.as_ref().is_some_and(|cx| {
+        cx.files.is_empty()
+            && cx.total_functions == 0
+            && cx.histogram.as_ref().is_some_and(|h| h.total == 0)
+    });
+
+    if receipt.status == tokmd_types::ScanStatus::Partial {
+        out.push_str("> **Partial analysis**\n");
+        if !receipt.warnings.is_empty() {
+            // Diagnostic strings may include repository-controlled text or
+            // local paths. Keep the summary bounded and point to the receipt.
+            let _ = writeln!(
+                out,
+                "> Warnings: {}. See `warnings` in the JSON analysis receipt.",
+                receipt.warnings.len()
+            );
+            if !no_complexity_samples
+                && receipt
+                    .warnings
+                    .iter()
+                    .any(|w| w.starts_with("complexity scan bounded:"))
+            {
+                out.push_str("> Complexity metrics cover only part of the eligible source.\n");
+            }
+        }
+        out.push('\n');
+    }
+
     if !receipt.source.inputs.is_empty() {
         inputs::render_inputs(&mut out, &receipt.source.inputs);
     }
@@ -98,7 +128,9 @@ pub fn render_md(receipt: &AnalysisReceipt) -> String {
         duplicates::render_duplicate_report(&mut out, dup);
     }
 
-    if let Some(cx) = &receipt.complexity {
+    if no_complexity_samples {
+        out.push_str("## Complexity\n\nNo files were measured for complexity.\n\n");
+    } else if let Some(cx) = &receipt.complexity {
         complexity::render_complexity_report(&mut out, cx);
     }
 
@@ -127,6 +159,106 @@ fn fmt_f64(value: f64, decimals: usize) -> String {
 mod tests {
     use super::*;
     use tokmd_analysis_types::*;
+
+    #[test]
+    fn markdown_marks_partial_analysis_without_reprinting_raw_diagnostics() {
+        let mut receipt = minimal_receipt();
+        let original = render_md(&receipt);
+        assert!(!original.contains("Partial analysis"));
+        receipt.status = tokmd_types::ScanStatus::Partial;
+        assert!(render_md(&receipt).contains("Partial analysis"));
+        receipt.warnings = vec![
+            "complexity scan bounded: at least 962223 byte(s) of eligible source were outside the scanned content window".into(),
+            "walk failed: /private/path\n## Untrusted heading".into(),
+        ];
+        let md = render_md(&receipt);
+        assert!(md.contains("**Partial analysis**"));
+        assert!(md.contains("Warnings: 2"));
+        assert!(md.contains("Complexity metrics cover only part of the eligible source"));
+        assert!(md.contains("warnings") && md.contains("JSON"));
+        assert!(!md.contains("/private/path") && !md.contains("Untrusted heading"));
+        assert!(md.find("Partial analysis") < md.find("## Inputs"));
+    }
+
+    fn empty_complexity() -> serde_json::Result<ComplexityReport> {
+        serde_json::from_value(serde_json::json!({
+            "total_functions": 0,
+            "avg_function_length": 0.0,
+            "max_function_length": 0,
+            "avg_cyclomatic": 0.0,
+            "max_cyclomatic": 0,
+            "high_risk_files": 0,
+            "histogram": {"buckets": [0], "counts": [0], "total": 0},
+            "files": []
+        }))
+    }
+
+    #[test]
+    fn markdown_distinguishes_no_complexity_samples_from_measured_zero() -> serde_json::Result<()> {
+        let mut receipt = minimal_receipt();
+        let mut report = empty_complexity()?;
+        receipt.complexity = Some(report.clone());
+        let empty = render_md(&receipt);
+        assert!(empty.contains("## Complexity\n\nNo files were measured for complexity."));
+        assert!(!empty.contains("|Total functions|"));
+        assert!(!empty.contains("|Avg cyclomatic|"));
+
+        receipt.status = tokmd_types::ScanStatus::Partial;
+        receipt.warnings = vec!["complexity scan bounded: /private/path".into()];
+        let bounded = render_md(&receipt);
+        assert!(bounded.contains("**Partial analysis**"));
+        assert!(bounded.contains("Warnings: 1"));
+        assert!(!bounded.contains("cover only part"));
+        assert!(!bounded.contains("/private/path"));
+        assert!(!bounded.contains("|Total functions|"));
+
+        report.files.push(FileComplexity {
+            path: "empty.rs".into(),
+            module: ".".into(),
+            function_count: 0,
+            max_function_length: 0,
+            cyclomatic_complexity: 0,
+            cognitive_complexity: None,
+            max_nesting: None,
+            risk_level: ComplexityRisk::Low,
+            functions: None,
+        });
+        // A display row is evidence even if an older histogram is empty.
+        receipt.complexity = Some(report.clone());
+        assert!(render_md(&receipt).contains("empty.rs"));
+        report.histogram = Some(ComplexityHistogram {
+            buckets: vec![0],
+            counts: vec![1],
+            total: 1,
+        });
+        receipt.complexity = Some(report);
+        let measured = render_md(&receipt);
+        assert!(measured.contains("cover only part"));
+        assert!(measured.contains("|Total functions|0|"));
+        assert!(measured.contains("empty.rs"));
+        Ok(())
+    }
+
+    #[test]
+    fn markdown_preserves_complexity_summaries_without_display_rows() -> serde_json::Result<()> {
+        let mut receipt = minimal_receipt();
+        let mut report = empty_complexity()?;
+        report.total_functions = 3;
+        receipt.complexity = Some(report.clone());
+        assert!(render_md(&receipt).contains("|Total functions|3|"));
+        report.total_functions = 0;
+        report.histogram = None;
+        receipt.complexity = Some(report.clone());
+        assert!(render_md(&receipt).contains("|Total functions|0|"));
+        report.histogram = Some(ComplexityHistogram {
+            buckets: vec![0],
+            counts: vec![2],
+            total: 2,
+        });
+        receipt.complexity = Some(report);
+        assert!(render_md(&receipt).contains("|Total functions|0|"));
+        Ok(())
+    }
 
     fn minimal_receipt() -> AnalysisReceipt {
         AnalysisReceipt {

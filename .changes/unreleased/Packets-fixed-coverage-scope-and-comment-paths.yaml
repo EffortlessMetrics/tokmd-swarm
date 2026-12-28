@@ -1,0 +1,3 @@
+component: Packets
+kind: fixed
+body: "Diff coverage omits recognized documents, configuration, data files and lockfiles missing from LCOV. For example, an unreported README.md no longer lowers the score, but an extensionless README still counts. A zero-hit record keeps either file in scope. If no added lines remain in scope, there is no diff coverage gate. Cockpit comments show file names as escaped inline code so they cannot add Markdown to a pull request comment."

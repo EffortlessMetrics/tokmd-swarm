@@ -2,6 +2,9 @@
 
 //! Literal gate JSON and exit contracts through real subprocess pipes.
 
+#[path = "support/cli_output.rs"]
+mod cli_output;
+
 use std::process::{Command, Output, Stdio};
 use std::time::{Duration, Instant};
 
@@ -64,24 +67,17 @@ impl Fixture {
     }
 
     fn command(&self) -> Command {
-        let mut cmd = Command::new(assert_cmd::cargo::cargo_bin!("tokmd"));
-        cmd.current_dir(self.0.path())
-            .env("TOKMD_CONFIG", self.0.path().join("tokmd.toml"))
-            .env("XDG_CONFIG_HOME", self.0.path())
-            .env("APPDATA", self.0.path())
-            .env_remove("TOKMD_PROFILE")
-            .env_remove("TOKMD_PROGRESS_EVENTS")
-            .env_remove("RUST_BACKTRACE")
-            .args([
-                "--no-progress",
+        cli_output::command(
+            self.0.path(),
+            &[
                 "gate",
                 "receipt.json",
                 "--policy",
                 "policy.toml",
                 "--format",
                 "json",
-            ]);
-        cmd
+            ],
+        )
     }
 
     fn output(&self) -> Result<Output> {

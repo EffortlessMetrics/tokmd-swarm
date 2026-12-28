@@ -9,6 +9,24 @@ use crate::git_support::git_cmd;
 
 /// Detect available capabilities for the handoff.
 pub(super) fn detect_capabilities(root: &Path, args: &cli::HandoffArgs) -> Vec<CapabilityStatus> {
+    if args.no_git {
+        return ["git", "git_repository", "git_history"]
+            .into_iter()
+            .map(|name| CapabilityStatus {
+                name: name.to_owned(),
+                status: CapabilityState::Skipped,
+                reason: Some("disabled via --no-git flag".to_owned()),
+            })
+            .collect();
+    }
+    // Git needs a directory even when the first scan input names one file.
+    let physical = root.canonicalize().ok();
+    let root = physical.as_deref().unwrap_or(root);
+    let root = if root.is_file() {
+        root.parent().unwrap_or(root)
+    } else {
+        root
+    };
     let mut capabilities = Vec::new();
 
     // Check git availability
@@ -18,13 +36,7 @@ pub(super) fn detect_capabilities(root: &Path, args: &cli::HandoffArgs) -> Vec<C
         .map(|o| o.status.success())
         .unwrap_or(false);
 
-    if args.no_git {
-        capabilities.push(CapabilityStatus {
-            name: "git".to_string(),
-            status: CapabilityState::Skipped,
-            reason: Some("disabled via --no-git flag".to_string()),
-        });
-    } else if !git_available {
+    if !git_available {
         capabilities.push(CapabilityStatus {
             name: "git".to_string(),
             status: CapabilityState::Unavailable,
@@ -49,13 +61,7 @@ pub(super) fn detect_capabilities(root: &Path, args: &cli::HandoffArgs) -> Vec<C
         .map(|o| o.status.success())
         .unwrap_or(false);
 
-    if args.no_git {
-        capabilities.push(CapabilityStatus {
-            name: "git_repository".to_string(),
-            status: CapabilityState::Skipped,
-            reason: Some("disabled via --no-git flag".to_string()),
-        });
-    } else if !in_repo {
+    if !in_repo {
         capabilities.push(CapabilityStatus {
             name: "git_repository".to_string(),
             status: CapabilityState::Unavailable,
@@ -70,22 +76,19 @@ pub(super) fn detect_capabilities(root: &Path, args: &cli::HandoffArgs) -> Vec<C
     }
 
     // Check for shallow clone
-    let shallow = git_cmd()
-        .args(["rev-parse", "--is-shallow-repository"])
-        .current_dir(root)
-        .output()
-        .map(|o| String::from_utf8_lossy(&o.stdout).trim() == "true")
-        .unwrap_or(false);
+    let shallow = in_repo
+        && git_cmd()
+            .args(["rev-parse", "--is-shallow-repository"])
+            .current_dir(root)
+            .output()
+            .map(|o| String::from_utf8_lossy(&o.stdout).trim() == "true")
+            .unwrap_or(false);
 
-    if args.no_git || !in_repo {
+    if !in_repo {
         capabilities.push(CapabilityStatus {
             name: "git_history".to_string(),
             status: CapabilityState::Skipped,
-            reason: Some(if args.no_git {
-                "disabled via --no-git flag".to_string()
-            } else {
-                "not in a git repository".to_string()
-            }),
+            reason: Some("not in a git repository".to_string()),
         });
     } else if shallow {
         capabilities.push(CapabilityStatus {

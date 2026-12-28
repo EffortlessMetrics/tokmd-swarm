@@ -134,8 +134,9 @@ These defenses are baked into the workspace and should not regress:
 6. **Receipt schema versioning**: Per-family constants in `tokmd-types` (`SCHEMA_VERSION`, `COCKPIT_SCHEMA_VERSION`, etc.) — see `CLAUDE.md`.
 7. **Pinned GitHub Actions**: All third-party actions pinned by SHA with a comment naming the upstream version.
 8. **License allowlist + advisory check**: `deny.toml` configures `cargo-deny`.
-9. **Branch protection policy**: the checked-in settings require 1 PR approval with CODEOWNERS review and the `Tokmd Rust Result` status check. Live protection is repository-specific control-plane state and must be queried separately; the settings file is not proof that public `main` is currently protected.
+9. **Branch protection policy** — The checked-in settings require resolved conversations and a current `Tokmd Rust Result`. They set the required approval count to zero and disable mandatory CODEOWNERS review. Substantive changes receive independent in-session review under `agents/shared/repo.md`. Verify live protections separately for each repository.
 10. **Constrained merge policy**: normal swarm and public development PRs use squash merges; the publication repository also permits deliberate two-parent merge commits for swarm imports so the shared graph is preserved. Direct pushes, unrelated merge commits, and force-pushes remain prohibited by operating policy and branch controls. `allow_merge_commit = true` and `required_linear_history = false` are topology requirements for that import path, not standing security defenses.
+11. **Archive ingestion limits** — Byte-mode options entered the FFI in [5fba3cbc](https://github.com/EffortlessMetrics/tokmd-swarm/commit/5fba3cbc1ef60f6e5eec18f906976f4fe3e41125). The FFI now caps all four requested limits at the admission engine defaults, preserves stricter limits and rejects malformed values. This protection applies to external byte-mode options. Native Rust callers that construct `ArchiveLimits` directly control their own ceilings.
 
 ## 6. Review Cadence
 

@@ -1,0 +1,3 @@
+component: CLI
+kind: changed
+body: "A `tokmd.toml` that exists but is malformed or unreadable, or a `TOKMD_CONFIG` path to a missing, malformed or unreadable file, now stops the CLI before it reads legacy JSON. Version 1.15.0 silently ignored the error. Fix or remove the invalid file before upgrading. A `TOKMD_CONFIG`, `TOKMD_PROFILE` or `--profile` value that contains a control character after surrounding whitespace is trimmed, or is not valid UTF-8, now exits with code 2. Version 1.15.0 ignored it. Blank values still count as unset. Automatic config locations that cannot be searched are still skipped, now with one stderr note. With a selected profile, `export` and `run` can stop instead, as the redaction entry describes."

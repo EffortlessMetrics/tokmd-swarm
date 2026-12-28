@@ -14,40 +14,49 @@
 //! * General-purpose file hashing (see `tokmd-analysis` content helpers)
 //! * Integrity hashing (see `tokmd-analysis`)
 
+use std::borrow::Cow;
+use tokmd_types::RedactMode;
+
 mod extensions;
 
 /// Clean a path by normalizing separators and resolving `.` and `./` segments.
 ///
 /// This ensures that logically identical paths produce the same hash.
 /// For example, `./src/lib.rs` and `src/lib.rs` will produce the same hash.
-fn clean_path(s: &str) -> String {
+fn clean_path(mut s: &str, backslash_separator: bool) -> Cow<'_, str> {
+    let separator = |ch| ch == '/' || (backslash_separator && ch == '\\');
+
+    // Consume prefixes as slices. Rebuilding the tail for each "./" would
+    // copy quadratic amounts of data for long relative paths.
+    while let Some(rest) = s.strip_prefix("./") {
+        s = rest.trim_start_matches(separator);
+    }
+    let translate = backslash_separator && s.contains('\\');
+    if !translate && !s.contains("//") && !s.contains("/./") {
+        return Cow::Borrowed(s.strip_suffix("/.").unwrap_or(s));
+    }
+
+    // Keep the separator following each name. This preserves trailing slashes
+    // and leaves ".." intact, since removing a parent can cross a symlink.
     let mut normalized = String::with_capacity(s.len());
-    let mut last_was_slash = false;
-    for ch in s.chars() {
-        let ch = if ch == '\\' { '/' } else { ch };
-        if ch == '/' {
-            if last_was_slash {
-                continue;
+    if s.starts_with(separator) {
+        normalized.push('/');
+    }
+    for part in s.split_inclusive(separator) {
+        match part.strip_suffix(separator) {
+            Some("" | ".") => {}
+            Some(name) => {
+                normalized.push_str(name);
+                normalized.push('/');
             }
-            last_was_slash = true;
-        } else {
-            last_was_slash = false;
+            None if part == "." && !normalized.is_empty() => {
+                // A final "/." removes its slash, even at the root.
+                normalized.pop();
+            }
+            None => normalized.push_str(part),
         }
-        normalized.push(ch);
     }
-    // Strip leading ./
-    while let Some(stripped) = normalized.strip_prefix("./") {
-        normalized = stripped.to_string();
-    }
-    // Remove interior /./
-    while normalized.contains("/./") {
-        normalized = normalized.replace("/./", "/");
-    }
-    // Remove trailing /.
-    if normalized.ends_with("/.") {
-        normalized.truncate(normalized.len() - 2);
-    }
-    normalized
+    Cow::Owned(normalized)
 }
 
 /// Compute a short (16-character) BLAKE3 hash of a string.
@@ -83,12 +92,29 @@ fn clean_path(s: &str) -> String {
 /// // Interior "/." segments are resolved
 /// assert_eq!(short_hash("crates/./foo"), short_hash("crates/foo"));
 ///
-/// // Different inputs always produce different hashes
+/// // These two inputs produce different hashes
 /// assert_ne!(short_hash("alpha"), short_hash("beta"));
 /// ```
 pub fn short_hash(s: &str) -> String {
-    let cleaned = clean_path(s);
-    let mut hex = blake3::hash(cleaned.as_bytes()).to_hex().to_string();
+    hash_bytes(&clean_path(s, true))
+}
+
+/// Hash a receipt path or module key. Its directory separator is already `/`.
+pub fn receipt_path_hash(path: &str) -> String {
+    hash_bytes(&clean_path(path, false))
+}
+
+/// Apply receipt path hashing to module-root keys when all identifiers are redacted.
+pub fn redact_module_roots(roots: &[String], redact: RedactMode) -> Vec<String> {
+    if redact == RedactMode::All {
+        roots.iter().map(|r| receipt_path_hash(r)).collect()
+    } else {
+        roots.to_vec()
+    }
+}
+
+pub(crate) fn hash_bytes(s: &str) -> String {
+    let mut hex = blake3::hash(s.as_bytes()).to_hex().to_string();
     hex.truncate(16);
     hex
 }
@@ -131,20 +157,23 @@ pub fn short_hash(s: &str) -> String {
 /// assert!(gz.ends_with(".tar.gz"));
 /// ```
 pub fn redact_path(path: &str) -> String {
-    let cleaned = clean_path(path);
-    let mut out = short_hash(&cleaned);
+    redact_cleaned_path(&clean_path(path, true))
+}
 
-    let filename = cleaned.split('/').next_back().unwrap_or(&cleaned);
-    let parts: Vec<&str> = filename.split('.').collect();
+/// Redact an already modeled receipt path, preserving literal backslashes in names.
+pub fn redact_receipt_path(path: &str) -> String {
+    redact_cleaned_path(&clean_path(path, false))
+}
 
-    if parts.len() > 1 && !(parts.len() == 2 && parts[0].is_empty()) {
-        let extension_parts = if parts[0].is_empty() {
-            &parts[2..]
-        } else {
-            &parts[1..]
-        };
+fn redact_cleaned_path(cleaned: &str) -> String {
+    let mut out = hash_bytes(cleaned);
 
-        if let Some(suffix) = extensions::safe_path_extension_suffix(extension_parts) {
+    let filename = cleaned.rsplit('/').next().unwrap_or(cleaned);
+    // A leading dot belongs to the basename (e.g. .env), not its suffix.
+    let basename = filename.strip_prefix('.').unwrap_or(filename);
+    if let Some((_, extensions)) = basename.split_once('.') {
+        let extension_parts: Vec<_> = extensions.split('.').collect();
+        if let Some(suffix) = extensions::safe_path_extension_suffix(&extension_parts) {
             for ext in suffix {
                 out.push('.');
                 out.push_str(ext);
@@ -293,5 +322,54 @@ mod tests {
     #[test]
     fn test_redact_path_normalizes_dot_prefix() {
         assert_eq!(redact_path("src/main.rs"), redact_path("./src/main.rs"));
+    }
+
+    #[test]
+    fn borrows_clean_paths_and_long_relative_prefixes() {
+        for path in ["src/lib.rs", "é/名前", "a/../b.rs", "file...", "/dir/"] {
+            assert!(matches!(clean_path(path, true), Cow::Borrowed(p) if p == path));
+        }
+        let input = format!("{}src/lib.rs/.", ".//".repeat(4096));
+        assert!(matches!(
+            clean_path(&input, true),
+            Cow::Borrowed("src/lib.rs")
+        ));
+        assert!(matches!(
+            clean_path(r"src\lib.rs", false),
+            Cow::Borrowed(r"src\lib.rs")
+        ));
+    }
+
+    #[test]
+    fn preserves_root_trailing_dot_and_literal_backslash_rules() {
+        for (input, portable, receipt) in [
+            ("", "", ""),
+            (".", ".", "."),
+            ("./", "", ""),
+            ("./.", ".", "."),
+            ("/.", "", ""),
+            ("/./", "/", "/"),
+            ("//./.", "", ""),
+            ("a/.//.", "a", "a"),
+            ("././//a/./", "a/", "a/"),
+            ("../.env/../", "../.env/../", "../.env/../"),
+            (r".\\./a", "a", r".\\./a"),
+            (r"./\a\\b", "a/b", r"\a\\b"),
+            (r"\/./", "/", r"\/"),
+            (r"src\.\lib.rs", "src/lib.rs", r"src\.\lib.rs"),
+        ] {
+            assert_eq!(clean_path(input, true), portable, "{input:?}");
+            assert_eq!(clean_path(input, false), receipt, "{input:?}");
+        }
+    }
+
+    #[test]
+    fn preserves_existing_hashes_and_safe_suffixes() {
+        assert_eq!(short_hash(r"./src\lib.rs"), "e3f85dfb5b619eeb");
+        assert_eq!(receipt_path_hash(r"./src\lib.rs"), "d213f094e121ffb4");
+        assert_eq!(redact_path(r"src\lib.rs"), "e3f85dfb5b619eeb.rs");
+        assert_eq!(redact_receipt_path(r"src\lib.rs"), "d213f094e121ffb4.rs");
+        assert_eq!(redact_path("秘密//./名.TAR.GZ"), "f4be6e05ee4e1deb.tar.gz");
+        assert_eq!(redact_path("a/../b.rs"), "3c8ebcf781fdf351.rs");
     }
 }

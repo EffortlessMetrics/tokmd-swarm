@@ -1,0 +1,3 @@
+component: CLI
+kind: fixed
+body: "`tokmd gate --ratchet-config` now reads the documented `[[gate.ratchet]]` form. It previously passed with zero rules evaluated, so an existing gate can turn red. In that file `level` must be exactly `warn` or `error`. Other spellings, such as `warning`, exit 2 even though the same rule works when `tokmd.toml` is loaded automatically."

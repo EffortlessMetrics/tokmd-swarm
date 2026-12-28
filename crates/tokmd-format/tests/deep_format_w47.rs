@@ -6,6 +6,8 @@
 //!
 //! Run with: `cargo test -p tokmd-format --test deep_format_w47`
 
+mod common;
+
 use std::path::PathBuf;
 
 use tokmd_format::{
@@ -423,7 +425,7 @@ fn export_json_valid_with_meta() {
 // ============================================================================
 
 #[test]
-fn snapshot_cyclonedx_multi_file() {
+fn snapshot_cyclonedx_multi_file() -> Result<(), Box<dyn std::error::Error>> {
     let data = export_data(vec![
         sample_file_row("src/lib.rs", "Rust", 500),
         sample_file_row("src/utils.rs", "Rust", 100),
@@ -435,9 +437,10 @@ fn snapshot_cyclonedx_multi_file() {
         RedactMode::None,
         Some("urn:uuid:00000000-0000-0000-0000-000000000000".into()),
         Some("2024-01-01T00:00:00Z".into()),
-    )
-    .expect("operation must succeed");
-    insta::assert_snapshot!(String::from_utf8(buf).expect("output must be valid UTF-8"));
+    )?;
+    let output = String::from_utf8(buf)?;
+    insta::assert_snapshot!(common::cyclonedx_snapshot(&output));
+    Ok(())
 }
 
 #[test]

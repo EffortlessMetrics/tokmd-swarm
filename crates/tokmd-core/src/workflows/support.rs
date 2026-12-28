@@ -43,47 +43,51 @@ pub(crate) fn deterministic_in_memory_scan_options(scan_opts: &ScanOptions) -> S
     effective
 }
 
-pub(crate) fn collect_pure_in_memory_rows(
-    inputs: &[InMemoryFile],
+pub(crate) fn collect_pure_in_memory_rows<'a>(
+    inputs: &'a [InMemoryFile],
     scan_opts: &ScanOptions,
     module_roots: &[String],
     module_depth: usize,
     children: ChildIncludeMode,
-) -> Result<(Vec<PathBuf>, Vec<FileRow>)> {
-    let paths = tokmd_scan::normalize_in_memory_paths(inputs)?;
+) -> Result<(tokmd_scan::__cli::LogicalFiles<'a>, Vec<FileRow>)> {
+    let files = tokmd_scan::__cli::LogicalFiles::new(inputs)?;
     let config = tokmd_scan::config_from_scan_options(scan_opts);
-    let row_inputs: Vec<tokmd_model::InMemoryRowInput<'_>> = paths
-        .iter()
-        .zip(inputs)
-        .map(|(path, input)| {
-            tokmd_model::InMemoryRowInput::new(path.as_path(), input.bytes.as_slice())
-        })
+    let row_inputs: Vec<_> = files
+        .entries()
+        .map(|(path, bytes)| tokmd_model::InMemoryRowInput::new(path, bytes))
         .collect();
-    let rows = tokmd_model::collect_in_memory_file_rows(
+    let rows = tokmd_model::try_collect_in_memory_file_rows(
         &row_inputs,
         module_roots,
         module_depth,
         children,
         &config,
-    );
-    Ok((paths, rows))
+    )?;
+    Ok((files, rows))
 }
 
 pub(crate) fn strip_virtual_export_prefix(
-    rows: Vec<FileRow>,
+    mut rows: Vec<FileRow>,
     strip_prefix: &str,
     module_roots: &[String],
     module_depth: usize,
-) -> Vec<FileRow> {
-    rows.into_iter()
-        .map(|mut row| {
-            let normalized =
-                tokmd_model::normalize_path(Path::new(&row.path), Some(Path::new(strip_prefix)));
-            row.path = normalized.clone();
-            row.module = tokmd_model::module_key(&normalized, module_roots, module_depth);
-            row
-        })
-        .collect()
+) -> Result<Vec<FileRow>> {
+    let mut origins = std::collections::BTreeMap::new();
+    for row in &mut rows {
+        let label =
+            tokmd_model::native_report_path(Path::new(&row.path), Some(Path::new(strip_prefix)))?;
+        let origin = origins
+            .entry(label.clone())
+            .or_insert_with(|| row.path.clone());
+        anyhow::ensure!(
+            origin == &row.path,
+            "Distinct source paths have the same receipt path. Change the strip prefix and retry"
+        );
+        row.module =
+            tokmd_model::module_key::module_key_from_normalized(&label, module_roots, module_depth);
+        row.path = label;
+    }
+    Ok(rows)
 }
 
 #[cfg(test)]

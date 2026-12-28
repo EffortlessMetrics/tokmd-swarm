@@ -9,6 +9,7 @@ use tokmd_format::render_analysis_tree;
 use tokmd_scan::{round_f64, safe_ratio};
 use tokmd_types::{ExportData, FileKind, FileRow};
 
+use crate::analysis::ScanRoots;
 use crate::cocomo81_core::{COCOMO81_COEFFICIENTS, cocomo81_effort_pm};
 
 mod distribution;
@@ -24,7 +25,17 @@ use ratios::{build_doc_density_report, build_verbosity_report, build_whitespace_
 
 const LINES_PER_MINUTE: usize = 20;
 
+/// Derive the report from rows whose labels start at the scan root.
 pub fn derive_report(export: &ExportData, window_tokens: Option<usize>) -> DerivedReport {
+    derive_below_roots(export, window_tokens, &ScanRoots::default())
+}
+
+/// Folders above `roots` do not say which files are tests.
+pub(crate) fn derive_below_roots(
+    export: &ExportData,
+    window_tokens: Option<usize>,
+    roots: &ScanRoots,
+) -> DerivedReport {
     let parents: Vec<&FileRow> = export
         .rows
         .iter()
@@ -64,7 +75,7 @@ pub fn derive_report(export: &ExportData, window_tokens: Option<usize>) -> Deriv
 
     let nesting = build_nesting_report(&parents);
 
-    let test_density = build_test_density_report(&parents);
+    let test_density = build_test_density_report(&parents, roots);
 
     let boilerplate = build_boilerplate_report(&parents);
 
@@ -189,14 +200,14 @@ fn build_nesting_report(rows: &[&FileRow]) -> NestingReport {
     }
 }
 
-fn build_test_density_report(rows: &[&FileRow]) -> TestDensityReport {
+fn build_test_density_report(rows: &[&FileRow], roots: &ScanRoots) -> TestDensityReport {
     let mut test_lines = 0usize;
     let mut prod_lines = 0usize;
     let mut test_files = 0usize;
     let mut prod_files = 0usize;
 
     for row in rows {
-        if is_test_path(&row.path) {
+        if is_test_path(&roots.anchor(&row.path)) {
             test_lines += row.code;
             test_files += 1;
         } else {

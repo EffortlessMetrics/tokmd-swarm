@@ -810,8 +810,8 @@ expression: normalize(stdout)
     "max_cyclomatic": 1,
     "avg_cognitive": 0.0,
     "max_cognitive": 0,
-    "avg_nesting_depth": 1.33,
-    "max_nesting_depth": 2,
+    "avg_nesting_depth": 1.0,
+    "max_nesting_depth": 1,
     "high_risk_files": 0,
     "histogram": {
       "buckets": [
@@ -854,7 +854,7 @@ expression: normalize(stdout)
         "max_function_length": 11,
         "cyclomatic_complexity": 1,
         "cognitive_complexity": 0,
-        "max_nesting": 2,
+        "max_nesting": 1,
         "risk_level": "low"
       },
       {

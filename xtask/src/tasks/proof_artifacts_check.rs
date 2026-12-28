@@ -502,7 +502,6 @@ struct ExecutionStateContext<'a> {
     guard_enabled: bool,
     selected: usize,
     executed: usize,
-    artifact_root: Option<&'a Path>,
 }
 
 #[derive(Debug, Clone, Deserialize, Serialize, PartialEq, Eq)]
@@ -768,7 +767,7 @@ fn write_text(path: &Path, text: &str) -> Result<()> {
 }
 
 fn proof_run_observation(summary: &Value) -> Result<ProofRunObservation> {
-    validate_proof_run_summary(summary)?;
+    validate_proof_run_fields(summary)?;
     let entries = expect_array(
         field(summary, "entries", "proof run summary")?,
         "entries",
@@ -776,13 +775,17 @@ fn proof_run_observation(summary: &Value) -> Result<ProofRunObservation> {
     )?;
     let mut scopes = entries
         .iter()
-        .map(proof_run_observation_scope)
+        .enumerate()
+        .map(|(index, entry)| {
+            validate_proof_run_entry(index, entry)?;
+            proof_run_observation_scope(entry)
+        })
         .collect::<Result<Vec<_>>>()?;
     scopes.sort_by(|left, right| {
         (&left.name, &left.kind, &left.command).cmp(&(&right.name, &right.kind, &right.command))
     });
 
-    Ok(ProofRunObservation {
+    let observation = ProofRunObservation {
         schema: PROOF_RUN_OBSERVATION_SCHEMA.to_string(),
         status: expect_string(
             field(summary, "status", "proof run summary")?,
@@ -874,7 +877,9 @@ fn proof_run_observation(summary: &Value) -> Result<ProofRunObservation> {
             "unknown_files",
             "proof run summary",
         )?,
-    })
+    };
+    validate_proof_run_observation(&observation)?;
+    Ok(observation)
 }
 
 fn proof_run_observation_collection(
@@ -891,11 +896,7 @@ fn proof_run_observation_collection(
         .map(|path| read_sourced_proof_run_observation(path))
         .collect::<Result<Vec<_>>>()?;
 
-    Ok(summarize_proof_run_observations(
-        &observations,
-        source_runs_path,
-        source_runs,
-    ))
+    summarize_proof_run_observations(&observations, source_runs_path, source_runs)
 }
 
 fn render_proof_run_observation_collection_markdown(
@@ -1037,112 +1038,93 @@ fn proof_execution_observation(
     proof_execution_observation_with_artifact_root(summary, manifest, None)
 }
 
+fn executor_text(summary: &Value, path: &str) -> Result<String> {
+    expect_string(
+        field(summary, path, "executor summary")?,
+        path,
+        "executor summary",
+    )
+}
+
+fn executor_flag(summary: &Value, path: &str) -> Result<bool> {
+    expect_bool(
+        field(summary, path, "executor summary")?,
+        path,
+        "executor summary",
+    )
+}
+
+fn executor_count(summary: &Value, path: &str) -> Result<usize> {
+    expect_usize(
+        field(summary, path, "executor summary")?,
+        path,
+        "executor summary",
+    )
+}
+
+fn executor_paths(summary: &Value, path: &str) -> Result<Vec<String>> {
+    expect_string_array(
+        field(summary, path, "executor summary")?,
+        path,
+        "executor summary",
+    )
+}
+
 fn proof_execution_observation_with_artifact_root(
     summary: &Value,
     manifest: &Value,
     artifact_root: Option<&Path>,
 ) -> Result<ProofExecutionObservation> {
-    let report = validate_executor_artifacts_with_artifact_root(
-        summary,
-        manifest,
-        VerificationMode::Execution,
-        artifact_root,
-    )?;
+    let report = check_executor_pair(summary, manifest, VerificationMode::Execution)?;
     let entries = expect_array(
         field(summary, "entries", "executor summary")?,
         "entries",
         "executor summary",
     )?;
-    let mut scopes = entries
+    let scopes = entries
         .iter()
         .map(observation_scope)
         .collect::<Result<Vec<_>>>()?;
-    scopes.sort_by(|left, right| {
-        (&left.name, &left.kind, &left.command).cmp(&(&right.name, &right.kind, &right.command))
-    });
     let artifacts = scopes
         .iter()
         .filter(|scope| scope.artifact_path.is_some())
         .count();
 
-    Ok(ProofExecutionObservation {
+    let mut observation = ProofExecutionObservation {
         schema: OBSERVATION_SCHEMA.to_string(),
-        status: expect_string(
-            field(summary, "status", "executor summary")?,
-            "status",
-            "executor summary",
-        )?,
+        status: executor_text(summary, "status")?,
         execution_status: report.execution_status,
-        profile: expect_string(
-            field(summary, "profile", "executor summary")?,
-            "profile",
-            "executor summary",
-        )?,
-        base: expect_string(
-            field(summary, "base", "executor summary")?,
-            "base",
-            "executor summary",
-        )?,
-        head: expect_string(
-            field(summary, "head", "executor summary")?,
-            "head",
-            "executor summary",
-        )?,
-        family: expect_string(
-            field(summary, "family", "executor summary")?,
-            "family",
-            "executor summary",
-        )?,
-        required: expect_bool(
-            field(summary, "required", "executor summary")?,
-            "required",
-            "executor summary",
-        )?,
-        ok: expect_bool(
-            field(summary, "ok", "executor summary")?,
-            "ok",
-            "executor summary",
-        )?,
+        profile: executor_text(summary, "profile")?,
+        base: executor_text(summary, "base")?,
+        head: executor_text(summary, "head")?,
+        family: executor_text(summary, "family")?,
+        required: executor_flag(summary, "required")?,
+        ok: executor_flag(summary, "ok")?,
         execution_guard: ProofExecutionObservationGuard {
-            enabled: expect_bool(
-                field(summary, "execution_guard.enabled", "executor summary")?,
-                "execution_guard.enabled",
-                "executor summary",
-            )?,
-            ci: expect_bool(
-                field(summary, "execution_guard.ci", "executor summary")?,
-                "execution_guard.ci",
-                "executor summary",
-            )?,
+            enabled: executor_flag(summary, "execution_guard.enabled")?,
+            ci: executor_flag(summary, "execution_guard.ci")?,
             reason: report.guard_reason,
         },
         counts: ProofExecutionObservationCounts {
             selected: report.selected,
             executed: report.executed,
-            passed: expect_usize(
-                field(summary, "counts.passed", "executor summary")?,
-                "counts.passed",
-                "executor summary",
-            )?,
-            failed: expect_usize(
-                field(summary, "counts.failed", "executor summary")?,
-                "counts.failed",
-                "executor summary",
-            )?,
+            passed: executor_count(summary, "counts.passed")?,
+            failed: executor_count(summary, "counts.failed")?,
             artifacts,
         },
         scopes,
-        changed_files: expect_string_array(
-            field(summary, "changed_files", "executor summary")?,
-            "changed_files",
-            "executor summary",
-        )?,
-        unknown_files: expect_string_array(
-            field(summary, "unknown_files", "executor summary")?,
-            "unknown_files",
-            "executor summary",
-        )?,
-    })
+        changed_files: executor_paths(summary, "changed_files")?,
+        unknown_files: executor_paths(summary, "unknown_files")?,
+    };
+    // Check the recorded command and path together before resolving downloaded files.
+    validate_observation(&observation)?;
+    for (index, scope) in observation.scopes.iter().enumerate() {
+        validate_executed_artifact_path(index, scope, artifact_root)?;
+    }
+    observation.scopes.sort_by(|left, right| {
+        (&left.name, &left.kind, &left.command).cmp(&(&right.name, &right.kind, &right.command))
+    });
+    Ok(observation)
 }
 
 fn proof_execution_observation_collection(
@@ -1568,6 +1550,13 @@ fn read_proof_run_observation_value(value: &Value) -> Result<ProofRunObservation
     Ok(observation)
 }
 
+fn require_run_text(field: &str, value: &str) -> Result<()> {
+    if value.trim().is_empty() {
+        bail!("proof run {field} must not be blank");
+    }
+    Ok(())
+}
+
 fn validate_proof_run_observation(observation: &ProofRunObservation) -> Result<()> {
     if observation.schema != PROOF_RUN_OBSERVATION_SCHEMA {
         bail!(
@@ -1593,6 +1582,13 @@ fn validate_proof_run_observation(observation: &ProofRunObservation) -> Result<(
     if !observation.execution_guard.enabled {
         bail!("proof run observation guard must be enabled");
     }
+    let guard = &observation.execution_guard;
+    if guard.reason != super::proof_plan::proof_run_enabled_reason(guard.ci) {
+        bail!("proof run observation guard reason disagrees with the recorded context");
+    }
+    require_run_text("profile", &observation.profile)?;
+    require_run_text("base", &observation.base)?;
+    require_run_text("head", &observation.head)?;
     let planned_total = observation
         .counts
         .required_planned
@@ -1639,7 +1635,19 @@ fn validate_proof_run_observation(observation: &ProofRunObservation) -> Result<(
             observation.unknown_files.len()
         );
     }
+    // The plan deduplicates (scope, kind, required, command). Every row here
+    // is required. The same command can legitimately cover several scopes.
+    let mut seen = BTreeSet::new();
     for scope in &observation.scopes {
+        if !seen.insert((&scope.name, &scope.kind, &scope.command)) {
+            bail!(
+                "proof run observation repeats a command in scope `{}`",
+                scope.name
+            );
+        }
+        require_run_text("scope", &scope.name)?;
+        require_run_text("kind", &scope.kind)?;
+        require_run_text("command", &scope.command)?;
         if scope.status != "passed" {
             bail!(
                 "proof run observation scope `{}` status must be `passed`, got `{}`",
@@ -1691,9 +1699,36 @@ fn validate_observation(observation: &ProofExecutionObservation) -> Result<()> {
     if observation.required {
         bail!("proof executor observation collection only accepts non-required executor evidence");
     }
-    if !observation.execution_guard.enabled {
+    let guard = &observation.execution_guard;
+    if !guard.enabled {
         bail!("proof executor observation guard must be enabled");
     }
+    if guard.reason != super::proof_plan::proof_executor_enabled_reason(guard.ci) {
+        bail!("proof executor observation guard reason does not match the recorded context");
+    }
+    let empty_plan = observation.scopes.is_empty() && observation.changed_files.is_empty();
+    match observation.profile.as_str() {
+        "affected" => {}
+        "fast" | "deep" | "release" if empty_plan => {}
+        _ => bail!("executor profile is invalid for its changed files or coverage selection"),
+    }
+    if observation.base.trim().is_empty() || observation.head.trim().is_empty() {
+        bail!("proof executor observation base and head must not be blank");
+    }
+    if observation.family != "coverage" {
+        bail!("proof executor observation family must be `coverage`");
+    }
+    if !observation.unknown_files.is_empty() {
+        bail!(
+            "proof executor observation reports {} unknown file(s)",
+            observation.unknown_files.len()
+        );
+    }
+    validate_executor_counts(observation)?;
+    validate_coverage_scopes(observation)
+}
+
+fn validate_executor_counts(observation: &ProofExecutionObservation) -> Result<()> {
     if observation.counts.failed != 0 {
         bail!(
             "proof executor observation reports {} failed command(s)",
@@ -1733,13 +1768,32 @@ fn validate_observation(observation: &ProofExecutionObservation) -> Result<()> {
             observation.counts.artifacts
         );
     }
-    if !observation.unknown_files.is_empty() {
-        bail!(
-            "proof executor observation reports {} unknown file(s)",
-            observation.unknown_files.len()
-        );
-    }
+    Ok(())
+}
+
+fn validate_coverage_scopes(observation: &ProofExecutionObservation) -> Result<()> {
+    let mut seen_scopes = BTreeSet::new();
+    let mut seen_outputs = BTreeSet::new();
     for scope in &observation.scopes {
+        if scope.kind != observation.family || scope.name.trim().is_empty() {
+            bail!("proof executor observation needs a named scope for the selected family");
+        }
+        if !seen_scopes.insert(&scope.name) {
+            bail!(
+                "proof executor observation repeats coverage scope `{}`",
+                scope.name
+            );
+        }
+        let path = super::proof_plan::coverage_output_path(&scope.name);
+        if scope.artifact_path.as_deref() != Some(path.as_str())
+            || !seen_outputs.insert(&scope.artifact_path)
+        {
+            bail!(
+                "proof executor observation needs a distinct coverage output for scope `{}`",
+                scope.name
+            );
+        }
+        validate_coverage_command(scope, &path)?;
         if scope.status != "passed" {
             bail!(
                 "proof executor observation scope `{}` status must be `passed`, got `{}`",
@@ -1759,11 +1813,28 @@ fn validate_observation(observation: &ProofExecutionObservation) -> Result<()> {
     Ok(())
 }
 
+fn validate_coverage_command(scope: &ProofExecutionObservationScope, path: &str) -> Result<()> {
+    let suffix = format!(" --lcov --output-path {path}");
+    let command = scope.command.trim_end().strip_suffix(&suffix);
+    if command.is_none_or(|prefix| {
+        prefix.trim().is_empty()
+            || prefix
+                .split_whitespace()
+                .any(|arg| arg == "--output-path" || arg.starts_with("--output-path="))
+    }) {
+        bail!(
+            "proof executor observation command output disagrees with coverage scope `{}`",
+            scope.name
+        );
+    }
+    Ok(())
+}
+
 fn summarize_proof_run_observations(
     observations: &[SourcedProofRunObservation],
     source_runs_path: Option<&Path>,
     source_runs: Option<&[ProofExecutorSourceRun]>,
-) -> ProofRunObservationCollection {
+) -> Result<ProofRunObservationCollection> {
     let mut counts = ProofRunObservationCollectionCounts {
         observations: observations.len(),
         ..ProofRunObservationCollectionCounts::default()
@@ -1775,7 +1846,11 @@ fn summarize_proof_run_observations(
 
     for sourced in observations {
         let observation = &sourced.observation;
-        counts.commands_total += observation.counts.commands_total;
+        // Validated subtotals and each profile's counts are bounded by this sum.
+        counts.commands_total = counts
+            .commands_total
+            .checked_add(observation.counts.commands_total)
+            .context("proof run collection command count overflow")?;
         counts.required_planned += observation.counts.required_planned;
         counts.advisory_skipped += observation.counts.advisory_skipped;
         counts.executed += observation.counts.executed;
@@ -1823,7 +1898,7 @@ fn summarize_proof_run_observations(
 
     sources.sort_by(|left, right| left.path.cmp(&right.path));
 
-    ProofRunObservationCollection {
+    Ok(ProofRunObservationCollection {
         schema: PROOF_RUN_OBSERVATION_COLLECTION_SCHEMA.to_string(),
         ok: true,
         counts,
@@ -1859,7 +1934,7 @@ fn summarize_proof_run_observations(
             })
             .collect(),
         sources,
-    }
+    })
 }
 
 fn proof_run_observation_window(
@@ -2087,6 +2162,27 @@ fn validate_executor_artifacts_with_artifact_root(
     mode: VerificationMode,
     artifact_root: Option<&Path>,
 ) -> Result<ProofArtifactsReport> {
+    match mode {
+        VerificationMode::NoExecution => check_executor_pair(summary, manifest, mode),
+        VerificationMode::Execution => {
+            // Only accept a pair if the observation writer and collector can also use it.
+            let observation =
+                proof_execution_observation_with_artifact_root(summary, manifest, artifact_root)?;
+            Ok(ProofArtifactsReport {
+                selected: observation.counts.selected,
+                executed: observation.counts.executed,
+                execution_status: observation.execution_status,
+                guard_reason: observation.execution_guard.reason,
+            })
+        }
+    }
+}
+
+fn check_executor_pair(
+    summary: &Value,
+    manifest: &Value,
+    mode: VerificationMode,
+) -> Result<ProofArtifactsReport> {
     expect_schema(summary, SUMMARY_SCHEMA, "executor summary")?;
     expect_schema(manifest, MANIFEST_SCHEMA, "executor manifest")?;
 
@@ -2094,27 +2190,68 @@ fn validate_executor_artifacts_with_artifact_root(
         expect_equal(summary, manifest, field)?;
     }
 
-    let execution_status = expect_string(
-        field(summary, "execution_status", "executor summary")?,
-        "execution_status",
+    let execution_status = executor_text(summary, "execution_status")?;
+    let guard_enabled = executor_flag(summary, "execution_guard.enabled")?;
+
+    let (summary_selected, summary_executed) = executor_selection(summary, manifest)?;
+    let entries = expect_array(
+        field(summary, "entries", "executor summary")?,
+        "entries",
         "executor summary",
     )?;
-    let guard_enabled = expect_bool(
-        field(summary, "execution_guard.enabled", "executor summary")?,
-        "execution_guard.enabled",
-        "executor summary",
+    let commands = expect_array(
+        field(manifest, "commands", "executor manifest")?,
+        "commands",
+        "executor manifest",
+    )?;
+    if entries.len() != summary_selected {
+        bail!(
+            "executor summary entries length {} does not match selected count {summary_selected}",
+            entries.len()
+        );
+    }
+    if commands.len() != summary_selected {
+        bail!(
+            "executor manifest commands length {} does not match selected count {summary_selected}",
+            commands.len()
+        );
+    }
+
+    for (index, (entry, command)) in entries.iter().zip(commands.iter()).enumerate() {
+        validate_command_entry(index, entry, command)?;
+        if matches!(mode, VerificationMode::Execution) {
+            validate_executed_command(index, command)?;
+        }
+    }
+
+    validate_execution_state(
+        summary,
+        entries,
+        mode,
+        ExecutionStateContext {
+            execution_status: &execution_status,
+            guard_enabled,
+            selected: summary_selected,
+            executed: summary_executed,
+        },
     )?;
 
-    let summary_selected = expect_usize(
-        field(summary, "counts.selected", "executor summary")?,
-        "counts.selected",
-        "executor summary",
-    )?;
-    let summary_executed = expect_usize(
-        field(summary, "counts.executed", "executor summary")?,
-        "counts.executed",
-        "executor summary",
-    )?;
+    if matches!(mode, VerificationMode::Execution) {
+        validate_executor_fields(summary, manifest, summary_selected)?;
+    }
+    let guard_reason = executor_text(summary, "execution_guard.reason")?;
+
+    Ok(ProofArtifactsReport {
+        selected: summary_selected,
+        executed: summary_executed,
+        execution_status,
+        guard_reason,
+    })
+}
+
+fn executor_selection(summary: &Value, manifest: &Value) -> Result<(usize, usize)> {
+    let summary_selected = executor_count(summary, "counts.selected")?;
+    let summary_executed = executor_count(summary, "counts.executed")?;
     let manifest_selected = expect_usize(
         field(manifest, "selection.selected", "executor manifest")?,
         "selection.selected",
@@ -2150,58 +2287,73 @@ fn validate_executor_artifacts_with_artifact_root(
         "executor manifest",
     )?;
 
-    let entries = expect_array(
-        field(summary, "entries", "executor summary")?,
-        "entries",
-        "executor summary",
+    Ok((summary_selected, summary_executed))
+}
+
+// The compact observation omits the opt-ins, selection limits and exclusions.
+fn validate_executor_fields(summary: &Value, manifest: &Value, selected: usize) -> Result<()> {
+    let source = "executor summary";
+    if !executor_flag(summary, "execution_guard.required")? {
+        bail!("executor summary execution_guard.required must be true");
+    }
+    expect_string_value(
+        field(summary, "execution_guard.ci_execution", source)?,
+        "explicit_opt_in",
+        "execution_guard.ci_execution",
+        source,
     )?;
-    let commands = expect_array(
-        field(manifest, "commands", "executor manifest")?,
-        "commands",
+    let ci = executor_flag(summary, "execution_guard.ci")?;
+    let allow_ci = executor_flag(summary, "execution_guard.allow_ci_evidence_execution")?;
+    let allow_local = executor_flag(summary, "execution_guard.allow_local_evidence_execution")?;
+    let opted_in = if ci { allow_ci } else { allow_local };
+    if !opted_in {
+        bail!("executor summary has no opt-in for the recorded execution context");
+    }
+
+    let planned = executor_count(summary, "counts.family_planned")?;
+    let total = executor_count(summary, "counts.commands_total")?;
+    if planned.checked_add(executor_count(summary, "counts.non_family_excluded")?) != Some(total) {
+        bail!("executor summary family and non-family counts do not match commands_total");
+    }
+    let required = executor_count(summary, "counts.required_excluded")?;
+    let profile = executor_text(summary, "profile")?;
+    let expected = super::proof_plan::required_coverage_exclusions(&profile)?;
+    if required != expected {
+        bail!(
+            "{profile} plan excludes {expected} required coverage commands, summary reports {required}"
+        );
+    }
+    let selectable = planned
+        .checked_sub(required)
+        .context("executor summary excludes more required commands than planned")?;
+    let path = "selection.max_dry_run_commands";
+    let limit = expect_usize(
+        field(manifest, path, "executor manifest")?,
+        path,
         "executor manifest",
     )?;
-    if entries.len() != summary_selected {
-        bail!(
-            "executor summary entries length {} does not match selected count {summary_selected}",
-            entries.len()
-        );
+    if limit == 0
+        || selected != selectable.min(limit)
+        || selected.checked_add(executor_count(summary, "counts.selection_excluded")?)
+            != Some(selectable)
+    {
+        bail!("executor selection does not match the manifest limit and summary exclusions");
     }
-    if commands.len() != manifest_selected {
-        bail!(
-            "executor manifest commands length {} does not match selected count {manifest_selected}",
-            commands.len()
-        );
-    }
+    Ok(())
+}
 
-    for (index, (entry, command)) in entries.iter().zip(commands.iter()).enumerate() {
-        validate_command_entry(index, entry, command)?;
-    }
-
-    validate_execution_state(
-        summary,
-        entries,
-        mode,
-        ExecutionStateContext {
-            execution_status: &execution_status,
-            guard_enabled,
-            selected: summary_selected,
-            executed: summary_executed,
-            artifact_root,
-        },
+fn validate_executed_command(index: usize, command: &Value) -> Result<()> {
+    let source = "executor manifest command";
+    expect_bool_value(
+        field(command, "required", source)?,
+        false,
+        "required",
+        source,
     )?;
-
-    let guard_reason = expect_string(
-        field(summary, "execution_guard.reason", "executor summary")?,
-        "execution_guard.reason",
-        "executor summary",
-    )?;
-
-    Ok(ProofArtifactsReport {
-        selected: summary_selected,
-        executed: summary_executed,
-        execution_status,
-        guard_reason,
-    })
+    let scope = expect_string(field(command, "scope", source)?, "scope", source)?;
+    let kind = expect_string(field(command, "kind", source)?, "kind", source)?;
+    let id = super::proof_plan::executor_command_id(index, &scope, &kind);
+    expect_string_value(field(command, "id", source)?, &id, "id", source)
 }
 
 fn proof_run_observation_scope(entry: &Value) -> Result<ProofRunObservationScope> {
@@ -2235,6 +2387,16 @@ fn proof_run_observation_scope(entry: &Value) -> Result<ProofRunObservationScope
 }
 
 fn validate_proof_run_summary(summary: &Value) -> Result<ProofRunArtifactsReport> {
+    let observation = proof_run_observation(summary)?;
+    Ok(ProofRunArtifactsReport {
+        executed: observation.counts.executed,
+        guard_reason: observation.execution_guard.reason,
+    })
+}
+
+// The compact format omits execution opt-ins and entry metadata. Check those
+// against the original summary before projecting it into an observation.
+fn validate_proof_run_fields(summary: &Value) -> Result<()> {
     expect_schema(summary, PROOF_RUN_SUMMARY_SCHEMA, "proof run summary")?;
     expect_string_value(
         field(summary, "status", "proof run summary")?,
@@ -2242,144 +2404,24 @@ fn validate_proof_run_summary(summary: &Value) -> Result<ProofRunArtifactsReport
         "status",
         "proof run summary",
     )?;
-    expect_string_value(
-        field(summary, "execution_status", "proof run summary")?,
-        "executed",
-        "execution_status",
-        "proof run summary",
-    )?;
-    expect_bool_value(
-        field(summary, "ok", "proof run summary")?,
-        true,
-        "ok",
-        "proof run summary",
-    )?;
-    expect_bool_value(
-        field(summary, "execution_guard.required", "proof run summary")?,
-        true,
-        "execution_guard.required",
-        "proof run summary",
-    )?;
-    expect_bool_value(
-        field(summary, "execution_guard.enabled", "proof run summary")?,
-        true,
-        "execution_guard.enabled",
-        "proof run summary",
-    )?;
-    expect_bool(
-        field(summary, "execution_guard.ci", "proof run summary")?,
-        "execution_guard.ci",
-        "proof run summary",
-    )?;
-    expect_bool(
-        field(
-            summary,
-            "execution_guard.allow_ci_required_execution",
+    let guard = |name| {
+        expect_bool(
+            field(summary, name, "proof run summary")?,
+            name,
             "proof run summary",
-        )?,
-        "execution_guard.allow_ci_required_execution",
-        "proof run summary",
-    )?;
-    expect_bool(
-        field(
-            summary,
-            "execution_guard.allow_local_required_execution",
-            "proof run summary",
-        )?,
-        "execution_guard.allow_local_required_execution",
-        "proof run summary",
-    )?;
-    let guard_reason = expect_string(
-        field(summary, "execution_guard.reason", "proof run summary")?,
-        "execution_guard.reason",
-        "proof run summary",
-    )?;
-
-    expect_string_array(
-        field(summary, "changed_files", "proof run summary")?,
-        "changed_files",
-        "proof run summary",
-    )?;
-    let unknown_files = expect_string_array(
-        field(summary, "unknown_files", "proof run summary")?,
-        "unknown_files",
-        "proof run summary",
-    )?;
-    if !unknown_files.is_empty() {
-        bail!(
-            "proof run summary has {} unknown file(s); required execution verifier requires none",
-            unknown_files.len()
-        );
+        )
+    };
+    if !guard("execution_guard.required")? {
+        bail!("proof run summary execution_guard.required must be true");
     }
-
-    let commands_total = expect_usize(
-        field(summary, "counts.commands_total", "proof run summary")?,
-        "counts.commands_total",
-        "proof run summary",
-    )?;
-    let required_planned = expect_usize(
-        field(summary, "counts.required_planned", "proof run summary")?,
-        "counts.required_planned",
-        "proof run summary",
-    )?;
-    let advisory_skipped = expect_usize(
-        field(summary, "counts.advisory_skipped", "proof run summary")?,
-        "counts.advisory_skipped",
-        "proof run summary",
-    )?;
-    let executed = expect_usize(
-        field(summary, "counts.executed", "proof run summary")?,
-        "counts.executed",
-        "proof run summary",
-    )?;
-    let passed = expect_usize(
-        field(summary, "counts.passed", "proof run summary")?,
-        "counts.passed",
-        "proof run summary",
-    )?;
-    let failed = expect_usize(
-        field(summary, "counts.failed", "proof run summary")?,
-        "counts.failed",
-        "proof run summary",
-    )?;
-    if commands_total != required_planned + advisory_skipped {
-        bail!(
-            "proof run summary command count drift: commands_total {commands_total} != required_planned {required_planned} + advisory_skipped {advisory_skipped}"
-        );
+    let ci = guard("execution_guard.ci")?;
+    let allow_ci = guard("execution_guard.allow_ci_required_execution")?;
+    let allow_local = guard("execution_guard.allow_local_required_execution")?;
+    let opted_in = if ci { allow_ci } else { allow_local };
+    if !opted_in {
+        bail!("proof run summary has no opt-in for the recorded execution context");
     }
-    if failed != 0 {
-        bail!("proof run summary reports {failed} failed command(s); verifier requires zero");
-    }
-    if executed != required_planned {
-        bail!(
-            "proof run summary reports {executed} executed command(s) for {required_planned} required command(s)"
-        );
-    }
-    if passed != required_planned {
-        bail!(
-            "proof run summary reports {passed} passed command(s) for {required_planned} required command(s)"
-        );
-    }
-
-    let entries = expect_array(
-        field(summary, "entries", "proof run summary")?,
-        "entries",
-        "proof run summary",
-    )?;
-    if entries.len() != required_planned {
-        bail!(
-            "proof run summary entries length {} does not match required count {required_planned}",
-            entries.len()
-        );
-    }
-    for (index, entry) in entries.iter().enumerate() {
-        validate_proof_run_entry(index, entry)?;
-    }
-
-    Ok(ProofRunArtifactsReport {
-        executed,
-        guard_reason,
-    })
+    Ok(())
 }
 
 fn validate_execution_state(
@@ -2421,32 +2463,16 @@ fn validate_execution_state(
                 );
             }
 
-            let failed = expect_usize(
-                field(summary, "counts.failed", "executor summary")?,
-                "counts.failed",
-                "executor summary",
-            )?;
+            let failed = executor_count(summary, "counts.failed")?;
             if failed != 0 {
                 bail!(
                     "executor artifacts report {failed} failed command(s); execution verifier requires zero"
                 );
             }
 
-            let skipped = expect_usize(
-                field(summary, "counts.skipped", "executor summary")?,
-                "counts.skipped",
-                "executor summary",
-            )?;
-            let dry_run = expect_usize(
-                field(summary, "counts.dry_run", "executor summary")?,
-                "counts.dry_run",
-                "executor summary",
-            )?;
-            let passed = expect_usize(
-                field(summary, "counts.passed", "executor summary")?,
-                "counts.passed",
-                "executor summary",
-            )?;
+            let skipped = executor_count(summary, "counts.skipped")?;
+            let dry_run = executor_count(summary, "counts.dry_run")?;
+            let passed = executor_count(summary, "counts.passed")?;
             if skipped != 0 || dry_run != 0 {
                 bail!(
                     "executor artifacts report skipped={skipped} dry_run={dry_run}; execution verifier requires executed commands only"
@@ -2474,7 +2500,6 @@ fn validate_execution_state(
 
             for (index, entry) in entries.iter().enumerate() {
                 validate_executed_entry(index, entry)?;
-                validate_executed_artifact_path(index, entry, context.artifact_root)?;
             }
         }
     }
@@ -2514,6 +2539,13 @@ fn validate_proof_run_entry(index: usize, entry: &Value) -> Result<()> {
         field(entry, field_name, "proof run summary entry")
             .with_context(|| format!("proof run summary entry {expected_index} is incomplete"))?;
     }
+    if let Some(path) = expect_optional_string(
+        field(entry, "artifact_path", "proof run summary entry")?,
+        "artifact_path",
+        "proof run summary entry",
+    )? {
+        require_run_text("artifact_path", &path)?;
+    }
     expect_bool_value(
         field(entry, "required", "proof run summary entry")?,
         true,
@@ -2548,26 +2580,15 @@ fn validate_proof_run_entry(index: usize, entry: &Value) -> Result<()> {
 
 fn validate_executed_artifact_path(
     index: usize,
-    entry: &Value,
+    scope: &ProofExecutionObservationScope,
     artifact_root: Option<&Path>,
 ) -> Result<()> {
     let expected_index = index + 1;
-    let kind = expect_string(
-        field(entry, "kind", "executor summary entry")?,
-        "kind",
-        "executor summary entry",
-    )?;
-    let artifact_path = field(entry, "artifact_path", "executor summary entry")?;
-    if artifact_path.is_null() {
-        return Ok(());
-    }
-
-    let artifact_path = expect_string(artifact_path, "artifact_path", "executor summary entry")?;
-    if artifact_path.trim().is_empty() {
-        bail!("executor summary entry {expected_index} artifact_path must not be empty");
-    }
-
-    let resolved_path = resolve_artifact_path(&artifact_path, artifact_root);
+    let artifact_path = scope
+        .artifact_path
+        .as_deref()
+        .context("missing coverage output")?;
+    let resolved_path = resolve_artifact_path(artifact_path, artifact_root);
     let metadata = fs::metadata(&resolved_path).with_context(|| {
         format!("executor summary entry {expected_index} artifact `{artifact_path}` was not found")
     })?;
@@ -2584,33 +2605,25 @@ fn validate_executed_artifact_path(
         );
     }
 
-    if kind == "coverage" {
-        validate_lcov_artifact(expected_index, &resolved_path)?;
-    }
-
-    Ok(())
+    validate_lcov_artifact(expected_index, &resolved_path)
 }
 
 fn resolve_artifact_path(artifact_path: &str, artifact_root: Option<&Path>) -> PathBuf {
     let direct = PathBuf::from(artifact_path);
-    if direct.exists() {
-        return direct;
-    }
-
+    // Prefer the tree beside the summary, including missing files in that tree.
+    // A stale file in the checkout must not shadow a downloaded coverage directory.
     if let Some(root) = artifact_root {
         let rooted = root.join(&direct);
-        if rooted.exists() {
+        if rooted.parent().is_some_and(Path::is_dir) {
             return rooted;
         }
-
-        if let Ok(stripped) = direct.strip_prefix(Path::new("target/proof")) {
-            let rooted_stripped = root.join(stripped);
-            if rooted_stripped.exists() {
-                return rooted_stripped;
+        if let Ok(stripped) = direct.strip_prefix("target/proof") {
+            let downloaded = root.join(stripped);
+            if downloaded.parent().is_some_and(Path::is_dir) {
+                return downloaded;
             }
         }
     }
-
     direct
 }
 
@@ -2782,17 +2795,13 @@ fn render_json(value: &Value) -> String {
 mod tests {
     use super::*;
     use serde_json::json;
-    use std::sync::atomic::{AtomicUsize, Ordering};
-
-    static TEST_ARTIFACT_COUNTER: AtomicUsize = AtomicUsize::new(0);
 
     #[test]
-    fn accepts_matching_no_execution_artifacts() {
+    fn accepts_matching_no_execution_artifacts() -> Result<()> {
         let (summary, manifest) = matching_artifacts();
 
         let report =
-            validate_executor_artifacts(&summary, &manifest, VerificationMode::NoExecution)
-                .unwrap();
+            validate_executor_artifacts(&summary, &manifest, VerificationMode::NoExecution)?;
 
         assert_eq!(
             report,
@@ -2803,6 +2812,7 @@ mod tests {
                 guard_reason: "local_requires_--allow-local-evidence-execution".to_string(),
             }
         );
+        Ok(())
     }
 
     #[test]
@@ -2837,9 +2847,9 @@ mod tests {
     }
 
     #[test]
-    fn builds_failure_check_receipt() {
+    fn builds_failure_check_receipt() -> Result<()> {
         let (summary, mut manifest) = matching_artifacts();
-        manifest["selection"]["selected"] = json!(2);
+        set_run_field(&mut manifest, "/selection/selected", json!(2))?;
         let outcome =
             validate_executor_artifacts(&summary, &manifest, VerificationMode::NoExecution);
         let args = proof_artifacts_args();
@@ -2857,7 +2867,14 @@ mod tests {
         assert_eq!(receipt.execution_status, None);
         assert_eq!(receipt.guard_reason, None);
         assert_eq!(receipt.errors.len(), 1);
-        assert!(receipt.errors[0].contains("selected count"));
+        assert!(
+            receipt
+                .errors
+                .first()
+                .context("missing receipt error")?
+                .contains("selected count")
+        );
+        Ok(())
     }
 
     #[test]
@@ -2885,7 +2902,7 @@ mod tests {
     }
 
     #[test]
-    fn writes_check_receipt_json() {
+    fn writes_check_receipt_json() -> Result<()> {
         let receipt = ProofArtifactsCheckReceipt {
             schema: PROOF_EXECUTION_ARTIFACTS_CHECK_SCHEMA.to_string(),
             ok: true,
@@ -2899,57 +2916,101 @@ mod tests {
             guard_reason: Some("local_explicit_opt_in_enabled".to_string()),
             errors: Vec::new(),
         };
-        let path = temp_json_path("proof-artifacts-check-receipt");
+        let temp = tempfile::tempdir()?;
+        let path = temp.path().join("proof-artifacts-check-receipt.json");
 
-        write_check_receipt(Some(&path), &receipt).unwrap();
+        write_check_receipt(Some(&path), &receipt)?;
 
         let written: Value =
-            serde_json::from_str(&fs::read_to_string(&path).unwrap()).expect("valid receipt JSON");
-        assert_eq!(written["schema"], PROOF_EXECUTION_ARTIFACTS_CHECK_SCHEMA);
-        assert_eq!(written["ok"], true);
-        assert_eq!(written["counts"]["executed"], 1);
-        let _ = fs::remove_file(path);
+            serde_json::from_str(&fs::read_to_string(&path)?).context("valid receipt JSON")?;
+        assert_eq!(
+            written
+                .pointer("/schema")
+                .context("receipt missing schema")?
+                .as_str()
+                .context("schema is not a string")?,
+            PROOF_EXECUTION_ARTIFACTS_CHECK_SCHEMA
+        );
+        assert!(
+            written
+                .pointer("/ok")
+                .context("receipt missing ok")?
+                .as_bool()
+                .context("ok is not a boolean")?
+        );
+        assert_eq!(
+            written
+                .pointer("/counts/executed")
+                .context("receipt missing counts.executed")?
+                .as_u64()
+                .context("executed is not an integer")?,
+            1
+        );
+        Ok(())
     }
 
     #[test]
-    fn rejects_selected_count_drift() {
+    fn rejects_selected_count_drift() -> Result<()> {
         let (summary, mut manifest) = matching_artifacts();
-        manifest["selection"]["selected"] = json!(2);
+        set_run_field(&mut manifest, "/selection/selected", json!(2))?;
 
         let error = validate_executor_artifacts(&summary, &manifest, VerificationMode::NoExecution)
-            .unwrap_err()
+            .err()
+            .context("expected a validation error")?
             .to_string();
 
         assert!(error.contains("selected count"));
+        Ok(())
     }
 
     #[test]
-    fn rejects_command_payload_drift() {
+    fn rejects_command_payload_drift() -> Result<()> {
         let (summary, mut manifest) = matching_artifacts();
-        manifest["commands"][0]["command"] = json!("cargo llvm-cov -p tokmd-gate");
+        set_run_field(
+            &mut manifest,
+            "/commands/0/command",
+            json!("cargo llvm-cov -p tokmd-gate"),
+        )?;
 
         let error = validate_executor_artifacts(&summary, &manifest, VerificationMode::NoExecution)
-            .unwrap_err()
+            .err()
+            .context("expected a validation error")?
             .to_string();
 
         assert!(error.contains("executor command mismatch"));
+        Ok(())
     }
 
     #[test]
-    fn accepts_enabled_execution_guard_when_no_commands_executed() {
+    fn accepts_enabled_execution_guard_when_no_commands_executed() -> Result<()> {
         let (mut summary, mut manifest) = matching_artifacts();
-        summary["execution_guard"]["enabled"] = json!(true);
-        manifest["execution_guard"]["enabled"] = json!(true);
-        summary["execution_guard"]["ci"] = json!(true);
-        manifest["execution_guard"]["ci"] = json!(true);
-        summary["execution_guard"]["allow_ci_evidence_execution"] = json!(true);
-        manifest["execution_guard"]["allow_ci_evidence_execution"] = json!(true);
-        summary["execution_guard"]["reason"] = json!("ci_explicit_opt_in_enabled");
-        manifest["execution_guard"]["reason"] = json!("ci_explicit_opt_in_enabled");
+        set_run_field(&mut summary, "/execution_guard/enabled", json!(true))?;
+        set_run_field(&mut manifest, "/execution_guard/enabled", json!(true))?;
+        set_run_field(&mut summary, "/execution_guard/ci", json!(true))?;
+        set_run_field(&mut manifest, "/execution_guard/ci", json!(true))?;
+        set_run_field(
+            &mut summary,
+            "/execution_guard/allow_ci_evidence_execution",
+            json!(true),
+        )?;
+        set_run_field(
+            &mut manifest,
+            "/execution_guard/allow_ci_evidence_execution",
+            json!(true),
+        )?;
+        set_run_field(
+            &mut summary,
+            "/execution_guard/reason",
+            json!("ci_explicit_opt_in_enabled"),
+        )?;
+        set_run_field(
+            &mut manifest,
+            "/execution_guard/reason",
+            json!("ci_explicit_opt_in_enabled"),
+        )?;
 
         let report =
-            validate_executor_artifacts(&summary, &manifest, VerificationMode::NoExecution)
-                .unwrap();
+            validate_executor_artifacts(&summary, &manifest, VerificationMode::NoExecution)?;
 
         assert_eq!(
             report,
@@ -2960,31 +3021,34 @@ mod tests {
                 guard_reason: "ci_explicit_opt_in_enabled".to_string(),
             }
         );
+        Ok(())
     }
 
     #[test]
-    fn rejects_executed_artifacts_even_when_guard_enabled() {
+    fn rejects_executed_artifacts_even_when_guard_enabled() -> Result<()> {
         let (mut summary, mut manifest) = matching_artifacts();
-        summary["execution_status"] = json!("executed");
-        manifest["execution_status"] = json!("executed");
-        summary["execution_guard"]["enabled"] = json!(true);
-        manifest["execution_guard"]["enabled"] = json!(true);
-        summary["counts"]["executed"] = json!(1);
-        manifest["selection"]["executed"] = json!(1);
+        set_run_field(&mut summary, "/execution_status", json!("executed"))?;
+        set_run_field(&mut manifest, "/execution_status", json!("executed"))?;
+        set_run_field(&mut summary, "/execution_guard/enabled", json!(true))?;
+        set_run_field(&mut manifest, "/execution_guard/enabled", json!(true))?;
+        set_run_field(&mut summary, "/counts/executed", json!(1))?;
+        set_run_field(&mut manifest, "/selection/executed", json!(1))?;
 
         let error = validate_executor_artifacts(&summary, &manifest, VerificationMode::NoExecution)
-            .unwrap_err()
+            .err()
+            .context("expected a validation error")?
             .to_string();
 
         assert!(error.contains("executed commands"));
+        Ok(())
     }
 
     #[test]
-    fn accepts_matching_executed_artifacts() {
-        let (summary, manifest) = executed_artifacts();
+    fn accepts_matching_executed_artifacts() -> Result<()> {
+        let temp = tempfile::tempdir()?;
+        let (summary, manifest) = executed_artifacts(temp.path())?;
 
-        let report =
-            validate_executor_artifacts(&summary, &manifest, VerificationMode::Execution).unwrap();
+        let report = checked_execution(temp.path(), &summary, &manifest)?;
 
         assert_eq!(
             report,
@@ -2995,13 +3059,15 @@ mod tests {
                 guard_reason: "local_explicit_opt_in_enabled".to_string(),
             }
         );
+        Ok(())
     }
 
     #[test]
-    fn builds_compact_observation_for_executed_artifacts() {
-        let (summary, manifest) = executed_artifacts();
+    fn builds_compact_observation_for_executed_artifacts() -> Result<()> {
+        let temp = tempfile::tempdir()?;
+        let (summary, manifest) = executed_artifacts(temp.path())?;
 
-        let observation = proof_execution_observation(&summary, &manifest).unwrap();
+        let observation = executed_observation(temp.path(), &summary, &manifest)?;
 
         assert_eq!(observation.schema, OBSERVATION_SCHEMA);
         assert_eq!(observation.status, "passed");
@@ -3024,24 +3090,22 @@ mod tests {
         assert_eq!(observation.changed_files, ["crates/tokmd-core/src/ffi.rs"]);
         assert!(observation.unknown_files.is_empty());
         assert_eq!(observation.scopes.len(), 1);
-        assert_eq!(observation.scopes[0].name, "tokmd_core_ffi");
-        assert_eq!(observation.scopes[0].kind, "coverage");
-        assert_eq!(observation.scopes[0].status, "passed");
-        assert_eq!(observation.scopes[0].exit_code, Some(0));
-        assert!(
-            observation.scopes[0]
-                .artifact_path
-                .as_ref()
-                .is_some_and(|path| path.contains("tokmd-proof-artifact"))
-        );
+        let scope = observation.scopes.first().context("missing scope")?;
+        assert_eq!(scope.name, "tokmd_core_ffi");
+        assert_eq!(scope.kind, "coverage");
+        assert_eq!(scope.status, "passed");
+        assert_eq!(scope.exit_code, Some(0));
+        assert_eq!(scope.artifact_path.as_deref(), Some(FIXTURE_LCOV));
+        Ok(())
     }
 
     #[test]
-    fn summarizes_successful_observations_by_family_and_scope() {
-        let (summary, manifest) = executed_artifacts();
-        let first = proof_execution_observation(&summary, &manifest).unwrap();
+    fn summarizes_successful_observations_by_family_and_scope() -> Result<()> {
+        let temp = tempfile::tempdir()?;
+        let (summary, manifest) = executed_artifacts(temp.path())?;
+        let first = executed_observation(temp.path(), &summary, &manifest)?;
         let mut second = first.clone();
-        second.scopes[0].name = "analysis_derived".to_string();
+        assign_second_scope(&mut second)?;
         second.changed_files = vec!["crates/tokmd-analysis/src/derived/mod.rs".to_string()];
 
         let collection = summarize_observations(
@@ -3067,8 +3131,9 @@ mod tests {
             }
         );
         assert_eq!(collection.families.len(), 1);
-        assert_eq!(collection.families[0].family, "coverage");
-        assert_eq!(collection.families[0].observations, 2);
+        let family = collection.families.first().context("missing family")?;
+        assert_eq!(family.family, "coverage");
+        assert_eq!(family.observations, 2);
         assert_eq!(
             collection
                 .scopes
@@ -3088,14 +3153,16 @@ mod tests {
                 "target/proof/run-b/proof-executor-observation.json",
             ]
         );
+        Ok(())
     }
 
     #[test]
-    fn validates_observation_collection_thresholds() {
-        let (summary, manifest) = executed_artifacts();
-        let first = proof_execution_observation(&summary, &manifest).unwrap();
+    fn validates_observation_collection_thresholds() -> Result<()> {
+        let temp = tempfile::tempdir()?;
+        let (summary, manifest) = executed_artifacts(temp.path())?;
+        let first = executed_observation(temp.path(), &summary, &manifest)?;
         let mut second = first.clone();
-        second.scopes[0].name = "analysis_derived".to_string();
+        assign_second_scope(&mut second)?;
 
         let collection = summarize_observations(
             &[
@@ -3107,15 +3174,17 @@ mod tests {
         );
         let args = summary_args_with_thresholds(2, 2, 2, 2);
 
-        validate_observation_collection_thresholds(&collection, &args).unwrap();
+        validate_observation_collection_thresholds(&collection, &args)?;
+        Ok(())
     }
 
     #[test]
-    fn summarizes_observation_window_against_source_runs() {
-        let (summary, manifest) = executed_artifacts();
-        let first = proof_execution_observation(&summary, &manifest).unwrap();
+    fn summarizes_observation_window_against_source_runs() -> Result<()> {
+        let temp = tempfile::tempdir()?;
+        let (summary, manifest) = executed_artifacts(temp.path())?;
+        let first = executed_observation(temp.path(), &summary, &manifest)?;
         let mut second = first.clone();
-        second.scopes[0].name = "analysis_derived".to_string();
+        assign_second_scope(&mut second)?;
 
         let source_runs_path = Path::new("target/proof-observations/runs.json");
         let source_runs = [source_run(111), source_run(222)];
@@ -3134,20 +3203,27 @@ mod tests {
             Some(&source_runs),
         );
 
-        let window = collection.window.expect("source runs should add a window");
+        let window = collection
+            .window
+            .context("source runs should add a window")?;
         assert_eq!(window.source, "target/proof-observations/runs.json");
         assert_eq!(window.expected_runs, 2);
         assert_eq!(window.observed_runs, 1);
         assert_eq!(window.missing_runs, 1);
         assert_eq!(window.unmatched_observations, 1);
         assert_eq!(window.missing.len(), 1);
-        assert_eq!(window.missing[0].database_id, 222);
+        assert_eq!(
+            window.missing.first().context("missing run")?.database_id,
+            222
+        );
+        Ok(())
     }
 
     #[test]
-    fn renders_observation_collection_markdown_summary() {
-        let (summary, manifest) = executed_artifacts();
-        let observation = proof_execution_observation(&summary, &manifest).unwrap();
+    fn renders_observation_collection_markdown_summary() -> Result<()> {
+        let temp = tempfile::tempdir()?;
+        let (summary, manifest) = executed_artifacts(temp.path())?;
+        let observation = executed_observation(temp.path(), &summary, &manifest)?;
         let source_runs_path = Path::new("target/proof-observations/runs.json");
         let source_runs = [source_run(111), source_run(222)];
         let collection = summarize_observations(
@@ -3172,12 +3248,14 @@ mod tests {
         assert!(markdown.contains("| Missing runs | 1 |"));
         assert!(markdown.contains("| `tokmd_core_ffi` | `coverage` | `coverage` | 1 | 1 | 1 |"));
         assert!(markdown.contains("| Observations | 1 | 1 | ok |"));
+        Ok(())
     }
 
     #[test]
-    fn builds_promotion_readiness_receipt_from_collector_runs() {
-        let (summary, manifest) = executed_artifacts();
-        let observation = proof_execution_observation(&summary, &manifest).unwrap();
+    fn builds_promotion_readiness_receipt_from_collector_runs() -> Result<()> {
+        let temp = tempfile::tempdir()?;
+        let (summary, manifest) = executed_artifacts(temp.path())?;
+        let observation = executed_observation(temp.path(), &summary, &manifest)?;
         let collection = summarize_observations(
             &[sourced(
                 "target/proof/run-a/proof-executor-observation.json",
@@ -3187,30 +3265,31 @@ mod tests {
             None,
         );
         let collector_runs = write_test_collector_runs(
+            temp.path(),
             r#"[{"databaseId":25502593070,"event":"workflow_dispatch","headBranch":"main","headSha":"abc123","createdAt":"2026-05-07T14:46:00Z","url":"https://github.com/EffortlessMetrics/tokmd/actions/runs/25502593070"}]"#,
-        );
+        )?;
         let mut args = summary_args_with_thresholds(1, 1, 1, 1);
         args.min_passing_collector_runs = 1;
         args.collector_runs_json = Some(collector_runs);
 
-        let readiness = proof_executor_promotion_readiness(&collection, &args).unwrap();
+        let readiness = proof_executor_promotion_readiness(&collection, &args)?;
 
         assert_eq!(readiness.schema, PROMOTION_READINESS_SCHEMA);
         assert!(readiness.ok);
         assert_eq!(readiness.thresholds.min_passing_collector_runs, 1);
         assert_eq!(readiness.actuals.passing_collector_runs, 1);
         assert_eq!(readiness.actuals.observations, 1);
-        assert_eq!(readiness.collector_runs[0].database_id, 25502593070);
-        assert_eq!(
-            readiness.collector_runs[0].head_branch.as_deref(),
-            Some("main")
-        );
+        let run = readiness.collector_runs.first().context("missing run")?;
+        assert_eq!(run.database_id, 25502593070);
+        assert_eq!(run.head_branch.as_deref(), Some("main"));
+        Ok(())
     }
 
     #[test]
-    fn rejects_promotion_readiness_below_collector_floor() {
-        let (summary, manifest) = executed_artifacts();
-        let observation = proof_execution_observation(&summary, &manifest).unwrap();
+    fn rejects_promotion_readiness_below_collector_floor() -> Result<()> {
+        let temp = tempfile::tempdir()?;
+        let (summary, manifest) = executed_artifacts(temp.path())?;
+        let observation = executed_observation(temp.path(), &summary, &manifest)?;
         let collection = summarize_observations(
             &[sourced(
                 "target/proof/run-a/proof-executor-observation.json",
@@ -3219,22 +3298,25 @@ mod tests {
             None,
             None,
         );
-        let collector_runs = write_test_collector_runs("[]");
+        let collector_runs = write_test_collector_runs(temp.path(), "[]")?;
         let mut args = summary_args_with_thresholds(1, 1, 1, 1);
         args.min_passing_collector_runs = 1;
         args.collector_runs_json = Some(collector_runs);
 
         let error = proof_executor_promotion_readiness(&collection, &args)
-            .unwrap_err()
+            .err()
+            .context("expected a validation error")?
             .to_string();
 
         assert!(error.contains("--min-passing-collector-runs 1"));
+        Ok(())
     }
 
     #[test]
-    fn rejects_observation_collection_below_thresholds() {
-        let (summary, manifest) = executed_artifacts();
-        let observation = proof_execution_observation(&summary, &manifest).unwrap();
+    fn rejects_observation_collection_below_thresholds() -> Result<()> {
+        let temp = tempfile::tempdir()?;
+        let (summary, manifest) = executed_artifacts(temp.path())?;
+        let observation = executed_observation(temp.path(), &summary, &manifest)?;
         let collection = summarize_observations(
             &[sourced(
                 "target/proof/run-a/proof-executor-observation.json",
@@ -3246,111 +3328,121 @@ mod tests {
         let args = summary_args_with_thresholds(2, 1, 1, 1);
 
         let error = validate_observation_collection_thresholds(&collection, &args)
-            .unwrap_err()
+            .err()
+            .context("expected a validation error")?
             .to_string();
 
         assert!(error.contains("--min-observations 2"));
+        Ok(())
     }
 
     #[test]
-    fn rejects_failed_observation_for_collection() {
-        let (summary, manifest) = executed_artifacts();
-        let mut observation = proof_execution_observation(&summary, &manifest).unwrap();
+    fn rejects_failed_observation_for_collection() -> Result<()> {
+        let temp = tempfile::tempdir()?;
+        let (summary, manifest) = executed_artifacts(temp.path())?;
+        let mut observation = executed_observation(temp.path(), &summary, &manifest)?;
         observation.status = "failed".to_string();
 
-        let value = serde_json::to_value(observation).unwrap();
-        let error = read_observation_value(&value).unwrap_err().to_string();
+        let value = serde_json::to_value(observation)?;
+        let error = read_observation_value(&value)
+            .err()
+            .context("expected a validation error")?
+            .to_string();
 
         assert!(error.contains("status must be `passed`"));
+        Ok(())
     }
 
     #[test]
-    fn rejects_observation_count_drift_for_collection() {
-        let (summary, manifest) = executed_artifacts();
-        let mut observation = proof_execution_observation(&summary, &manifest).unwrap();
+    fn rejects_observation_count_drift_for_collection() -> Result<()> {
+        let temp = tempfile::tempdir()?;
+        let (summary, manifest) = executed_artifacts(temp.path())?;
+        let mut observation = executed_observation(temp.path(), &summary, &manifest)?;
         observation.counts.executed = 0;
 
-        let value = serde_json::to_value(observation).unwrap();
-        let error = read_observation_value(&value).unwrap_err().to_string();
+        let value = serde_json::to_value(observation)?;
+        let error = read_observation_value(&value)
+            .err()
+            .context("expected a validation error")?
+            .to_string();
 
         assert!(error.contains("selected/executed drift"));
+        Ok(())
     }
 
     #[test]
-    fn rejects_execution_artifacts_without_enabled_guard() {
-        let (mut summary, mut manifest) = executed_artifacts();
-        summary["execution_guard"]["enabled"] = json!(false);
-        manifest["execution_guard"]["enabled"] = json!(false);
+    fn rejects_execution_artifacts_without_enabled_guard() -> Result<()> {
+        let temp = tempfile::tempdir()?;
+        let (mut summary, mut manifest) = executed_artifacts(temp.path())?;
+        set_run_field(&mut summary, "/execution_guard/enabled", json!(false))?;
+        set_run_field(&mut manifest, "/execution_guard/enabled", json!(false))?;
 
-        let error = validate_executor_artifacts(&summary, &manifest, VerificationMode::Execution)
-            .unwrap_err()
+        let error = checked_execution(temp.path(), &summary, &manifest)
+            .err()
+            .context("expected a validation error")?
             .to_string();
 
         assert!(error.contains("execution_guard.enabled=false"));
+        Ok(())
     }
 
     #[test]
-    fn rejects_execution_artifacts_with_failed_commands() {
-        let (mut summary, mut manifest) = executed_artifacts();
-        summary["status"] = json!("failed");
-        manifest["status"] = json!("failed");
-        summary["counts"]["passed"] = json!(0);
-        summary["counts"]["failed"] = json!(1);
-        summary["entries"][0]["status"] = json!("failed");
-        manifest["commands"][0]["status"] = json!("failed");
-        summary["entries"][0]["skip_reason"] = json!("command_failed");
-        manifest["commands"][0]["skip_reason"] = json!("command_failed");
-        summary["entries"][0]["exit_code"] = json!(1);
-        manifest["commands"][0]["exit_code"] = json!(1);
+    fn rejects_execution_artifacts_with_failed_commands() -> Result<()> {
+        let temp = tempfile::tempdir()?;
+        let (mut summary, mut manifest) = executed_artifacts(temp.path())?;
+        set_run_field(&mut summary, "/status", json!("failed"))?;
+        set_run_field(&mut manifest, "/status", json!("failed"))?;
+        set_run_field(&mut summary, "/counts/passed", json!(0))?;
+        set_run_field(&mut summary, "/counts/failed", json!(1))?;
+        set_run_field(&mut summary, "/entries/0/status", json!("failed"))?;
+        set_run_field(&mut manifest, "/commands/0/status", json!("failed"))?;
+        set_run_field(
+            &mut summary,
+            "/entries/0/skip_reason",
+            json!("command_failed"),
+        )?;
+        set_run_field(
+            &mut manifest,
+            "/commands/0/skip_reason",
+            json!("command_failed"),
+        )?;
+        set_run_field(&mut summary, "/entries/0/exit_code", json!(1))?;
+        set_run_field(&mut manifest, "/commands/0/exit_code", json!(1))?;
 
-        let error = validate_executor_artifacts(&summary, &manifest, VerificationMode::Execution)
-            .unwrap_err()
+        let error = checked_execution(temp.path(), &summary, &manifest)
+            .err()
+            .context("expected a validation error")?
             .to_string();
 
         assert!(error.contains("failed command"));
+        Ok(())
     }
 
     #[test]
-    fn rejects_execution_artifacts_with_missing_output_file() {
-        let (mut summary, mut manifest) = executed_artifacts();
-        let missing = std::env::temp_dir()
-            .join(format!(
-                "tokmd-missing-proof-artifact-{}.lcov",
-                std::process::id()
-            ))
-            .to_string_lossy()
-            .to_string();
-        let _ = fs::remove_file(&missing);
-        summary["entries"][0]["artifact_path"] = json!(missing);
-        manifest["commands"][0]["artifact_path"] = json!(missing);
+    fn rejects_execution_artifacts_with_missing_output_file() -> Result<()> {
+        let temp = tempfile::tempdir()?;
+        let (summary, manifest) = executed_artifacts(temp.path())?;
+        fs::remove_file(temp.path().join(FIXTURE_LCOV))?;
 
-        let error = validate_executor_artifacts(&summary, &manifest, VerificationMode::Execution)
-            .unwrap_err()
+        let error = checked_execution(temp.path(), &summary, &manifest)
+            .err()
+            .context("expected a validation error")?
             .to_string();
 
         assert!(error.contains("was not found"));
+        Ok(())
     }
 
     #[test]
-    fn accepts_downloaded_execution_artifacts_with_stripped_workflow_root() {
-        let (mut summary, mut manifest) = executed_artifacts();
-        let root = std::env::temp_dir().join(format!(
-            "tokmd-downloaded-proof-artifacts-{}-{}",
-            std::process::id(),
-            TEST_ARTIFACT_COUNTER.fetch_add(1, Ordering::Relaxed)
-        ));
-        let coverage_dir = root.join("coverage");
-        fs::create_dir_all(&coverage_dir).expect("downloaded coverage dir should be writable");
-        let downloaded_lcov = coverage_dir.join("tokmd_core_ffi.lcov");
-        fs::write(
-            &downloaded_lcov,
-            "TN:\nSF:crates/tokmd-core/src/ffi.rs\nend_of_record\n",
-        )
-        .expect("downloaded LCOV should be writable");
-
-        summary["entries"][0]["artifact_path"] = json!("target/proof/coverage/tokmd_core_ffi.lcov");
-        manifest["commands"][0]["artifact_path"] =
-            json!("target/proof/coverage/tokmd_core_ffi.lcov");
+    fn accepts_downloaded_execution_artifacts_with_stripped_workflow_root() -> Result<()> {
+        let temp = tempfile::tempdir()?;
+        let (summary, manifest) = executed_artifacts(temp.path())?;
+        let root = temp.path().join("downloaded");
+        fs::create_dir_all(root.join("coverage"))?;
+        fs::rename(
+            temp.path().join(FIXTURE_LCOV),
+            root.join("coverage/tokmd_core_ffi.lcov"),
+        )?;
 
         let report = validate_executor_artifacts_with_artifact_root(
             &summary,
@@ -3358,57 +3450,555 @@ mod tests {
             VerificationMode::Execution,
             Some(&root),
         )
-        .expect("downloaded artifacts should resolve under artifact root");
+        .context("downloaded artifacts should resolve under artifact root")?;
 
         assert_eq!(report.executed, 1);
-
-        let _ = fs::remove_dir_all(root);
+        Ok(())
     }
 
     #[test]
-    fn rejects_execution_artifacts_with_malformed_lcov_output() {
-        let (mut summary, mut manifest) = executed_artifacts();
-        let malformed = write_test_artifact(
-            "tokmd-malformed-proof-artifact",
+    fn rejects_execution_artifacts_with_malformed_lcov_output() -> Result<()> {
+        let temp = tempfile::tempdir()?;
+        let (summary, manifest) = executed_artifacts(temp.path())?;
+        fs::write(
+            temp.path().join(FIXTURE_LCOV),
             "this is not an LCOV payload\n",
-        );
-        summary["entries"][0]["artifact_path"] = json!(malformed);
-        manifest["commands"][0]["artifact_path"] = json!(malformed);
+        )?;
 
-        let error = validate_executor_artifacts(&summary, &manifest, VerificationMode::Execution)
-            .unwrap_err()
+        let error = checked_execution(temp.path(), &summary, &manifest)
+            .err()
+            .context("expected a validation error")?
             .to_string();
 
         assert!(error.contains("SF:"));
+        Ok(())
     }
 
     #[test]
-    fn rejects_dry_run_artifacts_with_execution_verifier() {
+    fn rejects_dry_run_artifacts_with_execution_verifier() -> Result<()> {
         let (summary, manifest) = matching_artifacts();
 
         let error = validate_executor_artifacts(&summary, &manifest, VerificationMode::Execution)
-            .unwrap_err()
+            .err()
+            .context("expected a validation error")?
             .to_string();
 
         assert!(error.contains("`mode` must be `execute`"));
+        Ok(())
     }
 
     #[test]
-    fn rejects_dry_run_artifacts_for_observation() {
+    fn rejects_dry_run_artifacts_for_observation() -> Result<()> {
         let (summary, manifest) = matching_artifacts();
 
         let error = proof_execution_observation(&summary, &manifest)
-            .unwrap_err()
+            .err()
+            .context("expected a validation error")?
             .to_string();
 
         assert!(error.contains("`mode` must be `execute`"));
+        Ok(())
+    }
+
+    fn set_run_field(value: &mut Value, path: &str, replacement: Value) -> Result<()> {
+        *value
+            .pointer_mut(path)
+            .with_context(|| format!("missing fixture field {path}"))? = replacement;
+        Ok(())
+    }
+
+    fn checked_execution(
+        root: &Path,
+        summary: &Value,
+        manifest: &Value,
+    ) -> Result<ProofArtifactsReport> {
+        validate_executor_artifacts_with_artifact_root(
+            summary,
+            manifest,
+            VerificationMode::Execution,
+            Some(root),
+        )
+    }
+
+    fn executed_observation(
+        root: &Path,
+        summary: &Value,
+        manifest: &Value,
+    ) -> Result<ProofExecutionObservation> {
+        proof_execution_observation_with_artifact_root(summary, manifest, Some(root))
+    }
+
+    fn rejected_by_both(root: &Path, summary: &Value, manifest: &Value, case: &str) {
+        assert!(
+            checked_execution(root, summary, manifest).is_err(),
+            "checker accepted {case}"
+        );
+        assert!(
+            executed_observation(root, summary, manifest).is_err(),
+            "observation writer accepted {case}"
+        );
     }
 
     #[test]
-    fn accepts_matching_required_proof_run_summary() {
+    fn executed_pair_requires_consistent_recorded_context() -> Result<()> {
+        let temp = tempfile::tempdir()?;
+        let (original, commands) = executed_artifacts(temp.path())?;
+        for (path, value) in [
+            ("/execution_guard/ci", json!(true)),
+            ("/execution_guard/required", json!(false)),
+            (
+                "/execution_guard/allow_local_evidence_execution",
+                json!(false),
+            ),
+            (
+                "/execution_guard/allow_ci_evidence_execution",
+                json!("false"),
+            ),
+            ("/execution_guard/ci_execution", json!("unknown")),
+            (
+                "/execution_guard/reason",
+                json!("ci_explicit_opt_in_enabled"),
+            ),
+            ("/ok", json!(false)),
+            ("/unknown_files", json!(["unmapped.rs"])),
+            ("/required", json!(true)),
+            ("/head", json!(" ")),
+            ("/base", json!("")),
+            ("/profile", json!("\t")),
+            ("/family", json!("")),
+            ("/family", json!("mutation")),
+        ] {
+            let (mut summary, mut manifest) = (original.clone(), commands.clone());
+            for artifact in [&mut summary, &mut manifest] {
+                set_run_field(artifact, path, value.clone())?;
+            }
+            rejected_by_both(temp.path(), &summary, &manifest, path);
+        }
+        let (mut summary, mut manifest) = (original, commands);
+        for artifact in [&mut summary, &mut manifest] {
+            artifact
+                .get_mut("execution_guard")
+                .and_then(Value::as_object_mut)
+                .context("missing guard")?
+                .remove("allow_local_evidence_execution")
+                .context("missing opt-in")?;
+        }
+        rejected_by_both(temp.path(), &summary, &manifest, "absent opt-in");
+        Ok(())
+    }
+
+    #[test]
+    fn executed_pair_verifies_ci_opt_in_and_preserves_valid_selection_limits() -> Result<()> {
+        let temp = tempfile::tempdir()?;
+        let (mut summary, mut manifest) = executed_artifacts(temp.path())?;
+        for artifact in [&mut summary, &mut manifest] {
+            set_run_field(artifact, "/execution_guard/ci", json!(true))?;
+            set_run_field(
+                artifact,
+                "/execution_guard/reason",
+                json!("ci_explicit_opt_in_enabled"),
+            )?;
+        }
+        rejected_by_both(
+            temp.path(),
+            &summary,
+            &manifest,
+            "local opt-in only for a CI execution",
+        );
+        for artifact in [&mut summary, &mut manifest] {
+            set_run_field(
+                artifact,
+                "/execution_guard/allow_ci_evidence_execution",
+                json!(true),
+            )?;
+        }
+        set_run_field(&mut summary, "/counts/commands_total", json!(3))?;
+        set_run_field(&mut summary, "/counts/family_planned", json!(2))?;
+        set_run_field(&mut summary, "/counts/selection_excluded", json!(1))?;
+        let report = checked_execution(temp.path(), &summary, &manifest)?;
+        assert_eq!(report.executed, 1);
+        let observation = executed_observation(temp.path(), &summary, &manifest)?;
+        assert!(observation.execution_guard.ci);
+        read_observation_value(&serde_json::to_value(observation)?)?;
+        set_run_field(&mut manifest, "/selection/max_dry_run_commands", json!(2))?;
+        rejected_by_both(temp.path(), &summary, &manifest, "unexplained omission");
+        Ok(())
+    }
+
+    #[test]
+    fn only_advisory_coverage_is_planned_for_affected_execution() -> Result<()> {
+        let temp = tempfile::tempdir()?;
+        let (mut summary, manifest) = executed_artifacts(temp.path())?;
+        set_run_field(&mut summary, "/counts/commands_total", json!(3))?;
+        set_run_field(&mut summary, "/counts/family_planned", json!(2))?;
+        set_run_field(&mut summary, "/counts/required_excluded", json!(1))?;
+        rejected_by_both(
+            temp.path(),
+            &summary,
+            &manifest,
+            "affected required coverage",
+        );
+        Ok(())
+    }
+
+    fn deep_execution(root: &Path) -> Result<(Value, Value)> {
+        let (mut summary, mut manifest) = executed_artifacts(root)?;
+        for artifact in [&mut summary, &mut manifest] {
+            set_run_field(artifact, "/profile", json!("deep"))?;
+            set_run_field(artifact, "/changed_files", json!([]))?;
+        }
+        for (key, count) in [
+            ("commands_total", 4),
+            ("selected", 0),
+            ("executed", 0),
+            ("passed", 0),
+            ("required_excluded", 1),
+            ("non_family_excluded", 3),
+        ] {
+            set_run_field(&mut summary, &format!("/counts/{key}"), json!(count))?;
+        }
+        set_run_field(&mut summary, "/entries", json!([]))?;
+        set_run_field(&mut manifest, "/commands", json!([]))?;
+        set_run_field(&mut manifest, "/selection/selected", json!(0))?;
+        set_run_field(&mut manifest, "/selection/executed", json!(0))?;
+        Ok((summary, manifest))
+    }
+
+    #[test]
+    fn empty_static_selections_check_the_recorded_coverage_exclusions() -> Result<()> {
+        let temp = tempfile::tempdir()?;
+        let (mut summary, mut manifest) = deep_execution(temp.path())?;
+        for profile in ["fast", "release"] {
+            for artifact in [&mut summary, &mut manifest] {
+                set_run_field(artifact, "/profile", json!(profile))?;
+            }
+            rejected_by_both(temp.path(), &summary, &manifest, profile);
+        }
+        set_run_field(&mut summary, "/counts/family_planned", json!(0))?;
+        set_run_field(&mut summary, "/counts/required_excluded", json!(0))?;
+        set_run_field(&mut summary, "/counts/non_family_excluded", json!(4))?;
+        checked_execution(temp.path(), &summary, &manifest)?;
+        for artifact in [&mut summary, &mut manifest] {
+            set_run_field(artifact, "/profile", json!("deep"))?;
+        }
+        rejected_by_both(temp.path(), &summary, &manifest, "missing deep exclusion");
+        Ok(())
+    }
+
+    #[test]
+    fn static_executor_receipts_cannot_claim_changed_files() -> Result<()> {
+        let temp = tempfile::tempdir()?;
+        let (mut summary, mut manifest) = deep_execution(temp.path())?;
+        let observation = executed_observation(temp.path(), &summary, &manifest)?;
+        let mut compact = serde_json::to_value(observation)?;
+        for artifact in [&mut summary, &mut manifest, &mut compact] {
+            set_run_field(artifact, "/changed_files", json!(["xtask/src/main.rs"]))?;
+        }
+        rejected_by_both(temp.path(), &summary, &manifest, "static change list");
+        assert!(read_observation_value(&compact).is_err());
+        Ok(())
+    }
+
+    #[test]
+    fn deep_profile_excludes_its_required_coverage_command() -> Result<()> {
+        let temp = tempfile::tempdir()?;
+        let (summary, manifest) = deep_execution(temp.path())?;
+        let report = checked_execution(temp.path(), &summary, &manifest)?;
+        assert_eq!(report.selected, 0);
+        let observation = executed_observation(temp.path(), &summary, &manifest)?;
+        assert_eq!(observation.counts.executed, 0);
+        read_observation_value(&serde_json::to_value(observation)?)?;
+        Ok(())
+    }
+
+    #[test]
+    fn executed_pair_rejects_impossible_plan_counts() -> Result<()> {
+        let temp = tempfile::tempdir()?;
+        let (summary, manifest) = executed_artifacts(temp.path())?;
+        for (path, value) in [
+            ("/counts/commands_total", json!(0)),
+            ("/counts/family_planned", json!(2)),
+            ("/counts/required_excluded", json!(2)),
+            ("/counts/non_family_excluded", json!(usize::MAX)),
+            ("/counts/selection_excluded", json!(usize::MAX)),
+        ] {
+            let mut drifted = summary.clone();
+            set_run_field(&mut drifted, path, value)?;
+            rejected_by_both(temp.path(), &drifted, &manifest, path);
+        }
+        let mut manifest = manifest;
+        set_run_field(&mut manifest, "/selection/max_dry_run_commands", json!(0))?;
+        rejected_by_both(temp.path(), &summary, &manifest, "zero selection limit");
+        Ok(())
+    }
+
+    #[test]
+    fn executed_pair_rejects_inconsistent_advisory_rows() -> Result<()> {
+        let temp = tempfile::tempdir()?;
+        let (original, commands) = executed_artifacts(temp.path())?;
+        for (field, value) in [
+            ("required", json!(true)),
+            ("scope", json!(" ")),
+            ("kind", json!("proof")),
+            ("command", json!(" ")),
+            ("artifact_path", Value::Null),
+        ] {
+            let (mut summary, mut manifest) = (original.clone(), commands.clone());
+            set_run_field(&mut summary, &format!("/entries/0/{field}"), value.clone())?;
+            set_run_field(&mut manifest, &format!("/commands/0/{field}"), value)?;
+            rejected_by_both(temp.path(), &summary, &manifest, field);
+        }
+        let mut manifest = commands;
+        set_run_field(
+            &mut manifest,
+            "/commands/0/id",
+            json!("0001-wrong-coverage"),
+        )?;
+        rejected_by_both(
+            temp.path(),
+            &original,
+            &manifest,
+            "wrong scope in command id",
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn collection_rechecks_compact_executor_fields_per_run() -> Result<()> {
+        let temp = tempfile::tempdir()?;
+        let (summary, manifest) = executed_artifacts(temp.path())?;
+        let mut observation = executed_observation(temp.path(), &summary, &manifest)?;
+        for (path, value) in [
+            ("/execution_guard/ci", json!(true)),
+            ("/execution_guard/reason", json!("other")),
+            ("/base", json!(" ")),
+            ("/head", json!("")),
+            ("/profile", json!("\t")),
+            ("/family", json!("other")),
+            ("/scopes/0/name", json!("")),
+            ("/scopes/0/kind", json!("mutation")),
+            ("/scopes/0/command", json!(" ")),
+            ("/scopes/0/artifact_path", json!("")),
+        ] {
+            let mut compact = serde_json::to_value(&observation)?;
+            set_run_field(&mut compact, path, value)?;
+            assert!(read_observation_value(&compact).is_err(), "{path}");
+        }
+        let duplicate = observation.scopes.first().context("missing scope")?.clone();
+        observation.scopes.push(duplicate);
+        observation.counts.selected = 2;
+        observation.counts.executed = 2;
+        observation.counts.passed = 2;
+        observation.counts.artifacts = 2;
+        assert!(read_observation_value(&serde_json::to_value(observation)?).is_err());
+        Ok(())
+    }
+
+    #[test]
+    fn executed_coverage_rejects_another_valid_file_and_missing_output_argument() -> Result<()> {
+        let temp = tempfile::tempdir()?;
+        let (original, commands) = executed_artifacts(temp.path())?;
+        let other = "target/proof/coverage/unrelated.lcov";
+        fs::copy(temp.path().join(FIXTURE_LCOV), temp.path().join(other))?;
+        for (field, value) in [
+            ("artifact_path", other),
+            ("command", "cargo llvm-cov -p tokmd-core --lcov"),
+            (
+                "command",
+                "cargo llvm-cov -p tokmd-core --lcov --output-path target/proof/coverage/unrelated.lcov",
+            ),
+            (
+                "command",
+                "cargo llvm-cov -p tokmd-core --output-path replacement --lcov --output-path target/proof/coverage/tokmd_core_ffi.lcov",
+            ),
+        ] {
+            let (mut summary, mut manifest) = (original.clone(), commands.clone());
+            set_run_field(&mut summary, &format!("/entries/0/{field}"), json!(value))?;
+            set_run_field(&mut manifest, &format!("/commands/0/{field}"), json!(value))?;
+            rejected_by_both(temp.path(), &summary, &manifest, value);
+            let mut compact =
+                serde_json::to_value(executed_observation(temp.path(), &original, &commands)?)?;
+            set_run_field(&mut compact, &format!("/scopes/0/{field}"), json!(value))?;
+            assert!(read_observation_value(&compact).is_err(), "{value}");
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn coverage_counts_each_scope_once_per_run() -> Result<()> {
+        let temp = tempfile::tempdir()?;
+        let (summary, manifest) = executed_artifacts(temp.path())?;
+        let original = executed_observation(temp.path(), &summary, &manifest)?;
+        let mut doubled = original.clone();
+        let mut duplicate = original.scopes.first().context("missing scope")?.clone();
+        duplicate.command.push(' ');
+        doubled.scopes.push(duplicate);
+        doubled.counts.selected = 2;
+        doubled.counts.executed = 2;
+        doubled.counts.passed = 2;
+        doubled.counts.artifacts = 2;
+        assert!(read_observation_value(&serde_json::to_value(doubled)?).is_err());
+        let collection = summarize_observations(
+            &[sourced("a", original.clone()), sourced("b", original)],
+            None,
+            None,
+        );
+        assert_eq!(collection.counts.observations, 2);
+        assert_eq!(collection.counts.artifacts, 2);
+        assert_eq!(collection.scopes.len(), 1);
+        Ok(())
+    }
+
+    #[test]
+    fn static_profiles_do_not_select_advisory_coverage() -> Result<()> {
+        let temp = tempfile::tempdir()?;
+        let (original, commands) = executed_artifacts(temp.path())?;
+        for profile in ["fast", "deep", "release", "unrecognized"] {
+            let (mut summary, mut manifest) = (original.clone(), commands.clone());
+            for artifact in [&mut summary, &mut manifest] {
+                set_run_field(artifact, "/profile", json!(profile))?;
+            }
+            rejected_by_both(temp.path(), &summary, &manifest, profile);
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn proof_run_readers_agree_on_missing_or_invalid_fields() -> Result<()> {
+        for (path, value) in [
+            ("/head", json!(null)),
+            ("/base", json!(" ")),
+            ("/profile", json!(false)),
+            ("/entries/0/scope", json!("")),
+            ("/entries/0/command", json!(null)),
+            ("/entries/0/kind", json!("\t")),
+            ("/entries/0/artifact_path", json!(false)),
+            (
+                "/execution_guard/allow_local_required_execution",
+                json!(false),
+            ),
+            ("/execution_guard/ci", json!(true)),
+            (
+                "/execution_guard/reason",
+                json!("ci_explicit_required_opt_in_enabled"),
+            ),
+        ] {
+            let mut summary = proof_run_summary();
+            set_run_field(&mut summary, path, value)?;
+            assert!(validate_proof_run_summary(&summary).is_err(), "{path}");
+            assert!(proof_run_observation(&summary).is_err(), "{path}");
+        }
+        let mut summary = proof_run_summary();
+        summary
+            .as_object_mut()
+            .context("missing summary")?
+            .remove("head");
+        assert!(validate_proof_run_summary(&summary).is_err());
+        Ok(())
+    }
+
+    #[test]
+    fn proof_run_guard_checks_the_recorded_context() -> Result<()> {
+        for ci in [true, false] {
+            for allow_ci in [true, false] {
+                for allow_local in [true, false] {
+                    let mut summary = proof_run_summary();
+                    let reason = if ci {
+                        "ci_explicit_required_opt_in_enabled"
+                    } else {
+                        "local_explicit_required_opt_in_enabled"
+                    };
+                    set_run_field(
+                        &mut summary,
+                        "/execution_guard",
+                        json!({
+                            "required": true, "enabled": true, "ci": ci, "reason": reason,
+                            "allow_ci_required_execution": allow_ci,
+                            "allow_local_required_execution": allow_local,
+                        }),
+                    )?;
+                    let expected = if ci { allow_ci } else { allow_local };
+                    assert_eq!(validate_proof_run_summary(&summary).is_ok(), expected);
+                    assert_eq!(proof_run_observation(&summary).is_ok(), expected);
+                }
+            }
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn proof_run_collection_rechecks_compact_fields() -> Result<()> {
+        let observation = proof_run_observation(&proof_run_summary())?;
+        for (path, value) in [
+            ("/profile", json!("")),
+            ("/head", json!(" ")),
+            ("/base", json!("")),
+            ("/execution_guard/ci", json!(true)),
+            ("/scopes/0/name", json!("")),
+            ("/scopes/0/kind", json!("")),
+            ("/scopes/0/command", json!("\n")),
+        ] {
+            let mut changed = serde_json::to_value(&observation)?;
+            set_run_field(&mut changed, path, value)?;
+            assert!(
+                read_proof_run_observation_value(&changed).is_err(),
+                "{path}"
+            );
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn proof_run_requires_distinct_entries_within_each_run() -> Result<()> {
+        let mut summary = proof_run_summary();
+        let entry = summary.pointer("/entries/0").context("missing entry")?;
+        let entries = json!([entry, entry]);
+        set_run_field(&mut summary, "/entries", entries)?;
+        set_run_field(&mut summary, "/counts/commands_total", json!(3))?;
+        for field in ["required_planned", "executed", "passed"] {
+            set_run_field(&mut summary, &format!("/counts/{field}"), json!(2))?;
+        }
+        assert!(validate_proof_run_summary(&summary).is_err());
+
+        for field in ["scope", "kind", "command"] {
+            let mut different = summary.clone();
+            set_run_field(
+                &mut different,
+                &format!("/entries/1/{field}"),
+                json!("other"),
+            )?;
+            let observation = proof_run_observation(&different)?;
+            let mut compact = serde_json::to_value(&observation)?;
+            let first = compact.pointer("/scopes/0").context("missing row")?.clone();
+            set_run_field(&mut compact, "/scopes/1", first)?;
+            assert!(read_proof_run_observation_value(&compact).is_err());
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn proof_run_rejects_overflow_in_summary_and_across_observations() -> Result<()> {
+        let mut summary = proof_run_summary();
+        set_run_field(&mut summary, "/counts/advisory_skipped", json!(usize::MAX))?;
+        assert!(validate_proof_run_summary(&summary).is_err());
+
+        let mut large = proof_run_observation(&proof_run_summary())?;
+        large.counts.commands_total = usize::MAX;
+        large.counts.advisory_skipped = usize::MAX - 1;
+        validate_proof_run_observation(&large)?;
+        let observed = [
+            proof_run_sourced("large.json", large),
+            proof_run_sourced("one.json", proof_run_observation(&proof_run_summary())?),
+        ];
+        assert!(summarize_proof_run_observations(&observed, None, None).is_err());
+        Ok(())
+    }
+
+    #[test]
+    fn accepts_matching_required_proof_run_summary() -> Result<()> {
         let summary = proof_run_summary();
 
-        let report = validate_proof_run_summary(&summary).unwrap();
+        let report = validate_proof_run_summary(&summary)?;
 
         assert_eq!(
             report,
@@ -3417,13 +4007,14 @@ mod tests {
                 guard_reason: "local_explicit_required_opt_in_enabled".to_string(),
             }
         );
+        Ok(())
     }
 
     #[test]
-    fn builds_compact_proof_run_observation() {
+    fn builds_compact_proof_run_observation() -> Result<()> {
         let summary = proof_run_summary();
 
-        let observation = proof_run_observation(&summary).unwrap();
+        let observation = proof_run_observation(&summary)?;
 
         assert_eq!(observation.schema, PROOF_RUN_OBSERVATION_SCHEMA);
         assert_eq!(observation.status, "passed");
@@ -3436,18 +4027,24 @@ mod tests {
         );
         assert_eq!(observation.counts.executed, 1);
         assert_eq!(observation.scopes.len(), 1);
-        assert_eq!(observation.scopes[0].name, "tokmd_core_ffi");
-        assert_eq!(observation.scopes[0].exit_code, Some(0));
+        let scope = observation.scopes.first().context("missing proof scope")?;
+        assert_eq!(scope.name, "tokmd_core_ffi");
+        assert_eq!(scope.exit_code, Some(0));
+        Ok(())
     }
 
     #[test]
-    fn summarizes_successful_proof_run_observations_by_profile_scope_and_guard() {
-        let first = proof_run_observation(&proof_run_summary()).unwrap();
+    fn summarizes_successful_proof_run_observations_by_profile_scope_and_guard() -> Result<()> {
+        let first = proof_run_observation(&proof_run_summary())?;
         let mut second = first.clone();
         second.profile = "fast".to_string();
         second.execution_guard.ci = true;
         second.execution_guard.reason = "ci_explicit_required_opt_in_enabled".to_string();
-        second.scopes[0].name = "tokmd_gate".to_string();
+        second
+            .scopes
+            .first_mut()
+            .context("missing second-run scope")?
+            .name = "tokmd_gate".to_string();
         second.changed_files = vec!["crates/tokmd-gate/src/lib.rs".to_string()];
 
         let collection = summarize_proof_run_observations(
@@ -3457,7 +4054,7 @@ mod tests {
             ],
             None,
             None,
-        );
+        )?;
 
         assert_eq!(collection.schema, PROOF_RUN_OBSERVATION_COLLECTION_SCHEMA);
         assert!(collection.ok);
@@ -3516,13 +4113,18 @@ mod tests {
                 "target/proof-run/run-b/proof-run-observation.json",
             ]
         );
+        Ok(())
     }
 
     #[test]
-    fn summarizes_proof_run_observation_window_against_source_runs() {
-        let first = proof_run_observation(&proof_run_summary()).unwrap();
+    fn summarizes_proof_run_observation_window_against_source_runs() -> Result<()> {
+        let first = proof_run_observation(&proof_run_summary())?;
         let mut second = first.clone();
-        second.scopes[0].name = "tokmd_gate".to_string();
+        second
+            .scopes
+            .first_mut()
+            .context("missing second-run scope")?
+            .name = "tokmd_gate".to_string();
 
         let source_runs_path = Path::new("target/proof-run-observations/runs.json");
         let source_runs = [source_run(111), source_run(222)];
@@ -3539,21 +4141,31 @@ mod tests {
             ],
             Some(source_runs_path),
             Some(&source_runs),
-        );
+        )?;
 
-        let window = collection.window.expect("source runs should add a window");
+        let window = collection
+            .window
+            .context("source runs should add a window")?;
         assert_eq!(window.source, "target/proof-run-observations/runs.json");
         assert_eq!(window.expected_runs, 2);
         assert_eq!(window.observed_runs, 1);
         assert_eq!(window.missing_runs, 1);
         assert_eq!(window.unmatched_observations, 1);
         assert_eq!(window.missing.len(), 1);
-        assert_eq!(window.missing[0].database_id, 222);
+        assert_eq!(
+            window
+                .missing
+                .first()
+                .context("missing expected source run")?
+                .database_id,
+            222
+        );
+        Ok(())
     }
 
     #[test]
-    fn renders_proof_run_observation_collection_markdown_summary() {
-        let observation = proof_run_observation(&proof_run_summary()).unwrap();
+    fn renders_proof_run_observation_collection_markdown_summary() -> Result<()> {
+        let observation = proof_run_observation(&proof_run_summary())?;
         let source_runs_path = Path::new("target/proof-run-observations/runs.json");
         let source_runs = [source_run(111), source_run(222)];
         let collection = summarize_proof_run_observations(
@@ -3563,7 +4175,7 @@ mod tests {
             )],
             Some(source_runs_path),
             Some(&source_runs),
-        );
+        )?;
 
         let markdown = render_proof_run_observation_collection_markdown(&collection);
 
@@ -3576,107 +4188,155 @@ mod tests {
         assert!(markdown.contains("| Observed runs with artifacts | 1 |"));
         assert!(markdown.contains("| `affected` | 1 | 1 | 1 | 1 | 0 |"));
         assert!(markdown.contains("| `tokmd_core_ffi` | `proof` | 1 | 1 |"));
+        Ok(())
     }
 
     #[test]
-    fn rejects_failed_proof_run_observation_for_collection() {
-        let mut observation = proof_run_observation(&proof_run_summary()).unwrap();
+    fn rejects_failed_proof_run_observation_for_collection() -> Result<()> {
+        let mut observation = proof_run_observation(&proof_run_summary())?;
         observation.status = "failed".to_string();
 
-        let value = serde_json::to_value(observation).unwrap();
+        let value = serde_json::to_value(observation)?;
         let error = read_proof_run_observation_value(&value)
-            .unwrap_err()
+            .err()
+            .context("expected a rejected proof run")?
             .to_string();
 
         assert!(error.contains("status must be `passed`"));
+        Ok(())
     }
 
     #[test]
-    fn rejects_proof_run_observation_count_drift_for_collection() {
-        let mut observation = proof_run_observation(&proof_run_summary()).unwrap();
+    fn rejects_proof_run_observation_count_drift_for_collection() -> Result<()> {
+        let mut observation = proof_run_observation(&proof_run_summary())?;
         observation.counts.executed = 0;
 
-        let value = serde_json::to_value(observation).unwrap();
+        let value = serde_json::to_value(observation)?;
         let error = read_proof_run_observation_value(&value)
-            .unwrap_err()
+            .err()
+            .context("expected a rejected proof run")?
             .to_string();
 
         assert!(error.contains("required/executed drift"));
+        Ok(())
     }
 
     #[test]
-    fn accepts_zero_command_required_proof_run_summary() {
+    fn accepts_zero_command_required_proof_run_summary() -> Result<()> {
         let mut summary = proof_run_summary();
-        summary["counts"]["commands_total"] = json!(0);
-        summary["counts"]["required_planned"] = json!(0);
-        summary["counts"]["advisory_skipped"] = json!(0);
-        summary["counts"]["executed"] = json!(0);
-        summary["counts"]["passed"] = json!(0);
-        summary["entries"] = json!([]);
+        set_run_field(&mut summary, "/counts/commands_total", json!(0))?;
+        set_run_field(&mut summary, "/counts/required_planned", json!(0))?;
+        set_run_field(&mut summary, "/counts/advisory_skipped", json!(0))?;
+        set_run_field(&mut summary, "/counts/executed", json!(0))?;
+        set_run_field(&mut summary, "/counts/passed", json!(0))?;
+        set_run_field(&mut summary, "/entries", json!([]))?;
 
-        let report = validate_proof_run_summary(&summary).unwrap();
+        let report = validate_proof_run_summary(&summary)?;
 
         assert_eq!(report.executed, 0);
+        Ok(())
     }
 
     #[test]
-    fn rejects_required_proof_run_summary_with_failed_commands() {
+    fn rejects_required_proof_run_summary_with_failed_commands() -> Result<()> {
         let mut summary = proof_run_summary();
-        summary["status"] = json!("failed");
-        summary["counts"]["passed"] = json!(0);
-        summary["counts"]["failed"] = json!(1);
-        summary["entries"][0]["status"] = json!("failed");
-        summary["entries"][0]["skip_reason"] = json!("command_failed");
-        summary["entries"][0]["exit_code"] = json!(1);
+        set_run_field(&mut summary, "/status", json!("failed"))?;
+        set_run_field(&mut summary, "/counts/passed", json!(0))?;
+        set_run_field(&mut summary, "/counts/failed", json!(1))?;
+        set_run_field(&mut summary, "/entries/0/status", json!("failed"))?;
+        set_run_field(
+            &mut summary,
+            "/entries/0/skip_reason",
+            json!("command_failed"),
+        )?;
+        set_run_field(&mut summary, "/entries/0/exit_code", json!(1))?;
 
         let error = validate_proof_run_summary(&summary)
-            .unwrap_err()
+            .err()
+            .context("expected a rejected proof run")?
             .to_string();
 
         assert!(error.contains("`status` must be `passed`"));
+        Ok(())
     }
 
     #[test]
-    fn rejects_required_proof_run_summary_with_advisory_entry() {
+    fn rejects_required_proof_run_summary_with_advisory_entry() -> Result<()> {
         let mut summary = proof_run_summary();
-        summary["entries"][0]["required"] = json!(false);
+        set_run_field(&mut summary, "/entries/0/required", json!(false))?;
 
         let error = validate_proof_run_summary(&summary)
-            .unwrap_err()
+            .err()
+            .context("expected a rejected proof run")?
             .to_string();
 
         assert!(error.contains("must be required"));
+        Ok(())
     }
 
-    fn executed_artifacts() -> (Value, Value) {
+    fn assign_second_scope(observation: &mut ProofExecutionObservation) -> Result<()> {
+        let scope = observation
+            .scopes
+            .first_mut()
+            .context("missing second scope")?;
+        scope.name = "analysis_derived".to_string();
+        let path = super::super::proof_plan::coverage_output_path(&scope.name);
+        scope.command =
+            format!("cargo llvm-cov -p tokmd-analysis --all-features --lcov --output-path {path}");
+        scope.artifact_path = Some(path);
+        validate_observation(observation)
+    }
+
+    const FIXTURE_LCOV: &str = "target/proof/coverage/tokmd_core_ffi.lcov";
+
+    fn executed_artifacts(root: &Path) -> Result<(Value, Value)> {
         let (mut summary, mut manifest) = matching_artifacts();
-        let artifact_path = write_test_lcov_artifact();
-        summary["mode"] = json!("execute");
-        manifest["mode"] = json!("execute");
-        summary["status"] = json!("passed");
-        manifest["status"] = json!("passed");
-        summary["execution_status"] = json!("executed");
-        manifest["execution_status"] = json!("executed");
-        summary["execution_guard"]["enabled"] = json!(true);
-        manifest["execution_guard"]["enabled"] = json!(true);
-        summary["execution_guard"]["allow_local_evidence_execution"] = json!(true);
-        manifest["execution_guard"]["allow_local_evidence_execution"] = json!(true);
-        summary["execution_guard"]["reason"] = json!("local_explicit_opt_in_enabled");
-        manifest["execution_guard"]["reason"] = json!("local_explicit_opt_in_enabled");
-        summary["counts"]["dry_run"] = json!(0);
-        summary["counts"]["executed"] = json!(1);
-        summary["counts"]["passed"] = json!(1);
-        summary["counts"]["failed"] = json!(0);
-        manifest["selection"]["executed"] = json!(1);
-        summary["entries"][0]["status"] = json!("passed");
-        manifest["commands"][0]["status"] = json!("passed");
-        summary["entries"][0]["skip_reason"] = json!("");
-        manifest["commands"][0]["skip_reason"] = json!("");
-        summary["entries"][0]["exit_code"] = json!(0);
-        manifest["commands"][0]["exit_code"] = json!(0);
-        summary["entries"][0]["artifact_path"] = json!(artifact_path);
-        manifest["commands"][0]["artifact_path"] = json!(artifact_path);
-        (summary, manifest)
+        fs::create_dir_all(root.join("target/proof/coverage"))?;
+        fs::write(
+            root.join(FIXTURE_LCOV),
+            "TN:\nSF:crates/tokmd-core/src/ffi.rs\nend_of_record\n",
+        )
+        .context("writing LCOV fixture")?;
+        set_run_field(&mut summary, "/mode", json!("execute"))?;
+        set_run_field(&mut manifest, "/mode", json!("execute"))?;
+        set_run_field(&mut summary, "/status", json!("passed"))?;
+        set_run_field(&mut manifest, "/status", json!("passed"))?;
+        set_run_field(&mut summary, "/execution_status", json!("executed"))?;
+        set_run_field(&mut manifest, "/execution_status", json!("executed"))?;
+        set_run_field(&mut summary, "/execution_guard/enabled", json!(true))?;
+        set_run_field(&mut manifest, "/execution_guard/enabled", json!(true))?;
+        set_run_field(
+            &mut summary,
+            "/execution_guard/allow_local_evidence_execution",
+            json!(true),
+        )?;
+        set_run_field(
+            &mut manifest,
+            "/execution_guard/allow_local_evidence_execution",
+            json!(true),
+        )?;
+        set_run_field(
+            &mut summary,
+            "/execution_guard/reason",
+            json!("local_explicit_opt_in_enabled"),
+        )?;
+        set_run_field(
+            &mut manifest,
+            "/execution_guard/reason",
+            json!("local_explicit_opt_in_enabled"),
+        )?;
+        set_run_field(&mut summary, "/counts/dry_run", json!(0))?;
+        set_run_field(&mut summary, "/counts/executed", json!(1))?;
+        set_run_field(&mut summary, "/counts/passed", json!(1))?;
+        set_run_field(&mut summary, "/counts/failed", json!(0))?;
+        set_run_field(&mut manifest, "/selection/executed", json!(1))?;
+        set_run_field(&mut summary, "/entries/0/status", json!("passed"))?;
+        set_run_field(&mut manifest, "/commands/0/status", json!("passed"))?;
+        set_run_field(&mut summary, "/entries/0/skip_reason", json!(""))?;
+        set_run_field(&mut manifest, "/commands/0/skip_reason", json!(""))?;
+        set_run_field(&mut summary, "/entries/0/exit_code", json!(0))?;
+        set_run_field(&mut manifest, "/commands/0/exit_code", json!(0))?;
+        Ok((summary, manifest))
     }
 
     fn proof_run_summary() -> Value {
@@ -3717,25 +4377,6 @@ mod tests {
             }],
             "unknown_files": []
         })
-    }
-
-    fn write_test_lcov_artifact() -> String {
-        write_test_artifact(
-            "tokmd-proof-artifact",
-            "TN:\nSF:crates/tokmd-core/src/ffi.rs\nend_of_record\n",
-        )
-    }
-
-    fn write_test_artifact(name: &str, content: &str) -> String {
-        let index = TEST_ARTIFACT_COUNTER.fetch_add(1, Ordering::Relaxed);
-        let path = std::env::temp_dir().join(format!("{name}-{}-{index}.lcov", std::process::id()));
-        fs::write(&path, content).expect("test artifact should be writable");
-        path.to_string_lossy().to_string()
-    }
-
-    fn temp_json_path(name: &str) -> PathBuf {
-        let index = TEST_ARTIFACT_COUNTER.fetch_add(1, Ordering::Relaxed);
-        std::env::temp_dir().join(format!("{name}-{}-{index}.json", std::process::id()))
     }
 
     fn proof_artifacts_args() -> ProofArtifactsCheckArgs {
@@ -3808,14 +4449,10 @@ mod tests {
         }
     }
 
-    fn write_test_collector_runs(content: &str) -> PathBuf {
-        let index = TEST_ARTIFACT_COUNTER.fetch_add(1, Ordering::Relaxed);
-        let path = std::env::temp_dir().join(format!(
-            "tokmd-collector-runs-{}-{index}.json",
-            std::process::id()
-        ));
-        fs::write(&path, content).expect("test collector-runs JSON should be writable");
-        path
+    fn write_test_collector_runs(root: &Path, content: &str) -> Result<PathBuf> {
+        let path = root.join("collector-runs.json");
+        fs::write(&path, content).context("writing collector runs")?;
+        Ok(path)
     }
 
     fn matching_artifacts() -> (Value, Value) {
@@ -3832,7 +4469,7 @@ mod tests {
             "scope": "tokmd_core_ffi",
             "kind": "coverage",
             "required": false,
-            "command": "cargo llvm-cov -p tokmd-core --lcov --output-path target/proof/coverage/tokmd_core_ffi.lcov",
+            "command": "cargo llvm-cov -p tokmd-core --all-features --lcov --output-path target/proof/coverage/tokmd_core_ffi.lcov",
             "artifact_path": "target/proof/coverage/tokmd_core_ffi.lcov",
             "status": "dry_run",
             "skip_reason": "dry_run_only",
@@ -3858,6 +4495,8 @@ mod tests {
                 "skipped": 0,
                 "dry_run": 1,
                 "executed": 0,
+                "passed": 0,
+                "failed": 0,
                 "required_excluded": 0,
                 "selection_excluded": 0,
                 "non_family_excluded": 1
@@ -3891,7 +4530,7 @@ mod tests {
                 "scope": "tokmd_core_ffi",
                 "kind": "coverage",
                 "required": false,
-                "command": "cargo llvm-cov -p tokmd-core --lcov --output-path target/proof/coverage/tokmd_core_ffi.lcov",
+                "command": "cargo llvm-cov -p tokmd-core --all-features --lcov --output-path target/proof/coverage/tokmd_core_ffi.lcov",
                 "artifact_path": "target/proof/coverage/tokmd_core_ffi.lcov",
                 "status": "dry_run",
                 "skip_reason": "dry_run_only",

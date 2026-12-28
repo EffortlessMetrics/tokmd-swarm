@@ -1,0 +1,3 @@
+component: Release
+kind: internal
+body: "Verify stable release status against hosted evidence, public image manifests and a rate-limited registry inventory without a local Docker configuration."

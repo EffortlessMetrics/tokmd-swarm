@@ -152,3 +152,62 @@ fn collect_in_memory_file_rows_supports_env_flags_with_values() {
     assert!(langs.contains(&LanguageType::Python.name()));
     assert!(langs.contains(&LanguageType::Bash.name()));
 }
+
+#[test]
+fn named_files_use_the_locked_tokei_filename_rules_before_shebangs() -> std::io::Result<()> {
+    let config = Config::default();
+    for name in [
+        "build",
+        "WORKSPACE",
+        "Module",
+        "Dockerfile",
+        "Justfile",
+        "GNUmakefile",
+        "Makefile",
+        "PKGBUILD",
+        "Rakefile",
+        "SConstruct",
+        "SConscript",
+        "Snakefile",
+        "CMakeLists.txt",
+        "meson.build",
+        "meson_options.txt",
+        "nuget.config",
+        "packages.config",
+        "nugetdefaults.config",
+        "lib.RS",
+    ] {
+        let path = Path::new(name);
+        let expected = LanguageType::from_path(path, &config)
+            .ok_or_else(|| std::io::Error::other(format!("unknown Tokei name {name}")))?;
+        let inputs = [InMemoryRowInput::new(path, b"#!/bin/bash\necho test\n")];
+        let rows =
+            collect_in_memory_file_rows(&inputs, &[], 1, ChildIncludeMode::ParentsOnly, &config);
+        assert_eq!(rows.len(), 1, "{name}");
+        assert_eq!(
+            rows.first().map(|row| row.lang.as_str()),
+            Some(expected.name()),
+            "{name}"
+        );
+    }
+    Ok(())
+}
+
+#[test]
+fn inline_direct_shebang_options_keep_the_interpreter() {
+    let inputs = [InMemoryRowInput::new(
+        Path::new("script"),
+        b"#!/bin/bash -eu\necho ok\n",
+    )];
+    let rows = collect_in_memory_file_rows(
+        &inputs,
+        &[],
+        1,
+        ChildIncludeMode::Separate,
+        &Config::default(),
+    );
+    assert_eq!(
+        rows.first().map(|row| row.lang.as_str()),
+        Some(LanguageType::Bash.name())
+    );
+}

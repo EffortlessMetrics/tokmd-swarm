@@ -1,0 +1,3 @@
+component: Packets
+kind: fixed
+body: "The cockpit complexity gate now counts only regular Rust files at the requested head that it could read as text. Deleted, unreadable or non-text paths keep the gate pending unless four measured files already exceed the threshold. Partial measurements no longer produce a complexity trend."

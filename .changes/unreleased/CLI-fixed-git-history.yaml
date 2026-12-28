@@ -1,0 +1,3 @@
+component: CLI
+kind: fixed
+body: "Git analysis can now count the commit listed after a merge separately. In 1.15.0 that commit could be folded into the merge. Commit counts and intent shares can change for the same history."

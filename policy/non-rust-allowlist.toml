@@ -328,6 +328,33 @@ reason = "Documentation is a first-class tokmd product surface."
 covered_by = ["cargo xtask docs --check"]
 
 [[allow]]
+glob = "xtask/tests/fixtures/release-status-complete.json"
+kind = "test_fixture"
+owner = "release/control-plane"
+surface = "test"
+classification = "test_fixture"
+reason = "Pins the full deterministic release-status serialization contract."
+covered_by = ["cargo test --locked -p xtask release_status"]
+
+[[allow]]
+glob = "xtask/tests/fixtures/release-status-rc.json"
+kind = "test_fixture"
+owner = "release/control-plane"
+surface = "test"
+classification = "test_fixture"
+reason = "Pins the non-promoting RC release-status contract."
+covered_by = ["cargo test --locked -p xtask release_status"]
+
+[[allow]]
+glob = "docs/release-status.schema.json"
+kind = "schema"
+owner = "release/control-plane"
+surface = "contract"
+classification = "production"
+reason = "Versioned read-only release-status receipt structure; semantic identity checks remain in xtask."
+covered_by = ["cargo test --locked -p xtask release_status"]
+
+[[allow]]
 glob = "docs/capabilities/*.json"
 kind = "capability_contract"
 owner = "product/contracts"
@@ -443,6 +470,15 @@ reason = "Proof policy authoring and scope coverage."
 covered_by = ["cargo xtask proof-policy --check"]
 
 [[allow]]
+glob = "ci/rust-test-matcher.json"
+kind = "ci_problem_matcher"
+owner = "release/ci"
+surface = "ci"
+classification = "config"
+reason = "GitHub problem matcher that names failed Rust tests and doctests in platform jobs."
+covered_by = ["python3 -m unittest discover -s scripts -p ci_workflow_admission_test.py"]
+
+[[allow]]
 glob = "agents/**"
 kind = "agents"
 owner = "core/policy"
@@ -504,6 +540,33 @@ surface = "build"
 classification = "config"
 reason = "Optional git hooks (pre-commit / pre-push)."
 covered_by = []
+
+[[allow]]
+glob = ".changie.yaml"
+kind = "release_notes"
+owner = "release/notes"
+surface = "release"
+classification = "config"
+reason = "Pinned Changie vocabulary and layout are checked against the staged-fragment validator."
+covered_by = ["cargo test --locked -p xtask changelog"]
+
+[[allow]]
+glob = ".changie-version"
+kind = "release_notes"
+owner = "release/notes"
+surface = "release"
+classification = "config"
+reason = "Explicit Changie tool version for reproducible release-note preparation."
+covered_by = ["cargo --locked xtask docs --check"]
+
+[[allow]]
+glob = ".changes/**"
+kind = "release_notes"
+owner = "release/notes"
+surface = "release"
+classification = "config"
+reason = "Historical release notes, header and staged intent are checked against the committed changelog."
+covered_by = ["cargo test --locked -p xtask changelog", "cargo --locked xtask changelog-check", "cargo --locked xtask docs --check"]
 
 [[allow]]
 glob = "contracts/**"
@@ -902,6 +965,15 @@ reason = "Playwright browser harness for exact released WASM archive consumer sm
 covered_by = [".github/workflows/release-consumer-smoke.yml"]
 
 [[allow]]
+glob = "scripts/ripr_metric_profile_proof.py"
+kind = "tooling"
+owner = "testing/oracle"
+surface = "test"
+classification = "test"
+reason = "Runs the local RIPR source inventory profile and two-commit corpus through the existing CLI."
+covered_by = ["python3 scripts/ripr_metric_profile_proof.py --corpus-only"]
+
+[[allow]]
 glob = "scripts/release_consumer_smoke_aggregate*.py"
 kind = "tooling"
 owner = "release/consumer"
@@ -911,6 +983,15 @@ reason = "Fail-closed release consumer receipt aggregation and deterministic con
 covered_by = ["python3 -m unittest scripts/release_consumer_smoke_aggregate_test.py"]
 
 [[allow]]
+glob = "scripts/ci_codex_cloud_setup_test.py"
+kind = "tooling"
+owner = "core/policy"
+surface = "build"
+classification = "test"
+reason = "Exercise the documented Linux setup and offline preflight with local tools."
+covered_by = ["python3 -m unittest scripts/ci_codex_cloud_setup_test.py"]
+
+[[allow]]
 glob = "scripts/ci_observability_clock_test.py"
 kind = "tooling"
 owner = "core/policy"
@@ -918,3 +999,111 @@ surface = "build"
 classification = "test"
 reason = "Execute checked-in CI clock producers and the observability receipt consumer boundary."
 covered_by = ["python3 -m unittest scripts/ci_observability_clock_test.py"]
+
+[[allow]]
+glob = "scripts/ci_action_input_injection_test.py"
+kind = "ci_contract_test"
+owner = "distribution"
+surface = "build"
+classification = "test_fixture"
+reason = "Execute the composite Action's install, summary and exit handling with literal input values."
+covered_by = ["python3 -m unittest scripts/ci_action_input_injection_test.py"]
+
+[[allow]]
+glob = "scripts/ci_swarm_image.py"
+kind = "ci_controller"
+owner = "distribution"
+surface = "build"
+classification = "production"
+reason = "Exact OCI qualification and deliberate swarm publication share one tested controller."
+covered_by = ["python3 -m unittest scripts/ci_swarm_image_test.py"]
+
+[[allow]]
+glob = "scripts/ci_swarm_image_test.py"
+kind = "ci_contract_test"
+owner = "distribution"
+surface = "build"
+classification = "test_fixture"
+reason = "Offline refusal controls exercise the production image controller and invoked workflows."
+covered_by = ["python3 -m unittest scripts/ci_swarm_image_test.py"]
+
+[[allow]]
+glob = "Dockerfile.release"
+kind = "container"
+owner = "release/packaging"
+surface = "release"
+classification = "production"
+reason = "Assemble the exact release candidate from built artifacts."
+covered_by = [".github/workflows/release-candidate.yml"]
+
+[[allow]]
+glob = "fixtures/proof-policy/agent-guidance-before.toml"
+kind = "test_fixture"
+owner = "core/policy"
+surface = "build"
+classification = "test_fixture"
+reason = "Exercise the prior proof routing against the current agent guidance rules."
+covered_by = ["cargo test --locked -p xtask --test affected_w91"]
+
+[[allow]]
+glob = "scripts/ci_budget.py"
+kind = "ci_controller"
+owner = "release/ci"
+surface = "ci"
+classification = "production"
+reason = "Enforce the shared deadline around qualification commands."
+covered_by = ["python3 -m unittest discover -s scripts -p ci_budget_test.py"]
+
+[[allow]]
+glob = "scripts/ci_qualification.py"
+kind = "ci_controller"
+owner = "release/ci"
+surface = "ci"
+classification = "production"
+reason = "Check PR composition and admission before allocating the Rust lane."
+covered_by = ["python3 -m unittest discover -s scripts -p ci_qualification*_test.py"]
+
+[[allow]]
+glob = "scripts/release_preflight_test.py"
+kind = "ci_contract_test"
+owner = "release/ci"
+surface = "release"
+classification = "test_fixture"
+reason = "Exercise release preflight timing, cache outcomes and terminal command records offline."
+covered_by = ["python3 -m unittest scripts/release_preflight_test.py"]
+
+[[allow]]
+glob = "scripts/ci_budget_test.py"
+kind = "ci_contract_test"
+owner = "release/ci"
+surface = "ci"
+classification = "test_fixture"
+reason = "Exercise deadline and qualification behavior against the installed workflow sources."
+covered_by = ["python3 -m unittest discover -s scripts -p ci_budget_test.py"]
+
+[[allow]]
+glob = "scripts/ci_qualification_test.py"
+kind = "ci_contract_test"
+owner = "release/ci"
+surface = "ci"
+classification = "test_fixture"
+reason = "Exercise deadline and qualification behavior against the installed workflow sources."
+covered_by = ["python3 -m unittest discover -s scripts -p ci_qualification_test.py"]
+
+[[allow]]
+glob = "scripts/ci_qualification_review_test.py"
+kind = "ci_contract_test"
+owner = "release/ci"
+surface = "ci"
+classification = "test_fixture"
+reason = "Exercise deadline and qualification behavior against the installed workflow sources."
+covered_by = ["python3 -m unittest discover -s scripts -p ci_qualification_review_test.py"]
+
+[[allow]]
+glob = "scripts/ci_workflow_admission_test.py"
+kind = "ci_contract_test"
+owner = "release/ci"
+surface = "ci"
+classification = "test_fixture"
+reason = "Exercise deadline and qualification behavior against the installed workflow sources."
+covered_by = ["python3 -m unittest discover -s scripts -p ci_workflow_admission_test.py"]

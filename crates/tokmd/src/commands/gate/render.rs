@@ -2,13 +2,17 @@
 
 use std::io::{self, Write};
 
-use anyhow::{Context, Result};
+use anyhow::Result;
 use tokmd_gate::RuleLevel;
 
 use super::CombinedGateResult;
 
 /// Print combined results in text format.
-pub(super) fn print_text_result(result: &CombinedGateResult) {
+pub(super) fn print_text_result(result: &CombinedGateResult) -> Result<()> {
+    crate::stdout::emit("gate text", |out| Ok(write_text_result(out, result)?))
+}
+
+fn write_text_result(out: &mut impl Write, result: &CombinedGateResult) -> io::Result<()> {
     let policy_count = result
         .policy
         .as_ref()
@@ -22,20 +26,21 @@ pub(super) fn print_text_result(result: &CombinedGateResult) {
     let total_rules = policy_count + ratchet_count;
 
     if result.passed {
-        println!("Gate PASSED ({} rules evaluated)", total_rules);
+        writeln!(out, "Gate PASSED ({} rules evaluated)", total_rules)?;
     } else {
-        println!(
+        writeln!(
+            out,
             "Gate FAILED: {} error(s), {} warning(s)",
             result.total_errors, result.total_warnings
-        );
+        )?;
     }
 
-    println!();
+    writeln!(out)?;
 
     if let Some(policy) = &result.policy
         && !policy.rule_results.is_empty()
     {
-        println!("Policy Rules:");
+        writeln!(out, "Policy Rules:")?;
         for rule_result in &policy.rule_results {
             let status = if rule_result.passed { "PASS" } else { "FAIL" };
             let level = match rule_result.level {
@@ -43,26 +48,24 @@ pub(super) fn print_text_result(result: &CombinedGateResult) {
                 RuleLevel::Warn => "warn",
             };
 
-            if rule_result.passed {
-                println!("  [{}] {} ({})", status, rule_result.name, level);
-            } else {
-                println!("  [{}] {} ({})", status, rule_result.name, level);
-                println!("        Expected: {}", rule_result.expected);
+            writeln!(out, "  [{}] {} ({})", status, rule_result.name, level)?;
+            if !rule_result.passed {
+                writeln!(out, "        Expected: {}", rule_result.expected)?;
                 if let Some(actual) = &rule_result.actual {
-                    println!("        Actual: {}", actual);
+                    writeln!(out, "        Actual: {}", actual)?;
                 }
                 if let Some(msg) = &rule_result.message {
-                    println!("        Message: {}", msg);
+                    writeln!(out, "        Message: {}", msg)?;
                 }
             }
         }
-        println!();
+        writeln!(out)?;
     }
 
     if let Some(ratchet) = &result.ratchet
         && !ratchet.ratchet_results.is_empty()
     {
-        println!("Ratchet Rules:");
+        writeln!(out, "Ratchet Rules:")?;
         for ratchet_result in &ratchet.ratchet_results {
             let status = if ratchet_result.passed {
                 "PASS"
@@ -80,29 +83,32 @@ pub(super) fn print_text_result(result: &CombinedGateResult) {
                 .as_deref()
                 .unwrap_or(&ratchet_result.rule.pointer);
 
-            println!("  [{}] {} ({})", status, name, level);
+            writeln!(out, "  [{}] {} ({})", status, name, level)?;
 
             if let Some(baseline) = ratchet_result.baseline_value {
                 if let Some(pct) = ratchet_result.change_pct {
-                    println!(
+                    writeln!(
+                        out,
                         "        Baseline: {:.2} -> Current: {:.2} ({:+.2}%)",
                         baseline, ratchet_result.current_value, pct
-                    );
+                    )?;
                 } else {
-                    println!(
+                    writeln!(
+                        out,
                         "        Baseline: {:.2}, Current: {:.2}",
                         baseline, ratchet_result.current_value
-                    );
+                    )?;
                 }
             } else {
-                println!("        Current: {:.2}", ratchet_result.current_value);
+                writeln!(out, "        Current: {:.2}", ratchet_result.current_value)?;
             }
 
             if !ratchet_result.passed {
-                println!("        Message: {}", ratchet_result.message);
+                writeln!(out, "        Message: {}", ratchet_result.message)?;
             }
         }
     }
+    Ok(())
 }
 
 /// Print combined results in JSON format.
@@ -112,10 +118,7 @@ pub(super) fn print_json_result(result: &CombinedGateResult) -> Result<()> {
 }
 
 fn write_json_output(out: &mut impl Write, json: &str) -> Result<()> {
-    writeln!(out, "{json}").context("Failed to write gate JSON to stdout")?;
-    // A failing gate exits directly after rendering; detect buffered failures
-    // before its policy verdict can be returned to the caller.
-    out.flush().context("Failed to flush gate JSON to stdout")
+    crate::stdout::write_to(out, "gate JSON", |out| Ok(writeln!(out, "{json}")?))
 }
 
 #[cfg(test)]

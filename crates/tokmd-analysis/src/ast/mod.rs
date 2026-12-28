@@ -27,6 +27,8 @@ pub use registry::{
     SyntaxParserCapability, normalize_syntax_path, parse_syntax_receipt, syntax_capabilities,
     syntax_capability_for_path,
 };
+#[doc(hidden)]
+pub use registry::{parse_selected_syntax_file, parse_syntax_file};
 pub use rust::{RustAstError, RustAstShadow, RustLandmark, RustLandmarkKind, parse_rust_landmarks};
 pub use shadow::{
     DEFAULT_SHADOW_OUTPUT_DIR, ShadowArtifactError, ShadowArtifactPaths, ShadowArtifactSet,

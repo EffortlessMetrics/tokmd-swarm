@@ -44,45 +44,69 @@ context for humans, machines, CI, and agents.
 | **v1.13.1** | ✅ Complete | Correction: default `ast` install + bounded complexity evidence status. |
 | **v1.14.0** | ✅ Complete | PR evidence-packet workflow: `tokmd render`, `tokmd packet generate`, and `mode: packet` Action. |
 | **v1.15.0** | ✅ Complete | Portable evidence, archive-enabled WASM, version-safe Action/container paths, and consumer-proven release distribution. |
-| **v2.0.0** | 🔭 Planned  | MCP server, streaming analysis, plugin system.               |
-| **v3.0.0** | 🚧 Active (Shadow) | Tree-sitter AST foundation in-tree behind feature flag. |
+| **v2.0.0** | Proposed | MCP server, streaming analysis, plugin system.               |
+| **v3.0.0** | Research | Tree-sitter experiments and shadow comparisons. |
 
 ---
 
 ## Current Roadmap Status
 
-The historical roadmap remains useful as a record of shipped milestones and
-longer-term horizons. The active planning state is now selection-first:
+This is the active roadmap. The [product contract](docs/PRODUCT.md),
+[specification](docs/specification.md) and [accepted decisions](docs/adr/README.md)
+define what tokmd promises. Follow the [operating guide](docs/NEXT.md) for
+the development workflow and the [repository model](docs/ci/swarm-routing.md)
+for the boundary between development in `tokmd-swarm` and publication in `tokmd`.
 
-- v1.15.0 stable publication and consumer verification are complete; the
-  crates.io interruption and recovery are preserved in the release ledger.
-- v1.11 browser runtime polish is complete.
-- Cockpit/review evidence is stable as the current PR-review surface.
-- Proof observation remains advisory, not promoted to required gates.
-- AST remains shadow-only until broader comparison evidence justifies public
-  schema or behavior changes.
-- There is no selected implementation lane by default.
+### Now
 
-New work should start from one of:
+[Mainline integration](https://github.com/EffortlessMetrics/tokmd-swarm/issues/761) coordinates the repair queue on swarm.
+Use the linked issues for current status, acceptance criteria and dependencies.
 
-1. a named user or maintainer consumer,
-2. a missing artifact needed by that consumer,
-3. a concrete workflow pain,
-4. a product gap,
-5. a release/distribution verification gap,
-6. fresh measured performance evidence.
+- Keep [the planning guides](https://github.com/EffortlessMetrics/tokmd-swarm/issues/767) aligned with the product contract.
+  Record completed repairs with their source and move outstanding work to
+  the issue that owns it.
+- Report [complexity coverage](https://github.com/EffortlessMetrics/tokmd-swarm/issues/688) before interpreting
+  [debt ratios or changes in scores](https://github.com/EffortlessMetrics/tokmd-swarm/issues/689). Unmeasured files can change
+  the apparent result without improving the code.
 
-The current near-term product priorities are:
+### Next
 
-1. 1.15.1 release-control repair and registry-first publication.
-2. CLI/user-facing friction reduction.
-3. Review evidence consumption.
-4. Measured performance and CI feedback.
-5. Browser/WASM capability-honest expansion.
-6. AST shadow evidence, not public AST behavior.
+[Release dependencies](https://github.com/EffortlessMetrics/tokmd-swarm/issues/523) track the 1.15.1 reliability work.
+[Public-only changes](https://github.com/EffortlessMetrics/tokmd-swarm/issues/671) need a disposition before
+[source and version admission](https://github.com/EffortlessMetrics/tokmd-swarm/issues/670) selects an exact range.
+[Release operations](https://github.com/EffortlessMetrics/tokmd-swarm/issues/535) owns execution in the publication repository.
+A squash on swarm makes a repair available for consideration. See
+[release readiness](docs/release-readiness.md) for the evidence required
+before publication.
 
-See `docs/ROADMAP.md` for the agent workbench roadmap and lane selection
-rules.
+### Later
+
+[Parser comparisons](https://github.com/EffortlessMetrics/tokmd-swarm/issues/766) and [maintainability measurements](https://github.com/EffortlessMetrics/tokmd-swarm/issues/765)
+need independent evidence before they can change public results or gates.
+Treat the [workbench proposals](docs/ROADMAP.md) and [future horizons](#future-horizons)
+as candidates. Start new work from a concrete user problem, missing artifact
+or measured bottleneck.
+
+### Landed foundations
+
+- [#793](https://github.com/EffortlessMetrics/tokmd-swarm/pull/793) preserves native file identity in modeled and exported
+  inventories ([#764](https://github.com/EffortlessMetrics/tokmd-swarm/issues/764)). [#744](https://github.com/EffortlessMetrics/tokmd-swarm/pull/744) covers
+  [unreadable directories](https://github.com/EffortlessMetrics/tokmd-swarm/issues/743) and [Git filenames](https://github.com/EffortlessMetrics/tokmd-swarm/issues/757).
+- [#789](https://github.com/EffortlessMetrics/tokmd-swarm/pull/789) verifies context and handoff generations during
+  [failed replacement](https://github.com/EffortlessMetrics/tokmd-swarm/issues/687). [#806](https://github.com/EffortlessMetrics/tokmd-swarm/pull/806) measures
+  [spread packing](https://github.com/EffortlessMetrics/tokmd-swarm/issues/691) and indexes selected paths while checking file order
+  and token charges.
+- The [1.15 ledger](docs/releases/1.15-ledger.md) records the stable 1.15.0
+  release. Its [incident report](docs/releases/1.15.0-incident.md)
+  explains the publication interruption and recovery.
+- [#760](https://github.com/EffortlessMetrics/tokmd-swarm/issues/760) separated normal integration from image publication in
+  [#781](https://github.com/EffortlessMetrics/tokmd-swarm/pull/781). [#264](https://github.com/EffortlessMetrics/tokmd-swarm/issues/264) records an earlier visibility problem.
+  The [workbench image contract](docs/specs/swarm-ghcr-image.md) governs
+  current behavior.
+- [#762](https://github.com/EffortlessMetrics/tokmd-swarm/issues/762) covered stdout failures ([#803](https://github.com/EffortlessMetrics/tokmd-swarm/pull/803)).
+  [#763](https://github.com/EffortlessMetrics/tokmd-swarm/issues/763) covered selected receipt identity ([#759](https://github.com/EffortlessMetrics/tokmd-swarm/pull/759),
+  [#807](https://github.com/EffortlessMetrics/tokmd-swarm/pull/807)). These are swarm changes. The issues and pull requests
+  preserve the specific tests and limits of each repair.
 
 ---
 
@@ -771,11 +795,12 @@ These are explicitly out of scope for tokmd:
 
 ## Contributing
 
-Contributions welcome! Priority areas:
+Check the [current roadmap](#current-roadmap-status) before choosing work.
+Here are examples of changes that can fit a single pull request.
 
-1. **Enricher implementations** — See `crates/tokmd-analysis/src/` for patterns
-2. **Output format templates** — Markdown templates in `tokmd-format::analysis`
-3. **Language support** — Extend import graph parsing
-4. **Documentation** — Recipe examples and use cases
+1. Add an enricher following the patterns in `crates/tokmd-analysis/src/`.
+2. Improve a Markdown report in `crates/tokmd-format/src/analysis/`.
+3. Extend import graph parsing for a language.
+4. Add a recipe for a documented use case.
 
 See [CONTRIBUTING.md](CONTRIBUTING.md) for guidelines.

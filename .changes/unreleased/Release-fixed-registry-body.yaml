@@ -1,0 +1,3 @@
+component: Release
+kind: fixed
+body: "Registry inventory now reads the whole response. Blank lines in valid JSON are safe, while conflicting catalogs or invalid text stop publication. Retries honor the final response’s delay even when the server sends trailers."

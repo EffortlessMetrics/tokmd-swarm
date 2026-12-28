@@ -26,6 +26,7 @@ Features:
     - Module breakdown (group by directory prefixes)
     - File-level export (CSV, JSONL, JSON, CycloneDX SBOM)
     - Analysis with multiple presets (health, risk, supply, etc.)
+    - Cockpit metrics for a pair of Git revisions
     - Diff comparison between receipts
     - Path redaction for safe LLM sharing
 
@@ -44,6 +45,7 @@ from tokmd._tokmd import (
     module,
     export,
     analyze,
+    cockpit,
     diff,
 )
 
@@ -59,5 +61,6 @@ __all__ = [
     "module",
     "export",
     "analyze",
+    "cockpit",
     "diff",
 ]

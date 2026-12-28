@@ -1,0 +1,3 @@
+component: Packets
+kind: fixed
+body: "Report the ranking used for a handoff and the source bytes omitted by head and tail limits."

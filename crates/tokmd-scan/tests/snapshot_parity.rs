@@ -100,3 +100,18 @@ fn host_and_snapshot_scans_produce_equivalent_inventory() -> Result<()> {
 
     Ok(())
 }
+
+#[test]
+fn legacy_build_cannot_turn_rejected_inputs_into_a_complete_scan() -> Result<()> {
+    let mut fs = MemFs::new();
+    fs.add_file("src/one.rs", "fn first() {}\n");
+    fs.add_file("src//one.rs", "fn second() {}\n");
+    let mut builder = RepoSnapshot::builder(&fs, ".");
+    builder.add_paths(["src/one.rs", "src//one.rs"])?;
+    let snapshot = builder.build();
+    let error = scan_snapshot(&snapshot, &parity_scan_options())
+        .err()
+        .ok_or_else(|| anyhow::anyhow!("ambiguous snapshot became a complete scan"))?;
+    assert!(error.to_string().contains("snapshot key"));
+    Ok(())
+}

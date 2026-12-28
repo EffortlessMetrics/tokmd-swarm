@@ -1,6 +1,6 @@
 ---
 source: crates/tokmd-format/tests/format_tests.rs
-expression: pretty
+expression: "common::cyclonedx_snapshot(&pretty)"
 ---
 {
   "bomFormat": "CycloneDX",
@@ -47,7 +47,7 @@ expression: pretty
       {
         "name": "tokmd",
         "vendor": "tokmd",
-        "version": "1.15.0"
+        "version": "[tool-version]"
       }
     ]
   },

@@ -10,33 +10,27 @@ pub(in crate::content::complexity) fn extract_function_name(
 
     match lang {
         "rust" | "rs" => {
-            if let Some(pos) = line.find("fn ") {
-                let after_fn = &line[pos + 3..];
-                return extract_identifier(after_fn);
+            if let Some(name) = crate::source_complexity::rust_function_name(line) {
+                return name.to_owned();
             }
         }
         "python" | "py" => {
-            if let Some(pos) = line.find("def ") {
-                let after_def = &line[pos + 4..];
+            if let Some((_, after_def)) = line.split_once("def ") {
                 return extract_identifier(after_def);
             }
         }
         "javascript" | "js" | "typescript" | "ts" | "jsx" | "tsx" => {
-            if let Some(pos) = line.find("function ") {
-                let after_func = &line[pos + 9..];
+            if let Some((_, after_func)) = line.split_once("function ") {
                 return extract_identifier(after_func);
             }
-            if let Some(pos) = line.find("const ") {
-                let after_const = &line[pos + 6..];
+            if let Some((_, after_const)) = line.split_once("const ") {
                 return extract_identifier(after_const);
             }
-            if let Some(pos) = line.find("let ") {
-                let after_let = &line[pos + 4..];
+            if let Some((_, after_let)) = line.split_once("let ") {
                 return extract_identifier(after_let);
             }
             let trimmed = line.trim();
-            if let Some(paren_pos) = trimmed.find('(') {
-                let before_paren = &trimmed[..paren_pos];
+            if let Some((before_paren, _)) = trimmed.split_once('(') {
                 let words: Vec<&str> = before_paren.split_whitespace().collect();
                 if let Some(last) = words.last() {
                     return (*last).to_string();
@@ -44,8 +38,7 @@ pub(in crate::content::complexity) fn extract_function_name(
             }
         }
         "go" => {
-            if let Some(pos) = line.find("func ") {
-                let after_func = &line[pos + 5..];
+            if let Some((_, after_func)) = line.split_once("func ") {
                 return extract_identifier(after_func);
             }
         }

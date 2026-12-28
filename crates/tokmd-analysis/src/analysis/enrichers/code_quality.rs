@@ -14,6 +14,7 @@ use super::super::outputs::AnalysisOutputs;
 #[cfg_attr(not(all(feature = "content", feature = "walk")), allow(dead_code))]
 pub(in crate::analysis) struct CodeQualityInput<'a> {
     pub(in crate::analysis) root: &'a Path,
+    pub(in crate::analysis) selection: Option<&'a tokmd_scan::__cli::AnalysisSelection>,
     pub(in crate::analysis) export: &'a ExportData,
     pub(in crate::analysis) files: Option<&'a [PathBuf]>,
     pub(in crate::analysis) plan: &'a PresetPlan,
@@ -64,7 +65,13 @@ fn run_license(
     if input.plan.license {
         #[cfg(all(feature = "content", feature = "walk"))]
         if let Some(list) = input.files {
-            match crate::license::build_license_report(input.root, list, input.limits) {
+            match crate::license::scan_licenses(
+                input.root,
+                list,
+                input.limits,
+                warnings,
+                input.selection,
+            ) {
                 Ok(report) => outputs.license = Some(report),
                 Err(err) => warnings.push(format!("license scan failed: {}", err)),
             }

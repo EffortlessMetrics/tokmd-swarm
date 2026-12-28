@@ -32,8 +32,9 @@ use crate::{MemFs, RepoSnapshot, SnapshotError};
 /// Resource limits for archive ingestion, enforced fail-closed.
 ///
 /// All limits have conservative defaults (see [`ArchiveLimits::default`]).
-/// Callers may tighten them freely; relaxing a limit is a security-relevant
-/// choice that the caller takes on explicitly.
+/// Use these defaults as ceilings when accepting limits from external
+/// inputs. The byte-mode FFI enforces this rule. Trusted Rust callers that
+/// construct this type directly remain responsible for any larger limits.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct ArchiveLimits {
     /// Maximum uncompressed size of any single admitted entry, in bytes.
@@ -336,7 +337,6 @@ pub fn snapshot_from_entries(
     let mut staged = MemFs::new();
     let mut admitted_paths: Vec<String> = Vec::new();
     let mut seen_ci: BTreeSet<String> = BTreeSet::new();
-    let mut file_count: usize = 0;
     let mut total_size: u64 = 0;
 
     for entry in entries {
@@ -360,7 +360,7 @@ pub fn snapshot_from_entries(
         }
 
         // Entry-count cap.
-        file_count = file_count.saturating_add(1);
+        let file_count = seen_ci.len();
         if file_count > limits.max_entries {
             return Err(ArchiveError::TooManyEntries {
                 count: file_count,
@@ -378,17 +378,8 @@ pub fn snapshot_from_entries(
             });
         }
 
-        // Compression-ratio guard (catches small-compressed/large-inflated bombs).
-        if entry.compressed_size == 0 {
-            if uncompressed > 0 {
-                return Err(ArchiveError::RatioExceeded {
-                    name: normalized,
-                    compressed: entry.compressed_size,
-                    uncompressed,
-                    limit: limits.max_ratio,
-                });
-            }
-        } else if uncompressed > entry.compressed_size.saturating_mul(limits.max_ratio) {
+        // An empty compressed entry may only produce zero bytes.
+        if uncompressed > entry.compressed_size.saturating_mul(limits.max_ratio) {
             return Err(ArchiveError::RatioExceeded {
                 name: normalized,
                 compressed: entry.compressed_size,
@@ -416,7 +407,9 @@ pub fn snapshot_from_entries(
         .map_err(|err| match err {
             SnapshotError::Read { path, .. } => ArchiveError::Capture { name: path },
         })?;
-    Ok(builder.build())
+    builder.try_build().map_err(|error| ArchiveError::Capture {
+        name: error.to_string(),
+    })
 }
 
 /// Decode an in-memory ZIP archive into a [`RepoSnapshot`], enforcing all

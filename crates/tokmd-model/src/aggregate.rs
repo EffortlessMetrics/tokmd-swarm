@@ -11,8 +11,34 @@ use tokmd_types::{
 
 use crate::children::aggregate_lang_rows;
 use crate::sorting::{sort_file_rows, sort_lang_rows, sort_module_rows};
-use crate::{avg, collect_file_rows, unique_parent_file_count_from_rows};
+use crate::{avg, collect_file_rows, try_collect_file_rows, unique_parent_file_count_from_rows};
 
+// A top value of zero means unlimited. A limit at or beyond the row
+// count also leaves no tail to fold.
+fn folded_tail<T>(rows: &[T], top: usize) -> Option<&[T]> {
+    if top == 0 {
+        return None;
+    }
+    rows.get(top..).filter(|tail| !tail.is_empty())
+}
+
+// Reserve every real name, including the ones hidden in the folded tail.
+// Only allocate a lookup set for reports with an actual collision.
+fn avoid_fold_collision<'a>(label: &mut String, names: impl Iterator<Item = &'a str> + Clone) {
+    if !names.clone().any(|name| name == label.as_str()) {
+        return;
+    }
+    let used: BTreeSet<_> = names.collect();
+    *label = "Other (remaining)".to_owned();
+    let mut ordinal = 2usize;
+    while used.contains(label.as_str()) {
+        *label = format!("Other (remaining {ordinal})");
+        ordinal += 1;
+    }
+}
+
+/// Build a language summary from representable, unambiguous paths.
+/// Use [`try_create_lang_report`] for arbitrary native input.
 pub fn create_lang_report(
     languages: &Languages,
     top: usize,
@@ -21,6 +47,19 @@ pub fn create_lang_report(
 ) -> LangReport {
     let rows = collect_file_rows(languages, &[], 1, ChildIncludeMode::Separate, None);
     create_lang_report_from_rows(&rows, top, with_files, children)
+}
+
+/// Like [`create_lang_report`], with an error if native paths cannot be represented uniquely.
+pub fn try_create_lang_report(
+    languages: &Languages,
+    top: usize,
+    with_files: bool,
+    children: ChildrenMode,
+) -> std::io::Result<LangReport> {
+    let rows = try_collect_file_rows(languages, &[], 1, ChildIncludeMode::Separate, None)?;
+    Ok(create_lang_report_from_rows(
+        &rows, top, with_files, children,
+    ))
 }
 
 pub fn create_lang_report_from_rows(
@@ -47,8 +86,9 @@ pub fn create_lang_report_from_rows(
         avg_lines: avg(total_lines, total_files),
     };
 
-    if top > 0 && rows.len() > top {
-        let other = fold_other_lang(&rows[top..]);
+    if let Some(tail) = folded_tail(&rows, top) {
+        let mut other = fold_other_lang(tail);
+        avoid_fold_collision(&mut other.lang, rows.iter().map(|row| row.lang.as_str()));
         rows.truncate(top);
         rows.push(other);
     }
@@ -88,6 +128,8 @@ fn fold_other_lang(rows: &[LangRow]) -> LangRow {
     }
 }
 
+/// Build a module summary from representable, unambiguous paths.
+/// Use [`try_create_module_report`] for arbitrary native input.
 pub fn create_module_report(
     languages: &Languages,
     module_roots: &[String],
@@ -97,6 +139,24 @@ pub fn create_module_report(
 ) -> ModuleReport {
     let file_rows = collect_file_rows(languages, module_roots, module_depth, children, None);
     create_module_report_from_rows(&file_rows, module_roots, module_depth, children, top)
+}
+
+/// Like [`create_module_report`], with an error if native paths cannot be represented uniquely.
+pub fn try_create_module_report(
+    languages: &Languages,
+    module_roots: &[String],
+    module_depth: usize,
+    children: ChildIncludeMode,
+    top: usize,
+) -> std::io::Result<ModuleReport> {
+    let file_rows = try_collect_file_rows(languages, module_roots, module_depth, children, None)?;
+    Ok(create_module_report_from_rows(
+        &file_rows,
+        module_roots,
+        module_depth,
+        children,
+        top,
+    ))
 }
 
 pub fn create_module_report_from_rows(
@@ -120,7 +180,16 @@ pub fn create_module_report_from_rows(
     let mut total_bytes = 0;
     let mut total_tokens = 0;
 
+    let parent_paths = crate::rows::parent_paths_from_rows(file_rows);
+
     for r in file_rows {
+        // Parent rows already summarize their embedded languages. Child detail
+        // must not add those contributions a second time to the module totals.
+        // Keep orphan children when callers supply a filtered row population.
+        if r.kind == FileKind::Child && parent_paths.contains(r.path.as_str()) {
+            continue;
+        }
+
         total_code += r.code;
         total_lines += r.lines;
         total_bytes += r.bytes;
@@ -155,13 +224,17 @@ pub fn create_module_report_from_rows(
 
     sort_module_rows(&mut rows);
 
-    if top > 0 && rows.len() > top {
-        let other = fold_other_module(&rows[top..]);
+    if let Some(tail) = folded_tail(&rows, top) {
+        let mut other = fold_other_module(tail);
+        avoid_fold_collision(
+            &mut other.module,
+            rows.iter().map(|row| row.module.as_str()),
+        );
         rows.truncate(top);
         rows.push(other);
     }
 
-    let total_files = unique_parent_file_count_from_rows(file_rows);
+    let total_files = parent_paths.len();
 
     let total = Totals {
         code: total_code,
@@ -208,6 +281,8 @@ fn fold_other_module(rows: &[ModuleRow]) -> ModuleRow {
     }
 }
 
+/// Build an export from representable, unambiguous paths.
+/// Use [`try_create_export_data`] for arbitrary native input.
 pub fn create_export_data(
     languages: &Languages,
     module_roots: &[String],
@@ -232,6 +307,33 @@ pub fn create_export_data(
         min_code,
         max_rows,
     )
+}
+
+/// Like [`create_export_data`], with an error if native paths cannot be represented uniquely.
+pub fn try_create_export_data(
+    languages: &Languages,
+    module_roots: &[String],
+    module_depth: usize,
+    children: ChildIncludeMode,
+    strip_prefix: Option<&Path>,
+    min_code: usize,
+    max_rows: usize,
+) -> std::io::Result<ExportData> {
+    let rows = try_collect_file_rows(
+        languages,
+        module_roots,
+        module_depth,
+        children,
+        strip_prefix,
+    )?;
+    Ok(create_export_data_from_rows(
+        rows,
+        module_roots,
+        module_depth,
+        children,
+        min_code,
+        max_rows,
+    ))
 }
 
 pub fn create_export_data_from_rows(

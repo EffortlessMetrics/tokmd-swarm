@@ -139,7 +139,14 @@ fn module_report_code_sum_matches_total() {
 #[test]
 fn file_rows_have_forward_slash_paths() {
     let langs = scan_self();
-    let rows = collect_file_rows(&langs, &[], 1, ChildIncludeMode::ParentsOnly, None);
+    let rows = collect_file_rows(
+        &langs,
+        &[],
+        1,
+        ChildIncludeMode::ParentsOnly,
+        Some(std::path::Path::new(env!("CARGO_MANIFEST_DIR"))),
+    );
+    assert!(!rows.is_empty());
     for row in &rows {
         assert!(
             !row.path.contains('\\'),

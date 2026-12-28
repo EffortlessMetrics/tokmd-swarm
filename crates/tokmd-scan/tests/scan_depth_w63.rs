@@ -498,13 +498,12 @@ fn multiple_paths_one_missing_returns_error() -> Result<()> {
 }
 
 #[test]
-fn empty_paths_slice_panics_in_tokei() {
-    // tokei panics when given empty paths; verify we handle this gracefully
-    // or that the behavior is at least known.
+fn empty_directory_is_a_valid_scan_root() -> Result<()> {
     let opts = default_opts();
-    let result = std::panic::catch_unwind(|| scan(&[], &opts));
-    // Either it succeeds or panics in tokei – both are acceptable; we just document the behavior
-    let _ = result;
+    let dir = tempfile::tempdir()?;
+    assert!(scan(&[dir.path().to_path_buf()], &opts)?.is_empty());
+    assert!(scan(&[], &opts).is_err());
+    Ok(())
 }
 
 // ===========================================================================

@@ -1,27 +1,38 @@
-# Qualification request candidate (#734)
+# Explicit CI qualification (#734)
 
-This is an incomplete source candidate, not an activated migration or a runtime
-qualification. The reviewed checkpoint `7610a14c` remains preserved. Continuation
-work changes existing orchestration rather than adding a controller/status
-service. Main and #732 source are independently owned and are not replaced by
-this candidate.
+For a PR targeting main, finish local proof and review, set the requested
+risk labels, then submit one exact request with `ci:qualify`. The main CI
+workflow and ten companion workflows select only labeled PR events. A
+different label event skips their jobs before runner allocation, even when
+the PR already carries `ci:qualify`. Opening, reopening, synchronizing or
+marking a PR ready does not request these workflows. Other services,
+including security review, have their own triggers.
 
-The admission scope is the inventoried Rust/Action PR qualification workloads.
-Unmodified security-review automation still selects ordinary PR activity, and
-non-PR companion jobs retain their installed native limits. Main CI pushes to
-main intentionally use the same 20-minute work deadline as PR qualification;
-their fallback native job limits do not renew that allowance. The unmodified
-security controls are outside this repair's security-change authorization. This candidate cannot claim
-repository-wide absence of early CI or a maximum service lifetime for every
-installed workflow. It preserves those concrete limits for the coordinating owner.
+The main CI workflow uses one 20-minute work deadline on both qualified PRs
+and pushes to main. A push still verifies its own commit. A successful PR
+head alone cannot prove the tree, parent or workflow of a later push. The
+existing native job limits on non-PR companion workflows are separate.
+A work deadline does not cap queue delay or service cleanup.
 
-The requirement is: “I do not want CI runs longer than 20 minutes, and I do not
-want CI runs early.” A configured ceiling or passing local deadline fixture is
-not evidence of successful complete qualification within that bound.
+For Rust changes, `cargo --locked xtask check-no-panic-family --strict`
+can catch new findings before submitting a request. The affected command
+plan may omit this check even when the hosted policy will run it.
+
+For a PR that changes `.githooks/pre-commit`, `.githooks/pre-push`,
+`xtask/src/tasks/changelog.rs` or Rust files under `xtask/src/tasks/changelog/`,
+set the `windows` label before qualification to exercise the staged index and
+both junction guards on Windows. These three xtask tests run after the
+default tests within the same job and deadline. Changing a release note
+alone leaves this step off.
+
+The Windows and macOS test steps register a GitHub problem matcher for
+failed Rust test names, panic locations and Cargo's rerun commands. Check
+the job annotations first if a large verbose log does not open. Cargo's
+exit status still decides the step result. macOS runs on pushes to main.
 
 ## Request and subject
 
-A deliberate `ci:qualify` label event submits exactly one PR-body manifest:
+Use exactly one PR-body manifest per request.
 
 ```text
 <!-- tokmd-qualification:v1
@@ -45,26 +56,24 @@ cannot choose the source URL. Unsupported native repositories refuse before
 source reads, including main pushes. This preserves the shared-history workflow
 contract without executing a foreign fork or expanding credentials.
 
-All ten other inventoried PR workflows with Cargo/Rust work now select labeled
-PR events and reuse the same validator before heavyweight setup. Branch/path
-filters, non-PR triggers, action pins, existing permission blocks, commands and
-actual proof requiredness are retained. No security/release workflow or registry
-behavior is changed. Mere Draft/Ready activity does not select those expensive
-paths. An unrelated label does not pass the validator.
+Each companion job runs the same request validator before heavyweight setup.
+The coverage job still requires `coverage` or `full-ci` for PRs. Missing or
+stale requests on the deliberate label must reach the validator and fail.
+The required job retains `always()` on requests so a failed admission or
+Cargo Deny cannot produce a skipped required result. Unrelated label events
+use separate check names. Native event selection and admission are both
+covered by the source-bound control suite.
 
 PR-open state is the native request event's snapshot. Revalidation checks the
 current head, main and merge refs, rather than polling collaboration state or
 cancelling valid work merely because the PR is subsequently closed.
 
-Deliberate requests preserve every qualification check name, including
-`Tokmd Rust Result`. Ordinary observations use separate names across all 36
-jobs in the main and inventoried companion workflows, so their failures/skips
-cannot overwrite a qualified context on the same head. The real name expressions
-are exercised for ordinary open, Ready, synchronize and unrelated-label events,
-as well as explicit requests and non-PR pushes. Existing catalog entries retain
-their IDs, costs, requiredness and proof obligations; only their job-name template
-tracks the corresponding conditional display name. Concurrency isolation alone
-does not establish this property. No branch protection change is proposed.
+The `Publish Surface + Version consistency` job shares one checkout and
+locked xtask build. Both commands block the job. Metadata diagnostics still
+run after a surface failure if setup succeeded and budget remains. Neither
+command can clear a prior failure. The two owners, risk-pack selections,
+proof obligations and conservative estimates remain in the lane catalog.
+CI Actuals counts the shared runner once under `publish-plan`.
 
 ## Shared work boundary
 
@@ -90,8 +99,7 @@ Windows cancellation behavior has not been exercised by these local Linux tests.
 The existing blocking risk-path classifier remains blocking and executes in
 parallel with Cargo Deny, as in production. Both precede dependent platform
 proof. Full Rust proof waits for Cargo Deny. No proof is removed/reclassified to
-shorten the critical path. Every old catalog entry remains authoritative; new
-admission/context metadata describes the proposed controls.
+shorten the critical path. The existing lane owners and proof obligations remain in the catalog.
 
 A narrow reporter optimization reuses an already installed compiler only when
 its full version and toolchain equal the compiler selected by the current
@@ -169,35 +177,23 @@ not acceptance of the repair. Its required Rust suite also exposed an existing
 CI Actuals contract test whose aggregate text count included the new best-effort
 allocators. The repair checks each setup action and each admitted reporting step
 directly, preserving ordering and permission assertions and adding executable
-positive/refusal cases for the actual reporting conditions. The current source remains frozen remotely until
-its running work finishes and the repair receives fresh exact-head review.
+positive/refusal cases for the actual reporting conditions.
 
-## Validation and next native step
+## Native evidence
 
-Local suites cover the actual workflow guard/phase expressions, ordinary versus
-explicit request naming, exact source/expiry, Windows route selection, repeated
-request/concurrency groups, real child timeout/cancellation/descendants/recovery,
-unique source failures and final receipts. Source invariants/catalog checks and
-independent exact-head review are required for the continuation; the old review
-is not relabeled as review of this new source.
+For each request, keep the exact head, base, GitHub merge SHA, deadline,
+required check and run attempt together. Check both job results and the
+availability of artifacts. Record workflow wall time separately from the
+sum of job durations. Skipped jobs contribute no execution time. Report a
+missing upload explicitly even if the advisory job succeeds.
 
-After completion/review and composition with accepted main, the supported native
-activation is a candidate PR whose changed `pull_request` workflow runs from its
-merge subject. Opening/Draft is a cheap observation; the single deliberate label
-with a fresh exact manifest admits actual proof. A full expected-green request
-must include Windows and all selected obligations. Manual dispatch does not
-substitute for PR/fork attachment. A legitimate fork subject and any existing
-platform approval must be evidenced without granting credentials or access.
-Main activation remains pending successful native qualification. The first
-explicit native request and its failures remain recorded separately from local
-repair evidence.
+Follow [#734](https://github.com/EffortlessMetrics/tokmd-swarm/issues/734)
+for native receipts and [#761](https://github.com/EffortlessMetrics/tokmd-swarm/issues/761)
+for the landed composition. The PR label is a qualification request.
+GitHub merge queue activation requires separate repository configuration.
+Swarm image qualification on selected main changes is separate from the
+explicit publication workflow under #760.
 
-Before integration inspect actual publication triggers. The existing Swarm GHCR
-workflow publishes on selected main changes. The parent's hold on publication-
-causing #732/#733 merges remains in force; registry/permission behavior must not
-be disabled to bypass it. This candidate's own final main-relative path set must
-be checked separately before any integration.
-
-References: [workflow events and subjects](https://docs.github.com/en/actions/reference/workflows-and-actions/events-that-trigger-workflows),
+See [workflow events and subjects](https://docs.github.com/en/actions/reference/workflows-and-actions/events-that-trigger-workflows),
 [native timeouts and steps](https://docs.github.com/en/actions/reference/workflows-and-actions/workflow-syntax),
 [native concurrency](https://docs.github.com/en/actions/how-tos/write-workflows/choose-when-workflows-run/control-workflow-concurrency).

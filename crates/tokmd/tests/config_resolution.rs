@@ -351,11 +351,12 @@ fn test_resolve_lang_with_config_precedence() {
         ..Default::default()
     };
 
+    // Keep this exhaustive literal source-compatible with tokmd 1.15.0.
+    // TOML path information belongs to ConfigContext.
     let config = ResolvedConfig {
         toml_view: Some(&view),
         json_profile: Some(&profile),
         toml: None,
-        toml_path: None,
     };
 
     let resolved = resolve_lang_with_config(&cli, &config);
@@ -374,7 +375,6 @@ fn test_resolve_lang_with_config_precedence() {
         toml_view: None,
         json_profile: Some(&profile),
         toml: None,
-        toml_path: None,
     };
     let fallback_resolved = resolve_lang_with_config(&CliLangArgs::default(), &fallback_config);
 
@@ -1347,5 +1347,943 @@ fn ordinary_handoff_file_output_reports_directory_repair_and_recovers() -> anyho
             && output_path.join("code.txt").is_file(),
         "recovered handoff output has missing or wrong artifacts: {manifest:?}"
     );
+    Ok(())
+}
+
+// The two physical Rust lines below contain no comments or blanks. This oracle
+// uses literal inventory values, including the documented 40-byte/line and
+// four-byte/token estimates; it never asks a resolver or formatter for expected
+// output.
+fn selected_module_json(output: &std::process::Output) -> anyhow::Result<serde_json::Value> {
+    anyhow::ensure!(
+        output.status.code() == Some(0) && output.stderr.is_empty(),
+        "selected module JSON failed or emitted stderr: {}: {}",
+        output.status,
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let mut receipt: serde_json::Value = serde_json::from_slice(&output.stdout)?;
+    anyhow::ensure!(
+        receipt["schema_version"] == 2
+            && receipt["mode"] == "module"
+            && receipt["status"] == "complete"
+            && receipt["warnings"] == serde_json::json!([])
+            && receipt["args"]["format"] == "json"
+            && receipt["scan"]["config"] == "none"
+            && receipt["rows"]
+                == serde_json::json!([{
+                    "module": "(root)", "code": 2, "lines": 2, "files": 1,
+                    "bytes": 80, "tokens": 20, "avg_lines": 2
+                }])
+            && receipt["total"]
+                == serde_json::json!({
+                    "code": 2, "lines": 2, "files": 1,
+                    "bytes": 80, "tokens": 20, "avg_lines": 2
+                }),
+        "selected module receipt differs from the literal two-line inventory: {receipt}"
+    );
+    let object = receipt
+        .as_object_mut()
+        .ok_or_else(|| anyhow::anyhow!("selected module receipt must be a JSON object"))?;
+    anyhow::ensure!(
+        object
+            .remove("generated_at_ms")
+            .is_some_and(|value| value.is_number()),
+        "selected module receipt must have a numeric generated_at_ms"
+    );
+    Ok(receipt)
+}
+
+fn selected_module_format_failure(
+    output: &std::process::Output,
+    expected: &str,
+) -> anyhow::Result<()> {
+    let stderr = std::str::from_utf8(&output.stderr)?;
+    anyhow::ensure!(
+        output.status.code() == Some(2) && output.stdout.is_empty() && stderr == expected,
+        "unsupported selected module format must fail with its exact local diagnostic: {}: stdout={:?}, stderr={stderr:?}",
+        output.status,
+        String::from_utf8_lossy(&output.stdout)
+    );
+    Ok(())
+}
+
+#[test]
+fn selected_profile_module_format_recovers_by_override_or_config_repair() -> anyhow::Result<()> {
+    let dir = tempfile::tempdir()?;
+    let repo = dir.path().join("ordinary-repo");
+    std::fs::create_dir(&repo)?;
+    let config_dir = dir.path().join("rate_limit").join("timeout");
+    std::fs::create_dir_all(&config_dir)?;
+    let selected_config = config_dir.join("selected.toml");
+    std::fs::write(repo.join("sample.rs"), "fn a() {}\nfn b() {}\n")?;
+    let invalid_config = "[view.ci]\nformat = \"jsno\"\n";
+    std::fs::write(&selected_config, invalid_config)?;
+    let run = |override_format: Option<&str>| -> anyhow::Result<std::process::Output> {
+        let mut command = first_use_command(&repo, &selected_config);
+        command.args(["--profile", "ci", "module"]);
+        if let Some(format) = override_format {
+            command.args(["--format", format]);
+        }
+        Ok(command.arg("sample.rs").output()?)
+    };
+    let expected = format!(
+        "Error: Invalid module format \"jsno\" in the selected TOML config {}; expected md, tsv, json. Fix the selected profile or pass --format json.\n",
+        selected_config.display()
+    );
+    selected_module_format_failure(&run(None)?, &expected)?;
+    let absent_source = repo.join("absent.rs");
+    anyhow::ensure!(!absent_source.exists(), "absent scan root fixture exists");
+    let absent_output = first_use_command(&repo, &selected_config)
+        .args(["--profile", "ci", "module"])
+        .arg(&absent_source)
+        .output()?;
+    selected_module_format_failure(&absent_output, &expected)?;
+    let overridden = selected_module_json(&run(Some("json"))?)?;
+    anyhow::ensure!(
+        std::fs::read_to_string(&selected_config)? == invalid_config,
+        "an explicit --format override changed the selected config"
+    );
+    selected_module_format_failure(&run(None)?, &expected)?;
+
+    std::fs::write(&selected_config, "[view.ci]\nformat = \"json\"\n")?;
+    anyhow::ensure!(
+        selected_module_json(&run(None)?)? == overridden
+            && selected_module_json(&run(None)?)? == overridden,
+        "module profile repair did not restore repeatable same-argv JSON receipts"
+    );
+    Ok(())
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn selected_profile_module_legacy_and_env_format_recovery() -> anyhow::Result<()> {
+    let dir = tempfile::tempdir()?;
+    let repo = dir.path().join("ordinary-repo");
+    std::fs::create_dir(&repo)?;
+    let selected_config = dir.path().join("selected.toml");
+    std::fs::write(&selected_config, "[view.valid]\nformat = \"json\"\n")?;
+    std::fs::write(repo.join("sample.rs"), "fn a() {}\nfn b() {}\n")?;
+    let user_config = dir.path().join("rate_limit").join("timeout");
+    let legacy_dir = user_config.join("tokmd");
+    std::fs::create_dir_all(&legacy_dir)?;
+    let legacy = legacy_dir.join("config.json");
+    let invalid_config = r#"{"profiles":{"ci":{"format":"csv"}},"repos":{}}"#;
+    std::fs::write(&legacy, invalid_config)?;
+    let run = |from_env: bool, format: Option<&str>, profile: Option<&str>| {
+        let mut command = profile_selection_command(&repo, &selected_config, &user_config);
+        if from_env {
+            command.env("TOKMD_PROFILE", "ci");
+        } else {
+            command.args(["--profile", "ci"]);
+        }
+        if let Some(profile) = profile {
+            command.args(["--profile", profile]);
+        }
+        command.arg("module");
+        if let Some(format) = format {
+            command.args(["--format", format]);
+        }
+        command.arg("sample.rs").output()
+    };
+    let expected = "Error: Invalid module format \"csv\" in the selected profile; expected md, tsv, json. Fix the selected profile or pass --format json.\n";
+    for from_env in [false, true] {
+        selected_module_format_failure(&run(from_env, None, None)?, expected)?;
+        selected_module_json(&run(from_env, Some("json"), None)?)?;
+        anyhow::ensure!(
+            std::fs::read_to_string(&legacy)? == invalid_config,
+            "an explicit module format override changed the legacy config"
+        );
+    }
+    // An explicit selector supersedes TOKMD_PROFILE before format validation.
+    let original = selected_module_json(&run(true, None, Some("valid"))?)?;
+    std::fs::write(
+        &legacy,
+        r#"{"profiles":{"ci":{"format":"json"}},"repos":{}}"#,
+    )?;
+    for from_env in [false, true] {
+        anyhow::ensure!(
+            selected_module_json(&run(from_env, None, None)?)? == original
+                && selected_module_json(&run(from_env, None, None)?)? == original,
+            "legacy module format repair failed for selector from_env={from_env}"
+        );
+    }
+    Ok(())
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn selected_profile_module_valid_toml_formats_override_invalid_legacy() -> anyhow::Result<()> {
+    let dir = tempfile::tempdir()?;
+    let selected_config = dir.path().join("selected.toml");
+    std::fs::write(dir.path().join("sample.rs"), "fn a() {}\nfn b() {}\n")?;
+    let user_config = dir.path().join("user-config");
+    let legacy_dir = user_config.join("tokmd");
+    std::fs::create_dir_all(&legacy_dir)?;
+    let legacy = legacy_dir.join("config.json");
+    std::fs::write(
+        &legacy,
+        r#"{"profiles":{"ci":{"format":"csv"}},"repos":{}}"#,
+    )?;
+    for (format, expected) in [
+        (
+            "md",
+            "|Module|Code|Lines|Files|Bytes|Tokens|Avg|\n|---|---:|---:|---:|---:|---:|---:|\n|(root)|2|2|1|80|20|2|\n|**Total**|2|2|1|80|20|2|\n",
+        ),
+        (
+            "tsv",
+            "Module\tCode\tLines\tFiles\tBytes\tTokens\tAvg\n(root)\t2\t2\t1\t80\t20\t2\nTotal\t2\t2\t1\t80\t20\t2\n",
+        ),
+        ("json", ""),
+    ] {
+        std::fs::write(
+            &selected_config,
+            format!("[view.ci]\nformat = \"{format}\"\n"),
+        )?;
+        let output = profile_selection_command(dir.path(), &selected_config, &user_config)
+            .args(["--profile", "ci", "module", "sample.rs"])
+            .output()?;
+        if format == "json" {
+            selected_module_json(&output)?;
+        } else {
+            anyhow::ensure!(
+                output.status.code() == Some(0)
+                    && output.stderr.is_empty()
+                    && std::str::from_utf8(&output.stdout)? == expected,
+                "valid TOML {format} must supersede invalid legacy format: {output:?}"
+            );
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn export_redact_precedence_is_cli_then_view_then_section_then_legacy_profile() -> anyhow::Result<()>
+{
+    use tokmd::cli::{CliExportArgs, RedactMode as CliRedactMode};
+    use tokmd::{ResolvedConfig, resolve_export_with_config};
+    use tokmd_settings::{ExportConfig, TomlConfig, ViewProfile};
+    use tokmd_types::RedactMode;
+
+    let section = |redact: Option<&str>| TomlConfig {
+        export: ExportConfig {
+            redact: redact.map(str::to_string),
+            ..Default::default()
+        },
+        ..Default::default()
+    };
+    let (unset, none) = (section(None), section(Some("none")));
+    let view = ViewProfile {
+        redact: Some("paths".to_string()),
+        ..Default::default()
+    };
+    let legacy = Profile {
+        redact: Some(RedactMode::All),
+        ..Default::default()
+    };
+
+    for (cli, toml_view, toml, expected) in [
+        (None, None, &unset, RedactMode::All),
+        (None, None, &none, RedactMode::None),
+        (None, Some(&view), &none, RedactMode::Paths),
+        (
+            Some(CliRedactMode::None),
+            Some(&view),
+            &unset,
+            RedactMode::None,
+        ),
+        (Some(CliRedactMode::Paths), None, &unset, RedactMode::Paths),
+    ] {
+        let args = CliExportArgs {
+            paths: None,
+            format: None,
+            output: None,
+            module_roots: None,
+            module_depth: None,
+            children: None,
+            min_code: None,
+            max_rows: None,
+            redact: cli,
+            meta: None,
+            strip_prefix: None,
+        };
+        let resolved = ResolvedConfig {
+            toml_view,
+            json_profile: Some(&legacy),
+            toml: Some(toml),
+        };
+        let actual = resolve_export_with_config(&args, &resolved).redact;
+        anyhow::ensure!(
+            actual == expected,
+            "expected {expected:?}, got {actual:?}: cli={cli:?}, view={}, section={:?}",
+            toml_view.is_some(),
+            toml.export.redact
+        );
+    }
+    Ok(())
+}
+
+fn export_redact_fixture(repo: &std::path::Path) -> anyhow::Result<()> {
+    let source = repo.join("private_area");
+    std::fs::create_dir_all(&source)?;
+    std::fs::write(source.join("sample.rs"), "fn a() {}\nfn b() {}\n")?;
+    Ok(())
+}
+
+fn export_redact_stdout(output: &std::process::Output) -> anyhow::Result<&str> {
+    anyhow::ensure!(
+        output.status.code() == Some(0) && output.stderr.is_empty(),
+        "export failed or emitted stderr: {output:?}"
+    );
+    let stdout = std::str::from_utf8(&output.stdout)?;
+    anyhow::ensure!(
+        stdout.contains("\"lang\":\"Rust\""),
+        "export has no Rust row: {stdout}"
+    );
+    Ok(stdout)
+}
+
+#[test]
+fn export_redact_invalid_toml_value_fails_before_output() -> anyhow::Result<()> {
+    let dir = tempfile::tempdir()?;
+    let repo = dir.path().join("ordinary-repo");
+    export_redact_fixture(&repo)?;
+    // Words in the pathname must not attract unrelated recovery hints.
+    let config_dir = dir.path().join("rate_limit").join("timeout");
+    std::fs::create_dir_all(&config_dir)?;
+    let selected_config = config_dir.join("selected.toml");
+
+    for (config, key, value) in [
+        ("[export]\nredact = \"path\"\n", "export.redact", "path"),
+        (
+            "[export]\nredact = \"all\"\n[view.audit]\nredact = \"full\"\n",
+            "view.audit.redact",
+            "full",
+        ),
+    ] {
+        std::fs::write(&selected_config, config)?;
+        let run = |extra: &[&str]| {
+            first_use_command(&repo, &selected_config)
+                .env(
+                    "TOKMD_PROFILE",
+                    if key == "export.redact" { "" } else { "audit" },
+                )
+                .arg("export")
+                .args(extra)
+                .output()
+        };
+        let output = run(&[])?;
+        let stderr = std::str::from_utf8(&output.stderr)?;
+        let expected = format!(
+            "Error: Invalid {key} value {value:?} in {}; expected none, paths, all. Fix the configuration or pass --redact.\n",
+            selected_config.display()
+        );
+        anyhow::ensure!(
+            output.status.code() == Some(2) && output.stdout.is_empty() && stderr == expected,
+            "invalid configured redaction must fail before output: {output:?}"
+        );
+        let destination = repo.join("existing.jsonl");
+        std::fs::write(&destination, "keep this receipt")?;
+        let file_output = run(&["--output", "existing.jsonl"])?;
+        anyhow::ensure!(
+            file_output.status.code() == Some(2)
+                && file_output.stdout.is_empty()
+                && file_output.stderr == output.stderr
+                && std::fs::read_to_string(&destination)? == "keep this receipt",
+            "invalid redaction wrote a file or changed the diagnostic: {file_output:?}"
+        );
+
+        // An explicit mode makes the configured value irrelevant.
+        let overridden = run(&["--redact", "all"])?;
+        anyhow::ensure!(
+            !export_redact_stdout(&overridden)?.contains("private_area"),
+            "--redact all did not override the configuration: {overridden:?}"
+        );
+    }
+
+    // An invalid value that a valid view supersedes cannot affect the output.
+    std::fs::write(
+        &selected_config,
+        "[export]\nredact = \"path\"\n[view.audit]\nredact = \"ALL\"\n",
+    )?;
+    let output = first_use_command(&repo, &selected_config)
+        .args(["--profile", "audit", "export"])
+        .output()?;
+    anyhow::ensure!(
+        !export_redact_stdout(&output)?.contains("private_area"),
+        "selected view did not redact: {output:?}"
+    );
+    Ok(())
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn export_redact_from_legacy_profile_is_applied_and_reported() -> anyhow::Result<()> {
+    let dir = tempfile::tempdir()?;
+    let repo = dir.path().join("ordinary-repo");
+    export_redact_fixture(&repo)?;
+    let selected_config = dir.path().join("selected.toml");
+    std::fs::write(&selected_config, "")?;
+    let user_config = dir.path().join("user-config");
+    let legacy_dir = user_config.join("tokmd");
+    std::fs::create_dir_all(&legacy_dir)?;
+    std::fs::write(
+        legacy_dir.join("config.json"),
+        r#"{"profiles":{"share":{"redact":"all"}},"repos":{}}"#,
+    )?;
+    let run = |args: &[&str]| {
+        profile_selection_command(&repo, &selected_config, &user_config)
+            .args(["--profile", "share"])
+            .args(args)
+            .output()
+    };
+
+    let redacted = run(&["export"])?;
+    anyhow::ensure!(
+        !export_redact_stdout(&redacted)?.contains("private_area"),
+        "legacy profile redaction was dropped: {redacted:?}"
+    );
+    let overridden = run(&["export", "--redact", "none"])?;
+    anyhow::ensure!(
+        export_redact_stdout(&overridden)?.contains("private_area/sample.rs"),
+        "--redact none did not override the legacy profile: {overridden:?}"
+    );
+    let report = run(&["--show-config"])?;
+    anyhow::ensure!(
+        String::from_utf8_lossy(&report.stdout).contains("redact:         all"),
+        "--show-config must report the legacy redaction: {report:?}"
+    );
+    Ok(())
+}
+
+#[cfg(feature = "analysis")]
+#[test]
+fn run_applies_configured_redaction_unless_the_cli_overrides_it() -> anyhow::Result<()> {
+    let dir = tempfile::tempdir()?;
+    let repo = dir.path().join("ordinary-repo");
+    export_redact_fixture(&repo)?;
+    let selected_config = dir.path().join("selected.toml");
+
+    let cases: [(&str, &[&str], bool, bool); 4] = [
+        ("[export]\nredact = \"ALL\"\n", &["run"], false, false),
+        (
+            "[export]\nredact = \"none\"\n[view.audit]\nredact = \"paths\"\n",
+            &["--profile", "audit", "run"],
+            false,
+            true,
+        ),
+        // An explicit mode wins, even over an invalid configured value.
+        (
+            "[view.audit]\nredact = \"all\"\n",
+            &["--profile", "audit", "run", "--redact", "none"],
+            true,
+            true,
+        ),
+        (
+            "[view.audit]\nredact = \"full\"\n",
+            &["--profile", "audit", "run", "--redact", "all"],
+            false,
+            false,
+        ),
+    ];
+    for (index, (config, args, path_visible, module_visible)) in cases.into_iter().enumerate() {
+        std::fs::write(&selected_config, config)?;
+        let destination = dir.path().join(format!("run-{index}"));
+        let output = first_use_command(&repo, &selected_config)
+            .args(args)
+            .args(["--analysis", "receipt", "--output-dir"])
+            .arg(&destination)
+            .output()?;
+        anyhow::ensure!(
+            output.status.code() == Some(0),
+            "run failed for {config:?}: {output:?}"
+        );
+        for name in ["export.jsonl", "analysis.json"] {
+            let text = std::fs::read_to_string(destination.join(name))?;
+            anyhow::ensure!(
+                text.contains("sample.rs") == path_visible
+                    && text.contains("private_area") == module_visible,
+                "wrong redaction in {name} for {config:?} {args:?}: {text}"
+            );
+        }
+    }
+    Ok(())
+}
+
+#[cfg(feature = "analysis")]
+#[test]
+fn run_rejects_invalid_configured_redaction_before_output() -> anyhow::Result<()> {
+    let dir = tempfile::tempdir()?;
+    let repo = dir.path().join("ordinary-repo");
+    export_redact_fixture(&repo)?;
+    let selected_config = dir.path().join("selected.toml");
+    std::fs::write(&selected_config, "[view.audit]\nredact = \"full\"\n")?;
+    let destination = dir.path().join("run");
+    let output = first_use_command(&repo, &selected_config)
+        .args(["--profile", "audit", "run", "--output-dir"])
+        .arg(&destination)
+        .output()?;
+    let expected = format!(
+        "Error: Invalid view.audit.redact value \"full\" in {}; expected none, paths, all. Fix the configuration or pass --redact.\n",
+        selected_config.display()
+    );
+    anyhow::ensure!(
+        output.status.code() == Some(2)
+            && output.stdout.is_empty()
+            && std::str::from_utf8(&output.stderr)? == expected
+            && !destination.exists(),
+        "invalid configured redaction must stop the run before output: {output:?}"
+    );
+    Ok(())
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn unreadable_legacy_redaction_stops_export_and_run_before_output() -> anyhow::Result<()> {
+    let dir = tempfile::tempdir()?;
+    let repo = dir.path().join("ordinary-repo");
+    export_redact_fixture(&repo)?;
+    let selected_config = dir.path().join("selected.toml");
+    let user_config = dir.path().join("user-config");
+    let legacy = user_config.join("tokmd/config.json");
+    std::fs::create_dir_all(user_config.join("tokmd"))?;
+    let run = |args: &[&str]| {
+        profile_selection_command(&repo, &selected_config, &user_config)
+            .args(args)
+            .output()
+    };
+    let destination = repo.join("result");
+    let writers: &[&[&str]] = &[
+        &["--profile", "share", "export", "--output", "result"],
+        #[cfg(feature = "analysis")]
+        &["--profile", "share", "run", "--output-dir", "result"],
+    ];
+
+    for malformed in [
+        r#"{"profiles":{"share":{"redact":"ALL"}},"repos":{}}"#,
+        r#"{"profiles":"#,
+    ] {
+        std::fs::write(&legacy, malformed)?;
+        std::fs::write(&selected_config, "[view.share]\nmin_code = 1\n")?;
+        for args in writers {
+            let output = run(args)?;
+            let stderr = std::str::from_utf8(&output.stderr)?;
+            anyhow::ensure!(
+                output.status.code() == Some(2)
+                    && output.stdout.is_empty()
+                    && !destination.exists()
+                    && stderr.contains("Cannot determine the redaction mode")
+                    && stderr.contains("Failed to parse legacy JSON configuration")
+                    && stderr.contains(legacy.to_string_lossy().as_ref())
+                    && !stderr.contains("Hints:"),
+                "unreadable legacy redaction must fail closed: {args:?}: {output:?}"
+            );
+        }
+
+        // The legacy file cannot matter without its profile, or when the CLI
+        // or TOML supplies the mode.
+        let unaffected: [&[&str]; 2] = [
+            &["export"],
+            &["--profile", "share", "export", "--redact", "none"],
+        ];
+        for args in unaffected {
+            let output = run(args)?;
+            anyhow::ensure!(
+                export_redact_stdout(&output)?.contains("private_area"),
+                "unrelated legacy failure changed {args:?}: {output:?}"
+            );
+        }
+        for config in [
+            "[view.share]\nredact = \"all\"\n",
+            "[export]\nredact = \"all\"\n[view.share]\n",
+        ] {
+            std::fs::write(&selected_config, config)?;
+            let output = run(&["--profile", "share", "export"])?;
+            anyhow::ensure!(
+                !export_redact_stdout(&output)?.contains("private_area"),
+                "TOML redaction was not applied for {config:?}: {output:?}"
+            );
+        }
+    }
+    Ok(())
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn unusable_selectors_stop_export_and_run_before_output() -> anyhow::Result<()> {
+    use std::ffi::OsStr;
+    use std::os::unix::ffi::OsStrExt;
+
+    let dir = tempfile::tempdir()?;
+    let repo = dir.path().join("ordinary-repo");
+    export_redact_fixture(&repo)?;
+    let config = "[export]\nredact = \"all\"\n[view.share]\nmin_code = 1\n";
+    let selected_config = dir.path().join("selected.toml");
+    std::fs::write(&selected_config, "[view.share]\nredact = \"all\"\n")?;
+    let writers: &[&[&str]] = &[
+        &["export", "--output", "result"],
+        #[cfg(feature = "analysis")]
+        &["run", "--output-dir", "result"],
+    ];
+    let rejected = |source: &str, value: &OsStr, output: std::process::Output| {
+        let expected = format!(
+            "Error: Invalid {source} value {value:?}; expected UTF-8 text without control characters. Correct or remove it, then retry.\n"
+        );
+        anyhow::ensure!(
+            output.status.code() == Some(2)
+                && output.stdout.is_empty()
+                && String::from_utf8_lossy(&output.stderr) == expected
+                && !repo.join("result").exists(),
+            "unusable {source} must stop before output: {output:?}"
+        );
+        Ok(())
+    };
+
+    // Both names belong to real files that request redaction.
+    for name in [b"rate_limit-\xff.toml".as_slice(), b"base ref-\x01.toml"] {
+        let path = dir.path().join(OsStr::from_bytes(name));
+        std::fs::write(&path, config)?;
+        for args in writers {
+            let output = first_use_command(&repo, &path).args(*args).output()?;
+            rejected("TOKMD_CONFIG", path.as_os_str(), output)?;
+        }
+    }
+    for value in [b"share\xff".as_slice(), b"sha\x01re"] {
+        let value = OsStr::from_bytes(value);
+        for args in writers {
+            let output = first_use_command(&repo, &selected_config)
+                .env("TOKMD_PROFILE", value)
+                .args(*args)
+                .output()?;
+            rejected("TOKMD_PROFILE", value, output)?;
+        }
+    }
+    for args in writers {
+        // The environment must not stand in for an unusable command-line choice.
+        let output = first_use_command(&repo, &selected_config)
+            .env("TOKMD_PROFILE", "share")
+            .args(["--profile", "sha\x01re"])
+            .args(*args)
+            .output()?;
+        rejected("--profile", OsStr::new("sha\x01re"), output)?;
+    }
+
+    // A usable --profile supersedes the variable, and blank still means unset.
+    let superseded = first_use_command(&repo, &selected_config)
+        .env("TOKMD_PROFILE", OsStr::from_bytes(b"share\xff"))
+        .args(["--profile", "share", "export"])
+        .output()?;
+    anyhow::ensure!(
+        !export_redact_stdout(&superseded)?.contains("private_area"),
+        "--profile did not supersede TOKMD_PROFILE: {superseded:?}"
+    );
+    let blank = profile_selection_command(&repo, std::path::Path::new(" "), dir.path())
+        .env("TOKMD_PROFILE", " ")
+        .args(["--profile", "", "export"])
+        .output()?;
+    anyhow::ensure!(
+        export_redact_stdout(&blank)?.contains("private_area/sample.rs"),
+        "blank selectors must stay unset: {blank:?}"
+    );
+    Ok(())
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn unsearchable_legacy_redaction_stops_export_and_run_before_output() -> anyhow::Result<()> {
+    use std::os::unix::fs::PermissionsExt;
+
+    let dir = tempfile::tempdir()?;
+    let repo = dir.path().join("ordinary-repo");
+    export_redact_fixture(&repo)?;
+    let selected_config = dir.path().join("selected.toml");
+    let user_config = dir.path().join("user-config");
+    let locked = user_config.join("tokmd");
+    let legacy = locked.join("config.json");
+    std::fs::create_dir_all(&locked)?;
+    std::fs::write(
+        &legacy,
+        r#"{"profiles":{"share":{"redact":"all"}},"repos":{}}"#,
+    )?;
+    let run = |config: &str, args: &[&str]| -> anyhow::Result<std::process::Output> {
+        std::fs::write(&selected_config, config)?;
+        std::fs::set_permissions(&locked, std::fs::Permissions::from_mode(0o000))?;
+        let output = profile_selection_command(&repo, &selected_config, &user_config)
+            .args(args)
+            .output();
+        std::fs::set_permissions(&locked, std::fs::Permissions::from_mode(0o700))?;
+        Ok(output?)
+    };
+    std::fs::set_permissions(&locked, std::fs::Permissions::from_mode(0o000))?;
+    // Root can search any directory, so the condition cannot be produced there.
+    let enforced = legacy
+        .symlink_metadata()
+        .is_err_and(|error| error.kind() == std::io::ErrorKind::PermissionDenied);
+    std::fs::set_permissions(&locked, std::fs::Permissions::from_mode(0o700))?;
+    if !enforced {
+        return Ok(());
+    }
+
+    let note = format!("note: skipped config location {}: ", legacy.display());
+    let writers: &[&[&str]] = &[
+        &["--profile", "share", "export", "--output", "result"],
+        #[cfg(feature = "analysis")]
+        &["--profile", "share", "run", "--output-dir", "result"],
+    ];
+    for args in writers {
+        let output = run("[view.share]\nmin_code = 1\n", args)?;
+        let stderr = std::str::from_utf8(&output.stderr)?;
+        anyhow::ensure!(
+            output.status.code() == Some(2)
+                && output.stdout.is_empty()
+                && !repo.join("result").exists()
+                && stderr.starts_with(&note)
+                && stderr.contains("Cannot determine the redaction mode")
+                && stderr.contains("Failed to read legacy JSON configuration")
+                && !stderr.contains("Hints:"),
+            "unsearchable legacy redaction must fail closed: {args:?}: {output:?}"
+        );
+    }
+
+    // The hidden file cannot matter without its profile, to a command that
+    // never redacts, or when the CLI or TOML supplies the mode.
+    let view = "[view.share]\nmin_code = 1\n";
+    let unaffected: [(&str, &[&str], bool); 5] = [
+        (view, &["export"], true),
+        (view, &["--profile", "share", "module"], true),
+        (
+            view,
+            &["--profile", "share", "export", "--redact", "none"],
+            true,
+        ),
+        (
+            "[view.share]\nredact = \"all\"\n",
+            &["--profile", "share", "export"],
+            false,
+        ),
+        (
+            "[export]\nredact = \"all\"\n[view.share]\n",
+            &["--profile", "share", "export"],
+            false,
+        ),
+    ];
+    for (config, args, visible) in unaffected {
+        let output = run(config, args)?;
+        let stderr = std::str::from_utf8(&output.stderr)?;
+        anyhow::ensure!(
+            output.status.success()
+                && stderr.starts_with(&note)
+                && stderr.lines().count() == 1
+                && String::from_utf8_lossy(&output.stdout).contains("private_area") == visible,
+            "unsearchable legacy location changed {args:?} for {config:?}: {output:?}"
+        );
+    }
+    Ok(())
+}
+
+#[cfg(target_os = "linux")]
+fn discovered_config_command(
+    repo: &std::path::Path,
+    user_config: &std::path::Path,
+) -> assert_cmd::Command {
+    let mut command = profile_selection_command(repo, repo, user_config);
+    command.env_remove("TOKMD_CONFIG");
+    command
+}
+
+#[test]
+#[cfg(target_os = "linux")]
+fn discovered_config_below_a_file_is_absent() -> anyhow::Result<()> {
+    let dir = tempfile::tempdir()?;
+    let source = dir.path().join("sample.rs");
+    std::fs::write(&source, "pub fn one() {}\npub fn two() {}\n")?;
+    let output = discovered_config_command(dir.path(), &source)
+        .args(["lang", "--format", "json"])
+        .arg(&source)
+        .output()?;
+    first_use_json_with_files(&output, false)?;
+    Ok(())
+}
+
+#[test]
+#[cfg(target_os = "linux")]
+fn unsearchable_discovered_config_is_absent_with_one_note() -> anyhow::Result<()> {
+    use std::os::unix::fs::PermissionsExt;
+
+    let dir = tempfile::tempdir()?;
+    let locked = dir.path().join("locked");
+    let repo = locked.join("nested/repo");
+    let outside = dir.path().join("outside");
+    let absent = dir.path().join("absent");
+    std::fs::create_dir_all(&repo)?;
+    std::fs::create_dir(&outside)?;
+    std::fs::write(repo.join("sample.rs"), "pub fn one() {}\n")?;
+    let selected = locked.join("selected.toml");
+    std::fs::write(&selected, "")?;
+    let local = dir.path().join("local");
+    std::fs::create_dir(&local)?;
+    std::fs::write(local.join("tokmd.toml"), "")?;
+
+    std::fs::set_permissions(&locked, std::fs::Permissions::from_mode(0o000))?;
+    // Root can search any directory, so the condition cannot be produced there.
+    let enforced = selected
+        .symlink_metadata()
+        .is_err_and(|error| error.kind() == std::io::ErrorKind::PermissionDenied);
+    let user_config = discovered_config_command(&outside, &locked)
+        .args(["lang", "--format", "json"])
+        .output();
+    // The local TOML ends TOML discovery, leaving only the legacy JSON probe.
+    let legacy = discovered_config_command(&local, &locked)
+        .arg("--show-config")
+        .output();
+    let explicit = discovered_config_command(&outside, &absent)
+        .env("TOKMD_CONFIG", &selected)
+        .arg("--show-config")
+        .output();
+    std::fs::set_permissions(&locked, std::fs::Permissions::from_mode(0o700))?;
+    // The working directory must be entered before its ancestor is locked.
+    let ancestor = assert_cmd::Command::new("sh")
+        .args(["-c", "chmod 0 ../.. && exec \"$0\" --show-config"])
+        .arg(env!("CARGO_BIN_EXE_tokmd"))
+        .current_dir(&repo)
+        .env_remove("TOKMD_CONFIG")
+        .env_remove("TOKMD_PROFILE")
+        .env("XDG_CONFIG_HOME", &absent)
+        .output();
+    std::fs::set_permissions(&locked, std::fs::Permissions::from_mode(0o700))?;
+    if !enforced {
+        return Ok(());
+    }
+
+    for (output, skipped) in [
+        (user_config?, locked.join("tokmd/tokmd.toml")),
+        (legacy?, locked.join("tokmd/config.json")),
+        (ancestor?, repo.join("tokmd.toml")),
+    ] {
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        anyhow::ensure!(
+            output.status.success()
+                && !output.stdout.is_empty()
+                && stderr.lines().count() == 1
+                && stderr.starts_with(&format!(
+                    "note: skipped config location {}: ",
+                    skipped.display()
+                )),
+            "unsearchable location must be skipped with one note: {output:?}"
+        );
+    }
+    let explicit = explicit?;
+    anyhow::ensure!(
+        explicit.status.code() == Some(1)
+            && explicit.stdout.is_empty()
+            && String::from_utf8_lossy(&explicit.stderr)
+                .contains(selected.to_string_lossy().as_ref()),
+        "TOKMD_CONFIG must stay a hard error: {explicit:?}"
+    );
+    Ok(())
+}
+
+#[test]
+#[cfg(target_os = "linux")]
+fn existing_discovered_config_that_cannot_load_stays_an_error() -> anyhow::Result<()> {
+    let dir = tempfile::tempdir()?;
+    let repo = dir.path().join("repo");
+    let user_config = dir.path().join("user-config");
+    std::fs::create_dir(&repo)?;
+    std::fs::create_dir_all(user_config.join("tokmd"))?;
+    let blocker = dir.path().join("blocker");
+    std::fs::write(&blocker, "")?;
+    for config in [
+        repo.join("tokmd.toml"),
+        user_config.join("tokmd/tokmd.toml"),
+    ] {
+        // The link exists, but its target fails with the same error as a bad parent.
+        std::os::unix::fs::symlink(blocker.join("target.toml"), &config)?;
+        let output = discovered_config_command(&repo, &user_config)
+            .arg("--show-config")
+            .output()?;
+        anyhow::ensure!(
+            output.status.code() == Some(1)
+                && output.stdout.is_empty()
+                && String::from_utf8_lossy(&output.stderr)
+                    .contains(config.to_string_lossy().as_ref()),
+            "existing unreadable config must stop the CLI: {output:?}"
+        );
+        std::fs::remove_file(&config)?;
+    }
+    Ok(())
+}
+
+#[test]
+#[cfg(target_os = "linux")]
+fn malformed_user_config_error_follows_the_skipped_location_note() -> anyhow::Result<()> {
+    use std::os::unix::fs::PermissionsExt;
+
+    let dir = tempfile::tempdir()?;
+    let locked = dir.path().join("locked");
+    let repo = locked.join("nested/repo");
+    let user_config = dir.path().join("user-config");
+    std::fs::create_dir_all(&repo)?;
+    std::fs::create_dir_all(user_config.join("tokmd"))?;
+    let malformed = user_config.join("tokmd/tokmd.toml");
+    std::fs::write(&malformed, "not = [valid")?;
+    // The working directory must be entered before its ancestor is locked.
+    let output = assert_cmd::Command::new("sh")
+        .args(["-c", "chmod 0 ../.. && exec \"$0\" --show-config"])
+        .arg(env!("CARGO_BIN_EXE_tokmd"))
+        .current_dir(&repo)
+        .env_remove("TOKMD_CONFIG")
+        .env_remove("TOKMD_PROFILE")
+        .env("XDG_CONFIG_HOME", &user_config)
+        .output();
+    // Root can search any directory, so the condition cannot be produced there.
+    let enforced = repo
+        .symlink_metadata()
+        .is_err_and(|error| error.kind() == std::io::ErrorKind::PermissionDenied);
+    std::fs::set_permissions(&locked, std::fs::Permissions::from_mode(0o700))?;
+    if !enforced {
+        return Ok(());
+    }
+
+    let output = output?;
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    anyhow::ensure!(
+        output.status.code() == Some(1)
+            && output.stdout.is_empty()
+            && stderr.starts_with(&format!(
+                "note: skipped config location {}: ",
+                repo.join("tokmd.toml").display()
+            ))
+            && stderr.contains(malformed.to_string_lossy().as_ref()),
+        "expected the skipped location and the malformed file: {output:?}"
+    );
+    Ok(())
+}
+
+#[test]
+#[cfg(target_os = "linux")]
+fn fatal_toml_error_does_not_wait_for_legacy_json() -> anyhow::Result<()> {
+    let dir = tempfile::tempdir()?;
+    let config = dir.path().join("tokmd");
+    std::fs::create_dir(&config)?;
+    // Opening the legacy FIFO without a writer would block the TOML diagnostic.
+    assert_cmd::Command::new("mkfifo")
+        .arg(config.join("config.json"))
+        .assert()
+        .success();
+    let malformed = dir.path().join("bad.toml");
+    std::fs::write(&malformed, "not = [valid")?;
+    for selected in [malformed, dir.path().join("missing.toml")] {
+        let output = profile_selection_command(dir.path(), &selected, dir.path())
+            .arg("--show-config")
+            .timeout(std::time::Duration::from_secs(5))
+            .output()?;
+        anyhow::ensure!(
+            output.status.code() == Some(1)
+                && output.stdout.is_empty()
+                && String::from_utf8_lossy(&output.stderr)
+                    .contains(selected.to_string_lossy().as_ref()),
+            "expected an immediate error for the selected TOML: {output:?}"
+        );
+    }
     Ok(())
 }

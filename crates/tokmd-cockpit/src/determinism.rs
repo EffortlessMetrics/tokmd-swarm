@@ -70,13 +70,17 @@ pub fn hash_files_from_walk(root: &Path, exclude_rel: &[&str]) -> Result<String>
             continue;
         }
         if let Ok(rel) = entry.path().strip_prefix(root) {
+            // Compare native paths before normalization. A literal Unix
+            // backslash in the receipt name is not a directory separator.
+            if exclude_rel.iter().any(|ex| rel == Path::new(ex)) {
+                continue;
+            }
             let normalized = normalize(&rel.to_string_lossy());
 
-            // Hard-skip generated directories + explicit exclusions
+            // Hard-skip generated directories
             if normalized.starts_with(".tokmd/")
                 || normalized.starts_with("target/")
                 || normalized.starts_with(".git/")
-                || exclude_rel.iter().any(|ex| normalized == *ex)
             {
                 continue;
             }

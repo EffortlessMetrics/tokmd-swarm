@@ -1,0 +1,3 @@
+component: CLI
+kind: documentation
+body: "Complexity results can leave out a source file whose scanned text is not valid UTF-8 or contains NUL bytes while the report status stays `complete`. The technical debt ratio and maintainability index also count code in selected files that have no complexity results. Adding a large JSON file can lower the debt ratio although no source changed. Compare these scores only between reports with the same file selection, limits and tokmd version."

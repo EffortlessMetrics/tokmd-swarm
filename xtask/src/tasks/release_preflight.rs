@@ -116,6 +116,55 @@ pub fn run(args: ReleasePreflightArgs) -> Result<()> {
     Ok(())
 }
 
+/// Rebuild an archived decision using the same producer rules and command order.
+pub(crate) fn reaggregate_archive_input(
+    bytes: &[u8],
+    observations: &[u8],
+) -> Result<ReleasePreflightReceipt> {
+    let input: PreflightInput =
+        serde_json::from_slice(bytes).context("parse v2 preflight input")?;
+    if input.expected_version.trim() != input.expected_version {
+        bail!("noncanonical preflight expected_version");
+    }
+    // Admission is stricter than the historical producer CLI, which normalizes log separators.
+    for command in &input.commands {
+        let log = format!("logs/{}.log", command.id);
+        if command.log.as_deref() != Some(log.as_str()) {
+            bail!("noncanonical preflight command log");
+        }
+    }
+    // serde rejects duplicate known fields and wrong scalar types. Round-tripping also
+    // catches unknown fields. Older valid input can omit the optional detail field.
+    let mut recorded: serde_json::Value = serde_json::from_slice(bytes)?;
+    if let Some(commands) = recorded
+        .get_mut("commands")
+        .and_then(serde_json::Value::as_array_mut)
+    {
+        // The workflow builds input.json with jq -s from this exact stream.
+        // Check the raw rows before normalizing optional detail fields.
+        let mut lines = std::str::from_utf8(observations)?.lines();
+        for row in commands {
+            let line = lines
+                .next()
+                .context("missing archived command observation")?;
+            let _: CommandResult = serde_json::from_str(line)?;
+            if *row != serde_json::from_str::<serde_json::Value>(line)? {
+                bail!("preflight observation differs from the aggregate input");
+            }
+            if let Some(fields) = row.as_object_mut() {
+                fields.entry("detail").or_insert(serde_json::Value::Null);
+            }
+        }
+        if lines.next().is_some() {
+            bail!("unexpected extra archived command observation");
+        }
+    }
+    if recorded != serde_json::to_value(&input)? {
+        bail!("unexpected preflight input structure");
+    }
+    aggregate(input)
+}
+
 fn aggregate(input: PreflightInput) -> Result<ReleasePreflightReceipt> {
     if input.schema != INPUT_SCHEMA || input.schema_version != SCHEMA_VERSION {
         bail!("release preflight input schema must be `{INPUT_SCHEMA}` version {SCHEMA_VERSION}");
@@ -127,6 +176,12 @@ fn aggregate(input: PreflightInput) -> Result<ReleasePreflightReceipt> {
     }
     if !matches!(input.release_kind.as_str(), "rc" | "stable") {
         bail!("release preflight release_kind must be `rc` or `stable`");
+    }
+
+    if super::release_status::release_kind(input.expected_version.trim())
+        != Some(input.release_kind.as_str())
+    {
+        bail!("release preflight expected_version does not match release_kind");
     }
 
     let mut by_id = BTreeMap::new();
@@ -249,6 +304,9 @@ fn aggregate(input: PreflightInput) -> Result<ReleasePreflightReceipt> {
         command.id == "identity_check" && command.status == CommandStatus::Passed
     });
     if identity_passed {
+        if source_sha == affected_base_sha {
+            bail!("release preflight affected base must differ from source");
+        }
         validate_sha("resolved_source_sha", &input.resolved_source_sha)?;
         validate_sha(
             "resolved_affected_base_sha",
@@ -582,6 +640,28 @@ mod tests {
     }
 
     #[test]
+    fn repeated_preflight_commit_cannot_pass_but_preserves_a_failed_identity() -> Result<()> {
+        let mut candidate = input(passed_commands())?;
+        candidate
+            .affected_base_sha
+            .clone_from(&candidate.source_sha);
+        candidate
+            .resolved_affected_base_sha
+            .clone_from(&candidate.source_sha);
+        ensure!(aggregate(candidate.clone()).is_err());
+        let identity = candidate
+            .commands
+            .iter_mut()
+            .find(|c| c.id == "identity_check")
+            .ok_or_else(|| anyhow::anyhow!("identity fixture is missing"))?;
+        identity.status = CommandStatus::Failed;
+        let receipt = aggregate(candidate)?;
+        ensure!(receipt.overall == CommandStatus::Failed);
+        ensure!(receipt.source_sha == receipt.affected_base_sha);
+        Ok(())
+    }
+
+    #[test]
     fn failed_identity_still_emits_non_green_receipt() -> Result<()> {
         let mut commands = passed_commands()
             .as_array()
@@ -625,6 +705,34 @@ mod tests {
                 command(CommandStatus::Cancelled),
             ]) == CommandStatus::Failed
         );
+        Ok(())
+    }
+
+    #[test]
+    fn preflight_kind_and_version_must_identify_the_same_release_train() -> Result<()> {
+        for (version, kind, accepted) in [
+            ("1.15.0", "stable", true),
+            ("1.15.0", "rc", false),
+            ("1.16.0-rc.1", "rc", true),
+            ("1.16.0-rc.1", "stable", false),
+            ("1.16.0-rc.01", "rc", false),
+            ("1.16.0-beta.1", "rc", false),
+            ("1.16.0+build", "stable", false),
+            ("v1.16.0", "stable", false),
+        ] {
+            let mut candidate = input(passed_commands())?;
+            candidate.expected_version = version.to_owned();
+            candidate.release_kind = kind.to_owned();
+            let result = aggregate(candidate);
+            if accepted {
+                ensure!(result?.overall == CommandStatus::Passed);
+            } else {
+                let error = result
+                    .err()
+                    .context("a contradictory version and release kind passed")?;
+                ensure!(error.to_string().contains("does not match release_kind"));
+            }
+        }
         Ok(())
     }
 

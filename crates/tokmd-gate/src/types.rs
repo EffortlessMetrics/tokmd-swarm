@@ -321,10 +321,35 @@ pub struct RatchetConfig {
     pub allow_missing_current: bool,
 }
 
+/// The `[gate]` table of a `tokmd.toml`, as far as ratchets are concerned.
+#[derive(Default, Deserialize)]
+#[serde(default)]
+struct GateTable {
+    ratchet: Vec<RatchetRule>,
+    fail_fast: bool,
+    allow_missing_baseline: bool,
+    allow_missing_current: bool,
+}
+
+#[derive(Deserialize)]
+struct GateFile {
+    #[serde(default)]
+    gate: GateTable,
+}
+
 impl RatchetConfig {
     /// Parse ratchet config from TOML string.
+    ///
+    /// Rules may use the standalone `[[rules]]` form or the `[[gate.ratchet]]`
+    /// form shared with `tokmd.toml`. Rules from both forms are kept.
     pub fn from_toml(s: &str) -> Result<Self, GateError> {
-        Ok(toml::from_str(s)?)
+        let mut config: Self = toml::from_str(s)?;
+        let GateFile { gate } = toml::from_str(s)?;
+        config.rules.extend(gate.ratchet);
+        config.fail_fast |= gate.fail_fast;
+        config.allow_missing_baseline |= gate.allow_missing_baseline;
+        config.allow_missing_current |= gate.allow_missing_current;
+        Ok(config)
     }
 
     /// Load ratchet config from a TOML file.

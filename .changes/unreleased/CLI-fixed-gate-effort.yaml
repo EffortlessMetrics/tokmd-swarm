@@ -1,0 +1,3 @@
+component: CLI
+kind: fixed
+body: "`tokmd gate` now requests effort for scans with `--preset estimate` or `--preset bun-ub`. A policy that previously reported a missing effort field can now evaluate its value. If an export removed path information by redacting names, stripping a prefix or omitting metadata, analysis now warns and omits the estimate. A gate sees a missing field. Saved analysis receipts are unchanged."

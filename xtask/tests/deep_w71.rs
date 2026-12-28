@@ -3,34 +3,24 @@
 //! Covers: boundaries-check logic, docs check logic, publish plan ordering,
 //! version bump logic, schema version detection, and deterministic output.
 
+#[path = "support/xtask.rs"]
+mod xtask_cli;
+use xtask_cli::run_xtask;
+
+#[path = "support/analysis.rs"]
+mod analysis;
+#[path = "support/members.rs"]
+mod members;
+use anyhow::Context;
 use std::collections::BTreeSet;
 use std::path::PathBuf;
-use std::process::Command;
 
 // ---------------------------------------------------------------------------
 // Helpers
 // ---------------------------------------------------------------------------
 
 fn workspace_root() -> PathBuf {
-    let manifest_dir = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
-    manifest_dir.parent().unwrap().to_path_buf()
-}
-
-fn run_xtask(args: &[&str]) -> (String, String, bool) {
-    let root = workspace_root();
-    let output = Command::new("cargo")
-        .arg("run")
-        .arg("-q")
-        .arg("-p")
-        .arg("xtask")
-        .arg("--")
-        .args(args)
-        .current_dir(&root)
-        .output()
-        .expect("failed to run cargo xtask");
-    let stdout = String::from_utf8_lossy(&output.stdout).to_string();
-    let stderr = String::from_utf8_lossy(&output.stderr).to_string();
-    (stdout, stderr, output.status.success())
+    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("..")
 }
 
 /// Parse the publish plan output and extract crate names in order.
@@ -48,8 +38,7 @@ fn parse_publish_order(stdout: &str) -> Vec<String> {
             {
                 break;
             }
-            if let Some(dot_pos) = trimmed.find(". ") {
-                let name_part = &trimmed[dot_pos + 2..];
+            if let Some((_, name_part)) = trimmed.split_once(". ") {
                 let name = name_part.split_whitespace().next().unwrap_or("");
                 if !name.is_empty() {
                     result.push(name.to_string());
@@ -60,9 +49,9 @@ fn parse_publish_order(stdout: &str) -> Vec<String> {
     result
 }
 
-fn read_root_cargo_toml() -> toml::Table {
-    let content = std::fs::read_to_string(workspace_root().join("Cargo.toml")).unwrap();
-    toml::from_str(&content).unwrap()
+fn read_root_cargo_toml() -> anyhow::Result<toml::Table> {
+    let content = std::fs::read_to_string(workspace_root().join("Cargo.toml"))?;
+    toml::from_str(&content).context("parse root Cargo.toml")
 }
 
 // ===========================================================================
@@ -70,69 +59,64 @@ fn read_root_cargo_toml() -> toml::Table {
 // ===========================================================================
 
 #[test]
-fn boundaries_check_succeeds_on_current_repo() {
-    let (stdout, stderr, success) = run_xtask(&["boundaries-check"]);
+fn boundaries_check_succeeds_on_current_repo() -> std::io::Result<()> {
+    let (stdout, stderr, success) = run_xtask(&["boundaries-check"])?;
     assert!(success, "boundaries-check failed. stderr: {stderr}");
     assert!(
         stdout.contains("OK"),
         "should print success message: {stdout}"
     );
+    Ok(())
 }
 
 #[test]
-fn boundaries_forbidden_list_is_not_empty() {
-    let src = std::fs::read_to_string(workspace_root().join("xtask/src/tasks/boundaries_check.rs"))
-        .unwrap();
+fn boundaries_forbidden_list_is_not_empty() -> anyhow::Result<()> {
+    let src =
+        std::fs::read_to_string(workspace_root().join("xtask/src/tasks/boundaries_check.rs"))?;
     assert!(
         src.contains("ci/proof.toml"),
         "boundaries checker should read the proof policy"
     );
-    let policy = std::fs::read_to_string(workspace_root().join("ci/proof.toml")).unwrap();
+    let policy = std::fs::read_to_string(workspace_root().join("ci/proof.toml"))?;
     assert!(
         policy.contains("\"tokmd-config\""),
         "proof policy must forbid retired tokmd-config"
     );
+    Ok(())
 }
 
 #[test]
-fn boundaries_checks_all_dep_tables() {
-    let src = std::fs::read_to_string(workspace_root().join("xtask/src/tasks/boundaries_check.rs"))
-        .unwrap();
+fn boundaries_checks_all_dep_tables() -> anyhow::Result<()> {
+    let src =
+        std::fs::read_to_string(workspace_root().join("xtask/src/tasks/boundaries_check.rs"))?;
     for table in &["dependencies", "dev-dependencies", "build-dependencies"] {
         assert!(
             src.contains(table),
             "boundaries checker should inspect [{table}]"
         );
     }
+    Ok(())
 }
 
 #[test]
-fn boundaries_only_scans_analysis_crates() {
-    let src = std::fs::read_to_string(workspace_root().join("xtask/src/tasks/boundaries_check.rs"))
-        .unwrap();
+fn boundaries_only_scans_analysis_crates() -> anyhow::Result<()> {
+    let src =
+        std::fs::read_to_string(workspace_root().join("xtask/src/tasks/boundaries_check.rs"))?;
     assert!(
         src.contains("tokmd-analysis"),
         "boundaries check should filter for analysis crates"
     );
+    Ok(())
 }
 
 #[test]
-fn boundaries_analysis_crates_have_src_dir() {
+fn boundaries_analysis_crates_have_src_dir() -> anyhow::Result<()> {
     let root = workspace_root();
     let crates_dir = root.join("crates");
     let mut checked = 0u32;
 
-    for entry in std::fs::read_dir(&crates_dir)
-        .unwrap()
-        .filter_map(|e| e.ok())
-    {
+    for entry in analysis::directories(&crates_dir)? {
         let name = entry.file_name().to_string_lossy().to_string();
-        if !name.starts_with("tokmd-analysis") {
-            continue;
-        }
-        if !entry.path().is_dir() {
-            continue;
-        }
         assert!(
             entry.path().join("src").exists(),
             "{name} should have a src/ directory"
@@ -140,27 +124,19 @@ fn boundaries_analysis_crates_have_src_dir() {
         checked += 1;
     }
     assert!(checked > 0, "should check at least one analysis crate");
+    Ok(())
 }
 
 #[test]
-fn boundaries_no_analysis_crate_depends_on_cli() {
+fn boundaries_no_analysis_crate_depends_on_cli() -> anyhow::Result<()> {
     let root = workspace_root();
     let crates_dir = root.join("crates");
 
-    for entry in std::fs::read_dir(&crates_dir)
-        .unwrap()
-        .filter_map(|e| e.ok())
-    {
+    for entry in analysis::directories(&crates_dir)? {
         let name = entry.file_name().to_string_lossy().to_string();
-        if !name.starts_with("tokmd-analysis") {
-            continue;
-        }
         let cargo_toml = entry.path().join("Cargo.toml");
-        if !cargo_toml.exists() {
-            continue;
-        }
-        let content = std::fs::read_to_string(&cargo_toml).unwrap();
-        let table: toml::Table = toml::from_str(&content).unwrap();
+        let content = std::fs::read_to_string(&cargo_toml)?;
+        let table: toml::Table = toml::from_str(&content)?;
 
         for dep_table in &["dependencies", "dev-dependencies", "build-dependencies"] {
             if let Some(toml::Value::Table(deps)) = table.get(*dep_table) {
@@ -172,6 +148,7 @@ fn boundaries_no_analysis_crate_depends_on_cli() {
             }
         }
     }
+    Ok(())
 }
 
 // ===========================================================================
@@ -185,19 +162,18 @@ fn docs_reference_cli_file_exists() {
 }
 
 #[test]
-fn docs_help_markers_all_paired() {
+fn docs_help_markers_all_paired() -> anyhow::Result<()> {
     let path = workspace_root().join("docs/reference-cli.md");
-    let content = std::fs::read_to_string(&path).unwrap();
+    let content = std::fs::read_to_string(&path)?;
 
     let mut open_markers = Vec::new();
     for line in content.lines() {
-        if let Some(start) = line.find("<!-- HELP: ") {
+        if let Some((_, after)) = line.split_once("<!-- HELP: ") {
             if line.contains("<!-- /HELP:") {
                 continue;
             }
-            let after = &line[start + 11..];
-            if let Some(end) = after.find(" -->") {
-                open_markers.push(after[..end].to_string());
+            if let Some((cmd, _)) = after.split_once(" -->") {
+                open_markers.push(cmd.to_string());
             }
         }
     }
@@ -213,12 +189,13 @@ fn docs_help_markers_all_paired() {
         !open_markers.is_empty(),
         "should have at least one HELP marker pair"
     );
+    Ok(())
 }
 
 #[test]
-fn docs_markers_cover_known_commands() {
+fn docs_markers_cover_known_commands() -> anyhow::Result<()> {
     let path = workspace_root().join("docs/reference-cli.md");
-    let content = std::fs::read_to_string(&path).unwrap();
+    let content = std::fs::read_to_string(&path)?;
 
     let required_commands = ["lang", "cockpit", "sensor", "gate"];
     for cmd in &required_commands {
@@ -228,11 +205,12 @@ fn docs_markers_cover_known_commands() {
             "reference-cli.md should have marker for {cmd}"
         );
     }
+    Ok(())
 }
 
 #[test]
-fn docs_check_mode_either_passes_or_reports_drift() {
-    let (stdout, stderr, success) = run_xtask(&["docs", "--check"]);
+fn docs_check_mode_either_passes_or_reports_drift() -> std::io::Result<()> {
+    let (stdout, stderr, success) = run_xtask(&["docs", "--check"])?;
     if success {
         assert!(
             stdout.contains("up to date"),
@@ -244,11 +222,12 @@ fn docs_check_mode_either_passes_or_reports_drift() {
             "failure should mention drift: {stderr}"
         );
     }
+    Ok(())
 }
 
 #[test]
-fn docs_task_normalizes_crlf_and_exe_suffix() {
-    let src = std::fs::read_to_string(workspace_root().join("xtask/src/tasks/docs.rs")).unwrap();
+fn docs_task_normalizes_crlf_and_exe_suffix() -> anyhow::Result<()> {
+    let src = std::fs::read_to_string(workspace_root().join("xtask/src/tasks/docs.rs"))?;
     assert!(
         src.contains(r#"replace("\r\n", "\n")"#),
         "docs task should normalize CRLF"
@@ -257,6 +236,7 @@ fn docs_task_normalizes_crlf_and_exe_suffix() {
         src.contains(r#"replace("tokmd.exe", "tokmd")"#),
         "docs task should normalize .exe suffix"
     );
+    Ok(())
 }
 
 // ===========================================================================
@@ -264,8 +244,8 @@ fn docs_task_normalizes_crlf_and_exe_suffix() {
 // ===========================================================================
 
 #[test]
-fn publish_plan_tier0_before_tier1() {
-    let (stdout, _, _) = run_xtask(&["publish", "--plan"]);
+fn publish_plan_tier0_before_tier1() -> std::io::Result<()> {
+    let (stdout, _, _) = run_xtask(&["publish", "--plan"])?;
     let order = parse_publish_order(&stdout);
     let types_pos = order.iter().position(|n| n == "tokmd-types");
     let scan_pos = order.iter().position(|n| n == "tokmd-scan");
@@ -277,22 +257,24 @@ fn publish_plan_tier0_before_tier1() {
     if let (Some(t), Some(m)) = (types_pos, model_pos) {
         assert!(t < m, "tokmd-types must come before tokmd-model");
     }
+    Ok(())
 }
 
 #[test]
-fn publish_plan_format_after_scan() {
-    let (stdout, _, _) = run_xtask(&["publish", "--plan"]);
+fn publish_plan_format_after_scan() -> std::io::Result<()> {
+    let (stdout, _, _) = run_xtask(&["publish", "--plan"])?;
     let order = parse_publish_order(&stdout);
     let scan_pos = order.iter().position(|n| n == "tokmd-scan");
     let format_pos = order.iter().position(|n| n == "tokmd-format");
     if let (Some(s), Some(f)) = (scan_pos, format_pos) {
         assert!(s < f, "tokmd-scan must come before tokmd-format");
     }
+    Ok(())
 }
 
 #[test]
-fn publish_plan_analysis_types_before_analysis() {
-    let (stdout, _, _) = run_xtask(&["publish", "--plan"]);
+fn publish_plan_analysis_types_before_analysis() -> std::io::Result<()> {
+    let (stdout, _, _) = run_xtask(&["publish", "--plan"])?;
     let order = parse_publish_order(&stdout);
     let at_pos = order.iter().position(|n| n == "tokmd-analysis-types");
     let a_pos = order.iter().position(|n| n == "tokmd-analysis");
@@ -302,22 +284,24 @@ fn publish_plan_analysis_types_before_analysis() {
             "tokmd-analysis-types must come before tokmd-analysis"
         );
     }
+    Ok(())
 }
 
 #[test]
-fn publish_plan_core_before_cli_binary() {
-    let (stdout, _, _) = run_xtask(&["publish", "--plan"]);
+fn publish_plan_core_before_cli_binary() -> std::io::Result<()> {
+    let (stdout, _, _) = run_xtask(&["publish", "--plan"])?;
     let order = parse_publish_order(&stdout);
     let core_pos = order.iter().position(|n| n == "tokmd-core");
     let cli_pos = order.iter().position(|n| n == "tokmd");
     if let (Some(c), Some(cli)) = (core_pos, cli_pos) {
         assert!(c < cli, "tokmd-core must come before tokmd");
     }
+    Ok(())
 }
 
 #[test]
-fn publish_plan_cli_is_last_or_near_last() {
-    let (stdout, _, _) = run_xtask(&["publish", "--plan"]);
+fn publish_plan_cli_is_last_or_near_last() -> std::io::Result<()> {
+    let (stdout, _, _) = run_xtask(&["publish", "--plan"])?;
     let order = parse_publish_order(&stdout);
     if let Some(cli_pos) = order.iter().position(|n| n == "tokmd") {
         // CLI should be in the last 3 positions (allowing for python/node)
@@ -327,11 +311,12 @@ fn publish_plan_cli_is_last_or_near_last() {
             order.len()
         );
     }
+    Ok(())
 }
 
 #[test]
-fn publish_plan_no_duplicates() {
-    let (stdout, _, _) = run_xtask(&["publish", "--plan"]);
+fn publish_plan_no_duplicates() -> std::io::Result<()> {
+    let (stdout, _, _) = run_xtask(&["publish", "--plan"])?;
     let order = parse_publish_order(&stdout);
     let unique: BTreeSet<&str> = order.iter().map(|s| s.as_str()).collect();
     assert_eq!(
@@ -339,11 +324,12 @@ fn publish_plan_no_duplicates() {
         unique.len(),
         "publish plan must not have duplicates"
     );
+    Ok(())
 }
 
 #[test]
-fn publish_plan_all_crates_start_with_tokmd() {
-    let (stdout, _, _) = run_xtask(&["publish", "--plan"]);
+fn publish_plan_all_crates_start_with_tokmd() -> std::io::Result<()> {
+    let (stdout, _, _) = run_xtask(&["publish", "--plan"])?;
     let order = parse_publish_order(&stdout);
     for name in &order {
         assert!(
@@ -351,11 +337,12 @@ fn publish_plan_all_crates_start_with_tokmd() {
             "unexpected crate in plan: {name}"
         );
     }
+    Ok(())
 }
 
 #[test]
-fn publish_plan_shows_flags_section() {
-    let (stdout, _, success) = run_xtask(&["publish", "--plan"]);
+fn publish_plan_shows_flags_section() -> std::io::Result<()> {
+    let (stdout, _, success) = run_xtask(&["publish", "--plan"])?;
     assert!(success);
     assert!(
         stdout.contains("Flags:"),
@@ -365,6 +352,7 @@ fn publish_plan_shows_flags_section() {
         stdout.contains("--dry-run:"),
         "plan output should show dry-run flag"
     );
+    Ok(())
 }
 
 // ===========================================================================
@@ -372,67 +360,73 @@ fn publish_plan_shows_flags_section() {
 // ===========================================================================
 
 #[test]
-fn bump_dry_run_shows_planned_changes() {
-    let (stdout, _, success) = run_xtask(&["bump", "99.88.77", "--dry-run"]);
+fn bump_dry_run_shows_planned_changes() -> std::io::Result<()> {
+    let (stdout, _, success) = run_xtask(&["bump", "99.88.77", "--dry-run"])?;
     assert!(success, "bump --dry-run should succeed");
     assert!(stdout.contains("Planned changes"));
     assert!(stdout.contains("DRY RUN"));
     assert!(stdout.contains("99.88.77"));
+    Ok(())
 }
 
 #[test]
-fn bump_rejects_invalid_semver() {
+fn bump_rejects_invalid_semver() -> std::io::Result<()> {
     let cases = ["1.0", "not.a.version", "1.0.0.0", ""];
     for bad in &cases {
-        let (_, stderr, success) = run_xtask(&["bump", bad, "--dry-run"]);
+        let (_, stderr, success) = run_xtask(&["bump", bad, "--dry-run"])?;
         assert!(
             !success,
             "bump should reject invalid version '{bad}'. stderr: {stderr}"
         );
     }
+    Ok(())
 }
 
 #[test]
-fn bump_dry_run_shows_current_and_new_version() {
-    let (stdout, _, success) = run_xtask(&["bump", "77.66.55", "--dry-run"]);
+fn bump_dry_run_shows_current_and_new_version() -> std::io::Result<()> {
+    let (stdout, _, success) = run_xtask(&["bump", "77.66.55", "--dry-run"])?;
     assert!(success);
     assert!(stdout.contains("Current version:"));
     assert!(stdout.contains("77.66.55"));
+    Ok(())
 }
 
 #[test]
-fn bump_dry_run_does_not_modify_files() {
+fn bump_dry_run_does_not_modify_files() -> std::io::Result<()> {
     let root = workspace_root();
-    let before = std::fs::read_to_string(root.join("Cargo.toml")).unwrap();
-    let (_, _, success) = run_xtask(&["bump", "99.99.99", "--dry-run"]);
+    let before = std::fs::read_to_string(root.join("Cargo.toml"))?;
+    let (_, _, success) = run_xtask(&["bump", "99.99.99", "--dry-run"])?;
     assert!(success);
-    let after = std::fs::read_to_string(root.join("Cargo.toml")).unwrap();
+    let after = std::fs::read_to_string(root.join("Cargo.toml"))?;
     assert_eq!(before, after, "dry-run should not modify Cargo.toml");
+    Ok(())
 }
 
 #[test]
-fn bump_schema_dry_run_shows_schema_updates() {
+fn bump_schema_dry_run_shows_schema_updates() -> std::io::Result<()> {
     let (stdout, _, success) = run_xtask(&[
         "bump",
         "99.99.99",
         "--dry-run",
         "--schema",
         "SCHEMA_VERSION=99",
-    ]);
+    ])?;
     assert!(success);
     assert!(stdout.contains("Schema version updates"));
     assert!(stdout.contains("SCHEMA_VERSION"));
+    Ok(())
 }
 
 #[test]
-fn bump_rejects_unknown_schema_constant() {
+fn bump_rejects_unknown_schema_constant() -> std::io::Result<()> {
     let (_, stderr, success) =
-        run_xtask(&["bump", "1.0.0", "--dry-run", "--schema", "BOGUS_CONSTANT=1"]);
+        run_xtask(&["bump", "1.0.0", "--dry-run", "--schema", "BOGUS_CONSTANT=1"])?;
     assert!(!success);
     assert!(
         stderr.contains("Unknown schema constant") || stderr.contains("BOGUS_CONSTANT"),
         "should reject unknown constant: {stderr}"
     );
+    Ok(())
 }
 
 // ===========================================================================
@@ -440,7 +434,7 @@ fn bump_rejects_unknown_schema_constant() {
 // ===========================================================================
 
 #[test]
-fn schema_constants_exist_in_source_files() {
+fn schema_constants_exist_in_source_files() -> anyhow::Result<()> {
     let root = workspace_root();
     let locations = [
         ("crates/tokmd-types/src/lib.rs", "SCHEMA_VERSION"),
@@ -467,15 +461,16 @@ fn schema_constants_exist_in_source_files() {
     ];
 
     for (path, constant) in &locations {
-        let content = std::fs::read_to_string(root.join(path)).unwrap();
+        let content = std::fs::read_to_string(root.join(path))?;
         let pattern = format!("pub const {constant}: u32 = ");
         assert!(content.contains(&pattern), "{constant} not found in {path}");
     }
+    Ok(())
 }
 
 #[test]
-fn schema_locations_in_bump_match_actual_files() {
-    let src = std::fs::read_to_string(workspace_root().join("xtask/src/tasks/bump.rs")).unwrap();
+fn schema_locations_in_bump_match_actual_files() -> anyhow::Result<()> {
+    let src = std::fs::read_to_string(workspace_root().join("xtask/src/tasks/bump.rs"))?;
 
     // Verify all SCHEMA_LOCATIONS entries reference existing files
     let root = workspace_root();
@@ -484,9 +479,9 @@ fn schema_locations_in_bump_match_actual_files() {
     for line in src.lines() {
         let trimmed = line.trim();
         if trimmed.starts_with("path: \"crates/") {
-            let start = trimmed.find('"').unwrap() + 1;
-            let end = trimmed[start..].find('"').unwrap() + start;
-            paths.push(trimmed[start..end].to_string());
+            let (_, value) = trimmed.split_once('"').context("missing schema path")?;
+            let (path, _) = value.split_once('"').context("unterminated schema path")?;
+            paths.push(path.to_string());
         }
     }
 
@@ -500,10 +495,11 @@ fn schema_locations_in_bump_match_actual_files() {
             "SCHEMA_LOCATIONS references non-existent path: {path}"
         );
     }
+    Ok(())
 }
 
 #[test]
-fn schema_version_values_are_positive() {
+fn schema_version_values_are_positive() -> anyhow::Result<()> {
     let root = workspace_root();
     let files = [
         "crates/tokmd-types/src/lib.rs",
@@ -511,7 +507,7 @@ fn schema_version_values_are_positive() {
     ];
 
     for file in &files {
-        let content = std::fs::read_to_string(root.join(file)).unwrap();
+        let content = std::fs::read_to_string(root.join(file))?;
         for line in content.lines() {
             if line.contains("_SCHEMA_VERSION: u32 = ") || line.contains("SCHEMA_VERSION: u32 = ") {
                 let val = line
@@ -525,6 +521,7 @@ fn schema_version_values_are_positive() {
             }
         }
     }
+    Ok(())
 }
 
 // ===========================================================================
@@ -532,18 +529,19 @@ fn schema_version_values_are_positive() {
 // ===========================================================================
 
 #[test]
-fn publish_plan_is_deterministic() {
-    let (stdout1, _, _) = run_xtask(&["publish", "--plan"]);
-    let (stdout2, _, _) = run_xtask(&["publish", "--plan"]);
+fn publish_plan_is_deterministic() -> std::io::Result<()> {
+    let (stdout1, _, _) = run_xtask(&["publish", "--plan"])?;
+    let (stdout2, _, _) = run_xtask(&["publish", "--plan"])?;
     let order1 = parse_publish_order(&stdout1);
     let order2 = parse_publish_order(&stdout2);
     assert_eq!(order1, order2, "publish plan should be deterministic");
+    Ok(())
 }
 
 #[test]
-fn boundaries_check_is_deterministic() {
-    let (stdout1, _, s1) = run_xtask(&["boundaries-check"]);
-    let (stdout2, _, s2) = run_xtask(&["boundaries-check"]);
+fn boundaries_check_is_deterministic() -> std::io::Result<()> {
+    let (stdout1, _, s1) = run_xtask(&["boundaries-check"])?;
+    let (stdout2, _, s2) = run_xtask(&["boundaries-check"])?;
     assert_eq!(
         s1, s2,
         "boundaries check should have consistent exit status"
@@ -552,16 +550,18 @@ fn boundaries_check_is_deterministic() {
         stdout1, stdout2,
         "boundaries check output should be deterministic"
     );
+    Ok(())
 }
 
 #[test]
-fn bump_dry_run_is_deterministic() {
-    let (stdout1, _, _) = run_xtask(&["bump", "42.42.42", "--dry-run"]);
-    let (stdout2, _, _) = run_xtask(&["bump", "42.42.42", "--dry-run"]);
+fn bump_dry_run_is_deterministic() -> std::io::Result<()> {
+    let (stdout1, _, _) = run_xtask(&["bump", "42.42.42", "--dry-run"])?;
+    let (stdout2, _, _) = run_xtask(&["bump", "42.42.42", "--dry-run"])?;
     assert_eq!(
         stdout1, stdout2,
         "bump dry-run output should be deterministic"
     );
+    Ok(())
 }
 
 // ===========================================================================
@@ -569,8 +569,8 @@ fn bump_dry_run_is_deterministic() {
 // ===========================================================================
 
 #[test]
-fn workspace_has_version_in_workspace_package() {
-    let table = read_root_cargo_toml();
+fn workspace_has_version_in_workspace_package() -> anyhow::Result<()> {
+    let table = read_root_cargo_toml()?;
     let version = table
         .get("workspace")
         .and_then(|w| w.get("package"))
@@ -580,31 +580,27 @@ fn workspace_has_version_in_workspace_package() {
         version.is_some(),
         "root Cargo.toml must have [workspace.package].version"
     );
-    let v = version.unwrap();
+    let v = version.context("missing workspace package version")?;
     assert!(
         semver::Version::parse(v).is_ok(),
         "version must be valid semver: {v}"
     );
+    Ok(())
 }
 
 #[test]
-fn workspace_members_include_tokmd_types() {
-    let table = read_root_cargo_toml();
-    let members = table
-        .get("workspace")
-        .and_then(|w| w.get("members"))
-        .and_then(|m| m.as_array())
-        .unwrap();
-    let member_strs: Vec<&str> = members.iter().filter_map(|v| v.as_str()).collect();
+fn workspace_members_include_tokmd_types() -> anyhow::Result<()> {
+    let members = members::explicit_members(&workspace_root())?;
     assert!(
-        member_strs.iter().any(|m| m.contains("tokmd-types")),
+        members.iter().any(|m| m == "crates/tokmd-types"),
         "workspace members must include tokmd-types"
     );
+    Ok(())
 }
 
 #[test]
-fn workspace_internal_deps_have_path_and_version() {
-    let table = read_root_cargo_toml();
+fn workspace_internal_deps_have_path_and_version() -> anyhow::Result<()> {
+    let table = read_root_cargo_toml()?;
     let deps = table
         .get("workspace")
         .and_then(|w| w.get("dependencies"))
@@ -628,4 +624,5 @@ fn workspace_internal_deps_have_path_and_version() {
         }
         assert!(checked > 0, "should have checked at least one internal dep");
     }
+    Ok(())
 }

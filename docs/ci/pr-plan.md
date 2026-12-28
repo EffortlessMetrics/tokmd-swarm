@@ -26,8 +26,21 @@ split or an explicit override label is present.
    `deep_lanes`.
 6. Include any lane whose `policy/ci-lane-whitelist.toml` entry names a
    matching lane-selection label, such as `windows`, `wasm`, `coverage`, or
-   `mutation`.
-7. Compute the runner-multiplied LEM estimate per lane and the total.
+   `mutation`. Job and risk-pack labels ignore ASCII case to match GitHub
+   Actions. Receipts preserve the original spelling. Budget acknowledgements
+   and overrides still require the exact label names.
+7. Check PR eligibility before summing runner-multiplied estimates.
+   When `GITHUB_EVENT_NAME=pull_request` and `GITHUB_REPOSITORY` identifies
+   `EffortlessMetrics/tokmd` or `EffortlessMetrics/tokmd-swarm`, omit jobs
+   restricted to other triggers. Only the publication repo can run the Nix
+   package gate, and only for a Nix or release path or a matching label.
+   A deep risk pack can recommend Windows. Count that job only when
+   `windows_path`, the `windows` label or `full-ci` selects it.
+   A coverage request counts only when at least one changed path matches
+   the PR filter in `coverage.yml`. For example, `docs/install.md` alone
+   selects public Nix but does not start coverage.
+   Keep the conservative catalog estimate for other or unknown contexts.
+   The route still records skipped jobs and the path flags still drive CI.
 8. Classify the band:
 
    | Band | LEM range |
@@ -161,6 +174,15 @@ proof can be audited without opening the lane whitelist. The estimate fields
 explain policy cost; they do not mean the skipped lane ran, passed, or seeded a
 learned estimate sample:
 
+- `publication_repository_only` records a requested Nix gate on a swarm PR.
+- `nix_trigger_not_selected` records a Nix estimate on a public PR without
+  a matching path or label.
+- `windows_trigger_not_selected` records a Windows recommendation without
+  the path or job label required by the workflow.
+- `coverage_path_not_selected` records a coverage request outside the
+  coverage workflow's PR path filter.
+- `trigger_excludes_pull_request` records a requested lane whose catalog
+  triggers exclude PRs, such as the released WASM consumer.
 - `deep_lane_requires_label` means a matching surface has label-gated deep proof
   that was not requested.
 - `not_selected_by_policy` means the lane matched the changed surface directly,
@@ -237,7 +259,8 @@ selection, not proof that those jobs executed or passed:
 ## CI Actuals Interpretation
 
 `target/ci/ci-actuals.json` is written by the advisory `CI Actuals (Advisory)`
-job from the same run's `needs` payload. Open it when you need the observed
+job using the same run's `needs` payload and optional timing observations.
+Open it when you need the observed
 required-job results and timing coverage behind the required `Tokmd Rust Result`
 check.
 
@@ -247,8 +270,10 @@ Treat the fields as telemetry, not a replacement verdict:
   every CI job passed.
 - `jobs[].result` is the per-required-job result from GitHub Actions `needs`.
   Use it to find failed, cancelled, skipped, or successful inputs to the
-  aggregate.
-- `jobs[].summary_key` is the aggregate `needs` key, while `jobs[].lane_id`
+  aggregate. Two proof jobs can also appear when already complete and
+  successful at sampling time. The aggregate does not wait for `affected-plan`
+  or `fast-proof-run`. Their absence alone says nothing about their outcome.
+- `jobs[].summary_key` is the workflow job ID, while `jobs[].lane_id`
   and `jobs[].aliases` make the row usable by canonical lane-id planning.
 - `jobs[].selected` records whether the workflow selected the job for
   execution. Skipped rows include `skip_reason` when the workflow exposed one,
@@ -264,9 +289,9 @@ Treat the fields as telemetry, not a replacement verdict:
 - `duration_seconds`, `duration_minutes`, `runner`, and `cache_hit` are cost
   observations. They do not promote learned estimates, change required gates,
   or make a skipped job passing evidence.
-- `status.unused_timing` records timing sidecar entries that did not match a
-  required job key, so routing or timing-name drift can be spotted without
-  treating the receipt as stronger proof.
+- `status.unused_timing` records timing sidecar entries the reader could
+  not use. Check for name drift and proof observations that conflict with
+  direct `needs` results.
 
 The aggregate CI job also appends a `CI Actuals (advisory)` table to the
 workflow summary. Use it for first-read diagnosis of selected lanes, expected

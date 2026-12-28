@@ -1,4 +1,7 @@
 use super::super::analyze_functions;
+use super::super::estimate_cyclomatic_complexity;
+use super::super::functions::function_spans_for_cognitive_language;
+use super::super::shared::count_keyword;
 
 // ========================
 // Rust tests
@@ -14,6 +17,54 @@ fn main() {
     let metrics = analyze_functions(code, "rust");
     assert_eq!(metrics.function_count, 1);
     assert_eq!(metrics.max_function_length, 3);
+}
+
+#[test]
+fn high_scores_keep_strict_thresholds_source_order_and_line_numbers() {
+    use super::super::{estimate_cognitive_complexity, estimate_cyclomatic_complexity};
+
+    let mut source = String::new();
+    for (name, count) in [
+        ("first", 16),
+        ("equal_cc", 9),
+        ("equal_cog", 15),
+        ("last", 17),
+    ] {
+        source.push_str(&format!(
+            "fn {name}() {{ {} }}\n",
+            "if a { } ".repeat(count)
+        ));
+    }
+    let cc = estimate_cyclomatic_complexity(&source, "RuSt");
+    let cognitive = estimate_cognitive_complexity(&source, "rs");
+    assert_eq!(
+        (cc.function_count, cc.total_cc, cc.max_cc, cc.avg_cc),
+        (4, 61, 18, 15.25)
+    );
+    assert_eq!(
+        (
+            cognitive.function_count,
+            cognitive.total,
+            cognitive.max,
+            cognitive.avg
+        ),
+        (4, 57, 17, 14.25)
+    );
+    assert_eq!(
+        cc.high_complexity_functions
+            .iter()
+            .map(|f| (f.name.as_str(), f.line, f.complexity))
+            .collect::<Vec<_>>(),
+        [("first", 1, 17), ("equal_cog", 3, 16), ("last", 4, 18)]
+    );
+    assert_eq!(
+        cognitive
+            .high_complexity_functions
+            .iter()
+            .map(|f| (f.name.as_str(), f.line, f.complexity))
+            .collect::<Vec<_>>(),
+        [("first", 1, 16), ("last", 4, 17)]
+    );
 }
 
 #[test]
@@ -457,4 +508,79 @@ fn mixed_function_lengths() {
     assert_eq!(metrics.function_count, 3);
     assert_eq!(metrics.functions_over_threshold, 1); // Only the 150-line function
     assert_eq!(metrics.max_function_length, 150);
+}
+
+#[test]
+fn functions_documented_example() {
+    let code = include_str!("../../examples/functions.rs");
+    let result = analyze_functions(code, "rust");
+    assert_eq!(result.function_count, 2);
+    assert_eq!(result.max_function_length, 3);
+}
+
+#[test]
+fn rust_method_declarations_do_not_capture_the_next_body() {
+    let text = "trait T {\n    fn a(&self);\n    fn b(&self);\n    fn c(&self) {\n    }\n}";
+    let result = analyze_functions(text, "rust");
+    assert_eq!(result.function_count, 1);
+    assert_eq!(result.max_function_length, 2);
+}
+
+#[test]
+fn rust_declarations_without_bodies_have_no_function_lengths() {
+    let text = format!("trait T {{\n{}}}", "    fn a(&self);\n".repeat(1024));
+    assert_eq!(analyze_functions(&text, "rust").function_count, 0);
+}
+
+#[test]
+fn spans_reach_the_first_and_last_lines() {
+    let spans = |lang, lines: &[&str]| -> Vec<(usize, usize)> {
+        function_spans_for_cognitive_language(lines, lang)
+            .iter()
+            .map(|span| (span.start_line, span.end_line))
+            .collect()
+    };
+    let python = ["@first", "", "def f():", "    pass", "  @other", "def g():"];
+    assert_eq!(spans("python", &python), [(0, 4), (5, 5)]);
+    assert_eq!(spans("go", &["func f() {", "}", "func g()"]), [(0, 1)]);
+    assert_eq!(
+        spans("js", &["function f() {", "}", "function g()"]),
+        [(0, 1)]
+    );
+    assert_eq!(spans("c", &["int f()", "{ }", "int g()"]), [(0, 1)]);
+}
+
+#[test]
+fn high_scores_name_functions_from_their_declaration() {
+    for (language, declaration, expected) in [
+        ("python", "def 界():", "界"),
+        ("js", "function f() {", "f"),
+        ("js", "const g = () => {", "g"),
+        ("js", "let h = () => {", "h"),
+        ("js", "async 界(a) {", "界"),
+        ("go", "func k() {", "k"),
+    ] {
+        let code = format!("{declaration}\n{}}}", "    if (a) { }\n".repeat(11));
+        let result = estimate_cyclomatic_complexity(&code, language);
+        let names: Vec<_> = result
+            .high_complexity_functions
+            .iter()
+            .map(|function| function.name.as_str())
+            .collect();
+        assert_eq!(names, [expected], "{declaration}");
+    }
+}
+
+#[test]
+fn keywords_count_only_at_word_boundaries() {
+    for (line, expected) in [
+        ("", 0),
+        ("if ", 1),
+        ("if if if", 2),
+        ("xif 界if _if 1if ", 0),
+        (".if (if →if ", 3),
+    ] {
+        assert_eq!(count_keyword(line, "if "), expected, "{line:?}");
+    }
+    assert_eq!(count_keyword("&&&&&", "&&"), 2);
 }

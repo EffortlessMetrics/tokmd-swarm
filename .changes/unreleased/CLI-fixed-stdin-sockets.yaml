@@ -1,0 +1,3 @@
+component: CLI
+kind: fixed
+body: "When Node or another parent process supplies a socket as stdin, `diff` and `gate` read it directly through `/dev/stdin` or `/dev/fd/0`. Linux also accepts `/proc/self/fd/0`."

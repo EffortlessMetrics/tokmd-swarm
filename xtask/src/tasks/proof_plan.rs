@@ -413,18 +413,41 @@ fn proof_plan_report(policy: &ProofPolicy, args: &ProofArgs) -> Result<ProofPlan
 fn affected_plan_report(policy: &ProofPolicy, args: &ProofArgs) -> Result<ProofPlanReport> {
     let changed_files = changed_files(&args.base, &args.head)?;
     let affected = affected_report(policy, &args.base, &args.head, changed_files)?;
-    let commands = affected_commands(policy, &affected);
+    Ok(plan_from_affected(policy, affected))
+}
 
-    Ok(ProofPlanReport {
+fn plan_from_affected(policy: &ProofPolicy, affected: AffectedReport) -> ProofPlanReport {
+    let commands = affected_commands(policy, &affected);
+    ProofPlanReport {
         schema: "tokmd.proof_plan.v1".to_string(),
         ok: affected.ok,
-        profile: profile_name(args.profile).to_string(),
+        profile: profile_name(ProofProfile::Affected).to_string(),
         base: affected.base,
         head: affected.head,
         changed_files: affected.changed_files,
         commands: dedupe_commands(commands),
         unknown_files: affected.unknown_files,
-    })
+    }
+}
+
+pub(super) type AffectedPlanFiles = [(&'static str, Vec<u8>); 3];
+
+/// The preflight workflow writes each of these with the same pretty JSON
+/// serializer, without a trailing newline. Construct the plans without running them.
+pub(super) fn affected_plan_files(
+    policy: &ProofPolicy,
+    affected: AffectedReport,
+) -> Result<AffectedPlanFiles> {
+    let paths = serde_json::to_vec_pretty(&affected)?;
+    let plan = plan_from_affected(policy, affected);
+    Ok([
+        ("affected.json", paths),
+        ("proof-plan.json", serde_json::to_vec_pretty(&plan)?),
+        (
+            "proof-evidence.json",
+            serde_json::to_vec_pretty(&proof_evidence_plan(&plan))?,
+        ),
+    ])
 }
 
 fn affected_commands(policy: &ProofPolicy, affected: &AffectedReport) -> Vec<ProofPlanCommand> {
@@ -445,6 +468,10 @@ fn affected_commands(policy: &ProofPolicy, affected: &AffectedReport) -> Vec<Pro
     dedupe_commands(commands)
 }
 
+pub(super) fn coverage_output_path(scope: &str) -> String {
+    format!("target/proof/coverage/{}.lcov", artifact_name(scope))
+}
+
 fn coverage_command(policy: &ProofPolicy, scope: &AffectedScope) -> Option<ProofPlanCommand> {
     if !scope.coverage || !matches!(scope.kind, crate::proof::policy_ast::ScopeKind::Rust) {
         return None;
@@ -461,7 +488,7 @@ fn coverage_command(policy: &ProofPolicy, scope: &AffectedScope) -> Option<Proof
         .collect::<Vec<_>>()
         .join(" ");
     let tool = coverage_command_tool(policy);
-    let output_path = format!("target/proof/coverage/{}.lcov", artifact_name(&scope.name));
+    let output_path = coverage_output_path(&scope.name);
     let command =
         format!("{tool} {package_flags} --all-features --lcov --output-path {output_path}");
 
@@ -505,6 +532,17 @@ fn static_plan_report(profile: ProofProfile, base: &str, head: &str) -> ProofPla
         commands: static_profile_commands(profile),
         unknown_files: Vec::new(),
     }
+}
+
+// The affected plan adds only advisory coverage. Static profiles may
+// contribute required coverage, which never enters the advisory selection.
+pub(super) fn required_coverage_exclusions(profile: &str) -> Result<usize> {
+    let profile =
+        <ProofProfile as clap::ValueEnum>::from_str(profile, false).map_err(anyhow::Error::msg)?;
+    Ok(static_profile_commands(profile)
+        .iter()
+        .filter(|command| command.required && command.kind == "coverage")
+        .count())
 }
 
 fn static_profile_commands(profile: ProofProfile) -> Vec<ProofPlanCommand> {
@@ -1006,6 +1044,14 @@ fn ci_env_enabled() -> bool {
         .unwrap_or(false)
 }
 
+pub(super) fn proof_run_enabled_reason(ci: bool) -> &'static str {
+    if ci {
+        "ci_explicit_required_opt_in_enabled"
+    } else {
+        "local_explicit_required_opt_in_enabled"
+    }
+}
+
 fn proof_run_execution_guard_for(
     ci: bool,
     allow_ci_required_execution: bool,
@@ -1021,9 +1067,8 @@ fn proof_run_execution_guard_for(
         allow_ci_required_execution,
         allow_local_required_execution,
     ) {
-        (true, true, _) => "ci_explicit_required_opt_in_enabled",
+        (true, true, _) | (false, _, true) => proof_run_enabled_reason(ci),
         (true, false, _) => "ci_requires_--allow-ci-required-execution",
-        (false, _, true) => "local_explicit_required_opt_in_enabled",
         (false, true, false) => "not_ci_execution_context",
         (false, false, false) => "local_requires_--allow-local-required-execution",
     };
@@ -1035,6 +1080,14 @@ fn proof_run_execution_guard_for(
         allow_ci_required_execution,
         allow_local_required_execution,
         reason: reason.to_string(),
+    }
+}
+
+pub(super) fn proof_executor_enabled_reason(ci: bool) -> &'static str {
+    if ci {
+        "ci_explicit_opt_in_enabled"
+    } else {
+        "local_explicit_opt_in_enabled"
     }
 }
 
@@ -1056,9 +1109,8 @@ fn proof_executor_execution_guard_for(
                 allow_ci_evidence_execution,
                 allow_local_evidence_execution,
             ) {
-                (true, true, _) => "ci_explicit_opt_in_enabled",
+                (true, true, _) | (false, _, true) => proof_executor_enabled_reason(ci),
                 (true, false, _) => "ci_requires_--allow-ci-evidence-execution",
-                (false, _, true) => "local_explicit_opt_in_enabled",
                 (false, true, false) => "not_ci_execution_context",
                 (false, false, false) => "local_requires_--allow-local-evidence-execution",
             };
@@ -1126,7 +1178,16 @@ fn execute_entry(command: &ProofPlanCommand) -> Result<ProofExecutorEntry> {
     }
 
     let (program, args) = resolve_executor_command(&command.command)?;
-    let mut child = Command::new(&program);
+    #[cfg(windows)]
+    let executable = if program == "npm" {
+        find_windows_npm()
+            .with_context(|| format!("failed to run executor command `{}`", command.command))?
+    } else {
+        PathBuf::from(&program)
+    };
+    #[cfg(not(windows))]
+    let executable = &program;
+    let mut child = Command::new(executable);
     child.args(&args);
     if let Some(target_dir) = executor_cargo_target_dir(&program, &args) {
         fs::create_dir_all(&target_dir).with_context(|| {
@@ -1157,6 +1218,21 @@ fn execute_entry(command: &ProofPlanCommand) -> Result<ProofExecutorEntry> {
         skip_reason: if passed { "" } else { "command_failed" }.to_string(),
         exit_code: status.code(),
     })
+}
+
+/// Finds the npm launcher on Windows, where a bare `npm` starts only `npm.exe`.
+///
+/// Node installs `npm.cmd`. Naming that file lets the standard library quote
+/// each argument for the batch file, and refuse one that it cannot quote.
+/// Relative `PATH` entries are skipped so the working folder cannot supply npm.
+#[cfg(windows)]
+fn find_windows_npm() -> Result<PathBuf> {
+    let path = env::var_os("PATH").context("PATH is not set")?;
+    env::split_paths(&path)
+        .filter(|directory| directory.is_absolute())
+        .flat_map(|directory| [directory.join("npm.exe"), directory.join("npm.cmd")])
+        .find(|candidate| candidate.is_file())
+        .context("npm.exe or npm.cmd was not found on PATH")
 }
 
 fn emit_failed_executor_output(command: &ProofPlanCommand, stdout: &[u8], stderr: &[u8]) {
@@ -1190,6 +1266,12 @@ fn split_command(command: &str) -> Result<(String, Vec<String>)> {
 fn resolve_executor_command(command: &str) -> Result<(String, Vec<String>)> {
     let (program, args) = split_command(command)?;
     if program == "cargo" && args.first().map(String::as_str) == Some("xtask") {
+        // A preceding Cargo test can replace target/debug/xtask. On Linux
+        // current_exe() then names a deleted file. Execute the running image
+        // directly so later proof commands use the same build.
+        #[cfg(target_os = "linux")]
+        let current_exe = PathBuf::from("/proc/self/exe");
+        #[cfg(not(target_os = "linux"))]
         let current_exe =
             env::current_exe().context("resolve current xtask executable for proof command")?;
         return Ok((
@@ -1225,7 +1307,7 @@ fn executor_manifest_command(
     entry: &ProofExecutorEntry,
 ) -> ProofExecutorManifestCommand {
     ProofExecutorManifestCommand {
-        id: executor_command_id(index, entry),
+        id: executor_command_id(index, &entry.scope, &entry.kind),
         index: index + 1,
         scope: entry.scope.clone(),
         kind: entry.kind.clone(),
@@ -1238,12 +1320,12 @@ fn executor_manifest_command(
     }
 }
 
-fn executor_command_id(index: usize, entry: &ProofExecutorEntry) -> String {
+pub(super) fn executor_command_id(index: usize, scope: &str, kind: &str) -> String {
     format!(
         "{:04}-{}-{}",
         index + 1,
-        artifact_name(&entry.scope),
-        artifact_name(&entry.kind)
+        artifact_name(scope),
+        artifact_name(kind)
     )
 }
 
@@ -2203,6 +2285,9 @@ coverage = "cargo-llvm-cov"
             .expect("cargo xtask commands should resolve");
 
         assert_ne!(program, "cargo");
+        #[cfg(target_os = "linux")]
+        assert_eq!(program, "/proc/self/exe");
+        #[cfg(not(target_os = "linux"))]
         assert!(program.ends_with(".exe") || program.contains("xtask"));
         assert_eq!(args, vec!["docs", "--check"]);
     }

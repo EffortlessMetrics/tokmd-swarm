@@ -9,7 +9,12 @@ pub(super) fn render(s: &mut String, receipt: &CockpitReceipt) {
         let _ = writeln!(s, "No review items.");
     } else {
         for item in &receipt.review_plan {
-            let _ = writeln!(s, "- **{}** (priority: {})", item.path, item.priority);
+            let _ = writeln!(
+                s,
+                "- **{}** (priority: {})",
+                crate::render::path_label(&item.path),
+                item.priority
+            );
             let _ = writeln!(s, "  - Reason: {}", item.reason);
             if let Some(complexity) = item.complexity {
                 let _ = writeln!(s, "  - Complexity: {}", complexity);
