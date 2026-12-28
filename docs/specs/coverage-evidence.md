@@ -64,7 +64,7 @@ Current coverage outputs are:
 | `coverage.json` | Coverage workflow | `cargo-llvm-cov` JSON report exists for the workspace run. | It does not prove assertion quality or merge readiness. |
 | `coverage.txt` | Coverage workflow | Human-readable coverage report exists for the workspace run. | It is not a required proof verdict. |
 | `lcov.info` | Coverage workflow | LCOV report exists and may be uploaded to Codecov. | It does not imply Codecov accepted the upload. |
-| `target/coverage/coverage-receipt.json` | `cargo xtask coverage-receipt` | Each of the three paths resolved to a nonempty regular file. The receipt records its kind, path and byte count. | It does not validate semantic adequacy of tests. |
+| `target/coverage/coverage-receipt.json` | `cargo xtask coverage-receipt` | Each of the three paths resolved to a nonempty regular file. The v1 receipt records its kind, path and byte count. | It does not validate semantic adequacy of tests. |
 | `coverage-report` artifact | Coverage workflow | The coverage reports and receipt were uploaded for review. | It is not release evidence. |
 | `target/proof/executor-summary.json` | Proof executor | Selected scoped coverage commands executed or were skipped with explicit status. | It does not make scoped coverage required. |
 | `target/proof/executor-manifest.json` | Proof executor | Scoped coverage artifact inventory. | It does not replace source proof artifacts. |
@@ -73,8 +73,15 @@ Current coverage outputs are:
 | Codecov project or patch status | Codecov | Informational dashboard signal under `codecov.yml`. | It is not a blocking GitHub status. |
 
 `coverage-status.json` owns workflow-step arbitration for the whole-workspace
-coverage workflow. It is available even when coverage command failure prevents
-`coverage-receipt.json` from being generated.
+coverage workflow. The workflow records command failures before the upload
+step, even when it cannot generate `coverage-receipt.json`. The status
+field `overall_status` reports the five `cargo llvm-cov` exit codes.
+Errors writing either status file or copying the text report fail the
+generation step before it emits a successful step output.
+
+For each artifact, `exists` means the path resolves to a
+regular file. Missing paths and directories record zero bytes and
+`non_empty: false`. Validation requires all three files to be nonempty.
 
 For `tokmd.coverage_receipt.v1`, the writer follows file symlinks and
 checks metadata for all three inputs. A missing report, empty file or

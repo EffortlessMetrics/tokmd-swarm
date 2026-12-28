@@ -6,6 +6,7 @@ from pathlib import Path
 import re
 import shutil
 import subprocess
+import sys
 import tempfile
 import textwrap
 import unittest
@@ -23,6 +24,11 @@ WORKFLOWS = ('bindings-parity', 'ci-policy', 'clippy-exceptions-policy', 'cockpi
 def jobs(source):
     parts = re.split(r'^  ([a-z][a-z0-9-]*):\n', source.split('jobs:\n', 1)[1], flags=re.MULTILINE)
     return list(zip(parts[1::2], parts[2::2]))
+
+
+def coverage_script(source):
+    step = source.split('      - id: coverage_run\n', 1)[1].split('\n      - ', 1)[0]
+    return textwrap.dedent(step.split('        run: |\n', 1)[1])
 
 
 class CompanionAdmissionTests(unittest.TestCase):
@@ -221,6 +227,86 @@ process.stdout.write(String(eval(expression)));"""
                 self.assertEqual(run.returncode, 0, run.stderr)
                 values.append(run.stdout)
             self.assertEqual(len(set(values)), 3, name)
+
+    def test_coverage_requires_nonempty_report_files(self):
+        source = (ROOT / '.github/workflows/coverage.yml').read_text()
+        status = coverage_script(source).split("python - <<'PY'\n", 1)[1].split('\nPY\n', 1)[0]
+        validate = step_script(source, 'Validate coverage output')
+        names = ('coverage.json', 'coverage.txt', 'lcov.info')
+        env = dict(os.environ, CLEAN_STATUS='0', TEST_STATUS='0', JSON_STATUS='0',
+                   LCOV_STATUS='0', TEXT_STATUS='0', OVERALL_STATUS='0')
+        cases = [(None, 'complete')] + [(name, kind) for name in names for kind in ('missing', 'empty', 'directory')]
+        for report, kind in cases:
+            with self.subTest(report=report, kind=kind), tempfile.TemporaryDirectory() as tmp:
+                root = Path(tmp)
+                output = root / 'target/coverage/coverage-status.json'
+                output.parent.mkdir(parents=True)
+                for name in names:
+                    if name != report:
+                        (root / name).write_bytes(b'report\n')
+                    elif kind == 'empty':
+                        (root / name).touch()
+                    elif kind == 'directory':
+                        (root / name).mkdir()
+
+                run = subprocess.run([sys.executable, '-c', status], cwd=root, env=env,
+                                     capture_output=True, text=True, timeout=10)
+                self.assertEqual(run.returncode, 0, run.stderr)
+                payload = json.loads(output.read_text(encoding='utf-8'))
+                self.assertEqual(payload['schema'], 'tokmd.coverage_workflow_status.v1')
+                self.assertEqual(payload['overall_status'], 'success')  # Command exits alone.
+                result = subprocess.run(['bash', '-c', validate], cwd=root, capture_output=True, text=True, timeout=10)
+                observed = {item['path']: (item['exists'], item['bytes'], item['non_empty'])
+                            for item in payload['artifacts']}
+                expected = {name: (True, 7, True) if name != report else (kind == 'empty', 0, False)
+                            for name in names}
+                self.assertEqual((observed, result.returncode == 0), (expected, report is None))
+
+    def test_coverage_propagates_status_and_report_write_errors(self):
+        source = (ROOT / '.github/workflows/coverage.yml').read_text()
+        script = coverage_script(source)
+        # Stub llvm-cov and use this interpreter even on hosts without a python alias.
+        fixture = r'''
+python() { "$TEST_PYTHON" "$@"; }
+cargo() {
+    case "$2" in
+        clean) return "$CLEAN_RC" ;;
+        test) return 0 ;;
+        report)
+            case "$3" in
+                --json|--lcov) echo report > "$5" ;;
+                --text) echo report ;;
+                *) return 92 ;;
+            esac ;;
+        *) return 91 ;;
+    esac
+}
+'''
+        for blocked in (None, 'status.env', 'coverage-status.json', 'coverage.txt', 'clean'):
+            with self.subTest(blocked=blocked), tempfile.TemporaryDirectory() as tmp:
+                root = Path(tmp)
+                folder = root / 'target/coverage'
+                folder.mkdir(parents=True)
+                if blocked in ('status.env', 'coverage-status.json'):
+                    (folder / blocked).mkdir()
+                elif blocked == 'coverage.txt':
+                    (root / blocked).mkdir()
+                env = dict(os.environ, TEST_PYTHON=sys.executable,
+                           GITHUB_STEP_SUMMARY='summary', GITHUB_OUTPUT='output',
+                           CLEAN_RC='7' if blocked == 'clean' else '0')
+                run = subprocess.run(['bash', '-eo', 'pipefail', '-c', fixture + script],
+                                     cwd=root, env=env, capture_output=True, text=True, timeout=10)
+                if blocked and blocked != 'clean':
+                    self.assertNotEqual(run.returncode, 0, blocked)
+                    self.assertFalse((root / 'output').exists())
+                    continue
+
+                self.assertEqual(run.returncode, 0, run.stderr)
+                payload = json.loads((folder / 'coverage-status.json').read_text(encoding='utf-8'))
+                codes = [command['exit_code'] for command in payload['commands']]
+                self.assertEqual(codes, [7, None, None, None, None] if blocked else [0] * 5)
+                self.assertEqual(payload['overall_status'], 'failure' if blocked else 'success')
+                self.assertEqual((root / 'output').read_text().strip(), f'overall_status={int(bool(blocked))}')
 
     def test_non_pr_failure_reporting_is_not_disabled_by_the_pr_gate(self):
         source = (ROOT / '.github/workflows/coverage.yml').read_text()
