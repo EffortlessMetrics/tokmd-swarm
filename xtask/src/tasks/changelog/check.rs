@@ -524,6 +524,89 @@ mod tests {
         Ok(())
     }
 
+    fn retained_release_notes(root: &Path) -> Result<String> {
+        let changelog = preview(root, None)?;
+        let header = read(&root.join(".changes/header.tpl.md"))?;
+        // Batching clears Unreleased. Only version files and decoded fragment
+        // bodies can carry schema assignments into the next changelog.
+        let mut retained = changelog
+            .strip_prefix(&header)
+            .context("missing changelog header")?
+            .to_owned();
+        for entry in fs::read_dir(root.join(FRAGMENT_DIRECTORY))? {
+            let path = entry?.path();
+            if path.extension().is_some_and(|ext| ext == "yaml") {
+                let content = read(&path)?;
+                let fields = super::super::fragment_fields(&content)?;
+                retained.push('\n');
+                retained.push_str(fields.get("body").context("missing body")?);
+            }
+        }
+        Ok(retained)
+    }
+
+    fn has_assignment(notes: &str, assignment: &str) -> bool {
+        let identifier = |ch: char| ch.is_ascii_alphanumeric() || ch == '_';
+        notes.match_indices(assignment).any(|(pos, text)| {
+            notes
+                .get(..pos)
+                .is_some_and(|before| !before.ends_with(identifier))
+                && notes
+                    .get(pos + text.len()..)
+                    .is_some_and(|after| !after.starts_with(identifier))
+        })
+    }
+
+    #[test]
+    fn extended_schema_versions_survive_batching() -> Result<()> {
+        let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
+        let retained = retained_release_notes(&root)?;
+        // Mirror docs_schema_w72 without relying on how Unreleased is worded.
+        for name in [
+            "COCKPIT_SCHEMA_VERSION",
+            "CONTEXT_SCHEMA_VERSION",
+            "CONTEXT_BUNDLE_SCHEMA_VERSION",
+            "HANDOFF_SCHEMA_VERSION",
+            "TOOL_SCHEMA_VERSION",
+        ] {
+            let version = crate::tasks::bump::current_schema_version(&root, name)?;
+            let assignment = format!("{name} = {version}");
+            ensure!(
+                has_assignment(&retained, &assignment),
+                "the next changelog would omit {assignment}, add it to a release fragment"
+            );
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn schema_retention_uses_bodies_and_ignores_header_formatting() -> Result<()> {
+        let source = sample()?;
+        let root = source.path();
+        let header = root.join(".changes/header.tpl.md");
+        let history = read(&root.join(".changes/1.15.0.md"))?;
+        let text = "## [Unreleased]\n\n- DEMO_SCHEMA_VERSION = 2\n- `FUTURE_SCHEMA_VERSION = 3`\n";
+        fs::write(header, text)?;
+        fs::write(root.join("CHANGELOG.md"), format!("{text}\n{history}"))?;
+
+        let note = root.join(FRAGMENT_DIRECTORY).join("client.yaml");
+        let assignment = "DEMO_SCHEMA_VERSION = 2";
+        for (body, expected) in [
+            ("DEMO_SCHEMA_VERSION = 20", false),
+            ("OTHER_DEMO_SCHEMA_VERSION = 2", false),
+            (assignment, true),
+        ] {
+            fs::write(
+                &note,
+                format!("component: CLI\nkind: documentation\nbody: {body}\n"),
+            )?;
+            let retained = retained_release_notes(root)?;
+            ensure!(has_assignment(&retained, assignment) == expected);
+            ensure!(!retained.contains("FUTURE_SCHEMA_VERSION"));
+        }
+        Ok(())
+    }
+
     fn preview(root: &Path, version: Option<&str>) -> Result<String> {
         let temp = tempfile::tempdir()?;
         prepare(root, temp.path(), version).map(|(text, _)| text)
