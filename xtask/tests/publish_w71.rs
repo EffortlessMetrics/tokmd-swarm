@@ -6,25 +6,31 @@
 #[path = "support/git.rs"]
 mod git;
 
-use std::collections::BTreeMap;
-use std::path::PathBuf;
+use std::collections::{BTreeMap, BTreeSet};
+use std::path::Path;
 use std::process::Command;
 
+use anyhow::{Context, ensure};
 use serde_json::Value;
 
 // ---------------------------------------------------------------------------
 // Helpers
 // ---------------------------------------------------------------------------
 
-fn workspace_root() -> PathBuf {
-    let manifest_dir = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
-    manifest_dir.parent().unwrap().to_path_buf()
+fn workspace_root() -> std::io::Result<&'static Path> {
+    Path::new(env!("CARGO_MANIFEST_DIR"))
+        .parent()
+        .ok_or_else(|| std::io::Error::other("xtask manifest has no parent directory"))
+}
+
+fn publish_source() -> std::io::Result<String> {
+    std::fs::read_to_string(workspace_root()?.join("xtask/src/tasks/publish.rs"))
 }
 
 fn run_xtask(args: &[&str]) -> std::io::Result<String> {
     let output = Command::new(env!("CARGO_BIN_EXE_xtask"))
         .args(args)
-        .current_dir(workspace_root())
+        .current_dir(workspace_root()?)
         .output()?;
     let stdout = String::from_utf8_lossy(&output.stdout).to_string();
     if !output.status.success() {
@@ -85,7 +91,7 @@ printf '%s\n200' "$CATALOG"
     ] {
         let receipt = dir.path().join(format!("{label}.json"));
         let result = Command::new(env!("CARGO_BIN_EXE_xtask"))
-            .current_dir(workspace_root())
+            .current_dir(workspace_root()?)
             .env("PATH", &path)
             .env("CATALOG", body)
             .args(["publish", "--crates", name, "--registry-inventory"])
@@ -113,8 +119,7 @@ fn parse_publish_order(stdout: &str) -> Vec<String> {
             {
                 break;
             }
-            if let Some(dot_pos) = trimmed.find(". ") {
-                let name_part = &trimmed[dot_pos + 2..];
+            if let Some((_, name_part)) = trimmed.split_once(". ") {
                 let name = name_part.split_whitespace().next().unwrap_or("");
                 if !name.is_empty() {
                     result.push(name.to_string());
@@ -129,77 +134,112 @@ fn parse_publish_order(stdout: &str) -> Vec<String> {
     result
 }
 
-#[test]
-fn publish_surface_json_distinguishes_current_and_target_surfaces() -> std::io::Result<()> {
-    let stdout = run_xtask(&["publish-surface", "--json"])?;
+fn names<'a>(record: &'a Value, field: &str) -> anyhow::Result<Vec<&'a str>> {
+    record
+        .get(field)
+        .and_then(Value::as_array)
+        .with_context(|| format!("{field} should be an array"))?
+        .iter()
+        .map(|v| {
+            v.as_str()
+                .filter(|s| !s.is_empty())
+                .with_context(|| format!("{field} should contain crate names"))
+        })
+        .collect()
+}
 
-    let report: Value = serde_json::from_str(&stdout).expect("publish-surface JSON should parse");
+// The human and machine plans share a producer. Check the unfiltered plan
+// against the public and support lists from the separate surface report.
+fn check_plan_members(summary: &Value, order: &[&str]) -> anyhow::Result<()> {
+    let public = names(summary, "current_public_surface")?;
+    let support = names(summary, "current_support_surface")?;
+    let excluded = names(summary, "current_non_crates_io_surface")?;
+    for (alias, current) in [
+        ("public_surface", &public),
+        ("support_surface", &support),
+        ("non_crates_io_packages", &excluded),
+    ] {
+        ensure!(names(summary, alias)? == *current, "{alias} changed");
+    }
+    let expected: BTreeSet<_> = public.iter().chain(&support).copied().collect();
+    ensure!(
+        expected.len() == public.len() + support.len(),
+        "duplicate public or support crate"
+    );
+    let planned: BTreeSet<_> = order.iter().copied().collect();
+    ensure!(
+        order.len() == planned.len(),
+        "duplicate crate in publish order"
+    );
+    for name in excluded {
+        ensure!(
+            !planned.contains(name),
+            "excluded crate {name} in publish plan"
+        );
+    }
+    ensure!(
+        planned == expected,
+        "publish plan differs from surface. Missing {:?}, unexpected {:?}",
+        expected.difference(&planned).copied().collect::<Vec<_>>(),
+        planned.difference(&expected).copied().collect::<Vec<_>>()
+    );
+    Ok(())
+}
+
+#[test]
+fn publish_surface_json_distinguishes_current_and_target_surfaces() -> anyhow::Result<()> {
+    let report: Value = serde_json::from_str(&run_xtask(&["publish-surface", "--json"])?)?;
     let summary = report
         .get("summary")
-        .expect("publish-surface report should include summary");
+        .context("missing publish-surface summary")?;
+    for (field, count) in [
+        ("current_public_surface", 11),
+        ("current_support_surface", 5),
+        ("target_support_surface", 5),
+        ("target_gap", 0),
+        ("new_unapproved_support_crates", 0),
+        ("public_product_crates", 3),
+        ("public_contract_crates", 5),
+        ("public_workflow_crates", 3),
+        ("public_capability_crates", 5),
+        ("conditional_public_crates", 0),
+        ("internal_module_families", 0),
+        ("dev_only_packages", 0),
+        ("new_unclassified_packages", 0),
+    ] {
+        assert_eq!(names(summary, field)?.len(), count, "{field}");
+    }
+    let plan: Value = serde_json::from_str(&run_xtask(&["publish", "--plan", "--json"])?)?;
+    check_plan_members(summary, &names(&plan, "publish_order")?)
+}
 
-    let current_public = summary["current_public_surface"]
-        .as_array()
-        .expect("current_public_surface should be an array");
-    let current_support = summary["current_support_surface"]
-        .as_array()
-        .expect("current_support_surface should be an array");
-    let target_support = summary["target_support_surface"]
-        .as_array()
-        .expect("target_support_surface should be an array");
-    let target_gap = summary["target_gap"]
-        .as_array()
-        .expect("target_gap should be an array");
-    let new_unapproved = summary["new_unapproved_support_crates"]
-        .as_array()
-        .expect("new_unapproved_support_crates should be an array");
-    let public_product = summary["public_product_crates"]
-        .as_array()
-        .expect("public_product_crates should be an array");
-    let public_contract = summary["public_contract_crates"]
-        .as_array()
-        .expect("public_contract_crates should be an array");
-    let public_workflow = summary["public_workflow_crates"]
-        .as_array()
-        .expect("public_workflow_crates should be an array");
-    let public_capability = summary["public_capability_crates"]
-        .as_array()
-        .expect("public_capability_crates should be an array");
-    let conditional_public = summary["conditional_public_crates"]
-        .as_array()
-        .expect("conditional_public_crates should be an array");
-    let internal_modules = summary["internal_module_families"]
-        .as_array()
-        .expect("internal_module_families should be an array");
-    let dev_only = summary["dev_only_packages"]
-        .as_array()
-        .expect("dev_only_packages should be an array");
-    let new_unclassified = summary["new_unclassified_packages"]
-        .as_array()
-        .expect("new_unclassified_packages should be an array");
-
-    assert_eq!(current_public.len(), 11);
-    assert_eq!(current_support.len(), 5);
-    assert_eq!(target_support.len(), 5);
-    assert!(target_gap.is_empty());
-    assert!(new_unapproved.is_empty());
-    assert_eq!(public_product.len(), 3);
-    assert_eq!(public_contract.len(), 5);
-    assert_eq!(public_workflow.len(), 3);
-    assert_eq!(public_capability.len(), 5);
-    assert!(conditional_public.is_empty());
-    assert!(internal_modules.is_empty());
-    assert!(dev_only.is_empty());
-    assert!(new_unclassified.is_empty());
-    assert_eq!(summary["public_surface"], summary["current_public_surface"]);
-    assert_eq!(
-        summary["support_surface"],
-        summary["current_support_surface"]
-    );
-    assert_eq!(
-        summary["non_crates_io_packages"],
-        summary["current_non_crates_io_surface"]
-    );
+#[test]
+fn publish_inventory_rejects_substitution_and_missing_aliases() -> anyhow::Result<()> {
+    let mut summary = serde_json::json!({
+        "current_public_surface": ["product"], "public_surface": ["product"],
+        "current_support_surface": ["support"], "support_surface": ["support"],
+        "current_non_crates_io_surface": ["binding"], "non_crates_io_packages": ["binding"]
+    });
+    let valid = ["support", "product"];
+    check_plan_members(&summary, &valid)?;
+    for order in [
+        &["support"] as &[&str],
+        &["support", "binding"],
+        &["support", "other"],
+        &["support", "product", "product"],
+    ] {
+        assert!(check_plan_members(&summary, order).is_err(), "{order:?}");
+    }
+    let fields = summary
+        .as_object_mut()
+        .context("expected a summary object")?;
+    fields.remove("non_crates_io_packages");
+    assert!(check_plan_members(&summary, &valid).is_err());
+    summary
+        .as_object_mut()
+        .context("expected a summary object")?
+        .remove("current_non_crates_io_surface");
+    assert!(check_plan_members(&summary, &valid).is_err());
     Ok(())
 }
 
@@ -274,9 +314,9 @@ fn publish_order_settings_before_dependents() -> std::io::Result<()> {
 }
 
 #[test]
-fn publish_order_every_crate_after_its_deps() -> std::io::Result<()> {
+fn publish_order_every_crate_after_its_deps() -> anyhow::Result<()> {
     // Load actual workspace metadata to verify
-    let root = workspace_root();
+    let root = workspace_root()?;
     let crates_dir = root.join("crates");
 
     let stdout = run_xtask(&["publish", "--plan"])?;
@@ -289,17 +329,8 @@ fn publish_order_every_crate_after_its_deps() -> std::io::Result<()> {
 
     // For each crate in the plan, check its Cargo.toml deps
     for (name, &idx) in &pos {
-        let crate_dir = if *name == "tokmd" {
-            crates_dir.join("tokmd")
-        } else {
-            crates_dir.join(name)
-        };
-        let cargo_toml = crate_dir.join("Cargo.toml");
-        if !cargo_toml.exists() {
-            continue;
-        }
-        let content = std::fs::read_to_string(&cargo_toml).unwrap();
-        let table: toml::Table = toml::from_str(&content).unwrap();
+        let path = crates_dir.join(name).join("Cargo.toml");
+        let table = read_manifest(&path)?;
 
         if let Some(toml::Value::Table(deps)) = table.get("dependencies") {
             for dep_name in deps.keys() {
@@ -316,6 +347,12 @@ fn publish_order_every_crate_after_its_deps() -> std::io::Result<()> {
     Ok(())
 }
 
+fn read_manifest(path: &Path) -> anyhow::Result<toml::Table> {
+    let src =
+        std::fs::read_to_string(path).with_context(|| format!("reading {}", path.display()))?;
+    toml::from_str(&src).with_context(|| format!("parsing {}", path.display()))
+}
+
 #[test]
 fn publishable_internal_dev_dependencies_use_loose_versions() -> anyhow::Result<()> {
     let current = semver::Version::parse(env!("CARGO_PKG_VERSION"))?;
@@ -323,29 +360,19 @@ fn publishable_internal_dev_dependencies_use_loose_versions() -> anyhow::Result<
     if !current.pre.is_empty() {
         expected.push_str(&format!(", <={current}"));
     }
-    let crates_dir = workspace_root().join("crates");
+    let crates_dir = workspace_root()?.join("crates");
     let mut violations = Vec::new();
 
-    for entry in std::fs::read_dir(&crates_dir).expect("crates directory should be readable") {
-        let entry = entry.expect("crate directory entry should be readable");
-        if !entry
-            .file_type()
-            .expect("file type should be readable")
-            .is_dir()
-        {
+    for entry in std::fs::read_dir(&crates_dir)? {
+        let entry = entry?;
+        if !entry.file_type()?.is_dir() {
             continue;
         }
-
         let manifest_path = entry.path().join("Cargo.toml");
-        if !manifest_path.exists() {
+        if !manifest_path.try_exists()? {
             continue;
         }
-
-        let manifest = std::fs::read_to_string(&manifest_path)
-            .unwrap_or_else(|err| panic!("{} should be readable: {err}", manifest_path.display()));
-        let table: toml::Table = toml::from_str(&manifest).unwrap_or_else(|err| {
-            panic!("{} should parse as TOML: {err}", manifest_path.display())
-        });
+        let table = read_manifest(&manifest_path)?;
 
         let Some(package) = table.get("package").and_then(toml::Value::as_table) else {
             continue;
@@ -430,27 +457,29 @@ fn publishable_internal_dev_dependencies_use_loose_versions() -> anyhow::Result<
 // ===========================================================================
 
 #[test]
-fn publish_classify_rate_limit_status_429() {
+fn publish_classify_rate_limit_status_429() -> std::io::Result<()> {
     // Verify the source code handles "status 429" pattern
-    let src = std::fs::read_to_string(workspace_root().join("xtask/src/tasks/publish.rs")).unwrap();
+    let src = publish_source()?;
     assert!(
         src.contains("status 429"),
         "rate limit classifier should detect 'status 429'"
     );
+    Ok(())
 }
 
 #[test]
-fn publish_classify_rate_limit_too_many_requests() {
-    let src = std::fs::read_to_string(workspace_root().join("xtask/src/tasks/publish.rs")).unwrap();
+fn publish_classify_rate_limit_too_many_requests() -> std::io::Result<()> {
+    let src = publish_source()?;
     assert!(
         src.contains("too many requests"),
         "rate limit classifier should detect 'too many requests'"
     );
+    Ok(())
 }
 
 #[test]
-fn publish_rate_limit_has_retry_after_parsing() {
-    let src = std::fs::read_to_string(workspace_root().join("xtask/src/tasks/publish.rs")).unwrap();
+fn publish_rate_limit_has_retry_after_parsing() -> std::io::Result<()> {
+    let src = publish_source()?;
     assert!(
         src.contains("parse_rate_limit_timestamp"),
         "should have retry-after timestamp parsing"
@@ -459,24 +488,27 @@ fn publish_rate_limit_has_retry_after_parsing() {
         src.contains("try again after"),
         "should look for 'try again after' marker"
     );
+    Ok(())
 }
 
 #[test]
-fn publish_rate_limit_has_max_waits() {
-    let src = std::fs::read_to_string(workspace_root().join("xtask/src/tasks/publish.rs")).unwrap();
+fn publish_rate_limit_has_max_waits() -> std::io::Result<()> {
+    let src = publish_source()?;
     assert!(
         src.contains("MAX_RATE_LIMIT_WAITS"),
         "should cap maximum rate limit wait iterations"
     );
+    Ok(())
 }
 
 #[test]
-fn publish_rate_limit_timeout_cli_arg_exists() {
-    let src = std::fs::read_to_string(workspace_root().join("xtask/src/cli.rs")).unwrap();
+fn publish_rate_limit_timeout_cli_arg_exists() -> std::io::Result<()> {
+    let src = std::fs::read_to_string(workspace_root()?.join("xtask/src/cli.rs"))?;
     assert!(
         src.contains("rate_limit_timeout"),
         "PublishArgs should have rate_limit_timeout field"
     );
+    Ok(())
 }
 
 // ===========================================================================
@@ -550,8 +582,8 @@ fn preflight_requires_successful_git_status_even_with_empty_output() -> std::io:
 }
 
 #[test]
-fn publish_dry_run_uses_cargo_package_list() {
-    let src = std::fs::read_to_string(workspace_root().join("xtask/src/tasks/publish.rs")).unwrap();
+fn publish_dry_run_uses_cargo_package_list() -> std::io::Result<()> {
+    let src = publish_source()?;
     // Dry run should use `cargo package --list` not `cargo publish --dry-run`
     assert!(
         src.contains("cargo package") || src.contains(r#""package""#),
@@ -561,15 +593,17 @@ fn publish_dry_run_uses_cargo_package_list() {
         src.contains("--list") || src.contains(r#""--list""#),
         "dry run should use --list flag"
     );
+    Ok(())
 }
 
 #[test]
-fn publish_preflight_excludes_xtask_on_windows() {
-    let src = std::fs::read_to_string(workspace_root().join("xtask/src/tasks/publish.rs")).unwrap();
+fn publish_preflight_excludes_xtask_on_windows() -> std::io::Result<()> {
+    let src = publish_source()?;
     assert!(
         src.contains("cfg!(windows)") && src.contains("\"xtask\""),
         "publish preflight should exclude xtask on Windows to avoid self-rebuild conflicts"
     );
+    Ok(())
 }
 
 #[test]
@@ -618,7 +652,7 @@ fn publish_excludes_non_publishable_crates() -> std::io::Result<()> {
     let order = parse_publish_order(&stdout);
 
     // Non-publishable crates should not be in the plan
-    let non_publishable = ["xtask", "tokmd-fuzz", "fuzz"];
+    let non_publishable = ["xtask", "tokmd-fuzz", "fuzz", "tokmd-node", "tokmd-python"];
     for name in &non_publishable {
         assert!(
             !order.iter().any(|n| n == name),
@@ -630,8 +664,8 @@ fn publish_excludes_non_publishable_crates() -> std::io::Result<()> {
 
 #[test]
 fn publish_all_planned_crates_are_workspace_members() -> std::io::Result<()> {
-    let root = workspace_root();
-    let root_cargo = std::fs::read_to_string(root.join("Cargo.toml")).unwrap();
+    let root = workspace_root()?;
+    let root_cargo = std::fs::read_to_string(root.join("Cargo.toml"))?;
 
     let stdout = run_xtask(&["publish", "--plan"])?;
     let order = parse_publish_order(&stdout);
@@ -692,7 +726,7 @@ fn publish_plan_workspace_version_is_semver() -> std::io::Result<()> {
     let version_line = stdout
         .lines()
         .find(|l| l.contains("Workspace version:"))
-        .expect("should show workspace version");
+        .ok_or_else(|| std::io::Error::other("missing workspace version"))?;
 
     let version = version_line
         .split(':')
@@ -715,12 +749,18 @@ fn workflow_plan_matches_the_human_plan_in_dependency_order() -> std::io::Result
         let human = run_xtask(&args)?;
         args.push("--json");
         let json: Value = serde_json::from_str(&run_xtask(&args)?)?;
-        assert_eq!(json["schema"], "tokmd.publish_plan.v1");
         assert_eq!(
-            json["publish_order"],
-            serde_json::json!(parse_publish_order(&human))
+            json.get("schema").and_then(Value::as_str),
+            Some("tokmd.publish_plan.v1")
         );
-        assert_eq!(json["workspace_version"], env!("CARGO_PKG_VERSION"));
+        assert_eq!(
+            json.get("publish_order"),
+            Some(&serde_json::json!(parse_publish_order(&human)))
+        );
+        assert_eq!(
+            json.get("workspace_version").and_then(Value::as_str),
+            Some(env!("CARGO_PKG_VERSION"))
+        );
     }
     Ok(())
 }
