@@ -2,6 +2,8 @@
 
 use anyhow::{Context, Result};
 use assert_cmd::Command;
+#[cfg(unix)]
+use assert_cmd::assert::OutputAssertExt;
 use serde_json::{Value, json};
 use std::fs;
 use std::path::Path;
@@ -430,7 +432,7 @@ fn bare_legacy_receipt_resolves_once_and_stays_within_its_run() -> Result<()> {
 
 #[cfg(unix)]
 #[test]
-fn non_regular_receipts_are_rejected_before_opening() -> Result<()> {
+fn a_discovered_pipe_is_rejected_before_opening() -> Result<()> {
     let root = tempdir()?;
     let run = root.path().join("run");
     fs::create_dir(&run)?;
@@ -441,21 +443,280 @@ fn non_regular_receipts_are_rejected_before_opening() -> Result<()> {
     Command::new("mkfifo").arg(&from).assert().success();
 
     // No writer connects to this FIFO. Opening it for reading would hang.
-    for input in [&run, &from] {
-        tokmd()
-            .timeout(Duration::from_secs(3))
-            .args(["diff", "--format", "json"])
-            .arg(input)
-            .arg(&to)
-            .assert()
-            .code(1)
-            .stdout("")
-            .stderr(predicates::str::contains("regular file"))
-            .stderr(predicates::str::contains(from.display().to_string()));
-    }
+    tokmd()
+        .timeout(Duration::from_secs(3))
+        .args(["diff", "--format", "json"])
+        .arg(&run)
+        .arg(&to)
+        .assert()
+        .code(1)
+        .stdout("")
+        .stderr(predicates::str::contains("regular file"))
+        .stderr(predicates::str::contains(from.display().to_string()));
 
     fs::remove_file(&from)?;
     assert_delta(&run, &to)
+}
+
+#[cfg(unix)]
+fn stream_diff(from: &Path, to: &Path) -> Command {
+    let mut command = tokmd();
+    command.args(["diff", "--format", "json"]).arg(from).arg(to);
+    command
+}
+
+#[cfg(unix)]
+#[test]
+fn selected_stdin_pipe_is_read() -> Result<()> {
+    let root = tempdir()?;
+    let to = root.path().join("new.json");
+    fs::write(&to, receipt(25))?;
+    stream_diff(Path::new("/dev/stdin"), &to)
+        .write_stdin(receipt(10))
+        .assert()
+        .success()
+        .stdout(predicates::str::contains(r#""delta_code":15"#));
+    Ok(())
+}
+
+#[cfg(unix)]
+#[test]
+fn selected_named_pipe_is_read() -> Result<()> {
+    let root = tempdir()?;
+    let to = root.path().join("new.json");
+    fs::write(&to, receipt(25))?;
+    let fifo = root.path().join("old.json");
+    Command::new("mkfifo").arg(&fifo).assert().success();
+    let writer = std::thread::spawn({
+        let fifo = fifo.clone();
+        move || fs::write(fifo, receipt(10))
+    });
+    stream_diff(&fifo, &to)
+        .assert()
+        .success()
+        .stdout(predicates::str::contains(r#""delta_code":15"#));
+    writer
+        .join()
+        .map_err(|_| anyhow::anyhow!("pipe writer panicked"))??;
+    Ok(())
+}
+
+#[cfg(unix)]
+fn stdin_diff(stdin: impl Into<std::process::Stdio>, to: &Path) -> std::process::Command {
+    // assert_cmd supplies a pipe for stdin. Preserve the actual descriptor.
+    let mut command = std::process::Command::new(env!("CARGO_BIN_EXE_tokmd"));
+    command
+        .args(["--no-progress", "--config", "none"])
+        .args(["diff", "--format", "json", "/dev/stdin"])
+        .arg(to)
+        .stdin(stdin);
+    command
+}
+
+#[cfg(unix)]
+#[test]
+fn selected_unlinked_stdin_file_is_read() -> Result<()> {
+    // Shells can store a here-document in a file that no longer has a name.
+    let root = tempdir()?;
+    let to = root.path().join("new.json");
+    fs::write(&to, receipt(25))?;
+    let unlinked = root.path().join("unlinked.json");
+    fs::write(&unlinked, receipt(10))?;
+    let file = fs::File::open(&unlinked)?;
+    fs::remove_file(&unlinked)?;
+    stdin_diff(file, &to)
+        .assert()
+        .success()
+        .stdout(predicates::str::contains(r#""delta_code":15"#));
+    Ok(())
+}
+
+// Linux and macOS can report the current name of an open file.
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+#[test]
+fn named_stdin_file_still_observes_the_target_reservation() -> Result<()> {
+    let root = tempdir()?;
+    let to = root.path().join("new.json");
+    fs::write(&to, receipt(25))?;
+    let run = root.path().canonicalize()?.join("run");
+    fs::create_dir(&run)?;
+    let from = run.join("lang.json");
+    fs::write(&from, receipt(10))?;
+    let stage = run.join(".tokmd-bundle-stage");
+    fs::create_dir(&stage)?;
+    stdin_diff(fs::File::open(&from)?, &to)
+        .assert()
+        .failure()
+        .stdout("")
+        .stderr(predicates::str::contains("Bundle update in progress"))
+        .stderr(predicates::str::contains(stage.display().to_string()));
+    fs::remove_dir(&stage)?;
+    stdin_diff(fs::File::open(&from)?, &to)
+        .assert()
+        .success()
+        .stdout(predicates::str::contains(r#""delta_code":15"#));
+    Ok(())
+}
+
+#[cfg(unix)]
+#[test]
+fn stdin_file_behind_an_unsearchable_directory_is_read() -> Result<()> {
+    use std::os::unix::fs::PermissionsExt;
+    let root = tempdir()?;
+    let to = root.path().join("new.json");
+    fs::write(&to, receipt(25))?;
+    let private = root.path().join("private");
+    fs::create_dir(&private)?;
+    let from = private.join("old.json");
+    fs::write(&from, receipt(10))?;
+    let link = root.path().join("link.json");
+    std::os::unix::fs::symlink(&from, &link)?;
+    let file = fs::File::open(&from)?;
+
+    fs::set_permissions(&private, fs::Permissions::from_mode(0o000))?;
+    // The superuser can search every directory, so only check a real denial.
+    let denied = fs::metadata(&from).is_err();
+    let descriptor = stdin_diff(file, &to).output();
+    let named = stream_diff(&link, &to).output();
+    fs::set_permissions(&private, fs::Permissions::from_mode(0o700))?;
+
+    descriptor?
+        .assert()
+        .success()
+        .stdout(predicates::str::contains(r#""delta_code":15"#));
+    // Only an inherited descriptor avoids the pathname. A link needs it.
+    if denied {
+        named?.assert().failure().stdout("");
+    }
+    Ok(())
+}
+
+#[cfg(unix)]
+#[test]
+fn stdin_file_is_read_after_only_its_opened_name_is_removed() -> Result<()> {
+    let root = tempdir()?;
+    let to = root.path().join("new.json");
+    fs::write(&to, receipt(25))?;
+    let from = root.path().join("old.json");
+    fs::write(&from, receipt(10))?;
+    fs::hard_link(&from, root.path().join("backup.json"))?;
+    let file = fs::File::open(&from)?;
+    // A new file at the old name must not replace the selected one.
+    fs::remove_file(&from)?;
+    fs::write(&from, receipt(20))?;
+    stdin_diff(file, &to)
+        .assert()
+        .success()
+        .stdout(predicates::str::contains(r#""delta_code":15"#));
+    Ok(())
+}
+
+#[cfg(unix)]
+#[test]
+fn stdin_file_is_read_after_a_file_replaces_its_directory() -> Result<()> {
+    let root = tempdir()?;
+    let to = root.path().join("new.json");
+    fs::write(&to, receipt(25))?;
+    let run = root.path().join("run");
+    fs::create_dir(&run)?;
+    let from = run.join("old.json");
+    fs::write(&from, receipt(10))?;
+    // The second name keeps the file linked, so its first name is looked up.
+    fs::hard_link(&from, root.path().join("backup.json"))?;
+    let file = fs::File::open(&from)?;
+    fs::remove_dir_all(&run)?;
+    fs::write(&run, "")?;
+    stdin_diff(file, &to)
+        .assert()
+        .success()
+        .stdout(predicates::str::contains(r#""delta_code":15"#));
+    Ok(())
+}
+
+#[cfg(unix)]
+#[test]
+fn selected_stdin_socket_is_read() -> Result<()> {
+    use std::io::Write;
+    // Node connects a child's piped stdin through a socket pair.
+    let root = tempdir()?;
+    let to = root.path().join("new.json");
+    fs::write(&to, receipt(25))?;
+    let (mut parent, child) = std::os::unix::net::UnixStream::pair()?;
+    parent.write_all(&receipt(10))?;
+    drop(parent);
+    stdin_diff(std::os::fd::OwnedFd::from(child), &to)
+        .assert()
+        .success()
+        .stdout(predicates::str::contains(r#""delta_code":15"#));
+    Ok(())
+}
+
+// A stream is already selected by its descriptor. Reopening a socket via
+// the procfs link fails on Linux, even though the original handle is readable.
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+fn socket_command(args: &[&str], last: &Path) -> Result<std::process::Output> {
+    use std::io::Write;
+    use std::net::Shutdown;
+    use std::os::fd::OwnedFd;
+    use std::os::unix::net::UnixStream;
+
+    let (mut parent, child) = UnixStream::pair()?;
+    parent.write_all(&receipt(10))?;
+    parent.shutdown(Shutdown::Write)?;
+    // Keep the peer open through child exit. The original stdin test also
+    // covers a peer that has completely closed before launch.
+    let output = std::process::Command::new(env!("CARGO_BIN_EXE_tokmd"))
+        .args(["--no-progress", "--config", "none"])
+        .args(args)
+        .arg(last)
+        .stdin(OwnedFd::from(child))
+        .output()?;
+    drop(parent);
+    Ok(output)
+}
+
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+#[test]
+fn diff_reads_the_socket_from_stdin_descriptor_paths() -> Result<()> {
+    let root = tempdir()?;
+    let to = root.path().join("new.json");
+    fs::write(&to, receipt(25))?;
+    for input in [
+        "/dev/stdin",
+        "/dev/fd/0",
+        #[cfg(target_os = "linux")]
+        "/proc/self/fd/0",
+    ] {
+        let output = socket_command(&["diff", "--format", "json", input], &to)?;
+        assert!(output.status.success(), "{input}: {output:?}");
+        let diff: Value = serde_json::from_slice(&output.stdout)?;
+        assert_eq!(diff["from_source"], input);
+        assert_eq!(diff["totals"]["delta_code"], 15);
+    }
+    Ok(())
+}
+
+#[cfg(all(feature = "analysis", any(target_os = "linux", target_os = "macos")))]
+#[test]
+fn gate_uses_the_inherited_socket_receipt() -> Result<()> {
+    let root = tempdir()?;
+    let policy = root.path().join("gate.toml");
+    fs::write(
+        &policy,
+        "[[rules]]\nname = \"code\"\npointer = \"/total/code\"\nop = \"lte\"\nvalue = 10\n",
+    )?;
+    let output = socket_command(
+        &["gate", "/dev/fd/0", "--format", "json", "--policy"],
+        &policy,
+    )?;
+    assert!(output.status.success(), "{output:?}");
+    let result: Value = serde_json::from_slice(&output.stdout)?;
+    assert_eq!(result["passed"], true);
+    assert_eq!(
+        result.pointer("/policy/rule_results/0/actual"),
+        Some(&json!(10))
+    );
+    Ok(())
 }
 
 #[cfg(unix)]

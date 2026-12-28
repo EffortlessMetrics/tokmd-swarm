@@ -3,6 +3,9 @@
 This repository uses a lockstep microcrate publishing model.
 All publishable workspace crates share the same version.
 
+This is the short entry point. The [release checklist](docs/releases/release-checklist.md)
+is the full procedure, including the publication import and candidate proof.
+
 ## Publishing Order
 
 Publish order is derived automatically from workspace dependency topology.
@@ -45,54 +48,31 @@ This performs:
 - full workspace tests (`--all-features`, excluding `tokmd-fuzz`)
 - local package validation (`cargo package --list`) for each publishable crate
 
-5. **Publish to crates.io**
+5. **Push the release tag**
+
+Complete the publication import and the candidate proof in the
+[release checklist](docs/releases/release-checklist.md) first. Then, in a checkout
+whose `origin` is `EffortlessMetrics/tokmd`, tag the verified commit:
 
 ```bash
-cargo xtask publish --yes
-```
-
-Optional tagging via xtask:
-
-```bash
-cargo xtask publish --yes --tag
-# or custom format
-cargo xtask publish --yes --tag --tag-format "release-{version}"
-```
-
-If publishing fails mid-stream, resume from a crate:
-
-```bash
-cargo xtask publish --from <crate-name>
-```
-
-## Publish Paths
-
-There are two ways to publish a release. Both invoke `cargo xtask publish` under the hood.
-
-### Manual local publish
-
-Run the full publish sequence locally:
-
-```bash
-cargo xtask publish --dry-run   # preflight
-cargo xtask publish --yes       # publish to crates.io
-```
-
-### CI-driven publish (canonical)
-
-Push a semver tag to trigger the release workflow:
-
-```bash
-git tag vX.Y.Z
+git tag vX.Y.Z <verified-commit>
 git push origin vX.Y.Z
 ```
 
 This triggers `.github/workflows/release.yml`, which:
-1. Builds cross-platform release binaries
-2. Creates a GitHub release with artifacts
-3. Runs `cargo xtask publish --yes --skip-tests --verbose` to publish to crates.io
+1. Builds the release binaries and the WASM archive
+2. Creates a GitHub release that is not yet marked latest
+3. Publishes the crates with `xtask publish` and saves a publication receipt
+4. Publishes the verified container image under the exact tag
+5. Runs the Action and release consumer checks
+6. Marks the release latest, then moves the `v1` tag and the container aliases
 
-The tag-driven path is the canonical production flow.
+Release candidate tags skip steps 3 and 6.
+
+Do not run `cargo xtask publish --yes` locally as a release step. It uploads real
+crates outside this workflow, without its candidate and consumer checks.
+If publication stops partway, follow
+[Receipt-backed publication resume](docs/release-readiness.md#receipt-backed-publication-resume).
 
 ## Verification
 

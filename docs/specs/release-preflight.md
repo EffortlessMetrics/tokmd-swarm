@@ -8,11 +8,14 @@
 
 ## Contract
 
-The workflow verifies commit-object existence, exact checkout, and base
-ancestry. The Rust-owned `release-preflight` command validates the recorded
+The workflow verifies commit-object existence, exact checkout, base
+ancestry and different endpoint trees. The Rust-owned `release-preflight` command validates the recorded
 identity observation, requested/resolved equality, object-type fields, and
-required command set, then writes one terminal decision receipt. It does not
-independently query Git, execute release commands, or publish any artifact.
+required command set, then writes one terminal decision receipt. A passed
+identity requires distinct commit IDs. A failed identity can record a repeated
+ID so the failure is visible in the archive. The reader cannot compare trees
+from commit IDs alone. It does not independently query Git, execute release
+commands, or publish any artifact.
 
 The aggregate is `passed` only when every required command is `passed`.
 Missing, failed, cancelled, unavailable, or not-run commands remain terminal
@@ -27,15 +30,23 @@ complete repair list.
 
 - an immutable lowercase 40- or 64-character commit-object `source_sha`;
 - an immutable lowercase 40- or 64-character commit-object `affected_base_sha` that is
-  an ancestor of the source;
+  an ancestor of the source with a different tree;
 - the independently resolved source/base commit IDs and object types;
-- a non-empty expected version;
+- a stable version or `X.Y.Z-rc.N` matching the requested release kind, without
+  a `v` prefix or build metadata;
 - `release_kind` (`rc` or `stable`); and
 - command results for the required IDs:
   `identity_check`, `affected_plan`, `proof_plan`, `fmt_check`, `gate_check`, `version_consistency`,
   `publish_surface`, `doc_artifacts`, `docs_check`, `proof_policy`,
   `no_panic`, `workspace_tests`, `clippy`, `cargo_deny`, `publish_dry_run`,
   `browser_tests`, and `browser_wasm_archive`.
+
+The existing `doc_artifacts` observation checks the documentation and renders
+the [GitHub Release body](../changelog-workflow.md#preview-the-github-release-body)
+for the same version. Both checks must succeed and `release-body.md` must be
+nonempty. This preview is part of the preflight archive. It is excluded from
+the public release assets. Historic receipts from earlier workflow revisions
+do not establish this check.
 
 ## Outputs
 
@@ -45,6 +56,17 @@ status, deterministic artifact name, and required command observations. Every
 log pointer is exactly `logs/<command-id>.log`; absolute, drive/UNC, and
 dot-segment paths are rejected. Missing required results are
 materialized as `not_run`, so an incomplete input cannot pass.
+
+Before aggregation the workflow checks that each successful command has a
+regular log file. Silent commands may have empty logs. The workspace test
+log, `affected.json`, `proof-plan.json`, `proof-evidence.json` and
+`release-body.md` must be nonempty. A directory or symbolic link cannot
+stand in for a file. If a check fails, the workflow records the affected
+command as `unavailable` in both `commands.jsonl` and `input.json`. It keeps
+the duration and log path and identifies the missing evidence in the detail.
+Failures, cancellations and other non-passing observations keep their status.
+This checks local file availability. Release status independently verifies
+the uploaded bytes against the selected source.
 
 The receipt is evidence about the exact source/base identity and command
 observations. It does not prove that a release was published, tagged, or
@@ -80,6 +102,11 @@ zero aggregator exit, and the same single passing v2 receipt bound to the
 requested commits, version, release kind and artifact name. A normal failing
 decision still uploads its receipt and logs. Release status separately
 verifies the hosted artifact and reaggregates the archived input.
+For a passing aggregate, [release status](release-status.md) also requires
+workspace test output and reproduces the three planning files from the exact
+commit range and source policy. Keep `affected.json`, `proof-plan.json` and
+`proof-evidence.json` unchanged in the archive. Planning records no executed
+coverage or mutation work.
 
 The optional boolean `bypass_cache` defaults to false on dispatch and in
 reusable calls. Set it to true to exercise the full proof without the Rust
@@ -94,7 +121,8 @@ Clippy, dependency checks and terminal receipt are required in either case.
 - `python3 -m unittest scripts/release_preflight_test.py` exercises the
   workflow shell on Linux using Bash, GNU `timeout` and `jq`. It covers a
   backward clock adjustment, cache bypass, cache failure, version mismatch
-  and exhausted proof budget. It also checks prior or altered receipts,
+  and exhausted proof budget. It also checks missing or empty evidence,
+  directories, symbolic links, silent commands, prior or altered receipts,
   request identity, failed and cancelled steps, and skipped uploads.
 - fixture tests cover complete pass, missing required command, failed versus
   unavailable precedence, mixed input validation, and invalid identity;

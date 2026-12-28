@@ -7,6 +7,7 @@ import json
 import os
 from pathlib import Path
 import subprocess
+import sys
 import tempfile
 
 RIPR_REMOTE = "https://github.com/EffortlessMetrics/ripr-swarm.git"
@@ -42,13 +43,38 @@ EXTRACTED = "crates/ripr/src/leaf.rs"
 TS = "editors/vscode/src/extension.ts"
 XTASK = "xtask/src/main.rs"
 EMBEDDED = "xtask/src/example.md"
-CONTROL = {
-    "generated": "crates/ripr/src/generated/table.rs",
-    "test": "crates/ripr/src/nested/tests/check.rs",
-    "fixture": "crates/ripr/src/fixtures/example.rs",
-    "vendored": "crates/ripr/src/vendor/example.rs",
-    "build-output": "xtask/src/out/artifact.rs",
+# Each rule has a path that no other rule excludes. The names below the
+# table are selected by v1 even though they can contain tests and fixtures.
+RULE_CONTROLS = {
+    "**/generated/**": "crates/ripr/src/generated/table.rs",
+    "**/*.generated.rs": "crates/ripr/src/schema.generated.rs",
+    "**/*.generated.ts": "editors/vscode/src/schema.generated.ts",
+    "**/test/**": "xtask/src/test/example.rs",
+    "**/tests/**": "crates/ripr/src/nested/tests/check.rs",
+    "**/*_test.rs": "crates/ripr/src/cli_test.rs",
+    "**/*_tests.rs": "crates/ripr/src/cli_tests.rs",
+    "**/*.test.ts": "editors/vscode/src/client.test.ts",
+    "**/*.spec.ts": "editors/vscode/src/client.spec.ts",
+    "**/fixture/**": "xtask/src/fixture/example.rs",
+    "**/fixtures/**": "crates/ripr/src/fixtures/example.rs",
+    "**/vendor/**": "crates/ripr/src/vendor/example.rs",
+    "**/vendored/**": "xtask/src/vendored/helper.rs",
+    "**/node_modules/**": "editors/vscode/src/node_modules/a/index.ts",
+    "**/dist/**": "editors/vscode/src/dist/index.ts",
+    "**/out/**": "xtask/src/out/artifact.rs",
+    "**/target/**": "crates/ripr/src/target/output.rs",
 }
+# Preserve the representative path per category in earlier proof records.
+CONTROL = {
+    "generated": RULE_CONTROLS["**/generated/**"],
+    "test": RULE_CONTROLS["**/tests/**"],
+    "fixture": RULE_CONTROLS["**/fixtures/**"],
+    "vendored": RULE_CONTROLS["**/vendor/**"],
+    "build-output": RULE_CONTROLS["**/out/**"],
+}
+SELECTED_NAMES = ("tests.rs", "fixtures.rs")
+NAMED_TESTS = "crates/ripr/src/nested/tests.rs"
+NAMED_FIXTURES = "xtask/src/fixtures.rs"
 
 
 def canonical(value):
@@ -126,16 +152,51 @@ def tracked_files(repo, env, head):
     return tree
 
 
-def check_tree_bytes(repo, tree, object_format):
+def count_lines(data):
+    """A final nonempty fragment contributes a physical line but no LF."""
+    lf = data.count(b"\n")
+    return lf, lf + int(bool(data) and not data.endswith(b"\n"))
+
+
+def check_tree_bytes(repo, tree, object_format, *, line_counts=None):
     for path, expected in tree.items():
         target = repo / path
         require(target.is_file() and target.resolve() == target, f"missing or redirected HEAD file: {path}")
         data = target.read_bytes()
         oid = hashlib.new(object_format, f"blob {len(data)}\0".encode() + data).hexdigest()
         require(oid == expected, f"checkout bytes differ from HEAD: {path}")
+        if line_counts is not None:
+            line_counts[path] = count_lines(data)
 
 
-def observe(binary, repo, env, exclusions):
+def line_comparison(files, counts):
+    """Compare the same selected paths. Never add excluded paths or child rows."""
+    parents = newlines = physical = 0
+    differences = []
+    for path, row in sorted(files.items()):
+        parent = row["lines"]
+        lf, lines = counts[path]
+        parents += parent
+        newlines += lf
+        physical += lines
+        if parent != lines or lf != lines:
+            differences.append((parent, lf, lines, path))
+    return (parents, newlines, physical), differences
+
+
+def report_lines(live, counts, tool_digest):
+    files = live["files"]
+    (parents, newlines, physical), differences = line_comparison(files, counts)
+    print(f"RIPR {live['repository']['head']}  tokmd SHA-256 {tool_digest}", file=sys.stderr)
+    print(f"{len(files)} selected of {len(counts)} tracked regular files under the roots", file=sys.stderr)
+    print(f"{parents} parent lines, {newlines} LF bytes, {physical} physical lines", file=sys.stderr)
+    print(f"{len(differences)} files with different counts", file=sys.stderr)
+    print("parent\tLF\tphysical\tpath", file=sys.stderr)
+    for parent, lf, lines, path in differences:
+        print(parent, lf, lines, json.dumps(path), sep="\t", file=sys.stderr)
+
+
+def observe(binary, repo, env, exclusions, *, line_counts=None):
     identity = checkout_identity(repo, env)
     tree = tracked_files(repo, env, identity["head"])
     object_format = git(repo, env, "rev-parse", "--show-object-format").strip()
@@ -145,7 +206,7 @@ def observe(binary, repo, env, exclusions):
     require(exports == scan(binary, repo, env, "export", exclusions), "export reproduction differs")
     require(modules == scan(binary, repo, env, "module", exclusions), "module reproduction differs")
     require(identity == checkout_identity(repo, env), "checkout identity changed during scans")
-    check_tree_bytes(repo, tree, object_format)
+    check_tree_bytes(repo, tree, object_format, line_counts=line_counts)
 
     files = {}
     totals = {}
@@ -166,7 +227,14 @@ def observe(binary, repo, env, exclusions):
     require(len(observed_modules) == len(modules["rows"]), "duplicate module row")
     require(totals == observed_modules, "module identities or totals differ from export")
 
-    return {"repository": identity, "tokmd": exports["tool"], "files": files, "modules": observed_modules}
+    # These are subsets of the measured rows. Do not add them to module
+    # totals or use the basename as a claim about the contents of a file.
+    by_name = {}
+    for name in SELECTED_NAMES:
+        rows = [row for path, row in files.items() if path.rsplit("/", 1)[-1] == name]
+        by_name[name] = {"files": len(rows), "lines": sum(row["lines"] for row in rows)}
+    return {"repository": identity, "tokmd": exports["tool"], "files": files,
+            "modules": observed_modules, "selected_basenames": by_name}
 
 
 def write(root, path, content):
@@ -179,26 +247,52 @@ def corpus(binary, root, env, exclusions):
     root.mkdir()
     git(root, env, "init", "-q", "--template=", "--object-format=sha1")
     git(root, env, "remote", "add", "origin", "https://example.invalid/ripr-profile-corpus.git")
-    for path in (OLD, REMOVED, XTASK, *CONTROL.values()):
+    require(len(exclusions) == len(set(exclusions)) and set(exclusions) == RULE_CONTROLS.keys(),
+            "each exclusion needs a rule control")
+    require(len(set(RULE_CONTROLS.values())) == len(exclusions), "duplicate rule control path")
+    for path in (REMOVED, XTASK, NAMED_FIXTURES, *RULE_CONTROLS.values()):
         write(root, path, "fn example() {}\n")
+    write(root, NAMED_TESTS, "#[test]\nfn example() {}\n")
     write(root, OLD, "fn rename_origin() {}\n")
     write(root, MAIN, "// comment\n\nfn retained() {}\nfn extracted() {}\n")
     write(root, TS, "export const extension = 1;\n")
     write(root, EMBEDDED, "# Example\n\n```rust\nfn embedded() {}\n```\n")
     git(root, env, "add", ".")
     git(root, env, "commit", "-qm", "base")
-    base = observe(binary, root, env, exclusions)
-    require(set(base["files"]) == {MAIN, OLD, REMOVED, TS, XTASK, EMBEDDED}, "unexpected base selection")
+    counts = {}
+    base = observe(binary, root, env, exclusions, line_counts=counts)
+    common = {MAIN, TS, XTASK, EMBEDDED, NAMED_TESTS, NAMED_FIXTURES}
+    require(set(base["files"]) == common | {OLD, REMOVED}, "unexpected base selection")
+    require(base["selected_basenames"] == {
+        "tests.rs": {"files": 1, "lines": 2},
+        "fixtures.rs": {"files": 1, "lines": 1},
+    }, "selected basename counts differ")
     markdown = base["files"][EMBEDDED]
     require((markdown["lines"], markdown["code"]) == (5, 1), "embedded Rust must count once")
-    require(CONTROL.keys() == EXCLUSIONS.keys(), "missing exclusion control")
-    for category, path in CONTROL.items():
-        other_exclusions = [
-            pattern for key, rules in EXCLUSIONS.items() if key != category for pattern in rules
-        ]
-        control = scan(binary, root, env, "export", other_exclusions)
-        require({row["path"] for row in control["rows"]} == set(base["files"]) | {path},
-                f"{category} control did not change only its own case")
+    require(set(counts) == set(base["files"]) | set(RULE_CONTROLS.values()), "missing verified corpus files")
+    require(line_comparison(base["files"], counts) == ((16, 16, 16), []), "unexpected corpus line totals")
+    # Exercise each difference independently of the installed parser version.
+    require(count_lines(b"") == (0, 0) and count_lines(b"\r\n\n") == (2, 2), "empty or CRLF line count")
+    require(line_comparison(
+        {"b": {"lines": 2}, "a": {"lines": 1}},
+        {"a": count_lines(b"one\ntwo\n"), "b": count_lines(b"one\ntwo")},
+    ) == ((3, 3, 4), [(1, 2, 2, "a"), (2, 1, 2, "b")]), "lost scanner or final-line difference")
+
+    def check_removal(rules):
+        remaining = [rule for rule in exclusions if rule not in rules]
+        control = scan(binary, root, env, "export", remaining)
+        selected = [row["path"] for row in control["rows"]]
+        expected = set(base["files"]) | {RULE_CONTROLS[rule] for rule in rules}
+        require(len(selected) == len(expected) and set(selected) == expected,
+                f"removing {rules} must select only their own additional files")
+
+    require(CONTROL.keys() == EXCLUSIONS.keys(), "missing category control")
+    for category, rules in EXCLUSIONS.items():
+        require(CONTROL[category] in {RULE_CONTROLS[rule] for rule in rules},
+                f"missing representative file for {category}")
+        check_removal(rules)
+        for pattern in rules:
+            check_removal([pattern])
 
     git(root, env, "mv", OLD, RENAMED)
     git(root, env, "rm", "-q", REMOVED)
@@ -208,8 +302,8 @@ def corpus(binary, root, env, exclusions):
     git(root, env, "commit", "-qm", "head")
     head = observe(binary, root, env, exclusions)
     diff = git(root, env, "diff", "--name-status", "--find-renames=100%", "HEAD^", "HEAD")
-    require(set(head["files"]) == {MAIN, RENAMED, EXTRACTED, TS, XTASK, EMBEDDED},
-            "unexpected head selection")
+    require(set(head["files"]) == common | {RENAMED, EXTRACTED}, "unexpected head selection")
+    require(head["selected_basenames"] == base["selected_basenames"], "split changed name subsets")
     require(f"R100\t{OLD}\t{RENAMED}" in diff.splitlines(), "missing exact rename")
     require(f"D\t{REMOVED}" in diff.splitlines(), "missing deletion")
     require(base["files"][OLD]["blob"] == head["files"][RENAMED]["blob"], "rename lost blob identity")
@@ -230,7 +324,8 @@ def corpus(binary, root, env, exclusions):
         require(str(error) == f"missing or redirected HEAD file: {TS}", "unexpected missing-file failure")
     else:
         raise RuntimeError("accepted a missing tracked file")
-    return {"base": base, "head": head, "changes": diff.splitlines(), "category_controls": CONTROL}
+    return {"base": base, "head": head, "changes": diff.splitlines(),
+            "category_controls": CONTROL, "rule_controls": RULE_CONTROLS}
 
 
 def build_tokmd():
@@ -251,11 +346,15 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--corpus-only", action="store_true",
                         help="Run the local controls only. Build tokmd if no binary was supplied.")
+    parser.add_argument("--compare-lines", action="store_true",
+                        help="Compare selected parent lines, LF bytes and physical lines on stderr.")
     parser.add_argument("tokmd", type=Path, nargs="?")
     parser.add_argument("ripr", type=Path, nargs="?")
     parser.add_argument("ripr_head", nargs="?")
     args = parser.parse_args()
     if args.corpus_only:
+        if args.compare_lines:
+            parser.error("--compare-lines requires a RIPR checkout")
         if args.ripr is not None:
             parser.error("--corpus-only takes at most a tokmd binary")
     elif not args.ripr_head:
@@ -283,10 +382,13 @@ def main():
         parent.mkdir()
         sample = corpus(binary, parent / "corpus", env, exclusions)
         live = None
+        counts = {} if args.compare_lines else None
         if not args.corpus_only:
-            live = observe(binary, ripr, env, exclusions)
+            live = observe(binary, ripr, env, exclusions, line_counts=counts)
             require(live["repository"] == expected and live["files"], "missing or mismatched RIPR result")
         require(file_digest(binary) == tool_digest, "tokmd executable changed during the proof")
+        if live is not None and counts is not None:
+            report_lines(live, counts, tool_digest)
         print(canonical({
             "profile": "ripr_inventory_v1",
             "metric_definition_version": 1,

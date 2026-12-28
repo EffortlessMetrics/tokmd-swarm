@@ -43,9 +43,12 @@ Use `--rank-by churn` for frequently changed files or `--rank-by hotspot` to
 weight commit counts by lines. Both require Git history. When scanning a
 symlink root, context and handoff use the target’s history and display the
 requested path. If Git quotes a selected name that cannot be matched
-unambiguously, or the selection crosses into another worktree, ranking
+unambiguously, or the requested roots span several worktrees, ranking
 falls back to code lines and records the reason. Use `context
---require-git-scores` to make fallback an error.
+--require-git-scores` to make fallback an error. Files in a submodule or
+nested checkout below the requested root never take the outer repository's
+history. They rank by code lines, with a warning, while other files keep
+their scores.
 
 ## 2. Getting a File Inventory for LLM Context Planning
 
@@ -78,6 +81,9 @@ Choose a fresh output directory when preparing files to share.
 ```bash
 tokmd run src --redact all --analysis receipt --output-dir shared-run
 ```
+
+A configured `redact` mode also applies to `tokmd run`. Pass `--redact` to
+override it.
 
 Both analysis reports use only the scan inventory. They preserve counts,
 directory depths and test classification. The JSON status is `partial`, and

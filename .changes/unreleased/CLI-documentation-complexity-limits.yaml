@@ -1,0 +1,3 @@
+component: CLI
+kind: documentation
+body: "Complexity and maintainability estimates can still miss Go methods with receivers, particularly in files that also contain ordinary functions. Python functions with multiline signatures can be cut short. TypeScript function counts can omit exported functions and methods with explicit return types. Review these cases before setting strict gate limits."

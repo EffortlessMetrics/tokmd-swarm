@@ -1,0 +1,3 @@
+component: Action
+kind: documentation
+body: "For `runtime: container`, pin a verified publication tag listed by the selected Action ref. Release preparation can list a new version before its image passes verification. Check any custom image separately."

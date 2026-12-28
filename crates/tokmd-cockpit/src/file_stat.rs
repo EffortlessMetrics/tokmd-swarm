@@ -1,5 +1,15 @@
 //! File-level diff statistics used by cockpit metrics.
 
+/// Git already uses slash separators. Only Windows also treats a backslash as
+/// a separator in native evidence. Elsewhere it can name a different file.
+pub(crate) fn evidence_path_key(path: &str) -> String {
+    if cfg!(windows) {
+        path.replace('\\', "/")
+    } else {
+        path.to_owned()
+    }
+}
+
 /// File stat from git diff --numstat.
 #[derive(Debug, Clone)]
 pub struct FileStat {

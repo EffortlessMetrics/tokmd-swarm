@@ -60,21 +60,17 @@ fn generate_packet(args: cli::PacketGenerateArgs, global: &cli::GlobalArgs) -> R
     )
     .context("failed to generate packet context artifact")?;
 
-    let mut with_syntax = false;
-    if args.want_syntax() {
+    let with_syntax = if args.want_syntax() {
         progress::emit_stage("Generating syntax evidence...");
-        match build_syntax(&args, inputs.selection.selected_files()) {
-            Ok(json) => {
-                // A write failure must not be mistaken for an unavailable parser.
-                bundle_generation::write_file(&stage.join(SYNTAX), json)
-                    .context("failed to stage packet syntax")?;
-                with_syntax = true;
-            }
-            Err(err) => {
-                progress::stage_notice(format_args!("warning: syntax evidence unavailable: {err}"))
-            }
-        }
-    }
+        stage_syntax(
+            &args,
+            inputs.selection.selected_files(),
+            &stage.join(SYNTAX),
+        )
+        .context("failed to stage packet syntax")?
+    } else {
+        false
+    };
 
     progress::emit_stage("Indexing evidence packet...");
     let packet_args = cli::EvidencePacketArgs {
@@ -103,15 +99,8 @@ fn generate_packet(args: cli::PacketGenerateArgs, global: &cli::GlobalArgs) -> R
 /// The non-`Option` fields mirror the `tokmd analyze` clap defaults so the
 /// generated receipts match a direct `analyze` invocation.
 fn analyze_args(args: &cli::PacketGenerateArgs) -> cli::CliAnalyzeArgs {
-    // Effort refs are only meaningful for effort-aware presets (Estimate /
-    // BunUb). Setting them for every preset forces an effort request, which then
-    // trips validate_effort_refs in non-git builds even when the preset has no
-    // notion of effort (e.g. topics, receipt). This mirrors the estimate-preset
-    // gating in analyze::parse_effort_request.
-    let wants_effort = matches!(
-        args.preset,
-        cli::AnalysisPreset::Estimate | cli::AnalysisPreset::BunUb
-    );
+    // Passing refs would force effort and require Git even for other presets.
+    let wants_effort = analysis_utils::requests_effort(args.preset);
     cli::CliAnalyzeArgs {
         inputs: args.paths.clone(),
         preset: Some(args.preset),
@@ -177,10 +166,11 @@ fn context_args(args: &cli::PacketGenerateArgs, output: &Path) -> cli::CliContex
 }
 
 #[cfg(feature = "ast")]
-fn build_syntax(
+fn stage_syntax(
     args: &cli::PacketGenerateArgs,
     selection: &tokmd_scan::__cli::SelectedFiles,
-) -> Result<Vec<u8>> {
+    output: &Path,
+) -> Result<bool> {
     use crate::commands::syntax;
 
     let syntax_args = cli::SyntaxArgs {
@@ -188,14 +178,27 @@ fn build_syntax(
         include_generated_vendor: false,
         paths: args.paths.clone(),
     };
-    let packet = syntax::from_selection(&syntax_args, selection)?;
-    Ok(serde_json::to_vec_pretty(&packet)?)
+    let packet = match syntax::from_selection(&syntax_args, selection) {
+        Ok(packet) => packet,
+        Err(err) => {
+            progress::stage_notice(format_args!("warning: syntax evidence unavailable: {err}"));
+            return Ok(false);
+        }
+    };
+
+    // Unavailable parsers are advisory. A failed write or flush aborts publication.
+    packet.write_to(bundle_generation::StagedWriter::create(output)?, false)?;
+    Ok(true)
 }
 
 #[cfg(not(feature = "ast"))]
-fn build_syntax(
+fn stage_syntax(
     _args: &cli::PacketGenerateArgs,
     _selection: &tokmd_scan::__cli::SelectedFiles,
-) -> Result<Vec<u8>> {
-    anyhow::bail!("syntax evidence requires the `ast` feature")
+    _output: &Path,
+) -> Result<bool> {
+    progress::stage_notice(format_args!(
+        "warning: syntax evidence unavailable: syntax evidence requires the `ast` feature"
+    ));
+    Ok(false)
 }

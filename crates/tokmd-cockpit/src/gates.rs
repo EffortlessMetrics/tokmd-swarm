@@ -36,12 +36,15 @@ pub(crate) fn compute_evidence(
     baseline_path: Option<&Path>,
 ) -> Result<Evidence> {
     let mutation = compute_mutation_gate(repo_root, base, head, &changes.stats, range_mode)?;
-    let diff_coverage = compute_diff_coverage_gate(repo_root, base, head, range_mode)?;
+    let diff_coverage =
+        compute_diff_coverage_gate(repo_root, base, head, range_mode, &changes.regular_files)?;
     let contracts =
         compute_contract_gate(repo_root, base, head, changes, contracts_info, range_mode)?;
     let supply_chain = compute_supply_chain_gate(repo_root, changes)?;
     let determinism = compute_determinism_gate(repo_root, baseline_path)?;
-    let complexity = compute_complexity_gate(repo_root, &changes.stats)?;
+    let complexity = compute_complexity_gate(repo_root, &changes.stats, |path| {
+        changes.regular_files.contains(path)
+    })?;
 
     // Compute overall status: any Fail -> Fail, all Pass -> Pass, otherwise Pending/Skipped
     let overall_status = compute_overall_status(

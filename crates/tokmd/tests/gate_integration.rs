@@ -485,6 +485,35 @@ fn test_gate_ratchet_passing() {
 }
 
 #[test]
+fn documented_ratchet_file_is_enforced() -> anyhow::Result<()> {
+    let dir = TempDir::new()?;
+    let baseline = dir.path().join("baseline.json");
+    let current = dir.path().join("current.json");
+    let ratchet = dir.path().join("ratchet.toml");
+    fs::write(&baseline, r#"{"complexity":{"avg_cyclomatic":2.0}}"#)?;
+    fs::write(&current, r#"{"complexity":{"avg_cyclomatic":9.0}}"#)?;
+    // The form documented for ratchet.toml in docs/reference-cli.md.
+    fs::write(
+        &ratchet,
+        "[[gate.ratchet]]\npointer = \"/complexity/avg_cyclomatic\"\nmax_increase_pct = 0.0\n",
+    )?;
+
+    tokmd()
+        .arg("gate")
+        .arg(&current)
+        .arg("--baseline")
+        .arg(&baseline)
+        .arg("--ratchet-config")
+        .arg(&ratchet)
+        .assert()
+        .failure()
+        .stdout(predicate::str::contains(
+            "[FAIL] /complexity/avg_cyclomatic",
+        ));
+    Ok(())
+}
+
+#[test]
 fn test_gate_ratchet_only_passes_without_policy() -> anyhow::Result<()> {
     let dir = TempDir::new()?;
     let baseline = create_test_baseline(&dir);
@@ -1013,4 +1042,326 @@ fn test_gate_configured_baseline_env_selected_config_uses_its_own_directory() ->
     command.env("TOKMD_CONFIG", selected.join("tokmd.toml"));
 
     check_baseline_verdict(&mut command, 1, 1.0)
+}
+
+#[test]
+fn gate_preserves_large_integer_thresholds_and_rejects_nonfinite_ordering()
+-> Result<(), Box<dyn std::error::Error>> {
+    use serde_json::{Value, json};
+    let dir = TempDir::new()?;
+    for (tokens, op, limit, negate, pass) in [
+        (
+            json!(9007199254740993_u64),
+            "lte",
+            "9007199254740992",
+            false,
+            false,
+        ),
+        (
+            json!("9007199254740993"),
+            "gt",
+            "9007199254740992",
+            false,
+            true,
+        ),
+        (
+            json!(9007199254740992_u64),
+            "lte",
+            "9007199254740992",
+            false,
+            true,
+        ),
+        (json!("NaN"), "lte", "9007199254740992", true, false),
+        (json!("inf"), "gt", "9007199254740992", false, false),
+        (
+            json!("170141183460469231731687303715884105728"),
+            "eq",
+            "1.7014118346046923e38",
+            false,
+            true,
+        ),
+        (
+            json!("170141183460469231731687303715884105729"),
+            "ne",
+            "1.7014118346046923e38",
+            false,
+            true,
+        ),
+    ] {
+        fs::write(
+            dir.path().join("receipt.json"),
+            serde_json::to_vec(&json!({"derived":{"totals":{"tokens":tokens}}}))?,
+        )?;
+        let policy = format!(
+            r#"[[rules]]
+name = "bound"
+pointer = "/derived/totals/tokens"
+op = "{op}"
+value = {limit}
+negate = {negate}
+level = "error"
+"#
+        );
+        fs::write(dir.path().join("rules.toml"), policy)?;
+        let result = tokmd()
+            .current_dir(dir.path())
+            .args([
+                "gate",
+                "receipt.json",
+                "--config",
+                "none",
+                "--policy",
+                "rules.toml",
+                "--format",
+                "json",
+            ])
+            .assert()
+            .code(i32::from(!pass));
+        let receipt: Value = serde_json::from_slice(&result.get_output().stdout)?;
+        assert_eq!(receipt.get("passed"), Some(&json!(pass)));
+        assert_eq!(receipt.get("total_errors"), Some(&json!(u8::from(!pass))));
+        assert_eq!(
+            receipt.pointer("/policy/rule_results/0/actual"),
+            Some(&tokens)
+        );
+        assert_eq!(
+            receipt.pointer("/policy/rule_results/0/passed"),
+            Some(&json!(pass))
+        );
+    }
+    Ok(())
+}
+
+#[test]
+fn gate_fail_fast_stops_each_set_only_after_its_first_failed_error() -> anyhow::Result<()> {
+    use serde_json::{Value, json};
+    let dir = TempDir::new()?;
+    fs::write(dir.path().join("receipt.json"), r#"{"count":42}"#)?;
+    let config = dir.path().join("tokmd.toml");
+    fs::write(&config, "")?;
+    let mut policy = String::new();
+    let mut ratchet = String::new();
+    for (name, level) in [("warning", "warn"), ("first", "error"), ("second", "error")] {
+        policy.push_str(&format!(
+            r#"
+[[rules]]
+name = "{name}"
+pointer = "/count"
+op = "lte"
+value = 0
+level = "{level}"
+"#
+        ));
+        ratchet.push_str(&format!(
+            r#"
+[[rules]]
+pointer = "/count"
+description = "{name}"
+max_value = 0.0
+level = "{level}"
+"#
+        ));
+    }
+    for (policy_flag, ratchet_flag, switch, errors) in [
+        (false, false, false, [2, 2]),
+        (true, false, false, [1, 2]),
+        (false, true, false, [2, 1]),
+        (false, false, true, [1, 1]),
+    ] {
+        fs::write(
+            dir.path().join("policy.toml"),
+            format!("fail_fast = {policy_flag}\n{policy}"),
+        )?;
+        fs::write(
+            dir.path().join("ratchet.toml"),
+            format!("fail_fast = {ratchet_flag}\n{ratchet}"),
+        )?;
+        let mut command = tokmd();
+        command
+            .env("TOKMD_CONFIG", &config)
+            .env_remove("TOKMD_PROFILE");
+        command.current_dir(dir.path()).args([
+            "--config",
+            "none",
+            "gate",
+            "receipt.json",
+            "--policy",
+            "policy.toml",
+            "--baseline",
+            "receipt.json",
+            "--ratchet-config",
+            "ratchet.toml",
+            "--format",
+            "json",
+        ]);
+        if switch {
+            command.arg("--fail-fast");
+        }
+        let result = command.assert().code(1);
+        let report: Value = serde_json::from_slice(&result.get_output().stdout)?;
+        assert_eq!(report.get("passed"), Some(&json!(false)));
+        assert_eq!(report.get("total_warnings"), Some(&json!(2)));
+        for (set, count) in ["policy", "ratchet"].into_iter().zip(errors) {
+            assert_eq!(
+                report.pointer(&format!("/{set}/errors")),
+                Some(&json!(count)),
+                "{set} switch={switch}"
+            );
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn gate_scan_uses_cli_then_config_then_baseline_default() -> anyhow::Result<()> {
+    use serde_json::{Value, json};
+
+    let dir = TempDir::new()?;
+    let nested = dir.path().join("subdir");
+    fs::create_dir(&nested)?;
+    fs::write(nested.join("sample.rs"), "pub fn sample() {}\n")?;
+    fs::write(nested.join("saved.json"), r#"{"args":{"preset":"saved"}}"#)?;
+
+    fs::write(dir.path().join("tokmd.toml"), "")?;
+    // One run gives us both the saved analysis and its recomputable export.
+    tokmd()
+        .current_dir(&nested)
+        .env_remove("TOKMD_CONFIG")
+        .env_remove("TOKMD_PROFILE")
+        .args(["--config", "none"])
+        .args([
+            "run",
+            "sample.rs",
+            "--analysis",
+            "receipt",
+            "--output-dir",
+            "saved-run",
+        ])
+        .assert()
+        .success();
+
+    for (configured, cli, baseline, input, expected) in [
+        (None, None, false, "sample.rs", "receipt"),
+        (None, None, true, "sample.rs", "health"),
+        (Some("health"), None, false, "sample.rs", "health"),
+        (Some("estimate"), None, false, "sample.rs", "estimate"),
+        #[cfg(unix)]
+        (Some("invalid"), None, false, "/dev/stdin", "saved"),
+        (Some("receipt"), None, true, "sample.rs", "receipt"),
+        (
+            Some("health"),
+            Some("receipt"),
+            false,
+            "sample.rs",
+            "receipt",
+        ),
+        (
+            Some("invalid"),
+            Some("health"),
+            false,
+            "sample.rs",
+            "health",
+        ),
+        (Some("invalid"), None, false, "saved.json", "saved"),
+        (Some("health"), None, false, "saved-run", "health"),
+        (
+            Some("health"),
+            None,
+            false,
+            "saved-run/export.jsonl",
+            "health",
+        ),
+        (
+            Some("invalid"),
+            None,
+            false,
+            "saved-run/analysis.json",
+            "receipt",
+        ),
+    ] {
+        let preset = configured.map_or_else(String::new, |name| format!("preset = \"{name}\""));
+        let effort_rule = if expected == "estimate" {
+            r#"
+[[gate.rules]]
+name = "authored"
+pointer = "/effort/size_basis/authored_lines"
+op = "eq"
+value = 1
+level = "error"
+"#
+        } else {
+            ""
+        };
+        fs::write(
+            dir.path().join("tokmd.toml"),
+            format!(
+                r#"[gate]
+{preset}
+[[gate.rules]]
+name = "preset"
+pointer = "/args/preset"
+op = "eq"
+value = "{expected}"
+level = "error"
+{effort_rule}"#
+            ),
+        )?;
+        let mut command = tokmd();
+        command
+            .current_dir(&nested)
+            .env_remove("TOKMD_CONFIG")
+            .env_remove("TOKMD_PROFILE")
+            .args(["--config", "none"])
+            .args(["gate", input, "--format", "json"]);
+        #[cfg(unix)]
+        if input == "/dev/stdin" {
+            command.write_stdin(fs::read(nested.join("saved.json"))?);
+        }
+        if let Some(flag) = cli {
+            command.args(["--preset", flag]);
+        }
+        if baseline {
+            command.args(["--baseline", "saved.json"]);
+        }
+        let result = command.assert().success();
+        let output: Value = serde_json::from_slice(&result.get_output().stdout)?;
+        assert_eq!(
+            output.pointer("/policy/rule_results/0/actual"),
+            Some(&json!(expected))
+        );
+    }
+    Ok(())
+}
+
+#[test]
+fn gate_scan_rejects_an_invalid_configured_preset_before_reporting_success() -> anyhow::Result<()> {
+    let dir = TempDir::new()?;
+    fs::write(dir.path().join("sample.rs"), "pub fn sample() {}\n")?;
+    for name in ["invalid", ""] {
+        fs::write(
+            dir.path().join("tokmd.toml"),
+            format!(
+                r#"[gate]
+preset = "{name}"
+[[gate.rules]]
+name = "would pass"
+pointer = "/args/preset"
+op = "eq"
+value = "receipt"
+level = "error"
+"#
+            ),
+        )?;
+        tokmd()
+            .current_dir(dir.path())
+            .env_remove("TOKMD_CONFIG")
+            .env_remove("TOKMD_PROFILE")
+            .args(["--config", "none"])
+            .args(["gate", "sample.rs", "--format", "json"])
+            .assert()
+            .code(2)
+            .stdout(predicate::str::is_empty())
+            .stderr(predicate::str::contains("[gate].preset"));
+    }
+    Ok(())
 }

@@ -93,11 +93,17 @@ pub(super) fn build_receipt(
                 crate::receipt_input::ensure_available(dir)?;
                 crate::context_pack::check_report_file(path)?;
             }
+            // An abandoned update beside the report is not source either.
+            let stage = args
+                .output_dir
+                .as_ref()
+                .map(|dir| dir.join(crate::bundle_generation::STAGE));
+            let outputs = output.iter().chain(&stage).map(PathBuf::as_path);
             export_bundle::load_for_analysis(
                 &args.inputs,
                 global,
                 max_files,
-                output.as_deref().as_slice(),
+                &outputs.collect::<Vec<_>>(),
             )?
         }
     };
@@ -135,13 +141,7 @@ pub(super) fn build_receipt(
         Some(cli::NearDupScope::Lang) => analysis::NearDupScope::Lang,
         Some(cli::NearDupScope::Global) => analysis::NearDupScope::Global,
     };
-    let effort = parse_effort_request(
-        args,
-        matches!(
-            preset,
-            cli::AnalysisPreset::Estimate | cli::AnalysisPreset::BunUb
-        ),
-    )?;
+    let effort = parse_effort_request(args, analysis_utils::requests_effort(preset))?;
     // Packet generation already checked the selected worktree for every
     // preset before scanning. Direct analysis validates effort refs here.
     if !is_packet {

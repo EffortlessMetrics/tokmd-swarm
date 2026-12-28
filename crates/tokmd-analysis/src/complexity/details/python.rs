@@ -1,17 +1,16 @@
 pub(in crate::complexity) fn detect_fn_spans_python(lines: &[&str]) -> Vec<(usize, usize, String)> {
     let mut spans = Vec::new();
     let mut i = 0;
-    while i < lines.len() {
-        let trimmed = lines[i].trim();
+    while let Some(line) = lines.get(i) {
+        let trimmed = line.trim();
         if trimmed.starts_with("def ") || trimmed.starts_with("async def ") {
             let name = extract_python_fn_name(trimmed);
-            let base_indent = lines[i].len() - lines[i].trim_start().len();
+            let base_indent = line.len() - line.trim_start().len();
 
             let mut start = i;
             {
                 let mut k = i;
-                while k > 0 {
-                    let prev_line = lines[k - 1];
+                while let Some(prev_line) = k.checked_sub(1).and_then(|prev| lines.get(prev)) {
                     let prev_trimmed = prev_line.trim();
 
                     if prev_trimmed.is_empty() {
@@ -35,13 +34,13 @@ pub(in crate::complexity) fn detect_fn_spans_python(lines: &[&str]) -> Vec<(usiz
             }
             let mut end = i;
             let mut j = i + 1;
-            while j < lines.len() {
-                let lt = lines[j].trim();
+            while let Some(body_line) = lines.get(j) {
+                let lt = body_line.trim();
                 if lt.is_empty() || lt.starts_with('#') {
                     j += 1;
                     continue;
                 }
-                let indent = lines[j].len() - lines[j].trim_start().len();
+                let indent = body_line.len() - body_line.trim_start().len();
                 if indent <= base_indent {
                     break;
                 }
@@ -63,8 +62,7 @@ fn extract_python_fn_name(line: &str) -> String {
     } else {
         "def "
     };
-    if let Some(idx) = line.find(keyword) {
-        let after = &line[idx + keyword.len()..];
+    if let Some((_, after)) = line.split_once(keyword) {
         let name: String = after
             .chars()
             .take_while(|c| c.is_alphanumeric() || *c == '_')

@@ -1,7 +1,7 @@
 //! Join Git history to the physical files below each caller-supplied root.
 
 use std::borrow::Cow;
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
 pub struct Worktree {
@@ -38,7 +38,9 @@ impl Worktree {
             // worktree. A nested checkout or linked worktree has its own refs.
             if !roots.is_empty() {
                 let dir = directory(&target)?.strip_prefix(&physical_repo).ok()?;
-                checked.check_directory(dir)?;
+                if !checked.check_directory(dir) {
+                    return None;
+                }
             }
             direct &= spelling.strip_prefix(&repo).ok() == Some(prefix);
             roots.insert(spelling, prefix.to_owned());
@@ -99,53 +101,56 @@ fn directory(path: &Path) -> Option<&Path> {
 /// This cache belongs to one worktree for the duration of one join.
 pub struct RepositoryKeys<'a> {
     root: &'a Path,
-    checked_dirs: HashSet<PathBuf>,
+    /// Whether each visited directory belongs to this worktree.
+    checked_dirs: HashMap<PathBuf, bool>,
 }
 
 impl<'a> RepositoryKeys<'a> {
     pub fn new(root: &'a Path) -> Self {
         Self {
             root,
-            checked_dirs: HashSet::new(),
+            checked_dirs: HashMap::new(),
         }
     }
-    /// Reject any indeterminate or nested checkout. Cache directories only
-    /// once their complete ancestry is known to be safe to reuse.
-    pub fn check(&mut self, key: &str) -> Option<()> {
-        if key.contains('\0')
-            || key
-                .split('/')
-                .any(|part| matches!(part, "" | "." | ".." | ".git"))
-        {
+    /// Return `None` for a name that cannot identify a worktree file, and
+    /// `Some(false)` for one that this worktree's history must never describe:
+    /// a file in a nested or indeterminate checkout, or in Git's own directory.
+    pub fn check(&mut self, key: &str) -> Option<bool> {
+        if key.contains('\0') || key.split('/').any(|part| matches!(part, "" | "." | "..")) {
             return None;
         }
         #[cfg(windows)]
         if key.contains(['\\', ':']) {
             return None;
         }
-        self.check_directory(Path::new(key).parent()?)
+        Some(self.check_directory(Path::new(key).parent()?))
     }
 
-    fn check_directory(&mut self, directory: &Path) -> Option<()> {
+    fn check_directory(&mut self, directory: &Path) -> bool {
         let dirs = directory
             .ancestors()
             .take_while(|p| !p.as_os_str().is_empty());
-        let mut depth = 0;
+        let mut owned = true;
+        let mut visited = 0;
         for dir in dirs.clone() {
-            if self.checked_dirs.contains(dir) {
+            if let Some(known) = self.checked_dirs.get(dir) {
+                owned = *known;
                 break;
             }
-            if dir.file_name().is_some_and(|name| name == ".git") {
-                return None;
+            visited += 1;
+            owned = dir.file_name().is_some_and(|name| name != ".git")
+                && matches!(
+                    self.root.join(dir).join(".git").symlink_metadata(),
+                    Err(error) if error.kind() == std::io::ErrorKind::NotFound
+                );
+            if !owned {
+                break;
             }
-            match self.root.join(dir).join(".git").symlink_metadata() {
-                Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
-                _ => return None,
-            }
-            depth += 1;
         }
+        // Each visited directory lies at or below the one that settled the
+        // answer. The parents of a nested checkout remain unvisited.
         self.checked_dirs
-            .extend(dirs.take(depth).map(Path::to_owned));
-        Some(())
+            .extend(dirs.take(visited).map(|dir| (dir.to_owned(), owned)));
+        owned
     }
 }

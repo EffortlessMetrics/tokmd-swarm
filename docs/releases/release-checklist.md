@@ -103,7 +103,12 @@ landed.
 - align `CITATION.cff` version and release date;
 - update `CHANGELOG.md` and the version-specific release notes;
 - update version-bearing snapshots, SBOMs, and generated docs;
-- stage only the exact RC/stable container tag required by the release design;
+- stage only the exact RC/stable container tag required by the release design.
+  The bump adds it to `container_supported_tags` in `action.yml` and removes
+  earlier prerelease tags. If the workspace already has the target version,
+  edit the single tag list directly. A same-version bump does nothing. Run
+  `cargo xtask version-consistency` again. Update the status table in
+  [`packet-ghcr-runtime.md`](../specs/packet-ghcr-runtime.md#verification-status);
 - update the version-specific readiness report and ledger without claiming
   evidence that has not run.
 
@@ -125,9 +130,27 @@ version-only change should update the analyzer lock digest and preserve
 the measurements. Review the diff before including the updated receipt in
 the release-preparation PR.
 
+### Check the GitHub Release body
+
+After batching a stable version, compare `date-released` in `CITATION.cff`
+with the date in `.changes/<version>.md`. If preparation crossed midnight,
+align both with the intended release date and regenerate `CHANGELOG.md`.
+Run `cargo --locked xtask version-consistency` again before reviewing the body.
+
+Run `cargo --locked xtask changelog-check --release-tag "$tag"` on the exact
+preparation source. For stable releases follow the
+[release body guide](../changelog-workflow.md#preview-the-github-release-body).
+Review the narrative, the current Changie batch and both evidence links
+together. Reconcile compatibility claims with the accepted scope. For RCs
+check the prerelease notice and the exact candidate tag. Compare the result
+with the published body during release-object verification, allowing GitHub
+to append its generated list under `Merged changes`.
+
 ### Required preflight
 
-Run the repository-native commands against committed source:
+[Check the four recorded inputs](../release-readiness.md#check-the-four-inputs)
+on the committed source. Keep the same Bash session for the local plan
+and the hosted check.
 
 ```bash
 cargo fmt-check
@@ -140,21 +163,21 @@ cargo xtask proof-policy --check
 cargo xtask check-no-panic-family --strict
 
 cargo xtask affected \
-  --base origin/main \
-  --head HEAD \
+  --base "$AFFECTED_BASE_SHA" \
+  --head "$SOURCE_SHA" \
   --json-output target/proof/affected-release.json
 
 cargo xtask proof \
   --profile affected \
-  --base origin/main \
-  --head HEAD \
+  --base "$AFFECTED_BASE_SHA" \
+  --head "$SOURCE_SHA" \
   --plan \
   --plan-json target/proof/proof-plan-release.json \
   --evidence-json target/proof/proof-evidence-release.json
 
-cargo test --workspace --all-features
-cargo clippy --workspace --all-targets --all-features -- -D warnings
-cargo deny --all-features check
+cargo test --locked --workspace --all-features
+cargo clippy --locked --workspace --all-targets --all-features -- -D warnings
+cargo deny --locked --all-features check
 cargo xtask publish --dry-run
 
 npm --prefix web/runner test

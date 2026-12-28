@@ -346,6 +346,10 @@ jobs:
         if: ${{ steps.review_budget.outcome == 'success' && success() && needs.admission.outputs.admitted == 'true' && !cancelled() && github.event_name == 'pull_request' && github.event.pull_request.head.repo.fork == false }}
         continue-on-error: true
         uses: EffortlessMetrics/ub-review@e1e41124e0468b3714827fd32574c8c583803b72
+        # Save compiler time within the advisory budget. This step builds
+        # the review tool and installs any missing core sensors.
+        env:
+          CARGO_PROFILE_RELEASE_OPT_LEVEL: '0'
         with:
           preset: bun-ub
           mode: review-direct
@@ -603,6 +607,7 @@ jobs:
       nix: ${{ steps.detect.outputs.nix }}
       release: ${{ steps.detect.outputs.release }}
       windows_path: ${{ steps.detect.outputs.windows_path }}
+      windows_changelog: ${{ steps.detect.outputs.windows_changelog }}
       core_receipts: ${{ steps.detect.outputs.core_receipts }}
       analysis: ${{ steps.detect.outputs.analysis }}
     steps:
@@ -836,9 +841,39 @@ jobs:
     - name: Run tests
       if: ${{ steps.phase_budget_4.outcome == 'success' }}
       timeout-minutes: ${{ fromJSON(steps.phase_budget_4.outputs.minutes || '1') }}
-      run: cargo test --all-features --verbose
       env:
         CI: true
+      run: |
+        Write-Output '::add-matcher::ci/rust-test-matcher.json'
+        cargo test --all-features --verbose
+
+    - name: Allocate phase 5 budget
+      id: phase_budget_5
+      if: ${{ steps.job_budget.outcome == 'success' && needs.detect.outputs.windows_changelog == 'true' }}
+      shell: bash
+      run: python scripts/ci_budget.py allowance --reserve-seconds 0 --max-minutes 20
+
+    - name: Check staged fragments and junctions
+      if: ${{ steps.phase_budget_5.outcome == 'success' }}
+      timeout-minutes: ${{ fromJSON(steps.phase_budget_5.outputs.minutes || '1') }}
+      shell: bash
+      run: |
+        set -euo pipefail
+        tests=(
+          tasks::changelog::tests::hooks_install_rejects_an_aliased_directory
+          tasks::changelog::tests::fragment_creation_rejects_directory_aliases
+          tasks::changelog::tests::staged_validation_uses_index_content_and_rejects_noncanonical_keys
+        )
+        log="$RUNNER_TEMP/changelog-tests.log"
+        cargo test --locked -p xtask --bin xtask --all-features -- \
+          --exact --test-threads=1 --color never "${tests[@]}" | tee "$log"
+        # A stale Cargo filter can succeed without running any matching test.
+        for name in "${tests[@]}"; do
+          if ! tr -d '\r' < "$log" | grep -Fx "test $name ... ok" > /dev/null; then
+            echo "Expected a passing result for $name" >&2
+            exit 1
+          fi
+        done
 
     - name: Finalize shared qualification budget
       if: ${{ always() && steps.job_budget.outcome == 'success' }}
@@ -907,9 +942,11 @@ jobs:
     - name: Run tests
       if: ${{ steps.phase_budget_4.outcome == 'success' }}
       timeout-minutes: ${{ fromJSON(steps.phase_budget_4.outputs.minutes || '1') }}
-      run: cargo test --all-features --verbose
       env:
         CI: true
+      run: |
+        echo '::add-matcher::ci/rust-test-matcher.json'
+        cargo test --all-features --verbose
 
     - name: Finalize shared qualification budget
       if: ${{ always() && steps.job_budget.outcome == 'success' }}
@@ -2415,12 +2452,22 @@ jobs:
               "Nix PR Package Gate": "nix-pr",
               "Mutation Testing": "mutation",
               "Feature Boundaries": "feature-boundaries",
+              "Affected Proof Plan": "affected-plan",
+              "Fast Proof Run (Advisory)": "fast-proof-run",
           }
 
+          # Neither proof job is a dependency. Only sample jobs that have
+          # already completed successfully in this run attempt.
+          observed_proofs = {"affected-plan", "fast-proof-run"}
+
           def parse_time(value):
-              if not value:
+              if not isinstance(value, str):
                   return None
-              return datetime.fromisoformat(value.replace("Z", "+00:00"))
+              try:
+                  instant = datetime.fromisoformat(value.replace("Z", "+00:00"))
+              except ValueError:
+                  return None
+              return instant if instant.tzinfo else None
 
           timings = {}
           page = 1
@@ -2437,12 +2484,16 @@ jobs:
                   if job.get("conclusion") != "success":
                       continue
                   need_key = job_name_to_need_key.get(job.get("name"))
+                  if not need_key or job.get("status") != "completed":
+                      continue
                   started = parse_time(job.get("started_at"))
                   completed = parse_time(job.get("completed_at"))
-                  if not need_key or not started or not completed:
+                  if not started or not completed or completed < started:
                       continue
-                  duration_seconds = max(0.0, (completed - started).total_seconds())
+                  duration_seconds = (completed - started).total_seconds()
                   record = {"duration_seconds": duration_seconds}
+                  if need_key in observed_proofs:
+                      record["observed_result"] = "success"
                   labels = job.get("labels") or []
                   runner = next((label for label in labels if isinstance(label, str) and label), None)
                   if runner:
@@ -2458,6 +2509,7 @@ jobs:
           print(f"CI timings sidecar written with {len(timings)} job(s)")
           seconds = {k: row["duration_seconds"] for k, row in timings.items()}
           print("Successful job seconds " + json.dumps(seconds, sort_keys=True))
+          print("Proof jobs without a successful timing " + json.dumps(sorted(observed_proofs - timings.keys())))
           PY
 
       - name: Allocate phase 5 budget

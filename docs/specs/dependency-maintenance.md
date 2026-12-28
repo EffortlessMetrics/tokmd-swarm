@@ -180,6 +180,25 @@ tracked here, not release promises.
 - **Why not replace `tokei`:** removing the transitive `home` edge would require
   forking or replacing `tokei`, which is broader than this tracked mitigation.
 
+### What follows the package
+
+The workspace root selects the patch. A standalone `tokmd-wasm` package
+resolves the registry copy of `home` 0.5.12 through `tokei` and `etcetera`.
+Its host check can pass while `wasm32-unknown-unknown` fails with E0425
+for `home_dir_inner`. Adding a patch to a consumer can also require a
+different lockfile. Keep the packaged lock intact when checking that
+artifact.
+
+For the browser runner, use the release bundle for the chosen version
+when available. To build it locally, follow the [ZIP smoke
+recipe](../browser-zip-smoke.md) in the matching checkout. To confirm the
+dependency source there, run the following command and look for the path
+under `vendor/` next to `home`.
+
+```bash
+cargo tree --locked -p tokmd-wasm --target wasm32-unknown-unknown --all-features --edges normal --invert home
+```
+
 ### Upstream tracking
 
 | Link | Status | Relevance |

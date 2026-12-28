@@ -1,0 +1,3 @@
+component: Release
+kind: fixed
+body: "The publisher now stops on malformed, incomplete or conflicting crates.io catalogs, including responses for a different crate. Recheck the registry inventory before resuming publication."

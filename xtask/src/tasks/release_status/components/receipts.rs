@@ -110,6 +110,31 @@ fn binary(platform: &str) -> String {
 pub(super) struct Assets {
     pub(super) id: u64,
     pub(super) digests: BTreeMap<String, String>,
+    pub(super) body: String,
+}
+
+// GitHub may use CRLF or strip the last newline. Preserve all other
+// whitespace, including indentation that changes Markdown rendering.
+fn body(v: &Value) -> String {
+    let mut text = field(v, "body")
+        .as_str()
+        .unwrap_or_default()
+        .replace("\r\n", "\n");
+    text.truncate(text.trim_end_matches('\n').len());
+    text
+}
+
+pub(super) fn check_body(v: &Value, expected: &str) -> Result<()> {
+    let served = body(v);
+    let prefix = expected.trim_end_matches('\n');
+    ensure!(
+        !prefix.is_empty()
+            && served
+                .strip_prefix(prefix)
+                .is_some_and(|tail| tail.is_empty() || tail.starts_with("\n\n")),
+        "GitHub Release does not start with the verified body"
+    );
+    Ok(())
 }
 
 pub(super) fn release(v: &Value, m: &Manifest) -> Result<u64> {
@@ -152,7 +177,11 @@ pub(super) fn assets(v: &Value, m: &Manifest) -> Result<Assets> {
         digests.insert(name.to_owned(), hash.to_owned());
     }
     ensure!(required.is_empty(), "incomplete release asset set");
-    Ok(Assets { id, digests })
+    Ok(Assets {
+        id,
+        digests,
+        body: body(v),
+    })
 }
 
 fn subject(v: &Value, m: &Manifest, r: &Release) -> bool {

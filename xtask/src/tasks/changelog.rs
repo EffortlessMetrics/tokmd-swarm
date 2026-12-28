@@ -1427,8 +1427,10 @@ bash "$1"
     #[cfg(any(unix, windows))]
     #[test]
     fn hooks_install_rejects_an_aliased_directory() -> Result<()> {
-        let root = tempfile::tempdir()?;
-        let other = tempfile::tempdir()?;
+        let root = tempfile::Builder::new()
+            .prefix("hook checkout ")
+            .tempdir()?;
+        let other = tempfile::Builder::new().prefix("hook target ").tempdir()?;
         run_git_checked(root.path(), ["init", "--quiet"])?;
         let config = root.path().join(".git/config");
         let original = std::fs::read(&config)?;
@@ -1462,8 +1464,12 @@ bash "$1"
     #[test]
     fn fragment_creation_rejects_directory_aliases() -> Result<()> {
         for directory in [".changes", FRAGMENT_DIRECTORY] {
-            let root = tempfile::tempdir()?;
-            let outside = tempfile::tempdir()?;
+            let root = tempfile::Builder::new()
+                .prefix("fragment checkout ")
+                .tempdir()?;
+            let outside = tempfile::Builder::new()
+                .prefix("fragment target ")
+                .tempdir()?;
             let link = root.path().join(directory);
             let parent = link
                 .parent()

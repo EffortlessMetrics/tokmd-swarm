@@ -178,6 +178,12 @@ fn aggregate(input: PreflightInput) -> Result<ReleasePreflightReceipt> {
         bail!("release preflight release_kind must be `rc` or `stable`");
     }
 
+    if super::release_status::release_kind(input.expected_version.trim())
+        != Some(input.release_kind.as_str())
+    {
+        bail!("release preflight expected_version does not match release_kind");
+    }
+
     let mut by_id = BTreeMap::new();
     let mut empty_ids = Vec::new();
     let mut unknown_ids = Vec::new();
@@ -298,6 +304,9 @@ fn aggregate(input: PreflightInput) -> Result<ReleasePreflightReceipt> {
         command.id == "identity_check" && command.status == CommandStatus::Passed
     });
     if identity_passed {
+        if source_sha == affected_base_sha {
+            bail!("release preflight affected base must differ from source");
+        }
         validate_sha("resolved_source_sha", &input.resolved_source_sha)?;
         validate_sha(
             "resolved_affected_base_sha",
@@ -631,6 +640,28 @@ mod tests {
     }
 
     #[test]
+    fn repeated_preflight_commit_cannot_pass_but_preserves_a_failed_identity() -> Result<()> {
+        let mut candidate = input(passed_commands())?;
+        candidate
+            .affected_base_sha
+            .clone_from(&candidate.source_sha);
+        candidate
+            .resolved_affected_base_sha
+            .clone_from(&candidate.source_sha);
+        ensure!(aggregate(candidate.clone()).is_err());
+        let identity = candidate
+            .commands
+            .iter_mut()
+            .find(|c| c.id == "identity_check")
+            .ok_or_else(|| anyhow::anyhow!("identity fixture is missing"))?;
+        identity.status = CommandStatus::Failed;
+        let receipt = aggregate(candidate)?;
+        ensure!(receipt.overall == CommandStatus::Failed);
+        ensure!(receipt.source_sha == receipt.affected_base_sha);
+        Ok(())
+    }
+
+    #[test]
     fn failed_identity_still_emits_non_green_receipt() -> Result<()> {
         let mut commands = passed_commands()
             .as_array()
@@ -674,6 +705,34 @@ mod tests {
                 command(CommandStatus::Cancelled),
             ]) == CommandStatus::Failed
         );
+        Ok(())
+    }
+
+    #[test]
+    fn preflight_kind_and_version_must_identify_the_same_release_train() -> Result<()> {
+        for (version, kind, accepted) in [
+            ("1.15.0", "stable", true),
+            ("1.15.0", "rc", false),
+            ("1.16.0-rc.1", "rc", true),
+            ("1.16.0-rc.1", "stable", false),
+            ("1.16.0-rc.01", "rc", false),
+            ("1.16.0-beta.1", "rc", false),
+            ("1.16.0+build", "stable", false),
+            ("v1.16.0", "stable", false),
+        ] {
+            let mut candidate = input(passed_commands())?;
+            candidate.expected_version = version.to_owned();
+            candidate.release_kind = kind.to_owned();
+            let result = aggregate(candidate);
+            if accepted {
+                ensure!(result?.overall == CommandStatus::Passed);
+            } else {
+                let error = result
+                    .err()
+                    .context("a contradictory version and release kind passed")?;
+                ensure!(error.to_string().contains("does not match release_kind"));
+            }
+        }
         Ok(())
     }
 

@@ -1,0 +1,3 @@
+component: Release
+kind: fixed
+body: "Preview the schema versions declared in source and verify Cargo and Node edits before writing. Handle non-ASCII registry messages without losing retry times or aborting the publisher."

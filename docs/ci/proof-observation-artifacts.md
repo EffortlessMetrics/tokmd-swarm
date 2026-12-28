@@ -54,7 +54,7 @@ The important distinction is planned versus executed evidence:
 | `proof-execution-artifacts-check.json` | `tokmd.proof_execution_artifacts_check.v1` | `target/proof/proof-execution-artifacts-check.json` | `cargo xtask proof-execution-artifacts-check --json-output <path>` | Verifies executed executor artifacts, including coverage artifact presence/shape where declared. | It does not promote scoped coverage, upload Codecov, or replace required proof. |
 | `proof-executor-observation.json` | `tokmd.proof_executor_observation.v1` | `target/proof/proof-executor-observation.json` | `cargo xtask proof-execution-observation --executor-summary <path> --executor-manifest <path> --output <path>` | Compact observation of executed non-required executor evidence, currently scoped coverage. | Source summary and manifest must pass `proof-execution-artifacts-check`; collection rejects failed or count-drifted observations. |
 | `proof-executor-observation-collection.json` | `tokmd.proof_executor_observation_collection.v1` | `target/proof-observations/proof-executor-observation-collection.json` | `cargo xtask proof-execution-observations-summary --observations-dir <dir> --output <path>` | Summarizes downloaded executor observations by family, scope, source-run window, and missing/unmatched artifacts. | Use with saved `runs.json`; it is collection evidence, not a gate. |
-| `proof-executor-promotion-readiness.json` | `tokmd.proof_executor_promotion_readiness.v1` | `target/proof-observations/proof-executor-promotion-readiness.json` | `cargo xtask proof-execution-observations-summary --promotion-readiness <path>` | Compares collected executor observations against policy-backed promotion thresholds. | Read as readiness evidence only; promotion still requires a maintainer decision and policy/workflow change. |
+| `proof-executor-promotion-readiness.json` | `tokmd.proof_executor_promotion_readiness.v1` | `target/proof-observations/proof-executor-promotion-readiness.json` | `cargo xtask proof-execution-observations-summary --collector-runs-json <path> --promotion-readiness <path>` with the five checked minima below | Compares collected executor observations against policy-backed promotion thresholds. | Read as readiness evidence only; promotion still requires a maintainer decision and policy/workflow change. |
 | `proof-observation-decision.json` | `tokmd.proof_observation_decision.v1` | `target/proof-observations/proof-observation-decision.json` | `cargo xtask proof-observation-status --json <path>` | Advisory aggregate over supplied proof artifacts: source artifacts, required/advisory proof counts, freshness, thresholds, criteria met/missing, and reproduction commands. | It does not execute proof, promote gates, upload Codecov, or replace the source artifact verifiers. |
 | `proof-observation-decision-check.json` | `tokmd.proof_observation_decision_check.v1` | `target/proof-observations/proof-observation-decision-check.json` | `cargo xtask proof-observation-status-check --decision <path> --json <path>` | Verifies the advisory decision packet shape, policy guardrails, source artifact references, count consistency, criteria shape, and reproduction commands. | It verifies only the aggregate packet. Source artifacts still need their own verifiers before a promotion decision. |
 | `coverage-receipt.json` | `tokmd.coverage_receipt.v1` | `target/coverage/coverage-receipt.json` | `cargo xtask coverage-receipt` | Inventories coverage artifacts and byte counts for coverage telemetry. | Pair with coverage workflow logs and executor observations; byte counts do not prove coverage quality. |
@@ -121,19 +121,87 @@ cargo xtask proof-run-artifacts-check --proof-run-summary target/proof-run/proof
 cargo xtask proof-run-observation --proof-run-summary target/proof-run/proof-run-summary.json --output target/proof-run/proof-run-observation.json
 ```
 
-Verify or collect advisory executor artifacts only when they already exist:
+For required proof, the checker and observation writer validate the profile,
+base and head labels, each command and scope, the recorded local or CI opt-in
+and the count arithmetic. Within one run each combination of scope, kind and
+command must be unique. The same command can occur in different scopes or
+in separate runs. A comparison with no required commands can pass with zero
+entries. A compact observation retains the context and reason but
+omits the opt-in flags and artifact paths. The collector rechecks its retained
+fields and the combined counts. Keep the original summary for the full check.
+These consistency checks cannot establish the identity of the producer or
+replay the commands.
+
+### Check one advisory execution
+
+Start with the summary, manifest and coverage directory from the same run.
+Run this block as a unit. Use the collection only if the block succeeds.
+A failed check or write can leave an older observation in place.
 
 ```bash
-cargo xtask proof-execution-artifacts-check --executor-summary target/proof/executor-summary.json --executor-manifest target/proof/executor-manifest.json
-cargo xtask proof-execution-observation --executor-summary target/proof/executor-summary.json --executor-manifest target/proof/executor-manifest.json --output target/proof/proof-executor-observation.json
-cargo xtask proof-execution-observations-summary --observations-dir target/proof-observations/runs --output target/proof-observations/proof-executor-observation-collection.json --summary-md target/proof-observations/proof-executor-observation-collection.md --promotion-readiness target/proof-observations/proof-executor-promotion-readiness.json
+(
+  set -eu
+  cargo xtask proof-execution-artifacts-check --executor-summary target/proof/executor-summary.json --executor-manifest target/proof/executor-manifest.json
+  cargo xtask proof-execution-observation --executor-summary target/proof/executor-summary.json --executor-manifest target/proof/executor-manifest.json --output target/proof/proof-executor-observation.json
+  cargo xtask proof-execution-observations-summary \
+    --observation target/proof/proof-executor-observation.json \
+    --output target/proof/proof-executor-observation-collection.json \
+    --summary-md target/proof/proof-executor-observation-collection.md
+)
 ```
 
-Resolve collector thresholds from checked policy:
+The checker and writer require a passing plan with no unknown paths, even
+when the affected planner permits unmapped Rust files. They verify the
+recorded local or CI opt-in, labels, command IDs, selection limit and
+exclusions. Only the affected profile lists changed paths and selects
+advisory coverage. The readers check required coverage exclusions against
+the planner. For example, the deep profile excludes its one required
+coverage command. An empty selection can pass and contributes zero
+executions and zero artifacts.
+
+Each run can count a coverage scope and its output only once. The recorded
+command and artifact path must agree with the planned path for that scope.
+The readers inspect the LCOV files beside the summary, including downloads
+with the `target/proof` prefix stripped. With no adjacent coverage tree they
+look in the working directory.
+
+The collector checks the context and reason, labels, counts and recorded
+scope outputs in each compact observation. It cannot recheck the opt-in
+flags, selection limit or LCOV contents. Retain the original pair, the LCOV
+files and the source run when you need that evidence.
+
+### Check a collection against policy
+
+Use a fresh directory with `runs/`, `runs.json` and `collector-runs.json`
+from the same [collection workflow](../../.github/workflows/proof-observation-collection.yml).
+A summary with no explicit minima uses zero for every threshold. An `ok`
+result against those defaults can include zero passing collector runs.
+
+Generate the thresholds from the checked policy and pass all five to the
+reader. If any step fails, stop before consuming a readiness file.
 
 ```bash
-cargo xtask proof-policy --json-output target/proof-observations/proof-policy.json
-cargo xtask proof-observation-thresholds --proof-policy-json target/proof-observations/proof-policy.json --env-output target/proof-observations/thresholds.env
+(
+  set -eu
+  dir=target/proof-observations
+  cargo xtask proof-policy --json-output "$dir/proof-policy.json"
+  cargo xtask proof-observation-thresholds \
+    --proof-policy-json "$dir/proof-policy.json" \
+    --env-output "$dir/thresholds.env"
+  . "$dir/thresholds.env"
+  cargo xtask proof-execution-observations-summary \
+    --observations-dir "$dir/runs" \
+    --source-runs-json "$dir/runs.json" \
+    --collector-runs-json "$dir/collector-runs.json" \
+    --min-observations "$MIN_OBSERVATIONS" \
+    --min-executed "$MIN_EXECUTED" \
+    --min-scopes "$MIN_SCOPES" \
+    --min-artifacts "$MIN_ARTIFACTS" \
+    --min-passing-collector-runs "$MIN_PASSING_COLLECTOR_RUNS" \
+    --output "$dir/proof-executor-observation-collection.json" \
+    --summary-md "$dir/proof-executor-observation-collection.md" \
+    --promotion-readiness "$dir/proof-executor-promotion-readiness.json"
+)
 ```
 
 Aggregate the supplied artifacts into an advisory decision-status packet:

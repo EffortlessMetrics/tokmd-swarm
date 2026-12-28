@@ -312,19 +312,19 @@ mod tests {
         HOSTED_COMMENT_COPY, REVIEW_PACKET_CHECK_SCHEMA, validate_review_packet_dir,
         write_check_receipt,
     };
+    use anyhow::{Context, Result};
     use serde_json::{Value, json};
     use std::fs;
     use std::path::Path;
     use tempfile::tempdir;
 
     #[test]
-    fn valid_packet_passes_with_hosted_comment_copy_outside_manifest() {
-        let dir = tempdir().expect("tempdir");
-        write_valid_packet(dir.path());
-        fs::write(dir.path().join(HOSTED_COMMENT_COPY), "hosted comment copy")
-            .expect("write hosted copy");
+    fn valid_packet_passes_with_hosted_comment_copy_outside_manifest() -> Result<()> {
+        let dir = tempdir()?;
+        write_valid_packet(dir.path())?;
+        fs::write(dir.path().join(HOSTED_COMMENT_COPY), "hosted comment copy")?;
 
-        let report = validate_review_packet_dir(dir.path()).expect("valid packet should pass");
+        let report = validate_review_packet_dir(dir.path())?;
 
         assert_eq!(report.artifact_count, 5);
         assert!(report.ok);
@@ -349,18 +349,25 @@ mod tests {
                 "comment.md",
             ]
         );
+        Ok(())
     }
 
     #[test]
-    fn can_write_machine_readable_check_receipt() {
-        let dir = tempdir().expect("tempdir");
-        write_valid_packet(dir.path());
-        let report = validate_review_packet_dir(dir.path()).expect("valid packet should pass");
+    fn can_write_machine_readable_check_receipt() -> Result<()> {
+        let sender = tempdir()?;
+        write_valid_packet(sender.path())?;
+        let dir = tempdir()?;
+        for entry in fs::read_dir(sender.path())? {
+            let entry = entry?;
+            fs::copy(entry.path(), dir.path().join(entry.file_name()))?;
+        }
+        sender.close()?;
 
+        let report = validate_review_packet_dir(dir.path())?;
         let output = dir.path().join("target").join("review-packet-check.json");
-        write_check_receipt(&output, &report).expect("write check receipt");
+        write_check_receipt(&output, &report)?;
 
-        let receipt = read_json(&output);
+        let receipt = read_json(&output)?;
         assert_eq!(receipt["schema"], REVIEW_PACKET_CHECK_SCHEMA);
         assert_eq!(receipt["ok"], true);
         assert_eq!(receipt["artifact_count"], 5);
@@ -370,72 +377,107 @@ mod tests {
             json!(["manifest.json", "evidence.json", "review-map.json"])
         );
         assert_eq!(receipt["errors"], json!([]));
-        assert_eq!(receipt["artifacts"][0]["path"], "cockpit.json");
-        assert_eq!(
-            receipt["artifacts"][0]["schema"],
-            "tokmd.cockpit_receipt.v3"
-        );
-        assert_eq!(receipt["artifacts"][0]["media_type"], "application/json");
-        assert_eq!(receipt["artifacts"][0]["hash_algo"], "blake3");
+        let artifacts = receipt
+            .get("artifacts")
+            .and_then(Value::as_array)
+            .context("missing verified artifacts")?;
+        let cockpit = artifacts.first().context("missing cockpit artifact")?;
+        assert_eq!(cockpit["path"], "cockpit.json");
+        assert_eq!(cockpit["schema"], "tokmd.cockpit_receipt.v3");
+        assert_eq!(cockpit["media_type"], "application/json");
+        assert_eq!(cockpit["hash_algo"], "blake3");
+
+        let manifest = read_json(&dir.path().join("manifest.json"))?;
+        let expected = manifest
+            .get("artifacts")
+            .and_then(Value::as_array)
+            .context("missing manifest artifacts")?;
+        assert_eq!(expected.len(), 5);
+        assert_eq!(artifacts.len(), expected.len());
+        for (actual, listed) in artifacts.iter().zip(expected) {
+            let path = listed
+                .get("path")
+                .and_then(Value::as_str)
+                .context("artifact path")?;
+            let digest = blake3::hash(&fs::read(dir.path().join(path))?);
+            for key in ["id", "path", "schema", "media_type"] {
+                let field = listed
+                    .get(key)
+                    .with_context(|| format!("{path}: missing {key}"))?;
+                assert_eq!(actual.get(key), Some(field), "{path}: {key}");
+            }
+            assert_eq!(actual["hash_algo"], "blake3", "{path}");
+            assert_eq!(actual["hash"], digest.to_hex().as_str(), "{path}");
+        }
+        Ok(())
     }
 
     #[test]
-    fn hash_drift_is_reported() {
-        let dir = tempdir().expect("tempdir");
-        write_valid_packet(dir.path());
-        fs::write(dir.path().join("comment.md"), "mutated hosted summary").expect("mutate comment");
+    fn hash_drift_is_reported() -> Result<()> {
+        let dir = tempdir()?;
+        write_valid_packet(dir.path())?;
+        fs::write(dir.path().join("comment.md"), "mutated hosted summary")?;
 
-        let err = validate_review_packet_dir(dir.path()).expect_err("hash drift should fail check");
+        let err = validate_review_packet_dir(dir.path())
+            .err()
+            .context("hash drift should fail check")?;
         let msg = err.to_string();
 
         assert!(msg.contains("hash mismatch"), "{msg}");
         assert!(msg.contains("comment.md"), "{msg}");
+        Ok(())
     }
 
     #[test]
-    fn review_map_schema_drift_is_reported() {
-        let dir = tempdir().expect("tempdir");
-        write_valid_packet(dir.path());
-        let mut review_map = read_json(&dir.path().join("review-map.json"));
-        review_map["schema"] = json!("tokmd.review_map.v0");
-        fs::write(
-            dir.path().join("review-map.json"),
-            serde_json::to_string_pretty(&review_map).expect("serialize review map"),
-        )
-        .expect("write review map");
+    fn review_map_schema_drift_is_reported() -> Result<()> {
+        let dir = tempdir()?;
+        write_valid_packet(dir.path())?;
+        let path = dir.path().join("review-map.json");
+        let mut review_map = read_json(&path)?;
+        *review_map.get_mut("schema").context("fixture schema")? = json!("tokmd.review_map.v0");
+        write_json(&path, &review_map)?;
 
-        let err =
-            validate_review_packet_dir(dir.path()).expect_err("schema drift should fail check");
+        let err = validate_review_packet_dir(dir.path())
+            .err()
+            .context("schema drift should fail check")?;
         let msg = err.to_string();
 
         assert!(
             msg.contains("review-map.json schema validation failed"),
             "{msg}"
         );
+        Ok(())
     }
 
     #[test]
-    fn manifest_parent_dir_artifact_path_is_rejected() {
-        let dir = tempdir().expect("tempdir");
-        write_valid_packet(dir.path());
-        let mut manifest = read_json(&dir.path().join("manifest.json"));
-        manifest["artifacts"][0]["path"] = json!("../cockpit.json");
-        write_json(&dir.path().join("manifest.json"), &manifest);
+    fn manifest_parent_dir_artifact_path_is_rejected() -> Result<()> {
+        let dir = tempdir()?;
+        write_valid_packet(dir.path())?;
+        let path = dir.path().join("manifest.json");
+        let mut manifest = read_json(&path)?;
+        let cockpit = manifest
+            .pointer_mut("/artifacts/0/path")
+            .context("fixture cockpit path")?;
+        assert_eq!(cockpit, "cockpit.json");
+        *cockpit = json!("../cockpit.json");
+        write_json(&path, &manifest)?;
 
         let err = validate_review_packet_dir(dir.path())
-            .expect_err("parent-dir artifact path should fail check");
+            .err()
+            .context("parent-dir artifact path should fail check")?;
         let msg = err.to_string();
 
         assert!(msg.contains("parent directory component"), "{msg}");
         assert!(msg.contains("cockpit"), "{msg}");
+        Ok(())
     }
 
     #[test]
-    fn manifest_paths_must_end_with_a_file_name() -> anyhow::Result<()> {
+    fn manifest_paths_must_end_with_a_file_name() -> Result<()> {
         let dir = tempdir()?;
-        write_valid_packet(dir.path());
+        write_valid_packet(dir.path())?;
         let manifest_path = dir.path().join("manifest.json");
-        let original = read_json(&manifest_path);
+        let original = read_json(&manifest_path)?;
         for spelling in ["comment.md/", "comment.md/.", "./comment.md"] {
             let mut manifest = original.clone();
             let path = manifest
@@ -449,7 +491,7 @@ mod tests {
                 .and_then(|comment| comment.get_mut("path"))
                 .ok_or_else(|| anyhow::anyhow!("missing fixture comment"))?;
             *path = json!(spelling);
-            write_json(&manifest_path, &manifest);
+            write_json(&manifest_path, &manifest)?;
             let result = validate_review_packet_dir(dir.path());
             if spelling == "./comment.md" {
                 anyhow::ensure!(result?.hashes_verified == 5);
@@ -464,13 +506,11 @@ mod tests {
     }
 
     #[test]
-    fn hosted_comment_copy_must_not_be_listed_in_manifest() {
-        let dir = tempdir().expect("tempdir");
-        write_valid_packet(dir.path());
-        fs::write(dir.path().join(HOSTED_COMMENT_COPY), "hosted comment copy")
-            .expect("write hosted copy");
+    fn hosted_comment_copy_must_not_be_listed_in_manifest() -> Result<()> {
+        let dir = tempdir()?;
+        write_valid_packet(dir.path())?;
+        fs::write(dir.path().join(HOSTED_COMMENT_COPY), "hosted comment copy")?;
 
-        let mut manifest = read_json(&dir.path().join("manifest.json"));
         let hosted_artifact = artifact(
             "hosted-comment",
             HOSTED_COMMENT_COPY,
@@ -478,23 +518,21 @@ mod tests {
             "text/markdown",
             "hosted comment copy",
         );
-        manifest["artifacts"]
-            .as_array_mut()
-            .expect("artifacts array")
-            .push(hosted_artifact);
-        write_json(&dir.path().join("manifest.json"), &manifest);
+        append_artifact(dir.path(), hosted_artifact)?;
 
         let err = validate_review_packet_dir(dir.path())
-            .expect_err("hosted comment copy in manifest should fail check");
+            .err()
+            .context("hosted comment copy in manifest should fail check")?;
         let msg = err.to_string();
 
         assert!(msg.contains("must not be listed in manifest"), "{msg}");
+        Ok(())
     }
 
     #[test]
-    fn review_packet_distinguishes_a_hosted_hard_link_from_a_separate_copy() -> anyhow::Result<()> {
+    fn review_packet_distinguishes_a_hosted_hard_link_from_a_separate_copy() -> Result<()> {
         let dir = tempdir()?;
-        write_valid_packet(dir.path());
+        write_valid_packet(dir.path())?;
         let comment = dir.path().join("comment.md");
         let hosted = dir.path().join(HOSTED_COMMENT_COPY);
         fs::copy(&comment, &hosted)?;
@@ -512,9 +550,9 @@ mod tests {
     }
 
     #[test]
-    fn json_schema_and_hash_use_one_read() -> anyhow::Result<()> {
+    fn json_schema_and_hash_use_one_read() -> Result<()> {
         let dir = tempdir()?;
-        write_valid_packet(dir.path());
+        write_valid_packet(dir.path())?;
         let files = super::PacketFiles::new(dir.path())?;
         let name = "evidence.json";
         let path = dir.path().join(name);
@@ -530,7 +568,7 @@ mod tests {
 
     #[cfg(unix)]
     #[test]
-    fn open_artifact_keeps_the_verified_file_across_a_rename() -> anyhow::Result<()> {
+    fn open_artifact_keeps_the_verified_file_across_a_rename() -> Result<()> {
         let dir = tempdir()?;
         let name = Path::new("comment.md");
         let path = dir.path().join(name);
@@ -547,47 +585,47 @@ mod tests {
     }
 
     #[test]
-    fn nested_proof_artifact_is_hash_verified() {
-        let dir = tempdir().expect("tempdir");
-        write_valid_packet(dir.path());
-        fs::create_dir_all(dir.path().join("proof")).expect("create proof dir");
+    fn nested_proof_artifact_is_hash_verified() -> Result<()> {
+        let dir = tempdir()?;
+        write_valid_packet(dir.path())?;
+        fs::create_dir_all(dir.path().join("proof"))?;
         let proof_json = r#"{"schema":"tokmd.proof_run_observation.v1","entries":[]}"#;
-        fs::write(
-            dir.path().join("proof").join("proof-run-observation.json"),
-            proof_json,
-        )
-        .expect("write proof artifact");
+        let path = "proof/proof-run-observation.json";
+        fs::write(dir.path().join(path), proof_json)?;
+        append_proof_artifact(dir.path(), path, proof_json)?;
 
-        let mut manifest = read_json(&dir.path().join("manifest.json"));
-        manifest["artifacts"]
-            .as_array_mut()
-            .expect("artifacts array")
-            .push(artifact(
-                "proof-run-observation",
-                "proof/proof-run-observation.json",
-                "tokmd.proof_run_observation.v1",
-                "application/json",
-                proof_json,
-            ));
-        write_json(&dir.path().join("manifest.json"), &manifest);
-
-        let report = validate_review_packet_dir(dir.path()).expect("valid packet should pass");
+        let report = validate_review_packet_dir(dir.path())?;
 
         assert_eq!(report.artifact_count, 6);
         let proof_artifact = report
             .artifacts
             .iter()
-            .find(|artifact| artifact.path == "proof/proof-run-observation.json")
-            .expect("proof artifact should be verified");
+            .find(|artifact| artifact.path == path)
+            .context("proof artifact should be verified")?;
         assert_eq!(proof_artifact.schema, "tokmd.proof_run_observation.v1");
         assert_eq!(proof_artifact.media_type, "application/json");
+        assert_eq!(
+            proof_artifact.hash,
+            blake3::hash(proof_json.as_bytes()).to_hex().as_str()
+        );
+
+        fs::write(dir.path().join(path), b"{}")?;
+        let err = validate_review_packet_dir(dir.path())
+            .err()
+            .context("accepted a changed proof artifact")?;
+        let message = err.to_string();
+        anyhow::ensure!(
+            message.contains(path) && message.contains("hash mismatch"),
+            "{message}"
+        );
+        Ok(())
     }
 
     #[cfg(unix)]
     #[test]
-    fn review_packet_rejects_a_directory_alias_of_the_hosted_copy() -> anyhow::Result<()> {
+    fn review_packet_rejects_a_directory_alias_of_the_hosted_copy() -> Result<()> {
         let dir = tempdir()?;
-        write_valid_packet(dir.path());
+        write_valid_packet(dir.path())?;
         let content = "hosted comment copy";
         fs::write(dir.path().join(HOSTED_COMMENT_COPY), content)?;
         std::os::unix::fs::symlink(".", dir.path().join("alias"))?;
@@ -615,10 +653,10 @@ mod tests {
 
     #[cfg(unix)]
     #[test]
-    fn packet_json_inputs_must_be_regular_files_before_decoding() -> anyhow::Result<()> {
+    fn packet_json_inputs_must_be_regular_files_before_decoding() -> Result<()> {
         for name in ["manifest.json", "evidence.json", "review-map.json"] {
             let dir = tempdir()?;
-            write_valid_packet(dir.path());
+            write_valid_packet(dir.path())?;
             let path = dir.path().join(name);
             fs::rename(&path, dir.path().join("original.json"))?;
             std::os::unix::fs::symlink("original.json", &path)?;
@@ -636,10 +674,10 @@ mod tests {
 
     #[cfg(unix)]
     #[test]
-    fn review_packet_rejects_proof_directory_symlink_escape() -> anyhow::Result<()> {
+    fn review_packet_rejects_proof_directory_symlink_escape() -> Result<()> {
         let dir = tempdir()?;
         let external = tempdir()?;
-        write_valid_packet(dir.path());
+        write_valid_packet(dir.path())?;
         let proof_json = r#"{"schema":"tokmd.proof_run_observation.v1","entries":[]}"#;
         fs::write(external.path().join("observation.json"), proof_json)?;
         std::os::unix::fs::symlink(external.path(), dir.path().join("proof"))?;
@@ -656,9 +694,9 @@ mod tests {
 
     #[cfg(unix)]
     #[test]
-    fn review_packet_accepts_internal_proof_directory_symlink() -> anyhow::Result<()> {
+    fn review_packet_accepts_internal_proof_directory_symlink() -> Result<()> {
         let dir = tempdir()?;
-        write_valid_packet(dir.path());
+        write_valid_packet(dir.path())?;
         fs::create_dir(dir.path().join("stored-proof"))?;
         let proof_json = r#"{"schema":"tokmd.proof_run_observation.v1","entries":[]}"#;
         fs::write(dir.path().join("stored-proof/observation.json"), proof_json)?;
@@ -676,10 +714,10 @@ mod tests {
 
     #[cfg(unix)]
     #[test]
-    fn review_packet_accepts_symlinked_packet_root() -> anyhow::Result<()> {
+    fn review_packet_accepts_symlinked_packet_root() -> Result<()> {
         let dir = tempdir()?;
         let parent = tempdir()?;
-        write_valid_packet(dir.path());
+        write_valid_packet(dir.path())?;
         let alias = parent.path().join("packet");
         std::os::unix::fs::symlink(dir.path(), &alias)?;
 
@@ -688,8 +726,7 @@ mod tests {
         Ok(())
     }
 
-    #[cfg(unix)]
-    fn append_proof_artifact(dir: &Path, path: &str, content: &str) -> anyhow::Result<()> {
+    fn append_proof_artifact(dir: &Path, path: &str, content: &str) -> Result<()> {
         append_artifact(
             dir,
             artifact(
@@ -702,21 +739,19 @@ mod tests {
         )
     }
 
-    #[cfg(unix)]
-    fn append_artifact(dir: &Path, entry: Value) -> anyhow::Result<()> {
+    fn append_artifact(dir: &Path, entry: Value) -> Result<()> {
         let manifest_path = dir.join("manifest.json");
-        let mut manifest = read_json(&manifest_path);
+        let mut manifest = read_json(&manifest_path)?;
         let artifacts = manifest
             .get_mut("artifacts")
             .and_then(Value::as_array_mut)
             .ok_or_else(|| anyhow::anyhow!("fixture manifest has no artifacts array"))?;
         artifacts.push(entry);
-        fs::write(manifest_path, serde_json::to_string_pretty(&manifest)?)?;
-        Ok(())
+        write_json(&manifest_path, &manifest)
     }
 
-    fn write_valid_packet(dir: &Path) {
-        fs::create_dir_all(dir).expect("create packet dir");
+    fn write_valid_packet(dir: &Path) -> Result<()> {
+        fs::create_dir_all(dir)?;
 
         let cockpit_json = r#"{"schema_version":3,"mode":"cockpit"}"#;
         let evidence_json = serde_json::to_string_pretty(&json!({
@@ -725,8 +760,7 @@ mod tests {
             "base_ref": "main",
             "head_ref": "feature",
             "gates": [],
-        }))
-        .expect("serialize evidence");
+        }))?;
         let review_map_json = serde_json::to_string_pretty(&json!({
             "schema": "tokmd.review_map.v1",
             "base_ref": "main",
@@ -734,16 +768,15 @@ mod tests {
             "source": "cockpit.review_plan",
             "item_count": 0,
             "items": [],
-        }))
-        .expect("serialize review map");
+        }))?;
         let review_map_md = "# Review Map\n\nNo prioritized files were identified.\n";
         let comment_md = "## tokmd cockpit\n\nReview packet artifacts.\n";
 
-        fs::write(dir.join("cockpit.json"), cockpit_json).expect("write cockpit");
-        fs::write(dir.join("evidence.json"), &evidence_json).expect("write evidence");
-        fs::write(dir.join("review-map.json"), &review_map_json).expect("write review map json");
-        fs::write(dir.join("review-map.md"), review_map_md).expect("write review map md");
-        fs::write(dir.join("comment.md"), comment_md).expect("write comment");
+        fs::write(dir.join("cockpit.json"), cockpit_json)?;
+        fs::write(dir.join("evidence.json"), &evidence_json)?;
+        fs::write(dir.join("review-map.json"), &review_map_json)?;
+        fs::write(dir.join("review-map.md"), review_map_md)?;
+        fs::write(dir.join("comment.md"), comment_md)?;
 
         let manifest = json!({
             "schema": "tokmd.review_packet_manifest.v1",
@@ -803,7 +836,7 @@ mod tests {
                 ),
             ],
         });
-        write_json(&dir.join("manifest.json"), &manifest);
+        write_json(&dir.join("manifest.json"), &manifest)
     }
 
     fn evidence_summary() -> Value {
@@ -844,15 +877,13 @@ mod tests {
         })
     }
 
-    fn read_json(path: &Path) -> Value {
-        serde_json::from_str(&fs::read_to_string(path).expect("read json")).expect("parse json")
+    fn read_json(path: &Path) -> Result<Value> {
+        let bytes = fs::read(path).with_context(|| format!("read {}", path.display()))?;
+        serde_json::from_slice(&bytes).with_context(|| format!("parse {}", path.display()))
     }
 
-    fn write_json(path: &Path, value: &Value) {
-        fs::write(
-            path,
-            serde_json::to_string_pretty(value).expect("serialize json"),
-        )
-        .expect("write json");
+    fn write_json(path: &Path, value: &Value) -> Result<()> {
+        fs::write(path, serde_json::to_vec_pretty(value)?)
+            .with_context(|| format!("write {}", path.display()))
     }
 }

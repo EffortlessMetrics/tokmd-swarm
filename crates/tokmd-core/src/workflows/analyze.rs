@@ -53,8 +53,14 @@ pub fn analyze_workflow(scan: &ScanSettings, analyze: &AnalyzeSettings) -> Resul
         export.max_rows,
     )?;
     let receipt = crate::build_export_receipt(&paths, &scan_opts, &export, data);
+    // An embedding process need not run inside the repository it scans.
+    let mut attributes_root = inventory.root.clone();
+    attributes_root.extend(paths.first());
+    if !attributes_root.is_dir() {
+        attributes_root.pop();
+    }
     let ctx = analysis_context(receipt, scan.paths.clone(), inventory.root);
-    analysis::__scan::analyze_scanned(ctx, request, &inventory.selection)
+    analysis::__scan::analyze_scanned(ctx, request, &inventory.selection, Some(&attributes_root))
 }
 
 /// Analyze workflow for ordered in-memory inputs (requires `analysis` feature).

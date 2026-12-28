@@ -1,0 +1,3 @@
+component: CLI
+kind: internal
+body: "Remove unchecked indexing from source symbol, literal, function boundary and keyword helpers in the analysis crate. Reports are unchanged."

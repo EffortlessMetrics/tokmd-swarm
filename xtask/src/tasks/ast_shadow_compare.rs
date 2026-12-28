@@ -445,7 +445,7 @@ fn add_landmark_kind_counts(
             "matches" => entry.matched += 1,
             "heuristic_only" => entry.heuristic_only += 1,
             "ast_only" => entry.ast_only += 1,
-            _ => unreachable!("unexpected landmark diff field"),
+            _ => bail!("unexpected landmark diff field `{field}`"),
         }
     }
     Ok(())
@@ -756,14 +756,19 @@ fn heuristic_rust_landmarks(source: &str) -> Vec<ShadowLandmark> {
     let mut landmarks = Vec::new();
     let mut line_index = 0usize;
 
-    while line_index < lines.len() {
-        let line = lines[line_index];
+    while let Some(line) = lines.get(line_index) {
         let trimmed = line.trim_start();
         let line_number = line_index + 1;
 
         if trimmed.starts_with("use ") {
             let end_line = collect_use_end_line(&lines, line_index);
-            let name = normalize_use_text(&lines[line_index..=end_line - 1]);
+            let use_lines = lines
+                .iter()
+                .copied()
+                .take(end_line)
+                .skip(line_index)
+                .collect::<Vec<_>>();
+            let name = normalize_use_text(&use_lines);
             landmarks.push(ShadowLandmark {
                 kind: "import".to_owned(),
                 name,
@@ -1148,6 +1153,45 @@ pub fn compute(value: usize) -> usize {
         assert!(observed.contains(&("control_flow", "while")));
         assert!(observed.contains(&("control_flow", "match")));
         assert!(observed.contains(&("control_flow", "loop")));
+    }
+
+    #[test]
+    fn rust_use_landmarks_cover_statement_boundaries() {
+        for (source, expected) in [
+            ("", vec![]),
+            ("use a::b;", vec![("a::b", 1, 1)]),
+            (
+                "use a::{\n    b,\n};\nuse c;\n",
+                vec![("a::{ b, }", 1, 3), ("c", 4, 4)],
+            ),
+            // Without a later semicolon, only the first line belongs to the import.
+            ("\nuse a::{\n    b,", vec![("a::{", 2, 2)]),
+        ] {
+            let landmarks = heuristic_rust_landmarks(source);
+            let observed = landmarks
+                .iter()
+                .map(|landmark| {
+                    (
+                        landmark.name.as_str(),
+                        landmark.start_line,
+                        landmark.end_line,
+                    )
+                })
+                .collect::<Vec<_>>();
+            assert_eq!(observed, expected, "{source:?}");
+        }
+    }
+
+    #[test]
+    fn landmark_counts_reject_an_unknown_diff_field() -> Result<()> {
+        let file = serde_json::json!({"other": [{"kind": "function"}]});
+
+        let Err(error) = add_landmark_kind_counts(&mut BTreeMap::new(), &file, "other") else {
+            bail!("an unknown diff field should fail");
+        };
+
+        assert_eq!(error.to_string(), "unexpected landmark diff field `other`");
+        Ok(())
     }
 
     #[test]

@@ -176,6 +176,46 @@ fn byte_mode_module_envelope_matches_json_mode_inputs() -> Result<(), BoxedError
 }
 
 #[test]
+fn byte_mode_module_redaction_covers_rows_and_both_root_lists() -> Result<(), BoxedError> {
+    use tokmd_format::redact::receipt_path_hash;
+
+    let bytes = fixture_zip()?;
+    for redact in ["none", "paths", "all"] {
+        let options = json!({
+            "module": { "redact": redact, "module_roots": ["private-root"] }
+        });
+        let response = run_json_bytes("module", &options.to_string(), &bytes);
+        let mut envelope = parse_envelope(&response)?;
+        assert_eq!(envelope.get("ok").and_then(Value::as_bool), Some(true));
+        let data = envelope.get_mut("data").ok_or("missing module receipt")?;
+        let receipt: tokmd_types::ModuleReceipt = serde_json::from_value(data.take())?;
+        let label = |value: &str| {
+            if redact == "all" {
+                receipt_path_hash(value)
+            } else {
+                value.to_owned()
+            }
+        };
+        assert_eq!(receipt.args.module_roots, [label("private-root")]);
+        assert_eq!(receipt.report.module_roots, receipt.args.module_roots);
+        let mut modules: Vec<_> = receipt
+            .report
+            .rows
+            .iter()
+            .map(|row| row.module.clone())
+            .collect();
+        modules.sort();
+        let mut expected = [label("src"), label("tests")];
+        expected.sort();
+        assert_eq!(modules, expected, "{redact}");
+        if redact == "all" {
+            assert!(!response.contains("private-root"));
+        }
+    }
+    Ok(())
+}
+
+#[test]
 fn byte_mode_export_envelope_matches_json_mode_inputs() -> Result<(), BoxedError> {
     let bytes = fixture_zip()?;
 

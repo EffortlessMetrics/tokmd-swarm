@@ -1,9 +1,10 @@
 //! Feature-gated syntax receipt producer.
 
+use std::io::{BufWriter, Write};
 use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result, bail};
-use serde_json::{Value, json};
+use serde::{Serialize, Serializer};
 use tokmd_analysis::ast::{SyntaxParseOptions, SyntaxParseReceipt, parse_selected_syntax_file};
 use tokmd_scan::__cli::{SelectedFiles, list_sources};
 
@@ -12,29 +13,60 @@ use crate::cli;
 
 const SYNTAX_RECEIPTS_SCHEMA: &str = "tokmd.syntax_receipts.v1";
 
+// Keep the v1 JSON field order. Expand only the row currently being written,
+// including its derived signals, instead of retaining a JSON tree for every file.
+#[derive(Serialize)]
+pub(super) struct SyntaxPacket {
+    errors: Vec<String>,
+    max_bytes: usize,
+    non_claims: [&'static str; 1],
+    paths: Vec<String>,
+    receipts: Vec<Receipt>,
+    schema: &'static str,
+    skip_generated_vendor: bool,
+    status: &'static str,
+    warnings: Vec<String>,
+}
+
+struct Receipt(SyntaxParseReceipt);
+
+impl Serialize for Receipt {
+    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        self.0.to_value().serialize(serializer)
+    }
+}
+
+impl SyntaxPacket {
+    pub(super) fn write_to(&self, output: impl Write, trailing_newline: bool) -> Result<()> {
+        let mut writer = BufWriter::new(output);
+        serde_json::to_writer_pretty(&mut writer, self)?;
+        if trailing_newline {
+            writeln!(writer)?;
+        }
+        // Both stdout and the staged file must surface a failed final write.
+        writer.flush()?;
+        Ok(())
+    }
+}
+
 pub(crate) fn handle(args: cli::SyntaxArgs, global: &cli::GlobalArgs) -> Result<()> {
     let cwd = std::env::current_dir().context("failed to resolve current directory")?;
     let mut errors = Vec::new();
     let selection = collect_files(&args.paths, &cwd, global, &mut errors);
     let packet = build_syntax_packet(&args, &cwd, selection.as_ref(), errors);
-    crate::stdout::line("syntax receipts", serde_json::to_string_pretty(&packet)?)?;
+    crate::stdout::emit("syntax receipts", |out| packet.write_to(out, true))?;
 
-    if let Some(errors) = packet.get("errors").and_then(Value::as_array)
-        && !errors.is_empty()
-    {
-        let detail = errors
-            .iter()
-            .filter_map(Value::as_str)
-            .collect::<Vec<_>>()
-            .join("; ");
-        bail!("syntax receipts failed: {detail}");
+    if !packet.errors.is_empty() {
+        bail!("syntax receipts failed: {}", packet.errors.join("; "));
     }
-
     Ok(())
 }
 
 #[cfg(feature = "analysis")]
-pub(super) fn from_selection(args: &cli::SyntaxArgs, selection: &SelectedFiles) -> Result<Value> {
+pub(super) fn from_selection(
+    args: &cli::SyntaxArgs,
+    selection: &SelectedFiles,
+) -> Result<SyntaxPacket> {
     let cwd = std::env::current_dir().context("failed to resolve current directory")?;
     Ok(build_syntax_packet(args, &cwd, Some(selection), Vec::new()))
 }
@@ -44,7 +76,7 @@ fn build_syntax_packet(
     cwd: &Path,
     selection: Option<&SelectedFiles>,
     mut errors: Vec<String>,
-) -> Value {
+) -> SyntaxPacket {
     let mut requested_paths = Vec::new();
     for path in &args.paths {
         match scope_label(path, cwd) {
@@ -72,7 +104,7 @@ fn build_syntax_packet(
             match parse_selected(selection, path, cwd, target_cwd, options) {
                 Ok(receipt) => {
                     push_advisory_warning(&receipt, &mut warnings);
-                    receipts.push(receipt.to_value());
+                    receipts.push(Receipt(receipt));
                 }
                 Err(err) => errors.push(format!("{err:#}")),
             }
@@ -87,14 +119,8 @@ fn build_syntax_packet(
         messages.sort_unstable();
         messages.dedup();
     }
-    receipts.sort_by(|left, right| {
-        fn key(value: &Value) -> (Option<&str>, Option<&str>) {
-            (
-                value.get("path").and_then(Value::as_str),
-                value.get("status").and_then(Value::as_str),
-            )
-        }
-        key(left).cmp(&key(right))
+    receipts.sort_by(|Receipt(left), Receipt(right)| {
+        (&left.path, left.status.as_str()).cmp(&(&right.path, right.status.as_str()))
     });
 
     let status = if !errors.is_empty() {
@@ -105,19 +131,19 @@ fn build_syntax_packet(
         "complete"
     };
 
-    json!({
-        "schema": SYNTAX_RECEIPTS_SCHEMA,
-        "status": status,
-        "paths": requested_paths,
-        "max_bytes": args.max_bytes,
-        "skip_generated_vendor": !args.include_generated_vendor,
-        "receipts": receipts,
-        "warnings": warnings,
-        "errors": errors,
-        "non_claims": [
-            "syntax receipts package advisory parser evidence; they do not prove reachability, bug presence, UB presence, safety, or merge readiness"
+    SyntaxPacket {
+        errors,
+        max_bytes: args.max_bytes,
+        non_claims: [
+            "syntax receipts package advisory parser evidence; they do not prove reachability, bug presence, UB presence, safety, or merge readiness",
         ],
-    })
+        paths: requested_paths,
+        receipts,
+        schema: SYNTAX_RECEIPTS_SCHEMA,
+        skip_generated_vendor: !args.include_generated_vendor,
+        status,
+        warnings,
+    }
 }
 
 // Use the same caller-facing path in errors as in successful receipts.
@@ -209,5 +235,58 @@ fn push_advisory_warning(receipt: &SyntaxParseReceipt, warnings: &mut Vec<String
             receipt.path,
             receipt.status.as_str()
         ));
+    }
+}
+
+#[cfg(test)]
+mod writer_tests {
+    use super::*;
+    use std::io;
+
+    #[derive(Default)]
+    struct Sink {
+        writes: usize,
+        fail_write: bool,
+    }
+
+    impl Write for Sink {
+        fn write(&mut self, chunk: &[u8]) -> io::Result<usize> {
+            self.writes += 1;
+            if self.fail_write {
+                return Err(io::Error::other("rejected write"));
+            }
+            Ok(chunk.len())
+        }
+
+        fn flush(&mut self) -> io::Result<()> {
+            Err(io::Error::other("rejected flush"))
+        }
+    }
+
+    #[test]
+    fn syntax_packet_propagates_intermediate_write_and_final_flush_errors() -> Result<()> {
+        let args = cli::SyntaxArgs {
+            paths: vec![],
+            max_bytes: 4,
+            include_generated_vendor: false,
+        };
+        let errors = (0..5000).map(|i| format!("missing file {i}")).collect();
+        let packet = build_syntax_packet(&args, Path::new("."), None, errors);
+        for newline in [false, true] {
+            let mut sink = Sink::default();
+            let flush = packet
+                .write_to(&mut sink, newline)
+                .err()
+                .context("flush must fail")?;
+            assert!(flush.to_string().contains("rejected flush"), "{flush}");
+            assert!(sink.writes > 1);
+            sink.fail_write = true;
+            let write = packet
+                .write_to(&mut sink, newline)
+                .err()
+                .context("write must fail")?;
+            assert!(write.to_string().contains("rejected write"), "{write}");
+        }
+        Ok(())
     }
 }

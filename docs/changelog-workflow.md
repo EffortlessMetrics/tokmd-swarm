@@ -93,23 +93,25 @@ cargo --locked xtask changelog-check
 
 For the renderer check, install the exact version from `.changie-version`
 from the [Changie releases](https://github.com/miniscruff/changie/releases).
-Verify the archive against the published checksums. The following example
-previews a patch after 1.15.0. Supply the version selected during release
-review.
+Verify the archive against the published checksums. This example previews 1.16.0, the
+[version selected for review](releases/next-source.md). For a later release,
+substitute the version selected during that review.
 
 ```bash
 cargo --locked xtask changelog-check --verify-tool
 preview="$(mktemp)"
-cargo --locked xtask changelog-check --batch 1.15.1 > "$preview" && cat "$preview"
+cargo --locked xtask changelog-check --batch 1.16.0 > "$preview" && cat "$preview"
 ```
 
 Both commands run the pinned renderer in a disposable copy. An interrupted
 preview leaves every input in the checkout intact. A batch requires a newer
 stable version and at least one valid fragment. Empty batches, duplicate
 headings, repeated link definitions and implicit version selection fail.
-Check any notes already under Unreleased in the header against the preview.
-Carry each one into the new release or leave it in Unreleased. Changie only
-batches the fragment files.
+Compare each note under Unreleased in `.changes/header.tpl.md` with the
+preview. Changie batches only the fragment files. If advice should ship but
+is missing, commit a fragment for it first and repeat the preview. The staged
+check can then detect a dropped bullet. Leave advice for later releases in
+Unreleased.
 
 Keep the preview outside `.changes/` until the command succeeds. The output
 includes the comparison link to the previous version. After review, install
@@ -126,6 +128,69 @@ and every removed body has its own bullet. It reads the selected Git index
 and the committed fragments, without invoking Changie. Keep version bumps
 and other source edits in separate commits from this cleanup.
 Publication follows the [release checklist](releases/release-checklist.md).
+
+## Preview the GitHub Release body
+
+Run this after preparing the workspace version. Use the proposed tag, including
+the leading `v`. This command writes Markdown to stdout. It does not create a
+tag or contact GitHub.
+
+```bash
+cargo --locked xtask changelog-check --release-tag "$tag"
+```
+
+For a stable version such as `1.16.0`, finish the batch above and leave only
+`.gitkeep` in `.changes/unreleased/`. Put the narrative in
+`docs/releases/1.16.0.md`. Start with `# tokmd 1.16.0` and a paragraph explaining
+who benefits and how to upgrade. Give each of these second-level headings
+its own text, in this order.
+
+1. Highlights
+2. Release reliability
+3. Changelog workflow
+4. Documentation and first-hour UX
+5. Compatibility
+6. Known boundaries
+7. Verification
+
+Use ordinary paragraphs, lists and inline code in the narrative. Avoid code
+blocks, HTML, additional headings and link definitions. These can hide sections
+or redirect the batch comparison.
+
+In Verification, put the two public links in a separate paragraph. Leave a
+blank line before and after the links. Use one link per line with an unindented,
+plain text label containing letters, numbers, spaces or hyphens.
+
+```markdown
+[Readiness report](https://github.com/EffortlessMetrics/tokmd/blob/v1.16.0/docs/releases/1.16.0-readiness.md)
+[Release ledger](https://github.com/EffortlessMetrics/tokmd/blob/v1.16.0/docs/releases/1.16.0-ledger.md)
+```
+
+Replace the version everywhere for a different release. Record the evidence
+available before the tag. Keep pending observations explicit and add actual
+results during closeout.
+
+Use actual text after a list or quote marker. A wrapped fragment stays in its
+list item. A new paragraph in that item needs at least two spaces of indentation.
+The product terms `TODO Density`, `TODO tags`, `FIXME tags` and `TODO/FIXME/HACK`
+are valid. Quote literal `TODO` and `FIXME` names with backticks in a sentence.
+A marker on its own still fails.
+
+The checker rejects missing sections, uncategorized entries, stale history,
+unresolved markers such as `TBD`, and exact duplicates of Changie bullets.
+Review the wording against the frozen scope, especially defaults, failure
+behavior, browser capabilities and any schema or toolchain changes. Keep
+the checked body within 120,000 UTF-8 bytes, including the batch and
+the commit history link. The command appends the checked version file,
+then links to the history at the exact tag under Merged changes. The link
+stays useful when GitHub generates no additional text. On creation and
+retry, compare the complete rendered prefix with the release body and
+check that the appendix appears only once.
+
+Keep the staged consumption result with the release evidence. The tag checkout alone cannot prove how fragments were removed.
+The preflight archive includes the rendered body for comparison. A matching
+`vX.Y.Z-rc.N` prints a short prerelease notice instead of the stable narrative.
+Use `--batch` separately while preparing a new batch.
 
 ## Evidence boundary
 

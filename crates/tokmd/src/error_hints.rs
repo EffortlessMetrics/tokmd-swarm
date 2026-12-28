@@ -52,17 +52,17 @@ impl std::fmt::Display for HandoffOutputFile {
 
 impl std::error::Error for HandoffOutputFile {}
 
-/// A selected table format has no valid fallback and already names its local repair.
+/// A configured value has no valid fallback and already names its local repair.
 #[derive(Debug)]
-pub(crate) struct InvalidTableProfileFormat(pub(crate) String);
+pub(crate) struct InvalidConfigValue(pub(crate) String);
 
-impl std::fmt::Display for InvalidTableProfileFormat {
+impl std::fmt::Display for InvalidConfigValue {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         formatter.write_str(&self.0)
     }
 }
 
-impl std::error::Error for InvalidTableProfileFormat {}
+impl std::error::Error for InvalidConfigValue {}
 
 /// The JSON parsed but its shape or referenced artifact cannot supply a diff.
 #[derive(Debug)]
@@ -95,7 +95,7 @@ enum LocalRecovery {
     OutputDirectory,
     OutputParentNotDirectory,
     HandoffFileOutput,
-    InvalidTableProfileFormat,
+    InvalidConfigValue,
     UnknownProfile,
     FileOther,
     BundleReserved,
@@ -177,8 +177,8 @@ fn classify_recovery(err: &Error, chain: &[String]) -> Option<LocalRecovery> {
     {
         return Some(LocalRecovery::UnknownProfile);
     }
-    if err.downcast_ref::<InvalidTableProfileFormat>().is_some() {
-        return Some(LocalRecovery::InvalidTableProfileFormat);
+    if err.downcast_ref::<InvalidConfigValue>().is_some() {
+        return Some(LocalRecovery::InvalidConfigValue);
     }
     if let Some(directory) = err.downcast_ref::<DirectoryRead>() {
         return Some(LocalRecovery::Directory(directory.0));
@@ -383,7 +383,7 @@ fn authoritative_hints(recovery: LocalRecovery, chain: &[String]) -> Vec<String>
         }
         LocalRecovery::BundleReserved => push_hint(
             &mut out,
-            "Wait for the bundle update to finish. If it was interrupted, recover the bundle before retrying.",
+            "Wait for the bundle update to finish. Once all writers are idle, move the entire staging directory aside. Inspect previous-*, original-* and unknown files. Restore and verify the old reports before retrying.",
         ),
         LocalRecovery::FileLocked => {
             push_hint(&mut out, "Wait for the file writer to finish, then retry.")
@@ -401,7 +401,7 @@ fn authoritative_hints(recovery: LocalRecovery, chain: &[String]) -> Vec<String>
             &mut out,
             "Select a directory path for handoff output, then retry.",
         ),
-        LocalRecovery::InvalidTableProfileFormat
+        LocalRecovery::InvalidConfigValue
         | LocalRecovery::UnknownProfile
         | LocalRecovery::FileOther => {}
         LocalRecovery::Json => {
@@ -794,45 +794,50 @@ fn push_hint(out: &mut Vec<String>, hint: &str) {
 }
 
 fn levenshtein(a: &str, b: &str) -> usize {
-    let a_chars: Vec<char> = a.chars().collect();
-    let b_chars: Vec<char> = b.chars().collect();
-
-    if a_chars.is_empty() {
-        return b_chars.len();
-    }
-    if b_chars.is_empty() {
-        return a_chars.len();
-    }
-
-    let mut d = vec![vec![0; b_chars.len() + 1]; a_chars.len() + 1];
-
-    for (i, row) in d.iter_mut().enumerate().take(a_chars.len() + 1) {
-        row[0] = i;
-    }
-    for (j, item) in d[0].iter_mut().enumerate().take(b_chars.len() + 1) {
-        *item = j;
-    }
-
-    for i in 1..=a_chars.len() {
-        for j in 1..=b_chars.len() {
-            let cost = if a_chars[i - 1] == b_chars[j - 1] {
-                0
-            } else {
-                1
-            };
-            d[i][j] = std::cmp::min(
-                std::cmp::min(d[i - 1][j] + 1, d[i][j - 1] + 1),
-                d[i - 1][j - 1] + cost,
-            );
+    // Keep one row for the shorter string. Distances count Unicode scalar
+    // values, including when the input contains multibyte characters.
+    let (rows, columns) = if a.chars().count() < b.chars().count() {
+        (b, a)
+    } else {
+        (a, b)
+    };
+    let mut costs: Vec<usize> = (1..=columns.chars().count()).collect();
+    let mut left = costs.len();
+    for (i, row) in rows.chars().enumerate() {
+        let mut diagonal = i;
+        left = i + 1;
+        for (above, column) in costs.iter_mut().zip(columns.chars()) {
+            let substitution = diagonal + usize::from(row != column);
+            left = (left + 1).min(*above + 1).min(substitution);
+            diagonal = *above;
+            *above = left;
         }
     }
-
-    d[a_chars.len()][b_chars.len()]
+    left
 }
 
 #[cfg(test)]
 mod tests {
     use anyhow::anyhow;
+
+    #[test]
+    fn command_distance_preserves_unicode_and_both_empty_boundaries() {
+        for (a, b, distance) in [
+            ("", "", 0),
+            ("", "分析", 2),
+            ("diff", "diff", 0),
+            ("analyze", "Analyze", 1),
+            ("module", "modules", 1),
+            ("ab", "ba", 2),
+            ("aλ界", "a🙂", 2),
+            ("é", "e\u{301}", 2),
+            ("kitten", "sitting", 3),
+        ] {
+            assert_eq!(super::levenshtein(a, b), distance);
+            assert_eq!(super::levenshtein(b, a), distance);
+        }
+        assert_eq!(super::levenshtein(&"a".repeat(32_768), "a"), 32_767);
+    }
 
     #[test]
     fn json_receipt_parse_guidance_ignores_toml_in_paths() -> anyhow::Result<()> {

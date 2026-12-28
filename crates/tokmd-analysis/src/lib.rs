@@ -64,7 +64,9 @@ pub use analysis::{AnalysisContext, AnalysisPreset, AnalysisRequest, ImportGranu
 /// Internal support for the matching tokmd CLI.
 #[doc(hidden)]
 pub mod __cli {
-    pub use crate::analysis::analyze_redacted_inventory;
+    pub use crate::analysis::{
+        SavedInputs, ScanRoots, analyze_redacted_inventory, analyze_redacted_selection,
+    };
 
     /// Preserve the inventory for all presets, retaining paths only if used.
     pub fn file_limit(preset: crate::AnalysisPreset, max_files: Option<usize>) -> Option<usize> {

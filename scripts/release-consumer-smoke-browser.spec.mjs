@@ -4,6 +4,7 @@ import { readFileSync } from "node:fs";
 const baseUrl = process.env.BASE_URL;
 const zipPath = process.env.ZIP_PATH;
 const expectedVersion = process.env.EXPECTED_VERSION;
+const fixturePaths = ["README.md", "src/lib.rs"];
 const consoleErrorsByPage = new WeakMap();
 
 test.setTimeout(300_000);
@@ -30,10 +31,12 @@ test.afterEach(async ({ page }, testInfo) => {
     expect(consoleErrors).toEqual([]);
 });
 
-async function runMode(page, mode, args = null) {
+async function runMode(page, mode, { args = null, paths = fixturePaths, selectMode = true } = {}) {
     const modeInput = page.locator("[data-mode]");
     const resultOutput = page.locator("[data-result]");
-    await modeInput.selectOption(mode);
+    if (selectMode) {
+        await modeInput.selectOption(mode);
+    }
     expect(await modeInput.inputValue()).toBe(mode);
     if (args !== null) {
         await page.locator("[data-args]").fill(JSON.stringify(args));
@@ -51,8 +54,16 @@ async function runMode(page, mode, args = null) {
         .not.toBe("");
     const text = await resultOutput.textContent();
     const result = JSON.parse(text);
-    expect(result).toBeTruthy();
-    expect(result.data ?? result).toBeTruthy();
+    expect(result).toMatchObject({
+        mode: mode === "analyze" ? "analysis" : mode,
+        tool: { name: "tokmd", version: expectedVersion },
+    });
+    expect(result).not.toHaveProperty("error");
+    if (mode !== "analyze") {
+        expect(result.status).toBe("complete");
+        expect(result.warnings).toEqual([]);
+        expect([...result.scan.paths].sort()).toEqual(paths);
+    }
     return result;
 }
 
@@ -71,11 +82,37 @@ test("released archive-enabled WASM supports browser ZIP workflows", async ({ pa
     await page.locator("[data-load-zip]").click();
     await expect(page.locator("[data-load-status]")).toContainText(/loaded/i, { timeout: 30_000 });
 
-    for (const mode of ["lang", "module", "export"]) {
-        await runMode(page, mode);
-    }
+    // These are the two files written by the release-consumer-smoke ZIP step.
+    const lang = await runMode(page, "lang");
+    expect(lang.rows).toContainEqual(expect.objectContaining({ lang: "Rust", code: 1, files: 1 }));
 
-    await runMode(page, "analyze", { preset: "receipt" });
+    const modules = await runMode(page, "module");
+    const totals = { files: 2, lines: 2, code: 1 };
+    expect(modules.total).toMatchObject(totals);
+    expect(modules.rows).toHaveLength(2);
+    expect(modules.rows).toEqual(expect.arrayContaining([
+        expect.objectContaining({ module: "src", files: 1, lines: 1, code: 1 }),
+        expect.objectContaining({ module: "(root)", files: 1, lines: 1, code: 0 }),
+    ]));
+
+    const files = await runMode(page, "export");
+    expect(files.rows).toHaveLength(2);
+    expect(files.rows).toEqual(expect.arrayContaining([
+        expect.objectContaining({ kind: "parent", path: "src/lib.rs", lang: "Rust", code: 1 }),
+        expect.objectContaining({ kind: "parent", path: "README.md", lang: "Markdown", comments: 1 }),
+    ]));
+
+    const analysis = await runMode(page, "analyze", { args: { preset: "receipt" } });
+    expect([...analysis.source.inputs].sort()).toEqual(fixturePaths);
+    expect(analysis.args.preset).toBe("receipt");
+    expect(analysis.derived.totals).toMatchObject(totals);
+    // In-memory ZIPs have no host root for these two classes of enrichment.
+    expect(analysis.status).toBe("partial");
+    expect(analysis.warnings).toHaveLength(2);
+    expect(analysis.warnings).toEqual(expect.arrayContaining([
+        expect.stringContaining("skipping file-backed enrichers"),
+        expect.stringContaining("skipping git-backed enrichers"),
+    ]));
 
     const downloadPromise = page.waitForEvent("download");
     await page.locator("[data-download]").click();
@@ -83,15 +120,26 @@ test("released archive-enabled WASM supports browser ZIP workflows", async ({ pa
     expect(await download.failure()).toBeNull();
     const downloadPath = await download.path();
     expect(downloadPath).toBeTruthy();
-    const downloadedBytes = readFileSync(downloadPath);
-    expect(downloadedBytes.byteLength).toBeGreaterThan(0);
-    const filename = download.suggestedFilename().toLowerCase();
-    if (filename.endsWith(".json")) {
-        const downloaded = JSON.parse(downloadedBytes.toString("utf-8"));
-        expect(downloaded).toBeTruthy();
-    } else if (filename.endsWith(".zip")) {
-        expect(downloadedBytes.subarray(0, 2).toString("ascii")).toBe("PK");
-    } else {
-        expect(downloadedBytes.toString("utf-8").trim()).not.toBe("");
-    }
+    expect(download.suggestedFilename()).toBe("tokmd-analysis-receipt.json");
+    expect(JSON.parse(readFileSync(downloadPath, "utf-8"))).toEqual(analysis);
+
+    // Load local files while lang has archive arguments. Reselecting lang
+    // would reset the arguments and mask an invalid immediate run.
+    await page.locator("[data-mode]").selectOption("lang");
+    const name = "local-only.rs";
+    await page.locator("[data-local-files]").setInputFiles({
+        name,
+        mimeType: "text/plain",
+        buffer: Buffer.from("fn local_only() {}\n"),
+    });
+    await page.locator("[data-load-local]").click();
+    await expect(page.locator("[data-load-status]")).toContainText("loaded 1 local file");
+    const immediate = await runMode(page, "lang", { paths: [name], selectMode: false });
+    expect(immediate.with_files).toBe(true);
+    expect(immediate.total).toMatchObject({ files: 1, lines: 1, code: 1 });
+    const local = await runMode(page, "export", { paths: [name] });
+    expect(local.rows).toHaveLength(1);
+    expect(local.rows[0]).toMatchObject({
+        kind: "parent", path: name, lang: "Rust", lines: 1, code: 1,
+    });
 });

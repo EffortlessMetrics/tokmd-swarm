@@ -1,6 +1,8 @@
 # GitHub Action Reference
 
-The root `EffortlessMetrics/tokmd` composite Action installs a released `tokmd` binary, runs one workflow mode, and optionally uploads generated files or posts a pull request comment.
+The root `EffortlessMetrics/tokmd` composite Action runs one workflow mode
+using a binary or a container. It can upload generated files or post a pull
+request comment.
 
 For a shorter adoption path with copy-ready receipt and review-packet workflows,
 start with [GitHub Action quickstart](action-quickstart.md). This page is the
@@ -38,7 +40,7 @@ There are two version choices in every workflow:
 | Setting | Meaning | Example |
 | :------ | :------ | :------ |
 | Action ref | Which repository ref GitHub uses for `action.yml` | `EffortlessMetrics/tokmd@v1` |
-| `version` input | Which released `tokmd` binary the Action downloads | `version: '1.14.0'` |
+| `version` input | Which binary release to download or container tag to pull | `version: '1.14.0'` |
 
 Use stable workflows like this:
 
@@ -53,10 +55,10 @@ This section sets `version` explicitly because demonstrating the input is the
 point. Ordinary workflow examples omit it and inherit the exact default carried
 by the selected Action ref; they never resolve a future major's binary through
 `@v1`. The other intentional pins are release-candidate smoke examples and the
-container-runtime example in [Packet Workflows](packet-workflows.md), where
-`version` must match a verification-gated image tag. Omitting `version` is the
-normal choice; pin only when teaching version selection, testing an RC, or
-aligning a container with its verified binary.
+container-runtime example in [Packet Workflows](packet-workflows.md#ghcr-runtime).
+For `runtime: container`, always pin a [verified publication tag](specs/packet-ghcr-runtime.md#verification-status)
+that your Action ref lists. The default can advance to a staged version before
+the image passes verification.
 
 For release-candidate smoke tests, pin both the Action ref and the downloaded binary:
 
@@ -72,6 +74,10 @@ optional prerelease suffix. It prepends `v` to a bare version when downloading
 release assets. Only an explicit `latest` selects the moving release. An empty,
 multiline or malformed value fails before a download.
 
+After validating `version`, the binary runtime reuses any `tokmd` already on
+`PATH` without checking that its version matches. Use a clean runner when you
+need to test the selected download.
+
 | `version` input | Release tag |
 | :-------------- | :---------- |
 | `1.11.0` | `v1.11.0` |
@@ -83,7 +89,7 @@ multiline or malformed value fails before a download.
 | Input | Required | Default | Purpose |
 | :---- | :------- | :------ | :------ |
 | `mode` | no | `(omitted)` | `tokmd` mode to run: `module`, `export`, `gate`, `cockpit`, `sensor`, `baseline`, or `packet`. Omit it for the default module plus export flow. |
-| `version` | no | Release pinned in `action.yml` | Selects the release to install. Omit it to inherit the selected Action ref's default. |
+| `version` | no | Release pinned in `action.yml` | Omit it for the binary default. For `container`, pin a verified tag explicitly. |
 | `paths` | no | `.` | Paths to scan. Values are split on whitespace and passed as separate path arguments. |
 | `module-roots` | no | `crates,packages` | Module root prefixes for `module`, `export`, and the default flow. |
 | `top` | no | `20` | Number of rows shown in Markdown summaries. |
@@ -98,8 +104,8 @@ multiline or malformed value fails before a download.
 | `syntax` | no | `true` | For `mode: packet`, whether to request optional `syntax.json` evidence. |
 | `context-budget` | no | `64000` | For `mode: packet`, the token budget for `context.md`. |
 | `fail-on` | no | `failed` | For `mode: packet`, the packet status failure policy: `failed`, `partial`, or `never`. |
-| `runtime` | no | `binary` | Runtime used to obtain `tokmd`: `binary` (default) or `container`. `container` anonymously pulls the publication GHCR image and runs it against the mounted workspace; it requires a Linux runner with Docker and only accepts verification-gated tags (currently `1.14.0`). Pin `version` to a verified tag — mutable tags such as `latest` are rejected. See `docs/specs/packet-ghcr-runtime.md`. |
-| `image` | no | `ghcr.io/effortlessmetrics/tokmd` | Container image reference (without tag) for `runtime: container`. The tag is derived from `version`. Only verification-gated tags are accepted (see `docs/specs/packet-ghcr-runtime.md`). |
+| `runtime` | no | `binary` | Choose `binary` or `container`. On a Linux runner with Docker, `container` pulls the GHCR image anonymously and runs it against the mounted workspace. Pin `version` to a [verified tag](specs/packet-ghcr-runtime.md#verification-status) supported by your Action ref. The container runtime rejects mutable tags such as `latest`. |
+| `image` | no | `ghcr.io/effortlessmetrics/tokmd` | Container image reference without a tag. The Action appends the normalized `version`. Verify any override separately, even when the tag matches a verified publication image. |
 
 ## Outputs
 
@@ -218,10 +224,14 @@ artifact paths, the reproduction command, and the packet non-claims.
 
 #### Packet status and `fail-on`
 
-`mode: packet` separates two failure sources: the **packet status** recorded in
-`manifest.json`, and **runtime errors** that prevent a manifest from being
-written. The `fail-on` input governs only the first; runtime errors always fail
-the job.
+`mode: packet` checks that the manifest printed by this invocation of
+`tokmd packet generate` matches the saved `manifest.json`. An earlier packet can
+remain on disk when generation fails. A missing, malformed or mismatched
+manifest fails the step without setting packet outputs, even with
+`fail-on: never`. The Action rejects missing or duplicate status fields.
+After a successful command, it passes an unfamiliar status token to the
+policy step, which logs a warning. Tokens can contain ASCII letters, digits,
+underscores, periods and hyphens.
 
 `tokmd packet generate` assigns one of three statuses (see
 [Evidence packet workflow spec](specs/evidence-packet-workflow.md#status-semantics)
@@ -231,7 +241,7 @@ for the authoritative rules):
 | :----- | :------------ |
 | `complete` | All required artifacts exist, base/head refs resolved, and no warnings or errors were recorded. |
 | `partial` | Required artifacts exist, but non-fatal warnings bound the evidence — for example optional `syntax.json` is missing, malformed, or degraded. The manifest still records named warnings. |
-| `failed` | A required artifact is missing, refs did not resolve, `analyze.json` could not be parsed, or the preset/paths did not match the requested scope. The manifest is still written with named errors. |
+| `failed` | A required artifact is missing, refs did not resolve, `analyze.json` could not be parsed, or the preset/paths did not match the requested scope. `tokmd` 1.15.0 can save a manifest with named errors. Later versions exit without publishing a packet. |
 
 The Action maps each status to a job outcome through `fail-on`. The table also
 shows the GitHub log annotation the Action emits so you can recognize each case
@@ -242,7 +252,7 @@ in CI logs:
 | `complete` | Pass | Pass | Pass |
 | `partial` | Pass | **Fail** — `::error::...status is 'partial' and fail-on=partial` | Pass |
 | `failed` | **Fail** — `::error::...status is 'failed'` | **Fail** — `::error::...status is 'failed'` | Pass with `::warning::...fail-on=never; not failing the job` |
-| unexpected | Pass with `::warning::Unexpected evidence packet status` | Pass with `::warning::` | Pass with `::warning::` |
+| Unexpected token after a successful command | Pass with `::warning::Unexpected evidence packet status` | Pass with `::warning::` | Pass with `::warning::` |
 
 Read the three consumer-facing situations this way:
 
@@ -256,11 +266,15 @@ Read the three consumer-facing situations this way:
   warning that bounds the evidence. The manifest, `warnings-count`, and
   `packet-status` outputs let downstream jobs decide whether to act on it.
 - **Action fails.** A `failed` status fails the job under the default and
-  `fail-on: partial`; only `fail-on: never` downgrades it to a warning. On top
-  of that, a **runtime error** — an invalid `fail-on`/`syntax` value, an
-  unresolved `base`/`head` ref, or `tokmd packet generate` exiting before it
-  writes `manifest.json` — fails the job regardless of `fail-on`, because there
-  is no trustworthy packet status to honor.
+  `fail-on: partial`. Only `fail-on: never` downgrades it to a warning.
+  Invalid settings and runtime errors always fail the job. A nonzero exit
+  reaches the policy check only when the command has printed a matching
+  `failed` manifest. With an unresolved head, `tokmd` 1.15.0 does this for
+  every preset except `bun-ub` and `estimate`. Later versions print no
+  manifest on failure, so the step fails without packet outputs under every
+  `fail-on` setting. A failure before publication leaves any earlier packet
+  in place. If only the staging cleanup fails, the new packet is already
+  installed.
 
 `fail-on: never` is the most permissive setting: it never fails the job for a
 packet status, but it does not suppress runtime errors. Use it when you want the
@@ -405,7 +419,13 @@ The Action fails early for:
 - invalid `gate` or `baseline` path counts
 - unresolved `cockpit`, `sensor`, or `packet` base refs
 - an invalid `mode: packet` `fail-on` or `syntax` value
-- `runtime: container` with a non-verified or mutable tag (such as `latest`), on a non-Linux runner, or without Docker — these fail with a spec-aligned error naming the resolved image reference (see `docs/specs/packet-ghcr-runtime.md`)
+- `runtime: container` on a non-Linux runner or without Docker
+- `runtime: container` with a mutable tag such as `latest` or a version outside
+  the selected Action ref's list
+
+The Action rejects these container inputs before the pull. A listed version can still
+fail during the pull or version check. A successful run alone does not establish
+[container support](specs/packet-ghcr-runtime.md#verification-gate).
 
 `mode: gate` preserves `tokmd-gate-verdict.json` before failing when the policy verdict fails.
 

@@ -855,3 +855,18 @@ description = "Token growth monitor"
     let merge_allowed = policy_result.passed && ratchet_result.passed;
     assert!(merge_allowed, "PR should be allowed to merge");
 }
+
+/// The first TOML block in the README is a complete policy file.
+#[test]
+fn readme_policy_example_parses_and_evaluates() -> Result<(), Box<dyn std::error::Error>> {
+    let example = include_str!("../README.md")
+        .split("```")
+        .find_map(|block| block.strip_prefix("toml"))
+        .ok_or("README has no TOML example")?;
+    let policy = PolicyConfig::from_toml(example)?;
+    for (tokens, passed) in [(500_000, true), (500_001, false)] {
+        let receipt = json!({"derived": {"totals": {"tokens": tokens}}});
+        assert_eq!(evaluate_policy(&receipt, &policy).passed, passed);
+    }
+    Ok(())
+}

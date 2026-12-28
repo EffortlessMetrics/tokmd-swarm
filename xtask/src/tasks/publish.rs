@@ -7,6 +7,7 @@
 //! - Requires confirmation for actual publishing (or explicit --yes)
 
 use std::collections::{BTreeMap, BTreeSet, HashSet};
+use std::ffi::OsString;
 use std::fs;
 use std::fs::File;
 use std::io::{self, IsTerminal, Write};
@@ -22,7 +23,6 @@ use cargo_metadata::{DependencyKind, Metadata, MetadataCommand, Package, Package
 use petgraph::algo::toposort;
 use petgraph::graph::DiGraph;
 use serde::{Deserialize, Serialize};
-use serde_json::Value;
 use time::{OffsetDateTime, format_description::well_known::Rfc2822};
 
 use crate::cli::PublishArgs;
@@ -95,7 +95,7 @@ impl PublishPlan {
         }
     }
 
-    fn require_expected_plan(&self, path: &Path) -> Result<()> {
+    fn require_expected_plan(&self, path: &Path) -> Result<PathBuf> {
         let bytes = fs::read(path)
             .with_context(|| format!("read expected publication plan {}", path.display()))?;
         let expected: PublishPlanSummary =
@@ -105,7 +105,9 @@ impl PublishPlan {
                 "expected publication plan differs from the resolved workspace version or crate order"
             );
         }
-        Ok(())
+        // A retry may start in a different workspace member. Only resolve the
+        // location after checking the path as supplied, preserving symlinks.
+        std::path::absolute(path).context("resolve expected publication plan")
     }
 }
 
@@ -204,20 +206,31 @@ fn acquire_publish_receipt_lock(
         fs::create_dir_all(parent)
             .with_context(|| format!("create publication receipt parent {}", parent.display()))?;
     }
-    let lock_path = PathBuf::from(format!("{}.lock", path.display()));
+    // Display text can map a native path to a different sibling or parent.
+    let mut lock_name = path.as_os_str().to_owned();
+    lock_name.push(".lock");
+    let lock_path = PathBuf::from(lock_name);
     let mut file = fs::OpenOptions::new()
         .create_new(true)
         .write(true)
         .open(&lock_path)
-        .with_context(|| {
-            format!(
-                "publication receipt lock {} already exists; another publisher may be active (remove it only after proving no publisher owns it)",
-                lock_path.display()
-            )
+        .map_err(|error| {
+            let detail = if error.kind() == io::ErrorKind::AlreadyExists {
+                format!(
+                    "publication receipt lock {lock_path:?} already exists. Another publisher may be active. Remove the lock only after proving no publisher owns it"
+                )
+            } else {
+                format!("create publication receipt lock {lock_path:?}")
+            };
+            anyhow!(error).context(detail)
         })?;
     writeln!(file, "pid={}", std::process::id())?;
     writeln!(file, "lock_nonce={}", receipt_nonce())?;
-    writeln!(file, "receipt_path={}", path.display())?;
+    if let Some(name) = path.to_str() {
+        writeln!(file, "receipt_path={name}")?;
+    } else {
+        writeln!(file, "receipt_path_native={path:?}")?;
+    }
     if let Some(identity) = identity {
         writeln!(file, "identity_digest={}", canonical_digest(identity)?)?;
     }
@@ -236,33 +249,37 @@ fn validated_publish_receipt_path(path: &Path, workspace_root: &Path) -> Result<
         bail!("publication receipt paths must not contain `..`");
     }
 
-    let workspace_root = canonicalize_with_missing_tail(workspace_root)?;
-    let target_root = canonicalize_with_missing_tail(&workspace_root.join("target"))?;
-    let absolute_path = if path.is_absolute() {
-        path.to_path_buf()
-    } else {
-        workspace_root.join(path)
-    };
-    let resolved_path = canonicalize_with_missing_tail(&absolute_path)?;
+    if !path.is_absolute() && !path.starts_with("target") {
+        bail!(
+            "a relative publication receipt must be under ignored target/; use target/publishing/publish-receipt.json"
+        );
+    }
 
-    if path.is_absolute() {
-        if path_is_within(&resolved_path, &workspace_root)
-            && !path_is_within(&resolved_path, &target_root)
-        {
-            bail!(
-                "a receipt inside the worktree must be under ignored target/; use target/publishing/publish-receipt.json or a path outside the worktree"
-            );
-        }
-    } else {
-        let mut components = path.components();
-        if components
-            .next()
-            .is_none_or(|component| component.as_os_str() != "target")
-        {
-            bail!(
-                "a relative publication receipt must be under ignored target/; use target/publishing/publish-receipt.json"
-            );
-        }
+    // file_name() strips trailing separators and "/.". Those spellings
+    // require a directory and can make a dangling link look absent.
+    if !path.file_name().is_some_and(|name| {
+        path.as_os_str()
+            .as_encoded_bytes()
+            .ends_with(name.as_encoded_bytes())
+    }) {
+        bail!("a publication receipt must name a file");
+    }
+    let workspace_root = canonicalize_with_missing_tail(workspace_root)?;
+    let resolved_path = canonicalize_with_missing_tail(&workspace_root.join(path))?;
+    // Only the literal target/ tree is ignored. Resolving target itself could
+    // grant its destination (e.g. docs/) the same exemption. Check the parent
+    // so the sibling lock and recovery files also stay under target/.
+    if path_is_within(&resolved_path, &workspace_root)
+        && !resolved_path
+            .parent()
+            .is_some_and(|parent| path_is_within(parent, &workspace_root.join("target")))
+    {
+        bail!(
+            "a receipt inside the worktree must be under ignored target/; use target/publishing/publish-receipt.json or a path outside the worktree"
+        );
+    }
+    if resolved_path.try_exists()? && !resolved_path.is_file() {
+        bail!("a publication receipt must name a regular file");
     }
     Ok(resolved_path)
 }
@@ -270,7 +287,10 @@ fn validated_publish_receipt_path(path: &Path, workspace_root: &Path) -> Result<
 fn canonicalize_with_missing_tail(path: &Path) -> Result<PathBuf> {
     let mut existing = path;
     let mut tail = Vec::new();
-    while !existing.exists() {
+    // A dangling symlink is an existing entry with an unverified destination,
+    // not a missing tail that can be appended to a verified ancestor.
+    while fs::symlink_metadata(existing).is_err_and(|error| error.kind() == io::ErrorKind::NotFound)
+    {
         let name = existing.file_name().ok_or_else(|| {
             anyhow!(
                 "publication receipt path has no existing ancestor: {}",
@@ -375,7 +395,7 @@ pub fn run(args: PublishArgs) -> Result<()> {
     // Check both fresh and resumed runs before creating a checkpoint,
     // consulting the registry or giving Cargo an opportunity to upload.
     if let Some(path) = args.expected_plan.as_deref() {
-        plan.require_expected_plan(path)?;
+        args.expected_plan = Some(plan.require_expected_plan(path)?);
     }
 
     if let Some(path) = args.receipt.as_deref() {
@@ -841,30 +861,41 @@ fn load_publish_receipt(path: &Path, plan: &PublishPlan) -> Result<PublishReceip
     load_publish_receipt_for_identity(path, plan, &fixture_publish_identity(plan))
 }
 
-fn recovery_prefixes(path: &Path) -> Result<(PathBuf, String, String)> {
+fn receipt_snapshot_name(path: &Path, suffix: &str) -> Result<OsString> {
+    let mut name = OsString::from(".");
+    name.push(
+        path.file_name()
+            .context("publication receipt path has no file name")?,
+    );
+    name.push(suffix);
+    Ok(name)
+}
+
+fn recovery_candidates(path: &Path) -> Result<Vec<PathBuf>> {
     let parent = path
         .parent()
         .filter(|parent| !parent.as_os_str().is_empty())
-        .unwrap_or_else(|| Path::new("."))
-        .to_path_buf();
-    let file_name = path
-        .file_name()
-        .ok_or_else(|| anyhow!("publication receipt path has no file name"))?
-        .to_string_lossy();
-    Ok((
-        parent,
-        format!(".{file_name}.backup-"),
-        format!(".{file_name}.tmp-"),
-    ))
+        .unwrap_or_else(|| Path::new("."));
+    let prefixes = [
+        receipt_snapshot_name(path, ".backup-")?,
+        receipt_snapshot_name(path, ".tmp-")?,
+    ];
+    let mut candidates = Vec::new();
+    for entry in fs::read_dir(parent)? {
+        let entry = entry?;
+        let name = entry.file_name();
+        if prefixes.iter().any(|prefix| {
+            name.as_encoded_bytes()
+                .starts_with(prefix.as_encoded_bytes())
+        }) {
+            candidates.push(entry.path());
+        }
+    }
+    Ok(candidates)
 }
 
 fn has_publish_recovery_candidates(path: &Path) -> Result<bool> {
-    let (parent, backup_prefix, temp_prefix) = recovery_prefixes(path)?;
-    Ok(fs::read_dir(parent)?.flatten().any(|entry| {
-        let name = entry.file_name();
-        let name = name.to_string_lossy();
-        name.starts_with(&backup_prefix) || name.starts_with(&temp_prefix)
-    }))
+    Ok(!recovery_candidates(path)?.is_empty())
 }
 
 fn recover_publish_receipt(
@@ -872,21 +903,8 @@ fn recover_publish_receipt(
     plan: &PublishPlan,
     identity: &PublishIdentity,
 ) -> Result<PublishReceipt> {
-    let (parent, backup_prefix, temp_prefix) = recovery_prefixes(path)?;
-    let file_name = path
-        .file_name()
-        .ok_or_else(|| anyhow!("publication receipt path has no file name"))?
-        .to_string_lossy();
     let mut candidates = vec![path.to_path_buf()];
-    if let Ok(entries) = fs::read_dir(&parent) {
-        for entry in entries.flatten() {
-            let name = entry.file_name();
-            let name = name.to_string_lossy();
-            if name.starts_with(&backup_prefix) || name.starts_with(&temp_prefix) {
-                candidates.push(entry.path());
-            }
-        }
-    }
+    candidates.extend(recovery_candidates(path)?);
 
     let mut valid: Vec<(PathBuf, PublishReceipt, Vec<u8>)> = Vec::new();
     let mut canonical_error = None;
@@ -933,11 +951,8 @@ fn recover_publish_receipt(
         }
     }
     if chosen.0 != path {
-        let recovery_temp = parent.join(format!(
-            ".{file_name}.tmp-recovery-{}-{}",
-            std::process::id(),
-            receipt_nonce()
-        ));
+        let suffix = format!(".tmp-recovery-{}-{}", std::process::id(), receipt_nonce());
+        let recovery_temp = path.with_file_name(receipt_snapshot_name(path, &suffix)?);
         let mut file = fs::OpenOptions::new()
             .create_new(true)
             .write(true)
@@ -1012,20 +1027,13 @@ fn write_publish_receipt(path: &Path, receipt: &PublishReceipt) -> Result<()> {
     let mut snapshot = receipt.clone();
     snapshot.generation = prior_generation.max(receipt.generation).saturating_add(1);
     let json = serde_json::to_string_pretty(&snapshot).context("serialize publication receipt")?;
-    let parent = path
-        .parent()
-        .filter(|parent| !parent.as_os_str().is_empty())
-        .unwrap_or_else(|| Path::new("."));
-    let file_name = path
-        .file_name()
-        .ok_or_else(|| anyhow!("publication receipt path has no file name"))?
-        .to_string_lossy();
-    let temp_path = parent.join(format!(
-        ".{file_name}.tmp-{}-{}-{}",
+    let suffix = format!(
+        ".tmp-{}-{}-{}",
         std::process::id(),
         receipt_nonce(),
         RECEIPT_TEMP_COUNTER.fetch_add(1, Ordering::Relaxed)
-    ));
+    );
+    let temp_path = path.with_file_name(receipt_snapshot_name(path, &suffix)?);
     let mut temp = fs::OpenOptions::new()
         .create_new(true)
         .write(true)
@@ -1065,20 +1073,13 @@ fn install_publish_receipt(temp_path: &Path, path: &Path) -> Result<()> {
         return Ok(());
     }
 
-    let parent = path
-        .parent()
-        .filter(|parent| !parent.as_os_str().is_empty())
-        .unwrap_or_else(|| Path::new("."));
-    let file_name = path
-        .file_name()
-        .ok_or_else(|| anyhow!("publication receipt path has no file name"))?
-        .to_string_lossy();
-    let backup_path = parent.join(format!(
-        ".{file_name}.backup-{}-{}-{}",
+    let suffix = format!(
+        ".backup-{}-{}-{}",
         std::process::id(),
         receipt_nonce(),
         RECEIPT_TEMP_COUNTER.fetch_add(1, Ordering::Relaxed)
-    ));
+    );
+    let backup_path = path.with_file_name(receipt_snapshot_name(path, &suffix)?);
     fs::rename(path, &backup_path)
         .with_context(|| format!("stage existing publication receipt {}", path.display()))?;
 
@@ -1789,6 +1790,11 @@ fn parse_retry_after(value: &str) -> Option<Duration> {
 fn fetch_registry_crate(crate_name: &str) -> Result<RegistryFetch, String> {
     let curl = if cfg!(windows) { "curl.exe" } else { "curl" };
     let url = format!("https://crates.io/api/v1/crates/{crate_name}");
+    // Redirects can add several header blocks. Keep every one out of the
+    // catalog stream: blank lines are also legal JSON whitespace.
+    let headers = tempfile::NamedTempFile::new()
+        .map_err(|error| format!("cannot create registry header file: {error}"))?
+        .into_temp_path();
     let output = unprivileged_command(curl)
         .args([
             "--silent",
@@ -1801,11 +1807,9 @@ fn fetch_registry_crate(crate_name: &str) -> Result<RegistryFetch, String> {
             "--user-agent",
             "tokmd-xtask-registry-inventory",
             "--dump-header",
-            "-",
-            "--write-out",
-            "\n%{http_code}",
-            &url,
         ])
+        .arg(&headers)
+        .args(["--write-out", "\n%{http_code}", &url])
         .output()
         .map_err(|error| format!("failed to execute {curl}: {error}"))?;
 
@@ -1813,42 +1817,141 @@ fn fetch_registry_crate(crate_name: &str) -> Result<RegistryFetch, String> {
         return Err(String::from_utf8_lossy(&output.stderr).trim().to_string());
     }
 
-    let response = String::from_utf8_lossy(&output.stdout);
-    let (headers_and_body, status) = response
-        .trim_end()
-        .rsplit_once('\n')
-        .ok_or_else(|| "crates.io response omitted HTTP status".to_string())?;
-    let status: u16 = status
-        .parse()
-        .map_err(|error| format!("invalid crates.io HTTP status: {error}"))?;
+    let mut fetched = decode_registry_output(&output.stdout)?;
+    if is_registry_rate_limited(fetched.status) {
+        let bytes = fs::read(&headers)
+            .map_err(|error| format!("cannot read registry response headers: {error}"))?;
+        fetched.retry_after = header_value(&String::from_utf8_lossy(&bytes), "retry-after");
+    }
+    Ok(fetched)
+}
 
-    let (headers, body) = split_registry_headers(headers_and_body);
+/// Only curl's final status line is outside the body. Never discard a
+/// prefix or repair invalid UTF-8 before deciding whether a version exists.
+fn decode_registry_output(response: &[u8]) -> Result<RegistryFetch, String> {
+    let mut fields = response.rsplitn(2, |byte| *byte == b'\n');
+    let status = fields
+        .next()
+        .filter(|value| value.len() == 3 && value.iter().all(u8::is_ascii_digit))
+        .and_then(|value| std::str::from_utf8(value).ok())
+        .and_then(|value| value.parse::<u16>().ok())
+        .ok_or_else(|| "invalid crates.io HTTP status".to_string())?;
+    let bytes = fields
+        .next()
+        .ok_or_else(|| "missing crates.io HTTP status separator".to_string())?;
+    // Non-success responses may contain a binary error page. Keep their
+    // status so the existing rate-limit and missing-crate handling still runs.
+    let body = if status == 200 {
+        std::str::from_utf8(bytes)
+            .map_err(|error| format!("invalid crates.io response encoding: {error}"))?
+            .to_owned()
+    } else {
+        String::new()
+    };
     Ok(RegistryFetch {
         status,
-        body: body.to_string(),
-        retry_after: header_value(headers, "retry-after"),
+        body,
+        retry_after: None,
     })
 }
 
-/// Split `--dump-header -` output from the response body.
-///
-/// `--location` can emit several header blocks, so the body starts after the
-/// *last* blank line separating a header block from what follows it.
-fn split_registry_headers(response: &str) -> (&str, &str) {
-    response
-        .rsplit_once("\r\n\r\n")
-        .or_else(|| response.rsplit_once("\n\n"))
-        .unwrap_or(("", response))
-}
-
-/// Case-insensitively read a header value from a raw header block.
+/// Only the final response can set the wait for a rate-limited request.
 fn header_value(headers: &str, name: &str) -> Option<String> {
-    headers.lines().rev().find_map(|line| {
-        let (key, value) = line.split_once(':')?;
-        key.trim()
-            .eq_ignore_ascii_case(name)
-            .then(|| value.trim().to_string())
-    })
+    // curl also writes trailers after the empty line. Start at the last HTTP
+    // status line, then stop at the end of its headers, before any trailers.
+    let last = headers.rsplit_once("\nHTTP/").map_or(headers, |(_, s)| s);
+    last.lines()
+        .skip(1)
+        .take_while(|line| !line.is_empty())
+        .find_map(|line| {
+            let (key, value) = line.split_once(':')?;
+            key.trim()
+                .eq_ignore_ascii_case(name)
+                .then(|| value.trim().to_string())
+        })
+}
+
+// Deserialize identity fields directly so duplicate keys cannot replace
+// earlier evidence. Flattening the unused metadata requires JSON objects at
+// all three levels (plain Serde structs also accept positional arrays).
+#[derive(Deserialize)]
+struct RegistryCatalog {
+    #[serde(rename = "crate")]
+    package: RegistryPackage,
+    versions: Vec<RegistryRelease>,
+    #[serde(flatten)]
+    _metadata: serde::de::IgnoredAny,
+}
+
+#[derive(Deserialize)]
+struct RegistryPackage {
+    id: String,
+    name: String,
+    num_versions: Option<usize>,
+    versions: Option<Vec<u64>>,
+    yanked: Option<bool>,
+    default_version: Option<String>,
+    #[serde(flatten)]
+    _metadata: serde::de::IgnoredAny,
+}
+
+#[derive(Deserialize)]
+struct RegistryRelease {
+    id: Option<u64>,
+    #[serde(rename = "crate")]
+    package: String,
+    num: String,
+    yanked: bool,
+    created_at: Option<String>,
+    #[serde(flatten)]
+    _metadata: serde::de::IgnoredAny,
+}
+
+fn registry_release(
+    body: &str,
+    crate_name: &str,
+    version: &str,
+) -> Result<Option<RegistryRelease>> {
+    let RegistryCatalog {
+        package, versions, ..
+    } = serde_json::from_str(body)?;
+    if package.id != crate_name || package.name != crate_name {
+        bail!("registry package does not match the requested crate");
+    }
+    // Absence can authorize a first upload. Validate the full catalog before
+    // looking up the requested version, including any advertised totals.
+    if versions.is_empty() || package.num_versions.is_some_and(|n| n != versions.len()) {
+        bail!("empty or incomplete registry version list");
+    }
+    let mut numbers = BTreeSet::new();
+    let mut ids = BTreeSet::new();
+    for row in &versions {
+        if row.package != crate_name
+            || semver::Version::parse(&row.num).is_err()
+            || !numbers.insert(row.num.as_str())
+            || row.id.is_some_and(|id| !ids.insert(id))
+        {
+            bail!("invalid registry version identity");
+        }
+    }
+    if let Some(advertised) = package.versions
+        && (advertised.len() != versions.len()
+            || ids.len() != versions.len()
+            || advertised.into_iter().collect::<BTreeSet<_>>() != ids)
+    {
+        bail!("registry version IDs disagree with the catalog");
+    }
+    if package
+        .default_version
+        .as_deref()
+        .is_some_and(|v| !numbers.contains(v))
+        || package
+            .yanked
+            .is_some_and(|all| all != versions.iter().all(|row| row.yanked))
+    {
+        bail!("registry summary disagrees with the catalog");
+    }
+    Ok(versions.into_iter().find(|row| row.num == version))
 }
 
 fn parse_registry_version_response(
@@ -1872,52 +1975,24 @@ fn parse_registry_version_response(
         };
     }
 
-    let parsed: Value = match serde_json::from_str(body) {
-        Ok(parsed) => parsed,
-        Err(error) => {
-            return RegistryVersionLookup {
-                state: "unavailable",
-                published_at: None,
-                error: Some(format!(
-                    "invalid crates.io response for {crate_name}: {error}"
-                )),
-            };
-        }
-    };
-    let Some(versions) = parsed.get("versions").and_then(Value::as_array) else {
-        return RegistryVersionLookup {
-            state: "unavailable",
-            published_at: None,
-            error: Some("crates.io response omitted versions".to_string()),
-        };
-    };
-    let Some(version_entry) = versions
-        .iter()
-        .find(|entry| entry.get("num").and_then(Value::as_str) == Some(version))
-    else {
-        return RegistryVersionLookup {
+    match registry_release(body, crate_name, version) {
+        Ok(Some(row)) => RegistryVersionLookup {
+            state: if row.yanked { "yanked" } else { "present" },
+            published_at: row.created_at,
+            error: None,
+        },
+        Ok(None) => RegistryVersionLookup {
             state: "missing",
             published_at: None,
             error: None,
-        };
-    };
-    // Every other unexpected response shape here fails closed. An absent or
-    // non-boolean `yanked` field must too, otherwise the receipt would call a
-    // crate publishable on evidence the registry never gave.
-    let Some(yanked) = version_entry.get("yanked").and_then(Value::as_bool) else {
-        return RegistryVersionLookup {
+        },
+        Err(error) => RegistryVersionLookup {
             state: "unavailable",
             published_at: None,
-            error: Some("crates.io version entry omitted a boolean yanked field".to_string()),
-        };
-    };
-    RegistryVersionLookup {
-        state: if yanked { "yanked" } else { "present" },
-        published_at: version_entry
-            .get("created_at")
-            .and_then(Value::as_str)
-            .map(str::to_string),
-        error: None,
+            error: Some(format!(
+                "invalid crates.io response for {crate_name}: {error}"
+            )),
+        },
     }
 }
 
@@ -2184,10 +2259,10 @@ fn shell_argument(value: &str) -> String {
 fn reconstruct_publish_command(args: &PublishArgs) -> String {
     let mut parts = vec!["cargo --locked xtask publish".to_string()];
     if let Some(path) = &args.receipt {
-        parts.push(format!(
-            "--receipt {}",
-            shell_argument(&path.to_string_lossy())
-        ));
+        let Some(name) = path.to_str() else {
+            return "Use the original --receipt path and options. The native path cannot be shown as a UTF-8 command.".to_owned();
+        };
+        parts.push(format!("--receipt {}", shell_argument(name)));
     }
     if args.resume {
         parts.push("--resume".to_string());
@@ -2238,16 +2313,7 @@ fn reconstruct_publish_command(args: &PublishArgs) -> String {
         parts.push("--skip-version-check".to_string());
     }
 
-    // Timing flags (only if non-default)
-    if args.interval != 10 {
-        parts.push(format!("--interval {}", args.interval));
-    }
-    if args.retry_delay != 30 {
-        parts.push(format!("--retry-delay {}", args.retry_delay));
-    }
-    if args.rate_limit_timeout != 7200 {
-        parts.push(format!("--rate-limit-timeout {}", args.rate_limit_timeout));
-    }
+    append_wait_options(&mut parts, args);
 
     // Always add --yes for non-dry-run (the whole point of this reconstruction)
     if !args.dry_run {
@@ -2259,6 +2325,18 @@ fn reconstruct_publish_command(args: &PublishArgs) -> String {
     }
 
     parts.join(" ")
+}
+
+fn append_wait_options(parts: &mut Vec<String>, args: &PublishArgs) {
+    if args.interval != 10 {
+        parts.push(format!("--interval {}", args.interval));
+    }
+    if args.retry_delay != 30 {
+        parts.push(format!("--retry-delay {}", args.retry_delay));
+    }
+    if args.rate_limit_timeout != 7200 {
+        parts.push(format!("--rate-limit-timeout {}", args.rate_limit_timeout));
+    }
 }
 
 /// Print pre-publish summary before execution.
@@ -2335,28 +2413,40 @@ impl PublishBackend for LivePublishBackend {
     }
 }
 
-/// Execute the publish for a list of crates using the live Cargo/registry path.
+/// Preserve the plan check, package selection and wait limits on a retry.
 fn resume_instruction(receipt_path: Option<&Path>, args: &PublishArgs) -> String {
     let Some(path) = receipt_path else {
         return "rerun after inspecting the failure".to_string();
     };
-    let mut command = format!(
+    let Some(name) = path.to_str() else {
+        return "resume with the original --receipt path and options, adding --resume. The native path cannot be shown as a UTF-8 command.".to_owned();
+    };
+    let mut parts = vec![format!(
         "resume with: cargo --locked xtask publish --resume --receipt {}",
-        shell_argument(&path.to_string_lossy())
-    );
+        shell_argument(name)
+    )];
+    if let Some(plan) = &args.expected_plan {
+        let Some(name) = plan.to_str() else {
+            return "resume with the original --receipt and --expected-plan paths and options, adding --resume. The native path cannot be shown as a UTF-8 command.".to_owned();
+        };
+        // Keep a leading hyphen in the filename from becoming another option.
+        parts.push(format!("--expected-plan={}", shell_argument(name)));
+    }
     for (flag, names) in [
         ("--crates", &args.crates),
         ("--exclude", &args.exclude),
         ("--bootstrap", &args.bootstrap),
     ] {
         if let Some(names) = names {
-            command.push_str(&format!(" {flag} {}", shell_argument(&names.join(","))));
+            parts.push(format!("{flag} {}", shell_argument(&names.join(","))));
         }
     }
-    command.push_str(" --yes");
-    command
+    append_wait_options(&mut parts, args);
+    parts.push("--yes".to_owned());
+    parts.join(" ")
 }
 
+/// Execute the publish for a list of crates using the live Cargo/registry path.
 fn execute_publish(
     crates: &[String],
     args: &PublishArgs,
@@ -2871,7 +2961,9 @@ fn compute_publish_order(
         if !publishable.contains(pkg.name.as_str()) {
             continue;
         }
-        let from_idx = indices[pkg.name.as_str()];
+        let &from_idx = indices
+            .get(pkg.name.as_str())
+            .with_context(|| format!("Missing publish graph node for {}", pkg.name))?;
 
         for dep in &pkg.dependencies {
             if !is_publish_dependency(&dep.kind) {
@@ -2886,15 +2978,21 @@ fn compute_publish_order(
     }
 
     // Topological sort
-    let sorted = toposort(&graph, None).map_err(|cycle| {
-        let node = graph[cycle.node_id()];
-        anyhow!("Dependency cycle detected involving: {}", node)
-    })?;
+    let sorted =
+        toposort(&graph, None).map_err(|cycle| match graph.node_weight(cycle.node_id()) {
+            Some(node) => anyhow!("Dependency cycle detected involving: {node}"),
+            None => anyhow!("Dependency cycle detected at an unknown publish graph node"),
+        })?;
 
-    Ok(sorted
+    sorted
         .into_iter()
-        .map(|idx| graph[idx].to_string())
-        .collect())
+        .map(|idx| {
+            graph
+                .node_weight(idx)
+                .map(|name| (*name).to_owned())
+                .context("Unknown node in publish order")
+        })
+        .collect()
 }
 
 /// Add transitive workspace dependencies to the set.
@@ -3055,17 +3153,18 @@ fn publish_failure_kind(
 fn parse_rate_limit_timestamp(stderr: &str) -> Option<OffsetDateTime> {
     // Look for "try again after " (case-insensitive) followed by an RFC2822 timestamp.
     // Example: "Please try again after Tue, 24 Feb 2026 16:57:08 GMT"
-    let lower = stderr.to_lowercase();
+    // ASCII case folding preserves byte offsets even when a crate name or
+    // another part of the diagnostic contains expanding Unicode lowercase.
     let marker = "try again after ";
-    let pos = lower.find(marker)?;
-    let after = &stderr[pos + marker.len()..];
+    let pos = stderr.to_ascii_lowercase().find(marker)?;
+    let after = stderr.get(pos + marker.len()..)?;
 
-    // The timestamp ends at " or ", a quote, or a newline
-    let end = after
-        .find(" or ")
-        .or_else(|| after.find(['"', '\n', '\r']))
-        .unwrap_or(after.len());
-    let timestamp_str = after[..end].trim();
+    // Stop at the first boundary. Later diagnostic lines may contain " or ".
+    let line = after.split(['"', '\n', '\r']).next()?;
+    let timestamp_str = line
+        .split_once(" or ")
+        .map_or(line, |(date, _)| date)
+        .trim();
 
     OffsetDateTime::parse(timestamp_str, &Rfc2822).ok()
 }
@@ -3076,13 +3175,6 @@ fn publish_crate_with_retry(
     args: &PublishArgs,
     bootstrap: bool,
 ) -> Result<PublishResult> {
-    const MAX_RETRIES: u32 = 5;
-    const MAX_RATE_LIMIT_WAITS: u32 = 6;
-    const RATE_LIMIT_FALLBACK_SECS: u64 = 300;
-
-    let retry_delay = Duration::from_secs(args.retry_delay);
-    let rate_limit_timeout = Duration::from_secs(args.rate_limit_timeout);
-
     // Dry-run mode: validate packaging locally.
     //
     // We use `cargo package --list` instead of `cargo publish --dry-run`
@@ -3112,6 +3204,36 @@ fn publish_crate_with_retry(
         )));
     }
 
+    retry_upload(
+        crate_name,
+        args,
+        || {
+            let output = Command::new("cargo")
+                .args(cargo_publish_args(crate_name, bootstrap))
+                .output()
+                .context("Failed to spawn cargo publish")?;
+            Ok((output.status.success(), output.stderr))
+        },
+        OffsetDateTime::now_utc,
+        sleep,
+    )
+}
+
+// Keep the retry decisions independent of registry access and wall time.
+fn retry_upload(
+    crate_name: &str,
+    args: &PublishArgs,
+    mut upload: impl FnMut() -> Result<(bool, Vec<u8>)>,
+    now: impl Fn() -> OffsetDateTime,
+    mut wait: impl FnMut(Duration),
+) -> Result<PublishResult> {
+    const MAX_RETRIES: u32 = 5;
+    const MAX_RATE_LIMIT_WAITS: u32 = 6;
+    const RATE_LIMIT_FALLBACK_SECS: u64 = 300;
+
+    let retry_delay = Duration::from_secs(args.retry_delay);
+    let rate_limit_timeout = Duration::from_secs(args.rate_limit_timeout);
+
     // Actual publish with retries.
     // Rate limit waits are tracked separately and don't count against MAX_RETRIES.
     let mut attempt: u32 = 0;
@@ -3121,17 +3243,11 @@ fn publish_crate_with_retry(
     loop {
         attempt += 1;
 
-        let cargo_args = cargo_publish_args(crate_name, bootstrap);
-        let output = Command::new("cargo")
-            .args(cargo_args)
-            .output()
-            .context("Failed to spawn cargo publish")?;
-
-        if output.status.success() {
+        let (success, stderr) = upload()?;
+        if success {
             return Ok(PublishResult::Success);
         }
-
-        let stderr = String::from_utf8_lossy(&output.stderr);
+        let stderr = String::from_utf8_lossy(&stderr);
         let error_kind = publish_failure_kind(crate_name, args, &stderr)?;
 
         match error_kind {
@@ -3163,7 +3279,7 @@ fn publish_crate_with_retry(
 
                 // Parse the retry-after timestamp, fall back to default
                 let wait_secs = if let Some(retry_after) = parse_rate_limit_timestamp(&stderr) {
-                    let seconds = (retry_after - OffsetDateTime::now_utc()).whole_seconds();
+                    let seconds = (retry_after - now()).whole_seconds();
                     if seconds > 0 {
                         println!(
                             "  Rate limited by crates.io. Waiting until {} ({}s)...",
@@ -3198,7 +3314,7 @@ fn publish_crate_with_retry(
                 }
 
                 total_rate_limit_wait += wait_duration;
-                sleep(wait_duration);
+                wait(wait_duration);
                 // Don't increment attempt - rate limit waits are tracked separately
                 attempt -= 1;
                 continue;
@@ -3220,7 +3336,7 @@ fn publish_crate_with_retry(
                     if args.verbose {
                         println!("  stderr: {}", stderr.lines().next().unwrap_or(""));
                     }
-                    sleep(retry_delay);
+                    wait(retry_delay);
                     continue;
                 }
             }
@@ -3445,6 +3561,7 @@ mod tests {
     use super::*;
     use crate::cli::{Commands, XtaskCli};
     use clap::Parser;
+    use serde_json::Value;
     use std::collections::VecDeque;
     use tempfile::tempdir;
 
@@ -3653,6 +3770,186 @@ mod tests {
         assert!(!is_publish_dependency(&DependencyKind::Development));
     }
 
+    fn retry_script(
+        budget: u64,
+        diagnostics: &[Option<&str>],
+        expected_waits: &[u64],
+    ) -> Result<PublishResult> {
+        let args = PublishArgs {
+            rate_limit_timeout: budget,
+            retry_delay: 3,
+            ..Default::default()
+        };
+        let mut responses = diagnostics.iter();
+        let mut waits = Vec::new();
+        let result = retry_upload(
+            "tokmd",
+            &args,
+            || {
+                let error = responses.next().context("unexpected upload attempt")?;
+                Ok((
+                    error.is_none(),
+                    error.unwrap_or_default().as_bytes().to_vec(),
+                ))
+            },
+            || time::macros::datetime!(2026-02-24 16:57:00 UTC),
+            |delay| waits.push(delay),
+        )?;
+        assert_eq!(responses.len(), 0, "stopped before the final response");
+        assert_eq!(
+            waits,
+            expected_waits
+                .iter()
+                .copied()
+                .map(Duration::from_secs)
+                .collect::<Vec<_>>()
+        );
+        Ok(result)
+    }
+
+    #[test]
+    fn rate_limit_status_needs_no_other_diagnostic() {
+        assert!(matches!(
+            classify_publish_error("status 429"),
+            PublishErrorKind::RateLimited
+        ));
+    }
+
+    #[test]
+    fn too_many_requests_needs_registry_context_without_a_status() {
+        assert!(matches!(
+            classify_publish_error("crates.io: Too Many Requests"),
+            PublishErrorKind::RateLimited
+        ));
+        assert!(matches!(
+            classify_publish_error("Too many requests"),
+            PublishErrorKind::Unknown
+        ));
+    }
+
+    const COOLDOWN: Option<&str> =
+        Some("429 Too Many Requests: try again after Tue, 24 Feb 2026 16:57:08 GMT");
+
+    #[test]
+    fn rate_limit_delay_handles_future_and_elapsed_timestamps() -> Result<()> {
+        let past = Some("429 Too Many Requests: try again after Tue, 24 Feb 2026 16:56:59 GMT");
+        let result = retry_script(18, &[COOLDOWN, past, None], &[8, 10])?;
+        assert!(matches!(result, PublishResult::Success));
+        Ok(())
+    }
+
+    #[test]
+    fn rate_limit_delay_falls_back_for_missing_or_malformed_timestamps() -> Result<()> {
+        let missing = Some("429 Too Many Requests");
+        let invalid = Some("429 Too Many Requests: try again after invalid");
+        let result = retry_script(600, &[missing, invalid, None], &[300, 300])?;
+        assert!(matches!(result, PublishResult::Success));
+        Ok(())
+    }
+
+    #[test]
+    fn rate_limit_timeout_counts_the_entire_wait_before_sleeping() -> Result<()> {
+        for (budget, replies, waits) in [
+            (0, vec![COOLDOWN], vec![]),
+            (15, vec![COOLDOWN, COOLDOWN], vec![8]),
+        ] {
+            let PublishResult::Failed(err) = retry_script(budget, &replies, &waits)? else {
+                bail!("expected the timeout to reject the next wait");
+            };
+            assert!(
+                err.to_string()
+                    .contains(&format!("--rate-limit-timeout ({budget}s) for tokmd"))
+            );
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn rate_limit_waits_preserve_all_propagation_attempts() -> Result<()> {
+        let mut replies = vec![COOLDOWN; 6];
+        replies.extend([Some("no matching package named abc"); 4]);
+        replies.push(None);
+        let result = retry_script(48, &replies, &[8, 8, 8, 8, 8, 8, 3, 3, 3, 3])?;
+        assert!(matches!(result, PublishResult::Success));
+        Ok(())
+    }
+
+    #[test]
+    fn rate_limit_stops_after_six_waits_with_budget_left() -> Result<()> {
+        let PublishResult::Failed(err) = retry_script(7200, &[COOLDOWN; 7], &[8; 6])? else {
+            bail!("a seventh rate limit must stop the upload");
+        };
+        assert!(err.to_string().contains("Rate limited 7 times for tokmd"));
+        Ok(())
+    }
+
+    #[test]
+    fn propagation_stops_after_five_attempts() -> Result<()> {
+        let missing = Some("no matching package named abc");
+        let result = retry_script(0, &[missing; 5], &[3; 4])?;
+        assert!(matches!(result, PublishResult::Failed(_)));
+        Ok(())
+    }
+
+    #[test]
+    fn ambiguous_upload_with_a_receipt_stops_before_waiting_or_retrying() -> Result<()> {
+        let args = PublishArgs {
+            receipt: Some(PathBuf::from("target/publish.json")),
+            ..Default::default()
+        };
+        let mut attempts = 0;
+        let mut waits = Vec::new();
+        let error = retry_upload(
+            "tokmd",
+            &args,
+            || {
+                attempts += 1;
+                Ok((false, b"connection timed out after upload".to_vec()))
+            },
+            OffsetDateTime::now_utc,
+            |delay| waits.push(delay),
+        )
+        .err()
+        .context("receipt must preserve the uncertain outcome")?;
+        assert!(
+            error
+                .to_string()
+                .contains("--resume --receipt target/publish.json")
+        );
+        assert_eq!(attempts, 1);
+        assert!(waits.is_empty());
+        Ok(())
+    }
+
+    #[test]
+    fn rate_limit_timeout_survives_command_line_reconstruction() -> Result<()> {
+        for (options, seconds, command) in [
+            (vec![], 7200, "cargo --locked xtask publish --yes"),
+            (
+                vec!["--rate-limit-timeout", "0"],
+                0,
+                "cargo --locked xtask publish --rate-limit-timeout 0 --yes",
+            ),
+            (
+                vec!["--rate-limit-timeout", "37"],
+                37,
+                "cargo --locked xtask publish --rate-limit-timeout 37 --yes",
+            ),
+        ] {
+            let parsed = XtaskCli::try_parse_from(["xtask", "publish"].into_iter().chain(options))?;
+            let Some(Commands::Publish(args)) = parsed.command else {
+                bail!("expected publish arguments");
+            };
+            assert_eq!(args.rate_limit_timeout, seconds);
+            assert_eq!(reconstruct_publish_command(&args), command);
+        }
+        assert!(
+            XtaskCli::try_parse_from(["xtask", "publish", "--rate-limit-timeout", "later"])
+                .is_err()
+        );
+        Ok(())
+    }
+
     #[test]
     fn test_classify_rate_limit() {
         // HTTP 429 status code in error message
@@ -3692,14 +3989,31 @@ mod tests {
     }
 
     #[test]
-    fn test_parse_rate_limit_timestamp() {
+    fn retry_marker_honors_original_utf8_offsets() {
+        let time = "Tue, 24 Feb 2026 16:57:08 GMT";
+        let parsed = parse_rate_limit_timestamp(&format!("try again after {time}"));
+        assert!(parsed.is_some());
+        for tail in ["", " or contact support", "\nhelp: retry or exit", "\""] {
+            let msg = format!("429 crate İ 🎁 rate limit. Try AGAIN After {time}{tail}");
+            assert_eq!(parse_rate_limit_timestamp(&msg), parsed, "{msg}");
+        }
+    }
+
+    #[test]
+    fn malformed_rate_limit_text_keeps_fallback_available() {
+        for suffix in ["é", "", "🕒", "bad date"] {
+            let msg = format!("429 rate limit: İ try again after {suffix}");
+            assert!(parse_rate_limit_timestamp(&msg).is_none());
+        }
+    }
+
+    #[test]
+    fn test_parse_rate_limit_timestamp() -> Result<()> {
         // Full crates.io error message
         let stderr = "the remote server responded with an error (status 429 Too Many Requests): \
                        You have published too many new crates in a short period of time. \
                        Please try again after Tue, 24 Feb 2026 16:57:08 GMT or email help@crates.io";
-        let ts = parse_rate_limit_timestamp(stderr);
-        assert!(ts.is_some(), "should parse RFC2822 timestamp");
-        let ts = ts.expect("ts should be Some as checked by assert");
+        let ts = parse_rate_limit_timestamp(stderr).context("should parse RFC2822 timestamp")?;
         assert_eq!(ts.year(), 2026);
         assert_eq!(ts.month(), time::Month::February);
         assert_eq!(ts.day(), 24);
@@ -3709,14 +4023,16 @@ mod tests {
 
         // Marker present but invalid timestamp
         assert!(parse_rate_limit_timestamp("try again after not-a-real-timestamp").is_none());
+        Ok(())
     }
 
     #[test]
     fn registry_response_distinguishes_present_yanked_and_missing() {
         let body = r#"{
+            "crate":{"id":"tokmd","name":"tokmd"},
             "versions": [
-                {"num":"1.15.0","yanked":false,"created_at":"2026-08-01T00:00:00Z"},
-                {"num":"1.14.0","yanked":true,"created_at":"2026-07-01T00:00:00Z"}
+                {"crate":"tokmd","num":"1.15.0","yanked":false,"created_at":"2026-08-01T00:00:00Z"},
+                {"crate":"tokmd","num":"1.14.0","yanked":true,"created_at":"2026-07-01T00:00:00Z"}
             ]
         }"#;
 
@@ -3755,9 +4071,105 @@ mod tests {
         assert_eq!(html.state, "unavailable");
 
         // A version entry without a boolean `yanked` field proves nothing.
-        let body = r#"{"versions":[{"num":"1.15.0","created_at":"2026-08-01T00:00:00Z"}]}"#;
+        let body = r#"{"crate":{"id":"tokmd","name":"tokmd"},
+            "versions":[{"crate":"tokmd","num":"1.15.0","created_at":"2026-08-01T00:00:00Z"}]}"#;
         let no_yanked = parse_registry_version_response("tokmd", "1.15.0", 200, body);
         assert_eq!(no_yanked.state, "unavailable");
+    }
+
+    #[test]
+    fn registry_response_requires_unambiguous_crate_and_version_identity() -> Result<()> {
+        let row = r#"{"crate":"tokmd","num":"1.15.0","yanked":false}"#;
+        let other = r#"{"crate":"other","num":"1.15.0","yanked":false}"#;
+        let yanked = r#"{"crate":"tokmd","num":"1.15.0","yanked":true}"#;
+        let package = r#"{"id":"tokmd","name":"tokmd"}"#;
+        let response = |identity: &str, versions: &str| {
+            format!(r#"{{"crate":{identity},"versions":[{versions}]}}"#)
+        };
+        for body in [
+            format!("[{package},[{row}]]"),
+            response(r#"["tokmd","tokmd"]"#, row),
+            response(package, r#"["tokmd","1.15.0",false,null]"#),
+            response(package, ""),
+            response(r#"{"id":"other","name":"other"}"#, other),
+            response(r#"{"id":"other","name":"tokmd"}"#, row),
+            response(r#"{"id":"tokmd","name":"other"}"#, row),
+            response(package, other),
+            response(package, r#"{"num":"1.15.0","yanked":false}"#),
+            response(package, &format!("{row},{yanked}")),
+            response(package, &format!("{yanked},{row}")),
+            response(package, &format!("{row},{row}")),
+            response(r#"{"id":"other","id":"tokmd","name":"tokmd"}"#, row),
+            response(
+                package,
+                r#"{"crate":"tokmd","num":"1.15.0","yanked":true,"yanked":false}"#,
+            ),
+            // A malformed or foreign catalog cannot establish absence on resume.
+            response(
+                package,
+                r#"{"crate":"other","num":"1.14.0","yanked":false}"#,
+            ),
+            response(package, r#"{"crate":"tokmd","num":null,"yanked":false}"#),
+            response(
+                package,
+                r#"{"crate":"tokmd","num":"invalid","yanked":false}"#,
+            ),
+            response(package, "null"),
+        ] {
+            let lookup = parse_registry_version_response("tokmd", "1.15.0", 200, &body);
+            anyhow::ensure!(
+                lookup.state == "unavailable"
+                    && lookup.published_at.is_none()
+                    && lookup.error.is_some(),
+                "unexpected registry decision for {body}: {lookup:?}"
+            );
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn registry_response_checks_the_full_catalog_before_deciding_absence() -> Result<()> {
+        let catalog = serde_json::json!({
+            "crate": {"id":"tokmd", "name":"tokmd", "num_versions":2,
+                      "versions":[2,1], "yanked":false, "default_version":"1.15.0"},
+            "versions":[
+                {"id":1, "crate":"tokmd", "num":"1.14.0", "yanked":true},
+                {"id":2, "crate":"tokmd", "num":"1.15.0", "yanked":false}
+            ],
+            "other_metadata": 0.5
+        });
+        let lookup = |value: &Value, version| {
+            parse_registry_version_response("tokmd", version, 200, &value.to_string()).state
+        };
+        anyhow::ensure!(lookup(&catalog, "1.15.0") == "present");
+        anyhow::ensure!(lookup(&catalog, "1.14.0") == "yanked");
+        anyhow::ensure!(lookup(&catalog, "1.16.0") == "missing");
+        for (path, change) in [
+            ("/crate/versions", serde_json::json!([1, 1])),
+            ("/crate/num_versions", serde_json::json!(3)),
+            ("/crate/default_version", serde_json::json!("1.16.0")),
+            ("/crate/yanked", serde_json::json!(true)),
+            ("/versions/1/id", serde_json::json!(3)),
+            ("/versions/1/id", serde_json::json!(1)),
+            ("/versions/1/num", serde_json::json!("1.14.0")),
+        ] {
+            let mut changed = catalog.clone();
+            *changed
+                .pointer_mut(path)
+                .context("registry fixture field")? = change;
+            for version in ["1.15.0", "1.16.0"] {
+                anyhow::ensure!(
+                    lookup(&changed, version) == "unavailable",
+                    "{path}: {version}"
+                );
+            }
+        }
+        let mut no_ids = catalog;
+        *no_ids
+            .pointer_mut("/crate/versions")
+            .context("version IDs")? = Value::Null;
+        anyhow::ensure!(lookup(&no_ids, "1.15.0") == "present");
+        Ok(())
     }
 
     #[test]
@@ -3820,12 +4232,36 @@ mod tests {
     }
 
     #[test]
-    fn registry_headers_split_from_body_across_redirects() {
-        let response = "HTTP/2 301\r\nlocation: https://crates.io/x\r\n\r\nHTTP/2 429\r\nretry-after: 12\r\n\r\n{\"versions\":[]}";
-        let (headers, body) = split_registry_headers(response);
-        assert_eq!(body, "{\"versions\":[]}");
+    fn registry_retry_after_comes_from_the_final_response() {
+        let headers = "HTTP/2 301\r\nretry-after: 51\r\n\r\nHTTP/2 429\r\nretry-after: 12\r\n\r\n";
         assert_eq!(header_value(headers, "Retry-After").as_deref(), Some("12"));
         assert!(header_value(headers, "x-absent").is_none());
+        let no_delay = "HTTP/2 301\nRetry-After: 12\n\nHTTP/2 503\n\n";
+        assert!(header_value(no_delay, "retry-after").is_none());
+        let trailers = "HTTP/1.1 429 Too Many Requests\r\nRetry-After: 8\r\n\
+            Transfer-Encoding: chunked\r\nTrailer: X-Check\r\n\r\nX-Check: 1\r\n";
+        assert_eq!(header_value(trailers, "retry-after").as_deref(), Some("8"));
+        assert!(header_value(trailers, "x-check").is_none());
+        let trailing_only = "HTTP/2 301\nRetry-After: 12\n\nHTTP/2 503\n\nRetry-After: 6\n";
+        assert!(header_value(trailing_only, "retry-after").is_none());
+    }
+
+    #[test]
+    fn registry_fetch_preserves_body_bytes_and_error_statuses() -> Result<()> {
+        let ok = decode_registry_output(b"{\r\n\r\n}\r\n\r\n\n200").map_err(anyhow::Error::msg)?;
+        assert_eq!(ok.status, 200);
+        assert_eq!(ok.body, "{\r\n\r\n}\r\n\r\n");
+        assert!(decode_registry_output(b"{\"note\":\"\xff\"}\n200").is_err());
+        for status in [404, 429, 503] {
+            let data = [b"\xff\n".as_slice(), status.to_string().as_bytes()].concat();
+            let response = decode_registry_output(&data).map_err(anyhow::Error::msg)?;
+            assert_eq!(response.status, status);
+            assert!(response.body.is_empty());
+        }
+        for data in ["", "200", "value\n", "{}\n+200", "{}\n0200", "{}\nabc"] {
+            assert!(decode_registry_output(data.as_bytes()).is_err());
+        }
+        Ok(())
     }
 
     #[test]
@@ -3875,39 +4311,226 @@ mod tests {
         Ok(())
     }
 
-    #[cfg(unix)]
     #[test]
-    fn publication_receipt_path_rejects_symlink_alias_into_tracked_worktree() -> Result<()> {
-        use std::os::unix::fs::symlink;
-
+    fn publication_receipt_path_keeps_lock_and_snapshots_under_target() -> Result<()> {
         let workspace = tempdir()?;
-        let tracked = workspace.path().join("tracked");
-        fs::create_dir_all(&tracked)?;
-        let outside = tempdir()?;
-        let alias = outside.path().join("alias");
-        symlink(&tracked, &alias)?;
-        if validated_publish_receipt_path(&alias.join("publish.json"), workspace.path()).is_ok() {
-            bail!("a symlink alias must not bypass worktree containment");
+        for path in [PathBuf::from("target"), workspace.path().join("target")] {
+            if validated_publish_receipt_path(&path, workspace.path()).is_ok() {
+                bail!("a receipt named target would put its siblings in the worktree root");
+            }
         }
         Ok(())
     }
 
-    #[cfg(windows)]
+    #[test]
+    fn publication_receipt_path_requires_a_file_destination() -> Result<()> {
+        let workspace = tempdir()?;
+        let outside = tempdir()?;
+        fs::create_dir_all(workspace.path().join("target/dir"))?;
+        for path in [
+            Path::new("target/dir"),
+            outside.path(),
+            Path::new("target/absent/"),
+            Path::new("target/absent/."),
+        ] {
+            if validated_publish_receipt_path(path, workspace.path()).is_ok() {
+                bail!("a directory cannot serve as a receipt: {}", path.display());
+            }
+        }
+        Ok(())
+    }
+
+    #[cfg(any(unix, windows))]
+    fn create_receipt_directory_alias(destination: &Path, alias: &Path) -> Result<()> {
+        #[cfg(unix)]
+        std::os::unix::fs::symlink(destination, alias)?;
+        #[cfg(windows)]
+        {
+            // Use a junction so the regression runs without symlink privileges.
+            let output = Command::new("powershell.exe")
+                .args([
+                    "-NoProfile",
+                    "-NonInteractive",
+                    "-Command",
+                    "$ErrorActionPreference = 'Stop'; New-Item -ItemType Junction -Path $env:TOKMD_ALIAS -Target $env:TOKMD_DESTINATION | Out-Null",
+                ])
+                .env("TOKMD_ALIAS", alias)
+                .env("TOKMD_DESTINATION", destination)
+                .output()
+                .context("create publication receipt test junction")?;
+            if !output.status.success() {
+                bail!(
+                    "create test junction failed: {}",
+                    String::from_utf8_lossy(&output.stderr)
+                );
+            }
+        }
+        Ok(())
+    }
+
+    #[cfg(any(unix, windows))]
     #[test]
     fn publication_receipt_path_rejects_directory_alias_into_tracked_worktree() -> Result<()> {
-        use std::os::windows::fs::symlink_dir;
-
         let workspace = tempdir()?;
         let tracked = workspace.path().join("tracked");
         fs::create_dir_all(&tracked)?;
         let outside = tempdir()?;
         let alias = outside.path().join("alias");
-        if symlink_dir(&tracked, &alias).is_err() {
-            return Ok(());
-        }
+        create_receipt_directory_alias(&tracked, &alias)?;
         if validated_publish_receipt_path(&alias.join("publish.json"), workspace.path()).is_ok() {
             bail!("a directory alias must not bypass worktree containment");
         }
+        Ok(())
+    }
+
+    #[cfg(any(unix, windows))]
+    #[test]
+    fn publication_receipt_path_rejects_alias_below_target() -> Result<()> {
+        let workspace = tempdir()?;
+        let tracked = workspace.path().join("docs");
+        let target = workspace.path().join("target");
+        fs::create_dir(&tracked)?;
+        fs::create_dir(&target)?;
+        create_receipt_directory_alias(&tracked, &target.join("alias"))?;
+        let relative = Path::new("target/alias/missing/publish.json");
+        for path in [relative.to_path_buf(), workspace.path().join(relative)] {
+            if validated_publish_receipt_path(&path, workspace.path()).is_ok() {
+                bail!("accepted a receipt aliased into docs: {}", path.display());
+            }
+        }
+        Ok(())
+    }
+
+    #[cfg(any(unix, windows))]
+    #[test]
+    fn publication_receipt_path_rejects_target_aliased_to_tracked_directory() -> Result<()> {
+        let workspace = tempdir()?;
+        let tracked = workspace.path().join("docs");
+        fs::create_dir(&tracked)?;
+        create_receipt_directory_alias(&tracked, &workspace.path().join("target"))?;
+        let relative = Path::new("target/missing/publish.json");
+        for path in [
+            relative.to_path_buf(),
+            workspace.path().join(relative),
+            tracked.join("missing/publish.json"),
+        ] {
+            if validated_publish_receipt_path(&path, workspace.path()).is_ok() {
+                bail!("aliased target must not authorize docs: {}", path.display());
+            }
+        }
+        Ok(())
+    }
+
+    #[cfg(any(unix, windows))]
+    #[test]
+    fn publication_receipt_path_accepts_target_aliased_outside_worktree() -> Result<()> {
+        let workspace = tempdir()?;
+        let outside = tempdir()?;
+        create_receipt_directory_alias(outside.path(), &workspace.path().join("target"))?;
+        let path = validated_publish_receipt_path(
+            Path::new("target/missing/publish.json"),
+            workspace.path(),
+        )?;
+        if path != outside.path().canonicalize()?.join("missing/publish.json") {
+            bail!("receipt must use the resolved external target");
+        }
+        for path in [PathBuf::from("target"), workspace.path().join("target")] {
+            if validated_publish_receipt_path(&path, workspace.path()).is_ok() {
+                bail!("the external directory itself must not be a receipt");
+            }
+        }
+        Ok(())
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn publication_receipt_path_rejects_dangling_alias() -> Result<()> {
+        let workspace = tempdir()?;
+        let target = workspace.path().join("target");
+        fs::create_dir(&target)?;
+        std::os::unix::fs::symlink(workspace.path().join("absent"), target.join("alias"))?;
+        for path in [
+            "target/alias",
+            "target/alias/",
+            "target/alias/.",
+            "target/alias/missing/publish.json",
+        ] {
+            if validated_publish_receipt_path(Path::new(path), workspace.path()).is_ok() {
+                bail!("a dangling link cannot establish containment: {path}");
+            }
+        }
+        Ok(())
+    }
+
+    // Apple filesystems require a UTF-8 name.
+    #[cfg(all(unix, not(target_vendor = "apple")))]
+    #[test]
+    fn publication_receipt_lock_preserves_the_native_parent() -> Result<()> {
+        use std::os::unix::ffi::OsStrExt;
+        let workspace = tempdir()?;
+        let target = workspace.path().join("target");
+        let physical = target.join(std::ffi::OsStr::from_bytes(b"run-\xff"));
+        let tracked = workspace.path().join("docs");
+        fs::create_dir_all(&physical)?;
+        fs::create_dir(&tracked)?;
+        create_receipt_directory_alias(&physical, &target.join("alias"))?;
+        create_receipt_directory_alias(&tracked, &target.join("run-\u{fffd}"))?;
+        let path = validated_publish_receipt_path(
+            Path::new("target/alias/publish.json"),
+            workspace.path(),
+        )?;
+        let lock = acquire_publish_receipt_lock(&path, None)?;
+        let expected = physical.join("publish.json.lock");
+        anyhow::ensure!(expected.is_file());
+        anyhow::ensure!(fs::read_to_string(&expected)?.contains("receipt_path_native="));
+        anyhow::ensure!(!tracked.join("publish.json.lock").try_exists()?);
+        let error = acquire_publish_receipt_lock(&path, None)
+            .err()
+            .context("a second publisher acquired the same native lock")?;
+        anyhow::ensure!(
+            error
+                .to_string()
+                .contains(&format!("{:?}", expected.canonicalize()?))
+        );
+        let args = PublishArgs {
+            receipt: Some(path.clone()),
+            ..Default::default()
+        };
+        for message in [
+            resume_instruction(Some(&path), &args),
+            reconstruct_publish_command(&args),
+        ] {
+            anyhow::ensure!(message.contains("original --receipt"));
+            anyhow::ensure!(!message.contains('\u{fffd}') && !message.contains("--yes"));
+        }
+        drop(lock);
+        anyhow::ensure!(!expected.try_exists()?);
+        Ok(())
+    }
+
+    // Apple filesystems require a UTF-8 name.
+    #[cfg(all(unix, not(target_vendor = "apple")))]
+    #[test]
+    fn publication_receipt_recovery_distinguishes_native_file_names() -> Result<()> {
+        use std::os::unix::ffi::OsStrExt;
+        let directory = tempdir()?;
+        let path = directory
+            .path()
+            .join(std::ffi::OsStr::from_bytes(b"run-\xff.json"));
+        let plan = receipt_test_plan();
+        let mut receipt = new_publish_receipt(&plan);
+        receipt.generation = 2;
+        let other = directory.path().join(".run-\u{fffd}.json.tmp-other");
+        write_recovery_candidate(&other, &receipt)?;
+        anyhow::ensure!(!has_publish_recovery_candidates(&path)?);
+        anyhow::ensure!(load_publish_receipt(&path, &plan).is_err());
+        let own = directory
+            .path()
+            .join(std::ffi::OsStr::from_bytes(b".run-\xff.json.backup-own"));
+        write_recovery_candidate(&own, &receipt)?;
+        anyhow::ensure!(has_publish_recovery_candidates(&path)?);
+        anyhow::ensure!(load_publish_receipt(&path, &plan)? == receipt);
+        anyhow::ensure!(other.is_file());
         Ok(())
     }
 
@@ -4105,6 +4728,35 @@ mod tests {
     }
 
     #[test]
+    fn foreign_catalog_blocks_resume_until_the_exact_crate_is_seen() -> Result<()> {
+        let plan = receipt_test_plan();
+        let directory = tempdir()?;
+        let path = directory.path().join("publish.json");
+        let mut receipt = new_publish_receipt(&plan);
+        mark_dependency_closure_verified(&mut receipt);
+        let mut inventory = uniform_inventory(&plan, "present");
+        let body = r#"{"crate":{"id":"tokmd-core","name":"tokmd-core"},
+            "versions":[{"crate":"tokmd-core","num":"1.15.0","yanked":false}]}"#;
+        inventory.insert(
+            "tokmd".into(),
+            parse_registry_version_response("tokmd", &plan.workspace_version, 200, body),
+        );
+        anyhow::ensure!(reconcile_inventory(&path, &mut receipt, &inventory).is_err());
+        let mut resumed = load_publish_receipt(&path, &plan)?;
+        anyhow::ensure!(resumed.state == PublishRunState::Incomplete);
+        anyhow::ensure!(resumed.crates.iter().any(|entry| {
+            entry.name == "tokmd"
+                && entry.state == PublishReceiptState::Blocked
+                && entry.registry_visible.is_none()
+        }));
+        reconcile_inventory(&path, &mut resumed, &uniform_inventory(&plan, "present"))?;
+        anyhow::ensure!(resumed.state == PublishRunState::Complete);
+        anyhow::ensure!(crates_to_publish(&plan, 0, Some(&resumed)).is_empty());
+        anyhow::ensure!(resumed.crates.iter().all(|entry| entry.attempts == 0));
+        Ok(())
+    }
+
+    #[test]
     fn delayed_visibility_remains_reloadable_and_never_reoffers_upload() -> Result<()> {
         for outcome in [FixturePublish::Success, FixturePublish::AlreadyPublished] {
             let plan = fixture_plan();
@@ -4243,6 +4895,7 @@ mod tests {
     fn recovery_hint_preserves_publication_identity_and_quotes_paths() {
         let args = PublishArgs {
             receipt: Some(PathBuf::from("target/operator's run.json")),
+            expected_plan: Some(PathBuf::from("target/operator's plan.json")),
             resume: true,
             exclude: Some(vec!["operator's choice".to_string()]),
             bootstrap: Some(vec![
@@ -4257,10 +4910,80 @@ mod tests {
         assert!(message.contains("--crates tokmd"));
         assert!(message.contains(r"--exclude 'operator'\''s choice'"));
         assert!(message.contains(r"--receipt 'target/operator'\''s run.json'"));
+        assert!(message.contains(r"--expected-plan='target/operator'\''s plan.json'"));
         assert!(message.contains("--resume"));
         let plan = reconstruct_publish_command(&args);
         assert!(plan.contains(r"--receipt 'target/operator'\''s run.json' --resume"));
         assert!(plan.contains(r"--exclude 'operator'\''s choice'"));
+    }
+
+    #[test]
+    fn recovery_hint_round_trips_the_expected_plan_and_wait_limits() -> Result<()> {
+        for options in [
+            vec![],
+            vec!["--expected-plan", "target/publishing/expected-plan.json"],
+            vec![
+                "--expected-plan=-plan.json",
+                "--interval",
+                "4",
+                "--retry-delay",
+                "17",
+                "--rate-limit-timeout",
+                "0",
+            ],
+        ] {
+            let first = XtaskCli::try_parse_from(
+                [
+                    "xtask",
+                    "publish",
+                    "--receipt",
+                    "target/publishing/receipt.json",
+                    "--bootstrap",
+                    "tokmd-types,tokmd-envelope",
+                    "--yes",
+                ]
+                .into_iter()
+                .chain(options),
+            )?;
+            let Some(Commands::Publish(original)) = first.command else {
+                bail!("expected a publish command");
+            };
+            let error = publish_failure_kind("tokmd", &original, "connection timed out")
+                .err()
+                .context("uncertain upload must stop")?
+                .to_string();
+            let (_, rest) = error
+                .split_once("resume with: cargo --locked ")
+                .context("missing resume instruction")?;
+            // All values in these examples are single words. Parse, never execute.
+            let hint = rest.lines().next().context("missing command")?;
+            let retry = XtaskCli::try_parse_from(hint.split_ascii_whitespace())?;
+            let Some(Commands::Publish(resumed)) = retry.command else {
+                bail!("expected a retry command");
+            };
+            assert!(resumed.resume && resumed.yes);
+            assert_eq!(resumed.receipt, original.receipt);
+            assert_eq!(resumed.bootstrap, original.bootstrap);
+            assert_eq!(resumed.expected_plan, original.expected_plan);
+            assert_eq!(resumed.interval, original.interval);
+            assert_eq!(resumed.retry_delay, original.retry_delay);
+            assert_eq!(resumed.rate_limit_timeout, original.rate_limit_timeout);
+        }
+        Ok(())
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn recovery_hint_never_substitutes_an_unprintable_plan_path() {
+        use std::os::unix::ffi::OsStrExt;
+        let args = PublishArgs {
+            receipt: Some(PathBuf::from("target/receipt.json")),
+            expected_plan: Some(PathBuf::from(std::ffi::OsStr::from_bytes(b"plan-\xff"))),
+            ..Default::default()
+        };
+        let hint = resume_instruction(args.receipt.as_deref(), &args);
+        assert!(hint.contains("--expected-plan"));
+        assert!(!hint.contains('\u{fffd}') && !hint.contains("--yes") && !hint.contains("cargo "));
     }
 
     #[test]
@@ -4321,13 +5044,27 @@ mod tests {
 
     #[test]
     fn expected_plan_rejects_changes_in_order_members_version_and_format() -> Result<()> {
-        let dir = tempdir()?;
-        let path = dir.path().join("expected-plan.json");
+        let target = Path::new("target");
+        fs::create_dir_all(target)?;
+        let dir = tempfile::tempdir_in(target)?;
+        let name = dir
+            .path()
+            .file_name()
+            .context("missing test directory name")?;
+        let path = target.join(name).join("expected-plan.json");
+        assert!(path.is_relative());
         let plan = receipt_test_plan();
         assert!(plan.require_expected_plan(&path).is_err());
         let selected = plan.summary();
         fs::write(&path, serde_json::to_vec(&selected)?)?;
-        plan.require_expected_plan(&path)?;
+        assert_eq!(
+            plan.require_expected_plan(&path)?,
+            std::path::absolute(&path)?
+        );
+        // The original path must name a readable file before normalizing it
+        // for a retry. A trailing "/." requires a directory on Unix.
+        #[cfg(unix)]
+        assert!(plan.require_expected_plan(&path.join(".")).is_err());
 
         for (field, value) in [
             ("schema", serde_json::json!("unknown")),

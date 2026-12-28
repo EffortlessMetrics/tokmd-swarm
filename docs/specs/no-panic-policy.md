@@ -114,7 +114,8 @@ Each record in `allow` has the following fields.
 - `selector` with non-empty identity fields;
 - optional `last_seen` review metadata.
 
-An expired entry is a failure in advisory and strict modes. A stale entry, where
+An entry is valid through its final UTC day. The next UTC day, its
+expiry is a failure in advisory and strict modes. A stale entry, where
 the allowlist identity no longer matches any current finding, is also a failure
 in advisory and strict modes.
 
@@ -148,14 +149,20 @@ proposal ID. Copy reviewed blocks to a package page for indexed ledgers or
 directly to the single file for a flat ledger. Fill in the required review
 fields and run the strict checker without regenerating the baseline.
 
-The baseline helper:
+The baseline helper requires an explicit calendar date strictly after
+today in UTC. Reject missing, malformed, current or past dates before
+writing the ledger or its receipt. To inspect a flat export, run
 
 ```bash
-cargo xtask no-panic-baseline --receipt-output policy/no-panic-baseline-receipt.json
+# Set REVIEWED_EXPIRY to the agreed future date before exporting a review copy.
+cargo xtask no-panic-baseline --expires "$REVIEWED_EXPIRY" \
+  --write target/no-panic-review.toml \
+  --receipt-output target/no-panic-review.json
 ```
 
-materializes the full receipted ledger from current findings, deduplicated by
-selector identity. CI runs `cargo xtask check-no-panic-family --strict` against
+This exports current findings deduplicated by selector identity. Without
+`--write` the helper replaces the managed ledger. Keep the historical
+receipt intact during routine reviews. CI runs `cargo xtask check-no-panic-family --strict` against
 the committed baseline in `policy/no-panic-allowlist.toml`.
 
 ## Compatibility

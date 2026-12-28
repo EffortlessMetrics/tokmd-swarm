@@ -126,7 +126,8 @@ pub fn collect_history(
     max_commit_files: Option<usize>,
 ) -> Result<Vec<GitCommit>> {
     let mut child = git_cmd()
-        .arg("-C")
+        // `--no-relative` has the same effect but needs Git 2.28.
+        .args(["-c", "diff.relative=false", "-C"])
         .arg(repo_root)
         .arg("log")
         .args([
@@ -135,7 +136,6 @@ pub fn collect_history(
             "--no-decorate",
             "--no-show-signature",
             "--no-notes",
-            "--no-relative",
             "--encoding=UTF-8",
             "--name-only",
             "-z",
@@ -402,8 +402,8 @@ mod history_cleanup_tests {
         let elapsed = started.elapsed();
         let status = observe_cleanup(&mut child)?;
         eprintln!("history read error termination: {elapsed:?}; status: {status:?}");
-        let error = result.err().context("invalid UTF-8 was accepted")?;
-        assert!(error.downcast_ref::<std::io::Error>().is_some());
+        let error = result.err().context("a malformed record was accepted")?;
+        assert_eq!(error.to_string(), "Missing Git log record separator");
         assert!(elapsed < Duration::from_secs(2));
         Ok(())
     }

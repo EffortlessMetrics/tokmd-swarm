@@ -168,6 +168,14 @@ fn changed_download_bytes_reject_original_digest() -> Result<()> {
     Ok(())
 }
 
+const BODY: &str = "# tokmd 1.15.0\n\nVerified copy.\n";
+fn fixture_archive(bytes: Vec<u8>, m: &Manifest, version: &str) -> Result<super::StateFact> {
+    Ok(preflight_archive::verify_archive(bytes, m, version, || {
+        Ok((BODY.into(), expected_plans()))
+    })?
+    .fact)
+}
+
 struct Contents(BTreeMap<String, Vec<u8>>);
 
 impl Contents {
@@ -182,6 +190,12 @@ impl Contents {
             members.insert(log.clone(), b"offline validator fixture\n".to_vec());
             if Some(id) != skip {
                 commands.push(json!({"id":id,"log":log,"status":"passed","duration_ms":1}));
+            }
+        }
+        if skip.is_none() {
+            members.insert("release-body.md".into(), BODY.as_bytes().to_vec());
+            for (name, bytes) in expected_plans() {
+                members.insert(name.into(), bytes);
             }
         }
         let mut observations = Vec::new();
@@ -252,9 +266,111 @@ fn command_stream_must_equal_the_archived_input() -> Result<()> {
     contents
         .0
         .insert("commands.jsonl".into(), changed.into_bytes());
-    ensure!(preflight_archive::verify_archive(contents.bytes()?, &manifest, VERSION).is_err());
+    ensure!(fixture_archive(contents.bytes()?, &manifest, VERSION).is_err());
     contents.0.remove("commands.jsonl");
-    ensure!(preflight_archive::verify_archive(contents.bytes()?, &manifest, VERSION).is_err());
+    ensure!(fixture_archive(contents.bytes()?, &manifest, VERSION).is_err());
+    Ok(())
+}
+
+#[test]
+fn release_inputs_must_not_come_from_untracked_or_ignored_files() -> Result<()> {
+    let repo = tempfile::tempdir()?;
+    let root = repo.path();
+    let m = manifest()?;
+    let mut git = super::super::local_git_command(root, std::ffi::OsStr::new("git"));
+    ensure!(git.args(["init", "--quiet"]).status()?.success());
+    fs::create_dir_all(root.join("docs/releases"))?;
+    fs::create_dir_all(root.join(".changes"))?;
+    fs::write(root.join(".gitignore"), "*\n")?;
+    fs::write(root.join("docs/releases/other.md"), "unrelated")?;
+    super::check_inputs(root, &m)?;
+    for file in [
+        "docs/releases/1.15.0.md",
+        "docs/releases/1.15.0-readiness.md",
+        "docs/releases/1.15.0-ledger.md",
+        ".changes/1.15.0.md",
+        "CHANGELOG.md",
+        ".changie.yaml",
+        ".changie-version",
+        "Cargo.toml",
+        "CITATION.cff",
+    ] {
+        let path = root.join(file);
+        fs::write(&path, "untracked")?;
+        ensure!(super::check_inputs(root, &m).is_err(), "{file}");
+        fs::remove_file(path)?;
+    }
+    Ok(())
+}
+
+// These placeholders are byte comparisons against the separately rendered
+// fixture outputs. Exercise their actual source and policy binding below.
+fn expected_plans() -> [(&'static str, Vec<u8>); 3] {
+    [
+        (
+            "affected.json",
+            br#"{"changed_files":["src/lib.rs"]}"#.to_vec(),
+        ),
+        ("proof-plan.json", br#"{"profile":"affected"}"#.to_vec()),
+        (
+            "proof-evidence.json",
+            br#"{"execution_status":"not_executed"}"#.to_vec(),
+        ),
+    ]
+}
+
+#[test]
+fn passing_preflight_requires_all_three_unchanged_planning_outputs() -> Result<()> {
+    let m = manifest()?;
+    let mut files = Contents::produced(SHA, None)?;
+    for (name, expected) in expected_plans() {
+        let original = files.0.remove(name).context("fixture output")?;
+        ensure!(original == expected);
+        ensure!(
+            fixture_archive(files.bytes()?, &m, VERSION).is_err(),
+            "accepted missing {name}"
+        );
+        let mut changed = original.clone();
+        let byte = changed
+            .iter_mut()
+            .find(|b| b.is_ascii_lowercase())
+            .context("fixture byte")?;
+        *byte = b'Z';
+        for bad in [
+            Vec::new(),
+            changed,
+            b"{\"execution_status\":\"executed\"}".to_vec(),
+        ] {
+            files.0.insert(name.into(), bad);
+            ensure!(
+                fixture_archive(files.bytes()?, &m, VERSION).is_err(),
+                "accepted altered {name}"
+            );
+        }
+        files.0.insert(name.into(), original);
+    }
+    ensure!(fixture_archive(files.bytes()?, &m, VERSION)?.state == ReleaseState::Passed);
+    Ok(())
+}
+
+#[test]
+fn passing_workspace_tests_cannot_be_backed_by_an_empty_log() -> Result<()> {
+    let m = manifest()?;
+    let mut files = Contents::produced(SHA, None)?;
+    files.0.insert("logs/fmt_check.log".into(), Vec::new());
+    ensure!(fixture_archive(files.bytes()?, &m, VERSION)?.state == ReleaseState::Passed);
+    files
+        .0
+        .insert("logs/workspace_tests.log".into(), Vec::new());
+    ensure!(
+        fixture_archive(files.bytes()?, &m, VERSION).is_err(),
+        "accepted empty workspace output"
+    );
+    let mut incomplete = Contents::produced(SHA, Some("workspace_tests"))?;
+    incomplete
+        .0
+        .insert("logs/workspace_tests.log".into(), Vec::new());
+    ensure!(fixture_archive(incomplete.bytes()?, &m, VERSION)?.state == ReleaseState::NotRun);
     Ok(())
 }
 
@@ -262,7 +378,7 @@ fn command_stream_must_equal_the_archived_input() -> Result<()> {
 fn archive_requires_the_requested_source_and_each_command_log() -> Result<()> {
     let manifest = manifest()?;
     let mut contents = Contents::produced(SHA, None)?;
-    let fact = preflight_archive::verify_archive(contents.bytes()?, &manifest, VERSION)?;
+    let fact = fixture_archive(contents.bytes()?, &manifest, VERSION)?;
     ensure!(
         fact.state == ReleaseState::Passed,
         "valid offline archive rejected"
@@ -271,14 +387,69 @@ fn archive_requires_the_requested_source_and_each_command_log() -> Result<()> {
         .0
         .remove("logs/cargo_deny.log")
         .context("fixture missing baseline log")?;
-    let missing = preflight_archive::verify_archive(contents.bytes()?, &manifest, VERSION);
+    let missing = fixture_archive(contents.bytes()?, &manifest, VERSION);
     ensure!(missing.is_err(), "absent command log accepted");
 
-    let stale = Contents::produced(BASE, None)?;
+    // The stale archive must pass its own identity check before we reject its source.
+    let stale = Contents::produced(WORKFLOW_HEAD, None)?;
     ensure!(
-        preflight_archive::verify_archive(stale.bytes()?, &manifest, VERSION).is_err(),
+        fixture_archive(stale.bytes()?, &manifest, VERSION).is_err(),
         "different source accepted"
     );
+    Ok(())
+}
+
+#[test]
+fn archive_rejects_repeated_ids_even_if_input_receipt_and_manifest_agree() -> Result<()> {
+    let mut manifest = manifest()?;
+    manifest.affected_base_sha = SHA.to_owned();
+    let mut files = Contents::produced(SHA, None)?;
+    for name in ["input.json", "receipt.json"] {
+        let data = files.0.get_mut(name).context("archive member")?;
+        let text = std::str::from_utf8(data)?;
+        ensure!(text.matches(BASE).count() == 2);
+        *data = text.replace(BASE, SHA).into_bytes();
+    }
+    let error = fixture_archive(files.bytes()?, &manifest, VERSION)
+        .err()
+        .context("accepted a passing receipt with a repeated identity")?;
+    ensure!(
+        error
+            .to_string()
+            .contains("invalid archived preflight commands")
+    );
+    Ok(())
+}
+
+#[test]
+fn passing_archive_requires_the_exact_source_body() -> Result<()> {
+    let manifest = manifest()?;
+    let mut files = Contents::produced(SHA, None)?;
+    let verified = preflight_archive::verify_archive(files.bytes()?, &manifest, VERSION, || {
+        Ok((BODY.into(), expected_plans()))
+    })?;
+    ensure!(verified.body.as_deref() == Some(BODY));
+    for value in [
+        None,
+        Some(Vec::new()),
+        Some(vec![0xff]),
+        Some(BODY.trim_end().as_bytes().to_vec()),
+        Some(BODY.replace("1.15", "1.14").into_bytes()),
+        Some(BODY.replace("Verified", "Modified").into_bytes()),
+        Some(BODY.replace('\n', "\r\n").into_bytes()),
+    ] {
+        files.0.remove("release-body.md");
+        if let Some(value) = value {
+            files.0.insert("release-body.md".into(), value);
+        }
+        ensure!(fixture_archive(files.bytes()?, &manifest, VERSION).is_err());
+    }
+    let incomplete = Contents::produced(SHA, Some("doc_artifacts"))?;
+    let observed =
+        preflight_archive::verify_archive(incomplete.bytes()?, &manifest, VERSION, || {
+            anyhow::bail!("no copy available when the producer did not run")
+        })?;
+    ensure!(observed.fact.state == ReleaseState::NotRun && observed.body.is_none());
     Ok(())
 }
 
@@ -286,7 +457,7 @@ fn archive_requires_the_requested_source_and_each_command_log() -> Result<()> {
 fn missing_required_command_cannot_be_overridden_by_a_passed_summary() -> Result<()> {
     let manifest = manifest()?;
     let mut contents = Contents::produced(SHA, Some("cargo_deny"))?;
-    let fact = preflight_archive::verify_archive(contents.bytes()?, &manifest, VERSION)?;
+    let fact = fixture_archive(contents.bytes()?, &manifest, VERSION)?;
     ensure!(
         fact.state == ReleaseState::NotRun,
         "missing command must be not_run"
@@ -299,7 +470,7 @@ fn missing_required_command_cannot_be_overridden_by_a_passed_summary() -> Result
     *receipt.get_mut("overall").context("fixture overall")? = json!("passed");
     *existing = serde_json::to_vec(&receipt)?;
     ensure!(
-        preflight_archive::verify_archive(contents.bytes()?, &manifest, VERSION).is_err(),
+        fixture_archive(contents.bytes()?, &manifest, VERSION).is_err(),
         "contradictory aggregate accepted"
     );
     Ok(())
@@ -389,11 +560,115 @@ fn rejected_archive_values_stay_out_of_diagnostics() -> Result<()> {
             ensure!(text.contains(*needle));
             *data = text.replace(needle, private).into_bytes();
         }
-        let error = preflight_archive::verify_archive(contents.bytes()?, &manifest, VERSION)
+        let error = fixture_archive(contents.bytes()?, &manifest, VERSION)
             .err()
             .context("accepted invalid preflight archive")?;
         ensure!(error.to_string().contains("invalid archived preflight"));
         ensure!(!error.to_string().contains(private));
     }
+    Ok(())
+}
+
+#[test]
+fn preflight_plans_use_the_committed_policy_and_both_rename_paths() -> Result<()> {
+    let temp = tempfile::tempdir()?;
+    let root = temp.path();
+    let git = |args: &[&str]| -> Result<String> {
+        let output = super::super::local_git_command(root, std::ffi::OsStr::new("git"))
+            .env("GIT_AUTHOR_NAME", "Fixture")
+            .env("GIT_AUTHOR_EMAIL", "fixture@example.invalid")
+            .env("GIT_COMMITTER_NAME", "Fixture")
+            .env("GIT_COMMITTER_EMAIL", "fixture@example.invalid")
+            .args(args)
+            .output()?;
+        ensure!(output.status.success(), "git fixture failed on {args:?}");
+        Ok(String::from_utf8(output.stdout)?.trim_end().to_owned())
+    };
+    git(&["init", "--quiet"])?;
+    fs::create_dir(root.join("ci"))?;
+    let policy = root.join("ci/proof.toml");
+    fs::write(
+        &policy,
+        r#"schema = "tokmd.proof_policy.v1"
+[proof_run.pr]
+default_enabled = true
+profile = "fast"
+required = false
+artifact_name = "fast-proof-run"
+
+[[dependency_boundary]]
+name = "retired_config"
+packages = ["*"]
+forbid = ["tokmd-config"]
+reason = "Retired package."
+
+[[scope]]
+name = "fixture"
+kind = "rust"
+paths = ["old file.rs", "new file.rs"]
+packages = ["demo"]
+proof = ["cargo test -p demo"]
+coverage = true
+"#,
+    )?;
+    fs::write(root.join("old file.rs"), "fn test() {}\n")?;
+    git(&["add", "-Af"])?;
+    let base = git(&["commit-tree", &git(&["write-tree"])?, "-m", "base"])?;
+    fs::rename(root.join("old file.rs"), root.join("new file.rs"))?;
+    git(&["add", "-Af"])?;
+    let head = git(&[
+        "commit-tree",
+        &git(&["write-tree"])?,
+        "-p",
+        &base,
+        "-m",
+        "rename",
+    ])?;
+    fs::write(&policy, "invalid worktree copy")?;
+    let mut m = manifest()?;
+    m.source_sha = head.clone();
+    m.affected_base_sha = base.clone();
+    let plans = super::checked_plans(root, &m)?;
+    git(&["config", "--local", "diff.relative", "true"])?;
+    ensure!(super::checked_plans(&root.join("ci"), &m)? == plans);
+    let [
+        ("affected.json", paths),
+        ("proof-plan.json", plan),
+        ("proof-evidence.json", evidence),
+    ] = plans
+    else {
+        anyhow::bail!("unexpected plan names");
+    };
+    let paths: Value = serde_json::from_slice(&paths)?;
+    let plan: Value = serde_json::from_slice(&plan)?;
+    let evidence: Value = serde_json::from_slice(&evidence)?;
+    for doc in [&paths, &plan, &evidence] {
+        ensure!(doc.get("base") == Some(&json!(base)));
+        ensure!(doc.get("head") == Some(&json!(head)));
+        ensure!(doc.get("changed_files") == Some(&json!(["new file.rs", "old file.rs"])));
+    }
+    ensure!(plan.pointer("/commands/0/command") == Some(&json!("cargo test -p demo")));
+    ensure!(evidence.get("status") == Some(&json!("planned")));
+    ensure!(evidence.get("execution_status") == Some(&json!("not_executed")));
+    ensure!(evidence.pointer("/counts/required_total") == Some(&json!(1)));
+    ensure!(evidence.pointer("/counts/coverage/executed") == Some(&json!(0)));
+
+    m.affected_base_sha.truncate(12);
+    ensure!(super::checked_plans(root, &m).is_err());
+    m.affected_base_sha = head.clone();
+    ensure!(super::checked_plans(root, &m).is_err());
+    m.source_sha = base;
+    ensure!(super::checked_plans(root, &m).is_err());
+    fs::write(root.join("unknown.rs"), "fn other() {}\n")?;
+    git(&["add", "-f", "--", "unknown.rs"])?;
+    m.source_sha = git(&[
+        "commit-tree",
+        &git(&["write-tree"])?,
+        "-p",
+        &head,
+        "-m",
+        "unknown",
+    ])?;
+    ensure!(super::checked_plans(root, &m).is_err());
     Ok(())
 }

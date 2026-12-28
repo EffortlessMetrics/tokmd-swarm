@@ -110,6 +110,69 @@ class ReviewRegressions(unittest.TestCase):
                         self.assertIn(f"steps.{phase}.outcome == 'success'", action)
         self.assertGreaterEqual(checked, 5)
 
+    def test_advisory_build_profile_is_local_to_the_review_step(self):
+        source = (ROOT / '.github/workflows/ci.yml').read_text()
+        review = block(source, 'UB Review (advisory)')
+        option = 'CARGO_PROFILE_RELEASE_OPT_LEVEL'
+        self.assertEqual(source.count(option), 1)
+        self.assertRegex(review, rf"(?m)^( +)env:\n\1  {option}: '0'$")
+        self.assertIn('uses: EffortlessMetrics/ub-review@', review)
+        self.assertIn('tool-bundle: core', review)
+
+    def test_live_gate_restores_reference_dependencies_without_requiring_a_hit(self):
+        policy = dict(jobs((ROOT / '.github/workflows/ci-policy.yml').read_text()))
+        reference = 'ci-gate-contract-reference'
+        live = policy['ci-gate-contract-live-gap']
+        producer = policy[reference]
+        command = script(block(producer, 'Verify reference single-tight gate fixture'))
+        self.assertEqual(shlex.split(command.replace('\\\n', ' ')), [
+            'cargo', 'xtask', 'ci-gate-contract', '--check', '--workflow',
+            'fixtures/ci-gate-contract/reference-ci.yml'])
+        # The reader uses the producer's default job ID as its shared key.
+        self.assertIn('uses: Swatinem/rust-cache@', producer)
+        cache = producer.split('uses: Swatinem/rust-cache@', 1)[1].split('\n      - ', 1)[0]
+        self.assertIn("save-if: ${{ github.ref == 'refs/heads/main' }}", cache)
+        self.assertNotRegex(cache, r'(?m)^ +(?:key|shared-key|prefix-key|add-job-id-key):')
+        allocate = block(live, 'Allocate live dependency cache budget')
+        restore = block(live, 'Restore reference dependencies (best effort)')
+        verify = block(live, 'Verify live ci.yml matches single-tight gate contract')
+        self.assertIn('id: cache_budget', allocate)
+        self.assertIn("steps.qualification_gate.outcome == 'success'", allocate)
+        self.assertLess(live.index(allocate), live.index(restore))
+        self.assertLess(live.index(restore), live.index('id: phase_budget_3'))
+        self.assertIn('continue-on-error: true', allocate)
+        self.assertIn('continue-on-error: true', restore)
+        self.assertIn("steps.cache_budget.outcome == 'success'", restore)
+        self.assertIn('fromJSON(steps.cache_budget.outputs.minutes', restore)
+        self.assertIn('uses: Swatinem/rust-cache@', restore)
+        self.assertIn(f'shared-key: {reference}\n', restore)
+        self.assertIn("save-if: 'false'", restore)
+        self.assertIn("steps.phase_budget_3.outcome == 'success'", verify)
+        self.assertNotIn('cache', verify)
+        self.assertNotIn('continue-on-error', verify)
+        self.assertIn('cargo xtask ci-gate-contract --check --workflow .github/workflows/ci.yml', verify)
+
+        # With less than three minutes left, preserve the live check's time.
+        for seconds, code in [(170, 124), (600, 0)]:
+            output = self.root / f'allowance-{seconds}'
+            env = dict(os.environ, CI_BUDGET_MONO_NS=str(time.monotonic_ns() + seconds * 10**9),
+                       GITHUB_OUTPUT=str(output))
+            run = subprocess.run(['bash', '-e', '-c', script(allocate)], cwd=ROOT,
+                                 env=env, capture_output=True, text=True, timeout=3)
+            self.assertEqual(run.returncode, code, run.stderr)
+            if code == 0:
+                self.assertEqual(output.read_text(), 'minutes=1\n')
+            else:
+                self.assertFalse(output.exists())
+                # A declined restore still leaves time to run the live command.
+                phase = block(live, 'Allocate phase 3 budget')
+                self.assertNotIn('cache', phase)
+                self.assertNotIn('continue-on-error', phase)
+                run = subprocess.run(['bash', '-e', '-c', script(phase)], cwd=ROOT,
+                                     env=env, capture_output=True, text=True, timeout=3)
+                self.assertEqual(run.returncode, 0, run.stderr)
+                self.assertEqual(output.read_text(), 'minutes=2\n')
+
     def test_advisory_review_leaves_two_minutes_for_selected_final_reporting(self):
         source = (ROOT / '.github/workflows/ci.yml').read_text()
         env = dict(os.environ, CI_BUDGET_MONO_NS=str(time.monotonic_ns() + 365_000_000_000),

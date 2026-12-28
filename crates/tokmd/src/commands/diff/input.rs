@@ -21,7 +21,12 @@ pub(super) fn load_lang_report(path: &Path) -> Result<LangReport> {
         path.to_path_buf()
     };
 
-    match read_diff_input(&selected)? {
+    let content = if directory {
+        crate::receipt_input::read_text(&selected)?
+    } else {
+        crate::receipt_input::read_operand(&selected, None)?
+    };
+    match read_diff_input(&selected, &content)? {
         DiffInput::Language(report) if !directory => Ok(report),
         DiffInput::Language(_) => bail!(InvalidDiffReceipt(format!(
             "Expected a run manifest at {}",
@@ -45,7 +50,7 @@ pub(super) fn load_lang_report(path: &Path) -> Result<LangReport> {
 }
 
 fn read_language_artifact(path: &Path) -> Result<LangReport> {
-    match read_diff_input(path)? {
+    match read_diff_input(path, &crate::receipt_input::read_text(path)?)? {
         DiffInput::Language(report) => Ok(report),
         DiffInput::Run(_) => bail!(InvalidDiffReceipt(format!(
             "Expected a language receipt at {}",
@@ -62,7 +67,7 @@ fn present<'de, T: serde::Deserialize<'de>, D: serde::Deserializer<'de>>(
     T::deserialize(input).map(Some)
 }
 
-fn read_diff_input(path: &Path) -> Result<DiffInput> {
+fn read_diff_input(path: &Path, content: &str) -> Result<DiffInput> {
     // Inspect only the discriminating keys before decoding the selected type.
     // Both receipt types accept extra fields, so parsing one first can silently
     // accept an ambiguous input. Never infer the type from the filename.
@@ -84,8 +89,7 @@ fn read_diff_input(path: &Path) -> Result<DiffInput> {
         artifacts: Vec<String>,
     }
 
-    let content = crate::receipt_input::read_text(path)?;
-    let kind: Kind = serde_json::from_str(&content)
+    let kind: Kind = serde_json::from_str(content)
         .with_context(|| format!("Failed to parse JSON from {}", path.display()))?;
 
     match (
@@ -95,13 +99,13 @@ fn read_diff_input(path: &Path) -> Result<DiffInput> {
         kind.artifacts,
     ) {
         (Some("lang"), _, None, None) => {
-            let receipt: tokmd_types::LangReceipt = serde_json::from_str(&content)
+            let receipt: tokmd_types::LangReceipt = serde_json::from_str(content)
                 .with_context(|| format!("Failed to parse lang receipt {}", path.display()))?;
             check_diff_schema(path, receipt.schema_version)?;
             Ok(DiffInput::Language(receipt.report))
         }
         (None, None, Some(_), None) => {
-            let run: tokmd_types::RunReceipt = serde_json::from_str(&content)
+            let run: tokmd_types::RunReceipt = serde_json::from_str(content)
                 .with_context(|| format!("Failed to parse run receipt {}", path.display()))?;
             check_diff_schema(path, run.schema_version)?;
             // Component normalization would turn "lang.json/" and
@@ -118,7 +122,7 @@ fn read_diff_input(path: &Path) -> Result<DiffInput> {
             Ok(DiffInput::Run(run.lang_file))
         }
         (None, None, None, Some(_)) => {
-            let run: LegacyRun = serde_json::from_str(&content)
+            let run: LegacyRun = serde_json::from_str(content)
                 .with_context(|| format!("Failed to parse run receipt {}", path.display()))?;
             if run
                 .artifacts

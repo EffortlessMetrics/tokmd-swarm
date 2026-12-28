@@ -9,21 +9,12 @@ default:
 publish-plan:
     cargo xtask publish --plan --verbose
 
-# Dry-run validation (runs cargo publish --dry-run)
+# Run the pre-publish checks without uploading anything
 publish-dry:
     cargo xtask publish --dry-run
 
-# Publish all crates to crates.io
-publish:
-    cargo xtask publish --yes
-
-# Publish all crates and create git tag
-publish-tag:
-    cargo xtask publish --yes --tag
-
-# Resume publishing from a specific crate
-publish-from crate:
-    cargo xtask publish --from {{crate}} --yes
+# There is no local upload recipe: the release workflow publishes the crates.
+# See RELEASE.md for the process and for resuming a stopped publication.
 
 # Validate packaging contents for all publishable crates
 package-check:

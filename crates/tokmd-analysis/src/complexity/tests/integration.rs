@@ -605,6 +605,43 @@ fn fake() { {
 }
 
 #[test]
+fn rust_declarations_do_not_lower_average_complexity() -> anyhow::Result<()> {
+    let mixed = "trait T {
+    fn a(&self);
+    fn b(&self);
+    fn c(&self, x: bool) {
+        if x { return; }
+    }
+    fn d(&self);
+}";
+    let only = "extern \"C\" {\n    fn a();\n    fn b();\n}";
+    // The clipped body keeps its place in the average.
+    let clipped = "fn a(x: bool) {\n    if x {}\n}\nfn b() {";
+    for (sources, functions, average) in [
+        (vec![("a.rs", mixed)], 4, 2.0),
+        (vec![("a.rs", only)], 2, 1.0),
+        (vec![("a.rs", clipped)], 2, 1.0),
+        (vec![("a.rs", mixed), ("b.rs", only)], 6, 1.5),
+    ] {
+        let (dir, paths) = write_temp_files(&sources);
+        let rows = sources
+            .iter()
+            .map(|(path, code)| make_row(path, ".", "Rust", code.lines().count()))
+            .collect();
+        let report = build_complexity_report(
+            dir.path(),
+            &paths,
+            &make_export(rows),
+            &default_limits(),
+            false,
+        )?;
+        assert_eq!(report.total_functions, functions);
+        assert_eq!(report.avg_cyclomatic, average, "{sources:?}");
+    }
+    Ok(())
+}
+
+#[test]
 fn rust_file_fallback_counts_only_visible_decisions() -> anyhow::Result<()> {
     // A declaration or clipped function is inventoried, but has no complete
     // span to score. Preserve the file-level estimate for visible code.

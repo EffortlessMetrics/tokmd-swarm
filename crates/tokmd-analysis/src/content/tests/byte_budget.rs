@@ -142,15 +142,16 @@ fn entropy_divides_remaining_bytes_between_head_and_tail() -> Result<()> {
     let (files, export) = fixture();
     let [a, b] = &files;
     fs::write(root.join(a), "aaaa")?;
-    fs::write(root.join(b), "bbbbbbbb")?;
+    // High entropy stays reportable when the total cuts the sample short.
+    fs::write(root.join(b), (0..=u8::MAX).collect::<Vec<_>>())?;
     let limits = tokmd_analysis_types::AnalysisLimits {
-        max_bytes: Some(7),
-        max_file_bytes: Some(5),
+        max_bytes: Some(204),
+        max_file_bytes: Some(250),
         ..Default::default()
     };
     let entropy = crate::entropy::build_entropy_report(root, &files, &export, &limits)?;
     let samples: Vec<_> = entropy.suspects.iter().map(|s| s.sample_bytes).collect();
-    assert_eq!(samples, [4, 3]);
+    assert_eq!(samples, [200, 4]);
     Ok(())
 }
 

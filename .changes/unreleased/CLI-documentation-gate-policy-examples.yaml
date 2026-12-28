@@ -1,0 +1,3 @@
+component: CLI
+kind: documentation
+body: "The `tokmd gate` troubleshooting examples now use the `op` and `value` keys, named operators such as `gte`, and pointers that exist in an analysis receipt. The guide separates the invalid example from the working policy and explains when to check the health preset and how top-level `allow_missing` affects comparisons. An `exists` rule still checks for the pointer."

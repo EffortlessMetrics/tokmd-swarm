@@ -161,6 +161,23 @@ jobs:
       - name: Display structure of downloaded files
         run: ls -R artifacts
 
+      - name: Validate and render the release body
+        id: release-notes
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          cargo --locked xtask changelog-check --release-tag "$GITHUB_REF_NAME" > "$RUNNER_TEMP/tokmd-release.md"
+          test -s "$RUNNER_TEMP/tokmd-release.md"
+          # Supply the text directly. The action otherwise continues with
+          # generated notes alone if it cannot read a body_path file.
+          delimiter="tokmd_$(sha256sum "$RUNNER_TEMP/tokmd-release.md" | cut -d ' ' -f 1)"
+          {
+            echo "body<<$delimiter"
+            cat "$RUNNER_TEMP/tokmd-release.md"
+            echo "$delimiter"
+          } >> "$GITHUB_OUTPUT"
+
       - name: Attest build provenance
         uses: actions/attest-build-provenance@v4
         with:
@@ -204,6 +221,8 @@ jobs:
           prerelease: ${{ contains(github.ref_name, '-') }}
           # Stable releases become latest only after crates and exact consumer
           # proof pass in finalize-release below. RCs remain prereleases.
+          # The action appends generated notes after this reviewed body.
+          body: ${{ steps.release-notes.outputs.body }}
           make_latest: false
 
   publish-crates:

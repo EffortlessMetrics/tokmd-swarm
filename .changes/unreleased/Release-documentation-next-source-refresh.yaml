@@ -1,0 +1,3 @@
+component: Release
+kind: documentation
+body: "Trace the 1.16.0 source review to the exact Git range, the affected checks and the results from installed clients."

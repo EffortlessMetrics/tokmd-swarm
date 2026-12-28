@@ -28,25 +28,9 @@ pub(super) fn read_and_fingerprint(reader: &mut dyn Read) -> io::Result<Vec<u64>
 /// Tokenize text by splitting on non-alphanumeric/underscore boundaries.
 #[inline]
 pub(super) fn tokenize(text: &str) -> Vec<&str> {
-    let mut tokens = Vec::new();
-    let bytes = text.as_bytes();
-    let mut start = None;
-
-    for (i, &b) in bytes.iter().enumerate() {
-        let is_token_char = b.is_ascii_alphanumeric() || b == b'_';
-        match (start, is_token_char) {
-            (None, true) => start = Some(i),
-            (Some(s), false) => {
-                tokens.push(&text[s..i]);
-                start = None;
-            }
-            _ => {}
-        }
-    }
-    if let Some(s) = start {
-        tokens.push(&text[s..]);
-    }
-    tokens
+    text.split(|ch: char| !ch.is_ascii_alphanumeric() && ch != '_')
+        .filter(|token| !token.is_empty())
+        .collect()
 }
 
 /// Hash a k-gram (slice of tokens) using FxHash.
@@ -63,14 +47,7 @@ fn hash_kgram(tokens: &[&str]) -> u64 {
 #[inline]
 pub(super) fn winnow(text: &str) -> Vec<u64> {
     let tokens = tokenize(text);
-    if tokens.len() < K {
-        return Vec::new();
-    }
-
-    let kgram_count = tokens.len() - K + 1;
-    let hashes: Vec<u64> = (0..kgram_count)
-        .map(|i| hash_kgram(&tokens[i..i + K]))
-        .collect();
+    let hashes: Vec<u64> = tokens.windows(K).map(hash_kgram).collect();
 
     if hashes.len() < W {
         return hashes;
@@ -79,9 +56,8 @@ pub(super) fn winnow(text: &str) -> Vec<u64> {
     let mut fingerprints = Vec::new();
     let mut prev_min_idx: Option<usize> = None;
 
-    for window_start in 0..=(hashes.len() - W) {
-        let window = &hashes[window_start..window_start + W];
-        let mut min_val = window[0];
+    for (window_start, window) in hashes.windows(W).enumerate() {
+        let mut min_val = u64::MAX;
         let mut min_idx = window_start;
         for (offset, &h) in window.iter().enumerate() {
             if h <= min_val {
@@ -97,4 +73,61 @@ pub(super) fn winnow(text: &str) -> Vec<u64> {
     }
 
     fingerprints
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::cmp::Reverse;
+
+    #[test]
+    fn tokenize_splits_on_every_non_ascii_word_character() {
+        for (text, expected) in [
+            ("", vec![]),
+            (" →é", vec![]),
+            ("a", vec!["a"]),
+            ("_a9", vec!["_a9"]),
+            ("éa1é𝄞b_→", vec!["a1", "b_"]),
+            ("..a\0b\nc", vec!["a", "b", "c"]),
+        ] {
+            assert_eq!(tokenize(text), expected, "{text:?}");
+        }
+    }
+
+    #[test]
+    fn winnow_keeps_the_rightmost_minimum_of_each_window() {
+        // Tokens that repeat every W - 1 put the minimum at both ends of some
+        // windows. Whatever its phase, taking the leftmost one changes the
+        // number of fingerprints at K + W or K + W + 1 tokens.
+        for modulus in [1, 2, W - 1, 7, 1000] {
+            for count in [0, 1, K - 1, K, K + W - 2, K + W - 1, K + W, K + W + 1, 200] {
+                let words: Vec<String> = (0..count)
+                    .map(|i| format!("t{}", i * i % modulus))
+                    .collect();
+                let tokens: Vec<&str> = words.iter().map(String::as_str).collect();
+                let hashes: Vec<(usize, u64)> =
+                    tokens.windows(K).map(hash_kgram).enumerate().collect();
+                let expected: Vec<u64> = if hashes.len() < W {
+                    hashes.iter().map(|&(_, hash)| hash).collect()
+                } else {
+                    let mut minima: Vec<(usize, u64)> = hashes
+                        .windows(W)
+                        .filter_map(|window| {
+                            window
+                                .iter()
+                                .copied()
+                                .min_by_key(|&(index, hash)| (hash, Reverse(index)))
+                        })
+                        .collect();
+                    minima.dedup_by_key(|&mut (index, _)| index);
+                    minima.into_iter().map(|(_, hash)| hash).collect()
+                };
+                assert_eq!(
+                    winnow(&words.join(" ")),
+                    expected,
+                    "{count} tokens modulo {modulus}"
+                );
+            }
+        }
+    }
 }

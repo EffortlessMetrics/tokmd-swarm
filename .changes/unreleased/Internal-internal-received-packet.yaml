@@ -1,0 +1,3 @@
+component: Internal
+kind: internal
+body: "Check every verified artifact after copying a review packet and detect changed proof files. Check handoff excerpts and all six packet links on a rename. Document recovery from the matching Git range and require a fresh verifier receipt."

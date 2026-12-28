@@ -1,0 +1,3 @@
+component: Release
+kind: documentation
+body: "Use the recorded source and affected base for preflight. Check the public import parents and tree, and verify the downloaded pre-tag component before relying on a passing workflow."

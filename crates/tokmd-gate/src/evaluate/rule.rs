@@ -4,63 +4,41 @@ use super::compare::{compare_contains, compare_equal, compare_in, compare_numeri
 use crate::pointer::resolve_pointer;
 use crate::types::{PolicyRule, RuleOperator, RuleResult};
 use serde_json::Value;
+use std::cmp::Ordering;
 
 /// Evaluate a single rule against a receipt.
 pub(super) fn evaluate_rule(receipt: &Value, rule: &PolicyRule, allow_missing: bool) -> RuleResult {
     let resolved = resolve_pointer(receipt, &rule.pointer);
 
-    if rule.op == RuleOperator::Exists {
-        let exists = resolved.is_some();
-        let passed = if rule.negate { !exists } else { exists };
-        return RuleResult {
-            name: rule.name.clone(),
-            passed,
-            level: rule.level,
-            actual: resolved.cloned(),
-            expected: if rule.negate {
-                format!("pointer {} to NOT exist", rule.pointer)
-            } else {
-                format!("pointer {} to exist", rule.pointer)
-            },
-            message: if passed { None } else { rule.message.clone() },
-        };
-    }
-
-    let actual = match resolved {
-        Some(v) => v,
-        None => {
-            if allow_missing {
-                return RuleResult {
-                    name: rule.name.clone(),
-                    passed: true,
-                    level: rule.level,
-                    actual: None,
-                    expected: format!("{} {} {:?}", rule.pointer, rule.op, rule.value),
-                    message: None,
-                };
-            } else {
-                return RuleResult {
-                    name: rule.name.clone(),
-                    passed: false,
-                    level: rule.level,
-                    actual: None,
-                    expected: format!("{} {} {:?}", rule.pointer, rule.op, rule.value),
-                    message: Some(format!("Pointer '{}' not found in receipt", rule.pointer)),
-                };
-            }
+    let comparison_result = match (rule.op, resolved) {
+        (RuleOperator::Exists, value) => Ok(value.is_some()),
+        (_, None) => {
+            return RuleResult {
+                name: rule.name.clone(),
+                passed: allow_missing,
+                level: rule.level,
+                actual: None,
+                expected: format!("{} {} {:?}", rule.pointer, rule.op, rule.value),
+                message: (!allow_missing)
+                    .then(|| format!("Pointer '{}' not found in receipt", rule.pointer)),
+            };
         }
-    };
-
-    let comparison_result = match rule.op {
-        RuleOperator::Gt => compare_numeric(actual, rule.value.as_ref(), |a, b| a > b),
-        RuleOperator::Gte => compare_numeric(actual, rule.value.as_ref(), |a, b| a >= b),
-        RuleOperator::Lt => compare_numeric(actual, rule.value.as_ref(), |a, b| a < b),
-        RuleOperator::Lte => compare_numeric(actual, rule.value.as_ref(), |a, b| a <= b),
-        RuleOperator::Eq => compare_equal(actual, rule.value.as_ref()),
-        RuleOperator::Ne => compare_equal(actual, rule.value.as_ref()).map(|b| !b),
-        RuleOperator::In => compare_in(actual, rule.values.as_ref()),
-        RuleOperator::Contains => compare_contains(actual, rule.value.as_ref()),
-        RuleOperator::Exists => unreachable!(),
+        (RuleOperator::Gt, Some(actual)) => {
+            compare_numeric(actual, rule.value.as_ref(), Ordering::is_gt)
+        }
+        (RuleOperator::Gte, Some(actual)) => {
+            compare_numeric(actual, rule.value.as_ref(), Ordering::is_ge)
+        }
+        (RuleOperator::Lt, Some(actual)) => {
+            compare_numeric(actual, rule.value.as_ref(), Ordering::is_lt)
+        }
+        (RuleOperator::Lte, Some(actual)) => {
+            compare_numeric(actual, rule.value.as_ref(), Ordering::is_le)
+        }
+        (RuleOperator::Eq, Some(actual)) => compare_equal(actual, rule.value.as_ref()),
+        (RuleOperator::Ne, Some(actual)) => compare_equal(actual, rule.value.as_ref()).map(|b| !b),
+        (RuleOperator::In, Some(actual)) => compare_in(actual, rule.values.as_ref()),
+        (RuleOperator::Contains, Some(actual)) => compare_contains(actual, rule.value.as_ref()),
     };
 
     let passed = match &comparison_result {
@@ -76,6 +54,8 @@ pub(super) fn evaluate_rule(receipt: &Value, rule: &PolicyRule, allow_missing: b
 
     let empty_values: Vec<Value> = Vec::new();
     let expected = match rule.op {
+        RuleOperator::Exists if rule.negate => format!("pointer {} to NOT exist", rule.pointer),
+        RuleOperator::Exists => format!("pointer {} to exist", rule.pointer),
         RuleOperator::In => format!(
             "{} in {:?}",
             rule.pointer,
@@ -103,7 +83,7 @@ pub(super) fn evaluate_rule(receipt: &Value, rule: &PolicyRule, allow_missing: b
         name: rule.name.clone(),
         passed,
         level: rule.level,
-        actual: Some(actual.clone()),
+        actual: resolved.cloned(),
         expected,
         message: if passed {
             None
@@ -446,5 +426,75 @@ mod tests {
         let result = evaluate_rule(&receipt, &rule, false);
         assert!(!result.passed);
         assert_eq!(result.message.as_deref(), Some("Custom policy message"));
+    }
+
+    #[test]
+    fn adjacent_integer_thresholds_keep_their_order() {
+        for (hi, lo) in [
+            (json!(9007199254740993_u64), json!(9007199254740992_u64)),
+            (json!("-9007199254740992"), json!(-9007199254740993_i64)),
+            (json!(u64::MAX), json!(u64::MAX - 1)),
+            (json!(i64::MIN + 1), json!(i64::MIN)),
+            (json!("+9007199254740993"), json!(9007199254740992.0)),
+            (json!(18446744073709551616.0), json!(u64::MAX)),
+            (json!(1e60), json!(u64::MAX)),
+            (json!(-2), json!(-2.25)),
+            (json!(0.5), json!(0)),
+            (json!(i64::MIN), json!(-1e60)),
+        ] {
+            for (op, reverse, expected) in [
+                (RuleOperator::Gt, false, true),
+                (RuleOperator::Gte, true, false),
+                (RuleOperator::Lt, true, true),
+                (RuleOperator::Lte, false, false),
+                (RuleOperator::Eq, false, false),
+                (RuleOperator::Ne, true, true),
+            ] {
+                let (left, right) = if reverse { (&lo, &hi) } else { (&hi, &lo) };
+                let rule = make_rule("bound", "/n", op, right.clone());
+                let result = evaluate_rule(&json!({"n":left}), &rule, false);
+                assert_eq!(result.passed, expected, "{left} {} {right}", rule.op);
+                assert_eq!(result.actual.as_ref(), Some(left));
+            }
+            let mut member = make_rule("member", "/n", RuleOperator::In, Value::Null);
+            member.values = Some(vec![lo.clone()]);
+            member.value = None;
+            assert!(
+                !evaluate_rule(&json!({"n":hi}), &member, false).passed,
+                "{hi} in {lo}"
+            );
+            let contains = make_rule("has", "/n", RuleOperator::Contains, hi.clone());
+            assert!(
+                !evaluate_rule(&json!({"n":[lo]}), &contains, false).passed,
+                "{lo} contains {hi}"
+            );
+        }
+    }
+
+    #[test]
+    fn nonfinite_order_operands_fail_even_when_negated() {
+        for bad in [
+            "NaN",
+            "inf",
+            "-inf",
+            "Infinity",
+            "1e999",
+            "340282366920938463463374607431768211456",
+        ] {
+            for (left, right) in [(json!(bad), json!(7)), (json!(7), json!(bad))] {
+                for negate in [true, false] {
+                    let mut rule = make_rule("bound", "/n", RuleOperator::Lte, right.clone());
+                    rule.negate = negate;
+                    let result = evaluate_rule(&json!({"n":left}), &rule, true);
+                    assert!(!result.passed, "negate={negate}: {left} <= {right}");
+                    assert!(
+                        result
+                            .message
+                            .as_deref()
+                            .is_some_and(|s| s.contains("not numeric"))
+                    );
+                }
+            }
+        }
     }
 }

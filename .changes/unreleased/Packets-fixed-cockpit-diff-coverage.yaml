@@ -1,0 +1,3 @@
+component: Packets
+kind: fixed
+body: "Cockpit now keeps literal Unix backslashes distinct from directory separators in coverage and proof links. Diff coverage combines repeated LCOV hits, accepts line checksums, reports the changed paths in scope and applies thresholds to the unrounded fraction."

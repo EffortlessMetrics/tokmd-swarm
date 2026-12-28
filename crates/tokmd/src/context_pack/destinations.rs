@@ -139,7 +139,15 @@ pub(crate) fn scan_paths(dir: &Path, roots: &[PathBuf], members: &[&str]) -> Opt
             root.canonicalize()
                 .is_ok_and(|path| path.starts_with(&directory))
         })
-        .then(|| members.iter().map(|name| dir.join(name)).collect())
+        .then(|| {
+            // An abandoned update is not source either.
+            let stage = dir.join(crate::bundle_generation::STAGE);
+            members
+                .iter()
+                .map(|name| dir.join(name))
+                .chain(stage.is_dir().then_some(stage))
+                .collect()
+        })
 }
 
 fn bundle_artifacts(dir: &Path) -> [PathBuf; 3] {

@@ -131,3 +131,128 @@ fn module_preserves_children_without_a_matching_parent() {
     );
     assert_eq!(actual.total.files, 0);
 }
+
+#[test]
+fn folded_module_rows_keep_real_names_and_keyed_totals() {
+    let rows = collect_in_memory_file_rows(
+        &[
+            InMemoryRowInput::new(Path::new("Other/a.html"), MIXED),
+            InMemoryRowInput::new(
+                Path::new("Other (remaining)/b.rs"),
+                b"fn b() {}\nfn c() {}\n",
+            ),
+            InMemoryRowInput::new(Path::new("Other (remaining 2)/c.rs"), b"fn d() {}\n"),
+            InMemoryRowInput::new(Path::new("lower/d.rs"), b"fn e() {}\n"),
+        ],
+        &[],
+        1,
+        ChildIncludeMode::Separate,
+        &Config::default(),
+    );
+    let report = |inputs: &[_], top| {
+        create_module_report_from_rows(inputs, &[], 1, ChildIncludeMode::Separate, top)
+    };
+    let all = report(&rows, 0);
+    assert_eq!(all.rows.len(), 4);
+    assert_eq!(all.total.lines, 12);
+    for input in [rows.clone(), rows.iter().rev().cloned().collect()] {
+        for top in [1, 2, 3, 4, 5] {
+            let actual = report(&input, top);
+            let keyed: std::collections::BTreeMap<_, _> = actual
+                .rows
+                .iter()
+                .map(|row| (row.module.as_str(), row))
+                .collect();
+            assert_eq!(keyed.len(), actual.rows.len());
+            assert_eq!(actual.total, all.total);
+            let keep = top.min(all.rows.len());
+            assert_eq!(actual.rows.get(..keep), all.rows.get(..keep));
+            if top < all.rows.len() {
+                assert_eq!(actual.rows.len(), top + 1);
+                assert_eq!(
+                    actual.rows.last().map(|r| r.module.as_str()),
+                    Some("Other (remaining 3)")
+                );
+            } else {
+                assert_eq!(actual.rows.len(), all.rows.len());
+            }
+            assert_eq!(
+                keyed.values().map(|r| r.code).sum::<usize>(),
+                all.total.code
+            );
+            assert_eq!(
+                keyed.values().map(|r| r.lines).sum::<usize>(),
+                all.total.lines
+            );
+            assert_eq!(
+                keyed.values().map(|r| r.files).sum::<usize>(),
+                all.total.files
+            );
+            assert_eq!(
+                keyed.values().map(|r| r.bytes).sum::<usize>(),
+                all.total.bytes
+            );
+            assert_eq!(
+                keyed.values().map(|r| r.tokens).sum::<usize>(),
+                all.total.tokens
+            );
+        }
+    }
+}
+
+#[test]
+fn folded_module_row_avoids_hidden_real_names_but_keeps_the_standard_label() {
+    for (dir, expected) in [("Other", "Other (remaining)"), ("other", "Other")] {
+        let path = format!("{dir}/d.rs");
+        let rows = collect_in_memory_file_rows(
+            &[
+                InMemoryRowInput::new(Path::new("first/a.html"), MIXED),
+                InMemoryRowInput::new(Path::new(&path), b"fn e() {}\n"),
+            ],
+            &[],
+            1,
+            ChildIncludeMode::Separate,
+            &Config::default(),
+        );
+        let result = create_module_report_from_rows(&rows, &[], 1, ChildIncludeMode::Separate, 1);
+        assert_eq!(
+            result
+                .rows
+                .iter()
+                .map(|r| r.module.as_str())
+                .collect::<Vec<_>>(),
+            ["first", expected]
+        );
+    }
+}
+
+#[test]
+fn caller_provided_language_names_cannot_collide_with_the_folded_row() {
+    let mut rows = collect_in_memory_file_rows(
+        &[
+            InMemoryRowInput::new(Path::new("one.rs"), b"fn a() {}\nfn b() {}\n"),
+            InMemoryRowInput::new(Path::new("two.rs"), b"fn c() {}\n"),
+        ],
+        &[],
+        1,
+        ChildIncludeMode::ParentsOnly,
+        &Config::default(),
+    );
+    for row in &mut rows {
+        if row.path == "one.rs" {
+            row.lang = "Other".to_owned();
+        }
+    }
+    for mode in [ChildrenMode::Collapse, ChildrenMode::Separate] {
+        let result = create_lang_report_from_rows(&rows, 1, true, mode);
+        assert_eq!(result.total.code, 3);
+        assert_eq!(
+            result
+                .rows
+                .iter()
+                .map(|r| r.lang.as_str())
+                .collect::<Vec<_>>(),
+            ["Other", "Other (remaining)"]
+        );
+    }
+}

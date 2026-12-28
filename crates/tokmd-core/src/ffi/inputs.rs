@@ -182,6 +182,18 @@ fn validate_in_memory_input_path(path: &str, idx: usize) -> Result<(), TokmdErro
 }
 
 fn looks_like_windows_drive_path(path: &str) -> bool {
-    let bytes = path.as_bytes();
-    bytes.len() >= 2 && bytes[1] == b':' && bytes[0].is_ascii_alphabetic()
+    matches!(path.as_bytes(), [drive, b':', ..] if drive.is_ascii_alphabetic())
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn windows_drive_prefix_requires_an_ascii_letter_and_colon() {
+        for path in ["C:", "d:relative", "X:/path", r"z:\path"] {
+            assert!(super::looks_like_windows_drive_path(path), "{path:?}");
+        }
+        for path in ["", "C", ":", "1:", "_:name", "é:example", "tmp/x:"] {
+            assert!(!super::looks_like_windows_drive_path(path), "{path:?}");
+        }
+    }
 }

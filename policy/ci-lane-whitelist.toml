@@ -2,7 +2,7 @@ schema_version = "1.0"
 policy = "ci-lane-whitelist"
 owner = "release/ci"
 status = "advisory"
-updated = "2026-12-12"
+updated = "2026-12-25"
 
 # CI lane whitelist: every CI item maps to purpose, cost, trigger, owner,
 # and evidence. Reviewers and `cargo xtask ci-lane-whitelist` read from this
@@ -1191,8 +1191,8 @@ proof_obligation = "Anonymous docker pull of ghcr.io/effortlessmetrics/tokmd:<ta
 evidence         = ["ghcr-container-smoke workflow logs", "target/publishing/ghcr-visibility-<version>-runtime-exec.md", "GITHUB_STEP_SUMMARY"]
 allowed_triggers = ["workflow_dispatch"]
 duplicate_of     = []
-review_after     = "2026-07-26"
-expires          = "2026-12-26"
+review_after     = "2027-01-11"
+expires          = "2027-02-02"
 
 [[lane]]
 id               = "ci_actuals_advisory"

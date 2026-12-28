@@ -3,25 +3,6 @@
 schema_version = "0.3"
 
 [[allow]]
-id = "panic-4647"
-path = "crates/tokmd-analysis/examples/ast_shadow_perf.rs"
-family = "element_indexing"
-classification = "production"
-owner = "tokmd-analysis"
-explanation = "receipted baseline debt; remove or make fallible before expiry"
-expires = "2026-12-31"
-
-[allow.selector]
-kind = "indexing"
-container = "run_benchmark::<closure-1>"
-callee = "[]"
-receiver_fingerprint = "paths[index]"
-
-[allow.last_seen]
-line = 171
-column = 18
-
-[[allow]]
 id = "panic-4657"
 path = "crates/tokmd-analysis/src/analysis/files.rs"
 family = "unwrap"
@@ -58,82 +39,6 @@ receiver_fingerprint = "fs :: write (path , content)"
 [allow.last_seen]
 line = 233
 column = 8
-
-[[allow]]
-id = "panic-4659"
-path = "crates/tokmd-analysis/src/api_surface/symbols/go.rs"
-family = "range_indexing"
-classification = "production"
-owner = "tokmd-analysis"
-explanation = "receipted baseline debt; remove or make fallible before expiry"
-expires = "2026-12-31"
-
-[allow.selector]
-kind = "indexing"
-container = "extract_item_name"
-callee = "[]"
-receiver_fingerprint = "rest[close + 1 ..]"
-
-[allow.last_seen]
-line = 33
-column = 16
-
-[[allow]]
-id = "panic-4660"
-path = "crates/tokmd-analysis/src/api_surface/symbols/rust.rs"
-family = "range_indexing"
-classification = "production"
-owner = "tokmd-analysis"
-explanation = "receipted baseline debt; remove or make fallible before expiry"
-expires = "2026-12-31"
-
-[allow.selector]
-kind = "indexing"
-container = "is_pub_item"
-callee = "[]"
-receiver_fingerprint = "trimmed[4 ..]"
-
-[allow.last_seen]
-line = 43
-column = 9
-
-[[allow]]
-id = "panic-4661"
-path = "crates/tokmd-analysis/src/api_surface/symbols/rust.rs"
-family = "range_indexing"
-classification = "production"
-owner = "tokmd-analysis"
-explanation = "receipted baseline debt; remove or make fallible before expiry"
-expires = "2026-12-31"
-
-[allow.selector]
-kind = "indexing"
-container = "is_pub_item"
-callee = "[]"
-receiver_fingerprint = "trimmed[close + 1 ..]"
-
-[allow.last_seen]
-line = 37
-column = 12
-
-[[allow]]
-id = "panic-4662"
-path = "crates/tokmd-analysis/src/api_surface/symbols.rs"
-family = "element_indexing"
-classification = "production"
-owner = "tokmd-analysis"
-explanation = "receipted baseline debt; remove or make fallible before expiry"
-expires = "2026-12-31"
-
-[allow.selector]
-kind = "indexing"
-container = "has_doc_comment"
-callee = "[]"
-receiver_fingerprint = "lines[idx - 1]"
-
-[allow.last_seen]
-line = 48
-column = 15
 
 [[allow]]
 id = "panic-4663"
@@ -7511,9 +7416,9 @@ column = 14
 id = "panic-5051"
 path = "crates/tokmd-analysis/src/archetype/mod.rs"
 family = "unwrap"
-classification = "production"
+classification = "test_helper"
 owner = "tokmd-analysis"
-explanation = "receipted baseline debt; remove or make fallible before expiry"
+explanation = "test helper; preferred fix is fallible test utilities"
 expires = "2026-12-31"
 
 [allow.selector]

@@ -63,7 +63,7 @@ pub fn run() -> Result<()> {
         context: config_ctx,
         legacy_failure,
     } = config::load_config_checked()?;
-    let profile_name = config::get_profile_name(cli.profile.as_ref());
+    let profile_name = config::checked_profile_name(cli.profile.as_ref())?;
     let resolved = config::resolve_config(&config_ctx, profile_name.as_deref());
     if cli.show_config {
         let source = match (cli.profile.as_ref(), profile_name.as_ref()) {
@@ -79,8 +79,9 @@ pub fn run() -> Result<()> {
             legacy_failure.as_ref(),
         );
     }
-    config::check_selected_profile(&config_ctx, profile_name.as_deref(), legacy_failure)?;
-    commands::dispatch(cli, &resolved, &config_ctx)
+    let legacy_failure =
+        config::check_selected_profile(&config_ctx, profile_name.as_deref(), legacy_failure)?;
+    commands::dispatch(cli, &resolved, &config_ctx, legacy_failure)
 }
 
 /// Diagnostic writes are best effort. A closed stderr must not turn a
@@ -100,7 +101,7 @@ pub fn exit_code(err: &anyhow::Error) -> i32 {
     if err.downcast_ref::<commands::UsageError>().is_some()
         || err.downcast_ref::<config::UnknownProfile>().is_some()
         || err
-            .downcast_ref::<error_hints::InvalidTableProfileFormat>()
+            .downcast_ref::<error_hints::InvalidConfigValue>()
             .is_some()
     {
         2

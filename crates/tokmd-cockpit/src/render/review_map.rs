@@ -347,12 +347,14 @@ fn review_map_item_evidence(item: &ReviewItem, receipt: &CockpitReceipt) -> Revi
             continue;
         }
 
-        // A compound gate can be observed for a different file only.
-        if matches!(id, "contracts" | "supply_chain")
-            && meta.is_some_and(|gate| {
-                gate.scope.relevant.contains(&item.path) && !gate.scope.tested.contains(&item.path)
-            })
-        {
+        // A gate can be observed for a different file only.
+        if meta.is_some_and(|gate| {
+            let per_file = matches!(id, "contracts" | "supply_chain" | "complexity")
+                || (id == "diff_coverage" && gate.status != crate::GateStatus::Skipped);
+            per_file
+                && gate.scope.relevant.contains(&item.path)
+                && !gate.scope.tested.contains(&item.path)
+        }) {
             evidence.missing.push(id);
             continue;
         }

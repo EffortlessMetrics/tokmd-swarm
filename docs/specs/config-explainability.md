@@ -36,12 +36,12 @@ between releases.
 | Input | Owner | Effect |
 | --- | --- | --- |
 | `--show-config` | CLI flag (global) | Print the config report and exit `0` before dispatching any subcommand. |
-| `TOKMD_CONFIG` | Process environment | Explicit `tokmd.toml` path; highest-precedence TOML source. Reported as the active TOML path when it resolves. |
+| `TOKMD_CONFIG` | Process environment | Explicit `tokmd.toml` path; highest-precedence TOML source. Reported as the active TOML path when it resolves. A value with a control character or invalid UTF-8 exits `2` without a report. |
 | `tokmd.toml` (cwd walk-up) | Filesystem | TOML config discovered from the current directory upward to the filesystem root. |
 | `~/.config/tokmd/tokmd.toml` | Filesystem | User-level TOML config fallback. |
 | `~/.config/tokmd/config.json` | Filesystem | Legacy JSON profile config fallback. |
 | `--profile` / `--view` | CLI flag (global) | Selects a named profile/view. Highest-precedence profile selector. |
-| `TOKMD_PROFILE` | Process environment | Profile/view name used when `--profile` is absent. |
+| `TOKMD_PROFILE` | Process environment | Profile/view name used when `--profile` is absent. An unusable effective selector exits `2` without a report. |
 
 `--show-config` reports exactly the sources that `tokmd` already resolves at
 startup. It does not introduce a new discovery path.

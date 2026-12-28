@@ -71,8 +71,12 @@ pub(super) fn prepare_policy_selection<'a>(
     {
         let path = row.path.as_str();
         let (policy_tokens, policy_bytes) = policy_estimate(path, row, options);
-        let classifications =
-            classify_file(path, policy_tokens, row.lines, options.dense_threshold);
+        let classifications = classify_file(
+            &options.roots.anchor(path),
+            policy_tokens,
+            row.lines,
+            options.dense_threshold,
+        );
         let (policy, reason) = assign_policy(policy_tokens, file_cap, &classifications);
 
         file_meta_map.insert(

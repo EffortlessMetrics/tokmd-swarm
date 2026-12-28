@@ -21,6 +21,11 @@ mod preflight_verifier;
 #[path = "release_rc.rs"]
 mod rc;
 
+// Use exactly the same tag policy when assembling the GitHub Release.
+pub(super) fn release_kind(version: &str) -> Option<&'static str> {
+    rc::kind(version)
+}
+
 const SCHEMA: &str = "tokmd.release_status.v2";
 const SCHEMA_VERSION: u32 = 2;
 const MAX_FIXTURE_BYTES: u64 = 1024 * 1024;

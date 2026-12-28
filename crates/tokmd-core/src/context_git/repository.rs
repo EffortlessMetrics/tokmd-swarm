@@ -23,23 +23,26 @@ pub(super) fn score_relative(
     max_commits: usize,
     max_commit_files: usize,
 ) -> Option<GitScores> {
-    score_rows(root, rows, max_commits, max_commit_files, |label| {
+    let (scores, _) = score_rows(root, rows, max_commits, max_commit_files, |label| {
         #[cfg(windows)]
         let key: Cow<'_, str> = Cow::Owned(tokmd_scan::normalize_rel_path(label));
         #[cfg(not(windows))]
         let key = Cow::Borrowed(label.trim_start_matches("./"));
         Some((key.clone(), key))
-    })
+    })?;
+    Some(scores)
 }
 
 /// Return counts under the original labels. Decline the whole join when a
 /// parent cannot be located or two distinct labels claim the same Git name.
+/// Files in nested checkouts have no score here. Also return their number, and
+/// decline the join when no other file remains.
 pub fn score(
     paths: &impl RepositoryPaths,
     rows: &[FileRow],
     max_commits: usize,
     max_commit_files: usize,
-) -> Option<GitScores> {
+) -> Option<(GitScores, usize)> {
     score_rows(paths.root(), rows, max_commits, max_commit_files, |label| {
         Some((paths.repository_key(label)?, Cow::Borrowed(label)))
     })
@@ -51,18 +54,25 @@ fn score_rows<'a>(
     max_commits: usize,
     max_commit_files: usize,
     mut keys: impl FnMut(&'a str) -> Option<(Cow<'a, str>, Cow<'a, str>)>,
-) -> Option<GitScores> {
+) -> Option<(GitScores, usize)> {
     let mut selected = BTreeMap::new();
+    let mut unmapped = 0;
     let mut checked_keys = tokmd_git::__scan::RepositoryKeys::new(root);
     for row in rows.iter().filter(|r| r.kind == FileKind::Parent) {
         let (key, label) = keys(&row.path)?;
-        checked_keys.check(&key)?;
+        if !checked_keys.check(&key)? {
+            unmapped += 1;
+            continue;
+        }
         if let Some((other, _, _)) = selected.get(&key)
             && other != &label
         {
             return None;
         }
         selected.insert(key, (label, row.lines, 0usize));
+    }
+    if unmapped != 0 && selected.is_empty() {
+        return None;
     }
     let commits =
         tokmd_git::collect_history(root, Some(max_commits), Some(max_commit_files)).ok()?;
@@ -78,8 +88,9 @@ fn score_rows<'a>(
         hotspots.insert(label.to_string(), lines.saturating_mul(count));
         commit_counts.insert(label.into_owned(), count);
     }
-    Some(GitScores {
+    let scores = GitScores {
         hotspots,
         commit_counts,
-    })
+    };
+    Some((scores, unmapped))
 }

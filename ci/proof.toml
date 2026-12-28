@@ -137,6 +137,7 @@ paths = [
   ".factory/skills/review-guidelines/SKILL.md",
   ".github/agents/ci-fix-forward.agent.md",
   "ci/proof.toml",
+  "ci/rust-test-matcher.json",
   "codecov.yml",
   "fixtures/ci-gate-contract/**",
   "fixtures/tokmd-packets/**",
@@ -163,10 +164,12 @@ paths = [
   "xtask/src/tasks/ci_gate_contract.rs",
   "xtask/src/tasks/ci_lane_whitelist.rs",
   "xtask/src/tasks/ci_plan.rs",
+  "xtask/src/tasks/ci_plan/eligibility.rs",
   "xtask/src/tasks/ci_route.rs",
   "xtask/src/tasks/ci_runner_health.rs",
   "xtask/src/tasks/changelog.rs",
   "xtask/src/tasks/changelog/check.rs",
+  "xtask/src/tasks/changelog/check/release.rs",
   "xtask/src/tasks/coverage_receipt.rs",
   "xtask/src/tasks/doc_artifacts.rs",
   "xtask/src/tasks/file_policy.rs",
@@ -216,8 +219,13 @@ paths = [
   "xtask/tests/support/git.rs",
   "xtask/tests/cli_recovery_routing_w905.rs",
   "xtask/tests/ci_actuals_w96.rs",
+  "xtask/tests/ci_plan_eligibility.rs",
   "xtask/tests/coverage_receipt_w95.rs",
   "xtask/tests/deep_w71.rs",
+  "xtask/tests/support/xtask.rs",
+  "xtask/tests/support/analysis.rs",
+  "xtask/tests/support/members.rs",
+  "xtask/tests/support/docs.rs",
   "xtask/tests/docs_schema_w72.rs",
   "xtask/tests/docs_w43.rs",
   "xtask/tests/fixture_blobs_w83.rs",
@@ -268,6 +276,53 @@ proof = [
   "cargo test --locked -p xtask release_status --verbose",
   "cargo test -p xtask repo_graph --verbose -- --test-threads=1",
   "cargo test -p xtask --test required_gate_locked_commands_w108 --locked --verbose",
+]
+mutation = false
+coverage = false
+
+[[scope]]
+name = "analysis_boundary_checker"
+kind = "rust"
+paths = ["xtask/src/tasks/boundaries_check.rs"]
+packages = ["xtask"]
+proof = ["cargo test --locked -p xtask --bin xtask tasks::boundaries_check --verbose"]
+mutation = false
+coverage = false
+
+[[scope]]
+name = "sccache_unit_tests"
+kind = "rust"
+paths = ["xtask/src/tasks/sccache.rs"]
+packages = ["xtask"]
+proof = ["cargo test --locked -p xtask --bin xtask tasks::sccache::tests --verbose"]
+mutation = false
+coverage = false
+
+[[scope]]
+name = "trim_target_unit_tests"
+kind = "rust"
+paths = ["xtask/src/tasks/trim_target.rs"]
+packages = ["xtask"]
+proof = ["cargo test --locked -p xtask --bin xtask tasks::trim_target::tests --verbose"]
+mutation = false
+coverage = false
+
+[[scope]]
+name = "xtask_cli_tests"
+kind = "rust"
+paths = [
+  "xtask/tests/ci_gate_contract_w102.rs",
+  "xtask/tests/coverage_receipt_w95.rs",
+  "xtask/tests/deep_w43.rs",
+  "xtask/tests/deep_xtask_w52.rs",
+  "xtask/tests/support/xtask.rs",
+  "xtask/tests/support/analysis.rs",
+  "xtask/tests/support/members.rs",
+  "xtask/tests/xtask_deep_w74.rs",
+]
+packages = ["xtask"]
+proof = [
+  "cargo test --locked -p xtask --test ci_gate_contract_w102 --test coverage_receipt_w95 --test deep_w43 --test deep_xtask_w52 --test xtask_deep_w74 --verbose",
 ]
 mutation = false
 coverage = false
@@ -465,6 +520,7 @@ paths = [
   "xtask/src/tasks/lint_policy.rs",
   "xtask/src/tasks/mod.rs",
   "xtask/tests/lint_policy_w93.rs",
+  "xtask/tests/support/xtask.rs",
 ]
 packages = ["xtask"]
 proof = [
@@ -494,16 +550,18 @@ paths = [
   "xtask/src/tasks/dates.rs",
   "xtask/src/tasks/changelog.rs",
   "xtask/src/tasks/changelog/check.rs",
+  "xtask/src/tasks/changelog/check/release.rs",
   "xtask/src/tasks/no_panic.rs",
   "xtask/src/tasks/no_panic/**",
   "xtask/src/tasks/ast_shadow_compare/rust_qualification.rs",
   "xtask/tests/no_panic_w94.rs",
+  "xtask/tests/support/xtask.rs",
 ]
 packages = ["xtask"]
 proof = [
   # Strict mode: every panic-family finding must be receipted in
-  # policy/no-panic-allowlist.toml. Regenerate the baseline with
-  # `cargo xtask no-panic-baseline` when debt changes.
+  # policy/no-panic-allowlist.toml. Retire obsolete entries and review
+  # individual proposals from `cargo xtask no-panic-propose` for new debt.
   "cargo xtask check-no-panic-family --strict",
   "cargo test -p xtask no_panic --verbose",
   "cargo clippy -p xtask --all-targets -- -D warnings",
@@ -896,7 +954,7 @@ paths = [
 packages = ["tokmd-analysis"]
 proof = [
   "cargo test -p tokmd-analysis --all-features derived --verbose",
-  "cargo test -p tokmd-analysis --all-features mutant --verbose",
+  "cargo test --locked -p tokmd-analysis --all-features --test mutant_killers --verbose",
 ]
 mutation = true
 coverage = true
@@ -1032,6 +1090,25 @@ proof = [
 ]
 mutation = true
 coverage = true
+
+[[scope]]
+name = "tokmd_tool_schemas"
+kind = "rust"
+paths = [
+  "crates/tokmd/src/tool_schema.rs",
+  "crates/tokmd/src/cli/parser/tools.rs",
+  "crates/tokmd/src/commands/tools.rs",
+  "crates/tokmd/tests/cli_tools_e2e.rs",
+  "crates/tokmd/tests/cli_tools_stdout.rs",
+  "crates/tokmd/tests/tools_integration.rs",
+]
+packages = ["tokmd"]
+proof = [
+  "cargo test --locked -p tokmd --lib tool_schema::tests:: --verbose",
+  "cargo test --locked -p tokmd --test cli_tools_e2e --test cli_tools_stdout --test tools_integration --verbose",
+]
+coverage = true
+mutation = true
 
 [[scope]]
 name = "native_source_identity"
@@ -1173,6 +1250,17 @@ proof = [
   "cargo test --locked -p tokmd --no-default-features --features ast --test cli_syntax_integration --verbose",
   "cargo test --locked -p tokmd-scan --lib complete_scan --verbose",
   "cargo test --locked -p tokmd --test cli_scan_directory_errors --test cli_scan_incomplete_output --test cli_scan_roots --verbose",
+]
+mutation = true
+coverage = true
+
+[[scope]]
+name = "scan_math"
+kind = "rust"
+paths = ["crates/tokmd-scan/src/math/**"]
+packages = ["tokmd-scan"]
+proof = [
+  "cargo test --locked -p tokmd-scan --lib math:: --verbose",
 ]
 mutation = true
 coverage = true
@@ -1353,7 +1441,10 @@ paths = [
   "crates/tokmd-format/tests/snapshots/fun_*.snap",
 ]
 packages = ["tokmd-format"]
-proof = ["cargo test -p tokmd-format --features fun fun --verbose"]
+proof = [
+  "cargo test -p tokmd-format --features fun fun --verbose",
+  "cargo test --locked -p tokmd-format --features fun --test fun_* --verbose",
+]
 mutation = true
 coverage = true
 
@@ -1453,6 +1544,8 @@ paths = [
   "crates/tokmd/tests/context_destinations/**",
   "crates/tokmd/tests/deep_context_handoff_w51.rs",
   "crates/tokmd/tests/handoff_*.rs",
+  "crates/tokmd/tests/interrupted_publication.rs",
+  "crates/tokmd/tests/windows_output_permissions.rs",
   "docs/handoff.schema.json",
   "docs/handoff-schema.md",
 ]
@@ -1464,6 +1557,8 @@ proof = [
   "cargo test --locked -p tokmd --lib context_pack --verbose",
   "cargo test --locked -p tokmd --lib commands::handoff:: --verbose",
   "cargo test --locked -p tokmd --test context* --test deep_context_handoff_w51 --test handoff_* --verbose",
+  "cargo test --locked -p tokmd --test interrupted_publication --features analysis --verbose",
+  "cargo test --locked -p tokmd --test windows_output_permissions --verbose",
 ]
 mutation = true
 coverage = true
@@ -1619,6 +1714,7 @@ paths = [
   "docs/browser.md",
   "docs/browser-capability-matrix.md",
   "docs/browser-to-native.md",
+  "docs/browser-zip-smoke.md",
   "docs/evidence-packet.md",
   "docs/examples/**",
   "docs/how-to-add-a-packet-field.md",
@@ -1673,6 +1769,8 @@ name = "project_truth_docs"
 kind = "non_rust"
 paths = [
   "CONTRIBUTING.md",
+  # Contributor command shortcuts documented in CONTRIBUTING.md.
+  "Justfile",
   "ROADMAP.md",
   "tokmd-role.md",
   "docs/contributor-guide.md",
@@ -1722,8 +1820,10 @@ paths = [
   ".githooks/pre-push",
   "xtask/src/tasks/changelog.rs",
   "xtask/src/tasks/changelog/check.rs",
+  "xtask/src/tasks/changelog/check/release.rs",
   "xtask/src/tasks/lint_fix.rs",
   "docs/changelog-workflow.md",
+  ".github/workflows/release.yml",
 ]
 packages = ["xtask"]
 proof = ["cargo test --locked -p xtask changelog", "cargo --locked xtask changelog-check", "cargo --locked xtask docs --check"]
@@ -1969,6 +2069,7 @@ paths = [
 ]
 proof = [
   "cargo test --locked -p xtask --bin xtask tasks::ci_plan::tests::ffi_size_parsers_select_native_and_wasm_checks -- --exact",
+  "cargo test --locked -p xtask --bin xtask tasks::ci_plan::tests::windows_bundle_paths_select_windows_without_expanding_unrelated_cli_checks -- --exact",
   "cargo xtask proof-policy --check",
 ]
 reason = "PR Plan policy data: risk-pack routing and the LEM-aware advisory plan."
@@ -2017,6 +2118,7 @@ paths = [
   "CHANGELOG.md",
   "CITATION.cff",
   "Formula/tokmd.rb",
+  "RELEASE.md",
   "aur/.SRCINFO",
   "aur/PKGBUILD",
   "bucket/tokmd.json",
@@ -2047,6 +2149,8 @@ name = "release_preflight"
 kind = "rust"
 paths = [
   ".github/workflows/release-preflight.yml",
+  "docs/releases/release-checklist.md",
+  "docs/release-readiness.md",
   "scripts/release_preflight_test.py",
   "xtask/src/cli.rs",
   "xtask/src/main.rs",

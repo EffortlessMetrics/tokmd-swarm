@@ -9,6 +9,7 @@ use serde::Deserialize;
 use serde_json::Value;
 
 use super::{ReleaseState, StateFact, state_fact};
+use crate::tasks::proof_plan::AffectedPlanFiles;
 
 #[path = "preflight_github.rs"]
 pub(super) mod github;
@@ -367,8 +368,130 @@ fn pending_fact(run: &Value, workflow: &[u8]) -> Result<Option<StateFact>> {
     }
 }
 
+/// The body remains private to this inspection. It is never accepted as
+/// a manifest field, logged as a diagnostic or serialized in the receipt.
+pub(super) struct Attempt {
+    pub(super) fact: StateFact,
+    pub(super) finished: Option<time::OffsetDateTime>,
+    pub(super) body: Option<String>,
+}
+
+impl Attempt {
+    pub(super) fn incomplete(fact: StateFact) -> Self {
+        Self {
+            fact,
+            finished: None,
+            body: None,
+        }
+    }
+}
+
+fn checked_plans(root: &Path, m: &Manifest) -> Result<AffectedPlanFiles> {
+    use crate::proof::{policy::parse_policy_str, validate::validate_policy};
+    use crate::tasks::{affected, proof_plan};
+
+    let git = |args: &[&str]| -> Result<Vec<u8>> {
+        let output = super::local_git_command(root, std::ffi::OsStr::new("git"))
+            .env("GIT_NO_LAZY_FETCH", "1")
+            .args(args)
+            .output()?;
+        ensure!(
+            output.status.success(),
+            "cannot reproduce preflight planning inputs"
+        );
+        Ok(output.stdout)
+    };
+    let base = m.affected_base_sha.as_str();
+    let head = m.source_sha.as_str();
+    ensure!(
+        String::from_utf8(git(&[
+            "rev-parse",
+            "--verify",
+            &format!("{base}^{{commit}}")
+        ])?)?
+        .trim_end()
+            == base,
+        "affected base must be an exact commit"
+    );
+    git(&["merge-base", "--is-ancestor", base, head])?;
+    let paths = affected::parse_diff_paths(git(&[
+        // The --no-relative flag requires Git 2.28.
+        "-c",
+        "diff.relative=false",
+        "diff",
+        "--no-ext-diff",
+        "--no-textconv",
+        "--no-renames",
+        "--name-only",
+        "-z",
+        base,
+        head,
+        "--",
+    ])?)?;
+    ensure!(!paths.is_empty(), "empty preflight range");
+
+    // Read the policy from the selected commit even when the caller's
+    // checkout has unrelated ignored or untracked files.
+    let bytes = git(&["cat-file", "blob", &format!("{head}:ci/proof.toml")])?;
+    let policy = parse_policy_str(std::str::from_utf8(&bytes)?)?;
+    ensure!(
+        validate_policy(&policy).is_empty(),
+        "invalid source proof policy"
+    );
+    let affected = affected::affected_report(&policy, base, head, paths)?;
+    ensure!(
+        affected.ok && affected.unknown_files.is_empty(),
+        "unmapped preflight paths"
+    );
+    proof_plan::affected_plan_files(&policy, affected)
+}
+
+fn checked_outputs(root: &Path, m: &Manifest) -> Result<(String, AffectedPlanFiles)> {
+    use std::ffi::OsStr;
+    let git = OsStr::new("git");
+    ensure!(
+        super::local_head_sha(root, git)?.as_deref() == Some(m.source_sha.as_str())
+            && !super::local_has_tracked_changes(root, git)?,
+        "release body source changed"
+    );
+    check_inputs(root, m)?;
+    let body = crate::tasks::changelog::check::release_body(root, &m.tag)?;
+    Ok((body, checked_plans(root, m)?))
+}
+
+fn check_inputs(root: &Path, m: &Manifest) -> Result<()> {
+    let git = std::ffi::OsStr::new("git");
+    // General source checks ignore untracked outputs. Never let an untracked
+    // input (even a gitignored narrative or ledger) stand in for a release file.
+    let mut files = super::local_git_command(root, git);
+    files.env("GIT_OPTIONAL_LOCKS", "0").args([
+        "ls-files",
+        "--others",
+        "-z",
+        "--",
+        ".changes",
+        ".changie.yaml",
+        ".changie-version",
+        "CHANGELOG.md",
+        "Cargo.toml",
+    ]);
+    if m.release_kind == "stable" {
+        files.arg("CITATION.cff");
+        let key = m.tag.strip_prefix('v').context("missing stable tag")?;
+        for suffix in ["", "-readiness", "-ledger"] {
+            files.arg(format!("docs/releases/{key}{suffix}.md"));
+        }
+    }
+    let others = files.output()?;
+    ensure!(
+        others.status.success() && others.stdout.is_empty(),
+        "unverified release body input"
+    );
+    Ok(())
+}
+
 fn observe(m: &Manifest, version: &str, binding: Binding) -> Result<StateFact> {
-    Ok(observe_attempt(m, version, binding, false)?.0)
+    Ok(observe_attempt(m, version, binding, false)?.fact)
 }
 
 pub(super) fn observe_attempt(
@@ -376,7 +499,7 @@ pub(super) fn observe_attempt(
     version: &str,
     binding: Binding,
     with_times: bool,
-) -> Result<(StateFact, Option<time::OffsetDateTime>)> {
+) -> Result<Attempt> {
     let client = github::Client::new();
     let repo = format!("repos/{}", m.repository);
     binding.check_remote(&client, m)?;
@@ -394,7 +517,7 @@ pub(super) fn observe_attempt(
         1 << 20,
     )?;
     if let Some(pending) = pending_fact(&run, &workflow)? {
-        return Ok((pending, None));
+        return Ok(Attempt::incomplete(pending));
     }
     let jobs = client.json(&format!("{attempt}/jobs?per_page=100"))?;
     let (job, step) = check_job(&jobs, m, run_head)?;
@@ -423,8 +546,12 @@ pub(super) fn observe_attempt(
         "artifact download length mismatch"
     );
     check_digest(&blob, &m.artifact_digest)?;
-    let mut fact = preflight_archive::verify_archive(blob, m, version)
-        .context("invalid preflight archive, receipt or command observations")?;
+    let mut observed = preflight_archive::verify_archive(blob, m, version, || {
+        let root = super::find_workspace_root(&std::env::current_dir()?)?;
+        checked_outputs(&root, m)
+    })
+    .context("invalid preflight archive, receipt or command observations")?;
+    let fact = &mut observed.fact;
     let enforcement = field(job, "/steps")
         .as_array()
         .context("missing producer steps")?
@@ -477,7 +604,8 @@ pub(super) fn observe_attempt(
     } else {
         None
     };
-    Ok((fact, finished))
+    observed.finished = finished;
+    Ok(observed)
 }
 
 #[cfg(test)]

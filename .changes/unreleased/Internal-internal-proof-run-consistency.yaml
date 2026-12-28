@@ -1,0 +1,3 @@
+component: Internal
+kind: internal
+body: "Check recorded proof-run arguments, execution context, distinct entries and command totals before accepting or combining observations."

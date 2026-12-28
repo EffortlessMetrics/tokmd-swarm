@@ -32,7 +32,8 @@ pub(in crate::analysis) fn run(
             return Ok(());
         }
         // Resolve every selected file before reading any history. An outer
-        // checkout cannot supply even author metrics for a nested worktree.
+        // checkout cannot supply even author metrics for a selection that
+        // lies entirely in nested worktrees.
         let repo = match input.inventory.repository() {
             Ok(repo) => repo,
             Err(err) => {

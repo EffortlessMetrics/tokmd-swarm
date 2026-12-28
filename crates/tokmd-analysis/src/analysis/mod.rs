@@ -1,4 +1,4 @@
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use anyhow::Result;
 use tokmd_analysis_types::{AnalysisArgsMeta, AnalysisReceipt, AnalysisSource, NearDupScope};
@@ -14,18 +14,21 @@ mod files;
 mod inventory;
 #[cfg(feature = "git")]
 mod scan;
+mod scan_roots;
 #[cfg(any(feature = "walk", feature = "content"))]
 pub(crate) use files::file_label;
 pub(crate) use inventory::Inventory;
+pub use saved::SavedInputs;
 #[cfg(feature = "git")]
 pub(crate) use scan::Scan;
+pub use scan_roots::ScanRoots;
 mod outputs;
 mod redaction;
 mod saved;
 mod setup;
 
 use outputs::AnalysisOutputs;
-pub use redaction::analyze_redacted_inventory;
+pub use redaction::{analyze_redacted_inventory, analyze_redacted_selection};
 
 /// Canonical preset enum for analysis orchestration.
 pub type AnalysisPreset = PresetKind;
@@ -80,33 +83,48 @@ pub fn analyze(ctx: AnalysisContext, req: AnalysisRequest) -> Result<AnalysisRec
 /// A legacy CLI file records labels but no worktree identity. A current
 /// directory or a directory containing a copy cannot prove its origin.
 pub fn analyze_unbound(ctx: AnalysisContext, req: AnalysisRequest) -> Result<AnalysisReceipt> {
-    analyze_saved(ctx, req, true)
+    analyze_saved(ctx, req, true, &[])
 }
 
 /// Saved labels can only identify local files when the exporter retained
 /// the original names. Neither case can establish Git worktree identity.
+/// `inputs` are the recorded paths of the original scan.
 pub fn analyze_saved(
     ctx: AnalysisContext,
     req: AnalysisRequest,
     original_paths: bool,
+    inputs: &[PathBuf],
 ) -> Result<AnalysisReceipt> {
-    analyze_input(ctx, req, Input::Unbound { original_paths })
+    analyze_input(
+        ctx,
+        req,
+        Input::Unbound {
+            original_paths,
+            inputs,
+        },
+    )
 }
 
 enum Input<'a> {
     Discover,
-    Unbound { original_paths: bool },
-    Scanned(&'a tokmd_scan::__cli::AnalysisSelection),
+    Unbound {
+        original_paths: bool,
+        inputs: &'a [PathBuf],
+    },
+    Scanned(&'a tokmd_scan::__cli::AnalysisSelection, Option<&'a Path>),
     Materialized(&'a tokmd_scan::__cli::MaterializedFiles),
 }
 
-/// Analyze the receipt of a live scan with its original caller roots.
+/// Analyze the receipt of a live scan with its original caller roots. The
+/// `.gitattributes` for effort come from the context root unless a caller that
+/// can scan a repository outside its working directory names another folder.
 pub fn analyze_scanned(
     ctx: AnalysisContext,
     req: AnalysisRequest,
     selection: &tokmd_scan::__cli::AnalysisSelection,
+    attributes_root: Option<&Path>,
 ) -> Result<AnalysisReceipt> {
-    analyze_input(ctx, req, Input::Scanned(selection))
+    analyze_input(ctx, req, Input::Scanned(selection, attributes_root))
 }
 
 /// An explicit in-memory inventory supplies file contents but has no worktree.
@@ -126,19 +144,31 @@ fn analyze_input(
     input: Input<'_>,
 ) -> Result<AnalysisReceipt> {
     let mut warnings = Vec::new();
-    let mut derived = setup::build_derived(&ctx.export, &req);
     let analysis_roots =
         matches!(input, Input::Discover).then(|| files::analysis_roots(&ctx.source));
-    let source = setup::source_with_signature(ctx.source, derived.integrity.hash.clone());
-
     let plan = preset_plan(req.preset);
     let include_git = req.git.unwrap_or(plan.git);
-    let scanned = match input {
-        Input::Scanned(live) => Some(live),
-        _ => None,
+    let (scanned, attributes_root) = match input {
+        Input::Scanned(live, attributes_root) => (Some(live), attributes_root),
+        _ => (None, None),
     };
+    let replay;
     let live = scanned.map(|scan| (ctx.root.as_path(), scan.inputs(), scan.sources()));
-    let inventory = Inventory::new(&ctx.root, &ctx.export, live);
+    let mut inventory = Inventory::new(&ctx.root, &ctx.export, live);
+    #[cfg(feature = "effort")]
+    if let Some(root) = attributes_root {
+        inventory.attributes_root = root;
+    }
+    #[cfg(not(feature = "effort"))]
+    let _ = attributes_root;
+    if let Input::Unbound { inputs, .. } = input {
+        inventory.roots = ScanRoots::new(inputs, None);
+        if inventory.roots.has_ambiguous_parent(&ctx.export.rows) {
+            warnings.push("saved export has ambiguous scan roots. Test density uses the saved labels. Analyze the original paths or export them separately".to_string());
+        }
+    }
+    let mut derived = setup::build_derived(&inventory, &req);
+    let source = setup::source_with_signature(ctx.source, derived.integrity.hash.clone());
     #[cfg(feature = "git")]
     if matches!(input, Input::Unbound { .. }) {
         inventory.disable_unbound_history();
@@ -147,26 +177,34 @@ fn analyze_input(
     // File reads and history can have different roots. A live scan kept
     // caller paths. SDK files live under a private temporary directory.
     let (file_root, selected) = match input {
-        Input::Scanned(scan) => (std::path::Path::new("."), Some(scan.files())),
+        Input::Scanned(scan, _) => (Path::new("."), Some(scan.files())),
         Input::Materialized(files) => (
             files.root().unwrap_or(ctx.root.as_path()),
             Some(files.paths()),
         ),
         _ => (ctx.root.as_path(), None),
     };
-    let replay;
     let discovered;
     let (file_slice, file_export, near_export) = match input {
-        Input::Unbound { original_paths } => {
+        Input::Unbound {
+            original_paths,
+            inputs,
+        } => {
             replay = saved::select(
                 inventory.root,
                 &ctx.export,
-                original_paths,
+                original_paths.then(|| SavedInputs::new(inputs)),
                 &plan,
                 &req,
                 &mut warnings,
             );
-            match &replay {
+            #[cfg(feature = "effort")]
+            {
+                inventory.saved_files = Some(replay.as_ref().map_or(&[], |saved| {
+                    saved.marker_files.as_deref().unwrap_or(&saved.files)
+                }));
+            }
+            match replay.as_ref().filter(|saved| !saved.files.is_empty()) {
                 Some(saved) => (
                     Some(saved.files.as_slice()),
                     saved.inventory.as_ref(),
@@ -274,6 +312,9 @@ fn analyze_input(
     );
     #[cfg(not(feature = "effort"))]
     let effort: Option<tokmd_analysis_types::EffortEstimateReport> = None;
+    // History and effort share one join, so report its gaps only once.
+    #[cfg(feature = "git")]
+    warnings.extend(inventory.unmapped_warning());
 
     Ok(receipt(
         source, req.args, derived, outputs, effort, warnings,

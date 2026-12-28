@@ -1,5 +1,7 @@
 //! Derive redacted statistics without running any host or name-based enrichers.
 
+use std::path::{Path, PathBuf};
+
 use anyhow::{Result, ensure};
 use tokmd_analysis_types::{
     AnalysisArgsMeta, AnalysisReceipt, AnalysisSource, DerivedReport, FileStatRow,
@@ -7,27 +9,53 @@ use tokmd_analysis_types::{
 use tokmd_format::redact::{receipt_path_hash, redact_receipt_path};
 use tokmd_types::{ExportData, RedactMode};
 
-use super::{AnalysisOutputs, receipt};
+use crate::derived::derive_below_roots;
+
+use super::{AnalysisOutputs, ScanRoots, receipt};
 
 /// Analyze an unredacted inventory for a redacted run.
 ///
 /// Supply the original receipt paths, with `/` as the separator. Literal
 /// backslashes in Unix names must hash just as they do in the export. Only
 /// the sibling `export.jsonl` reference is retained. The signature describes the
-/// original inventory. The caller supplies public argument metadata and the
-/// explanation of the reduced reporting scope.
+/// original inventory. Relative inputs start at the working directory. The caller
+/// supplies public argument metadata and the explanation of the reduced
+/// reporting scope.
 ///
 /// # Errors
 ///
 /// Rejects [`RedactMode::None`]. Use [`crate::analyze`] for ordinary analysis.
 pub fn analyze_redacted_inventory(
+    export: ExportData,
+    source: AnalysisSource,
+    args: AnalysisArgsMeta,
+    mode: RedactMode,
+    notice: &str,
+) -> Result<AnalysisReceipt> {
+    analyze_redacted_selection(export, source, args, mode, notice, None)
+}
+
+/// Use the live selection to distinguish absolute and relative inputs before redaction.
+///
+/// # Errors
+///
+/// Rejects an unredacted mode just like [analyze_redacted_inventory].
+pub fn analyze_redacted_selection(
     mut export: ExportData,
     mut source: AnalysisSource,
     args: AnalysisArgsMeta,
     mode: RedactMode,
     notice: &str,
+    selection: Option<&tokmd_scan::__cli::AnalysisSelection>,
 ) -> Result<AnalysisReceipt> {
     ensure!(mode != RedactMode::None, "Expected a redacted inventory");
+    // Classification needs the inputs before their labels are hashed.
+    let roots = if let Some(live) = selection {
+        ScanRoots::new(live.inputs(), Some(Path::new("."))).with_sources(live.sources())
+    } else {
+        let inputs: Vec<_> = source.inputs.iter().map(PathBuf::from).collect();
+        ScanRoots::new(&inputs, Some(Path::new(".")))
+    };
     for input in &mut source.inputs {
         *input = redact_receipt_path(input);
     }
@@ -46,7 +74,7 @@ pub fn analyze_redacted_inventory(
     }
     // Path-based classification needs the original filenames. Never build
     // a rendered tree or invoke an enricher that could reintroduce a name.
-    let mut derived = crate::derive_report(&export, args.window_tokens);
+    let mut derived = derive_below_roots(&export, args.window_tokens, &roots);
     redact_files(&mut derived);
     source.module_roots = export.module_roots;
     source.base_signature = Some(derived.integrity.hash.clone());

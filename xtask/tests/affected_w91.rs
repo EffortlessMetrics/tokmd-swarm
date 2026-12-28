@@ -583,6 +583,65 @@ fn native_path_controls_run_the_changed_integration_targets() -> Result<()> {
 }
 
 #[test]
+fn xtask_cli_changes_select_complete_test_binaries() -> Result<()> {
+    let helper = "xtask/tests/support/xtask.rs";
+    require_proofs_once(
+        &[helper],
+        "proof_control_plane",
+        &[
+            "cargo test -p xtask --test deep_w71 --verbose",
+            "cargo test -p xtask --test xtask_contract_w65 --verbose",
+            "cargo test -p xtask fixture_blob --verbose",
+            "cargo test --locked -p xtask --test affected_w91 --test ci_actuals_w96 --test cli_recovery_routing_w905 --test proof_plan_w92 --test proof_policy_w90 --verbose",
+        ],
+    )?;
+    for (owner, command) in [
+        ("lint_policy", "cargo test -p xtask lint_policy --verbose"),
+        ("no_panic_policy", "cargo test -p xtask no_panic --verbose"),
+    ] {
+        require_proof_once(&[helper], owner, command)?;
+    }
+    // Name filters miss the coverage receipt tests and three CI gate assertions.
+    for path in [
+        helper,
+        "xtask/tests/ci_gate_contract_w102.rs",
+        "xtask/tests/coverage_receipt_w95.rs",
+        "xtask/tests/deep_w43.rs",
+        "xtask/tests/deep_xtask_w52.rs",
+        "xtask/tests/xtask_deep_w74.rs",
+    ] {
+        require_proof_once(
+            &[path],
+            "xtask_cli_tests",
+            "cargo test --locked -p xtask --test ci_gate_contract_w102 --test coverage_receipt_w95 --test deep_w43 --test deep_xtask_w52 --test xtask_deep_w74 --verbose",
+        )?;
+    }
+    Ok(())
+}
+
+#[test]
+fn tool_schema_changes_select_the_producer_and_cli_clients() -> Result<()> {
+    for path in [
+        "crates/tokmd/src/tool_schema.rs",
+        "crates/tokmd/src/cli/parser/tools.rs",
+        "crates/tokmd/src/commands/tools.rs",
+        "crates/tokmd/tests/cli_tools_e2e.rs",
+        "crates/tokmd/tests/cli_tools_stdout.rs",
+        "crates/tokmd/tests/tools_integration.rs",
+    ] {
+        require_proofs_once(
+            &[path],
+            "tokmd_tool_schemas",
+            &[
+                "cargo test --locked -p tokmd --lib tool_schema::tests:: --verbose",
+                "cargo test --locked -p tokmd --test cli_tools_e2e --test cli_tools_stdout --test tools_integration --verbose",
+            ],
+        )?;
+    }
+    Ok(())
+}
+
+#[test]
 fn native_source_identity_runs_the_receipt_and_consumer_tests() -> Result<()> {
     for path in [
         "crates/tokmd-core/src/context_git/repository.rs",
@@ -729,6 +788,15 @@ fn affected_cli_recovery_and_determinism_select_their_analysis_tests() -> Result
         require_proof_once(&[path], "tokmd_cli", command)?;
     }
     require_proof_once(&paths, "tokmd_cli", command)
+}
+
+#[test]
+fn affected_browser_zip_guide_selects_the_documentation_check() -> Result<()> {
+    require_proof_once(
+        &["docs/browser-zip-smoke.md"],
+        "user_guides",
+        "cargo xtask docs --check",
+    )
 }
 
 #[test]
@@ -1562,5 +1630,61 @@ fn live_selection_routes_native_asset_encoding_checks() -> Result<()> {
         &["crates/tokmd-scan/src/walk/git.rs"],
         "git_subprocess_boundary",
         "cargo test --locked -p tokmd-scan --test walk_git_path_encoding --verbose",
+    )
+}
+
+#[test]
+fn shared_analysis_readers_select_their_integration_suites() -> Result<()> {
+    for helper in [
+        "xtask/tests/support/analysis.rs",
+        "xtask/tests/support/members.rs",
+    ] {
+        require_proofs_once(
+            &[helper],
+            "proof_control_plane",
+            &[
+                "cargo test -p xtask --test deep_w71 --verbose",
+                "cargo test -p xtask --test xtask_contract_w65 --verbose",
+            ],
+        )?;
+        require_proof_once(
+            &[helper],
+            "xtask_cli_tests",
+            "cargo test --locked -p xtask --test ci_gate_contract_w102 --test coverage_receipt_w95 --test deep_w43 --test deep_xtask_w52 --test xtask_deep_w74 --verbose",
+        )?;
+    }
+    Ok(())
+}
+
+#[test]
+fn analysis_boundary_checker_selects_its_unit_tests() -> Result<()> {
+    require_proof_once(
+        &["xtask/src/tasks/boundaries_check.rs"],
+        "analysis_boundary_checker",
+        "cargo test --locked -p xtask --bin xtask tasks::boundaries_check --verbose",
+    )
+}
+
+#[test]
+fn runner_scratch_modules_select_their_exact_unit_suites() -> Result<()> {
+    require_proof_once(
+        &["xtask/src/tasks/sccache.rs"],
+        "sccache_unit_tests",
+        "cargo test --locked -p xtask --bin xtask tasks::sccache::tests --verbose",
+    )?;
+    require_proof_once(
+        &["xtask/src/tasks/trim_target.rs"],
+        "trim_target_unit_tests",
+        "cargo test --locked -p xtask --bin xtask tasks::trim_target::tests --verbose",
+    )?;
+    Ok(())
+}
+
+#[test]
+fn shared_documentation_reader_selects_both_test_targets() -> Result<()> {
+    require_proof_once(
+        &["xtask/tests/support/docs.rs"],
+        "proof_control_plane",
+        "cargo test --locked -p xtask --test docs_schema_w72 --test docs_w43 --verbose",
     )
 }

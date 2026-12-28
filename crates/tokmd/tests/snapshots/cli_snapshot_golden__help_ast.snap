@@ -88,7 +88,7 @@ Options:
           - json: JSON (compact)
 
       --top <TOP>
-          Show only the top N rows (by code lines), plus an "Other" row if needed. Use 0 to show all rows
+          Show only the top N rows (by code lines), plus a summary row if needed ("Other" unless taken). Use 0 to show all rows
 
       --files
           Include file counts and average lines per file

@@ -1,0 +1,3 @@
+component: Internal
+kind: internal
+body: "Let the lane whitelist, no-panic and Clippy exception checks read dependencies from the CI reference job. Each check still runs on a cache miss."

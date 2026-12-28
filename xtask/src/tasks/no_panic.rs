@@ -165,11 +165,24 @@ fn proposed_entries(findings: &[Finding], allowlist: &AllowlistFile) -> Result<(
     Ok((buf, count))
 }
 
+fn validate_baseline_expiry(value: &str, today: time::Date) -> Result<()> {
+    let expiry = dates::parse_date(value)
+        .with_context(|| format!("parse baseline --expires {value:?} as YYYY-MM-DD"))?;
+    // The shared ledger reader accepts a signed year. New receipts promise
+    // exactly YYYY-MM-DD and preserve the supplied string verbatim.
+    if value.len() != 10 || expiry.to_string() != value {
+        bail!("baseline --expires must use YYYY-MM-DD, got {value:?}");
+    }
+    if expiry <= today {
+        bail!("baseline --expires must be after {today} UTC, got {value}");
+    }
+    Ok(())
+}
+
 pub fn run_baseline(args: NoPanicBaselineArgs) -> Result<()> {
+    validate_baseline_expiry(&args.expires, dates::today())?;
     let root = workspace_root()?;
     let findings = scan_workspace(&root)?;
-    dates::parse_date(&args.expires)
-        .with_context(|| format!("parse baseline expires date {:?}", args.expires))?;
 
     let mut unique_findings: BTreeMap<Identity, Finding> = BTreeMap::new();
     for finding in findings {
@@ -264,12 +277,17 @@ fn write_proposed_entry(buf: &mut String, finding: &Finding, id: usize) {
         "family = {}\n",
         toml_string(finding.family.as_str())
     ));
-    buf.push_str(
-        "classification = \"TODO\"   # production | test_helper | fixture | tooling | ffi\n",
-    );
+    // Only test code is certain enough to suggest. A reviewer picks the rest.
+    let classification = match classify_finding(finding) {
+        ("test_helper", ..) => "test_helper",
+        _ => "TODO",
+    };
+    buf.push_str(&format!(
+        "classification = \"{classification}\"   # production | test_helper | fixture | tooling | ffi\n"
+    ));
     buf.push_str("owner = \"TODO\"\n");
     buf.push_str("explanation = \"TODO: why this panic-family debt is acceptable for now\"\n");
-    buf.push_str("expires = \"TODO\"          # ISO-8601 (e.g. 2026-12-31)\n\n");
+    buf.push_str("expires = \"TODO\"          # future UTC date (YYYY-MM-DD)\n\n");
 
     write_selector_and_last_seen(buf, finding);
 }
@@ -345,7 +363,7 @@ fn classify_finding(finding: &Finding) -> (&'static str, String, &'static str) {
             "fuzz harness fixture; migrate when harness supports fallible setup",
         );
     }
-    if is_test_surface(&path, container) {
+    if finding.test_only || is_test_surface(&path, container) {
         return (
             "test_helper",
             owner_from_path(&path),
@@ -369,6 +387,7 @@ fn classify_finding(finding: &Finding) -> (&'static str, String, &'static str) {
 fn is_test_surface(path: &str, container: &str) -> bool {
     path.contains("/tests/")
         || path.contains("/benches/")
+        || (path.ends_with("/tests.rs") && (path.starts_with("src/") || path.contains("/src/")))
         || container.starts_with("tests::")
         || container.contains("::tests::")
 }
@@ -593,6 +612,10 @@ struct Finding {
     family: Family,
     selector: Selector,
     last_seen: LastSeen,
+    /// Compiled only for tests. Guides classification and is not part of the
+    /// identity or the JSON report.
+    #[serde(skip)]
+    test_only: bool,
 }
 
 impl Finding {
@@ -642,7 +665,9 @@ fn scan_workspace(root: &Path) -> Result<Vec<Finding>> {
     let crate_roots = workspace_member_roots(root)?;
     let canonical_root = root.canonicalize().unwrap_or_else(|_| root.to_path_buf());
     let mut findings = Vec::new();
+    let mut modules = Vec::new();
     let mut seen_files: BTreeSet<PathBuf> = BTreeSet::new();
+    let mut scanned = BTreeSet::new();
 
     for crate_root in &crate_roots {
         for entry in WalkDir::new(crate_root)
@@ -673,10 +698,11 @@ fn scan_workspace(root: &Path) -> Result<Vec<Finding>> {
                 .or_else(|| path.strip_prefix(root).ok().map(PathBuf::from))
                 .unwrap_or_else(|| path.to_path_buf());
             let normalized = normalize_path(&rel);
-            let mut file_findings = scan_file(&normalized, path)?;
-            findings.append(&mut file_findings);
+            scan_file(&normalized, path, &mut findings, &mut modules)?;
+            scanned.insert(normalized);
         }
     }
+    mark_test_only(&mut findings, &modules, &scanned);
     findings.sort_by(|a, b| {
         a.path
             .cmp(&b.path)
@@ -724,24 +750,105 @@ fn is_excluded_dir(name: &std::ffi::OsStr) -> bool {
     )
 }
 
-fn scan_file(rel_path: &Path, abs_path: &Path) -> Result<Vec<Finding>> {
+fn scan_file(
+    rel_path: &Path,
+    abs_path: &Path,
+    findings: &mut Vec<Finding>,
+    modules: &mut Vec<ModuleFile>,
+) -> Result<()> {
     let source = fs::read_to_string(abs_path)
         .with_context(|| format!("read source file {}", abs_path.display()))?;
     let syntax = match syn::parse_file(&source) {
         Ok(syntax) => syntax,
-        Err(_) => return Ok(Vec::new()),
+        Err(_) => return Ok(()),
     };
 
     let mut visitor = PanicVisitor {
         rel_path: rel_path.to_path_buf(),
-        container_stack: Vec::new(),
-        closure_counter: Vec::new(),
-        findings: Vec::new(),
+        test_only: has_test_cfg(&syntax.attrs),
+        ..PanicVisitor::default()
     };
     visitor.visit_file(&syntax);
-    Ok(visitor.findings)
+    findings.append(&mut visitor.findings);
+    modules.append(&mut visitor.modules);
+    Ok(())
 }
 
+/// A `mod name;` item, with the files that may hold its body in lookup order.
+struct ModuleFile {
+    parent: PathBuf,
+    candidates: Vec<PathBuf>,
+    test_only: bool,
+}
+
+/// Marks findings in files that are reachable only through test-only modules.
+///
+/// A file or an identity that is also built outside tests stays unmarked.
+fn mark_test_only(findings: &mut [Finding], modules: &[ModuleFile], files: &BTreeSet<PathBuf>) {
+    let mut declared = BTreeSet::new();
+    let mut children: BTreeMap<&PathBuf, Vec<&PathBuf>> = BTreeMap::new();
+    for module in modules {
+        let Some(file) = module.candidates.iter().find(|path| files.contains(*path)) else {
+            continue;
+        };
+        declared.insert(file);
+        if !module.test_only {
+            children.entry(&module.parent).or_default().push(file);
+        }
+    }
+
+    // Start from the files that no module declares, such as crate roots.
+    let mut pending: Vec<_> = files
+        .iter()
+        .filter(|file| !declared.contains(file))
+        .collect();
+    let mut live = BTreeSet::new();
+    while let Some(file) = pending.pop() {
+        if live.insert(file) {
+            pending.extend(children.get(file).into_iter().flatten());
+        }
+    }
+
+    for finding in findings.iter_mut() {
+        finding.test_only |= !live.contains(&finding.path);
+    }
+    let production: BTreeSet<_> = findings
+        .iter()
+        .filter(|finding| !finding.test_only)
+        .map(Finding::identity)
+        .collect();
+    for finding in findings {
+        finding.test_only &= !production.contains(&finding.identity());
+    }
+}
+
+fn has_test_cfg(attrs: &[syn::Attribute]) -> bool {
+    attrs.iter().any(|attr| {
+        attr.path().is_ident("cfg")
+            && attr
+                .parse_args::<syn::Meta>()
+                .is_ok_and(|predicate| requires_test(&predicate))
+    })
+}
+
+/// Whether a `cfg` predicate can hold only in a test build.
+fn requires_test(predicate: &syn::Meta) -> bool {
+    let syn::Meta::List(list) = predicate else {
+        return matches!(predicate, syn::Meta::Path(path) if path.is_ident("test"));
+    };
+    let Ok(nested) = list.parse_args_with(
+        syn::punctuated::Punctuated::<syn::Meta, syn::Token![,]>::parse_terminated,
+    ) else {
+        return false;
+    };
+    if list.path.is_ident("all") {
+        nested.iter().any(requires_test)
+    } else {
+        list.path.is_ident("any") && !nested.is_empty() && nested.iter().all(requires_test)
+    }
+}
+
+#[derive(Default)]
 struct PanicVisitor {
     rel_path: PathBuf,
     container_stack: Vec<String>,
@@ -750,6 +857,11 @@ struct PanicVisitor {
     /// different identities.
     closure_counter: Vec<u32>,
     findings: Vec<Finding>,
+    /// Inside a module or file that only test builds compile.
+    test_only: bool,
+    /// Names of the enclosing inline modules, which select child folders.
+    inline_modules: Vec<String>,
+    modules: Vec<ModuleFile>,
 }
 
 impl PanicVisitor {
@@ -771,7 +883,65 @@ impl PanicVisitor {
                 line: start.line,
                 column: start.column,
             },
+            test_only: self.test_only,
         });
+    }
+
+    /// Files that may hold the body of `mod name;`, following rustc's lookup.
+    fn module_candidates(&self, item: &syn::ItemMod) -> Vec<PathBuf> {
+        let source_dir = self.rel_path.parent().unwrap_or(Path::new(""));
+        // Crate roots and `mod.rs` keep children beside them. Other modules use
+        // a folder with their own name. A root such as `src/bin/tool.rs` looks
+        // like the latter, so its own folder is the second choice.
+        let mut folders = vec![source_dir.to_path_buf()];
+        if let Some(stem) = self.rel_path.file_stem()
+            && !["lib", "main", "mod"].iter().any(|name| stem == *name)
+        {
+            folders.insert(0, source_dir.join(stem));
+        }
+        for folder in &mut folders {
+            folder.extend(&self.inline_modules);
+        }
+
+        let explicit = item.attrs.iter().find_map(|attr| match &attr.meta {
+            syn::Meta::NameValue(syn::MetaNameValue {
+                path,
+                value:
+                    syn::Expr::Lit(syn::ExprLit {
+                        lit: syn::Lit::Str(value),
+                        ..
+                    }),
+                ..
+            }) if path.is_ident("path") => Some(value.value()),
+            _ => None,
+        });
+        let Some(explicit) = explicit else {
+            let name = item.ident.to_string();
+            return folders
+                .iter()
+                .flat_map(|folder| {
+                    [
+                        folder.join(format!("{name}.rs")),
+                        folder.join(&name).join("mod.rs"),
+                    ]
+                })
+                .collect();
+        };
+        if self.inline_modules.is_empty() {
+            folders = vec![source_dir.to_path_buf()];
+        }
+        for folder in &mut folders {
+            for component in Path::new(&explicit).components() {
+                match component {
+                    std::path::Component::ParentDir => {
+                        folder.pop();
+                    }
+                    std::path::Component::Normal(name) => folder.push(name),
+                    _ => {}
+                }
+            }
+        }
+        folders
     }
 }
 
@@ -854,13 +1024,23 @@ impl<'ast> Visit<'ast> for PanicVisitor {
         // function names collide. File-level module structure is recovered
         // via the path component, but inline modules require explicit
         // tracking.
+        let outer_test_only = self.test_only;
+        self.test_only |= has_test_cfg(&item.attrs);
         if item.content.is_some() {
             self.container_stack.push(item.ident.to_string());
+            self.inline_modules.push(item.ident.to_string());
             syn::visit::visit_item_mod(self, item);
+            self.inline_modules.pop();
             self.container_stack.pop();
         } else {
+            self.modules.push(ModuleFile {
+                parent: self.rel_path.clone(),
+                candidates: self.module_candidates(item),
+                test_only: self.test_only,
+            });
             syn::visit::visit_item_mod(self, item);
         }
+        self.test_only = outer_test_only;
     }
 
     fn visit_expr_method_call(&mut self, call: &'ast syn::ExprMethodCall) {
@@ -1087,13 +1267,20 @@ impl Report {
 }
 
 fn evaluate(findings: &[Finding], allowlist: &AllowlistFile) -> Result<Report> {
+    evaluate_on(findings, allowlist, dates::today())
+}
+
+fn evaluate_on(
+    findings: &[Finding],
+    allowlist: &AllowlistFile,
+    today: time::Date,
+) -> Result<Report> {
     let mut report = Report {
         finding_count: findings.len(),
         ..Report::default()
     };
 
     // Shape validation -------------------------------------------------------
-    let today = dates::today();
     let mut seen_ids: BTreeSet<&str> = BTreeSet::new();
     let mut entry_index: BTreeMap<Identity, &AllowEntry> = BTreeMap::new();
     for entry in &allowlist.allow {
@@ -1232,9 +1419,7 @@ mod tests {
         let syntax = syn::parse_file(source).expect("parse test source");
         let mut visitor = PanicVisitor {
             rel_path: PathBuf::from("test.rs"),
-            container_stack: Vec::new(),
-            closure_counter: Vec::new(),
-            findings: Vec::new(),
+            ..PanicVisitor::default()
         };
         visitor.visit_file(&syntax);
         visitor.findings
@@ -1605,6 +1790,64 @@ receiver_fingerprint = "no::longer::here()"
     }
 
     #[test]
+    fn baseline_requires_a_real_future_day() -> Result<()> {
+        let today = time::macros::date!(2026 - 12 - 31);
+        for invalid in [
+            "",
+            "2026-12-30",
+            "2026-12-31",
+            "2027-02-29",
+            "2027-01-01T00:00:00Z",
+            "+2028-02-29",
+        ] {
+            assert!(
+                validate_baseline_expiry(invalid, today).is_err(),
+                "{invalid}"
+            );
+        }
+        validate_baseline_expiry("2027-01-01", today)?;
+        validate_baseline_expiry("2028-02-29", today)
+    }
+
+    #[test]
+    fn saved_entry_is_valid_through_its_last_utc_day_in_both_modes() -> Result<()> {
+        let findings = parse("fn f() { x.unwrap(); }");
+        let allowlist: AllowlistFile = toml::from_str(
+            r#"
+schema_version = "0.3"
+[[allow]]
+id = "panic-0003"
+path = "test.rs"
+family = "unwrap"
+classification = "test_helper"
+owner = "xtask"
+explanation = "Isolated fixture for the year boundary"
+expires = "2026-12-31"
+
+[allow.selector]
+kind = "method_call"
+container = "f"
+callee = "unwrap"
+receiver_fingerprint = "x"
+"#,
+        )?;
+        let last = evaluate_on(&findings, &allowlist, time::macros::date!(2026 - 12 - 31))?;
+        assert_eq!(last.matched_count, 1);
+        assert!(
+            !last.has_errors() && !last.has_blocking_errors(),
+            "{last:?}"
+        );
+
+        let next = evaluate_on(&findings, &allowlist, time::macros::date!(2027 - 01 - 01))?;
+        assert_eq!(next.matched_count, 1);
+        assert_eq!(next.expired.len(), 1);
+        assert_eq!(next.error_count(), 1);
+        assert_eq!(next.blocking_error_count(), 1);
+        assert!(next.has_errors() && next.has_blocking_errors(), "{next:?}");
+        Ok(())
+    }
+
+    #[test]
     fn flags_expired_entry() {
         let allowlist_toml = r#"
 schema_version = "0.3"
@@ -1724,6 +1967,7 @@ unknown = "ignored would hide typos"
                 receiver_fingerprint: "x".to_string(),
             },
             last_seen: LastSeen { line: 1, column: 1 },
+            test_only: false,
         }
     }
 

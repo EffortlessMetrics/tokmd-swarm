@@ -12,6 +12,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use crate::cli;
 use anyhow::{Context, Result, ensure};
+use tokmd_analysis::__cli::ScanRoots;
 use tokmd_model as model;
 use tokmd_scan::__cli::{self as scan, DestinationError};
 use tokmd_types::{FileKind, HANDOFF_SCHEMA_VERSION, HandoffManifest, ToolInfo};
@@ -130,6 +131,7 @@ fn handle_with_selection(
         git_scores.as_ref(),
         &context_pack::SelectOptions {
             sources: &sources,
+            roots: ScanRoots::new(&paths, Some(Path::new("."))).with_sources(&sources),
             no_smart_exclude: args.no_smart_exclude,
             max_file_pct: args.max_file_pct,
             max_file_tokens: args.max_file_tokens,
@@ -174,14 +176,18 @@ fn check_output_directory(args: &cli::HandoffArgs) -> Result<()> {
                     args.out_dir.display()
                 ))
             };
-            let mut entries = args.out_dir.read_dir().with_context(inspect)?;
-            ensure!(
-                entries.next().transpose().with_context(inspect)?.is_none(),
-                DestinationError(format!(
-                    "Output directory is not empty: {}. Use --force to overwrite.",
-                    args.out_dir.display()
-                ))
-            );
+            for entry in args.out_dir.read_dir().with_context(inspect)? {
+                ensure!(
+                    entry.with_context(inspect)?.file_name() == crate::bundle_generation::STAGE,
+                    DestinationError(format!(
+                        "Output directory is not empty: {}. Use --force to overwrite.",
+                        args.out_dir.display()
+                    ))
+                );
+                // Only an abandoned reservation may be left behind. The
+                // publisher checks the contents again under its own lock.
+                crate::receipt_input::ensure_available(&args.out_dir)?;
+            }
         }
     }
 
@@ -263,7 +269,8 @@ impl PreparedBundle<'_> {
                 intelligence_preset: &intelligence_preset,
                 total_files,
                 selected: &selected,
-                omissions: payloads.omissions,
+                reads: payloads.reads,
+                code_bytes: payloads.code_bytes,
                 links: &link_inputs,
             },
         )?;
@@ -339,6 +346,9 @@ impl PreparedBundle<'_> {
             "  - Files: {}/{} bundled",
             bundled_files, manifest.total_files
         ));
+        if let Some(summary) = output::omission_summary(payloads.reads) {
+            crate::diagnostic(format_args!("  - {summary}"));
+        }
 
         Ok(())
     }

@@ -40,34 +40,29 @@ pub(crate) fn write_to_destination(
     select_result: &SelectResult,
 ) -> Result<usize> {
     let selected = &select_result.selected;
-    match args.output_mode {
-        cli::ContextOutput::Bundle => write_bundle_to_destination(args, sources, select_result),
-        cli::ContextOutput::List | cli::ContextOutput::Json => {
-            let content = match args.output_mode {
-                cli::ContextOutput::List => {
-                    format_list_output(selected, budget, used_tokens, utilization, args.strategy)
-                }
-                cli::ContextOutput::Json => format_json_output(
-                    selected,
-                    budget,
-                    used_tokens,
-                    utilization,
-                    args,
-                    select_result,
-                )?,
-                cli::ContextOutput::Bundle => unreachable!(),
-            };
-            let total_bytes = content.len();
-
-            if let Some(ref out_path) = args.output {
-                write_output_file(out_path, &content, args.force)?;
-            } else {
-                crate::stdout::bytes("context report", content)?;
-            }
-
-            Ok(total_bytes)
+    let content = match args.output_mode {
+        cli::ContextOutput::Bundle => {
+            return write_bundle_to_destination(args, sources, select_result);
         }
+        cli::ContextOutput::List => {
+            format_list_output(selected, budget, used_tokens, utilization, args.strategy)
+        }
+        cli::ContextOutput::Json => format_json_output(
+            selected,
+            budget,
+            used_tokens,
+            utilization,
+            args,
+            select_result,
+        )?,
+    };
+    let total_bytes = content.len();
+    if let Some(ref out_path) = args.output {
+        write_output_file(out_path, &content, args.force)?;
+    } else {
+        crate::stdout::bytes("context report", content)?;
     }
+    Ok(total_bytes)
 }
 
 /// Append a context JSONL log record.

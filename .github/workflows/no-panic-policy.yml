@@ -59,7 +59,8 @@ jobs:
         if: ${{ (github.event_name != 'pull_request' || steps.phase_budget_3.outcome == 'success') }}
         timeout-minutes: ${{ github.event_name == 'pull_request' && fromJSON(steps.phase_budget_3.outputs.minutes || '1') || 360 }}
         with:
-          save-if: ${{ github.ref == 'refs/heads/main' }}
+          shared-key: ci-gate-contract-reference
+          save-if: 'false'
 
       - name: Allocate phase 4 budget
         id: phase_budget_4
@@ -83,10 +84,9 @@ jobs:
             echo ""
             echo "Strict gate passed."
             echo ""
-            echo "Baseline generation command (run when panic-family debt changes):"
-            echo '```'
-            echo "cargo xtask no-panic-baseline --receipt-output policy/no-panic-baseline-receipt.json"
-            echo '```'
+            echo "Remove obsolete records and review remaining exceptions with their owners."
+            echo 'For new findings, run `cargo xtask no-panic-propose` and review the proposed entries.'
+            echo "See docs/NO_PANIC_POLICY.md for expiry and review steps."
             echo ""
             echo '```'
             cat target/tokmd/reports/no-panic-stderr.txt

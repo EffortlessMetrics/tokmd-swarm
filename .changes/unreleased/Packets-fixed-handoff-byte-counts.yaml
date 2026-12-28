@@ -1,0 +1,3 @@
+component: Packets
+kind: fixed
+body: "Separate measured reads and code.txt size from handoff estimates. Show omitted bytes in the CLI and warn when no source text remains."

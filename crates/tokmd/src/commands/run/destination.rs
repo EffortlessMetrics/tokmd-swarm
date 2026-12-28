@@ -117,11 +117,13 @@ fn mixed_collection_outputs(collection: PathBuf, roots: &[PathBuf]) -> Result<Ve
         crate::receipt_input::ensure_available(&dir)?;
         for entry in entries.flatten() {
             let path = entry.path();
-            if !entry.file_type().is_ok_and(|kind| kind.is_dir())
-                || matches!(
-                    entry.file_name().to_str(),
-                    Some(".git" | crate::bundle_generation::STAGE)
-                )
+            let is_dir = entry.file_type().is_ok_and(|kind| kind.is_dir());
+            if is_dir && entry.file_name() == crate::bundle_generation::STAGE {
+                outputs.push(path);
+                continue;
+            }
+            if !is_dir
+                || entry.file_name() == ".git"
                 || !roots
                     .iter()
                     .any(|root| path.starts_with(root) || root.starts_with(&path))
@@ -135,6 +137,7 @@ fn mixed_collection_outputs(collection: PathBuf, roots: &[PathBuf]) -> Result<Ve
         }
     }
     outputs.sort();
+    outputs.dedup();
     Ok(outputs)
 }
 

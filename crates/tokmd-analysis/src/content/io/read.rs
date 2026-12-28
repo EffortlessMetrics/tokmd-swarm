@@ -37,34 +37,70 @@ pub(super) fn read_head_tail(path: &Path, max_bytes: usize) -> Result<Vec<u8>> {
     if max_bytes == 0 {
         return Ok(Vec::new());
     }
-    let mut file =
-        File::open(path).with_context(|| format!("Failed to open {}", path.display()))?;
+    let file = File::open(path).with_context(|| format!("Failed to open {}", path.display()))?;
     let size = file
         .metadata()
         .with_context(|| format!("Failed to get metadata for {}", path.display()))?
         .len();
+    read_head_tail_from(file, size, max_bytes)
+}
+
+#[cfg_attr(not(fuzzing), cfg(any(test, feature = "walk")))]
+fn read_head_tail_from(file: impl Read + Seek, size: u64, max_bytes: usize) -> Result<Vec<u8>> {
+    // The receipt stores a u32 length, and a byte buffer must fit in isize.
+    // Bound the effective sample, not an unrestricted request for a tiny file.
+    let ceiling = (u32::MAX as usize).min(isize::MAX as usize);
+    read_bounded_sample(file, size, max_bytes, ceiling)
+}
+
+#[cfg_attr(not(fuzzing), cfg(any(test, feature = "walk")))]
+fn read_bounded_sample(
+    mut file: impl Read + Seek,
+    size: u64,
+    max_bytes: usize,
+    ceiling: usize,
+) -> Result<Vec<u8>> {
+    let requested = size.min(max_bytes as u64);
+    anyhow::ensure!(
+        requested <= ceiling as u64,
+        "entropy sample of {requested} bytes exceeds the {ceiling}-byte limit. Lower --max-file-bytes or --max-bytes"
+    );
     if size <= max_bytes as u64 {
-        return read_head_from(&mut file, max_bytes, &mut 0);
+        return read_entropy_prefix(file, max_bytes, ceiling);
     }
 
-    let half = max_bytes / 2;
-    let head_len = half.max(1);
-    let tail_len = max_bytes.saturating_sub(head_len);
-
-    let mut head = vec![0u8; head_len];
-    file.read_exact(&mut head)?;
-
-    if tail_len == 0 {
-        return Ok(head);
+    // Reserve once so combining the head and tail cannot need a second buffer.
+    let mut sample = Vec::new();
+    sample
+        .try_reserve_exact(max_bytes)
+        .context("cannot reserve entropy sample")?;
+    sample.resize(max_bytes, 0);
+    let (head, tail) = sample
+        .split_at_mut_checked((max_bytes / 2).max(1))
+        .context("invalid entropy sample split")?;
+    file.read_exact(head)?;
+    if !tail.is_empty() {
+        file.seek(SeekFrom::Start(size.saturating_sub(tail.len() as u64)))?;
+        file.read_exact(tail)?;
     }
+    Ok(sample)
+}
 
-    let tail_start = size.saturating_sub(tail_len as u64);
-    file.seek(SeekFrom::Start(tail_start))?;
-    let mut tail = vec![0u8; tail_len];
-    file.read_exact(&mut tail)?;
-
-    head.extend_from_slice(&tail);
-    Ok(head)
+#[cfg_attr(not(fuzzing), cfg(any(test, feature = "walk")))]
+fn read_entropy_prefix(mut file: impl Read, max_bytes: usize, ceiling: usize) -> Result<Vec<u8>> {
+    let bytes = read_head_from(&mut file, max_bytes.min(ceiling), &mut 0)?;
+    // A file can grow after metadata was read. Probe only when the caller
+    // allowed more bytes than we can represent, never beyond that allowance.
+    if max_bytes > ceiling && bytes.len() == ceiling {
+        match file.read_exact(&mut [0]) {
+            Err(error) if error.kind() == std::io::ErrorKind::UnexpectedEof => {}
+            Err(error) => return Err(error.into()),
+            Ok(()) => anyhow::bail!(
+                "entropy sample grew beyond the {ceiling}-byte limit. Lower --max-file-bytes or --max-bytes"
+            ),
+        }
+    }
+    Ok(bytes)
 }
 
 #[cfg(test)]
@@ -217,6 +253,75 @@ mod tests {
 
         let bytes = read_head(&path, 5).unwrap();
         assert_eq!(bytes, b"hello");
+    }
+
+    #[test]
+    fn entropy_rejects_an_unrepresentable_sample_before_reading() -> Result<()> {
+        let too_many = (u32::MAX as usize).min(isize::MAX as usize) + 1;
+        // Only metadata is large. No file or buffer of this size is needed.
+        let mut tiny = std::io::Cursor::new(b"tiny");
+        let error = read_head_tail_from(&mut tiny, too_many as u64, too_many)
+            .err()
+            .context("accepted an unrepresentable entropy sample")?;
+        assert!(error.to_string().contains("--max-file-bytes"));
+        assert_eq!(tiny.position(), 0);
+        Ok(())
+    }
+
+    #[test]
+    fn entropy_checks_split_samples_and_preserves_small_limits() -> Result<()> {
+        let mut tiny = std::io::Cursor::new(b"tiny");
+        // Even if the guard regresses, a split must never allocate GiBs in a test.
+        let error = read_bounded_sample(&mut tiny, u64::MAX, 5, 4)
+            .err()
+            .context("accepted a split larger than the receipt limit")?;
+        assert!(
+            error
+                .to_string()
+                .contains("entropy sample of 5 bytes exceeds the 4-byte limit")
+        );
+        assert_eq!(tiny.position(), 0);
+        assert_eq!(read_head_tail_from(&mut tiny, u64::MAX, 1)?, b"t");
+        assert_eq!(
+            read_bounded_sample(std::io::Cursor::new(b"tiny"), 5, 5, 5)?,
+            b"tiny"
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn entropy_detects_growth_beyond_the_receipt_limit() -> Result<()> {
+        let mut grown = std::io::Cursor::new(b"longer");
+        let error = read_entropy_prefix(&mut grown, 6, 4)
+            .err()
+            .context("silently clipped a growing file")?;
+        assert!(error.to_string().contains("--max-file-bytes"));
+        assert_eq!(grown.position(), 5);
+
+        let mut capped = std::io::Cursor::new(b"longer");
+        assert_eq!(read_entropy_prefix(&mut capped, 4, 4)?, b"long");
+        assert_eq!(capped.position(), 4);
+        assert_eq!(
+            read_entropy_prefix(std::io::Cursor::new(b"tiny"), 6, 4)?,
+            b"tiny"
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn entropy_propagates_a_failed_growth_probe() -> Result<()> {
+        struct Broken;
+        impl Read for Broken {
+            fn read(&mut self, _: &mut [u8]) -> std::io::Result<usize> {
+                Err(std::io::Error::other("sample probe failed"))
+            }
+        }
+        let reader = std::io::Cursor::new(b"tiny").chain(Broken);
+        let error = read_entropy_prefix(reader, 5, 4)
+            .err()
+            .context("lost a failed entropy probe")?;
+        assert_eq!(error.to_string(), "sample probe failed");
+        Ok(())
     }
 
     #[test]

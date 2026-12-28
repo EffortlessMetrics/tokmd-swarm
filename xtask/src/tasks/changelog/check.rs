@@ -1,5 +1,7 @@
 //! Read-only historical import and explicit Changie batch previews.
 
+mod release;
+
 use super::{FRAGMENT_DIRECTORY, repository_root, validate_fragment};
 use crate::{cli::ChangelogCheckArgs, tasks::dates};
 use anyhow::{Context, Result, ensure};
@@ -17,6 +19,13 @@ const COMPARE: &str = "https://github.com/EffortlessMetrics/tokmd/compare";
 const HISTORY: &str = "ca1fd54ebdee7b9432bb7438b4c4d4979c6206c7f8948e113439fe2a3843eabc";
 const CONFIG: &str = "f0f1954a486bfae37aabb4db165497fda74b7e50d003af66875351e7237504af";
 
+/// Render a verified source checkout without invoking Changie or printing the body.
+pub(crate) fn release_body(root: &Path, tag: &str) -> Result<String> {
+    let staged = tempfile::tempdir().context("prepare disposable changelog copy")?;
+    let (_, latest) = prepare(root, staged.path(), None)?;
+    release::render(root, &latest, tag)
+}
+
 pub(crate) fn run(args: ChangelogCheckArgs) -> Result<()> {
     let root = repository_root()?;
     let staged = tempfile::tempdir().context("prepare disposable changelog copy")?;
@@ -33,7 +42,9 @@ pub(crate) fn run(args: ChangelogCheckArgs) -> Result<()> {
             "pinned Changie output differs from CHANGELOG.md"
         );
     }
-    if let Some(version) = args.batch {
+    if let Some(tag) = args.release_tag {
+        print!("{}", release::render(&root, &latest, &tag)?);
+    } else if let Some(version) = args.batch {
         let notes = changie(
             staged.path(),
             &["batch", &version, "--allow-no-changes=false", "--dry-run"],
@@ -140,29 +151,38 @@ fn references(text: &str) -> Result<BTreeMap<String, &str>> {
     Ok(links)
 }
 
+// Match the same nested list and quote markers in fragment validation
+// and release copy. Allow an ordered marker by itself to be empty.
+fn note_body(line: &str) -> &str {
+    let mut body = line.trim();
+    while !body.is_empty() {
+        if let Some(rest) = body.strip_prefix('>') {
+            body = rest.trim_start();
+            continue;
+        }
+        let digits = body.trim_start_matches(|c: char| c.is_ascii_digit());
+        let rest = if digits.len() < body.len() {
+            digits.strip_prefix(['.', ')'])
+        } else {
+            body.strip_prefix(['-', '+', '*'])
+        };
+        if let Some(rest) = rest.filter(|rest| {
+            rest.starts_with([' ', '\t']) || (rest.is_empty() && digits.len() < body.len())
+        }) {
+            body = rest.trim_start();
+        } else {
+            break;
+        }
+    }
+    body
+}
+
 // Changie inserts the decoded body after "- " without Markdown escaping.
 // Keep inline links, code and wrapped prose. Look through list and quote
 // markers because a nested definition can shadow a historical heading.
 pub(super) fn validate_note(text: &str) -> Result<()> {
     for line in text.split(['\r', '\n']) {
-        let mut body = line.trim();
-        while !body.is_empty() {
-            if let Some(rest) = body.strip_prefix('>') {
-                body = rest.trim_start();
-                continue;
-            }
-            let digits = body.trim_start_matches(|c: char| c.is_ascii_digit());
-            let rest = if digits.len() < body.len() {
-                digits.strip_prefix(['.', ')'])
-            } else {
-                body.strip_prefix(['-', '+', '*'])
-            };
-            if let Some(rest) = rest.filter(|rest| rest.starts_with([' ', '\t'])) {
-                body = rest.trim_start();
-            } else {
-                break;
-            }
-        }
+        let body = note_body(line);
         if body.is_empty() {
             continue;
         }
@@ -462,7 +482,7 @@ fn check_bullets(notes: &str, mut bullets: Vec<(&str, String)>) -> Result<()> {
 mod tests {
     use super::*;
 
-    fn sample() -> Result<tempfile::TempDir> {
+    pub(super) fn sample() -> Result<tempfile::TempDir> {
         let root = tempfile::tempdir()?;
         let here = root.path();
         fs::create_dir_all(here.join(FRAGMENT_DIRECTORY))?;
@@ -501,6 +521,89 @@ mod tests {
     #[test]
     fn checked_in_release_history_is_current() -> Result<()> {
         preview(&Path::new(env!("CARGO_MANIFEST_DIR")).join(".."), None)?;
+        Ok(())
+    }
+
+    fn retained_release_notes(root: &Path) -> Result<String> {
+        let changelog = preview(root, None)?;
+        let header = read(&root.join(".changes/header.tpl.md"))?;
+        // Batching clears Unreleased. Only version files and decoded fragment
+        // bodies can carry schema assignments into the next changelog.
+        let mut retained = changelog
+            .strip_prefix(&header)
+            .context("missing changelog header")?
+            .to_owned();
+        for entry in fs::read_dir(root.join(FRAGMENT_DIRECTORY))? {
+            let path = entry?.path();
+            if path.extension().is_some_and(|ext| ext == "yaml") {
+                let content = read(&path)?;
+                let fields = super::super::fragment_fields(&content)?;
+                retained.push('\n');
+                retained.push_str(fields.get("body").context("missing body")?);
+            }
+        }
+        Ok(retained)
+    }
+
+    fn has_assignment(notes: &str, assignment: &str) -> bool {
+        let identifier = |ch: char| ch.is_ascii_alphanumeric() || ch == '_';
+        notes.match_indices(assignment).any(|(pos, text)| {
+            notes
+                .get(..pos)
+                .is_some_and(|before| !before.ends_with(identifier))
+                && notes
+                    .get(pos + text.len()..)
+                    .is_some_and(|after| !after.starts_with(identifier))
+        })
+    }
+
+    #[test]
+    fn extended_schema_versions_survive_batching() -> Result<()> {
+        let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
+        let retained = retained_release_notes(&root)?;
+        // Mirror docs_schema_w72 without relying on how Unreleased is worded.
+        for name in [
+            "COCKPIT_SCHEMA_VERSION",
+            "CONTEXT_SCHEMA_VERSION",
+            "CONTEXT_BUNDLE_SCHEMA_VERSION",
+            "HANDOFF_SCHEMA_VERSION",
+            "TOOL_SCHEMA_VERSION",
+        ] {
+            let version = crate::tasks::bump::current_schema_version(&root, name)?;
+            let assignment = format!("{name} = {version}");
+            ensure!(
+                has_assignment(&retained, &assignment),
+                "the next changelog would omit {assignment}, add it to a release fragment"
+            );
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn schema_retention_uses_bodies_and_ignores_header_formatting() -> Result<()> {
+        let source = sample()?;
+        let root = source.path();
+        let header = root.join(".changes/header.tpl.md");
+        let history = read(&root.join(".changes/1.15.0.md"))?;
+        let text = "## [Unreleased]\n\n- DEMO_SCHEMA_VERSION = 2\n- `FUTURE_SCHEMA_VERSION = 3`\n";
+        fs::write(header, text)?;
+        fs::write(root.join("CHANGELOG.md"), format!("{text}\n{history}"))?;
+
+        let note = root.join(FRAGMENT_DIRECTORY).join("client.yaml");
+        let assignment = "DEMO_SCHEMA_VERSION = 2";
+        for (body, expected) in [
+            ("DEMO_SCHEMA_VERSION = 20", false),
+            ("OTHER_DEMO_SCHEMA_VERSION = 2", false),
+            (assignment, true),
+        ] {
+            fs::write(
+                &note,
+                format!("component: CLI\nkind: documentation\nbody: {body}\n"),
+            )?;
+            let retained = retained_release_notes(root)?;
+            ensure!(has_assignment(&retained, assignment) == expected);
+            ensure!(!retained.contains("FUTURE_SCHEMA_VERSION"));
+        }
         Ok(())
     }
 
@@ -565,7 +668,7 @@ mod tests {
         ensure!(preview(root, Some("1.15.1")).is_err());
         Ok(())
     }
-    fn install(root: &Path, version: &str, contents: &str) -> Result<()> {
+    pub(super) fn install(root: &Path, version: &str, contents: &str) -> Result<()> {
         let file = root.join(".changes/1.15.0.md");
         let history = read(&file)?.replace("v1.15.0...main", &format!("v{version}...main"));
         fs::write(file, &history)?;

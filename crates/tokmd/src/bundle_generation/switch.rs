@@ -1,7 +1,7 @@
 //! Withdraw the previous manifest first and advertise the new one last.
 use super::{DestinationError, Generation, StagedWriter, boundary, recovery_name};
 use anyhow::{Result, bail, ensure};
-use std::fs::{self, File};
+use std::fs::{self, File, TryLockError};
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 
@@ -9,6 +9,7 @@ use std::path::{Path, PathBuf};
 struct Switch<'a> {
     dest: &'a Path,
     stage: &'a Path,
+    standalone: bool,
     saved: Vec<&'a str>,
     installed: Vec<&'a str>,
     rewritten: Vec<&'a str>,
@@ -28,11 +29,17 @@ pub(super) fn replace_and_retire(
     let mut switch = Switch {
         dest: &generation.dest,
         stage: &generation.stage,
+        standalone: generation.single.is_some(),
         saved: Vec::with_capacity(names.len() + retired.len()),
         installed: Vec::with_capacity(names.len()),
         rewritten: Vec::with_capacity(names.len()),
     };
 
+    if let Some(owner) = &generation.owner {
+        // Resizing through a renamed handle fails on Windows drives in WSL.
+        ensure_single_link(owner)?;
+        (&*owner).write_all(b"x")?;
+    }
     // On an interrupted switch or a failed recovery, leave the reservation and backups intact.
     generation.keep = true;
     let result = switch.apply(names, retired);
@@ -112,7 +119,9 @@ impl<'a> Switch<'a> {
     }
 
     fn install(&mut self, name: &'a str) -> Result<()> {
-        let staged = self.stage.join(name);
+        let staged = self
+            .stage
+            .join(if self.standalone { super::REPORT } else { name });
         let source = if self.saved.contains(&name) {
             let path = self.original(name);
             overwrite_existing(&staged, &path, || self.rewritten.push(name))?;
@@ -123,6 +132,17 @@ impl<'a> Switch<'a> {
         let dest = self.dest.join(name);
         fs::rename(source, &dest)?;
         self.installed.push(name);
+        // A rename keeps the private staging ACL. Give a new file the access
+        // its directory grants. A replaced file already has its own ACL back.
+        #[cfg(windows)]
+        if !self.saved.contains(&name) {
+            super::icacls(&dest, &["/reset"])?;
+            // A directory without inheritable entries leaves an empty ACL.
+            let opened = File::options().read(true).write(true).open(&dest);
+            if opened.is_err_and(|error| error.kind() == io::ErrorKind::PermissionDenied) {
+                super::icacls(&dest, &["/grant", "*S-1-3-4:F"])?;
+            }
+        }
         boundary("install", &dest)?;
         Ok(())
     }
@@ -147,25 +167,33 @@ impl<'a> Switch<'a> {
 }
 
 fn overwrite_existing(source: &Path, dest: &Path, before_write: impl FnOnce()) -> io::Result<()> {
+    overwrite_with_lock(source, dest, before_write, File::try_lock)
+}
+
+fn overwrite_with_lock(
+    source: &Path,
+    dest: &Path,
+    before_write: impl FnOnce(),
+    lock: impl FnOnce(&File) -> Result<(), TryLockError>,
+) -> io::Result<()> {
     let mut input = File::open(source)?;
     let file = File::options().write(true).open(dest)?;
     // Renaming a file does not invalidate an open reader. Acquire its lock
     // before truncation, leaving a busy original intact for a simple rename.
-    file.try_lock().map_err(|err| {
-        let err = io::Error::from(err);
-        let retry = if err.kind() == io::ErrorKind::WouldBlock {
-            ". Retry after readers have finished"
-        } else {
-            ""
-        };
-        io::Error::new(
-            err.kind(),
-            format!(
-                "Cannot lock {} for replacement: {err}{retry}",
-                dest.display()
-            ),
-        )
-    })?;
+    let locked = match lock(&file) {
+        Ok(()) => true,
+        Err(TryLockError::WouldBlock) => {
+            return Err(io::Error::new(
+                io::ErrorKind::WouldBlock,
+                format!(
+                    "Cannot lock {} for replacement. Retry after readers have finished",
+                    dest.display()
+                ),
+            ));
+        }
+        Err(TryLockError::Error(error)) if error.kind() == io::ErrorKind::Unsupported => false,
+        Err(TryLockError::Error(error)) => return Err(error),
+    };
     before_write();
     let mut output = StagedWriter { file, path: dest };
     let written = output
@@ -175,7 +203,7 @@ fn overwrite_existing(source: &Path, dest: &Path, before_write: impl FnOnce()) -
         .and_then(|_| output.flush());
     // A fork in another thread can retain the open file until exec. Release
     // the lock explicitly even on a failed write so rollback can reacquire it.
-    written.and(output.file.unlock())?;
+    written.and(if locked { output.file.unlock() } else { Ok(()) })?;
     drop(output);
     verify_copy(source, dest)
 }
@@ -197,25 +225,76 @@ fn verify_copy(source: &Path, dest: &Path) -> io::Result<()> {
     Ok(())
 }
 
-fn ensure_single_link(file: &File) -> Result<()> {
+pub(super) fn has_single_link(file: &File) -> io::Result<bool> {
     #[cfg(unix)]
     {
         use std::os::unix::fs::MetadataExt;
         let metadata = file.metadata()?;
-        ensure!(
-            metadata.nlink() == 1 && metadata.mode() & 0o7000 == 0,
-            "Refusing to rewrite a multiply-linked or special-mode artifact"
-        );
+        Ok(metadata.nlink() == 1 && metadata.mode() & 0o7000 == 0)
     }
     #[cfg(windows)]
-    ensure!(
-        winapi_util::file::information(file)?.number_of_links() == 1,
-        "Refusing to rewrite a multiply-linked artifact"
-    );
+    {
+        Ok(winapi_util::file::information(file)?.number_of_links() == 1)
+    }
     #[cfg(not(any(unix, windows)))]
     {
         let _ = file;
-        bail!("Cannot verify output file links on this platform");
+        Err(io::Error::new(
+            io::ErrorKind::Unsupported,
+            "Cannot verify output file links on this platform",
+        ))
     }
+}
+
+pub(super) fn ensure_single_link(file: &File) -> Result<()> {
+    ensure!(
+        has_single_link(file)?,
+        "Refusing to rewrite a multiply-linked or special-mode artifact"
+    );
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn only_unsupported_locking_allows_replacement_without_a_lock() -> Result<()> {
+        let root = tempfile::tempdir()?;
+        let source = root.path().join("new");
+        let dest = root.path().join("saved");
+        fs::write(&source, b"updated")?;
+        fs::write(&dest, b"retain this")?;
+        for kind in [
+            io::ErrorKind::PermissionDenied,
+            io::ErrorKind::Other,
+            io::ErrorKind::WouldBlock,
+        ] {
+            let mut started = false;
+            let result = overwrite_with_lock(
+                &source,
+                &dest,
+                || started = true,
+                |_| {
+                    if kind == io::ErrorKind::WouldBlock {
+                        Err(TryLockError::WouldBlock)
+                    } else {
+                        Err(TryLockError::Error(kind.into()))
+                    }
+                },
+            );
+            assert_eq!(result.err().map(|error| error.kind()), Some(kind));
+            assert!(!started);
+            assert_eq!(fs::read(&dest)?, b"retain this");
+        }
+        let mut started = false;
+        overwrite_with_lock(
+            &source,
+            &dest,
+            || started = true,
+            |_| Err(TryLockError::Error(io::ErrorKind::Unsupported.into())),
+        )?;
+        assert!(started);
+        assert_eq!(fs::read(&dest)?, b"updated");
+        Ok(())
+    }
 }

@@ -635,3 +635,44 @@ fn custom_index_names_are_replaceable_and_stdout_matches_disk() -> anyhow::Resul
     }
     Ok(())
 }
+
+#[test]
+fn a_complete_packet_can_be_indexed_under_the_public_name_owner_lock() -> anyhow::Result<()> {
+    if !common::git_available() {
+        return Ok(());
+    }
+    let dir = init_repo_with_scope();
+    let root = dir.path();
+    write_sensor_artifacts(root, &valid_analyze_json("complete", &[], "bun-ub"));
+    let name = "sensors/tokmd/owner.lock";
+    for _ in 0..2 {
+        let result = Command::from_std(scoped::command(root))
+            .args([
+                "evidence-packet",
+                "--base",
+                "main",
+                "--head",
+                "HEAD",
+                "--output",
+                name,
+                "src/runtime/api/MarkdownObject.rs",
+            ])
+            .timeout(std::time::Duration::from_secs(15))
+            .assert()
+            .success();
+        let bytes = std::fs::read(root.join(name))?;
+        assert_eq!(bytes, result.get_output().stdout);
+        let manifest: Value = serde_json::from_slice(&bytes)?;
+        assert_validates_against_schema(&manifest);
+        assert_eq!(
+            manifest.get("status").and_then(Value::as_str),
+            Some("complete")
+        );
+        assert!(
+            !root
+                .join("sensors/tokmd/.tokmd-bundle-stage")
+                .try_exists()?
+        );
+    }
+    Ok(())
+}

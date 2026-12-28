@@ -287,8 +287,8 @@ fn workflow_contract_by_label(label: &str) -> Option<&'static WorkflowContract> 
     }
 }
 
-fn source_path<'a>(args: &'a ProofWorkflowStatusArgs, role: &str) -> &'a Path {
-    match role {
+fn source_path<'a>(args: &'a ProofWorkflowStatusArgs, role: &str) -> Result<&'a Path> {
+    let path = match role {
         "proof_policy" => &args.proof_policy,
         "proof_plan" => &args.proof_plan,
         "proof_run_summary" => &args.proof_run_summary,
@@ -300,8 +300,9 @@ fn source_path<'a>(args: &'a ProofWorkflowStatusArgs, role: &str) -> &'a Path {
         "proof_execution_artifacts_check" => &args.proof_execution_artifacts_check,
         "proof_executor_observation" => &args.proof_executor_observation,
         "proof_executor_observation_collection" => &args.proof_executor_observation_collection,
-        _ => unreachable!("unknown proof workflow source role: {role}"),
-    }
+        _ => bail!("unknown proof workflow source role: {role}"),
+    };
+    Ok(path)
 }
 
 fn load_sources(
@@ -310,7 +311,7 @@ fn load_sources(
 ) -> Result<Vec<SourceArtifact>> {
     roles
         .iter()
-        .map(|role| load_source_artifact(*role, source_path(args, role.role)))
+        .map(|role| load_source_artifact(*role, source_path(args, role.role)?))
         .collect()
 }
 
@@ -347,10 +348,20 @@ fn policy_guardrails(kind: ProofWorkflowKind, policy: &Value) -> Result<PolicyGu
                 .context("proof policy JSON is missing executor.pr.required")?
         }
     };
-    let codecov_default_upload =
-        bool_at(policy, &["executor", "promotion", "default_codecov_upload"])
-            .or_else(|| bool_at(policy, &["executor", "pr", "codecov_upload"]))
-            .unwrap_or(false);
+    // A disabled promotion default cannot cancel an enabled PR upload.
+    // The policy writer serializes absent optional flags as null.
+    let mut codecov_default_upload = false;
+    for path in [
+        "/executor/promotion/default_codecov_upload",
+        "/executor/pr/codecov_upload",
+    ] {
+        if let Some(value) = policy.pointer(path).filter(|v| !v.is_null()) {
+            let enabled = value
+                .as_bool()
+                .with_context(|| format!("proof policy {path} must be a boolean"))?;
+            codecov_default_upload |= enabled;
+        }
+    }
 
     Ok(PolicyGuardrails {
         required_gate,
@@ -591,6 +602,7 @@ fn validate_source_artifacts(
         .map(|role| (role.role, role.expected_schema))
         .collect();
     let mut seen = BTreeSet::new();
+    let mut paths = BTreeSet::new();
 
     for (index, artifact) in artifacts.iter().enumerate() {
         let Some(object) = artifact.as_object() else {
@@ -606,6 +618,9 @@ fn validate_source_artifacts(
             errors.push(format!("unsupported source artifact role `{role}`"));
         } else if !seen.insert(role.to_owned()) {
             errors.push(format!("duplicate source artifact role `{role}`"));
+        }
+        if !paths.insert(path) {
+            errors.push(format!("duplicate source artifact path `{path}`"));
         }
         if let Err(error) = validate_relative_path_str(path) {
             errors.push(format!("source artifact `{role}` path invalid: {error}"));
@@ -655,6 +670,9 @@ fn validate_command_statuses(
             continue;
         };
         let name = object.get("name").and_then(Value::as_str).unwrap_or("");
+        if !expected_statuses.contains(&name) {
+            errors.push(format!("unsupported command status `{name}`"));
+        }
         let exit_code = object.get("exit_code").and_then(Value::as_i64);
         match exit_code {
             Some(code) if code >= 0 && i32::try_from(code).is_ok() => {
@@ -740,8 +758,14 @@ fn validate_summary(
     }
     for (index, expected) in contract.statuses.iter().enumerate() {
         let Some(command) = commands.get(index).and_then(Value::as_object) else {
+            errors.push(format!("summary.commands[{index}] must be an object"));
             continue;
         };
+        if command.get("label").and_then(Value::as_str) != Some(status_label(expected)) {
+            errors.push(format!(
+                "summary.commands[{index}].label does not match `{expected}`"
+            ));
+        }
         match command.get("status_name").and_then(Value::as_str) {
             Some(actual) if actual == *expected => {}
             Some(actual) => errors.push(format!(
@@ -810,11 +834,17 @@ fn validate_relative_path_str(path: &str) -> Result<()> {
     if path.contains('\\') {
         bail!("source artifact path must use forward slashes");
     }
-    let path = Path::new(path);
+    let raw = path;
+    let path = Path::new(raw);
     if path.is_absolute() {
         bail!("source artifact path must be repo-relative");
     }
-    validate_relative_path_components(path.components(), &path.display().to_string()).map(|_| ())
+    let normalized =
+        validate_relative_path_components(path.components(), &path.display().to_string())?;
+    if normalized != raw {
+        bail!("source artifact path must use normalized repo-relative slashes");
+    }
+    Ok(())
 }
 
 fn validate_relative_path_components<'a>(
@@ -871,7 +901,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn parses_statuses_and_preserves_priority() {
+    fn parses_statuses_and_preserves_priority() -> Result<()> {
         let statuses = parse_command_statuses(
             &[
                 "proof_run_status=0".to_string(),
@@ -880,13 +910,13 @@ mod tests {
             ],
             &FAST_PROOF_REQUIRED_STATUSES,
             FAST_PROOF_RUN_LABEL,
-        )
-        .unwrap();
+        )?;
 
         assert_eq!(
             recommended_exit_code(&statuses, &FAST_PROOF_REQUIRED_STATUSES),
             7
         );
+        Ok(())
     }
 
     #[test]
@@ -903,7 +933,7 @@ mod tests {
     }
 
     #[test]
-    fn scoped_statuses_preserve_executor_priority() {
+    fn scoped_statuses_preserve_executor_priority() -> Result<()> {
         let statuses = parse_command_statuses(
             &[
                 "affected_status=0".to_string(),
@@ -914,12 +944,192 @@ mod tests {
             ],
             &SCOPED_COVERAGE_REQUIRED_STATUSES,
             SCOPED_COVERAGE_EXECUTOR_LABEL,
-        )
-        .unwrap();
+        )?;
 
         assert_eq!(
             recommended_exit_code(&statuses, &SCOPED_COVERAGE_REQUIRED_STATUSES),
             9
         );
+        Ok(())
+    }
+
+    fn status_args() -> ProofWorkflowStatusArgs {
+        ProofWorkflowStatusArgs {
+            workflow_kind: ProofWorkflowKind::FastProofRun,
+            statuses: Vec::new(),
+            proof_policy: "missing/proof_policy.json".into(),
+            proof_plan: "missing/proof_plan.json".into(),
+            proof_run_summary: "missing/proof_run_summary.json".into(),
+            proof_run_artifacts_check: "missing/proof_run_artifacts_check.json".into(),
+            proof_run_observation: "missing/proof_run_observation.json".into(),
+            affected: "missing/affected.json".into(),
+            executor_summary: "missing/executor_summary.json".into(),
+            executor_manifest: "missing/executor_manifest.json".into(),
+            proof_execution_artifacts_check: "missing/proof_execution_artifacts_check.json".into(),
+            proof_executor_observation: "missing/proof_executor_observation.json".into(),
+            proof_executor_observation_collection:
+                "missing/proof_executor_observation_collection.json".into(),
+            json: "missing/status.json".into(),
+            summary_md: None,
+            env_output: None,
+        }
+    }
+
+    #[test]
+    fn every_declared_source_role_resolves_to_its_own_argument() -> Result<()> {
+        let args = status_args();
+        for contract in [&FAST_PROOF_CONTRACT, &SCOPED_COVERAGE_CONTRACT] {
+            for role in contract.sources {
+                let expected = format!("missing/{}.json", role.role);
+                assert_eq!(source_path(&args, role.role)?, Path::new(&expected));
+            }
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn undeclared_source_role_is_an_error() -> Result<()> {
+        const UNKNOWN: &[SourceRole] = &[SourceRole {
+            role: "other",
+            expected_schema: "tokmd.other.v1",
+        }];
+
+        let Err(error) = load_sources(&status_args(), UNKNOWN) else {
+            bail!("an unknown source role should fail");
+        };
+
+        assert_eq!(
+            error.to_string(),
+            "unknown proof workflow source role: other"
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn workflow_status_check_does_not_drop_a_blocking_failure() {
+        for contract in [&FAST_PROOF_CONTRACT, &SCOPED_COVERAGE_CONTRACT] {
+            let mut rows = command_statuses(&BTreeMap::new(), contract.statuses);
+            rows.push(CommandStatus {
+                name: "unexpected".to_owned(),
+                exit_code: 17,
+                blocking: true,
+            });
+            let mut errors = Vec::new();
+            validate_command_statuses(
+                &serde_json::json!({"command_statuses":rows,"recommended_exit_code":0}),
+                contract.statuses,
+                &mut errors,
+            );
+            assert!(
+                errors.iter().any(|e| e.contains("unexpected")),
+                "{errors:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn workflow_status_check_requires_the_summary_command_and_its_label() -> Result<()> {
+        for contract in [&FAST_PROOF_CONTRACT, &SCOPED_COVERAGE_CONTRACT] {
+            let statuses: BTreeMap<_, _> = contract
+                .statuses
+                .iter()
+                .map(|name| ((*name).to_owned(), 0))
+                .collect();
+            let summary = serde_json::to_value(WorkflowSummary {
+                title: contract.title,
+                advisory_note: contract.advisory_note,
+                commands: summary_commands(&statuses, contract.statuses),
+            })?;
+            let mut errors = Vec::new();
+            validate_summary(
+                &serde_json::json!({"summary":summary}),
+                contract,
+                &statuses,
+                &mut errors,
+            );
+            assert!(errors.is_empty(), "{errors:?}");
+            for (field, value) in [
+                ("/commands/0/label", Value::from("different job")),
+                ("/commands/0", Value::Null),
+            ] {
+                let mut bad = summary.clone();
+                *bad.pointer_mut(field).context("first command")? = value;
+                errors.clear();
+                validate_summary(
+                    &serde_json::json!({"summary":bad}),
+                    contract,
+                    &statuses,
+                    &mut errors,
+                );
+                assert!(!errors.is_empty(), "{bad:?}");
+            }
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn workflow_status_does_not_mask_a_pr_upload_with_a_disabled_default() -> Result<()> {
+        let mut policy = serde_json::json!({
+            "proof_run":{"pr":{"required":false}},
+            "executor":{"pr":{"required":false,"codecov_upload":true},
+                        "promotion":{"default_codecov_upload":false}}
+        });
+        for kind in [
+            ProofWorkflowKind::FastProofRun,
+            ProofWorkflowKind::ScopedCoverageExecutor,
+        ] {
+            assert!(policy_guardrails(kind, &policy)?.codecov_default_upload);
+        }
+        let enabled = policy
+            .pointer_mut("/executor/pr/codecov_upload")
+            .context("pr upload")?;
+        *enabled = Value::from("false");
+        assert!(policy_guardrails(ProofWorkflowKind::FastProofRun, &policy).is_err());
+        Ok(())
+    }
+
+    #[test]
+    fn workflow_status_paths_cannot_represent_two_roles() {
+        for role in [&FAST_PROOF_CONTRACT, &SCOPED_COVERAGE_CONTRACT] {
+            let sources:Vec<_>=role.sources.iter().map(|s|serde_json::json!({
+                "role":s.role,"path":"one.json","schema":s.expected_schema,"required":true,"available":true
+            })).collect();
+            let mut errors = Vec::new();
+            validate_source_artifacts(
+                &serde_json::json!({"source_artifacts":sources}),
+                role.sources,
+                &mut errors,
+            );
+            assert!(
+                errors
+                    .iter()
+                    .any(|e| e.contains("duplicate source artifact path")),
+                "{errors:?}"
+            );
+        }
+        assert!(validate_relative_path_str("./one.json").is_err());
+    }
+
+    #[test]
+    fn optional_upload_settings_allow_null_but_never_cancel_true() -> Result<()> {
+        for pr in [Value::Null, Value::Bool(false), Value::Bool(true)] {
+            for default in [Value::Null, Value::Bool(false), Value::Bool(true)] {
+                let policy = serde_json::json!({
+                    "proof_run":{"pr":{"required":false}},
+                    "executor":{"pr":{"required":false,"codecov_upload":pr},
+                                "promotion":{"default_codecov_upload":default}}
+                });
+                for kind in [
+                    ProofWorkflowKind::FastProofRun,
+                    ProofWorkflowKind::ScopedCoverageExecutor,
+                ] {
+                    assert_eq!(
+                        policy_guardrails(kind, &policy)?.codecov_default_upload,
+                        pr.as_bool() == Some(true) || default.as_bool() == Some(true)
+                    );
+                }
+            }
+        }
+        Ok(())
     }
 }

@@ -1,0 +1,3 @@
+component: Release
+kind: fixed
+body: "The publisher rejects receipt paths that lead into tracked directories through target/ aliases. Locks, lock errors and recovery files preserve native file names. Use a file below target/ or outside the worktree."

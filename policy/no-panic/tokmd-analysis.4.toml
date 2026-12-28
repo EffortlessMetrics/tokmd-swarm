@@ -1317,9 +1317,9 @@ column = 25
 id = "panic-8664"
 path = "crates/tokmd-analysis/src/grid/presets.rs"
 family = "expect"
-classification = "production"
+classification = "test_helper"
 owner = "tokmd-analysis"
-explanation = "receipted baseline debt; remove or make fallible before expiry"
+explanation = "test helper; preferred fix is fallible test utilities"
 expires = "2026-12-31"
 
 [allow.selector]
@@ -1350,25 +1350,6 @@ receiver_fingerprint = ""
 [allow.last_seen]
 line = 460
 column = 4
-
-[[allow]]
-id = "panic-8666"
-path = "crates/tokmd-analysis/src/grid/presets.rs"
-family = "element_indexing"
-classification = "production"
-owner = "tokmd-analysis"
-explanation = "receipted baseline debt; remove or make fallible before expiry"
-expires = "2026-12-31"
-
-[allow.selector]
-kind = "indexing"
-container = "preset_plan_for"
-callee = "[]"
-receiver_fingerprint = "PRESET_GRID[i]"
-
-[allow.last_seen]
-line = 455
-column = 11
 
 [[allow]]
 id = "panic-8667"
@@ -3858,44 +3839,6 @@ receiver_fingerprint = "tempfile :: tempdir ()"
 [allow.last_seen]
 line = 252
 column = 14
-
-[[allow]]
-id = "panic-8798"
-path = "crates/tokmd-analysis/src/halstead/tokenizer.rs"
-family = "range_indexing"
-classification = "production"
-owner = "tokmd-analysis"
-explanation = "receipted baseline debt; remove or make fallible before expiry"
-expires = "2026-12-31"
-
-[allow.selector]
-kind = "indexing"
-container = "tokenize_for_halstead"
-callee = "[]"
-receiver_fingerprint = "remaining[.. byte_idx]"
-
-[allow.last_seen]
-line = 53
-column = 37
-
-[[allow]]
-id = "panic-8799"
-path = "crates/tokmd-analysis/src/imports/parser.rs"
-family = "range_indexing"
-classification = "production"
-owner = "tokmd-analysis"
-explanation = "receipted baseline debt; remove or make fallible before expiry"
-expires = "2026-12-31"
-
-[allow.selector]
-kind = "indexing"
-container = "parse_js_imports"
-callee = "[]"
-receiver_fingerprint = "trimmed[idx ..]"
-
-[allow.last_seen]
-line = 66
-column = 50
 
 [[allow]]
 id = "panic-8800"
@@ -23354,101 +23297,6 @@ line = 101
 column = 25
 
 [[allow]]
-id = "panic-9825"
-path = "crates/tokmd-analysis/src/near_dup/fingerprint.rs"
-family = "element_indexing"
-classification = "production"
-owner = "tokmd-analysis"
-explanation = "receipted baseline debt; remove or make fallible before expiry"
-expires = "2026-12-31"
-
-[allow.selector]
-kind = "indexing"
-container = "winnow"
-callee = "[]"
-receiver_fingerprint = "window[0]"
-
-[allow.last_seen]
-line = 83
-column = 26
-
-[[allow]]
-id = "panic-9826"
-path = "crates/tokmd-analysis/src/near_dup/fingerprint.rs"
-family = "range_indexing"
-classification = "production"
-owner = "tokmd-analysis"
-explanation = "receipted baseline debt; remove or make fallible before expiry"
-expires = "2026-12-31"
-
-[allow.selector]
-kind = "indexing"
-container = "tokenize"
-callee = "[]"
-receiver_fingerprint = "text[s .. i]"
-
-[allow.last_seen]
-line = 39
-column = 29
-
-[[allow]]
-id = "panic-9827"
-path = "crates/tokmd-analysis/src/near_dup/fingerprint.rs"
-family = "range_indexing"
-classification = "production"
-owner = "tokmd-analysis"
-explanation = "receipted baseline debt; remove or make fallible before expiry"
-expires = "2026-12-31"
-
-[allow.selector]
-kind = "indexing"
-container = "tokenize"
-callee = "[]"
-receiver_fingerprint = "text[s ..]"
-
-[allow.last_seen]
-line = 46
-column = 21
-
-[[allow]]
-id = "panic-9828"
-path = "crates/tokmd-analysis/src/near_dup/fingerprint.rs"
-family = "range_indexing"
-classification = "production"
-owner = "tokmd-analysis"
-explanation = "receipted baseline debt; remove or make fallible before expiry"
-expires = "2026-12-31"
-
-[allow.selector]
-kind = "indexing"
-container = "winnow"
-callee = "[]"
-receiver_fingerprint = "hashes[window_start .. window_start + W]"
-
-[allow.last_seen]
-line = 82
-column = 22
-
-[[allow]]
-id = "panic-9829"
-path = "crates/tokmd-analysis/src/near_dup/fingerprint.rs"
-family = "range_indexing"
-classification = "production"
-owner = "tokmd-analysis"
-explanation = "receipted baseline debt; remove or make fallible before expiry"
-expires = "2026-12-31"
-
-[allow.selector]
-kind = "indexing"
-container = "winnow::<closure-0>"
-callee = "[]"
-receiver_fingerprint = "tokens[i .. i + K]"
-
-[allow.last_seen]
-line = 71
-column = 29
-
-[[allow]]
 id = "panic-9831"
 path = "crates/tokmd-analysis/src/near_dup/pairs.rs"
 family = "element_indexing"
@@ -23523,44 +23371,6 @@ receiver_fingerprint = "files[idx_b]"
 [allow.last_seen]
 line = 46
 column = 27
-
-[[allow]]
-id = "panic-9835"
-path = "crates/tokmd-analysis/src/near_dup/pairs.rs"
-family = "element_indexing"
-classification = "production"
-owner = "tokmd-analysis"
-explanation = "receipted baseline debt; remove or make fallible before expiry"
-expires = "2026-12-31"
-
-[allow.selector]
-kind = "indexing"
-container = "shared_fingerprint_counts"
-callee = "[]"
-receiver_fingerprint = "posting_list[i]"
-
-[allow.last_seen]
-line = 84
-column = 24
-
-[[allow]]
-id = "panic-9836"
-path = "crates/tokmd-analysis/src/near_dup/pairs.rs"
-family = "element_indexing"
-classification = "production"
-owner = "tokmd-analysis"
-explanation = "receipted baseline debt; remove or make fallible before expiry"
-expires = "2026-12-31"
-
-[allow.selector]
-kind = "indexing"
-container = "shared_fingerprint_counts"
-callee = "[]"
-receiver_fingerprint = "posting_list[j]"
-
-[allow.last_seen]
-line = 85
-column = 24
 
 [[allow]]
 id = "panic-9839"

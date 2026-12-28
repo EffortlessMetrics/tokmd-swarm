@@ -3,44 +3,6 @@
 schema_version = "0.3"
 
 [[allow]]
-id = "panic-16979"
-path = "crates/tokmd-model/src/aggregate.rs"
-family = "range_indexing"
-classification = "production"
-owner = "tokmd-model"
-explanation = "receipted baseline debt; remove or make fallible before expiry"
-expires = "2026-12-31"
-
-[allow.selector]
-kind = "indexing"
-container = "create_lang_report_from_rows"
-callee = "[]"
-receiver_fingerprint = "rows[top ..]"
-
-[allow.last_seen]
-line = 51
-column = 37
-
-[[allow]]
-id = "panic-16980"
-path = "crates/tokmd-model/src/aggregate.rs"
-family = "range_indexing"
-classification = "production"
-owner = "tokmd-model"
-explanation = "receipted baseline debt; remove or make fallible before expiry"
-expires = "2026-12-31"
-
-[allow.selector]
-kind = "indexing"
-container = "create_module_report_from_rows"
-callee = "[]"
-receiver_fingerprint = "rows[top ..]"
-
-[allow.last_seen]
-line = 159
-column = 39
-
-[[allow]]
 id = "panic-16981"
 path = "crates/tokmd-model/src/children.rs"
 family = "expect"

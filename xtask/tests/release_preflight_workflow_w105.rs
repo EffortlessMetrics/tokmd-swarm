@@ -101,7 +101,8 @@ fn release_preflight_reserves_finalization_and_uploads_failures() -> Result<()> 
     .sum::<u16>();
     ensure!(proof_minutes < proof_step_minutes);
     ensure!(maximum_setup_minutes + proof_step_minutes + finalization_minutes < job_minutes);
-    ensure!(text.contains(": > \"${PREFLIGHT_ROOT}/logs/${id}.log\""));
+    ensure!(text.contains(": >> \"${PREFLIGHT_ROOT}/logs/${id}.log\""));
+    ensure!(!text.contains(": > \"${PREFLIGHT_ROOT}/logs/${id}.log\""));
     Ok(())
 }
 
@@ -212,6 +213,58 @@ fn release_preflight_rejects_matching_version_after_a_failed_command() -> Result
                 String::from_utf8_lossy(&output.stderr)
                     .contains("Expected tokmd 1.15.1, found 1.15.0")
             );
+        }
+    }
+    Ok(())
+}
+
+#[test]
+#[cfg(unix)]
+fn release_preflight_needs_valid_documentation_and_a_nonempty_tag_body() -> Result<()> {
+    let text = workflow()?;
+    let command = text
+        .split_once("run_command doc_artifacts 300")
+        .context("doc_artifacts observation")?
+        .1
+        .split('\'')
+        .nth(1)
+        .context("literal documentation command")?;
+    // Run the job's actual command. Either producer can emit output and then fail.
+    let stubs = r#"
+        cargo() {
+            if [[ "$*" == "xtask doc-artifacts --check --json $PREFLIGHT_ROOT/doc-artifacts.json" ]]; then
+                return "$DOCS_EXIT"
+            fi
+            [[ "$*" == "--locked xtask changelog-check --release-tag v1.16.0-rc.1" ]] || return 3
+            printf '%s' "$NOTES"
+            return "$NOTES_EXIT"
+        }
+    "#;
+    for (docs, notes, body, pass) in [
+        ("0", "0", "Reviewed", true),
+        ("1", "0", "Reviewed", false),
+        ("0", "1", "Partial", false),
+        ("0", "0", "", false),
+    ] {
+        let tmp = tempfile::tempdir()?;
+        let path = tmp.path().join("release-body.md");
+        let status = std::process::Command::new("bash")
+            .args(["-o", "pipefail", "-c", &format!("{stubs}\n{command}")])
+            .env("PREFLIGHT_ROOT", tmp.path())
+            .env("EXPECTED_VERSION", "1.16.0-rc.1")
+            .env("DOCS_EXIT", docs)
+            .env("NOTES_EXIT", notes)
+            .env("NOTES", body)
+            .status()?;
+        ensure!(
+            status.success() == pass,
+            "incorrect body verdict {docs} {notes} {body:?}"
+        );
+        if pass {
+            ensure!(fs::read_to_string(&path)? == body);
+        }
+        if docs != "0" {
+            ensure!(!path.exists());
         }
     }
     Ok(())

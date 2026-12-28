@@ -57,6 +57,10 @@ paths = [
   "crates/tokmd-git/**",
   "crates/tokmd-io-port/**",
   "crates/tokmd-scan/**",
+  # Windows reports inherit directory access only when the bundle is installed.
+  "crates/tokmd/src/bundle_generation.rs",
+  "crates/tokmd/src/bundle_generation/**",
+  "crates/tokmd/tests/windows_output_permissions.rs",
 ]
 lanes = ["tokmd_rust_result", "ripr_advisory", "build_test_windows"]
 deep_lanes = []

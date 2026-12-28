@@ -62,7 +62,7 @@ fn unambiguous_changed_files(
 
     changed_files
         .iter()
-        .map(|path| normalize_path_for_match(path))
+        .map(|path| crate::file_stat::evidence_path_key(path))
         .collect()
 }
 
@@ -75,7 +75,7 @@ pub(super) fn review_map_item_proof(
     item: &ReviewItem,
     proof_refs: &[ReviewMapProofRef],
 ) -> ReviewMapItemProof {
-    let item_path = normalize_path_for_match(&item.path);
+    let item_path = crate::file_stat::evidence_path_key(&item.path);
     let mut refs = BTreeSet::new();
     let mut seen_lines = BTreeSet::new();
     let mut lines = Vec::new();
@@ -160,10 +160,6 @@ fn commit_match_label(commit_match: CommitMatch) -> &'static str {
     }
 }
 
-fn normalize_path_for_match(path: &str) -> String {
-    path.replace('\\', "/")
-}
-
 pub(super) fn write_proof_block(s: &mut String, proof: &ReviewMapItemProof) {
     use std::fmt::Write;
 
@@ -178,5 +174,33 @@ pub(super) fn write_proof_block(s: &mut String, proof: &ReviewMapItemProof) {
     let _ = writeln!(s, "   Proof references:");
     for reference in &proof.refs {
         let _ = writeln!(s, "   - {reference}");
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn proof_refs_respect_git_path_identity() {
+        for path in ["a/b.rs", r"a\b.rs"] {
+            let proof = ReviewMapProofRef {
+                changed_files: unambiguous_changed_files(&[path.to_owned()], &[]),
+                refs: vec!["evidence.json#/proof/0".to_owned()],
+                line: "test evidence".to_owned(),
+            };
+            for name in ["a/b.rs", r"a\b.rs"] {
+                let item = ReviewItem {
+                    path: name.to_owned(),
+                    reason: String::new(),
+                    priority: 1,
+                    complexity: None,
+                    lines_changed: Some(1),
+                };
+                let found = review_map_item_proof(&item, std::slice::from_ref(&proof));
+                assert_eq!(!found.refs.is_empty(), cfg!(windows) || path == name);
+                assert_eq!(!found.lines.is_empty(), cfg!(windows) || path == name);
+            }
+        }
     }
 }

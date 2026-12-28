@@ -1,0 +1,3 @@
+component: Release
+kind: fixed
+body: "Block a passing preflight when a required log, plan or release body is missing or the workspace test log is empty."

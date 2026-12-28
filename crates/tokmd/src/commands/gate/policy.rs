@@ -77,7 +77,7 @@ pub(super) fn load_baseline(
         && let Some(baseline_path) = &toml.gate.baseline
     {
         let path = configured_path(baseline_path, config.toml_path.as_deref());
-        let content = read_baseline_text(&path)?;
+        let content = crate::receipt_input::read_configured_baseline(&path)?;
         let value: serde_json::Value = serde_json::from_str(&content)
             .with_context(|| format!("Failed to parse baseline JSON from {}", path.display()))?;
         return Ok(Some(value));
@@ -87,7 +87,7 @@ pub(super) fn load_baseline(
 }
 
 fn read_baseline_text(path: &std::path::Path) -> Result<String> {
-    crate::receipt_input::read_gate_json(path, crate::receipt_input::FileRole::Baseline)
+    crate::receipt_input::read_operand(path, Some(crate::receipt_input::FileRole::Baseline))
 }
 
 /// Load ratchet config from file or TOML config.

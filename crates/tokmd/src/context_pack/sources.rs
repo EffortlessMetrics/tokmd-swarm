@@ -24,7 +24,19 @@ pub(crate) fn git_scores(
             worktree: Worktree::from_roots(&std::env::current_dir().ok()?, roots)?,
             sources,
         };
-        tokmd_core::context_git::__repository::score(&paths, rows, max_commits, max_commit_files)
+        let (scores, unmapped) = tokmd_core::context_git::__repository::score(
+            &paths,
+            rows,
+            max_commits,
+            max_commit_files,
+        )?;
+        // Keep the opt-in machine progress stream parseable as JSON lines.
+        if unmapped != 0 && std::env::var_os("TOKMD_PROGRESS_EVENTS").is_none() {
+            crate::diagnostic(format_args!(
+                "Warning: {unmapped} scanned file(s) in nested Git checkouts have no Git scores and rank by code lines"
+            ));
+        }
+        Some(scores)
     }
 }
 
