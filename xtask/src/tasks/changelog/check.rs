@@ -548,8 +548,12 @@ mod tests {
     fn has_assignment(notes: &str, assignment: &str) -> bool {
         let identifier = |ch: char| ch.is_ascii_alphanumeric() || ch == '_';
         notes.match_indices(assignment).any(|(pos, text)| {
-            !notes[..pos].ends_with(identifier)
-                && !notes[pos + text.len()..].starts_with(identifier)
+            notes
+                .get(..pos)
+                .is_some_and(|before| !before.ends_with(identifier))
+                && notes
+                    .get(pos + text.len()..)
+                    .is_some_and(|after| !after.starts_with(identifier))
         })
     }
 
