@@ -329,3 +329,179 @@ fn default_class_wrappers_keep_members_only_on_the_exported_value() -> Result<()
     }
     Ok(())
 }
+
+fn check_rust(source: &str, expected: &[Fact], ffi: &[&str]) -> Result<()> {
+    let path = "exports.rs";
+    for input in [source.to_owned(), source.replace('\n', "\r\n")] {
+        check(path, &input, "tree_sitter_rust", expected)?;
+        let receipt = parse_syntax_receipt(path, &input, SyntaxParseOptions::default());
+        let mut entries = receipt
+            .facts
+            .symbols
+            .iter()
+            .filter(|s| s.ffi_entry)
+            .collect::<Vec<_>>();
+        entries.sort_by_key(|s| s.span);
+        ensure!(
+            entries
+                .iter()
+                .map(|s| s.name.as_str())
+                .eq(ffi.iter().copied()),
+            "unexpected Rust FFI entries: {entries:?}"
+        );
+    }
+    Ok(())
+}
+
+#[test]
+fn rust_body_text_fields_and_callback_types_do_not_export_the_owner() -> Result<()> {
+    let source = r##"#[test]
+fn example() {
+    let _ = r#"pub fn café() {} extern "C" #[no_mangle]"#;
+}
+fn hidden() { /* pub(crate) extern "system" #[export_name = "x"] */ }
+struct Wrapper { pub callback: extern "C" fn() }
+enum Choice { Callback(extern "C" fn()) }
+trait Hooks { fn run() { let _ = "pub "; } }
+fn accepts(_: extern "C" fn()) {}
+fn factory() { pub fn nested() {} }
+#[doc = "#[no_mangle]"]
+#[cfg_attr(any(), unsafe(export_name = "ignored"))]
+fn plain() {}
+"##;
+    check_rust(
+        source,
+        &[
+            ("example", "function", [2, 1, 4, 2], false),
+            ("hidden", "function", [5, 1, 5, 70], false),
+            ("Wrapper", "struct", [6, 1, 6, 49], false),
+            ("Choice", "enum", [7, 1, 7, 42], false),
+            ("Hooks", "trait", [8, 1, 8, 45], false),
+            ("Hooks.run", "function", [8, 15, 8, 43], false),
+            ("accepts", "function", [9, 1, 9, 34], false),
+            ("factory", "function", [10, 1, 10, 36], false),
+            ("factory.nested", "function", [10, 16, 10, 34], true),
+            ("plain", "function", [13, 1, 13, 14], false),
+        ],
+        &[],
+    )
+}
+
+#[test]
+fn rust_visibility_abis_and_linkage_attributes_belong_to_one_declaration() -> Result<()> {
+    let source = r##"pub
+fn visible() {}
+pub(crate) struct Restricted;
+pub(self) enum Color { Blue }
+pub /* note */ trait Api {}
+extern fn implicit() {}
+unsafe extern /* abi */ "system" fn windows() {}
+extern "C" fn c() {}
+extern "Rust" fn rust() {}
+#[unsafe(no_mangle)]
+#[inline(never)]
+// ABI name is fixed
+fn named() {}
+fn neighbor() {}
+#[unsafe(/* attached */ export_name = "wire")]
+fn wire() {}
+#[no_mangle] fn legacy() {}
+#[export_name = "link"] fn link() {}
+#[r#export_name = "raw"] fn raw() {}
+#[unsafe(r#no_mangle)] fn raw2() {}
+#[unsafe(export_name = "constant")] static EXAMPLE: usize = 0;
+fn after_static() {}
+"##;
+    check_rust(
+        source,
+        &[
+            ("visible", "function", [1, 1, 2, 16], true),
+            ("Restricted", "struct", [3, 1, 3, 30], true),
+            ("Color", "enum", [4, 1, 4, 30], true),
+            ("Api", "trait", [5, 1, 5, 28], true),
+            ("implicit", "function", [6, 1, 6, 24], true),
+            ("windows", "function", [7, 1, 7, 49], true),
+            ("c", "function", [8, 1, 8, 21], true),
+            ("rust", "function", [9, 1, 9, 27], true),
+            ("named", "function", [13, 1, 13, 14], true),
+            ("neighbor", "function", [14, 1, 14, 17], false),
+            ("wire", "function", [16, 1, 16, 13], true),
+            ("legacy", "function", [17, 14, 17, 28], true),
+            ("link", "function", [18, 25, 18, 37], true),
+            ("raw", "function", [19, 26, 19, 37], true),
+            ("raw2", "function", [20, 24, 20, 36], true),
+            ("after_static", "function", [22, 1, 22, 21], false),
+        ],
+        &[
+            "implicit", "windows", "c", "named", "wire", "legacy", "link", "raw", "raw2",
+        ],
+    )
+}
+
+#[test]
+fn rust_inner_linkage_attributes_stay_on_their_function() -> Result<()> {
+    let source = r#"fn hidden(){ /*x*/ #![unsafe(no_mangle)] }
+fn second(){#![unsafe(export_name="exact_symbol")]}
+fn parent() { fn child() { #![unsafe(no_mangle)] } }
+"#;
+    check_rust(
+        source,
+        &[
+            ("hidden", "function", [1, 1, 1, 43], true),
+            ("second", "function", [2, 1, 2, 52], true),
+            ("parent", "function", [3, 1, 3, 53], false),
+            ("parent.child", "function", [3, 15, 3, 51], true),
+        ],
+        &["hidden", "second", "child"],
+    )
+}
+
+#[test]
+fn rust_assertion_hints_follow_the_enclosing_span_on_shared_lines() -> Result<()> {
+    let source = r#"fn local(k: usize) { assert!(k > 1); } #[unsafe(no_mangle)] fn wire(n: usize) { if n > 0 { assert!(n > 2); } }
+pub fn outer(v: usize) { fn inner(n: usize) { assert!(n > 3); } assert!(v > 4); }
+#[unsafe(no_mangle)] fn front(x: usize) { assert!(x > 5); } fn behind(y: usize) { assert!(y > 6); }
+fn outside(p: usize) { if p > 7 { fn inside(q: usize) { assert!(q > 7); } assert!(p > 8); } }
+"#;
+    let expected = [
+        ("local", "k", false, "parameter", "unguarded"),
+        ("wire", "n", true, "js_arg_suspect", "guarded"),
+        ("inner", "n", false, "parameter", "unguarded"),
+        ("outer", "v", true, "parameter", "unguarded"),
+        ("front", "x", true, "js_arg_suspect", "unguarded"),
+        ("behind", "y", false, "parameter", "unguarded"),
+        ("inside", "q", false, "parameter", "unguarded"),
+        ("outside", "p", false, "parameter", "guarded"),
+    ];
+    for input in [source.to_owned(), source.replace('\n', "\r\n")] {
+        let receipt = parse_syntax_receipt("owners.rs", &input, SyntaxParseOptions::default());
+        ensure!(receipt.status == SyntaxParseStatus::Complete && !receipt.has_error);
+        let value = receipt.to_value();
+        let Some(entries) = value
+            .pointer("/panic_seam_summary/entries")
+            .and_then(serde_json::Value::as_array)
+        else {
+            anyhow::bail!("missing assertions");
+        };
+        ensure!(entries.len() == expected.len());
+        for (entry, (name, hint, public, origin, guard)) in entries.iter().zip(expected) {
+            let field = |key: &str| entry.get(key).and_then(serde_json::Value::as_str);
+            ensure!(
+                field("entry_symbol") == Some(name)
+                    && entry
+                        .get("public_surface")
+                        .and_then(serde_json::Value::as_bool)
+                        == Some(public)
+                    && entry.get("input_hints") == Some(&serde_json::json!([hint]))
+                    && field("input_source") == Some(origin)
+                    && field("guard_status") == Some(guard),
+                "wrong hints for {name}: {entry}"
+            );
+        }
+        let counts = serde_json::json!({
+            "total": 8, "guarded": 2, "unguarded": 6, "public_surface": 3, "js_arg_suspect": 2
+        });
+        ensure!(value.pointer("/panic_seam_summary/counts") == Some(&counts));
+    }
+    Ok(())
+}
