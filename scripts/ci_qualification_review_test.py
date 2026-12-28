@@ -123,7 +123,16 @@ class ReviewRegressions(unittest.TestCase):
         policy = dict(jobs((ROOT / '.github/workflows/ci-policy.yml').read_text()))
         reference = 'ci-gate-contract-reference'
         live = policy['ci-gate-contract-live-gap']
-        self.assertIn('fixtures/ci-gate-contract/reference-ci.yml', policy[reference])
+        producer = policy[reference]
+        command = script(block(producer, 'Verify reference single-tight gate fixture'))
+        self.assertEqual(shlex.split(command.replace('\\\n', ' ')), [
+            'cargo', 'xtask', 'ci-gate-contract', '--check', '--workflow',
+            'fixtures/ci-gate-contract/reference-ci.yml'])
+        # The reader uses the producer's default job ID as its shared key.
+        self.assertIn('uses: Swatinem/rust-cache@', producer)
+        cache = producer.split('uses: Swatinem/rust-cache@', 1)[1].split('\n      - ', 1)[0]
+        self.assertIn("save-if: ${{ github.ref == 'refs/heads/main' }}", cache)
+        self.assertNotRegex(cache, r'(?m)^ +(?:key|shared-key|prefix-key|add-job-id-key):')
         allocate = block(live, 'Allocate live dependency cache budget')
         restore = block(live, 'Restore reference dependencies (best effort)')
         verify = block(live, 'Verify live ci.yml matches single-tight gate contract')
@@ -155,6 +164,14 @@ class ReviewRegressions(unittest.TestCase):
                 self.assertEqual(output.read_text(), 'minutes=1\n')
             else:
                 self.assertFalse(output.exists())
+                # A declined restore still leaves time to run the live command.
+                phase = block(live, 'Allocate phase 3 budget')
+                self.assertNotIn('cache', phase)
+                self.assertNotIn('continue-on-error', phase)
+                run = subprocess.run(['bash', '-e', '-c', script(phase)], cwd=ROOT,
+                                     env=env, capture_output=True, text=True, timeout=3)
+                self.assertEqual(run.returncode, 0, run.stderr)
+                self.assertEqual(output.read_text(), 'minutes=2\n')
 
     def test_advisory_review_leaves_two_minutes_for_selected_final_reporting(self):
         source = (ROOT / '.github/workflows/ci.yml').read_text()
