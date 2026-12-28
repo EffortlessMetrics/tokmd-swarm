@@ -55,6 +55,10 @@ cargo() {
             esac ;;
         'gate-check '*) sleep 0.03 ;;
         'xtask affected') echo '{"unknown_files":[]}' > "$PREFLIGHT_ROOT/affected.json" ;;
+        'xtask proof')
+            echo '{}' > "$PREFLIGHT_ROOT/proof-plan.json"
+            echo '{}' > "$PREFLIGHT_ROOT/proof-evidence.json" ;;
+        'test --locked') echo 'workspace test output' ;;
         'metadata --locked') echo '{"packages":[{"name":"tokmd","version":"1.0.0"}]}' ;;
     esac
 }
@@ -149,6 +153,73 @@ class ReleasePreflightTests(unittest.TestCase):
             cwd=root, env={"PATH": os.environ["PATH"], "PREFLIGHT_ROOT": str(root)},
             capture_output=True, timeout=20,
         )
+
+    def test_missing_evidence_downgrades_only_successful_observations(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            logs = root / "logs"
+            logs.mkdir()
+            # Multiple losses in one run, including a positive-sized directory
+            # and a silent command whose zero-length log is legitimate.
+            (root / "proof-plan.json").write_text("{}")
+            (root / "proof-evidence.json").touch()
+            (logs / "docs_check.log").mkdir()
+            rows = []
+            for name, status in [
+                ("affected_plan", "passed"), ("proof_plan", "passed"),
+                ("doc_artifacts", "passed"), ("workspace_tests", "passed"),
+                ("docs_check", "passed"), ("gate_check", "passed"),
+                ("fmt_check", "passed"), ("clippy", "failed"),
+                ("cargo_deny", "cancelled"), ("no_panic", "unavailable"),
+                ("publish_dry_run", "not_run"),
+            ]:
+                if status == "passed" and name not in ("docs_check", "gate_check"):
+                    (logs / f"{name}.log").touch()
+                rows.append(dict(id=name, status=status, duration_ms=23,
+                                 log=f"logs/{name}.log", detail="recorded"))
+            records = root / "commands.jsonl"
+            records.write_text("\n".join(json.dumps(row) for row in rows))
+            expected = [
+                "affected.json", "proof-evidence.json", "release-body.md",
+                "logs/workspace_tests.log", "logs/docs_check.log", "logs/gate_check.log",
+            ]
+            for _ in range(2):
+                result = self.materialize(root)
+                self.assertEqual(result.returncode, 0, result.stderr)
+                commands = json.loads((root / "input.json").read_bytes())["commands"]
+                self.assertEqual(len(commands), 17)
+                self.assertEqual([json.loads(s) for s in records.read_bytes().splitlines()],
+                                 commands)
+                for row, original, path in zip(commands, rows, expected):
+                    self.assertEqual(row, dict(original, status="unavailable", detail=row["detail"]))
+                    self.assertIn(path, row["detail"])
+                self.assertEqual(commands[len(expected):len(rows)], rows[len(expected):])
+                self.assertTrue(all(c["status"] == "not_run" for c in commands[len(rows):]))
+                self.assertFalse((logs / "gate_check.log").exists())
+                self.assertTrue((logs / "docs_check.log").is_dir())
+
+    def test_plans_and_release_body_must_be_nonempty_regular_files(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "logs").mkdir()
+            (root / "proof-plan.json").mkdir()
+            (root / "proof-evidence.json").write_text("{}")
+            (root / "affected.json").symlink_to("proof-evidence.json")
+            (root / "release-body.md").touch()
+            names = ["proof_plan", "doc_artifacts", "affected_plan"]
+            with (root / "commands.jsonl").open("w") as records:
+                for name in names:
+                    log = f"logs/{name}.log"
+                    (root / log).touch()
+                    print(json.dumps(dict(id=name, status="passed", duration_ms=15, log=log)),
+                          file=records)
+            result = self.materialize(root)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            commands = json.loads((root / "input.json").read_bytes())["commands"]
+            self.assertEqual([c["id"] for c in commands[:3]], names)
+            for row, path in zip(commands, ["proof-plan.json", "release-body.md", "affected.json"]):
+                self.assertEqual(row["status"], "unavailable")
+                self.assertIn(path, row["detail"])
 
     def test_recovery_preserves_recorded_rows_and_interrupted_logs(self):
         with tempfile.TemporaryDirectory() as tmp:

@@ -57,6 +57,17 @@ log pointer is exactly `logs/<command-id>.log`; absolute, drive/UNC, and
 dot-segment paths are rejected. Missing required results are
 materialized as `not_run`, so an incomplete input cannot pass.
 
+Before aggregation the workflow checks that each successful command has a
+regular log file. Silent commands may have empty logs. The workspace test
+log, `affected.json`, `proof-plan.json`, `proof-evidence.json` and
+`release-body.md` must be nonempty. A directory or symbolic link cannot
+stand in for a file. If a check fails, the workflow records the affected
+command as `unavailable` in both `commands.jsonl` and `input.json`. It keeps
+the duration and log path and identifies the missing evidence in the detail.
+Failures, cancellations and other non-passing observations keep their status.
+This checks local file availability. Release status independently verifies
+the uploaded bytes against the selected source.
+
 The receipt is evidence about the exact source/base identity and command
 observations. It does not prove that a release was published, tagged, or
 promoted.
@@ -110,7 +121,8 @@ Clippy, dependency checks and terminal receipt are required in either case.
 - `python3 -m unittest scripts/release_preflight_test.py` exercises the
   workflow shell on Linux using Bash, GNU `timeout` and `jq`. It covers a
   backward clock adjustment, cache bypass, cache failure, version mismatch
-  and exhausted proof budget. It also checks prior or altered receipts,
+  and exhausted proof budget. It also checks missing or empty evidence,
+  directories, symbolic links, silent commands, prior or altered receipts,
   request identity, failed and cancelled steps, and skipped uploads.
 - fixture tests cover complete pass, missing required command, failed versus
   unavailable precedence, mixed input validation, and invalid identity;
