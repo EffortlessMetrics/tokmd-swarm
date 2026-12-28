@@ -69,6 +69,24 @@ The first calibration window is intentionally small: a handful of
 runs is enough to start beating the static floor on lanes that vary
 significantly with cache state.
 
+## Replaying a cache
+
+The planner checks a `tokmd.ci_actuals.v3` receipt's job and timing counts
+against its rows. It learns from selected, successful jobs with a measured
+positive duration and matching lane ID. If both seconds and minutes are
+present they must agree.
+
+Versioned CI receipts identify an attempt by repository, run ID and attempt
+number. Copies contribute one sample per lane. If eligible copies disagree
+on duration, the planner omits that sample. Other jobs in the attempt remain
+eligible. Separate attempts stay separate.
+
+Local receipts may omit `github` or set both run ID and attempt to null.
+These and ad hoc inputs count independently. Earlier v1, v2 and ad hoc job
+rows may omit `result` or use `actual_seconds`. An explicit result must be
+`success`. Very large totals saturate at the integer limit so that arithmetic
+overflow cannot make an expensive plan look cheap.
+
 ## Outliers
 
 The current model uses simple sorted-rank percentiles. Jobs with an explicit
