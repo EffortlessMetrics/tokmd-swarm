@@ -254,6 +254,24 @@ plan opened at the head commit. The source build opened all nine, and their
 bytes matched the destination blobs. Compare the review plan to the actual
 destinations even when the code totals match.
 
+When another reviewer receives a packet, run
+`cargo --locked xtask review-packet-check --dir "$packet" --json "$check"`
+in the tokmd workspace. Use absolute paths for the received directory
+and the separate check receipt. This checks artifact integrity. Read the
+advisory verdict separately. In the RIPR checkout, follow each review map
+item’s `source_index` to the corresponding `cockpit.json` review plan entry.
+Check that both paths agree and open the intended Git blob. Treat a deletion
+as a base-side read. For a rename, use the head destination. If a released
+map instead shows Git’s brace notation, recover the path from the NUL-delimited
+Git output below. Keep the original packet and record the discrepancy.
+
+To carry those references into handoff, add
+`--review-packet-dir "$packet" --review-packet-check "$check"` to the
+handoff command. Inspect `review-links.json` at the destination. These links
+point outside the bundle. Moving the handoff alone leaves the packet and
+receipt behind. Compare `map.jsonl` with the actual excerpts in `code.txt`
+before relying on a file’s contents.
+
 On the [seven-path
 change](https://github.com/EffortlessMetrics/ripr-swarm/compare/0fbd4186ba5ac1e6c3c4437e405cf8aca65d2777...c138abcdaa7af6d8b21dedd3fa2e64cd5395cacb),
 the source handoff at a 60,000-token budget omitted 1,589,435 bytes. Only

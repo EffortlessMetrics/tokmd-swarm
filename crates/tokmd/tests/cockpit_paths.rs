@@ -680,3 +680,122 @@ fn moves_out_of_a_contract_keep_the_warning_on_the_openable_path() -> Result<()>
     }
     Ok(())
 }
+
+fn received_review_paths(received: &Path) -> Result<Vec<String>> {
+    let packet: Value = serde_json::from_slice(&fs::read(received.join("cockpit.json"))?)?;
+    let map: Value = serde_json::from_slice(&fs::read(received.join("review-map.json"))?)?;
+    let items = map
+        .get("items")
+        .and_then(Value::as_array)
+        .context("review map items")?;
+    let mut paths = Vec::new();
+    for item in items {
+        let path = item
+            .get("path")
+            .and_then(Value::as_str)
+            .context("review path")?;
+        let index = item
+            .get("source_index")
+            .and_then(Value::as_u64)
+            .context("plan index")?;
+        let planned = packet
+            .pointer(&format!("/review_plan/{index}/path"))
+            .context("plan path")?;
+        assert_eq!(planned, path);
+        let refs = item
+            .get("evidence_refs")
+            .and_then(Value::as_array)
+            .context("review references")?;
+        let reference = format!("cockpit.json#/review_plan/{index}");
+        ensure!(
+            refs.iter().any(|value| value == &reference),
+            "missing {reference}"
+        );
+        paths.push(path.to_owned());
+    }
+    Ok(paths)
+}
+
+#[test]
+fn moved_packet_paths_feed_handoff_after_a_rename_and_an_edit() -> Result<()> {
+    if !tokmd_git::git_available() {
+        return Ok(());
+    }
+    let dir = tempfile::tempdir()?;
+    let root = dir.path().join("repo");
+    checkout(&root, "edit.rs")?;
+    fs::create_dir(root.join("src"))?;
+    let source = (0..100)
+        .map(|i| format!("fn row_{i}() {{}}\n"))
+        .collect::<String>();
+    fs::write(root.join("src/original.rs"), &source)?;
+    fs::write(root.join("src/tests.rs"), "fn smoke() {}\n")?;
+    commit_all(&root)?;
+
+    fs::create_dir(root.join("src/next"))?;
+    let moved = "src/next/moved file.rs";
+    let tests = "src/next/tests.rs";
+    fs::rename(root.join("src/original.rs"), root.join(moved))?;
+    fs::write(root.join(moved), source.replace("row_50", "row_edited"))?;
+    fs::rename(root.join("src/tests.rs"), root.join(tests))?;
+    fs::write(root.join("edit.rs"), "fn updated() {}\n")?;
+    commit_all(&root)?;
+
+    // Move the complete packet, then feed the received paths directly into handoff.
+    let sender = dir.path().join("sender");
+    let received = dir.path().join("received");
+    let output = tokmd(&root)
+        .args([
+            "cockpit",
+            "--base",
+            "HEAD~1",
+            "--head",
+            "HEAD",
+            "--format",
+            "json",
+            "--review-packet-dir",
+        ])
+        .arg(&sender)
+        .output()?;
+    ensure!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    fs::rename(&sender, &received)?;
+    let mut paths = received_review_paths(&received)?;
+    assert_eq!(paths.len(), 3);
+    let bundle = dir.path().join("handoff");
+    let output = tokmd(&root)
+        .args([
+            "handoff",
+            "--strategy",
+            "spread",
+            "--budget",
+            "8000",
+            "--review-packet-dir",
+        ])
+        .arg(&received)
+        .arg("--output-dir")
+        .arg(&bundle)
+        .args(&paths)
+        .output()?;
+    ensure!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let manifest: Value = serde_json::from_slice(&fs::read(bundle.join("manifest.json"))?)?;
+    assert_eq!(manifest["inputs"], serde_json::to_value(&paths)?);
+    assert_eq!(manifest["total_files"], 3);
+    paths.sort_unstable();
+    assert_eq!(paths, ["edit.rs", moved, tests]);
+    let links: Value = serde_json::from_slice(&fs::read(bundle.join("review-links.json"))?)?;
+    let linked = links
+        .get("review_packet_dir")
+        .and_then(Value::as_str)
+        .context("packet link")?;
+    assert_eq!(Path::new(linked), received);
+    assert_eq!(links["semantics"]["copied"], false);
+    Ok(())
+}
