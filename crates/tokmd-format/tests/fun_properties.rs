@@ -5,6 +5,7 @@
 //! through mathematical invariants and format specifications.
 
 use proptest::prelude::*;
+use proptest::test_runner::{Config, RngAlgorithm, RngSeed, TestError, TestRunner};
 use tokmd_format::fun::{MidiNote, ObjBuilding, render_midi, render_obj};
 
 // ============================================================================
@@ -38,6 +39,47 @@ fn arb_building_finite() -> impl Strategy<Value = ObjBuilding> {
             d,
             h,
         })
+}
+
+/// Sample uniformly over positive f32 encodings in the large-coordinate range.
+fn arb_large_building() -> impl Strategy<Value = ObjBuilding> {
+    // For positive finite f32s, the bit order is the numeric order. Sampling
+    // encodings avoids the float sampler's 1024-wide step at 1e10, which can
+    // overshoot the lower bound of 1e6. Dimensions keep their own ranges.
+    let coordinate = (1e6f32.to_bits()..1e10f32.to_bits()).prop_map(f32::from_bits);
+    (
+        coordinate.clone(),
+        coordinate,
+        1.0f32..1e6f32,
+        1.0f32..1e6f32,
+        1.0f32..1e6f32,
+    )
+        .prop_map(|(x, y, w, d, h)| ObjBuilding {
+            name: "test".to_string(),
+            x,
+            y,
+            w,
+            d,
+            h,
+        })
+}
+
+// This seed hits the lower-bound overshoot in proptest 1.11's f32 sampler.
+// Keep the normal randomized property below as well.
+#[test]
+fn fun_obj_large_coordinate_sampling() -> Result<(), TestError<ObjBuilding>> {
+    let mut runner = TestRunner::new(Config {
+        cases: 118,
+        rng_algorithm: RngAlgorithm::XorShift,
+        rng_seed: RngSeed::Fixed(140_038),
+        failure_persistence: None,
+        ..Config::default()
+    });
+    runner.run(&arb_large_building(), |b| {
+        prop_assert!((1e6f32..1e10f32).contains(&b.x));
+        prop_assert!((1e6f32..1e10f32).contains(&b.y));
+        Ok(())
+    })
 }
 
 /// Strategy for generating arbitrary MIDI notes.
@@ -371,27 +413,19 @@ proptest! {
 
     /// Very large coordinates don't overflow (finite input produces valid output).
     #[test]
-    fn render_obj_large_coordinates_no_overflow(
-        x in 1e6f32..1e10f32,
-        y in 1e6f32..1e10f32,
-        w in 1.0f32..1e6f32,
-        d in 1.0f32..1e6f32,
-        h in 1.0f32..1e6f32,
-    ) {
-        let building = ObjBuilding {
-            name: "test".to_string(),
-            x,
-            y,
-            w,
-            d,
-            h,
-        };
+    fn render_obj_large_coordinates_no_overflow(building in arb_large_building()) {
         let result = render_obj(&[building]);
 
-        // Should produce valid output without panic
         prop_assert!(result.starts_with("# tokmd code city\n"));
-        let vertex_count = result.lines().filter(|l| l.starts_with("v ")).count();
-        prop_assert_eq!(vertex_count, 8);
+        let vertices = result.lines().filter_map(|l| l.strip_prefix("v "));
+        prop_assert_eq!(vertices.clone().count(), 8);
+        for vertex in vertices {
+            prop_assert_eq!(vertex.split_ascii_whitespace().count(), 3);
+            prop_assert!(
+                vertex.split_ascii_whitespace().all(|v| v.parse::<f32>().is_ok_and(f32::is_finite)),
+                "Invalid OBJ vertex: {}", vertex
+            );
+        }
     }
 }
 

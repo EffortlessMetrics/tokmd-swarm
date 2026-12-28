@@ -114,6 +114,24 @@ fn proof_policy_runs_the_derived_mutant_target() -> Result<()> {
 }
 
 #[test]
+fn proof_policy_runs_fun_integration_targets() -> Result<()> {
+    let policy = repo_policy()?;
+    let scopes = policy_scopes(&policy)?;
+    assert!(
+        scope_items(scopes, "format_fun_outputs", "paths")?
+            .contains("crates/tokmd-format/tests/fun_*.rs")
+    );
+    let proof = scope_items(scopes, "format_fun_outputs", "proof")?;
+    // The name filter covers library and analysis tests, but misses properties
+    // like render_obj_large_coordinates_no_overflow in the fun_* targets.
+    assert!(proof.contains("cargo test -p tokmd-format --features fun fun --verbose"));
+    assert!(
+        proof.contains("cargo test --locked -p tokmd-format --features fun --test fun_* --verbose")
+    );
+    Ok(())
+}
+
+#[test]
 fn proof_policy_includes_current_product_scopes() -> Result<()> {
     let value = repo_policy()?;
     let scopes = policy_scopes(&value)?;
