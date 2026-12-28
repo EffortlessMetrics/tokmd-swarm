@@ -628,11 +628,14 @@ coverage = true
     let mut m = manifest()?;
     m.source_sha = head.clone();
     m.affected_base_sha = base.clone();
+    let plans = super::checked_plans(root, &m)?;
+    git(&["config", "--local", "diff.relative", "true"])?;
+    ensure!(super::checked_plans(&root.join("ci"), &m)? == plans);
     let [
         ("affected.json", paths),
         ("proof-plan.json", plan),
         ("proof-evidence.json", evidence),
-    ] = super::checked_plans(root, &m)?
+    ] = plans
     else {
         anyhow::bail!("unexpected plan names");
     };

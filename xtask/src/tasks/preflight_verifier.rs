@@ -415,8 +415,10 @@ fn checked_plans(root: &Path, m: &Manifest) -> Result<AffectedPlanFiles> {
     );
     git(&["merge-base", "--is-ancestor", base, head])?;
     let paths = affected::parse_diff_paths(git(&[
+        // The --no-relative flag requires Git 2.28.
+        "-c",
+        "diff.relative=false",
         "diff",
-        "--no-relative",
         "--no-ext-diff",
         "--no-textconv",
         "--no-renames",
