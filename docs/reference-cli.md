@@ -2827,11 +2827,12 @@ Examples:
 
 `INPUT` is positional: pass either an analysis receipt or a path to scan. If omitted, `tokmd gate` scans `.`.
 
-On Unix, an explicit receipt or `--baseline` can be a pipe. `/dev/stdin` can
-also be a socket. For example,
+On Unix, an explicit receipt or `--baseline` can be a pipe.
 `tokmd analyze . --format json | tokmd gate /dev/stdin --policy tokmd-gate.toml`
-checks the analysis produced by the first command. A baseline selected through
-`tokmd.toml` must resolve to a regular file.
+checks the analysis produced by the first command. If a parent process
+supplies a socket as stdin, use `/dev/stdin` or `/dev/fd/0`. Linux also accepts
+`/proc/self/fd/0`. A baseline selected through `tokmd.toml` must resolve to
+a regular file.
 
 For a rule on `/effort/size_basis/vendored_lines`, run
 `tokmd gate src --preset estimate --policy tokmd-gate.toml`. Both

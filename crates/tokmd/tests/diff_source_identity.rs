@@ -651,6 +651,74 @@ fn selected_stdin_socket_is_read() -> Result<()> {
     Ok(())
 }
 
+// A stream is already selected by its descriptor. Reopening a socket via
+// the procfs link fails on Linux, even though the original handle is readable.
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+fn socket_command(args: &[&str], last: &Path) -> Result<std::process::Output> {
+    use std::io::Write;
+    use std::net::Shutdown;
+    use std::os::fd::OwnedFd;
+    use std::os::unix::net::UnixStream;
+
+    let (mut parent, child) = UnixStream::pair()?;
+    parent.write_all(&receipt(10))?;
+    parent.shutdown(Shutdown::Write)?;
+    // Keep the peer open through child exit. The original stdin test also
+    // covers a peer that has completely closed before launch.
+    let output = std::process::Command::new(env!("CARGO_BIN_EXE_tokmd"))
+        .args(["--no-progress", "--config", "none"])
+        .args(args)
+        .arg(last)
+        .stdin(OwnedFd::from(child))
+        .output()?;
+    drop(parent);
+    Ok(output)
+}
+
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+#[test]
+fn diff_reads_the_socket_from_stdin_descriptor_paths() -> Result<()> {
+    let root = tempdir()?;
+    let to = root.path().join("new.json");
+    fs::write(&to, receipt(25))?;
+    for input in [
+        "/dev/stdin",
+        "/dev/fd/0",
+        #[cfg(target_os = "linux")]
+        "/proc/self/fd/0",
+    ] {
+        let output = socket_command(&["diff", "--format", "json", input], &to)?;
+        assert!(output.status.success(), "{input}: {output:?}");
+        let diff: Value = serde_json::from_slice(&output.stdout)?;
+        assert_eq!(diff["from_source"], input);
+        assert_eq!(diff["totals"]["delta_code"], 15);
+    }
+    Ok(())
+}
+
+#[cfg(all(feature = "analysis", any(target_os = "linux", target_os = "macos")))]
+#[test]
+fn gate_uses_the_inherited_socket_receipt() -> Result<()> {
+    let root = tempdir()?;
+    let policy = root.path().join("gate.toml");
+    fs::write(
+        &policy,
+        "[[rules]]\nname = \"code\"\npointer = \"/total/code\"\nop = \"lte\"\nvalue = 10\n",
+    )?;
+    let output = socket_command(
+        &["gate", "/dev/fd/0", "--format", "json", "--policy"],
+        &policy,
+    )?;
+    assert!(output.status.success(), "{output:?}");
+    let result: Value = serde_json::from_slice(&output.stdout)?;
+    assert_eq!(result["passed"], true);
+    assert_eq!(
+        result.pointer("/policy/rule_results/0/actual"),
+        Some(&json!(10))
+    );
+    Ok(())
+}
+
 #[cfg(unix)]
 #[test]
 fn dangling_manifest_does_not_fall_back_to_language_data() -> Result<()> {
