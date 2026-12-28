@@ -159,17 +159,16 @@ mod ui_impl {
     #[cfg(test)]
     impl ProgressBarWithEta {
         /// Create a new progress bar with ETA.
-        pub fn new(enabled: bool, total: u64, message: &str) -> Self {
+        pub fn new(enabled: bool, total: u64, message: &str) -> anyhow::Result<Self> {
+            // Exercise the template even when tests run without a terminal.
+            let style = ProgressStyle::with_template(
+                "{spinner:.cyan} [{elapsed_precise}] [{bar:40.cyan/blue}] {pos}/{len} ({eta}) {msg}",
+            )?;
             let should_show = enabled && is_interactive();
 
             let bar = if should_show {
                 let pb = indicatif::ProgressBar::new(total);
-                pb.set_style(
-                    ProgressStyle::with_template(
-                        "{spinner:.cyan} [{elapsed_precise}] [{bar:40.cyan/blue}] {pos}/{len} ({eta}) {msg}",
-                    )
-                    .expect("progress template is static and must be valid"),
-                );
+                pb.set_style(style);
                 pb.set_message(message.to_string());
                 pb.enable_steady_tick(Duration::from_millis(100));
                 Some(pb)
@@ -177,7 +176,7 @@ mod ui_impl {
                 None
             };
 
-            Self { bar }
+            Ok(Self { bar })
         }
 
         /// Increment the progress by 1.
@@ -275,8 +274,8 @@ mod ui_impl {
     #[cfg(test)]
     impl ProgressBarWithEta {
         /// Create a new progress bar (no-op without `ui` feature).
-        pub fn new(_enabled: bool, _total: u64, _message: &str) -> Self {
-            Self
+        pub fn new(_enabled: bool, _total: u64, _message: &str) -> anyhow::Result<Self> {
+            Ok(Self)
         }
 
         /// Increment the progress (no-op without `ui` feature).
@@ -324,8 +323,8 @@ mod tests {
     }
 
     #[test]
-    fn progress_bar_methods_do_not_panic_when_disabled() {
-        let progress = ProgressBarWithEta::new(false, 10, "scan");
+    fn progress_bar_methods_do_not_panic_when_disabled() -> anyhow::Result<()> {
+        let progress = ProgressBarWithEta::new(false, 10, "scan")?;
         progress.inc();
         progress.inc_by(2);
         progress.set_position(3);
@@ -333,6 +332,7 @@ mod tests {
         progress.set_length(20);
         progress.finish_with_message("done");
         progress.finish_and_clear();
+        Ok(())
     }
 
     #[cfg(feature = "analysis")]
@@ -345,21 +345,25 @@ mod tests {
     }
 
     #[test]
-    fn progress_event_json_is_stable_and_parseable() {
+    fn progress_event_json_is_stable_and_parseable() -> serde_json::Result<()> {
         let line = progress_event_json("update", "Scanning codebase...");
-        let parsed: serde_json::Value = serde_json::from_str(&line).unwrap();
+        let parsed: serde_json::Value = serde_json::from_str(&line)?;
         assert_eq!(parsed["event"], "tokmd.progress");
         assert_eq!(parsed["schema_version"], 1);
         assert_eq!(parsed["kind"], "update");
         assert_eq!(parsed["message"], "Scanning codebase...");
+        Ok(())
     }
 
     #[test]
-    fn progress_event_json_escapes_control_characters() {
-        let line = progress_event_json("update", "line one\nline two");
-        assert!(!line.contains('\n'));
-        let parsed: serde_json::Value = serde_json::from_str(&line).unwrap();
-        assert_eq!(parsed["message"], "line one\nline two");
+    fn progress_event_json_escapes_control_characters() -> serde_json::Result<()> {
+        for message in ["line one\nline two", "a\r\nb\t\"c\"\\δ\0"] {
+            let line = progress_event_json("update", message);
+            assert!(!line.contains(['\n', '\r', '\t', '\0']));
+            let parsed: serde_json::Value = serde_json::from_str(&line)?;
+            assert_eq!(parsed["message"], message);
+        }
+        Ok(())
     }
 
     #[test]

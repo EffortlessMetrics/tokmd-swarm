@@ -3404,63 +3404,6 @@ line = 491
 column = 12
 
 [[allow]]
-id = "panic-0232"
-path = "crates/tokmd/src/progress.rs"
-family = "unwrap"
-classification = "test_helper"
-owner = "tokmd"
-explanation = "test helper; preferred fix is fallible test utilities"
-expires = "2026-12-31"
-
-[allow.selector]
-kind = "method_call"
-container = "tests::progress_event_json_escapes_control_characters"
-callee = "unwrap"
-receiver_fingerprint = "serde_json :: from_str (& line)"
-
-[allow.last_seen]
-line = 343
-column = 40
-
-[[allow]]
-id = "panic-0233"
-path = "crates/tokmd/src/progress.rs"
-family = "unwrap"
-classification = "test_helper"
-owner = "tokmd"
-explanation = "test helper; preferred fix is fallible test utilities"
-expires = "2026-12-31"
-
-[allow.selector]
-kind = "method_call"
-container = "tests::progress_event_json_is_stable_and_parseable"
-callee = "unwrap"
-receiver_fingerprint = "serde_json :: from_str (& line)"
-
-[allow.last_seen]
-line = 332
-column = 40
-
-[[allow]]
-id = "panic-0235"
-path = "crates/tokmd/src/progress.rs"
-family = "expect"
-classification = "test_helper"
-owner = "tokmd"
-explanation = "test helper; preferred fix is fallible test utilities"
-expires = "2026-12-31"
-
-[allow.selector]
-kind = "method_call"
-container = "ui_impl::ProgressBarWithEta::new"
-callee = "expect"
-receiver_fingerprint = "ProgressStyle :: with_template (\"{spinner:.cyan} [{elapsed_precise}] [{bar:40.cyan/blue}] {pos}/{len} ({eta}) {msg}\" ,)"
-
-[allow.last_seen]
-line = 150
-column = 20
-
-[[allow]]
 id = "panic-0236"
 path = "crates/tokmd/src/tool_schema.rs"
 family = "unwrap"
