@@ -46,7 +46,8 @@ fn checkout(root: &Path, file: &str) -> Result<()> {
         );
         Ok(())
     };
-    git(&["init", "-q", "-b", "main"])?;
+    git(&["init", "-q"])?;
+    git(&["symbolic-ref", "HEAD", "refs/heads/main"])?;
     fs::write(root.join(".git/empty.toml"), "")?;
     for function in ["first", "second"] {
         fs::write(root.join(file), format!("fn {function}() {{}}\n"))?;
@@ -716,6 +717,43 @@ fn received_review_paths(received: &Path) -> Result<Vec<String>> {
     Ok(paths)
 }
 
+fn check_received_links(bundle: &Path, received: &Path) -> Result<()> {
+    let links: Value = serde_json::from_slice(&fs::read(bundle.join("review-links.json"))?)?;
+    let linked = links
+        .get("review_packet_dir")
+        .and_then(Value::as_str)
+        .context("packet link")?;
+    assert_eq!(Path::new(linked), received);
+    assert_eq!(links["semantics"]["copied"], false);
+    let artifacts = links
+        .get("artifacts")
+        .and_then(Value::as_array)
+        .context("review links")?;
+    let expected = [
+        ("manifest", "manifest.json"),
+        ("cockpit", "cockpit.json"),
+        ("evidence", "evidence.json"),
+        ("review_map_json", "review-map.json"),
+        ("review_map_md", "review-map.md"),
+        ("comment", "comment.md"),
+    ];
+    assert_eq!(artifacts.len(), expected.len());
+    for (name, file) in expected {
+        let link = artifacts
+            .iter()
+            .find(|link| link.get("name").and_then(Value::as_str) == Some(name))
+            .with_context(|| format!("missing {file}"))?;
+        let path = link
+            .get("path")
+            .and_then(Value::as_str)
+            .context("linked artifact path")?;
+        assert_eq!(Path::new(path), received.join(file));
+        assert_eq!(link["exists"], true, "{file}");
+        assert_eq!(link["bytes"], fs::metadata(path)?.len(), "{file}");
+    }
+    Ok(())
+}
+
 #[test]
 fn moved_packet_paths_feed_handoff_after_a_rename_and_an_edit() -> Result<()> {
     if !tokmd_git::git_available() {
@@ -790,12 +828,12 @@ fn moved_packet_paths_feed_handoff_after_a_rename_and_an_edit() -> Result<()> {
     assert_eq!(manifest["total_files"], 3);
     paths.sort_unstable();
     assert_eq!(paths, ["edit.rs", moved, tests]);
-    let links: Value = serde_json::from_slice(&fs::read(bundle.join("review-links.json"))?)?;
-    let linked = links
-        .get("review_packet_dir")
-        .and_then(Value::as_str)
-        .context("packet link")?;
-    assert_eq!(Path::new(linked), received);
-    assert_eq!(links["semantics"]["copied"], false);
-    Ok(())
+    let code = fs::read_to_string(bundle.join("code.txt"))?;
+    for marker in ["fn updated()", "fn row_edited()", "fn smoke()"] {
+        ensure!(
+            code.contains(marker),
+            "missing {marker} in the small handoff"
+        );
+    }
+    check_received_links(&bundle, &received)
 }

@@ -256,14 +256,28 @@ destinations even when the code totals match.
 
 When another reviewer receives a packet, run
 `cargo --locked xtask review-packet-check --dir "$packet" --json "$check"`
-in the tokmd workspace. Use absolute paths for the received directory
-and the separate check receipt. This checks artifact integrity. Read the
-advisory verdict separately. In the RIPR checkout, follow each review map
-item’s `source_index` to the corresponding `cockpit.json` review plan entry.
-Check that both paths agree and open the intended Git blob. Treat a deletion
-as a base-side read. For a rename, use the head destination. If a released
-map instead shows Git’s brace notation, recover the path from the NUL-delimited
-Git output below. Keep the original packet and record the discrepancy.
+in the tokmd workspace. Use absolute paths for the received directory and
+a new check receipt outside it. Require a successful exit and `ok: true`
+in that fresh receipt. A failed check can leave an older receipt in place.
+Read the advisory verdict separately from the artifact integrity check.
+
+In the RIPR checkout, follow each review map item’s `source_index` to the
+corresponding `cockpit.json` review plan entry. Check that the paths agree
+and open the intended Git blob. For the nine-path relocation, verify the
+packet’s base and head against the expected commits, then read the raw
+NUL-delimited status and path fields with
+
+```bash
+base=77336e84d9403e3ef26d7f26ec77614b5bed2082
+head=3eaad5c64276837bbf368523d7ea090c74597345
+git diff --find-renames --name-status -z "$base" "$head" --
+```
+
+Expect six `M` records and three renames (one `R099` and two `R100`).
+Each rename has the old path followed by the new path. Use the new path
+at the head even if the released map shows Git’s brace notation. For a
+deletion, read the base blob instead. Keep the original packet and record
+any discrepancy.
 
 To carry those references into handoff, add
 `--review-packet-dir "$packet" --review-packet-check "$check"` to the
