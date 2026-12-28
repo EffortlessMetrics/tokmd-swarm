@@ -3161,13 +3161,6 @@ fn publish_crate_with_retry(
     args: &PublishArgs,
     bootstrap: bool,
 ) -> Result<PublishResult> {
-    const MAX_RETRIES: u32 = 5;
-    const MAX_RATE_LIMIT_WAITS: u32 = 6;
-    const RATE_LIMIT_FALLBACK_SECS: u64 = 300;
-
-    let retry_delay = Duration::from_secs(args.retry_delay);
-    let rate_limit_timeout = Duration::from_secs(args.rate_limit_timeout);
-
     // Dry-run mode: validate packaging locally.
     //
     // We use `cargo package --list` instead of `cargo publish --dry-run`
@@ -3197,6 +3190,36 @@ fn publish_crate_with_retry(
         )));
     }
 
+    retry_upload(
+        crate_name,
+        args,
+        || {
+            let output = Command::new("cargo")
+                .args(cargo_publish_args(crate_name, bootstrap))
+                .output()
+                .context("Failed to spawn cargo publish")?;
+            Ok((output.status.success(), output.stderr))
+        },
+        OffsetDateTime::now_utc,
+        sleep,
+    )
+}
+
+// Keep the retry decisions independent of registry access and wall time.
+fn retry_upload(
+    crate_name: &str,
+    args: &PublishArgs,
+    mut upload: impl FnMut() -> Result<(bool, Vec<u8>)>,
+    now: impl Fn() -> OffsetDateTime,
+    mut wait: impl FnMut(Duration),
+) -> Result<PublishResult> {
+    const MAX_RETRIES: u32 = 5;
+    const MAX_RATE_LIMIT_WAITS: u32 = 6;
+    const RATE_LIMIT_FALLBACK_SECS: u64 = 300;
+
+    let retry_delay = Duration::from_secs(args.retry_delay);
+    let rate_limit_timeout = Duration::from_secs(args.rate_limit_timeout);
+
     // Actual publish with retries.
     // Rate limit waits are tracked separately and don't count against MAX_RETRIES.
     let mut attempt: u32 = 0;
@@ -3206,17 +3229,11 @@ fn publish_crate_with_retry(
     loop {
         attempt += 1;
 
-        let cargo_args = cargo_publish_args(crate_name, bootstrap);
-        let output = Command::new("cargo")
-            .args(cargo_args)
-            .output()
-            .context("Failed to spawn cargo publish")?;
-
-        if output.status.success() {
+        let (success, stderr) = upload()?;
+        if success {
             return Ok(PublishResult::Success);
         }
-
-        let stderr = String::from_utf8_lossy(&output.stderr);
+        let stderr = String::from_utf8_lossy(&stderr);
         let error_kind = publish_failure_kind(crate_name, args, &stderr)?;
 
         match error_kind {
@@ -3248,7 +3265,7 @@ fn publish_crate_with_retry(
 
                 // Parse the retry-after timestamp, fall back to default
                 let wait_secs = if let Some(retry_after) = parse_rate_limit_timestamp(&stderr) {
-                    let seconds = (retry_after - OffsetDateTime::now_utc()).whole_seconds();
+                    let seconds = (retry_after - now()).whole_seconds();
                     if seconds > 0 {
                         println!(
                             "  Rate limited by crates.io. Waiting until {} ({}s)...",
@@ -3283,7 +3300,7 @@ fn publish_crate_with_retry(
                 }
 
                 total_rate_limit_wait += wait_duration;
-                sleep(wait_duration);
+                wait(wait_duration);
                 // Don't increment attempt - rate limit waits are tracked separately
                 attempt -= 1;
                 continue;
@@ -3305,7 +3322,7 @@ fn publish_crate_with_retry(
                     if args.verbose {
                         println!("  stderr: {}", stderr.lines().next().unwrap_or(""));
                     }
-                    sleep(retry_delay);
+                    wait(retry_delay);
                     continue;
                 }
             }
@@ -3737,6 +3754,186 @@ mod tests {
         assert!(is_publish_dependency(&DependencyKind::Normal));
         assert!(is_publish_dependency(&DependencyKind::Build));
         assert!(!is_publish_dependency(&DependencyKind::Development));
+    }
+
+    fn retry_script(
+        budget: u64,
+        diagnostics: &[Option<&str>],
+        expected_waits: &[u64],
+    ) -> Result<PublishResult> {
+        let args = PublishArgs {
+            rate_limit_timeout: budget,
+            retry_delay: 3,
+            ..Default::default()
+        };
+        let mut responses = diagnostics.iter();
+        let mut waits = Vec::new();
+        let result = retry_upload(
+            "tokmd",
+            &args,
+            || {
+                let error = responses.next().context("unexpected upload attempt")?;
+                Ok((
+                    error.is_none(),
+                    error.unwrap_or_default().as_bytes().to_vec(),
+                ))
+            },
+            || time::macros::datetime!(2026-02-24 16:57:00 UTC),
+            |delay| waits.push(delay),
+        )?;
+        assert_eq!(responses.len(), 0, "stopped before the final response");
+        assert_eq!(
+            waits,
+            expected_waits
+                .iter()
+                .copied()
+                .map(Duration::from_secs)
+                .collect::<Vec<_>>()
+        );
+        Ok(result)
+    }
+
+    #[test]
+    fn rate_limit_status_needs_no_other_diagnostic() {
+        assert!(matches!(
+            classify_publish_error("status 429"),
+            PublishErrorKind::RateLimited
+        ));
+    }
+
+    #[test]
+    fn too_many_requests_needs_registry_context_without_a_status() {
+        assert!(matches!(
+            classify_publish_error("crates.io: Too Many Requests"),
+            PublishErrorKind::RateLimited
+        ));
+        assert!(matches!(
+            classify_publish_error("Too many requests"),
+            PublishErrorKind::Unknown
+        ));
+    }
+
+    const COOLDOWN: Option<&str> =
+        Some("429 Too Many Requests: try again after Tue, 24 Feb 2026 16:57:08 GMT");
+
+    #[test]
+    fn rate_limit_delay_handles_future_and_elapsed_timestamps() -> Result<()> {
+        let past = Some("429 Too Many Requests: try again after Tue, 24 Feb 2026 16:56:59 GMT");
+        let result = retry_script(18, &[COOLDOWN, past, None], &[8, 10])?;
+        assert!(matches!(result, PublishResult::Success));
+        Ok(())
+    }
+
+    #[test]
+    fn rate_limit_delay_falls_back_for_missing_or_malformed_timestamps() -> Result<()> {
+        let missing = Some("429 Too Many Requests");
+        let invalid = Some("429 Too Many Requests: try again after invalid");
+        let result = retry_script(600, &[missing, invalid, None], &[300, 300])?;
+        assert!(matches!(result, PublishResult::Success));
+        Ok(())
+    }
+
+    #[test]
+    fn rate_limit_timeout_counts_the_entire_wait_before_sleeping() -> Result<()> {
+        for (budget, replies, waits) in [
+            (0, vec![COOLDOWN], vec![]),
+            (15, vec![COOLDOWN, COOLDOWN], vec![8]),
+        ] {
+            let PublishResult::Failed(err) = retry_script(budget, &replies, &waits)? else {
+                bail!("expected the timeout to reject the next wait");
+            };
+            assert!(
+                err.to_string()
+                    .contains(&format!("--rate-limit-timeout ({budget}s) for tokmd"))
+            );
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn rate_limit_waits_preserve_all_propagation_attempts() -> Result<()> {
+        let mut replies = vec![COOLDOWN; 6];
+        replies.extend([Some("no matching package named abc"); 4]);
+        replies.push(None);
+        let result = retry_script(48, &replies, &[8, 8, 8, 8, 8, 8, 3, 3, 3, 3])?;
+        assert!(matches!(result, PublishResult::Success));
+        Ok(())
+    }
+
+    #[test]
+    fn rate_limit_stops_after_six_waits_with_budget_left() -> Result<()> {
+        let PublishResult::Failed(err) = retry_script(7200, &[COOLDOWN; 7], &[8; 6])? else {
+            bail!("a seventh rate limit must stop the upload");
+        };
+        assert!(err.to_string().contains("Rate limited 7 times for tokmd"));
+        Ok(())
+    }
+
+    #[test]
+    fn propagation_stops_after_five_attempts() -> Result<()> {
+        let missing = Some("no matching package named abc");
+        let result = retry_script(0, &[missing; 5], &[3; 4])?;
+        assert!(matches!(result, PublishResult::Failed(_)));
+        Ok(())
+    }
+
+    #[test]
+    fn ambiguous_upload_with_a_receipt_stops_before_waiting_or_retrying() -> Result<()> {
+        let args = PublishArgs {
+            receipt: Some(PathBuf::from("target/publish.json")),
+            ..Default::default()
+        };
+        let mut attempts = 0;
+        let mut waits = Vec::new();
+        let error = retry_upload(
+            "tokmd",
+            &args,
+            || {
+                attempts += 1;
+                Ok((false, b"connection timed out after upload".to_vec()))
+            },
+            OffsetDateTime::now_utc,
+            |delay| waits.push(delay),
+        )
+        .err()
+        .context("receipt must preserve the uncertain outcome")?;
+        assert!(
+            error
+                .to_string()
+                .contains("--resume --receipt target/publish.json")
+        );
+        assert_eq!(attempts, 1);
+        assert!(waits.is_empty());
+        Ok(())
+    }
+
+    #[test]
+    fn rate_limit_timeout_survives_command_line_reconstruction() -> Result<()> {
+        for (options, seconds, command) in [
+            (vec![], 7200, "cargo --locked xtask publish --yes"),
+            (
+                vec!["--rate-limit-timeout", "0"],
+                0,
+                "cargo --locked xtask publish --rate-limit-timeout 0 --yes",
+            ),
+            (
+                vec!["--rate-limit-timeout", "37"],
+                37,
+                "cargo --locked xtask publish --rate-limit-timeout 37 --yes",
+            ),
+        ] {
+            let parsed = XtaskCli::try_parse_from(["xtask", "publish"].into_iter().chain(options))?;
+            let Some(Commands::Publish(args)) = parsed.command else {
+                bail!("expected publish arguments");
+            };
+            assert_eq!(args.rate_limit_timeout, seconds);
+            assert_eq!(reconstruct_publish_command(&args), command);
+        }
+        assert!(
+            XtaskCli::try_parse_from(["xtask", "publish", "--rate-limit-timeout", "later"])
+                .is_err()
+        );
+        Ok(())
     }
 
     #[test]
