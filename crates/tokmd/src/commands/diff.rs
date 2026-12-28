@@ -1,3 +1,5 @@
+mod input;
+
 use crate::cli;
 use crate::progress::Progress;
 use anyhow::{Context, Result, bail};
@@ -12,7 +14,9 @@ use tokmd_scan as scan;
 use tokmd_types::LangReport;
 
 use std::io::IsTerminal;
-use std::path::{Path, PathBuf};
+use std::path::Path;
+#[cfg(feature = "git")]
+use std::path::PathBuf;
 #[cfg(feature = "git")]
 use std::time::{SystemTime, UNIX_EPOCH};
 
@@ -39,25 +43,24 @@ pub(crate) fn handle(args: cli::DiffArgs, global: &cli::GlobalArgs) -> Result<()
     // Clear the stderr spinner before the report is written to stdout.
     progress.finish_and_clear();
 
-    match args.format {
+    let output = match args.format {
         cli::DiffFormat::Md => {
             let color = resolve_color_mode(args.color);
             let render_options = DiffRenderOptions {
                 compact: args.compact,
                 color,
             };
-            print!(
-                "{}",
-                render_diff_md_with_options(&from, &to, &diff_rows, &totals, render_options)
-            );
+            render_diff_md_with_options(&from, &to, &diff_rows, &totals, render_options)
         }
         cli::DiffFormat::Json => {
             let receipt = create_diff_receipt(&from, &to, diff_rows, totals);
-            println!("{}", serde_json::to_string(&receipt)?);
+            let mut json = serde_json::to_string(&receipt)?;
+            json.push('\n');
+            json
         }
-    }
+    };
 
-    Ok(())
+    crate::stdout::bytes("diff", output)
 }
 
 fn resolve_color_mode(mode: cli::ColorMode) -> DiffColorMode {
@@ -108,10 +111,10 @@ fn resolve_targets(args: &cli::DiffArgs) -> Result<(String, String)> {
                 "Use either two positional refs/paths or --from/--to, not both. {DIFF_USAGE_HINT}"
             );
         }
-        // `refs` is constrained to exactly 2 by clap's `num_args = 2`, so any
-        // other count is rejected before `handle` runs; the mutually-exclusive
-        // arm above and the no-args arm below cover the real misuse paths.
-        return Ok((args.refs[0].clone(), args.refs[1].clone()));
+        let [from, to] = args.refs.as_slice() else {
+            bail!("Provide exactly two positional refs/paths. {DIFF_USAGE_HINT}");
+        };
+        return Ok((from.clone(), to.clone()));
     }
 
     match (&args.from, &args.to) {
@@ -123,44 +126,67 @@ fn resolve_targets(args: &cli::DiffArgs) -> Result<(String, String)> {
 }
 
 fn resolve_lang_report(input: &str, global: &cli::GlobalArgs) -> Result<LangReport> {
-    let path = PathBuf::from(input);
-    if path.exists() {
-        return load_lang_report_from_path(&path);
-    }
-    if looks_like_missing_path(input, &path) {
+    use std::io::ErrorKind;
+
+    let path = Path::new(input);
+    // Inspect the directory entry itself. A dangling link still selects a receipt.
+    let missing = match crate::receipt_input::operand_entry(path) {
+        Ok(_) => return input::load_lang_report(path),
+        // Text that is not a legal filename here, such as `HEAD@{10:00}` on
+        // Windows, cannot name a receipt either. Git may still accept it.
+        Err(error)
+            if matches!(
+                error.kind(),
+                ErrorKind::NotFound | ErrorKind::NotADirectory | ErrorKind::InvalidFilename
+            ) =>
+        {
+            error.kind()
+        }
+        Err(error) => {
+            return Err(error)
+                .context(crate::receipt_input::InputProblem::Inspect(path.to_owned()));
+        }
+    };
+    // An extension alone is ambiguous: `old.json` is a file, `v1.0.0` is a tag.
+    let dotted = path.extension().is_some();
+    if is_explicit_path(input, path) || (dotted && !resolves_to_commit(input)) {
         bail!("invalid reference or path '{}': path does not exist", input);
+    }
+
+    // A bundle writer can withdraw a receipt during the Git lookup. Reuse
+    // the reader's reservation and replacement checks before selecting Git.
+    if dotted
+        && missing == ErrorKind::NotFound
+        && let Some(name) = path.file_name().and_then(|s| s.to_str())
+    {
+        let parent = path
+            .parent()
+            .filter(|p| !p.as_os_str().is_empty())
+            .unwrap_or(Path::new("."));
+        if crate::receipt_input::first_artifact(parent, &[name])?.is_some() {
+            return input::load_lang_report(path);
+        }
     }
 
     lang_report_from_git_ref(input, global)
 }
 
-fn looks_like_missing_path(input: &str, path: &Path) -> bool {
+fn is_explicit_path(input: &str, path: &Path) -> bool {
     path.is_absolute()
-        || path.extension().is_some()
         || input.starts_with("./")
         || input.starts_with("../")
         || input.starts_with(".\\")
         || input.starts_with("..\\")
 }
 
-fn load_lang_report_from_path(path: &Path) -> Result<LangReport> {
-    let lang_path = if path.is_dir() {
-        path.join("lang.json")
-    } else if path
-        .file_name()
-        .map(|name| name == "receipt.json")
-        .unwrap_or(false)
-    {
-        path.parent().unwrap_or(path).join("lang.json")
-    } else {
-        path.to_path_buf()
-    };
+#[cfg(not(feature = "git"))]
+fn resolves_to_commit(_revision: &str) -> bool {
+    false
+}
 
-    let content = std::fs::read_to_string(&lang_path)
-        .with_context(|| format!("Failed to read {}", lang_path.display()))?;
-    let receipt: tokmd_types::LangReceipt =
-        serde_json::from_str(&content).context("Failed to parse lang receipt")?;
-    Ok(receipt.report)
+#[cfg(feature = "git")]
+fn resolves_to_commit(revision: &str) -> bool {
+    tokmd_git::repo_root(Path::new(".")).is_some_and(|root| tokmd_git::rev_exists(&root, revision))
 }
 
 #[cfg(not(feature = "git"))]
@@ -184,12 +210,12 @@ fn lang_report_from_git_ref(revision: &str, global: &cli::GlobalArgs) -> Result<
 
     let scan_opts = tokmd_settings::ScanOptions::from(global);
     let languages = scan::scan(std::slice::from_ref(&worktree.path), &scan_opts)?;
-    Ok(model::create_lang_report(
+    Ok(model::try_create_lang_report(
         &languages,
         0,
         false,
         tokmd_types::ChildrenMode::Collapse,
-    ))
+    )?)
 }
 
 #[cfg(feature = "git")]
@@ -210,7 +236,7 @@ impl ScopedCwd {
 #[cfg(feature = "git")]
 impl Drop for ScopedCwd {
     fn drop(&mut self) {
-        let _ = std::env::set_current_dir(&self.previous);
+        drop(std::env::set_current_dir(&self.previous));
     }
 }
 
@@ -231,13 +257,16 @@ impl GitWorktree {
             .arg("worktree")
             .arg("add")
             .arg("--detach")
+            // A ref name may start with a dash; never parse it as an option.
+            .arg("--")
             .arg(&path)
             .arg(revision)
+            .stdout(std::process::Stdio::null())
             .status()
             .with_context(|| format!("Failed to spawn git worktree for {}", revision))?;
 
         if !status.success() {
-            let _ = std::fs::remove_dir_all(&path);
+            drop(std::fs::remove_dir_all(&path));
             bail!("git worktree add failed for '{}'", revision);
         }
 
@@ -251,15 +280,18 @@ impl GitWorktree {
 #[cfg(feature = "git")]
 impl Drop for GitWorktree {
     fn drop(&mut self) {
-        let _ = tokmd_git::git_cmd()
-            .arg("-C")
-            .arg(&self.repo_root)
-            .arg("worktree")
-            .arg("remove")
-            .arg("--force")
-            .arg(&self.path)
-            .status();
-        let _ = std::fs::remove_dir_all(&self.path);
+        drop(
+            tokmd_git::git_cmd()
+                .arg("-C")
+                .arg(&self.repo_root)
+                .arg("worktree")
+                .arg("remove")
+                .arg("--force")
+                .arg(&self.path)
+                .stdout(std::process::Stdio::null())
+                .status(),
+        );
+        drop(std::fs::remove_dir_all(&self.path));
     }
 }
 
@@ -282,4 +314,31 @@ fn make_temp_dir(prefix: &str) -> Result<PathBuf> {
     }
 
     bail!("Failed to create a unique temp directory for diff")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn diff_target_resolution_rejects_malformed_programmatic_counts() -> Result<()> {
+        let mut args = cli::DiffArgs {
+            from: None,
+            to: None,
+            refs: Vec::new(),
+            format: Default::default(),
+            compact: false,
+            color: Default::default(),
+        };
+        for name in ["first", "second", "third"] {
+            args.refs.push(name.to_owned());
+            let result = resolve_targets(&args);
+            if args.refs.len() == 2 {
+                assert_eq!(result?, ("first".to_owned(), "second".to_owned()));
+            } else {
+                assert!(result.is_err_and(|e| e.to_string().contains(DIFF_USAGE_HINT)));
+            }
+        }
+        Ok(())
+    }
 }

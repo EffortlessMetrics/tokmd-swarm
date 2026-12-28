@@ -35,6 +35,13 @@ The JavaScript object helpers also accept raw JSON strings for callers that alre
 
 ## Distribution
 
+To build the ZIP-enabled runner, use the full source checkout for the
+chosen release. Run `npm --prefix web/runner run build:wasm:archive-zip`
+from the workspace root. A standalone Cargo build of this crate for
+`wasm32-unknown-unknown` can fail with E0425 in `home` 0.5.12. Cargo
+applies the patch for this target at the workspace root. The packaged
+crate alone does not provide it.
+
 `tokmd-wasm` is intended to be consumed from a stable, versioned artifact in CI and releases, not from a mutable local directory.
 
 The current release path is:

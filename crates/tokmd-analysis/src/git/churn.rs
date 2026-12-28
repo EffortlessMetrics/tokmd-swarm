@@ -1,31 +1,34 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use tokmd_analysis_types::{ChurnTrend, PredictiveChurnReport, TrendClass};
-use tokmd_types::{ExportData, FileKind, FileRow};
+#[cfg(test)]
+use tokmd_types::ExportData;
 
-use tokmd_analysis_types::normalize_path;
+use super::{Rows, normalize_git_path};
 
 const SECONDS_PER_WEEK: i64 = 7 * 86_400;
 const RECENT_WEEKS: i64 = 4;
 const SLOPE_EPSILON: f64 = 0.01;
 
-pub(crate) fn build_predictive_churn_report(
+#[cfg(test)]
+pub(super) fn build_predictive_churn_report(
     export: &ExportData,
     commits: &[tokmd_git::GitCommit],
     repo_root: &std::path::Path,
 ) -> PredictiveChurnReport {
-    let mut row_map: BTreeMap<String, &FileRow> = BTreeMap::new();
-    for row in export.rows.iter().filter(|r| r.kind == FileKind::Parent) {
-        row_map.insert(normalize_path(&row.path, repo_root), row);
-    }
-
+    churn_report(&Rows::saved(repo_root, export), commits)
+}
+pub(crate) fn churn_report(
+    row_map: &Rows<'_>,
+    commits: &[tokmd_git::GitCommit],
+) -> PredictiveChurnReport {
     let mut series: BTreeMap<&str, BTreeMap<i64, i64>> = BTreeMap::new();
     for commit in commits {
         let week = commit.timestamp / SECONDS_PER_WEEK;
         let mut seen: BTreeSet<&str> = BTreeSet::new();
         for file in &commit.files {
             let key = normalize_git_path(file);
-            if let Some(row) = row_map.get(&key) {
+            if let Some(row) = row_map.get(key) {
                 seen.insert(row.module.as_str());
             }
         }
@@ -122,14 +125,6 @@ fn classify_trend(slope: f64) -> TrendClass {
     } else {
         TrendClass::Flat
     }
-}
-
-fn normalize_git_path(path: &str) -> String {
-    let mut out = path.replace('\\', "/");
-    if let Some(stripped) = out.strip_prefix("./") {
-        out = stripped.to_string();
-    }
-    out
 }
 
 #[cfg(test)]

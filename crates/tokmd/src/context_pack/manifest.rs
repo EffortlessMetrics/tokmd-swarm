@@ -1,20 +1,19 @@
 //! Context bundle directory receipt and manifest writing.
 
-use std::fs::{self, File};
-use std::io::{Read, Write};
+use crate::bundle_generation::{PayloadWriter, boundary, write_file};
 use std::path::Path;
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use anyhow::{Context, Result, bail};
-use blake3::Hasher;
+use anyhow::{Context, Result};
+use tokmd_scan::__cli::DestinationError;
 use tokmd_types::{
     ArtifactEntry, ArtifactHash, CONTEXT_BUNDLE_SCHEMA_VERSION, CONTEXT_SCHEMA_VERSION,
-    ContextBundleManifest, ContextExcludedPath, ContextFileRow, ContextReceipt, ToolInfo,
+    ContextBundleManifest, ContextExcludedPath, ContextReceipt, ToolInfo,
 };
 
 use crate::cli;
 
-use super::{CountingWriter, SelectResult, write_bundle_output};
+use super::{SelectResult, write_bundle_output};
 
 /// Write bundle to a directory with manifest.
 ///
@@ -27,7 +26,7 @@ use super::{CountingWriter, SelectResult, write_bundle_output};
 pub(crate) fn write_bundle_directory(
     dir: &Path,
     args: &cli::CliContextArgs,
-    selected: &[ContextFileRow],
+    sources: &super::SourcePaths<'_>,
     budget: usize,
     used_tokens: usize,
     utilization: f64,
@@ -36,23 +35,9 @@ pub(crate) fn write_bundle_directory(
     excluded_patterns: &[String],
     select_result: &SelectResult,
 ) -> Result<usize> {
-    // Check if directory exists and is non-empty.
-    if dir.exists() {
-        let is_empty = dir
-            .read_dir()
-            .map(|mut entries| entries.next().is_none())
-            .unwrap_or(false);
-        if !is_empty && !force {
-            bail!(
-                "Bundle directory is not empty: {}. Use --force to overwrite.",
-                dir.display()
-            );
-        }
-    } else {
-        fs::create_dir_all(dir)
-            .with_context(|| format!("Failed to create bundle directory: {}", dir.display()))?;
-    }
-
+    let selected = &select_result.selected;
+    let generation = crate::bundle_generation::Generation::begin(dir, force)?;
+    let stage = generation.path();
     let now_ms = SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .unwrap_or_default()
@@ -63,7 +48,7 @@ pub(crate) fn write_bundle_directory(
     let token_estimation = tokmd_types::TokenEstimationMeta::from_bytes(total_file_bytes, 4.0);
 
     // Write receipt.json.
-    let receipt_path = dir.join("receipt.json");
+    let receipt_path = stage.join("receipt.json");
     let receipt = ContextReceipt {
         schema_version: CONTEXT_SCHEMA_VERSION,
         generated_at_ms: now_ms,
@@ -86,29 +71,34 @@ pub(crate) fn write_bundle_directory(
         token_estimation: Some(token_estimation),
         bundle_audit: None,
     };
-    // Write initial receipt.json (bundle_audit populated after bundle is written).
-    let initial_receipt_json = serde_json::to_string_pretty(&receipt)?;
-    fs::write(&receipt_path, &initial_receipt_json)
-        .with_context(|| format!("Failed to write receipt: {}", receipt_path.display()))?;
-
     // Write bundle.txt (concatenated content) - stream directly to file.
-    let bundle_path = dir.join("bundle.txt");
-    let bundle_file = File::create(&bundle_path)
-        .with_context(|| format!("Failed to create bundle file: {}", bundle_path.display()))?;
-    let mut counter = CountingWriter::new(bundle_file);
-    write_bundle_output(&mut counter, selected, args.compress)?;
-    counter.flush()?;
-    let bundle_bytes = counter.bytes() as usize;
-    let bundle_hash = hash_file(&bundle_path)?;
+    let bundle_path = stage.join("bundle.txt");
+    let mut writer = PayloadWriter::create(&bundle_path).with_context(|| {
+        DestinationError(format!(
+            "Failed to create bundle file: {}",
+            bundle_path.display()
+        ))
+    })?;
+    write_bundle_output(&mut writer, selected, args.compress, sources)?;
+    let (bundle_bytes, bundle_hash) = writer.finish()?;
+    let bundle_bytes =
+        usize::try_from(bundle_bytes).context("Bundle size exceeds platform limit")?;
 
-    // Deferred write: rewrite receipt.json with bundle audit.
+    // Publish the selection receipt only after required rendering succeeds.
     let receipt_audit =
         tokmd_types::TokenAudit::from_output(bundle_bytes as u64, total_file_bytes as u64);
     let mut receipt = receipt;
     receipt.bundle_audit = Some(receipt_audit);
     let receipt_json = serde_json::to_string_pretty(&receipt)?;
-    fs::write(&receipt_path, &receipt_json)
-        .with_context(|| format!("Failed to rewrite receipt: {}", receipt_path.display()))?;
+    write_file(&receipt_path, &receipt_json).with_context(|| {
+        DestinationError(format!(
+            "Failed to write receipt: {}",
+            receipt_path.display()
+        ))
+    })?;
+
+    let receipt_hash = blake3::hash(receipt_json.as_bytes()).to_hex().to_string();
+    boundary("hash", &receipt_path)?;
 
     // Build artifacts list.
     let artifacts = vec![
@@ -124,7 +114,10 @@ pub(crate) fn write_bundle_directory(
             path: "receipt.json".to_string(),
             description: "Context selection receipt".to_string(),
             bytes: receipt_json.len() as u64,
-            hash: None,
+            hash: Some(ArtifactHash {
+                algo: "blake3".into(),
+                hash: receipt_hash,
+            }),
         },
         ArtifactEntry {
             name: "bundle".to_string(),
@@ -139,7 +132,6 @@ pub(crate) fn write_bundle_directory(
     ];
 
     // Write manifest.json (authoritative index).
-    let manifest_path = dir.join("manifest.json");
     let total_file_bytes: usize = selected.iter().map(|f| f.bytes).sum();
     let bundle_estimation = tokmd_types::TokenEstimationMeta::from_bytes(total_file_bytes, 4.0);
     let bundle_audit =
@@ -170,29 +162,15 @@ pub(crate) fn write_bundle_directory(
         token_estimation: Some(bundle_estimation),
         bundle_audit: Some(bundle_audit),
     };
-    let manifest_json = serde_json::to_string_pretty(&manifest)?;
-    fs::write(&manifest_path, &manifest_json)
-        .with_context(|| format!("Failed to write manifest: {}", manifest_path.display()))?;
+    let manifest_bytes = generation.publish(&manifest)?;
 
-    eprintln!("Wrote bundle to {}", dir.display());
-    eprintln!("  - receipt.json ({} bytes)", receipt_json.len());
-    eprintln!("  - bundle.txt ({} bytes)", bundle_bytes);
-    eprintln!("  - manifest.json ({} bytes)", manifest_json.len());
+    crate::diagnostic(format_args!("Wrote bundle to {}", dir.display()));
+    crate::diagnostic(format_args!(
+        "  - receipt.json ({} bytes)",
+        receipt_json.len()
+    ));
+    crate::diagnostic(format_args!("  - bundle.txt ({} bytes)", bundle_bytes));
+    crate::diagnostic(format_args!("  - manifest.json ({} bytes)", manifest_bytes));
 
     Ok(bundle_bytes)
-}
-
-fn hash_file(path: &Path) -> Result<String> {
-    let mut file =
-        File::open(path).with_context(|| format!("Failed to open {}", path.display()))?;
-    let mut hasher = Hasher::new();
-    let mut buf = [0u8; 8 * 1024];
-    loop {
-        let n = file.read(&mut buf)?;
-        if n == 0 {
-            break;
-        }
-        hasher.update(&buf[..n]);
-    }
-    Ok(hasher.finalize().to_hex().to_string())
 }

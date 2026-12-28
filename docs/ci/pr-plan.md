@@ -16,7 +16,8 @@ split or an explicit override label is present.
 
 ## How it works
 
-1. Fetch the base ref and compute `git diff --name-only base...head`.
+1. Fetch the base ref and compute
+   `git diff --no-renames --name-only -z base...head --`.
 2. Read `policy/ci-lane-whitelist.toml` for the lane catalogue + budget.
 3. Read `policy/ci-risk-packs.toml` for path -> lane routing.
 4. For each non-expensive `default_pr` lane: include it in the advisory plan.
@@ -25,8 +26,21 @@ split or an explicit override label is present.
    `deep_lanes`.
 6. Include any lane whose `policy/ci-lane-whitelist.toml` entry names a
    matching lane-selection label, such as `windows`, `wasm`, `coverage`, or
-   `mutation`.
-7. Compute the runner-multiplied LEM estimate per lane and the total.
+   `mutation`. Job and risk-pack labels ignore ASCII case to match GitHub
+   Actions. Receipts preserve the original spelling. Budget acknowledgements
+   and overrides still require the exact label names.
+7. Check PR eligibility before summing runner-multiplied estimates.
+   When `GITHUB_EVENT_NAME=pull_request` and `GITHUB_REPOSITORY` identifies
+   `EffortlessMetrics/tokmd` or `EffortlessMetrics/tokmd-swarm`, omit jobs
+   restricted to other triggers. Only the publication repo can run the Nix
+   package gate, and only for a Nix or release path or a matching label.
+   A deep risk pack can recommend Windows. Count that job only when
+   `windows_path`, the `windows` label or `full-ci` selects it.
+   A coverage request counts only when at least one changed path matches
+   the PR filter in `coverage.yml`. For example, `docs/install.md` alone
+   selects public Nix but does not start coverage.
+   Keep the conservative catalog estimate for other or unknown contexts.
+   The route still records skipped jobs and the path flags still drive CI.
 8. Classify the band:
 
    | Band | LEM range |
@@ -42,6 +56,50 @@ split or an explicit override label is present.
 10. Upload both receipt files as a strict artifact. A missing PR plan or route
    receipt is a workflow failure because reviewers lose the actionable routing
    evidence.
+
+## Git path identity and renames
+
+The CI planner and `cargo xtask affected` retain both the removed and added
+paths of a rename. Both paths can carry proof obligations.
+
+Range selection is command-specific. `cargo xtask affected` and affected proof
+planning compare the supplied `<base>` and `<head>` trees directly; the CI
+planner uses `<base>...<head>`, from their merge base to head. With divergent
+refs, the direct comparison can include base-only differences, and those paths
+remain subject to affected policy. Native qualification checks out the actual
+composed merge candidate, whose base is a parent, so these ranges agree for that
+candidate.
+
+For `cargo xtask affected` and affected proof planning, a removed path that has
+no scope stays in `unknown_files`; when `fail_on_unknown_non_rust` is true,
+an unknown removed non-Rust path fails discovery and affected proof
+planning just like an unknown added path. For example, moving an unscoped
+`docs/brand-new.md` to scoped `docs/architecture.md` still needs scope policy for
+the old path. Reporting only the destination would hide that missing evidence.
+Add a warranted specific scope mapping rather than dropping the removed path
+or widening unrelated policy globs.
+
+The CI planner records paths with no risk-pack route in `unmatched_files` in
+`proof-pack-route.json`. An unmatched removed path prevents the planner from
+claiming `docs_only_change`; unmatched paths alone do not hard-fail the planner.
+The planner does not use `unknown_files` or `fail_on_unknown_non_rust`.
+
+Git emits repository-relative paths with `/` directory separators. The NUL
+decoder preserves the actual filename for both matching and every receipt path
+field, including whitespace, embedded newlines and literal backslashes. A
+backslash in a Git filename is a filename character, not a Windows directory
+separator: `web/runner/back\slash.mjs` differs from
+`web/runner/back/slash.mjs`. The normal forward-slash separator convention does
+not authorize rewriting that character. JSON represents a literal backslash as
+`\\`; consumers must decode JSON without replacing filename characters. Paths
+that are not UTF-8 fail explicitly rather than becoming a lossy match.
+
+Policy patterns use glob syntax rather than raw filename spelling. On Unix,
+a glob needs `\\` to match one literal backslash. For the filename above, use
+the TOML literal-string pattern `paths = ['web/runner/back\\slash.mjs']`.
+A single-backslash pattern such as `paths = ['web/runner/back\slash.mjs']`
+escapes the `s` instead; it does not match that filename. TOML literal strings
+preserve these glob backslashes without adding another string-escape layer.
 
 ## Output
 
@@ -116,14 +174,26 @@ proof can be audited without opening the lane whitelist. The estimate fields
 explain policy cost; they do not mean the skipped lane ran, passed, or seeded a
 learned estimate sample:
 
+- `publication_repository_only` records a requested Nix gate on a swarm PR.
+- `nix_trigger_not_selected` records a Nix estimate on a public PR without
+  a matching path or label.
+- `windows_trigger_not_selected` records a Windows recommendation without
+  the path or job label required by the workflow.
+- `coverage_path_not_selected` records a coverage request outside the
+  coverage workflow's PR path filter.
+- `trigger_excludes_pull_request` records a requested lane whose catalog
+  triggers exclude PRs, such as the released WASM consumer.
 - `deep_lane_requires_label` means a matching surface has label-gated deep proof
   that was not requested.
 - `not_selected_by_policy` means the lane matched the changed surface directly,
   but the current planner policy did not select it for this run.
-- `docs_only_change` means an expensive lane was skipped because all routed
-  files were documentation.
+- `docs_only_change` means an expensive lane was skipped with every changed
+  path routed to a recognized documentation pack and no unmatched paths. A
+  removed unmatched path prevents this claim, even if its destination is docs.
 - `not_selected_for_changed_surface` means the lane is known to the planner but
-  does not apply to the current changed surface.
+  was not selected by the current surface policy. When `unmatched_files` is
+  nonempty, routing coverage is incomplete; this reason does not establish that
+  those unmatched paths have no proof obligations or that the lane passed.
 - `no_changed_files` means the planner saw no changed paths for the comparison
   range, so expensive lanes were reported as skipped rather than silently
   omitted.
@@ -189,7 +259,8 @@ selection, not proof that those jobs executed or passed:
 ## CI Actuals Interpretation
 
 `target/ci/ci-actuals.json` is written by the advisory `CI Actuals (Advisory)`
-job from the same run's `needs` payload. Open it when you need the observed
+job using the same run's `needs` payload and optional timing observations.
+Open it when you need the observed
 required-job results and timing coverage behind the required `Tokmd Rust Result`
 check.
 
@@ -199,8 +270,10 @@ Treat the fields as telemetry, not a replacement verdict:
   every CI job passed.
 - `jobs[].result` is the per-required-job result from GitHub Actions `needs`.
   Use it to find failed, cancelled, skipped, or successful inputs to the
-  aggregate.
-- `jobs[].summary_key` is the aggregate `needs` key, while `jobs[].lane_id`
+  aggregate. Two proof jobs can also appear when already complete and
+  successful at sampling time. The aggregate does not wait for `affected-plan`
+  or `fast-proof-run`. Their absence alone says nothing about their outcome.
+- `jobs[].summary_key` is the workflow job ID, while `jobs[].lane_id`
   and `jobs[].aliases` make the row usable by canonical lane-id planning.
 - `jobs[].selected` records whether the workflow selected the job for
   execution. Skipped rows include `skip_reason` when the workflow exposed one,
@@ -216,9 +289,9 @@ Treat the fields as telemetry, not a replacement verdict:
 - `duration_seconds`, `duration_minutes`, `runner`, and `cache_hit` are cost
   observations. They do not promote learned estimates, change required gates,
   or make a skipped job passing evidence.
-- `status.unused_timing` records timing sidecar entries that did not match a
-  required job key, so routing or timing-name drift can be spotted without
-  treating the receipt as stronger proof.
+- `status.unused_timing` records timing sidecar entries the reader could
+  not use. Check for name drift and proof observations that conflict with
+  direct `needs` results.
 
 The aggregate CI job also appends a `CI Actuals (advisory)` table to the
 workflow summary. Use it for first-read diagnosis of selected lanes, expected

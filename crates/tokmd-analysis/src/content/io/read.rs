@@ -1,82 +1,165 @@
 //! Bounded file-reading helpers for content analysis.
 
 use std::fs::File;
-use std::io::{BufRead, BufReader, Read, Seek, SeekFrom};
+use std::io::{BufRead, BufReader, Read};
+#[cfg_attr(not(fuzzing), cfg(any(test, feature = "walk")))]
+use std::io::{Seek, SeekFrom};
 use std::path::Path;
 
 use anyhow::{Context, Result};
 
-fn read_head_from_file(file: &mut File, max_bytes: usize) -> Result<Vec<u8>> {
-    use std::io::Read as _;
-    let mut buf = Vec::with_capacity(max_bytes);
-    file.take(max_bytes as u64).read_to_end(&mut buf)?;
+fn read_head_from(reader: impl Read, max_bytes: usize, consumed: &mut usize) -> Result<Vec<u8>> {
+    // The cap may be usize::MAX even for tiny files. Grow with the bytes read.
+    let mut buf = Vec::with_capacity(max_bytes.min(8 * 1024));
+    let result = reader.take(max_bytes as u64).read_to_end(&mut buf);
+    *consumed = buf.len();
+    result?;
     Ok(buf)
 }
 
-pub(super) fn read_head(path: &Path, max_bytes: usize) -> Result<Vec<u8>> {
-    let mut file =
-        File::open(path).with_context(|| format!("Failed to open {}", path.display()))?;
-    read_head_from_file(&mut file, max_bytes)
+#[cfg(test)]
+fn read_head(path: &Path, max_bytes: usize) -> Result<Vec<u8>> {
+    read_head_counted(path, max_bytes, &mut 0)
 }
 
+pub(super) fn read_head_counted(
+    path: &Path,
+    max_bytes: usize,
+    consumed: &mut usize,
+) -> Result<Vec<u8>> {
+    let mut file =
+        File::open(path).with_context(|| format!("Failed to open {}", path.display()))?;
+    read_head_from(&mut file, max_bytes, consumed)
+}
+
+#[cfg_attr(not(fuzzing), cfg(any(test, feature = "walk")))]
 pub(super) fn read_head_tail(path: &Path, max_bytes: usize) -> Result<Vec<u8>> {
     if max_bytes == 0 {
         return Ok(Vec::new());
     }
-    let mut file =
-        File::open(path).with_context(|| format!("Failed to open {}", path.display()))?;
+    let file = File::open(path).with_context(|| format!("Failed to open {}", path.display()))?;
     let size = file
         .metadata()
         .with_context(|| format!("Failed to get metadata for {}", path.display()))?
         .len();
-    if size as usize <= max_bytes {
-        return read_head_from_file(&mut file, max_bytes);
-    }
-
-    let half = max_bytes / 2;
-    let head_len = half.max(1);
-    let tail_len = max_bytes.saturating_sub(head_len);
-
-    let mut head = vec![0u8; head_len];
-    file.read_exact(&mut head)?;
-
-    if tail_len == 0 {
-        return Ok(head);
-    }
-
-    let tail_start = size.saturating_sub(tail_len as u64);
-    file.seek(SeekFrom::Start(tail_start))?;
-    let mut tail = vec![0u8; tail_len];
-    file.read_exact(&mut tail)?;
-
-    head.extend_from_slice(&tail);
-    Ok(head)
+    read_head_tail_from(file, size, max_bytes)
 }
 
-pub(super) fn read_lines(path: &Path, max_lines: usize, max_bytes: usize) -> Result<Vec<String>> {
+#[cfg_attr(not(fuzzing), cfg(any(test, feature = "walk")))]
+fn read_head_tail_from(file: impl Read + Seek, size: u64, max_bytes: usize) -> Result<Vec<u8>> {
+    // The receipt stores a u32 length, and a byte buffer must fit in isize.
+    // Bound the effective sample, not an unrestricted request for a tiny file.
+    let ceiling = (u32::MAX as usize).min(isize::MAX as usize);
+    read_bounded_sample(file, size, max_bytes, ceiling)
+}
+
+#[cfg_attr(not(fuzzing), cfg(any(test, feature = "walk")))]
+fn read_bounded_sample(
+    mut file: impl Read + Seek,
+    size: u64,
+    max_bytes: usize,
+    ceiling: usize,
+) -> Result<Vec<u8>> {
+    let requested = size.min(max_bytes as u64);
+    anyhow::ensure!(
+        requested <= ceiling as u64,
+        "entropy sample of {requested} bytes exceeds the {ceiling}-byte limit. Lower --max-file-bytes or --max-bytes"
+    );
+    if size <= max_bytes as u64 {
+        return read_entropy_prefix(file, max_bytes, ceiling);
+    }
+
+    // Reserve once so combining the head and tail cannot need a second buffer.
+    let mut sample = Vec::new();
+    sample
+        .try_reserve_exact(max_bytes)
+        .context("cannot reserve entropy sample")?;
+    sample.resize(max_bytes, 0);
+    let (head, tail) = sample
+        .split_at_mut_checked((max_bytes / 2).max(1))
+        .context("invalid entropy sample split")?;
+    file.read_exact(head)?;
+    if !tail.is_empty() {
+        file.seek(SeekFrom::Start(size.saturating_sub(tail.len() as u64)))?;
+        file.read_exact(tail)?;
+    }
+    Ok(sample)
+}
+
+#[cfg_attr(not(fuzzing), cfg(any(test, feature = "walk")))]
+fn read_entropy_prefix(mut file: impl Read, max_bytes: usize, ceiling: usize) -> Result<Vec<u8>> {
+    let bytes = read_head_from(&mut file, max_bytes.min(ceiling), &mut 0)?;
+    // A file can grow after metadata was read. Probe only when the caller
+    // allowed more bytes than we can represent, never beyond that allowance.
+    if max_bytes > ceiling && bytes.len() == ceiling {
+        match file.read_exact(&mut [0]) {
+            Err(error) if error.kind() == std::io::ErrorKind::UnexpectedEof => {}
+            Err(error) => return Err(error.into()),
+            Ok(()) => anyhow::bail!(
+                "entropy sample grew beyond the {ceiling}-byte limit. Lower --max-file-bytes or --max-bytes"
+            ),
+        }
+    }
+    Ok(bytes)
+}
+
+#[cfg(test)]
+fn read_lines(path: &Path, max_lines: usize, max_bytes: usize) -> Result<Vec<String>> {
+    read_lines_counted(path, max_lines, max_bytes, &mut 0)
+}
+
+pub(super) fn read_lines_counted(
+    path: &Path,
+    max_lines: usize,
+    max_bytes: usize,
+    consumed: &mut usize,
+) -> Result<Vec<String>> {
     if max_lines == 0 || max_bytes == 0 {
         return Ok(Vec::new());
     }
     let file = File::open(path).with_context(|| format!("Failed to open {}", path.display()))?;
-    let reader = BufReader::new(file);
+    // Limit the file *below* buffering. Charge prefetch, terminators, invalid UTF-8
+    // and any partial final line, even when the caller skips a failed read.
+    let mut reader =
+        BufReader::with_capacity(max_bytes.min(8 * 1024), (&file).take(max_bytes as u64));
     let mut lines = Vec::new();
-    let mut bytes = 0usize;
-
-    for line in reader.lines() {
-        let line = line?;
-        bytes += line.len();
-        lines.push(line);
-        if lines.len() >= max_lines || bytes >= max_bytes {
+    while lines.len() < max_lines {
+        let mut line = Vec::new();
+        let read = reader.read_until(b'\n', &mut line);
+        *consumed = max_bytes - reader.get_ref().limit() as usize;
+        if read? == 0 {
             break;
         }
+        if line.last() == Some(&b'\n') {
+            line.pop();
+            if line.last() == Some(&b'\r') {
+                line.pop();
+            }
+        } else if reader.get_ref().limit() == 0 && file.metadata()?.len() > max_bytes as u64 {
+            // Never pass a clipped import to the parser. An unterminated line
+            // ending exactly at EOF is complete and must still be included.
+            break;
+        }
+        lines.push(String::from_utf8(line)?);
     }
-
     Ok(lines)
 }
 
-pub(super) fn read_text_capped(path: &Path, max_bytes: usize) -> Result<String> {
-    let bytes = read_head(path, max_bytes)?;
-    Ok(String::from_utf8_lossy(&bytes).to_string())
+#[cfg(test)]
+fn read_text_capped(path: &Path, max_bytes: usize) -> Result<String> {
+    read_text_counted(path, max_bytes, &mut 0)
+}
+
+#[cfg_attr(not(fuzzing), cfg(any(test, feature = "walk")))]
+pub(super) fn read_text_counted(
+    path: &Path,
+    max_bytes: usize,
+    consumed: &mut usize,
+) -> Result<String> {
+    let bytes = read_head_counted(path, max_bytes, consumed)?;
+    // Charge the raw input, not the UTF-8 replacement characters.
+    Ok(String::from_utf8(bytes)
+        .unwrap_or_else(|err| String::from_utf8_lossy(err.as_bytes()).into_owned()))
 }
 
 #[cfg(test)]
@@ -85,6 +168,37 @@ mod tests {
     use std::io::Write;
 
     use super::*;
+
+    #[test]
+    fn partial_read_error_charges_already_consumed_bytes() {
+        struct Broken;
+
+        impl Read for Broken {
+            fn read(&mut self, _: &mut [u8]) -> std::io::Result<usize> {
+                Err(std::io::Error::other("fixture failure"))
+            }
+        }
+
+        let mut consumed = 0;
+        let result = read_head_from(b"abc".as_slice().chain(Broken), 9, &mut consumed);
+        assert!(result.is_err());
+        assert_eq!(consumed, 3);
+    }
+
+    #[test]
+    fn line_cap_charges_buffered_bytes_and_preserves_complete_utf8() -> Result<()> {
+        let dir = tempfile::tempdir()?;
+        let path = dir.path().join("lines");
+        std::fs::write(&path, "a\r\né🙂\nend")?;
+        let mut used = 0;
+        let lines = read_lines_counted(&path, 1, 6, &mut used)?;
+        assert_eq!(lines, ["a"]);
+        assert_eq!(used, 6);
+        assert_eq!(read_lines(&path, 3, 6)?, ["a"]);
+        assert_eq!(read_lines(&path, 3, 10)?, ["a", "é🙂"]);
+        assert_eq!(read_lines(&path, 3, 13)?, ["a", "é🙂", "end"]);
+        Ok(())
+    }
 
     #[test]
     fn read_head_empty() {
@@ -108,6 +222,29 @@ mod tests {
     }
 
     #[test]
+    fn read_head_accepts_a_large_limit_for_a_small_file() -> Result<()> {
+        let dir = tempfile::tempdir()?;
+        let path = dir.path().join("tiny");
+        std::fs::write(&path, b"tiny")?;
+        assert_eq!(read_head(&path, usize::MAX)?, b"tiny");
+        assert_eq!(read_head_tail(&path, usize::MAX)?, b"tiny");
+        assert_eq!(read_text_capped(&path, usize::MAX)?, "tiny");
+        Ok(())
+    }
+
+    #[test]
+    fn read_head_can_grow_to_the_requested_limit() -> Result<()> {
+        let dir = tempfile::tempdir()?;
+        let path = dir.path().join("large");
+        let bytes = vec![b'x'; 32 * 1024];
+        std::fs::write(&path, &bytes)?;
+        let limit = bytes.len() - 1;
+        assert_eq!(read_head(&path, limit)?, bytes[..limit]);
+        assert_eq!(read_head(&path, 0)?, b"");
+        Ok(())
+    }
+
+    #[test]
     fn read_head_limit() {
         let tmp = tempfile::tempdir().unwrap();
         let path = tmp.path().join("limit");
@@ -116,6 +253,75 @@ mod tests {
 
         let bytes = read_head(&path, 5).unwrap();
         assert_eq!(bytes, b"hello");
+    }
+
+    #[test]
+    fn entropy_rejects_an_unrepresentable_sample_before_reading() -> Result<()> {
+        let too_many = (u32::MAX as usize).min(isize::MAX as usize) + 1;
+        // Only metadata is large. No file or buffer of this size is needed.
+        let mut tiny = std::io::Cursor::new(b"tiny");
+        let error = read_head_tail_from(&mut tiny, too_many as u64, too_many)
+            .err()
+            .context("accepted an unrepresentable entropy sample")?;
+        assert!(error.to_string().contains("--max-file-bytes"));
+        assert_eq!(tiny.position(), 0);
+        Ok(())
+    }
+
+    #[test]
+    fn entropy_checks_split_samples_and_preserves_small_limits() -> Result<()> {
+        let mut tiny = std::io::Cursor::new(b"tiny");
+        // Even if the guard regresses, a split must never allocate GiBs in a test.
+        let error = read_bounded_sample(&mut tiny, u64::MAX, 5, 4)
+            .err()
+            .context("accepted a split larger than the receipt limit")?;
+        assert!(
+            error
+                .to_string()
+                .contains("entropy sample of 5 bytes exceeds the 4-byte limit")
+        );
+        assert_eq!(tiny.position(), 0);
+        assert_eq!(read_head_tail_from(&mut tiny, u64::MAX, 1)?, b"t");
+        assert_eq!(
+            read_bounded_sample(std::io::Cursor::new(b"tiny"), 5, 5, 5)?,
+            b"tiny"
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn entropy_detects_growth_beyond_the_receipt_limit() -> Result<()> {
+        let mut grown = std::io::Cursor::new(b"longer");
+        let error = read_entropy_prefix(&mut grown, 6, 4)
+            .err()
+            .context("silently clipped a growing file")?;
+        assert!(error.to_string().contains("--max-file-bytes"));
+        assert_eq!(grown.position(), 5);
+
+        let mut capped = std::io::Cursor::new(b"longer");
+        assert_eq!(read_entropy_prefix(&mut capped, 4, 4)?, b"long");
+        assert_eq!(capped.position(), 4);
+        assert_eq!(
+            read_entropy_prefix(std::io::Cursor::new(b"tiny"), 6, 4)?,
+            b"tiny"
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn entropy_propagates_a_failed_growth_probe() -> Result<()> {
+        struct Broken;
+        impl Read for Broken {
+            fn read(&mut self, _: &mut [u8]) -> std::io::Result<usize> {
+                Err(std::io::Error::other("sample probe failed"))
+            }
+        }
+        let reader = std::io::Cursor::new(b"tiny").chain(Broken);
+        let error = read_entropy_prefix(reader, 5, 4)
+            .err()
+            .context("lost a failed entropy probe")?;
+        assert_eq!(error.to_string(), "sample probe failed");
+        Ok(())
     }
 
     #[test]
@@ -193,12 +399,7 @@ mod tests {
         }
 
         let lines = read_lines(&path, 100, 25).unwrap();
-        assert!(
-            lines.len() >= 2 && lines.len() <= 4,
-            "Expected 2-4 lines, got {}",
-            lines.len()
-        );
-        assert_eq!(lines[0], "line 0000");
+        assert_eq!(lines, ["line 0000", "line 0001"]);
     }
 
     #[test]
@@ -212,9 +413,7 @@ mod tests {
         writeln!(f, "fghij").unwrap();
 
         let lines = read_lines(&path, 100, 10).unwrap();
-        assert_eq!(lines.len(), 2, "Should stop after reaching 10 bytes");
-        assert_eq!(lines[0], "12345");
-        assert_eq!(lines[1], "67890");
+        assert_eq!(lines, ["12345"], "line terminators spend the budget");
     }
 
     #[test]
@@ -239,7 +438,7 @@ mod tests {
         writeln!(f, "ccccc").unwrap();
 
         let lines = read_lines(&path, 100, 9).unwrap();
-        assert_eq!(lines.len(), 2);
+        assert_eq!(lines, ["aaaaa"]);
     }
 
     #[test]

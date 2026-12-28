@@ -254,7 +254,7 @@ fn single_operand_only() {
 
 // ───────────────────── Halstead formula validation ─────────────────────
 
-fn halstead_metrics(c: &FileTokenCounts) -> (f64, f64, f64, f64, f64) {
+fn halstead_metrics(c: &FileTokenCounts<'_>) -> (f64, f64, f64, f64, f64) {
     let n1 = c.operators.len();
     let n2 = c.operands.len();
     let vocabulary = n1 + n2;

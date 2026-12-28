@@ -1,0 +1,3 @@
+component: Internal
+kind: fixed
+body: "On Linux, required proof runs keep using the original xtask executable when an earlier test rebuilds it. Later checks can now run and write the proof summary."

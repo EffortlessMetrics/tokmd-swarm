@@ -12,6 +12,12 @@ all-features = true
 db-path = "~/.cargo/advisory-db"
 db-urls = ["https://github.com/rustsec/advisory-db"]
 ignore = [
+    # Tokei 14 and 15 both build with Tera 1.x defaults. These three
+    # maintenance notices have no patched release. The bans below confine
+    # them to the upstream build chain. Other advisories remain enforced.
+    { id = "RUSTSEC-2026-0543", reason = "chrono via Tera and chrono-tz only; revisit when Tokei updates Tera or disables builtins" },
+    { id = "RUSTSEC-2026-0555", reason = "chrono-tz via Tera only; revisit when Tokei updates Tera or disables builtins" },
+    { id = "RUSTSEC-2026-0559", reason = "chrono-tz-build via chrono-tz only; revisit when Tera updates chrono-tz" },
     # term_size is transitive via tokei; no patched version available upstream
     { id = "RUSTSEC-2020-0163", reason = "transitive via tokei; revisit when upstream removes it" },
 ]
@@ -51,7 +57,12 @@ highlight = "all"
 workspace-default-features = "allow"
 external-default-features = "allow"
 allow = []
-deny = []
+deny = [
+    { crate = "chrono", wrappers = ["tera", "chrono-tz"] },
+    { crate = "chrono-tz", wrappers = ["tera"] },
+    { crate = "chrono-tz-build", wrappers = ["chrono-tz"] },
+    { crate = "tera", wrappers = ["tokei"] },
+]
 skip = []
 skip-tree = []
 

@@ -9,7 +9,7 @@ These arguments apply when you invoke `tokmd` directly without an explicit subco
 | Flag | Description |
 | :--- | :--- |
 | `--exclude <PATTERN>` | Glob pattern to exclude (e.g., `*.lock`, `vendor/`). Can be used multiple times. |
-| `--config <MODE>` | Scan config strategy: `auto` (default, reads `tokei.toml`/`.tokeirc`) or `none`. |
+| `--config <MODE>` | Scan config strategy: `auto` (default, reads `tokei.toml`/`.tokeirc`) or `none`. `tokmd.toml` is discovered separately; `TOKMD_CONFIG` overrides its path. |
 | `--hidden` | Count hidden files and directories (start with `.`). |
 | `--no-ignore` | Disable all ignore files (`.gitignore`, `.ignore`, `.tokeignore`). |
 | `--no-ignore-parent` | Do not traverse parent directories for ignore files. |
@@ -19,7 +19,7 @@ These arguments apply when you invoke `tokmd` directly without an explicit subco
 | `-v, --verbose` | Enable verbose logging. |
 | `--no-progress` | Disable progress spinners (useful for CI/non-TTY). Does not disable machine-readable progress events; see [`docs/specs/progress-events.md`](specs/progress-events.md). |
 | `--format <FORMAT>` | Output format (`md`, `tsv`, `json`). Default is `md`. |
-| `--top <TOP>` | Show only the top N rows (by code lines), plus an "Other" row if needed. Use 0 to show all rows. |
+| `--top <TOP>` | Show only the top N rows (by code lines), plus a summary row if needed ("Other" unless taken). Use 0 to show all rows. |
 | `--files` | Include file counts and average lines per file. |
 | `--children <CHILDREN>` | How to handle embedded languages (`collapse`, `separate`). Default is `collapse`. |
 | `--profile <PROFILE>` | Configuration profile to use (e.g., `llm_safe`, `ci`). Alias: `--view`. |
@@ -28,6 +28,50 @@ These arguments apply when you invoke `tokmd` directly without an explicit subco
 > **Note**: Paths to scan are specified as positional arguments on each subcommand (e.g., `tokmd lang ./src`), not as global flags.
 
 ---
+
+## Standard output and exit status
+
+A successful command finishes writing and flushing stdout before it exits.
+If the reader closes the pipe or the destination fills up, tokmd exits 1.
+When stderr is writable, tokmd reports the failed operation and its cause
+there. Redirecting stderr to the same closed pipe with `2>&1` preserves the
+error exit. Discard any partial stream and retry with a writable destination.
+A failure can occur after the reader has received a prefix or after a
+separate file was saved.
+
+Help and version use Clap's formatting. `--show-config` writes a text report.
+Progress and recovery hints go to stderr. File output replaces stdout unless
+the table says otherwise. A completed command normally exits 0. Usage errors
+exit 2. LF means one line feed.
+
+The format or mode column lists `--format` values, context modes, completion
+shells, render presets and nested commands. A dash means none apply.
+
+<!-- stdout-inventory -->
+| Command | Format or mode | Stdout on success | Ordering or verdict | Regression test |
+| --- | --- | --- | --- | --- |
+| `lang` | md, tsv, json | Markdown, TSV or compact JSON with LF | Also the default command | cli_stdout_contract |
+| `module` | md, tsv, json | Markdown, TSV or compact JSON with LF | Summary writer | cli_stdout_contract |
+| `export` | csv, jsonl, json, cyclonedx | CSV, JSONL, JSON or CycloneDX with LF | Rows stream in export order | cli_stdout_contract |
+| `analyze` | md, json, jsonld, xml, svg, mermaid, obj, midi, tree, html | Renderer bytes, including binary formats, or line-oriented explanations | Binary formats refuse terminals | cli_analysis_stdout |
+| `badge` | — | SVG without an added LF | File or stdout | cli_badge_stdout |
+| `init` | — | Literal template with `--print` | Otherwise creates files | cli_stdout_contract |
+| `completions` | bash, elvish, fish, powershell, zsh | Shell generator bytes with original line endings | Generated before output | cli_completions_stdout |
+| `run` | — | Destination announcement with LF | After directory creation, before reports | cli_stdout_contract |
+| `diff` | md, json | Rendered Markdown or compact JSON with LF | Color and compact flags apply to Markdown | cli_diff_stdout |
+| `context` | list, json, bundle | Markdown list, JSON with LF or streamed bundle | Appends log only after output completes | cli_stdout_contract |
+| `check-ignore` | — | One status line per path plus verbose details | Exit 1 if any path is visible | cli_check_ignore_stdout |
+| `tools` | openai, anthropic, jsonschema, clap | Compact or pretty schema JSON with LF | All tool formats | cli_tools_stdout |
+| `gate` | text, json | Text lines or pretty JSON with LF | Exit 1 for a failed verdict after flush | cli_gate_json_stdout, cli_stdout_contract |
+| `cockpit` | json, md, comment, sections | Rendered JSON, Markdown, comment or sections | Requested artifacts precede output, sensor mode emits JSON | cli_stdout_contract |
+| `baseline` | — | None | Writes a baseline file | baseline_integration |
+| `handoff` | — | None | Writes a bundle directory | handoff_integration |
+| `sensor` | json, md | Report JSON without LF or Markdown with LF | Report, comment and sidecar precede output | cli_stdout_contract |
+| `syntax` | — | Pretty JSON with LF when AST support is enabled | Exit 1 for reported errors after flush | cli_stdout_contract |
+| `evidence-packet` | — | Pretty manifest JSON with LF | Manifest saved first, failed status exits 1 after flush | cli_stdout_contract |
+| `packet` | generate | Same manifest as `evidence-packet` | Generate writes the packet first | cli_stdout_contract |
+| `render` | bun-ub-handoff, bun-ub-pr-body, bun-ub-ledger-note, bun-ub-review-map, bun-ub-next-pick | Markdown with a final LF | File or stdout | cli_stdout_contract |
+<!-- /stdout-inventory -->
 
 ## Commands
 
@@ -62,16 +106,16 @@ Options:
           - json: JSON (compact)
 
       --config <MODE>
-          Whether to load scan config files (`tokei.toml` / `.tokeirc`)
+          Whether to load scan config files (`tokei.toml` / `.tokeirc`). `tokmd.toml` is discovered separately; set `TOKMD_CONFIG` to override its path
 
           Possible values:
           - auto: Read scan config files (`tokei.toml` / `.tokeirc`) if present
-          - none: Ignore config files
+          - none: Ignore scan config files (`tokei.toml` / `.tokeirc`)
 
           [default: auto]
 
       --top <TOP>
-          Show only the top N rows (by code lines), plus an "Other" row if needed. Use 0 to show all rows
+          Show only the top N rows (by code lines), plus a summary row if needed ("Other" unless taken). Use 0 to show all rows
 
       --files
           Include file counts and average lines per file
@@ -129,8 +173,8 @@ Examples:
 
 | Option | Description | Default |
 | :--- | :--- | :--- |
-| `-f, --format <FMT>` | Output format: `md` (Markdown table), `tsv`, `json`. | `md` |
-| `-t, --top <N>` | Only show the top N languages (by lines of code). Others grouped as "Other". | `0` (all) |
+| `--format <FMT>` | Choose `md` (Markdown table), `tsv` or `json`. | `md` |
+| `--top <N>` | Only show the top N languages (by lines of code). A final row groups the remainder. | `0` (all) |
 | `--children <MODE>` | How to handle embedded languages (e.g., JS inside HTML). | `collapse` (`lang`), `separate` (`module`, `export`) |
 | | `collapse`: Embedded code counts toward the parent file's language. | |
 | | `separate`: Embedded code is counted separately under its own language. | |
@@ -144,6 +188,20 @@ tokmd --format json --top 5 --hidden
 ### `tokmd module`
 
 Generates a summary grouped by **Module** (directory structure).
+
+For both `module` and `lang`, a positive `--top N` keeps up to N named rows.
+If more groups exist, one extra row summarizes the rest. Use `--top 0` to
+show every group without a summary.
+
+In JSON, `rows[N]` is the summary only when N is positive and the array
+contains more than N rows. The `total` object is separate. In Markdown
+and TSV, count only data rows. Exclude the table header, any separator
+and the final `Total` footer. Exactly N data rows means there is no summary.
+
+A real group can be named `Other`. The summary uses `Other` unless a real
+group has that name, even if the group is hidden by the limit. In a
+collision, the first available label is `Other (remaining)`, then
+`Other (remaining 2)`, and so on.
 
 <!-- HELP: module -->
 ```text
@@ -172,16 +230,16 @@ Options:
           - json: JSON (compact)
 
       --config <MODE>
-          Whether to load scan config files (`tokei.toml` / `.tokeirc`)
+          Whether to load scan config files (`tokei.toml` / `.tokeirc`). `tokmd.toml` is discovered separately; set `TOKMD_CONFIG` to override its path
 
           Possible values:
           - auto: Read scan config files (`tokei.toml` / `.tokeirc`) if present
-          - none: Ignore config files
+          - none: Ignore scan config files (`tokei.toml` / `.tokeirc`)
 
           [default: auto]
 
       --top <TOP>
-          Show only the top N modules (by code lines), plus an "Other" row if needed. Use 0 to show all rows
+          Show only the top N modules (by code lines), plus a summary row if needed ("Other" unless taken). Use 0 to show all rows
 
       --hidden
           Count hidden files and directories
@@ -204,11 +262,13 @@ Options:
           Implies --no-ignore-parent, --no-ignore-dot, and --no-ignore-vcs.
 
       --children <CHILDREN>
-          Whether to include embedded languages (tokei "children" / blobs) in module totals [default: separate]
+          Whether to collect embedded-language detail rows [default: separate].
+
+          Both modes count embedded code once per parent row.
 
           Possible values:
-          - separate:     Include embedded languages as separate contributions
-          - parents-only: Ignore embedded languages
+          - separate:     Include embedded-language detail rows alongside summarized parent rows
+          - parents-only: Omit child detail rows while retaining embedded content in parent totals
 
       --no-ignore-parent
           Don't respect ignore files in parent directories
@@ -282,11 +342,11 @@ Options:
           - cyclonedx: CycloneDX 1.6 JSON SBOM format
 
       --config <MODE>
-          Whether to load scan config files (`tokei.toml` / `.tokeirc`)
+          Whether to load scan config files (`tokei.toml` / `.tokeirc`). `tokmd.toml` is discovered separately; set `TOKMD_CONFIG` to override its path
 
           Possible values:
           - auto: Read scan config files (`tokei.toml` / `.tokeirc`) if present
-          - none: Ignore config files
+          - none: Ignore scan config files (`tokei.toml` / `.tokeirc`)
 
           [default: auto]
 
@@ -312,11 +372,11 @@ Options:
           Implies --no-ignore-parent, --no-ignore-dot, and --no-ignore-vcs.
 
       --children <CHILDREN>
-          Whether to include embedded languages (tokei "children" / blobs) [default: separate]
+          Whether to include embedded-language detail rows [default: separate]
 
           Possible values:
-          - separate:     Include embedded languages as separate contributions
-          - parents-only: Ignore embedded languages
+          - separate:     Include embedded-language detail rows alongside summarized parent rows
+          - parents-only: Omit child detail rows while retaining embedded content in parent totals
 
       --no-ignore-parent
           Don't respect ignore files in parent directories
@@ -407,14 +467,14 @@ Options:
           [alias: --ignore]
 
       --output-dir <OUTPUT_DIR>
-          Output directory for artifacts (defaults to `.runs/tokmd` inside the repo, or system temp if not possible)
+          Output directory for artifacts (defaults to `.runs/tokmd` inside the repo, or system temp if not possible). Existing output contents are excluded from scans unless they contain a scan root
 
       --config <MODE>
-          Whether to load scan config files (`tokei.toml` / `.tokeirc`)
+          Whether to load scan config files (`tokei.toml` / `.tokeirc`). `tokmd.toml` is discovered separately; set `TOKMD_CONFIG` to override its path
 
           Possible values:
           - auto: Read scan config files (`tokei.toml` / `.tokeirc`) if present
-          - none: Ignore config files
+          - none: Ignore scan config files (`tokei.toml` / `.tokeirc`)
 
           [default: auto]
 
@@ -425,18 +485,18 @@ Options:
           Also emit analysis receipts using this preset
 
           Possible values:
-          - receipt:      Core derived metrics: density, distribution, and COCOMO.
-          - estimate:     Effort estimation with model and cost projections.
+          - receipt:      Core metrics, duplicates, Git history, complexity and API surface.
+          - estimate:     Effort in person-months, schedule and staffing.
           - bun-ub:       Manual-candidate UB review packet analysis.
-          - health:       Receipt metrics plus TODO density and health indicators.
-          - risk:         Health metrics plus git hotspots, coupling, and freshness.
+          - health:       TODO density and code complexity.
+          - risk:         Git hotspots, coupling, freshness and code complexity.
           - supply:       Supply-chain assets, dependency locks, and dependency manifests.
           - architecture: Import graph and architecture-oriented relationships.
           - topics:       Semantic topic clouds and repository themes.
           - security:     License radar and entropy-oriented security profiling.
           - identity:     Repository archetype and organizational identity signals.
           - git:          Predictive churn and advanced git history metrics.
-          - deep:         All supported analysis families except fun outputs.
+          - deep:         Broad content, structure and Git analysis.
           - fun:          Eco-label and novelty-oriented outputs.
 
       --hidden
@@ -496,6 +556,17 @@ Examples:
 - `receipt.json` — Core run receipt
 - `analysis.json` / `analysis.md` — Derived metrics when `--analysis <PRESET>` is supplied
 
+To save the effort breakdown, use `tokmd run --analysis estimate` and check
+`effort.size_basis` in `analysis.json`. The `bun-ub` preset also requests
+this report. With `--redact paths` or `--redact all`, analysis uses only
+the inventory and omits the detailed estimate. Markdown can still show a
+basic COCOMO estimate from the line count.
+
+Check `source.module_roots` when comparing estimates. A run groups `src/`
+as one module. Direct analysis of the same paths splits `src/` by its
+first subdirectory. A commit that touches `src/a/x.rs` and `src/b/y.rs`
+can therefore add a coupling factor only in the direct analysis.
+
 **Example**:
 ```bash
 # Save a baseline run
@@ -535,26 +606,26 @@ Options:
           Analysis preset to run [default: receipt]
 
           Possible values:
-          - receipt:      Core derived metrics: density, distribution, and COCOMO.
-          - estimate:     Effort estimation with model and cost projections.
+          - receipt:      Core metrics, duplicates, Git history, complexity and API surface.
+          - estimate:     Effort in person-months, schedule and staffing.
           - bun-ub:       Manual-candidate UB review packet analysis.
-          - health:       Receipt metrics plus TODO density and health indicators.
-          - risk:         Health metrics plus git hotspots, coupling, and freshness.
+          - health:       TODO density and code complexity.
+          - risk:         Git hotspots, coupling, freshness and code complexity.
           - supply:       Supply-chain assets, dependency locks, and dependency manifests.
           - architecture: Import graph and architecture-oriented relationships.
           - topics:       Semantic topic clouds and repository themes.
           - security:     License radar and entropy-oriented security profiling.
           - identity:     Repository archetype and organizational identity signals.
           - git:          Predictive churn and advanced git history metrics.
-          - deep:         All supported analysis families except fun outputs.
+          - deep:         Broad content, structure and Git analysis.
           - fun:          Eco-label and novelty-oriented outputs.
 
       --config <MODE>
-          Whether to load scan config files (`tokei.toml` / `.tokeirc`)
+          Whether to load scan config files (`tokei.toml` / `.tokeirc`). `tokmd.toml` is discovered separately; set `TOKMD_CONFIG` to override its path
 
           Possible values:
           - auto: Read scan config files (`tokei.toml` / `.tokeirc`) if present
-          - none: Ignore config files
+          - none: Ignore scan config files (`tokei.toml` / `.tokeirc`)
 
           [default: auto]
 
@@ -697,23 +768,79 @@ Examples:
 ```
 <!-- /HELP: analyze -->
 
-**Presets**:
+**Choosing a preset**
 
-| Preset | Includes |
-| :--- | :--- |
-| `receipt` | Core derived metrics (totals, density, distribution, COCOMO) |
-| `estimate` | Effort-focused analysis with model selection and optional base/head deltas |
-| `bun-ub` | Scoped Bun UB review evidence: effort delta, git/churn, imports, complexity, API surface, and duplicate signals |
-| `health` | `receipt` + TODO density |
-| `risk` | `health` + git hotspots, coupling, freshness |
-| `supply` | `risk` + assets + dependency lockfile summary |
-| `architecture` | `supply` + import graph |
-| `topics` | Semantic topic clouds (TF-IDF on paths) |
-| `security` | License radar + entropy profiling |
-| `identity` | Archetype detection + corporate fingerprint |
-| `git` | Predictive churn + advanced git metrics |
-| `deep` | Everything (except fun) |
-| `fun` | Eco-label, novelty outputs |
+Each preset requests its own analyses. Use `health` for TODO density and
+complexity, or `risk` for complexity and Git history. The
+[preset table](design.md#preset-system) lists all 13 presets.
+For effort in person-months, schedule and staffing, choose `estimate`.
+Pass both `--effort-base-ref` and `--effort-head-ref` for a comparison.
+
+**Reading the results**
+
+- A Rust trait with three declarations and one method of complexity 2 has
+  four functions and an `avg_cyclomatic` of 2. Completed declarations
+  ending in `;` contribute to the count. Only the method contributes to
+  this average. A file containing only declarations still contributes
+  one file-level score. Review thresholds when comparing older receipts.
+- Effort estimates count embedded code once per parent. An HTML file
+  with eight lines of code, including one line of JavaScript and one of CSS,
+  contributes eight lines. If a filtered export keeps only the two child
+  rows, those rows contribute two lines to effort and no parent files to
+  the derived totals.
+- For live scans, effort classification reads generated-file markers from
+  the selected files. It recognizes `vendor/` and `generated/` even as the
+  first directory in the path. Folders above the scan root do not count.
+  For an absolute or `..` input, that root is the Git checkout containing
+  the input, or the input itself outside a checkout. Selecting only an
+  absolute or `..` path to a `vendor/` folder outside a checkout therefore
+  counts its code as authored. When inputs overlap, a live scan keeps
+  folders under the outermost input, even if a nested path contains `..`
+  or starts another checkout. If the same folder is named by both an
+  absolute path and an ordinary relative path, live classification uses
+  the relative name.
+  Saved exports do not record the checkout, so each absolute or `..` input
+  is its own root. Export the whole project to keep the names of its
+  top-level folders. A live scan distinguishes absolute and relative paths
+  even when their displayed labels share a prefix. Test density, context
+  selection and handoff use that distinction too, before any redaction.
+  When a saved row could belong to either root, analysis warns you.
+  Test density uses those rows' saved labels, and analysis omits the
+  effort estimate. The CLI refuses to write a report over a possible
+  local source even when the label is ambiguous. If a relative input
+  contains `..` and cannot be matched inside the replay directory, use
+  a fresh output directory to avoid replacing a file of the same name.
+  Analyze the original paths or export them separately.
+  Replay treats a saved input such as `D:/build/app` as a Windows
+  path. If `D:` is a literal directory on Unix, analyze the live path
+  to keep the folder names above `app` in the classification.
+  An effort estimate needs the original file names and scan roots. A
+  redacted export, a stripped prefix, or missing or repeated export
+  metadata leaves those names uncertain. Analysis reports a warning,
+  marks the result partial and omits the estimate. A gate on vendored
+  lines then sees a missing field. Use the source paths or a fresh
+  unredacted export with metadata to check a policy that requires it.
+  On replay, only matched local files with original relative names can
+  supply generated-file markers. A disjoint absolute or `..` input does
+  not block a relative file's marker. If a filter removed a parent row,
+  its embedded languages can still use the file's marker. They share one
+  slot in the marker file limit and stay out of parent-only reports.
+  With live paths or a standalone export, the CLI reads `.gitattributes` in
+  its working directory. With a run directory or its `receipt.json`, the
+  CLI uses the run directory. When several live inputs name the same
+  folder or file, patterns match its physical name relative to the rules
+  directory, or its scan name outside that directory. A single alias and
+  a saved export keep their original spelling.
+  Library and FFI scans use the first input directory, or the parent of
+  the first input file. They do not search parent directories for more rules.
+- A low-entropy sample shortened by the remaining `--max-bytes` budget
+  is inconclusive. A complete short file can still appear in the findings,
+  as can a sample limited only by `--max-file-bytes`.
+- The entropy sample must fit both the receipt's 32-bit unsigned byte count
+  and a single buffer on the host. A large limit is valid for a small file.
+  If a sample exceeds either bound, the analysis receipt reports partial
+  status with a warning and omits the entire entropy report, including
+  earlier findings. Reduce `--max-file-bytes` or `--max-bytes` and retry.
 
 **Examples**:
 ```bash
@@ -763,11 +890,11 @@ Options:
           [default: .tokmd/baseline.json]
 
       --config <MODE>
-          Whether to load scan config files (`tokei.toml` / `.tokeirc`)
+          Whether to load scan config files (`tokei.toml` / `.tokeirc`). `tokmd.toml` is discovered separately; set `TOKMD_CONFIG` to override its path
 
           Possible values:
           - auto: Read scan config files (`tokei.toml` / `.tokeirc`) if present
-          - none: Ignore config files
+          - none: Ignore scan config files (`tokei.toml` / `.tokeirc`)
 
           [default: auto]
 
@@ -864,11 +991,11 @@ Options:
           [possible values: lines, tokens, bytes, doc, blank, hotspot]
 
       --config <MODE>
-          Whether to load scan config files (`tokei.toml` / `.tokeirc`)
+          Whether to load scan config files (`tokei.toml` / `.tokeirc`). `tokmd.toml` is discovered separately; set `TOKMD_CONFIG` to override its path
 
           Possible values:
           - auto: Read scan config files (`tokei.toml` / `.tokeirc`) if present
-          - none: Ignore config files
+          - none: Ignore scan config files (`tokei.toml` / `.tokeirc`)
 
           [default: auto]
 
@@ -876,18 +1003,18 @@ Options:
           Optional analysis preset to use for the badge
 
           Possible values:
-          - receipt:      Core derived metrics: density, distribution, and COCOMO.
-          - estimate:     Effort estimation with model and cost projections.
+          - receipt:      Core metrics, duplicates, Git history, complexity and API surface.
+          - estimate:     Effort in person-months, schedule and staffing.
           - bun-ub:       Manual-candidate UB review packet analysis.
-          - health:       Receipt metrics plus TODO density and health indicators.
-          - risk:         Health metrics plus git hotspots, coupling, and freshness.
+          - health:       TODO density and code complexity.
+          - risk:         Git hotspots, coupling, freshness and code complexity.
           - supply:       Supply-chain assets, dependency locks, and dependency manifests.
           - architecture: Import graph and architecture-oriented relationships.
           - topics:       Semantic topic clouds and repository themes.
           - security:     License radar and entropy-oriented security profiling.
           - identity:     Repository archetype and organizational identity signals.
           - git:          Predictive churn and advanced git history metrics.
-          - deep:         All supported analysis families except fun outputs.
+          - deep:         Broad content, structure and Git analysis.
           - fun:          Eco-label and novelty-oriented outputs.
 
       --git
@@ -987,11 +1114,11 @@ Options:
           Base receipt/run or git ref to compare from
 
       --config <MODE>
-          Whether to load scan config files (`tokei.toml` / `.tokeirc`)
+          Whether to load scan config files (`tokei.toml` / `.tokeirc`). `tokmd.toml` is discovered separately; set `TOKMD_CONFIG` to override its path
 
           Possible values:
           - auto: Read scan config files (`tokei.toml` / `.tokeirc`) if present
-          - none: Ignore config files
+          - none: Ignore scan config files (`tokei.toml` / `.tokeirc`)
 
           [default: auto]
 
@@ -1070,12 +1197,21 @@ tokmd diff .runs/baseline .runs/current
 # Compare git refs (scans each)
 tokmd diff main HEAD
 
-# Equivalent explicit form
-tokmd diff --from main --to HEAD
+# Compare a release tag to current HEAD
+tokmd diff v1.0.0 HEAD
 
-# Compare a run to current state
-tokmd diff .runs/baseline .
+# Equivalent explicit form
+tokmd diff --from v1.0.0 --to HEAD
+
+# Compare a saved run to the current state
+tokmd run --output-dir .runs/current
+tokmd diff .runs/baseline .runs/current
 ```
+
+An existing receipt takes precedence over a Git ref of the same name.
+If `old.json` is absent and Git resolves that name to a commit, `tokmd diff`
+compares the commit. Use `./old.json` to require a local receipt. A broken
+link, unreadable entry or withdrawn bundle receipt reports an input error.
 
 ### `tokmd init`
 
@@ -1101,11 +1237,11 @@ Options:
           [alias: --ignore]
 
       --config <MODE>
-          Whether to load scan config files (`tokei.toml` / `.tokeirc`)
+          Whether to load scan config files (`tokei.toml` / `.tokeirc`). `tokmd.toml` is discovered separately; set `TOKMD_CONFIG` to override its path
 
           Possible values:
           - auto: Read scan config files (`tokei.toml` / `.tokeirc`) if present
-          - none: Ignore config files
+          - none: Ignore scan config files (`tokei.toml` / `.tokeirc`)
 
           [default: auto]
 
@@ -1222,11 +1358,11 @@ Options:
           [alias: --ignore]
 
       --config <MODE>
-          Whether to load scan config files (`tokei.toml` / `.tokeirc`)
+          Whether to load scan config files (`tokei.toml` / `.tokeirc`). `tokmd.toml` is discovered separately; set `TOKMD_CONFIG` to override its path
 
           Possible values:
           - auto: Read scan config files (`tokei.toml` / `.tokeirc`) if present
-          - none: Ignore config files
+          - none: Ignore scan config files (`tokei.toml` / `.tokeirc`)
 
           [default: auto]
 
@@ -1337,12 +1473,12 @@ Options:
           Append JSONL record to log file (metadata only, not content)
 
       --max-file-pct <MAX_FILE_PCT>
-          Maximum fraction of budget a single file may consume (0.0–1.0)
+          Maximum fraction of a finite token budget per file (greater than 0 and at most 1)
 
           [default: 0.15]
 
       --max-file-tokens <MAX_FILE_TOKENS>
-          Hard cap on tokens per file (overrides percentage-based cap)
+          Per-file token limit (default 16000). The smaller of this limit and the --max-file-pct share applies. --budget unlimited ignores both limits
 
       --require-git-scores
           Error if git scores are unavailable when using churn/hotspot ranking
@@ -1390,7 +1526,11 @@ tokmd context --budget 128k --log runs.jsonl
 
 ### `tokmd handoff`
 
-Creates a handoff bundle for LLM review and automation. The output directory contains `manifest.json`, `map.jsonl`, `intelligence.json`, and `code.txt`.
+Creates a handoff bundle for LLM review and automation. Each generation
+contains `manifest.json`, `map.jsonl`, `intelligence.json`, `code.txt` and
+`work-order.md`. Linked evidence can add `review-links.json`,
+`proof-links.json` and `evidence-packet-links.json`. Use the manifest to
+identify which files belong to this generation.
 
 <!-- HELP: handoff -->
 ```text
@@ -1422,11 +1562,11 @@ Options:
           [default: 128k]
 
       --config <MODE>
-          Whether to load scan config files (`tokei.toml` / `.tokeirc`)
+          Whether to load scan config files (`tokei.toml` / `.tokeirc`). `tokmd.toml` is discovered separately; set `TOKMD_CONFIG` to override its path
 
           Possible values:
           - auto: Read scan config files (`tokei.toml` / `.tokeirc`) if present
-          - none: Ignore config files
+          - none: Ignore scan config files (`tokei.toml` / `.tokeirc`)
 
           [default: auto]
 
@@ -1517,12 +1657,12 @@ Options:
           [default: 100]
 
       --max-file-pct <MAX_FILE_PCT>
-          Maximum fraction of budget a single file may consume (0.0–1.0)
+          Maximum fraction of a finite token budget per file (greater than 0 and at most 1)
 
           [default: 0.15]
 
       --max-file-tokens <MAX_FILE_TOKENS>
-          Hard cap on tokens per file (overrides percentage-based cap)
+          Per-file token limit (default 16000). The smaller of this limit and the --max-file-pct share applies. --budget unlimited ignores both limits
 
       --review-packet-dir <REVIEW_PACKET_DIR>
           Link an existing cockpit review packet directory from the handoff bundle.
@@ -1603,11 +1743,11 @@ Options:
           Show verbose output with rule sources
 
       --config <MODE>
-          Whether to load scan config files (`tokei.toml` / `.tokeirc`)
+          Whether to load scan config files (`tokei.toml` / `.tokeirc`). `tokmd.toml` is discovered separately; set `TOKMD_CONFIG` to override its path
 
           Possible values:
           - auto: Read scan config files (`tokei.toml` / `.tokeirc`) if present
-          - none: Ignore config files
+          - none: Ignore scan config files (`tokei.toml` / `.tokeirc`)
 
           [default: auto]
 
@@ -1650,9 +1790,9 @@ Options:
 <!-- /HELP: check-ignore -->
 
 **Exit codes**:
-- `0`: File is ignored (shows which rule matched)
-- `1`: File is not ignored
-- `2`: Error occurred (e.g., file not found, permission denied)
+- `0` means all paths are ignored.
+- `1` means a path is visible or a runtime error occurred. Check stderr for access and output errors.
+- `2` indicates invalid usage.
 
 > **Note**: Tracked files are not considered ignored by gitignore rules. If a file is already tracked by git, `.gitignore` patterns do not apply to it. Use `-v` to see if a file is tracked.
 
@@ -1698,11 +1838,11 @@ Options:
           [default: jsonschema]
 
       --config <MODE>
-          Whether to load scan config files (`tokei.toml` / `.tokeirc`)
+          Whether to load scan config files (`tokei.toml` / `.tokeirc`). `tokmd.toml` is discovered separately; set `TOKMD_CONFIG` to override its path
 
           Possible values:
           - auto: Read scan config files (`tokei.toml` / `.tokeirc`) if present
-          - none: Ignore config files
+          - none: Ignore scan config files (`tokei.toml` / `.tokeirc`)
 
           [default: auto]
 
@@ -1760,6 +1900,14 @@ Examples:
 | `anthropic` | Anthropic tool use format (`{"tools": [...]}` with `input_schema`) |
 | `clap` | Raw internal schema structure |
 
+For [tool schema v2](SCHEMA.md#tool-schema-tool_schema_version), pass JSON
+booleans for flags and arrays of strings for repeated path arguments.
+A single path such as `output_dir` still takes a string. For example,
+the `analyze` request `{"inputs":["src"],"no_git":true}` maps to
+`tokmd analyze --no-git src`. The CLI validates the combination of
+arguments. Use `tokmd tools --format jsonschema` to check the contract
+version before generating bindings for a provider.
+
 **Examples**:
 ```bash
 # Generate OpenAI-compatible function schema
@@ -1796,11 +1944,11 @@ Options:
           [alias: --ignore]
 
       --config <MODE>
-          Whether to load scan config files (`tokei.toml` / `.tokeirc`)
+          Whether to load scan config files (`tokei.toml` / `.tokeirc`). `tokmd.toml` is discovered separately; set `TOKMD_CONFIG` to override its path
 
           Possible values:
           - auto: Read scan config files (`tokei.toml` / `.tokeirc`) if present
-          - none: Ignore config files
+          - none: Ignore scan config files (`tokei.toml` / `.tokeirc`)
 
           [default: auto]
 
@@ -2013,11 +2161,11 @@ Options:
           [alias: --ignore]
 
       --config <MODE>
-          Whether to load scan config files (`tokei.toml` / `.tokeirc`)
+          Whether to load scan config files (`tokei.toml` / `.tokeirc`). `tokmd.toml` is discovered separately; set `TOKMD_CONFIG` to override its path
 
           Possible values:
           - auto: Read scan config files (`tokei.toml` / `.tokeirc`) if present
-          - none: Ignore config files
+          - none: Ignore scan config files (`tokei.toml` / `.tokeirc`)
 
           [default: auto]
 
@@ -2146,11 +2294,11 @@ Options:
           [default: 1048576]
 
       --config <MODE>
-          Whether to load scan config files (`tokei.toml` / `.tokeirc`)
+          Whether to load scan config files (`tokei.toml` / `.tokeirc`). `tokmd.toml` is discovered separately; set `TOKMD_CONFIG` to override its path
 
           Possible values:
           - auto: Read scan config files (`tokei.toml` / `.tokeirc`) if present
-          - none: Ignore config files
+          - none: Ignore scan config files (`tokei.toml` / `.tokeirc`)
 
           [default: auto]
 
@@ -2239,18 +2387,18 @@ Options:
           Analysis preset used to generate analyze.md and analyze.json
 
           Possible values:
-          - receipt:      Core derived metrics: density, distribution, and COCOMO.
-          - estimate:     Effort estimation with model and cost projections.
+          - receipt:      Core metrics, duplicates, Git history, complexity and API surface.
+          - estimate:     Effort in person-months, schedule and staffing.
           - bun-ub:       Manual-candidate UB review packet analysis.
-          - health:       Receipt metrics plus TODO density and health indicators.
-          - risk:         Health metrics plus git hotspots, coupling, and freshness.
+          - health:       TODO density and code complexity.
+          - risk:         Git hotspots, coupling, freshness and code complexity.
           - supply:       Supply-chain assets, dependency locks, and dependency manifests.
           - architecture: Import graph and architecture-oriented relationships.
           - topics:       Semantic topic clouds and repository themes.
           - security:     License radar and entropy-oriented security profiling.
           - identity:     Repository archetype and organizational identity signals.
           - git:          Predictive churn and advanced git history metrics.
-          - deep:         All supported analysis families except fun outputs.
+          - deep:         Broad content, structure and Git analysis.
           - fun:          Eco-label and novelty-oriented outputs.
 
           [default: bun-ub]
@@ -2261,11 +2409,11 @@ Options:
           [default: origin/main]
 
       --config <MODE>
-          Whether to load scan config files (`tokei.toml` / `.tokeirc`)
+          Whether to load scan config files (`tokei.toml` / `.tokeirc`). `tokmd.toml` is discovered separately; set `TOKMD_CONFIG` to override its path
 
           Possible values:
           - auto: Read scan config files (`tokei.toml` / `.tokeirc`) if present
-          - none: Ignore config files
+          - none: Ignore scan config files (`tokei.toml` / `.tokeirc`)
 
           [default: auto]
 
@@ -2384,11 +2532,11 @@ Options:
           [alias: --ignore]
 
       --config <MODE>
-          Whether to load scan config files (`tokei.toml` / `.tokeirc`)
+          Whether to load scan config files (`tokei.toml` / `.tokeirc`). `tokmd.toml` is discovered separately; set `TOKMD_CONFIG` to override its path
 
           Possible values:
           - auto: Read scan config files (`tokei.toml` / `.tokeirc`) if present
-          - none: Ignore config files
+          - none: Ignore scan config files (`tokei.toml` / `.tokeirc`)
 
           [default: auto]
 
@@ -2482,11 +2630,11 @@ Options:
           Packet bundle directory containing `tokmd-packets.json`
 
       --config <MODE>
-          Whether to load scan config files (`tokei.toml` / `.tokeirc`)
+          Whether to load scan config files (`tokei.toml` / `.tokeirc`). `tokmd.toml` is discovered separately; set `TOKMD_CONFIG` to override its path
 
           Possible values:
           - auto: Read scan config files (`tokei.toml` / `.tokeirc`) if present
-          - none: Ignore config files
+          - none: Ignore scan config files (`tokei.toml` / `.tokeirc`)
 
           [default: auto]
 
@@ -2590,11 +2738,11 @@ Options:
           When provided, gate will evaluate ratchet rules comparing current metrics against the baseline values.
 
       --config <MODE>
-          Whether to load scan config files (`tokei.toml` / `.tokeirc`)
+          Whether to load scan config files (`tokei.toml` / `.tokeirc`). `tokmd.toml` is discovered separately; set `TOKMD_CONFIG` to override its path
 
           Possible values:
           - auto: Read scan config files (`tokei.toml` / `.tokeirc`) if present
-          - none: Ignore config files
+          - none: Ignore scan config files (`tokei.toml` / `.tokeirc`)
 
           [default: auto]
 
@@ -2615,18 +2763,18 @@ Options:
           Analysis preset (for compute-then-gate mode)
 
           Possible values:
-          - receipt:      Core derived metrics: density, distribution, and COCOMO.
-          - estimate:     Effort estimation with model and cost projections.
+          - receipt:      Core metrics, duplicates, Git history, complexity and API surface.
+          - estimate:     Effort in person-months, schedule and staffing.
           - bun-ub:       Manual-candidate UB review packet analysis.
-          - health:       Receipt metrics plus TODO density and health indicators.
-          - risk:         Health metrics plus git hotspots, coupling, and freshness.
+          - health:       TODO density and code complexity.
+          - risk:         Git hotspots, coupling, freshness and code complexity.
           - supply:       Supply-chain assets, dependency locks, and dependency manifests.
           - architecture: Import graph and architecture-oriented relationships.
           - topics:       Semantic topic clouds and repository themes.
           - security:     License radar and entropy-oriented security profiling.
           - identity:     Repository archetype and organizational identity signals.
           - git:          Predictive churn and advanced git history metrics.
-          - deep:         All supported analysis families except fun outputs.
+          - deep:         Broad content, structure and Git analysis.
           - fun:          Eco-label and novelty-oriented outputs.
 
       --format <FORMAT>
@@ -2642,7 +2790,7 @@ Options:
           Don't respect ignore files in parent directories
 
       --fail-fast
-          Fail fast on first error
+          Stop each rule set after its first error
 
       --no-ignore-dot
           Don't respect .ignore and .tokeignore files (including in parent directories)
@@ -2679,14 +2827,38 @@ Examples:
 
 `INPUT` is positional: pass either an analysis receipt or a path to scan. If omitted, `tokmd gate` scans `.`.
 
+On Unix, an explicit receipt or `--baseline` can be a pipe.
+`tokmd analyze . --format json | tokmd gate /dev/stdin --policy tokmd-gate.toml`
+checks the analysis produced by the first command. If a parent process
+supplies a socket as stdin, use `/dev/stdin` or `/dev/fd/0`. Linux also accepts
+`/proc/self/fd/0`. A baseline selected through `tokmd.toml` must resolve to
+a regular file.
+
+For a rule on `/effort/size_basis/vendored_lines`, run
+`tokmd gate src --preset estimate --policy tokmd-gate.toml`. Both
+`estimate` and `bun-ub` request effort when computing an analysis.
+If the field is missing, check the warnings from `tokmd analyze` with the
+same input and preset. A saved analysis receipt keeps its original fields.
+
 | Option | Description | Default |
 | :--- | :--- | :--- |
 | `--policy <PATH>` | Path to policy TOML file. | from config |
 | `--ratchet-config <PATH>` | Path to ratchet config TOML file. | from config |
 | `--baseline <PATH>` | Path to baseline JSON file for ratchet comparison. | from config |
-| `--preset <PRESET>` | Analysis preset for compute-then-gate mode. | `receipt` |
+| `--preset <PRESET>` | Analysis preset for compute-then-gate mode. | From config or the scan defaults below |
 | `--format <FMT>` | Output format: `text`, `json`. | `text` |
-| `--fail-fast` | Stop on first error. | `false` |
+| `--fail-fast` | Stop each rule set after its first error. | `false` |
+
+When computing an analysis, `--preset` overrides `[gate].preset` in
+`tokmd.toml`. Without either, the default is `health` with `--baseline` and
+`receipt` otherwise. Setting only a baseline path in `tokmd.toml` leaves
+the default at `receipt`. Use a preset listed by `tokmd gate --help`.
+An invalid selected preset in the configuration exits 2 before gate JSON
+is written.
+
+These settings apply to scans, export JSONL and run directories. A saved
+analysis `.json` file or an explicit Unix stream already supplies the
+receipt. In that case the configured preset is ignored.
 
 **Policy Sources** (in order of precedence):
 1. `--policy <path>` CLI argument
@@ -2696,6 +2868,20 @@ Examples:
 **Ratchet Sources** (in order of precedence):
 1. `--ratchet-config <path>` CLI argument
 2. `[[gate.ratchet]]` inline rules in `tokmd.toml`
+
+Relative `policy` and `baseline` paths under `[gate]` start at the directory
+that contains the loaded `tokmd.toml`. Relative `--policy`, `--baseline` and
+`--ratchet-config` paths start at the current directory.
+
+**Stopping at the First Error**:
+`fail_fast = true` stops a rule set after its first failed `error` rule. Later
+rules in that set are not evaluated or reported. Set it where the rules live:
+- at the top of a `--policy` or `--ratchet-config` file, for that file
+- under `[gate]` in `tokmd.toml`, for inline `[[gate.rules]]` and `[[gate.ratchet]]`
+
+Policy and ratchet rules are separate sets, so a stop in one does not skip the
+other. Use `--fail-fast` to enable this behavior for both sets, even if a file
+sets `fail_fast = false`. A warning alone does not stop either set.
 
 **Pointer Rules**:
 Ratchets use [JSON Pointer (RFC 6901)](https://datatracker.ietf.org/doc/html/rfc6901) to reference values in the baseline.
@@ -2713,9 +2899,9 @@ jq -r 'paths(scalars) as $p | "/" + ($p | map(tostring) | join("/"))' baseline.j
 **Exit Codes**:
 | Code | Meaning |
 |------|---------|
-| `0` | All rules passed |
-| `1` | One or more rules failed |
-| `2` | Policy error (invalid file, parse error) |
+| `0` | No error-level rule failed. Warnings alone allow success. |
+| `1` | An error-level rule failed, or evaluation failed, for example while reading a receipt or baseline. |
+| `2` | Invalid arguments, selected preset, policy or ratchet configuration. |
 
 **Policy File Format** (`policy.toml`):
 ```toml
@@ -2754,7 +2940,7 @@ Ratchet rules ensure metrics improve (or don't regress) over time by comparing a
 # In tokmd.toml or ratchet.toml
 [[gate.ratchet]]
 pointer = "/complexity/avg_cyclomatic"   # JSON pointer to metric in baseline
-max_increase_pct = 0.0                   # Strict no-regression (default)
+max_increase_pct = 0.0                   # No increase allowed (omit to skip the baseline comparison)
 # max_increase_pct = 5.0                 # Allow 5% regression
 max_value = 10.0                         # Absolute ceiling (fail if > 10 regardless of baseline)
 level = "error"
@@ -2766,6 +2952,11 @@ max_increase_pct = 2.0
 level = "warn"
 description = "Average function length"
 ```
+
+`max_increase_pct` has no default. A rule without it does not compare against
+the baseline. Set `max_increase_pct`, `max_value` or both. In a
+`--ratchet-config` file, `level` must be exactly `warn` or `error`.
+Ratchet limits use floating point, so integers above 2^53 can round.
 
 **Supported Operators**:
 | Operator | Description |
@@ -2794,7 +2985,7 @@ tokmd gate --preset health --policy policy.toml
 # Gate with JSON output for CI parsing
 tokmd gate --format json --policy policy.toml
 
-# Fail fast on first error
+# Stop each rule set at its first error
 tokmd gate --fail-fast --policy policy.toml
 ```
 
@@ -2845,11 +3036,11 @@ Options:
           [alias: --ignore]
 
       --config <MODE>
-          Whether to load scan config files (`tokei.toml` / `.tokeirc`)
+          Whether to load scan config files (`tokei.toml` / `.tokeirc`). `tokmd.toml` is discovered separately; set `TOKMD_CONFIG` to override its path
 
           Possible values:
           - auto: Read scan config files (`tokei.toml` / `.tokeirc`) if present
-          - none: Ignore config files
+          - none: Ignore scan config files (`tokei.toml` / `.tokeirc`)
 
           [default: auto]
 
@@ -2906,6 +3097,9 @@ tokmd completions fish > ~/.config/fish/completions/tokmd.fish
 tokmd completions powershell >> $PROFILE
 ```
 
+If writing or flushing stdout fails, completions exits with code `1` and reports
+the I/O error on stderr. Repair the destination and rerun the same command.
+
 ---
 
 ## Exit Codes
@@ -2958,6 +3152,10 @@ Configuration is loaded from the first file found (highest to lowest priority):
 | `TOKMD_CONFIG` | Path to configuration file (overrides automatic discovery) |
 | `TOKMD_PROFILE` | Default profile to use (equivalent to `--profile`) |
 
+A blank value counts as unset. If `TOKMD_CONFIG` or the effective profile
+selector (`--profile`, else `TOKMD_PROFILE`) contains a control character or is
+not valid UTF-8, the command exits with code `2` before scanning.
+
 ### Full Configuration Schema
 
 ```toml
@@ -2985,6 +3183,7 @@ min_code = 10
 max_rows = 500
 
 # Redaction mode: "none", "paths", or "all" (default: "none")
+# Also applies to `tokmd run`
 redact = "none"
 
 # Output format: "jsonl", "csv", "cyclonedx" (default: "jsonl")
@@ -3059,12 +3258,16 @@ metric = "lines"
 # =============================================================================
 [gate]
 # Path to external policy file (alternative to inline rules)
+# Relative paths start at the directory that contains this file.
 # policy = "policy.toml"
 
-# Analysis preset for compute-then-gate mode (default: "receipt")
+# Path to the baseline receipt for ratchet rules
+# baseline = ".tokmd/baseline.json"
+
+# For scans, this overrides the default even when you pass --baseline.
 preset = "receipt"
 
-# Stop on first error (default: false)
+# Stop inline rules at the first failed error rule (default: false)
 fail_fast = false
 
 # Inline policy rules (alternative to external policy file)
@@ -3121,8 +3324,8 @@ redact = "all"
 Profiles (also called views) let you save common option combinations:
 
 ```bash
-# Use a named profile
-tokmd --profile llm
+# Use a named profile with a compatible command
+tokmd --profile llm export
 tokmd --view ci
 
 # Profile specified via environment variable
@@ -3136,6 +3339,26 @@ Profile settings are merged with command-line arguments, with CLI taking precede
 # Profile sets format=jsonl, but CLI overrides to csv
 tokmd --profile llm export --format csv
 ```
+
+`tokmd export` and `tokmd run` check `--redact` first, then the selected TOML
+view, `[export]` and finally the selected legacy `config.json` profile. The
+first setting wins. Only the effective TOML value is validated. It accepts
+`none`, `paths` and `all` case-insensitively (for example, `ALL`). Any other
+effective TOML value makes the command exit with code `2` before scanning
+or writing output. The command also exits with code `2` if a profile is
+selected, neither `--redact` nor TOML sets a mode, and `config.json` cannot be
+read or parsed, or its directory cannot be searched. The `paths` and `all` modes
+hash file paths.
+
+When a `paths` or `all` mode applies to `tokmd run` without `--analysis`, the
+command exits with code `1` if the output directory holds an older
+`analysis.json` or `analysis.md`. This also happens when a configured mode newly
+applies to an existing directory. Use a fresh output directory, or pass
+`--analysis` to replace both reports.
+
+`tokmd run` uses no other profile or `[export]` setting. Other commands have
+no `--redact` option and do not apply a configured mode, so their output can
+contain real paths and module names.
 
 ### Configuration Examples
 
@@ -3170,3 +3393,59 @@ strategy = "spread"
 output = "bundle"
 compress = true
 ```
+
+### Replacing a local context or handoff bundle
+
+An output directory with existing entries requires `--force`. Both commands
+reserve `.tokmd-bundle-stage` inside the output directory, render there, and
+check the manifest inventory, byte lengths and BLAKE3 hashes before switching.
+Context bundles require `manifest.json`, `receipt.json` and `bundle.txt`.
+The manifest lists itself with a byte count of zero and no hash. Verify the
+length and digest of every other listed file before use. A failed read,
+missing manifest, or digest mismatch during a refresh calls for a fresh read.
+
+During replacement the writer moves the old manifest into staging first and
+installs the new manifest last. Ordinary failures roll back the moves in reverse
+order. Extra files, including optional outputs absent from the new inventory,
+stay in place. Read-only and multiply-linked artifacts block replacement. The
+writer keeps private backups of prior bytes and reuses each withdrawn file
+object, preserving ownership and access-control rules. Windows uses the system
+`icacls` utility to restrict its new empty staging directory before writing.
+A context log may live alongside bundle files. Its path must be distinct from
+the directory itself, its public members and the staging reservation.
+On Windows and macOS, give new files names that differ by more than case.
+On macOS, use distinct names even after Unicode normalization. Windows
+output names must avoid trailing dots, trailing spaces and alternate streams.
+
+Handoff refuses to overwrite explicit input files or linked
+evidence, including a review packet’s manifest. Choose a separate output
+directory to preserve the packet. Linked evidence paths must be valid UTF-8.
+On Unix a backslash is part of the filename, including in the saved links.
+
+Both commands exclude the resolved output directory from their scan. If
+it contains a requested scan root, they exclude only their own artifact paths.
+In a shared directory, handoff skips recognized receipts at inactive link
+paths. This requires a regular file of at most 1 MiB with the matching
+schema and external link metadata. Other files keep their original bytes.
+An explicit input file remains eligible when that output is unused.
+Directories and symlinks at unused link paths do not hide source files.
+Files with the same name elsewhere remain eligible, and characters such
+as brackets in an output path are literal.
+
+Only listed artifacts belong to the current generation. A live writer
+holding the staging name blocks a new refresh. The next writer to the same
+directory removes the staging of a writer that was killed before it began to
+replace files. This also applies to `run`, `analyze` and `packet generate`.
+It needs file locks that work across all hosts sharing the directory.
+Windows and WSL do not see each other's locks, so do not write to one
+directory from both at the same time.
+If a writer stops before its locked marker becomes visible, later commands
+cannot establish ownership of the staging directory. That case, an interruption
+during replacement, or any unknown file in staging requires manual recovery.
+First confirm that no writer on any host is using the directory. Move the
+entire staging directory aside and keep it intact, including `original-*`,
+`previous-*` and any files you do not recognize. Inspect the saved files
+alongside the public reports. Restore old payloads before their matching
+manifest and verify the hashes before retrying. Keep the saved copy until
+you have verified recovery. These filesystem moves do not guarantee power-loss
+durability. Automatic cleanup removes only known writer-owned files.

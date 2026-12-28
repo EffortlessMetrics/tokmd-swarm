@@ -43,11 +43,11 @@ Options:
           [alias: --ignore]
 
       --config <MODE>
-          Whether to load scan config files (`tokei.toml` / `.tokeirc`)
+          Whether to load scan config files (`tokei.toml` / `.tokeirc`). `tokmd.toml` is discovered separately; set `TOKMD_CONFIG` to override its path
 
           Possible values:
           - auto: Read scan config files (`tokei.toml` / `.tokeirc`) if present
-          - none: Ignore config files
+          - none: Ignore scan config files (`tokei.toml` / `.tokeirc`)
           
           [default: auto]
 
@@ -88,7 +88,7 @@ Options:
           - json: JSON (compact)
 
       --top <TOP>
-          Show only the top N rows (by code lines), plus an "Other" row if needed. Use 0 to show all rows
+          Show only the top N rows (by code lines), plus a summary row if needed ("Other" unless taken). Use 0 to show all rows
 
       --files
           Include file counts and average lines per file

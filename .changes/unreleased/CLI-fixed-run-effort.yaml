@@ -1,0 +1,3 @@
+component: CLI
+kind: fixed
+body: "Unredacted runs with `--analysis estimate` or `--analysis bun-ub` now include the requested effort breakdown when estimation succeeds. Check `effort.size_basis` in `analysis.json` for authored, generated and vendored lines. Redacted runs still omit the detailed report."

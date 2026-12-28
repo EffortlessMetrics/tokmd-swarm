@@ -1,27 +1,14 @@
-# Browser ZIP Archive Manual Smoke
+# Check ZIP uploads in the browser
 
-Manual verification recipe for the shipped `archive-zip` byte-mode chain:
-`tokmd_core::ffi::run_json_bytes` → `tokmd-wasm::runJsonBytes` → `web/runner`
-ZIP upload UI.
+Run this check to see whether the browser can load a ZIP, pass its bytes to
+the WASM worker and download the result. Use three small files with known
+languages so you can verify the contents as well as the file count.
 
-Use this when you need human-observed evidence that a real browser can load an
-`archive-zip` WASM bundle, upload a ZIP file, and receive a successful receipt.
-Automated coverage already exercises the worker/runtime protocol and byte-mode
-parity in Rust tests; this doc closes the remaining **manual browser** gap called
-out in [`browser-capability-matrix.md`](browser-capability-matrix.md) and
-[`NOW.md`](NOW.md).
-
-## Claim boundary
-
-- **Establishes**: a maintainer can reproduce browser ZIP upload end-to-end with
-  a locally built `archive-zip` WASM bundle and a hand-made ZIP fixture.
-- **Does not establish**: streaming/large-archive upload, tar-family containers,
-  release-artifact parity without rebuilding with `archive-zip`, or CI automation
-  of browser UI tests.
-
-Record outcomes in PR comments or release notes only after completing the browser
-steps below; passing `npm test` or `cargo test -p tokmd-wasm --features archive-zip`
-alone does not discharge this lane.
+This exercise covers a local build with `archive-zip`. Record the source
+commit, bundle digest, browser version and downloaded receipts. For release
+evidence, repeat the browser steps with the exact release bundle and record
+its digest separately. Keep streaming, large archives and tar files outside
+this check. See the [browser capability matrix](browser-capability-matrix.md).
 
 ## Prerequisites
 
@@ -30,9 +17,17 @@ From the repository root:
 - Rust stable with the `wasm32-unknown-unknown` target:
   `rustup target add wasm32-unknown-unknown`
 - [`wasm-pack`](https://rustwasm.github.io/wasm-pack/installer/) on `PATH`
-- Node.js 20+ (for `npm --prefix web/runner test` and optional static server)
+- Node.js 20+ for the runner checks
+- Python 3 for the local server below
+- `zip` on Bash or `Compress-Archive` on PowerShell
 
 ## 1. Build the `archive-zip` WASM bundle
+
+Run the build from a full checkout. Cargo uses the workspace's
+[patched copy of `home`](specs/dependency-maintenance.md#vendored-home-patch).
+If a standalone build of the packaged `tokmd-wasm` fails with E0425 for
+`home_dir_inner`, switch to the checkout at the version you want to test.
+Keep its `Cargo.lock` and `vendor/home-0.5.12` directory together.
 
 The default `build:wasm` script builds analysis support **without**
 decompression dependencies. ZIP upload requires the explicit feature gate:
@@ -48,7 +43,7 @@ Optional pre-check (does not replace manual browser smoke):
 
 ```bash
 npm --prefix web/runner test
-cargo test -p tokmd-wasm --features analysis,archive-zip run_json_bytes
+cargo test --locked -p tokmd-wasm --features analysis,archive-zip run_json_bytes
 ```
 
 ## 2. Create a ZIP fixture
@@ -73,57 +68,49 @@ echo "fixture: ${ROOT%/tokmd-smoke}/tokmd-smoke.zip"
 ### PowerShell (Windows)
 
 ```powershell
-$root = Join-Path $env:TEMP "tokmd-smoke"
+$root = Join-Path $env:TEMP ("tokmd-smoke-" + [guid]::NewGuid().ToString("N"))
 New-Item -ItemType Directory -Force -Path "$root\src", "$root\tests" | Out-Null
-Set-Content -NoNewline "$root\src\lib.rs" "pub fn alpha() -> usize { 1 }`n"
-Set-Content -NoNewline "$root\src\main.rs" "fn main() {}`n"
-Set-Content -NoNewline "$root/tests/basic.py" "# TODO: keep smoke`nprint('ok')`n"
-$zip = Join-Path $env:TEMP "tokmd-smoke.zip"
-if (Test-Path $zip) { Remove-Item $zip }
+Set-Content -NoNewline -Encoding ascii "$root\src\lib.rs" "pub fn alpha() -> usize { 1 }`n"
+Set-Content -NoNewline -Encoding ascii "$root\src\main.rs" "fn main() {}`n"
+Set-Content -NoNewline -Encoding ascii "$root/tests/basic.py" "# TODO: keep smoke`nprint('ok')`n"
+$zip = "$root.zip"
 Compress-Archive -Path "$root\*" -DestinationPath $zip
 Write-Host "fixture: $zip"
 ```
 
 ## 3. Serve the browser runner
 
-WASM workers require HTTP(S); opening `index.html` via `file://` will fail.
-
-From the repository root:
+From the repository root, serve only the runner on the loopback interface.
 
 ```bash
-npx --yes serve web/runner -p 8080
+python3 -m http.server 8080 --bind 127.0.0.1 --directory web/runner
 ```
 
-Or, from `web/runner/`:
-
-```bash
-python -m http.server 8080
-```
-
-Open `http://localhost:8080/` in a current Chromium, Firefox, or Safari build.
+Open `http://127.0.0.1:8080/` in a current Chromium, Firefox or Safari build.
+Use HTTP so the browser can load the worker and WASM module.
 
 ## 4. Manual browser steps
 
-1. Wait for the status panel to report the WASM worker initialized.
-2. Confirm capability hints show **`zipball: yes`** (or equivalent log line
-   `zipballCapability: wasm runJsonBytes`). If **`zipball: no`**, the loaded
-   bundle was not built with `archive-zip`; rebuild step 1.
+1. Wait for `worker ready with tokmd-wasm` and check the version.
+2. Look for `zipball: yes` under **Worker Capabilities**. If it says
+   `zipball: no`, check the bundle from step 1.
 3. Under **ZIP Archive**, choose the fixture from step 2.
-4. Click **Load ZIP Archive**. Expect a success status with the byte size and
-   `strategy: zip-archive-bytes` in the load log.
-5. Set **Mode** to `lang`. The args JSON should be byte-mode (no `inputs` or
-   `paths` keys).
-6. Click **Run**. Expect progress phases including **Decoding ZIP archive
-   bytes**, then a completed run.
-7. Inspect the result pane:
-   - envelope `ok: true`
-   - `data.mode` is `lang`
-   - `data.total.files` is **3**
-   - language rows include Rust and Python
-8. Download the JSON artifact and keep it as optional smoke evidence.
-
-Repeat once with **Mode** `export` if you want extra confidence; the load path
-is the same and only the receipt shape changes.
+4. Click **Load ZIP Archive**. Look for the archive size and the
+   `zip-archive-bytes` strategy under **Latest Repo Ingest**. Loading
+   the bytes does not check the ZIP contents yet.
+5. Set **Mode** to `lang`. **Args JSON** should have no `inputs` or
+   `paths` keys.
+6. Click **Send Run** and wait for completion.
+7. Under **Latest Result**, check the receipt directly. The runner unwraps
+   the WASM response before displaying it.
+   - `mode` is `lang` and `status` is `complete`.
+   - `total.files` is `3`.
+   - The Rust row in `rows` counts two files and the Python row counts one.
+8. Click **Download JSON** and compare `tokmd-lang.json` with the displayed
+   receipt. Both use the same top-level fields.
+9. Switch to `export` and click **Send Run** again. Check the three paths in
+   `rows`, then download `tokmd-export.json`. Expect `src/lib.rs`,
+   `src/main.rs` and `tests/basic.py`, each exactly once.
 
 ## 5. Failure signals
 
@@ -137,25 +124,13 @@ is the same and only the receipt shape changes.
 
 ## 6. Optional native parity check
 
-After a successful browser run, compare against the Rust byte-mode entrypoint
-using the same ZIP bytes (base64-free file read):
+The Rust test below builds its own ZIP with the same three file paths and
+contents. It compares the full language response against inline input after
+removing the timestamp. Check that one test passes. This test does not
+read your downloaded receipt or run a browser.
 
 ```bash
-# Requires archive-zip enabled in tokmd-core (same feature chain as tokmd-wasm).
-python - <<'PY'
-import json, pathlib, subprocess, sys
-zip_path = pathlib.Path("/tmp/tokmd-smoke.zip")  # adjust if needed
-b = zip_path.read_bytes()
-# Use cargo test helper path only when integrating into CI; for manual smoke,
-# rely on the browser receipt from step 4.
-print(f"zip bytes: {len(b)}")
-PY
-```
-
-For strict parity during development, prefer:
-
-```bash
-cargo test -p tokmd-wasm --features analysis,archive-zip core_run_json_bytes_lang_matches_inline_inputs -- --nocapture
+cargo test --locked -p tokmd-wasm --features analysis,archive-zip core_run_json_bytes_lang_matches_inline_inputs -- --nocapture
 ```
 
 ## See also

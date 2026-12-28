@@ -1,40 +1,16 @@
 //! Git-backed file listing helpers for repository walks.
 
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
+use std::process::Stdio;
 
-use anyhow::Result;
+use anyhow::{Context, Result};
 
 use crate::path::{BoundedPath, PathViolation, ValidatedRoot};
 
 use super::is_skippable_path_violation;
 
-const GIT_REPO_SHAPING_ENV: &[&str] = &[
-    // Repository and object-store overrides.
-    "GIT_DIR",
-    "GIT_WORK_TREE",
-    "GIT_INDEX_FILE",
-    "GIT_OBJECT_DIRECTORY",
-    "GIT_ALTERNATE_OBJECT_DIRECTORIES",
-    "GIT_COMMON_DIR",
-    "GIT_CEILING_DIRECTORIES",
-    // Git hooks that can execute helper programs from ambient environment.
-    "GIT_SSH",
-    "GIT_SSH_COMMAND",
-    "GIT_ASKPASS",
-    "GIT_PAGER",
-    "GIT_EDITOR",
-    "GIT_PROXY_COMMAND",
-    "GIT_EXTERNAL_DIFF",
-];
-
-fn git_cmd() -> Command {
-    let mut cmd = Command::new("git");
-    for name in GIT_REPO_SHAPING_ENV {
-        cmd.env_remove(name);
-    }
-    cmd
-}
+mod command;
+use command::git_cmd;
 
 pub(super) fn git_ls_files(root: &Path) -> Result<Option<Vec<PathBuf>>> {
     let output = git_cmd()
@@ -60,7 +36,13 @@ pub(super) fn git_ls_files(root: &Path) -> Result<Option<Vec<PathBuf>>> {
         if part.is_empty() {
             continue;
         }
-        let s = String::from_utf8_lossy(part).to_string();
+        // Lossy decoding can alias a real replacement-character filename and
+        // silently remove a tracked file from the downstream inventory.
+        let s = std::str::from_utf8(part).with_context(|| {
+            format!(
+                "git ls-files returned a path that is not valid UTF-8 (raw bytes: {part:02x?}); rename the tracked path to valid UTF-8 and retry"
+            )
+        })?;
         files.push(PathBuf::from(s));
     }
 
@@ -97,7 +79,7 @@ mod tests {
             .map(|(name, _)| name.to_string_lossy().into_owned())
             .collect();
 
-        for name in GIT_REPO_SHAPING_ENV {
+        for name in command::GIT_REPO_SHAPING_ENV {
             assert!(removed.contains(*name), "missing env_remove for {name}");
         }
     }

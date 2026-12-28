@@ -1,9 +1,9 @@
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::path::{Component, Path};
 
 use anyhow::{Context, Result, bail};
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use crate::cli::{ProofObservationStatusArgs, ProofObservationStatusCheckArgs};
@@ -127,6 +127,34 @@ impl SourceKind {
         }
     }
 
+    // Collections report a window, not a single change. A plan alone
+    // cannot bind historical results to its own base and head.
+    fn has_change_refs(self) -> bool {
+        matches!(
+            self,
+            Self::Affected
+                | Self::ProofPlan
+                | Self::ProofEvidence
+                | Self::ProofRunSummary
+                | Self::ProofRunObservation
+                | Self::ExecutorSummary
+                | Self::ExecutorManifest
+                | Self::ExecutorObservation
+        )
+    }
+
+    fn result_group(self) -> Option<&'static str> {
+        match self {
+            Self::ProofRunSummary
+            | Self::ProofRunObservation
+            | Self::ProofRunObservationCollection => Some("required_proof"),
+            Self::ExecutorSummary
+            | Self::ExecutorObservation
+            | Self::ExecutorObservationCollection => Some("advisory_proof"),
+            _ => None,
+        }
+    }
+
     const fn expected_schema(self) -> &'static str {
         match self {
             Self::Affected => "tokmd.affected.v1",
@@ -177,7 +205,7 @@ struct AdvisoryProofSummary {
     observations: u64,
 }
 
-#[derive(Debug, Default, Serialize, PartialEq, Eq)]
+#[derive(Debug, Default, Deserialize, Serialize, PartialEq, Eq)]
 struct FreshnessSummary {
     commit_match: String,
     base: Option<String>,
@@ -185,9 +213,9 @@ struct FreshnessSummary {
     sources: Vec<FreshnessSource>,
 }
 
-#[derive(Debug, Serialize, PartialEq, Eq)]
+#[derive(Debug, Deserialize, Serialize, PartialEq, Eq)]
 struct FreshnessSource {
-    kind: &'static str,
+    kind: String,
     path: String,
     base: Option<String>,
     head: Option<String>,
@@ -259,12 +287,13 @@ fn build_packet(args: &ProofObservationStatusArgs) -> Result<ProofObservationDec
         .collect();
 
     let policy_state = policy_state(&docs);
-    let required_proof = required_proof_summary(&docs);
-    let advisory_proof = advisory_proof_summary(&docs);
+    let required_proof = required_proof_summary(&docs)?;
+    let advisory_proof = advisory_proof_summary(&docs)?;
     let freshness = freshness_summary(&docs);
     let thresholds = threshold_summary(&docs);
     let (criteria_met, criteria_missing) = decision_criteria(
         &docs,
+        &freshness,
         &policy_state,
         &required_proof,
         &advisory_proof,
@@ -347,6 +376,20 @@ fn load_source(kind: SourceKind, path: &Path) -> Result<SourceDocument> {
             kind.expected_schema(),
             schema.as_deref().unwrap_or("<missing>")
         );
+    }
+
+    for field in ["base", "head"] {
+        if let Some(raw) = value.get(field)
+            && !raw.is_null()
+            && raw
+                .as_str()
+                .is_none_or(|reference| reference.trim().is_empty())
+        {
+            bail!(
+                "{} artifact `{display_path}` has invalid {field}",
+                kind.label()
+            );
+        }
     }
 
     Ok(SourceDocument {
@@ -516,6 +559,7 @@ fn validate_source_artifacts(value: &Value, errors: &mut Vec<String>) -> usize {
     }
 
     let mut seen = BTreeSet::new();
+    let mut paths = BTreeSet::new();
     for (index, artifact) in artifacts.iter().enumerate() {
         let Some(kind) = artifact.get("kind").and_then(Value::as_str) else {
             errors.push(format!(
@@ -548,11 +592,16 @@ fn validate_source_artifacts(value: &Value, errors: &mut Vec<String>) -> usize {
         }
 
         match artifact.get("path").and_then(Value::as_str) {
-            Some(path) => validate_repo_relative_string(
-                path,
-                &format!("source_artifacts[{index}].path"),
-                errors,
-            ),
+            Some(path) => {
+                if !paths.insert(path) {
+                    errors.push(format!("duplicate source artifact path `{path}`"));
+                }
+                validate_repo_relative_string(
+                    path,
+                    &format!("source_artifacts[{index}].path"),
+                    errors,
+                );
+            }
             None => errors.push(format!(
                 "source_artifacts[{index}] is missing string field `path`"
             )),
@@ -587,6 +636,11 @@ fn validate_policy_guardrails(value: &Value, errors: &mut Vec<String>) {
     }
 }
 
+// Readiness reports can supply an execution count without a result breakdown.
+fn all_passed(executed: u64, passed: u64, failed: u64) -> bool {
+    executed > 0 && passed == executed && failed == 0
+}
+
 fn validate_count_group(value: &Value, group: &str, fields: &[&str], errors: &mut Vec<String>) {
     let Some(object) = value.get(group).and_then(Value::as_object) else {
         errors.push(format!("missing object field `{group}`"));
@@ -603,49 +657,109 @@ fn validate_count_group(value: &Value, group: &str, fields: &[&str], errors: &mu
     let executed = object.get("executed").and_then(Value::as_u64).unwrap_or(0);
     let passed = object.get("passed").and_then(Value::as_u64).unwrap_or(0);
     let failed = object.get("failed").and_then(Value::as_u64).unwrap_or(0);
-    if passed.saturating_add(failed) > executed {
+    if passed
+        .checked_add(failed)
+        .is_none_or(|total| total > executed)
+    {
         errors.push(format!(
             "{group}.passed + {group}.failed cannot exceed {group}.executed"
+        ));
+    }
+    let criterion = format!("{group}_observed");
+    let has_current_source = value
+        .pointer("/freshness/commit_match")
+        .and_then(Value::as_str)
+        == Some("exact")
+        && value
+            .pointer("/freshness/sources")
+            .and_then(Value::as_array)
+            .is_some_and(|sources| {
+                sources
+                    .iter()
+                    .filter_map(|s| SourceKind::from_label(s.get("kind")?.as_str()?))
+                    .any(|kind| kind.has_change_refs() && kind.result_group() == Some(group))
+            });
+    if (!has_current_source || !all_passed(executed, passed, failed))
+        && value
+            .get("criteria_met")
+            .and_then(Value::as_array)
+            .is_some_and(|rows| {
+                rows.iter()
+                    .any(|row| row.get("id").and_then(Value::as_str) == Some(criterion.as_str()))
+            })
+    {
+        errors.push(format!(
+            "`{criterion}` requires exact execution evidence and a passing result for every observed execution"
         ));
     }
 }
 
 fn validate_freshness(value: &Value, errors: &mut Vec<String>) {
-    let Some(freshness) = value.get("freshness").and_then(Value::as_object) else {
+    let Some(raw) = value.get("freshness") else {
         errors.push("missing object field `freshness`".to_string());
         return;
     };
-
-    match freshness.get("commit_match").and_then(Value::as_str) {
-        Some("exact" | "partial" | "stale" | "unknown") => {}
-        Some(other) => errors.push(format!("freshness.commit_match `{other}` is unknown")),
-        None => errors.push("freshness.commit_match must be a string".to_string()),
-    }
-
-    let Some(sources) = freshness.get("sources").and_then(Value::as_array) else {
-        errors.push("freshness.sources must be an array".to_string());
+    if !raw.is_object()
+        || raw
+            .get("sources")
+            .and_then(Value::as_array)
+            .is_some_and(|rows| rows.iter().any(|r| !r.is_object()))
+    {
+        errors.push("freshness and its source rows must be objects".to_string());
         return;
+    }
+    let status = match FreshnessSummary::deserialize(raw) {
+        Ok(summary) => summary,
+        Err(err) => {
+            errors.push(format!("invalid freshness: {err}"));
+            return;
+        }
     };
-    for (index, source) in sources.iter().enumerate() {
-        match source.get("kind").and_then(Value::as_str) {
-            Some(kind) if SourceKind::from_label(kind).is_some() => {}
-            Some(kind) => errors.push(format!(
-                "freshness.sources[{index}] kind `{kind}` is unknown"
-            )),
-            None => errors.push(format!(
-                "freshness.sources[{index}] is missing string field `kind`"
-            )),
+
+    // Only the declared artifacts can contribute refs. Collections, for
+    // example, may have no individual base/head pair to contribute.
+    let artifacts = value
+        .get("source_artifacts")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .filter_map(|row| {
+            let kind = SourceKind::from_label(row.get("kind")?.as_str()?)?;
+            Some((kind, row.get("path")?.as_str()?))
+        })
+        .collect::<BTreeMap<_, _>>();
+    let mut seen = BTreeSet::new();
+    for (index, source) in status.sources.iter().enumerate() {
+        let listed = SourceKind::from_label(&source.kind).is_some_and(|kind| {
+            kind.has_change_refs() && artifacts.get(&kind).copied() == Some(source.path.as_str())
+        });
+        if !listed {
+            errors.push(format!(
+                "freshness.sources[{index}] does not match a listed source artifact"
+            ));
         }
-        match source.get("path").and_then(Value::as_str) {
-            Some(path) => validate_repo_relative_string(
-                path,
-                &format!("freshness.sources[{index}].path"),
-                errors,
-            ),
-            None => errors.push(format!(
-                "freshness.sources[{index}] is missing string field `path`"
-            )),
+        if !seen.insert(&source.kind) {
+            errors.push(format!("duplicate freshness source `{}`", source.kind));
         }
+        if (source.base.is_none() && source.head.is_none())
+            || [source.base.as_deref(), source.head.as_deref()]
+                .into_iter()
+                .flatten()
+                .any(|r| r.trim().is_empty())
+        {
+            errors.push(format!(
+                "freshness.sources[{index}] has missing or blank refs"
+            ));
+        }
+    }
+    let expected = summarize_refs(status.sources, artifacts.keys().copied());
+    if status.base != expected.base
+        || status.head != expected.head
+        || status.commit_match != expected.commit_match
+    {
+        errors.push(
+            "freshness base, head or commit_match disagrees with the listed refs".to_string(),
+        );
     }
 }
 
@@ -813,8 +927,57 @@ fn policy_state(docs: &[SourceDocument]) -> PolicyState {
     state
 }
 
-fn required_proof_summary(docs: &[SourceDocument]) -> RequiredProofSummary {
-    let mut summary = RequiredProofSummary::default();
+#[derive(Debug, Default, Deserialize, PartialEq, Eq)]
+struct ExecutionCounts {
+    executed: u64,
+    passed: u64,
+    failed: u64,
+}
+
+// Summary, single observation and collection can overlap. Keep one
+// complete tuple so separate partial reports cannot combine into a pass.
+fn execution_counts(docs: &[SourceDocument], group: &str) -> Result<ExecutionCounts> {
+    let mut reports = Vec::new();
+    for doc in docs.iter().filter(|d| d.kind.result_group() == Some(group)) {
+        let Some(raw) = doc.value.get("counts") else {
+            continue;
+        };
+        if !raw.is_object() {
+            bail!("expected execution counts object in `{}`", doc.path);
+        }
+        let counts = ExecutionCounts::deserialize(raw)
+            .with_context(|| format!("invalid execution counts in `{}`", doc.path))?;
+        if counts
+            .passed
+            .checked_add(counts.failed)
+            .is_none_or(|n| n > counts.executed)
+        {
+            bail!("impossible execution counts in `{}`", doc.path);
+        }
+        reports.push(counts);
+    }
+    if reports.is_empty() {
+        return Ok(ExecutionCounts::default());
+    }
+    let largest = reports
+        .iter()
+        .position(|r| {
+            reports
+                .iter()
+                .all(|x| r.executed >= x.executed && r.passed >= x.passed && r.failed >= x.failed)
+        })
+        .with_context(|| format!("conflicting {group} counts have no common report"))?;
+    Ok(reports.swap_remove(largest))
+}
+
+fn required_proof_summary(docs: &[SourceDocument]) -> Result<RequiredProofSummary> {
+    let counts = execution_counts(docs, "required_proof")?;
+    let mut summary = RequiredProofSummary {
+        executed: counts.executed,
+        passed: counts.passed,
+        failed: counts.failed,
+        ..Default::default()
+    };
 
     if let Some(plan) = find(docs, SourceKind::ProofPlan) {
         summary.planned = summary.planned.max(count_commands(&plan.value, true));
@@ -834,15 +997,6 @@ fn required_proof_summary(docs: &[SourceDocument]) -> RequiredProofSummary {
             summary.planned = summary
                 .planned
                 .max(u64_at(&doc.value, &["counts", "required_planned"]).unwrap_or(0));
-            summary.executed = summary
-                .executed
-                .max(u64_at(&doc.value, &["counts", "executed"]).unwrap_or(0));
-            summary.passed = summary
-                .passed
-                .max(u64_at(&doc.value, &["counts", "passed"]).unwrap_or(0));
-            summary.failed = summary
-                .failed
-                .max(u64_at(&doc.value, &["counts", "failed"]).unwrap_or(0));
         }
     }
 
@@ -855,11 +1009,17 @@ fn required_proof_summary(docs: &[SourceDocument]) -> RequiredProofSummary {
             .max(u64_at(&collection.value, &["counts", "observations"]).unwrap_or(0));
     }
 
-    summary
+    Ok(summary)
 }
 
-fn advisory_proof_summary(docs: &[SourceDocument]) -> AdvisoryProofSummary {
-    let mut summary = AdvisoryProofSummary::default();
+fn advisory_proof_summary(docs: &[SourceDocument]) -> Result<AdvisoryProofSummary> {
+    let counts = execution_counts(docs, "advisory_proof")?;
+    let mut summary = AdvisoryProofSummary {
+        executed: counts.executed,
+        passed: counts.passed,
+        failed: counts.failed,
+        ..Default::default()
+    };
 
     if let Some(plan) = find(docs, SourceKind::ProofPlan) {
         summary.planned = summary.planned.max(count_commands(&plan.value, false));
@@ -880,15 +1040,6 @@ fn advisory_proof_summary(docs: &[SourceDocument]) -> AdvisoryProofSummary {
         summary.skipped = summary
             .skipped
             .max(u64_at(&executor.value, &["counts", "skipped"]).unwrap_or(0));
-        summary.executed = summary
-            .executed
-            .max(u64_at(&executor.value, &["counts", "executed"]).unwrap_or(0));
-        summary.passed = summary
-            .passed
-            .max(u64_at(&executor.value, &["counts", "passed"]).unwrap_or(0));
-        summary.failed = summary
-            .failed
-            .max(u64_at(&executor.value, &["counts", "failed"]).unwrap_or(0));
     }
 
     for kind in [
@@ -899,15 +1050,6 @@ fn advisory_proof_summary(docs: &[SourceDocument]) -> AdvisoryProofSummary {
             summary.selected = summary
                 .selected
                 .max(u64_at(&doc.value, &["counts", "selected"]).unwrap_or(0));
-            summary.executed = summary
-                .executed
-                .max(u64_at(&doc.value, &["counts", "executed"]).unwrap_or(0));
-            summary.passed = summary
-                .passed
-                .max(u64_at(&doc.value, &["counts", "passed"]).unwrap_or(0));
-            summary.failed = summary
-                .failed
-                .max(u64_at(&doc.value, &["counts", "failed"]).unwrap_or(0));
             summary.artifacts = summary
                 .artifacts
                 .max(u64_at(&doc.value, &["counts", "artifacts"]).unwrap_or(0));
@@ -931,12 +1073,12 @@ fn advisory_proof_summary(docs: &[SourceDocument]) -> AdvisoryProofSummary {
             .max(u64_at(&readiness.value, &["actuals", "artifacts"]).unwrap_or(0));
     }
 
-    summary
+    Ok(summary)
 }
 
 fn freshness_summary(docs: &[SourceDocument]) -> FreshnessSummary {
-    let sources: Vec<_> = docs
-        .iter()
+    let tracked = docs.iter().filter(|doc| doc.kind.has_change_refs());
+    let sources: Vec<_> = tracked
         .filter_map(|doc| {
             let base = string_at(&doc.value, &["base"]);
             let head = string_at(&doc.value, &["head"]);
@@ -944,7 +1086,7 @@ fn freshness_summary(docs: &[SourceDocument]) -> FreshnessSummary {
                 return None;
             }
             Some(FreshnessSource {
-                kind: doc.kind.label(),
+                kind: doc.kind.label().to_owned(),
                 path: doc.path.clone(),
                 base,
                 head,
@@ -952,6 +1094,13 @@ fn freshness_summary(docs: &[SourceDocument]) -> FreshnessSummary {
         })
         .collect();
 
+    summarize_refs(sources, docs.iter().map(|doc| doc.kind))
+}
+
+fn summarize_refs(
+    sources: Vec<FreshnessSource>,
+    mut declared: impl Iterator<Item = SourceKind>,
+) -> FreshnessSummary {
     let mut summary = FreshnessSummary {
         commit_match: "unknown".to_string(),
         base: None,
@@ -965,27 +1114,44 @@ fn freshness_summary(docs: &[SourceDocument]) -> FreshnessSummary {
     summary.base = first.base.clone();
     summary.head = first.head.clone();
 
-    if summary.base.is_none() || summary.head.is_none() {
-        summary.commit_match = "partial".to_string();
-        return summary;
-    }
-
-    let all_exact = summary
+    // A collection by itself supplies no individual execution refs. If a
+    // plan is present, its refs cannot fill that gap for the collection.
+    let tracked = summary
         .sources
         .iter()
-        .all(|source| source.base == summary.base && source.head == summary.head);
-    let any_partial = summary
+        .filter_map(|row| SourceKind::from_label(&row.kind))
+        .collect::<BTreeSet<_>>();
+    let complete = declared.all(|kind| {
+        if kind.has_change_refs() {
+            tracked.contains(&kind)
+        } else {
+            kind.result_group()
+                .is_none_or(|group| tracked.iter().any(|k| k.result_group() == Some(group)))
+        }
+    });
+    let bases = summary
         .sources
         .iter()
-        .any(|source| source.base.is_none() || source.head.is_none());
-
-    summary.commit_match = if all_exact {
-        "exact".to_string()
-    } else if any_partial {
-        "partial".to_string()
+        .filter_map(|r| r.base.as_deref())
+        .collect::<BTreeSet<_>>();
+    let heads = summary
+        .sources
+        .iter()
+        .filter_map(|r| r.head.as_deref())
+        .collect::<BTreeSet<_>>();
+    summary.commit_match = if bases.len() > 1 || heads.len() > 1 {
+        "stale"
+    } else if !complete
+        || summary
+            .sources
+            .iter()
+            .any(|r| r.head.is_none() || r.base.is_none())
+    {
+        "partial"
     } else {
-        "stale".to_string()
-    };
+        "exact"
+    }
+    .to_string();
     summary
 }
 
@@ -1036,8 +1202,45 @@ fn threshold_summary(docs: &[SourceDocument]) -> ThresholdSummary {
     summary
 }
 
+// Readiness, collections and plans cannot vouch for a particular execution.
+fn has_passing_source(docs: &[SourceDocument], group: &str, executed: u64) -> bool {
+    let mut witnessed = false;
+    for doc in docs
+        .iter()
+        .filter(|d| d.kind.result_group() == Some(group) && d.kind.has_change_refs())
+    {
+        // Detailed guard validation belongs to the source verifier. An
+        // explicit refusal still contradicts a claim of passing execution.
+        if doc.value.get("counts").is_none()
+            || doc
+                .value
+                .get("execution_guard")
+                .is_some_and(|guard| guard.get("enabled").and_then(Value::as_bool) != Some(true))
+            || doc
+                .value
+                .get("execution_status")
+                .is_some_and(|v| v.as_str() != Some("executed"))
+            || doc
+                .value
+                .get("ok")
+                .is_some_and(|v| v.as_bool() != Some(true))
+            || doc
+                .value
+                .get("status")
+                .is_some_and(|v| v.as_str() != Some("passed"))
+            || u64_at(&doc.value, &["counts", "passed"])
+                != u64_at(&doc.value, &["counts", "executed"])
+        {
+            return false;
+        }
+        witnessed |= u64_at(&doc.value, &["counts", "passed"]) == Some(executed);
+    }
+    witnessed
+}
+
 fn decision_criteria(
     docs: &[SourceDocument],
+    freshness: &FreshnessSummary,
     policy_state: &PolicyState,
     required: &RequiredProofSummary,
     advisory: &AdvisoryProofSummary,
@@ -1064,18 +1267,18 @@ fn decision_criteria(
     );
 
     if let Some(affected) = find(docs, SourceKind::Affected) {
-        let unknown = affected
+        let fully_routed = affected
             .value
             .get("unknown_files")
             .and_then(Value::as_array)
-            .map_or(0, Vec::len);
+            .is_some_and(Vec::is_empty);
         push_presence(
             &mut met,
             &mut missing,
-            unknown == 0,
+            fully_routed,
             "affected_unknown_files",
             "affected proof routing reported zero unknown files",
-            "affected proof routing reported unknown files",
+            "affected proof routing did not confirm zero unknown files",
         );
     }
 
@@ -1099,7 +1302,9 @@ fn decision_criteria(
     push_presence(
         &mut met,
         &mut missing,
-        required.executed > 0 && required.failed == 0,
+        freshness.commit_match == "exact"
+            && has_passing_source(docs, "required_proof", required.executed)
+            && all_passed(required.executed, required.passed, required.failed),
         "required_proof_observed",
         "required proof execution was observed with zero failures",
         "required proof execution was not observed as passing evidence",
@@ -1107,7 +1312,9 @@ fn decision_criteria(
     push_presence(
         &mut met,
         &mut missing,
-        advisory.executed > 0 && advisory.failed == 0,
+        freshness.commit_match == "exact"
+            && has_passing_source(docs, "advisory_proof", advisory.executed)
+            && all_passed(advisory.executed, advisory.passed, advisory.failed),
         "advisory_proof_observed",
         "advisory executor proof was observed with zero failures",
         "advisory executor proof was not observed as passing evidence",
@@ -1325,25 +1532,23 @@ mod tests {
         }
     }
 
-    fn write_json(path: &Path, value: Value) {
-        if let Some(parent) = path.parent() {
-            fs::create_dir_all(parent).unwrap();
-        }
-        fs::write(path, serde_json::to_string_pretty(&value).unwrap()).unwrap();
+    fn write_json(path: &Path, value: Value) -> Result<()> {
+        fs::write(path, serde_json::to_vec_pretty(&value)?)?;
+        Ok(())
     }
 
-    fn test_root(name: &str) -> PathBuf {
-        let root = PathBuf::from("target")
-            .join("test-proof-observation-status")
-            .join(name);
-        let _ = fs::remove_dir_all(&root);
-        fs::create_dir_all(&root).unwrap();
-        root
+    // Receipts must refer to relative paths even when the OS temp root is absolute.
+    fn test_root(name: &str) -> Result<(tempfile::TempDir, PathBuf)> {
+        let target = Path::new("target").join("test-proof-observation-status");
+        fs::create_dir_all(&target)?;
+        let dir = tempfile::Builder::new().prefix(name).tempdir_in(&target)?;
+        let root = target.join(dir.path().file_name().context("fixture directory name")?);
+        Ok((dir, root))
     }
 
     #[test]
-    fn aggregates_required_advisory_and_policy_counts() {
-        let root = test_root("aggregate");
+    fn aggregates_required_advisory_and_policy_counts() -> Result<()> {
+        let (_dir, root) = test_root("aggregate")?;
 
         write_json(
             &root.join("proof-policy.json"),
@@ -1363,11 +1568,11 @@ mod tests {
                 },
                 "proof_run": {"pr": {"required": false}}
             }),
-        );
+        )?;
         write_json(
             &root.join("affected.json"),
-            json!({"schema": "tokmd.affected.v1", "unknown_files": []}),
-        );
+            json!({"schema": "tokmd.affected.v1", "base":"origin/main","head":"HEAD", "unknown_files": []}),
+        )?;
         write_json(
             &root.join("proof-plan.json"),
             json!({
@@ -1379,7 +1584,7 @@ mod tests {
                     {"required": false, "scope": "a", "kind": "coverage", "command": "cargo llvm-cov"}
                 ]
             }),
-        );
+        )?;
         write_json(
             &root.join("proof-run-observation.json"),
             json!({
@@ -1393,7 +1598,7 @@ mod tests {
                     "failed": 0
                 }
             }),
-        );
+        )?;
         write_json(
             &root.join("proof-executor-observation.json"),
             json!({
@@ -1408,7 +1613,7 @@ mod tests {
                     "artifacts": 1
                 }
             }),
-        );
+        )?;
 
         let mut test_args = args(root.join("status.json"));
         test_args.proof_policy = Some(root.join("proof-policy.json"));
@@ -1417,7 +1622,7 @@ mod tests {
         test_args.proof_run_observation = Some(root.join("proof-run-observation.json"));
         test_args.executor_observation = Some(root.join("proof-executor-observation.json"));
 
-        let packet = build_packet(&test_args).unwrap();
+        let packet = build_packet(&test_args)?;
         assert_eq!(packet.schema, DECISION_SCHEMA);
         assert_eq!(packet.policy_state.promotion_required_gate, Some(false));
         assert_eq!(packet.required_proof.planned, 1);
@@ -1439,10 +1644,11 @@ mod tests {
                 .iter()
                 .any(|item| item.id == "advisory_proof_observed")
         );
+        Ok(())
     }
 
     #[test]
-    fn missing_optional_evidence_is_reported_as_missing_not_passing() {
+    fn missing_optional_evidence_is_reported_as_missing_not_passing() -> Result<()> {
         let docs = vec![SourceDocument {
             kind: SourceKind::ProofPolicy,
             path: "target/proof/proof-policy.json".to_string(),
@@ -1459,10 +1665,17 @@ mod tests {
         }];
 
         let policy = policy_state(&docs);
-        let required = required_proof_summary(&docs);
-        let advisory = advisory_proof_summary(&docs);
+        let required = required_proof_summary(&docs)?;
+        let advisory = advisory_proof_summary(&docs)?;
         let thresholds = threshold_summary(&docs);
-        let (met, missing) = decision_criteria(&docs, &policy, &required, &advisory, &thresholds);
+        let (met, missing) = decision_criteria(
+            &docs,
+            &freshness_summary(&docs),
+            &policy,
+            &required,
+            &advisory,
+            &thresholds,
+        );
 
         assert!(met.iter().any(|item| item.id == "proof_policy_present"));
         assert!(missing.iter().any(|item| item.id == "affected_present"));
@@ -1476,6 +1689,7 @@ mod tests {
                 .iter()
                 .any(|item| item.id == "advisory_proof_observed")
         );
+        Ok(())
     }
 
     #[test]
@@ -1501,12 +1715,12 @@ mod tests {
     }
 
     #[test]
-    fn rejects_mismatched_artifact_schema() {
-        let root = test_root("mismatched-schema");
+    fn rejects_mismatched_artifact_schema() -> Result<()> {
+        let (_dir, root) = test_root("mismatched-schema")?;
         write_json(
             &root.join("proof-policy.json"),
             json!({"schema": "tokmd.proof_plan.v1"}),
-        );
+        )?;
 
         let mut test_args = args(root.join("status.json"));
         test_args.proof_policy = Some(root.join("proof-policy.json"));
@@ -1516,11 +1730,12 @@ mod tests {
             err.contains("must have schema `tokmd.proof_policy.v1`"),
             "{err}"
         );
+        Ok(())
     }
 
     #[test]
-    fn check_validates_decision_packet_and_writes_receipt_deterministically() {
-        let root = test_root("check-valid");
+    fn check_validates_decision_packet_and_writes_receipt_deterministically() -> Result<()> {
+        let (_dir, root) = test_root("check-valid")?;
         write_json(
             &root.join("proof-policy.json"),
             json!({
@@ -1534,51 +1749,47 @@ mod tests {
                 },
                 "proof_run": {"pr": {"required": false}}
             }),
-        );
+        )?;
         write_json(
             &root.join("affected.json"),
             json!({"schema": "tokmd.affected.v1", "unknown_files": []}),
-        );
+        )?;
 
         let decision = root.join("proof-observation-decision.json");
         let mut test_args = args(decision.clone());
         test_args.proof_policy = Some(root.join("proof-policy.json"));
         test_args.affected = Some(root.join("affected.json"));
-        let packet = build_packet(&test_args).unwrap();
-        write_packet(&decision, &packet).unwrap();
+        let packet = build_packet(&test_args)?;
+        write_packet(&decision, &packet)?;
 
         let first_receipt = root.join("check-1.json");
         run_check(ProofObservationStatusCheckArgs {
             decision: decision.clone(),
             json: Some(first_receipt.clone()),
-        })
-        .unwrap();
-        let first = fs::read_to_string(&first_receipt).unwrap();
-        let receipt: Value = serde_json::from_str(&first).unwrap();
+        })?;
+        let first = fs::read_to_string(&first_receipt)?;
+        let receipt: Value = serde_json::from_str(&first)?;
         assert_eq!(
             receipt.get("schema").and_then(Value::as_str),
             Some(DECISION_CHECK_SCHEMA)
         );
         assert_eq!(
-            receipt
-                .get("source_artifacts")
-                .and_then(Value::as_u64)
-                .unwrap(),
-            2
+            receipt.get("source_artifacts").and_then(Value::as_u64),
+            Some(2)
         );
 
         let second_receipt = root.join("check-2.json");
         run_check(ProofObservationStatusCheckArgs {
             decision,
             json: Some(second_receipt.clone()),
-        })
-        .unwrap();
-        let second = fs::read_to_string(second_receipt).unwrap();
+        })?;
+        let second = fs::read_to_string(second_receipt)?;
         assert_eq!(first, second);
+        Ok(())
     }
 
     #[test]
-    fn check_rejects_promoted_policy_state() {
+    fn check_rejects_promoted_policy_state() -> Result<()> {
         let mut packet = json!({
             "schema": DECISION_SCHEMA,
             "ok": true,
@@ -1642,7 +1853,9 @@ mod tests {
             ],
             "errors": []
         });
-        packet["policy_state"]["promotion_required_gate"] = json!(true);
+        *packet
+            .pointer_mut("/policy_state/promotion_required_gate")
+            .context("promotion guard")? = json!(true);
 
         let err = validate_decision_packet(
             &packet,
@@ -1654,6 +1867,7 @@ mod tests {
             err.contains("policy_state.promotion_required_gate is true"),
             "{err}"
         );
+        Ok(())
     }
 
     #[test]
@@ -1729,5 +1943,264 @@ mod tests {
         .unwrap_err()
         .to_string();
         assert!(err.contains("source_artifacts[0].path"), "{err}");
+    }
+
+    #[test]
+    fn decision_check_reconciles_the_reported_freshness_with_listed_sources() -> Result<()> {
+        let doc = |kind: SourceKind, path: &str, head: Value| SourceDocument {
+            kind,
+            path: path.to_owned(),
+            schema: Some(kind.expected_schema().to_owned()),
+            value: json!({"base":"origin/main","head":head}),
+        };
+        for (head, expected) in [
+            (json!("HEAD"), "exact"),
+            (json!("other"), "stale"),
+            (Value::Null, "partial"),
+        ] {
+            let docs = [
+                doc(SourceKind::ProofPlan, "plan.json", json!("HEAD")),
+                doc(SourceKind::ProofRunSummary, "run.json", head),
+            ];
+            let packet = json!({
+                "source_artifacts":docs.iter().map(|d|json!({"kind":d.kind.label(),"path":d.path,"schema":d.schema})).collect::<Vec<_>>(),
+                "freshness":freshness_summary(&docs)
+            });
+            assert_eq!(packet["freshness"]["commit_match"], expected);
+            let mut errors = Vec::new();
+            validate_freshness(&packet, &mut errors);
+            assert!(errors.is_empty(), "{errors:?}");
+            for (path, changed) in [
+                ("/freshness/base", json!("different")),
+                ("/freshness/commit_match", json!("unknown")),
+                ("/freshness/sources/0/path", json!("unlisted.json")),
+                ("/freshness/sources/0/head", json!("  ")),
+                ("/freshness/sources", json!([])),
+            ] {
+                let mut modified = packet.clone();
+                *modified
+                    .pointer_mut(path)
+                    .context("freshness fixture field")? = changed;
+                errors.clear();
+                validate_freshness(&modified, &mut errors);
+                assert!(!errors.is_empty(), "accepted {path} in {modified}");
+            }
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn decision_check_rejects_impossible_totals_at_the_integer_limit() {
+        for (failed, valid) in [(0, true), (1, false)] {
+            let packet =
+                json!({"required_proof":{"executed":u64::MAX,"passed":u64::MAX,"failed":failed}});
+            let mut errors = Vec::new();
+            validate_count_group(
+                &packet,
+                "required_proof",
+                &["passed", "failed", "executed"],
+                &mut errors,
+            );
+            assert_eq!(errors.is_empty(), valid, "{packet}");
+        }
+    }
+
+    #[test]
+    fn execution_totals_alone_do_not_establish_passing_proof() {
+        let required = RequiredProofSummary {
+            executed: 1,
+            ..Default::default()
+        };
+        let advisory = AdvisoryProofSummary {
+            executed: 1,
+            ..Default::default()
+        };
+        let (_, missing) = decision_criteria(
+            &[],
+            &FreshnessSummary::default(),
+            &PolicyState::default(),
+            &required,
+            &advisory,
+            &ThresholdSummary::default(),
+        );
+        for id in ["required_proof_observed", "advisory_proof_observed"] {
+            assert!(missing.iter().any(|item| item.id == id), "{id}");
+        }
+    }
+
+    #[test]
+    fn decision_check_needs_results_to_confirm_a_passing_criterion() {
+        for group in ["required_proof", "advisory_proof"] {
+            for (executed, passed, failed, valid) in [
+                (4, 4, 0, true),
+                (0, 0, 0, false),
+                (4, 0, 0, false),
+                (4, 3, 1, false),
+            ] {
+                let packet = json!({
+                    (group):{"executed":executed,"passed":passed,"failed":failed},
+                    "freshness":{"commit_match":"exact","sources":[{"kind":if group=="required_proof"{"proof_run_summary"}else{"executor_observation"}}]},
+                    "criteria_met":[{"id":format!("{group}_observed")}]
+                });
+                let mut errors = Vec::new();
+                validate_count_group(
+                    &packet,
+                    group,
+                    &["executed", "passed", "failed"],
+                    &mut errors,
+                );
+                assert_eq!(errors.is_empty(), valid, "{packet}");
+            }
+        }
+    }
+
+    #[test]
+    fn source_refs_may_be_partial_but_not_blank_or_malformed() -> Result<()> {
+        let (_dir, root) = test_root("refs")?;
+        let file = root.join("plan.json");
+        for (head, valid) in [
+            (json!("HEAD"), true),
+            (Value::Null, true),
+            (json!("  "), false),
+            (json!(42), false),
+        ] {
+            let plan = json!({"schema": SourceKind::ProofPlan.expected_schema(),"base":"main","head":head});
+            write_json(&file, plan)?;
+            assert_eq!(
+                load_source(SourceKind::ProofPlan, &file).is_ok(),
+                valid,
+                "{head}"
+            );
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn decision_needs_an_execution_source_on_the_reported_change() -> Result<()> {
+        let (_dir, root) = test_root("mixed")?;
+        let mut inputs = args(root.join("decision.json"));
+        let plan = root.join("plan.json");
+        let collection = root.join("collection.json");
+        let observation = root.join("observation.json");
+        let counts = json!({"observations":1,"executed":42,"passed":42,"failed":0});
+        write_json(
+            &plan,
+            json!({"schema":SourceKind::ProofPlan.expected_schema(),"base":"base","head":"current"}),
+        )?;
+        write_json(
+            &collection,
+            json!({"schema":SourceKind::ProofRunObservationCollection.expected_schema(),
+            "counts":counts,"sources":[{"base":"base","head":"older"}]}),
+        )?;
+        inputs.proof_run_observation_collection = Some(collection);
+        let check =
+            |inputs: &ProofObservationStatusArgs, expected: &str, credit: bool| -> Result<()> {
+                let packet = build_packet(inputs)?;
+                assert_eq!(packet.required_proof.executed, 42);
+                assert_eq!(packet.freshness.commit_match, expected);
+                assert_eq!(
+                    packet
+                        .criteria_met
+                        .iter()
+                        .any(|r| r.id == "required_proof_observed"),
+                    credit
+                );
+                validate_decision_packet(&serde_json::to_value(packet)?, &inputs.json)?;
+                Ok(())
+            };
+        check(&inputs, "unknown", false)?;
+        inputs.proof_plan = Some(plan);
+        check(&inputs, "partial", false)?;
+        inputs.proof_run_observation = Some(observation.clone());
+        for (head, expected, credit) in [
+            (Value::Null, "partial", false),
+            (json!("older"), "stale", false),
+        ] {
+            write_json(
+                &observation,
+                json!({"schema":SourceKind::ProofRunObservation.expected_schema(),"base":"base","head":head,"counts":counts}),
+            )?;
+            check(&inputs, expected, credit)?;
+        }
+        inputs.proof_run_observation_collection = None;
+        for (execution, credit) in [("executed", true), ("not_executed", false)] {
+            write_json(
+                &observation,
+                json!({
+                    "schema": SourceKind::ProofRunObservation.expected_schema(),
+                    "base": "base", "head": "current", "counts": counts,
+                    "execution_status": execution
+                }),
+            )?;
+            check(&inputs, "exact", credit)?;
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn execution_counts_cannot_splice_or_default_result_fields() -> Result<()> {
+        for (group, summary, observation) in [
+            (
+                "required_proof",
+                SourceKind::ProofRunSummary,
+                SourceKind::ProofRunObservation,
+            ),
+            (
+                "advisory_proof",
+                SourceKind::ExecutorSummary,
+                SourceKind::ExecutorObservation,
+            ),
+        ] {
+            let row = |kind: SourceKind, counts: Value| SourceDocument {
+                kind,
+                path: kind.label().to_owned(),
+                schema: Some(kind.expected_schema().to_owned()),
+                value: json!({"counts":counts}),
+            };
+            let intact = row(summary, json!({"executed":3,"passed":3,"failed":0}));
+            let valid = execution_counts(std::slice::from_ref(&intact), group)?;
+            assert!(all_passed(valid.executed, valid.passed, valid.failed));
+            for counts in [
+                json!({"executed":3,"passed":3,"failed":-1}),
+                json!({"executed":3,"passed":3,"failed":"1"}),
+                json!({"passed":3,"failed":0}),
+                json!({"executed":3,"failed":0}),
+                json!({"executed":0,"passed":3,"failed":0}),
+                json!([3, 3, 0]),
+            ] {
+                assert!(
+                    execution_counts(&[intact.clone(), row(observation, counts.clone())], group)
+                        .is_err(),
+                    "{counts}"
+                );
+            }
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn a_disabled_guard_cannot_supply_passing_execution_evidence() {
+        for (group, kind) in [
+            ("required_proof", SourceKind::ProofRunSummary),
+            ("required_proof", SourceKind::ProofRunObservation),
+            ("advisory_proof", SourceKind::ExecutorSummary),
+            ("advisory_proof", SourceKind::ExecutorObservation),
+        ] {
+            for enabled in [json!(true), json!(false), json!("true"), Value::Null] {
+                let report = SourceDocument {
+                    kind,
+                    path: "result.json".to_owned(),
+                    schema: Some(kind.expected_schema().to_owned()),
+                    value: json!({
+                        "execution_guard": {"enabled": enabled},
+                        "counts": {"executed": 1, "passed": 1, "failed": 0}
+                    }),
+                };
+                assert_eq!(
+                    has_passing_source(&[report], group, 1),
+                    enabled.as_bool() == Some(true)
+                );
+            }
+        }
     }
 }

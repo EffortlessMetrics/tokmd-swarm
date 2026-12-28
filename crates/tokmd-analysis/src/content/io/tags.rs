@@ -36,31 +36,22 @@ fn count_delimited_matches(haystack: &str, needle: &str) -> usize {
     }
 
     let mut count = 0;
-    let mut start = 0;
-    while let Some(offset) = haystack[start..].find(needle) {
-        let idx = start + offset;
-        let next = idx + needle.len();
-        if is_delimited_match(haystack, idx, next) {
+    let mut previous = None;
+    let mut rest = haystack;
+    while let Some((before, after)) = rest.split_once(needle) {
+        // Between adjacent matches, the left neighbour is the end of the last match.
+        let left = before.chars().next_back().or(previous);
+        let right = after.chars().next();
+        if !left.is_some_and(is_tag_continuation) && !right.is_some_and(is_tag_continuation) {
             count += 1;
         }
-        start = next;
+        previous = needle.chars().next_back();
+        rest = after;
     }
     count
 }
 
-fn is_delimited_match(text: &str, start: usize, end: usize) -> bool {
-    let prev_delimited = text[..start]
-        .chars()
-        .next_back()
-        .is_none_or(|ch| !is_tag_continuation(ch));
-    let next_delimited = text[end..]
-        .chars()
-        .next()
-        .is_none_or(|ch| !is_tag_continuation(ch));
-    prev_delimited && next_delimited
-}
-
-fn is_tag_continuation(ch: char) -> bool {
+pub(super) fn is_tag_continuation(ch: char) -> bool {
     ch.is_alphanumeric() || ch == '_'
 }
 
@@ -101,5 +92,28 @@ mod tests {
         let result = count_delimited_tags("éTODO TODOé αTODO TODOβ // TODO: real", &["TODO"]);
 
         assert_eq!(result[0], ("TODO".to_string(), 1));
+    }
+
+    #[test]
+    fn delimited_matches_check_neighbours_across_adjacent_and_edge_matches() {
+        for (text, needle, expected) in [
+            ("", "TODO", 0),
+            ("TODO", "", 0),
+            ("TODO", "TODO", 1),
+            ("TODOTODO", "TODO", 0),
+            ("TODO:TODO", "TODO", 2),
+            ("TODO:TODO:", "TODO:", 1),
+            (":TODO:TODO", ":TODO", 1),
+            ("::::", "::", 2),
+            ("AAA", "AA", 0),
+            ("éTODO→TODO→", "TODO", 1),
+            ("→é→", "é", 1),
+        ] {
+            assert_eq!(
+                count_delimited_matches(text, needle),
+                expected,
+                "{needle:?} in {text:?}"
+            );
+        }
     }
 }

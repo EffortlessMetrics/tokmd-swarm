@@ -1,7 +1,8 @@
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
-use anyhow::Result;
+use crate::content::budget::ReadBudget;
+use anyhow::{Context, Result};
 use tokmd_analysis_types::{EntropyClass, EntropyFinding, EntropyReport};
 use tokmd_types::{ExportData, FileKind, FileRow};
 
@@ -22,34 +23,42 @@ pub(crate) fn build_entropy_report(
     }
 
     let mut suspects = Vec::new();
-    let mut total_bytes = 0u64;
-    let max_total = limits.max_bytes;
-    let per_file_limit = limits.max_file_bytes.unwrap_or(DEFAULT_SAMPLE_BYTES as u64) as usize;
+    let sample_bytes = limits.max_file_bytes.unwrap_or(DEFAULT_SAMPLE_BYTES as u64);
+    let mut budget = ReadBudget::new(limits.max_bytes, sample_bytes);
 
     for rel in files {
-        if max_total.is_some_and(|limit| total_bytes >= limit) {
+        if budget.exhausted() {
             break;
         }
-        let rel_str = rel.to_string_lossy().replace('\\', "/");
+        let rel_str = crate::analysis::file_label(rel)?;
         let module = row_map
-            .get(&rel_str)
+            .get(rel_str.as_ref())
             .map(|r| r.module.clone())
             .unwrap_or_else(|| "(unknown)".to_string());
 
         let path = root.join(rel);
-        let bytes = crate::content::io::read_head_tail(&path, per_file_limit)?;
-        total_bytes += bytes.len() as u64;
+        let limit = budget.limit();
+        let bytes = crate::content::io::read_head_tail(&path, limit)?;
+        budget.charge(bytes.len());
         if bytes.is_empty() {
             continue;
         }
         let entropy = crate::content::io::entropy_bits_per_byte(&bytes);
         let class = classify_entropy(entropy);
+        // A few leftover bytes have low entropy whatever the file contains.
+        if class == EntropyClass::Low
+            && (limit as u64) < sample_bytes
+            && path.metadata().is_ok_and(|m| m.len() > limit as u64)
+        {
+            continue;
+        }
         if class != EntropyClass::Normal {
             suspects.push(EntropyFinding {
-                path: rel_str,
+                path: rel_str.into_owned(),
                 module,
                 entropy_bits_per_byte: entropy,
-                sample_bytes: bytes.len() as u32,
+                sample_bytes: u32::try_from(bytes.len())
+                    .context("entropy sample exceeds receipt width")?,
                 class,
             });
         }
@@ -126,6 +135,32 @@ mod tests {
             data.push((x & 0xFF) as u8);
         }
         fs::write(path, data).unwrap();
+    }
+
+    #[test]
+    fn entropy_receipt_uses_the_effective_sample_length() -> Result<()> {
+        let dir = tempdir()?;
+        let path = "all-bytes.bin";
+        let bytes = (0..=u8::MAX).collect::<Vec<_>>().repeat(2);
+        fs::write(dir.path().join(path), bytes)?;
+        let files = [PathBuf::from(path)];
+        let export = export_for_paths(&[path]);
+        for (total, expected) in [(Some(256), 256), (None, 512)] {
+            let limits = AnalysisLimits {
+                max_file_bytes: Some(u64::MAX),
+                max_bytes: total,
+                ..Default::default()
+            };
+            let report = build_entropy_report(dir.path(), &files, &export, &limits)?;
+            let finding = report
+                .suspects
+                .first()
+                .context("missing high-entropy sample")?;
+            assert_eq!(finding.sample_bytes, expected);
+            assert_eq!(finding.class, EntropyClass::High);
+            assert_eq!(finding.entropy_bits_per_byte, 8.0);
+        }
+        Ok(())
     }
 
     #[test]

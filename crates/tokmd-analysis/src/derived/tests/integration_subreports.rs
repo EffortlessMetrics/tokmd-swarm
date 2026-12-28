@@ -165,6 +165,21 @@ mod lang_purity {
     }
 
     #[test]
+    fn repeated_languages_accumulate_lines_and_ties_keep_lexical_order() {
+        let rows = vec![
+            make_row("a.rs", "src", "Rust", 2, 1, 1, 40, 10),
+            make_row("b.py", "src", "Python", 5, 0, 0, 50, 12),
+            make_row("c.rs", "src", "Rust", 1, 0, 0, 10, 2),
+        ];
+        let report = derive_report(&export(rows), None);
+        let row = report.lang_purity.rows.first();
+        assert_eq!(row.map(|r| r.lang_count), Some(2));
+        assert_eq!(row.map(|r| r.dominant_lang.as_str()), Some("Python"));
+        assert_eq!(row.map(|r| r.dominant_lines), Some(5));
+        assert_eq!(row.map(|r| r.dominant_pct), Some(0.5));
+    }
+
+    #[test]
     fn given_multiple_modules_then_purity_rows_per_module() {
         let rows = vec![
             make_row("src/a.rs", "src", "Rust", 100, 0, 0, 4000, 800),

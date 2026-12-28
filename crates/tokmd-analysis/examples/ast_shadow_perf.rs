@@ -145,45 +145,44 @@ Options:
 }
 
 fn run_benchmark(config: &Config) -> Result<PerfReceipt> {
-    let sources = synthetic_sources(config.files, config.functions_per_file);
-    let source_bytes = sources.iter().map(String::len).sum::<usize>();
+    let parse_operations = config
+        .iterations
+        .checked_mul(config.files)
+        .context("iteration and file counts exceed the observation limit")?;
+    let files = synthetic_files(config.files, config.functions_per_file);
+    let source_bytes = files.iter().map(|file| file.source.len()).sum::<usize>();
 
     let parse_start = Instant::now();
     let mut parse_error_count = 0;
     let mut observed_landmarks = 0;
     for _ in 0..config.iterations {
-        for source in &sources {
-            let shadow = parse_rust_landmarks(source)?;
+        for file in &files {
+            let shadow = parse_rust_landmarks(&file.source)?;
             parse_error_count += usize::from(shadow.has_error);
             observed_landmarks += shadow.landmarks.len();
         }
     }
     let parse_total_us = parse_start.elapsed().as_micros();
 
-    let paths = (0..config.files)
-        .map(|index| format!("synthetic/file_{index}.rs"))
-        .collect::<Vec<_>>();
     let empty_heuristic: &[ShadowLandmark] = &[];
-    let inputs = sources
+    let inputs = files
         .iter()
-        .enumerate()
-        .map(|(index, source)| ShadowFileInput {
-            path: paths[index].as_str(),
+        .map(|file| ShadowFileInput {
+            path: &file.path,
             language: AstLanguage::Rust,
-            source,
+            source: &file.source,
             heuristic_landmarks: empty_heuristic,
         })
         .collect::<Vec<_>>();
+    // Shadow artifacts use sorted paths, so file_10.rs precedes file_2.rs.
+    let mut expected_paths = inputs.iter().map(|input| input.path).collect::<Vec<_>>();
+    expected_paths.sort_unstable();
 
     let artifact_start = Instant::now();
     let mut artifact_file_observations = 0;
     for _ in 0..config.iterations {
         let artifacts = build_shadow_artifacts(&inputs)?;
-        artifact_file_observations += artifacts
-            .ast
-            .get("files")
-            .and_then(serde_json::Value::as_array)
-            .map_or(0, Vec::len);
+        artifact_file_observations += artifact_file_count(&artifacts.ast, &expected_paths)?;
     }
     let artifact_total_us = artifact_start.elapsed().as_micros();
 
@@ -202,7 +201,7 @@ fn run_benchmark(config: &Config) -> Result<PerfReceipt> {
             operation: "parse_rust_landmarks",
             iterations: config.iterations,
             total_ms: parse_total_us / 1_000,
-            average_us: average_us(parse_total_us, config.iterations * config.files),
+            average_us: average_us(parse_total_us, parse_operations),
             observed_items: observed_landmarks,
         },
         artifacts: PerfTiming {
@@ -224,9 +223,37 @@ fn average_us(total_us: u128, operations: usize) -> u128 {
     total_us / operations.max(1) as u128
 }
 
-fn synthetic_sources(files: usize, functions_per_file: usize) -> Vec<String> {
+fn artifact_file_count(ast: &serde_json::Value, expected_paths: &[&str]) -> Result<usize> {
+    let rows = ast
+        .get("files")
+        .and_then(serde_json::Value::as_array)
+        .context("AST artifact requires a files array")?;
+    if rows.len() != expected_paths.len() {
+        bail!(
+            "AST artifact has {} files, expected {}",
+            rows.len(),
+            expected_paths.len()
+        );
+    }
+    for (row, &path) in rows.iter().zip(expected_paths) {
+        if row.get("path").and_then(serde_json::Value::as_str) != Some(path) {
+            bail!("AST artifact expected file {path}");
+        }
+    }
+    Ok(rows.len())
+}
+
+struct SyntheticFile {
+    path: String,
+    source: String,
+}
+
+fn synthetic_files(files: usize, functions_per_file: usize) -> Vec<SyntheticFile> {
     (0..files)
-        .map(|file_index| synthetic_source(file_index, functions_per_file))
+        .map(|index| SyntheticFile {
+            path: format!("synthetic/file_{index}.rs"),
+            source: synthetic_source(index, functions_per_file),
+        })
         .collect()
 }
 
@@ -258,4 +285,46 @@ fn synthetic_source(file_index: usize, functions_per_file: usize) -> String {
     }
     source.push_str("}\n");
     source
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn synthetic_paths_follow_sources_across_iterations() -> Result<()> {
+        let config = Config {
+            iterations: 2,
+            files: 12,
+            functions_per_file: 1,
+            ..Config::default()
+        };
+        let files = synthetic_files(config.files, config.functions_per_file);
+        for (index, file) in files.iter().enumerate() {
+            assert_eq!(file.path, format!("synthetic/file_{index}.rs"));
+            assert!(file.source.contains(&format!("fn function_{index}_0(")));
+        }
+        let receipt = run_benchmark(&config)?;
+        assert!(receipt.status.ok);
+        assert_eq!(receipt.target.source_files, 12);
+        assert_eq!(receipt.artifacts.observed_items, 24);
+        assert_eq!(receipt.status.artifact_file_observations, 24);
+        Ok(())
+    }
+
+    #[test]
+    fn incomplete_or_substituted_artifact_files_fail_the_measurement() {
+        let paths = ["a.rs", "b.rs"];
+        for ast in [
+            json!({}),
+            json!({"files": 2}),
+            json!({"files": [{"path": "a.rs"}]}),
+            json!({"files": [{"path": "a.rs"}, {"path": "b.rs"}, {"path": "c.rs"}]}),
+            json!({"files": [{"path": "a.rs"}, {"path": "a.rs"}]}),
+            json!({"files": [{"path": "a.rs"}, {}]}),
+        ] {
+            assert!(artifact_file_count(&ast, &paths).is_err(), "{ast}");
+        }
+    }
 }

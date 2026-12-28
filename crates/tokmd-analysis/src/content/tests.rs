@@ -2,6 +2,8 @@
 mod bdd;
 #[path = "tests/bdd_extended.rs"]
 mod bdd_extended;
+#[path = "tests/byte_budget.rs"]
+mod byte_budget;
 #[path = "tests/content_analysis_depth_w57.rs"]
 mod content_analysis_depth_w57;
 #[path = "tests/content_crate/bdd.rs"]

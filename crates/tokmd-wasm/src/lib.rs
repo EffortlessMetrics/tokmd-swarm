@@ -262,7 +262,7 @@ mod archive_fixture {
     }
 
     /// Build a `Stored` ZIP archive containing [`ENTRIES`].
-    pub(crate) fn tiny_zip() -> Vec<u8> {
+    pub(crate) fn tiny_zip() -> Result<Vec<u8>, std::num::TryFromIntError> {
         let mut body = Vec::new();
         let mut central = Vec::new();
         // DOS date 1980-01-01 (time 0); a zero date field is technically
@@ -274,9 +274,9 @@ mod archive_fixture {
             let name_bytes = name.as_bytes();
             let data = text.as_bytes();
             let crc = crc32(data);
-            let size = u32::try_from(data.len()).expect("fixture entry fits in u32");
-            let offset = u32::try_from(body.len()).expect("fixture offset fits in u32");
-            let name_len = u16::try_from(name_bytes.len()).expect("fixture name fits in u16");
+            let size = u32::try_from(data.len())?;
+            let offset = u32::try_from(body.len())?;
+            let name_len = u16::try_from(name_bytes.len())?;
 
             // Local file header.
             body.extend_from_slice(&0x0403_4b50u32.to_le_bytes());
@@ -314,9 +314,9 @@ mod archive_fixture {
             central.extend_from_slice(name_bytes);
         }
 
-        let central_offset = u32::try_from(body.len()).expect("central offset fits in u32");
-        let central_size = u32::try_from(central.len()).expect("central size fits in u32");
-        let entry_count = u16::try_from(ENTRIES.len()).expect("fixture entry count fits in u16");
+        let central_offset = u32::try_from(body.len())?;
+        let central_size = u32::try_from(central.len())?;
+        let entry_count = u16::try_from(ENTRIES.len())?;
 
         let mut archive = body;
         archive.extend_from_slice(&central);
@@ -329,7 +329,7 @@ mod archive_fixture {
         archive.extend_from_slice(&central_size.to_le_bytes());
         archive.extend_from_slice(&central_offset.to_le_bytes());
         archive.extend_from_slice(&0u16.to_le_bytes()); // comment len
-        archive
+        Ok(archive)
     }
 
     /// Equivalent inline `{ path, text }` options carrying the same logical file
@@ -371,6 +371,9 @@ mod archive_fixture {
 }
 
 #[cfg(test)]
+type TestResult<T = ()> = Result<T, Box<dyn std::error::Error>>;
+
+#[cfg(test)]
 mod tests {
     use super::*;
     use serde_json::json;
@@ -393,34 +396,36 @@ mod tests {
     }
 
     #[test]
-    fn run_json_returns_valid_envelope() {
+    fn run_json_returns_valid_envelope() -> TestResult {
         let result = run_json("version", "{}");
-        let envelope = tokmd_envelope::ffi::parse_envelope(&result).expect("valid JSON envelope");
+        let envelope = tokmd_envelope::ffi::parse_envelope(&result)?;
 
         assert_eq!(envelope["ok"], true);
         assert_eq!(envelope["data"]["version"], env!("CARGO_PKG_VERSION"));
+        Ok(())
     }
 
     #[test]
-    fn run_data_json_returns_payload_without_envelope() {
-        let payload = run_data_json("version", "{}").expect("version payload");
-        let value: Value = serde_json::from_str(&payload).expect("valid payload json");
+    fn run_data_json_returns_payload_without_envelope() -> TestResult {
+        let payload = run_data_json("version", "{}").map_err(|_| "missing version payload")?;
+        let value: Value = serde_json::from_str(&payload)?;
 
         assert_eq!(value["version"], env!("CARGO_PKG_VERSION"));
         assert!(value.get("schema_version").is_some());
+        Ok(())
     }
 
     #[test]
-    fn capabilities_reports_rootless_surface() {
-        let obj: Value = serde_json::from_str(&capabilities_json()).expect("capabilities JSON");
+    fn capabilities_reports_rootless_surface() -> TestResult {
+        let obj: Value = serde_json::from_str(&capabilities_json())?;
 
-        assert_eq!(obj["modes"][0], "lang");
-        assert_eq!(obj["modes"][1], "module");
-        assert_eq!(obj["modes"][2], "export");
+        assert_eq!(obj["modes"].get(0).ok_or("missing modes[0]")?, "lang");
+        assert_eq!(obj["modes"].get(1).ok_or("missing modes[1]")?, "module");
+        assert_eq!(obj["modes"].get(2).ok_or("missing modes[2]")?, "export");
 
         #[cfg(feature = "analysis")]
         {
-            assert_eq!(obj["modes"][3], "analyze");
+            assert_eq!(obj["modes"].get(3).ok_or("missing modes[3]")?, "analyze");
             assert_eq!(
                 obj["analyze"]["rootlessPresets"],
                 json!(["receipt", "estimate"])
@@ -429,19 +434,18 @@ mod tests {
 
         #[cfg(not(feature = "analysis"))]
         {
-            assert_eq!(obj["modes"].as_array().expect("modes").len(), 3);
+            assert_eq!(obj["modes"].as_array().ok_or("modes")?.len(), 3);
             assert_eq!(obj["analyze"]["rootlessPresets"], json!([]));
         }
+        Ok(())
     }
 
     #[test]
-    fn normalize_raw_json_args_accepts_json_object_strings() {
+    fn normalize_raw_json_args_accepts_json_object_strings() -> TestResult {
         let raw = r#"{"inputs":[{"path":"src/lib.rs","text":"pub fn alpha() {}\n"}]}"#;
 
-        assert_eq!(
-            normalize_raw_json_args(raw).expect("valid raw args"),
-            raw.to_string()
-        );
+        assert_eq!(normalize_raw_json_args(raw)?, raw.to_string());
+        Ok(())
     }
 
     #[test]
@@ -452,87 +456,96 @@ mod tests {
     }
 
     #[test]
-    fn run_mode_value_lang_supports_in_memory_inputs() {
+    fn run_mode_value_lang_supports_in_memory_inputs() -> TestResult {
         let data = run_mode_value(
             "lang",
             &json!({
                 "inputs": fixture_inputs(),
                 "files": true
             }),
-        )
-        .expect("lang data");
+        )?;
 
         assert_eq!(data["mode"], "lang");
-        assert_eq!(data["scan"]["paths"][0], "crates/app/src/lib.rs");
+        assert_eq!(
+            data["scan"]["paths"].get(0).ok_or("missing paths[0]")?,
+            "crates/app/src/lib.rs"
+        );
         assert_eq!(data["total"]["files"], 3);
+        Ok(())
     }
 
     #[test]
-    fn run_mode_value_export_preserves_logical_paths() {
+    fn run_mode_value_export_preserves_logical_paths() -> TestResult {
         let data = run_mode_value(
             "export",
             &json!({
                 "inputs": fixture_inputs()
             }),
-        )
-        .expect("export data");
-        let paths: Vec<&str> = data["rows"]
-            .as_array()
-            .expect("rows array")
+        )?;
+        let paths: Vec<&str> = data
+            .get("rows")
+            .and_then(Value::as_array)
+            .ok_or("rows array")?
             .iter()
-            .map(|row| row["path"].as_str().expect("row path"))
-            .collect();
+            .map(|row| row.get("path").and_then(Value::as_str).ok_or("row path"))
+            .collect::<Result<_, _>>()?;
 
         assert_eq!(data["mode"], "export");
         assert!(paths.contains(&"crates/app/src/lib.rs"));
         assert!(paths.contains(&"tests/basic.py"));
+        Ok(())
     }
 
     #[cfg(feature = "analysis")]
     #[test]
-    fn run_mode_value_analyze_estimate_returns_effort_payload() {
+    fn run_mode_value_analyze_estimate_returns_effort_payload() -> TestResult {
         let data = run_mode_value(
             "analyze",
             &json!({
                 "inputs": fixture_inputs(),
                 "preset": "estimate"
             }),
-        )
-        .expect("analysis data");
+        )?;
 
         assert_eq!(data["mode"], "analysis");
-        assert_eq!(data["source"]["inputs"][1], "src/main.rs");
+        assert_eq!(
+            data["source"]["inputs"].get(1).ok_or("missing inputs[1]")?,
+            "src/main.rs"
+        );
         assert_eq!(data["effort"]["model"], "cocomo81-basic");
         assert_eq!(data["effort"]["size_basis"]["total_lines"], 3);
         assert!(
             data["effort"]["results"]["effort_pm_p50"]
                 .as_f64()
-                .expect("effort p50")
+                .ok_or("effort p50")?
                 > 0.0
         );
+        Ok(())
     }
 
     #[cfg(feature = "analysis")]
     #[test]
-    fn run_mode_value_analyze_receipt_returns_rootless_receipt_payload() {
+    fn run_mode_value_analyze_receipt_returns_rootless_receipt_payload() -> TestResult {
         let data = run_mode_value(
             "analyze",
             &json!({
                 "inputs": fixture_inputs(),
                 "preset": "receipt"
             }),
-        )
-        .expect("analysis data");
+        )?;
 
         assert_eq!(data["mode"], "analysis");
-        assert_eq!(data["source"]["inputs"][2], "tests/basic.py");
+        assert_eq!(
+            data["source"]["inputs"].get(2).ok_or("missing inputs[2]")?,
+            "tests/basic.py"
+        );
         assert_eq!(data["derived"]["totals"]["files"], 3);
         assert_eq!(data["effort"], Value::Null);
         assert_eq!(data["git"], Value::Null);
         assert!(
             data["warnings"]
                 .as_array()
-                .expect("warnings array")
+                .ok_or("warnings array")?
                 .iter()
                 .filter_map(Value::as_str)
                 .any(|warning| warning.contains("no host root") && warning.contains("file-backed"))
@@ -540,63 +553,63 @@ mod tests {
         assert!(
             data["warnings"]
                 .as_array()
-                .expect("warnings array")
+                .ok_or("warnings array")?
                 .iter()
                 .filter_map(Value::as_str)
                 .any(|warning| warning.contains("no host root") && warning.contains("git"))
         );
+        Ok(())
     }
 
     #[cfg(feature = "analysis")]
     #[test]
-    fn run_mode_value_analyze_without_preset_defaults_to_receipt_payload() {
+    fn run_mode_value_analyze_without_preset_defaults_to_receipt_payload() -> TestResult {
         let data = run_mode_value(
             "analyze",
             &json!({
                 "inputs": fixture_inputs()
             }),
-        )
-        .expect("analysis data");
+        )?;
 
         assert_eq!(data["mode"], "analysis");
-        assert_eq!(data["source"]["inputs"][0], "crates/app/src/lib.rs");
+        assert_eq!(
+            data["source"]["inputs"].get(0).ok_or("missing inputs[0]")?,
+            "crates/app/src/lib.rs"
+        );
         assert_eq!(data["derived"]["totals"]["files"], 3);
         assert_eq!(data["effort"], Value::Null);
+        Ok(())
     }
 
     #[cfg(feature = "analysis")]
     #[test]
-    fn validate_analyze_args_accepts_rootless_receipt_and_estimate() {
+    fn validate_analyze_args_accepts_rootless_receipt_and_estimate() -> TestResult {
         validate_analyze_args_json(
             r#"{
                 "inputs": [{ "path": "src/lib.rs", "text": "pub fn alpha() {}\n" }]
             }"#,
-        )
-        .expect("missing preset should default to receipt");
+        )?;
 
         validate_analyze_args_json(
             r#"{
                 "inputs": [{ "path": "src/lib.rs", "text": "pub fn alpha() {}\n" }],
                 "analyze": { "preset": "Receipt" }
             }"#,
-        )
-        .expect("nested mixed-case receipt should be allowed");
+        )?;
 
         validate_analyze_args_json(
             r#"{
                 "inputs": [{ "path": "src/lib.rs", "text": "pub fn alpha() {}\n" }],
                 "preset": "estimate"
             }"#,
-        )
-        .expect("estimate should be allowed");
+        )?;
 
         validate_analyze_args_json(
             r#"{
                 "inputs": [{ "path": "src/lib.rs", "text": "pub fn alpha() {}\n" }],
                 "analyze": { "preset": "Estimate" }
             }"#,
-        )
-        .expect("nested mixed-case estimate should be allowed");
+        )?;
 
         let err = validate_analyze_args_json(
             r#"{
@@ -608,11 +621,12 @@ mod tests {
 
         assert!(err.message.contains("preset=\"receipt\""));
         assert!(err.message.contains("preset=\"estimate\""));
+        Ok(())
     }
 
     #[cfg(feature = "analysis")]
     #[test]
-    fn run_json_analyze_rejects_unsupported_presets() {
+    fn run_json_analyze_rejects_unsupported_presets() -> TestResult {
         let result = run_json(
             "analyze",
             r#"{
@@ -620,39 +634,43 @@ mod tests {
                 "preset": "health"
             }"#,
         );
-        let envelope = tokmd_envelope::ffi::parse_envelope(&result).expect("valid JSON envelope");
+        let envelope = tokmd_envelope::ffi::parse_envelope(&result)?;
 
         assert_eq!(envelope["ok"], false);
         assert_eq!(envelope["error"]["code"], "not_implemented");
         assert!(
             envelope["error"]["message"]
                 .as_str()
-                .expect("error message")
+                .ok_or("error message")?
                 .contains("preset=\"receipt\"")
         );
         assert!(
             envelope["error"]["message"]
                 .as_str()
-                .expect("error message")
+                .ok_or("error message")?
                 .contains("preset=\"estimate\"")
         );
+        Ok(())
     }
 
     #[cfg(feature = "analysis")]
     #[test]
-    fn run_mode_value_analyze_accepts_nested_case_insensitive_estimate() {
+    fn run_mode_value_analyze_accepts_nested_case_insensitive_estimate() -> TestResult {
         let data = run_mode_value(
             "analyze",
             &json!({
                 "inputs": fixture_inputs(),
                 "analyze": { "preset": "Estimate" }
             }),
-        )
-        .expect("analysis data");
+        )?;
 
         assert_eq!(data["mode"], "analysis");
-        assert_eq!(data["source"]["inputs"][0], "crates/app/src/lib.rs");
+        assert_eq!(
+            data["source"]["inputs"].get(0).ok_or("missing inputs[0]")?,
+            "crates/app/src/lib.rs"
+        );
         assert_eq!(data["effort"]["model"], "cocomo81-basic");
+        Ok(())
     }
 
     #[test]
@@ -677,27 +695,27 @@ mod tests {
 
     #[cfg(feature = "archive-zip")]
     #[test]
-    fn core_run_json_bytes_lang_matches_inline_inputs() {
+    fn core_run_json_bytes_lang_matches_inline_inputs() -> TestResult {
         use crate::archive_fixture::{inline_options_json, tiny_zip};
 
-        let bytes = tiny_zip();
+        let bytes = tiny_zip()?;
         let from_zip_raw =
             tokmd_core::ffi::run_json_bytes("lang", r#"{"lang":{"files":true}}"#, &bytes);
         let from_json_raw = tokmd_core::ffi::run_json("lang", &inline_options_json());
 
-        let mut from_zip: Value = serde_json::from_str(&from_zip_raw).expect("byte-mode envelope");
-        let mut from_json: Value =
-            serde_json::from_str(&from_json_raw).expect("json-mode envelope");
+        let mut from_zip: Value = serde_json::from_str(&from_zip_raw)?;
+        let mut from_json: Value = serde_json::from_str(&from_json_raw)?;
 
         assert_eq!(from_zip["ok"], json!(true), "byte-mode call should succeed");
         assert_eq!(from_zip["data"]["mode"], json!("lang"));
         assert_eq!(from_zip["data"]["total"]["files"], json!(3));
 
-        let langs: Vec<&str> = from_zip["data"]["rows"]
-            .as_array()
-            .expect("lang rows array")
+        let langs: Vec<&str> = from_zip
+            .pointer("/data/rows")
+            .and_then(Value::as_array)
+            .ok_or("lang rows array")?
             .iter()
-            .filter_map(|row| row["lang"].as_str())
+            .filter_map(|row| row.get("lang").and_then(Value::as_str))
             .collect();
         assert!(
             langs.contains(&"Rust"),
@@ -719,6 +737,7 @@ mod tests {
             from_zip, from_json,
             "byte-mode envelope diverged from the equivalent inline-inputs envelope"
         );
+        Ok(())
     }
 
     /// Recursively remove volatile timestamp keys so byte-mode and inline-mode
@@ -744,16 +763,15 @@ mod tests {
 
     #[cfg(feature = "archive-zip")]
     #[test]
-    fn core_run_json_bytes_module_matches_inline_inputs() {
+    fn core_run_json_bytes_module_matches_inline_inputs() -> TestResult {
         use crate::archive_fixture::{inline_bare_options_json, tiny_zip};
 
-        let bytes = tiny_zip();
+        let bytes = tiny_zip()?;
         let from_zip_raw = tokmd_core::ffi::run_json_bytes("module", "{}", &bytes);
         let from_json_raw = tokmd_core::ffi::run_json("module", &inline_bare_options_json());
 
-        let mut from_zip: Value = serde_json::from_str(&from_zip_raw).expect("byte-mode envelope");
-        let mut from_json: Value =
-            serde_json::from_str(&from_json_raw).expect("json-mode envelope");
+        let mut from_zip: Value = serde_json::from_str(&from_zip_raw)?;
+        let mut from_json: Value = serde_json::from_str(&from_json_raw)?;
 
         assert_eq!(from_zip["ok"], json!(true), "byte-mode call should succeed");
         assert_eq!(from_zip["data"]["mode"], json!("module"));
@@ -768,28 +786,29 @@ mod tests {
             from_zip, from_json,
             "byte-mode module envelope diverged from the equivalent inline-inputs envelope"
         );
+        Ok(())
     }
 
     #[cfg(feature = "archive-zip")]
     #[test]
-    fn core_run_json_bytes_export_matches_inline_inputs() {
+    fn core_run_json_bytes_export_matches_inline_inputs() -> TestResult {
         use crate::archive_fixture::{inline_bare_options_json, tiny_zip};
 
-        let bytes = tiny_zip();
+        let bytes = tiny_zip()?;
         let from_zip_raw = tokmd_core::ffi::run_json_bytes("export", "{}", &bytes);
         let from_json_raw = tokmd_core::ffi::run_json("export", &inline_bare_options_json());
 
-        let mut from_zip: Value = serde_json::from_str(&from_zip_raw).expect("byte-mode envelope");
-        let mut from_json: Value =
-            serde_json::from_str(&from_json_raw).expect("json-mode envelope");
+        let mut from_zip: Value = serde_json::from_str(&from_zip_raw)?;
+        let mut from_json: Value = serde_json::from_str(&from_json_raw)?;
 
         assert_eq!(from_zip["ok"], json!(true), "byte-mode call should succeed");
         assert_eq!(from_zip["data"]["mode"], json!("export"));
-        let paths: Vec<&str> = from_zip["data"]["rows"]
-            .as_array()
-            .expect("export rows array")
+        let paths: Vec<&str> = from_zip
+            .pointer("/data/rows")
+            .and_then(Value::as_array)
+            .ok_or("export rows array")?
             .iter()
-            .filter_map(|row| row["path"].as_str())
+            .filter_map(|row| row.get("path").and_then(Value::as_str))
             .collect();
         assert!(
             paths.contains(&"src/lib.rs") && paths.contains(&"tests/basic.py"),
@@ -802,29 +821,31 @@ mod tests {
             from_zip, from_json,
             "byte-mode export envelope diverged from the equivalent inline-inputs envelope"
         );
+        Ok(())
     }
 
     #[cfg(feature = "archive-zip")]
     #[test]
-    fn core_run_json_bytes_rejects_paths_option() {
+    fn core_run_json_bytes_rejects_paths_option() -> TestResult {
         use crate::archive_fixture::tiny_zip;
 
-        let bytes = tiny_zip();
+        let bytes = tiny_zip()?;
         let raw = tokmd_core::ffi::run_json_bytes("lang", r#"{"paths":["."]}"#, &bytes);
-        let envelope: Value = serde_json::from_str(&raw).expect("envelope");
+        let envelope: Value = serde_json::from_str(&raw)?;
 
         assert_eq!(envelope["ok"], json!(false));
         assert_eq!(envelope["error"]["code"], json!("invalid_settings"));
+        Ok(())
     }
 
     #[cfg(all(feature = "archive-zip", feature = "analysis"))]
     #[test]
-    fn core_run_json_bytes_analyze_receipt_matches_inline_inputs() {
+    fn core_run_json_bytes_analyze_receipt_matches_inline_inputs() -> TestResult {
         use crate::archive_fixture::{
             byte_analyze_options_json, inline_analyze_options_json, tiny_zip,
         };
 
-        let bytes = tiny_zip();
+        let bytes = tiny_zip()?;
         let from_zip_raw = tokmd_core::ffi::run_json_bytes(
             "analyze",
             &byte_analyze_options_json("receipt"),
@@ -833,9 +854,8 @@ mod tests {
         let from_json_raw =
             tokmd_core::ffi::run_json("analyze", &inline_analyze_options_json("receipt"));
 
-        let mut from_zip: Value = serde_json::from_str(&from_zip_raw).expect("byte-mode envelope");
-        let mut from_json: Value =
-            serde_json::from_str(&from_json_raw).expect("json-mode envelope");
+        let mut from_zip: Value = serde_json::from_str(&from_zip_raw)?;
+        let mut from_json: Value = serde_json::from_str(&from_json_raw)?;
 
         assert_eq!(from_zip["ok"], json!(true), "byte-mode call should succeed");
         assert_eq!(from_zip["data"]["mode"], json!("analysis"));
@@ -848,16 +868,17 @@ mod tests {
             from_zip, from_json,
             "byte-mode analyze receipt envelope diverged from inline-inputs envelope"
         );
+        Ok(())
     }
 
     #[cfg(all(feature = "archive-zip", feature = "analysis"))]
     #[test]
-    fn core_run_json_bytes_analyze_estimate_matches_inline_inputs() {
+    fn core_run_json_bytes_analyze_estimate_matches_inline_inputs() -> TestResult {
         use crate::archive_fixture::{
             byte_analyze_options_json, inline_analyze_options_json, tiny_zip,
         };
 
-        let bytes = tiny_zip();
+        let bytes = tiny_zip()?;
         let from_zip_raw = tokmd_core::ffi::run_json_bytes(
             "analyze",
             &byte_analyze_options_json("estimate"),
@@ -866,9 +887,8 @@ mod tests {
         let from_json_raw =
             tokmd_core::ffi::run_json("analyze", &inline_analyze_options_json("estimate"));
 
-        let mut from_zip: Value = serde_json::from_str(&from_zip_raw).expect("byte-mode envelope");
-        let mut from_json: Value =
-            serde_json::from_str(&from_json_raw).expect("json-mode envelope");
+        let mut from_zip: Value = serde_json::from_str(&from_zip_raw)?;
+        let mut from_json: Value = serde_json::from_str(&from_json_raw)?;
 
         assert_eq!(from_zip["ok"], json!(true), "byte-mode call should succeed");
         assert_eq!(from_zip["data"]["mode"], json!("analysis"));
@@ -880,8 +900,10 @@ mod tests {
             from_zip, from_json,
             "byte-mode analyze estimate envelope diverged from inline-inputs envelope"
         );
+        Ok(())
     }
 
+    #[cfg(all(feature = "archive-zip", feature = "analysis"))]
     fn scrub_analyze_envelope_timestamps(envelope: &mut Value) {
         if let Some(data) = envelope.get_mut("data").and_then(Value::as_object_mut) {
             data.remove("generated_at_ms");
@@ -905,31 +927,35 @@ mod wasm_tests {
     use wasm_bindgen::JsCast;
     use wasm_bindgen_test::*;
 
-    fn parse_js_args(json: &str) -> JsValue {
-        JSON::parse(json).expect("valid JS object")
+    fn js_error(error: JsValue) -> String {
+        format!("{error:?}")
     }
 
-    fn js_value_to_json(value: &JsValue) -> Value {
+    fn parse_js_args(json: &str) -> TestResult<JsValue> {
+        Ok(JSON::parse(json).map_err(js_error)?)
+    }
+
+    fn js_value_to_json(value: &JsValue) -> TestResult<Value> {
         let json = JSON::stringify(value)
-            .expect("serializable JS value")
+            .map_err(js_error)?
             .as_string()
-            .expect("JSON string");
-        serde_json::from_str(&json).expect("valid JSON value")
+            .ok_or("expected JSON string")?;
+        Ok(serde_json::from_str(&json)?)
     }
 
-    fn core_mode_value(mode: &str, args_json: &str) -> Value {
+    fn core_mode_value(mode: &str, args_json: &str) -> TestResult<Value> {
         let envelope_json = tokmd_core::ffi::run_json(mode, args_json);
-        let data_json =
-            tokmd_envelope::ffi::extract_data_json(&envelope_json).expect("core data payload");
-        serde_json::from_str(&data_json).expect("valid core JSON value")
+        let data_json = tokmd_envelope::ffi::extract_data_json(&envelope_json)?;
+        Ok(serde_json::from_str(&data_json)?)
     }
 
-    fn assert_generated_at_ms_nonzero(label: &str, value: &Value) {
+    fn assert_generated_at_ms_nonzero(label: &str, value: &Value) -> TestResult {
         let timestamp = value
             .get("generated_at_ms")
             .and_then(Value::as_u64)
-            .unwrap_or_else(|| panic!("{label} missing numeric generated_at_ms"));
+            .ok_or_else(|| format!("{label} missing numeric generated_at_ms"))?;
         assert!(timestamp > 0, "{label} generated_at_ms must not be 0");
+        Ok(())
     }
 
     fn normalize_volatile_timestamps(value: &mut Value) {
@@ -1008,15 +1034,27 @@ mod wasm_tests {
         }
 
         let both_integral = actual.fract() == 0.0 && expected.fract() == 0.0;
-        if both_integral && (actual.abs() > MAX_SAFE_INTEGER || expected.abs() > MAX_SAFE_INTEGER) {
-            return false;
-        }
-
-        true
+        !(both_integral && (actual.abs() > MAX_SAFE_INTEGER || expected.abs() > MAX_SAFE_INTEGER))
     }
 
     #[wasm_bindgen_test]
-    fn run_lang_exercises_js_value_boundary() {
+    fn numeric_parity_rejects_rounded_js_integers() {
+        let safe = serde_json::json!(9_007_199_254_740_991_u64);
+        let exact = serde_json::json!(9_007_199_254_740_992_u64);
+        let next = serde_json::json!(9_007_199_254_740_993_u64);
+        let rounded = serde_json::json!(9_007_199_254_740_992.0);
+        assert!(values_match_js_boundary(
+            &safe,
+            &serde_json::json!(9_007_199_254_740_991.0)
+        ));
+        assert!(values_match_js_boundary(&next, &next));
+        assert!(!values_match_js_boundary(&exact, &next));
+        assert!(!values_match_js_boundary(&rounded, &next));
+        assert!(!values_match_js_boundary(&next, &rounded));
+    }
+
+    #[wasm_bindgen_test]
+    fn run_lang_exercises_js_value_boundary() -> TestResult {
         let args_json = r#"{
             "inputs": [
                 { "path": "src/lib.rs", "text": "pub fn alpha() {}\n" },
@@ -1024,75 +1062,109 @@ mod wasm_tests {
             ],
             "files": true
         }"#;
-        let data = run_lang(parse_js_args(args_json)).expect("lang data");
-        let mut parsed = js_value_to_json(&data);
-        let mut expected = core_mode_value("lang", args_json);
+        let data = run_lang(parse_js_args(args_json)?).map_err(js_error)?;
+        let mut parsed = js_value_to_json(&data)?;
+        let mut expected = core_mode_value("lang", args_json)?;
 
         assert_eq!(parsed["mode"], "lang");
-        assert_eq!(parsed["scan"]["paths"][0], "src/lib.rs");
+        assert_eq!(
+            parsed["scan"]["paths"].get(0).ok_or("missing paths[0]")?,
+            "src/lib.rs"
+        );
         assert_eq!(parsed["total"]["files"], 2);
-        assert_generated_at_ms_nonzero("lang wasm payload", &parsed);
-        assert_generated_at_ms_nonzero("lang core payload", &expected);
+        assert_generated_at_ms_nonzero("lang wasm payload", &parsed)?;
+        assert_generated_at_ms_nonzero("lang core payload", &expected)?;
         normalize_volatile_timestamps(&mut parsed);
         normalize_volatile_timestamps(&mut expected);
         assert!(
             values_match_js_boundary(&parsed, &expected),
             "wasm payload diverged from core payload\nactual: {parsed}\nexpected: {expected}"
         );
+        Ok(())
     }
 
     #[wasm_bindgen_test]
-    fn run_module_exercises_js_value_boundary() {
+    fn run_module_exercises_js_value_boundary() -> TestResult {
         let args_json = r#"{
             "inputs": [
                 { "path": "src/lib.rs", "text": "pub fn alpha() {}\n" },
                 { "path": "tests/basic.py", "text": "print('ok')\n" }
             ]
         }"#;
-        let data = run_module(parse_js_args(args_json)).expect("module data");
-        let mut parsed = js_value_to_json(&data);
-        let mut expected = core_mode_value("module", args_json);
+        let data = run_module(parse_js_args(args_json)?).map_err(js_error)?;
+        let mut parsed = js_value_to_json(&data)?;
+        let mut expected = core_mode_value("module", args_json)?;
 
         assert_eq!(parsed["mode"], "module");
-        assert_eq!(parsed["scan"]["paths"][0], "src/lib.rs");
+        assert_eq!(
+            parsed["scan"]["paths"].get(0).ok_or("missing paths[0]")?,
+            "src/lib.rs"
+        );
         assert!(parsed["rows"].as_array().is_some());
-        assert_generated_at_ms_nonzero("module wasm payload", &parsed);
-        assert_generated_at_ms_nonzero("module core payload", &expected);
+        assert_generated_at_ms_nonzero("module wasm payload", &parsed)?;
+        assert_generated_at_ms_nonzero("module core payload", &expected)?;
         normalize_volatile_timestamps(&mut parsed);
         normalize_volatile_timestamps(&mut expected);
         assert!(
             values_match_js_boundary(&parsed, &expected),
             "wasm payload diverged from core payload\nactual: {parsed}\nexpected: {expected}"
         );
+        Ok(())
     }
 
     #[wasm_bindgen_test]
-    fn run_export_exercises_js_value_boundary() {
+    fn run_export_exercises_js_value_boundary() -> TestResult {
         let args_json = r#"{
             "inputs": [
                 { "path": "src/lib.rs", "text": "pub fn alpha() {}\n" },
                 { "path": "tests/basic.py", "text": "print('ok')\n" }
             ]
         }"#;
-        let data = run_export(parse_js_args(args_json)).expect("export data");
-        let mut parsed = js_value_to_json(&data);
-        let mut expected = core_mode_value("export", args_json);
+        let data = run_export(parse_js_args(args_json)?).map_err(js_error)?;
+        let mut parsed = js_value_to_json(&data)?;
+        let mut expected = core_mode_value("export", args_json)?;
 
         assert_eq!(parsed["mode"], "export");
-        assert_eq!(parsed["scan"]["paths"][0], "src/lib.rs");
-        assert_eq!(parsed["rows"][0]["path"], "src/lib.rs");
-        assert_generated_at_ms_nonzero("export wasm payload", &parsed);
-        assert_generated_at_ms_nonzero("export core payload", &expected);
+        assert_eq!(
+            parsed["scan"]["paths"].get(0).ok_or("missing paths[0]")?,
+            "src/lib.rs"
+        );
+        assert_eq!(
+            parsed["rows"].get(0).ok_or("missing rows[0]")?["path"],
+            "src/lib.rs"
+        );
+        assert_generated_at_ms_nonzero("export wasm payload", &parsed)?;
+        assert_generated_at_ms_nonzero("export core payload", &expected)?;
         normalize_volatile_timestamps(&mut parsed);
         normalize_volatile_timestamps(&mut expected);
         assert!(
             values_match_js_boundary(&parsed, &expected),
             "wasm payload diverged from core payload\nactual: {parsed}\nexpected: {expected}"
         );
+        Ok(())
     }
 
     #[wasm_bindgen_test]
-    fn run_surfaces_js_facing_errors() {
+    fn run_json_rejects_top_that_does_not_fit_wasm32() -> serde_json::Result<()> {
+        let args = |top: u64| {
+            serde_json::json!({
+                "inputs": [{"path": "src/lib.rs", "text": "fn one() {}\n"}],
+                "lang": {"top": top}
+            })
+            .to_string()
+        };
+        let largest = u64::from(u32::MAX);
+        let valid: Value = serde_json::from_str(&run_json("lang", &args(largest)))?;
+        assert_eq!(valid["ok"], true);
+        let invalid: Value = serde_json::from_str(&run_json("lang", &args(largest + 1)))?;
+        assert_eq!(invalid["ok"], false);
+        assert_eq!(invalid["error"]["code"], "invalid_settings");
+        assert_eq!(invalid["error"]["details"], "top");
+        Ok(())
+    }
+
+    #[wasm_bindgen_test]
+    fn run_surfaces_js_facing_errors() -> TestResult {
         let err = run(
             "lang",
             parse_js_args(
@@ -1100,19 +1172,20 @@ mod wasm_tests {
                     "inputs": [{ "path": "src/lib.rs", "text": "pub fn alpha() {}\n" }],
                     "paths": ["src"]
                 }"#,
-            ),
+            )?,
         )
         .expect_err("conflicting inputs should error")
         .dyn_into::<JsError>()
-        .expect("js error");
+        .map_err(js_error)?;
 
-        let message = err.message().as_string().expect("js string message");
+        let message = err.message().as_string().ok_or("js string message")?;
         assert!(message.contains("[invalid_settings]"));
+        Ok(())
     }
 
     #[cfg(feature = "analysis")]
     #[wasm_bindgen_test]
-    fn run_analyze_estimate_reports_analysis_schema_and_matches_core_payload() {
+    fn run_analyze_estimate_reports_analysis_schema_and_matches_core_payload() -> TestResult {
         let args_json = r#"{
             "inputs": [
                 { "path": "crates/app/src/lib.rs", "text": "pub fn alpha() -> usize { 1 }\n" },
@@ -1120,91 +1193,110 @@ mod wasm_tests {
             ],
             "preset": "estimate"
         }"#;
-        let data = run_analyze(parse_js_args(args_json)).expect("analysis data");
-        let mut parsed = js_value_to_json(&data);
-        let mut expected = core_mode_value("analyze", args_json);
+        let data = run_analyze(parse_js_args(args_json)?).map_err(js_error)?;
+        let mut parsed = js_value_to_json(&data)?;
+        let mut expected = core_mode_value("analyze", args_json)?;
 
         assert_eq!(analysis_schema_version(), CORE_ANALYSIS_SCHEMA_VERSION);
         assert_eq!(parsed["mode"], "analysis");
-        assert_eq!(parsed["source"]["inputs"][0], "crates/app/src/lib.rs");
+        assert_eq!(
+            parsed["source"]["inputs"]
+                .get(0)
+                .ok_or("missing inputs[0]")?,
+            "crates/app/src/lib.rs"
+        );
         assert_eq!(parsed["effort"]["model"], "cocomo81-basic");
-        assert_generated_at_ms_nonzero("analysis estimate wasm payload", &parsed);
-        assert_generated_at_ms_nonzero("analysis estimate core payload", &expected);
+        assert_generated_at_ms_nonzero("analysis estimate wasm payload", &parsed)?;
+        assert_generated_at_ms_nonzero("analysis estimate core payload", &expected)?;
         normalize_volatile_timestamps(&mut parsed);
         normalize_volatile_timestamps(&mut expected);
         assert!(
             values_match_js_boundary(&parsed, &expected),
             "wasm payload diverged from core payload\nactual: {parsed}\nexpected: {expected}"
         );
+        Ok(())
     }
 
     #[cfg(feature = "analysis")]
     #[wasm_bindgen_test]
-    fn run_analyze_receipt_matches_core_payload() {
+    fn run_analyze_receipt_matches_core_payload() -> TestResult {
         let args_json = r#"{
             "inputs": [
                 { "path": "src/lib.rs", "text": "pub fn alpha() {}\n" }
             ],
             "preset": "receipt"
         }"#;
-        let data = run_analyze(parse_js_args(args_json)).expect("analysis data");
-        let mut parsed = js_value_to_json(&data);
-        let mut expected = core_mode_value("analyze", args_json);
+        let data = run_analyze(parse_js_args(args_json)?).map_err(js_error)?;
+        let mut parsed = js_value_to_json(&data)?;
+        let mut expected = core_mode_value("analyze", args_json)?;
 
         assert_eq!(parsed["mode"], "analysis");
-        assert_eq!(parsed["source"]["inputs"][0], "src/lib.rs");
+        assert_eq!(
+            parsed["source"]["inputs"]
+                .get(0)
+                .ok_or("missing inputs[0]")?,
+            "src/lib.rs"
+        );
         assert_eq!(parsed["derived"]["totals"]["files"], 1);
         assert_eq!(parsed["effort"], Value::Null);
-        assert_generated_at_ms_nonzero("analysis receipt wasm payload", &parsed);
-        assert_generated_at_ms_nonzero("analysis receipt core payload", &expected);
+        assert_generated_at_ms_nonzero("analysis receipt wasm payload", &parsed)?;
+        assert_generated_at_ms_nonzero("analysis receipt core payload", &expected)?;
         normalize_volatile_timestamps(&mut parsed);
         normalize_volatile_timestamps(&mut expected);
         assert!(
             values_match_js_boundary(&parsed, &expected),
             "wasm payload diverged from core payload\nactual: {parsed}\nexpected: {expected}"
         );
+        Ok(())
     }
 
     #[cfg(feature = "analysis")]
     #[wasm_bindgen_test]
-    fn run_analyze_without_preset_defaults_to_receipt() {
+    fn run_analyze_without_preset_defaults_to_receipt() -> TestResult {
         let data = run_analyze(parse_js_args(
             r#"{
                 "inputs": [
                     { "path": "src/lib.rs", "text": "pub fn alpha() {}\n" }
                 ]
             }"#,
-        ))
-        .expect("analysis data");
-        let parsed = js_value_to_json(&data);
+        )?)
+        .map_err(js_error)?;
+        let parsed = js_value_to_json(&data)?;
 
         assert_eq!(parsed["mode"], "analysis");
-        assert_eq!(parsed["source"]["inputs"][0], "src/lib.rs");
+        assert_eq!(
+            parsed["source"]["inputs"]
+                .get(0)
+                .ok_or("missing inputs[0]")?,
+            "src/lib.rs"
+        );
         assert_eq!(parsed["derived"]["totals"]["files"], 1);
         assert_eq!(parsed["effort"], Value::Null);
+        Ok(())
     }
 
     #[cfg(feature = "analysis")]
     #[wasm_bindgen_test]
-    fn run_analyze_rejects_unsupported_presets() {
+    fn run_analyze_rejects_unsupported_presets() -> TestResult {
         let err = run_analyze(parse_js_args(
             r#"{
                 "inputs": [{ "path": "src/lib.rs", "text": "pub fn alpha() {}\n" }],
                 "preset": "health"
             }"#,
-        ))
+        )?)
         .expect_err("non-estimate preset should be rejected")
         .dyn_into::<JsError>()
-        .expect("js error");
+        .map_err(js_error)?;
 
-        let message = err.message().as_string().expect("js string message");
+        let message = err.message().as_string().ok_or("js string message")?;
         assert!(message.contains("preset=\"receipt\""));
         assert!(message.contains("preset=\"estimate\""));
+        Ok(())
     }
 
     #[cfg(feature = "analysis")]
     #[wasm_bindgen_test]
-    fn run_accepts_nested_case_insensitive_analyze_preset() {
+    fn run_accepts_nested_case_insensitive_analyze_preset() -> TestResult {
         let data = run(
             "analyze",
             parse_js_args(
@@ -1214,31 +1306,30 @@ mod wasm_tests {
                     ],
                     "analyze": { "preset": "Estimate" }
                 }"#,
-            ),
+            )?,
         )
-        .expect("analysis data");
-        let parsed = js_value_to_json(&data);
+        .map_err(js_error)?;
+        let parsed = js_value_to_json(&data)?;
 
         assert_eq!(parsed["mode"], "analysis");
         assert_eq!(parsed["effort"]["model"], "cocomo81-basic");
+        Ok(())
     }
 
     #[cfg(feature = "archive-zip")]
     #[wasm_bindgen_test]
-    fn run_json_bytes_lang_matches_inline_inputs_over_js_boundary() {
+    fn run_json_bytes_lang_matches_inline_inputs_over_js_boundary() -> TestResult {
         use crate::archive_fixture::{inline_options_json, tiny_zip};
 
-        let bytes = tiny_zip();
+        let bytes = tiny_zip()?;
         // Cross the JS boundary explicitly: build a real Uint8Array view and
         // hand it to the binding, which copies it into an owned buffer.
         let view = Uint8Array::from(bytes.as_slice());
         let from_zip_raw = run_json_bytes("lang", r#"{"lang":{"files":true}}"#, view);
         let from_json_raw = tokmd_core::ffi::run_json("lang", &inline_options_json());
 
-        let mut from_zip: Value =
-            serde_json::from_str(&from_zip_raw).expect("byte-mode envelope json");
-        let mut from_json: Value =
-            serde_json::from_str(&from_json_raw).expect("json-mode envelope json");
+        let mut from_zip: Value = serde_json::from_str(&from_zip_raw)?;
+        let mut from_json: Value = serde_json::from_str(&from_json_raw)?;
 
         assert_eq!(
             from_zip["ok"],
@@ -1247,13 +1338,17 @@ mod wasm_tests {
         );
         assert_eq!(from_zip["data"]["mode"], "lang");
         assert_eq!(from_zip["data"]["total"]["files"], 3);
-        assert_generated_at_ms_nonzero("byte-mode lang wasm payload", &from_zip["data"]);
+        assert_generated_at_ms_nonzero(
+            "byte-mode lang wasm payload",
+            from_zip.get("data").ok_or("missing ZIP response data")?,
+        )?;
 
-        let langs: Vec<&str> = from_zip["data"]["rows"]
-            .as_array()
-            .expect("lang rows array")
+        let langs: Vec<&str> = from_zip
+            .pointer("/data/rows")
+            .and_then(Value::as_array)
+            .ok_or("lang rows array")?
             .iter()
-            .filter_map(|row| row["lang"].as_str())
+            .filter_map(|row| row.get("lang").and_then(Value::as_str))
             .collect();
         assert!(
             langs.contains(&"Rust"),
@@ -1270,22 +1365,21 @@ mod wasm_tests {
             values_match_js_boundary(&from_zip, &from_json),
             "byte-mode envelope diverged from inline-inputs envelope\nzip: {from_zip}\njson: {from_json}"
         );
+        Ok(())
     }
 
     #[cfg(feature = "archive-zip")]
     #[wasm_bindgen_test]
-    fn run_json_bytes_module_matches_inline_inputs_over_js_boundary() {
+    fn run_json_bytes_module_matches_inline_inputs_over_js_boundary() -> TestResult {
         use crate::archive_fixture::{inline_bare_options_json, tiny_zip};
 
-        let bytes = tiny_zip();
+        let bytes = tiny_zip()?;
         let view = Uint8Array::from(bytes.as_slice());
         let from_zip_raw = run_json_bytes("module", "{}", view);
         let from_json_raw = tokmd_core::ffi::run_json("module", &inline_bare_options_json());
 
-        let mut from_zip: Value =
-            serde_json::from_str(&from_zip_raw).expect("byte-mode envelope json");
-        let mut from_json: Value =
-            serde_json::from_str(&from_json_raw).expect("json-mode envelope json");
+        let mut from_zip: Value = serde_json::from_str(&from_zip_raw)?;
+        let mut from_json: Value = serde_json::from_str(&from_json_raw)?;
 
         assert_eq!(
             from_zip["ok"],
@@ -1294,7 +1388,10 @@ mod wasm_tests {
         );
         assert_eq!(from_zip["data"]["mode"], "module");
         assert!(from_zip["data"]["rows"].as_array().is_some());
-        assert_generated_at_ms_nonzero("byte-mode module wasm payload", &from_zip["data"]);
+        assert_generated_at_ms_nonzero(
+            "byte-mode module wasm payload",
+            from_zip.get("data").ok_or("missing ZIP response data")?,
+        )?;
 
         normalize_volatile_timestamps(&mut from_zip);
         normalize_volatile_timestamps(&mut from_json);
@@ -1302,22 +1399,21 @@ mod wasm_tests {
             values_match_js_boundary(&from_zip, &from_json),
             "byte-mode module envelope diverged from inline-inputs envelope\nzip: {from_zip}\njson: {from_json}"
         );
+        Ok(())
     }
 
     #[cfg(feature = "archive-zip")]
     #[wasm_bindgen_test]
-    fn run_json_bytes_export_matches_inline_inputs_over_js_boundary() {
+    fn run_json_bytes_export_matches_inline_inputs_over_js_boundary() -> TestResult {
         use crate::archive_fixture::{inline_bare_options_json, tiny_zip};
 
-        let bytes = tiny_zip();
+        let bytes = tiny_zip()?;
         let view = Uint8Array::from(bytes.as_slice());
         let from_zip_raw = run_json_bytes("export", "{}", view);
         let from_json_raw = tokmd_core::ffi::run_json("export", &inline_bare_options_json());
 
-        let mut from_zip: Value =
-            serde_json::from_str(&from_zip_raw).expect("byte-mode envelope json");
-        let mut from_json: Value =
-            serde_json::from_str(&from_json_raw).expect("json-mode envelope json");
+        let mut from_zip: Value = serde_json::from_str(&from_zip_raw)?;
+        let mut from_json: Value = serde_json::from_str(&from_json_raw)?;
 
         assert_eq!(
             from_zip["ok"],
@@ -1325,17 +1421,21 @@ mod wasm_tests {
             "byte-mode export should succeed"
         );
         assert_eq!(from_zip["data"]["mode"], "export");
-        let paths: Vec<&str> = from_zip["data"]["rows"]
-            .as_array()
-            .expect("export rows array")
+        let paths: Vec<&str> = from_zip
+            .pointer("/data/rows")
+            .and_then(Value::as_array)
+            .ok_or("export rows array")?
             .iter()
-            .filter_map(|row| row["path"].as_str())
+            .filter_map(|row| row.get("path").and_then(Value::as_str))
             .collect();
         assert!(
             paths.contains(&"src/lib.rs") && paths.contains(&"tests/basic.py"),
             "expected fixture paths, got {paths:?}"
         );
-        assert_generated_at_ms_nonzero("byte-mode export wasm payload", &from_zip["data"]);
+        assert_generated_at_ms_nonzero(
+            "byte-mode export wasm payload",
+            from_zip.get("data").ok_or("missing ZIP response data")?,
+        )?;
 
         normalize_volatile_timestamps(&mut from_zip);
         normalize_volatile_timestamps(&mut from_json);
@@ -1343,39 +1443,54 @@ mod wasm_tests {
             values_match_js_boundary(&from_zip, &from_json),
             "byte-mode export envelope diverged from inline-inputs envelope\nzip: {from_zip}\njson: {from_json}"
         );
+        Ok(())
     }
 
     #[cfg(feature = "archive-zip")]
     #[wasm_bindgen_test]
-    fn run_json_bytes_rejects_paths_option() {
+    fn run_json_bytes_rejects_max_entries_that_does_not_fit_wasm32() -> TestResult {
+        let bytes = crate::archive_fixture::tiny_zip()?;
+        let view = Uint8Array::from(bytes.as_slice());
+        // This would silently allow the entire archive if narrowed to u32::MAX.
+        let options = r#"{"archive_limits":{"max_entries":8589934591}}"#;
+        let raw = run_json_bytes("lang", options, view);
+        let envelope: Value = serde_json::from_str(&raw)?;
+        assert_eq!(envelope["ok"], false);
+        assert_eq!(envelope["error"]["code"], "invalid_settings");
+        assert_eq!(envelope["error"]["details"], "max_entries");
+        Ok(())
+    }
+
+    #[cfg(feature = "archive-zip")]
+    #[wasm_bindgen_test]
+    fn run_json_bytes_rejects_paths_option() -> TestResult {
         use crate::archive_fixture::tiny_zip;
 
-        let bytes = tiny_zip();
+        let bytes = tiny_zip()?;
         let view = Uint8Array::from(bytes.as_slice());
         let raw = run_json_bytes("lang", r#"{"paths":["."]}"#, view);
-        let envelope: Value = serde_json::from_str(&raw).expect("envelope json");
+        let envelope: Value = serde_json::from_str(&raw)?;
 
         assert_eq!(envelope["ok"], Value::Bool(false));
         assert_eq!(envelope["error"]["code"], "invalid_settings");
+        Ok(())
     }
 
     #[cfg(all(feature = "archive-zip", feature = "analysis"))]
     #[wasm_bindgen_test]
-    fn run_json_bytes_analyze_receipt_matches_inline_inputs_over_js_boundary() {
+    fn run_json_bytes_analyze_receipt_matches_inline_inputs_over_js_boundary() -> TestResult {
         use crate::archive_fixture::{
             byte_analyze_options_json, inline_analyze_options_json, tiny_zip,
         };
 
-        let bytes = tiny_zip();
+        let bytes = tiny_zip()?;
         let view = Uint8Array::from(bytes.as_slice());
         let from_zip_raw = run_json_bytes("analyze", &byte_analyze_options_json("receipt"), view);
         let from_json_raw =
             tokmd_core::ffi::run_json("analyze", &inline_analyze_options_json("receipt"));
 
-        let mut from_zip: Value =
-            serde_json::from_str(&from_zip_raw).expect("byte-mode envelope json");
-        let mut from_json: Value =
-            serde_json::from_str(&from_json_raw).expect("json-mode envelope json");
+        let mut from_zip: Value = serde_json::from_str(&from_zip_raw)?;
+        let mut from_json: Value = serde_json::from_str(&from_json_raw)?;
 
         assert_eq!(
             from_zip["ok"],
@@ -1385,7 +1500,10 @@ mod wasm_tests {
         assert_eq!(from_zip["data"]["mode"], "analysis");
         assert_eq!(from_zip["data"]["derived"]["totals"]["files"], 3);
         assert_eq!(from_zip["data"]["effort"], Value::Null);
-        assert_generated_at_ms_nonzero("byte-mode analyze receipt wasm payload", &from_zip["data"]);
+        assert_generated_at_ms_nonzero(
+            "byte-mode analyze receipt wasm payload",
+            from_zip.get("data").ok_or("missing ZIP response data")?,
+        )?;
 
         normalize_volatile_timestamps(&mut from_zip);
         normalize_volatile_timestamps(&mut from_json);
@@ -1393,25 +1511,24 @@ mod wasm_tests {
             values_match_js_boundary(&from_zip, &from_json),
             "byte-mode analyze receipt envelope diverged from inline-inputs envelope\nzip: {from_zip}\njson: {from_json}"
         );
+        Ok(())
     }
 
     #[cfg(all(feature = "archive-zip", feature = "analysis"))]
     #[wasm_bindgen_test]
-    fn run_json_bytes_analyze_estimate_matches_inline_inputs_over_js_boundary() {
+    fn run_json_bytes_analyze_estimate_matches_inline_inputs_over_js_boundary() -> TestResult {
         use crate::archive_fixture::{
             byte_analyze_options_json, inline_analyze_options_json, tiny_zip,
         };
 
-        let bytes = tiny_zip();
+        let bytes = tiny_zip()?;
         let view = Uint8Array::from(bytes.as_slice());
         let from_zip_raw = run_json_bytes("analyze", &byte_analyze_options_json("estimate"), view);
         let from_json_raw =
             tokmd_core::ffi::run_json("analyze", &inline_analyze_options_json("estimate"));
 
-        let mut from_zip: Value =
-            serde_json::from_str(&from_zip_raw).expect("byte-mode envelope json");
-        let mut from_json: Value =
-            serde_json::from_str(&from_json_raw).expect("json-mode envelope json");
+        let mut from_zip: Value = serde_json::from_str(&from_zip_raw)?;
+        let mut from_json: Value = serde_json::from_str(&from_json_raw)?;
 
         assert_eq!(
             from_zip["ok"],
@@ -1422,8 +1539,8 @@ mod wasm_tests {
         assert_eq!(from_zip["data"]["effort"]["model"], "cocomo81-basic");
         assert_generated_at_ms_nonzero(
             "byte-mode analyze estimate wasm payload",
-            &from_zip["data"],
-        );
+            from_zip.get("data").ok_or("missing ZIP response data")?,
+        )?;
 
         normalize_volatile_timestamps(&mut from_zip);
         normalize_volatile_timestamps(&mut from_json);
@@ -1431,26 +1548,31 @@ mod wasm_tests {
             values_match_js_boundary(&from_zip, &from_json),
             "byte-mode analyze estimate envelope diverged from inline-inputs envelope\nzip: {from_zip}\njson: {from_json}"
         );
+        Ok(())
     }
 
     #[wasm_bindgen_test]
-    fn run_lang_accepts_raw_json_string_args() {
+    fn run_lang_accepts_raw_json_string_args() -> TestResult {
         let args_json = r#"{
             "inputs": [
                 { "path": "src/lib.rs", "text": "pub fn alpha() {}\n" }
             ],
             "files": true
         }"#;
-        let data = run_lang(JsValue::from_str(args_json)).expect("lang data");
-        let parsed = js_value_to_json(&data);
+        let data = run_lang(JsValue::from_str(args_json)).map_err(js_error)?;
+        let parsed = js_value_to_json(&data)?;
 
         assert_eq!(parsed["mode"], "lang");
-        assert_eq!(parsed["scan"]["paths"][0], "src/lib.rs");
+        assert_eq!(
+            parsed["scan"]["paths"].get(0).ok_or("missing paths[0]")?,
+            "src/lib.rs"
+        );
+        Ok(())
     }
 
     #[cfg(feature = "analysis")]
     #[wasm_bindgen_test]
-    fn run_rejects_unsupported_analyze_presets() {
+    fn run_rejects_unsupported_analyze_presets() -> TestResult {
         let err = run(
             "analyze",
             parse_js_args(
@@ -1458,14 +1580,15 @@ mod wasm_tests {
                     "inputs": [{ "path": "src/lib.rs", "text": "pub fn alpha() {}\n" }],
                     "preset": "health"
                 }"#,
-            ),
+            )?,
         )
         .expect_err("non-estimate preset should be rejected")
         .dyn_into::<JsError>()
-        .expect("js error");
+        .map_err(js_error)?;
 
-        let message = err.message().as_string().expect("js string message");
+        let message = err.message().as_string().ok_or("js string message")?;
         assert!(message.contains("preset=\"receipt\""));
         assert!(message.contains("preset=\"estimate\""));
+        Ok(())
     }
 }

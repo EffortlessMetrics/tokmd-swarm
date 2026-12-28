@@ -324,6 +324,34 @@ fn max_bytes_budget_limits_scanning() {
     );
 }
 
+#[test]
+fn leftover_total_budget_does_not_make_a_low_entropy_suspect() -> anyhow::Result<()> {
+    let dir = tempdir()?;
+    let code: String = (0..100).map(|i| format!("let v{i} = f({i});\n")).collect();
+    for name in ["a.rs", "b.rs"] {
+        fs::write(dir.path().join(name), &code)?;
+    }
+    fs::write(dir.path().join("low.txt"), "AA")?;
+    let export = export_for(vec![
+        parent_row("a.rs", "(root)"),
+        parent_row("b.rs", "(root)"),
+        parent_row("low.txt", "(root)"),
+    ]);
+    let limits = AnalysisLimits {
+        max_bytes: Some(1026),
+        ..AnalysisLimits::default()
+    };
+    let suspects = |names: &[&str]| -> anyhow::Result<Vec<String>> {
+        let files: Vec<_> = names.iter().map(PathBuf::from).collect();
+        let report = build_entropy_report(dir.path(), &files, &export, &limits)?;
+        Ok(report.suspects.into_iter().map(|s| s.path).collect())
+    };
+    assert!(suspects(&["a.rs", "b.rs"])?.is_empty());
+    // The same two bytes hold all of this file.
+    assert_eq!(suspects(&["a.rs", "low.txt"])?, ["low.txt"]);
+    Ok(())
+}
+
 // ── 14. max_file_bytes limits sample size ──────────────────────
 
 #[test]

@@ -470,14 +470,13 @@ fn child_rows_excluded() {
 // ---------------------------------------------------------------------------
 
 #[test]
-fn large_files_excluded_by_byte_limit() {
+fn large_files_excluded_by_byte_limit() -> anyhow::Result<()> {
     let dir = tempdir().unwrap();
     let body = gen_source(100, 0);
     fs::write(dir.path().join("a.rs"), &body).unwrap();
-    fs::write(dir.path().join("b.rs"), &body).unwrap();
+    std::fs::File::create(dir.path().join("b.rs"))?.set_len(1_000_000)?;
     let export = make_export(vec![
         make_row("a.rs", "Rust", "src", 100, body.len()),
-        // Declare b.rs as very large in the export row
         make_row("b.rs", "Rust", "src", 100, 1_000_000),
     ]);
     let limits = NearDupLimits {
@@ -495,8 +494,9 @@ fn large_files_excluded_by_byte_limit() {
         &[],
     )
     .unwrap();
-    // b.rs is over the byte limit so only 1 file eligible => no pairs
+    assert_eq!(report.eligible_files, Some(1));
     assert!(report.pairs.is_empty());
+    Ok(())
 }
 
 // ---------------------------------------------------------------------------

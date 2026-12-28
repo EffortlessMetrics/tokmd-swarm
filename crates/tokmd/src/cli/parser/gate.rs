@@ -46,7 +46,7 @@ pub struct CliGateArgs {
     pub format: GateFormat,
 
     /// Fail fast on first error.
-    #[arg(long)]
+    #[arg(long, long_help = "Stop each rule set after its first error")]
     pub fail_fast: bool,
 }
 

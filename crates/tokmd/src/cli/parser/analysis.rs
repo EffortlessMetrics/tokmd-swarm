@@ -126,15 +126,15 @@ pub struct CliAnalyzeArgs {
 #[derive(ValueEnum, Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum AnalysisPreset {
-    #[value(help = "Core derived metrics: density, distribution, and COCOMO.")]
+    #[value(help = "Core metrics, duplicates, Git history, complexity and API surface.")]
     Receipt,
-    #[value(help = "Effort estimation with model and cost projections.")]
+    #[value(help = "Effort in person-months, schedule and staffing.")]
     Estimate,
     #[value(help = "Manual-candidate UB review packet analysis.")]
     BunUb,
-    #[value(help = "Receipt metrics plus TODO density and health indicators.")]
+    #[value(help = "TODO density and code complexity.")]
     Health,
-    #[value(help = "Health metrics plus git hotspots, coupling, and freshness.")]
+    #[value(help = "Git hotspots, coupling, freshness and code complexity.")]
     Risk,
     #[value(help = "Supply-chain assets, dependency locks, and dependency manifests.")]
     Supply,
@@ -148,7 +148,7 @@ pub enum AnalysisPreset {
     Identity,
     #[value(help = "Predictive churn and advanced git history metrics.")]
     Git,
-    #[value(help = "All supported analysis families except fun outputs.")]
+    #[value(help = "Broad content, structure and Git analysis.")]
     Deep,
     #[value(help = "Eco-label and novelty-oriented outputs.")]
     Fun,

@@ -542,10 +542,11 @@ fn export_data_file_rows_have_normalized_paths() {
         &[],
         1,
         ChildIncludeMode::ParentsOnly,
-        None,
+        Some(std::path::Path::new(env!("CARGO_MANIFEST_DIR"))),
         0,
         0,
     );
+    assert!(!data.rows.is_empty());
     for row in &data.rows {
         assert!(
             !row.path.contains('\\'),

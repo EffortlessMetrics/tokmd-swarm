@@ -31,12 +31,14 @@ tokmd diff main HEAD
 tokmd context --budget 128k --mode bundle --output context.txt
 ```
 
-Feature flags:
+The default build enables every feature except `alias-tok`. To install a smaller
+set, list the features you need:
 
-```toml
-[dependencies]
-tokmd = { workspace = true, features = ["git", "content"] }
+```bash
+cargo install tokmd --locked --no-default-features --features analysis,git,walk,content
 ```
+
+When an existing `--output-dir` is inside the scanned tree, TokMD skips that output directory while scanning. If the output directory contains a requested scan root, TokMD skips only its own generated run files, so source files remain in scope.
 
 Use `tokmd-core` instead when you need the same workflows embedded in Rust or FFI without the CLI layer.
 
@@ -44,20 +46,20 @@ Use `tokmd-core` instead when you need the same workflows embedded in Rust or FF
 
 ### Tutorial
 
-- [Root README](../../README.md)
-- [Tutorial](../../docs/tutorial.md)
+- [Root README](https://github.com/EffortlessMetrics/tokmd/blob/main/README.md)
+- [Tutorial](https://github.com/EffortlessMetrics/tokmd/blob/main/docs/tutorial.md)
 
 ### How-to
 
-- [Recipes](../../docs/recipes.md)
-- [Troubleshooting](../../docs/troubleshooting.md)
+- [Recipes](https://github.com/EffortlessMetrics/tokmd/blob/main/docs/recipes.md)
+- [Troubleshooting](https://github.com/EffortlessMetrics/tokmd/blob/main/docs/troubleshooting.md)
 
 ### Reference
 
-- [CLI Reference](../../docs/reference-cli.md)
-- [Schema](../../docs/SCHEMA.md)
+- [CLI Reference](https://github.com/EffortlessMetrics/tokmd/blob/main/docs/reference-cli.md)
+- [Schema](https://github.com/EffortlessMetrics/tokmd/blob/main/docs/SCHEMA.md)
 
 ### Explanation
 
-- [Architecture](../../docs/architecture.md)
-- [Design](../../docs/design.md)
+- [Architecture](https://github.com/EffortlessMetrics/tokmd/blob/main/docs/architecture.md)
+- [Design](https://github.com/EffortlessMetrics/tokmd/blob/main/docs/design.md)

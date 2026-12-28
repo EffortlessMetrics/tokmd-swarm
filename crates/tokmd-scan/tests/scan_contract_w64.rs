@@ -821,3 +821,27 @@ fn scan_yaml_file() -> Result<()> {
     assert!(langs.get(&tokei::LanguageType::Yaml).is_some());
     Ok(())
 }
+
+// Downstream code can already glob-import the 1.15.0 scanner alongside
+// helpers of its own. Adding CLI implementation names to either public
+// namespace makes these calls ambiguous even when rustdoc hides them.
+#[test]
+fn cli_destination_helpers_do_not_ambiguate_scan_imports() {
+    mod client {
+        pub struct DestinationError;
+        pub fn destination_path() {}
+        pub fn output_exclusion() {}
+        pub fn scan_excluding_outputs() {}
+    }
+
+    use client::*;
+    use tokmd_scan::exclude::*;
+    use tokmd_scan::*;
+
+    let _ = DestinationError;
+    destination_path();
+    output_exclusion();
+    scan_excluding_outputs();
+    let _ = scan;
+    assert!(has_exclude_pattern(&["tmp".into()], "./tmp"));
+}

@@ -112,6 +112,9 @@ pub fn run(args: FilePolicyArgs) -> Result<()> {
             Err(_) => continue,
         };
         let rel_str = rel.to_string_lossy().replace('\\', "/");
+        if is_python_bytecode(&rel) {
+            continue;
+        }
         if rel_str.ends_with(".rs") {
             rust_skipped += 1;
             continue;
@@ -201,6 +204,16 @@ fn validate_entries(entries: &[Entry], findings: &mut Vec<String>) {
     }
 }
 
+// Python's test runner writes bytecode next to imported modules. Keep
+// checking every other file in the directory, including nested sources.
+fn is_python_bytecode(path: &Path) -> bool {
+    path.extension().is_some_and(|ext| ext == "pyc")
+        && path
+            .parent()
+            .and_then(Path::file_name)
+            .is_some_and(|dir| dir == "__pycache__")
+}
+
 fn is_skipped(path: &Path, root: &Path) -> bool {
     let Ok(rel) = path.strip_prefix(root) else {
         return false;
@@ -282,6 +295,13 @@ fn workspace_root() -> Result<PathBuf> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::process::Command;
+
+    fn isolated_git() -> Command {
+        let mut git = Command::new("git");
+        crate::tasks::fixture_git::scrub_git_repository_env(&mut git);
+        git
+    }
 
     fn entry(glob: &str) -> Entry {
         Entry {
@@ -369,7 +389,7 @@ mod tests {
     /// actually separates them is git's own message, so that is what is
     /// matched, under `LC_ALL=C` to keep the marker stable when a translation
     /// catalog is installed.
-    fn tracked_files_for_policy(root: &Path) -> Result<Option<String>> {
+    fn tracked_files_for_policy(root: &Path, mut git: Command) -> Result<Option<String>> {
         // `NotFound` from `Command::output` is ambiguous: a missing `git`
         // executable and a missing `current_dir` both surface as ENOENT from
         // the same call, so the spawn error alone cannot tell them apart.
@@ -381,8 +401,8 @@ mod tests {
                 root.to_string_lossy().replace('\\', "/")
             );
         }
-        let output = match std::process::Command::new("git")
-            .arg("ls-files")
+        let output = match git
+            .args(["ls-files", "-z"])
             .current_dir(root)
             .env("LC_ALL", "C")
             .output()
@@ -430,9 +450,12 @@ mod tests {
     /// from "the filter never matches anything".
     fn tracked_offenders(listing: &str) -> Vec<&str> {
         listing
-            .lines()
+            .split('\0')
             .filter(|line| !line.is_empty())
-            .filter(|line| line.split('/').any(|c| SKIP_DIRS_ANY_DEPTH.contains(&c)))
+            .filter(|line| {
+                is_python_bytecode(Path::new(line))
+                    || line.split('/').any(|c| SKIP_DIRS_ANY_DEPTH.contains(&c))
+            })
             .collect()
     }
 
@@ -440,20 +463,39 @@ mod tests {
     fn tracked_offenders_finds_files_under_a_skipped_component() {
         // The positive case the repo itself cannot provide. Without this, a
         // filter that matched nothing would pass the invariant test forever.
-        let listing = "src/main.rs\nfixtures/target/blob.json\ndocs/guide.md\ntarget/out.bin\n";
+        let listing = "src/main.rs\0fixtures/target/blob.json\0docs/guide.md\0target/out.bin\0";
         assert_eq!(
             tracked_offenders(listing),
             vec!["fixtures/target/blob.json", "target/out.bin"]
         );
         // A clean listing must stay clean -- including paths that merely
         // contain the component name as a substring.
-        assert!(tracked_offenders("src/targeting.rs\ndocs/on-target.md\n").is_empty());
+        assert!(tracked_offenders("src/targeting.rs\0docs/on-target.md\0").is_empty());
     }
 
     #[test]
-    fn a_real_git_ls_files_error_is_not_skipped() -> Result<()> {
+    fn only_generated_python_bytecode_is_skipped_and_must_be_untracked() {
+        let cache = "scripts/__pycache__/a\nb.cpython-312.pyc";
+        assert!(is_python_bytecode(Path::new(cache)));
+        assert_eq!(
+            tracked_offenders(&format!("src/main.rs\0{cache}\0")),
+            vec![cache]
+        );
+        for source in [
+            "scripts/a.pyc",
+            "scripts/__pycache__/tool.py",
+            "scripts/__pycache__/notes.txt",
+            "scripts/__pycache__/sub/a.pyc",
+            "scripts/prefix__pycache__/a.pyc",
+        ] {
+            assert!(!is_python_bytecode(Path::new(source)));
+            assert!(tracked_offenders(source).is_empty());
+        }
+    }
+
+    fn temporary_repo() -> Result<Option<tempfile::TempDir>> {
         let temp = tempfile::tempdir()?;
-        let initialized = match std::process::Command::new("git")
+        let initialized = match isolated_git()
             .args(["init", "--quiet"])
             .current_dir(temp.path())
             .env("LC_ALL", "C")
@@ -464,10 +506,8 @@ mod tests {
             // every spawn error here would quietly turn the one test that
             // proves failures are not skipped into a no-op -- the same
             // conflation it exists to catch.
-            Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(()),
-            Err(error) => {
-                anyhow::bail!("failed to spawn `git init` for the corrupt-index case: {error}")
-            }
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+            Err(error) => anyhow::bail!("failed to spawn `git init`: {error}"),
         };
         if !initialized.status.success() {
             anyhow::bail!(
@@ -475,9 +515,37 @@ mod tests {
                 String::from_utf8_lossy(&initialized.stderr).trim()
             );
         }
+        Ok(Some(temp))
+    }
+
+    #[test]
+    fn staging_bytecode_makes_it_a_tracked_offender() -> Result<()> {
+        let Some(temp) = temporary_repo()? else {
+            return Ok(());
+        };
+        let root = temp.path();
+        let cache = "scripts/__pycache__/ci_budget.cpython-312.pyc";
+        fs::create_dir_all(root.join("scripts/__pycache__"))?;
+        fs::write(root.join(cache), "")?;
+        let listing = || tracked_files_for_policy(root, isolated_git())?.context("fixture index");
+        assert!(tracked_offenders(&listing()?).is_empty());
+        let added = isolated_git()
+            .args(["add", "--force", "--", cache])
+            .current_dir(root)
+            .output()?;
+        assert!(added.status.success(), "{added:?}");
+        assert_eq!(tracked_offenders(&listing()?), vec![cache]);
+        Ok(())
+    }
+
+    #[test]
+    fn a_real_git_ls_files_error_is_not_skipped() -> Result<()> {
+        let Some(temp) = temporary_repo()? else {
+            return Ok(());
+        };
         fs::write(temp.path().join(".git/index"), b"corrupt")?;
 
-        let error = tracked_files_for_policy(temp.path())
+        let error = tracked_files_for_policy(temp.path(), isolated_git())
             .expect_err("a corrupt index is a real git failure, not an unevaluable source archive");
         assert!(error.to_string().contains("git ls-files"));
         Ok(())
@@ -520,7 +588,7 @@ mod tests {
     #[test]
     fn source_archive_without_git_is_unevaluable() -> Result<()> {
         let archive = tempfile::tempdir()?;
-        assert!(tracked_files_for_policy(archive.path())?.is_none());
+        assert!(tracked_files_for_policy(archive.path(), isolated_git())?.is_none());
         Ok(())
     }
 
@@ -536,7 +604,7 @@ mod tests {
         let absent = parent.path().join("gone");
         assert!(parent.path().is_dir(), "the parent must exist");
         assert!(!absent.exists(), "only the joined name must be missing");
-        let error = tracked_files_for_policy(&absent)
+        let error = tracked_files_for_policy(&absent, isolated_git())
             .expect_err("a nonexistent root is a caller error, not an unevaluable environment");
         assert!(error.to_string().contains("is not a directory"));
         Ok(())
@@ -559,7 +627,7 @@ mod tests {
             Err(error) if cargo_metadata_is_unavailable(&error) => return Ok(()),
             Err(error) => return Err(error),
         };
-        let Some(listing) = tracked_files_for_policy(&root)? else {
+        let Some(listing) = tracked_files_for_policy(&root, Command::new("git"))? else {
             return Ok(());
         };
         let offenders = tracked_offenders(&listing);

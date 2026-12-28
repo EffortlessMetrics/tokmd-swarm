@@ -4,153 +4,85 @@
 //! code: schema versions, CLI command tables, changelog references, and
 //! docs/schema.json structure.
 
+#[path = "support/docs.rs"]
+mod docs;
+
+use anyhow::{Context, Result};
+use docs::{check_documented_version, read_const_u32, read_json, read_text};
 use std::collections::BTreeSet;
-use std::path::PathBuf;
-
-/// Workspace root (one level above the xtask crate).
-fn workspace_root() -> PathBuf {
-    PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-        .parent()
-        .unwrap()
-        .to_path_buf()
-}
-
-/// Read a `pub const NAME: u32 = N;` value from a Rust source file.
-fn read_const_u32(relative_path: &str, constant_name: &str) -> Option<u32> {
-    let path = workspace_root().join(relative_path);
-    let content = std::fs::read_to_string(&path).ok()?;
-    let pattern = format!("pub const {constant_name}: u32 = ");
-    for line in content.lines() {
-        let trimmed = line.trim();
-        if trimmed.starts_with(&pattern) {
-            let after = &trimmed[pattern.len()..];
-            return after.trim_end_matches(';').trim().parse().ok();
-        }
-    }
-    None
-}
-
-/// Parse the version column for a given constant name from docs/SCHEMA.md table.
-fn schema_md_version(md: &str, constant_name: &str) -> Option<u32> {
-    for line in md.lines() {
-        if line.contains(constant_name) {
-            let cols: Vec<&str> = line.split('|').collect();
-            if cols.len() >= 3 {
-                return cols[2].trim().parse().ok();
-            }
-        }
-    }
-    None
-}
-
-// ---------------------------------------------------------------------------
-// Cached doc content
-// ---------------------------------------------------------------------------
-
-fn schema_md() -> String {
-    std::fs::read_to_string(workspace_root().join("docs/SCHEMA.md"))
-        .expect("docs/SCHEMA.md must exist")
-}
-
-fn schema_json() -> serde_json::Value {
-    let raw = std::fs::read_to_string(workspace_root().join("docs/schema.json"))
-        .expect("docs/schema.json must exist");
-    serde_json::from_str(&raw).expect("docs/schema.json must be valid JSON")
-}
-
-fn wasm_capability_matrix() -> serde_json::Value {
-    let raw = std::fs::read_to_string(workspace_root().join("docs/capabilities/wasm.json"))
-        .expect("docs/capabilities/wasm.json must exist");
-    serde_json::from_str(&raw).expect("docs/capabilities/wasm.json must be valid JSON")
-}
-
-fn web_runner_messages_js() -> String {
-    std::fs::read_to_string(workspace_root().join("web/runner/messages.js"))
-        .expect("web/runner/messages.js must exist")
-}
-
-fn readme_md() -> String {
-    std::fs::read_to_string(workspace_root().join("README.md")).expect("README.md must exist")
-}
-
-fn reference_cli_md() -> String {
-    std::fs::read_to_string(workspace_root().join("docs/reference-cli.md"))
-        .expect("docs/reference-cli.md must exist")
-}
-
-fn changelog_md() -> String {
-    std::fs::read_to_string(workspace_root().join("CHANGELOG.md")).expect("CHANGELOG.md must exist")
-}
-
-fn cargo_toml() -> String {
-    std::fs::read_to_string(workspace_root().join("Cargo.toml")).expect("Cargo.toml must exist")
-}
 
 // ===========================================================================
 // 1. docs/SCHEMA.md mentions all current schema version constants
 // ===========================================================================
 
 #[test]
-fn schema_md_mentions_schema_version() {
-    let md = schema_md();
+fn schema_md_mentions_schema_version() -> Result<()> {
+    let md = read_text("docs/SCHEMA.md")?;
     assert!(
         md.contains("`SCHEMA_VERSION`"),
         "docs/SCHEMA.md must mention SCHEMA_VERSION"
     );
+    Ok(())
 }
 
 #[test]
-fn schema_md_mentions_analysis_schema_version() {
-    let md = schema_md();
+fn schema_md_mentions_analysis_schema_version() -> Result<()> {
+    let md = read_text("docs/SCHEMA.md")?;
     assert!(
         md.contains("`ANALYSIS_SCHEMA_VERSION`"),
         "docs/SCHEMA.md must mention ANALYSIS_SCHEMA_VERSION"
     );
+    Ok(())
 }
 
 #[test]
-fn schema_md_mentions_cockpit_schema_version() {
-    let md = schema_md();
+fn schema_md_mentions_cockpit_schema_version() -> Result<()> {
+    let md = read_text("docs/SCHEMA.md")?;
     assert!(
         md.contains("`COCKPIT_SCHEMA_VERSION`"),
         "docs/SCHEMA.md must mention COCKPIT_SCHEMA_VERSION"
     );
+    Ok(())
 }
 
 #[test]
-fn schema_md_mentions_handoff_schema_version() {
-    let md = schema_md();
+fn schema_md_mentions_handoff_schema_version() -> Result<()> {
+    let md = read_text("docs/SCHEMA.md")?;
     assert!(
         md.contains("`HANDOFF_SCHEMA_VERSION`"),
         "docs/SCHEMA.md must mention HANDOFF_SCHEMA_VERSION"
     );
+    Ok(())
 }
 
 #[test]
-fn schema_md_mentions_context_schema_version() {
-    let md = schema_md();
+fn schema_md_mentions_context_schema_version() -> Result<()> {
+    let md = read_text("docs/SCHEMA.md")?;
     assert!(
         md.contains("`CONTEXT_SCHEMA_VERSION`"),
         "docs/SCHEMA.md must mention CONTEXT_SCHEMA_VERSION"
     );
+    Ok(())
 }
 
 #[test]
-fn schema_md_mentions_context_bundle_schema_version() {
-    let md = schema_md();
+fn schema_md_mentions_context_bundle_schema_version() -> Result<()> {
+    let md = read_text("docs/SCHEMA.md")?;
     assert!(
         md.contains("`CONTEXT_BUNDLE_SCHEMA_VERSION`"),
         "docs/SCHEMA.md must mention CONTEXT_BUNDLE_SCHEMA_VERSION"
     );
+    Ok(())
 }
 
 #[test]
-fn schema_md_mentions_tool_schema_version() {
-    let md = schema_md();
+fn schema_md_mentions_tool_schema_version() -> Result<()> {
+    let md = read_text("docs/SCHEMA.md")?;
     assert!(
         md.contains("`TOOL_SCHEMA_VERSION`"),
         "docs/SCHEMA.md must mention TOOL_SCHEMA_VERSION"
     );
+    Ok(())
 }
 
 // ===========================================================================
@@ -158,114 +90,61 @@ fn schema_md_mentions_tool_schema_version() {
 // ===========================================================================
 
 #[test]
-fn schema_md_core_version_matches_source() {
-    let src = read_const_u32("crates/tokmd-types/src/lib.rs", "SCHEMA_VERSION")
-        .expect("SCHEMA_VERSION not found in source");
-    let doc = schema_md_version(&schema_md(), "`SCHEMA_VERSION`")
-        .expect("SCHEMA_VERSION not found in SCHEMA.md");
-    assert_eq!(src, doc, "SCHEMA_VERSION: source={src} != SCHEMA.md={doc}");
+fn schema_md_core_version_matches_source() -> Result<()> {
+    check_documented_version("crates/tokmd-types/src/lib.rs", "SCHEMA_VERSION")
 }
 
 #[test]
-fn schema_md_analysis_version_matches_source() {
-    let src = read_const_u32(
+fn schema_md_analysis_version_matches_source() -> Result<()> {
+    check_documented_version(
         "crates/tokmd-analysis-types/src/lib.rs",
         "ANALYSIS_SCHEMA_VERSION",
     )
-    .expect("ANALYSIS_SCHEMA_VERSION not found in source");
-    let doc = schema_md_version(&schema_md(), "`ANALYSIS_SCHEMA_VERSION`")
-        .expect("ANALYSIS_SCHEMA_VERSION not found in SCHEMA.md");
-    assert_eq!(
-        src, doc,
-        "ANALYSIS_SCHEMA_VERSION: source={src} != SCHEMA.md={doc}"
-    );
 }
 
 #[test]
-fn schema_md_cockpit_version_matches_source() {
-    let src = read_const_u32(
+fn schema_md_cockpit_version_matches_source() -> Result<()> {
+    check_documented_version(
         "crates/tokmd-types/src/cockpit.rs",
         "COCKPIT_SCHEMA_VERSION",
     )
-    .expect("COCKPIT_SCHEMA_VERSION not found in source");
-    let doc = schema_md_version(&schema_md(), "`COCKPIT_SCHEMA_VERSION`")
-        .expect("COCKPIT_SCHEMA_VERSION not found in SCHEMA.md");
-    assert_eq!(
-        src, doc,
-        "COCKPIT_SCHEMA_VERSION: source={src} != SCHEMA.md={doc}"
-    );
 }
 
 #[test]
-fn schema_md_handoff_version_matches_source() {
-    let src = read_const_u32(
+fn schema_md_handoff_version_matches_source() -> Result<()> {
+    check_documented_version(
         "crates/tokmd-types/src/context.rs",
         "HANDOFF_SCHEMA_VERSION",
     )
-    .expect("HANDOFF_SCHEMA_VERSION not found in source");
-    let doc = schema_md_version(&schema_md(), "`HANDOFF_SCHEMA_VERSION`")
-        .expect("HANDOFF_SCHEMA_VERSION not found in SCHEMA.md");
-    assert_eq!(
-        src, doc,
-        "HANDOFF_SCHEMA_VERSION: source={src} != SCHEMA.md={doc}"
-    );
 }
 
 #[test]
-fn schema_md_context_version_matches_source() {
-    let src = read_const_u32(
+fn schema_md_context_version_matches_source() -> Result<()> {
+    check_documented_version(
         "crates/tokmd-types/src/context.rs",
         "CONTEXT_SCHEMA_VERSION",
     )
-    .expect("CONTEXT_SCHEMA_VERSION not found in source");
-    let doc = schema_md_version(&schema_md(), "`CONTEXT_SCHEMA_VERSION`")
-        .expect("CONTEXT_SCHEMA_VERSION not found in SCHEMA.md");
-    assert_eq!(
-        src, doc,
-        "CONTEXT_SCHEMA_VERSION: source={src} != SCHEMA.md={doc}"
-    );
 }
 
 #[test]
-fn schema_md_context_bundle_version_matches_source() {
-    let src = read_const_u32(
+fn schema_md_context_bundle_version_matches_source() -> Result<()> {
+    check_documented_version(
         "crates/tokmd-types/src/context.rs",
         "CONTEXT_BUNDLE_SCHEMA_VERSION",
     )
-    .expect("CONTEXT_BUNDLE_SCHEMA_VERSION not found in source");
-    let doc = schema_md_version(&schema_md(), "`CONTEXT_BUNDLE_SCHEMA_VERSION`")
-        .expect("CONTEXT_BUNDLE_SCHEMA_VERSION not found in SCHEMA.md");
-    assert_eq!(
-        src, doc,
-        "CONTEXT_BUNDLE_SCHEMA_VERSION: source={src} != SCHEMA.md={doc}"
-    );
 }
 
 #[test]
-fn schema_md_baseline_version_matches_source() {
-    let src = read_const_u32(
+fn schema_md_baseline_version_matches_source() -> Result<()> {
+    check_documented_version(
         "crates/tokmd-analysis-types/src/baseline.rs",
         "BASELINE_VERSION",
     )
-    .expect("BASELINE_VERSION not found in source");
-    let doc = schema_md_version(&schema_md(), "`BASELINE_VERSION`")
-        .expect("BASELINE_VERSION not found in SCHEMA.md");
-    assert_eq!(
-        src, doc,
-        "BASELINE_VERSION: source={src} != SCHEMA.md={doc}"
-    );
 }
 
 #[test]
-fn schema_md_tool_version_matches_source() {
-    let src = read_const_u32("crates/tokmd/src/tool_schema.rs", "TOOL_SCHEMA_VERSION")
-        .expect("TOOL_SCHEMA_VERSION not found in source");
-    let doc = schema_md_version(&schema_md(), "`TOOL_SCHEMA_VERSION`")
-        .expect("TOOL_SCHEMA_VERSION not found in SCHEMA.md");
-    assert_eq!(
-        src, doc,
-        "TOOL_SCHEMA_VERSION: source={src} != SCHEMA.md={doc}"
-    );
+fn schema_md_tool_version_matches_source() -> Result<()> {
+    check_documented_version("crates/tokmd/src/tool_schema.rs", "TOOL_SCHEMA_VERSION")
 }
 
 // ===========================================================================
@@ -273,19 +152,23 @@ fn schema_md_tool_version_matches_source() {
 // ===========================================================================
 
 #[test]
-fn schema_json_is_draft7() {
-    let json = schema_json();
+fn schema_json_is_draft7() -> Result<()> {
+    let json = read_json("docs/schema.json")?;
     assert_eq!(
-        json["$schema"].as_str().unwrap_or(""),
-        "http://json-schema.org/draft-07/schema#",
+        json.get("$schema").and_then(serde_json::Value::as_str),
+        Some("http://json-schema.org/draft-07/schema#"),
         "docs/schema.json must declare JSON Schema Draft 7"
     );
+    Ok(())
 }
 
 #[test]
-fn schema_json_has_required_receipt_definitions() {
-    let json = schema_json();
-    let defs = json["definitions"].as_object().expect("definitions object");
+fn schema_json_has_required_receipt_definitions() -> Result<()> {
+    let json = read_json("docs/schema.json")?;
+    let defs = json
+        .get("definitions")
+        .and_then(serde_json::Value::as_object)
+        .context("docs/schema.json missing definitions object")?;
     let required = [
         "LangReceipt",
         "ModuleReceipt",
@@ -299,35 +182,32 @@ fn schema_json_has_required_receipt_definitions() {
             "docs/schema.json missing definition for {name}"
         );
     }
-}
-
-fn baseline_schema_json() -> serde_json::Value {
-    let raw = std::fs::read_to_string(workspace_root().join("docs/baseline.schema.json"))
-        .expect("docs/baseline.schema.json must exist");
-    serde_json::from_str(&raw).expect("docs/baseline.schema.json must be valid JSON")
+    Ok(())
 }
 
 #[test]
-fn baseline_schema_json_version_matches_source() {
-    let json = baseline_schema_json();
+fn baseline_schema_json_version_matches_source() -> Result<()> {
+    let json = read_json("docs/baseline.schema.json")?;
     let src = read_const_u32(
         "crates/tokmd-analysis-types/src/baseline.rs",
         "BASELINE_VERSION",
-    )
-    .expect("BASELINE_VERSION not found in source");
-    let json_ver = json["properties"]["baseline_version"]["const"]
-        .as_u64()
-        .expect("baseline_version const must be a number");
+    )?;
+    let json_ver = json
+        .pointer("/properties/baseline_version/const")
+        .and_then(serde_json::Value::as_u64)
+        .context("docs/baseline.schema.json baseline_version const must be an unsigned integer")?;
 
     assert_eq!(
-        json_ver as u32, src,
+        json_ver,
+        u64::from(src),
         "baseline.schema.json baseline_version ({json_ver}) != BASELINE_VERSION ({src})"
     );
+    Ok(())
 }
 
 #[test]
-fn schema_json_receipt_versions_match_source() {
-    let json = schema_json();
+fn schema_json_receipt_versions_match_source() -> Result<()> {
+    let json = read_json("docs/schema.json")?;
     let cases: &[(&str, &str, &str)] = &[
         (
             "LangReceipt",
@@ -356,16 +236,25 @@ fn schema_json_receipt_versions_match_source() {
         ),
     ];
     for (def_name, file, const_name) in cases {
-        let src = read_const_u32(file, const_name)
-            .unwrap_or_else(|| panic!("{const_name} not found in {file}"));
-        let json_ver = json["definitions"][def_name]["properties"]["schema_version"]["const"]
-            .as_u64()
-            .unwrap_or(0) as u32;
+        let src = read_const_u32(file, const_name)?;
+        let json_ver = json
+            .pointer(&format!(
+                "/definitions/{def_name}/properties/schema_version/const"
+            ))
+            .and_then(serde_json::Value::as_u64)
+            .with_context(|| {
+                format!(
+                    "docs/schema.json {def_name}.schema_version const must be an unsigned integer"
+                )
+            })?;
+
         assert_eq!(
-            json_ver, src,
+            json_ver,
+            u64::from(src),
             "schema.json {def_name}.schema_version ({json_ver}) != {const_name} ({src})"
         );
     }
+    Ok(())
 }
 
 // ===========================================================================
@@ -373,18 +262,19 @@ fn schema_json_receipt_versions_match_source() {
 // ===========================================================================
 
 #[test]
-fn wasm_capability_matrix_declares_required_commands_and_fields() {
-    let matrix = wasm_capability_matrix();
+fn wasm_capability_matrix_declares_required_commands_and_fields() -> Result<()> {
+    let matrix = read_json("docs/capabilities/wasm.json")?;
     assert_eq!(
-        matrix["version"].as_u64(),
+        matrix.get("version").and_then(serde_json::Value::as_u64),
         Some(1),
         "WASM capability matrix version should be 1"
     );
 
-    let commands = matrix["commands"]
-        .as_object()
-        .expect("docs/capabilities/wasm.json commands must be an object");
-    let required_commands = readme_command_names(&readme_md());
+    let commands = matrix
+        .get("commands")
+        .and_then(serde_json::Value::as_object)
+        .context("docs/capabilities/wasm.json commands must be an object")?;
+    let required_commands = readme_command_names(&read_text("README.md")?);
     let required_fields = [
         "browser_safe",
         "rootless_safe",
@@ -398,10 +288,10 @@ fn wasm_capability_matrix_declares_required_commands_and_fields() {
     for command in &required_commands {
         let entry = commands
             .get(command.as_str())
-            .unwrap_or_else(|| panic!("WASM capability matrix missing command {command}"));
+            .with_context(|| format!("WASM capability matrix missing command {command}"))?;
         let object = entry
             .as_object()
-            .unwrap_or_else(|| panic!("WASM capability entry {command} must be an object"));
+            .with_context(|| format!("WASM capability entry {command} must be an object"))?;
         for field in required_fields {
             assert!(
                 object.contains_key(field),
@@ -409,15 +299,19 @@ fn wasm_capability_matrix_declares_required_commands_and_fields() {
             );
         }
     }
+    Ok(())
 }
 
 #[test]
-fn wasm_capability_matrix_matches_readme_command_surface() {
-    let matrix = wasm_capability_matrix();
-    let commands = matrix["commands"]
-        .as_object()
-        .expect("docs/capabilities/wasm.json commands must be an object");
-    let documented: BTreeSet<String> = readme_command_names(&readme_md()).into_iter().collect();
+fn wasm_capability_matrix_matches_readme_command_surface() -> Result<()> {
+    let matrix = read_json("docs/capabilities/wasm.json")?;
+    let commands = matrix
+        .get("commands")
+        .and_then(serde_json::Value::as_object)
+        .context("docs/capabilities/wasm.json commands must be an object")?;
+    let documented: BTreeSet<String> = readme_command_names(&read_text("README.md")?)
+        .into_iter()
+        .collect();
     let matrix_commands: BTreeSet<String> = commands.keys().cloned().collect();
 
     assert!(
@@ -438,14 +332,16 @@ fn wasm_capability_matrix_matches_readme_command_surface() {
             "WASM capability matrix lists undocumented command {command}"
         );
     }
+    Ok(())
 }
 
 #[test]
-fn wasm_capability_matrix_uses_allowed_values() {
-    let matrix = wasm_capability_matrix();
-    let commands = matrix["commands"]
-        .as_object()
-        .expect("docs/capabilities/wasm.json commands must be an object");
+fn wasm_capability_matrix_uses_allowed_values() -> Result<()> {
+    let matrix = read_json("docs/capabilities/wasm.json")?;
+    let commands = matrix
+        .get("commands")
+        .and_then(serde_json::Value::as_object)
+        .context("docs/capabilities/wasm.json commands must be an object")?;
     let capability_fields = [
         "browser_safe",
         "rootless_safe",
@@ -459,11 +355,11 @@ fn wasm_capability_matrix_uses_allowed_values() {
     for (command, entry) in commands {
         let object = entry
             .as_object()
-            .unwrap_or_else(|| panic!("WASM capability entry {command} must be an object"));
+            .with_context(|| format!("WASM capability entry {command} must be an object"))?;
         for field in capability_fields {
             let value = object
                 .get(field)
-                .unwrap_or_else(|| panic!("WASM capability entry {command} missing {field}"));
+                .with_context(|| format!("WASM capability entry {command} missing {field}"))?;
             let allowed =
                 value.is_boolean() || matches!(value.as_str(), Some("partial" | "native_only"));
             assert!(
@@ -472,10 +368,11 @@ fn wasm_capability_matrix_uses_allowed_values() {
             );
         }
     }
+    Ok(())
 }
 
-fn browser_runner_supported_modes() -> BTreeSet<String> {
-    let js = web_runner_messages_js();
+fn browser_runner_supported_modes() -> Result<BTreeSet<String>> {
+    let js = read_text("web/runner/messages.js")?;
     let mut modes = BTreeSet::new();
     let mut in_supported_modes = false;
 
@@ -507,16 +404,17 @@ fn browser_runner_supported_modes() -> BTreeSet<String> {
         !modes.is_empty(),
         "web/runner/messages.js SUPPORTED_MODES must not be empty"
     );
-    modes
+    Ok(modes)
 }
 
 #[test]
-fn wasm_capability_matrix_browser_safe_matches_current_runner_modes() {
-    let matrix = wasm_capability_matrix();
-    let commands = matrix["commands"]
-        .as_object()
-        .expect("docs/capabilities/wasm.json commands must be an object");
-    let supported_modes = browser_runner_supported_modes();
+fn wasm_capability_matrix_browser_safe_matches_current_runner_modes() -> Result<()> {
+    let matrix = read_json("docs/capabilities/wasm.json")?;
+    let commands = matrix
+        .get("commands")
+        .and_then(serde_json::Value::as_object)
+        .context("docs/capabilities/wasm.json commands must be an object")?;
+    let supported_modes = browser_runner_supported_modes()?;
 
     for mode in &supported_modes {
         assert!(
@@ -528,13 +426,13 @@ fn wasm_capability_matrix_browser_safe_matches_current_runner_modes() {
     for (command, entry) in commands {
         let object = entry
             .as_object()
-            .unwrap_or_else(|| panic!("WASM capability entry {command} must be an object"));
+            .with_context(|| format!("WASM capability entry {command} must be an object"))?;
         let browser_safe = object
             .get("browser_safe")
-            .unwrap_or_else(|| panic!("WASM capability entry {command} missing browser_safe"));
+            .with_context(|| format!("WASM capability entry {command} missing browser_safe"))?;
         let native_only = object
             .get("native_only")
-            .unwrap_or_else(|| panic!("WASM capability entry {command} missing native_only"));
+            .with_context(|| format!("WASM capability entry {command} missing native_only"))?;
 
         if supported_modes.contains(command) {
             let runnable =
@@ -564,16 +462,23 @@ fn wasm_capability_matrix_browser_safe_matches_current_runner_modes() {
 
     for mode in ["lang", "module", "export"] {
         assert_eq!(
-            commands[mode]["browser_safe"].as_bool(),
+            commands
+                .get(mode)
+                .and_then(|row| row.get("browser_safe"))
+                .and_then(serde_json::Value::as_bool),
             Some(true),
             "{mode} should be fully browser-safe in the current runner"
         );
     }
     assert_eq!(
-        commands["analyze"]["browser_safe"].as_str(),
+        commands
+            .get("analyze")
+            .and_then(|row| row.get("browser_safe"))
+            .and_then(serde_json::Value::as_str),
         Some("partial"),
         "analyze is browser-safe only for supported runner presets"
     );
+    Ok(())
 }
 
 /// Parse a `const NAME: &[&str] = &["a", "b"];` string-slice literal from a Rust
@@ -582,15 +487,15 @@ fn wasm_capability_matrix_browser_safe_matches_current_runner_modes() {
 ///
 /// The declaration may span multiple lines; collection starts at the `= &[`
 /// opener and stops at the closing `];`.
-fn read_str_slice_const(relative_path: &str, constant_name: &str) -> Option<Vec<String>> {
-    let path = workspace_root().join(relative_path);
-    let content = std::fs::read_to_string(&path).ok()?;
+fn read_str_slice_const(relative_path: &str, constant_name: &str) -> Result<Vec<String>> {
+    let content = read_text(relative_path)?;
     let opener = format!("const {constant_name}: &[&str] = &[");
-
-    let start = content.find(&opener)? + opener.len();
-    let rest = content.get(start..)?;
-    let end = rest.find("];")?;
-    let body = rest.get(..end)?;
+    let (_, rest) = content
+        .split_once(&opener)
+        .with_context(|| format!("missing {constant_name} in {relative_path}"))?;
+    let (body, _) = rest
+        .split_once("];")
+        .with_context(|| format!("unterminated {constant_name} in {relative_path}"))?;
 
     let mut values = Vec::new();
     let mut chars = body.chars().peekable();
@@ -607,23 +512,23 @@ fn read_str_slice_const(relative_path: &str, constant_name: &str) -> Option<Vec<
         }
         values.push(token);
     }
-    Some(values)
+    Ok(values)
 }
 
 /// Resolve a JSON pointer in the capability matrix to a `Vec<String>`, failing
 /// with a descriptive error instead of panicking so the meta-tests stay free of
 /// panic-family calls (`expect` / unchecked indexing).
-fn matrix_string_array(matrix: &serde_json::Value, pointer: &str) -> Result<Vec<String>, String> {
+fn matrix_string_array(matrix: &serde_json::Value, pointer: &str) -> Result<Vec<String>> {
     matrix
         .pointer(pointer)
         .and_then(serde_json::Value::as_array)
-        .ok_or_else(|| format!("wasm.json {pointer} must be an array"))?
+        .with_context(|| format!("wasm.json {pointer} must be an array"))?
         .iter()
         .map(|value| {
             value
                 .as_str()
                 .map(str::to_string)
-                .ok_or_else(|| format!("wasm.json {pointer} entries must be strings"))
+                .with_context(|| format!("wasm.json {pointer} entries must be strings"))
         })
         .collect()
 }
@@ -638,16 +543,15 @@ fn matrix_string_array(matrix: &serde_json::Value, pointer: &str) -> Result<Vec<
 /// matrix, so widening or narrowing rootless presets cannot silently leave the
 /// docs stale.
 #[test]
-fn wasm_capability_matrix_analyze_presets_match_wasm_rootless_constant() -> Result<(), String> {
+fn wasm_capability_matrix_analyze_presets_match_wasm_rootless_constant() -> Result<()> {
     let source_presets =
-        read_str_slice_const("crates/tokmd-wasm/src/lib.rs", "ROOTLESS_ANALYZE_PRESETS")
-            .ok_or("ROOTLESS_ANALYZE_PRESETS not found in crates/tokmd-wasm/src/lib.rs")?;
+        read_str_slice_const("crates/tokmd-wasm/src/lib.rs", "ROOTLESS_ANALYZE_PRESETS")?;
     assert!(
         !source_presets.is_empty(),
         "ROOTLESS_ANALYZE_PRESETS must declare at least one preset"
     );
 
-    let matrix = wasm_capability_matrix();
+    let matrix = read_json("docs/capabilities/wasm.json")?;
     let doc_presets = matrix_string_array(&matrix, "/commands/analyze/browser_analyze_presets")?;
 
     assert_eq!(
@@ -662,12 +566,12 @@ fn wasm_capability_matrix_analyze_presets_match_wasm_rootless_constant() -> Resu
 /// byte-mode shape the spec fixes: browser-safe, `archive-zip` gated,
 /// `zip_bytes` input, and a `supported_modes` array.
 #[test]
-fn wasm_capability_matrix_declares_bytes_binding_shape() -> Result<(), String> {
-    let matrix = wasm_capability_matrix();
+fn wasm_capability_matrix_declares_bytes_binding_shape() -> Result<()> {
+    let matrix = read_json("docs/capabilities/wasm.json")?;
     let binding = matrix
         .pointer("/bindings/runJsonBytes")
         .and_then(serde_json::Value::as_object)
-        .ok_or("wasm.json bindings.runJsonBytes must be an object")?;
+        .context("wasm.json bindings.runJsonBytes must be an object")?;
 
     assert_eq!(
         binding
@@ -714,8 +618,8 @@ fn wasm_capability_matrix_declares_bytes_binding_shape() -> Result<(), String> {
 /// flipping `analyze` to native would fail this check until `supported_modes`
 /// is reconciled.
 #[test]
-fn wasm_capability_matrix_bytes_binding_modes_match_browser_scan_modes() -> Result<(), String> {
-    let matrix = wasm_capability_matrix();
+fn wasm_capability_matrix_bytes_binding_modes_match_browser_scan_modes() -> Result<()> {
+    let matrix = read_json("docs/capabilities/wasm.json")?;
 
     let supported_modes: BTreeSet<String> =
         matrix_string_array(&matrix, "/bindings/runJsonBytes/supported_modes")?
@@ -725,7 +629,7 @@ fn wasm_capability_matrix_bytes_binding_modes_match_browser_scan_modes() -> Resu
     let commands = matrix
         .pointer("/commands")
         .and_then(serde_json::Value::as_object)
-        .ok_or("docs/capabilities/wasm.json commands must be an object")?;
+        .context("docs/capabilities/wasm.json commands must be an object")?;
     let browser_scan_modes: BTreeSet<String> = commands
         .iter()
         .filter(|(_, entry)| {
@@ -762,9 +666,8 @@ fn readme_command_names(readme: &str) -> Vec<String> {
             continue;
         }
         if in_table && line.starts_with('|') {
-            let cols: Vec<&str> = line.split('|').collect();
-            if cols.len() >= 2 {
-                let cmd_cell = cols[1].trim().replace('`', "");
+            if let Some(cell) = line.split('|').nth(1) {
+                let cmd_cell = cell.trim().replace('`', "");
                 // e.g. "tokmd module" -> "module", "tokmd" -> "lang"
                 let name = cmd_cell
                     .strip_prefix("tokmd ")
@@ -780,9 +683,9 @@ fn readme_command_names(readme: &str) -> Vec<String> {
 }
 
 #[test]
-fn readme_commands_table_matches_reference_cli() {
-    let readme = readme_md();
-    let ref_cli = reference_cli_md();
+fn readme_commands_table_matches_reference_cli() -> Result<()> {
+    let readme = read_text("README.md")?;
+    let ref_cli = read_text("docs/reference-cli.md")?;
     let cmds = readme_command_names(&readme);
     assert!(!cmds.is_empty(), "Failed to parse commands from README.md");
 
@@ -796,6 +699,7 @@ fn readme_commands_table_matches_reference_cli() {
             "README.md lists `tokmd {cmd}` but docs/reference-cli.md has no section for it"
         );
     }
+    Ok(())
 }
 
 // ===========================================================================
@@ -803,73 +707,74 @@ fn readme_commands_table_matches_reference_cli() {
 // ===========================================================================
 
 #[test]
-fn reference_cli_global_args_header_exists() {
-    let content = reference_cli_md();
+fn reference_cli_global_args_header_exists() -> Result<()> {
+    let content = read_text("docs/reference-cli.md")?;
     assert!(
         content.contains("## Global Arguments"),
         "docs/reference-cli.md must have a Global Arguments section"
     );
+    Ok(())
 }
 
 #[test]
-fn reference_cli_commands_section_exists() {
-    let content = reference_cli_md();
+fn reference_cli_commands_section_exists() -> Result<()> {
+    let content = read_text("docs/reference-cli.md")?;
     assert!(
         content.contains("## Commands"),
         "docs/reference-cli.md must have a Commands section"
     );
+    Ok(())
 }
 
 // ===========================================================================
 // 7. CHANGELOG.md mentions the latest workspace version
 // ===========================================================================
 
-fn workspace_version() -> String {
-    let content = cargo_toml();
-    for line in content.lines() {
-        let trimmed = line.trim();
-        if trimmed.starts_with("version = \"") && trimmed.ends_with('"') {
-            return trimmed
-                .strip_prefix("version = \"")
-                .unwrap()
-                .trim_end_matches('"')
-                .to_string();
-        }
-    }
-    panic!("Could not find version in workspace Cargo.toml");
+fn workspace_version() -> Result<String> {
+    let manifest: toml::Value = toml::from_str(&read_text("Cargo.toml")?)?;
+    manifest
+        .get("workspace")
+        .and_then(|workspace| workspace.get("package"))
+        .and_then(|package| package.get("version"))
+        .and_then(toml::Value::as_str)
+        .map(str::to_owned)
+        .context("missing workspace.package.version in Cargo.toml")
 }
 
 #[test]
-fn changelog_mentions_latest_version() {
-    let cl = changelog_md();
-    let ver = workspace_version();
+fn changelog_mentions_latest_version() -> Result<()> {
+    let cl = read_text("CHANGELOG.md")?;
+    let ver = workspace_version()?;
     assert!(
         cl.contains(&ver),
         "CHANGELOG.md should mention the latest workspace version ({ver})"
     );
+    Ok(())
 }
 
 #[test]
-fn changelog_has_unreleased_section() {
-    let cl = changelog_md();
+fn changelog_has_unreleased_section() -> Result<()> {
+    let cl = read_text("CHANGELOG.md")?;
     assert!(
         cl.contains("## [Unreleased]"),
         "CHANGELOG.md should have an [Unreleased] section"
     );
+    Ok(())
 }
 
 #[test]
-fn changelog_follows_keepachangelog() {
-    let cl = changelog_md();
+fn changelog_follows_keepachangelog() -> Result<()> {
+    let cl = read_text("CHANGELOG.md")?;
     assert!(
         cl.contains("keepachangelog.com"),
         "CHANGELOG.md should reference keepachangelog.com"
     );
+    Ok(())
 }
 
 #[test]
-fn changelog_documents_extended_schema_versions() {
-    let cl = changelog_md();
+fn changelog_documents_extended_schema_versions() -> Result<()> {
+    let cl = read_text("CHANGELOG.md")?;
     let cases = [
         (
             "crates/tokmd-types/src/cockpit.rs",
@@ -891,15 +796,13 @@ fn changelog_documents_extended_schema_versions() {
     ];
 
     for (path, name) in cases {
-        let current = read_const_u32(path, name);
-        assert!(current.is_some(), "{name} not found in source");
-        if let Some(current) = current {
-            assert!(
-                cl.contains(&format!("{name} = {current}")),
-                "CHANGELOG.md should mention {name} = {current}"
-            );
-        }
+        let current = read_const_u32(path, name)?;
+        assert!(
+            cl.contains(&format!("{name} = {current}")),
+            "CHANGELOG.md should mention {name} = {current}"
+        );
     }
+    Ok(())
 }
 
 // ===========================================================================
@@ -907,11 +810,11 @@ fn changelog_documents_extended_schema_versions() {
 // ===========================================================================
 
 #[test]
-fn readme_and_reference_cli_list_same_subcommands() {
-    let readme = readme_md();
+fn readme_and_reference_cli_list_same_subcommands() -> Result<()> {
+    let readme = read_text("README.md")?;
     let readme_cmds = readme_command_names(&readme);
 
-    let ref_cli = reference_cli_md();
+    let ref_cli = read_text("docs/reference-cli.md")?;
     // Extract subcommand names from reference-cli.md section headers
     let mut ref_cmds: Vec<String> = Vec::new();
     for line in ref_cli.lines() {
@@ -938,18 +841,17 @@ fn readme_and_reference_cli_list_same_subcommands() {
             "README.md lists `{cmd}` but reference-cli.md has no section for it"
         );
     }
+    Ok(())
 }
 
 #[test]
-fn gate_user_docs_use_current_input_shape() {
-    let start_here = std::fs::read_to_string(workspace_root().join("docs/start-here.md"))
-        .expect("docs/start-here.md must exist");
-    let troubleshooting = std::fs::read_to_string(workspace_root().join("docs/troubleshooting.md"))
-        .expect("docs/troubleshooting.md must exist");
+fn gate_user_docs_use_current_input_shape() -> Result<()> {
+    let start_here = read_text("docs/start-here.md")?;
+    let troubleshooting = read_text("docs/troubleshooting.md")?;
 
     assert!(
-        start_here.contains("tokmd gate .runs/current/receipt.json --policy tokmd-gate.toml"),
-        "start-here should show gate INPUT as a positional receipt path"
+        start_here.contains("tokmd gate .runs/current/analysis.json --policy tokmd-gate.toml"),
+        "start-here should gate the saved analysis metrics, not the run manifest"
     );
     assert!(
         !start_here.contains("tokmd gate --receipt"),
@@ -967,4 +869,5 @@ fn gate_user_docs_use_current_input_shape() {
         !troubleshooting.contains("tokmd gate --policy .tokmd-gates.toml -v"),
         "troubleshooting should not put global -v after the gate subcommand"
     );
+    Ok(())
 }

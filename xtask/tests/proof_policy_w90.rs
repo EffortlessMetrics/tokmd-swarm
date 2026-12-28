@@ -1,39 +1,55 @@
+#[path = "support/xtask.rs"]
+mod xtask_cli;
+use anyhow::{Context, Result};
+use serde_json::{Value as Json, json};
+use xtask_cli::run_xtask;
+
 use std::collections::BTreeSet;
 use std::fs;
 use std::path::PathBuf;
-use std::process::Command;
 
 fn workspace_root() -> PathBuf {
-    let manifest_dir = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
-    manifest_dir.parent().unwrap().to_path_buf()
+    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("..")
 }
 
-fn run_xtask(args: &[&str]) -> (String, String, bool) {
-    let root = workspace_root();
-    let output = Command::new("cargo")
-        .arg("run")
-        .arg("-q")
-        .arg("-p")
-        .arg("xtask")
-        .arg("--")
-        .args(args)
-        .current_dir(&root)
-        .output()
-        .expect("failed to run cargo xtask");
-    let stdout = String::from_utf8_lossy(&output.stdout).to_string();
-    let stderr = String::from_utf8_lossy(&output.stderr).to_string();
-    (stdout, stderr, output.status.success())
+fn repo_policy() -> Result<toml::Value> {
+    let path = workspace_root().join("ci").join("proof.toml");
+    let policy = fs::read_to_string(&path).with_context(|| format!("read {}", path.display()))?;
+    toml::from_str(&policy).context("parse ci/proof.toml")
 }
 
-fn repo_policy() -> toml::Value {
-    let policy_path = workspace_root().join("ci").join("proof.toml");
-    let policy = fs::read_to_string(policy_path).expect("repo proof policy should be readable");
-    toml::from_str(&policy).expect("repo proof policy should be valid TOML")
+fn policy_scopes(policy: &toml::Value) -> Result<&[toml::Value]> {
+    let scopes = policy
+        .get("scope")
+        .and_then(toml::Value::as_array)
+        .context("policy scope array")?;
+    Ok(scopes)
+}
+
+fn scope_items<'a>(
+    scopes: &'a [toml::Value],
+    name: &str,
+    field: &str,
+) -> Result<BTreeSet<&'a str>> {
+    let scope = scopes
+        .iter()
+        .find(|scope| scope.get("name").and_then(toml::Value::as_str) == Some(name))
+        .with_context(|| format!("missing scope {name}"))?;
+    scope
+        .get(field)
+        .and_then(toml::Value::as_array)
+        .with_context(|| format!("missing {name}.{field} array"))?
+        .iter()
+        .map(|item| {
+            item.as_str()
+                .with_context(|| format!("non-string {name}.{field} entry"))
+        })
+        .collect()
 }
 
 #[test]
-fn proof_policy_check_accepts_repo_policy() {
-    let (stdout, stderr, success) = run_xtask(&["proof-policy", "--check"]);
+fn proof_policy_check_accepts_repo_policy() -> std::io::Result<()> {
+    let (stdout, stderr, success) = run_xtask(&["proof-policy", "--check"])?;
 
     assert!(success, "proof-policy --check failed. stderr: {stderr}");
     assert!(stdout.contains("Proof policy OK"), "stdout: {stdout}");
@@ -66,28 +82,68 @@ fn proof_policy_check_accepts_repo_policy() {
         stdout.contains("pr-artifact-fast-proof-run"),
         "stdout: {stdout}"
     );
+    Ok(())
 }
 
 #[test]
-fn proof_policy_help_mentions_json_output() {
-    let (stdout, stderr, success) = run_xtask(&["proof-policy", "--help"]);
+fn proof_policy_help_mentions_json_output() -> std::io::Result<()> {
+    let (stdout, stderr, success) = run_xtask(&["proof-policy", "--help"])?;
 
     assert!(success, "proof-policy --help failed. stderr: {stderr}");
     assert!(stdout.contains("--check"), "stdout: {stdout}");
     assert!(stdout.contains("--json"), "stdout: {stdout}");
     assert!(stdout.contains("--json-output"), "stdout: {stdout}");
+    Ok(())
 }
 
 #[test]
-fn proof_policy_includes_current_product_scopes() {
-    let value = repo_policy();
-    let scopes = value["scope"]
-        .as_array()
-        .expect("repo policy should expose scope array");
+fn proof_policy_runs_the_derived_mutant_target() -> Result<()> {
+    let policy = repo_policy()?;
+    let derived_proof = scope_items(policy_scopes(&policy)?, "analysis_derived", "proof")?;
+    assert!(
+        derived_proof.contains("cargo test -p tokmd-analysis --all-features derived --verbose")
+    );
+    // A name filter matches test names, so it can skip the whole integration target.
+    assert!(derived_proof.contains(
+        "cargo test --locked -p tokmd-analysis --all-features --test mutant_killers --verbose"
+    ));
+    assert!(
+        !derived_proof.contains("cargo test -p tokmd-analysis --all-features mutant --verbose")
+    );
+    Ok(())
+}
+
+#[test]
+fn proof_policy_runs_fun_integration_targets() -> Result<()> {
+    let policy = repo_policy()?;
+    let scopes = policy_scopes(&policy)?;
+    assert!(
+        scope_items(scopes, "format_fun_outputs", "paths")?
+            .contains("crates/tokmd-format/tests/fun_*.rs")
+    );
+    let proof = scope_items(scopes, "format_fun_outputs", "proof")?;
+    // The name filter covers library and analysis tests, but misses properties
+    // like render_obj_large_coordinates_no_overflow in the fun_* targets.
+    assert!(proof.contains("cargo test -p tokmd-format --features fun fun --verbose"));
+    assert!(
+        proof.contains("cargo test --locked -p tokmd-format --features fun --test fun_* --verbose")
+    );
+    Ok(())
+}
+
+#[test]
+fn proof_policy_includes_current_product_scopes() -> Result<()> {
+    let value = repo_policy()?;
+    let scopes = policy_scopes(&value)?;
     let names = scopes
         .iter()
-        .filter_map(|scope| scope["name"].as_str())
-        .collect::<BTreeSet<_>>();
+        .map(|scope| {
+            scope
+                .get("name")
+                .and_then(toml::Value::as_str)
+                .context("scope name")
+        })
+        .collect::<Result<BTreeSet<_>>>()?;
 
     for expected in [
         "analysis_api_surface",
@@ -121,69 +177,34 @@ fn proof_policy_includes_current_product_scopes() {
         );
     }
 
-    let analysis_rendering = scopes
-        .iter()
-        .find(|scope| scope["name"].as_str() == Some("format_analysis_rendering"))
-        .expect("format_analysis_rendering scope should exist");
-    let proof = analysis_rendering["proof"]
-        .as_array()
-        .expect("format_analysis_rendering should expose proof commands")
-        .iter()
-        .filter_map(toml::Value::as_str)
-        .collect::<BTreeSet<_>>();
+    let proof = scope_items(scopes, "format_analysis_rendering", "proof")?;
 
     assert!(proof.contains("cargo test -p tokmd-format --test analysis_format --verbose"));
     assert!(proof.contains("cargo test -p tokmd-format --test analysis_html --verbose"));
 
-    let no_panic = scopes
-        .iter()
-        .find(|scope| scope["name"].as_str() == Some("no_panic_policy"))
-        .expect("no_panic_policy scope should exist");
-    let no_panic_proof = no_panic["proof"]
-        .as_array()
-        .expect("no_panic_policy should expose proof commands")
-        .iter()
-        .filter_map(toml::Value::as_str)
-        .collect::<BTreeSet<_>>();
+    let no_panic_proof = scope_items(scopes, "no_panic_policy", "proof")?;
 
     assert!(no_panic_proof.contains("cargo xtask check-no-panic-family --strict"));
     assert!(no_panic_proof.contains("cargo test -p xtask no_panic --verbose"));
 
-    let proof_control_plane = scopes
-        .iter()
-        .find(|scope| scope["name"].as_str() == Some("proof_control_plane"))
-        .expect("proof_control_plane scope should exist");
-    let proof_control_paths = proof_control_plane["paths"]
-        .as_array()
-        .expect("proof_control_plane should expose path globs")
-        .iter()
-        .filter_map(toml::Value::as_str)
-        .collect::<BTreeSet<_>>();
-    let proof_control_proof = proof_control_plane["proof"]
-        .as_array()
-        .expect("proof_control_plane should expose proof commands")
-        .iter()
-        .filter_map(toml::Value::as_str)
-        .collect::<BTreeSet<_>>();
+    let proof_control_paths = scope_items(scopes, "proof_control_plane", "paths")?;
+    let proof_control_proof = scope_items(scopes, "proof_control_plane", "proof")?;
 
     assert!(proof_control_paths.contains(".github/workflows/mutants.yml"));
     assert!(proof_control_paths.contains(".github/workflows/nix-full.yml"));
     assert!(proof_control_paths.contains(".github/workflows/nix-macos.yml"));
     assert!(proof_control_paths.contains("xtask/src/tasks/workspace.rs"));
     assert!(proof_control_proof.contains("cargo xtask ci-lane-whitelist"));
+    assert!(proof_control_paths.contains("xtask/src/tasks/ci_plan.rs"));
+    assert!(proof_control_paths.contains("xtask/src/tasks/coverage_receipt.rs"));
+    assert!(proof_control_paths.contains("xtask/tests/coverage_receipt_w95.rs"));
+    assert!(proof_control_paths.contains("xtask/tests/proof_policy_w90.rs"));
+    assert!(proof_control_proof.contains("cargo test --locked -p xtask ci_plan --verbose"));
     assert!(!proof_control_paths.contains("AGENTS.md"));
+    assert!(!proof_control_paths.contains("CLAUDE.md"));
     assert!(!proof_control_paths.contains("agents/shared/**"));
 
-    let user_guides = scopes
-        .iter()
-        .find(|scope| scope["name"].as_str() == Some("user_guides"))
-        .expect("user_guides scope should exist");
-    let user_guide_paths = user_guides["paths"]
-        .as_array()
-        .expect("user_guides should expose path globs")
-        .iter()
-        .filter_map(toml::Value::as_str)
-        .collect::<BTreeSet<_>>();
+    let user_guide_paths = scope_items(scopes, "user_guides", "paths")?;
 
     assert!(user_guide_paths.contains("docs/analyze/**"));
     assert!(user_guide_paths.contains("docs/integrations/**"));
@@ -191,16 +212,7 @@ fn proof_policy_includes_current_product_scopes() {
     assert!(user_guide_paths.contains("docs/recipes.md"));
     assert!(user_guide_paths.contains("docs/user-paths.md"));
 
-    let project_truth_docs = scopes
-        .iter()
-        .find(|scope| scope["name"].as_str() == Some("project_truth_docs"))
-        .expect("project_truth_docs scope should exist");
-    let project_truth_paths = project_truth_docs["paths"]
-        .as_array()
-        .expect("project_truth_docs should expose path globs")
-        .iter()
-        .filter_map(toml::Value::as_str)
-        .collect::<BTreeSet<_>>();
+    let project_truth_paths = scope_items(scopes, "project_truth_docs", "paths")?;
 
     assert!(project_truth_paths.contains("CONTRIBUTING.md"));
     assert!(project_truth_paths.contains("docs/agent-workflows/**"));
@@ -208,22 +220,8 @@ fn proof_policy_includes_current_product_scopes() {
     assert!(project_truth_paths.contains("docs/debugging.md"));
     assert!(project_truth_paths.contains("docs/ROADMAP.md"));
 
-    let doc_artifacts_policy = scopes
-        .iter()
-        .find(|scope| scope["name"].as_str() == Some("doc_artifacts_policy"))
-        .expect("doc_artifacts_policy scope should exist");
-    let doc_artifacts_paths = doc_artifacts_policy["paths"]
-        .as_array()
-        .expect("doc_artifacts_policy should expose path globs")
-        .iter()
-        .filter_map(toml::Value::as_str)
-        .collect::<BTreeSet<_>>();
-    let doc_artifacts_proof = doc_artifacts_policy["proof"]
-        .as_array()
-        .expect("doc_artifacts_policy should expose proof commands")
-        .iter()
-        .filter_map(toml::Value::as_str)
-        .collect::<BTreeSet<_>>();
+    let doc_artifacts_paths = scope_items(scopes, "doc_artifacts_policy", "paths")?;
+    let doc_artifacts_proof = scope_items(scopes, "doc_artifacts_policy", "proof")?;
 
     for expected in [
         ".jules/goals/**",
@@ -247,22 +245,8 @@ fn proof_policy_includes_current_product_scopes() {
     assert!(doc_artifacts_proof.contains("cargo xtask proof-policy --check"));
     assert!(doc_artifacts_proof.contains("cargo test -p xtask doc_artifacts --verbose"));
 
-    let dependency_graph = scopes
-        .iter()
-        .find(|scope| scope["name"].as_str() == Some("workspace_dependency_graph"))
-        .expect("workspace_dependency_graph scope should exist");
-    let dependency_paths = dependency_graph["paths"]
-        .as_array()
-        .expect("workspace_dependency_graph should expose path globs")
-        .iter()
-        .filter_map(toml::Value::as_str)
-        .collect::<BTreeSet<_>>();
-    let dependency_proof = dependency_graph["proof"]
-        .as_array()
-        .expect("workspace_dependency_graph should expose proof commands")
-        .iter()
-        .filter_map(toml::Value::as_str)
-        .collect::<BTreeSet<_>>();
+    let dependency_paths = scope_items(scopes, "workspace_dependency_graph", "paths")?;
+    let dependency_proof = scope_items(scopes, "workspace_dependency_graph", "proof")?;
 
     assert!(dependency_paths.contains("Cargo.lock"));
     assert!(dependency_paths.contains("Cargo.toml"));
@@ -270,22 +254,8 @@ fn proof_policy_includes_current_product_scopes() {
     assert!(dependency_proof.contains("cargo xtask boundaries-check"));
     assert!(dependency_proof.contains("cargo xtask publish-surface --json"));
 
-    let fuzz_harnesses = scopes
-        .iter()
-        .find(|scope| scope["name"].as_str() == Some("fuzz_harnesses"))
-        .expect("fuzz_harnesses scope should exist");
-    let fuzz_paths = fuzz_harnesses["paths"]
-        .as_array()
-        .expect("fuzz_harnesses should expose path globs")
-        .iter()
-        .filter_map(toml::Value::as_str)
-        .collect::<BTreeSet<_>>();
-    let fuzz_proof = fuzz_harnesses["proof"]
-        .as_array()
-        .expect("fuzz_harnesses should expose proof commands")
-        .iter()
-        .filter_map(toml::Value::as_str)
-        .collect::<BTreeSet<_>>();
+    let fuzz_paths = scope_items(scopes, "fuzz_harnesses", "paths")?;
+    let fuzz_proof = scope_items(scopes, "fuzz_harnesses", "proof")?;
 
     assert!(fuzz_paths.contains(".github/workflows/fuzz.yml"));
     assert!(fuzz_paths.contains("fuzz/Cargo.toml"));
@@ -299,16 +269,7 @@ fn proof_policy_includes_current_product_scopes() {
         fuzz_proof.contains("cargo test -p xtask --test fuzz_dict_w100 --test fuzz_inventory_w103")
     );
 
-    let tokmd_cli = scopes
-        .iter()
-        .find(|scope| scope["name"].as_str() == Some("tokmd_cli"))
-        .expect("tokmd_cli scope should exist");
-    let tokmd_cli_paths = tokmd_cli["paths"]
-        .as_array()
-        .expect("tokmd_cli should expose path globs")
-        .iter()
-        .filter_map(toml::Value::as_str)
-        .collect::<BTreeSet<_>>();
+    let tokmd_cli_paths = scope_items(scopes, "tokmd_cli", "paths")?;
 
     assert!(tokmd_cli_paths.contains("crates/tokmd/tests/cli_*.rs"));
     assert!(tokmd_cli_paths.contains("crates/tokmd/tests/evidence_packet_*.rs"));
@@ -317,35 +278,12 @@ fn proof_policy_includes_current_product_scopes() {
     assert!(tokmd_cli_paths.contains("crates/tokmd/tests/error_handling.rs"));
     assert!(tokmd_cli_paths.contains("crates/tokmd/tests/error_handling_w70.rs"));
 
-    let ci_economics_docs = scopes
-        .iter()
-        .find(|scope| scope["name"].as_str() == Some("ci_economics_docs"))
-        .expect("ci_economics_docs scope should exist");
-    let ci_economics_paths = ci_economics_docs["paths"]
-        .as_array()
-        .expect("ci_economics_docs should expose path globs")
-        .iter()
-        .filter_map(toml::Value::as_str)
-        .collect::<BTreeSet<_>>();
+    let ci_economics_paths = scope_items(scopes, "ci_economics_docs", "paths")?;
 
     assert!(ci_economics_paths.contains(".github/workflows/sync-labels.yml"));
 
-    let release_metadata = scopes
-        .iter()
-        .find(|scope| scope["name"].as_str() == Some("release_metadata"))
-        .expect("release_metadata scope should exist");
-    let release_paths = release_metadata["paths"]
-        .as_array()
-        .expect("release_metadata should expose path globs")
-        .iter()
-        .filter_map(toml::Value::as_str)
-        .collect::<BTreeSet<_>>();
-    let release_proof = release_metadata["proof"]
-        .as_array()
-        .expect("release_metadata should expose proof commands")
-        .iter()
-        .filter_map(toml::Value::as_str)
-        .collect::<BTreeSet<_>>();
+    let release_paths = scope_items(scopes, "release_metadata", "paths")?;
+    let release_proof = scope_items(scopes, "release_metadata", "proof")?;
 
     assert!(release_paths.contains(".github/workflows/release.yml"));
     for expected in [
@@ -359,42 +297,18 @@ fn proof_policy_includes_current_product_scopes() {
             "release_metadata missing release owner path {expected}"
         );
     }
-    assert!(release_proof.contains("cargo test -p xtask --test publish_w71 --all-features"));
+    assert!(
+        release_proof.contains("cargo test --locked -p xtask --test publish_w71 --all-features")
+    );
     assert!(release_proof.contains("cargo xtask version-consistency"));
     assert!(release_proof.contains("cargo xtask publish-surface --json --verify-publish"));
     assert!(release_proof.contains("cargo xtask docs --check"));
 
-    // Keep this block after the legacy scope checks. The no-panic ledger owns
-    // closure selectors in those checks, so inserting new closures above them
-    // would create false stale/unallowlisted churn.
-    let agent_guidance = scopes.iter().find(|scope| {
-        scope.get("name").and_then(toml::Value::as_str) == Some("agent_guidance_docs")
-    });
-    assert!(
-        agent_guidance.is_some(),
-        "agent_guidance_docs scope should exist"
-    );
-    let Some(agent_guidance) = agent_guidance else {
-        return;
-    };
-    let agent_guidance_paths = agent_guidance
-        .get("paths")
-        .and_then(toml::Value::as_array)
-        .into_iter()
-        .flatten()
-        .filter_map(toml::Value::as_str)
-        .collect::<BTreeSet<_>>();
-    let agent_guidance_proof = agent_guidance
-        .get("proof")
-        .and_then(toml::Value::as_array)
-        .into_iter()
-        .flatten()
-        .filter_map(toml::Value::as_str)
-        .collect::<BTreeSet<_>>();
-
+    let agent_guidance_paths = scope_items(scopes, "agent_guidance_docs", "paths")?;
+    let agent_guidance_proof = scope_items(scopes, "agent_guidance_docs", "proof")?;
     assert_eq!(
         agent_guidance_paths,
-        BTreeSet::from(["AGENTS.md", "agents/shared/**"])
+        BTreeSet::from(["AGENTS.md", "CLAUDE.md", "agents/shared/**"])
     );
     assert_eq!(
         agent_guidance_proof,
@@ -403,144 +317,171 @@ fn proof_policy_includes_current_product_scopes() {
             "cargo xtask doc-artifacts --check --json target/docs/doc-artifacts-check.json",
         ])
     );
+    Ok(())
+}
+
+fn check_settings(section: &toml::Table, fields: &[(&str, toml::Value)]) {
+    for (name, expected) in fields {
+        assert_eq!(section.get(*name), Some(expected), "policy field {name}");
+    }
 }
 
 #[test]
-fn proof_policy_declares_coverage_executor_promotion_rule() {
-    let value = repo_policy();
-    let executor = value["executor"]
-        .as_table()
-        .expect("repo policy should expose executor policy");
+fn proof_policy_declares_coverage_executor_promotion_rule() -> Result<()> {
+    let value = repo_policy()?;
+    let executor = value
+        .get("executor")
+        .and_then(toml::Value::as_table)
+        .context("repo policy should expose executor policy")?;
 
-    assert_eq!(executor["family"].as_str(), Some("coverage"));
-    assert_eq!(executor["ci_execution"].as_str(), Some("explicit_opt_in"));
-    assert_eq!(executor["max_dry_run_commands"].as_integer(), Some(1));
-
-    let pr = executor["pr"]
-        .as_table()
-        .expect("repo policy should expose executor PR defaults");
-    assert_eq!(pr["default_enabled"].as_bool(), Some(true));
-    assert_eq!(pr["required"].as_bool(), Some(false));
-    assert_eq!(pr["max_commands"].as_integer(), Some(2));
-    assert_eq!(pr["codecov_upload"].as_bool(), Some(false));
-
-    let promotion = executor["promotion"]
-        .as_table()
-        .expect("repo policy should expose executor promotion criteria");
-    assert_eq!(promotion["window"].as_str(), Some("last_successful_runs"));
-    assert_eq!(promotion["run_limit"].as_integer(), Some(100));
-    assert_eq!(promotion["min_observations"].as_integer(), Some(1));
-    assert_eq!(promotion["min_executed"].as_integer(), Some(4));
-    assert_eq!(promotion["min_scopes"].as_integer(), Some(4));
-    assert_eq!(promotion["min_artifacts"].as_integer(), Some(4));
-    assert_eq!(
-        promotion["min_passing_collector_runs"].as_integer(),
-        Some(1)
+    check_settings(
+        executor,
+        &[
+            ("family", "coverage".into()),
+            ("ci_execution", "explicit_opt_in".into()),
+            ("max_dry_run_commands", 1.into()),
+        ],
     );
-    assert_eq!(promotion["required_gate"].as_bool(), Some(false));
-    assert_eq!(promotion["default_codecov_upload"].as_bool(), Some(false));
+
+    let pr = executor
+        .get("pr")
+        .and_then(toml::Value::as_table)
+        .context("repo policy should expose executor PR defaults")?;
+    check_settings(
+        pr,
+        &[
+            ("default_enabled", true.into()),
+            ("required", false.into()),
+            ("max_commands", 2.into()),
+            ("codecov_upload", false.into()),
+        ],
+    );
+
+    let promotion = executor
+        .get("promotion")
+        .and_then(toml::Value::as_table)
+        .context("repo policy should expose executor promotion criteria")?;
+    check_settings(
+        promotion,
+        &[
+            ("window", "last_successful_runs".into()),
+            ("run_limit", 100.into()),
+            ("min_observations", 1.into()),
+            ("min_executed", 4.into()),
+            ("min_scopes", 4.into()),
+            ("min_artifacts", 4.into()),
+            ("min_passing_collector_runs", 1.into()),
+            ("required_gate", false.into()),
+            ("default_codecov_upload", false.into()),
+        ],
+    );
+    Ok(())
 }
 
 #[test]
-fn proof_policy_declares_advisory_fast_proof_run_rule() {
-    let value = repo_policy();
-    let proof_run = value["proof_run"]
-        .as_table()
-        .expect("repo policy should expose proof_run policy");
-    let pr = proof_run["pr"]
-        .as_table()
-        .expect("repo policy should expose proof_run PR defaults");
+fn proof_policy_declares_advisory_fast_proof_run_rule() -> Result<()> {
+    let value = repo_policy()?;
+    let proof_run = value
+        .get("proof_run")
+        .and_then(toml::Value::as_table)
+        .context("repo policy should expose proof_run policy")?;
+    let pr = proof_run
+        .get("pr")
+        .and_then(toml::Value::as_table)
+        .context("repo policy should expose proof_run PR defaults")?;
 
-    assert_eq!(pr["default_enabled"].as_bool(), Some(true));
-    assert_eq!(pr["profile"].as_str(), Some("fast"));
-    assert_eq!(pr["required"].as_bool(), Some(false));
-    assert_eq!(pr["artifact_name"].as_str(), Some("fast-proof-run"));
+    check_settings(
+        pr,
+        &[
+            ("default_enabled", true.into()),
+            ("profile", "fast".into()),
+            ("required", false.into()),
+            ("artifact_name", "fast-proof-run".into()),
+        ],
+    );
+    Ok(())
 }
 
 #[test]
-fn proof_policy_json_reports_current_schema() {
-    let (stdout, stderr, success) = run_xtask(&["proof-policy", "--json"]);
-
+fn proof_policy_json_reports_current_schema() -> Result<()> {
+    let (stdout, stderr, success) = run_xtask(&["proof-policy", "--json"])?;
     assert!(success, "proof-policy --json failed. stderr: {stderr}");
-    let value: serde_json::Value =
-        serde_json::from_str(&stdout).expect("proof-policy --json should emit JSON");
-
-    assert_eq!(value["ok"], true);
-    assert_eq!(value["schema"], "tokmd.proof_policy.v1");
-    let scope_count = value["scope_count"]
-        .as_u64()
-        .expect("scope_count should be a JSON number");
+    let value: Json = serde_json::from_str(&stdout).context("proof-policy --json")?;
+    let scope_count = value
+        .get("scope_count")
+        .and_then(Json::as_u64)
+        .context("scope_count should be a JSON number")?;
     assert!(scope_count > 0, "scope_count should report active scopes");
-    assert_eq!(value["allowlist_count"], 1);
-    assert_eq!(value["fixture_blob_rule_count"], 1);
-    assert_eq!(value["dependency_boundary_count"], 1);
-    assert_eq!(value["executor"]["family"], "coverage");
-    assert_eq!(value["executor"]["ci_execution"], "explicit_opt_in");
-    assert_eq!(value["executor"]["max_dry_run_commands"], 1);
-    assert_eq!(value["executor"]["pr"]["default_enabled"], true);
-    assert_eq!(value["executor"]["pr"]["required"], false);
-    assert_eq!(value["executor"]["pr"]["max_commands"], 2);
-    assert_eq!(value["executor"]["pr"]["codecov_upload"], false);
-    assert_eq!(
-        value["executor"]["promotion"]["window"],
-        "last_successful_runs"
-    );
-    assert_eq!(value["executor"]["promotion"]["run_limit"], 100);
-    assert_eq!(value["executor"]["promotion"]["min_observations"], 1);
-    assert_eq!(value["executor"]["promotion"]["min_executed"], 4);
-    assert_eq!(value["executor"]["promotion"]["min_scopes"], 4);
-    assert_eq!(value["executor"]["promotion"]["min_artifacts"], 4);
-    assert_eq!(
-        value["executor"]["promotion"]["min_passing_collector_runs"],
-        1
-    );
-    assert_eq!(value["executor"]["promotion"]["required_gate"], false);
-    assert_eq!(
-        value["executor"]["promotion"]["default_codecov_upload"],
-        false
-    );
-    assert_eq!(value["proof_run"]["pr"]["default_enabled"], true);
-    assert_eq!(value["proof_run"]["pr"]["profile"], "fast");
-    assert_eq!(value["proof_run"]["pr"]["required"], false);
-    assert_eq!(value["proof_run"]["pr"]["artifact_name"], "fast-proof-run");
+
+    for (path, expected) in [
+        ("/ok", json!(true)),
+        ("/schema", json!("tokmd.proof_policy.v1")),
+        ("/allowlist_count", json!(1)),
+        ("/fixture_blob_rule_count", json!(1)),
+        ("/dependency_boundary_count", json!(1)),
+        ("/executor/family", json!("coverage")),
+        ("/executor/ci_execution", json!("explicit_opt_in")),
+        ("/executor/max_dry_run_commands", json!(1)),
+        ("/executor/pr/default_enabled", json!(true)),
+        ("/executor/pr/required", json!(false)),
+        ("/executor/pr/max_commands", json!(2)),
+        ("/executor/pr/codecov_upload", json!(false)),
+        ("/executor/promotion/window", json!("last_successful_runs")),
+        ("/executor/promotion/run_limit", json!(100)),
+        ("/executor/promotion/min_observations", json!(1)),
+        ("/executor/promotion/min_executed", json!(4)),
+        ("/executor/promotion/min_scopes", json!(4)),
+        ("/executor/promotion/min_artifacts", json!(4)),
+        ("/executor/promotion/min_passing_collector_runs", json!(1)),
+        ("/executor/promotion/required_gate", json!(false)),
+        ("/executor/promotion/default_codecov_upload", json!(false)),
+        ("/proof_run/pr/default_enabled", json!(true)),
+        ("/proof_run/pr/profile", json!("fast")),
+        ("/proof_run/pr/required", json!(false)),
+        ("/proof_run/pr/artifact_name", json!("fast-proof-run")),
+    ] {
+        assert_eq!(value.pointer(path), Some(&expected), "policy field {path}");
+    }
+    Ok(())
 }
 
 #[test]
-fn proof_policy_json_output_writes_report_artifact() {
-    let root = workspace_root();
-    let path = root
-        .join("target")
+fn proof_policy_json_output_writes_report_artifact() -> Result<()> {
+    let temp = tempfile::tempdir()?;
+    let path = temp
+        .path()
         .join("proof-policy-w90")
         .join("proof-policy.json");
-    if path.exists() {
-        fs::remove_file(&path).expect("stale proof-policy fixture should be removable");
-    }
-
-    let path_arg = path.to_string_lossy().to_string();
+    let path_arg = path.to_str().context("proof-policy output path")?;
     let (stdout, stderr, success) =
-        run_xtask(&["proof-policy", "--json", "--json-output", &path_arg]);
+        run_xtask(&["proof-policy", "--json", "--json-output", path_arg])?;
 
     assert!(
         success,
         "proof-policy --json-output failed. stderr: {stderr}"
     );
     assert!(stdout.contains("\"schema\": \"tokmd.proof_policy.v1\""));
-    assert!(path.exists(), "proof-policy artifact should be written");
+    assert!(path.is_file(), "proof-policy artifact should be written");
 
-    let written = fs::read_to_string(&path).expect("proof-policy artifact should be readable");
-    let stdout_json: serde_json::Value =
-        serde_json::from_str(&stdout).expect("stdout proof-policy report should be JSON");
-    let written_json: serde_json::Value =
-        serde_json::from_str(&written).expect("written proof-policy report should be JSON");
+    let written = fs::read_to_string(&path).context("proof-policy artifact should be readable")?;
+    let stdout_json: Json =
+        serde_json::from_str(&stdout).context("stdout proof-policy report should be JSON")?;
+    let written_json: Json =
+        serde_json::from_str(&written).context("written proof-policy report should be JSON")?;
 
-    assert_eq!(written_json["schema"], "tokmd.proof_policy.v1");
+    assert_eq!(
+        written_json.get("schema"),
+        Some(&json!("tokmd.proof_policy.v1"))
+    );
     assert_eq!(written_json, stdout_json);
+    Ok(())
 }
 
 #[test]
-fn xtask_help_mentions_proof_policy() {
-    let (stdout, stderr, success) = run_xtask(&["--help"]);
+fn xtask_help_mentions_proof_policy() -> std::io::Result<()> {
+    let (stdout, stderr, success) = run_xtask(&["--help"])?;
 
     assert!(success, "xtask --help failed. stderr: {stderr}");
     assert!(stdout.contains("proof-policy"), "stdout: {stdout}");
+    Ok(())
 }

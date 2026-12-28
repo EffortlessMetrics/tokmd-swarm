@@ -1,0 +1,3 @@
+component: CLI
+kind: fixed
+body: "In `syntax` and packet receipts, read Rust visibility and FFI hints from each declaration and its attached attributes. Public-looking text in fixtures, fields and callback types no longer marks the enclosing item as exported. Assertions on a shared line keep their own enclosing symbol and guard hints."

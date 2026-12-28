@@ -41,8 +41,10 @@ The boundary this seam protects:
 
 - The snapshot is **read-only** and **provider-agnostic**: once built, scan and
   model logic operate on the snapshot, not on `std::fs` directly.
-- Path normalization stays consistent with the existing `crates/tokmd-model`
-  rule (forward slashes, no OS-specific separators).
+- The root is a portable display label. Snapshot file keys use the provider's
+  native path syntax. Directory separators become `/`, a Unix backslash stays
+  literal, and Windows `C:src/a.rs` stays distinct from `C:/src/a.rs`. A
+  leading slash and redundant dot components are omitted from the key.
 - Determinism is mandatory: a snapshot built from the same provider state must
   enumerate files in a stable order (the in-memory backend already keys files
   in a sorted map; see `crates/tokmd-io-port/src/lib.rs`).
@@ -174,9 +176,26 @@ decompression surface.
 - The set of in-scope file paths (produced by the existing scan/walk surface;
   this spec does not change how that set is discovered).
 
-A future `RepoSnapshot` builder reads each in-scope path through the provider
-(`read_bytes` / `read_to_string`) and records a `VirtualFile` with a normalized
-path and byte length.
+The `RepoSnapshot` builder reads each admitted path through `ReadFs::read_bytes`
+and records a `VirtualFile` with a UTF-8 label and the captured bytes.
+Adding the same provider spelling again refreshes the bytes. A second
+spelling that maps to an existing key cannot overwrite it. Archive entries
+first pass the archive-specific checks described above.
+
+Use `builder.try_build()?` for new code. The existing `add_path` and
+`add_paths` methods return provider read errors immediately. They record
+the first unsupported encoding or conflicting label on the builder and
+stop requesting entries from the input iterator. `try_build()` returns that error. A caller using
+the original `build()` can inspect the earlier entries, but must call
+`snapshot.validate()?` before treating them as a complete inventory.
+`scan_snapshot` checks this state before copying or scanning any bytes.
+Rename invalid components to valid UTF-8 or use one consistent relative
+path spelling for each input, then rebuild the snapshot.
+
+When the scanner materializes a snapshot, distinct file names or parent
+directory names can refer to one entry on a case-insensitive or Unicode
+normalizing filesystem. The scanner rejects these aliases before analyzing
+the tree. This protects the captured bytes and each file’s module name.
 
 For archive ingestion specifically, the inputs are:
 
@@ -249,8 +268,9 @@ stub asserts none of them as already met.
   `crates/tokmd-io-port/tests/memfs_bdd.rs` to build on.
 - Determinism: snapshot enumeration order must be stable across runs and
   independent of insertion order.
-- Path normalization: snapshot paths must match the forward-slash rule enforced
-  by `crates/tokmd-model`.
+- Compare snapshot keys with native file rows on each platform. Verify that
+  invalid names and colliding provider spellings prevent a complete scan,
+  including for a provider whose read operation cannot fail.
 
 Additional proof obligations for the archive-ingestion sub-seam, when
 implemented:

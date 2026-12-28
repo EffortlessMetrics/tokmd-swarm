@@ -1,0 +1,109 @@
+{
+  "schema": "tokmd.release_status.v2",
+  "schema_version": 2,
+  "tag": "v1.15.1-rc.1",
+  "authenticated": false,
+  "rc_policy": {
+    "tag": "v1.15.1-rc.1",
+    "source_sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "workspace_version": "1.15.1-rc.1",
+    "run_id": 101,
+    "run_attempt": 2,
+    "receipt_sha256": "sha256:ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
+    "prerelease": true,
+    "latest": false,
+    "before": {
+      "action_v1": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "ghcr_major": "sha256:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+      "ghcr_minor": "sha256:dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+      "ghcr_latest": "sha256:eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee"
+    },
+    "after": {
+      "action_v1": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "ghcr_major": "sha256:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+      "ghcr_minor": "sha256:dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+      "ghcr_latest": "sha256:eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee"
+    },
+    "registry": {
+      "policy": "omitted_by_adr_0005"
+    }
+  },
+  "source": {
+    "state": "passed",
+    "workspace_version": "1.15.1-rc.1",
+    "expected_version": "1.15.1-rc.1",
+    "sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "detail": "fixture",
+    "evidence": "fixture"
+  },
+  "publication": {
+    "state": "passed",
+    "merge_sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "parent_count": 2,
+    "publication_ahead": 0,
+    "swarm_ahead": 0,
+    "detail": "fixture",
+    "evidence": "fixture"
+  },
+  "git_tag": {
+    "state": "passed",
+    "detail": "tag",
+    "evidence": "fixture"
+  },
+  "github_release": {
+    "state": "passed",
+    "detail": "Non-latest prerelease",
+    "evidence": "https://github.com/EffortlessMetrics/tokmd/actions/runs/101/attempts/2#sha256:ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff"
+  },
+  "assets": {
+    "state": "passed",
+    "detail": "assets",
+    "evidence": "fixture"
+  },
+  "registry": {
+    "state": "policy_inapplicable",
+    "detail": "ADR-0005",
+    "evidence": "https://github.com/EffortlessMetrics/tokmd/actions/runs/101/attempts/2#sha256:ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff"
+  },
+  "ghcr_exact": {
+    "state": "passed",
+    "detail": "exact image",
+    "evidence": "fixture"
+  },
+  "ghcr_aliases": {
+    "state": "passed",
+    "detail": "Unchanged stable image aliases",
+    "evidence": "https://github.com/EffortlessMetrics/tokmd/actions/runs/101/attempts/2#sha256:ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff"
+  },
+  "action_exact": {
+    "state": "passed",
+    "detail": "exact action",
+    "evidence": "fixture"
+  },
+  "action_alias": {
+    "state": "passed",
+    "detail": "Unchanged v1",
+    "evidence": "https://github.com/EffortlessMetrics/tokmd/actions/runs/101/attempts/2#sha256:ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff"
+  },
+  "consumer_proof": {
+    "state": "passed",
+    "detail": "consumer",
+    "evidence": "https://github.com/EffortlessMetrics/tokmd/actions/runs/101/attempts/2#sha256:ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff"
+  },
+  "nix": {
+    "state": "passed",
+    "detail": "nix",
+    "evidence": "fixture"
+  },
+  "wasm": {
+    "state": "passed",
+    "detail": "wasm",
+    "evidence": "fixture"
+  },
+  "finalization": {
+    "state": "passed",
+    "detail": "Verified non-promotion",
+    "evidence": "https://github.com/EffortlessMetrics/tokmd/actions/runs/101/attempts/2#sha256:ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff"
+  },
+  "complete": true
+}

@@ -2,9 +2,11 @@
 //! author extraction, freshness calculation, hotspot detection,
 //! intent classification, and graceful non-git handling.
 
+mod support;
+
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::process::Command;
+use support::git_in;
 
 use tokmd_git::{
     CommitIntentKind, classify_intent, collect_history, git_available, repo_root, resolve_base_ref,
@@ -14,14 +16,6 @@ use tokmd_git::{
 // ---------------------------------------------------------------------------
 // Helpers
 // ---------------------------------------------------------------------------
-
-fn git_in(dir: &Path) -> Command {
-    let mut cmd = Command::new("git");
-    cmd.env_remove("GIT_DIR")
-        .env_remove("GIT_WORK_TREE")
-        .current_dir(dir);
-    cmd
-}
 
 struct TempRepo {
     path: PathBuf,

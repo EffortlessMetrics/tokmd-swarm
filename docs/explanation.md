@@ -73,11 +73,17 @@ Require additional scanning:
 - **Asset Metrics**: Non-code file inventory (requires filesystem walk)
 
 ### Presets
-Presets bundle related analyses:
-- `receipt`: Core derived metrics only
-- `health`: Add TODO density
-- `risk`: Add git hotspots and freshness
-- `deep`: Everything available
+Each preset selects its own analyses. The features enabled at build time and
+the available files and Git history determine which results can be returned.
+
+- `receipt` requests core metrics, duplicates, Git history, complexity and API surface.
+- `tokmd analyze --preset estimate` reports effort in person-months, schedule and staffing.
+- `health` checks TODO density and complexity.
+- `risk` checks complexity and uses Git history for hotspots, coupling and freshness.
+- `deep` combines content, structure and Git analyses.
+
+For example, use `health` to count TODO markers. Switching to `risk` drops
+that check. See the [preset table](design.md#preset-system) for the full list.
 
 ## Trust Boundaries
 

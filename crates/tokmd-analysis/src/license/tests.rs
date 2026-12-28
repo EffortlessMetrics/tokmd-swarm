@@ -22,3 +22,6 @@ mod license_w75;
 mod properties;
 #[path = "tests/unit.rs"]
 mod unit;
+
+#[path = "tests/budget.rs"]
+mod budget;

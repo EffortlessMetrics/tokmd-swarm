@@ -1,0 +1,3 @@
+component: CLI
+kind: fixed
+body: "Show partial analysis in Markdown, identify test files by directory and filename, and preserve renamed contract evidence on openable cockpit review paths."

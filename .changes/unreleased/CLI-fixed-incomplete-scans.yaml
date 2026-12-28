@@ -1,0 +1,3 @@
+component: CLI
+kind: fixed
+body: "When a selected file or directory cannot be read or decoded, scans can now exit 1 where 1.15.0 silently omitted the path. Fix the cause named in the error or exclude the affected files, for example with `--exclude 'blocked/**'` for a subtree."

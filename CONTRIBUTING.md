@@ -18,7 +18,7 @@ guidance.
     ```
 2.  **Build**:
     ```bash
-    cargo build
+    cargo build --locked
     ```
 
 ### Manual (non-Nix)
@@ -30,8 +30,86 @@ guidance.
     ```bash
     git clone https://github.com/EffortlessMetrics/tokmd.git
     cd tokmd
-    cargo build
+    cargo build --locked
     ```
+
+### Codex Cloud (Linux)
+
+For the `EffortlessMetrics/tokmd-swarm` environment, open **Settings >
+Codex Cloud > Environments**, choose **Edit** from the environment menu, and
+put this line in **Install script**. Use a setup checkout that contains the
+script and run it from the repository root. Only use a checkout whose setup
+script and dependency changes you trust. The install phase runs the current
+Rust and uv installers from their official sites. The Node archive and its
+checksum come from the same Node.js distribution service.
+
+```bash
+bash docs/agent-workflows/codex-cloud-setup.sh
+```
+
+The script reuses an installed rustup or bootstraps it from the official Rust
+installer. It installs the moving Rust `stable` channel, the latest official
+final Node.js release (which may be labeled LTS), and the latest uv. It puts
+Node.js and uv under
+`$HOME/.local/share/tokmd-codex`. Run them by path to leave the image's
+tools and workflow-specific versions on `PATH`.
+
+```bash
+"$HOME/.local/share/tokmd-codex/node/current/bin/node" --version
+"$HOME/.local/share/tokmd-codex/uv/uv" --version
+```
+
+Use a glibc-based Linux image for x86-64 or arm64 with Bash, curl, GNU
+coreutils, awk, GNU tar and xz. The image also needs Git and a native C
+compiler for workspace development.
+The image also needs the libatomic runtime (`libatomic1` on Debian/Ubuntu)
+for [official Node.js 25 and later Linux binaries](https://github.com/nodejs/node/blob/v26.x/BUILDING.md#official-binary-platforms-and-toolchains).
+Setup verifies the reported Node.js version before switching the active
+link, including when it reuses a cached binary. It finishes by running the
+offline preflight.
+
+Both Rust toolchains include rustfmt and Clippy. Rust `1.95.0` matches
+the [MSRV CI step](.github/workflows/ci.yml) and the workspace minimum in
+[Cargo.toml](Cargo.toml). Browser release proof continues to use Node.js 22 from
+[release preflight](.github/workflows/release-preflight.yml). The workspace
+has no uv pin for this setup.
+
+The install phase needs approved access to the official Rust, Node.js and
+Astral release endpoints and the Cargo registry. It warms the Cargo cache
+with `cargo fetch --locked`. Review changes to `Cargo.lock` and the setup
+script before rerunning installation with approved package access. The runtime preflight
+below works offline. See the
+[Codex Cloud environment guide](https://learn.chatgpt.com/docs/environments/cloud-environments#customize-installation-and-startup).
+
+Setup leaves your shell profile unchanged. If you used a custom `CARGO_HOME`
+or `RUSTUP_HOME`, restore it in each new shell **before** the offline check
+or any `PATH` change. Skip this step for the default locations. For example,
+use the following command only if you installed Cargo in `$HOME/Dev Tools/cargo`.
+
+```bash
+export CARGO_HOME="$HOME/Dev Tools/cargo"
+```
+
+Run the offline preflight from the repository root.
+
+```bash
+bash docs/agent-workflows/codex-cloud-setup.sh --check
+```
+
+This verifies Git, the C compiler, Node.js, uv, Rust, Cargo, rustfmt and
+Clippy. It checks both Rust toolchains and uses locked Cargo metadata on
+the minimum version to check the dependency cache. Automatic installation
+is disabled. If a check fails, inspect the failing tool or missing cache
+entry before rerunning installation from a trusted checkout.
+The preflight leaves compilation, Cargo Deny, whitelist checks and PR
+qualification to their normal commands.
+
+To run the gate, put Cargo on the path and select stable explicitly.
+
+```bash
+export PATH="${CARGO_HOME:-$HOME/.cargo}/bin:$PATH"
+rustup run stable cargo --locked xtask gate --check
+```
 
 ### Optional Local Compiler Cache
 
@@ -58,16 +136,29 @@ If you want cache hits across multiple worktrees or checkout roots, use `cargo x
 
 ### Local Hooks
 
-Enable the project's git hooks for automated lint-fix and quality gating:
+Enable the project's git hooks for staged release-note checks and a pre-push
+quality gate:
 
 ```bash
-git config core.hooksPath .githooks
+cargo --locked xtask hooks install
 ```
 
-This is a one-time setup. Two hooks are provided:
+The installer preserves existing hook configurations and refuses to
+deactivate an active hook in Git’s default directory. Reconcile local hooks
+before opting in. The repository supplies two hooks.
 
-- **pre-commit** — Runs `cargo xtask lint-fix` (fmt + clippy --fix + clippy verify), restages fixed files, and runs `typos --diff` (if installed). Only triggers when `.rs`, `Cargo.toml`, or `Cargo.lock` files are staged.
-- **pre-push** — Runs `cargo xtask gate --check` (fmt check + cargo check + clippy + test compile-only) to catch issues before they reach CI.
+- **pre-commit** — Runs only `cargo precommit` against staged paths. It preserves both partial staging and unstaged edits; it does not format, run Clippy, or restage files. User-visible or unknown changes require a staged Changie fragment; create one with `cargo change --kind fixed --component CLI --body "..."`.
+- **pre-push** — Runs `cargo --locked xtask gate --check` (fmt check + cargo check + clippy + test compile-only) to catch issues before they reach CI.
+
+`cargo precommit` inspects only the Git index, never unstaged working-tree
+noise. It does not create fragments silently, run the full workspace gate, or
+overwrite an unrelated existing hook configuration.
+
+Write release notes as prose with inline links and code. Headings, reference
+definitions, HTML blocks and fenced code can hide earlier releases or redirect
+comparison links. Keep the directory sentinel empty and indent YAML with
+spaces. Stage a release batch separately from new fragments so each consumed
+note can be checked against the staged changelog.
 
 You can bypass hooks with `git commit --no-verify` or `git push --no-verify` in emergencies.
 
@@ -151,7 +242,7 @@ cargo test -p xtask --all-features
 
 The workspace manifest excludes `xtask` and `fuzz` from `default-members`.
 Accordingly, root `cargo test` commands do not test `xtask`. The required
-`Tokmd Rust Result` runs `cargo xtask gate --check`, the two commands above,
+`Tokmd Rust Result` runs `cargo --locked xtask gate --check`, the two commands above,
 and `cargo xtask proof-policy --check` serially. It does not claim that
 libFuzzer campaigns, conditional platform jobs, or deeper scheduled lanes ran.
 
@@ -320,13 +411,13 @@ exclude_re = ["impl.*Display", "fn main\\("]
 
 ## Code Style
 
--   Run `cargo xtask lint-fix` to auto-fix formatting and clippy issues.
+-   Run `cargo --locked xtask lint-fix` to auto-fix formatting and clippy issues.
 -   Run `cargo fmt-fix` for a fast, Windows-safe fmt-only fix.
 -   Run `cargo fmt-check` to verify formatting only.
 -   Run `cargo xtask gate --check` to verify the full quality gate locally.
 -   `cargo xtask gate --check` now uses a disposable temp `CARGO_TARGET_DIR` and forces `CARGO_INCREMENTAL=0` unless you override `CARGO_TARGET_DIR` yourself, so repeated gate runs do not leave a huge `target/` tree behind.
 -   On Unix-like systems, `cargo xtask gate --check` also refuses to start when free disk drops below the `TOKMD_MIN_FREE_GB` threshold.
--   The gate first prunes stale `tokmd-gate-target-*` temp dirs left by earlier killed/cancelled runs (older than `TOKMD_GATE_STALE_HOURS`, default `3`) so accumulated orphan target trees do not trip that guard on long-lived self-hosted runners (issue #309).
+-   The gate cleans up only its current disposable target and preserves targets from other runs. Directory age does not establish abandonment; arrange owner-directed cleanup for targets that are no longer needed. The existing `TOKMD_MIN_FREE_GB` guard still refuses builds under disk pressure.
 -   Run `cargo trim-target --check` to inspect reclaimable `target/debug` footprint.
 -   Run `cargo trim-target` to drop Windows PDBs and incremental state from `target/debug` without a full `cargo clean`.
 -   If you need full local symbols on Windows for a debugging session, use `$env:RUSTFLAGS='-C debuginfo=2'; cargo test ...`.
@@ -397,9 +488,14 @@ When adding new features with heavy dependencies, consider making them optional.
 
 ## Publishing to crates.io
 
-Publishing is handled via `cargo xtask publish`, which ensures correct dependency order, validates packaging, and handles propagation delays. See [RELEASE.md](RELEASE.md) for the full release process, including the CI-driven tag workflow.
+The release workflow publishes crates after a verified tag is pushed. Follow
+[RELEASE.md](RELEASE.md) for the full process. Running `cargo xtask publish --yes`
+locally uploads real crates outside the release workflow. Keep local checks
+to the plan and dry run below.
 
-### Workflow
+### Local checks
+
+These commands upload nothing:
 
 ```bash
 # 1. Review the publish plan
@@ -407,38 +503,27 @@ cargo xtask publish --plan --verbose
 
 # 2. Validate packaging (runs cargo package --list for each crate)
 cargo xtask publish --dry-run
-
-# 3. Publish for real (requires confirmation)
-cargo xtask publish --yes
-
-# 4. Publish and create git tag
-cargo xtask publish --yes --tag
 ```
 
 ### Pre-publish checks
 
-The xtask runs these checks before publishing:
-- Clean git working directory
-- Version consistency across all crates
-- CHANGELOG.md contains the version
-- All tests pass
+By default the dry run checks for a clean working tree, consistent versions
+across publishable workspace crates and the version in `CHANGELOG.md`.
+It also checks the dependency closure and package contents. It runs the
+locked workspace tests with all features, excluding `tokmd-fuzz`. On Windows
+it also excludes `xtask` because the running executable is locked.
 
 Skip individual checks with `--skip-git-check`, `--skip-version-check`, `--skip-changelog-check`, `--skip-tests`, or all with `--skip-checks`.
 
 ### Resuming after failure
 
-If publishing fails partway through:
-```bash
-cargo xtask publish --from tokmd-format --yes
-```
+If publishing stops partway through, follow [Receipt-backed publication resume](docs/release-readiness.md#receipt-backed-publication-resume).
 
 ### Justfile shortcuts
 
 ```bash
 just publish-plan   # cargo xtask publish --plan --verbose
 just publish-dry    # cargo xtask publish --dry-run
-just publish        # cargo xtask publish --yes
-just publish-tag    # cargo xtask publish --yes --tag
 ```
 
 ## Language Bindings

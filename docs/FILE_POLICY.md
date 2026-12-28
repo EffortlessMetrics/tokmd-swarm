@@ -41,6 +41,11 @@ file paths, and reports any non-Rust file that does not match an
 `[[allow]]` glob. Rust source files (`*.rs`) are not the subject of this
 policy and are skipped.
 
+Running the Python workflow tests can leave bytecode under `__pycache__/`.
+The checker skips only direct `*.pyc` files there. It still checks neighboring
+scripts and data files. The tracked-file test rejects committed bytecode in
+these directories and tracked files under Cargo output directories.
+
 The advisory phase reports drift; `--strict` turns drift into a non-zero
 exit.
 

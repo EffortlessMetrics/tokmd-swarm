@@ -3,8 +3,11 @@
 //! These tests verify parsing logic, edge case handling, and safety properties
 //! without requiring actual git execution.
 
+mod support;
+
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::PathBuf;
+use support::git_in;
 
 use proptest::prelude::*;
 use tokmd_git::{GitCommit, GitRangeMode, classify_intent, git_available, repo_root};
@@ -481,14 +484,12 @@ fn repo_root_finds_git_dir_in_ancestors() {
     }
     let dir = tempfile::tempdir().unwrap();
     // Initialize a real git repo (just .git dir isn't enough - git rev-parse needs a valid repo)
-    let status = std::process::Command::new("git")
-        .args(["init", "-q"])
-        .current_dir(dir.path())
-        .env_remove("GIT_DIR")
-        .env_remove("GIT_WORK_TREE")
-        .status()
-        .expect("failed to spawn git");
-    assert!(status.success(), "git init failed: {status}");
+    let status = git_in(dir.path()).args(["init", "-q"]).status();
+    assert!(
+        status.as_ref().is_ok_and(|exit| exit.success()),
+        "git {:?} failed: {status:?}",
+        ["init", "-q"]
+    );
     let result = repo_root(dir.path());
     assert!(result.is_some(), "repo_root should find the git repo");
     // Canonicalize both paths to handle symlinks and path normalization
@@ -504,14 +505,12 @@ fn repo_root_finds_git_dir_from_nested_path() {
         return;
     }
     let dir = tempfile::tempdir().unwrap();
-    let status = std::process::Command::new("git")
-        .args(["init", "-q"])
-        .current_dir(dir.path())
-        .env_remove("GIT_DIR")
-        .env_remove("GIT_WORK_TREE")
-        .status()
-        .expect("failed to spawn git");
-    assert!(status.success(), "git init failed: {status}");
+    let status = git_in(dir.path()).args(["init", "-q"]).status();
+    assert!(
+        status.as_ref().is_ok_and(|exit| exit.success()),
+        "git {:?} failed: {status:?}",
+        ["init", "-q"]
+    );
     let nested = dir.path().join("src").join("lib");
     std::fs::create_dir_all(&nested).unwrap();
     let result = repo_root(&nested);

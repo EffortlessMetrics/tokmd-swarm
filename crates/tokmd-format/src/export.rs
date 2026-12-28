@@ -1,7 +1,7 @@
 use std::fs::File;
 use std::io::{self, BufWriter, Write};
 
-use anyhow::Result;
+use anyhow::{Context, Result};
 
 use tokmd_settings::ScanOptions;
 use tokmd_types::{ExportArgs, ExportData, ExportFormat, RedactMode};
@@ -24,10 +24,19 @@ use redact::redact_rows;
 
 pub use jsonl::write_export_jsonl_to_file;
 
+fn validate_export_paths(args: &ExportArgs) -> Result<()> {
+    for path in args.paths.iter().chain(&args.strip_prefix) {
+        tokmd_io_port::validate_source_path(path)?;
+    }
+    Ok(())
+}
+
 pub fn write_export(export: &ExportData, global: &ScanOptions, args: &ExportArgs) -> Result<()> {
+    validate_export_paths(args)?;
     match &args.output {
         Some(path) => {
-            let file = File::create(path)?;
+            let file = File::create(path)
+                .with_context(|| format!("Failed to create output file {}", path.display()))?;
             let mut out = BufWriter::new(file);
             write_export_to(&mut out, export, global, args)?;
             out.flush()?;
@@ -67,6 +76,7 @@ pub fn write_export_csv_to<W: Write>(
     export: &ExportData,
     args: &ExportArgs,
 ) -> Result<()> {
+    validate_export_paths(args)?;
     write_export_csv(out, export, args)
 }
 
@@ -78,6 +88,7 @@ pub fn write_export_jsonl_to<W: Write>(
     global: &ScanOptions,
     args: &ExportArgs,
 ) -> Result<()> {
+    validate_export_paths(args)?;
     write_export_jsonl(out, export, global, args)
 }
 
@@ -89,6 +100,7 @@ pub fn write_export_json_to<W: Write>(
     global: &ScanOptions,
     args: &ExportArgs,
 ) -> Result<()> {
+    validate_export_paths(args)?;
     write_export_json(out, export, global, args)
 }
 

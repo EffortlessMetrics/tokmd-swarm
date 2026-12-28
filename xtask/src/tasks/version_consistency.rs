@@ -7,14 +7,15 @@ use std::{
     process::Command,
 };
 
+use super::dates;
+use super::workspace::workspace_dev_dependency;
 use anyhow::{Context, Result, bail};
 use cargo_metadata::{Metadata, MetadataCommand, PackageId};
-use chrono::NaiveDate;
 use semver::Version;
 use serde_json::Value as JsonValue;
 use toml::Value as TomlValue;
 
-use super::action_manifest::extract_action_default_version;
+use super::action_manifest::{extract_action_container_tags, extract_action_default_version};
 use crate::cli::VersionConsistencyArgs;
 
 const NODE_PACKAGE_MANIFESTS: &[&str] = &[
@@ -54,6 +55,20 @@ fn check_cargo_versions(metadata: &Metadata, expected: &str) -> Result<()> {
         // xtask and tokmd-fuzz are intentionally excluded from release-aligned release metadata checks.
         if matches!(package.name.as_str(), "xtask" | "tokmd-fuzz" | "fuzz") {
             continue;
+        }
+
+        // --no-deps metadata still loads a path requirement that rejects
+        // the workspace RC. Check it before the full Cargo resolver runs.
+        for dep in &package.dependencies {
+            let Some(member) = workspace_dev_dependency(metadata, dep) else {
+                continue;
+            };
+            if !dep.req.matches(&member.version) {
+                mismatches.push(format!(
+                    "{} dev-dependency {} ({}) excludes {}",
+                    package.name, dep.name, dep.req, member.version
+                ));
+            }
         }
 
         let package_version = package.version.to_string();
@@ -160,42 +175,116 @@ fn check_action_version(workspace_root: &Path, expected: &str) -> Result<()> {
         );
     }
     println!("  ✓ Action default version matches {}.", expected);
+
+    // The tag workflow runs the container Action at this exact version, for RCs
+    // too, while crates may already be publishing.
+    let tags = extract_action_container_tags(&content)?;
+    if tags
+        .split(' ')
+        .any(|tag| tag.contains('-') && tag != expected)
+    {
+        bail!("action.yml container_supported_tags ({tags}) has a stale prerelease");
+    }
+    if !tags.split(' ').any(|tag| tag == expected) {
+        bail!(
+            "action.yml container_supported_tags ({tags}) does not include workspace version ({expected})"
+        );
+    }
+    println!("  ✓ Action container tags include {}.", expected);
     Ok(())
 }
 
 fn check_citation_metadata(workspace_root: &Path, expected: &str) -> Result<()> {
+    // A version bump can precede batching. Compare only the matching stable
+    // batch, never the previous release or the current wall clock.
+    let version = Version::parse(expected)?;
+    let path = workspace_root.join(format!(".changes/{version}.md"));
+    let batch = if version.pre.is_empty() {
+        match fs::symlink_metadata(&path) {
+            Ok(info) if info.is_file() => Some(
+                fs::read_to_string(&path).with_context(|| format!("read {}", path.display()))?,
+            ),
+            Ok(_) => bail!("{} must be a regular file", path.display()),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => None,
+            Err(e) => return Err(e).with_context(|| format!("inspect {}", path.display())),
+        }
+    } else {
+        None
+    };
+    let date = validate_citation(workspace_root, expected, batch.as_deref())?;
+    println!("  ✓ Citation metadata matches {expected} (released {date}).");
+    Ok(())
+}
+
+/// Release rendering passes the exact batch it is about to include in the body.
+pub(super) fn validate_citation(
+    workspace_root: &Path,
+    expected: &str,
+    batch: Option<&str>,
+) -> Result<time::Date> {
     let path = workspace_root.join(CITATION_FILE);
+    if !fs::symlink_metadata(&path)
+        .with_context(|| format!("inspect {}", path.display()))?
+        .is_file()
+    {
+        bail!("{CITATION_FILE} must be a regular file");
+    }
     let content =
         fs::read_to_string(&path).with_context(|| format!("Failed to read {}", path.display()))?;
-    let actual =
-        extract_citation_field(&content, "version").context("CITATION.cff is missing version")?;
+    let actual = extract_citation_field(&content, "version")?;
     Version::parse(actual)
         .with_context(|| format!("CITATION.cff version must be concrete semver, got {actual:?}"))?;
     if actual != expected {
         bail!("CITATION.cff version ({actual}) is out of sync with workspace version ({expected})");
     }
 
-    let date = extract_citation_field(&content, "date-released")
-        .context("CITATION.cff is missing date-released")?;
-    NaiveDate::parse_from_str(date, "%Y-%m-%d")
+    let date = extract_citation_field(&content, "date-released")?;
+    let date = dates::parse_date(date)
         .with_context(|| format!("CITATION.cff date-released must be YYYY-MM-DD, got {date:?}"))?;
-    println!(
-        "  ✓ Citation metadata matches {} (released {}).",
-        expected, date
-    );
-    Ok(())
+    if let Some(notes) = batch {
+        let heading = format!("## [{expected}] - ");
+        let value = notes
+            .lines()
+            .next()
+            .and_then(|line| line.strip_prefix(&heading))
+            .with_context(|| format!("expected a dated changelog heading for {expected}"))?;
+        let released = dates::parse_date(value)
+            .with_context(|| format!("invalid changelog date for {expected}"))?;
+        if date != released {
+            bail!(
+                "CITATION.cff date-released ({date}) differs from the {expected} changelog date ({released})"
+            );
+        }
+    }
+    Ok(date)
 }
 
-fn extract_citation_field<'a>(content: &'a str, field: &str) -> Option<&'a str> {
-    let prefix = format!("{field}:");
-    content.lines().find_map(|line| {
-        let trimmed = line.trim();
-        trimmed
-            .strip_prefix(&prefix)
-            .map(str::trim)
-            .map(|value| value.trim_matches(['\'', '"']))
-            .filter(|value| !value.is_empty())
-    })
+fn extract_citation_field<'a>(content: &'a str, field: &str) -> Result<&'a str> {
+    // Use the repository's simple top-level scalars. A preferred citation
+    // may have its own version and date, unrelated to this software release.
+    let mut values = content
+        .lines()
+        .filter_map(|line| line.split_once(':'))
+        .filter(|(key, _)| key.trim_end().trim_matches(['\'', '"']) == field);
+    let (key, raw) = values
+        .next()
+        .with_context(|| format!("CITATION.cff is missing {field}"))?;
+    if values.next().is_some() {
+        bail!("CITATION.cff has duplicate {field} fields");
+    }
+    // Keep the same bare key spelling that the version bump updates.
+    if key != field || !raw.starts_with([' ', '\t']) {
+        bail!("CITATION.cff must use the form `{field}: value`");
+    }
+    let value = raw.trim();
+    for quote in ['\'', '"'] {
+        if let Some(inner) = value.strip_prefix(quote) {
+            return inner
+                .strip_suffix(quote)
+                .with_context(|| format!("CITATION.cff has an unclosed {field} quote"));
+        }
+    }
+    Ok(value)
 }
 
 fn check_msrv_pins(workspace_root: &Path) -> Result<()> {
@@ -394,23 +483,11 @@ fn check_case_insensitive_path_collisions(workspace_root: &Path) -> Result<()> {
 }
 
 fn find_workspace_root() -> Result<PathBuf> {
-    let mut dir = std::env::current_dir()?;
-    loop {
-        let cargo_toml = dir.join("Cargo.toml");
-        if cargo_toml.exists() {
-            let content = fs::read_to_string(&cargo_toml)
-                .with_context(|| format!("Failed to read {}", cargo_toml.display()))?;
-            if content.contains("[workspace]") {
-                return Ok(dir);
-            }
-        }
-        if !dir.pop() {
-            bail!("Could not find workspace root (Cargo.toml with [workspace])");
-        }
-    }
+    let start = std::env::current_dir().context("Failed to get current directory")?;
+    super::workspace::find_workspace_root(&start)
 }
 
-fn load_workspace_version(workspace_root: &Path) -> Result<String> {
+pub(super) fn load_workspace_version(workspace_root: &Path) -> Result<String> {
     let manifest = read_toml(&workspace_root.join("Cargo.toml"))?;
     let workspace = manifest
         .get("workspace")
@@ -747,26 +824,125 @@ mod tests {
         let temp = tempfile::tempdir()?;
         fs::write(
             temp.path().join("action.yml"),
-            "inputs:\n  version:\n    default: '1.14.0'\n  paths:\n    default: '.'\n",
+            "inputs:\n  version:\n    default: '1.14.0'\n  paths:\n    default: '.'\n    container_supported_tags=\"1.13.0 1.14.0\"\n",
         )?;
         check_action_version(temp.path(), "1.14.0")
     }
 
     #[test]
-    fn action_default_version_rejects_latest_and_mismatches() -> Result<()> {
+    fn action_container_tags_must_include_the_exact_workspace_version() -> Result<()> {
         let temp = tempfile::tempdir()?;
-        fs::write(
-            temp.path().join("action.yml"),
-            "inputs:\n  version:\n    default: 'latest'\n",
-        )?;
-        assert!(check_action_version(temp.path(), "1.14.0").is_err());
+        for (version, tags) in [
+            ("1.15.1", "1.14.0 1.15.0"),
+            ("1.15.1", "1.14.0 1.15.1-rc.1"),
+            ("1.16.0-rc.1", "1.15.0 1.16.0"),
+            ("1.15.1", "1.15.1 latest"),
+            ("1.15.1", "1.15.1 1.15"),
+            ("1.15.1", "1.15.1 1.14.0+build.1"),
+            ("1.15.1", "1.15.1 1.15.1-rc.1"),
+            ("1.15.1", "1.15.1 1.15.1"),
+            ("1.15.1", "1.15.1\"\n    container_supported_tags=\"1.15.0"),
+            ("1.16.0-rc.2", "1.15.1 1.16.0-rc.1 1.16.0-rc.2"),
+        ] {
+            fs::write(
+                temp.path().join("action.yml"),
+                format!(
+                    "inputs:\n  version:\n    default: '{version}'\n    container_supported_tags=\"{tags}\"\n"
+                ),
+            )?;
+            let error = check_action_version(temp.path(), version)
+                .err()
+                .with_context(|| format!("{version} must be rejected when tags are {tags}"))?;
+            assert!(error.to_string().contains("container_supported_tags"));
+        }
 
         fs::write(
             temp.path().join("action.yml"),
-            "inputs:\n  version:\n    default: '1.13.0'\n",
+            "inputs:\n  version:\n    default: '1.15.1'\n",
         )?;
-        assert!(check_action_version(temp.path(), "1.14.0").is_err());
+        assert!(check_action_version(temp.path(), "1.15.1").is_err());
         Ok(())
+    }
+
+    #[test]
+    fn action_default_version_rejects_latest_and_mismatches() -> Result<()> {
+        let temp = tempfile::tempdir()?;
+        for (default, reason) in [
+            ("latest", "must be concrete semver"),
+            ("1.13.0", "is out of sync with workspace version"),
+        ] {
+            // Valid tags leave the default as the only defect.
+            fs::write(
+                temp.path().join("action.yml"),
+                format!(
+                    "inputs:\n  version:\n    default: '{default}'\n    container_supported_tags=\"1.13.0 1.14.0\"\n"
+                ),
+            )?;
+            let error = check_action_version(temp.path(), "1.14.0")
+                .err()
+                .with_context(|| format!("default {default} must be rejected"))?
+                .to_string();
+            assert!(error.contains("inputs.version.default"), "{error}");
+            assert!(error.contains(reason), "{error}");
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn citation_date_tracks_the_matching_batch_across_utc_days() -> Result<()> {
+        let tmp = tempfile::tempdir()?;
+        let root = tmp.path();
+        fs::write(
+            root.join(CITATION_FILE),
+            "version: 1.16.0\ndate-released: 2026-12-27\n",
+        )?;
+        let changes = root.join(".changes");
+        fs::create_dir(&changes)?;
+        fs::write(changes.join("1.15.0.md"), "## [1.15.0] - 2026-08-04\n")?;
+        // Bumping before batching must keep working.
+        check_citation_metadata(root, "1.16.0")?;
+        let batch = changes.join("1.16.0.md");
+        fs::write(&batch, "## [1.16.0] - 2026-12-28\n")?;
+        let error = check_citation_metadata(root, "1.16.0")
+            .err()
+            .context("expected a mismatch across UTC days")?
+            .to_string();
+        assert!(error.contains("CITATION.cff") && error.contains("2026-12-27"));
+        assert!(error.contains("1.16.0") && error.contains("2026-12-28"));
+        fs::write(&batch, "## [1.16.0] - 2026-12-27\r\n")?;
+        check_citation_metadata(root, "1.16.0")
+    }
+
+    #[test]
+    fn citation_date_requires_one_top_level_value() -> Result<()> {
+        let tmp = tempfile::tempdir()?;
+        let root = tmp.path();
+        let write = |date: &str| {
+            fs::write(
+                root.join(CITATION_FILE),
+                format!(
+                    "version: 1.16.0\npreferred-citation:\n  date-released: 2026-12-27\n{date}"
+                ),
+            )
+        };
+        for date in [
+            "",
+            "date-released: '2026-12-28\n",
+            "date-released: 2026-12-27\ndate-released: 2026-12-28\n",
+            "date-released: 2026-12-28\n'date-released': 2026-12-27\n",
+            "date-released: 2026-12-28\n\"version\": 1.15.0\n",
+            "date-released:2026-12-28\n",
+        ] {
+            write(date)?;
+            assert!(check_citation_metadata(root, "1.16.0").is_err(), "{date}");
+        }
+        write("date-released: \"2026-12-28\"\n")?;
+        fs::create_dir(root.join(".changes"))?;
+        fs::write(
+            root.join(".changes/1.16.0.md"),
+            "## [1.16.0] - 2026-12-28\n",
+        )?;
+        check_citation_metadata(root, "1.16.0")
     }
 
     #[test]

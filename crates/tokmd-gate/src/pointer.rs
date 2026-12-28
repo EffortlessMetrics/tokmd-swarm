@@ -31,13 +31,11 @@ pub fn resolve_pointer<'a>(value: &'a Value, pointer: &str) -> Option<&'a Value>
     }
 
     // Pointer must start with /
-    if !pointer.starts_with('/') {
-        return None;
-    }
+    let tokens = pointer.strip_prefix('/')?;
 
     let mut current = value;
 
-    for token in pointer[1..].split('/') {
+    for token in tokens.split('/') {
         // Unescape tokens per RFC 6901
         let unescaped = unescape_token(token)?;
 
@@ -145,6 +143,15 @@ mod tests {
         assert_eq!(resolve_pointer(&doc, "foo"), None);
         // Non-existent path
         assert_eq!(resolve_pointer(&doc, "/bar"), None);
+    }
+
+    #[test]
+    fn test_empty_and_multibyte_tokens() {
+        let doc = json!({"": {"": 1}, "\u{e9}": 2});
+        assert_eq!(resolve_pointer(&doc, "/"), Some(&json!({"": 1})));
+        assert_eq!(resolve_pointer(&doc, "//"), Some(&json!(1)));
+        assert_eq!(resolve_pointer(&doc, "/\u{e9}"), Some(&json!(2)));
+        assert_eq!(resolve_pointer(&doc, "\u{e9}"), None);
     }
 
     #[test]

@@ -1,0 +1,3 @@
+component: Browser/WASM
+kind: fixed
+body: "The browser runner keeps the selected inputs when you switch modes. If a GitHub load fails, the summary still identifies the source available to run. You can switch from a ZIP to local files in language mode and select the ZIP again. The outgoing request log shows file counts or archive size without expanding source text or ZIP bytes."

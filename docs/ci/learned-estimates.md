@@ -52,11 +52,15 @@ cache. For longer durable history across runs, copy artifacts into a
 long-lived store (for example, an object bucket or an ad-hoc nightly that
 aggregates recent runs) and pass that local cache as `--actuals-dir`.
 
-The aggregate `CI (Required)` receipt records GitHub Actions `needs` keys such
-as `build`, `msrv`, `docs-check`, `mutation`, and `nix-pr`. The planner normalizes
-hyphenated keys and maps known aggregate keys back to lane ids such as
-`build_test_linux`, `msrv_check`, `docs_check`, `mutation_required`, and
-`nix_pr_package_gate` before applying learned estimates.
+The advisory `ci-actuals` receipt uses workflow job IDs. The planner maps
+`build-macos` and the earlier `build_test_macos` name to `build_macos_push`.
+An alias points to the same sample and adds no execution time.
+
+The hosted cache reads successful main runs. The PR-only `affected-plan`
+and `fast-proof-run` normally supply no samples there. A local directory
+that includes successful PR observations can supply samples for
+`affected_proof_plan` and `fast_proof_run_advisory`. Keep that population
+separate when comparing a local plan with a hosted plan.
 
 The planner also accepts legacy cached artifacts that used `actual_seconds`,
 but the Rust-owned `ci-actuals` receipt writes `duration_seconds`.
@@ -64,6 +68,24 @@ but the Rust-owned `ci-actuals` receipt writes `duration_seconds`.
 The first calibration window is intentionally small: a handful of
 runs is enough to start beating the static floor on lanes that vary
 significantly with cache state.
+
+## Replaying a cache
+
+The planner checks a `tokmd.ci_actuals.v3` receipt's job and timing counts
+against its rows. It learns from selected, successful jobs with a measured
+positive duration and matching lane ID. If both seconds and minutes are
+present they must agree.
+
+Versioned CI receipts identify an attempt by repository, run ID and attempt
+number. Copies contribute one sample per lane. If eligible copies disagree
+on duration, the planner omits that sample. Other jobs in the attempt remain
+eligible. Separate attempts stay separate.
+
+Local receipts may omit `github` or set both run ID and attempt to null.
+These and ad hoc inputs count independently. Earlier v1, v2 and ad hoc job
+rows may omit `result` or use `actual_seconds`. An explicit result must be
+`success`. Very large totals saturate at the integer limit so that arithmetic
+overflow cannot make an expensive plan look cheap.
 
 ## Outliers
 

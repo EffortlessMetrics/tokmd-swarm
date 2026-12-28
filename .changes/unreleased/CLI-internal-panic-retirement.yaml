@@ -1,0 +1,3 @@
+component: CLI
+kind: internal
+body: "Reduce memory used for command suggestions and remove unchecked operations from CLI, FFI input and language-purity helpers."

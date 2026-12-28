@@ -22,7 +22,7 @@ pub struct CliModuleArgs {
     #[arg(long, value_enum)]
     pub format: Option<TableFormat>,
 
-    /// Show only the top N modules (by code lines), plus an "Other" row if needed.
+    /// Show only the top N modules (by code lines), plus a summary row if needed ("Other" unless taken).
     /// Use 0 to show all rows.
     #[arg(long)]
     pub top: Option<usize>,
@@ -42,7 +42,9 @@ pub struct CliModuleArgs {
     #[arg(long, visible_alias = "depth")]
     pub module_depth: Option<usize>,
 
-    /// Whether to include embedded languages (tokei "children" / blobs) in module totals [default: separate].
+    /// Whether to collect embedded-language detail rows [default: separate].
+    ///
+    /// Both modes count embedded code once per parent row.
     #[arg(long, value_enum)]
     pub children: Option<ChildIncludeMode>,
 }

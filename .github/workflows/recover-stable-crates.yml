@@ -1,12 +1,15 @@
-name: Recover stable crates publication
+name: Inspect stable crate recovery
 
 on:
   workflow_dispatch:
     inputs:
       tag:
-        description: Immutable stable tag whose source should be published
+        description: Existing stable tag to inventory
         required: true
-        default: v1.15.0
+        type: string
+      source_sha:
+        description: Expected immutable tag commit
+        required: true
         type: string
 
 permissions:
@@ -14,92 +17,90 @@ permissions:
 
 jobs:
   recover:
-    name: Publish crates from exact stable tag
-    if: github.repository == 'EffortlessMetrics/tokmd'
+    name: Inspect crates for exact stable tag
+    if: github.repository == 'EffortlessMetrics/tokmd' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
-    timeout-minutes: 90
+    timeout-minutes: 30
     env:
-      CARGO_REGISTRY_TOKEN: ${{ secrets.CARGO_REGISTRY_TOKEN }}
       RELEASE_TAG: ${{ inputs.tag }}
+      SOURCE_SHA: ${{ inputs.source_sha }}
 
     steps:
-      - name: Check out recovery workflow source
+      - name: Validate the requested tag and commit
+        shell: bash
+        run: |
+          set -euo pipefail
+          # Keep the request separate from the verified tag identity. Even a
+          # failed checkout or operator build leaves a diagnostic artifact.
+          mkdir -p "${RUNNER_TEMP}/inventory"
+          jq -n '{tag:env.RELEASE_TAG,source_commit:env.SOURCE_SHA,operator:env.GITHUB_SHA,
+            run_id:env.GITHUB_RUN_ID,run_attempt:env.GITHUB_RUN_ATTEMPT}' \
+            > "${RUNNER_TEMP}/inventory/request.json"
+          [[ "${RELEASE_TAG}" =~ ^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]
+          [[ "${SOURCE_SHA}" =~ ^[0-9a-f]{40}$ ]]
+
+      - name: Check out the read-only operator
+        timeout-minutes: 2
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          fetch-depth: 0
+          ref: ${{ github.sha }}
+          path: operator
           persist-credentials: false
 
-      - name: Extract immutable release source
+      - name: Check out the historical tag without modifying its manifests
+        timeout-minutes: 2
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: refs/tags/${{ inputs.tag }}
+          path: release
+          persist-credentials: false
+
+      - name: Build the current operator
+        timeout-minutes: 10
+        working-directory: operator
+        run: cargo build --locked -p xtask
+
+      - name: Observe registry state only
+        timeout-minutes: 10
+        working-directory: release
         shell: bash
         run: |
           set -euo pipefail
-          export RELEASE_SOURCE_DIR="${RUNNER_TEMP}/tokmd-release-source"
-          if [[ ! "${RELEASE_TAG}" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
-            echo "::error::tag must be a stable semantic-version tag such as v1.15.0"
-            exit 1
-          fi
-          git fetch --no-tags origin "refs/tags/${RELEASE_TAG}:refs/tags/${RELEASE_TAG}"
-          SOURCE_COMMIT="$(git rev-parse "${RELEASE_TAG}^{commit}")"
-          test -f scripts/publish-release-crates.sh || {
-            echo "::error::recovery publisher is missing from the workflow source checkout"
-            exit 1
-          }
-          rm -rf "${RELEASE_SOURCE_DIR}"
-          mkdir -p "${RELEASE_SOURCE_DIR}"
-          git archive --format=tar "${RELEASE_TAG}" | tar -xf - -C "${RELEASE_SOURCE_DIR}"
-          test -f "${RELEASE_SOURCE_DIR}/Cargo.toml"
-          python3 - <<'PY'
-          import os
-          from pathlib import Path
+          inventory="${RUNNER_TEMP}/inventory"
+          phase=source
+          trap 'printf "phase=%s\nexit=%s\n" "$phase" "$?" > "$inventory/observation.txt"' EXIT
+          source="$(git rev-parse --verify 'HEAD^{commit}')"
+          test "${source}" = "${SOURCE_SHA}"
+          phase=metadata
+          metadata="$(cargo metadata --locked --no-deps --format-version 1)"
+          version="$(jq -er '.packages[] | select(.name == "tokmd") | .version' <<<"${metadata}")"
+          phase=version
+          test "${version}" = "${RELEASE_TAG#v}"
+          printf 'tag=%s\nsource_commit=%s\noperator=%s\n' "${RELEASE_TAG}" "${SOURCE_SHA}" "${GITHUB_SHA}" \
+            > "$inventory/identity.txt"
+          phase=plan
+          ../operator/target/debug/xtask publish --plan --json > "$inventory/expected-plan.json"
+          phase=registry
+          ../operator/target/debug/xtask publish --registry-inventory "$inventory/registry-inventory.json"
+          phase=output
+          jq -se --arg version "$version" --slurpfile plan "$inventory/expected-plan.json" '
+            length == 1 and ($plan | length == 1) and
+            $plan[0].schema == "tokmd.publish_plan.v1" and $plan[0].workspace_version == $version and
+            ($plan[0].publish_order | type == "array" and length == (unique | length) and
+              all(.[]; type == "string" and length > 0) and index("tokmd") != null) and
+            (.[0] | .schema_version == "tokmd.publish_registry.v1" and .status == "passed" and
+              .workspace_version == $version and (.crates | type == "array") and
+              [.crates[].name] == $plan[0].publish_order and
+              all(.crates[]; .version == $version and .state == "present" and
+                  .dependencies_resolvable == true and .error == null))
+          ' "$inventory/registry-inventory.json" >/dev/null
+          phase=complete
 
-          import re
-
-          source_dir = Path(os.environ["RELEASE_SOURCE_DIR"])
-          all_replacements = []
-          for manifest in sorted((source_dir / "crates").glob("*/Cargo.toml")):
-              text = manifest.read_text()
-              lines = []
-              in_dev_dependencies = False
-              replacements = []
-              for line in text.splitlines(keepends=True):
-                  body = line.rstrip("\r\n")
-                  ending = line[len(body):]
-                  if body.strip().startswith("["):
-                      in_dev_dependencies = body.strip() == "[dev-dependencies]"
-                  match = re.fullmatch(r"(\s*)(tokmd-[A-Za-z0-9-]+)\.workspace\s*=\s*true(\s*)", body)
-                  if in_dev_dependencies and match:
-                      indent, name, suffix = match.groups()
-                      body = f'{indent}{name} = {{ version = "1.14.0" }}{suffix}'
-                      replacements.append(name)
-                  lines.append(body + ending)
-              if replacements:
-                  manifest.write_text("".join(lines))
-                  all_replacements.extend(f"{manifest}: {name}" for name in replacements)
-          if not all_replacements:
-              raise SystemExit("no internal workspace dev dependencies found for recovery overlay")
-          print(f"overlaid internal dev dependencies: {', '.join(all_replacements)}")
-          PY
-          git -C "${RELEASE_SOURCE_DIR}" init --quiet
-          git -C "${RELEASE_SOURCE_DIR}" config user.name "tokmd release recovery"
-          git -C "${RELEASE_SOURCE_DIR}" config user.email "release-recovery@users.noreply.github.com"
-          git -C "${RELEASE_SOURCE_DIR}" add --all --force
-          git -C "${RELEASE_SOURCE_DIR}" commit --quiet -m "recovery: immutable stable release source"
-          {
-            echo "## Stable crate publication recovery"
-            echo "- tag: ${RELEASE_TAG}"
-            echo "- source_commit: ${SOURCE_COMMIT}"
-            echo "- source: extracted immutable tag archive"
-          } >> "$GITHUB_STEP_SUMMARY"
-
-      - name: Set up stable Rust toolchain
-        shell: bash
-        run: |
-          set -euo pipefail
-          rustup toolchain install stable --profile minimal
-          rustup default stable
-          cargo --version
-
-      - name: Publish exact stable crates
-        working-directory: ${{ runner.temp }}/tokmd-release-source
-        shell: bash
-        run: bash "${GITHUB_WORKSPACE}/scripts/publish-release-crates.sh"
+      - name: Retain the inventory, including partial outcomes
+        if: always()
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: recovery-inventory-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/inventory/
+          if-no-files-found: error
+          retention-days: 30

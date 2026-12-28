@@ -1,10 +1,10 @@
-use std::collections::BTreeMap;
-use std::path::Path;
+use std::collections::{BTreeMap, BTreeSet};
 
 use super::classify::{ClassKind, FileKind, classify_row, load_gitattributes, tag_name};
+use crate::analysis::Inventory;
 use tokmd_analysis_types::normalize_path;
 use tokmd_analysis_types::{EffortSizeBasis, EffortTagSizeRow};
-use tokmd_types::ExportData;
+use tokmd_types::{FileKind as RowKind, FileRow};
 
 #[derive(Debug)]
 pub struct SizeBasisResult {
@@ -12,17 +12,76 @@ pub struct SizeBasisResult {
     pub source_confidence: f64,
 }
 
-pub fn build_size_basis(root: &Path, export: &ExportData) -> SizeBasisResult {
-    let rules = load_gitattributes(root);
+// Parents already include their embedded languages. A filtered export
+// can retain several child rows without their parent, in any order.
+// Index only paths with children so parent-only scans need no extra storage.
+fn orphan_paths(rows: &[FileRow]) -> BTreeSet<&str> {
+    let mut paths: BTreeSet<_> = rows
+        .iter()
+        .filter(|row| row.kind == RowKind::Child)
+        .map(|row| row.path.as_str())
+        .collect();
+    if !paths.is_empty() {
+        for row in rows.iter().filter(|row| row.kind == RowKind::Parent) {
+            paths.remove(row.path.as_str());
+        }
+    }
+    paths
+}
+
+pub(super) fn build_size_basis(inventory: &Inventory<'_>) -> anyhow::Result<SizeBasisResult> {
+    let attributes_root = inventory.attributes_root;
+    let rules = load_gitattributes(attributes_root);
+    let physical_root = std::cell::OnceCell::new();
     let mut total_lines = 0usize;
     let mut generated_lines = 0usize;
     let mut vendored_lines = 0usize;
     let mut by_tag: BTreeMap<String, (usize, usize)> = BTreeMap::new();
     let mut unknown_lines = 0usize;
 
-    for row in &export.rows {
-        let normalized = normalize_path(&row.path, root);
-        let (class, tag) = classify_row(root, &normalized, &rules, row);
+    let orphans = orphan_paths(&inventory.export.rows);
+    for row in &inventory.export.rows {
+        if row.kind == RowKind::Child && !orphans.contains(row.path.as_str()) {
+            continue;
+        }
+        let source = inventory.marker_path(&row.path)?;
+        let file = source.as_deref().map(|path| inventory.root.join(path));
+        let anchored = inventory.roots.checked(&row.path)?;
+        let shared = if rules.is_empty() {
+            None
+        } else {
+            file.as_deref()
+                .and_then(|p| inventory.roots.shared_target(p))
+        };
+        let normalized = if let Some(target) = shared {
+            let root = physical_root.get_or_init(|| {
+                attributes_root
+                    .canonicalize()
+                    .unwrap_or_else(|_| attributes_root.to_owned())
+            });
+            // Outside the rules directory use the stable scan name, so
+            // patterns cannot accidentally match a host directory.
+            match target.strip_prefix(root) {
+                Ok(relative) => relative.to_string_lossy().replace('\\', "/"),
+                Err(_) => anchored.trim_start_matches('/').to_owned(),
+            }
+        } else {
+            match file
+                .as_deref()
+                .and_then(|p| p.strip_prefix(attributes_root).ok())
+            {
+                Some(relative) => relative.to_string_lossy().replace('\\', "/"),
+                None => normalize_path(&row.path, attributes_root),
+            }
+        };
+        let (class, tag) = classify_row(
+            attributes_root,
+            &normalized,
+            &rules,
+            &anchored,
+            row,
+            file.as_deref(),
+        );
 
         let code = row.code;
         total_lines = total_lines.saturating_add(code);
@@ -117,10 +176,10 @@ pub fn build_size_basis(root: &Path, export: &ExportData) -> SizeBasisResult {
         by_tag: by_tag_rows,
     };
 
-    SizeBasisResult {
+    Ok(SizeBasisResult {
         basis,
         source_confidence: classification_confidence,
-    }
+    })
 }
 
 fn accumulate_tag(
@@ -151,6 +210,7 @@ mod tests {
     use std::path::{Path, PathBuf};
     use std::sync::{Mutex, OnceLock};
     use tempfile::tempdir;
+    use tokmd_types::ExportData;
 
     static CWD_LOCK: OnceLock<Mutex<()>> = OnceLock::new();
 
@@ -174,7 +234,7 @@ mod tests {
     }
 
     #[test]
-    fn size_basis_detects_generated_sentinels() {
+    fn size_basis_detects_generated_sentinels() -> anyhow::Result<()> {
         let dir = tempdir().unwrap();
         let src = dir.path().join("src");
         fs::create_dir_all(&src).unwrap();
@@ -201,13 +261,14 @@ mod tests {
             children: tokmd_types::ChildIncludeMode::Separate,
         };
 
-        let res = build_size_basis(dir.path(), &export);
+        let res = build_size_basis(&Inventory::new(dir.path(), &export, None))?;
         assert_eq!(res.basis.generated_lines, 12);
         assert_eq!(res.basis.authored_lines, 0);
+        Ok(())
     }
 
     #[test]
-    fn size_basis_uses_gitattributes_over_heuristics() {
+    fn size_basis_uses_gitattributes_over_heuristics() -> anyhow::Result<()> {
         let dir = tempdir().unwrap();
         let mut ga = File::create(dir.path().join(".gitattributes")).unwrap();
         writeln!(ga, "src/lib.rs linguist-generated").unwrap();
@@ -230,12 +291,53 @@ mod tests {
             children: tokmd_types::ChildIncludeMode::Separate,
         };
 
-        let res = build_size_basis(dir.path(), &export);
+        let res = build_size_basis(&Inventory::new(dir.path(), &export, None))?;
         assert_eq!(res.basis.generated_lines, 40);
+        Ok(())
     }
 
     #[test]
-    fn size_basis_with_empty_root_does_not_read_current_dir_metadata() {
+    fn size_basis_reads_rules_and_sentinels_from_their_own_roots() -> anyhow::Result<()> {
+        let dir = tempdir()?;
+        let repo = dir.path().join("repo");
+        fs::create_dir_all(&repo)?;
+        fs::write(dir.path().join(".gitattributes"), "*.rs linguist-vendored")?;
+        fs::write(repo.join(".gitattributes"), "*.pb.go linguist-generated")?;
+        fs::write(repo.join("sentinel.rs"), "// Generated by a tool")?;
+        let rows = [("a.pb.go", 10), ("sentinel.rs", 5), ("main.rs", 1)]
+            .into_iter()
+            .map(|(name, code)| tokmd_types::FileRow {
+                path: format!("repo/{name}"),
+                module: "repo".to_string(),
+                lang: String::new(),
+                kind: tokmd_types::FileKind::Parent,
+                code,
+                comments: 0,
+                blanks: 0,
+                lines: code,
+                bytes: 0,
+                tokens: 0,
+            })
+            .collect();
+        let export = ExportData {
+            rows,
+            module_roots: Vec::new(),
+            module_depth: 1,
+            children: tokmd_types::ChildIncludeMode::Separate,
+        };
+
+        let mut inventory = Inventory::new(dir.path(), &export, None);
+        inventory.attributes_root = &repo;
+        let basis = build_size_basis(&inventory)?.basis;
+
+        assert_eq!(basis.generated_lines, 15);
+        assert_eq!(basis.vendored_lines, 0);
+        assert_eq!(basis.authored_lines, 1);
+        Ok(())
+    }
+
+    #[test]
+    fn size_basis_with_empty_root_does_not_read_current_dir_metadata() -> anyhow::Result<()> {
         let dir = tempdir().unwrap();
         fs::create_dir_all(dir.path().join("src")).unwrap();
         let mut ga = File::create(dir.path().join(".gitattributes")).unwrap();
@@ -262,10 +364,13 @@ mod tests {
             children: tokmd_types::ChildIncludeMode::Separate,
         };
 
-        let res = with_current_dir(dir.path(), || build_size_basis(Path::new(""), &export));
+        let res = with_current_dir(dir.path(), || {
+            build_size_basis(&Inventory::new(Path::new(""), &export, None))
+        })?;
 
         assert_eq!(res.basis.generated_lines, 0);
         assert_eq!(res.basis.vendored_lines, 0);
         assert_eq!(res.basis.authored_lines, 40);
+        Ok(())
     }
 }

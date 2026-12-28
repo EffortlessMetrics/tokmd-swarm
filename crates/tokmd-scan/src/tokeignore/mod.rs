@@ -15,6 +15,8 @@
 //! * Scanning logic
 //! * Modifying existing `.tokeignore` files (only create/overwrite)
 
+#![deny(clippy::print_stdout, clippy::let_underscore_must_use, unused_must_use)]
+
 use std::fs;
 use std::path::PathBuf;
 
@@ -48,7 +50,10 @@ pub fn init_tokeignore(args: &InitArgs) -> Result<Option<PathBuf>> {
     let template = templates::template(args.template);
 
     if args.print {
-        print!("{template}");
+        use std::io::Write;
+        let mut out = std::io::stdout().lock();
+        out.write_all(template.as_bytes())?;
+        out.flush()?;
         return Ok(None);
     }
 

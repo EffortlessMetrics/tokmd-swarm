@@ -2,6 +2,79 @@
 
 This guide covers common issues when using `tokmd` and how to resolve them.
 
+## Missing Receipt or Baseline Files
+
+If a command reports `Failed to read baseline from ...` or another missing-file
+error, check the file named in the error and the current working directory.
+An explicit CLI path such as `--baseline baseline.json` is relative to that
+directory. Correct the path or pass an absolute path, then retry the same
+command. A missing file produces an error before gate JSON is written to stdout.
+
+The file-recovery hints also recognize operating-system `NotFound` errors on
+Windows and in other locales. A missing file inside a command does not imply
+that the command name was misspelled. For example, `tokmd lang anolyze --format
+json` treats `anolyze` as an input directory: create or correct that path, then
+retry. Subcommand suggestions still apply to a missing bare token in command
+position, such as `tokmd anolyze`.
+
+Names such as `rate_limit` or `timeout` in a missing or inaccessible local file
+path do not call for provider retries or network backoff. Correct the selected
+path or restore read/write access, then retry the same command. Genuine service
+rate limits and transient network failures retain their network recovery hints.
+
+## Missing Output Directories
+
+If `tokmd badge --metric lines --output path/to/badge.svg` reports that it could not write the
+badge, create the output file's parent directory and retry the same command.
+The error names the output path, and its recovery hint concerns that directory.
+The input can already exist. A missing output directory produces no SVG stdout.
+
+## Malformed Receipt or Gate Policy Files
+
+For `Failed to parse JSON from ...` or a receipt/baseline parse error, inspect
+the file named above and regenerate a truncated or hand-edited receipt with
+`tokmd run`, `tokmd export`, or `tokmd analyze`, then retry. A directory named
+`toml` does not change the receipt's JSON format.
+
+For export JSONL input, `tokmd analyze` names the selected payload and the
+physical `JSONL line` that failed, counting blank lines. Syntax errors can
+also include a column within that record. Invalid file rows and metadata
+arguments report the reason without quoting field values. Correct or regenerate
+the named export and retry the same command. A malformed export produces no
+analysis receipt on stdout.
+
+If `tokmd analyze` reports a run receipt cycle, set `export_file` in the named
+manifest to the run's JSON or JSONL data file (normally `export.jsonl`).
+Relative references in a chain start at the original run directory. To analyze
+a source file directly, pass its path to `tokmd analyze` instead of linking it
+from the manifest.
+
+For `tokmd diff`, an explicit language receipt can have any filename, including
+`receipt.json`. A run manifest selects its own `lang_file`. Check that the
+declared file exists alongside the manifest or at the stated relative path.
+A nearby `lang.json` cannot replace a missing declared file.
+
+Gate `--policy` and `--ratchet-config` files use TOML, even when their filenames
+end in `.json`. For `Failed to parse policy TOML`, fix the selected file's TOML
+syntax and key names, then retry. Regenerating the input receipt does not repair
+these policy files. Parse failures produce no gate JSON on stdout.
+
+## Git Ref Diffs in JSON Pipelines
+
+If a diff cannot resolve a Git ref, read stderr for the selected ref and Git's
+diagnostic. Both refs must exist locally. Check them with
+`git rev-parse --verify <ref>`, fetch or correct the missing ref, then retry the
+same diff command:
+
+```bash
+tokmd --no-progress diff main HEAD --format json > diff.json
+```
+
+A successful Git-ref diff writes one JSON receipt to stdout. A ref-resolution
+failure writes no receipt or worktree status text there. Git diagnostics and
+progress use stderr; keep it separate from stdout when parsing the JSON. Worktree setup
+and cleanup do not add status lines to either JSON or Markdown reports.
+
 ## Files Not Appearing in Scans
 
 ### Symptom
@@ -241,8 +314,23 @@ tokmd analyze --preset risk --max-commits 500 --max-commit-files 50
 
 **3. Limit content scanning**:
 ```bash
-tokmd analyze --preset supply --max-bytes 100000000 --max-file-bytes 1000000
+tokmd analyze --preset health --max-bytes 100000000 --max-file-bytes 1000000
 ```
+
+Each content scan has its own allowance. In this example, TODO and complexity
+analysis can each read up to 100 MB, with at most 1 MB per file. The final file
+can be sampled with just the remaining bytes. Setting either limit to zero
+disables these reads. Inventory totals still describe the selected files.
+
+For imports, the allowance includes line endings and bytes already buffered
+from the file. The parser drops an incomplete final line to avoid reporting a
+cut-off import path.
+
+The license scan in `security` and `deep` spends one allowance across
+manifests, then license texts, in path order within each group. Cargo
+`license-file` paths are relative to their manifest and must be in the
+selected file list. If a scan is partial, check its warnings and the file
+and byte limits before interpreting an empty set of findings.
 
 **4. Use lighter presets**:
 ```bash
@@ -265,6 +353,38 @@ node_modules/
 *.lock
 testdata/large/
 ```
+
+---
+
+## Complexity Scores Change Without Source Changes
+
+### Symptom
+The technical debt ratio or maintainability index from `tokmd analyze` moves,
+but the source code did not change.
+
+### Causes
+
+- Both scores count code in every selected file, including files without
+  complexity results such as JSON. The complexity values come only from
+  measured source files. Adding a large data file can lower the debt ratio.
+- A NUL byte or invalid UTF-8 in the sample can leave a source file out of
+  complexity results. The report can still say `complete` with no warning.
+  If a byte limit cuts through a UTF-8 character, tokmd keeps the complete
+  text before that character and warns that the scan was partial. An
+  incomplete character at the actual end of the file counts as invalid text.
+
+### Solutions
+
+Compare scores only between reports with the same file selection, limits and
+`tokmd` version. Exclude data files from both reports:
+
+```bash
+tokmd analyze . --preset health --exclude '**/*.json'
+```
+
+To find an unmeasured source file, look for its path under `/complexity/files`
+in the JSON report. That list holds at most 100 files, so analyze a large tree
+in smaller parts.
 
 ---
 
@@ -305,15 +425,34 @@ Settings in `tokmd.toml` aren't being applied.
 
 **Check file location**:
 `tokmd` looks for configuration in this order:
-1. `./tokmd.toml` (current directory)
-2. Parent directories (walking up to root)
-3. `~/.config/tokmd/tokmd.toml` (user config)
+1. The file named by `TOKMD_CONFIG`, if set
+2. `./tokmd.toml` (current directory)
+3. Parent directories (walking up to root)
+4. User config: `~/.config/tokmd/tokmd.toml` on Unix, or
+   `%APPDATA%\tokmd\tokmd.toml` on Windows
 
 **Verify TOML syntax**:
 ```bash
 # Check for syntax errors
 cat tokmd.toml | python -c "import sys, tomllib; tomllib.loads(sys.stdin.read())"
 ```
+
+If an existing `tokmd.toml` is malformed or unreadable, the CLI reports the
+selected file and exits before producing a receipt. Fix that file and retry;
+`tokmd init --force` is not a configuration repair command. If you set
+`TOKMD_CONFIG`, check that the selected file exists and is readable first.
+
+`Invalid TOKMD_CONFIG value ...` (exit code 2) means that the value contains a
+control character or is not valid UTF-8. Rename the file if its name causes the
+problem. `TOKMD_PROFILE` and `--profile` report the same error. A blank value
+counts as unset.
+
+A discovered location that cannot be searched, such as an inherited `HOME` that
+belongs to another user, counts as having no configuration. The CLI prints one
+`note: skipped config location ...` line on stderr and continues. Restore access
+to that directory, or set `TOKMD_CONFIG`, if it holds settings you need. With a
+selected profile, `export` and `run` can stop instead, as described below for a
+legacy file that cannot be loaded.
 
 ### Common Issues
 
@@ -337,6 +476,37 @@ Named profiles require `--profile`:
 ```bash
 tokmd --profile llm
 ```
+
+An unmatched `--profile`/`--view` or `TOKMD_PROFILE` exits with code 2 and
+empty stdout before running the command. The error lists available names.
+Use `tokmd --show-config` to inspect the selected configuration sources,
+then correct the selector or define that name in `[view.NAME]` (or the legacy
+JSON profiles map) and retry. `--show-config` still reports unmatched names
+successfully without scanning.
+
+For `lang` and `module`, a selected profile format outside `md`, `tsv`, and
+`json` also exits with code 2 and empty stdout before scanning. Correct the
+winning profile's `format`, or override it with command-local `--format json`
+(for example, `tokmd --profile ci module --format json`), then retry.
+
+If the error includes `Failed to parse legacy JSON configuration from ...` or
+`Failed to read legacy JSON configuration from ...`, repair the named JSON file
+or restore read access, then retry the same command. Parse errors include the
+line and column. `tokmd --show-config` reports this captured failure and repair
+guidance even when no profile is selected; it does not scan or produce a receipt.
+A missing legacy file remains optional. Commands without a profile selector,
+or with a matching TOML view, retain their existing successful fallback when
+the legacy file cannot be loaded. The exception is `export` or `run` with a
+selected profile. If neither `--redact` nor TOML sets a redaction mode, the
+command exits with code 2 before scanning, because the unreadable file may
+request redaction. The same applies if the directory that holds `config.json`
+cannot be searched, even if the file does not exist. Repair the file or restore
+access, set `redact` in the TOML view or pass `--redact`.
+
+If `run` reports that the output directory contains an existing `analysis.json`
+or `analysis.md` and exits with code 1, a `paths` or `all` mode now applies, and
+the older analysis may contain real paths. Use a fresh output directory, or pass
+`--analysis` to replace both reports.
 
 **3. Environment variable override**
 
@@ -475,72 +645,62 @@ git log --oneline v1.3.0..v1.4.0  # Two-dot for direct comparison
 
 ### Understanding Gate Statuses
 
-**Symptom**:
-Confusion about what the different gate statuses (pass, fail, skipped, pending) mean in cockpit output.
+Run the following commands from the repository root. Change `main` to the
+base you want to compare with `HEAD`. Use `--format json` to inspect the
+receipt.
 
-**Explanation**:
+```bash
+tokmd cockpit --base main --head HEAD --format json | jq '.evidence'
+```
+
+Check `.evidence.overall_status` first. The table lists the statuses in
+order of precedence.
 
 | Status | Meaning |
 |--------|---------|
-| `pass` | The evidence gate met its threshold or passed its check |
-| `fail` | The evidence gate did not meet its threshold |
-| `skipped` | The gate was not evaluated (feature disabled or data unavailable) |
-| `pending` | The gate requires manual verification or external input |
+| `fail` | A check failed. Inspect its measurements. |
+| `pending` | A check still needs evidence. |
+| `warn` | A check raised a warning. |
+| `pass` | All checks passed, or some passed and the rest were skipped. |
+| `skipped` | All checks were skipped. |
 
-**Diagnosis**:
-
-Check individual gate details in the JSON output:
-```bash
-tokmd cockpit --format json | jq '.evidence_gates'
-```
-
-**Common causes of `skipped` status**:
-- Feature not enabled at compile time (e.g., `git` feature)
-- Required data not available (e.g., no CI artifacts)
-- Gate explicitly disabled in configuration
-
----
+An individual gate can report `skipped`. An optional gate can also be absent.
 
 ### Evidence Gate Failures
 
-**Symptom**:
-One or more evidence gates show `fail` status and you need to understand why.
+List failed checks by name, then inspect how many files and lines changed.
 
-**Diagnosis**:
-
-**1. Check the detailed cockpit output**:
 ```bash
-tokmd cockpit --format json | jq '.evidence_gates[] | select(.status == "fail")'
+tokmd cockpit --base main --head HEAD --format json | jq '.evidence | to_entries[] | select(.value | type == "object") | select(.value.status == "fail")'
+tokmd cockpit --base main --head HEAD --format json | jq '.change_surface'
 ```
 
-**2. Review the specific metric values**:
+For diff coverage, check the result and the reported uncovered hunks.
+
 ```bash
-tokmd cockpit --format json | jq '.metrics'
+tokmd cockpit --base main --head HEAD --format json | jq '.evidence.diff_coverage // "No diff coverage result"'
 ```
 
-**Solutions**:
+If there is no result, check that the range contains added lines in scope
+and that the report is readable. Cockpit searches for `coverage/lcov.info`,
+`target/coverage/lcov.info`, then `lcov.info`. Verify which revision produced
+the report before using it as evidence.
 
-**1. Test coverage gate failures**:
-If test coverage is below threshold, add more tests:
-```bash
-# Check current coverage
-tokmd cockpit --format json | jq '.evidence_gates[] | select(.name == "test_coverage")'
-```
+A file in `scope.tested` can have zero hits. Compare `lines_covered` with
+`lines_added`, check the reported paths against the diff, and add tests for
+uncovered behavior. Cockpit limits the number of `uncovered_hunks` it lists.
+See [diff coverage](SCHEMA.md#diff-coverage-gate-diff_coverage) for the
+thresholds and path matching rules.
 
-**2. Documentation gate failures**:
-Ensure documentation meets the required standards.
+For Rust style and lint issues in this workspace, run the local checks.
 
-**3. Code quality gate failures**:
-Run the relevant linters and fix issues:
 ```bash
 cargo clippy -- -D warnings
 cargo fmt-check
 ```
 
-On Windows, prefer `cargo fmt-check` over `cargo fmt --all --check`; the full workspace can exceed Cargo's formatter argv budget and fail with `os error 206`.
-
-**4. Adjust thresholds if appropriate**:
-If the default thresholds are too strict for your project, configure custom thresholds in `tokmd.toml`.
+On Windows, `cargo fmt-check` avoids the long argument list that can cause
+`cargo fmt --all --check` to fail with `os error 206`.
 
 ---
 
@@ -586,13 +746,17 @@ quality gate does not leave a long-lived local build tree behind.
 On Unix-like systems, `cargo gate-check` also refuses to start when free disk
 drops below the `TOKMD_MIN_FREE_GB` threshold.
 
-Before creating its disposable target dir, the gate prunes stale
-`tokmd-gate-target-*` directories left in the system temp dir by earlier runs
-that were killed before their cleanup could run (for example a cancelled CI
-job). Only directories older than `TOKMD_GATE_STALE_HOURS` (default `3`) are
-removed, so a concurrently running gate is never disturbed. This prevents
-accumulated orphan target trees on long-lived self-hosted runners from tripping
-the `TOKMD_MIN_FREE_GB` guard with false failures (issue #309).
+The gate cleans up only the disposable target it creates for the current
+invocation. Targets left by interrupted runs are preserved, as are targets
+selected through `CARGO_TARGET_DIR`. Neither gate startup nor self-hosted CI
+setup deletes other runs' targets by age: fresh writes inside `debug/deps` do
+not refresh the top-level directory's modification time, so age cannot establish
+that a target is abandoned. `TOKMD_GATE_STALE_HOURS` no longer controls cleanup.
+
+Accumulated targets can still exhaust disk space. The existing
+`TOKMD_MIN_FREE_GB` guard continues to refuse builds under pressure. Arrange
+owner-directed cleanup after identifying which targets are no longer needed;
+preserve active builds, reusable caches, and evidence.
 
 This repo also defaults Windows MSVC builds to line-table debuginfo so future local builds generate much smaller symbol files than full PDB output.
 If you need full local symbols for a debugging session, use:
@@ -676,8 +840,10 @@ cat .tokmd-gates.toml | python -c "import sys, tomllib; tomllib.loads(sys.stdin.
 ```toml
 # Wrong - missing quotes around string with special chars
 path = /some/path
+```
 
-# Correct
+Quote string values in TOML.
+```toml
 path = "/some/path"
 ```
 
@@ -685,15 +851,33 @@ path = "/some/path"
 ```toml
 # Wrong
 [rules]
-name = "test"
-
-# Correct - rules is an array
-[[rules]]
-name = "test"
+name = "has-totals"
 ```
 
-**3. Invalid comparison operators**:
-Ensure you're using valid operators: `>`, `>=`, `<`, `<=`, `==`, `!=`
+Use an array of rules. Give each rule a name, pointer and operator.
+```toml
+[[rules]]
+name = "has-totals"
+pointer = "/derived/totals"
+op = "exists"
+```
+
+**3. Invalid key or operator names**:
+Rules use `op` and `value`, not `operator` and `threshold`. A misspelled
+`value` key is ignored, so the rule loads and then fails with
+`expected value is missing`.
+
+In a policy file, `op` must be one of these names. Symbols such as `>=` are
+rejected.
+
+| Operator | Meaning |
+|----------|---------|
+| `gt`, `gte` | Greater than, greater than or equal |
+| `lt`, `lte` | Less than, less than or equal |
+| `eq`, `ne` | Equal, not equal |
+| `in` | The value is in the `values` list |
+| `contains` | The string or array contains `value` |
+| `exists` | The pointer resolves; needs no `value` |
 
 **Solutions**:
 
@@ -707,7 +891,7 @@ tokmd gate . --policy .tokmd-gates.toml --format json
 ### JSON Pointer Not Found
 
 **Symptom**:
-`tokmd gate` fails with "JSON pointer not found" or similar path resolution error.
+A `tokmd gate` rule fails with `Pointer '...' not found in receipt`.
 
 **Cause**:
 The JSON pointer in your policy rule doesn't match the structure of the input data.
@@ -715,19 +899,26 @@ The JSON pointer in your policy rule doesn't match the structure of the input da
 **Diagnosis**:
 
 **1. Inspect the actual JSON structure**:
+Match the input and preset you used for the gate. The examples below assume
+`tokmd gate . --preset receipt`. When you scan without `--preset`, check
+`[gate].preset` in `tokmd.toml` first. If neither is set, use `health`
+when you pass `--baseline` and `receipt` otherwise. A baseline set only
+in `tokmd.toml` leaves that default at `receipt`. Replace `--preset receipt`
+in these commands with the preset used for the scan. For a saved analysis
+receipt, inspect the JSON file directly.
 ```bash
-tokmd cockpit --format json | jq 'keys'
-tokmd cockpit --format json | jq '.metrics | keys'
+tokmd analyze . --preset receipt --format json | jq 'keys'
+tokmd analyze . --preset receipt --format json | jq '.derived | keys'
 ```
 
 **2. Check your pointer syntax**:
 JSON pointers use `/` as separator and are case-sensitive:
 ```toml
 # Correct pointer syntax
-pointer = "/metrics/test_coverage/value"
+pointer = "/derived/doc_density/total/ratio"
 
 # Wrong - using dots instead of slashes
-pointer = ".metrics.test_coverage.value"
+pointer = ".derived.doc_density.total.ratio"
 ```
 
 **Solutions**:
@@ -735,21 +926,25 @@ pointer = ".metrics.test_coverage.value"
 **1. Use valid JSON pointer syntax**:
 ```toml
 [[rules]]
-name = "coverage-check"
-pointer = "/metrics/test_coverage/value"
-operator = ">="
-threshold = 80
+name = "min-doc-density"
+pointer = "/derived/doc_density/total/ratio"
+op = "gte"
+value = 0.05
 ```
 
 **2. Handle nested arrays**:
 Use numeric indices for array elements:
 ```toml
-pointer = "/evidence_gates/0/status"
+[[rules]]
+name = "largest-file"
+pointer = "/derived/top/largest_lines/0/lines"
+op = "lte"
+value = 5000
 ```
 
 **3. Test your pointer interactively**:
 ```bash
-tokmd cockpit --format json | jq '.metrics.test_coverage.value'
+tokmd analyze . --preset receipt --format json | jq '.derived.doc_density.total.ratio'
 ```
 
 ---
@@ -774,47 +969,63 @@ tokmd gate . --policy .tokmd-gates.toml --format json | jq '.policy.rule_results
 **Common Causes**:
 
 **1. Type mismatch**:
-Comparing a string value with a numeric threshold:
+Comparing a string value with a number:
 ```toml
-# This will fail if status is a string
-pointer = "/status"
-operator = "=="
-threshold = 1
+# Wrong - mode is a string, so this rule always fails
+[[rules]]
+name = "mode-as-number"
+pointer = "/mode"
+op = "eq"
+value = 1
 
-# Use string comparison for string values
-pointer = "/status"
-operator = "=="
-value = "pass"
+# Correct - compare a string with a string
+[[rules]]
+name = "mode-as-string"
+pointer = "/mode"
+op = "eq"
+value = "analysis"
 ```
 
-**2. Null or missing values**:
-The pointed value doesn't exist or is null. Add a fallback:
+**2. Missing values**:
+A missing pointer fails a comparison by default. To let comparisons pass
+when the pointer is missing, set `allow_missing = true` at the top of the
+policy file, before the first `[[rules]]`. There is no per-rule setting.
+
+An `exists` rule still checks whether the pointer resolves. Use `negate = true`
+with `exists` to require its absence. A JSON `null` counts as present.
 ```toml
+allow_missing = true
+
 [[rules]]
-name = "coverage-check"
-pointer = "/metrics/test_coverage/value"
-operator = ">="
-threshold = 80
-on_missing = "skip"  # or "fail"
+name = "max-avg-cyclomatic"
+pointer = "/complexity/avg_cyclomatic"
+op = "lte"
+value = 10
 ```
 
 **3. Incorrect operator for the comparison**:
 ```toml
-# Wrong - using string operator for numeric comparison
-operator = "contains"
-threshold = 80
+# Wrong - contains works only on strings and arrays, so this rule always fails
+[[rules]]
+name = "code-contains"
+pointer = "/derived/totals/code"
+op = "contains"
+value = 80
 
 # Correct
-operator = ">="
-threshold = 80
+[[rules]]
+name = "min-code"
+pointer = "/derived/totals/code"
+op = "gte"
+value = 80
 ```
 
 **Solutions**:
 
 **1. Validate input data first**:
 ```bash
-tokmd cockpit --format json > cockpit.json
-cat cockpit.json | jq '.metrics'
+tokmd analyze . --preset receipt --format json > analysis.json
+jq '.derived.totals' analysis.json
 ```
 
 **2. Test rules incrementally**:
@@ -823,8 +1034,7 @@ Start with simple rules and add complexity:
 [[rules]]
 name = "simple-test"
 pointer = "/schema_version"
-operator = "=="
-threshold = 2
+op = "exists"
 ```
 
 **3. Check the gate command documentation**:

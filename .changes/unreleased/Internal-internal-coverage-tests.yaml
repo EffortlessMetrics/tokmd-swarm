@@ -1,0 +1,3 @@
+component: Internal
+kind: internal
+body: "The coverage workflow and receipt writer now reject directories in place of report files. Coverage generation also stops on status or text report write errors. Tests use fallible helpers and run the workflow checks with the current Python interpreter."

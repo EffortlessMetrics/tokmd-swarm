@@ -595,6 +595,10 @@ test("main page loads local files into worker args without GitHub fetch", async 
     assert.match(repoCapabilitiesOutput.textContent, /lastAuthMode: local/);
     assert.match(repoCapabilitiesOutput.textContent, /lastCache: none/);
     assert.equal(resultOutput.textContent, resultBeforeLocalLoad);
+
+    await runButton.click();
+    assert.deepEqual(worker.messages.at(-1).args, args);
+    assert.match(logOutput.children[0].textContent, /"count": 2/);
     assert.doesNotMatch(collectText(logOutput), /super-secret-local-text/);
 });
 
@@ -753,4 +757,252 @@ test("repo load uses the loaded wasm analyze preset fallback", async (t) => {
     assert.match(argsInput.value, /"preset": "receipt"/);
     assert.doesNotMatch(argsInput.value, /"preset": "estimate"/);
     assert.match(argsInput.value, /src\/lib\.rs/);
+});
+
+test("mode changes keep loaded inputs instead of restoring the sample", async (t) => {
+    const harness = installBrowserHarness(t, {
+        storage: createMemoryStorage(),
+        fetchImpl: async (url) => {
+            if (url.includes("/empty-repo/git/trees/")) {
+                return jsonResponse({ tree: [] });
+            }
+
+            if (url.includes("/image-repo/git/trees/")) {
+                return jsonResponse({
+                    tree: [{ path: "image.png", size: 32, type: "blob" }],
+                });
+            }
+
+            if (url.includes("/git/trees/")) {
+                return jsonResponse({
+                    tree: [{ path: "src/repo.rs", size: 18, type: "blob" }],
+                });
+            }
+
+            if (url.includes("/contents/src/repo.rs")) {
+                return textResponse("pub fn repo() {}\n");
+            }
+
+            throw new Error(`unexpected fetch url: ${url}`);
+        },
+    });
+
+    await import(`./main.js?modeKeepsInputs=${Date.now()}`);
+    const worker = FakeWorker.instances[0];
+    const modeInput = harness.element("[data-mode]");
+    const argsInput = harness.element("[data-args]");
+    const runButton = harness.element("[data-run]");
+    const ready = {
+        type: "ready",
+        protocolVersion: 2,
+        capabilities: {
+            modes: ["lang", "module", "export", "analyze"],
+            analyzePresets: ["receipt", "estimate"],
+            wasm: true,
+            downloads: true,
+            progress: true,
+            cancel: false,
+            zipball: true,
+        },
+        engine: {
+            version: "test",
+            schemaVersion: 2,
+            analysisSchemaVersion: 9,
+        },
+    };
+    const runInMode = async (mode) => {
+        modeInput.value = mode;
+        await modeInput.dispatchEvent({ type: "change" });
+        await runButton.click();
+        return worker.messages.at(-1);
+    };
+
+    worker.emit(ready);
+
+    const sampleRun = await runInMode("module");
+    assert.deepEqual(
+        sampleRun.args.inputs.map((input) => input.path),
+        ["src/lib.rs", "tests/basic.py"]
+    );
+
+    modeInput.value = "lang";
+    await modeInput.dispatchEvent({ type: "change" });
+    argsInput.value = JSON.stringify({
+        scan: { inputs: [{ path: "old.rs", text: "old" }] },
+        files: false,
+    });
+    harness.element("[data-local-files]").files = [
+        {
+            name: "local.rs",
+            size: 18,
+            async text() {
+                return "pub fn local() {}\n";
+            },
+        },
+    ];
+    await harness.element("[data-load-local]").click();
+
+    const localInputs = [{ path: "local.rs", text: "pub fn local() {}\n" }];
+    await runButton.click();
+    assert.deepEqual(worker.messages.at(-1).args, {
+        scan: { inputs: localInputs },
+        files: false,
+    });
+    const log = harness.element("[data-log]");
+    assert.match(log.children[0].textContent, /"count": 1/);
+    assert.doesNotMatch(collectText(log), /pub fn local/);
+
+    // A failed replacement must not relabel the inputs that the next run uses.
+    harness.element("[data-repo]").value = "EffortlessMetrics/empty-repo";
+    await harness.element("[data-load-repo]").click();
+    assert.equal(harness.element("[data-load-status]").dataset.tone, "error");
+    const summary = collectText(harness.element("[data-ingest-summary]"));
+    assert.match(summary, /No browser-safe text/);
+    assert.match(summary, /local files/);
+    assert.match(summary, /Loaded Files\s+1/);
+
+    for (const [mode, options] of [
+        ["export", {}],
+        ["analyze", { preset: "estimate" }],
+        ["module", {}],
+        ["lang", { files: true }],
+    ]) {
+        const message = await runInMode(mode);
+        assert.equal(message.mode, mode);
+        assert.deepEqual(message.args, { inputs: localInputs, ...options });
+    }
+
+    // The worker can also force a mode change when it stops advertising a mode.
+    worker.emit({ ...ready, capabilities: { ...ready.capabilities, modes: ["export"] } });
+    assert.equal(modeInput.value, "export");
+    assert.deepEqual(JSON.parse(argsInput.value), { inputs: localInputs });
+    worker.emit(ready);
+
+    argsInput.value = JSON.stringify({ scan: { inputs: localInputs } });
+    harness.element("[data-repo]").value = "EffortlessMetrics/mode-change";
+    await harness.element("[data-load-repo]").click();
+    await runButton.click();
+    const repoInputs = [{ path: "src/repo.rs", text: "pub fn repo() {}\n" }];
+    assert.deepEqual(worker.messages.at(-1).args, { scan: { inputs: repoInputs } });
+
+    const repoRun = await runInMode("analyze");
+    assert.deepEqual(repoRun.args, {
+        inputs: repoInputs,
+        preset: "estimate",
+    });
+    assert.doesNotMatch(collectText(log), /pub fn (?:repo|local)/);
+
+    harness.element("[data-zip-archive]").files = [
+        {
+            name: "source.zip",
+            async arrayBuffer() {
+                return new Uint8Array([80, 75, 3, 4]).buffer;
+            },
+        },
+    ];
+    await harness.element("[data-load-zip]").click();
+
+    const zipRun = await runInMode("export");
+    assert.deepEqual(zipRun.args, {});
+    assert.equal(zipRun.archiveBytes.byteLength, 4);
+
+    harness.element("[data-repo]").value = "EffortlessMetrics/image-repo";
+    await harness.element("[data-load-repo]").click();
+    const zipSummary = collectText(harness.element("[data-ingest-summary]"));
+    assert.match(zipSummary, /No browser-safe text/);
+    assert.match(zipSummary, /source\.zip/);
+    const retained = await runInMode("module");
+    assert.equal(retained.mode, "module");
+    assert.deepEqual(retained.archiveBytes, zipRun.archiveBytes);
+});
+
+test("ZIP runs log only the size and allow switching back to local files", async (t) => {
+    const harness = installBrowserHarness(t, {
+        storage: createMemoryStorage(),
+        fetchImpl: async () => {
+            throw new Error("fetch should not run");
+        },
+    });
+
+    await import(`./main.js?zipRunLog=${Date.now()}`);
+    const worker = FakeWorker.instances[0];
+
+    worker.emit({
+        type: "ready",
+        protocolVersion: 2,
+        capabilities: {
+            modes: ["lang", "module", "export", "analyze"],
+            analyzePresets: ["receipt", "estimate"],
+            wasm: true,
+            downloads: true,
+            progress: true,
+            cancel: false,
+            zipball: true,
+        },
+        engine: {
+            version: "test",
+            schemaVersion: 2,
+            analysisSchemaVersion: 9,
+        },
+    });
+
+    const archiveBytes = new Uint8Array(100_000).fill(7);
+    const zipSelection = [
+        {
+            name: "source.zip",
+            async arrayBuffer() {
+                return archiveBytes.buffer;
+            },
+        },
+    ];
+    harness.element("[data-zip-archive]").files = zipSelection;
+    await harness.element("[data-load-zip]").click();
+    await harness.element("[data-run]").click();
+
+    const message = worker.messages.at(-1);
+    assert.equal(message.type, "run");
+    assert.ok(message.archiveBytes instanceof Uint8Array);
+    assert.equal(message.archiveBytes.byteLength, archiveBytes.byteLength);
+
+    const runLog = harness.element("[data-log]").children[0].textContent;
+    assert.match(runLog, /^main -> worker\n/);
+    assert.ok(runLog.length < 1_000, `run log has ${runLog.length} characters`);
+    assert.deepEqual(JSON.parse(runLog.slice(runLog.indexOf("\n"))), {
+        type: "run",
+        requestId: "run-1",
+        mode: "lang",
+        args: { lang: { files: true } },
+        archiveBytes: { byteLength: 100_000 },
+    });
+
+    // In lang mode ZIP options are nested, but in-memory options are flat.
+    harness.element("[data-local-files]").files = [
+        {
+            name: "next.rs",
+            async text() {
+                return "fn next() {}";
+            },
+        },
+    ];
+    await harness.element("[data-load-local]").click();
+    await harness.element("[data-run]").click();
+    assert.equal(worker.messages.length, 2);
+    assert.deepEqual(worker.messages.at(-1), {
+        type: "run",
+        requestId: "run-2",
+        mode: "lang",
+        args: { files: true, inputs: [{ path: "next.rs", text: "fn next() {}" }] },
+    });
+
+    // The ZIP parser uses the nested object exclusively when both forms exist.
+    harness.element("[data-zip-archive]").files = zipSelection;
+    await harness.element("[data-load-zip]").click();
+    harness.element("[data-args]").value = JSON.stringify({ lang: {}, files: true });
+    await harness.element("[data-load-local]").click();
+    await harness.element("[data-run]").click();
+    assert.equal(worker.messages.length, 3);
+    assert.deepEqual(worker.messages.at(-1).args, {
+        files: false,
+        inputs: [{ path: "next.rs", text: "fn next() {}" }],
+    });
 });

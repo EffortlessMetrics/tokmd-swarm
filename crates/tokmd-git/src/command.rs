@@ -11,6 +11,8 @@ const GIT_REPO_SHAPING_ENV: &[&str] = &[
     "GIT_DIR",
     "GIT_WORK_TREE",
     "GIT_INDEX_FILE",
+    // `git config` would otherwise read and write a caller-selected file.
+    "GIT_CONFIG",
     "GIT_OBJECT_DIRECTORY",
     "GIT_ALTERNATE_OBJECT_DIRECTORIES",
     "GIT_COMMON_DIR",

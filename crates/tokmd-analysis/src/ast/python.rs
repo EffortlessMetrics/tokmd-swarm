@@ -154,15 +154,23 @@ fn push_python_landmark(
 pub fn extract_python_facts(root: Node<'_>, source: &str) -> SyntaxFacts {
     let mut facts = SyntaxFacts::default();
     push_module_symbol(root, &mut facts);
-    visit_node(root, source, &mut facts);
+    visit_node(root, source, true, &mut facts);
     facts.normalize();
     facts
 }
 
-fn visit_node(node: Node<'_>, source: &str, facts: &mut SyntaxFacts) {
+fn visit_node(node: Node<'_>, source: &str, public_owner: bool, facts: &mut SyntaxFacts) {
+    // Decorators and control flow keep their lexical owner. Locals inside
+    // functions and members of private or local classes stay local.
+    let mut public_children = public_owner;
     match node.kind() {
-        "class_definition" => push_named_symbol(node, source, "class", facts),
-        "function_definition" => push_named_symbol(node, source, "function", facts),
+        "class_definition" => {
+            public_children = push_named_symbol(node, source, "class", public_owner, facts);
+        }
+        "function_definition" => {
+            push_named_symbol(node, source, "function", public_owner, facts);
+            public_children = false;
+        }
         "import_statement" | "import_from_statement" => push_import(node, source, facts),
         "call" => push_call(node, source, facts),
         "if_statement" => push_entrypoint_if(node, source, facts),
@@ -173,7 +181,7 @@ fn visit_node(node: Node<'_>, source: &str, facts: &mut SyntaxFacts) {
 
     let mut cursor = node.walk();
     for child in node.named_children(&mut cursor) {
-        visit_node(child, source, facts);
+        visit_node(child, source, public_children, facts);
     }
 }
 
@@ -189,27 +197,35 @@ fn push_module_symbol(root: Node<'_>, facts: &mut SyntaxFacts) {
     });
 }
 
-fn push_named_symbol(node: Node<'_>, source: &str, kind: &str, facts: &mut SyntaxFacts) {
+fn push_named_symbol(
+    node: Node<'_>,
+    source: &str,
+    kind: &str,
+    public_owner: bool,
+    facts: &mut SyntaxFacts,
+) -> bool {
     let name = node
         .child_by_field_name("name")
         .and_then(|name| node_text_checked(source, name))
         .map(compact_text)
         .or_else(|| first_identifier_text(node, source))
         .unwrap_or_else(|| "<anonymous>".to_owned());
-    let public_surface = !name.starts_with('_') || looks_native_or_boundary(&name);
+    let exported = public_owner && !name.starts_with('_');
+    let native = looks_native_or_boundary(&name);
+    let public_surface = exported || native;
     let span = SyntaxSpan::from_node(node);
 
     facts.symbols.push(SyntaxSymbol {
         kind: kind.to_owned(),
         name: name.clone(),
         span,
-        exported: public_surface,
+        exported,
         public_surface,
         parameters: Vec::new(),
         ffi_entry: false,
     });
 
-    if public_surface {
+    if exported {
         facts.exports.push(SyntaxExport {
             kind: kind.to_owned(),
             name: name.clone(),
@@ -217,9 +233,10 @@ fn push_named_symbol(node: Node<'_>, source: &str, kind: &str, facts: &mut Synta
         });
     }
 
-    if looks_native_or_boundary(&name) || looks_native_or_boundary(node_text(source, node)) {
+    if native || looks_native_or_boundary(node_text(source, node)) {
         push_risk("native_boundary_hint", name.as_str(), node, facts);
     }
+    exported
 }
 
 fn push_import(node: Node<'_>, source: &str, facts: &mut SyntaxFacts) {

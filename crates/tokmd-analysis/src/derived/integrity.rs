@@ -6,10 +6,19 @@ pub(super) fn build_integrity_report(rows: &[&FileRow]) -> IntegrityReport {
     sorted_rows.sort_unstable_by(|&a, &b| compare_integrity_rows(a, b));
 
     let mut hasher = blake3::Hasher::new();
+    // 0xff cannot occur in a UTF-8 path. For newline-bearing names it both
+    // distinguishes this encoding from legacy records and frames each record.
+    let (algo, separator): (&str, &[u8]) = if sorted_rows.iter().any(|row| row.path.contains('\n'))
+    {
+        hasher.update(&[0xff]);
+        ("blake3-ff-v1", &[0xff])
+    } else {
+        ("blake3", b"\n")
+    };
     let mut first = true;
     for row in sorted_rows {
         if !first {
-            hasher.update(b"\n");
+            hasher.update(separator);
         }
         first = false;
         hasher.update(row.path.as_bytes());
@@ -20,31 +29,29 @@ pub(super) fn build_integrity_report(rows: &[&FileRow]) -> IntegrityReport {
     }
 
     IntegrityReport {
-        algo: "blake3".to_string(),
+        algo: algo.to_owned(),
         hash: hasher.finalize().to_hex().to_string(),
         entries: rows.len(),
     }
 }
 
 fn compare_integrity_rows(a: &FileRow, b: &FileRow) -> std::cmp::Ordering {
-    let a_bytes = a.path.as_bytes();
-    let b_bytes = b.path.as_bytes();
-    let min_len = a_bytes.len().min(b_bytes.len());
+    let a_path = a.path.as_bytes();
+    let Some((b_head, b_rest)) = b.path.as_bytes().split_at_checked(a_path.len()) else {
+        // `b` has the shorter path, so compare from its side.
+        return compare_integrity_rows(b, a).reverse();
+    };
 
-    let ord = a_bytes[..min_len].cmp(&b_bytes[..min_len]);
-    if ord != std::cmp::Ordering::Equal {
-        return ord;
-    }
-
-    if a_bytes.len() == b_bytes.len() {
-        return compare_usize_pair_ascii(a.bytes, a.lines, b.bytes, b.lines);
-    }
-
-    if a_bytes.len() < b_bytes.len() {
-        b':'.cmp(&b_bytes[min_len])
-    } else {
-        a_bytes[min_len].cmp(&b':')
-    }
+    a_path.cmp(b_head).then_with(|| match b_rest.first() {
+        None => compare_usize_pair_ascii(a.bytes, a.lines, b.bytes, b.lines),
+        // A colon in the longer path matches the shorter path's record delimiter.
+        // The remaining path bytes must still be compared with the numeric fields;
+        // distinct complete records must not compare equal at that boundary.
+        Some(next) => b':'.cmp(next).then_with(|| {
+            format!("{}:{}:{}", a.path, a.bytes, a.lines)
+                .cmp(&format!("{}:{}:{}", b.path, b.bytes, b.lines))
+        }),
+    })
 }
 
 fn compare_usize_pair_ascii(
@@ -61,7 +68,7 @@ fn compare_usize_pair_ascii(
 }
 
 fn write_usize_pair_ascii(buf: &mut [u8; 64], bytes: usize, lines: usize) -> usize {
-    let mut len = write_usize_ascii(&mut buf[..], bytes);
+    let mut len = write_usize_ascii(buf, bytes);
     buf[len] = b':';
     len += 1;
     len + write_usize_ascii(&mut buf[len..], lines)
@@ -126,6 +133,27 @@ mod tests {
             ("a", 0, usize::MAX, "a", 0, 9),
             ("a", 999, 0, "a", 1000, 0),
             ("a", 10, 2, "a", 10, 10),
+            ("a.rs", 10, 1, "a.rs:x.rs", 30, 3),
+            ("a.rs:x.rs", 30, 3, "a.rs", 10, 1),
+            ("a.rs", 10, 1, "a.rs:0.rs", 20, 2),
+            ("a.rs:0.rs", 20, 2, "a.rs", 10, 1),
+            ("a.rs", 10, 1, "a.rs:10.rs", 20, 2),
+            ("a.rs:10.rs", 20, 2, "a.rs", 10, 1),
+            ("a.rs", 10, 1, "a.rs::x.rs", 20, 2),
+            ("a.rs::x.rs", 20, 2, "a.rs", 10, 1),
+            ("a.rs", 10, 1, "a.rs!", 20, 2),
+            ("a.rs", 10, 1, "a.rs;", 20, 2),
+            ("a.rs", 10, 1, "a.rsé", 20, 2),
+            ("é.rs", 10, 1, "é.rs:x.rs", 20, 2),
+            ("", 0, 0, ":x.rs", 20, 2),
+            (":x.rs", 20, 2, "", 0, 0),
+            ("", 0, 0, "", 0, 0),
+            ("a.rs", 10, 1, "a.rs:", 20, 2),
+            ("a.rs:", 20, 2, "a.rs", 10, 1),
+            ("a.rs!", 20, 2, "a.rs", 10, 1),
+            ("a.rs;", 20, 2, "a.rs", 10, 1),
+            ("b", 10, 1, "a.rs", 20, 2),
+            ("a.rs", 20, 2, "b", 10, 1),
         ];
 
         for (p1, b1, l1, p2, b2, l2) in cases {
@@ -139,5 +167,76 @@ mod tests {
 
             assert_eq!(actual, expected, "Failed for {s1} vs {s2}");
         }
+    }
+
+    #[test]
+    fn integrity_hash_matches_literal_stream_for_delimiter_prefix_permutations() {
+        let rows = [
+            make_row("a.rs", 10, 1),
+            make_row("a.rs:0.rs", 20, 2),
+            make_row("a.rs:x.rs", 30, 3),
+        ];
+        // Order complete serialized records, including the path/bytes delimiter:
+        // after "a.rs:", '0' < '1' < 'x'. This literal oracle is independent
+        // of compare_integrity_rows and deliberately differs from path order.
+        let expected_stream = b"a.rs:0.rs:20:2\na.rs:10:1\na.rs:x.rs:30:3";
+        let expected_hash = "295a9dc9e5b394a4219b539427a8a1554d436ad3d215d18d3ec7cf130890cbc5";
+        assert_eq!(
+            blake3::hash(expected_stream).to_hex().as_str(),
+            expected_hash
+        );
+        let [a, b, c] = &rows;
+        for input in [
+            [a, b, c],
+            [a, c, b],
+            [b, a, c],
+            [b, c, a],
+            [c, a, b],
+            [c, b, a],
+        ] {
+            let report = build_integrity_report(&input);
+            assert_eq!(report.algo, "blake3");
+            assert_eq!(report.entries, 3);
+            assert_eq!(report.hash, expected_hash, "input permutation {input:?}");
+        }
+    }
+
+    #[test]
+    fn integrity_hash_includes_distinct_literal_backslash_and_nested_rows() {
+        let literal = make_row(r"literal\name.rs", 40, 1);
+        let nested = make_row("literal/name.rs", 40, 1);
+        let expected = blake3::hash(b"literal/name.rs:40:1\nliteral\\name.rs:40:1");
+        for order in [[&literal, &nested], [&nested, &literal]] {
+            let report = build_integrity_report(&order);
+            assert_eq!(report.entries, 2);
+            assert_eq!(report.hash, expected.to_hex().as_str());
+        }
+    }
+
+    #[test]
+    fn integrity_frames_records_with_newline_bearing_names() {
+        let plain = make_row("a.rs", 10, 1);
+        let multiline = make_row("b\ninside.rs", 20, 2);
+        let expected = blake3::hash(b"\xffa.rs:10:1\xffb\ninside.rs:20:2");
+        for rows in [[&plain, &multiline], [&multiline, &plain]] {
+            let report = build_integrity_report(&rows);
+            assert_eq!(report.algo, "blake3-ff-v1");
+            assert_eq!(report.hash, expected.to_hex().as_str());
+        }
+    }
+
+    #[test]
+    fn integrity_hash_handles_empty_input_and_identical_records() {
+        let empty = build_integrity_report(&[]);
+        assert_eq!(empty.entries, 0);
+        assert_eq!(empty.hash, blake3::hash(b"").to_hex().to_string());
+
+        let row = make_row("a.rs", 10, 1);
+        let duplicate = build_integrity_report(&[&row, &row]);
+        assert_eq!(duplicate.entries, 2);
+        assert_eq!(
+            duplicate.hash,
+            blake3::hash(b"a.rs:10:1\na.rs:10:1").to_hex().to_string()
+        );
     }
 }

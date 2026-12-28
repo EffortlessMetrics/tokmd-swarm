@@ -42,7 +42,14 @@ The following fields are required in `manifest.json`:
 
 `excluded_paths[].reason` uses stable reason codes for deterministic filtering:
 
-- `output_dir` — the handoff output directory itself
+- `output_dir` — a dedicated handoff output directory
+- `output_file` — an individual generated artifact when a scan input is inside the output directory or is the directory itself
+
+Paths are relative to the first scan root, or its parent for a file input. A destination on another Windows volume retains its absolute path. The scanner excludes the exact physical destinations. Names containing glob characters and matching basenames in other directories remain distinct.
+
+If later runs omit optional link flags, a shared-root scan also excludes recognized handoff link receipts left by earlier runs. This check only reads regular files up to 1 MiB at the three link receipt names. It checks the matching schema and external link metadata. Explicitly selected files take precedence. The inactive receipts stay on disk and do not appear as artifacts in the new manifest.
+
+Handoff checks the planned writes against explicitly selected files and linked evidence before it creates any payload. Use a separate output directory when a handoff would overwrite its own inputs, including a linked review packet manifest. Links into the private staging directory are rejected. Output and link paths must be valid UTF-8. A literal backslash in a Unix link path remains part of the filename. The work order only reads regular files for evidence summaries. Missing or non-regular evidence at a distinct path can still be linked without a summary.
 
 ## Artifacts
 
@@ -66,6 +73,30 @@ Artifacts include size and optional hash. Hashing uses **blake3**.
 manifest inputs, selected files, and optional review/proof/evidence-packet link
 inputs. It may summarize readable linked receipts for triage, but it does not
 verify external receipts and does not replace their source artifacts.
+
+The work order distinguishes three byte counts.
+
+- The renderer counts the bytes it reads from selected `full` and `head_tail`
+  files, including line endings, omitted middles and blank lines. Skipped and
+  summary rows contribute zero. This count covers the render pass only.
+- The size of `code.txt` includes headings, separators and any omission markers
+  after excerpting and optional compression. It matches `code_audit.output_bytes`.
+- Inventory bytes in `map.jsonl` and the selected-file estimate in
+  `manifest.json` at `token_estimation.source_bytes` are estimates. Use the
+  work order for measured input and output sizes. The head/tail omission count
+  excludes whitespace removed by compression and files outside the selection.
+  The `code_audit.overhead_bytes` estimate subtracts the selected-file
+  estimate from the output size with a floor of zero. Both it and
+  `overhead_pct` can be zero when headings are present.
+
+A `head_tail` policy and its reason describe the selection decision. With a
+very small budget the excerpt can contain only a heading and an omission
+marker. The CLI summary and work order count bytes omitted by the limits
+before compression. They warn when the renderer read nonempty input
+but wrote no source lines across the bundle, including when compression
+removed all remaining lines. Read the files directly, raise the budget
+and per-file cap, or rerun without `--compress`.
+
 The link artifacts are packet-local JSON files that point at external review,
 proof, or evidence-packet receipts. They do not copy those external receipts
 into the handoff and do not replace the review-packet verifier or the linked

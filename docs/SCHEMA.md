@@ -44,7 +44,7 @@ them. Consumers should match the top-level `schema` string first, then read nest
 | **Envelope** | `"sensor.report.v1"` | `SENSOR_REPORT_SCHEMA` | ecosystem envelope |
 | **Baseline** | 1 | `BASELINE_VERSION` | complexity/determinism baselines |
 | **Handoff** | 5 | `HANDOFF_SCHEMA_VERSION` | `handoff` manifest |
-| **Tool** | 1 | `TOOL_SCHEMA_VERSION` | `tools` definition |
+| **Tool** | 2 | `TOOL_SCHEMA_VERSION` | `tools` definition |
 
 ### Version Changelog
 
@@ -90,7 +90,23 @@ them. Consumers should match the top-level `schema` string first, then read nest
 
 | Version | Changes |
 |---------|---------|
+| **2** | Repeated arguments have string items. JSON Schema path defaults are arrays. Boolean flags accept native JSON booleans. |
 | **1** | Initial LLM tool definition schemas (OpenAI, Anthropic, JSON Schema) |
+
+When migrating a tool client from version 1, use `["."]` for the default
+`analyze.inputs`, `badge.inputs` and `run.paths` values. Pass flags as
+`true` or `false`. Version 1 emitted string choices for boolean properties,
+which prevented even valid flags from passing schema validation.
+
+The `jsonschema` and raw `clap` envelopes carry the tool schema version.
+When supplying `diff.refs`, pass exactly two strings. The named
+`from` and `to` pair is a separate invocation. Required path arrays need
+at least one item. The CLI still checks relationships between arguments.
+
+Only `jsonschema` renders JSON defaults. The raw `clap` dump retains the
+first CLI default as text and records the fixed `positional_arity` for
+`diff.refs`. OpenAI and Anthropic outputs keep their provider
+envelopes and omit defaults. The version is independent of data receipts.
 
 #### Context Receipts (`CONTEXT_SCHEMA_VERSION`)
 
@@ -115,7 +131,7 @@ them. Consumers should match the top-level `schema` string first, then read nest
 - **Envelope**: `crates/tokmd-envelope/src/lib.rs` - `pub const SENSOR_REPORT_SCHEMA: &str = "sensor.report.v1";` (back-compat alias `ENVELOPE_SCHEMA` in `tokmd-analysis-types`)
 - **Baseline**: `crates/tokmd-analysis-types/src/baseline.rs` - `pub const BASELINE_VERSION: u32 = 1;`
 - **Handoff**: `crates/tokmd-types/src/context.rs` - `pub const HANDOFF_SCHEMA_VERSION: u32 = 5;`
-- **Tool**: `crates/tokmd/src/tool_schema.rs` - `pub const TOOL_SCHEMA_VERSION: u32 = 1;`
+- **Tool**: `crates/tokmd/src/tool_schema.rs` - `pub const TOOL_SCHEMA_VERSION: u32 = 2;`
 - **Context**: `crates/tokmd-types/src/context.rs` - `pub const CONTEXT_SCHEMA_VERSION: u32 = 4;`
 - **Context Bundle**: `crates/tokmd-types/src/context.rs` - `pub const CONTEXT_BUNDLE_SCHEMA_VERSION: u32 = 2;`
 
@@ -218,7 +234,27 @@ Produced by `tokmd --format json` or `tokmd lang --format json`.
 }
 ```
 
-## Local publication receipt
+## Release status receipt
+
+`cargo --locked xtask release-status` defaults to `tokmd.release_status.v2`, an
+operator receipt separate from the public product families. Its
+[formal JSON Schema](release-status.schema.json) defines the serialized shape
+and state-dependent prerequisites. The [release-status contract](specs/release-status.md)
+also requires matching source/publication commits, tag/version consistency,
+and completion derived from every required surface and the aligned graph.
+Version 2 adds explicit authentication status and the RC evidence contract.
+It rejects v1 inputs. A complete stable release still requires registry
+and alias proof. An RC requires a non-latest prerelease, unchanged stable
+aliases, and a documented registry decision under ADR-0005. Offline receipt
+validation always reports `authenticated: false`.
+
+Stable post-release inspection with `--component-manifest` takes a
+[lookup manifest](release-components.schema.json) and emits a
+[v3 receipt](release-status-components.schema.json). Only live, verified
+readback can set both authentication and completion. Offline v2 fixtures
+cannot supply producer identities for this mode.
+
+## Publication receipt
 
 `cargo xtask publish --receipt <path>` writes
 `tokmd.publish_receipt.v3`. This operator artifact is separate from the public
@@ -236,7 +272,13 @@ states are `planned`, `in_progress`, `published`, `already_present`, `yanked`,
 visibility, dependency-closure evidence, bootstrap intent, reason, and
 `updated_at`. `complete` requires every planned exact version to be live,
 non-yanked, and represented as `published` or `already_present`; a stored
-visibility value is rechecked on every resume.
+visibility value is rechecked on every resume. A delayed registry observation
+can leave an attempted `published` or `already_present` crate with false
+visibility and an explanatory reason. A blocked crate can retain its prior
+state in `blocked_from`. Only `planned` before any attempt or an explicit
+`failed` state permits a return to retryable work after a missing observation.
+An older blocked entry without this field remains blocked until live inventory
+establishes presence.
 
 The publisher paces inventory requests and invokes Cargo with
 `--registry crates-io`, so observation identity and the mutation target cannot
@@ -245,8 +287,9 @@ generation, rejects equal-generation divergence, and atomically restores a
 valid temporary or backup snapshot over an absent or corrupt canonical file.
 
 Earlier receipt schemas are rejected because they lack the immutable identity
-binding. The file is local crash-recovery state, not authorization or a hosted
-durable upload. It does not prove the terminal preflight, tag, GitHub Release,
+binding. The stable tag job uploads its recovery checkpoint together with its
+workflow identity and independent registry inventory. That checkpoint alone
+does not authorize publication or prove the terminal preflight, tag, GitHub Release,
 assets, consumer installation, Action alias, or GHCR alias.
 
 ### Language Receipt Fields
@@ -446,7 +489,7 @@ When using `--format json`, the output is a single JSON object:
 | Field | Type | Description |
 | :--- | :--- | :--- |
 | `type` | `string` | Always `"row"` for data rows (JSONL only). |
-| `path` | `string` | Normalized file path (forward slashes). |
+| `path` | `string` | Source path with native directory separators rendered as `/`. |
 | `module` | `string` | Module key based on configured roots/depth. |
 | `lang` | `string` | Detected language. |
 | `kind` | `string` | `"parent"` for physical files, `"child"` for embedded code blocks. |
@@ -456,6 +499,21 @@ When using `--format json`, the output is a single JSON object:
 | `lines` | `integer` | Total lines (code + comments + blanks). |
 | `bytes` | `integer` | File size in bytes. |
 | `tokens` | `integer` | Estimated token count. |
+
+Use the decoded `path` field for joins. On Unix a backslash can occur
+inside a filename. A file named `a\b.rs` and the file `b.rs` in directory
+`a` have distinct paths, module keys, and redacted path hashes. JSON
+escapes a literal backslash as `\\`. CSV uses its own field quoting.
+Both preserve the decoded filename and its Unicode composition.
+
+An unsupported native path stops source export before a complete receipt is
+written. The diagnostic identifies the first non-UTF-8 component of the
+reported path using hexadecimal native encoded bytes (raw bytes on Unix).
+It omits the containing path and caps the sample at 768 bytes for oversized
+in-memory inputs. Rename the component to valid UTF-8 and retry. A literal
+Unicode replacement character (U+FFFD) is a valid filename character.
+If distinct source identities would share a label after stripping a prefix,
+use a common root or a different prefix and retry.
 
 ### Redaction
 
@@ -699,7 +757,10 @@ Present when `--git` is enabled or preset includes git analysis.
 
 ### Effort Estimate Report (Optional)
 
-Present when the `estimate` preset is used or when explicit `--effort-*` flags request effort estimation.
+The CLI requests this object for the `estimate` and `bun-ub` presets, or
+when you set effort options on `tokmd analyze`. A redacted run uses the
+inventory only and omits this object. If estimation fails, check `warnings`
+and `status`. Markdown can still show a basic estimate from `derived.cocomo`.
 
 ```json
 {
@@ -835,13 +896,28 @@ Present when the `estimate` preset is used or when explicit `--effort-*` flags r
 | `deps` | `supply` | Lockfile dependency counts |
 | `git` | `risk`, `identity`, `git`, `deep` | Hotspots, bus factor, freshness, coupling, and code-age distribution |
 | `imports` | `architecture` | Module dependency graph |
-| `near_dup` | `deep` | Near-duplicate file detection with configurable similarity threshold |
-| `dup` | `deep` | Duplicate file detection with module-level duplication density |
+| `dup.near` | Explicit `--near-dup` | Near-duplicate file detection with configurable similarity threshold |
+| `dup` | `receipt`, `estimate`, `bun-ub`, `deep` | Duplicate file detection with module-level duplication density |
 | `complexity` | `health`, `risk`, `deep` | Cyclomatic/cognitive metrics, maintainability, and technical-debt ratio |
-| `effort` | `estimate` or explicit `--effort-*` flags | COCOMO-based effort projections, optional base/head delta, and Monte Carlo metadata |
+| `effort` | `estimate`, `bun-ub` or explicit effort options | COCOMO-based effort projections, optional base/head delta, and Monte Carlo metadata |
 | `fun` | `fun` | Novelty outputs (eco-label) |
 
----
+### Duplicate comparisons under limits
+
+Each duplicate scan has its own `--max-bytes` allowance. A file must fit in
+full before the scan can compare it. Exact matching checks potential pairs by
+increasing file size, then by path within a size group. A warning identifies
+a budget-limited exact scan. Density uses actual sizes for walked files,
+including assets outside the language inventory. Exported parent rows with
+no observed size retain their estimated byte counts.
+
+Near-duplicate detection filters by the file size on disk, ranks by code lines
+then path, and applies the smaller of `--max-files` and `--near-dup-max-files`.
+Changing the comparison scope preserves this read order. `eligible_files`
+counts candidates before the file cap. `files_analyzed` counts complete text
+reads, including short files without fingerprints. `files_skipped` counts the
+remaining eligible files. `stats.bytes_processed` includes bytes read from
+invalid text. The `truncated` flag refers only to the displayed pair limit.
 
 ---
 
@@ -1092,7 +1168,9 @@ Tracks build artifact hashes for reproducibility verification.
 - **Additive changes** (new optional fields) do not increment `schema_version`.
 - **Breaking changes** (renamed/removed fields, type changes) increment `schema_version`.
 - Consumers should ignore unknown fields for forward compatibility.
-- The `integrity.hash` field can be used to verify receipt contents.
+- To verify `integrity.hash`, select only parent file rows (`kind == "parent"`). Format each record as UTF-8 `path:bytes:lines` using unsigned decimal counts without padding. Sort the complete records in byte order.
+- For `integrity.algo == "blake3"`, join records with a line feed and hash the resulting bytes with BLAKE3. This includes older receipts with a line feed inside a filename. Their framing cannot distinguish every possible inventory.
+- For `integrity.algo == "blake3-ff-v1"`, prefix the stream with byte `0xff`, use the same byte between consecutive records, and hash with BLAKE3. New receipts use this framing if any parent path contains a line feed. The delimiter cannot occur in UTF-8.
 
 ### Forward Compatibility Policy
 
@@ -1291,7 +1369,7 @@ Indicators of contract-level changes.
 
 ### Evidence (`evidence`)
 
-Hard gates for quality assurance. Contains gate results with pass/fail status.
+The `evidence` object contains individual checks and their combined status.
 
 ```json
 {
@@ -1323,14 +1401,14 @@ All gate status fields use one of these values:
 | :--- | :--- |
 | `"pass"` | Gate passed all checks. |
 | `"fail"` | Gate failed one or more checks. |
-| `"skipped"` | No relevant files changed; gate not applicable. |
+| `"warn"` | A check raised a warning. |
+| `"skipped"` | The check did not apply. |
 | `"pending"` | Results not available and couldn't run locally. |
 
-The `overall_status` is computed as follows:
-- If any gate is `"fail"` → `"fail"`
-- If all gates are `"pass"` → `"pass"`
-- If any gate is `"pending"` (and none failed) → `"pending"`
-- Otherwise (mix of pass and skipped) → `"pass"`
+To read `overall_status`, check the available gates in order of precedence.
+A failure takes priority over a pending result, then a warning, then a pass.
+If every gate was skipped, the result is `"skipped"`. Optional gates can be
+absent.
 
 #### Gate Metadata (`GateMeta`)
 
@@ -1350,10 +1428,10 @@ All gates include common metadata fields (flattened into the gate object):
 | Field | Type | Description |
 | :--- | :--- | :--- |
 | `relevant` | `array` | Files in scope for the gate. |
-| `tested` | `array` | Files actually tested. |
-| `ratio` | `float` | Coverage ratio (tested/relevant, 0.0-1.0). |
+| `tested` | `array` | Files for which the gate found evidence. |
+| `ratio` | `float` | Coverage fraction from 0 to 1. Diff coverage measures lines. |
 | `lines_relevant` | `integer\|null` | Lines in scope (for line-level gates). |
-| `lines_tested` | `integer\|null` | Lines actually tested (for line-level gates). |
+| `lines_tested` | `integer\|null` | Covered lines for a line-level gate. |
 
 #### Mutation Gate (`mutation`)
 
@@ -1404,18 +1482,41 @@ Cache reuse is intentionally commit-pinned and scope-complete.
 
 #### Diff Coverage Gate (`diff_coverage`)
 
+The gate compares added lines with an LCOV report. An exact path keeps its
+own record. To match a different spelling, the gate requires one tracked
+name and a regular file at the destination in the requested Git revision.
+Matching a case difference also requires both paths to resolve to the same
+regular file without following symbolic links.
+
+`scope.tested` includes a file if LCOV reports at least one added line,
+even if its hit count is zero. Only positive hits count toward `lines_covered`
+and `scope.lines_tested`. Both `scope.ratio` and `coverage_pct` equal
+`lines_covered / lines_added`. The status is `pass` at 80% or above, `warn`
+from 50% to below 80%, and `fail` below 50%. When no added lines are in
+scope, the gate is absent.
+
+In this example, the diff adds a symbolic link at `src/Foo.rs` and the
+report names its target, `src/foo.rs`. The target's hit gives no credit to
+the link. The report does not establish which commit ran.
+
 ```json
 {
   "diff_coverage": {
-    "status": "pass",
-    "source": "ran_local",
-    "commit_match": "exact",
-    "scope": { ... },
-    "lines_added": 100,
-    "lines_covered": 85,
-    "coverage_pct": 0.85,
+    "status": "fail",
+    "source": "ci_artifact",
+    "commit_match": "unknown",
+    "scope": {
+      "relevant": ["src/Foo.rs"],
+      "tested": [],
+      "ratio": 0.0,
+      "lines_relevant": 1,
+      "lines_tested": 0
+    },
+    "lines_added": 1,
+    "lines_covered": 0,
+    "coverage_pct": 0.0,
     "uncovered_hunks": [
-      { "file": "src/new.rs", "start_line": 45, "end_line": 52 }
+      { "file": "src/Foo.rs", "start_line": 1, "end_line": 1 }
     ]
   }
 }
@@ -1423,9 +1524,9 @@ Cache reuse is intentionally commit-pinned and scope-complete.
 
 | Field | Type | Description |
 | :--- | :--- | :--- |
-| `lines_added` | `integer` | Total lines added in the diff. |
+| `lines_added` | `integer` | Added lines in scope. Recognized document, configuration, data and lockfile names count only if present in LCOV, even with zero hits. Unrecognized names count without a record. |
 | `lines_covered` | `integer` | Lines covered by tests. |
-| `coverage_pct` | `float` | Coverage percentage (0.0-1.0). |
+| `coverage_pct` | `float` | Fraction of added lines covered, from 0 to 1. |
 | `uncovered_hunks` | `array` | Hunks of uncovered code. |
 
 #### Contract Diff Gate (`contracts`)
@@ -1483,7 +1584,7 @@ A compound gate checking API semver, CLI, and schema compatibility.
 | :--- | :--- | :--- |
 | `vulnerabilities` | `array` | Detected vulnerabilities from cargo-audit. |
 | `denied` | `array` | Denied packages from cargo-deny. |
-| `advisory_db_version` | `string\|null` | Version of the advisory database used. |
+| `advisory_db_version` | `string\|null` | Advisory database commit, or its version when no commit is reported. |
 
 ##### Vulnerability
 
@@ -1491,7 +1592,7 @@ A compound gate checking API semver, CLI, and schema compatibility.
 | :--- | :--- | :--- |
 | `id` | `string` | Advisory ID (e.g., RUSTSEC-2024-0001). |
 | `package` | `string` | Affected package name. |
-| `severity` | `string` | Severity level. |
+| `severity` | `string` | Severity level, or `unknown` when cargo-audit reports none. Any severity other than `low`, `medium` or `moderate` fails the gate. |
 | `title` | `string` | Advisory title. |
 
 #### Determinism Gate (`determinism`)

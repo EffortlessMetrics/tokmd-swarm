@@ -83,8 +83,91 @@ fn error_analyze_invalid_preset() {
         .stderr(predicate::str::contains("invalid value"));
 }
 
+#[test]
+fn error_missing_gate_baseline_has_file_guidance_and_recovers() -> anyhow::Result<()> {
+    let dir = tempfile::tempdir()?;
+    let config = dir.path().join("tokmd.toml");
+    std::fs::write(&config, "")?;
+    std::fs::write(dir.path().join("current.json"), r#"{"metric": 100}"#)?;
+    std::fs::write(dir.path().join("policy.toml"), "rules = []\n")?;
+
+    let mut command = Command::new(env!("CARGO_BIN_EXE_tokmd"));
+    command
+        .current_dir(dir.path())
+        .env("TOKMD_CONFIG", &config)
+        .args([
+            "gate",
+            "current.json",
+            "--policy",
+            "policy.toml",
+            "--baseline",
+            "missing-baseline",
+            "--format",
+            "json",
+        ]);
+    command
+        .assert()
+        .code(1)
+        .stdout(predicate::str::is_empty())
+        .stderr(predicate::str::contains(
+            "Failed to read baseline from missing-baseline",
+        ))
+        .stderr(predicate::str::contains(
+            "Verify the input path exists and is readable.",
+        ))
+        .stderr(predicate::str::contains("Use an absolute path"))
+        .stderr(predicate::str::contains("Run `tokmd --help`").not())
+        .stderr(predicate::str::contains("Unrecognized subcommand").not());
+
+    std::fs::write(dir.path().join("missing-baseline"), r#"{"metric": 100}"#)?;
+    command
+        .assert()
+        .success()
+        .stdout(predicate::str::contains("\"passed\": true"));
+    Ok(())
+}
+
+#[test]
+fn error_missing_badge_output_directory_has_output_guidance_and_recovers() -> anyhow::Result<()> {
+    let dir = tempfile::tempdir()?;
+    let config = dir.path().join("tokmd.toml");
+    std::fs::write(&config, "")?;
+    std::fs::write(dir.path().join("main.rs"), "fn main() {}\n")?;
+    let output_dir = dir.path().join("missing-output");
+    let output_path = output_dir.join("badge.svg");
+
+    let mut command = Command::new(env!("CARGO_BIN_EXE_tokmd"));
+    command
+        .current_dir(dir.path())
+        .env("TOKMD_CONFIG", &config)
+        .args(["badge", ".", "--metric", "lines", "--no-git", "--output"])
+        .arg(&output_path);
+    command
+        .assert()
+        .code(1)
+        .stdout(predicate::str::is_empty())
+        .stderr(predicate::str::contains("Failed to write badge to"))
+        .stderr(predicate::str::contains(
+            output_path.to_string_lossy().into_owned(),
+        ))
+        .stderr(predicate::str::contains(
+            "Create the parent directory for the output path",
+        ))
+        .stderr(predicate::str::contains("input path exists").not())
+        .stderr(predicate::str::contains("Use an absolute path").not())
+        .stderr(predicate::str::contains("Run `tokmd --help`").not());
+
+    std::fs::create_dir(&output_dir)?;
+    command
+        .assert()
+        .success()
+        .stdout(predicate::str::is_empty());
+    anyhow::ensure!(std::fs::read_to_string(output_path)?.contains("<svg"));
+    Ok(())
+}
+
 // =========================================================================
-// 2. Help output – root
+// 2. Help output - root
 // =========================================================================
 
 #[test]
@@ -121,6 +204,31 @@ fn help_root_mentions_version_flag() {
         .assert()
         .success()
         .stdout(predicate::str::contains("--version").or(predicate::str::contains("-V")));
+}
+
+#[test]
+fn help_config_mode_points_to_tokmd_config_for_file_paths() {
+    let assert = tokmd_cmd().arg("--help").assert().success();
+    let stdout = String::from_utf8_lossy(&assert.get_output().stdout);
+    let config_help = stdout
+        .split("--config <MODE>")
+        .nth(1)
+        .unwrap_or_default()
+        .split("--hidden")
+        .next()
+        .unwrap_or_default();
+
+    assert!(config_help.contains("tokei.toml"), "{config_help}");
+    assert!(
+        config_help.contains("Ignore scan config files"),
+        "{config_help}"
+    );
+    assert!(
+        config_help.contains("discovered separately"),
+        "{config_help}"
+    );
+    assert!(config_help.contains("TOKMD_CONFIG"), "{config_help}");
+    assert!(config_help.contains("tokmd.toml"), "{config_help}");
 }
 
 // =========================================================================

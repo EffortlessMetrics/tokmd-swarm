@@ -85,6 +85,20 @@ the manifest preserves those scores when ranking `review_priority`. They are
 advisory first-read hints for reviewers and agents. They do not prove
 reachability, bug presence, safety, or merge readiness.
 
+On a large tree the manifest links at most ten signals. To review a specific
+file, follow the artifact path in `artifacts.syntax_json` and inspect that
+file's `review_signals` even if it has no entry in `review_priority`. Each
+reference uses the original zero-based receipt and signal positions. For
+example, `#/receipts/2/review_signals/0` selects the first signal in the third
+receipt. Check its path, status and any advisory warnings before using it.
+
+The CLI writes the JSON one receipt at a time and indexes each receipt in turn.
+It still keeps the selected parse results for sorting, and a full `syntax.json`
+can be large. The context budget applies to `context.md` only. For a smaller
+packet, pass the relevant paths to `tokmd packet generate` and keep that
+narrower scope explicit. Use `--no-syntax` only when you can omit parser
+evidence and its review priorities.
+
 ## Example
 
 ```json
@@ -153,6 +167,12 @@ tokmd evidence-packet \
 The default output is `sensors/tokmd/manifest.json`. The command exits
 nonzero for `failed` packets while still writing the manifest so a bot or human
 can inspect the named errors.
+
+Give `--output` its own filename. The indexer refuses to overwrite a named
+source or an artifact, including the optional `syntax.json` location. A linked
+destination or a pending `.tokmd-bundle-stage` reservation also stops publication.
+If another writer is active, wait for it to finish. Preserve the staging directory
+and its backups if the previous writer reported a recovery failure.
 
 ## Windows (PowerShell)
 

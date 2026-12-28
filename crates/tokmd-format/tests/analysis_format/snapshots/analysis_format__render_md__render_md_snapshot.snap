@@ -7,6 +7,9 @@ expression: text
 
 Preset: `receipt`
 
+> **Partial analysis**
+> Warnings: 5. See `warnings` in the JSON analysis receipt.
+
 ## Inputs
 
 - `.`

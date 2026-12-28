@@ -42,10 +42,10 @@ pub(super) fn extract_symbols(lang: &str, text: &str) -> Vec<Symbol> {
 
 /// Check whether the line preceding a symbol looks like a doc comment.
 pub(super) fn has_doc_comment(lines: &[&str], idx: usize) -> bool {
-    if idx == 0 {
+    let Some(prev) = idx.checked_sub(1).and_then(|prev| lines.get(prev)) else {
         return false;
-    }
-    let prev = lines[idx - 1].trim();
+    };
+    let prev = prev.trim();
     // Rust: /// or //! or #[doc
     // JS/TS/Java: /** or //
     // Python: """ or ''' (handled separately)

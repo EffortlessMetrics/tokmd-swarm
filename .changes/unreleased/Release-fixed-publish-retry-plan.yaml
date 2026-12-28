@@ -1,0 +1,3 @@
+component: Release
+kind: fixed
+body: "The suggested publication retry command uses the original plan file by absolute path and preserves the publication interval, retry delay and rate-limit wait budget. Retrying from another workspace member checks the same plan again."

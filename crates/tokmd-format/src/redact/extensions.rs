@@ -16,17 +16,19 @@ pub(super) fn safe_path_extension(ext: &str) -> Option<&'static str> {
     SAFE_PATH_EXTENSIONS
         .binary_search(&lower.as_str())
         .ok()
-        .map(|idx| SAFE_PATH_EXTENSIONS[idx])
+        .and_then(|idx| SAFE_PATH_EXTENSIONS.get(idx).copied())
 }
 
 pub(super) fn safe_path_extension_suffix<'a>(parts: &'a [&'a str]) -> Option<Vec<&'static str>> {
     for suffix in SAFE_PATH_EXTENSION_SUFFIXES {
-        let suffix_len = suffix.len();
-        if parts.len() < suffix_len {
+        let Some(candidate) = parts
+            .len()
+            .checked_sub(suffix.len())
+            .and_then(|start| parts.get(start..))
+        else {
             continue;
-        }
+        };
 
-        let candidate = &parts[parts.len() - suffix_len..];
         if candidate
             .iter()
             .zip(*suffix)
@@ -70,6 +72,34 @@ mod tests {
                 redacted
             );
         }
+    }
+
+    #[test]
+    fn safe_path_extension_matches_first_last_and_unknown_entries() {
+        assert_eq!(safe_path_extension("ASTRO"), Some("astro"));
+        assert_eq!(safe_path_extension("zsh"), Some("zsh"));
+        assert_eq!(safe_path_extension("aaa"), None);
+        assert_eq!(safe_path_extension("zzz"), None);
+        assert_eq!(safe_path_extension(""), None);
+    }
+
+    #[test]
+    fn safe_path_extension_suffix_handles_short_and_exact_parts() {
+        assert_eq!(safe_path_extension_suffix(&[]), None);
+        assert_eq!(safe_path_extension_suffix(&["tar"]), None);
+        assert_eq!(safe_path_extension_suffix(&["gz"]), Some(vec!["gz"]));
+        assert_eq!(
+            safe_path_extension_suffix(&["TAR", "gz"]),
+            Some(vec!["tar", "gz"])
+        );
+        assert_eq!(
+            safe_path_extension_suffix(&["backup", "tar", "GZ"]),
+            Some(vec!["tar", "gz"])
+        );
+        assert_eq!(
+            safe_path_extension_suffix(&["tar", "gz", "rs"]),
+            Some(vec!["rs"])
+        );
     }
 
     #[test]

@@ -1,0 +1,3 @@
+component: Release
+kind: fixed
+body: "Version checks and stable release notes now reject conflicting citation fields and dates that differ from the matching changelog entry. If you batch the notes on a later day, align the release date in CITATION.cff before publishing."

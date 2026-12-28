@@ -14,6 +14,8 @@ pub enum Commands {
     Bump(BumpArgs),
     /// Publish all crates in dependency order
     Publish(PublishArgs),
+    /// Inspect release state without mutating release surfaces
+    ReleaseStatus(ReleaseStatusArgs),
     /// Audit the publish surface and optional package/publish dry-run closure checks
     PublishSurface(PublishSurfaceArgs),
     /// Generate PR cockpit metrics for CI
@@ -21,6 +23,14 @@ pub enum Commands {
     /// Manage documentation and verify examples
     #[command(alias = "docs-sync")]
     Docs(DocsArgs),
+    /// Create and validate Changie release-note fragments
+    Change(ChangeArgs),
+    /// Check release-note history, configuration and unreleased fragments
+    ChangelogCheck(ChangelogCheckArgs),
+    /// Validate staged changes and require a release-note fragment when needed
+    Precommit(PrecommitArgs),
+    /// Install repository-managed Git hooks
+    Hooks(HooksArgs),
     /// Verify source-of-truth documentation artifact shape and links
     DocArtifacts(DocArtifactsArgs),
     /// Validate the Rust-native proof policy
@@ -115,6 +125,8 @@ pub enum Commands {
     TrimTarget(TrimTargetArgs),
     /// Emit a small phase-timing receipt for core inventory and optional analysis workflows
     PerfSmoke(PerfSmokeArgs),
+    /// Compare a bounded Rust callable population at immutable Git commits (advisory)
+    RustMaintainability(RustMaintainabilityArgs),
     /// Compare heuristic and AST-backed Rust landmarks for explicit files
     AstShadowCompare(AstShadowCompareArgs),
     /// Verify AST shadow artifact shape and summary counts
@@ -127,6 +139,19 @@ pub enum Commands {
     RiprReviewComments(RiprReviewCommentsArgs),
     /// Emit GitHub workflow annotations from RIPR review guidance JSON
     RiprAnnotations(RiprAnnotationsArgs),
+}
+
+#[derive(Args, Debug, Clone)]
+pub struct RustMaintainabilityArgs {
+    /// Full candidate commit ID (defaults to the current checkout's resolved commit)
+    #[arg(long, conflicts_with = "emit_baseline")]
+    pub candidate: Option<String>,
+    /// Print the deterministically regenerated, pinned baseline as JSON
+    #[arg(long)]
+    pub emit_baseline: bool,
+    /// Print the comparison as machine-readable JSON
+    #[arg(long, conflicts_with = "emit_baseline")]
+    pub json: bool,
 }
 
 #[derive(Args, Debug, Clone)]
@@ -169,6 +194,57 @@ pub struct AstShadowCheckArgs {
     /// Optional JSON receipt path for the verifier result.
     #[arg(long)]
     pub json: Option<std::path::PathBuf>,
+}
+
+#[derive(Args, Debug, Clone)]
+pub struct ChangelogCheckArgs {
+    /// Compare with the installed, pinned Changie executable in a temporary directory
+    #[arg(long)]
+    pub verify_tool: bool,
+    /// Preview a nonempty batch for an explicit newer version with the pinned tool
+    #[arg(long, value_name = "VERSION")]
+    pub batch: Option<String>,
+    /// Render a checked GitHub Release body for the exact workspace tag
+    #[arg(long, value_name = "TAG", conflicts_with = "batch")]
+    pub release_tag: Option<String>,
+}
+
+#[derive(Args, Debug, Clone)]
+pub struct ChangeArgs {
+    /// Changie kind, such as added, changed, fixed, security, documentation, or internal
+    #[arg(long)]
+    pub kind: String,
+
+    /// Configured Changie component, such as CLI or Release
+    #[arg(long)]
+    pub component: String,
+
+    /// Release-note intent to record
+    #[arg(long)]
+    pub body: String,
+
+    /// Optional output path under .changes/unreleased/
+    #[arg(long)]
+    pub output: Option<std::path::PathBuf>,
+}
+
+#[derive(Args, Debug, Clone, Default)]
+pub struct PrecommitArgs {
+    /// Inspect the Git index rather than the working tree
+    #[arg(long)]
+    pub staged: bool,
+}
+
+#[derive(Args, Debug, Clone)]
+pub struct HooksArgs {
+    #[command(subcommand)]
+    pub command: HooksCommand,
+}
+
+#[derive(Subcommand, Debug, Clone)]
+pub enum HooksCommand {
+    /// Configure this repository to use .githooks
+    Install,
 }
 
 #[derive(Args, Debug, Clone, Default)]
@@ -1083,19 +1159,9 @@ pub struct NoPanicBaselineArgs {
     #[arg(long, value_name = "PATH")]
     pub receipt_output: Option<std::path::PathBuf>,
 
-    /// ISO-8601 expiry date applied to every generated baseline entry
-    #[arg(long, default_value = "2026-12-31")]
+    /// Reviewed expiry for all generated entries, strictly after today (UTC)
+    #[arg(long, value_name = "YYYY-MM-DD")]
     pub expires: String,
-}
-
-impl Default for NoPanicBaselineArgs {
-    fn default() -> Self {
-        Self {
-            write: std::path::PathBuf::from("policy/no-panic-allowlist.toml"),
-            receipt_output: None,
-            expires: "2026-12-31".to_string(),
-        }
-    }
 }
 
 #[derive(Args, Debug, Clone)]
@@ -1727,6 +1793,27 @@ pub struct PublishArgs {
     #[arg(long)]
     pub plan: bool,
 
+    /// Print the resolved workspace version and ordered plan as one JSON object.
+    #[arg(
+        long,
+        requires = "plan",
+        conflicts_with_all = [
+            "receipt", "registry_inventory", "expected_plan", "from", "tag", "dry_run", "verify"
+        ]
+    )]
+    pub json: bool,
+
+    /// Require a matching `--plan --json` result before starting or resuming.
+    #[arg(
+        long,
+        value_name = "PATH",
+        requires = "receipt",
+        conflicts_with_all = [
+            "plan", "registry_inventory", "from", "tag", "dry_run", "verify", "skip_checks", "skip_git_check"
+        ]
+    )]
+    pub expected_plan: Option<std::path::PathBuf>,
+
     /// Query exact publish-plan versions on crates.io and write a fail-closed receipt.
     #[arg(
         long,
@@ -1817,8 +1904,8 @@ pub struct PublishArgs {
     #[arg(long, value_delimiter = ',')]
     pub exclude: Option<Vec<String>>,
 
-    /// Publish selected development-cycle bootstrap crates with Cargo verification disabled;
-    /// requires --receipt so the no-verify decision is auditable.
+    /// Disable Cargo verification only for selected development-cycle crates
+    /// tokmd-types and tokmd-envelope. Requires --receipt to audit the decision.
     #[arg(
         long,
         value_delimiter = ',',
@@ -1843,6 +1930,42 @@ pub struct PublishArgs {
     /// Skip confirmation prompt (required for non-dry-run without TTY)
     #[arg(long, short = 'y')]
     pub yes: bool,
+}
+
+#[derive(Args, Debug, Clone)]
+pub struct ReleaseStatusArgs {
+    /// Git tag to inspect, for example v1.15.1
+    #[arg(long)]
+    pub tag: String,
+
+    /// Optional machine-readable output path
+    #[arg(long, value_name = "PATH")]
+    pub json: Option<std::path::PathBuf>,
+
+    /// Offline tokmd.release_status.v2 fixture. Does not authenticate evidence
+    #[arg(long, value_name = "PATH")]
+    pub fixture: Option<std::path::PathBuf>,
+
+    /// Read back stable release components from the official producers (lookup coordinates only)
+    #[arg(
+        long,
+        value_name = "PATH",
+        conflicts_with_all = ["fixture", "preflight_manifest", "preflight_source"]
+    )]
+    pub component_manifest: Option<std::path::PathBuf>,
+
+    /// Inspect the hosted preflight run and artifact identified by this manifest
+    #[arg(long, value_name = "PATH", conflicts_with = "fixture")]
+    pub preflight_manifest: Option<std::path::PathBuf>,
+
+    /// Verify a pre-tag preflight at the current protected main commit, without passing the tag
+    #[arg(
+        long,
+        value_name = "SHA",
+        requires = "preflight_manifest",
+        conflicts_with = "fixture"
+    )]
+    pub preflight_source: Option<String>,
 }
 
 #[derive(Args, Debug, Clone, Default)]

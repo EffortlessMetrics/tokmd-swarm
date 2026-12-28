@@ -176,6 +176,46 @@ fn byte_mode_module_envelope_matches_json_mode_inputs() -> Result<(), BoxedError
 }
 
 #[test]
+fn byte_mode_module_redaction_covers_rows_and_both_root_lists() -> Result<(), BoxedError> {
+    use tokmd_format::redact::receipt_path_hash;
+
+    let bytes = fixture_zip()?;
+    for redact in ["none", "paths", "all"] {
+        let options = json!({
+            "module": { "redact": redact, "module_roots": ["private-root"] }
+        });
+        let response = run_json_bytes("module", &options.to_string(), &bytes);
+        let mut envelope = parse_envelope(&response)?;
+        assert_eq!(envelope.get("ok").and_then(Value::as_bool), Some(true));
+        let data = envelope.get_mut("data").ok_or("missing module receipt")?;
+        let receipt: tokmd_types::ModuleReceipt = serde_json::from_value(data.take())?;
+        let label = |value: &str| {
+            if redact == "all" {
+                receipt_path_hash(value)
+            } else {
+                value.to_owned()
+            }
+        };
+        assert_eq!(receipt.args.module_roots, [label("private-root")]);
+        assert_eq!(receipt.report.module_roots, receipt.args.module_roots);
+        let mut modules: Vec<_> = receipt
+            .report
+            .rows
+            .iter()
+            .map(|row| row.module.clone())
+            .collect();
+        modules.sort();
+        let mut expected = [label("src"), label("tests")];
+        expected.sort();
+        assert_eq!(modules, expected, "{redact}");
+        if redact == "all" {
+            assert!(!response.contains("private-root"));
+        }
+    }
+    Ok(())
+}
+
+#[test]
 fn byte_mode_export_envelope_matches_json_mode_inputs() -> Result<(), BoxedError> {
     let bytes = fixture_zip()?;
 
@@ -343,17 +383,74 @@ fn byte_mode_rejects_malformed_archive() -> Result<(), BoxedError> {
 }
 
 #[test]
+fn byte_mode_archive_limits_preserve_zero_and_accept_exact_bounds() -> Result<(), BoxedError> {
+    let bytes = build_zip(|writer| {
+        let options = SimpleFileOptions::default().compression_method(CompressionMethod::Stored);
+        writer.start_file("src/a.rs", options)?;
+        writer.write_all(b"x")?;
+        Ok(())
+    })?;
+    for (key, message) in [
+        ("max_entry_size", "exceeds per-entry limit 0"),
+        ("max_total_size", "exceeds limit 0"),
+        ("max_entries", "entry count 1 exceeds limit 0"),
+        ("max_ratio", "compression ratio"),
+    ] {
+        for cap in [0, 1] {
+            let options = json!({"archive_limits": { (key): cap }}).to_string();
+            let response = parse_envelope(&run_json_bytes("lang", &options, &bytes))?;
+            assert_eq!(
+                response.get("ok"),
+                Some(&json!(cap == 1)),
+                "{key}: {response}"
+            );
+            if cap == 0 {
+                assert!(response.get("data").is_none_or(Value::is_null));
+                assert!(
+                    response
+                        .pointer("/error/message")
+                        .and_then(Value::as_str)
+                        .is_some_and(|text| text.contains(message)),
+                    "{key}: {response}"
+                );
+            }
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn byte_mode_archive_limits_reject_malformed_fields() -> Result<(), BoxedError> {
+    let bytes = fixture_zip()?;
+    for key in [
+        "max_entry_size",
+        "max_total_size",
+        "max_entries",
+        "max_ratio",
+    ] {
+        for value in [json!(-1), json!(true), json!("2"), json!(1.5)] {
+            let options = json!({"archive_limits": { (key): value }}).to_string();
+            let response = parse_envelope(&run_json_bytes("lang", &options, &bytes))?;
+            assert_eq!(
+                response.pointer("/error/code").and_then(Value::as_str),
+                Some("invalid_settings"),
+                "{key}: {response}"
+            );
+            assert!(response.get("data").is_none_or(Value::is_null));
+        }
+    }
+    Ok(())
+}
+
+#[test]
 fn byte_mode_enforces_archive_limits() -> Result<(), BoxedError> {
     let bytes = fixture_zip()?;
-    // The fixture has three entries; a one-entry cap must fail closed.
-    let options =
-        json!({ "lang": { "files": true }, "archive_limits": { "max_entries": 1 } }).to_string();
-
-    let envelope = parse_envelope(&run_json_bytes("lang", &options, &bytes))?;
-    assert_eq!(
-        envelope["ok"],
-        json!(false),
-        "exceeding the entry-count cap must fail closed"
-    );
+    // Check both the platform-sized count and the 64-bit byte limit.
+    for limits in [json!({"max_entries": 1}), json!({"max_entry_size": 1})] {
+        let options = json!({"archive_limits": limits}).to_string();
+        let envelope = parse_envelope(&run_json_bytes("lang", &options, &bytes))?;
+        assert_eq!(envelope["ok"], false, "{options}");
+        assert!(envelope["data"].is_null(), "{options}");
+    }
     Ok(())
 }

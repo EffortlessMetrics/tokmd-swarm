@@ -17,6 +17,16 @@ Review needs a compact evidence trail, not just changed files.
 
 The default `git` feature lets the crate walk `base..head`, hash file sets, and populate evidence gates before rendering.
 
+For the complexity gate, run in a clean checkout of the requested head.
+The diff selects relevant Rust paths and the gate reads their working-tree
+files. Only regular files at the requested head containing UTF-8 text without NUL bytes count in
+`scope.tested`. A deleted path stays in `scope.relevant`. If the two lists
+differ, the gate stays pending unless four files already exceed the complexity
+threshold. With zero measured files, ignore the numeric average and maximum.
+The baseline comparison omits the complexity trend if either scope is partial.
+Regenerate older packets if `files_analyzed` is smaller than the number of
+tested paths. Rerendering an old receipt cannot reconstruct which files were read.
+
 Without `git`, the pure render helpers stay available for prebuilt cockpit receipts.
 
 ## Example

@@ -1,0 +1,3 @@
+component: Release
+kind: internal
+body: "Check the historical changelog against the pinned Changie renderer before batching new notes."

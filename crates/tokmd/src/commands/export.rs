@@ -1,5 +1,5 @@
 use crate::cli;
-use anyhow::Result;
+use anyhow::{Context, Result};
 use tokmd_format as format;
 use tokmd_model as model;
 use tokmd_scan as scan;
@@ -22,7 +22,7 @@ pub(crate) fn handle(
 
     progress.set_message("Building file inventory...");
     let strip_prefix = args.strip_prefix.as_deref();
-    let export = model::create_export_data(
+    let export = model::try_create_export_data(
         &languages,
         &args.module_roots,
         args.module_depth,
@@ -30,11 +30,15 @@ pub(crate) fn handle(
         strip_prefix,
         args.min_code,
         args.max_rows,
-    );
+    )?;
     // Clear the stderr spinner before machine-readable output is written so the
     // inventory on stdout stays clean.
     progress.finish_and_clear();
 
-    format::write_export(&export, &scan_opts, &args)?;
-    Ok(())
+    let result = format::write_export(&export, &scan_opts, &args);
+    if args.output.is_some() {
+        result
+    } else {
+        result.context(crate::stdout::writing("export"))
+    }
 }

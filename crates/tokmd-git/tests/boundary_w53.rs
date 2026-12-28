@@ -3,7 +3,10 @@
 //! Verifies that tokmd-git functions handle non-git directories, empty
 //! histories, and edge cases gracefully without panicking.
 
+mod support;
+
 use std::path::{Path, PathBuf};
+use support::git_in;
 use tempfile::TempDir;
 use tokmd_git::{classify_intent, collect_history, git_available, repo_root, rev_exists};
 use tokmd_types::CommitIntentKind;
@@ -11,9 +14,8 @@ use tokmd_types::CommitIntentKind;
 // ── helpers ──────────────────────────────────────────────────────────
 
 fn git_cmd(dir: &Path, args: &[&str]) -> bool {
-    std::process::Command::new("git")
+    git_in(dir)
         .args(args)
-        .current_dir(dir)
         .output()
         .map(|o| o.status.success())
         .unwrap_or(false)

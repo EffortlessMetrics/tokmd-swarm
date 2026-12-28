@@ -185,19 +185,18 @@ fn human_bytes(bytes: u64) -> String {
 #[cfg(test)]
 mod tests {
     use super::{TrimKind, collect_trim_entries, human_bytes};
+    use anyhow::{Context, Result};
     use std::fs;
     use std::path::{Path, PathBuf};
-    use std::sync::atomic::{AtomicU64, Ordering};
-    use std::time::{SystemTime, UNIX_EPOCH};
 
     #[test]
-    fn collect_trim_entries_finds_incremental_dirs_and_pdb_files() {
-        let temp = TestDir::new();
-        write_file(temp.path().join("debug/deps/tokmd-test.pdb"), 128);
-        write_file(temp.path().join("debug/deps/tokmd-test.exe"), 64);
-        write_file(temp.path().join("debug/incremental/unit/hash.bin"), 256);
+    fn collect_trim_entries_finds_incremental_dirs_and_pdb_files() -> Result<()> {
+        let temp = tempfile::tempdir()?;
+        write_file(temp.path().join("debug/deps/tokmd-test.pdb"), 128)?;
+        write_file(temp.path().join("debug/deps/tokmd-test.exe"), 64)?;
+        write_file(temp.path().join("debug/incremental/unit/hash.bin"), 256)?;
 
-        let entries = collect_trim_entries(temp.path(), true, true).unwrap();
+        let entries = collect_trim_entries(temp.path(), true, true)?;
 
         assert_eq!(
             entries.len(),
@@ -212,37 +211,51 @@ mod tests {
             entry.kind == TrimKind::IncrementalDir
                 && entry.path.ends_with(Path::new("debug/incremental"))
         }));
+        temp.close().context("clean up trim-target fixture")
     }
 
     #[test]
-    fn collect_trim_entries_respects_keep_flags() {
-        let temp = TestDir::new();
-        write_file(temp.path().join("debug/deps/tokmd-test.pdb"), 128);
-        write_file(temp.path().join("debug/incremental/unit/hash.bin"), 256);
+    fn collect_trim_entries_respects_keep_flags() -> Result<()> {
+        let temp = tempfile::tempdir()?;
+        write_file(temp.path().join("debug/deps/tokmd-test.pdb"), 128)?;
+        write_file(temp.path().join("debug/incremental/unit/hash.bin"), 256)?;
 
-        let pdb_only = collect_trim_entries(temp.path(), false, true).unwrap();
+        let pdb_only = collect_trim_entries(temp.path(), false, true)?;
         assert_eq!(pdb_only.len(), 1);
-        assert_eq!(pdb_only[0].kind, TrimKind::PdbFile);
+        assert_eq!(
+            pdb_only.first().context("missing PDB entry")?.kind,
+            TrimKind::PdbFile
+        );
 
-        let incremental_only = collect_trim_entries(temp.path(), true, false).unwrap();
+        let incremental_only = collect_trim_entries(temp.path(), true, false)?;
         assert_eq!(incremental_only.len(), 1);
-        assert_eq!(incremental_only[0].kind, TrimKind::IncrementalDir);
+        assert_eq!(
+            incremental_only
+                .first()
+                .context("missing incremental directory")?
+                .kind,
+            TrimKind::IncrementalDir
+        );
+        temp.close().context("clean up trim-target fixture")
     }
 
     #[test]
-    fn collect_trim_entries_skips_release_tree_when_debug_root_is_used() {
-        let temp = TestDir::new();
-        write_file(temp.path().join("debug/deps/debug-only.pdb"), 128);
-        write_file(temp.path().join("release/deps/release-only.pdb"), 128);
+    fn collect_trim_entries_skips_release_tree_when_debug_root_is_used() -> Result<()> {
+        let temp = tempfile::tempdir()?;
+        write_file(temp.path().join("debug/deps/debug-only.pdb"), 128)?;
+        write_file(temp.path().join("release/deps/release-only.pdb"), 128)?;
 
-        let entries = collect_trim_entries(&temp.path().join("debug"), false, true).unwrap();
+        let entries = collect_trim_entries(&temp.path().join("debug"), false, true)?;
 
         assert_eq!(entries.len(), 1);
         assert!(
-            entries[0]
+            entries
+                .first()
+                .context("missing debug PDB entry")?
                 .path
                 .ends_with(Path::new("debug/deps/debug-only.pdb"))
         );
+        temp.close().context("clean up trim-target fixture")
     }
 
     #[test]
@@ -252,43 +265,10 @@ mod tests {
         assert_eq!(human_bytes(1024 * 1024), "1.0 MiB");
     }
 
-    fn write_file(path: PathBuf, bytes: usize) {
+    fn write_file(path: PathBuf, bytes: usize) -> Result<()> {
         if let Some(parent) = path.parent() {
-            fs::create_dir_all(parent).unwrap();
+            fs::create_dir_all(parent)?;
         }
-        fs::write(path, vec![b'x'; bytes]).unwrap();
-    }
-
-    struct TestDir {
-        path: PathBuf,
-    }
-
-    impl TestDir {
-        fn new() -> Self {
-            static NEXT_ID: AtomicU64 = AtomicU64::new(0);
-            let stamp = SystemTime::now()
-                .duration_since(UNIX_EPOCH)
-                .unwrap()
-                .as_nanos();
-            let unique = NEXT_ID.fetch_add(1, Ordering::Relaxed);
-            let path = std::env::temp_dir().join(format!(
-                "tokmd-trim-target-test-{}-{}-{}",
-                std::process::id(),
-                stamp,
-                unique
-            ));
-            fs::create_dir_all(&path).unwrap();
-            Self { path }
-        }
-
-        fn path(&self) -> &Path {
-            &self.path
-        }
-    }
-
-    impl Drop for TestDir {
-        fn drop(&mut self) {
-            let _ = fs::remove_dir_all(&self.path);
-        }
+        fs::write(&path, vec![b'x'; bytes]).with_context(|| format!("write {}", path.display()))
     }
 }

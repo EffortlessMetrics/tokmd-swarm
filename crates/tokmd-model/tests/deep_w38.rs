@@ -276,7 +276,14 @@ fn export_data_sorted_descending() {
 #[test]
 fn file_rows_have_normalized_paths() {
     let langs = scan_self_src();
-    let rows = collect_file_rows(&langs, &[], 1, ChildIncludeMode::ParentsOnly, None);
+    let rows = collect_file_rows(
+        &langs,
+        &[],
+        1,
+        ChildIncludeMode::ParentsOnly,
+        Some(Path::new(env!("CARGO_MANIFEST_DIR"))),
+    );
+    assert!(!rows.is_empty());
     for row in &rows {
         assert!(!row.path.contains('\\'), "Backslash in path: {}", row.path);
         assert!(

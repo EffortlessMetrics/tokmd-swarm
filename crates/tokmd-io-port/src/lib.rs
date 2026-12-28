@@ -14,6 +14,9 @@
 //! * Directory traversal / walking (use tokmd-scan::walk)
 //! * Content scanning (use tokmd-scan)
 
+mod source_path;
+pub use source_path::{UnsupportedSourcePath, source_path_label, validate_source_path};
+
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
@@ -191,22 +194,16 @@ impl ReadFs for MemFs {
 // archive ingestion, no serialized format). The surface may change until a
 // real consumer promotes it; do not treat it as a stable support promise.
 
-/// Normalize a path to the forward-slash rule shared with `tokmd-model`.
-///
-/// `tokmd-model::normalize_path` is the canonical rule, but it lives in a
-/// higher tier; this tier-0 crate mirrors the core of that rule (backslash to
-/// forward slash, strip a leading `./`, trim leading `/`) without taking a
-/// dependency on `tokmd-model`.
-fn normalize_snapshot_path(path: &Path) -> String {
-    let raw = path.to_string_lossy();
+// The root is a portable display label. File keys instead use the native
+// provider path syntax, so a legal Unix backslash stays inside its component.
+fn snapshot_root_label(raw: &str) -> String {
     let owned;
-    let mut slice: &str = if raw.contains('\\') {
+    let mut slice = if raw.contains('\\') {
         owned = raw.replace('\\', "/");
         &owned
     } else {
-        &raw
+        raw
     };
-
     if let Some(stripped) = slice.strip_prefix("./") {
         slice = stripped;
     }
@@ -281,6 +278,37 @@ impl<E: std::error::Error + 'static> std::error::Error for SnapshotError<E> {
     }
 }
 
+/// A native snapshot source cannot occupy a unique UTF-8 label.
+#[derive(Clone, Debug, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum SnapshotPathError {
+    /// An unrepresentable component, without its parent directories.
+    Unsupported(UnsupportedSourcePath),
+    /// Distinct provider spellings would overwrite one another.
+    ConflictingPaths,
+}
+
+impl std::fmt::Display for SnapshotPathError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Unsupported(error) => error.fmt(f),
+            Self::ConflictingPaths => write!(
+                f,
+                "Distinct source paths share a snapshot key. Supply paths relative to the same root and retry"
+            ),
+        }
+    }
+}
+
+impl std::error::Error for SnapshotPathError {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        match self {
+            Self::Unsupported(error) => Some(error),
+            Self::ConflictingPaths => None,
+        }
+    }
+}
+
 /// A deterministic, captured set of [`VirtualFile`] entries rooted at a logical
 /// repository root, built from any [`ReadFs`] provider.
 ///
@@ -292,6 +320,7 @@ impl<E: std::error::Error + 'static> std::error::Error for SnapshotError<E> {
 pub struct RepoSnapshot {
     root: String,
     files: BTreeMap<String, VirtualFile>,
+    rejected: Option<SnapshotPathError>,
 }
 
 impl RepoSnapshot {
@@ -299,8 +328,17 @@ impl RepoSnapshot {
     pub fn builder<F: ReadFs>(fs: &F, root: impl AsRef<Path>) -> RepoSnapshotBuilder<'_, F> {
         RepoSnapshotBuilder {
             fs,
-            root: normalize_snapshot_path(root.as_ref()),
+            root: snapshot_root_label(&root.as_ref().to_string_lossy()),
+            rejected: None,
             files: BTreeMap::new(),
+        }
+    }
+
+    /// Check for unsupported or conflicting file labels before reading this inventory.
+    pub fn validate(&self) -> Result<(), SnapshotPathError> {
+        match &self.rejected {
+            Some(error) => Err(error.clone()),
+            None => Ok(()),
         }
     }
 
@@ -321,13 +359,12 @@ impl RepoSnapshot {
 
     /// Whether a normalized path is present in the snapshot.
     pub fn contains(&self, path: impl AsRef<Path>) -> bool {
-        self.files
-            .contains_key(&normalize_snapshot_path(path.as_ref()))
+        self.get(path).is_some()
     }
 
     /// Look up a captured entry by path.
     pub fn get(&self, path: impl AsRef<Path>) -> Option<&VirtualFile> {
-        self.files.get(&normalize_snapshot_path(path.as_ref()))
+        self.files.get(&source_path_label(path.as_ref()).ok()?)
     }
 
     /// Iterate captured entries in deterministic (sorted-path) order.
@@ -348,54 +385,85 @@ impl RepoSnapshot {
 pub struct RepoSnapshotBuilder<'fs, F: ReadFs> {
     fs: &'fs F,
     root: String,
-    files: BTreeMap<String, VirtualFile>,
+    files: BTreeMap<String, (PathBuf, Vec<u8>)>,
+    rejected: Option<SnapshotPathError>,
 }
 
 impl<F: ReadFs> RepoSnapshotBuilder<'_, F> {
-    /// Read one in-scope path through the provider and capture it.
+    /// Capture one native provider path. Adding the same spelling again refreshes its bytes.
     ///
-    /// The path is normalized to the forward-slash rule before capture, so the
-    /// same logical file produces the same key regardless of the host
-    /// separator. Re-adding an already-captured path overwrites it.
+    /// Provider read errors are returned immediately. The existing [`SnapshotError`]
+    /// can only carry a provider error, so a conflicting or unsupported name records
+    /// a path error instead. Call [`Self::try_build`] before consuming the inventory.
     pub fn add_path(
         &mut self,
         path: impl AsRef<Path>,
     ) -> Result<&mut Self, SnapshotError<F::Error>> {
+        if self.rejected.is_some() {
+            return Ok(self);
+        }
         let path = path.as_ref();
-        let normalized = normalize_snapshot_path(path);
+        let key = match source_path_label(path) {
+            Ok(key) => key,
+            Err(error) => {
+                self.rejected = Some(SnapshotPathError::Unsupported(error));
+                return Ok(self);
+            }
+        };
+        if let Some((prior, _)) = self.files.get(&key)
+            && prior.as_os_str() != path.as_os_str()
+        {
+            self.rejected = Some(SnapshotPathError::ConflictingPaths);
+            return Ok(self);
+        }
         let bytes = self
             .fs
             .read_bytes(path)
             .map_err(|source| SnapshotError::Read {
-                path: normalized.clone(),
+                path: key.clone(),
                 source,
             })?;
-        self.files.insert(
-            normalized.clone(),
-            VirtualFile {
-                path: normalized,
-                bytes,
-            },
-        );
+        self.files.insert(key, (path.to_owned(), bytes));
         Ok(self)
     }
 
-    /// Read every path in `paths`, failing closed on the first read error.
+    /// Read in order, stopping at the first provider or path error.
+    /// See [`Self::add_path`] for when each error is reported.
     pub fn add_paths<P: AsRef<Path>>(
         &mut self,
         paths: impl IntoIterator<Item = P>,
     ) -> Result<&mut Self, SnapshotError<F::Error>> {
-        for path in paths {
-            self.add_path(path)?;
+        if self.rejected.is_none() {
+            for path in paths {
+                if self.add_path(path)?.rejected.is_some() {
+                    break;
+                }
+            }
         }
         Ok(self)
     }
 
-    /// Finish building, yielding a deterministic snapshot.
+    /// Finish the capture only if every source key was representable and unique.
+    pub fn try_build(self) -> Result<RepoSnapshot, SnapshotPathError> {
+        if let Some(error) = self.rejected {
+            return Err(error);
+        }
+        Ok(self.build())
+    }
+
+    /// Build a snapshot, retaining any path rejection for [`RepoSnapshot::validate`].
+    ///
+    /// Prefer [`Self::try_build`] for new captures. If a name was rejected, the
+    /// entries available for inspection are incomplete and cannot be scanned.
     pub fn build(self) -> RepoSnapshot {
         RepoSnapshot {
             root: self.root,
-            files: self.files,
+            files: self
+                .files
+                .into_iter()
+                .map(|(path, (_, bytes))| (path.clone(), VirtualFile { path, bytes }))
+                .collect(),
+            rejected: self.rejected,
         }
     }
 }

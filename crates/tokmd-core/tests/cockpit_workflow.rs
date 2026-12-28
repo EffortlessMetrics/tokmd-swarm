@@ -6,6 +6,9 @@ use std::{
     sync::{Mutex, OnceLock},
 };
 
+#[path = "support/git.rs"]
+mod git_setup;
+
 use tokmd_core::{cockpit_workflow, settings::CockpitSettings};
 use tokmd_types::cockpit::GateStatus;
 
@@ -32,16 +35,6 @@ impl Drop for CurrentDirGuard {
     }
 }
 
-fn git(repo: &Path, args: &[&str]) {
-    let status = tokmd_git::git_cmd()
-        .arg("-C")
-        .arg(repo)
-        .args(args)
-        .status()
-        .expect("run git");
-    assert!(status.success(), "git {:?} failed", args);
-}
-
 fn write(path: &Path, contents: &str) {
     if let Some(parent) = path.parent() {
         fs::create_dir_all(parent).expect("create parent dirs");
@@ -50,30 +43,26 @@ fn write(path: &Path, contents: &str) {
 }
 
 #[test]
-fn cockpit_workflow_computes_receipt_from_settings() {
+fn cockpit_workflow_computes_receipt_from_settings() -> anyhow::Result<()> {
     if !tokmd_git::git_available() {
         eprintln!("skipping cockpit workflow contract test because git is unavailable");
-        return;
+        return Ok(());
     }
 
     let repo = tempfile::tempdir().expect("temp repo");
-    git(repo.path(), &["init", "-b", "main"]);
-    git(repo.path(), &["config", "user.email", "tokmd@example.com"]);
-    git(repo.path(), &["config", "user.name", "tokmd"]);
-    // Avoid host commit-signing config bleeding into this fixture repo.
-    git(repo.path(), &["config", "commit.gpgsign", "false"]);
-    git(repo.path(), &["config", "tag.gpgsign", "false"]);
+    let git = |args: &[&str]| git_setup::run(repo.path(), args);
+    git(&["init", "-b", "main"])?;
 
     write(&repo.path().join("README.md"), "# Demo\n");
-    git(repo.path(), &["add", "README.md"]);
-    git(repo.path(), &["commit", "-m", "base"]);
+    git(&["add", "README.md"])?;
+    git(&["commit", "-m", "base"])?;
 
     write(
         &repo.path().join("README.md"),
         "# Demo\n\nThis change gives cockpit a reviewable file.\n",
     );
-    git(repo.path(), &["add", "README.md"]);
-    git(repo.path(), &["commit", "-m", "head"]);
+    git(&["add", "README.md"])?;
+    git(&["commit", "-m", "head"])?;
 
     let _lock = cwd_lock().lock().expect("cwd lock");
     let _cwd = CurrentDirGuard::enter(repo.path());
@@ -93,4 +82,5 @@ fn cockpit_workflow_computes_receipt_from_settings() {
     assert_eq!(receipt.review_plan[0].path, "README.md");
     assert_eq!(receipt.evidence.mutation.meta.status, GateStatus::Skipped);
     assert!(receipt.evidence.mutation.meta.scope.relevant.is_empty());
+    Ok(())
 }

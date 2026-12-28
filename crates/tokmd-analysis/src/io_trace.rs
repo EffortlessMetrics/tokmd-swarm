@@ -9,7 +9,7 @@
 //! The trace is thread-local and only records while a [`scope`] is active on
 //! the current thread. Analysis runs single-threaded, so a scope installed
 //! around `analyze_workflow` captures every content open. When no scope is
-//! active, [`record`] is a single thread-local `Option` check and returns
+//! active, `record` is a single thread-local `Option` check and returns
 //! immediately.
 //!
 //! Opens are recorded at the content read facade (`content::io`) before the
@@ -19,6 +19,8 @@
 
 use std::cell::RefCell;
 use std::collections::{BTreeMap, BTreeSet};
+use std::ffi::OsString;
+#[cfg(any(feature = "content", test))]
 use std::path::Path;
 
 /// The bounded read strategy used at a content open site.
@@ -88,32 +90,29 @@ impl IoTraceReport {
     }
 }
 
+/// The cache and trace must distinguish names that share a lossy display.
+pub(crate) type ReadKey = (IoReadMode, usize, OsString);
+
+#[cfg(any(feature = "content", test))]
+pub(crate) fn read_key(mode: IoReadMode, max_bytes: usize, path: &Path) -> ReadKey {
+    (mode, max_bytes, path.as_os_str().to_owned())
+}
+
 #[derive(Default)]
 struct IoTraceState {
-    keys: BTreeMap<(IoReadMode, usize, String), u64>,
-    paths: BTreeSet<String>,
+    keys: BTreeMap<ReadKey, u64>,
     total_opens: u64,
 }
 
 impl IoTraceState {
-    fn record(&mut self, mode: IoReadMode, max_bytes: usize, path: &Path) {
-        let path = path.to_string_lossy();
-        self.total_opens = self.total_opens.saturating_add(1);
-        let entry = self
-            .keys
-            .entry((mode, max_bytes, path.clone().into_owned()))
-            .or_insert(0);
-        *entry = entry.saturating_add(1);
-        self.paths.insert(path.into_owned());
-    }
-
     fn into_report(self) -> IoTraceReport {
         // usize -> u64 is lossless on all supported (<= 64-bit) targets.
         let unique_keys = self.keys.len() as u64;
-        let unique_paths = self.paths.len() as u64;
+        let mut paths = BTreeSet::new();
         let mut by_mode: BTreeMap<&'static str, IoModeStats> = BTreeMap::new();
         let mut max_opens_for_key = 0u64;
-        for ((mode, _bytes, _path), count) in &self.keys {
+        for ((mode, _bytes, path), count) in &self.keys {
+            paths.insert(path.as_os_str());
             max_opens_for_key = max_opens_for_key.max(*count);
             let entry = by_mode.entry(mode.as_str()).or_default();
             entry.opens = entry.opens.saturating_add(*count);
@@ -121,7 +120,7 @@ impl IoTraceState {
         }
         IoTraceReport {
             total_opens: self.total_opens,
-            unique_paths,
+            unique_paths: paths.len() as u64,
             unique_keys,
             duplicate_key_opens: self.total_opens.saturating_sub(unique_keys),
             max_opens_for_key,
@@ -135,12 +134,18 @@ thread_local! {
 }
 
 /// Record a content open. No-op unless a [`scope`] is active on this thread.
+#[cfg(any(feature = "content", test))]
 pub(crate) fn record(mode: IoReadMode, max_bytes: usize, path: &Path) {
     ACTIVE.with(|cell| {
         if let Ok(mut guard) = cell.try_borrow_mut()
             && let Some(state) = guard.as_mut()
         {
-            state.record(mode, max_bytes, path);
+            state.total_opens = state.total_opens.saturating_add(1);
+            let count = state
+                .keys
+                .entry(read_key(mode, max_bytes, path))
+                .or_default();
+            *count = count.saturating_add(1);
         }
     });
 }

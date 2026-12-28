@@ -2,19 +2,25 @@
 
 mod rust;
 
-pub(super) use rust::{count_rust_functions, is_rust_fn_start};
+#[cfg(test)]
+pub(super) use crate::source_complexity::is_rust_fn_start;
+pub(super) use rust::count_rust_functions;
 
-pub(super) fn count_functions(lang: &str, text: &str) -> (usize, usize) {
-    let lines: Vec<&str> = text.lines().collect();
-    match lang.to_lowercase().as_str() {
-        "rust" => count_rust_functions(&lines),
+/// Only Rust reports its declarations, the last value, apart from functions with a body.
+pub(super) fn count_functions(lang: &str, text: &str) -> (usize, usize, usize) {
+    let lang = lang.to_lowercase();
+    let source = crate::content::complexity::CodeLines::new(text, &lang);
+    let lines = source.lines();
+    let (count, max_len) = match lang.as_str() {
+        "rust" => return count_rust_functions(&lines),
         "javascript" | "typescript" => count_js_functions(&lines),
         "python" => count_python_functions(&lines),
         "go" => count_go_functions(&lines),
         "c" | "c++" | "java" | "c#" | "php" => count_c_style_functions(&lines),
         "ruby" => count_ruby_functions(&lines),
         _ => (0, 0),
-    }
+    };
+    (count, max_len, 0)
 }
 
 fn count_js_functions(lines: &[&str]) -> (usize, usize) {
@@ -142,7 +148,7 @@ fn count_c_style_functions(lines: &[&str]) -> (usize, usize) {
         let trimmed = line.trim();
 
         let looks_like_fn = trimmed.ends_with(") {")
-            || (trimmed.ends_with(')') && i + 1 < lines.len() && lines[i + 1].trim() == "{");
+            || (trimmed.ends_with(')') && lines.get(i + 1).is_some_and(|next| next.trim() == "{"));
 
         let is_control = trimmed.starts_with("if ")
             || trimmed.starts_with("if(")

@@ -49,11 +49,23 @@ pub(super) fn render(s: &mut String, receipt: &CockpitReceipt) {
         );
     }
     if let Some(ref cx) = receipt.evidence.complexity {
-        let _ = writeln!(
-            s,
-            "- **Complexity**: {:?} (avg cyclomatic: {:.1}, max: {})",
-            cx.meta.status, cx.avg_cyclomatic, cx.max_cyclomatic
-        );
+        let _ = write!(s, "- **Complexity**: {:?}", cx.meta.status);
+        if cx.files_analyzed < cx.meta.scope.relevant.len() {
+            let _ = write!(
+                s,
+                " (measured {}/{} Rust files)",
+                cx.files_analyzed,
+                cx.meta.scope.relevant.len()
+            );
+        }
+        if cx.files_analyzed > 0 {
+            let _ = write!(
+                s,
+                " (avg cyclomatic: {:.1}, max: {})",
+                cx.avg_cyclomatic, cx.max_cyclomatic
+            );
+        }
+        let _ = writeln!(s);
     }
     let _ = writeln!(s);
 }

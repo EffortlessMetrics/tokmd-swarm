@@ -1,13 +1,13 @@
 //! File selection algorithms for LLM context packing.
 
 use crate::cli::{ContextStrategy, ValueMetric};
+use tokmd_analysis::__cli::ScanRoots;
 use tokmd_core::context_git::GitScores;
 use tokmd_core::context_policy::{
-    assign_policy as assign_context_policy, classify_file as classify_context_file,
-    compute_file_cap as compute_context_file_cap, is_spine_file as matches_spine_file,
-    smart_exclude_reason,
+    DEFAULT_MAX_FILE_TOKENS, assign_policy as assign_context_policy,
+    classify_file as classify_context_file, compute_file_cap as compute_context_file_cap,
+    is_spine_file as matches_spine_file, smart_exclude_reason,
 };
-use tokmd_scan::normalize_slashes as normalize_path;
 use tokmd_types::{
     ContextFileRow, FileClassification, FileKind, FileRow, InclusionPolicy, PolicyExcludedFile,
     SmartExcludedFile,
@@ -40,7 +40,11 @@ fn is_spine_file(path: &str) -> bool {
 }
 
 /// Options for file selection with smart excludes and spine reservation.
-pub struct SelectOptions {
+pub struct SelectOptions<'a> {
+    /// Use the same scanned sources for cost estimates and rendering.
+    pub sources: &'a super::SourcePaths<'a>,
+    /// Folders above these roots do not classify a file.
+    pub roots: ScanRoots<'a>,
     pub no_smart_exclude: bool,
     /// Maximum fraction of budget a single file may consume (default 0.15).
     pub max_file_pct: f64,
@@ -56,9 +60,11 @@ pub struct SelectOptions {
     pub dense_threshold: f64,
 }
 
-impl Default for SelectOptions {
+impl Default for SelectOptions<'_> {
     fn default() -> Self {
         Self {
+            sources: &super::SourcePaths::Direct,
+            roots: ScanRoots::default(),
             no_smart_exclude: false,
             max_file_pct: 0.15,
             max_file_tokens: None,
@@ -71,6 +77,9 @@ impl Default for SelectOptions {
 /// Result of file selection including smart-excluded files.
 pub struct SelectResult {
     pub selected: Vec<ContextFileRow>,
+    /// Budget-specific guidance when selection leaves no usable file content.
+    /// Output callers can use this to avoid suggesting an ignore/no-file cause.
+    pub budget_warning: Option<String>,
     pub smart_excluded: Vec<SmartExcludedFile>,
     /// Files excluded by per-file cap / classification policy.
     pub excluded_by_policy: Vec<PolicyExcludedFile>,
@@ -176,7 +185,7 @@ pub fn select_files_with_options(
     git_scores: Option<&GitScores>,
     options: &SelectOptions,
 ) -> SelectResult {
-    // Step 0: Resolve metric (detect fallback)
+    // Resolve metric (detect fallback)
     let resolved = resolve_metric(metric, git_scores);
     let effective_metric = resolved.effective;
 
@@ -190,63 +199,29 @@ pub fn select_files_with_options(
         ValueMetric::Hotspot => "hotspot",
     };
 
-    // Step 1: Partition smart-excluded files
-    let mut smart_excluded = Vec::new();
-    let candidates: Vec<&FileRow> = if options.no_smart_exclude {
-        rows.iter().collect()
-    } else {
-        rows.iter()
-            .filter(|row| {
-                if row.kind != FileKind::Parent {
-                    return true; // Don't filter children (they're filtered later)
-                }
-                let path = normalize_path(&row.path);
-                if let Some(reason) = is_smart_excluded(&path) {
-                    smart_excluded.push(SmartExcludedFile {
-                        path,
-                        reason: reason.to_string(),
-                        tokens: row.tokens,
-                    });
-                    false
-                } else {
-                    true
-                }
-            })
-            .collect()
-    };
+    let (policy_selection, smart_excluded) = prepare_candidates(rows, budget, options);
 
-    // Collect candidates back into a Vec<FileRow> (needed by pack functions)
-    let candidate_rows: Vec<FileRow> = candidates.into_iter().cloned().collect();
-
-    // Step 2: Classify all candidates and compute file cap
-    let policy_selection = policy::prepare_policy_selection(&candidate_rows, budget, options);
-
-    // Step 4: Spine reservation
+    // Spine reservation
     let spine_budget = std::cmp::min(
         (budget as f64 * SPINE_BUDGET_FRACTION) as usize,
         SPINE_BUDGET_CAP,
     );
 
-    let parents: Vec<&FileRow> = policy_selection
-        .pack_rows
-        .iter()
-        .filter(|r| r.kind == FileKind::Parent)
-        .collect();
-
     let mut spine_files: Vec<ContextFileRow> = Vec::new();
     let mut spine_used = 0;
     let mut spine_paths: std::collections::BTreeSet<&str> = std::collections::BTreeSet::new();
 
-    let mut spine_candidates: Vec<&FileRow> = parents
+    let mut spine_candidates: Vec<_> = policy_selection
+        .pack_rows
         .iter()
-        .filter(|r| is_spine_file(&r.path))
-        .copied()
+        .filter(|r| r.kind == FileKind::Parent && is_spine_file(&r.path))
         .collect();
     spine_candidates.sort_by(|a, b| a.tokens.cmp(&b.tokens).then_with(|| a.path.cmp(&b.path)));
 
     for row in spine_candidates {
-        if spine_used + row.tokens <= spine_budget {
-            spine_used += row.tokens;
+        let charge = policy_selection.charge(row);
+        if charge <= spine_budget - spine_used {
+            spine_used += charge;
             spine_paths.insert(row.path.as_str());
             spine_files.push(to_context_row_with_reason(
                 row,
@@ -257,27 +232,27 @@ pub fn select_files_with_options(
         }
     }
 
-    // Step 5: Normal selection with remaining budget, excluding spine files
+    // Normal selection with remaining budget, excluding spine files
     let remaining_budget = budget.saturating_sub(spine_used);
-    let non_spine_rows: Vec<FileRow> = policy_selection
+    let non_spine_rows = policy_selection
         .pack_rows
         .iter()
-        .filter(|r| !spine_paths.contains(&r.path.as_str()))
-        .cloned()
-        .collect();
+        .filter(|r| !spine_paths.contains(&r.path.as_str()));
 
     let mut ranked: Vec<ContextFileRow> = match strategy {
         ContextStrategy::Greedy => pack_greedy(
-            &non_spine_rows,
+            non_spine_rows,
             remaining_budget,
             effective_metric,
             git_scores,
+            |row| policy_selection.charge(row),
         ),
         ContextStrategy::Spread => pack_spread(
-            &non_spine_rows,
+            non_spine_rows,
             remaining_budget,
             effective_metric,
             git_scores,
+            |row| policy_selection.charge(row),
         ),
     };
 
@@ -288,20 +263,86 @@ pub fn select_files_with_options(
         }
     }
 
-    // Step 6: Concatenate spine + ranked
+    // Concatenate spine + ranked
     let mut selected = spine_files;
     selected.extend(ranked);
 
-    // Step 7: Annotate each selected file with policy, classifications, effective_tokens
+    // Annotate each selected file with policy, classifications, effective_tokens
     policy_selection.annotate_selected(&mut selected);
+
+    let budget_warning = budget_warning(&selected, &policy_selection, budget, options);
 
     SelectResult {
         selected,
+        budget_warning,
         smart_excluded,
         excluded_by_policy: policy_selection.excluded_by_policy,
         rank_by_effective: metric_name.to_string(),
         fallback_reason: resolved.fallback_reason,
     }
+}
+
+/// Keep skipped rows in input order. The policy pass borrows candidates
+/// and only copies rows that are actually eligible for packing.
+fn prepare_candidates(
+    rows: &[FileRow],
+    budget: usize,
+    options: &SelectOptions,
+) -> (policy::PolicySelection, Vec<SmartExcludedFile>) {
+    let mut skipped = Vec::new();
+    let candidates = rows.iter().filter(|row| {
+        if !options.no_smart_exclude
+            && row.kind == FileKind::Parent
+            && let Some(reason) = is_smart_excluded(&row.path)
+        {
+            skipped.push(SmartExcludedFile {
+                path: row.path.clone(),
+                reason: reason.to_owned(),
+                tokens: row.tokens,
+            });
+            return false;
+        }
+        true
+    });
+    let selection = policy::prepare_policy_selection(candidates, budget, options);
+    (selection, skipped)
+}
+
+fn budget_warning(
+    selected: &[ContextFileRow],
+    policy_selection: &policy::PolicySelection,
+    budget: usize,
+    options: &SelectOptions,
+) -> Option<String> {
+    if selected
+        .iter()
+        .any(|file| file.effective_tokens.unwrap_or(file.tokens) > 0)
+    {
+        return None;
+    }
+
+    let file_cap = compute_file_cap(budget, options);
+    let hard_cap = options.max_file_tokens.unwrap_or(DEFAULT_MAX_FILE_TOKENS);
+    // A larger aggregate budget cannot repair a binding hard cap. Only label
+    // policy omissions that can fit below that cap as budget-caused.
+    let cap_omits_content = file_cap < hard_cap
+        && (selected
+            .iter()
+            .any(|file| file.tokens > 0 && file.effective_tokens == Some(0))
+            || policy_selection
+                .excluded_by_policy
+                .iter()
+                .any(|file| file.original_tokens <= hard_cap));
+    let packing_omits_content = policy_selection
+        .pack_rows
+        .iter()
+        .any(|row| row.kind == FileKind::Parent && policy_selection.charge(row) > budget);
+
+    (cap_omits_content || packing_omits_content).then(|| {
+        format!(
+            "Warning: context budget ({budget} tokens; per-file cap {file_cap} tokens) leaves no usable file content. Review --budget and --max-file-pct."
+        )
+    })
 }
 
 #[cfg(test)]

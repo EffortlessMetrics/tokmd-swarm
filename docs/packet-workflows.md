@@ -92,9 +92,38 @@ status rules for `complete`, `partial`, and `failed`.
 | `--syntax` / `--no-syntax` | on | Request or skip optional `syntax.json`. |
 | `--context-budget` | `64000` | Token budget for `context.md`. |
 
-Optional syntax evidence is best-effort: when it cannot be produced the packet
-degrades to `partial` with a named missing-artifact warning rather than failing.
-Unresolved `--base`/`--head` refs fail the command before artifacts are written.
+You can regenerate a packet inside the directory being scanned. The analysis,
+context, and syntax steps skip the five packet files and their private staging
+directory. Other files in the output directory remain in scope. Choose a
+different output directory if an input uses one of the packet filenames there.
+
+That exclusion applies to packet generation. A later inventory or handoff
+can count the generated JSON as source. For local work, use
+`--output-dir .tokmd/packet` with the default scan or write outside the
+checkout when scanning hidden files. If `sensors/tokmd/` contains only
+generated artifacts, use `tokmd --top 8 --files --exclude sensors/tokmd`
+to inspect the checkout without them.
+
+`context.md` lists the files selected within the context budget. Read them
+in the checkout used for the scan. A packet can record `origin/main` and
+`HEAD` literally, and both can move. When sharing a packet, save the
+resolved commits at scan time with `git rev-parse origin/main HEAD` for
+this example. Preserve modified and untracked inputs separately.
+
+For change review, also check the complete Git diff between the saved
+commits. A handoff can omit every new test call even when the file is
+listed, as in the
+[RIPR receiving check](specs/ripr-metric-profile.md#what-a-receiving-reviewer-can-recover).
+
+`packet generate` checks both refs in the selected checkout before writing.
+An invalid ref or a failed build leaves the prior packet in place. A requested
+but unavailable parser yields a `partial` packet with a named warning. A
+successful replacement removes stale syntax when syntax is skipped or
+unavailable. The command installs the manifest last. If recovery itself
+fails, follow the diagnostic to the retained staging directory before retrying.
+
+The separate `evidence-packet` command indexes existing files. It writes
+a `failed` manifest for unresolved refs so consumers can inspect the errors.
 
 For UB/crash review triage using `review_signals` and manifest
 `review_priority`, see [Syntax evidence guide](workflows/syntax-evidence-guide.md).
@@ -190,7 +219,7 @@ These are the `mode: packet` inputs. See the
 
 | Input | Default | Meaning |
 | --- | --- | --- |
-| `version` | `latest` | `tokmd` release to download. Pin it for stable workflows. |
+| `version` | Version pinned by the selected Action ref | Omitting the input inherits that pin. For `container`, specify a verified tag explicitly. A literal `latest` fails in container mode. |
 | `preset` | `bun-ub` | Packet preset for `analyze.md` / `analyze.json`. |
 | `base` | inferred | Base ref for effort delta and packet metadata. |
 | `head` | `HEAD` | Head ref for effort delta and packet metadata. |
@@ -200,8 +229,8 @@ These are the `mode: packet` inputs. See the
 | `context-budget` | `64000` | Token budget for `context.md`. |
 | `artifact` | `true` | Upload the packet directory as a workflow artifact. |
 | `fail-on` | `failed` | Failure policy: `failed`, `partial`, or `never`. |
-| `runtime` | `binary` | Runtime mode: `binary` (default), or `container` (anonymous GHCR pull + mounted run; Linux+Docker only; verification-gated tags only). |
-| `image` | `ghcr.io/effortlessmetrics/tokmd` | Container image reference (without tag) for `runtime: container`. The tag is derived from `version`. Only verification-gated tags are accepted; mutable tags such as `latest` are rejected. |
+| `runtime` | `binary` | Use `container` on Linux with Docker for an anonymous pull and mounted run. Pin a [verified tag](specs/packet-ghcr-runtime.md#verification-status) listed by your Action ref. |
+| `image` | `ghcr.io/effortlessmetrics/tokmd` | Container image reference without a tag. The Action appends the normalized `version`. Verify an override separately. |
 
 ### Outputs
 
@@ -249,24 +278,28 @@ jobs, including the exact stable container and mounted packet; see the [release
 ledger](releases/1.15-ledger.md), Action/container ledger, and consumer run
 `30965258655`. The container runtime is gate-verified and wired for `v1.15.0`:
 the `runtime: container` Action path anonymously pulls that tag and runs it
-against the mounted workspace. Each new stable tag still needs
-post-release verification (gate steps 1-7) and must be added to the Action's
-supported-tag set before its container runtime is called supported.
+against the mounted workspace.
 
-The Action's `runtime: container` path:
+Pin `version` explicitly. Check that the selected Action ref lists the tag
+and that the [verification record](specs/packet-ghcr-runtime.md#verification-status)
+covers the publication image. The `1.14.0` image passed the June checks.
+In August, the release workflow promoted the `1.15.0` image from a pre-tag candidate
+without rebuilding it. These results cover only the default image.
 
-- requires a Linux runner with Docker available;
-- accepts only verification-gated tags. `v1.15.0` is a supported container tag:
-  its exact digest and anonymous mounted-packet gate are recorded in the
-  release ledger. Any other tag,
-  including mutable aliases such as `latest`, `1.14`, and `1`, is a hard error
-  pointing at the spec;
-- anonymously pulls `<image>:<normalized-version>` with an isolated docker config
-  (no ambient ghcr.io credentials);
-- runs `tokmd` via a wrapper that bind-mounts `$GITHUB_WORKSPACE` and runs as the
-  host user so repo-relative scoped paths and base/head refs resolve identically
-  to the binary runtime and written artifacts stay host-readable;
-- never silently falls back to the binary runtime.
+During release preparation, `cargo xtask bump` can stage a new default and
+list its tag so the Action smoke test can run against that exact tag. Each
+new tag remains pending until it passes the [full verification gate](specs/packet-ghcr-runtime.md#verification-gate).
+
+The container runtime requires Linux and Docker. The Action strips one
+leading `v` from `version` and checks the resulting tag against the list in
+`action.yml`. Unlisted versions and mutable aliases such as `latest`, `1.14`
+and `1` fail before the pull.
+
+The Action pulls `<image>:<normalized-version>` anonymously using an isolated
+Docker configuration. A wrapper mounts `$GITHUB_WORKSPACE` and runs `tokmd` as
+the host user so paths and Git refs resolve as they do for the binary runtime
+and the host user can read the artifacts. The Action never silently falls
+back to the binary runtime.
 
 Action shape (for a verification-gated tag):
 
@@ -274,7 +307,7 @@ Action shape (for a verification-gated tag):
 with:
   runtime: container
   image: ghcr.io/effortlessmetrics/tokmd
-  version: 1.14.0
+  version: '1.15.0'
 ```
 
 The image should include:
@@ -328,7 +361,7 @@ A packet workflow does not:
    container` wired in `action.yml` for verification-gated tags; `v1.14.0` and
    `v1.15.0` are verified, with the `v1.15.0` exact digest and mounted-packet
    receipt recorded in `docs/releases/1.15-ledger.md`.) Re-verify on each
-   release and extend the supported-tag set only after the gate passes.
+   release. Record support for a staged tag only after the gate passes.
 7. Wire downstream `ub-review` consumption after the Action path is stable.
 
 ## Related Docs

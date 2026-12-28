@@ -3,6 +3,8 @@
 //! Comprehensive insta snapshot coverage for Markdown, TSV, JSON, CSV, and JSONL
 //! renderings across lang, module, and export commands.
 
+mod common;
+
 use std::path::PathBuf;
 
 use tokmd_format::{
@@ -491,7 +493,7 @@ fn w74_export_json() {
 }
 
 #[test]
-fn w74_export_cyclonedx() {
+fn w74_export_cyclonedx() -> Result<(), Box<dyn std::error::Error>> {
     let mut buf = Vec::new();
     write_export_cyclonedx_with_options(
         &mut buf,
@@ -499,12 +501,10 @@ fn w74_export_cyclonedx() {
         RedactMode::None,
         Some("urn:uuid:00000000-0000-0000-0000-000000000000".into()),
         Some("2024-01-01T00:00:00Z".into()),
-    )
-    .expect("operation must succeed");
-    let out = String::from_utf8(buf).expect("output must be valid UTF-8");
-    let pretty: serde_json::Value = serde_json::from_str(&out).expect("operation must succeed");
-    insta::assert_snapshot!(
-        "w74_export_cyclonedx",
-        serde_json::to_string_pretty(&pretty).expect("must serialize JSON")
-    );
+    )?;
+    let out = String::from_utf8(buf)?;
+    let pretty: serde_json::Value = serde_json::from_str(&out)?;
+    let output = serde_json::to_string_pretty(&pretty)?;
+    insta::assert_snapshot!("w74_export_cyclonedx", common::cyclonedx_snapshot(&output));
+    Ok(())
 }

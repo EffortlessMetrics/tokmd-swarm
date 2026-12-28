@@ -1,0 +1,3 @@
+component: CLI
+kind: fixed
+body: "When you select a language report named `receipt.json`, `tokmd diff` reads that file. In 1.15.0 a neighboring `lang.json` could supply the counts even when the result named the selected file."

@@ -56,6 +56,39 @@ Give the agent these files in order:
 4. `.handoff/code.txt` for the selected source bundle.
 5. `.handoff/map.jsonl` when the agent needs full inventory or path lookup.
 
+### Recover missing changes
+
+Check the paths in `manifest.json` against the change you are reviewing. A
+repository-wide handoff can spend its budget without selecting a changed
+file. Even a selected file can lose its middle. Read the omission summary
+in `work-order.md` and the markers in `code.txt`. Use the exact base and head
+commits to recover the full change, including deletions. Set `base` and `head`
+to those commit IDs before running the comparison.
+
+```bash
+git diff --find-renames "$base" "$head" --
+```
+
+To send more source, run from the intended head checkout and pass the
+specific paths. Choose a fresh output directory.
+
+```bash
+tokmd handoff crates/tokmd/src/cli/parser/context.rs crates/tokmd/tests/context_e2e.rs \
+  --budget 256k --strategy spread \
+  --max-file-tokens 110000 --max-file-pct 0.5 --output-dir .handoff-focused
+```
+
+For both `context` and `handoff`, the per-file limit is the smaller of
+`--max-file-tokens` (default 16,000) and the budget times `--max-file-pct`
+(default 0.15), rounded down to whole tokens. The fraction must be greater
+than zero and at most one. At 256k, raising only the
+token limit to 110,000 still leaves a 38,400-token limit. The example above
+allows up to 110,000 per file. `--budget unlimited` ignores both limits.
+Selection, exclusions and compression can still affect what the recipient
+gets. Check the new bundle before relying on it.
+
+### Link a review packet
+
 For PR repair or review work in this repository, pair the handoff with cockpit
 and proof receipts:
 
