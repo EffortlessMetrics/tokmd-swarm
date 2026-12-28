@@ -417,13 +417,20 @@ fn tools_packet_command_generates_a_manifest() -> anyhow::Result<()> {
         .and_then(Value::as_str)
         .context("budget")?;
     anyhow::ensure!(budget == "64000");
-    if !common::git_available() {
-        return Ok(());
-    }
+    verify_packet_generation(token, budget)
+}
+
+fn verify_packet_generation(token: &str, budget: &str) -> anyhow::Result<()> {
+    use serde_json::json;
     let dir = tempfile::tempdir()?;
-    common::try_init_git_repo(dir.path())?;
     std::fs::write(dir.path().join("scope.rs"), "fn example() {}\n")?;
-    common::try_git_add_commit(dir.path(), "scope")?;
+    if cfg!(feature = "git") {
+        if !common::git_available() {
+            return Ok(());
+        }
+        common::try_init_git_repo(dir.path())?;
+        common::try_git_add_commit(dir.path(), "scope")?;
+    }
     let result = scoped::command(dir.path())
         .args([
             "packet",
@@ -438,6 +445,16 @@ fn tools_packet_command_generates_a_manifest() -> anyhow::Result<()> {
             "scope.rs",
         ])
         .output()?;
+    if !cfg!(feature = "git") {
+        anyhow::ensure!(!result.status.success());
+        anyhow::ensure!(
+            String::from_utf8_lossy(&result.stderr)
+                .contains("base/head validation requires the tokmd git feature"),
+            "{result:?}"
+        );
+        anyhow::ensure!(!dir.path().join("review/manifest.json").try_exists()?);
+        return Ok(());
+    }
     anyhow::ensure!(result.status.success(), "{result:?}");
     let manifest: Value =
         serde_json::from_slice(&std::fs::read(dir.path().join("review/manifest.json"))?)?;

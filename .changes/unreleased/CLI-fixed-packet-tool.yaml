@@ -1,3 +1,3 @@
 component: CLI
 kind: fixed
-body: "The packet tool now declares its required generate subcommand and nonempty list of paths. Regenerate bindings from tokmd tools and pass command as the first token after packet."
+body: "The packet tool now requires command set to generate and a nonempty array of paths. Regenerate bindings from tokmd tools. Packet generation requires the analysis and git features."

@@ -1911,8 +1911,9 @@ version before generating bindings for a provider.
 For the `packet` tool, map `command` to a subcommand and `paths` to
 positional inputs. For example, `{"command":"generate","base":"main","out":"review","paths":["src"]}`
 maps to `tokmd packet generate --base main --output-dir review src`.
-Choose a base that exists in the repository and check `status` and
-`warnings` in `review/manifest.json` for partial results.
+Packet generation requires a build with the `analysis` and `git` features,
+Git on your path and refs that resolve in the repository. Check `status`
+and `warnings` in `review/manifest.json` for partial results.
 
 **Examples**:
 ```bash
