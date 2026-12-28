@@ -95,7 +95,7 @@ impl PublishPlan {
         }
     }
 
-    fn require_expected_plan(&self, path: &Path) -> Result<()> {
+    fn require_expected_plan(&self, path: &Path) -> Result<PathBuf> {
         let bytes = fs::read(path)
             .with_context(|| format!("read expected publication plan {}", path.display()))?;
         let expected: PublishPlanSummary =
@@ -105,7 +105,9 @@ impl PublishPlan {
                 "expected publication plan differs from the resolved workspace version or crate order"
             );
         }
-        Ok(())
+        // A retry may start in a different workspace member. Only resolve the
+        // location after checking the path as supplied, preserving symlinks.
+        std::path::absolute(path).context("resolve expected publication plan")
     }
 }
 
@@ -393,7 +395,7 @@ pub fn run(args: PublishArgs) -> Result<()> {
     // Check both fresh and resumed runs before creating a checkpoint,
     // consulting the registry or giving Cargo an opportunity to upload.
     if let Some(path) = args.expected_plan.as_deref() {
-        plan.require_expected_plan(path)?;
+        args.expected_plan = Some(plan.require_expected_plan(path)?);
     }
 
     if let Some(path) = args.receipt.as_deref() {
@@ -2311,16 +2313,7 @@ fn reconstruct_publish_command(args: &PublishArgs) -> String {
         parts.push("--skip-version-check".to_string());
     }
 
-    // Timing flags (only if non-default)
-    if args.interval != 10 {
-        parts.push(format!("--interval {}", args.interval));
-    }
-    if args.retry_delay != 30 {
-        parts.push(format!("--retry-delay {}", args.retry_delay));
-    }
-    if args.rate_limit_timeout != 7200 {
-        parts.push(format!("--rate-limit-timeout {}", args.rate_limit_timeout));
-    }
+    append_wait_options(&mut parts, args);
 
     // Always add --yes for non-dry-run (the whole point of this reconstruction)
     if !args.dry_run {
@@ -2332,6 +2325,18 @@ fn reconstruct_publish_command(args: &PublishArgs) -> String {
     }
 
     parts.join(" ")
+}
+
+fn append_wait_options(parts: &mut Vec<String>, args: &PublishArgs) {
+    if args.interval != 10 {
+        parts.push(format!("--interval {}", args.interval));
+    }
+    if args.retry_delay != 30 {
+        parts.push(format!("--retry-delay {}", args.retry_delay));
+    }
+    if args.rate_limit_timeout != 7200 {
+        parts.push(format!("--rate-limit-timeout {}", args.rate_limit_timeout));
+    }
 }
 
 /// Print pre-publish summary before execution.
@@ -2408,7 +2413,7 @@ impl PublishBackend for LivePublishBackend {
     }
 }
 
-/// Execute the publish for a list of crates using the live Cargo/registry path.
+/// Preserve the plan check, package selection and wait limits on a retry.
 fn resume_instruction(receipt_path: Option<&Path>, args: &PublishArgs) -> String {
     let Some(path) = receipt_path else {
         return "rerun after inspecting the failure".to_string();
@@ -2416,23 +2421,32 @@ fn resume_instruction(receipt_path: Option<&Path>, args: &PublishArgs) -> String
     let Some(name) = path.to_str() else {
         return "resume with the original --receipt path and options, adding --resume. The native path cannot be shown as a UTF-8 command.".to_owned();
     };
-    let mut command = format!(
+    let mut parts = vec![format!(
         "resume with: cargo --locked xtask publish --resume --receipt {}",
         shell_argument(name)
-    );
+    )];
+    if let Some(plan) = &args.expected_plan {
+        let Some(name) = plan.to_str() else {
+            return "resume with the original --receipt and --expected-plan paths and options, adding --resume. The native path cannot be shown as a UTF-8 command.".to_owned();
+        };
+        // Keep a leading hyphen in the filename from becoming another option.
+        parts.push(format!("--expected-plan={}", shell_argument(name)));
+    }
     for (flag, names) in [
         ("--crates", &args.crates),
         ("--exclude", &args.exclude),
         ("--bootstrap", &args.bootstrap),
     ] {
         if let Some(names) = names {
-            command.push_str(&format!(" {flag} {}", shell_argument(&names.join(","))));
+            parts.push(format!("{flag} {}", shell_argument(&names.join(","))));
         }
     }
-    command.push_str(" --yes");
-    command
+    append_wait_options(&mut parts, args);
+    parts.push("--yes".to_owned());
+    parts.join(" ")
 }
 
+/// Execute the publish for a list of crates using the live Cargo/registry path.
 fn execute_publish(
     crates: &[String],
     args: &PublishArgs,
@@ -4881,6 +4895,7 @@ mod tests {
     fn recovery_hint_preserves_publication_identity_and_quotes_paths() {
         let args = PublishArgs {
             receipt: Some(PathBuf::from("target/operator's run.json")),
+            expected_plan: Some(PathBuf::from("target/operator's plan.json")),
             resume: true,
             exclude: Some(vec!["operator's choice".to_string()]),
             bootstrap: Some(vec![
@@ -4895,10 +4910,80 @@ mod tests {
         assert!(message.contains("--crates tokmd"));
         assert!(message.contains(r"--exclude 'operator'\''s choice'"));
         assert!(message.contains(r"--receipt 'target/operator'\''s run.json'"));
+        assert!(message.contains(r"--expected-plan='target/operator'\''s plan.json'"));
         assert!(message.contains("--resume"));
         let plan = reconstruct_publish_command(&args);
         assert!(plan.contains(r"--receipt 'target/operator'\''s run.json' --resume"));
         assert!(plan.contains(r"--exclude 'operator'\''s choice'"));
+    }
+
+    #[test]
+    fn recovery_hint_round_trips_the_expected_plan_and_wait_limits() -> Result<()> {
+        for options in [
+            vec![],
+            vec!["--expected-plan", "target/publishing/expected-plan.json"],
+            vec![
+                "--expected-plan=-plan.json",
+                "--interval",
+                "4",
+                "--retry-delay",
+                "17",
+                "--rate-limit-timeout",
+                "0",
+            ],
+        ] {
+            let first = XtaskCli::try_parse_from(
+                [
+                    "xtask",
+                    "publish",
+                    "--receipt",
+                    "target/publishing/receipt.json",
+                    "--bootstrap",
+                    "tokmd-types,tokmd-envelope",
+                    "--yes",
+                ]
+                .into_iter()
+                .chain(options),
+            )?;
+            let Some(Commands::Publish(original)) = first.command else {
+                bail!("expected a publish command");
+            };
+            let error = publish_failure_kind("tokmd", &original, "connection timed out")
+                .err()
+                .context("uncertain upload must stop")?
+                .to_string();
+            let (_, rest) = error
+                .split_once("resume with: cargo --locked ")
+                .context("missing resume instruction")?;
+            // All values in these examples are single words. Parse, never execute.
+            let hint = rest.lines().next().context("missing command")?;
+            let retry = XtaskCli::try_parse_from(hint.split_ascii_whitespace())?;
+            let Some(Commands::Publish(resumed)) = retry.command else {
+                bail!("expected a retry command");
+            };
+            assert!(resumed.resume && resumed.yes);
+            assert_eq!(resumed.receipt, original.receipt);
+            assert_eq!(resumed.bootstrap, original.bootstrap);
+            assert_eq!(resumed.expected_plan, original.expected_plan);
+            assert_eq!(resumed.interval, original.interval);
+            assert_eq!(resumed.retry_delay, original.retry_delay);
+            assert_eq!(resumed.rate_limit_timeout, original.rate_limit_timeout);
+        }
+        Ok(())
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn recovery_hint_never_substitutes_an_unprintable_plan_path() {
+        use std::os::unix::ffi::OsStrExt;
+        let args = PublishArgs {
+            receipt: Some(PathBuf::from("target/receipt.json")),
+            expected_plan: Some(PathBuf::from(std::ffi::OsStr::from_bytes(b"plan-\xff"))),
+            ..Default::default()
+        };
+        let hint = resume_instruction(args.receipt.as_deref(), &args);
+        assert!(hint.contains("--expected-plan"));
+        assert!(!hint.contains('\u{fffd}') && !hint.contains("--yes") && !hint.contains("cargo "));
     }
 
     #[test]
@@ -4959,13 +5044,27 @@ mod tests {
 
     #[test]
     fn expected_plan_rejects_changes_in_order_members_version_and_format() -> Result<()> {
-        let dir = tempdir()?;
-        let path = dir.path().join("expected-plan.json");
+        let target = Path::new("target");
+        fs::create_dir_all(target)?;
+        let dir = tempfile::tempdir_in(target)?;
+        let name = dir
+            .path()
+            .file_name()
+            .context("missing test directory name")?;
+        let path = target.join(name).join("expected-plan.json");
+        assert!(path.is_relative());
         let plan = receipt_test_plan();
         assert!(plan.require_expected_plan(&path).is_err());
         let selected = plan.summary();
         fs::write(&path, serde_json::to_vec(&selected)?)?;
-        plan.require_expected_plan(&path)?;
+        assert_eq!(
+            plan.require_expected_plan(&path)?,
+            std::path::absolute(&path)?
+        );
+        // The original path must name a readable file before normalizing it
+        // for a retry. A trailing "/." requires a directory on Unix.
+        #[cfg(unix)]
+        assert!(plan.require_expected_plan(&path.join(".")).is_err());
 
         for (field, value) in [
             ("schema", serde_json::json!("unknown")),
