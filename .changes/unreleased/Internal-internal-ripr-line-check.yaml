@@ -1,0 +1,3 @@
+component: Internal
+kind: internal
+body: "Compare scanner lines with newline bytes and physical lines on the same selected RIPR paths. The optional check preserves the inventory JSON."
