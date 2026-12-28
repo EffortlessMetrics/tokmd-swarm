@@ -768,7 +768,7 @@ fn write_text(path: &Path, text: &str) -> Result<()> {
 }
 
 fn proof_run_observation(summary: &Value) -> Result<ProofRunObservation> {
-    validate_proof_run_summary(summary)?;
+    validate_proof_run_fields(summary)?;
     let entries = expect_array(
         field(summary, "entries", "proof run summary")?,
         "entries",
@@ -776,13 +776,17 @@ fn proof_run_observation(summary: &Value) -> Result<ProofRunObservation> {
     )?;
     let mut scopes = entries
         .iter()
-        .map(proof_run_observation_scope)
+        .enumerate()
+        .map(|(index, entry)| {
+            validate_proof_run_entry(index, entry)?;
+            proof_run_observation_scope(entry)
+        })
         .collect::<Result<Vec<_>>>()?;
     scopes.sort_by(|left, right| {
         (&left.name, &left.kind, &left.command).cmp(&(&right.name, &right.kind, &right.command))
     });
 
-    Ok(ProofRunObservation {
+    let observation = ProofRunObservation {
         schema: PROOF_RUN_OBSERVATION_SCHEMA.to_string(),
         status: expect_string(
             field(summary, "status", "proof run summary")?,
@@ -874,7 +878,9 @@ fn proof_run_observation(summary: &Value) -> Result<ProofRunObservation> {
             "unknown_files",
             "proof run summary",
         )?,
-    })
+    };
+    validate_proof_run_observation(&observation)?;
+    Ok(observation)
 }
 
 fn proof_run_observation_collection(
@@ -891,11 +897,7 @@ fn proof_run_observation_collection(
         .map(|path| read_sourced_proof_run_observation(path))
         .collect::<Result<Vec<_>>>()?;
 
-    Ok(summarize_proof_run_observations(
-        &observations,
-        source_runs_path,
-        source_runs,
-    ))
+    summarize_proof_run_observations(&observations, source_runs_path, source_runs)
 }
 
 fn render_proof_run_observation_collection_markdown(
@@ -1568,6 +1570,13 @@ fn read_proof_run_observation_value(value: &Value) -> Result<ProofRunObservation
     Ok(observation)
 }
 
+fn require_run_text(field: &str, value: &str) -> Result<()> {
+    if value.trim().is_empty() {
+        bail!("proof run {field} must not be blank");
+    }
+    Ok(())
+}
+
 fn validate_proof_run_observation(observation: &ProofRunObservation) -> Result<()> {
     if observation.schema != PROOF_RUN_OBSERVATION_SCHEMA {
         bail!(
@@ -1593,6 +1602,13 @@ fn validate_proof_run_observation(observation: &ProofRunObservation) -> Result<(
     if !observation.execution_guard.enabled {
         bail!("proof run observation guard must be enabled");
     }
+    let guard = &observation.execution_guard;
+    if guard.reason != super::proof_plan::proof_run_enabled_reason(guard.ci) {
+        bail!("proof run observation guard reason disagrees with the recorded context");
+    }
+    require_run_text("profile", &observation.profile)?;
+    require_run_text("base", &observation.base)?;
+    require_run_text("head", &observation.head)?;
     let planned_total = observation
         .counts
         .required_planned
@@ -1639,7 +1655,19 @@ fn validate_proof_run_observation(observation: &ProofRunObservation) -> Result<(
             observation.unknown_files.len()
         );
     }
+    // The plan deduplicates (scope, kind, required, command). Every row here
+    // is required. The same command can legitimately cover several scopes.
+    let mut seen = BTreeSet::new();
     for scope in &observation.scopes {
+        if !seen.insert((&scope.name, &scope.kind, &scope.command)) {
+            bail!(
+                "proof run observation repeats a command in scope `{}`",
+                scope.name
+            );
+        }
+        require_run_text("scope", &scope.name)?;
+        require_run_text("kind", &scope.kind)?;
+        require_run_text("command", &scope.command)?;
         if scope.status != "passed" {
             bail!(
                 "proof run observation scope `{}` status must be `passed`, got `{}`",
@@ -1763,7 +1791,7 @@ fn summarize_proof_run_observations(
     observations: &[SourcedProofRunObservation],
     source_runs_path: Option<&Path>,
     source_runs: Option<&[ProofExecutorSourceRun]>,
-) -> ProofRunObservationCollection {
+) -> Result<ProofRunObservationCollection> {
     let mut counts = ProofRunObservationCollectionCounts {
         observations: observations.len(),
         ..ProofRunObservationCollectionCounts::default()
@@ -1775,7 +1803,11 @@ fn summarize_proof_run_observations(
 
     for sourced in observations {
         let observation = &sourced.observation;
-        counts.commands_total += observation.counts.commands_total;
+        // Validated subtotals and each profile's counts are bounded by this sum.
+        counts.commands_total = counts
+            .commands_total
+            .checked_add(observation.counts.commands_total)
+            .context("proof run collection command count overflow")?;
         counts.required_planned += observation.counts.required_planned;
         counts.advisory_skipped += observation.counts.advisory_skipped;
         counts.executed += observation.counts.executed;
@@ -1823,7 +1855,7 @@ fn summarize_proof_run_observations(
 
     sources.sort_by(|left, right| left.path.cmp(&right.path));
 
-    ProofRunObservationCollection {
+    Ok(ProofRunObservationCollection {
         schema: PROOF_RUN_OBSERVATION_COLLECTION_SCHEMA.to_string(),
         ok: true,
         counts,
@@ -1859,7 +1891,7 @@ fn summarize_proof_run_observations(
             })
             .collect(),
         sources,
-    }
+    })
 }
 
 fn proof_run_observation_window(
@@ -2235,6 +2267,16 @@ fn proof_run_observation_scope(entry: &Value) -> Result<ProofRunObservationScope
 }
 
 fn validate_proof_run_summary(summary: &Value) -> Result<ProofRunArtifactsReport> {
+    let observation = proof_run_observation(summary)?;
+    Ok(ProofRunArtifactsReport {
+        executed: observation.counts.executed,
+        guard_reason: observation.execution_guard.reason,
+    })
+}
+
+// The compact format omits execution opt-ins and entry metadata. Check those
+// against the original summary before projecting it into an observation.
+fn validate_proof_run_fields(summary: &Value) -> Result<()> {
     expect_schema(summary, PROOF_RUN_SUMMARY_SCHEMA, "proof run summary")?;
     expect_string_value(
         field(summary, "status", "proof run summary")?,
@@ -2242,144 +2284,24 @@ fn validate_proof_run_summary(summary: &Value) -> Result<ProofRunArtifactsReport
         "status",
         "proof run summary",
     )?;
-    expect_string_value(
-        field(summary, "execution_status", "proof run summary")?,
-        "executed",
-        "execution_status",
-        "proof run summary",
-    )?;
-    expect_bool_value(
-        field(summary, "ok", "proof run summary")?,
-        true,
-        "ok",
-        "proof run summary",
-    )?;
-    expect_bool_value(
-        field(summary, "execution_guard.required", "proof run summary")?,
-        true,
-        "execution_guard.required",
-        "proof run summary",
-    )?;
-    expect_bool_value(
-        field(summary, "execution_guard.enabled", "proof run summary")?,
-        true,
-        "execution_guard.enabled",
-        "proof run summary",
-    )?;
-    expect_bool(
-        field(summary, "execution_guard.ci", "proof run summary")?,
-        "execution_guard.ci",
-        "proof run summary",
-    )?;
-    expect_bool(
-        field(
-            summary,
-            "execution_guard.allow_ci_required_execution",
+    let guard = |name| {
+        expect_bool(
+            field(summary, name, "proof run summary")?,
+            name,
             "proof run summary",
-        )?,
-        "execution_guard.allow_ci_required_execution",
-        "proof run summary",
-    )?;
-    expect_bool(
-        field(
-            summary,
-            "execution_guard.allow_local_required_execution",
-            "proof run summary",
-        )?,
-        "execution_guard.allow_local_required_execution",
-        "proof run summary",
-    )?;
-    let guard_reason = expect_string(
-        field(summary, "execution_guard.reason", "proof run summary")?,
-        "execution_guard.reason",
-        "proof run summary",
-    )?;
-
-    expect_string_array(
-        field(summary, "changed_files", "proof run summary")?,
-        "changed_files",
-        "proof run summary",
-    )?;
-    let unknown_files = expect_string_array(
-        field(summary, "unknown_files", "proof run summary")?,
-        "unknown_files",
-        "proof run summary",
-    )?;
-    if !unknown_files.is_empty() {
-        bail!(
-            "proof run summary has {} unknown file(s); required execution verifier requires none",
-            unknown_files.len()
-        );
+        )
+    };
+    if !guard("execution_guard.required")? {
+        bail!("proof run summary execution_guard.required must be true");
     }
-
-    let commands_total = expect_usize(
-        field(summary, "counts.commands_total", "proof run summary")?,
-        "counts.commands_total",
-        "proof run summary",
-    )?;
-    let required_planned = expect_usize(
-        field(summary, "counts.required_planned", "proof run summary")?,
-        "counts.required_planned",
-        "proof run summary",
-    )?;
-    let advisory_skipped = expect_usize(
-        field(summary, "counts.advisory_skipped", "proof run summary")?,
-        "counts.advisory_skipped",
-        "proof run summary",
-    )?;
-    let executed = expect_usize(
-        field(summary, "counts.executed", "proof run summary")?,
-        "counts.executed",
-        "proof run summary",
-    )?;
-    let passed = expect_usize(
-        field(summary, "counts.passed", "proof run summary")?,
-        "counts.passed",
-        "proof run summary",
-    )?;
-    let failed = expect_usize(
-        field(summary, "counts.failed", "proof run summary")?,
-        "counts.failed",
-        "proof run summary",
-    )?;
-    if commands_total != required_planned + advisory_skipped {
-        bail!(
-            "proof run summary command count drift: commands_total {commands_total} != required_planned {required_planned} + advisory_skipped {advisory_skipped}"
-        );
+    let ci = guard("execution_guard.ci")?;
+    let allow_ci = guard("execution_guard.allow_ci_required_execution")?;
+    let allow_local = guard("execution_guard.allow_local_required_execution")?;
+    let opted_in = if ci { allow_ci } else { allow_local };
+    if !opted_in {
+        bail!("proof run summary has no opt-in for the recorded execution context");
     }
-    if failed != 0 {
-        bail!("proof run summary reports {failed} failed command(s); verifier requires zero");
-    }
-    if executed != required_planned {
-        bail!(
-            "proof run summary reports {executed} executed command(s) for {required_planned} required command(s)"
-        );
-    }
-    if passed != required_planned {
-        bail!(
-            "proof run summary reports {passed} passed command(s) for {required_planned} required command(s)"
-        );
-    }
-
-    let entries = expect_array(
-        field(summary, "entries", "proof run summary")?,
-        "entries",
-        "proof run summary",
-    )?;
-    if entries.len() != required_planned {
-        bail!(
-            "proof run summary entries length {} does not match required count {required_planned}",
-            entries.len()
-        );
-    }
-    for (index, entry) in entries.iter().enumerate() {
-        validate_proof_run_entry(index, entry)?;
-    }
-
-    Ok(ProofRunArtifactsReport {
-        executed,
-        guard_reason,
-    })
+    Ok(())
 }
 
 fn validate_execution_state(
@@ -2513,6 +2435,13 @@ fn validate_proof_run_entry(index: usize, entry: &Value) -> Result<()> {
     for field_name in ENTRY_FIELDS {
         field(entry, field_name, "proof run summary entry")
             .with_context(|| format!("proof run summary entry {expected_index} is incomplete"))?;
+    }
+    if let Some(path) = expect_optional_string(
+        field(entry, "artifact_path", "proof run summary entry")?,
+        "artifact_path",
+        "proof run summary entry",
+    )? {
+        require_run_text("artifact_path", &path)?;
     }
     expect_bool_value(
         field(entry, "required", "proof run summary entry")?,
@@ -3404,11 +3333,149 @@ mod tests {
         assert!(error.contains("`mode` must be `execute`"));
     }
 
+    fn set_run_field(value: &mut Value, path: &str, replacement: Value) -> Result<()> {
+        *value
+            .pointer_mut(path)
+            .with_context(|| format!("missing fixture field {path}"))? = replacement;
+        Ok(())
+    }
+
     #[test]
-    fn accepts_matching_required_proof_run_summary() {
+    fn proof_run_readers_agree_on_missing_or_invalid_fields() -> Result<()> {
+        for (path, value) in [
+            ("/head", json!(null)),
+            ("/base", json!(" ")),
+            ("/profile", json!(false)),
+            ("/entries/0/scope", json!("")),
+            ("/entries/0/command", json!(null)),
+            ("/entries/0/kind", json!("\t")),
+            ("/entries/0/artifact_path", json!(false)),
+            (
+                "/execution_guard/allow_local_required_execution",
+                json!(false),
+            ),
+            ("/execution_guard/ci", json!(true)),
+            (
+                "/execution_guard/reason",
+                json!("ci_explicit_required_opt_in_enabled"),
+            ),
+        ] {
+            let mut summary = proof_run_summary();
+            set_run_field(&mut summary, path, value)?;
+            assert!(validate_proof_run_summary(&summary).is_err(), "{path}");
+            assert!(proof_run_observation(&summary).is_err(), "{path}");
+        }
+        let mut summary = proof_run_summary();
+        summary
+            .as_object_mut()
+            .context("missing summary")?
+            .remove("head");
+        assert!(validate_proof_run_summary(&summary).is_err());
+        Ok(())
+    }
+
+    #[test]
+    fn proof_run_guard_checks_the_recorded_context() -> Result<()> {
+        for ci in [true, false] {
+            for allow_ci in [true, false] {
+                for allow_local in [true, false] {
+                    let mut summary = proof_run_summary();
+                    let reason = if ci {
+                        "ci_explicit_required_opt_in_enabled"
+                    } else {
+                        "local_explicit_required_opt_in_enabled"
+                    };
+                    set_run_field(
+                        &mut summary,
+                        "/execution_guard",
+                        json!({
+                            "required": true, "enabled": true, "ci": ci, "reason": reason,
+                            "allow_ci_required_execution": allow_ci,
+                            "allow_local_required_execution": allow_local,
+                        }),
+                    )?;
+                    let expected = if ci { allow_ci } else { allow_local };
+                    assert_eq!(validate_proof_run_summary(&summary).is_ok(), expected);
+                    assert_eq!(proof_run_observation(&summary).is_ok(), expected);
+                }
+            }
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn proof_run_collection_rechecks_compact_fields() -> Result<()> {
+        let observation = proof_run_observation(&proof_run_summary())?;
+        for (path, value) in [
+            ("/profile", json!("")),
+            ("/head", json!(" ")),
+            ("/base", json!("")),
+            ("/execution_guard/ci", json!(true)),
+            ("/scopes/0/name", json!("")),
+            ("/scopes/0/kind", json!("")),
+            ("/scopes/0/command", json!("\n")),
+        ] {
+            let mut changed = serde_json::to_value(&observation)?;
+            set_run_field(&mut changed, path, value)?;
+            assert!(
+                read_proof_run_observation_value(&changed).is_err(),
+                "{path}"
+            );
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn proof_run_requires_distinct_entries_within_each_run() -> Result<()> {
+        let mut summary = proof_run_summary();
+        let entry = summary.pointer("/entries/0").context("missing entry")?;
+        let entries = json!([entry, entry]);
+        set_run_field(&mut summary, "/entries", entries)?;
+        set_run_field(&mut summary, "/counts/commands_total", json!(3))?;
+        for field in ["required_planned", "executed", "passed"] {
+            set_run_field(&mut summary, &format!("/counts/{field}"), json!(2))?;
+        }
+        assert!(validate_proof_run_summary(&summary).is_err());
+
+        for field in ["scope", "kind", "command"] {
+            let mut different = summary.clone();
+            set_run_field(
+                &mut different,
+                &format!("/entries/1/{field}"),
+                json!("other"),
+            )?;
+            let observation = proof_run_observation(&different)?;
+            let mut compact = serde_json::to_value(&observation)?;
+            let first = compact.pointer("/scopes/0").context("missing row")?.clone();
+            set_run_field(&mut compact, "/scopes/1", first)?;
+            assert!(read_proof_run_observation_value(&compact).is_err());
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn proof_run_rejects_overflow_in_summary_and_across_observations() -> Result<()> {
+        let mut summary = proof_run_summary();
+        set_run_field(&mut summary, "/counts/advisory_skipped", json!(usize::MAX))?;
+        assert!(validate_proof_run_summary(&summary).is_err());
+
+        let mut large = proof_run_observation(&proof_run_summary())?;
+        large.counts.commands_total = usize::MAX;
+        large.counts.advisory_skipped = usize::MAX - 1;
+        validate_proof_run_observation(&large)?;
+        let observed = [
+            proof_run_sourced("large.json", large),
+            proof_run_sourced("one.json", proof_run_observation(&proof_run_summary())?),
+        ];
+        assert!(summarize_proof_run_observations(&observed, None, None).is_err());
+        Ok(())
+    }
+
+    #[test]
+    fn accepts_matching_required_proof_run_summary() -> Result<()> {
         let summary = proof_run_summary();
 
-        let report = validate_proof_run_summary(&summary).unwrap();
+        let report = validate_proof_run_summary(&summary)?;
 
         assert_eq!(
             report,
@@ -3417,13 +3484,14 @@ mod tests {
                 guard_reason: "local_explicit_required_opt_in_enabled".to_string(),
             }
         );
+        Ok(())
     }
 
     #[test]
-    fn builds_compact_proof_run_observation() {
+    fn builds_compact_proof_run_observation() -> Result<()> {
         let summary = proof_run_summary();
 
-        let observation = proof_run_observation(&summary).unwrap();
+        let observation = proof_run_observation(&summary)?;
 
         assert_eq!(observation.schema, PROOF_RUN_OBSERVATION_SCHEMA);
         assert_eq!(observation.status, "passed");
@@ -3436,18 +3504,24 @@ mod tests {
         );
         assert_eq!(observation.counts.executed, 1);
         assert_eq!(observation.scopes.len(), 1);
-        assert_eq!(observation.scopes[0].name, "tokmd_core_ffi");
-        assert_eq!(observation.scopes[0].exit_code, Some(0));
+        let scope = observation.scopes.first().context("missing proof scope")?;
+        assert_eq!(scope.name, "tokmd_core_ffi");
+        assert_eq!(scope.exit_code, Some(0));
+        Ok(())
     }
 
     #[test]
-    fn summarizes_successful_proof_run_observations_by_profile_scope_and_guard() {
-        let first = proof_run_observation(&proof_run_summary()).unwrap();
+    fn summarizes_successful_proof_run_observations_by_profile_scope_and_guard() -> Result<()> {
+        let first = proof_run_observation(&proof_run_summary())?;
         let mut second = first.clone();
         second.profile = "fast".to_string();
         second.execution_guard.ci = true;
         second.execution_guard.reason = "ci_explicit_required_opt_in_enabled".to_string();
-        second.scopes[0].name = "tokmd_gate".to_string();
+        second
+            .scopes
+            .first_mut()
+            .context("missing second-run scope")?
+            .name = "tokmd_gate".to_string();
         second.changed_files = vec!["crates/tokmd-gate/src/lib.rs".to_string()];
 
         let collection = summarize_proof_run_observations(
@@ -3457,7 +3531,7 @@ mod tests {
             ],
             None,
             None,
-        );
+        )?;
 
         assert_eq!(collection.schema, PROOF_RUN_OBSERVATION_COLLECTION_SCHEMA);
         assert!(collection.ok);
@@ -3516,13 +3590,18 @@ mod tests {
                 "target/proof-run/run-b/proof-run-observation.json",
             ]
         );
+        Ok(())
     }
 
     #[test]
-    fn summarizes_proof_run_observation_window_against_source_runs() {
-        let first = proof_run_observation(&proof_run_summary()).unwrap();
+    fn summarizes_proof_run_observation_window_against_source_runs() -> Result<()> {
+        let first = proof_run_observation(&proof_run_summary())?;
         let mut second = first.clone();
-        second.scopes[0].name = "tokmd_gate".to_string();
+        second
+            .scopes
+            .first_mut()
+            .context("missing second-run scope")?
+            .name = "tokmd_gate".to_string();
 
         let source_runs_path = Path::new("target/proof-run-observations/runs.json");
         let source_runs = [source_run(111), source_run(222)];
@@ -3539,21 +3618,31 @@ mod tests {
             ],
             Some(source_runs_path),
             Some(&source_runs),
-        );
+        )?;
 
-        let window = collection.window.expect("source runs should add a window");
+        let window = collection
+            .window
+            .context("source runs should add a window")?;
         assert_eq!(window.source, "target/proof-run-observations/runs.json");
         assert_eq!(window.expected_runs, 2);
         assert_eq!(window.observed_runs, 1);
         assert_eq!(window.missing_runs, 1);
         assert_eq!(window.unmatched_observations, 1);
         assert_eq!(window.missing.len(), 1);
-        assert_eq!(window.missing[0].database_id, 222);
+        assert_eq!(
+            window
+                .missing
+                .first()
+                .context("missing expected source run")?
+                .database_id,
+            222
+        );
+        Ok(())
     }
 
     #[test]
-    fn renders_proof_run_observation_collection_markdown_summary() {
-        let observation = proof_run_observation(&proof_run_summary()).unwrap();
+    fn renders_proof_run_observation_collection_markdown_summary() -> Result<()> {
+        let observation = proof_run_observation(&proof_run_summary())?;
         let source_runs_path = Path::new("target/proof-run-observations/runs.json");
         let source_runs = [source_run(111), source_run(222)];
         let collection = summarize_proof_run_observations(
@@ -3563,7 +3652,7 @@ mod tests {
             )],
             Some(source_runs_path),
             Some(&source_runs),
-        );
+        )?;
 
         let markdown = render_proof_run_observation_collection_markdown(&collection);
 
@@ -3576,76 +3665,90 @@ mod tests {
         assert!(markdown.contains("| Observed runs with artifacts | 1 |"));
         assert!(markdown.contains("| `affected` | 1 | 1 | 1 | 1 | 0 |"));
         assert!(markdown.contains("| `tokmd_core_ffi` | `proof` | 1 | 1 |"));
+        Ok(())
     }
 
     #[test]
-    fn rejects_failed_proof_run_observation_for_collection() {
-        let mut observation = proof_run_observation(&proof_run_summary()).unwrap();
+    fn rejects_failed_proof_run_observation_for_collection() -> Result<()> {
+        let mut observation = proof_run_observation(&proof_run_summary())?;
         observation.status = "failed".to_string();
 
-        let value = serde_json::to_value(observation).unwrap();
+        let value = serde_json::to_value(observation)?;
         let error = read_proof_run_observation_value(&value)
-            .unwrap_err()
+            .err()
+            .context("expected a rejected proof run")?
             .to_string();
 
         assert!(error.contains("status must be `passed`"));
+        Ok(())
     }
 
     #[test]
-    fn rejects_proof_run_observation_count_drift_for_collection() {
-        let mut observation = proof_run_observation(&proof_run_summary()).unwrap();
+    fn rejects_proof_run_observation_count_drift_for_collection() -> Result<()> {
+        let mut observation = proof_run_observation(&proof_run_summary())?;
         observation.counts.executed = 0;
 
-        let value = serde_json::to_value(observation).unwrap();
+        let value = serde_json::to_value(observation)?;
         let error = read_proof_run_observation_value(&value)
-            .unwrap_err()
+            .err()
+            .context("expected a rejected proof run")?
             .to_string();
 
         assert!(error.contains("required/executed drift"));
+        Ok(())
     }
 
     #[test]
-    fn accepts_zero_command_required_proof_run_summary() {
+    fn accepts_zero_command_required_proof_run_summary() -> Result<()> {
         let mut summary = proof_run_summary();
-        summary["counts"]["commands_total"] = json!(0);
-        summary["counts"]["required_planned"] = json!(0);
-        summary["counts"]["advisory_skipped"] = json!(0);
-        summary["counts"]["executed"] = json!(0);
-        summary["counts"]["passed"] = json!(0);
-        summary["entries"] = json!([]);
+        set_run_field(&mut summary, "/counts/commands_total", json!(0))?;
+        set_run_field(&mut summary, "/counts/required_planned", json!(0))?;
+        set_run_field(&mut summary, "/counts/advisory_skipped", json!(0))?;
+        set_run_field(&mut summary, "/counts/executed", json!(0))?;
+        set_run_field(&mut summary, "/counts/passed", json!(0))?;
+        set_run_field(&mut summary, "/entries", json!([]))?;
 
-        let report = validate_proof_run_summary(&summary).unwrap();
+        let report = validate_proof_run_summary(&summary)?;
 
         assert_eq!(report.executed, 0);
+        Ok(())
     }
 
     #[test]
-    fn rejects_required_proof_run_summary_with_failed_commands() {
+    fn rejects_required_proof_run_summary_with_failed_commands() -> Result<()> {
         let mut summary = proof_run_summary();
-        summary["status"] = json!("failed");
-        summary["counts"]["passed"] = json!(0);
-        summary["counts"]["failed"] = json!(1);
-        summary["entries"][0]["status"] = json!("failed");
-        summary["entries"][0]["skip_reason"] = json!("command_failed");
-        summary["entries"][0]["exit_code"] = json!(1);
+        set_run_field(&mut summary, "/status", json!("failed"))?;
+        set_run_field(&mut summary, "/counts/passed", json!(0))?;
+        set_run_field(&mut summary, "/counts/failed", json!(1))?;
+        set_run_field(&mut summary, "/entries/0/status", json!("failed"))?;
+        set_run_field(
+            &mut summary,
+            "/entries/0/skip_reason",
+            json!("command_failed"),
+        )?;
+        set_run_field(&mut summary, "/entries/0/exit_code", json!(1))?;
 
         let error = validate_proof_run_summary(&summary)
-            .unwrap_err()
+            .err()
+            .context("expected a rejected proof run")?
             .to_string();
 
         assert!(error.contains("`status` must be `passed`"));
+        Ok(())
     }
 
     #[test]
-    fn rejects_required_proof_run_summary_with_advisory_entry() {
+    fn rejects_required_proof_run_summary_with_advisory_entry() -> Result<()> {
         let mut summary = proof_run_summary();
-        summary["entries"][0]["required"] = json!(false);
+        set_run_field(&mut summary, "/entries/0/required", json!(false))?;
 
         let error = validate_proof_run_summary(&summary)
-            .unwrap_err()
+            .err()
+            .context("expected a rejected proof run")?
             .to_string();
 
         assert!(error.contains("must be required"));
+        Ok(())
     }
 
     fn executed_artifacts() -> (Value, Value) {
