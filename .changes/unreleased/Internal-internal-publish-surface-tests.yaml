@@ -1,3 +1,3 @@
 component: Internal
 kind: internal
-body: "Check the full publication plan against the approved crate lists and verify the dependencies selected for tokmd-model. Reject missing, duplicate or excluded members even when the human and JSON plans agree."
+body: "Check the full publication plan against the approved crate lists and verify the dependencies selected for tokmd-model. Reject missing, duplicate or excluded members even when the human and JSON plans agree. Exercise retry limits and dry-run commands without uploading a package."

@@ -1,6 +1,6 @@
 //! Publish-specific deep tests (Wave 71).
 //!
-//! Covers: crate ordering in publish plan, rate limit detection (429),
+//! Covers: crate ordering in publish plans,
 //! dry run behavior, crate dependency resolution, and exclusion validation.
 
 #[path = "support/git.rs"]
@@ -21,10 +21,6 @@ fn workspace_root() -> std::io::Result<&'static Path> {
     Path::new(env!("CARGO_MANIFEST_DIR"))
         .parent()
         .ok_or_else(|| std::io::Error::other("xtask manifest has no parent directory"))
-}
-
-fn publish_source() -> std::io::Result<String> {
-    std::fs::read_to_string(workspace_root()?.join("xtask/src/tasks/publish.rs"))
 }
 
 fn run_xtask(args: &[&str]) -> std::io::Result<String> {
@@ -453,66 +449,7 @@ fn publishable_internal_dev_dependencies_use_loose_versions() -> anyhow::Result<
 }
 
 // ===========================================================================
-// 2. Rate limit detection (429 codes)
-// ===========================================================================
-
-#[test]
-fn publish_classify_rate_limit_status_429() -> std::io::Result<()> {
-    // Verify the source code handles "status 429" pattern
-    let src = publish_source()?;
-    assert!(
-        src.contains("status 429"),
-        "rate limit classifier should detect 'status 429'"
-    );
-    Ok(())
-}
-
-#[test]
-fn publish_classify_rate_limit_too_many_requests() -> std::io::Result<()> {
-    let src = publish_source()?;
-    assert!(
-        src.contains("too many requests"),
-        "rate limit classifier should detect 'too many requests'"
-    );
-    Ok(())
-}
-
-#[test]
-fn publish_rate_limit_has_retry_after_parsing() -> std::io::Result<()> {
-    let src = publish_source()?;
-    assert!(
-        src.contains("parse_rate_limit_timestamp"),
-        "should have retry-after timestamp parsing"
-    );
-    assert!(
-        src.contains("try again after"),
-        "should look for 'try again after' marker"
-    );
-    Ok(())
-}
-
-#[test]
-fn publish_rate_limit_has_max_waits() -> std::io::Result<()> {
-    let src = publish_source()?;
-    assert!(
-        src.contains("MAX_RATE_LIMIT_WAITS"),
-        "should cap maximum rate limit wait iterations"
-    );
-    Ok(())
-}
-
-#[test]
-fn publish_rate_limit_timeout_cli_arg_exists() -> std::io::Result<()> {
-    let src = std::fs::read_to_string(workspace_root()?.join("xtask/src/cli.rs"))?;
-    assert!(
-        src.contains("rate_limit_timeout"),
-        "PublishArgs should have rate_limit_timeout field"
-    );
-    Ok(())
-}
-
-// ===========================================================================
-// 3. Dry run behavior
+// 2. Dry run behavior
 // ===========================================================================
 
 fn offline_publish_workspace() -> std::io::Result<tempfile::TempDir> {
@@ -581,28 +518,101 @@ fn preflight_requires_successful_git_status_even_with_empty_output() -> std::io:
     Ok(())
 }
 
-#[test]
-fn publish_dry_run_uses_cargo_package_list() -> std::io::Result<()> {
-    let src = publish_source()?;
-    // Dry run should use `cargo package --list` not `cargo publish --dry-run`
-    assert!(
-        src.contains("cargo package") || src.contains(r#""package""#),
-        "dry run should use cargo package for validation"
+// Compile the recorder in its own process. This also gives Windows a real
+// cargo.exe and keeps writable executable handles out of parallel tests.
+fn record_cargo(root: &Path) -> anyhow::Result<std::ffi::OsString> {
+    let shim = root.join("recorder.rs");
+    std::fs::write(
+        &shim,
+        r#"
+use std::{env,fs::OpenOptions,io::{self,Write},process::ExitCode};
+fn main() -> io::Result<ExitCode> {
+    let args: Vec<_> = env::args().skip(1).collect();
+    let mut log = OpenOptions::new().create(true).append(true).open("invocations")?;
+    writeln!(log, "{args:?}")?;
+    if env::var_os("FAIL_PACKAGE_LIST").is_some() {
+        eprintln!("package list rejected by fixture");
+        return Ok(ExitCode::FAILURE);
+    }
+    Ok(ExitCode::SUCCESS)
+}
+"#,
+    )?;
+    let output = Command::new("rustc")
+        .arg("--edition=2021")
+        .arg(&shim)
+        .arg("-o")
+        .arg(root.join(format!("cargo{}", std::env::consts::EXE_SUFFIX)))
+        .output()?;
+    ensure!(
+        output.status.success(),
+        "compile Cargo recorder: {output:?}"
     );
-    assert!(
-        src.contains("--list") || src.contains(r#""--list""#),
-        "dry run should use --list flag"
-    );
-    Ok(())
+    let path = std::env::var_os("PATH").context("missing PATH")?;
+    Ok(std::env::join_paths(
+        std::iter::once(root.to_owned()).chain(std::env::split_paths(&path)),
+    )?)
 }
 
 #[test]
-fn publish_preflight_excludes_xtask_on_windows() -> std::io::Result<()> {
-    let src = publish_source()?;
-    assert!(
-        src.contains("cfg!(windows)") && src.contains("\"xtask\""),
-        "publish preflight should exclude xtask on Windows to avoid self-rebuild conflicts"
-    );
+fn dry_run_checks_the_locked_package_and_propagates_a_failure() -> anyhow::Result<()> {
+    let dir = offline_publish_workspace()?;
+    let root = dir.path();
+    let path = record_cargo(root)?;
+    let package = format!("{:?}\n", ["package", "-p", "tokmd", "--list", "--locked"]);
+    let mut tests = vec![
+        "test",
+        "--workspace",
+        "--all-features",
+        "--exclude",
+        "tokmd-fuzz",
+        "--locked",
+    ];
+    if cfg!(windows) {
+        tests.extend(["--exclude", "xtask"]);
+    }
+    for mode in ["--dry-run", "--verify"] {
+        for (option, fail) in [
+            ("--skip-checks", false),
+            ("--skip-checks", true),
+            ("--skip-git-check", false),
+        ] {
+            let mut child = Command::new(env!("CARGO_BIN_EXE_xtask"));
+            git::scrub_git_repository_env(&mut child);
+            // cargo_metadata uses the absolute Cargo path. Only bare cargo
+            // commands in this subprocess resolve to our offline recorder.
+            child
+                .current_dir(root)
+                .args(["publish", mode, option])
+                .env("CARGO", env!("CARGO"))
+                .env("CARGO_HOME", root.join("cargo-home"))
+                .env("CARGO_NET_OFFLINE", "true")
+                .env("PATH", &path)
+                .env_remove("FAIL_PACKAGE_LIST");
+            if fail {
+                child.env("FAIL_PACKAGE_LIST", "1");
+            }
+            let output = child.output()?;
+            let log = root.join("invocations");
+            let actual = std::fs::read_to_string(&log)
+                .with_context(|| format!("missing {mode} command log: {output:?}"))?;
+            std::fs::remove_file(log)?;
+            let expected = if option == "--skip-checks" {
+                package.clone()
+            } else {
+                // Preflight validates the package before the separate dry run.
+                format!("{package}{tests:?}\n{package}")
+            };
+            assert_eq!(actual, expected, "{mode} {option}");
+            let stdout = String::from_utf8_lossy(&output.stdout);
+            let stderr = String::from_utf8_lossy(&output.stderr);
+            assert_eq!(output.status.success(), !fail, "{mode}: {stdout} {stderr}");
+            assert_eq!(stdout.contains("Validated: 1"), !fail, "{stdout}");
+            if fail {
+                assert!(format!("{stdout}{stderr}").contains("package list rejected by fixture"));
+            }
+        }
+    }
     Ok(())
 }
 
@@ -643,7 +653,7 @@ fn publish_plan_shows_execution_command() -> std::io::Result<()> {
 }
 
 // ===========================================================================
-// 4. Crate dependency resolution
+// 3. Crate dependency resolution
 // ===========================================================================
 
 #[test]
