@@ -42,7 +42,8 @@ fn active_source(flake: &str) -> String {
                 result.push(ch);
                 let mut escaped = false;
                 for c in chars.by_ref() {
-                    result.push(if c == '\n' { ' ' } else { c });
+                    // A semicolon inside a literal cannot end the filter.
+                    result.push(if matches!(c, '\n' | ';') { ' ' } else { c });
                     if c == '"' && !escaped {
                         break;
                     }
@@ -69,31 +70,83 @@ fn active_source(flake: &str) -> String {
     result
 }
 
-fn keeps_top_level_fixtures(flake: &str) -> bool {
-    let active = active_source(flake);
-    let mut lines = active.lines().map(str::trim);
-    if !lines.any(|line| line.starts_with("mkCheckSrc =")) {
+// The filter in this flake has an optional, multiline let ... in prelude.
+// Its bindings end in semicolons. Only examine the returned disjunction,
+// stopping at the first statement boundary, even if another attribute follows.
+fn filter_keeps_fixtures<'a>(lines: impl Iterator<Item = &'a str>) -> bool {
+    let mut source = lines.take_while(|line| *line != "};").peekable();
+    if !source.any(|line| line == "filter = path: type:") {
         return false;
     }
-    let mut source = lines.by_ref().take_while(|line| *line != "};");
-    if !source.any(|line| line.starts_with("filter ="))
-        || !source.any(|line| {
-            line.strip_prefix("||")
-                .is_some_and(|clause| clause.trim() == r#"(pkgs.lib.hasInfix "/fixtures/" p)"#)
-        })
+    if source.next_if_eq(&"let").is_some() && !source.any(|line| line == "in") {
+        return false;
+    }
+    let mut found = false;
+    for line in source {
+        let end = line.split_once(';');
+        let expression = end.map_or(line, |(left, _)| left);
+        found |= expression
+            .strip_prefix("||")
+            .is_some_and(|clause| clause.trim() == r#"(pkgs.lib.hasInfix "/fixtures/" p)"#);
+        if let Some((_, rest)) = end {
+            return rest.trim().is_empty() && found;
+        }
+    }
+    false
+}
+
+// Accept the flake's simple, one-line options. A right-hand merge can
+// replace src, including via an inherit, computed key or another merge.
+fn no_source_override<'a>(lines: &mut impl Iterator<Item = &'a str>, end: &str) -> bool {
+    for line in lines {
+        if line == end {
+            return true;
+        }
+        let Some((key, value)) = line.strip_suffix(';').and_then(|s| s.split_once('=')) else {
+            return false;
+        };
+        let key = key.trim();
+        if key.is_empty()
+            || key == "src"
+            || !key.chars().all(|c| c.is_ascii_alphanumeric() || c == '_')
+            || value.contains([';', '{', '}'])
+        {
+            return false;
+        }
+    }
+    false
+}
+
+fn keeps_top_level_fixtures(flake: &str) -> bool {
+    let active = active_source(flake);
+    let mut lines = active
+        .lines()
+        .map(str::trim)
+        .filter(|line| !line.is_empty());
+    if !lines.any(|line| line.starts_with("mkCheckSrc ="))
+        || !filter_keeps_fixtures(lines.by_ref())
+        || !lines.any(|line| line.starts_with("checks ="))
     {
         return false;
     }
 
-    if !lines.any(|line| line.starts_with("checks =")) {
+    let mut declarations = lines.by_ref().take_while(|line| *line != "in");
+    if !declarations.any(|line| line == "src = mkCheckSrc craneLib pkgs;")
+        || !declarations.any(|line| line == "checkArgs = {")
+        || declarations.next() != Some("inherit src;")
+        || !no_source_override(&mut declarations, "};")
+    {
         return false;
     }
-    let mut checks = lines.take_while(|line| *line != "in");
-    checks.any(|line| line == "src = mkCheckSrc craneLib pkgs;")
-        && checks.any(|line| line == "checkArgs = {")
-        && checks
-            .take_while(|line| *line != "};")
-            .any(|line| line == "inherit src;")
+    // Consume the rest of the let block. Dependency builders are not checks.
+    declarations.for_each(drop);
+    lines.next() == Some("{")
+        && lines.next() == Some("clippy = craneLib.cargoClippy (checkArgs // {")
+        && no_source_override(&mut lines, "});")
+        && lines.next() == Some("fmt = craneLib.cargoFmt { inherit src; };")
+        && lines.next() == Some("test = craneLib.cargoTest (checkArgs // {")
+        && no_source_override(&mut lines, "});")
+        && lines.next() == Some("});")
 }
 
 #[test]
@@ -109,8 +162,20 @@ fn nix_check_source_keeps_top_level_fixtures() -> Result<()> {
 
 fn sample_flake(rules: &str) -> String {
     let check = "mkCheckSrc = lib.cleanSourceWith {\n  filter = path: type:\n    keep path";
-    let wiring =
-        "checks = let\nsrc = mkCheckSrc craneLib pkgs;\ncheckArgs = {\ninherit src;\n};\nin";
+    let wiring = r#"checks = forAllSystems (system:
+  let
+    src = mkCheckSrc craneLib pkgs;
+    checkArgs = {
+      inherit src;
+    };
+  in
+  {
+    clippy = craneLib.cargoClippy (checkArgs // {
+    });
+    fmt = craneLib.cargoFmt { inherit src; };
+    test = craneLib.cargoTest (checkArgs // {
+    });
+  });"#;
     format!("{check}\n{rules}\n;\n}};\n{wiring}")
 }
 
@@ -155,6 +220,45 @@ fn fixture_clause_must_belong_to_the_check_filter() {
     assert!(!keeps_top_level_fixtures(
         &flake.replace("inherit src;", "# inherit src;")
     ));
+}
+
+#[test]
+fn fixture_clause_must_precede_the_filter_terminator() {
+    let clause = r#"|| (pkgs.lib.hasInfix "/fixtures/" p)"#;
+    let misplaced = sample_flake(&format!(
+        ";\nsrc = let p = \"/fixtures/\"; in\nif false\n{clause}\nthen ./. else ./."
+    ));
+    assert!(!keeps_top_level_fixtures(&misplaced));
+    let last = sample_flake(clause).replace(")\n;", ");");
+    assert!(keeps_top_level_fixtures(&last));
+    let quoted = sample_flake(&format!("|| (baseName == \"semi;colon\")\n{clause}"));
+    assert!(keeps_top_level_fixtures(&quoted));
+}
+
+#[test]
+fn emitted_checks_must_use_the_filtered_source() {
+    let flake = sample_flake(r#"|| (pkgs.lib.hasInfix "/fixtures/" p)"#);
+    for call in ["cargoClippy", "cargoTest"] {
+        let start = format!("craneLib.{call} (checkArgs // {{");
+        for replacement in [
+            format!("craneLib.{call} (otherArgs // {{"),
+            format!("{start}\nsrc = ./.;"),
+            format!("{start}\ninherit (other) src;"),
+            format!("{start}\n}} // {{ src = ./.;"),
+        ] {
+            assert!(!keeps_top_level_fixtures(
+                &flake.replace(&start, &replacement)
+            ));
+        }
+    }
+    assert!(!keeps_top_level_fixtures(&flake.replace(
+        "cargoFmt { inherit src; }",
+        "cargoFmt { src = ./.; }"
+    )));
+    assert!(!keeps_top_level_fixtures(&flake.replace(
+        "inherit src;\n    };",
+        "inherit src;\n    } // { src = ./.; };"
+    )));
 }
 
 #[test]
