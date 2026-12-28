@@ -20,6 +20,48 @@ fn fixture_arg(path: &Path) -> std::io::Result<&str> {
     })
 }
 
+fn read_json_fixture(path: &Path) -> Result<serde_json::Value> {
+    let text =
+        fs::read_to_string(path).with_context(|| format!("read fixture {}", path.display()))?;
+    serde_json::from_str(&text).with_context(|| format!("parse JSON fixture {}", path.display()))
+}
+
+#[test]
+fn proof_fixture_reports_a_missing_json_file() -> Result<()> {
+    let temp = tempfile::tempdir()?;
+    let path = temp.path().join("missing-plan.json");
+    let error = read_json_fixture(&path)
+        .err()
+        .context("accepted a missing plan")?;
+    assert_eq!(
+        error.to_string(),
+        format!("read fixture {}", path.display())
+    );
+    assert_eq!(
+        error
+            .downcast_ref::<std::io::Error>()
+            .map(|cause| cause.kind()),
+        Some(std::io::ErrorKind::NotFound)
+    );
+    Ok(())
+}
+
+#[test]
+fn proof_fixture_reports_invalid_json() -> Result<()> {
+    let temp = tempfile::tempdir()?;
+    let path = temp.path().join("broken-route.json");
+    fs::write(&path, b"{")?;
+    let error = read_json_fixture(&path)
+        .err()
+        .context("accepted a malformed route")?;
+    assert_eq!(
+        error.to_string(),
+        format!("parse JSON fixture {}", path.display())
+    );
+    assert!(error.is::<serde_json::Error>());
+    Ok(())
+}
+
 fn run_xtask(args: &[&str]) -> std::io::Result<(String, String, bool)> {
     run_xtask_with_env(args, &[])
 }
@@ -1552,7 +1594,7 @@ fn ci_plan_default_workload_does_not_charge_context_metadata() -> Result<()> {
         "--no-budget-annotations",
     ])?;
     ensure!(success, "ci-plan failed: {stdout}\n{stderr}");
-    let value: serde_json::Value = serde_json::from_str(&fs::read_to_string(plan)?)?;
+    let value = read_json_fixture(&plan)?;
     let selected = value
         .get("lanes_selected")
         .and_then(serde_json::Value::as_array)
@@ -1609,9 +1651,7 @@ fn ci_plan_writes_proof_pack_route_receipt_artifact() -> Result<()> {
         "proof-pack route artifact should be written"
     );
 
-    let written = fs::read_to_string(route).context("route artifact should be readable")?;
-    let value: serde_json::Value =
-        serde_json::from_str(&written).context("route artifact should be valid JSON")?;
+    let value = read_json_fixture(&route)?;
 
     assert_eq!(value["schema"], "tokmd.proof_pack_route.v1");
     assert_eq!(value["schema_version"], 5);
@@ -1694,11 +1734,9 @@ fn proof_plan_json_writes_plan_report_artifact() -> Result<()> {
     assert!(stdout.contains("\"schema\": \"tokmd.proof_plan.v1\""));
     assert!(path.exists(), "proof plan artifact should be written");
 
-    let written = fs::read_to_string(&path).context("proof plan artifact should be readable")?;
     let stdout_json: serde_json::Value =
         serde_json::from_str(&stdout).context("stdout proof plan should be JSON")?;
-    let written_json: serde_json::Value =
-        serde_json::from_str(&written).context("written proof plan should be JSON")?;
+    let written_json = read_json_fixture(&path)?;
 
     assert_eq!(written_json["schema"], "tokmd.proof_plan.v1");
     assert_eq!(written_json, stdout_json);
