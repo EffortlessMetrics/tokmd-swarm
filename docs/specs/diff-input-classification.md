@@ -49,9 +49,10 @@ The CLI resolves existing paths as follows.
 - A directory selects its `receipt.json` when present. Only an absent manifest
   permits loading `lang.json` directly. A dangling link counts as present.
 - A directly selected input may also be a pipe, including shell process
-  substitution and `/dev/stdin`, or a socket on `/dev/stdin`. All other inputs,
-  including every artifact found through a directory or manifest, must resolve
-  to regular files.
+  substitution and `/dev/stdin`. A socket inherited as stdin is readable
+  through `/dev/stdin`, `/dev/fd/0` or, on Linux, `/proc/self/fd/0`. A named
+  socket cannot supply a receipt. All other inputs, including every artifact
+  found through a directory or manifest, must resolve to regular files.
 - A regular file on `/dev/stdin` is read through its descriptor, even when its
   pathname is gone or unsearchable. While that name can be reached, a bundle
   reservation in its directory still refuses the read.

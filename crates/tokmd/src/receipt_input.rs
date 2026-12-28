@@ -163,6 +163,25 @@ pub(crate) fn read_operand(path: &Path, role: Option<FileRole>) -> Result<String
     read_checked(path, role, true)
 }
 
+/// Inspect the entry of an explicit operand before following any links.
+/// Keep the selected path for reservations, diagnostics and source labels.
+pub(crate) fn operand_entry(path: &Path) -> std::io::Result<std::fs::Metadata> {
+    #[cfg(target_os = "macos")]
+    let path = darwin_operand_link(path);
+    path.symlink_metadata()
+}
+
+#[cfg(any(target_os = "macos", test))]
+fn darwin_operand_link(path: &Path) -> &Path {
+    // Darwin's /dev/stdin links to fd/0. Inspecting the link itself avoids
+    // asking devfs for the synthetic node's type before we inspect stdin.
+    if path.as_os_str() == "/dev/fd/0" {
+        Path::new("/dev/stdin")
+    } else {
+        path
+    }
+}
+
 #[cfg(unix)]
 fn is_descriptor(path: &Path) -> bool {
     path == Path::new("/dev/stdin")
@@ -196,6 +215,24 @@ pub(crate) fn is_stream_operand(path: &Path) -> bool {
 fn is_socket_descriptor(path: &Path, meta: &std::fs::Metadata) -> bool {
     use std::os::unix::fs::FileTypeExt;
     is_descriptor(path) && meta.file_type().is_socket()
+}
+
+/// Inspect the inherited descriptor itself. Darwin's devfs type is a
+/// snapshot shared across lookups of the same descriptor number. Linux
+/// cannot reopen a socket through its procfs link.
+#[cfg(unix)]
+fn stdin_socket(path: &Path, entry: &std::fs::Metadata) -> std::io::Result<Option<File>> {
+    use std::os::fd::AsFd;
+    use std::os::unix::fs::FileTypeExt;
+
+    let stdin_path = path == Path::new("/dev/stdin")
+        || path == Path::new("/dev/fd/0")
+        || path == Path::new("/proc/self/fd/0");
+    if !stdin_path || !(entry.is_symlink() || entry.file_type().is_socket()) {
+        return Ok(None);
+    }
+    let input = File::from(std::io::stdin().as_fd().try_clone_to_owned()?);
+    Ok(input.metadata()?.file_type().is_socket().then_some(input))
 }
 
 /// The object to read, and the name whose directory can reserve it.
@@ -274,7 +311,12 @@ fn read_checked(path: &Path, role: Option<FileRole>, operand: bool) -> Result<St
     ensure_available(parent).with_context(context)?;
     // Directory symlinks are followed by the parent check. For a file
     // symlink, pin the resolved name and check its reservation as well.
-    let entry = path.symlink_metadata().map_err(|error| {
+    let entry = if operand {
+        operand_entry(path)
+    } else {
+        path.symlink_metadata()
+    }
+    .map_err(|error| {
         if error.kind() == std::io::ErrorKind::NotFound && !matches!(role, Some(FileRole::Baseline))
         {
             anyhow::Error::new(error).context(format!("Path not found: {}", path.display()))
@@ -282,6 +324,12 @@ fn read_checked(path: &Path, role: Option<FileRole>, operand: bool) -> Result<St
             anyhow::Error::new(error).context(context())
         }
     })?;
+    #[cfg(unix)]
+    if operand && let Some(socket) = stdin_socket(path, &entry).with_context(context)? {
+        let text = std::io::read_to_string(socket).with_context(context)?;
+        ensure_available(parent).with_context(context)?;
+        return Ok(text);
+    }
     let target = entry
         .is_symlink()
         .then(|| resolve_target(path, operand))
@@ -311,10 +359,7 @@ fn read_checked(path: &Path, role: Option<FileRole>, operand: bool) -> Result<St
     if !metadata.is_file() && !pipe && !socket {
         return Err(InputProblem::NotRegular(path.to_owned())).with_context(context);
     }
-    let text = if socket && path == Path::new("/dev/stdin") {
-        // Linux cannot open a socket through its procfs link.
-        std::io::read_to_string(std::io::stdin())
-    } else if pipe || socket {
+    let text = if pipe || socket {
         std::fs::read_to_string(source)
     } else {
         File::open(source).and_then(|file| {
@@ -361,6 +406,24 @@ fn read_locked(mut file: File, lock: Result<(), TryLockError>) -> std::io::Resul
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn darwin_redirects_only_the_literal_stdin_alias() {
+        assert_eq!(
+            darwin_operand_link(Path::new("/dev/fd/0")),
+            Path::new("/dev/stdin")
+        );
+        for name in [
+            "/dev/fd/0/",
+            "/dev/fd/0/.",
+            "/dev/fd/1",
+            "/dev/fd/00",
+            "fd/0",
+        ] {
+            let path = Path::new(name);
+            assert_eq!(darwin_operand_link(path).as_os_str(), path.as_os_str());
+        }
+    }
 
     // The lookup stands in for the platform call, so this covers macOS rules.
     #[cfg(unix)]
