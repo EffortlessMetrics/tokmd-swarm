@@ -1473,12 +1473,12 @@ Options:
           Append JSONL record to log file (metadata only, not content)
 
       --max-file-pct <MAX_FILE_PCT>
-          Maximum fraction of budget a single file may consume (0.0–1.0)
+          Maximum fraction of a finite token budget per file (greater than 0 and at most 1)
 
           [default: 0.15]
 
       --max-file-tokens <MAX_FILE_TOKENS>
-          Hard cap on tokens per file (overrides percentage-based cap)
+          Per-file token limit (default 16000). The smaller of this limit and the --max-file-pct share applies. --budget unlimited ignores both limits
 
       --require-git-scores
           Error if git scores are unavailable when using churn/hotspot ranking
@@ -1657,12 +1657,12 @@ Options:
           [default: 100]
 
       --max-file-pct <MAX_FILE_PCT>
-          Maximum fraction of budget a single file may consume (0.0–1.0)
+          Maximum fraction of a finite token budget per file (greater than 0 and at most 1)
 
           [default: 0.15]
 
       --max-file-tokens <MAX_FILE_TOKENS>
-          Hard cap on tokens per file (overrides percentage-based cap)
+          Per-file token limit (default 16000). The smaller of this limit and the --max-file-pct share applies. --budget unlimited ignores both limits
 
       --review-packet-dir <REVIEW_PACKET_DIR>
           Link an existing cockpit review packet directory from the handoff bundle.

@@ -227,8 +227,9 @@ pub(super) fn omission_summary(reads: BundleReadStats) -> Option<String> {
     let mut summary =
         format!("Head/tail limits omitted {bytes} source bytes across {files} file{suffix}.");
     if !reads.wrote_source {
-        summary.push_str(" No source text remains in code.txt. Read the files directly, increase --budget and the per-file cap, or omit --compress.");
+        summary.push_str(" No source text remains in code.txt. Read the files directly or rerun without --compress if enabled.");
     }
+    summary.push_str(" For larger excerpts, check --budget and both per-file limits. The smaller of the --max-file-pct share and --max-file-tokens applies.");
     Some(summary)
 }
 

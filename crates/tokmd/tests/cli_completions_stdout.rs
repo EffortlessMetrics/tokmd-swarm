@@ -14,6 +14,8 @@ use tempfile::TempDir;
 // embed the revised receipt, estimate, health, risk and deep preset help.
 // The --top descriptions also appear in root, lang and module completions for
 // Elvish, Fish, PowerShell and Zsh. Bash omits these descriptions.
+// The context and handoff per-file limit descriptions also appear in those
+// four shells. Only their two option descriptions changed in each command.
 // Review script diffs before refreshing digests. Preserve every byte, including LF.
 const SHELLS: [(&str, &str); 5] = if cfg!(feature = "ast") {
     [
@@ -23,19 +25,19 @@ const SHELLS: [(&str, &str); 5] = if cfg!(feature = "ast") {
         ),
         (
             "elvish",
-            "784110353752d3311cd7d6c9049c05b5fdb92156ead59f520a7fa40587bda14e",
+            "2d52e25891ec7a572a2a58045ff0f81c697884b91f2e3a91f409005177f418c1",
         ),
         (
             "fish",
-            "cac30dc76a6a014b6acb6047bdd5f352946bc3cff1e8a0ec7526b9e6a26e4c0a",
+            "913a8de2d020a06be592dfff174e402b824394e939998065bc65f9a07bcddba1",
         ),
         (
             "powershell",
-            "4b26386c474d01a274bd39db5734bec023ce5abd681fa909755b03e81ce8d7fd",
+            "2542042077749a2e94694bb1ca4b891784852cd27dc5ac931d81bd6c1aa6a812",
         ),
         (
             "zsh",
-            "0c64ab2ee45c6402165f6bab45c1ec5be97b366d957b5597e2d7c35d0e906021",
+            "e341b00d98702edfe3b263005a2545c26845ac947d25fbea01ecf7330b8615ae",
         ),
     ]
 } else {
@@ -46,19 +48,19 @@ const SHELLS: [(&str, &str); 5] = if cfg!(feature = "ast") {
         ),
         (
             "elvish",
-            "f3b484bffcdcbe886b82112010f1841cbe9fe00229a19d30a2bec2da7d92e6e4",
+            "5c80c3ba5caf7cee0ff405045a601722fe8b157a12e96c07f794cb1ead6989ed",
         ),
         (
             "fish",
-            "10a32ca9097791cfb425c5b81d57dcf49288d80bc644087ec794878db7d4310b",
+            "3d8f089443af7989adbfe83aca7fa306435a3679915f34798946f356bd005716",
         ),
         (
             "powershell",
-            "35913026d3b0567dec34439a58adbbbbfb2b7f7c481d276ba18730dfeaacb301",
+            "a2af2ae0efbbfb1354320bbc7043551762104d12a9111ac34401434827b6e71a",
         ),
         (
             "zsh",
-            "b01d3619dfd66c5a91595da28dab12b147b08425105b7397922a96f01279d2a2",
+            "515d52fe4af598ff6c6233b5a6783baf5f13fe7fe2949d9fd6ba6c73988dc61d",
         ),
     ]
 };
