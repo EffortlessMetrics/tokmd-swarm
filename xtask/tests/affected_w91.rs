@@ -1634,6 +1634,38 @@ fn live_selection_routes_native_asset_encoding_checks() -> Result<()> {
 }
 
 #[test]
+fn shared_analysis_readers_select_their_integration_suites() -> Result<()> {
+    for helper in [
+        "xtask/tests/support/analysis.rs",
+        "xtask/tests/support/members.rs",
+    ] {
+        require_proofs_once(
+            &[helper],
+            "proof_control_plane",
+            &[
+                "cargo test -p xtask --test deep_w71 --verbose",
+                "cargo test -p xtask --test xtask_contract_w65 --verbose",
+            ],
+        )?;
+        require_proof_once(
+            &[helper],
+            "xtask_cli_tests",
+            "cargo test --locked -p xtask --test ci_gate_contract_w102 --test coverage_receipt_w95 --test deep_w43 --test deep_xtask_w52 --test xtask_deep_w74 --verbose",
+        )?;
+    }
+    Ok(())
+}
+
+#[test]
+fn analysis_boundary_checker_selects_its_unit_tests() -> Result<()> {
+    require_proof_once(
+        &["xtask/src/tasks/boundaries_check.rs"],
+        "analysis_boundary_checker",
+        "cargo test --locked -p xtask --bin xtask tasks::boundaries_check --verbose",
+    )
+}
+
+#[test]
 fn shared_documentation_reader_selects_both_test_targets() -> Result<()> {
     require_proof_once(
         &["xtask/tests/support/docs.rs"],

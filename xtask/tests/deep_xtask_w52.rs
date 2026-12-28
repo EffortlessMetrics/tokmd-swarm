@@ -5,12 +5,16 @@
 mod xtask_cli;
 use xtask_cli::run_xtask;
 
+#[path = "support/analysis.rs"]
+mod analysis;
+#[path = "support/members.rs"]
+mod members;
+use anyhow::Context;
 use std::path::PathBuf;
 
 /// Find the workspace root by walking up from the xtask manifest directory.
 fn workspace_root() -> PathBuf {
-    let manifest_dir = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
-    manifest_dir.parent().unwrap().to_path_buf()
+    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("..")
 }
 
 // ΓöÇΓöÇ Boundaries check tests ΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇ
@@ -27,25 +31,16 @@ fn boundaries_check_succeeds_on_clean_repo() -> std::io::Result<()> {
 }
 
 #[test]
-fn boundaries_analysis_crates_do_not_depend_on_tokmd_config() {
+fn boundaries_analysis_crates_do_not_depend_on_tokmd_config() -> anyhow::Result<()> {
     let root = workspace_root();
     let crates_dir = root.join("crates");
     let mut checked = 0u32;
 
-    for entry in std::fs::read_dir(&crates_dir)
-        .unwrap()
-        .filter_map(|e| e.ok())
-    {
+    for entry in analysis::directories(&crates_dir)? {
         let name = entry.file_name().to_string_lossy().to_string();
-        if !name.starts_with("tokmd-analysis") {
-            continue;
-        }
         let cargo_toml = entry.path().join("Cargo.toml");
-        if !cargo_toml.exists() {
-            continue;
-        }
-        let content = std::fs::read_to_string(&cargo_toml).unwrap();
-        let table: toml::Table = toml::from_str(&content).unwrap();
+        let content = std::fs::read_to_string(&cargo_toml)?;
+        let table: toml::Table = toml::from_str(&content)?;
 
         for dep_table in &["dependencies", "dev-dependencies", "build-dependencies"] {
             if let Some(toml::Value::Table(deps)) = table.get(*dep_table) {
@@ -61,23 +56,18 @@ fn boundaries_analysis_crates_do_not_depend_on_tokmd_config() {
         checked > 0,
         "should have checked at least one analysis crate"
     );
+    Ok(())
 }
 
 #[test]
-fn boundaries_all_analysis_crates_have_cargo_toml() {
+fn boundaries_all_analysis_crates_have_cargo_toml() -> anyhow::Result<()> {
     let root = workspace_root();
     let crates_dir = root.join("crates");
     let mut missing = Vec::new();
 
-    for entry in std::fs::read_dir(&crates_dir)
-        .unwrap()
-        .filter_map(|e| e.ok())
-    {
+    for entry in analysis::directories(&crates_dir)? {
         let name = entry.file_name().to_string_lossy().to_string();
-        if !name.starts_with("tokmd-analysis") {
-            continue;
-        }
-        if entry.path().is_dir() && !entry.path().join("Cargo.toml").exists() {
+        if !entry.path().join("Cargo.toml").try_exists()? {
             missing.push(name);
         }
     }
@@ -85,62 +75,47 @@ fn boundaries_all_analysis_crates_have_cargo_toml() {
         missing.is_empty(),
         "analysis crate dirs without Cargo.toml: {missing:?}"
     );
+    Ok(())
 }
 
 #[test]
-fn boundaries_analysis_crates_are_workspace_members() {
+fn boundaries_analysis_crates_are_workspace_members() -> anyhow::Result<()> {
     let root = workspace_root();
-    let root_cargo = std::fs::read_to_string(root.join("Cargo.toml")).unwrap();
+    let explicit = members::explicit_members(&root)?;
     let crates_dir = root.join("crates");
 
-    for entry in std::fs::read_dir(&crates_dir)
-        .unwrap()
-        .filter_map(|e| e.ok())
-    {
+    for entry in analysis::directories(&crates_dir)? {
         let name = entry.file_name().to_string_lossy().to_string();
-        if !name.starts_with("tokmd-analysis") {
-            continue;
-        }
-        if !entry.path().is_dir() {
-            continue;
-        }
         let member_pattern = format!("crates/{name}");
         assert!(
-            root_cargo.contains(&member_pattern),
+            explicit.contains(&member_pattern),
             "analysis crate {name} should be listed in workspace members"
         );
     }
+    Ok(())
 }
 
 #[test]
-fn boundaries_forbidden_list_includes_config() {
+fn boundaries_forbidden_list_includes_config() -> anyhow::Result<()> {
     // The boundaries checker must keep retired tokmd-config out of analysis crates.
-    let policy = std::fs::read_to_string(workspace_root().join("ci/proof.toml")).unwrap();
+    let policy = std::fs::read_to_string(workspace_root().join("ci/proof.toml"))?;
     assert!(
         policy.contains("\"tokmd-config\""),
         "proof policy should include retired tokmd-config"
     );
+    Ok(())
 }
 
 #[test]
-fn boundaries_analysis_crates_have_package_name() {
+fn boundaries_analysis_crates_have_package_name() -> anyhow::Result<()> {
     let root = workspace_root();
     let crates_dir = root.join("crates");
 
-    for entry in std::fs::read_dir(&crates_dir)
-        .unwrap()
-        .filter_map(|e| e.ok())
-    {
+    for entry in analysis::directories(&crates_dir)? {
         let dir_name = entry.file_name().to_string_lossy().to_string();
-        if !dir_name.starts_with("tokmd-analysis") {
-            continue;
-        }
         let cargo_toml = entry.path().join("Cargo.toml");
-        if !cargo_toml.exists() {
-            continue;
-        }
-        let content = std::fs::read_to_string(&cargo_toml).unwrap();
-        let table: toml::Table = toml::from_str(&content).unwrap();
+        let content = std::fs::read_to_string(&cargo_toml)?;
+        let table: toml::Table = toml::from_str(&content)?;
         let pkg_name = table
             .get("package")
             .and_then(|p| p.get("name"))
@@ -150,6 +125,7 @@ fn boundaries_analysis_crates_have_package_name() {
             "{dir_name}/Cargo.toml must have [package].name"
         );
     }
+    Ok(())
 }
 
 // ΓöÇΓöÇ Docs check tests ΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇ
@@ -161,21 +137,19 @@ fn docs_reference_cli_exists() {
 }
 
 #[test]
-fn docs_reference_cli_has_paired_help_markers() {
+fn docs_reference_cli_has_paired_help_markers() -> anyhow::Result<()> {
     let path = workspace_root().join("docs").join("reference-cli.md");
-    let content = std::fs::read_to_string(&path).unwrap();
+    let content = std::fs::read_to_string(&path)?;
     // Verify that every open marker has a matching close marker
     let mut open_count = 0u32;
     for line in content.lines() {
-        let Some(start) = line.find("<!-- HELP: ") else {
+        let Some((_, after)) = line.split_once("<!-- HELP: ") else {
             continue;
         };
         if line.contains("<!-- /HELP:") {
             continue;
         }
-        let after = &line[start + 11..];
-        if let Some(end) = after.find(" -->") {
-            let cmd = &after[..end];
+        if let Some((cmd, _)) = after.split_once(" -->") {
             let close = format!("<!-- /HELP: {cmd} -->");
             assert!(
                 content.contains(&close),
@@ -188,6 +162,7 @@ fn docs_reference_cli_has_paired_help_markers() {
         open_count > 0,
         "reference-cli.md should have at least one HELP marker pair"
     );
+    Ok(())
 }
 
 #[test]
@@ -271,14 +246,14 @@ fn publish_plan_excludes_xtask_and_fuzz() -> std::io::Result<()> {
 }
 
 #[test]
-fn publish_plan_crate_count_is_positive() -> std::io::Result<()> {
+fn publish_plan_crate_count_is_positive() -> anyhow::Result<()> {
     let (stdout, _, success) = run_xtask(&["publish", "--plan"])?;
     assert!(success);
     // Parse the "Publish order (N crates):" line
     let count_line = stdout
         .lines()
         .find(|l| l.contains("crates):"))
-        .expect("should have a crate count line");
+        .context("expected a crate count line")?;
     let num: u32 = count_line
         .split('(')
         .nth(1)
@@ -337,7 +312,7 @@ fn bump_dry_run_rejects_unknown_schema_constant() -> std::io::Result<()> {
 }
 
 #[test]
-fn bump_schema_constants_exist_in_source() {
+fn bump_schema_constants_exist_in_source() -> anyhow::Result<()> {
     let root = workspace_root();
     let known = [
         ("crates/tokmd-types/src/lib.rs", "SCHEMA_VERSION"),
@@ -351,10 +326,11 @@ fn bump_schema_constants_exist_in_source() {
         ),
     ];
     for (path, constant) in &known {
-        let content = std::fs::read_to_string(root.join(path)).unwrap();
+        let content = std::fs::read_to_string(root.join(path))?;
         let pattern = format!("pub const {constant}: u32 = ");
         assert!(content.contains(&pattern), "{constant} not found in {path}");
     }
+    Ok(())
 }
 
 #[test]
