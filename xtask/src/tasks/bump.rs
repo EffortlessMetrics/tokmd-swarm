@@ -584,6 +584,16 @@ fn parse_schema_bump(bump: &str) -> Result<(String, u32)> {
     Ok((name.trim().to_owned(), version))
 }
 
+#[cfg(test)]
+pub(super) fn current_schema_version(root: &Path, name: &str) -> Result<u32> {
+    let location = SCHEMA_LOCATIONS
+        .iter()
+        .find(|location| location.constant == name)
+        .with_context(|| format!("unknown schema constant {name}"))?;
+    let source = fs::read_to_string(root.join(location.path))?;
+    Ok(schema_literal(&source, name)?.1)
+}
+
 fn schema_literal(source: &str, name: &str) -> Result<(std::ops::Range<usize>, u32)> {
     let file = syn::parse_file(source)?;
     let mut matches = file.items.iter().filter_map(|item| match item {
