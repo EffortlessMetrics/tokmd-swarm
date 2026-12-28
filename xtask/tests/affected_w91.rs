@@ -1666,6 +1666,21 @@ fn analysis_boundary_checker_selects_its_unit_tests() -> Result<()> {
 }
 
 #[test]
+fn runner_scratch_modules_select_their_exact_unit_suites() -> Result<()> {
+    require_proof_once(
+        &["xtask/src/tasks/sccache.rs"],
+        "sccache_unit_tests",
+        "cargo test --locked -p xtask --bin xtask tasks::sccache::tests --verbose",
+    )?;
+    require_proof_once(
+        &["xtask/src/tasks/trim_target.rs"],
+        "trim_target_unit_tests",
+        "cargo test --locked -p xtask --bin xtask tasks::trim_target::tests --verbose",
+    )?;
+    Ok(())
+}
+
+#[test]
 fn shared_documentation_reader_selects_both_test_targets() -> Result<()> {
     require_proof_once(
         &["xtask/tests/support/docs.rs"],

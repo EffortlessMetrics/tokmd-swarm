@@ -290,6 +290,24 @@ mutation = false
 coverage = false
 
 [[scope]]
+name = "sccache_unit_tests"
+kind = "rust"
+paths = ["xtask/src/tasks/sccache.rs"]
+packages = ["xtask"]
+proof = ["cargo test --locked -p xtask --bin xtask tasks::sccache::tests --verbose"]
+mutation = false
+coverage = false
+
+[[scope]]
+name = "trim_target_unit_tests"
+kind = "rust"
+paths = ["xtask/src/tasks/trim_target.rs"]
+packages = ["xtask"]
+proof = ["cargo test --locked -p xtask --bin xtask tasks::trim_target::tests --verbose"]
+mutation = false
+coverage = false
+
+[[scope]]
 name = "xtask_cli_tests"
 kind = "rust"
 paths = [
