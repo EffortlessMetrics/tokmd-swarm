@@ -524,6 +524,37 @@ mod tests {
         Ok(())
     }
 
+    #[test]
+    fn unreleased_schema_versions_survive_batching() -> Result<()> {
+        let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
+        let changelog = preview(&root, None)?;
+        let header = read(&root.join(".changes/header.tpl.md"))?;
+        // Batching clears Unreleased. Only version files and decoded fragment
+        // bodies can carry its schema assignments into the next changelog.
+        let mut retained = changelog
+            .strip_prefix(&header)
+            .context("missing changelog header")?
+            .to_owned();
+        for entry in fs::read_dir(root.join(FRAGMENT_DIRECTORY))? {
+            let path = entry?.path();
+            if path.extension().is_some_and(|ext| ext == "yaml") {
+                let content = read(&path)?;
+                let fields = super::super::fragment_fields(&content)?;
+                retained.push('\n');
+                retained.push_str(fields.get("body").context("missing body")?);
+            }
+        }
+        for code in header.split('`').skip(1).step_by(2) {
+            if code.contains("_SCHEMA_VERSION = ") {
+                ensure!(
+                    retained.contains(&format!("`{code}`")),
+                    "only the Unreleased header mentions {code}, add it to a release fragment"
+                );
+            }
+        }
+        Ok(())
+    }
+
     fn preview(root: &Path, version: Option<&str>) -> Result<String> {
         let temp = tempfile::tempdir()?;
         prepare(root, temp.path(), version).map(|(text, _)| text)
