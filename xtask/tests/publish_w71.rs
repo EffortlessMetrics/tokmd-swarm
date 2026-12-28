@@ -753,10 +753,14 @@ fn workflow_plan_matches_the_human_plan_in_dependency_order() -> std::io::Result
             json.get("schema").and_then(Value::as_str),
             Some("tokmd.publish_plan.v1")
         );
-        assert_eq!(
-            json.get("publish_order"),
-            Some(&serde_json::json!(parse_publish_order(&human)))
-        );
+        let mut order = parse_publish_order(&human);
+        assert_eq!(json.get("publish_order"), Some(&serde_json::json!(order)));
+        if args.contains(&"--crates") {
+            // The two independent dependencies may appear in either order.
+            assert_eq!(order.pop().as_deref(), Some("tokmd-model"));
+            order.sort_unstable();
+            assert_eq!(order, ["tokmd-io-port", "tokmd-types"]);
+        }
         assert_eq!(
             json.get("workspace_version").and_then(Value::as_str),
             Some(env!("CARGO_PKG_VERSION"))
