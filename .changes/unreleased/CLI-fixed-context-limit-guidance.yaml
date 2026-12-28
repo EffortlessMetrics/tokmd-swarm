@@ -1,0 +1,3 @@
+component: CLI
+kind: fixed
+body: "The `context` and `handoff` help now explains how the two per-file limits interact. When head/tail limits omit source bytes in a handoff, the CLI and work order name both settings to check."
