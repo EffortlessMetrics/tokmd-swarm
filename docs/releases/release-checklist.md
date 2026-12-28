@@ -132,6 +132,11 @@ the release-preparation PR.
 
 ### Check the GitHub Release body
 
+After batching a stable version, compare `date-released` in `CITATION.cff`
+with the date in `.changes/<version>.md`. If preparation crossed midnight,
+align both with the intended release date and regenerate `CHANGELOG.md`.
+Run `cargo --locked xtask version-consistency` again before reviewing the body.
+
 Run `cargo --locked xtask changelog-check --release-tag "$tag"` on the exact
 preparation source. For stable releases follow the
 [release body guide](../changelog-workflow.md#preview-the-github-release-body).

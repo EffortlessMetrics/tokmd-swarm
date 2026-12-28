@@ -195,38 +195,96 @@ fn check_action_version(workspace_root: &Path, expected: &str) -> Result<()> {
 }
 
 fn check_citation_metadata(workspace_root: &Path, expected: &str) -> Result<()> {
+    // A version bump can precede batching. Compare only the matching stable
+    // batch, never the previous release or the current wall clock.
+    let version = Version::parse(expected)?;
+    let path = workspace_root.join(format!(".changes/{version}.md"));
+    let batch = if version.pre.is_empty() {
+        match fs::symlink_metadata(&path) {
+            Ok(info) if info.is_file() => Some(
+                fs::read_to_string(&path).with_context(|| format!("read {}", path.display()))?,
+            ),
+            Ok(_) => bail!("{} must be a regular file", path.display()),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => None,
+            Err(e) => return Err(e).with_context(|| format!("inspect {}", path.display())),
+        }
+    } else {
+        None
+    };
+    let date = validate_citation(workspace_root, expected, batch.as_deref())?;
+    println!("  ✓ Citation metadata matches {expected} (released {date}).");
+    Ok(())
+}
+
+/// Release rendering passes the exact batch it is about to include in the body.
+pub(super) fn validate_citation(
+    workspace_root: &Path,
+    expected: &str,
+    batch: Option<&str>,
+) -> Result<time::Date> {
     let path = workspace_root.join(CITATION_FILE);
+    if !fs::symlink_metadata(&path)
+        .with_context(|| format!("inspect {}", path.display()))?
+        .is_file()
+    {
+        bail!("{CITATION_FILE} must be a regular file");
+    }
     let content =
         fs::read_to_string(&path).with_context(|| format!("Failed to read {}", path.display()))?;
-    let actual =
-        extract_citation_field(&content, "version").context("CITATION.cff is missing version")?;
+    let actual = extract_citation_field(&content, "version")?;
     Version::parse(actual)
         .with_context(|| format!("CITATION.cff version must be concrete semver, got {actual:?}"))?;
     if actual != expected {
         bail!("CITATION.cff version ({actual}) is out of sync with workspace version ({expected})");
     }
 
-    let date = extract_citation_field(&content, "date-released")
-        .context("CITATION.cff is missing date-released")?;
-    dates::parse_date(date)
+    let date = extract_citation_field(&content, "date-released")?;
+    let date = dates::parse_date(date)
         .with_context(|| format!("CITATION.cff date-released must be YYYY-MM-DD, got {date:?}"))?;
-    println!(
-        "  ✓ Citation metadata matches {} (released {}).",
-        expected, date
-    );
-    Ok(())
+    if let Some(notes) = batch {
+        let heading = format!("## [{expected}] - ");
+        let value = notes
+            .lines()
+            .next()
+            .and_then(|line| line.strip_prefix(&heading))
+            .with_context(|| format!("expected a dated changelog heading for {expected}"))?;
+        let released = dates::parse_date(value)
+            .with_context(|| format!("invalid changelog date for {expected}"))?;
+        if date != released {
+            bail!(
+                "CITATION.cff date-released ({date}) differs from the {expected} changelog date ({released})"
+            );
+        }
+    }
+    Ok(date)
 }
 
-fn extract_citation_field<'a>(content: &'a str, field: &str) -> Option<&'a str> {
-    let prefix = format!("{field}:");
-    content.lines().find_map(|line| {
-        let trimmed = line.trim();
-        trimmed
-            .strip_prefix(&prefix)
-            .map(str::trim)
-            .map(|value| value.trim_matches(['\'', '"']))
-            .filter(|value| !value.is_empty())
-    })
+fn extract_citation_field<'a>(content: &'a str, field: &str) -> Result<&'a str> {
+    // Use the repository's simple top-level scalars. A preferred citation
+    // may have its own version and date, unrelated to this software release.
+    let mut values = content
+        .lines()
+        .filter_map(|line| line.split_once(':'))
+        .filter(|(key, _)| key.trim_end().trim_matches(['\'', '"']) == field);
+    let (key, raw) = values
+        .next()
+        .with_context(|| format!("CITATION.cff is missing {field}"))?;
+    if values.next().is_some() {
+        bail!("CITATION.cff has duplicate {field} fields");
+    }
+    // Keep the same bare key spelling that the version bump updates.
+    if key != field || !raw.starts_with([' ', '\t']) {
+        bail!("CITATION.cff must use the form `{field}: value`");
+    }
+    let value = raw.trim();
+    for quote in ['\'', '"'] {
+        if let Some(inner) = value.strip_prefix(quote) {
+            return inner
+                .strip_suffix(quote)
+                .with_context(|| format!("CITATION.cff has an unclosed {field} quote"));
+        }
+    }
+    Ok(value)
 }
 
 fn check_msrv_pins(workspace_root: &Path) -> Result<()> {
@@ -828,6 +886,63 @@ mod tests {
             assert!(error.contains(reason), "{error}");
         }
         Ok(())
+    }
+
+    #[test]
+    fn citation_date_tracks_the_matching_batch_across_utc_days() -> Result<()> {
+        let tmp = tempfile::tempdir()?;
+        let root = tmp.path();
+        fs::write(
+            root.join(CITATION_FILE),
+            "version: 1.16.0\ndate-released: 2026-12-27\n",
+        )?;
+        let changes = root.join(".changes");
+        fs::create_dir(&changes)?;
+        fs::write(changes.join("1.15.0.md"), "## [1.15.0] - 2026-08-04\n")?;
+        // Bumping before batching must keep working.
+        check_citation_metadata(root, "1.16.0")?;
+        let batch = changes.join("1.16.0.md");
+        fs::write(&batch, "## [1.16.0] - 2026-12-28\n")?;
+        let error = check_citation_metadata(root, "1.16.0")
+            .err()
+            .context("expected a mismatch across UTC days")?
+            .to_string();
+        assert!(error.contains("CITATION.cff") && error.contains("2026-12-27"));
+        assert!(error.contains("1.16.0") && error.contains("2026-12-28"));
+        fs::write(&batch, "## [1.16.0] - 2026-12-27\r\n")?;
+        check_citation_metadata(root, "1.16.0")
+    }
+
+    #[test]
+    fn citation_date_requires_one_top_level_value() -> Result<()> {
+        let tmp = tempfile::tempdir()?;
+        let root = tmp.path();
+        let write = |date: &str| {
+            fs::write(
+                root.join(CITATION_FILE),
+                format!(
+                    "version: 1.16.0\npreferred-citation:\n  date-released: 2026-12-27\n{date}"
+                ),
+            )
+        };
+        for date in [
+            "",
+            "date-released: '2026-12-28\n",
+            "date-released: 2026-12-27\ndate-released: 2026-12-28\n",
+            "date-released: 2026-12-28\n'date-released': 2026-12-27\n",
+            "date-released: 2026-12-28\n\"version\": 1.15.0\n",
+            "date-released:2026-12-28\n",
+        ] {
+            write(date)?;
+            assert!(check_citation_metadata(root, "1.16.0").is_err(), "{date}");
+        }
+        write("date-released: \"2026-12-28\"\n")?;
+        fs::create_dir(root.join(".changes"))?;
+        fs::write(
+            root.join(".changes/1.16.0.md"),
+            "## [1.16.0] - 2026-12-28\n",
+        )?;
+        check_citation_metadata(root, "1.16.0")
     }
 
     #[test]

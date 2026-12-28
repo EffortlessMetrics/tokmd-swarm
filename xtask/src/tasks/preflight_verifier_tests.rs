@@ -287,6 +287,7 @@ fn release_inputs_must_not_come_from_untracked_or_ignored_files() -> Result<()> 
         ".changie.yaml",
         ".changie-version",
         "Cargo.toml",
+        "CITATION.cff",
     ] {
         let path = root.join(file);
         fs::write(&path, "untracked")?;
