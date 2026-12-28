@@ -2,24 +2,17 @@
 
 ## Cancellation
 
-PR-facing workflows define a `concurrency` group with the shape:
+The main CI workflow and its qualification companions separate an explicit
+request from an observation. On a PR, the `ci:qualify` event uses a group
+keyed by the PR and test merge. Other labels use the observation group.
+These workflows set `cancel-in-progress: false` and `queue: max`. Adding
+a different label must not cancel an admitted run or start a second
+qualification.
 
-```yaml
-concurrency:
-  group: <name>-${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' && github.event.action == 'synchronize' }}
-```
-
-**Why the conditional?** With plain `cancel-in-progress: true`, label
-add/remove on a PR cancels in-flight runs. That throws away work and
-makes label and risk-pack routing painful — adding the `wasm` label on a
-PR with `Wasm Compile & Test` already running just kills the run instead
-of letting the new run start with the new label set.
-
-The conditional cancels only when GitHub fires `synchronize` (a new
-commit pushed). All other PR events — `labeled`, `unlabeled`, `opened`,
-`reopened` — leave existing runs alone, and their replacement runs start
-fresh with the new state.
+Workflows with synchronization-based cancellation have a different rule.
+Only a new PR commit (`synchronize`) can cancel a run. Label changes leave
+existing work alone. Check the actual workflow before changing its group
+or cancellation condition.
 
 Publication-only Nix workflows are different. They do not run on PR events.
 `nix-full.yml` is commit-scoped for successful `CI` workflow runs on
@@ -52,8 +45,8 @@ must preserve the cancellation model for the lane it edits:
 
 | Workflow class | Expected cancellation model |
 | --- | --- |
-| Core PR workflows | Cancel superseded `synchronize` runs, but do not cancel label/open/reopen runs. |
-| `ci.yml` route + gate | The routed Rust Small frontdoor was retired in phase 3 (#299); its routing folded into the `Route CI runner` job of `ci.yml`. Cancel superseded `route`/`Tokmd Rust Result` runs for new PR commits, and keep `Tokmd Rust Result` as the required check. The historical routing contract is preserved in `docs/ci/routed-ci-policy.md`. |
+| PR workflows with synchronization-based cancellation | Only a new PR commit can supersede an active run. |
+| `ci.yml` and qualification companions | Keep explicit requests separate from observations. Preserve the queue and the required `Tokmd Rust Result` check. Routing runs in `ci.yml`. See the [historical routing contract](routed-ci-policy.md). |
 | Publication side validation | Treat runs as commit-scoped evidence keyed by `headSha`; do not collapse older publication evidence into the newest commit. |
 
 Do not submit generic efficiency edits that flip workflows to plain
@@ -176,7 +169,10 @@ attempt.
 
 ## Cache save policy
 
-Every `Swatinem/rust-cache@v2` use sets:
+PRs may restore dependencies. Only producers running on `refs/heads/main`
+may save a canonical cache. For example, the `ci-gate-contract-reference`
+job in `ci-policy.yml` uses its job ID as the default cache key component
+and limits saves to the main branch.
 
 ```yaml
 - uses: Swatinem/rust-cache@v2
@@ -184,23 +180,33 @@ Every `Swatinem/rust-cache@v2` use sets:
     save-if: ${{ github.ref == 'refs/heads/main' }}
 ```
 
-PRs **restore** caches but never **save** them. `main` is the only ref
-that writes the canonical cache.
+The live gate, lane whitelist, no-panic and Clippy exception jobs use that
+same dependency key. Each reader sets the following inputs on its cache
+step, including on pushes to main.
 
-This avoids per-PR cache churn: every fork/branch was previously
-producing its own cache entries that competed for the GitHub Actions
-cache budget (10GB per repo by default), evicting useful caches in
-seconds. Save-on-main means new PRs get a warm cache from main and
-return without writing.
+```yaml
+with:
+  shared-key: ci-gate-contract-reference
+  save-if: 'false'
+```
+
+Each job still checks out its own source and runs its own command. A miss
+can cause several concurrent builds. The cache shares dependencies, never
+a check result. Keep the producer and readers on compatible platforms,
+toolchains, build flags and dependency inputs. Compare the requested and
+restored keys in both jobs when verifying reuse.
 
 ## Affected workflows
 
 | Workflow | Cancel | Cache save policy |
 |----------|--------|-------------------|
-| `ci.yml` | sync-only | `save-if: main` on every cache use |
-| `coverage.yml` | sync-only | `save-if: main` |
-| `cockpit.yml` | sync-only | `save-if: main` |
-| `proof-executor.yml` | sync-only | `save-if: main` |
-| `proof-observation-collection.yml` | sync-only | `save-if: main` |
+| `ci.yml` | queue, no cancellation | `save-if: main` on every cache use |
+| `ci-policy.yml` | queue, no cancellation | Only the reference job saves on main |
+| `no-panic-policy.yml` | queue, no cancellation | Restore only |
+| `clippy-exceptions-policy.yml` | queue, no cancellation | Restore only |
+| `coverage.yml` | queue, no cancellation | `save-if: main` |
+| `cockpit.yml` | queue, no cancellation | PR-only, so the main save condition never fires |
+| `proof-executor.yml` | queue, no cancellation | Can save on a main dispatch |
+| `proof-observation-collection.yml` | dispatch-only, no synchronization events | Can save on a main dispatch |
 | `nix-full.yml` | commit-scoped side validation | n/a |
 | `nix-macos.yml` | ref-scoped side validation | n/a |

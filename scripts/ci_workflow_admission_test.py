@@ -32,6 +32,32 @@ def coverage_script(source):
 
 
 class CompanionAdmissionTests(unittest.TestCase):
+    def test_policy_jobs_read_the_reference_cache_and_still_run_on_a_miss(self):
+        reference = 'ci-gate-contract-reference'
+        readers = (
+            ('ci-policy', 'ci-lane-whitelist'),
+            ('no-panic-policy', 'check-no-panic-family'),
+            ('clippy-exceptions-policy', 'check-clippy-exceptions'),
+        )
+        for workflow, command in readers:
+            with self.subTest(workflow=workflow):
+                source = (ROOT / f'.github/workflows/{workflow}.yml').read_text()
+                body = dict(jobs(source))[command]
+                steps = body.split('\n      - ')
+                cache, = [s for s in steps if s.startswith('uses: Swatinem/rust-cache@')]
+                inputs = cache.split('\n        with:\n', 1)[1]
+                self.assertEqual([line.strip() for line in inputs.splitlines() if line.strip()],
+                                 [f'shared-key: {reference}', "save-if: 'false'"])
+                self.assertIn('fromJSON(steps.phase_budget_3.outputs.minutes', cache)
+                renewal, = [s for s in steps if 'id: phase_budget_4' in s]
+                check, = [s for s in steps if f'cargo xtask {command} ' in s]
+                self.assertLess(steps.index(cache), steps.index(renewal))
+                self.assertLess(steps.index(renewal), steps.index(check))
+                self.assertNotIn('cache-hit', body)
+                self.assertIn('fromJSON(steps.phase_budget_4.outputs.minutes', check)
+                self.assertIn('--strict', check)
+                self.assertNotIn('continue-on-error', check)
+
     def test_every_actual_check_context_is_isolated_from_observation(self):
         paths = [ROOT / '.github/workflows/ci.yml'] + [ROOT / f'.github/workflows/{name}.yml' for name in WORKFLOWS]
         templates = []
