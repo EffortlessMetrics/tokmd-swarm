@@ -1632,3 +1632,12 @@ fn live_selection_routes_native_asset_encoding_checks() -> Result<()> {
         "cargo test --locked -p tokmd-scan --test walk_git_path_encoding --verbose",
     )
 }
+
+#[test]
+fn shared_documentation_reader_selects_both_test_targets() -> Result<()> {
+    require_proof_once(
+        &["xtask/tests/support/docs.rs"],
+        "proof_control_plane",
+        "cargo test --locked -p xtask --test docs_schema_w72 --test docs_w43 --verbose",
+    )
+}

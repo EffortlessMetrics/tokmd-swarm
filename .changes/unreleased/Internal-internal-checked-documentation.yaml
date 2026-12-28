@@ -1,0 +1,3 @@
+component: Internal
+kind: internal
+body: "Check that the documented handoff and evidence packet schemas agree with the copies used in CLI tests. Reject oversized schema versions and report documentation fixture errors without panic exceptions."
