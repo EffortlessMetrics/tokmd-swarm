@@ -3,7 +3,7 @@
 use super::super::{COMPONENTS, KINDS};
 use super::{FRAGMENT_DIRECTORY, read};
 use crate::tasks::release_status::release_kind;
-use crate::tasks::version_consistency::load_workspace_version;
+use crate::tasks::version_consistency::{load_workspace_version, validate_citation};
 use anyhow::{Context, Result, ensure};
 use semver::Version;
 use std::collections::BTreeSet;
@@ -42,6 +42,7 @@ pub(super) fn render(root: &Path, latest: &Version, tag: &str) -> Result<String>
             );
         }
         let batch = read(&root.join(format!(".changes/{key}.md")))?;
+        validate_citation(root, key, Some(&batch))?;
         let narrative = stable_notes(root, key)?;
         categorized_changes(&batch)?;
         // Compare complete items. Interpreting the compatibility claims
@@ -344,6 +345,10 @@ mod tests {
         let tmp = sample()?;
         let root = tmp.path();
         workspace(root, "1.16.0")?;
+        fs::write(
+            root.join("CITATION.cff"),
+            "version: 1.16.0\ndate-released: 2026-12-01\n",
+        )?;
         let dir = root.join("docs").join("releases");
         fs::create_dir_all(&dir)?;
         let mut text = String::from("# tokmd 1.16.0\n\nA release for testing.\n");
@@ -393,6 +398,26 @@ mod tests {
         ensure!(actual.matches("A distinct fix.").count() == 1);
         fs::write(root.join("CHANGELOG.md"), "stale")?;
         ensure!(body(root, "v1.16.0").is_err());
+        Ok(())
+    }
+
+    #[test]
+    fn stable_body_requires_the_matching_citation_version_and_date() -> Result<()> {
+        let tmp = stable()?;
+        let root = tmp.path();
+        let path = root.join("CITATION.cff");
+        let original = body(root, "v1.16.0")?;
+        fs::remove_file(&path)?;
+        ensure!(body(root, "v1.16.0").is_err());
+        for (version, date) in [("1.15.0", "2026-12-01"), ("1.16.0", "2026-11-30")] {
+            fs::write(
+                &path,
+                format!("version: {version}\ndate-released: {date}\n"),
+            )?;
+            ensure!(body(root, "v1.16.0").is_err(), "{version} {date}");
+        }
+        fs::write(&path, "version: 1.16.0\ndate-released: '2026-12-01'\n")?;
+        ensure!(body(root, "v1.16.0")? == original);
         Ok(())
     }
 
@@ -676,6 +701,7 @@ mod tests {
             ".changie-version",
             "CHANGELOG.md",
             "Cargo.toml",
+            "CITATION.cff",
             "docs",
         ] {
             fs::rename(tmp.path().join(item), root.join(item))?;

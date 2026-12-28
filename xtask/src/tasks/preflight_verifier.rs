@@ -414,6 +414,7 @@ fn check_inputs(root: &Path, m: &Manifest) -> Result<()> {
         "Cargo.toml",
     ]);
     if m.release_kind == "stable" {
+        files.arg("CITATION.cff");
         let key = m.tag.strip_prefix('v').context("missing stable tag")?;
         for suffix in ["", "-readiness", "-ledger"] {
             files.arg(format!("docs/releases/{key}{suffix}.md"));
