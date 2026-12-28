@@ -413,18 +413,41 @@ fn proof_plan_report(policy: &ProofPolicy, args: &ProofArgs) -> Result<ProofPlan
 fn affected_plan_report(policy: &ProofPolicy, args: &ProofArgs) -> Result<ProofPlanReport> {
     let changed_files = changed_files(&args.base, &args.head)?;
     let affected = affected_report(policy, &args.base, &args.head, changed_files)?;
-    let commands = affected_commands(policy, &affected);
+    Ok(plan_from_affected(policy, affected))
+}
 
-    Ok(ProofPlanReport {
+fn plan_from_affected(policy: &ProofPolicy, affected: AffectedReport) -> ProofPlanReport {
+    let commands = affected_commands(policy, &affected);
+    ProofPlanReport {
         schema: "tokmd.proof_plan.v1".to_string(),
         ok: affected.ok,
-        profile: profile_name(args.profile).to_string(),
+        profile: profile_name(ProofProfile::Affected).to_string(),
         base: affected.base,
         head: affected.head,
         changed_files: affected.changed_files,
         commands: dedupe_commands(commands),
         unknown_files: affected.unknown_files,
-    })
+    }
+}
+
+pub(super) type AffectedPlanFiles = [(&'static str, Vec<u8>); 3];
+
+/// The preflight workflow writes each of these with the same pretty JSON
+/// serializer, without a trailing newline. Construct the plans without running them.
+pub(super) fn affected_plan_files(
+    policy: &ProofPolicy,
+    affected: AffectedReport,
+) -> Result<AffectedPlanFiles> {
+    let paths = serde_json::to_vec_pretty(&affected)?;
+    let plan = plan_from_affected(policy, affected);
+    Ok([
+        ("affected.json", paths),
+        ("proof-plan.json", serde_json::to_vec_pretty(&plan)?),
+        (
+            "proof-evidence.json",
+            serde_json::to_vec_pretty(&proof_evidence_plan(&plan))?,
+        ),
+    ])
 }
 
 fn affected_commands(policy: &ProofPolicy, affected: &AffectedReport) -> Vec<ProofPlanCommand> {

@@ -91,6 +91,11 @@ zero aggregator exit, and the same single passing v2 receipt bound to the
 requested commits, version, release kind and artifact name. A normal failing
 decision still uploads its receipt and logs. Release status separately
 verifies the hosted artifact and reaggregates the archived input.
+For a passing aggregate, [release status](release-status.md) also requires
+workspace test output and reproduces the three planning files from the exact
+commit range and source policy. Keep `affected.json`, `proof-plan.json` and
+`proof-evidence.json` unchanged in the archive. Planning records no executed
+coverage or mutation work.
 
 The optional boolean `bypass_cache` defaults to false on dispatch and in
 reusable calls. Set it to true to exercise the full proof without the Rust

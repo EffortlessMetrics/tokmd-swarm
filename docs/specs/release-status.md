@@ -215,6 +215,19 @@ Untracked or ignored files cannot supply a missing changelog, narrative,
 readiness record or ledger. A failed or unrun producer may have no body.
 The verifier keeps its non-passing result.
 
+For a pass, keep both commit objects, the intervening history and the source
+tree available locally. The affected base must be an exact ancestor with a
+different tree. The verifier reads the source commit's `ci/proof.toml` and
+recomputes the changed paths, including both sides of renames. Every path must
+map to a scope. The archived `affected.json`, `proof-plan.json` and
+`proof-evidence.json` must each match the regenerated file byte for byte.
+These are plans. The verifier never runs their commands or credits planned
+coverage and mutation entries as executed.
+
+The verifier reads each required command log and rejects an empty workspace
+test log for a passing aggregate. A successful formatter may produce no output.
+Log presence alone establishes neither suite counts nor command success.
+
 A successful preflight references the hosted run, attempt, job, artifact
 and digest. It establishes one release component. Publication, registry health,
 consumer proofs, aliases, finalization, and release completion still require

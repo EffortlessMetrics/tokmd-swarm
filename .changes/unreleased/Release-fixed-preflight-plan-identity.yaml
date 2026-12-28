@@ -1,0 +1,3 @@
+component: Release
+kind: fixed
+body: "Verify archived paths and plans against the selected commits and source policy, including on Git 2.27. Reject passing preflight evidence with an empty workspace test log."

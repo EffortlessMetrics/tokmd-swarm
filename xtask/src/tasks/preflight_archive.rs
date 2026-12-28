@@ -142,7 +142,7 @@ fn read_member(
     name: &str,
     limit: u64,
     output: &mut impl io::Write,
-) -> Result<()> {
+) -> Result<u64> {
     let member = archive
         .by_name(name)
         .with_context(|| format!("read preflight member {name}"))?;
@@ -153,7 +153,7 @@ fn read_member(
     );
     let actual = io::copy(&mut member.take(limit + 1), output)?;
     ensure!(actual == size, "inconsistent decompressed size for {name}");
-    Ok(())
+    Ok(actual)
 }
 
 /// Open either authenticated Actions ZIP with the same path, size and count bounds.
@@ -176,7 +176,7 @@ pub(super) fn verify_archive(
     blob: Vec<u8>,
     manifest: &Manifest,
     version: &str,
-    render: impl FnOnce() -> Result<String>,
+    render: impl FnOnce() -> Result<(String, super::AffectedPlanFiles)>,
 ) -> Result<Attempt> {
     let mut archive = open_archive(blob)?;
     let mut input = Vec::new();
@@ -211,7 +211,12 @@ pub(super) fn verify_archive(
     );
     for row in &receipt.required_commands {
         let name = format!("logs/{}.log", row.id);
-        read_member(&mut archive, &name, LOG_LIMIT, &mut io::sink())?;
+        let size = read_member(&mut archive, &name, LOG_LIMIT, &mut io::sink())?;
+        // The workspace test harness always emits output. Silent commands
+        // and placeholders in incomplete runs can legitimately have none.
+        if receipt.overall == CommandStatus::Passed && row.id == "workspace_tests" {
+            ensure!(size > 0, "empty workspace test log");
+        }
     }
     let state = match receipt.overall {
         CommandStatus::Passed => ReleaseState::Passed,
@@ -229,7 +234,20 @@ pub(super) fn verify_archive(
     }
     // A failing command may never have produced a body. For a pass, bind
     // the exact file, including its final newline, to the checked source.
-    let body = render()?;
+    let (body, plans) = render()?;
+    for (name, expected) in plans {
+        let mut bytes = Vec::new();
+        read_member(
+            &mut archive,
+            name,
+            u64::try_from(expected.len())?,
+            &mut bytes,
+        )?;
+        ensure!(
+            bytes == expected,
+            "archived {name} differs from the selected source range"
+        );
+    }
     let mut archived = Vec::new();
     read_member(
         &mut archive,

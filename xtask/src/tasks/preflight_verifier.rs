@@ -9,6 +9,7 @@ use serde::Deserialize;
 use serde_json::Value;
 
 use super::{ReleaseState, StateFact, state_fact};
+use crate::tasks::proof_plan::AffectedPlanFiles;
 
 #[path = "preflight_github.rs"]
 pub(super) mod github;
@@ -385,7 +386,67 @@ impl Attempt {
     }
 }
 
-fn checked_body(root: &Path, m: &Manifest) -> Result<String> {
+fn checked_plans(root: &Path, m: &Manifest) -> Result<AffectedPlanFiles> {
+    use crate::proof::{policy::parse_policy_str, validate::validate_policy};
+    use crate::tasks::{affected, proof_plan};
+
+    let git = |args: &[&str]| -> Result<Vec<u8>> {
+        let output = super::local_git_command(root, std::ffi::OsStr::new("git"))
+            .env("GIT_NO_LAZY_FETCH", "1")
+            .args(args)
+            .output()?;
+        ensure!(
+            output.status.success(),
+            "cannot reproduce preflight planning inputs"
+        );
+        Ok(output.stdout)
+    };
+    let base = m.affected_base_sha.as_str();
+    let head = m.source_sha.as_str();
+    ensure!(
+        String::from_utf8(git(&[
+            "rev-parse",
+            "--verify",
+            &format!("{base}^{{commit}}")
+        ])?)?
+        .trim_end()
+            == base,
+        "affected base must be an exact commit"
+    );
+    git(&["merge-base", "--is-ancestor", base, head])?;
+    let paths = affected::parse_diff_paths(git(&[
+        // The --no-relative flag requires Git 2.28.
+        "-c",
+        "diff.relative=false",
+        "diff",
+        "--no-ext-diff",
+        "--no-textconv",
+        "--no-renames",
+        "--name-only",
+        "-z",
+        base,
+        head,
+        "--",
+    ])?)?;
+    ensure!(!paths.is_empty(), "empty preflight range");
+
+    // Read the policy from the selected commit even when the caller's
+    // checkout has unrelated ignored or untracked files.
+    let bytes = git(&["cat-file", "blob", &format!("{head}:ci/proof.toml")])?;
+    let policy = parse_policy_str(std::str::from_utf8(&bytes)?)?;
+    ensure!(
+        validate_policy(&policy).is_empty(),
+        "invalid source proof policy"
+    );
+    let affected = affected::affected_report(&policy, base, head, paths)?;
+    ensure!(
+        affected.ok && affected.unknown_files.is_empty(),
+        "unmapped preflight paths"
+    );
+    proof_plan::affected_plan_files(&policy, affected)
+}
+
+fn checked_outputs(root: &Path, m: &Manifest) -> Result<(String, AffectedPlanFiles)> {
     use std::ffi::OsStr;
     let git = OsStr::new("git");
     ensure!(
@@ -394,7 +455,8 @@ fn checked_body(root: &Path, m: &Manifest) -> Result<String> {
         "release body source changed"
     );
     check_inputs(root, m)?;
-    crate::tasks::changelog::check::release_body(root, &m.tag)
+    let body = crate::tasks::changelog::check::release_body(root, &m.tag)?;
+    Ok((body, checked_plans(root, m)?))
 }
 
 fn check_inputs(root: &Path, m: &Manifest) -> Result<()> {
@@ -486,7 +548,7 @@ pub(super) fn observe_attempt(
     check_digest(&blob, &m.artifact_digest)?;
     let mut observed = preflight_archive::verify_archive(blob, m, version, || {
         let root = super::find_workspace_root(&std::env::current_dir()?)?;
-        checked_body(&root, m)
+        checked_outputs(&root, m)
     })
     .context("invalid preflight archive, receipt or command observations")?;
     let fact = &mut observed.fact;
