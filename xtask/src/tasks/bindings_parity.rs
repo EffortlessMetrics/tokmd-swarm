@@ -397,12 +397,15 @@ mod tests {
     }
 
     #[test]
-    fn manifest_parses_default_fixture() {
-        let repo_root = find_repo_root().expect("repo root");
+    fn manifest_parses_default_fixture() -> Result<()> {
+        let repo_root = find_repo_root()?;
         let manifest_path = repo_root.join(DEFAULT_MANIFEST);
-        let raw = fs::read_to_string(&manifest_path).expect("read manifest");
-        let manifest: Manifest = serde_json::from_str(&raw).expect("parse manifest");
+        let raw = fs::read_to_string(&manifest_path)
+            .with_context(|| format!("read {}", manifest_path.display()))?;
+        let manifest: Manifest =
+            serde_json::from_str(&raw).context("parse default parity manifest")?;
         assert_eq!(manifest.schema, MANIFEST_SCHEMA);
         assert!(!manifest.cases.is_empty());
+        Ok(())
     }
 }

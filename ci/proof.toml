@@ -308,6 +308,43 @@ mutation = false
 coverage = false
 
 [[scope]]
+name = "proof_validation_tests"
+kind = "rust"
+paths = [
+  "xtask/src/proof/validate.rs",
+  "ci/proof.toml",
+]
+packages = ["xtask"]
+proof = ["cargo test --locked -p xtask --bin xtask proof::validate::tests --verbose"]
+mutation = false
+coverage = false
+
+[[scope]]
+name = "bindings_parity_tests"
+kind = "rust"
+paths = [
+  "xtask/src/tasks/bindings_parity.rs",
+  "fixtures/bindings-parity/manifest.json",
+]
+packages = ["xtask"]
+proof = ["cargo test --locked -p xtask --bin xtask tasks::bindings_parity::tests --verbose"]
+mutation = false
+coverage = false
+
+[[scope]]
+name = "nix_source_tests"
+kind = "rust"
+paths = [
+  "xtask/tests/release_source_closure_w101.rs",
+  "flake.nix",
+  "fixtures/syntax/typescript/native_boundary.ts",
+]
+packages = ["xtask"]
+proof = ["cargo test --locked -p xtask --test release_source_closure_w101 --verbose"]
+mutation = false
+coverage = false
+
+[[scope]]
 name = "xtask_cli_tests"
 kind = "rust"
 paths = [
