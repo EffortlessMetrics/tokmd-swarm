@@ -1,0 +1,3 @@
+component: Internal
+kind: internal
+body: "Coverage receipts now reject directories in place of report files. Coverage and proof-policy tests read artifact metadata and policy fields with fallible helpers."

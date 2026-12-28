@@ -64,7 +64,7 @@ Current coverage outputs are:
 | `coverage.json` | Coverage workflow | `cargo-llvm-cov` JSON report exists for the workspace run. | It does not prove assertion quality or merge readiness. |
 | `coverage.txt` | Coverage workflow | Human-readable coverage report exists for the workspace run. | It is not a required proof verdict. |
 | `lcov.info` | Coverage workflow | LCOV report exists and may be uploaded to Codecov. | It does not imply Codecov accepted the upload. |
-| `target/coverage/coverage-receipt.json` | `cargo xtask coverage-receipt` | Non-empty coverage artifacts were checked and recorded as `tokmd.coverage_receipt.v1`. | It does not validate semantic adequacy of tests. |
+| `target/coverage/coverage-receipt.json` | `cargo xtask coverage-receipt` | Each of the three paths resolved to a nonempty regular file. The receipt records its kind, path and byte count. | It does not validate semantic adequacy of tests. |
 | `coverage-report` artifact | Coverage workflow | The coverage reports and receipt were uploaded for review. | It is not release evidence. |
 | `target/proof/executor-summary.json` | Proof executor | Selected scoped coverage commands executed or were skipped with explicit status. | It does not make scoped coverage required. |
 | `target/proof/executor-manifest.json` | Proof executor | Scoped coverage artifact inventory. | It does not replace source proof artifacts. |
@@ -76,9 +76,11 @@ Current coverage outputs are:
 coverage workflow. It is available even when coverage command failure prevents
 `coverage-receipt.json` from being generated.
 
-`coverage-receipt.json` owns only artifact-presence and metadata facts for
-successful whole-workspace coverage reports. It is not a wrapper for all
-coverage evidence and does not replace scoped executor receipts.
+For `tokmd.coverage_receipt.v1`, the writer follows file symlinks and
+checks metadata for all three inputs. A missing report, empty file or
+directory makes the command fail before it writes a receipt. Check the
+exit status before consuming the output. An earlier receipt can still
+exist at the same path. Use scoped executor receipts for scoped coverage.
 
 ## Compatibility
 
