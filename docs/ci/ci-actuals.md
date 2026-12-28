@@ -43,6 +43,30 @@ When the timing step runs, its log also records observed durations before
 the Rust report build. This log omits unsuccessful jobs and cannot
 replace a complete receipt or a full workflow occupancy measurement.
 
+The aggregate never waits for `Affected Proof Plan` (`affected-plan`, lane
+`affected_proof_plan`) or `Fast Proof Run (Advisory)` (`fast-proof-run`, lane
+`fast_proof_run_advisory`). The timing step samples these jobs during its
+existing lookup of the current run attempt. Only a completed success with
+a valid interval gets an observation such as
+`{"affected-plan":{"observed_result":"success","duration_seconds":82}}`.
+For these two keys the reader can add a row without a direct `needs` entry.
+A plain duration alone cannot add one. A direct result always takes precedence.
+
+The log lists proof jobs without a successful timing. They can be pending,
+skipped, unsuccessful or unavailable. In particular, a push normally omits
+both PR jobs. Check the same attempt in Actions to distinguish these cases.
+An absent row supplies no result or duration.
+
+For `build-macos`, the current lane is `build_macos_push`. The former
+`build_test_macos` alias remains readable.
+
+To reconcile the successful seconds with total CI job time, use the jobs
+from the same run attempt. Include the aggregate's own interval separately,
+along with any other executed jobs missing from the sidecar. A successful
+advisory job reports its duration even when an inner command failed. Check
+the command results before treating that run as proof. Concurrent jobs
+overlap, so summed job time can exceed elapsed workflow time.
+
 The shared `Publish Surface + Version consistency` job produces one
 `publish-plan` timing under the existing `publish_surface` lane ID.
 This includes the version check. Never count that duration twice.
@@ -62,19 +86,19 @@ evidence. PR Plan may later read recent successful `main` `ci-actuals`
 artifacts with `--actuals-dir` to report advisory learned estimate sources, but
 the required status remains `Tokmd Rust Result`. Hosted timing
 collection uses the read-only GitHub Actions jobs API for the current run
-attempt, maps successful job display names back to aggregate `needs` keys, and
+attempt, maps successful job display names back to job IDs, and
 records the first hosted runner label when GitHub exposes one. If that API
 lookup fails, or if a skipped, failed, cancelled, or incomplete job has no
-successful timing sample, the receipt still records `timing_status: "missing"`
-rather than inventing a duration.
+successful timing sample, a direct `needs` row still records
+`timing_status: "missing"` and a null duration.
 
-Each job row keeps the GitHub Actions aggregate `needs` key in `name` and
+Each job row keeps the GitHub Actions job ID in `name` and
 `summary_key`, then records a canonical `lane_id` and `aliases` array for later
 planner lookup. For example, `build` maps to `build_test_linux`, `mutation` maps
 to `mutation_required`, and hyphenated keys such as `docs-check` also expose
 their underscore-normalized alias.
 
-`selected` is execution telemetry derived from the aggregate job result:
+`selected` is execution telemetry derived from the job result.
 `success`, `failure`, and `cancelled` jobs are selected; `skipped` jobs are not.
 Skipped rows record `skip_reason` from an explicit job output when present, or
 `github_actions_condition_false` when GitHub only reports a skipped condition.

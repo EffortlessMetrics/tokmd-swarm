@@ -2452,12 +2452,22 @@ jobs:
               "Nix PR Package Gate": "nix-pr",
               "Mutation Testing": "mutation",
               "Feature Boundaries": "feature-boundaries",
+              "Affected Proof Plan": "affected-plan",
+              "Fast Proof Run (Advisory)": "fast-proof-run",
           }
 
+          # Neither proof job is a dependency. Only sample jobs that have
+          # already completed successfully in this run attempt.
+          observed_proofs = {"affected-plan", "fast-proof-run"}
+
           def parse_time(value):
-              if not value:
+              if not isinstance(value, str):
                   return None
-              return datetime.fromisoformat(value.replace("Z", "+00:00"))
+              try:
+                  instant = datetime.fromisoformat(value.replace("Z", "+00:00"))
+              except ValueError:
+                  return None
+              return instant if instant.tzinfo else None
 
           timings = {}
           page = 1
@@ -2474,12 +2484,16 @@ jobs:
                   if job.get("conclusion") != "success":
                       continue
                   need_key = job_name_to_need_key.get(job.get("name"))
+                  if not need_key or job.get("status") != "completed":
+                      continue
                   started = parse_time(job.get("started_at"))
                   completed = parse_time(job.get("completed_at"))
-                  if not need_key or not started or not completed:
+                  if not started or not completed or completed < started:
                       continue
-                  duration_seconds = max(0.0, (completed - started).total_seconds())
+                  duration_seconds = (completed - started).total_seconds()
                   record = {"duration_seconds": duration_seconds}
+                  if need_key in observed_proofs:
+                      record["observed_result"] = "success"
                   labels = job.get("labels") or []
                   runner = next((label for label in labels if isinstance(label, str) and label), None)
                   if runner:
@@ -2495,6 +2509,7 @@ jobs:
           print(f"CI timings sidecar written with {len(timings)} job(s)")
           seconds = {k: row["duration_seconds"] for k, row in timings.items()}
           print("Successful job seconds " + json.dumps(seconds, sort_keys=True))
+          print("Proof jobs without a successful timing " + json.dumps(sorted(observed_proofs - timings.keys())))
           PY
 
       - name: Allocate phase 5 budget

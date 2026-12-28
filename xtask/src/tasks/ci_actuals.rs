@@ -26,6 +26,7 @@ enum TimingInput {
 
 #[derive(Debug, Deserialize)]
 struct TimingObject {
+    observed_result: Option<String>,
     duration_seconds: Option<f64>,
     seconds: Option<f64>,
     queue_seconds: Option<f64>,
@@ -36,6 +37,7 @@ struct TimingObject {
 
 #[derive(Debug, Clone, PartialEq)]
 struct TimingRecord {
+    observed_result: Option<String>,
     duration_seconds: Option<f64>,
     queue_seconds: Option<f64>,
     actual_lem: Option<f64>,
@@ -132,11 +134,26 @@ pub fn run(args: CiActualsArgs) -> Result<()> {
 
 fn ci_actuals_receipt(root: &Path, args: &CiActualsArgs) -> Result<CiActualsReceipt> {
     let needs_path = resolve_path(root, &args.needs);
-    let needs: BTreeMap<String, NeedEntry> = read_json(&needs_path)?;
+    let mut needs: BTreeMap<String, NeedEntry> = read_json(&needs_path)?;
     let timings = match &args.timings {
         Some(path) => read_timings(&resolve_path(root, path))?,
         None => BTreeMap::new(),
     };
+
+    // These jobs run independently of the aggregate. A duration alone
+    // says nothing about the result. Direct needs always take precedence.
+    const PROOF_JOBS: [&str; 2] = ["affected-plan", "fast-proof-run"];
+    for name in PROOF_JOBS {
+        if let Some(sample) = timings.get(name)
+            && sample.observed_result.as_deref() == Some("success")
+            && sample.duration_seconds.is_some()
+        {
+            needs.entry(name.to_owned()).or_insert_with(|| NeedEntry {
+                result: Some("success".to_owned()),
+                outputs: BTreeMap::new(),
+            });
+        }
+    }
 
     let mut used_timings = BTreeSet::new();
     let mut missing_timing = Vec::new();
@@ -144,7 +161,12 @@ fn ci_actuals_receipt(root: &Path, args: &CiActualsArgs) -> Result<CiActualsRece
     let mut jobs = Vec::new();
 
     for (name, need) in needs {
-        let timing = timings.get(&name);
+        let timing = timings.get(&name).filter(|sample| {
+            !PROOF_JOBS.contains(&name.as_str())
+                || sample.observed_result.is_none()
+                || (sample.observed_result.as_deref() == Some("success")
+                    && need.result.as_deref() == Some("success"))
+        });
         if timing.is_some() {
             used_timings.insert(name.clone());
         }
@@ -373,6 +395,7 @@ fn read_timings(path: &Path) -> Result<BTreeMap<String, TimingRecord>> {
 fn timing_record(input: TimingInput) -> Result<TimingRecord> {
     let record = match input {
         TimingInput::Seconds(seconds) => TimingRecord {
+            observed_result: None,
             duration_seconds: Some(seconds),
             queue_seconds: None,
             actual_lem: None,
@@ -380,6 +403,7 @@ fn timing_record(input: TimingInput) -> Result<TimingRecord> {
             cache_hit: None,
         },
         TimingInput::Object(object) => TimingRecord {
+            observed_result: object.observed_result,
             duration_seconds: object.duration_seconds.or(object.seconds),
             queue_seconds: object.queue_seconds,
             actual_lem: object.actual_lem,

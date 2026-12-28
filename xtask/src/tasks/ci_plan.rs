@@ -1031,6 +1031,11 @@ pub(crate) fn actual_lane_keys(name: &str) -> Vec<String> {
     let normalized = name.replace('-', "_");
     keys.insert(normalized);
 
+    // Earlier v3 receipts advertised this macOS alias. Keep it alongside
+    // the current whitelist id without creating another timing sample.
+    if name == "build-macos" {
+        keys.insert("build_test_macos".to_string());
+    }
     if let Some(alias) = ci_needs_key_lane_alias(name) {
         keys.insert(alias.to_string());
     }
@@ -1047,7 +1052,9 @@ pub(crate) fn ci_needs_key_lane_alias(name: &str) -> Option<&'static str> {
         "msrv" => Some("msrv_check"),
         "build" => Some("build_test_linux"),
         "build-windows" => Some("build_test_windows"),
-        "build-macos" => Some("build_test_macos"),
+        "build-macos" | "build_test_macos" => Some("build_macos_push"),
+        "affected-plan" => Some("affected_proof_plan"),
+        "fast-proof-run" => Some("fast_proof_run_advisory"),
         "gate" => Some("quality_gate"),
         "deny" => Some("cargo_deny"),
         "wasm-compile" => Some("wasm_compile_test"),
@@ -2332,5 +2339,30 @@ mod tests {
                 hard_limit_lem: 125,
             },
         }
+    }
+
+    #[test]
+    fn proof_and_macos_actuals_seed_each_lane_once_per_successful_sample() -> Result<()> {
+        let temp = tempfile::tempdir()?;
+        fs::write(
+            temp.path().join("actuals.json"),
+            r#"{"jobs":[
+                {"name":"affected-plan","result":"success","duration_seconds":82},
+                {"name":"fast-proof-run","result":"success","duration_seconds":88},
+                {"name":"fast-proof-run","result":"skipped","duration_seconds":99},
+                {"name":"build-macos","result":"success","duration_seconds":120},
+                {"name":"build_test_macos","result":"success","duration_seconds":150}
+            ]}"#,
+        )?;
+        let samples = load_actuals(temp.path())?;
+        for (key, expected) in [
+            ("affected_proof_plan", vec![82.0]),
+            ("fast_proof_run_advisory", vec![88.0]),
+            ("build_macos_push", vec![120.0, 150.0]),
+            ("build_test_macos", vec![120.0, 150.0]),
+        ] {
+            assert_eq!(samples.get(key), Some(&expected), "{key}");
+        }
+        Ok(())
     }
 }
