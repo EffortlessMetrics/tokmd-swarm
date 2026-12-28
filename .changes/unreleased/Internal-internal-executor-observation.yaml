@@ -1,0 +1,3 @@
+component: Internal
+kind: internal
+body: "Reject inconsistent advisory executor receipts before collection. Isolate test files and retire 126 tooling exceptions."
