@@ -468,6 +468,10 @@ fn affected_commands(policy: &ProofPolicy, affected: &AffectedReport) -> Vec<Pro
     dedupe_commands(commands)
 }
 
+pub(super) fn coverage_output_path(scope: &str) -> String {
+    format!("target/proof/coverage/{}.lcov", artifact_name(scope))
+}
+
 fn coverage_command(policy: &ProofPolicy, scope: &AffectedScope) -> Option<ProofPlanCommand> {
     if !scope.coverage || !matches!(scope.kind, crate::proof::policy_ast::ScopeKind::Rust) {
         return None;
@@ -484,7 +488,7 @@ fn coverage_command(policy: &ProofPolicy, scope: &AffectedScope) -> Option<Proof
         .collect::<Vec<_>>()
         .join(" ");
     let tool = coverage_command_tool(policy);
-    let output_path = format!("target/proof/coverage/{}.lcov", artifact_name(&scope.name));
+    let output_path = coverage_output_path(&scope.name);
     let command =
         format!("{tool} {package_flags} --all-features --lcov --output-path {output_path}");
 
@@ -528,6 +532,17 @@ fn static_plan_report(profile: ProofProfile, base: &str, head: &str) -> ProofPla
         commands: static_profile_commands(profile),
         unknown_files: Vec::new(),
     }
+}
+
+// The affected plan adds only advisory coverage. Static profiles may
+// contribute required coverage, which never enters the advisory selection.
+pub(super) fn required_coverage_exclusions(profile: &str) -> Result<usize> {
+    let profile =
+        <ProofProfile as clap::ValueEnum>::from_str(profile, false).map_err(anyhow::Error::msg)?;
+    Ok(static_profile_commands(profile)
+        .iter()
+        .filter(|command| command.required && command.kind == "coverage")
+        .count())
 }
 
 fn static_profile_commands(profile: ProofProfile) -> Vec<ProofPlanCommand> {
@@ -1068,6 +1083,14 @@ fn proof_run_execution_guard_for(
     }
 }
 
+pub(super) fn proof_executor_enabled_reason(ci: bool) -> &'static str {
+    if ci {
+        "ci_explicit_opt_in_enabled"
+    } else {
+        "local_explicit_opt_in_enabled"
+    }
+}
+
 fn proof_executor_execution_guard_for(
     ci: bool,
     allow_ci_evidence_execution: bool,
@@ -1086,9 +1109,8 @@ fn proof_executor_execution_guard_for(
                 allow_ci_evidence_execution,
                 allow_local_evidence_execution,
             ) {
-                (true, true, _) => "ci_explicit_opt_in_enabled",
+                (true, true, _) | (false, _, true) => proof_executor_enabled_reason(ci),
                 (true, false, _) => "ci_requires_--allow-ci-evidence-execution",
-                (false, _, true) => "local_explicit_opt_in_enabled",
                 (false, true, false) => "not_ci_execution_context",
                 (false, false, false) => "local_requires_--allow-local-evidence-execution",
             };
@@ -1285,7 +1307,7 @@ fn executor_manifest_command(
     entry: &ProofExecutorEntry,
 ) -> ProofExecutorManifestCommand {
     ProofExecutorManifestCommand {
-        id: executor_command_id(index, entry),
+        id: executor_command_id(index, &entry.scope, &entry.kind),
         index: index + 1,
         scope: entry.scope.clone(),
         kind: entry.kind.clone(),
@@ -1298,12 +1320,12 @@ fn executor_manifest_command(
     }
 }
 
-fn executor_command_id(index: usize, entry: &ProofExecutorEntry) -> String {
+pub(super) fn executor_command_id(index: usize, scope: &str, kind: &str) -> String {
     format!(
         "{:04}-{}-{}",
         index + 1,
-        artifact_name(&entry.scope),
-        artifact_name(&entry.kind)
+        artifact_name(scope),
+        artifact_name(kind)
     )
 }
 
