@@ -177,26 +177,24 @@ proptest! {
         }
     }
 
-    /// Test that invalid JSON in args returns proper error envelope.
+    /// Malformed JSON and valid non-object JSON must both fail before settings parsing.
     #[test]
     fn prop_invalid_json_returns_error_envelope(
         invalid_json in strings_matching("[^\\{\\[][^:]*|\\{[^}]*|\\[.*")
     ) {
-        let result = run_json("lang", &invalid_request(invalid_json?));
-        let envelope = checked_envelope(&result)?;
-
-        // Invalid JSON should produce error envelope
+        let request = invalid_request(invalid_json?);
         prop_assert!(
-            envelope["ok"] == false,
-            "Invalid JSON input must produce error envelope"
+            !matches!(serde_json::from_str::<Value>(&request), Ok(Value::Object(_))),
+            "invalid-request generator produced an object: {:?}",
+            request
         );
 
-        // Error should indicate invalid_json
-        let code = envelope["error"]["code"].as_str().unwrap_or("");
-        prop_assert!(
-            code == "invalid_json" || code == "invalid_settings",
-            "Invalid JSON should produce invalid_json or invalid_settings error, got: {}",
-            code
+        let result = run_json("lang", &request);
+        let envelope = checked_envelope(&result)?;
+        prop_assert_eq!(envelope.get("ok"), Some(&Value::Bool(false)));
+        prop_assert_eq!(
+            envelope.pointer("/error/code").and_then(Value::as_str),
+            Some("invalid_json")
         );
     }
 
