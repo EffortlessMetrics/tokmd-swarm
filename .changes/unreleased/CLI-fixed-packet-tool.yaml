@@ -1,0 +1,3 @@
+component: CLI
+kind: fixed
+body: "The packet tool now declares its required generate subcommand and nonempty list of paths. Regenerate bindings from tokmd tools and pass command as the first token after packet."

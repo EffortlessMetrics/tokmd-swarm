@@ -103,6 +103,13 @@ When supplying `diff.refs`, pass exactly two strings. The named
 `from` and `to` pair is a separate invocation. Required path arrays need
 at least one item. The CLI still checks relationships between arguments.
 
+The v2 `packet` tool requires `command` set to `"generate"` and a nonempty
+`paths` array. Version 1 listed no parameters for this tool. Regenerate
+bindings that still show an empty parameter list. Pass `command` immediately
+after `packet`, followed by options and then the paths. Map the string
+`out` to `--output-dir` (`--out` is an alias). Keep `context_budget`
+as a string. Pass `no_syntax: true` to skip optional syntax evidence.
+
 Only `jsonschema` renders JSON defaults. The raw `clap` dump retains the
 first CLI default as text and records the fixed `positional_arity` for
 `diff.refs`. OpenAI and Anthropic outputs keep their provider

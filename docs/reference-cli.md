@@ -1908,6 +1908,12 @@ the `analyze` request `{"inputs":["src"],"no_git":true}` maps to
 arguments. Use `tokmd tools --format jsonschema` to check the contract
 version before generating bindings for a provider.
 
+For the `packet` tool, map `command` to a subcommand and `paths` to
+positional inputs. For example, `{"command":"generate","base":"main","out":"review","paths":["src"]}`
+maps to `tokmd packet generate --base main --output-dir review src`.
+Choose a base that exists in the repository and check `status` and
+`warnings` in `review/manifest.json` for partial results.
+
 **Examples**:
 ```bash
 # Generate OpenAI-compatible function schema
