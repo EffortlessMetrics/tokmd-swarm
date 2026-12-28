@@ -1,0 +1,3 @@
+component: Internal
+kind: internal
+body: "Count each identified CI lane timing once per attempt. Ignore inconsistent cost samples and preserve the hard budget check on overflow."
