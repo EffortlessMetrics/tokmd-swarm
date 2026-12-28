@@ -86,17 +86,20 @@ pub fn parse_rust_landmarks(source: &str) -> Result<RustAstShadow, RustAstError>
 #[must_use]
 pub fn extract_rust_facts(root: Node<'_>, source: &str) -> SyntaxFacts {
     let mut facts = SyntaxFacts::default();
-    visit_syntax_node(root, source, &mut facts);
+    visit_syntax_node(root, source, false, &mut facts);
     facts.normalize();
     facts
 }
 
-fn visit_syntax_node(node: Node<'_>, source: &str, facts: &mut SyntaxFacts) {
+fn visit_syntax_node(node: Node<'_>, source: &str, linkage: bool, facts: &mut SyntaxFacts) {
     match node.kind() {
-        "function_item" => push_rust_symbol(node, source, "function", facts),
-        "struct_item" => push_rust_symbol(node, source, "struct", facts),
-        "enum_item" => push_rust_symbol(node, source, "enum", facts),
-        "trait_item" => push_rust_symbol(node, source, "trait", facts),
+        "function_item" => {
+            let linked = linkage || has_inner_linkage(node, source);
+            push_rust_symbol(node, source, "function", linked, facts);
+        }
+        "struct_item" => push_rust_symbol(node, source, "struct", false, facts),
+        "enum_item" => push_rust_symbol(node, source, "enum", false, facts),
+        "trait_item" => push_rust_symbol(node, source, "trait", false, facts),
         "use_declaration" => push_rust_import(node, source, facts),
         "call_expression" => push_rust_call(node, source, facts),
         "macro_invocation" => push_rust_macro(node, source, facts),
@@ -107,20 +110,42 @@ fn visit_syntax_node(node: Node<'_>, source: &str, facts: &mut SyntaxFacts) {
         _ => {}
     }
 
+    // Outer attributes are siblings. Keep them only for the next item in this
+    // list, across other attributes and comments, without rescanning siblings.
+    let mut next_linkage = false;
     let mut cursor = node.walk();
     for child in node.named_children(&mut cursor) {
-        visit_syntax_node(child, source, facts);
+        visit_syntax_node(child, source, next_linkage, facts);
+        match child.kind() {
+            "attribute_item" => next_linkage |= is_linkage_attribute(child, source),
+            "line_comment" | "block_comment" => {}
+            _ => next_linkage = false,
+        }
     }
 }
 
-fn push_rust_symbol(node: Node<'_>, source: &str, kind: &str, facts: &mut SyntaxFacts) {
+fn push_rust_symbol(
+    node: Node<'_>,
+    source: &str,
+    kind: &str,
+    linkage: bool,
+    facts: &mut SyntaxFacts,
+) {
     let name = node
         .child_by_field_name("name")
         .and_then(|name| node_text_checked(source, name))
         .map(compact_text)
         .or_else(|| first_identifier_text(node, source))
         .unwrap_or_else(|| "<anonymous>".to_owned());
-    let exported = is_public_surface(node, source);
+    let abi = direct_child(node, "function_modifiers")
+        .and_then(|modifiers| direct_child(modifiers, "extern_modifier"));
+    let exported = linkage || abi.is_some() || direct_child(node, "visibility_modifier").is_some();
+    let ffi_entry = linkage
+        || abi.is_some_and(|modifier| {
+            // An omitted ABI on an extern function defaults to C.
+            direct_child(modifier, "string_literal")
+                .is_none_or(|abi| matches!(node_text(source, abi), "\"C\"" | "\"system\""))
+        });
     let span = SyntaxSpan::from_node(node);
 
     facts.symbols.push(SyntaxSymbol {
@@ -130,7 +155,7 @@ fn push_rust_symbol(node: Node<'_>, source: &str, kind: &str, facts: &mut Syntax
         exported,
         public_surface: exported,
         parameters: function_parameters(node, source),
-        ffi_entry: is_ffi_entry(node, source),
+        ffi_entry,
     });
 
     if exported {
@@ -336,8 +361,10 @@ fn attribute_text_is_cfg_test(source: &str, attribute: Node<'_>) -> bool {
 fn nearest_guard(mut node: Node<'_>) -> Option<Node<'_>> {
     for _ in 0..8 {
         node = node.parent()?;
-        if matches!(node.kind(), "if_expression" | "match_expression") {
-            return Some(node);
+        match node.kind() {
+            "if_expression" | "match_expression" => return Some(node),
+            "function_item" => return None,
+            _ => {}
         }
     }
     None
@@ -454,21 +481,60 @@ fn compact_text(text: &str) -> String {
     }
 }
 
-fn is_public_surface(node: Node<'_>, source: &str) -> bool {
-    let text = node_text(source, node);
-    text.contains("pub ")
-        || text.contains("pub(")
-        || text.contains("extern \"")
-        || text.contains("#[no_mangle]")
-        || text.contains("#[export_name")
+fn direct_child<'tree>(node: Node<'tree>, kind: &str) -> Option<Node<'tree>> {
+    let mut cursor = node.walk();
+    node.named_children(&mut cursor)
+        .find(|child| child.kind() == kind)
 }
 
-fn is_ffi_entry(node: Node<'_>, source: &str) -> bool {
-    let text = node_text(source, node);
-    text.contains("extern \"C\"")
-        || text.contains("extern \"system\"")
-        || text.contains("#[no_mangle]")
-        || text.contains("#[export_name")
+fn has_inner_linkage(function: Node<'_>, source: &str) -> bool {
+    let Some(body) = function.child_by_field_name("body") else {
+        return false;
+    };
+    let mut cursor = body.walk();
+    for child in body.named_children(&mut cursor) {
+        match child.kind() {
+            "inner_attribute_item" if is_linkage_attribute(child, source) => return true,
+            "inner_attribute_item" | "line_comment" | "block_comment" => {}
+            _ => break,
+        }
+    }
+    false
+}
+
+fn is_linkage_attribute(item: Node<'_>, source: &str) -> bool {
+    let Some(attribute) = direct_child(item, "attribute") else {
+        return false;
+    };
+    let Some(name) = attribute.named_child(0) else {
+        return false;
+    };
+    let spelling = |token| {
+        let text = node_text(source, token);
+        text.strip_prefix("r#").unwrap_or(text)
+    };
+    match spelling(name) {
+        "no_mangle" => attribute.named_child_count() == 1,
+        "export_name" => attribute.child_by_field_name("value").is_some(),
+        "unsafe" => {
+            // Rust 2024 wraps these names in #[unsafe(...)]. Check the
+            // immediate tokens only, never strings or nested cfg_attr payloads.
+            let Some(args) = attribute.child_by_field_name("arguments") else {
+                return false;
+            };
+            let mut cursor = args.walk();
+            let mut tokens = args
+                .children(&mut cursor)
+                .filter(|token| !token.is_extra())
+                .map(spelling);
+            matches!(
+                (tokens.next(), tokens.next(), tokens.next()),
+                (Some("("), Some("no_mangle"), Some(")"))
+                    | (Some("("), Some("export_name"), Some("="))
+            )
+        }
+        _ => false,
+    }
 }
 
 fn function_parameters(node: Node<'_>, source: &str) -> Vec<String> {

@@ -285,9 +285,9 @@ When a file contains parser-detected panic seams, `panic_seam_summary` is an obj
 
 | Field | Meaning |
 | --- | --- |
-| `entry_symbol` | Lexically containing public/API-ish symbol, when detectable. |
-| `public_surface` | Seam sits inside a public/API-ish symbol. Not interprocedural reachability. |
-| `guard_status` | `guarded` when nearby `if`/`match` guard evidence wraps the seam line; otherwise `unguarded`. |
+| `entry_symbol` | Innermost recognized symbol whose line and byte-column range contains the entire seam, when detectable. |
+| `public_surface` | The containing symbol has a public surface hint. This is a lexical observation. |
+| `guard_status` | `guarded` when guard evidence encloses the whole seam within the same recognized owner, otherwise `unguarded`. |
 | `input_source` | `parameter`, `constant`, `internal`, `js_arg_suspect` (FFI/export entry + parameter hint), or `unknown`. |
 | `input_hints` | Parameter or identifier hints extracted from syntax evidence. |
 | `failure_mode` | Advisory abort/OOB/capacity/assertion classification. |
@@ -369,6 +369,18 @@ The Python first slice populates:
 
 ### Lexical exports
 
+In Rust, a declaration's own visibility modifier (including restricted
+visibility) marks a lexical export. Functions also count when they have an
+`extern` modifier or an attached `no_mangle` or `export_name` attribute,
+including the `unsafe(...)` forms. The adapter checks outer attributes and
+direct inner attributes at the start of the function body.
+Linkage attributes, `extern "C"`,
+`extern "system"` and implicit C (`extern fn`) set the FFI entry hint.
+ABI matching uses the literal source spellings above. The adapter does not
+evaluate string escapes or `cfg_attr` or prove external reachability.
+A public field, a callback type, an inline example or a nested declaration
+does not confer visibility on its owner.
+
 A local declaration stays in `symbols`. TypeScript and TSX exports stop at
 function bodies, variable initializers and object literals. Parentheses, type
 assertions, `satisfies`, non-null assertions and generic instantiation preserve
@@ -393,7 +405,9 @@ declarations, kind and name, and a range with one-based lines and UTF-8
 byte columns. The end is exclusive. Repeated method names have separate
 ranges. The tests check LF and CRLF inputs, repeated serialization, and
 deliberately incorrect owners and visibility. The counts describe only these
-three fixtures. Run them with
+three fixtures. Three Rust examples separately pin 30 declarations, their
+exports and the functions carrying FFI hints. A fourth checks the owners,
+guards and input hints of eight assertions on shared lines. Run them with
 `cargo test --locked -p xtask --test ast_export_ownership`.
 
 ## Compatibility
