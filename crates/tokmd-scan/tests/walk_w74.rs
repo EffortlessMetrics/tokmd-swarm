@@ -18,10 +18,14 @@ use tokmd_scan::walk::{file_size, license_candidates, list_files};
 fn make_repo() -> anyhow::Result<Option<tempfile::TempDir>> {
     let repo = tempfile::tempdir()?;
     let root = repo.path();
-    let version = fixture_git::git_in(root).arg("--version").output();
-    if !version.is_ok_and(|out| out.status.success()) {
-        return Ok(None);
-    }
+    let version = match fixture_git::git_in(root).arg("--version").output() {
+        Err(err) if err.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+        result => result.context("run git --version for the walk fixture")?,
+    };
+    anyhow::ensure!(
+        version.status.success(),
+        "git --version failed: {version:?}"
+    );
 
     fixture_git::run(root, &["init"]);
     fixture_git::run(root, &["config", "user.email", "w74@test.com"]);

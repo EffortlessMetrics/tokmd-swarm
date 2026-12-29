@@ -268,7 +268,10 @@ fn scan_is_deterministic_same_input() -> Result<()> {
     write_file(&dir, "b.rs", "fn b() {}\n")?;
     write_file(&dir, "c.py", "x = 1\n")?;
 
-    let opts = default_opts();
+    let opts = ScanOptions {
+        no_ignore: true,
+        ..default_opts()
+    };
     let path = dir.path().to_path_buf();
     let r1 = scan(std::slice::from_ref(&path), &opts)?;
     let r2 = scan(&[path], &opts)?;

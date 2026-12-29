@@ -213,7 +213,10 @@ fn scan_is_deterministic_blanks() -> Result<()> {
 
 #[test]
 fn scan_determinism_language_set() -> Result<()> {
-    let opts = default_opts();
+    let opts = ScanOptions {
+        no_ignore: true,
+        ..default_opts()
+    };
     let paths = vec![crate_src()];
 
     let r1 = scan(&paths, &opts)?;

@@ -4,6 +4,9 @@
 //! symlink behavior, empty directories, file extension filtering,
 //! asset categorization, deterministic ordering, and property-based tests.
 
+#[path = "support/inventory.rs"]
+mod inventory;
+
 #[path = "support/git.rs"]
 mod fixture_git;
 
@@ -21,10 +24,8 @@ fn tmpdir() -> std::io::Result<tempfile::TempDir> {
 
 /// Create a non-git temp directory (no `.git` so fallback walker is used).
 fn non_git_dir() -> std::io::Result<tempfile::TempDir> {
-    let d = tmpdir()?;
-    // Ensure no .git dir exists
-    let _ = fs::remove_dir_all(d.path().join(".git"));
-    Ok(d)
+    // A fresh TempDir is empty. Never remove a directory to prepare this fixture.
+    tmpdir()
 }
 
 fn write(dir: &Path, name: &str, content: &str) -> std::io::Result<()> {
@@ -448,8 +449,29 @@ fn license_mixed_license_and_metadata_sorted_independently() {
 // ============================================================================
 
 #[test]
+fn fixed_inventory_isolated_from_parent_ignore_rules() -> anyhow::Result<()> {
+    let ancestor = tmpdir()?;
+    write(ancestor.path(), ".ignore", "!*\nmasked.txt\n")?;
+    let normal = tempfile::tempdir_in(ancestor.path())?;
+    let (_parent, isolated) = inventory::fixed_tree_in(ancestor.path())?;
+    for root in [normal.path(), isolated.path()] {
+        write(root, "visible.txt", "visible")?;
+        write(root, "masked.txt", "masked")?;
+    }
+    assert_eq!(
+        list_files(normal.path(), None)?,
+        [PathBuf::from("visible.txt")]
+    );
+    assert_eq!(
+        list_files(isolated.path(), None)?,
+        [PathBuf::from("masked.txt"), PathBuf::from("visible.txt")]
+    );
+    Ok(())
+}
+
+#[test]
 fn walk_results_sorted_deterministically() -> anyhow::Result<()> {
-    let dir = non_git_dir()?;
+    let (_parent, dir) = inventory::fixed_tree()?;
     write(dir.path(), "zebra.txt", "z")?;
     write(dir.path(), "apple.txt", "a")?;
     write(dir.path(), "mango.txt", "m")?;
@@ -484,7 +506,7 @@ fn walk_results_sorted_with_nested_dirs() -> anyhow::Result<()> {
 
 #[test]
 fn walk_deterministic_across_runs() -> anyhow::Result<()> {
-    let dir = non_git_dir()?;
+    let (_parent, dir) = inventory::fixed_tree()?;
     for i in 0..10 {
         write(dir.path(), &format!("f{i}.txt"), "x")?;
     }
@@ -627,7 +649,7 @@ mod properties {
     proptest! {
         #[test]
         fn walk_file_count_within_max(max in 0usize..20) {
-            let dir = non_git_dir()?;
+            let (_parent, dir) = inventory::fixed_tree()?;
             for i in 0..10 {
                 write(dir.path(), &format!("f{i}.txt"), "x")?;
             }
@@ -638,7 +660,7 @@ mod properties {
 
         #[test]
         fn walk_all_paths_relative(count in 1usize..10) {
-            let dir = non_git_dir()?;
+            let (_parent, dir) = inventory::fixed_tree()?;
             for i in 0..count {
                 write(dir.path(), &format!("f{i}.txt"), "x")?;
             }
@@ -651,7 +673,7 @@ mod properties {
 
         #[test]
         fn walk_deterministic_order(count in 1usize..15) {
-            let dir = non_git_dir()?;
+            let (_parent, dir) = inventory::fixed_tree()?;
             for i in 0..count {
                 write(dir.path(), &format!("f{i}.txt"), "x")?;
             }
@@ -663,7 +685,7 @@ mod properties {
 
         #[test]
         fn walk_results_always_sorted(count in 1usize..15) {
-            let dir = non_git_dir()?;
+            let (_parent, dir) = inventory::fixed_tree()?;
             for i in 0..count {
                 write(dir.path(), &format!("file_{i}.txt"), "x")?;
             }

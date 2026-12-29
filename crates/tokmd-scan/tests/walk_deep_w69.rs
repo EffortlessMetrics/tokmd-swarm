@@ -4,20 +4,12 @@
 //! detection, file_size, max-file limits, hidden file handling, gitignore
 //! respect, and determinism.
 
+#[path = "support/inventory.rs"]
+mod inventory;
+
 use std::fs;
 use std::path::{Path, PathBuf};
 use tokmd_scan::walk::{file_size, license_candidates, list_files};
-
-// ── helpers ─────────────────────────────────────────────────────────────
-
-fn sorted_names(files: &[PathBuf]) -> Vec<String> {
-    let mut v: Vec<String> = files
-        .iter()
-        .map(|p| p.to_string_lossy().replace('\\', "/"))
-        .collect();
-    v.sort();
-    v
-}
 
 // =========================================================================
 // 1. list_files – basic discovery
@@ -94,13 +86,14 @@ fn list_files_max_exceeds_file_count() -> anyhow::Result<()> {
 
 #[test]
 fn list_files_deterministic_ordering() -> anyhow::Result<()> {
-    let dir = tempfile::tempdir()?;
+    let (_parent, dir) = inventory::fixed_tree()?;
     for name in ["z.rs", "a.rs", "m.rs", "b.rs"] {
         fs::write(dir.path().join(name), "x")?;
     }
-    let a = sorted_names(&list_files(dir.path(), None)?);
-    let b = sorted_names(&list_files(dir.path(), None)?);
-    assert_eq!(a, ["a.rs", "b.rs", "m.rs", "z.rs"]);
+    let a = list_files(dir.path(), None)?;
+    let b = list_files(dir.path(), None)?;
+    let expected = ["a.rs", "b.rs", "m.rs", "z.rs"].map(PathBuf::from);
+    assert_eq!(a, expected);
     assert_eq!(a, b, "listing must be deterministic");
     Ok(())
 }

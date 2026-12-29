@@ -1,3 +1,3 @@
 component: Internal
 kind: internal
-body: "Report scan fixture failures with their test results and select complete scan test targets when a source file changes."
+body: "Report fixture failures in scan tests and isolate known inventories from parent ignore rules. Check the order returned by the walker and select complete scan test targets."

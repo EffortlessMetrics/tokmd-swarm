@@ -3,6 +3,9 @@
 //! Covers scan execution, language detection, line counting accuracy,
 //! config flag mapping, embedded-language handling, and edge cases.
 
+#[path = "support/inventory.rs"]
+mod inventory;
+
 use std::fs;
 use std::path::PathBuf;
 
@@ -746,26 +749,28 @@ mod properties {
 
         #[test]
         fn line_sum_always_equals_total(opts in arb_scan_options()) {
-            let dir = TempDir::new()?;
+            let (_parent, dir) = inventory::fixed_tree()?;
             fs::write(dir.path().join("main.py"), "# c\nx = 1\n\ny = 2\n")?;
-            if let Ok(langs) = scan(&[dir.path().to_path_buf()], &opts) {
-                for lang in langs.values() {
-                    let sum = lang.code + lang.blanks + lang.comments;
-                    prop_assert_eq!(sum, lang.lines());
-                }
-            }
+            let langs = scan(&[dir.path().to_path_buf()], &opts).map_err(|err| TestCaseError::fail(err.to_string()))?;
+            let lang = langs.get(&tokei::LanguageType::Python).ok_or_else(|| TestCaseError::fail("expected a Python scan result"))?;
+            prop_assert_eq!(lang.reports.len(), 1);
+            prop_assert_eq!(lang.code, 2);
+            prop_assert_eq!(lang.lines(), 4);
+            let sum = lang.code + lang.blanks + lang.comments;
+            prop_assert_eq!(sum, lang.lines());
         }
 
         #[test]
         fn code_fields_sum_correctly(opts in arb_scan_options()) {
-            let dir = TempDir::new()?;
+            let (_parent, dir) = inventory::fixed_tree()?;
             fs::write(dir.path().join("f.rs"), "fn f() {}\n")?;
-            if let Ok(langs) = scan(&[dir.path().to_path_buf()], &opts) {
-                for lang in langs.values() {
-                    let sum = lang.code + lang.blanks + lang.comments;
-                    prop_assert_eq!(sum, lang.lines());
-                }
-            }
+            let langs = scan(&[dir.path().to_path_buf()], &opts).map_err(|err| TestCaseError::fail(err.to_string()))?;
+            let lang = langs.get(&tokei::LanguageType::Rust).ok_or_else(|| TestCaseError::fail("expected a Rust scan result"))?;
+            prop_assert_eq!(lang.reports.len(), 1);
+            prop_assert_eq!(lang.code, 1);
+            prop_assert_eq!(lang.lines(), 1);
+            let sum = lang.code + lang.blanks + lang.comments;
+            prop_assert_eq!(sum, lang.lines());
         }
     }
 }

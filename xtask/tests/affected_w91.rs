@@ -1683,6 +1683,11 @@ fn runner_scratch_modules_select_their_exact_unit_suites() -> Result<()> {
 #[test]
 fn scan_changes_select_complete_unit_and_integration_targets() -> Result<()> {
     require_proof_once(
+        &["crates/tokmd-scan/tests/support/inventory.rs"],
+        "scan_inventory_fixtures",
+        "cargo test --locked -p tokmd-scan --all-features --test scan_contract_w64 --test walk_contract_w64 --test walk_deep --test walk_deep_w38 --test walk_deep_w48 --test walk_deep_w69 --test walk_depth_w63 --verbose",
+    )?;
+    require_proof_once(
         &[
             "crates/tokmd-scan/src/ignore_patterns.rs",
             "crates/tokmd-scan/src/lib.rs",
@@ -1759,6 +1764,7 @@ fn similarly_named_model_tests_do_not_select_scan_test_targets() -> Result<()> {
         .and_then(serde_json::Value::as_array)
         .context("model test scopes")?;
     for owner in [
+        "scan_inventory_fixtures",
         "scan_unit_tests",
         "scan_integration_tests",
         "walk_integration_tests",

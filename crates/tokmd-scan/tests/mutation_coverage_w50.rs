@@ -125,7 +125,10 @@ fn config_mode_none_scans_successfully() {
 
 #[test]
 fn scan_is_deterministic() -> anyhow::Result<()> {
-    let args = default_scan_options();
+    let args = ScanOptions {
+        no_ignore: true,
+        ..default_scan_options()
+    };
     let r1 = scan(&[crate_src()], &args)?;
     let r2 = scan(&[crate_src()], &args)?;
 

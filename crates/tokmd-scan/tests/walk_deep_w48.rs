@@ -4,6 +4,9 @@
 //! handling, hidden file behavior, symlink handling, asset detection,
 //! property-based determinism, and edge cases.
 
+#[path = "support/inventory.rs"]
+mod inventory;
+
 #[path = "support/git.rs"]
 mod fixture_git;
 
@@ -407,7 +410,7 @@ mod properties {
             seed in any::<u64>()
         ) {
             let _ = seed;
-            let dir = tempfile::tempdir()?;
+            let (_parent, dir) = super::inventory::fixed_tree()?;
             for i in 0..file_count {
                 // Use reverse naming to stress sort
                 let name = format!("file_{:02}.txt", file_count - i);
@@ -425,7 +428,7 @@ mod properties {
 
         #[test]
         fn walk_deterministic_across_calls(file_count in 1usize..10) {
-            let dir = tempfile::tempdir()?;
+            let (_parent, dir) = super::inventory::fixed_tree()?;
             for i in 0..file_count {
                 fs::write(dir.path().join(format!("f{i}.rs")), "x")?;
             }

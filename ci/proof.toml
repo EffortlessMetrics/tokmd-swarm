@@ -1342,6 +1342,19 @@ coverage = true
 # Keep the existing path and Git obligations. Filtered cases and similarly
 # named tokmd-model targets do not exercise these whole tokmd-scan binaries.
 [[scope]]
+name = "scan_inventory_fixtures"
+kind = "rust"
+paths = [
+  "crates/tokmd-scan/tests/support/inventory.rs",
+]
+packages = ["tokmd-scan"]
+proof = [
+  "cargo test --locked -p tokmd-scan --all-features --test scan_contract_w64 --test walk_contract_w64 --test walk_deep --test walk_deep_w38 --test walk_deep_w48 --test walk_deep_w69 --test walk_depth_w63 --verbose",
+]
+mutation = false
+coverage = false
+
+[[scope]]
 name = "scan_unit_tests"
 kind = "rust"
 paths = [

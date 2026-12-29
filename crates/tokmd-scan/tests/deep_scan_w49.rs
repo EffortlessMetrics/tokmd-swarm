@@ -16,6 +16,13 @@ use tokmd_types::ConfigMode;
 // Helpers
 // ---------------------------------------------------------------------------
 
+fn inventory_opts() -> ScanOptions {
+    ScanOptions {
+        no_ignore: true,
+        ..default_opts()
+    }
+}
+
 fn default_opts() -> ScanOptions {
     ScanOptions {
         excluded: vec![],
@@ -222,8 +229,8 @@ fn deterministic_code_lines() -> Result<()> {
     write_file(&dir, "b.rs", "fn b() { let y = 2; }\n")?;
 
     let paths = vec![dir.path().to_path_buf()];
-    let r1 = scan(&paths, &default_opts())?;
-    let r2 = scan(&paths, &default_opts())?;
+    let r1 = scan(&paths, &inventory_opts())?;
+    let r2 = scan(&paths, &inventory_opts())?;
     let c1 = r1
         .get(&tokei::LanguageType::Rust)
         .context("missing Rust scan result")?
@@ -243,8 +250,8 @@ fn deterministic_language_set() -> Result<()> {
     write_file(&dir, "b.py", "x = 1\n")?;
 
     let paths = vec![dir.path().to_path_buf()];
-    let r1 = scan(&paths, &default_opts())?;
-    let r2 = scan(&paths, &default_opts())?;
+    let r1 = scan(&paths, &inventory_opts())?;
+    let r2 = scan(&paths, &inventory_opts())?;
     let k1: Vec<_> = r1.keys().collect();
     let k2: Vec<_> = r2.keys().collect();
     assert_eq!(k1.len(), 2);
@@ -264,8 +271,8 @@ fn deterministic_comment_and_blank_counts() -> Result<()> {
     )?;
 
     let paths = vec![dir.path().to_path_buf()];
-    let r1 = scan(&paths, &default_opts())?;
-    let r2 = scan(&paths, &default_opts())?;
+    let r1 = scan(&paths, &inventory_opts())?;
+    let r2 = scan(&paths, &inventory_opts())?;
     let rust1 = r1
         .get(&tokei::LanguageType::Rust)
         .context("missing Rust scan result")?;
@@ -285,8 +292,8 @@ fn deterministic_report_count() -> Result<()> {
     write_file(&dir, "c.rs", "fn c() {}\n")?;
 
     let paths = vec![dir.path().to_path_buf()];
-    let r1 = scan(&paths, &default_opts())?;
-    let r2 = scan(&paths, &default_opts())?;
+    let r1 = scan(&paths, &inventory_opts())?;
+    let r2 = scan(&paths, &inventory_opts())?;
     assert_eq!(
         r1.get(&tokei::LanguageType::Rust)
             .context("missing Rust scan result")?
@@ -332,7 +339,7 @@ proptest! {
             fs::write(&path, snippet)?;
         }
 
-        let langs = scan(&[dir.path().to_path_buf()], &default_opts()).map_err(|err| TestCaseError::fail(err.to_string()))?;
+        let langs = scan(&[dir.path().to_path_buf()], &inventory_opts()).map_err(|err| TestCaseError::fail(err.to_string()))?;
         let rust = langs.get(&tokei::LanguageType::Rust).ok_or_else(|| TestCaseError::fail("expected Rust reports"))?;
         prop_assert_eq!(rust.reports.len(), snippets.len());
         for report in &rust.reports {

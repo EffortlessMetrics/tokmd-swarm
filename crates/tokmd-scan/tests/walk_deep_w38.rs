@@ -4,6 +4,9 @@
 //! ignore pattern handling, symlink behavior, empty directories,
 //! path normalization, and edge cases.
 
+#[path = "support/inventory.rs"]
+mod inventory;
+
 use anyhow::Context as _;
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -149,7 +152,7 @@ fn list_files_output_is_sorted() -> anyhow::Result<()> {
 
 #[test]
 fn list_files_deterministic_across_calls() -> anyhow::Result<()> {
-    let dir = tempfile::tempdir()?;
+    let (_parent, dir) = inventory::fixed_tree()?;
     for i in 0..8 {
         fs::write(dir.path().join(format!("f{i}.rs")), format!("// {i}"))?;
     }

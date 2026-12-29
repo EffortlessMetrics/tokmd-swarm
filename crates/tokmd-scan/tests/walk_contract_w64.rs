@@ -3,6 +3,9 @@
 //! Covers filesystem traversal, license detection, file sizing, determinism,
 //! and edge-case behaviour of the public API surface.
 
+#[path = "support/inventory.rs"]
+mod inventory;
+
 use anyhow::Context as _;
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -170,7 +173,7 @@ fn list_files_is_sorted() -> anyhow::Result<()> {
 
 #[test]
 fn list_files_repeated_calls_identical() -> anyhow::Result<()> {
-    let dir = non_git_dir()?;
+    let (_parent, dir) = inventory::fixed_tree()?;
     for i in 0..8 {
         write_file(&dir, &format!("f{i}.txt"), "x")?;
     }

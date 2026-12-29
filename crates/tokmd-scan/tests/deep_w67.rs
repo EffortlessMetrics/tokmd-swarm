@@ -202,7 +202,10 @@ fn deterministic_scan_multiple_languages() -> Result<()> {
     write_file(&dir, "main.rs", "fn main() {}\n")?;
     write_file(&dir, "config.toml", "[package]\nname = \"test\"\n")?;
 
-    let opts = default_opts();
+    let opts = ScanOptions {
+        no_ignore: true,
+        ..default_opts()
+    };
     let r1 = scan(&[dir.path().to_path_buf()], &opts)?;
     let r2 = scan(&[dir.path().to_path_buf()], &opts)?;
 

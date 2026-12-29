@@ -20,6 +20,13 @@ use tokmd_types::ConfigMode;
 // Helpers
 // ---------------------------------------------------------------------------
 
+fn inventory_opts() -> ScanOptions {
+    ScanOptions {
+        no_ignore: true,
+        ..default_opts()
+    }
+}
+
 fn default_opts() -> ScanOptions {
     ScanOptions {
         excluded: vec![],
@@ -166,12 +173,20 @@ fn given_multi_language_tree_when_scanned_twice_then_language_keys_identical() -
     write_file(&tmp, "lib.py", "def lib():\n    pass\n")?;
     write_file(&tmp, "app.js", "function app() {}\n")?;
 
-    let r1 = scan(&[tmp.path().to_path_buf()], &default_opts())?;
-    let r2 = scan(&[tmp.path().to_path_buf()], &default_opts())?;
+    let r1 = scan(&[tmp.path().to_path_buf()], &inventory_opts())?;
+    let r2 = scan(&[tmp.path().to_path_buf()], &inventory_opts())?;
 
     let keys1: Vec<_> = r1.keys().copied().collect();
     let keys2: Vec<_> = r2.keys().copied().collect();
 
+    assert_eq!(keys1.len(), 3);
+    for expected in [
+        tokei::LanguageType::Rust,
+        tokei::LanguageType::Python,
+        tokei::LanguageType::JavaScript,
+    ] {
+        assert!(r1.contains_key(&expected), "missing {expected:?}");
+    }
     assert_eq!(keys1, keys2, "language key ordering must be deterministic");
     Ok(())
 }
@@ -182,9 +197,17 @@ fn given_same_temp_tree_when_scanned_twice_then_code_counts_identical() -> Resul
     write_file(&tmp, "a.rs", "fn a() {}\nfn b() {}\nfn c() {}\n")?;
     write_file(&tmp, "d.rs", "fn d() {}\n")?;
 
-    let r1 = scan(&[tmp.path().to_path_buf()], &default_opts())?;
-    let r2 = scan(&[tmp.path().to_path_buf()], &default_opts())?;
+    let r1 = scan(&[tmp.path().to_path_buf()], &inventory_opts())?;
+    let r2 = scan(&[tmp.path().to_path_buf()], &inventory_opts())?;
 
+    for result in [&r1, &r2] {
+        let rust = result
+            .get(&tokei::LanguageType::Rust)
+            .context("missing Rust fixture")?;
+        assert_eq!(result.len(), 1);
+        assert_eq!(rust.reports.len(), 2);
+        assert_eq!(rust.code, 4);
+    }
     for (lang, data1) in r1.iter() {
         let data2 = r2
             .get(lang)

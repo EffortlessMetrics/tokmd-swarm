@@ -17,6 +17,13 @@ use tokmd_types::ConfigMode;
 // Helpers
 // ---------------------------------------------------------------------------
 
+fn inventory_opts() -> ScanOptions {
+    ScanOptions {
+        no_ignore: true,
+        ..default_opts()
+    }
+}
+
 fn default_opts() -> ScanOptions {
     ScanOptions {
         excluded: vec![],
@@ -374,7 +381,7 @@ fn scan_result_children_map_exists() -> Result<()> {
 fn languages_iterator_is_deterministic() -> Result<()> {
     let dir = temp_multi_lang()?;
     let path = dir.path().to_path_buf();
-    let opts = default_opts();
+    let opts = inventory_opts();
 
     let langs1 = scan(std::slice::from_ref(&path), &opts)?;
     let langs2 = scan(&[path], &opts)?;
@@ -536,7 +543,7 @@ fn empty_directory_is_a_valid_scan_root() -> Result<()> {
 fn determinism_same_dir_same_result() -> Result<()> {
     let dir = temp_multi_lang()?;
     let path = dir.path().to_path_buf();
-    let opts = default_opts();
+    let opts = inventory_opts();
 
     let r1 = scan(std::slice::from_ref(&path), &opts)?;
     let r2 = scan(&[path], &opts)?;
@@ -566,7 +573,7 @@ fn determinism_same_dir_same_result() -> Result<()> {
 fn determinism_repeated_three_times() -> Result<()> {
     let dir = temp_rust_file("fn f() { let x = 1; }\n// comment\n\n")?;
     let path = dir.path().to_path_buf();
-    let opts = default_opts();
+    let opts = inventory_opts();
 
     let mut codes = Vec::new();
     for _ in 0..3 {
@@ -689,14 +696,12 @@ mod properties {
                 code.push('\n');
             }
             fs::write(dir.path().join("gen.rs"), &code)?;
-            let langs = scan(&[dir.path().to_path_buf()], &default_opts()).map_err(|err| TestCaseError::fail(err.to_string()))?;
-            for lang in langs.values() {
-                // All metrics must be non-negative (they're usize, but verify > 0 logic)
-                let _ = lang.code;
-                let _ = lang.comments;
-                let _ = lang.blanks;
-                prop_assert!(lang.lines() == lang.code + lang.comments + lang.blanks);
-            }
+            let langs = scan(&[dir.path().to_path_buf()], &inventory_opts()).map_err(|err| TestCaseError::fail(err.to_string()))?;
+            let rust = langs.get(&tokei::LanguageType::Rust).ok_or_else(|| TestCaseError::fail("expected a Rust scan result"))?;
+            prop_assert_eq!(rust.code, lines);
+            prop_assert_eq!(rust.comments, 0);
+            prop_assert_eq!(rust.blanks, blanks);
+            prop_assert_eq!(rust.lines(), rust.code + rust.comments + rust.blanks);
         }
 
         #[test]
@@ -707,12 +712,13 @@ mod properties {
                 code.push_str(&format!("fn f{i}() {{}}\n"));
             }
             fs::write(dir.path().join("gen.rs"), &code)?;
-            let opts = default_opts();
+            let opts = inventory_opts();
             let r1 = scan(&[dir.path().to_path_buf()], &opts).map_err(|err| TestCaseError::fail(err.to_string()))?;
             let r2 = scan(&[dir.path().to_path_buf()], &opts).map_err(|err| TestCaseError::fail(err.to_string()))?;
 
             let rust1 = r1.get(&tokei::LanguageType::Rust).ok_or_else(|| TestCaseError::fail("expected a Rust scan result"))?;
             let rust2 = r2.get(&tokei::LanguageType::Rust).ok_or_else(|| TestCaseError::fail("expected a Rust scan result"))?;
+            prop_assert_eq!(rust1.code, n);
             prop_assert_eq!(rust1.code, rust2.code);
             prop_assert_eq!(rust1.comments, rust2.comments);
             prop_assert_eq!(rust1.blanks, rust2.blanks);
@@ -726,7 +732,7 @@ mod properties {
                 src.push_str(&format!("// comment {i}\nfn f{i}() {{}}\n\n"));
             }
             fs::write(dir.path().join("gen.rs"), &src)?;
-            let langs = scan(&[dir.path().to_path_buf()], &default_opts()).map_err(|err| TestCaseError::fail(err.to_string()))?;
+            let langs = scan(&[dir.path().to_path_buf()], &inventory_opts()).map_err(|err| TestCaseError::fail(err.to_string()))?;
             let rust = langs.get(&tokei::LanguageType::Rust).ok_or_else(|| TestCaseError::fail("expected a Rust scan result"))?;
             prop_assert_eq!(
                 rust.lines(),
@@ -743,10 +749,10 @@ mod properties {
                 src.push_str(&format!("fn f{i}() {{}}\n"));
             }
             fs::write(dir.path().join("gen.rs"), &src)?;
-            let langs = scan(&[dir.path().to_path_buf()], &default_opts()).map_err(|err| TestCaseError::fail(err.to_string()))?;
-            for lang in langs.values() {
-                prop_assert!(lang.code <= lang.lines(), "code <= total lines");
-            }
+            let langs = scan(&[dir.path().to_path_buf()], &inventory_opts()).map_err(|err| TestCaseError::fail(err.to_string()))?;
+            let rust = langs.get(&tokei::LanguageType::Rust).ok_or_else(|| TestCaseError::fail("expected a Rust scan result"))?;
+            prop_assert_eq!(rust.code, n);
+            prop_assert!(rust.code <= rust.lines(), "code <= total lines");
         }
 
         #[test]
@@ -755,7 +761,7 @@ mod properties {
             for i in 0..n {
                 fs::write(dir.path().join(format!("f{i}.rs")), format!("fn f{i}() {{}}\n"))?;
             }
-            let langs = scan(&[dir.path().to_path_buf()], &default_opts()).map_err(|err| TestCaseError::fail(err.to_string()))?;
+            let langs = scan(&[dir.path().to_path_buf()], &inventory_opts()).map_err(|err| TestCaseError::fail(err.to_string()))?;
             let rust = langs.get(&tokei::LanguageType::Rust).ok_or_else(|| TestCaseError::fail("expected a Rust scan result"))?;
             prop_assert_eq!(rust.reports.len(), n, "one report per file");
         }

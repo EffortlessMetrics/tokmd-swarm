@@ -1,5 +1,8 @@
 //! Deep tests for tokmd-scan walk helpers filesystem traversal.
 
+#[path = "support/inventory.rs"]
+mod inventory;
+
 use std::fs;
 use std::path::{Path, PathBuf};
 use tokmd_scan::walk::{file_size, license_candidates, list_files};
@@ -124,7 +127,7 @@ fn list_files_sorted_output() -> anyhow::Result<()> {
 
 #[test]
 fn list_files_deterministic_repeated_calls() -> anyhow::Result<()> {
-    let dir = tempfile::tempdir()?;
+    let (_parent, dir) = inventory::fixed_tree()?;
     for i in 0..5 {
         fs::write(dir.path().join(format!("f{i}.rs")), format!("// {i}"))?;
     }
