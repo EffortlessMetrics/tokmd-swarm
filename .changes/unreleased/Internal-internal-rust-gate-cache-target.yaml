@@ -1,0 +1,3 @@
+component: Internal
+kind: internal
+body: "Cache dependencies from the active Rust gate target and report whether the restore was an exact hit."

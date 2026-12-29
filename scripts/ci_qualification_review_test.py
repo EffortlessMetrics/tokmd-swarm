@@ -119,6 +119,71 @@ class ReviewRegressions(unittest.TestCase):
         self.assertIn('uses: EffortlessMetrics/ub-review@', review)
         self.assertIn('tool-bundle: core', review)
 
+    def test_rust_gate_cache_only_manages_the_selected_cargo_target(self):
+        gate = dict(jobs((ROOT / '.github/workflows/ci.yml').read_text()))['tokmd-rust-result']
+        allocate = block(gate, 'Allocate cache budget')
+        restore = block(gate, 'Restore Rust build cache (best effort)')
+        # Extra directories are archived verbatim. Only the workspace target
+        # receives rust-cache's dependency cleanup before the main-branch save.
+        self.assertNotIn('cache-directories:', restore)
+        inputs = [line.strip() for line in restore.split('        with:\n', 1)[1].splitlines()
+                  if line.strip() and not line.lstrip().startswith('#')]
+        self.assertCountEqual(inputs, [
+            'workspaces: . -> ${{ steps.cache_budget.outputs.target }}',
+            'key: dependencies-v1',
+            "save-if: ${{ github.ref == 'refs/heads/main' }}",
+        ])
+        self.assertIn('continue-on-error: true', restore)
+        self.assertIn('fromJSON(steps.cache_budget.outputs.minutes', restore)
+        self.assertIn("steps.cache_budget.outcome == 'success'", restore)
+        workspace = self.root / 'work' / 'checkout'
+        (workspace / 'scripts').mkdir(parents=True)
+        shutil.copyfile(ROOT / 'scripts/ci_budget.py', workspace / 'scripts/ci_budget.py')
+        temp = self.root / 'runner temp'
+        for route, expected in [
+            ('Use larger writable target dir on GitHub-hosted overflow', temp / 'target'),
+            ('Use workspace gate target on self-hosted', workspace / 'target/ci-gate'),
+        ]:
+            with self.subTest(route=route):
+                output, environment = self.root / 'output', self.root / 'env'
+                output.unlink(missing_ok=True)
+                environment.unlink(missing_ok=True)
+                env = dict(os.environ, GITHUB_WORKSPACE=str(workspace), RUNNER_TEMP=str(temp),
+                           GITHUB_ENV=str(environment), GITHUB_OUTPUT=str(output),
+                           CI_BUDGET_MONO_NS=str(time.monotonic_ns() + 600 * 10**9))
+                subprocess.run(['bash', '-e', '-c', step_script(gate, route)],
+                               cwd=workspace, env=env, check=True, timeout=3)
+                env.update(line.split('=', 1) for line in environment.read_text().splitlines())
+                subprocess.run(['bash', '-e', '-c', script(allocate)],
+                               cwd=workspace, env=env, check=True, timeout=3)
+                values = dict(line.split('=', 1) for line in output.read_text().splitlines())
+                self.assertEqual(values['minutes'], '5')
+                self.assertEqual(env['CARGO_TARGET_DIR'], str(expected))
+                self.assertEqual(values['target'], os.path.relpath(expected, workspace))
+
+    def test_rust_cache_summary_requires_an_exact_hit(self):
+        gate = dict(jobs((ROOT / '.github/workflows/ci.yml').read_text()))['tokmd-rust-result']
+        record = block(gate, 'Record cache outcome')
+        self.assertIn('if: always()', record)
+        self.assertIn('CACHE_OUTCOME: ${{ steps.rust_cache.outcome }}', record)
+        self.assertIn('CACHE_HIT: ${{ steps.rust_cache.outputs.cache-hit }}', record)
+        for outcome, hit, expected in [
+            ('success', 'true', 'exact hit'),
+            ('success', 'false', 'exact match unavailable'),
+            ('success', '', 'exact match unavailable'),
+            ('failure', 'true', 'exact match unavailable'),
+            ('skipped', '', 'exact match unavailable'),
+            ('cancelled', '', 'exact match unavailable'),
+        ]:
+            with self.subTest(outcome=outcome, hit=hit):
+                summary = self.root / 'summary'
+                summary.write_text('')
+                env = dict(os.environ, GITHUB_STEP_SUMMARY=str(summary),
+                           CACHE_OUTCOME=outcome, CACHE_HIT=hit)
+                subprocess.run(['bash', '-e', '-c', script(record)],
+                               cwd=self.root, env=env, check=True, timeout=3)
+                self.assertIn(f'Rust cache: {expected}', summary.read_text())
+
     def test_live_gate_restores_reference_dependencies_without_requiring_a_hit(self):
         policy = dict(jobs((ROOT / '.github/workflows/ci-policy.yml').read_text()))
         reference = 'ci-gate-contract-reference'
