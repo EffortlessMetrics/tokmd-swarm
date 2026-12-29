@@ -6,7 +6,7 @@
 use std::fs;
 use std::path::PathBuf;
 
-use anyhow::Result;
+use anyhow::{Context, Result};
 use tempfile::TempDir;
 use tokmd_scan::scan;
 use tokmd_settings::ScanOptions;
@@ -34,12 +34,14 @@ fn crate_src() -> PathBuf {
 }
 
 /// Write a file inside `dir`, creating intermediate directories as needed.
-fn write_file(dir: &TempDir, rel: &str, content: &str) {
+fn write_file(dir: &TempDir, rel: &str, content: &str) -> Result<()> {
     let path = dir.path().join(rel);
     if let Some(parent) = path.parent() {
-        fs::create_dir_all(parent).expect("create parent dirs");
+        fs::create_dir_all(parent)
+            .with_context(|| format!("create fixture directory {}", parent.display()))?;
     }
-    fs::write(&path, content).expect("write test file");
+    fs::write(&path, content).with_context(|| format!("write fixture {}", path.display()))?;
+    Ok(())
 }
 
 // ===========================================================================
@@ -79,13 +81,13 @@ fn scan_with_config_mode_none() -> Result<()> {
 #[test]
 fn exclude_pattern_filters_files() -> Result<()> {
     let dir = TempDir::new()?;
-    write_file(&dir, "keep.rs", "fn main() {}\n");
-    write_file(&dir, "vendor/dep.rs", "fn dep() {}\n");
+    write_file(&dir, "keep.rs", "fn main() {}\n")?;
+    write_file(&dir, "vendor/dep.rs", "fn dep() {}\n")?;
 
     let mut opts = default_opts();
     opts.excluded = vec!["vendor".to_string()];
     let langs = scan(&[dir.path().to_path_buf()], &opts)?;
-    let rust = langs.get(&tokei::LanguageType::Rust).expect("Rust");
+    let rust = langs.get(&tokei::LanguageType::Rust).context("Rust")?;
     // Only keep.rs should be counted (1 report)
     assert_eq!(rust.reports.len(), 1, "vendor/ should be excluded");
     Ok(())
@@ -94,14 +96,14 @@ fn exclude_pattern_filters_files() -> Result<()> {
 #[test]
 fn multiple_exclude_patterns() -> Result<()> {
     let dir = TempDir::new()?;
-    write_file(&dir, "main.rs", "fn main() {}\n");
-    write_file(&dir, "gen/auto.rs", "fn auto() {}\n");
-    write_file(&dir, "third_party/ext.rs", "fn ext() {}\n");
+    write_file(&dir, "main.rs", "fn main() {}\n")?;
+    write_file(&dir, "gen/auto.rs", "fn auto() {}\n")?;
+    write_file(&dir, "third_party/ext.rs", "fn ext() {}\n")?;
 
     let mut opts = default_opts();
     opts.excluded = vec!["gen".to_string(), "third_party".to_string()];
     let langs = scan(&[dir.path().to_path_buf()], &opts)?;
-    let rust = langs.get(&tokei::LanguageType::Rust).expect("Rust");
+    let rust = langs.get(&tokei::LanguageType::Rust).context("Rust")?;
     assert_eq!(rust.reports.len(), 1, "only main.rs should survive");
     Ok(())
 }
@@ -109,13 +111,13 @@ fn multiple_exclude_patterns() -> Result<()> {
 #[test]
 fn glob_exclude_pattern() -> Result<()> {
     let dir = TempDir::new()?;
-    write_file(&dir, "app.rs", "fn app() {}\n");
-    write_file(&dir, "app_test.rs", "fn test() {}\n");
+    write_file(&dir, "app.rs", "fn app() {}\n")?;
+    write_file(&dir, "app_test.rs", "fn test() {}\n")?;
 
     let mut opts = default_opts();
     opts.excluded = vec!["*_test.rs".to_string()];
     let langs = scan(&[dir.path().to_path_buf()], &opts)?;
-    let rust = langs.get(&tokei::LanguageType::Rust).expect("Rust");
+    let rust = langs.get(&tokei::LanguageType::Rust).context("Rust")?;
     assert_eq!(rust.reports.len(), 1);
     Ok(())
 }
@@ -127,7 +129,7 @@ fn glob_exclude_pattern() -> Result<()> {
 #[test]
 fn scan_returns_language_stats_for_pure_rust() -> Result<()> {
     let langs = scan(&[crate_src()], &default_opts())?;
-    let rust = langs.get(&tokei::LanguageType::Rust).expect("Rust");
+    let rust = langs.get(&tokei::LanguageType::Rust).context("Rust")?;
     assert!(rust.code > 0, "Rust should have code lines");
     assert!(rust.lines() > 0, "Rust should have total lines");
     Ok(())
@@ -147,7 +149,7 @@ fn scan_html_with_embedded_produces_children() -> Result<()> {
 </body>
 </html>
 "#,
-    );
+    )?;
     let langs = scan(&[dir.path().to_path_buf()], &default_opts())?;
     let html = langs.get(&tokei::LanguageType::Html);
     assert!(html.is_some(), "HTML should be detected");
@@ -162,7 +164,7 @@ fn scan_result_children_are_accessible() -> Result<()> {
         &dir,
         "index.html",
         "<html><head><style>h1 { font-size: 2em; }</style></head><body></body></html>\n",
-    );
+    )?;
     let langs = scan(&[dir.path().to_path_buf()], &default_opts())?;
     // We just verify children map is accessible without panic
     for lang in langs.values() {
@@ -178,15 +180,15 @@ fn scan_result_children_are_accessible() -> Result<()> {
 #[test]
 fn deterministic_scan_same_dir_twice() -> Result<()> {
     let dir = TempDir::new()?;
-    write_file(&dir, "a.rs", "fn a() {}\n");
-    write_file(&dir, "b.rs", "fn b() { let x = 1; }\n");
+    write_file(&dir, "a.rs", "fn a() {}\n")?;
+    write_file(&dir, "b.rs", "fn b() { let x = 1; }\n")?;
 
     let opts = default_opts();
     let r1 = scan(&[dir.path().to_path_buf()], &opts)?;
     let r2 = scan(&[dir.path().to_path_buf()], &opts)?;
 
-    let rust1 = r1.get(&tokei::LanguageType::Rust).expect("Rust r1");
-    let rust2 = r2.get(&tokei::LanguageType::Rust).expect("Rust r2");
+    let rust1 = r1.get(&tokei::LanguageType::Rust).context("Rust r1")?;
+    let rust2 = r2.get(&tokei::LanguageType::Rust).context("Rust r2")?;
     assert_eq!(rust1.code, rust2.code, "code lines must be identical");
     assert_eq!(rust1.comments, rust2.comments);
     assert_eq!(rust1.blanks, rust2.blanks);
@@ -197,8 +199,8 @@ fn deterministic_scan_same_dir_twice() -> Result<()> {
 #[test]
 fn deterministic_scan_multiple_languages() -> Result<()> {
     let dir = TempDir::new()?;
-    write_file(&dir, "main.rs", "fn main() {}\n");
-    write_file(&dir, "config.toml", "[package]\nname = \"test\"\n");
+    write_file(&dir, "main.rs", "fn main() {}\n")?;
+    write_file(&dir, "config.toml", "[package]\nname = \"test\"\n")?;
 
     let opts = default_opts();
     let r1 = scan(&[dir.path().to_path_buf()], &opts)?;
@@ -207,6 +209,9 @@ fn deterministic_scan_multiple_languages() -> Result<()> {
     // Same set of detected languages
     let keys1: Vec<_> = r1.keys().collect();
     let keys2: Vec<_> = r2.keys().collect();
+    assert_eq!(keys1.len(), 2);
+    assert!(r1.contains_key(&tokei::LanguageType::Rust));
+    assert!(r1.contains_key(&tokei::LanguageType::Toml));
     assert_eq!(keys1, keys2, "detected languages must be identical");
     Ok(())
 }
@@ -218,13 +223,17 @@ fn deterministic_code_and_comment_counts() -> Result<()> {
         &dir,
         "lib.rs",
         "// comment\nfn foo() {}\n\n// another\nfn bar() {}\n",
-    );
+    )?;
     let opts = default_opts();
     let r1 = scan(&[dir.path().to_path_buf()], &opts)?;
     let r2 = scan(&[dir.path().to_path_buf()], &opts)?;
 
-    let rust1 = r1.get(&tokei::LanguageType::Rust).unwrap();
-    let rust2 = r2.get(&tokei::LanguageType::Rust).unwrap();
+    let rust1 = r1
+        .get(&tokei::LanguageType::Rust)
+        .context("missing Rust scan result")?;
+    let rust2 = r2
+        .get(&tokei::LanguageType::Rust)
+        .context("missing Rust scan result")?;
     assert_eq!(rust1.code, rust2.code);
     assert_eq!(rust1.comments, rust2.comments);
     assert_eq!(rust1.blanks, rust2.blanks);
@@ -248,7 +257,7 @@ fn empty_directory_produces_empty_languages() -> Result<()> {
 #[test]
 fn directory_with_only_blanks_has_zero_code() -> Result<()> {
     let dir = TempDir::new()?;
-    write_file(&dir, "empty.rs", "\n\n\n\n");
+    write_file(&dir, "empty.rs", "\n\n\n\n")?;
     let langs = scan(&[dir.path().to_path_buf()], &default_opts())?;
     let rust = langs.get(&tokei::LanguageType::Rust);
     if let Some(r) = rust {
@@ -272,12 +281,12 @@ fn nonexistent_path_errors() {
 #[test]
 fn hidden_files_excluded_by_default() -> Result<()> {
     let dir = TempDir::new()?;
-    write_file(&dir, "visible.rs", "fn vis() {}\n");
-    write_file(&dir, ".hidden.rs", "fn hid() {}\n");
+    write_file(&dir, "visible.rs", "fn vis() {}\n")?;
+    write_file(&dir, ".hidden.rs", "fn hid() {}\n")?;
 
     let opts = default_opts();
     let langs = scan(&[dir.path().to_path_buf()], &opts)?;
-    let rust = langs.get(&tokei::LanguageType::Rust).expect("Rust");
+    let rust = langs.get(&tokei::LanguageType::Rust).context("Rust")?;
     // By default hidden files should be excluded (1 file)
     assert_eq!(rust.reports.len(), 1, "hidden file should be excluded");
     Ok(())
@@ -286,13 +295,13 @@ fn hidden_files_excluded_by_default() -> Result<()> {
 #[test]
 fn hidden_flag_includes_hidden_files() -> Result<()> {
     let dir = TempDir::new()?;
-    write_file(&dir, "visible.rs", "fn vis() {}\n");
-    write_file(&dir, ".hidden.rs", "fn hid() {}\n");
+    write_file(&dir, "visible.rs", "fn vis() {}\n")?;
+    write_file(&dir, ".hidden.rs", "fn hid() {}\n")?;
 
     let mut opts = default_opts();
     opts.hidden = true;
     let langs = scan(&[dir.path().to_path_buf()], &opts)?;
-    let rust = langs.get(&tokei::LanguageType::Rust).expect("Rust");
+    let rust = langs.get(&tokei::LanguageType::Rust).context("Rust")?;
     assert_eq!(
         rust.reports.len(),
         2,
@@ -304,12 +313,12 @@ fn hidden_flag_includes_hidden_files() -> Result<()> {
 #[test]
 fn hidden_directory_excluded_by_default() -> Result<()> {
     let dir = TempDir::new()?;
-    write_file(&dir, "main.rs", "fn main() {}\n");
-    write_file(&dir, ".secret/internal.rs", "fn secret() {}\n");
+    write_file(&dir, "main.rs", "fn main() {}\n")?;
+    write_file(&dir, ".secret/internal.rs", "fn secret() {}\n")?;
 
     let opts = default_opts();
     let langs = scan(&[dir.path().to_path_buf()], &opts)?;
-    let rust = langs.get(&tokei::LanguageType::Rust).expect("Rust");
+    let rust = langs.get(&tokei::LanguageType::Rust).context("Rust")?;
     assert_eq!(
         rust.reports.len(),
         1,
@@ -325,7 +334,7 @@ fn hidden_directory_excluded_by_default() -> Result<()> {
 #[test]
 fn doc_strings_as_comments_changes_counts() -> Result<()> {
     let dir = TempDir::new()?;
-    write_file(&dir, "lib.rs", "/// A doc comment\nfn documented() {}\n");
+    write_file(&dir, "lib.rs", "/// A doc comment\nfn documented() {}\n")?;
     let mut opts_normal = default_opts();
     opts_normal.treat_doc_strings_as_comments = false;
 
@@ -344,7 +353,7 @@ fn doc_strings_as_comments_changes_counts() -> Result<()> {
 #[test]
 fn no_ignore_flags_accept_without_error() -> Result<()> {
     let dir = TempDir::new()?;
-    write_file(&dir, "src.rs", "fn src() {}\n");
+    write_file(&dir, "src.rs", "fn src() {}\n")?;
 
     let mut opts = default_opts();
     opts.no_ignore = true;
@@ -360,15 +369,15 @@ fn no_ignore_flags_accept_without_error() -> Result<()> {
 fn scan_multiple_paths() -> Result<()> {
     let dir1 = TempDir::new()?;
     let dir2 = TempDir::new()?;
-    write_file(&dir1, "a.rs", "fn a() {}\n");
-    write_file(&dir2, "b.rs", "fn b() {}\n");
+    write_file(&dir1, "a.rs", "fn a() {}\n")?;
+    write_file(&dir2, "b.rs", "fn b() {}\n")?;
 
     let opts = default_opts();
     let langs = scan(
         &[dir1.path().to_path_buf(), dir2.path().to_path_buf()],
         &opts,
     )?;
-    let rust = langs.get(&tokei::LanguageType::Rust).expect("Rust");
+    let rust = langs.get(&tokei::LanguageType::Rust).context("Rust")?;
     assert_eq!(rust.reports.len(), 2, "both dirs should contribute files");
     Ok(())
 }
@@ -376,10 +385,10 @@ fn scan_multiple_paths() -> Result<()> {
 #[test]
 fn scan_deeply_nested_files() -> Result<()> {
     let dir = TempDir::new()?;
-    write_file(&dir, "a/b/c/d/deep.rs", "fn deep() {}\n");
+    write_file(&dir, "a/b/c/d/deep.rs", "fn deep() {}\n")?;
 
     let langs = scan(&[dir.path().to_path_buf()], &default_opts())?;
-    let rust = langs.get(&tokei::LanguageType::Rust).expect("Rust");
+    let rust = langs.get(&tokei::LanguageType::Rust).context("Rust")?;
     assert_eq!(rust.reports.len(), 1);
     assert!(rust.code > 0);
     Ok(())

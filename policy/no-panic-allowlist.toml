@@ -18,7 +18,6 @@ parts = [
     "tokmd-io-port.toml",
     "tokmd-model.toml",
     "tokmd-node.toml",
-    "tokmd-scan.toml",
     "tokmd-sensor.toml",
     "tokmd-settings.toml",
     "tokmd-types.toml",

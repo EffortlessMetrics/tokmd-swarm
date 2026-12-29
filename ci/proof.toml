@@ -1339,6 +1339,69 @@ proof = [
 mutation = true
 coverage = true
 
+# Keep the existing path and Git obligations. Filtered cases and similarly
+# named tokmd-model targets do not exercise these whole tokmd-scan binaries.
+[[scope]]
+name = "scan_unit_tests"
+kind = "rust"
+paths = [
+  "crates/tokmd-scan/src/ignore_patterns.rs",
+  "crates/tokmd-scan/src/lib.rs",
+  "crates/tokmd-scan/src/path/bounded_path.rs",
+  "crates/tokmd-scan/src/path/mod.rs",
+  "crates/tokmd-scan/src/path/tests.rs",
+  "crates/tokmd-scan/src/path/validated_root.rs",
+  "crates/tokmd-scan/src/tokeignore/mod.rs",
+  "crates/tokmd-scan/src/walk/git.rs",
+  "crates/tokmd-scan/src/walk/mod.rs",
+]
+packages = ["tokmd-scan"]
+proof = [
+  "cargo test --locked -p tokmd-scan --all-features --lib --verbose",
+]
+mutation = false
+coverage = false
+
+[[scope]]
+name = "scan_integration_tests"
+kind = "rust"
+paths = [
+  "crates/tokmd-scan/tests/bdd_expanded.rs",
+  "crates/tokmd-scan/tests/deep_scan_w49.rs",
+  "crates/tokmd-scan/tests/deep_w39.rs",
+  "crates/tokmd-scan/tests/deep_w67.rs",
+  "crates/tokmd-scan/tests/edge_cases_w50.rs",
+  "crates/tokmd-scan/tests/integration_w73.rs",
+  "crates/tokmd-scan/tests/mutation_coverage_w50.rs",
+  "crates/tokmd-scan/tests/scan_depth_w58.rs",
+  "crates/tokmd-scan/tests/scan_error_handling_w54.rs",
+]
+packages = ["tokmd-scan"]
+proof = [
+  "cargo test --locked -p tokmd-scan --all-features --test bdd_expanded --test deep_scan_w49 --test deep_w39 --test deep_w67 --test edge_cases_w50 --test integration_w73 --test mutation_coverage_w50 --test scan_depth_w58 --test scan_error_handling_w54 --verbose",
+]
+mutation = false
+coverage = false
+
+[[scope]]
+name = "walk_integration_tests"
+kind = "rust"
+paths = [
+  "crates/tokmd-scan/tests/walk_boundary_w53.rs",
+  "crates/tokmd-scan/tests/walk_contract_w64.rs",
+  "crates/tokmd-scan/tests/walk_deep.rs",
+  "crates/tokmd-scan/tests/walk_deep_w38.rs",
+  "crates/tokmd-scan/tests/walk_deep_w69.rs",
+  "crates/tokmd-scan/tests/walk_depth_w58.rs",
+  "crates/tokmd-scan/tests/walk_memfs_api_w79.rs",
+]
+packages = ["tokmd-scan"]
+proof = [
+  "cargo test --locked -p tokmd-scan --all-features --test walk_boundary_w53 --test walk_contract_w64 --test walk_deep --test walk_deep_w38 --test walk_deep_w69 --test walk_depth_w58 --test walk_memfs_api_w79 --verbose",
+]
+mutation = false
+coverage = false
+
 [[scope]]
 name = "scan_math"
 kind = "rust"

@@ -1,5 +1,6 @@
 //! Deep tests for tokmd-scan: language detection, scan options, edge cases.
 
+use anyhow::Context as _;
 use std::fs;
 use std::io::Write;
 use std::path::PathBuf;
@@ -22,14 +23,14 @@ fn default_opts() -> ScanOptions {
     }
 }
 
-fn write_file(dir: &TempDir, rel: &str, content: &str) -> PathBuf {
+fn write_file(dir: &TempDir, rel: &str, content: &str) -> anyhow::Result<PathBuf> {
     let path = dir.path().join(rel);
     if let Some(parent) = path.parent() {
-        fs::create_dir_all(parent).unwrap();
+        fs::create_dir_all(parent)?;
     }
-    let mut f = fs::File::create(&path).unwrap();
-    f.write_all(content.as_bytes()).unwrap();
-    path
+    let mut f = fs::File::create(&path)?;
+    f.write_all(content.as_bytes())?;
+    Ok(path)
 }
 
 // ==============================
@@ -37,56 +38,61 @@ fn write_file(dir: &TempDir, rel: &str, content: &str) -> PathBuf {
 // ==============================
 
 #[test]
-fn detects_rust_language() {
-    let dir = TempDir::new().unwrap();
-    write_file(&dir, "main.rs", "fn main() { println!(\"hello\"); }\n");
-    let langs = scan(&[dir.path().to_path_buf()], &default_opts()).unwrap();
+fn detects_rust_language() -> anyhow::Result<()> {
+    let dir = TempDir::new()?;
+    write_file(&dir, "main.rs", "fn main() { println!(\"hello\"); }\n")?;
+    let langs = scan(&[dir.path().to_path_buf()], &default_opts())?;
     assert!(langs.get(&tokei::LanguageType::Rust).is_some());
+    Ok(())
 }
 
 #[test]
-fn detects_python_language() {
-    let dir = TempDir::new().unwrap();
-    write_file(&dir, "app.py", "print('hello')\n");
-    let langs = scan(&[dir.path().to_path_buf()], &default_opts()).unwrap();
+fn detects_python_language() -> anyhow::Result<()> {
+    let dir = TempDir::new()?;
+    write_file(&dir, "app.py", "print('hello')\n")?;
+    let langs = scan(&[dir.path().to_path_buf()], &default_opts())?;
     assert!(langs.get(&tokei::LanguageType::Python).is_some());
+    Ok(())
 }
 
 #[test]
-fn detects_javascript_language() {
-    let dir = TempDir::new().unwrap();
-    write_file(&dir, "index.js", "console.log('hi');\n");
-    let langs = scan(&[dir.path().to_path_buf()], &default_opts()).unwrap();
+fn detects_javascript_language() -> anyhow::Result<()> {
+    let dir = TempDir::new()?;
+    write_file(&dir, "index.js", "console.log('hi');\n")?;
+    let langs = scan(&[dir.path().to_path_buf()], &default_opts())?;
     assert!(langs.get(&tokei::LanguageType::JavaScript).is_some());
+    Ok(())
 }
 
 #[test]
-fn detects_multiple_languages() {
-    let dir = TempDir::new().unwrap();
+fn detects_multiple_languages() -> anyhow::Result<()> {
+    let dir = TempDir::new()?;
     write_file(
         &dir,
         "lib.rs",
         "pub fn add(a: i32, b: i32) -> i32 { a + b }\n",
-    );
-    write_file(&dir, "util.py", "def add(a, b): return a + b\n");
-    write_file(&dir, "helper.js", "function add(a, b) { return a + b; }\n");
+    )?;
+    write_file(&dir, "util.py", "def add(a, b): return a + b\n")?;
+    write_file(&dir, "helper.js", "function add(a, b) { return a + b; }\n")?;
 
-    let langs = scan(&[dir.path().to_path_buf()], &default_opts()).unwrap();
+    let langs = scan(&[dir.path().to_path_buf()], &default_opts())?;
     assert!(langs.get(&tokei::LanguageType::Rust).is_some());
     assert!(langs.get(&tokei::LanguageType::Python).is_some());
     assert!(langs.get(&tokei::LanguageType::JavaScript).is_some());
+    Ok(())
 }
 
 #[test]
-fn detects_toml_language() {
-    let dir = TempDir::new().unwrap();
+fn detects_toml_language() -> anyhow::Result<()> {
+    let dir = TempDir::new()?;
     write_file(
         &dir,
         "Cargo.toml",
         "[package]\nname = \"demo\"\nversion = \"0.1.0\"\n",
-    );
-    let langs = scan(&[dir.path().to_path_buf()], &default_opts()).unwrap();
+    )?;
+    let langs = scan(&[dir.path().to_path_buf()], &default_opts())?;
     assert!(langs.get(&tokei::LanguageType::Toml).is_some());
+    Ok(())
 }
 
 // ==============================
@@ -94,45 +100,57 @@ fn detects_toml_language() {
 // ==============================
 
 #[test]
-fn code_lines_are_positive_for_real_file() {
-    let dir = TempDir::new().unwrap();
+fn code_lines_are_positive_for_real_file() -> anyhow::Result<()> {
+    let dir = TempDir::new()?;
     write_file(
         &dir,
         "main.rs",
         "fn main() {\n    let x = 1;\n    println!(\"{}\", x);\n}\n",
-    );
-    let langs = scan(&[dir.path().to_path_buf()], &default_opts()).unwrap();
-    let rust = langs.get(&tokei::LanguageType::Rust).unwrap();
+    )?;
+    let langs = scan(&[dir.path().to_path_buf()], &default_opts())?;
+    let rust = langs
+        .get(&tokei::LanguageType::Rust)
+        .context("missing Rust scan result")?;
     assert!(rust.code > 0, "should count code lines");
+    Ok(())
 }
 
 #[test]
-fn comment_lines_counted_separately() {
-    let dir = TempDir::new().unwrap();
-    write_file(&dir, "demo.rs", "// a comment\nfn main() {}\n// another\n");
-    let langs = scan(&[dir.path().to_path_buf()], &default_opts()).unwrap();
-    let rust = langs.get(&tokei::LanguageType::Rust).unwrap();
+fn comment_lines_counted_separately() -> anyhow::Result<()> {
+    let dir = TempDir::new()?;
+    write_file(&dir, "demo.rs", "// a comment\nfn main() {}\n// another\n")?;
+    let langs = scan(&[dir.path().to_path_buf()], &default_opts())?;
+    let rust = langs
+        .get(&tokei::LanguageType::Rust)
+        .context("missing Rust scan result")?;
     assert!(rust.comments > 0, "should count comments");
     assert!(rust.code > 0, "should count code");
+    Ok(())
 }
 
 #[test]
-fn blank_lines_counted() {
-    let dir = TempDir::new().unwrap();
-    write_file(&dir, "spaced.rs", "fn a() {}\n\n\nfn b() {}\n");
-    let langs = scan(&[dir.path().to_path_buf()], &default_opts()).unwrap();
-    let rust = langs.get(&tokei::LanguageType::Rust).unwrap();
+fn blank_lines_counted() -> anyhow::Result<()> {
+    let dir = TempDir::new()?;
+    write_file(&dir, "spaced.rs", "fn a() {}\n\n\nfn b() {}\n")?;
+    let langs = scan(&[dir.path().to_path_buf()], &default_opts())?;
+    let rust = langs
+        .get(&tokei::LanguageType::Rust)
+        .context("missing Rust scan result")?;
     assert!(rust.blanks > 0, "should count blank lines");
+    Ok(())
 }
 
 #[test]
-fn total_lines_equals_sum() {
-    let dir = TempDir::new().unwrap();
-    write_file(&dir, "sum.rs", "// comment\n\nfn main() {}\n\n// end\n");
-    let langs = scan(&[dir.path().to_path_buf()], &default_opts()).unwrap();
-    let rust = langs.get(&tokei::LanguageType::Rust).unwrap();
+fn total_lines_equals_sum() -> anyhow::Result<()> {
+    let dir = TempDir::new()?;
+    write_file(&dir, "sum.rs", "// comment\n\nfn main() {}\n\n// end\n")?;
+    let langs = scan(&[dir.path().to_path_buf()], &default_opts())?;
+    let rust = langs
+        .get(&tokei::LanguageType::Rust)
+        .context("missing Rust scan result")?;
     let total = rust.code + rust.comments + rust.blanks;
     assert_eq!(rust.lines(), total);
+    Ok(())
 }
 
 // ==============================
@@ -140,25 +158,31 @@ fn total_lines_equals_sum() {
 // ==============================
 
 #[test]
-fn scans_nested_directories() {
-    let dir = TempDir::new().unwrap();
-    write_file(&dir, "src/lib.rs", "pub fn lib_fn() {}\n");
-    write_file(&dir, "src/util/helpers.rs", "pub fn help() {}\n");
-    let langs = scan(&[dir.path().to_path_buf()], &default_opts()).unwrap();
-    let rust = langs.get(&tokei::LanguageType::Rust).unwrap();
+fn scans_nested_directories() -> anyhow::Result<()> {
+    let dir = TempDir::new()?;
+    write_file(&dir, "src/lib.rs", "pub fn lib_fn() {}\n")?;
+    write_file(&dir, "src/util/helpers.rs", "pub fn help() {}\n")?;
+    let langs = scan(&[dir.path().to_path_buf()], &default_opts())?;
+    let rust = langs
+        .get(&tokei::LanguageType::Rust)
+        .context("missing Rust scan result")?;
     // Both files contribute
     assert!(rust.code >= 2);
+    Ok(())
 }
 
 #[test]
-fn scans_multiple_input_paths() {
-    let dir = TempDir::new().unwrap();
-    write_file(&dir, "a/one.rs", "fn a() {}\n");
-    write_file(&dir, "b/two.rs", "fn b() {}\n");
+fn scans_multiple_input_paths() -> anyhow::Result<()> {
+    let dir = TempDir::new()?;
+    write_file(&dir, "a/one.rs", "fn a() {}\n")?;
+    write_file(&dir, "b/two.rs", "fn b() {}\n")?;
     let paths = vec![dir.path().join("a"), dir.path().join("b")];
-    let langs = scan(&paths, &default_opts()).unwrap();
-    let rust = langs.get(&tokei::LanguageType::Rust).unwrap();
+    let langs = scan(&paths, &default_opts())?;
+    let rust = langs
+        .get(&tokei::LanguageType::Rust)
+        .context("missing Rust scan result")?;
     assert!(rust.code >= 2);
+    Ok(())
 }
 
 // ==============================
@@ -166,23 +190,25 @@ fn scans_multiple_input_paths() {
 // ==============================
 
 #[test]
-fn empty_directory_returns_empty_languages() {
-    let dir = TempDir::new().unwrap();
-    let langs = scan(&[dir.path().to_path_buf()], &default_opts()).unwrap();
+fn empty_directory_returns_empty_languages() -> anyhow::Result<()> {
+    let dir = TempDir::new()?;
+    let langs = scan(&[dir.path().to_path_buf()], &default_opts())?;
     // No recognized source files → empty
     assert!(langs.is_empty());
+    Ok(())
 }
 
 #[test]
-fn directory_with_only_unknown_files_returns_empty() {
-    let dir = TempDir::new().unwrap();
-    write_file(&dir, "data.bin", "\x00\x01\x02");
-    write_file(&dir, "readme.xyz123", "unknown extension");
-    let langs = scan(&[dir.path().to_path_buf()], &default_opts()).unwrap();
+fn directory_with_only_unknown_files_returns_empty() -> anyhow::Result<()> {
+    let dir = TempDir::new()?;
+    write_file(&dir, "data.bin", "\x00\x01\x02")?;
+    write_file(&dir, "readme.xyz123", "unknown extension")?;
+    let langs = scan(&[dir.path().to_path_buf()], &default_opts())?;
     // tokei should not recognize these extensions
     let recognized: usize = langs.values().map(|l| l.code).sum();
     // Either empty or trivially zero
     assert!(recognized == 0 || langs.is_empty());
+    Ok(())
 }
 
 // ==============================
@@ -190,55 +216,65 @@ fn directory_with_only_unknown_files_returns_empty() {
 // ==============================
 
 #[test]
-fn exclusion_patterns_filter_files() {
-    let dir = TempDir::new().unwrap();
-    write_file(&dir, "keep.rs", "fn keep() {}\n");
-    write_file(&dir, "gen/generated.rs", "fn gen() {}\n");
+fn exclusion_patterns_filter_files() -> anyhow::Result<()> {
+    let dir = TempDir::new()?;
+    write_file(&dir, "keep.rs", "fn keep() {}\n")?;
+    write_file(&dir, "gen/generated.rs", "fn gen() {}\n")?;
 
     let mut opts = default_opts();
     opts.excluded = vec!["gen".to_string()];
-    let langs = scan(&[dir.path().to_path_buf()], &opts).unwrap();
-    let rust = langs.get(&tokei::LanguageType::Rust).unwrap();
+    let langs = scan(&[dir.path().to_path_buf()], &opts)?;
+    let rust = langs
+        .get(&tokei::LanguageType::Rust)
+        .context("missing Rust scan result")?;
     // Only keep.rs should remain
     assert_eq!(rust.code, 1);
+    Ok(())
 }
 
 #[test]
-fn config_mode_none_does_not_use_tokei_config() {
-    let dir = TempDir::new().unwrap();
-    write_file(&dir, "app.rs", "fn app() {}\n");
+fn config_mode_none_does_not_use_tokei_config() -> anyhow::Result<()> {
+    let dir = TempDir::new()?;
+    write_file(&dir, "app.rs", "fn app() {}\n")?;
     let mut opts = default_opts();
     opts.config = ConfigMode::None;
     let result = scan(&[dir.path().to_path_buf()], &opts);
     assert!(result.is_ok());
+    Ok(())
 }
 
 #[test]
-fn config_mode_auto_does_not_crash() {
-    let dir = TempDir::new().unwrap();
-    write_file(&dir, "app.rs", "fn app() {}\n");
+fn config_mode_auto_does_not_crash() -> anyhow::Result<()> {
+    let dir = TempDir::new()?;
+    write_file(&dir, "app.rs", "fn app() {}\n")?;
     let mut opts = default_opts();
     opts.config = ConfigMode::Auto;
     let result = scan(&[dir.path().to_path_buf()], &opts);
     assert!(result.is_ok());
+    Ok(())
 }
 
 #[test]
-fn treat_doc_strings_as_comments_changes_counts() {
-    let dir = TempDir::new().unwrap();
+fn treat_doc_strings_as_comments_changes_counts() -> anyhow::Result<()> {
+    let dir = TempDir::new()?;
     let src = "/// doc comment\nfn main() {}\n";
-    write_file(&dir, "doc.rs", src);
+    write_file(&dir, "doc.rs", src)?;
 
-    let normal = scan(&[dir.path().to_path_buf()], &default_opts()).unwrap();
-    let normal_rust = normal.get(&tokei::LanguageType::Rust).unwrap();
+    let normal = scan(&[dir.path().to_path_buf()], &default_opts())?;
+    let normal_rust = normal
+        .get(&tokei::LanguageType::Rust)
+        .context("missing Rust scan result")?;
 
     let mut opts = default_opts();
     opts.treat_doc_strings_as_comments = true;
-    let treated = scan(&[dir.path().to_path_buf()], &opts).unwrap();
-    let treated_rust = treated.get(&tokei::LanguageType::Rust).unwrap();
+    let treated = scan(&[dir.path().to_path_buf()], &opts)?;
+    let treated_rust = treated
+        .get(&tokei::LanguageType::Rust)
+        .context("missing Rust scan result")?;
 
     // With treat_doc_strings_as_comments the doc line should count as comment
     assert!(treated_rust.comments >= normal_rust.comments);
+    Ok(())
 }
 
 // ==============================
@@ -257,13 +293,14 @@ fn nonexistent_path_returns_error() {
 }
 
 #[test]
-fn multiple_paths_one_bad_returns_error() {
-    let dir = TempDir::new().unwrap();
-    write_file(&dir, "ok.rs", "fn ok() {}\n");
+fn multiple_paths_one_bad_returns_error() -> anyhow::Result<()> {
+    let dir = TempDir::new()?;
+    write_file(&dir, "ok.rs", "fn ok() {}\n")?;
     let paths = vec![
         dir.path().to_path_buf(),
         PathBuf::from("__also_nonexistent__"),
     ];
     let result = scan(&paths, &default_opts());
     assert!(result.is_err());
+    Ok(())
 }

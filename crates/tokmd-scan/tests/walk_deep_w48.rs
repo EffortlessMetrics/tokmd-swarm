@@ -7,6 +7,7 @@
 #[path = "support/git.rs"]
 mod fixture_git;
 
+use anyhow::Context as _;
 use std::fs;
 use std::path::{Path, PathBuf};
 use tokmd_scan::walk::{file_size, license_candidates, list_files};
@@ -16,65 +17,74 @@ use tokmd_scan::walk::{file_size, license_candidates, list_files};
 // ============================================================================
 
 #[test]
-fn walk_flat_dir_finds_all_files() {
-    let dir = tempfile::tempdir().unwrap();
-    fs::write(dir.path().join("main.rs"), "fn main() {}").unwrap();
-    fs::write(dir.path().join("lib.rs"), "pub fn lib() {}").unwrap();
-    fs::write(dir.path().join("README.md"), "# readme").unwrap();
-    let files = list_files(dir.path(), None).unwrap();
+fn walk_flat_dir_finds_all_files() -> anyhow::Result<()> {
+    let dir = tempfile::tempdir()?;
+    fs::write(dir.path().join("main.rs"), "fn main() {}")?;
+    fs::write(dir.path().join("lib.rs"), "pub fn lib() {}")?;
+    fs::write(dir.path().join("README.md"), "# readme")?;
+    let files = list_files(dir.path(), None)?;
     assert_eq!(files.len(), 3, "Expected 3 files, got {:?}", files);
+    Ok(())
 }
 
 #[test]
-fn walk_multi_level_nesting() {
-    let dir = tempfile::tempdir().unwrap();
-    fs::create_dir_all(dir.path().join("src/util/internal")).unwrap();
-    fs::write(dir.path().join("src/main.rs"), "x").unwrap();
-    fs::write(dir.path().join("src/util/helpers.rs"), "x").unwrap();
-    fs::write(dir.path().join("src/util/internal/deep.rs"), "x").unwrap();
-    let files = list_files(dir.path(), None).unwrap();
+fn walk_multi_level_nesting() -> anyhow::Result<()> {
+    let dir = tempfile::tempdir()?;
+    fs::create_dir_all(dir.path().join("src/util/internal"))?;
+    fs::write(dir.path().join("src/main.rs"), "x")?;
+    fs::write(dir.path().join("src/util/helpers.rs"), "x")?;
+    fs::write(dir.path().join("src/util/internal/deep.rs"), "x")?;
+    let files = list_files(dir.path(), None)?;
     assert!(files.len() >= 3, "Expected >=3 files, got {}", files.len());
+    Ok(())
 }
 
 #[test]
-fn walk_returns_relative_paths_only() {
-    let dir = tempfile::tempdir().unwrap();
-    fs::create_dir_all(dir.path().join("a/b")).unwrap();
-    fs::write(dir.path().join("a/b/file.rs"), "x").unwrap();
-    let files = list_files(dir.path(), None).unwrap();
+fn walk_returns_relative_paths_only() -> anyhow::Result<()> {
+    let dir = tempfile::tempdir()?;
+    fs::create_dir_all(dir.path().join("a/b"))?;
+    fs::write(dir.path().join("a/b/file.rs"), "x")?;
+    let files = list_files(dir.path(), None)?;
     for f in &files {
         assert!(f.is_relative(), "Path {:?} must be relative to root", f);
         assert!(
-            !f.to_string_lossy().contains(dir.path().to_str().unwrap()),
+            !f.to_string_lossy().contains(
+                dir.path()
+                    .to_str()
+                    .context("fixture directory is not UTF-8")?
+            ),
             "Path {:?} must not contain the root prefix",
             f
         );
     }
+    Ok(())
 }
 
 #[test]
-fn walk_directories_are_excluded() {
-    let dir = tempfile::tempdir().unwrap();
-    fs::create_dir_all(dir.path().join("empty_dir")).unwrap();
-    fs::create_dir_all(dir.path().join("another_dir/sub")).unwrap();
-    fs::write(dir.path().join("file.txt"), "content").unwrap();
-    let files = list_files(dir.path(), None).unwrap();
+fn walk_directories_are_excluded() -> anyhow::Result<()> {
+    let dir = tempfile::tempdir()?;
+    fs::create_dir_all(dir.path().join("empty_dir"))?;
+    fs::create_dir_all(dir.path().join("another_dir/sub"))?;
+    fs::write(dir.path().join("file.txt"), "content")?;
+    let files = list_files(dir.path(), None)?;
     assert_eq!(files.len(), 1);
     assert!(files[0].to_string_lossy().contains("file.txt"));
+    Ok(())
 }
 
 #[test]
-fn walk_max_files_respected() {
-    let dir = tempfile::tempdir().unwrap();
+fn walk_max_files_respected() -> anyhow::Result<()> {
+    let dir = tempfile::tempdir()?;
     for i in 0..20 {
-        fs::write(dir.path().join(format!("file_{i:02}.txt")), "x").unwrap();
+        fs::write(dir.path().join(format!("file_{i:02}.txt")), "x")?;
     }
-    let files = list_files(dir.path(), Some(5)).unwrap();
+    let files = list_files(dir.path(), Some(5))?;
     assert!(
         files.len() <= 5,
         "Expected at most 5 files, got {}",
         files.len()
     );
+    Ok(())
 }
 
 // ============================================================================
@@ -86,14 +96,14 @@ fn init_git(dir: &Path) {
 }
 
 #[test]
-fn gitignore_wildcard_extension() {
-    let dir = tempfile::tempdir().unwrap();
+fn gitignore_wildcard_extension() -> anyhow::Result<()> {
+    let dir = tempfile::tempdir()?;
     init_git(dir.path());
-    fs::write(dir.path().join(".gitignore"), "*.log\n").unwrap();
-    fs::write(dir.path().join("app.rs"), "fn main() {}").unwrap();
-    fs::write(dir.path().join("debug.log"), "log data").unwrap();
-    fs::write(dir.path().join("error.log"), "log data").unwrap();
-    let files = list_files(dir.path(), None).unwrap();
+    fs::write(dir.path().join(".gitignore"), "*.log\n")?;
+    fs::write(dir.path().join("app.rs"), "fn main() {}")?;
+    fs::write(dir.path().join("debug.log"), "log data")?;
+    fs::write(dir.path().join("error.log"), "log data")?;
+    let files = list_files(dir.path(), None)?;
     let names: Vec<String> = files
         .iter()
         .map(|p| p.to_string_lossy().to_string())
@@ -104,17 +114,18 @@ fn gitignore_wildcard_extension() {
         names
     );
     assert!(names.iter().any(|n| n.ends_with("app.rs")));
+    Ok(())
 }
 
 #[test]
-fn gitignore_directory_pattern() {
-    let dir = tempfile::tempdir().unwrap();
+fn gitignore_directory_pattern() -> anyhow::Result<()> {
+    let dir = tempfile::tempdir()?;
     init_git(dir.path());
-    fs::write(dir.path().join(".gitignore"), "target/\n").unwrap();
-    fs::create_dir_all(dir.path().join("target/debug")).unwrap();
-    fs::write(dir.path().join("target/debug/binary"), "bin").unwrap();
-    fs::write(dir.path().join("src.rs"), "fn main() {}").unwrap();
-    let files = list_files(dir.path(), None).unwrap();
+    fs::write(dir.path().join(".gitignore"), "target/\n")?;
+    fs::create_dir_all(dir.path().join("target/debug"))?;
+    fs::write(dir.path().join("target/debug/binary"), "bin")?;
+    fs::write(dir.path().join("src.rs"), "fn main() {}")?;
+    let files = list_files(dir.path(), None)?;
     let names: Vec<String> = files
         .iter()
         .map(|p| p.to_string_lossy().to_string())
@@ -124,17 +135,18 @@ fn gitignore_directory_pattern() {
         "target/ dir should be ignored, got: {:?}",
         names
     );
+    Ok(())
 }
 
 #[test]
-fn gitignore_negation_pattern() {
-    let dir = tempfile::tempdir().unwrap();
+fn gitignore_negation_pattern() -> anyhow::Result<()> {
+    let dir = tempfile::tempdir()?;
     init_git(dir.path());
-    fs::write(dir.path().join(".gitignore"), "*.tmp\n!important.tmp\n").unwrap();
-    fs::write(dir.path().join("junk.tmp"), "junk").unwrap();
-    fs::write(dir.path().join("important.tmp"), "keep").unwrap();
-    fs::write(dir.path().join("code.rs"), "fn main() {}").unwrap();
-    let files = list_files(dir.path(), None).unwrap();
+    fs::write(dir.path().join(".gitignore"), "*.tmp\n!important.tmp\n")?;
+    fs::write(dir.path().join("junk.tmp"), "junk")?;
+    fs::write(dir.path().join("important.tmp"), "keep")?;
+    fs::write(dir.path().join("code.rs"), "fn main() {}")?;
+    let files = list_files(dir.path(), None)?;
     let names: Vec<String> = files
         .iter()
         .map(|p| p.to_string_lossy().to_string())
@@ -148,18 +160,19 @@ fn gitignore_negation_pattern() {
         "important.tmp should be preserved by negation, got: {:?}",
         names
     );
+    Ok(())
 }
 
 #[test]
-fn gitignore_nested_in_subdirectory() {
-    let dir = tempfile::tempdir().unwrap();
+fn gitignore_nested_in_subdirectory() -> anyhow::Result<()> {
+    let dir = tempfile::tempdir()?;
     init_git(dir.path());
-    fs::create_dir_all(dir.path().join("sub")).unwrap();
-    fs::write(dir.path().join("sub/.gitignore"), "*.bak\n").unwrap();
-    fs::write(dir.path().join("sub/keep.rs"), "x").unwrap();
-    fs::write(dir.path().join("sub/drop.bak"), "y").unwrap();
-    fs::write(dir.path().join("root.bak"), "z").unwrap();
-    let files = list_files(dir.path(), None).unwrap();
+    fs::create_dir_all(dir.path().join("sub"))?;
+    fs::write(dir.path().join("sub/.gitignore"), "*.bak\n")?;
+    fs::write(dir.path().join("sub/keep.rs"), "x")?;
+    fs::write(dir.path().join("sub/drop.bak"), "y")?;
+    fs::write(dir.path().join("root.bak"), "z")?;
+    let files = list_files(dir.path(), None)?;
     let names: Vec<String> = files
         .iter()
         .map(|p| p.to_string_lossy().to_string())
@@ -168,6 +181,7 @@ fn gitignore_nested_in_subdirectory() {
         !names.iter().any(|n| n.contains("drop.bak")),
         "sub/.gitignore should hide *.bak in sub/"
     );
+    Ok(())
 }
 
 // ============================================================================
@@ -175,18 +189,18 @@ fn gitignore_nested_in_subdirectory() {
 // ============================================================================
 
 #[test]
-fn tokeignore_pattern_via_custom_ignore_file() {
+fn tokeignore_pattern_via_custom_ignore_file() -> anyhow::Result<()> {
     // The ignore crate supports custom ignore files; the scan walk helper's WalkBuilder
     // uses git_ignore(true) which picks up .gitignore. Test the pattern with
     // a .gitignore since the walker doesn't explicitly load .tokeignore.
-    let dir = tempfile::tempdir().unwrap();
+    let dir = tempfile::tempdir()?;
     init_git(dir.path());
-    fs::write(dir.path().join(".gitignore"), "generated/\n*.gen.rs\n").unwrap();
-    fs::create_dir_all(dir.path().join("generated")).unwrap();
-    fs::write(dir.path().join("generated/output.rs"), "x").unwrap();
-    fs::write(dir.path().join("auto.gen.rs"), "x").unwrap();
-    fs::write(dir.path().join("manual.rs"), "x").unwrap();
-    let files = list_files(dir.path(), None).unwrap();
+    fs::write(dir.path().join(".gitignore"), "generated/\n*.gen.rs\n")?;
+    fs::create_dir_all(dir.path().join("generated"))?;
+    fs::write(dir.path().join("generated/output.rs"), "x")?;
+    fs::write(dir.path().join("auto.gen.rs"), "x")?;
+    fs::write(dir.path().join("manual.rs"), "x")?;
+    let files = list_files(dir.path(), None)?;
     let names: Vec<String> = files
         .iter()
         .map(|p| p.to_string_lossy().to_string())
@@ -200,6 +214,7 @@ fn tokeignore_pattern_via_custom_ignore_file() {
         "*.gen.rs should be ignored"
     );
     assert!(names.iter().any(|n| n.contains("manual.rs")));
+    Ok(())
 }
 
 // ============================================================================
@@ -207,12 +222,12 @@ fn tokeignore_pattern_via_custom_ignore_file() {
 // ============================================================================
 
 #[test]
-fn hidden_files_are_included_by_walker() {
+fn hidden_files_are_included_by_walker() -> anyhow::Result<()> {
     // WalkBuilder is configured with hidden(false) = "do not skip hidden files"
-    let dir = tempfile::tempdir().unwrap();
-    fs::write(dir.path().join(".hidden_config"), "config").unwrap();
-    fs::write(dir.path().join("visible.txt"), "visible").unwrap();
-    let files = list_files(dir.path(), None).unwrap();
+    let dir = tempfile::tempdir()?;
+    fs::write(dir.path().join(".hidden_config"), "config")?;
+    fs::write(dir.path().join("visible.txt"), "visible")?;
+    let files = list_files(dir.path(), None)?;
     let names: Vec<String> = files
         .iter()
         .map(|p| p.to_string_lossy().to_string())
@@ -222,15 +237,16 @@ fn hidden_files_are_included_by_walker() {
         "Hidden files should be included (hidden(false) means 'don't skip hidden'), got: {:?}",
         names
     );
+    Ok(())
 }
 
 #[test]
-fn hidden_directories_are_traversed() {
-    let dir = tempfile::tempdir().unwrap();
-    fs::create_dir_all(dir.path().join(".hidden_dir")).unwrap();
-    fs::write(dir.path().join(".hidden_dir/secret.txt"), "secret").unwrap();
-    fs::write(dir.path().join("public.txt"), "public").unwrap();
-    let files = list_files(dir.path(), None).unwrap();
+fn hidden_directories_are_traversed() -> anyhow::Result<()> {
+    let dir = tempfile::tempdir()?;
+    fs::create_dir_all(dir.path().join(".hidden_dir"))?;
+    fs::write(dir.path().join(".hidden_dir/secret.txt"), "secret")?;
+    fs::write(dir.path().join("public.txt"), "public")?;
+    let files = list_files(dir.path(), None)?;
     let names: Vec<String> = files
         .iter()
         .map(|p| p.to_string_lossy().to_string())
@@ -240,6 +256,7 @@ fn hidden_directories_are_traversed() {
         "Files in hidden directories should be included, got: {:?}",
         names
     );
+    Ok(())
 }
 
 // ============================================================================
@@ -248,26 +265,27 @@ fn hidden_directories_are_traversed() {
 
 #[cfg(unix)]
 #[test]
-fn symlink_to_file_does_not_cause_panic() {
-    let dir = tempfile::tempdir().unwrap();
-    fs::write(dir.path().join("target.txt"), "content").unwrap();
-    std::os::unix::fs::symlink(dir.path().join("target.txt"), dir.path().join("link.txt")).unwrap();
-    let files = list_files(dir.path(), None).unwrap();
+fn symlink_to_file_does_not_cause_panic() -> anyhow::Result<()> {
+    let dir = tempfile::tempdir()?;
+    fs::write(dir.path().join("target.txt"), "content")?;
+    std::os::unix::fs::symlink(dir.path().join("target.txt"), dir.path().join("link.txt"))?;
+    let files = list_files(dir.path(), None)?;
     assert!(
         !files.is_empty(),
         "Should still find files with symlinks present"
     );
+    Ok(())
 }
 
 #[cfg(unix)]
 #[test]
-fn symlink_to_directory_not_traversed() {
-    let dir = tempfile::tempdir().unwrap();
-    let ext_dir = tempfile::tempdir().unwrap();
-    fs::write(ext_dir.path().join("external.txt"), "external").unwrap();
-    std::os::unix::fs::symlink(ext_dir.path(), dir.path().join("linked")).unwrap();
-    fs::write(dir.path().join("local.txt"), "local").unwrap();
-    let files = list_files(dir.path(), None).unwrap();
+fn symlink_to_directory_not_traversed() -> anyhow::Result<()> {
+    let dir = tempfile::tempdir()?;
+    let ext_dir = tempfile::tempdir()?;
+    fs::write(ext_dir.path().join("external.txt"), "external")?;
+    std::os::unix::fs::symlink(ext_dir.path(), dir.path().join("linked"))?;
+    fs::write(dir.path().join("local.txt"), "local")?;
+    let files = list_files(dir.path(), None)?;
     let names: Vec<String> = files
         .iter()
         .map(|p| p.to_string_lossy().to_string())
@@ -276,40 +294,42 @@ fn symlink_to_directory_not_traversed() {
         !names.iter().any(|n| n.contains("external.txt")),
         "Symlinked directory should not be traversed (follow_links=false)"
     );
+    Ok(())
 }
 
 #[cfg(unix)]
 #[test]
-fn dangling_symlink_does_not_crash() {
-    let dir = tempfile::tempdir().unwrap();
+fn dangling_symlink_does_not_crash() -> anyhow::Result<()> {
+    let dir = tempfile::tempdir()?;
     std::os::unix::fs::symlink(
         "/nonexistent/path/file.txt",
         dir.path().join("dangling.txt"),
-    )
-    .unwrap();
-    fs::write(dir.path().join("real.txt"), "content").unwrap();
+    )?;
+    fs::write(dir.path().join("real.txt"), "content")?;
     // Should not panic
-    let files = list_files(dir.path(), None).unwrap();
+    let files = list_files(dir.path(), None)?;
     assert!(
         files
             .iter()
             .any(|f| f.to_string_lossy().contains("real.txt")),
         "Real files should still be found despite dangling symlinks"
     );
+    Ok(())
 }
 
 #[cfg(windows)]
 #[test]
-fn symlink_creation_does_not_panic_walker() {
-    let dir = tempfile::tempdir().unwrap();
-    fs::write(dir.path().join("real.txt"), "content").unwrap();
+fn symlink_creation_does_not_panic_walker() -> anyhow::Result<()> {
+    let dir = tempfile::tempdir()?;
+    fs::write(dir.path().join("real.txt"), "content")?;
     // Symlink creation may require admin privileges on Windows
     let _ = std::os::windows::fs::symlink_file(
         dir.path().join("real.txt"),
         dir.path().join("link.txt"),
     );
-    let files = list_files(dir.path(), None).unwrap();
+    let files = list_files(dir.path(), None)?;
     assert!(!files.is_empty());
+    Ok(())
 }
 
 // ============================================================================
@@ -338,12 +358,12 @@ fn asset_like_files_detected_by_license_candidates() {
 }
 
 #[test]
-fn walk_includes_binary_extension_files() {
-    let dir = tempfile::tempdir().unwrap();
-    fs::write(dir.path().join("image.png"), [0x89, 0x50, 0x4E, 0x47]).unwrap();
-    fs::write(dir.path().join("data.bin"), [0u8; 100]).unwrap();
-    fs::write(dir.path().join("code.rs"), "fn main() {}").unwrap();
-    let files = list_files(dir.path(), None).unwrap();
+fn walk_includes_binary_extension_files() -> anyhow::Result<()> {
+    let dir = tempfile::tempdir()?;
+    fs::write(dir.path().join("image.png"), [0x89, 0x50, 0x4E, 0x47])?;
+    fs::write(dir.path().join("data.bin"), [0u8; 100])?;
+    fs::write(dir.path().join("code.rs"), "fn main() {}")?;
+    let files = list_files(dir.path(), None)?;
     let names: Vec<String> = files
         .iter()
         .map(|p| p.to_string_lossy().to_string())
@@ -357,16 +377,18 @@ fn walk_includes_binary_extension_files() {
         "Binary files should be walked"
     );
     assert!(names.iter().any(|n| n.ends_with(".rs")));
+    Ok(())
 }
 
 #[test]
-fn walk_includes_lockfiles() {
-    let dir = tempfile::tempdir().unwrap();
-    fs::write(dir.path().join("Cargo.lock"), "[metadata]").unwrap();
-    fs::write(dir.path().join("package-lock.json"), "{}").unwrap();
-    fs::write(dir.path().join("yarn.lock"), "# yarn").unwrap();
-    let files = list_files(dir.path(), None).unwrap();
+fn walk_includes_lockfiles() -> anyhow::Result<()> {
+    let dir = tempfile::tempdir()?;
+    fs::write(dir.path().join("Cargo.lock"), "[metadata]")?;
+    fs::write(dir.path().join("package-lock.json"), "{}")?;
+    fs::write(dir.path().join("yarn.lock"), "# yarn")?;
+    let files = list_files(dir.path(), None)?;
     assert!(files.len() >= 3, "All lockfiles should be walked");
+    Ok(())
 }
 
 // ============================================================================
@@ -385,13 +407,14 @@ mod properties {
             seed in any::<u64>()
         ) {
             let _ = seed;
-            let dir = tempfile::tempdir().unwrap();
+            let dir = tempfile::tempdir()?;
             for i in 0..file_count {
                 // Use reverse naming to stress sort
                 let name = format!("file_{:02}.txt", file_count - i);
-                fs::write(dir.path().join(&name), "x").unwrap();
+                fs::write(dir.path().join(&name), "x")?;
             }
-            let files = list_files(dir.path(), None).unwrap();
+            let files = list_files(dir.path(), None).map_err(|err| TestCaseError::fail(err.to_string()))?;
+            prop_assert_eq!(files.len(), file_count);
             let names: Vec<String> = files.iter()
                 .map(|p| p.to_string_lossy().to_string())
                 .collect();
@@ -402,12 +425,13 @@ mod properties {
 
         #[test]
         fn walk_deterministic_across_calls(file_count in 1usize..10) {
-            let dir = tempfile::tempdir().unwrap();
+            let dir = tempfile::tempdir()?;
             for i in 0..file_count {
-                fs::write(dir.path().join(format!("f{i}.rs")), "x").unwrap();
+                fs::write(dir.path().join(format!("f{i}.rs")), "x")?;
             }
-            let a = list_files(dir.path(), None).unwrap();
-            let b = list_files(dir.path(), None).unwrap();
+            let a = list_files(dir.path(), None).map_err(|err| TestCaseError::fail(err.to_string()))?;
+            let b = list_files(dir.path(), None).map_err(|err| TestCaseError::fail(err.to_string()))?;
+            prop_assert_eq!(a.len(), file_count);
             prop_assert_eq!(a, b, "Repeated calls must yield identical results");
         }
     }
@@ -418,91 +442,104 @@ mod properties {
 // ============================================================================
 
 #[test]
-fn edge_empty_directory() {
-    let dir = tempfile::tempdir().unwrap();
-    let files = list_files(dir.path(), None).unwrap();
+fn edge_empty_directory() -> anyhow::Result<()> {
+    let dir = tempfile::tempdir()?;
+    let files = list_files(dir.path(), None)?;
     assert!(files.is_empty());
+    Ok(())
 }
 
 #[test]
-fn edge_deeply_nested_single_file() {
-    let dir = tempfile::tempdir().unwrap();
+fn edge_deeply_nested_single_file() -> anyhow::Result<()> {
+    let dir = tempfile::tempdir()?;
     let deep = dir.path().join("a/b/c/d/e/f/g/h");
-    fs::create_dir_all(&deep).unwrap();
-    fs::write(deep.join("leaf.txt"), "leaf").unwrap();
-    let files = list_files(dir.path(), None).unwrap();
+    fs::create_dir_all(&deep)?;
+    fs::write(deep.join("leaf.txt"), "leaf")?;
+    let files = list_files(dir.path(), None)?;
     assert_eq!(files.len(), 1);
-    let name = files[0].to_string_lossy().to_string();
+    let name = files
+        .first()
+        .context("expected a listed file")?
+        .to_string_lossy()
+        .to_string();
     assert!(name.contains("leaf.txt"));
+    Ok(())
 }
 
 #[test]
-fn edge_directory_with_only_hidden_files() {
-    let dir = tempfile::tempdir().unwrap();
-    fs::write(dir.path().join(".env"), "MODE=x").unwrap();
-    fs::write(dir.path().join(".config"), "key=val").unwrap();
-    fs::write(dir.path().join(".gitkeep"), "").unwrap();
-    let files = list_files(dir.path(), None).unwrap();
+fn edge_directory_with_only_hidden_files() -> anyhow::Result<()> {
+    let dir = tempfile::tempdir()?;
+    fs::write(dir.path().join(".env"), "MODE=x")?;
+    fs::write(dir.path().join(".config"), "key=val")?;
+    fs::write(dir.path().join(".gitkeep"), "")?;
+    let files = list_files(dir.path(), None)?;
     // hidden(false) means hidden files are included
     assert!(
         files.len() >= 3,
         "All hidden files should be found, got {}",
         files.len()
     );
+    Ok(())
 }
 
 #[test]
-fn edge_unicode_filenames() {
-    let dir = tempfile::tempdir().unwrap();
-    fs::write(dir.path().join("données.txt"), "data").unwrap();
-    fs::write(dir.path().join("日本語.rs"), "fn main() {}").unwrap();
-    let files = list_files(dir.path(), None).unwrap();
+fn edge_unicode_filenames() -> anyhow::Result<()> {
+    let dir = tempfile::tempdir()?;
+    fs::write(dir.path().join("données.txt"), "data")?;
+    fs::write(dir.path().join("日本語.rs"), "fn main() {}")?;
+    let files = list_files(dir.path(), None)?;
     assert!(files.len() >= 2, "Unicode filenames should be traversed");
+    Ok(())
 }
 
 #[test]
-fn edge_many_sibling_directories() {
-    let dir = tempfile::tempdir().unwrap();
+fn edge_many_sibling_directories() -> anyhow::Result<()> {
+    let dir = tempfile::tempdir()?;
     for i in 0..10 {
         let sub = dir.path().join(format!("mod_{i:02}"));
-        fs::create_dir_all(&sub).unwrap();
-        fs::write(sub.join("lib.rs"), format!("// mod {i}")).unwrap();
+        fs::create_dir_all(&sub)?;
+        fs::write(sub.join("lib.rs"), format!("// mod {i}"))?;
     }
-    let files = list_files(dir.path(), None).unwrap();
+    let files = list_files(dir.path(), None)?;
     assert_eq!(files.len(), 10, "Should find one file per directory");
+    Ok(())
 }
 
 #[test]
-fn edge_file_size_zero_byte_file() {
-    let dir = tempfile::tempdir().unwrap();
-    fs::write(dir.path().join("zero.bin"), "").unwrap();
-    let size = file_size(dir.path(), Path::new("zero.bin")).unwrap();
+fn edge_file_size_zero_byte_file() -> anyhow::Result<()> {
+    let dir = tempfile::tempdir()?;
+    fs::write(dir.path().join("zero.bin"), "")?;
+    let size = file_size(dir.path(), Path::new("zero.bin"))?;
     assert_eq!(size, 0);
+    Ok(())
 }
 
 #[test]
-fn edge_file_size_binary_content() {
-    let dir = tempfile::tempdir().unwrap();
+fn edge_file_size_binary_content() -> anyhow::Result<()> {
+    let dir = tempfile::tempdir()?;
     let data: Vec<u8> = (0..=255).cycle().take(4096).collect();
-    fs::write(dir.path().join("blob.bin"), &data).unwrap();
-    let size = file_size(dir.path(), Path::new("blob.bin")).unwrap();
+    fs::write(dir.path().join("blob.bin"), &data)?;
+    let size = file_size(dir.path(), Path::new("blob.bin"))?;
     assert_eq!(size, 4096);
+    Ok(())
 }
 
 #[test]
-fn edge_max_zero_on_empty_dir() {
-    let dir = tempfile::tempdir().unwrap();
-    let files = list_files(dir.path(), Some(0)).unwrap();
+fn edge_max_zero_on_empty_dir() -> anyhow::Result<()> {
+    let dir = tempfile::tempdir()?;
+    let files = list_files(dir.path(), Some(0))?;
     assert!(files.is_empty());
+    Ok(())
 }
 
 #[test]
-fn edge_max_one_with_nested() {
-    let dir = tempfile::tempdir().unwrap();
-    fs::create_dir_all(dir.path().join("a")).unwrap();
-    fs::write(dir.path().join("a/one.rs"), "x").unwrap();
-    fs::write(dir.path().join("a/two.rs"), "y").unwrap();
-    fs::write(dir.path().join("root.rs"), "z").unwrap();
-    let files = list_files(dir.path(), Some(1)).unwrap();
+fn edge_max_one_with_nested() -> anyhow::Result<()> {
+    let dir = tempfile::tempdir()?;
+    fs::create_dir_all(dir.path().join("a"))?;
+    fs::write(dir.path().join("a/one.rs"), "x")?;
+    fs::write(dir.path().join("a/two.rs"), "y")?;
+    fs::write(dir.path().join("root.rs"), "z")?;
+    let files = list_files(dir.path(), Some(1))?;
     assert!(files.len() <= 1);
+    Ok(())
 }

@@ -214,6 +214,7 @@ fn build_config(args: &ScanOptions) -> Config {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use anyhow::Context as _;
     use std::fs;
 
     fn default_scan_options() -> ScanOptions {
@@ -323,12 +324,12 @@ mod tests {
         let languages = scan(std::slice::from_ref(&aliased_root), &args)?;
         let rust = languages
             .get(&tokei::LanguageType::Rust)
-            .expect("scan should find the Rust file");
+            .context("scan should find the Rust file")?;
         let report = rust
             .reports
             .iter()
             .find(|report| report.name.ends_with("src/lib.rs"))
-            .expect("scan should preserve a report for src/lib.rs");
+            .context("scan should preserve a report for src/lib.rs")?;
 
         assert!(
             report.name.starts_with(&aliased_root),
@@ -363,7 +364,7 @@ mod tests {
             .flat_map(|language| language.children.values())
             .flatten()
             .find(|report| report.name.ends_with("web/index.html"))
-            .expect("scan should preserve embedded child report paths");
+            .context("scan should preserve embedded child report paths")?;
 
         assert!(
             child_report.name.starts_with(&aliased_root),
@@ -393,7 +394,7 @@ mod tests {
         let languages = scan(&[root.join(".")], &args)?;
         let rust = languages
             .get(&tokei::LanguageType::Rust)
-            .expect("scan should find the visible Rust file");
+            .context("scan should find the visible Rust file")?;
         let report_paths: Vec<_> = rust
             .reports
             .iter()
@@ -507,7 +508,7 @@ mod tests {
 
         let rust = result
             .get(&tokei::LanguageType::Rust)
-            .expect("should find rust in src/lib.rs");
+            .context("should find rust in src/lib.rs")?;
         // The lib.rs file should have some code
         assert!(rust.code > 0);
         assert!(rust.lines() > 0);

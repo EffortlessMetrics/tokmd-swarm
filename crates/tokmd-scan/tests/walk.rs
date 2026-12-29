@@ -224,53 +224,58 @@ fn license_candidates_distinguishes_license_vs_metadata() {
 // ========================
 
 #[test]
-fn file_size_basic() {
-    let temp = TempDir::new().unwrap();
+fn file_size_basic() -> anyhow::Result<()> {
+    let temp = TempDir::new()?;
     let file_path = temp.path().join("test.txt");
-    std::fs::write(&file_path, "hello world").unwrap();
+    std::fs::write(&file_path, "hello world")?;
 
-    let size = file_size(temp.path(), std::path::Path::new("test.txt")).unwrap();
+    let size = file_size(temp.path(), std::path::Path::new("test.txt"))?;
     assert_eq!(size, 11);
+    Ok(())
 }
 
 #[test]
-fn file_size_empty_file() {
-    let temp = TempDir::new().unwrap();
+fn file_size_empty_file() -> anyhow::Result<()> {
+    let temp = TempDir::new()?;
     let file_path = temp.path().join("empty.txt");
-    std::fs::write(&file_path, "").unwrap();
+    std::fs::write(&file_path, "")?;
 
-    let size = file_size(temp.path(), std::path::Path::new("empty.txt")).unwrap();
+    let size = file_size(temp.path(), std::path::Path::new("empty.txt"))?;
     assert_eq!(size, 0);
+    Ok(())
 }
 
 #[test]
-fn file_size_nested_path() {
-    let temp = TempDir::new().unwrap();
-    std::fs::create_dir_all(temp.path().join("sub/dir")).unwrap();
+fn file_size_nested_path() -> anyhow::Result<()> {
+    let temp = TempDir::new()?;
+    std::fs::create_dir_all(temp.path().join("sub/dir"))?;
     let file_path = temp.path().join("sub/dir/file.txt");
-    std::fs::write(&file_path, "content here").unwrap();
+    std::fs::write(&file_path, "content here")?;
 
-    let size = file_size(temp.path(), std::path::Path::new("sub/dir/file.txt")).unwrap();
+    let size = file_size(temp.path(), std::path::Path::new("sub/dir/file.txt"))?;
     assert_eq!(size, 12);
+    Ok(())
 }
 
 #[test]
-fn file_size_nonexistent_file() {
-    let temp = TempDir::new().unwrap();
+fn file_size_nonexistent_file() -> anyhow::Result<()> {
+    let temp = TempDir::new()?;
 
     let result = file_size(temp.path(), std::path::Path::new("nonexistent.txt"));
     assert!(result.is_err());
+    Ok(())
 }
 
 #[test]
-fn file_size_with_bytes() {
-    let temp = TempDir::new().unwrap();
+fn file_size_with_bytes() -> anyhow::Result<()> {
+    let temp = TempDir::new()?;
     let file_path = temp.path().join("binary.bin");
     // Write 1024 bytes
-    std::fs::write(&file_path, vec![0u8; 1024]).unwrap();
+    std::fs::write(&file_path, vec![0u8; 1024])?;
 
-    let size = file_size(temp.path(), std::path::Path::new("binary.bin")).unwrap();
+    let size = file_size(temp.path(), std::path::Path::new("binary.bin"))?;
     assert_eq!(size, 1024);
+    Ok(())
 }
 
 // ========================
@@ -278,15 +283,15 @@ fn file_size_with_bytes() {
 // ========================
 
 #[test]
-fn list_files_returns_files_in_directory() {
-    let temp = TempDir::new().unwrap();
+fn list_files_returns_files_in_directory() -> anyhow::Result<()> {
+    let temp = TempDir::new()?;
 
     // Create some files
-    std::fs::write(temp.path().join("a.txt"), "content").unwrap();
-    std::fs::write(temp.path().join("b.txt"), "content").unwrap();
-    std::fs::write(temp.path().join("c.txt"), "content").unwrap();
+    std::fs::write(temp.path().join("a.txt"), "content")?;
+    std::fs::write(temp.path().join("b.txt"), "content")?;
+    std::fs::write(temp.path().join("c.txt"), "content")?;
 
-    let files = list_files(temp.path(), None).unwrap();
+    let files = list_files(temp.path(), None)?;
 
     // Must return non-empty (kills: list_files -> Ok(vec![]))
     assert!(
@@ -305,67 +310,71 @@ fn list_files_returns_files_in_directory() {
     }
 
     assert_eq!(files.len(), 3);
+    Ok(())
 }
 
 #[test]
-fn list_files_with_max_files_zero_returns_empty() {
-    let temp = TempDir::new().unwrap();
+fn list_files_with_max_files_zero_returns_empty() -> anyhow::Result<()> {
+    let temp = TempDir::new()?;
 
     // Create files
-    std::fs::write(temp.path().join("a.txt"), "content").unwrap();
-    std::fs::write(temp.path().join("b.txt"), "content").unwrap();
+    std::fs::write(temp.path().join("a.txt"), "content")?;
+    std::fs::write(temp.path().join("b.txt"), "content")?;
 
     // With max_files=0, should return empty (kills: == with != mutation)
-    let files = list_files(temp.path(), Some(0)).unwrap();
+    let files = list_files(temp.path(), Some(0))?;
     assert!(
         files.is_empty(),
         "max_files=0 should return empty vec, got {} files",
         files.len()
     );
+    Ok(())
 }
 
 #[test]
-fn list_files_with_max_files_one_returns_one() {
-    let temp = TempDir::new().unwrap();
+fn list_files_with_max_files_one_returns_one() -> anyhow::Result<()> {
+    let temp = TempDir::new()?;
 
     // Create multiple files
-    std::fs::write(temp.path().join("a.txt"), "content").unwrap();
-    std::fs::write(temp.path().join("b.txt"), "content").unwrap();
-    std::fs::write(temp.path().join("c.txt"), "content").unwrap();
+    std::fs::write(temp.path().join("a.txt"), "content")?;
+    std::fs::write(temp.path().join("b.txt"), "content")?;
+    std::fs::write(temp.path().join("c.txt"), "content")?;
 
     // With max_files=1, should return exactly 1 file (kills: >= with < mutations)
-    let files = list_files(temp.path(), Some(1)).unwrap();
+    let files = list_files(temp.path(), Some(1))?;
     assert_eq!(files.len(), 1, "max_files=1 should return exactly 1 file");
+    Ok(())
 }
 
 #[test]
-fn list_files_with_max_files_two_returns_two() {
-    let temp = TempDir::new().unwrap();
+fn list_files_with_max_files_two_returns_two() -> anyhow::Result<()> {
+    let temp = TempDir::new()?;
 
     // Create multiple files
-    std::fs::write(temp.path().join("a.txt"), "content").unwrap();
-    std::fs::write(temp.path().join("b.txt"), "content").unwrap();
-    std::fs::write(temp.path().join("c.txt"), "content").unwrap();
+    std::fs::write(temp.path().join("a.txt"), "content")?;
+    std::fs::write(temp.path().join("b.txt"), "content")?;
+    std::fs::write(temp.path().join("c.txt"), "content")?;
 
     // With max_files=2, should return exactly 2 files (kills: > vs >= mutations)
-    let files = list_files(temp.path(), Some(2)).unwrap();
+    let files = list_files(temp.path(), Some(2))?;
     assert_eq!(files.len(), 2, "max_files=2 should return exactly 2 files");
+    Ok(())
 }
 
 #[test]
-fn list_files_excludes_directories() {
-    let temp = TempDir::new().unwrap();
+fn list_files_excludes_directories() -> anyhow::Result<()> {
+    let temp = TempDir::new()?;
 
     // Create a file
-    std::fs::write(temp.path().join("file.txt"), "content").unwrap();
+    std::fs::write(temp.path().join("file.txt"), "content")?;
 
     // Create a subdirectory
-    std::fs::create_dir(temp.path().join("subdir")).unwrap();
+    std::fs::create_dir(temp.path().join("subdir"))?;
 
     // Create a file in subdirectory
-    std::fs::write(temp.path().join("subdir/nested.txt"), "content").unwrap();
+    std::fs::write(temp.path().join("subdir/nested.txt"), "content")?;
 
-    let files = list_files(temp.path(), None).unwrap();
+    let files = list_files(temp.path(), None)?;
 
     // Should only contain files, not directories (kills: delete ! in is_file check)
     for f in &files {
@@ -379,6 +388,7 @@ fn list_files_excludes_directories() {
 
     // Should have 2 files (file.txt and subdir/nested.txt)
     assert_eq!(files.len(), 2);
+    Ok(())
 }
 
 fn init_repo(root: &std::path::Path) {
@@ -389,23 +399,23 @@ fn init_repo(root: &std::path::Path) {
 }
 
 #[test]
-fn list_files_in_git_repo_returns_tracked_files() {
-    let temp = TempDir::new().unwrap();
+fn list_files_in_git_repo_returns_tracked_files() -> anyhow::Result<()> {
+    let temp = TempDir::new()?;
 
     init_repo(temp.path());
 
     // Create and add files
-    std::fs::write(temp.path().join("tracked.txt"), "tracked").unwrap();
-    std::fs::write(temp.path().join("also_tracked.txt"), "also tracked").unwrap();
+    std::fs::write(temp.path().join("tracked.txt"), "tracked")?;
+    std::fs::write(temp.path().join("also_tracked.txt"), "also tracked")?;
 
     fixture_git::run(temp.path(), &["add", "."]);
 
     fixture_git::run(temp.path(), &["commit", "-m", "initial"]);
 
     // Create an untracked file
-    std::fs::write(temp.path().join("untracked.txt"), "untracked").unwrap();
+    std::fs::write(temp.path().join("untracked.txt"), "untracked")?;
 
-    let files = list_files(temp.path(), None).unwrap();
+    let files = list_files(temp.path(), None)?;
 
     // git_ls_files should return tracked files only (kills git_ls_files mutations)
     assert!(!files.is_empty(), "should return tracked files");
@@ -427,46 +437,48 @@ fn list_files_in_git_repo_returns_tracked_files() {
         !file_names.contains(&"untracked.txt".to_string()),
         "should NOT contain untracked.txt"
     );
+    Ok(())
 }
 
 #[test]
-fn list_files_in_git_repo_respects_max_files() {
-    let temp = TempDir::new().unwrap();
+fn list_files_in_git_repo_respects_max_files() -> anyhow::Result<()> {
+    let temp = TempDir::new()?;
 
     init_repo(temp.path());
 
     // Create multiple files
-    std::fs::write(temp.path().join("a.txt"), "a").unwrap();
-    std::fs::write(temp.path().join("b.txt"), "b").unwrap();
-    std::fs::write(temp.path().join("c.txt"), "c").unwrap();
-    std::fs::write(temp.path().join("d.txt"), "d").unwrap();
+    std::fs::write(temp.path().join("a.txt"), "a")?;
+    std::fs::write(temp.path().join("b.txt"), "b")?;
+    std::fs::write(temp.path().join("c.txt"), "c")?;
+    std::fs::write(temp.path().join("d.txt"), "d")?;
 
     fixture_git::run(temp.path(), &["add", "."]);
 
     fixture_git::run(temp.path(), &["commit", "-m", "initial"]);
 
     // Test truncation with max_files (kills > mutations for git path)
-    let files = list_files(temp.path(), Some(2)).unwrap();
+    let files = list_files(temp.path(), Some(2))?;
     assert_eq!(
         files.len(),
         2,
         "max_files=2 should truncate git output to 2 files"
     );
+    Ok(())
 }
 
 #[test]
-fn list_files_in_git_repo_max_files_equals_file_count() {
+fn list_files_in_git_repo_max_files_equals_file_count() -> anyhow::Result<()> {
     // This test attempts to kill the `> with >=` mutant for the git truncation path.
     // When limit == files.len(), we should NOT truncate.
     // Note: This mutation may be semantically equivalent since truncate(n) when len==n is a no-op.
-    let temp = TempDir::new().unwrap();
+    let temp = TempDir::new()?;
 
     init_repo(temp.path());
 
     // Create exactly 3 files
-    std::fs::write(temp.path().join("a.txt"), "a").unwrap();
-    std::fs::write(temp.path().join("b.txt"), "b").unwrap();
-    std::fs::write(temp.path().join("c.txt"), "c").unwrap();
+    std::fs::write(temp.path().join("a.txt"), "a")?;
+    std::fs::write(temp.path().join("b.txt"), "b")?;
+    std::fs::write(temp.path().join("c.txt"), "c")?;
 
     fixture_git::run(temp.path(), &["add", "."]);
 
@@ -474,7 +486,7 @@ fn list_files_in_git_repo_max_files_equals_file_count() {
 
     // With max_files=3 and exactly 3 files, should return all 3 (not truncate)
     // This catches the `> with >=` mutation: 3 > 3 is false, but 3 >= 3 is true
-    let files = list_files(temp.path(), Some(3)).unwrap();
+    let files = list_files(temp.path(), Some(3))?;
     assert_eq!(
         files.len(),
         3,
@@ -489,39 +501,41 @@ fn list_files_in_git_repo_max_files_equals_file_count() {
     assert!(file_names.contains(&"a.txt".to_string()));
     assert!(file_names.contains(&"b.txt".to_string()));
     assert!(file_names.contains(&"c.txt".to_string()));
+    Ok(())
 }
 
 #[test]
-fn list_files_in_git_repo_with_max_files_zero() {
-    let temp = TempDir::new().unwrap();
+fn list_files_in_git_repo_with_max_files_zero() -> anyhow::Result<()> {
+    let temp = TempDir::new()?;
 
     init_repo(temp.path());
 
     // Create and commit a file
-    std::fs::write(temp.path().join("file.txt"), "content").unwrap();
+    std::fs::write(temp.path().join("file.txt"), "content")?;
 
     fixture_git::run(temp.path(), &["add", "."]);
 
     fixture_git::run(temp.path(), &["commit", "-m", "initial"]);
 
     // max_files=0 should still return empty even in git repo
-    let files = list_files(temp.path(), Some(0)).unwrap();
+    let files = list_files(temp.path(), Some(0))?;
     assert!(
         files.is_empty(),
         "max_files=0 should return empty even in git repo"
     );
+    Ok(())
 }
 
 #[test]
-fn list_files_sorted_alphabetically() {
-    let temp = TempDir::new().unwrap();
+fn list_files_sorted_alphabetically() -> anyhow::Result<()> {
+    let temp = TempDir::new()?;
 
     // Create files in non-sorted order
-    std::fs::write(temp.path().join("zebra.txt"), "z").unwrap();
-    std::fs::write(temp.path().join("apple.txt"), "a").unwrap();
-    std::fs::write(temp.path().join("mango.txt"), "m").unwrap();
+    std::fs::write(temp.path().join("zebra.txt"), "z")?;
+    std::fs::write(temp.path().join("apple.txt"), "a")?;
+    std::fs::write(temp.path().join("mango.txt"), "m")?;
 
-    let files = list_files(temp.path(), None).unwrap();
+    let files = list_files(temp.path(), None)?;
 
     // Files should be sorted alphabetically
     let file_names: Vec<String> = files
@@ -532,4 +546,5 @@ fn list_files_sorted_alphabetically() {
     assert_eq!(file_names[0], "apple.txt");
     assert_eq!(file_names[1], "mango.txt");
     assert_eq!(file_names[2], "zebra.txt");
+    Ok(())
 }
