@@ -7,15 +7,19 @@ use tokmd_envelope::{SensorReport, ToolMeta, Verdict};
 
 use crate::{CockpitReceipt, GateStatus, now_iso8601};
 
+use super::output::ContainedOutputDir;
 use super::{render_comment_md, render_json};
 
 /// Write artifacts to directory.
 pub fn write_artifacts(dir: &Path, receipt: &CockpitReceipt) -> Result<()> {
-    std::fs::create_dir_all(dir)?;
+    let out = ContainedOutputDir::create(dir)?;
+    out.check_relative(Path::new("cockpit.json"))?;
+    out.check_relative(Path::new("report.json"))?;
+    out.check_relative(Path::new("comment.md"))?;
 
     // Write cockpit.json (full receipt)
     let json = render_json(receipt)?;
-    std::fs::write(dir.join("cockpit.json"), json)?;
+    out.write_file(Path::new("cockpit.json"), json)?;
 
     // Write report.json (sensor report envelope)
     let verdict = match receipt.evidence.overall_status {
@@ -43,11 +47,11 @@ pub fn write_artifacts(dir: &Path, receipt: &CockpitReceipt) -> Result<()> {
     );
 
     let report_json = serde_json::to_string_pretty(&report)?;
-    std::fs::write(dir.join("report.json"), report_json)?;
+    out.write_file(Path::new("report.json"), report_json)?;
 
     // Write comment.md (markdown summary)
     let comment_md = render_comment_md(receipt);
-    std::fs::write(dir.join("comment.md"), comment_md)?;
+    out.write_file(Path::new("comment.md"), comment_md)?;
 
     Ok(())
 }
@@ -60,7 +64,8 @@ pub fn write_sensor_artifacts(
     base: &str,
     head: &str,
 ) -> Result<()> {
-    std::fs::create_dir_all(dir)?;
+    let out = ContainedOutputDir::create(dir)?;
+    out.check_relative(Path::new("report.json"))?;
 
     // Build sensor report
     let verdict = match receipt.evidence.overall_status {
@@ -79,7 +84,7 @@ pub fn write_sensor_artifacts(
     );
 
     let json = serde_json::to_string_pretty(&report)?;
-    std::fs::write(dir.join("report.json"), json)?;
+    out.write_file(Path::new("report.json"), json)?;
 
     Ok(())
 }
