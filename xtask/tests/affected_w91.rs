@@ -1681,6 +1681,45 @@ fn runner_scratch_modules_select_their_exact_unit_suites() -> Result<()> {
 }
 
 #[test]
+fn inventory_inputs_select_cli_and_diff_receipt_tests() -> Result<()> {
+    for path in [
+        "crates/tokmd/tests/integration_w40.rs",
+        "crates/tokmd/tests/common/mod.rs",
+        "crates/tokmd/tests/data/.gitignore",
+        "crates/tokmd/tests/data/mixed.md",
+        "crates/tokmd/tests/data/src/main.rs",
+    ] {
+        require_proof_once(
+            &[path],
+            "cli_inventory_tests",
+            "cargo test --locked -p tokmd --test integration_w40 --verbose",
+        )?;
+    }
+    require_proof_once(
+        &["crates/tokmd-types/src/diff.rs"],
+        "diff_receipt_tests",
+        "cargo test --locked -p tokmd-types --lib diff::tests --verbose",
+    )
+}
+
+#[test]
+fn core_receipt_tests_select_their_all_features_targets() -> Result<()> {
+    for path in [
+        "crates/tokmd-core/tests/cross_crate_pipeline.rs",
+        "crates/tokmd-core/tests/deep_core_round2_w51.rs",
+        "crates/tokmd-core/tests/ffi_expansion.rs",
+        "crates/tokmd-core/tests/pipeline_integration.rs",
+    ] {
+        require_proof_once(
+            &[path],
+            "core_receipt_tests",
+            "cargo test --locked -p tokmd-core --all-features --test cross_crate_pipeline --test deep_core_round2_w51 --test ffi_expansion --test pipeline_integration --verbose",
+        )?;
+    }
+    Ok(())
+}
+
+#[test]
 fn policy_inputs_select_validation_tests() -> Result<()> {
     for path in ["xtask/src/proof/validate.rs", "ci/proof.toml"] {
         require_proof_once(

@@ -21207,120 +21207,6 @@ line = 145
 column = 17
 
 [[allow]]
-id = "panic-3799"
-path = "crates/tokmd/tests/integration_w40.rs"
-family = "unwrap"
-classification = "test_helper"
-owner = "tokmd"
-explanation = "test helper; preferred fix is fallible test utilities"
-expires = "2026-12-31"
-
-[allow.selector]
-kind = "method_call"
-container = "export_jsonl_idempotent"
-callee = "unwrap"
-receiver_fingerprint = "serde_json :: from_str (l1)"
-
-[allow.last_seen]
-line = 338
-column = 28
-
-[[allow]]
-id = "panic-3800"
-path = "crates/tokmd/tests/integration_w40.rs"
-family = "unwrap"
-classification = "test_helper"
-owner = "tokmd"
-explanation = "test helper; preferred fix is fallible test utilities"
-expires = "2026-12-31"
-
-[allow.selector]
-kind = "method_call"
-container = "export_jsonl_idempotent"
-callee = "unwrap"
-receiver_fingerprint = "serde_json :: from_str (l2)"
-
-[allow.last_seen]
-line = 339
-column = 28
-
-[[allow]]
-id = "panic-3801"
-path = "crates/tokmd/tests/integration_w40.rs"
-family = "unwrap"
-classification = "test_helper"
-owner = "tokmd"
-explanation = "test helper; preferred fix is fallible test utilities"
-expires = "2026-12-31"
-
-[allow.selector]
-kind = "method_call"
-container = "export_jsonl_idempotent"
-callee = "unwrap"
-receiver_fingerprint = "std :: str :: from_utf8 (& out1 . stdout)"
-
-[allow.last_seen]
-line = 324
-column = 28
-
-[[allow]]
-id = "panic-3802"
-path = "crates/tokmd/tests/integration_w40.rs"
-family = "unwrap"
-classification = "test_helper"
-owner = "tokmd"
-explanation = "test helper; preferred fix is fallible test utilities"
-expires = "2026-12-31"
-
-[allow.selector]
-kind = "method_call"
-container = "export_jsonl_idempotent"
-callee = "unwrap"
-receiver_fingerprint = "std :: str :: from_utf8 (& out2 . stdout)"
-
-[allow.last_seen]
-line = 329
-column = 28
-
-[[allow]]
-id = "panic-3803"
-path = "crates/tokmd/tests/integration_w40.rs"
-family = "unwrap"
-classification = "test_helper"
-owner = "tokmd"
-explanation = "test helper; preferred fix is fallible test utilities"
-expires = "2026-12-31"
-
-[allow.selector]
-kind = "method_call"
-container = "lang_json_idempotent"
-callee = "unwrap"
-receiver_fingerprint = "serde_json :: from_slice (& out1 . stdout)"
-
-[allow.last_seen]
-line = 280
-column = 24
-
-[[allow]]
-id = "panic-3804"
-path = "crates/tokmd/tests/integration_w40.rs"
-family = "unwrap"
-classification = "test_helper"
-owner = "tokmd"
-explanation = "test helper; preferred fix is fallible test utilities"
-expires = "2026-12-31"
-
-[allow.selector]
-kind = "method_call"
-container = "lang_json_idempotent"
-callee = "unwrap"
-receiver_fingerprint = "serde_json :: from_slice (& out2 . stdout)"
-
-[allow.last_seen]
-line = 281
-column = 24
-
-[[allow]]
 id = "panic-3805"
 path = "crates/tokmd/tests/integration_w40.rs"
 family = "unwrap"
@@ -21414,44 +21300,6 @@ receiver_fingerprint = "serde_json :: from_slice (& output . stdout)"
 [allow.last_seen]
 line = 106
 column = 22
-
-[[allow]]
-id = "panic-3810"
-path = "crates/tokmd/tests/integration_w40.rs"
-family = "unwrap"
-classification = "test_helper"
-owner = "tokmd"
-explanation = "test helper; preferred fix is fallible test utilities"
-expires = "2026-12-31"
-
-[allow.selector]
-kind = "method_call"
-container = "module_json_idempotent"
-callee = "unwrap"
-receiver_fingerprint = "serde_json :: from_slice (& out1 . stdout)"
-
-[allow.last_seen]
-line = 302
-column = 24
-
-[[allow]]
-id = "panic-3811"
-path = "crates/tokmd/tests/integration_w40.rs"
-family = "unwrap"
-classification = "test_helper"
-owner = "tokmd"
-explanation = "test helper; preferred fix is fallible test utilities"
-expires = "2026-12-31"
-
-[allow.selector]
-kind = "method_call"
-container = "module_json_idempotent"
-callee = "unwrap"
-receiver_fingerprint = "serde_json :: from_slice (& out2 . stdout)"
-
-[allow.last_seen]
-line = 303
-column = 24
 
 [[allow]]
 id = "panic-3812"
@@ -21566,44 +21414,6 @@ receiver_fingerprint = "tokmd_cmd () . args ([\"export\" , \"--format\" , \"json
 [allow.last_seen]
 line = 139
 column = 17
-
-[[allow]]
-id = "panic-3818"
-path = "crates/tokmd/tests/integration_w40.rs"
-family = "expect"
-classification = "test_helper"
-owner = "tokmd"
-explanation = "test helper; preferred fix is fallible test utilities"
-expires = "2026-12-31"
-
-[allow.selector]
-kind = "method_call"
-container = "export_jsonl_idempotent"
-callee = "expect"
-receiver_fingerprint = "tokmd_cmd () . args ([\"export\" , \"--format\" , \"jsonl\"]) . output ()"
-
-[allow.last_seen]
-line = 312
-column = 15
-
-[[allow]]
-id = "panic-3819"
-path = "crates/tokmd/tests/integration_w40.rs"
-family = "expect"
-classification = "test_helper"
-owner = "tokmd"
-explanation = "test helper; preferred fix is fallible test utilities"
-expires = "2026-12-31"
-
-[allow.selector]
-kind = "method_call"
-container = "lang_json_idempotent"
-callee = "expect"
-receiver_fingerprint = "tokmd_cmd () . args ([\"lang\" , \"--format\" , \"json\"]) . output ()"
-
-[allow.last_seen]
-line = 268
-column = 15
 
 [[allow]]
 id = "panic-3820"
@@ -21756,25 +21566,6 @@ receiver_fingerprint = "tokmd_cmd () . args ([\"module\" , \"--module-depth\" , 
 [allow.last_seen]
 line = 100
 column = 17
-
-[[allow]]
-id = "panic-3828"
-path = "crates/tokmd/tests/integration_w40.rs"
-family = "expect"
-classification = "test_helper"
-owner = "tokmd"
-explanation = "test helper; preferred fix is fallible test utilities"
-expires = "2026-12-31"
-
-[allow.selector]
-kind = "method_call"
-container = "module_json_idempotent"
-callee = "expect"
-receiver_fingerprint = "tokmd_cmd () . args ([\"module\" , \"--format\" , \"json\"]) . output ()"
-
-[allow.last_seen]
-line = 290
-column = 15
 
 [[allow]]
 id = "panic-3829"

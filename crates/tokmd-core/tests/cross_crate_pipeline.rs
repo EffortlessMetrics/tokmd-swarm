@@ -152,21 +152,24 @@ fn scan_model_format_should_find_known_languages() {
 }
 
 #[test]
-fn scan_model_format_should_be_deterministic() {
+fn scan_model_format_should_be_deterministic() -> anyhow::Result<()> {
     let dir = create_fixture();
     let scan = scan_for(&dir);
     let lang = LangSettings::default();
 
-    let r1 = lang_workflow(&scan, &lang).expect("first call");
-    let r2 = lang_workflow(&scan, &lang).expect("second call");
+    let r1 = lang_workflow(&scan, &lang)?;
+    let r2 = lang_workflow(&scan, &lang)?;
+    assert_eq!(r1.report.total.files, 3);
+    assert!(!r1.report.rows.is_empty());
 
     // Compare everything except timestamps
-    let mut j1: serde_json::Value = serde_json::to_value(r1).expect("serialize r1");
-    let mut j2: serde_json::Value = serde_json::to_value(r2).expect("serialize r2");
+    let mut j1: serde_json::Value = serde_json::to_value(r1)?;
+    let mut j2: serde_json::Value = serde_json::to_value(r2)?;
 
     strip_volatile(&mut j1);
     strip_volatile(&mut j2);
     assert_eq!(j1, j2, "two runs should produce identical output");
+    Ok(())
 }
 
 #[test]
@@ -202,19 +205,22 @@ fn module_pipeline_should_find_nested_modules() {
 }
 
 #[test]
-fn module_pipeline_should_be_deterministic() {
+fn module_pipeline_should_be_deterministic() -> anyhow::Result<()> {
     let dir = create_fixture();
     let scan = scan_for(&dir);
     let module = ModuleSettings::default();
 
-    let r1 = module_workflow(&scan, &module).expect("first call");
-    let r2 = module_workflow(&scan, &module).expect("second call");
+    let r1 = module_workflow(&scan, &module)?;
+    let r2 = module_workflow(&scan, &module)?;
+    assert_eq!(r1.report.total.files, 3);
+    assert!(!r1.report.rows.is_empty());
 
-    let mut j1 = serde_json::to_value(r1).unwrap();
-    let mut j2 = serde_json::to_value(r2).unwrap();
+    let mut j1 = serde_json::to_value(r1)?;
+    let mut j2 = serde_json::to_value(r2)?;
     strip_volatile(&mut j1);
     strip_volatile(&mut j2);
     assert_eq!(j1, j2, "module output should be deterministic");
+    Ok(())
 }
 
 // ============================================================================
@@ -265,19 +271,21 @@ fn analysis_pipeline_should_have_all_expected_sections() {
 
 #[cfg(feature = "analysis")]
 #[test]
-fn analysis_pipeline_should_be_deterministic() {
+fn analysis_pipeline_should_be_deterministic() -> anyhow::Result<()> {
     let dir = create_fixture();
     let scan = scan_for(&dir);
     let analyze = tokmd_core::settings::AnalyzeSettings::default();
 
-    let r1 = tokmd_core::analyze_workflow(&scan, &analyze).expect("first call");
-    let r2 = tokmd_core::analyze_workflow(&scan, &analyze).expect("second call");
+    let r1 = tokmd_core::analyze_workflow(&scan, &analyze)?;
+    let r2 = tokmd_core::analyze_workflow(&scan, &analyze)?;
+    assert_eq!(r1.derived.as_ref().map(|d| d.totals.files), Some(3));
 
-    let mut j1 = serde_json::to_value(r1).unwrap();
-    let mut j2 = serde_json::to_value(r2).unwrap();
+    let mut j1 = serde_json::to_value(r1)?;
+    let mut j2 = serde_json::to_value(r2)?;
     strip_volatile(&mut j1);
     strip_volatile(&mut j2);
     assert_eq!(j1, j2, "analysis output should be deterministic");
+    Ok(())
 }
 
 // ============================================================================
@@ -403,19 +411,30 @@ fn export_paths_should_use_forward_slashes() {
 }
 
 #[test]
-fn export_should_be_deterministic() {
+fn export_should_be_deterministic() -> anyhow::Result<()> {
     let dir = create_fixture();
     let scan = scan_for(&dir);
     let export = ExportSettings::default();
 
-    let r1 = export_workflow(&scan, &export).expect("first call");
-    let r2 = export_workflow(&scan, &export).expect("second call");
+    let r1 = export_workflow(&scan, &export)?;
+    let r2 = export_workflow(&scan, &export)?;
+    assert_eq!(r1.data.rows.len(), 3);
+    for expected in ["main.rs", "helper.py", "sub/lib.rs"] {
+        assert!(
+            r1.data
+                .rows
+                .iter()
+                .any(|row| std::path::Path::new(&row.path).ends_with(expected)),
+            "missing fixture path {expected}"
+        );
+    }
 
-    let mut j1 = serde_json::to_value(r1).unwrap();
-    let mut j2 = serde_json::to_value(r2).unwrap();
+    let mut j1 = serde_json::to_value(r1)?;
+    let mut j2 = serde_json::to_value(r2)?;
     strip_volatile(&mut j1);
     strip_volatile(&mut j2);
     assert_eq!(j1, j2, "export output should be deterministic");
+    Ok(())
 }
 
 // ============================================================================

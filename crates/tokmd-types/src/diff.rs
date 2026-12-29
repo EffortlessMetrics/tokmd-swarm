@@ -230,7 +230,7 @@ mod tests {
 
     // ── DiffReceipt ──────────────────────────────────────────────────
     #[test]
-    fn diff_receipt_serde_roundtrip() {
+    fn diff_receipt_serde_roundtrip() -> serde_json::Result<()> {
         let receipt = DiffReceipt {
             schema_version: crate::SCHEMA_VERSION,
             generated_at_ms: 1_700_000_000_000,
@@ -245,8 +245,8 @@ mod tests {
             totals: sample_diff_totals(),
         };
 
-        let json = serde_json::to_string(&receipt).expect("serialize");
-        let value: serde_json::Value = serde_json::from_str(&json).expect("to value");
+        let json = serde_json::to_string(&receipt)?;
+        let value: serde_json::Value = serde_json::from_str(&json)?;
         // Field stability check
         for key in [
             "schema_version",
@@ -264,14 +264,18 @@ mod tests {
             );
         }
 
-        let back: DiffReceipt = serde_json::from_str(&json).expect("deserialize");
+        let back: DiffReceipt = serde_json::from_str(&json)?;
         assert_eq!(back.schema_version, receipt.schema_version);
         assert_eq!(back.mode, "diff");
         assert_eq!(back.from_source, "old.json");
         assert_eq!(back.to_source, "new.json");
         assert_eq!(back.diff_rows.len(), 1);
-        assert_eq!(back.diff_rows[0], receipt.diff_rows[0]);
+        assert_eq!(back.diff_rows, receipt.diff_rows);
+        assert_eq!(back.generated_at_ms, receipt.generated_at_ms);
+        assert_eq!(back.tool.name, receipt.tool.name);
+        assert_eq!(back.tool.version, receipt.tool.version);
         assert_eq!(back.totals, receipt.totals);
+        Ok(())
     }
 
     #[test]

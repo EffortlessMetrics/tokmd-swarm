@@ -2815,44 +2815,6 @@ line = 135
 column = 22
 
 [[allow]]
-id = "panic-12040"
-path = "crates/tokmd-core/tests/cross_crate_pipeline.rs"
-family = "unwrap"
-classification = "test_helper"
-owner = "tokmd-core"
-explanation = "test helper; preferred fix is fallible test utilities"
-expires = "2026-12-31"
-
-[allow.selector]
-kind = "method_call"
-container = "analysis_pipeline_should_be_deterministic"
-callee = "unwrap"
-receiver_fingerprint = "serde_json :: to_value (r1)"
-
-[allow.last_seen]
-line = 276
-column = 17
-
-[[allow]]
-id = "panic-12041"
-path = "crates/tokmd-core/tests/cross_crate_pipeline.rs"
-family = "unwrap"
-classification = "test_helper"
-owner = "tokmd-core"
-explanation = "test helper; preferred fix is fallible test utilities"
-expires = "2026-12-31"
-
-[allow.selector]
-kind = "method_call"
-container = "analysis_pipeline_should_be_deterministic"
-callee = "unwrap"
-receiver_fingerprint = "serde_json :: to_value (r2)"
-
-[allow.last_seen]
-line = 277
-column = 17
-
-[[allow]]
 id = "panic-12042"
 path = "crates/tokmd-core/tests/cross_crate_pipeline.rs"
 family = "unwrap"
@@ -2946,101 +2908,6 @@ receiver_fingerprint = "fs :: write (dir . path () . join (\"main.rs\") , concat
 [allow.last_seen]
 line = 55
 column = 4
-
-[[allow]]
-id = "panic-12047"
-path = "crates/tokmd-core/tests/cross_crate_pipeline.rs"
-family = "unwrap"
-classification = "test_helper"
-owner = "tokmd-core"
-explanation = "test helper; preferred fix is fallible test utilities"
-expires = "2026-12-31"
-
-[allow.selector]
-kind = "method_call"
-container = "export_should_be_deterministic"
-callee = "unwrap"
-receiver_fingerprint = "serde_json :: to_value (r1)"
-
-[allow.last_seen]
-line = 414
-column = 17
-
-[[allow]]
-id = "panic-12048"
-path = "crates/tokmd-core/tests/cross_crate_pipeline.rs"
-family = "unwrap"
-classification = "test_helper"
-owner = "tokmd-core"
-explanation = "test helper; preferred fix is fallible test utilities"
-expires = "2026-12-31"
-
-[allow.selector]
-kind = "method_call"
-container = "export_should_be_deterministic"
-callee = "unwrap"
-receiver_fingerprint = "serde_json :: to_value (r2)"
-
-[allow.last_seen]
-line = 415
-column = 17
-
-[[allow]]
-id = "panic-12049"
-path = "crates/tokmd-core/tests/cross_crate_pipeline.rs"
-family = "unwrap"
-classification = "test_helper"
-owner = "tokmd-core"
-explanation = "test helper; preferred fix is fallible test utilities"
-expires = "2026-12-31"
-
-[allow.selector]
-kind = "method_call"
-container = "module_pipeline_should_be_deterministic"
-callee = "unwrap"
-receiver_fingerprint = "serde_json :: to_value (r1)"
-
-[allow.last_seen]
-line = 213
-column = 17
-
-[[allow]]
-id = "panic-12050"
-path = "crates/tokmd-core/tests/cross_crate_pipeline.rs"
-family = "unwrap"
-classification = "test_helper"
-owner = "tokmd-core"
-explanation = "test helper; preferred fix is fallible test utilities"
-expires = "2026-12-31"
-
-[allow.selector]
-kind = "method_call"
-container = "module_pipeline_should_be_deterministic"
-callee = "unwrap"
-receiver_fingerprint = "serde_json :: to_value (r2)"
-
-[allow.last_seen]
-line = 214
-column = 17
-
-[[allow]]
-id = "panic-12051"
-path = "crates/tokmd-core/tests/cross_crate_pipeline.rs"
-family = "expect"
-classification = "test_helper"
-owner = "tokmd-core"
-explanation = "test helper; preferred fix is fallible test utilities"
-expires = "2026-12-31"
-
-[allow.selector]
-kind = "method_call"
-container = "analysis_pipeline_should_be_deterministic"
-callee = "expect"
-receiver_fingerprint = "tokmd_core :: analyze_workflow (& scan , & analyze)"
-
-[allow.last_seen]
-line = 273
-column = 13
 
 [[allow]]
 id = "panic-12052"
@@ -3461,25 +3328,6 @@ line = 682
 column = 15
 
 [[allow]]
-id = "panic-12074"
-path = "crates/tokmd-core/tests/cross_crate_pipeline.rs"
-family = "expect"
-classification = "test_helper"
-owner = "tokmd-core"
-explanation = "test helper; preferred fix is fallible test utilities"
-expires = "2026-12-31"
-
-[allow.selector]
-kind = "method_call"
-container = "export_should_be_deterministic"
-callee = "expect"
-receiver_fingerprint = "export_workflow (& scan , & export)"
-
-[allow.last_seen]
-line = 411
-column = 13
-
-[[allow]]
 id = "panic-12075"
 path = "crates/tokmd-core/tests/cross_crate_pipeline.rs"
 family = "expect"
@@ -3651,25 +3499,6 @@ line = 655
 column = 15
 
 [[allow]]
-id = "panic-12084"
-path = "crates/tokmd-core/tests/cross_crate_pipeline.rs"
-family = "expect"
-classification = "test_helper"
-owner = "tokmd-core"
-explanation = "test helper; preferred fix is fallible test utilities"
-expires = "2026-12-31"
-
-[allow.selector]
-kind = "method_call"
-container = "module_pipeline_should_be_deterministic"
-callee = "expect"
-receiver_fingerprint = "module_workflow (& scan , & module)"
-
-[allow.last_seen]
-line = 210
-column = 13
-
-[[allow]]
 id = "panic-12085"
 path = "crates/tokmd-core/tests/cross_crate_pipeline.rs"
 family = "expect"
@@ -3687,63 +3516,6 @@ receiver_fingerprint = "module_workflow (& scan , & module)"
 [allow.last_seen]
 line = 197
 column = 18
-
-[[allow]]
-id = "panic-12086"
-path = "crates/tokmd-core/tests/cross_crate_pipeline.rs"
-family = "expect"
-classification = "test_helper"
-owner = "tokmd-core"
-explanation = "test helper; preferred fix is fallible test utilities"
-expires = "2026-12-31"
-
-[allow.selector]
-kind = "method_call"
-container = "scan_model_format_should_be_deterministic"
-callee = "expect"
-receiver_fingerprint = "lang_workflow (& scan , & lang)"
-
-[allow.last_seen]
-line = 160
-column = 13
-
-[[allow]]
-id = "panic-12087"
-path = "crates/tokmd-core/tests/cross_crate_pipeline.rs"
-family = "expect"
-classification = "test_helper"
-owner = "tokmd-core"
-explanation = "test helper; preferred fix is fallible test utilities"
-expires = "2026-12-31"
-
-[allow.selector]
-kind = "method_call"
-container = "scan_model_format_should_be_deterministic"
-callee = "expect"
-receiver_fingerprint = "serde_json :: to_value (r1)"
-
-[allow.last_seen]
-line = 164
-column = 36
-
-[[allow]]
-id = "panic-12088"
-path = "crates/tokmd-core/tests/cross_crate_pipeline.rs"
-family = "expect"
-classification = "test_helper"
-owner = "tokmd-core"
-explanation = "test helper; preferred fix is fallible test utilities"
-expires = "2026-12-31"
-
-[allow.selector]
-kind = "method_call"
-container = "scan_model_format_should_be_deterministic"
-callee = "expect"
-receiver_fingerprint = "serde_json :: to_value (r2)"
-
-[allow.last_seen]
-line = 165
-column = 36
 
 [[allow]]
 id = "panic-12089"
@@ -4525,25 +4297,6 @@ line = 158
 column = 18
 
 [[allow]]
-id = "panic-12130"
-path = "crates/tokmd-core/tests/deep_core_round2_w51.rs"
-family = "expect"
-classification = "test_helper"
-owner = "tokmd-core"
-explanation = "test helper; preferred fix is fallible test utilities"
-expires = "2026-12-31"
-
-[allow.selector]
-kind = "method_call"
-container = "wf_export_deterministic_on_same_input"
-callee = "expect"
-receiver_fingerprint = "export_workflow (& scan , & export)"
-
-[allow.last_seen]
-line = 191
-column = 13
-
-[[allow]]
 id = "panic-12131"
 path = "crates/tokmd-core/tests/deep_core_round2_w51.rs"
 family = "expect"
@@ -4599,25 +4352,6 @@ receiver_fingerprint = "lang_workflow (& scan_src () , & LangSettings :: default
 [allow.last_seen]
 line = 48
 column = 8
-
-[[allow]]
-id = "panic-12134"
-path = "crates/tokmd-core/tests/deep_core_round2_w51.rs"
-family = "expect"
-classification = "test_helper"
-owner = "tokmd-core"
-explanation = "test helper; preferred fix is fallible test utilities"
-expires = "2026-12-31"
-
-[allow.selector]
-kind = "method_call"
-container = "wf_lang_deterministic_on_same_input"
-callee = "expect"
-receiver_fingerprint = "lang_workflow (& scan , & lang)"
-
-[allow.last_seen]
-line = 86
-column = 13
 
 [[allow]]
 id = "panic-12135"
@@ -4694,25 +4428,6 @@ receiver_fingerprint = "module_workflow (& scan_src () , & module)"
 [allow.last_seen]
 line = 123
 column = 18
-
-[[allow]]
-id = "panic-12139"
-path = "crates/tokmd-core/tests/deep_core_round2_w51.rs"
-family = "expect"
-classification = "test_helper"
-owner = "tokmd-core"
-explanation = "test helper; preferred fix is fallible test utilities"
-expires = "2026-12-31"
-
-[allow.selector]
-kind = "method_call"
-container = "wf_module_deterministic_on_same_input"
-callee = "expect"
-receiver_fingerprint = "module_workflow (& scan , & module)"
-
-[allow.last_seen]
-line = 132
-column = 13
 
 [[allow]]
 id = "panic-12140"
@@ -8836,44 +8551,6 @@ receiver_fingerprint = "v [\"data\"] [\"version\"] . as_str ()"
 [allow.last_seen]
 line = 106
 column = 18
-
-[[allow]]
-id = "panic-12357"
-path = "crates/tokmd-core/tests/ffi_expansion.rs"
-family = "expect"
-classification = "test_helper"
-owner = "tokmd-core"
-explanation = "test helper; preferred fix is fallible test utilities"
-expires = "2026-12-31"
-
-[allow.selector]
-kind = "method_call"
-container = "lang_workflow_deterministic_row_order"
-callee = "expect"
-receiver_fingerprint = "lang_workflow (& scan , & lang)"
-
-[allow.last_seen]
-line = 310
-column = 13
-
-[[allow]]
-id = "panic-12358"
-path = "crates/tokmd-core/tests/ffi_expansion.rs"
-family = "expect"
-classification = "test_helper"
-owner = "tokmd-core"
-explanation = "test helper; preferred fix is fallible test utilities"
-expires = "2026-12-31"
-
-[allow.selector]
-kind = "method_call"
-container = "module_workflow_deterministic_row_order"
-callee = "expect"
-receiver_fingerprint = "module_workflow (& scan , & module)"
-
-[allow.last_seen]
-line = 325
-column = 13
 
 [[allow]]
 id = "panic-12359"
@@ -16702,25 +16379,6 @@ receiver_fingerprint = "serde_json :: to_string (& receipt)"
 [allow.last_seen]
 line = 114
 column = 15
-
-[[allow]]
-id = "panic-12771"
-path = "crates/tokmd-core/tests/pipeline_integration.rs"
-family = "expect"
-classification = "test_helper"
-owner = "tokmd-core"
-explanation = "test helper; preferred fix is fallible test utilities"
-expires = "2026-12-31"
-
-[allow.selector]
-kind = "method_call"
-container = "lang_workflow_deterministic_across_two_runs"
-callee = "expect"
-receiver_fingerprint = "lang_workflow (& scan , & lang)"
-
-[allow.last_seen]
-line = 31
-column = 13
 
 [[allow]]
 id = "panic-12772"

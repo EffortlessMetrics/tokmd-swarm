@@ -1941,44 +1941,6 @@ line = 296
 column = 19
 
 [[allow]]
-id = "panic-19605"
-path = "crates/tokmd-types/src/diff.rs"
-family = "expect"
-classification = "test_helper"
-owner = "tokmd-types"
-explanation = "test helper; preferred fix is fallible test utilities"
-expires = "2026-12-31"
-
-[allow.selector]
-kind = "method_call"
-container = "tests::diff_receipt_serde_roundtrip"
-callee = "expect"
-receiver_fingerprint = "serde_json :: from_str (& json)"
-
-[allow.last_seen]
-line = 249
-column = 39
-
-[[allow]]
-id = "panic-19606"
-path = "crates/tokmd-types/src/diff.rs"
-family = "expect"
-classification = "test_helper"
-owner = "tokmd-types"
-explanation = "test helper; preferred fix is fallible test utilities"
-expires = "2026-12-31"
-
-[allow.selector]
-kind = "method_call"
-container = "tests::diff_receipt_serde_roundtrip"
-callee = "expect"
-receiver_fingerprint = "serde_json :: to_string (& receipt)"
-
-[allow.last_seen]
-line = 248
-column = 19
-
-[[allow]]
 id = "panic-19607"
 path = "crates/tokmd-types/src/diff.rs"
 family = "expect"
