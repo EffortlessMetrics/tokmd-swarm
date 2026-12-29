@@ -575,7 +575,11 @@ mod tests {
         let temp = valid_artifact_dir()?;
         let diff_path = temp.path().join("diff.json");
         let mut diff = read_json(&diff_path, "diff.json")?;
-        diff["summary"]["matched"] = json!(99);
+        let matched = diff
+            .pointer_mut("/summary/matched")
+            .context("fixture matched count")?;
+        assert_eq!(*matched, json!(2));
+        *matched = json!(99);
         write_json(&diff_path, &diff)?;
 
         let error = validate_ast_shadow_dir(temp.path()).expect_err("summary drift should fail");
@@ -593,7 +597,9 @@ mod tests {
         let temp = valid_artifact_dir()?;
         let heuristic_path = temp.path().join("heuristic.json");
         let mut heuristic = read_json(&heuristic_path, "heuristic.json")?;
-        heuristic["files"][0]["path"] = json!("C:\\repo\\src\\lib.rs");
+        *heuristic
+            .pointer_mut("/files/0/path")
+            .context("first heuristic path")? = json!("C:\\repo\\src\\lib.rs");
         write_json(&heuristic_path, &heuristic)?;
 
         let error = validate_ast_shadow_dir(temp.path()).expect_err("absolute paths should fail");
@@ -640,7 +646,12 @@ mod tests {
         let temp = valid_artifact_dir()?;
         let ast_path = temp.path().join("ast.json");
         let mut ast = read_json(&ast_path, "ast.json")?;
-        ast["files"].as_array_mut().unwrap().reverse();
+        let files = ast
+            .get_mut("files")
+            .and_then(Value::as_array_mut)
+            .context("AST file array")?;
+        assert_eq!(files.len(), 2);
+        files.reverse();
         write_json(&ast_path, &ast)?;
 
         let error = validate_ast_shadow_dir(temp.path()).expect_err("unsorted paths should fail");
@@ -654,7 +665,11 @@ mod tests {
         let temp = valid_artifact_dir()?;
         let diff_path = temp.path().join("diff.json");
         let mut diff = read_json(&diff_path, "diff.json")?;
-        diff["generated_at"] = json!("2026-05-14T00:00:00Z");
+        let previous = diff
+            .as_object_mut()
+            .context("diff object")?
+            .insert("generated_at".into(), json!("2026-05-14T00:00:00Z"));
+        assert!(previous.is_none());
         write_json(&diff_path, &diff)?;
 
         let error = validate_ast_shadow_dir(temp.path()).expect_err("timestamps should fail");

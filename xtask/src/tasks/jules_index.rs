@@ -435,44 +435,43 @@ mod tests {
     }
 
     #[test]
-    fn friction_metadata_reads_problem_heading() {
-        let dir = tempfile::tempdir().expect("tempdir");
+    fn friction_metadata_reads_problem_heading() -> Result<()> {
+        let dir = tempfile::tempdir()?;
         let path = dir.path().join("item.md");
         fs::write(
             &path,
             "**Persona:** Builder\n**Component:** core\n\n## Problem\n- Something broke\n",
-        )
-        .expect("write fixture");
+        )?;
 
-        let row = friction_metadata(&path).expect("metadata");
+        let row = friction_metadata(&path)?;
         assert_eq!(row.persona, "Builder");
         assert_eq!(row.shard, "core");
         assert_eq!(row.summary, "Something broke");
+        Ok(())
     }
 
     #[test]
-    fn check_mode_reports_drift_without_writing() {
-        let dir = tempfile::tempdir().expect("tempdir");
+    fn check_mode_reports_drift_without_writing() -> Result<()> {
+        let dir = tempfile::tempdir()?;
         let path = dir.path().join("index.md");
-        fs::write(&path, "old").expect("write fixture");
+        fs::write(&path, "old")?;
 
         let err = write_or_check_file(&path, "new", true).expect_err("drift should fail");
         assert!(
             err.to_string().contains("Jules index drift detected"),
             "{err:?}"
         );
-        assert_eq!(fs::read_to_string(&path).expect("read fixture"), "old");
+        assert_eq!(fs::read_to_string(&path)?, "old");
+        Ok(())
     }
 
     #[test]
-    fn write_mode_creates_parent_and_writes_expected_content() {
-        let dir = tempfile::tempdir().expect("tempdir");
+    fn write_mode_creates_parent_and_writes_expected_content() -> Result<()> {
+        let dir = tempfile::tempdir()?;
         let path = dir.path().join("nested").join("index.md");
 
-        write_or_check_file(&path, "generated\n", false).expect("write index");
-        assert_eq!(
-            fs::read_to_string(&path).expect("read fixture"),
-            "generated\n"
-        );
+        write_or_check_file(&path, "generated\n", false)?;
+        assert_eq!(fs::read_to_string(&path)?, "generated\n");
+        Ok(())
     }
 }

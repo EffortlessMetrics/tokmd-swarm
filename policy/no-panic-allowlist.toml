@@ -26,5 +26,4 @@ parts = [
     "tokmd.3.toml",
     "tokmd.4.toml",
     "tokmd.toml",
-    "xtask.toml",
 ]
