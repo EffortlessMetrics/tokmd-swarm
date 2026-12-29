@@ -699,6 +699,54 @@ fn scan_same_results_with_config_none_twice() -> Result<()> {
     Ok(())
 }
 
+#[test]
+fn fixed_inventory_survives_custom_and_vcs_parent_rules() -> Result<()> {
+    for (ignore_file, no_ignore_dot) in [(".tokeignore", false), (".gitignore", true)] {
+        let ancestor = TempDir::new()?;
+        if no_ignore_dot {
+            // The walker consults Git rules only inside a repository.
+            fs::create_dir(ancestor.path().join(".git"))?;
+        }
+        write_file(&ancestor, ignore_file, "!*\nmain.py\nf.rs\nf0.rs\n")?;
+        let ordinary_parent = TempDir::new_in(ancestor.path())?;
+        write_file(&ordinary_parent, ".ignore", "!*\n")?;
+        let ordinary = TempDir::new_in(ordinary_parent.path())?;
+        let (_parent, isolated) = inventory::fixed_tree_in(ancestor.path())?;
+        for tree in [&ordinary, &isolated] {
+            write_file(tree, "main.py", "# c\nx = 1\n\ny = 2\n")?;
+            write_file(tree, "f.rs", "fn f() {}\n")?;
+            write_file(tree, "f0.rs", "fn f0() {}\n")?;
+            write_file(tree, "visible.js", "let v = 1;\n")?;
+        }
+
+        let opts = ScanOptions {
+            no_ignore_dot,
+            ..default_opts()
+        };
+        let filtered = scan(&[ordinary.path().to_path_buf()], &opts)?;
+        assert_eq!(filtered.len(), 1, "control must honor {ignore_file}");
+        assert!(filtered.contains_key(&tokei::LanguageType::JavaScript));
+
+        let observed = scan(&[isolated.path().to_path_buf()], &opts)?;
+        assert_eq!(observed.len(), 3, "isolate the fixture from {ignore_file}");
+        for (language, reports) in [
+            (tokei::LanguageType::Rust, 2),
+            (tokei::LanguageType::Python, 1),
+            (tokei::LanguageType::JavaScript, 1),
+        ] {
+            let result = observed
+                .get(&language)
+                .with_context(|| format!("missing {language:?} under {ignore_file}"))?;
+            assert_eq!(
+                result.reports.len(),
+                reports,
+                "{language:?} under {ignore_file}"
+            );
+        }
+    }
+    Ok(())
+}
+
 // ===========================================================================
 // 10  Property tests
 // ===========================================================================

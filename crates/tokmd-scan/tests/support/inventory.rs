@@ -12,7 +12,10 @@ pub fn fixed_tree() -> io::Result<(TempDir, TempDir)> {
 
 pub fn fixed_tree_in(base: &Path) -> io::Result<(TempDir, TempDir)> {
     let parent = TempDir::new_in(base)?;
-    std::fs::write(parent.path().join(".ignore"), "!*\n")?;
+    // Tokei's custom matches and Git rules are independent of .ignore.
+    for rules in [".ignore", ".tokeignore", ".gitignore"] {
+        std::fs::write(parent.path().join(rules), "!*\n")?;
+    }
     let tree = TempDir::new_in(parent.path())?;
     Ok((parent, tree))
 }

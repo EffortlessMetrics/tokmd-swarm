@@ -359,7 +359,7 @@ proptest! {
             fs::write(&path, format!("fn f{i}() {{}}\n"))?;
         }
 
-        let langs = scan(&[dir.path().to_path_buf()], &default_opts()).map_err(|err| TestCaseError::fail(err.to_string()))?;
+        let langs = scan(&[dir.path().to_path_buf()], &inventory_opts()).map_err(|err| TestCaseError::fail(err.to_string()))?;
         let rust = langs.get(&tokei::LanguageType::Rust).ok_or_else(|| TestCaseError::fail("expected a Rust scan result"))?;
         prop_assert_eq!(rust.reports.len(), count, "report count must equal file count");
     }
