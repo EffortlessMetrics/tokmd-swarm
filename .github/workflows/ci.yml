@@ -224,7 +224,10 @@ jobs:
       - name: Allocate cache budget
         id: cache_budget
         continue-on-error: true
-        run: python3 scripts/ci_budget.py allowance --max-minutes 5
+        run: |
+          python3 scripts/ci_budget.py allowance --max-minutes 5
+          # rust-cache joins the target to the checkout root on both runners.
+          python3 -c 'import os; print("target=" + os.path.relpath(os.environ["CARGO_TARGET_DIR"]))' >> "$GITHUB_OUTPUT"
 
       - name: Restore Rust build cache (best effort)
         id: rust_cache
@@ -233,14 +236,24 @@ jobs:
         timeout-minutes: ${{ fromJSON(steps.cache_budget.outputs.minutes || '1') }}
         uses: Swatinem/rust-cache@49a0bdc70d2e1b713ca9e2869b211fcce03d3c1c # v2
         with:
-          cache-directories: ${{ runner.temp }}/target
+          # Trim workspace binaries before saving. Never restore the old full-target archives.
+          workspaces: . -> ${{ steps.cache_budget.outputs.target }}
+          key: dependencies-v1
           save-if: ${{ github.ref == 'refs/heads/main' }}
 
       - name: Record cache outcome
         if: always()
         timeout-minutes: 1
+        env:
+          CACHE_OUTCOME: ${{ steps.rust_cache.outcome }}
+          CACHE_HIT: ${{ steps.rust_cache.outputs.cache-hit }}
         run: |
-          echo "Rust cache outcome: ${{ steps.rust_cache.outcome }}" >> "$GITHUB_STEP_SUMMARY"
+          # A miss, partial restore or provider error can all exit zero.
+          if [[ "$CACHE_OUTCOME" == success && "$CACHE_HIT" == true ]]; then
+            echo "Rust cache: exact hit."
+          else
+            echo "Rust cache: exact match unavailable (action: ${CACHE_OUTCOME:-unknown}). See the allocation and restore logs."
+          fi >> "$GITHUB_STEP_SUMMARY"
 
       - name: Initialize CI observability receipt
         if: always()
