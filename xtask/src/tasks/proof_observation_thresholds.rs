@@ -129,18 +129,20 @@ mod tests {
     use serde_json::json;
 
     #[test]
-    fn threshold_uses_policy_value_when_override_is_blank() {
-        let resolved = resolve_threshold("RUN_LIMIT", "", Some(&json!(100)), 1).unwrap();
+    fn threshold_uses_policy_value_when_override_is_blank() -> Result<()> {
+        let resolved = resolve_threshold("RUN_LIMIT", "", Some(&json!(100)), 1)?;
         assert_eq!(resolved.env_name, "RUN_LIMIT");
         assert_eq!(resolved.value, 100);
         assert_eq!(resolved.source, "ci/proof.toml");
+        Ok(())
     }
 
     #[test]
-    fn threshold_uses_workflow_override_when_present() {
-        let resolved = resolve_threshold("MIN_EXECUTED", "7", Some(&json!(4)), 0).unwrap();
+    fn threshold_uses_workflow_override_when_present() -> Result<()> {
+        let resolved = resolve_threshold("MIN_EXECUTED", "7", Some(&json!(4)), 0)?;
         assert_eq!(resolved.value, 7);
         assert_eq!(resolved.source, "workflow_dispatch");
+        Ok(())
     }
 
     #[test]

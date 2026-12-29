@@ -5,8 +5,7 @@ use xtask_cli::run_xtask;
 use std::path::PathBuf;
 
 fn workspace_root() -> PathBuf {
-    let manifest_dir = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
-    manifest_dir.parent().unwrap().to_path_buf()
+    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("..")
 }
 
 #[test]
@@ -26,15 +25,15 @@ fn xtask_help_mentions_fixture_blobs_check() -> std::io::Result<()> {
 }
 
 #[test]
-fn gate_invokes_fixture_blob_guardrail() {
+fn gate_invokes_fixture_blob_guardrail() -> std::io::Result<()> {
     let src = std::fs::read_to_string(
         workspace_root()
             .join("xtask")
             .join("src")
             .join("tasks")
             .join("gate.rs"),
-    )
-    .expect("read gate.rs");
+    )?;
 
     assert!(src.contains("fixture_blobs_check::run"));
+    Ok(())
 }

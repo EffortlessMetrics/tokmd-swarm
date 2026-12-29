@@ -1574,6 +1574,7 @@ mod tests {
     use crate::cli::{ProofExecutorMode, ProofProfile};
     use crate::proof::policy::parse_policy_str;
     use crate::tasks::affected::{AffectedReport, AffectedScope};
+    use anyhow::{Context, Result};
 
     fn coverage_executor_config(max_dry_run_commands: usize) -> ProofExecutorConfig {
         ProofExecutorConfig {
@@ -1674,7 +1675,7 @@ mod tests {
     }
 
     #[test]
-    fn executor_config_uses_policy_limit_by_default() {
+    fn executor_config_uses_policy_limit_by_default() -> Result<()> {
         let policy = parse_policy_str(
             r#"
 schema = "tokmd.proof_policy.v1"
@@ -1683,16 +1684,16 @@ schema = "tokmd.proof_policy.v1"
 family = "coverage"
 max_dry_run_commands = 2
 "#,
-        )
-        .expect("policy should parse");
+        )?;
 
-        let config = proof_executor_config(&policy, None).expect("config should load");
+        let config = proof_executor_config(&policy, None)?;
 
         assert_eq!(config.max_dry_run_commands, 2);
+        Ok(())
     }
 
     #[test]
-    fn executor_config_allows_positive_selection_override() {
+    fn executor_config_allows_positive_selection_override() -> Result<()> {
         let policy = parse_policy_str(
             r#"
 schema = "tokmd.proof_policy.v1"
@@ -1701,32 +1702,32 @@ schema = "tokmd.proof_policy.v1"
 family = "coverage"
 max_dry_run_commands = 1
 "#,
-        )
-        .expect("policy should parse");
+        )?;
 
-        let config = proof_executor_config(&policy, Some(3)).expect("config should load");
+        let config = proof_executor_config(&policy, Some(3))?;
 
         assert_eq!(config.max_dry_run_commands, 3);
+        Ok(())
     }
 
     #[test]
-    fn executor_config_rejects_zero_selection_override() {
+    fn executor_config_rejects_zero_selection_override() -> Result<()> {
         let policy = parse_policy_str(
             r#"
 schema = "tokmd.proof_policy.v1"
 "#,
-        )
-        .expect("policy should parse");
+        )?;
 
         let error = proof_executor_config(&policy, Some(0))
             .unwrap_err()
             .to_string();
 
         assert!(error.contains("--executor-max-commands"));
+        Ok(())
     }
 
     #[test]
-    fn affected_plan_adds_scoped_coverage_and_mutation_commands() {
+    fn affected_plan_adds_scoped_coverage_and_mutation_commands() -> Result<()> {
         let policy = parse_policy_str(
             r#"
 schema = "tokmd.proof_policy.v1"
@@ -1737,8 +1738,7 @@ mutation_timeout_seconds = 123
 [tools]
 coverage = "cargo-llvm-cov"
 "#,
-        )
-        .expect("policy should parse");
+        )?;
         let affected = AffectedReport {
             schema: "tokmd.affected.v1".to_string(),
             ok: true,
@@ -1766,8 +1766,9 @@ coverage = "cargo-llvm-cov"
 
         let commands = affected_commands(&policy, &affected);
 
-        assert_eq!(commands[0].kind, "proof");
-        assert!(commands[0].required);
+        let proof = commands.first().context("missing required proof command")?;
+        assert_eq!(proof.kind, "proof");
+        assert!(proof.required);
         assert!(
             commands
                 .iter()
@@ -1788,6 +1789,7 @@ coverage = "cargo-llvm-cov"
                 .iter()
                 .any(|cmd| cmd.command.contains("crates/tokmd-core/tests/ffi.rs"))
         );
+        Ok(())
     }
 
     #[test]
@@ -1925,7 +1927,7 @@ coverage = "cargo-llvm-cov"
     }
 
     #[test]
-    fn required_proof_run_executes_required_commands_only() {
+    fn required_proof_run_executes_required_commands_only() -> Result<()> {
         let report = ProofPlanReport {
             schema: "tokmd.proof_plan.v1".to_string(),
             ok: true,
@@ -1957,8 +1959,7 @@ coverage = "cargo-llvm-cov"
         };
 
         let summary =
-            proof_run_execute_summary(&report, proof_run_execution_guard_for(false, false, true))
-                .expect("required proof summary");
+            proof_run_execute_summary(&report, proof_run_execution_guard_for(false, false, true))?;
 
         assert_eq!(summary.schema, "tokmd.proof_run_summary.v1");
         assert_eq!(summary.status, "passed");
@@ -1975,9 +1976,11 @@ coverage = "cargo-llvm-cov"
         assert_eq!(summary.counts.passed, 1);
         assert_eq!(summary.counts.failed, 0);
         assert_eq!(summary.entries.len(), 1);
-        assert_eq!(summary.entries[0].kind, "proof");
-        assert!(summary.entries[0].required);
-        assert_eq!(summary.entries[0].status, "passed");
+        let entry = summary.entries.first().context("missing proof result")?;
+        assert_eq!(entry.kind, "proof");
+        assert!(entry.required);
+        assert_eq!(entry.status, "passed");
+        Ok(())
     }
 
     #[test]
@@ -2221,7 +2224,7 @@ coverage = "cargo-llvm-cov"
     }
 
     #[test]
-    fn execute_executor_summary_runs_selected_local_coverage_command() {
+    fn execute_executor_summary_runs_selected_local_coverage_command() -> Result<()> {
         let report = ProofPlanReport {
             schema: "tokmd.proof_plan.v1".to_string(),
             ok: true,
@@ -2250,8 +2253,7 @@ coverage = "cargo-llvm-cov"
             &report,
             explicit_local_opt_in_guard(),
             &coverage_executor_config(1),
-        )
-        .expect("executor summary");
+        )?;
 
         assert_eq!(summary.mode, "execute");
         assert_eq!(summary.status, "passed");
@@ -2264,25 +2266,26 @@ coverage = "cargo-llvm-cov"
         assert_eq!(summary.counts.failed, 0);
         assert_eq!(summary.counts.selection_excluded, 1);
         assert_eq!(summary.entries.len(), 1);
-        assert_eq!(summary.entries[0].status, "passed");
-        assert_eq!(summary.entries[0].skip_reason, "");
+        let entry = summary.entries.first().context("missing coverage result")?;
+        assert_eq!(entry.status, "passed");
+        assert_eq!(entry.skip_reason, "");
+        Ok(())
     }
 
     #[test]
-    fn executor_command_splitter_rejects_shell_syntax() {
-        let (program, args) =
-            split_command("cargo llvm-cov -p tokmd").expect("simple command should split");
+    fn executor_command_splitter_rejects_shell_syntax() -> Result<()> {
+        let (program, args) = split_command("cargo llvm-cov -p tokmd")?;
         assert_eq!(program, "cargo");
         assert_eq!(args, vec!["llvm-cov", "-p", "tokmd"]);
 
         let error = split_command("cargo llvm-cov | tee out").unwrap_err();
         assert!(error.to_string().contains("unsupported"));
+        Ok(())
     }
 
     #[test]
-    fn executor_resolves_cargo_xtask_to_current_binary() {
-        let (program, args) = resolve_executor_command("cargo xtask docs --check")
-            .expect("cargo xtask commands should resolve");
+    fn executor_resolves_cargo_xtask_to_current_binary() -> Result<()> {
+        let (program, args) = resolve_executor_command("cargo xtask docs --check")?;
 
         assert_ne!(program, "cargo");
         #[cfg(target_os = "linux")]
@@ -2290,15 +2293,16 @@ coverage = "cargo-llvm-cov"
         #[cfg(not(target_os = "linux"))]
         assert!(program.ends_with(".exe") || program.contains("xtask"));
         assert_eq!(args, vec!["docs", "--check"]);
+        Ok(())
     }
 
     #[test]
-    fn executor_leaves_non_xtask_cargo_commands_unchanged() {
-        let (program, args) = resolve_executor_command("cargo test -p xtask")
-            .expect("cargo test commands should resolve");
+    fn executor_leaves_non_xtask_cargo_commands_unchanged() -> Result<()> {
+        let (program, args) = resolve_executor_command("cargo test -p xtask")?;
 
         assert_eq!(program, "cargo");
         assert_eq!(args, vec!["test", "-p", "xtask"]);
+        Ok(())
     }
 
     #[test]
@@ -2367,7 +2371,7 @@ coverage = "cargo-llvm-cov"
     }
 
     #[test]
-    fn affected_plan_uses_package_mutation_fallback_without_source_files() {
+    fn affected_plan_uses_package_mutation_fallback_without_source_files() -> Result<()> {
         let policy = parse_policy_str(
             r#"
 schema = "tokmd.proof_policy.v1"
@@ -2375,8 +2379,7 @@ schema = "tokmd.proof_policy.v1"
 [defaults]
 mutation_timeout_seconds = 77
 "#,
-        )
-        .expect("policy should parse");
+        )?;
         let affected = AffectedReport {
             schema: "tokmd.affected.v1".to_string(),
             ok: true,
@@ -2403,6 +2406,7 @@ mutation_timeout_seconds = 77
                 && !cmd.required
                 && cmd.command == "cargo mutants -p tokmd-core --timeout 77"
         }));
+        Ok(())
     }
 
     #[test]

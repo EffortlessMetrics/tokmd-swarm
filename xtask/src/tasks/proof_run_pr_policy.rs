@@ -75,11 +75,12 @@ mod tests {
     use serde_json::json;
 
     #[test]
-    fn accepts_expected_fast_profile() {
+    fn accepts_expected_fast_profile() -> Result<()> {
         let value = json!("fast");
-        let profile = require_string(Some(&value), "fast", "proof_run.pr.profile").unwrap();
+        let profile = require_string(Some(&value), "fast", "proof_run.pr.profile")?;
 
         assert_eq!(profile, "fast");
+        Ok(())
     }
 
     #[test]

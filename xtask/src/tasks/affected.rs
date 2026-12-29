@@ -300,7 +300,7 @@ mod tests {
 
     fn policy_with_defaults(
         fail_on_unknown_non_rust: bool,
-    ) -> crate::proof::policy_ast::ProofPolicy {
+    ) -> anyhow::Result<crate::proof::policy_ast::ProofPolicy> {
         parse_policy_str(&format!(
             r#"
 schema = "tokmd.proof_policy.v1"
@@ -348,12 +348,11 @@ forbid = ["tokmd-config"]
 reason = "tokmd-config is retired."
 "#,
         ))
-        .expect("policy should parse")
     }
 
     #[test]
-    fn maps_changed_files_to_sorted_scopes() {
-        let policy = policy_with_defaults(true);
+    fn maps_changed_files_to_sorted_scopes() -> anyhow::Result<()> {
+        let policy = policy_with_defaults(true)?;
         let report = affected_report(
             &policy,
             "base",
@@ -362,8 +361,7 @@ reason = "tokmd-config is retired."
                 "web/runner/ingest.test.mjs".to_string(),
                 "crates/tokmd-core/src/ffi.rs".to_string(),
             ],
-        )
-        .expect("affected report");
+        )?;
 
         assert!(report.ok);
         assert_eq!(report.changed_files.len(), 2);
@@ -378,54 +376,55 @@ reason = "tokmd-config is retired."
             vec!["crates/tokmd-core/src/ffi.rs"]
         );
         assert!(report.unknown_files.is_empty());
+        Ok(())
     }
 
     #[test]
-    fn no_changes_produces_empty_success_report() {
-        let policy = policy_with_defaults(true);
-        let report = affected_report(&policy, "HEAD", "HEAD", Vec::new()).expect("report");
+    fn no_changes_produces_empty_success_report() -> anyhow::Result<()> {
+        let policy = policy_with_defaults(true)?;
+        let report = affected_report(&policy, "HEAD", "HEAD", Vec::new())?;
 
         assert!(report.ok);
         assert!(report.changed_files.is_empty());
         assert!(report.scopes.is_empty());
         assert!(report.unknown_files.is_empty());
+        Ok(())
     }
 
     #[test]
-    fn unknown_non_rust_files_make_report_not_ok_when_policy_requires_it() {
-        let policy = policy_with_defaults(true);
+    fn unknown_non_rust_files_make_report_not_ok_when_policy_requires_it() -> anyhow::Result<()> {
+        let policy = policy_with_defaults(true)?;
         let report = affected_report(
             &policy,
             "base",
             "head",
             vec!["docs/unscoped.md".to_string()],
-        )
-        .expect("report");
+        )?;
 
         assert!(!report.ok);
         assert_eq!(report.unknown_files, vec!["docs/unscoped.md"]);
+        Ok(())
     }
 
     #[test]
-    fn unknown_rust_files_are_reported_without_failing_non_rust_policy() {
-        let policy = policy_with_defaults(true);
+    fn unknown_rust_files_are_reported_without_failing_non_rust_policy() -> anyhow::Result<()> {
+        let policy = policy_with_defaults(true)?;
         let report = affected_report(
             &policy,
             "base",
             "head",
             vec!["crates/new/src/lib.rs".to_string()],
-        )
-        .expect("report");
+        )?;
 
         assert!(report.ok);
         assert_eq!(report.unknown_files, vec!["crates/new/src/lib.rs"]);
+        Ok(())
     }
 
     #[test]
-    fn workspace_lockfile_maps_to_dependency_graph_scope() {
-        let policy = policy_with_defaults(true);
-        let report = affected_report(&policy, "base", "head", vec!["Cargo.lock".to_string()])
-            .expect("report");
+    fn workspace_lockfile_maps_to_dependency_graph_scope() -> anyhow::Result<()> {
+        let policy = policy_with_defaults(true)?;
+        let report = affected_report(&policy, "base", "head", vec!["Cargo.lock".to_string()])?;
 
         assert!(report.ok);
         assert!(report.unknown_files.is_empty());
@@ -436,10 +435,11 @@ reason = "tokmd-config is retired."
             report.scopes[0].proof,
             vec!["cargo deny --all-features check"]
         );
+        Ok(())
     }
 
     #[test]
-    fn proof_commands_preserve_policy_order() {
+    fn proof_commands_preserve_policy_order() -> anyhow::Result<()> {
         let policy = parse_policy_str(
             r#"
 schema = "tokmd.proof_policy.v1"
@@ -456,10 +456,8 @@ proof = [
 mutation = false
 coverage = false
 "#,
-        )
-        .expect("policy should parse");
-        let report = affected_report(&policy, "base", "head", vec!["src/lib.rs".to_string()])
-            .expect("report");
+        )?;
+        let report = affected_report(&policy, "base", "head", vec!["src/lib.rs".to_string()])?;
 
         assert_eq!(
             report.scopes[0].proof,
@@ -468,18 +466,18 @@ coverage = false
                 "cargo xtask check-artifact"
             ]
         );
+        Ok(())
     }
 
     #[test]
-    fn fuzz_corpus_maps_to_fuzz_harness_scope() {
-        let policy = policy_with_defaults(true);
+    fn fuzz_corpus_maps_to_fuzz_harness_scope() -> anyhow::Result<()> {
+        let policy = policy_with_defaults(true)?;
         let report = affected_report(
             &policy,
             "base",
             "head",
             vec!["fuzz/corpus/fuzz_run_json/seed_version.txt".to_string()],
-        )
-        .expect("report");
+        )?;
 
         assert!(report.ok);
         assert!(report.unknown_files.is_empty());
@@ -491,6 +489,7 @@ coverage = false
         );
         assert_eq!(report.scopes[0].packages, vec!["tokmd-fuzz"]);
         assert_eq!(report.scopes[0].proof, vec!["cargo +nightly fuzz list"]);
+        Ok(())
     }
 
     #[test]

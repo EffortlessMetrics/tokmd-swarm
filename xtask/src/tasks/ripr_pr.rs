@@ -315,7 +315,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn annotations_escape_github_command_fields() {
+    fn annotations_escape_github_command_fields() -> Result<()> {
         let value = serde_json::json!({
             "comments": [
                 {
@@ -328,17 +328,18 @@ mod tests {
         });
         let mut output = Vec::new();
 
-        emit_annotations(&value, &mut output).unwrap();
+        emit_annotations(&value, &mut output)?;
 
-        let body = String::from_utf8(output).unwrap();
+        let body = String::from_utf8(output)?;
         assert_eq!(
             body,
             "::warning file=src/a%2Cb%3D1.rs,line=12,title=RIPR%3A needs%3Dtest::first%25line%0Asecond%3Aline\n"
         );
+        Ok(())
     }
 
     #[test]
-    fn annotations_skip_comments_without_line_place() {
+    fn annotations_skip_comments_without_line_place() -> Result<()> {
         let value = serde_json::json!({
             "comments": [
                 {"path": "src/lib.rs", "body": "missing line"},
@@ -348,52 +349,66 @@ mod tests {
         });
         let mut output = Vec::new();
 
-        emit_annotations(&value, &mut output).unwrap();
+        emit_annotations(&value, &mut output)?;
 
-        let body = String::from_utf8(output).unwrap();
+        let body = String::from_utf8(output)?;
         assert_eq!(
             body,
             "::warning file=src/main.rs,line=3,title=RIPR::fallback fields\n"
         );
+        Ok(())
     }
 
     #[test]
-    fn pr_contract_rejects_missing_output() {
-        let temp = tempfile::tempdir().unwrap();
-        assert!(check_pr_contract(temp.path()).is_err());
+    fn pr_contract_rejects_missing_output() -> Result<()> {
+        let temp = tempfile::tempdir()?;
+        let error = check_pr_contract(temp.path())
+            .err()
+            .context("missing PR output should be rejected")?;
+        assert!(
+            error.to_string().contains("repo-exposure.json"),
+            "{error:?}"
+        );
+        assert_eq!(
+            error
+                .downcast_ref::<std::io::Error>()
+                .map(std::io::Error::kind),
+            Some(std::io::ErrorKind::NotFound)
+        );
+        Ok(())
     }
 
     #[test]
-    fn review_contract_accepts_empty_arrays() {
-        let temp = tempfile::tempdir().unwrap();
+    fn review_contract_accepts_empty_arrays() -> Result<()> {
+        let temp = tempfile::tempdir()?;
         let json = temp.path().join("comments.json");
         let md = temp.path().join("comments.md");
         fs::write(
             &json,
             r#"{"comments":[],"summary_only":[],"suppressed":[],"warnings":[]}"#,
-        )
-        .unwrap();
-        fs::write(&md, "## RIPR\n").unwrap();
+        )?;
+        fs::write(&md, "## RIPR\n")?;
 
-        check_review_contract(&json, &md).unwrap();
+        check_review_contract(&json, &md)?;
+        Ok(())
     }
 
     #[test]
-    fn review_markdown_fallback_is_written_when_missing() {
-        let temp = tempfile::tempdir().unwrap();
+    fn review_markdown_fallback_is_written_when_missing() -> Result<()> {
+        let temp = tempfile::tempdir()?;
         let json = temp.path().join("comments.json");
         let md = temp.path().join("comments.md");
         fs::write(
             &json,
             r#"{"comments":[],"summary_only":[{}],"suppressed":[],"warnings":[{}]}"#,
-        )
-        .unwrap();
+        )?;
 
-        ensure_review_markdown(&json, &md).unwrap();
+        ensure_review_markdown(&json, &md)?;
 
-        let body = fs::read_to_string(&md).unwrap();
+        let body = fs::read_to_string(&md)?;
         assert!(body.contains("RIPR Review Guidance"));
         assert!(body.contains("Summary-only items: 1"));
-        check_review_contract(&json, &md).unwrap();
+        check_review_contract(&json, &md)?;
+        Ok(())
     }
 }

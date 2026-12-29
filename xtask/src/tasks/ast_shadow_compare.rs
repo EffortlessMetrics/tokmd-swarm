@@ -1044,22 +1044,24 @@ mod tests {
     use anyhow::Result;
 
     #[test]
-    fn rejects_absolute_paths() {
-        let root = tempfile::tempdir().expect("tempdir");
+    fn rejects_absolute_paths() -> Result<()> {
+        let root = tempfile::tempdir()?;
         let absolute = root.path().join("src/lib.rs");
         let error = validate_repo_relative_source_path(&absolute, root.path())
             .expect_err("absolute paths should be rejected");
 
         assert!(error.to_string().contains("repo-relative"));
+        Ok(())
     }
 
     #[test]
-    fn rejects_parent_paths() {
-        let root = tempfile::tempdir().expect("tempdir");
+    fn rejects_parent_paths() -> Result<()> {
+        let root = tempfile::tempdir()?;
         let error = validate_repo_relative_source_path(Path::new("../lib.rs"), root.path())
             .expect_err("parent paths should be rejected");
 
         assert!(error.to_string().contains("inside the repo"));
+        Ok(())
     }
 
     #[test]
@@ -1079,8 +1081,8 @@ mod tests {
     }
 
     #[test]
-    fn requires_path_or_manifest() {
-        let root = tempfile::tempdir().expect("tempdir");
+    fn requires_path_or_manifest() -> Result<()> {
+        let root = tempfile::tempdir()?;
         let args = AstShadowCompareArgs {
             paths: Vec::new(),
             manifest: None,
@@ -1093,11 +1095,12 @@ mod tests {
             .expect_err("missing path and manifest should fail");
 
         assert!(error.to_string().contains("--path or --manifest"));
+        Ok(())
     }
 
     #[test]
-    fn rejects_absolute_manifest_paths() {
-        let root = tempfile::tempdir().expect("tempdir");
+    fn rejects_absolute_manifest_paths() -> Result<()> {
+        let root = tempfile::tempdir()?;
         let args = AstShadowCompareArgs {
             paths: Vec::new(),
             manifest: Some(root.path().join("policy/ast-shadow-corpus.toml")),
@@ -1110,6 +1113,7 @@ mod tests {
             .expect_err("absolute manifest path should fail");
 
         assert!(error.to_string().contains("repo-relative"));
+        Ok(())
     }
 
     #[test]
