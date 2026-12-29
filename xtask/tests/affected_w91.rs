@@ -1681,6 +1681,49 @@ fn runner_scratch_modules_select_their_exact_unit_suites() -> Result<()> {
 }
 
 #[test]
+fn policy_inputs_select_validation_tests() -> Result<()> {
+    for path in ["xtask/src/proof/validate.rs", "ci/proof.toml"] {
+        require_proof_once(
+            &[path],
+            "proof_validation_tests",
+            "cargo test --locked -p xtask --bin xtask proof::validate::tests --verbose",
+        )?;
+    }
+    Ok(())
+}
+
+#[test]
+fn parity_inputs_select_manifest_tests() -> Result<()> {
+    for path in [
+        "xtask/src/tasks/bindings_parity.rs",
+        "fixtures/bindings-parity/manifest.json",
+    ] {
+        require_proof_once(
+            &[path],
+            "bindings_parity_tests",
+            "cargo test --locked -p xtask --bin xtask tasks::bindings_parity::tests --verbose",
+        )?;
+    }
+    Ok(())
+}
+
+#[test]
+fn nix_check_inputs_select_source_closure_tests() -> Result<()> {
+    for path in [
+        "xtask/tests/release_source_closure_w101.rs",
+        "flake.nix",
+        "fixtures/syntax/typescript/native_boundary.ts",
+    ] {
+        require_proof_once(
+            &[path],
+            "nix_source_tests",
+            "cargo test --locked -p xtask --test release_source_closure_w101 --verbose",
+        )?;
+    }
+    Ok(())
+}
+
+#[test]
 fn shared_documentation_reader_selects_both_test_targets() -> Result<()> {
     require_proof_once(
         &["xtask/tests/support/docs.rs"],
