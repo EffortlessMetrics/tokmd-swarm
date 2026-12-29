@@ -127,9 +127,9 @@ fn tools_jsonschema_has_name_and_tools_array() -> anyhow::Result<()> {
     assert!(output.status.success());
     let json: Value = serde_json::from_slice(&output.stdout)?;
     assert!(json["name"].is_string(), "envelope should have name");
-    assert!(
-        json["schema_version"].is_number(),
-        "envelope should have schema_version"
+    assert_eq!(
+        json["schema_version"], 3,
+        "envelope should report tool schema v3"
     );
 
     let tools = json["tools"]
@@ -178,7 +178,10 @@ fn tools_clap_format_has_tools_with_parameters() -> anyhow::Result<()> {
 
     assert!(output.status.success());
     let json: Value = serde_json::from_slice(&output.stdout)?;
-    assert!(json["schema_version"].is_number());
+    assert_eq!(
+        json["schema_version"], 3,
+        "clap envelope should report tool schema v3"
+    );
 
     let tools = json["tools"]
         .as_array()
@@ -344,6 +347,12 @@ fn tools_emit_typed_array_items_and_usable_defaults() -> anyhow::Result<()> {
         let output = tokmd_cmd().args(["tools", "--format", format]).output()?;
         anyhow::ensure!(output.status.success());
         let parsed: Value = serde_json::from_slice(&output.stdout)?;
+        if format == "jsonschema" {
+            anyhow::ensure!(
+                parsed.get("schema_version") == Some(&serde_json::json!(3)),
+                "jsonschema envelope must report tool schema v3"
+            );
+        }
         let tools = parsed
             .get(container)
             .and_then(Value::as_array)
@@ -388,6 +397,10 @@ fn tools_packet_command_generates_a_manifest() -> anyhow::Result<()> {
     let output = tokmd_cmd().args(["tools", "--format", "clap"]).output()?;
     anyhow::ensure!(output.status.success());
     let parsed: Value = serde_json::from_slice(&output.stdout)?;
+    anyhow::ensure!(
+        parsed.get("schema_version") == Some(&json!(3)),
+        "clap envelope must report tool schema v3"
+    );
     let args = parsed
         .get("tools")
         .and_then(Value::as_array)

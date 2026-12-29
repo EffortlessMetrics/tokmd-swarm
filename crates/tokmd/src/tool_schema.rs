@@ -25,7 +25,7 @@ pub enum ToolSchemaFormat {
 }
 
 /// Schema version for tool definitions.
-pub const TOOL_SCHEMA_VERSION: u32 = 2;
+pub const TOOL_SCHEMA_VERSION: u32 = 3;
 
 /// Top-level schema output with envelope metadata.
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -402,6 +402,8 @@ mod tests {
         let cmd = make_test_cmd();
         let schema = build_tool_schema(&cmd);
 
+        assert_eq!(schema.schema_version, TOOL_SCHEMA_VERSION);
+        assert_eq!(schema.schema_version, 3);
         assert_eq!(schema.name, "test");
         assert_eq!(schema.version, "1.0.0");
         assert!(!schema.tools.is_empty());

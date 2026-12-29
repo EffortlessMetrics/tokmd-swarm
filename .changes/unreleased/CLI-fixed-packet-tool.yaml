@@ -1,3 +1,3 @@
 component: CLI
 kind: fixed
-body: "The packet tool now requires command set to generate and a nonempty array of paths. Regenerate bindings from tokmd tools. Packet generation requires the analysis and git features."
+body: "Tool schema v3 (`TOOL_SCHEMA_VERSION = 3`) requires `command` set to `generate` and a nonempty `paths` array for the `packet` tool. Clients pinned to v1 or v2 should regenerate bindings from `tokmd tools`. Packet generation requires the `analysis` and `git` features."
