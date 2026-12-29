@@ -80,18 +80,16 @@ fn wf_lang_top_1_single_primary_row() {
 }
 
 #[test]
-fn wf_lang_deterministic_on_same_input() {
+fn wf_lang_deterministic_on_same_input() -> anyhow::Result<()> {
     let scan = scan_src();
     let lang = LangSettings::default();
-    let r1 = lang_workflow(&scan, &lang).expect("first call");
-    let r2 = lang_workflow(&scan, &lang).expect("second call");
+    let r1 = lang_workflow(&scan, &lang)?;
+    let r2 = lang_workflow(&scan, &lang)?;
 
-    assert_eq!(r1.report.rows.len(), r2.report.rows.len());
-    for (a, b) in r1.report.rows.iter().zip(&r2.report.rows) {
-        assert_eq!(a.lang, b.lang);
-        assert_eq!(a.code, b.code);
-    }
-    assert_eq!(r1.report.total.code, r2.report.total.code);
+    assert!(!r1.report.rows.is_empty(), "expected source rows");
+    assert_eq!(r1.report.rows, r2.report.rows, "row order and contents");
+    assert_eq!(r1.report.total, r2.report.total);
+    Ok(())
 }
 
 #[test]
@@ -126,17 +124,16 @@ fn wf_module_depth_limit_recorded() {
 }
 
 #[test]
-fn wf_module_deterministic_on_same_input() {
+fn wf_module_deterministic_on_same_input() -> anyhow::Result<()> {
     let scan = scan_src();
     let module = ModuleSettings::default();
-    let r1 = module_workflow(&scan, &module).expect("first call");
-    let r2 = module_workflow(&scan, &module).expect("second call");
+    let r1 = module_workflow(&scan, &module)?;
+    let r2 = module_workflow(&scan, &module)?;
 
-    assert_eq!(r1.report.rows.len(), r2.report.rows.len());
-    for (a, b) in r1.report.rows.iter().zip(&r2.report.rows) {
-        assert_eq!(a.module, b.module);
-        assert_eq!(a.code, b.code);
-    }
+    assert!(!r1.report.rows.is_empty(), "expected source rows");
+    assert_eq!(r1.report.rows, r2.report.rows, "row order and contents");
+    assert_eq!(r1.report.total, r2.report.total);
+    Ok(())
 }
 
 #[test]
@@ -185,17 +182,15 @@ fn wf_export_json_format_produces_valid_receipt() {
 }
 
 #[test]
-fn wf_export_deterministic_on_same_input() {
+fn wf_export_deterministic_on_same_input() -> anyhow::Result<()> {
     let scan = scan_src();
     let export = ExportSettings::default();
-    let r1 = export_workflow(&scan, &export).expect("first call");
-    let r2 = export_workflow(&scan, &export).expect("second call");
+    let r1 = export_workflow(&scan, &export)?;
+    let r2 = export_workflow(&scan, &export)?;
 
-    assert_eq!(r1.data.rows.len(), r2.data.rows.len());
-    for (a, b) in r1.data.rows.iter().zip(&r2.data.rows) {
-        assert_eq!(a.path, b.path);
-        assert_eq!(a.code, b.code);
-    }
+    assert!(!r1.data.rows.is_empty(), "expected source rows");
+    assert_eq!(r1.data.rows, r2.data.rows, "row order and contents");
+    Ok(())
 }
 
 #[test]

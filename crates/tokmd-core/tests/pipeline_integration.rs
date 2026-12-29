@@ -24,19 +24,17 @@ fn src_scan() -> ScanSettings {
 // ============================================================================
 
 #[test]
-fn lang_workflow_deterministic_across_two_runs() {
+fn lang_workflow_deterministic_across_two_runs() -> anyhow::Result<()> {
     let scan = src_scan();
     let lang = LangSettings::default();
 
-    let r1 = lang_workflow(&scan, &lang).expect("first run");
-    let r2 = lang_workflow(&scan, &lang).expect("second run");
+    let r1 = lang_workflow(&scan, &lang)?;
+    let r2 = lang_workflow(&scan, &lang)?;
 
-    // Row content must be identical (generated_at_ms may differ).
-    assert_eq!(r1.report.rows.len(), r2.report.rows.len());
-    for (a, b) in r1.report.rows.iter().zip(r2.report.rows.iter()) {
-        assert_eq!(a.lang, b.lang, "languages must match across runs");
-        assert_eq!(a.code, b.code, "code counts must match across runs");
-    }
+    assert!(!r1.report.rows.is_empty(), "expected source rows");
+    assert_eq!(r1.report.rows, r2.report.rows, "row order and contents");
+    assert_eq!(r1.report.total, r2.report.total);
+    Ok(())
 }
 
 #[test]

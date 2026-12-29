@@ -303,32 +303,31 @@ fn run_json_nonexistent_path_produces_valid_envelope() {
 // ============================================================================
 
 #[test]
-fn lang_workflow_deterministic_row_order() {
+fn lang_workflow_deterministic_row_order() -> anyhow::Result<()> {
     let scan = ScanSettings::for_paths(vec!["src".to_string()]);
     let lang = LangSettings::default();
 
-    let r1 = lang_workflow(&scan, &lang).expect("first call");
-    let r2 = lang_workflow(&scan, &lang).expect("second call");
+    let r1 = lang_workflow(&scan, &lang)?;
+    let r2 = lang_workflow(&scan, &lang)?;
 
-    assert_eq!(r1.report.rows.len(), r2.report.rows.len());
-    for (a, b) in r1.report.rows.iter().zip(r2.report.rows.iter()) {
-        assert_eq!(a.lang, b.lang, "row languages must match across calls");
-        assert_eq!(a.code, b.code, "row code counts must match across calls");
-    }
+    assert!(!r1.report.rows.is_empty(), "expected source rows");
+    assert_eq!(r1.report.rows, r2.report.rows, "row order and contents");
+    assert_eq!(r1.report.total, r2.report.total);
+    Ok(())
 }
 
 #[test]
-fn module_workflow_deterministic_row_order() {
+fn module_workflow_deterministic_row_order() -> anyhow::Result<()> {
     let scan = ScanSettings::for_paths(vec!["src".to_string()]);
     let module = ModuleSettings::default();
 
-    let r1 = module_workflow(&scan, &module).expect("first call");
-    let r2 = module_workflow(&scan, &module).expect("second call");
+    let r1 = module_workflow(&scan, &module)?;
+    let r2 = module_workflow(&scan, &module)?;
 
-    assert_eq!(r1.report.rows.len(), r2.report.rows.len());
-    for (a, b) in r1.report.rows.iter().zip(r2.report.rows.iter()) {
-        assert_eq!(a.module, b.module, "module names must match across calls");
-    }
+    assert!(!r1.report.rows.is_empty(), "expected source rows");
+    assert_eq!(r1.report.rows, r2.report.rows, "row order and contents");
+    assert_eq!(r1.report.total, r2.report.total);
+    Ok(())
 }
 
 // ============================================================================

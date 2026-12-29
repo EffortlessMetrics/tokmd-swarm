@@ -7,6 +7,7 @@
 
 mod common;
 
+use anyhow::Context;
 use assert_cmd::Command;
 use predicates::prelude::*;
 use serde_json::Value;
@@ -263,84 +264,170 @@ fn completions_zsh_produces_script() {
 // 9. Idempotent output (run twice, same result)
 // ============================================================================
 
-#[test]
-fn lang_json_idempotent() {
-    let out1 = tokmd_cmd()
-        .args(["lang", "--format", "json"])
-        .output()
-        .expect("first run");
-    let out2 = tokmd_cmd()
-        .args(["lang", "--format", "json"])
-        .output()
-        .expect("second run");
-
-    assert!(out1.status.success());
-    assert!(out2.status.success());
-
-    let mut j1: Value = serde_json::from_slice(&out1.stdout).unwrap();
-    let mut j2: Value = serde_json::from_slice(&out2.stdout).unwrap();
-
-    strip_volatile(&mut j1);
-    strip_volatile(&mut j2);
-    assert_eq!(j1, j2, "two runs should produce identical JSON");
-}
-
-#[test]
-fn module_json_idempotent() {
-    let out1 = tokmd_cmd()
-        .args(["module", "--format", "json"])
-        .output()
-        .expect("first run");
-    let out2 = tokmd_cmd()
-        .args(["module", "--format", "json"])
-        .output()
-        .expect("second run");
-
-    assert!(out1.status.success());
-    assert!(out2.status.success());
-
-    let mut j1: Value = serde_json::from_slice(&out1.stdout).unwrap();
-    let mut j2: Value = serde_json::from_slice(&out2.stdout).unwrap();
-
-    strip_volatile(&mut j1);
-    strip_volatile(&mut j2);
-    assert_eq!(j1, j2);
-}
-
-#[test]
-fn export_jsonl_idempotent() {
-    let out1 = tokmd_cmd()
-        .args(["export", "--format", "jsonl"])
-        .output()
-        .expect("first run");
-    let out2 = tokmd_cmd()
-        .args(["export", "--format", "jsonl"])
-        .output()
-        .expect("second run");
-
-    assert!(out1.status.success());
-    assert!(out2.status.success());
-
-    let lines1: Vec<&str> = std::str::from_utf8(&out1.stdout)
-        .unwrap()
-        .lines()
-        .filter(|l| !l.trim().is_empty())
-        .collect();
-    let lines2: Vec<&str> = std::str::from_utf8(&out2.stdout)
-        .unwrap()
-        .lines()
-        .filter(|l| !l.trim().is_empty())
-        .collect();
-
-    assert_eq!(lines1.len(), lines2.len());
-
-    for (i, (l1, l2)) in lines1.iter().zip(lines2.iter()).enumerate() {
-        let mut v1: Value = serde_json::from_str(l1).unwrap();
-        let mut v2: Value = serde_json::from_str(l2).unwrap();
-        strip_volatile(&mut v1);
-        strip_volatile(&mut v2);
-        assert_eq!(v1, v2, "JSONL line {i} should be identical");
+fn receipt_output(mut cmd: Command, mode: &str, format: &str) -> anyhow::Result<Vec<u8>> {
+    // Keep the fixture's .gitignore. Neither the user's export settings nor
+    // their global or parent ignores should alter the inventory under test.
+    let home = tempfile::tempdir()?;
+    let config = home.path().join("tokmd.toml");
+    std::fs::write(&config, "")?;
+    for key in [
+        "HOME",
+        "USERPROFILE",
+        "XDG_CONFIG_HOME",
+        "APPDATA",
+        "LOCALAPPDATA",
+    ] {
+        cmd.env(key, home.path());
     }
+    let output = cmd
+        .env("TOKMD_CONFIG", config)
+        .env_remove("TOKMD_PROFILE")
+        .args([
+            "--config",
+            "none",
+            "--no-ignore-parent",
+            mode,
+            "--format",
+            format,
+        ])
+        .output()?;
+    anyhow::ensure!(
+        output.status.success(),
+        "{mode} failed: {}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    Ok(output.stdout)
+}
+
+fn json_receipt(mode: &str) -> anyhow::Result<Value> {
+    let mut receipt = serde_json::from_slice(&receipt_output(tokmd_cmd(), mode, "json")?)?;
+    strip_volatile(&mut receipt);
+    Ok(receipt)
+}
+
+#[test]
+fn lang_json_idempotent() -> anyhow::Result<()> {
+    let first = json_receipt("lang")?;
+    assert_eq!(first, json_receipt("lang")?, "language receipt changed");
+    assert_eq!(first.get("mode").and_then(Value::as_str), Some("lang"));
+    let report: tokmd_types::LangReport = serde_json::from_value(first)?;
+    assert_eq!(report.total.files, 7, "expected all seven fixture files");
+    let rust = report.rows.iter().find(|row| row.lang == "Rust");
+    assert_eq!(rust.map(|row| row.files), Some(3));
+    Ok(())
+}
+
+#[test]
+fn module_json_idempotent() -> anyhow::Result<()> {
+    let first = json_receipt("module")?;
+    assert_eq!(first, json_receipt("module")?, "module receipt changed");
+    assert_eq!(first.get("mode").and_then(Value::as_str), Some("module"));
+    let report: tokmd_types::ModuleReport = serde_json::from_value(first)?;
+    assert_eq!(report.total.files, 7, "expected all seven fixture files");
+    let src = report.rows.iter().find(|row| row.module == "src");
+    assert_eq!(src.map(|row| row.files), Some(1));
+    Ok(())
+}
+
+fn export_jsonl(cmd: Command) -> anyhow::Result<Vec<Value>> {
+    let bytes = receipt_output(cmd, "export", "jsonl")?;
+    std::str::from_utf8(&bytes)?
+        .lines()
+        .filter(|line| !line.trim().is_empty())
+        .map(|line| {
+            let mut row = serde_json::from_str(line)?;
+            strip_volatile(&mut row);
+            Ok(row)
+        })
+        .collect()
+}
+
+#[test]
+fn receipt_fixture_keeps_only_local_ignore_rules() -> anyhow::Result<()> {
+    use std::fs;
+
+    let user = tempfile::tempdir()?;
+    let fixture = user.path().join("fixture");
+    fs::create_dir_all(fixture.join(".git"))?;
+    for name in ["visible.rs", "global.rs", "parent.rs", "ignored.rs"] {
+        fs::write(fixture.join(name), "fn example() {}\n")?;
+    }
+    fs::write(fixture.join(".gitignore"), "ignored.rs\n")?;
+    fs::write(user.path().join(".ignore"), "parent.rs\n")?;
+    fs::create_dir(user.path().join("git"))?;
+    fs::write(user.path().join("git/ignore"), "global.rs\n")?;
+    let config = user.path().join("tokmd.toml");
+    fs::write(&config, "[view.review]\nmax_rows = 1\nredact = \"paths\"\n")?;
+
+    let mut cmd = Command::new(env!("CARGO_BIN_EXE_tokmd"));
+    cmd.current_dir(fixture)
+        .env("TOKMD_CONFIG", config)
+        .env("TOKMD_PROFILE", "review")
+        .env("XDG_CONFIG_HOME", user.path());
+    let receipt = export_jsonl(cmd)?;
+    let (meta, rows) = receipt.split_first().context("missing export metadata")?;
+    assert_eq!(meta.get("type").and_then(Value::as_str), Some("meta"));
+    let mut paths = rows
+        .iter()
+        .map(|row| {
+            row.get("path")
+                .and_then(Value::as_str)
+                .context("missing row path")
+        })
+        .collect::<anyhow::Result<Vec<_>>>()?;
+    paths.sort_unstable();
+    assert_eq!(paths, ["global.rs", "parent.rs", "visible.rs"]);
+    Ok(())
+}
+
+#[test]
+fn export_jsonl_idempotent() -> anyhow::Result<()> {
+    use tokmd_types::{FileKind, FileRow};
+
+    let first = export_jsonl(tokmd_cmd())?;
+    let second = export_jsonl(tokmd_cmd())?;
+    assert_eq!(first.len(), second.len());
+    for (i, (a, b)) in first.iter().zip(&second).enumerate() {
+        assert_eq!(a, b, "JSONL line {i} should be identical");
+    }
+
+    // Two metadata-only exports also compare equal. Check the actual inventory.
+    let (meta, rows) = first.split_first().context("missing JSONL metadata")?;
+    assert_eq!(meta.get("type").and_then(Value::as_str), Some("meta"));
+    assert_eq!(meta.get("mode").and_then(Value::as_str), Some("export"));
+    let mut parents = Vec::new();
+    let mut children = Vec::new();
+    for row in rows {
+        assert_eq!(row.get("type").and_then(Value::as_str), Some("row"));
+        let file: FileRow = serde_json::from_value(row.clone())?;
+        match file.kind {
+            FileKind::Parent => parents.push(file.path),
+            FileKind::Child => children.push((file.path, file.lang)),
+        }
+    }
+    parents.sort();
+    children.sort();
+    assert_eq!(
+        parents,
+        [
+            "Cargo.toml",
+            "README.md",
+            "large.rs",
+            "mixed.md",
+            "script.js",
+            "space file.rs",
+            "src/main.rs"
+        ],
+        "expected all seven fixture files"
+    );
+    assert_eq!(
+        children,
+        [
+            ("mixed.md".to_owned(), "JavaScript".to_owned()),
+            ("mixed.md".to_owned(), "Rust".to_owned()),
+        ]
+    );
+    Ok(())
 }
 
 // ============================================================================

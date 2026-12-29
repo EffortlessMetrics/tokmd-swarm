@@ -1,0 +1,3 @@
+component: Internal
+kind: internal
+body: "Check deterministic receipts against known inputs and edits so two empty results cannot pass. Select the CLI, core and diff receipt tests when their inputs change."

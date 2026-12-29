@@ -441,6 +441,42 @@ mutation = false
 coverage = false
 
 [[scope]]
+name = "cli_inventory_tests"
+kind = "rust"
+paths = [
+  "crates/tokmd/tests/integration_w40.rs",
+  "crates/tokmd/tests/common/mod.rs",
+  "crates/tokmd/tests/data/**",
+]
+packages = ["tokmd"]
+proof = ["cargo test --locked -p tokmd --test integration_w40 --verbose"]
+mutation = false
+coverage = false
+
+[[scope]]
+name = "core_receipt_tests"
+kind = "rust"
+paths = [
+  "crates/tokmd-core/tests/cross_crate_pipeline.rs",
+  "crates/tokmd-core/tests/deep_core_round2_w51.rs",
+  "crates/tokmd-core/tests/ffi_expansion.rs",
+  "crates/tokmd-core/tests/pipeline_integration.rs",
+]
+packages = ["tokmd-core"]
+proof = ["cargo test --locked -p tokmd-core --all-features --test cross_crate_pipeline --test deep_core_round2_w51 --test ffi_expansion --test pipeline_integration --verbose"]
+mutation = false
+coverage = false
+
+[[scope]]
+name = "diff_receipt_tests"
+kind = "rust"
+paths = ["crates/tokmd-types/src/diff.rs"]
+packages = ["tokmd-types"]
+proof = ["cargo test --locked -p tokmd-types --lib diff::tests --verbose"]
+mutation = false
+coverage = false
+
+[[scope]]
 name = "tokmd_core_ffi"
 kind = "rust"
 paths = [
