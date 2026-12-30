@@ -101,9 +101,12 @@ fn given_bsd2_text_without_third_clause_when_scanned_then_matches_bsd() -> anyho
 
     let files = vec![PathBuf::from("LICENSE")];
     let report = build_license_report(dir.path(), &files, &default_limits())?;
-    assert!(!report.findings.is_empty());
-    // Should match BSD-2-Clause (has the specific "as is" phrase)
-    assert!(report.findings.iter().any(|f| f.spdx.starts_with("BSD")));
+    let [finding] = report.findings.as_slice() else {
+        anyhow::bail!("expected one BSD text finding, got {:?}", report.findings);
+    };
+    assert_eq!(finding.source_kind, LicenseSourceKind::Text);
+    assert_eq!(finding.spdx, "BSD-2-Clause");
+    assert_eq!(report.effective.as_deref(), Some("BSD-2-Clause"));
     Ok(())
 }
 
@@ -205,23 +208,29 @@ fn given_multiple_license_text_files_when_scanned_then_all_detected() -> anyhow:
 fn given_metadata_and_text_when_scanned_then_effective_is_metadata() -> anyhow::Result<()> {
     let dir = tempdir()?;
     fs::write(
-        dir.path().join("Cargo.toml"),
-        "[package]\nname = \"x\"\nlicense = \"MIT\"\n",
-    )?;
-    fs::write(
         dir.path().join("LICENSE"),
         "Permission is hereby granted, free of charge.",
     )?;
 
     let files = vec![PathBuf::from("Cargo.toml"), PathBuf::from("LICENSE")];
-    let report = build_license_report(dir.path(), &files, &default_limits())?;
-    let first = report
-        .findings
-        .first()
-        .context("expected a license finding")?;
-
-    // Metadata has 0.95 confidence, text is lower
-    assert_eq!(report.effective.as_deref(), Some("MIT"));
-    assert_eq!(first.source_kind, LicenseSourceKind::Metadata);
+    // Include a disagreement so the effective ID identifies the winning source.
+    for manifest in ["MIT", "ISC"] {
+        fs::write(
+            dir.path().join("Cargo.toml"),
+            format!("[package]\nname = \"x\"\nlicense = \"{manifest}\"\n"),
+        )?;
+        let report = build_license_report(dir.path(), &files, &default_limits())?;
+        let [metadata, text] = report.findings.as_slice() else {
+            anyhow::bail!("expected metadata and text, got {:?}", report.findings);
+        };
+        assert_eq!(metadata.source_kind, LicenseSourceKind::Metadata);
+        assert_eq!(metadata.source_path, "Cargo.toml");
+        assert_eq!(metadata.spdx, manifest);
+        assert_eq!(text.source_kind, LicenseSourceKind::Text);
+        assert_eq!(text.source_path, "LICENSE");
+        assert_eq!(text.spdx, "MIT");
+        assert!(metadata.confidence > text.confidence);
+        assert_eq!(report.effective.as_deref(), Some(manifest));
+    }
     Ok(())
 }

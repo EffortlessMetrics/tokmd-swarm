@@ -48,7 +48,12 @@ fn text_license_bsd3_detection() -> anyhow::Result<()> {
     fs::write(dir.path().join("LICENSE"), text)?;
     let files = vec![PathBuf::from("LICENSE")];
     let report = build_license_report(dir.path(), &files, &default_limits())?;
-    assert!(report.findings.iter().any(|f| f.spdx.contains("BSD")));
+    let [finding] = report.findings.as_slice() else {
+        anyhow::bail!("expected one BSD text finding, got {:?}", report.findings);
+    };
+    assert_eq!(finding.source_kind, LicenseSourceKind::Text);
+    assert_eq!(finding.spdx, "BSD-3-Clause");
+    assert_eq!(report.effective.as_deref(), Some("BSD-3-Clause"));
     Ok(())
 }
 
@@ -438,10 +443,12 @@ fn text_license_bsd2_detection() -> anyhow::Result<()> {
     fs::write(dir.path().join("LICENSE"), text)?;
     let files = vec![PathBuf::from("LICENSE")];
     let report = build_license_report(dir.path(), &files, &default_limits())?;
-    assert!(
-        report.findings.iter().any(|f| f.spdx.contains("BSD")),
-        "should detect BSD license variant"
-    );
+    let [finding] = report.findings.as_slice() else {
+        anyhow::bail!("expected one BSD text finding, got {:?}", report.findings);
+    };
+    assert_eq!(finding.source_kind, LicenseSourceKind::Text);
+    assert_eq!(finding.spdx, "BSD-2-Clause");
+    assert_eq!(report.effective.as_deref(), Some("BSD-2-Clause"));
     Ok(())
 }
 

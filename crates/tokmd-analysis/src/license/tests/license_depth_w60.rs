@@ -328,8 +328,12 @@ fn given_bsd2_text_then_bsd2_detected() -> anyhow::Result<()> {
     )?;
     let files = vec![PathBuf::from("LICENSE")];
     let report = build_license_report(dir.path(), &files, &default_limits())?;
-    // BSD-2-Clause or BSD-3-Clause (both match "redistribution and use")
-    assert!(report.findings.iter().any(|f| f.spdx.starts_with("BSD")));
+    let [finding] = report.findings.as_slice() else {
+        anyhow::bail!("expected one BSD text finding, got {:?}", report.findings);
+    };
+    assert_eq!(finding.source_kind, LicenseSourceKind::Text);
+    assert_eq!(finding.spdx, "BSD-2-Clause");
+    assert_eq!(report.effective.as_deref(), Some("BSD-2-Clause"));
     Ok(())
 }
 

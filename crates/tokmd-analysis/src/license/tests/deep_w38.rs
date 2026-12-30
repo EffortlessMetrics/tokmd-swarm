@@ -385,10 +385,12 @@ fn bsd2_clause_detection() -> anyhow::Result<()> {
 
     let files = vec![PathBuf::from("LICENSE")];
     let report = build_license_report(dir.path(), &files, &limits())?;
-
-    // Should detect either BSD-2 or BSD-3
-    let has_bsd = report.findings.iter().any(|f| f.spdx.starts_with("BSD"));
-    assert!(has_bsd, "should detect a BSD variant");
+    let [finding] = report.findings.as_slice() else {
+        anyhow::bail!("expected one BSD text finding, got {:?}", report.findings);
+    };
+    assert_eq!(finding.source_kind, LicenseSourceKind::Text);
+    assert_eq!(finding.spdx, "BSD-2-Clause");
+    assert_eq!(report.effective.as_deref(), Some("BSD-2-Clause"));
     Ok(())
 }
 

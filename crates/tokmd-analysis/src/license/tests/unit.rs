@@ -28,10 +28,12 @@ fn detects_bsd2_clause_from_text() -> anyhow::Result<()> {
 
     let files = vec![PathBuf::from("LICENSE")];
     let report = build_license_report(dir.path(), &files, &default_limits())?;
-
-    assert!(!report.findings.is_empty());
-    // Should match BSD-2-Clause or BSD-3-Clause (both share redistribution phrase)
-    assert!(report.findings.iter().any(|f| f.spdx.starts_with("BSD")));
+    let [finding] = report.findings.as_slice() else {
+        anyhow::bail!("expected one BSD text finding, got {:?}", report.findings);
+    };
+    assert_eq!(finding.source_kind, LicenseSourceKind::Text);
+    assert_eq!(finding.spdx, "BSD-2-Clause");
+    assert_eq!(report.effective.as_deref(), Some("BSD-2-Clause"));
     Ok(())
 }
 
