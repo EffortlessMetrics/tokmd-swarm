@@ -2248,31 +2248,57 @@ jobs:
         if: ${{ (steps.changed.outputs.count != '0') && steps.phase_budget_5.outcome == 'success' }}
         env:
           CI: true
+          MUTATION_BASE_REF: ${{ steps.changed.outputs.base_ref }}
         run: |
           set -euo pipefail
           echo "Running mutation testing on ${{ steps.changed.outputs.count }} changed file(s)..."
 
+          # Only the package context changes with cwd. --file is workspace-relative.
+          reports="$PWD/target/mutation/runs"
+          mkdir -p "$reports"
+          rc=0
+          index=0
           while IFS= read -r file; do
             [ -z "$file" ] && continue
-            [ -f "$file" ] || continue
+            run_dir="$reports/mutants-$index"
+            index=$((index + 1))
+            mkdir "$run_dir"
+            if [ ! -f "$file" ]; then
+              printf '%s\n' "$file" > "$run_dir/deleted.txt"
+              echo "::warning::No source file for $file. Skipping mutation testing for this path."
+              continue
+            fi
 
-            # Microcrate dividend: run from crate dir when possible
-            crate_dir=""
+            crate_dir=.
             if [[ "$file" == crates/*/* ]]; then
-              crate_dir="$(echo "$file" | cut -d/ -f1-2)"
+              member="$(cut -d/ -f1-2 <<< "$file")"
+              if [ -f "$member/Cargo.toml" ]; then
+                crate_dir="$member"
+              fi
             fi
 
             echo "::group::Mutants: $file"
-            if [[ -n "$crate_dir" && -f "$crate_dir/Cargo.toml" ]]; then
-              rel="${file#$crate_dir/}"
-              (cd "$crate_dir" && cargo mutants --file "$rel" --timeout 300)
-            else
-              cargo mutants --file "$file" --timeout 300
-            fi
+            (cd "$crate_dir" && cargo mutants --file "$file" --timeout 300 --output "$run_dir") || rc=$?
+            printf '%s\n' "$rc" > "$run_dir/exit-code.txt"
             echo "::endgroup::"
+            if [ "$rc" -ne 0 ]; then
+              break
+            fi
+            if jq -e '. == []' "$run_dir/mutants.out/mutants.json" > /dev/null; then
+              echo "::warning::No mutants selected for $file in this package context. No mutation coverage for this file."
+            fi
           done < changed_files.txt
 
-          echo "✓ All mutations caught or unviable (0 MISSED)"
+          summary_rc=0
+          cargo xtask mutation-summary \
+            --commit "$GITHUB_SHA" \
+            --base-ref "$MUTATION_BASE_REF" \
+            --mutants-ran true \
+            --mutants-dir "$reports" \
+            --json-output target/mutation/mutants-summary.json || summary_rc=$?
+          if [ "$rc" -ne 0 ]; then exit "$rc"; fi
+          if [ "$summary_rc" -ne 0 ]; then exit "$summary_rc"; fi
+          jq -e '.status == "pass" or .status == "skipped"' target/mutation/mutants-summary.json > /dev/null
 
       - name: Allocate phase 6 budget
         id: phase_budget_6
@@ -2310,6 +2336,8 @@ jobs:
           name: mutants-report
           path: |
             target/mutation/mutation-scope.json
+            target/mutation/mutants-summary.json
+            target/mutation/runs/
             all_changed_files.txt
             changed_files.txt
             mutants.out/

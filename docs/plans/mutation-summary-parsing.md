@@ -115,3 +115,30 @@ Run required affected proof if the affected plan selects it.
 - 2026-05-15: Closed through PR #2294. Hosted PR checks passed, post-merge main
   CI passed, and the manual mutation workflow now uses
   `cargo xtask mutation-summary` while preserving advisory mutation behavior.
+
+## Follow-up for #734
+
+The original extraction kept execution unchanged. On the push for #1010 the
+selector chose `crates/tokmd-analysis/src/topics/mod.rs` and the job
+reported zero mutants. With cargo-mutants 26.1.2, changing into the member
+chooses the package. The file filter still needs the workspace path. The
+member-relative filter listed zero mutants and the workspace path listed 24.
+Listing is a scope check. It cannot show how many tests caught a mutant.
+
+CI and manual runs keep the existing triggers, package choice, 20-file cap
+and timeouts. A file outside `crates/*` still uses the root's default packages.
+For example, a selected xtask source path can yield no mutants in that
+context. Each invocation writes to a separate output parent with its exit
+code. An unsuccessful command stops the loop. Both workflows attempt
+to upload the available reports. Cancellation or an exhausted job budget
+can preempt either the summary or the upload.
+
+`cargo xtask mutation-summary` reads each native inventory and matches its
+mutants to the outcomes in any order. It counts a successful baseline once
+as a prerequisite, never as a caught mutant. Only the legacy flat layout can
+use text or older JSON. Nested reports require the native inventory. A
+survivor, timeout, incomplete set of reports or unsuccessful command fails
+the summary. An empty inventory or deleted source makes an otherwise
+successful selection `skipped`. Malformed or inconsistent reports cause a
+command error. The schema stays at version 1 and mutation testing remains
+advisory.

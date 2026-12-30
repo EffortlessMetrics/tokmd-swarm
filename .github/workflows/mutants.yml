@@ -59,39 +59,43 @@ jobs:
           set -euo pipefail
           echo "Running mutation testing on ${{ steps.changed.outputs.count }} changed file(s)..."
 
-          # Track all mutants.out directories for later aggregation
-          mkdir -p mutants-all
-
-          FILE_INDEX=0
+          echo "mutants_ran=true" >> "$GITHUB_OUTPUT"
+          # Only the package context changes with cwd. --file is workspace-relative.
+          reports="$PWD/mutants-all"
+          mkdir -p "$reports"
+          rc=0
+          index=0
           while IFS= read -r file; do
             [ -z "$file" ] && continue
-            [ -f "$file" ] || continue
+            run_dir="$reports/mutants-$index"
+            index=$((index + 1))
+            mkdir "$run_dir"
+            if [ ! -f "$file" ]; then
+              printf '%s\n' "$file" > "$run_dir/deleted.txt"
+              echo "::warning::No source file for $file. Skipping mutation testing for this path."
+              continue
+            fi
 
-            # Microcrate scoping: run from crate dir to ensure crate's own tests run
-            crate_dir=""
+            crate_dir=.
             if [[ "$file" == crates/*/* ]]; then
-              crate_dir="$(echo "$file" | cut -d/ -f1-2)"
+              member="$(cut -d/ -f1-2 <<< "$file")"
+              if [ -f "$member/Cargo.toml" ]; then
+                crate_dir="$member"
+              fi
             fi
 
             echo "::group::Mutants: $file"
-            if [[ -n "$crate_dir" && -f "$crate_dir/Cargo.toml" ]]; then
-              rel="${file#$crate_dir/}"
-              (cd "$crate_dir" && cargo mutants --file "$rel" --timeout 120)
-              # Copy mutants.out to aggregation dir with unique name
-              if [ -d "$crate_dir/mutants.out" ]; then
-                cp -r "$crate_dir/mutants.out" "mutants-all/mutants-$FILE_INDEX"
-              fi
-            else
-              cargo mutants --file "$file" --timeout 120
-              if [ -d "mutants.out" ]; then
-                cp -r "mutants.out" "mutants-all/mutants-$FILE_INDEX"
-              fi
-            fi
+            (cd "$crate_dir" && cargo mutants --file "$file" --timeout 120 --output "$run_dir") || rc=$?
+            printf '%s\n' "$rc" > "$run_dir/exit-code.txt"
             echo "::endgroup::"
-            FILE_INDEX=$((FILE_INDEX + 1))
+            if [ "$rc" -ne 0 ]; then
+              break
+            fi
+            if jq -e '. == []' "$run_dir/mutants.out/mutants.json" > /dev/null; then
+              echo "::warning::No mutants selected for $file in this package context. No mutation coverage for this file."
+            fi
           done < changed_files.txt
-
-          echo "mutants_ran=true" >> "$GITHUB_OUTPUT"
+          exit "$rc"
 
       - name: Generate mutation summary JSON
         id: summary
@@ -138,13 +142,14 @@ jobs:
           if-no-files-found: warn
           retention-days: 14
 
-      - name: Check for survivors
+      - name: Check mutation results
         if: always() && steps.summary.outputs.status == 'fail'
         run: |
           echo "::error::Mutation testing failed!"
           if [ "${{ steps.changed.outputs.scope_exceeded }}" = "true" ]; then
             echo "Scope exceeded: Too many changed files. Please split your PR or run crate-scoped mutation testing."
           else
+            jq -r '"Timeouts: \(.timeout). Check the raw report for incomplete runs or tool failures."' mutants-summary.json
             echo "Survivors found: ${{ steps.summary.outputs.survivor_count }} mutation(s) were not caught by tests."
             echo ""
             echo "Survivors:"
