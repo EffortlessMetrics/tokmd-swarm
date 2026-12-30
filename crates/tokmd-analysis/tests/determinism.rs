@@ -1,5 +1,6 @@
 use std::path::PathBuf;
 
+use anyhow::Context as _;
 use tokmd_analysis::{
     AnalysisContext, AnalysisLimits, AnalysisPreset, AnalysisRequest, ImportGranularity,
     NearDupScope, analyze,
@@ -45,7 +46,7 @@ fn create_dummy_row(i: usize) -> FileRow {
 }
 
 #[test]
-fn test_derive_report_determinism() {
+fn test_derive_report_determinism() -> anyhow::Result<()> {
     let mut rows: Vec<FileRow> = (0..50).map(create_dummy_row).collect();
     for r in &mut rows {
         r.lines = r.code + r.comments + r.blanks;
@@ -110,9 +111,10 @@ fn test_derive_report_determinism() {
     };
 
     // Run base analysis
-    let base_receipt = analyze(ctx, req.clone()).expect("analyze failed");
+    let base_receipt = analyze(ctx, req.clone())?;
     // We only care about the derived section for this test
-    let base_json = serde_json::to_string_pretty(&base_receipt.derived).unwrap();
+    let base_json =
+        serde_json::to_string_pretty(&base_receipt.derived.context("missing baseline metrics")?)?;
 
     // Run with shuffled rows multiple times
     for seed in 1..=20 {
@@ -132,9 +134,14 @@ fn test_derive_report_determinism() {
             source: source.clone(),
         };
 
-        let receipt = analyze(ctx, req.clone()).expect("analyze failed");
-        let json = serde_json::to_string_pretty(&receipt.derived).unwrap();
+        let receipt = analyze(ctx, req.clone())?;
+        let json = serde_json::to_string_pretty(
+            &receipt
+                .derived
+                .with_context(|| format!("missing derived metrics for seed {seed}"))?,
+        )?;
 
         assert_eq!(base_json, json, "Output differs for seed {}", seed);
     }
+    Ok(())
 }

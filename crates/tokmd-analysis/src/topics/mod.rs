@@ -179,10 +179,11 @@ fn build_stopwords(export: &ExportData) -> BTreeSet<String> {
 #[cfg(test)]
 mod unit_tests {
     use super::*;
+    use anyhow::Context as _;
     use tokmd_types::{ChildIncludeMode, ExportData, FileKind, FileRow};
 
     #[test]
-    fn topic_clouds_are_deterministic() {
+    fn topic_clouds_are_deterministic() -> anyhow::Result<()> {
         let rows = vec![
             FileRow {
                 path: "crates/auth/src/login.rs".to_string(),
@@ -241,13 +242,20 @@ mod unit_tests {
         };
 
         let topics = build_topic_clouds(&export);
-        let auth = topics.per_module.get("crates/auth").unwrap();
-        let payments = topics.per_module.get("crates/payments").unwrap();
+        let auth = topics
+            .per_module
+            .get("crates/auth")
+            .context("expected crates/auth module topics")?;
+        let payments = topics
+            .per_module
+            .get("crates/payments")
+            .context("expected crates/payments module topics")?;
 
         assert!(auth.iter().any(|t| t.term == "login"));
         assert!(auth.iter().any(|t| t.term == "token"));
         assert!(payments.iter().any(|t| t.term == "stripe"));
         assert!(payments.iter().any(|t| t.term == "refund"));
+        Ok(())
     }
 }
 

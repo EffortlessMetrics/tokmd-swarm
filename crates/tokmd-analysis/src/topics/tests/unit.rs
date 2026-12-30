@@ -1,6 +1,7 @@
 //! Focused unit tests for topic-cloud extraction.
 
 use crate::topics::build_topic_clouds;
+use anyhow::Context as _;
 use tokmd_types::{ChildIncludeMode, ExportData, FileKind, FileRow};
 
 // ── helpers ──────────────────────────────────────────────────────────
@@ -62,7 +63,7 @@ fn deeply_nested_path_extracts_all_segments() {
 // ── 2. duplicate paths in same module accumulate tf ──────────────────
 
 #[test]
-fn duplicate_paths_accumulate_tf() {
+fn duplicate_paths_accumulate_tf() -> anyhow::Result<()> {
     let data = export(
         vec![
             row("mod_a/widget.rs", "mod_a", 100),
@@ -75,9 +76,10 @@ fn duplicate_paths_accumulate_tf() {
         .overall
         .iter()
         .find(|t| t.term == "widget")
-        .expect("widget should exist");
+        .context("widget should exist")?;
     // Two rows contribute, so tf should be 2 * weight(100)
     assert_eq!(widget.tf, 200, "tf should accumulate across duplicate rows");
+    Ok(())
 }
 
 // ── 3. per_module keys exactly match input modules ───────────────────
@@ -133,7 +135,7 @@ fn many_modules_each_get_per_module_entry() {
 // ── 6. overall tf sums across modules ────────────────────────────────
 
 #[test]
-fn overall_tf_sums_across_modules() {
+fn overall_tf_sums_across_modules() -> anyhow::Result<()> {
     let data = export(
         vec![
             row("mod_a/shared.rs", "mod_a", 30),
@@ -146,9 +148,10 @@ fn overall_tf_sums_across_modules() {
         .overall
         .iter()
         .find(|t| t.term == "shared")
-        .expect("shared should exist");
+        .context("shared should exist")?;
     // tf should be sum of weights: 30 + 70 = 100
     assert_eq!(shared.tf, 100, "overall tf should sum across modules");
+    Ok(())
 }
 
 // ── 7. module roots are case-insensitive stopwords ───────────────────
@@ -170,41 +173,45 @@ fn module_roots_case_insensitive_stopword() {
 // ── 8. per_module sorted descending by score then by term ────────────
 
 #[test]
-fn per_module_sorted_descending_by_score_then_term() {
+fn per_module_sorted_descending_by_score_then_term() -> anyhow::Result<()> {
     let rows: Vec<FileRow> = (0..10)
         .map(|i| row(&format!("m/term_{i}.rs"), "m", (i + 1) * 10))
         .collect();
     let data = export(rows, &[]);
     let clouds = build_topic_clouds(&data);
-    let m_terms = clouds.per_module.get("m").expect("module 'm' should exist");
-    for window in m_terms.windows(2) {
-        let ordering = window[0]
+    let m_terms = clouds
+        .per_module
+        .get("m")
+        .context("module 'm' should exist")?;
+    for [prev, next] in m_terms.array_windows() {
+        let ordering = prev
             .score
-            .partial_cmp(&window[1].score)
+            .partial_cmp(&next.score)
             .unwrap_or(std::cmp::Ordering::Equal);
         assert!(
             ordering != std::cmp::Ordering::Less,
             "per_module not sorted: {} ({}) < {} ({})",
-            window[0].term,
-            window[0].score,
-            window[1].term,
-            window[1].score,
+            prev.term,
+            prev.score,
+            next.term,
+            next.score,
         );
-        if (window[0].score - window[1].score).abs() < f64::EPSILON {
+        if (prev.score - next.score).abs() < f64::EPSILON {
             assert!(
-                window[0].term <= window[1].term,
+                prev.term <= next.term,
                 "tie-break should be alphabetical: '{}' > '{}'",
-                window[0].term,
-                window[1].term,
+                prev.term,
+                next.term,
             );
         }
     }
+    Ok(())
 }
 
 // ── 9. single module means idf component is constant ─────────────────
 
 #[test]
-fn single_module_idf_is_constant() {
+fn single_module_idf_is_constant() -> anyhow::Result<()> {
     let data = export(
         vec![row("m/alpha.rs", "m", 100), row("m/beta.rs", "m", 100)],
         &[],
@@ -212,32 +219,52 @@ fn single_module_idf_is_constant() {
     let clouds = build_topic_clouds(&data);
     // With one module, idf = ln((1+1)/(df+1)) + 1 for all terms
     // All terms with equal tf should have equal score
-    let m_terms = clouds.per_module.get("m").unwrap();
-    let alpha = m_terms.iter().find(|t| t.term == "alpha").unwrap();
-    let beta = m_terms.iter().find(|t| t.term == "beta").unwrap();
+    let m_terms = clouds
+        .per_module
+        .get("m")
+        .context("expected m module topics")?;
+    let alpha = m_terms
+        .iter()
+        .find(|t| t.term == "alpha")
+        .context("expected alpha entry")?;
+    let beta = m_terms
+        .iter()
+        .find(|t| t.term == "beta")
+        .context("expected beta entry")?;
     // Same tf, same df, same module_count → same score
     assert_eq!(alpha.tf, beta.tf);
     assert!((alpha.score - beta.score).abs() < f64::EPSILON);
+    Ok(())
 }
 
 // ── 10. high-token file dominates tf ─────────────────────────────────
 
 #[test]
-fn high_token_file_dominates_tf_in_module() {
+fn high_token_file_dominates_tf_in_module() -> anyhow::Result<()> {
     let data = export(
         vec![row("m/small.rs", "m", 1), row("m/huge.rs", "m", 10_000)],
         &[],
     );
     let clouds = build_topic_clouds(&data);
-    let m_terms = clouds.per_module.get("m").unwrap();
-    let huge = m_terms.iter().find(|t| t.term == "huge").unwrap();
-    let small = m_terms.iter().find(|t| t.term == "small").unwrap();
+    let m_terms = clouds
+        .per_module
+        .get("m")
+        .context("expected m module topics")?;
+    let huge = m_terms
+        .iter()
+        .find(|t| t.term == "huge")
+        .context("expected huge entry")?;
+    let small = m_terms
+        .iter()
+        .find(|t| t.term == "small")
+        .context("expected small entry")?;
     assert!(
         huge.tf > small.tf,
         "huge.tf ({}) should exceed small.tf ({})",
         huge.tf,
         small.tf
     );
+    Ok(())
 }
 
 // ── 11. empty path segments are skipped ──────────────────────────────
@@ -266,7 +293,7 @@ fn path_with_only_stopwords_yields_no_contribution() {
 // ── 13. unique term in one module scores higher than shared term ──────
 
 #[test]
-fn unique_term_has_higher_idf_than_ubiquitous_term() {
+fn unique_term_has_higher_idf_than_ubiquitous_term() -> anyhow::Result<()> {
     // "common" appears in both modules; "unique" only in mod_a
     let data = export(
         vec![
@@ -278,9 +305,18 @@ fn unique_term_has_higher_idf_than_ubiquitous_term() {
         &[],
     );
     let clouds = build_topic_clouds(&data);
-    let mod_a = clouds.per_module.get("mod_a").unwrap();
-    let common = mod_a.iter().find(|t| t.term == "common").unwrap();
-    let unique = mod_a.iter().find(|t| t.term == "unique").unwrap();
+    let mod_a = clouds
+        .per_module
+        .get("mod_a")
+        .context("expected mod_a module topics")?;
+    let common = mod_a
+        .iter()
+        .find(|t| t.term == "common")
+        .context("expected common entry")?;
+    let unique = mod_a
+        .iter()
+        .find(|t| t.term == "unique")
+        .context("expected unique entry")?;
     // same tf weight, but "unique" has df=1 vs "common" df=2 → higher score
     assert!(
         unique.score > common.score,
@@ -288,6 +324,7 @@ fn unique_term_has_higher_idf_than_ubiquitous_term() {
         unique.score,
         common.score
     );
+    Ok(())
 }
 
 // ── 14. u64::MAX tokens clamp to u32::MAX weight ─────────────────────

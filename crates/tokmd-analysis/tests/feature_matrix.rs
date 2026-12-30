@@ -2,6 +2,7 @@
 #[path = "support/git.rs"]
 mod fixture_git;
 
+use anyhow::Context as _;
 use tokmd_analysis::{
     AnalysisContext, AnalysisLimits, AnalysisPreset, AnalysisRequest, ImportGranularity,
     NearDupScope, analyze,
@@ -131,7 +132,7 @@ fn export_with_paths(rows: Vec<(&str, &str, &str, usize)>) -> ExportData {
 
 #[cfg(feature = "archetype")]
 #[test]
-fn archetype_feature_is_included() {
+fn archetype_feature_is_included() -> anyhow::Result<()> {
     // Given: an export that looks like a Rust workspace
     // When: Identity analysis runs with archetype detection enabled
     // Then: archetype should resolve to Rust workspace
@@ -141,16 +142,16 @@ fn archetype_feature_is_included() {
         ("src/main.rs", "src", "Rust", 10),
     ]);
 
-    let receipt =
-        analyze(make_context(export), make_request(AnalysisPreset::Identity)).expect("analyze");
-    let archetype = receipt.archetype.expect("archetype should be present");
+    let receipt = analyze(make_context(export), make_request(AnalysisPreset::Identity))?;
+    let archetype = receipt.archetype.context("archetype should be present")?;
 
     assert!(archetype.kind.contains("Rust workspace"));
+    Ok(())
 }
 
 #[cfg(not(feature = "archetype"))]
 #[test]
-fn archetype_feature_is_reported_when_disabled() {
+fn archetype_feature_is_reported_when_disabled() -> anyhow::Result<()> {
     // Given: an export that could support archetype detection
     // When: Identity analysis runs without archetype feature
     // Then: receipt should not include archetype and should report a warning
@@ -160,8 +161,7 @@ fn archetype_feature_is_reported_when_disabled() {
         ("src/main.rs", "src", "Rust", 10),
     ]);
 
-    let receipt =
-        analyze(make_context(export), make_request(AnalysisPreset::Identity)).expect("analyze");
+    let receipt = analyze(make_context(export), make_request(AnalysisPreset::Identity))?;
 
     assert!(receipt.archetype.is_none());
     assert!(
@@ -169,11 +169,12 @@ fn archetype_feature_is_reported_when_disabled() {
             warning.contains(tokmd_analysis::DisabledFeature::Archetype.warning())
         }),
     );
+    Ok(())
 }
 
 #[cfg(feature = "topics")]
 #[test]
-fn topics_feature_is_included() {
+fn topics_feature_is_included() -> anyhow::Result<()> {
     // Given: an export with multiple module file patterns
     // When: Topics preset runs with topic extractor enabled
     // Then: per-module topics should include representative term tokens
@@ -187,17 +188,20 @@ fn topics_feature_is_included() {
         ),
     ]);
 
-    let receipt =
-        analyze(make_context(export), make_request(AnalysisPreset::Topics)).expect("analyze");
-    let topics = receipt.topics.expect("topics should be present");
+    let receipt = analyze(make_context(export), make_request(AnalysisPreset::Topics))?;
+    let topics = receipt.topics.context("topics should be present")?;
 
-    let auth = topics.per_module.get("crates/auth").unwrap();
+    let auth = topics
+        .per_module
+        .get("crates/auth")
+        .context("expected crates/auth module topics")?;
     assert!(auth.iter().any(|term| term.term == "login"));
+    Ok(())
 }
 
 #[cfg(feature = "fun")]
 #[test]
-fn fun_feature_is_included() {
+fn fun_feature_is_included() -> anyhow::Result<()> {
     // Given: a repo-like export with a few non-zero file bytes
     // When: Fun preset runs with the fun feature enabled
     // Then: fun data and eco-label should be present
@@ -205,18 +209,19 @@ fn fun_feature_is_included() {
     let mut request = make_request(AnalysisPreset::Fun);
     request.args.preset = "fun".to_string();
 
-    let receipt = analyze(make_context(export), request).expect("analyze");
-    let fun = receipt.fun.expect("fun should be present");
-    let eco_label = fun.eco_label.expect("eco_label should be present");
+    let receipt = analyze(make_context(export), request)?;
+    let fun = receipt.fun.context("fun should be present")?;
+    let eco_label = fun.eco_label.context("eco_label should be present")?;
 
     assert!(eco_label.score > 0.0);
     assert!(!eco_label.label.is_empty());
     assert!(eco_label.notes.contains("MB"));
+    Ok(())
 }
 
 #[cfg(not(feature = "fun"))]
 #[test]
-fn fun_feature_is_reported_when_disabled() {
+fn fun_feature_is_reported_when_disabled() -> anyhow::Result<()> {
     // Given: an export where fun output would be meaningful
     // When: Fun preset runs without fun feature
     // Then: fun section should be absent and warning should explain the feature gate
@@ -224,7 +229,7 @@ fn fun_feature_is_reported_when_disabled() {
     let mut request = make_request(AnalysisPreset::Fun);
     request.args.preset = "fun".to_string();
 
-    let receipt = analyze(make_context(export), request).expect("analyze");
+    let receipt = analyze(make_context(export), request)?;
 
     assert!(receipt.fun.is_none());
     assert!(
@@ -233,6 +238,7 @@ fn fun_feature_is_reported_when_disabled() {
             .iter()
             .any(|warning| warning.contains(tokmd_analysis::DisabledFeature::Fun.warning())),
     );
+    Ok(())
 }
 
 #[cfg(feature = "git")]
@@ -265,7 +271,7 @@ fn fingerprint_feature_is_included() -> anyhow::Result<()> {
 
 #[cfg(not(feature = "git"))]
 #[test]
-fn fingerprint_feature_is_reported_when_disabled() {
+fn fingerprint_feature_is_reported_when_disabled() -> anyhow::Result<()> {
     // Given: identity mode that would request fingerprint output
     // When: git feature is disabled
     // Then: fingerprint section is absent and warning explains missing git feature
@@ -273,16 +279,17 @@ fn fingerprint_feature_is_reported_when_disabled() {
 
     let mut request = make_request(AnalysisPreset::Identity);
     request.git = Some(true);
-    let receipt = analyze(make_context(export), request).expect("analyze");
+    let receipt = analyze(make_context(export), request)?;
     assert!(receipt.corporate_fingerprint.is_none());
     assert!(receipt.warnings.iter().any(|warning| {
         warning.contains(tokmd_analysis::DisabledFeature::GitMetrics.warning())
     }),);
+    Ok(())
 }
 
 #[cfg(not(feature = "topics"))]
 #[test]
-fn topics_feature_is_reported_when_disabled() {
+fn topics_feature_is_reported_when_disabled() -> anyhow::Result<()> {
     // Given: an export with multiple module file patterns
     // When: Topics preset runs without topics feature
     // Then: topics section should be absent and warning should explain missing feature
@@ -296,8 +303,7 @@ fn topics_feature_is_reported_when_disabled() {
         ),
     ]);
 
-    let receipt =
-        analyze(make_context(export), make_request(AnalysisPreset::Topics)).expect("analyze");
+    let receipt = analyze(make_context(export), make_request(AnalysisPreset::Topics))?;
 
     assert!(receipt.topics.is_none());
     assert!(
@@ -306,4 +312,5 @@ fn topics_feature_is_reported_when_disabled() {
             .iter()
             .any(|warning| warning.contains(tokmd_analysis::DisabledFeature::Topics.warning())),
     );
+    Ok(())
 }

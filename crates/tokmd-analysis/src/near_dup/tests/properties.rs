@@ -1,7 +1,6 @@
 //! Property-based tests for near-duplicate detection invariants.
 
-use std::io::Write;
-
+use super::write_file;
 use crate::near_dup::{NearDupLimits, build_near_dup_report};
 use proptest::prelude::*;
 use tempfile::TempDir;
@@ -32,15 +31,6 @@ fn make_export(rows: Vec<FileRow>) -> ExportData {
         module_depth: 1,
         children: ChildIncludeMode::ParentsOnly,
     }
-}
-
-fn write_file(dir: &TempDir, path: &str, content: &str) {
-    let full = dir.path().join(path);
-    if let Some(parent) = full.parent() {
-        std::fs::create_dir_all(parent).unwrap();
-    }
-    let mut f = std::fs::File::create(&full).unwrap();
-    f.write_all(content.as_bytes()).unwrap();
 }
 
 /// Generate source text with `n` tokens, using `seed` to vary content.
@@ -84,10 +74,10 @@ proptest! {
         scope in arb_scope(),
         n_tokens in arb_token_count(),
     ) {
-        let dir = TempDir::new().unwrap();
+        let dir = TempDir::new()?;
         let content = source_text(n_tokens, 0);
-        write_file(&dir, "a.rs", &content);
-        write_file(&dir, "b.rs", &content);
+        write_file(&dir, "a.rs", &content)?;
+        write_file(&dir, "b.rs", &content)?;
 
         let rows = vec![
             make_file_row("a.rs", n_tokens, content.len()),
@@ -111,10 +101,10 @@ proptest! {
     /// Similarity values are always in [0.0, 1.0].
     #[test]
     fn similarity_in_unit_range(n_tokens in arb_token_count()) {
-        let dir = TempDir::new().unwrap();
+        let dir = TempDir::new()?;
         let content = source_text(n_tokens, 0);
-        write_file(&dir, "a.rs", &content);
-        write_file(&dir, "b.rs", &content);
+        write_file(&dir, "a.rs", &content)?;
+        write_file(&dir, "b.rs", &content)?;
 
         let rows = vec![
             make_file_row("a.rs", n_tokens, content.len()),
@@ -130,7 +120,7 @@ proptest! {
             None,
             &NearDupLimits::default(),
             &[],
-        ).unwrap();
+        ).map_err(|e|TestCaseError::fail(format!("{e:#}")))?;
 
         for pair in &report.pairs {
             prop_assert!(
@@ -144,11 +134,11 @@ proptest! {
     /// Pairs are always sorted by similarity descending.
     #[test]
     fn pairs_sorted_descending(n_tokens in arb_token_count()) {
-        let dir = TempDir::new().unwrap();
+        let dir = TempDir::new()?;
         // Create 3 files with same content to generate multiple pairs
         let content = source_text(n_tokens, 0);
         for name in &["a.rs", "b.rs", "c.rs"] {
-            write_file(&dir, name, &content);
+            write_file(&dir, name, &content)?;
         }
 
         let rows: Vec<FileRow> = ["a.rs", "b.rs", "c.rs"]
@@ -165,7 +155,7 @@ proptest! {
             None,
             &NearDupLimits::default(),
             &[],
-        ).unwrap();
+        ).map_err(|e|TestCaseError::fail(format!("{e:#}")))?;
 
         for window in report.pairs.windows(2) {
             prop_assert!(
@@ -184,12 +174,12 @@ proptest! {
         file_count in 1usize..15,
         n_tokens in arb_token_count(),
     ) {
-        let dir = TempDir::new().unwrap();
+        let dir = TempDir::new()?;
         let content = source_text(n_tokens, 0);
         let mut rows = Vec::new();
         for i in 0..file_count {
             let name = format!("f{}.rs", i);
-            write_file(&dir, &name, &content);
+            write_file(&dir, &name, &content)?;
             rows.push(make_file_row(&name, n_tokens, content.len()));
         }
 
@@ -202,7 +192,7 @@ proptest! {
             None,
             &NearDupLimits::default(),
             &[],
-        ).unwrap();
+        ).map_err(|e|TestCaseError::fail(format!("{e:#}")))?;
 
         if let Some(eligible) = report.eligible_files {
             prop_assert_eq!(
@@ -224,7 +214,7 @@ proptest! {
         t_delta in 0.0f64..0.5,
     ) {
         let t_high = (t_low + t_delta).min(1.0);
-        let dir = TempDir::new().unwrap();
+        let dir = TempDir::new()?;
 
         // Shared content with minor variation
         let shared: Vec<String> = (0..n_tokens).map(|i| format!("shared_{}", i)).collect();
@@ -233,8 +223,8 @@ proptest! {
         let content_a = [shared.clone(), suffix_a].concat().join(" + ");
         let content_b = [shared, suffix_b].concat().join(" + ");
 
-        write_file(&dir, "a.rs", &content_a);
-        write_file(&dir, "b.rs", &content_b);
+        write_file(&dir, "a.rs", &content_a)?;
+        write_file(&dir, "b.rs", &content_b)?;
 
         let rows = vec![
             make_file_row("a.rs", n_tokens + 20, content_a.len()),
@@ -250,7 +240,7 @@ proptest! {
             None,
             &NearDupLimits::default(),
             &[],
-        ).unwrap();
+        ).map_err(|e|TestCaseError::fail(format!("{e:#}")))?;
 
         let report_high = build_near_dup_report(
             dir.path(),
@@ -261,7 +251,7 @@ proptest! {
             None,
             &NearDupLimits::default(),
             &[],
-        ).unwrap();
+        ).map_err(|e|TestCaseError::fail(format!("{e:#}")))?;
 
         prop_assert!(
             report_high.pairs.len() <= report_low.pairs.len(),
@@ -276,10 +266,10 @@ proptest! {
     /// Cluster file count is always >= 2 (a cluster needs at least a pair).
     #[test]
     fn clusters_have_at_least_two_files(n_tokens in arb_token_count()) {
-        let dir = TempDir::new().unwrap();
+        let dir = TempDir::new()?;
         let content = source_text(n_tokens, 0);
         for name in &["a.rs", "b.rs", "c.rs"] {
-            write_file(&dir, name, &content);
+            write_file(&dir, name, &content)?;
         }
 
         let rows: Vec<FileRow> = ["a.rs", "b.rs", "c.rs"]
@@ -296,7 +286,7 @@ proptest! {
             None,
             &NearDupLimits::default(),
             &[],
-        ).unwrap();
+        ).map_err(|e|TestCaseError::fail(format!("{e:#}")))?;
 
         if let Some(clusters) = &report.clusters {
             for cluster in clusters {
@@ -312,10 +302,10 @@ proptest! {
     /// Cluster files are always sorted alphabetically.
     #[test]
     fn cluster_files_sorted(n_tokens in arb_token_count()) {
-        let dir = TempDir::new().unwrap();
+        let dir = TempDir::new()?;
         let content = source_text(n_tokens, 0);
         for name in &["z.rs", "a.rs", "m.rs"] {
-            write_file(&dir, name, &content);
+            write_file(&dir, name, &content)?;
         }
 
         let rows: Vec<FileRow> = ["z.rs", "a.rs", "m.rs"]
@@ -332,7 +322,7 @@ proptest! {
             None,
             &NearDupLimits::default(),
             &[],
-        ).unwrap();
+        ).map_err(|e|TestCaseError::fail(format!("{e:#}")))?;
 
         if let Some(clusters) = &report.clusters {
             for cluster in clusters {
@@ -350,10 +340,10 @@ proptest! {
     /// Shared fingerprints never exceed min(left, right) fingerprints.
     #[test]
     fn shared_fingerprints_bounded(n_tokens in arb_token_count()) {
-        let dir = TempDir::new().unwrap();
+        let dir = TempDir::new()?;
         let content = source_text(n_tokens, 0);
-        write_file(&dir, "a.rs", &content);
-        write_file(&dir, "b.rs", &content);
+        write_file(&dir, "a.rs", &content)?;
+        write_file(&dir, "b.rs", &content)?;
 
         let rows = vec![
             make_file_row("a.rs", n_tokens, content.len()),
@@ -369,7 +359,7 @@ proptest! {
             None,
             &NearDupLimits::default(),
             &[],
-        ).unwrap();
+        ).map_err(|e|TestCaseError::fail(format!("{e:#}")))?;
 
         for pair in &report.pairs {
             let max_possible = pair.left_fingerprints.min(pair.right_fingerprints);
@@ -386,10 +376,10 @@ proptest! {
     /// Idempotent: running the same report twice produces identical results.
     #[test]
     fn idempotent_report(n_tokens in arb_token_count()) {
-        let dir = TempDir::new().unwrap();
+        let dir = TempDir::new()?;
         let content = source_text(n_tokens, 0);
-        write_file(&dir, "a.rs", &content);
-        write_file(&dir, "b.rs", &content);
+        write_file(&dir, "a.rs", &content)?;
+        write_file(&dir, "b.rs", &content)?;
 
         let rows = vec![
             make_file_row("a.rs", n_tokens, content.len()),
@@ -405,7 +395,7 @@ proptest! {
             None,
             &NearDupLimits::default(),
             &[],
-        ).unwrap();
+        ).map_err(|e|TestCaseError::fail(format!("{e:#}")))?;
 
         let report2 = build_near_dup_report(
             dir.path(),
@@ -416,7 +406,7 @@ proptest! {
             None,
             &NearDupLimits::default(),
             &[],
-        ).unwrap();
+        ).map_err(|e|TestCaseError::fail(format!("{e:#}")))?;
 
         prop_assert_eq!(report1.pairs.len(), report2.pairs.len());
         for (p1, p2) in report1.pairs.iter().zip(report2.pairs.iter()) {

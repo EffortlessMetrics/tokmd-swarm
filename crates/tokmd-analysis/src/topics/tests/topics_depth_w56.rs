@@ -5,6 +5,7 @@
 //! and deterministic output guarantees.
 
 use crate::topics::build_topic_clouds;
+use anyhow::Context as _;
 use tokmd_types::{ChildIncludeMode, ExportData, FileKind, FileRow};
 
 // ── Helpers ─────────────────────────────────────────────────────
@@ -50,7 +51,7 @@ fn export(rows: Vec<FileRow>, roots: &[&str]) -> ExportData {
 // ── 1. Topic extraction from code file paths ────────────────────
 
 #[test]
-fn extracts_terms_from_simple_paths() {
+fn extracts_terms_from_simple_paths() -> anyhow::Result<()> {
     let data = export(
         vec![
             row("api/auth/handler.rs", "api/auth", 100),
@@ -59,10 +60,14 @@ fn extracts_terms_from_simple_paths() {
         &[],
     );
     let clouds = build_topic_clouds(&data);
-    let module_topics = clouds.per_module.get("api/auth").unwrap();
+    let module_topics = clouds
+        .per_module
+        .get("api/auth")
+        .context("expected api/auth module topics")?;
     let terms: Vec<&str> = module_topics.iter().map(|t| t.term.as_str()).collect();
     assert!(terms.contains(&"api"));
     assert!(terms.contains(&"auth"));
+    Ok(())
 }
 
 #[test]
@@ -120,18 +125,22 @@ fn overall_cloud_aggregates_across_modules() {
 }
 
 #[test]
-fn per_module_cloud_limited_to_top_k() {
+fn per_module_cloud_limited_to_top_k() -> anyhow::Result<()> {
     // Create many distinct path segments to exceed TOP_K=8
     let rows: Vec<FileRow> = (0..20)
         .map(|i| row(&format!("mod/unique_segment_{i}.rs"), "mod", 50))
         .collect();
     let data = export(rows, &[]);
     let clouds = build_topic_clouds(&data);
-    let mod_terms = clouds.per_module.get("mod").unwrap();
+    let mod_terms = clouds
+        .per_module
+        .get("mod")
+        .context("expected mod module topics")?;
     assert!(
         mod_terms.len() <= 8,
         "per-module terms should be capped at TOP_K=8"
     );
+    Ok(())
 }
 
 #[test]
@@ -145,7 +154,7 @@ fn overall_cloud_also_limited_to_top_k() {
 }
 
 #[test]
-fn modules_with_higher_token_weights_rank_higher() {
+fn modules_with_higher_token_weights_rank_higher() -> anyhow::Result<()> {
     let data = export(
         vec![
             row("web/heavy_controller.rs", "web", 10000),
@@ -154,19 +163,23 @@ fn modules_with_higher_token_weights_rank_higher() {
         &[],
     );
     let clouds = build_topic_clouds(&data);
-    let terms = clouds.per_module.get("web").unwrap();
+    let terms = clouds
+        .per_module
+        .get("web")
+        .context("expected web module topics")?;
     // "heavy" should have higher tf*idf because its file has many more tokens
     let heavy = terms.iter().find(|t| t.term == "heavy");
     let light = terms.iter().find(|t| t.term == "light");
     if let (Some(h), Some(l)) = (heavy, light) {
         assert!(h.tf > l.tf, "heavy file should have higher tf");
     }
+    Ok(())
 }
 
 // ── 3. Keyword frequency analysis ──────────────────────────────
 
 #[test]
-fn term_frequency_accumulates_across_files_in_module() {
+fn term_frequency_accumulates_across_files_in_module() -> anyhow::Result<()> {
     let data = export(
         vec![
             row("core/parser.rs", "core", 100),
@@ -175,17 +188,24 @@ fn term_frequency_accumulates_across_files_in_module() {
         &[],
     );
     let clouds = build_topic_clouds(&data);
-    let terms = clouds.per_module.get("core").unwrap();
-    let parser = terms.iter().find(|t| t.term == "parser").unwrap();
+    let terms = clouds
+        .per_module
+        .get("core")
+        .context("expected core module topics")?;
+    let parser = terms
+        .iter()
+        .find(|t| t.term == "parser")
+        .context("expected parser entry")?;
     // "parser" appears in both paths, so tf should reflect combined weight
     assert!(
         parser.tf >= 200,
         "tf should accumulate weights from both files"
     );
+    Ok(())
 }
 
 #[test]
-fn document_frequency_counts_distinct_files() {
+fn document_frequency_counts_distinct_files() -> anyhow::Result<()> {
     let data = export(
         vec![
             row("a/shared_name.rs", "a", 50),
@@ -194,8 +214,13 @@ fn document_frequency_counts_distinct_files() {
         &[],
     );
     let clouds = build_topic_clouds(&data);
-    let shared = clouds.overall.iter().find(|t| t.term == "shared").unwrap();
+    let shared = clouds
+        .overall
+        .iter()
+        .find(|t| t.term == "shared")
+        .context("expected shared entry")?;
     assert_eq!(shared.df, 2, "term in two files should have df=2");
+    Ok(())
 }
 
 #[test]
@@ -422,7 +447,7 @@ fn very_large_token_count_does_not_overflow() {
 // ── 7. Deterministic output ─────────────────────────────────────
 
 #[test]
-fn deterministic_across_multiple_runs() {
+fn deterministic_across_multiple_runs() -> anyhow::Result<()> {
     let make_data = || {
         export(
             vec![
@@ -450,16 +475,20 @@ fn deterministic_across_multiple_runs() {
     // Per-module maps must be identical
     assert_eq!(clouds1.per_module.len(), clouds2.per_module.len());
     for (mod_name, terms1) in &clouds1.per_module {
-        let terms2 = clouds2.per_module.get(mod_name).unwrap();
+        let terms2 = clouds2
+            .per_module
+            .get(mod_name)
+            .context("expected module topics")?;
         assert_eq!(terms1.len(), terms2.len());
         for (a, b) in terms1.iter().zip(terms2.iter()) {
             assert_eq!(a.term, b.term);
         }
     }
+    Ok(())
 }
 
 #[test]
-fn sort_order_is_score_desc_then_term_asc() {
+fn sort_order_is_score_desc_then_term_asc() -> anyhow::Result<()> {
     let data = export(
         vec![
             row("a/alpha.rs", "a", 100),
@@ -469,19 +498,23 @@ fn sort_order_is_score_desc_then_term_asc() {
         &[],
     );
     let clouds = build_topic_clouds(&data);
-    let terms = clouds.per_module.get("a").unwrap();
-    for window in terms.windows(2) {
-        let is_valid_order = window[0].score > window[1].score
-            || (window[0].score == window[1].score && window[0].term <= window[1].term);
+    let terms = clouds
+        .per_module
+        .get("a")
+        .context("expected a module topics")?;
+    for [prev, next] in terms.array_windows() {
+        let is_valid_order =
+            prev.score > next.score || (prev.score == next.score && prev.term <= next.term);
         assert!(
             is_valid_order,
             "terms should be sorted by score desc, term asc"
         );
     }
+    Ok(())
 }
 
 #[test]
-fn overall_sort_order_is_score_desc_then_term_asc() {
+fn overall_sort_order_is_score_desc_then_term_asc() -> anyhow::Result<()> {
     let data = export(
         vec![
             row("x/one.rs", "x", 50),
@@ -491,19 +524,19 @@ fn overall_sort_order_is_score_desc_then_term_asc() {
         &[],
     );
     let clouds = build_topic_clouds(&data);
-    for window in clouds.overall.windows(2) {
-        let is_valid_order = window[0].score > window[1].score
-            || ((window[0].score - window[1].score).abs() < 1e-10
-                && window[0].term <= window[1].term);
+    for [prev, next] in clouds.overall.array_windows() {
+        let is_valid_order = prev.score > next.score
+            || ((prev.score - next.score).abs() < 1e-10 && prev.term <= next.term);
         assert!(
             is_valid_order,
             "overall terms should be sorted by score desc, term asc"
         );
     }
+    Ok(())
 }
 
 #[test]
-fn serde_roundtrip_preserves_clouds() {
+fn serde_roundtrip_preserves_clouds() -> anyhow::Result<()> {
     let data = export(
         vec![
             row("api/handler.rs", "api", 200),
@@ -513,20 +546,21 @@ fn serde_roundtrip_preserves_clouds() {
         &[],
     );
     let clouds = build_topic_clouds(&data);
-    let json = serde_json::to_string(&clouds).unwrap();
-    let deserialized: tokmd_analysis_types::TopicClouds = serde_json::from_str(&json).unwrap();
+    let json = serde_json::to_string(&clouds)?;
+    let deserialized: tokmd_analysis_types::TopicClouds = serde_json::from_str(&json)?;
     assert_eq!(clouds.overall.len(), deserialized.overall.len());
     assert_eq!(clouds.per_module.len(), deserialized.per_module.len());
     for (a, b) in clouds.overall.iter().zip(deserialized.overall.iter()) {
         assert_eq!(a.term, b.term);
         assert!((a.score - b.score).abs() < 1e-10);
     }
+    Ok(())
 }
 
 // ── 8. Cross-module aggregation ─────────────────────────────────
 
 #[test]
-fn term_appearing_in_all_modules_has_high_df() {
+fn term_appearing_in_all_modules_has_high_df() -> anyhow::Result<()> {
     let data = export(
         vec![
             row("a/common_name.rs", "a", 100),
@@ -536,8 +570,13 @@ fn term_appearing_in_all_modules_has_high_df() {
         &[],
     );
     let clouds = build_topic_clouds(&data);
-    let common = clouds.overall.iter().find(|t| t.term == "common").unwrap();
+    let common = clouds
+        .overall
+        .iter()
+        .find(|t| t.term == "common")
+        .context("expected common entry")?;
     assert_eq!(common.df, 3, "term in 3 modules should have df=3");
+    Ok(())
 }
 
 #[test]

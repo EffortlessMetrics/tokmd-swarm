@@ -1983,6 +1983,27 @@ fn affected_integration_changes_select_complete_test_binaries() -> Result<()> {
 }
 
 #[test]
+fn analysis_report_inputs_run_full_suites_and_disabled_features() -> Result<()> {
+    let paths = [
+        "crates/tokmd-analysis/tests/capability_reporting_w53.rs",
+        "crates/tokmd-analysis/tests/determinism.rs",
+        "crates/tokmd-analysis/tests/enricher_pipeline.rs",
+        "crates/tokmd-analysis/tests/orchestration.rs",
+        "crates/tokmd-analysis/tests/synthetic_private_key_security_pipeline.rs",
+    ];
+    let command = "cargo test --locked -p tokmd-analysis --all-features --test capability_reporting_w53 --test determinism --test enricher_pipeline --test orchestration --test synthetic_private_key_security_pipeline --verbose";
+    for path in paths {
+        require_proof_once(&[path], "analysis_report_contracts", command)?;
+    }
+    require_proof_once(&paths, "analysis_report_contracts", command)?;
+    require_proof_once(
+        &["crates/tokmd-analysis/tests/feature_matrix.rs"],
+        "analysis_disabled_features",
+        "cargo test --locked -p tokmd-analysis --no-default-features --test feature_matrix --verbose",
+    )
+}
+
+#[test]
 fn check_isolated_analysis_and_core_fixtures() -> Result<()> {
     let core = &["crates/tokmd-core/tests/support/git.rs"];
     require_proof_once(

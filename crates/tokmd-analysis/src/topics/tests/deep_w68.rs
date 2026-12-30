@@ -5,6 +5,7 @@
 //! module-level isolation, TOP_K truncation, and token weighting.
 
 use crate::topics::build_topic_clouds;
+use anyhow::Context as _;
 use tokmd_types::{ChildIncludeMode, ExportData, FileKind, FileRow};
 
 // ── Helpers ─────────────────────────────────────────────────────
@@ -138,7 +139,7 @@ fn topic_ordering_is_deterministic() {
 // ── 7. Multi-module topics are isolated ─────────────────────────
 
 #[test]
-fn per_module_topics_isolated() {
+fn per_module_topics_isolated() -> anyhow::Result<()> {
     let data = export(
         vec![
             row("auth/login.rs", "auth", "Rust", 50),
@@ -152,14 +153,14 @@ fn per_module_topics_isolated() {
     let auth_terms: Vec<String> = clouds
         .per_module
         .get("auth")
-        .unwrap()
+        .context("expected auth module topics")?
         .iter()
         .map(|t| t.term.clone())
         .collect();
     let billing_terms: Vec<String> = clouds
         .per_module
         .get("billing")
-        .unwrap()
+        .context("expected billing module topics")?
         .iter()
         .map(|t| t.term.clone())
         .collect();
@@ -171,6 +172,7 @@ fn per_module_topics_isolated() {
     // Cross-module terms should not leak
     assert!(!auth_terms.contains(&"invoice".to_string()));
     assert!(!billing_terms.contains(&"login".to_string()));
+    Ok(())
 }
 
 // ── 8. Child rows are excluded ──────────────────────────────────
@@ -203,7 +205,7 @@ fn scores_are_positive() {
 // ── 10. TF field equals token weight sum ────────────────────────
 
 #[test]
-fn tf_reflects_token_weight() {
+fn tf_reflects_token_weight() -> anyhow::Result<()> {
     let data = export(
         vec![
             row("api/handler.rs", "api", "Rust", 100),
@@ -216,15 +218,16 @@ fn tf_reflects_token_weight() {
         .overall
         .iter()
         .find(|t| t.term == "handler")
-        .expect("handler term should exist");
+        .context("handler term should exist")?;
     // handler appears in both files, tf = weight(file1) + weight(file2) = 100 + 200
     assert_eq!(handler_term.tf, 300);
+    Ok(())
 }
 
 // ── 11. DF counts files where term appears ──────────────────────
 
 #[test]
-fn df_counts_files_where_term_appears() {
+fn df_counts_files_where_term_appears() -> anyhow::Result<()> {
     let data = export(
         vec![
             row("api/handler.rs", "api", "Rust", 50),
@@ -238,25 +241,30 @@ fn df_counts_files_where_term_appears() {
         .overall
         .iter()
         .find(|t| t.term == "handler")
-        .expect("handler term should exist");
+        .context("handler term should exist")?;
     // "handler" appears in 3 files (df incremented per file)
     assert_eq!(handler_term.df, 3);
+    Ok(())
 }
 
 // ── 12. TOP_K truncation (max 8 terms per module) ───────────────
 
 #[test]
-fn top_k_truncation_per_module() {
+fn top_k_truncation_per_module() -> anyhow::Result<()> {
     let rows: Vec<FileRow> = (0..20)
         .map(|i| row(&format!("mod/term{i}.rs"), "mod", "Rust", 50))
         .collect();
     let data = export(rows, &[]);
     let clouds = build_topic_clouds(&data);
-    let mod_terms = clouds.per_module.get("mod").unwrap();
+    let mod_terms = clouds
+        .per_module
+        .get("mod")
+        .context("expected mod module topics")?;
     assert!(
         mod_terms.len() <= 8,
         "per-module should be truncated to TOP_K=8"
     );
+    Ok(())
 }
 
 // ── 13. TOP_K truncation on overall ─────────────────────────────
@@ -323,7 +331,7 @@ fn backslash_paths_normalized() {
 // ── 17. Higher token weight increases score ─────────────────────
 
 #[test]
-fn higher_token_weight_increases_score() {
+fn higher_token_weight_increases_score() -> anyhow::Result<()> {
     let data = export(
         vec![
             row("a/heavy.rs", "a", "Rust", 10000),
@@ -336,18 +344,19 @@ fn higher_token_weight_increases_score() {
         .overall
         .iter()
         .find(|t| t.term == "heavy")
-        .expect("heavy");
+        .context("heavy")?;
     let light = clouds
         .overall
         .iter()
         .find(|t| t.term == "light")
-        .expect("light");
+        .context("light")?;
     assert!(
         heavy.score > light.score,
         "heavy ({}) should score higher than light ({})",
         heavy.score,
         light.score
     );
+    Ok(())
 }
 
 // ── 18. Overall scores sorted descending ────────────────────────
@@ -373,7 +382,7 @@ fn overall_scores_sorted_descending() {
 // ── 19. Per-module scores sorted descending ─────────────────────
 
 #[test]
-fn per_module_scores_sorted_descending() {
+fn per_module_scores_sorted_descending() -> anyhow::Result<()> {
     let data = export(
         vec![
             row("api/auth.rs", "api", "Rust", 100),
@@ -383,7 +392,10 @@ fn per_module_scores_sorted_descending() {
         &[],
     );
     let clouds = build_topic_clouds(&data);
-    let api_terms = clouds.per_module.get("api").unwrap();
+    let api_terms = clouds
+        .per_module
+        .get("api")
+        .context("expected api module topics")?;
     for pair in api_terms.windows(2) {
         assert!(
             pair[0].score >= pair[1].score
@@ -393,12 +405,13 @@ fn per_module_scores_sorted_descending() {
             pair[1]
         );
     }
+    Ok(())
 }
 
 // ── 20. IDF boosts rare terms with equal per-module TF ──────────
 
 #[test]
-fn idf_boosts_rare_terms_same_tf() {
+fn idf_boosts_rare_terms_same_tf() -> anyhow::Result<()> {
     // Both terms appear in 1 file each within same module.
     // "rare" appears in 1 file (df=1), "spread" in 2 files (df=2).
     // Same module means same module_count=1 for scoring.
@@ -412,9 +425,15 @@ fn idf_boosts_rare_terms_same_tf() {
         &[],
     );
     let clouds = build_topic_clouds(&data);
-    let mod_a = clouds.per_module.get("mod_a").unwrap();
-    let rare = mod_a.iter().find(|t| t.term == "rare").expect("rare");
-    let spread = mod_a.iter().find(|t| t.term == "spread").expect("spread");
+    let mod_a = clouds
+        .per_module
+        .get("mod_a")
+        .context("expected mod_a module topics")?;
+    let rare = mod_a.iter().find(|t| t.term == "rare").context("rare")?;
+    let spread = mod_a
+        .iter()
+        .find(|t| t.term == "spread")
+        .context("spread")?;
     // rare has df=1, spread has df=2; same tf within mod_a => rare has higher IDF
     assert!(
         rare.score > spread.score,
@@ -422,4 +441,5 @@ fn idf_boosts_rare_terms_same_tf() {
         rare.score,
         spread.score
     );
+    Ok(())
 }

@@ -1,6 +1,7 @@
 //! W74 – Unit tests for analysis topics module enricher.
 
 use crate::topics::build_topic_clouds;
+use anyhow::Context as _;
 use tokmd_types::{ChildIncludeMode, ExportData, FileKind, FileRow};
 
 // ---------------------------------------------------------------------------
@@ -43,16 +44,20 @@ fn empty_export_yields_empty_topics() {
 // ── Basic topic extraction ────────────────────────────────────────────────
 
 #[test]
-fn topics_from_path_tokens() {
+fn topics_from_path_tokens() -> anyhow::Result<()> {
     let export = make_export(&[
         ("crates/auth/login.rs", "crates/auth", "Rust", 100),
         ("crates/auth/token.rs", "crates/auth", "Rust", 100),
     ]);
     let clouds = build_topic_clouds(&export);
-    let auth = clouds.per_module.get("crates/auth").unwrap();
+    let auth = clouds
+        .per_module
+        .get("crates/auth")
+        .context("expected crates/auth module topics")?;
     let terms: Vec<&str> = auth.iter().map(|t| t.term.as_str()).collect();
     assert!(terms.contains(&"login"), "expected 'login' in {terms:?}");
     assert!(terms.contains(&"token"), "expected 'token' in {terms:?}");
+    Ok(())
 }
 
 #[test]
@@ -100,7 +105,7 @@ fn topics_are_grouped_by_module() {
 }
 
 #[test]
-fn module_topics_contain_relevant_terms() {
+fn module_topics_contain_relevant_terms() -> anyhow::Result<()> {
     let export = make_export(&[
         (
             "crates/payments/stripe_api.rs",
@@ -111,10 +116,14 @@ fn module_topics_contain_relevant_terms() {
         ("crates/payments/refund.rs", "crates/payments", "Rust", 100),
     ]);
     let clouds = build_topic_clouds(&export);
-    let payments = clouds.per_module.get("crates/payments").unwrap();
+    let payments = clouds
+        .per_module
+        .get("crates/payments")
+        .context("expected crates/payments module topics")?;
     let terms: Vec<&str> = payments.iter().map(|t| t.term.as_str()).collect();
     assert!(terms.contains(&"stripe"), "expected 'stripe' in {terms:?}");
     assert!(terms.contains(&"refund"), "expected 'refund' in {terms:?}");
+    Ok(())
 }
 
 // ── Determinism ───────────────────────────────────────────────────────────

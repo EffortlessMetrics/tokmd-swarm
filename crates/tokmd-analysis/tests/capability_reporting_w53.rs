@@ -4,6 +4,7 @@
 //! that preset resolution respects available features, and that enricher
 //! ordering is deterministic regardless of feature configuration.
 
+use anyhow::Context as _;
 use std::path::PathBuf;
 use tokmd_analysis::{AnalysisContext, AnalysisRequest, ImportGranularity, analyze};
 use tokmd_analysis::{DisabledFeature, PresetKind, preset_plan_for};
@@ -258,11 +259,11 @@ fn all_disabled_features_have_nonempty_warnings() {
 // ── analysis receipt structure tests ─────────────────────────────────
 
 #[test]
-fn receipt_preset_produces_valid_receipt_with_derived() {
+fn receipt_preset_produces_valid_receipt_with_derived() -> anyhow::Result<()> {
     let mut req = make_req(PresetKind::Receipt);
     // Suppress git to isolate the receipt-structure test from git availability
     req.git = Some(false);
-    let receipt = analyze(make_ctx(sample_export()), req).unwrap();
+    let receipt = analyze(make_ctx(sample_export()), req)?;
     assert_eq!(receipt.schema_version, ANALYSIS_SCHEMA_VERSION);
     assert!(
         receipt.derived.is_some(),
@@ -276,48 +277,53 @@ fn receipt_preset_produces_valid_receipt_with_derived() {
         receipt.entropy.is_none(),
         "receipt preset should not include entropy"
     );
+    Ok(())
 }
 
 #[test]
-fn receipt_preset_with_empty_export_does_not_panic() {
-    let receipt = analyze(make_ctx(empty_export()), make_req(PresetKind::Receipt)).unwrap();
+fn receipt_preset_with_empty_export_does_not_panic() -> anyhow::Result<()> {
+    let receipt = analyze(make_ctx(empty_export()), make_req(PresetKind::Receipt))?;
     assert_eq!(receipt.schema_version, ANALYSIS_SCHEMA_VERSION);
     assert!(receipt.derived.is_some());
+    Ok(())
 }
 
 #[test]
-fn health_preset_without_content_feature_emits_warnings() {
+fn health_preset_without_content_feature_emits_warnings() -> anyhow::Result<()> {
     // When the content feature IS compiled in, todo/complexity will succeed.
     // When it is NOT compiled in, warnings will appear.
     // Either way, the call must not panic.
-    let receipt = analyze(make_ctx(sample_export()), make_req(PresetKind::Health)).unwrap();
+    let receipt = analyze(make_ctx(sample_export()), make_req(PresetKind::Health))?;
     assert_eq!(receipt.schema_version, ANALYSIS_SCHEMA_VERSION);
     // derived is always present
     assert!(receipt.derived.is_some());
+    Ok(())
 }
 
 #[test]
-fn analysis_receipt_status_is_complete_or_partial() {
-    let receipt = analyze(make_ctx(sample_export()), make_req(PresetKind::Receipt)).unwrap();
+fn analysis_receipt_status_is_complete_or_partial() -> anyhow::Result<()> {
+    let receipt = analyze(make_ctx(sample_export()), make_req(PresetKind::Receipt))?;
     // ScanStatus has only two variants; match ensures coverage
     match receipt.status {
         ScanStatus::Complete | ScanStatus::Partial => {}
     }
+    Ok(())
 }
 
 #[test]
-fn analysis_receipt_tool_name_is_tokmd() {
-    let receipt = analyze(make_ctx(sample_export()), make_req(PresetKind::Receipt)).unwrap();
+fn analysis_receipt_tool_name_is_tokmd() -> anyhow::Result<()> {
+    let receipt = analyze(make_ctx(sample_export()), make_req(PresetKind::Receipt))?;
     assert_eq!(receipt.tool.name, "tokmd");
+    Ok(())
 }
 
 #[cfg(all(feature = "walk", feature = "git"))]
 #[test]
-fn estimate_with_rootless_context_emits_host_root_warnings() {
+fn estimate_with_rootless_context_emits_host_root_warnings() -> anyhow::Result<()> {
     let mut ctx = make_ctx(sample_export());
     ctx.root = PathBuf::new();
 
-    let receipt = analyze(ctx, make_req(PresetKind::Estimate)).unwrap();
+    let receipt = analyze(ctx, make_req(PresetKind::Estimate))?;
 
     assert!(receipt.git.is_none(), "rootless estimate should skip git");
     assert!(
@@ -336,20 +342,22 @@ fn estimate_with_rootless_context_emits_host_root_warnings() {
         "expected git rootless warning, got {:?}",
         receipt.warnings
     );
+    Ok(())
 }
 
 // ── enricher determinism tests ───────────────────────────────────────
 
 #[test]
-fn receipt_preset_deterministic_across_runs() {
-    let r1 = analyze(make_ctx(sample_export()), make_req(PresetKind::Receipt)).unwrap();
-    let r2 = analyze(make_ctx(sample_export()), make_req(PresetKind::Receipt)).unwrap();
+fn receipt_preset_deterministic_across_runs() -> anyhow::Result<()> {
+    let r1 = analyze(make_ctx(sample_export()), make_req(PresetKind::Receipt))?;
+    let r2 = analyze(make_ctx(sample_export()), make_req(PresetKind::Receipt))?;
     // Derived totals must be identical
-    let d1 = &r1.derived.as_ref().unwrap().totals;
-    let d2 = &r2.derived.as_ref().unwrap().totals;
+    let d1 = &r1.derived.as_ref().context("missing derived")?.totals;
+    let d2 = &r2.derived.as_ref().context("missing derived")?.totals;
     assert_eq!(d1.code, d2.code);
     assert_eq!(d1.comments, d2.comments);
     assert_eq!(d1.blanks, d2.blanks);
+    Ok(())
 }
 
 #[test]
@@ -364,35 +372,38 @@ fn preset_plan_is_deterministic() {
 // ── git override flag tests ──────────────────────────────────────────
 
 #[test]
-fn explicit_git_false_skips_git_even_for_risk_preset() {
+fn explicit_git_false_skips_git_even_for_risk_preset() -> anyhow::Result<()> {
     let mut req = make_req(PresetKind::Risk);
     req.git = Some(false);
-    let receipt = analyze(make_ctx(sample_export()), req).unwrap();
+    let receipt = analyze(make_ctx(sample_export()), req)?;
     assert!(
         receipt.git.is_none(),
         "explicit git=false should suppress git enricher"
     );
+    Ok(())
 }
 
 #[test]
-fn explicit_git_true_on_non_git_dir_emits_warning() {
+fn explicit_git_true_on_non_git_dir_emits_warning() -> anyhow::Result<()> {
     let mut req = make_req(PresetKind::Receipt);
     req.git = Some(true);
     // Running with root="." may or may not be a git dir, but must not panic
-    let receipt = analyze(make_ctx(sample_export()), req).unwrap();
+    let receipt = analyze(make_ctx(sample_export()), req)?;
     assert_eq!(receipt.schema_version, ANALYSIS_SCHEMA_VERSION);
+    Ok(())
 }
 
 // ── edge case: single-file export ────────────────────────────────────
 
 #[test]
-fn single_file_export_does_not_panic() {
+fn single_file_export_does_not_panic() -> anyhow::Result<()> {
     let export = ExportData {
         rows: vec![sample_row("main.rs", ".", "Rust", 10)],
         module_roots: vec![".".to_string()],
         module_depth: 1,
         children: ChildIncludeMode::Separate,
     };
-    let receipt = analyze(make_ctx(export), make_req(PresetKind::Receipt)).unwrap();
+    let receipt = analyze(make_ctx(export), make_req(PresetKind::Receipt))?;
     assert!(receipt.derived.is_some());
+    Ok(())
 }

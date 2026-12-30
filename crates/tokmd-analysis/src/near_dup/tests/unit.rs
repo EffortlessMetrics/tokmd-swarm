@@ -1,6 +1,7 @@
 //! Integration tests for analysis near-duplicate module.
 
 use crate::near_dup::{NearDupLimits, build_near_dup_report};
+use anyhow::Context as _;
 use std::io::Write;
 use tempfile::TempDir;
 use tokmd_analysis_types::NearDupScope;
@@ -45,14 +46,14 @@ fn export_from(rows: Vec<FileRow>) -> ExportData {
 }
 
 /// Write a file into the temp directory and return its content length.
-fn write_file(dir: &TempDir, rel_path: &str, content: &str) -> usize {
+fn write_file(dir: &TempDir, rel_path: &str, content: &str) -> std::io::Result<usize> {
     let full = dir.path().join(rel_path);
     if let Some(parent) = full.parent() {
-        std::fs::create_dir_all(parent).unwrap();
+        std::fs::create_dir_all(parent)?;
     }
-    let mut f = std::fs::File::create(&full).unwrap();
-    f.write_all(content.as_bytes()).unwrap();
-    content.len()
+    let mut f = std::fs::File::create(&full)?;
+    f.write_all(content.as_bytes())?;
+    Ok(content.len())
 }
 
 // ---------------------------------------------------------------------------
@@ -60,11 +61,11 @@ fn write_file(dir: &TempDir, rel_path: &str, content: &str) -> usize {
 // ---------------------------------------------------------------------------
 
 #[test]
-fn identical_files_are_detected() {
-    let dir = TempDir::new().unwrap();
+fn identical_files_are_detected() -> anyhow::Result<()> {
+    let dir = TempDir::new()?;
     let body = rust_body(10);
-    let len_a = write_file(&dir, "a.rs", &body);
-    let len_b = write_file(&dir, "b.rs", &body);
+    let len_a = write_file(&dir, "a.rs", &body)?;
+    let len_b = write_file(&dir, "b.rs", &body)?;
 
     let export = export_from(vec![
         make_row("a.rs", "root", "Rust", 10, len_a),
@@ -80,8 +81,7 @@ fn identical_files_are_detected() {
         None,
         &NearDupLimits::default(),
         &[],
-    )
-    .unwrap();
+    )?;
 
     assert_eq!(report.pairs.len(), 1);
     assert!(
@@ -89,6 +89,7 @@ fn identical_files_are_detected() {
         "identical files should have similarity ~1.0, got {}",
         report.pairs[0].similarity
     );
+    Ok(())
 }
 
 // ---------------------------------------------------------------------------
@@ -96,14 +97,14 @@ fn identical_files_are_detected() {
 // ---------------------------------------------------------------------------
 
 #[test]
-fn slightly_different_files_pair_above_threshold() {
-    let dir = TempDir::new().unwrap();
+fn slightly_different_files_pair_above_threshold() -> anyhow::Result<()> {
+    let dir = TempDir::new()?;
     let base = rust_body(20);
     // Append a small unique suffix to one file
     let modified = format!("{base}\nfn extra_unique_function(x: u32) -> u32 {{ x + 999 }}\n");
 
-    let len_a = write_file(&dir, "a.rs", &base);
-    let len_b = write_file(&dir, "b.rs", &modified);
+    let len_a = write_file(&dir, "a.rs", &base)?;
+    let len_b = write_file(&dir, "b.rs", &modified)?;
 
     let export = export_from(vec![
         make_row("a.rs", "root", "Rust", 20, len_a),
@@ -119,8 +120,7 @@ fn slightly_different_files_pair_above_threshold() {
         None,
         &NearDupLimits::default(),
         &[],
-    )
-    .unwrap();
+    )?;
 
     assert_eq!(report.pairs.len(), 1);
     assert!(
@@ -131,6 +131,7 @@ fn slightly_different_files_pair_above_threshold() {
         report.pairs[0].similarity < 1.0,
         "slightly different files should be below 1.0"
     );
+    Ok(())
 }
 
 // ---------------------------------------------------------------------------
@@ -138,8 +139,8 @@ fn slightly_different_files_pair_above_threshold() {
 // ---------------------------------------------------------------------------
 
 #[test]
-fn dissimilar_files_produce_no_pairs() {
-    let dir = TempDir::new().unwrap();
+fn dissimilar_files_produce_no_pairs() -> anyhow::Result<()> {
+    let dir = TempDir::new()?;
     // Two completely different bodies with distinct tokens
     let body_a: String = (0..30)
         .map(|i| format!("fn alpha_{i}(x: i64) -> i64 {{ let val = x * {i}; val }}\n"))
@@ -152,8 +153,8 @@ fn dissimilar_files_produce_no_pairs() {
         })
         .collect();
 
-    let len_a = write_file(&dir, "alpha.rs", &body_a);
-    let len_b = write_file(&dir, "bravo.rs", &body_b);
+    let len_a = write_file(&dir, "alpha.rs", &body_a)?;
+    let len_b = write_file(&dir, "bravo.rs", &body_b)?;
 
     let export = export_from(vec![
         make_row("alpha.rs", "root", "Rust", 30, len_a),
@@ -169,13 +170,13 @@ fn dissimilar_files_produce_no_pairs() {
         None,
         &NearDupLimits::default(),
         &[],
-    )
-    .unwrap();
+    )?;
 
     assert!(
         report.pairs.is_empty(),
         "dissimilar files should not pair at threshold 0.8"
     );
+    Ok(())
 }
 
 // ---------------------------------------------------------------------------
@@ -183,15 +184,15 @@ fn dissimilar_files_produce_no_pairs() {
 // ---------------------------------------------------------------------------
 
 #[test]
-fn clustering_groups_connected_files() {
-    let dir = TempDir::new().unwrap();
+fn clustering_groups_connected_files() -> anyhow::Result<()> {
+    let dir = TempDir::new()?;
     let base = rust_body(20);
     let variant1 = format!("{base}\nfn variant1(x: u32) -> u32 {{ x + 1 }}\n");
     let variant2 = format!("{base}\nfn variant2(x: u32) -> u32 {{ x + 2 }}\n");
 
-    let len_a = write_file(&dir, "a.rs", &base);
-    let len_b = write_file(&dir, "b.rs", &variant1);
-    let len_c = write_file(&dir, "c.rs", &variant2);
+    let len_a = write_file(&dir, "a.rs", &base)?;
+    let len_b = write_file(&dir, "b.rs", &variant1)?;
+    let len_c = write_file(&dir, "c.rs", &variant2)?;
 
     let export = export_from(vec![
         make_row("a.rs", "root", "Rust", 20, len_a),
@@ -208,14 +209,17 @@ fn clustering_groups_connected_files() {
         None,
         &NearDupLimits::default(),
         &[],
-    )
-    .unwrap();
+    )?;
 
     assert!(!report.pairs.is_empty(), "should detect near-dup pairs");
-    let clusters = report.clusters.as_ref().expect("clusters should be Some");
+    let clusters = report
+        .clusters
+        .as_ref()
+        .context("clusters should be Some")?;
     // All three files should be in a single connected-component cluster
     assert_eq!(clusters.len(), 1, "all files should form one cluster");
     assert_eq!(clusters[0].files.len(), 3);
+    Ok(())
 }
 
 // ---------------------------------------------------------------------------
@@ -223,13 +227,13 @@ fn clustering_groups_connected_files() {
 // ---------------------------------------------------------------------------
 
 #[test]
-fn output_is_deterministic() {
-    let dir = TempDir::new().unwrap();
+fn output_is_deterministic() -> anyhow::Result<()> {
+    let dir = TempDir::new()?;
     let body = rust_body(15);
     let variant = format!("{body}\nfn unique_extra() -> bool {{ true }}\n");
 
-    let len_a = write_file(&dir, "a.rs", &body);
-    let len_b = write_file(&dir, "b.rs", &variant);
+    let len_a = write_file(&dir, "a.rs", &body)?;
+    let len_b = write_file(&dir, "b.rs", &variant)?;
 
     let export = export_from(vec![
         make_row("a.rs", "root", "Rust", 15, len_a),
@@ -245,8 +249,7 @@ fn output_is_deterministic() {
         None,
         &NearDupLimits::default(),
         &[],
-    )
-    .unwrap();
+    )?;
     let r2 = build_near_dup_report(
         dir.path(),
         &export,
@@ -256,8 +259,7 @@ fn output_is_deterministic() {
         None,
         &NearDupLimits::default(),
         &[],
-    )
-    .unwrap();
+    )?;
 
     assert_eq!(r1.pairs.len(), r2.pairs.len());
     for (p1, p2) in r1.pairs.iter().zip(r2.pairs.iter()) {
@@ -265,6 +267,7 @@ fn output_is_deterministic() {
         assert_eq!(p1.right, p2.right);
         assert!((p1.similarity - p2.similarity).abs() < 1e-10);
     }
+    Ok(())
 }
 
 // ---------------------------------------------------------------------------
@@ -272,11 +275,11 @@ fn output_is_deterministic() {
 // ---------------------------------------------------------------------------
 
 #[test]
-fn child_file_rows_are_excluded() {
-    let dir = TempDir::new().unwrap();
+fn child_file_rows_are_excluded() -> anyhow::Result<()> {
+    let dir = TempDir::new()?;
     let body = rust_body(10);
-    let len_a = write_file(&dir, "a.rs", &body);
-    let len_b = write_file(&dir, "b.rs", &body);
+    let len_a = write_file(&dir, "a.rs", &body)?;
+    let len_b = write_file(&dir, "b.rs", &body)?;
 
     let mut row_b = make_row("b.rs", "root", "Rust", 10, len_b);
     row_b.kind = FileKind::Child;
@@ -292,12 +295,12 @@ fn child_file_rows_are_excluded() {
         None,
         &NearDupLimits::default(),
         &[],
-    )
-    .unwrap();
+    )?;
 
     // Only 1 parent file eligible => no pairs
     assert!(report.pairs.is_empty());
     assert_eq!(report.files_analyzed, 1);
+    Ok(())
 }
 
 // ---------------------------------------------------------------------------
@@ -305,11 +308,11 @@ fn child_file_rows_are_excluded() {
 // ---------------------------------------------------------------------------
 
 #[test]
-fn max_file_bytes_filters_large_files() {
-    let dir = TempDir::new().unwrap();
+fn max_file_bytes_filters_large_files() -> anyhow::Result<()> {
+    let dir = TempDir::new()?;
     let body = rust_body(10);
-    let len = write_file(&dir, "a.rs", &body);
-    write_file(&dir, "b.rs", &body);
+    let len = write_file(&dir, "a.rs", &body)?;
+    write_file(&dir, "b.rs", &body)?;
 
     let export = export_from(vec![
         make_row("a.rs", "root", "Rust", 10, len),
@@ -331,11 +334,11 @@ fn max_file_bytes_filters_large_files() {
         None,
         &limits,
         &[],
-    )
-    .unwrap();
+    )?;
 
     assert_eq!(report.files_analyzed, 0);
     assert!(report.pairs.is_empty());
+    Ok(())
 }
 
 // ---------------------------------------------------------------------------
@@ -343,12 +346,12 @@ fn max_file_bytes_filters_large_files() {
 // ---------------------------------------------------------------------------
 
 #[test]
-fn max_files_caps_file_count() {
-    let dir = TempDir::new().unwrap();
+fn max_files_caps_file_count() -> anyhow::Result<()> {
+    let dir = TempDir::new()?;
     let body = rust_body(10);
-    let len_a = write_file(&dir, "a.rs", &body);
-    let len_b = write_file(&dir, "b.rs", &body);
-    let len_c = write_file(&dir, "c.rs", &body);
+    let len_a = write_file(&dir, "a.rs", &body)?;
+    let len_b = write_file(&dir, "b.rs", &body)?;
+    let len_c = write_file(&dir, "c.rs", &body)?;
 
     let export = export_from(vec![
         make_row("a.rs", "root", "Rust", 10, len_a),
@@ -365,11 +368,11 @@ fn max_files_caps_file_count() {
         None,
         &NearDupLimits::default(),
         &[],
-    )
-    .unwrap();
+    )?;
 
     assert_eq!(report.files_analyzed, 2);
     assert_eq!(report.files_skipped, 1);
+    Ok(())
 }
 
 // ---------------------------------------------------------------------------
@@ -377,17 +380,17 @@ fn max_files_caps_file_count() {
 // ---------------------------------------------------------------------------
 
 #[test]
-fn max_pairs_truncates_and_sets_flag() {
-    let dir = TempDir::new().unwrap();
+fn max_pairs_truncates_and_sets_flag() -> anyhow::Result<()> {
+    let dir = TempDir::new()?;
     let base = rust_body(20);
     let v1 = format!("{base}\nfn v1() -> u32 {{ 1 }}\n");
     let v2 = format!("{base}\nfn v2() -> u32 {{ 2 }}\n");
     let v3 = format!("{base}\nfn v3() -> u32 {{ 3 }}\n");
 
-    let len_base = write_file(&dir, "base.rs", &base);
-    let len_v1 = write_file(&dir, "v1.rs", &v1);
-    let len_v2 = write_file(&dir, "v2.rs", &v2);
-    let len_v3 = write_file(&dir, "v3.rs", &v3);
+    let len_base = write_file(&dir, "base.rs", &base)?;
+    let len_v1 = write_file(&dir, "v1.rs", &v1)?;
+    let len_v2 = write_file(&dir, "v2.rs", &v2)?;
+    let len_v3 = write_file(&dir, "v3.rs", &v3)?;
 
     let export = export_from(vec![
         make_row("base.rs", "root", "Rust", 20, len_base),
@@ -405,14 +408,14 @@ fn max_pairs_truncates_and_sets_flag() {
         Some(1), // truncate to 1 pair
         &NearDupLimits::default(),
         &[],
-    )
-    .unwrap();
+    )?;
 
     assert_eq!(report.pairs.len(), 1);
     assert!(report.truncated);
     // Clusters are built from ALL pairs before truncation
-    let clusters = report.clusters.as_ref().expect("should have clusters");
+    let clusters = report.clusters.as_ref().context("should have clusters")?;
     assert!(!clusters.is_empty());
+    Ok(())
 }
 
 // ---------------------------------------------------------------------------
@@ -420,13 +423,13 @@ fn max_pairs_truncates_and_sets_flag() {
 // ---------------------------------------------------------------------------
 
 #[test]
-fn module_scope_partitions_files() {
-    let dir = TempDir::new().unwrap();
+fn module_scope_partitions_files() -> anyhow::Result<()> {
+    let dir = TempDir::new()?;
     let body = rust_body(10);
 
-    let len_a = write_file(&dir, "mod_a/a.rs", &body);
-    let len_b = write_file(&dir, "mod_a/b.rs", &body);
-    let len_c = write_file(&dir, "mod_b/c.rs", &body);
+    let len_a = write_file(&dir, "mod_a/a.rs", &body)?;
+    let len_b = write_file(&dir, "mod_a/b.rs", &body)?;
+    let len_c = write_file(&dir, "mod_b/c.rs", &body)?;
 
     let export = export_from(vec![
         make_row("mod_a/a.rs", "mod_a", "Rust", 10, len_a),
@@ -443,13 +446,13 @@ fn module_scope_partitions_files() {
         None,
         &NearDupLimits::default(),
         &[],
-    )
-    .unwrap();
+    )?;
 
     // Only mod_a has 2 files that can pair; mod_b has 1 file (no pairs)
     assert_eq!(report.pairs.len(), 1);
     assert_eq!(report.pairs[0].left, "mod_a/a.rs");
     assert_eq!(report.pairs[0].right, "mod_a/b.rs");
+    Ok(())
 }
 
 // ---------------------------------------------------------------------------
@@ -457,13 +460,13 @@ fn module_scope_partitions_files() {
 // ---------------------------------------------------------------------------
 
 #[test]
-fn lang_scope_partitions_by_language() {
-    let dir = TempDir::new().unwrap();
+fn lang_scope_partitions_by_language() -> anyhow::Result<()> {
+    let dir = TempDir::new()?;
     let body = rust_body(10);
 
-    let len_a = write_file(&dir, "a.rs", &body);
-    let len_b = write_file(&dir, "b.rs", &body);
-    let len_c = write_file(&dir, "c.py", &body);
+    let len_a = write_file(&dir, "a.rs", &body)?;
+    let len_b = write_file(&dir, "b.rs", &body)?;
+    let len_c = write_file(&dir, "c.py", &body)?;
 
     let export = export_from(vec![
         make_row("a.rs", "root", "Rust", 10, len_a),
@@ -480,13 +483,13 @@ fn lang_scope_partitions_by_language() {
         None,
         &NearDupLimits::default(),
         &[],
-    )
-    .unwrap();
+    )?;
 
     // Only the two "Rust" files pair; the "Python" file is alone in its partition
     assert_eq!(report.pairs.len(), 1);
     assert_eq!(report.pairs[0].left, "a.rs");
     assert_eq!(report.pairs[0].right, "b.rs");
+    Ok(())
 }
 
 // ---------------------------------------------------------------------------
@@ -494,12 +497,12 @@ fn lang_scope_partitions_by_language() {
 // ---------------------------------------------------------------------------
 
 #[test]
-fn exclude_patterns_filter_files() {
-    let dir = TempDir::new().unwrap();
+fn exclude_patterns_filter_files() -> anyhow::Result<()> {
+    let dir = TempDir::new()?;
     let body = rust_body(10);
-    let len_a = write_file(&dir, "a.rs", &body);
-    let len_b = write_file(&dir, "b.rs", &body);
-    let len_c = write_file(&dir, "test_c.rs", &body);
+    let len_a = write_file(&dir, "a.rs", &body)?;
+    let len_b = write_file(&dir, "b.rs", &body)?;
+    let len_c = write_file(&dir, "test_c.rs", &body)?;
 
     let export = export_from(vec![
         make_row("a.rs", "root", "Rust", 10, len_a),
@@ -516,11 +519,11 @@ fn exclude_patterns_filter_files() {
         None,
         &NearDupLimits::default(),
         &["test_*".to_string()],
-    )
-    .unwrap();
+    )?;
 
     assert_eq!(report.excluded_by_pattern, Some(1));
     assert_eq!(report.files_analyzed, 2);
+    Ok(())
 }
 
 // ---------------------------------------------------------------------------
@@ -528,8 +531,8 @@ fn exclude_patterns_filter_files() {
 // ---------------------------------------------------------------------------
 
 #[test]
-fn empty_export_produces_empty_report() {
-    let dir = TempDir::new().unwrap();
+fn empty_export_produces_empty_report() -> anyhow::Result<()> {
+    let dir = TempDir::new()?;
     let export = export_from(vec![]);
 
     let report = build_near_dup_report(
@@ -541,13 +544,13 @@ fn empty_export_produces_empty_report() {
         None,
         &NearDupLimits::default(),
         &[],
-    )
-    .unwrap();
+    )?;
 
     assert_eq!(report.files_analyzed, 0);
     assert!(report.pairs.is_empty());
     assert!(report.clusters.is_none());
     assert!(!report.truncated);
+    Ok(())
 }
 
 // ---------------------------------------------------------------------------
@@ -555,10 +558,10 @@ fn empty_export_produces_empty_report() {
 // ---------------------------------------------------------------------------
 
 #[test]
-fn single_file_produces_no_pairs() {
-    let dir = TempDir::new().unwrap();
+fn single_file_produces_no_pairs() -> anyhow::Result<()> {
+    let dir = TempDir::new()?;
     let body = rust_body(10);
-    let len = write_file(&dir, "only.rs", &body);
+    let len = write_file(&dir, "only.rs", &body)?;
 
     let export = export_from(vec![make_row("only.rs", "root", "Rust", 10, len)]);
 
@@ -571,12 +574,12 @@ fn single_file_produces_no_pairs() {
         None,
         &NearDupLimits::default(),
         &[],
-    )
-    .unwrap();
+    )?;
 
     assert!(report.pairs.is_empty());
     assert!(report.clusters.is_none());
     assert_eq!(report.files_analyzed, 1);
+    Ok(())
 }
 
 // ---------------------------------------------------------------------------
@@ -584,8 +587,8 @@ fn single_file_produces_no_pairs() {
 // ---------------------------------------------------------------------------
 
 #[test]
-fn pairs_sorted_by_similarity_desc_then_path() {
-    let dir = TempDir::new().unwrap();
+fn pairs_sorted_by_similarity_desc_then_path() -> anyhow::Result<()> {
+    let dir = TempDir::new()?;
     let base = rust_body(20);
     // Create files with varying degrees of divergence
     let close_variant = format!("{base}\nfn close() -> bool {{ true }}\n");
@@ -603,9 +606,9 @@ fn pairs_sorted_by_similarity_desc_then_path() {
         format!("{half_base}{extra}")
     };
 
-    let len_a = write_file(&dir, "a.rs", &base);
-    let len_b = write_file(&dir, "b.rs", &close_variant);
-    let len_c = write_file(&dir, "c.rs", &far_variant);
+    let len_a = write_file(&dir, "a.rs", &base)?;
+    let len_b = write_file(&dir, "b.rs", &close_variant)?;
+    let len_c = write_file(&dir, "c.rs", &far_variant)?;
 
     let export = export_from(vec![
         make_row("a.rs", "root", "Rust", 20, len_a),
@@ -622,8 +625,7 @@ fn pairs_sorted_by_similarity_desc_then_path() {
         None,
         &NearDupLimits::default(),
         &[],
-    )
-    .unwrap();
+    )?;
 
     // Verify pairs are sorted by similarity descending
     for window in report.pairs.windows(2) {
@@ -634,6 +636,7 @@ fn pairs_sorted_by_similarity_desc_then_path() {
             window[1].similarity
         );
     }
+    Ok(())
 }
 
 // ---------------------------------------------------------------------------
@@ -641,8 +644,8 @@ fn pairs_sorted_by_similarity_desc_then_path() {
 // ---------------------------------------------------------------------------
 
 #[test]
-fn report_params_reflect_configuration() {
-    let dir = TempDir::new().unwrap();
+fn report_params_reflect_configuration() -> anyhow::Result<()> {
+    let dir = TempDir::new()?;
     let export = export_from(vec![]);
 
     let report = build_near_dup_report(
@@ -657,8 +660,7 @@ fn report_params_reflect_configuration() {
             max_file_bytes: Some(1024),
         },
         &["*.test.rs".to_string()],
-    )
-    .unwrap();
+    )?;
 
     assert!(matches!(report.params.scope, NearDupScope::Lang));
     assert!((report.params.threshold - 0.75).abs() < 1e-10);
@@ -666,10 +668,15 @@ fn report_params_reflect_configuration() {
     assert_eq!(report.params.max_pairs, Some(10));
     assert_eq!(report.params.max_file_bytes, Some(1024));
     assert_eq!(report.params.exclude_patterns, vec!["*.test.rs"]);
-    let algo = report.params.algorithm.as_ref().unwrap();
+    let algo = report
+        .params
+        .algorithm
+        .as_ref()
+        .context("missing algorithm")?;
     assert_eq!(algo.k_gram_size, 25);
     assert_eq!(algo.window_size, 4);
     assert_eq!(algo.max_postings, 50);
+    Ok(())
 }
 
 // ---------------------------------------------------------------------------
@@ -677,12 +684,12 @@ fn report_params_reflect_configuration() {
 // ---------------------------------------------------------------------------
 
 #[test]
-fn short_files_produce_no_pairs() {
-    let dir = TempDir::new().unwrap();
+fn short_files_produce_no_pairs() -> anyhow::Result<()> {
+    let dir = TempDir::new()?;
     // Content with fewer than K=25 tokens will have no fingerprints
     let short = "fn main() { println!(\"hi\"); }";
-    let len_a = write_file(&dir, "a.rs", short);
-    let len_b = write_file(&dir, "b.rs", short);
+    let len_a = write_file(&dir, "a.rs", short)?;
+    let len_b = write_file(&dir, "b.rs", short)?;
 
     let export = export_from(vec![
         make_row("a.rs", "root", "Rust", 1, len_a),
@@ -698,11 +705,11 @@ fn short_files_produce_no_pairs() {
         None,
         &NearDupLimits::default(),
         &[],
-    )
-    .unwrap();
+    )?;
 
     // Files too short to produce k-grams -> no fingerprints -> no pairs
     assert!(report.pairs.is_empty());
+    Ok(())
 }
 
 #[test]
