@@ -272,17 +272,19 @@ mod tests {
     // ---- scan_arg_object --------------------------------------------------
 
     #[test]
-    fn scan_arg_object_returns_nested_when_present() {
+    fn scan_arg_object_returns_nested_when_present() -> anyhow::Result<()> {
         let args = json!({"scan": {"root": "."}, "other": 1});
-        let inner = scan_arg_object(&args).unwrap();
+        let inner = scan_arg_object(&args)?;
         assert_eq!(inner, &json!({"root": "."}));
+        Ok(())
     }
 
     #[test]
-    fn scan_arg_object_returns_args_when_missing() {
+    fn scan_arg_object_returns_args_when_missing() -> anyhow::Result<()> {
         let args = json!({"root": "."});
-        let inner = scan_arg_object(&args).unwrap();
+        let inner = scan_arg_object(&args)?;
         assert_eq!(inner, &args);
+        Ok(())
     }
 
     // ---- parse_bool -------------------------------------------------------
@@ -498,10 +500,11 @@ mod tests {
     // ---- parse_string_array -----------------------------------------------
 
     #[test]
-    fn parse_string_array_returns_value_when_present() {
+    fn parse_string_array_returns_value_when_present() -> anyhow::Result<()> {
         let args = json!({"items": ["a", "b", "c"]});
-        let result = parse_string_array(&args, "items", vec![]).unwrap();
+        let result = parse_string_array(&args, "items", vec![])?;
         assert_eq!(result, vec!["a", "b", "c"]);
+        Ok(())
     }
 
     #[test]
@@ -683,12 +686,13 @@ mod tests {
     }
 
     #[test]
-    fn parse_effort_layer_accepts_known_values_case_insensitive() {
+    fn parse_effort_layer_accepts_known_values_case_insensitive() -> anyhow::Result<()> {
         for value in ["headline", "WHY", "Full"] {
             let args = json!({ "layer": value });
-            let result = parse_effort_layer(&args, "layer").unwrap();
+            let result = parse_effort_layer(&args, "layer")?;
             assert_eq!(result, Some(value.to_ascii_lowercase()));
         }
+        Ok(())
     }
 
     #[test]

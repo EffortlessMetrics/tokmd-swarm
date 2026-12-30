@@ -18,6 +18,7 @@
 //! 13. Diff workflow with receipt files (load_lang_report path)
 //! 14. Scan options propagation (hidden, no_ignore)
 
+use anyhow::Context as _;
 use std::fs;
 use std::sync::Arc;
 use std::thread;
@@ -34,89 +35,91 @@ use tokmd_types::{ChildIncludeMode, ChildrenMode, ExportFormat, RedactMode};
 // ============================================================================
 
 /// Temp dir with Rust, Python, and JavaScript files across nested dirs.
-fn fixture_polyglot() -> TempDir {
-    let dir = TempDir::new().expect("create tempdir");
+fn fixture_polyglot() -> anyhow::Result<TempDir> {
+    let dir = TempDir::new().context("create tempdir")?;
     let src = dir.path().join("src");
     let lib = dir.path().join("lib");
     let scripts = dir.path().join("scripts");
-    fs::create_dir_all(&src).unwrap();
-    fs::create_dir_all(&lib).unwrap();
-    fs::create_dir_all(&scripts).unwrap();
+    fs::create_dir_all(&src)?;
+    fs::create_dir_all(&lib)?;
+    fs::create_dir_all(&scripts)?;
 
     fs::write(
         src.join("main.rs"),
         "fn main() {\n    println!(\"hello\");\n    let x = 42;\n}\n",
-    )
-    .unwrap();
+    )?;
     fs::write(
         src.join("util.rs"),
         "pub fn add(a: i32, b: i32) -> i32 {\n    a + b\n}\n\npub fn sub(a: i32, b: i32) -> i32 {\n    a - b\n}\n",
-    )
-    .unwrap();
+    )?;
     fs::write(
         lib.join("helpers.py"),
         "def greet(name):\n    return f\"Hello {name}\"\n\ndef farewell():\n    return \"Bye\"\n",
-    )
-    .unwrap();
+    )?;
     fs::write(
         scripts.join("index.js"),
         "function main() {\n    console.log('hello');\n}\nmodule.exports = { main };\n",
-    )
-    .unwrap();
-    dir
+    )?;
+    Ok(dir)
 }
 
 /// Temp dir with a single file for minimal testing.
-fn fixture_single_file() -> TempDir {
-    let dir = TempDir::new().expect("create tempdir");
+fn fixture_single_file() -> anyhow::Result<TempDir> {
+    let dir = TempDir::new().context("create tempdir")?;
     fs::write(
         dir.path().join("hello.rs"),
         "fn hello() -> &'static str {\n    \"world\"\n}\n",
-    )
-    .unwrap();
-    dir
+    )?;
+    Ok(dir)
 }
 
 /// Temp dir with many small files to simulate a larger repo.
-fn fixture_many_files() -> TempDir {
-    let dir = TempDir::new().expect("create tempdir");
+fn fixture_many_files() -> anyhow::Result<TempDir> {
+    let dir = TempDir::new().context("create tempdir")?;
     let src = dir.path().join("src");
-    fs::create_dir_all(&src).unwrap();
+    fs::create_dir_all(&src)?;
     for i in 0..50 {
         let content = format!("pub fn func_{i}(x: i32) -> i32 {{\n    x + {i}\n}}\n");
-        fs::write(src.join(format!("mod_{i}.rs", i = i)), content).unwrap();
+        fs::write(src.join(format!("mod_{i}.rs", i = i)), content)?;
     }
-    dir
+    Ok(dir)
 }
 
 /// Temp dir with deeply nested directories.
-fn fixture_deep_nesting() -> TempDir {
-    let dir = TempDir::new().expect("create tempdir");
+fn fixture_deep_nesting() -> anyhow::Result<TempDir> {
+    let dir = TempDir::new().context("create tempdir")?;
     let deep = dir.path().join("a").join("b").join("c").join("d");
-    fs::create_dir_all(&deep).unwrap();
+    fs::create_dir_all(&deep)?;
     fs::write(
         deep.join("leaf.rs"),
         "pub fn leaf() -> bool {\n    true\n}\n",
-    )
-    .unwrap();
+    )?;
     fs::write(
         dir.path().join("a").join("root.rs"),
         "pub fn root() -> bool {\n    false\n}\n",
-    )
-    .unwrap();
-    dir
+    )?;
+    Ok(dir)
 }
 
 /// Temp dir with hidden files.
-fn fixture_with_hidden() -> TempDir {
-    let dir = TempDir::new().expect("create tempdir");
-    fs::write(dir.path().join("visible.rs"), "fn visible() {}\n").unwrap();
-    fs::write(dir.path().join(".hidden.rs"), "fn hidden() {}\n").unwrap();
-    dir
+fn fixture_with_hidden() -> anyhow::Result<TempDir> {
+    let dir = TempDir::new().context("create tempdir")?;
+    fs::write(dir.path().join("visible.rs"), "fn visible() {}\n")?;
+    fs::write(dir.path().join(".hidden.rs"), "fn hidden() {}\n")?;
+    Ok(dir)
 }
 
 fn scan_for(dir: &TempDir) -> ScanSettings {
     ScanSettings::for_paths(vec![dir.path().display().to_string()])
+}
+
+// Fixed counts should not depend on the caller's Tokei config or parent ignores.
+// Keep scan_for at the product defaults for tests that exercise discovery.
+fn fixed_inventory(path: &std::path::Path) -> ScanSettings {
+    let mut scan = ScanSettings::for_paths(vec![path.display().to_string()]);
+    scan.options.config = tokmd_core::settings::ConfigMode::None;
+    scan.options.no_ignore_parent = true;
+    scan
 }
 
 /// Strip volatile fields so two receipts can be structurally compared.
@@ -140,12 +143,12 @@ fn strip_volatile(v: &mut serde_json::Value) {
 // ============================================================================
 
 #[test]
-fn cross_workflow_polyglot_lang_export_code_totals_match() {
-    let dir = fixture_polyglot();
+fn cross_workflow_polyglot_lang_export_code_totals_match() -> anyhow::Result<()> {
+    let dir = fixture_polyglot()?;
     let scan = scan_for(&dir);
 
-    let lang = lang_workflow(&scan, &LangSettings::default()).unwrap();
-    let export = export_workflow(&scan, &ExportSettings::default()).unwrap();
+    let lang = lang_workflow(&scan, &LangSettings::default())?;
+    let export = export_workflow(&scan, &ExportSettings::default())?;
 
     let lang_total: usize = lang.report.rows.iter().map(|r| r.code).sum();
     let export_total: usize = export.data.rows.iter().map(|r| r.code).sum();
@@ -154,15 +157,16 @@ fn cross_workflow_polyglot_lang_export_code_totals_match() {
         lang_total, export_total,
         "lang total code ({lang_total}) != export total ({export_total})"
     );
+    Ok(())
 }
 
 #[test]
-fn cross_workflow_polyglot_lang_export_lines_match() {
-    let dir = fixture_polyglot();
+fn cross_workflow_polyglot_lang_export_lines_match() -> anyhow::Result<()> {
+    let dir = fixture_polyglot()?;
     let scan = scan_for(&dir);
 
-    let lang = lang_workflow(&scan, &LangSettings::default()).unwrap();
-    let export = export_workflow(&scan, &ExportSettings::default()).unwrap();
+    let lang = lang_workflow(&scan, &LangSettings::default())?;
+    let export = export_workflow(&scan, &ExportSettings::default())?;
 
     let lang_lines: usize = lang.report.rows.iter().map(|r| r.lines).sum();
     let export_lines: usize = export.data.rows.iter().map(|r| r.lines).sum();
@@ -171,14 +175,15 @@ fn cross_workflow_polyglot_lang_export_lines_match() {
         lang_lines, export_lines,
         "lang total lines ({lang_lines}) != export total ({export_lines})"
     );
+    Ok(())
 }
 
 #[test]
-fn cross_workflow_polyglot_export_blanks_and_comments_nonnegative() {
-    let dir = fixture_polyglot();
+fn cross_workflow_polyglot_export_blanks_and_comments_nonnegative() -> anyhow::Result<()> {
+    let dir = fixture_polyglot()?;
     let scan = scan_for(&dir);
 
-    let export = export_workflow(&scan, &ExportSettings::default()).unwrap();
+    let export = export_workflow(&scan, &ExportSettings::default())?;
 
     for row in &export.data.rows {
         // blanks and comments are usize so always >= 0, but verify they sum correctly
@@ -192,11 +197,12 @@ fn cross_workflow_polyglot_export_blanks_and_comments_nonnegative() {
             row.path
         );
     }
+    Ok(())
 }
 
 #[test]
-fn cross_workflow_lang_file_count_matches_export_rows() {
-    let dir = fixture_polyglot();
+fn cross_workflow_lang_file_count_matches_export_rows() -> anyhow::Result<()> {
+    let dir = fixture_polyglot()?;
     let scan = scan_for(&dir);
 
     let lang = lang_workflow(
@@ -205,9 +211,8 @@ fn cross_workflow_lang_file_count_matches_export_rows() {
             files: true,
             ..Default::default()
         },
-    )
-    .unwrap();
-    let export = export_workflow(&scan, &ExportSettings::default()).unwrap();
+    )?;
+    let export = export_workflow(&scan, &ExportSettings::default())?;
 
     let lang_file_count: usize = lang.report.rows.iter().map(|r| r.files).sum();
     let export_file_count = export.data.rows.len();
@@ -216,15 +221,16 @@ fn cross_workflow_lang_file_count_matches_export_rows() {
         lang_file_count, export_file_count,
         "lang file count ({lang_file_count}) != export row count ({export_file_count})"
     );
+    Ok(())
 }
 
 #[test]
-fn cross_workflow_module_total_code_matches_lang_total() {
-    let dir = fixture_polyglot();
+fn cross_workflow_module_total_code_matches_lang_total() -> anyhow::Result<()> {
+    let dir = fixture_polyglot()?;
     let scan = scan_for(&dir);
 
-    let lang = lang_workflow(&scan, &LangSettings::default()).unwrap();
-    let module = module_workflow(&scan, &ModuleSettings::default()).unwrap();
+    let lang = lang_workflow(&scan, &LangSettings::default())?;
+    let module = module_workflow(&scan, &ModuleSettings::default())?;
 
     let lang_total: usize = lang.report.rows.iter().map(|r| r.code).sum();
     let module_total: usize = module.report.rows.iter().map(|r| r.code).sum();
@@ -233,6 +239,7 @@ fn cross_workflow_module_total_code_matches_lang_total() {
         lang_total, module_total,
         "lang total code ({lang_total}) != module total code ({module_total})"
     );
+    Ok(())
 }
 
 // ============================================================================
@@ -240,20 +247,19 @@ fn cross_workflow_module_total_code_matches_lang_total() {
 // ============================================================================
 
 #[test]
-fn schema_version_consistent_across_all_workflows() {
-    let dir = fixture_polyglot();
+fn schema_version_consistent_across_all_workflows() -> anyhow::Result<()> {
+    let dir = fixture_polyglot()?;
     let scan = scan_for(&dir);
 
-    let lang = lang_workflow(&scan, &LangSettings::default()).unwrap();
-    let module = module_workflow(&scan, &ModuleSettings::default()).unwrap();
-    let export = export_workflow(&scan, &ExportSettings::default()).unwrap();
+    let lang = lang_workflow(&scan, &LangSettings::default())?;
+    let module = module_workflow(&scan, &ModuleSettings::default())?;
+    let export = export_workflow(&scan, &ExportSettings::default())?;
 
     let p = dir.path().display().to_string();
     let diff = diff_workflow(&DiffSettings {
         from: p.clone(),
         to: p,
-    })
-    .unwrap();
+    })?;
 
     assert_eq!(lang.schema_version, tokmd_types::SCHEMA_VERSION);
     assert_eq!(module.schema_version, tokmd_types::SCHEMA_VERSION);
@@ -262,6 +268,7 @@ fn schema_version_consistent_across_all_workflows() {
     assert_eq!(lang.schema_version, module.schema_version);
     assert_eq!(lang.schema_version, export.schema_version);
     assert_eq!(lang.schema_version, diff.schema_version);
+    Ok(())
 }
 
 #[test]
@@ -274,15 +281,15 @@ fn schema_version_matches_core_constant() {
 // ============================================================================
 
 #[test]
-fn redact_paths_hides_filenames_in_export() {
-    let dir = fixture_single_file();
+fn redact_paths_hides_filenames_in_export() -> anyhow::Result<()> {
+    let dir = fixture_single_file()?;
     let scan = scan_for(&dir);
     let export = ExportSettings {
         redact: RedactMode::Paths,
         ..Default::default()
     };
 
-    let receipt = export_workflow(&scan, &export).unwrap();
+    let receipt = export_workflow(&scan, &export)?;
     assert!(!receipt.data.rows.is_empty());
 
     for row in &receipt.data.rows {
@@ -292,11 +299,12 @@ fn redact_paths_hides_filenames_in_export() {
             row.path
         );
     }
+    Ok(())
 }
 
 #[test]
-fn redact_all_hides_filenames_and_modules_in_export() {
-    let dir = fixture_polyglot();
+fn redact_all_hides_filenames_and_modules_in_export() -> anyhow::Result<()> {
+    let dir = fixture_polyglot()?;
     let scan = scan_for(&dir);
     let export = ExportSettings {
         redact: RedactMode::All,
@@ -304,7 +312,7 @@ fn redact_all_hides_filenames_and_modules_in_export() {
         ..Default::default()
     };
 
-    let receipt = export_workflow(&scan, &export).unwrap();
+    let receipt = export_workflow(&scan, &export)?;
     assert!(!receipt.data.rows.is_empty());
     assert_eq!(receipt.args.module_roots, receipt.data.module_roots);
     assert_eq!(receipt.args.module_roots.len(), 2);
@@ -324,29 +332,31 @@ fn redact_all_hides_filenames_and_modules_in_export() {
             row.path
         );
     }
+    Ok(())
 }
 
 #[test]
-fn redact_none_preserves_all_paths() {
-    let dir = fixture_single_file();
+fn redact_none_preserves_all_paths() -> anyhow::Result<()> {
+    let dir = fixture_single_file()?;
     let scan = scan_for(&dir);
     let export = ExportSettings {
         redact: RedactMode::None,
         ..Default::default()
     };
 
-    let receipt = export_workflow(&scan, &export).unwrap();
+    let receipt = export_workflow(&scan, &export)?;
     let has_hello = receipt
         .data
         .rows
         .iter()
         .any(|r| r.path.contains("hello.rs"));
     assert!(has_hello, "unredacted paths should preserve filenames");
+    Ok(())
 }
 
 #[test]
-fn redact_paths_vs_none_same_code_totals() {
-    let dir = fixture_polyglot();
+fn redact_paths_vs_none_same_code_totals() -> anyhow::Result<()> {
+    let dir = fixture_polyglot()?;
     let scan = scan_for(&dir);
 
     let none = export_workflow(
@@ -355,8 +365,7 @@ fn redact_paths_vs_none_same_code_totals() {
             redact: RedactMode::None,
             ..Default::default()
         },
-    )
-    .unwrap();
+    )?;
 
     let paths = export_workflow(
         &scan,
@@ -364,8 +373,7 @@ fn redact_paths_vs_none_same_code_totals() {
             redact: RedactMode::Paths,
             ..Default::default()
         },
-    )
-    .unwrap();
+    )?;
 
     let none_total: usize = none.data.rows.iter().map(|r| r.code).sum();
     let paths_total: usize = paths.data.rows.iter().map(|r| r.code).sum();
@@ -378,11 +386,12 @@ fn redact_paths_vs_none_same_code_totals() {
         paths.data.rows.len(),
         "redaction should not change row count"
     );
+    Ok(())
 }
 
 #[test]
-fn redact_export_args_meta_reflects_mode() {
-    let dir = fixture_single_file();
+fn redact_export_args_meta_reflects_mode() -> anyhow::Result<()> {
+    let dir = fixture_single_file()?;
     let scan = scan_for(&dir);
 
     let receipt_none = export_workflow(
@@ -391,28 +400,26 @@ fn redact_export_args_meta_reflects_mode() {
             redact: RedactMode::None,
             ..Default::default()
         },
-    )
-    .unwrap();
+    )?;
     let receipt_paths = export_workflow(
         &scan,
         &ExportSettings {
             redact: RedactMode::Paths,
             ..Default::default()
         },
-    )
-    .unwrap();
+    )?;
     let receipt_all = export_workflow(
         &scan,
         &ExportSettings {
             redact: RedactMode::All,
             ..Default::default()
         },
-    )
-    .unwrap();
+    )?;
 
     assert_eq!(receipt_none.args.redact, RedactMode::None);
     assert_eq!(receipt_paths.args.redact, RedactMode::Paths);
     assert_eq!(receipt_all.args.redact, RedactMode::All);
+    Ok(())
 }
 
 // ============================================================================
@@ -420,8 +427,8 @@ fn redact_export_args_meta_reflects_mode() {
 // ============================================================================
 
 #[test]
-fn children_collapse_vs_separate_same_total_code() {
-    let dir = fixture_polyglot();
+fn children_collapse_vs_separate_same_total_code() -> anyhow::Result<()> {
+    let dir = fixture_polyglot()?;
     let scan = scan_for(&dir);
 
     let collapse = lang_workflow(
@@ -430,8 +437,7 @@ fn children_collapse_vs_separate_same_total_code() {
             children: ChildrenMode::Collapse,
             ..Default::default()
         },
-    )
-    .unwrap();
+    )?;
 
     let separate = lang_workflow(
         &scan,
@@ -439,8 +445,7 @@ fn children_collapse_vs_separate_same_total_code() {
             children: ChildrenMode::Separate,
             ..Default::default()
         },
-    )
-    .unwrap();
+    )?;
 
     let collapse_total: usize = collapse.report.rows.iter().map(|r| r.code).sum();
     let separate_total: usize = separate.report.rows.iter().map(|r| r.code).sum();
@@ -449,11 +454,12 @@ fn children_collapse_vs_separate_same_total_code() {
         collapse_total, separate_total,
         "total code should be same regardless of children mode"
     );
+    Ok(())
 }
 
 #[test]
-fn children_mode_recorded_in_args() {
-    let dir = fixture_single_file();
+fn children_mode_recorded_in_args() -> anyhow::Result<()> {
+    let dir = fixture_single_file()?;
     let scan = scan_for(&dir);
 
     let collapse = lang_workflow(
@@ -462,24 +468,23 @@ fn children_mode_recorded_in_args() {
             children: ChildrenMode::Collapse,
             ..Default::default()
         },
-    )
-    .unwrap();
+    )?;
     let separate = lang_workflow(
         &scan,
         &LangSettings {
             children: ChildrenMode::Separate,
             ..Default::default()
         },
-    )
-    .unwrap();
+    )?;
 
     assert_eq!(collapse.args.children, ChildrenMode::Collapse);
     assert_eq!(separate.args.children, ChildrenMode::Separate);
+    Ok(())
 }
 
 #[test]
-fn child_include_mode_recorded_in_module_args() {
-    let dir = fixture_single_file();
+fn child_include_mode_recorded_in_module_args() -> anyhow::Result<()> {
+    let dir = fixture_single_file()?;
     let scan = scan_for(&dir);
 
     let sep = module_workflow(
@@ -488,19 +493,18 @@ fn child_include_mode_recorded_in_module_args() {
             children: ChildIncludeMode::Separate,
             ..Default::default()
         },
-    )
-    .unwrap();
+    )?;
     let parents = module_workflow(
         &scan,
         &ModuleSettings {
             children: ChildIncludeMode::ParentsOnly,
             ..Default::default()
         },
-    )
-    .unwrap();
+    )?;
 
     assert_eq!(sep.args.children, ChildIncludeMode::Separate);
     assert_eq!(parents.args.children, ChildIncludeMode::ParentsOnly);
+    Ok(())
 }
 
 // ============================================================================
@@ -508,24 +512,26 @@ fn child_include_mode_recorded_in_module_args() {
 // ============================================================================
 
 #[test]
-fn workflow_empty_paths_vec_handled() {
+fn workflow_empty_paths_vec_handled() -> anyhow::Result<()> {
     let scan = ScanSettings::for_paths(vec![]);
     let receipt = lang_workflow(&scan, &LangSettings::default())
-        .expect("empty paths should fall back to current directory");
+        .context("empty paths should fall back to current directory")?;
     assert_eq!(receipt.mode, "lang");
+    Ok(())
 }
 
 #[test]
-fn workflow_empty_paths_vec_handled_for_module_and_export() {
+fn workflow_empty_paths_vec_handled_for_module_and_export() -> anyhow::Result<()> {
     let scan = ScanSettings::for_paths(vec![]);
 
     let module = module_workflow(&scan, &ModuleSettings::default())
-        .expect("empty paths should fall back to current directory for module workflow");
+        .context("empty paths should fall back to current directory for module workflow")?;
     assert_eq!(module.mode, "module");
 
     let export = export_workflow(&scan, &ExportSettings::default())
-        .expect("empty paths should fall back to current directory for export workflow");
+        .context("empty paths should fall back to current directory for export workflow")?;
     assert_eq!(export.mode, "export");
+    Ok(())
 }
 
 #[test]
@@ -536,31 +542,38 @@ fn workflow_dot_path_succeeds() {
 }
 
 #[test]
-fn workflow_path_with_spaces() {
-    let dir = TempDir::new().unwrap();
+fn workflow_path_with_spaces() -> anyhow::Result<()> {
+    let dir = TempDir::new()?;
     let spaced = dir.path().join("my project");
-    fs::create_dir_all(&spaced).unwrap();
-    fs::write(spaced.join("app.rs"), "fn main() {}\n").unwrap();
+    fs::create_dir_all(&spaced)?;
+    fs::write(spaced.join("app.rs"), "fn main() {}\n")?;
 
     let scan = ScanSettings::for_paths(vec![spaced.display().to_string()]);
     let result = lang_workflow(&scan, &LangSettings::default());
     assert!(result.is_ok(), "paths with spaces should work");
-    let receipt = result.unwrap();
+    let receipt = result?;
     assert!(!receipt.report.rows.is_empty());
+    Ok(())
 }
 
 #[test]
-fn workflow_unicode_path() {
-    let dir = TempDir::new().unwrap();
+fn workflow_unicode_path() -> anyhow::Result<()> {
+    let dir = TempDir::new()?;
     let unicode_dir = dir.path().join("données");
-    fs::create_dir_all(&unicode_dir).unwrap();
-    fs::write(unicode_dir.join("code.rs"), "fn test() -> i32 { 1 }\n").unwrap();
+    fs::create_dir_all(&unicode_dir)?;
+    fs::write(unicode_dir.join("code.rs"), "fn test() -> i32 { 1 }\n")?;
 
-    let scan = ScanSettings::for_paths(vec![unicode_dir.display().to_string()]);
-    let result = lang_workflow(&scan, &LangSettings::default());
-    if let Ok(receipt) = result {
-        assert!(!receipt.report.rows.is_empty());
-    }
+    let scan = fixed_inventory(&unicode_dir);
+    let receipt = lang_workflow(&scan, &LangSettings::default())?;
+    let row = receipt
+        .report
+        .rows
+        .first()
+        .context("missing Unicode path result")?;
+    assert_eq!(row.lang, "Rust");
+    assert_eq!(row.files, 1);
+    assert_eq!(row.code, 1);
+    Ok(())
 }
 
 // ============================================================================
@@ -568,23 +581,35 @@ fn workflow_unicode_path() {
 // ============================================================================
 
 #[test]
-fn concurrent_lang_workflows_produce_same_results() {
-    let dir = fixture_polyglot();
-    let scan = Arc::new(scan_for(&dir));
+fn concurrent_lang_workflows_produce_same_results() -> anyhow::Result<()> {
+    let dir = fixture_polyglot()?;
+    let scan = Arc::new(fixed_inventory(dir.path()));
     let lang = Arc::new(LangSettings::default());
 
     let handles: Vec<_> = (0..4)
         .map(|_| {
             let s = Arc::clone(&scan);
             let l = Arc::clone(&lang);
-            thread::spawn(move || lang_workflow(&s, &l).unwrap())
+            thread::spawn(move || lang_workflow(&s, &l))
         })
         .collect();
 
-    let results: Vec<_> = handles.into_iter().map(|h| h.join().unwrap()).collect();
+    // Join every reader before propagating a failure and dropping the fixture.
+    let joined: Vec<_> = handles.into_iter().map(|handle| handle.join()).collect();
+    let mut results = Vec::with_capacity(joined.len());
+    for result in joined {
+        results.push(result.map_err(|_| anyhow::anyhow!("language worker panicked"))??);
+    }
+    assert_eq!(results.len(), 4);
 
     // All results should have same row count and values
-    let first = &results[0];
+    let first = results
+        .first()
+        .context("expected at least one worker result")?;
+    assert!(
+        !first.report.rows.is_empty(),
+        "the polyglot fixture must yield rows"
+    );
     for (i, r) in results.iter().enumerate().skip(1) {
         assert_eq!(
             first.report.rows.len(),
@@ -596,27 +621,27 @@ fn concurrent_lang_workflows_produce_same_results() {
             assert_eq!(a.code, b.code, "thread {i} code differs");
         }
     }
+    Ok(())
 }
 
 #[test]
-fn concurrent_mixed_workflows_all_succeed() {
-    let dir = fixture_polyglot();
-    let scan = Arc::new(scan_for(&dir));
+fn concurrent_mixed_workflows_all_succeed() -> anyhow::Result<()> {
+    let dir = fixture_polyglot()?;
+    let scan = Arc::new(fixed_inventory(dir.path()));
 
     let scan_l = Arc::clone(&scan);
-    let h_lang = thread::spawn(move || lang_workflow(&scan_l, &LangSettings::default()).unwrap());
+    let h_lang = thread::spawn(move || lang_workflow(&scan_l, &LangSettings::default()));
 
     let scan_m = Arc::clone(&scan);
-    let h_module =
-        thread::spawn(move || module_workflow(&scan_m, &ModuleSettings::default()).unwrap());
+    let h_module = thread::spawn(move || module_workflow(&scan_m, &ModuleSettings::default()));
 
     let scan_e = Arc::clone(&scan);
-    let h_export =
-        thread::spawn(move || export_workflow(&scan_e, &ExportSettings::default()).unwrap());
+    let h_export = thread::spawn(move || export_workflow(&scan_e, &ExportSettings::default()));
 
-    let lang_r = h_lang.join().unwrap();
-    let module_r = h_module.join().unwrap();
-    let export_r = h_export.join().unwrap();
+    let (lang, module, export) = (h_lang.join(), h_module.join(), h_export.join());
+    let lang_r = lang.map_err(|_| anyhow::anyhow!("lang worker panicked"))??;
+    let module_r = module.map_err(|_| anyhow::anyhow!("module worker panicked"))??;
+    let export_r = export.map_err(|_| anyhow::anyhow!("export worker panicked"))??;
 
     // All should complete with correct modes
     assert_eq!(lang_r.mode, "lang");
@@ -626,7 +651,9 @@ fn concurrent_mixed_workflows_all_succeed() {
     // Cross-workflow totals should still agree
     let lang_total: usize = lang_r.report.rows.iter().map(|r| r.code).sum();
     let export_total: usize = export_r.data.rows.iter().map(|r| r.code).sum();
+    assert!(lang_total > 0, "the polyglot fixture must include code");
     assert_eq!(lang_total, export_total);
+    Ok(())
 }
 
 // ============================================================================
@@ -634,62 +661,66 @@ fn concurrent_mixed_workflows_all_succeed() {
 // ============================================================================
 
 #[test]
-fn many_files_lang_workflow_produces_results() {
-    let dir = fixture_many_files();
+fn many_files_lang_workflow_produces_results() -> anyhow::Result<()> {
+    let dir = fixture_many_files()?;
     let scan = scan_for(&dir);
 
-    let receipt = lang_workflow(&scan, &LangSettings::default()).unwrap();
+    let receipt = lang_workflow(&scan, &LangSettings::default())?;
     assert!(!receipt.report.rows.is_empty());
 
     let rust_row = receipt.report.rows.iter().find(|r| r.lang == "Rust");
     assert!(rust_row.is_some(), "should detect Rust");
     assert!(rust_row.unwrap().files >= 50, "should count all 50 files");
+    Ok(())
 }
 
 #[test]
-fn many_files_export_returns_all_rows() {
-    let dir = fixture_many_files();
+fn many_files_export_returns_all_rows() -> anyhow::Result<()> {
+    let dir = fixture_many_files()?;
     let scan = scan_for(&dir);
 
-    let receipt = export_workflow(&scan, &ExportSettings::default()).unwrap();
+    let receipt = export_workflow(&scan, &ExportSettings::default())?;
     assert!(
         receipt.data.rows.len() >= 50,
         "should export all 50 files, got {}",
         receipt.data.rows.len()
     );
+    Ok(())
 }
 
 #[test]
-fn many_files_export_max_rows_limits_output() {
-    let dir = fixture_many_files();
+fn many_files_export_max_rows_limits_output() -> anyhow::Result<()> {
+    let dir = fixture_many_files()?;
     let scan = scan_for(&dir);
     let export = ExportSettings {
         max_rows: 10,
         ..Default::default()
     };
 
-    let receipt = export_workflow(&scan, &export).unwrap();
+    let receipt = export_workflow(&scan, &export)?;
     assert!(
         receipt.data.rows.len() <= 10,
         "max_rows=10 should limit, got {}",
         receipt.data.rows.len()
     );
+    Ok(())
 }
 
 #[test]
-fn many_files_deterministic() {
-    let dir = fixture_many_files();
+fn many_files_deterministic() -> anyhow::Result<()> {
+    let dir = fixture_many_files()?;
     let scan = scan_for(&dir);
     let lang = LangSettings::default();
 
-    let r1 = lang_workflow(&scan, &lang).unwrap();
-    let r2 = lang_workflow(&scan, &lang).unwrap();
+    let r1 = lang_workflow(&scan, &lang)?;
+    let r2 = lang_workflow(&scan, &lang)?;
 
-    let mut j1 = serde_json::to_value(r1).unwrap();
-    let mut j2 = serde_json::to_value(r2).unwrap();
+    let mut j1 = serde_json::to_value(r1)?;
+    let mut j2 = serde_json::to_value(r2)?;
     strip_volatile(&mut j1);
     strip_volatile(&mut j2);
     assert_eq!(j1, j2, "many-files output should be deterministic");
+    Ok(())
 }
 
 // ============================================================================
@@ -697,44 +728,47 @@ fn many_files_deterministic() {
 // ============================================================================
 
 #[test]
-fn export_format_jsonl_recorded_in_args() {
-    let dir = fixture_single_file();
+fn export_format_jsonl_recorded_in_args() -> anyhow::Result<()> {
+    let dir = fixture_single_file()?;
     let scan = scan_for(&dir);
     let export = ExportSettings {
         format: ExportFormat::Jsonl,
         ..Default::default()
     };
-    let receipt = export_workflow(&scan, &export).unwrap();
+    let receipt = export_workflow(&scan, &export)?;
     assert_eq!(receipt.args.format, ExportFormat::Jsonl);
+    Ok(())
 }
 
 #[test]
-fn export_format_csv_recorded_in_args() {
-    let dir = fixture_single_file();
+fn export_format_csv_recorded_in_args() -> anyhow::Result<()> {
+    let dir = fixture_single_file()?;
     let scan = scan_for(&dir);
     let export = ExportSettings {
         format: ExportFormat::Csv,
         ..Default::default()
     };
-    let receipt = export_workflow(&scan, &export).unwrap();
+    let receipt = export_workflow(&scan, &export)?;
     assert_eq!(receipt.args.format, ExportFormat::Csv);
+    Ok(())
 }
 
 #[test]
-fn export_format_json_recorded_in_args() {
-    let dir = fixture_single_file();
+fn export_format_json_recorded_in_args() -> anyhow::Result<()> {
+    let dir = fixture_single_file()?;
     let scan = scan_for(&dir);
     let export = ExportSettings {
         format: ExportFormat::Json,
         ..Default::default()
     };
-    let receipt = export_workflow(&scan, &export).unwrap();
+    let receipt = export_workflow(&scan, &export)?;
     assert_eq!(receipt.args.format, ExportFormat::Json);
+    Ok(())
 }
 
 #[test]
-fn export_format_does_not_affect_data() {
-    let dir = fixture_polyglot();
+fn export_format_does_not_affect_data() -> anyhow::Result<()> {
+    let dir = fixture_polyglot()?;
     let scan = scan_for(&dir);
 
     let jsonl = export_workflow(
@@ -743,24 +777,21 @@ fn export_format_does_not_affect_data() {
             format: ExportFormat::Jsonl,
             ..Default::default()
         },
-    )
-    .unwrap();
+    )?;
     let csv = export_workflow(
         &scan,
         &ExportSettings {
             format: ExportFormat::Csv,
             ..Default::default()
         },
-    )
-    .unwrap();
+    )?;
     let json = export_workflow(
         &scan,
         &ExportSettings {
             format: ExportFormat::Json,
             ..Default::default()
         },
-    )
-    .unwrap();
+    )?;
 
     // All formats should produce identical row data
     assert_eq!(jsonl.data.rows.len(), csv.data.rows.len());
@@ -770,6 +801,7 @@ fn export_format_does_not_affect_data() {
         assert_eq!(a.path, b.path);
         assert_eq!(a.code, b.code);
     }
+    Ok(())
 }
 
 // ============================================================================
@@ -777,24 +809,28 @@ fn export_format_does_not_affect_data() {
 // ============================================================================
 
 #[test]
-fn ffi_version_returns_semver() {
+fn ffi_version_returns_semver() -> anyhow::Result<()> {
     let result = run_json("version", "{}");
-    let v: serde_json::Value = serde_json::from_str(&result).unwrap();
+    let v: serde_json::Value = serde_json::from_str(&result)?;
     assert_eq!(v["ok"], true);
 
-    let ver = v["data"]["version"].as_str().unwrap();
-    assert_semver_format(ver);
+    let ver = v
+        .pointer("/data/version")
+        .and_then(serde_json::Value::as_str)
+        .context("expected string for data/version")?;
+    assert_semver_format(ver)?;
+    Ok(())
 }
 
-fn assert_semver_format(version: &str) {
+fn assert_semver_format(version: &str) -> anyhow::Result<()> {
     let mut meta_parts = version.split('+');
-    let core = meta_parts.next().unwrap();
+    let core = meta_parts.next().context("version component")?;
     assert!(
         meta_parts.next().is_none(),
         "version should only have optional +metadata once: {version}"
     );
 
-    let core_version = core.split('-').next().unwrap();
+    let core_version = core.split('-').next().context("version component")?;
     let parts: Vec<&str> = core_version.split('.').collect();
     assert_eq!(
         parts.len(),
@@ -808,14 +844,19 @@ fn assert_semver_format(version: &str) {
             "version part should be numeric: {part}"
         );
     }
+    Ok(())
 }
 
 #[test]
-fn ffi_version_schema_version_matches_constant() {
+fn ffi_version_schema_version_matches_constant() -> anyhow::Result<()> {
     let result = run_json("version", "{}");
-    let v: serde_json::Value = serde_json::from_str(&result).unwrap();
-    let sv = v["data"]["schema_version"].as_u64().unwrap();
+    let v: serde_json::Value = serde_json::from_str(&result)?;
+    let sv = v
+        .pointer("/data/schema_version")
+        .and_then(serde_json::Value::as_u64)
+        .context("expected unsigned integer for data/schema_version")?;
     assert_eq!(sv, u64::from(tokmd_types::SCHEMA_VERSION));
+    Ok(())
 }
 
 #[test]
@@ -830,71 +871,92 @@ fn ffi_version_idempotent() {
 // ============================================================================
 
 #[test]
-fn ffi_error_unknown_mode_includes_mode_name() {
+fn ffi_error_unknown_mode_includes_mode_name() -> anyhow::Result<()> {
     let result = run_json("quux_mode", "{}");
-    let v: serde_json::Value = serde_json::from_str(&result).unwrap();
+    let v: serde_json::Value = serde_json::from_str(&result)?;
     assert_eq!(v["ok"], false);
-    let msg = v["error"]["message"].as_str().unwrap();
+    let msg = v
+        .pointer("/error/message")
+        .and_then(serde_json::Value::as_str)
+        .context("expected string for error/message")?;
     assert!(
         msg.contains("quux_mode"),
         "error message should mention the invalid mode name: {msg}"
     );
+    Ok(())
 }
 
 #[test]
-fn ffi_error_invalid_json_has_code() {
+fn ffi_error_invalid_json_has_code() -> anyhow::Result<()> {
     let result = run_json("lang", "{{broken}}");
-    let v: serde_json::Value = serde_json::from_str(&result).unwrap();
+    let v: serde_json::Value = serde_json::from_str(&result)?;
     assert_eq!(v["ok"], false);
     assert_eq!(v["error"]["code"].as_str(), Some("invalid_json"));
+    Ok(())
 }
 
 #[test]
-fn ffi_error_invalid_children_mentions_field() {
+fn ffi_error_invalid_children_mentions_field() -> anyhow::Result<()> {
     let result = run_json("lang", r#"{"children": "invalid_value"}"#);
-    let v: serde_json::Value = serde_json::from_str(&result).unwrap();
+    let v: serde_json::Value = serde_json::from_str(&result)?;
     assert_eq!(v["ok"], false);
-    let msg = v["error"]["message"].as_str().unwrap();
+    let msg = v
+        .pointer("/error/message")
+        .and_then(serde_json::Value::as_str)
+        .context("expected string for error/message")?;
     assert!(
         msg.contains("children"),
         "error for bad children should mention 'children': {msg}"
     );
+    Ok(())
 }
 
 #[test]
-fn ffi_error_invalid_redact_mentions_field() {
+fn ffi_error_invalid_redact_mentions_field() -> anyhow::Result<()> {
     let result = run_json("export", r#"{"redact": "maybe"}"#);
-    let v: serde_json::Value = serde_json::from_str(&result).unwrap();
+    let v: serde_json::Value = serde_json::from_str(&result)?;
     assert_eq!(v["ok"], false);
-    let msg = v["error"]["message"].as_str().unwrap();
+    let msg = v
+        .pointer("/error/message")
+        .and_then(serde_json::Value::as_str)
+        .context("expected string for error/message")?;
     assert!(
         msg.contains("redact"),
         "error for bad redact should mention 'redact': {msg}"
     );
+    Ok(())
 }
 
 #[test]
-fn ffi_error_invalid_format_mentions_field() {
+fn ffi_error_invalid_format_mentions_field() -> anyhow::Result<()> {
     let result = run_json("export", r#"{"format": "yaml"}"#);
-    let v: serde_json::Value = serde_json::from_str(&result).unwrap();
+    let v: serde_json::Value = serde_json::from_str(&result)?;
     assert_eq!(v["ok"], false);
-    let msg = v["error"]["message"].as_str().unwrap();
+    let msg = v
+        .pointer("/error/message")
+        .and_then(serde_json::Value::as_str)
+        .context("expected string for error/message")?;
     assert!(
         msg.contains("format"),
         "error for bad format should mention 'format': {msg}"
     );
+    Ok(())
 }
 
 #[test]
-fn ffi_error_diff_missing_both_mentions_from() {
+fn ffi_error_diff_missing_both_mentions_from() -> anyhow::Result<()> {
     let result = run_json("diff", "{}");
-    let v: serde_json::Value = serde_json::from_str(&result).unwrap();
+    let v: serde_json::Value = serde_json::from_str(&result)?;
     assert_eq!(v["ok"], false);
-    let msg = v["error"]["message"].as_str().unwrap();
+    let msg = v
+        .pointer("/error/message")
+        .and_then(serde_json::Value::as_str)
+        .context("expected string for error/message")?;
     assert!(
         msg.contains("from"),
         "diff error should mention 'from': {msg}"
     );
+    Ok(())
 }
 
 // ============================================================================
@@ -902,22 +964,23 @@ fn ffi_error_diff_missing_both_mentions_from() {
 // ============================================================================
 
 #[test]
-fn export_strip_prefix_recorded_in_args() {
-    let dir = fixture_polyglot();
+fn export_strip_prefix_recorded_in_args() -> anyhow::Result<()> {
+    let dir = fixture_polyglot()?;
     let scan = scan_for(&dir);
     let export = ExportSettings {
         strip_prefix: Some("src".to_string()),
         ..Default::default()
     };
 
-    let receipt = export_workflow(&scan, &export).unwrap();
+    let receipt = export_workflow(&scan, &export)?;
     // When not redacted, strip_prefix should appear as-is
     assert_eq!(receipt.args.strip_prefix, Some("src".to_string()));
+    Ok(())
 }
 
 #[test]
-fn export_strip_prefix_with_redact_paths_is_redacted() {
-    let dir = fixture_polyglot();
+fn export_strip_prefix_with_redact_paths_is_redacted() -> anyhow::Result<()> {
+    let dir = fixture_polyglot()?;
     let scan = scan_for(&dir);
     let export = ExportSettings {
         strip_prefix: Some("src".to_string()),
@@ -925,7 +988,7 @@ fn export_strip_prefix_with_redact_paths_is_redacted() {
         ..Default::default()
     };
 
-    let receipt = export_workflow(&scan, &export).unwrap();
+    let receipt = export_workflow(&scan, &export)?;
     assert!(receipt.args.strip_prefix_redacted);
     // The strip_prefix should be hashed, not contain "src" literally
     if let Some(sp) = &receipt.args.strip_prefix {
@@ -934,6 +997,7 @@ fn export_strip_prefix_with_redact_paths_is_redacted() {
             "redacted strip_prefix should be hashed"
         );
     }
+    Ok(())
 }
 
 // ============================================================================
@@ -941,34 +1005,36 @@ fn export_strip_prefix_with_redact_paths_is_redacted() {
 // ============================================================================
 
 #[test]
-fn module_depth_zero() {
-    let dir = fixture_deep_nesting();
+fn module_depth_zero() -> anyhow::Result<()> {
+    let dir = fixture_deep_nesting()?;
     let scan = scan_for(&dir);
     let module = ModuleSettings {
         module_depth: 0,
         ..Default::default()
     };
 
-    let receipt = module_workflow(&scan, &module).unwrap();
+    let receipt = module_workflow(&scan, &module)?;
     assert_eq!(receipt.args.module_depth, 0);
+    Ok(())
 }
 
 #[test]
-fn module_depth_very_large() {
-    let dir = fixture_deep_nesting();
+fn module_depth_very_large() -> anyhow::Result<()> {
+    let dir = fixture_deep_nesting()?;
     let scan = scan_for(&dir);
     let module = ModuleSettings {
         module_depth: 100,
         ..Default::default()
     };
 
-    let receipt = module_workflow(&scan, &module).unwrap();
+    let receipt = module_workflow(&scan, &module)?;
     assert_eq!(receipt.args.module_depth, 100);
+    Ok(())
 }
 
 #[test]
-fn module_depth_one_vs_default() {
-    let dir = fixture_deep_nesting();
+fn module_depth_one_vs_default() -> anyhow::Result<()> {
+    let dir = fixture_deep_nesting()?;
     let scan = scan_for(&dir);
 
     let depth1 = module_workflow(
@@ -977,28 +1043,29 @@ fn module_depth_one_vs_default() {
             module_depth: 1,
             ..Default::default()
         },
-    )
-    .unwrap();
+    )?;
 
-    let depth_default = module_workflow(&scan, &ModuleSettings::default()).unwrap();
+    let depth_default = module_workflow(&scan, &ModuleSettings::default())?;
 
     // Both should have correct module_depth in args
     assert_eq!(depth1.args.module_depth, 1);
     assert_eq!(depth_default.args.module_depth, 2); // default is 2
+    Ok(())
 }
 
 #[test]
-fn module_custom_roots_propagated() {
-    let dir = fixture_polyglot();
+fn module_custom_roots_propagated() -> anyhow::Result<()> {
+    let dir = fixture_polyglot()?;
     let scan = scan_for(&dir);
     let module = ModuleSettings {
         module_roots: vec!["src".to_string(), "lib".to_string()],
         ..Default::default()
     };
 
-    let receipt = module_workflow(&scan, &module).unwrap();
+    let receipt = module_workflow(&scan, &module)?;
     assert!(receipt.args.module_roots.contains(&"src".to_string()));
     assert!(receipt.args.module_roots.contains(&"lib".to_string()));
+    Ok(())
 }
 
 // ============================================================================
@@ -1006,23 +1073,23 @@ fn module_custom_roots_propagated() {
 // ============================================================================
 
 #[test]
-fn diff_workflow_from_receipt_file() {
-    let dir = fixture_polyglot();
+fn diff_workflow_from_receipt_file() -> anyhow::Result<()> {
+    let dir = fixture_polyglot()?;
     let scan = scan_for(&dir);
 
     // Generate a lang receipt and save to a separate temp file (not inside scanned dir)
-    let receipt = lang_workflow(&scan, &LangSettings::default()).unwrap();
-    let receipt_dir = TempDir::new().unwrap();
+    let receipt = lang_workflow(&scan, &LangSettings::default())?;
+    let receipt_dir = TempDir::new()?;
     let receipt_path = receipt_dir.path().join("receipt.json");
-    let json = serde_json::to_string(&receipt).unwrap();
-    fs::write(&receipt_path, &json).unwrap();
+    let json = serde_json::to_string(&receipt)?;
+    fs::write(&receipt_path, &json)?;
 
     // Diff from receipt file to live scan of same dir
     let settings = DiffSettings {
         from: receipt_path.display().to_string(),
         to: dir.path().display().to_string(),
     };
-    let diff = diff_workflow(&settings).unwrap();
+    let diff = diff_workflow(&settings)?;
 
     // Self-diff: all deltas should be zero
     assert_eq!(
@@ -1036,21 +1103,23 @@ fn diff_workflow_from_receipt_file() {
             row.lang
         );
     }
+    Ok(())
 }
 
 #[test]
-fn diff_workflow_receipt_has_mode_and_sources() {
-    let dir_a = fixture_single_file();
-    let dir_b = fixture_polyglot();
+fn diff_workflow_receipt_has_mode_and_sources() -> anyhow::Result<()> {
+    let dir_a = fixture_single_file()?;
+    let dir_b = fixture_polyglot()?;
     let settings = DiffSettings {
         from: dir_a.path().display().to_string(),
         to: dir_b.path().display().to_string(),
     };
 
-    let receipt = diff_workflow(&settings).unwrap();
+    let receipt = diff_workflow(&settings)?;
     assert_eq!(receipt.mode, "diff");
     assert!(!receipt.from_source.is_empty());
     assert!(!receipt.to_source.is_empty());
+    Ok(())
 }
 
 // ============================================================================
@@ -1058,8 +1127,8 @@ fn diff_workflow_receipt_has_mode_and_sources() {
 // ============================================================================
 
 #[test]
-fn scan_hidden_files_included_when_enabled() {
-    let dir = fixture_with_hidden();
+fn scan_hidden_files_included_when_enabled() -> anyhow::Result<()> {
+    let dir = fixture_with_hidden()?;
     let scan = ScanSettings {
         paths: vec![dir.path().display().to_string()],
         options: tokmd_core::settings::ScanOptions {
@@ -1068,7 +1137,7 @@ fn scan_hidden_files_included_when_enabled() {
         },
     };
 
-    let receipt = lang_workflow(&scan, &LangSettings::default()).unwrap();
+    let receipt = lang_workflow(&scan, &LangSettings::default())?;
     // With hidden=true, should find both visible and hidden files
     let rust_row = receipt.report.rows.iter().find(|r| r.lang == "Rust");
     assert!(rust_row.is_some());
@@ -1076,11 +1145,12 @@ fn scan_hidden_files_included_when_enabled() {
         rust_row.unwrap().files >= 2,
         "with hidden=true, should find both files"
     );
+    Ok(())
 }
 
 #[test]
-fn scan_without_hidden_excludes_dotfiles() {
-    let dir = fixture_with_hidden();
+fn scan_without_hidden_excludes_dotfiles() -> anyhow::Result<()> {
+    let dir = fixture_with_hidden()?;
     let scan = ScanSettings {
         paths: vec![dir.path().display().to_string()],
         options: tokmd_core::settings::ScanOptions {
@@ -1089,7 +1159,7 @@ fn scan_without_hidden_excludes_dotfiles() {
         },
     };
 
-    let receipt = lang_workflow(&scan, &LangSettings::default()).unwrap();
+    let receipt = lang_workflow(&scan, &LangSettings::default())?;
     let rust_row = receipt.report.rows.iter().find(|r| r.lang == "Rust");
     // Without hidden, should find only the visible file
     if let Some(row) = rust_row {
@@ -1098,11 +1168,12 @@ fn scan_without_hidden_excludes_dotfiles() {
             "with hidden=false, should skip hidden files"
         );
     }
+    Ok(())
 }
 
 #[test]
-fn scan_excluded_patterns_filter_files() {
-    let dir = fixture_polyglot();
+fn scan_excluded_patterns_filter_files() -> anyhow::Result<()> {
+    let dir = fixture_polyglot()?;
     let scan_all = scan_for(&dir);
     let scan_filtered = ScanSettings {
         paths: vec![dir.path().display().to_string()],
@@ -1112,14 +1183,15 @@ fn scan_excluded_patterns_filter_files() {
         },
     };
 
-    let all = lang_workflow(&scan_all, &LangSettings::default()).unwrap();
-    let filtered = lang_workflow(&scan_filtered, &LangSettings::default()).unwrap();
+    let all = lang_workflow(&scan_all, &LangSettings::default())?;
+    let filtered = lang_workflow(&scan_filtered, &LangSettings::default())?;
 
     let all_has_python = all.report.rows.iter().any(|r| r.lang == "Python");
     let filtered_has_python = filtered.report.rows.iter().any(|r| r.lang == "Python");
 
     assert!(all_has_python, "unfiltered should find Python");
     assert!(!filtered_has_python, "excluded *.py should remove Python");
+    Ok(())
 }
 
 // ============================================================================
@@ -1127,78 +1199,82 @@ fn scan_excluded_patterns_filter_files() {
 // ============================================================================
 
 #[test]
-fn lang_top_exceeds_total_languages_returns_all() {
-    let dir = fixture_single_file();
+fn lang_top_exceeds_total_languages_returns_all() -> anyhow::Result<()> {
+    let dir = fixture_single_file()?;
     let scan = scan_for(&dir);
     let lang = LangSettings {
         top: 1000,
         ..Default::default()
     };
 
-    let receipt = lang_workflow(&scan, &lang).unwrap();
+    let receipt = lang_workflow(&scan, &lang)?;
     // Only Rust in fixture, so should get 1 row regardless of top=1000
     assert!(
         receipt.report.rows.len() <= 2,
         "top=1000 with 1 language should just return that language"
     );
+    Ok(())
 }
 
 #[test]
-fn export_min_code_zero_includes_all() {
-    let dir = fixture_polyglot();
+fn export_min_code_zero_includes_all() -> anyhow::Result<()> {
+    let dir = fixture_polyglot()?;
     let scan = scan_for(&dir);
     let export = ExportSettings {
         min_code: 0,
         ..Default::default()
     };
 
-    let receipt = export_workflow(&scan, &export).unwrap();
+    let receipt = export_workflow(&scan, &export)?;
     assert!(
         receipt.data.rows.len() >= 4,
         "min_code=0 should include all files"
     );
+    Ok(())
 }
 
 #[test]
-fn export_min_code_very_high_filters_all() {
-    let dir = fixture_polyglot();
+fn export_min_code_very_high_filters_all() -> anyhow::Result<()> {
+    let dir = fixture_polyglot()?;
     let scan = scan_for(&dir);
     let export = ExportSettings {
         min_code: 1_000_000,
         ..Default::default()
     };
 
-    let receipt = export_workflow(&scan, &export).unwrap();
+    let receipt = export_workflow(&scan, &export)?;
     assert!(
         receipt.data.rows.is_empty(),
         "min_code=1M should filter all files"
     );
+    Ok(())
 }
 
 #[test]
-fn export_max_rows_zero_means_unlimited() {
-    let dir = fixture_many_files();
+fn export_max_rows_zero_means_unlimited() -> anyhow::Result<()> {
+    let dir = fixture_many_files()?;
     let scan = scan_for(&dir);
     let export = ExportSettings {
         max_rows: 0,
         ..Default::default()
     };
 
-    let receipt = export_workflow(&scan, &export).unwrap();
+    let receipt = export_workflow(&scan, &export)?;
     assert!(
         receipt.data.rows.len() >= 50,
         "max_rows=0 means unlimited, should get all files"
     );
+    Ok(())
 }
 
 #[test]
-fn all_workflow_receipts_have_tool_info() {
-    let dir = fixture_single_file();
+fn all_workflow_receipts_have_tool_info() -> anyhow::Result<()> {
+    let dir = fixture_single_file()?;
     let scan = scan_for(&dir);
 
-    let lang = lang_workflow(&scan, &LangSettings::default()).unwrap();
-    let module = module_workflow(&scan, &ModuleSettings::default()).unwrap();
-    let export = export_workflow(&scan, &ExportSettings::default()).unwrap();
+    let lang = lang_workflow(&scan, &LangSettings::default())?;
+    let module = module_workflow(&scan, &ModuleSettings::default())?;
+    let export = export_workflow(&scan, &ExportSettings::default())?;
 
     for (name, tool) in [
         ("lang", &lang.tool),
@@ -1211,16 +1287,17 @@ fn all_workflow_receipts_have_tool_info() {
             "{name} receipt tool.version empty"
         );
     }
+    Ok(())
 }
 
 #[test]
-fn all_workflow_receipts_have_valid_timestamps() {
-    let dir = fixture_single_file();
+fn all_workflow_receipts_have_valid_timestamps() -> anyhow::Result<()> {
+    let dir = fixture_single_file()?;
     let scan = scan_for(&dir);
 
-    let lang = lang_workflow(&scan, &LangSettings::default()).unwrap();
-    let module = module_workflow(&scan, &ModuleSettings::default()).unwrap();
-    let export = export_workflow(&scan, &ExportSettings::default()).unwrap();
+    let lang = lang_workflow(&scan, &LangSettings::default())?;
+    let module = module_workflow(&scan, &ModuleSettings::default())?;
+    let export = export_workflow(&scan, &ExportSettings::default())?;
 
     for (name, ts) in [
         ("lang", lang.generated_at_ms),
@@ -1232,13 +1309,14 @@ fn all_workflow_receipts_have_valid_timestamps() {
             "{name} timestamp should be after 2020-01-01"
         );
     }
+    Ok(())
 }
 
 #[test]
-fn lang_workflow_rows_sorted_by_code_descending() {
-    let dir = fixture_polyglot();
+fn lang_workflow_rows_sorted_by_code_descending() -> anyhow::Result<()> {
+    let dir = fixture_polyglot()?;
     let scan = scan_for(&dir);
-    let receipt = lang_workflow(&scan, &LangSettings::default()).unwrap();
+    let receipt = lang_workflow(&scan, &LangSettings::default())?;
 
     let codes: Vec<usize> = receipt.report.rows.iter().map(|r| r.code).collect();
     for window in codes.windows(2) {
@@ -1248,13 +1326,14 @@ fn lang_workflow_rows_sorted_by_code_descending() {
             codes
         );
     }
+    Ok(())
 }
 
 #[test]
-fn export_paths_always_use_forward_slashes() {
-    let dir = fixture_deep_nesting();
+fn export_paths_always_use_forward_slashes() -> anyhow::Result<()> {
+    let dir = fixture_deep_nesting()?;
     let scan = scan_for(&dir);
-    let receipt = export_workflow(&scan, &ExportSettings::default()).unwrap();
+    let receipt = export_workflow(&scan, &ExportSettings::default())?;
 
     for row in &receipt.data.rows {
         assert!(
@@ -1263,6 +1342,7 @@ fn export_paths_always_use_forward_slashes() {
             row.path
         );
     }
+    Ok(())
 }
 
 // A downstream 1.15 client may already import a helper with this name.

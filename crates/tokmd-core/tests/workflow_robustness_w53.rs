@@ -4,6 +4,7 @@
 //! with edge-case inputs, verifying graceful error handling and
 //! correct behaviour under non-trivial settings.
 
+use anyhow::Context as _;
 use std::fs;
 use std::path::Path;
 use tokmd_core::settings::{ExportSettings, LangSettings, ModuleSettings, ScanSettings};
@@ -13,20 +14,21 @@ use tokmd_core::{export_workflow, lang_workflow, module_workflow};
 // Helpers
 // ============================================================================
 
-fn write_file(root: &Path, rel: &str, contents: &str) {
+fn write_file(root: &Path, rel: &str, contents: &str) -> anyhow::Result<()> {
     let p = root.join(rel);
-    fs::create_dir_all(p.parent().unwrap()).unwrap();
-    fs::write(p, contents).unwrap();
+    fs::create_dir_all(p.parent().context("fixture parent directory")?)?;
+    fs::write(p, contents)?;
+    Ok(())
 }
 
-fn make_repo(code: &str) -> tempfile::TempDir {
-    let dir = tempfile::tempdir().expect("tempdir");
-    write_file(dir.path(), "src/lib.rs", code);
-    dir
+fn make_repo(code: &str) -> anyhow::Result<tempfile::TempDir> {
+    let dir = tempfile::tempdir().context("tempdir")?;
+    write_file(dir.path(), "src/lib.rs", code)?;
+    Ok(dir)
 }
 
-fn make_empty_dir() -> tempfile::TempDir {
-    tempfile::tempdir().expect("tempdir")
+fn make_empty_dir() -> anyhow::Result<tempfile::TempDir> {
+    tempfile::tempdir().context("tempdir")
 }
 
 // ============================================================================
@@ -34,58 +36,63 @@ fn make_empty_dir() -> tempfile::TempDir {
 // ============================================================================
 
 #[test]
-fn lang_default_settings_succeeds() {
+fn lang_default_settings_succeeds() -> anyhow::Result<()> {
     let scan = ScanSettings::for_paths(vec!["src".to_string()]);
     let lang = LangSettings::default();
-    let receipt = lang_workflow(&scan, &lang).expect("should succeed with defaults");
+    let receipt = lang_workflow(&scan, &lang).context("should succeed with defaults")?;
     assert_eq!(receipt.mode, "lang");
     assert!(!receipt.report.rows.is_empty());
+    Ok(())
 }
 
 #[test]
-fn lang_finds_rust_in_this_crate() {
+fn lang_finds_rust_in_this_crate() -> anyhow::Result<()> {
     let scan = ScanSettings::for_paths(vec!["src".to_string()]);
     let lang = LangSettings::default();
-    let receipt = lang_workflow(&scan, &lang).unwrap();
+    let receipt = lang_workflow(&scan, &lang)?;
     assert!(
         receipt.report.rows.iter().any(|r| r.lang == "Rust"),
         "should detect Rust"
     );
+    Ok(())
 }
 
 #[test]
-fn lang_receipt_has_all_metadata() {
+fn lang_receipt_has_all_metadata() -> anyhow::Result<()> {
     let scan = ScanSettings::for_paths(vec!["src".to_string()]);
     let lang = LangSettings::default();
-    let receipt = lang_workflow(&scan, &lang).unwrap();
+    let receipt = lang_workflow(&scan, &lang)?;
     assert_eq!(receipt.schema_version, tokmd_types::SCHEMA_VERSION);
     assert!(receipt.generated_at_ms > 1_577_836_800_000);
     assert!(!receipt.tool.name.is_empty());
     assert!(!receipt.tool.version.is_empty());
     assert!(!receipt.scan.paths.is_empty());
+    Ok(())
 }
 
 #[test]
-fn lang_top_zero_returns_all() {
+fn lang_top_zero_returns_all() -> anyhow::Result<()> {
     let scan = ScanSettings::for_paths(vec!["src".to_string()]);
     let lang = LangSettings {
         top: 0,
         ..Default::default()
     };
-    let receipt = lang_workflow(&scan, &lang).unwrap();
+    let receipt = lang_workflow(&scan, &lang)?;
     assert!(!receipt.report.rows.is_empty());
+    Ok(())
 }
 
 #[test]
-fn lang_top_one_limits_rows() {
+fn lang_top_one_limits_rows() -> anyhow::Result<()> {
     let scan = ScanSettings::for_paths(vec!["src".to_string()]);
     let lang = LangSettings {
         top: 1,
         ..Default::default()
     };
-    let receipt = lang_workflow(&scan, &lang).unwrap();
+    let receipt = lang_workflow(&scan, &lang)?;
     // At most top + 1 ("Other" row)
     assert!(receipt.report.rows.len() <= 2);
+    Ok(())
 }
 
 // ============================================================================
@@ -93,67 +100,73 @@ fn lang_top_one_limits_rows() {
 // ============================================================================
 
 #[test]
-fn module_default_depth_succeeds() {
+fn module_default_depth_succeeds() -> anyhow::Result<()> {
     let scan = ScanSettings::for_paths(vec!["src".to_string()]);
     let module = ModuleSettings::default();
-    let receipt = module_workflow(&scan, &module).unwrap();
+    let receipt = module_workflow(&scan, &module)?;
     assert_eq!(receipt.mode, "module");
     assert!(!receipt.report.rows.is_empty());
+    Ok(())
 }
 
 #[test]
-fn module_depth_1() {
+fn module_depth_1() -> anyhow::Result<()> {
     let scan = ScanSettings::for_paths(vec!["src".to_string()]);
     let module = ModuleSettings {
         module_depth: 1,
         ..Default::default()
     };
-    let receipt = module_workflow(&scan, &module).unwrap();
+    let receipt = module_workflow(&scan, &module)?;
     assert_eq!(receipt.args.module_depth, 1);
+    Ok(())
 }
 
 #[test]
-fn module_depth_5() {
+fn module_depth_5() -> anyhow::Result<()> {
     let scan = ScanSettings::for_paths(vec!["src".to_string()]);
     let module = ModuleSettings {
         module_depth: 5,
         ..Default::default()
     };
-    let receipt = module_workflow(&scan, &module).unwrap();
+    let receipt = module_workflow(&scan, &module)?;
     assert_eq!(receipt.args.module_depth, 5);
+    Ok(())
 }
 
 #[test]
-fn module_depth_0_succeeds() {
+fn module_depth_0_succeeds() -> anyhow::Result<()> {
     let scan = ScanSettings::for_paths(vec!["src".to_string()]);
     let module = ModuleSettings {
         module_depth: 0,
         ..Default::default()
     };
-    let receipt = module_workflow(&scan, &module).unwrap();
+    let receipt = module_workflow(&scan, &module)?;
     assert_eq!(receipt.args.module_depth, 0);
+    Ok(())
 }
 
 #[test]
-fn module_custom_roots() {
+fn module_custom_roots() -> anyhow::Result<()> {
     let scan = ScanSettings::for_paths(vec!["src".to_string()]);
     let module = ModuleSettings {
         module_roots: vec!["src".to_string()],
         ..Default::default()
     };
-    let receipt = module_workflow(&scan, &module).unwrap();
+    let receipt = module_workflow(&scan, &module)?;
     assert!(receipt.args.module_roots.contains(&"src".to_string()));
+    Ok(())
 }
 
 #[test]
-fn module_top_setting() {
+fn module_top_setting() -> anyhow::Result<()> {
     let scan = ScanSettings::for_paths(vec!["src".to_string()]);
     let module = ModuleSettings {
         top: 1,
         ..Default::default()
     };
-    let receipt = module_workflow(&scan, &module).unwrap();
+    let receipt = module_workflow(&scan, &module)?;
     assert_eq!(receipt.args.top, 1);
+    Ok(())
 }
 
 // ============================================================================
@@ -161,29 +174,31 @@ fn module_top_setting() {
 // ============================================================================
 
 #[test]
-fn export_default_succeeds() {
+fn export_default_succeeds() -> anyhow::Result<()> {
     let scan = ScanSettings::for_paths(vec!["src".to_string()]);
     let export = ExportSettings::default();
-    let receipt = export_workflow(&scan, &export).unwrap();
+    let receipt = export_workflow(&scan, &export)?;
     assert_eq!(receipt.mode, "export");
     assert!(!receipt.data.rows.is_empty());
+    Ok(())
 }
 
 #[test]
-fn export_rows_have_paths() {
+fn export_rows_have_paths() -> anyhow::Result<()> {
     let scan = ScanSettings::for_paths(vec!["src".to_string()]);
     let export = ExportSettings::default();
-    let receipt = export_workflow(&scan, &export).unwrap();
+    let receipt = export_workflow(&scan, &export)?;
     for row in &receipt.data.rows {
         assert!(!row.path.is_empty(), "export rows must have paths");
     }
+    Ok(())
 }
 
 #[test]
-fn export_paths_forward_slashes() {
+fn export_paths_forward_slashes() -> anyhow::Result<()> {
     let scan = ScanSettings::for_paths(vec!["src".to_string()]);
     let export = ExportSettings::default();
-    let receipt = export_workflow(&scan, &export).unwrap();
+    let receipt = export_workflow(&scan, &export)?;
     for row in &receipt.data.rows {
         assert!(
             !row.path.contains('\\'),
@@ -191,10 +206,11 @@ fn export_paths_forward_slashes() {
             row.path
         );
     }
+    Ok(())
 }
 
 #[test]
-fn export_min_code_filter() {
+fn export_min_code_filter() -> anyhow::Result<()> {
     let scan = ScanSettings::for_paths(vec!["src".to_string()]);
     let all = export_workflow(
         &scan,
@@ -202,28 +218,28 @@ fn export_min_code_filter() {
             min_code: 0,
             ..Default::default()
         },
-    )
-    .unwrap();
+    )?;
     let filtered = export_workflow(
         &scan,
         &ExportSettings {
             min_code: 9999,
             ..Default::default()
         },
-    )
-    .unwrap();
+    )?;
     assert!(filtered.data.rows.len() <= all.data.rows.len());
+    Ok(())
 }
 
 #[test]
-fn export_max_rows_limit() {
+fn export_max_rows_limit() -> anyhow::Result<()> {
     let scan = ScanSettings::for_paths(vec!["src".to_string()]);
     let export = ExportSettings {
         max_rows: 1,
         ..Default::default()
     };
-    let receipt = export_workflow(&scan, &export).unwrap();
+    let receipt = export_workflow(&scan, &export)?;
     assert!(receipt.data.rows.len() <= 1);
+    Ok(())
 }
 
 // ============================================================================
@@ -268,42 +284,45 @@ fn export_nonexistent_path_returns_error() {
 // ============================================================================
 
 #[test]
-fn lang_empty_dir_returns_no_rows() {
-    let dir = make_empty_dir();
+fn lang_empty_dir_returns_no_rows() -> anyhow::Result<()> {
+    let dir = make_empty_dir()?;
     let p = dir.path().to_string_lossy().replace('\\', "/");
     let scan = ScanSettings::for_paths(vec![p]);
     let lang = LangSettings::default();
-    let receipt = lang_workflow(&scan, &lang).expect("should handle empty dir");
+    let receipt = lang_workflow(&scan, &lang).context("should handle empty dir")?;
     assert!(
         receipt.report.rows.is_empty(),
         "empty dir should have no rows"
     );
+    Ok(())
 }
 
 #[test]
-fn module_empty_dir_returns_no_rows() {
-    let dir = make_empty_dir();
+fn module_empty_dir_returns_no_rows() -> anyhow::Result<()> {
+    let dir = make_empty_dir()?;
     let p = dir.path().to_string_lossy().replace('\\', "/");
     let scan = ScanSettings::for_paths(vec![p]);
     let module = ModuleSettings::default();
-    let receipt = module_workflow(&scan, &module).expect("should handle empty dir");
+    let receipt = module_workflow(&scan, &module).context("should handle empty dir")?;
     assert!(
         receipt.report.rows.is_empty(),
         "empty dir should have no rows"
     );
+    Ok(())
 }
 
 #[test]
-fn export_empty_dir_returns_no_rows() {
-    let dir = make_empty_dir();
+fn export_empty_dir_returns_no_rows() -> anyhow::Result<()> {
+    let dir = make_empty_dir()?;
     let p = dir.path().to_string_lossy().replace('\\', "/");
     let scan = ScanSettings::for_paths(vec![p]);
     let export = ExportSettings::default();
-    let receipt = export_workflow(&scan, &export).expect("should handle empty dir");
+    let receipt = export_workflow(&scan, &export).context("should handle empty dir")?;
     assert!(
         receipt.data.rows.is_empty(),
         "empty dir should have no rows"
     );
+    Ok(())
 }
 
 // ============================================================================
@@ -311,22 +330,24 @@ fn export_empty_dir_returns_no_rows() {
 // ============================================================================
 
 #[test]
-fn lang_tempdir_scan_finds_rust() {
-    let repo = make_repo("fn main() {}\npub fn hello() -> i32 { 42 }\n");
+fn lang_tempdir_scan_finds_rust() -> anyhow::Result<()> {
+    let repo = make_repo("fn main() {}\npub fn hello() -> i32 { 42 }\n")?;
     let p = repo.path().to_string_lossy().replace('\\', "/");
     let scan = ScanSettings::for_paths(vec![p]);
     let lang = LangSettings::default();
-    let receipt = lang_workflow(&scan, &lang).unwrap();
+    let receipt = lang_workflow(&scan, &lang)?;
     assert!(receipt.report.rows.iter().any(|r| r.lang == "Rust"));
+    Ok(())
 }
 
 #[test]
-fn export_tempdir_scan_has_path() {
-    let repo = make_repo("fn main() {}\n");
+fn export_tempdir_scan_has_path() -> anyhow::Result<()> {
+    let repo = make_repo("fn main() {}\n")?;
     let p = repo.path().to_string_lossy().replace('\\', "/");
     let scan = ScanSettings::for_paths(vec![p]);
     let export = ExportSettings::default();
-    let receipt = export_workflow(&scan, &export).unwrap();
+    let receipt = export_workflow(&scan, &export)?;
     assert!(!receipt.data.rows.is_empty());
     assert!(receipt.data.rows[0].path.contains("lib.rs"));
+    Ok(())
 }

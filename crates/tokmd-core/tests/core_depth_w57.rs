@@ -3,11 +3,12 @@
 //! Exercises FFI run_json with valid/invalid modes, response envelope structure,
 //! version mode, malformed JSON, and workflow functions with minimal inputs.
 
+use anyhow::Context as _;
 use serde_json::Value;
 use tokmd_core::ffi::run_json;
 
-fn parse_envelope(json_str: &str) -> Value {
-    serde_json::from_str(json_str).expect("response must be valid JSON")
+fn parse_envelope(json_str: &str) -> anyhow::Result<Value> {
+    serde_json::from_str(json_str).context("response must be valid JSON")
 }
 
 // ═══════════════════════════════════════════════════════════════════
@@ -15,54 +16,66 @@ fn parse_envelope(json_str: &str) -> Value {
 // ═══════════════════════════════════════════════════════════════════
 
 #[test]
-fn version_mode_returns_ok() {
+fn version_mode_returns_ok() -> anyhow::Result<()> {
     let result = run_json("version", "{}");
-    let v = parse_envelope(&result);
+    let v = parse_envelope(&result)?;
     assert_eq!(v["ok"], true);
     assert!(v["data"].is_object());
+    Ok(())
 }
 
 #[test]
-fn version_mode_contains_version_string() {
+fn version_mode_contains_version_string() -> anyhow::Result<()> {
     let result = run_json("version", "{}");
-    let v = parse_envelope(&result);
-    let version = v["data"]["version"].as_str().unwrap();
+    let v = parse_envelope(&result)?;
+    let version = v
+        .pointer("/data/version")
+        .and_then(serde_json::Value::as_str)
+        .context("expected string for data/version")?;
     assert!(!version.is_empty());
     // semver-ish: should contain at least one dot
     assert!(version.contains('.'));
+    Ok(())
 }
 
 #[test]
-fn version_mode_contains_schema_version() {
+fn version_mode_contains_schema_version() -> anyhow::Result<()> {
     let result = run_json("version", "{}");
-    let v = parse_envelope(&result);
-    let sv = v["data"]["schema_version"].as_u64().unwrap();
+    let v = parse_envelope(&result)?;
+    let sv = v
+        .pointer("/data/schema_version")
+        .and_then(serde_json::Value::as_u64)
+        .context("expected unsigned integer for data/schema_version")?;
     assert!(sv > 0);
+    Ok(())
 }
 
 #[test]
-fn lang_mode_with_current_dir() {
+fn lang_mode_with_current_dir() -> anyhow::Result<()> {
     let result = run_json("lang", r#"{"paths": ["."]}"#);
-    let v = parse_envelope(&result);
+    let v = parse_envelope(&result)?;
     assert_eq!(v["ok"], true);
     assert!(v["data"].is_object());
     assert_eq!(v["data"]["mode"], "lang");
+    Ok(())
 }
 
 #[test]
-fn module_mode_with_current_dir() {
+fn module_mode_with_current_dir() -> anyhow::Result<()> {
     let result = run_json("module", r#"{"paths": ["."]}"#);
-    let v = parse_envelope(&result);
+    let v = parse_envelope(&result)?;
     assert_eq!(v["ok"], true);
     assert_eq!(v["data"]["mode"], "module");
+    Ok(())
 }
 
 #[test]
-fn export_mode_with_current_dir() {
+fn export_mode_with_current_dir() -> anyhow::Result<()> {
     let result = run_json("export", r#"{"paths": ["."]}"#);
-    let v = parse_envelope(&result);
+    let v = parse_envelope(&result)?;
     assert_eq!(v["ok"], true);
     assert_eq!(v["data"]["mode"], "export");
+    Ok(())
 }
 
 // ═══════════════════════════════════════════════════════════════════
@@ -70,19 +83,21 @@ fn export_mode_with_current_dir() {
 // ═══════════════════════════════════════════════════════════════════
 
 #[test]
-fn unknown_mode_returns_error() {
+fn unknown_mode_returns_error() -> anyhow::Result<()> {
     let result = run_json("nonexistent", "{}");
-    let v = parse_envelope(&result);
+    let v = parse_envelope(&result)?;
     assert_eq!(v["ok"], false);
     assert!(v["error"].is_object());
     assert_eq!(v["error"]["code"], "unknown_mode");
+    Ok(())
 }
 
 #[test]
-fn empty_mode_returns_error() {
+fn empty_mode_returns_error() -> anyhow::Result<()> {
     let result = run_json("", "{}");
-    let v = parse_envelope(&result);
+    let v = parse_envelope(&result)?;
     assert_eq!(v["ok"], false);
+    Ok(())
 }
 
 // ═══════════════════════════════════════════════════════════════════
@@ -90,24 +105,26 @@ fn empty_mode_returns_error() {
 // ═══════════════════════════════════════════════════════════════════
 
 #[test]
-fn success_envelope_has_ok_and_data() {
+fn success_envelope_has_ok_and_data() -> anyhow::Result<()> {
     let result = run_json("version", "{}");
-    let v = parse_envelope(&result);
+    let v = parse_envelope(&result)?;
     assert!(v.get("ok").is_some());
     assert!(v.get("data").is_some());
     // error should be absent on success
     assert!(v.get("error").is_none());
+    Ok(())
 }
 
 #[test]
-fn error_envelope_has_ok_and_error() {
+fn error_envelope_has_ok_and_error() -> anyhow::Result<()> {
     let result = run_json("invalid_mode_xyz", "{}");
-    let v = parse_envelope(&result);
+    let v = parse_envelope(&result)?;
     assert_eq!(v["ok"], false);
     assert!(v.get("error").is_some());
-    let err = &v["error"];
+    let err = v.get("error").context("missing error")?;
     assert!(err.get("code").is_some());
     assert!(err.get("message").is_some());
+    Ok(())
 }
 
 // ═══════════════════════════════════════════════════════════════════
@@ -115,25 +132,28 @@ fn error_envelope_has_ok_and_error() {
 // ═══════════════════════════════════════════════════════════════════
 
 #[test]
-fn malformed_json_returns_error() {
+fn malformed_json_returns_error() -> anyhow::Result<()> {
     let result = run_json("lang", "not valid json at all");
-    let v = parse_envelope(&result);
+    let v = parse_envelope(&result)?;
     assert_eq!(v["ok"], false);
     assert_eq!(v["error"]["code"], "invalid_json");
+    Ok(())
 }
 
 #[test]
-fn empty_json_string_returns_error() {
+fn empty_json_string_returns_error() -> anyhow::Result<()> {
     let result = run_json("lang", "");
-    let v = parse_envelope(&result);
+    let v = parse_envelope(&result)?;
     assert_eq!(v["ok"], false);
+    Ok(())
 }
 
 #[test]
-fn truncated_json_returns_error() {
+fn truncated_json_returns_error() -> anyhow::Result<()> {
     let result = run_json("lang", r#"{"paths": ["."#);
-    let v = parse_envelope(&result);
+    let v = parse_envelope(&result)?;
     assert_eq!(v["ok"], false);
+    Ok(())
 }
 
 // ═══════════════════════════════════════════════════════════════════
@@ -141,19 +161,27 @@ fn truncated_json_returns_error() {
 // ═══════════════════════════════════════════════════════════════════
 
 #[test]
-fn lang_receipt_has_schema_version() {
+fn lang_receipt_has_schema_version() -> anyhow::Result<()> {
     let result = run_json("lang", r#"{"paths": ["."]}"#);
-    let v = parse_envelope(&result);
-    let sv = v["data"]["schema_version"].as_u64().unwrap();
+    let v = parse_envelope(&result)?;
+    let sv = v
+        .pointer("/data/schema_version")
+        .and_then(serde_json::Value::as_u64)
+        .context("expected unsigned integer for data/schema_version")?;
     assert_eq!(sv, tokmd_core::types::SCHEMA_VERSION as u64);
+    Ok(())
 }
 
 #[test]
-fn module_receipt_has_schema_version() {
+fn module_receipt_has_schema_version() -> anyhow::Result<()> {
     let result = run_json("module", r#"{"paths": ["."]}"#);
-    let v = parse_envelope(&result);
-    let sv = v["data"]["schema_version"].as_u64().unwrap();
+    let v = parse_envelope(&result)?;
+    let sv = v
+        .pointer("/data/schema_version")
+        .and_then(serde_json::Value::as_u64)
+        .context("expected unsigned integer for data/schema_version")?;
     assert!(sv > 0);
+    Ok(())
 }
 
 // ═══════════════════════════════════════════════════════════════════
@@ -161,31 +189,32 @@ fn module_receipt_has_schema_version() {
 // ═══════════════════════════════════════════════════════════════════
 
 #[test]
-fn lang_workflow_current_dir() {
+fn lang_workflow_current_dir() -> anyhow::Result<()> {
     use tokmd_core::settings::{LangSettings, ScanSettings};
     let scan = ScanSettings::current_dir();
     let lang = LangSettings::default();
-    let receipt = tokmd_core::lang_workflow(&scan, &lang).unwrap();
+    let receipt = tokmd_core::lang_workflow(&scan, &lang)?;
     assert_eq!(receipt.mode, "lang");
     assert_eq!(receipt.schema_version, tokmd_core::types::SCHEMA_VERSION);
     assert!(!receipt.report.rows.is_empty());
+    Ok(())
 }
 
 #[test]
-fn module_workflow_current_dir() {
+fn module_workflow_current_dir() -> anyhow::Result<()> {
     use tokmd_core::settings::{ModuleSettings, ScanSettings};
     let scan = ScanSettings::current_dir();
     let module = ModuleSettings::default();
-    let receipt = tokmd_core::module_workflow(&scan, &module).unwrap();
+    let receipt = tokmd_core::module_workflow(&scan, &module)?;
     assert_eq!(receipt.mode, "module");
+    Ok(())
 }
 
 #[test]
-fn lang_workflow_with_top_limit() {
+fn lang_workflow_with_top_limit() -> anyhow::Result<()> {
     use tokmd_core::settings::{LangSettings, ScanSettings};
     let scan = ScanSettings::current_dir();
-    let all = tokmd_core::lang_workflow(&scan, &LangSettings::default())
-        .unwrap()
+    let all = tokmd_core::lang_workflow(&scan, &LangSettings::default())?
         .report
         .rows
         .len();
@@ -195,14 +224,14 @@ fn lang_workflow_with_top_limit() {
             top: 1,
             ..Default::default()
         },
-    )
-    .unwrap()
+    )?
     .report
     .rows
     .len();
     // top=1 should return fewer rows than unlimited (top=0)
     assert!(limited <= all);
     assert!(limited >= 1);
+    Ok(())
 }
 
 // ═══════════════════════════════════════════════════════════════════
@@ -218,24 +247,26 @@ fn error_code_display() {
 }
 
 #[test]
-fn response_envelope_success_roundtrip() {
+fn response_envelope_success_roundtrip() -> anyhow::Result<()> {
     use tokmd_core::error::ResponseEnvelope;
     let env = ResponseEnvelope::success(serde_json::json!({"test": true}));
     let json = env.to_json();
-    let parsed: Value = serde_json::from_str(&json).unwrap();
+    let parsed: Value = serde_json::from_str(&json)?;
     assert_eq!(parsed["ok"], true);
     assert_eq!(parsed["data"]["test"], true);
+    Ok(())
 }
 
 #[test]
-fn response_envelope_error_roundtrip() {
+fn response_envelope_error_roundtrip() -> anyhow::Result<()> {
     use tokmd_core::error::{ErrorCode, ResponseEnvelope, TokmdError};
     let err = TokmdError::new(ErrorCode::ScanError, "test error");
     let env = ResponseEnvelope::error(&err);
     let json = env.to_json();
-    let parsed: Value = serde_json::from_str(&json).unwrap();
+    let parsed: Value = serde_json::from_str(&json)?;
     assert_eq!(parsed["ok"], false);
     assert_eq!(parsed["error"]["code"], "scan_error");
+    Ok(())
 }
 
 // ═══════════════════════════════════════════════════════════════════
@@ -243,11 +274,12 @@ fn response_envelope_error_roundtrip() {
 // ═══════════════════════════════════════════════════════════════════
 
 #[test]
-fn version_output_deterministic() {
-    let r1 = parse_envelope(&run_json("version", "{}"));
-    let r2 = parse_envelope(&run_json("version", "{}"));
+fn version_output_deterministic() -> anyhow::Result<()> {
+    let r1 = parse_envelope(&run_json("version", "{}"))?;
+    let r2 = parse_envelope(&run_json("version", "{}"))?;
     assert_eq!(r1["data"]["version"], r2["data"]["version"]);
     assert_eq!(r1["data"]["schema_version"], r2["data"]["schema_version"]);
+    Ok(())
 }
 
 // ═══════════════════════════════════════════════════════════════════
@@ -255,16 +287,18 @@ fn version_output_deterministic() {
 // ═══════════════════════════════════════════════════════════════════
 
 #[test]
-fn invalid_top_field_type_returns_error() {
+fn invalid_top_field_type_returns_error() -> anyhow::Result<()> {
     let result = run_json("lang", r#"{"paths": ["."], "top": "not_a_number"}"#);
-    let v = parse_envelope(&result);
+    let v = parse_envelope(&result)?;
     assert_eq!(v["ok"], false);
     assert_eq!(v["error"]["code"], "invalid_settings");
+    Ok(())
 }
 
 #[test]
-fn invalid_paths_type_returns_error() {
+fn invalid_paths_type_returns_error() -> anyhow::Result<()> {
     let result = run_json("lang", r#"{"paths": "not_an_array"}"#);
-    let v = parse_envelope(&result);
+    let v = parse_envelope(&result)?;
     assert_eq!(v["ok"], false);
+    Ok(())
 }

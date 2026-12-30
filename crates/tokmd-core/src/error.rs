@@ -465,6 +465,7 @@ impl ErrorResponse {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use anyhow::Context as _;
 
     #[test]
     fn error_codes_serialize_to_snake_case() {
@@ -508,12 +509,13 @@ mod tests {
     }
 
     #[test]
-    fn error_with_suggestions() {
+    fn error_with_suggestions() -> anyhow::Result<()> {
         let err = TokmdError::git_not_available();
         assert_eq!(err.code, ErrorCode::GitNotAvailable);
         assert!(err.suggestions.is_some());
-        let suggestions = err.suggestions.expect("should have suggestions");
+        let suggestions = err.suggestions.context("should have suggestions")?;
         assert!(!suggestions.is_empty());
+        Ok(())
     }
 
     #[test]

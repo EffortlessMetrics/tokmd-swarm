@@ -1897,6 +1897,129 @@ fn inventory_inputs_select_cli_and_diff_receipt_tests() -> Result<()> {
 }
 
 #[test]
+fn core_test_changes_select_the_complete_affected_targets() -> Result<()> {
+    for path in [
+        "crates/tokmd-core/src/error.rs",
+        "crates/tokmd-core/src/ffi/parse.rs",
+        "crates/tokmd-core/src/mutation_tests.rs",
+        "crates/tokmd-core/src/tests.rs",
+    ] {
+        require_proof_once(
+            &[path],
+            "core_unit_tests",
+            "cargo test --locked -p tokmd-core --all-features --lib --verbose",
+        )?;
+    }
+    for path in [
+        "crates/tokmd-core/tests/bindings_parity.rs",
+        "crates/tokmd-core/tests/cockpit_workflow.rs",
+        "crates/tokmd-core/tests/core_determinism_w53.rs",
+        "crates/tokmd-core/tests/facade_properties.rs",
+        "crates/tokmd-core/tests/workflow_robustness_w53.rs",
+    ] {
+        require_proof_once(
+            &[path],
+            "core_binding_tests",
+            "cargo test --locked -p tokmd-core --all-features --test bindings_parity --test cockpit_workflow --test core_determinism_w53 --test facade_properties --test workflow_robustness_w53 --verbose",
+        )?;
+    }
+    for path in [
+        "crates/tokmd-core/tests/core_deep_w64.rs",
+        "crates/tokmd-core/tests/core_depth_w57.rs",
+        "crates/tokmd-core/tests/deep_w38.rs",
+        "crates/tokmd-core/tests/deep_w67.rs",
+        "crates/tokmd-core/tests/error_boundary.rs",
+        "crates/tokmd-core/tests/error_types.rs",
+        "crates/tokmd-core/tests/error_w70.rs",
+    ] {
+        require_proof_once(
+            &[path],
+            "core_error_tests",
+            "cargo test --locked -p tokmd-core --all-features --test core_deep_w64 --test core_depth_w57 --test deep_w38 --test deep_w67 --test error_boundary --test error_types --test error_w70 --verbose",
+        )?;
+    }
+    for path in [
+        "crates/tokmd-core/tests/ffi_boundaries.rs",
+        "crates/tokmd-core/tests/ffi_contract.rs",
+        "crates/tokmd-core/tests/ffi_deep.rs",
+        "crates/tokmd-core/tests/ffi_deep_w77.rs",
+        "crates/tokmd-core/tests/ffi_fixture_deep.rs",
+        "crates/tokmd-core/tests/ffi_in_memory_w81.rs",
+        "crates/tokmd-core/tests/ffi_w43.rs",
+        "crates/tokmd-core/tests/json_api.rs",
+    ] {
+        require_proof_once(
+            &[path],
+            "core_json_tests",
+            "cargo test --locked -p tokmd-core --all-features --test ffi_boundaries --test ffi_contract --test ffi_deep --test ffi_deep_w77 --test ffi_fixture_deep --test ffi_in_memory_w81 --test ffi_w43 --test json_api --verbose",
+        )?;
+    }
+    for path in [
+        "crates/tokmd-core/tests/integration_pipeline.rs",
+        "crates/tokmd-core/tests/integration_w73.rs",
+        "crates/tokmd-core/tests/pipeline_w40.rs",
+        "crates/tokmd-core/tests/workflow_deep.rs",
+        "crates/tokmd-core/tests/workflows.rs",
+    ] {
+        require_proof_once(
+            &[path],
+            "core_pipeline_tests",
+            "cargo test --locked -p tokmd-core --all-features --test integration_pipeline --test integration_w73 --test pipeline_w40 --test workflow_deep --test workflows --verbose",
+        )?;
+    }
+    Ok(())
+}
+
+#[test]
+fn core_disabled_feature_errors_get_a_no_default_features_run() -> Result<()> {
+    for path in [
+        "crates/tokmd-core/tests/bindings_parity.rs",
+        "crates/tokmd-core/tests/ffi_deep.rs",
+        "crates/tokmd-core/tests/ffi_w43.rs",
+        "crates/tokmd-core/tests/json_api.rs",
+    ] {
+        require_proof_once(
+            &[path],
+            "core_disabled_feature_tests",
+            "cargo test --locked -p tokmd-core --no-default-features --test bindings_parity --test ffi_deep --test ffi_w43 --test json_api --verbose",
+        )?;
+    }
+    Ok(())
+}
+
+#[test]
+fn archive_input_keeps_its_own_core_proof() -> Result<()> {
+    let report = affected_fixture(
+        &["crates/tokmd-core/tests/archive_zip_ffi_bytemode.rs"],
+        &workspace_root()?.join("ci/proof.toml"),
+    )?;
+    ensure!(array_len(&report, "unknown_files")? == 0);
+    let scopes = report
+        .get("scopes")
+        .and_then(serde_json::Value::as_array)
+        .context("missing proof scopes")?;
+    let names: Vec<_> = scopes
+        .iter()
+        .filter_map(|entry| entry.get("name").and_then(serde_json::Value::as_str))
+        .collect();
+    ensure!(names.contains(&"tokmd_core_ffi"));
+    for unrelated in [
+        "core_unit_tests",
+        "core_binding_tests",
+        "core_error_tests",
+        "core_json_tests",
+        "core_pipeline_tests",
+        "core_disabled_feature_tests",
+    ] {
+        ensure!(
+            !names.contains(&unrelated),
+            "archive input also selected {unrelated}"
+        );
+    }
+    Ok(())
+}
+
+#[test]
 fn core_receipt_tests_select_their_all_features_targets() -> Result<()> {
     for path in [
         "crates/tokmd-core/tests/cross_crate_pipeline.rs",
