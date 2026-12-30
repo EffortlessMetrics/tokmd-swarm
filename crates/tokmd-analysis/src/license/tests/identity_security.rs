@@ -10,6 +10,7 @@
 //! - Cargo.toml license-file in subdirectory
 
 use crate::license::build_license_report;
+use crate::license::tests::assert_findings;
 use anyhow::Context as _;
 use std::fs;
 use std::path::PathBuf;
@@ -126,12 +127,7 @@ fn apache_text_with_only_one_phrase_below_threshold() -> anyhow::Result<()> {
 
     let files = vec![PathBuf::from("LICENSE")];
     let report = build_license_report(dir.path(), &files, &default_limits())?;
-
-    // Should not detect Apache-2.0 with only one of the required phrases
-    assert!(
-        !report.findings.iter().any(|f| f.spdx == "Apache-2.0"),
-        "single Apache phrase should not meet min_hits threshold"
-    );
+    assert_findings(&report, &[]);
     Ok(())
 }
 
@@ -146,11 +142,7 @@ fn gpl_text_with_only_one_phrase_below_threshold() -> anyhow::Result<()> {
 
     let files = vec![PathBuf::from("LICENSE")];
     let report = build_license_report(dir.path(), &files, &default_limits())?;
-
-    assert!(
-        !report.findings.iter().any(|f| f.spdx == "GPL-3.0-or-later"),
-        "single GPL phrase should not meet min_hits threshold"
-    );
+    assert_findings(&report, &[]);
     Ok(())
 }
 
@@ -273,21 +265,12 @@ fn multiple_license_files_have_distinct_source_paths() -> anyhow::Result<()> {
         PathBuf::from("LICENSE-APACHE"),
     ];
     let report = build_license_report(dir.path(), &files, &default_limits())?;
-
-    let paths: Vec<&str> = report
-        .findings
-        .iter()
-        .map(|f| f.source_path.as_str())
-        .collect();
-    // All source_path values should be unique
-    let mut unique = paths.clone();
-    unique.sort();
-    unique.dedup();
-    assert_eq!(unique, ["LICENSE-APACHE", "LICENSE-MIT"]);
-    assert_eq!(
-        paths.len(),
-        unique.len(),
-        "each finding should have a distinct source_path"
+    assert_findings(
+        &report,
+        &[
+            ("Apache-2.0", "LICENSE-APACHE", LicenseSourceKind::Text, 1.0),
+            ("MIT", "LICENSE-MIT", LicenseSourceKind::Text, 1.0),
+        ],
     );
     Ok(())
 }
@@ -356,26 +339,12 @@ fn metadata_and_text_same_license_produces_two_findings() -> anyhow::Result<()> 
 
     let files = vec![PathBuf::from("Cargo.toml"), PathBuf::from("LICENSE")];
     let report = build_license_report(dir.path(), &files, &default_limits())?;
-
-    let metadata_count = report
-        .findings
-        .iter()
-        .filter(|f| f.source_kind == LicenseSourceKind::Metadata)
-        .count();
-    let text_count = report
-        .findings
-        .iter()
-        .filter(|f| f.source_kind == LicenseSourceKind::Text)
-        .count();
-
-    assert!(
-        metadata_count >= 1,
-        "should have at least one metadata finding"
-    );
-    assert!(text_count >= 1, "should have at least one text finding");
-    assert!(
-        report.findings.len() >= 2,
-        "should have both metadata and text findings"
+    assert_findings(
+        &report,
+        &[
+            ("MIT", "LICENSE", LicenseSourceKind::Text, 1.0),
+            ("MIT", "Cargo.toml", LicenseSourceKind::Metadata, 0.95),
+        ],
     );
     Ok(())
 }
@@ -420,14 +389,15 @@ fn pyproject_toml_poetry_license_detected() -> anyhow::Result<()> {
 
     let files = vec![PathBuf::from("pyproject.toml")];
     let report = build_license_report(dir.path(), &files, &default_limits())?;
-    let first = report
-        .findings
-        .first()
-        .context("expected a license finding")?;
-
-    assert_eq!(report.findings.len(), 1);
-    assert_eq!(first.spdx, "BSD-3-Clause");
-    assert_eq!(first.source_kind, LicenseSourceKind::Metadata);
+    assert_findings(
+        &report,
+        &[(
+            "BSD-3-Clause",
+            "pyproject.toml",
+            LicenseSourceKind::Metadata,
+            0.95,
+        )],
+    );
     Ok(())
 }
 
@@ -445,13 +415,10 @@ fn package_json_object_license_detected() -> anyhow::Result<()> {
 
     let files = vec![PathBuf::from("package.json")];
     let report = build_license_report(dir.path(), &files, &default_limits())?;
-    let first = report
-        .findings
-        .first()
-        .context("expected a license finding")?;
-
-    assert_eq!(report.findings.len(), 1);
-    assert_eq!(first.spdx, "ISC");
+    assert_findings(
+        &report,
+        &[("ISC", "package.json", LicenseSourceKind::Metadata, 0.95)],
+    );
     Ok(())
 }
 
@@ -475,22 +442,17 @@ fn effective_license_is_highest_confidence() -> anyhow::Result<()> {
 
     let files = vec![PathBuf::from("Cargo.toml"), PathBuf::from("LICENSE")];
     let report = build_license_report(dir.path(), &files, &default_limits())?;
-    assert_eq!(report.findings.len(), files.len());
-    let first = report
-        .findings
-        .first()
-        .context("expected a license finding")?;
-
-    // MIT text matching both phrases gives confidence 1.0, beating metadata 0.95
-    assert_eq!(report.effective.as_deref(), Some("MIT"));
-    // First finding should be highest confidence
-    assert!(
-        first.confidence
-            >= report
-                .findings
-                .last()
-                .context("expected a lower-ranked license finding")?
-                .confidence
+    assert_findings(
+        &report,
+        &[
+            ("MIT", "LICENSE", LicenseSourceKind::Text, 1.0),
+            (
+                "Apache-2.0",
+                "Cargo.toml",
+                LicenseSourceKind::Metadata,
+                0.95,
+            ),
+        ],
     );
     Ok(())
 }

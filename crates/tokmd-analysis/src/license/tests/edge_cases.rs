@@ -1,6 +1,7 @@
 //! Edge-case BDD tests for license detection.
 
 use crate::license::build_license_report;
+use crate::license::tests::assert_findings;
 use anyhow::Context as _;
 use std::fs;
 use std::path::PathBuf;
@@ -25,14 +26,10 @@ fn given_pyproject_with_both_sections_when_scanned_then_project_takes_precedence
 
     let files = vec![PathBuf::from("pyproject.toml")];
     let report = build_license_report(dir.path(), &files, &default_limits())?;
-    let first = report
-        .findings
-        .first()
-        .context("expected a license finding")?;
-
-    // [project] section should be found first
-    assert!(!report.findings.is_empty());
-    assert_eq!(first.spdx, "MIT");
+    assert_findings(
+        &report,
+        &[("MIT", "pyproject.toml", LicenseSourceKind::Metadata, 0.95)],
+    );
     Ok(())
 }
 
@@ -194,11 +191,13 @@ fn given_multiple_license_text_files_when_scanned_then_all_detected() -> anyhow:
         PathBuf::from("LICENSE-APACHE"),
     ];
     let report = build_license_report(dir.path(), &files, &default_limits())?;
-
-    assert!(report.findings.len() >= 2);
-    let spdx_ids: Vec<&str> = report.findings.iter().map(|f| f.spdx.as_str()).collect();
-    assert!(spdx_ids.contains(&"MIT"));
-    assert!(spdx_ids.contains(&"Apache-2.0"));
+    assert_findings(
+        &report,
+        &[
+            ("Apache-2.0", "LICENSE-APACHE", LicenseSourceKind::Text, 1.0),
+            ("MIT", "LICENSE-MIT", LicenseSourceKind::Text, 1.0),
+        ],
+    );
     Ok(())
 }
 

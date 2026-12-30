@@ -208,6 +208,35 @@ mod tests {
     use std::fs;
     use tempfile::tempdir;
 
+    // Check the complete result in rank order. Looking up one ID can hide
+    // a duplicate, an incorrect path or an extra lower-ranked finding.
+    #[track_caller]
+    pub(super) fn assert_findings(
+        report: &LicenseReport,
+        expected: &[(&str, &str, LicenseSourceKind, f32)],
+    ) {
+        assert_eq!(report.findings.len(), expected.len(), "{report:?}");
+        assert_eq!(
+            report.effective.as_deref(),
+            expected.first().map(|row| row.0)
+        );
+        for (finding, &(id, path, kind, confidence)) in report.findings.iter().zip(expected) {
+            assert_eq!(
+                (
+                    finding.spdx.as_str(),
+                    finding.source_path.as_str(),
+                    finding.source_kind
+                ),
+                (id, path, kind)
+            );
+            assert!(
+                (finding.confidence - confidence).abs() < f32::EPSILON,
+                "expected confidence {confidence} for {path}, got {}",
+                finding.confidence
+            );
+        }
+    }
+
     #[test]
     fn detects_metadata_license() -> anyhow::Result<()> {
         let dir = tempdir().context("Failed to create tempdir for metadata test")?;

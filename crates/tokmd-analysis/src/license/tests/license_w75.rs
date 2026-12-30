@@ -8,6 +8,7 @@
 //! - Confidence scoring and effective license resolution
 
 use crate::license::build_license_report;
+use crate::license::tests::assert_findings;
 use anyhow::Context as _;
 use std::fs;
 use std::path::PathBuf;
@@ -197,23 +198,19 @@ fn dual_license_metadata_and_text_produce_separate_findings() -> anyhow::Result<
         PathBuf::from("LICENSE-MIT"),
     ];
     let report = build_license_report(dir.path(), &files, &default_limits())?;
-
-    // Should have metadata finding + at least one text finding
-    assert!(
-        report
-            .findings
-            .iter()
-            .any(|f| f.source_kind == LicenseSourceKind::Metadata),
-        "should have metadata finding"
+    assert_findings(
+        &report,
+        &[
+            ("Apache-2.0", "LICENSE-APACHE", LicenseSourceKind::Text, 1.0),
+            ("MIT", "LICENSE-MIT", LicenseSourceKind::Text, 1.0),
+            (
+                "MIT OR Apache-2.0",
+                "Cargo.toml",
+                LicenseSourceKind::Metadata,
+                0.95,
+            ),
+        ],
     );
-    assert!(
-        report
-            .findings
-            .iter()
-            .any(|f| f.source_kind == LicenseSourceKind::Text),
-        "should have text finding"
-    );
-    assert!(report.findings.len() >= 2);
     Ok(())
 }
 
@@ -327,14 +324,10 @@ fn pyproject_toml_project_section_license() -> anyhow::Result<()> {
 
     let files = vec![PathBuf::from("pyproject.toml")];
     let report = build_license_report(dir.path(), &files, &default_limits())?;
-    let first = report
-        .findings
-        .first()
-        .context("expected a license finding")?;
-
-    assert_eq!(report.findings.len(), 1);
-    assert_eq!(first.spdx, "MIT");
-    assert_eq!(first.source_kind, LicenseSourceKind::Metadata);
+    assert_findings(
+        &report,
+        &[("MIT", "pyproject.toml", LicenseSourceKind::Metadata, 0.95)],
+    );
     Ok(())
 }
 
@@ -424,12 +417,12 @@ fn effective_license_matches_first_finding() -> anyhow::Result<()> {
 
     let files = vec![PathBuf::from("LICENSE"), PathBuf::from("Cargo.toml")];
     let report = build_license_report(dir.path(), &files, &default_limits())?;
-
-    assert!(report.effective.is_some());
-    assert_eq!(
-        report.effective.as_deref(),
-        report.findings.first().map(|f| f.spdx.as_str()),
-        "effective license should match the first (highest confidence) finding"
+    assert_findings(
+        &report,
+        &[
+            ("MIT", "LICENSE", LicenseSourceKind::Text, 1.0),
+            ("ISC", "Cargo.toml", LicenseSourceKind::Metadata, 0.95),
+        ],
     );
     Ok(())
 }

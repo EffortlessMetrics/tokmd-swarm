@@ -1,4 +1,5 @@
 use crate::license::build_license_report;
+use crate::license::tests::assert_findings;
 use anyhow::Context as _;
 use std::fs;
 use std::path::PathBuf;
@@ -100,11 +101,13 @@ fn multiple_metadata_files_produce_multiple_findings() -> anyhow::Result<()> {
 
     let files = vec![PathBuf::from("Cargo.toml"), PathBuf::from("package.json")];
     let report = build_license_report(dir.path(), &files, &default_limits())?;
-
-    assert_eq!(report.findings.len(), 2);
-    let spdx_ids: Vec<&str> = report.findings.iter().map(|f| f.spdx.as_str()).collect();
-    assert!(spdx_ids.contains(&"MIT"));
-    assert!(spdx_ids.contains(&"ISC"));
+    assert_findings(
+        &report,
+        &[
+            ("ISC", "package.json", LicenseSourceKind::Metadata, 0.95),
+            ("MIT", "Cargo.toml", LicenseSourceKind::Metadata, 0.95),
+        ],
+    );
     Ok(())
 }
 
@@ -281,11 +284,23 @@ fn small_max_file_bytes_may_miss_license_phrases() -> anyhow::Result<()> {
     assert_eq!(full.effective.as_deref(), Some("MIT"));
     let report = build_license_report(dir.path(), &files, &limits)?;
 
-    // With only 10 bytes read, the license phrase is truncated
-    assert!(
-        report.findings.is_empty(),
-        "should not detect license from truncated content"
+    assert_findings(&report, &[]);
+
+    // Distinguish clipping at the boundary from skipping oversized files.
+    let phrase = "Permission is hereby granted, free of charge";
+    let text = format!("{phrase}.\nThe software is provided \"as is\".");
+    fs::write(dir.path().join("LICENSE"), text)?;
+    let prefix = AnalysisLimits {
+        max_file_bytes: Some(phrase.len() as u64),
+        ..Default::default()
+    };
+    let clipped = build_license_report(dir.path(), &files, &prefix)?;
+    assert_findings(
+        &clipped,
+        &[("MIT", "LICENSE", LicenseSourceKind::Text, 0.8)],
     );
+    let full = build_license_report(dir.path(), &files, &default_limits())?;
+    assert_findings(&full, &[("MIT", "LICENSE", LicenseSourceKind::Text, 1.0)]);
     Ok(())
 }
 
@@ -358,20 +373,19 @@ fn all_metadata_findings_have_fixed_confidence() -> anyhow::Result<()> {
         PathBuf::from("pyproject.toml"),
     ];
     let report = build_license_report(dir.path(), &files, &default_limits())?;
-    assert_eq!(report.findings.len(), files.len());
-
-    for f in &report.findings {
-        assert!(
-            f.source_kind == LicenseSourceKind::Metadata,
-            "expected metadata finding"
-        );
-        let diff = (f.confidence - 0.95_f32).abs();
-        assert!(
-            diff < f32::EPSILON,
-            "metadata confidence should be 0.95, got {}",
-            f.confidence
-        );
-    }
+    assert_findings(
+        &report,
+        &[
+            (
+                "BSD-3-Clause",
+                "pyproject.toml",
+                LicenseSourceKind::Metadata,
+                0.95,
+            ),
+            ("ISC", "package.json", LicenseSourceKind::Metadata, 0.95),
+            ("MIT", "Cargo.toml", LicenseSourceKind::Metadata, 0.95),
+        ],
+    );
     Ok(())
 }
 
@@ -419,13 +433,14 @@ fn nested_metadata_source_path_is_forward_slash_normalized() -> anyhow::Result<(
 
     let files = vec![PathBuf::from("packages").join("foo").join("package.json")];
     let report = build_license_report(dir.path(), &files, &default_limits())?;
-    let first = report
-        .findings
-        .first()
-        .context("expected a license finding")?;
-
-    assert_eq!(report.findings.len(), 1);
-    assert_eq!(first.source_path, "packages/foo/package.json");
-    assert!(!first.source_path.contains('\\'));
+    assert_findings(
+        &report,
+        &[(
+            "MIT",
+            "packages/foo/package.json",
+            LicenseSourceKind::Metadata,
+            0.95,
+        )],
+    );
     Ok(())
 }

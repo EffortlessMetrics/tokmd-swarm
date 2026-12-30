@@ -1,6 +1,7 @@
 //! Deep tests for analysis license module (w68).
 
 use crate::license::build_license_report;
+use crate::license::tests::assert_findings;
 use anyhow::Context as _;
 use std::fs;
 use std::path::PathBuf;
@@ -112,13 +113,10 @@ fn package_json_string_license() -> anyhow::Result<()> {
         &[PathBuf::from("package.json")],
         &default_limits(),
     )?;
-    let first = report
-        .findings
-        .first()
-        .context("expected a license finding")?;
-    assert_eq!(report.findings.len(), 1);
-    assert_eq!(first.spdx, "ISC");
-    assert_eq!(first.source_kind, LicenseSourceKind::Metadata);
+    assert_findings(
+        &report,
+        &[("ISC", "package.json", LicenseSourceKind::Metadata, 0.95)],
+    );
     Ok(())
 }
 
@@ -134,11 +132,10 @@ fn package_json_object_license() -> anyhow::Result<()> {
         &[PathBuf::from("package.json")],
         &default_limits(),
     )?;
-    let first = report
-        .findings
-        .first()
-        .context("expected a license finding")?;
-    assert_eq!(first.spdx, "MIT");
+    assert_findings(
+        &report,
+        &[("MIT", "package.json", LicenseSourceKind::Metadata, 0.95)],
+    );
     Ok(())
 }
 
@@ -158,11 +155,15 @@ fn pyproject_toml_project_section() -> anyhow::Result<()> {
         &[PathBuf::from("pyproject.toml")],
         &default_limits(),
     )?;
-    let first = report
-        .findings
-        .first()
-        .context("expected a license finding")?;
-    assert_eq!(first.spdx, "GPL-3.0-or-later");
+    assert_findings(
+        &report,
+        &[(
+            "GPL-3.0-or-later",
+            "pyproject.toml",
+            LicenseSourceKind::Metadata,
+            0.95,
+        )],
+    );
     Ok(())
 }
 
@@ -178,11 +179,10 @@ fn pyproject_toml_poetry_section() -> anyhow::Result<()> {
         &[PathBuf::from("pyproject.toml")],
         &default_limits(),
     )?;
-    let first = report
-        .findings
-        .first()
-        .context("expected a license finding")?;
-    assert_eq!(first.spdx, "MIT");
+    assert_findings(
+        &report,
+        &[("MIT", "pyproject.toml", LicenseSourceKind::Metadata, 0.95)],
+    );
     Ok(())
 }
 
@@ -291,12 +291,7 @@ fn unrecognized_text_no_finding() -> anyhow::Result<()> {
         "This is a custom proprietary license with no matching phrases.",
     )?;
     let report = build_license_report(dir.path(), &[PathBuf::from("LICENSE")], &default_limits())?;
-    assert!(
-        report
-            .findings
-            .iter()
-            .all(|f| f.source_kind != LicenseSourceKind::Text)
-    );
+    assert_findings(&report, &[]);
     Ok(())
 }
 

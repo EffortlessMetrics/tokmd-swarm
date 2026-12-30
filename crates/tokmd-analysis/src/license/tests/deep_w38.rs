@@ -18,6 +18,7 @@
 //! - Finding deduplication by source_path
 
 use crate::license::build_license_report;
+use crate::license::tests::assert_findings;
 use anyhow::Context as _;
 use std::fs;
 use std::path::PathBuf;
@@ -36,21 +37,28 @@ fn limits() -> AnalysisLimits {
 #[test]
 fn pyproject_toml_tool_poetry_fallback() -> anyhow::Result<()> {
     let dir = tempdir()?;
-    fs::write(
-        dir.path().join("pyproject.toml"),
-        "[tool.poetry]\nname = \"mypkg\"\nlicense = \"BSD-3-Clause\"\n",
-    )?;
-
-    let files = vec![PathBuf::from("pyproject.toml")];
-    let report = build_license_report(dir.path(), &files, &limits())?;
-    let first = report
-        .findings
-        .first()
-        .context("expected a license finding")?;
-
-    assert_eq!(report.findings.len(), 1);
-    assert_eq!(first.spdx, "BSD-3-Clause");
-    assert_eq!(first.source_kind, LicenseSourceKind::Metadata);
+    let files = [PathBuf::from("pyproject.toml")];
+    for project in [
+        "",
+        "[project]\nname = \"mypkg\"\n",
+        "[project]\nlicense = \"   \"\n",
+        "[project]\nlicense = { file = \"COPYING\" }\n",
+    ] {
+        fs::write(
+            dir.path().join("pyproject.toml"),
+            format!("{project}[tool.poetry]\nname = \"mypkg\"\nlicense = \"BSD-3-Clause\"\n"),
+        )?;
+        let report = build_license_report(dir.path(), &files, &limits())?;
+        assert_findings(
+            &report,
+            &[(
+                "BSD-3-Clause",
+                "pyproject.toml",
+                LicenseSourceKind::Metadata,
+                0.95,
+            )],
+        );
+    }
     Ok(())
 }
 
@@ -68,14 +76,10 @@ fn pyproject_project_section_takes_precedence_over_poetry() -> anyhow::Result<()
 
     let files = vec![PathBuf::from("pyproject.toml")];
     let report = build_license_report(dir.path(), &files, &limits())?;
-    let first = report
-        .findings
-        .first()
-        .context("expected a license finding")?;
-
-    // [project] is tried first → MIT should be returned
-    assert_eq!(report.findings.len(), 1);
-    assert_eq!(first.spdx, "MIT");
+    assert_findings(
+        &report,
+        &[("MIT", "pyproject.toml", LicenseSourceKind::Metadata, 0.95)],
+    );
     Ok(())
 }
 
@@ -93,14 +97,10 @@ fn package_json_object_license_type() -> anyhow::Result<()> {
 
     let files = vec![PathBuf::from("package.json")];
     let report = build_license_report(dir.path(), &files, &limits())?;
-    let first = report
-        .findings
-        .first()
-        .context("expected a license finding")?;
-
-    assert_eq!(report.findings.len(), 1);
-    assert_eq!(first.spdx, "ISC");
-    assert_eq!(first.source_kind, LicenseSourceKind::Metadata);
+    assert_findings(
+        &report,
+        &[("ISC", "package.json", LicenseSourceKind::Metadata, 0.95)],
+    );
     Ok(())
 }
 
@@ -208,14 +208,13 @@ fn multiple_license_files_detected_independently() -> anyhow::Result<()> {
         PathBuf::from("LICENSE-APACHE"),
     ];
     let report = build_license_report(dir.path(), &files, &limits())?;
-
-    assert!(
-        report.findings.len() >= 2,
-        "should detect at least 2 licenses"
+    assert_findings(
+        &report,
+        &[
+            ("Apache-2.0", "LICENSE-APACHE", LicenseSourceKind::Text, 1.0),
+            ("MIT", "LICENSE-MIT", LicenseSourceKind::Text, 1.0),
+        ],
     );
-    let spdx_set: Vec<&str> = report.findings.iter().map(|f| f.spdx.as_str()).collect();
-    assert!(spdx_set.contains(&"MIT"), "should detect MIT");
-    assert!(spdx_set.contains(&"Apache-2.0"), "should detect Apache-2.0");
     Ok(())
 }
 
@@ -412,16 +411,13 @@ fn metadata_confidence_is_fixed() -> anyhow::Result<()> {
 
     let files = vec![PathBuf::from("Cargo.toml"), PathBuf::from("package.json")];
     let report = build_license_report(dir.path(), &files, &limits())?;
-    assert_eq!(report.findings.len(), files.len());
-
-    for f in &report.findings {
-        assert_eq!(f.source_kind, LicenseSourceKind::Metadata);
-        assert!(
-            (f.confidence - 0.95).abs() < f32::EPSILON,
-            "metadata confidence should be 0.95, got {}",
-            f.confidence
-        );
-    }
+    assert_findings(
+        &report,
+        &[
+            ("ISC", "package.json", LicenseSourceKind::Metadata, 0.95),
+            ("MIT", "Cargo.toml", LicenseSourceKind::Metadata, 0.95),
+        ],
+    );
     Ok(())
 }
 

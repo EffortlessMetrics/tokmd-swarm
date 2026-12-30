@@ -8,6 +8,7 @@ use std::fs;
 use std::path::PathBuf;
 
 use crate::license::build_license_report;
+use crate::license::tests::assert_findings;
 use proptest::prelude::*;
 use tempfile::tempdir;
 use tokmd_analysis_types::AnalysisLimits;
@@ -92,9 +93,10 @@ fn given_cargo_toml_with_license_file_pointing_to_custom_path_then_text_scanned(
         PathBuf::from("docs/MY-LICENSE.txt"),
     ];
     let report = build_license_report(dir.path(), &files, &default_limits())?;
-    assert!(report.findings.iter().any(|f| f.spdx == "MIT"
-        && f.source_kind == LicenseSourceKind::Text
-        && f.source_path.contains("MY-LICENSE")));
+    assert_findings(
+        &report,
+        &[("MIT", "docs/MY-LICENSE.txt", LicenseSourceKind::Text, 1.0)],
+    );
     Ok(())
 }
 
@@ -111,11 +113,10 @@ fn given_package_json_with_isc_then_detected() -> anyhow::Result<()> {
     )?;
     let files = vec![PathBuf::from("package.json")];
     let report = build_license_report(dir.path(), &files, &default_limits())?;
-    let first = report
-        .findings
-        .first()
-        .context("expected a license finding")?;
-    assert_eq!(first.spdx, "ISC");
+    assert_findings(
+        &report,
+        &[("ISC", "package.json", LicenseSourceKind::Metadata, 0.95)],
+    );
     Ok(())
 }
 
@@ -128,11 +129,15 @@ fn given_package_json_with_object_license_then_type_extracted() -> anyhow::Resul
     )?;
     let files = vec![PathBuf::from("package.json")];
     let report = build_license_report(dir.path(), &files, &default_limits())?;
-    let first = report
-        .findings
-        .first()
-        .context("expected a license finding")?;
-    assert_eq!(first.spdx, "Artistic-2.0");
+    assert_findings(
+        &report,
+        &[(
+            "Artistic-2.0",
+            "package.json",
+            LicenseSourceKind::Metadata,
+            0.95,
+        )],
+    );
     Ok(())
 }
 
@@ -188,11 +193,15 @@ fn given_pyproject_project_section_then_license_detected() -> anyhow::Result<()>
     )?;
     let files = vec![PathBuf::from("pyproject.toml")];
     let report = build_license_report(dir.path(), &files, &default_limits())?;
-    let first = report
-        .findings
-        .first()
-        .context("expected a license finding")?;
-    assert_eq!(first.spdx, "Apache-2.0");
+    assert_findings(
+        &report,
+        &[(
+            "Apache-2.0",
+            "pyproject.toml",
+            LicenseSourceKind::Metadata,
+            0.95,
+        )],
+    );
     Ok(())
 }
 
@@ -205,25 +214,37 @@ fn given_pyproject_poetry_section_then_license_detected() -> anyhow::Result<()> 
     )?;
     let files = vec![PathBuf::from("pyproject.toml")];
     let report = build_license_report(dir.path(), &files, &default_limits())?;
-    let first = report
-        .findings
-        .first()
-        .context("expected a license finding")?;
-    assert_eq!(first.spdx, "LGPL-3.0");
+    assert_findings(
+        &report,
+        &[(
+            "LGPL-3.0",
+            "pyproject.toml",
+            LicenseSourceKind::Metadata,
+            0.95,
+        )],
+    );
     Ok(())
 }
 
 #[test]
 fn given_pyproject_with_both_sections_then_project_wins() -> anyhow::Result<()> {
     let dir = tempdir()?;
-    fs::write(
-        dir.path().join("pyproject.toml"),
-        "[project]\nname = \"pkg\"\nlicense = \"MIT\"\n\n[tool.poetry]\nname = \"pkg\"\nlicense = \"GPL-2.0\"\n",
-    )?;
-    let files = vec![PathBuf::from("pyproject.toml")];
-    let report = build_license_report(dir.path(), &files, &default_limits())?;
-    // project section is tried first; we expect MIT
-    assert!(report.findings.iter().any(|f| f.spdx == "MIT"));
+    let files = [PathBuf::from("pyproject.toml")];
+    for license in ["\"MIT\"", "{ text = \"MIT\" }"] {
+        let project = format!("[project]\nname = \"pkg\"\nlicense = {license}\n");
+        let poetry = "[tool.poetry]\nname = \"pkg\"\nlicense = \"GPL-2.0\"\n";
+        for manifest in [
+            format!("{project}\n{poetry}"),
+            format!("{poetry}\n{project}"),
+        ] {
+            fs::write(dir.path().join("pyproject.toml"), manifest)?;
+            let report = build_license_report(dir.path(), &files, &default_limits())?;
+            assert_findings(
+                &report,
+                &[("MIT", "pyproject.toml", LicenseSourceKind::Metadata, 0.95)],
+            );
+        }
+    }
     Ok(())
 }
 
@@ -505,20 +526,13 @@ fn given_metadata_and_text_then_both_found_with_valid_confidence() -> anyhow::Re
     )?;
     let files = vec![PathBuf::from("Cargo.toml"), PathBuf::from("LICENSE")];
     let report = build_license_report(dir.path(), &files, &default_limits())?;
-    assert!(report.findings.len() >= 2);
-    let metadata = report
-        .findings
-        .iter()
-        .find(|f| f.source_kind == LicenseSourceKind::Metadata)
-        .context("expected metadata finding")?;
-    let text = report
-        .findings
-        .iter()
-        .find(|f| f.source_kind == LicenseSourceKind::Text)
-        .context("expected license text finding")?;
-    assert!((metadata.confidence - 0.95).abs() < f32::EPSILON);
-    assert!(text.confidence >= 0.6);
-    assert!(text.confidence <= 1.0);
+    assert_findings(
+        &report,
+        &[
+            ("MIT", "LICENSE", LicenseSourceKind::Text, 1.0),
+            ("MIT", "Cargo.toml", LicenseSourceKind::Metadata, 0.95),
+        ],
+    );
     Ok(())
 }
 
@@ -534,17 +548,36 @@ fn findings_sorted_by_confidence_then_spdx_then_path() -> anyhow::Result<()> {
         "Permission is hereby granted, free of charge.\n\
          The software is provided \"as is\".",
     )?;
-    let files = vec![PathBuf::from("Cargo.toml"), PathBuf::from("LICENSE")];
-    let report = build_license_report(dir.path(), &files, &default_limits())?;
-    assert_eq!(report.findings.len(), files.len());
-    for [previous, next] in report.findings.array_windows() {
-        assert!(
-            previous.confidence >= next.confidence,
-            "not sorted: {} >= {}",
-            previous.confidence,
-            next.confidence
-        );
+    // Text wins by confidence. Metadata ties first on ID and then on path.
+    fs::write(dir.path().join("package.json"), r#"{"license":"ISC"}"#)?;
+    for name in ["a", "a-crate"] {
+        let subdir = dir.path().join(name);
+        fs::create_dir_all(&subdir)?;
+        fs::write(subdir.join("Cargo.toml"), "[package]\nlicense = \"MIT\"\n")?;
     }
+    let files = [
+        PathBuf::from("a/Cargo.toml"),
+        PathBuf::from("LICENSE"),
+        PathBuf::from("a-crate/Cargo.toml"),
+        PathBuf::from("package.json"),
+        PathBuf::from("Cargo.toml"),
+    ];
+    let report = build_license_report(dir.path(), &files, &default_limits())?;
+    assert_findings(
+        &report,
+        &[
+            ("MIT", "LICENSE", LicenseSourceKind::Text, 1.0),
+            ("ISC", "package.json", LicenseSourceKind::Metadata, 0.95),
+            ("MIT", "Cargo.toml", LicenseSourceKind::Metadata, 0.95),
+            (
+                "MIT",
+                "a-crate/Cargo.toml",
+                LicenseSourceKind::Metadata,
+                0.95,
+            ),
+            ("MIT", "a/Cargo.toml", LicenseSourceKind::Metadata, 0.95),
+        ],
+    );
     Ok(())
 }
 
@@ -557,10 +590,14 @@ fn effective_is_first_finding_spdx() -> anyhow::Result<()> {
     )?;
     let files = vec![PathBuf::from("Cargo.toml")];
     let report = build_license_report(dir.path(), &files, &default_limits())?;
-    assert_eq!(report.effective.as_deref(), Some("Apache-2.0"));
-    assert_eq!(
-        report.effective,
-        report.findings.first().map(|f| f.spdx.clone())
+    assert_findings(
+        &report,
+        &[(
+            "Apache-2.0",
+            "Cargo.toml",
+            LicenseSourceKind::Metadata,
+            0.95,
+        )],
     );
     Ok(())
 }
@@ -577,14 +614,15 @@ fn source_paths_use_forward_slashes_for_nested_files() -> anyhow::Result<()> {
     fs::write(sub.join("package.json"), r#"{"name":"x","license":"MIT"}"#)?;
     let files = vec![PathBuf::from("nested").join("dir").join("package.json")];
     let report = build_license_report(dir.path(), &files, &default_limits())?;
-    assert_eq!(report.findings.len(), files.len());
-    for f in &report.findings {
-        assert!(
-            !f.source_path.contains('\\'),
-            "backslash in path: {}",
-            f.source_path
-        );
-    }
+    assert_findings(
+        &report,
+        &[(
+            "MIT",
+            "nested/dir/package.json",
+            LicenseSourceKind::Metadata,
+            0.95,
+        )],
+    );
     Ok(())
 }
 
@@ -668,16 +706,14 @@ fn given_cargo_toml_with_workspace_section_then_only_package_parsed() -> anyhow:
     let dir = tempdir()?;
     fs::write(
         dir.path().join("Cargo.toml"),
-        "[workspace]\nmembers = [\"a\"]\n\n[package]\nname = \"x\"\nlicense = \"MIT\"\n",
+        "[workspace]\nmembers = [\"a\"]\n\n[workspace.package]\nlicense = \"Apache-2.0\"\n\n[package]\nname = \"x\"\nlicense = \"MIT\"\n",
     )?;
     let files = vec![PathBuf::from("Cargo.toml")];
     let report = build_license_report(dir.path(), &files, &default_limits())?;
-    let first = report
-        .findings
-        .first()
-        .context("expected a license finding")?;
-    assert_eq!(report.findings.len(), 1);
-    assert_eq!(first.spdx, "MIT");
+    assert_findings(
+        &report,
+        &[("MIT", "Cargo.toml", LicenseSourceKind::Metadata, 0.95)],
+    );
     Ok(())
 }
 

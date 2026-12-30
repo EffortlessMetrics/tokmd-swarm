@@ -18,6 +18,7 @@
 //! - Findings with same confidence sorted by spdx ascending
 
 use crate::license::build_license_report;
+use crate::license::tests::assert_findings;
 use anyhow::Context as _;
 use std::fs;
 use std::path::PathBuf;
@@ -94,36 +95,37 @@ fn bsd3_clause_with_all_phrases_detected() -> anyhow::Result<()> {
 #[test]
 fn findings_with_same_confidence_and_spdx_sorted_by_source_path() -> anyhow::Result<()> {
     let dir = tempdir()?;
-    // Two Cargo.toml files with the same license → same confidence (0.95)
-    let sub_b = dir.path().join("b-crate");
-    let sub_a = dir.path().join("a-crate");
-    fs::create_dir_all(&sub_b)?;
-    fs::create_dir_all(&sub_a)?;
+    // Native components put a before a-crate. The normalized labels put
+    // a-crate/ before a/ because a hyphen sorts before a slash.
+    let first_dir = dir.path().join("a");
+    let second_dir = dir.path().join("a-crate");
+    fs::create_dir_all(&first_dir)?;
+    fs::create_dir_all(&second_dir)?;
     fs::write(
-        sub_b.join("Cargo.toml"),
+        first_dir.join("Cargo.toml"),
         "[package]\nname = \"b\"\nlicense = \"MIT\"\n",
     )?;
     fs::write(
-        sub_a.join("Cargo.toml"),
+        second_dir.join("Cargo.toml"),
         "[package]\nname = \"a\"\nlicense = \"MIT\"\n",
     )?;
 
     let files = vec![
-        PathBuf::from("b-crate").join("Cargo.toml"),
+        PathBuf::from("a").join("Cargo.toml"),
         PathBuf::from("a-crate").join("Cargo.toml"),
     ];
     let report = build_license_report(dir.path(), &files, &default_limits())?;
-
-    assert_eq!(report.findings.len(), 2);
-    let [first, second] = report.findings.as_slice() else {
-        anyhow::bail!("expected two license findings");
-    };
-    // Both MIT, same confidence → alphabetical by source_path
-    assert!(
-        first.source_path <= second.source_path,
-        "same spdx + confidence should sort by source_path: {} vs {}",
-        first.source_path,
-        second.source_path,
+    assert_findings(
+        &report,
+        &[
+            (
+                "MIT",
+                "a-crate/Cargo.toml",
+                LicenseSourceKind::Metadata,
+                0.95,
+            ),
+            ("MIT", "a/Cargo.toml", LicenseSourceKind::Metadata, 0.95),
+        ],
     );
     Ok(())
 }
@@ -301,12 +303,19 @@ fn all_three_metadata_ecosystems_detected() -> anyhow::Result<()> {
         PathBuf::from("pyproject.toml"),
     ];
     let report = build_license_report(dir.path(), &files, &default_limits())?;
-
-    assert_eq!(report.findings.len(), 3);
-    let spdx_set: Vec<&str> = report.findings.iter().map(|f| f.spdx.as_str()).collect();
-    assert!(spdx_set.contains(&"MIT"));
-    assert!(spdx_set.contains(&"ISC"));
-    assert!(spdx_set.contains(&"Apache-2.0"));
+    assert_findings(
+        &report,
+        &[
+            (
+                "Apache-2.0",
+                "pyproject.toml",
+                LicenseSourceKind::Metadata,
+                0.95,
+            ),
+            ("ISC", "package.json", LicenseSourceKind::Metadata, 0.95),
+            ("MIT", "Cargo.toml", LicenseSourceKind::Metadata, 0.95),
+        ],
+    );
     Ok(())
 }
 
@@ -434,17 +443,12 @@ fn findings_with_same_confidence_sorted_by_spdx_ascending() -> anyhow::Result<()
 
     let files = vec![PathBuf::from("Cargo.toml"), PathBuf::from("package.json")];
     let report = build_license_report(dir.path(), &files, &default_limits())?;
-
-    // Both metadata → same confidence 0.95 → sort by spdx ascending
-    assert_eq!(report.findings.len(), 2);
-    let [first, second] = report.findings.as_slice() else {
-        anyhow::bail!("expected two license findings");
-    };
-    assert!(
-        first.spdx <= second.spdx,
-        "same confidence should sort by spdx ascending: {} vs {}",
-        first.spdx,
-        second.spdx,
+    assert_findings(
+        &report,
+        &[
+            ("AAL", "package.json", LicenseSourceKind::Metadata, 0.95),
+            ("Zlib", "Cargo.toml", LicenseSourceKind::Metadata, 0.95),
+        ],
     );
     Ok(())
 }
@@ -679,13 +683,10 @@ fn license_finding_deserializes_from_known_json() -> anyhow::Result<()> {
 fn license_report_deserializes_from_known_json() -> anyhow::Result<()> {
     let json = r#"{"findings":[{"spdx":"Apache-2.0","confidence":0.85,"source_path":"LICENSE","source_kind":"text"}],"effective":"Apache-2.0"}"#;
     let report: LicenseReport = serde_json::from_str(json)?;
-    let first = report
-        .findings
-        .first()
-        .context("expected a license finding")?;
-    assert_eq!(report.effective.as_deref(), Some("Apache-2.0"));
-    assert_eq!(report.findings.len(), 1);
-    assert_eq!(first.source_kind, LicenseSourceKind::Text);
+    assert_findings(
+        &report,
+        &[("Apache-2.0", "LICENSE", LicenseSourceKind::Text, 0.85)],
+    );
     Ok(())
 }
 
@@ -708,16 +709,17 @@ fn effective_always_matches_first_finding() -> anyhow::Result<()> {
 
     let files = vec![PathBuf::from("Cargo.toml"), PathBuf::from("LICENSE")];
     let report = build_license_report(dir.path(), &files, &default_limits())?;
-    let first = report
-        .findings
-        .first()
-        .context("expected a license finding")?;
-
-    assert!(!report.findings.is_empty());
-    assert_eq!(
-        report.effective.as_deref(),
-        Some(first.spdx.as_str()),
-        "effective must match first finding's spdx"
+    assert_findings(
+        &report,
+        &[
+            ("MIT", "LICENSE", LicenseSourceKind::Text, 1.0),
+            (
+                "BSD-2-Clause",
+                "Cargo.toml",
+                LicenseSourceKind::Metadata,
+                0.95,
+            ),
+        ],
     );
     Ok(())
 }

@@ -8,6 +8,7 @@ use std::fs;
 use std::path::PathBuf;
 
 use crate::license::build_license_report;
+use crate::license::tests::assert_findings;
 use tempfile::tempdir;
 use tokmd_analysis_types::AnalysisLimits;
 use tokmd_analysis_types::{LicenseFinding, LicenseReport, LicenseSourceKind};
@@ -57,13 +58,10 @@ fn package_json_string_license() -> anyhow::Result<()> {
     )?;
     let files = vec![PathBuf::from("package.json")];
     let report = build_license_report(dir.path(), &files, &AnalysisLimits::default())?;
-    let first = report
-        .findings
-        .first()
-        .context("expected a license finding")?;
-    assert_eq!(report.findings.len(), 1);
-    assert_eq!(first.spdx, "ISC");
-    assert_eq!(first.source_kind, LicenseSourceKind::Metadata);
+    assert_findings(
+        &report,
+        &[("ISC", "package.json", LicenseSourceKind::Metadata, 0.95)],
+    );
     Ok(())
 }
 
@@ -78,11 +76,10 @@ fn package_json_object_license() -> anyhow::Result<()> {
     )?;
     let files = vec![PathBuf::from("package.json")];
     let report = build_license_report(dir.path(), &files, &AnalysisLimits::default())?;
-    let first = report
-        .findings
-        .first()
-        .context("expected a license finding")?;
-    assert_eq!(first.spdx, "MIT");
+    assert_findings(
+        &report,
+        &[("MIT", "package.json", LicenseSourceKind::Metadata, 0.95)],
+    );
     Ok(())
 }
 
@@ -97,12 +94,15 @@ fn pyproject_toml_detection() -> anyhow::Result<()> {
     )?;
     let files = vec![PathBuf::from("pyproject.toml")];
     let report = build_license_report(dir.path(), &files, &AnalysisLimits::default())?;
-    let first = report
-        .findings
-        .first()
-        .context("expected a license finding")?;
-    assert_eq!(report.findings.len(), 1);
-    assert_eq!(first.spdx, "BSD-3-Clause");
+    assert_findings(
+        &report,
+        &[(
+            "BSD-3-Clause",
+            "pyproject.toml",
+            LicenseSourceKind::Metadata,
+            0.95,
+        )],
+    );
     Ok(())
 }
 

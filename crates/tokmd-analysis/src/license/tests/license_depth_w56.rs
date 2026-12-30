@@ -8,6 +8,7 @@ use std::fs;
 use std::path::PathBuf;
 
 use crate::license::build_license_report;
+use crate::license::tests::assert_findings;
 use tempfile::tempdir;
 use tokmd_analysis_types::AnalysisLimits;
 use tokmd_analysis_types::{LicenseReport, LicenseSourceKind};
@@ -29,9 +30,9 @@ fn text_license_gpl3_detection() -> anyhow::Result<()> {
     fs::write(dir.path().join("LICENSE"), text)?;
     let files = vec![PathBuf::from("LICENSE")];
     let report = build_license_report(dir.path(), &files, &default_limits())?;
-    assert!(
-        report.findings.iter().any(|f| f.spdx.contains("GPL")),
-        "should detect GPL license"
+    assert_findings(
+        &report,
+        &[("GPL-3.0-or-later", "LICENSE", LicenseSourceKind::Text, 1.0)],
     );
     Ok(())
 }
@@ -147,21 +148,17 @@ fn dual_license_metadata_and_text() -> anyhow::Result<()> {
     fs::write(dir.path().join("LICENSE-MIT"), mit_text)?;
     let files = vec![PathBuf::from("Cargo.toml"), PathBuf::from("LICENSE-MIT")];
     let report = build_license_report(dir.path(), &files, &default_limits())?;
-    assert!(
-        report.findings.len() >= 2,
-        "should find both metadata and text licenses"
-    );
-    assert!(
-        report
-            .findings
-            .iter()
-            .any(|f| f.source_kind == LicenseSourceKind::Metadata)
-    );
-    assert!(
-        report
-            .findings
-            .iter()
-            .any(|f| f.source_kind == LicenseSourceKind::Text)
+    assert_findings(
+        &report,
+        &[
+            ("MIT", "LICENSE-MIT", LicenseSourceKind::Text, 1.0),
+            (
+                "MIT OR Apache-2.0",
+                "Cargo.toml",
+                LicenseSourceKind::Metadata,
+                0.95,
+            ),
+        ],
     );
     Ok(())
 }
@@ -198,7 +195,10 @@ fn pyproject_toml_poetry_section() -> anyhow::Result<()> {
     )?;
     let files = vec![PathBuf::from("pyproject.toml")];
     let report = build_license_report(dir.path(), &files, &default_limits())?;
-    assert!(report.findings.iter().any(|f| f.spdx == "MIT"));
+    assert_findings(
+        &report,
+        &[("MIT", "pyproject.toml", LicenseSourceKind::Metadata, 0.95)],
+    );
     Ok(())
 }
 
@@ -280,8 +280,18 @@ fn effective_is_highest_confidence_finding() -> anyhow::Result<()> {
     fs::write(dir.path().join("LICENSE"), mit_text)?;
     let files = vec![PathBuf::from("Cargo.toml"), PathBuf::from("LICENSE")];
     let report = build_license_report(dir.path(), &files, &default_limits())?;
-    // Metadata has 0.95 > text 0.8, so metadata effective wins
-    assert_eq!(report.effective.as_deref(), Some("Apache-2.0"));
+    assert_findings(
+        &report,
+        &[
+            (
+                "Apache-2.0",
+                "Cargo.toml",
+                LicenseSourceKind::Metadata,
+                0.95,
+            ),
+            ("MIT", "LICENSE", LicenseSourceKind::Text, 0.8),
+        ],
+    );
     Ok(())
 }
 
@@ -305,27 +315,14 @@ fn findings_sort_order() -> anyhow::Result<()> {
         PathBuf::from("package.json"),
     ];
     let report = build_license_report(dir.path(), &files, &default_limits())?;
-    assert_eq!(report.findings.len(), files.len());
-    assert_eq!(
-        report
-            .findings
-            .iter()
-            .map(|f| f.spdx.as_str())
-            .collect::<Vec<_>>(),
-        ["Apache-2.0", "ISC", "MIT"]
+    assert_findings(
+        &report,
+        &[
+            ("Apache-2.0", "LICENSE", LicenseSourceKind::Text, 1.0),
+            ("ISC", "package.json", LicenseSourceKind::Metadata, 0.95),
+            ("MIT", "Cargo.toml", LicenseSourceKind::Metadata, 0.95),
+        ],
     );
-    for [previous, next] in report.findings.array_windows() {
-        assert!(
-            previous.confidence >= next.confidence,
-            "confidence should be descending"
-        );
-        if (previous.confidence - next.confidence).abs() < f32::EPSILON {
-            assert!(
-                previous.spdx <= next.spdx,
-                "tied confidence should sort by spdx asc"
-            );
-        }
-    }
     Ok(())
 }
 
@@ -467,12 +464,13 @@ fn multiple_metadata_files() -> anyhow::Result<()> {
     )?;
     let files = vec![PathBuf::from("Cargo.toml"), PathBuf::from("package.json")];
     let report = build_license_report(dir.path(), &files, &default_limits())?;
-    assert!(
-        report.findings.len() >= 2,
-        "should detect licenses from multiple metadata files"
+    assert_findings(
+        &report,
+        &[
+            ("ISC", "package.json", LicenseSourceKind::Metadata, 0.95),
+            ("MIT", "Cargo.toml", LicenseSourceKind::Metadata, 0.95),
+        ],
     );
-    assert!(report.findings.iter().any(|f| f.spdx == "MIT"));
-    assert!(report.findings.iter().any(|f| f.spdx == "ISC"));
     Ok(())
 }
 
@@ -487,9 +485,9 @@ fn text_license_agpl3_detection() -> anyhow::Result<()> {
     fs::write(dir.path().join("LICENSE"), text)?;
     let files = vec![PathBuf::from("LICENSE")];
     let report = build_license_report(dir.path(), &files, &default_limits())?;
-    assert!(
-        report.findings.iter().any(|f| f.spdx.contains("AGPL")),
-        "should detect AGPL license"
+    assert_findings(
+        &report,
+        &[("AGPL-3.0-or-later", "LICENSE", LicenseSourceKind::Text, 1.0)],
     );
     Ok(())
 }

@@ -1,4 +1,5 @@
 use crate::license::build_license_report;
+use crate::license::tests::assert_findings;
 use anyhow::Context as _;
 use std::fs;
 use std::path::PathBuf;
@@ -248,14 +249,10 @@ fn given_package_json_string_license_then_finds_metadata() -> anyhow::Result<()>
 
     let files = vec![PathBuf::from("package.json")];
     let report = build_license_report(dir.path(), &files, &default_limits())?;
-    let first = report
-        .findings
-        .first()
-        .context("expected a license finding")?;
-
-    assert_eq!(report.findings.len(), 1);
-    assert_eq!(first.spdx, "ISC");
-    assert_eq!(first.source_kind, LicenseSourceKind::Metadata);
+    assert_findings(
+        &report,
+        &[("ISC", "package.json", LicenseSourceKind::Metadata, 0.95)],
+    );
     Ok(())
 }
 
@@ -273,13 +270,15 @@ fn given_package_json_object_license_then_finds_metadata() -> anyhow::Result<()>
 
     let files = vec![PathBuf::from("package.json")];
     let report = build_license_report(dir.path(), &files, &default_limits())?;
-    let first = report
-        .findings
-        .first()
-        .context("expected a license finding")?;
-
-    assert_eq!(report.findings.len(), 1);
-    assert_eq!(first.spdx, "BSD-2-Clause");
+    assert_findings(
+        &report,
+        &[(
+            "BSD-2-Clause",
+            "package.json",
+            LicenseSourceKind::Metadata,
+            0.95,
+        )],
+    );
     Ok(())
 }
 
@@ -297,13 +296,10 @@ fn given_pyproject_toml_project_section_then_finds_metadata() -> anyhow::Result<
 
     let files = vec![PathBuf::from("pyproject.toml")];
     let report = build_license_report(dir.path(), &files, &default_limits())?;
-    let first = report
-        .findings
-        .first()
-        .context("expected a license finding")?;
-
-    assert_eq!(report.findings.len(), 1);
-    assert_eq!(first.spdx, "MIT");
+    assert_findings(
+        &report,
+        &[("MIT", "pyproject.toml", LicenseSourceKind::Metadata, 0.95)],
+    );
     Ok(())
 }
 
@@ -321,13 +317,15 @@ fn given_pyproject_toml_poetry_section_then_finds_metadata() -> anyhow::Result<(
 
     let files = vec![PathBuf::from("pyproject.toml")];
     let report = build_license_report(dir.path(), &files, &default_limits())?;
-    let first = report
-        .findings
-        .first()
-        .context("expected a license finding")?;
-
-    assert_eq!(report.findings.len(), 1);
-    assert_eq!(first.spdx, "GPL-3.0");
+    assert_findings(
+        &report,
+        &[(
+            "GPL-3.0",
+            "pyproject.toml",
+            LicenseSourceKind::Metadata,
+            0.95,
+        )],
+    );
     Ok(())
 }
 
