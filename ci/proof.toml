@@ -3002,6 +3002,32 @@ proof = [
 mutation = true
 coverage = true
 
+# Parser, command and wizard unit tests do not run in the CLI integration targets.
+[[scope]]
+name = "cli_unit_contracts"
+kind = "rust"
+paths = [
+  "crates/tokmd/src/cli/parser.rs",
+  "crates/tokmd/src/cli/parser/analysis.rs",
+  "crates/tokmd/src/cli/parser/commands.rs",
+  "crates/tokmd/src/cli/parser/diff.rs",
+  "crates/tokmd/src/cli/parser/evidence_packet.rs",
+  "crates/tokmd/src/cli/parser/packet.rs",
+  "crates/tokmd/src/cli/parser/render.rs",
+  "crates/tokmd/src/cli/parser/syntax.rs",
+  "crates/tokmd/src/commands/check_ignore.rs",
+  "crates/tokmd/src/commands/gate/policy.rs",
+  "crates/tokmd/src/commands/render.rs",
+  "crates/tokmd/src/commands/sensor/findings.rs",
+  "crates/tokmd/src/commands/sensor/gates.rs",
+  "crates/tokmd/src/interactive/wizard.rs",
+]
+packages = ["tokmd"]
+proof = ["cargo test --locked -p tokmd --all-features --lib --verbose"]
+# tokmd_cli already covers and mutates each of these inputs.
+mutation = false
+coverage = false
+
 [[scope]]
 name = "tokmd_context_handoff"
 kind = "rust"

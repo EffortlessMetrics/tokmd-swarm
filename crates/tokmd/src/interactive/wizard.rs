@@ -455,7 +455,7 @@ mod tests {
     }
 
     #[test]
-    fn test_generate_config() {
+    fn test_generate_config() -> anyhow::Result<()> {
         let result = WizardResult {
             project_type: ProjectType::Rust,
             module_roots: vec!["crates".to_string(), "src".to_string()],
@@ -465,7 +465,7 @@ mod tests {
             write_tokeignore: true,
         };
 
-        let config = generate_toml_config(&result).expect("should generate config");
+        let config = generate_toml_config(&result)?;
 
         // Check header comment
         assert!(config.contains("# tokmd configuration"));
@@ -492,10 +492,10 @@ mod tests {
         assert!(config.contains("preset = \"receipt\""));
 
         // Verify it's valid TOML by parsing
-        let parsed: crate::cli::TomlConfig =
-            toml::from_str(&config).expect("generated config should be valid TOML");
+        let parsed: crate::cli::TomlConfig = toml::from_str(&config)?;
         assert_eq!(parsed.module.depth, Some(2));
         assert_eq!(parsed.context.budget, Some("128k".to_string()));
+        Ok(())
     }
 
     // ==================== index_to_project_type() tests ====================

@@ -2004,6 +2004,46 @@ fn analysis_report_inputs_run_full_suites_and_disabled_features() -> Result<()> 
 }
 
 #[test]
+fn cli_unit_inputs_run_the_full_library() -> Result<()> {
+    let paths = [
+        "crates/tokmd/src/cli/parser.rs",
+        "crates/tokmd/src/cli/parser/analysis.rs",
+        "crates/tokmd/src/cli/parser/commands.rs",
+        "crates/tokmd/src/cli/parser/diff.rs",
+        "crates/tokmd/src/cli/parser/evidence_packet.rs",
+        "crates/tokmd/src/cli/parser/packet.rs",
+        "crates/tokmd/src/cli/parser/render.rs",
+        "crates/tokmd/src/cli/parser/syntax.rs",
+        "crates/tokmd/src/commands/check_ignore.rs",
+        "crates/tokmd/src/commands/gate/policy.rs",
+        "crates/tokmd/src/commands/render.rs",
+        "crates/tokmd/src/commands/sensor/findings.rs",
+        "crates/tokmd/src/commands/sensor/gates.rs",
+        "crates/tokmd/src/interactive/wizard.rs",
+    ];
+    let command = "cargo test --locked -p tokmd --all-features --lib --verbose";
+    for path in paths {
+        require_proof_once(&[path], "cli_unit_contracts", command)?;
+    }
+    require_proof_once(&paths, "cli_unit_contracts", command)?;
+
+    // Keep one coverage job and one mutation command per input in the existing scope.
+    let report = affected_fixture(&paths, &workspace_root()?.join("ci/proof.toml"))?;
+    for (owner, enabled) in [("tokmd_cli", true), ("cli_unit_contracts", false)] {
+        let selected = scope(&report, owner)?;
+        ensure!(array_len(selected, "matched_files")? == paths.len());
+        ensure!(selected.get("packages") == Some(&serde_json::json!(["tokmd"])));
+        for flag in ["coverage", "mutation"] {
+            ensure!(
+                selected.get(flag).and_then(serde_json::Value::as_bool) == Some(enabled),
+                "{owner} must set {flag} to {enabled} for CLI unit inputs"
+            );
+        }
+    }
+    Ok(())
+}
+
+#[test]
 fn check_isolated_analysis_and_core_fixtures() -> Result<()> {
     let core = &["crates/tokmd-core/tests/support/git.rs"];
     require_proof_once(

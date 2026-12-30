@@ -68,12 +68,13 @@ mod tests {
     }
 
     #[test]
-    fn diff_format_serde_roundtrip() {
+    fn diff_format_serde_roundtrip() -> anyhow::Result<()> {
         for variant in [DiffFormat::Md, DiffFormat::Json] {
-            let json = serde_json::to_string(&variant).unwrap();
-            let back: DiffFormat = serde_json::from_str(&json).unwrap();
+            let json = serde_json::to_string(&variant)?;
+            let back: DiffFormat = serde_json::from_str(&json)?;
             assert_eq!(back, variant);
         }
+        Ok(())
     }
 
     #[test]

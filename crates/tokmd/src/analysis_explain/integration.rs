@@ -20,3 +20,7 @@ mod property;
 mod proptest_w56;
 #[path = "tests/snapshots.rs"]
 mod snapshots;
+
+fn required_lookup(key: &str) -> anyhow::Result<String> {
+    super::lookup(key).ok_or_else(|| anyhow::anyhow!("missing metric: {key}"))
+}

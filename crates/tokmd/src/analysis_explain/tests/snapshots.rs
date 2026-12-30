@@ -1,11 +1,13 @@
 // Snapshot tests for analysis_explain module using insta
 
-use crate::analysis_explain::{catalog, lookup};
+use super::required_lookup;
+use crate::analysis_explain::catalog;
 
-fn assert_lookup_snapshot(metric: &str) {
+fn assert_lookup_snapshot(metric: &str) -> anyhow::Result<()> {
     let snapshot_name = format!("lookup_{metric}");
-    let text = lookup(metric).unwrap_or_else(|| panic!("missing metric: {metric}"));
+    let text = required_lookup(metric)?;
     insta::assert_snapshot!(snapshot_name, text);
+    Ok(())
 }
 
 #[test]
@@ -15,7 +17,7 @@ fn snapshot_catalog_full() {
 }
 
 #[test]
-fn snapshot_lookup_metrics() {
+fn snapshot_lookup_metrics() -> anyhow::Result<()> {
     let metrics = [
         "doc_density",
         "whitespace_ratio",
@@ -48,28 +50,32 @@ fn snapshot_lookup_metrics() {
     ];
 
     for metric in metrics {
-        assert_lookup_snapshot(metric);
+        assert_lookup_snapshot(metric)?;
     }
+    Ok(())
 }
 
 // Alias lookups should produce identical output to canonical lookups
 #[test]
-fn snapshot_alias_mi_matches_maintainability_index() {
-    let canonical = lookup("maintainability_index").unwrap();
-    let via_alias = lookup("mi").unwrap();
+fn snapshot_alias_mi_matches_maintainability_index() -> anyhow::Result<()> {
+    let canonical = required_lookup("maintainability_index")?;
+    let via_alias = required_lookup("mi")?;
     assert_eq!(canonical, via_alias);
+    Ok(())
 }
 
 #[test]
-fn snapshot_alias_churn_matches_predictive_churn() {
-    let canonical = lookup("predictive_churn").unwrap();
-    let via_alias = lookup("churn").unwrap();
+fn snapshot_alias_churn_matches_predictive_churn() -> anyhow::Result<()> {
+    let canonical = required_lookup("predictive_churn")?;
+    let via_alias = required_lookup("churn")?;
     assert_eq!(canonical, via_alias);
+    Ok(())
 }
 
 #[test]
-fn snapshot_alias_entropy_matches_entropy_suspects() {
-    let canonical = lookup("entropy_suspects").unwrap();
-    let via_alias = lookup("entropy").unwrap();
+fn snapshot_alias_entropy_matches_entropy_suspects() -> anyhow::Result<()> {
+    let canonical = required_lookup("entropy_suspects")?;
+    let via_alias = required_lookup("entropy")?;
     assert_eq!(canonical, via_alias);
+    Ok(())
 }

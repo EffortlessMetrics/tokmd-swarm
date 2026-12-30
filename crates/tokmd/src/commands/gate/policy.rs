@@ -193,8 +193,8 @@ mod tests {
     }
 
     #[test]
-    fn convert_gate_rule_preserves_inline_config_contract() {
-        let converted = convert_gate_rule(&gate_rule("<=", Some("warn"))).unwrap();
+    fn convert_gate_rule_preserves_inline_config_contract() -> anyhow::Result<()> {
+        let converted = convert_gate_rule(&gate_rule("<=", Some("warn")))?;
 
         assert_eq!(converted.name, "tokens");
         assert_eq!(converted.pointer, "/derived/totals/tokens");
@@ -202,10 +202,11 @@ mod tests {
         assert_eq!(converted.value, Some(serde_json::json!(500000)));
         assert_eq!(converted.level, RuleLevel::Warn);
         assert_eq!(converted.message.as_deref(), Some("too many tokens"));
+        Ok(())
     }
 
     #[test]
-    fn parse_operator_accepts_cli_aliases() {
+    fn parse_operator_accepts_cli_aliases() -> anyhow::Result<()> {
         let cases = [
             (">", RuleOperator::Gt),
             (">=", RuleOperator::Gte),
@@ -217,8 +218,9 @@ mod tests {
         ];
 
         for (input, expected) in cases {
-            assert_eq!(parse_operator(input).unwrap(), expected);
+            assert_eq!(parse_operator(input)?, expected);
         }
+        Ok(())
     }
 
     #[test]

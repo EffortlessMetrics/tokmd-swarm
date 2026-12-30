@@ -194,7 +194,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn analysis_preset_serde_roundtrip() {
+    fn analysis_preset_serde_roundtrip() -> anyhow::Result<()> {
         for variant in [
             AnalysisPreset::Receipt,
             AnalysisPreset::Estimate,
@@ -210,26 +210,22 @@ mod tests {
             AnalysisPreset::Deep,
             AnalysisPreset::Fun,
         ] {
-            let json = serde_json::to_string(&variant).unwrap();
-            let back: AnalysisPreset = serde_json::from_str(&json).unwrap();
+            let json = serde_json::to_string(&variant)?;
+            let back: AnalysisPreset = serde_json::from_str(&json)?;
             assert_eq!(back, variant);
         }
+        Ok(())
     }
 
     #[test]
-    fn analysis_preset_uses_kebab_case() {
+    fn analysis_preset_uses_kebab_case() -> anyhow::Result<()> {
         assert_eq!(
-            serde_json::to_string(&AnalysisPreset::Receipt).unwrap(),
+            serde_json::to_string(&AnalysisPreset::Receipt)?,
             "\"receipt\""
         );
-        assert_eq!(
-            serde_json::to_string(&AnalysisPreset::Deep).unwrap(),
-            "\"deep\""
-        );
-        assert_eq!(
-            serde_json::to_string(&AnalysisPreset::BunUb).unwrap(),
-            "\"bun-ub\""
-        );
+        assert_eq!(serde_json::to_string(&AnalysisPreset::Deep)?, "\"deep\"");
+        assert_eq!(serde_json::to_string(&AnalysisPreset::BunUb)?, "\"bun-ub\"");
+        Ok(())
     }
 
     #[test]

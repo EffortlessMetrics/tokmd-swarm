@@ -134,7 +134,7 @@ mod tests {
     }
 
     #[test]
-    fn map_gates_includes_optional_items_and_reasons() {
+    fn map_gates_includes_optional_items_and_reasons() -> anyhow::Result<()> {
         let mut evidence = test_support::base_evidence();
         evidence.diff_coverage = Some(DiffCoverageGate {
             meta: test_support::sample_meta(GateStatus::Fail),
@@ -194,7 +194,7 @@ mod tests {
             .items
             .iter()
             .find(|g| g.id == "diff_coverage")
-            .expect("diff_coverage gate should exist in GateResults");
+            .ok_or_else(|| anyhow::anyhow!("diff_coverage gate should exist in GateResults"))?;
         assert_eq!(diff_gate.threshold, Some(0.8));
         assert_eq!(diff_gate.actual, Some(0.5));
 
@@ -202,10 +202,11 @@ mod tests {
             .items
             .iter()
             .find(|g| g.id == "contracts")
-            .expect("contracts gate should exist in GateResults");
+            .ok_or_else(|| anyhow::anyhow!("contracts gate should exist in GateResults"))?;
         assert_eq!(
             contracts_gate.reason.as_deref(),
             Some("2 sub-gate(s) failed")
         );
+        Ok(())
     }
 }

@@ -3,6 +3,7 @@
 //! Covers: lookup by canonical key, lookup by alias, normalization,
 //! catalog determinism, unknown keys, edge cases.
 
+use super::required_lookup;
 use crate::analysis_explain::{catalog, lookup};
 
 // ===================================================================
@@ -10,68 +11,78 @@ use crate::analysis_explain::{catalog, lookup};
 // ===================================================================
 
 #[test]
-fn lookup_doc_density() {
-    let result = lookup("doc_density").unwrap();
+fn lookup_doc_density() -> anyhow::Result<()> {
+    let result = required_lookup("doc_density")?;
     assert!(result.starts_with("doc_density:"));
     assert!(result.contains("comment"));
+    Ok(())
 }
 
 #[test]
-fn lookup_whitespace_ratio() {
-    let result = lookup("whitespace_ratio").unwrap();
+fn lookup_whitespace_ratio() -> anyhow::Result<()> {
+    let result = required_lookup("whitespace_ratio")?;
     assert!(result.starts_with("whitespace_ratio:"));
     assert!(result.contains("blank"));
+    Ok(())
 }
 
 #[test]
-fn lookup_verbosity() {
-    let result = lookup("verbosity").unwrap();
+fn lookup_verbosity() -> anyhow::Result<()> {
+    let result = required_lookup("verbosity")?;
     assert!(result.starts_with("verbosity:"));
+    Ok(())
 }
 
 #[test]
-fn lookup_test_density() {
-    let result = lookup("test_density").unwrap();
+fn lookup_test_density() -> anyhow::Result<()> {
+    let result = required_lookup("test_density")?;
     assert!(result.starts_with("test_density:"));
     assert!(result.contains("test"));
+    Ok(())
 }
 
 #[test]
-fn lookup_todo_density() {
-    let result = lookup("todo_density").unwrap();
+fn lookup_todo_density() -> anyhow::Result<()> {
+    let result = required_lookup("todo_density")?;
     assert!(result.starts_with("todo_density:"));
+    Ok(())
 }
 
 #[test]
-fn lookup_gini() {
-    let result = lookup("gini").unwrap();
+fn lookup_gini() -> anyhow::Result<()> {
+    let result = required_lookup("gini")?;
     assert!(result.starts_with("gini:"));
     assert!(result.contains("file"));
+    Ok(())
 }
 
 #[test]
-fn lookup_hotspots() {
-    let result = lookup("hotspots").unwrap();
+fn lookup_hotspots() -> anyhow::Result<()> {
+    let result = required_lookup("hotspots")?;
     assert!(result.starts_with("hotspots:"));
+    Ok(())
 }
 
 #[test]
-fn lookup_bus_factor() {
-    let result = lookup("bus_factor").unwrap();
+fn lookup_bus_factor() -> anyhow::Result<()> {
+    let result = required_lookup("bus_factor")?;
     assert!(result.starts_with("bus_factor:"));
     assert!(result.contains("author"));
+    Ok(())
 }
 
 #[test]
-fn lookup_coupling() {
-    let result = lookup("coupling").unwrap();
+fn lookup_coupling() -> anyhow::Result<()> {
+    let result = required_lookup("coupling")?;
     assert!(result.starts_with("coupling:"));
+    Ok(())
 }
 
 #[test]
-fn lookup_imports() {
-    let result = lookup("imports").unwrap();
+fn lookup_imports() -> anyhow::Result<()> {
+    let result = required_lookup("imports")?;
     assert!(result.starts_with("imports:"));
+    Ok(())
 }
 
 // ===================================================================
@@ -79,21 +90,24 @@ fn lookup_imports() {
 // ===================================================================
 
 #[test]
-fn lookup_alias_docs() {
-    let result = lookup("docs").unwrap();
+fn lookup_alias_docs() -> anyhow::Result<()> {
+    let result = required_lookup("docs")?;
     assert!(result.starts_with("doc_density:"));
+    Ok(())
 }
 
 #[test]
-fn lookup_alias_todo() {
-    let result = lookup("todo").unwrap();
+fn lookup_alias_todo() -> anyhow::Result<()> {
+    let result = required_lookup("todo")?;
     assert!(result.starts_with("todo_density:"));
+    Ok(())
 }
 
 #[test]
-fn lookup_alias_churn() {
-    let result = lookup("churn").unwrap();
+fn lookup_alias_churn() -> anyhow::Result<()> {
+    let result = required_lookup("churn")?;
     assert!(result.starts_with("predictive_churn:"));
+    Ok(())
 }
 
 // ===================================================================
@@ -101,33 +115,38 @@ fn lookup_alias_churn() {
 // ===================================================================
 
 #[test]
-fn lookup_normalizes_dashes() {
-    let result = lookup("doc-density").unwrap();
+fn lookup_normalizes_dashes() -> anyhow::Result<()> {
+    let result = required_lookup("doc-density")?;
     assert!(result.starts_with("doc_density:"));
+    Ok(())
 }
 
 #[test]
-fn lookup_normalizes_spaces() {
-    let result = lookup("doc density").unwrap();
+fn lookup_normalizes_spaces() -> anyhow::Result<()> {
+    let result = required_lookup("doc density")?;
     assert!(result.starts_with("doc_density:"));
+    Ok(())
 }
 
 #[test]
-fn lookup_normalizes_case() {
-    let result = lookup("DOC_DENSITY").unwrap();
+fn lookup_normalizes_case() -> anyhow::Result<()> {
+    let result = required_lookup("DOC_DENSITY")?;
     assert!(result.starts_with("doc_density:"));
+    Ok(())
 }
 
 #[test]
-fn lookup_normalizes_dots() {
-    let result = lookup("doc.density").unwrap();
+fn lookup_normalizes_dots() -> anyhow::Result<()> {
+    let result = required_lookup("doc.density")?;
     assert!(result.starts_with("doc_density:"));
+    Ok(())
 }
 
 #[test]
-fn lookup_normalizes_leading_trailing_whitespace() {
-    let result = lookup("  doc_density  ").unwrap();
+fn lookup_normalizes_leading_trailing_whitespace() -> anyhow::Result<()> {
+    let result = required_lookup("  doc_density  ")?;
     assert!(result.starts_with("doc_density:"));
+    Ok(())
 }
 
 // ===================================================================

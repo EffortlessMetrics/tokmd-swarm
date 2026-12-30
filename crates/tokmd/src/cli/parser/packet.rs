@@ -89,21 +89,24 @@ mod tests {
     use super::*;
     use crate::cli::parser::{Cli, Commands};
 
-    fn parse_generate(args: &[&str]) -> PacketGenerateArgs {
+    fn parse_generate(args: &[&str]) -> anyhow::Result<PacketGenerateArgs> {
         let mut argv = vec!["tokmd", "packet", "generate"];
         argv.extend_from_slice(args);
-        let cli = Cli::try_parse_from(argv).unwrap();
-        match cli.command.unwrap() {
+        let cli = Cli::try_parse_from(argv)?;
+        match cli
+            .command
+            .ok_or_else(|| anyhow::anyhow!("expected a parsed subcommand"))?
+        {
             Commands::Packet(packet) => match packet.command {
-                PacketCommand::Generate(args) => args,
+                PacketCommand::Generate(args) => Ok(args),
             },
-            other => panic!("unexpected command: {other:?}"),
+            other => anyhow::bail!("unexpected command: {other:?}"),
         }
     }
 
     #[test]
-    fn generate_defaults_match_evidence_packet_contract() {
-        let args = parse_generate(&["src/runtime/api"]);
+    fn generate_defaults_match_evidence_packet_contract() -> anyhow::Result<()> {
+        let args = parse_generate(&["src/runtime/api"])?;
         assert_eq!(args.preset, AnalysisPreset::BunUb);
         assert_eq!(args.base, "origin/main");
         assert_eq!(args.head, "HEAD");
@@ -111,18 +114,21 @@ mod tests {
         assert_eq!(args.context_budget, DEFAULT_PACKET_CONTEXT_BUDGET);
         assert_eq!(args.paths, vec![PathBuf::from("src/runtime/api")]);
         assert!(args.want_syntax());
+        Ok(())
     }
 
     #[test]
-    fn generate_no_syntax_disables_syntax() {
-        let args = parse_generate(&["--no-syntax", "src/runtime/api"]);
+    fn generate_no_syntax_disables_syntax() -> anyhow::Result<()> {
+        let args = parse_generate(&["--no-syntax", "src/runtime/api"])?;
         assert!(!args.want_syntax());
+        Ok(())
     }
 
     #[test]
-    fn generate_explicit_syntax_keeps_syntax() {
-        let args = parse_generate(&["--syntax", "src/runtime/api"]);
+    fn generate_explicit_syntax_keeps_syntax() -> anyhow::Result<()> {
+        let args = parse_generate(&["--syntax", "src/runtime/api"])?;
         assert!(args.want_syntax());
+        Ok(())
     }
 
     #[test]
@@ -131,11 +137,12 @@ mod tests {
     }
 
     #[test]
-    fn generate_accepts_canonical_and_legacy_output_directory_flags() {
+    fn generate_accepts_canonical_and_legacy_output_directory_flags() -> anyhow::Result<()> {
         for flag in ["--output-dir", "--out"] {
-            let args = parse_generate(&[flag, "custom", "src/runtime/api"]);
+            let args = parse_generate(&[flag, "custom", "src/runtime/api"])?;
             assert_eq!(args.out, PathBuf::from("custom"));
         }
+        Ok(())
     }
 
     #[test]

@@ -173,23 +173,25 @@ mod tests {
     use tokmd_types::{PacketPresetInput, TOKMD_PACKETS_SCHEMA};
 
     #[test]
-    fn load_manifest_rejects_schema_validation_failure() {
-        let dir = tempfile::tempdir().unwrap();
+    fn load_manifest_rejects_schema_validation_failure() -> anyhow::Result<()> {
+        let dir = tempfile::tempdir()?;
         fs::write(
             dir.path().join(MANIFEST_NAME),
             r#"{"schema":"tokmd.packets/v0","non_claims":[]}"#,
-        )
-        .unwrap();
-        let err = load_manifest(dir.path()).unwrap_err();
+        )?;
+        let err = load_manifest(dir.path())
+            .err()
+            .ok_or_else(|| anyhow::anyhow!("invalid schema unexpectedly loaded"))?;
         assert!(
             err.to_string().contains("failed schema validation"),
             "unexpected error: {err}"
         );
+        Ok(())
     }
 
     #[test]
-    fn load_manifest_reads_bundle_file() {
-        let dir = tempfile::tempdir().unwrap();
+    fn load_manifest_reads_bundle_file() -> anyhow::Result<()> {
+        let dir = tempfile::tempdir()?;
         let manifest = TokmdPacketsManifest {
             schema: TOKMD_PACKETS_SCHEMA.into(),
             producer: None,
@@ -207,16 +209,16 @@ mod tests {
         };
         fs::write(
             dir.path().join(MANIFEST_NAME),
-            serde_json::to_string(&manifest).unwrap(),
-        )
-        .unwrap();
-        let loaded = load_manifest(dir.path()).unwrap();
+            serde_json::to_string(&manifest)?,
+        )?;
+        let loaded = load_manifest(dir.path())?;
         assert_eq!(loaded.schema, TOKMD_PACKETS_SCHEMA);
+        Ok(())
     }
 
     #[test]
-    fn load_bundle_ingests_manual_candidates_when_present() {
-        let dir = tempfile::tempdir().unwrap();
+    fn load_bundle_ingests_manual_candidates_when_present() -> anyhow::Result<()> {
+        let dir = tempfile::tempdir()?;
         let manifest = TokmdPacketsManifest {
             schema: TOKMD_PACKETS_SCHEMA.into(),
             producer: None,
@@ -227,16 +229,15 @@ mod tests {
         };
         fs::write(
             dir.path().join(MANIFEST_NAME),
-            serde_json::to_string(&manifest).unwrap(),
-        )
-        .unwrap();
+            serde_json::to_string(&manifest)?,
+        )?;
         fs::write(
             dir.path().join(MANUAL_CANDIDATES_FILE),
             r#"{"schema_version":"manual-candidates/v1","candidates":[{"id":"seed-9","title":"fixture"}]}"#,
-        )
-        .unwrap();
+        )?;
 
-        let bundle = load_bundle(dir.path()).unwrap();
+        let bundle = load_bundle(dir.path())?;
         assert!(bundle.siblings.manual_candidates.is_some());
+        Ok(())
     }
 }
