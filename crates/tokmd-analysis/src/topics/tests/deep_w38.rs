@@ -54,16 +54,24 @@ fn score_zero_tf_produces_zero_score() {
 }
 
 #[test]
-fn single_module_idf_is_ln2_plus_one() {
-    // With module_count=1 and df=1: idf = ln((1+1)/(1+1)) + 1 = ln(1) + 1 = 1.0
+fn single_module_idf_is_ln2_plus_one() -> anyhow::Result<()> {
+    // The login term appears in one of three files, for IDF = ln(4/2) + 1.
     let rows = vec![
         make_row("crates/auth/login.rs", "crates/auth", "Rust", 50),
         make_row("crates/auth/token.rs", "crates/auth", "Rust", 50),
+        make_row("crates/auth/logout.rs", "crates/auth", "Rust", 50),
     ];
     let export = make_export(rows, vec![]);
     let topics = build_topic_clouds(&export);
-    // Only 1 module → idf=1.0, so score = tf * 1.0
     assert_eq!(topics.per_module.len(), 1);
+    let login = topics
+        .overall
+        .iter()
+        .find(|t| t.term == "login")
+        .context("login")?;
+    assert_eq!((login.tf, login.df), (50, 1));
+    assert!((login.score - 50.0 * (1.0 + 2.0_f64.ln())).abs() < 1e-10);
+    Ok(())
 }
 
 #[test]
@@ -354,7 +362,7 @@ fn ties_broken_by_term_name_ascending() -> anyhow::Result<()> {
         .per_module
         .get("mod_a")
         .context("expected mod_a module topics")?;
-    // All have same tf and df (each appears once, df=1, module_count=1)
+    // The three filenames have equal counts and each occurs in one file.
     // Verify alphabetical tiebreak
     for [prev, next] in mod_a.array_windows() {
         if (prev.score - next.score).abs() < 1e-10 {

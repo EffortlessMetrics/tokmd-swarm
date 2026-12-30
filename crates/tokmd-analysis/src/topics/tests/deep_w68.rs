@@ -414,7 +414,7 @@ fn per_module_scores_sorted_descending() -> anyhow::Result<()> {
 fn idf_boosts_rare_terms_same_tf() -> anyhow::Result<()> {
     // Both terms appear in 1 file each within same module.
     // "rare" appears in 1 file (df=1), "spread" in 2 files (df=2).
-    // Same module means same module_count=1 for scoring.
+    // Both scores use the same three files for IDF.
     // Use per-module to compare terms with same tf but different df.
     let data = export(
         vec![

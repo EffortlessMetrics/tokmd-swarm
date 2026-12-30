@@ -117,7 +117,7 @@ fn df_counts_files_not_occurrences() -> anyhow::Result<()> {
 
 #[test]
 fn idf_formula_verified() -> anyhow::Result<()> {
-    // Single module, single file → module_count=1, df=1
+    // A single file contributes one document.
     let data = export(vec![row("api/handler.rs", "api", 1)], &[]);
     let clouds = build_topic_clouds(&data);
     let term = clouds
@@ -125,7 +125,7 @@ fn idf_formula_verified() -> anyhow::Result<()> {
         .iter()
         .find(|t| t.term == "handler")
         .context("expected handler entry")?;
-    // tf=1 (weight=max(1,1)=1), df=1, module_count=1
+    // tf=1 (weight=max(1,1)=1), df=1, document_count=1
     // idf = ln((1+1)/(1+1)) + 1 = ln(1) + 1 = 0 + 1 = 1.0
     // score = tf * idf = 1 * 1.0 = 1.0
     let expected = 1.0f64;

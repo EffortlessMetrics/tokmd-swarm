@@ -118,7 +118,7 @@ fn ubiquitous_term_has_lower_idf_than_rare_term() -> anyhow::Result<()> {
     let clouds = build_topic_clouds(&data);
 
     // In mod_0, both "common" and "rare" have tf=50 (same weight).
-    // "rare" has df=1 module vs "common" df=5 modules → rare has higher IDF.
+    // "rare" occurs in one file and "common" in five, so "rare" has higher IDF.
     let m0 = clouds
         .per_module
         .get("mod_0")
@@ -149,13 +149,14 @@ fn top_k_preserves_highest_scoring_terms() -> anyhow::Result<()> {
     let clouds = build_topic_clouds(&data);
 
     let m_terms = clouds.per_module.get("m").context("module 'm'")?;
-    assert!(m_terms.len() <= 8);
-
-    // The highest-scoring term should be term19 (weight=2000)
-    // since all terms have the same IDF (single module)
+    // The directory appears in all 20 files. The filenames each appear once.
+    let shared = m_terms.first().context("expected shared directory")?;
+    assert_eq!((shared.tf, shared.df, shared.score), (21_000, 20, 21_000.0));
     assert_eq!(
-        m_terms[0].term, "term19",
-        "highest-weight term should rank first"
+        m_terms.iter().map(|t| t.term.as_str()).collect::<Vec<_>>(),
+        [
+            "m", "term19", "term18", "term17", "term16", "term15", "term14", "term13"
+        ]
     );
     Ok(())
 }
