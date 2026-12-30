@@ -2329,6 +2329,112 @@ reason = "Changes to release preflight must exercise the workflow shell and the 
 mutation = false
 coverage = false
 
+# The shared schema, cockpit and context filters remain in effect. A
+# substring filter can omit tests even when it matches the file name.
+[[scope]]
+name = "types_unit_tests"
+kind = "rust"
+paths = [
+  "crates/tokmd-types/src/evidence_packet.rs",
+  "crates/tokmd-types/src/inventory.rs",
+  "crates/tokmd-types/src/lib.rs",
+]
+packages = ["tokmd-types"]
+proof = [
+  "cargo test --locked -p tokmd-types --all-features --lib --verbose",
+]
+mutation = false
+coverage = false
+
+[[scope]]
+name = "types_receipt_tests"
+kind = "rust"
+paths = [
+  "crates/tokmd-types/tests/bdd.rs",
+  "crates/tokmd-types/tests/bdd_deep.rs",
+  "crates/tokmd-types/tests/contract_expansion.rs",
+  "crates/tokmd-types/tests/deep_types_w49.rs",
+  "crates/tokmd-types/tests/deep_w38.rs",
+  "crates/tokmd-types/tests/edge_cases_w50.rs",
+  "crates/tokmd-types/tests/exhaustive_w72.rs",
+  "crates/tokmd-types/tests/mutation_coverage_w50.rs",
+  "crates/tokmd-types/tests/types_contract_w64.rs",
+]
+packages = ["tokmd-types"]
+proof = [
+  "cargo test --locked -p tokmd-types --all-features --test bdd --test bdd_deep --test contract_expansion --test deep_types_w49 --test deep_w38 --test edge_cases_w50 --test exhaustive_w72 --test mutation_coverage_w50 --test types_contract_w64 --verbose",
+]
+mutation = false
+coverage = false
+
+[[scope]]
+name = "types_context_tests"
+kind = "rust"
+paths = [
+  "crates/tokmd-types/tests/bdd_context_handoff.rs",
+  "crates/tokmd-types/tests/cockpit_tests.rs",
+  "crates/tokmd-types/tests/context_handoff_deep.rs",
+  "crates/tokmd-types/tests/context_types_w73.rs",
+  "crates/tokmd-types/tests/context_w42.rs",
+  "crates/tokmd-types/tests/deep_context_types_w47.rs",
+  "crates/tokmd-types/tests/handoff_context_deep.rs",
+  "crates/tokmd-types/tests/handoff_tests.rs",
+]
+packages = ["tokmd-types"]
+proof = [
+  "cargo test --locked -p tokmd-types --all-features --test bdd_context_handoff --test cockpit_tests --test context_handoff_deep --test context_types_w73 --test context_w42 --test deep_context_types_w47 --test handoff_context_deep --test handoff_tests --verbose",
+]
+mutation = false
+coverage = false
+
+[[scope]]
+name = "types_serialization_tests"
+kind = "rust"
+paths = [
+  "crates/tokmd-types/tests/determinism_props.rs",
+  "crates/tokmd-types/tests/determinism_w66.rs",
+  "crates/tokmd-types/tests/properties.rs",
+  "crates/tokmd-types/tests/serde_compat.rs",
+  "crates/tokmd-types/tests/serde_compat_v2.rs",
+]
+packages = ["tokmd-types"]
+proof = [
+  "cargo test --locked -p tokmd-types --all-features --test determinism_props --test determinism_w66 --test properties --test serde_compat --test serde_compat_v2 --verbose",
+]
+mutation = false
+coverage = false
+
+[[scope]]
+name = "types_schema_tests"
+kind = "rust"
+paths = [
+  "crates/tokmd-types/tests/schema_compliance_w53.rs",
+  "crates/tokmd-types/tests/schema_contract.rs",
+  "crates/tokmd-types/tests/schema_contract_w66.rs",
+  "crates/tokmd-types/tests/schema_validation.rs",
+]
+packages = ["tokmd-types"]
+proof = [
+  "cargo test --locked -p tokmd-types --all-features --test schema_compliance_w53 --test schema_contract --test schema_contract_w66 --test schema_validation --verbose",
+]
+mutation = false
+coverage = false
+
+[[scope]]
+name = "types_schema_documentation"
+kind = "rust"
+paths = [
+  "crates/tokmd-types/tests/schema_doc_sync.rs",
+  "CLAUDE.md",
+  "docs/SCHEMA.md",
+]
+packages = ["tokmd-types"]
+proof = [
+  "cargo test --locked -p tokmd-types --all-features --test schema_doc_sync --verbose",
+]
+mutation = false
+coverage = false
+
 [[scope]]
 name = "schema_contracts"
 kind = "rust"

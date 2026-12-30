@@ -206,39 +206,42 @@ fn diff_totals_default_all_zero() {
 // ── JSON serialization round-trips ───────────────────────────────────────
 
 #[test]
-fn lang_receipt_json_roundtrip() {
+fn lang_receipt_json_roundtrip() -> serde_json::Result<()> {
     let receipt = sample_lang_receipt();
-    let json = serde_json::to_string(&receipt).unwrap();
-    let back: LangReceipt = serde_json::from_str(&json).unwrap();
+    let json = serde_json::to_string(&receipt)?;
+    let back: LangReceipt = serde_json::from_str(&json)?;
     assert_eq!(back.schema_version, SCHEMA_VERSION);
     assert_eq!(back.mode, "lang");
     assert_eq!(back.report.rows.len(), 1);
     assert_eq!(back.report.rows[0].lang, "Rust");
+    Ok(())
 }
 
 #[test]
-fn module_receipt_json_roundtrip() {
+fn module_receipt_json_roundtrip() -> serde_json::Result<()> {
     let receipt = sample_module_receipt();
-    let json = serde_json::to_string(&receipt).unwrap();
-    let back: ModuleReceipt = serde_json::from_str(&json).unwrap();
+    let json = serde_json::to_string(&receipt)?;
+    let back: ModuleReceipt = serde_json::from_str(&json)?;
     assert_eq!(back.schema_version, SCHEMA_VERSION);
     assert_eq!(back.mode, "module");
     assert_eq!(back.report.rows.len(), 1);
+    Ok(())
 }
 
 #[test]
-fn export_receipt_json_roundtrip() {
+fn export_receipt_json_roundtrip() -> serde_json::Result<()> {
     let receipt = sample_export_receipt();
-    let json = serde_json::to_string(&receipt).unwrap();
-    let back: ExportReceipt = serde_json::from_str(&json).unwrap();
+    let json = serde_json::to_string(&receipt)?;
+    let back: ExportReceipt = serde_json::from_str(&json)?;
     assert_eq!(back.schema_version, SCHEMA_VERSION);
     assert_eq!(back.mode, "export");
     assert_eq!(back.data.rows.len(), 1);
     assert_eq!(back.data.rows[0].path, "src/lib.rs");
+    Ok(())
 }
 
 #[test]
-fn diff_receipt_json_roundtrip() {
+fn diff_receipt_json_roundtrip() -> serde_json::Result<()> {
     let receipt = DiffReceipt {
         schema_version: SCHEMA_VERSION,
         generated_at_ms: 1_700_000_000_000,
@@ -249,84 +252,76 @@ fn diff_receipt_json_roundtrip() {
         diff_rows: vec![],
         totals: DiffTotals::default(),
     };
-    let json = serde_json::to_string(&receipt).unwrap();
-    let back: DiffReceipt = serde_json::from_str(&json).unwrap();
+    let json = serde_json::to_string(&receipt)?;
+    let back: DiffReceipt = serde_json::from_str(&json)?;
     assert_eq!(back.schema_version, SCHEMA_VERSION);
     assert_eq!(back.from_source, "v1.0");
     assert_eq!(back.to_source, "v2.0");
+    Ok(())
 }
 
 // ── schema_version field appears in serialized output ────────────────────
 
 #[test]
-fn schema_version_field_in_lang_json() {
+fn schema_version_field_in_lang_json() -> serde_json::Result<()> {
     let receipt = sample_lang_receipt();
-    let json = serde_json::to_string(&receipt).unwrap();
-    let v: Value = serde_json::from_str(&json).unwrap();
+    let json = serde_json::to_string(&receipt)?;
+    let v: Value = serde_json::from_str(&json)?;
     assert_eq!(v["schema_version"], SCHEMA_VERSION);
+    Ok(())
 }
 
 #[test]
-fn schema_version_field_in_module_json() {
+fn schema_version_field_in_module_json() -> serde_json::Result<()> {
     let receipt = sample_module_receipt();
-    let json = serde_json::to_string(&receipt).unwrap();
-    let v: Value = serde_json::from_str(&json).unwrap();
+    let json = serde_json::to_string(&receipt)?;
+    let v: Value = serde_json::from_str(&json)?;
     assert_eq!(v["schema_version"], SCHEMA_VERSION);
+    Ok(())
 }
 
 #[test]
-fn schema_version_field_in_export_json() {
+fn schema_version_field_in_export_json() -> serde_json::Result<()> {
     let receipt = sample_export_receipt();
-    let json = serde_json::to_string(&receipt).unwrap();
-    let v: Value = serde_json::from_str(&json).unwrap();
+    let json = serde_json::to_string(&receipt)?;
+    let v: Value = serde_json::from_str(&json)?;
     assert_eq!(v["schema_version"], SCHEMA_VERSION);
+    Ok(())
 }
 
 // ── Enum serde stability ─────────────────────────────────────────────────
 
 #[test]
-fn children_mode_serde_values() {
+fn children_mode_serde_values() -> serde_json::Result<()> {
     assert_eq!(
-        serde_json::to_string(&ChildrenMode::Collapse).unwrap(),
+        serde_json::to_string(&ChildrenMode::Collapse)?,
         "\"collapse\""
     );
     assert_eq!(
-        serde_json::to_string(&ChildrenMode::Separate).unwrap(),
+        serde_json::to_string(&ChildrenMode::Separate)?,
         "\"separate\""
     );
+    Ok(())
 }
 
 #[test]
-fn export_format_serde_values() {
+fn export_format_serde_values() -> serde_json::Result<()> {
+    assert_eq!(serde_json::to_string(&ExportFormat::Jsonl)?, "\"jsonl\"");
+    assert_eq!(serde_json::to_string(&ExportFormat::Csv)?, "\"csv\"");
+    assert_eq!(serde_json::to_string(&ExportFormat::Json)?, "\"json\"");
     assert_eq!(
-        serde_json::to_string(&ExportFormat::Jsonl).unwrap(),
-        "\"jsonl\""
-    );
-    assert_eq!(
-        serde_json::to_string(&ExportFormat::Csv).unwrap(),
-        "\"csv\""
-    );
-    assert_eq!(
-        serde_json::to_string(&ExportFormat::Json).unwrap(),
-        "\"json\""
-    );
-    assert_eq!(
-        serde_json::to_string(&ExportFormat::Cyclonedx).unwrap(),
+        serde_json::to_string(&ExportFormat::Cyclonedx)?,
         "\"cyclonedx\""
     );
+    Ok(())
 }
 
 #[test]
-fn redact_mode_serde_values() {
-    assert_eq!(
-        serde_json::to_string(&RedactMode::None).unwrap(),
-        "\"none\""
-    );
-    assert_eq!(
-        serde_json::to_string(&RedactMode::Paths).unwrap(),
-        "\"paths\""
-    );
-    assert_eq!(serde_json::to_string(&RedactMode::All).unwrap(), "\"all\"");
+fn redact_mode_serde_values() -> serde_json::Result<()> {
+    assert_eq!(serde_json::to_string(&RedactMode::None)?, "\"none\"");
+    assert_eq!(serde_json::to_string(&RedactMode::Paths)?, "\"paths\"");
+    assert_eq!(serde_json::to_string(&RedactMode::All)?, "\"all\"");
+    Ok(())
 }
 
 // ── Property tests ───────────────────────────────────────────────────────
@@ -406,8 +401,8 @@ mod properties {
     proptest! {
         #[test]
         fn receipt_json_roundtrip(receipt in arb_lang_receipt()) {
-            let json = serde_json::to_string(&receipt).unwrap();
-            let back: LangReceipt = serde_json::from_str(&json).unwrap();
+            let json = serde_json::to_string(&receipt)?;
+            let back: LangReceipt = serde_json::from_str(&json)?;
             prop_assert_eq!(back.schema_version, SCHEMA_VERSION);
             prop_assert_eq!(back.report.rows.len(), receipt.report.rows.len());
         }

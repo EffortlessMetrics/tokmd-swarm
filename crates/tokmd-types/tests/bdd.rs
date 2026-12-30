@@ -62,7 +62,7 @@ fn lang_row_construction_and_field_access() {
 }
 
 #[test]
-fn lang_row_serialized_fields_match_expected() {
+fn lang_row_serialized_fields_match_expected() -> serde_json::Result<()> {
     // Given a LangRow with known values
     let row = LangRow {
         lang: "Python".to_string(),
@@ -75,7 +75,7 @@ fn lang_row_serialized_fields_match_expected() {
     };
 
     // When serialized to JSON
-    let value: serde_json::Value = serde_json::to_value(row).unwrap();
+    let value: serde_json::Value = serde_json::to_value(row)?;
 
     // Then fields match expected values
     assert_eq!(value["lang"], "Python");
@@ -85,6 +85,7 @@ fn lang_row_serialized_fields_match_expected() {
     assert_eq!(value["bytes"], 4096);
     assert_eq!(value["tokens"], 1024);
     assert_eq!(value["avg_lines"], 50);
+    Ok(())
 }
 
 #[test]
@@ -127,7 +128,7 @@ fn module_row_construction_and_field_access() {
 }
 
 #[test]
-fn module_row_serde_roundtrip() {
+fn module_row_serde_roundtrip() -> serde_json::Result<()> {
     let row = ModuleRow {
         module: "crates/core".to_string(),
         code: 999,
@@ -138,9 +139,10 @@ fn module_row_serde_roundtrip() {
         avg_lines: 150,
     };
 
-    let json = serde_json::to_string(&row).unwrap();
-    let parsed: ModuleRow = serde_json::from_str(&json).unwrap();
+    let json = serde_json::to_string(&row)?;
+    let parsed: ModuleRow = serde_json::from_str(&json)?;
     assert_eq!(row, parsed);
+    Ok(())
 }
 
 // =============================================================================
@@ -187,7 +189,7 @@ fn file_row_construction_with_child_kind() {
 }
 
 #[test]
-fn file_row_serde_roundtrip() {
+fn file_row_serde_roundtrip() -> serde_json::Result<()> {
     let row = FileRow {
         path: "lib/utils.py".to_string(),
         module: "lib".to_string(),
@@ -201,9 +203,10 @@ fn file_row_serde_roundtrip() {
         tokens: 1_250,
     };
 
-    let json = serde_json::to_string(&row).unwrap();
-    let parsed: FileRow = serde_json::from_str(&json).unwrap();
+    let json = serde_json::to_string(&row)?;
+    let parsed: FileRow = serde_json::from_str(&json)?;
     assert_eq!(row, parsed);
+    Ok(())
 }
 
 // =============================================================================
@@ -211,7 +214,7 @@ fn file_row_serde_roundtrip() {
 // =============================================================================
 
 #[test]
-fn export_row_json_field_order_is_stable() {
+fn export_row_json_field_order_is_stable() -> serde_json::Result<()> {
     // Given a FileRow used as an export row
     let row = FileRow {
         path: "a.rs".to_string(),
@@ -227,7 +230,7 @@ fn export_row_json_field_order_is_stable() {
     };
 
     // When serialized
-    let value: serde_json::Value = serde_json::to_value(row).unwrap();
+    let value: serde_json::Value = serde_json::to_value(row)?;
 
     // Then all expected fields exist
     assert!(value.get("path").is_some());
@@ -240,6 +243,7 @@ fn export_row_json_field_order_is_stable() {
     assert!(value.get("lines").is_some());
     assert!(value.get("bytes").is_some());
     assert!(value.get("tokens").is_some());
+    Ok(())
 }
 
 // =============================================================================
@@ -271,7 +275,8 @@ fn context_file_row_effective_tokens_none_when_full() {
 }
 
 #[test]
-fn context_file_row_effective_tokens_some_when_head_tail() {
+fn context_file_row_effective_tokens_some_when_head_tail() -> Result<(), Box<dyn std::error::Error>>
+{
     // Given a ContextFileRow with HeadTail policy
     let row = ContextFileRow {
         path: "big_file.rs".to_string(),
@@ -291,11 +296,12 @@ fn context_file_row_effective_tokens_some_when_head_tail() {
 
     // Then effective_tokens is less than tokens
     assert_eq!(row.effective_tokens, Some(2_000));
-    assert!(row.effective_tokens.unwrap() < row.tokens);
+    assert!(row.effective_tokens.ok_or("missing effective_tokens")? < row.tokens);
+    Ok(())
 }
 
 #[test]
-fn context_file_row_skip_policy_serializes_correctly() {
+fn context_file_row_skip_policy_serializes_correctly() -> serde_json::Result<()> {
     let row = ContextFileRow {
         path: "vendor/lib.min.js".to_string(),
         module: "vendor".to_string(),
@@ -312,14 +318,15 @@ fn context_file_row_skip_policy_serializes_correctly() {
         classifications: vec![FileClassification::Minified, FileClassification::Vendored],
     };
 
-    let json = serde_json::to_string(&row).unwrap();
+    let json = serde_json::to_string(&row)?;
     assert!(json.contains("\"skip\""));
     assert!(json.contains("\"minified\""));
     assert!(json.contains("\"vendored\""));
+    Ok(())
 }
 
 #[test]
-fn context_file_row_default_policy_omitted_in_json() {
+fn context_file_row_default_policy_omitted_in_json() -> serde_json::Result<()> {
     // Given a ContextFileRow with default (Full) policy
     let row = ContextFileRow {
         path: "main.rs".to_string(),
@@ -338,7 +345,7 @@ fn context_file_row_default_policy_omitted_in_json() {
     };
 
     // When serialized
-    let json = serde_json::to_string(&row).unwrap();
+    let json = serde_json::to_string(&row)?;
 
     // Then skip_serializing_if omits default policy and empty fields
     assert!(
@@ -361,6 +368,7 @@ fn context_file_row_default_policy_omitted_in_json() {
         !json.contains("\"rank_reason\""),
         "Empty rank_reason should be skipped"
     );
+    Ok(())
 }
 
 // =============================================================================
@@ -456,69 +464,56 @@ fn diff_totals_default_is_zero() {
 // =============================================================================
 
 #[test]
-fn file_kind_serializes_as_snake_case() {
-    assert_eq!(
-        serde_json::to_string(&FileKind::Parent).unwrap(),
-        "\"parent\""
-    );
-    assert_eq!(
-        serde_json::to_string(&FileKind::Child).unwrap(),
-        "\"child\""
-    );
+fn file_kind_serializes_as_snake_case() -> serde_json::Result<()> {
+    assert_eq!(serde_json::to_string(&FileKind::Parent)?, "\"parent\"");
+    assert_eq!(serde_json::to_string(&FileKind::Child)?, "\"child\"");
+    Ok(())
 }
 
 #[test]
-fn children_mode_serializes_as_kebab_case() {
+fn children_mode_serializes_as_kebab_case() -> serde_json::Result<()> {
     assert_eq!(
-        serde_json::to_string(&ChildrenMode::Collapse).unwrap(),
+        serde_json::to_string(&ChildrenMode::Collapse)?,
         "\"collapse\""
     );
     assert_eq!(
-        serde_json::to_string(&ChildrenMode::Separate).unwrap(),
+        serde_json::to_string(&ChildrenMode::Separate)?,
         "\"separate\""
     );
+    Ok(())
 }
 
 #[test]
-fn child_include_mode_serializes_as_kebab_case() {
+fn child_include_mode_serializes_as_kebab_case() -> serde_json::Result<()> {
     assert_eq!(
-        serde_json::to_string(&ChildIncludeMode::Separate).unwrap(),
+        serde_json::to_string(&ChildIncludeMode::Separate)?,
         "\"separate\""
     );
     assert_eq!(
-        serde_json::to_string(&ChildIncludeMode::ParentsOnly).unwrap(),
+        serde_json::to_string(&ChildIncludeMode::ParentsOnly)?,
         "\"parents-only\""
     );
+    Ok(())
 }
 
 #[test]
-fn table_format_serializes_as_kebab_case() {
-    assert_eq!(serde_json::to_string(&TableFormat::Md).unwrap(), "\"md\"");
-    assert_eq!(serde_json::to_string(&TableFormat::Tsv).unwrap(), "\"tsv\"");
-    assert_eq!(
-        serde_json::to_string(&TableFormat::Json).unwrap(),
-        "\"json\""
-    );
+fn table_format_serializes_as_kebab_case() -> serde_json::Result<()> {
+    assert_eq!(serde_json::to_string(&TableFormat::Md)?, "\"md\"");
+    assert_eq!(serde_json::to_string(&TableFormat::Tsv)?, "\"tsv\"");
+    assert_eq!(serde_json::to_string(&TableFormat::Json)?, "\"json\"");
+    Ok(())
 }
 
 #[test]
-fn export_format_serializes_as_kebab_case() {
+fn export_format_serializes_as_kebab_case() -> serde_json::Result<()> {
+    assert_eq!(serde_json::to_string(&ExportFormat::Csv)?, "\"csv\"");
+    assert_eq!(serde_json::to_string(&ExportFormat::Jsonl)?, "\"jsonl\"");
+    assert_eq!(serde_json::to_string(&ExportFormat::Json)?, "\"json\"");
     assert_eq!(
-        serde_json::to_string(&ExportFormat::Csv).unwrap(),
-        "\"csv\""
-    );
-    assert_eq!(
-        serde_json::to_string(&ExportFormat::Jsonl).unwrap(),
-        "\"jsonl\""
-    );
-    assert_eq!(
-        serde_json::to_string(&ExportFormat::Json).unwrap(),
-        "\"json\""
-    );
-    assert_eq!(
-        serde_json::to_string(&ExportFormat::Cyclonedx).unwrap(),
+        serde_json::to_string(&ExportFormat::Cyclonedx)?,
         "\"cyclonedx\""
     );
+    Ok(())
 }
 
 #[test]
@@ -527,28 +522,18 @@ fn config_mode_default_is_auto() {
 }
 
 #[test]
-fn config_mode_serializes_as_kebab_case() {
-    assert_eq!(
-        serde_json::to_string(&ConfigMode::Auto).unwrap(),
-        "\"auto\""
-    );
-    assert_eq!(
-        serde_json::to_string(&ConfigMode::None).unwrap(),
-        "\"none\""
-    );
+fn config_mode_serializes_as_kebab_case() -> serde_json::Result<()> {
+    assert_eq!(serde_json::to_string(&ConfigMode::Auto)?, "\"auto\"");
+    assert_eq!(serde_json::to_string(&ConfigMode::None)?, "\"none\"");
+    Ok(())
 }
 
 #[test]
-fn redact_mode_serializes_as_kebab_case() {
-    assert_eq!(
-        serde_json::to_string(&RedactMode::None).unwrap(),
-        "\"none\""
-    );
-    assert_eq!(
-        serde_json::to_string(&RedactMode::Paths).unwrap(),
-        "\"paths\""
-    );
-    assert_eq!(serde_json::to_string(&RedactMode::All).unwrap(), "\"all\"");
+fn redact_mode_serializes_as_kebab_case() -> serde_json::Result<()> {
+    assert_eq!(serde_json::to_string(&RedactMode::None)?, "\"none\"");
+    assert_eq!(serde_json::to_string(&RedactMode::Paths)?, "\"paths\"");
+    assert_eq!(serde_json::to_string(&RedactMode::All)?, "\"all\"");
+    Ok(())
 }
 
 #[test]
@@ -557,75 +542,72 @@ fn inclusion_policy_default_is_full() {
 }
 
 #[test]
-fn inclusion_policy_serializes_as_snake_case() {
+fn inclusion_policy_serializes_as_snake_case() -> serde_json::Result<()> {
+    assert_eq!(serde_json::to_string(&InclusionPolicy::Full)?, "\"full\"");
     assert_eq!(
-        serde_json::to_string(&InclusionPolicy::Full).unwrap(),
-        "\"full\""
-    );
-    assert_eq!(
-        serde_json::to_string(&InclusionPolicy::HeadTail).unwrap(),
+        serde_json::to_string(&InclusionPolicy::HeadTail)?,
         "\"head_tail\""
     );
     assert_eq!(
-        serde_json::to_string(&InclusionPolicy::Summary).unwrap(),
+        serde_json::to_string(&InclusionPolicy::Summary)?,
         "\"summary\""
     );
-    assert_eq!(
-        serde_json::to_string(&InclusionPolicy::Skip).unwrap(),
-        "\"skip\""
-    );
+    assert_eq!(serde_json::to_string(&InclusionPolicy::Skip)?, "\"skip\"");
+    Ok(())
 }
 
 #[test]
-fn file_classification_serializes_as_snake_case() {
+fn file_classification_serializes_as_snake_case() -> serde_json::Result<()> {
     assert_eq!(
-        serde_json::to_string(&FileClassification::Generated).unwrap(),
+        serde_json::to_string(&FileClassification::Generated)?,
         "\"generated\""
     );
     assert_eq!(
-        serde_json::to_string(&FileClassification::Fixture).unwrap(),
+        serde_json::to_string(&FileClassification::Fixture)?,
         "\"fixture\""
     );
     assert_eq!(
-        serde_json::to_string(&FileClassification::Vendored).unwrap(),
+        serde_json::to_string(&FileClassification::Vendored)?,
         "\"vendored\""
     );
     assert_eq!(
-        serde_json::to_string(&FileClassification::Lockfile).unwrap(),
+        serde_json::to_string(&FileClassification::Lockfile)?,
         "\"lockfile\""
     );
     assert_eq!(
-        serde_json::to_string(&FileClassification::Minified).unwrap(),
+        serde_json::to_string(&FileClassification::Minified)?,
         "\"minified\""
     );
     assert_eq!(
-        serde_json::to_string(&FileClassification::DataBlob).unwrap(),
+        serde_json::to_string(&FileClassification::DataBlob)?,
         "\"data_blob\""
     );
     assert_eq!(
-        serde_json::to_string(&FileClassification::Sourcemap).unwrap(),
+        serde_json::to_string(&FileClassification::Sourcemap)?,
         "\"sourcemap\""
     );
+    Ok(())
 }
 
 #[test]
-fn capability_state_serializes_as_snake_case() {
+fn capability_state_serializes_as_snake_case() -> serde_json::Result<()> {
     assert_eq!(
-        serde_json::to_string(&CapabilityState::Available).unwrap(),
+        serde_json::to_string(&CapabilityState::Available)?,
         "\"available\""
     );
     assert_eq!(
-        serde_json::to_string(&CapabilityState::Skipped).unwrap(),
+        serde_json::to_string(&CapabilityState::Skipped)?,
         "\"skipped\""
     );
     assert_eq!(
-        serde_json::to_string(&CapabilityState::Unavailable).unwrap(),
+        serde_json::to_string(&CapabilityState::Unavailable)?,
         "\"unavailable\""
     );
+    Ok(())
 }
 
 #[test]
-fn commit_intent_kind_all_variants_roundtrip() {
+fn commit_intent_kind_all_variants_roundtrip() -> serde_json::Result<()> {
     let variants = [
         CommitIntentKind::Feat,
         CommitIntentKind::Fix,
@@ -642,26 +624,22 @@ fn commit_intent_kind_all_variants_roundtrip() {
     ];
 
     for variant in &variants {
-        let json = serde_json::to_string(variant).unwrap();
-        let parsed: CommitIntentKind = serde_json::from_str(&json).unwrap();
+        let json = serde_json::to_string(variant)?;
+        let parsed: CommitIntentKind = serde_json::from_str(&json)?;
         assert_eq!(*variant, parsed);
     }
+    Ok(())
 }
 
 #[test]
-fn commit_intent_kind_serializes_as_snake_case() {
+fn commit_intent_kind_serializes_as_snake_case() -> serde_json::Result<()> {
+    assert_eq!(serde_json::to_string(&CommitIntentKind::Feat)?, "\"feat\"");
+    assert_eq!(serde_json::to_string(&CommitIntentKind::Fix)?, "\"fix\"");
     assert_eq!(
-        serde_json::to_string(&CommitIntentKind::Feat).unwrap(),
-        "\"feat\""
-    );
-    assert_eq!(
-        serde_json::to_string(&CommitIntentKind::Fix).unwrap(),
-        "\"fix\""
-    );
-    assert_eq!(
-        serde_json::to_string(&CommitIntentKind::Other).unwrap(),
+        serde_json::to_string(&CommitIntentKind::Other)?,
         "\"other\""
     );
+    Ok(())
 }
 
 // =============================================================================
@@ -763,7 +741,7 @@ fn tool_info_current_has_semver_like_version() {
 // =============================================================================
 
 #[test]
-fn gate_status_all_variants_roundtrip() {
+fn gate_status_all_variants_roundtrip() -> serde_json::Result<()> {
     let variants = [
         GateStatus::Pass,
         GateStatus::Warn,
@@ -772,14 +750,15 @@ fn gate_status_all_variants_roundtrip() {
         GateStatus::Pending,
     ];
     for v in &variants {
-        let json = serde_json::to_string(v).unwrap();
-        let parsed: GateStatus = serde_json::from_str(&json).unwrap();
+        let json = serde_json::to_string(v)?;
+        let parsed: GateStatus = serde_json::from_str(&json)?;
         assert_eq!(*v, parsed);
     }
+    Ok(())
 }
 
 #[test]
-fn risk_level_display_matches_serde() {
+fn risk_level_display_matches_serde() -> serde_json::Result<()> {
     // Given each risk level variant
     let variants = [
         (RiskLevel::Low, "low"),
@@ -791,13 +770,14 @@ fn risk_level_display_matches_serde() {
     for (level, expected) in &variants {
         // Display trait should match the serde serialization (minus quotes)
         assert_eq!(level.to_string(), *expected);
-        let json = serde_json::to_string(level).unwrap();
+        let json = serde_json::to_string(level)?;
         assert_eq!(json, format!("\"{}\"", expected));
     }
+    Ok(())
 }
 
 #[test]
-fn complexity_indicator_all_variants_roundtrip() {
+fn complexity_indicator_all_variants_roundtrip() -> serde_json::Result<()> {
     let variants = [
         ComplexityIndicator::Low,
         ComplexityIndicator::Medium,
@@ -805,14 +785,15 @@ fn complexity_indicator_all_variants_roundtrip() {
         ComplexityIndicator::Critical,
     ];
     for v in &variants {
-        let json = serde_json::to_string(v).unwrap();
-        let parsed: ComplexityIndicator = serde_json::from_str(&json).unwrap();
+        let json = serde_json::to_string(v)?;
+        let parsed: ComplexityIndicator = serde_json::from_str(&json)?;
         assert_eq!(*v, parsed);
     }
+    Ok(())
 }
 
 #[test]
-fn warning_type_all_variants_roundtrip() {
+fn warning_type_all_variants_roundtrip() -> serde_json::Result<()> {
     let variants = [
         WarningType::LargeFile,
         WarningType::HighChurn,
@@ -821,42 +802,45 @@ fn warning_type_all_variants_roundtrip() {
         WarningType::BusFactor,
     ];
     for v in &variants {
-        let json = serde_json::to_string(v).unwrap();
-        let parsed: WarningType = serde_json::from_str(&json).unwrap();
+        let json = serde_json::to_string(v)?;
+        let parsed: WarningType = serde_json::from_str(&json)?;
         assert_eq!(*v, parsed);
     }
+    Ok(())
 }
 
 #[test]
-fn trend_direction_all_variants_roundtrip() {
+fn trend_direction_all_variants_roundtrip() -> serde_json::Result<()> {
     let variants = [
         TrendDirection::Improving,
         TrendDirection::Stable,
         TrendDirection::Degrading,
     ];
     for v in &variants {
-        let json = serde_json::to_string(v).unwrap();
-        let parsed: TrendDirection = serde_json::from_str(&json).unwrap();
+        let json = serde_json::to_string(v)?;
+        let parsed: TrendDirection = serde_json::from_str(&json)?;
         assert_eq!(*v, parsed);
     }
+    Ok(())
 }
 
 #[test]
-fn evidence_source_all_variants_roundtrip() {
+fn evidence_source_all_variants_roundtrip() -> serde_json::Result<()> {
     let variants = [
         EvidenceSource::CiArtifact,
         EvidenceSource::Cached,
         EvidenceSource::RanLocal,
     ];
     for v in &variants {
-        let json = serde_json::to_string(v).unwrap();
-        let parsed: EvidenceSource = serde_json::from_str(&json).unwrap();
+        let json = serde_json::to_string(v)?;
+        let parsed: EvidenceSource = serde_json::from_str(&json)?;
         assert_eq!(*v, parsed);
     }
+    Ok(())
 }
 
 #[test]
-fn commit_match_all_variants_roundtrip() {
+fn commit_match_all_variants_roundtrip() -> serde_json::Result<()> {
     let variants = [
         CommitMatch::Exact,
         CommitMatch::Partial,
@@ -864,10 +848,11 @@ fn commit_match_all_variants_roundtrip() {
         CommitMatch::Unknown,
     ];
     for v in &variants {
-        let json = serde_json::to_string(v).unwrap();
-        let parsed: CommitMatch = serde_json::from_str(&json).unwrap();
+        let json = serde_json::to_string(v)?;
+        let parsed: CommitMatch = serde_json::from_str(&json)?;
         assert_eq!(*v, parsed);
     }
+    Ok(())
 }
 
 // =============================================================================
@@ -875,20 +860,21 @@ fn commit_match_all_variants_roundtrip() {
 // =============================================================================
 
 #[test]
-fn smart_excluded_file_roundtrip() {
+fn smart_excluded_file_roundtrip() -> serde_json::Result<()> {
     let f = SmartExcludedFile {
         path: "package-lock.json".to_string(),
         reason: "lockfile".to_string(),
         tokens: 50_000,
     };
-    let json = serde_json::to_string(&f).unwrap();
-    let parsed: SmartExcludedFile = serde_json::from_str(&json).unwrap();
+    let json = serde_json::to_string(&f)?;
+    let parsed: SmartExcludedFile = serde_json::from_str(&json)?;
     assert_eq!(parsed.path, "package-lock.json");
     assert_eq!(parsed.tokens, 50_000);
+    Ok(())
 }
 
 #[test]
-fn policy_excluded_file_roundtrip() {
+fn policy_excluded_file_roundtrip() -> serde_json::Result<()> {
     let f = PolicyExcludedFile {
         path: "gen/proto.rs".to_string(),
         original_tokens: 100_000,
@@ -896,14 +882,15 @@ fn policy_excluded_file_roundtrip() {
         reason: "generated code".to_string(),
         classifications: vec![FileClassification::Generated],
     };
-    let json = serde_json::to_string(&f).unwrap();
-    let parsed: PolicyExcludedFile = serde_json::from_str(&json).unwrap();
+    let json = serde_json::to_string(&f)?;
+    let parsed: PolicyExcludedFile = serde_json::from_str(&json)?;
     assert_eq!(parsed.original_tokens, 100_000);
     assert_eq!(parsed.policy, InclusionPolicy::Skip);
+    Ok(())
 }
 
 #[test]
-fn artifact_entry_with_hash_roundtrip() {
+fn artifact_entry_with_hash_roundtrip() -> Result<(), Box<dyn std::error::Error>> {
     let entry = ArtifactEntry {
         name: "code.txt".to_string(),
         path: "bundle/code.txt".to_string(),
@@ -914,13 +901,14 @@ fn artifact_entry_with_hash_roundtrip() {
             hash: "abc123def456".to_string(),
         }),
     };
-    let json = serde_json::to_string(&entry).unwrap();
-    let parsed: ArtifactEntry = serde_json::from_str(&json).unwrap();
-    assert_eq!(parsed.hash.as_ref().unwrap().algo, "blake3");
+    let json = serde_json::to_string(&entry)?;
+    let parsed: ArtifactEntry = serde_json::from_str(&json)?;
+    assert_eq!(parsed.hash.as_ref().ok_or("missing hash")?.algo, "blake3");
+    Ok(())
 }
 
 #[test]
-fn artifact_entry_without_hash_omits_field() {
+fn artifact_entry_without_hash_omits_field() -> serde_json::Result<()> {
     let entry = ArtifactEntry {
         name: "tree.txt".to_string(),
         path: "bundle/tree.txt".to_string(),
@@ -928,25 +916,27 @@ fn artifact_entry_without_hash_omits_field() {
         bytes: 256,
         hash: None,
     };
-    let json = serde_json::to_string(&entry).unwrap();
+    let json = serde_json::to_string(&entry)?;
     assert!(!json.contains("\"hash\""), "None hash should be omitted");
+    Ok(())
 }
 
 #[test]
-fn capability_status_roundtrip() {
+fn capability_status_roundtrip() -> serde_json::Result<()> {
     let status = CapabilityStatus {
         name: "git".to_string(),
         status: CapabilityState::Available,
         reason: None,
     };
-    let json = serde_json::to_string(&status).unwrap();
-    let parsed: CapabilityStatus = serde_json::from_str(&json).unwrap();
+    let json = serde_json::to_string(&status)?;
+    let parsed: CapabilityStatus = serde_json::from_str(&json)?;
     assert_eq!(parsed.name, "git");
     assert_eq!(parsed.status, CapabilityState::Available);
+    Ok(())
 }
 
 #[test]
-fn analysis_format_all_variants_roundtrip() {
+fn analysis_format_all_variants_roundtrip() -> serde_json::Result<()> {
     use tokmd_types::AnalysisFormat;
     let variants = [
         AnalysisFormat::Md,
@@ -961,8 +951,9 @@ fn analysis_format_all_variants_roundtrip() {
         AnalysisFormat::Html,
     ];
     for v in &variants {
-        let json = serde_json::to_string(v).unwrap();
-        let parsed: AnalysisFormat = serde_json::from_str(&json).unwrap();
+        let json = serde_json::to_string(v)?;
+        let parsed: AnalysisFormat = serde_json::from_str(&json)?;
         assert_eq!(*v, parsed);
     }
+    Ok(())
 }

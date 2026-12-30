@@ -81,84 +81,93 @@ fn sample_diff_row(lang: &str, old_code: usize, new_code: usize) -> DiffRow {
 // -- 1. LangRow serialization round-trip --
 
 #[test]
-fn lang_row_serialize_roundtrip_is_stable() {
+fn lang_row_serialize_roundtrip_is_stable() -> serde_json::Result<()> {
     let row = sample_lang_row("Rust", 500);
-    let json1 = serde_json::to_string(&row).unwrap();
-    let deserialized: LangRow = serde_json::from_str(&json1).unwrap();
-    let json2 = serde_json::to_string(&deserialized).unwrap();
+    let json1 = serde_json::to_string(&row)?;
+    let deserialized: LangRow = serde_json::from_str(&json1)?;
+    let json2 = serde_json::to_string(&deserialized)?;
     assert_eq!(
         json1, json2,
         "serialize-deserialize-serialize must be identical"
     );
+    Ok(())
 }
 
 #[test]
-fn lang_row_repeated_serialization_is_byte_stable() {
+fn lang_row_repeated_serialization_is_byte_stable() -> serde_json::Result<()> {
     let row = sample_lang_row("Python", 1000);
     let outputs: Vec<String> = (0..100)
-        .map(|_| serde_json::to_string(&row).unwrap())
-        .collect();
+        .map(|_| serde_json::to_string(&row))
+        .collect::<serde_json::Result<_>>()?;
+    assert_eq!(outputs.len(), 100);
     assert!(outputs.windows(2).all(|w| w[0] == w[1]));
+    Ok(())
 }
 
 // -- 2. ModuleRow serialization round-trip --
 
 #[test]
-fn module_row_serialize_roundtrip_is_stable() {
+fn module_row_serialize_roundtrip_is_stable() -> serde_json::Result<()> {
     let row = sample_module_row("crates/tokmd", 800);
-    let json1 = serde_json::to_string(&row).unwrap();
-    let deserialized: ModuleRow = serde_json::from_str(&json1).unwrap();
-    let json2 = serde_json::to_string(&deserialized).unwrap();
+    let json1 = serde_json::to_string(&row)?;
+    let deserialized: ModuleRow = serde_json::from_str(&json1)?;
+    let json2 = serde_json::to_string(&deserialized)?;
     assert_eq!(json1, json2);
+    Ok(())
 }
 
 #[test]
-fn module_row_repeated_serialization_is_byte_stable() {
+fn module_row_repeated_serialization_is_byte_stable() -> serde_json::Result<()> {
     let row = sample_module_row("src", 200);
     let outputs: Vec<String> = (0..100)
-        .map(|_| serde_json::to_string(&row).unwrap())
-        .collect();
+        .map(|_| serde_json::to_string(&row))
+        .collect::<serde_json::Result<_>>()?;
+    assert_eq!(outputs.len(), 100);
     assert!(outputs.windows(2).all(|w| w[0] == w[1]));
+    Ok(())
 }
 
 // -- 3. FileRow serialization round-trip --
 
 #[test]
-fn file_row_serialize_roundtrip_is_stable() {
+fn file_row_serialize_roundtrip_is_stable() -> serde_json::Result<()> {
     let row = sample_file_row("src/main.rs", "Rust", 120);
-    let json1 = serde_json::to_string(&row).unwrap();
-    let deserialized: FileRow = serde_json::from_str(&json1).unwrap();
-    let json2 = serde_json::to_string(&deserialized).unwrap();
+    let json1 = serde_json::to_string(&row)?;
+    let deserialized: FileRow = serde_json::from_str(&json1)?;
+    let json2 = serde_json::to_string(&deserialized)?;
     assert_eq!(json1, json2);
+    Ok(())
 }
 
 #[test]
-fn file_row_child_kind_roundtrip_is_stable() {
+fn file_row_child_kind_roundtrip_is_stable() -> serde_json::Result<()> {
     let row = FileRow {
         kind: FileKind::Child,
         ..sample_file_row("index.html", "HTML", 50)
     };
-    let json1 = serde_json::to_string(&row).unwrap();
-    let deserialized: FileRow = serde_json::from_str(&json1).unwrap();
-    let json2 = serde_json::to_string(&deserialized).unwrap();
+    let json1 = serde_json::to_string(&row)?;
+    let deserialized: FileRow = serde_json::from_str(&json1)?;
+    let json2 = serde_json::to_string(&deserialized)?;
     assert_eq!(json1, json2);
+    Ok(())
 }
 
 // -- 4. Totals serialization round-trip --
 
 #[test]
-fn totals_serialize_roundtrip_is_stable() {
+fn totals_serialize_roundtrip_is_stable() -> serde_json::Result<()> {
     let t = sample_totals(5000);
-    let json1 = serde_json::to_string(&t).unwrap();
-    let deserialized: Totals = serde_json::from_str(&json1).unwrap();
-    let json2 = serde_json::to_string(&deserialized).unwrap();
+    let json1 = serde_json::to_string(&t)?;
+    let deserialized: Totals = serde_json::from_str(&json1)?;
+    let json2 = serde_json::to_string(&deserialized)?;
     assert_eq!(json1, json2);
+    Ok(())
 }
 
 // -- 5. BTreeMap ordering in LangReport --
 
 #[test]
-fn lang_report_rows_serialization_order_is_stable() {
+fn lang_report_rows_serialization_order_is_stable() -> serde_json::Result<()> {
     let report = LangReport {
         rows: vec![
             sample_lang_row("Rust", 500),
@@ -170,15 +179,16 @@ fn lang_report_rows_serialization_order_is_stable() {
         children: ChildrenMode::Collapse,
         top: 0,
     };
-    let json1 = serde_json::to_string(&report).unwrap();
-    let json2 = serde_json::to_string(&report).unwrap();
+    let json1 = serde_json::to_string(&report)?;
+    let json2 = serde_json::to_string(&report)?;
     assert_eq!(json1, json2);
+    Ok(())
 }
 
 // -- 6. BTreeMap ordering in ModuleReport --
 
 #[test]
-fn module_report_serialization_order_is_stable() {
+fn module_report_serialization_order_is_stable() -> serde_json::Result<()> {
     let report = ModuleReport {
         rows: vec![
             sample_module_row("crates/tokmd", 800),
@@ -191,15 +201,16 @@ fn module_report_serialization_order_is_stable() {
         children: ChildIncludeMode::Separate,
         top: 0,
     };
-    let json1 = serde_json::to_string(&report).unwrap();
-    let json2 = serde_json::to_string(&report).unwrap();
+    let json1 = serde_json::to_string(&report)?;
+    let json2 = serde_json::to_string(&report)?;
     assert_eq!(json1, json2);
+    Ok(())
 }
 
 // -- 7. ExportData serialization order --
 
 #[test]
-fn export_data_serialization_order_is_stable() {
+fn export_data_serialization_order_is_stable() -> serde_json::Result<()> {
     let data = ExportData {
         rows: vec![
             sample_file_row("src/main.rs", "Rust", 120),
@@ -210,37 +221,40 @@ fn export_data_serialization_order_is_stable() {
         module_depth: 2,
         children: ChildIncludeMode::Separate,
     };
-    let json1 = serde_json::to_string(&data).unwrap();
-    let json2 = serde_json::to_string(&data).unwrap();
+    let json1 = serde_json::to_string(&data)?;
+    let json2 = serde_json::to_string(&data)?;
     assert_eq!(json1, json2);
+    Ok(())
 }
 
 // -- 8. DiffRow serialization stability --
 
 #[test]
-fn diff_row_serialize_roundtrip_is_stable() {
+fn diff_row_serialize_roundtrip_is_stable() -> serde_json::Result<()> {
     let row = sample_diff_row("Rust", 100, 200);
-    let json1 = serde_json::to_string(&row).unwrap();
-    let deserialized: DiffRow = serde_json::from_str(&json1).unwrap();
-    let json2 = serde_json::to_string(&deserialized).unwrap();
+    let json1 = serde_json::to_string(&row)?;
+    let deserialized: DiffRow = serde_json::from_str(&json1)?;
+    let json2 = serde_json::to_string(&deserialized)?;
     assert_eq!(json1, json2);
+    Ok(())
 }
 
 // -- 9. DiffTotals default serialization stability --
 
 #[test]
-fn diff_totals_default_serialize_roundtrip_is_stable() {
+fn diff_totals_default_serialize_roundtrip_is_stable() -> serde_json::Result<()> {
     let t = DiffTotals::default();
-    let json1 = serde_json::to_string(&t).unwrap();
-    let deserialized: DiffTotals = serde_json::from_str(&json1).unwrap();
-    let json2 = serde_json::to_string(&deserialized).unwrap();
+    let json1 = serde_json::to_string(&t)?;
+    let deserialized: DiffTotals = serde_json::from_str(&json1)?;
+    let json2 = serde_json::to_string(&deserialized)?;
     assert_eq!(json1, json2);
+    Ok(())
 }
 
 // -- 10. DiffReceipt serialization stability --
 
 #[test]
-fn diff_receipt_serialization_is_deterministic() {
+fn diff_receipt_serialization_is_deterministic() -> serde_json::Result<()> {
     let receipt = DiffReceipt {
         schema_version: SCHEMA_VERSION,
         generated_at_ms: 1700000000000,
@@ -257,49 +271,51 @@ fn diff_receipt_serialization_is_deterministic() {
         ],
         totals: DiffTotals::default(),
     };
-    let json1 = serde_json::to_string(&receipt).unwrap();
-    let json2 = serde_json::to_string(&receipt).unwrap();
+    let json1 = serde_json::to_string(&receipt)?;
+    let json2 = serde_json::to_string(&receipt)?;
     assert_eq!(json1, json2);
+    Ok(())
 }
 
 // -- 11. Enum serialization stability --
 
 #[test]
-fn enum_serialization_is_stable() {
-    let json_collapse = serde_json::to_string(&ChildrenMode::Collapse).unwrap();
-    let json_separate = serde_json::to_string(&ChildrenMode::Separate).unwrap();
+fn enum_serialization_is_stable() -> serde_json::Result<()> {
+    let json_collapse = serde_json::to_string(&ChildrenMode::Collapse)?;
+    let json_separate = serde_json::to_string(&ChildrenMode::Separate)?;
     assert_eq!(json_collapse, "\"collapse\"");
     assert_eq!(json_separate, "\"separate\"");
-    let rt: ChildrenMode = serde_json::from_str(&json_collapse).unwrap();
-    assert_eq!(serde_json::to_string(&rt).unwrap(), json_collapse);
+    let rt: ChildrenMode = serde_json::from_str(&json_collapse)?;
+    assert_eq!(serde_json::to_string(&rt)?, json_collapse);
+    Ok(())
 }
 
 #[test]
-fn child_include_mode_serialization_is_stable() {
-    let json_sep = serde_json::to_string(&ChildIncludeMode::Separate).unwrap();
-    let json_po = serde_json::to_string(&ChildIncludeMode::ParentsOnly).unwrap();
+fn child_include_mode_serialization_is_stable() -> serde_json::Result<()> {
+    let json_sep = serde_json::to_string(&ChildIncludeMode::Separate)?;
+    let json_po = serde_json::to_string(&ChildIncludeMode::ParentsOnly)?;
     assert_eq!(json_sep, "\"separate\"");
     assert_eq!(json_po, "\"parents-only\"");
+    Ok(())
 }
 
 #[test]
-fn file_kind_serialization_is_stable() {
-    let json_parent = serde_json::to_string(&FileKind::Parent).unwrap();
-    let json_child = serde_json::to_string(&FileKind::Child).unwrap();
+fn file_kind_serialization_is_stable() -> serde_json::Result<()> {
+    let json_parent = serde_json::to_string(&FileKind::Parent)?;
+    let json_child = serde_json::to_string(&FileKind::Child)?;
     assert_eq!(json_parent, "\"parent\"");
     assert_eq!(json_child, "\"child\"");
+    Ok(())
 }
 
 #[test]
-fn scan_status_serialization_is_stable() {
+fn scan_status_serialization_is_stable() -> serde_json::Result<()> {
     assert_eq!(
-        serde_json::to_string(&ScanStatus::Complete).unwrap(),
+        serde_json::to_string(&ScanStatus::Complete)?,
         "\"complete\""
     );
-    assert_eq!(
-        serde_json::to_string(&ScanStatus::Partial).unwrap(),
-        "\"partial\""
-    );
+    assert_eq!(serde_json::to_string(&ScanStatus::Partial)?, "\"partial\"");
+    Ok(())
 }
 
 // -- 12. Schema version constant stability --
@@ -315,12 +331,13 @@ fn schema_version_constants_are_pinned() {
 // -- 13. TokenEstimationMeta determinism --
 
 #[test]
-fn token_estimation_is_deterministic_for_same_input() {
+fn token_estimation_is_deterministic_for_same_input() -> serde_json::Result<()> {
     let est1 = TokenEstimationMeta::from_bytes(40000, 4.0);
     let est2 = TokenEstimationMeta::from_bytes(40000, 4.0);
-    let json1 = serde_json::to_string(&est1).unwrap();
-    let json2 = serde_json::to_string(&est2).unwrap();
+    let json1 = serde_json::to_string(&est1)?;
+    let json2 = serde_json::to_string(&est2)?;
     assert_eq!(json1, json2);
+    Ok(())
 }
 
 #[test]
@@ -333,12 +350,13 @@ fn token_estimation_invariant_min_le_est_le_max() {
 // -- 14. TokenAudit determinism --
 
 #[test]
-fn token_audit_is_deterministic_for_same_input() {
+fn token_audit_is_deterministic_for_same_input() -> serde_json::Result<()> {
     let a1 = TokenAudit::from_output(5000, 4500);
     let a2 = TokenAudit::from_output(5000, 4500);
-    let json1 = serde_json::to_string(&a1).unwrap();
-    let json2 = serde_json::to_string(&a2).unwrap();
+    let json1 = serde_json::to_string(&a1)?;
+    let json2 = serde_json::to_string(&a2)?;
     assert_eq!(json1, json2);
+    Ok(())
 }
 
 // -- Property tests --
@@ -359,9 +377,9 @@ proptest! {
             tokens: code,
             avg_lines: lines.checked_div(files).unwrap_or(0),
         };
-        let json1 = serde_json::to_string(&row).unwrap();
-        let rt: LangRow = serde_json::from_str(&json1).unwrap();
-        let json2 = serde_json::to_string(&rt).unwrap();
+        let json1 = serde_json::to_string(&row)?;
+        let rt: LangRow = serde_json::from_str(&json1)?;
+        let json2 = serde_json::to_string(&rt)?;
         prop_assert_eq!(json1, json2);
     }
 
@@ -383,8 +401,8 @@ proptest! {
         };
         rows_fwd.sort_by(sort_fn);
         rows_rev.sort_by(sort_fn);
-        let json_fwd = serde_json::to_string(&rows_fwd).unwrap();
-        let json_rev = serde_json::to_string(&rows_rev).unwrap();
+        let json_fwd = serde_json::to_string(&rows_fwd)?;
+        let json_rev = serde_json::to_string(&rows_rev)?;
         prop_assert_eq!(json_fwd, json_rev);
     }
 
@@ -406,8 +424,8 @@ proptest! {
         };
         rows1.sort_by(sort_fn);
         rows2.sort_by(sort_fn);
-        let json1 = serde_json::to_string(&rows1).unwrap();
-        let json2 = serde_json::to_string(&rows2).unwrap();
+        let json1 = serde_json::to_string(&rows1)?;
+        let json2 = serde_json::to_string(&rows2)?;
         prop_assert_eq!(json1, json2);
     }
 
@@ -427,8 +445,8 @@ proptest! {
         };
         rows1.sort_by(sort_fn);
         rows2.sort_by(sort_fn);
-        let json1 = serde_json::to_string(&rows1).unwrap();
-        let json2 = serde_json::to_string(&rows2).unwrap();
+        let json1 = serde_json::to_string(&rows1)?;
+        let json2 = serde_json::to_string(&rows2)?;
         prop_assert_eq!(json1, json2);
     }
 
@@ -446,9 +464,9 @@ proptest! {
             tokens: code,
             avg_lines: lines / files,
         };
-        let json1 = serde_json::to_string(&t).unwrap();
-        let rt: Totals = serde_json::from_str(&json1).unwrap();
-        let json2 = serde_json::to_string(&rt).unwrap();
+        let json1 = serde_json::to_string(&t)?;
+        let rt: Totals = serde_json::from_str(&json1)?;
+        let json2 = serde_json::to_string(&rt)?;
         prop_assert_eq!(json1, json2);
     }
 
@@ -458,9 +476,9 @@ proptest! {
         new_code in 0usize..50_000,
     ) {
         let row = sample_diff_row("PropLang", old_code, new_code);
-        let json1 = serde_json::to_string(&row).unwrap();
-        let rt: DiffRow = serde_json::from_str(&json1).unwrap();
-        let json2 = serde_json::to_string(&rt).unwrap();
+        let json1 = serde_json::to_string(&row)?;
+        let rt: DiffRow = serde_json::from_str(&json1)?;
+        let json2 = serde_json::to_string(&rt)?;
         prop_assert_eq!(json1, json2);
     }
 }

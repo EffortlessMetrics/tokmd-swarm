@@ -1780,6 +1780,101 @@ fn similarly_named_model_tests_do_not_select_scan_test_targets() -> Result<()> {
 }
 
 #[test]
+fn type_contract_changes_run_the_complete_affected_targets() -> Result<()> {
+    require_proof_once(
+        &[
+            "crates/tokmd-types/src/evidence_packet.rs",
+            "crates/tokmd-types/src/inventory.rs",
+            "crates/tokmd-types/src/lib.rs",
+        ],
+        "types_unit_tests",
+        "cargo test --locked -p tokmd-types --all-features --lib --verbose",
+    )?;
+    require_proof_once(
+        &[
+            "crates/tokmd-types/tests/bdd.rs",
+            "crates/tokmd-types/tests/bdd_deep.rs",
+            "crates/tokmd-types/tests/contract_expansion.rs",
+            "crates/tokmd-types/tests/deep_types_w49.rs",
+            "crates/tokmd-types/tests/deep_w38.rs",
+            "crates/tokmd-types/tests/edge_cases_w50.rs",
+            "crates/tokmd-types/tests/exhaustive_w72.rs",
+            "crates/tokmd-types/tests/mutation_coverage_w50.rs",
+            "crates/tokmd-types/tests/types_contract_w64.rs",
+        ],
+        "types_receipt_tests",
+        "cargo test --locked -p tokmd-types --all-features --test bdd --test bdd_deep --test contract_expansion --test deep_types_w49 --test deep_w38 --test edge_cases_w50 --test exhaustive_w72 --test mutation_coverage_w50 --test types_contract_w64 --verbose",
+    )?;
+    require_proof_once(
+        &[
+            "crates/tokmd-types/tests/bdd_context_handoff.rs",
+            "crates/tokmd-types/tests/cockpit_tests.rs",
+            "crates/tokmd-types/tests/context_handoff_deep.rs",
+            "crates/tokmd-types/tests/context_types_w73.rs",
+            "crates/tokmd-types/tests/context_w42.rs",
+            "crates/tokmd-types/tests/deep_context_types_w47.rs",
+            "crates/tokmd-types/tests/handoff_context_deep.rs",
+            "crates/tokmd-types/tests/handoff_tests.rs",
+        ],
+        "types_context_tests",
+        "cargo test --locked -p tokmd-types --all-features --test bdd_context_handoff --test cockpit_tests --test context_handoff_deep --test context_types_w73 --test context_w42 --test deep_context_types_w47 --test handoff_context_deep --test handoff_tests --verbose",
+    )?;
+    require_proof_once(
+        &[
+            "crates/tokmd-types/tests/determinism_props.rs",
+            "crates/tokmd-types/tests/determinism_w66.rs",
+            "crates/tokmd-types/tests/properties.rs",
+            "crates/tokmd-types/tests/serde_compat.rs",
+            "crates/tokmd-types/tests/serde_compat_v2.rs",
+        ],
+        "types_serialization_tests",
+        "cargo test --locked -p tokmd-types --all-features --test determinism_props --test determinism_w66 --test properties --test serde_compat --test serde_compat_v2 --verbose",
+    )?;
+    require_proof_once(
+        &[
+            "crates/tokmd-types/tests/schema_compliance_w53.rs",
+            "crates/tokmd-types/tests/schema_contract.rs",
+            "crates/tokmd-types/tests/schema_contract_w66.rs",
+            "crates/tokmd-types/tests/schema_validation.rs",
+        ],
+        "types_schema_tests",
+        "cargo test --locked -p tokmd-types --all-features --test schema_compliance_w53 --test schema_contract --test schema_contract_w66 --test schema_validation --verbose",
+    )?;
+    Ok(())
+}
+
+#[test]
+fn schema_document_inputs_run_the_exact_types_guard() -> Result<()> {
+    require_proof_once(
+        &[
+            "crates/tokmd-types/tests/schema_doc_sync.rs",
+            "CLAUDE.md",
+            "docs/SCHEMA.md",
+        ],
+        "types_schema_documentation",
+        "cargo test --locked -p tokmd-types --all-features --test schema_doc_sync --verbose",
+    )?;
+    let report = affected_fixture(
+        &["AGENTS.md", "crates/tokmd/tests/schema_validation.rs"],
+        &workspace_root()?.join("ci/proof.toml"),
+    )?;
+    ensure!(array_len(&report, "unknown_files")? == 0);
+    let scopes = report
+        .get("scopes")
+        .and_then(serde_json::Value::as_array)
+        .context("selected scopes")?;
+    for name in ["types_schema_tests", "types_schema_documentation"] {
+        ensure!(
+            !scopes.iter().any(|entry| {
+                entry.get("name").and_then(serde_json::Value::as_str) == Some(name)
+            }),
+            "unrelated CLI or agent input selected {name}"
+        );
+    }
+    Ok(())
+}
+
+#[test]
 fn inventory_inputs_select_cli_and_diff_receipt_tests() -> Result<()> {
     for path in [
         "crates/tokmd/tests/integration_w40.rs",

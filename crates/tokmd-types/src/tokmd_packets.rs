@@ -84,7 +84,7 @@ mod tests {
     }
 
     #[test]
-    fn manifest_roundtrip_preserves_preset_inputs() {
+    fn manifest_roundtrip_preserves_preset_inputs() -> serde_json::Result<()> {
         let mut sections = BTreeMap::new();
         sections.insert("candidate_identity".into(), "seed-42".into());
         let manifest = TokmdPacketsManifest {
@@ -106,9 +106,10 @@ mod tests {
                 },
             )]),
         };
-        let json = serde_json::to_string(&manifest).unwrap();
-        let back: TokmdPacketsManifest = serde_json::from_str(&json).unwrap();
+        let json = serde_json::to_string(&manifest)?;
+        let back: TokmdPacketsManifest = serde_json::from_str(&json)?;
         assert_eq!(back, manifest);
         assert!(back.schema_matches());
+        Ok(())
     }
 }

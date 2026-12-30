@@ -102,7 +102,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn manual_candidates_roundtrip() {
+    fn manual_candidates_roundtrip() -> serde_json::Result<()> {
         let file = ManualCandidatesFile {
             schema_version: MANUAL_CANDIDATES_SCHEMA.into(),
             candidates: vec![ManualCandidateRecord {
@@ -112,18 +112,20 @@ mod tests {
                 ..ManualCandidateRecord::default()
             }],
         };
-        let json = serde_json::to_string(&file).unwrap();
-        let back: ManualCandidatesFile = serde_json::from_str(&json).unwrap();
+        let json = serde_json::to_string(&file)?;
+        let back: ManualCandidatesFile = serde_json::from_str(&json)?;
         assert_eq!(back, file);
         assert!(back.schema_matches());
+        Ok(())
     }
 
     #[test]
-    fn cards_roundtrip_with_review_cards_alias() {
+    fn cards_roundtrip_with_review_cards_alias() -> serde_json::Result<()> {
         let raw =
             r#"{"schema_version":"0.2","review_cards":[{"id":"rc-17","title":"slice read"}]}"#;
-        let file: CardsFile = serde_json::from_str(raw).unwrap();
+        let file: CardsFile = serde_json::from_str(raw)?;
         assert_eq!(file.cards.len(), 1);
         assert_eq!(file.cards[0].id.as_deref(), Some("rc-17"));
+        Ok(())
     }
 }

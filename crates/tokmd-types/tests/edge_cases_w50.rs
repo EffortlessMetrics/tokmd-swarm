@@ -46,7 +46,7 @@ fn context_bundle_schema_version_is_nonzero() {
 // ---------------------------------------------------------------------------
 
 #[test]
-fn lang_row_u64_max_code_no_overflow() {
+fn lang_row_u64_max_code_no_overflow() -> serde_json::Result<()> {
     let row = LangRow {
         lang: "Rust".to_string(),
         code: usize::MAX,
@@ -56,14 +56,15 @@ fn lang_row_u64_max_code_no_overflow() {
         tokens: 0,
         avg_lines: usize::MAX,
     };
-    let json = serde_json::to_string(&row).unwrap();
-    let back: LangRow = serde_json::from_str(&json).unwrap();
+    let json = serde_json::to_string(&row)?;
+    let back: LangRow = serde_json::from_str(&json)?;
     assert_eq!(back.code, usize::MAX);
     assert_eq!(back.lines, usize::MAX);
+    Ok(())
 }
 
 #[test]
-fn lang_row_all_zeros() {
+fn lang_row_all_zeros() -> serde_json::Result<()> {
     let row = LangRow {
         lang: String::new(),
         code: 0,
@@ -73,9 +74,10 @@ fn lang_row_all_zeros() {
         tokens: 0,
         avg_lines: 0,
     };
-    let json = serde_json::to_string(&row).unwrap();
-    let back: LangRow = serde_json::from_str(&json).unwrap();
+    let json = serde_json::to_string(&row)?;
+    let back: LangRow = serde_json::from_str(&json)?;
     assert_eq!(back, row);
+    Ok(())
 }
 
 // ---------------------------------------------------------------------------
@@ -83,7 +85,7 @@ fn lang_row_all_zeros() {
 // ---------------------------------------------------------------------------
 
 #[test]
-fn lang_report_empty_rows() {
+fn lang_report_empty_rows() -> serde_json::Result<()> {
     let report = LangReport {
         rows: vec![],
         total: Totals {
@@ -98,14 +100,15 @@ fn lang_report_empty_rows() {
         children: ChildrenMode::Collapse,
         top: 0,
     };
-    let json = serde_json::to_string(&report).unwrap();
-    let back: LangReport = serde_json::from_str(&json).unwrap();
+    let json = serde_json::to_string(&report)?;
+    let back: LangReport = serde_json::from_str(&json)?;
     assert!(back.rows.is_empty());
     assert_eq!(back.total.code, 0);
+    Ok(())
 }
 
 #[test]
-fn module_report_empty_rows() {
+fn module_report_empty_rows() -> serde_json::Result<()> {
     let report = ModuleReport {
         rows: vec![],
         total: Totals {
@@ -121,22 +124,24 @@ fn module_report_empty_rows() {
         children: ChildIncludeMode::Separate,
         top: 0,
     };
-    let json = serde_json::to_string(&report).unwrap();
-    let back: ModuleReport = serde_json::from_str(&json).unwrap();
+    let json = serde_json::to_string(&report)?;
+    let back: ModuleReport = serde_json::from_str(&json)?;
     assert!(back.rows.is_empty());
+    Ok(())
 }
 
 #[test]
-fn export_data_empty_rows() {
+fn export_data_empty_rows() -> serde_json::Result<()> {
     let data = ExportData {
         rows: vec![],
         module_roots: vec![],
         module_depth: 1,
         children: ChildIncludeMode::ParentsOnly,
     };
-    let json = serde_json::to_string(&data).unwrap();
-    let back: ExportData = serde_json::from_str(&json).unwrap();
+    let json = serde_json::to_string(&data)?;
+    let back: ExportData = serde_json::from_str(&json)?;
     assert!(back.rows.is_empty());
+    Ok(())
 }
 
 // ---------------------------------------------------------------------------
@@ -144,7 +149,7 @@ fn export_data_empty_rows() {
 // ---------------------------------------------------------------------------
 
 #[test]
-fn file_row_path_with_spaces() {
+fn file_row_path_with_spaces() -> serde_json::Result<()> {
     let row = FileRow {
         path: "src/my module/hello world.rs".to_string(),
         module: "my module".to_string(),
@@ -157,13 +162,14 @@ fn file_row_path_with_spaces() {
         bytes: 100,
         tokens: 25,
     };
-    let json = serde_json::to_string(&row).unwrap();
-    let back: FileRow = serde_json::from_str(&json).unwrap();
+    let json = serde_json::to_string(&row)?;
+    let back: FileRow = serde_json::from_str(&json)?;
     assert_eq!(back.path, "src/my module/hello world.rs");
+    Ok(())
 }
 
 #[test]
-fn file_row_path_with_unicode() {
+fn file_row_path_with_unicode() -> serde_json::Result<()> {
     let row = FileRow {
         path: "src/日本語/ファイル.rs".to_string(),
         module: "日本語".to_string(),
@@ -176,14 +182,15 @@ fn file_row_path_with_unicode() {
         bytes: 50,
         tokens: 12,
     };
-    let json = serde_json::to_string(&row).unwrap();
-    let back: FileRow = serde_json::from_str(&json).unwrap();
+    let json = serde_json::to_string(&row)?;
+    let back: FileRow = serde_json::from_str(&json)?;
     assert_eq!(back.path, "src/日本語/ファイル.rs");
     assert_eq!(back.module, "日本語");
+    Ok(())
 }
 
 #[test]
-fn file_row_path_with_dots() {
+fn file_row_path_with_dots() -> serde_json::Result<()> {
     let row = FileRow {
         path: "../outside/../tricky/./file.ext.bak".to_string(),
         module: "tricky".to_string(),
@@ -196,9 +203,10 @@ fn file_row_path_with_dots() {
         bytes: 0,
         tokens: 0,
     };
-    let json = serde_json::to_string(&row).unwrap();
-    let back: FileRow = serde_json::from_str(&json).unwrap();
+    let json = serde_json::to_string(&row)?;
+    let back: FileRow = serde_json::from_str(&json)?;
     assert_eq!(back.path, "../outside/../tricky/./file.ext.bak");
+    Ok(())
 }
 
 // ---------------------------------------------------------------------------
@@ -206,71 +214,78 @@ fn file_row_path_with_dots() {
 // ---------------------------------------------------------------------------
 
 #[test]
-fn children_mode_roundtrip_all_variants() {
+fn children_mode_roundtrip_all_variants() -> serde_json::Result<()> {
     for variant in [ChildrenMode::Collapse, ChildrenMode::Separate] {
-        let json = serde_json::to_string(&variant).unwrap();
-        let back: ChildrenMode = serde_json::from_str(&json).unwrap();
+        let json = serde_json::to_string(&variant)?;
+        let back: ChildrenMode = serde_json::from_str(&json)?;
         assert_eq!(back, variant);
     }
+    Ok(())
 }
 
 #[test]
-fn child_include_mode_roundtrip_all_variants() {
+fn child_include_mode_roundtrip_all_variants() -> serde_json::Result<()> {
     for variant in [ChildIncludeMode::Separate, ChildIncludeMode::ParentsOnly] {
-        let json = serde_json::to_string(&variant).unwrap();
-        let back: ChildIncludeMode = serde_json::from_str(&json).unwrap();
+        let json = serde_json::to_string(&variant)?;
+        let back: ChildIncludeMode = serde_json::from_str(&json)?;
         assert_eq!(back, variant);
     }
+    Ok(())
 }
 
 #[test]
-fn table_format_roundtrip_all_variants() {
+fn table_format_roundtrip_all_variants() -> serde_json::Result<()> {
     for variant in [TableFormat::Md, TableFormat::Tsv, TableFormat::Json] {
-        let json = serde_json::to_string(&variant).unwrap();
-        let back: TableFormat = serde_json::from_str(&json).unwrap();
+        let json = serde_json::to_string(&variant)?;
+        let back: TableFormat = serde_json::from_str(&json)?;
         assert_eq!(back, variant);
     }
+    Ok(())
 }
 
 #[test]
-fn export_format_roundtrip_all_variants() {
+fn export_format_roundtrip_all_variants() -> serde_json::Result<()> {
     for variant in [
         ExportFormat::Csv,
         ExportFormat::Jsonl,
         ExportFormat::Json,
         ExportFormat::Cyclonedx,
     ] {
-        let json = serde_json::to_string(&variant).unwrap();
-        let back: ExportFormat = serde_json::from_str(&json).unwrap();
+        let json = serde_json::to_string(&variant)?;
+        let back: ExportFormat = serde_json::from_str(&json)?;
         assert_eq!(back, variant);
     }
+    Ok(())
 }
 
 #[test]
-fn config_mode_roundtrip_all_variants() {
+fn config_mode_roundtrip_all_variants() -> serde_json::Result<()> {
     for variant in [ConfigMode::Auto, ConfigMode::None] {
-        let json = serde_json::to_string(&variant).unwrap();
-        let back: ConfigMode = serde_json::from_str(&json).unwrap();
+        let json = serde_json::to_string(&variant)?;
+        let back: ConfigMode = serde_json::from_str(&json)?;
         assert_eq!(back, variant);
     }
+    Ok(())
 }
 
 #[test]
-fn redact_mode_roundtrip_all_variants() {
+fn redact_mode_roundtrip_all_variants() -> serde_json::Result<()> {
     for variant in [RedactMode::None, RedactMode::Paths, RedactMode::All] {
-        let json = serde_json::to_string(&variant).unwrap();
-        let back: RedactMode = serde_json::from_str(&json).unwrap();
+        let json = serde_json::to_string(&variant)?;
+        let back: RedactMode = serde_json::from_str(&json)?;
         assert_eq!(back, variant);
     }
+    Ok(())
 }
 
 #[test]
-fn file_kind_roundtrip_all_variants() {
+fn file_kind_roundtrip_all_variants() -> serde_json::Result<()> {
     for variant in [FileKind::Parent, FileKind::Child] {
-        let json = serde_json::to_string(&variant).unwrap();
-        let back: FileKind = serde_json::from_str(&json).unwrap();
+        let json = serde_json::to_string(&variant)?;
+        let back: FileKind = serde_json::from_str(&json)?;
         assert_eq!(back, variant);
     }
+    Ok(())
 }
 
 // ---------------------------------------------------------------------------
@@ -278,7 +293,7 @@ fn file_kind_roundtrip_all_variants() {
 // ---------------------------------------------------------------------------
 
 #[test]
-fn multiple_lang_rows_serialize_independently() {
+fn multiple_lang_rows_serialize_independently() -> serde_json::Result<()> {
     let row_a = LangRow {
         lang: "Rust".to_string(),
         code: 100,
@@ -297,18 +312,19 @@ fn multiple_lang_rows_serialize_independently() {
         tokens: 2000,
         avg_lines: 30,
     };
-    let json_a = serde_json::to_string(&row_a).unwrap();
-    let json_b = serde_json::to_string(&row_b).unwrap();
-    let back_a: LangRow = serde_json::from_str(&json_a).unwrap();
-    let back_b: LangRow = serde_json::from_str(&json_b).unwrap();
+    let json_a = serde_json::to_string(&row_a)?;
+    let json_b = serde_json::to_string(&row_b)?;
+    let back_a: LangRow = serde_json::from_str(&json_a)?;
+    let back_b: LangRow = serde_json::from_str(&json_b)?;
     assert_eq!(back_a.lang, "Rust");
     assert_eq!(back_b.lang, "Python");
     assert_eq!(back_a.code, 100);
     assert_eq!(back_b.code, 200);
+    Ok(())
 }
 
 #[test]
-fn multiple_module_rows_serialize_independently() {
+fn multiple_module_rows_serialize_independently() -> serde_json::Result<()> {
     let row_a = ModuleRow {
         module: "crates/foo".to_string(),
         code: 50,
@@ -327,10 +343,11 @@ fn multiple_module_rows_serialize_independently() {
         tokens: 800,
         avg_lines: 25,
     };
-    let json_a = serde_json::to_string(&row_a).unwrap();
-    let json_b = serde_json::to_string(&row_b).unwrap();
-    let back_a: ModuleRow = serde_json::from_str(&json_a).unwrap();
-    let back_b: ModuleRow = serde_json::from_str(&json_b).unwrap();
+    let json_a = serde_json::to_string(&row_a)?;
+    let json_b = serde_json::to_string(&row_b)?;
+    let back_a: ModuleRow = serde_json::from_str(&json_a)?;
+    let back_b: ModuleRow = serde_json::from_str(&json_b)?;
     assert_eq!(back_a, row_a);
     assert_eq!(back_b, row_b);
+    Ok(())
 }

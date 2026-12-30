@@ -136,17 +136,18 @@ mod tests {
 
     // ── DiffRow ──────────────────────────────────────────────────────
     #[test]
-    fn diff_row_serde_roundtrip() {
+    fn diff_row_serde_roundtrip() -> serde_json::Result<()> {
         let row = sample_diff_row();
-        let json = serde_json::to_string(&row).expect("serialize");
-        let back: DiffRow = serde_json::from_str(&json).expect("deserialize");
+        let json = serde_json::to_string(&row)?;
+        let back: DiffRow = serde_json::from_str(&json)?;
         assert_eq!(back, row);
+        Ok(())
     }
 
     #[test]
-    fn diff_row_field_names_stable() {
+    fn diff_row_field_names_stable() -> serde_json::Result<()> {
         let row = sample_diff_row();
-        let value = serde_json::to_value(&row).expect("to_value");
+        let value = serde_json::to_value(&row)?;
         for key in [
             "lang",
             "old_code",
@@ -170,21 +171,23 @@ mod tests {
                 "missing expected field `{key}` in DiffRow JSON: {value}"
             );
         }
+        Ok(())
     }
 
     // ── DiffTotals ───────────────────────────────────────────────────
     #[test]
-    fn diff_totals_serde_roundtrip() {
+    fn diff_totals_serde_roundtrip() -> serde_json::Result<()> {
         let totals = sample_diff_totals();
-        let json = serde_json::to_string(&totals).expect("serialize");
-        let back: DiffTotals = serde_json::from_str(&json).expect("deserialize");
+        let json = serde_json::to_string(&totals)?;
+        let back: DiffTotals = serde_json::from_str(&json)?;
         assert_eq!(back, totals);
+        Ok(())
     }
 
     #[test]
-    fn diff_totals_default_is_all_zero() {
+    fn diff_totals_default_is_all_zero() -> serde_json::Result<()> {
         let totals = DiffTotals::default();
-        let value = serde_json::to_value(&totals).expect("to_value");
+        let value = serde_json::to_value(&totals)?;
         for key in [
             "old_code",
             "new_code",
@@ -208,10 +211,11 @@ mod tests {
                 value[key]
             );
         }
+        Ok(())
     }
 
     #[test]
-    fn diff_totals_negative_deltas_roundtrip() {
+    fn diff_totals_negative_deltas_roundtrip() -> serde_json::Result<()> {
         let totals = DiffTotals {
             old_code: 200,
             new_code: 50,
@@ -221,11 +225,12 @@ mod tests {
             delta_files: -4,
             ..DiffTotals::default()
         };
-        let json = serde_json::to_string(&totals).expect("serialize");
-        let back: DiffTotals = serde_json::from_str(&json).expect("deserialize");
+        let json = serde_json::to_string(&totals)?;
+        let back: DiffTotals = serde_json::from_str(&json)?;
         assert_eq!(back, totals);
         assert_eq!(back.delta_code, -150);
         assert_eq!(back.delta_files, -4);
+        Ok(())
     }
 
     // ── DiffReceipt ──────────────────────────────────────────────────
@@ -279,7 +284,7 @@ mod tests {
     }
 
     #[test]
-    fn diff_receipt_preserves_row_order() {
+    fn diff_receipt_preserves_row_order() -> serde_json::Result<()> {
         let mut rows = Vec::new();
         for (i, lang) in ["Rust", "Go", "C++", "Python"].iter().enumerate() {
             let mut row = sample_diff_row();
@@ -297,9 +302,10 @@ mod tests {
             diff_rows: rows.clone(),
             totals: DiffTotals::default(),
         };
-        let json = serde_json::to_string(&receipt).expect("serialize");
-        let back: DiffReceipt = serde_json::from_str(&json).expect("deserialize");
+        let json = serde_json::to_string(&receipt)?;
+        let back: DiffReceipt = serde_json::from_str(&json)?;
         let back_langs: Vec<_> = back.diff_rows.iter().map(|r| r.lang.as_str()).collect();
         assert_eq!(back_langs, vec!["Rust", "Go", "C++", "Python"]);
+        Ok(())
     }
 }

@@ -273,61 +273,67 @@ fn handoff_schema_version_is_positive() {
 // ===========================================================================
 
 #[test]
-fn lang_receipt_json_roundtrip() {
+fn lang_receipt_json_roundtrip() -> serde_json::Result<()> {
     let receipt = make_lang_receipt();
-    let json = serde_json::to_string_pretty(&receipt).unwrap();
-    let back: LangReceipt = serde_json::from_str(&json).unwrap();
+    let json = serde_json::to_string_pretty(&receipt)?;
+    let back: LangReceipt = serde_json::from_str(&json)?;
     assert_eq!(back.schema_version, SCHEMA_VERSION);
     assert_eq!(back.mode, "lang");
+    Ok(())
 }
 
 #[test]
-fn module_receipt_json_roundtrip() {
+fn module_receipt_json_roundtrip() -> serde_json::Result<()> {
     let receipt = make_module_receipt();
-    let json = serde_json::to_string_pretty(&receipt).unwrap();
-    let back: ModuleReceipt = serde_json::from_str(&json).unwrap();
+    let json = serde_json::to_string_pretty(&receipt)?;
+    let back: ModuleReceipt = serde_json::from_str(&json)?;
     assert_eq!(back.schema_version, SCHEMA_VERSION);
     assert_eq!(back.mode, "module");
+    Ok(())
 }
 
 #[test]
-fn export_receipt_json_roundtrip() {
+fn export_receipt_json_roundtrip() -> serde_json::Result<()> {
     let receipt = make_export_receipt();
-    let json = serde_json::to_string_pretty(&receipt).unwrap();
-    let back: ExportReceipt = serde_json::from_str(&json).unwrap();
+    let json = serde_json::to_string_pretty(&receipt)?;
+    let back: ExportReceipt = serde_json::from_str(&json)?;
     assert_eq!(back.schema_version, SCHEMA_VERSION);
     assert_eq!(back.mode, "export");
+    Ok(())
 }
 
 #[test]
-fn diff_receipt_json_roundtrip() {
+fn diff_receipt_json_roundtrip() -> serde_json::Result<()> {
     let receipt = make_diff_receipt();
-    let json = serde_json::to_string_pretty(&receipt).unwrap();
-    let back: DiffReceipt = serde_json::from_str(&json).unwrap();
+    let json = serde_json::to_string_pretty(&receipt)?;
+    let back: DiffReceipt = serde_json::from_str(&json)?;
     assert_eq!(back.schema_version, SCHEMA_VERSION);
     assert_eq!(back.mode, "diff");
+    Ok(())
 }
 
 #[test]
-fn context_receipt_json_roundtrip() {
+fn context_receipt_json_roundtrip() -> serde_json::Result<()> {
     let receipt = make_context_receipt();
-    let json = serde_json::to_string_pretty(&receipt).unwrap();
-    let back: ContextReceipt = serde_json::from_str(&json).unwrap();
+    let json = serde_json::to_string_pretty(&receipt)?;
+    let back: ContextReceipt = serde_json::from_str(&json)?;
     assert_eq!(back.schema_version, CONTEXT_SCHEMA_VERSION);
     assert_eq!(back.mode, "context");
+    Ok(())
 }
 
 #[test]
-fn handoff_manifest_json_roundtrip() {
+fn handoff_manifest_json_roundtrip() -> serde_json::Result<()> {
     let manifest = make_handoff_manifest();
-    let json = serde_json::to_string_pretty(&manifest).unwrap();
-    let back: HandoffManifest = serde_json::from_str(&json).unwrap();
+    let json = serde_json::to_string_pretty(&manifest)?;
+    let back: HandoffManifest = serde_json::from_str(&json)?;
     assert_eq!(back.schema_version, HANDOFF_SCHEMA_VERSION);
     assert_eq!(back.mode, "handoff");
+    Ok(())
 }
 
 #[test]
-fn run_receipt_json_roundtrip() {
+fn run_receipt_json_roundtrip() -> serde_json::Result<()> {
     let receipt = RunReceipt {
         schema_version: SCHEMA_VERSION,
         generated_at_ms: 1_700_000_000_000,
@@ -335,9 +341,10 @@ fn run_receipt_json_roundtrip() {
         module_file: "module.json".into(),
         export_file: "export.json".into(),
     };
-    let json = serde_json::to_string_pretty(&receipt).unwrap();
-    let back: RunReceipt = serde_json::from_str(&json).unwrap();
+    let json = serde_json::to_string_pretty(&receipt)?;
+    let back: RunReceipt = serde_json::from_str(&json)?;
     assert_eq!(back.schema_version, SCHEMA_VERSION);
+    Ok(())
 }
 
 // ===========================================================================
@@ -345,35 +352,39 @@ fn run_receipt_json_roundtrip() {
 // ===========================================================================
 
 #[test]
-fn lang_receipt_envelope_has_schema_version() {
+fn lang_receipt_envelope_has_schema_version() -> serde_json::Result<()> {
     let receipt = make_lang_receipt();
-    let json = serde_json::to_string(&receipt).unwrap();
-    let val: Value = serde_json::from_str(&json).unwrap();
+    let json = serde_json::to_string(&receipt)?;
+    let val: Value = serde_json::from_str(&json)?;
     assert_eq!(val["schema_version"], SCHEMA_VERSION);
+    Ok(())
 }
 
 #[test]
-fn export_receipt_envelope_has_schema_version() {
+fn export_receipt_envelope_has_schema_version() -> serde_json::Result<()> {
     let receipt = make_export_receipt();
-    let json = serde_json::to_string(&receipt).unwrap();
-    let val: Value = serde_json::from_str(&json).unwrap();
+    let json = serde_json::to_string(&receipt)?;
+    let val: Value = serde_json::from_str(&json)?;
     assert_eq!(val["schema_version"], SCHEMA_VERSION);
+    Ok(())
 }
 
 #[test]
-fn context_receipt_envelope_has_schema_version() {
+fn context_receipt_envelope_has_schema_version() -> serde_json::Result<()> {
     let receipt = make_context_receipt();
-    let json = serde_json::to_string(&receipt).unwrap();
-    let val: Value = serde_json::from_str(&json).unwrap();
+    let json = serde_json::to_string(&receipt)?;
+    let val: Value = serde_json::from_str(&json)?;
     assert_eq!(val["schema_version"], CONTEXT_SCHEMA_VERSION);
+    Ok(())
 }
 
 #[test]
-fn handoff_manifest_envelope_has_schema_version() {
+fn handoff_manifest_envelope_has_schema_version() -> serde_json::Result<()> {
     let manifest = make_handoff_manifest();
-    let json = serde_json::to_string(&manifest).unwrap();
-    let val: Value = serde_json::from_str(&json).unwrap();
+    let json = serde_json::to_string(&manifest)?;
+    let val: Value = serde_json::from_str(&json)?;
     assert_eq!(val["schema_version"], HANDOFF_SCHEMA_VERSION);
+    Ok(())
 }
 
 // ===========================================================================
@@ -381,11 +392,11 @@ fn handoff_manifest_envelope_has_schema_version() {
 // ===========================================================================
 
 #[test]
-fn lang_receipt_field_names_are_snake_case() {
+fn lang_receipt_field_names_are_snake_case() -> Result<(), Box<dyn std::error::Error>> {
     let receipt = make_lang_receipt();
-    let json = serde_json::to_string(&receipt).unwrap();
-    let val: Value = serde_json::from_str(&json).unwrap();
-    let obj = val.as_object().unwrap();
+    let json = serde_json::to_string(&receipt)?;
+    let val: Value = serde_json::from_str(&json)?;
+    let obj = val.as_object().ok_or("expected a JSON object")?;
     for key in obj.keys() {
         assert!(
             !key.contains('-') || key == "treat-doc-strings-as-comments",
@@ -396,14 +407,15 @@ fn lang_receipt_field_names_are_snake_case() {
             "Key should be lowercase or snake_case: {key}"
         );
     }
+    Ok(())
 }
 
 #[test]
-fn diff_receipt_field_names_stable() {
+fn diff_receipt_field_names_stable() -> Result<(), Box<dyn std::error::Error>> {
     let receipt = make_diff_receipt();
-    let json = serde_json::to_string(&receipt).unwrap();
-    let val: Value = serde_json::from_str(&json).unwrap();
-    let obj = val.as_object().unwrap();
+    let json = serde_json::to_string(&receipt)?;
+    let val: Value = serde_json::from_str(&json)?;
+    let obj = val.as_object().ok_or("expected a JSON object")?;
     let expected_keys = [
         "schema_version",
         "generated_at_ms",
@@ -417,6 +429,7 @@ fn diff_receipt_field_names_stable() {
     for key in &expected_keys {
         assert!(obj.contains_key(*key), "Missing expected key: {key}");
     }
+    Ok(())
 }
 
 // ===========================================================================
@@ -424,40 +437,69 @@ fn diff_receipt_field_names_stable() {
 // ===========================================================================
 
 #[test]
-fn lang_receipt_ignores_extra_fields() {
+fn lang_receipt_ignores_extra_fields() -> Result<(), Box<dyn std::error::Error>> {
     let receipt = make_lang_receipt();
-    let mut json: Value = serde_json::to_value(&receipt).unwrap();
-    json["new_future_field"] = Value::String("hello".into());
-    json["another_field"] = Value::Number(42.into());
-    let back: LangReceipt = serde_json::from_value(json).unwrap();
+    let mut json: Value = serde_json::to_value(&receipt)?;
+    assert!(
+        json.as_object_mut()
+            .ok_or("expected a receipt object")?
+            .insert("new_future_field".into(), Value::String("hello".into()))
+            .is_none()
+    );
+    assert!(
+        json.as_object_mut()
+            .ok_or("expected a receipt object")?
+            .insert("another_field".into(), Value::Number(42.into()))
+            .is_none()
+    );
+    let back: LangReceipt = serde_json::from_value(json)?;
     assert_eq!(back.schema_version, SCHEMA_VERSION);
+    Ok(())
 }
 
 #[test]
-fn export_receipt_ignores_extra_fields() {
+fn export_receipt_ignores_extra_fields() -> Result<(), Box<dyn std::error::Error>> {
     let receipt = make_export_receipt();
-    let mut json: Value = serde_json::to_value(&receipt).unwrap();
-    json["future_v3_field"] = Value::Bool(true);
-    let back: ExportReceipt = serde_json::from_value(json).unwrap();
+    let mut json: Value = serde_json::to_value(&receipt)?;
+    assert!(
+        json.as_object_mut()
+            .ok_or("expected a receipt object")?
+            .insert("future_v3_field".into(), Value::Bool(true))
+            .is_none()
+    );
+    let back: ExportReceipt = serde_json::from_value(json)?;
     assert_eq!(back.mode, "export");
+    Ok(())
 }
 
 #[test]
-fn diff_receipt_ignores_extra_fields() {
+fn diff_receipt_ignores_extra_fields() -> Result<(), Box<dyn std::error::Error>> {
     let receipt = make_diff_receipt();
-    let mut json: Value = serde_json::to_value(&receipt).unwrap();
-    json["extra"] = Value::Null;
-    let back: DiffReceipt = serde_json::from_value(json).unwrap();
+    let mut json: Value = serde_json::to_value(&receipt)?;
+    assert!(
+        json.as_object_mut()
+            .ok_or("expected a receipt object")?
+            .insert("extra".into(), Value::Null)
+            .is_none()
+    );
+    let back: DiffReceipt = serde_json::from_value(json)?;
     assert_eq!(back.mode, "diff");
+    Ok(())
 }
 
 #[test]
-fn context_receipt_ignores_extra_fields() {
+fn context_receipt_ignores_extra_fields() -> Result<(), Box<dyn std::error::Error>> {
     let receipt = make_context_receipt();
-    let mut json: Value = serde_json::to_value(&receipt).unwrap();
-    json["v5_addition"] = Value::String("compat".into());
-    let back: ContextReceipt = serde_json::from_value(json).unwrap();
+    let mut json: Value = serde_json::to_value(&receipt)?;
+    assert!(
+        json.as_object_mut()
+            .ok_or("expected a receipt object")?
+            .insert("v5_addition".into(), Value::String("compat".into()))
+            .is_none()
+    );
+    let back: ContextReceipt = serde_json::from_value(json)?;
     assert_eq!(back.mode, "context");
+    Ok(())
 }
 
 // ===========================================================================
@@ -465,89 +507,74 @@ fn context_receipt_ignores_extra_fields() {
 // ===========================================================================
 
 #[test]
-fn scan_status_serializes_snake_case() {
+fn scan_status_serializes_snake_case() -> serde_json::Result<()> {
     assert_eq!(
-        serde_json::to_string(&ScanStatus::Complete).unwrap(),
+        serde_json::to_string(&ScanStatus::Complete)?,
         "\"complete\""
     );
-    assert_eq!(
-        serde_json::to_string(&ScanStatus::Partial).unwrap(),
-        "\"partial\""
-    );
+    assert_eq!(serde_json::to_string(&ScanStatus::Partial)?, "\"partial\"");
+    Ok(())
 }
 
 #[test]
-fn children_mode_serializes_kebab_case() {
+fn children_mode_serializes_kebab_case() -> serde_json::Result<()> {
     assert_eq!(
-        serde_json::to_string(&ChildrenMode::Collapse).unwrap(),
+        serde_json::to_string(&ChildrenMode::Collapse)?,
         "\"collapse\""
     );
     assert_eq!(
-        serde_json::to_string(&ChildrenMode::Separate).unwrap(),
+        serde_json::to_string(&ChildrenMode::Separate)?,
         "\"separate\""
     );
+    Ok(())
 }
 
 #[test]
-fn file_classification_serializes_snake_case() {
+fn file_classification_serializes_snake_case() -> serde_json::Result<()> {
     assert_eq!(
-        serde_json::to_string(&FileClassification::Generated).unwrap(),
+        serde_json::to_string(&FileClassification::Generated)?,
         "\"generated\""
     );
     assert_eq!(
-        serde_json::to_string(&FileClassification::DataBlob).unwrap(),
+        serde_json::to_string(&FileClassification::DataBlob)?,
         "\"data_blob\""
     );
     assert_eq!(
-        serde_json::to_string(&FileClassification::Sourcemap).unwrap(),
+        serde_json::to_string(&FileClassification::Sourcemap)?,
         "\"sourcemap\""
     );
+    Ok(())
 }
 
 #[test]
-fn inclusion_policy_serializes_snake_case() {
+fn inclusion_policy_serializes_snake_case() -> serde_json::Result<()> {
+    assert_eq!(serde_json::to_string(&InclusionPolicy::Full)?, "\"full\"");
     assert_eq!(
-        serde_json::to_string(&InclusionPolicy::Full).unwrap(),
-        "\"full\""
-    );
-    assert_eq!(
-        serde_json::to_string(&InclusionPolicy::HeadTail).unwrap(),
+        serde_json::to_string(&InclusionPolicy::HeadTail)?,
         "\"head_tail\""
     );
-    assert_eq!(
-        serde_json::to_string(&InclusionPolicy::Skip).unwrap(),
-        "\"skip\""
-    );
+    assert_eq!(serde_json::to_string(&InclusionPolicy::Skip)?, "\"skip\"");
+    Ok(())
 }
 
 #[test]
-fn commit_intent_kind_serializes_snake_case() {
+fn commit_intent_kind_serializes_snake_case() -> serde_json::Result<()> {
+    assert_eq!(serde_json::to_string(&CommitIntentKind::Feat)?, "\"feat\"");
+    assert_eq!(serde_json::to_string(&CommitIntentKind::Fix)?, "\"fix\"");
     assert_eq!(
-        serde_json::to_string(&CommitIntentKind::Feat).unwrap(),
-        "\"feat\""
-    );
-    assert_eq!(
-        serde_json::to_string(&CommitIntentKind::Fix).unwrap(),
-        "\"fix\""
-    );
-    assert_eq!(
-        serde_json::to_string(&CommitIntentKind::Refactor).unwrap(),
+        serde_json::to_string(&CommitIntentKind::Refactor)?,
         "\"refactor\""
     );
+    Ok(())
 }
 
 #[test]
-fn export_format_serializes_kebab_case() {
+fn export_format_serializes_kebab_case() -> serde_json::Result<()> {
+    assert_eq!(serde_json::to_string(&ExportFormat::Csv)?, "\"csv\"");
+    assert_eq!(serde_json::to_string(&ExportFormat::Jsonl)?, "\"jsonl\"");
     assert_eq!(
-        serde_json::to_string(&ExportFormat::Csv).unwrap(),
-        "\"csv\""
-    );
-    assert_eq!(
-        serde_json::to_string(&ExportFormat::Jsonl).unwrap(),
-        "\"jsonl\""
-    );
-    assert_eq!(
-        serde_json::to_string(&ExportFormat::Cyclonedx).unwrap(),
+        serde_json::to_string(&ExportFormat::Cyclonedx)?,
         "\"cyclonedx\""
     );
+    Ok(())
 }
