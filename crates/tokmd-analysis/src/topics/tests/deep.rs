@@ -149,13 +149,29 @@ fn top_k_preserves_highest_scoring_terms() -> anyhow::Result<()> {
     let clouds = build_topic_clouds(&data);
 
     let m_terms = clouds.per_module.get("m").context("module 'm'")?;
-    // The directory appears in all 20 files. The filenames each appear once.
-    let shared = m_terms.first().context("expected shared directory")?;
-    assert_eq!((shared.tf, shared.df, shared.score), (21_000, 20, 21_000.0));
+    // "m" is filtered as a file extension. Each filename occurs once.
     assert_eq!(
         m_terms.iter().map(|t| t.term.as_str()).collect::<Vec<_>>(),
         [
-            "m", "term19", "term18", "term17", "term16", "term15", "term14", "term13"
+            "term19", "term18", "term17", "term16", "term15", "term14", "term13", "term12"
+        ]
+    );
+
+    // With an eligible directory, its combined weight wins the first slot.
+    let shared_rows = (0..20)
+        .map(|i| row(&format!("shared/term{i}.rs"), "shared", (i + 1) * 100))
+        .collect();
+    let shared_clouds = build_topic_clouds(&export(shared_rows, &[]));
+    let terms = shared_clouds
+        .per_module
+        .get("shared")
+        .context("module 'shared'")?;
+    let shared = terms.first().context("expected shared directory")?;
+    assert_eq!((shared.tf, shared.df, shared.score), (21_000, 20, 21_000.0));
+    assert_eq!(
+        terms.iter().map(|t| t.term.as_str()).collect::<Vec<_>>(),
+        [
+            "shared", "term19", "term18", "term17", "term16", "term15", "term14", "term13"
         ]
     );
     Ok(())
