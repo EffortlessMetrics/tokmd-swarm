@@ -995,6 +995,207 @@ fn cli_fixture_changes_select_shared_consumers_and_disabled_features() -> Result
 }
 
 #[test]
+fn cli_diff_and_report_changes_select_their_consumers() -> Result<()> {
+    for path in [
+        "crates/tokmd/tests/baseline_integration.rs",
+        "crates/tokmd/tests/baseline_w71.rs",
+        "crates/tokmd/tests/bdd_lang_scenarios_w50.rs",
+        "crates/tokmd/tests/bdd_module_scenarios_w50.rs",
+        "crates/tokmd/tests/json_output.rs",
+        "crates/tokmd/tests/markdown_output.rs",
+        "crates/tokmd/tests/common/mod.rs",
+        "crates/tokmd/tests/data/mixed.md",
+        "crates/tokmd/tests/support/no-overrides.toml",
+        "crates/tokmd/tests/support/receipt_cmd.rs",
+        "crates/tokmd/tests/support/scoped.rs",
+    ] {
+        require_proof_once(
+            &[path],
+            "cli_baseline_and_reports",
+            "cargo test --locked -p tokmd --all-features --test baseline_integration --test baseline_w71 --test bdd_lang_scenarios_w50 --test bdd_module_scenarios_w50 --test json_output --test markdown_output --verbose",
+        )?;
+    }
+    for path in [
+        "crates/tokmd/tests/bdd_diff_scenarios_w50.rs",
+        "crates/tokmd/tests/bdd_scenarios_w71.rs",
+        "crates/tokmd/tests/bdd_scenarios_w75.rs",
+        "crates/tokmd/tests/common/mod.rs",
+        "crates/tokmd/tests/data/mixed.md",
+        "crates/tokmd/tests/support/export_jsonl.rs",
+        "crates/tokmd/tests/support/no-overrides.toml",
+        "crates/tokmd/tests/support/receipt_cmd.rs",
+        "crates/tokmd/tests/support/scoped.rs",
+    ] {
+        require_proof_once(
+            &[path],
+            "cli_scenario_receipts",
+            "cargo test --locked -p tokmd --all-features --test bdd_diff_scenarios_w50 --test bdd_scenarios_w71 --test bdd_scenarios_w75 --verbose",
+        )?;
+    }
+    for path in [
+        "crates/tokmd/tests/bdd_export_scenarios_w50.rs",
+        "crates/tokmd/tests/deep_cli_formats_w49.rs",
+        "crates/tokmd/tests/regression_suite_w52.rs",
+        "crates/tokmd/tests/common/mod.rs",
+        "crates/tokmd/tests/data/mixed.md",
+        "crates/tokmd/tests/support/export_jsonl.rs",
+        "crates/tokmd/tests/support/fixture_export.rs",
+        "crates/tokmd/tests/support/no-overrides.toml",
+        "crates/tokmd/tests/support/receipt_cmd.rs",
+        "crates/tokmd/tests/support/scoped.rs",
+    ] {
+        require_proof_once(
+            &[path],
+            "cli_export_receipts",
+            "cargo test --locked -p tokmd --all-features --test bdd_export_scenarios_w50 --test deep_cli_formats_w49 --test regression_suite_w52 --verbose",
+        )?;
+    }
+    for path in [
+        "crates/tokmd/tests/data/mixed.md",
+        "crates/tokmd/tests/support/no-overrides.toml",
+        "crates/tokmd/tests/support/receipt_cmd.rs",
+    ] {
+        require_proof_once(
+            &[path],
+            "cli_shared_receipt_commands",
+            "cargo test --locked -p tokmd --all-features --test deep_cli_complex_w48 --test run_diff --verbose",
+        )?;
+    }
+    Ok(())
+}
+
+#[test]
+fn cli_stability_and_table_changes_select_their_consumers() -> Result<()> {
+    for path in [
+        "crates/tokmd/tests/determinism_hardening.rs",
+        "crates/tokmd/tests/determinism_w40.rs",
+        "crates/tokmd/tests/determinism_w70.rs",
+        "crates/tokmd/tests/common/mod.rs",
+        "crates/tokmd/tests/data/mixed.md",
+        "crates/tokmd/tests/support/export_jsonl.rs",
+        "crates/tokmd/tests/support/fixture_export.rs",
+        "crates/tokmd/tests/support/inventory.rs",
+        "crates/tokmd/tests/support/no-overrides.toml",
+        "crates/tokmd/tests/support/receipt_cmd.rs",
+        "crates/tokmd/tests/support/scoped.rs",
+        "crates/tokmd/tests/support/stability.rs",
+    ] {
+        require_proof_once(
+            &[path],
+            "cli_determinism_receipts",
+            "cargo test --locked -p tokmd --all-features --test determinism_hardening --test determinism_w40 --test determinism_w70 --verbose",
+        )?;
+    }
+    for path in [
+        "crates/tokmd/tests/data/mixed.md",
+        "crates/tokmd/tests/support/export_jsonl.rs",
+        "crates/tokmd/tests/support/fixture_export.rs",
+        "crates/tokmd/tests/support/inventory.rs",
+        "crates/tokmd/tests/support/no-overrides.toml",
+        "crates/tokmd/tests/support/receipt_cmd.rs",
+        "crates/tokmd/tests/support/stability.rs",
+    ] {
+        require_proof_once(
+            &[path],
+            "cli_determinism_inputs",
+            "cargo test --locked -p tokmd --all-features --test determinism_regression --verbose",
+        )?;
+    }
+    for path in [
+        "crates/tokmd/tests/diff_deep_w77.rs",
+        "crates/tokmd/tests/common/mod.rs",
+        "crates/tokmd/tests/support/no-overrides.toml",
+        "crates/tokmd/tests/support/receipt_cmd.rs",
+        "crates/tokmd/tests/support/scoped.rs",
+    ] {
+        require_proof_once(
+            &[path],
+            "cli_live_diff",
+            "cargo test --locked -p tokmd --all-features --test diff_deep_w77 --verbose",
+        )?;
+    }
+    for path in [
+        "crates/tokmd/tests/diff_w71.rs",
+        "crates/tokmd/tests/common/mod.rs",
+    ] {
+        require_proof_once(
+            &[path],
+            "cli_file_diff",
+            "cargo test --locked -p tokmd --all-features --test diff_w71 --verbose",
+        )?;
+    }
+    for path in [
+        "crates/tokmd/tests/output_formats_w76.rs",
+        "crates/tokmd/tests/support/no-overrides.toml",
+        "crates/tokmd/tests/support/receipt_cmd.rs",
+        "crates/tokmd/tests/support/scoped.rs",
+    ] {
+        require_proof_once(
+            &[path],
+            "cli_output_tables",
+            "cargo test --locked -p tokmd --all-features --test output_formats_w76 --verbose",
+        )?;
+    }
+    Ok(())
+}
+
+#[test]
+fn cli_receipt_inputs_keep_independent_targets_without_defaults() -> Result<()> {
+    for path in [
+        "crates/tokmd/tests/bdd_export_scenarios_w50.rs",
+        "crates/tokmd/tests/common/mod.rs",
+        "crates/tokmd/tests/data/mixed.md",
+        "crates/tokmd/tests/support/export_jsonl.rs",
+        "crates/tokmd/tests/support/fixture_export.rs",
+        "crates/tokmd/tests/support/no-overrides.toml",
+        "crates/tokmd/tests/support/receipt_cmd.rs",
+        "crates/tokmd/tests/support/scoped.rs",
+    ] {
+        require_proof_once(
+            &[path],
+            "cli_export_without_defaults",
+            "cargo test --locked -p tokmd --no-default-features --test bdd_export_scenarios_w50 --verbose",
+        )?;
+    }
+    for path in [
+        "crates/tokmd/tests/bdd_lang_scenarios_w50.rs",
+        "crates/tokmd/tests/bdd_module_scenarios_w50.rs",
+        "crates/tokmd/tests/common/mod.rs",
+        "crates/tokmd/tests/data/mixed.md",
+        "crates/tokmd/tests/support/no-overrides.toml",
+        "crates/tokmd/tests/support/receipt_cmd.rs",
+        "crates/tokmd/tests/support/scoped.rs",
+    ] {
+        require_proof_once(
+            &[path],
+            "cli_reports_without_defaults",
+            "cargo test --locked -p tokmd --no-default-features --test bdd_lang_scenarios_w50 --test bdd_module_scenarios_w50 --verbose",
+        )?;
+    }
+    for path in [
+        "crates/tokmd/tests/determinism_hardening.rs",
+        "crates/tokmd/tests/determinism_w40.rs",
+        "crates/tokmd/tests/determinism_w70.rs",
+        "crates/tokmd/tests/common/mod.rs",
+        "crates/tokmd/tests/data/mixed.md",
+        "crates/tokmd/tests/support/export_jsonl.rs",
+        "crates/tokmd/tests/support/fixture_export.rs",
+        "crates/tokmd/tests/support/inventory.rs",
+        "crates/tokmd/tests/support/no-overrides.toml",
+        "crates/tokmd/tests/support/receipt_cmd.rs",
+        "crates/tokmd/tests/support/scoped.rs",
+        "crates/tokmd/tests/support/stability.rs",
+    ] {
+        require_proof_once(
+            &[path],
+            "cli_determinism_without_defaults",
+            "cargo test --locked -p tokmd --no-default-features --test determinism_hardening --test determinism_w40 --test determinism_w70 --verbose",
+        )?;
+    }
+    Ok(())
+}
+
+#[test]
 fn format_fun_changes_keep_the_feature_enabled_glob() -> Result<()> {
     for path in [
         "crates/tokmd-format/tests/common/midi_events.rs",

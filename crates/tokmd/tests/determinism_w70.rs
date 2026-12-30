@@ -9,49 +9,35 @@
 
 mod common;
 
+use anyhow::Context;
+#[path = "support/receipt_cmd.rs"]
+mod receipt_cmd;
+#[path = "support/stability.rs"]
+mod stability;
 use assert_cmd::Command;
 use serde_json::Value;
 use std::path::Path;
 
 fn tokmd_cmd_at(dir: &Path) -> Command {
-    let mut cmd = Command::new(env!("CARGO_BIN_EXE_tokmd"));
-    cmd.current_dir(dir);
-    cmd
+    Command::from_std(receipt_cmd::command(dir))
 }
 
 fn tokmd_cmd() -> Command {
     tokmd_cmd_at(common::fixture_root())
 }
 
-/// Normalize non-deterministic envelope fields (timestamps, tool version)
-/// so byte-level comparison is meaningful.
-fn normalize_envelope(output: &str) -> String {
-    let re_ts = regex::Regex::new(r#""generated_at_ms":\s*\d+"#).expect("valid regex");
-    let s = re_ts
-        .replace_all(output, r#""generated_at_ms":0"#)
-        .to_string();
-    let re_export_ts =
-        regex::Regex::new(r#""export_generated_at_ms":\s*\d+"#).expect("valid regex");
-    let s = re_export_ts
-        .replace_all(&s, r#""export_generated_at_ms":0"#)
-        .to_string();
-    let re_ver = regex::Regex::new(r#"("tool":\s*\{\s*"name":\s*"tokmd",\s*"version":\s*")[^"]+"#)
-        .expect("valid regex");
-    re_ver.replace_all(&s, r#"${1}0.0.0"#).to_string()
-}
-
 /// Create a temp dir with `.git` marker and controlled fixture files.
-fn make_fixture(files: &[(&str, &str)]) -> tempfile::TempDir {
-    let tmp = tempfile::tempdir().expect("create temp dir");
-    std::fs::create_dir_all(tmp.path().join(".git")).expect("create .git marker");
+fn make_fixture(files: &[(&str, &str)]) -> anyhow::Result<tempfile::TempDir> {
+    let tmp = tempfile::tempdir().context("create temp dir")?;
+    std::fs::create_dir_all(tmp.path().join(".git")).context("create .git marker")?;
     for (rel_path, content) in files {
         let full = tmp.path().join(rel_path);
         if let Some(parent) = full.parent() {
-            std::fs::create_dir_all(parent).expect("create parent dirs");
+            std::fs::create_dir_all(parent).context("create parent dirs")?;
         }
-        std::fs::write(&full, content).expect("write fixture file");
+        std::fs::write(&full, content).context("write fixture file")?;
     }
-    tmp
+    Ok(tmp)
 }
 
 /// Recursively verify all JSON object keys are in alphabetical order.
@@ -59,13 +45,8 @@ fn assert_keys_sorted(v: &Value, path: &str) {
     match v {
         Value::Object(map) => {
             let keys: Vec<&String> = map.keys().collect();
-            for pair in keys.windows(2) {
-                assert!(
-                    pair[0] <= pair[1],
-                    "JSON keys not sorted at {path}: {:?} > {:?}",
-                    pair[0],
-                    pair[1]
-                );
+            for [a, b] in keys.array_windows::<2>() {
+                assert!(a <= b, "JSON keys not sorted at {path}: {:?} > {:?}", a, b);
             }
             for (k, val) in map {
                 assert_keys_sorted(val, &format!("{path}.{k}"));
@@ -85,19 +66,14 @@ fn assert_keys_sorted(v: &Value, path: &str) {
 // ===========================================================================
 
 #[test]
-fn w70_lang_json_10_runs_identical() {
-    let run = || {
-        let o = tokmd_cmd()
-            .args(["lang", "--format", "json"])
-            .output()
-            .expect("run");
-        assert!(o.status.success(), "lang json failed");
-        normalize_envelope(&String::from_utf8_lossy(&o.stdout))
-    };
-    let results: Vec<String> = (0..10).map(|_| run()).collect();
+fn w70_lang_json_10_runs_identical() -> anyhow::Result<()> {
+    let run = || stability::run(common::fixture_root(), &["lang", "--format", "json"]);
+    let results: Vec<String> = (0..10).map(|_| run()).collect::<anyhow::Result<_>>()?;
     for (i, r) in results.iter().enumerate().skip(1) {
         assert_eq!(&results[0], r, "lang JSON run 0 vs run {i} differ");
     }
+
+    Ok(())
 }
 
 // ===========================================================================
@@ -105,18 +81,13 @@ fn w70_lang_json_10_runs_identical() {
 // ===========================================================================
 
 #[test]
-fn w70_module_json_twice_identical() {
-    let run = || {
-        let o = tokmd_cmd()
-            .args(["module", "--format", "json"])
-            .output()
-            .expect("run");
-        assert!(o.status.success(), "module json failed");
-        normalize_envelope(&String::from_utf8_lossy(&o.stdout))
-    };
-    let a = run();
-    let b = run();
+fn w70_module_json_twice_identical() -> anyhow::Result<()> {
+    let run = || stability::run(common::fixture_root(), &["module", "--format", "json"]);
+    let a = run()?;
+    let b = run()?;
     assert_eq!(a, b, "module JSON must be byte-stable across 2 runs");
+
+    Ok(())
 }
 
 // ===========================================================================
@@ -124,17 +95,10 @@ fn w70_module_json_twice_identical() {
 // ===========================================================================
 
 #[test]
-fn w70_export_jsonl_twice_identical() {
-    let run = || {
-        let o = tokmd_cmd()
-            .args(["export", "--format", "jsonl"])
-            .output()
-            .expect("run");
-        assert!(o.status.success(), "export jsonl failed");
-        normalize_envelope(&String::from_utf8_lossy(&o.stdout))
-    };
-    let a = run();
-    let b = run();
+fn w70_export_jsonl_twice_identical() -> anyhow::Result<()> {
+    let run = || stability::run(common::fixture_root(), &["export", "--format", "jsonl"]);
+    let a = run()?;
+    let b = run()?;
     let a_lines: Vec<&str> = a.lines().filter(|l| !l.trim().is_empty()).collect();
     let b_lines: Vec<&str> = b.lines().filter(|l| !l.trim().is_empty()).collect();
     assert_eq!(
@@ -145,6 +109,8 @@ fn w70_export_jsonl_twice_identical() {
         b_lines.len()
     );
     assert_eq!(a, b, "export JSONL must be byte-stable across 2 runs");
+
+    Ok(())
 }
 
 // ===========================================================================
@@ -152,18 +118,22 @@ fn w70_export_jsonl_twice_identical() {
 // ===========================================================================
 
 #[test]
-fn w70_export_csv_twice_identical() {
-    let run = || {
+fn w70_export_csv_twice_identical() -> anyhow::Result<()> {
+    let run = || -> anyhow::Result<String> {
         let o = tokmd_cmd()
             .args(["export", "--format", "csv"])
             .output()
-            .expect("run");
+            .context("run tokmd")?;
         assert!(o.status.success(), "export csv failed");
-        String::from_utf8_lossy(&o.stdout).to_string()
+        let text = String::from_utf8(o.stdout)?;
+        assert!(!text.trim().is_empty(), "empty successful output");
+        Ok(text)
     };
-    let a = run();
-    let b = run();
+    let a = run()?;
+    let b = run()?;
     assert_eq!(a, b, "export CSV must be byte-stable across 2 runs");
+
+    Ok(())
 }
 
 // ===========================================================================
@@ -171,36 +141,42 @@ fn w70_export_csv_twice_identical() {
 // ===========================================================================
 
 #[test]
-fn w70_lang_json_keys_alphabetically_ordered() {
+fn w70_lang_json_keys_alphabetically_ordered() -> anyhow::Result<()> {
     let out = tokmd_cmd()
         .args(["lang", "--format", "json"])
         .output()
-        .expect("run");
+        .context("run tokmd")?;
     assert!(out.status.success());
-    let v: Value = serde_json::from_slice(&out.stdout).expect("parse JSON");
+    let v: Value = serde_json::from_slice(&out.stdout).context("parse JSON")?;
     assert_keys_sorted(&v, "$");
+
+    Ok(())
 }
 
 #[test]
-fn w70_module_json_keys_alphabetically_ordered() {
+fn w70_module_json_keys_alphabetically_ordered() -> anyhow::Result<()> {
     let out = tokmd_cmd()
         .args(["module", "--format", "json"])
         .output()
-        .expect("run");
+        .context("run tokmd")?;
     assert!(out.status.success());
-    let v: Value = serde_json::from_slice(&out.stdout).expect("parse JSON");
+    let v: Value = serde_json::from_slice(&out.stdout).context("parse JSON")?;
     assert_keys_sorted(&v, "$");
+
+    Ok(())
 }
 
 #[test]
-fn w70_export_json_keys_alphabetically_ordered() {
+fn w70_export_json_keys_alphabetically_ordered() -> anyhow::Result<()> {
     let out = tokmd_cmd()
         .args(["export", "--format", "json"])
         .output()
-        .expect("run");
+        .context("run tokmd")?;
     assert!(out.status.success());
-    let v: Value = serde_json::from_slice(&out.stdout).expect("parse JSON");
+    let v: Value = serde_json::from_slice(&out.stdout).context("parse JSON")?;
     assert_keys_sorted(&v, "$");
+
+    Ok(())
 }
 
 // ===========================================================================
@@ -208,26 +184,49 @@ fn w70_export_json_keys_alphabetically_ordered() {
 // ===========================================================================
 
 #[test]
-fn w70_lang_rows_sorted_desc_code_then_name() {
+fn w70_lang_rows_sorted_desc_code_then_name() -> anyhow::Result<()> {
     let out = tokmd_cmd()
         .args(["lang", "--format", "json"])
         .output()
-        .expect("run");
+        .context("run tokmd")?;
     assert!(out.status.success());
-    let v: Value = serde_json::from_slice(&out.stdout).expect("parse");
-    let rows = v["rows"].as_array().expect("rows array");
+    let v: Value = serde_json::from_slice(&out.stdout).context("parse")?;
+    let rows = v
+        .get("rows")
+        .context("missing rows")?
+        .as_array()
+        .context("rows array")?;
     assert!(rows.len() >= 2, "need at least 2 lang rows for sort check");
 
-    for pair in rows.windows(2) {
-        let a_code = pair[0]["code"].as_u64().unwrap();
-        let b_code = pair[1]["code"].as_u64().unwrap();
-        let a_name = pair[0]["lang"].as_str().unwrap();
-        let b_name = pair[1]["lang"].as_str().unwrap();
+    assert!(rows.len() >= 2, "fixture must exercise row ordering");
+    for [left, right] in rows.array_windows::<2>() {
+        let a_code = left
+            .get("code")
+            .context("missing code")?
+            .as_u64()
+            .context("expected an unsigned count")?;
+        let b_code = right
+            .get("code")
+            .context("missing code")?
+            .as_u64()
+            .context("expected an unsigned count")?;
+        let a_name = left
+            .get("lang")
+            .context("missing lang")?
+            .as_str()
+            .context("expected text")?;
+        let b_name = right
+            .get("lang")
+            .context("missing lang")?
+            .as_str()
+            .context("expected text")?;
         assert!(
             a_code > b_code || (a_code == b_code && a_name <= b_name),
             "lang sort violated: {a_name}({a_code}) before {b_name}({b_code})"
         );
     }
+
+    Ok(())
 }
 
 // ===========================================================================
@@ -235,29 +234,52 @@ fn w70_lang_rows_sorted_desc_code_then_name() {
 // ===========================================================================
 
 #[test]
-fn w70_module_rows_sorted_desc_code_then_name() {
+fn w70_module_rows_sorted_desc_code_then_name() -> anyhow::Result<()> {
     let out = tokmd_cmd()
         .args(["module", "--format", "json"])
         .output()
-        .expect("run");
+        .context("run tokmd")?;
     assert!(out.status.success());
-    let v: Value = serde_json::from_slice(&out.stdout).expect("parse");
-    let rows = v["rows"].as_array().expect("rows array");
+    let v: Value = serde_json::from_slice(&out.stdout).context("parse")?;
+    let rows = v
+        .get("rows")
+        .context("missing rows")?
+        .as_array()
+        .context("rows array")?;
     assert!(
         rows.len() >= 2,
         "need at least 2 module rows for sort check"
     );
 
-    for pair in rows.windows(2) {
-        let a_code = pair[0]["code"].as_u64().unwrap();
-        let b_code = pair[1]["code"].as_u64().unwrap();
-        let a_name = pair[0]["module"].as_str().unwrap();
-        let b_name = pair[1]["module"].as_str().unwrap();
+    assert!(rows.len() >= 2, "fixture must exercise row ordering");
+    for [left, right] in rows.array_windows::<2>() {
+        let a_code = left
+            .get("code")
+            .context("missing code")?
+            .as_u64()
+            .context("expected an unsigned count")?;
+        let b_code = right
+            .get("code")
+            .context("missing code")?
+            .as_u64()
+            .context("expected an unsigned count")?;
+        let a_name = left
+            .get("module")
+            .context("missing module")?
+            .as_str()
+            .context("expected text")?;
+        let b_name = right
+            .get("module")
+            .context("missing module")?
+            .as_str()
+            .context("expected text")?;
         assert!(
             a_code > b_code || (a_code == b_code && a_name <= b_name),
             "module sort violated: {a_name}({a_code}) before {b_name}({b_code})"
         );
     }
+
+    Ok(())
 }
 
 // ===========================================================================
@@ -265,45 +287,57 @@ fn w70_module_rows_sorted_desc_code_then_name() {
 // ===========================================================================
 
 #[test]
-fn w70_export_json_paths_use_forward_slashes() {
+fn w70_export_json_paths_use_forward_slashes() -> anyhow::Result<()> {
     let out = tokmd_cmd()
         .args(["export", "--format", "json"])
         .output()
-        .expect("run");
+        .context("run tokmd")?;
     assert!(out.status.success());
-    let v: Value = serde_json::from_slice(&out.stdout).expect("parse");
-    for row in v["rows"].as_array().expect("rows") {
-        let path = row["path"].as_str().unwrap();
+    let v: Value = serde_json::from_slice(&out.stdout).context("parse")?;
+    for row in v
+        .get("rows")
+        .context("missing rows")?
+        .as_array()
+        .context("rows")?
+    {
+        let path = row
+            .get("path")
+            .context("missing path")?
+            .as_str()
+            .context("expected text")?;
         assert!(
             !path.contains('\\'),
             "backslash in export JSON path: {path}"
         );
     }
+
+    Ok(())
 }
 
 #[test]
-fn w70_export_jsonl_paths_use_forward_slashes() {
+fn w70_export_jsonl_paths_use_forward_slashes() -> anyhow::Result<()> {
     let out = tokmd_cmd()
         .args(["export", "--format", "jsonl"])
         .output()
-        .expect("run");
+        .context("run tokmd")?;
     assert!(out.status.success());
-    let text = String::from_utf8_lossy(&out.stdout);
-    for line in text.lines().filter(|l| !l.trim().is_empty()) {
-        if let Ok(v) = serde_json::from_str::<Value>(line)
-            && let Some(path) = v.get("path").and_then(|p| p.as_str())
-        {
-            assert!(!path.contains('\\'), "backslash in JSONL path: {path}");
-        }
+    let rows = stability::fixture_rows(std::str::from_utf8(&out.stdout)?)?;
+    for row in &rows {
+        let path = row
+            .get("path")
+            .and_then(Value::as_str)
+            .context("missing path")?;
+        assert!(!path.contains('\\'), "backslash in JSONL path: {path}");
     }
+    Ok(())
 }
 
 #[test]
-fn w70_export_csv_paths_use_forward_slashes() {
+fn w70_export_csv_paths_use_forward_slashes() -> anyhow::Result<()> {
     let out = tokmd_cmd()
         .args(["export", "--format", "csv"])
         .output()
-        .expect("run");
+        .context("run tokmd")?;
     assert!(out.status.success());
     let text = String::from_utf8_lossy(&out.stdout);
     for (i, line) in text.lines().enumerate().skip(1) {
@@ -315,20 +349,33 @@ fn w70_export_csv_paths_use_forward_slashes() {
             );
         }
     }
+
+    Ok(())
 }
 
 #[test]
-fn w70_module_json_paths_use_forward_slashes() {
+fn w70_module_json_paths_use_forward_slashes() -> anyhow::Result<()> {
     let out = tokmd_cmd()
         .args(["module", "--format", "json"])
         .output()
-        .expect("run");
+        .context("run tokmd")?;
     assert!(out.status.success());
-    let v: Value = serde_json::from_slice(&out.stdout).expect("parse");
-    for row in v["rows"].as_array().expect("rows") {
-        let module = row["module"].as_str().unwrap();
+    let v: Value = serde_json::from_slice(&out.stdout).context("parse")?;
+    for row in v
+        .get("rows")
+        .context("missing rows")?
+        .as_array()
+        .context("rows")?
+    {
+        let module = row
+            .get("module")
+            .context("missing module")?
+            .as_str()
+            .context("expected text")?;
         assert!(!module.contains('\\'), "backslash in module path: {module}");
     }
+
+    Ok(())
 }
 
 // ===========================================================================
@@ -336,14 +383,14 @@ fn w70_module_json_paths_use_forward_slashes() {
 // ===========================================================================
 
 #[test]
-fn w70_lang_json_no_random_values() {
+fn w70_lang_json_no_random_values() -> anyhow::Result<()> {
     let out = tokmd_cmd()
         .args(["lang", "--format", "json"])
         .output()
-        .expect("run");
+        .context("run tokmd")?;
     assert!(out.status.success());
     let text = String::from_utf8_lossy(&out.stdout);
-    let v: Value = serde_json::from_str(&text).expect("parse");
+    let v: Value = serde_json::from_str(&text).context("parse")?;
 
     // Only `generated_at_ms` and `tool.version` should vary between runs.
     // Check that no `uuid`, `random`, or `nonce` keys exist.
@@ -368,40 +415,50 @@ fn w70_lang_json_no_random_values() {
         }
     }
     check_no_random_keys(&v, "$");
+
+    Ok(())
 }
 
 #[test]
-fn w70_module_md_no_timestamp_leakage() {
-    let run = || {
+fn w70_module_md_no_timestamp_leakage() -> anyhow::Result<()> {
+    let run = || -> anyhow::Result<String> {
         let o = tokmd_cmd()
             .args(["module", "--format", "md"])
             .output()
-            .expect("run");
+            .context("run tokmd")?;
         assert!(o.status.success());
-        String::from_utf8_lossy(&o.stdout).to_string()
+        let text = String::from_utf8(o.stdout)?;
+        assert!(!text.trim().is_empty(), "empty successful output");
+        Ok(text)
     };
-    let a = run();
-    let b = run();
+    let a = run()?;
+    let b = run()?;
     // Markdown has no envelope, so it should be perfectly byte-identical
     assert_eq!(
         a, b,
         "module Markdown must be byte-stable (no timestamp leakage)"
     );
+
+    Ok(())
 }
 
 #[test]
-fn w70_lang_tsv_no_timestamp_leakage() {
-    let run = || {
+fn w70_lang_tsv_no_timestamp_leakage() -> anyhow::Result<()> {
+    let run = || -> anyhow::Result<String> {
         let o = tokmd_cmd()
             .args(["lang", "--format", "tsv"])
             .output()
-            .expect("run");
+            .context("run tokmd")?;
         assert!(o.status.success());
-        String::from_utf8_lossy(&o.stdout).to_string()
+        let text = String::from_utf8(o.stdout)?;
+        assert!(!text.trim().is_empty(), "empty successful output");
+        Ok(text)
     };
-    let a = run();
-    let b = run();
+    let a = run()?;
+    let b = run()?;
     assert_eq!(a, b, "lang TSV must be byte-stable (no timestamp leakage)");
+
+    Ok(())
 }
 
 // ===========================================================================
@@ -409,62 +466,63 @@ fn w70_lang_tsv_no_timestamp_leakage() {
 // ===========================================================================
 
 #[test]
-fn w70_unicode_filenames_stable_export() {
+fn w70_unicode_filenames_stable_export() -> anyhow::Result<()> {
     let tmp = make_fixture(&[
         ("src/main.rs", "fn main() {}\n"),
         ("src/héllo.rs", "fn hello() {}\n"),
         ("src/日本語.rs", "fn jp() {}\n"),
         ("docs/café.md", "# Café\n"),
-    ]);
-    let run = || {
-        let o = tokmd_cmd_at(tmp.path())
-            .args(["export", "--format", "json"])
-            .output()
-            .expect("run");
-        assert!(o.status.success(), "unicode export failed");
-        normalize_envelope(&String::from_utf8_lossy(&o.stdout))
-    };
-    let a = run();
-    let b = run();
+    ])?;
+    let run = || stability::run(tmp.path(), &["export", "--format", "json"]);
+    let a = run()?;
+    let b = run()?;
     assert_eq!(a, b, "Unicode filename export must be byte-stable");
+
+    Ok(())
 }
 
 #[test]
-fn w70_unicode_filenames_forward_slashes() {
+fn w70_unicode_filenames_forward_slashes() -> anyhow::Result<()> {
     let tmp = make_fixture(&[
         ("src/main.rs", "fn main() {}\n"),
         ("data/résumé.py", "print('hi')\n"),
-    ]);
+    ])?;
     let out = tokmd_cmd_at(tmp.path())
         .args(["export", "--format", "json"])
         .output()
-        .expect("run");
+        .context("run tokmd")?;
     assert!(out.status.success());
-    let v: Value = serde_json::from_slice(&out.stdout).expect("parse");
-    for row in v["rows"].as_array().expect("rows") {
-        let path = row["path"].as_str().unwrap();
+    let v: Value = serde_json::from_slice(&out.stdout).context("parse")?;
+    for row in v
+        .get("rows")
+        .context("missing rows")?
+        .as_array()
+        .context("rows")?
+    {
+        let path = row
+            .get("path")
+            .context("missing path")?
+            .as_str()
+            .context("expected text")?;
         assert!(!path.contains('\\'), "backslash in Unicode path: {path}");
     }
+
+    Ok(())
 }
 
 #[test]
-fn w70_unicode_filenames_lang_determinism() {
+fn w70_unicode_filenames_lang_determinism() -> anyhow::Result<()> {
     let tmp = make_fixture(&[
         ("src/main.rs", "fn main() {\n    println!(\"hello\");\n}\n"),
         ("src/über.rs", "fn uber() {}\n"),
         ("lib/motörhead.js", "console.log('ace');\n"),
-    ]);
-    let run = || {
-        let o = tokmd_cmd_at(tmp.path())
-            .args(["lang", "--format", "json"])
-            .output()
-            .expect("run");
-        assert!(o.status.success());
-        normalize_envelope(&String::from_utf8_lossy(&o.stdout))
-    };
-    let results: Vec<String> = (0..3).map(|_| run()).collect();
+    ])?;
+    let run = || stability::run(tmp.path(), &["lang", "--format", "json"]);
+    let results: Vec<String> = (0..3).map(|_| run()).collect::<anyhow::Result<_>>()?;
     assert_eq!(results[0], results[1], "Unicode lang run 0 vs 1");
     assert_eq!(results[1], results[2], "Unicode lang run 1 vs 2");
+
+    Ok(())
 }
 
 // ===========================================================================
@@ -472,7 +530,7 @@ fn w70_unicode_filenames_lang_determinism() {
 // ===========================================================================
 
 #[test]
-fn w70_nested_dirs_export_determinism() {
+fn w70_nested_dirs_export_determinism() -> anyhow::Result<()> {
     let tmp = make_fixture(&[
         ("a.rs", "fn a() {}\n"),
         ("d1/b.rs", "fn b() {}\n"),
@@ -480,84 +538,111 @@ fn w70_nested_dirs_export_determinism() {
         ("d1/d2/d3/d.rs", "fn d() {}\n"),
         ("d1/d2/d3/d4/e.rs", "fn e() {}\n"),
         ("d1/d2/d3/d4/d5/f.rs", "fn f() {}\n"),
-    ]);
-    let run = || {
-        let o = tokmd_cmd_at(tmp.path())
-            .args(["export", "--format", "json"])
-            .output()
-            .expect("run");
-        assert!(o.status.success(), "nested dirs export failed");
-        normalize_envelope(&String::from_utf8_lossy(&o.stdout))
-    };
-    let a = run();
-    let b = run();
+    ])?;
+    let run = || stability::run(tmp.path(), &["export", "--format", "json"]);
+    let a = run()?;
+    let b = run()?;
     assert_eq!(a, b, "nested directory export must be byte-stable");
+
+    Ok(())
 }
 
 #[test]
-fn w70_nested_dirs_module_determinism() {
+fn w70_nested_dirs_module_determinism() -> anyhow::Result<()> {
     let tmp = make_fixture(&[
         ("top.rs", "fn top() {}\n"),
         ("alpha/one.rs", "fn one() {}\n"),
         ("alpha/beta/two.rs", "fn two() {}\n"),
         ("alpha/beta/gamma/three.rs", "fn three() {}\n"),
-    ]);
-    let run = || {
-        let o = tokmd_cmd_at(tmp.path())
-            .args(["module", "--format", "json"])
-            .output()
-            .expect("run");
-        assert!(o.status.success(), "nested dirs module failed");
-        normalize_envelope(&String::from_utf8_lossy(&o.stdout))
-    };
-    let a = run();
-    let b = run();
+    ])?;
+    let run = || stability::run(tmp.path(), &["module", "--format", "json"]);
+    let a = run()?;
+    let b = run()?;
     assert_eq!(a, b, "nested directory module must be byte-stable");
+
+    Ok(())
 }
 
 #[test]
-fn w70_nested_dirs_forward_slashes_in_module_names() {
-    let tmp = make_fixture(&[("alpha/beta/gamma/code.rs", "fn deep() {}\n")]);
+fn w70_nested_dirs_forward_slashes_in_module_names() -> anyhow::Result<()> {
+    let tmp = make_fixture(&[("alpha/beta/gamma/code.rs", "fn deep() {}\n")])?;
     let out = tokmd_cmd_at(tmp.path())
-        .args(["module", "--format", "json"])
+        .args([
+            "module",
+            "--module-roots",
+            "alpha",
+            "--module-depth",
+            "2",
+            "--format",
+            "json",
+        ])
         .output()
-        .expect("run");
-    assert!(out.status.success());
-    let v: Value = serde_json::from_slice(&out.stdout).expect("parse");
-    for row in v["rows"].as_array().expect("rows") {
-        let module = row["module"].as_str().unwrap();
-        assert!(
-            !module.contains('\\'),
-            "backslash in nested module path: {module}"
-        );
-    }
+        .context("run tokmd")?;
+    assert!(out.status.success(), "module failed: {out:?}");
+    let value: Value = serde_json::from_slice(&out.stdout).context("parse")?;
+    let rows = value
+        .get("rows")
+        .and_then(Value::as_array)
+        .context("missing rows")?;
+    let [row] = rows.as_slice() else {
+        anyhow::bail!("expected one nested module: {rows:?}")
+    };
+    assert_eq!(
+        row.get("module").and_then(Value::as_str),
+        Some("alpha/beta")
+    );
+
+    Ok(())
 }
 
 #[test]
-fn w70_nested_dirs_export_sort_stable() {
+fn w70_nested_dirs_export_sort_stable() -> anyhow::Result<()> {
     let tmp = make_fixture(&[
         ("x/a.rs", "fn a() { let x = 1; let y = 2; }\n"),
         ("y/b.rs", "fn b() {}\n"),
         ("z/c.rs", "fn c() {}\n"),
-    ]);
+    ])?;
     let out = tokmd_cmd_at(tmp.path())
         .args(["export", "--format", "json"])
         .output()
-        .expect("run");
+        .context("run tokmd")?;
     assert!(out.status.success());
-    let v: Value = serde_json::from_slice(&out.stdout).expect("parse");
-    let rows = v["rows"].as_array().expect("rows");
+    let v: Value = serde_json::from_slice(&out.stdout).context("parse")?;
+    let rows = v
+        .get("rows")
+        .context("missing rows")?
+        .as_array()
+        .context("rows")?;
 
-    for pair in rows.windows(2) {
-        let a_code = pair[0]["code"].as_u64().unwrap();
-        let b_code = pair[1]["code"].as_u64().unwrap();
-        let a_path = pair[0]["path"].as_str().unwrap();
-        let b_path = pair[1]["path"].as_str().unwrap();
+    assert!(rows.len() >= 2, "fixture must exercise row ordering");
+    for [left, right] in rows.array_windows::<2>() {
+        let a_code = left
+            .get("code")
+            .context("missing code")?
+            .as_u64()
+            .context("expected an unsigned count")?;
+        let b_code = right
+            .get("code")
+            .context("missing code")?
+            .as_u64()
+            .context("expected an unsigned count")?;
+        let a_path = left
+            .get("path")
+            .context("missing path")?
+            .as_str()
+            .context("expected text")?;
+        let b_path = right
+            .get("path")
+            .context("missing path")?
+            .as_str()
+            .context("expected text")?;
         assert!(
             a_code > b_code || (a_code == b_code && a_path <= b_path),
             "nested export sort violated: {a_path}({a_code}) before {b_path}({b_code})"
         );
     }
+
+    Ok(())
 }
 
 // ===========================================================================
@@ -565,7 +650,7 @@ fn w70_nested_dirs_export_sort_stable() {
 // ===========================================================================
 
 #[test]
-fn w70_mixed_languages_determinism() {
+fn w70_mixed_languages_determinism() -> anyhow::Result<()> {
     let tmp = make_fixture(&[
         ("main.rs", "fn main() {\n    println!(\"hello\");\n}\n"),
         ("app.js", "console.log('hello');\nconst x = 1;\n"),
@@ -575,71 +660,84 @@ fn w70_mixed_languages_determinism() {
         ("data.json", "{\"key\": \"value\"}\n"),
         ("config.toml", "[section]\nkey = \"value\"\n"),
         ("notes.md", "# Notes\n\nSome content here.\n"),
-    ]);
-    let run = || {
-        let o = tokmd_cmd_at(tmp.path())
-            .args(["lang", "--format", "json"])
-            .output()
-            .expect("run");
-        assert!(o.status.success(), "mixed languages lang failed");
-        normalize_envelope(&String::from_utf8_lossy(&o.stdout))
-    };
-    let results: Vec<String> = (0..5).map(|_| run()).collect();
+    ])?;
+    let run = || stability::run(tmp.path(), &["lang", "--format", "json"]);
+    let results: Vec<String> = (0..5).map(|_| run()).collect::<anyhow::Result<_>>()?;
     for (i, r) in results.iter().enumerate().skip(1) {
         assert_eq!(&results[0], r, "mixed languages lang JSON run 0 vs {i}");
     }
+
+    Ok(())
 }
 
 #[test]
-fn w70_mixed_languages_sorted_correctly() {
+fn w70_mixed_languages_sorted_correctly() -> anyhow::Result<()> {
     let tmp = make_fixture(&[
         ("main.rs", "fn main() {\n    println!(\"hello\");\n}\n"),
         ("app.js", "console.log('hello');\nconst x = 1;\n"),
         ("style.css", "body { margin: 0; }\n"),
         ("index.html", "<html><body>Hello</body></html>\n"),
         ("script.py", "print('hello')\nx = 1\n"),
-    ]);
+    ])?;
     let out = tokmd_cmd_at(tmp.path())
         .args(["lang", "--format", "json"])
         .output()
-        .expect("run");
+        .context("run tokmd")?;
     assert!(out.status.success());
-    let v: Value = serde_json::from_slice(&out.stdout).expect("parse");
-    let rows = v["rows"].as_array().expect("rows");
+    let v: Value = serde_json::from_slice(&out.stdout).context("parse")?;
+    let rows = v
+        .get("rows")
+        .context("missing rows")?
+        .as_array()
+        .context("rows")?;
     assert!(rows.len() >= 2, "need multiple languages for sort check");
 
-    for pair in rows.windows(2) {
-        let a_code = pair[0]["code"].as_u64().unwrap();
-        let b_code = pair[1]["code"].as_u64().unwrap();
-        let a_name = pair[0]["lang"].as_str().unwrap();
-        let b_name = pair[1]["lang"].as_str().unwrap();
+    assert!(rows.len() >= 2, "fixture must exercise row ordering");
+    for [left, right] in rows.array_windows::<2>() {
+        let a_code = left
+            .get("code")
+            .context("missing code")?
+            .as_u64()
+            .context("expected an unsigned count")?;
+        let b_code = right
+            .get("code")
+            .context("missing code")?
+            .as_u64()
+            .context("expected an unsigned count")?;
+        let a_name = left
+            .get("lang")
+            .context("missing lang")?
+            .as_str()
+            .context("expected text")?;
+        let b_name = right
+            .get("lang")
+            .context("missing lang")?
+            .as_str()
+            .context("expected text")?;
         assert!(
             a_code > b_code || (a_code == b_code && a_name <= b_name),
             "mixed-case lang sort violated: {a_name}({a_code}) before {b_name}({b_code})"
         );
     }
+
+    Ok(())
 }
 
 #[test]
-fn w70_mixed_languages_module_determinism() {
+fn w70_mixed_languages_module_determinism() -> anyhow::Result<()> {
     let tmp = make_fixture(&[
         ("src/main.rs", "fn main() {}\n"),
         ("src/lib.rs", "pub fn lib() {}\n"),
         ("web/app.js", "console.log('hello');\n"),
         ("web/style.css", "body { margin: 0; }\n"),
         ("docs/guide.md", "# Guide\n\nContent.\n"),
-    ]);
-    let run = || {
-        let o = tokmd_cmd_at(tmp.path())
-            .args(["module", "--format", "json"])
-            .output()
-            .expect("run");
-        assert!(o.status.success());
-        normalize_envelope(&String::from_utf8_lossy(&o.stdout))
-    };
-    let a = run();
-    let b = run();
+    ])?;
+    let run = || stability::run(tmp.path(), &["module", "--format", "json"]);
+    let a = run()?;
+    let b = run()?;
     assert_eq!(a, b, "mixed-language module JSON must be byte-stable");
+
+    Ok(())
 }
 
 // ===========================================================================
@@ -647,78 +745,90 @@ fn w70_mixed_languages_module_determinism() {
 // ===========================================================================
 
 #[test]
-fn w70_export_json_determinism() {
-    let run = || {
-        let o = tokmd_cmd()
-            .args(["export", "--format", "json"])
-            .output()
-            .expect("run");
-        assert!(o.status.success());
-        normalize_envelope(&String::from_utf8_lossy(&o.stdout))
-    };
-    let a = run();
-    let b = run();
+fn w70_export_json_determinism() -> anyhow::Result<()> {
+    let run = || stability::run(common::fixture_root(), &["export", "--format", "json"]);
+    let a = run()?;
+    let b = run()?;
     assert_eq!(a, b, "export JSON must be byte-stable across 2 runs");
+
+    Ok(())
 }
 
 #[test]
-fn w70_lang_md_determinism() {
-    let run = || {
+fn w70_lang_md_determinism() -> anyhow::Result<()> {
+    let run = || -> anyhow::Result<String> {
         let o = tokmd_cmd()
             .args(["lang", "--format", "md"])
             .output()
-            .expect("run");
+            .context("run tokmd")?;
         assert!(o.status.success());
-        String::from_utf8_lossy(&o.stdout).to_string()
+        let text = String::from_utf8(o.stdout)?;
+        assert!(!text.trim().is_empty(), "empty successful output");
+        Ok(text)
     };
-    let a = run();
-    let b = run();
+    let a = run()?;
+    let b = run()?;
     assert_eq!(a, b, "lang Markdown must be byte-stable across 2 runs");
+
+    Ok(())
 }
 
 #[test]
-fn w70_module_tsv_determinism() {
-    let run = || {
+fn w70_module_tsv_determinism() -> anyhow::Result<()> {
+    let run = || -> anyhow::Result<String> {
         let o = tokmd_cmd()
             .args(["module", "--format", "tsv"])
             .output()
-            .expect("run");
+            .context("run tokmd")?;
         assert!(o.status.success());
-        String::from_utf8_lossy(&o.stdout).to_string()
+        let text = String::from_utf8(o.stdout)?;
+        assert!(!text.trim().is_empty(), "empty successful output");
+        Ok(text)
     };
-    let a = run();
-    let b = run();
+    let a = run()?;
+    let b = run()?;
     assert_eq!(a, b, "module TSV must be byte-stable across 2 runs");
+
+    Ok(())
 }
 
 #[test]
-fn w70_export_jsonl_keys_sorted() {
+fn w70_export_jsonl_keys_sorted() -> anyhow::Result<()> {
     let out = tokmd_cmd()
         .args(["export", "--format", "jsonl"])
         .output()
-        .expect("run");
+        .context("run tokmd")?;
     assert!(out.status.success());
     let text = String::from_utf8_lossy(&out.stdout);
     for (i, line) in text.lines().filter(|l| !l.trim().is_empty()).enumerate() {
-        let v: Value = serde_json::from_str(line)
-            .unwrap_or_else(|e| panic!("JSONL line {i} is not valid JSON: {e}"));
+        let v: Value =
+            serde_json::from_str(line).with_context(|| format!("invalid JSONL row {i}"))?;
         assert_keys_sorted(&v, &format!("$line[{i}]"));
     }
+
+    Ok(())
 }
 
 #[test]
-fn w70_cross_format_row_count_consistency() {
+fn w70_cross_format_row_count_consistency() -> anyhow::Result<()> {
     let json_out = tokmd_cmd()
         .args(["export", "--format", "json"])
         .output()
-        .expect("run");
-    let json: Value = serde_json::from_slice(&json_out.stdout).expect("parse JSON");
-    let json_rows = json["rows"].as_array().expect("rows array").len();
+        .context("run tokmd")?;
+    assert!(json_out.status.success(), "command failed: {json_out:?}");
+    let json: Value = serde_json::from_slice(&json_out.stdout).context("parse JSON")?;
+    let json_rows = json
+        .get("rows")
+        .context("missing rows")?
+        .as_array()
+        .context("rows array")?
+        .len();
 
     let jsonl_out = tokmd_cmd()
         .args(["export", "--format", "jsonl"])
         .output()
-        .expect("run");
+        .context("run tokmd")?;
+    assert!(jsonl_out.status.success(), "command failed: {jsonl_out:?}");
     let jsonl_text = String::from_utf8_lossy(&jsonl_out.stdout);
     let jsonl_rows = jsonl_text
         .lines()
@@ -729,7 +839,8 @@ fn w70_cross_format_row_count_consistency() {
     let csv_out = tokmd_cmd()
         .args(["export", "--format", "csv"])
         .output()
-        .expect("run");
+        .context("run tokmd")?;
+    assert!(csv_out.status.success(), "command failed: {csv_out:?}");
     let csv_text = String::from_utf8_lossy(&csv_out.stdout);
     let csv_rows = csv_text
         .lines()
@@ -746,38 +857,45 @@ fn w70_cross_format_row_count_consistency() {
         json_rows, csv_rows,
         "JSON ({json_rows}) vs CSV ({csv_rows}) row count mismatch"
     );
+
+    Ok(())
 }
 
 #[test]
-fn w70_single_file_determinism() {
-    let tmp = make_fixture(&[("only.rs", "fn only() {\n    42\n}\n")]);
-    let run = || {
-        let o = tokmd_cmd_at(tmp.path())
-            .args(["lang", "--format", "json"])
-            .output()
-            .expect("run");
-        assert!(o.status.success());
-        normalize_envelope(&String::from_utf8_lossy(&o.stdout))
-    };
-    let a = run();
-    let b = run();
+fn w70_single_file_determinism() -> anyhow::Result<()> {
+    let tmp = make_fixture(&[("only.rs", "fn only() {\n    42\n}\n")])?;
+    let run = || stability::run(tmp.path(), &["lang", "--format", "json"]);
+    let a = run()?;
+    let b = run()?;
     assert_eq!(a, b, "single-file lang JSON must be byte-stable");
+
+    Ok(())
 }
 
 #[test]
-fn w70_empty_dir_determinism() {
-    let tmp = make_fixture(&[]);
+fn w70_empty_dir_determinism() -> anyhow::Result<()> {
+    let tmp = make_fixture(&[])?;
     // Add a single file so tokmd has something to scan
-    std::fs::write(tmp.path().join("placeholder.rs"), "// empty\n").unwrap();
-    let run = || {
-        let o = tokmd_cmd_at(tmp.path())
-            .args(["lang", "--format", "json"])
-            .output()
-            .expect("run");
-        assert!(o.status.success());
-        normalize_envelope(&String::from_utf8_lossy(&o.stdout))
-    };
-    let a = run();
-    let b = run();
+    std::fs::write(tmp.path().join("placeholder.rs"), "// empty\n")?;
+    let run = || stability::run(tmp.path(), &["lang", "--format", "json"]);
+    let a = run()?;
+    let b = run()?;
     assert_eq!(a, b, "minimal-dir lang JSON must be byte-stable");
+    let minimal: Value = serde_json::from_str(&a)?;
+    assert_eq!(
+        minimal.pointer("/total/code").and_then(Value::as_u64),
+        Some(0)
+    );
+    assert_eq!(
+        minimal.pointer("/total/files").and_then(Value::as_u64),
+        Some(1)
+    );
+    assert!(
+        minimal
+            .get("rows")
+            .and_then(Value::as_array)
+            .is_some_and(Vec::is_empty)
+    );
+
+    Ok(())
 }

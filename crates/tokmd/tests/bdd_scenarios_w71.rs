@@ -7,7 +7,12 @@
 //! hermetic fixtures so they are fully deterministic and independent.
 
 mod common;
+#[path = "support/export_jsonl.rs"]
+mod export_jsonl;
+#[path = "support/receipt_cmd.rs"]
+mod receipt_cmd;
 
+use anyhow::Context;
 use assert_cmd::Command;
 use predicates::prelude::*;
 use serde_json::Value;
@@ -19,26 +24,21 @@ use tempfile::tempdir;
 
 /// Build a `Command` pointing at the compiled `tokmd` binary.
 fn tokmd() -> Command {
-    Command::new(env!("CARGO_BIN_EXE_tokmd"))
-}
-
-/// Build a `Command` that runs against the shared hermetic fixture root.
-fn tokmd_fixture() -> Command {
-    let mut cmd = tokmd();
-    cmd.current_dir(common::fixture_root());
-    cmd
+    Command::from_std(receipt_cmd::command(common::fixture_root()))
 }
 
 /// Create a temp directory with a `.git` marker so `ignore` crate honours rules.
-fn hermetic_dir() -> tempfile::TempDir {
-    let dir = tempdir().expect("create temp dir");
-    std::fs::create_dir_all(dir.path().join(".git")).expect("create .git marker");
-    dir
+fn hermetic_dir() -> anyhow::Result<tempfile::TempDir> {
+    let dir = tempdir().context("create temp dir")?;
+    std::fs::create_dir_all(dir.path().join(".git")).context("create .git marker")?;
+    Ok(dir)
 }
 
 /// Write a minimal Rust source file.
-fn write_rs(dir: &std::path::Path, name: &str, body: &str) {
-    std::fs::write(dir.join(name), body).expect("failed to write rs file");
+fn write_rs(dir: &std::path::Path, name: &str, body: &str) -> anyhow::Result<()> {
+    std::fs::write(dir.join(name), body).context("failed to write rs file")?;
+
+    Ok(())
 }
 
 // ===========================================================================
@@ -46,14 +46,14 @@ fn write_rs(dir: &std::path::Path, name: &str, body: &str) {
 // ===========================================================================
 
 #[test]
-fn given_rust_project_when_lang_then_shows_rust() {
+fn given_rust_project_when_lang_then_shows_rust() -> anyhow::Result<()> {
     // Given: a directory containing .rs files
-    let dir = hermetic_dir();
+    let dir = hermetic_dir()?;
     write_rs(
         dir.path(),
         "lib.rs",
         "pub fn add(a: i32, b: i32) -> i32 { a + b }",
-    );
+    )?;
 
     // When: `tokmd lang` is run
     // Then: output contains "Rust"
@@ -63,6 +63,8 @@ fn given_rust_project_when_lang_then_shows_rust() {
         .assert()
         .success()
         .stdout(predicate::str::contains("Rust"));
+
+    Ok(())
 }
 
 // ===========================================================================
@@ -70,27 +72,39 @@ fn given_rust_project_when_lang_then_shows_rust() {
 // ===========================================================================
 
 #[test]
-fn given_multi_language_when_lang_json_then_all_languages_present() {
+fn given_multi_language_when_lang_json_then_all_languages_present() -> anyhow::Result<()> {
     // Given: files in multiple languages
-    let dir = hermetic_dir();
-    write_rs(dir.path(), "main.rs", "fn main() {}");
-    std::fs::write(dir.path().join("app.py"), "print('hello')").expect("failed to write app.py");
+    let dir = hermetic_dir()?;
+    write_rs(dir.path(), "main.rs", "fn main() {}")?;
+    std::fs::write(dir.path().join("app.py"), "print('hello')")
+        .context("failed to write app.py")?;
     std::fs::write(dir.path().join("index.js"), "console.log('hi');")
-        .expect("failed to write index.js");
+        .context("failed to write index.js")?;
 
     // When: `tokmd lang --format json`
     let output = tokmd()
         .args(["lang", "--format", "json"])
         .current_dir(dir.path())
         .output()
-        .expect("run tokmd");
+        .context("run tokmd")?;
 
     // Then: every language appears in the rows
     assert!(output.status.success());
     let json: Value =
-        serde_json::from_slice(&output.stdout).expect("failed to parse JSON from stdout");
-    let rows = json["rows"].as_array().expect("rows array");
-    let langs: Vec<&str> = rows.iter().filter_map(|r| r["lang"].as_str()).collect();
+        serde_json::from_slice(&output.stdout).context("failed to parse JSON from stdout")?;
+    let rows = json
+        .get("rows")
+        .context("missing rows")?
+        .as_array()
+        .context("rows array")?;
+    let langs: Vec<&str> = rows
+        .iter()
+        .map(|r| {
+            r.get("lang")
+                .and_then(serde_json::Value::as_str)
+                .context("missing lang")
+        })
+        .collect::<anyhow::Result<_>>()?;
     assert!(langs.contains(&"Rust"), "should contain Rust: {langs:?}");
     assert!(
         langs.contains(&"Python"),
@@ -100,6 +114,8 @@ fn given_multi_language_when_lang_json_then_all_languages_present() {
         langs.contains(&"JavaScript"),
         "should contain JavaScript: {langs:?}"
     );
+
+    Ok(())
 }
 
 // ===========================================================================
@@ -107,26 +123,30 @@ fn given_multi_language_when_lang_json_then_all_languages_present() {
 // ===========================================================================
 
 #[test]
-fn given_empty_dir_when_lang_then_empty_receipt() {
+fn given_empty_dir_when_lang_then_empty_receipt() -> anyhow::Result<()> {
     // Given: a completely empty directory (with .git marker)
-    let dir = hermetic_dir();
+    let dir = hermetic_dir()?;
 
     // When: `tokmd lang --format json`
     let output = tokmd()
         .args(["lang", "--format", "json"])
         .current_dir(dir.path())
         .output()
-        .expect("run tokmd");
+        .context("run tokmd")?;
 
     // Then: valid JSON with zero or empty rows
     assert!(output.status.success());
     let json: Value =
-        serde_json::from_slice(&output.stdout).expect("failed to parse JSON from stdout");
+        serde_json::from_slice(&output.stdout).context("failed to parse JSON from stdout")?;
     assert!(json["rows"].is_array());
-    let rows = json["rows"]
+    let rows = json
+        .get("rows")
+        .context("missing rows")?
         .as_array()
-        .expect("expected rows to be an array");
+        .context("expected rows to be an array")?;
     assert!(rows.is_empty(), "empty dir should produce empty rows");
+
+    Ok(())
 }
 
 // ===========================================================================
@@ -134,30 +154,30 @@ fn given_empty_dir_when_lang_then_empty_receipt() {
 // ===========================================================================
 
 #[test]
-fn given_exclude_tests_when_lang_then_test_files_excluded() {
+fn given_exclude_tests_when_lang_then_test_files_excluded() -> anyhow::Result<()> {
     // Given: a project with both lib and test files
-    let dir = hermetic_dir();
+    let dir = hermetic_dir()?;
     let src = dir.path().join("src");
-    std::fs::create_dir_all(&src).expect("failed to create src dir");
+    std::fs::create_dir_all(&src).context("failed to create src dir")?;
     std::fs::write(
         src.join("lib.rs"),
         "pub fn add(a: i32, b: i32) -> i32 { a + b }",
     )
-    .expect("failed to write lib.rs");
+    .context("failed to write lib.rs")?;
     let tests = dir.path().join("tests");
-    std::fs::create_dir_all(&tests).expect("failed to create tests dir");
+    std::fs::create_dir_all(&tests).context("failed to create tests dir")?;
     std::fs::write(
         tests.join("test_add.rs"),
         "fn test() { assert_eq!(2, 1+1); }",
     )
-    .expect("failed to write test_add.rs");
+    .context("failed to write test_add.rs")?;
 
     // When: `tokmd --exclude tests export --format json`
     let output = tokmd()
         .args(["--exclude", "tests", "export", "--format", "json"])
         .current_dir(dir.path())
         .output()
-        .expect("run tokmd");
+        .context("run tokmd")?;
 
     // Then: test file should not appear in the rows
     assert!(output.status.success());
@@ -167,6 +187,8 @@ fn given_exclude_tests_when_lang_then_test_files_excluded() {
         "test file should be excluded"
     );
     assert!(stdout.contains("lib.rs"), "lib file should remain");
+
+    Ok(())
 }
 
 // ===========================================================================
@@ -174,30 +196,41 @@ fn given_exclude_tests_when_lang_then_test_files_excluded() {
 // ===========================================================================
 
 #[test]
-fn given_nested_modules_when_module_depth1_then_top_level_grouping() {
+fn given_nested_modules_when_module_depth1_then_top_level_grouping() -> anyhow::Result<()> {
     // Given: nested directory structure with files at different levels
-    let dir = hermetic_dir();
+    let dir = hermetic_dir()?;
     let src = dir.path().join("src");
     let lib = dir.path().join("lib");
-    std::fs::create_dir_all(&src).expect("failed to create src dir");
-    std::fs::create_dir_all(&lib).expect("failed to create lib dir");
-    write_rs(&src, "main.rs", "fn main() { let x = 1; }");
-    write_rs(&lib, "util.rs", "pub fn helper() { let y = 2; }");
-    write_rs(dir.path(), "build.rs", "fn build() { let z = 3; }");
+    std::fs::create_dir_all(&src).context("failed to create src dir")?;
+    std::fs::create_dir_all(&lib).context("failed to create lib dir")?;
+    write_rs(&src, "main.rs", "fn main() { let x = 1; }")?;
+    write_rs(&lib, "util.rs", "pub fn helper() { let y = 2; }")?;
+    write_rs(dir.path(), "build.rs", "fn build() { let z = 3; }")?;
 
     // When: `tokmd module --module-depth 1 --format json`
     let output = tokmd()
         .args(["module", "--module-depth", "1", "--format", "json"])
         .current_dir(dir.path())
         .output()
-        .expect("run tokmd");
+        .context("run tokmd")?;
 
     // Then: modules are grouped at top level
     assert!(output.status.success());
     let json: Value =
-        serde_json::from_slice(&output.stdout).expect("failed to parse JSON from stdout");
-    let rows = json["rows"].as_array().expect("rows array");
-    let modules: Vec<&str> = rows.iter().filter_map(|r| r["module"].as_str()).collect();
+        serde_json::from_slice(&output.stdout).context("failed to parse JSON from stdout")?;
+    let rows = json
+        .get("rows")
+        .context("missing rows")?
+        .as_array()
+        .context("rows array")?;
+    let modules: Vec<&str> = rows
+        .iter()
+        .map(|r| {
+            r.get("module")
+                .and_then(serde_json::Value::as_str)
+                .context("missing module")
+        })
+        .collect::<anyhow::Result<_>>()?;
     assert!(
         modules.contains(&"src"),
         "should have src module: {modules:?}"
@@ -210,6 +243,8 @@ fn given_nested_modules_when_module_depth1_then_top_level_grouping() {
         modules.contains(&"(root)"),
         "should have root module: {modules:?}"
     );
+
+    Ok(())
 }
 
 // ===========================================================================
@@ -217,12 +252,12 @@ fn given_nested_modules_when_module_depth1_then_top_level_grouping() {
 // ===========================================================================
 
 #[test]
-fn given_large_repo_when_export_csv_then_all_files_listed() {
+fn given_large_repo_when_export_csv_then_all_files_listed() -> anyhow::Result<()> {
     // Given: a project with multiple files
-    let dir = hermetic_dir();
+    let dir = hermetic_dir()?;
     let files = ["alpha.rs", "beta.rs", "gamma.rs"];
     for name in &files {
-        write_rs(dir.path(), name, "fn f() { let x = 1; }");
+        write_rs(dir.path(), name, "fn f() { let x = 1; }")?;
     }
 
     // When: `tokmd export --format csv`
@@ -230,7 +265,7 @@ fn given_large_repo_when_export_csv_then_all_files_listed() {
         .args(["export", "--format", "csv"])
         .current_dir(dir.path())
         .output()
-        .expect("run tokmd");
+        .context("run tokmd")?;
 
     // Then: every file appears in CSV output
     assert!(output.status.success());
@@ -238,6 +273,8 @@ fn given_large_repo_when_export_csv_then_all_files_listed() {
     for name in &files {
         assert!(stdout.contains(name), "{name} should appear in CSV");
     }
+
+    Ok(())
 }
 
 // ===========================================================================
@@ -245,12 +282,12 @@ fn given_large_repo_when_export_csv_then_all_files_listed() {
 // ===========================================================================
 
 #[test]
-fn given_json_receipt_when_diff_then_changes_shown() {
+fn given_json_receipt_when_diff_then_changes_shown() -> anyhow::Result<()> {
     // Given: two receipt files from separate runs
-    let dir = hermetic_dir();
-    write_rs(dir.path(), "lib.rs", "fn one() {}");
+    let dir = hermetic_dir()?;
+    write_rs(dir.path(), "lib.rs", "fn one() {}")?;
 
-    let tmp = tempdir().expect("failed to create temp dir");
+    let tmp = tempdir().context("failed to create temp dir")?;
     let run1 = tmp.path().join("run1");
     let run2 = tmp.path().join("run2");
 
@@ -268,7 +305,7 @@ fn given_json_receipt_when_diff_then_changes_shown() {
         dir.path(),
         "lib.rs",
         "fn one() {}\nfn two() {}\nfn three() {}",
-    );
+    )?;
 
     // Run 2
     tokmd()
@@ -286,13 +323,40 @@ fn given_json_receipt_when_diff_then_changes_shown() {
         .arg("--to")
         .arg(run2.join("receipt.json"))
         .output()
-        .expect("run diff");
+        .context("run diff")?;
 
     // Then: valid JSON diff receipt is produced
     assert!(output.status.success());
     let json: Value =
-        serde_json::from_slice(&output.stdout).expect("failed to parse JSON from stdout");
+        serde_json::from_slice(&output.stdout).context("failed to parse JSON from stdout")?;
     assert_eq!(json["mode"], "diff");
+
+    let rows = json
+        .get("diff_rows")
+        .and_then(Value::as_array)
+        .context("missing diff rows")?;
+    let [rust] = rows.as_slice() else {
+        anyhow::bail!("expected one changed language: {rows:?}")
+    };
+    assert_eq!(rust.get("lang").and_then(Value::as_str), Some("Rust"));
+    for (key, count) in [
+        ("old_code", 1),
+        ("new_code", 3),
+        ("delta_code", 2),
+        ("delta_lines", 2),
+        ("delta_files", 0),
+    ] {
+        assert_eq!(rust.get(key).and_then(Value::as_i64), Some(count), "{key}");
+        assert_eq!(
+            json.get("totals")
+                .and_then(|t| t.get(key))
+                .and_then(Value::as_i64),
+            Some(count),
+            "{key}"
+        );
+    }
+
+    Ok(())
 }
 
 // ===========================================================================
@@ -300,19 +364,19 @@ fn given_json_receipt_when_diff_then_changes_shown() {
 // ===========================================================================
 
 #[test]
-fn given_exclude_flag_when_scan_then_exclusion_applied() {
+fn given_exclude_flag_when_scan_then_exclusion_applied() -> anyhow::Result<()> {
     // Given: a project with Rust and Python files
-    let dir = hermetic_dir();
-    write_rs(dir.path(), "main.rs", "fn main() { let x = 1; }");
+    let dir = hermetic_dir()?;
+    write_rs(dir.path(), "main.rs", "fn main() { let x = 1; }")?;
     std::fs::write(dir.path().join("script.py"), "print('hello')")
-        .expect("failed to write script.py");
+        .context("failed to write script.py")?;
 
     // When: `tokmd --exclude *.py export --format json`
     let output = tokmd()
         .args(["--exclude", "*.py", "export", "--format", "json"])
         .current_dir(dir.path())
         .output()
-        .expect("run tokmd");
+        .context("run tokmd")?;
 
     // Then: python file is excluded
     assert!(output.status.success());
@@ -322,6 +386,8 @@ fn given_exclude_flag_when_scan_then_exclusion_applied() {
         "script.py should be excluded by --exclude flag"
     );
     assert!(stdout.contains("main.rs"), "main.rs should remain");
+
+    Ok(())
 }
 
 // ===========================================================================
@@ -329,18 +395,18 @@ fn given_exclude_flag_when_scan_then_exclusion_applied() {
 // ===========================================================================
 
 #[test]
-fn given_unicode_filenames_when_scan_then_paths_normalized() {
+fn given_unicode_filenames_when_scan_then_paths_normalized() -> anyhow::Result<()> {
     // Given: a file with a Unicode name
-    let dir = hermetic_dir();
+    let dir = hermetic_dir()?;
     std::fs::write(dir.path().join("café.rs"), "fn greet() { let x = 1; }")
-        .expect("failed to write cafe.rs");
+        .context("failed to write cafe.rs")?;
 
     // When: `tokmd export --format json`
     let output = tokmd()
         .args(["export", "--format", "json"])
         .current_dir(dir.path())
         .output()
-        .expect("run tokmd");
+        .context("run tokmd")?;
 
     // Then: the file appears with forward-slash normalized path
     assert!(output.status.success());
@@ -354,6 +420,8 @@ fn given_unicode_filenames_when_scan_then_paths_normalized() {
         !stdout.contains('\\'),
         "paths should not contain backslashes"
     );
+
+    Ok(())
 }
 
 // ===========================================================================
@@ -361,18 +429,18 @@ fn given_unicode_filenames_when_scan_then_paths_normalized() {
 // ===========================================================================
 
 #[test]
-fn given_hidden_files_when_scan_default_then_hidden_excluded() {
+fn given_hidden_files_when_scan_default_then_hidden_excluded() -> anyhow::Result<()> {
     // Given: a directory with a hidden file
-    let dir = hermetic_dir();
-    write_rs(dir.path(), "visible.rs", "fn vis() { let x = 1; }");
-    write_rs(dir.path(), ".hidden.rs", "fn hid() { let x = 1; }");
+    let dir = hermetic_dir()?;
+    write_rs(dir.path(), "visible.rs", "fn vis() { let x = 1; }")?;
+    write_rs(dir.path(), ".hidden.rs", "fn hid() { let x = 1; }")?;
 
     // When: `tokmd export --format json` (default ignores hidden files)
     let output = tokmd()
         .args(["export", "--format", "json"])
         .current_dir(dir.path())
         .output()
-        .expect("run tokmd");
+        .context("run tokmd")?;
 
     // Then: hidden file should not appear
     assert!(output.status.success());
@@ -382,6 +450,8 @@ fn given_hidden_files_when_scan_default_then_hidden_excluded() {
         "hidden file should be excluded by default"
     );
     assert!(stdout.contains("visible.rs"), "visible file should remain");
+
+    Ok(())
 }
 
 // ===========================================================================
@@ -393,7 +463,7 @@ fn given_gitignore_when_scan_then_gitignored_files_excluded() {
     // Given: fixture root has .gitignore that excludes hidden_by_git.rs
     // When: `tokmd export`
     // Then: hidden_by_git.rs should not appear
-    tokmd_fixture()
+    tokmd()
         .arg("export")
         .assert()
         .success()
@@ -405,43 +475,51 @@ fn given_gitignore_when_scan_then_gitignored_files_excluded() {
 // ===========================================================================
 
 #[test]
-fn given_format_json_when_lang_then_valid_json() {
-    let output = tokmd_fixture()
+fn given_format_json_when_lang_then_valid_json() -> anyhow::Result<()> {
+    let output = tokmd()
         .args(["lang", "--format", "json"])
         .output()
-        .expect("run");
+        .context("run tokmd")?;
     assert!(output.status.success());
-    let _: Value = serde_json::from_slice(&output.stdout).expect("valid JSON from lang");
+    let _: Value = serde_json::from_slice(&output.stdout).context("valid JSON from lang")?;
+
+    Ok(())
 }
 
 #[test]
-fn given_format_json_when_module_then_valid_json() {
-    let output = tokmd_fixture()
+fn given_format_json_when_module_then_valid_json() -> anyhow::Result<()> {
+    let output = tokmd()
         .args(["module", "--format", "json"])
         .output()
-        .expect("run");
+        .context("run tokmd")?;
     assert!(output.status.success());
-    let _: Value = serde_json::from_slice(&output.stdout).expect("valid JSON from module");
+    let _: Value = serde_json::from_slice(&output.stdout).context("valid JSON from module")?;
+
+    Ok(())
 }
 
 #[test]
-fn given_format_json_when_export_then_valid_json() {
-    let output = tokmd_fixture()
+fn given_format_json_when_export_then_valid_json() -> anyhow::Result<()> {
+    let output = tokmd()
         .args(["export", "--format", "json"])
         .output()
-        .expect("run");
+        .context("run tokmd")?;
     assert!(output.status.success());
-    let _: Value = serde_json::from_slice(&output.stdout).expect("valid JSON from export");
+    let _: Value = serde_json::from_slice(&output.stdout).context("valid JSON from export")?;
+
+    Ok(())
 }
 
 #[test]
-fn given_format_json_when_analyze_then_valid_json() {
-    let output = tokmd_fixture()
+fn given_format_json_when_analyze_then_valid_json() -> anyhow::Result<()> {
+    let output = tokmd()
         .args(["analyze", "--preset", "receipt", "--format", "json"])
         .output()
-        .expect("run");
+        .context("run tokmd")?;
     assert!(output.status.success());
-    let _: Value = serde_json::from_slice(&output.stdout).expect("valid JSON from analyze");
+    let _: Value = serde_json::from_slice(&output.stdout).context("valid JSON from analyze")?;
+
+    Ok(())
 }
 
 // ===========================================================================
@@ -449,56 +527,68 @@ fn given_format_json_when_analyze_then_valid_json() {
 // ===========================================================================
 
 #[test]
-fn given_format_json_when_lang_then_has_schema_version() {
-    let output = tokmd_fixture()
+fn given_format_json_when_lang_then_has_schema_version() -> anyhow::Result<()> {
+    let output = tokmd()
         .args(["lang", "--format", "json"])
         .output()
-        .expect("run");
+        .context("run tokmd")?;
+    assert!(output.status.success(), "command failed: {output:?}");
     let json: Value =
-        serde_json::from_slice(&output.stdout).expect("failed to parse JSON from stdout");
+        serde_json::from_slice(&output.stdout).context("failed to parse JSON from stdout")?;
     assert!(
         json["schema_version"].is_number(),
         "lang JSON should have schema_version"
     );
+
+    Ok(())
 }
 
 #[test]
-fn given_format_json_when_module_then_has_schema_version() {
-    let output = tokmd_fixture()
+fn given_format_json_when_module_then_has_schema_version() -> anyhow::Result<()> {
+    let output = tokmd()
         .args(["module", "--format", "json"])
         .output()
-        .expect("run");
-    let json: Value = serde_json::from_slice(&output.stdout).unwrap();
+        .context("run tokmd")?;
+    assert!(output.status.success(), "command failed: {output:?}");
+    let json: Value = serde_json::from_slice(&output.stdout)?;
     assert!(
         json["schema_version"].is_number(),
         "module JSON should have schema_version"
     );
+
+    Ok(())
 }
 
 #[test]
-fn given_format_json_when_export_then_has_schema_version() {
-    let output = tokmd_fixture()
+fn given_format_json_when_export_then_has_schema_version() -> anyhow::Result<()> {
+    let output = tokmd()
         .args(["export", "--format", "json"])
         .output()
-        .expect("run");
-    let json: Value = serde_json::from_slice(&output.stdout).unwrap();
+        .context("run tokmd")?;
+    assert!(output.status.success(), "command failed: {output:?}");
+    let json: Value = serde_json::from_slice(&output.stdout)?;
     assert!(
         json["schema_version"].is_number(),
         "export JSON should have schema_version"
     );
+
+    Ok(())
 }
 
 #[test]
-fn given_format_json_when_analyze_then_has_schema_version() {
-    let output = tokmd_fixture()
+fn given_format_json_when_analyze_then_has_schema_version() -> anyhow::Result<()> {
+    let output = tokmd()
         .args(["analyze", "--preset", "receipt", "--format", "json"])
         .output()
-        .expect("run");
-    let json: Value = serde_json::from_slice(&output.stdout).unwrap();
+        .context("run tokmd")?;
+    assert!(output.status.success(), "command failed: {output:?}");
+    let json: Value = serde_json::from_slice(&output.stdout)?;
     assert!(
         json["schema_version"].is_number(),
         "analyze JSON should have schema_version"
     );
+
+    Ok(())
 }
 
 // ===========================================================================
@@ -506,39 +596,48 @@ fn given_format_json_when_analyze_then_has_schema_version() {
 // ===========================================================================
 
 #[test]
-fn given_same_input_when_run_twice_then_identical_output() {
+fn given_same_input_when_run_twice_then_identical_output() -> anyhow::Result<()> {
     // Given: a fixed project
-    let dir = hermetic_dir();
+    let dir = hermetic_dir()?;
     write_rs(
         dir.path(),
         "lib.rs",
         "pub fn add(a: i32, b: i32) -> i32 { a + b }",
-    );
-    write_rs(dir.path(), "main.rs", "fn main() { println!(\"hi\"); }");
+    )?;
+    write_rs(dir.path(), "main.rs", "fn main() { println!(\"hi\"); }")?;
 
     // When: run `tokmd lang --format json` twice
-    let run = |_round: u8| -> String {
+    let run = |_round: u8| -> anyhow::Result<String> {
         let output = tokmd()
             .args(["lang", "--format", "json"])
             .current_dir(dir.path())
             .output()
-            .expect("run tokmd");
+            .context("run tokmd")?;
         assert!(output.status.success());
         let json: Value =
-            serde_json::from_slice(&output.stdout).expect("failed to parse JSON from stdout");
+            serde_json::from_slice(&output.stdout).context("failed to parse JSON from stdout")?;
         // Strip volatile fields (generated_at_ms, tool version)
-        let rows = &json["rows"];
-        serde_json::to_string(rows).expect("failed to serialize rows")
+        let rows = json.get("rows").context("missing rows")?;
+        let entries = rows.as_array().context("expected language rows")?;
+        let [rust] = entries.as_slice() else {
+            anyhow::bail!("expected one Rust row: {entries:?}")
+        };
+        assert_eq!(rust.get("lang").and_then(Value::as_str), Some("Rust"));
+        assert_eq!(rust.get("files").and_then(Value::as_u64), Some(2));
+        assert_eq!(rust.get("code").and_then(Value::as_u64), Some(2));
+        serde_json::to_string(rows).context("serialize rows")
     };
 
-    let first = run(1);
-    let second = run(2);
+    let first = run(1)?;
+    let second = run(2)?;
 
     // Then: row data is byte-identical
     assert_eq!(
         first, second,
         "deterministic output: rows must be identical"
     );
+
+    Ok(())
 }
 
 // ===========================================================================
@@ -546,10 +645,10 @@ fn given_same_input_when_run_twice_then_identical_output() {
 // ===========================================================================
 
 #[test]
-fn given_check_ignore_when_file_excluded_then_explains_why() {
+fn given_check_ignore_when_file_excluded_then_explains_why() -> anyhow::Result<()> {
     // Given: a temp dir with a file and an --exclude pattern
-    let dir = hermetic_dir();
-    write_rs(dir.path(), "hello.rs", "fn main() {}");
+    let dir = hermetic_dir()?;
+    write_rs(dir.path(), "hello.rs", "fn main() {}")?;
 
     // When: `tokmd --exclude hello.rs check-ignore hello.rs`
     // Then: the output mentions hello.rs and indicates it is ignored
@@ -559,6 +658,8 @@ fn given_check_ignore_when_file_excluded_then_explains_why() {
         .assert()
         .code(0)
         .stdout(predicate::str::contains("ignored"));
+
+    Ok(())
 }
 
 // ===========================================================================
@@ -566,22 +667,34 @@ fn given_check_ignore_when_file_excluded_then_explains_why() {
 // ===========================================================================
 
 #[test]
-fn given_project_when_export_jsonl_then_every_line_valid_json() {
-    let dir = hermetic_dir();
-    write_rs(dir.path(), "a.rs", "fn a() { let x = 1; }");
-    write_rs(dir.path(), "b.rs", "fn b() { let y = 2; }");
+fn given_project_when_export_jsonl_then_every_line_valid_json() -> anyhow::Result<()> {
+    let dir = hermetic_dir()?;
+    write_rs(dir.path(), "a.rs", "fn a() { let x = 1; }")?;
+    write_rs(dir.path(), "b.rs", "fn b() { let y = 2; }")?;
 
     let output = tokmd()
         .args(["export", "--format", "jsonl"])
         .current_dir(dir.path())
         .output()
-        .expect("run tokmd");
+        .context("run tokmd")?;
 
     assert!(output.status.success());
-    let stdout = String::from_utf8_lossy(&output.stdout);
-    for (i, line) in stdout.lines().filter(|l| !l.trim().is_empty()).enumerate() {
-        let _: Value = serde_json::from_str(line).unwrap_or_else(|e| panic!("line {}: {e}", i + 1));
+    let rows = export_jsonl::rows(std::str::from_utf8(&output.stdout)?)?;
+    let mut paths = Vec::new();
+    for row in &rows {
+        assert_eq!(row.get("kind").and_then(Value::as_str), Some("parent"));
+        assert_eq!(row.get("lang").and_then(Value::as_str), Some("Rust"));
+        assert_eq!(row.get("code").and_then(Value::as_u64), Some(1));
+        paths.push(
+            row.get("path")
+                .and_then(Value::as_str)
+                .context("missing path")?,
+        );
     }
+    paths.sort_unstable();
+    assert_eq!(paths, ["a.rs", "b.rs"]);
+
+    Ok(())
 }
 
 // ===========================================================================
@@ -590,7 +703,7 @@ fn given_project_when_export_jsonl_then_every_line_valid_json() {
 
 #[test]
 fn given_project_when_badge_then_outputs_svg() {
-    tokmd_fixture()
+    tokmd()
         .args(["badge", "--metric", "lines"])
         .assert()
         .success()
@@ -602,8 +715,8 @@ fn given_project_when_badge_then_outputs_svg() {
 // ===========================================================================
 
 #[test]
-fn given_empty_dir_when_init_then_tokeignore_created() {
-    let dir = hermetic_dir();
+fn given_empty_dir_when_init_then_tokeignore_created() -> anyhow::Result<()> {
+    let dir = hermetic_dir()?;
 
     tokmd()
         .arg("init")
@@ -615,6 +728,8 @@ fn given_empty_dir_when_init_then_tokeignore_created() {
         dir.path().join(".tokeignore").exists(),
         ".tokeignore should be created"
     );
+
+    Ok(())
 }
 
 // ===========================================================================
@@ -622,8 +737,8 @@ fn given_empty_dir_when_init_then_tokeignore_created() {
 // ===========================================================================
 
 #[test]
-fn given_init_print_when_run_then_prints_template_without_file() {
-    let dir = hermetic_dir();
+fn given_init_print_when_run_then_prints_template_without_file() -> anyhow::Result<()> {
+    let dir = hermetic_dir()?;
 
     tokmd()
         .args(["init", "--print", "--non-interactive"])
@@ -637,6 +752,8 @@ fn given_init_print_when_run_then_prints_template_without_file() {
         !dir.path().join(".tokeignore").exists(),
         "--print should not create file"
     );
+
+    Ok(())
 }
 
 // ===========================================================================
@@ -644,16 +761,18 @@ fn given_init_print_when_run_then_prints_template_without_file() {
 // ===========================================================================
 
 #[test]
-fn given_tools_openai_when_run_then_valid_function_schema() {
-    let output = tokmd_fixture()
+fn given_tools_openai_when_run_then_valid_function_schema() -> anyhow::Result<()> {
+    let output = tokmd()
         .args(["tools", "--format", "openai"])
         .output()
-        .expect("run");
+        .context("run tokmd")?;
 
     assert!(output.status.success());
     let json: Value =
-        serde_json::from_slice(&output.stdout).expect("failed to parse JSON from stdout");
+        serde_json::from_slice(&output.stdout).context("failed to parse JSON from stdout")?;
     assert!(json.get("functions").is_some(), "should have functions key");
+
+    Ok(())
 }
 
 // ===========================================================================
@@ -662,7 +781,7 @@ fn given_tools_openai_when_run_then_valid_function_schema() {
 
 #[test]
 fn given_bash_shell_when_completions_then_outputs_script() {
-    tokmd_fixture()
+    tokmd()
         .args(["completions", "bash"])
         .assert()
         .success()
@@ -674,12 +793,14 @@ fn given_bash_shell_when_completions_then_outputs_script() {
 // ===========================================================================
 
 #[test]
-fn given_version_flag_when_run_then_shows_semver() {
-    tokmd_fixture()
+fn given_version_flag_when_run_then_shows_semver() -> anyhow::Result<()> {
+    tokmd()
         .arg("--version")
         .assert()
         .success()
-        .stdout(predicate::str::is_match(r"\d+\.\d+\.\d+").expect("failed to compile regex"));
+        .stdout(predicate::str::is_match(r"\d+\.\d+\.\d+").context("failed to compile regex")?);
+
+    Ok(())
 }
 
 // ===========================================================================
@@ -687,11 +808,11 @@ fn given_version_flag_when_run_then_shows_semver() {
 // ===========================================================================
 
 #[test]
-fn given_project_when_module_default_then_markdown_table() {
-    let dir = hermetic_dir();
+fn given_project_when_module_default_then_markdown_table() -> anyhow::Result<()> {
+    let dir = hermetic_dir()?;
     let src = dir.path().join("src");
-    std::fs::create_dir_all(&src).expect("failed to create src dir");
-    write_rs(&src, "lib.rs", "pub fn f() { let x = 1; }");
+    std::fs::create_dir_all(&src).context("failed to create src dir")?;
+    write_rs(&src, "lib.rs", "pub fn f() { let x = 1; }")?;
 
     tokmd()
         .arg("module")
@@ -700,6 +821,8 @@ fn given_project_when_module_default_then_markdown_table() {
         .success()
         .stdout(predicate::str::contains("Module"))
         .stdout(predicate::str::contains("Code"));
+
+    Ok(())
 }
 
 // ===========================================================================
@@ -707,16 +830,18 @@ fn given_project_when_module_default_then_markdown_table() {
 // ===========================================================================
 
 #[test]
-fn given_project_when_analyze_receipt_then_has_derived_metrics() {
-    let output = tokmd_fixture()
+fn given_project_when_analyze_receipt_then_has_derived_metrics() -> anyhow::Result<()> {
+    let output = tokmd()
         .args(["analyze", "--preset", "receipt", "--format", "json"])
         .output()
-        .expect("run");
+        .context("run tokmd")?;
 
     assert!(output.status.success());
     let json: Value =
-        serde_json::from_slice(&output.stdout).expect("failed to parse JSON from stdout");
+        serde_json::from_slice(&output.stdout).context("failed to parse JSON from stdout")?;
     assert!(json["derived"].is_object(), "should have derived metrics");
+
+    Ok(())
 }
 
 // ===========================================================================
@@ -724,22 +849,31 @@ fn given_project_when_analyze_receipt_then_has_derived_metrics() {
 // ===========================================================================
 
 #[test]
-fn given_exclude_wildcard_when_lang_json_then_language_absent() {
+fn given_exclude_wildcard_when_lang_json_then_language_absent() -> anyhow::Result<()> {
     // Given: fixture root with Rust and JavaScript files
     // When: exclude all .rs files
-    let output = tokmd_fixture()
+    let output = tokmd()
         .args(["--exclude", "*.rs", "lang", "--format", "json"])
         .output()
-        .expect("run");
+        .context("run tokmd")?;
 
     // Then: Rust should not appear but other languages should remain
     assert!(output.status.success());
     let json: Value =
-        serde_json::from_slice(&output.stdout).expect("failed to parse JSON from stdout");
-    let rows = json["rows"]
+        serde_json::from_slice(&output.stdout).context("failed to parse JSON from stdout")?;
+    let rows = json
+        .get("rows")
+        .context("missing rows")?
         .as_array()
-        .expect("expected rows to be an array");
-    let langs: Vec<&str> = rows.iter().filter_map(|r| r["lang"].as_str()).collect();
+        .context("expected rows to be an array")?;
+    let langs: Vec<&str> = rows
+        .iter()
+        .map(|r| {
+            r.get("lang")
+                .and_then(serde_json::Value::as_str)
+                .context("missing lang")
+        })
+        .collect::<anyhow::Result<_>>()?;
     assert!(
         !langs.contains(&"Rust"),
         "Rust should be excluded: {langs:?}"
@@ -749,6 +883,8 @@ fn given_exclude_wildcard_when_lang_json_then_language_absent() {
         !langs.is_empty(),
         "non-Rust languages should remain: {langs:?}"
     );
+
+    Ok(())
 }
 
 // ===========================================================================
@@ -756,25 +892,31 @@ fn given_exclude_wildcard_when_lang_json_then_language_absent() {
 // ===========================================================================
 
 #[test]
-fn given_project_when_export_json_then_has_rows_array() {
-    let dir = hermetic_dir();
-    write_rs(dir.path(), "lib.rs", "pub fn f() { let x = 1; }");
+fn given_project_when_export_json_then_has_rows_array() -> anyhow::Result<()> {
+    let dir = hermetic_dir()?;
+    write_rs(dir.path(), "lib.rs", "pub fn f() { let x = 1; }")?;
 
     let output = tokmd()
         .args(["export", "--format", "json"])
         .current_dir(dir.path())
         .output()
-        .expect("run");
+        .context("run tokmd")?;
 
     assert!(output.status.success());
     let json: Value =
-        serde_json::from_slice(&output.stdout).expect("failed to parse JSON from stdout");
-    let rows = json["rows"].as_array().expect("rows should be array");
+        serde_json::from_slice(&output.stdout).context("failed to parse JSON from stdout")?;
+    let rows = json
+        .get("rows")
+        .context("missing rows")?
+        .as_array()
+        .context("rows should be array")?;
     assert!(!rows.is_empty(), "should have at least one file row");
     for row in rows {
         assert!(row["path"].is_string(), "each row should have a path");
         assert!(row["code"].is_number(), "each row should have code count");
     }
+
+    Ok(())
 }
 
 // ===========================================================================
@@ -782,15 +924,18 @@ fn given_project_when_export_json_then_has_rows_array() {
 // ===========================================================================
 
 #[test]
-fn given_lang_json_when_run_then_mode_is_lang() {
-    let output = tokmd_fixture()
+fn given_lang_json_when_run_then_mode_is_lang() -> anyhow::Result<()> {
+    let output = tokmd()
         .args(["lang", "--format", "json"])
         .output()
-        .expect("run");
+        .context("run tokmd")?;
+    assert!(output.status.success(), "command failed: {output:?}");
 
     let json: Value =
-        serde_json::from_slice(&output.stdout).expect("failed to parse JSON from stdout");
+        serde_json::from_slice(&output.stdout).context("failed to parse JSON from stdout")?;
     assert_eq!(json["mode"], "lang");
+
+    Ok(())
 }
 
 // ===========================================================================
@@ -798,19 +943,22 @@ fn given_lang_json_when_run_then_mode_is_lang() {
 // ===========================================================================
 
 #[test]
-fn given_module_json_when_run_then_has_total() {
-    let output = tokmd_fixture()
+fn given_module_json_when_run_then_has_total() -> anyhow::Result<()> {
+    let output = tokmd()
         .args(["module", "--format", "json"])
         .output()
-        .expect("run");
+        .context("run tokmd")?;
+    assert!(output.status.success(), "command failed: {output:?}");
 
     let json: Value =
-        serde_json::from_slice(&output.stdout).expect("failed to parse JSON from stdout");
+        serde_json::from_slice(&output.stdout).context("failed to parse JSON from stdout")?;
     assert!(json["total"].is_object(), "should have total");
     assert!(
         json["total"]["code"].is_number(),
         "total should have code count"
     );
+
+    Ok(())
 }
 
 // ===========================================================================
@@ -818,11 +966,11 @@ fn given_module_json_when_run_then_has_total() {
 // ===========================================================================
 
 #[test]
-fn given_lang_tsv_when_run_then_tab_separated() {
-    let output = tokmd_fixture()
+fn given_lang_tsv_when_run_then_tab_separated() -> anyhow::Result<()> {
+    let output = tokmd()
         .args(["lang", "--format", "tsv"])
         .output()
-        .expect("run");
+        .context("run tokmd")?;
 
     assert!(output.status.success());
     let stdout = String::from_utf8_lossy(&output.stdout);
@@ -831,6 +979,8 @@ fn given_lang_tsv_when_run_then_tab_separated() {
         stdout.contains("Lang\tCode\tLines"),
         "TSV should have header"
     );
+
+    Ok(())
 }
 
 // ===========================================================================
@@ -841,7 +991,7 @@ fn given_lang_tsv_when_run_then_tab_separated() {
 fn given_gitignored_file_when_no_ignore_vcs_then_file_visible() {
     // Given: fixture root has hidden_by_git.rs in .gitignore
     // When: --no-ignore-vcs is used
-    tokmd_fixture()
+    tokmd()
         .args(["--no-ignore-vcs", "export"])
         .assert()
         .success()
@@ -853,10 +1003,10 @@ fn given_gitignored_file_when_no_ignore_vcs_then_file_visible() {
 // ===========================================================================
 
 #[test]
-fn given_multiple_excludes_when_lang_then_all_patterns_applied() {
+fn given_multiple_excludes_when_lang_then_all_patterns_applied() -> anyhow::Result<()> {
     // Given: fixture root with mixed languages
     // When: exclude both .rs and .js
-    let output = tokmd_fixture()
+    let output = tokmd()
         .args([
             "--exclude",
             "*.rs",
@@ -867,16 +1017,25 @@ fn given_multiple_excludes_when_lang_then_all_patterns_applied() {
             "json",
         ])
         .output()
-        .expect("run");
+        .context("run tokmd")?;
 
     // Then: neither Rust nor JavaScript should appear
     assert!(output.status.success());
     let json: Value =
-        serde_json::from_slice(&output.stdout).expect("failed to parse JSON from stdout");
-    let rows = json["rows"]
+        serde_json::from_slice(&output.stdout).context("failed to parse JSON from stdout")?;
+    let rows = json
+        .get("rows")
+        .context("missing rows")?
         .as_array()
-        .expect("expected rows to be an array");
-    let langs: Vec<&str> = rows.iter().filter_map(|r| r["lang"].as_str()).collect();
+        .context("expected rows to be an array")?;
+    let langs: Vec<&str> = rows
+        .iter()
+        .map(|r| {
+            r.get("lang")
+                .and_then(serde_json::Value::as_str)
+                .context("missing lang")
+        })
+        .collect::<anyhow::Result<_>>()?;
     assert!(
         !langs.contains(&"Rust"),
         "Rust should be excluded: {langs:?}"
@@ -885,6 +1044,18 @@ fn given_multiple_excludes_when_lang_then_all_patterns_applied() {
         !langs.contains(&"JavaScript"),
         "JavaScript should be excluded: {langs:?}"
     );
+
+    assert_eq!(
+        langs,
+        ["TOML", "Markdown"],
+        "unexpected surviving languages"
+    );
+    assert_eq!(
+        json.pointer("/total/files").and_then(Value::as_u64),
+        Some(3)
+    );
+
+    Ok(())
 }
 
 // ===========================================================================
@@ -892,9 +1063,9 @@ fn given_multiple_excludes_when_lang_then_all_patterns_applied() {
 // ===========================================================================
 
 #[test]
-fn given_check_ignore_with_exclude_when_file_matches_then_reports_match() {
-    let dir = hermetic_dir();
-    write_rs(dir.path(), "hello.rs", "fn main() {}");
+fn given_check_ignore_with_exclude_when_file_matches_then_reports_match() -> anyhow::Result<()> {
+    let dir = hermetic_dir()?;
+    write_rs(dir.path(), "hello.rs", "fn main() {}")?;
 
     tokmd()
         .current_dir(dir.path())
@@ -902,4 +1073,6 @@ fn given_check_ignore_with_exclude_when_file_matches_then_reports_match() {
         .assert()
         .code(0)
         .stdout(predicate::str::contains("ignored"));
+
+    Ok(())
 }

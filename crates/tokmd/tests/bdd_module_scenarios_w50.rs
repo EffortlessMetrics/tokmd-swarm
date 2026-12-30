@@ -5,14 +5,15 @@
 
 mod common;
 
+use anyhow::Context;
+#[path = "support/receipt_cmd.rs"]
+mod receipt_cmd;
 use assert_cmd::Command;
 use serde_json::Value;
 use tempfile::tempdir;
 
 fn tokmd_cmd() -> Command {
-    let mut cmd = Command::new(env!("CARGO_BIN_EXE_tokmd"));
-    cmd.current_dir(common::fixture_root());
-    cmd
+    Command::from_std(receipt_cmd::command(common::fixture_root()))
 }
 
 // ---------------------------------------------------------------------------
@@ -20,27 +21,37 @@ fn tokmd_cmd() -> Command {
 // ---------------------------------------------------------------------------
 
 #[test]
-fn given_nested_dirs_when_module_json_then_keys_use_forward_slashes() {
+fn given_nested_dirs_when_module_json_then_keys_use_forward_slashes() -> anyhow::Result<()> {
     // Given: a project with nested directories (fixture has src/)
     // When: I run `tokmd module --format json`
     let output = tokmd_cmd()
         .args(["module", "--format", "json"])
         .output()
-        .expect("failed to execute tokmd module --format json");
+        .context("failed to execute tokmd module --format json")?;
 
     // Then: module keys use forward slashes (path normalization)
     assert!(output.status.success());
-    let json: Value = serde_json::from_slice(&output.stdout).unwrap();
-    let rows = json["rows"].as_array().expect("rows should be array");
+    let json: Value = serde_json::from_slice(&output.stdout)?;
+    let rows = json
+        .get("rows")
+        .context("missing rows")?
+        .as_array()
+        .context("rows should be array")?;
     assert!(!rows.is_empty(), "should have at least one module");
 
     for row in rows {
-        let module = row["module"].as_str().expect("module should be string");
+        let module = row
+            .get("module")
+            .context("missing module")?
+            .as_str()
+            .context("module should be string")?;
         assert!(
             !module.contains('\\'),
             "module key should not contain backslashes: {module}"
         );
     }
+
+    Ok(())
 }
 
 // ---------------------------------------------------------------------------
@@ -48,31 +59,43 @@ fn given_nested_dirs_when_module_json_then_keys_use_forward_slashes() {
 // ---------------------------------------------------------------------------
 
 #[test]
-fn given_project_when_depth_0_then_only_top_level_modules() {
+fn given_project_when_depth_0_then_only_top_level_modules() -> anyhow::Result<()> {
     // Given: a project with nested directories
     // When: I run `tokmd module --format json --module-depth 0`
     let output = tokmd_cmd()
         .args(["module", "--format", "json", "--module-depth", "0"])
         .output()
-        .expect("failed to execute tokmd module --module-depth 0");
+        .context("failed to execute tokmd module --module-depth 0")?;
 
     // Then: only top-level modules appear (no nested slashes)
     assert!(output.status.success());
-    let json: Value = serde_json::from_slice(&output.stdout).unwrap();
+    let json: Value = serde_json::from_slice(&output.stdout)?;
     assert_eq!(
-        json["module_depth"].as_u64().unwrap(),
+        json.get("module_depth")
+            .and_then(Value::as_u64)
+            .context("expected module depth")?,
         0,
         "module_depth should be 0"
     );
 
-    let rows = json["rows"].as_array().expect("rows should be array");
+    let rows = json
+        .get("rows")
+        .context("missing rows")?
+        .as_array()
+        .context("rows should be array")?;
     for row in rows {
-        let module = row["module"].as_str().expect("module should be string");
+        let module = row
+            .get("module")
+            .context("missing module")?
+            .as_str()
+            .context("module should be string")?;
         assert!(
             !module.contains('/'),
             "depth 0 should not produce nested modules, got: {module}"
         );
     }
+
+    Ok(())
 }
 
 // ---------------------------------------------------------------------------
@@ -80,25 +103,30 @@ fn given_project_when_depth_0_then_only_top_level_modules() {
 // ---------------------------------------------------------------------------
 
 #[test]
-fn given_single_file_project_when_module_then_one_entry() {
+fn given_single_file_project_when_module_then_one_entry() -> anyhow::Result<()> {
     // Given: a directory with a single source file
-    let dir = tempdir().unwrap();
-    std::fs::create_dir_all(dir.path().join(".git")).expect("create .git marker");
-    std::fs::write(dir.path().join("main.rs"), "fn main() {}\n").expect("write main.rs");
+    let dir = tempdir()?;
+    std::fs::create_dir_all(dir.path().join(".git")).context("create .git marker")?;
+    std::fs::write(dir.path().join("main.rs"), "fn main() {}\n").context("write main.rs")?;
 
     // When: I run `tokmd module --format json`
-    let mut cmd = Command::new(env!("CARGO_BIN_EXE_tokmd"));
+    let mut cmd = Command::from_std(receipt_cmd::command(dir.path()));
     let output = cmd
-        .current_dir(dir.path())
         .args(["module", "--format", "json"])
         .output()
-        .expect("failed to execute tokmd module");
+        .context("failed to execute tokmd module")?;
 
     // Then: exactly one module entry exists
     assert!(output.status.success());
-    let json: Value = serde_json::from_slice(&output.stdout).unwrap();
-    let rows = json["rows"].as_array().expect("rows should be array");
+    let json: Value = serde_json::from_slice(&output.stdout)?;
+    let rows = json
+        .get("rows")
+        .context("missing rows")?
+        .as_array()
+        .context("rows should be array")?;
     assert_eq!(rows.len(), 1, "single-file project should have one module");
+
+    Ok(())
 }
 
 // ---------------------------------------------------------------------------
@@ -106,23 +134,25 @@ fn given_single_file_project_when_module_then_one_entry() {
 // ---------------------------------------------------------------------------
 
 #[test]
-fn given_project_when_module_json_then_has_mode_and_total() {
+fn given_project_when_module_json_then_has_mode_and_total() -> anyhow::Result<()> {
     // Given: a project with source files
     // When: I run `tokmd module --format json`
     let output = tokmd_cmd()
         .args(["module", "--format", "json"])
         .output()
-        .expect("failed to execute tokmd module --format json");
+        .context("failed to execute tokmd module --format json")?;
 
     // Then: JSON has mode="module" and total object
     assert!(output.status.success());
-    let json: Value = serde_json::from_slice(&output.stdout).unwrap();
+    let json: Value = serde_json::from_slice(&output.stdout)?;
     assert_eq!(json["mode"], "module", "mode should be 'module'");
     assert!(json["total"].is_object(), "total should be present");
     assert!(
         json["total"]["code"].is_number(),
         "total should have code count"
     );
+
+    Ok(())
 }
 
 // ---------------------------------------------------------------------------
@@ -130,18 +160,22 @@ fn given_project_when_module_json_then_has_mode_and_total() {
 // ---------------------------------------------------------------------------
 
 #[test]
-fn given_project_when_module_json_then_rows_have_expected_fields() {
+fn given_project_when_module_json_then_rows_have_expected_fields() -> anyhow::Result<()> {
     // Given: a project with source files
     // When: I run `tokmd module --format json`
     let output = tokmd_cmd()
         .args(["module", "--format", "json"])
         .output()
-        .expect("failed to execute tokmd module --format json");
+        .context("failed to execute tokmd module --format json")?;
 
     // Then: each row has module, code, lines fields
     assert!(output.status.success());
-    let json: Value = serde_json::from_slice(&output.stdout).unwrap();
-    let rows = json["rows"].as_array().expect("rows should be array");
+    let json: Value = serde_json::from_slice(&output.stdout)?;
+    let rows = json
+        .get("rows")
+        .context("missing rows")?
+        .as_array()
+        .context("rows should be array")?;
 
     for row in rows {
         assert!(
@@ -151,6 +185,8 @@ fn given_project_when_module_json_then_rows_have_expected_fields() {
         assert!(row["code"].is_number(), "each row should have code field");
         assert!(row["lines"].is_number(), "each row should have lines field");
     }
+
+    Ok(())
 }
 
 // ---------------------------------------------------------------------------
@@ -158,22 +194,26 @@ fn given_project_when_module_json_then_rows_have_expected_fields() {
 // ---------------------------------------------------------------------------
 
 #[test]
-fn given_project_when_module_children_separate_then_mode_recorded() {
+fn given_project_when_module_children_separate_then_mode_recorded() -> anyhow::Result<()> {
     // Given: a project with source files
     // When: I run `tokmd module --format json --children separate`
     let output = tokmd_cmd()
         .args(["module", "--format", "json", "--children", "separate"])
         .output()
-        .expect("failed to execute tokmd module --children separate");
+        .context("failed to execute tokmd module --children separate")?;
 
     // Then: the children mode is recorded in args
     assert!(output.status.success());
-    let json: Value = serde_json::from_slice(&output.stdout).unwrap();
+    let json: Value = serde_json::from_slice(&output.stdout)?;
     assert_eq!(
-        json["args"]["children"].as_str().unwrap(),
+        json.pointer("/args/children")
+            .and_then(Value::as_str)
+            .context("expected child mode")?,
         "separate",
         "args should record children=separate"
     );
+
+    Ok(())
 }
 
 // ---------------------------------------------------------------------------
@@ -181,22 +221,24 @@ fn given_project_when_module_children_separate_then_mode_recorded() {
 // ---------------------------------------------------------------------------
 
 #[test]
-fn given_project_when_module_tsv_then_tab_separated() {
+fn given_project_when_module_tsv_then_tab_separated() -> anyhow::Result<()> {
     // Given: a project with source files
     // When: I run `tokmd module --format tsv`
     let output = tokmd_cmd()
         .args(["module", "--format", "tsv"])
         .output()
-        .expect("failed to execute tokmd module --format tsv");
+        .context("failed to execute tokmd module --format tsv")?;
 
     // Then: output is tab-separated with header
     assert!(output.status.success());
-    let stdout = String::from_utf8(output.stdout).unwrap();
+    let stdout = String::from_utf8(output.stdout)?;
     let lines: Vec<&str> = stdout.lines().collect();
     assert!(lines.len() >= 2, "need header + data");
 
-    let header = lines[0];
+    let header = lines.first().context("missing header")?;
     assert!(header.contains('\t'), "TSV header should contain tabs");
+
+    Ok(())
 }
 
 // ---------------------------------------------------------------------------
@@ -204,20 +246,24 @@ fn given_project_when_module_tsv_then_tab_separated() {
 // ---------------------------------------------------------------------------
 
 #[test]
-fn given_project_when_module_children_parents_only_then_mode_recorded() {
+fn given_project_when_module_children_parents_only_then_mode_recorded() -> anyhow::Result<()> {
     // Given: a project with source files
     // When: I run `tokmd module --format json --children parents-only`
     let output = tokmd_cmd()
         .args(["module", "--format", "json", "--children", "parents-only"])
         .output()
-        .expect("failed to execute tokmd module --children parents-only");
+        .context("failed to execute tokmd module --children parents-only")?;
 
     // Then: the children mode is recorded in args
     assert!(output.status.success());
-    let json: Value = serde_json::from_slice(&output.stdout).unwrap();
+    let json: Value = serde_json::from_slice(&output.stdout)?;
     assert_eq!(
-        json["args"]["children"].as_str().unwrap(),
+        json.pointer("/args/children")
+            .and_then(Value::as_str)
+            .context("expected child mode")?,
         "parents-only",
         "args should record children=parents-only"
     );
+
+    Ok(())
 }

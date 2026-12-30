@@ -2,13 +2,14 @@
 
 mod common;
 
+use anyhow::Context;
+#[path = "support/receipt_cmd.rs"]
+mod receipt_cmd;
 use assert_cmd::Command;
 use predicates::prelude::*;
 
 fn tokmd_cmd() -> Command {
-    let mut cmd = Command::new(env!("CARGO_BIN_EXE_tokmd"));
-    cmd.current_dir(common::fixture_root());
-    cmd
+    Command::from_std(receipt_cmd::command(common::fixture_root()))
 }
 
 // ---------------------------------------------------------------------------
@@ -28,15 +29,15 @@ fn lang_markdown_has_table_header() {
 }
 
 #[test]
-fn lang_markdown_has_separator_line() {
+fn lang_markdown_has_separator_line() -> anyhow::Result<()> {
     let output = tokmd_cmd()
         .arg("lang")
         .arg(".")
         .output()
-        .expect("failed to run tokmd lang");
+        .context("failed to run tokmd lang")?;
 
     assert!(output.status.success());
-    let stdout = String::from_utf8(output.stdout).expect("invalid UTF-8");
+    let stdout = String::from_utf8(output.stdout).context("invalid UTF-8")?;
 
     // Markdown table separators use |---|
     let has_separator = stdout
@@ -46,6 +47,8 @@ fn lang_markdown_has_separator_line() {
         has_separator,
         "expected Markdown table separator line in output:\n{stdout}"
     );
+
+    Ok(())
 }
 
 #[test]
@@ -85,15 +88,15 @@ fn module_markdown_has_table_header() {
 }
 
 #[test]
-fn module_markdown_has_separator_line() {
+fn module_markdown_has_separator_line() -> anyhow::Result<()> {
     let output = tokmd_cmd()
         .arg("module")
         .arg(".")
         .output()
-        .expect("failed to run tokmd module");
+        .context("failed to run tokmd module")?;
 
     assert!(output.status.success());
-    let stdout = String::from_utf8(output.stdout).expect("invalid UTF-8");
+    let stdout = String::from_utf8(output.stdout).context("invalid UTF-8")?;
 
     let has_separator = stdout
         .lines()
@@ -102,6 +105,8 @@ fn module_markdown_has_separator_line() {
         has_separator,
         "expected Markdown table separator line in module output:\n{stdout}"
     );
+
+    Ok(())
 }
 
 #[test]
@@ -142,17 +147,17 @@ fn analyze_receipt_markdown_has_sections() {
 }
 
 #[test]
-fn analyze_receipt_markdown_has_derived_metrics() {
+fn analyze_receipt_markdown_has_derived_metrics() -> anyhow::Result<()> {
     let output = tokmd_cmd()
         .arg("analyze")
         .arg("--preset")
         .arg("receipt")
         .arg(".")
         .output()
-        .expect("failed to run tokmd analyze");
+        .context("failed to run tokmd analyze")?;
 
     assert!(output.status.success());
-    let stdout = String::from_utf8(output.stdout).expect("invalid UTF-8");
+    let stdout = String::from_utf8(output.stdout).context("invalid UTF-8")?;
 
     // Receipt preset produces derived metrics section with density/distribution
     let has_table = stdout
@@ -162,6 +167,8 @@ fn analyze_receipt_markdown_has_derived_metrics() {
         has_table,
         "expected at least one Markdown table in analyze output:\n{stdout}"
     );
+
+    Ok(())
 }
 
 // ---------------------------------------------------------------------------
