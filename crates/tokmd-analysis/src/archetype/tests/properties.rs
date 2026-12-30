@@ -19,11 +19,6 @@ const KNOWN_KINDS: &[&str] = &[
     "Node package",
 ];
 
-/// Generate a random file path segment.
-fn path_segment() -> impl Strategy<Value = String> {
-    prop::string::string_regex("[a-z][a-z0-9_]{0,11}").unwrap()
-}
-
 /// Generate a plausible file path (1-3 segments with an extension).
 fn file_path() -> impl Strategy<Value = String> {
     let extensions = prop_oneof![
@@ -36,7 +31,10 @@ fn file_path() -> impl Strategy<Value = String> {
         Just(".tf"),
         Just(".yaml"),
     ];
-    (prop::collection::vec(path_segment(), 1..=3), extensions)
+    (
+        prop::collection::vec(super::path_segment(11), 1..=3),
+        extensions,
+    )
         .prop_map(|(segs, ext)| format!("{}{}", segs.join("/"), ext))
 }
 
@@ -206,19 +204,14 @@ proptest! {
         let ext_export = export_from_paths(extended);
         let ext_result = detect_archetype(&ext_export);
 
-        // The base is a Rust workspace; extended must still be detected
-        if let Some(base_a) = &base_result {
-            if let Some(ext_a) = &ext_result {
-                // The kind should remain the same or be a more specific variant
-                prop_assert!(
-                    ext_a.kind.starts_with("Rust workspace"),
-                    "noise changed archetype from {:?} to {:?}",
-                    base_a.kind,
-                    ext_a.kind
-                );
-            } else {
-                prop_assert!(false, "adding noise removed archetype detection");
-            }
-        }
+        let base_a = base_result.ok_or_else(|| TestCaseError::fail("missing base workspace"))?;
+        prop_assert_eq!(base_a.kind.as_str(), "Rust workspace");
+        let ext_a = ext_result.ok_or_else(|| TestCaseError::fail("adding noise removed archetype detection"))?;
+        prop_assert!(
+            ext_a.kind.starts_with("Rust workspace"),
+            "noise changed archetype from {:?} to {:?}",
+            base_a.kind,
+            ext_a.kind
+        );
     }
 }

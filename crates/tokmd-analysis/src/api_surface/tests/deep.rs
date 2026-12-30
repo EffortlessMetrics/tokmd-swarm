@@ -4,6 +4,8 @@
 //! detection, public/private boundary identification, report-level aggregation
 //! invariants, serialization roundtrip, limit behavior, and determinism.
 
+use super::write_temp_files;
+use anyhow::Context as _;
 use std::fs;
 use std::path::PathBuf;
 
@@ -42,24 +44,10 @@ fn default_limits() -> AnalysisLimits {
     AnalysisLimits::default()
 }
 
-fn write_temp_files(files: &[(&str, &str)]) -> (tempfile::TempDir, Vec<PathBuf>) {
-    let dir = tempfile::tempdir().expect("create tempdir");
-    let mut paths = Vec::new();
-    for (rel, content) in files {
-        let full = dir.path().join(rel);
-        if let Some(parent) = full.parent() {
-            fs::create_dir_all(parent).unwrap();
-        }
-        fs::write(&full, content).unwrap();
-        paths.push(PathBuf::from(rel));
-    }
-    (dir, paths)
-}
-
-fn build_single_file(code: &str, filename: &str, lang: &str) -> ApiSurfaceReport {
-    let (dir, paths) = write_temp_files(&[(filename, code)]);
+fn build_single_file(code: &str, filename: &str, lang: &str) -> anyhow::Result<ApiSurfaceReport> {
+    let (dir, paths) = write_temp_files(&[(filename, code)])?;
     let export = make_export(vec![make_row(filename, ".", lang)]);
-    build_api_surface_report(dir.path(), &paths, &export, &default_limits()).unwrap()
+    build_api_surface_report(dir.path(), &paths, &export, &default_limits())
 }
 
 // ═══════════════════════════════════════════════════════════════════
@@ -70,126 +58,143 @@ mod rust_symbols {
     use super::*;
 
     #[test]
-    fn pub_fn_detected_as_public() {
-        let r = build_single_file("pub fn greet() {}\n", "lib.rs", "Rust");
+    fn pub_fn_detected_as_public() -> anyhow::Result<()> {
+        let r = build_single_file("pub fn greet() {}\n", "lib.rs", "Rust")?;
         assert_eq!(r.public_items, 1);
         assert_eq!(r.internal_items, 0);
+        Ok(())
     }
 
     #[test]
-    fn private_fn_detected_as_internal() {
-        let r = build_single_file("fn helper() {}\n", "lib.rs", "Rust");
+    fn private_fn_detected_as_internal() -> anyhow::Result<()> {
+        let r = build_single_file("fn helper() {}\n", "lib.rs", "Rust")?;
         assert_eq!(r.public_items, 0);
         assert_eq!(r.internal_items, 1);
+        Ok(())
     }
 
     #[test]
-    fn pub_struct_enum_trait_all_public() {
+    fn pub_struct_enum_trait_all_public() -> anyhow::Result<()> {
         let code = "pub struct S;\npub enum E {}\npub trait T {}\n";
-        let r = build_single_file(code, "lib.rs", "Rust");
+        let r = build_single_file(code, "lib.rs", "Rust")?;
         assert_eq!(r.public_items, 3);
         assert_eq!(r.internal_items, 0);
+        Ok(())
     }
 
     #[test]
-    fn private_struct_enum_trait_all_internal() {
+    fn private_struct_enum_trait_all_internal() -> anyhow::Result<()> {
         let code = "struct S;\nenum E {}\ntrait T {}\n";
-        let r = build_single_file(code, "lib.rs", "Rust");
+        let r = build_single_file(code, "lib.rs", "Rust")?;
         assert_eq!(r.public_items, 0);
         assert_eq!(r.internal_items, 3);
+        Ok(())
     }
 
     #[test]
-    fn pub_type_const_static_mod() {
+    fn pub_type_const_static_mod() -> anyhow::Result<()> {
         let code =
             "pub type T = u32;\npub const C: u32 = 1;\npub static S: &str = \"hi\";\npub mod m;\n";
-        let r = build_single_file(code, "lib.rs", "Rust");
+        let r = build_single_file(code, "lib.rs", "Rust")?;
         assert_eq!(r.public_items, 4);
+        Ok(())
     }
 
     #[test]
-    fn pub_async_fn() {
-        let r = build_single_file("pub async fn fetch() {}\n", "lib.rs", "Rust");
+    fn pub_async_fn() -> anyhow::Result<()> {
+        let r = build_single_file("pub async fn fetch() {}\n", "lib.rs", "Rust")?;
         assert_eq!(r.public_items, 1);
+        Ok(())
     }
 
     #[test]
-    fn pub_unsafe_fn_and_trait() {
+    fn pub_unsafe_fn_and_trait() -> anyhow::Result<()> {
         let code = "pub unsafe fn danger() {}\npub unsafe trait UnsafeTrait {}\n";
-        let r = build_single_file(code, "lib.rs", "Rust");
+        let r = build_single_file(code, "lib.rs", "Rust")?;
         assert_eq!(r.public_items, 2);
+        Ok(())
     }
 
     #[test]
-    fn pub_crate_treated_as_public() {
-        let r = build_single_file("pub(crate) fn internal() {}\n", "lib.rs", "Rust");
+    fn pub_crate_treated_as_public() -> anyhow::Result<()> {
+        let r = build_single_file("pub(crate) fn internal() {}\n", "lib.rs", "Rust")?;
         assert_eq!(r.public_items, 1);
+        Ok(())
     }
 
     #[test]
-    fn pub_super_treated_as_public() {
-        let r = build_single_file("pub(super) fn scoped() {}\n", "lib.rs", "Rust");
+    fn pub_super_treated_as_public() -> anyhow::Result<()> {
+        let r = build_single_file("pub(super) fn scoped() {}\n", "lib.rs", "Rust")?;
         assert_eq!(r.public_items, 1);
+        Ok(())
     }
 
     #[test]
-    fn pub_in_path_treated_as_public() {
-        let r = build_single_file("pub(in crate::foo) fn scoped() {}\n", "lib.rs", "Rust");
+    fn pub_in_path_treated_as_public() -> anyhow::Result<()> {
+        let r = build_single_file("pub(in crate::foo) fn scoped() {}\n", "lib.rs", "Rust")?;
         assert_eq!(r.public_items, 1);
+        Ok(())
     }
 
     #[test]
-    fn documented_pub_fn_tracked() {
+    fn documented_pub_fn_tracked() -> anyhow::Result<()> {
         let code = "/// Documentation here\npub fn documented() {}\n";
-        let r = build_single_file(code, "lib.rs", "Rust");
+        let r = build_single_file(code, "lib.rs", "Rust")?;
         assert_eq!(r.public_items, 1);
         assert_eq!(r.documented_ratio, 1.0);
+        Ok(())
     }
 
     #[test]
-    fn undocumented_pub_fn_ratio_zero() {
-        let r = build_single_file("pub fn undocumented() {}\n", "lib.rs", "Rust");
+    fn undocumented_pub_fn_ratio_zero() -> anyhow::Result<()> {
+        let r = build_single_file("pub fn undocumented() {}\n", "lib.rs", "Rust")?;
         assert_eq!(r.public_items, 1);
         assert_eq!(r.documented_ratio, 0.0);
+        Ok(())
     }
 
     #[test]
-    fn doc_bang_comment_detected() {
+    fn doc_bang_comment_detected() -> anyhow::Result<()> {
         let code = "//! Module doc\npub fn after_doc() {}\n";
-        let r = build_single_file(code, "lib.rs", "Rust");
+        let r = build_single_file(code, "lib.rs", "Rust")?;
         assert_eq!(r.documented_ratio, 1.0);
+        Ok(())
     }
 
     #[test]
-    fn doc_attribute_detected() {
+    fn doc_attribute_detected() -> anyhow::Result<()> {
         let code = "#[doc = \"documented\"]\npub fn attr_doc() {}\n";
-        let r = build_single_file(code, "lib.rs", "Rust");
+        let r = build_single_file(code, "lib.rs", "Rust")?;
         assert_eq!(r.documented_ratio, 1.0);
+        Ok(())
     }
 
     #[test]
-    fn mixed_pub_and_private() {
+    fn mixed_pub_and_private() -> anyhow::Result<()> {
         let code = "pub fn a() {}\nfn b() {}\npub struct C;\nstruct D;\n";
-        let r = build_single_file(code, "lib.rs", "Rust");
+        let r = build_single_file(code, "lib.rs", "Rust")?;
         assert_eq!(r.total_items, 4);
         assert_eq!(r.public_items, 2);
         assert_eq!(r.internal_items, 2);
         assert_eq!(r.public_ratio, 0.5);
+        Ok(())
     }
 
     #[test]
-    fn comment_only_file_no_symbols() {
+    fn comment_only_file_no_symbols() -> anyhow::Result<()> {
         let code = "// Just a comment\n/* block comment */\n";
-        let r = build_single_file(code, "lib.rs", "Rust");
+        let r = build_single_file(code, "lib.rs", "Rust")?;
         assert_eq!(r.total_items, 0);
+        Ok(())
     }
 
     #[test]
-    fn unmatched_pub_paren_no_panic() {
+    fn unmatched_pub_paren_no_panic() -> anyhow::Result<()> {
         let code = "pub(broken fn foo() {}\n";
-        let r = build_single_file(code, "lib.rs", "Rust");
+        let r = build_single_file(code, "lib.rs", "Rust")?;
         // Should not panic; unmatched paren handled gracefully
         assert!(r.total_items <= 1);
+        Ok(())
     }
 }
 
@@ -201,89 +206,101 @@ mod js_ts_symbols {
     use super::*;
 
     #[test]
-    fn export_function_is_public() {
-        let r = build_single_file("export function greet() {}\n", "index.js", "JavaScript");
+    fn export_function_is_public() -> anyhow::Result<()> {
+        let r = build_single_file("export function greet() {}\n", "index.js", "JavaScript")?;
         assert_eq!(r.public_items, 1);
+        Ok(())
     }
 
     #[test]
-    fn export_class_is_public() {
-        let r = build_single_file("export class MyClass {}\n", "mod.ts", "TypeScript");
+    fn export_class_is_public() -> anyhow::Result<()> {
+        let r = build_single_file("export class MyClass {}\n", "mod.ts", "TypeScript")?;
         assert_eq!(r.public_items, 1);
+        Ok(())
     }
 
     #[test]
-    fn export_const_let_are_public() {
+    fn export_const_let_are_public() -> anyhow::Result<()> {
         let code = "export const X = 1;\nexport let Y = 2;\n";
-        let r = build_single_file(code, "mod.js", "JavaScript");
+        let r = build_single_file(code, "mod.js", "JavaScript")?;
         assert_eq!(r.public_items, 2);
+        Ok(())
     }
 
     #[test]
-    fn export_default_is_public() {
+    fn export_default_is_public() -> anyhow::Result<()> {
         let r = build_single_file(
             "export default function main() {}\n",
             "mod.js",
             "JavaScript",
-        );
+        )?;
         assert_eq!(r.public_items, 1);
+        Ok(())
     }
 
     #[test]
-    fn export_interface_type_enum() {
+    fn export_interface_type_enum() -> anyhow::Result<()> {
         let code = "export interface I {}\nexport type T = string;\nexport enum E { A }\n";
-        let r = build_single_file(code, "types.ts", "TypeScript");
+        let r = build_single_file(code, "types.ts", "TypeScript")?;
         assert_eq!(r.public_items, 3);
+        Ok(())
     }
 
     #[test]
-    fn export_abstract_class() {
-        let r = build_single_file("export abstract class Base {}\n", "base.ts", "TypeScript");
+    fn export_abstract_class() -> anyhow::Result<()> {
+        let r = build_single_file("export abstract class Base {}\n", "base.ts", "TypeScript")?;
         assert_eq!(r.public_items, 1);
+        Ok(())
     }
 
     #[test]
-    fn export_async_function() {
-        let r = build_single_file("export async function fetch() {}\n", "api.ts", "TypeScript");
+    fn export_async_function() -> anyhow::Result<()> {
+        let r = build_single_file("export async function fetch() {}\n", "api.ts", "TypeScript")?;
         assert_eq!(r.public_items, 1);
+        Ok(())
     }
 
     #[test]
-    fn non_export_function_is_internal() {
-        let r = build_single_file("function helper() {}\n", "mod.js", "JavaScript");
+    fn non_export_function_is_internal() -> anyhow::Result<()> {
+        let r = build_single_file("function helper() {}\n", "mod.js", "JavaScript")?;
         assert_eq!(r.public_items, 0);
         assert_eq!(r.internal_items, 1);
+        Ok(())
     }
 
     #[test]
-    fn non_export_class_const_let_are_internal() {
+    fn non_export_class_const_let_are_internal() -> anyhow::Result<()> {
         let code = "class Internal {}\nconst X = 1;\nlet Y = 2;\n";
-        let r = build_single_file(code, "mod.js", "JavaScript");
+        let r = build_single_file(code, "mod.js", "JavaScript")?;
         assert_eq!(r.internal_items, 3);
+        Ok(())
     }
 
     #[test]
-    fn async_function_internal() {
-        let r = build_single_file("async function doWork() {}\n", "mod.js", "JavaScript");
+    fn async_function_internal() -> anyhow::Result<()> {
+        let r = build_single_file("async function doWork() {}\n", "mod.js", "JavaScript")?;
         assert_eq!(r.internal_items, 1);
         assert_eq!(r.public_items, 0);
+        Ok(())
     }
 
     #[test]
-    fn mixed_export_and_internal() {
+    fn mixed_export_and_internal() -> anyhow::Result<()> {
         let code = "export function pub_fn() {}\nfunction priv_fn() {}\nexport class PubClass {}\nclass PrivClass {}\n";
-        let r = build_single_file(code, "mod.ts", "TypeScript");
+        let r = build_single_file(code, "mod.ts", "TypeScript")?;
         assert_eq!(r.public_items, 2);
         assert_eq!(r.internal_items, 2);
         assert_eq!(r.public_ratio, 0.5);
+        Ok(())
     }
 
     #[test]
-    fn documented_export_with_jsdoc() {
+    fn documented_export_with_jsdoc() -> anyhow::Result<()> {
         let code = "/** JSDoc comment */\nexport function documented() {}\n";
-        let r = build_single_file(code, "mod.js", "JavaScript");
+        let r = build_single_file(code, "mod.js", "JavaScript")?;
         assert_eq!(r.public_items, 1);
         assert_eq!(r.documented_ratio, 1.0);
+        Ok(())
     }
 }
 
@@ -295,82 +312,94 @@ mod python_symbols {
     use super::*;
 
     #[test]
-    fn public_def() {
-        let r = build_single_file("def public_func():\n    pass\n", "mod.py", "Python");
+    fn public_def() -> anyhow::Result<()> {
+        let r = build_single_file("def public_func():\n    pass\n", "mod.py", "Python")?;
         assert_eq!(r.public_items, 1);
+        Ok(())
     }
 
     #[test]
-    fn private_def_underscore_prefix() {
-        let r = build_single_file("def _private():\n    pass\n", "mod.py", "Python");
+    fn private_def_underscore_prefix() -> anyhow::Result<()> {
+        let r = build_single_file("def _private():\n    pass\n", "mod.py", "Python")?;
         assert_eq!(r.public_items, 0);
         assert_eq!(r.internal_items, 1);
+        Ok(())
     }
 
     #[test]
-    fn dunder_private() {
-        let r = build_single_file("def __dunder():\n    pass\n", "mod.py", "Python");
+    fn dunder_private() -> anyhow::Result<()> {
+        let r = build_single_file("def __dunder():\n    pass\n", "mod.py", "Python")?;
         assert_eq!(r.internal_items, 1);
+        Ok(())
     }
 
     #[test]
-    fn public_class() {
-        let r = build_single_file("class MyClass:\n    pass\n", "mod.py", "Python");
+    fn public_class() -> anyhow::Result<()> {
+        let r = build_single_file("class MyClass:\n    pass\n", "mod.py", "Python")?;
         assert_eq!(r.public_items, 1);
+        Ok(())
     }
 
     #[test]
-    fn private_class() {
-        let r = build_single_file("class _Internal:\n    pass\n", "mod.py", "Python");
+    fn private_class() -> anyhow::Result<()> {
+        let r = build_single_file("class _Internal:\n    pass\n", "mod.py", "Python")?;
         assert_eq!(r.internal_items, 1);
+        Ok(())
     }
 
     #[test]
-    fn async_def_public() {
-        let r = build_single_file("async def fetch():\n    pass\n", "mod.py", "Python");
+    fn async_def_public() -> anyhow::Result<()> {
+        let r = build_single_file("async def fetch():\n    pass\n", "mod.py", "Python")?;
         assert_eq!(r.public_items, 1);
+        Ok(())
     }
 
     #[test]
-    fn async_def_private() {
-        let r = build_single_file("async def _fetch():\n    pass\n", "mod.py", "Python");
+    fn async_def_private() -> anyhow::Result<()> {
+        let r = build_single_file("async def _fetch():\n    pass\n", "mod.py", "Python")?;
         assert_eq!(r.internal_items, 1);
+        Ok(())
     }
 
     #[test]
-    fn indented_method_not_counted() {
+    fn indented_method_not_counted() -> anyhow::Result<()> {
         let code = "class Foo:\n    def method(self):\n        pass\n";
-        let r = build_single_file(code, "mod.py", "Python");
+        let r = build_single_file(code, "mod.py", "Python")?;
         // Only top-level class counted, not indented method
         assert_eq!(r.total_items, 1);
+        Ok(())
     }
 
     #[test]
-    fn docstring_triple_double_quote() {
+    fn docstring_triple_double_quote() -> anyhow::Result<()> {
         let code = "def documented():\n    \"\"\"Has docstring.\"\"\"\n    pass\n";
-        let r = build_single_file(code, "mod.py", "Python");
+        let r = build_single_file(code, "mod.py", "Python")?;
         assert_eq!(r.documented_ratio, 1.0);
+        Ok(())
     }
 
     #[test]
-    fn docstring_triple_single_quote() {
+    fn docstring_triple_single_quote() -> anyhow::Result<()> {
         let code = "def documented():\n    '''Has docstring.'''\n    pass\n";
-        let r = build_single_file(code, "mod.py", "Python");
+        let r = build_single_file(code, "mod.py", "Python")?;
         assert_eq!(r.documented_ratio, 1.0);
+        Ok(())
     }
 
     #[test]
-    fn no_docstring_ratio_zero() {
+    fn no_docstring_ratio_zero() -> anyhow::Result<()> {
         let code = "def undocumented():\n    pass\n";
-        let r = build_single_file(code, "mod.py", "Python");
+        let r = build_single_file(code, "mod.py", "Python")?;
         assert_eq!(r.documented_ratio, 0.0);
+        Ok(())
     }
 
     #[test]
-    fn hash_comments_not_counted_as_symbols() {
+    fn hash_comments_not_counted_as_symbols() -> anyhow::Result<()> {
         let code = "# comment\ndef func():\n    pass\n";
-        let r = build_single_file(code, "mod.py", "Python");
+        let r = build_single_file(code, "mod.py", "Python")?;
         assert_eq!(r.total_items, 1);
+        Ok(())
     }
 }
 
@@ -382,60 +411,69 @@ mod go_symbols {
     use super::*;
 
     #[test]
-    fn uppercase_func_is_public() {
-        let r = build_single_file("func PublicFunc() {}\n", "main.go", "Go");
+    fn uppercase_func_is_public() -> anyhow::Result<()> {
+        let r = build_single_file("func PublicFunc() {}\n", "main.go", "Go")?;
         assert_eq!(r.public_items, 1);
+        Ok(())
     }
 
     #[test]
-    fn lowercase_func_is_private() {
-        let r = build_single_file("func privateFunc() {}\n", "main.go", "Go");
+    fn lowercase_func_is_private() -> anyhow::Result<()> {
+        let r = build_single_file("func privateFunc() {}\n", "main.go", "Go")?;
         assert_eq!(r.internal_items, 1);
+        Ok(())
     }
 
     #[test]
-    fn uppercase_type_is_public() {
-        let r = build_single_file("type MyStruct struct {}\n", "main.go", "Go");
+    fn uppercase_type_is_public() -> anyhow::Result<()> {
+        let r = build_single_file("type MyStruct struct {}\n", "main.go", "Go")?;
         assert_eq!(r.public_items, 1);
+        Ok(())
     }
 
     #[test]
-    fn lowercase_type_is_private() {
-        let r = build_single_file("type myStruct struct {}\n", "main.go", "Go");
+    fn lowercase_type_is_private() -> anyhow::Result<()> {
+        let r = build_single_file("type myStruct struct {}\n", "main.go", "Go")?;
         assert_eq!(r.internal_items, 1);
+        Ok(())
     }
 
     #[test]
-    fn method_receiver_public() {
-        let r = build_single_file("func (s *Server) Handle() {}\n", "srv.go", "Go");
+    fn method_receiver_public() -> anyhow::Result<()> {
+        let r = build_single_file("func (s *Server) Handle() {}\n", "srv.go", "Go")?;
         assert_eq!(r.public_items, 1);
+        Ok(())
     }
 
     #[test]
-    fn method_receiver_private() {
-        let r = build_single_file("func (s *Server) handle() {}\n", "srv.go", "Go");
+    fn method_receiver_private() -> anyhow::Result<()> {
+        let r = build_single_file("func (s *Server) handle() {}\n", "srv.go", "Go")?;
         assert_eq!(r.internal_items, 1);
+        Ok(())
     }
 
     #[test]
-    fn var_and_const_visibility() {
+    fn var_and_const_visibility() -> anyhow::Result<()> {
         let code = "var PublicVar int = 42\nvar privateVar string\nconst MaxRetries = 3\nconst maxBuf = 64\n";
-        let r = build_single_file(code, "main.go", "Go");
+        let r = build_single_file(code, "main.go", "Go")?;
         assert_eq!(r.public_items, 2); // PublicVar, MaxRetries
         assert_eq!(r.internal_items, 2); // privateVar, maxBuf
+        Ok(())
     }
 
     #[test]
-    fn interface_type_public() {
-        let r = build_single_file("type Handler interface {}\n", "main.go", "Go");
+    fn interface_type_public() -> anyhow::Result<()> {
+        let r = build_single_file("type Handler interface {}\n", "main.go", "Go")?;
         assert_eq!(r.public_items, 1);
+        Ok(())
     }
 
     #[test]
-    fn documented_go_func() {
+    fn documented_go_func() -> anyhow::Result<()> {
         let code = "// PublicFunc does something.\nfunc PublicFunc() {}\n";
-        let r = build_single_file(code, "main.go", "Go");
+        let r = build_single_file(code, "main.go", "Go")?;
         assert_eq!(r.documented_ratio, 1.0);
+        Ok(())
     }
 }
 
@@ -447,94 +485,107 @@ mod java_symbols {
     use super::*;
 
     #[test]
-    fn public_class() {
-        let r = build_single_file("public class App {}\n", "App.java", "Java");
+    fn public_class() -> anyhow::Result<()> {
+        let r = build_single_file("public class App {}\n", "App.java", "Java")?;
         assert_eq!(r.public_items, 1);
+        Ok(())
     }
 
     #[test]
-    fn public_interface() {
-        let r = build_single_file("public interface Service {}\n", "Service.java", "Java");
+    fn public_interface() -> anyhow::Result<()> {
+        let r = build_single_file("public interface Service {}\n", "Service.java", "Java")?;
         assert_eq!(r.public_items, 1);
+        Ok(())
     }
 
     #[test]
-    fn public_enum() {
-        let r = build_single_file("public enum Color { RED, GREEN }\n", "Color.java", "Java");
+    fn public_enum() -> anyhow::Result<()> {
+        let r = build_single_file("public enum Color { RED, GREEN }\n", "Color.java", "Java")?;
         assert_eq!(r.public_items, 1);
+        Ok(())
     }
 
     #[test]
-    fn public_abstract_class() {
-        let r = build_single_file("public abstract class Base {}\n", "Base.java", "Java");
+    fn public_abstract_class() -> anyhow::Result<()> {
+        let r = build_single_file("public abstract class Base {}\n", "Base.java", "Java")?;
         assert_eq!(r.public_items, 1);
+        Ok(())
     }
 
     #[test]
-    fn public_final_class() {
+    fn public_final_class() -> anyhow::Result<()> {
         let r = build_single_file(
             "public final class Immutable {}\n",
             "Immutable.java",
             "Java",
-        );
+        )?;
         assert_eq!(r.public_items, 1);
+        Ok(())
     }
 
     #[test]
-    fn public_record() {
+    fn public_record() -> anyhow::Result<()> {
         let r = build_single_file(
             "public record Point(int x, int y) {}\n",
             "Point.java",
             "Java",
-        );
+        )?;
         assert_eq!(r.public_items, 1);
+        Ok(())
     }
 
     #[test]
-    fn public_sealed_class() {
-        let r = build_single_file("public sealed class Shape {}\n", "Shape.java", "Java");
+    fn public_sealed_class() -> anyhow::Result<()> {
+        let r = build_single_file("public sealed class Shape {}\n", "Shape.java", "Java")?;
         assert_eq!(r.public_items, 1);
+        Ok(())
     }
 
     #[test]
-    fn public_static_method() {
+    fn public_static_method() -> anyhow::Result<()> {
         let r = build_single_file(
             "public static void main(String[] args) {}\n",
             "App.java",
             "Java",
-        );
+        )?;
         assert_eq!(r.public_items, 1);
+        Ok(())
     }
 
     #[test]
-    fn package_private_class() {
-        let r = build_single_file("class Internal {}\n", "Internal.java", "Java");
+    fn package_private_class() -> anyhow::Result<()> {
+        let r = build_single_file("class Internal {}\n", "Internal.java", "Java")?;
         assert_eq!(r.internal_items, 1);
+        Ok(())
     }
 
     #[test]
-    fn private_method() {
-        let r = build_single_file("private void helper() {}\n", "App.java", "Java");
+    fn private_method() -> anyhow::Result<()> {
+        let r = build_single_file("private void helper() {}\n", "App.java", "Java")?;
         assert_eq!(r.internal_items, 1);
+        Ok(())
     }
 
     #[test]
-    fn protected_method() {
-        let r = build_single_file("protected void helper() {}\n", "App.java", "Java");
+    fn protected_method() -> anyhow::Result<()> {
+        let r = build_single_file("protected void helper() {}\n", "App.java", "Java")?;
         assert_eq!(r.internal_items, 1);
+        Ok(())
     }
 
     #[test]
-    fn javadoc_detected() {
+    fn javadoc_detected() -> anyhow::Result<()> {
         let code = "/** Javadoc */\npublic class Documented {}\n";
-        let r = build_single_file(code, "App.java", "Java");
+        let r = build_single_file(code, "App.java", "Java")?;
         assert_eq!(r.documented_ratio, 1.0);
+        Ok(())
     }
 
     #[test]
-    fn internal_record() {
-        let r = build_single_file("record Internal(String s) {}\n", "App.java", "Java");
+    fn internal_record() -> anyhow::Result<()> {
+        let r = build_single_file("record Internal(String s) {}\n", "App.java", "Java")?;
         assert_eq!(r.internal_items, 1);
+        Ok(())
     }
 }
 
@@ -546,66 +597,73 @@ mod edge_cases {
     use super::*;
 
     #[test]
-    fn empty_file_yields_empty_report() {
-        let r = build_single_file("", "lib.rs", "Rust");
+    fn empty_file_yields_empty_report() -> anyhow::Result<()> {
+        let r = build_single_file("", "lib.rs", "Rust")?;
         assert_eq!(r.total_items, 0);
         assert_eq!(r.public_ratio, 0.0);
         assert_eq!(r.documented_ratio, 0.0);
+        Ok(())
     }
 
     #[test]
-    fn whitespace_only_file() {
-        let r = build_single_file("   \n  \n\t\n", "lib.rs", "Rust");
+    fn whitespace_only_file() -> anyhow::Result<()> {
+        let r = build_single_file("   \n  \n\t\n", "lib.rs", "Rust")?;
         assert_eq!(r.total_items, 0);
+        Ok(())
     }
 
     #[test]
-    fn unsupported_language_skipped() {
-        let r = build_single_file("some code here\n", "file.md", "Markdown");
+    fn unsupported_language_skipped() -> anyhow::Result<()> {
+        let r = build_single_file("some code here\n", "file.md", "Markdown")?;
         assert_eq!(r.total_items, 0);
         assert!(r.by_language.is_empty());
+        Ok(())
     }
 
     #[test]
-    fn nonexistent_file_gracefully_skipped() {
-        let dir = tempfile::tempdir().unwrap();
+    fn nonexistent_file_gracefully_skipped() -> anyhow::Result<()> {
+        let dir = tempfile::tempdir()?;
         let paths = vec![PathBuf::from("nonexistent.rs")];
         let export = make_export(vec![make_row("nonexistent.rs", ".", "Rust")]);
-        let r = build_api_surface_report(dir.path(), &paths, &export, &default_limits()).unwrap();
+        let r = build_api_surface_report(dir.path(), &paths, &export, &default_limits())?;
         assert_eq!(r.total_items, 0);
+        Ok(())
     }
 
     #[test]
-    fn child_kind_rows_excluded() {
-        let (dir, paths) = write_temp_files(&[("lib.rs", "pub fn visible() {}\n")]);
+    fn child_kind_rows_excluded() -> anyhow::Result<()> {
+        let (dir, paths) = write_temp_files(&[("lib.rs", "pub fn visible() {}\n")])?;
         let mut row = make_row("lib.rs", ".", "Rust");
         row.kind = FileKind::Child;
         let export = make_export(vec![row]);
-        let r = build_api_surface_report(dir.path(), &paths, &export, &default_limits()).unwrap();
+        let r = build_api_surface_report(dir.path(), &paths, &export, &default_limits())?;
         assert_eq!(r.total_items, 0);
+        Ok(())
     }
 
     #[test]
-    fn no_export_rows_yields_empty() {
-        let (dir, paths) = write_temp_files(&[("lib.rs", "pub fn f() {}\n")]);
+    fn no_export_rows_yields_empty() -> anyhow::Result<()> {
+        let (dir, paths) = write_temp_files(&[("lib.rs", "pub fn f() {}\n")])?;
         let export = make_export(vec![]);
-        let r = build_api_surface_report(dir.path(), &paths, &export, &default_limits()).unwrap();
+        let r = build_api_surface_report(dir.path(), &paths, &export, &default_limits())?;
         assert_eq!(r.total_items, 0);
+        Ok(())
     }
 
     #[test]
-    fn empty_file_list_yields_empty() {
-        let dir = tempfile::tempdir().unwrap();
+    fn empty_file_list_yields_empty() -> anyhow::Result<()> {
+        let dir = tempfile::tempdir()?;
         let export = make_export(vec![]);
-        let r = build_api_surface_report(dir.path(), &[], &export, &default_limits()).unwrap();
+        let r = build_api_surface_report(dir.path(), &[], &export, &default_limits())?;
         assert_eq!(r.total_items, 0);
         assert!(r.by_language.is_empty());
         assert!(r.by_module.is_empty());
         assert!(r.top_exporters.is_empty());
+        Ok(())
     }
 
     #[test]
-    fn all_languages_empty_input_no_symbols() {
+    fn all_languages_empty_input_no_symbols() -> anyhow::Result<()> {
         for lang in &["Rust", "JavaScript", "TypeScript", "Python", "Go", "Java"] {
             let ext = match *lang {
                 "Rust" => "rs",
@@ -617,9 +675,10 @@ mod edge_cases {
                 _ => "txt",
             };
             let filename = format!("empty.{ext}");
-            let r = build_single_file("", &filename, lang);
+            let r = build_single_file("", &filename, lang)?;
             assert_eq!(r.total_items, 0, "empty {lang} file should yield 0 items");
         }
+        Ok(())
     }
 }
 
@@ -668,21 +727,23 @@ mod aggregation_invariants {
     }
 
     #[test]
-    fn rust_only_invariants() {
+    fn rust_only_invariants() -> anyhow::Result<()> {
         let code = "pub fn a() {}\nfn b() {}\npub struct C;\nstruct D;\n";
-        let r = build_single_file(code, "lib.rs", "Rust");
+        let r = build_single_file(code, "lib.rs", "Rust")?;
         verify_report_invariants(&r);
+        Ok(())
     }
 
     #[test]
-    fn python_only_invariants() {
+    fn python_only_invariants() -> anyhow::Result<()> {
         let code = "def public():\n    pass\ndef _private():\n    pass\nclass MyClass:\n    pass\n";
-        let r = build_single_file(code, "mod.py", "Python");
+        let r = build_single_file(code, "mod.py", "Python")?;
         verify_report_invariants(&r);
+        Ok(())
     }
 
     #[test]
-    fn multi_language_invariants() {
+    fn multi_language_invariants() -> anyhow::Result<()> {
         let rust = "pub fn r() {}\nfn ri() {}\n";
         let js = "export function j() {}\nfunction ji() {}\n";
         let py = "def p():\n    pass\ndef _pi():\n    pass\n";
@@ -697,7 +758,7 @@ mod aggregation_invariants {
             ("main.go", go),
             ("App.java", java),
             ("types.ts", ts),
-        ]);
+        ])?;
         let export = make_export(vec![
             make_row("lib.rs", "rust_mod", "Rust"),
             make_row("index.js", "js_mod", "JavaScript"),
@@ -706,17 +767,19 @@ mod aggregation_invariants {
             make_row("App.java", "java_mod", "Java"),
             make_row("types.ts", "ts_mod", "TypeScript"),
         ]);
-        let r = build_api_surface_report(dir.path(), &paths, &export, &default_limits()).unwrap();
+        let r = build_api_surface_report(dir.path(), &paths, &export, &default_limits())?;
         verify_report_invariants(&r);
         assert_eq!(r.by_language.len(), 6);
+        Ok(())
     }
 
     #[test]
-    fn empty_report_invariants() {
-        let dir = tempfile::tempdir().unwrap();
+    fn empty_report_invariants() -> anyhow::Result<()> {
+        let dir = tempfile::tempdir()?;
         let export = make_export(vec![]);
-        let r = build_api_surface_report(dir.path(), &[], &export, &default_limits()).unwrap();
+        let r = build_api_surface_report(dir.path(), &[], &export, &default_limits())?;
         verify_report_invariants(&r);
+        Ok(())
     }
 }
 
@@ -728,100 +791,154 @@ mod sorting_and_capping {
     use super::*;
 
     #[test]
-    fn top_exporters_sorted_by_public_items_desc() {
+    fn top_exporters_sorted_by_public_items_desc() -> anyhow::Result<()> {
         let few = "pub fn a() {}\n";
         let many = "pub fn x() {}\npub fn y() {}\npub fn z() {}\n";
-        let (dir, paths) = write_temp_files(&[("few.rs", few), ("many.rs", many)]);
+        let (dir, paths) = write_temp_files(&[("few.rs", few), ("many.rs", many)])?;
         let export = make_export(vec![
             make_row("few.rs", ".", "Rust"),
             make_row("many.rs", ".", "Rust"),
         ]);
-        let r = build_api_surface_report(dir.path(), &paths, &export, &default_limits()).unwrap();
-        assert_eq!(r.top_exporters[0].path, "many.rs");
-        assert_eq!(r.top_exporters[0].public_items, 3);
+        let r = build_api_surface_report(dir.path(), &paths, &export, &default_limits())?;
+        let first_exporter = r.top_exporters.first().context("expected first exporter")?;
+        assert_eq!(first_exporter.path, "many.rs");
+        assert_eq!(first_exporter.public_items, 3);
+        Ok(())
     }
 
     #[test]
-    fn top_exporters_tiebreak_by_path() {
+    fn top_exporters_tiebreak_by_path() -> anyhow::Result<()> {
         let code = "pub fn f() {}\n";
-        let (dir, paths) = write_temp_files(&[("b.rs", code), ("a.rs", code)]);
+        let (dir, paths) = write_temp_files(&[("b.rs", code), ("a.rs", code)])?;
         let export = make_export(vec![
             make_row("b.rs", ".", "Rust"),
             make_row("a.rs", ".", "Rust"),
         ]);
-        let r = build_api_surface_report(dir.path(), &paths, &export, &default_limits()).unwrap();
-        assert_eq!(r.top_exporters[0].path, "a.rs");
-        assert_eq!(r.top_exporters[1].path, "b.rs");
+        let r = build_api_surface_report(dir.path(), &paths, &export, &default_limits())?;
+        assert_eq!(
+            r.top_exporters
+                .first()
+                .context("expected first exporter")?
+                .path,
+            "a.rs"
+        );
+        assert_eq!(
+            r.top_exporters
+                .get(1)
+                .context("expected second exporter")?
+                .path,
+            "b.rs"
+        );
+        Ok(())
     }
 
     #[test]
-    fn top_exporters_capped_at_20() {
+    fn top_exporters_capped_at_20() -> anyhow::Result<()> {
         let code = "pub fn f() {}\n";
-        let dir = tempfile::tempdir().unwrap();
+        let dir = tempfile::tempdir()?;
         let mut paths = Vec::new();
         let mut rows = Vec::new();
         for i in 0..25 {
             let name = format!("mod{i}.rs");
-            fs::write(dir.path().join(&name), code).unwrap();
+            fs::write(dir.path().join(&name), code)?;
             paths.push(PathBuf::from(&name));
             rows.push(make_row(&name, ".", "Rust"));
         }
         let export = make_export(rows);
-        let r = build_api_surface_report(dir.path(), &paths, &export, &default_limits()).unwrap();
-        assert!(r.top_exporters.len() <= 20);
+        let r = build_api_surface_report(dir.path(), &paths, &export, &default_limits())?;
+        assert_eq!(r.top_exporters.len(), 20);
+        assert_eq!(r.total_items, 25);
+        let mut expected = (0..25).map(|i| format!("mod{i}.rs")).collect::<Vec<_>>();
+        expected.sort();
+        expected.truncate(20);
+        assert_eq!(
+            r.top_exporters
+                .iter()
+                .map(|row| row.path.as_str())
+                .collect::<Vec<_>>(),
+            expected
+        );
+        Ok(())
     }
 
     #[test]
-    fn by_module_sorted_by_total_desc() {
+    fn by_module_sorted_by_total_desc() -> anyhow::Result<()> {
         let one = "pub fn a() {}\n";
         let three = "pub fn x() {}\npub fn y() {}\npub fn z() {}\n";
-        let (dir, paths) = write_temp_files(&[("a/lib.rs", one), ("b/lib.rs", three)]);
+        let (dir, paths) = write_temp_files(&[("a/lib.rs", one), ("b/lib.rs", three)])?;
         let export = make_export(vec![
             make_row("a/lib.rs", "mod_a", "Rust"),
             make_row("b/lib.rs", "mod_b", "Rust"),
         ]);
-        let r = build_api_surface_report(dir.path(), &paths, &export, &default_limits()).unwrap();
-        assert_eq!(r.by_module[0].module, "mod_b");
-        assert_eq!(r.by_module[1].module, "mod_a");
+        let r = build_api_surface_report(dir.path(), &paths, &export, &default_limits())?;
+        assert_eq!(
+            r.by_module.first().context("expected first module")?.module,
+            "mod_b"
+        );
+        assert_eq!(
+            r.by_module.get(1).context("expected second module")?.module,
+            "mod_a"
+        );
+        Ok(())
     }
 
     #[test]
-    fn by_module_tiebreak_by_name() {
+    fn by_module_tiebreak_by_name() -> anyhow::Result<()> {
         let code = "pub fn f() {}\n";
-        let (dir, paths) = write_temp_files(&[("b/lib.rs", code), ("a/lib.rs", code)]);
+        let (dir, paths) = write_temp_files(&[("b/lib.rs", code), ("a/lib.rs", code)])?;
         let export = make_export(vec![
             make_row("b/lib.rs", "mod_b", "Rust"),
             make_row("a/lib.rs", "mod_a", "Rust"),
         ]);
-        let r = build_api_surface_report(dir.path(), &paths, &export, &default_limits()).unwrap();
-        assert_eq!(r.by_module[0].module, "mod_a");
-        assert_eq!(r.by_module[1].module, "mod_b");
+        let r = build_api_surface_report(dir.path(), &paths, &export, &default_limits())?;
+        assert_eq!(
+            r.by_module.first().context("expected first module")?.module,
+            "mod_a"
+        );
+        assert_eq!(
+            r.by_module.get(1).context("expected second module")?.module,
+            "mod_b"
+        );
+        Ok(())
     }
 
     #[test]
-    fn by_module_capped_at_50() {
+    fn by_module_capped_at_50() -> anyhow::Result<()> {
         let code = "pub fn f() {}\n";
-        let dir = tempfile::tempdir().unwrap();
+        let dir = tempfile::tempdir()?;
         let mut paths = Vec::new();
         let mut rows = Vec::new();
         for i in 0..55 {
             let name = format!("mod{i}/lib.rs");
             let module = format!("mod{i}");
             let full = dir.path().join(&name);
-            fs::create_dir_all(full.parent().unwrap()).unwrap();
-            fs::write(&full, code).unwrap();
+            fs::create_dir_all(full.parent().context("fixture needs a parent directory")?)?;
+            fs::write(&full, code)?;
             paths.push(PathBuf::from(&name));
             rows.push(make_row(&name, &module, "Rust"));
         }
         let export = make_export(rows);
-        let r = build_api_surface_report(dir.path(), &paths, &export, &default_limits()).unwrap();
-        assert!(r.by_module.len() <= 50);
+        let r = build_api_surface_report(dir.path(), &paths, &export, &default_limits())?;
+        assert_eq!(r.by_module.len(), 50);
+        assert_eq!(r.total_items, 55);
+        let mut expected = (0..55).map(|i| format!("mod{i}")).collect::<Vec<_>>();
+        expected.sort();
+        expected.truncate(50);
+        assert_eq!(
+            r.by_module
+                .iter()
+                .map(|row| row.module.as_str())
+                .collect::<Vec<_>>(),
+            expected
+        );
+        Ok(())
     }
 
     #[test]
-    fn no_public_items_not_in_top_exporters() {
-        let r = build_single_file("fn internal() {}\n", "lib.rs", "Rust");
+    fn no_public_items_not_in_top_exporters() -> anyhow::Result<()> {
+        let r = build_single_file("fn internal() {}\n", "lib.rs", "Rust")?;
         assert!(r.top_exporters.is_empty());
+        Ok(())
     }
 }
 
@@ -833,10 +950,10 @@ mod limits {
     use super::*;
 
     #[test]
-    fn max_bytes_stops_scanning() {
+    fn max_bytes_stops_scanning() -> anyhow::Result<()> {
         let code_a = "pub fn a() {}\n";
         let code_b = "pub fn b() {}\npub fn c() {}\n";
-        let (dir, paths) = write_temp_files(&[("a.rs", code_a), ("b.rs", code_b)]);
+        let (dir, paths) = write_temp_files(&[("a.rs", code_a), ("b.rs", code_b)])?;
         let export = make_export(vec![
             make_row("a.rs", ".", "Rust"),
             make_row("b.rs", ".", "Rust"),
@@ -845,32 +962,34 @@ mod limits {
             max_bytes: Some(code_a.len() as u64),
             ..Default::default()
         };
-        let r = build_api_surface_report(dir.path(), &paths, &export, &limits).unwrap();
+        let r = build_api_surface_report(dir.path(), &paths, &export, &limits)?;
         assert!(
             r.total_items <= 1,
             "expected at most 1 item after budget, got {}",
             r.total_items
         );
+        Ok(())
     }
 
     #[test]
-    fn max_file_bytes_truncates_large_file() {
+    fn max_file_bytes_truncates_large_file() -> anyhow::Result<()> {
         let mut code = String::new();
         for _ in 0..200 {
             code.push_str("// padding\n");
         }
         code.push_str("pub fn hidden() {}\n");
-        let (dir, paths) = write_temp_files(&[("big.rs", &code)]);
+        let (dir, paths) = write_temp_files(&[("big.rs", &code)])?;
         let export = make_export(vec![make_row("big.rs", ".", "Rust")]);
         let limits = AnalysisLimits {
             max_file_bytes: Some(100),
             ..Default::default()
         };
-        let r = build_api_surface_report(dir.path(), &paths, &export, &limits).unwrap();
+        let r = build_api_surface_report(dir.path(), &paths, &export, &limits)?;
         assert_eq!(
             r.public_items, 0,
             "symbol beyond truncation point not found"
         );
+        Ok(())
     }
 }
 
@@ -882,11 +1001,11 @@ mod serialization {
     use super::*;
 
     #[test]
-    fn report_json_roundtrip() {
+    fn report_json_roundtrip() -> anyhow::Result<()> {
         let code = "pub fn a() {}\nfn b() {}\n/// Doc\npub fn c() {}\n";
-        let r = build_single_file(code, "lib.rs", "Rust");
-        let json = serde_json::to_string(&r).unwrap();
-        let deserialized: ApiSurfaceReport = serde_json::from_str(&json).unwrap();
+        let r = build_single_file(code, "lib.rs", "Rust")?;
+        let json = serde_json::to_string(&r)?;
+        let deserialized: ApiSurfaceReport = serde_json::from_str(&json)?;
 
         assert_eq!(deserialized.total_items, r.total_items);
         assert_eq!(deserialized.public_items, r.public_items);
@@ -896,22 +1015,24 @@ mod serialization {
         assert_eq!(deserialized.by_language.len(), r.by_language.len());
         assert_eq!(deserialized.by_module.len(), r.by_module.len());
         assert_eq!(deserialized.top_exporters.len(), r.top_exporters.len());
+        Ok(())
     }
 
     #[test]
-    fn empty_report_json_roundtrip() {
-        let dir = tempfile::tempdir().unwrap();
+    fn empty_report_json_roundtrip() -> anyhow::Result<()> {
+        let dir = tempfile::tempdir()?;
         let export = make_export(vec![]);
-        let r = build_api_surface_report(dir.path(), &[], &export, &default_limits()).unwrap();
-        let json = serde_json::to_string(&r).unwrap();
-        let deserialized: ApiSurfaceReport = serde_json::from_str(&json).unwrap();
+        let r = build_api_surface_report(dir.path(), &[], &export, &default_limits())?;
+        let json = serde_json::to_string(&r)?;
+        let deserialized: ApiSurfaceReport = serde_json::from_str(&json)?;
         assert_eq!(deserialized.total_items, 0);
+        Ok(())
     }
 
     #[test]
-    fn json_contains_expected_fields() {
-        let r = build_single_file("pub fn f() {}\n", "lib.rs", "Rust");
-        let json = serde_json::to_string(&r).unwrap();
+    fn json_contains_expected_fields() -> anyhow::Result<()> {
+        let r = build_single_file("pub fn f() {}\n", "lib.rs", "Rust")?;
+        let json = serde_json::to_string(&r)?;
         for field in &[
             "total_items",
             "public_items",
@@ -924,48 +1045,52 @@ mod serialization {
         ] {
             assert!(json.contains(field), "JSON should contain '{field}'");
         }
+        Ok(())
     }
 
     #[test]
-    fn lang_api_surface_roundtrip() {
+    fn lang_api_surface_roundtrip() -> anyhow::Result<()> {
         let surface = LangApiSurface {
             total_items: 5,
             public_items: 3,
             internal_items: 2,
             public_ratio: 0.6,
         };
-        let json = serde_json::to_string(&surface).unwrap();
-        let deserialized: LangApiSurface = serde_json::from_str(&json).unwrap();
+        let json = serde_json::to_string(&surface)?;
+        let deserialized: LangApiSurface = serde_json::from_str(&json)?;
         assert_eq!(deserialized.total_items, 5);
         assert_eq!(deserialized.public_ratio, 0.6);
+        Ok(())
     }
 
     #[test]
-    fn module_api_row_roundtrip() {
+    fn module_api_row_roundtrip() -> anyhow::Result<()> {
         let row = ModuleApiRow {
             module: "src".to_string(),
             total_items: 10,
             public_items: 7,
             public_ratio: 0.7,
         };
-        let json = serde_json::to_string(&row).unwrap();
-        let deserialized: ModuleApiRow = serde_json::from_str(&json).unwrap();
+        let json = serde_json::to_string(&row)?;
+        let deserialized: ModuleApiRow = serde_json::from_str(&json)?;
         assert_eq!(deserialized.module, "src");
         assert_eq!(deserialized.public_ratio, 0.7);
+        Ok(())
     }
 
     #[test]
-    fn api_export_item_roundtrip() {
+    fn api_export_item_roundtrip() -> anyhow::Result<()> {
         let item = ApiExportItem {
             path: "lib.rs".to_string(),
             lang: "Rust".to_string(),
             public_items: 3,
             total_items: 5,
         };
-        let json = serde_json::to_string(&item).unwrap();
-        let deserialized: ApiExportItem = serde_json::from_str(&json).unwrap();
+        let json = serde_json::to_string(&item)?;
+        let deserialized: ApiExportItem = serde_json::from_str(&json)?;
         assert_eq!(deserialized.path, "lib.rs");
         assert_eq!(deserialized.public_items, 3);
+        Ok(())
     }
 }
 
@@ -977,16 +1102,14 @@ mod determinism {
     use super::*;
 
     #[test]
-    fn ten_runs_identical_report() {
+    fn ten_runs_identical_report() -> anyhow::Result<()> {
         let code = "pub fn a() {}\nfn b() {}\npub struct C;\n/// Doc\npub fn d() {}\n";
-        let (dir, paths) = write_temp_files(&[("lib.rs", code)]);
+        let (dir, paths) = write_temp_files(&[("lib.rs", code)])?;
         let export = make_export(vec![make_row("lib.rs", ".", "Rust")]);
 
-        let first =
-            build_api_surface_report(dir.path(), &paths, &export, &default_limits()).unwrap();
+        let first = build_api_surface_report(dir.path(), &paths, &export, &default_limits())?;
         for _ in 0..9 {
-            let run =
-                build_api_surface_report(dir.path(), &paths, &export, &default_limits()).unwrap();
+            let run = build_api_surface_report(dir.path(), &paths, &export, &default_limits())?;
             assert_eq!(first.total_items, run.total_items);
             assert_eq!(first.public_items, run.public_items);
             assert_eq!(first.internal_items, run.internal_items);
@@ -996,28 +1119,28 @@ mod determinism {
             assert_eq!(first.by_module.len(), run.by_module.len());
             assert_eq!(first.top_exporters.len(), run.top_exporters.len());
         }
+        Ok(())
     }
 
     #[test]
-    fn multi_language_determinism() {
+    fn multi_language_determinism() -> anyhow::Result<()> {
         let rust = "pub fn r() {}\nfn ri() {}\n";
         let py = "def p():\n    pass\ndef _pi():\n    pass\n";
         let js = "export function j() {}\nfunction ji() {}\n";
-        let (dir, paths) = write_temp_files(&[("lib.rs", rust), ("mod.py", py), ("index.js", js)]);
+        let (dir, paths) = write_temp_files(&[("lib.rs", rust), ("mod.py", py), ("index.js", js)])?;
         let export = make_export(vec![
             make_row("lib.rs", "rust_mod", "Rust"),
             make_row("mod.py", "py_mod", "Python"),
             make_row("index.js", "js_mod", "JavaScript"),
         ]);
 
-        let first =
-            build_api_surface_report(dir.path(), &paths, &export, &default_limits()).unwrap();
-        let second =
-            build_api_surface_report(dir.path(), &paths, &export, &default_limits()).unwrap();
+        let first = build_api_surface_report(dir.path(), &paths, &export, &default_limits())?;
+        let second = build_api_surface_report(dir.path(), &paths, &export, &default_limits())?;
 
-        let json1 = serde_json::to_string(&first).unwrap();
-        let json2 = serde_json::to_string(&second).unwrap();
+        let json1 = serde_json::to_string(&first)?;
+        let json2 = serde_json::to_string(&second)?;
         assert_eq!(json1, json2, "JSON serialization should be identical");
+        Ok(())
     }
 }
 
@@ -1029,40 +1152,49 @@ mod multi_module {
     use super::*;
 
     #[test]
-    fn same_module_accumulates() {
+    fn same_module_accumulates() -> anyhow::Result<()> {
         let a = "pub fn a() {}\nfn b() {}\n";
         let c = "pub fn c() {}\npub fn d() {}\n";
-        let (dir, paths) = write_temp_files(&[("src/a.rs", a), ("src/b.rs", c)]);
+        let (dir, paths) = write_temp_files(&[("src/a.rs", a), ("src/b.rs", c)])?;
         let export = make_export(vec![
             make_row("src/a.rs", "src", "Rust"),
             make_row("src/b.rs", "src", "Rust"),
         ]);
-        let r = build_api_surface_report(dir.path(), &paths, &export, &default_limits()).unwrap();
+        let r = build_api_surface_report(dir.path(), &paths, &export, &default_limits())?;
         assert_eq!(r.by_module.len(), 1);
         assert_eq!(r.by_module[0].module, "src");
         assert_eq!(r.by_module[0].total_items, 4);
         assert_eq!(r.by_module[0].public_items, 3);
+        Ok(())
     }
 
     #[test]
-    fn different_modules_separate() {
+    fn different_modules_separate() -> anyhow::Result<()> {
         let a = "pub fn a() {}\n";
         let b = "pub fn b() {}\n";
-        let (dir, paths) = write_temp_files(&[("src/a.rs", a), ("lib/b.rs", b)]);
+        let (dir, paths) = write_temp_files(&[("src/a.rs", a), ("lib/b.rs", b)])?;
         let export = make_export(vec![
             make_row("src/a.rs", "mod_src", "Rust"),
             make_row("lib/b.rs", "mod_lib", "Rust"),
         ]);
-        let r = build_api_surface_report(dir.path(), &paths, &export, &default_limits()).unwrap();
+        let r = build_api_surface_report(dir.path(), &paths, &export, &default_limits())?;
         assert_eq!(r.by_module.len(), 2);
+        Ok(())
     }
 
     #[test]
-    fn module_public_ratio_correct() {
+    fn module_public_ratio_correct() -> anyhow::Result<()> {
         let code = "pub fn a() {}\nfn b() {}\n";
-        let (dir, paths) = write_temp_files(&[("lib.rs", code)]);
+        let (dir, paths) = write_temp_files(&[("lib.rs", code)])?;
         let export = make_export(vec![make_row("lib.rs", "root", "Rust")]);
-        let r = build_api_surface_report(dir.path(), &paths, &export, &default_limits()).unwrap();
-        assert_eq!(r.by_module[0].public_ratio, 0.5);
+        let r = build_api_surface_report(dir.path(), &paths, &export, &default_limits())?;
+        assert_eq!(
+            r.by_module
+                .first()
+                .context("expected first module")?
+                .public_ratio,
+            0.5
+        );
+        Ok(())
     }
 }

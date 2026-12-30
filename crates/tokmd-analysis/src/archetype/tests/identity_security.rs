@@ -9,6 +9,7 @@
 //! - Archetype stability across repeated detections with varied inputs
 
 use crate::archetype::detect_archetype;
+use anyhow::Context as _;
 use tokmd_types::{ChildIncludeMode, ExportData, FileKind, FileRow};
 
 // ---------------------------------------------------------------------------
@@ -44,18 +45,20 @@ fn export_with_paths(paths: &[&str]) -> ExportData {
 // ===========================================================================
 
 #[test]
-fn iac_evidence_contains_terraform_marker() {
+fn iac_evidence_contains_terraform_marker() -> anyhow::Result<()> {
     let export = export_with_paths(&["terraform/main.tf", "terraform/variables.tf"]);
-    let a = detect_archetype(&export).unwrap();
+    let a = detect_archetype(&export).context("expected an archetype")?;
     assert_eq!(a.kind, "Infrastructure as code");
     assert!(!a.evidence.is_empty(), "IaC evidence should not be empty");
+    Ok(())
 }
 
 #[test]
-fn iac_with_root_tf_file_detected() {
+fn iac_with_root_tf_file_detected() -> anyhow::Result<()> {
     let export = export_with_paths(&["variables.tf"]);
-    let a = detect_archetype(&export).unwrap();
+    let a = detect_archetype(&export).context("expected an archetype")?;
     assert_eq!(a.kind, "Infrastructure as code");
+    Ok(())
 }
 
 // ===========================================================================
@@ -63,15 +66,16 @@ fn iac_with_root_tf_file_detected() {
 // ===========================================================================
 
 #[test]
-fn python_package_evidence_always_contains_pyproject() {
+fn python_package_evidence_always_contains_pyproject() -> anyhow::Result<()> {
     let export = export_with_paths(&["pyproject.toml", "src/main.py", "tests/test_foo.py"]);
-    let a = detect_archetype(&export).unwrap();
+    let a = detect_archetype(&export).context("expected an archetype")?;
     assert_eq!(a.kind, "Python package");
     assert!(
         a.evidence.contains(&"pyproject.toml".to_string()),
         "Python package evidence must include pyproject.toml: {:?}",
         a.evidence
     );
+    Ok(())
 }
 
 // ===========================================================================
@@ -79,15 +83,16 @@ fn python_package_evidence_always_contains_pyproject() {
 // ===========================================================================
 
 #[test]
-fn containerized_service_evidence_always_has_dockerfile() {
+fn containerized_service_evidence_always_has_dockerfile() -> anyhow::Result<()> {
     let export = export_with_paths(&["Dockerfile", "kubernetes/deployment.yaml", "src/main.go"]);
-    let a = detect_archetype(&export).unwrap();
+    let a = detect_archetype(&export).context("expected an archetype")?;
     assert_eq!(a.kind, "Containerized service");
     assert!(
         a.evidence.contains(&"Dockerfile".to_string()),
         "Containerized service evidence must include Dockerfile: {:?}",
         a.evidence
     );
+    Ok(())
 }
 
 // ===========================================================================
@@ -95,25 +100,27 @@ fn containerized_service_evidence_always_has_dockerfile() {
 // ===========================================================================
 
 #[test]
-fn deeply_nested_crates_dir_detects_rust_workspace() {
+fn deeply_nested_crates_dir_detects_rust_workspace() -> anyhow::Result<()> {
     let export = export_with_paths(&["Cargo.toml", "crates/nested/deep/inner/src/lib.rs"]);
-    let a = detect_archetype(&export).unwrap();
+    let a = detect_archetype(&export).context("expected an archetype")?;
     assert!(
         a.kind.starts_with("Rust workspace"),
         "deeply nested crates/ should still trigger Rust workspace: {}",
         a.kind
     );
+    Ok(())
 }
 
 #[test]
-fn deeply_nested_packages_dir_detects_rust_workspace() {
+fn deeply_nested_packages_dir_detects_rust_workspace() -> anyhow::Result<()> {
     let export = export_with_paths(&["Cargo.toml", "packages/deep/nested/src/lib.rs"]);
-    let a = detect_archetype(&export).unwrap();
+    let a = detect_archetype(&export).context("expected an archetype")?;
     assert!(
         a.kind.starts_with("Rust workspace"),
         "deeply nested packages/ should trigger Rust workspace: {}",
         a.kind
     );
+    Ok(())
 }
 
 // ===========================================================================
@@ -121,13 +128,13 @@ fn deeply_nested_packages_dir_detects_rust_workspace() {
 // ===========================================================================
 
 #[test]
-fn rust_workspace_with_both_crates_and_packages() {
+fn rust_workspace_with_both_crates_and_packages() -> anyhow::Result<()> {
     let export = export_with_paths(&[
         "Cargo.toml",
         "crates/core/src/lib.rs",
         "packages/ui/src/lib.rs",
     ]);
-    let a = detect_archetype(&export).unwrap();
+    let a = detect_archetype(&export).context("expected an archetype")?;
     assert!(a.kind.starts_with("Rust workspace"));
     // Evidence should include at least one workspace directory path
     assert!(
@@ -137,6 +144,7 @@ fn rust_workspace_with_both_crates_and_packages() {
         "evidence should include workspace dir: {:?}",
         a.evidence
     );
+    Ok(())
 }
 
 // ===========================================================================
@@ -144,15 +152,16 @@ fn rust_workspace_with_both_crates_and_packages() {
 // ===========================================================================
 
 #[test]
-fn multiple_next_config_files_still_detects_nextjs() {
+fn multiple_next_config_files_still_detects_nextjs() -> anyhow::Result<()> {
     let export = export_with_paths(&[
         "package.json",
         "next.config.js",
         "next.config.mjs",
         "next.config.ts",
     ]);
-    let a = detect_archetype(&export).unwrap();
+    let a = detect_archetype(&export).context("expected an archetype")?;
     assert_eq!(a.kind, "Next.js app");
+    Ok(())
 }
 
 // ===========================================================================
@@ -160,18 +169,19 @@ fn multiple_next_config_files_still_detects_nextjs() {
 // ===========================================================================
 
 #[test]
-fn containerized_beats_python_and_node() {
+fn containerized_beats_python_and_node() -> anyhow::Result<()> {
     let export = export_with_paths(&[
         "Dockerfile",
         "k8s/deploy.yaml",
         "pyproject.toml",
         "package.json",
     ]);
-    let a = detect_archetype(&export).unwrap();
+    let a = detect_archetype(&export).context("expected an archetype")?;
     assert_eq!(
         a.kind, "Containerized service",
         "Containerized service should beat Python and Node"
     );
+    Ok(())
 }
 
 // ===========================================================================
@@ -208,7 +218,7 @@ fn single_dockerfile_no_archetype() {
 // ===========================================================================
 
 #[test]
-fn detection_is_deterministic_across_many_calls() {
+fn detection_is_deterministic_across_many_calls() -> anyhow::Result<()> {
     let export = export_with_paths(&[
         "Cargo.toml",
         "crates/core/src/lib.rs",
@@ -217,12 +227,13 @@ fn detection_is_deterministic_across_many_calls() {
         "Dockerfile",
     ]);
 
-    let baseline = detect_archetype(&export).unwrap();
+    let baseline = detect_archetype(&export).context("expected an archetype")?;
     for _ in 0..10 {
-        let result = detect_archetype(&export).unwrap();
+        let result = detect_archetype(&export).context("expected an archetype")?;
         assert_eq!(result.kind, baseline.kind);
         assert_eq!(result.evidence, baseline.evidence);
     }
+    Ok(())
 }
 
 // ===========================================================================
@@ -230,7 +241,7 @@ fn detection_is_deterministic_across_many_calls() {
 // ===========================================================================
 
 #[test]
-fn evidence_paths_never_contain_backslashes_for_all_archetypes() {
+fn evidence_paths_never_contain_backslashes_for_all_archetypes() -> anyhow::Result<()> {
     let test_cases: Vec<Vec<&str>> = vec![
         vec!["Cargo.toml", "crates/a/src/lib.rs"],
         vec!["Cargo.toml", "crates/a/src/lib.rs", "src/main.rs"],
@@ -247,18 +258,20 @@ fn evidence_paths_never_contain_backslashes_for_all_archetypes() {
 
     for paths in &test_cases {
         let export = export_with_paths(paths);
-        if let Some(a) = detect_archetype(&export) {
-            for ev in &a.evidence {
-                assert!(
-                    !ev.contains('\\'),
-                    "evidence '{}' contains backslash for kind='{}' with paths={:?}",
-                    ev,
-                    a.kind,
-                    paths
-                );
-            }
+        let a = detect_archetype(&export)
+            .with_context(|| format!("expected an archetype for {paths:?}"))?;
+        assert!(!a.evidence.is_empty(), "missing evidence for {paths:?}");
+        for ev in &a.evidence {
+            assert!(
+                !ev.contains('\\'),
+                "evidence '{}' contains backslash for kind='{}' with paths={:?}",
+                ev,
+                a.kind,
+                paths
+            );
         }
     }
+    Ok(())
 }
 
 // ===========================================================================
@@ -266,15 +279,16 @@ fn evidence_paths_never_contain_backslashes_for_all_archetypes() {
 // ===========================================================================
 
 #[test]
-fn archetype_json_round_trip_preserves_all_fields() {
+fn archetype_json_round_trip_preserves_all_fields() -> anyhow::Result<()> {
     let export = export_with_paths(&["Cargo.toml", "crates/core/src/lib.rs", "src/main.rs"]);
-    let original = detect_archetype(&export).unwrap();
+    let original = detect_archetype(&export).context("expected an archetype")?;
 
-    let json = serde_json::to_string(&original).unwrap();
-    let deserialized: tokmd_analysis_types::Archetype = serde_json::from_str(&json).unwrap();
+    let json = serde_json::to_string(&original)?;
+    let deserialized: tokmd_analysis_types::Archetype = serde_json::from_str(&json)?;
 
     assert_eq!(original.kind, deserialized.kind);
     assert_eq!(original.evidence, deserialized.evidence);
+    Ok(())
 }
 
 // ===========================================================================
@@ -282,14 +296,15 @@ fn archetype_json_round_trip_preserves_all_fields() {
 // ===========================================================================
 
 #[test]
-fn nextjs_monorepo_with_nested_configs() {
+fn nextjs_monorepo_with_nested_configs() -> anyhow::Result<()> {
     let export = export_with_paths(&[
         "package.json",
         "apps/web/next.config.js",
         "apps/docs/next.config.mjs",
     ]);
-    let a = detect_archetype(&export).unwrap();
+    let a = detect_archetype(&export).context("expected an archetype")?;
     assert_eq!(a.kind, "Next.js app");
+    Ok(())
 }
 
 // ===========================================================================
@@ -297,14 +312,15 @@ fn nextjs_monorepo_with_nested_configs() {
 // ===========================================================================
 
 #[test]
-fn rust_workspace_cli_via_nested_bin_directory() {
+fn rust_workspace_cli_via_nested_bin_directory() -> anyhow::Result<()> {
     let export = export_with_paths(&[
         "Cargo.toml",
         "crates/tool/src/lib.rs",
         "crates/tool/src/bin/my-tool.rs",
     ]);
-    let a = detect_archetype(&export).unwrap();
+    let a = detect_archetype(&export).context("expected an archetype")?;
     assert_eq!(a.kind, "Rust workspace (CLI)");
+    Ok(())
 }
 
 // ===========================================================================
@@ -312,10 +328,11 @@ fn rust_workspace_cli_via_nested_bin_directory() {
 // ===========================================================================
 
 #[test]
-fn tf_extension_always_triggers_iac() {
+fn tf_extension_always_triggers_iac() -> anyhow::Result<()> {
     let export = export_with_paths(&["modules/network.tf"]);
-    let a = detect_archetype(&export).unwrap();
+    let a = detect_archetype(&export).context("expected an archetype")?;
     assert_eq!(a.kind, "Infrastructure as code");
+    Ok(())
 }
 
 // ===========================================================================
@@ -323,7 +340,7 @@ fn tf_extension_always_triggers_iac() {
 // ===========================================================================
 
 #[test]
-fn parent_markers_with_child_noise_still_detected() {
+fn parent_markers_with_child_noise_still_detected() -> anyhow::Result<()> {
     let rows = vec![
         parent_row("Cargo.toml"),
         parent_row("crates/core/src/lib.rs"),
@@ -358,12 +375,13 @@ fn parent_markers_with_child_noise_still_detected() {
         module_depth: 2,
         children: ChildIncludeMode::Separate,
     };
-    let a = detect_archetype(&export).unwrap();
+    let a = detect_archetype(&export).context("expected an archetype")?;
     assert!(
         a.kind.starts_with("Rust workspace"),
         "Child noise should not affect archetype detection: {}",
         a.kind
     );
+    Ok(())
 }
 
 // ===========================================================================
@@ -381,19 +399,20 @@ fn empty_export_yields_no_archetype() {
 // ===========================================================================
 
 #[test]
-fn rust_workspace_takes_priority_over_containerized() {
+fn rust_workspace_takes_priority_over_containerized() -> anyhow::Result<()> {
     let export = export_with_paths(&[
         "Cargo.toml",
         "crates/core/src/lib.rs",
         "Dockerfile",
         "k8s/deploy.yaml",
     ]);
-    let a = detect_archetype(&export).unwrap();
+    let a = detect_archetype(&export).context("expected an archetype")?;
     assert!(
         a.kind.starts_with("Rust workspace"),
         "Rust workspace should beat containerized: {}",
         a.kind
     );
+    Ok(())
 }
 
 // ===========================================================================
@@ -401,15 +420,16 @@ fn rust_workspace_takes_priority_over_containerized() {
 // ===========================================================================
 
 #[test]
-fn nextjs_takes_priority_over_containerized() {
+fn nextjs_takes_priority_over_containerized() -> anyhow::Result<()> {
     let export = export_with_paths(&[
         "package.json",
         "next.config.js",
         "Dockerfile",
         "k8s/deploy.yaml",
     ]);
-    let a = detect_archetype(&export).unwrap();
+    let a = detect_archetype(&export).context("expected an archetype")?;
     assert_eq!(a.kind, "Next.js app");
+    Ok(())
 }
 
 // ===========================================================================
@@ -417,10 +437,11 @@ fn nextjs_takes_priority_over_containerized() {
 // ===========================================================================
 
 #[test]
-fn iac_takes_priority_over_python() {
+fn iac_takes_priority_over_python() -> anyhow::Result<()> {
     let export = export_with_paths(&["terraform/main.tf", "pyproject.toml"]);
-    let a = detect_archetype(&export).unwrap();
+    let a = detect_archetype(&export).context("expected an archetype")?;
     assert_eq!(a.kind, "Infrastructure as code");
+    Ok(())
 }
 
 // ===========================================================================
@@ -428,13 +449,14 @@ fn iac_takes_priority_over_python() {
 // ===========================================================================
 
 #[test]
-fn node_package_evidence_contains_package_json() {
+fn node_package_evidence_contains_package_json() -> anyhow::Result<()> {
     let export = export_with_paths(&["package.json", "src/index.js"]);
-    let a = detect_archetype(&export).unwrap();
+    let a = detect_archetype(&export).context("expected an archetype")?;
     assert_eq!(a.kind, "Node package");
     assert!(
         a.evidence.contains(&"package.json".to_string()),
         "Node package evidence must include package.json: {:?}",
         a.evidence
     );
+    Ok(())
 }
