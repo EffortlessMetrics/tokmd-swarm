@@ -453,6 +453,97 @@ proof = ["cargo test --locked -p tokmd --test integration_w40 --verbose"]
 mutation = false
 coverage = false
 
+# Keep the shared FFI checks. A name filter such as `ffi` can skip
+# cases inside the very target that changed.
+[[scope]]
+name = "core_unit_tests"
+kind = "rust"
+paths = [
+  "crates/tokmd-core/src/error.rs",
+  "crates/tokmd-core/src/ffi/parse.rs",
+  "crates/tokmd-core/src/mutation_tests.rs",
+  "crates/tokmd-core/src/tests.rs",
+]
+packages = ["tokmd-core"]
+proof = [
+  "cargo test --locked -p tokmd-core --all-features --lib --verbose",
+]
+mutation = false
+coverage = false
+
+[[scope]]
+name = "core_binding_tests"
+kind = "rust"
+paths = [
+  "crates/tokmd-core/tests/bindings_parity.rs",
+  "crates/tokmd-core/tests/cockpit_workflow.rs",
+  "crates/tokmd-core/tests/core_determinism_w53.rs",
+  "crates/tokmd-core/tests/facade_properties.rs",
+  "crates/tokmd-core/tests/workflow_robustness_w53.rs",
+]
+packages = ["tokmd-core"]
+proof = [
+  "cargo test --locked -p tokmd-core --all-features --test bindings_parity --test cockpit_workflow --test core_determinism_w53 --test facade_properties --test workflow_robustness_w53 --verbose",
+]
+mutation = false
+coverage = false
+
+[[scope]]
+name = "core_error_tests"
+kind = "rust"
+paths = [
+  "crates/tokmd-core/tests/core_deep_w64.rs",
+  "crates/tokmd-core/tests/core_depth_w57.rs",
+  "crates/tokmd-core/tests/deep_w38.rs",
+  "crates/tokmd-core/tests/deep_w67.rs",
+  "crates/tokmd-core/tests/error_boundary.rs",
+  "crates/tokmd-core/tests/error_types.rs",
+  "crates/tokmd-core/tests/error_w70.rs",
+]
+packages = ["tokmd-core"]
+proof = [
+  "cargo test --locked -p tokmd-core --all-features --test core_deep_w64 --test core_depth_w57 --test deep_w38 --test deep_w67 --test error_boundary --test error_types --test error_w70 --verbose",
+]
+mutation = false
+coverage = false
+
+[[scope]]
+name = "core_json_tests"
+kind = "rust"
+paths = [
+  "crates/tokmd-core/tests/ffi_boundaries.rs",
+  "crates/tokmd-core/tests/ffi_contract.rs",
+  "crates/tokmd-core/tests/ffi_deep.rs",
+  "crates/tokmd-core/tests/ffi_deep_w77.rs",
+  "crates/tokmd-core/tests/ffi_fixture_deep.rs",
+  "crates/tokmd-core/tests/ffi_in_memory_w81.rs",
+  "crates/tokmd-core/tests/ffi_w43.rs",
+  "crates/tokmd-core/tests/json_api.rs",
+]
+packages = ["tokmd-core"]
+proof = [
+  "cargo test --locked -p tokmd-core --all-features --test ffi_boundaries --test ffi_contract --test ffi_deep --test ffi_deep_w77 --test ffi_fixture_deep --test ffi_in_memory_w81 --test ffi_w43 --test json_api --verbose",
+]
+mutation = false
+coverage = false
+
+[[scope]]
+name = "core_pipeline_tests"
+kind = "rust"
+paths = [
+  "crates/tokmd-core/tests/integration_pipeline.rs",
+  "crates/tokmd-core/tests/integration_w73.rs",
+  "crates/tokmd-core/tests/pipeline_w40.rs",
+  "crates/tokmd-core/tests/workflow_deep.rs",
+  "crates/tokmd-core/tests/workflows.rs",
+]
+packages = ["tokmd-core"]
+proof = [
+  "cargo test --locked -p tokmd-core --all-features --test integration_pipeline --test integration_w73 --test pipeline_w40 --test workflow_deep --test workflows --verbose",
+]
+mutation = false
+coverage = false
+
 [[scope]]
 name = "core_receipt_tests"
 kind = "rust"

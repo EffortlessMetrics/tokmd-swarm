@@ -7,6 +7,7 @@
 //! - CORE_SCHEMA_VERSION constant validation
 //! - version() format validation
 
+use anyhow::Context as _;
 use serde_json::json;
 use tokmd_core::error::{ErrorCode, ErrorDetails, ErrorResponse, ResponseEnvelope, TokmdError};
 
@@ -36,18 +37,19 @@ mod error_code_serde {
     ];
 
     #[test]
-    fn all_error_codes_roundtrip_through_json() {
+    fn all_error_codes_roundtrip_through_json() -> anyhow::Result<()> {
         for code in ALL_CODES {
-            let json = serde_json::to_string(code).unwrap();
-            let back: ErrorCode = serde_json::from_str(&json).unwrap();
+            let json = serde_json::to_string(code)?;
+            let back: ErrorCode = serde_json::from_str(&json)?;
             assert_eq!(*code, back, "ErrorCode roundtrip failed for {:?}", code);
         }
+        Ok(())
     }
 
     #[test]
-    fn all_error_codes_serialize_to_snake_case() {
+    fn all_error_codes_serialize_to_snake_case() -> anyhow::Result<()> {
         for code in ALL_CODES {
-            let json = serde_json::to_string(code).unwrap();
+            let json = serde_json::to_string(code)?;
             let inner = json.trim_matches('"');
             assert!(
                 !inner.chars().any(|c| c.is_uppercase()),
@@ -55,14 +57,15 @@ mod error_code_serde {
                 inner
             );
         }
+        Ok(())
     }
 
     #[test]
-    fn error_code_display_matches_serde() {
+    fn error_code_display_matches_serde() -> anyhow::Result<()> {
         // Display impl should produce the same string as serde serialization
         for code in ALL_CODES {
             let display = code.to_string();
-            let serde = serde_json::to_string(code).unwrap();
+            let serde = serde_json::to_string(code)?;
             let serde_inner = serde.trim_matches('"');
             assert_eq!(
                 display, serde_inner,
@@ -70,6 +73,7 @@ mod error_code_serde {
                 code
             );
         }
+        Ok(())
     }
 }
 
@@ -158,11 +162,12 @@ mod error_factory_methods {
     }
 
     #[test]
-    fn git_not_available_has_suggestions() {
+    fn git_not_available_has_suggestions() -> anyhow::Result<()> {
         let err = TokmdError::git_not_available();
         assert_eq!(err.code, ErrorCode::GitNotAvailable);
-        let suggestions = err.suggestions.expect("should have suggestions");
+        let suggestions = err.suggestions.context("should have suggestions")?;
         assert!(suggestions.len() >= 2, "should have multiple suggestions");
+        Ok(())
     }
 
     #[test]
@@ -188,12 +193,13 @@ mod error_factory_methods {
     }
 
     #[test]
-    fn config_not_found_has_suggestions() {
+    fn config_not_found_has_suggestions() -> anyhow::Result<()> {
         let err = TokmdError::config_not_found("tokmd.toml");
         assert_eq!(err.code, ErrorCode::ConfigNotFound);
         assert!(err.message.contains("tokmd.toml"));
-        let suggestions = err.suggestions.expect("should have suggestions");
+        let suggestions = err.suggestions.context("should have suggestions")?;
         assert!(suggestions.iter().any(|s| s.contains("tokmd init")));
+        Ok(())
     }
 
     #[test]
@@ -270,38 +276,42 @@ mod error_json_serialization {
     use super::*;
 
     #[test]
-    fn to_json_includes_code_and_message() {
+    fn to_json_includes_code_and_message() -> anyhow::Result<()> {
         let err = TokmdError::path_not_found("/path");
         let json = err.to_json();
-        let parsed: serde_json::Value = serde_json::from_str(&json).unwrap();
+        let parsed: serde_json::Value = serde_json::from_str(&json)?;
         assert_eq!(parsed["code"], "path_not_found");
         assert!(parsed["message"].as_str().unwrap().contains("/path"));
+        Ok(())
     }
 
     #[test]
-    fn to_json_skips_none_details() {
+    fn to_json_skips_none_details() -> anyhow::Result<()> {
         let err = TokmdError::new(ErrorCode::ScanError, "msg");
         let json = err.to_json();
-        let parsed: serde_json::Value = serde_json::from_str(&json).unwrap();
+        let parsed: serde_json::Value = serde_json::from_str(&json)?;
         assert!(parsed.get("details").is_none());
         assert!(parsed.get("suggestions").is_none());
+        Ok(())
     }
 
     #[test]
-    fn to_json_includes_details_when_present() {
+    fn to_json_includes_details_when_present() -> anyhow::Result<()> {
         let err = TokmdError::with_details(ErrorCode::ScanError, "msg", "detail");
         let json = err.to_json();
-        let parsed: serde_json::Value = serde_json::from_str(&json).unwrap();
+        let parsed: serde_json::Value = serde_json::from_str(&json)?;
         assert_eq!(parsed["details"], "detail");
+        Ok(())
     }
 
     #[test]
-    fn to_json_includes_suggestions_when_present() {
+    fn to_json_includes_suggestions_when_present() -> anyhow::Result<()> {
         let err = TokmdError::git_not_available();
         let json = err.to_json();
-        let parsed: serde_json::Value = serde_json::from_str(&json).unwrap();
+        let parsed: serde_json::Value = serde_json::from_str(&json)?;
         assert!(parsed["suggestions"].is_array());
         assert!(!parsed["suggestions"].as_array().unwrap().is_empty());
+        Ok(())
     }
 }
 
@@ -322,36 +332,42 @@ mod response_envelope {
     }
 
     #[test]
-    fn error_envelope_has_correct_shape() {
+    fn error_envelope_has_correct_shape() -> anyhow::Result<()> {
         let err = TokmdError::unknown_mode("bogus");
         let envelope = ResponseEnvelope::error(&err);
         assert!(!envelope.ok);
         assert!(envelope.data.is_none());
-        let error_details = envelope.error.as_ref().unwrap();
+        let error_details = envelope
+            .error
+            .as_ref()
+            .context("expected value for envelope")?;
         assert_eq!(error_details.code, "unknown_mode");
         assert!(error_details.message.contains("bogus"));
+        Ok(())
     }
 
     #[test]
-    fn success_envelope_to_json_is_valid() {
+    fn success_envelope_to_json_is_valid() -> anyhow::Result<()> {
         let envelope = ResponseEnvelope::success(json!({"count": 42}));
         let json = envelope.to_json();
-        let parsed: serde_json::Value = serde_json::from_str(&json).unwrap();
+        let parsed: serde_json::Value = serde_json::from_str(&json)?;
         assert_eq!(parsed["ok"], true);
         assert_eq!(parsed["data"]["count"], 42);
         // error should not be present
         assert!(parsed.get("error").is_none());
+        Ok(())
     }
 
     #[test]
-    fn error_envelope_to_json_is_valid() {
+    fn error_envelope_to_json_is_valid() -> anyhow::Result<()> {
         let err = TokmdError::scan_error("timeout");
         let envelope = ResponseEnvelope::error(&err);
         let json = envelope.to_json();
-        let parsed: serde_json::Value = serde_json::from_str(&json).unwrap();
+        let parsed: serde_json::Value = serde_json::from_str(&json)?;
         assert_eq!(parsed["ok"], false);
         assert!(parsed.get("data").is_none());
         assert_eq!(parsed["error"]["code"], "scan_error");
+        Ok(())
     }
 
     #[test]
@@ -373,31 +389,33 @@ mod response_envelope {
     }
 
     #[test]
-    fn error_response_to_json_is_valid() {
+    fn error_response_to_json_is_valid() -> anyhow::Result<()> {
         let err = TokmdError::path_not_found("/missing");
         let resp: ErrorResponse = err.into();
         let json = resp.to_json();
-        let parsed: serde_json::Value = serde_json::from_str(&json).unwrap();
+        let parsed: serde_json::Value = serde_json::from_str(&json)?;
         assert_eq!(parsed["error"], true);
         assert_eq!(parsed["code"], "path_not_found");
+        Ok(())
     }
 
     #[test]
-    fn envelope_roundtrip_through_json() {
+    fn envelope_roundtrip_through_json() -> anyhow::Result<()> {
         // Success envelope
         let success = ResponseEnvelope::success(json!({"x": 1}));
-        let json = serde_json::to_string(&success).unwrap();
-        let back: ResponseEnvelope = serde_json::from_str(&json).unwrap();
+        let json = serde_json::to_string(&success)?;
+        let back: ResponseEnvelope = serde_json::from_str(&json)?;
         assert!(back.ok);
         assert_eq!(back.data, Some(json!({"x": 1})));
 
         // Error envelope
         let err = TokmdError::scan_error("oops");
         let error = ResponseEnvelope::error(&err);
-        let json = serde_json::to_string(&error).unwrap();
-        let back: ResponseEnvelope = serde_json::from_str(&json).unwrap();
+        let json = serde_json::to_string(&error)?;
+        let back: ResponseEnvelope = serde_json::from_str(&json)?;
         assert!(!back.ok);
         assert_eq!(back.error.unwrap().code, "scan_error");
+        Ok(())
     }
 }
 

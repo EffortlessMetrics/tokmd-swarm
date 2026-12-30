@@ -4,6 +4,7 @@
 //! functions and verify that crate boundaries preserve determinism,
 //! correct sorting, and valid output.
 
+use anyhow::Context as _;
 use tokmd_core::{
     export_workflow, lang_workflow, module_workflow,
     settings::{ExportSettings, LangSettings, ModuleSettings, ScanSettings},
@@ -38,24 +39,27 @@ fn lang_workflow_deterministic_across_two_runs() -> anyhow::Result<()> {
 }
 
 #[test]
-fn lang_workflow_schema_version_matches_constant() {
-    let receipt = lang_workflow(&src_scan(), &LangSettings::default()).unwrap();
+fn lang_workflow_schema_version_matches_constant() -> anyhow::Result<()> {
+    let receipt = lang_workflow(&src_scan(), &LangSettings::default())?;
     assert_eq!(receipt.schema_version, SCHEMA_VERSION);
+    Ok(())
 }
 
 #[test]
-fn lang_workflow_mode_is_lang() {
-    let receipt = lang_workflow(&src_scan(), &LangSettings::default()).unwrap();
+fn lang_workflow_mode_is_lang() -> anyhow::Result<()> {
+    let receipt = lang_workflow(&src_scan(), &LangSettings::default())?;
     assert_eq!(receipt.mode, "lang");
+    Ok(())
 }
 
 #[test]
-fn lang_workflow_finds_rust() {
-    let receipt = lang_workflow(&src_scan(), &LangSettings::default()).unwrap();
+fn lang_workflow_finds_rust() -> anyhow::Result<()> {
+    let receipt = lang_workflow(&src_scan(), &LangSettings::default())?;
     assert!(
         receipt.report.rows.iter().any(|r| r.lang == "Rust"),
         "should find Rust in tokmd-core/src"
     );
+    Ok(())
 }
 
 // ============================================================================
@@ -63,11 +67,11 @@ fn lang_workflow_finds_rust() {
 // ============================================================================
 
 #[test]
-fn module_workflow_rows_sorted_descending_by_code() {
+fn module_workflow_rows_sorted_descending_by_code() -> anyhow::Result<()> {
     let scan = src_scan();
     let module = ModuleSettings::default();
 
-    let receipt = module_workflow(&scan, &module).expect("module_workflow");
+    let receipt = module_workflow(&scan, &module).context("module_workflow")?;
 
     // Rows should be sorted descending by code (the project convention).
     for pair in receipt.report.rows.windows(2) {
@@ -80,18 +84,21 @@ fn module_workflow_rows_sorted_descending_by_code() {
             pair[1].code,
         );
     }
+    Ok(())
 }
 
 #[test]
-fn module_workflow_schema_version_matches() {
-    let receipt = module_workflow(&src_scan(), &ModuleSettings::default()).unwrap();
+fn module_workflow_schema_version_matches() -> anyhow::Result<()> {
+    let receipt = module_workflow(&src_scan(), &ModuleSettings::default())?;
     assert_eq!(receipt.schema_version, SCHEMA_VERSION);
+    Ok(())
 }
 
 #[test]
-fn module_workflow_mode_is_module() {
-    let receipt = module_workflow(&src_scan(), &ModuleSettings::default()).unwrap();
+fn module_workflow_mode_is_module() -> anyhow::Result<()> {
+    let receipt = module_workflow(&src_scan(), &ModuleSettings::default())?;
     assert_eq!(receipt.mode, "module");
+    Ok(())
 }
 
 // ============================================================================
@@ -99,18 +106,19 @@ fn module_workflow_mode_is_module() {
 // ============================================================================
 
 #[test]
-fn export_workflow_produces_nonempty_rows() {
-    let receipt = export_workflow(&src_scan(), &ExportSettings::default()).unwrap();
+fn export_workflow_produces_nonempty_rows() -> anyhow::Result<()> {
+    let receipt = export_workflow(&src_scan(), &ExportSettings::default())?;
     assert!(!receipt.data.rows.is_empty(), "should produce file rows");
+    Ok(())
 }
 
 #[test]
-fn export_workflow_json_round_trips() {
-    let receipt = export_workflow(&src_scan(), &ExportSettings::default()).unwrap();
+fn export_workflow_json_round_trips() -> anyhow::Result<()> {
+    let receipt = export_workflow(&src_scan(), &ExportSettings::default())?;
 
     // Serialize to JSON and parse back – verifies serde round-trip.
-    let json = serde_json::to_string(&receipt).expect("serialize");
-    let parsed: serde_json::Value = serde_json::from_str(&json).expect("parse");
+    let json = serde_json::to_string(&receipt).context("serialize")?;
+    let parsed: serde_json::Value = serde_json::from_str(&json).context("parse")?;
 
     assert_eq!(parsed["mode"], "export");
     assert_eq!(
@@ -119,17 +127,19 @@ fn export_workflow_json_round_trips() {
     );
     // ExportData is #[serde(flatten)]'d into ExportReceipt, so rows is at top level
     assert!(parsed["rows"].is_array());
+    Ok(())
 }
 
 #[test]
-fn export_workflow_rows_have_required_fields() {
-    let receipt = export_workflow(&src_scan(), &ExportSettings::default()).unwrap();
+fn export_workflow_rows_have_required_fields() -> anyhow::Result<()> {
+    let receipt = export_workflow(&src_scan(), &ExportSettings::default())?;
 
     for row in &receipt.data.rows {
         assert!(!row.path.is_empty(), "path must not be empty");
         assert!(!row.lang.is_empty(), "lang must not be empty");
         assert!(row.lines > 0, "lines must be > 0 for real files");
     }
+    Ok(())
 }
 
 // ============================================================================
@@ -137,25 +147,26 @@ fn export_workflow_rows_have_required_fields() {
 // ============================================================================
 
 #[test]
-fn scan_exclusion_filters_files() {
+fn scan_exclusion_filters_files() -> anyhow::Result<()> {
     let mut scan = src_scan();
     // Exclude all .rs files – should find nothing (or very little).
     scan.options.excluded = vec!["*.rs".to_string()];
 
-    let receipt = lang_workflow(&scan, &LangSettings::default()).unwrap();
+    let receipt = lang_workflow(&scan, &LangSettings::default())?;
 
     // Should NOT find Rust since we excluded *.rs.
     let has_rust = receipt.report.rows.iter().any(|r| r.lang == "Rust");
     assert!(!has_rust, "Rust should be excluded by *.rs glob");
+    Ok(())
 }
 
 #[test]
-fn top_setting_limits_lang_rows() {
+fn top_setting_limits_lang_rows() -> anyhow::Result<()> {
     let lang = LangSettings {
         top: 1,
         ..Default::default()
     };
-    let receipt = lang_workflow(&src_scan(), &lang).unwrap();
+    let receipt = lang_workflow(&src_scan(), &lang)?;
 
     // top=1 ⇒ at most 2 rows (1 real + possible "Other").
     assert!(
@@ -163,6 +174,7 @@ fn top_setting_limits_lang_rows() {
         "top=1 should cap rows, got {}",
         receipt.report.rows.len()
     );
+    Ok(())
 }
 
 // ============================================================================

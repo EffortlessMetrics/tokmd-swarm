@@ -1,0 +1,3 @@
+component: Internal
+kind: internal
+body: "Check complete receipt ordering, exercise language counts across three languages and report core fixture and worker failures."

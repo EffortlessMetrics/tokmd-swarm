@@ -3,6 +3,8 @@ use super::*;
 use crate::settings::AnalyzeSettings;
 use crate::settings::ScanSettings;
 #[cfg(feature = "analysis")]
+use anyhow::Context as _;
+#[cfg(feature = "analysis")]
 use std::fs;
 #[cfg(feature = "analysis")]
 use std::path::{Path, PathBuf};
@@ -39,29 +41,31 @@ fn scan_settings_for_paths() {
 
 #[cfg(feature = "analysis")]
 #[test]
-fn effort_request_defaults_to_estimate_preset() {
+fn effort_request_defaults_to_estimate_preset() -> anyhow::Result<()> {
     let analyze = AnalyzeSettings {
         preset: "estimate".to_string(),
         ..Default::default()
     };
-    let req = parse_effort_request(&analyze, "estimate").expect("parse effort request");
-    let req = req.expect("estimate should imply effort request");
+    let req = parse_effort_request(&analyze, "estimate").context("parse effort request")?;
+    let req = req.context("estimate should imply effort request")?;
     assert_eq!(
         req.model.as_str(),
         analysis::EffortModelKind::Cocomo81Basic.as_str()
     );
     assert_eq!(req.layer.as_str(), analysis::EffortLayer::Full.as_str());
+    Ok(())
 }
 
 #[cfg(feature = "analysis")]
 #[test]
-fn effort_request_not_implied_for_non_estimate_without_flags() {
+fn effort_request_not_implied_for_non_estimate_without_flags() -> anyhow::Result<()> {
     let analyze = AnalyzeSettings {
         preset: "receipt".to_string(),
         ..Default::default()
     };
-    let req = parse_effort_request(&analyze, "receipt").expect("parse effort request");
+    let req = parse_effort_request(&analyze, "receipt").context("parse effort request")?;
     assert!(req.is_none());
+    Ok(())
 }
 
 #[cfg(feature = "analysis")]
@@ -89,27 +93,29 @@ fn mk_temp_dir(prefix: &str) -> PathBuf {
 }
 
 #[cfg(feature = "analysis")]
-fn write_file(path: &Path, contents: &str) {
+fn write_file(path: &Path, contents: &str) -> anyhow::Result<()> {
     if let Some(parent) = path.parent() {
-        fs::create_dir_all(parent).unwrap();
+        fs::create_dir_all(parent)?;
     }
-    fs::write(path, contents).unwrap();
+    fs::write(path, contents)?;
+    Ok(())
 }
 
 #[cfg(feature = "analysis")]
 #[test]
-fn analyze_workflow_estimate_preset_populates_effort_and_size_basis_breakdown() {
+fn analyze_workflow_estimate_preset_populates_effort_and_size_basis_breakdown() -> anyhow::Result<()>
+{
     let root = mk_temp_dir("tokmd-core-estimate-preset");
     let _guard = TempDirGuard(root.clone());
-    write_file(&root.join("src/main.rs"), "fn main() {}\n");
+    write_file(&root.join("src/main.rs"), "fn main() {}\n")?;
     write_file(
         &root.join("target/generated/bundle.min.js"),
         "console.log(1);\n",
-    );
+    )?;
     write_file(
         &root.join("vendor/lib/external.rs"),
         "pub fn external() {}\n",
-    );
+    )?;
 
     let scan = settings::ScanSettings::for_paths(vec![root.display().to_string()]);
     let analyze = AnalyzeSettings {
@@ -117,11 +123,11 @@ fn analyze_workflow_estimate_preset_populates_effort_and_size_basis_breakdown() 
         ..Default::default()
     };
 
-    let receipt = analyze_workflow(&scan, &analyze).expect("estimate analyze failed");
+    let receipt = analyze_workflow(&scan, &analyze).context("estimate analyze failed")?;
     let effort = receipt
         .effort
         .as_ref()
-        .expect("estimate preset should produce effort");
+        .context("estimate preset should produce effort")?;
 
     assert!(effort.results.effort_pm_p50 > 0.0);
     assert_eq!(
@@ -135,4 +141,5 @@ fn analyze_workflow_estimate_preset_populates_effort_and_size_basis_breakdown() 
         effort.size_basis.generated_lines + effort.size_basis.vendored_lines > 0,
         "expected deterministic generated or vendored lines"
     );
+    Ok(())
 }

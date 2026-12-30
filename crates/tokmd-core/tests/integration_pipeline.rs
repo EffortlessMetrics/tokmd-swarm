@@ -4,6 +4,7 @@
 //! Each test exercises multiple crate boundaries in a single invocation,
 //! ensuring the entire pipeline composes correctly end-to-end.
 
+use anyhow::Context as _;
 use std::fs;
 use std::io::Cursor;
 
@@ -20,37 +21,34 @@ use tokmd_types::SCHEMA_VERSION;
 // ============================================================================
 
 /// Create a temp directory with known source files across multiple languages.
-fn create_fixture() -> TempDir {
-    let dir = TempDir::new().expect("should create temp dir");
+fn create_fixture() -> anyhow::Result<TempDir> {
+    let dir = TempDir::new().context("should create temp dir")?;
 
     // Rust file
     fs::write(
         dir.path().join("main.rs"),
         "fn main() {\n    println!(\"hello\");\n}\n",
-    )
-    .unwrap();
+    )?;
 
     // Python file
     fs::write(
         dir.path().join("helper.py"),
         "def greet():\n    print(\"hello\")\n",
-    )
-    .unwrap();
+    )?;
 
     // Nested module directory
-    fs::create_dir_all(dir.path().join("sub")).unwrap();
+    fs::create_dir_all(dir.path().join("sub"))?;
     fs::write(
         dir.path().join("sub").join("lib.rs"),
         "pub fn add(a: i32, b: i32) -> i32 {\n    a + b\n}\n",
-    )
-    .unwrap();
+    )?;
 
-    dir
+    Ok(dir)
 }
 
 /// Create an empty temp directory with no source files.
-fn create_empty_fixture() -> TempDir {
-    TempDir::new().expect("should create temp dir")
+fn create_empty_fixture() -> anyhow::Result<TempDir> {
+    TempDir::new().context("should create temp dir")
 }
 
 fn scan_for(dir: &TempDir) -> ScanSettings {
@@ -62,19 +60,19 @@ fn scan_for(dir: &TempDir) -> ScanSettings {
 // ============================================================================
 
 #[test]
-fn lang_json_pipeline_scan_model_format_parse_verify() {
-    let dir = create_fixture();
+fn lang_json_pipeline_scan_model_format_parse_verify() -> anyhow::Result<()> {
+    let dir = create_fixture()?;
     let scan = scan_for(&dir);
     let lang = LangSettings::default();
 
     // Scan → Model → Receipt
-    let receipt = lang_workflow(&scan, &lang).expect("lang_workflow");
+    let receipt = lang_workflow(&scan, &lang).context("lang_workflow")?;
 
     // Format as JSON
-    let json_str = serde_json::to_string_pretty(&receipt).expect("serialize");
+    let json_str = serde_json::to_string_pretty(&receipt).context("serialize")?;
 
     // Parse JSON back
-    let parsed: serde_json::Value = serde_json::from_str(&json_str).expect("parse");
+    let parsed: serde_json::Value = serde_json::from_str(&json_str).context("parse")?;
 
     // Verify structure
     assert!(parsed.is_object());
@@ -90,7 +88,10 @@ fn lang_json_pipeline_scan_model_format_parse_verify() {
     assert!(parsed["args"].is_object());
 
     // Verify rows have expected shape
-    let rows = parsed["rows"].as_array().unwrap();
+    let rows = parsed
+        .get("rows")
+        .and_then(serde_json::Value::as_array)
+        .context("expected array for rows")?;
     assert!(!rows.is_empty());
     for row in rows {
         assert!(row["lang"].is_string());
@@ -100,6 +101,7 @@ fn lang_json_pipeline_scan_model_format_parse_verify() {
         assert!(row["bytes"].is_number());
         assert!(row["tokens"].is_number());
     }
+    Ok(())
 }
 
 // ============================================================================
@@ -107,13 +109,13 @@ fn lang_json_pipeline_scan_model_format_parse_verify() {
 // ============================================================================
 
 #[test]
-fn module_markdown_pipeline_produces_valid_table() {
-    let dir = create_fixture();
+fn module_markdown_pipeline_produces_valid_table() -> anyhow::Result<()> {
+    let dir = create_fixture()?;
     let scan = scan_for(&dir);
     let module = ModuleSettings::default();
 
     // Scan → Model → Receipt
-    let receipt = module_workflow(&scan, &module).expect("module_workflow");
+    let receipt = module_workflow(&scan, &module).context("module_workflow")?;
 
     // Format as Markdown via the format crate
     let module_args = tokmd_types::ModuleArgs {
@@ -128,9 +130,9 @@ fn module_markdown_pipeline_produces_valid_table() {
 
     let mut buf = Cursor::new(Vec::new());
     tokmd_format::write_module_report_to(&mut buf, &receipt.report, &global, &module_args)
-        .expect("markdown write");
+        .context("markdown write")?;
 
-    let md = String::from_utf8(buf.into_inner()).expect("valid UTF-8");
+    let md = String::from_utf8(buf.into_inner()).context("valid UTF-8")?;
 
     // Markdown tables must have pipe-delimited rows and a separator
     assert!(md.contains('|'), "markdown should contain table pipes");
@@ -143,6 +145,7 @@ fn module_markdown_pipeline_produces_valid_table() {
         "markdown table needs header + separator + data, got {} lines",
         lines.len()
     );
+    Ok(())
 }
 
 // ============================================================================
@@ -150,12 +153,12 @@ fn module_markdown_pipeline_produces_valid_table() {
 // ============================================================================
 
 #[test]
-fn export_csv_pipeline_produces_valid_csv() {
-    let dir = create_fixture();
+fn export_csv_pipeline_produces_valid_csv() -> anyhow::Result<()> {
+    let dir = create_fixture()?;
     let scan = scan_for(&dir);
     let export_settings = ExportSettings::default();
 
-    let receipt = export_workflow(&scan, &export_settings).expect("export_workflow");
+    let receipt = export_workflow(&scan, &export_settings).context("export_workflow")?;
 
     let export_args = tokmd_types::ExportArgs {
         paths: vec![dir.path().to_path_buf()],
@@ -172,9 +175,10 @@ fn export_csv_pipeline_produces_valid_csv() {
     };
 
     let mut buf = Cursor::new(Vec::new());
-    tokmd_format::write_export_csv_to(&mut buf, &receipt.data, &export_args).expect("CSV write");
+    tokmd_format::write_export_csv_to(&mut buf, &receipt.data, &export_args)
+        .context("CSV write")?;
 
-    let csv_output = String::from_utf8(buf.into_inner()).expect("valid UTF-8");
+    let csv_output = String::from_utf8(buf.into_inner()).context("valid UTF-8")?;
     let lines: Vec<&str> = csv_output.lines().collect();
 
     // Header + at least 3 data rows (main.rs, helper.py, sub/lib.rs)
@@ -185,7 +189,7 @@ fn export_csv_pipeline_produces_valid_csv() {
     );
 
     // Verify header columns
-    let header = lines[0];
+    let header = *lines.first().context("CSV header")?;
     for col in &[
         "path", "module", "lang", "kind", "code", "comments", "blanks", "lines", "bytes", "tokens",
     ] {
@@ -201,6 +205,7 @@ fn export_csv_pipeline_produces_valid_csv() {
             "row {i} column count mismatch"
         );
     }
+    Ok(())
 }
 
 // ============================================================================
@@ -208,12 +213,12 @@ fn export_csv_pipeline_produces_valid_csv() {
 // ============================================================================
 
 #[test]
-fn export_jsonl_pipeline_each_line_is_valid_json() {
-    let dir = create_fixture();
+fn export_jsonl_pipeline_each_line_is_valid_json() -> anyhow::Result<()> {
+    let dir = create_fixture()?;
     let scan = scan_for(&dir);
     let export_settings = ExportSettings::default();
 
-    let receipt = export_workflow(&scan, &export_settings).expect("export_workflow");
+    let receipt = export_workflow(&scan, &export_settings).context("export_workflow")?;
 
     let export_args = tokmd_types::ExportArgs {
         paths: vec![dir.path().to_path_buf()],
@@ -232,9 +237,9 @@ fn export_jsonl_pipeline_each_line_is_valid_json() {
 
     let mut buf = Cursor::new(Vec::new());
     tokmd_format::write_export_jsonl_to(&mut buf, &receipt.data, &global, &export_args)
-        .expect("JSONL write");
+        .context("JSONL write")?;
 
-    let output = String::from_utf8(buf.into_inner()).expect("valid UTF-8");
+    let output = String::from_utf8(buf.into_inner()).context("valid UTF-8")?;
     let lines: Vec<&str> = output.lines().collect();
 
     assert!(
@@ -244,7 +249,7 @@ fn export_jsonl_pipeline_each_line_is_valid_json() {
 
     for (i, line) in lines.iter().enumerate() {
         let parsed: serde_json::Value = serde_json::from_str(line)
-            .unwrap_or_else(|e| panic!("JSONL line {i} is invalid JSON: {e}"));
+            .with_context(|| format!("JSONL line {i} is invalid JSON"))?;
         assert!(parsed.is_object(), "JSONL line {i} should be a JSON object");
         assert!(
             parsed.get("path").is_some(),
@@ -259,28 +264,30 @@ fn export_jsonl_pipeline_each_line_is_valid_json() {
             "JSONL line {i} missing 'code'"
         );
     }
+    Ok(())
 }
 
 #[test]
-fn export_jsonl_lines_match_export_receipt_rows() {
-    let dir = create_fixture();
+fn export_jsonl_lines_match_export_receipt_rows() -> anyhow::Result<()> {
+    let dir = create_fixture()?;
     let scan = scan_for(&dir);
     let export_settings = ExportSettings::default();
 
-    let receipt = export_workflow(&scan, &export_settings).expect("export_workflow");
+    let receipt = export_workflow(&scan, &export_settings).context("export_workflow")?;
 
     // Each row serialized individually should be valid JSON
     for (i, row) in receipt.data.rows.iter().enumerate() {
         let json_line =
-            serde_json::to_string(row).unwrap_or_else(|e| panic!("row {i} serialize failed: {e}"));
+            serde_json::to_string(row).with_context(|| format!("row {i} serialize failed"))?;
         let parsed: serde_json::Value = serde_json::from_str(&json_line)
-            .unwrap_or_else(|e| panic!("row {i} round-trip failed: {e}"));
+            .with_context(|| format!("row {i} round-trip failed"))?;
         assert_eq!(
             parsed["path"].as_str().unwrap(),
             row.path.as_str(),
             "row {i} path mismatch"
         );
     }
+    Ok(())
 }
 
 // ============================================================================
@@ -289,20 +296,20 @@ fn export_jsonl_lines_match_export_receipt_rows() {
 
 #[cfg(feature = "analysis")]
 #[test]
-fn analysis_receipt_has_density_distribution_cocomo() {
-    let dir = create_fixture();
+fn analysis_receipt_has_density_distribution_cocomo() -> anyhow::Result<()> {
+    let dir = create_fixture()?;
     let scan = scan_for(&dir);
     let analyze = tokmd_core::settings::AnalyzeSettings::default();
 
-    let receipt = tokmd_core::analyze_workflow(&scan, &analyze).expect("analyze_workflow");
+    let receipt = tokmd_core::analyze_workflow(&scan, &analyze).context("analyze_workflow")?;
 
     let derived = receipt
         .derived
         .as_ref()
-        .expect("should have derived metrics");
+        .context("should have derived metrics")?;
 
     // Verify density metrics
-    let derived_json = serde_json::to_value(derived).expect("serialize derived");
+    let derived_json = serde_json::to_value(derived).context("serialize derived")?;
     assert!(
         derived_json.get("doc_density").is_some(),
         "derived should have doc_density"
@@ -315,18 +322,19 @@ fn analysis_receipt_has_density_distribution_cocomo() {
         derived_json.get("cocomo").is_some(),
         "derived should have cocomo"
     );
+    Ok(())
 }
 
 #[cfg(feature = "analysis")]
 #[test]
-fn analysis_json_has_schema_version_field() {
-    let dir = create_fixture();
+fn analysis_json_has_schema_version_field() -> anyhow::Result<()> {
+    let dir = create_fixture()?;
     let scan = scan_for(&dir);
     let analyze = tokmd_core::settings::AnalyzeSettings::default();
 
-    let receipt = tokmd_core::analyze_workflow(&scan, &analyze).expect("analyze_workflow");
+    let receipt = tokmd_core::analyze_workflow(&scan, &analyze).context("analyze_workflow")?;
 
-    let json = serde_json::to_value(receipt).expect("serialize");
+    let json = serde_json::to_value(receipt).context("serialize")?;
     assert_eq!(
         json["schema_version"].as_u64(),
         Some(u64::from(tokmd_analysis_types::ANALYSIS_SCHEMA_VERSION)),
@@ -335,38 +343,41 @@ fn analysis_json_has_schema_version_field() {
     assert!(json.get("mode").is_some());
     assert!(json.get("source").is_some());
     assert!(json.get("args").is_some());
+    Ok(())
 }
 
 #[cfg(feature = "analysis")]
 #[test]
-fn analysis_cocomo_fields_are_plausible() {
-    let dir = create_fixture();
+fn analysis_cocomo_fields_are_plausible() -> anyhow::Result<()> {
+    let dir = create_fixture()?;
     let scan = scan_for(&dir);
     let analyze = tokmd_core::settings::AnalyzeSettings::default();
 
-    let receipt = tokmd_core::analyze_workflow(&scan, &analyze).expect("analyze_workflow");
+    let receipt = tokmd_core::analyze_workflow(&scan, &analyze).context("analyze_workflow")?;
 
-    let derived = receipt.derived.as_ref().expect("derived");
-    let cocomo_json = serde_json::to_value(&derived.cocomo).expect("serialize cocomo");
+    let derived = receipt.derived.as_ref().context("derived")?;
+    let cocomo_json = serde_json::to_value(&derived.cocomo).context("serialize cocomo")?;
     if let Some(cocomo) = cocomo_json.as_object() {
         // COCOMO should have positive effort and duration for non-empty code
         let kloc = cocomo.get("kloc").and_then(|v| v.as_f64()).unwrap_or(0.0);
         assert!(kloc > 0.0, "kloc should be positive for fixture with code");
     }
+    Ok(())
 }
 
 #[cfg(feature = "analysis")]
 #[test]
-fn analysis_distribution_stats_present() {
-    let dir = create_fixture();
+fn analysis_distribution_stats_present() -> anyhow::Result<()> {
+    let dir = create_fixture()?;
     let scan = scan_for(&dir);
     let analyze = tokmd_core::settings::AnalyzeSettings::default();
 
-    let receipt = tokmd_core::analyze_workflow(&scan, &analyze).expect("analyze_workflow");
+    let receipt = tokmd_core::analyze_workflow(&scan, &analyze).context("analyze_workflow")?;
 
-    let derived = receipt.derived.as_ref().expect("derived");
-    let dist_json = serde_json::to_value(&derived.distribution).expect("serialize distribution");
-    let dist = dist_json.as_object().expect("distribution is object");
+    let derived = receipt.derived.as_ref().context("derived")?;
+    let dist_json =
+        serde_json::to_value(&derived.distribution).context("serialize distribution")?;
+    let dist = dist_json.as_object().context("distribution is object")?;
 
     // Distribution should have statistical summary fields
     for field in &["count", "min", "max", "mean", "median"] {
@@ -375,6 +386,7 @@ fn analysis_distribution_stats_present() {
             "distribution missing field '{field}'"
         );
     }
+    Ok(())
 }
 
 // ============================================================================
@@ -382,78 +394,82 @@ fn analysis_distribution_stats_present() {
 // ============================================================================
 
 #[test]
-fn lang_receipt_json_roundtrip_is_idempotent() {
-    let dir = create_fixture();
+fn lang_receipt_json_roundtrip_is_idempotent() -> anyhow::Result<()> {
+    let dir = create_fixture()?;
     let scan = scan_for(&dir);
     let lang = LangSettings::default();
 
-    let receipt = lang_workflow(&scan, &lang).expect("lang_workflow");
+    let receipt = lang_workflow(&scan, &lang).context("lang_workflow")?;
 
     // First serialization
-    let json1 = serde_json::to_string(&receipt).expect("serialize 1");
+    let json1 = serde_json::to_string(&receipt).context("serialize 1")?;
 
     // Parse back
-    let parsed: tokmd_types::LangReceipt = serde_json::from_str(&json1).expect("parse");
+    let parsed: tokmd_types::LangReceipt = serde_json::from_str(&json1).context("parse")?;
 
     // Re-serialize
-    let json2 = serde_json::to_string(&parsed).expect("serialize 2");
+    let json2 = serde_json::to_string(&parsed).context("serialize 2")?;
 
     // Must be identical
     assert_eq!(json1, json2, "JSON round-trip should be idempotent");
+    Ok(())
 }
 
 #[test]
-fn module_receipt_json_roundtrip_is_idempotent() {
-    let dir = create_fixture();
+fn module_receipt_json_roundtrip_is_idempotent() -> anyhow::Result<()> {
+    let dir = create_fixture()?;
     let scan = scan_for(&dir);
     let module = ModuleSettings::default();
 
-    let receipt = module_workflow(&scan, &module).expect("module_workflow");
+    let receipt = module_workflow(&scan, &module).context("module_workflow")?;
 
-    let json1 = serde_json::to_string(&receipt).expect("serialize 1");
-    let parsed: tokmd_types::ModuleReceipt = serde_json::from_str(&json1).expect("parse");
-    let json2 = serde_json::to_string(&parsed).expect("serialize 2");
+    let json1 = serde_json::to_string(&receipt).context("serialize 1")?;
+    let parsed: tokmd_types::ModuleReceipt = serde_json::from_str(&json1).context("parse")?;
+    let json2 = serde_json::to_string(&parsed).context("serialize 2")?;
 
     assert_eq!(
         json1, json2,
         "module receipt round-trip should be idempotent"
     );
+    Ok(())
 }
 
 #[test]
-fn export_receipt_json_roundtrip_is_idempotent() {
-    let dir = create_fixture();
+fn export_receipt_json_roundtrip_is_idempotent() -> anyhow::Result<()> {
+    let dir = create_fixture()?;
     let scan = scan_for(&dir);
     let export = ExportSettings::default();
 
-    let receipt = export_workflow(&scan, &export).expect("export_workflow");
+    let receipt = export_workflow(&scan, &export).context("export_workflow")?;
 
-    let json1 = serde_json::to_string(&receipt).expect("serialize 1");
-    let parsed: tokmd_types::ExportReceipt = serde_json::from_str(&json1).expect("parse");
-    let json2 = serde_json::to_string(&parsed).expect("serialize 2");
+    let json1 = serde_json::to_string(&receipt).context("serialize 1")?;
+    let parsed: tokmd_types::ExportReceipt = serde_json::from_str(&json1).context("parse")?;
+    let json2 = serde_json::to_string(&parsed).context("serialize 2")?;
 
     assert_eq!(
         json1, json2,
         "export receipt round-trip should be idempotent"
     );
+    Ok(())
 }
 
 #[test]
-fn diff_receipt_json_roundtrip_is_idempotent() {
-    let dir = create_fixture();
+fn diff_receipt_json_roundtrip_is_idempotent() -> anyhow::Result<()> {
+    let dir = create_fixture()?;
     let path = dir.path().to_string_lossy().into_owned();
 
     let settings = DiffSettings {
         from: path.clone(),
         to: path,
     };
-    let receipt = diff_workflow(&settings).expect("diff_workflow");
+    let receipt = diff_workflow(&settings).context("diff_workflow")?;
 
-    let json1 = serde_json::to_string(&receipt).expect("serialize 1");
-    let parsed: tokmd_types::DiffReceipt = serde_json::from_str(&json1).expect("parse");
-    let json2 = serde_json::to_string(&parsed).expect("serialize 2");
+    let json1 = serde_json::to_string(&receipt).context("serialize 1")?;
+    let parsed: tokmd_types::DiffReceipt = serde_json::from_str(&json1).context("parse")?;
+    let json2 = serde_json::to_string(&parsed).context("serialize 2")?;
 
     assert_eq!(json1, json2, "diff receipt round-trip should be idempotent");
+    Ok(())
 }
 
 // ============================================================================
@@ -461,13 +477,13 @@ fn diff_receipt_json_roundtrip_is_idempotent() {
 // ============================================================================
 
 #[test]
-fn lang_receipt_has_all_required_fields() {
-    let dir = create_fixture();
+fn lang_receipt_has_all_required_fields() -> anyhow::Result<()> {
+    let dir = create_fixture()?;
     let scan = scan_for(&dir);
     let lang = LangSettings::default();
 
-    let receipt = lang_workflow(&scan, &lang).expect("lang_workflow");
-    let json = serde_json::to_value(receipt).expect("serialize");
+    let receipt = lang_workflow(&scan, &lang).context("lang_workflow")?;
+    let json = serde_json::to_value(receipt).context("serialize")?;
 
     let required = [
         "schema_version",
@@ -487,16 +503,17 @@ fn lang_receipt_has_all_required_fields() {
             "LangReceipt missing required field '{field}'"
         );
     }
+    Ok(())
 }
 
 #[test]
-fn module_receipt_has_all_required_fields() {
-    let dir = create_fixture();
+fn module_receipt_has_all_required_fields() -> anyhow::Result<()> {
+    let dir = create_fixture()?;
     let scan = scan_for(&dir);
     let module = ModuleSettings::default();
 
-    let receipt = module_workflow(&scan, &module).expect("module_workflow");
-    let json = serde_json::to_value(receipt).expect("serialize");
+    let receipt = module_workflow(&scan, &module).context("module_workflow")?;
+    let json = serde_json::to_value(receipt).context("serialize")?;
 
     let required = [
         "schema_version",
@@ -516,16 +533,17 @@ fn module_receipt_has_all_required_fields() {
             "ModuleReceipt missing required field '{field}'"
         );
     }
+    Ok(())
 }
 
 #[test]
-fn export_receipt_has_all_required_fields() {
-    let dir = create_fixture();
+fn export_receipt_has_all_required_fields() -> anyhow::Result<()> {
+    let dir = create_fixture()?;
     let scan = scan_for(&dir);
     let export = ExportSettings::default();
 
-    let receipt = export_workflow(&scan, &export).expect("export_workflow");
-    let json = serde_json::to_value(receipt).expect("serialize");
+    let receipt = export_workflow(&scan, &export).context("export_workflow")?;
+    let json = serde_json::to_value(receipt).context("serialize")?;
 
     let required = [
         "schema_version",
@@ -547,19 +565,20 @@ fn export_receipt_has_all_required_fields() {
             "ExportReceipt missing required field '{field}'"
         );
     }
+    Ok(())
 }
 
 #[test]
-fn diff_receipt_has_all_required_fields() {
-    let dir = create_fixture();
+fn diff_receipt_has_all_required_fields() -> anyhow::Result<()> {
+    let dir = create_fixture()?;
     let path = dir.path().to_string_lossy().into_owned();
 
     let settings = DiffSettings {
         from: path.clone(),
         to: path,
     };
-    let receipt = diff_workflow(&settings).expect("diff_workflow");
-    let json = serde_json::to_value(receipt).expect("serialize");
+    let receipt = diff_workflow(&settings).context("diff_workflow")?;
+    let json = serde_json::to_value(receipt).context("serialize")?;
 
     let required = [
         "schema_version",
@@ -577,6 +596,7 @@ fn diff_receipt_has_all_required_fields() {
             "DiffReceipt missing required field '{field}'"
         );
     }
+    Ok(())
 }
 
 // ============================================================================
@@ -584,56 +604,60 @@ fn diff_receipt_has_all_required_fields() {
 // ============================================================================
 
 #[test]
-fn lang_receipt_schema_version_matches_constant() {
-    let dir = create_fixture();
+fn lang_receipt_schema_version_matches_constant() -> anyhow::Result<()> {
+    let dir = create_fixture()?;
     let scan = scan_for(&dir);
     let lang = LangSettings::default();
 
-    let receipt = lang_workflow(&scan, &lang).expect("lang_workflow");
+    let receipt = lang_workflow(&scan, &lang).context("lang_workflow")?;
     assert_eq!(receipt.schema_version, SCHEMA_VERSION);
+    Ok(())
 }
 
 #[test]
-fn module_receipt_schema_version_matches_constant() {
-    let dir = create_fixture();
+fn module_receipt_schema_version_matches_constant() -> anyhow::Result<()> {
+    let dir = create_fixture()?;
     let scan = scan_for(&dir);
     let module = ModuleSettings::default();
 
-    let receipt = module_workflow(&scan, &module).expect("module_workflow");
+    let receipt = module_workflow(&scan, &module).context("module_workflow")?;
     assert_eq!(receipt.schema_version, SCHEMA_VERSION);
+    Ok(())
 }
 
 #[test]
-fn export_receipt_schema_version_matches_constant() {
-    let dir = create_fixture();
+fn export_receipt_schema_version_matches_constant() -> anyhow::Result<()> {
+    let dir = create_fixture()?;
     let scan = scan_for(&dir);
     let export = ExportSettings::default();
 
-    let receipt = export_workflow(&scan, &export).expect("export_workflow");
+    let receipt = export_workflow(&scan, &export).context("export_workflow")?;
     assert_eq!(receipt.schema_version, SCHEMA_VERSION);
+    Ok(())
 }
 
 #[test]
-fn diff_receipt_schema_version_matches_constant() {
-    let dir = create_fixture();
+fn diff_receipt_schema_version_matches_constant() -> anyhow::Result<()> {
+    let dir = create_fixture()?;
     let path = dir.path().to_string_lossy().into_owned();
 
     let settings = DiffSettings {
         from: path.clone(),
         to: path,
     };
-    let receipt = diff_workflow(&settings).expect("diff_workflow");
+    let receipt = diff_workflow(&settings).context("diff_workflow")?;
     assert_eq!(receipt.schema_version, SCHEMA_VERSION);
+    Ok(())
 }
 
 #[test]
-fn ffi_envelope_has_ok_and_data_keys() {
-    let dir = create_fixture();
+fn ffi_envelope_has_ok_and_data_keys() -> anyhow::Result<()> {
+    let dir = create_fixture()?;
     let path = dir.path().to_string_lossy().into_owned();
     let args = format!(r#"{{"paths": ["{}"]}}"#, path.replace('\\', "\\\\"));
 
     let result = run_json("lang", &args);
-    let v: serde_json::Value = serde_json::from_str(&result).expect("valid JSON");
+    let v: serde_json::Value = serde_json::from_str(&result).context("valid JSON")?;
 
     assert_eq!(v["ok"], true);
     assert!(v.get("data").is_some(), "success envelope must have 'data'");
@@ -641,17 +665,19 @@ fn ffi_envelope_has_ok_and_data_keys() {
         v.get("error").is_none(),
         "success envelope must not have 'error'"
     );
+    Ok(())
 }
 
 #[test]
-fn ffi_error_envelope_has_ok_false_and_error_key() {
+fn ffi_error_envelope_has_ok_false_and_error_key() -> anyhow::Result<()> {
     let result = run_json("bad_mode", "{}");
-    let v: serde_json::Value = serde_json::from_str(&result).expect("valid JSON");
+    let v: serde_json::Value = serde_json::from_str(&result).context("valid JSON")?;
 
     assert_eq!(v["ok"], false);
     assert!(v.get("error").is_some(), "error envelope must have 'error'");
     assert!(v["error"]["code"].is_string(), "error must have code");
     assert!(v["error"]["message"].is_string(), "error must have message");
+    Ok(())
 }
 
 // ============================================================================
@@ -692,13 +718,14 @@ fn export_workflow_nonexistent_path_returns_error() {
 }
 
 #[test]
-fn ffi_nonexistent_path_returns_error_envelope() {
+fn ffi_nonexistent_path_returns_error_envelope() -> anyhow::Result<()> {
     let args = r#"{"paths": ["/definitely/does/not/exist/tokmd_test_9999"]}"#;
     let result = run_json("lang", args);
-    let v: serde_json::Value = serde_json::from_str(&result).expect("valid JSON");
+    let v: serde_json::Value = serde_json::from_str(&result).context("valid JSON")?;
 
     assert_eq!(v["ok"], false, "non-existent path should fail");
     assert!(v.get("error").is_some());
+    Ok(())
 }
 
 // ============================================================================
@@ -706,8 +733,8 @@ fn ffi_nonexistent_path_returns_error_envelope() {
 // ============================================================================
 
 #[test]
-fn lang_workflow_empty_dir_produces_empty_rows() {
-    let dir = create_empty_fixture();
+fn lang_workflow_empty_dir_produces_empty_rows() -> anyhow::Result<()> {
+    let dir = create_empty_fixture()?;
     let scan = scan_for(&dir);
     let lang = LangSettings::default();
 
@@ -725,11 +752,12 @@ fn lang_workflow_empty_dir_produces_empty_rows() {
             // Some implementations may error on empty — that's also acceptable
         }
     }
+    Ok(())
 }
 
 #[test]
-fn export_workflow_empty_dir_produces_empty_rows() {
-    let dir = create_empty_fixture();
+fn export_workflow_empty_dir_produces_empty_rows() -> anyhow::Result<()> {
+    let dir = create_empty_fixture()?;
     let scan = scan_for(&dir);
     let export = ExportSettings::default();
 
@@ -745,11 +773,12 @@ fn export_workflow_empty_dir_produces_empty_rows() {
             // Also acceptable
         }
     }
+    Ok(())
 }
 
 #[test]
-fn module_workflow_empty_dir_graceful() {
-    let dir = create_empty_fixture();
+fn module_workflow_empty_dir_graceful() -> anyhow::Result<()> {
+    let dir = create_empty_fixture()?;
     let scan = scan_for(&dir);
     let module = ModuleSettings::default();
 
@@ -765,6 +794,7 @@ fn module_workflow_empty_dir_graceful() {
             // Also acceptable
         }
     }
+    Ok(())
 }
 
 // ============================================================================
@@ -772,12 +802,12 @@ fn module_workflow_empty_dir_graceful() {
 // ============================================================================
 
 #[test]
-fn lang_and_export_total_code_consistent() {
-    let dir = create_fixture();
+fn lang_and_export_total_code_consistent() -> anyhow::Result<()> {
+    let dir = create_fixture()?;
     let scan = scan_for(&dir);
 
-    let lang_receipt = lang_workflow(&scan, &LangSettings::default()).expect("lang");
-    let export_receipt = export_workflow(&scan, &ExportSettings::default()).expect("export");
+    let lang_receipt = lang_workflow(&scan, &LangSettings::default()).context("lang")?;
+    let export_receipt = export_workflow(&scan, &ExportSettings::default()).context("export")?;
 
     let lang_total: usize = lang_receipt.report.rows.iter().map(|r| r.code).sum();
     let export_total: usize = export_receipt.data.rows.iter().map(|r| r.code).sum();
@@ -786,20 +816,21 @@ fn lang_and_export_total_code_consistent() {
         lang_total, export_total,
         "lang total code ({lang_total}) should match export total code ({export_total})"
     );
+    Ok(())
 }
 
 #[test]
-fn all_receipt_modes_have_correct_mode_string() {
-    let dir = create_fixture();
+fn all_receipt_modes_have_correct_mode_string() -> anyhow::Result<()> {
+    let dir = create_fixture()?;
     let scan = scan_for(&dir);
 
-    let lang = lang_workflow(&scan, &LangSettings::default()).expect("lang");
+    let lang = lang_workflow(&scan, &LangSettings::default()).context("lang")?;
     assert_eq!(lang.mode, "lang");
 
-    let module = module_workflow(&scan, &ModuleSettings::default()).expect("module");
+    let module = module_workflow(&scan, &ModuleSettings::default()).context("module")?;
     assert_eq!(module.mode, "module");
 
-    let export = export_workflow(&scan, &ExportSettings::default()).expect("export");
+    let export = export_workflow(&scan, &ExportSettings::default()).context("export")?;
     assert_eq!(export.mode, "export");
 
     let path = dir.path().to_string_lossy().into_owned();
@@ -807,18 +838,19 @@ fn all_receipt_modes_have_correct_mode_string() {
         from: path.clone(),
         to: path,
     })
-    .expect("diff");
+    .context("diff")?;
     assert_eq!(diff.mode, "diff");
+    Ok(())
 }
 
 #[test]
-fn tool_info_consistent_across_receipts() {
-    let dir = create_fixture();
+fn tool_info_consistent_across_receipts() -> anyhow::Result<()> {
+    let dir = create_fixture()?;
     let scan = scan_for(&dir);
 
-    let lang = lang_workflow(&scan, &LangSettings::default()).expect("lang");
-    let module = module_workflow(&scan, &ModuleSettings::default()).expect("module");
-    let export = export_workflow(&scan, &ExportSettings::default()).expect("export");
+    let lang = lang_workflow(&scan, &LangSettings::default()).context("lang")?;
+    let module = module_workflow(&scan, &ModuleSettings::default()).context("module")?;
+    let export = export_workflow(&scan, &ExportSettings::default()).context("export")?;
 
     // All receipts should report the same tool name and version
     assert_eq!(lang.tool.name, module.tool.name);
@@ -826,6 +858,7 @@ fn tool_info_consistent_across_receipts() {
     assert_eq!(lang.tool.version, module.tool.version);
     assert_eq!(lang.tool.version, export.tool.version);
     assert_eq!(lang.tool.name, "tokmd");
+    Ok(())
 }
 
 // ============================================================================
@@ -833,39 +866,44 @@ fn tool_info_consistent_across_receipts() {
 // ============================================================================
 
 #[test]
-fn ffi_export_envelope_matches_workflow_row_count() {
-    let dir = create_fixture();
+fn ffi_export_envelope_matches_workflow_row_count() -> anyhow::Result<()> {
+    let dir = create_fixture()?;
     let path = dir.path().to_string_lossy().into_owned();
     let scan = scan_for(&dir);
 
     // Direct workflow
-    let direct = export_workflow(&scan, &ExportSettings::default()).expect("direct");
+    let direct = export_workflow(&scan, &ExportSettings::default()).context("direct")?;
 
     // FFI call
     let args = format!(r#"{{"paths": ["{}"]}}"#, path.replace('\\', "\\\\"));
     let result = run_json("export", &args);
-    let v: serde_json::Value = serde_json::from_str(&result).expect("parse");
+    let v: serde_json::Value = serde_json::from_str(&result).context("parse")?;
     assert_eq!(v["ok"], true);
 
-    let ffi_rows = v["data"]["rows"].as_array().expect("ffi rows");
+    let ffi_rows = v
+        .pointer("/data/rows")
+        .and_then(serde_json::Value::as_array)
+        .context("ffi rows")?;
     assert_eq!(
         direct.data.rows.len(),
         ffi_rows.len(),
         "workflow and FFI should produce the same number of export rows"
     );
+    Ok(())
 }
 
 #[test]
-fn ffi_module_envelope_has_correct_schema_version() {
-    let dir = create_fixture();
+fn ffi_module_envelope_has_correct_schema_version() -> anyhow::Result<()> {
+    let dir = create_fixture()?;
     let path = dir.path().to_string_lossy().into_owned();
     let args = format!(r#"{{"paths": ["{}"]}}"#, path.replace('\\', "\\\\"));
 
     let result = run_json("module", &args);
-    let v: serde_json::Value = serde_json::from_str(&result).expect("parse");
+    let v: serde_json::Value = serde_json::from_str(&result).context("parse")?;
     assert_eq!(v["ok"], true);
     assert_eq!(
         v["data"]["schema_version"].as_u64(),
         Some(u64::from(SCHEMA_VERSION))
     );
+    Ok(())
 }

@@ -9,7 +9,6 @@ parts = [
     "tokmd-analysis.5.toml",
     "tokmd-analysis.toml",
     "tokmd-cockpit.toml",
-    "tokmd-core.toml",
     "tokmd-envelope.toml",
     "tokmd-format.2.toml",
     "tokmd-format.toml",

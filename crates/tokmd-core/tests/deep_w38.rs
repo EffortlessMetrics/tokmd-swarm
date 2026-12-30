@@ -1,5 +1,6 @@
 //! Deep tests for tokmd-core: workflows, FFI, error handling, version.
 
+use anyhow::Context as _;
 use serde_json::Value;
 use tokmd_core::error::{ErrorCode, ResponseEnvelope, TokmdError};
 use tokmd_core::ffi::run_json;
@@ -11,10 +12,10 @@ use tokmd_core::types::*;
 // =============================================================================
 
 #[test]
-fn lang_workflow_current_dir() {
+fn lang_workflow_current_dir() -> anyhow::Result<()> {
     let scan = ScanSettings::current_dir();
     let lang = LangSettings::default();
-    let receipt = tokmd_core::lang_workflow(&scan, &lang).expect("lang_workflow failed");
+    let receipt = tokmd_core::lang_workflow(&scan, &lang).context("lang_workflow failed")?;
     assert_eq!(receipt.schema_version, SCHEMA_VERSION);
     assert_eq!(receipt.mode, "lang");
     assert!(matches!(receipt.status, ScanStatus::Complete));
@@ -22,41 +23,45 @@ fn lang_workflow_current_dir() {
         !receipt.report.rows.is_empty(),
         "should find at least one language"
     );
+    Ok(())
 }
 
 #[test]
-fn lang_workflow_with_top() {
+fn lang_workflow_with_top() -> anyhow::Result<()> {
     let scan = ScanSettings::current_dir();
     let lang = LangSettings {
         top: 2,
         ..Default::default()
     };
-    let receipt = tokmd_core::lang_workflow(&scan, &lang).unwrap();
+    let receipt = tokmd_core::lang_workflow(&scan, &lang)?;
     // top=2 truncates to 2 rows + optional "(other)" row
     assert!(receipt.report.rows.len() <= 3);
     assert_eq!(receipt.args.top, 2);
+    Ok(())
 }
 
 #[test]
-fn lang_workflow_with_files() {
+fn lang_workflow_with_files() -> anyhow::Result<()> {
     let scan = ScanSettings::current_dir();
     let lang = LangSettings {
         files: true,
         ..Default::default()
     };
-    let receipt = tokmd_core::lang_workflow(&scan, &lang).unwrap();
+    let receipt = tokmd_core::lang_workflow(&scan, &lang)?;
     assert!(receipt.args.with_files);
+    Ok(())
 }
 
 #[test]
-fn lang_workflow_separate_children() {
+fn lang_workflow_separate_children() -> anyhow::Result<()> {
     let scan = ScanSettings::current_dir();
     let lang = LangSettings {
         children: ChildrenMode::Separate,
         ..Default::default()
     };
-    let receipt = tokmd_core::lang_workflow(&scan, &lang).unwrap();
+    let receipt = tokmd_core::lang_workflow(&scan, &lang)?;
     assert!(matches!(receipt.args.children, ChildrenMode::Separate));
+    Ok(())
 }
 
 #[test]
@@ -75,35 +80,38 @@ fn lang_workflow_nonexistent_path_errors() {
 // =============================================================================
 
 #[test]
-fn module_workflow_current_dir() {
+fn module_workflow_current_dir() -> anyhow::Result<()> {
     let scan = ScanSettings::current_dir();
     let module = ModuleSettings::default();
-    let receipt = tokmd_core::module_workflow(&scan, &module).expect("module_workflow failed");
+    let receipt = tokmd_core::module_workflow(&scan, &module).context("module_workflow failed")?;
     assert_eq!(receipt.mode, "module");
     assert_eq!(receipt.schema_version, SCHEMA_VERSION);
+    Ok(())
 }
 
 #[test]
-fn module_workflow_with_depth() {
+fn module_workflow_with_depth() -> anyhow::Result<()> {
     let scan = ScanSettings::current_dir();
     let module = ModuleSettings {
         module_depth: 3,
         ..Default::default()
     };
-    let receipt = tokmd_core::module_workflow(&scan, &module).unwrap();
+    let receipt = tokmd_core::module_workflow(&scan, &module)?;
     assert_eq!(receipt.args.module_depth, 3);
+    Ok(())
 }
 
 #[test]
-fn module_workflow_with_top_limit() {
+fn module_workflow_with_top_limit() -> anyhow::Result<()> {
     let scan = ScanSettings::current_dir();
     let module = ModuleSettings {
         top: 1,
         ..Default::default()
     };
-    let receipt = tokmd_core::module_workflow(&scan, &module).unwrap();
+    let receipt = tokmd_core::module_workflow(&scan, &module)?;
     // top=1 truncates to 1 row + optional "(other)" row
     assert!(receipt.report.rows.len() <= 2);
+    Ok(())
 }
 
 // =============================================================================
@@ -111,36 +119,39 @@ fn module_workflow_with_top_limit() {
 // =============================================================================
 
 #[test]
-fn export_workflow_current_dir() {
+fn export_workflow_current_dir() -> anyhow::Result<()> {
     let scan = ScanSettings::current_dir();
     let export = ExportSettings::default();
-    let receipt = tokmd_core::export_workflow(&scan, &export).expect("export_workflow failed");
+    let receipt = tokmd_core::export_workflow(&scan, &export).context("export_workflow failed")?;
     assert_eq!(receipt.mode, "export");
     assert_eq!(receipt.schema_version, SCHEMA_VERSION);
     assert!(!receipt.data.rows.is_empty());
+    Ok(())
 }
 
 #[test]
-fn export_workflow_with_min_code_filter() {
+fn export_workflow_with_min_code_filter() -> anyhow::Result<()> {
     let scan = ScanSettings::current_dir();
     let export = ExportSettings {
         min_code: 9999999,
         ..Default::default()
     };
-    let receipt = tokmd_core::export_workflow(&scan, &export).unwrap();
+    let receipt = tokmd_core::export_workflow(&scan, &export)?;
     // With absurdly high min_code, should get no rows
     assert!(receipt.data.rows.is_empty());
+    Ok(())
 }
 
 #[test]
-fn export_workflow_json_format() {
+fn export_workflow_json_format() -> anyhow::Result<()> {
     let scan = ScanSettings::current_dir();
     let export = ExportSettings {
         format: ExportFormat::Json,
         ..Default::default()
     };
-    let receipt = tokmd_core::export_workflow(&scan, &export).unwrap();
+    let receipt = tokmd_core::export_workflow(&scan, &export)?;
     assert!(matches!(receipt.args.format, ExportFormat::Json));
+    Ok(())
 }
 
 // =============================================================================
@@ -148,43 +159,47 @@ fn export_workflow_json_format() {
 // =============================================================================
 
 #[test]
-fn ffi_lang_mode_success() {
+fn ffi_lang_mode_success() -> anyhow::Result<()> {
     let result = run_json("lang", r#"{"paths": ["."], "top": 5}"#);
-    let v: Value = serde_json::from_str(&result).unwrap();
+    let v: Value = serde_json::from_str(&result)?;
     assert_eq!(v["ok"], true);
     assert!(v["data"].is_object());
     assert_eq!(v["data"]["mode"], "lang");
+    Ok(())
 }
 
 #[test]
-fn ffi_module_mode_success() {
+fn ffi_module_mode_success() -> anyhow::Result<()> {
     let result = run_json("module", r#"{"paths": ["."]}"#);
-    let v: Value = serde_json::from_str(&result).unwrap();
+    let v: Value = serde_json::from_str(&result)?;
     assert_eq!(v["ok"], true);
     assert_eq!(v["data"]["mode"], "module");
+    Ok(())
 }
 
 #[test]
-fn ffi_export_mode_success() {
+fn ffi_export_mode_success() -> anyhow::Result<()> {
     let result = run_json("export", r#"{"paths": ["."]}"#);
-    let v: Value = serde_json::from_str(&result).unwrap();
+    let v: Value = serde_json::from_str(&result)?;
     assert_eq!(v["ok"], true);
     assert_eq!(v["data"]["mode"], "export");
+    Ok(())
 }
 
 #[test]
-fn ffi_version_mode() {
+fn ffi_version_mode() -> anyhow::Result<()> {
     let result = run_json("version", "{}");
-    let v: Value = serde_json::from_str(&result).unwrap();
+    let v: Value = serde_json::from_str(&result)?;
     assert_eq!(v["ok"], true);
     assert!(v["data"]["version"].is_string());
     assert!(v["data"]["schema_version"].is_number());
+    Ok(())
 }
 
 #[test]
-fn ffi_unknown_mode_error() {
+fn ffi_unknown_mode_error() -> anyhow::Result<()> {
     let result = run_json("bogus_mode", "{}");
-    let v: Value = serde_json::from_str(&result).unwrap();
+    let v: Value = serde_json::from_str(&result)?;
     assert_eq!(v["ok"], false);
     assert!(
         v["error"]["code"]
@@ -192,12 +207,13 @@ fn ffi_unknown_mode_error() {
             .unwrap()
             .contains("unknown_mode")
     );
+    Ok(())
 }
 
 #[test]
-fn ffi_invalid_json_error() {
+fn ffi_invalid_json_error() -> anyhow::Result<()> {
     let result = run_json("lang", "not json at all");
-    let v: Value = serde_json::from_str(&result).unwrap();
+    let v: Value = serde_json::from_str(&result)?;
     assert_eq!(v["ok"], false);
     assert!(
         v["error"]["code"]
@@ -205,6 +221,7 @@ fn ffi_invalid_json_error() {
             .unwrap()
             .contains("invalid_json")
     );
+    Ok(())
 }
 
 // =============================================================================
@@ -221,31 +238,33 @@ fn error_code_display_snake_case() {
 }
 
 #[test]
-fn tokmd_error_to_json() {
+fn tokmd_error_to_json() -> anyhow::Result<()> {
     let err = TokmdError::path_not_found("/tmp/missing");
     let json = err.to_json();
-    let v: Value = serde_json::from_str(&json).unwrap();
+    let v: Value = serde_json::from_str(&json)?;
     assert_eq!(v["code"], "path_not_found");
     assert!(v["message"].as_str().unwrap().contains("/tmp/missing"));
+    Ok(())
 }
 
 #[test]
-fn response_envelope_success_roundtrip() {
+fn response_envelope_success_roundtrip() -> anyhow::Result<()> {
     let data = serde_json::json!({"result": 42});
     let envelope = ResponseEnvelope::success(data);
     let json = envelope.to_json();
-    let v: Value = serde_json::from_str(&json).unwrap();
+    let v: Value = serde_json::from_str(&json)?;
     assert_eq!(v["ok"], true);
     assert_eq!(v["data"]["result"], 42);
     assert!(v.get("error").is_none());
+    Ok(())
 }
 
 #[test]
-fn response_envelope_error_roundtrip() {
+fn response_envelope_error_roundtrip() -> anyhow::Result<()> {
     let err = TokmdError::unknown_mode("test_mode");
     let envelope = ResponseEnvelope::error(&err);
     let json = envelope.to_json();
-    let v: Value = serde_json::from_str(&json).unwrap();
+    let v: Value = serde_json::from_str(&json)?;
     assert_eq!(v["ok"], false);
     assert!(v.get("data").is_none());
     assert!(
@@ -254,6 +273,7 @@ fn response_envelope_error_roundtrip() {
             .unwrap()
             .contains("test_mode")
     );
+    Ok(())
 }
 
 // =============================================================================
