@@ -37,7 +37,10 @@ fn section<'a>(content: &'a str, heading: &str) -> Result<impl Iterator<Item = &
 fn guide_version(content: &str, name: &str) -> Result<u32, String> {
     let values = section(content, "## Schema Version Sync")?.filter_map(|line| {
         // A definition can have an explanation after its first inline code span.
-        let bullet = line.strip_prefix("- ")?.trim_start();
+        let bullet = line
+            .strip_prefix(['-', '*', '+'])?
+            .strip_prefix(char::is_whitespace)?
+            .trim_start();
         let (definition, _) = bullet.strip_prefix('`')?.split_once('`')?;
         let (key, value) = definition.split_once('=')?;
         (key.trim() == name).then_some(value.trim())
@@ -49,10 +52,12 @@ fn table_version(content: &str, family: &str, name: &str) -> Result<u32, String>
     // Different receipt families can share a version number. Check the
     // correspondence in the current table, independent of row order.
     let mut values = Vec::new();
-    for row in section(content, "### Current Versions")?.filter_map(|line| line.strip_prefix('|')) {
+    for line in section(content, "### Current Versions")? {
+        // A Markdown row may omit the outer pipes and the Applies To cell.
+        let row = line.strip_prefix('|').unwrap_or(line);
         let mut cells = row.split('|').map(str::trim);
-        let (Some(label), Some(version), Some(constant), Some(_)) =
-            (cells.next(), cells.next(), cells.next(), cells.next())
+        let (Some(label), Some(version), Some(constant)) =
+            (cells.next(), cells.next(), cells.next())
         else {
             continue;
         };
@@ -87,6 +92,8 @@ fn guide_requires_one_exact_version_definition() {
     assert!(parse("- `SCHEMA_VERSION = 2x`").is_err());
     assert_eq!(parse(&format!("{core} (core receipts)")), Ok(2));
     assert!(parse(&format!("- `SCHEMA_VERSION = 3` (core receipts)\n{core}")).is_err());
+    assert!(parse(&format!("{core}\n* `SCHEMA_VERSION = 3`")).is_err());
+    assert_eq!(parse("+ `SCHEMA_VERSION = 2`"), Ok(2));
     assert!(parse(&format!("## Example\n{core}")).is_err());
 }
 
@@ -105,6 +112,13 @@ fn table_requires_one_exact_version_definition() {
     assert_eq!(parse(&format!("{decoy}\n{core}")), Ok(2));
     assert!(parse(&format!("{core}\n| Core | 3 | `SCHEMA_VERSION` |")).is_err());
     assert!(parse("| Core | bad | `SCHEMA_VERSION` | 2 |").is_err());
+    for row in [
+        "| **Core** | 998 | `SCHEMA_VERSION`",
+        "Core | 998 | `SCHEMA_VERSION`",
+    ] {
+        assert!(parse(&format!("{core}\n{row}")).is_err());
+        assert_eq!(parse(row), Ok(998));
+    }
     let swapped = "| **Context Bundle** | 2 | `SCHEMA_VERSION` |\n| **Core** | 2 | `CONTEXT_BUNDLE_SCHEMA_VERSION` |";
     assert!(parse(swapped).is_err());
     assert!(parse(&format!("### Version Changelog\n{core}")).is_err());
