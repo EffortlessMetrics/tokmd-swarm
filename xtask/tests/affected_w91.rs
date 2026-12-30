@@ -1196,6 +1196,227 @@ fn cli_receipt_inputs_keep_independent_targets_without_defaults() -> Result<()> 
 }
 
 #[test]
+fn cli_command_and_handoff_inputs_select_receivers() -> Result<()> {
+    for path in [
+        "crates/tokmd/tests/support/no-overrides.toml",
+        "crates/tokmd/tests/support/receipt_cmd.rs",
+        "crates/tokmd/tests/support/scoped.rs",
+    ] {
+        require_proof_once(
+            &[path],
+            "cli_cockpit_and_tools_inputs",
+            "cargo test --locked -p tokmd --all-features --test cockpit_cli_w71 --test cockpit_cli_w75 --test tools_integration --verbose",
+        )?;
+    }
+    for path in [
+        "crates/tokmd/tests/data/mixed.md",
+        "crates/tokmd/tests/support/no-overrides.toml",
+        "crates/tokmd/tests/support/receipt_cmd.rs",
+        "crates/tokmd/tests/support/scoped.rs",
+    ] {
+        require_proof_once(
+            &[path],
+            "cli_review_packet_inputs",
+            "cargo test --locked -p tokmd --all-features --test cockpit_integration --verbose",
+        )?;
+    }
+    for path in [
+        "crates/tokmd/tests/common/mod.rs",
+        "crates/tokmd/tests/data/mixed.md",
+        "crates/tokmd/tests/support/bundle_checks.rs",
+        "crates/tokmd/tests/support/no-overrides.toml",
+        "crates/tokmd/tests/support/receipt_cmd.rs",
+        "crates/tokmd/tests/support/scoped.rs",
+        "crates/tokmd/tests/support/selection.rs",
+    ] {
+        require_proof_once(
+            &[path],
+            "cli_context_command_inputs",
+            "cargo test --locked -p tokmd --all-features --test context_cli_w73 --verbose",
+        )?;
+    }
+    for path in [
+        "crates/tokmd/tests/common/mod.rs",
+        "crates/tokmd/tests/data/mixed.md",
+        "crates/tokmd/tests/support/bundle_checks.rs",
+        "crates/tokmd/tests/support/handoff_map.rs",
+        "crates/tokmd/tests/support/no-overrides.toml",
+        "crates/tokmd/tests/support/receipt_cmd.rs",
+        "crates/tokmd/tests/support/scoped.rs",
+        "crates/tokmd/tests/support/selection.rs",
+    ] {
+        require_proof_once(
+            &[path],
+            "cli_handoff_bundle_inputs",
+            "cargo test --locked -p tokmd --all-features --test context_handoff_deep --test handoff_integration --verbose",
+        )?;
+    }
+    for path in [
+        "crates/tokmd/tests/common/mod.rs",
+        "crates/tokmd/tests/data/mixed.md",
+        "crates/tokmd/tests/support/no-overrides.toml",
+        "crates/tokmd/tests/support/receipt_cmd.rs",
+        "crates/tokmd/tests/support/scoped.rs",
+        "crates/tokmd/tests/support/selection.rs",
+    ] {
+        require_proof_once(
+            &[path],
+            "cli_context_selection_inputs",
+            "cargo test --locked -p tokmd --all-features --test context_w71 --test deep_context_handoff_w51 --verbose",
+        )?;
+    }
+    Ok(())
+}
+
+#[test]
+fn cli_packet_and_sensor_inputs_select_receivers() -> Result<()> {
+    for path in [
+        "crates/tokmd/tests/data/mixed.md",
+        "crates/tokmd/tests/support/export_jsonl.rs",
+        "crates/tokmd/tests/support/fixture_export.rs",
+        "crates/tokmd/tests/support/no-overrides.toml",
+        "crates/tokmd/tests/support/receipt_cmd.rs",
+    ] {
+        require_proof_once(
+            &[path],
+            "cli_run_receipt_inputs",
+            "cargo test --locked -p tokmd --all-features --test deep_run_cockpit_w52 --verbose",
+        )?;
+    }
+    for path in [
+        "crates/tokmd/schemas/evidence-packet.schema.json",
+        "crates/tokmd/tests/support/no-overrides.toml",
+        "crates/tokmd/tests/support/receipt_cmd.rs",
+    ] {
+        require_proof_once(
+            &[path],
+            "cli_evidence_index_inputs",
+            "cargo test --locked -p tokmd --all-features --test evidence_packet_integration --verbose",
+        )?;
+    }
+    for path in [
+        "crates/tokmd/schemas/tokmd-packets.schema.json",
+        "crates/tokmd/tests/support/no-overrides.toml",
+        "crates/tokmd/tests/support/receipt_cmd.rs",
+        "fixtures/tokmd-packets/minimal/cards.json",
+        "fixtures/tokmd-packets/minimal/manual-candidates.json",
+        "fixtures/tokmd-packets/minimal/tokmd-packets.json",
+        "fixtures/tokmd-packets/sibling-derived/cards.json",
+        "fixtures/tokmd-packets/sibling-derived/manual-candidates.json",
+        "fixtures/tokmd-packets/sibling-derived/tokmd-packets.json",
+    ] {
+        require_proof_once(
+            &[path],
+            "cli_render_packet_inputs",
+            "cargo test --locked -p tokmd --all-features --test render_packets_integration --verbose",
+        )?;
+    }
+    for path in [
+        "crates/tokmd/tests/support/no-overrides.toml",
+        "crates/tokmd/tests/support/receipt_cmd.rs",
+        "crates/tokmd/tests/support/sensor_bundle.rs",
+    ] {
+        require_proof_once(
+            &[path],
+            "cli_sensor_receipt_inputs",
+            "cargo test --locked -p tokmd --all-features --test sensor_cli_w71 --test sensor_integration --verbose",
+        )?;
+    }
+    Ok(())
+}
+
+#[test]
+fn cli_receiver_inputs_retain_reduced_feature_contracts() -> Result<()> {
+    for path in [
+        "crates/tokmd/tests/common/mod.rs",
+        "crates/tokmd/tests/context_cli_w73.rs",
+        "crates/tokmd/tests/data/mixed.md",
+        "crates/tokmd/tests/support/bundle_checks.rs",
+        "crates/tokmd/tests/support/no-overrides.toml",
+        "crates/tokmd/tests/support/receipt_cmd.rs",
+        "crates/tokmd/tests/support/scoped.rs",
+        "crates/tokmd/tests/support/selection.rs",
+    ] {
+        require_proof_once(
+            &[path],
+            "cli_context_without_defaults",
+            "cargo test --locked -p tokmd --no-default-features --test context_cli_w73 --verbose",
+        )?;
+    }
+    for path in [
+        "crates/tokmd/tests/common/mod.rs",
+        "crates/tokmd/tests/context_w71.rs",
+        "crates/tokmd/tests/data/mixed.md",
+        "crates/tokmd/tests/support/no-overrides.toml",
+        "crates/tokmd/tests/support/receipt_cmd.rs",
+        "crates/tokmd/tests/support/scoped.rs",
+        "crates/tokmd/tests/support/selection.rs",
+    ] {
+        require_proof_once(
+            &[path],
+            "cli_context_ranking_without_defaults",
+            "cargo test --locked -p tokmd --no-default-features --test context_w71 --verbose",
+        )?;
+    }
+    for path in [
+        "crates/tokmd/schemas/evidence-packet.schema.json",
+        "crates/tokmd/tests/evidence_packet_integration.rs",
+        "crates/tokmd/tests/support/no-overrides.toml",
+        "crates/tokmd/tests/support/receipt_cmd.rs",
+        "crates/tokmd/tests/support/scoped.rs",
+    ] {
+        require_proof_once(
+            &[path],
+            "cli_evidence_without_git",
+            "cargo test --locked -p tokmd --no-default-features --test evidence_packet_integration --verbose",
+        )?;
+    }
+    for path in [
+        "crates/tokmd/schemas/tokmd-packets.schema.json",
+        "crates/tokmd/tests/render_packets_integration.rs",
+        "crates/tokmd/tests/support/no-overrides.toml",
+        "crates/tokmd/tests/support/receipt_cmd.rs",
+        "crates/tokmd/tests/support/scoped.rs",
+        "fixtures/tokmd-packets/minimal/tokmd-packets.json",
+    ] {
+        require_proof_once(
+            &[path],
+            "cli_render_without_analysis",
+            "cargo test --locked -p tokmd --no-default-features --test render_packets_integration --verbose",
+        )?;
+    }
+    for path in [
+        "crates/tokmd/tests/support/no-overrides.toml",
+        "crates/tokmd/tests/support/receipt_cmd.rs",
+        "crates/tokmd/tests/support/scoped.rs",
+        "crates/tokmd/tests/tools_integration.rs",
+    ] {
+        require_proof_once(
+            &[path],
+            "cli_tools_without_defaults",
+            "cargo test --locked -p tokmd --no-default-features --test tools_integration --verbose",
+        )?;
+    }
+    for path in [
+        "crates/tokmd/tests/common/mod.rs",
+        "crates/tokmd/tests/data/mixed.md",
+        "crates/tokmd/tests/deep_run_cockpit_w52.rs",
+        "crates/tokmd/tests/support/export_jsonl.rs",
+        "crates/tokmd/tests/support/fixture_export.rs",
+        "crates/tokmd/tests/support/no-overrides.toml",
+        "crates/tokmd/tests/support/receipt_cmd.rs",
+        "crates/tokmd/tests/support/scoped.rs",
+    ] {
+        require_proof_once(
+            &[path],
+            "cli_run_without_git",
+            "cargo test --locked -p tokmd --no-default-features --features analysis --test deep_run_cockpit_w52 --verbose",
+        )?;
+    }
+    Ok(())
+}
+
+#[test]
 fn format_fun_changes_keep_the_feature_enabled_glob() -> Result<()> {
     for path in [
         "crates/tokmd-format/tests/common/midi_events.rs",

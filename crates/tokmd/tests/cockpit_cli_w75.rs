@@ -6,11 +6,18 @@
 #![cfg(feature = "git")]
 mod common;
 
+#[path = "support/receipt_cmd.rs"]
+mod receipt_cmd;
+use anyhow::Context as _;
 use assert_cmd::Command;
 use serde_json::Value;
 
 fn tokmd() -> Command {
-    Command::new(env!("CARGO_BIN_EXE_tokmd"))
+    let mut command = receipt_cmd::command(std::path::Path::new(env!("CARGO_MANIFEST_DIR")));
+    command
+        .env_remove("TOKMD_GIT_BASE_REF")
+        .env_remove("GITHUB_BASE_REF");
+    Command::from_std(command)
 }
 
 /// Run cockpit and parse its JSON output.
@@ -18,7 +25,7 @@ fn run_cockpit_json(dir: &std::path::Path, extra_args: &[&str]) -> anyhow::Resul
     let mut args = vec!["cockpit", "--base", "main", "--format", "json"];
     args.extend_from_slice(extra_args);
 
-    let output = tokmd().current_dir(dir).args(&args).output().unwrap();
+    let output = tokmd().current_dir(dir).args(&args).output()?;
 
     assert!(output.status.success(), "tokmd failed: {output:?}");
     Ok(serde_json::from_slice(&output.stdout)?)
@@ -31,6 +38,7 @@ fn run_cockpit_json(dir: &std::path::Path, extra_args: &[&str]) -> anyhow::Resul
 #[test]
 fn cockpit_json_top_level_keys() -> anyhow::Result<()> {
     if !common::git_available() {
+        eprintln!("Skipping: git not available");
         return Ok(());
     }
 
@@ -59,6 +67,7 @@ fn cockpit_json_top_level_keys() -> anyhow::Result<()> {
 #[test]
 fn cockpit_change_surface_counts_new_file() -> anyhow::Result<()> {
     if !common::git_available() {
+        eprintln!("Skipping: git not available");
         return Ok(());
     }
 
@@ -72,7 +81,9 @@ fn cockpit_change_surface_counts_new_file() -> anyhow::Result<()> {
 
     let json = run_cockpit_json(dir.path(), &[])?;
 
-    let cs = &json["change_surface"];
+    let cs = json
+        .get("change_surface")
+        .context("missing change_surface")?;
     assert!(cs["files_changed"].as_u64().unwrap_or(0) >= 1);
     assert!(cs["commits"].as_u64().unwrap_or(0) >= 1);
     assert!(cs["insertions"].is_number());
@@ -83,6 +94,7 @@ fn cockpit_change_surface_counts_new_file() -> anyhow::Result<()> {
 #[test]
 fn cockpit_change_surface_detects_modification() -> anyhow::Result<()> {
     if !common::git_available() {
+        eprintln!("Skipping: git not available");
         return Ok(());
     }
 
@@ -96,9 +108,19 @@ fn cockpit_change_surface_detects_modification() -> anyhow::Result<()> {
 
     let json = run_cockpit_json(dir.path(), &[])?;
 
-    let cs = &json["change_surface"];
-    let insertions = cs["insertions"].as_u64().unwrap_or(0);
-    let deletions = cs["deletions"].as_u64().unwrap_or(0);
+    let cs = json
+        .get("change_surface")
+        .context("missing change_surface")?;
+    let insertions = cs
+        .get("insertions")
+        .context("missing insertions")?
+        .as_u64()
+        .unwrap_or(0);
+    let deletions = cs
+        .get("deletions")
+        .context("missing deletions")?
+        .as_u64()
+        .unwrap_or(0);
     assert!(insertions > 0 || deletions > 0, "should detect changes");
     Ok(())
 }
@@ -110,6 +132,7 @@ fn cockpit_change_surface_detects_modification() -> anyhow::Result<()> {
 #[test]
 fn cockpit_markdown_format_has_sections() -> anyhow::Result<()> {
     if !common::git_available() {
+        eprintln!("Skipping: git not available");
         return Ok(());
     }
 
@@ -121,12 +144,11 @@ fn cockpit_markdown_format_has_sections() -> anyhow::Result<()> {
     let output = tokmd()
         .current_dir(dir.path())
         .args(["cockpit", "--base", "main", "--format", "md"])
-        .output()
-        .unwrap();
+        .output()?;
 
     assert!(output.status.success(), "tokmd failed: {output:?}");
 
-    let stdout = String::from_utf8(output.stdout).unwrap();
+    let stdout = String::from_utf8(output.stdout)?;
     assert!(
         stdout.contains("## Glass Cockpit"),
         "missing cockpit header"
@@ -142,6 +164,7 @@ fn cockpit_markdown_format_has_sections() -> anyhow::Result<()> {
 #[test]
 fn cockpit_sections_format_has_markers() -> anyhow::Result<()> {
     if !common::git_available() {
+        eprintln!("Skipping: git not available");
         return Ok(());
     }
 
@@ -153,12 +176,11 @@ fn cockpit_sections_format_has_markers() -> anyhow::Result<()> {
     let output = tokmd()
         .current_dir(dir.path())
         .args(["cockpit", "--base", "main", "--format", "sections"])
-        .output()
-        .unwrap();
+        .output()?;
 
     assert!(output.status.success(), "tokmd failed: {output:?}");
 
-    let stdout = String::from_utf8(output.stdout).unwrap();
+    let stdout = String::from_utf8(output.stdout)?;
     assert!(stdout.contains("<!-- SECTION:COCKPIT -->"));
     assert!(stdout.contains("<!-- SECTION:REVIEW_PLAN -->"));
     assert!(stdout.contains("<!-- SECTION:RECEIPTS -->"));
@@ -172,6 +194,7 @@ fn cockpit_sections_format_has_markers() -> anyhow::Result<()> {
 #[test]
 fn cockpit_evidence_has_overall_status() -> anyhow::Result<()> {
     if !common::git_available() {
+        eprintln!("Skipping: git not available");
         return Ok(());
     }
 
@@ -182,10 +205,14 @@ fn cockpit_evidence_has_overall_status() -> anyhow::Result<()> {
 
     let json = run_cockpit_json(dir.path(), &[])?;
 
-    let evidence = &json["evidence"];
+    let evidence = json.get("evidence").context("missing evidence")?;
     assert!(evidence.is_object());
     assert!(evidence["overall_status"].is_string());
-    let status = evidence["overall_status"].as_str().unwrap();
+    let status = evidence
+        .get("overall_status")
+        .context("missing overall_status")?
+        .as_str()
+        .context("expected text")?;
     let valid = ["pass", "warn", "fail", "skipped", "pending"];
     assert!(
         valid.iter().any(|s| status.eq_ignore_ascii_case(s)),
@@ -197,6 +224,7 @@ fn cockpit_evidence_has_overall_status() -> anyhow::Result<()> {
 #[test]
 fn cockpit_evidence_mutation_gate_present() -> anyhow::Result<()> {
     if !common::git_available() {
+        eprintln!("Skipping: git not available");
         return Ok(());
     }
 
@@ -207,7 +235,7 @@ fn cockpit_evidence_mutation_gate_present() -> anyhow::Result<()> {
 
     let json = run_cockpit_json(dir.path(), &[])?;
 
-    let evidence = &json["evidence"];
+    let evidence = json.get("evidence").context("missing evidence")?;
     // mutation gate should be present (it's required)
     assert!(
         evidence["mutation"].is_object() || evidence["mutation_gate"].is_object(),
@@ -223,6 +251,7 @@ fn cockpit_evidence_mutation_gate_present() -> anyhow::Result<()> {
 #[test]
 fn cockpit_explicit_head_flag() -> anyhow::Result<()> {
     if !common::git_available() {
+        eprintln!("Skipping: git not available");
         return Ok(());
     }
 
@@ -231,15 +260,24 @@ fn cockpit_explicit_head_flag() -> anyhow::Result<()> {
         &[("src/lib.rs", "fn main() { println!(\"head\"); }\n")],
     )?;
 
-    let json = run_cockpit_json(dir.path(), &["--head", "HEAD"])?;
-
-    assert!(json["schema_version"].is_number());
+    common::run_git(dir.path(), &["branch", "selected", "HEAD"])?;
+    std::fs::write(dir.path().join("later.rs"), "fn later() {}\n")?;
+    common::try_git_add_commit(dir.path(), "Later change must not be included")?;
+    let json = run_cockpit_json(dir.path(), &["--head", "selected"])?;
+    assert_eq!(json["schema_version"], 3);
+    assert_eq!(json["head_ref"], "selected");
+    assert_eq!(json["change_surface"]["files_changed"], 1);
+    assert_eq!(
+        json.pointer("/review_plan/0/path").and_then(Value::as_str),
+        Some("src/lib.rs")
+    );
     Ok(())
 }
 
 #[test]
 fn cockpit_env_var_base_ref() -> anyhow::Result<()> {
     if !common::git_available() {
+        eprintln!("Skipping: git not available");
         return Ok(());
     }
 
@@ -248,17 +286,19 @@ fn cockpit_env_var_base_ref() -> anyhow::Result<()> {
         &[("src/lib.rs", "fn main() { }\n")],
     )?;
 
+    common::run_git(dir.path(), &["branch", "-m", "main", "fixture-base"])?;
     let output = tokmd()
         .current_dir(dir.path())
-        .env("TOKMD_GIT_BASE_REF", "main")
+        .env("TOKMD_GIT_BASE_REF", "fixture-base")
         .args(["cockpit", "--format", "json"])
-        .output()
-        .unwrap();
+        .output()?;
 
     assert!(output.status.success(), "tokmd failed: {output:?}");
 
-    let json: Value = serde_json::from_slice(&output.stdout).unwrap();
-    assert!(json["schema_version"].is_number());
+    let json: Value = serde_json::from_slice(&output.stdout)?;
+    assert_eq!(json["schema_version"], 3);
+    assert_eq!(json["base_ref"], "fixture-base");
+    assert_eq!(json["change_surface"]["files_changed"], 1);
     Ok(())
 }
 
@@ -269,6 +309,7 @@ fn cockpit_env_var_base_ref() -> anyhow::Result<()> {
 #[test]
 fn cockpit_output_flag_writes_file() -> anyhow::Result<()> {
     if !common::git_available() {
+        eprintln!("Skipping: git not available");
         return Ok(());
     }
 
@@ -283,14 +324,13 @@ fn cockpit_output_flag_writes_file() -> anyhow::Result<()> {
         .current_dir(dir.path())
         .args(["cockpit", "--base", "main", "--output"])
         .arg(&out_path)
-        .output()
-        .unwrap();
+        .output()?;
 
     assert!(result.status.success(), "tokmd failed: {result:?}");
 
     assert!(out_path.exists(), "output file should be created");
-    let content = std::fs::read_to_string(&out_path).unwrap();
-    let json: Value = serde_json::from_str(&content).unwrap();
+    let content = std::fs::read_to_string(&out_path)?;
+    let json: Value = serde_json::from_str(&content)?;
     assert!(json["schema_version"].is_number());
     Ok(())
 }
@@ -302,6 +342,7 @@ fn cockpit_output_flag_writes_file() -> anyhow::Result<()> {
 #[test]
 fn cockpit_review_plan_is_array() -> anyhow::Result<()> {
     if !common::git_available() {
+        eprintln!("Skipping: git not available");
         return Ok(());
     }
 
@@ -322,6 +363,7 @@ fn cockpit_review_plan_is_array() -> anyhow::Result<()> {
 #[test]
 fn cockpit_risk_level_is_valid_string() -> anyhow::Result<()> {
     if !common::git_available() {
+        eprintln!("Skipping: git not available");
         return Ok(());
     }
 
@@ -332,9 +374,13 @@ fn cockpit_risk_level_is_valid_string() -> anyhow::Result<()> {
 
     let json = run_cockpit_json(dir.path(), &[])?;
 
-    let risk = &json["risk"];
+    let risk = json.get("risk").context("missing risk")?;
     assert!(risk["level"].is_string());
-    let level = risk["level"].as_str().unwrap();
+    let level = risk
+        .get("level")
+        .context("missing level")?
+        .as_str()
+        .context("expected text")?;
     let valid = ["low", "medium", "high", "critical"];
     assert!(
         valid.iter().any(|s| level.eq_ignore_ascii_case(s)),
@@ -350,6 +396,7 @@ fn cockpit_risk_level_is_valid_string() -> anyhow::Result<()> {
 #[test]
 fn cockpit_code_health_grade_valid() -> anyhow::Result<()> {
     if !common::git_available() {
+        eprintln!("Skipping: git not available");
         return Ok(());
     }
 
@@ -360,7 +407,13 @@ fn cockpit_code_health_grade_valid() -> anyhow::Result<()> {
 
     let json = run_cockpit_json(dir.path(), &[])?;
 
-    let grade = json["code_health"]["grade"].as_str().unwrap_or("");
+    let grade = json
+        .get("code_health")
+        .context("missing code_health")?
+        .get("grade")
+        .context("missing grade")?
+        .as_str()
+        .unwrap_or("");
     let valid_grades = ["A", "B", "C", "D", "F"];
     assert!(
         valid_grades.iter().any(|g| grade.starts_with(g)),
@@ -372,6 +425,7 @@ fn cockpit_code_health_grade_valid() -> anyhow::Result<()> {
 #[test]
 fn cockpit_composition_has_code_pct() -> anyhow::Result<()> {
     if !common::git_available() {
+        eprintln!("Skipping: git not available");
         return Ok(());
     }
 
