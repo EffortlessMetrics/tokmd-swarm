@@ -1,0 +1,3 @@
+component: Internal
+kind: internal
+body: "Verify CLI exclusions and complete parent and embedded row identities in isolated fixtures. Run the affected CLI tests and both help snapshots."

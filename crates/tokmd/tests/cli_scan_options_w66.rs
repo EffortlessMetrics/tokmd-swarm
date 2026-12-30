@@ -5,7 +5,14 @@
 //! empty directories and self-referential scans.
 
 mod common;
+#[path = "support/fixture_export.rs"]
+mod fixture_export;
+#[path = "support/inventory.rs"]
+mod inventory;
 
+use anyhow::Context;
+#[path = "support/lang_exclusion.rs"]
+mod lang_exclusion;
 use assert_cmd::Command;
 use predicates::prelude::*;
 use serde_json::Value;
@@ -21,33 +28,15 @@ fn tokmd_cmd() -> Command {
 // ===========================================================================
 
 #[test]
-fn exclude_pattern_reduces_output() {
-    let baseline = tokmd_cmd()
-        .args(["lang", "--format", "json"])
-        .output()
-        .expect("baseline run");
-    assert!(baseline.status.success());
-    let base_json: Value = serde_json::from_slice(&baseline.stdout).unwrap();
-    let base_total: u64 = base_json["total"]["code"]
-        .as_u64()
-        .or_else(|| base_json["totals"]["code"].as_u64())
-        .unwrap_or(0);
-
-    let excluded = tokmd_cmd()
-        .args(["lang", "--format", "json", "--exclude", "*.rs"])
-        .output()
-        .expect("excluded run");
-    assert!(excluded.status.success());
-    let excl_json: Value = serde_json::from_slice(&excluded.stdout).unwrap();
-    let excl_total: u64 = excl_json["total"]["code"]
-        .as_u64()
-        .or_else(|| excl_json["totals"]["code"].as_u64())
-        .unwrap_or(0);
-
-    assert!(
-        excl_total <= base_total,
-        "excluding *.rs should not increase code count: excluded={excl_total} baseline={base_total}"
-    );
+fn exclude_pattern_reduces_output() -> anyhow::Result<()> {
+    let root = common::fixture_root();
+    let baseline = inventory::run(root, &["lang", "--format", "json"])?;
+    let filtered = inventory::run(root, &["lang", "--format", "json", "--exclude", "*.rs"])?;
+    lang_exclusion::check(
+        &serde_json::from_str(&baseline)?,
+        &serde_json::from_str(&filtered)?,
+        "Rust",
+    )
 }
 
 #[test]
@@ -67,39 +56,55 @@ fn exclude_multiple_patterns() {
 }
 
 #[test]
-fn exclude_all_files_produces_zero_rows() {
+fn exclude_all_files_produces_zero_rows() -> anyhow::Result<()> {
     let output = tokmd_cmd()
         .args(["lang", "--format", "json", "--exclude", "*"])
         .output()
-        .expect("failed to run");
+        .context("run tokmd")?;
 
     assert!(output.status.success());
-    let json: Value = serde_json::from_slice(&output.stdout).unwrap();
-    let rows = json["rows"].as_array().expect("rows array");
+    let json: Value = serde_json::from_slice(&output.stdout)?;
+    let rows = json
+        .get("rows")
+        .context("missing rows")?
+        .as_array()
+        .context("rows array")?;
     assert!(
         rows.is_empty(),
         "excluding everything should produce zero rows"
     );
+
+    Ok(())
 }
 
 #[test]
-fn export_exclude_filters_files() {
-    let output = tokmd_cmd()
-        .args(["export", "--format", "json", "--exclude", "*.js"])
-        .output()
-        .expect("failed to run");
-
-    assert!(output.status.success());
-    let json: Value = serde_json::from_slice(&output.stdout).unwrap();
-    let rows = json["rows"].as_array().expect("rows array");
-
-    for row in rows {
-        let path = row["path"].as_str().unwrap_or("");
-        assert!(
-            !path.ends_with(".js"),
-            "excluded .js file still appears: {path}"
-        );
-    }
+fn export_exclude_filters_files() -> anyhow::Result<()> {
+    let root = common::fixture_root();
+    let before: Value =
+        serde_json::from_str(&inventory::run(root, &["export", "--format", "json"])?)?;
+    let after: Value = serde_json::from_str(&inventory::run(
+        root,
+        &["export", "--format", "json", "--exclude", "*.js"],
+    )?)?;
+    let rows = before
+        .get("rows")
+        .and_then(Value::as_array)
+        .context("missing baseline rows")?;
+    let actual = after
+        .get("rows")
+        .and_then(Value::as_array)
+        .context("missing filtered rows")?;
+    fixture_export::check(rows, None)?;
+    fixture_export::check(actual, Some("script.js"))?;
+    // Preserve all columns and row order, including the JavaScript inside mixed.md.
+    let expected = rows
+        .iter()
+        .filter(|row| row.get("path").and_then(Value::as_str) != Some("script.js"));
+    assert!(
+        actual.iter().eq(expected),
+        "excluding *.js changed other rows"
+    );
+    Ok(())
 }
 
 // ===========================================================================
@@ -107,18 +112,27 @@ fn export_exclude_filters_files() {
 // ===========================================================================
 
 #[test]
-fn module_depth_one_groups_at_top_level() {
+fn module_depth_one_groups_at_top_level() -> anyhow::Result<()> {
     let output = tokmd_cmd()
         .args(["module", "--format", "json", "--module-depth", "1"])
         .output()
-        .expect("failed to run");
+        .context("run tokmd")?;
 
     assert!(output.status.success());
-    let json: Value = serde_json::from_slice(&output.stdout).unwrap();
-    let rows = json["rows"].as_array().expect("rows array");
+    let json: Value = serde_json::from_slice(&output.stdout)?;
+    let rows = json
+        .get("rows")
+        .context("missing rows")?
+        .as_array()
+        .context("rows array")?;
 
     for row in rows {
-        let module = row["module"].as_str().unwrap_or("");
+        let module = row
+            .get("module")
+            .context("missing module")?
+            .as_str()
+            .filter(|s| !s.is_empty())
+            .context("missing or empty row label")?;
         // At depth 1, module keys should have at most one path separator
         let depth = module.matches('/').count();
         assert!(
@@ -126,6 +140,8 @@ fn module_depth_one_groups_at_top_level() {
             "module-depth 1 should produce shallow keys, got: {module}"
         );
     }
+
+    Ok(())
 }
 
 #[test]
@@ -141,41 +157,51 @@ fn module_depth_large_value_succeeds() {
 // ===========================================================================
 
 #[test]
-fn scan_empty_directory_succeeds_with_zero_results() {
-    let dir = tempfile::tempdir().expect("create temp dir");
-    std::fs::create_dir(dir.path().join(".git")).expect("create .git");
+fn scan_empty_directory_succeeds_with_zero_results() -> anyhow::Result<()> {
+    let dir = tempfile::tempdir().context("create temp dir")?;
+    std::fs::create_dir(dir.path().join(".git")).context("create .git")?;
 
     let mut cmd = Command::new(env!("CARGO_BIN_EXE_tokmd"));
     cmd.current_dir(dir.path());
     let output = cmd
         .args(["lang", "--format", "json"])
         .output()
-        .expect("failed to run");
+        .context("run tokmd")?;
 
     assert!(output.status.success());
-    let json: Value = serde_json::from_slice(&output.stdout).unwrap();
-    let rows = json["rows"].as_array().expect("rows array");
+    let json: Value = serde_json::from_slice(&output.stdout)?;
+    let rows = json
+        .get("rows")
+        .context("missing rows")?
+        .as_array()
+        .context("rows array")?;
     assert!(rows.is_empty(), "empty dir should have zero rows");
+
+    Ok(())
 }
 
 #[test]
-fn export_empty_directory_succeeds() {
-    let dir = tempfile::tempdir().expect("create temp dir");
-    std::fs::create_dir(dir.path().join(".git")).expect("create .git");
+fn export_empty_directory_succeeds() -> anyhow::Result<()> {
+    let dir = tempfile::tempdir().context("create temp dir")?;
+    std::fs::create_dir(dir.path().join(".git")).context("create .git")?;
 
     let mut cmd = Command::new(env!("CARGO_BIN_EXE_tokmd"));
     cmd.current_dir(dir.path());
     cmd.args(["export", "--format", "json"]).assert().success();
+
+    Ok(())
 }
 
 #[test]
-fn module_empty_directory_succeeds() {
-    let dir = tempfile::tempdir().expect("create temp dir");
-    std::fs::create_dir(dir.path().join(".git")).expect("create .git");
+fn module_empty_directory_succeeds() -> anyhow::Result<()> {
+    let dir = tempfile::tempdir().context("create temp dir")?;
+    std::fs::create_dir(dir.path().join(".git")).context("create .git")?;
 
     let mut cmd = Command::new(env!("CARGO_BIN_EXE_tokmd"));
     cmd.current_dir(dir.path());
     cmd.args(["module", "--format", "json"]).assert().success();
+
+    Ok(())
 }
 
 // ===========================================================================
@@ -183,12 +209,12 @@ fn module_empty_directory_succeeds() {
 // ===========================================================================
 
 #[test]
-fn self_scan_succeeds() {
+fn self_scan_succeeds() -> anyhow::Result<()> {
     let repo_root = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
         .parent()
-        .unwrap()
+        .context("missing workspace ancestor")?
         .parent()
-        .unwrap()
+        .context("missing workspace ancestor")?
         .to_path_buf();
 
     let mut cmd = Command::new(env!("CARGO_BIN_EXE_tokmd"));
@@ -196,15 +222,17 @@ fn self_scan_succeeds() {
     cmd.args(["lang", "--format", "json", "--exclude", "target"])
         .assert()
         .success();
+
+    Ok(())
 }
 
 #[test]
-fn self_scan_finds_rust_language() {
+fn self_scan_finds_rust_language() -> anyhow::Result<()> {
     let repo_root = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
         .parent()
-        .unwrap()
+        .context("missing workspace ancestor")?
         .parent()
-        .unwrap()
+        .context("missing workspace ancestor")?
         .to_path_buf();
 
     let mut cmd = Command::new(env!("CARGO_BIN_EXE_tokmd"));
@@ -212,14 +240,27 @@ fn self_scan_finds_rust_language() {
     let output = cmd
         .args(["lang", "--format", "json", "--exclude", "target"])
         .output()
-        .expect("failed to run");
+        .context("run tokmd")?;
 
     assert!(output.status.success());
-    let json: Value = serde_json::from_slice(&output.stdout).unwrap();
-    let rows = json["rows"].as_array().expect("rows array");
+    let json: Value = serde_json::from_slice(&output.stdout)?;
+    let rows = json
+        .get("rows")
+        .context("missing rows")?
+        .as_array()
+        .context("rows array")?;
 
-    let has_rust = rows.iter().any(|r| r["lang"].as_str() == Some("Rust"));
+    let mut has_rust = false;
+    for row in rows {
+        let lang = row
+            .get("lang")
+            .and_then(Value::as_str)
+            .context("missing language")?;
+        has_rust |= lang == "Rust";
+    }
     assert!(has_rust, "self-scan should find Rust language");
+
+    Ok(())
 }
 
 // ===========================================================================
@@ -465,41 +506,86 @@ fn check_ignore_keeps_its_own_short_verbose() {
 // ===========================================================================
 
 #[test]
-fn top_flag_limits_output() {
+fn top_flag_limits_output() -> anyhow::Result<()> {
     let full = tokmd_cmd()
         .args(["lang", "--format", "json"])
         .output()
-        .expect("full run");
+        .context("full run")?;
     assert!(full.status.success());
-    let full_json: Value = serde_json::from_slice(&full.stdout).unwrap();
-    let full_rows = full_json["rows"].as_array().expect("rows array").len();
+    let full_json: Value = serde_json::from_slice(&full.stdout)?;
+    let full_rows = full_json
+        .get("rows")
+        .context("missing rows")?
+        .as_array()
+        .context("rows array")?
+        .len();
 
     let limited = tokmd_cmd()
         .args(["lang", "--format", "json", "--top", "1"])
         .output()
-        .expect("limited run");
+        .context("limited run")?;
     assert!(limited.status.success());
-    let lim_json: Value = serde_json::from_slice(&limited.stdout).unwrap();
-    let lim_rows = lim_json["rows"].as_array().expect("rows array").len();
+    let lim_json: Value = serde_json::from_slice(&limited.stdout)?;
+    let lim_rows = lim_json
+        .get("rows")
+        .context("missing rows")?
+        .as_array()
+        .context("rows array")?
+        .len();
 
     assert!(
         lim_rows <= full_rows,
         "--top 1 should produce <= full rows: limited={lim_rows} full={full_rows}"
     );
+
+    Ok(())
 }
 
 #[test]
-fn top_zero_shows_all_languages() {
+fn top_zero_shows_all_languages() -> anyhow::Result<()> {
     let output = tokmd_cmd()
         .args(["lang", "--format", "json", "--top", "0"])
         .output()
-        .expect("failed to run");
+        .context("run tokmd")?;
 
     assert!(output.status.success());
-    let json: Value = serde_json::from_slice(&output.stdout).unwrap();
-    let rows = json["rows"].as_array().expect("rows array");
+    let json: Value = serde_json::from_slice(&output.stdout)?;
+    let rows = json
+        .get("rows")
+        .context("missing rows")?
+        .as_array()
+        .context("rows array")?;
     assert!(
         !rows.is_empty(),
         "--top 0 should show all languages (fixture has code)"
     );
+
+    Ok(())
+}
+
+#[test]
+fn exclusion_validation_requires_the_expected_rows_and_totals() -> anyhow::Result<()> {
+    use serde_json::json;
+    let rust = json!({"lang":"Rust","code":2,"files":1});
+    let markdown = json!({"lang":"Markdown","code":2,"files":1});
+    let total = json!({"code":2,"files":1});
+    let before = json!({"mode":"lang","rows":[rust,markdown],"total":{"code":4,"files":2}});
+    let filtered = json!({"mode":"lang","rows":[markdown],"total":total});
+    lang_exclusion::check(&before, &filtered, "Rust")?;
+    for broken in [
+        before.clone(),
+        json!({"mode":"lang","rows":[rust],"total":total}),
+        json!({"mode":"lang","rows":[],"total":{"code":0,"files":0}}),
+        json!({"mode":"lang","rows":[markdown],"totals":total}),
+        json!({"mode":"lang","rows":[markdown],"total":{"code":0,"files":1}}),
+        json!({"mode":"lang","rows":[{"language":"Markdown","code":2,"files":1}],"total":total}),
+        json!({"mode":"lang","rows":[markdown,markdown],"total":{"code":4,"files":2}}),
+    ] {
+        assert!(
+            lang_exclusion::check(&before, &broken, "Rust").is_err(),
+            "accepted invalid exclusion: {broken}"
+        );
+    }
+    assert!(lang_exclusion::check(&filtered, &filtered, "Rust").is_err());
+    Ok(())
 }
