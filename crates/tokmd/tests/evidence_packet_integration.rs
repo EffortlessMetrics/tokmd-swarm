@@ -1,9 +1,9 @@
-#![cfg(feature = "analysis")]
-
+#[cfg(feature = "git")]
 mod common;
-#[path = "support/scoped.rs"]
-mod scoped;
 
+#[path = "support/receipt_cmd.rs"]
+mod receipt_cmd;
+use anyhow::Context as _;
 use assert_cmd::Command;
 use predicates::prelude::*;
 use serde_json::Value;
@@ -11,31 +11,37 @@ use tempfile::tempdir;
 
 const EVIDENCE_PACKET_SCHEMA_JSON: &str = include_str!("../schemas/evidence-packet.schema.json");
 
-fn write_sensor_artifacts(root: &std::path::Path, analyze_json: &str) {
+fn write_sensor_artifacts(root: &std::path::Path, analyze_json: &str) -> anyhow::Result<()> {
     let sensor_dir = root.join("sensors").join("tokmd");
-    std::fs::create_dir_all(&sensor_dir).unwrap();
-    std::fs::write(sensor_dir.join("analyze.md"), "# Bun UB analyze\n").unwrap();
-    std::fs::write(sensor_dir.join("analyze.json"), analyze_json).unwrap();
-    std::fs::write(sensor_dir.join("context.md"), "# Context\n").unwrap();
+    std::fs::create_dir_all(&sensor_dir)?;
+    std::fs::write(sensor_dir.join("analyze.md"), "# Bun UB analyze\n")?;
+    std::fs::write(sensor_dir.join("analyze.json"), analyze_json)?;
+    std::fs::write(sensor_dir.join("context.md"), "# Context\n")?;
+
+    Ok(())
 }
 
-fn write_syntax_artifact(root: &std::path::Path) {
+#[cfg(feature = "git")]
+fn write_syntax_artifact(root: &std::path::Path) -> anyhow::Result<()> {
     write_syntax_artifact_with(
         root,
         "complete",
         &[],
         &[],
         &["src/runtime/api/MarkdownObject.rs"],
-    );
+    )?;
+
+    Ok(())
 }
 
+#[cfg(feature = "git")]
 fn write_syntax_artifact_with(
     root: &std::path::Path,
     status: &str,
     warnings: &[&str],
     errors: &[&str],
     paths: &[&str],
-) {
+) -> anyhow::Result<()> {
     write_syntax_artifact_with_receipts(
         root,
         status,
@@ -43,9 +49,12 @@ fn write_syntax_artifact_with(
         errors,
         paths,
         serde_json::json!([]),
-    );
+    )?;
+
+    Ok(())
 }
 
+#[cfg(feature = "git")]
 fn write_syntax_artifact_with_receipts(
     root: &std::path::Path,
     status: &str,
@@ -53,7 +62,7 @@ fn write_syntax_artifact_with_receipts(
     errors: &[&str],
     paths: &[&str],
     receipts: Value,
-) {
+) -> anyhow::Result<()> {
     let sensor_dir = root.join("sensors").join("tokmd");
     std::fs::write(
         sensor_dir.join("syntax.json"),
@@ -66,24 +75,25 @@ fn write_syntax_artifact_with_receipts(
             "errors": errors
         })
         .to_string(),
-    )
-    .unwrap();
+    )?;
+
+    Ok(())
 }
 
-fn init_repo_with_scope() -> tempfile::TempDir {
-    let dir = tempdir().unwrap();
-    common::init_git_repo(dir.path());
+#[cfg(feature = "git")]
+fn init_repo_with_scope() -> anyhow::Result<tempfile::TempDir> {
+    let dir = tempdir()?;
+    common::try_init_git_repo(dir.path())?;
     let scope_dir = dir.path().join("src").join("runtime").join("api");
-    std::fs::create_dir_all(&scope_dir).unwrap();
-    std::fs::write(scope_dir.join("MarkdownObject.rs"), "pub fn old() {}\n").unwrap();
-    common::git_add_commit(dir.path(), "initial");
+    std::fs::create_dir_all(&scope_dir)?;
+    std::fs::write(scope_dir.join("MarkdownObject.rs"), "pub fn old() {}\n")?;
+    common::try_git_add_commit(dir.path(), "initial")?;
     std::fs::write(
         scope_dir.join("MarkdownObject.rs"),
         "pub fn old() {}\npub fn new_boundary() {}\n",
-    )
-    .unwrap();
-    common::git_add_commit(dir.path(), "change api");
-    dir
+    )?;
+    common::try_git_add_commit(dir.path(), "change api")?;
+    Ok(dir)
 }
 
 fn valid_analyze_json(status: &str, warnings: &[&str], preset: &str) -> String {
@@ -100,39 +110,43 @@ fn valid_analyze_json(status: &str, warnings: &[&str], preset: &str) -> String {
     .to_string()
 }
 
-fn read_manifest(root: &std::path::Path) -> Value {
-    serde_json::from_str(
-        &std::fs::read_to_string(root.join("sensors").join("tokmd").join("manifest.json")).unwrap(),
-    )
-    .unwrap()
+fn read_manifest(root: &std::path::Path) -> anyhow::Result<Value> {
+    serde_json::from_str(&std::fs::read_to_string(
+        root.join("sensors").join("tokmd").join("manifest.json"),
+    )?)
+    .context("parse packet manifest")
 }
 
-fn assert_validates_against_schema(manifest: &Value) {
-    let schema: Value = serde_json::from_str(EVIDENCE_PACKET_SCHEMA_JSON).unwrap();
-    let validator = jsonschema::validator_for(&schema).unwrap();
+fn assert_validates_against_schema(manifest: &Value) -> anyhow::Result<()> {
+    let schema: Value = serde_json::from_str(EVIDENCE_PACKET_SCHEMA_JSON)?;
+    let validator = jsonschema::validator_for(&schema).map_err(|err| anyhow::anyhow!("{err}"))?;
     if !validator.is_valid(manifest) {
         let errors: Vec<String> = validator
             .iter_errors(manifest)
             .map(|err| format!("{} at {}", err, err.instance_path()))
             .collect();
-        panic!(
+        anyhow::bail!(
             "evidence packet manifest did not validate:\n{}\n\n{}",
             errors.join("\n"),
-            serde_json::to_string_pretty(manifest).unwrap()
+            serde_json::to_string_pretty(manifest)?
         );
     }
+
+    Ok(())
 }
 
+#[cfg(feature = "git")]
 #[test]
-fn evidence_packet_manifest_complete_when_artifacts_match() {
+fn evidence_packet_manifest_complete_when_artifacts_match() -> anyhow::Result<()> {
     if !common::git_available() {
-        return;
+        eprintln!("Skipping: git not available");
+        return Ok(());
     }
 
-    let dir = init_repo_with_scope();
-    write_sensor_artifacts(dir.path(), &valid_analyze_json("complete", &[], "bun-ub"));
+    let dir = init_repo_with_scope()?;
+    write_sensor_artifacts(dir.path(), &valid_analyze_json("complete", &[], "bun-ub"))?;
 
-    Command::from_std(scoped::command(dir.path()))
+    Command::from_std(receipt_cmd::command(dir.path()))
         .args([
             "evidence-packet",
             "--base",
@@ -145,8 +159,8 @@ fn evidence_packet_manifest_complete_when_artifacts_match() {
         .success()
         .stdout(predicate::str::contains("\"status\": \"complete\""));
 
-    let manifest = read_manifest(dir.path());
-    assert_validates_against_schema(&manifest);
+    let manifest = read_manifest(dir.path())?;
+    assert_validates_against_schema(&manifest)?;
     assert_eq!(manifest["schema"], "tokmd.evidence-packet/v1");
     assert_eq!(manifest["preset"], "bun-ub");
     assert_eq!(manifest["base"], "main");
@@ -159,29 +173,34 @@ fn evidence_packet_manifest_complete_when_artifacts_match() {
     );
     assert!(manifest["artifacts"].get("syntax_json").is_none());
     assert!(
-        manifest["non_claims"][0]
-            .as_str()
-            .unwrap()
+        manifest
+            .pointer("/non_claims/0")
+            .and_then(Value::as_str)
+            .context("missing non-claim")?
             .contains("does not prove UB exists or is absent")
     );
-    assert!(manifest["reproduce"].as_array().unwrap().iter().any(|cmd| {
-        cmd.as_str()
-            .unwrap()
-            .contains("tokmd analyze --preset bun-ub --format json")
-    }));
+    assert!(
+        strings(&manifest, "reproduce")?
+            .iter()
+            .any(|cmd| { cmd.contains("tokmd analyze --preset bun-ub --format json") })
+    );
+
+    Ok(())
 }
 
+#[cfg(feature = "git")]
 #[test]
-fn evidence_packet_manifest_records_optional_syntax_artifact() {
+fn evidence_packet_manifest_records_optional_syntax_artifact() -> anyhow::Result<()> {
     if !common::git_available() {
-        return;
+        eprintln!("Skipping: git not available");
+        return Ok(());
     }
 
-    let dir = init_repo_with_scope();
-    write_sensor_artifacts(dir.path(), &valid_analyze_json("complete", &[], "bun-ub"));
-    write_syntax_artifact(dir.path());
+    let dir = init_repo_with_scope()?;
+    write_sensor_artifacts(dir.path(), &valid_analyze_json("complete", &[], "bun-ub"))?;
+    write_syntax_artifact(dir.path())?;
 
-    Command::from_std(scoped::command(dir.path()))
+    Command::from_std(receipt_cmd::command(dir.path()))
         .args([
             "evidence-packet",
             "--base",
@@ -194,29 +213,31 @@ fn evidence_packet_manifest_records_optional_syntax_artifact() {
         .success()
         .stdout(predicate::str::contains("\"status\": \"complete\""));
 
-    let manifest = read_manifest(dir.path());
-    assert_validates_against_schema(&manifest);
+    let manifest = read_manifest(dir.path())?;
+    assert_validates_against_schema(&manifest)?;
     assert_eq!(
         manifest["artifacts"]["syntax_json"],
         "sensors/tokmd/syntax.json"
     );
     assert!(
-        manifest["reproduce"]
-            .as_array()
-            .unwrap()
+        strings(&manifest, "reproduce")?
             .iter()
-            .any(|cmd| { cmd.as_str().unwrap().contains("tokmd syntax --no-progress") })
+            .any(|cmd| { cmd.contains("tokmd syntax --no-progress") })
     );
+
+    Ok(())
 }
 
+#[cfg(feature = "git")]
 #[test]
-fn evidence_packet_manifest_ranks_syntax_review_signals() {
+fn evidence_packet_manifest_ranks_syntax_review_signals() -> anyhow::Result<()> {
     if !common::git_available() {
-        return;
+        eprintln!("Skipping: git not available");
+        return Ok(());
     }
 
-    let dir = init_repo_with_scope();
-    write_sensor_artifacts(dir.path(), &valid_analyze_json("complete", &[], "bun-ub"));
+    let dir = init_repo_with_scope()?;
+    write_sensor_artifacts(dir.path(), &valid_analyze_json("complete", &[], "bun-ub"))?;
     write_syntax_artifact_with_receipts(
         dir.path(),
         "complete",
@@ -248,9 +269,9 @@ fn evidence_packet_manifest_ranks_syntax_review_signals() {
                 ]
             }
         ]),
-    );
+    )?;
 
-    Command::from_std(scoped::command(dir.path()))
+    Command::from_std(receipt_cmd::command(dir.path()))
         .args([
             "evidence-packet",
             "--base",
@@ -263,10 +284,14 @@ fn evidence_packet_manifest_ranks_syntax_review_signals() {
         .success()
         .stdout(predicate::str::contains("\"review_priority\""));
 
-    let manifest = read_manifest(dir.path());
-    assert_validates_against_schema(&manifest);
+    let manifest = read_manifest(dir.path())?;
+    assert_validates_against_schema(&manifest)?;
     assert_eq!(manifest["status"], "complete");
-    let items = manifest["review_priority"].as_array().unwrap();
+    let items = manifest
+        .get("review_priority")
+        .context("missing review_priority")?
+        .as_array()
+        .context("expected an array")?;
     assert_eq!(items.len(), 2);
     assert_eq!(items[0]["rank"], 1);
     assert_eq!(items[0]["category"], "panic_seam");
@@ -278,25 +303,29 @@ fn evidence_packet_manifest_ranks_syntax_review_signals() {
     );
     assert_eq!(items[1]["rank"], 2);
     assert_eq!(items[1]["category"], "public_surface");
+
+    Ok(())
 }
 
+#[cfg(feature = "git")]
 #[test]
-fn evidence_packet_manifest_preserves_syntax_warnings_as_partial() {
+fn evidence_packet_manifest_preserves_syntax_warnings_as_partial() -> anyhow::Result<()> {
     if !common::git_available() {
-        return;
+        eprintln!("Skipping: git not available");
+        return Ok(());
     }
 
-    let dir = init_repo_with_scope();
-    write_sensor_artifacts(dir.path(), &valid_analyze_json("complete", &[], "bun-ub"));
+    let dir = init_repo_with_scope()?;
+    write_sensor_artifacts(dir.path(), &valid_analyze_json("complete", &[], "bun-ub"))?;
     write_syntax_artifact_with(
         dir.path(),
         "partial",
         &["parser recovered with syntax errors"],
         &[],
         &["src/runtime/api/MarkdownObject.rs"],
-    );
+    )?;
 
-    Command::from_std(scoped::command(dir.path()))
+    Command::from_std(receipt_cmd::command(dir.path()))
         .args([
             "evidence-packet",
             "--base",
@@ -309,39 +338,35 @@ fn evidence_packet_manifest_preserves_syntax_warnings_as_partial() {
         .success()
         .stdout(predicate::str::contains("\"status\": \"partial\""));
 
-    let manifest = read_manifest(dir.path());
-    assert_validates_against_schema(&manifest);
+    let manifest = read_manifest(dir.path())?;
+    assert_validates_against_schema(&manifest)?;
     assert_eq!(manifest["status"], "partial");
-    let warnings = manifest["warnings"].as_array().unwrap();
-    assert!(
-        warnings
-            .iter()
-            .any(|w| w == "syntax_json status is partial")
-    );
-    assert!(
-        warnings
-            .iter()
-            .any(|w| { w == "syntax_json warning: parser recovered with syntax errors" })
-    );
+    let warnings = strings(&manifest, "warnings")?;
+    assert!(warnings.contains(&"syntax_json status is partial"));
+    assert!(warnings.contains(&"syntax_json warning: parser recovered with syntax errors"));
+
+    Ok(())
 }
 
+#[cfg(feature = "git")]
 #[test]
-fn evidence_packet_manifest_preserves_failed_syntax_artifact_as_partial() {
+fn evidence_packet_manifest_preserves_failed_syntax_artifact_as_partial() -> anyhow::Result<()> {
     if !common::git_available() {
-        return;
+        eprintln!("Skipping: git not available");
+        return Ok(());
     }
 
-    let dir = init_repo_with_scope();
-    write_sensor_artifacts(dir.path(), &valid_analyze_json("complete", &[], "bun-ub"));
+    let dir = init_repo_with_scope()?;
+    write_sensor_artifacts(dir.path(), &valid_analyze_json("complete", &[], "bun-ub"))?;
     write_syntax_artifact_with(
         dir.path(),
         "failed",
         &[],
         &["parser unavailable for language"],
         &["src/runtime/api/MarkdownObject.rs"],
-    );
+    )?;
 
-    Command::from_std(scoped::command(dir.path()))
+    Command::from_std(receipt_cmd::command(dir.path()))
         .args([
             "evidence-packet",
             "--base",
@@ -354,45 +379,49 @@ fn evidence_packet_manifest_preserves_failed_syntax_artifact_as_partial() {
         .success()
         .stdout(predicate::str::contains("\"status\": \"partial\""));
 
-    let manifest = read_manifest(dir.path());
-    assert_validates_against_schema(&manifest);
+    let manifest = read_manifest(dir.path())?;
+    assert_validates_against_schema(&manifest)?;
     assert_eq!(manifest["status"], "partial");
     assert_eq!(
         manifest["artifacts"]["syntax_json"],
         "sensors/tokmd/syntax.json"
     );
-    let warnings = manifest["warnings"].as_array().unwrap();
+    let warnings = strings(&manifest, "warnings")?;
     assert!(
-        warnings.iter().any(|w| w == "syntax_json status is failed"),
+        warnings.contains(&"syntax_json status is failed"),
         "failed syntax status should be explicit: {warnings:?}"
     );
     assert!(
-        warnings
-            .iter()
-            .any(|w| w == "syntax_json error: parser unavailable for language"),
+        warnings.contains(&"syntax_json error: parser unavailable for language"),
         "syntax errors should be preserved in packet warnings: {warnings:?}"
     );
     assert!(
-        manifest["errors"].as_array().unwrap().is_empty(),
+        manifest["errors"]
+            .as_array()
+            .context("expected array")?
+            .is_empty(),
         "advisory syntax failure should not make required analyze/context evidence invalid"
     );
+
+    Ok(())
 }
 
+#[cfg(feature = "git")]
 #[test]
-fn evidence_packet_manifest_preserves_malformed_syntax_artifact_as_partial() {
+fn evidence_packet_manifest_preserves_malformed_syntax_artifact_as_partial() -> anyhow::Result<()> {
     if !common::git_available() {
-        return;
+        eprintln!("Skipping: git not available");
+        return Ok(());
     }
 
-    let dir = init_repo_with_scope();
-    write_sensor_artifacts(dir.path(), &valid_analyze_json("complete", &[], "bun-ub"));
+    let dir = init_repo_with_scope()?;
+    write_sensor_artifacts(dir.path(), &valid_analyze_json("complete", &[], "bun-ub"))?;
     std::fs::write(
         dir.path().join("sensors").join("tokmd").join("syntax.json"),
         "{not json",
-    )
-    .unwrap();
+    )?;
 
-    Command::from_std(scoped::command(dir.path()))
+    Command::from_std(receipt_cmd::command(dir.path()))
         .args([
             "evidence-packet",
             "--base",
@@ -405,41 +434,41 @@ fn evidence_packet_manifest_preserves_malformed_syntax_artifact_as_partial() {
         .success()
         .stdout(predicate::str::contains("\"status\": \"partial\""));
 
-    let manifest = read_manifest(dir.path());
-    assert_validates_against_schema(&manifest);
+    let manifest = read_manifest(dir.path())?;
+    assert_validates_against_schema(&manifest)?;
     assert_eq!(manifest["status"], "partial");
     assert_eq!(
         manifest["artifacts"]["syntax_json"],
         "sensors/tokmd/syntax.json"
     );
     assert!(
-        manifest["warnings"]
-            .as_array()
-            .unwrap()
+        strings(&manifest, "warnings")?
             .iter()
-            .any(|warning| {
-                warning
-                    .as_str()
-                    .unwrap()
-                    .contains("failed to parse syntax_json")
-            })
+            .any(|warning| { warning.contains("failed to parse syntax_json") })
     );
     assert!(
-        manifest["errors"].as_array().unwrap().is_empty(),
+        manifest["errors"]
+            .as_array()
+            .context("expected array")?
+            .is_empty(),
         "malformed optional syntax evidence should degrade the packet without hiding required artifact validity"
     );
+
+    Ok(())
 }
 
+#[cfg(feature = "git")]
 #[test]
-fn evidence_packet_manifest_warns_for_explicit_missing_syntax_artifact() {
+fn evidence_packet_manifest_warns_for_explicit_missing_syntax_artifact() -> anyhow::Result<()> {
     if !common::git_available() {
-        return;
+        eprintln!("Skipping: git not available");
+        return Ok(());
     }
 
-    let dir = init_repo_with_scope();
-    write_sensor_artifacts(dir.path(), &valid_analyze_json("complete", &[], "bun-ub"));
+    let dir = init_repo_with_scope()?;
+    write_sensor_artifacts(dir.path(), &valid_analyze_json("complete", &[], "bun-ub"))?;
 
-    Command::from_std(scoped::command(dir.path()))
+    Command::from_std(receipt_cmd::command(dir.path()))
         .args([
             "evidence-packet",
             "--base",
@@ -454,33 +483,37 @@ fn evidence_packet_manifest_warns_for_explicit_missing_syntax_artifact() {
         .success()
         .stdout(predicate::str::contains("\"status\": \"partial\""));
 
-    let manifest = read_manifest(dir.path());
-    assert_validates_against_schema(&manifest);
+    let manifest = read_manifest(dir.path())?;
+    assert_validates_against_schema(&manifest)?;
     assert_eq!(manifest["status"], "partial");
     assert_eq!(
         manifest["artifacts"]["syntax_json"],
         "sensors/tokmd/syntax.json"
     );
-    assert!(manifest["warnings"].as_array().unwrap().iter().any(|err| {
-        err.as_str()
-            .unwrap()
-            .contains("optional artifact syntax_json missing")
-    }));
+    assert!(
+        strings(&manifest, "warnings")?
+            .iter()
+            .any(|err| { err.contains("optional artifact syntax_json missing") })
+    );
+
+    Ok(())
 }
 
+#[cfg(feature = "git")]
 #[test]
-fn evidence_packet_manifest_partial_preserves_analyze_warnings() {
+fn evidence_packet_manifest_partial_preserves_analyze_warnings() -> anyhow::Result<()> {
     if !common::git_available() {
-        return;
+        eprintln!("Skipping: git not available");
+        return Ok(());
     }
 
-    let dir = init_repo_with_scope();
+    let dir = init_repo_with_scope()?;
     write_sensor_artifacts(
         dir.path(),
         &valid_analyze_json("partial", &["git scan failed: sample"], "bun-ub"),
-    );
+    )?;
 
-    Command::from_std(scoped::command(dir.path()))
+    Command::from_std(receipt_cmd::command(dir.path()))
         .args([
             "evidence-packet",
             "--base",
@@ -493,65 +526,82 @@ fn evidence_packet_manifest_partial_preserves_analyze_warnings() {
         .success()
         .stdout(predicate::str::contains("\"status\": \"partial\""));
 
-    let manifest = read_manifest(dir.path());
+    let manifest = read_manifest(dir.path())?;
     assert_eq!(manifest["status"], "partial");
-    let warnings = manifest["warnings"].as_array().unwrap();
-    assert!(
-        warnings
-            .iter()
-            .any(|w| w == "analyze.json status is partial")
-    );
-    assert!(warnings.iter().any(|w| w == "git scan failed: sample"));
+    let warnings = strings(&manifest, "warnings")?;
+    assert!(warnings.contains(&"analyze.json status is partial"));
+    assert!(warnings.contains(&"git scan failed: sample"));
+
+    Ok(())
 }
 
+#[cfg(feature = "git")]
 #[test]
-fn evidence_packet_manifest_failed_when_required_artifact_missing() {
+fn evidence_packet_manifest_failed_when_required_artifact_missing() -> anyhow::Result<()> {
     if !common::git_available() {
-        return;
+        eprintln!("Skipping: git not available");
+        return Ok(());
     }
-
-    let dir = init_repo_with_scope();
-    let sensor_dir = dir.path().join("sensors").join("tokmd");
-    std::fs::create_dir_all(&sensor_dir).unwrap();
-    std::fs::write(
-        sensor_dir.join("analyze.json"),
-        valid_analyze_json("complete", &[], "bun-ub"),
-    )
-    .unwrap();
-
-    Command::from_std(scoped::command(dir.path()))
-        .args([
-            "evidence-packet",
-            "--base",
-            "main",
-            "--head",
-            "HEAD",
-            "src/runtime/api/MarkdownObject.rs",
-        ])
-        .assert()
-        .failure()
-        .stderr(predicate::str::contains("evidence packet failed"));
-
-    let manifest = read_manifest(dir.path());
-    assert_validates_against_schema(&manifest);
-    assert_eq!(manifest["status"], "failed");
-    assert!(manifest["errors"].as_array().unwrap().iter().any(|err| {
-        err.as_str()
-            .unwrap()
-            .contains("required artifact analyze_md missing")
-    }));
+    let dir = init_repo_with_scope()?;
+    let root = dir.path();
+    let analyze = ("analyze.md", "analyze_md");
+    let context = ("context.md", "context_md");
+    let both = [analyze, context];
+    for missing in [
+        std::slice::from_ref(&analyze),
+        std::slice::from_ref(&context),
+        both.as_slice(),
+    ] {
+        write_sensor_artifacts(root, &valid_analyze_json("complete", &[], "bun-ub"))?;
+        for (file, _) in missing {
+            std::fs::remove_file(root.join("sensors/tokmd").join(file))?;
+        }
+        let result = Command::from_std(receipt_cmd::command(root))
+            .args([
+                "evidence-packet",
+                "--base",
+                "main",
+                "--head",
+                "HEAD",
+                "src/runtime/api/MarkdownObject.rs",
+            ])
+            .assert()
+            .failure()
+            .stderr(predicate::str::contains("evidence packet failed"));
+        let manifest = read_manifest(root)?;
+        assert_eq!(
+            serde_json::from_slice::<Value>(&result.get_output().stdout)?,
+            manifest
+        );
+        assert_validates_against_schema(&manifest)?;
+        assert_eq!(manifest["status"], "failed");
+        let errors = strings(&manifest, "errors")?;
+        assert_eq!(errors.len(), missing.len());
+        for (file, label) in missing {
+            let expected = format!("required artifact {label} missing: ");
+            assert!(
+                errors
+                    .iter()
+                    .any(|err| err.starts_with(&expected) && err.ends_with(file)),
+                "expected {expected}{file}, got {errors:?}"
+            );
+        }
+    }
+    Ok(())
 }
 
+#[cfg(feature = "git")]
 #[test]
-fn evidence_packet_manifest_failed_when_analyze_preset_mismatches() {
+fn evidence_packet_manifest_failed_when_analyze_preset_mismatches() -> anyhow::Result<()> {
     if !common::git_available() {
-        return;
+        eprintln!("Skipping: git not available");
+        return Ok(());
     }
 
-    let dir = init_repo_with_scope();
-    write_sensor_artifacts(dir.path(), &valid_analyze_json("complete", &[], "receipt"));
+    let dir = init_repo_with_scope()?;
+    write_sensor_artifacts(dir.path(), &valid_analyze_json("complete", &[], "receipt"))?;
 
-    Command::from_std(scoped::command(dir.path()))
+    Command::from_std(receipt_cmd::command(dir.path()))
         .args([
             "evidence-packet",
             "--base",
@@ -564,29 +614,33 @@ fn evidence_packet_manifest_failed_when_analyze_preset_mismatches() {
         .failure()
         .stderr(predicate::str::contains("preset 'receipt'"));
 
-    let manifest = read_manifest(dir.path());
+    let manifest = read_manifest(dir.path())?;
     assert_eq!(manifest["status"], "failed");
-    assert!(manifest["errors"].as_array().unwrap().iter().any(|err| {
-        err.as_str()
-            .unwrap()
-            .contains("does not match requested preset")
-    }));
+    assert!(
+        strings(&manifest, "errors")?
+            .iter()
+            .any(|err| { err.contains("does not match requested preset") })
+    );
+
+    Ok(())
 }
 
+#[cfg(feature = "git")]
 #[test]
-fn evidence_packet_manifest_failed_when_analyze_json_is_utf16le() {
+fn evidence_packet_manifest_failed_when_analyze_json_is_utf16le() -> anyhow::Result<()> {
     if !common::git_available() {
-        return;
+        eprintln!("Skipping: git not available");
+        return Ok(());
     }
 
-    let dir = init_repo_with_scope();
+    let dir = init_repo_with_scope()?;
     let sensor_dir = dir.path().join("sensors").join("tokmd");
-    std::fs::create_dir_all(&sensor_dir).unwrap();
-    std::fs::write(sensor_dir.join("analyze.md"), "# Bun UB analyze\n").unwrap();
-    std::fs::write(sensor_dir.join("context.md"), "# Context\n").unwrap();
-    std::fs::write(sensor_dir.join("analyze.json"), [0xFF_u8, 0xFE, b'{', b'}']).unwrap();
+    std::fs::create_dir_all(&sensor_dir)?;
+    std::fs::write(sensor_dir.join("analyze.md"), "# Bun UB analyze\n")?;
+    std::fs::write(sensor_dir.join("context.md"), "# Context\n")?;
+    std::fs::write(sensor_dir.join("analyze.json"), [0xFF_u8, 0xFE, b'{', b'}'])?;
 
-    Command::from_std(scoped::command(dir.path()))
+    Command::from_std(receipt_cmd::command(dir.path()))
         .args([
             "evidence-packet",
             "--base",
@@ -599,25 +653,37 @@ fn evidence_packet_manifest_failed_when_analyze_json_is_utf16le() {
         .failure()
         .stderr(predicate::str::contains("evidence packet failed"));
 
-    let manifest = read_manifest(dir.path());
+    let manifest = read_manifest(dir.path())?;
     assert_eq!(manifest["status"], "failed");
-    assert!(manifest["errors"].as_array().unwrap().iter().any(|err| {
-        err.as_str().unwrap().contains("UTF-16LE") && err.as_str().unwrap().contains("PowerShell")
-    }));
+    assert!(
+        strings(&manifest, "errors")?
+            .iter()
+            .any(|err| { err.contains("UTF-16LE") && err.contains("PowerShell") })
+    );
+
+    Ok(())
 }
 
+#[cfg(feature = "git")]
 #[test]
 fn custom_index_names_are_replaceable_and_stdout_matches_disk() -> anyhow::Result<()> {
     if !common::git_available() {
+        eprintln!("Skipping: git not available");
         return Ok(());
     }
-    let dir = init_repo_with_scope();
+    let dir = init_repo_with_scope()?;
     let root = dir.path();
-    write_sensor_artifacts(root, &valid_analyze_json("complete", &[], "bun-ub"));
+    write_sensor_artifacts(root, &valid_analyze_json("complete", &[], "bun-ub"))?;
     let base = root.join("sensors/tokmd");
     let output = base.join("custom index.json");
-    for _ in 0..2 {
-        let result = Command::from_std(scoped::command(root))
+    for status in ["complete", "complete", "partial"] {
+        if status == "partial" {
+            write_sensor_artifacts(
+                root,
+                &valid_analyze_json("partial", &["second revision"], "bun-ub"),
+            )?;
+        }
+        let result = Command::from_std(receipt_cmd::command(root))
             .args([
                 "evidence-packet",
                 "--base",
@@ -631,22 +697,36 @@ fn custom_index_names_are_replaceable_and_stdout_matches_disk() -> anyhow::Resul
             .assert()
             .success();
         assert_eq!(std::fs::read(&output)?, result.get_output().stdout);
+        let fresh: Value = serde_json::from_slice(&result.get_output().stdout)?;
+        assert_eq!(fresh["status"], status);
+        assert_eq!(
+            strings(&fresh, "warnings")?.contains(&"second revision"),
+            status == "partial"
+        );
         assert!(!base.join(".tokmd-bundle-stage").try_exists()?);
     }
     Ok(())
 }
 
+#[cfg(feature = "git")]
 #[test]
 fn a_complete_packet_can_be_indexed_under_the_public_name_owner_lock() -> anyhow::Result<()> {
     if !common::git_available() {
+        eprintln!("Skipping: git not available");
         return Ok(());
     }
-    let dir = init_repo_with_scope();
+    let dir = init_repo_with_scope()?;
     let root = dir.path();
-    write_sensor_artifacts(root, &valid_analyze_json("complete", &[], "bun-ub"));
+    write_sensor_artifacts(root, &valid_analyze_json("complete", &[], "bun-ub"))?;
     let name = "sensors/tokmd/owner.lock";
-    for _ in 0..2 {
-        let result = Command::from_std(scoped::command(root))
+    for status in ["complete", "complete", "partial"] {
+        if status == "partial" {
+            write_sensor_artifacts(
+                root,
+                &valid_analyze_json("partial", &["second revision"], "bun-ub"),
+            )?;
+        }
+        let result = Command::from_std(receipt_cmd::command(root))
             .args([
                 "evidence-packet",
                 "--base",
@@ -663,10 +743,11 @@ fn a_complete_packet_can_be_indexed_under_the_public_name_owner_lock() -> anyhow
         let bytes = std::fs::read(root.join(name))?;
         assert_eq!(bytes, result.get_output().stdout);
         let manifest: Value = serde_json::from_slice(&bytes)?;
-        assert_validates_against_schema(&manifest);
+        assert_validates_against_schema(&manifest)?;
+        assert_eq!(manifest.get("status").and_then(Value::as_str), Some(status));
         assert_eq!(
-            manifest.get("status").and_then(Value::as_str),
-            Some("complete")
+            strings(&manifest, "warnings")?.contains(&"second revision"),
+            status == "partial"
         );
         assert!(
             !root
@@ -674,5 +755,48 @@ fn a_complete_packet_can_be_indexed_under_the_public_name_owner_lock() -> anyhow
                 .try_exists()?
         );
     }
+    Ok(())
+}
+
+#[cfg(feature = "git")]
+fn strings<'a>(manifest: &'a Value, key: &str) -> anyhow::Result<Vec<&'a str>> {
+    manifest
+        .get(key)
+        .and_then(Value::as_array)
+        .with_context(|| format!("missing {key}"))?
+        .iter()
+        .map(|s| s.as_str().with_context(|| format!("non-string in {key}")))
+        .collect()
+}
+
+#[cfg(not(feature = "git"))]
+#[test]
+fn indexing_without_git_reports_unverified_revisions() -> anyhow::Result<()> {
+    let dir = tempdir()?;
+    let root = dir.path();
+    write_sensor_artifacts(root, &valid_analyze_json("complete", &[], "bun-ub"))?;
+    let result = Command::from_std(receipt_cmd::command(root))
+        .args([
+            "evidence-packet",
+            "--base",
+            "main",
+            "--head",
+            "HEAD",
+            "src/runtime/api/MarkdownObject.rs",
+        ])
+        .assert()
+        .failure()
+        .stderr(predicate::str::contains("evidence packet failed"));
+    let manifest = read_manifest(root)?;
+    assert_eq!(
+        serde_json::from_slice::<Value>(&result.get_output().stdout)?,
+        manifest
+    );
+    assert_validates_against_schema(&manifest)?;
+    assert_eq!(manifest["status"], "failed");
+    assert_eq!(
+        manifest["errors"],
+        serde_json::json!(["base/head validation requires the tokmd git feature"])
+    );
     Ok(())
 }

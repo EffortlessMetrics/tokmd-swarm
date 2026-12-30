@@ -5,12 +5,19 @@
 #![cfg(feature = "git")]
 mod common;
 
+#[path = "support/receipt_cmd.rs"]
+mod receipt_cmd;
+use anyhow::Context as _;
 use assert_cmd::Command;
 use predicates::prelude::*;
 use serde_json::Value;
 
 fn tokmd() -> Command {
-    Command::new(env!("CARGO_BIN_EXE_tokmd"))
+    let mut command = receipt_cmd::command(std::path::Path::new(env!("CARGO_MANIFEST_DIR")));
+    command
+        .env_remove("TOKMD_GIT_BASE_REF")
+        .env_remove("GITHUB_BASE_REF");
+    Command::from_std(command)
 }
 
 // ---------------------------------------------------------------------------
@@ -35,6 +42,7 @@ fn cockpit_help_shows_expected_flags() {
 #[test]
 fn cockpit_json_has_schema_version_and_mode() -> anyhow::Result<()> {
     if !common::git_available() {
+        eprintln!("Skipping: git not available");
         return Ok(());
     }
 
@@ -48,12 +56,11 @@ fn cockpit_json_has_schema_version_and_mode() -> anyhow::Result<()> {
         .args([
             "cockpit", "--base", "main", "--head", "HEAD", "--format", "json",
         ])
-        .output()
-        .unwrap();
+        .output()?;
 
     assert!(output.status.success(), "tokmd failed: {output:?}");
 
-    let json: Value = serde_json::from_slice(&output.stdout).expect("valid JSON");
+    let json: Value = serde_json::from_slice(&output.stdout).context("valid JSON")?;
     assert!(json["schema_version"].is_number());
     assert_eq!(json["mode"], "cockpit");
     Ok(())
@@ -62,6 +69,7 @@ fn cockpit_json_has_schema_version_and_mode() -> anyhow::Result<()> {
 #[test]
 fn cockpit_json_has_change_surface() -> anyhow::Result<()> {
     if !common::git_available() {
+        eprintln!("Skipping: git not available");
         return Ok(());
     }
 
@@ -76,13 +84,14 @@ fn cockpit_json_has_change_surface() -> anyhow::Result<()> {
     let output = tokmd()
         .current_dir(dir.path())
         .args(["cockpit", "--base", "main", "--format", "json"])
-        .output()
-        .unwrap();
+        .output()?;
 
     assert!(output.status.success(), "tokmd failed: {output:?}");
 
-    let json: Value = serde_json::from_slice(&output.stdout).unwrap();
-    let cs = &json["change_surface"];
+    let json: Value = serde_json::from_slice(&output.stdout)?;
+    let cs = json
+        .get("change_surface")
+        .context("missing change_surface")?;
     assert!(cs.is_object(), "change_surface should be present");
     assert!(cs["commits"].is_number());
     assert!(cs["files_changed"].is_number());
@@ -94,6 +103,7 @@ fn cockpit_json_has_change_surface() -> anyhow::Result<()> {
 #[test]
 fn cockpit_json_has_composition() -> anyhow::Result<()> {
     if !common::git_available() {
+        eprintln!("Skipping: git not available");
         return Ok(());
     }
 
@@ -105,12 +115,11 @@ fn cockpit_json_has_composition() -> anyhow::Result<()> {
     let output = tokmd()
         .current_dir(dir.path())
         .args(["cockpit", "--base", "main", "--format", "json"])
-        .output()
-        .unwrap();
+        .output()?;
 
     assert!(output.status.success(), "tokmd failed: {output:?}");
 
-    let json: Value = serde_json::from_slice(&output.stdout).unwrap();
+    let json: Value = serde_json::from_slice(&output.stdout)?;
     assert!(json["composition"].is_object());
     assert!(json["composition"]["code_pct"].is_number());
     Ok(())
@@ -119,6 +128,7 @@ fn cockpit_json_has_composition() -> anyhow::Result<()> {
 #[test]
 fn cockpit_json_has_evidence_gates() -> anyhow::Result<()> {
     if !common::git_available() {
+        eprintln!("Skipping: git not available");
         return Ok(());
     }
 
@@ -130,12 +140,11 @@ fn cockpit_json_has_evidence_gates() -> anyhow::Result<()> {
     let output = tokmd()
         .current_dir(dir.path())
         .args(["cockpit", "--base", "main", "--format", "json"])
-        .output()
-        .unwrap();
+        .output()?;
 
     assert!(output.status.success(), "tokmd failed: {output:?}");
 
-    let json: Value = serde_json::from_slice(&output.stdout).unwrap();
+    let json: Value = serde_json::from_slice(&output.stdout)?;
     assert!(json["evidence"].is_object(), "evidence should be present");
     assert!(
         json["evidence"]["overall_status"].is_string(),
@@ -147,6 +156,7 @@ fn cockpit_json_has_evidence_gates() -> anyhow::Result<()> {
 #[test]
 fn cockpit_json_has_review_plan() -> anyhow::Result<()> {
     if !common::git_available() {
+        eprintln!("Skipping: git not available");
         return Ok(());
     }
 
@@ -161,12 +171,11 @@ fn cockpit_json_has_review_plan() -> anyhow::Result<()> {
     let output = tokmd()
         .current_dir(dir.path())
         .args(["cockpit", "--base", "main", "--format", "json"])
-        .output()
-        .unwrap();
+        .output()?;
 
     assert!(output.status.success(), "tokmd failed: {output:?}");
 
-    let json: Value = serde_json::from_slice(&output.stdout).unwrap();
+    let json: Value = serde_json::from_slice(&output.stdout)?;
     assert!(
         json["review_plan"].is_array(),
         "review_plan should be present"
@@ -177,6 +186,7 @@ fn cockpit_json_has_review_plan() -> anyhow::Result<()> {
 #[test]
 fn cockpit_json_has_contracts() -> anyhow::Result<()> {
     if !common::git_available() {
+        eprintln!("Skipping: git not available");
         return Ok(());
     }
 
@@ -188,12 +198,11 @@ fn cockpit_json_has_contracts() -> anyhow::Result<()> {
     let output = tokmd()
         .current_dir(dir.path())
         .args(["cockpit", "--base", "main", "--format", "json"])
-        .output()
-        .unwrap();
+        .output()?;
 
     assert!(output.status.success(), "tokmd failed: {output:?}");
 
-    let json: Value = serde_json::from_slice(&output.stdout).unwrap();
+    let json: Value = serde_json::from_slice(&output.stdout)?;
     assert!(json["contracts"].is_object(), "contracts should be present");
     Ok(())
 }
@@ -205,6 +214,7 @@ fn cockpit_json_has_contracts() -> anyhow::Result<()> {
 #[test]
 fn cockpit_md_has_expected_sections() -> anyhow::Result<()> {
     if !common::git_available() {
+        eprintln!("Skipping: git not available");
         return Ok(());
     }
 
@@ -216,12 +226,11 @@ fn cockpit_md_has_expected_sections() -> anyhow::Result<()> {
     let output = tokmd()
         .current_dir(dir.path())
         .args(["cockpit", "--base", "main", "--format", "md"])
-        .output()
-        .unwrap();
+        .output()?;
 
     assert!(output.status.success(), "tokmd failed: {output:?}");
 
-    let stdout = String::from_utf8(output.stdout).unwrap();
+    let stdout = String::from_utf8(output.stdout)?;
     assert!(
         stdout.contains("## Glass Cockpit"),
         "missing Glass Cockpit header"
@@ -243,6 +252,7 @@ fn cockpit_md_has_expected_sections() -> anyhow::Result<()> {
 #[test]
 fn cockpit_sections_has_markers() -> anyhow::Result<()> {
     if !common::git_available() {
+        eprintln!("Skipping: git not available");
         return Ok(());
     }
 
@@ -254,12 +264,11 @@ fn cockpit_sections_has_markers() -> anyhow::Result<()> {
     let output = tokmd()
         .current_dir(dir.path())
         .args(["cockpit", "--base", "main", "--format", "sections"])
-        .output()
-        .unwrap();
+        .output()?;
 
     assert!(output.status.success(), "tokmd failed: {output:?}");
 
-    let stdout = String::from_utf8(output.stdout).unwrap();
+    let stdout = String::from_utf8(output.stdout)?;
     assert!(stdout.contains("<!-- SECTION:COCKPIT -->"));
     assert!(stdout.contains("<!-- SECTION:REVIEW_PLAN -->"));
     assert!(stdout.contains("<!-- SECTION:RECEIPTS -->"));
@@ -273,6 +282,7 @@ fn cockpit_sections_has_markers() -> anyhow::Result<()> {
 #[test]
 fn cockpit_output_file_creates_json() -> anyhow::Result<()> {
     if !common::git_available() {
+        eprintln!("Skipping: git not available");
         return Ok(());
     }
 
@@ -287,14 +297,13 @@ fn cockpit_output_file_creates_json() -> anyhow::Result<()> {
         .current_dir(dir.path())
         .args(["cockpit", "--base", "main", "--output"])
         .arg(&output_file)
-        .output()
-        .unwrap();
+        .output()?;
 
     assert!(result.status.success(), "tokmd failed: {result:?}");
 
     assert!(output_file.exists(), "output file should be created");
-    let content = std::fs::read_to_string(&output_file).unwrap();
-    let json: Value = serde_json::from_str(&content).expect("valid JSON in output file");
+    let content = std::fs::read_to_string(&output_file)?;
+    let json: Value = serde_json::from_str(&content).context("valid JSON in output file")?;
     assert!(json["schema_version"].is_number());
     Ok(())
 }
@@ -306,6 +315,7 @@ fn cockpit_output_file_creates_json() -> anyhow::Result<()> {
 #[test]
 fn cockpit_base_from_env_var() -> anyhow::Result<()> {
     if !common::git_available() {
+        eprintln!("Skipping: git not available");
         return Ok(());
     }
 
@@ -314,17 +324,19 @@ fn cockpit_base_from_env_var() -> anyhow::Result<()> {
         &[("src/lib.rs", "fn main() { }\n")],
     )?;
 
+    common::run_git(dir.path(), &["branch", "-m", "main", "fixture-base"])?;
     let output = tokmd()
         .current_dir(dir.path())
-        .env("TOKMD_GIT_BASE_REF", "main")
+        .env("TOKMD_GIT_BASE_REF", "fixture-base")
         .args(["cockpit", "--format", "json"])
-        .output()
-        .unwrap();
+        .output()?;
 
     assert!(output.status.success(), "tokmd failed: {output:?}");
 
-    let json: Value = serde_json::from_slice(&output.stdout).expect("valid JSON");
-    assert!(json["schema_version"].is_number());
+    let json: Value = serde_json::from_slice(&output.stdout).context("valid JSON")?;
+    assert_eq!(json["schema_version"], 3);
+    assert_eq!(json["base_ref"], "fixture-base");
+    assert_eq!(json["change_surface"]["files_changed"], 1);
     Ok(())
 }
 
@@ -335,6 +347,7 @@ fn cockpit_base_from_env_var() -> anyhow::Result<()> {
 #[test]
 fn cockpit_change_surface_files_changed_matches() -> anyhow::Result<()> {
     if !common::git_available() {
+        eprintln!("Skipping: git not available");
         return Ok(());
     }
 
@@ -349,19 +362,14 @@ fn cockpit_change_surface_files_changed_matches() -> anyhow::Result<()> {
     let output = tokmd()
         .current_dir(dir.path())
         .args(["cockpit", "--base", "main", "--format", "json"])
-        .output()
-        .unwrap();
+        .output()?;
 
     assert!(output.status.success(), "tokmd failed: {output:?}");
 
-    let json: Value = serde_json::from_slice(&output.stdout).unwrap();
-    let files_changed = json["change_surface"]["files_changed"]
-        .as_u64()
-        .unwrap_or(0);
-    assert!(
-        files_changed >= 1,
-        "should have at least 1 file changed, got {files_changed}"
-    );
+    let json: Value = serde_json::from_slice(&output.stdout)?;
+    assert_eq!(json["change_surface"]["files_changed"], 2);
+    assert_eq!(json["change_surface"]["insertions"], 2);
+    assert_eq!(json["change_surface"]["deletions"], 1);
     Ok(())
 }
 
@@ -372,6 +380,7 @@ fn cockpit_change_surface_files_changed_matches() -> anyhow::Result<()> {
 #[test]
 fn cockpit_json_has_risk_section() -> anyhow::Result<()> {
     if !common::git_available() {
+        eprintln!("Skipping: git not available");
         return Ok(());
     }
 
@@ -383,12 +392,11 @@ fn cockpit_json_has_risk_section() -> anyhow::Result<()> {
     let output = tokmd()
         .current_dir(dir.path())
         .args(["cockpit", "--base", "main", "--format", "json"])
-        .output()
-        .unwrap();
+        .output()?;
 
     assert!(output.status.success(), "tokmd failed: {output:?}");
 
-    let json: Value = serde_json::from_slice(&output.stdout).unwrap();
+    let json: Value = serde_json::from_slice(&output.stdout)?;
     assert!(json["risk"].is_object(), "risk section should be present");
     assert!(
         json["risk"]["level"].is_string(),
@@ -404,6 +412,7 @@ fn cockpit_json_has_risk_section() -> anyhow::Result<()> {
 #[test]
 fn cockpit_json_has_code_health() -> anyhow::Result<()> {
     if !common::git_available() {
+        eprintln!("Skipping: git not available");
         return Ok(());
     }
 
@@ -415,12 +424,11 @@ fn cockpit_json_has_code_health() -> anyhow::Result<()> {
     let output = tokmd()
         .current_dir(dir.path())
         .args(["cockpit", "--base", "main", "--format", "json"])
-        .output()
-        .unwrap();
+        .output()?;
 
     assert!(output.status.success(), "tokmd failed: {output:?}");
 
-    let json: Value = serde_json::from_slice(&output.stdout).unwrap();
+    let json: Value = serde_json::from_slice(&output.stdout)?;
     assert!(
         json["code_health"].is_object(),
         "code_health should be present"
