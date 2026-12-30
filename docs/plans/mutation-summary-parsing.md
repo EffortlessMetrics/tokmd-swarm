@@ -129,13 +129,14 @@ CI and manual runs keep the existing triggers, package choice, 20-file cap
 and timeouts. A file outside `crates/*` still uses the root's default packages.
 For example, a selected xtask source path can yield no mutants in that
 context. Each invocation writes to a separate output parent with its exit
-code. An unsuccessful command stops the loop and the raw report remains
-available for diagnosis.
+code. An unsuccessful command stops the loop. Both workflows attempt
+to upload the available reports. Cancellation or an exhausted job budget
+can preempt either the summary or the upload.
 
 `cargo xtask mutation-summary` reads each native inventory and matches its
 mutants to the outcomes in any order. It counts a successful baseline once
-as a prerequisite, never as a caught mutant. It reads older flat JSON or
-text reports only when the corresponding richer evidence is absent. A
+as a prerequisite, never as a caught mutant. Only the legacy flat layout can
+use text or older JSON. Nested reports require the native inventory. A
 survivor, timeout, incomplete set of reports or unsuccessful command fails
 the summary. An empty inventory or deleted source makes an otherwise
 successful selection `skipped`. Malformed or inconsistent reports cause a

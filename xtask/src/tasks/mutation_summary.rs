@@ -206,7 +206,17 @@ fn read_report(
     seen: &mut BTreeSet<String>,
 ) -> Result<MutationCounts> {
     let nested = parent.join("mutants.out");
-    let dir = if nested.is_dir() { &nested } else { parent };
+    let dir = if nested.exists() || parent.join("exit-code.txt").exists() {
+        // Native reports cannot downgrade to text or legacy JSON after
+        // losing the inventory. Only the older flat layout may lack it.
+        ensure!(
+            nested.join("mutants.json").is_file() && !parent.join("deleted.txt").exists(),
+            "missing or contradictory native inventory"
+        );
+        &nested
+    } else {
+        parent
+    };
     let outcomes = dir.join("outcomes.json");
     let inventory = dir.join("mutants.json");
     if outcomes.is_file() {
@@ -750,6 +760,28 @@ mod tests {
         fs::write(&path, "{")?;
         assert!(ran(dir.path(), &["src/lib.rs"]).is_err());
         fs::remove_file(path)?;
+        assert!(ran(dir.path(), &["src/lib.rs"]).is_err());
+        Ok(())
+    }
+
+    #[test]
+    fn mutation_summary_rejects_loss_of_both_native_json_files() -> Result<()> {
+        let dir = tempdir()?;
+        let out = native_report(dir.path(), "CaughtMutant")?;
+        fs::remove_file(out.join("outcomes.json"))?;
+        fs::remove_file(out.join("mutants.json"))?;
+        assert!(ran(dir.path(), &["other.rs"]).is_err());
+        assert!(ran(dir.path(), &["src/lib.rs"]).is_err());
+
+        let legacy = json!({"outcomes": [{"outcome": "Killed"}]});
+        fs::write(out.join("outcomes.json"), legacy.to_string())?;
+        assert!(ran(dir.path(), &["src/lib.rs"]).is_err());
+        fs::rename(
+            out.join("caught.txt"),
+            dir.path().join("mutants-0/caught.txt"),
+        )?;
+        fs::remove_file(out.join("outcomes.json"))?;
+        fs::remove_dir(out)?;
         assert!(ran(dir.path(), &["src/lib.rs"]).is_err());
         Ok(())
     }

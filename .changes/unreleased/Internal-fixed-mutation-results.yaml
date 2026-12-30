@@ -1,3 +1,3 @@
 component: Internal
 kind: fixed
-body: "Mutation workflows pass workspace-relative file names to cargo-mutants and retain each report. Summaries now show surviving mutations and distinguish empty runs from passes."
+body: "Mutation workflows pass workspace-relative file names to cargo-mutants and retain each report. Summaries show surviving mutations, distinguish empty runs from passes and reject incomplete native reports."
