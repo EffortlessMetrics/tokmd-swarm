@@ -131,20 +131,21 @@ fn python_package(files: &BTreeSet<String>) -> Option<Archetype> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use anyhow::Context as _;
 
     fn files_set(paths: &[&str]) -> BTreeSet<String> {
         paths.iter().map(|s| s.to_string()).collect()
     }
 
     #[test]
-    fn detects_rust_workspace_cli() {
+    fn detects_rust_workspace_cli() -> anyhow::Result<()> {
         let files = files_set(&[
             "Cargo.toml",
             "crates/core/Cargo.toml",
             "crates/core/src/lib.rs",
             "src/main.rs",
         ]);
-        let archetype = detect(&files).unwrap();
+        let archetype = detect(&files).context("expected an archetype")?;
         assert!(archetype.kind.contains("Rust workspace"));
         assert!(archetype.kind.contains("CLI"));
         assert!(
@@ -155,6 +156,7 @@ mod tests {
             "evidence must contain workspace dir path: {:?}",
             archetype.evidence
         );
+        Ok(())
     }
 
     #[test]
@@ -170,9 +172,9 @@ mod tests {
     }
 
     #[test]
-    fn rust_workspace_with_packages_dir() {
+    fn rust_workspace_with_packages_dir() -> anyhow::Result<()> {
         let files = files_set(&["Cargo.toml", "packages/foo/src/lib.rs"]);
-        let archetype = rust_workspace(&files).unwrap();
+        let archetype = rust_workspace(&files).context("expected rust workspace match")?;
         assert_eq!(archetype.kind, "Rust workspace");
         assert!(
             archetype
@@ -182,38 +184,42 @@ mod tests {
             "evidence must contain packages/ path: {:?}",
             archetype.evidence
         );
+        Ok(())
     }
 
     #[test]
-    fn rust_workspace_detects_cli_with_main_rs() {
+    fn rust_workspace_detects_cli_with_main_rs() -> anyhow::Result<()> {
         let files = files_set(&["Cargo.toml", "crates/foo/src/lib.rs", "src/main.rs"]);
-        let archetype = rust_workspace(&files).unwrap();
+        let archetype = rust_workspace(&files).context("expected rust workspace match")?;
         assert!(archetype.kind.contains("CLI"));
+        Ok(())
     }
 
     #[test]
-    fn rust_workspace_detects_cli_with_bin_dir() {
+    fn rust_workspace_detects_cli_with_bin_dir() -> anyhow::Result<()> {
         let files = files_set(&[
             "Cargo.toml",
             "crates/foo/src/lib.rs",
             "crates/foo/src/bin/cli.rs",
         ]);
-        let archetype = rust_workspace(&files).unwrap();
+        let archetype = rust_workspace(&files).context("expected rust workspace match")?;
         assert!(archetype.kind.contains("CLI"));
+        Ok(())
     }
 
     #[test]
-    fn rust_workspace_library_only() {
+    fn rust_workspace_library_only() -> anyhow::Result<()> {
         let files = files_set(&["Cargo.toml", "crates/foo/src/lib.rs"]);
-        let archetype = rust_workspace(&files).unwrap();
+        let archetype = rust_workspace(&files).context("expected rust workspace match")?;
         assert_eq!(archetype.kind, "Rust workspace");
         assert!(!archetype.kind.contains("CLI"));
+        Ok(())
     }
 
     #[test]
-    fn detects_nextjs() {
+    fn detects_nextjs() -> anyhow::Result<()> {
         let files = files_set(&["package.json", "next.config.js", "pages/index.tsx"]);
-        let archetype = detect(&files).unwrap();
+        let archetype = detect(&files).context("expected an archetype")?;
         assert_eq!(archetype.kind, "Next.js app");
         assert!(
             archetype
@@ -223,6 +229,7 @@ mod tests {
             "evidence must contain next.config.js: {:?}",
             archetype.evidence
         );
+        Ok(())
     }
 
     #[test]
@@ -238,9 +245,9 @@ mod tests {
     }
 
     #[test]
-    fn nextjs_with_mjs_config() {
+    fn nextjs_with_mjs_config() -> anyhow::Result<()> {
         let files = files_set(&["package.json", "next.config.mjs"]);
-        let archetype = nextjs_app(&files).unwrap();
+        let archetype = nextjs_app(&files).context("expected nextjs app match")?;
         assert_eq!(archetype.kind, "Next.js app");
         assert!(
             archetype
@@ -250,12 +257,13 @@ mod tests {
             "evidence must contain next.config.mjs: {:?}",
             archetype.evidence
         );
+        Ok(())
     }
 
     #[test]
-    fn nextjs_with_ts_config() {
+    fn nextjs_with_ts_config() -> anyhow::Result<()> {
         let files = files_set(&["package.json", "next.config.ts"]);
-        let archetype = nextjs_app(&files).unwrap();
+        let archetype = nextjs_app(&files).context("expected nextjs app match")?;
         assert_eq!(archetype.kind, "Next.js app");
         assert!(
             archetype
@@ -265,12 +273,13 @@ mod tests {
             "evidence must contain next.config.ts: {:?}",
             archetype.evidence
         );
+        Ok(())
     }
 
     #[test]
-    fn nextjs_with_subdir_next_config_mjs() {
+    fn nextjs_with_subdir_next_config_mjs() -> anyhow::Result<()> {
         let files = files_set(&["package.json", "apps/web/next.config.mjs"]);
-        let archetype = nextjs_app(&files).unwrap();
+        let archetype = nextjs_app(&files).context("expected nextjs app match")?;
         assert_eq!(archetype.kind, "Next.js app");
         assert!(
             archetype
@@ -280,24 +289,26 @@ mod tests {
             "evidence must contain apps/web/next.config.mjs: {:?}",
             archetype.evidence
         );
+        Ok(())
     }
 
     #[test]
-    fn nextjs_with_nested_config() {
+    fn nextjs_with_nested_config() -> anyhow::Result<()> {
         let files = files_set(&["package.json", "app/next.config.js"]);
-        let archetype = nextjs_app(&files).unwrap();
+        let archetype = nextjs_app(&files).context("expected nextjs app match")?;
         assert_eq!(archetype.kind, "Next.js app");
         assert!(
             archetype.evidence.iter().any(|e| e == "app/next.config.js"),
             "evidence must contain app/next.config.js: {:?}",
             archetype.evidence
         );
+        Ok(())
     }
 
     #[test]
-    fn nextjs_with_subdir_next_config_ts() {
+    fn nextjs_with_subdir_next_config_ts() -> anyhow::Result<()> {
         let files = files_set(&["package.json", "apps/web/next.config.ts"]);
-        let archetype = nextjs_app(&files).unwrap();
+        let archetype = nextjs_app(&files).context("expected nextjs app match")?;
         assert_eq!(archetype.kind, "Next.js app");
         assert!(
             archetype
@@ -307,6 +318,7 @@ mod tests {
             "evidence must contain apps/web/next.config.ts: {:?}",
             archetype.evidence
         );
+        Ok(())
     }
 
     #[test]
@@ -322,31 +334,37 @@ mod tests {
     }
 
     #[test]
-    fn containerized_service_detected() {
+    fn containerized_service_detected() -> anyhow::Result<()> {
         let files = files_set(&["Dockerfile", "k8s/deployment.yaml"]);
-        let archetype = containerized_service(&files).unwrap();
+        let archetype =
+            containerized_service(&files).context("expected containerized service match")?;
         assert_eq!(archetype.kind, "Containerized service");
+        Ok(())
     }
 
     #[test]
-    fn containerized_service_with_kubernetes_dir() {
+    fn containerized_service_with_kubernetes_dir() -> anyhow::Result<()> {
         let files = files_set(&["Dockerfile", "kubernetes/deployment.yaml"]);
-        let archetype = containerized_service(&files).unwrap();
+        let archetype =
+            containerized_service(&files).context("expected containerized service match")?;
         assert_eq!(archetype.kind, "Containerized service");
+        Ok(())
     }
 
     #[test]
-    fn iac_project_with_tf_file() {
+    fn iac_project_with_tf_file() -> anyhow::Result<()> {
         let files = files_set(&["main.tf"]);
-        let archetype = iac_project(&files).unwrap();
+        let archetype = iac_project(&files).context("expected iac project match")?;
         assert_eq!(archetype.kind, "Infrastructure as code");
+        Ok(())
     }
 
     #[test]
-    fn iac_project_with_terraform_dir() {
+    fn iac_project_with_terraform_dir() -> anyhow::Result<()> {
         let files = files_set(&["terraform/main.tf"]);
-        let archetype = iac_project(&files).unwrap();
+        let archetype = iac_project(&files).context("expected iac project match")?;
         assert_eq!(archetype.kind, "Infrastructure as code");
+        Ok(())
     }
 
     #[test]
@@ -356,10 +374,11 @@ mod tests {
     }
 
     #[test]
-    fn python_package_detected() {
+    fn python_package_detected() -> anyhow::Result<()> {
         let files = files_set(&["pyproject.toml", "src/main.py"]);
-        let archetype = python_package(&files).unwrap();
+        let archetype = python_package(&files).context("expected python package match")?;
         assert_eq!(archetype.kind, "Python package");
+        Ok(())
     }
 
     #[test]
@@ -369,24 +388,27 @@ mod tests {
     }
 
     #[test]
-    fn node_package_detected() {
+    fn node_package_detected() -> anyhow::Result<()> {
         let files = files_set(&["package.json", "src/index.js"]);
-        let archetype = detect(&files).unwrap();
+        let archetype = detect(&files).context("expected an archetype")?;
         assert_eq!(archetype.kind, "Node package");
+        Ok(())
     }
 
     #[test]
-    fn rust_workspace_takes_priority_over_node() {
+    fn rust_workspace_takes_priority_over_node() -> anyhow::Result<()> {
         let files = files_set(&["Cargo.toml", "crates/foo/src/lib.rs", "package.json"]);
-        let archetype = detect(&files).unwrap();
+        let archetype = detect(&files).context("expected an archetype")?;
         assert!(archetype.kind.contains("Rust workspace"));
+        Ok(())
     }
 
     #[test]
-    fn nextjs_takes_priority_over_node() {
+    fn nextjs_takes_priority_over_node() -> anyhow::Result<()> {
         let files = files_set(&["package.json", "next.config.js"]);
-        let archetype = detect(&files).unwrap();
+        let archetype = detect(&files).context("expected an archetype")?;
         assert_eq!(archetype.kind, "Next.js app");
+        Ok(())
     }
 
     #[test]
