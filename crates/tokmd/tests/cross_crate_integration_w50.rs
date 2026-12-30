@@ -3,6 +3,7 @@
 
 mod common;
 
+use anyhow::Context;
 use std::path::PathBuf;
 
 use tokmd_analysis::derive_report;
@@ -27,23 +28,24 @@ fn default_scan_options() -> ScanOptions {
     ScanOptions {
         config: ConfigMode::None,
         no_ignore_vcs: true,
+        no_ignore_parent: true,
         ..Default::default()
     }
 }
 
-fn lang_report_collapse() -> LangReport {
-    let langs = scan(&[fixture_path()], &default_scan_options()).expect("scan fixture");
-    create_lang_report(&langs, 0, false, ChildrenMode::Collapse)
+fn lang_report_collapse() -> anyhow::Result<LangReport> {
+    let langs = scan(&[fixture_path()], &default_scan_options()).context("scan fixture")?;
+    Ok(create_lang_report(&langs, 0, false, ChildrenMode::Collapse))
 }
 
-fn lang_report_separate() -> LangReport {
-    let langs = scan(&[fixture_path()], &default_scan_options()).expect("scan fixture");
-    create_lang_report(&langs, 0, false, ChildrenMode::Separate)
+fn lang_report_separate() -> anyhow::Result<LangReport> {
+    let langs = scan(&[fixture_path()], &default_scan_options()).context("scan fixture")?;
+    Ok(create_lang_report(&langs, 0, false, ChildrenMode::Separate))
 }
 
-fn export_data() -> ExportData {
-    let langs = scan(&[fixture_path()], &default_scan_options()).expect("scan fixture");
-    create_export_data(
+fn export_data() -> anyhow::Result<ExportData> {
+    let langs = scan(&[fixture_path()], &default_scan_options()).context("scan fixture")?;
+    Ok(create_export_data(
         &langs,
         &[],
         2,
@@ -51,7 +53,7 @@ fn export_data() -> ExportData {
         Some(fixture_path().as_path()),
         0,
         0,
-    )
+    ))
 }
 
 fn default_lang_args(fmt: TableFormat) -> LangArgs {
@@ -85,13 +87,13 @@ fn default_export_args() -> ExportArgs {
 // ===========================================================================
 
 #[test]
-fn scan_model_format_markdown_has_table_header() {
-    let report = lang_report_collapse();
+fn scan_model_format_markdown_has_table_header() -> anyhow::Result<()> {
+    let report = lang_report_collapse()?;
     let scan_opts = default_scan_options();
     let args = default_lang_args(TableFormat::Md);
     let mut buf = Vec::new();
-    tokmd_format::write_lang_report_to(&mut buf, &report, &scan_opts, &args).unwrap();
-    let output = String::from_utf8(buf).unwrap();
+    tokmd_format::write_lang_report_to(&mut buf, &report, &scan_opts, &args)?;
+    let output = String::from_utf8(buf)?;
     assert!(
         output.contains("|Lang|"),
         "Markdown must contain table header"
@@ -100,16 +102,20 @@ fn scan_model_format_markdown_has_table_header() {
         output.contains("|**Total**|"),
         "Markdown must contain total row"
     );
+
+    Ok(())
 }
 
 #[test]
-fn scan_model_format_tsv_column_count() {
-    let report = lang_report_collapse();
+fn scan_model_format_tsv_column_count() -> anyhow::Result<()> {
+    let report = lang_report_collapse()?;
     let scan_opts = default_scan_options();
     let args = default_lang_args(TableFormat::Tsv);
     let mut buf = Vec::new();
-    tokmd_format::write_lang_report_to(&mut buf, &report, &scan_opts, &args).unwrap();
-    let output = String::from_utf8(buf).unwrap();
+    tokmd_format::write_lang_report_to(&mut buf, &report, &scan_opts, &args)?;
+    let output = String::from_utf8(buf)?;
+    assert!(!report.rows.is_empty());
+    assert_eq!(output.lines().count(), report.rows.len() + 2);
     for line in output.lines().filter(|l| !l.is_empty()) {
         let cols: Vec<&str> = line.split('\t').collect();
         assert!(
@@ -118,25 +124,29 @@ fn scan_model_format_tsv_column_count() {
             cols.len()
         );
     }
+
+    Ok(())
 }
 
 #[test]
-fn scan_model_format_json_has_schema_version() {
-    let report = lang_report_collapse();
+fn scan_model_format_json_has_schema_version() -> anyhow::Result<()> {
+    let report = lang_report_collapse()?;
     let scan_opts = default_scan_options();
     let args = default_lang_args(TableFormat::Json);
     let mut buf = Vec::new();
-    tokmd_format::write_lang_report_to(&mut buf, &report, &scan_opts, &args).unwrap();
-    let v: serde_json::Value = serde_json::from_slice(&buf).unwrap();
+    tokmd_format::write_lang_report_to(&mut buf, &report, &scan_opts, &args)?;
+    let v: serde_json::Value = serde_json::from_slice(&buf)?;
     assert_eq!(
-        v["schema_version"].as_u64().unwrap(),
-        u64::from(SCHEMA_VERSION)
+        v.get("schema_version").and_then(serde_json::Value::as_u64),
+        Some(u64::from(SCHEMA_VERSION))
     );
+
+    Ok(())
 }
 
 #[test]
-fn scan_model_format_json_total_consistency() {
-    let report = lang_report_collapse();
+fn scan_model_format_json_total_consistency() -> anyhow::Result<()> {
+    let report = lang_report_collapse()?;
     let row_code_sum: usize = report.rows.iter().map(|r| r.code).sum();
     assert_eq!(
         report.total.code, row_code_sum,
@@ -147,28 +157,36 @@ fn scan_model_format_json_total_consistency() {
         report.total.files, row_files_sum,
         "total.files must equal sum of row files values"
     );
+
+    Ok(())
 }
 
 #[test]
-fn scan_model_format_separate_has_more_or_equal_rows() {
-    let collapse = lang_report_collapse();
-    let separate = lang_report_separate();
+fn scan_model_format_separate_has_more_or_equal_rows() -> anyhow::Result<()> {
+    let collapse = lang_report_collapse()?;
+    let separate = lang_report_separate()?;
     assert!(
         separate.rows.len() >= collapse.rows.len(),
         "Separate mode should produce >= rows than Collapse"
     );
+
+    Ok(())
 }
 
 #[test]
-fn scan_model_format_collapse_children_mode_tag() {
-    let report = lang_report_collapse();
+fn scan_model_format_collapse_children_mode_tag() -> anyhow::Result<()> {
+    let report = lang_report_collapse()?;
     assert_eq!(report.children, ChildrenMode::Collapse);
+
+    Ok(())
 }
 
 #[test]
-fn scan_model_format_separate_children_mode_tag() {
-    let report = lang_report_separate();
+fn scan_model_format_separate_children_mode_tag() -> anyhow::Result<()> {
+    let report = lang_report_separate()?;
     assert_eq!(report.children, ChildrenMode::Separate);
+
+    Ok(())
 }
 
 // ===========================================================================
@@ -176,12 +194,12 @@ fn scan_model_format_separate_children_mode_tag() {
 // ===========================================================================
 
 #[test]
-fn export_csv_has_header_and_rows() {
-    let data = export_data();
+fn export_csv_has_header_and_rows() -> anyhow::Result<()> {
+    let data = export_data()?;
     let args = default_export_args();
     let mut buf = Vec::new();
-    tokmd_format::write_export_csv_to(&mut buf, &data, &args).unwrap();
-    let output = String::from_utf8(buf).unwrap();
+    tokmd_format::write_export_csv_to(&mut buf, &data, &args)?;
+    let output = String::from_utf8(buf)?;
     let lines: Vec<&str> = output.lines().collect();
     assert!(
         lines.len() >= 2,
@@ -191,11 +209,13 @@ fn export_csv_has_header_and_rows() {
         lines[0].contains("path"),
         "CSV header must contain 'path' column"
     );
+
+    Ok(())
 }
 
 #[test]
-fn export_all_paths_use_forward_slashes() {
-    let data = export_data();
+fn export_all_paths_use_forward_slashes() -> anyhow::Result<()> {
+    let data = export_data()?;
     for row in &data.rows {
         assert!(
             !row.path.contains('\\'),
@@ -203,14 +223,15 @@ fn export_all_paths_use_forward_slashes() {
             row.path
         );
     }
+
+    Ok(())
 }
 
 #[test]
-fn export_deterministic_sort_order() {
-    let data = export_data();
-    for window in data.rows.windows(2) {
-        let a = &window[0];
-        let b = &window[1];
+fn export_deterministic_sort_order() -> anyhow::Result<()> {
+    let data = export_data()?;
+    assert!(data.rows.len() > 1, "need multiple rows to check ordering");
+    for [a, b] in data.rows.array_windows() {
         let order_ok = a.code > b.code || (a.code == b.code && a.path <= b.path);
         assert!(
             order_ok,
@@ -218,21 +239,43 @@ fn export_deterministic_sort_order() {
             a.path, a.code, b.path, b.code
         );
     }
+
+    Ok(())
 }
 
 #[test]
-fn export_jsonl_one_object_per_line() {
-    let data = export_data();
+fn export_jsonl_one_object_per_line() -> anyhow::Result<()> {
+    let data = export_data()?;
     let scan_opts = default_scan_options();
     let args = default_export_args();
     let mut buf = Vec::new();
-    tokmd_format::write_export_jsonl_to(&mut buf, &data, &scan_opts, &args).unwrap();
-    let output = String::from_utf8(buf).unwrap();
-    for line in output.lines().filter(|l| !l.is_empty()) {
-        let parsed: serde_json::Value = serde_json::from_str(line)
-            .unwrap_or_else(|e| panic!("Each JSONL line must be valid JSON: {e}\nLine: {line}"));
+    tokmd_format::write_export_jsonl_to(&mut buf, &data, &scan_opts, &args)?;
+    let output = String::from_utf8(buf)?;
+    assert_eq!(
+        data.rows.len(),
+        11,
+        "nine files and two embedded languages with VCS ignores disabled"
+    );
+    assert_eq!(output.lines().count(), data.rows.len());
+    for (line, expected) in output.lines().zip(&data.rows) {
+        let parsed: serde_json::Value =
+            serde_json::from_str(line).with_context(|| format!("invalid JSONL: {line}"))?;
         assert!(parsed.is_object(), "Each JSONL line must be a JSON object");
+        assert_eq!(
+            parsed.get("path").and_then(serde_json::Value::as_str),
+            Some(expected.path.as_str())
+        );
+        assert_eq!(
+            parsed.get("lang").and_then(serde_json::Value::as_str),
+            Some(expected.lang.as_str())
+        );
+        assert_eq!(
+            parsed.get("code").and_then(serde_json::Value::as_u64),
+            Some(u64::try_from(expected.code)?)
+        );
     }
+
+    Ok(())
 }
 
 // ===========================================================================
@@ -240,8 +283,8 @@ fn export_jsonl_one_object_per_line() {
 // ===========================================================================
 
 #[test]
-fn analysis_derived_report_has_totals() {
-    let data = export_data();
+fn analysis_derived_report_has_totals() -> anyhow::Result<()> {
+    let data = export_data()?;
     let derived = derive_report(&data, None);
     assert!(
         derived.totals.files > 0,
@@ -251,42 +294,50 @@ fn analysis_derived_report_has_totals() {
         derived.totals.code > 0,
         "Derived totals must have non-zero code lines"
     );
+
+    Ok(())
 }
 
 #[test]
-fn analysis_density_is_valid_ratio() {
-    let data = export_data();
+fn analysis_density_is_valid_ratio() -> anyhow::Result<()> {
+    let data = export_data()?;
     let derived = derive_report(&data, None);
     let ratio = derived.doc_density.total.ratio;
     assert!(
         (0.0..=1.0).contains(&ratio),
         "doc_density ratio must be in [0, 1], got {ratio}"
     );
+
+    Ok(())
 }
 
 #[test]
-fn analysis_cocomo_estimates_positive() {
-    let data = export_data();
+fn analysis_cocomo_estimates_positive() -> anyhow::Result<()> {
+    let data = export_data()?;
     let derived = derive_report(&data, None);
     let cocomo = derived
         .cocomo
-        .expect("COCOMO must be present for non-empty codebase");
+        .context("COCOMO must be present for non-empty codebase")?;
     assert!(cocomo.kloc > 0.0, "COCOMO kloc must be positive");
     assert!(cocomo.effort_pm > 0.0, "COCOMO effort_pm must be positive");
     assert!(
         cocomo.duration_months > 0.0,
         "COCOMO duration_months must be positive"
     );
+
+    Ok(())
 }
 
 #[test]
-fn analysis_integrity_hash_present() {
-    let data = export_data();
+fn analysis_integrity_hash_present() -> anyhow::Result<()> {
+    let data = export_data()?;
     let derived = derive_report(&data, None);
     assert!(
         !derived.integrity.hash.is_empty(),
         "Integrity hash must be present"
     );
+
+    Ok(())
 }
 
 // ===========================================================================
@@ -294,45 +345,62 @@ fn analysis_integrity_hash_present() {
 // ===========================================================================
 
 #[test]
-fn config_parse_minimal_toml() {
+fn config_parse_minimal_toml() -> anyhow::Result<()> {
     let toml_str = r#"
 [scan]
 exclude = ["*.md"]
 "#;
-    let config = TomlConfig::parse(toml_str).expect("valid TOML");
+    let config = TomlConfig::parse(toml_str).context("valid TOML")?;
     let excludes = config.scan.exclude.unwrap_or_default();
     assert_eq!(excludes, vec!["*.md"]);
+
+    Ok(())
 }
 
 #[test]
-fn config_exclude_pattern_honored() {
+fn config_exclude_pattern_honored() -> anyhow::Result<()> {
     let opts = ScanOptions {
         excluded: vec!["*.js".to_string()],
         config: ConfigMode::None,
         no_ignore_vcs: true,
+        no_ignore_parent: true,
         ..Default::default()
     };
-    let languages = scan(&[fixture_path()], &opts).expect("scan with excludes");
+    let languages = scan(&[fixture_path()], &opts).context("scan with excludes")?;
     let report = create_lang_report(&languages, 0, false, ChildrenMode::Collapse);
+    let before = lang_report_collapse()?;
+    assert!(
+        before
+            .rows
+            .iter()
+            .any(|row| row.lang == "JavaScript" && row.files == 1)
+    );
+    assert_eq!(before.total.files, 9);
+    assert_eq!(report.total.files, 8);
     let has_js = report.rows.iter().any(|r| r.lang == "JavaScript");
     assert!(!has_js, "JavaScript should be excluded by *.js pattern");
+
+    Ok(())
 }
 
 #[test]
-fn config_exclude_does_not_affect_other_langs() {
+fn config_exclude_does_not_affect_other_langs() -> anyhow::Result<()> {
     let opts = ScanOptions {
         excluded: vec!["*.js".to_string()],
         config: ConfigMode::None,
         no_ignore_vcs: true,
+        no_ignore_parent: true,
         ..Default::default()
     };
-    let languages = scan(&[fixture_path()], &opts).expect("scan with excludes");
+    let languages = scan(&[fixture_path()], &opts).context("scan with excludes")?;
     let report = create_lang_report(&languages, 0, false, ChildrenMode::Collapse);
     let has_rust = report.rows.iter().any(|r| r.lang == "Rust");
     assert!(
         has_rust,
         "Rust should still be present when only *.js excluded"
     );
+
+    Ok(())
 }
 
 // ===========================================================================
@@ -340,7 +408,7 @@ fn config_exclude_does_not_affect_other_langs() {
 // ===========================================================================
 
 #[test]
-fn receipt_lang_serialize_has_schema_version() {
+fn receipt_lang_serialize_has_schema_version() -> anyhow::Result<()> {
     let receipt = LangReceipt {
         schema_version: SCHEMA_VERSION,
         generated_at_ms: 0,
@@ -384,13 +452,15 @@ fn receipt_lang_serialize_has_schema_version() {
             top: 0,
         },
     };
-    let json = serde_json::to_value(&receipt).unwrap();
+    let json = serde_json::to_value(&receipt)?;
     assert_eq!(json["schema_version"], SCHEMA_VERSION);
     assert_eq!(json["mode"], "lang");
+
+    Ok(())
 }
 
 #[test]
-fn receipt_lang_flatten_rows_at_top_level() {
+fn receipt_lang_flatten_rows_at_top_level() -> anyhow::Result<()> {
     let receipt = LangReceipt {
         schema_version: SCHEMA_VERSION,
         generated_at_ms: 0,
@@ -439,7 +509,7 @@ fn receipt_lang_flatten_rows_at_top_level() {
             top: 0,
         },
     };
-    let json = serde_json::to_value(&receipt).unwrap();
+    let json = serde_json::to_value(&receipt)?;
     // #[serde(flatten)] puts rows at top level, not nested under "report"
     assert!(
         json.get("report").is_none(),
@@ -447,10 +517,12 @@ fn receipt_lang_flatten_rows_at_top_level() {
     );
     assert!(json.get("rows").is_some(), "rows must be at top level");
     assert!(json.get("total").is_some(), "total must be at top level");
+
+    Ok(())
 }
 
 #[test]
-fn receipt_module_flatten_rows_at_top_level() {
+fn receipt_module_flatten_rows_at_top_level() -> anyhow::Result<()> {
     let receipt = ModuleReceipt {
         schema_version: SCHEMA_VERSION,
         generated_at_ms: 0,
@@ -493,16 +565,18 @@ fn receipt_module_flatten_rows_at_top_level() {
             top: 0,
         },
     };
-    let json = serde_json::to_value(&receipt).unwrap();
+    let json = serde_json::to_value(&receipt)?;
     assert!(
         json.get("report").is_none(),
         "report key must not exist (flattened)"
     );
     assert!(json.get("rows").is_some(), "rows must be at top level");
+
+    Ok(())
 }
 
 #[test]
-fn receipt_export_flatten_data_at_top_level() {
+fn receipt_export_flatten_data_at_top_level() -> anyhow::Result<()> {
     let receipt = ExportReceipt {
         schema_version: SCHEMA_VERSION,
         generated_at_ms: 0,
@@ -540,25 +614,29 @@ fn receipt_export_flatten_data_at_top_level() {
             children: ChildIncludeMode::Separate,
         },
     };
-    let json = serde_json::to_value(&receipt).unwrap();
+    let json = serde_json::to_value(&receipt)?;
     assert!(
         json.get("data").is_none(),
         "data key must not exist (flattened)"
     );
     assert!(json.get("rows").is_some(), "rows must be at top level");
+
+    Ok(())
 }
 
 #[test]
-fn receipts_implement_clone_debug_serde() {
+fn receipts_implement_clone_debug_serde() -> anyhow::Result<()> {
     // Verify Clone + Debug + Serialize + Deserialize via round-trip.
-    let report = lang_report_collapse();
+    let report = lang_report_collapse()?;
     let cloned = report.clone();
     let debug_str = format!("{:?}", cloned);
     assert!(!debug_str.is_empty(), "Debug must produce output");
 
-    let json = serde_json::to_string(&cloned).unwrap();
-    let deser: LangReport = serde_json::from_str(&json).unwrap();
+    let json = serde_json::to_string(&cloned)?;
+    let deser: LangReport = serde_json::from_str(&json)?;
     assert_eq!(deser.total.code, report.total.code);
+
+    Ok(())
 }
 
 // ===========================================================================
@@ -566,27 +644,29 @@ fn receipts_implement_clone_debug_serde() {
 // ===========================================================================
 
 #[test]
-fn determinism_identical_json_across_runs() {
+fn determinism_identical_json_across_runs() -> anyhow::Result<()> {
     let opts = default_scan_options();
     let path = fixture_path();
 
-    let langs1 = scan(std::slice::from_ref(&path), &opts).unwrap();
+    let langs1 = scan(std::slice::from_ref(&path), &opts)?;
     let report1 = create_lang_report(&langs1, 0, false, ChildrenMode::Collapse);
 
-    let langs2 = scan(std::slice::from_ref(&path), &opts).unwrap();
+    let langs2 = scan(std::slice::from_ref(&path), &opts)?;
     let report2 = create_lang_report(&langs2, 0, false, ChildrenMode::Collapse);
 
-    let json1 = serde_json::to_string(&report1).unwrap();
-    let json2 = serde_json::to_string(&report2).unwrap();
+    let json1 = serde_json::to_string(&report1)?;
+    let json2 = serde_json::to_string(&report2)?;
     assert_eq!(json1, json2, "Same scan must produce byte-identical JSON");
+
+    Ok(())
 }
 
 #[test]
-fn determinism_export_identical_across_runs() {
+fn determinism_export_identical_across_runs() -> anyhow::Result<()> {
     let opts = default_scan_options();
     let path = fixture_path();
 
-    let langs1 = scan(std::slice::from_ref(&path), &opts).unwrap();
+    let langs1 = scan(std::slice::from_ref(&path), &opts)?;
     let data1 = create_export_data(
         &langs1,
         &[],
@@ -597,7 +677,7 @@ fn determinism_export_identical_across_runs() {
         0,
     );
 
-    let langs2 = scan(std::slice::from_ref(&path), &opts).unwrap();
+    let langs2 = scan(std::slice::from_ref(&path), &opts)?;
     let data2 = create_export_data(
         &langs2,
         &[],
@@ -608,15 +688,17 @@ fn determinism_export_identical_across_runs() {
         0,
     );
 
-    let json1 = serde_json::to_string(&data1).unwrap();
-    let json2 = serde_json::to_string(&data2).unwrap();
+    let json1 = serde_json::to_string(&data1)?;
+    let json2 = serde_json::to_string(&data2)?;
     assert_eq!(json1, json2, "Same export must produce byte-identical JSON");
+
+    Ok(())
 }
 
 #[test]
-fn determinism_no_backslash_in_paths() {
-    let data = export_data();
-    let json = serde_json::to_string_pretty(&data).unwrap();
+fn determinism_no_backslash_in_paths() -> anyhow::Result<()> {
+    let data = export_data()?;
+    let json = serde_json::to_string_pretty(&data)?;
     // Check the raw JSON string for backslashes that are NOT escape sequences
     for line in json.lines() {
         if line.contains("\"path\"") {
@@ -626,11 +708,13 @@ fn determinism_no_backslash_in_paths() {
             );
         }
     }
+
+    Ok(())
 }
 
 #[test]
-fn determinism_sort_stability_with_tiebreak() {
-    let data = export_data();
+fn determinism_sort_stability_with_tiebreak() -> anyhow::Result<()> {
+    let data = export_data()?;
     // Collect paths grouped by code count to verify tie-breaking by name.
     let mut prev_code = usize::MAX;
     let mut prev_path = String::new();
@@ -653,18 +737,22 @@ fn determinism_sort_stability_with_tiebreak() {
         prev_code = row.code;
         prev_path = row.path.clone();
     }
+
+    Ok(())
 }
 
 #[test]
-fn determinism_module_report_stable() {
+fn determinism_module_report_stable() -> anyhow::Result<()> {
     let opts = default_scan_options();
     let path = fixture_path();
-    let langs = scan(&[path], &opts).unwrap();
+    let langs = scan(&[path], &opts)?;
 
     let r1 = create_module_report(&langs, &[], 2, ChildIncludeMode::Separate, 0);
     let r2 = create_module_report(&langs, &[], 2, ChildIncludeMode::Separate, 0);
 
-    let j1 = serde_json::to_string(&r1).unwrap();
-    let j2 = serde_json::to_string(&r2).unwrap();
+    let j1 = serde_json::to_string(&r1)?;
+    let j2 = serde_json::to_string(&r2)?;
     assert_eq!(j1, j2, "Module report must be deterministic");
+
+    Ok(())
 }

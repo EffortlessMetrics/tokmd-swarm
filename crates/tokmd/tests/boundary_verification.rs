@@ -4,6 +4,7 @@
 //! Cargo.toml files at test time. Every assertion is deterministic and
 //! requires no network access.
 
+use anyhow::Context;
 use std::collections::BTreeSet;
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -11,26 +12,24 @@ use std::path::{Path, PathBuf};
 // ── Helpers ────────────────────────────────────────────────────────────────
 
 /// Returns the workspace root directory.
-fn workspace_root() -> PathBuf {
+fn workspace_root() -> anyhow::Result<PathBuf> {
     let manifest_dir = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
-    manifest_dir
+    Ok(manifest_dir
         .parent()
-        .unwrap()
+        .context("missing parent directory")?
         .parent()
-        .unwrap()
-        .to_path_buf()
+        .context("missing parent directory")?
+        .to_path_buf())
 }
 
 /// Parse a crate's Cargo.toml and return the parsed TOML value.
-fn parse_crate_toml(crate_name: &str) -> toml::Value {
-    let path = workspace_root()
+fn parse_crate_toml(crate_name: &str) -> anyhow::Result<toml::Value> {
+    let path = workspace_root()?
         .join("crates")
         .join(crate_name)
         .join("Cargo.toml");
-    let content = fs::read_to_string(&path)
-        .unwrap_or_else(|e| panic!("Failed to read {}: {}", path.display(), e));
-    toml::from_str::<toml::Value>(&content)
-        .unwrap_or_else(|e| panic!("Failed to parse {}: {}", path.display(), e))
+    let content = fs::read_to_string(&path).with_context(|| format!("read {}", path.display()))?;
+    toml::from_str::<toml::Value>(&content).with_context(|| format!("parse {}", path.display()))
 }
 
 /// True when the named dependency is marked `optional = true`.
@@ -113,32 +112,41 @@ fn tier_for_crate(name: &str) -> Option<u8> {
 }
 
 /// Get workspace members from root Cargo.toml (only `crates/` entries).
-fn workspace_crate_members() -> Vec<String> {
-    let root_toml_path = workspace_root().join("Cargo.toml");
-    let content = fs::read_to_string(&root_toml_path).expect("Failed to read workspace Cargo.toml");
-    let val: toml::Value = toml::from_str(&content).expect("Failed to parse workspace Cargo.toml");
-    val.get("workspace")
+fn workspace_crate_members() -> anyhow::Result<Vec<String>> {
+    let root_toml_path = workspace_root()?.join("Cargo.toml");
+    let content =
+        fs::read_to_string(&root_toml_path).context("Failed to read workspace Cargo.toml")?;
+    let val: toml::Value =
+        toml::from_str(&content).context("Failed to parse workspace Cargo.toml")?;
+    let members: Vec<String> = val
+        .get("workspace")
         .and_then(|w| w.get("members"))
         .and_then(|m| m.as_array())
-        .expect("No workspace.members found")
+        .context("No workspace.members found")?
         .iter()
-        .filter_map(|v| v.as_str().map(String::from))
+        .map(|member| member.as_str().context("workspace member must be a string"))
+        .collect::<anyhow::Result<Vec<_>>>()?
+        .into_iter()
         .filter(|m| m.starts_with("crates/"))
-        .collect()
+        .map(String::from)
+        .collect();
+    anyhow::ensure!(!members.is_empty(), "no crate members");
+    Ok(members)
 }
 
 /// Recursively visit all `.rs` files under a directory.
-fn visit_rs_files(dir: &Path, callback: &mut dyn FnMut(&Path)) {
-    if let Ok(entries) = fs::read_dir(dir) {
-        for entry in entries.flatten() {
-            let path = entry.path();
-            if path.is_dir() {
-                visit_rs_files(&path, callback);
-            } else if path.extension().is_some_and(|ext| ext == "rs") {
-                callback(&path);
-            }
+fn visit_rs_files(dir: &Path, callback: &mut dyn FnMut(&Path, &str)) -> anyhow::Result<()> {
+    for entry in fs::read_dir(dir).with_context(|| format!("read {}", dir.display()))? {
+        let path = entry?.path();
+        if path.is_dir() {
+            visit_rs_files(&path, callback)?;
+        } else if path.extension().is_some_and(|ext| ext == "rs") {
+            let contents =
+                fs::read_to_string(&path).with_context(|| format!("read {}", path.display()))?;
+            callback(&path, &contents);
         }
     }
+    Ok(())
 }
 
 // ── Test 1: Tier 0 contracts have no required clap dependency ──────────────
@@ -151,9 +159,9 @@ const TIER0_CRATES: &[&str] = &[
 ];
 
 #[test]
-fn tier0_contracts_have_no_required_clap() {
+fn tier0_contracts_have_no_required_clap() -> anyhow::Result<()> {
     for crate_name in TIER0_CRATES {
-        let toml_val = parse_crate_toml(crate_name);
+        let toml_val = parse_crate_toml(crate_name)?;
         let required_deps = get_required_deps(&toml_val);
         assert!(
             !required_deps.contains("clap"),
@@ -161,12 +169,14 @@ fn tier0_contracts_have_no_required_clap() {
              Contract crates must be clap-free to allow embedding without CLI concerns.",
         );
     }
+
+    Ok(())
 }
 
 #[test]
-fn tier0_contracts_clap_only_behind_feature_flag() {
+fn tier0_contracts_clap_only_behind_feature_flag() -> anyhow::Result<()> {
     for crate_name in TIER0_CRATES {
-        let toml_val = parse_crate_toml(crate_name);
+        let toml_val = parse_crate_toml(crate_name)?;
         let all_deps = get_all_deps(&toml_val);
         if all_deps.contains("clap")
             && let Some(deps_table) = toml_val.get("dependencies").and_then(|v| v.as_table())
@@ -194,13 +204,15 @@ fn tier0_contracts_clap_only_behind_feature_flag() {
             }
         }
     }
+
+    Ok(())
 }
 
 // ── Test 2: No upward dependency violations ────────────────────────────────
 
 #[test]
-fn no_upward_dependency_violations() {
-    let members = workspace_crate_members();
+fn no_upward_dependency_violations() -> anyhow::Result<()> {
+    let members = workspace_crate_members()?;
     let mut violations = Vec::new();
 
     for member_path in &members {
@@ -210,15 +222,7 @@ fn no_upward_dependency_violations() {
             None => continue,
         };
 
-        let toml_path = workspace_root().join(member_path).join("Cargo.toml");
-        let content = match fs::read_to_string(&toml_path) {
-            Ok(c) => c,
-            Err(_) => continue,
-        };
-        let toml_val: toml::Value = match toml::from_str(&content) {
-            Ok(v) => v,
-            Err(_) => continue,
-        };
+        let toml_val = parse_crate_toml(crate_name)?;
 
         // Only check required (non-optional) dependencies.
         // Optional deps behind feature flags are an intentional design pattern.
@@ -239,10 +243,12 @@ fn no_upward_dependency_violations() {
         "Upward dependency violations found (lower tier depending on higher tier):\n  {}",
         violations.join("\n  "),
     );
+
+    Ok(())
 }
 
 #[test]
-fn tier0_crates_never_depend_on_scan_or_higher() {
+fn tier0_crates_never_depend_on_scan_or_higher() -> anyhow::Result<()> {
     let higher_tier_crates: BTreeSet<&str> = [
         "tokmd-scan",
         "tokmd-model",
@@ -255,7 +261,7 @@ fn tier0_crates_never_depend_on_scan_or_higher() {
     .collect();
 
     for crate_name in TIER0_CRATES {
-        let toml_val = parse_crate_toml(crate_name);
+        let toml_val = parse_crate_toml(crate_name)?;
         let deps = get_all_deps(&toml_val);
         let bad: Vec<&String> = deps
             .iter()
@@ -266,13 +272,15 @@ fn tier0_crates_never_depend_on_scan_or_higher() {
             "Tier 0 crate `{crate_name}` depends on higher-tier crates: {bad:?}",
         );
     }
+
+    Ok(())
 }
 
 // ── Test 3: Feature flags are properly gated ───────────────────────────────
 
 #[test]
-fn git_feature_only_in_expected_crates() {
-    let members = workspace_crate_members();
+fn git_feature_only_in_expected_crates() -> anyhow::Result<()> {
+    let members = workspace_crate_members()?;
     let expected: BTreeSet<&str> = [
         "tokmd",
         "tokmd-analysis",
@@ -286,15 +294,7 @@ fn git_feature_only_in_expected_crates() {
     let mut unexpected = Vec::new();
     for member_path in &members {
         let crate_name = member_path.strip_prefix("crates/").unwrap_or(member_path);
-        let toml_path = workspace_root().join(member_path).join("Cargo.toml");
-        let content = match fs::read_to_string(&toml_path) {
-            Ok(c) => c,
-            Err(_) => continue,
-        };
-        let toml_val: toml::Value = match toml::from_str(&content) {
-            Ok(v) => v,
-            Err(_) => continue,
-        };
+        let toml_val = parse_crate_toml(crate_name)?;
 
         let features = get_features(&toml_val);
         if features.contains("git") && !expected.contains(crate_name) {
@@ -307,25 +307,19 @@ fn git_feature_only_in_expected_crates() {
         "Unexpected crates with `git` feature flag: {unexpected:?}\n\
          If intentional, update the expected set in this test.",
     );
+
+    Ok(())
 }
 
 #[test]
-fn content_feature_only_in_expected_crates() {
-    let members = workspace_crate_members();
+fn content_feature_only_in_expected_crates() -> anyhow::Result<()> {
+    let members = workspace_crate_members()?;
     let expected: BTreeSet<&str> = ["tokmd", "tokmd-analysis"].into_iter().collect();
 
     let mut unexpected = Vec::new();
     for member_path in &members {
         let crate_name = member_path.strip_prefix("crates/").unwrap_or(member_path);
-        let toml_path = workspace_root().join(member_path).join("Cargo.toml");
-        let content = match fs::read_to_string(&toml_path) {
-            Ok(c) => c,
-            Err(_) => continue,
-        };
-        let toml_val: toml::Value = match toml::from_str(&content) {
-            Ok(v) => v,
-            Err(_) => continue,
-        };
+        let toml_val = parse_crate_toml(crate_name)?;
 
         let features = get_features(&toml_val);
         if features.contains("content") && !expected.contains(crate_name) {
@@ -338,25 +332,19 @@ fn content_feature_only_in_expected_crates() {
         "Unexpected crates with `content` feature flag: {unexpected:?}\n\
          If intentional, update the expected set in this test.",
     );
+
+    Ok(())
 }
 
 #[test]
-fn walk_feature_only_in_expected_crates() {
-    let members = workspace_crate_members();
+fn walk_feature_only_in_expected_crates() -> anyhow::Result<()> {
+    let members = workspace_crate_members()?;
     let expected: BTreeSet<&str> = ["tokmd", "tokmd-analysis"].into_iter().collect();
 
     let mut unexpected = Vec::new();
     for member_path in &members {
         let crate_name = member_path.strip_prefix("crates/").unwrap_or(member_path);
-        let toml_path = workspace_root().join(member_path).join("Cargo.toml");
-        let content = match fs::read_to_string(&toml_path) {
-            Ok(c) => c,
-            Err(_) => continue,
-        };
-        let toml_val: toml::Value = match toml::from_str(&content) {
-            Ok(v) => v,
-            Err(_) => continue,
-        };
+        let toml_val = parse_crate_toml(crate_name)?;
 
         let features = get_features(&toml_val);
         if features.contains("walk") && !expected.contains(crate_name) {
@@ -369,12 +357,14 @@ fn walk_feature_only_in_expected_crates() {
         "Unexpected crates with `walk` feature flag: {unexpected:?}\n\
          If intentional, update the expected set in this test.",
     );
+
+    Ok(())
 }
 
 // ── Test 4: Schema version constants are uniquely defined ──────────────────
 
 #[test]
-fn schema_version_constants_are_unique() {
+fn schema_version_constants_are_unique() -> anyhow::Result<()> {
     let version_constants = [
         "SCHEMA_VERSION",
         "ANALYSIS_SCHEMA_VERSION",
@@ -384,15 +374,14 @@ fn schema_version_constants_are_unique() {
         "CONTEXT_BUNDLE_SCHEMA_VERSION",
     ];
 
-    let root = workspace_root();
+    let root = workspace_root()?;
     let crates_dir = root.join("crates");
 
     for constant in &version_constants {
         let pattern = format!("pub const {constant}");
         let mut found_in: Vec<String> = Vec::new();
 
-        visit_rs_files(&crates_dir, &mut |path| {
-            let content = fs::read_to_string(path).unwrap_or_default();
+        visit_rs_files(&crates_dir, &mut |path, content| {
             if content.contains(&pattern) {
                 found_in.push(
                     path.strip_prefix(&root)
@@ -401,7 +390,7 @@ fn schema_version_constants_are_unique() {
                         .into_owned(),
                 );
             }
-        });
+        })?;
 
         assert!(
             !found_in.is_empty(),
@@ -415,10 +404,12 @@ fn schema_version_constants_are_unique() {
             found_in.join("\n  "),
         );
     }
+
+    Ok(())
 }
 
 #[test]
-fn schema_version_constants_are_public() {
+fn schema_version_constants_are_public() -> anyhow::Result<()> {
     let version_constants = [
         "SCHEMA_VERSION",
         "ANALYSIS_SCHEMA_VERSION",
@@ -428,20 +419,24 @@ fn schema_version_constants_are_public() {
         "CONTEXT_BUNDLE_SCHEMA_VERSION",
     ];
 
-    let root = workspace_root();
+    let root = workspace_root()?;
     let crates_dir = root.join("crates");
 
     for constant in &version_constants {
         let def_pattern = format!("const {constant}:");
         let mut non_pub_defs: Vec<String> = Vec::new();
 
-        visit_rs_files(&crates_dir, &mut |path| {
-            // Skip test files — they may define local constants for assertions
-            let path_str = path.to_string_lossy();
-            if path_str.contains("tests") || path_str.contains("test") {
+        visit_rs_files(&crates_dir, &mut |path, content| {
+            // Ignore test modules relative to crates/, regardless of the checkout name.
+            let relative = path.strip_prefix(&crates_dir).unwrap_or(path);
+            if relative.components().any(|part| {
+                matches!(
+                    part.as_os_str().to_str(),
+                    Some("tests" | "test" | "tests.rs" | "test.rs")
+                )
+            }) {
                 return;
             }
-            let content = fs::read_to_string(path).unwrap_or_default();
             for line in content.lines() {
                 let trimmed = line.trim();
                 if trimmed.starts_with("//") {
@@ -456,7 +451,7 @@ fn schema_version_constants_are_public() {
                     );
                 }
             }
-        });
+        })?;
 
         assert!(
             non_pub_defs.is_empty(),
@@ -465,4 +460,6 @@ fn schema_version_constants_are_public() {
             non_pub_defs.join("\n  "),
         );
     }
+
+    Ok(())
 }

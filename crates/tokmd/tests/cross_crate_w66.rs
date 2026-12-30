@@ -3,6 +3,7 @@
 
 mod common;
 
+use anyhow::Context;
 use tempfile::TempDir;
 use tokmd_model::{create_lang_report, create_module_report};
 use tokmd_scan::scan;
@@ -12,46 +13,50 @@ use tokmd_types::{
     ModuleArgs, ModuleReceipt, ModuleReport, ModuleRow, SCHEMA_VERSION, TableFormat, Totals,
 };
 
-fn make_project() -> TempDir {
-    let dir = TempDir::new().expect("create tempdir");
+fn make_project() -> anyhow::Result<TempDir> {
+    let dir = TempDir::new().context("create tempdir")?;
     let root = dir.path();
-    std::fs::create_dir_all(root.join(".git")).unwrap();
-    std::fs::create_dir_all(root.join("src")).unwrap();
+    std::fs::create_dir_all(root.join(".git"))?;
+    std::fs::create_dir_all(root.join("src"))?;
     std::fs::write(
         root.join("src/main.rs"),
         "fn main() {\n    println!(\"hello\");\n}\n",
-    )
-    .unwrap();
+    )?;
     std::fs::write(
         root.join("src/lib.rs"),
         "/// Doc\npub fn add(a: i32, b: i32) -> i32 {\n    a + b\n}\n",
-    )
-    .unwrap();
-    std::fs::create_dir_all(root.join("lib")).unwrap();
+    )?;
+    std::fs::create_dir_all(root.join("lib"))?;
     std::fs::write(
         root.join("lib/util.py"),
         "# util\ndef greet(name):\n    return f\"Hello, {name}\"\n",
-    )
-    .unwrap();
-    dir
+    )?;
+    Ok(dir)
 }
 
 fn opts() -> ScanOptions {
     ScanOptions {
         config: ConfigMode::None,
         no_ignore_vcs: true,
+        no_ignore_parent: true,
         ..Default::default()
     }
 }
 
-fn scan_lang(dir: &std::path::Path) -> LangReport {
-    let langs = scan(&[dir.to_path_buf()], &opts()).expect("scan");
-    create_lang_report(&langs, 0, true, ChildrenMode::Collapse)
+fn scan_lang(dir: &std::path::Path) -> anyhow::Result<LangReport> {
+    let langs = scan(&[dir.to_path_buf()], &opts()).context("scan")?;
+    Ok(create_lang_report(&langs, 0, true, ChildrenMode::Collapse))
 }
 
-fn scan_module(dir: &std::path::Path) -> ModuleReport {
-    let langs = scan(&[dir.to_path_buf()], &opts()).expect("scan");
-    create_module_report(&langs, &[], 1, ChildIncludeMode::Separate, 0)
+fn scan_module(dir: &std::path::Path) -> anyhow::Result<ModuleReport> {
+    let langs = scan(&[dir.to_path_buf()], &opts()).context("scan")?;
+    Ok(create_module_report(
+        &langs,
+        &[],
+        1,
+        ChildIncludeMode::Separate,
+        0,
+    ))
 }
 
 fn synthetic_lang_report() -> LangReport {
@@ -153,25 +158,27 @@ fn module_args(dir: &std::path::Path, fmt: TableFormat) -> ModuleArgs {
 // ===========================================================================
 
 #[test]
-fn lang_to_md_has_table_header_and_total() {
-    let proj = make_project();
-    let report = scan_lang(proj.path());
+fn lang_to_md_has_table_header_and_total() -> anyhow::Result<()> {
+    let proj = make_project()?;
+    let report = scan_lang(proj.path())?;
     let args = lang_args(proj.path(), TableFormat::Md);
     let mut buf = Vec::new();
-    tokmd_format::write_lang_report_to(&mut buf, &report, &opts(), &args).unwrap();
-    let out = String::from_utf8(buf).unwrap();
+    tokmd_format::write_lang_report_to(&mut buf, &report, &opts(), &args)?;
+    let out = String::from_utf8(buf)?;
     assert!(out.contains("|Lang|"), "must have Lang header");
     assert!(out.contains("|**Total**|"), "must have Total row");
+
+    Ok(())
 }
 
 #[test]
-fn lang_md_includes_all_languages() {
-    let proj = make_project();
-    let report = scan_lang(proj.path());
+fn lang_md_includes_all_languages() -> anyhow::Result<()> {
+    let proj = make_project()?;
+    let report = scan_lang(proj.path())?;
     let args = lang_args(proj.path(), TableFormat::Md);
     let mut buf = Vec::new();
-    tokmd_format::write_lang_report_to(&mut buf, &report, &opts(), &args).unwrap();
-    let out = String::from_utf8(buf).unwrap();
+    tokmd_format::write_lang_report_to(&mut buf, &report, &opts(), &args)?;
+    let out = String::from_utf8(buf)?;
     for row in &report.rows {
         assert!(
             out.contains(&row.lang),
@@ -179,10 +186,12 @@ fn lang_md_includes_all_languages() {
             row.lang
         );
     }
+
+    Ok(())
 }
 
 #[test]
-fn synthetic_lang_md_produces_valid_table() {
+fn synthetic_lang_md_produces_valid_table() -> anyhow::Result<()> {
     let report = synthetic_lang_report();
     let args = LangArgs {
         paths: vec![".".into()],
@@ -192,11 +201,13 @@ fn synthetic_lang_md_produces_valid_table() {
         children: ChildrenMode::Collapse,
     };
     let mut buf = Vec::new();
-    tokmd_format::write_lang_report_to(&mut buf, &report, &opts(), &args).unwrap();
-    let out = String::from_utf8(buf).unwrap();
+    tokmd_format::write_lang_report_to(&mut buf, &report, &opts(), &args)?;
+    let out = String::from_utf8(buf)?;
     assert!(out.contains("|Rust|500|"));
     assert!(out.contains("|Python|300|"));
     assert!(out.contains("|**Total**|800|"));
+
+    Ok(())
 }
 
 // ===========================================================================
@@ -204,33 +215,39 @@ fn synthetic_lang_md_produces_valid_table() {
 // ===========================================================================
 
 #[test]
-fn module_to_tsv_has_correct_columns() {
-    let proj = make_project();
-    let report = scan_module(proj.path());
+fn module_to_tsv_has_correct_columns() -> anyhow::Result<()> {
+    let proj = make_project()?;
+    let report = scan_module(proj.path())?;
     let args = module_args(proj.path(), TableFormat::Tsv);
     let mut buf = Vec::new();
-    tokmd_format::write_module_report_to(&mut buf, &report, &opts(), &args).unwrap();
-    let out = String::from_utf8(buf).unwrap();
+    tokmd_format::write_module_report_to(&mut buf, &report, &opts(), &args)?;
+    let out = String::from_utf8(buf)?;
+    assert!(!report.rows.is_empty());
+    assert_eq!(out.lines().count(), report.rows.len() + 2);
     for line in out.lines().filter(|l| !l.is_empty()) {
         let cols: Vec<&str> = line.split('\t').collect();
         assert_eq!(cols.len(), 7, "TSV should have 7 columns: {line}");
     }
+
+    Ok(())
 }
 
 #[test]
-fn module_tsv_header_is_correct() {
-    let proj = make_project();
-    let report = scan_module(proj.path());
+fn module_tsv_header_is_correct() -> anyhow::Result<()> {
+    let proj = make_project()?;
+    let report = scan_module(proj.path())?;
     let args = module_args(proj.path(), TableFormat::Tsv);
     let mut buf = Vec::new();
-    tokmd_format::write_module_report_to(&mut buf, &report, &opts(), &args).unwrap();
-    let out = String::from_utf8(buf).unwrap();
-    let header = out.lines().next().unwrap();
+    tokmd_format::write_module_report_to(&mut buf, &report, &opts(), &args)?;
+    let out = String::from_utf8(buf)?;
+    let header = out.lines().next().context("missing output line")?;
     assert_eq!(header, "Module\tCode\tLines\tFiles\tBytes\tTokens\tAvg");
+
+    Ok(())
 }
 
 #[test]
-fn synthetic_module_tsv_roundtrip_values() {
+fn synthetic_module_tsv_roundtrip_values() -> anyhow::Result<()> {
     let report = synthetic_module_report();
     let args = ModuleArgs {
         paths: vec![".".into()],
@@ -241,17 +258,18 @@ fn synthetic_module_tsv_roundtrip_values() {
         children: ChildIncludeMode::Separate,
     };
     let mut buf = Vec::new();
-    tokmd_format::write_module_report_to(&mut buf, &report, &opts(), &args).unwrap();
-    let out = String::from_utf8(buf).unwrap();
-    let lines: Vec<&str> = out.lines().collect();
-    assert!(lines.len() >= 4, "expected at least 4 TSV lines");
-    let row1: Vec<&str> = lines[1].split('\t').collect();
-    assert_eq!(row1[0], "src");
-    assert_eq!(row1[1], "500");
-    assert_eq!(row1[2], "650");
-    let row2: Vec<&str> = lines[2].split('\t').collect();
-    assert_eq!(row2[0], "lib");
-    assert_eq!(row2[1], "300");
+    tokmd_format::write_module_report_to(&mut buf, &report, &opts(), &args)?;
+    let out = String::from_utf8(buf)?;
+    assert_eq!(
+        out.lines().collect::<Vec<_>>(),
+        [
+            "Module\tCode\tLines\tFiles\tBytes\tTokens\tAvg",
+            "src\t500\t650\t10\t20000\t5000\t65",
+            "lib\t300\t400\t5\t12000\t3000\t80",
+            "Total\t800\t1050\t15\t32000\t8000\t70",
+        ]
+    );
+    Ok(())
 }
 
 // ===========================================================================
@@ -259,17 +277,17 @@ fn synthetic_module_tsv_roundtrip_values() {
 // ===========================================================================
 
 #[test]
-fn totals_consistent_between_md_and_tsv_lang() {
-    let proj = make_project();
-    let report = scan_lang(proj.path());
+fn totals_consistent_between_md_and_tsv_lang() -> anyhow::Result<()> {
+    let proj = make_project()?;
+    let report = scan_lang(proj.path())?;
     let md_args = lang_args(proj.path(), TableFormat::Md);
     let mut md_buf = Vec::new();
-    tokmd_format::write_lang_report_to(&mut md_buf, &report, &opts(), &md_args).unwrap();
-    let md_out = String::from_utf8(md_buf).unwrap();
+    tokmd_format::write_lang_report_to(&mut md_buf, &report, &opts(), &md_args)?;
+    let md_out = String::from_utf8(md_buf)?;
     let tsv_args = lang_args(proj.path(), TableFormat::Tsv);
     let mut tsv_buf = Vec::new();
-    tokmd_format::write_lang_report_to(&mut tsv_buf, &report, &opts(), &tsv_args).unwrap();
-    let tsv_out = String::from_utf8(tsv_buf).unwrap();
+    tokmd_format::write_lang_report_to(&mut tsv_buf, &report, &opts(), &tsv_args)?;
+    let tsv_out = String::from_utf8(tsv_buf)?;
     let total_code = report.total.code.to_string();
     assert!(
         md_out.contains(&total_code),
@@ -279,49 +297,57 @@ fn totals_consistent_between_md_and_tsv_lang() {
         tsv_out.contains(&total_code),
         "TSV must contain total code {total_code}"
     );
+
+    Ok(())
 }
 
 #[test]
-fn totals_consistent_between_md_and_tsv_module() {
-    let proj = make_project();
-    let report = scan_module(proj.path());
+fn totals_consistent_between_md_and_tsv_module() -> anyhow::Result<()> {
+    let proj = make_project()?;
+    let report = scan_module(proj.path())?;
     let md_args = module_args(proj.path(), TableFormat::Md);
     let mut md_buf = Vec::new();
-    tokmd_format::write_module_report_to(&mut md_buf, &report, &opts(), &md_args).unwrap();
-    let md_out = String::from_utf8(md_buf).unwrap();
+    tokmd_format::write_module_report_to(&mut md_buf, &report, &opts(), &md_args)?;
+    let md_out = String::from_utf8(md_buf)?;
     let tsv_args = module_args(proj.path(), TableFormat::Tsv);
     let mut tsv_buf = Vec::new();
-    tokmd_format::write_module_report_to(&mut tsv_buf, &report, &opts(), &tsv_args).unwrap();
-    let tsv_out = String::from_utf8(tsv_buf).unwrap();
+    tokmd_format::write_module_report_to(&mut tsv_buf, &report, &opts(), &tsv_args)?;
+    let tsv_out = String::from_utf8(tsv_buf)?;
     let total_code = report.total.code.to_string();
     assert!(md_out.contains(&total_code));
     assert!(tsv_out.contains(&total_code));
+
+    Ok(())
 }
 
 #[test]
-fn totals_consistent_between_md_and_json_lang() {
-    let proj = make_project();
-    let report = scan_lang(proj.path());
+fn totals_consistent_between_md_and_json_lang() -> anyhow::Result<()> {
+    let proj = make_project()?;
+    let report = scan_lang(proj.path())?;
     let json_args = lang_args(proj.path(), TableFormat::Json);
     let mut json_buf = Vec::new();
-    tokmd_format::write_lang_report_to(&mut json_buf, &report, &opts(), &json_args).unwrap();
-    let receipt: LangReceipt = serde_json::from_slice(&json_buf).unwrap();
+    tokmd_format::write_lang_report_to(&mut json_buf, &report, &opts(), &json_args)?;
+    let receipt: LangReceipt = serde_json::from_slice(&json_buf)?;
     assert_eq!(receipt.report.total.code, report.total.code);
     assert_eq!(receipt.report.total.lines, report.total.lines);
     assert_eq!(receipt.report.total.files, report.total.files);
+
+    Ok(())
 }
 
 #[test]
-fn totals_consistent_between_md_and_json_module() {
-    let proj = make_project();
-    let report = scan_module(proj.path());
+fn totals_consistent_between_md_and_json_module() -> anyhow::Result<()> {
+    let proj = make_project()?;
+    let report = scan_module(proj.path())?;
     let json_args = module_args(proj.path(), TableFormat::Json);
     let mut json_buf = Vec::new();
-    tokmd_format::write_module_report_to(&mut json_buf, &report, &opts(), &json_args).unwrap();
-    let receipt: ModuleReceipt = serde_json::from_slice(&json_buf).unwrap();
+    tokmd_format::write_module_report_to(&mut json_buf, &report, &opts(), &json_args)?;
+    let receipt: ModuleReceipt = serde_json::from_slice(&json_buf)?;
     assert_eq!(receipt.report.total.code, report.total.code);
     assert_eq!(receipt.report.total.lines, report.total.lines);
     assert_eq!(receipt.report.total.files, report.total.files);
+
+    Ok(())
 }
 
 // ===========================================================================
@@ -329,25 +355,29 @@ fn totals_consistent_between_md_and_json_module() {
 // ===========================================================================
 
 #[test]
-fn lang_json_has_correct_schema_version() {
-    let proj = make_project();
-    let report = scan_lang(proj.path());
+fn lang_json_has_correct_schema_version() -> anyhow::Result<()> {
+    let proj = make_project()?;
+    let report = scan_lang(proj.path())?;
     let args = lang_args(proj.path(), TableFormat::Json);
     let mut buf = Vec::new();
-    tokmd_format::write_lang_report_to(&mut buf, &report, &opts(), &args).unwrap();
-    let receipt: LangReceipt = serde_json::from_slice(&buf).unwrap();
+    tokmd_format::write_lang_report_to(&mut buf, &report, &opts(), &args)?;
+    let receipt: LangReceipt = serde_json::from_slice(&buf)?;
     assert_eq!(receipt.schema_version, SCHEMA_VERSION);
+
+    Ok(())
 }
 
 #[test]
-fn module_json_has_correct_schema_version() {
-    let proj = make_project();
-    let report = scan_module(proj.path());
+fn module_json_has_correct_schema_version() -> anyhow::Result<()> {
+    let proj = make_project()?;
+    let report = scan_module(proj.path())?;
     let args = module_args(proj.path(), TableFormat::Json);
     let mut buf = Vec::new();
-    tokmd_format::write_module_report_to(&mut buf, &report, &opts(), &args).unwrap();
-    let receipt: ModuleReceipt = serde_json::from_slice(&buf).unwrap();
+    tokmd_format::write_module_report_to(&mut buf, &report, &opts(), &args)?;
+    let receipt: ModuleReceipt = serde_json::from_slice(&buf)?;
     assert_eq!(receipt.schema_version, SCHEMA_VERSION);
+
+    Ok(())
 }
 
 // ===========================================================================
@@ -381,13 +411,13 @@ fn synthetic_module_totals_match_row_sums() {
 // ===========================================================================
 
 #[test]
-fn lang_json_rows_match_original_report() {
-    let proj = make_project();
-    let report = scan_lang(proj.path());
+fn lang_json_rows_match_original_report() -> anyhow::Result<()> {
+    let proj = make_project()?;
+    let report = scan_lang(proj.path())?;
     let args = lang_args(proj.path(), TableFormat::Json);
     let mut buf = Vec::new();
-    tokmd_format::write_lang_report_to(&mut buf, &report, &opts(), &args).unwrap();
-    let receipt: LangReceipt = serde_json::from_slice(&buf).unwrap();
+    tokmd_format::write_lang_report_to(&mut buf, &report, &opts(), &args)?;
+    let receipt: LangReceipt = serde_json::from_slice(&buf)?;
     assert_eq!(receipt.report.rows.len(), report.rows.len());
     for (orig, parsed) in report.rows.iter().zip(receipt.report.rows.iter()) {
         assert_eq!(orig.lang, parsed.lang);
@@ -395,21 +425,25 @@ fn lang_json_rows_match_original_report() {
         assert_eq!(orig.lines, parsed.lines);
         assert_eq!(orig.files, parsed.files);
     }
+
+    Ok(())
 }
 
 #[test]
-fn module_json_rows_match_original_report() {
-    let proj = make_project();
-    let report = scan_module(proj.path());
+fn module_json_rows_match_original_report() -> anyhow::Result<()> {
+    let proj = make_project()?;
+    let report = scan_module(proj.path())?;
     let args = module_args(proj.path(), TableFormat::Json);
     let mut buf = Vec::new();
-    tokmd_format::write_module_report_to(&mut buf, &report, &opts(), &args).unwrap();
-    let receipt: ModuleReceipt = serde_json::from_slice(&buf).unwrap();
+    tokmd_format::write_module_report_to(&mut buf, &report, &opts(), &args)?;
+    let receipt: ModuleReceipt = serde_json::from_slice(&buf)?;
     assert_eq!(receipt.report.rows.len(), report.rows.len());
     for (orig, parsed) in report.rows.iter().zip(receipt.report.rows.iter()) {
         assert_eq!(orig.module, parsed.module);
         assert_eq!(orig.code, parsed.code);
     }
+
+    Ok(())
 }
 
 // ===========================================================================
@@ -417,19 +451,23 @@ fn module_json_rows_match_original_report() {
 // ===========================================================================
 
 #[test]
-fn scan_produces_nonempty_lang_report() {
-    let proj = make_project();
-    let report = scan_lang(proj.path());
+fn scan_produces_nonempty_lang_report() -> anyhow::Result<()> {
+    let proj = make_project()?;
+    let report = scan_lang(proj.path())?;
     assert!(!report.rows.is_empty(), "lang report should have rows");
     assert!(report.total.code > 0, "total code should be positive");
+
+    Ok(())
 }
 
 #[test]
-fn scan_produces_nonempty_module_report() {
-    let proj = make_project();
-    let report = scan_module(proj.path());
+fn scan_produces_nonempty_module_report() -> anyhow::Result<()> {
+    let proj = make_project()?;
+    let report = scan_module(proj.path())?;
     assert!(!report.rows.is_empty(), "module report should have rows");
     assert!(report.total.code > 0, "total code should be positive");
+
+    Ok(())
 }
 
 // ===========================================================================
@@ -437,21 +475,25 @@ fn scan_produces_nonempty_module_report() {
 // ===========================================================================
 
 #[test]
-fn lang_md_output_is_nonempty() {
-    let proj = make_project();
-    let report = scan_lang(proj.path());
+fn lang_md_output_is_nonempty() -> anyhow::Result<()> {
+    let proj = make_project()?;
+    let report = scan_lang(proj.path())?;
     let args = lang_args(proj.path(), TableFormat::Md);
     let mut buf = Vec::new();
-    tokmd_format::write_lang_report_to(&mut buf, &report, &opts(), &args).unwrap();
+    tokmd_format::write_lang_report_to(&mut buf, &report, &opts(), &args)?;
     assert!(!buf.is_empty());
+
+    Ok(())
 }
 
 #[test]
-fn module_tsv_output_is_nonempty() {
-    let proj = make_project();
-    let report = scan_module(proj.path());
+fn module_tsv_output_is_nonempty() -> anyhow::Result<()> {
+    let proj = make_project()?;
+    let report = scan_module(proj.path())?;
     let args = module_args(proj.path(), TableFormat::Tsv);
     let mut buf = Vec::new();
-    tokmd_format::write_module_report_to(&mut buf, &report, &opts(), &args).unwrap();
+    tokmd_format::write_module_report_to(&mut buf, &report, &opts(), &args)?;
     assert!(!buf.is_empty());
+
+    Ok(())
 }

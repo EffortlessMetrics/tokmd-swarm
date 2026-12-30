@@ -1,16 +1,20 @@
 //! Integration tests for CycloneDX export format.
 
+use anyhow::Context;
 use assert_cmd::Command;
-use assert_cmd::cargo::cargo_bin_cmd;
+mod common;
+#[path = "support/fixture_export.rs"]
+mod fixture_export;
+#[path = "support/receipt_cmd.rs"]
+mod receipt_cmd;
 use serde_json::Value;
-use std::error::Error;
 use std::fs;
 use tempfile::TempDir;
 
-type TestResult = Result<(), Box<dyn Error>>;
+type TestResult = anyhow::Result<()>;
 
 fn tokmd() -> Command {
-    cargo_bin_cmd!("tokmd")
+    Command::from_std(receipt_cmd::command(common::fixture_root()))
 }
 
 #[test]
@@ -70,9 +74,12 @@ fn test_cyclonedx_has_components() -> TestResult {
         parsed.get("components").is_some(),
         "Should have components array"
     );
-    assert!(
-        parsed["components"].is_array(),
-        "components should be an array"
+    assert_eq!(
+        parsed
+            .get("components")
+            .and_then(Value::as_array)
+            .map(Vec::len),
+        Some(9)
     );
 
     Ok(())
@@ -80,7 +87,10 @@ fn test_cyclonedx_has_components() -> TestResult {
 
 #[test]
 fn test_cyclonedx_component_structure() -> TestResult {
-    let output = tokmd()
+    // Keep a full crate scan here. The other tests use a fixed multilingual
+    // fixture for exact comparisons of parent and embedded components.
+    let crate_root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
+    let output = Command::from_std(receipt_cmd::command(crate_root))
         .args(["export", "--format", "cyclonedx", "."])
         .output()?;
 
@@ -99,15 +109,20 @@ fn test_cyclonedx_component_structure() -> TestResult {
             )
         })?;
 
-    // If there are components, check their structure
-    if !components.is_empty() {
-        let first = &components[0];
-
-        // Required fields per CycloneDX spec
-        assert!(first.get("type").is_some(), "Component should have type");
-        assert!(first.get("name").is_some(), "Component should have name");
+    assert!(
+        !components.is_empty(),
+        "expected file components from the crate"
+    );
+    for component in components {
+        assert_eq!(component.get("type").and_then(Value::as_str), Some("file"));
+        assert!(
+            component
+                .get("name")
+                .and_then(Value::as_str)
+                .is_some_and(|s| !s.trim().is_empty()),
+            "missing name in {component}"
+        );
     }
-
     Ok(())
 }
 
@@ -128,16 +143,16 @@ fn test_cyclonedx_metadata() -> TestResult {
         "Should have metadata object"
     );
 
-    let metadata = &parsed["metadata"];
+    let metadata = parsed.get("metadata").context("missing metadata")?;
 
-    // metadata should have tools array
-    if let Some(tools) = metadata.get("tools") {
-        assert!(
-            tools.is_array() || tools.is_object(),
-            "tools should be array or object"
-        );
-    }
-
+    let tools = metadata
+        .get("tools")
+        .and_then(Value::as_array)
+        .context("missing generating tools")?;
+    assert!(tools.iter().any(
+        |tool| tool.get("name").and_then(Value::as_str) == Some("tokmd")
+            && tool.get("version").and_then(Value::as_str) == Some(env!("CARGO_PKG_VERSION"))
+    ));
     Ok(())
 }
 
@@ -145,29 +160,88 @@ fn test_cyclonedx_metadata() -> TestResult {
 fn test_cyclonedx_to_file() -> TestResult {
     let dir = TempDir::new()?;
     let output_path = dir.path().join("bom.json");
-    let output_path = output_path.to_str().ok_or_else(|| {
-        std::io::Error::new(
-            std::io::ErrorKind::InvalidData,
-            "Path should be valid UTF-8",
-        )
-    })?;
-
     tokmd()
-        .args(["export", "--format", "cyclonedx", "--out", output_path, "."])
+        .args(["export", "--format", "cyclonedx", "--out"])
+        .arg(&output_path)
+        .arg(".")
+        .assert()
+        .success()
+        .stdout(predicates::str::is_empty());
+
+    let parsed: Value = serde_json::from_slice(&fs::read(output_path)?)?;
+    assert_eq!(parsed["bomFormat"], "CycloneDX");
+    assert_eq!(parsed["specVersion"], "1.6");
+    let components = parsed
+        .get("components")
+        .and_then(Value::as_array)
+        .context("missing components")?;
+
+    // The same physical file can contribute several different components.
+    // Compare each component with its export row, retaining the child's kind.
+    let export = tokmd()
+        .args(["export", "--format", "json", "."])
         .assert()
         .success();
+    let data: Value = serde_json::from_slice(&export.get_output().stdout)?;
+    let rows = data
+        .get("rows")
+        .and_then(Value::as_array)
+        .context("missing export rows")?;
+    assert_eq!(fixture_export::check(rows, None)?, 7);
+    assert_eq!(components.len(), rows.len());
+    for (component, row) in components.iter().zip(rows) {
+        assert_eq!(component.get("type").and_then(Value::as_str), Some("file"));
+        assert_eq!(component.get("name"), row.get("path"));
+        let group = row
+            .get("module")
+            .and_then(Value::as_str)
+            .context("missing module")?;
+        assert_eq!(component.get("group").and_then(Value::as_str), Some(group));
 
-    // Verify file was created and is valid
-    assert!(
-        dir.path().join("bom.json").exists(),
-        "Output file should exist"
-    );
-
-    let content = fs::read_to_string(dir.path().join("bom.json"))?;
-    let parsed: Value = serde_json::from_str(&content)?;
-
-    assert_eq!(parsed["bomFormat"], "CycloneDX");
-
+        let properties = component
+            .get("properties")
+            .and_then(Value::as_array)
+            .context("missing component properties")?;
+        let mut values = std::collections::BTreeMap::new();
+        for prop in properties {
+            let name = prop
+                .get("name")
+                .and_then(Value::as_str)
+                .context("property name")?;
+            let value = prop
+                .get("value")
+                .and_then(Value::as_str)
+                .context("property value")?;
+            anyhow::ensure!(
+                values.insert(name, value).is_none(),
+                "duplicate property {name} in {component}"
+            );
+        }
+        assert_eq!(
+            values.get("tokmd:lang").copied(),
+            row.get("lang").and_then(Value::as_str)
+        );
+        let kind = row
+            .get("kind")
+            .and_then(Value::as_str)
+            .context("missing kind")?;
+        assert_eq!(
+            values.get("tokmd:kind").copied(),
+            (kind == "child").then_some("child")
+        );
+        for key in ["code", "comments", "blanks", "lines", "bytes", "tokens"] {
+            let name = format!("tokmd:{key}");
+            let count = values
+                .get(name.as_str())
+                .with_context(|| format!("missing {name}"))?
+                .parse::<u64>()?;
+            assert_eq!(
+                Some(count),
+                row.get(key).and_then(Value::as_u64),
+                "{name} in {component}"
+            );
+        }
+    }
     Ok(())
 }
 
@@ -182,19 +256,17 @@ fn test_cyclonedx_serial_number() -> TestResult {
     let stdout = String::from_utf8_lossy(&output.stdout);
     let parsed: Value = serde_json::from_str(&stdout)?;
 
-    // serialNumber should be a URN UUID if present
-    if let Some(serial) = parsed.get("serialNumber") {
-        let serial_str = serial.as_str().ok_or_else(|| {
-            std::io::Error::new(
-                std::io::ErrorKind::InvalidData,
-                "serialNumber field should be a string",
-            )
-        })?;
-        assert!(
-            serial_str.starts_with("urn:uuid:"),
-            "serialNumber should be a URN UUID"
-        );
-    }
+    let serial = parsed
+        .get("serialNumber")
+        .and_then(Value::as_str)
+        .context("missing serial number")?;
+    let uuid = regex::Regex::new(
+        r"^urn:uuid:[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$",
+    )?;
+    assert!(
+        uuid.is_match(serial),
+        "expected a v4 UUID URN, got {serial}"
+    );
 
     Ok(())
 }
