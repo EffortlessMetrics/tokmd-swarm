@@ -1990,6 +1990,31 @@ fn ci_mutation_job_uses_rust_owned_mutation_scope_selector() -> Result<()> {
 }
 
 #[test]
+fn mutation_workflows_keep_workspace_paths_and_individual_reports() -> Result<()> {
+    let root = workspace_root()?.join(".github/workflows");
+    for (file, timeout, output) in [
+        ("ci.yml", 300, "target/mutation/runs"),
+        ("mutants.yml", 120, "mutants-all"),
+    ] {
+        let workflow = fs::read_to_string(root.join(file))?;
+        let invocation = format!(
+            r#"cd "$crate_dir" && cargo mutants --file "$file" --timeout {timeout} --output "$run_dir""#
+        );
+        let (setup, results) = workflow
+            .split_once(&invocation)
+            .with_context(|| format!("{file} must use the workspace path from the member cwd"))?;
+        assert!(setup.contains(&format!(r#"reports="$PWD/{output}""#)));
+        assert!(setup.contains(r#"run_dir="$reports/mutants-$index""#));
+        assert!(results.contains(r#""$run_dir/exit-code.txt""#));
+        assert!(results.contains(r#"exit "$rc""#));
+        assert!(results.contains("cargo xtask mutation-summary"));
+        assert!(results.contains(&format!("{output}/")));
+        assert!(!workflow.contains(r#"cargo mutants --file "$rel""#));
+    }
+    Ok(())
+}
+
+#[test]
 fn scoped_coverage_executor_is_pr_visible_but_not_required() -> Result<()> {
     let root = workspace_root()?;
     let executor = fs::read_to_string(root.join(".github/workflows/proof-executor.yml"))
