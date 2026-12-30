@@ -5,6 +5,7 @@
 //! - render_midi: key (60 + depth % 12), velocity (40 + lines/2), start time (idx * 240)
 #![cfg(feature = "fun")]
 
+use anyhow::Context as _;
 use tokmd_analysis_types::{
     ANALYSIS_SCHEMA_VERSION, AnalysisArgsMeta, AnalysisReceipt, AnalysisSource, BoilerplateReport,
     DerivedReport, DerivedTotals, DistributionReport, FileStatRow, HistogramBucket,
@@ -217,9 +218,28 @@ fn make_file_row(path: &str, depth: usize, lines: usize) -> FileStatRow {
 // =============================================================================
 // render_obj tests
 // =============================================================================
+fn obj_vertices(obj: &str) -> anyhow::Result<Vec<(f32, f32, f32)>> {
+    obj.lines()
+        .filter_map(|line| line.strip_prefix("v "))
+        .map(|coords| {
+            let parts = coords
+                .split_whitespace()
+                .map(str::parse::<f32>)
+                .collect::<Result<Vec<_>, _>>()?;
+            let &[x, y, z] = parts.as_slice() else {
+                anyhow::bail!("expected three OBJ coordinates in {coords}");
+            };
+            anyhow::ensure!(
+                x.is_finite() && y.is_finite() && z.is_finite(),
+                "non-finite OBJ vertex"
+            );
+            Ok((x, y, z))
+        })
+        .collect()
+}
 
 #[test]
-fn render_obj_grid_positioning() {
+fn render_obj_grid_positioning() -> anyhow::Result<()> {
     // Create 7 rows to exercise indices 0-6, testing idx % 5 and idx / 5
     // Key test values:
     // - idx=4: 4 % 5 = 4, 4 / 5 = 0  (x=8.0, y=0.0)
@@ -232,10 +252,10 @@ fn render_obj_grid_positioning() {
     let derived = make_derived_report(rows);
     let receipt = make_receipt(derived);
 
-    let output = render(&receipt, AnalysisFormat::Obj).expect("render OBJ");
+    let output = render(&receipt, AnalysisFormat::Obj).context("render OBJ")?;
     let obj_text = match output {
         RenderedOutput::Text(s) => s,
-        RenderedOutput::Binary(_) => panic!("expected text output for OBJ"),
+        RenderedOutput::Binary(_) => anyhow::bail!("expected text output for OBJ"),
     };
 
     // Parse OBJ vertices to verify grid positioning
@@ -245,17 +265,7 @@ fn render_obj_grid_positioning() {
     //   Same for top face at z+h
     // So x ranges from x to x+1.5, y ranges from y to y+1.5
 
-    let vertices: Vec<(f32, f32, f32)> = obj_text
-        .lines()
-        .filter(|l| l.starts_with("v "))
-        .map(|l| {
-            let parts: Vec<f32> = l[2..]
-                .split_whitespace()
-                .map(|p| p.parse().unwrap())
-                .collect();
-            (parts[0], parts[1], parts[2])
-        })
-        .collect();
+    let vertices = obj_vertices(&obj_text)?;
 
     // Verify we have vertices for 7 buildings (8 vertices each)
     assert_eq!(vertices.len(), 56, "expected 56 vertices for 7 buildings");
@@ -263,7 +273,9 @@ fn render_obj_grid_positioning() {
     // Check that idx=5 wraps correctly (x should start at 0, not 10)
     // Building 5: x = (5 % 5) * 2.0 = 0.0, so vertices at x=0 and x=1.5
     let building_5_start = 5 * 8;
-    let b5_vertices = &vertices[building_5_start..building_5_start + 8];
+    let b5_vertices = vertices
+        .get(building_5_start..building_5_start + 8)
+        .context("missing OBJ vertices")?;
     let b5_x_values: Vec<f32> = b5_vertices.iter().map(|(x, _, _)| *x).collect();
 
     assert!(
@@ -294,7 +306,9 @@ fn render_obj_grid_positioning() {
     // idx=4: (4 % 5) * 2.0 = 8.0, (4 / 5) * 2.0 = 0.0
     // Vertices at x=8.0 and x=9.5
     let building_4_start = 4 * 8;
-    let b4_vertices = &vertices[building_4_start..building_4_start + 8];
+    let b4_vertices = vertices
+        .get(building_4_start..building_4_start + 8)
+        .context("missing OBJ vertices")?;
     let b4_x_values: Vec<f32> = b4_vertices.iter().map(|(x, _, _)| *x).collect();
     assert!(
         b4_x_values.iter().any(|&x| (x - 8.0).abs() < 0.01),
@@ -314,10 +328,11 @@ fn render_obj_grid_positioning() {
         "building 4 should have y=0 vertex, got {:?}",
         b4_y_values
     );
+    Ok(())
 }
 
 #[test]
-fn render_obj_height_calculation() {
+fn render_obj_height_calculation() -> anyhow::Result<()> {
     // Test height = (lines / 10.0).max(0.5)
     // - lines=3: 3/10 = 0.3, clamped to 0.5
     // - lines=100: 100/10 = 10.0
@@ -330,44 +345,27 @@ fn render_obj_height_calculation() {
     let derived = make_derived_report(rows);
     let receipt = make_receipt(derived);
 
-    let output = render(&receipt, AnalysisFormat::Obj).expect("render OBJ");
+    let output = render(&receipt, AnalysisFormat::Obj).context("render OBJ")?;
     let obj_text = match output {
         RenderedOutput::Text(s) => s,
-        RenderedOutput::Binary(_) => panic!("expected text output for OBJ"),
+        RenderedOutput::Binary(_) => anyhow::bail!("expected text output for OBJ"),
     };
 
-    let vertices: Vec<(f32, f32, f32)> = obj_text
-        .lines()
-        .filter(|l| l.starts_with("v "))
-        .map(|l| {
-            let parts: Vec<f32> = l[2..]
-                .split_whitespace()
-                .map(|p| p.parse().unwrap())
-                .collect();
-            (parts[0], parts[1], parts[2])
-        })
-        .collect();
+    let vertices = obj_vertices(&obj_text)?;
+    assert_eq!(vertices.len(), 16, "expected two eight-vertex buildings");
 
-    // Building 0 (small.rs) - height should be 0.5 (clamped from 0.3)
-    let b0_z_values: Vec<f32> = vertices[0..8].iter().map(|(_, _, z)| *z).collect();
-    assert!(
-        b0_z_values.iter().any(|&z| (z - 0.5).abs() < 0.01),
-        "small.rs building should have max z=0.5, got {:?}",
-        b0_z_values
-    );
-    assert!(
-        b0_z_values.iter().all(|&z| z <= 0.51),
-        "small.rs building z values should not exceed 0.5, got {:?}",
-        b0_z_values
-    );
-
-    // Building 1 (large.rs) - height should be 10.0
-    let b1_z_values: Vec<f32> = vertices[8..16].iter().map(|(_, _, z)| *z).collect();
-    assert!(
-        b1_z_values.iter().any(|&z| (z - 10.0).abs() < 0.01),
-        "large.rs building should have max z=10.0, got {:?}",
-        b1_z_values
-    );
+    let (buildings, remainder) = vertices.as_chunks::<8>();
+    assert!(remainder.is_empty());
+    for (building, height) in buildings.iter().zip([0.5, 10.0]) {
+        for (index, &(_, _, z)) in building.iter().enumerate() {
+            let expected = if index < 4 { 0.0 } else { height };
+            assert!(
+                (z - expected).abs() < 0.01,
+                "corner {index} should have z={expected}, got {z}"
+            );
+        }
+    }
+    Ok(())
 }
 
 // =============================================================================
@@ -375,7 +373,7 @@ fn render_obj_height_calculation() {
 // =============================================================================
 
 #[test]
-fn render_midi_key_calculation() {
+fn render_midi_key_calculation() -> anyhow::Result<()> {
     // Test key = 60 + (depth % 12)
     // - depth=5: 60 + 5 = 65
     // - depth=15: 60 + (15 % 12) = 60 + 3 = 63 (wrap test)
@@ -388,14 +386,14 @@ fn render_midi_key_calculation() {
     let derived = make_derived_report(rows);
     let receipt = make_receipt(derived);
 
-    let output = render(&receipt, AnalysisFormat::Midi).expect("render MIDI");
+    let output = render(&receipt, AnalysisFormat::Midi).context("render MIDI")?;
     let midi_bytes = match output {
         RenderedOutput::Binary(b) => b,
-        RenderedOutput::Text(_) => panic!("expected binary output for MIDI"),
+        RenderedOutput::Text(_) => anyhow::bail!("expected binary output for MIDI"),
     };
 
     // Parse MIDI using midly
-    let smf = midly::Smf::parse(&midi_bytes).expect("parse MIDI");
+    let smf = midly::Smf::parse(&midi_bytes).context("parse MIDI")?;
 
     // Collect all NoteOn events
     let note_ons: Vec<(u8, u8)> = smf
@@ -431,10 +429,11 @@ fn render_midi_key_calculation() {
         "expected key=63 for depth=15 (wrap), got {:?}",
         note_ons
     );
+    Ok(())
 }
 
 #[test]
-fn render_midi_velocity_calculation() {
+fn render_midi_velocity_calculation() -> anyhow::Result<()> {
     // Test velocity = (40 + (lines.min(127) / 2)).min(120)
     // - lines=60: 40 + (60/2) = 40 + 30 = 70
     // - lines=200: 40 + (min(200,127)/2) = 40 + 63 = 103
@@ -447,13 +446,13 @@ fn render_midi_velocity_calculation() {
     let derived = make_derived_report(rows);
     let receipt = make_receipt(derived);
 
-    let output = render(&receipt, AnalysisFormat::Midi).expect("render MIDI");
+    let output = render(&receipt, AnalysisFormat::Midi).context("render MIDI")?;
     let midi_bytes = match output {
         RenderedOutput::Binary(b) => b,
-        RenderedOutput::Text(_) => panic!("expected binary output for MIDI"),
+        RenderedOutput::Text(_) => anyhow::bail!("expected binary output for MIDI"),
     };
 
-    let smf = midly::Smf::parse(&midi_bytes).expect("parse MIDI");
+    let smf = midly::Smf::parse(&midi_bytes).context("parse MIDI")?;
 
     let velocities: Vec<u8> = smf
         .tracks
@@ -488,10 +487,11 @@ fn render_midi_velocity_calculation() {
         "expected velocity=103 for lines=200, got {:?}",
         velocities
     );
+    Ok(())
 }
 
 #[test]
-fn render_midi_start_time() {
+fn render_midi_start_time() -> anyhow::Result<()> {
     // Test start = (idx as u32) * 240
     // We'll verify that notes have increasing delta times
 
@@ -502,13 +502,13 @@ fn render_midi_start_time() {
     let derived = make_derived_report(rows);
     let receipt = make_receipt(derived);
 
-    let output = render(&receipt, AnalysisFormat::Midi).expect("render MIDI");
+    let output = render(&receipt, AnalysisFormat::Midi).context("render MIDI")?;
     let midi_bytes = match output {
         RenderedOutput::Binary(b) => b,
-        RenderedOutput::Text(_) => panic!("expected binary output for MIDI"),
+        RenderedOutput::Text(_) => anyhow::bail!("expected binary output for MIDI"),
     };
 
-    let smf = midly::Smf::parse(&midi_bytes).expect("parse MIDI");
+    let smf = midly::Smf::parse(&midi_bytes).context("parse MIDI")?;
 
     // Collect note-on absolute times
     // The start times should be 0, 240, 480 for indices 0, 1, 2
@@ -543,4 +543,5 @@ fn render_midi_start_time() {
         240,
         "third note should be 240 ticks after second"
     );
+    Ok(())
 }

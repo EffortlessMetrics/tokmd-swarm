@@ -11,14 +11,22 @@ use tokmd_format::analysis::html::render;
 
 /// Produce an arbitrary printable string that may include HTML-sensitive chars.
 fn html_nasty_string() -> impl Strategy<Value = String> {
-    prop::string::string_regex("[a-zA-Z0-9 _/\\-.<>&\"'\\\\]{0,80}")
-        .unwrap()
-        .prop_union(
-            prop::string::string_regex(
-                "<script>alert\\(1\\)</script>|<img src=x>|a&b|\"quoted\"|it's",
-            )
-            .unwrap(),
-        )
+    let alphabet: Vec<char> =
+        "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789 _/-.<>&\"'\\"
+            .chars()
+            .collect();
+    prop_oneof![
+        prop::collection::vec(prop::sample::select(alphabet), 0..=80)
+            .prop_map(|chars| chars.into_iter().collect::<String>()),
+        prop::sample::select(vec![
+            "<script>alert(1)</script>",
+            "<img src=x>",
+            "a&b",
+            "\"quoted\"",
+            "it's",
+        ])
+        .prop_map(str::to_owned),
+    ]
 }
 
 fn arb_file_row() -> impl Strategy<Value = FileStatRow> {
@@ -306,21 +314,10 @@ proptest! {
         receipt.derived = Some(derived_with_files(files));
         let html = render(&receipt);
 
-        // Extract the JSON section between "REPORT_DATA =" and the next ";"
-        if let Some(start) = html.find("const REPORT_DATA =") {
-            let json_start = start + "const REPORT_DATA =".len();
-            if let Some(end) = html[json_start..].find(';') {
-                let json_section = &html[json_start..json_start + end];
-                prop_assert!(
-                    !json_section.contains('<'),
-                    "JSON section must not contain raw '<'"
-                );
-                prop_assert!(
-                    !json_section.contains('>'),
-                    "JSON section must not contain raw '>'"
-                );
-            }
-        }
+        let json_section = crate::report_json(&html)
+            .map_err(|err| proptest::test_runner::TestCaseError::fail(format!("{err:#}")))?;
+        prop_assert!(!json_section.contains('<'), "raw < in report data");
+        prop_assert!(!json_section.contains('>'), "raw > in report data");
     }
 }
 
@@ -351,31 +348,15 @@ proptest! {
         receipt.derived = Some(derived_with_files(files));
         let html = render(&receipt);
 
-        // Find the table body and check that data-path values are escaped
-        if let Some(tbody_start) = html.find("<tbody>")
-            && let Some(tbody_end) = html[tbody_start..].find("</tbody>")
-        {
-            let tbody = &html[tbody_start..tbody_start + tbody_end];
-            // If the original strings contain '<' or '>', they must appear
-            // as &lt; / &gt; in the table body HTML attributes
-            if path.contains('<') || module.contains('<') || lang.contains('<') {
-                // The tbody should NOT contain the raw substring
-                // unless it's part of an HTML tag we generated (like <tr>, <td>)
-                // Check data-path attribute specifically
-                for attr_name in &["data-path=\"", "data-module=\"", "data-lang=\""] {
-                    if let Some(pos) = tbody.find(attr_name) {
-                        let attr_start = pos + attr_name.len();
-                        if let Some(attr_end) = tbody[attr_start..].find('"') {
-                            let attr_val = &tbody[attr_start..attr_start + attr_end];
-                            prop_assert!(
-                                !attr_val.contains('<') && !attr_val.contains('>'),
-                                "attribute {} contains raw angle bracket: {}",
-                                attr_name, attr_val
-                            );
-                        }
-                    }
-                }
-            }
+        let (_, table) = html.split_once("<tbody>")
+            .ok_or_else(|| proptest::test_runner::TestCaseError::fail("missing table body"))?;
+        let (body, _) = table.split_once("</tbody>")
+            .ok_or_else(|| proptest::test_runner::TestCaseError::fail("unterminated table body"))?;
+        for (attr, original) in [("data-path", path), ("data-module", module), ("data-lang", lang)] {
+            let expected = original.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;")
+                .replace('"', "&quot;").replace('\'', "&#x27;");
+            let assignment = format!(" {attr}=\"{expected}\"");
+            prop_assert!(body.contains(&assignment), "missing or invalid attribute {}", attr);
         }
     }
 }
