@@ -6,7 +6,7 @@
 use std::fs;
 use std::path::PathBuf;
 
-use anyhow::Result;
+use anyhow::{Context, Result};
 use tempfile::TempDir;
 use tokmd_scan::scan;
 use tokmd_settings::ScanOptions;
@@ -15,6 +15,13 @@ use tokmd_types::ConfigMode;
 // ---------------------------------------------------------------------------
 // Helpers
 // ---------------------------------------------------------------------------
+
+fn inventory_opts() -> ScanOptions {
+    ScanOptions {
+        no_ignore: true,
+        ..default_opts()
+    }
+}
 
 fn default_opts() -> ScanOptions {
     ScanOptions {
@@ -33,12 +40,14 @@ fn crate_src() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("src")
 }
 
-fn write_file(dir: &TempDir, rel: &str, content: &str) {
+fn write_file(dir: &TempDir, rel: &str, content: &str) -> Result<()> {
     let path = dir.path().join(rel);
     if let Some(parent) = path.parent() {
-        fs::create_dir_all(parent).expect("create parent dirs");
+        fs::create_dir_all(parent)
+            .with_context(|| format!("create fixture directory {}", parent.display()))?;
     }
-    fs::write(&path, content).expect("write test file");
+    fs::write(&path, content).with_context(|| format!("write fixture {}", path.display()))?;
+    Ok(())
 }
 
 // ============================================================================
@@ -55,7 +64,7 @@ fn scan_crate_src_finds_rust() -> Result<()> {
 #[test]
 fn scan_crate_src_has_positive_code() -> Result<()> {
     let langs = scan(&[crate_src()], &default_opts())?;
-    let rust = langs.get(&tokei::LanguageType::Rust).expect("Rust");
+    let rust = langs.get(&tokei::LanguageType::Rust).context("Rust")?;
     assert!(rust.code > 0);
     Ok(())
 }
@@ -67,9 +76,9 @@ fn scan_synthetic_python_fixture() -> Result<()> {
         &dir,
         "main.py",
         "#!/usr/bin/env python3\ndef main():\n    pass\n",
-    );
+    )?;
     let langs = scan(&[dir.path().to_path_buf()], &default_opts())?;
-    let py = langs.get(&tokei::LanguageType::Python).expect("Python");
+    let py = langs.get(&tokei::LanguageType::Python).context("Python")?;
     assert!(py.code > 0);
     assert_eq!(py.reports.len(), 1);
     Ok(())
@@ -82,9 +91,9 @@ fn scan_synthetic_rust_fixture() -> Result<()> {
         &dir,
         "lib.rs",
         "pub fn hello() -> &'static str {\n    \"world\"\n}\n",
-    );
+    )?;
     let langs = scan(&[dir.path().to_path_buf()], &default_opts())?;
-    let rust = langs.get(&tokei::LanguageType::Rust).expect("Rust");
+    let rust = langs.get(&tokei::LanguageType::Rust).context("Rust")?;
     assert!(rust.code >= 3);
     Ok(())
 }
@@ -92,9 +101,9 @@ fn scan_synthetic_rust_fixture() -> Result<()> {
 #[test]
 fn scan_synthetic_multi_language() -> Result<()> {
     let dir = tempfile::tempdir()?;
-    write_file(&dir, "a.rs", "fn a() {}\n");
-    write_file(&dir, "b.py", "x = 1\n");
-    write_file(&dir, "c.js", "const c = 1;\n");
+    write_file(&dir, "a.rs", "fn a() {}\n")?;
+    write_file(&dir, "b.py", "x = 1\n")?;
+    write_file(&dir, "c.js", "const c = 1;\n")?;
     let langs = scan(&[dir.path().to_path_buf()], &default_opts())?;
     assert!(langs.get(&tokei::LanguageType::Rust).is_some());
     assert!(langs.get(&tokei::LanguageType::Python).is_some());
@@ -109,13 +118,13 @@ fn scan_synthetic_multi_language() -> Result<()> {
 #[test]
 fn excluded_dir_is_not_scanned() -> Result<()> {
     let dir = tempfile::tempdir()?;
-    write_file(&dir, "src/lib.rs", "fn lib() {}\n");
-    write_file(&dir, "vendor/dep.rs", "fn dep() {}\n");
+    write_file(&dir, "src/lib.rs", "fn lib() {}\n")?;
+    write_file(&dir, "vendor/dep.rs", "fn dep() {}\n")?;
 
     let mut opts = default_opts();
     opts.excluded = vec!["vendor".to_string()];
     let langs = scan(&[dir.path().to_path_buf()], &opts)?;
-    let rust = langs.get(&tokei::LanguageType::Rust).expect("Rust");
+    let rust = langs.get(&tokei::LanguageType::Rust).context("Rust")?;
     assert_eq!(rust.reports.len(), 1, "vendor/ should be excluded");
     Ok(())
 }
@@ -123,14 +132,14 @@ fn excluded_dir_is_not_scanned() -> Result<()> {
 #[test]
 fn multiple_excluded_dirs() -> Result<()> {
     let dir = tempfile::tempdir()?;
-    write_file(&dir, "src/lib.rs", "fn lib() {}\n");
-    write_file(&dir, "build/gen.rs", "fn gen() {}\n");
-    write_file(&dir, "vendor/dep.rs", "fn dep() {}\n");
+    write_file(&dir, "src/lib.rs", "fn lib() {}\n")?;
+    write_file(&dir, "build/gen.rs", "fn gen() {}\n")?;
+    write_file(&dir, "vendor/dep.rs", "fn dep() {}\n")?;
 
     let mut opts = default_opts();
     opts.excluded = vec!["build".to_string(), "vendor".to_string()];
     let langs = scan(&[dir.path().to_path_buf()], &opts)?;
-    let rust = langs.get(&tokei::LanguageType::Rust).expect("Rust");
+    let rust = langs.get(&tokei::LanguageType::Rust).context("Rust")?;
     assert_eq!(rust.reports.len(), 1, "build/ and vendor/ excluded");
     Ok(())
 }
@@ -138,13 +147,13 @@ fn multiple_excluded_dirs() -> Result<()> {
 #[test]
 fn excluded_glob_pattern() -> Result<()> {
     let dir = tempfile::tempdir()?;
-    write_file(&dir, "src/lib.rs", "fn lib() {}\n");
-    write_file(&dir, "src/generated.rs", "fn gen() {}\n");
+    write_file(&dir, "src/lib.rs", "fn lib() {}\n")?;
+    write_file(&dir, "src/generated.rs", "fn gen() {}\n")?;
 
     let mut opts = default_opts();
     opts.excluded = vec!["*generated*".to_string()];
     let langs = scan(&[dir.path().to_path_buf()], &opts)?;
-    let rust = langs.get(&tokei::LanguageType::Rust).expect("Rust");
+    let rust = langs.get(&tokei::LanguageType::Rust).context("Rust")?;
     assert_eq!(rust.reports.len(), 1, "generated file should be excluded");
     Ok(())
 }
@@ -158,12 +167,12 @@ fn gitignore_excludes_matching_files() -> Result<()> {
     let dir = tempfile::tempdir()?;
     // tokei requires a .git directory to honour .gitignore
     fs::create_dir_all(dir.path().join(".git"))?;
-    write_file(&dir, ".gitignore", "ignored/\n");
-    write_file(&dir, "src/lib.rs", "fn lib() {}\n");
-    write_file(&dir, "ignored/junk.rs", "fn junk() {}\n");
+    write_file(&dir, ".gitignore", "ignored/\n")?;
+    write_file(&dir, "src/lib.rs", "fn lib() {}\n")?;
+    write_file(&dir, "ignored/junk.rs", "fn junk() {}\n")?;
 
     let langs = scan(&[dir.path().to_path_buf()], &default_opts())?;
-    let rust = langs.get(&tokei::LanguageType::Rust).expect("Rust");
+    let rust = langs.get(&tokei::LanguageType::Rust).context("Rust")?;
     assert_eq!(rust.reports.len(), 1, ".gitignore should exclude ignored/");
     Ok(())
 }
@@ -171,14 +180,14 @@ fn gitignore_excludes_matching_files() -> Result<()> {
 #[test]
 fn no_ignore_vcs_bypasses_gitignore() -> Result<()> {
     let dir = tempfile::tempdir()?;
-    write_file(&dir, ".gitignore", "extra/\n");
-    write_file(&dir, "src/lib.rs", "fn lib() {}\n");
-    write_file(&dir, "extra/more.rs", "fn more() {}\n");
+    write_file(&dir, ".gitignore", "extra/\n")?;
+    write_file(&dir, "src/lib.rs", "fn lib() {}\n")?;
+    write_file(&dir, "extra/more.rs", "fn more() {}\n")?;
 
     let mut opts = default_opts();
     opts.no_ignore_vcs = true;
     let langs = scan(&[dir.path().to_path_buf()], &opts)?;
-    let rust = langs.get(&tokei::LanguageType::Rust).expect("Rust");
+    let rust = langs.get(&tokei::LanguageType::Rust).context("Rust")?;
     assert!(
         rust.reports.len() >= 2,
         "no_ignore_vcs should bypass .gitignore",
@@ -201,7 +210,7 @@ fn empty_dir_returns_empty_languages() -> Result<()> {
 #[test]
 fn dir_with_only_non_code_files_returns_empty() -> Result<()> {
     let dir = tempfile::tempdir()?;
-    write_file(&dir, "notes.txt", "just some notes\n");
+    write_file(&dir, "notes.txt", "just some notes\n")?;
     let langs = scan(&[dir.path().to_path_buf()], &default_opts())?;
     // .txt may or may not be detected by tokei depending on config; at minimum
     // it should not panic.
@@ -216,14 +225,20 @@ fn dir_with_only_non_code_files_returns_empty() -> Result<()> {
 #[test]
 fn deterministic_code_lines() -> Result<()> {
     let dir = tempfile::tempdir()?;
-    write_file(&dir, "a.rs", "fn a() { let x = 1; }\n");
-    write_file(&dir, "b.rs", "fn b() { let y = 2; }\n");
+    write_file(&dir, "a.rs", "fn a() { let x = 1; }\n")?;
+    write_file(&dir, "b.rs", "fn b() { let y = 2; }\n")?;
 
     let paths = vec![dir.path().to_path_buf()];
-    let r1 = scan(&paths, &default_opts())?;
-    let r2 = scan(&paths, &default_opts())?;
-    let c1 = r1.get(&tokei::LanguageType::Rust).unwrap().code;
-    let c2 = r2.get(&tokei::LanguageType::Rust).unwrap().code;
+    let r1 = scan(&paths, &inventory_opts())?;
+    let r2 = scan(&paths, &inventory_opts())?;
+    let c1 = r1
+        .get(&tokei::LanguageType::Rust)
+        .context("missing Rust scan result")?
+        .code;
+    let c2 = r2
+        .get(&tokei::LanguageType::Rust)
+        .context("missing Rust scan result")?
+        .code;
     assert_eq!(c1, c2);
     Ok(())
 }
@@ -231,14 +246,17 @@ fn deterministic_code_lines() -> Result<()> {
 #[test]
 fn deterministic_language_set() -> Result<()> {
     let dir = tempfile::tempdir()?;
-    write_file(&dir, "a.rs", "fn a() {}\n");
-    write_file(&dir, "b.py", "x = 1\n");
+    write_file(&dir, "a.rs", "fn a() {}\n")?;
+    write_file(&dir, "b.py", "x = 1\n")?;
 
     let paths = vec![dir.path().to_path_buf()];
-    let r1 = scan(&paths, &default_opts())?;
-    let r2 = scan(&paths, &default_opts())?;
+    let r1 = scan(&paths, &inventory_opts())?;
+    let r2 = scan(&paths, &inventory_opts())?;
     let k1: Vec<_> = r1.keys().collect();
     let k2: Vec<_> = r2.keys().collect();
+    assert_eq!(k1.len(), 2);
+    assert!(r1.contains_key(&tokei::LanguageType::Rust));
+    assert!(r1.contains_key(&tokei::LanguageType::Python));
     assert_eq!(k1, k2);
     Ok(())
 }
@@ -250,13 +268,17 @@ fn deterministic_comment_and_blank_counts() -> Result<()> {
         &dir,
         "lib.rs",
         "// comment\nfn main() {\n\n    let x = 1;\n}\n",
-    );
+    )?;
 
     let paths = vec![dir.path().to_path_buf()];
-    let r1 = scan(&paths, &default_opts())?;
-    let r2 = scan(&paths, &default_opts())?;
-    let rust1 = r1.get(&tokei::LanguageType::Rust).unwrap();
-    let rust2 = r2.get(&tokei::LanguageType::Rust).unwrap();
+    let r1 = scan(&paths, &inventory_opts())?;
+    let r2 = scan(&paths, &inventory_opts())?;
+    let rust1 = r1
+        .get(&tokei::LanguageType::Rust)
+        .context("missing Rust scan result")?;
+    let rust2 = r2
+        .get(&tokei::LanguageType::Rust)
+        .context("missing Rust scan result")?;
     assert_eq!(rust1.comments, rust2.comments);
     assert_eq!(rust1.blanks, rust2.blanks);
     Ok(())
@@ -265,16 +287,22 @@ fn deterministic_comment_and_blank_counts() -> Result<()> {
 #[test]
 fn deterministic_report_count() -> Result<()> {
     let dir = tempfile::tempdir()?;
-    write_file(&dir, "a.rs", "fn a() {}\n");
-    write_file(&dir, "b.rs", "fn b() {}\n");
-    write_file(&dir, "c.rs", "fn c() {}\n");
+    write_file(&dir, "a.rs", "fn a() {}\n")?;
+    write_file(&dir, "b.rs", "fn b() {}\n")?;
+    write_file(&dir, "c.rs", "fn c() {}\n")?;
 
     let paths = vec![dir.path().to_path_buf()];
-    let r1 = scan(&paths, &default_opts())?;
-    let r2 = scan(&paths, &default_opts())?;
+    let r1 = scan(&paths, &inventory_opts())?;
+    let r2 = scan(&paths, &inventory_opts())?;
     assert_eq!(
-        r1.get(&tokei::LanguageType::Rust).unwrap().reports.len(),
-        r2.get(&tokei::LanguageType::Rust).unwrap().reports.len(),
+        r1.get(&tokei::LanguageType::Rust)
+            .context("missing Rust scan result")?
+            .reports
+            .len(),
+        r2.get(&tokei::LanguageType::Rust)
+            .context("missing Rust scan result")?
+            .reports
+            .len(),
     );
     Ok(())
 }
@@ -304,35 +332,35 @@ proptest! {
 
     #[test]
     fn prop_all_report_paths_exist(snippets in prop::collection::vec(arb_rust_snippet(), 1..=4)) {
-        let dir = tempfile::tempdir().unwrap();
+        let dir = tempfile::tempdir()?;
         for (i, snippet) in snippets.iter().enumerate() {
             let rel = format!("file_{i}.rs");
             let path = dir.path().join(&rel);
-            fs::write(&path, snippet).unwrap();
+            fs::write(&path, snippet)?;
         }
 
-        let langs = scan(&[dir.path().to_path_buf()], &default_opts()).unwrap();
-        if let Some(rust) = langs.get(&tokei::LanguageType::Rust) {
-            for report in &rust.reports {
-                prop_assert!(
-                    report.name.exists(),
-                    "Report path should exist: {}",
-                    report.name.display(),
-                );
-            }
+        let langs = scan(&[dir.path().to_path_buf()], &inventory_opts()).map_err(|err| TestCaseError::fail(err.to_string()))?;
+        let rust = langs.get(&tokei::LanguageType::Rust).ok_or_else(|| TestCaseError::fail("expected Rust reports"))?;
+        prop_assert_eq!(rust.reports.len(), snippets.len());
+        for report in &rust.reports {
+            prop_assert!(
+                report.name.exists(),
+                "Report path should exist: {}",
+                report.name.display(),
+            );
         }
     }
 
     #[test]
     fn prop_scan_report_count_matches_file_count(count in 1usize..=6) {
-        let dir = tempfile::tempdir().unwrap();
+        let dir = tempfile::tempdir()?;
         for i in 0..count {
             let path = dir.path().join(format!("f{i}.rs"));
-            fs::write(&path, format!("fn f{i}() {{}}\n")).unwrap();
+            fs::write(&path, format!("fn f{i}() {{}}\n"))?;
         }
 
-        let langs = scan(&[dir.path().to_path_buf()], &default_opts()).unwrap();
-        let rust = langs.get(&tokei::LanguageType::Rust).expect("Rust");
+        let langs = scan(&[dir.path().to_path_buf()], &inventory_opts()).map_err(|err| TestCaseError::fail(err.to_string()))?;
+        let rust = langs.get(&tokei::LanguageType::Rust).ok_or_else(|| TestCaseError::fail("expected a Rust scan result"))?;
         prop_assert_eq!(rust.reports.len(), count, "report count must equal file count");
     }
 }
@@ -342,12 +370,13 @@ proptest! {
 // ============================================================================
 
 #[test]
-fn scan_nonexistent_path_errors() {
-    let dir = tempfile::tempdir().unwrap();
+fn scan_nonexistent_path_errors() -> Result<()> {
+    let dir = tempfile::tempdir()?;
     let missing = dir.path().join("nope");
     let result = scan(&[missing], &default_opts());
     assert!(result.is_err());
     assert!(result.unwrap_err().to_string().contains("Path not found"));
+    Ok(())
 }
 
 #[test]
@@ -357,9 +386,11 @@ fn scan_lines_eq_code_plus_comments_plus_blanks() -> Result<()> {
         &dir,
         "full.rs",
         "// comment\nfn main() {\n\n    let x = 1;\n}\n",
-    );
+    )?;
     let langs = scan(&[dir.path().to_path_buf()], &default_opts())?;
-    let rust = langs.get(&tokei::LanguageType::Rust).unwrap();
+    let rust = langs
+        .get(&tokei::LanguageType::Rust)
+        .context("missing Rust scan result")?;
     assert_eq!(rust.lines(), rust.code + rust.comments + rust.blanks);
     Ok(())
 }
@@ -367,11 +398,11 @@ fn scan_lines_eq_code_plus_comments_plus_blanks() -> Result<()> {
 #[test]
 fn scan_hidden_file_excluded_by_default() -> Result<()> {
     let dir = tempfile::tempdir()?;
-    write_file(&dir, "visible.py", "x = 1\n");
-    write_file(&dir, ".hidden.py", "y = 2\n");
+    write_file(&dir, "visible.py", "x = 1\n")?;
+    write_file(&dir, ".hidden.py", "y = 2\n")?;
 
     let langs = scan(&[dir.path().to_path_buf()], &default_opts())?;
-    let py = langs.get(&tokei::LanguageType::Python).expect("Python");
+    let py = langs.get(&tokei::LanguageType::Python).context("Python")?;
     assert_eq!(py.reports.len(), 1, "hidden files excluded by default");
     Ok(())
 }
@@ -379,13 +410,13 @@ fn scan_hidden_file_excluded_by_default() -> Result<()> {
 #[test]
 fn scan_hidden_flag_includes_dotfiles() -> Result<()> {
     let dir = tempfile::tempdir()?;
-    write_file(&dir, "visible.py", "x = 1\n");
-    write_file(&dir, ".hidden.py", "y = 2\n");
+    write_file(&dir, "visible.py", "x = 1\n")?;
+    write_file(&dir, ".hidden.py", "y = 2\n")?;
 
     let mut opts = default_opts();
     opts.hidden = true;
     let langs = scan(&[dir.path().to_path_buf()], &opts)?;
-    let py = langs.get(&tokei::LanguageType::Python).expect("Python");
+    let py = langs.get(&tokei::LanguageType::Python).context("Python")?;
     assert!(py.reports.len() >= 2, "hidden flag should include dotfiles");
     Ok(())
 }
@@ -393,9 +424,9 @@ fn scan_hidden_flag_includes_dotfiles() -> Result<()> {
 #[test]
 fn scan_subdirectories_recursive() -> Result<()> {
     let dir = tempfile::tempdir()?;
-    write_file(&dir, "a/b/c/deep.rs", "fn deep() {}\n");
+    write_file(&dir, "a/b/c/deep.rs", "fn deep() {}\n")?;
     let langs = scan(&[dir.path().to_path_buf()], &default_opts())?;
-    let rust = langs.get(&tokei::LanguageType::Rust).expect("Rust");
+    let rust = langs.get(&tokei::LanguageType::Rust).context("Rust")?;
     assert_eq!(rust.reports.len(), 1, "should find deeply nested file");
     Ok(())
 }
@@ -403,8 +434,8 @@ fn scan_subdirectories_recursive() -> Result<()> {
 #[test]
 fn scan_multiple_paths_combines_results() -> Result<()> {
     let dir = tempfile::tempdir()?;
-    write_file(&dir, "alpha/a.rs", "fn a() {}\n");
-    write_file(&dir, "beta/b.py", "x = 1\n");
+    write_file(&dir, "alpha/a.rs", "fn a() {}\n")?;
+    write_file(&dir, "beta/b.py", "x = 1\n")?;
 
     let paths = vec![dir.path().join("alpha"), dir.path().join("beta")];
     let langs = scan(&paths, &default_opts())?;

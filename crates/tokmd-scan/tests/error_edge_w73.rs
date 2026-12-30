@@ -27,8 +27,8 @@ fn default_options() -> ScanOptions {
 // =============================================================================
 
 #[test]
-fn scan_nonexistent_directory_error_message_includes_path() {
-    let dir = tempfile::tempdir().unwrap();
+fn scan_nonexistent_directory_error_message_includes_path() -> anyhow::Result<()> {
+    let dir = tempfile::tempdir()?;
     let missing = dir.path().join("does_not_exist_w73");
     let result = scan(std::slice::from_ref(&missing), &default_options());
     assert!(result.is_err());
@@ -41,6 +41,7 @@ fn scan_nonexistent_directory_error_message_includes_path() {
         msg.contains("does_not_exist_w73"),
         "error should contain path fragment: {msg}"
     );
+    Ok(())
 }
 
 // =============================================================================
@@ -48,13 +49,14 @@ fn scan_nonexistent_directory_error_message_includes_path() {
 // =============================================================================
 
 #[test]
-fn scan_empty_directory_returns_empty_languages() {
-    let dir = tempfile::tempdir().unwrap();
+fn scan_empty_directory_returns_empty_languages() -> anyhow::Result<()> {
+    let dir = tempfile::tempdir()?;
     let result = scan(&[dir.path().to_path_buf()], &default_options());
     assert!(result.is_ok());
-    let langs = result.unwrap();
+    let langs = result?;
     let total_code: usize = langs.values().map(|lang| lang.code).sum();
     assert_eq!(total_code, 0, "empty dir should yield zero code lines");
+    Ok(())
 }
 
 // =============================================================================
@@ -62,36 +64,38 @@ fn scan_empty_directory_returns_empty_languages() {
 // =============================================================================
 
 #[test]
-fn scan_hidden_only_dir_without_hidden_flag_returns_no_code() {
-    let dir = tempfile::tempdir().unwrap();
+fn scan_hidden_only_dir_without_hidden_flag_returns_no_code() -> anyhow::Result<()> {
+    let dir = tempfile::tempdir()?;
     let hidden_file = dir.path().join(".hidden_source.rs");
-    let mut f = fs::File::create(&hidden_file).unwrap();
-    writeln!(f, "fn main() {{ println!(\"hello\"); }}").unwrap();
+    let mut f = fs::File::create(&hidden_file)?;
+    writeln!(f, "fn main() {{ println!(\"hello\"); }}")?;
 
     let opts = default_options(); // hidden = false
-    let result = scan(&[dir.path().to_path_buf()], &opts).unwrap();
+    let result = scan(&[dir.path().to_path_buf()], &opts)?;
     let total_code: usize = result.values().map(|lang| lang.code).sum();
     assert_eq!(
         total_code, 0,
         "hidden files should not be counted without --hidden"
     );
+    Ok(())
 }
 
 #[test]
-fn scan_hidden_only_dir_with_hidden_flag_finds_code() {
-    let dir = tempfile::tempdir().unwrap();
+fn scan_hidden_only_dir_with_hidden_flag_finds_code() -> anyhow::Result<()> {
+    let dir = tempfile::tempdir()?;
     let hidden_file = dir.path().join(".hidden_source.rs");
-    let mut f = fs::File::create(&hidden_file).unwrap();
-    writeln!(f, "fn main() {{ println!(\"hello\"); }}").unwrap();
+    let mut f = fs::File::create(&hidden_file)?;
+    writeln!(f, "fn main() {{ println!(\"hello\"); }}")?;
 
     let mut opts = default_options();
     opts.hidden = true;
-    let result = scan(&[dir.path().to_path_buf()], &opts).unwrap();
+    let result = scan(&[dir.path().to_path_buf()], &opts)?;
     let total_code: usize = result.values().map(|lang| lang.code).sum();
     assert!(
         total_code > 0,
         "hidden files should be counted with --hidden"
     );
+    Ok(())
 }
 
 // =============================================================================
@@ -99,10 +103,10 @@ fn scan_hidden_only_dir_with_hidden_flag_finds_code() {
 // =============================================================================
 
 #[test]
-fn scan_with_all_no_ignore_flags_does_not_panic() {
-    let dir = tempfile::tempdir().unwrap();
+fn scan_with_all_no_ignore_flags_does_not_panic() -> anyhow::Result<()> {
+    let dir = tempfile::tempdir()?;
     let src = dir.path().join("hello.rs");
-    fs::write(&src, "fn main() {}").unwrap();
+    fs::write(&src, "fn main() {}")?;
 
     let opts = ScanOptions {
         excluded: vec![],
@@ -116,28 +120,30 @@ fn scan_with_all_no_ignore_flags_does_not_panic() {
     };
     let result = scan(&[dir.path().to_path_buf()], &opts);
     assert!(result.is_ok());
+    Ok(())
 }
 
 #[test]
-fn scan_with_exclude_pattern_filters_matching_files() {
-    let dir = tempfile::tempdir().unwrap();
+fn scan_with_exclude_pattern_filters_matching_files() -> anyhow::Result<()> {
+    let dir = tempfile::tempdir()?;
     let src = dir.path().join("keep.rs");
-    fs::write(&src, "fn keep() {}").unwrap();
+    fs::write(&src, "fn keep() {}")?;
     let excluded = dir.path().join("skip.rs");
-    fs::write(&excluded, "fn skip() {}").unwrap();
+    fs::write(&excluded, "fn skip() {}")?;
 
     let opts = ScanOptions {
         excluded: vec!["skip.rs".to_string()],
         config: ConfigMode::None,
         ..default_options()
     };
-    let result = scan(&[dir.path().to_path_buf()], &opts).unwrap();
+    let result = scan(&[dir.path().to_path_buf()], &opts)?;
     if let Some(rust) = result.get(&tokei::LanguageType::Rust) {
         assert!(
             rust.reports.len() <= 1,
             "excluded file should be filtered out"
         );
     }
+    Ok(())
 }
 
 // =============================================================================
@@ -145,12 +151,13 @@ fn scan_with_exclude_pattern_filters_matching_files() {
 // =============================================================================
 
 #[test]
-fn scan_multiple_paths_first_invalid_returns_error() {
-    let dir = tempfile::tempdir().unwrap();
+fn scan_multiple_paths_first_invalid_returns_error() -> anyhow::Result<()> {
+    let dir = tempfile::tempdir()?;
     let valid = dir.path().to_path_buf();
     let invalid = dir.path().join("nope_w73");
     let result = scan(&[invalid, valid], &default_options());
     assert!(result.is_err(), "should fail when any path is invalid");
+    Ok(())
 }
 
 // =============================================================================
@@ -170,11 +177,12 @@ fn output_exclusions_do_not_supply_missing_roots() {
 // =============================================================================
 
 #[test]
-fn scan_config_mode_none_succeeds_on_valid_dir() {
-    let dir = tempfile::tempdir().unwrap();
-    fs::write(dir.path().join("lib.rs"), "pub fn x() {}").unwrap();
+fn scan_config_mode_none_succeeds_on_valid_dir() -> anyhow::Result<()> {
+    let dir = tempfile::tempdir()?;
+    fs::write(dir.path().join("lib.rs"), "pub fn x() {}")?;
     let mut opts = default_options();
     opts.config = ConfigMode::None;
     let result = scan(&[dir.path().to_path_buf()], &opts);
     assert!(result.is_ok());
+    Ok(())
 }

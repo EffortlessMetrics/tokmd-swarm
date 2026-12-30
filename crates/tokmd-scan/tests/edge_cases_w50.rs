@@ -23,14 +23,15 @@ fn default_opts() -> ScanOptions {
 // ---------------------------------------------------------------------------
 
 #[test]
-fn scan_nonexistent_path_errors_not_panics() {
-    let dir = tempfile::tempdir().unwrap();
+fn scan_nonexistent_path_errors_not_panics() -> anyhow::Result<()> {
+    let dir = tempfile::tempdir()?;
     let missing = dir.path().join("missing-child");
     let opts = default_opts();
     let result = scan(&[missing], &opts);
     assert!(result.is_err());
     let msg = result.unwrap_err().to_string();
     assert!(msg.contains("Path not found"), "unexpected error: {msg}");
+    Ok(())
 }
 
 // ---------------------------------------------------------------------------
@@ -38,14 +39,15 @@ fn scan_nonexistent_path_errors_not_panics() {
 // ---------------------------------------------------------------------------
 
 #[test]
-fn scan_empty_directory_succeeds() {
-    let dir = tempfile::tempdir().unwrap();
+fn scan_empty_directory_succeeds() -> anyhow::Result<()> {
+    let dir = tempfile::tempdir()?;
     let opts = default_opts();
     let result = scan(&[dir.path().to_path_buf()], &opts);
     assert!(result.is_ok());
-    let langs = result.unwrap();
+    let langs = result?;
     // An empty directory should produce an empty languages map
     assert!(langs.is_empty());
+    Ok(())
 }
 
 // ---------------------------------------------------------------------------
@@ -53,17 +55,18 @@ fn scan_empty_directory_succeeds() {
 // ---------------------------------------------------------------------------
 
 #[test]
-fn scan_path_with_spaces() {
-    let dir = tempfile::tempdir().unwrap();
+fn scan_path_with_spaces() -> anyhow::Result<()> {
+    let dir = tempfile::tempdir()?;
     let spaced = dir.path().join("my project");
-    std::fs::create_dir_all(&spaced).unwrap();
-    std::fs::write(spaced.join("main.rs"), "fn main() {}\n").unwrap();
+    std::fs::create_dir_all(&spaced)?;
+    std::fs::write(spaced.join("main.rs"), "fn main() {}\n")?;
 
     let opts = default_opts();
     let result = scan(&[spaced], &opts);
     assert!(result.is_ok());
-    let langs = result.unwrap();
+    let langs = result?;
     assert!(!langs.is_empty(), "should find at least one file");
+    Ok(())
 }
 
 // ---------------------------------------------------------------------------
@@ -71,20 +74,21 @@ fn scan_path_with_spaces() {
 // ---------------------------------------------------------------------------
 
 #[test]
-fn scan_deep_directory_nesting() {
-    let dir = tempfile::tempdir().unwrap();
+fn scan_deep_directory_nesting() -> anyhow::Result<()> {
+    let dir = tempfile::tempdir()?;
     let mut deep = dir.path().to_path_buf();
     for i in 0..15 {
         deep = deep.join(format!("level_{i}"));
     }
-    std::fs::create_dir_all(&deep).unwrap();
-    std::fs::write(deep.join("deep.rs"), "fn deep() {}\n").unwrap();
+    std::fs::create_dir_all(&deep)?;
+    std::fs::write(deep.join("deep.rs"), "fn deep() {}\n")?;
 
     let opts = default_opts();
     let result = scan(&[dir.path().to_path_buf()], &opts);
     assert!(result.is_ok());
-    let langs = result.unwrap();
+    let langs = result?;
     assert!(!langs.is_empty(), "should find the deeply nested file");
+    Ok(())
 }
 
 // ---------------------------------------------------------------------------
@@ -92,15 +96,16 @@ fn scan_deep_directory_nesting() {
 // ---------------------------------------------------------------------------
 
 #[test]
-fn scan_mixed_valid_invalid_paths_errors() {
-    let dir = tempfile::tempdir().unwrap();
-    std::fs::write(dir.path().join("lib.rs"), "// comment\n").unwrap();
+fn scan_mixed_valid_invalid_paths_errors() -> anyhow::Result<()> {
+    let dir = tempfile::tempdir()?;
+    std::fs::write(dir.path().join("lib.rs"), "// comment\n")?;
     let opts = default_opts();
     let result = scan(
         &[dir.path().to_path_buf(), PathBuf::from("/nonexistent/fake")],
         &opts,
     );
     assert!(result.is_err());
+    Ok(())
 }
 
 // ---------------------------------------------------------------------------
@@ -108,18 +113,19 @@ fn scan_mixed_valid_invalid_paths_errors() {
 // ---------------------------------------------------------------------------
 
 #[test]
-fn scan_excluded_patterns_applied() {
-    let dir = tempfile::tempdir().unwrap();
-    std::fs::write(dir.path().join("keep.rs"), "fn keep() {}\n").unwrap();
-    std::fs::write(dir.path().join("skip.py"), "print('skip')\n").unwrap();
+fn scan_excluded_patterns_applied() -> anyhow::Result<()> {
+    let dir = tempfile::tempdir()?;
+    std::fs::write(dir.path().join("keep.rs"), "fn keep() {}\n")?;
+    std::fs::write(dir.path().join("skip.py"), "print('skip')\n")?;
 
     let mut opts = default_opts();
     opts.excluded = vec!["*.py".to_string()];
     let result = scan(&[dir.path().to_path_buf()], &opts);
     assert!(result.is_ok());
-    let langs = result.unwrap();
+    let langs = result?;
     assert!(
         langs.get(&tokei::LanguageType::Python).is_none(),
         "python files should be excluded"
     );
+    Ok(())
 }

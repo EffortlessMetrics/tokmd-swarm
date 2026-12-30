@@ -6,6 +6,7 @@
 #[path = "support/git.rs"]
 mod fixture_git;
 
+use anyhow::Context as _;
 use std::fs;
 use std::path::{Path, PathBuf};
 use tokmd_scan::walk::{file_size, license_candidates, list_files};
@@ -15,15 +16,15 @@ use tokmd_scan::walk::{file_size, license_candidates, list_files};
 // ============================================================================
 
 #[test]
-fn list_files_respects_gitignore_patterns() {
-    let dir = tempfile::tempdir().unwrap();
+fn list_files_respects_gitignore_patterns() -> anyhow::Result<()> {
+    let dir = tempfile::tempdir()?;
     // git init so the ignore crate recognizes .gitignore; no files staged
     // so git ls-files returns empty → falls through to WalkBuilder
     fixture_git::run(dir.path(), &["init", "-q"]);
-    fs::write(dir.path().join(".gitignore"), "*.log\n").unwrap();
-    fs::write(dir.path().join("app.rs"), "fn main() {}").unwrap();
-    fs::write(dir.path().join("debug.log"), "log data").unwrap();
-    let files = list_files(dir.path(), None).unwrap();
+    fs::write(dir.path().join(".gitignore"), "*.log\n")?;
+    fs::write(dir.path().join("app.rs"), "fn main() {}")?;
+    fs::write(dir.path().join("debug.log"), "log data")?;
+    let files = list_files(dir.path(), None)?;
     let names: Vec<String> = files
         .iter()
         .map(|p| p.to_string_lossy().to_string())
@@ -38,18 +39,19 @@ fn list_files_respects_gitignore_patterns() {
         "app.rs should be present, got: {:?}",
         names
     );
+    Ok(())
 }
 
 #[test]
-fn list_files_respects_gitignore_directory_pattern() {
-    let dir = tempfile::tempdir().unwrap();
+fn list_files_respects_gitignore_directory_pattern() -> anyhow::Result<()> {
+    let dir = tempfile::tempdir()?;
     fixture_git::run(dir.path(), &["init", "-q"]);
-    fs::write(dir.path().join(".gitignore"), "build/\n").unwrap();
-    fs::create_dir_all(dir.path().join("build")).unwrap();
-    fs::write(dir.path().join("build").join("output.o"), "binary").unwrap();
-    fs::create_dir_all(dir.path().join("src")).unwrap();
-    fs::write(dir.path().join("src").join("main.rs"), "fn main() {}").unwrap();
-    let files = list_files(dir.path(), None).unwrap();
+    fs::write(dir.path().join(".gitignore"), "build/\n")?;
+    fs::create_dir_all(dir.path().join("build"))?;
+    fs::write(dir.path().join("build").join("output.o"), "binary")?;
+    fs::create_dir_all(dir.path().join("src"))?;
+    fs::write(dir.path().join("src").join("main.rs"), "fn main() {}")?;
+    let files = list_files(dir.path(), None)?;
     let names: Vec<String> = files
         .iter()
         .map(|p| p.to_string_lossy().to_string())
@@ -59,18 +61,19 @@ fn list_files_respects_gitignore_directory_pattern() {
         "build/ dir should be ignored, got: {:?}",
         names
     );
+    Ok(())
 }
 
 #[test]
-fn list_files_respects_nested_gitignore() {
-    let dir = tempfile::tempdir().unwrap();
+fn list_files_respects_nested_gitignore() -> anyhow::Result<()> {
+    let dir = tempfile::tempdir()?;
     fixture_git::run(dir.path(), &["init", "-q"]);
-    fs::create_dir_all(dir.path().join("sub")).unwrap();
-    fs::write(dir.path().join("sub").join(".gitignore"), "*.tmp\n").unwrap();
-    fs::write(dir.path().join("sub").join("keep.rs"), "x").unwrap();
-    fs::write(dir.path().join("sub").join("discard.tmp"), "y").unwrap();
-    fs::write(dir.path().join("root.tmp"), "z").unwrap();
-    let files = list_files(dir.path(), None).unwrap();
+    fs::create_dir_all(dir.path().join("sub"))?;
+    fs::write(dir.path().join("sub").join(".gitignore"), "*.tmp\n")?;
+    fs::write(dir.path().join("sub").join("keep.rs"), "x")?;
+    fs::write(dir.path().join("sub").join("discard.tmp"), "y")?;
+    fs::write(dir.path().join("root.tmp"), "z")?;
+    let files = list_files(dir.path(), None)?;
     let names: Vec<String> = files
         .iter()
         .map(|p| p.to_string_lossy().to_string())
@@ -80,6 +83,7 @@ fn list_files_respects_nested_gitignore() {
         "sub/.gitignore should hide *.tmp in sub/, got: {:?}",
         names
     );
+    Ok(())
 }
 
 // ============================================================================
@@ -88,33 +92,34 @@ fn list_files_respects_nested_gitignore() {
 
 #[cfg(windows)]
 #[test]
-fn list_files_does_not_follow_symlinks_windows() {
+fn list_files_does_not_follow_symlinks_windows() -> anyhow::Result<()> {
     // On Windows, creating symlinks may require elevated privileges.
     // We test that the walker doesn't panic even if symlink creation fails.
-    let dir = tempfile::tempdir().unwrap();
-    fs::write(dir.path().join("real.txt"), "content").unwrap();
+    let dir = tempfile::tempdir()?;
+    fs::write(dir.path().join("real.txt"), "content")?;
     // Attempt symlink; skip assertion if it fails (requires admin)
     let link_result = std::os::windows::fs::symlink_file(
         dir.path().join("real.txt"),
         dir.path().join("link.txt"),
     );
     if link_result.is_ok() {
-        let files = list_files(dir.path(), None).unwrap();
+        let files = list_files(dir.path(), None)?;
         // follow_links(false) means symlinks are not followed as directories,
         // but file symlinks may still appear. Just verify no panic.
         assert!(!files.is_empty());
     }
+    Ok(())
 }
 
 #[cfg(unix)]
 #[test]
-fn list_files_symlink_to_dir_not_traversed() {
-    let dir = tempfile::tempdir().unwrap();
-    let other = tempfile::tempdir().unwrap();
-    fs::write(other.path().join("secret.txt"), "hidden").unwrap();
-    std::os::unix::fs::symlink(other.path(), dir.path().join("linked_dir")).unwrap();
-    fs::write(dir.path().join("visible.txt"), "hello").unwrap();
-    let files = list_files(dir.path(), None).unwrap();
+fn list_files_symlink_to_dir_not_traversed() -> anyhow::Result<()> {
+    let dir = tempfile::tempdir()?;
+    let other = tempfile::tempdir()?;
+    fs::write(other.path().join("secret.txt"), "hidden")?;
+    std::os::unix::fs::symlink(other.path(), dir.path().join("linked_dir"))?;
+    fs::write(dir.path().join("visible.txt"), "hello")?;
+    let files = list_files(dir.path(), None)?;
     let names: Vec<String> = files
         .iter()
         .map(|p| p.to_string_lossy().to_string())
@@ -125,6 +130,7 @@ fn list_files_symlink_to_dir_not_traversed() {
         "Symlinked dir should not be traversed, got: {:?}",
         names
     );
+    Ok(())
 }
 
 // ============================================================================
@@ -132,26 +138,32 @@ fn list_files_symlink_to_dir_not_traversed() {
 // ============================================================================
 
 #[test]
-fn list_files_deep_nesting_only() {
-    let dir = tempfile::tempdir().unwrap();
-    fs::create_dir_all(dir.path().join("a/b/c/d")).unwrap();
-    fs::write(dir.path().join("a/b/c/d/leaf.rs"), "x").unwrap();
-    let files = list_files(dir.path(), None).unwrap();
+fn list_files_deep_nesting_only() -> anyhow::Result<()> {
+    let dir = tempfile::tempdir()?;
+    fs::create_dir_all(dir.path().join("a/b/c/d"))?;
+    fs::write(dir.path().join("a/b/c/d/leaf.rs"), "x")?;
+    let files = list_files(dir.path(), None)?;
     assert_eq!(files.len(), 1);
-    let name = files[0].to_string_lossy().to_string();
+    let name = files
+        .first()
+        .context("expected a listed file")?
+        .to_string_lossy()
+        .to_string();
     assert!(name.contains("leaf.rs"), "Expected leaf.rs, got: {}", name);
+    Ok(())
 }
 
 #[test]
-fn list_files_max_with_nested_structure() {
-    let dir = tempfile::tempdir().unwrap();
+fn list_files_max_with_nested_structure() -> anyhow::Result<()> {
+    let dir = tempfile::tempdir()?;
     for i in 0..5 {
         let subdir = dir.path().join(format!("dir{i}"));
-        fs::create_dir_all(&subdir).unwrap();
-        fs::write(subdir.join("file.rs"), format!("// {i}")).unwrap();
+        fs::create_dir_all(&subdir)?;
+        fs::write(subdir.join("file.rs"), format!("// {i}"))?;
     }
-    let files = list_files(dir.path(), Some(2)).unwrap();
+    let files = list_files(dir.path(), Some(2))?;
     assert!(files.len() <= 2, "Expected <=2 files, got {}", files.len());
+    Ok(())
 }
 
 // ============================================================================
@@ -159,30 +171,33 @@ fn list_files_max_with_nested_structure() {
 // ============================================================================
 
 #[test]
-fn file_size_unicode_filename() {
-    let dir = tempfile::tempdir().unwrap();
+fn file_size_unicode_filename() -> anyhow::Result<()> {
+    let dir = tempfile::tempdir()?;
     let name = "données.txt";
-    fs::write(dir.path().join(name), "abc").unwrap();
-    let size = file_size(dir.path(), Path::new(name)).unwrap();
+    fs::write(dir.path().join(name), "abc")?;
+    let size = file_size(dir.path(), Path::new(name))?;
     assert_eq!(size, 3);
+    Ok(())
 }
 
 #[test]
-fn file_size_exact_known_bytes() {
-    let dir = tempfile::tempdir().unwrap();
+fn file_size_exact_known_bytes() -> anyhow::Result<()> {
+    let dir = tempfile::tempdir()?;
     let content = vec![0u8; 1024];
-    fs::write(dir.path().join("exact.bin"), &content).unwrap();
-    let size = file_size(dir.path(), Path::new("exact.bin")).unwrap();
+    fs::write(dir.path().join("exact.bin"), &content)?;
+    let size = file_size(dir.path(), Path::new("exact.bin"))?;
     assert_eq!(size, 1024);
+    Ok(())
 }
 
 #[test]
-fn file_size_with_newlines_counts_all_bytes() {
-    let dir = tempfile::tempdir().unwrap();
+fn file_size_with_newlines_counts_all_bytes() -> anyhow::Result<()> {
+    let dir = tempfile::tempdir()?;
     // "ab\ncd\n" = 6 bytes
-    fs::write(dir.path().join("newlines.txt"), "ab\ncd\n").unwrap();
-    let size = file_size(dir.path(), Path::new("newlines.txt")).unwrap();
+    fs::write(dir.path().join("newlines.txt"), "ab\ncd\n")?;
+    let size = file_size(dir.path(), Path::new("newlines.txt"))?;
     assert_eq!(size, 6);
+    Ok(())
 }
 
 // ============================================================================
@@ -220,7 +235,7 @@ fn license_candidates_does_not_match_partial_names() {
 }
 
 #[test]
-fn license_candidates_metadata_not_in_license_list() {
+fn license_candidates_metadata_not_in_license_list() -> anyhow::Result<()> {
     // Ensure Cargo.toml etc. never appear in license_files
     let files = vec![
         PathBuf::from("Cargo.toml"),
@@ -230,13 +245,18 @@ fn license_candidates_metadata_not_in_license_list() {
     ];
     let result = license_candidates(&files);
     for lf in &result.license_files {
-        let name = lf.file_name().unwrap().to_str().unwrap();
+        let name = lf
+            .file_name()
+            .context("license file has no name")?
+            .to_str()
+            .context("license name is not UTF-8")?;
         assert_ne!(name, "Cargo.toml");
         assert_ne!(name, "package.json");
         assert_ne!(name, "pyproject.toml");
     }
     assert_eq!(result.license_files.len(), 1);
     assert_eq!(result.metadata_files.len(), 3);
+    Ok(())
 }
 
 #[test]

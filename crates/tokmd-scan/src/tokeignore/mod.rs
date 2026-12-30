@@ -77,6 +77,7 @@ pub fn init_tokeignore(args: &InitArgs) -> Result<Option<PathBuf>> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use anyhow::Context as _;
 
     fn make_args(profile: InitProfile, print: bool, force: bool, dir: PathBuf) -> InitArgs {
         InitArgs {
@@ -89,54 +90,59 @@ mod tests {
     }
 
     #[test]
-    fn test_init_writes_file() {
-        let dir = tempfile::tempdir().unwrap();
+    fn test_init_writes_file() -> anyhow::Result<()> {
+        let dir = tempfile::tempdir()?;
         let args = make_args(InitProfile::Default, false, false, dir.path().to_path_buf());
-        let result = init_tokeignore(&args).unwrap();
+        let result = init_tokeignore(&args)?;
         assert!(result.is_some());
-        let path = result.unwrap();
+        let path = result.context("expected a written .tokeignore path")?;
         assert!(path.exists());
-        let content = fs::read_to_string(&path).unwrap();
+        let content = fs::read_to_string(&path)?;
         assert!(content.contains("# .tokeignore"));
+        Ok(())
     }
 
     #[test]
-    fn test_init_rust_profile_writes_rust_template() {
-        let dir = tempfile::tempdir().unwrap();
+    fn test_init_rust_profile_writes_rust_template() -> anyhow::Result<()> {
+        let dir = tempfile::tempdir()?;
         let args = make_args(InitProfile::Rust, false, false, dir.path().to_path_buf());
-        let result = init_tokeignore(&args).unwrap();
-        let path = result.unwrap();
-        let content = fs::read_to_string(path).unwrap();
+        let result = init_tokeignore(&args)?;
+        let path = result.context("expected a written .tokeignore path")?;
+        let content = fs::read_to_string(path)?;
         assert!(content.contains("(Rust)"));
+        Ok(())
     }
 
     #[test]
-    fn test_init_refuses_overwrite_without_force() {
-        let dir = tempfile::tempdir().unwrap();
-        fs::write(dir.path().join(".tokeignore"), "existing").unwrap();
+    fn test_init_refuses_overwrite_without_force() -> anyhow::Result<()> {
+        let dir = tempfile::tempdir()?;
+        fs::write(dir.path().join(".tokeignore"), "existing")?;
         let args = make_args(InitProfile::Default, false, false, dir.path().to_path_buf());
         let result = init_tokeignore(&args);
         assert!(result.is_err());
         assert!(result.unwrap_err().to_string().contains("already exists"));
+        Ok(())
     }
 
     #[test]
-    fn test_init_overwrites_with_force() {
-        let dir = tempfile::tempdir().unwrap();
-        fs::write(dir.path().join(".tokeignore"), "old content").unwrap();
+    fn test_init_overwrites_with_force() -> anyhow::Result<()> {
+        let dir = tempfile::tempdir()?;
+        fs::write(dir.path().join(".tokeignore"), "old content")?;
         let args = make_args(InitProfile::Default, false, true, dir.path().to_path_buf());
-        let result = init_tokeignore(&args).unwrap();
+        let result = init_tokeignore(&args)?;
         assert!(result.is_some());
-        let content = fs::read_to_string(dir.path().join(".tokeignore")).unwrap();
+        let content = fs::read_to_string(dir.path().join(".tokeignore"))?;
         assert!(content.contains("# .tokeignore"));
+        Ok(())
     }
 
     #[test]
-    fn test_init_print_returns_none() {
-        let dir = tempfile::tempdir().unwrap();
+    fn test_init_print_returns_none() -> anyhow::Result<()> {
+        let dir = tempfile::tempdir()?;
         let args = make_args(InitProfile::Default, true, false, dir.path().to_path_buf());
-        let result = init_tokeignore(&args).unwrap();
+        let result = init_tokeignore(&args)?;
         assert!(result.is_none());
+        Ok(())
     }
 
     #[test]

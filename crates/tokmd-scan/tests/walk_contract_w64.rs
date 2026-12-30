@@ -3,6 +3,10 @@
 //! Covers filesystem traversal, license detection, file sizing, determinism,
 //! and edge-case behaviour of the public API surface.
 
+#[path = "support/inventory.rs"]
+mod inventory;
+
+use anyhow::Context as _;
 use std::fs;
 use std::path::{Path, PathBuf};
 
@@ -15,16 +19,18 @@ use tokmd_scan::walk::{file_size, license_candidates, list_files};
 
 /// Create a tempdir that is NOT inside a git repo so `git ls-files` falls
 /// back to the `ignore` crate walker.
-fn non_git_dir() -> TempDir {
-    TempDir::new().expect("create tempdir")
+fn non_git_dir() -> anyhow::Result<TempDir> {
+    TempDir::new().context("create tempdir")
 }
 
-fn write_file(dir: &TempDir, rel: &str, content: &str) {
+fn write_file(dir: &TempDir, rel: &str, content: &str) -> anyhow::Result<()> {
     let path = dir.path().join(rel);
     if let Some(parent) = path.parent() {
-        fs::create_dir_all(parent).expect("create parent dirs");
+        fs::create_dir_all(parent)
+            .with_context(|| format!("create fixture directory {}", parent.display()))?;
     }
-    fs::write(&path, content).expect("write file");
+    fs::write(&path, content).with_context(|| format!("write fixture {}", path.display()))?;
+    Ok(())
 }
 
 // ===========================================================================
@@ -32,53 +38,61 @@ fn write_file(dir: &TempDir, rel: &str, content: &str) {
 // ===========================================================================
 
 #[test]
-fn list_files_flat_directory_returns_all_files() {
-    let dir = non_git_dir();
+fn list_files_flat_directory_returns_all_files() -> anyhow::Result<()> {
+    let dir = non_git_dir()?;
     for name in ["a.rs", "b.py", "c.go"] {
-        write_file(&dir, name, "x");
+        write_file(&dir, name, "x")?;
     }
-    let files = list_files(dir.path(), None).unwrap();
+    let files = list_files(dir.path(), None)?;
     assert_eq!(files.len(), 3, "flat dir with 3 files");
+    Ok(())
 }
 
 #[test]
-fn list_files_nested_two_levels() {
-    let dir = non_git_dir();
-    write_file(&dir, "src/lib.rs", "code");
-    write_file(&dir, "src/util/helpers.rs", "code");
-    write_file(&dir, "README.md", "# hi");
-    let files = list_files(dir.path(), None).unwrap();
+fn list_files_nested_two_levels() -> anyhow::Result<()> {
+    let dir = non_git_dir()?;
+    write_file(&dir, "src/lib.rs", "code")?;
+    write_file(&dir, "src/util/helpers.rs", "code")?;
+    write_file(&dir, "README.md", "# hi")?;
+    let files = list_files(dir.path(), None)?;
     assert_eq!(files.len(), 3);
+    Ok(())
 }
 
 #[test]
-fn list_files_deeply_nested_path() {
-    let dir = non_git_dir();
-    write_file(&dir, "a/b/c/d/e/f/g/deep.txt", "deep");
-    let files = list_files(dir.path(), None).unwrap();
+fn list_files_deeply_nested_path() -> anyhow::Result<()> {
+    let dir = non_git_dir()?;
+    write_file(&dir, "a/b/c/d/e/f/g/deep.txt", "deep")?;
+    let files = list_files(dir.path(), None)?;
     assert_eq!(files.len(), 1);
-    let name = files[0].to_string_lossy();
+    let name = files
+        .first()
+        .context("expected a listed file")?
+        .to_string_lossy();
     assert!(name.contains("deep.txt"), "should contain deep.txt");
+    Ok(())
 }
 
 #[test]
-fn list_files_multiple_subdirectories() {
-    let dir = non_git_dir();
+fn list_files_multiple_subdirectories() -> anyhow::Result<()> {
+    let dir = non_git_dir()?;
     for sub in ["alpha", "beta", "gamma"] {
-        write_file(&dir, &format!("{sub}/file.txt"), sub);
+        write_file(&dir, &format!("{sub}/file.txt"), sub)?;
     }
-    let files = list_files(dir.path(), None).unwrap();
+    let files = list_files(dir.path(), None)?;
     assert_eq!(files.len(), 3);
+    Ok(())
 }
 
 #[test]
-fn list_files_mixed_extensions() {
-    let dir = non_git_dir();
+fn list_files_mixed_extensions() -> anyhow::Result<()> {
+    let dir = non_git_dir()?;
     for ext in ["rs", "py", "js", "go", "c", "h", "toml", "json"] {
-        write_file(&dir, &format!("file.{ext}"), "x");
+        write_file(&dir, &format!("file.{ext}"), "x")?;
     }
-    let files = list_files(dir.path(), None).unwrap();
+    let files = list_files(dir.path(), None)?;
     assert_eq!(files.len(), 8);
+    Ok(())
 }
 
 // ===========================================================================
@@ -86,49 +100,54 @@ fn list_files_mixed_extensions() {
 // ===========================================================================
 
 #[test]
-fn max_files_zero_always_empty() {
-    let dir = non_git_dir();
-    write_file(&dir, "a.txt", "a");
-    let files = list_files(dir.path(), Some(0)).unwrap();
+fn max_files_zero_always_empty() -> anyhow::Result<()> {
+    let dir = non_git_dir()?;
+    write_file(&dir, "a.txt", "a")?;
+    let files = list_files(dir.path(), Some(0))?;
     assert!(files.is_empty());
+    Ok(())
 }
 
 #[test]
-fn max_files_one_returns_at_most_one() {
-    let dir = non_git_dir();
+fn max_files_one_returns_at_most_one() -> anyhow::Result<()> {
+    let dir = non_git_dir()?;
     for i in 0..5 {
-        write_file(&dir, &format!("f{i}.txt"), "x");
+        write_file(&dir, &format!("f{i}.txt"), "x")?;
     }
-    let files = list_files(dir.path(), Some(1)).unwrap();
+    let files = list_files(dir.path(), Some(1))?;
     assert!(files.len() <= 1);
+    Ok(())
 }
 
 #[test]
-fn max_files_exact_count() {
-    let dir = non_git_dir();
+fn max_files_exact_count() -> anyhow::Result<()> {
+    let dir = non_git_dir()?;
     for i in 0..5 {
-        write_file(&dir, &format!("f{i}.txt"), "x");
+        write_file(&dir, &format!("f{i}.txt"), "x")?;
     }
-    let files = list_files(dir.path(), Some(5)).unwrap();
+    let files = list_files(dir.path(), Some(5))?;
     assert!(files.len() <= 5);
+    Ok(())
 }
 
 #[test]
-fn max_files_larger_than_total_returns_all() {
-    let dir = non_git_dir();
-    write_file(&dir, "only.txt", "x");
-    let files = list_files(dir.path(), Some(1000)).unwrap();
+fn max_files_larger_than_total_returns_all() -> anyhow::Result<()> {
+    let dir = non_git_dir()?;
+    write_file(&dir, "only.txt", "x")?;
+    let files = list_files(dir.path(), Some(1000))?;
     assert_eq!(files.len(), 1);
+    Ok(())
 }
 
 #[test]
-fn max_files_limits_large_directory() {
-    let dir = non_git_dir();
+fn max_files_limits_large_directory() -> anyhow::Result<()> {
+    let dir = non_git_dir()?;
     for i in 0..50 {
-        write_file(&dir, &format!("f{i:03}.txt"), "x");
+        write_file(&dir, &format!("f{i:03}.txt"), "x")?;
     }
-    let files = list_files(dir.path(), Some(10)).unwrap();
+    let files = list_files(dir.path(), Some(10))?;
     assert!(files.len() <= 10, "expected ≤10, got {}", files.len());
+    Ok(())
 }
 
 // ===========================================================================
@@ -136,12 +155,12 @@ fn max_files_limits_large_directory() {
 // ===========================================================================
 
 #[test]
-fn list_files_is_sorted() {
-    let dir = non_git_dir();
+fn list_files_is_sorted() -> anyhow::Result<()> {
+    let dir = non_git_dir()?;
     for name in ["z.txt", "a.txt", "m.txt", "b.txt"] {
-        write_file(&dir, name, "x");
+        write_file(&dir, name, "x")?;
     }
-    let files = list_files(dir.path(), None).unwrap();
+    let files = list_files(dir.path(), None)?;
     let names: Vec<String> = files
         .iter()
         .map(|p| p.to_string_lossy().into_owned())
@@ -149,26 +168,32 @@ fn list_files_is_sorted() {
     let mut sorted = names.clone();
     sorted.sort();
     assert_eq!(names, sorted, "output must be sorted");
+    Ok(())
 }
 
 #[test]
-fn list_files_repeated_calls_identical() {
-    let dir = non_git_dir();
+fn list_files_repeated_calls_identical() -> anyhow::Result<()> {
+    let (_parent, dir) = inventory::fixed_tree()?;
     for i in 0..8 {
-        write_file(&dir, &format!("f{i}.txt"), "x");
+        write_file(&dir, &format!("f{i}.txt"), "x")?;
     }
-    let a = list_files(dir.path(), None).unwrap();
-    let b = list_files(dir.path(), None).unwrap();
+    let a = list_files(dir.path(), None)?;
+    let b = list_files(dir.path(), None)?;
+    let expected: Vec<_> = (0..8)
+        .map(|i| std::path::PathBuf::from(format!("f{i}.txt")))
+        .collect();
+    assert_eq!(a, expected);
     assert_eq!(a, b, "repeated calls must be deterministic");
+    Ok(())
 }
 
 #[test]
-fn list_files_sorted_across_subdirectories() {
-    let dir = non_git_dir();
-    write_file(&dir, "z/file.txt", "x");
-    write_file(&dir, "a/file.txt", "x");
-    write_file(&dir, "m/file.txt", "x");
-    let files = list_files(dir.path(), None).unwrap();
+fn list_files_sorted_across_subdirectories() -> anyhow::Result<()> {
+    let dir = non_git_dir()?;
+    write_file(&dir, "z/file.txt", "x")?;
+    write_file(&dir, "a/file.txt", "x")?;
+    write_file(&dir, "m/file.txt", "x")?;
+    let files = list_files(dir.path(), None)?;
     let names: Vec<String> = files
         .iter()
         .map(|p| p.to_string_lossy().into_owned())
@@ -176,6 +201,7 @@ fn list_files_sorted_across_subdirectories() {
     let mut sorted = names.clone();
     sorted.sort();
     assert_eq!(names, sorted);
+    Ok(())
 }
 
 // ===========================================================================
@@ -183,25 +209,27 @@ fn list_files_sorted_across_subdirectories() {
 // ===========================================================================
 
 #[test]
-fn list_files_all_paths_are_relative() {
-    let dir = non_git_dir();
-    write_file(&dir, "src/main.rs", "fn main(){}");
-    write_file(&dir, "lib.rs", "//lib");
-    let files = list_files(dir.path(), None).unwrap();
+fn list_files_all_paths_are_relative() -> anyhow::Result<()> {
+    let dir = non_git_dir()?;
+    write_file(&dir, "src/main.rs", "fn main(){}")?;
+    write_file(&dir, "lib.rs", "//lib")?;
+    let files = list_files(dir.path(), None)?;
     for f in &files {
         assert!(f.is_relative(), "path should be relative: {f:?}");
     }
+    Ok(())
 }
 
 #[test]
-fn list_files_no_leading_dot_slash() {
-    let dir = non_git_dir();
-    write_file(&dir, "file.txt", "x");
-    let files = list_files(dir.path(), None).unwrap();
+fn list_files_no_leading_dot_slash() -> anyhow::Result<()> {
+    let dir = non_git_dir()?;
+    write_file(&dir, "file.txt", "x")?;
+    let files = list_files(dir.path(), None)?;
     for f in &files {
         let s = f.to_string_lossy();
         assert!(!s.starts_with("./"), "no leading ./ in {s}");
     }
+    Ok(())
 }
 
 // ===========================================================================
@@ -209,49 +237,54 @@ fn list_files_no_leading_dot_slash() {
 // ===========================================================================
 
 #[test]
-fn list_files_empty_directory() {
-    let dir = non_git_dir();
-    let files = list_files(dir.path(), None).unwrap();
+fn list_files_empty_directory() -> anyhow::Result<()> {
+    let dir = non_git_dir()?;
+    let files = list_files(dir.path(), None)?;
     assert!(files.is_empty());
+    Ok(())
 }
 
 #[test]
-fn list_files_directory_only_contains_subdirs() {
-    let dir = non_git_dir();
-    fs::create_dir_all(dir.path().join("a/b/c")).unwrap();
-    fs::create_dir_all(dir.path().join("x/y")).unwrap();
-    let files = list_files(dir.path(), None).unwrap();
+fn list_files_directory_only_contains_subdirs() -> anyhow::Result<()> {
+    let dir = non_git_dir()?;
+    fs::create_dir_all(dir.path().join("a/b/c"))?;
+    fs::create_dir_all(dir.path().join("x/y"))?;
+    let files = list_files(dir.path(), None)?;
     assert!(files.is_empty(), "directories alone produce no files");
+    Ok(())
 }
 
 #[test]
-fn list_files_hidden_files_included() {
-    let dir = non_git_dir();
-    write_file(&dir, ".hidden", "secret");
-    write_file(&dir, "visible.txt", "public");
-    let files = list_files(dir.path(), None).unwrap();
+fn list_files_hidden_files_included() -> anyhow::Result<()> {
+    let dir = non_git_dir()?;
+    write_file(&dir, ".hidden", "secret")?;
+    write_file(&dir, "visible.txt", "public")?;
+    let files = list_files(dir.path(), None)?;
     // The walker is configured with hidden(false) meaning it shows hidden
     // files (hidden=false means "don't filter hidden").
     assert!(!files.is_empty());
+    Ok(())
 }
 
 #[test]
-fn list_files_file_with_spaces_in_name() {
-    let dir = non_git_dir();
-    write_file(&dir, "my file.txt", "x");
-    let files = list_files(dir.path(), None).unwrap();
+fn list_files_file_with_spaces_in_name() -> anyhow::Result<()> {
+    let dir = non_git_dir()?;
+    write_file(&dir, "my file.txt", "x")?;
+    let files = list_files(dir.path(), None)?;
     assert_eq!(files.len(), 1);
     assert!(files[0].to_string_lossy().contains("my file.txt"));
+    Ok(())
 }
 
 #[test]
-fn list_files_many_files_boundary() {
-    let dir = non_git_dir();
+fn list_files_many_files_boundary() -> anyhow::Result<()> {
+    let dir = non_git_dir()?;
     for i in 0..200 {
-        write_file(&dir, &format!("f{i:04}.txt"), "x");
+        write_file(&dir, &format!("f{i:04}.txt"), "x")?;
     }
-    let files = list_files(dir.path(), None).unwrap();
+    let files = list_files(dir.path(), None)?;
     assert_eq!(files.len(), 200, "should list all 200 files");
+    Ok(())
 }
 
 // ===========================================================================
@@ -259,15 +292,15 @@ fn list_files_many_files_boundary() {
 // ===========================================================================
 
 #[test]
-fn list_files_respects_gitignore() {
-    let dir = non_git_dir();
+fn list_files_respects_gitignore() -> anyhow::Result<()> {
+    let dir = non_git_dir()?;
     // Initialize a git repo so gitignore is respected
-    fs::create_dir_all(dir.path().join(".git")).unwrap();
-    write_file(&dir, ".gitignore", "*.log\nbuild/\n");
-    write_file(&dir, "keep.rs", "code");
-    write_file(&dir, "debug.log", "logs");
-    write_file(&dir, "build/output.js", "built");
-    let files = list_files(dir.path(), None).unwrap();
+    fs::create_dir_all(dir.path().join(".git"))?;
+    write_file(&dir, ".gitignore", "*.log\nbuild/\n")?;
+    write_file(&dir, "keep.rs", "code")?;
+    write_file(&dir, "debug.log", "logs")?;
+    write_file(&dir, "build/output.js", "built")?;
+    let files = list_files(dir.path(), None)?;
     let names: Vec<String> = files
         .iter()
         .map(|p| p.to_string_lossy().into_owned())
@@ -282,16 +315,17 @@ fn list_files_respects_gitignore() {
         !names.iter().any(|n| n.contains("build/")),
         "build dir should be ignored"
     );
+    Ok(())
 }
 
 #[test]
-fn list_files_respects_nested_gitignore() {
-    let dir = non_git_dir();
-    fs::create_dir_all(dir.path().join(".git")).unwrap();
-    write_file(&dir, "src/.gitignore", "generated/\n");
-    write_file(&dir, "src/main.rs", "fn main(){}");
-    write_file(&dir, "src/generated/auto.rs", "// auto");
-    let files = list_files(dir.path(), None).unwrap();
+fn list_files_respects_nested_gitignore() -> anyhow::Result<()> {
+    let dir = non_git_dir()?;
+    fs::create_dir_all(dir.path().join(".git"))?;
+    write_file(&dir, "src/.gitignore", "generated/\n")?;
+    write_file(&dir, "src/main.rs", "fn main(){}")?;
+    write_file(&dir, "src/generated/auto.rs", "// auto")?;
+    let files = list_files(dir.path(), None)?;
     let names: Vec<String> = files
         .iter()
         .map(|p| p.to_string_lossy().into_owned())
@@ -301,6 +335,7 @@ fn list_files_respects_nested_gitignore() {
         !names.iter().any(|n| n.contains("generated")),
         "generated dir should be ignored"
     );
+    Ok(())
 }
 
 // ===========================================================================
@@ -308,18 +343,19 @@ fn list_files_respects_nested_gitignore() {
 // ===========================================================================
 
 #[test]
-fn list_files_subset_when_limited() {
-    let dir = non_git_dir();
+fn list_files_subset_when_limited() -> anyhow::Result<()> {
+    let dir = non_git_dir()?;
     for i in 0..20 {
-        write_file(&dir, &format!("f{i:02}.txt"), "x");
+        write_file(&dir, &format!("f{i:02}.txt"), "x")?;
     }
-    let all = list_files(dir.path(), None).unwrap();
-    let limited = list_files(dir.path(), Some(5)).unwrap();
+    let all = list_files(dir.path(), None)?;
+    let limited = list_files(dir.path(), Some(5))?;
     assert!(limited.len() <= 5);
     // Every file in limited must exist in all
     for f in &limited {
         assert!(all.contains(f), "{f:?} should be in the full listing");
     }
+    Ok(())
 }
 
 // ===========================================================================
@@ -457,61 +493,65 @@ fn license_candidates_case_insensitive_cargo() {
 // ===========================================================================
 
 #[test]
-fn file_size_exact_bytes() {
-    let dir = non_git_dir();
-    write_file(&dir, "hello.txt", "hello");
-    let size = file_size(dir.path(), Path::new("hello.txt")).unwrap();
+fn file_size_exact_bytes() -> anyhow::Result<()> {
+    let dir = non_git_dir()?;
+    write_file(&dir, "hello.txt", "hello")?;
+    let size = file_size(dir.path(), Path::new("hello.txt"))?;
     assert_eq!(size, 5);
+    Ok(())
 }
 
 #[test]
-fn file_size_empty_file_is_zero() {
-    let dir = non_git_dir();
-    write_file(&dir, "empty.txt", "");
-    assert_eq!(file_size(dir.path(), Path::new("empty.txt")).unwrap(), 0);
+fn file_size_empty_file_is_zero() -> anyhow::Result<()> {
+    let dir = non_git_dir()?;
+    write_file(&dir, "empty.txt", "")?;
+    assert_eq!(file_size(dir.path(), Path::new("empty.txt"))?, 0);
+    Ok(())
 }
 
 #[test]
-fn file_size_missing_file_returns_error() {
-    let dir = non_git_dir();
+fn file_size_missing_file_returns_error() -> anyhow::Result<()> {
+    let dir = non_git_dir()?;
     let result = file_size(dir.path(), Path::new("ghost.txt"));
     assert!(result.is_err());
     let msg = result.unwrap_err().to_string();
     assert!(msg.contains("ghost.txt"), "error should mention filename");
+    Ok(())
 }
 
 #[test]
-fn file_size_large_content() {
-    let dir = non_git_dir();
+fn file_size_large_content() -> anyhow::Result<()> {
+    let dir = non_git_dir()?;
     let content = "x".repeat(100_000);
-    write_file(&dir, "big.bin", &content);
-    assert_eq!(
-        file_size(dir.path(), Path::new("big.bin")).unwrap(),
-        100_000
-    );
+    write_file(&dir, "big.bin", &content)?;
+    assert_eq!(file_size(dir.path(), Path::new("big.bin"))?, 100_000);
+    Ok(())
 }
 
 #[test]
-fn file_size_nested_file() {
-    let dir = non_git_dir();
-    write_file(&dir, "a/b/c.txt", "abc");
-    let size = file_size(dir.path(), Path::new("a/b/c.txt")).unwrap();
+fn file_size_nested_file() -> anyhow::Result<()> {
+    let dir = non_git_dir()?;
+    write_file(&dir, "a/b/c.txt", "abc")?;
+    let size = file_size(dir.path(), Path::new("a/b/c.txt"))?;
     assert_eq!(size, 3);
+    Ok(())
 }
 
 #[test]
-fn file_size_binary_content() {
-    let dir = non_git_dir();
+fn file_size_binary_content() -> anyhow::Result<()> {
+    let dir = non_git_dir()?;
     let bytes: Vec<u8> = (0..=255).collect();
-    fs::write(dir.path().join("binary.dat"), &bytes).unwrap();
-    assert_eq!(file_size(dir.path(), Path::new("binary.dat")).unwrap(), 256);
+    fs::write(dir.path().join("binary.dat"), &bytes)?;
+    assert_eq!(file_size(dir.path(), Path::new("binary.dat"))?, 256);
+    Ok(())
 }
 
 #[test]
-fn file_size_single_byte() {
-    let dir = non_git_dir();
-    write_file(&dir, "one.txt", "x");
-    assert_eq!(file_size(dir.path(), Path::new("one.txt")).unwrap(), 1);
+fn file_size_single_byte() -> anyhow::Result<()> {
+    let dir = non_git_dir()?;
+    write_file(&dir, "one.txt", "x")?;
+    assert_eq!(file_size(dir.path(), Path::new("one.txt"))?, 1);
+    Ok(())
 }
 
 // ===========================================================================
@@ -538,32 +578,33 @@ fn license_candidates_clone_equality() {
 // ===========================================================================
 
 #[test]
-fn given_source_tree_when_walking_then_all_files_listed() {
+fn given_source_tree_when_walking_then_all_files_listed() -> anyhow::Result<()> {
     // Given: a directory with Rust source files
-    let dir = non_git_dir();
-    write_file(&dir, "src/main.rs", "fn main() {}");
-    write_file(&dir, "src/lib.rs", "pub fn hi() {}");
-    write_file(&dir, "Cargo.toml", "[package]");
+    let dir = non_git_dir()?;
+    write_file(&dir, "src/main.rs", "fn main() {}")?;
+    write_file(&dir, "src/lib.rs", "pub fn hi() {}")?;
+    write_file(&dir, "Cargo.toml", "[package]")?;
 
     // When: walking with no limit
-    let files = list_files(dir.path(), None).unwrap();
+    let files = list_files(dir.path(), None)?;
 
     // Then: all three files are returned
     assert_eq!(files.len(), 3);
+    Ok(())
 }
 
 #[test]
-fn given_gitignored_files_when_walking_then_ignored_excluded() {
+fn given_gitignored_files_when_walking_then_ignored_excluded() -> anyhow::Result<()> {
     // Given: a git repo with gitignore
-    let dir = non_git_dir();
-    fs::create_dir_all(dir.path().join(".git")).unwrap();
-    write_file(&dir, ".gitignore", "target/\n*.tmp\n");
-    write_file(&dir, "src/main.rs", "code");
-    write_file(&dir, "target/debug/bin", "binary");
-    write_file(&dir, "scratch.tmp", "temp");
+    let dir = non_git_dir()?;
+    fs::create_dir_all(dir.path().join(".git"))?;
+    write_file(&dir, ".gitignore", "target/\n*.tmp\n")?;
+    write_file(&dir, "src/main.rs", "code")?;
+    write_file(&dir, "target/debug/bin", "binary")?;
+    write_file(&dir, "scratch.tmp", "temp")?;
 
     // When: walking
-    let files = list_files(dir.path(), None).unwrap();
+    let files = list_files(dir.path(), None)?;
     let names: Vec<String> = files
         .iter()
         .map(|p| p.to_string_lossy().into_owned())
@@ -573,37 +614,40 @@ fn given_gitignored_files_when_walking_then_ignored_excluded() {
     assert!(names.iter().any(|n| n.contains("main.rs")));
     assert!(!names.iter().any(|n| n.contains("target")));
     assert!(!names.iter().any(|n| n.ends_with(".tmp")));
+    Ok(())
 }
 
 #[test]
-fn given_max_limit_when_walking_then_result_capped() {
+fn given_max_limit_when_walking_then_result_capped() -> anyhow::Result<()> {
     // Given: directory with many files
-    let dir = non_git_dir();
+    let dir = non_git_dir()?;
     for i in 0..30 {
-        write_file(&dir, &format!("f{i:02}.txt"), "x");
+        write_file(&dir, &format!("f{i:02}.txt"), "x")?;
     }
 
     // When: walking with limit of 7
-    let files = list_files(dir.path(), Some(7)).unwrap();
+    let files = list_files(dir.path(), Some(7))?;
 
     // Then: at most 7 files returned
     assert!(files.len() <= 7);
+    Ok(())
 }
 
 #[test]
-fn given_nested_tree_when_walking_then_paths_normalized() {
+fn given_nested_tree_when_walking_then_paths_normalized() -> anyhow::Result<()> {
     // Given: nested directory
-    let dir = non_git_dir();
-    write_file(&dir, "a/b/c.txt", "x");
+    let dir = non_git_dir()?;
+    write_file(&dir, "a/b/c.txt", "x")?;
 
     // When: walking
-    let files = list_files(dir.path(), None).unwrap();
+    let files = list_files(dir.path(), None)?;
 
     // Then: paths are relative
     for f in &files {
         assert!(f.is_relative());
         assert!(!f.to_string_lossy().starts_with("./"));
     }
+    Ok(())
 }
 
 // ===========================================================================
@@ -678,40 +722,44 @@ mod properties {
 // ===========================================================================
 
 #[test]
-fn deeply_nested_10_levels() {
-    let dir = non_git_dir();
+fn deeply_nested_10_levels() -> anyhow::Result<()> {
+    let dir = non_git_dir()?;
     let nested = "a/b/c/d/e/f/g/h/i/j/leaf.txt";
-    write_file(&dir, nested, "deep");
-    let files = list_files(dir.path(), None).unwrap();
+    write_file(&dir, nested, "deep")?;
+    let files = list_files(dir.path(), None)?;
     assert_eq!(files.len(), 1);
+    Ok(())
 }
 
 #[test]
-fn many_sibling_directories() {
-    let dir = non_git_dir();
+fn many_sibling_directories() -> anyhow::Result<()> {
+    let dir = non_git_dir()?;
     for i in 0..20 {
-        write_file(&dir, &format!("dir{i:02}/file.txt"), "x");
+        write_file(&dir, &format!("dir{i:02}/file.txt"), "x")?;
     }
-    let files = list_files(dir.path(), None).unwrap();
+    let files = list_files(dir.path(), None)?;
     assert_eq!(files.len(), 20);
+    Ok(())
 }
 
 #[test]
-fn file_with_no_extension() {
-    let dir = non_git_dir();
-    write_file(&dir, "Makefile", "all:");
-    write_file(&dir, "Dockerfile", "FROM rust");
-    let files = list_files(dir.path(), None).unwrap();
+fn file_with_no_extension() -> anyhow::Result<()> {
+    let dir = non_git_dir()?;
+    write_file(&dir, "Makefile", "all:")?;
+    write_file(&dir, "Dockerfile", "FROM rust")?;
+    let files = list_files(dir.path(), None)?;
     assert_eq!(files.len(), 2);
+    Ok(())
 }
 
 #[test]
-fn file_with_multiple_dots() {
-    let dir = non_git_dir();
-    write_file(&dir, "archive.tar.gz", "x");
-    write_file(&dir, "config.dev.yaml", "x");
-    let files = list_files(dir.path(), None).unwrap();
+fn file_with_multiple_dots() -> anyhow::Result<()> {
+    let dir = non_git_dir()?;
+    write_file(&dir, "archive.tar.gz", "x")?;
+    write_file(&dir, "config.dev.yaml", "x")?;
+    let files = list_files(dir.path(), None)?;
     assert_eq!(files.len(), 2);
+    Ok(())
 }
 
 #[test]
@@ -722,22 +770,24 @@ fn license_candidates_with_deeply_nested_license() {
 }
 
 #[test]
-fn file_size_after_overwrite() {
-    let dir = non_git_dir();
-    write_file(&dir, "f.txt", "short");
-    let s1 = file_size(dir.path(), Path::new("f.txt")).unwrap();
-    write_file(&dir, "f.txt", "a longer string now");
-    let s2 = file_size(dir.path(), Path::new("f.txt")).unwrap();
+fn file_size_after_overwrite() -> anyhow::Result<()> {
+    let dir = non_git_dir()?;
+    write_file(&dir, "f.txt", "short")?;
+    let s1 = file_size(dir.path(), Path::new("f.txt"))?;
+    write_file(&dir, "f.txt", "a longer string now")?;
+    let s2 = file_size(dir.path(), Path::new("f.txt"))?;
     assert!(s2 > s1, "size should grow after overwrite");
+    Ok(())
 }
 
 #[test]
-fn list_files_skips_directories_themselves() {
-    let dir = non_git_dir();
-    fs::create_dir_all(dir.path().join("empty_sub")).unwrap();
-    write_file(&dir, "file.txt", "x");
-    let files = list_files(dir.path(), None).unwrap();
+fn list_files_skips_directories_themselves() -> anyhow::Result<()> {
+    let dir = non_git_dir()?;
+    fs::create_dir_all(dir.path().join("empty_sub"))?;
+    write_file(&dir, "file.txt", "x")?;
+    let files = list_files(dir.path(), None)?;
     // Should only contain the file, not the directory
     assert_eq!(files.len(), 1);
     assert!(files[0].to_string_lossy().contains("file.txt"));
+    Ok(())
 }

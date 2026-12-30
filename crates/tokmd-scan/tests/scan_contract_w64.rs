@@ -3,10 +3,13 @@
 //! Covers scan execution, language detection, line counting accuracy,
 //! config flag mapping, embedded-language handling, and edge cases.
 
+#[path = "support/inventory.rs"]
+mod inventory;
+
 use std::fs;
 use std::path::PathBuf;
 
-use anyhow::Result;
+use anyhow::{Context, Result};
 use tempfile::TempDir;
 use tokmd_scan::scan;
 use tokmd_settings::ScanOptions;
@@ -33,12 +36,14 @@ fn crate_src() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("src")
 }
 
-fn write_file(dir: &TempDir, rel: &str, content: &str) {
+fn write_file(dir: &TempDir, rel: &str, content: &str) -> Result<()> {
     let path = dir.path().join(rel);
     if let Some(parent) = path.parent() {
-        fs::create_dir_all(parent).expect("create parent dirs");
+        fs::create_dir_all(parent)
+            .with_context(|| format!("create fixture directory {}", parent.display()))?;
     }
-    fs::write(&path, content).expect("write file");
+    fs::write(&path, content).with_context(|| format!("write fixture {}", path.display()))?;
+    Ok(())
 }
 
 // ===========================================================================
@@ -55,7 +60,9 @@ fn scan_own_source_detects_rust() -> Result<()> {
 #[test]
 fn scan_own_source_has_positive_code_lines() -> Result<()> {
     let langs = scan(&[crate_src()], &default_opts())?;
-    let rust = langs.get(&tokei::LanguageType::Rust).unwrap();
+    let rust = langs
+        .get(&tokei::LanguageType::Rust)
+        .context("missing Rust scan result")?;
     assert!(rust.code > 0);
     assert!(rust.lines() > 0);
     Ok(())
@@ -70,13 +77,14 @@ fn scan_empty_directory_returns_empty() -> Result<()> {
 }
 
 #[test]
-fn scan_nonexistent_path_returns_error() {
-    let dir = TempDir::new().unwrap();
+fn scan_nonexistent_path_returns_error() -> Result<()> {
+    let dir = TempDir::new()?;
     let bad = dir.path().join("nonexistent");
     let result = scan(&[bad], &default_opts());
     assert!(result.is_err());
     let msg = result.unwrap_err().to_string();
     assert!(msg.contains("Path not found"));
+    Ok(())
 }
 
 // ===========================================================================
@@ -86,7 +94,7 @@ fn scan_nonexistent_path_returns_error() {
 #[test]
 fn scan_detects_python() -> Result<()> {
     let dir = TempDir::new()?;
-    write_file(&dir, "main.py", "def hello():\n    print('hi')\n");
+    write_file(&dir, "main.py", "def hello():\n    print('hi')\n")?;
     let langs = scan(&[dir.path().to_path_buf()], &default_opts())?;
     assert!(langs.get(&tokei::LanguageType::Python).is_some());
     Ok(())
@@ -95,7 +103,7 @@ fn scan_detects_python() -> Result<()> {
 #[test]
 fn scan_detects_javascript() -> Result<()> {
     let dir = TempDir::new()?;
-    write_file(&dir, "app.js", "function main() {\n  return 42;\n}\n");
+    write_file(&dir, "app.js", "function main() {\n  return 42;\n}\n")?;
     let langs = scan(&[dir.path().to_path_buf()], &default_opts())?;
     assert!(langs.get(&tokei::LanguageType::JavaScript).is_some());
     Ok(())
@@ -108,7 +116,7 @@ fn scan_detects_c() -> Result<()> {
         &dir,
         "main.c",
         "#include <stdio.h>\nint main() { return 0; }\n",
-    );
+    )?;
     let langs = scan(&[dir.path().to_path_buf()], &default_opts())?;
     assert!(langs.get(&tokei::LanguageType::C).is_some());
     Ok(())
@@ -117,7 +125,7 @@ fn scan_detects_c() -> Result<()> {
 #[test]
 fn scan_detects_go() -> Result<()> {
     let dir = TempDir::new()?;
-    write_file(&dir, "main.go", "package main\n\nfunc main() {}\n");
+    write_file(&dir, "main.go", "package main\n\nfunc main() {}\n")?;
     let langs = scan(&[dir.path().to_path_buf()], &default_opts())?;
     assert!(langs.get(&tokei::LanguageType::Go).is_some());
     Ok(())
@@ -126,7 +134,7 @@ fn scan_detects_go() -> Result<()> {
 #[test]
 fn scan_detects_toml() -> Result<()> {
     let dir = TempDir::new()?;
-    write_file(&dir, "config.toml", "[package]\nname = \"test\"\n");
+    write_file(&dir, "config.toml", "[package]\nname = \"test\"\n")?;
     let langs = scan(&[dir.path().to_path_buf()], &default_opts())?;
     assert!(langs.get(&tokei::LanguageType::Toml).is_some());
     Ok(())
@@ -135,7 +143,7 @@ fn scan_detects_toml() -> Result<()> {
 #[test]
 fn scan_detects_json() -> Result<()> {
     let dir = TempDir::new()?;
-    write_file(&dir, "data.json", "{\"key\": \"value\"}\n");
+    write_file(&dir, "data.json", "{\"key\": \"value\"}\n")?;
     let langs = scan(&[dir.path().to_path_buf()], &default_opts())?;
     assert!(langs.get(&tokei::LanguageType::Json).is_some());
     Ok(())
@@ -144,9 +152,9 @@ fn scan_detects_json() -> Result<()> {
 #[test]
 fn scan_detects_multiple_languages() -> Result<()> {
     let dir = TempDir::new()?;
-    write_file(&dir, "main.rs", "fn main() {}\n");
-    write_file(&dir, "app.py", "print('hi')\n");
-    write_file(&dir, "script.js", "console.log('x');\n");
+    write_file(&dir, "main.rs", "fn main() {}\n")?;
+    write_file(&dir, "app.py", "print('hi')\n")?;
+    write_file(&dir, "script.js", "console.log('x');\n")?;
     let langs = scan(&[dir.path().to_path_buf()], &default_opts())?;
     assert!(langs.get(&tokei::LanguageType::Rust).is_some());
     assert!(langs.get(&tokei::LanguageType::Python).is_some());
@@ -166,9 +174,11 @@ fn scan_counts_code_lines_correctly() -> Result<()> {
         &dir,
         "exact.py",
         "# comment\n\ndef hello():\n    pass\n    return\n",
-    );
+    )?;
     let langs = scan(&[dir.path().to_path_buf()], &default_opts())?;
-    let py = langs.get(&tokei::LanguageType::Python).unwrap();
+    let py = langs
+        .get(&tokei::LanguageType::Python)
+        .context("missing Python scan result")?;
     assert_eq!(py.code, 3, "3 code lines");
     assert_eq!(py.comments, 1, "1 comment line");
     assert_eq!(py.blanks, 1, "1 blank line");
@@ -179,7 +189,9 @@ fn scan_counts_code_lines_correctly() -> Result<()> {
 fn scan_line_sum_property() -> Result<()> {
     // Property: code + blanks + comments = lines()
     let langs = scan(&[crate_src()], &default_opts())?;
-    let rust = langs.get(&tokei::LanguageType::Rust).unwrap();
+    let rust = langs
+        .get(&tokei::LanguageType::Rust)
+        .context("missing Rust scan result")?;
     assert_eq!(
         rust.code + rust.blanks + rust.comments,
         rust.lines(),
@@ -191,9 +203,11 @@ fn scan_line_sum_property() -> Result<()> {
 #[test]
 fn scan_single_code_line() -> Result<()> {
     let dir = TempDir::new()?;
-    write_file(&dir, "one.py", "x = 1\n");
+    write_file(&dir, "one.py", "x = 1\n")?;
     let langs = scan(&[dir.path().to_path_buf()], &default_opts())?;
-    let py = langs.get(&tokei::LanguageType::Python).unwrap();
+    let py = langs
+        .get(&tokei::LanguageType::Python)
+        .context("missing Python scan result")?;
     assert_eq!(py.code, 1);
     assert_eq!(py.blanks, 0);
     assert_eq!(py.comments, 0);
@@ -207,9 +221,11 @@ fn scan_only_comments() -> Result<()> {
         &dir,
         "comments.py",
         "# line one\n# line two\n# line three\n",
-    );
+    )?;
     let langs = scan(&[dir.path().to_path_buf()], &default_opts())?;
-    let py = langs.get(&tokei::LanguageType::Python).unwrap();
+    let py = langs
+        .get(&tokei::LanguageType::Python)
+        .context("missing Python scan result")?;
     assert_eq!(py.comments, 3);
     assert_eq!(py.code, 0);
     Ok(())
@@ -219,7 +235,7 @@ fn scan_only_comments() -> Result<()> {
 fn scan_only_blanks_not_detected() -> Result<()> {
     let dir = TempDir::new()?;
     // A file with only blank lines — tokei may or may not count it
-    write_file(&dir, "blank.py", "\n\n\n");
+    write_file(&dir, "blank.py", "\n\n\n")?;
     let langs = scan(&[dir.path().to_path_buf()], &default_opts())?;
     // Either it's detected with 0 code or not detected at all
     if let Some(py) = langs.get(&tokei::LanguageType::Python) {
@@ -306,7 +322,7 @@ fn scan_with_doc_strings_as_comments() -> Result<()> {
         &dir,
         "docstrings.py",
         "\"\"\"Module docstring.\"\"\"\n\ndef foo():\n    \"\"\"Func docstring.\"\"\"\n    pass\n",
-    );
+    )?;
     let normal = scan(&[dir.path().to_path_buf()], &default_opts())?;
     let with_docs = scan(
         &[dir.path().to_path_buf()],
@@ -316,8 +332,12 @@ fn scan_with_doc_strings_as_comments() -> Result<()> {
         },
     )?;
     // With treat_doc_strings_as_comments, comment count should be >= normal
-    let normal_py = normal.get(&tokei::LanguageType::Python).unwrap();
-    let docs_py = with_docs.get(&tokei::LanguageType::Python).unwrap();
+    let normal_py = normal
+        .get(&tokei::LanguageType::Python)
+        .context("missing Python scan result")?;
+    let docs_py = with_docs
+        .get(&tokei::LanguageType::Python)
+        .context("missing Python scan result")?;
     assert!(
         docs_py.comments >= normal_py.comments,
         "doc-string-as-comment mode should have >= comments"
@@ -328,8 +348,8 @@ fn scan_with_doc_strings_as_comments() -> Result<()> {
 #[test]
 fn scan_with_excluded_patterns() -> Result<()> {
     let dir = TempDir::new()?;
-    write_file(&dir, "keep.rs", "fn main() {}\n");
-    write_file(&dir, "skip.py", "print('hi')\n");
+    write_file(&dir, "keep.rs", "fn main() {}\n")?;
+    write_file(&dir, "skip.py", "print('hi')\n")?;
     let langs = scan(
         &[dir.path().to_path_buf()],
         &ScanOptions {
@@ -384,7 +404,7 @@ function hello() {
 <body><p>Hello</p></body>
 </html>
 "#,
-    );
+    )?;
     let langs = scan(&[dir.path().to_path_buf()], &default_opts())?;
     assert!(
         langs.get(&tokei::LanguageType::Html).is_some(),
@@ -409,7 +429,7 @@ h1 { font-size: 2em; }
 <body></body>
 </html>
 "#,
-    );
+    )?;
     let langs = scan(&[dir.path().to_path_buf()], &default_opts())?;
     assert!(langs.get(&tokei::LanguageType::Html).is_some());
     Ok(())
@@ -426,9 +446,9 @@ fn property_all_languages_lines_sum() -> Result<()> {
         &dir,
         "a.rs",
         "fn main() {\n    // hi\n\n    let x = 1;\n}\n",
-    );
-    write_file(&dir, "b.py", "# comment\nx = 1\n\ny = 2\n");
-    write_file(&dir, "c.js", "// comment\nconst x = 1;\n\nconst y = 2;\n");
+    )?;
+    write_file(&dir, "b.py", "# comment\nx = 1\n\ny = 2\n")?;
+    write_file(&dir, "c.js", "// comment\nconst x = 1;\n\nconst y = 2;\n")?;
     let langs = scan(&[dir.path().to_path_buf()], &default_opts())?;
 
     for (lang_type, lang) in langs.iter() {
@@ -466,7 +486,7 @@ fn given_rust_file_when_scanned_then_language_and_counts_correct() -> Result<()>
         &dir,
         "lib.rs",
         "// docs\nfn add(a: i32, b: i32) -> i32 {\n    a + b\n}\n",
-    );
+    )?;
 
     // When: scanning
     let langs = scan(&[dir.path().to_path_buf()], &default_opts())?;
@@ -474,7 +494,7 @@ fn given_rust_file_when_scanned_then_language_and_counts_correct() -> Result<()>
     // Then: Rust detected with correct counts
     let rust = langs
         .get(&tokei::LanguageType::Rust)
-        .expect("Rust should be detected");
+        .context("Rust should be detected")?;
     assert_eq!(rust.code, 3, "3 code lines");
     assert_eq!(rust.comments, 1, "1 comment line");
     assert_eq!(rust.blanks, 0, "0 blank lines");
@@ -485,13 +505,15 @@ fn given_rust_file_when_scanned_then_language_and_counts_correct() -> Result<()>
 fn given_python_file_when_scanned_then_comments_counted() -> Result<()> {
     // Given
     let dir = TempDir::new()?;
-    write_file(&dir, "main.py", "# comment 1\n# comment 2\nprint('hi')\n");
+    write_file(&dir, "main.py", "# comment 1\n# comment 2\nprint('hi')\n")?;
 
     // When
     let langs = scan(&[dir.path().to_path_buf()], &default_opts())?;
 
     // Then
-    let py = langs.get(&tokei::LanguageType::Python).unwrap();
+    let py = langs
+        .get(&tokei::LanguageType::Python)
+        .context("missing Python scan result")?;
     assert_eq!(py.comments, 2);
     assert_eq!(py.code, 1);
     Ok(())
@@ -501,8 +523,8 @@ fn given_python_file_when_scanned_then_comments_counted() -> Result<()> {
 fn given_excluded_pattern_when_scanned_then_language_missing() -> Result<()> {
     // Given
     let dir = TempDir::new()?;
-    write_file(&dir, "keep.rs", "fn f() {}\n");
-    write_file(&dir, "drop.py", "x = 1\n");
+    write_file(&dir, "keep.rs", "fn f() {}\n")?;
+    write_file(&dir, "drop.py", "x = 1\n")?;
 
     // When: excluding *.py
     let langs = scan(
@@ -534,7 +556,7 @@ fn given_empty_dir_when_scanned_then_no_languages() -> Result<()> {
 #[test]
 fn scan_empty_file() -> Result<()> {
     let dir = TempDir::new()?;
-    write_file(&dir, "empty.rs", "");
+    write_file(&dir, "empty.rs", "")?;
     let langs = scan(&[dir.path().to_path_buf()], &default_opts())?;
     // Empty file may or may not be detected
     if let Some(rust) = langs.get(&tokei::LanguageType::Rust) {
@@ -546,7 +568,7 @@ fn scan_empty_file() -> Result<()> {
 #[test]
 fn scan_file_with_no_extension() -> Result<()> {
     let dir = TempDir::new()?;
-    write_file(&dir, "Makefile", "all:\n\techo hello\n");
+    write_file(&dir, "Makefile", "all:\n\techo hello\n")?;
     let langs = scan(&[dir.path().to_path_buf()], &default_opts())?;
     assert!(langs.get(&tokei::LanguageType::Makefile).is_some());
     Ok(())
@@ -555,7 +577,7 @@ fn scan_file_with_no_extension() -> Result<()> {
 #[test]
 fn scan_file_with_sh_extension() -> Result<()> {
     let dir = TempDir::new()?;
-    write_file(&dir, "script.sh", "#!/bin/bash\necho hello\n");
+    write_file(&dir, "script.sh", "#!/bin/bash\necho hello\n")?;
     let langs = scan(&[dir.path().to_path_buf()], &default_opts())?;
     // tokei may detect this as Bash or Sh depending on version
     let detected = !langs.is_empty();
@@ -573,9 +595,11 @@ fn scan_very_large_file() -> Result<()> {
     for i in 0..1000 {
         content.push_str(&format!("x_{i} = {i}\n"));
     }
-    write_file(&dir, "big.py", &content);
+    write_file(&dir, "big.py", &content)?;
     let langs = scan(&[dir.path().to_path_buf()], &default_opts())?;
-    let py = langs.get(&tokei::LanguageType::Python).unwrap();
+    let py = langs
+        .get(&tokei::LanguageType::Python)
+        .context("missing Python scan result")?;
     assert_eq!(py.code, 1000, "1000 code lines expected");
     Ok(())
 }
@@ -583,9 +607,11 @@ fn scan_very_large_file() -> Result<()> {
 #[test]
 fn scan_single_line_file() -> Result<()> {
     let dir = TempDir::new()?;
-    write_file(&dir, "one.py", "x = 42\n");
+    write_file(&dir, "one.py", "x = 42\n")?;
     let langs = scan(&[dir.path().to_path_buf()], &default_opts())?;
-    let py = langs.get(&tokei::LanguageType::Python).unwrap();
+    let py = langs
+        .get(&tokei::LanguageType::Python)
+        .context("missing Python scan result")?;
     assert_eq!(py.code, 1);
     assert_eq!(py.lines(), 1);
     Ok(())
@@ -594,9 +620,11 @@ fn scan_single_line_file() -> Result<()> {
 #[test]
 fn scan_file_no_trailing_newline() -> Result<()> {
     let dir = TempDir::new()?;
-    write_file(&dir, "no_nl.py", "x = 1");
+    write_file(&dir, "no_nl.py", "x = 1")?;
     let langs = scan(&[dir.path().to_path_buf()], &default_opts())?;
-    let py = langs.get(&tokei::LanguageType::Python).unwrap();
+    let py = langs
+        .get(&tokei::LanguageType::Python)
+        .context("missing Python scan result")?;
     assert!(py.code >= 1, "code line should still be counted");
     Ok(())
 }
@@ -605,25 +633,28 @@ fn scan_file_no_trailing_newline() -> Result<()> {
 fn scan_multiple_paths() -> Result<()> {
     let dir1 = TempDir::new()?;
     let dir2 = TempDir::new()?;
-    write_file(&dir1, "a.rs", "fn a() {}\n");
-    write_file(&dir2, "b.rs", "fn b() {}\n");
+    write_file(&dir1, "a.rs", "fn a() {}\n")?;
+    write_file(&dir2, "b.rs", "fn b() {}\n")?;
     let langs = scan(
         &[dir1.path().to_path_buf(), dir2.path().to_path_buf()],
         &default_opts(),
     )?;
-    let rust = langs.get(&tokei::LanguageType::Rust).unwrap();
+    let rust = langs
+        .get(&tokei::LanguageType::Rust)
+        .context("missing Rust scan result")?;
     // Should aggregate both files
     assert!(rust.code >= 2);
     Ok(())
 }
 
 #[test]
-fn scan_mixed_nonexistent_and_valid_returns_error() {
-    let dir = TempDir::new().unwrap();
-    write_file(&dir, "a.rs", "fn f() {}\n");
+fn scan_mixed_nonexistent_and_valid_returns_error() -> Result<()> {
+    let dir = TempDir::new()?;
+    write_file(&dir, "a.rs", "fn f() {}\n")?;
     let bad = dir.path().join("ghost");
     let result = scan(&[dir.path().to_path_buf(), bad], &default_opts());
     assert!(result.is_err(), "should error on any nonexistent path");
+    Ok(())
 }
 
 // ===========================================================================
@@ -633,12 +664,16 @@ fn scan_mixed_nonexistent_and_valid_returns_error() {
 #[test]
 fn scan_deterministic_repeated_calls() -> Result<()> {
     let dir = TempDir::new()?;
-    write_file(&dir, "main.py", "x = 1\ny = 2\n# comment\n\nz = 3\n");
+    write_file(&dir, "main.py", "x = 1\ny = 2\n# comment\n\nz = 3\n")?;
     let r1 = scan(&[dir.path().to_path_buf()], &default_opts())?;
     let r2 = scan(&[dir.path().to_path_buf()], &default_opts())?;
 
-    let py1 = r1.get(&tokei::LanguageType::Python).unwrap();
-    let py2 = r2.get(&tokei::LanguageType::Python).unwrap();
+    let py1 = r1
+        .get(&tokei::LanguageType::Python)
+        .context("missing Python scan result")?;
+    let py2 = r2
+        .get(&tokei::LanguageType::Python)
+        .context("missing Python scan result")?;
     assert_eq!(py1.code, py2.code);
     assert_eq!(py1.blanks, py2.blanks);
     assert_eq!(py1.comments, py2.comments);
@@ -653,10 +688,62 @@ fn scan_same_results_with_config_none_twice() -> Result<()> {
     };
     let r1 = scan(&[crate_src()], &opts)?;
     let r2 = scan(&[crate_src()], &opts)?;
-    let rust1 = r1.get(&tokei::LanguageType::Rust).unwrap();
-    let rust2 = r2.get(&tokei::LanguageType::Rust).unwrap();
+    let rust1 = r1
+        .get(&tokei::LanguageType::Rust)
+        .context("missing Rust scan result")?;
+    let rust2 = r2
+        .get(&tokei::LanguageType::Rust)
+        .context("missing Rust scan result")?;
     assert_eq!(rust1.code, rust2.code);
     assert_eq!(rust1.lines(), rust2.lines());
+    Ok(())
+}
+
+#[test]
+fn fixed_inventory_survives_custom_and_vcs_parent_rules() -> Result<()> {
+    for (ignore_file, no_ignore_dot) in [(".tokeignore", false), (".gitignore", true)] {
+        let ancestor = TempDir::new()?;
+        if no_ignore_dot {
+            // The walker consults Git rules only inside a repository.
+            fs::create_dir(ancestor.path().join(".git"))?;
+        }
+        write_file(&ancestor, ignore_file, "!*\nmain.py\nf.rs\nf0.rs\n")?;
+        let ordinary_parent = TempDir::new_in(ancestor.path())?;
+        write_file(&ordinary_parent, ".ignore", "!*\n")?;
+        let ordinary = TempDir::new_in(ordinary_parent.path())?;
+        let (_parent, isolated) = inventory::fixed_tree_in(ancestor.path())?;
+        for tree in [&ordinary, &isolated] {
+            write_file(tree, "main.py", "# c\nx = 1\n\ny = 2\n")?;
+            write_file(tree, "f.rs", "fn f() {}\n")?;
+            write_file(tree, "f0.rs", "fn f0() {}\n")?;
+            write_file(tree, "visible.js", "let v = 1;\n")?;
+        }
+
+        let opts = ScanOptions {
+            no_ignore_dot,
+            ..default_opts()
+        };
+        let filtered = scan(&[ordinary.path().to_path_buf()], &opts)?;
+        assert_eq!(filtered.len(), 1, "control must honor {ignore_file}");
+        assert!(filtered.contains_key(&tokei::LanguageType::JavaScript));
+
+        let observed = scan(&[isolated.path().to_path_buf()], &opts)?;
+        assert_eq!(observed.len(), 3, "isolate the fixture from {ignore_file}");
+        for (language, reports) in [
+            (tokei::LanguageType::Rust, 2),
+            (tokei::LanguageType::Python, 1),
+            (tokei::LanguageType::JavaScript, 1),
+        ] {
+            let result = observed
+                .get(&language)
+                .with_context(|| format!("missing {language:?} under {ignore_file}"))?;
+            assert_eq!(
+                result.reports.len(),
+                reports,
+                "{language:?} under {ignore_file}"
+            );
+        }
+    }
     Ok(())
 }
 
@@ -703,33 +790,35 @@ mod properties {
     proptest! {
         #[test]
         fn scan_never_panics_with_arbitrary_flags(opts in arb_scan_options()) {
-            let dir = TempDir::new().unwrap();
-            fs::write(dir.path().join("test.py"), "x = 1\n").unwrap();
+            let dir = TempDir::new()?;
+            fs::write(dir.path().join("test.py"), "x = 1\n")?;
             let _ = scan(&[dir.path().to_path_buf()], &opts);
         }
 
         #[test]
         fn line_sum_always_equals_total(opts in arb_scan_options()) {
-            let dir = TempDir::new().unwrap();
-            fs::write(dir.path().join("main.py"), "# c\nx = 1\n\ny = 2\n").unwrap();
-            if let Ok(langs) = scan(&[dir.path().to_path_buf()], &opts) {
-                for lang in langs.values() {
-                    let sum = lang.code + lang.blanks + lang.comments;
-                    prop_assert_eq!(sum, lang.lines());
-                }
-            }
+            let (_parent, dir) = inventory::fixed_tree()?;
+            fs::write(dir.path().join("main.py"), "# c\nx = 1\n\ny = 2\n")?;
+            let langs = scan(&[dir.path().to_path_buf()], &opts).map_err(|err| TestCaseError::fail(err.to_string()))?;
+            let lang = langs.get(&tokei::LanguageType::Python).ok_or_else(|| TestCaseError::fail("expected a Python scan result"))?;
+            prop_assert_eq!(lang.reports.len(), 1);
+            prop_assert_eq!(lang.code, 2);
+            prop_assert_eq!(lang.lines(), 4);
+            let sum = lang.code + lang.blanks + lang.comments;
+            prop_assert_eq!(sum, lang.lines());
         }
 
         #[test]
         fn code_fields_sum_correctly(opts in arb_scan_options()) {
-            let dir = TempDir::new().unwrap();
-            fs::write(dir.path().join("f.rs"), "fn f() {}\n").unwrap();
-            if let Ok(langs) = scan(&[dir.path().to_path_buf()], &opts) {
-                for lang in langs.values() {
-                    let sum = lang.code + lang.blanks + lang.comments;
-                    prop_assert_eq!(sum, lang.lines());
-                }
-            }
+            let (_parent, dir) = inventory::fixed_tree()?;
+            fs::write(dir.path().join("f.rs"), "fn f() {}\n")?;
+            let langs = scan(&[dir.path().to_path_buf()], &opts).map_err(|err| TestCaseError::fail(err.to_string()))?;
+            let lang = langs.get(&tokei::LanguageType::Rust).ok_or_else(|| TestCaseError::fail("expected a Rust scan result"))?;
+            prop_assert_eq!(lang.reports.len(), 1);
+            prop_assert_eq!(lang.code, 1);
+            prop_assert_eq!(lang.lines(), 1);
+            let sum = lang.code + lang.blanks + lang.comments;
+            prop_assert_eq!(sum, lang.lines());
         }
     }
 }
@@ -741,7 +830,7 @@ mod properties {
 #[test]
 fn scan_file_with_only_newlines() -> Result<()> {
     let dir = TempDir::new()?;
-    write_file(&dir, "newlines.py", "\n\n\n\n\n");
+    write_file(&dir, "newlines.py", "\n\n\n\n\n")?;
     let langs = scan(&[dir.path().to_path_buf()], &default_opts())?;
     if let Some(py) = langs.get(&tokei::LanguageType::Python) {
         assert_eq!(py.code, 0);
@@ -753,9 +842,11 @@ fn scan_file_with_only_newlines() -> Result<()> {
 #[test]
 fn scan_file_with_mixed_line_endings() -> Result<()> {
     let dir = TempDir::new()?;
-    write_file(&dir, "mixed.py", "x = 1\r\ny = 2\nz = 3\r\n");
+    write_file(&dir, "mixed.py", "x = 1\r\ny = 2\nz = 3\r\n")?;
     let langs = scan(&[dir.path().to_path_buf()], &default_opts())?;
-    let py = langs.get(&tokei::LanguageType::Python).unwrap();
+    let py = langs
+        .get(&tokei::LanguageType::Python)
+        .context("missing Python scan result")?;
     assert_eq!(
         py.code, 3,
         "should count 3 code lines regardless of line endings"
@@ -766,9 +857,11 @@ fn scan_file_with_mixed_line_endings() -> Result<()> {
 #[test]
 fn scan_deeply_nested_source_file() -> Result<()> {
     let dir = TempDir::new()?;
-    write_file(&dir, "a/b/c/d/e/deep.py", "x = 1\n");
+    write_file(&dir, "a/b/c/d/e/deep.py", "x = 1\n")?;
     let langs = scan(&[dir.path().to_path_buf()], &default_opts())?;
-    let py = langs.get(&tokei::LanguageType::Python).unwrap();
+    let py = langs
+        .get(&tokei::LanguageType::Python)
+        .context("missing Python scan result")?;
     assert_eq!(py.code, 1);
     Ok(())
 }
@@ -777,10 +870,12 @@ fn scan_deeply_nested_source_file() -> Result<()> {
 fn scan_many_small_files() -> Result<()> {
     let dir = TempDir::new()?;
     for i in 0..100 {
-        write_file(&dir, &format!("f{i:03}.py"), &format!("x_{i} = {i}\n"));
+        write_file(&dir, &format!("f{i:03}.py"), &format!("x_{i} = {i}\n"))?;
     }
     let langs = scan(&[dir.path().to_path_buf()], &default_opts())?;
-    let py = langs.get(&tokei::LanguageType::Python).unwrap();
+    let py = langs
+        .get(&tokei::LanguageType::Python)
+        .context("missing Python scan result")?;
     assert_eq!(py.code, 100, "100 single-line files = 100 code lines");
     Ok(())
 }
@@ -788,9 +883,11 @@ fn scan_many_small_files() -> Result<()> {
 #[test]
 fn scan_file_with_unicode_content() -> Result<()> {
     let dir = TempDir::new()?;
-    write_file(&dir, "unicode.py", "# 日本語コメント\nx = '你好世界'\n");
+    write_file(&dir, "unicode.py", "# 日本語コメント\nx = '你好世界'\n")?;
     let langs = scan(&[dir.path().to_path_buf()], &default_opts())?;
-    let py = langs.get(&tokei::LanguageType::Python).unwrap();
+    let py = langs
+        .get(&tokei::LanguageType::Python)
+        .context("missing Python scan result")?;
     assert_eq!(py.code, 1);
     assert_eq!(py.comments, 1);
     Ok(())
@@ -803,7 +900,7 @@ fn scan_markdown_file() -> Result<()> {
         &dir,
         "README.md",
         "# Title\n\nSome text.\n\n## Section\n\nMore text.\n",
-    );
+    )?;
     let langs = scan(&[dir.path().to_path_buf()], &default_opts())?;
     assert!(langs.get(&tokei::LanguageType::Markdown).is_some());
     Ok(())
@@ -816,7 +913,7 @@ fn scan_yaml_file() -> Result<()> {
         &dir,
         "config.yaml",
         "key: value\nlist:\n  - item1\n  - item2\n",
-    );
+    )?;
     let langs = scan(&[dir.path().to_path_buf()], &default_opts())?;
     assert!(langs.get(&tokei::LanguageType::Yaml).is_some());
     Ok(())

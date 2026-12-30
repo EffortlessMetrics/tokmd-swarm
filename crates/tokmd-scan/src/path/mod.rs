@@ -175,40 +175,43 @@ mod normalization_tests {
     }
 
     #[test]
-    fn canonicalize_bounded_path_returns_canonical_child() {
-        let dir = tempfile::tempdir().unwrap();
-        std::fs::create_dir_all(dir.path().join("src")).unwrap();
+    fn canonicalize_bounded_path_returns_canonical_child() -> anyhow::Result<()> {
+        let dir = tempfile::tempdir()?;
+        std::fs::create_dir_all(dir.path().join("src"))?;
         let child = dir.path().join("src/lib.rs");
-        std::fs::write(&child, "pub fn lib() {}\n").unwrap();
+        std::fs::write(&child, "pub fn lib() {}\n")?;
 
-        let bounded = canonicalize_bounded_path(dir.path(), "./src/lib.rs").unwrap();
+        let bounded = canonicalize_bounded_path(dir.path(), "./src/lib.rs")?;
 
-        assert_eq!(bounded, std::fs::canonicalize(child).unwrap());
+        assert_eq!(bounded, std::fs::canonicalize(child)?);
+        Ok(())
     }
 
     #[test]
-    fn canonicalize_bounded_path_rejects_parent_traversal() {
-        let dir = tempfile::tempdir().unwrap();
+    fn canonicalize_bounded_path_rejects_parent_traversal() -> anyhow::Result<()> {
+        let dir = tempfile::tempdir()?;
         let err = canonicalize_bounded_path(dir.path(), "../secret.txt").unwrap_err();
 
         assert!(err.to_string().contains("parent traversal"));
+        Ok(())
     }
 
     #[test]
-    fn canonicalize_bounded_path_rejects_symlink_escape_when_supported() {
-        let root_dir = tempfile::tempdir().unwrap();
-        let outside = tempfile::tempdir().unwrap();
+    fn canonicalize_bounded_path_rejects_symlink_escape_when_supported() -> anyhow::Result<()> {
+        let root_dir = tempfile::tempdir()?;
+        let outside = tempfile::tempdir()?;
         let outside_file = outside.path().join("secret.txt");
         let link = root_dir.path().join("secret-link.txt");
-        std::fs::write(&outside_file, "secret").unwrap();
+        std::fs::write(&outside_file, "secret")?;
 
         if create_file_symlink(&outside_file, &link).is_err() {
-            return;
+            return Ok(());
         }
 
         let err = canonicalize_bounded_path(root_dir.path(), "secret-link.txt").unwrap_err();
 
         assert!(err.to_string().contains("escapes scan root"));
+        Ok(())
     }
 
     proptest! {

@@ -1,0 +1,3 @@
+component: Internal
+kind: internal
+body: "Report setup failures in scan tests and protect fixed inventories from inherited .ignore, .tokeignore and Git rules. Verify the returned walk order and select complete scan test targets."

@@ -1681,6 +1681,105 @@ fn runner_scratch_modules_select_their_exact_unit_suites() -> Result<()> {
 }
 
 #[test]
+fn scan_changes_select_complete_unit_and_integration_targets() -> Result<()> {
+    require_proof_once(
+        &["crates/tokmd-scan/tests/support/inventory.rs"],
+        "scan_inventory_fixtures",
+        "cargo test --locked -p tokmd-scan --all-features --test scan_contract_w64 --test walk_contract_w64 --test walk_deep --test walk_deep_w38 --test walk_deep_w48 --test walk_deep_w69 --test walk_depth_w63 --verbose",
+    )?;
+    require_proof_once(
+        &[
+            "crates/tokmd-scan/src/ignore_patterns.rs",
+            "crates/tokmd-scan/src/lib.rs",
+            "crates/tokmd-scan/src/path/bounded_path.rs",
+            "crates/tokmd-scan/src/path/mod.rs",
+            "crates/tokmd-scan/src/path/tests.rs",
+            "crates/tokmd-scan/src/path/validated_root.rs",
+            "crates/tokmd-scan/src/tokeignore/mod.rs",
+            "crates/tokmd-scan/src/walk/git.rs",
+            "crates/tokmd-scan/src/walk/mod.rs",
+        ],
+        "scan_unit_tests",
+        "cargo test --locked -p tokmd-scan --all-features --lib --verbose",
+    )?;
+    require_proof_once(
+        &[
+            "crates/tokmd-scan/tests/bdd_expanded.rs",
+            "crates/tokmd-scan/tests/deep_scan_w49.rs",
+            "crates/tokmd-scan/tests/deep_w39.rs",
+            "crates/tokmd-scan/tests/deep_w67.rs",
+            "crates/tokmd-scan/tests/edge_cases_w50.rs",
+            "crates/tokmd-scan/tests/integration_w73.rs",
+            "crates/tokmd-scan/tests/mutation_coverage_w50.rs",
+            "crates/tokmd-scan/tests/scan_depth_w58.rs",
+            "crates/tokmd-scan/tests/scan_error_handling_w54.rs",
+        ],
+        "scan_integration_tests",
+        "cargo test --locked -p tokmd-scan --all-features --test bdd_expanded --test deep_scan_w49 --test deep_w39 --test deep_w67 --test edge_cases_w50 --test integration_w73 --test mutation_coverage_w50 --test scan_depth_w58 --test scan_error_handling_w54 --verbose",
+    )?;
+    require_proof_once(
+        &[
+            "crates/tokmd-scan/tests/walk_boundary_w53.rs",
+            "crates/tokmd-scan/tests/walk_contract_w64.rs",
+            "crates/tokmd-scan/tests/walk_deep.rs",
+            "crates/tokmd-scan/tests/walk_deep_w38.rs",
+            "crates/tokmd-scan/tests/walk_deep_w69.rs",
+            "crates/tokmd-scan/tests/walk_depth_w58.rs",
+            "crates/tokmd-scan/tests/walk_memfs_api_w79.rs",
+        ],
+        "walk_integration_tests",
+        "cargo test --locked -p tokmd-scan --all-features --test walk_boundary_w53 --test walk_contract_w64 --test walk_deep --test walk_deep_w38 --test walk_deep_w69 --test walk_depth_w58 --test walk_memfs_api_w79 --verbose",
+    )?;
+    Ok(())
+}
+
+#[test]
+fn similarly_named_model_tests_do_not_select_scan_test_targets() -> Result<()> {
+    let report = affected_fixture(
+        &[
+            "crates/tokmd-model/tests/bdd_expanded.rs",
+            "crates/tokmd-model/tests/deep_w67.rs",
+        ],
+        &workspace_root()?.join("ci/proof.toml"),
+    )?;
+    ensure!(array_len(&report, "unknown_files")? == 0);
+    let targets = scope(&report, "model_scan_path_normalization")?
+        .get("proof")
+        .and_then(serde_json::Value::as_array)
+        .context("model test commands")?;
+    for target in ["bdd_expanded", "deep_w67"] {
+        let flag = format!("--test {target} ");
+        ensure!(
+            targets
+                .iter()
+                .filter_map(serde_json::Value::as_str)
+                .any(|command| {
+                    command.contains("-p tokmd-model ") && command.contains(flag.as_str())
+                }),
+            "missing model target {target}"
+        );
+    }
+    let selected = report
+        .get("scopes")
+        .and_then(serde_json::Value::as_array)
+        .context("model test scopes")?;
+    for owner in [
+        "scan_inventory_fixtures",
+        "scan_unit_tests",
+        "scan_integration_tests",
+        "walk_integration_tests",
+    ] {
+        ensure!(
+            !selected
+                .iter()
+                .any(|entry| entry.get("name").and_then(serde_json::Value::as_str) == Some(owner)),
+            "model-only change selected {owner}"
+        );
+    }
+    Ok(())
+}
+
+#[test]
 fn inventory_inputs_select_cli_and_diff_receipt_tests() -> Result<()> {
     for path in [
         "crates/tokmd/tests/integration_w40.rs",
