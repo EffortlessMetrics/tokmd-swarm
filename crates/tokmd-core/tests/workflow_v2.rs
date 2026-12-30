@@ -113,6 +113,15 @@ fn scan_for(dir: &TempDir) -> ScanSettings {
     ScanSettings::for_paths(vec![dir.path().display().to_string()])
 }
 
+// Fixed counts should not depend on the caller's Tokei config or parent ignores.
+// Keep scan_for at the product defaults for tests that exercise discovery.
+fn fixed_inventory(path: &std::path::Path) -> ScanSettings {
+    let mut scan = ScanSettings::for_paths(vec![path.display().to_string()]);
+    scan.options.config = tokmd_core::settings::ConfigMode::None;
+    scan.options.no_ignore_parent = true;
+    scan
+}
+
 /// Strip volatile fields so two receipts can be structurally compared.
 fn strip_volatile(v: &mut serde_json::Value) {
     if let Some(obj) = v.as_object_mut() {
@@ -554,11 +563,16 @@ fn workflow_unicode_path() -> anyhow::Result<()> {
     fs::create_dir_all(&unicode_dir)?;
     fs::write(unicode_dir.join("code.rs"), "fn test() -> i32 { 1 }\n")?;
 
-    let scan = ScanSettings::for_paths(vec![unicode_dir.display().to_string()]);
-    let result = lang_workflow(&scan, &LangSettings::default());
-    if let Ok(receipt) = result {
-        assert!(!receipt.report.rows.is_empty());
-    }
+    let scan = fixed_inventory(&unicode_dir);
+    let receipt = lang_workflow(&scan, &LangSettings::default())?;
+    let row = receipt
+        .report
+        .rows
+        .first()
+        .context("missing Unicode path result")?;
+    assert_eq!(row.lang, "Rust");
+    assert_eq!(row.files, 1);
+    assert_eq!(row.code, 1);
     Ok(())
 }
 
@@ -569,7 +583,7 @@ fn workflow_unicode_path() -> anyhow::Result<()> {
 #[test]
 fn concurrent_lang_workflows_produce_same_results() -> anyhow::Result<()> {
     let dir = fixture_polyglot()?;
-    let scan = Arc::new(scan_for(&dir));
+    let scan = Arc::new(fixed_inventory(dir.path()));
     let lang = Arc::new(LangSettings::default());
 
     let handles: Vec<_> = (0..4)
@@ -613,7 +627,7 @@ fn concurrent_lang_workflows_produce_same_results() -> anyhow::Result<()> {
 #[test]
 fn concurrent_mixed_workflows_all_succeed() -> anyhow::Result<()> {
     let dir = fixture_polyglot()?;
-    let scan = Arc::new(scan_for(&dir));
+    let scan = Arc::new(fixed_inventory(dir.path()));
 
     let scan_l = Arc::clone(&scan);
     let h_lang = thread::spawn(move || lang_workflow(&scan_l, &LangSettings::default()));

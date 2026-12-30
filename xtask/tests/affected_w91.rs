@@ -1971,6 +1971,23 @@ fn core_test_changes_select_the_complete_affected_targets() -> Result<()> {
 }
 
 #[test]
+fn core_disabled_feature_errors_get_a_no_default_features_run() -> Result<()> {
+    for path in [
+        "crates/tokmd-core/tests/bindings_parity.rs",
+        "crates/tokmd-core/tests/ffi_deep.rs",
+        "crates/tokmd-core/tests/ffi_w43.rs",
+        "crates/tokmd-core/tests/json_api.rs",
+    ] {
+        require_proof_once(
+            &[path],
+            "core_disabled_feature_tests",
+            "cargo test --locked -p tokmd-core --no-default-features --test bindings_parity --test ffi_deep --test ffi_w43 --test json_api --verbose",
+        )?;
+    }
+    Ok(())
+}
+
+#[test]
 fn archive_input_keeps_its_own_core_proof() -> Result<()> {
     let report = affected_fixture(
         &["crates/tokmd-core/tests/archive_zip_ffi_bytemode.rs"],
@@ -1992,6 +2009,7 @@ fn archive_input_keeps_its_own_core_proof() -> Result<()> {
         "core_error_tests",
         "core_json_tests",
         "core_pipeline_tests",
+        "core_disabled_feature_tests",
     ] {
         ensure!(
             !names.contains(&unrelated),

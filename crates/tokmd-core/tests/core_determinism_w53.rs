@@ -108,7 +108,9 @@ fn ffi_version_deterministic() {
 
 #[test]
 fn lang_json_key_order_stable() -> anyhow::Result<()> {
-    let scan = ScanSettings::for_paths(vec!["src".to_string()]);
+    let mut scan = ScanSettings::for_paths(vec!["src".to_string()]);
+    scan.options.config = tokmd_core::settings::ConfigMode::None;
+    scan.options.no_ignore_parent = true;
     let lang = LangSettings::default();
 
     let r1 = lang_workflow(&scan, &lang)?;

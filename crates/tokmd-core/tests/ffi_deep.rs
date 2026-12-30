@@ -139,15 +139,22 @@ fn ffi_diff_mode_self_diff() -> anyhow::Result<()> {
     assert_eq!(data["mode"].as_str(), Some("diff"));
     assert!(data["schema_version"].as_u64().unwrap_or(0) > 0);
     // Self-diff: all delta_code should be 0
-    if let Some(rows) = data.get("diff_rows").and_then(serde_json::Value::as_array) {
-        for row in rows {
-            assert_eq!(
-                row["delta_code"].as_i64(),
-                Some(0),
-                "self-diff delta_code should be 0 for {}",
-                row["lang"]
-            );
-        }
+    let rows = data
+        .get("diff_rows")
+        .and_then(serde_json::Value::as_array)
+        .context("self-diff must include a diff_rows array")?;
+    assert_eq!(
+        data.pointer("/totals/delta_code")
+            .and_then(serde_json::Value::as_i64),
+        Some(0)
+    );
+    for row in rows {
+        assert_eq!(
+            row["delta_code"].as_i64(),
+            Some(0),
+            "self-diff delta_code should be 0 for {}",
+            row["lang"]
+        );
     }
     Ok(())
 }

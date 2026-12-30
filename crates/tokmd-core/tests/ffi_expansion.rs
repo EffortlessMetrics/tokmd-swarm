@@ -206,7 +206,7 @@ fn run_json_lang_rows_sorted_by_code_descending() -> anyhow::Result<()> {
     let fixture = lang_row_codes(&inputs.to_string())?;
     assert_eq!(fixture, [3, 2, 1]);
 
-    let codes = lang_row_codes(r#"{"paths":["src"]}"#)?;
+    let codes = lang_row_codes(r#"{"paths":["src"],"config":"none","no_ignore_parent":true}"#)?;
     assert!(!codes.is_empty(), "source scan should include Rust");
     assert!(
         codes.is_sorted_by(|a, b| a >= b),

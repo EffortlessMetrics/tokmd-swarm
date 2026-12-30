@@ -535,13 +535,17 @@ fn w43_diff_missing_both_returns_error() -> anyhow::Result<()> {
 #[test]
 fn w43_diff_self_returns_zero_deltas() -> anyhow::Result<()> {
     let v = ok(&run_json("diff", r#"{"from": ".", "to": "."}"#))?;
-    if let Some(rows) = v
+    let rows = v
         .pointer("/data/diff_rows")
         .and_then(serde_json::Value::as_array)
-    {
-        for row in rows {
-            assert_eq!(row["delta_code"].as_i64(), Some(0));
-        }
+        .context("self-diff must include a diff_rows array")?;
+    assert_eq!(
+        v.pointer("/data/totals/delta_code")
+            .and_then(serde_json::Value::as_i64),
+        Some(0)
+    );
+    for row in rows {
+        assert_eq!(row["delta_code"].as_i64(), Some(0));
     }
     Ok(())
 }

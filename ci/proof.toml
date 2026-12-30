@@ -544,6 +544,23 @@ proof = [
 mutation = false
 coverage = false
 
+# These tests verify the error envelope when analysis or cockpit is absent.
+[[scope]]
+name = "core_disabled_feature_tests"
+kind = "rust"
+paths = [
+  "crates/tokmd-core/tests/bindings_parity.rs",
+  "crates/tokmd-core/tests/ffi_deep.rs",
+  "crates/tokmd-core/tests/ffi_w43.rs",
+  "crates/tokmd-core/tests/json_api.rs",
+]
+packages = ["tokmd-core"]
+proof = [
+  "cargo test --locked -p tokmd-core --no-default-features --test bindings_parity --test ffi_deep --test ffi_w43 --test json_api --verbose",
+]
+mutation = false
+coverage = false
+
 [[scope]]
 name = "core_receipt_tests"
 kind = "rust"

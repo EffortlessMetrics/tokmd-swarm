@@ -221,11 +221,8 @@ fn lang_mode_status_is_complete() -> anyhow::Result<()> {
     let status = parsed
         .pointer("/data/status")
         .and_then(serde_json::Value::as_str)
-        .unwrap_or("");
-    assert!(
-        status.to_lowercase().contains("complete"),
-        "status should be complete, got: {status}"
-    );
+        .context("receipt status")?;
+    assert_eq!(status, "complete");
     Ok(())
 }
 

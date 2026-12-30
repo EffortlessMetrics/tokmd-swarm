@@ -1,3 +1,3 @@
 component: Internal
 kind: internal
-body: "Check complete receipt ordering, exercise language counts across three languages and report core fixture and worker failures."
+body: "Check full receipt order and self-diff totals, isolate fixed inventories and test core error paths with optional features disabled."

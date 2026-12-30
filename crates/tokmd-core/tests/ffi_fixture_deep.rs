@@ -562,7 +562,12 @@ fn determinism_module_fixture() -> anyhow::Result<()> {
 #[test]
 fn cross_mode_lang_vs_export_total_code() -> anyhow::Result<()> {
     let dir = fixture_multi_lang()?;
-    let args = format!(r#"{{"paths": ["{}"]}}"#, json_path(&dir));
+    let args = serde_json::json!({
+        "paths": [dir.path()],
+        "config": "none",
+        "no_ignore_parent": true
+    })
+    .to_string();
 
     let lang_v = assert_ok(&run_json("lang", &args))?;
     let export_v = assert_ok(&run_json("export", &args))?;
@@ -670,17 +675,21 @@ fn ffi_diff_self_fixture_zero_deltas() -> anyhow::Result<()> {
     let args = format!(r#"{{"from": "{p}", "to": "{p}"}}"#);
     let v = assert_ok(&run_json("diff", &args))?;
 
-    if let Some(rows) = v
+    let rows = v
         .pointer("/data/diff_rows")
         .and_then(serde_json::Value::as_array)
-    {
-        for row in rows {
-            assert_eq!(
-                row["delta_code"].as_i64(),
-                Some(0),
-                "self-diff delta_code should be 0"
-            );
-        }
+        .context("self-diff must include a diff_rows array")?;
+    assert_eq!(
+        v.pointer("/data/totals/delta_code")
+            .and_then(serde_json::Value::as_i64),
+        Some(0)
+    );
+    for row in rows {
+        assert_eq!(
+            row["delta_code"].as_i64(),
+            Some(0),
+            "self-diff delta_code should be 0"
+        );
     }
     Ok(())
 }
