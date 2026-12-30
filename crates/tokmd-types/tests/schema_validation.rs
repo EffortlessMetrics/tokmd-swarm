@@ -193,9 +193,9 @@ fn schema_version_constants_match_expected_values() {
 // =============================================================================
 
 #[test]
-fn lang_receipt_json_contains_required_envelope_fields() {
+fn lang_receipt_json_contains_required_envelope_fields() -> serde_json::Result<()> {
     let receipt = sample_lang_receipt();
-    let json: Value = serde_json::to_value(receipt).unwrap();
+    let json: Value = serde_json::to_value(receipt)?;
 
     assert_eq!(json["schema_version"], SCHEMA_VERSION);
     assert!(json["generated_at_ms"].is_number());
@@ -206,12 +206,13 @@ fn lang_receipt_json_contains_required_envelope_fields() {
     assert!(json["warnings"].is_array());
     assert!(json["scan"].is_object());
     assert!(json["args"].is_object());
+    Ok(())
 }
 
 #[test]
-fn lang_receipt_json_contains_report_fields() {
+fn lang_receipt_json_contains_report_fields() -> serde_json::Result<()> {
     let receipt = sample_lang_receipt();
-    let json: Value = serde_json::to_value(receipt).unwrap();
+    let json: Value = serde_json::to_value(receipt)?;
 
     // LangReport is flattened, so rows/total appear at top level
     assert!(json["rows"].is_array());
@@ -219,13 +220,14 @@ fn lang_receipt_json_contains_report_fields() {
     assert!(json["with_files"].is_boolean());
     assert!(json["children"].is_string());
     assert!(json["top"].is_number());
+    Ok(())
 }
 
 #[test]
-fn lang_receipt_scan_args_fields_present() {
+fn lang_receipt_scan_args_fields_present() -> Result<(), Box<dyn std::error::Error>> {
     let receipt = sample_lang_receipt();
-    let json: Value = serde_json::to_value(receipt).unwrap();
-    let scan = &json["scan"];
+    let json: Value = serde_json::to_value(receipt)?;
+    let scan = json.get("scan").ok_or("missing scan")?;
 
     assert!(scan["paths"].is_array());
     assert!(scan["excluded"].is_array());
@@ -236,13 +238,14 @@ fn lang_receipt_scan_args_fields_present() {
     assert!(scan["no_ignore_dot"].is_boolean());
     assert!(scan["no_ignore_vcs"].is_boolean());
     assert!(scan["treat_doc_strings_as_comments"].is_boolean());
+    Ok(())
 }
 
 #[test]
-fn lang_receipt_roundtrip() {
+fn lang_receipt_roundtrip() -> serde_json::Result<()> {
     let receipt = sample_lang_receipt();
-    let json_str = serde_json::to_string(&receipt).unwrap();
-    let deserialized: LangReceipt = serde_json::from_str(&json_str).unwrap();
+    let json_str = serde_json::to_string(&receipt)?;
+    let deserialized: LangReceipt = serde_json::from_str(&json_str)?;
 
     assert_eq!(deserialized.schema_version, receipt.schema_version);
     assert_eq!(deserialized.generated_at_ms, receipt.generated_at_ms);
@@ -251,13 +254,19 @@ fn lang_receipt_roundtrip() {
     assert_eq!(deserialized.tool.version, receipt.tool.version);
     assert_eq!(deserialized.report.rows.len(), receipt.report.rows.len());
     assert_eq!(deserialized.report.total, receipt.report.total);
+    Ok(())
 }
 
 #[test]
-fn lang_receipt_row_fields_complete() {
+fn lang_receipt_row_fields_complete() -> Result<(), Box<dyn std::error::Error>> {
     let receipt = sample_lang_receipt();
-    let json: Value = serde_json::to_value(receipt).unwrap();
-    let row = &json["rows"][0];
+    let json: Value = serde_json::to_value(receipt)?;
+    let row = json
+        .get("rows")
+        .ok_or("missing rows")?
+        .as_array()
+        .and_then(|rows| rows.first())
+        .ok_or("missing first row")?;
 
     assert_eq!(row["lang"], "Rust");
     assert!(row["code"].is_number());
@@ -266,6 +275,7 @@ fn lang_receipt_row_fields_complete() {
     assert!(row["bytes"].is_number());
     assert!(row["tokens"].is_number());
     assert!(row["avg_lines"].is_number());
+    Ok(())
 }
 
 // =============================================================================
@@ -273,9 +283,9 @@ fn lang_receipt_row_fields_complete() {
 // =============================================================================
 
 #[test]
-fn module_receipt_json_contains_required_envelope_fields() {
+fn module_receipt_json_contains_required_envelope_fields() -> serde_json::Result<()> {
     let receipt = sample_module_receipt();
-    let json: Value = serde_json::to_value(receipt).unwrap();
+    let json: Value = serde_json::to_value(receipt)?;
 
     assert_eq!(json["schema_version"], SCHEMA_VERSION);
     assert!(json["generated_at_ms"].is_number());
@@ -285,12 +295,13 @@ fn module_receipt_json_contains_required_envelope_fields() {
     assert!(json["warnings"].is_array());
     assert!(json["scan"].is_object());
     assert!(json["args"].is_object());
+    Ok(())
 }
 
 #[test]
-fn module_receipt_json_contains_report_fields() {
+fn module_receipt_json_contains_report_fields() -> serde_json::Result<()> {
     let receipt = sample_module_receipt();
-    let json: Value = serde_json::to_value(receipt).unwrap();
+    let json: Value = serde_json::to_value(receipt)?;
 
     // ModuleReport is flattened
     assert!(json["rows"].is_array());
@@ -299,26 +310,33 @@ fn module_receipt_json_contains_report_fields() {
     assert!(json["module_depth"].is_number());
     assert!(json["children"].is_string());
     assert!(json["top"].is_number());
+    Ok(())
 }
 
 #[test]
-fn module_receipt_roundtrip() {
+fn module_receipt_roundtrip() -> serde_json::Result<()> {
     let receipt = sample_module_receipt();
-    let json_str = serde_json::to_string(&receipt).unwrap();
-    let deserialized: ModuleReceipt = serde_json::from_str(&json_str).unwrap();
+    let json_str = serde_json::to_string(&receipt)?;
+    let deserialized: ModuleReceipt = serde_json::from_str(&json_str)?;
 
     assert_eq!(deserialized.schema_version, receipt.schema_version);
     assert_eq!(deserialized.generated_at_ms, receipt.generated_at_ms);
     assert_eq!(deserialized.mode, receipt.mode);
     assert_eq!(deserialized.report.rows.len(), receipt.report.rows.len());
     assert_eq!(deserialized.report.total, receipt.report.total);
+    Ok(())
 }
 
 #[test]
-fn module_receipt_row_fields_complete() {
+fn module_receipt_row_fields_complete() -> Result<(), Box<dyn std::error::Error>> {
     let receipt = sample_module_receipt();
-    let json: Value = serde_json::to_value(receipt).unwrap();
-    let row = &json["rows"][0];
+    let json: Value = serde_json::to_value(receipt)?;
+    let row = json
+        .get("rows")
+        .ok_or("missing rows")?
+        .as_array()
+        .and_then(|rows| rows.first())
+        .ok_or("missing first row")?;
 
     assert_eq!(row["module"], "src");
     assert!(row["code"].is_number());
@@ -327,6 +345,7 @@ fn module_receipt_row_fields_complete() {
     assert!(row["bytes"].is_number());
     assert!(row["tokens"].is_number());
     assert!(row["avg_lines"].is_number());
+    Ok(())
 }
 
 // =============================================================================
@@ -334,9 +353,9 @@ fn module_receipt_row_fields_complete() {
 // =============================================================================
 
 #[test]
-fn export_receipt_json_contains_required_envelope_fields() {
+fn export_receipt_json_contains_required_envelope_fields() -> serde_json::Result<()> {
     let receipt = sample_export_receipt();
-    let json: Value = serde_json::to_value(receipt).unwrap();
+    let json: Value = serde_json::to_value(receipt)?;
 
     assert_eq!(json["schema_version"], SCHEMA_VERSION);
     assert!(json["generated_at_ms"].is_number());
@@ -346,25 +365,27 @@ fn export_receipt_json_contains_required_envelope_fields() {
     assert!(json["warnings"].is_array());
     assert!(json["scan"].is_object());
     assert!(json["args"].is_object());
+    Ok(())
 }
 
 #[test]
-fn export_receipt_json_contains_data_fields() {
+fn export_receipt_json_contains_data_fields() -> serde_json::Result<()> {
     let receipt = sample_export_receipt();
-    let json: Value = serde_json::to_value(receipt).unwrap();
+    let json: Value = serde_json::to_value(receipt)?;
 
     // ExportData is flattened
     assert!(json["rows"].is_array());
     assert!(json["module_roots"].is_array());
     assert!(json["module_depth"].is_number());
     assert!(json["children"].is_string());
+    Ok(())
 }
 
 #[test]
-fn export_receipt_args_fields_present() {
+fn export_receipt_args_fields_present() -> Result<(), Box<dyn std::error::Error>> {
     let receipt = sample_export_receipt();
-    let json: Value = serde_json::to_value(receipt).unwrap();
-    let args = &json["args"];
+    let json: Value = serde_json::to_value(receipt)?;
+    let args = json.get("args").ok_or("missing args")?;
 
     assert!(args["format"].is_string());
     assert!(args["module_roots"].is_array());
@@ -373,18 +394,20 @@ fn export_receipt_args_fields_present() {
     assert!(args["min_code"].is_number());
     assert!(args["max_rows"].is_number());
     assert!(args["redact"].is_string());
+    Ok(())
 }
 
 #[test]
-fn export_receipt_roundtrip() {
+fn export_receipt_roundtrip() -> serde_json::Result<()> {
     let receipt = sample_export_receipt();
-    let json_str = serde_json::to_string(&receipt).unwrap();
-    let deserialized: ExportReceipt = serde_json::from_str(&json_str).unwrap();
+    let json_str = serde_json::to_string(&receipt)?;
+    let deserialized: ExportReceipt = serde_json::from_str(&json_str)?;
 
     assert_eq!(deserialized.schema_version, receipt.schema_version);
     assert_eq!(deserialized.generated_at_ms, receipt.generated_at_ms);
     assert_eq!(deserialized.mode, receipt.mode);
     assert_eq!(deserialized.data.rows.len(), receipt.data.rows.len());
+    Ok(())
 }
 
 // =============================================================================
@@ -392,9 +415,9 @@ fn export_receipt_roundtrip() {
 // =============================================================================
 
 #[test]
-fn diff_receipt_json_contains_required_fields() {
+fn diff_receipt_json_contains_required_fields() -> serde_json::Result<()> {
     let receipt = sample_diff_receipt();
-    let json: Value = serde_json::to_value(receipt).unwrap();
+    let json: Value = serde_json::to_value(receipt)?;
 
     assert_eq!(json["schema_version"], SCHEMA_VERSION);
     assert!(json["generated_at_ms"].is_number());
@@ -404,25 +427,27 @@ fn diff_receipt_json_contains_required_fields() {
     assert!(json["to_source"].is_string());
     assert!(json["diff_rows"].is_array());
     assert!(json["totals"].is_object());
+    Ok(())
 }
 
 #[test]
-fn diff_receipt_roundtrip() {
+fn diff_receipt_roundtrip() -> serde_json::Result<()> {
     let receipt = sample_diff_receipt();
-    let json_str = serde_json::to_string(&receipt).unwrap();
-    let deserialized: DiffReceipt = serde_json::from_str(&json_str).unwrap();
+    let json_str = serde_json::to_string(&receipt)?;
+    let deserialized: DiffReceipt = serde_json::from_str(&json_str)?;
 
     assert_eq!(deserialized.schema_version, receipt.schema_version);
     assert_eq!(deserialized.mode, receipt.mode);
     assert_eq!(deserialized.from_source, receipt.from_source);
     assert_eq!(deserialized.to_source, receipt.to_source);
     assert_eq!(deserialized.totals, receipt.totals);
+    Ok(())
 }
 
 #[test]
-fn diff_totals_default_is_all_zeros() {
+fn diff_totals_default_is_all_zeros() -> serde_json::Result<()> {
     let totals = DiffTotals::default();
-    let json: Value = serde_json::to_value(totals).unwrap();
+    let json: Value = serde_json::to_value(totals)?;
 
     for key in [
         "old_code",
@@ -443,6 +468,7 @@ fn diff_totals_default_is_all_zeros() {
     ] {
         assert_eq!(json[key], 0, "DiffTotals.{key} should default to 0");
     }
+    Ok(())
 }
 
 // =============================================================================
@@ -450,25 +476,27 @@ fn diff_totals_default_is_all_zeros() {
 // =============================================================================
 
 #[test]
-fn tool_info_current_produces_valid_metadata() {
+fn tool_info_current_produces_valid_metadata() -> serde_json::Result<()> {
     let info = ToolInfo::current();
 
     assert_eq!(info.name, "tokmd");
     assert!(!info.version.is_empty(), "version should not be empty");
 
-    let json: Value = serde_json::to_value(info).unwrap();
+    let json: Value = serde_json::to_value(info)?;
     assert_eq!(json["name"], "tokmd");
     assert!(json["version"].is_string());
+    Ok(())
 }
 
 #[test]
-fn tool_info_roundtrip() {
+fn tool_info_roundtrip() -> serde_json::Result<()> {
     let info = ToolInfo::current();
-    let json_str = serde_json::to_string(&info).unwrap();
-    let deserialized: ToolInfo = serde_json::from_str(&json_str).unwrap();
+    let json_str = serde_json::to_string(&info)?;
+    let deserialized: ToolInfo = serde_json::from_str(&json_str)?;
 
     assert_eq!(deserialized.name, info.name);
     assert_eq!(deserialized.version, info.version);
+    Ok(())
 }
 
 // =============================================================================
@@ -476,9 +504,9 @@ fn tool_info_roundtrip() {
 // =============================================================================
 
 #[test]
-fn totals_json_has_all_fields() {
+fn totals_json_has_all_fields() -> Result<(), Box<dyn std::error::Error>> {
     let totals = sample_totals();
-    let json: Value = serde_json::to_value(totals).unwrap();
+    let json: Value = serde_json::to_value(totals)?;
 
     assert!(json["code"].is_number());
     assert!(json["lines"].is_number());
@@ -488,17 +516,19 @@ fn totals_json_has_all_fields() {
     assert!(json["avg_lines"].is_number());
 
     // No extra fields
-    let obj = json.as_object().unwrap();
+    let obj = json.as_object().ok_or("expected a JSON object")?;
     assert_eq!(obj.len(), 6, "Totals should have exactly 6 fields");
+    Ok(())
 }
 
 #[test]
-fn totals_roundtrip_preserves_values() {
+fn totals_roundtrip_preserves_values() -> serde_json::Result<()> {
     let totals = sample_totals();
-    let json_str = serde_json::to_string(&totals).unwrap();
-    let deserialized: Totals = serde_json::from_str(&json_str).unwrap();
+    let json_str = serde_json::to_string(&totals)?;
+    let deserialized: Totals = serde_json::from_str(&json_str)?;
 
     assert_eq!(deserialized, totals);
+    Ok(())
 }
 
 // =============================================================================
@@ -506,22 +536,24 @@ fn totals_roundtrip_preserves_values() {
 // =============================================================================
 
 #[test]
-fn scan_status_serializes_to_snake_case() {
-    let complete_json = serde_json::to_string(&ScanStatus::Complete).unwrap();
-    let partial_json = serde_json::to_string(&ScanStatus::Partial).unwrap();
+fn scan_status_serializes_to_snake_case() -> serde_json::Result<()> {
+    let complete_json = serde_json::to_string(&ScanStatus::Complete)?;
+    let partial_json = serde_json::to_string(&ScanStatus::Partial)?;
 
     assert_eq!(complete_json, "\"complete\"");
     assert_eq!(partial_json, "\"partial\"");
+    Ok(())
 }
 
 #[test]
-fn scan_status_roundtrip() {
+fn scan_status_roundtrip() -> serde_json::Result<()> {
     for status in [ScanStatus::Complete, ScanStatus::Partial] {
-        let json_str = serde_json::to_string(&status).unwrap();
-        let deserialized: ScanStatus = serde_json::from_str(&json_str).unwrap();
-        let re_serialized = serde_json::to_string(&deserialized).unwrap();
+        let json_str = serde_json::to_string(&status)?;
+        let deserialized: ScanStatus = serde_json::from_str(&json_str)?;
+        let re_serialized = serde_json::to_string(&deserialized)?;
         assert_eq!(json_str, re_serialized);
     }
+    Ok(())
 }
 
 // =============================================================================
@@ -529,11 +561,11 @@ fn scan_status_roundtrip() {
 // =============================================================================
 
 #[test]
-fn all_receipts_share_envelope_structure() {
-    let lang_json: Value = serde_json::to_value(sample_lang_receipt()).unwrap();
-    let module_json: Value = serde_json::to_value(sample_module_receipt()).unwrap();
-    let export_json: Value = serde_json::to_value(sample_export_receipt()).unwrap();
-    let diff_json: Value = serde_json::to_value(sample_diff_receipt()).unwrap();
+fn all_receipts_share_envelope_structure() -> serde_json::Result<()> {
+    let lang_json: Value = serde_json::to_value(sample_lang_receipt())?;
+    let module_json: Value = serde_json::to_value(sample_module_receipt())?;
+    let export_json: Value = serde_json::to_value(sample_export_receipt())?;
+    let diff_json: Value = serde_json::to_value(sample_diff_receipt())?;
 
     let envelope_fields = ["schema_version", "generated_at_ms", "tool", "mode"];
 
@@ -561,6 +593,7 @@ fn all_receipts_share_envelope_structure() {
     assert_eq!(module_json["schema_version"], SCHEMA_VERSION);
     assert_eq!(export_json["schema_version"], SCHEMA_VERSION);
     assert_eq!(diff_json["schema_version"], SCHEMA_VERSION);
+    Ok(())
 }
 
 // =============================================================================
@@ -568,9 +601,9 @@ fn all_receipts_share_envelope_structure() {
 // =============================================================================
 
 #[test]
-fn lang_receipt_json_has_no_null_required_fields() {
-    let json: Value = serde_json::to_value(sample_lang_receipt()).unwrap();
-    let obj = json.as_object().unwrap();
+fn lang_receipt_json_has_no_null_required_fields() -> Result<(), Box<dyn std::error::Error>> {
+    let json: Value = serde_json::to_value(sample_lang_receipt())?;
+    let obj = json.as_object().ok_or("expected a JSON object")?;
 
     for (key, value) in obj {
         assert!(
@@ -578,12 +611,13 @@ fn lang_receipt_json_has_no_null_required_fields() {
             "LangReceipt field '{key}' should not be null"
         );
     }
+    Ok(())
 }
 
 #[test]
-fn module_receipt_json_has_no_null_required_fields() {
-    let json: Value = serde_json::to_value(sample_module_receipt()).unwrap();
-    let obj = json.as_object().unwrap();
+fn module_receipt_json_has_no_null_required_fields() -> Result<(), Box<dyn std::error::Error>> {
+    let json: Value = serde_json::to_value(sample_module_receipt())?;
+    let obj = json.as_object().ok_or("expected a JSON object")?;
 
     for (key, value) in obj {
         assert!(
@@ -591,12 +625,13 @@ fn module_receipt_json_has_no_null_required_fields() {
             "ModuleReceipt field '{key}' should not be null"
         );
     }
+    Ok(())
 }
 
 #[test]
-fn export_receipt_json_has_no_null_required_fields() {
-    let json: Value = serde_json::to_value(sample_export_receipt()).unwrap();
-    let obj = json.as_object().unwrap();
+fn export_receipt_json_has_no_null_required_fields() -> Result<(), Box<dyn std::error::Error>> {
+    let json: Value = serde_json::to_value(sample_export_receipt())?;
+    let obj = json.as_object().ok_or("expected a JSON object")?;
 
     for (key, value) in obj {
         assert!(
@@ -604,4 +639,5 @@ fn export_receipt_json_has_no_null_required_fields() {
             "ExportReceipt field '{key}' should not be null"
         );
     }
+    Ok(())
 }

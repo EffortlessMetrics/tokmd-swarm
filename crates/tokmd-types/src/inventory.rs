@@ -555,33 +555,36 @@ mod tests {
 
     // ── Totals ───────────────────────────────────────────────────────
     #[test]
-    fn totals_serde_roundtrip() {
+    fn totals_serde_roundtrip() -> serde_json::Result<()> {
         let t = sample_totals();
-        let json = serde_json::to_string(&t).unwrap();
-        let back: Totals = serde_json::from_str(&json).unwrap();
+        let json = serde_json::to_string(&t)?;
+        let back: Totals = serde_json::from_str(&json)?;
         assert_eq!(back, t);
+        Ok(())
     }
 
     #[test]
-    fn totals_field_names_stable() {
-        let value = serde_json::to_value(sample_totals()).unwrap();
+    fn totals_field_names_stable() -> serde_json::Result<()> {
+        let value = serde_json::to_value(sample_totals())?;
         for key in ["code", "lines", "files", "bytes", "tokens", "avg_lines"] {
             assert!(value.get(key).is_some(), "missing key `{key}` in Totals");
         }
+        Ok(())
     }
 
     // ── LangRow / LangReport ─────────────────────────────────────────
     #[test]
-    fn lang_row_serde_roundtrip() {
+    fn lang_row_serde_roundtrip() -> serde_json::Result<()> {
         let r = sample_lang_row();
-        let json = serde_json::to_string(&r).unwrap();
-        let back: LangRow = serde_json::from_str(&json).unwrap();
+        let json = serde_json::to_string(&r)?;
+        let back: LangRow = serde_json::from_str(&json)?;
         assert_eq!(back, r);
+        Ok(())
     }
 
     #[test]
-    fn lang_row_field_names_stable() {
-        let value = serde_json::to_value(sample_lang_row()).unwrap();
+    fn lang_row_field_names_stable() -> serde_json::Result<()> {
+        let value = serde_json::to_value(sample_lang_row())?;
         for key in [
             "lang",
             "code",
@@ -593,10 +596,11 @@ mod tests {
         ] {
             assert!(value.get(key).is_some(), "missing key `{key}` in LangRow");
         }
+        Ok(())
     }
 
     #[test]
-    fn lang_report_serde_roundtrip() {
+    fn lang_report_serde_roundtrip() -> serde_json::Result<()> {
         let report = LangReport {
             rows: vec![sample_lang_row()],
             total: sample_totals(),
@@ -604,33 +608,35 @@ mod tests {
             children: ChildrenMode::Collapse,
             top: 10,
         };
-        let json = serde_json::to_string(&report).unwrap();
-        let value: serde_json::Value = serde_json::from_str(&json).unwrap();
+        let json = serde_json::to_string(&report)?;
+        let value: serde_json::Value = serde_json::from_str(&json)?;
         for key in ["rows", "total", "with_files", "children", "top"] {
             assert!(
                 value.get(key).is_some(),
                 "missing key `{key}` in LangReport"
             );
         }
-        let back: LangReport = serde_json::from_str(&json).unwrap();
+        let back: LangReport = serde_json::from_str(&json)?;
         assert_eq!(back.rows.len(), 1);
         assert_eq!(back.rows[0], report.rows[0]);
         assert_eq!(back.total, report.total);
         assert_eq!(back.top, 10);
+        Ok(())
     }
 
     // ── ModuleRow / ModuleReport ─────────────────────────────────────
     #[test]
-    fn module_row_serde_roundtrip() {
+    fn module_row_serde_roundtrip() -> serde_json::Result<()> {
         let r = sample_module_row();
-        let json = serde_json::to_string(&r).unwrap();
-        let back: ModuleRow = serde_json::from_str(&json).unwrap();
+        let json = serde_json::to_string(&r)?;
+        let back: ModuleRow = serde_json::from_str(&json)?;
         assert_eq!(back, r);
+        Ok(())
     }
 
     #[test]
-    fn module_row_field_names_stable() {
-        let value = serde_json::to_value(sample_module_row()).unwrap();
+    fn module_row_field_names_stable() -> serde_json::Result<()> {
+        let value = serde_json::to_value(sample_module_row())?;
         for key in [
             "module",
             "code",
@@ -642,10 +648,11 @@ mod tests {
         ] {
             assert!(value.get(key).is_some(), "missing key `{key}` in ModuleRow");
         }
+        Ok(())
     }
 
     #[test]
-    fn module_report_serde_roundtrip() {
+    fn module_report_serde_roundtrip() -> serde_json::Result<()> {
         let report = ModuleReport {
             rows: vec![sample_module_row()],
             total: sample_totals(),
@@ -654,8 +661,8 @@ mod tests {
             children: ChildIncludeMode::ParentsOnly,
             top: 5,
         };
-        let json = serde_json::to_string(&report).unwrap();
-        let value: serde_json::Value = serde_json::from_str(&json).unwrap();
+        let json = serde_json::to_string(&report)?;
+        let value: serde_json::Value = serde_json::from_str(&json)?;
         for key in [
             "rows",
             "total",
@@ -669,46 +676,50 @@ mod tests {
                 "missing key `{key}` in ModuleReport"
             );
         }
-        let back: ModuleReport = serde_json::from_str(&json).unwrap();
+        let back: ModuleReport = serde_json::from_str(&json)?;
         assert_eq!(back.rows.len(), 1);
         assert_eq!(back.module_depth, 2);
         assert_eq!(back.top, 5);
+        Ok(())
     }
 
     // ── FileRow / ExportData ─────────────────────────────────────────
     #[test]
-    fn file_row_serde_roundtrip_parent() {
+    fn file_row_serde_roundtrip_parent() -> serde_json::Result<()> {
         let r = sample_file_row();
-        let json = serde_json::to_string(&r).unwrap();
-        let back: FileRow = serde_json::from_str(&json).unwrap();
+        let json = serde_json::to_string(&r)?;
+        let back: FileRow = serde_json::from_str(&json)?;
         assert_eq!(back, r);
+        Ok(())
     }
 
     #[test]
-    fn file_row_serde_roundtrip_child() {
+    fn file_row_serde_roundtrip_child() -> serde_json::Result<()> {
         let r = FileRow {
             kind: FileKind::Child,
             ..sample_file_row()
         };
-        let json = serde_json::to_string(&r).unwrap();
-        let back: FileRow = serde_json::from_str(&json).unwrap();
+        let json = serde_json::to_string(&r)?;
+        let back: FileRow = serde_json::from_str(&json)?;
         assert_eq!(back, r);
         assert_eq!(back.kind, FileKind::Child);
+        Ok(())
     }
 
     #[test]
-    fn file_row_field_names_stable() {
-        let value = serde_json::to_value(sample_file_row()).unwrap();
+    fn file_row_field_names_stable() -> serde_json::Result<()> {
+        let value = serde_json::to_value(sample_file_row())?;
         for key in [
             "path", "module", "lang", "kind", "code", "comments", "blanks", "lines", "bytes",
             "tokens",
         ] {
             assert!(value.get(key).is_some(), "missing key `{key}` in FileRow");
         }
+        Ok(())
     }
 
     #[test]
-    fn export_data_serde_roundtrip_preserves_row_order() {
+    fn export_data_serde_roundtrip_preserves_row_order() -> serde_json::Result<()> {
         let mut rows = Vec::new();
         for path in ["a.rs", "b.rs", "c.rs", "d.rs"] {
             let mut row = sample_file_row();
@@ -721,71 +732,67 @@ mod tests {
             module_depth: 1,
             children: ChildIncludeMode::Separate,
         };
-        let json = serde_json::to_string(&data).unwrap();
-        let back: ExportData = serde_json::from_str(&json).unwrap();
+        let json = serde_json::to_string(&data)?;
+        let back: ExportData = serde_json::from_str(&json)?;
         let paths: Vec<_> = back.rows.iter().map(|r| r.path.as_str()).collect();
         assert_eq!(paths, vec!["a.rs", "b.rs", "c.rs", "d.rs"]);
         assert_eq!(back.children, ChildIncludeMode::Separate);
         assert_eq!(back.module_depth, 1);
+        Ok(())
     }
 
     // ── Enums ────────────────────────────────────────────────────────
     #[test]
-    fn file_kind_uses_snake_case() {
-        assert_eq!(
-            serde_json::to_string(&FileKind::Parent).unwrap(),
-            "\"parent\""
-        );
-        assert_eq!(
-            serde_json::to_string(&FileKind::Child).unwrap(),
-            "\"child\""
-        );
+    fn file_kind_uses_snake_case() -> serde_json::Result<()> {
+        assert_eq!(serde_json::to_string(&FileKind::Parent)?, "\"parent\"");
+        assert_eq!(serde_json::to_string(&FileKind::Child)?, "\"child\"");
+        Ok(())
     }
 
     #[test]
-    fn scan_status_uses_snake_case() {
+    fn scan_status_uses_snake_case() -> serde_json::Result<()> {
         assert_eq!(
-            serde_json::to_string(&ScanStatus::Complete).unwrap(),
+            serde_json::to_string(&ScanStatus::Complete)?,
             "\"complete\""
         );
-        assert_eq!(
-            serde_json::to_string(&ScanStatus::Partial).unwrap(),
-            "\"partial\""
-        );
+        assert_eq!(serde_json::to_string(&ScanStatus::Partial)?, "\"partial\"");
         for variant in [ScanStatus::Complete, ScanStatus::Partial] {
-            let json = serde_json::to_string(&variant).unwrap();
-            let back: ScanStatus = serde_json::from_str(&json).unwrap();
+            let json = serde_json::to_string(&variant)?;
+            let back: ScanStatus = serde_json::from_str(&json)?;
             assert_eq!(back, variant);
         }
+        Ok(())
     }
 
     #[test]
-    fn child_include_mode_uses_kebab_case_for_parents_only() {
+    fn child_include_mode_uses_kebab_case_for_parents_only() -> serde_json::Result<()> {
         assert_eq!(
-            serde_json::to_string(&ChildIncludeMode::ParentsOnly).unwrap(),
+            serde_json::to_string(&ChildIncludeMode::ParentsOnly)?,
             "\"parents-only\""
         );
         for variant in [ChildIncludeMode::Separate, ChildIncludeMode::ParentsOnly] {
-            let json = serde_json::to_string(&variant).unwrap();
-            let back: ChildIncludeMode = serde_json::from_str(&json).unwrap();
+            let json = serde_json::to_string(&variant)?;
+            let back: ChildIncludeMode = serde_json::from_str(&json)?;
             assert_eq!(back, variant);
         }
+        Ok(())
     }
 
     #[test]
-    fn analysis_format_kebab_case_check() {
+    fn analysis_format_kebab_case_check() -> serde_json::Result<()> {
         assert_eq!(
-            serde_json::to_string(&AnalysisFormat::Jsonld).unwrap(),
+            serde_json::to_string(&AnalysisFormat::Jsonld)?,
             "\"jsonld\""
         );
         assert_eq!(
-            serde_json::to_string(&AnalysisFormat::Mermaid).unwrap(),
+            serde_json::to_string(&AnalysisFormat::Mermaid)?,
             "\"mermaid\""
         );
+        Ok(())
     }
 
     #[test]
-    fn commit_intent_kind_all_variants_roundtrip() {
+    fn commit_intent_kind_all_variants_roundtrip() -> serde_json::Result<()> {
         for variant in [
             CommitIntentKind::Feat,
             CommitIntentKind::Fix,
@@ -800,79 +807,80 @@ mod tests {
             CommitIntentKind::Revert,
             CommitIntentKind::Other,
         ] {
-            let json = serde_json::to_string(&variant).unwrap();
-            let back: CommitIntentKind = serde_json::from_str(&json).unwrap();
+            let json = serde_json::to_string(&variant)?;
+            let back: CommitIntentKind = serde_json::from_str(&json)?;
             assert_eq!(back, variant);
         }
+        Ok(())
     }
 
     #[test]
-    fn config_mode_default_is_auto() {
+    fn config_mode_default_is_auto() -> serde_json::Result<()> {
         assert_eq!(ConfigMode::default(), ConfigMode::Auto);
-        assert_eq!(
-            serde_json::to_string(&ConfigMode::Auto).unwrap(),
-            "\"auto\""
-        );
-        assert_eq!(
-            serde_json::to_string(&ConfigMode::None).unwrap(),
-            "\"none\""
-        );
+        assert_eq!(serde_json::to_string(&ConfigMode::Auto)?, "\"auto\"");
+        assert_eq!(serde_json::to_string(&ConfigMode::None)?, "\"none\"");
+        Ok(())
     }
 
     // ── ToolInfo ─────────────────────────────────────────────────────
     #[test]
-    fn tool_info_default_serde() {
+    fn tool_info_default_serde() -> serde_json::Result<()> {
         let tool = ToolInfo::default();
-        let json = serde_json::to_string(&tool).unwrap();
-        let value: serde_json::Value = serde_json::from_str(&json).unwrap();
+        let json = serde_json::to_string(&tool)?;
+        let value: serde_json::Value = serde_json::from_str(&json)?;
         assert!(value.get("name").is_some());
         assert!(value.get("version").is_some());
         assert_eq!(value["name"], "");
         assert_eq!(value["version"], "");
+        Ok(())
     }
 
     #[test]
-    fn tool_info_current_has_tokmd_name() {
+    fn tool_info_current_has_tokmd_name() -> serde_json::Result<()> {
         let tool = ToolInfo::current();
         assert_eq!(tool.name, "tokmd");
         assert!(!tool.version.is_empty());
-        let json = serde_json::to_string(&tool).unwrap();
-        let back: ToolInfo = serde_json::from_str(&json).unwrap();
+        let json = serde_json::to_string(&tool)?;
+        let back: ToolInfo = serde_json::from_str(&json)?;
         assert_eq!(back.name, tool.name);
         assert_eq!(back.version, tool.version);
+        Ok(())
     }
 
     // ── ScanArgs ─────────────────────────────────────────────────────
     #[test]
-    fn scan_args_roundtrip_preserves_paths_order() {
+    fn scan_args_roundtrip_preserves_paths_order() -> serde_json::Result<()> {
         let args = sample_scan_args();
-        let json = serde_json::to_string(&args).unwrap();
-        let back: ScanArgs = serde_json::from_str(&json).unwrap();
+        let json = serde_json::to_string(&args)?;
+        let back: ScanArgs = serde_json::from_str(&json)?;
         assert_eq!(back.paths, vec!["src".to_string(), "tests".to_string()]);
         assert_eq!(back.excluded, vec!["target".to_string()]);
         assert_eq!(back.config, ConfigMode::Auto);
+        Ok(())
     }
 
     #[test]
-    fn scan_args_excluded_redacted_omitted_when_false() {
+    fn scan_args_excluded_redacted_omitted_when_false() -> serde_json::Result<()> {
         let args = sample_scan_args();
-        let value = serde_json::to_value(&args).unwrap();
+        let value = serde_json::to_value(&args)?;
         assert!(value.get("excluded_redacted").is_none());
+        Ok(())
     }
 
     #[test]
-    fn scan_args_excluded_redacted_present_when_true() {
+    fn scan_args_excluded_redacted_present_when_true() -> serde_json::Result<()> {
         let args = ScanArgs {
             excluded_redacted: true,
             ..sample_scan_args()
         };
-        let value = serde_json::to_value(&args).unwrap();
+        let value = serde_json::to_value(&args)?;
         assert_eq!(value["excluded_redacted"], true);
+        Ok(())
     }
 
     // ── Receipts ─────────────────────────────────────────────────────
     #[test]
-    fn lang_receipt_flattens_report_fields() {
+    fn lang_receipt_flattens_report_fields() -> serde_json::Result<()> {
         let receipt = LangReceipt {
             schema_version: crate::SCHEMA_VERSION,
             generated_at_ms: 1_700_000_000_000,
@@ -895,7 +903,7 @@ mod tests {
                 top: 10,
             },
         };
-        let value = serde_json::to_value(&receipt).unwrap();
+        let value = serde_json::to_value(&receipt)?;
         // Envelope fields
         for key in [
             "schema_version",
@@ -917,14 +925,15 @@ mod tests {
             );
         }
         // Roundtrip
-        let json = serde_json::to_string(&receipt).unwrap();
-        let back: LangReceipt = serde_json::from_str(&json).unwrap();
+        let json = serde_json::to_string(&receipt)?;
+        let back: LangReceipt = serde_json::from_str(&json)?;
         assert_eq!(back.mode, "lang");
         assert_eq!(back.report.rows.len(), 1);
+        Ok(())
     }
 
     #[test]
-    fn module_receipt_flattens_report_fields() {
+    fn module_receipt_flattens_report_fields() -> serde_json::Result<()> {
         let receipt = ModuleReceipt {
             schema_version: crate::SCHEMA_VERSION,
             generated_at_ms: 0,
@@ -949,8 +958,8 @@ mod tests {
                 top: 20,
             },
         };
-        let json = serde_json::to_string(&receipt).unwrap();
-        let value: serde_json::Value = serde_json::from_str(&json).unwrap();
+        let json = serde_json::to_string(&receipt)?;
+        let value: serde_json::Value = serde_json::from_str(&json)?;
         assert_eq!(value["status"], "partial");
         // Flattened ModuleReport fields
         for key in [
@@ -966,14 +975,15 @@ mod tests {
                 "missing flattened key `{key}` in ModuleReceipt JSON"
             );
         }
-        let back: ModuleReceipt = serde_json::from_str(&json).unwrap();
+        let back: ModuleReceipt = serde_json::from_str(&json)?;
         assert_eq!(back.mode, "module");
         assert_eq!(back.report.module_depth, 3);
         assert_eq!(back.warnings, vec!["something".to_string()]);
+        Ok(())
     }
 
     #[test]
-    fn export_receipt_flattens_data_fields() {
+    fn export_receipt_flattens_data_fields() -> serde_json::Result<()> {
         let receipt = ExportReceipt {
             schema_version: crate::SCHEMA_VERSION,
             generated_at_ms: 0,
@@ -1000,8 +1010,8 @@ mod tests {
                 children: ChildIncludeMode::Separate,
             },
         };
-        let json = serde_json::to_string(&receipt).unwrap();
-        let value: serde_json::Value = serde_json::from_str(&json).unwrap();
+        let json = serde_json::to_string(&receipt)?;
+        let value: serde_json::Value = serde_json::from_str(&json)?;
         // Flattened ExportData fields
         for key in ["rows", "module_roots", "module_depth", "children"] {
             assert!(
@@ -1009,13 +1019,14 @@ mod tests {
                 "missing flattened key `{key}` in ExportReceipt JSON"
             );
         }
-        let back: ExportReceipt = serde_json::from_str(&json).unwrap();
+        let back: ExportReceipt = serde_json::from_str(&json)?;
         assert_eq!(back.mode, "export");
         assert_eq!(back.data.rows.len(), 1);
+        Ok(())
     }
 
     #[test]
-    fn export_args_meta_strip_prefix_omitted_when_false() {
+    fn export_args_meta_strip_prefix_omitted_when_false() -> serde_json::Result<()> {
         let meta = ExportArgsMeta {
             format: ExportFormat::Csv,
             module_roots: vec![],
@@ -1027,12 +1038,13 @@ mod tests {
             strip_prefix: None,
             strip_prefix_redacted: false,
         };
-        let value = serde_json::to_value(&meta).unwrap();
+        let value = serde_json::to_value(&meta)?;
         assert!(value.get("strip_prefix_redacted").is_none());
+        Ok(())
     }
 
     #[test]
-    fn export_args_meta_strip_prefix_present_when_true() {
+    fn export_args_meta_strip_prefix_present_when_true() -> serde_json::Result<()> {
         let meta = ExportArgsMeta {
             format: ExportFormat::Csv,
             module_roots: vec![],
@@ -1044,13 +1056,14 @@ mod tests {
             strip_prefix: Some("abc".into()),
             strip_prefix_redacted: true,
         };
-        let value = serde_json::to_value(&meta).unwrap();
+        let value = serde_json::to_value(&meta)?;
         assert_eq!(value["strip_prefix_redacted"], true);
         assert_eq!(value["strip_prefix"], "abc");
+        Ok(())
     }
 
     #[test]
-    fn run_receipt_serde_roundtrip() {
+    fn run_receipt_serde_roundtrip() -> serde_json::Result<()> {
         let receipt = RunReceipt {
             schema_version: crate::SCHEMA_VERSION,
             generated_at_ms: 1_700_000_000_000,
@@ -1058,8 +1071,8 @@ mod tests {
             module_file: "module.json".into(),
             export_file: "export.json".into(),
         };
-        let json = serde_json::to_string(&receipt).unwrap();
-        let value: serde_json::Value = serde_json::from_str(&json).unwrap();
+        let json = serde_json::to_string(&receipt)?;
+        let value: serde_json::Value = serde_json::from_str(&json)?;
         for key in [
             "schema_version",
             "generated_at_ms",
@@ -1072,8 +1085,9 @@ mod tests {
                 "missing key `{key}` in RunReceipt JSON"
             );
         }
-        let back: RunReceipt = serde_json::from_str(&json).unwrap();
+        let back: RunReceipt = serde_json::from_str(&json)?;
         assert_eq!(back.lang_file, "lang.json");
         assert_eq!(back.export_file, "export.json");
+        Ok(())
     }
 }

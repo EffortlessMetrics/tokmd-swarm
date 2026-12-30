@@ -98,7 +98,7 @@ fn given_lang_receipt_when_constructed_then_schema_version_matches_constant() {
 }
 
 #[test]
-fn given_lang_receipt_when_roundtripped_then_all_fields_preserved() {
+fn given_lang_receipt_when_roundtripped_then_all_fields_preserved() -> serde_json::Result<()> {
     let receipt = LangReceipt {
         schema_version: SCHEMA_VERSION,
         generated_at_ms: 1700000000000,
@@ -122,8 +122,8 @@ fn given_lang_receipt_when_roundtripped_then_all_fields_preserved() {
         },
     };
 
-    let json = serde_json::to_string(&receipt).unwrap();
-    let back: LangReceipt = serde_json::from_str(&json).unwrap();
+    let json = serde_json::to_string(&receipt)?;
+    let back: LangReceipt = serde_json::from_str(&json)?;
 
     assert_eq!(back.schema_version, SCHEMA_VERSION);
     assert_eq!(back.generated_at_ms, 1700000000000);
@@ -132,6 +132,7 @@ fn given_lang_receipt_when_roundtripped_then_all_fields_preserved() {
     assert!(back.args.with_files);
     assert_eq!(back.report.rows[0].lang, "Rust");
     assert_eq!(back.report.total, sample_totals());
+    Ok(())
 }
 
 // =============================================================================
@@ -139,7 +140,7 @@ fn given_lang_receipt_when_roundtripped_then_all_fields_preserved() {
 // =============================================================================
 
 #[test]
-fn given_module_receipt_when_roundtripped_then_module_rows_preserved() {
+fn given_module_receipt_when_roundtripped_then_module_rows_preserved() -> serde_json::Result<()> {
     let receipt = ModuleReceipt {
         schema_version: SCHEMA_VERSION,
         generated_at_ms: 1700000000000,
@@ -184,14 +185,15 @@ fn given_module_receipt_when_roundtripped_then_module_rows_preserved() {
         },
     };
 
-    let json = serde_json::to_string(&receipt).unwrap();
-    let back: ModuleReceipt = serde_json::from_str(&json).unwrap();
+    let json = serde_json::to_string(&receipt)?;
+    let back: ModuleReceipt = serde_json::from_str(&json)?;
 
     assert_eq!(back.report.rows.len(), 2);
     assert_eq!(back.report.rows[0].module, "crates/core");
     assert_eq!(back.report.rows[1].module, "crates/types");
     assert_eq!(back.args.module_depth, 2);
     assert_eq!(back.args.module_roots, vec!["crates"]);
+    Ok(())
 }
 
 // =============================================================================
@@ -199,7 +201,8 @@ fn given_module_receipt_when_roundtripped_then_module_rows_preserved() {
 // =============================================================================
 
 #[test]
-fn given_export_receipt_with_file_rows_when_roundtripped_then_preserved() {
+fn given_export_receipt_with_file_rows_when_roundtripped_then_preserved() -> serde_json::Result<()>
+{
     let receipt = ExportReceipt {
         schema_version: SCHEMA_VERSION,
         generated_at_ms: 1700000000000,
@@ -238,8 +241,8 @@ fn given_export_receipt_with_file_rows_when_roundtripped_then_preserved() {
         },
     };
 
-    let json = serde_json::to_string(&receipt).unwrap();
-    let back: ExportReceipt = serde_json::from_str(&json).unwrap();
+    let json = serde_json::to_string(&receipt)?;
+    let back: ExportReceipt = serde_json::from_str(&json)?;
 
     assert_eq!(back.data.rows.len(), 1);
     assert_eq!(back.data.rows[0].path, "src/lib.rs");
@@ -247,6 +250,7 @@ fn given_export_receipt_with_file_rows_when_roundtripped_then_preserved() {
     assert_eq!(back.args.redact, RedactMode::Paths);
     assert_eq!(back.args.min_code, 10);
     assert_eq!(back.args.strip_prefix.as_deref(), Some("/home/user"));
+    Ok(())
 }
 
 // =============================================================================
@@ -254,7 +258,7 @@ fn given_export_receipt_with_file_rows_when_roundtripped_then_preserved() {
 // =============================================================================
 
 #[test]
-fn given_run_receipt_when_roundtripped_then_file_names_preserved() {
+fn given_run_receipt_when_roundtripped_then_file_names_preserved() -> serde_json::Result<()> {
     let receipt = RunReceipt {
         schema_version: SCHEMA_VERSION,
         generated_at_ms: 1700000000000,
@@ -263,13 +267,14 @@ fn given_run_receipt_when_roundtripped_then_file_names_preserved() {
         export_file: "out/export.jsonl".to_string(),
     };
 
-    let json = serde_json::to_string(&receipt).unwrap();
-    let back: RunReceipt = serde_json::from_str(&json).unwrap();
+    let json = serde_json::to_string(&receipt)?;
+    let back: RunReceipt = serde_json::from_str(&json)?;
 
     assert_eq!(back.schema_version, SCHEMA_VERSION);
     assert_eq!(back.lang_file, "out/lang.json");
     assert_eq!(back.module_file, "out/module.json");
     assert_eq!(back.export_file, "out/export.jsonl");
+    Ok(())
 }
 
 // =============================================================================
@@ -277,7 +282,8 @@ fn given_run_receipt_when_roundtripped_then_file_names_preserved() {
 // =============================================================================
 
 #[test]
-fn given_scan_args_with_all_flags_true_when_roundtripped_then_preserved() {
+fn given_scan_args_with_all_flags_true_when_roundtripped_then_preserved() -> serde_json::Result<()>
+{
     let args = ScanArgs {
         paths: vec!["src".to_string(), "tests".to_string()],
         excluded: vec!["target".to_string(), "*.lock".to_string()],
@@ -291,8 +297,8 @@ fn given_scan_args_with_all_flags_true_when_roundtripped_then_preserved() {
         treat_doc_strings_as_comments: true,
     };
 
-    let json = serde_json::to_string(&args).unwrap();
-    let back: ScanArgs = serde_json::from_str(&json).unwrap();
+    let json = serde_json::to_string(&args)?;
+    let back: ScanArgs = serde_json::from_str(&json)?;
 
     assert_eq!(back.paths, vec!["src", "tests"]);
     assert_eq!(back.excluded, vec!["target", "*.lock"]);
@@ -304,17 +310,20 @@ fn given_scan_args_with_all_flags_true_when_roundtripped_then_preserved() {
     assert!(back.no_ignore_dot);
     assert!(back.no_ignore_vcs);
     assert!(back.treat_doc_strings_as_comments);
+    Ok(())
 }
 
 #[test]
-fn given_scan_args_with_defaults_when_serialized_then_excluded_redacted_omitted() {
+fn given_scan_args_with_defaults_when_serialized_then_excluded_redacted_omitted()
+-> serde_json::Result<()> {
     let args = sample_scan_args();
-    let json = serde_json::to_string(&args).unwrap();
+    let json = serde_json::to_string(&args)?;
     // excluded_redacted defaults to false and uses skip_serializing_if = Not::not
     assert!(
         !json.contains("\"excluded_redacted\""),
         "false excluded_redacted should be omitted"
     );
+    Ok(())
 }
 
 // =============================================================================
@@ -322,7 +331,8 @@ fn given_scan_args_with_defaults_when_serialized_then_excluded_redacted_omitted(
 // =============================================================================
 
 #[test]
-fn given_handoff_manifest_when_optional_fields_none_then_omitted_from_json() {
+fn given_handoff_manifest_when_optional_fields_none_then_omitted_from_json()
+-> serde_json::Result<()> {
     let manifest = HandoffManifest {
         schema_version: HANDOFF_SCHEMA_VERSION,
         generated_at_ms: 1700000000000,
@@ -351,7 +361,7 @@ fn given_handoff_manifest_when_optional_fields_none_then_omitted_from_json() {
         code_audit: None,
     };
 
-    let json = serde_json::to_string(&manifest).unwrap();
+    let json = serde_json::to_string(&manifest)?;
 
     assert!(!json.contains("\"rank_by_effective\""));
     assert!(!json.contains("\"fallback_reason\""));
@@ -360,13 +370,14 @@ fn given_handoff_manifest_when_optional_fields_none_then_omitted_from_json() {
     assert!(!json.contains("\"excluded_by_policy\""));
 
     // Roundtrip
-    let back: HandoffManifest = serde_json::from_str(&json).unwrap();
+    let back: HandoffManifest = serde_json::from_str(&json)?;
     assert_eq!(back.schema_version, HANDOFF_SCHEMA_VERSION);
     assert_eq!(back.budget_tokens, 100_000);
     assert!(back.rank_by_effective.is_none());
     assert!(back.fallback_reason.is_none());
     assert!(back.token_estimation.is_none());
     assert!(back.code_audit.is_none());
+    Ok(())
 }
 
 // =============================================================================
@@ -374,7 +385,8 @@ fn given_handoff_manifest_when_optional_fields_none_then_omitted_from_json() {
 // =============================================================================
 
 #[test]
-fn given_context_receipt_when_optional_fields_none_then_omitted_from_json() {
+fn given_context_receipt_when_optional_fields_none_then_omitted_from_json() -> serde_json::Result<()>
+{
     let receipt = ContextReceipt {
         schema_version: CONTEXT_SCHEMA_VERSION,
         generated_at_ms: 1700000000000,
@@ -394,16 +406,17 @@ fn given_context_receipt_when_optional_fields_none_then_omitted_from_json() {
         bundle_audit: None,
     };
 
-    let json = serde_json::to_string(&receipt).unwrap();
+    let json = serde_json::to_string(&receipt)?;
     assert!(!json.contains("\"rank_by_effective\""));
     assert!(!json.contains("\"fallback_reason\""));
     assert!(!json.contains("\"token_estimation\""));
     assert!(!json.contains("\"bundle_audit\""));
     assert!(!json.contains("\"excluded_by_policy\""));
 
-    let back: ContextReceipt = serde_json::from_str(&json).unwrap();
+    let back: ContextReceipt = serde_json::from_str(&json)?;
     assert_eq!(back.schema_version, CONTEXT_SCHEMA_VERSION);
     assert!(back.rank_by_effective.is_none());
+    Ok(())
 }
 
 // =============================================================================
@@ -411,7 +424,7 @@ fn given_context_receipt_when_optional_fields_none_then_omitted_from_json() {
 // =============================================================================
 
 #[test]
-fn given_context_bundle_manifest_when_roundtripped_then_preserved() {
+fn given_context_bundle_manifest_when_roundtripped_then_preserved() -> serde_json::Result<()> {
     let manifest = ContextBundleManifest {
         schema_version: CONTEXT_BUNDLE_SCHEMA_VERSION,
         generated_at_ms: 1700000000000,
@@ -438,14 +451,15 @@ fn given_context_bundle_manifest_when_roundtripped_then_preserved() {
         bundle_audit: None,
     };
 
-    let json = serde_json::to_string(&manifest).unwrap();
-    let back: ContextBundleManifest = serde_json::from_str(&json).unwrap();
+    let json = serde_json::to_string(&manifest)?;
+    let back: ContextBundleManifest = serde_json::from_str(&json)?;
 
     assert_eq!(back.schema_version, CONTEXT_BUNDLE_SCHEMA_VERSION);
     assert_eq!(back.bundle_bytes, 120_000);
     assert_eq!(back.excluded_paths.len(), 1);
     assert_eq!(back.excluded_paths[0].path, "target");
     assert_eq!(back.excluded_patterns, vec!["*.lock"]);
+    Ok(())
 }
 
 // =============================================================================
@@ -453,7 +467,8 @@ fn given_context_bundle_manifest_when_roundtripped_then_preserved() {
 // =============================================================================
 
 #[test]
-fn given_handoff_intelligence_with_all_none_when_roundtripped_then_nones_preserved() {
+fn given_handoff_intelligence_with_all_none_when_roundtripped_then_nones_preserved()
+-> serde_json::Result<()> {
     let intel = HandoffIntelligence {
         tree: None,
         tree_depth: None,
@@ -463,8 +478,8 @@ fn given_handoff_intelligence_with_all_none_when_roundtripped_then_nones_preserv
         warnings: vec![],
     };
 
-    let json = serde_json::to_string(&intel).unwrap();
-    let back: HandoffIntelligence = serde_json::from_str(&json).unwrap();
+    let json = serde_json::to_string(&intel)?;
+    let back: HandoffIntelligence = serde_json::from_str(&json)?;
 
     assert!(back.tree.is_none());
     assert!(back.tree_depth.is_none());
@@ -472,10 +487,12 @@ fn given_handoff_intelligence_with_all_none_when_roundtripped_then_nones_preserv
     assert!(back.complexity.is_none());
     assert!(back.derived.is_none());
     assert!(back.warnings.is_empty());
+    Ok(())
 }
 
 #[test]
-fn given_handoff_intelligence_with_all_fields_when_roundtripped_then_preserved() {
+fn given_handoff_intelligence_with_all_fields_when_roundtripped_then_preserved()
+-> Result<(), Box<dyn std::error::Error>> {
     let intel = HandoffIntelligence {
         tree: Some("├── src/\n│   └── lib.rs".to_string()),
         tree_depth: Some(3),
@@ -505,18 +522,27 @@ fn given_handoff_intelligence_with_all_fields_when_roundtripped_then_preserved()
         warnings: vec!["Git history unavailable".to_string()],
     };
 
-    let json = serde_json::to_string(&intel).unwrap();
-    let back: HandoffIntelligence = serde_json::from_str(&json).unwrap();
+    let json = serde_json::to_string(&intel)?;
+    let back: HandoffIntelligence = serde_json::from_str(&json)?;
 
     assert_eq!(back.tree_depth, Some(3));
-    assert_eq!(back.hotspots.as_ref().unwrap().len(), 1);
-    assert_eq!(back.hotspots.as_ref().unwrap()[0].commits, 42);
-    let comp = back.complexity.as_ref().unwrap();
+    assert_eq!(back.hotspots.as_ref().ok_or("missing hotspots")?.len(), 1);
+    assert_eq!(
+        back.hotspots
+            .as_ref()
+            .ok_or("missing hotspots")?
+            .first()
+            .ok_or("missing first hotspot")?
+            .commits,
+        42
+    );
+    let comp = back.complexity.as_ref().ok_or("missing complexity")?;
     assert_eq!(comp.total_functions, 200);
     assert_eq!(comp.max_cyclomatic, 25);
-    let der = back.derived.as_ref().unwrap();
+    let der = back.derived.as_ref().ok_or("missing derived")?;
     assert_eq!(der.dominant_lang, "Rust");
     assert!((der.dominant_pct - 0.72).abs() < f64::EPSILON);
+    Ok(())
 }
 
 // =============================================================================
@@ -544,7 +570,8 @@ fn given_schema_versions_then_each_family_has_independent_version() {
 // =============================================================================
 
 #[test]
-fn given_context_file_row_with_multiple_classifications_when_roundtripped_then_preserved() {
+fn given_context_file_row_with_multiple_classifications_when_roundtripped_then_preserved()
+-> serde_json::Result<()> {
     let row = ContextFileRow {
         path: "vendor/lib.min.js".to_string(),
         module: "vendor".to_string(),
@@ -561,14 +588,15 @@ fn given_context_file_row_with_multiple_classifications_when_roundtripped_then_p
         classifications: vec![FileClassification::Minified, FileClassification::Vendored],
     };
 
-    let json = serde_json::to_string(&row).unwrap();
-    let back: ContextFileRow = serde_json::from_str(&json).unwrap();
+    let json = serde_json::to_string(&row)?;
+    let back: ContextFileRow = serde_json::from_str(&json)?;
 
     assert_eq!(back.policy, InclusionPolicy::Skip);
     assert_eq!(back.effective_tokens, Some(0));
     assert_eq!(back.classifications.len(), 2);
     assert_eq!(back.classifications[0], FileClassification::Minified);
     assert_eq!(back.classifications[1], FileClassification::Vendored);
+    Ok(())
 }
 
 // =============================================================================
@@ -576,33 +604,35 @@ fn given_context_file_row_with_multiple_classifications_when_roundtripped_then_p
 // =============================================================================
 
 #[test]
-fn given_smart_excluded_file_when_roundtripped_then_fields_preserved() {
+fn given_smart_excluded_file_when_roundtripped_then_fields_preserved() -> serde_json::Result<()> {
     let f = SmartExcludedFile {
         path: "yarn.lock".to_string(),
         reason: "lockfile detected".to_string(),
         tokens: 100_000,
     };
 
-    let json = serde_json::to_string(&f).unwrap();
-    let back: SmartExcludedFile = serde_json::from_str(&json).unwrap();
+    let json = serde_json::to_string(&f)?;
+    let back: SmartExcludedFile = serde_json::from_str(&json)?;
 
     assert_eq!(back.path, "yarn.lock");
     assert_eq!(back.reason, "lockfile detected");
     assert_eq!(back.tokens, 100_000);
+    Ok(())
 }
 
 #[test]
-fn given_handoff_excluded_path_when_roundtripped_then_fields_preserved() {
+fn given_handoff_excluded_path_when_roundtripped_then_fields_preserved() -> serde_json::Result<()> {
     let p = HandoffExcludedPath {
         path: "target/debug".to_string(),
         reason: "build output directory".to_string(),
     };
 
-    let json = serde_json::to_string(&p).unwrap();
-    let back: HandoffExcludedPath = serde_json::from_str(&json).unwrap();
+    let json = serde_json::to_string(&p)?;
+    let back: HandoffExcludedPath = serde_json::from_str(&json)?;
 
     assert_eq!(back.path, "target/debug");
     assert_eq!(back.reason, "build output directory");
+    Ok(())
 }
 
 // =============================================================================
@@ -632,8 +662,8 @@ proptest! {
             treat_doc_strings_as_comments,
         };
 
-        let json = serde_json::to_string(&args).unwrap();
-        let back: ScanArgs = serde_json::from_str(&json).unwrap();
+        let json = serde_json::to_string(&args)?;
+        let back: ScanArgs = serde_json::from_str(&json)?;
 
         prop_assert_eq!(back.hidden, hidden);
         prop_assert_eq!(back.no_ignore, no_ignore);
@@ -677,8 +707,8 @@ proptest! {
             classifications: vec![],
         };
 
-        let json = serde_json::to_string(&row).unwrap();
-        let back: ContextFileRow = serde_json::from_str(&json).unwrap();
+        let json = serde_json::to_string(&row)?;
+        let back: ContextFileRow = serde_json::from_str(&json)?;
 
         prop_assert_eq!(back.tokens, tokens);
         prop_assert_eq!(back.code, code);
@@ -700,8 +730,8 @@ proptest! {
             score,
         };
 
-        let json = serde_json::to_string(&hotspot).unwrap();
-        let back: HandoffHotspot = serde_json::from_str(&json).unwrap();
+        let json = serde_json::to_string(&hotspot)?;
+        let back: HandoffHotspot = serde_json::from_str(&json)?;
 
         prop_assert_eq!(back.commits, commits);
         prop_assert_eq!(back.lines, lines);

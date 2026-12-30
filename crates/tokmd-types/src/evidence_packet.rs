@@ -66,23 +66,24 @@ mod tests {
     use super::*;
 
     #[test]
-    fn evidence_packet_status_uses_contract_spelling() {
+    fn evidence_packet_status_uses_contract_spelling() -> serde_json::Result<()> {
         assert_eq!(
-            serde_json::to_string(&EvidencePacketStatus::Complete).unwrap(),
+            serde_json::to_string(&EvidencePacketStatus::Complete)?,
             "\"complete\""
         );
         assert_eq!(
-            serde_json::to_string(&EvidencePacketStatus::Partial).unwrap(),
+            serde_json::to_string(&EvidencePacketStatus::Partial)?,
             "\"partial\""
         );
         assert_eq!(
-            serde_json::to_string(&EvidencePacketStatus::Failed).unwrap(),
+            serde_json::to_string(&EvidencePacketStatus::Failed)?,
             "\"failed\""
         );
+        Ok(())
     }
 
     #[test]
-    fn evidence_packet_manifest_roundtrips() {
+    fn evidence_packet_manifest_roundtrips() -> serde_json::Result<()> {
         let manifest = EvidencePacketManifest {
             schema: EVIDENCE_PACKET_SCHEMA.to_string(),
             tokmd_version: "1.12.0".to_string(),
@@ -110,13 +111,14 @@ mod tests {
             ],
         };
 
-        let json = serde_json::to_string(&manifest).unwrap();
-        let roundtrip: EvidencePacketManifest = serde_json::from_str(&json).unwrap();
+        let json = serde_json::to_string(&manifest)?;
+        let roundtrip: EvidencePacketManifest = serde_json::from_str(&json)?;
         assert_eq!(roundtrip, manifest);
+        Ok(())
     }
 
     #[test]
-    fn evidence_packet_manifest_defaults_missing_review_priority() {
+    fn evidence_packet_manifest_defaults_missing_review_priority() -> serde_json::Result<()> {
         let json = serde_json::json!({
             "schema": EVIDENCE_PACKET_SCHEMA,
             "tokmd_version": "1.12.0",
@@ -136,8 +138,9 @@ mod tests {
             "reproduce": []
         });
 
-        let manifest: EvidencePacketManifest = serde_json::from_value(json).unwrap();
+        let manifest: EvidencePacketManifest = serde_json::from_value(json)?;
         assert!(manifest.review_priority.is_empty());
+        Ok(())
     }
 
     #[test]
@@ -161,7 +164,7 @@ mod tests {
     }
 
     #[test]
-    fn evidence_packet_review_priority_item_serializes() {
+    fn evidence_packet_review_priority_item_serializes() -> serde_json::Result<()> {
         let item = EvidencePacketReviewPriorityItem {
             rank: 1,
             path: "src/runtime/api/MarkdownObject.rs".to_string(),
@@ -174,12 +177,13 @@ mod tests {
             refs: vec!["sensors/tokmd/syntax.json#/receipts/0/review_signals/1".to_string()],
         };
 
-        let json = serde_json::to_value(&item).unwrap();
+        let json = serde_json::to_value(&item)?;
         assert_eq!(json["rank"], 1);
         assert_eq!(json["category"], "panic_seam");
         assert_eq!(
             json["refs"][0],
             "sensors/tokmd/syntax.json#/receipts/0/review_signals/1"
         );
+        Ok(())
     }
 }

@@ -121,8 +121,8 @@ proptest! {
         )
     ) {
         let map: BTreeMap<String, u64> = entries.into_iter().collect();
-        let json = serde_json::to_string(&map).expect("serialize");
-        let back: BTreeMap<String, u64> = serde_json::from_str(&json).expect("deserialize");
+        let json = serde_json::to_string(&map)?;
+        let back: BTreeMap<String, u64> = serde_json::from_str(&json)?;
         let keys_before: Vec<&String> = map.keys().collect();
         let keys_after: Vec<&String> = back.keys().collect();
         prop_assert_eq!(keys_before, keys_after, "BTreeMap key order not preserved through JSON roundtrip");
@@ -443,25 +443,25 @@ fn schema_versions_are_stable() {
 proptest! {
     #[test]
     fn lang_row_json_roundtrip_deterministic(row in arb_lang_row()) {
-        let json1 = serde_json::to_string(&row).expect("serialize");
-        let back: LangRow = serde_json::from_str(&json1).expect("deserialize");
-        let json2 = serde_json::to_string(&back).expect("re-serialize");
+        let json1 = serde_json::to_string(&row)?;
+        let back: LangRow = serde_json::from_str(&json1)?;
+        let json2 = serde_json::to_string(&back)?;
         prop_assert_eq!(&json1, &json2, "LangRow JSON roundtrip not deterministic");
     }
 
     #[test]
     fn module_row_json_roundtrip_deterministic(row in arb_module_row()) {
-        let json1 = serde_json::to_string(&row).expect("serialize");
-        let back: ModuleRow = serde_json::from_str(&json1).expect("deserialize");
-        let json2 = serde_json::to_string(&back).expect("re-serialize");
+        let json1 = serde_json::to_string(&row)?;
+        let back: ModuleRow = serde_json::from_str(&json1)?;
+        let json2 = serde_json::to_string(&back)?;
         prop_assert_eq!(&json1, &json2, "ModuleRow JSON roundtrip not deterministic");
     }
 
     #[test]
     fn file_row_json_roundtrip_deterministic(row in arb_file_row()) {
-        let json1 = serde_json::to_string(&row).expect("serialize");
-        let back: FileRow = serde_json::from_str(&json1).expect("deserialize");
-        let json2 = serde_json::to_string(&back).expect("re-serialize");
+        let json1 = serde_json::to_string(&row)?;
+        let back: FileRow = serde_json::from_str(&json1)?;
+        let json2 = serde_json::to_string(&back)?;
         prop_assert_eq!(&json1, &json2, "FileRow JSON roundtrip not deterministic");
     }
 
@@ -475,9 +475,9 @@ proptest! {
         avg_lines in 0usize..1_000,
     ) {
         let totals = Totals { code, lines, files, bytes, tokens, avg_lines };
-        let json1 = serde_json::to_string(&totals).expect("serialize");
-        let back: Totals = serde_json::from_str(&json1).expect("deserialize");
-        let json2 = serde_json::to_string(&back).expect("re-serialize");
+        let json1 = serde_json::to_string(&totals)?;
+        let back: Totals = serde_json::from_str(&json1)?;
+        let json2 = serde_json::to_string(&back)?;
         prop_assert_eq!(&json1, &json2, "Totals JSON roundtrip not deterministic");
     }
 }
@@ -487,7 +487,7 @@ proptest! {
 // =========================================================================
 
 #[test]
-fn btreemap_insertion_order_independent() {
+fn btreemap_insertion_order_independent() -> serde_json::Result<()> {
     let mut map_a: BTreeMap<String, usize> = BTreeMap::new();
     map_a.insert("zebra".into(), 1);
     map_a.insert("alpha".into(), 2);
@@ -505,10 +505,11 @@ fn btreemap_insertion_order_independent() {
         "BTreeMap must sort keys regardless of insertion order"
     );
 
-    let json_a = serde_json::to_string(&map_a).unwrap();
-    let json_b = serde_json::to_string(&map_b).unwrap();
+    let json_a = serde_json::to_string(&map_a)?;
+    let json_b = serde_json::to_string(&map_b)?;
     assert_eq!(
         json_a, json_b,
         "BTreeMap JSON must be identical regardless of insertion order"
     );
+    Ok(())
 }

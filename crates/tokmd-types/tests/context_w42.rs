@@ -50,13 +50,14 @@ fn context_file_row_full_policy_no_effective_tokens() {
 }
 
 #[test]
-fn context_file_row_head_tail_has_effective_tokens() {
+fn context_file_row_head_tail_has_effective_tokens() -> Result<(), Box<dyn std::error::Error>> {
     let mut row = make_context_file_row();
     row.policy = InclusionPolicy::HeadTail;
     row.effective_tokens = Some(300);
     row.policy_reason = Some("file exceeds cap".to_string());
     assert_eq!(row.effective_tokens, Some(300));
-    assert!(row.effective_tokens.unwrap() < row.tokens);
+    assert!(row.effective_tokens.ok_or("missing effective_tokens")? < row.tokens);
+    Ok(())
 }
 
 #[test]
@@ -71,42 +72,45 @@ fn context_file_row_skip_policy() {
 // ── Serde roundtrip for ContextFileRow ────────────────────────────────
 
 #[test]
-fn context_file_row_serde_roundtrip_full() {
+fn context_file_row_serde_roundtrip_full() -> serde_json::Result<()> {
     let row = make_context_file_row();
-    let json = serde_json::to_string(&row).unwrap();
-    let back: ContextFileRow = serde_json::from_str(&json).unwrap();
+    let json = serde_json::to_string(&row)?;
+    let back: ContextFileRow = serde_json::from_str(&json)?;
     assert_eq!(back.path, row.path);
     assert_eq!(back.tokens, row.tokens);
     assert_eq!(back.policy, InclusionPolicy::Full);
     assert!(back.effective_tokens.is_none());
+    Ok(())
 }
 
 #[test]
-fn context_file_row_serde_skips_empty_rank_reason() {
+fn context_file_row_serde_skips_empty_rank_reason() -> serde_json::Result<()> {
     let row = make_context_file_row();
-    let json = serde_json::to_string(&row).unwrap();
+    let json = serde_json::to_string(&row)?;
     assert!(
         !json.contains("rank_reason"),
         "empty rank_reason should be skipped: {json}"
     );
+    Ok(())
 }
 
 #[test]
-fn context_file_row_serde_skips_default_policy() {
+fn context_file_row_serde_skips_default_policy() -> serde_json::Result<()> {
     let row = make_context_file_row();
-    let json = serde_json::to_string(&row).unwrap();
+    let json = serde_json::to_string(&row)?;
     assert!(
         !json.contains("\"policy\""),
         "default Full policy should be skipped: {json}"
     );
+    Ok(())
 }
 
 #[test]
-fn context_file_row_serde_includes_non_default_policy() {
+fn context_file_row_serde_includes_non_default_policy() -> serde_json::Result<()> {
     let mut row = make_context_file_row();
     row.policy = InclusionPolicy::HeadTail;
     row.effective_tokens = Some(250);
-    let json = serde_json::to_string(&row).unwrap();
+    let json = serde_json::to_string(&row)?;
     assert!(
         json.contains("\"head_tail\""),
         "non-default policy should be present: {json}"
@@ -115,23 +119,25 @@ fn context_file_row_serde_includes_non_default_policy() {
         json.contains("\"effective_tokens\""),
         "effective_tokens should be present: {json}"
     );
+    Ok(())
 }
 
 #[test]
-fn context_file_row_serde_with_classifications() {
+fn context_file_row_serde_with_classifications() -> serde_json::Result<()> {
     let mut row = make_context_file_row();
     row.classifications = vec![FileClassification::Lockfile, FileClassification::DataBlob];
-    let json = serde_json::to_string(&row).unwrap();
-    let back: ContextFileRow = serde_json::from_str(&json).unwrap();
+    let json = serde_json::to_string(&row)?;
+    let back: ContextFileRow = serde_json::from_str(&json)?;
     assert_eq!(back.classifications.len(), 2);
     assert!(back.classifications.contains(&FileClassification::Lockfile));
     assert!(back.classifications.contains(&FileClassification::DataBlob));
+    Ok(())
 }
 
 // ── FileClassification serde ──────────────────────────────────────────
 
 #[test]
-fn file_classification_serde_roundtrip_all_variants() {
+fn file_classification_serde_roundtrip_all_variants() -> serde_json::Result<()> {
     let variants = [
         FileClassification::Generated,
         FileClassification::Fixture,
@@ -142,28 +148,30 @@ fn file_classification_serde_roundtrip_all_variants() {
         FileClassification::Sourcemap,
     ];
     for variant in variants {
-        let json = serde_json::to_string(&variant).unwrap();
-        let back: FileClassification = serde_json::from_str(&json).unwrap();
+        let json = serde_json::to_string(&variant)?;
+        let back: FileClassification = serde_json::from_str(&json)?;
         assert_eq!(back, variant, "roundtrip failed for {:?}", variant);
     }
+    Ok(())
 }
 
 #[test]
-fn file_classification_uses_snake_case() {
+fn file_classification_uses_snake_case() -> serde_json::Result<()> {
     assert_eq!(
-        serde_json::to_string(&FileClassification::DataBlob).unwrap(),
+        serde_json::to_string(&FileClassification::DataBlob)?,
         "\"data_blob\""
     );
     assert_eq!(
-        serde_json::to_string(&FileClassification::Generated).unwrap(),
+        serde_json::to_string(&FileClassification::Generated)?,
         "\"generated\""
     );
+    Ok(())
 }
 
 // ── InclusionPolicy serde ─────────────────────────────────────────────
 
 #[test]
-fn inclusion_policy_serde_roundtrip_all_variants() {
+fn inclusion_policy_serde_roundtrip_all_variants() -> serde_json::Result<()> {
     let variants = [
         InclusionPolicy::Full,
         InclusionPolicy::HeadTail,
@@ -171,10 +179,11 @@ fn inclusion_policy_serde_roundtrip_all_variants() {
         InclusionPolicy::Skip,
     ];
     for variant in variants {
-        let json = serde_json::to_string(&variant).unwrap();
-        let back: InclusionPolicy = serde_json::from_str(&json).unwrap();
+        let json = serde_json::to_string(&variant)?;
+        let back: InclusionPolicy = serde_json::from_str(&json)?;
         assert_eq!(back, variant, "roundtrip failed for {:?}", variant);
     }
+    Ok(())
 }
 
 #[test]
@@ -204,14 +213,15 @@ fn token_estimation_from_bytes_invariant() {
 }
 
 #[test]
-fn token_estimation_serde_roundtrip() {
+fn token_estimation_serde_roundtrip() -> serde_json::Result<()> {
     let est = TokenEstimationMeta::from_bytes(8000, 4.0);
-    let json = serde_json::to_string(&est).unwrap();
-    let back: TokenEstimationMeta = serde_json::from_str(&json).unwrap();
+    let json = serde_json::to_string(&est)?;
+    let back: TokenEstimationMeta = serde_json::from_str(&json)?;
     assert_eq!(back.source_bytes, 8000);
     assert_eq!(back.tokens_est, est.tokens_est);
     assert_eq!(back.tokens_min, est.tokens_min);
     assert_eq!(back.tokens_max, est.tokens_max);
+    Ok(())
 }
 
 #[test]
@@ -241,18 +251,19 @@ fn token_audit_zero_output_bytes() {
 }
 
 #[test]
-fn token_audit_serde_roundtrip() {
+fn token_audit_serde_roundtrip() -> serde_json::Result<()> {
     let audit = TokenAudit::from_output(10_000, 9_000);
-    let json = serde_json::to_string(&audit).unwrap();
-    let back: TokenAudit = serde_json::from_str(&json).unwrap();
+    let json = serde_json::to_string(&audit)?;
+    let back: TokenAudit = serde_json::from_str(&json)?;
     assert_eq!(back.output_bytes, 10_000);
     assert_eq!(back.overhead_bytes, 1_000);
+    Ok(())
 }
 
 // ── PolicyExcludedFile serde ──────────────────────────────────────────
 
 #[test]
-fn policy_excluded_file_serde_roundtrip() {
+fn policy_excluded_file_serde_roundtrip() -> serde_json::Result<()> {
     let pef = PolicyExcludedFile {
         path: "vendor/big.js".to_string(),
         original_tokens: 50_000,
@@ -260,40 +271,43 @@ fn policy_excluded_file_serde_roundtrip() {
         reason: "vendored file exceeds cap".to_string(),
         classifications: vec![FileClassification::Vendored],
     };
-    let json = serde_json::to_string(&pef).unwrap();
-    let back: PolicyExcludedFile = serde_json::from_str(&json).unwrap();
+    let json = serde_json::to_string(&pef)?;
+    let back: PolicyExcludedFile = serde_json::from_str(&json)?;
     assert_eq!(back.path, "vendor/big.js");
     assert_eq!(back.original_tokens, 50_000);
     assert_eq!(back.policy, InclusionPolicy::Skip);
     assert_eq!(back.classifications, vec![FileClassification::Vendored]);
+    Ok(())
 }
 
 // ── SmartExcludedFile serde ───────────────────────────────────────────
 
 #[test]
-fn smart_excluded_file_serde_roundtrip() {
+fn smart_excluded_file_serde_roundtrip() -> serde_json::Result<()> {
     let sef = SmartExcludedFile {
         path: "Cargo.lock".to_string(),
         reason: "lockfile".to_string(),
         tokens: 10_000,
     };
-    let json = serde_json::to_string(&sef).unwrap();
-    let back: SmartExcludedFile = serde_json::from_str(&json).unwrap();
+    let json = serde_json::to_string(&sef)?;
+    let back: SmartExcludedFile = serde_json::from_str(&json)?;
     assert_eq!(back.path, "Cargo.lock");
     assert_eq!(back.reason, "lockfile");
     assert_eq!(back.tokens, 10_000);
+    Ok(())
 }
 
 // ── ContextExcludedPath serde ─────────────────────────────────────────
 
 #[test]
-fn context_excluded_path_serde_roundtrip() {
+fn context_excluded_path_serde_roundtrip() -> serde_json::Result<()> {
     let cep = ContextExcludedPath {
         path: "target/debug".to_string(),
         reason: "build output".to_string(),
     };
-    let json = serde_json::to_string(&cep).unwrap();
-    let back: ContextExcludedPath = serde_json::from_str(&json).unwrap();
+    let json = serde_json::to_string(&cep)?;
+    let back: ContextExcludedPath = serde_json::from_str(&json)?;
     assert_eq!(back.path, "target/debug");
     assert_eq!(back.reason, "build output");
+    Ok(())
 }

@@ -53,7 +53,7 @@ fn make_scan_args() -> ScanArgs {
 }
 
 #[test]
-fn lang_receipt_roundtrip() {
+fn lang_receipt_roundtrip() -> serde_json::Result<()> {
     let receipt = LangReceipt {
         schema_version: SCHEMA_VERSION,
         generated_at_ms: 12345,
@@ -92,17 +92,18 @@ fn lang_receipt_roundtrip() {
         },
     };
 
-    let json = serde_json::to_string(&receipt).unwrap();
-    let back: LangReceipt = serde_json::from_str(&json).unwrap();
+    let json = serde_json::to_string(&receipt)?;
+    let back: LangReceipt = serde_json::from_str(&json)?;
     assert_eq!(back.schema_version, SCHEMA_VERSION);
     assert_eq!(back.mode, "lang");
     assert_eq!(back.report.rows.len(), 1);
     assert_eq!(back.report.rows[0].lang, "Rust");
     assert_eq!(back.report.total.code, 1000);
+    Ok(())
 }
 
 #[test]
-fn lang_receipt_json_has_flattened_report() {
+fn lang_receipt_json_has_flattened_report() -> serde_json::Result<()> {
     let receipt = LangReceipt {
         schema_version: SCHEMA_VERSION,
         generated_at_ms: 1,
@@ -133,13 +134,14 @@ fn lang_receipt_json_has_flattened_report() {
         },
     };
 
-    let v: Value = serde_json::to_value(receipt).unwrap();
+    let v: Value = serde_json::to_value(receipt)?;
     // `rows` should be at top level due to #[serde(flatten)]
     assert!(
         v.get("rows").is_some(),
         "rows should be flattened to top level"
     );
     assert!(v.get("total").is_some(), "total should be flattened");
+    Ok(())
 }
 
 // =============================================================================
@@ -147,7 +149,7 @@ fn lang_receipt_json_has_flattened_report() {
 // =============================================================================
 
 #[test]
-fn module_receipt_roundtrip() {
+fn module_receipt_roundtrip() -> serde_json::Result<()> {
     let receipt = ModuleReceipt {
         schema_version: SCHEMA_VERSION,
         generated_at_ms: 99,
@@ -188,10 +190,11 @@ fn module_receipt_roundtrip() {
         },
     };
 
-    let json = serde_json::to_string(&receipt).unwrap();
-    let back: ModuleReceipt = serde_json::from_str(&json).unwrap();
+    let json = serde_json::to_string(&receipt)?;
+    let back: ModuleReceipt = serde_json::from_str(&json)?;
     assert_eq!(back.mode, "module");
     assert_eq!(back.report.rows[0].module, "src");
+    Ok(())
 }
 
 // =============================================================================
@@ -199,7 +202,7 @@ fn module_receipt_roundtrip() {
 // =============================================================================
 
 #[test]
-fn export_receipt_roundtrip() {
+fn export_receipt_roundtrip() -> serde_json::Result<()> {
     let receipt = ExportReceipt {
         schema_version: SCHEMA_VERSION,
         generated_at_ms: 42,
@@ -238,12 +241,13 @@ fn export_receipt_roundtrip() {
         },
     };
 
-    let json = serde_json::to_string(&receipt).unwrap();
-    let back: ExportReceipt = serde_json::from_str(&json).unwrap();
+    let json = serde_json::to_string(&receipt)?;
+    let back: ExportReceipt = serde_json::from_str(&json)?;
     assert_eq!(back.mode, "export");
     assert_eq!(back.data.rows.len(), 1);
     assert_eq!(back.data.rows[0].path, "src/main.rs");
     assert_eq!(back.data.rows[0].kind, FileKind::Parent);
+    Ok(())
 }
 
 // =============================================================================
@@ -251,7 +255,7 @@ fn export_receipt_roundtrip() {
 // =============================================================================
 
 #[test]
-fn diff_receipt_roundtrip() {
+fn diff_receipt_roundtrip() -> serde_json::Result<()> {
     let receipt = DiffReceipt {
         schema_version: SCHEMA_VERSION,
         generated_at_ms: 7,
@@ -296,13 +300,14 @@ fn diff_receipt_roundtrip() {
         },
     };
 
-    let json = serde_json::to_string(&receipt).unwrap();
-    let back: DiffReceipt = serde_json::from_str(&json).unwrap();
+    let json = serde_json::to_string(&receipt)?;
+    let back: DiffReceipt = serde_json::from_str(&json)?;
     assert_eq!(back.mode, "diff");
     assert_eq!(back.from_source, "v1.0");
     assert_eq!(back.to_source, "v2.0");
     assert_eq!(back.diff_rows[0].delta_code, 100);
     assert_eq!(back.totals.delta_tokens, 1250);
+    Ok(())
 }
 
 // =============================================================================
@@ -310,7 +315,7 @@ fn diff_receipt_roundtrip() {
 // =============================================================================
 
 #[test]
-fn scan_args_excluded_redacted_skips_when_false() {
+fn scan_args_excluded_redacted_skips_when_false() -> serde_json::Result<()> {
     let args = ScanArgs {
         paths: vec![".".to_string()],
         excluded: vec!["secret_dir".to_string()],
@@ -324,16 +329,17 @@ fn scan_args_excluded_redacted_skips_when_false() {
         treat_doc_strings_as_comments: false,
     };
 
-    let json = serde_json::to_string(&args).unwrap();
+    let json = serde_json::to_string(&args)?;
     // excluded_redacted should be skipped when false
     assert!(
         !json.contains("excluded_redacted"),
         "excluded_redacted should be skipped via skip_serializing_if"
     );
+    Ok(())
 }
 
 #[test]
-fn scan_args_excluded_redacted_present_when_true() {
+fn scan_args_excluded_redacted_present_when_true() -> serde_json::Result<()> {
     let args = ScanArgs {
         paths: vec![".".to_string()],
         excluded: vec![],
@@ -347,8 +353,9 @@ fn scan_args_excluded_redacted_present_when_true() {
         treat_doc_strings_as_comments: false,
     };
 
-    let json = serde_json::to_string(&args).unwrap();
+    let json = serde_json::to_string(&args)?;
     assert!(json.contains("excluded_redacted"));
+    Ok(())
 }
 
 // =============================================================================
@@ -393,7 +400,7 @@ fn token_estimation_one_byte() {
 }
 
 #[test]
-fn token_estimation_serde_with_aliases() {
+fn token_estimation_serde_with_aliases() -> serde_json::Result<()> {
     // Verify that tokens_low alias maps to tokens_max
     let json = json!({
         "bytes_per_token_est": 4.0,
@@ -404,10 +411,11 @@ fn token_estimation_serde_with_aliases() {
         "tokens_low": 300,
         "source_bytes": 800
     });
-    let est: TokenEstimationMeta = serde_json::from_value(json).unwrap();
+    let est: TokenEstimationMeta = serde_json::from_value(json)?;
     assert_eq!(est.tokens_min, 100);
     assert_eq!(est.tokens_est, 200);
     assert_eq!(est.tokens_max, 300);
+    Ok(())
 }
 
 // =============================================================================
@@ -476,7 +484,7 @@ fn risk_level_display_all_variants() {
 }
 
 #[test]
-fn gate_status_serde_all_variants() {
+fn gate_status_serde_all_variants() -> serde_json::Result<()> {
     let variants = [
         (GateStatus::Pass, "\"pass\""),
         (GateStatus::Warn, "\"warn\""),
@@ -485,30 +493,32 @@ fn gate_status_serde_all_variants() {
         (GateStatus::Pending, "\"pending\""),
     ];
     for (variant, expected) in variants {
-        let json = serde_json::to_string(&variant).unwrap();
+        let json = serde_json::to_string(&variant)?;
         assert_eq!(json, expected);
-        let back: GateStatus = serde_json::from_str(&json).unwrap();
+        let back: GateStatus = serde_json::from_str(&json)?;
         assert_eq!(back, variant);
     }
+    Ok(())
 }
 
 #[test]
-fn trend_direction_serde_all_variants() {
+fn trend_direction_serde_all_variants() -> serde_json::Result<()> {
     let variants = [
         (TrendDirection::Improving, "\"improving\""),
         (TrendDirection::Stable, "\"stable\""),
         (TrendDirection::Degrading, "\"degrading\""),
     ];
     for (variant, expected) in variants {
-        let json = serde_json::to_string(&variant).unwrap();
+        let json = serde_json::to_string(&variant)?;
         assert_eq!(json, expected);
-        let back: TrendDirection = serde_json::from_str(&json).unwrap();
+        let back: TrendDirection = serde_json::from_str(&json)?;
         assert_eq!(back, variant);
     }
+    Ok(())
 }
 
 #[test]
-fn complexity_indicator_serde_all_variants() {
+fn complexity_indicator_serde_all_variants() -> serde_json::Result<()> {
     let variants = [
         (ComplexityIndicator::Low, "\"low\""),
         (ComplexityIndicator::Medium, "\"medium\""),
@@ -516,13 +526,14 @@ fn complexity_indicator_serde_all_variants() {
         (ComplexityIndicator::Critical, "\"critical\""),
     ];
     for (variant, expected) in variants {
-        let json = serde_json::to_string(&variant).unwrap();
+        let json = serde_json::to_string(&variant)?;
         assert_eq!(json, expected);
     }
+    Ok(())
 }
 
 #[test]
-fn warning_type_serde_all_variants() {
+fn warning_type_serde_all_variants() -> serde_json::Result<()> {
     let variants = [
         WarningType::LargeFile,
         WarningType::HighChurn,
@@ -531,27 +542,29 @@ fn warning_type_serde_all_variants() {
         WarningType::BusFactor,
     ];
     for variant in variants {
-        let json = serde_json::to_string(&variant).unwrap();
-        let back: WarningType = serde_json::from_str(&json).unwrap();
+        let json = serde_json::to_string(&variant)?;
+        let back: WarningType = serde_json::from_str(&json)?;
         assert_eq!(back, variant);
     }
+    Ok(())
 }
 
 #[test]
-fn evidence_source_serde_all_variants() {
+fn evidence_source_serde_all_variants() -> serde_json::Result<()> {
     let variants = [
         (EvidenceSource::CiArtifact, "\"ci_artifact\""),
         (EvidenceSource::Cached, "\"cached\""),
         (EvidenceSource::RanLocal, "\"ran_local\""),
     ];
     for (variant, expected) in variants {
-        let json = serde_json::to_string(&variant).unwrap();
+        let json = serde_json::to_string(&variant)?;
         assert_eq!(json, expected);
     }
+    Ok(())
 }
 
 #[test]
-fn commit_match_serde_all_variants() {
+fn commit_match_serde_all_variants() -> serde_json::Result<()> {
     let variants = [
         (CommitMatch::Exact, "\"exact\""),
         (CommitMatch::Partial, "\"partial\""),
@@ -559,9 +572,10 @@ fn commit_match_serde_all_variants() {
         (CommitMatch::Unknown, "\"unknown\""),
     ];
     for (variant, expected) in variants {
-        let json = serde_json::to_string(&variant).unwrap();
+        let json = serde_json::to_string(&variant)?;
         assert_eq!(json, expected);
     }
+    Ok(())
 }
 
 // =============================================================================
@@ -607,7 +621,7 @@ fn trend_comparison_default() {
 // =============================================================================
 
 #[test]
-fn artifact_entry_serde_roundtrip() {
+fn artifact_entry_serde_roundtrip() -> Result<(), Box<dyn std::error::Error>> {
     let entry = ArtifactEntry {
         name: "receipt.json".to_string(),
         path: "output/receipt.json".to_string(),
@@ -618,14 +632,15 @@ fn artifact_entry_serde_roundtrip() {
             hash: "abc123".to_string(),
         }),
     };
-    let json = serde_json::to_string(&entry).unwrap();
-    let back: ArtifactEntry = serde_json::from_str(&json).unwrap();
+    let json = serde_json::to_string(&entry)?;
+    let back: ArtifactEntry = serde_json::from_str(&json)?;
     assert_eq!(back.name, "receipt.json");
-    assert_eq!(back.hash.unwrap().algo, "blake3");
+    assert_eq!(back.hash.ok_or("missing hash")?.algo, "blake3");
+    Ok(())
 }
 
 #[test]
-fn artifact_entry_hash_optional_skip() {
+fn artifact_entry_hash_optional_skip() -> serde_json::Result<()> {
     let entry = ArtifactEntry {
         name: "f.txt".to_string(),
         path: "f.txt".to_string(),
@@ -633,8 +648,9 @@ fn artifact_entry_hash_optional_skip() {
         bytes: 1,
         hash: None,
     };
-    let json = serde_json::to_string(&entry).unwrap();
+    let json = serde_json::to_string(&entry)?;
     assert!(!json.contains("hash"), "hash should be skipped when None");
+    Ok(())
 }
 
 // =============================================================================
@@ -642,7 +658,7 @@ fn artifact_entry_hash_optional_skip() {
 // =============================================================================
 
 #[test]
-fn cockpit_receipt_full_roundtrip_with_trend() {
+fn cockpit_receipt_full_roundtrip_with_trend() -> Result<(), Box<dyn std::error::Error>> {
     let receipt = CockpitReceipt {
         schema_version: COCKPIT_SCHEMA_VERSION,
         mode: "cockpit".to_string(),
@@ -736,14 +752,18 @@ fn cockpit_receipt_full_roundtrip_with_trend() {
         }),
     };
 
-    let json = serde_json::to_string_pretty(&receipt).unwrap();
-    let back: CockpitReceipt = serde_json::from_str(&json).unwrap();
+    let json = serde_json::to_string_pretty(&receipt)?;
+    let back: CockpitReceipt = serde_json::from_str(&json)?;
     assert_eq!(back.schema_version, COCKPIT_SCHEMA_VERSION);
     assert_eq!(back.head_ref, "feat-branch");
     assert!(back.trend.is_some());
-    let trend = back.trend.unwrap();
+    let trend = back.trend.ok_or("missing trend")?;
     assert!(trend.baseline_available);
-    assert_eq!(trend.health.unwrap().direction, TrendDirection::Improving);
+    assert_eq!(
+        trend.health.ok_or("missing health")?.direction,
+        TrendDirection::Improving
+    );
+    Ok(())
 }
 
 // =============================================================================
@@ -767,19 +787,20 @@ fn file_classification_ord_stable() {
 // =============================================================================
 
 #[test]
-fn capability_state_snake_case() {
+fn capability_state_snake_case() -> serde_json::Result<()> {
     assert_eq!(
-        serde_json::to_string(&CapabilityState::Available).unwrap(),
+        serde_json::to_string(&CapabilityState::Available)?,
         "\"available\""
     );
     assert_eq!(
-        serde_json::to_string(&CapabilityState::Skipped).unwrap(),
+        serde_json::to_string(&CapabilityState::Skipped)?,
         "\"skipped\""
     );
     assert_eq!(
-        serde_json::to_string(&CapabilityState::Unavailable).unwrap(),
+        serde_json::to_string(&CapabilityState::Unavailable)?,
         "\"unavailable\""
     );
+    Ok(())
 }
 
 // =============================================================================
@@ -787,7 +808,7 @@ fn capability_state_snake_case() {
 // =============================================================================
 
 #[test]
-fn commit_intent_kind_all_variants_roundtrip() {
+fn commit_intent_kind_all_variants_roundtrip() -> serde_json::Result<()> {
     let variants = [
         CommitIntentKind::Feat,
         CommitIntentKind::Fix,
@@ -803,8 +824,9 @@ fn commit_intent_kind_all_variants_roundtrip() {
         CommitIntentKind::Other,
     ];
     for variant in variants {
-        let json = serde_json::to_string(&variant).unwrap();
-        let back: CommitIntentKind = serde_json::from_str(&json).unwrap();
+        let json = serde_json::to_string(&variant)?;
+        let back: CommitIntentKind = serde_json::from_str(&json)?;
         assert_eq!(back, variant);
     }
+    Ok(())
 }
