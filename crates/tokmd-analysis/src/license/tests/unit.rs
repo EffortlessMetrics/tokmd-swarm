@@ -275,6 +275,8 @@ fn small_max_file_bytes_may_miss_license_phrases() -> anyhow::Result<()> {
     };
 
     let files = vec![PathBuf::from("LICENSE")];
+    let full = build_license_report(dir.path(), &files, &default_limits())?;
+    assert_eq!(full.effective.as_deref(), Some("MIT"));
     let report = build_license_report(dir.path(), &files, &limits)?;
 
     // With only 10 bytes read, the license phrase is truncated

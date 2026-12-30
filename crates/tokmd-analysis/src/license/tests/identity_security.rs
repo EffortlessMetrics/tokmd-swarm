@@ -283,6 +283,7 @@ fn multiple_license_files_have_distinct_source_paths() -> anyhow::Result<()> {
     let mut unique = paths.clone();
     unique.sort();
     unique.dedup();
+    assert_eq!(unique, ["LICENSE-APACHE", "LICENSE-MIT"]);
     assert_eq!(
         paths.len(),
         unique.len(),
@@ -393,6 +394,12 @@ fn empty_file_list_with_populated_root_yields_empty_report() -> anyhow::Result<(
         "[package]\nlicense = \"MIT\"\n",
     )?;
 
+    let selected = build_license_report(
+        dir.path(),
+        &[PathBuf::from("Cargo.toml")],
+        &default_limits(),
+    )?;
+    assert_eq!(selected.effective.as_deref(), Some("MIT"));
     let report = build_license_report(dir.path(), &[], &default_limits())?;
     assert!(report.findings.is_empty());
     assert!(report.effective.is_none());

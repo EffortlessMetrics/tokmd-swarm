@@ -376,11 +376,13 @@ fn serde_roundtrip_full_report() -> anyhow::Result<()> {
     fs::write(dir.path().join("LICENSE"), mit_text)?;
     let files = vec![PathBuf::from("Cargo.toml"), PathBuf::from("LICENSE")];
     let report = build_license_report(dir.path(), &files, &default_limits())?;
+    assert_eq!(report.findings.len(), files.len());
 
     let json = serde_json::to_string(&report)?;
     let rt: LicenseReport = serde_json::from_str(&json)?;
     assert_eq!(rt.findings.len(), report.findings.len());
     assert_eq!(rt.effective, report.effective);
+    assert_eq!(serde_json::to_string(&rt)?, json);
     Ok(())
 }
 
@@ -394,6 +396,7 @@ fn deterministic_across_calls() -> anyhow::Result<()> {
     fs::write(dir.path().join("LICENSE"), mit_text)?;
     let files = vec![PathBuf::from("LICENSE")];
     let r1 = build_license_report(dir.path(), &files, &default_limits())?;
+    assert_eq!(r1.findings.len(), files.len());
     let r2 = build_license_report(dir.path(), &files, &default_limits())?;
     let j1 = serde_json::to_string(&r1)?;
     let j2 = serde_json::to_string(&r2)?;

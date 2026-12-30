@@ -379,9 +379,9 @@ fn given_binary_content_in_license_then_no_crash() -> anyhow::Result<()> {
     let binary: Vec<u8> = (0..256).map(|i| i as u8).collect();
     fs::write(dir.path().join("LICENSE"), &binary)?;
     let files = vec![PathBuf::from("LICENSE")];
-    // Should not panic
-    let result = build_license_report(dir.path(), &files, &default_limits());
-    assert!(result.is_ok());
+    let report = build_license_report(dir.path(), &files, &default_limits())?;
+    assert!(report.findings.is_empty());
+    assert!(report.effective.is_none());
     Ok(())
 }
 

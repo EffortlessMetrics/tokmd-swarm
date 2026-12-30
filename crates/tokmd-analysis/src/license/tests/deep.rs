@@ -572,6 +572,18 @@ fn zero_byte_license_file_no_findings() -> anyhow::Result<()> {
 #[test]
 fn gpl_text_without_later_version_does_not_match_agpl() -> anyhow::Result<()> {
     let dir = tempdir()?;
+    let files = vec![PathBuf::from("LICENSE")];
+    fs::write(
+        dir.path().join("LICENSE"),
+        "GNU General Public License\nVersion 3, 29 June 2007",
+    )?;
+    let without_later = build_license_report(dir.path(), &files, &default_limits())?;
+    assert!(matches!(
+        without_later.effective.as_deref(),
+        Some("GPL-3.0-only" | "GPL-3.0-or-later")
+    ));
+
+    // The extra phrase also occurs in AGPL. GPL still has the stronger match.
     fs::write(
         dir.path().join("LICENSE"),
         "GNU General Public License\n\
@@ -582,8 +594,8 @@ fn gpl_text_without_later_version_does_not_match_agpl() -> anyhow::Result<()> {
          You may redistribute under version 3 or any later version.",
     )?;
 
-    let files = vec![PathBuf::from("LICENSE")];
     let report = build_license_report(dir.path(), &files, &default_limits())?;
+    assert_eq!(report.effective.as_deref(), Some("GPL-3.0-or-later"));
 
     assert!(
         !report
@@ -729,6 +741,7 @@ fn json_serialization_is_deterministic() -> anyhow::Result<()> {
 
     let files = vec![PathBuf::from("Cargo.toml"), PathBuf::from("LICENSE")];
     let r1 = build_license_report(dir.path(), &files, &default_limits())?;
+    assert_eq!(r1.findings.len(), files.len());
     let r2 = build_license_report(dir.path(), &files, &default_limits())?;
 
     let json1 = serde_json::to_string(&r1)?;

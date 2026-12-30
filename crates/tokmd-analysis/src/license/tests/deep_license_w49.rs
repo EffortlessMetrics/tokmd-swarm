@@ -218,6 +218,7 @@ fn serde_roundtrip_preserves_all_fields() -> anyhow::Result<()> {
         assert_eq!(orig.spdx, rt.spdx);
         assert!((orig.confidence - rt.confidence).abs() < f32::EPSILON);
         assert_eq!(orig.source_path, rt.source_path);
+        assert_eq!(orig.source_kind, rt.source_kind);
     }
     Ok(())
 }
