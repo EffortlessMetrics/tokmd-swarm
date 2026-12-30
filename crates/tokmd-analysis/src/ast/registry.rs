@@ -341,7 +341,8 @@ mod tests {
         SyntaxParseOptions, SyntaxParseStatus, parse_syntax_receipt, syntax_capabilities,
         syntax_capability_for_path,
     };
-    use serde_json::json;
+    use anyhow::{Context, Result};
+    use serde_json::Value;
 
     #[test]
     fn registry_locks_supported_parsers_and_extensions() {
@@ -452,7 +453,7 @@ mod tests {
     }
 
     #[test]
-    fn extracts_typescript_review_facts_from_native_boundary_fixture() {
+    fn extracts_typescript_review_facts_from_native_boundary_fixture() -> Result<()> {
         let receipt = parse_syntax_receipt(
             "src/runtime/native_boundary.ts",
             include_str!("../../../../fixtures/syntax/typescript/native_boundary.ts"),
@@ -463,10 +464,10 @@ mod tests {
         assert_eq!(receipt.status, SyntaxParseStatus::Complete);
         let symbol_names = value["symbols"]
             .as_array()
-            .unwrap()
+            .context("TypeScript symbols")?
             .iter()
-            .filter_map(|entry| entry["name"].as_str())
-            .collect::<Vec<_>>();
+            .map(|entry| entry["name"].as_str().context("TypeScript symbol name"))
+            .collect::<Result<Vec<_>>>()?;
         for expected in ["bindNative", "loadPlugin", "RuntimeBridge", "main"] {
             assert!(symbol_names.contains(&expected), "{expected}");
         }
@@ -526,6 +527,7 @@ mod tests {
                 .iter()
                 .any(|entry| entry["kind"] == "entrypoint")
         );
+        Ok(())
     }
 
     #[test]
@@ -563,7 +565,7 @@ mod tests {
     }
 
     #[test]
-    fn extracts_rust_review_facts_from_panic_seam_fixture() {
+    fn extracts_rust_review_facts_from_panic_seam_fixture() -> Result<()> {
         let receipt = parse_syntax_receipt(
             "src/runtime/panic_seams.rs",
             include_str!("../../../../fixtures/syntax/rust/panic_seams.rs"),
@@ -621,35 +623,36 @@ mod tests {
             );
         }
 
-        let summary = value["panic_seam_summary"].as_object().expect("summary");
-        assert!(
-            summary["entries"]
-                .as_array()
-                .is_some_and(|entries| !entries.is_empty())
-        );
-        assert!(
-            summary["entries"]
-                .as_array()
-                .unwrap()
-                .iter()
-                .any(|entry| entry["guard_status"] == "guarded" && entry["kind"] == "indexing")
-        );
-        assert!(summary["entries"].as_array().unwrap().iter().any(|entry| {
-            entry["kind"] == "assert_macro"
-                && entry["entry_symbol"] == "ffi_entry"
-                && entry["input_source"] == "js_arg_suspect"
+        let summary = value["panic_seam_summary"]
+            .as_object()
+            .context("Rust panic seam summary")?;
+        let entries = summary
+            .get("entries")
+            .and_then(Value::as_array)
+            .context("Rust panic seam entries")?;
+        assert!(!entries.is_empty());
+        assert!(entries.iter().any(|entry| {
+            entry.get("guard_status").and_then(Value::as_str) == Some("guarded")
+                && entry.get("kind").and_then(Value::as_str) == Some("indexing")
         }));
+        assert!(entries.iter().any(|entry| {
+            entry.get("kind").and_then(Value::as_str) == Some("assert_macro")
+                && entry.get("entry_symbol").and_then(Value::as_str) == Some("ffi_entry")
+                && entry.get("input_source").and_then(Value::as_str) == Some("js_arg_suspect")
+        }));
+        let unguarded = entries
+            .iter()
+            .filter(|entry| entry.get("guard_status").and_then(Value::as_str) == Some("unguarded"))
+            .count();
+        assert!(unguarded > 0);
         assert_eq!(
-            summary["counts"]["unguarded"].as_u64(),
-            Some(
-                summary["entries"]
-                    .as_array()
-                    .unwrap()
-                    .iter()
-                    .filter(|entry| entry["guard_status"] == "unguarded")
-                    .count() as u64
-            )
+            summary
+                .get("counts")
+                .and_then(|counts| counts.get("unguarded"))
+                .and_then(Value::as_u64),
+            Some(unguarded as u64)
         );
+        Ok(())
     }
 
     #[test]
@@ -715,7 +718,7 @@ mod tests {
     }
 
     #[test]
-    fn normalizes_review_signals_across_supported_languages() {
+    fn normalizes_review_signals_across_supported_languages() -> Result<()> {
         let cases = [
             (
                 "src/runtime/native_boundary.ts",
@@ -752,14 +755,20 @@ mod tests {
         for (path, source, expected_categories) in cases {
             let receipt = parse_syntax_receipt(path, source, SyntaxParseOptions::default());
             let value = receipt.to_value();
-            let review_signals = value["review_signals"].as_array().unwrap();
-            assert!(!review_signals.is_empty(), "{path}");
+            let review_signals = value["review_signals"]
+                .as_array()
+                .with_context(|| format!("review signals for {path}"))?;
+            let first = review_signals
+                .first()
+                .with_context(|| format!("no signals for {path}"))?;
             assert_eq!(
-                review_signals[0]["severity"], "high",
+                first.get("severity").and_then(Value::as_str),
+                Some("high"),
                 "highest-priority signal should sort first for {path}"
             );
             assert_eq!(
-                review_signals[0]["score"], 90,
+                first.get("score").and_then(Value::as_u64),
+                Some(90),
                 "highest-priority score should sort first for {path}"
             );
 
@@ -767,40 +776,68 @@ mod tests {
                 assert!(
                     review_signals
                         .iter()
-                        .any(|entry| entry["category"] == category),
-                    "{path} missing {category}: {}",
-                    serde_json::to_string_pretty(&review_signals).unwrap()
+                        .any(
+                            |entry| entry.get("category").and_then(Value::as_str) == Some(category)
+                        ),
+                    "{path} missing {category} in {review_signals:#?}"
                 );
             }
         }
+        Ok(())
+    }
+
+    fn review_signals(receipt: &Value) -> Result<&[Value]> {
+        let signals = receipt
+            .get("review_signals")
+            .and_then(Value::as_array)
+            .context("expected review signals")?;
+        for signal in signals {
+            anyhow::ensure!(
+                signal.get("kind").is_some_and(Value::is_string),
+                "missing kind in {signal}"
+            );
+            anyhow::ensure!(
+                signal.get("test_context").is_none_or(Value::is_boolean),
+                "invalid test context in {signal}"
+            );
+        }
+        Ok(signals)
     }
 
     #[test]
-    fn deprioritizes_test_assertion_noise_for_panic_review_ranking() {
+    fn deprioritizes_test_assertion_noise_for_panic_review_ranking() -> Result<()> {
         let mixed = parse_syntax_receipt(
             "src/runtime/mixed_panic_and_tests.rs",
             include_str!("../../../../fixtures/syntax/rust/mixed_panic_and_tests.rs"),
             SyntaxParseOptions::default(),
         );
         let mixed_value = mixed.to_value();
-        let mixed_signals = mixed_value["review_signals"].as_array().unwrap();
-        assert_eq!(mixed_signals[0]["category"], "panic_seam");
-        assert_ne!(mixed_signals[0]["kind"], "assert_macro");
-        assert_eq!(mixed_signals[0]["score"], 90);
+        let mixed_signals = review_signals(&mixed_value)?;
+        let first = mixed_signals.first().context("mixed fixture top signal")?;
+        assert_eq!(
+            first.get("category").and_then(Value::as_str),
+            Some("panic_seam")
+        );
+        assert_ne!(
+            first.get("kind").and_then(Value::as_str),
+            Some("assert_macro")
+        );
+        assert_eq!(first.get("score").and_then(Value::as_u64), Some(90));
 
         let test_assert_index = mixed_signals
             .iter()
-            .position(|signal| signal["kind"] == "assert_macro" && signal["test_context"] == true)
-            .expect("test assertion signal");
+            .position(|signal| {
+                signal.get("kind").and_then(Value::as_str) == Some("assert_macro")
+                    && signal.get("test_context").and_then(Value::as_bool) == Some(true)
+            })
+            .context("test assertion signal")?;
         let production_expect_index = mixed_signals
             .iter()
             .position(|signal| {
-                signal["kind"] == "expect"
-                    && signal
-                        .get("test_context")
-                        .is_none_or(|value| value != &json!(true))
+                signal.get("kind").and_then(Value::as_str) == Some("expect")
+                    && signal.get("test_context").and_then(Value::as_bool) != Some(true)
             })
-            .expect("production expect signal");
+            .context("production expect signal")?;
         assert!(
             production_expect_index < test_assert_index,
             "production panic seams should rank above test assertion noise"
@@ -812,13 +849,14 @@ mod tests {
             SyntaxParseOptions::default(),
         );
         let panic_value = panic_seams.to_value();
-        let signals = panic_value["review_signals"].as_array().unwrap();
-        assert_eq!(signals[0]["severity"], "high");
-        assert_eq!(signals[0]["score"], 90);
+        let signals = review_signals(&panic_value)?;
+        let first = signals.first().context("panic fixture top signal")?;
+        assert_eq!(first.get("severity").and_then(Value::as_str), Some("high"));
+        assert_eq!(first.get("score").and_then(Value::as_u64), Some(90));
         assert!(
             signals
                 .iter()
-                .all(|signal| signal.get("test_context") != Some(&json!(true)))
+                .all(|signal| signal.get("test_context").and_then(Value::as_bool) != Some(true))
         );
 
         let parser = parse_syntax_receipt(
@@ -827,12 +865,21 @@ mod tests {
             SyntaxParseOptions::default(),
         );
         let parser_value = parser.to_value();
-        let parser_signals = parser_value["review_signals"].as_array().unwrap();
-        assert_ne!(parser_signals[0]["kind"], "assert_macro");
+        let parser_signals = review_signals(&parser_value)?;
+        let first = parser_signals.first().context("parser source top signal")?;
+        assert_ne!(
+            first.get("kind").and_then(Value::as_str),
+            Some("assert_macro")
+        );
+        let score = first
+            .get("score")
+            .and_then(Value::as_u64)
+            .context("parser source score")?;
         assert!(
-            parser_signals[0]["score"].as_u64().unwrap() >= 60,
+            score >= 60,
             "parser source top rank should stay production-relevant"
         );
+        Ok(())
     }
 
     #[test]

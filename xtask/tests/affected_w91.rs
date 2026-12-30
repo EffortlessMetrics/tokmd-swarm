@@ -2044,6 +2044,30 @@ fn cli_unit_inputs_run_the_full_library() -> Result<()> {
 }
 
 #[test]
+fn analysis_file_scopes_run_the_library_with_walk() -> Result<()> {
+    let paths = ["crates/tokmd-analysis/src/analysis/files.rs"];
+    require_proof_once(
+        &paths,
+        "analysis_file_scopes",
+        "cargo test --locked -p tokmd-analysis --all-features --lib analysis::files:: --verbose",
+    )?;
+    let report = affected_fixture(&paths, &workspace_root()?.join("ci/proof.toml"))?;
+    for (name, measured) in [
+        ("analysis_orchestration", true),
+        ("analysis_file_scopes", false),
+    ] {
+        let selected = scope(&report, name)?;
+        for flag in ["coverage", "mutation"] {
+            ensure!(
+                selected.get(flag).and_then(serde_json::Value::as_bool) == Some(measured),
+                "{name} must set {flag} to {measured} for file inventory"
+            );
+        }
+    }
+    Ok(())
+}
+
+#[test]
 fn check_isolated_analysis_and_core_fixtures() -> Result<()> {
     let core = &["crates/tokmd-core/tests/support/git.rs"];
     require_proof_once(

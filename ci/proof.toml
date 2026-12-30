@@ -840,6 +840,16 @@ mutation = true
 coverage = true
 
 [[scope]]
+name = "analysis_file_scopes"
+kind = "rust"
+paths = ["crates/tokmd-analysis/src/analysis/files.rs"]
+packages = ["tokmd-analysis"]
+proof = ["cargo test --locked -p tokmd-analysis --all-features --lib analysis::files:: --verbose"]
+# analysis_orchestration already measures this input.
+mutation = false
+coverage = false
+
+[[scope]]
 name = "analysis_receipt_types"
 kind = "rust"
 paths = [
