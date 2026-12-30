@@ -240,6 +240,8 @@ fn resolve_scope(root: &Path, scope: &Path) -> Result<ScopedAnalysisRoot> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[cfg(feature = "walk")]
+    use tempfile::TempDir;
 
     fn source_with_inputs(inputs: &[&str]) -> AnalysisSource {
         AnalysisSource {
@@ -278,11 +280,22 @@ mod tests {
     }
 
     #[cfg(feature = "walk")]
-    fn write_file(path: &Path, content: &str) {
+    fn inventory_tree() -> Result<(TempDir, TempDir)> {
+        // Keep ancestor ignore rules out of these fixed inventories. The
+        // override lives outside the scanned tree so it cannot be counted.
+        let parent = TempDir::new()?;
+        fs::write(parent.path().join(".ignore"), "!*\n")?;
+        let dir = TempDir::new_in(parent.path())?;
+        fs::create_dir(dir.path().join(".git"))?;
+        Ok((parent, dir))
+    }
+
+    #[cfg(feature = "walk")]
+    fn write_file(path: &Path, content: &str) -> Result<()> {
         if let Some(parent) = path.parent() {
-            fs::create_dir_all(parent).unwrap();
+            fs::create_dir_all(parent).with_context(|| format!("create {}", parent.display()))?;
         }
-        fs::write(path, content).unwrap();
+        fs::write(path, content).with_context(|| format!("write {}", path.display()))
     }
 
     #[cfg(feature = "walk")]
@@ -313,13 +326,12 @@ mod tests {
     #[cfg(feature = "walk")]
     #[test]
     fn collect_required_files_limits_ad_hoc_directory_scope() -> Result<()> {
-        let dir = tempfile::tempdir()?;
+        let (_parent, dir) = inventory_tree()?;
         write_file(
             &dir.path().join("src/main.rs"),
             "fn main() -> Result<()> {}\n",
-        );
-        write_file(&dir.path().join("test/leak.rs"), "// TODO unrelated\n");
-        fs::create_dir_all(dir.path().join(".git"))?;
+        )?;
+        write_file(&dir.path().join("test/leak.rs"), "// TODO unrelated\n")?;
 
         let mut warnings = Vec::new();
         let files = collect_required_files(
@@ -340,13 +352,12 @@ mod tests {
     #[cfg(feature = "walk")]
     #[test]
     fn collect_required_files_limits_ad_hoc_single_file_scope() -> Result<()> {
-        let dir = tempfile::tempdir()?;
+        let (_parent, dir) = inventory_tree()?;
         write_file(
             &dir.path().join("src/main.rs"),
             "fn main() -> Result<()> {}\n",
-        );
-        write_file(&dir.path().join("test/leak.rs"), "// TODO unrelated\n");
-        fs::create_dir_all(dir.path().join(".git"))?;
+        )?;
+        write_file(&dir.path().join("test/leak.rs"), "// TODO unrelated\n")?;
 
         let mut warnings = Vec::new();
         let files = collect_required_files(
@@ -367,16 +378,15 @@ mod tests {
     #[cfg(feature = "walk")]
     #[test]
     fn collect_required_files_dot_scope_preserves_whole_root() -> Result<()> {
-        let dir = tempfile::tempdir()?;
+        let (_parent, dir) = inventory_tree()?;
         write_file(
             &dir.path().join("src/main.rs"),
             "fn main() -> Result<()> {}\n",
-        );
+        )?;
         write_file(
             &dir.path().join("test/leak.rs"),
             "// TODO related for dot\n",
-        );
-        fs::create_dir_all(dir.path().join(".git"))?;
+        )?;
 
         let mut warnings = Vec::new();
         let files = collect_required_files(
@@ -400,11 +410,10 @@ mod tests {
     #[cfg(feature = "walk")]
     #[test]
     fn limited_scopes_select_the_smallest_paths_across_all_inputs() -> Result<()> {
-        let dir = tempfile::tempdir()?;
+        let (_parent, dir) = inventory_tree()?;
         for path in ["z/last.rs", "a/second.rs", "a/first.rs", "middle.rs"] {
-            write_file(&dir.path().join(path), "fn example() {}\n");
+            write_file(&dir.path().join(path), "fn example() {}\n")?;
         }
-        fs::create_dir_all(dir.path().join(".git"))?;
 
         let mut scopes = vec![
             PathBuf::from("z"),
@@ -412,6 +421,10 @@ mod tests {
             PathBuf::from("middle.rs"),
         ];
         let all = collect_scoped_files(dir.path(), &scopes, None)?;
+        assert_eq!(
+            all,
+            ["a/first.rs", "a/second.rs", "middle.rs", "z/last.rs"].map(PathBuf::from)
+        );
         for _ in 0..scopes.len() {
             for limit in 0..=all.len() + 1 {
                 let expected: Vec<_> = all.iter().take(limit).cloned().collect();
@@ -429,10 +442,9 @@ mod tests {
     #[cfg(feature = "walk")]
     #[test]
     fn overlapping_scopes_do_not_spend_the_limit_on_duplicates() -> Result<()> {
-        let dir = tempfile::tempdir()?;
-        write_file(&dir.path().join("src/a.rs"), "fn a() {}\n");
-        write_file(&dir.path().join("src/b.rs"), "fn b() {}\n");
-        fs::create_dir_all(dir.path().join(".git"))?;
+        let (_parent, dir) = inventory_tree()?;
+        write_file(&dir.path().join("src/a.rs"), "fn a() {}\n")?;
+        write_file(&dir.path().join("src/b.rs"), "fn b() {}\n")?;
         let scopes = [
             PathBuf::from("src/a.rs"),
             PathBuf::from("src"),

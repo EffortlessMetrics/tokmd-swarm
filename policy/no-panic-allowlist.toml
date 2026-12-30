@@ -7,7 +7,6 @@ parts = [
     "tokmd-analysis.3.toml",
     "tokmd-analysis.4.toml",
     "tokmd-analysis.5.toml",
-    "tokmd-analysis.toml",
     "tokmd-cockpit.toml",
     "tokmd-envelope.toml",
     "tokmd-format.toml",
