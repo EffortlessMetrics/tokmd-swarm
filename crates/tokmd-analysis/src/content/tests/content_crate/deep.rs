@@ -244,36 +244,37 @@ fn hash_bytes_empty_input() {
 }
 
 #[test]
-fn hash_file_matches_hash_bytes() {
-    let tmp = tempfile::tempdir().unwrap();
+fn hash_file_matches_hash_bytes() -> anyhow::Result<()> {
+    let tmp = tempfile::tempdir()?;
     let path = tmp.path().join("data.bin");
     let content = b"hello world for hashing";
-    File::create(&path).unwrap().write_all(content).unwrap();
+    File::create(&path)?.write_all(content)?;
 
-    assert_eq!(hash_file(&path, 10000).unwrap(), hash_bytes(content));
+    assert_eq!(hash_file(&path, 10000)?, hash_bytes(content));
+    Ok(())
 }
 
 #[test]
-fn hash_file_respects_max_bytes() {
-    let tmp = tempfile::tempdir().unwrap();
+fn hash_file_respects_max_bytes() -> anyhow::Result<()> {
+    let tmp = tempfile::tempdir()?;
     let path = tmp.path().join("long.bin");
-    File::create(&path)
-        .unwrap()
-        .write_all(b"abcdefghijklmnop")
-        .unwrap();
+    File::create(&path)?.write_all(b"abcdefghijklmnop")?;
 
-    let h5 = hash_file(&path, 5).unwrap();
-    let hfull = hash_file(&path, 10000).unwrap();
+    let h5 = hash_file(&path, 5)?;
+    let hfull = hash_file(&path, 10000)?;
     assert_eq!(h5, hash_bytes(b"abcde"));
     assert_ne!(h5, hfull);
+    Ok(())
 }
 
 #[test]
-fn hash_single_bit_flip_differs() {
+fn hash_single_bit_flip_differs() -> anyhow::Result<()> {
     let a = b"AAAA";
     let mut b_buf = *a;
-    b_buf[0] ^= 0x01;
+    let [first, ..] = &mut b_buf;
+    *first ^= 0x01;
     assert_ne!(hash_bytes(a), hash_bytes(&b_buf));
+    Ok(())
 }
 
 // ============================================================================
@@ -281,43 +282,48 @@ fn hash_single_bit_flip_differs() {
 // ============================================================================
 
 #[test]
-fn read_head_empty_file() {
-    let tmp = tempfile::tempdir().unwrap();
+fn read_head_empty_file() -> anyhow::Result<()> {
+    let tmp = tempfile::tempdir()?;
     let path = tmp.path().join("empty");
-    File::create(&path).unwrap();
-    assert!(read_head(&path, 100).unwrap().is_empty());
+    File::create(&path)?;
+    assert!(read_head(&path, 100)?.is_empty());
+    Ok(())
 }
 
 #[test]
-fn read_head_tail_empty_file() {
-    let tmp = tempfile::tempdir().unwrap();
+fn read_head_tail_empty_file() -> anyhow::Result<()> {
+    let tmp = tempfile::tempdir()?;
     let path = tmp.path().join("empty");
-    File::create(&path).unwrap();
-    assert!(read_head_tail(&path, 100).unwrap().is_empty());
+    File::create(&path)?;
+    assert!(read_head_tail(&path, 100)?.is_empty());
+    Ok(())
 }
 
 #[test]
-fn read_lines_empty_file() {
-    let tmp = tempfile::tempdir().unwrap();
+fn read_lines_empty_file() -> anyhow::Result<()> {
+    let tmp = tempfile::tempdir()?;
     let path = tmp.path().join("empty");
-    File::create(&path).unwrap();
-    assert!(read_lines(&path, 100, 10_000).unwrap().is_empty());
+    File::create(&path)?;
+    assert!(read_lines(&path, 100, 10_000)?.is_empty());
+    Ok(())
 }
 
 #[test]
-fn read_text_capped_empty_file() {
-    let tmp = tempfile::tempdir().unwrap();
+fn read_text_capped_empty_file() -> anyhow::Result<()> {
+    let tmp = tempfile::tempdir()?;
     let path = tmp.path().join("empty");
-    File::create(&path).unwrap();
-    assert!(read_text_capped(&path, 100).unwrap().is_empty());
+    File::create(&path)?;
+    assert!(read_text_capped(&path, 100)?.is_empty());
+    Ok(())
 }
 
 #[test]
-fn hash_file_empty() {
-    let tmp = tempfile::tempdir().unwrap();
+fn hash_file_empty() -> anyhow::Result<()> {
+    let tmp = tempfile::tempdir()?;
     let path = tmp.path().join("empty");
-    File::create(&path).unwrap();
-    assert_eq!(hash_file(&path, 100).unwrap(), hash_bytes(&[]));
+    File::create(&path)?;
+    assert_eq!(hash_file(&path, 100)?, hash_bytes(&[]));
+    Ok(())
 }
 
 #[test]
@@ -380,43 +386,46 @@ fn empty_bytes_is_text() {
 // ============================================================================
 
 #[test]
-fn read_head_large_file_truncated() {
-    let tmp = tempfile::tempdir().unwrap();
+fn read_head_large_file_truncated() -> anyhow::Result<()> {
+    let tmp = tempfile::tempdir()?;
     let path = tmp.path().join("large.bin");
     let data = vec![b'X'; 100_000];
-    File::create(&path).unwrap().write_all(&data).unwrap();
+    File::create(&path)?.write_all(&data)?;
 
-    let head = read_head(&path, 1024).unwrap();
+    let head = read_head(&path, 1024)?;
     assert_eq!(head.len(), 1024);
     assert!(head.iter().all(|&b| b == b'X'));
+    Ok(())
 }
 
 #[test]
-fn read_head_tail_large_file() {
-    let tmp = tempfile::tempdir().unwrap();
+fn read_head_tail_large_file() -> anyhow::Result<()> {
+    let tmp = tempfile::tempdir()?;
     let path = tmp.path().join("large.bin");
     let mut data = vec![b'A'; 50_000];
     data.extend(vec![b'Z'; 50_000]);
-    File::create(&path).unwrap().write_all(&data).unwrap();
+    File::create(&path)?.write_all(&data)?;
 
-    let result = read_head_tail(&path, 100).unwrap();
+    let result = read_head_tail(&path, 100)?;
     assert_eq!(result.len(), 100);
     // First 50 bytes from head (all 'A'), last 50 from tail (all 'Z')
     assert!(result[..50].iter().all(|&b| b == b'A'));
     assert!(result[50..].iter().all(|&b| b == b'Z'));
+    Ok(())
 }
 
 #[test]
-fn hash_file_large_with_cap() {
-    let tmp = tempfile::tempdir().unwrap();
+fn hash_file_large_with_cap() -> anyhow::Result<()> {
+    let tmp = tempfile::tempdir()?;
     let path = tmp.path().join("large.bin");
     let data = vec![b'M'; 200_000];
-    File::create(&path).unwrap().write_all(&data).unwrap();
+    File::create(&path)?.write_all(&data)?;
 
-    let h1 = hash_file(&path, 1024).unwrap();
-    let h2 = hash_file(&path, 2048).unwrap();
+    let h1 = hash_file(&path, 1024)?;
+    let h2 = hash_file(&path, 2048)?;
     // Different caps produce different hashes (data is homogeneous, but length differs)
     assert_ne!(h1, h2);
+    Ok(())
 }
 
 #[test]
@@ -440,18 +449,16 @@ fn is_text_like_valid_utf8_multibyte() {
 }
 
 #[test]
-fn read_text_capped_unicode_lossy() {
-    let tmp = tempfile::tempdir().unwrap();
+fn read_text_capped_unicode_lossy() -> anyhow::Result<()> {
+    let tmp = tempfile::tempdir()?;
     let path = tmp.path().join("unicode.txt");
     // "Hello 🌍" - the emoji is 4 bytes, truncating in the middle should use lossy conversion
-    File::create(&path)
-        .unwrap()
-        .write_all("Hello 🌍 World".as_bytes())
-        .unwrap();
+    File::create(&path)?.write_all("Hello 🌍 World".as_bytes())?;
 
-    let text = read_text_capped(&path, 7).unwrap();
+    let text = read_text_capped(&path, 7)?;
     assert!(!text.is_empty());
     assert!(text.starts_with("Hello "));
+    Ok(())
 }
 
 #[test]
@@ -544,17 +551,15 @@ fn count_tags_deterministic() {
 }
 
 #[test]
-fn hash_file_deterministic() {
-    let tmp = tempfile::tempdir().unwrap();
+fn hash_file_deterministic() -> anyhow::Result<()> {
+    let tmp = tempfile::tempdir()?;
     let path = tmp.path().join("det.bin");
-    File::create(&path)
-        .unwrap()
-        .write_all(b"stable content")
-        .unwrap();
+    File::create(&path)?.write_all(b"stable content")?;
 
-    let h1 = hash_file(&path, 10000).unwrap();
-    let h2 = hash_file(&path, 10000).unwrap();
+    let h1 = hash_file(&path, 10000)?;
+    let h2 = hash_file(&path, 10000)?;
     assert_eq!(h1, h2);
+    Ok(())
 }
 
 #[test]
@@ -581,56 +586,56 @@ fn complexity_deterministic() {
 // ============================================================================
 
 #[test]
-fn hash_roundtrip_file_to_bytes_to_file() {
-    let tmp = tempfile::tempdir().unwrap();
+fn hash_roundtrip_file_to_bytes_to_file() -> anyhow::Result<()> {
+    let tmp = tempfile::tempdir()?;
     let content = b"roundtrip test content with special chars: \x01\x02\x03";
 
     // Write content, hash the file
     let path = tmp.path().join("original.bin");
-    File::create(&path).unwrap().write_all(content).unwrap();
-    let original_hash = hash_file(&path, 10000).unwrap();
+    File::create(&path)?.write_all(content)?;
+    let original_hash = hash_file(&path, 10000)?;
 
     // Read back and hash bytes directly
-    let bytes = read_head(&path, 10000).unwrap();
+    let bytes = read_head(&path, 10000)?;
     let bytes_hash = hash_bytes(&bytes);
     assert_eq!(original_hash, bytes_hash);
 
     // Write to another file and hash again
     let path2 = tmp.path().join("copy.bin");
-    File::create(&path2).unwrap().write_all(&bytes).unwrap();
-    let copy_hash = hash_file(&path2, 10000).unwrap();
+    File::create(&path2)?.write_all(&bytes)?;
+    let copy_hash = hash_file(&path2, 10000)?;
     assert_eq!(original_hash, copy_hash);
+    Ok(())
 }
 
 #[test]
-fn entropy_roundtrip_consistency() {
+fn entropy_roundtrip_consistency() -> anyhow::Result<()> {
     // Entropy of data read from file matches entropy of original bytes
-    let tmp = tempfile::tempdir().unwrap();
+    let tmp = tempfile::tempdir()?;
     let path = tmp.path().join("entropy.bin");
     let content: Vec<u8> = (0..512).map(|i| (i % 64) as u8).collect();
-    File::create(&path).unwrap().write_all(&content).unwrap();
+    File::create(&path)?.write_all(&content)?;
 
-    let file_bytes = read_head(&path, 10000).unwrap();
+    let file_bytes = read_head(&path, 10000)?;
     let e_original = entropy_bits_per_byte(&content);
     let e_from_file = entropy_bits_per_byte(&file_bytes);
     assert_eq!(e_original, e_from_file);
+    Ok(())
 }
 
 #[test]
-fn tag_count_roundtrip() {
+fn tag_count_roundtrip() -> anyhow::Result<()> {
     // count_tags on content read from file matches direct count
-    let tmp = tempfile::tempdir().unwrap();
+    let tmp = tempfile::tempdir()?;
     let path = tmp.path().join("tags.txt");
     let code = "// TODO: first\n// FIXME: second\n// TODO: third\n";
-    File::create(&path)
-        .unwrap()
-        .write_all(code.as_bytes())
-        .unwrap();
+    File::create(&path)?.write_all(code.as_bytes())?;
 
-    let text = read_text_capped(&path, 10000).unwrap();
+    let text = read_text_capped(&path, 10000)?;
     let from_file = count_tags(&text, &["TODO", "FIXME"]);
     let direct = count_tags(code, &["TODO", "FIXME"]);
     assert_eq!(from_file, direct);
+    Ok(())
 }
 
 // ============================================================================
@@ -638,25 +643,27 @@ fn tag_count_roundtrip() {
 // ============================================================================
 
 #[test]
-fn read_head_tail_max_bytes_zero() {
-    let tmp = tempfile::tempdir().unwrap();
+fn read_head_tail_max_bytes_zero() -> anyhow::Result<()> {
+    let tmp = tempfile::tempdir()?;
     let path = tmp.path().join("data.txt");
-    File::create(&path).unwrap().write_all(b"content").unwrap();
-    let bytes = read_head_tail(&path, 0).unwrap();
+    File::create(&path)?.write_all(b"content")?;
+    let bytes = read_head_tail(&path, 0)?;
     assert!(bytes.is_empty());
+    Ok(())
 }
 
 #[test]
-fn read_lines_zero_max_lines_reads_none() {
+fn read_lines_zero_max_lines_reads_none() -> anyhow::Result<()> {
     // max_lines=0 triggers early return with empty Vec
-    let tmp = tempfile::tempdir().unwrap();
+    let tmp = tempfile::tempdir()?;
     let path = tmp.path().join("lines.txt");
-    let mut f = File::create(&path).unwrap();
-    writeln!(f, "line 1").unwrap();
-    writeln!(f, "line 2").unwrap();
+    let mut f = File::create(&path)?;
+    writeln!(f, "line 1")?;
+    writeln!(f, "line 2")?;
 
-    let lines = read_lines(&path, 0, 10_000).unwrap();
+    let lines = read_lines(&path, 0, 10_000)?;
     assert_eq!(lines.len(), 0);
+    Ok(())
 }
 
 #[test]

@@ -19,55 +19,60 @@ use std::io::Write;
 // =============================================================================
 
 #[test]
-fn read_head_on_empty_file_returns_empty_vec() {
-    let dir = tempfile::tempdir().unwrap();
+fn read_head_on_empty_file_returns_empty_vec() -> anyhow::Result<()> {
+    let dir = tempfile::tempdir()?;
     let path = dir.path().join("empty.txt");
-    File::create(&path).unwrap();
+    File::create(&path)?;
 
-    let bytes = read_head(&path, 1024).unwrap();
+    let bytes = read_head(&path, 1024)?;
     assert!(bytes.is_empty());
+    Ok(())
 }
 
 #[test]
-fn read_head_tail_on_empty_file_returns_empty_vec() {
-    let dir = tempfile::tempdir().unwrap();
+fn read_head_tail_on_empty_file_returns_empty_vec() -> anyhow::Result<()> {
+    let dir = tempfile::tempdir()?;
     let path = dir.path().join("empty.txt");
-    File::create(&path).unwrap();
+    File::create(&path)?;
 
-    let bytes = read_head_tail(&path, 1024).unwrap();
+    let bytes = read_head_tail(&path, 1024)?;
     assert!(bytes.is_empty());
+    Ok(())
 }
 
 #[test]
-fn read_lines_on_empty_file_returns_empty_vec() {
-    let dir = tempfile::tempdir().unwrap();
+fn read_lines_on_empty_file_returns_empty_vec() -> anyhow::Result<()> {
+    let dir = tempfile::tempdir()?;
     let path = dir.path().join("empty.txt");
-    File::create(&path).unwrap();
+    File::create(&path)?;
 
-    let lines = read_lines(&path, 100, 10000).unwrap();
+    let lines = read_lines(&path, 100, 10000)?;
     assert!(lines.is_empty());
+    Ok(())
 }
 
 #[test]
-fn read_text_capped_on_empty_file_returns_empty_string() {
-    let dir = tempfile::tempdir().unwrap();
+fn read_text_capped_on_empty_file_returns_empty_string() -> anyhow::Result<()> {
+    let dir = tempfile::tempdir()?;
     let path = dir.path().join("empty.txt");
-    File::create(&path).unwrap();
+    File::create(&path)?;
 
-    let text = read_text_capped(&path, 1024).unwrap();
+    let text = read_text_capped(&path, 1024)?;
     assert!(text.is_empty());
+    Ok(())
 }
 
 #[test]
-fn hash_file_on_empty_file_returns_blake3_of_empty() {
-    let dir = tempfile::tempdir().unwrap();
+fn hash_file_on_empty_file_returns_blake3_of_empty() -> anyhow::Result<()> {
+    let dir = tempfile::tempdir()?;
     let path = dir.path().join("empty.txt");
-    File::create(&path).unwrap();
+    File::create(&path)?;
 
-    let hash = hash_file(&path, 1024).unwrap();
+    let hash = hash_file(&path, 1024)?;
     let expected = hash_bytes(&[]);
     assert_eq!(hash, expected);
     assert_eq!(hash.len(), 64); // BLAKE3 hex length
+    Ok(())
 }
 
 // =============================================================================
@@ -92,29 +97,31 @@ fn is_text_like_empty_input_is_text() {
 }
 
 #[test]
-fn read_head_on_binary_file_returns_raw_bytes() {
-    let dir = tempfile::tempdir().unwrap();
+fn read_head_on_binary_file_returns_raw_bytes() -> anyhow::Result<()> {
+    let dir = tempfile::tempdir()?;
     let path = dir.path().join("binary.bin");
-    let mut f = File::create(&path).unwrap();
+    let mut f = File::create(&path)?;
     let binary_data: Vec<u8> = (0..=255).collect();
-    f.write_all(&binary_data).unwrap();
+    f.write_all(&binary_data)?;
 
-    let bytes = read_head(&path, 256).unwrap();
+    let bytes = read_head(&path, 256)?;
     assert_eq!(bytes.len(), 256);
     assert_eq!(bytes[0], 0x00);
     assert_eq!(bytes[255], 0xFF);
+    Ok(())
 }
 
 #[test]
-fn read_text_capped_on_binary_file_uses_lossy_conversion() {
-    let dir = tempfile::tempdir().unwrap();
+fn read_text_capped_on_binary_file_uses_lossy_conversion() -> anyhow::Result<()> {
+    let dir = tempfile::tempdir()?;
     let path = dir.path().join("binary.bin");
-    let mut f = File::create(&path).unwrap();
-    f.write_all(&[0xFF, 0xFE, 0x00, 0x41]).unwrap(); // invalid UTF-8 + 'A'
+    let mut f = File::create(&path)?;
+    f.write_all(&[0xFF, 0xFE, 0x00, 0x41])?; // invalid UTF-8 + 'A'
 
-    let text = read_text_capped(&path, 1024).unwrap();
+    let text = read_text_capped(&path, 1024)?;
     // from_utf8_lossy replaces invalid sequences with U+FFFD
     assert!(text.contains('\u{FFFD}') || text.contains('A'));
+    Ok(())
 }
 
 // =============================================================================
@@ -122,52 +129,56 @@ fn read_text_capped_on_binary_file_uses_lossy_conversion() {
 // =============================================================================
 
 #[test]
-fn read_lines_with_very_long_line_respects_byte_limit() {
-    let dir = tempfile::tempdir().unwrap();
+fn read_lines_with_very_long_line_respects_byte_limit() -> anyhow::Result<()> {
+    let dir = tempfile::tempdir()?;
     let path = dir.path().join("long_line.txt");
-    let mut f = File::create(&path).unwrap();
+    let mut f = File::create(&path)?;
     let long_line = "x".repeat(10_000);
-    writeln!(f, "{}", long_line).unwrap();
-    writeln!(f, "short").unwrap();
+    writeln!(f, "{}", long_line)?;
+    writeln!(f, "short")?;
 
-    let lines = read_lines(&path, 100, 5000).unwrap();
+    let lines = read_lines(&path, 100, 5000)?;
     assert!(
         lines.is_empty(),
         "a line longer than the budget is incomplete"
     );
+    Ok(())
 }
 
 #[test]
-fn read_head_with_zero_max_bytes_returns_empty() {
-    let dir = tempfile::tempdir().unwrap();
+fn read_head_with_zero_max_bytes_returns_empty() -> anyhow::Result<()> {
+    let dir = tempfile::tempdir()?;
     let path = dir.path().join("data.txt");
-    let mut f = File::create(&path).unwrap();
-    f.write_all(b"content").unwrap();
+    let mut f = File::create(&path)?;
+    f.write_all(b"content")?;
 
-    let bytes = read_head(&path, 0).unwrap();
+    let bytes = read_head(&path, 0)?;
     assert!(bytes.is_empty());
+    Ok(())
 }
 
 #[test]
-fn read_head_tail_with_zero_max_bytes_returns_empty() {
-    let dir = tempfile::tempdir().unwrap();
+fn read_head_tail_with_zero_max_bytes_returns_empty() -> anyhow::Result<()> {
+    let dir = tempfile::tempdir()?;
     let path = dir.path().join("data.txt");
-    let mut f = File::create(&path).unwrap();
-    f.write_all(b"content").unwrap();
+    let mut f = File::create(&path)?;
+    f.write_all(b"content")?;
 
-    let bytes = read_head_tail(&path, 0).unwrap();
+    let bytes = read_head_tail(&path, 0)?;
     assert!(bytes.is_empty());
+    Ok(())
 }
 
 #[test]
-fn read_lines_with_zero_max_lines_returns_empty() {
-    let dir = tempfile::tempdir().unwrap();
+fn read_lines_with_zero_max_lines_returns_empty() -> anyhow::Result<()> {
+    let dir = tempfile::tempdir()?;
     let path = dir.path().join("data.txt");
-    let mut f = File::create(&path).unwrap();
-    writeln!(f, "line1").unwrap();
+    let mut f = File::create(&path)?;
+    writeln!(f, "line1")?;
 
-    let lines = read_lines(&path, 0, 10000).unwrap();
+    let lines = read_lines(&path, 0, 10000)?;
     assert!(lines.is_empty());
+    Ok(())
 }
 
 // =============================================================================

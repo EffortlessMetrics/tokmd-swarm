@@ -16,18 +16,18 @@ use std::fs::File;
 use std::io::Write;
 use std::path::PathBuf;
 
-fn tmp() -> tempfile::TempDir {
-    tempfile::tempdir().unwrap()
+fn tmp() -> std::io::Result<tempfile::TempDir> {
+    tempfile::tempdir()
 }
 
-fn write_file(dir: &tempfile::TempDir, name: &str, content: &[u8]) -> PathBuf {
+fn write_file(dir: &tempfile::TempDir, name: &str, content: &[u8]) -> std::io::Result<PathBuf> {
     let p = dir.path().join(name);
     if let Some(parent) = p.parent() {
-        std::fs::create_dir_all(parent).unwrap();
+        std::fs::create_dir_all(parent)?;
     }
-    let mut f = File::create(&p).unwrap();
-    f.write_all(content).unwrap();
-    p
+    let mut f = File::create(&p)?;
+    f.write_all(content)?;
+    Ok(p)
 }
 
 // ============================================================================
@@ -220,32 +220,35 @@ fn hash_bytes_empty_input() {
 }
 
 #[test]
-fn hash_file_matches_hash_bytes() {
-    let dir = tmp();
-    let path = write_file(&dir, "test.txt", b"consistent content");
-    let file_hash = hash_file(&path, 1000).unwrap();
+fn hash_file_matches_hash_bytes() -> anyhow::Result<()> {
+    let dir = tmp()?;
+    let path = write_file(&dir, "test.txt", b"consistent content")?;
+    let file_hash = hash_file(&path, 1000)?;
     let bytes_hash = hash_bytes(b"consistent content");
     assert_eq!(file_hash, bytes_hash);
+    Ok(())
 }
 
 #[test]
-fn hash_file_respects_max_bytes() {
-    let dir = tmp();
-    let path = write_file(&dir, "long.txt", b"abcdefghij");
-    let h5 = hash_file(&path, 5).unwrap();
-    let h10 = hash_file(&path, 10).unwrap();
+fn hash_file_respects_max_bytes() -> anyhow::Result<()> {
+    let dir = tmp()?;
+    let path = write_file(&dir, "long.txt", b"abcdefghij")?;
+    let h5 = hash_file(&path, 5)?;
+    let h10 = hash_file(&path, 10)?;
     assert_ne!(
         h5, h10,
         "different byte limits should produce different hashes"
     );
     assert_eq!(h5, hash_bytes(b"abcde"));
+    Ok(())
 }
 
 #[test]
-fn hash_file_nonexistent_errors() {
-    let dir = tmp();
+fn hash_file_nonexistent_errors() -> anyhow::Result<()> {
+    let dir = tmp()?;
     let result = hash_file(&dir.path().join("nope.txt"), 1000);
     assert!(result.is_err());
+    Ok(())
 }
 
 // ============================================================================
@@ -253,43 +256,48 @@ fn hash_file_nonexistent_errors() {
 // ============================================================================
 
 #[test]
-fn read_head_empty_file() {
-    let dir = tmp();
-    let path = write_file(&dir, "empty.txt", b"");
-    let bytes = read_head(&path, 100).unwrap();
+fn read_head_empty_file() -> anyhow::Result<()> {
+    let dir = tmp()?;
+    let path = write_file(&dir, "empty.txt", b"")?;
+    let bytes = read_head(&path, 100)?;
     assert!(bytes.is_empty());
+    Ok(())
 }
 
 #[test]
-fn read_head_tail_empty_file() {
-    let dir = tmp();
-    let path = write_file(&dir, "empty.txt", b"");
-    let bytes = read_head_tail(&path, 100).unwrap();
+fn read_head_tail_empty_file() -> anyhow::Result<()> {
+    let dir = tmp()?;
+    let path = write_file(&dir, "empty.txt", b"")?;
+    let bytes = read_head_tail(&path, 100)?;
     assert!(bytes.is_empty());
+    Ok(())
 }
 
 #[test]
-fn read_lines_empty_file() {
-    let dir = tmp();
-    let path = write_file(&dir, "empty.txt", b"");
-    let lines = read_lines(&path, 100, 10000).unwrap();
+fn read_lines_empty_file() -> anyhow::Result<()> {
+    let dir = tmp()?;
+    let path = write_file(&dir, "empty.txt", b"")?;
+    let lines = read_lines(&path, 100, 10000)?;
     assert!(lines.is_empty());
+    Ok(())
 }
 
 #[test]
-fn read_text_capped_empty_file() {
-    let dir = tmp();
-    let path = write_file(&dir, "empty.txt", b"");
-    let text = read_text_capped(&path, 100).unwrap();
+fn read_text_capped_empty_file() -> anyhow::Result<()> {
+    let dir = tmp()?;
+    let path = write_file(&dir, "empty.txt", b"")?;
+    let text = read_text_capped(&path, 100)?;
     assert!(text.is_empty());
+    Ok(())
 }
 
 #[test]
-fn hash_file_empty_file() {
-    let dir = tmp();
-    let path = write_file(&dir, "empty.txt", b"");
-    let h = hash_file(&path, 100).unwrap();
+fn hash_file_empty_file() -> anyhow::Result<()> {
+    let dir = tmp()?;
+    let path = write_file(&dir, "empty.txt", b"")?;
+    let h = hash_file(&path, 100)?;
     assert_eq!(h, hash_bytes(b""));
+    Ok(())
 }
 
 #[test]
@@ -350,36 +358,39 @@ fn is_text_like_newlines_and_tabs() {
 // ============================================================================
 
 #[test]
-fn read_head_large_file_capped() {
-    let dir = tmp();
+fn read_head_large_file_capped() -> anyhow::Result<()> {
+    let dir = tmp()?;
     let data = vec![b'x'; 100_000];
-    let path = write_file(&dir, "big.txt", &data);
-    let head = read_head(&path, 1024).unwrap();
+    let path = write_file(&dir, "big.txt", &data)?;
+    let head = read_head(&path, 1024)?;
     assert_eq!(head.len(), 1024);
+    Ok(())
 }
 
 #[test]
-fn read_head_tail_large_file() {
-    let dir = tmp();
+fn read_head_tail_large_file() -> anyhow::Result<()> {
+    let dir = tmp()?;
     let mut data = Vec::with_capacity(10_000);
     for i in 0..10_000u16 {
         data.push((i % 256) as u8);
     }
-    let path = write_file(&dir, "big.bin", &data);
-    let result = read_head_tail(&path, 100).unwrap();
+    let path = write_file(&dir, "big.bin", &data)?;
+    let result = read_head_tail(&path, 100)?;
     assert_eq!(result.len(), 100);
     // First 50 bytes should be head, last 50 should be tail
     assert_eq!(result[0], 0); // first byte of file
+    Ok(())
 }
 
 #[test]
-fn hash_file_large_with_limit() {
-    let dir = tmp();
+fn hash_file_large_with_limit() -> anyhow::Result<()> {
+    let dir = tmp()?;
     let data = vec![b'A'; 1_000_000];
-    let path = write_file(&dir, "huge.txt", &data);
-    let h = hash_file(&path, 4096).unwrap();
+    let path = write_file(&dir, "huge.txt", &data)?;
+    let h = hash_file(&path, 4096)?;
     assert_eq!(h.len(), 64);
     assert_eq!(h, hash_bytes(&vec![b'A'; 4096]));
+    Ok(())
 }
 
 #[test]
@@ -394,37 +405,41 @@ fn entropy_large_uniform_data() {
 // ============================================================================
 
 #[test]
-fn read_head_tail_zero_max_returns_empty() {
-    let dir = tmp();
-    let path = write_file(&dir, "f.txt", b"hello");
-    let result = read_head_tail(&path, 0).unwrap();
+fn read_head_tail_zero_max_returns_empty() -> anyhow::Result<()> {
+    let dir = tmp()?;
+    let path = write_file(&dir, "f.txt", b"hello")?;
+    let result = read_head_tail(&path, 0)?;
     assert!(result.is_empty());
+    Ok(())
 }
 
 #[test]
-fn read_head_tail_max_one() {
-    let dir = tmp();
-    let path = write_file(&dir, "f.txt", b"abcdefghij");
-    let result = read_head_tail(&path, 1).unwrap();
+fn read_head_tail_max_one() -> anyhow::Result<()> {
+    let dir = tmp()?;
+    let path = write_file(&dir, "f.txt", b"abcdefghij")?;
+    let result = read_head_tail(&path, 1)?;
     // max_bytes=1, half=0, head_len=max(0,1)=1, tail_len=0
     assert_eq!(result.len(), 1);
     assert_eq!(result[0], b'a');
+    Ok(())
 }
 
 #[test]
-fn read_head_tail_exact_file_size() {
-    let dir = tmp();
-    let path = write_file(&dir, "f.txt", b"abcde");
-    let result = read_head_tail(&path, 5).unwrap();
+fn read_head_tail_exact_file_size() -> anyhow::Result<()> {
+    let dir = tmp()?;
+    let path = write_file(&dir, "f.txt", b"abcde")?;
+    let result = read_head_tail(&path, 5)?;
     assert_eq!(result, b"abcde");
+    Ok(())
 }
 
 #[test]
-fn read_head_tail_larger_than_file() {
-    let dir = tmp();
-    let path = write_file(&dir, "f.txt", b"abc");
-    let result = read_head_tail(&path, 1000).unwrap();
+fn read_head_tail_larger_than_file() -> anyhow::Result<()> {
+    let dir = tmp()?;
+    let path = write_file(&dir, "f.txt", b"abc")?;
+    let result = read_head_tail(&path, 1000)?;
     assert_eq!(result, b"abc");
+    Ok(())
 }
 
 // ============================================================================
@@ -432,38 +447,42 @@ fn read_head_tail_larger_than_file() {
 // ============================================================================
 
 #[test]
-fn read_lines_zero_max_lines() {
-    let dir = tmp();
-    let path = write_file(&dir, "f.txt", b"line1\nline2\n");
-    let lines = read_lines(&path, 0, 10000).unwrap();
+fn read_lines_zero_max_lines() -> anyhow::Result<()> {
+    let dir = tmp()?;
+    let path = write_file(&dir, "f.txt", b"line1\nline2\n")?;
+    let lines = read_lines(&path, 0, 10000)?;
     assert!(lines.is_empty());
+    Ok(())
 }
 
 #[test]
-fn read_lines_zero_max_bytes() {
-    let dir = tmp();
-    let path = write_file(&dir, "f.txt", b"line1\nline2\n");
-    let lines = read_lines(&path, 100, 0).unwrap();
+fn read_lines_zero_max_bytes() -> anyhow::Result<()> {
+    let dir = tmp()?;
+    let path = write_file(&dir, "f.txt", b"line1\nline2\n")?;
+    let lines = read_lines(&path, 100, 0)?;
     assert!(lines.is_empty());
+    Ok(())
 }
 
 #[test]
-fn read_lines_single_line_no_newline() {
-    let dir = tmp();
-    let path = write_file(&dir, "f.txt", b"no newline at end");
-    let lines = read_lines(&path, 100, 10000).unwrap();
+fn read_lines_single_line_no_newline() -> anyhow::Result<()> {
+    let dir = tmp()?;
+    let path = write_file(&dir, "f.txt", b"no newline at end")?;
+    let lines = read_lines(&path, 100, 10000)?;
     assert_eq!(lines.len(), 1);
     assert_eq!(lines[0], "no newline at end");
+    Ok(())
 }
 
 #[test]
-fn read_lines_preserves_blank_lines() {
-    let dir = tmp();
-    let path = write_file(&dir, "f.txt", b"a\n\nb\n\nc\n");
-    let lines = read_lines(&path, 100, 10000).unwrap();
+fn read_lines_preserves_blank_lines() -> anyhow::Result<()> {
+    let dir = tmp()?;
+    let path = write_file(&dir, "f.txt", b"a\n\nb\n\nc\n")?;
+    let lines = read_lines(&path, 100, 10000)?;
     assert_eq!(lines.len(), 5);
     assert_eq!(lines[1], "");
     assert_eq!(lines[3], "");
+    Ok(())
 }
 
 // ============================================================================
@@ -672,20 +691,20 @@ mod properties {
 
         #[test]
         fn read_head_never_exceeds_max(len in 1usize..500, max in 1usize..500) {
-            let dir = tmp();
+            let dir = tmp()?;
             let data = vec![b'x'; len];
-            let path = write_file(&dir, "f.txt", &data);
-            let head = read_head(&path, max).unwrap();
+            let path = write_file(&dir, "f.txt", &data)?;
+            let head = read_head(&path, max).map_err(|err| TestCaseError::fail(err.to_string()))?;
             prop_assert!(head.len() <= max, "head {} > max {}", head.len(), max);
             prop_assert!(head.len() <= len, "head {} > file len {}", head.len(), len);
         }
 
         #[test]
         fn read_head_tail_never_exceeds_max(len in 1usize..500, max in 1usize..500) {
-            let dir = tmp();
+            let dir = tmp()?;
             let data = vec![b'y'; len];
-            let path = write_file(&dir, "f.txt", &data);
-            let result = read_head_tail(&path, max).unwrap();
+            let path = write_file(&dir, "f.txt", &data)?;
+            let result = read_head_tail(&path, max).map_err(|err| TestCaseError::fail(err.to_string()))?;
             prop_assert!(result.len() <= max, "head_tail {} > max {}", result.len(), max);
         }
     }
