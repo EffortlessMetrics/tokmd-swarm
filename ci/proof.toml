@@ -1872,6 +1872,143 @@ proof = [
 mutation = true
 coverage = true
 
+# The CLI smoke commands can select a different test target than the file that
+# changed. Include each shared fixture and both help snapshot configurations.
+[[scope]]
+name = "cli_inventory_reports"
+kind = "rust"
+paths = [
+  "crates/tokmd/tests/cli_comprehensive.rs",
+  "crates/tokmd/tests/cli_e2e_w42.rs",
+  "crates/tokmd/tests/cli_e2e_w58.rs",
+  "crates/tokmd/tests/cli_e2e_w69.rs",
+  "crates/tokmd/tests/cli_pipeline_e2e_w54.rs",
+  "crates/tokmd/tests/support/export_jsonl.rs",
+  "crates/tokmd/tests/support/fixture_export.rs",
+  "crates/tokmd/tests/support/inventory.rs",
+  "crates/tokmd/tests/support/lang_exclusion.rs",
+  "crates/tokmd/tests/common/mod.rs",
+  "crates/tokmd/tests/data/**",
+]
+packages = ["tokmd"]
+proof = [
+  "cargo test --locked -p tokmd --all-features --test cli_comprehensive --test cli_e2e_w42 --test cli_e2e_w58 --test cli_e2e_w69 --test cli_pipeline_e2e_w54 --verbose",
+]
+mutation = false
+coverage = false
+
+[[scope]]
+name = "cli_inventory_ordering"
+kind = "rust"
+paths = [
+  "crates/tokmd/tests/cli_determinism_e2e_w54.rs",
+  "crates/tokmd/tests/cli_e2e_w65.rs",
+  "crates/tokmd/tests/support/export_jsonl.rs",
+  "crates/tokmd/tests/support/fixture_export.rs",
+  "crates/tokmd/tests/support/inventory.rs",
+  "crates/tokmd/tests/support/lang_exclusion.rs",
+  "crates/tokmd/tests/support/row_totals.rs",
+  "crates/tokmd/tests/common/mod.rs",
+  "crates/tokmd/tests/data/**",
+]
+packages = ["tokmd"]
+proof = [
+  "cargo test --locked -p tokmd --all-features --test cli_determinism_e2e_w54 --test cli_e2e_w65 --verbose",
+]
+mutation = false
+coverage = false
+
+[[scope]]
+name = "cli_inventory_formats"
+kind = "rust"
+paths = [
+  "crates/tokmd/tests/cli_output_formats.rs",
+  "crates/tokmd/tests/cli_output_formats_w66.rs",
+  "crates/tokmd/tests/cli_scan_options_w66.rs",
+  "crates/tokmd/tests/support/export_jsonl.rs",
+  "crates/tokmd/tests/support/fixture_export.rs",
+  "crates/tokmd/tests/support/inventory.rs",
+  "crates/tokmd/tests/support/lang_exclusion.rs",
+  "crates/tokmd/tests/common/mod.rs",
+  "crates/tokmd/tests/data/**",
+]
+packages = ["tokmd"]
+proof = [
+  "cargo test --locked -p tokmd --all-features --test cli_output_formats --test cli_output_formats_w66 --test cli_scan_options_w66 --verbose",
+]
+mutation = false
+coverage = false
+
+[[scope]]
+name = "cli_error_cases"
+kind = "rust"
+paths = [
+  "crates/tokmd/tests/cli_error_paths_w51.rs",
+  "crates/tokmd/tests/cli_errors_w66.rs",
+  "crates/tokmd/tests/common/mod.rs",
+  "crates/tokmd/tests/data/**",
+]
+packages = ["tokmd"]
+proof = [
+  "cargo test --locked -p tokmd --all-features --test cli_error_paths_w51 --test cli_errors_w66 --verbose",
+]
+mutation = false
+coverage = false
+
+[[scope]]
+name = "cli_shared_export_inputs"
+kind = "rust"
+paths = [
+  "crates/tokmd/tests/support/export_jsonl.rs",
+  "crates/tokmd/tests/support/fixture_export.rs",
+  "crates/tokmd/tests/support/inventory.rs",
+  "crates/tokmd/tests/common/mod.rs",
+  "crates/tokmd/tests/data/**",
+]
+packages = ["tokmd"]
+proof = [
+  "cargo test --locked -p tokmd --all-features --test cli_e2e --verbose",
+]
+mutation = false
+coverage = false
+
+[[scope]]
+name = "cli_shared_data_inputs"
+kind = "rust"
+paths = [
+  "crates/tokmd/tests/common/mod.rs",
+  "crates/tokmd/tests/data/**",
+]
+packages = ["tokmd"]
+proof = [
+  "cargo test --locked -p tokmd --all-features --test cli_badge_e2e --test cli_error_help_w73 --test cli_init_e2e --test cli_snapshot_golden --verbose",
+]
+mutation = false
+coverage = false
+
+[[scope]]
+name = "cli_without_defaults"
+kind = "rust"
+paths = [
+  "crates/tokmd/tests/cli_init_e2e.rs",
+  "crates/tokmd/tests/cli_output_formats.rs",
+  "crates/tokmd/tests/cli_scan_options_w66.rs",
+  "crates/tokmd/tests/cli_snapshot_golden.rs",
+  "crates/tokmd/tests/support/export_jsonl.rs",
+  "crates/tokmd/tests/support/fixture_export.rs",
+  "crates/tokmd/tests/support/inventory.rs",
+  "crates/tokmd/tests/support/lang_exclusion.rs",
+  "crates/tokmd/tests/common/mod.rs",
+  "crates/tokmd/tests/data/**",
+  "crates/tokmd/tests/snapshots/cli_snapshot_golden__help.snap",
+]
+packages = ["tokmd"]
+proof = [
+  "cargo test --locked -p tokmd --no-default-features --test cli_init_e2e --test cli_output_formats --test cli_scan_options_w66 --test cli_snapshot_golden --verbose",
+]
+mutation = false
+coverage = false
+
 [[scope]]
 name = "tokmd_cli"
 kind = "rust"

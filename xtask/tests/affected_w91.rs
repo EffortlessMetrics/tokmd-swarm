@@ -878,6 +878,123 @@ fn format_rendering_and_export_changes_run_each_integration_target() -> Result<(
 }
 
 #[test]
+fn cli_receipt_changes_select_their_own_test_targets() -> Result<()> {
+    for path in [
+        "crates/tokmd/tests/cli_comprehensive.rs",
+        "crates/tokmd/tests/cli_e2e_w42.rs",
+        "crates/tokmd/tests/cli_e2e_w58.rs",
+        "crates/tokmd/tests/cli_e2e_w69.rs",
+        "crates/tokmd/tests/cli_pipeline_e2e_w54.rs",
+        "crates/tokmd/tests/support/export_jsonl.rs",
+        "crates/tokmd/tests/support/fixture_export.rs",
+        "crates/tokmd/tests/support/inventory.rs",
+        "crates/tokmd/tests/support/lang_exclusion.rs",
+        "crates/tokmd/tests/common/mod.rs",
+        "crates/tokmd/tests/data/mixed.md",
+    ] {
+        require_proof_once(
+            &[path],
+            "cli_inventory_reports",
+            "cargo test --locked -p tokmd --all-features --test cli_comprehensive --test cli_e2e_w42 --test cli_e2e_w58 --test cli_e2e_w69 --test cli_pipeline_e2e_w54 --verbose",
+        )?;
+    }
+    for path in [
+        "crates/tokmd/tests/cli_determinism_e2e_w54.rs",
+        "crates/tokmd/tests/cli_e2e_w65.rs",
+        "crates/tokmd/tests/support/export_jsonl.rs",
+        "crates/tokmd/tests/support/fixture_export.rs",
+        "crates/tokmd/tests/support/inventory.rs",
+        "crates/tokmd/tests/support/lang_exclusion.rs",
+        "crates/tokmd/tests/support/row_totals.rs",
+        "crates/tokmd/tests/common/mod.rs",
+        "crates/tokmd/tests/data/mixed.md",
+    ] {
+        require_proof_once(
+            &[path],
+            "cli_inventory_ordering",
+            "cargo test --locked -p tokmd --all-features --test cli_determinism_e2e_w54 --test cli_e2e_w65 --verbose",
+        )?;
+    }
+    for path in [
+        "crates/tokmd/tests/cli_output_formats.rs",
+        "crates/tokmd/tests/cli_output_formats_w66.rs",
+        "crates/tokmd/tests/cli_scan_options_w66.rs",
+        "crates/tokmd/tests/support/export_jsonl.rs",
+        "crates/tokmd/tests/support/fixture_export.rs",
+        "crates/tokmd/tests/support/inventory.rs",
+        "crates/tokmd/tests/support/lang_exclusion.rs",
+        "crates/tokmd/tests/common/mod.rs",
+        "crates/tokmd/tests/data/mixed.md",
+    ] {
+        require_proof_once(
+            &[path],
+            "cli_inventory_formats",
+            "cargo test --locked -p tokmd --all-features --test cli_output_formats --test cli_output_formats_w66 --test cli_scan_options_w66 --verbose",
+        )?;
+    }
+    for path in [
+        "crates/tokmd/tests/cli_error_paths_w51.rs",
+        "crates/tokmd/tests/cli_errors_w66.rs",
+        "crates/tokmd/tests/common/mod.rs",
+        "crates/tokmd/tests/data/mixed.md",
+    ] {
+        require_proof_once(
+            &[path],
+            "cli_error_cases",
+            "cargo test --locked -p tokmd --all-features --test cli_error_paths_w51 --test cli_errors_w66 --verbose",
+        )?;
+    }
+    Ok(())
+}
+
+#[test]
+fn cli_fixture_changes_select_shared_consumers_and_disabled_features() -> Result<()> {
+    for path in [
+        "crates/tokmd/tests/support/export_jsonl.rs",
+        "crates/tokmd/tests/support/fixture_export.rs",
+        "crates/tokmd/tests/support/inventory.rs",
+        "crates/tokmd/tests/common/mod.rs",
+        "crates/tokmd/tests/data/mixed.md",
+    ] {
+        require_proof_once(
+            &[path],
+            "cli_shared_export_inputs",
+            "cargo test --locked -p tokmd --all-features --test cli_e2e --verbose",
+        )?;
+    }
+    for path in [
+        "crates/tokmd/tests/common/mod.rs",
+        "crates/tokmd/tests/data/mixed.md",
+    ] {
+        require_proof_once(
+            &[path],
+            "cli_shared_data_inputs",
+            "cargo test --locked -p tokmd --all-features --test cli_badge_e2e --test cli_error_help_w73 --test cli_init_e2e --test cli_snapshot_golden --verbose",
+        )?;
+    }
+    for path in [
+        "crates/tokmd/tests/cli_init_e2e.rs",
+        "crates/tokmd/tests/cli_output_formats.rs",
+        "crates/tokmd/tests/cli_scan_options_w66.rs",
+        "crates/tokmd/tests/cli_snapshot_golden.rs",
+        "crates/tokmd/tests/support/export_jsonl.rs",
+        "crates/tokmd/tests/support/fixture_export.rs",
+        "crates/tokmd/tests/support/inventory.rs",
+        "crates/tokmd/tests/support/lang_exclusion.rs",
+        "crates/tokmd/tests/common/mod.rs",
+        "crates/tokmd/tests/data/mixed.md",
+        "crates/tokmd/tests/snapshots/cli_snapshot_golden__help.snap",
+    ] {
+        require_proof_once(
+            &[path],
+            "cli_without_defaults",
+            "cargo test --locked -p tokmd --no-default-features --test cli_init_e2e --test cli_output_formats --test cli_scan_options_w66 --test cli_snapshot_golden --verbose",
+        )?;
+    }
+    Ok(())
+}
+
+#[test]
 fn format_fun_changes_keep_the_feature_enabled_glob() -> Result<()> {
     for path in [
         "crates/tokmd-format/tests/common/midi_events.rs",

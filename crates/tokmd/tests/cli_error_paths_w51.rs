@@ -169,8 +169,8 @@ fn diff_nonexistent_before_after_fails() {
 }
 
 #[test]
-fn diff_nonexistent_before_after_does_not_require_git_repo() {
-    let cwd = tempdir().unwrap();
+fn diff_nonexistent_before_after_does_not_require_git_repo() -> anyhow::Result<()> {
+    let cwd = tempdir()?;
     let p = nonexistent_path();
     let a = p.join("a.json");
     let b = p.join("b.json");
@@ -188,6 +188,8 @@ fn diff_nonexistent_before_after_does_not_require_git_repo() {
             predicate::str::contains("invalid reference")
                 .and(predicate::str::contains("not inside a git repository").not()),
         );
+
+    Ok(())
 }
 
 // ===========================================================================

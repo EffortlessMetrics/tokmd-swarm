@@ -5,7 +5,16 @@
 //! against the hermetic fixture directory.
 
 mod common;
+#[path = "support/fixture_export.rs"]
+mod fixture_export;
+#[path = "support/inventory.rs"]
+mod inventory;
 
+use anyhow::Context;
+#[path = "support/export_jsonl.rs"]
+mod export_jsonl;
+#[path = "support/lang_exclusion.rs"]
+mod lang_exclusion;
 use assert_cmd::Command;
 use predicates::prelude::*;
 use serde_json::Value;
@@ -22,12 +31,14 @@ fn tokmd_cmd() -> Command {
 // ===========================================================================
 
 #[test]
-fn version_flag_prints_semver() {
+fn version_flag_prints_semver() -> anyhow::Result<()> {
     tokmd_cmd()
         .arg("--version")
         .assert()
         .success()
-        .stdout(predicate::str::is_match(r"\d+\.\d+\.\d+").unwrap());
+        .stdout(predicate::str::is_match(r"\d+\.\d+\.\d+")?);
+
+    Ok(())
 }
 
 #[test]
@@ -74,28 +85,32 @@ fn default_command_produces_markdown() {
 }
 
 #[test]
-fn default_command_format_json() {
+fn default_command_format_json() -> anyhow::Result<()> {
     let output = tokmd_cmd()
         .args(["--format", "json"])
         .output()
-        .expect("failed to run");
+        .context("run tokmd")?;
 
     assert!(output.status.success());
-    let json: Value = serde_json::from_slice(&output.stdout).unwrap();
+    let json: Value = serde_json::from_slice(&output.stdout)?;
     assert_eq!(json["mode"], "lang");
     assert!(json["rows"].is_array());
+
+    Ok(())
 }
 
 #[test]
-fn default_command_format_tsv() {
+fn default_command_format_tsv() -> anyhow::Result<()> {
     let output = tokmd_cmd()
         .args(["--format", "tsv"])
         .output()
-        .expect("failed to run");
+        .context("run tokmd")?;
 
     assert!(output.status.success());
-    let stdout = String::from_utf8(output.stdout).unwrap();
+    let stdout = String::from_utf8(output.stdout)?;
     assert!(stdout.contains('\t'), "TSV output must contain tabs");
+
+    Ok(())
 }
 
 #[test]
@@ -112,50 +127,60 @@ fn default_command_format_md() {
 // ===========================================================================
 
 #[test]
-fn lang_json_has_schema_version_and_rows() {
+fn lang_json_has_schema_version_and_rows() -> anyhow::Result<()> {
     let output = tokmd_cmd()
         .args(["lang", "--format", "json"])
         .output()
-        .expect("failed to run");
+        .context("run tokmd")?;
 
     assert!(output.status.success());
-    let json: Value = serde_json::from_slice(&output.stdout).unwrap();
+    let json: Value = serde_json::from_slice(&output.stdout)?;
     assert!(json["schema_version"].is_number());
     assert_eq!(json["mode"], "lang");
-    let rows = json["rows"].as_array().expect("rows is array");
+    let rows = json
+        .get("rows")
+        .context("missing rows")?
+        .as_array()
+        .context("rows is array")?;
     assert!(!rows.is_empty(), "should detect at least one language");
     for row in rows {
         assert!(row["code"].is_number());
         assert!(row["lang"].is_string());
     }
+
+    Ok(())
 }
 
 #[test]
-fn lang_json_has_total() {
+fn lang_json_has_total() -> anyhow::Result<()> {
     let output = tokmd_cmd()
         .args(["lang", "--format", "json"])
         .output()
-        .expect("failed to run");
+        .context("run tokmd")?;
 
     assert!(output.status.success());
-    let json: Value = serde_json::from_slice(&output.stdout).unwrap();
+    let json: Value = serde_json::from_slice(&output.stdout)?;
     assert!(json["total"].is_object());
     assert!(json["total"]["code"].is_number());
     assert!(json["total"]["lines"].is_number());
+
+    Ok(())
 }
 
 #[test]
-fn lang_tsv_has_header_and_data() {
+fn lang_tsv_has_header_and_data() -> anyhow::Result<()> {
     let output = tokmd_cmd()
         .args(["lang", "--format", "tsv"])
         .output()
-        .expect("failed to run");
+        .context("run tokmd")?;
 
     assert!(output.status.success());
-    let stdout = String::from_utf8(output.stdout).unwrap();
+    let stdout = String::from_utf8(output.stdout)?;
     let lines: Vec<&str> = stdout.lines().collect();
     assert!(lines.len() >= 2, "TSV should have header + data");
     assert!(lines[0].contains("Lang") || lines[0].contains("language"));
+
+    Ok(())
 }
 
 #[test]
@@ -170,43 +195,53 @@ fn lang_md_renders_table() {
 }
 
 #[test]
-fn lang_top_flag_limits_rows() {
+fn lang_top_flag_limits_rows() -> anyhow::Result<()> {
     let output = tokmd_cmd()
         .args(["lang", "--format", "json", "--top", "1"])
         .output()
-        .expect("failed to run");
+        .context("run tokmd")?;
 
     assert!(output.status.success());
-    let json: Value = serde_json::from_slice(&output.stdout).unwrap();
-    let rows = json["rows"].as_array().unwrap();
+    let json: Value = serde_json::from_slice(&output.stdout)?;
+    let rows = json
+        .get("rows")
+        .context("missing rows")?
+        .as_array()
+        .context("expected an array")?;
     assert!(
         rows.len() <= 2,
         "--top 1 should yield at most 2 rows (top + Other)"
     );
+
+    Ok(())
 }
 
 #[test]
-fn lang_children_collapse_records_mode() {
+fn lang_children_collapse_records_mode() -> anyhow::Result<()> {
     let output = tokmd_cmd()
         .args(["lang", "--format", "json", "--children", "collapse"])
         .output()
-        .expect("failed to run");
+        .context("run tokmd")?;
 
     assert!(output.status.success());
-    let json: Value = serde_json::from_slice(&output.stdout).unwrap();
-    assert_eq!(json["args"]["children"].as_str().unwrap(), "collapse");
+    let json: Value = serde_json::from_slice(&output.stdout)?;
+    assert_eq!(json["args"]["children"].as_str(), Some("collapse"));
+
+    Ok(())
 }
 
 #[test]
-fn lang_children_separate_records_mode() {
+fn lang_children_separate_records_mode() -> anyhow::Result<()> {
     let output = tokmd_cmd()
         .args(["lang", "--format", "json", "--children", "separate"])
         .output()
-        .expect("failed to run");
+        .context("run tokmd")?;
 
     assert!(output.status.success());
-    let json: Value = serde_json::from_slice(&output.stdout).unwrap();
-    assert_eq!(json["args"]["children"].as_str().unwrap(), "separate");
+    let json: Value = serde_json::from_slice(&output.stdout)?;
+    assert_eq!(json["args"]["children"].as_str(), Some("separate"));
+
+    Ok(())
 }
 
 // ===========================================================================
@@ -214,30 +249,38 @@ fn lang_children_separate_records_mode() {
 // ===========================================================================
 
 #[test]
-fn module_json_has_rows_and_total() {
+fn module_json_has_rows_and_total() -> anyhow::Result<()> {
     let output = tokmd_cmd()
         .args(["module", "--format", "json"])
         .output()
-        .expect("failed to run");
+        .context("run tokmd")?;
 
     assert!(output.status.success());
-    let json: Value = serde_json::from_slice(&output.stdout).unwrap();
+    let json: Value = serde_json::from_slice(&output.stdout)?;
     assert_eq!(json["mode"], "module");
-    assert!(!json["rows"].as_array().unwrap().is_empty());
+    assert!(
+        json.get("rows")
+            .and_then(Value::as_array)
+            .is_some_and(|rows| !rows.is_empty())
+    );
     assert!(json["total"].is_object());
     assert!(json["total"]["code"].is_number());
+
+    Ok(())
 }
 
 #[test]
-fn module_json_has_schema_version() {
+fn module_json_has_schema_version() -> anyhow::Result<()> {
     let output = tokmd_cmd()
         .args(["module", "--format", "json"])
         .output()
-        .expect("failed to run");
+        .context("run tokmd")?;
 
     assert!(output.status.success());
-    let json: Value = serde_json::from_slice(&output.stdout).unwrap();
+    let json: Value = serde_json::from_slice(&output.stdout)?;
     assert!(json["schema_version"].is_number());
+
+    Ok(())
 }
 
 #[test]
@@ -251,34 +294,47 @@ fn module_md_renders_table() {
 }
 
 #[test]
-fn module_depth_zero_produces_top_level_only() {
+fn module_depth_zero_produces_top_level_only() -> anyhow::Result<()> {
     let output = tokmd_cmd()
         .args(["module", "--format", "json", "--module-depth", "0"])
         .output()
-        .expect("failed to run");
+        .context("run tokmd")?;
 
     assert!(output.status.success());
-    let json: Value = serde_json::from_slice(&output.stdout).unwrap();
-    assert_eq!(json["module_depth"].as_u64().unwrap(), 0);
-    for row in json["rows"].as_array().unwrap() {
-        let module = row["module"].as_str().unwrap();
+    let json: Value = serde_json::from_slice(&output.stdout)?;
+    assert_eq!(json["module_depth"].as_u64(), Some(0));
+    for row in json
+        .get("rows")
+        .context("missing rows")?
+        .as_array()
+        .context("expected an array")?
+    {
+        let module = row
+            .get("module")
+            .context("missing module")?
+            .as_str()
+            .context("expected text")?;
         assert!(
             !module.contains('/'),
             "depth 0 should not produce nested modules, got: {module}"
         );
     }
+
+    Ok(())
 }
 
 #[test]
-fn module_tsv_has_tabs() {
+fn module_tsv_has_tabs() -> anyhow::Result<()> {
     let output = tokmd_cmd()
         .args(["module", "--format", "tsv"])
         .output()
-        .expect("failed to run");
+        .context("run tokmd")?;
 
     assert!(output.status.success());
-    let stdout = String::from_utf8(output.stdout).unwrap();
+    let stdout = String::from_utf8(output.stdout)?;
     assert!(stdout.contains('\t'), "TSV output must contain tabs");
+
+    Ok(())
 }
 
 // ===========================================================================
@@ -286,82 +342,85 @@ fn module_tsv_has_tabs() {
 // ===========================================================================
 
 #[test]
-fn export_jsonl_each_line_valid_json() {
-    let output = tokmd_cmd()
-        .args(["export", "--format", "jsonl"])
-        .output()
-        .expect("failed to run");
-
-    assert!(output.status.success());
-    let stdout = String::from_utf8(output.stdout).unwrap();
-    let lines: Vec<&str> = stdout.lines().filter(|l| !l.trim().is_empty()).collect();
-    assert!(lines.len() >= 2, "should have meta + at least one data row");
-    for (i, line) in lines.iter().enumerate() {
-        let _: Value = serde_json::from_str(line)
-            .unwrap_or_else(|e| panic!("line {} is not valid JSON: {}", i + 1, e));
-    }
+fn export_jsonl_each_line_valid_json() -> anyhow::Result<()> {
+    let text = inventory::run(common::fixture_root(), &["export", "--format", "jsonl"])?;
+    let rows = export_jsonl::rows(&text)?;
+    fixture_export::check(&rows, None)?;
+    Ok(())
 }
 
 #[test]
-fn export_jsonl_first_line_is_meta() {
+fn export_jsonl_first_line_is_meta() -> anyhow::Result<()> {
     let output = tokmd_cmd()
         .args(["export", "--format", "jsonl"])
         .output()
-        .expect("failed to run");
+        .context("run tokmd")?;
 
     assert!(output.status.success());
-    let stdout = String::from_utf8(output.stdout).unwrap();
-    let first = stdout.lines().next().unwrap();
-    let meta: Value = serde_json::from_str(first).unwrap();
+    let stdout = String::from_utf8(output.stdout)?;
+    let first = stdout.lines().next().context("missing first line")?;
+    let meta: Value = serde_json::from_str(first)?;
     assert_eq!(meta["type"], "meta");
+
+    Ok(())
 }
 
 #[test]
-fn export_csv_has_header_and_rows() {
+fn export_csv_has_header_and_rows() -> anyhow::Result<()> {
     let output = tokmd_cmd()
         .args(["export", "--format", "csv"])
         .output()
-        .expect("failed to run");
+        .context("run tokmd")?;
 
     assert!(output.status.success());
-    let stdout = String::from_utf8(output.stdout).unwrap();
+    let stdout = String::from_utf8(output.stdout)?;
     let lines: Vec<&str> = stdout.lines().collect();
     assert!(
         lines.len() >= 2,
         "CSV should have header + at least one row"
     );
-    let header = lines[0];
+    let header = lines.first().context("missing header")?;
     assert!(
         header.contains("path") || header.contains("language"),
         "CSV header should contain column names"
     );
+
+    Ok(())
 }
 
 #[test]
-fn export_json_has_envelope() {
+fn export_json_has_envelope() -> anyhow::Result<()> {
     let output = tokmd_cmd()
         .args(["export", "--format", "json"])
         .output()
-        .expect("failed to run");
+        .context("run tokmd")?;
 
     assert!(output.status.success());
-    let json: Value = serde_json::from_slice(&output.stdout).unwrap();
+    let json: Value = serde_json::from_slice(&output.stdout)?;
     assert!(json["schema_version"].is_number());
     assert_eq!(json["mode"], "export");
     assert!(json["rows"].is_array());
+
+    Ok(())
 }
 
 #[test]
-fn export_max_rows_limits_output() {
+fn export_max_rows_limits_output() -> anyhow::Result<()> {
     let output = tokmd_cmd()
         .args(["export", "--format", "json", "--max-rows", "1"])
         .output()
-        .expect("failed to run");
+        .context("run tokmd")?;
 
     assert!(output.status.success());
-    let json: Value = serde_json::from_slice(&output.stdout).unwrap();
-    let rows = json["rows"].as_array().unwrap();
+    let json: Value = serde_json::from_slice(&output.stdout)?;
+    let rows = json
+        .get("rows")
+        .context("missing rows")?
+        .as_array()
+        .context("expected an array")?;
     assert!(rows.len() <= 1, "--max-rows 1 should limit to 1 row");
+
+    Ok(())
 }
 
 // ===========================================================================
@@ -369,14 +428,14 @@ fn export_max_rows_limits_output() {
 // ===========================================================================
 
 #[test]
-fn run_generates_receipt_and_artifacts() {
-    let dir = tempdir().unwrap();
+fn run_generates_receipt_and_artifacts() -> anyhow::Result<()> {
+    let dir = tempdir()?;
     let output_dir = dir.path().join("run_out");
 
     let mut cmd = Command::new(env!("CARGO_BIN_EXE_tokmd"));
     cmd.current_dir(common::fixture_root())
         .args(["run", "--output-dir"])
-        .arg(output_dir.to_str().unwrap())
+        .arg(output_dir.to_str().context("fixture path must be UTF-8")?)
         .arg(".")
         .assert()
         .success();
@@ -396,9 +455,10 @@ fn run_generates_receipt_and_artifacts() {
     );
 
     let receipt: Value =
-        serde_json::from_str(&std::fs::read_to_string(output_dir.join("receipt.json")).unwrap())
-            .unwrap();
+        serde_json::from_str(&std::fs::read_to_string(output_dir.join("receipt.json"))?)?;
     assert!(receipt["schema_version"].is_number());
+
+    Ok(())
 }
 
 // ===========================================================================
@@ -406,16 +466,18 @@ fn run_generates_receipt_and_artifacts() {
 // ===========================================================================
 
 #[test]
-fn analyze_receipt_json_has_derived_metrics() {
+fn analyze_receipt_json_has_derived_metrics() -> anyhow::Result<()> {
     let output = tokmd_cmd()
         .args(["analyze", "--preset", "receipt", "--format", "json"])
         .output()
-        .expect("failed to run");
+        .context("run tokmd")?;
 
     assert!(output.status.success());
-    let json: Value = serde_json::from_slice(&output.stdout).unwrap();
+    let json: Value = serde_json::from_slice(&output.stdout)?;
     assert!(json["schema_version"].is_number());
     assert!(json["derived"].is_object(), "should have derived metrics");
+
+    Ok(())
 }
 
 #[test]
@@ -428,28 +490,32 @@ fn analyze_receipt_markdown_contains_heading() {
 }
 
 #[test]
-fn analyze_health_preset_json() {
+fn analyze_health_preset_json() -> anyhow::Result<()> {
     let output = tokmd_cmd()
         .args(["analyze", "--preset", "health", "--format", "json"])
         .output()
-        .expect("failed to run");
+        .context("run tokmd")?;
 
     assert!(output.status.success());
-    let json: Value = serde_json::from_slice(&output.stdout).unwrap();
+    let json: Value = serde_json::from_slice(&output.stdout)?;
     assert!(json["schema_version"].is_number());
     assert!(json["derived"].is_object());
+
+    Ok(())
 }
 
 #[test]
-fn analyse_alias_works_like_analyze() {
+fn analyse_alias_works_like_analyze() -> anyhow::Result<()> {
     let output = tokmd_cmd()
         .args(["analyse", "--preset", "receipt", "--format", "json"])
         .output()
-        .expect("failed to run");
+        .context("run tokmd")?;
 
     assert!(output.status.success());
-    let json: Value = serde_json::from_slice(&output.stdout).unwrap();
+    let json: Value = serde_json::from_slice(&output.stdout)?;
     assert!(json["schema_version"].is_number());
+
+    Ok(())
 }
 
 // ===========================================================================
@@ -486,8 +552,8 @@ fn badge_bytes_metric_outputs_svg() {
 }
 
 #[test]
-fn badge_out_flag_writes_file() {
-    let dir = tempdir().unwrap();
+fn badge_out_flag_writes_file() -> anyhow::Result<()> {
+    let dir = tempdir()?;
     let out = dir.path().join("badge.svg");
 
     tokmd_cmd()
@@ -497,9 +563,11 @@ fn badge_out_flag_writes_file() {
         .success()
         .stdout("");
 
-    let content = std::fs::read_to_string(&out).unwrap();
+    let content = std::fs::read_to_string(&out)?;
     assert!(content.contains("<svg"));
     assert!(content.contains("</svg>"));
+
+    Ok(())
 }
 
 // ===========================================================================
@@ -507,62 +575,81 @@ fn badge_out_flag_writes_file() {
 // ===========================================================================
 
 #[test]
-fn tools_openai_format_has_functions() {
+fn tools_openai_format_has_functions() -> anyhow::Result<()> {
     let output = tokmd_cmd()
         .args(["tools", "--format", "openai"])
         .output()
-        .expect("failed to run");
+        .context("run tokmd")?;
 
     assert!(output.status.success());
-    let json: Value = serde_json::from_slice(&output.stdout).unwrap();
-    let funcs = json["functions"].as_array().expect("'functions' key");
+    let json: Value = serde_json::from_slice(&output.stdout)?;
+    let funcs = json
+        .get("functions")
+        .context("missing functions")?
+        .as_array()
+        .context("'functions' key")?;
     assert!(!funcs.is_empty());
     for f in funcs {
         assert!(f["parameters"].is_object());
     }
+
+    Ok(())
 }
 
 #[test]
-fn tools_anthropic_format_has_tools() {
+fn tools_anthropic_format_has_tools() -> anyhow::Result<()> {
     let output = tokmd_cmd()
         .args(["tools", "--format", "anthropic"])
         .output()
-        .expect("failed to run");
+        .context("run tokmd")?;
 
     assert!(output.status.success());
-    let json: Value = serde_json::from_slice(&output.stdout).unwrap();
-    let tools = json["tools"].as_array().expect("'tools' key");
+    let json: Value = serde_json::from_slice(&output.stdout)?;
+    let tools = json
+        .get("tools")
+        .context("missing tools")?
+        .as_array()
+        .context("'tools' key")?;
     assert!(!tools.is_empty());
     for t in tools {
         assert!(t["input_schema"].is_object());
     }
+
+    Ok(())
 }
 
 #[test]
-fn tools_jsonschema_format_has_schema_version() {
+fn tools_jsonschema_format_has_schema_version() -> anyhow::Result<()> {
     let output = tokmd_cmd()
         .args(["tools", "--format", "jsonschema"])
         .output()
-        .expect("failed to run");
+        .context("run tokmd")?;
 
     assert!(output.status.success());
-    let json: Value = serde_json::from_slice(&output.stdout).unwrap();
+    let json: Value = serde_json::from_slice(&output.stdout)?;
     assert!(json["schema_version"].is_number());
     assert!(json["tools"].is_array());
+
+    Ok(())
 }
 
 #[test]
-fn tools_pretty_flag_adds_whitespace() {
+fn tools_pretty_flag_adds_whitespace() -> anyhow::Result<()> {
     let compact = tokmd_cmd()
         .args(["tools", "--format", "jsonschema"])
         .output()
-        .expect("compact");
+        .context("compact")?;
+    assert!(compact.status.success(), "command failed: {compact:?}");
     let pretty = tokmd_cmd()
         .args(["tools", "--format", "jsonschema", "--pretty"])
         .output()
-        .expect("pretty");
+        .context("pretty")?;
+    assert!(pretty.status.success(), "command failed: {pretty:?}");
 
+    assert!(!compact.stdout.is_empty(), "missing compact tools output");
     assert!(pretty.stdout.len() > compact.stdout.len());
+
+    Ok(())
 }
 
 // ===========================================================================
@@ -588,15 +675,17 @@ fn context_list_mode_includes_source_file() {
 }
 
 #[test]
-fn context_json_mode_produces_valid_json() {
+fn context_json_mode_produces_valid_json() -> anyhow::Result<()> {
     let output = tokmd_cmd()
         .args(["context", "--mode", "json"])
         .output()
-        .expect("failed to run");
+        .context("run tokmd")?;
 
     assert!(output.status.success());
-    let json: Value = serde_json::from_slice(&output.stdout).unwrap();
+    let json: Value = serde_json::from_slice(&output.stdout)?;
     assert!(json.is_object());
+
+    Ok(())
 }
 
 // ===========================================================================
@@ -631,8 +720,8 @@ fn init_print_node_template_contains_node_modules() {
 }
 
 #[test]
-fn init_non_interactive_creates_tokeignore_file() {
-    let dir = tempdir().unwrap();
+fn init_non_interactive_creates_tokeignore_file() -> anyhow::Result<()> {
+    let dir = tempdir()?;
     let mut cmd = Command::new(env!("CARGO_BIN_EXE_tokmd"));
     cmd.current_dir(dir.path())
         .args(["init", "--non-interactive"])
@@ -640,18 +729,22 @@ fn init_non_interactive_creates_tokeignore_file() {
         .success();
 
     assert!(dir.path().join(".tokeignore").exists());
+
+    Ok(())
 }
 
 #[test]
-fn init_refuses_overwrite_without_force() {
-    let dir = tempdir().unwrap();
-    std::fs::write(dir.path().join(".tokeignore"), "# existing\n").unwrap();
+fn init_refuses_overwrite_without_force() -> anyhow::Result<()> {
+    let dir = tempdir()?;
+    std::fs::write(dir.path().join(".tokeignore"), "# existing\n")?;
 
     let mut cmd = Command::new(env!("CARGO_BIN_EXE_tokmd"));
     cmd.current_dir(dir.path())
         .args(["init", "--non-interactive"])
         .assert()
         .failure();
+
+    Ok(())
 }
 
 // ===========================================================================
@@ -659,9 +752,9 @@ fn init_refuses_overwrite_without_force() {
 // ===========================================================================
 
 #[test]
-fn check_ignore_with_excluded_file_reports_ignored() {
-    let dir = tempdir().unwrap();
-    std::fs::write(dir.path().join("hello.rs"), "fn main() {}").unwrap();
+fn check_ignore_with_excluded_file_reports_ignored() -> anyhow::Result<()> {
+    let dir = tempdir()?;
+    std::fs::write(dir.path().join("hello.rs"), "fn main() {}")?;
 
     let mut cmd = Command::new(env!("CARGO_BIN_EXE_tokmd"));
     cmd.current_dir(dir.path())
@@ -669,6 +762,8 @@ fn check_ignore_with_excluded_file_reports_ignored() {
         .assert()
         .code(0)
         .stdout(predicate::str::contains("ignored"));
+
+    Ok(())
 }
 
 #[test]
@@ -742,8 +837,8 @@ fn completion_alias_produces_script() {
 // ===========================================================================
 
 #[test]
-fn baseline_generates_valid_json_output() {
-    let dir = tempdir().unwrap();
+fn baseline_generates_valid_json_output() -> anyhow::Result<()> {
+    let dir = tempdir()?;
     let out = dir.path().join("baseline.json");
 
     let mut cmd = Command::new(env!("CARGO_BIN_EXE_tokmd"));
@@ -754,9 +849,11 @@ fn baseline_generates_valid_json_output() {
         .assert()
         .success();
 
-    let json: Value = serde_json::from_str(&std::fs::read_to_string(&out).unwrap()).unwrap();
+    let json: Value = serde_json::from_str(&std::fs::read_to_string(&out)?)?;
     assert_eq!(json["baseline_version"].as_u64(), Some(1));
     assert!(json.get("metrics").is_some());
+
+    Ok(())
 }
 
 // ===========================================================================
@@ -764,8 +861,8 @@ fn baseline_generates_valid_json_output() {
 // ===========================================================================
 
 #[test]
-fn diff_between_identical_runs_shows_no_changes() {
-    let dir = tempdir().unwrap();
+fn diff_between_identical_runs_shows_no_changes() -> anyhow::Result<()> {
+    let dir = tempdir()?;
     let run1 = dir.path().join("r1");
     let run2 = dir.path().join("r2");
 
@@ -774,7 +871,7 @@ fn diff_between_identical_runs_shows_no_changes() {
         let mut cmd = Command::new(env!("CARGO_BIN_EXE_tokmd"));
         cmd.current_dir(common::fixture_root())
             .args(["run", "--output-dir"])
-            .arg(out_dir.to_str().unwrap())
+            .arg(out_dir.to_str().context("fixture path must be UTF-8")?)
             .arg(".")
             .assert()
             .success();
@@ -785,18 +882,24 @@ fn diff_between_identical_runs_shows_no_changes() {
         .args([
             "diff",
             "--from",
-            run1.join("lang.json").to_str().unwrap(),
+            run1.join("lang.json")
+                .to_str()
+                .context("fixture path must be UTF-8")?,
             "--to",
-            run2.join("lang.json").to_str().unwrap(),
+            run2.join("lang.json")
+                .to_str()
+                .context("fixture path must be UTF-8")?,
             "--format",
             "json",
         ])
         .output()
-        .expect("failed to run diff");
+        .context("failed to run diff")?;
 
     assert!(output.status.success());
-    let json: Value = serde_json::from_slice(&output.stdout).unwrap();
+    let json: Value = serde_json::from_slice(&output.stdout)?;
     assert!(json.is_object());
+
+    Ok(())
 }
 
 // ===========================================================================
@@ -804,20 +907,15 @@ fn diff_between_identical_runs_shows_no_changes() {
 // ===========================================================================
 
 #[test]
-fn exclude_flag_removes_rust_from_lang() {
-    let output = tokmd_cmd()
-        .args(["--exclude", "*.rs", "lang", "--format", "json"])
-        .output()
-        .expect("failed to run");
-
-    assert!(output.status.success());
-    let json: Value = serde_json::from_slice(&output.stdout).unwrap();
-    let has_rust = json["rows"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .any(|r| r["lang"].as_str() == Some("Rust"));
-    assert!(!has_rust, "excluding *.rs should remove Rust");
+fn exclude_flag_removes_rust_from_lang() -> anyhow::Result<()> {
+    let root = common::fixture_root();
+    let baseline = inventory::run(root, &["lang", "--format", "json"])?;
+    let filtered = inventory::run(root, &["--exclude", "*.rs", "lang", "--format", "json"])?;
+    lang_exclusion::check(
+        &serde_json::from_str(&baseline)?,
+        &serde_json::from_str(&filtered)?,
+        "Rust",
+    )
 }
 
 #[test]
@@ -1018,9 +1116,9 @@ fn context_help_shows_mode() {
 // ===========================================================================
 
 #[test]
-fn lang_empty_dir_succeeds_with_zero_totals() {
-    let dir = tempdir().unwrap();
-    std::fs::create_dir_all(dir.path().join(".git")).unwrap();
+fn lang_empty_dir_succeeds_with_zero_totals() -> anyhow::Result<()> {
+    let dir = tempdir()?;
+    std::fs::create_dir_all(dir.path().join(".git"))?;
 
     let mut cmd = Command::new(env!("CARGO_BIN_EXE_tokmd"));
     cmd.current_dir(dir.path())
@@ -1028,12 +1126,14 @@ fn lang_empty_dir_succeeds_with_zero_totals() {
         .assert()
         .success()
         .stdout(predicate::str::contains("|**Total**|0|0|0|0|"));
+
+    Ok(())
 }
 
 #[test]
-fn module_empty_dir_succeeds_with_zero_totals() {
-    let dir = tempdir().unwrap();
-    std::fs::create_dir_all(dir.path().join(".git")).unwrap();
+fn module_empty_dir_succeeds_with_zero_totals() -> anyhow::Result<()> {
+    let dir = tempdir()?;
+    std::fs::create_dir_all(dir.path().join(".git"))?;
 
     let mut cmd = Command::new(env!("CARGO_BIN_EXE_tokmd"));
     cmd.current_dir(dir.path())
@@ -1041,22 +1141,26 @@ fn module_empty_dir_succeeds_with_zero_totals() {
         .assert()
         .success()
         .stdout(predicate::str::contains("|**Total**|0|0|0|0|0|0|"));
+
+    Ok(())
 }
 
 #[test]
-fn export_empty_dir_produces_meta_only() {
-    let dir = tempdir().unwrap();
-    std::fs::create_dir_all(dir.path().join(".git")).unwrap();
+fn export_empty_dir_produces_meta_only() -> anyhow::Result<()> {
+    let dir = tempdir()?;
+    std::fs::create_dir_all(dir.path().join(".git"))?;
 
     let output = Command::new(env!("CARGO_BIN_EXE_tokmd"))
         .current_dir(dir.path())
         .arg("export")
         .output()
-        .expect("run export");
+        .context("run export")?;
 
     assert!(output.status.success());
-    let stdout = String::from_utf8(output.stdout).unwrap();
+    let stdout = String::from_utf8(output.stdout)?;
     let lines: Vec<&str> = stdout.lines().collect();
     assert_eq!(lines.len(), 1, "expected only the meta record");
     assert!(lines[0].contains(r#""type":"meta""#));
+
+    Ok(())
 }
