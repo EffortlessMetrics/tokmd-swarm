@@ -1,7 +1,10 @@
 #![cfg(feature = "analysis")]
 
 mod common;
+#[path = "support/receipt_cmd.rs"]
+mod receipt_cmd;
 
+use anyhow::Context;
 use assert_cmd::Command;
 use assert_cmd::cargo::cargo_bin_cmd;
 use predicates::prelude::*;
@@ -9,15 +12,19 @@ use std::fs;
 use tempfile::tempdir;
 
 #[test]
-fn test_run_generates_artifacts() {
-    let dir = tempdir().unwrap();
+fn test_run_generates_artifacts() -> anyhow::Result<()> {
+    let dir = tempdir()?;
     let output_dir = dir.path().join("run1");
 
     let mut cmd: Command = cargo_bin_cmd!("tokmd");
     cmd.current_dir(common::fixture_root()) // Run on test data so it's small and predictable
         .arg("run")
         .arg("--output-dir")
-        .arg(output_dir.to_str().unwrap())
+        .arg(
+            output_dir
+                .to_str()
+                .context("expected a UTF-8 fixture path")?,
+        )
         .arg(".") // path to scan
         .assert()
         .success();
@@ -37,9 +44,11 @@ fn test_run_generates_artifacts() {
     );
 
     // Check content of receipt.json
-    let receipt_content = fs::read_to_string(output_dir.join("receipt.json")).unwrap();
+    let receipt_content = fs::read_to_string(output_dir.join("receipt.json"))?;
     assert!(receipt_content.contains("lang.json"));
     assert!(receipt_content.contains("schema_version"));
+
+    Ok(())
 }
 
 #[test]
@@ -255,8 +264,8 @@ fn run_with_output_equal_to_scan_root_keeps_source_files() -> anyhow::Result<()>
 }
 
 #[test]
-fn test_diff_identical_runs() {
-    let dir = tempdir().unwrap();
+fn test_diff_identical_runs() -> anyhow::Result<()> {
+    let dir = tempdir()?;
     let run1_dir = dir.path().join("run1");
     let run2_dir = dir.path().join("run2");
 
@@ -265,7 +274,7 @@ fn test_diff_identical_runs() {
     cmd1.current_dir(common::fixture_root())
         .arg("run")
         .arg("--output-dir")
-        .arg(run1_dir.to_str().unwrap())
+        .arg(run1_dir.to_str().context("expected a UTF-8 fixture path")?)
         .arg(".")
         .assert()
         .success();
@@ -275,7 +284,7 @@ fn test_diff_identical_runs() {
     cmd2.current_dir(common::fixture_root())
         .arg("run")
         .arg("--output-dir")
-        .arg(run2_dir.to_str().unwrap())
+        .arg(run2_dir.to_str().context("expected a UTF-8 fixture path")?)
         .arg(".")
         .assert()
         .success();
@@ -285,19 +294,31 @@ fn test_diff_identical_runs() {
     cmd_diff
         .arg("diff")
         .arg("--from")
-        .arg(run1_dir.join("receipt.json").to_str().unwrap())
+        .arg(
+            run1_dir
+                .join("receipt.json")
+                .to_str()
+                .context("expected a UTF-8 fixture path")?,
+        )
         .arg("--to")
-        .arg(run2_dir.join("receipt.json").to_str().unwrap())
+        .arg(
+            run2_dir
+                .join("receipt.json")
+                .to_str()
+                .context("expected a UTF-8 fixture path")?,
+        )
         .assert()
         .success()
         .stdout(predicate::str::contains("## Diff:"));
     // Should produce empty diff table (header only) because counts are identical
     // But headers are always printed.
+
+    Ok(())
 }
 
 #[test]
-fn test_diff_compact_mode() {
-    let dir = tempdir().unwrap();
+fn test_diff_compact_mode() -> anyhow::Result<()> {
+    let dir = tempdir()?;
     let run1_dir = dir.path().join("run1");
     let run2_dir = dir.path().join("run2");
 
@@ -305,7 +326,7 @@ fn test_diff_compact_mode() {
     cmd1.current_dir(common::fixture_root())
         .arg("run")
         .arg("--output-dir")
-        .arg(run1_dir.to_str().unwrap())
+        .arg(run1_dir.to_str().context("expected a UTF-8 fixture path")?)
         .arg(".")
         .assert()
         .success();
@@ -314,7 +335,7 @@ fn test_diff_compact_mode() {
     cmd2.current_dir(common::fixture_root())
         .arg("run")
         .arg("--output-dir")
-        .arg(run2_dir.to_str().unwrap())
+        .arg(run2_dir.to_str().context("expected a UTF-8 fixture path")?)
         .arg(".")
         .assert()
         .success();
@@ -324,19 +345,31 @@ fn test_diff_compact_mode() {
         .arg("diff")
         .arg("--compact")
         .arg("--from")
-        .arg(run1_dir.join("receipt.json").to_str().unwrap())
+        .arg(
+            run1_dir
+                .join("receipt.json")
+                .to_str()
+                .context("expected a UTF-8 fixture path")?,
+        )
         .arg("--to")
-        .arg(run2_dir.join("receipt.json").to_str().unwrap())
+        .arg(
+            run2_dir
+                .join("receipt.json")
+                .to_str()
+                .context("expected a UTF-8 fixture path")?,
+        )
         .assert()
         .success()
         .stdout(predicate::str::contains("|Metric|Value|"))
         .stdout(predicate::str::contains("Languages changed"))
         .stdout(predicate::str::contains("Language Breakdown").not());
+
+    Ok(())
 }
 
 #[test]
-fn test_diff_full_mode_shows_summary_comparison_rows() {
-    let dir = tempdir().unwrap();
+fn test_diff_full_mode_shows_summary_comparison_rows() -> anyhow::Result<()> {
+    let dir = tempdir()?;
     let run1_dir = dir.path().join("run1");
     let run2_dir = dir.path().join("run2");
 
@@ -344,7 +377,7 @@ fn test_diff_full_mode_shows_summary_comparison_rows() {
     cmd1.current_dir(common::fixture_root())
         .arg("run")
         .arg("--output-dir")
-        .arg(run1_dir.to_str().unwrap())
+        .arg(run1_dir.to_str().context("expected a UTF-8 fixture path")?)
         .arg(".")
         .assert()
         .success();
@@ -353,7 +386,7 @@ fn test_diff_full_mode_shows_summary_comparison_rows() {
     cmd2.current_dir(common::fixture_root())
         .arg("run")
         .arg("--output-dir")
-        .arg(run2_dir.to_str().unwrap())
+        .arg(run2_dir.to_str().context("expected a UTF-8 fixture path")?)
         .arg(".")
         .assert()
         .success();
@@ -362,9 +395,19 @@ fn test_diff_full_mode_shows_summary_comparison_rows() {
     cmd_diff
         .arg("diff")
         .arg("--from")
-        .arg(run1_dir.join("receipt.json").to_str().unwrap())
+        .arg(
+            run1_dir
+                .join("receipt.json")
+                .to_str()
+                .context("expected a UTF-8 fixture path")?,
+        )
         .arg("--to")
-        .arg(run2_dir.join("receipt.json").to_str().unwrap())
+        .arg(
+            run2_dir
+                .join("receipt.json")
+                .to_str()
+                .context("expected a UTF-8 fixture path")?,
+        )
         .assert()
         .success()
         .stdout(predicate::str::contains("|LOC|"))
@@ -373,11 +416,13 @@ fn test_diff_full_mode_shows_summary_comparison_rows() {
         .stdout(predicate::str::contains("|Bytes|"))
         .stdout(predicate::str::contains("|Tokens|"))
         .stdout(predicate::str::contains("### Language Movement"));
+
+    Ok(())
 }
 
 #[test]
-fn test_diff_color_always_emits_ansi() {
-    let dir = tempdir().unwrap();
+fn test_diff_color_always_emits_ansi() -> anyhow::Result<()> {
+    let dir = tempdir()?;
     let run1_dir = dir.path().join("run1");
     let run2_dir = dir.path().join("run2");
 
@@ -385,7 +430,7 @@ fn test_diff_color_always_emits_ansi() {
     cmd1.current_dir(common::fixture_root())
         .arg("run")
         .arg("--output-dir")
-        .arg(run1_dir.to_str().unwrap())
+        .arg(run1_dir.to_str().context("expected a UTF-8 fixture path")?)
         .arg(".")
         .assert()
         .success();
@@ -394,7 +439,7 @@ fn test_diff_color_always_emits_ansi() {
     cmd2.current_dir(common::fixture_root())
         .arg("run")
         .arg("--output-dir")
-        .arg(run2_dir.to_str().unwrap())
+        .arg(run2_dir.to_str().context("expected a UTF-8 fixture path")?)
         .arg(".")
         .assert()
         .success();
@@ -405,24 +450,36 @@ fn test_diff_color_always_emits_ansi() {
         .arg("--color")
         .arg("always")
         .arg("--from")
-        .arg(run1_dir.join("receipt.json").to_str().unwrap())
+        .arg(
+            run1_dir
+                .join("receipt.json")
+                .to_str()
+                .context("expected a UTF-8 fixture path")?,
+        )
         .arg("--to")
-        .arg(run2_dir.join("receipt.json").to_str().unwrap())
+        .arg(
+            run2_dir
+                .join("receipt.json")
+                .to_str()
+                .context("expected a UTF-8 fixture path")?,
+        )
         .assert()
         .success()
         .stdout(predicate::str::contains("\u{1b}["));
+
+    Ok(())
 }
 
 #[test]
-fn test_run_default_output_creates_local_runs_dir() {
-    let dir = tempdir().unwrap();
+fn test_run_default_output_creates_local_runs_dir() -> anyhow::Result<()> {
+    let dir = tempdir()?;
     let work_dir = dir.path().join("workdir");
-    fs::create_dir_all(&work_dir).unwrap();
+    fs::create_dir_all(&work_dir)?;
 
     // Create a minimal source file to scan
     let src_dir = work_dir.join("src");
-    fs::create_dir_all(&src_dir).unwrap();
-    fs::write(src_dir.join("lib.rs"), "fn main() {}\n").unwrap();
+    fs::create_dir_all(&src_dir)?;
+    fs::write(src_dir.join("lib.rs"), "fn main() {}\n")?;
 
     // Run without --output-dir (should use .runs/tokmd/<run-id>)
     let mut cmd: Command = cargo_bin_cmd!("tokmd");
@@ -453,18 +510,24 @@ fn test_run_default_output_creates_local_runs_dir() {
         expected_dir.join("export.jsonl").exists(),
         "export.jsonl should exist in default location"
     );
+
+    Ok(())
 }
 
 #[test]
-fn test_run_with_redact_flag() {
-    let dir = tempdir().unwrap();
+fn test_run_with_redact_flag() -> anyhow::Result<()> {
+    let dir = tempdir()?;
     let output_dir = dir.path().join("run-redacted");
 
     let mut cmd: Command = cargo_bin_cmd!("tokmd");
     cmd.current_dir(common::fixture_root())
         .arg("run")
         .arg("--output-dir")
-        .arg(output_dir.to_str().unwrap())
+        .arg(
+            output_dir
+                .to_str()
+                .context("expected a UTF-8 fixture path")?,
+        )
         .arg("--redact")
         .arg("paths")
         .arg(".")
@@ -472,7 +535,7 @@ fn test_run_with_redact_flag() {
         .success();
 
     // Check that export.jsonl was created and contains redacted paths
-    let export_content = fs::read_to_string(output_dir.join("export.jsonl")).unwrap();
+    let export_content = fs::read_to_string(output_dir.join("export.jsonl"))?;
 
     // The meta line should contain "redact": "paths"
     assert!(
@@ -493,6 +556,8 @@ fn test_run_with_redact_flag() {
             );
         }
     }
+
+    Ok(())
 }
 
 // =============================================================================
@@ -502,22 +567,26 @@ fn test_run_with_redact_flag() {
 // don't leak into any of the run artifacts (lang.json, module.json, export.jsonl)
 
 #[test]
-fn test_run_redact_lang_json_paths_redacted() {
+fn test_run_redact_lang_json_paths_redacted() -> anyhow::Result<()> {
     // Given: A directory with known path names
     // When: We run `tokmd run --redact paths`
     // Then: lang.json should have redacted scan.paths (no raw paths visible)
-    let dir = tempdir().unwrap();
+    let dir = tempdir()?;
     let output_dir = dir.path().join("run-redact-lang");
 
     let secret_dir = dir.path().join("secret_project");
-    fs::create_dir_all(&secret_dir).unwrap();
-    fs::write(secret_dir.join("confidential.rs"), "fn secret() {}\n").unwrap();
+    fs::create_dir_all(&secret_dir)?;
+    fs::write(secret_dir.join("confidential.rs"), "fn secret() {}\n")?;
 
     let mut cmd: Command = cargo_bin_cmd!("tokmd");
     cmd.current_dir(dir.path())
         .arg("run")
         .arg("--output-dir")
-        .arg(output_dir.to_str().unwrap())
+        .arg(
+            output_dir
+                .to_str()
+                .context("expected a UTF-8 fixture path")?,
+        )
         .arg("--redact")
         .arg("paths")
         .arg("secret_project")
@@ -525,7 +594,7 @@ fn test_run_redact_lang_json_paths_redacted() {
         .success();
 
     // Read lang.json and verify paths are redacted
-    let lang_content = fs::read_to_string(output_dir.join("lang.json")).unwrap();
+    let lang_content = fs::read_to_string(output_dir.join("lang.json"))?;
 
     // The input path "secret_project" should NOT appear in raw form
     assert!(
@@ -539,25 +608,31 @@ fn test_run_redact_lang_json_paths_redacted() {
         lang_content.contains(r#""paths":["#),
         "lang.json should contain paths array"
     );
+
+    Ok(())
 }
 
 #[test]
-fn test_run_redact_module_json_scan_paths_redacted() {
+fn test_run_redact_module_json_scan_paths_redacted() -> anyhow::Result<()> {
     // Given: A directory with known path names
     // When: We run `tokmd run --redact paths`
     // Then: module.json should have redacted scan.paths (no raw paths in scan metadata)
-    let dir = tempdir().unwrap();
+    let dir = tempdir()?;
     let output_dir = dir.path().join("run-redact-module");
 
     let proprietary_dir = dir.path().join("proprietary_code");
-    fs::create_dir_all(&proprietary_dir).unwrap();
-    fs::write(proprietary_dir.join("internal.rs"), "fn internal() {}\n").unwrap();
+    fs::create_dir_all(&proprietary_dir)?;
+    fs::write(proprietary_dir.join("internal.rs"), "fn internal() {}\n")?;
 
     let mut cmd: Command = cargo_bin_cmd!("tokmd");
     cmd.current_dir(dir.path())
         .arg("run")
         .arg("--output-dir")
-        .arg(output_dir.to_str().unwrap())
+        .arg(
+            output_dir
+                .to_str()
+                .context("expected a UTF-8 fixture path")?,
+        )
         .arg("--redact")
         .arg("paths")
         .arg("proprietary_code")
@@ -565,7 +640,7 @@ fn test_run_redact_module_json_scan_paths_redacted() {
         .success();
 
     // Read module.json and verify scan.paths are redacted
-    let module_content = fs::read_to_string(output_dir.join("module.json")).unwrap();
+    let module_content = fs::read_to_string(output_dir.join("module.json"))?;
 
     // Should have scan.paths field with hashed values (16 hex chars)
     assert!(
@@ -574,14 +649,18 @@ fn test_run_redact_module_json_scan_paths_redacted() {
     );
 
     // Parse JSON to check scan.paths specifically
-    let json: serde_json::Value = serde_json::from_str(&module_content).unwrap();
-    let scan_paths = json["scan"]["paths"]
+    let json: serde_json::Value = serde_json::from_str(&module_content)?;
+    let scan_paths = json
+        .get("scan")
+        .context("missing scan")?
+        .get("paths")
+        .context("missing paths")?
         .as_array()
-        .expect("scan.paths should be array");
+        .context("scan.paths should be array")?;
 
     // Each path should be a 16-char hex hash (no raw path like "proprietary_code")
     for path in scan_paths {
-        let path_str = path.as_str().unwrap();
+        let path_str = path.as_str().context("expected text")?;
         assert!(
             !path_str.contains("proprietary_code"),
             "scan.paths should not contain raw path 'proprietary_code'. Found: {}",
@@ -597,27 +676,28 @@ fn test_run_redact_module_json_scan_paths_redacted() {
 
     // Note: With --redact paths, module names in rows may still be visible
     // This is expected behavior - use --redact all to also hash module names
+
+    Ok(())
 }
 
 #[test]
-fn test_run_redact_excluded_patterns_in_lang_json() {
+fn test_run_redact_excluded_patterns_in_lang_json() -> anyhow::Result<()> {
     // Given: Sensitive exclude patterns
     // When: We run `tokmd run --exclude <pattern> --redact paths`
     // Then: lang.json should have excluded_redacted: true and hashed patterns
-    let dir = tempdir().unwrap();
+    let dir = tempdir()?;
     let output_dir = dir.path().join("run-redact-excluded-lang");
 
     let src_dir = dir.path().join("src");
-    fs::create_dir_all(&src_dir).unwrap();
-    fs::write(src_dir.join("app.rs"), "fn main() {}\n").unwrap();
+    fs::create_dir_all(&src_dir)?;
+    fs::write(src_dir.join("app.rs"), "fn main() {}\n")?;
 
     let sensitive_dir = dir.path().join("sensitive_data");
-    fs::create_dir_all(&sensitive_dir).unwrap();
+    fs::create_dir_all(&sensitive_dir)?;
     fs::write(
         sensitive_dir.join("secrets.rs"),
         "const KEY: &str = \"\";\n",
-    )
-    .unwrap();
+    )?;
 
     let mut cmd: Command = cargo_bin_cmd!("tokmd");
     cmd.current_dir(dir.path())
@@ -625,14 +705,18 @@ fn test_run_redact_excluded_patterns_in_lang_json() {
         .arg("**/sensitive_data/**")
         .arg("run")
         .arg("--output-dir")
-        .arg(output_dir.to_str().unwrap())
+        .arg(
+            output_dir
+                .to_str()
+                .context("expected a UTF-8 fixture path")?,
+        )
         .arg("--redact")
         .arg("paths")
         .arg(".")
         .assert()
         .success();
 
-    let lang_content = fs::read_to_string(output_dir.join("lang.json")).unwrap();
+    let lang_content = fs::read_to_string(output_dir.join("lang.json"))?;
 
     // The exclude pattern should NOT appear in raw form
     assert!(
@@ -647,23 +731,25 @@ fn test_run_redact_excluded_patterns_in_lang_json() {
         "lang.json should have excluded_redacted: true when exclude patterns are redacted.\nContent: {}",
         lang_content
     );
+
+    Ok(())
 }
 
 #[test]
-fn test_run_redact_excluded_patterns_in_module_json() {
+fn test_run_redact_excluded_patterns_in_module_json() -> anyhow::Result<()> {
     // Given: Sensitive exclude patterns
     // When: We run `tokmd run --exclude <pattern> --redact paths`
     // Then: module.json should have excluded_redacted: true and hashed patterns
-    let dir = tempdir().unwrap();
+    let dir = tempdir()?;
     let output_dir = dir.path().join("run-redact-excluded-module");
 
     let src_dir = dir.path().join("src");
-    fs::create_dir_all(&src_dir).unwrap();
-    fs::write(src_dir.join("lib.rs"), "pub fn hello() {}\n").unwrap();
+    fs::create_dir_all(&src_dir)?;
+    fs::write(src_dir.join("lib.rs"), "pub fn hello() {}\n")?;
 
     let private_dir = dir.path().join("private_module");
-    fs::create_dir_all(&private_dir).unwrap();
-    fs::write(private_dir.join("internal.rs"), "fn private() {}\n").unwrap();
+    fs::create_dir_all(&private_dir)?;
+    fs::write(private_dir.join("internal.rs"), "fn private() {}\n")?;
 
     let mut cmd: Command = cargo_bin_cmd!("tokmd");
     cmd.current_dir(dir.path())
@@ -671,14 +757,18 @@ fn test_run_redact_excluded_patterns_in_module_json() {
         .arg("**/private_module/**")
         .arg("run")
         .arg("--output-dir")
-        .arg(output_dir.to_str().unwrap())
+        .arg(
+            output_dir
+                .to_str()
+                .context("expected a UTF-8 fixture path")?,
+        )
         .arg("--redact")
         .arg("paths")
         .arg(".")
         .assert()
         .success();
 
-    let module_content = fs::read_to_string(output_dir.join("module.json")).unwrap();
+    let module_content = fs::read_to_string(output_dir.join("module.json"))?;
 
     // The exclude pattern should NOT appear in raw form
     assert!(
@@ -693,33 +783,38 @@ fn test_run_redact_excluded_patterns_in_module_json() {
         "module.json should have excluded_redacted: true when exclude patterns are redacted.\nContent: {}",
         module_content
     );
+
+    Ok(())
 }
 
 #[test]
-fn test_run_redact_all_no_raw_paths_anywhere() {
+fn test_run_redact_all_no_raw_paths_anywhere() -> anyhow::Result<()> {
     // Given: A directory structure with sensitive names
     // When: We run `tokmd run --exclude <pattern> --redact all`
     // Then: No raw path substrings should appear in ANY run artifact
     //       (--redact all hashes both paths AND module names)
-    let dir = tempdir().unwrap();
+    let dir = tempdir()?;
     let output_dir = dir.path().join("run-full-redact");
 
     // Create structure with identifiable names
     let acme_corp = dir.path().join("acme_corp_internal");
     let secret_project = acme_corp.join("secret_project_x");
-    fs::create_dir_all(&secret_project).unwrap();
-    fs::write(secret_project.join("classified.rs"), "fn classified() {}\n").unwrap();
-    fs::write(acme_corp.join("public.rs"), "fn public_api() {}\n").unwrap();
+    fs::create_dir_all(&secret_project)?;
+    fs::write(secret_project.join("classified.rs"), "fn classified() {}\n")?;
+    fs::write(acme_corp.join("public.rs"), "fn public_api() {}\n")?;
 
-    let mut cmd: Command = cargo_bin_cmd!("tokmd");
-    cmd.current_dir(dir.path())
-        .arg("--exclude")
+    let mut cmd = Command::from_std(receipt_cmd::command(dir.path()));
+    cmd.arg("--exclude")
         .arg("**/node_modules/**")
         .arg("--exclude")
         .arg("**/vendor/**")
         .arg("run")
         .arg("--output-dir")
-        .arg(output_dir.to_str().unwrap())
+        .arg(
+            output_dir
+                .to_str()
+                .context("expected a UTF-8 fixture path")?,
+        )
         .arg("--redact")
         .arg("all") // Use 'all' to redact module names too
         .arg("acme_corp_internal")
@@ -727,9 +822,31 @@ fn test_run_redact_all_no_raw_paths_anywhere() {
         .success();
 
     // Check ALL output files for leaks
-    let lang_content = fs::read_to_string(output_dir.join("lang.json")).unwrap();
-    let export_content = fs::read_to_string(output_dir.join("export.jsonl")).unwrap();
-    let receipt_content = fs::read_to_string(output_dir.join("receipt.json")).unwrap();
+    let lang_content = fs::read_to_string(output_dir.join("lang.json"))?;
+    let export_content = fs::read_to_string(output_dir.join("export.jsonl"))?;
+    let receipt_content = fs::read_to_string(output_dir.join("receipt.json"))?;
+
+    let module = fs::read_to_string(output_dir.join("module.json"))?;
+    let parsed: serde_json::Value = serde_json::from_str(&module)?;
+    assert_eq!(
+        parsed
+            .pointer("/total/files")
+            .and_then(serde_json::Value::as_u64),
+        Some(2)
+    );
+    for name in [
+        "acme_corp",
+        "secret_project_x",
+        "classified.rs",
+        "public.rs",
+        "node_modules",
+        "vendor",
+    ] {
+        assert!(
+            !module.contains(name),
+            "unredacted {name} in module.json: {module}"
+        );
+    }
 
     // In scan metadata, these should NOT appear (they're hashed in scan.paths and scan.excluded)
     let metadata_sensitive = ["acme_corp", "node_modules", "vendor"];
@@ -774,26 +891,32 @@ fn test_run_redact_all_no_raw_paths_anywhere() {
             receipt_content
         );
     }
+
+    Ok(())
 }
 
 #[test]
-fn test_run_redact_paths_vs_all_difference() {
+fn test_run_redact_paths_vs_all_difference() -> anyhow::Result<()> {
     // Given: A directory structure with identifiable names
     // This test documents the difference between --redact paths and --redact all
-    let dir = tempdir().unwrap();
+    let dir = tempdir()?;
     let paths_output = dir.path().join("run-paths-only");
     let all_output = dir.path().join("run-all");
 
     let test_module = dir.path().join("test_module_name");
-    fs::create_dir_all(&test_module).unwrap();
-    fs::write(test_module.join("code.rs"), "fn code() {}\n").unwrap();
+    fs::create_dir_all(&test_module)?;
+    fs::write(test_module.join("code.rs"), "fn code() {}\n")?;
 
     // Run with --redact paths
     let mut cmd1: Command = cargo_bin_cmd!("tokmd");
     cmd1.current_dir(dir.path())
         .arg("run")
         .arg("--output-dir")
-        .arg(paths_output.to_str().unwrap())
+        .arg(
+            paths_output
+                .to_str()
+                .context("expected a UTF-8 fixture path")?,
+        )
         .arg("--redact")
         .arg("paths")
         .arg("test_module_name")
@@ -805,15 +928,19 @@ fn test_run_redact_paths_vs_all_difference() {
     cmd2.current_dir(dir.path())
         .arg("run")
         .arg("--output-dir")
-        .arg(all_output.to_str().unwrap())
+        .arg(
+            all_output
+                .to_str()
+                .context("expected a UTF-8 fixture path")?,
+        )
         .arg("--redact")
         .arg("all")
         .arg("test_module_name")
         .assert()
         .success();
 
-    let paths_export = fs::read_to_string(paths_output.join("export.jsonl")).unwrap();
-    let all_export = fs::read_to_string(all_output.join("export.jsonl")).unwrap();
+    let paths_export = fs::read_to_string(paths_output.join("export.jsonl"))?;
+    let all_export = fs::read_to_string(all_output.join("export.jsonl"))?;
 
     // With --redact paths: file paths are hashed, but module names MAY be visible
     // (Current behavior allows module names to be visible with paths redaction)
@@ -831,32 +958,38 @@ fn test_run_redact_paths_vs_all_difference() {
         !all_export.contains("test_module_name"),
         "--redact all should hash module names in export rows"
     );
+
+    Ok(())
 }
 
 #[test]
-fn test_run_redact_all_hashes_modules_too() {
+fn test_run_redact_all_hashes_modules_too() -> anyhow::Result<()> {
     // Given: A module structure
     // When: We run `tokmd run --redact all`
     // Then: Module names in export.jsonl should also be hashed
-    let dir = tempdir().unwrap();
+    let dir = tempdir()?;
     let output_dir = dir.path().join("run-redact-all");
 
     let identifiable_module = dir.path().join("identifiable_module_name");
-    fs::create_dir_all(&identifiable_module).unwrap();
-    fs::write(identifiable_module.join("code.rs"), "fn module_code() {}\n").unwrap();
+    fs::create_dir_all(&identifiable_module)?;
+    fs::write(identifiable_module.join("code.rs"), "fn module_code() {}\n")?;
 
     let mut cmd: Command = cargo_bin_cmd!("tokmd");
     cmd.current_dir(dir.path())
         .arg("run")
         .arg("--output-dir")
-        .arg(output_dir.to_str().unwrap())
+        .arg(
+            output_dir
+                .to_str()
+                .context("expected a UTF-8 fixture path")?,
+        )
         .arg("--redact")
         .arg("all")
         .arg(".")
         .assert()
         .success();
 
-    let export_content = fs::read_to_string(output_dir.join("export.jsonl")).unwrap();
+    let export_content = fs::read_to_string(output_dir.join("export.jsonl"))?;
 
     // Module name should be hashed (not appear in raw form)
     assert!(
@@ -873,30 +1006,36 @@ fn test_run_redact_all_hashes_modules_too() {
         has_hashed_module,
         "export.jsonl should contain rows with module field"
     );
+
+    Ok(())
 }
 
 #[test]
-fn test_run_redact_all_hides_module_roots_in_artifacts() {
-    let dir = tempdir().unwrap();
+fn test_run_redact_all_hides_module_roots_in_artifacts() -> anyhow::Result<()> {
+    let dir = tempdir()?;
     let output_dir = dir.path().join("run-redact-module-roots");
 
     let proprietary_module = dir.path().join("proprietary_module");
-    fs::create_dir_all(&proprietary_module).unwrap();
-    fs::write(proprietary_module.join("secret.rs"), "fn secret() {}\n").unwrap();
+    fs::create_dir_all(&proprietary_module)?;
+    fs::write(proprietary_module.join("secret.rs"), "fn secret() {}\n")?;
 
     let mut cmd: Command = cargo_bin_cmd!("tokmd");
     cmd.current_dir(dir.path())
         .arg("run")
         .arg("--output-dir")
-        .arg(output_dir.to_str().unwrap())
+        .arg(
+            output_dir
+                .to_str()
+                .context("expected a UTF-8 fixture path")?,
+        )
         .arg("--redact")
         .arg("all")
         .arg("proprietary_module")
         .assert()
         .success();
 
-    let module_content = fs::read_to_string(output_dir.join("module.json")).unwrap();
-    let export_content = fs::read_to_string(output_dir.join("export.jsonl")).unwrap();
+    let module_content = fs::read_to_string(output_dir.join("module.json"))?;
+    let export_content = fs::read_to_string(output_dir.join("export.jsonl"))?;
 
     assert!(
         module_content.contains(r#""module_roots""#),
@@ -916,19 +1055,21 @@ fn test_run_redact_all_hides_module_roots_in_artifacts() {
         "export.jsonl should not leak raw module roots when --redact all is used.\nContent: {}",
         export_content
     );
+
+    Ok(())
 }
 
 #[test]
-fn test_run_redact_consistency_across_artifacts() {
+fn test_run_redact_consistency_across_artifacts() -> anyhow::Result<()> {
     // Given: Same scan with redaction
     // When: We check lang.json, module.json, and export.jsonl
     // Then: All should have consistent redaction markers in scan metadata
-    let dir = tempdir().unwrap();
+    let dir = tempdir()?;
     let output_dir = dir.path().join("run-redact-consistency");
 
     let src_dir = dir.path().join("consistent_source");
-    fs::create_dir_all(&src_dir).unwrap();
-    fs::write(src_dir.join("main.rs"), "fn main() {}\n").unwrap();
+    fs::create_dir_all(&src_dir)?;
+    fs::write(src_dir.join("main.rs"), "fn main() {}\n")?;
 
     let mut cmd: Command = cargo_bin_cmd!("tokmd");
     cmd.current_dir(dir.path())
@@ -936,16 +1077,20 @@ fn test_run_redact_consistency_across_artifacts() {
         .arg("**/excluded_dir/**")
         .arg("run")
         .arg("--output-dir")
-        .arg(output_dir.to_str().unwrap())
+        .arg(
+            output_dir
+                .to_str()
+                .context("expected a UTF-8 fixture path")?,
+        )
         .arg("--redact")
         .arg("paths")
         .arg("consistent_source")
         .assert()
         .success();
 
-    let lang_content = fs::read_to_string(output_dir.join("lang.json")).unwrap();
-    let module_content = fs::read_to_string(output_dir.join("module.json")).unwrap();
-    let export_content = fs::read_to_string(output_dir.join("export.jsonl")).unwrap();
+    let lang_content = fs::read_to_string(output_dir.join("lang.json"))?;
+    let module_content = fs::read_to_string(output_dir.join("module.json"))?;
+    let export_content = fs::read_to_string(output_dir.join("export.jsonl"))?;
 
     // All should have excluded_redacted: true
     assert!(
@@ -1000,19 +1145,21 @@ fn test_run_redact_consistency_across_artifacts() {
         !export_content.contains("main.rs"),
         "export.jsonl should not contain raw filename when redacted"
     );
+
+    Ok(())
 }
 
 #[test]
-fn test_run_without_redact_shows_raw_paths() {
+fn test_run_without_redact_shows_raw_paths() -> anyhow::Result<()> {
     // Given: A directory with identifiable paths
     // When: We run `tokmd run` WITHOUT --redact
     // Then: Raw paths should appear in the output (proving redaction is opt-in)
-    let dir = tempdir().unwrap();
+    let dir = tempdir()?;
     let output_dir = dir.path().join("run-no-redact");
 
     let visible_dir = dir.path().join("visible_path");
-    fs::create_dir_all(&visible_dir).unwrap();
-    fs::write(visible_dir.join("exposed.rs"), "fn exposed() {}\n").unwrap();
+    fs::create_dir_all(&visible_dir)?;
+    fs::write(visible_dir.join("exposed.rs"), "fn exposed() {}\n")?;
 
     let mut cmd: Command = cargo_bin_cmd!("tokmd");
     cmd.current_dir(dir.path())
@@ -1020,14 +1167,18 @@ fn test_run_without_redact_shows_raw_paths() {
         .arg("**/should_be_visible/**")
         .arg("run")
         .arg("--output-dir")
-        .arg(output_dir.to_str().unwrap())
+        .arg(
+            output_dir
+                .to_str()
+                .context("expected a UTF-8 fixture path")?,
+        )
         .arg("visible_path")
         .assert()
         .success();
 
-    let lang_content = fs::read_to_string(output_dir.join("lang.json")).unwrap();
-    let module_content = fs::read_to_string(output_dir.join("module.json")).unwrap();
-    let export_content = fs::read_to_string(output_dir.join("export.jsonl")).unwrap();
+    let lang_content = fs::read_to_string(output_dir.join("lang.json"))?;
+    let module_content = fs::read_to_string(output_dir.join("module.json"))?;
+    let export_content = fs::read_to_string(output_dir.join("export.jsonl"))?;
 
     // Without redaction, raw paths SHOULD appear
     assert!(
@@ -1048,45 +1199,62 @@ fn test_run_without_redact_shows_raw_paths() {
         lang_content.contains("should_be_visible"),
         "lang.json SHOULD contain raw exclude patterns when not redacted"
     );
+
+    Ok(())
 }
 
 #[test]
-fn test_run_redact_with_absolute_paths() {
+fn test_run_redact_with_absolute_paths() -> anyhow::Result<()> {
     // Given: Absolute paths as input (which might reveal filesystem structure)
     // When: We run `tokmd run --redact paths`
     // Then: Absolute path components should be redacted
-    let dir = tempdir().unwrap();
+    let dir = tempdir()?;
     let output_dir = dir.path().join("run-redact-absolute");
 
     let src_dir = dir.path().join("src");
-    fs::create_dir_all(&src_dir).unwrap();
-    fs::write(src_dir.join("lib.rs"), "pub fn lib() {}\n").unwrap();
+    fs::create_dir_all(&src_dir)?;
+    fs::write(src_dir.join("lib.rs"), "pub fn lib() {}\n")?;
 
     // Use absolute path as input
-    let absolute_src = src_dir.canonicalize().unwrap();
+    let absolute_src = src_dir.canonicalize()?;
 
     let mut cmd: Command = cargo_bin_cmd!("tokmd");
     cmd.current_dir(dir.path())
         .arg("run")
         .arg("--output-dir")
-        .arg(output_dir.to_str().unwrap())
+        .arg(
+            output_dir
+                .to_str()
+                .context("expected a UTF-8 fixture path")?,
+        )
         .arg("--redact")
         .arg("paths")
-        .arg(absolute_src.to_str().unwrap())
+        .arg(
+            absolute_src
+                .to_str()
+                .context("expected a UTF-8 fixture path")?,
+        )
         .assert()
         .success();
 
-    let lang_content = fs::read_to_string(output_dir.join("lang.json")).unwrap();
+    let lang_content = fs::read_to_string(output_dir.join("lang.json"))?;
 
     // The absolute path should NOT appear (it would reveal filesystem structure)
     // Extract parent directory name from the temp dir to check
-    let temp_dir_name = dir.path().file_name().unwrap().to_str().unwrap();
+    let temp_dir_name = dir
+        .path()
+        .file_name()
+        .context("missing file name")?
+        .to_str()
+        .context("expected a UTF-8 fixture path")?;
     assert!(
         !lang_content.contains(temp_dir_name),
         "lang.json should not contain temp directory name '{}' when redacted.\nContent: {}",
         temp_dir_name,
         lang_content
     );
+
+    Ok(())
 }
 
 #[test]
