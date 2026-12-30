@@ -10,7 +10,6 @@ parts = [
     "tokmd-analysis.toml",
     "tokmd-cockpit.toml",
     "tokmd-envelope.toml",
-    "tokmd-format.2.toml",
     "tokmd-format.toml",
     "tokmd-gate.toml",
     "tokmd-git.toml",

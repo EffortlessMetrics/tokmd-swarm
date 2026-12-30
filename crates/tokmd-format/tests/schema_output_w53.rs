@@ -3,6 +3,7 @@
 //! These tests verify that rendered outputs (JSON, Markdown, TSV, CSV) conform
 //! to expected structural properties.
 
+use anyhow::Context as _;
 use std::path::PathBuf;
 
 use tokmd_format::write_lang_report_to;
@@ -106,55 +107,61 @@ fn module_args(format: TableFormat) -> ModuleArgs {
 // ---------------------------------------------------------------------------
 
 #[test]
-fn lang_json_output_is_valid_json() {
+fn lang_json_output_is_valid_json() -> anyhow::Result<()> {
     let report = sample_lang_report();
     let global = default_scan_options();
     let args = lang_args(TableFormat::Json);
 
     let mut buf = Vec::new();
-    write_lang_report_to(&mut buf, &report, &global, &args).expect("operation must succeed");
+    write_lang_report_to(&mut buf, &report, &global, &args)
+        .context("write_lang_report_to failed")?;
 
-    let output = String::from_utf8(buf).expect("output must be valid UTF-8");
+    let output = String::from_utf8(buf).context("output must be valid UTF-8")?;
     let val: serde_json::Value =
-        serde_json::from_str(output.trim()).expect("must parse valid JSON");
+        serde_json::from_str(output.trim()).context("must parse valid JSON")?;
     assert!(val.is_object());
     assert_eq!(val["schema_version"], SCHEMA_VERSION);
+    Ok(())
 }
 
 #[test]
-fn module_json_output_is_valid_json() {
+fn module_json_output_is_valid_json() -> anyhow::Result<()> {
     let report = sample_module_report();
     let global = default_scan_options();
     let args = module_args(TableFormat::Json);
 
     let mut buf = Vec::new();
-    write_module_report_to(&mut buf, &report, &global, &args).expect("operation must succeed");
+    write_module_report_to(&mut buf, &report, &global, &args)
+        .context("write_module_report_to failed")?;
 
-    let output = String::from_utf8(buf).expect("output must be valid UTF-8");
+    let output = String::from_utf8(buf).context("output must be valid UTF-8")?;
     let val: serde_json::Value =
-        serde_json::from_str(output.trim()).expect("must parse valid JSON");
+        serde_json::from_str(output.trim()).context("must parse valid JSON")?;
     assert!(val.is_object());
     assert_eq!(val["schema_version"], SCHEMA_VERSION);
+    Ok(())
 }
 
 #[test]
-fn lang_json_has_rows_and_total() {
+fn lang_json_has_rows_and_total() -> anyhow::Result<()> {
     let report = sample_lang_report();
     let global = default_scan_options();
     let args = lang_args(TableFormat::Json);
 
     let mut buf = Vec::new();
-    write_lang_report_to(&mut buf, &report, &global, &args).expect("operation must succeed");
+    write_lang_report_to(&mut buf, &report, &global, &args)
+        .context("write_lang_report_to failed")?;
 
-    let output = String::from_utf8(buf).expect("output must be valid UTF-8");
+    let output = String::from_utf8(buf).context("output must be valid UTF-8")?;
     let val: serde_json::Value =
-        serde_json::from_str(output.trim()).expect("must parse valid JSON");
+        serde_json::from_str(output.trim()).context("must parse valid JSON")?;
     assert!(val["rows"].is_array());
     assert_eq!(
         val["rows"].as_array().expect("must be a JSON array").len(),
         2
     );
     assert!(val["total"].is_object());
+    Ok(())
 }
 
 // ---------------------------------------------------------------------------
@@ -162,34 +169,38 @@ fn lang_json_has_rows_and_total() {
 // ---------------------------------------------------------------------------
 
 #[test]
-fn lang_md_output_has_headers() {
+fn lang_md_output_has_headers() -> anyhow::Result<()> {
     let report = sample_lang_report();
     let global = default_scan_options();
     let args = lang_args(TableFormat::Md);
 
     let mut buf = Vec::new();
-    write_lang_report_to(&mut buf, &report, &global, &args).expect("operation must succeed");
+    write_lang_report_to(&mut buf, &report, &global, &args)
+        .context("write_lang_report_to failed")?;
 
-    let output = String::from_utf8(buf).expect("output must be valid UTF-8");
+    let output = String::from_utf8(buf).context("output must be valid UTF-8")?;
     assert!(output.contains("|Lang|"));
     assert!(output.contains("|Code|"));
     assert!(output.contains("|Lines|"));
     assert!(output.contains("|**Total**|"));
+    Ok(())
 }
 
 #[test]
-fn module_md_output_has_headers() {
+fn module_md_output_has_headers() -> anyhow::Result<()> {
     let report = sample_module_report();
     let global = default_scan_options();
     let args = module_args(TableFormat::Md);
 
     let mut buf = Vec::new();
-    write_module_report_to(&mut buf, &report, &global, &args).expect("operation must succeed");
+    write_module_report_to(&mut buf, &report, &global, &args)
+        .context("write_module_report_to failed")?;
 
-    let output = String::from_utf8(buf).expect("output must be valid UTF-8");
+    let output = String::from_utf8(buf).context("output must be valid UTF-8")?;
     assert!(output.contains("|Module|"));
     assert!(output.contains("|Code|"));
     assert!(output.contains("|**Total**|"));
+    Ok(())
 }
 
 // ---------------------------------------------------------------------------
@@ -197,47 +208,59 @@ fn module_md_output_has_headers() {
 // ---------------------------------------------------------------------------
 
 #[test]
-fn lang_tsv_output_has_correct_columns() {
+fn lang_tsv_output_has_correct_columns() -> anyhow::Result<()> {
     let report = sample_lang_report();
     let global = default_scan_options();
     let args = lang_args(TableFormat::Tsv);
 
     let mut buf = Vec::new();
-    write_lang_report_to(&mut buf, &report, &global, &args).expect("operation must succeed");
+    write_lang_report_to(&mut buf, &report, &global, &args)
+        .context("write_lang_report_to failed")?;
 
-    let output = String::from_utf8(buf).expect("output must be valid UTF-8");
+    let output = String::from_utf8(buf).context("output must be valid UTF-8")?;
     let lines: Vec<&str> = output.lines().collect();
 
     // Header line: Lang\tCode\tLines\tFiles\tBytes\tTokens\tAvg (7 columns)
-    let header_cols = lines[0].split('\t').count();
+    let header_cols = lines
+        .first()
+        .context("missing output line 0")?
+        .split('\t')
+        .count();
     assert_eq!(header_cols, 7);
 
     // Each data row should have the same column count
-    for line in &lines[1..] {
+    for line in lines.get(1..).context("missing output line 1..")? {
         let cols = line.split('\t').count();
         assert_eq!(cols, header_cols, "Row has wrong column count: {}", line);
     }
+    Ok(())
 }
 
 #[test]
-fn module_tsv_output_has_correct_columns() {
+fn module_tsv_output_has_correct_columns() -> anyhow::Result<()> {
     let report = sample_module_report();
     let global = default_scan_options();
     let args = module_args(TableFormat::Tsv);
 
     let mut buf = Vec::new();
-    write_module_report_to(&mut buf, &report, &global, &args).expect("operation must succeed");
+    write_module_report_to(&mut buf, &report, &global, &args)
+        .context("write_module_report_to failed")?;
 
-    let output = String::from_utf8(buf).expect("output must be valid UTF-8");
+    let output = String::from_utf8(buf).context("output must be valid UTF-8")?;
     let lines: Vec<&str> = output.lines().collect();
 
     // Header: Module\tCode\tLines\tFiles\tBytes\tTokens\tAvg (7 columns)
-    let header_cols = lines[0].split('\t').count();
+    let header_cols = lines
+        .first()
+        .context("missing output line 0")?
+        .split('\t')
+        .count();
     assert_eq!(header_cols, 7);
 
-    for line in &lines[1..] {
+    for line in lines.get(1..).context("missing output line 1..")? {
         assert_eq!(line.split('\t').count(), header_cols);
     }
+    Ok(())
 }
 
 // ---------------------------------------------------------------------------
@@ -245,7 +268,7 @@ fn module_tsv_output_has_correct_columns() {
 // ---------------------------------------------------------------------------
 
 #[test]
-fn lang_all_formats_contain_same_totals() {
+fn lang_all_formats_contain_same_totals() -> anyhow::Result<()> {
     let report = sample_lang_report();
     let global = default_scan_options();
 
@@ -257,50 +280,52 @@ fn lang_all_formats_contain_same_totals() {
         &global,
         &lang_args(TableFormat::Json),
     )
-    .expect("operation must succeed");
-    let json_str = String::from_utf8(json_buf).expect("operation must succeed");
+    .context("write_lang_report_to failed")?;
+    let json_str = String::from_utf8(json_buf).context("String::from_utf8 failed")?;
     let json_val: serde_json::Value =
-        serde_json::from_str(json_str.trim()).expect("must parse valid JSON");
-    let json_total_code = json_val["total"]["code"]
-        .as_u64()
-        .expect("must be a JSON integer");
+        serde_json::from_str(json_str.trim()).context("must parse valid JSON")?;
+    let json_total_code = json_val
+        .pointer("/total/code")
+        .and_then(serde_json::Value::as_u64)
+        .context("must be a JSON integer")?;
 
     // TSV
     let mut tsv_buf = Vec::new();
     write_lang_report_to(&mut tsv_buf, &report, &global, &lang_args(TableFormat::Tsv))
-        .expect("operation must succeed");
-    let tsv_str = String::from_utf8(tsv_buf).expect("operation must succeed");
+        .context("write_lang_report_to failed")?;
+    let tsv_str = String::from_utf8(tsv_buf).context("String::from_utf8 failed")?;
     let tsv_last_line = tsv_str
         .lines()
         .last()
-        .expect("output must have at least one line");
+        .context("output must have at least one line")?;
     let tsv_total_code: u64 = tsv_last_line
         .split('\t')
         .nth(1)
-        .expect("operation must succeed")
+        .context("missing output field")?
         .parse()
-        .expect("must parse value");
+        .context("must parse value")?;
 
     // MD
     let mut md_buf = Vec::new();
     write_lang_report_to(&mut md_buf, &report, &global, &lang_args(TableFormat::Md))
-        .expect("operation must succeed");
-    let md_str = String::from_utf8(md_buf).expect("operation must succeed");
+        .context("write_lang_report_to failed")?;
+    let md_str = String::from_utf8(md_buf).context("String::from_utf8 failed")?;
     let md_total_line = md_str
         .lines()
         .find(|l| l.contains("**Total**"))
-        .expect("operation must succeed");
+        .context("missing expected value")?;
     let md_total_code: u64 = md_total_line
         .split('|')
         .nth(2)
-        .expect("operation must succeed")
+        .context("missing output field")?
         .parse()
-        .expect("must parse value");
+        .context("must parse value")?;
 
     // All three formats report the same total code
     assert_eq!(json_total_code, report.total.code as u64);
     assert_eq!(tsv_total_code, report.total.code as u64);
     assert_eq!(md_total_code, report.total.code as u64);
+    Ok(())
 }
 
 // ---------------------------------------------------------------------------
@@ -308,20 +333,22 @@ fn lang_all_formats_contain_same_totals() {
 // ---------------------------------------------------------------------------
 
 #[test]
-fn json_output_has_schema_version() {
+fn json_output_has_schema_version() -> anyhow::Result<()> {
     let report = sample_lang_report();
     let global = default_scan_options();
     let args = lang_args(TableFormat::Json);
 
     let mut buf = Vec::new();
-    write_lang_report_to(&mut buf, &report, &global, &args).expect("operation must succeed");
+    write_lang_report_to(&mut buf, &report, &global, &args)
+        .context("write_lang_report_to failed")?;
 
-    let output = String::from_utf8(buf).expect("output must be valid UTF-8");
+    let output = String::from_utf8(buf).context("output must be valid UTF-8")?;
     let val: serde_json::Value =
-        serde_json::from_str(output.trim()).expect("must parse valid JSON");
+        serde_json::from_str(output.trim()).context("must parse valid JSON")?;
     assert_eq!(val["schema_version"], SCHEMA_VERSION);
     assert!(val["tool"]["name"].is_string());
     assert!(val["tool"]["version"].is_string());
+    Ok(())
 }
 
 // ---------------------------------------------------------------------------
@@ -329,18 +356,20 @@ fn json_output_has_schema_version() {
 // ---------------------------------------------------------------------------
 
 #[test]
-fn md_table_has_separator_row() {
+fn md_table_has_separator_row() -> anyhow::Result<()> {
     let report = sample_lang_report();
     let global = default_scan_options();
     let args = lang_args(TableFormat::Md);
 
     let mut buf = Vec::new();
-    write_lang_report_to(&mut buf, &report, &global, &args).expect("operation must succeed");
+    write_lang_report_to(&mut buf, &report, &global, &args)
+        .context("write_lang_report_to failed")?;
 
-    let output = String::from_utf8(buf).expect("output must be valid UTF-8");
+    let output = String::from_utf8(buf).context("output must be valid UTF-8")?;
     let lines: Vec<&str> = output.lines().collect();
     // Second line should be the separator row with ---
     assert!(lines[1].contains("---"));
+    Ok(())
 }
 
 // ---------------------------------------------------------------------------
@@ -348,7 +377,7 @@ fn md_table_has_separator_row() {
 // ---------------------------------------------------------------------------
 
 #[test]
-fn json_and_tsv_have_same_row_count() {
+fn json_and_tsv_have_same_row_count() -> anyhow::Result<()> {
     let report = sample_lang_report();
     let global = default_scan_options();
 
@@ -360,19 +389,24 @@ fn json_and_tsv_have_same_row_count() {
         &global,
         &lang_args(TableFormat::Json),
     )
-    .expect("operation must succeed");
-    let json_str = String::from_utf8(json_buf).expect("operation must succeed");
+    .context("write_lang_report_to failed")?;
+    let json_str = String::from_utf8(json_buf).context("String::from_utf8 failed")?;
     let val: serde_json::Value =
-        serde_json::from_str(json_str.trim()).expect("must parse valid JSON");
-    let json_row_count = val["rows"].as_array().expect("must be a JSON array").len();
+        serde_json::from_str(json_str.trim()).context("must parse valid JSON")?;
+    let json_row_count = val
+        .get("rows")
+        .and_then(serde_json::Value::as_array)
+        .context("must be a JSON array")?
+        .len();
 
     // TSV: count data rows (total - header - totals)
     let mut tsv_buf = Vec::new();
     write_lang_report_to(&mut tsv_buf, &report, &global, &lang_args(TableFormat::Tsv))
-        .expect("operation must succeed");
-    let tsv_str = String::from_utf8(tsv_buf).expect("operation must succeed");
+        .context("write_lang_report_to failed")?;
+    let tsv_str = String::from_utf8(tsv_buf).context("String::from_utf8 failed")?;
     let tsv_data_rows = tsv_str.lines().count() - 2; // minus header and total rows
 
     assert_eq!(json_row_count, tsv_data_rows);
     assert_eq!(json_row_count, report.rows.len());
+    Ok(())
 }

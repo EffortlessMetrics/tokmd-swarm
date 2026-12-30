@@ -761,6 +761,80 @@ fn affected_git_patch_sources_run_the_git_unit_suite() -> Result<()> {
 }
 
 #[test]
+fn format_receipt_changes_run_their_complete_test_targets() -> Result<()> {
+    for path in [
+        "crates/tokmd-format/tests/format_contract_w64.rs",
+        "crates/tokmd-format/tests/format_depth_w58.rs",
+        "crates/tokmd-format/tests/format_roundtrip_w52.rs",
+        "crates/tokmd-format/tests/format_snapshot_w58.rs",
+    ] {
+        require_proof_once(
+            &[path],
+            "format_table_tests",
+            "cargo test --locked -p tokmd-format --all-features --test format_contract_w64 --test format_depth_w58 --test format_roundtrip_w52 --test format_snapshot_w58 --verbose",
+        )?;
+    }
+    for path in [
+        "crates/tokmd-format/tests/fuzz_w73.rs",
+        "crates/tokmd-format/tests/mutation_coverage_w50.rs",
+        "crates/tokmd-format/tests/schema_output_w53.rs",
+    ] {
+        require_proof_once(
+            &[path],
+            "format_record_tests",
+            "cargo test --locked -p tokmd-format --all-features --test fuzz_w73 --test mutation_coverage_w50 --test schema_output_w53 --verbose",
+        )?;
+    }
+    for path in [
+        "crates/tokmd-format/tests/snapshot_deep.rs",
+        "crates/tokmd-format/tests/snapshot_format_w50.rs",
+        "crates/tokmd-format/tests/snapshot_w40.rs",
+        "crates/tokmd-format/tests/snapshot_w70.rs",
+    ] {
+        require_proof_once(
+            &[path],
+            "format_snapshot_tests",
+            "cargo test --locked -p tokmd-format --all-features --test snapshot_deep --test snapshot_format_w50 --test snapshot_w40 --test snapshot_w70 --verbose",
+        )?;
+    }
+    Ok(())
+}
+
+#[test]
+fn format_fun_changes_keep_the_feature_enabled_glob() -> Result<()> {
+    for path in [
+        "crates/tokmd-format/tests/common/midi_events.rs",
+        "crates/tokmd-format/tests/fun_midi_edge_w59.rs",
+    ] {
+        require_proof_once(
+            &[path],
+            "format_fun_outputs",
+            "cargo test --locked -p tokmd-format --features fun --test fun_* --verbose",
+        )?;
+        let report = affected_fixture(&[path], &workspace_root()?.join("ci/proof.toml"))?;
+        let scopes = report
+            .get("scopes")
+            .and_then(serde_json::Value::as_array)
+            .context("missing proof scopes")?;
+        for scope in scopes {
+            let name = scope
+                .get("name")
+                .and_then(serde_json::Value::as_str)
+                .context("missing scope name")?;
+            ensure!(
+                !matches!(
+                    name,
+                    "format_table_tests" | "format_snapshot_tests" | "format_record_tests"
+                ),
+                "fun input should not select {name}"
+            );
+        }
+    }
+
+    Ok(())
+}
+
+#[test]
 fn affected_cyclonedx_snapshots_run_their_format_tests() -> Result<()> {
     require_proof_once(
         &[

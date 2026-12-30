@@ -13,6 +13,7 @@
 //! - Diff with many languages
 //! - CycloneDX with redacted paths
 
+use anyhow::Context as _;
 use std::path::PathBuf;
 
 use tokmd_format::{
@@ -71,30 +72,33 @@ fn export_args(format: ExportFormat) -> ExportArgs {
     }
 }
 
-fn render_lang(report: &LangReport, format: TableFormat) -> String {
+fn render_lang(report: &LangReport, format: TableFormat) -> anyhow::Result<String> {
     let mut buf = Vec::new();
     let args = lang_args(format);
-    write_lang_report_to(&mut buf, report, &global(), &args).expect("operation must succeed");
-    String::from_utf8(buf).expect("output must be valid UTF-8")
+    write_lang_report_to(&mut buf, report, &global(), &args)
+        .context("write_lang_report_to failed")?;
+    String::from_utf8(buf).context("output must be valid UTF-8")
 }
 
-fn render_module(report: &ModuleReport, format: TableFormat) -> String {
+fn render_module(report: &ModuleReport, format: TableFormat) -> anyhow::Result<String> {
     let mut buf = Vec::new();
     let args = module_args(format);
-    write_module_report_to(&mut buf, report, &global(), &args).expect("operation must succeed");
-    String::from_utf8(buf).expect("output must be valid UTF-8")
+    write_module_report_to(&mut buf, report, &global(), &args)
+        .context("write_module_report_to failed")?;
+    String::from_utf8(buf).context("output must be valid UTF-8")
 }
 
 /// Normalise non-deterministic JSON fields for snapshot stability.
-fn normalise_json(raw: &str) -> String {
-    let mut v: serde_json::Value = serde_json::from_str(raw).expect("operation must succeed");
-    if v.get("generated_at_ms").is_some() {
-        v["generated_at_ms"] = serde_json::json!(0);
+fn normalise_json(raw: &str) -> anyhow::Result<String> {
+    let mut v: serde_json::Value =
+        serde_json::from_str(raw).context("serde_json::from_str failed")?;
+    if let Some(field) = v.get_mut("generated_at_ms") {
+        *field = serde_json::json!(0);
     }
-    if v.pointer("/tool/version").is_some() {
-        v["tool"]["version"] = serde_json::json!("0.0.0");
+    if let Some(field) = v.pointer_mut("/tool/version") {
+        *field = serde_json::json!("0.0.0");
     }
-    serde_json::to_string_pretty(&v).expect("must serialize JSON")
+    serde_json::to_string_pretty(&v).context("must serialize JSON")
 }
 
 // ===========================================================================
@@ -147,19 +151,21 @@ fn embedded_lang_report() -> LangReport {
 }
 
 #[test]
-fn snapshot_lang_md_embedded_rows() {
-    let output = render_lang(&embedded_lang_report(), TableFormat::Md);
+fn snapshot_lang_md_embedded_rows() -> anyhow::Result<()> {
+    let output = render_lang(&embedded_lang_report(), TableFormat::Md)?;
     insta::assert_snapshot!("deep_lang_md_embedded", output);
+    Ok(())
 }
 
 #[test]
-fn snapshot_lang_tsv_embedded_rows() {
-    let output = render_lang(&embedded_lang_report(), TableFormat::Tsv);
+fn snapshot_lang_tsv_embedded_rows() -> anyhow::Result<()> {
+    let output = render_lang(&embedded_lang_report(), TableFormat::Tsv)?;
     insta::assert_snapshot!("deep_lang_tsv_embedded", output);
+    Ok(())
 }
 
 #[test]
-fn snapshot_lang_json_embedded_rows() {
+fn snapshot_lang_json_embedded_rows() -> anyhow::Result<()> {
     let mut buf = Vec::new();
     let args = LangArgs {
         paths: vec![PathBuf::from(".")],
@@ -169,9 +175,10 @@ fn snapshot_lang_json_embedded_rows() {
         children: ChildrenMode::Separate,
     };
     write_lang_report_to(&mut buf, &embedded_lang_report(), &global(), &args)
-        .expect("operation must succeed");
-    let pretty = normalise_json(&String::from_utf8(buf).expect("output must be valid UTF-8"));
+        .context("write_lang_report_to failed")?;
+    let pretty = normalise_json(&String::from_utf8(buf).context("output must be valid UTF-8")?)?;
     insta::assert_snapshot!("deep_lang_json_embedded", pretty);
+    Ok(())
 }
 
 // ===========================================================================
@@ -224,15 +231,17 @@ fn unicode_lang_report() -> LangReport {
 }
 
 #[test]
-fn snapshot_lang_md_unicode() {
-    let output = render_lang(&unicode_lang_report(), TableFormat::Md);
+fn snapshot_lang_md_unicode() -> anyhow::Result<()> {
+    let output = render_lang(&unicode_lang_report(), TableFormat::Md)?;
     insta::assert_snapshot!("deep_lang_md_unicode", output);
+    Ok(())
 }
 
 #[test]
-fn snapshot_lang_tsv_unicode() {
-    let output = render_lang(&unicode_lang_report(), TableFormat::Tsv);
+fn snapshot_lang_tsv_unicode() -> anyhow::Result<()> {
+    let output = render_lang(&unicode_lang_report(), TableFormat::Tsv)?;
     insta::assert_snapshot!("deep_lang_tsv_unicode", output);
+    Ok(())
 }
 
 fn unicode_module_report() -> ModuleReport {
@@ -273,15 +282,17 @@ fn unicode_module_report() -> ModuleReport {
 }
 
 #[test]
-fn snapshot_module_md_unicode() {
-    let output = render_module(&unicode_module_report(), TableFormat::Md);
+fn snapshot_module_md_unicode() -> anyhow::Result<()> {
+    let output = render_module(&unicode_module_report(), TableFormat::Md)?;
     insta::assert_snapshot!("deep_module_md_unicode", output);
+    Ok(())
 }
 
 #[test]
-fn snapshot_module_tsv_unicode() {
-    let output = render_module(&unicode_module_report(), TableFormat::Tsv);
+fn snapshot_module_tsv_unicode() -> anyhow::Result<()> {
+    let output = render_module(&unicode_module_report(), TableFormat::Tsv)?;
     insta::assert_snapshot!("deep_module_tsv_unicode", output);
+    Ok(())
 }
 
 // ===========================================================================
@@ -325,15 +336,17 @@ fn zero_value_lang_report() -> LangReport {
 }
 
 #[test]
-fn snapshot_lang_md_zero_values() {
-    let output = render_lang(&zero_value_lang_report(), TableFormat::Md);
+fn snapshot_lang_md_zero_values() -> anyhow::Result<()> {
+    let output = render_lang(&zero_value_lang_report(), TableFormat::Md)?;
     insta::assert_snapshot!("deep_lang_md_zeros", output);
+    Ok(())
 }
 
 #[test]
-fn snapshot_lang_tsv_zero_values() {
-    let output = render_lang(&zero_value_lang_report(), TableFormat::Tsv);
+fn snapshot_lang_tsv_zero_values() -> anyhow::Result<()> {
+    let output = render_lang(&zero_value_lang_report(), TableFormat::Tsv)?;
     insta::assert_snapshot!("deep_lang_tsv_zeros", output);
+    Ok(())
 }
 
 fn zero_value_module_report() -> ModuleReport {
@@ -363,15 +376,17 @@ fn zero_value_module_report() -> ModuleReport {
 }
 
 #[test]
-fn snapshot_module_md_zero_values() {
-    let output = render_module(&zero_value_module_report(), TableFormat::Md);
+fn snapshot_module_md_zero_values() -> anyhow::Result<()> {
+    let output = render_module(&zero_value_module_report(), TableFormat::Md)?;
     insta::assert_snapshot!("deep_module_md_zeros", output);
+    Ok(())
 }
 
 #[test]
-fn snapshot_module_tsv_zero_values() {
-    let output = render_module(&zero_value_module_report(), TableFormat::Tsv);
+fn snapshot_module_tsv_zero_values() -> anyhow::Result<()> {
+    let output = render_module(&zero_value_module_report(), TableFormat::Tsv)?;
     insta::assert_snapshot!("deep_module_tsv_zeros", output);
+    Ok(())
 }
 
 // ===========================================================================
@@ -424,41 +439,45 @@ fn multi_lang_report() -> LangReport {
 }
 
 #[test]
-fn determinism_lang_md_identical_across_calls() {
+fn determinism_lang_md_identical_across_calls() -> anyhow::Result<()> {
     let report = multi_lang_report();
-    let a = render_lang(&report, TableFormat::Md);
-    let b = render_lang(&report, TableFormat::Md);
-    let c = render_lang(&report, TableFormat::Md);
+    let a = render_lang(&report, TableFormat::Md)?;
+    let b = render_lang(&report, TableFormat::Md)?;
+    let c = render_lang(&report, TableFormat::Md)?;
     assert_eq!(a, b, "first and second calls must be identical");
     assert_eq!(b, c, "second and third calls must be identical");
+    Ok(())
 }
 
 #[test]
-fn determinism_lang_tsv_identical_across_calls() {
+fn determinism_lang_tsv_identical_across_calls() -> anyhow::Result<()> {
     let report = multi_lang_report();
-    let a = render_lang(&report, TableFormat::Tsv);
-    let b = render_lang(&report, TableFormat::Tsv);
+    let a = render_lang(&report, TableFormat::Tsv)?;
+    let b = render_lang(&report, TableFormat::Tsv)?;
     assert_eq!(a, b);
+    Ok(())
 }
 
 #[test]
-fn determinism_module_md_identical_across_calls() {
+fn determinism_module_md_identical_across_calls() -> anyhow::Result<()> {
     let report = unicode_module_report();
-    let a = render_module(&report, TableFormat::Md);
-    let b = render_module(&report, TableFormat::Md);
+    let a = render_module(&report, TableFormat::Md)?;
+    let b = render_module(&report, TableFormat::Md)?;
     assert_eq!(a, b);
+    Ok(())
 }
 
 #[test]
-fn determinism_module_tsv_identical_across_calls() {
+fn determinism_module_tsv_identical_across_calls() -> anyhow::Result<()> {
     let report = unicode_module_report();
-    let a = render_module(&report, TableFormat::Tsv);
-    let b = render_module(&report, TableFormat::Tsv);
+    let a = render_module(&report, TableFormat::Tsv)?;
+    let b = render_module(&report, TableFormat::Tsv)?;
     assert_eq!(a, b);
+    Ok(())
 }
 
 #[test]
-fn determinism_export_csv_identical_across_calls() {
+fn determinism_export_csv_identical_across_calls() -> anyhow::Result<()> {
     let data = ExportData {
         rows: sample_file_rows(),
         module_roots: vec!["src".into()],
@@ -468,12 +487,13 @@ fn determinism_export_csv_identical_across_calls() {
     let args = export_args(ExportFormat::Csv);
     let render = || {
         let mut buf = Vec::new();
-        write_export_csv_to(&mut buf, &data, &args).expect("operation must succeed");
-        String::from_utf8(buf).expect("output must be valid UTF-8")
+        write_export_csv_to(&mut buf, &data, &args).context("write_export_csv_to failed")?;
+        String::from_utf8(buf).context("output must be valid UTF-8")
     };
-    let a = render();
-    let b = render();
+    let a = render()?;
+    let b = render()?;
     assert_eq!(a, b);
+    Ok(())
 }
 
 // ===========================================================================
@@ -481,7 +501,7 @@ fn determinism_export_csv_identical_across_calls() {
 // ===========================================================================
 
 #[test]
-fn snapshot_module_md_forward_slash_paths() {
+fn snapshot_module_md_forward_slash_paths() -> anyhow::Result<()> {
     let report = ModuleReport {
         rows: vec![
             ModuleRow {
@@ -516,13 +536,14 @@ fn snapshot_module_md_forward_slash_paths() {
         children: ChildIncludeMode::Separate,
         top: 0,
     };
-    let output = render_module(&report, TableFormat::Md);
+    let output = render_module(&report, TableFormat::Md)?;
     // All paths must use forward slashes
     assert!(
         !output.contains('\\'),
         "output must not contain backslashes"
     );
     insta::assert_snapshot!("deep_module_md_fwd_slash", output);
+    Ok(())
 }
 
 // ===========================================================================
@@ -560,19 +581,21 @@ fn many_module_report() -> ModuleReport {
 }
 
 #[test]
-fn snapshot_module_md_many() {
-    let output = render_module(&many_module_report(), TableFormat::Md);
+fn snapshot_module_md_many() -> anyhow::Result<()> {
+    let output = render_module(&many_module_report(), TableFormat::Md)?;
     insta::assert_snapshot!("deep_module_md_many", output);
+    Ok(())
 }
 
 #[test]
-fn snapshot_module_tsv_many() {
-    let output = render_module(&many_module_report(), TableFormat::Tsv);
+fn snapshot_module_tsv_many() -> anyhow::Result<()> {
+    let output = render_module(&many_module_report(), TableFormat::Tsv)?;
     insta::assert_snapshot!("deep_module_tsv_many", output);
+    Ok(())
 }
 
 #[test]
-fn snapshot_module_json_many() {
+fn snapshot_module_json_many() -> anyhow::Result<()> {
     let report = many_module_report();
     let mut buf = Vec::new();
     let args = ModuleArgs {
@@ -583,9 +606,11 @@ fn snapshot_module_json_many() {
         module_depth: 2,
         children: ChildIncludeMode::Separate,
     };
-    write_module_report_to(&mut buf, &report, &global(), &args).expect("operation must succeed");
-    let pretty = normalise_json(&String::from_utf8(buf).expect("output must be valid UTF-8"));
+    write_module_report_to(&mut buf, &report, &global(), &args)
+        .context("write_module_report_to failed")?;
+    let pretty = normalise_json(&String::from_utf8(buf).context("output must be valid UTF-8")?)?;
     insta::assert_snapshot!("deep_module_json_many", pretty);
+    Ok(())
 }
 
 // ===========================================================================
@@ -646,7 +671,7 @@ fn sample_file_rows() -> Vec<FileRow> {
 }
 
 #[test]
-fn snapshot_export_csv_with_children() {
+fn snapshot_export_csv_with_children() -> anyhow::Result<()> {
     let data = ExportData {
         rows: sample_file_rows(),
         module_roots: vec!["src".into(), "templates".into()],
@@ -655,13 +680,14 @@ fn snapshot_export_csv_with_children() {
     };
     let mut buf = Vec::new();
     write_export_csv_to(&mut buf, &data, &export_args(ExportFormat::Csv))
-        .expect("operation must succeed");
-    let output = String::from_utf8(buf).expect("output must be valid UTF-8");
+        .context("write_export_csv_to failed")?;
+    let output = String::from_utf8(buf).context("output must be valid UTF-8")?;
     insta::assert_snapshot!("deep_export_csv_children", output);
+    Ok(())
 }
 
 #[test]
-fn snapshot_export_jsonl_with_children() {
+fn snapshot_export_jsonl_with_children() -> anyhow::Result<()> {
     let data = ExportData {
         rows: sample_file_rows(),
         module_roots: vec!["src".into(), "templates".into()],
@@ -675,13 +701,14 @@ fn snapshot_export_jsonl_with_children() {
         &global(),
         &export_args(ExportFormat::Jsonl),
     )
-    .expect("operation must succeed");
-    let output = String::from_utf8(buf).expect("output must be valid UTF-8");
+    .context("write_export_jsonl_to failed")?;
+    let output = String::from_utf8(buf).context("output must be valid UTF-8")?;
     insta::assert_snapshot!("deep_export_jsonl_children", output);
+    Ok(())
 }
 
 #[test]
-fn snapshot_export_json_with_children() {
+fn snapshot_export_json_with_children() -> anyhow::Result<()> {
     let data = ExportData {
         rows: sample_file_rows(),
         module_roots: vec!["src".into(), "templates".into()],
@@ -690,11 +717,12 @@ fn snapshot_export_json_with_children() {
     };
     let mut buf = Vec::new();
     write_export_json_to(&mut buf, &data, &global(), &export_args(ExportFormat::Json))
-        .expect("operation must succeed");
-    let raw = String::from_utf8(buf).expect("output must be valid UTF-8");
-    let v: serde_json::Value = serde_json::from_str(&raw).expect("must parse valid JSON");
-    let pretty = serde_json::to_string_pretty(&v).expect("must serialize JSON");
+        .context("write_export_json_to failed")?;
+    let raw = String::from_utf8(buf).context("output must be valid UTF-8")?;
+    let v: serde_json::Value = serde_json::from_str(&raw).context("must parse valid JSON")?;
+    let pretty = serde_json::to_string_pretty(&v).context("must serialize JSON")?;
     insta::assert_snapshot!("deep_export_json_children", pretty);
+    Ok(())
 }
 
 // ===========================================================================
@@ -702,7 +730,7 @@ fn snapshot_export_json_with_children() {
 // ===========================================================================
 
 #[test]
-fn snapshot_export_csv_special_chars() {
+fn snapshot_export_csv_special_chars() -> anyhow::Result<()> {
     let data = ExportData {
         rows: vec![
             FileRow {
@@ -736,9 +764,10 @@ fn snapshot_export_csv_special_chars() {
     };
     let mut buf = Vec::new();
     write_export_csv_to(&mut buf, &data, &export_args(ExportFormat::Csv))
-        .expect("operation must succeed");
-    let output = String::from_utf8(buf).expect("output must be valid UTF-8");
+        .context("write_export_csv_to failed")?;
+    let output = String::from_utf8(buf).context("output must be valid UTF-8")?;
     insta::assert_snapshot!("deep_export_csv_special_chars", output);
+    Ok(())
 }
 
 // ===========================================================================
@@ -746,7 +775,7 @@ fn snapshot_export_csv_special_chars() {
 // ===========================================================================
 
 #[test]
-fn snapshot_cyclonedx_redacted() {
+fn snapshot_cyclonedx_redacted() -> anyhow::Result<()> {
     let data = ExportData {
         rows: vec![FileRow {
             path: "src/secret/internal.rs".into(),
@@ -772,16 +801,21 @@ fn snapshot_cyclonedx_redacted() {
         Some("urn:uuid:00000000-0000-0000-0000-000000000000".into()),
         Some("1970-01-01T00:00:00Z".into()),
     )
-    .expect("operation must succeed");
-    let raw = String::from_utf8(buf).expect("output must be valid UTF-8");
-    let mut v: serde_json::Value = serde_json::from_str(&raw).expect("must parse valid JSON");
-    v["metadata"]["tools"][0]["version"] = serde_json::json!("0.0.0");
-    let pretty = serde_json::to_string_pretty(&v).expect("must serialize JSON");
+    .context("write_export_cyclonedx_with_options failed")?;
+    let raw = String::from_utf8(buf).context("output must be valid UTF-8")?;
+    let mut v: serde_json::Value = serde_json::from_str(&raw).context("must parse valid JSON")?;
+    *v.pointer_mut("/metadata/tools")
+        .and_then(serde_json::Value::as_array_mut)
+        .and_then(|tools| tools.first_mut())
+        .and_then(|tool| tool.get_mut("version"))
+        .context("missing metadata/tools/0/version")? = serde_json::json!("0.0.0");
+    let pretty = serde_json::to_string_pretty(&v).context("must serialize JSON")?;
     insta::assert_snapshot!("deep_cyclonedx_redacted", pretty);
+    Ok(())
 }
 
 #[test]
-fn snapshot_cyclonedx_with_children() {
+fn snapshot_cyclonedx_with_children() -> anyhow::Result<()> {
     let data = ExportData {
         rows: sample_file_rows(),
         module_roots: vec!["src".into(), "templates".into()],
@@ -796,12 +830,17 @@ fn snapshot_cyclonedx_with_children() {
         Some("urn:uuid:00000000-0000-0000-0000-000000000000".into()),
         Some("1970-01-01T00:00:00Z".into()),
     )
-    .expect("operation must succeed");
-    let raw = String::from_utf8(buf).expect("output must be valid UTF-8");
-    let mut v: serde_json::Value = serde_json::from_str(&raw).expect("must parse valid JSON");
-    v["metadata"]["tools"][0]["version"] = serde_json::json!("0.0.0");
-    let pretty = serde_json::to_string_pretty(&v).expect("must serialize JSON");
+    .context("write_export_cyclonedx_with_options failed")?;
+    let raw = String::from_utf8(buf).context("output must be valid UTF-8")?;
+    let mut v: serde_json::Value = serde_json::from_str(&raw).context("must parse valid JSON")?;
+    *v.pointer_mut("/metadata/tools")
+        .and_then(serde_json::Value::as_array_mut)
+        .and_then(|tools| tools.first_mut())
+        .and_then(|tool| tool.get_mut("version"))
+        .context("missing metadata/tools/0/version")? = serde_json::json!("0.0.0");
+    let pretty = serde_json::to_string_pretty(&v).context("must serialize JSON")?;
     insta::assert_snapshot!("deep_cyclonedx_children", pretty);
+    Ok(())
 }
 
 // ===========================================================================
@@ -923,15 +962,17 @@ fn snapshot_diff_many_languages() {
 // ===========================================================================
 
 #[test]
-fn snapshot_lang_md_with_files_separate() {
+fn snapshot_lang_md_with_files_separate() -> anyhow::Result<()> {
     let mut args = lang_args(TableFormat::Md);
     args.files = true;
     args.children = ChildrenMode::Separate;
     let report = embedded_lang_report();
     let mut buf = Vec::new();
-    write_lang_report_to(&mut buf, &report, &global(), &args).expect("operation must succeed");
-    let output = String::from_utf8(buf).expect("output must be valid UTF-8");
+    write_lang_report_to(&mut buf, &report, &global(), &args)
+        .context("write_lang_report_to failed")?;
+    let output = String::from_utf8(buf).context("output must be valid UTF-8")?;
     insta::assert_snapshot!("deep_lang_md_with_files_separate", output);
+    Ok(())
 }
 
 // ===========================================================================
@@ -948,7 +989,7 @@ fn empty_export_data() -> ExportData {
 }
 
 #[test]
-fn snapshot_export_jsonl_empty() {
+fn snapshot_export_jsonl_empty() -> anyhow::Result<()> {
     let mut buf = Vec::new();
     write_export_jsonl_to(
         &mut buf,
@@ -956,13 +997,14 @@ fn snapshot_export_jsonl_empty() {
         &global(),
         &export_args(ExportFormat::Jsonl),
     )
-    .expect("operation must succeed");
-    let output = String::from_utf8(buf).expect("output must be valid UTF-8");
+    .context("write_export_jsonl_to failed")?;
+    let output = String::from_utf8(buf).context("output must be valid UTF-8")?;
     insta::assert_snapshot!("deep_export_jsonl_empty", output);
+    Ok(())
 }
 
 #[test]
-fn snapshot_export_json_empty() {
+fn snapshot_export_json_empty() -> anyhow::Result<()> {
     let mut buf = Vec::new();
     write_export_json_to(
         &mut buf,
@@ -970,15 +1012,16 @@ fn snapshot_export_json_empty() {
         &global(),
         &export_args(ExportFormat::Json),
     )
-    .expect("operation must succeed");
-    let raw = String::from_utf8(buf).expect("output must be valid UTF-8");
-    let v: serde_json::Value = serde_json::from_str(&raw).expect("must parse valid JSON");
-    let pretty = serde_json::to_string_pretty(&v).expect("must serialize JSON");
+    .context("write_export_json_to failed")?;
+    let raw = String::from_utf8(buf).context("output must be valid UTF-8")?;
+    let v: serde_json::Value = serde_json::from_str(&raw).context("must parse valid JSON")?;
+    let pretty = serde_json::to_string_pretty(&v).context("must serialize JSON")?;
     insta::assert_snapshot!("deep_export_json_empty", pretty);
+    Ok(())
 }
 
 #[test]
-fn snapshot_cyclonedx_empty() {
+fn snapshot_cyclonedx_empty() -> anyhow::Result<()> {
     let mut buf = Vec::new();
     write_export_cyclonedx_with_options(
         &mut buf,
@@ -987,12 +1030,17 @@ fn snapshot_cyclonedx_empty() {
         Some("urn:uuid:00000000-0000-0000-0000-000000000000".into()),
         Some("1970-01-01T00:00:00Z".into()),
     )
-    .expect("operation must succeed");
-    let raw = String::from_utf8(buf).expect("output must be valid UTF-8");
-    let mut v: serde_json::Value = serde_json::from_str(&raw).expect("must parse valid JSON");
-    v["metadata"]["tools"][0]["version"] = serde_json::json!("0.0.0");
-    let pretty = serde_json::to_string_pretty(&v).expect("must serialize JSON");
+    .context("write_export_cyclonedx_with_options failed")?;
+    let raw = String::from_utf8(buf).context("output must be valid UTF-8")?;
+    let mut v: serde_json::Value = serde_json::from_str(&raw).context("must parse valid JSON")?;
+    *v.pointer_mut("/metadata/tools")
+        .and_then(serde_json::Value::as_array_mut)
+        .and_then(|tools| tools.first_mut())
+        .and_then(|tool| tool.get_mut("version"))
+        .context("missing metadata/tools/0/version")? = serde_json::json!("0.0.0");
+    let pretty = serde_json::to_string_pretty(&v).context("must serialize JSON")?;
     insta::assert_snapshot!("deep_cyclonedx_empty", pretty);
+    Ok(())
 }
 
 // ===========================================================================
@@ -1050,7 +1098,7 @@ fn snapshot_diff_all_added() {
 // ===========================================================================
 
 #[test]
-fn snapshot_export_csv_redact_all() {
+fn snapshot_export_csv_redact_all() -> anyhow::Result<()> {
     let data = ExportData {
         rows: sample_file_rows(),
         module_roots: vec!["src".into()],
@@ -1060,8 +1108,8 @@ fn snapshot_export_csv_redact_all() {
     let mut args = export_args(ExportFormat::Csv);
     args.redact = RedactMode::All;
     let mut buf = Vec::new();
-    write_export_csv_to(&mut buf, &data, &args).expect("operation must succeed");
-    let output = String::from_utf8(buf).expect("output must be valid UTF-8");
+    write_export_csv_to(&mut buf, &data, &args).context("write_export_csv_to failed")?;
+    let output = String::from_utf8(buf).context("output must be valid UTF-8")?;
     // Redacted output should not contain original paths
     assert!(
         !output.contains("src/lib.rs"),
@@ -1072,6 +1120,7 @@ fn snapshot_export_csv_redact_all() {
         "redacted CSV must not contain raw paths"
     );
     insta::assert_snapshot!("deep_export_csv_redact_all", output);
+    Ok(())
 }
 
 // ===========================================================================
@@ -1079,7 +1128,7 @@ fn snapshot_export_csv_redact_all() {
 // ===========================================================================
 
 #[test]
-fn snapshot_lang_md_many_with_files() {
+fn snapshot_lang_md_many_with_files() -> anyhow::Result<()> {
     let rows: Vec<LangRow> = ["Rust", "Python", "Go", "Java", "TypeScript"]
         .iter()
         .enumerate()
@@ -1111,8 +1160,9 @@ fn snapshot_lang_md_many_with_files() {
     let mut buf = Vec::new();
     let mut args = lang_args(TableFormat::Md);
     args.files = true;
-    write_lang_report_to(&mut buf, &report, &global(), &args).expect("operation must succeed");
-    let output = String::from_utf8(buf).expect("output must be valid UTF-8");
+    write_lang_report_to(&mut buf, &report, &global(), &args)
+        .context("write_lang_report_to failed")?;
+    let output = String::from_utf8(buf).context("output must be valid UTF-8")?;
     // Verify Files and Avg columns are present
     assert!(
         output.contains("|Files|"),
@@ -1123,4 +1173,5 @@ fn snapshot_lang_md_many_with_files() {
         "with_files=true must show Avg column"
     );
     insta::assert_snapshot!("deep_lang_md_many_with_files", output);
+    Ok(())
 }

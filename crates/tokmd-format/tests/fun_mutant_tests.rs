@@ -1,6 +1,7 @@
 #![cfg(feature = "fun")]
 //! Tests designed to catch all mutants in the tokmd-format::fun crate.
 
+use anyhow::Context as _;
 use tokmd_format::fun::{MidiNote, ObjBuilding, render_midi, render_obj};
 
 // ============================================================================
@@ -285,7 +286,7 @@ fn test_sanitize_name_special_chars() {
 
 /// Test that render_midi returns non-empty output (kills Ok(vec![]) mutant)
 #[test]
-fn test_render_midi_non_empty() {
+fn test_render_midi_non_empty() -> anyhow::Result<()> {
     let notes = vec![MidiNote {
         key: 60,
         velocity: 100,
@@ -293,15 +294,16 @@ fn test_render_midi_non_empty() {
         duration: 480,
         channel: 0,
     }];
-    let result = render_midi(&notes, 120).unwrap();
+    let result = render_midi(&notes, 120)?;
     assert!(!result.is_empty(), "MIDI output should not be empty");
     // MIDI files start with "MThd" header
     assert_eq!(&result[0..4], b"MThd", "Should start with MIDI header");
+    Ok(())
 }
 
 /// Test that render_midi doesn't return vec![0] or vec![1]
 #[test]
-fn test_render_midi_not_trivial() {
+fn test_render_midi_not_trivial() -> anyhow::Result<()> {
     let notes = vec![MidiNote {
         key: 60,
         velocity: 100,
@@ -309,11 +311,12 @@ fn test_render_midi_not_trivial() {
         duration: 480,
         channel: 0,
     }];
-    let result = render_midi(&notes, 120).unwrap();
+    let result = render_midi(&notes, 120)?;
     assert_ne!(result, vec![0u8], "Should not be vec![0]");
     assert_ne!(result, vec![1u8], "Should not be vec![1]");
     // Valid MIDI is much longer than 1 byte
     assert!(result.len() > 10, "MIDI output should be substantial");
+    Ok(())
 }
 
 /// Test that tempo calculation uses division correctly (line 85)
@@ -321,7 +324,7 @@ fn test_render_midi_not_trivial() {
 /// At 120 BPM: tempo = 500000 microseconds per beat
 /// At 60 BPM: tempo = 1000000 microseconds per beat
 #[test]
-fn test_render_midi_tempo_division() {
+fn test_render_midi_tempo_division() -> anyhow::Result<()> {
     let notes = vec![MidiNote {
         key: 60,
         velocity: 100,
@@ -331,19 +334,20 @@ fn test_render_midi_tempo_division() {
     }];
 
     // With different BPMs, the MIDI output should differ
-    let result_120 = render_midi(&notes, 120).unwrap();
-    let result_60 = render_midi(&notes, 60).unwrap();
+    let result_120 = render_midi(&notes, 120)?;
+    let result_60 = render_midi(&notes, 60)?;
 
     // The outputs should be different because tempo metadata differs
     assert_ne!(
         result_120, result_60,
         "Different tempos should produce different MIDI data"
     );
+    Ok(())
 }
 
 /// Test that note off time uses start + duration correctly (line 101)
 #[test]
-fn test_render_midi_note_duration() {
+fn test_render_midi_note_duration() -> anyhow::Result<()> {
     // Two notes with same start but different durations
     let notes_short = vec![MidiNote {
         key: 60,
@@ -360,19 +364,20 @@ fn test_render_midi_note_duration() {
         channel: 0,
     }];
 
-    let result_short = render_midi(&notes_short, 120).unwrap();
-    let result_long = render_midi(&notes_long, 120).unwrap();
+    let result_short = render_midi(&notes_short, 120)?;
+    let result_long = render_midi(&notes_long, 120)?;
 
     // Different durations should produce different MIDI data
     assert_ne!(
         result_short, result_long,
         "Different durations should produce different MIDI data"
     );
+    Ok(())
 }
 
 /// Test MIDI with multiple notes to verify timing is correct
 #[test]
-fn test_render_midi_multiple_notes() {
+fn test_render_midi_multiple_notes() -> anyhow::Result<()> {
     let notes = vec![
         MidiNote {
             key: 60,
@@ -389,7 +394,7 @@ fn test_render_midi_multiple_notes() {
             channel: 0,
         },
     ];
-    let result = render_midi(&notes, 120).unwrap();
+    let result = render_midi(&notes, 120)?;
 
     // Should be valid MIDI
     assert_eq!(&result[0..4], b"MThd");
@@ -397,11 +402,12 @@ fn test_render_midi_multiple_notes() {
     // Verify it parses as valid MIDI
     let smf = midly::Smf::parse(&result);
     assert!(smf.is_ok(), "Output should be valid MIDI");
+    Ok(())
 }
 
 /// Test that note off time is computed as start + duration, not start - duration or start * duration
 #[test]
-fn test_render_midi_note_off_timing() {
+fn test_render_midi_note_off_timing() -> anyhow::Result<()> {
     // If + was replaced with -, note off would be at start - duration = -480 (which wraps or saturates)
     // If + was replaced with *, note off would be at start * duration = 0
     let notes = vec![MidiNote {
@@ -412,10 +418,10 @@ fn test_render_midi_note_off_timing() {
         channel: 0,
     }];
 
-    let result = render_midi(&notes, 120).unwrap();
+    let result = render_midi(&notes, 120)?;
 
     // Parse the MIDI and verify note-off is at the right place
-    let smf = midly::Smf::parse(&result).unwrap();
+    let smf = midly::Smf::parse(&result)?;
     assert_eq!(smf.tracks.len(), 1);
 
     // Find note on and note off events
@@ -423,7 +429,7 @@ fn test_render_midi_note_off_timing() {
     let mut note_off_time = 0u32;
     let mut current_time = 0u32;
 
-    for event in &smf.tracks[0] {
+    for event in smf.tracks.first().context("missing MIDI track")? {
         current_time += event.delta.as_int();
         match event.kind {
             midly::TrackEventKind::Midi {
@@ -448,11 +454,12 @@ fn test_render_midi_note_off_timing() {
         note_off_time, 720,
         "Note off should be at tick 720 (480 + 240)"
     );
+    Ok(())
 }
 
 /// Additional test to specifically catch the tempo % and * mutants
 #[test]
-fn test_render_midi_tempo_value() {
+fn test_render_midi_tempo_value() -> anyhow::Result<()> {
     let notes = vec![MidiNote {
         key: 60,
         velocity: 100,
@@ -464,19 +471,19 @@ fn test_render_midi_tempo_value() {
     // At 120 BPM, tempo = 60_000_000 / 120 = 500_000 microseconds per beat
     // With %, it would be 60_000_000 % 120 = 0
     // With *, it would be 60_000_000 * 120 = overflow or very large
-    let result = render_midi(&notes, 120).unwrap();
-    let smf = midly::Smf::parse(&result).unwrap();
+    let result = render_midi(&notes, 120)?;
+    let smf = midly::Smf::parse(&result)?;
 
     // Find tempo event
-    for event in &smf.tracks[0] {
+    for event in smf.tracks.first().context("missing MIDI track")? {
         if let midly::TrackEventKind::Meta(midly::MetaMessage::Tempo(tempo)) = event.kind {
             let tempo_val = tempo.as_int();
             assert_eq!(
                 tempo_val, 500_000,
                 "Tempo should be 500000 microseconds (120 BPM)"
             );
-            return;
+            return Ok(());
         }
     }
-    panic!("No tempo event found in MIDI");
+    anyhow::bail!("No tempo event found in MIDI")
 }

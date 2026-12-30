@@ -70,17 +70,17 @@ fn snapshot_obj_negative_origin() {
 // MIDI snapshots — additional musical patterns
 // ===========================================================================
 
-fn midi_hex(notes: &[MidiNote], tempo: u16) -> String {
-    let bytes = render_midi(notes, tempo).unwrap();
-    bytes
+fn midi_hex(notes: &[MidiNote], tempo: u16) -> anyhow::Result<String> {
+    let bytes = render_midi(notes, tempo)?;
+    Ok(bytes
         .iter()
         .map(|b| format!("{:02x}", b))
         .collect::<Vec<_>>()
-        .join(" ")
+        .join(" "))
 }
 
 #[test]
-fn snapshot_midi_fast_tempo() {
+fn snapshot_midi_fast_tempo() -> anyhow::Result<()> {
     let notes = vec![MidiNote {
         key: 72,
         velocity: 110,
@@ -88,11 +88,12 @@ fn snapshot_midi_fast_tempo() {
         duration: 240,
         channel: 0,
     }];
-    insta::assert_snapshot!(midi_hex(&notes, 200));
+    insta::assert_snapshot!(midi_hex(&notes, 200)?);
+    Ok(())
 }
 
 #[test]
-fn snapshot_midi_multichannel() {
+fn snapshot_midi_multichannel() -> anyhow::Result<()> {
     let notes = vec![
         MidiNote {
             key: 60,
@@ -116,11 +117,12 @@ fn snapshot_midi_multichannel() {
             channel: 9,
         },
     ];
-    insta::assert_snapshot!(midi_hex(&notes, 120));
+    insta::assert_snapshot!(midi_hex(&notes, 120)?);
+    Ok(())
 }
 
 #[test]
-fn snapshot_midi_overlapping_notes() {
+fn snapshot_midi_overlapping_notes() -> anyhow::Result<()> {
     let notes = vec![
         MidiNote {
             key: 60,
@@ -137,5 +139,6 @@ fn snapshot_midi_overlapping_notes() {
             channel: 0,
         },
     ];
-    insta::assert_snapshot!(midi_hex(&notes, 120));
+    insta::assert_snapshot!(midi_hex(&notes, 120)?);
+    Ok(())
 }
