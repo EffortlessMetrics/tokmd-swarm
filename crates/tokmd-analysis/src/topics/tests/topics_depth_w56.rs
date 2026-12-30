@@ -605,11 +605,11 @@ fn empty_path_segments_are_skipped() {
 
 #[test]
 fn single_module_has_idf_of_one() {
-    // With only one module, idf = ln((1+1)/(1+1)) + 1 = ln(1) + 1 = 1.0
+    // Every term in the only file has IDF = 1.
     let data = export(vec![row("only/feature.rs", "only", 100)], &[]);
     let clouds = build_topic_clouds(&data);
     for t in &clouds.overall {
-        // With module_count=1, idf = ln(2/2) + 1 = 1.0; score = tf * 1.0 = tf
+        // The single contributing parent sets the document count to one.
         let expected_idf = ((1.0 + 1.0) / (t.df as f64 + 1.0)).ln() + 1.0;
         let expected_score = t.tf as f64 * expected_idf;
         assert!(

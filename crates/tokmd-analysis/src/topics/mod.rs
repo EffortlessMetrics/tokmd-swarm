@@ -11,28 +11,30 @@ use tokmd_types::{ExportData, FileKind, FileRow};
 const TOP_K: usize = 8;
 
 pub(crate) fn build_topic_clouds(export: &ExportData) -> TopicClouds {
-    let parents: Vec<&FileRow> = export
-        .rows
-        .iter()
-        .filter(|r| r.kind == FileKind::Parent)
-        .collect();
-
     let stopwords = build_stopwords(export);
     let mut terms_by_module: BTreeMap<&str, BTreeMap<String, u32>> = BTreeMap::new();
     let mut df_map: BTreeMap<String, u32> = BTreeMap::new();
+    let mut document_count = 0_u32;
 
-    for row in parents {
+    for row in export
+        .rows
+        .iter()
+        .filter(|row| row.kind == FileKind::Parent)
+    {
         let mut terms = tokenize_path(&row.path, &stopwords);
         if terms.is_empty() {
             continue;
         }
+        // Each parent with at least one term contributes one document to IDF.
+        // Modules group the weighted term counts within that population.
+        document_count = document_count.saturating_add(1);
         let weight = weight_for_row(row);
         let module_terms = terms_by_module.entry(row.module.as_str()).or_default();
         terms.sort_unstable();
 
         for term in &terms {
             match module_terms.get_mut(term) {
-                Some(count) => *count += weight,
+                Some(count) => *count = count.saturating_add(weight),
                 None => {
                     module_terms.insert(term.clone(), weight);
                 }
@@ -41,16 +43,11 @@ pub(crate) fn build_topic_clouds(export: &ExportData) -> TopicClouds {
 
         terms.dedup();
         for term in terms {
-            match df_map.get_mut(&term) {
-                Some(count) => *count += 1,
-                None => {
-                    df_map.insert(term, 1);
-                }
-            }
+            let df = df_map.entry(term).or_default();
+            *df = df.saturating_add(1);
         }
     }
 
-    let module_count = terms_by_module.len() as f64;
     let mut per_module: BTreeMap<String, Vec<TopicTerm>> = BTreeMap::new();
     let mut overall_tf: BTreeMap<String, u32> = BTreeMap::new();
 
@@ -59,7 +56,7 @@ pub(crate) fn build_topic_clouds(export: &ExportData) -> TopicClouds {
             .iter()
             .map(|(term, tf)| {
                 let df = *df_map.get(term).unwrap_or(&0);
-                let score = score_term(*tf, df, module_count);
+                let score = score_term(*tf, df, document_count);
                 TopicTerm {
                     term: term.clone(),
                     score,
@@ -78,7 +75,8 @@ pub(crate) fn build_topic_clouds(export: &ExportData) -> TopicClouds {
         per_module.insert(module.to_string(), rows);
 
         for (term, tf) in tf_map {
-            *overall_tf.entry(term.clone()).or_insert(0) += *tf;
+            let total = overall_tf.entry(term.clone()).or_default();
+            *total = total.saturating_add(*tf);
         }
     }
 
@@ -86,7 +84,7 @@ pub(crate) fn build_topic_clouds(export: &ExportData) -> TopicClouds {
         .iter()
         .map(|(term, tf)| {
             let df = *df_map.get(term).unwrap_or(&0);
-            let score = score_term(*tf, df, module_count);
+            let score = score_term(*tf, df, document_count);
             TopicTerm {
                 term: term.clone(),
                 score,
@@ -109,11 +107,9 @@ pub(crate) fn build_topic_clouds(export: &ExportData) -> TopicClouds {
     }
 }
 
-fn score_term(tf: u32, df: u32, module_count: f64) -> f64 {
-    let tf = tf as f64;
-    let df = df as f64;
-    let idf = ((module_count + 1.0) / (df + 1.0)).ln() + 1.0;
-    tf * idf
+fn score_term(tf: u32, df: u32, document_count: u32) -> f64 {
+    let idf = ((f64::from(document_count) + 1.0) / (f64::from(df) + 1.0)).ln() + 1.0;
+    f64::from(tf) * idf
 }
 
 fn weight_for_row(row: &FileRow) -> u32 {

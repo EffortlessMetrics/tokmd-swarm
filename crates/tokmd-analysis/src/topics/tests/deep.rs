@@ -118,7 +118,7 @@ fn ubiquitous_term_has_lower_idf_than_rare_term() -> anyhow::Result<()> {
     let clouds = build_topic_clouds(&data);
 
     // In mod_0, both "common" and "rare" have tf=50 (same weight).
-    // "rare" has df=1 module vs "common" df=5 modules → rare has higher IDF.
+    // "rare" occurs in one file and "common" in five, so "rare" has higher IDF.
     let m0 = clouds
         .per_module
         .get("mod_0")
@@ -149,13 +149,30 @@ fn top_k_preserves_highest_scoring_terms() -> anyhow::Result<()> {
     let clouds = build_topic_clouds(&data);
 
     let m_terms = clouds.per_module.get("m").context("module 'm'")?;
-    assert!(m_terms.len() <= 8);
-
-    // The highest-scoring term should be term19 (weight=2000)
-    // since all terms have the same IDF (single module)
+    // "m" is filtered as a file extension. Each filename occurs once.
     assert_eq!(
-        m_terms[0].term, "term19",
-        "highest-weight term should rank first"
+        m_terms.iter().map(|t| t.term.as_str()).collect::<Vec<_>>(),
+        [
+            "term19", "term18", "term17", "term16", "term15", "term14", "term13", "term12"
+        ]
+    );
+
+    // With an eligible directory, its combined weight wins the first slot.
+    let shared_rows = (0..20)
+        .map(|i| row(&format!("shared/term{i}.rs"), "shared", (i + 1) * 100))
+        .collect();
+    let shared_clouds = build_topic_clouds(&export(shared_rows, &[]));
+    let terms = shared_clouds
+        .per_module
+        .get("shared")
+        .context("module 'shared'")?;
+    let shared = terms.first().context("expected shared directory")?;
+    assert_eq!((shared.tf, shared.df, shared.score), (21_000, 20, 21_000.0));
+    assert_eq!(
+        terms.iter().map(|t| t.term.as_str()).collect::<Vec<_>>(),
+        [
+            "shared", "term19", "term18", "term17", "term16", "term15", "term14", "term13"
+        ]
     );
     Ok(())
 }

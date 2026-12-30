@@ -208,7 +208,7 @@ fn per_module_sorted_descending_by_score_then_term() -> anyhow::Result<()> {
     Ok(())
 }
 
-// ── 9. single module means idf component is constant ─────────────────
+// ── 9. equally frequent terms share the same IDF ─────────────────
 
 #[test]
 fn single_module_idf_is_constant() -> anyhow::Result<()> {
@@ -217,8 +217,7 @@ fn single_module_idf_is_constant() -> anyhow::Result<()> {
         &[],
     );
     let clouds = build_topic_clouds(&data);
-    // With one module, idf = ln((1+1)/(df+1)) + 1 for all terms
-    // All terms with equal tf should have equal score
+    // Both names occur in exactly one of the two files.
     let m_terms = clouds
         .per_module
         .get("m")
@@ -231,8 +230,9 @@ fn single_module_idf_is_constant() -> anyhow::Result<()> {
         .iter()
         .find(|t| t.term == "beta")
         .context("expected beta entry")?;
-    // Same tf, same df, same module_count → same score
     assert_eq!(alpha.tf, beta.tf);
+    assert_eq!((alpha.df, beta.df), (1, 1));
+    assert!((alpha.score - 100.0 * (1.0 + 1.5_f64.ln())).abs() < 1e-10);
     assert!((alpha.score - beta.score).abs() < f64::EPSILON);
     Ok(())
 }
@@ -355,4 +355,126 @@ fn common_extensions_are_stopped() {
             "extension '{ext}' should be a stopword, got {terms:?}"
         );
     }
+}
+
+#[test]
+fn file_frequency_keeps_shared_terms_first_when_modules_are_regrouped() -> anyhow::Result<()> {
+    let mut data = export(
+        ["a", "b", "d", "e", "f"]
+            .into_iter()
+            .map(|name| row(&format!("api/{name}.rs"), "api", 10))
+            .collect(),
+        &[],
+    );
+    let grouped = build_topic_clouds(&data);
+    let first = grouped.overall.first().context("expected shared topic")?;
+    assert_eq!(first.term, "api");
+    assert_eq!((first.tf, first.df, first.score), (50, 5, 50.0));
+    let rare = grouped
+        .overall
+        .iter()
+        .find(|t| t.term == "a")
+        .context("a")?;
+    assert!((rare.score - 10.0 * (1.0 + 3.0_f64.ln())).abs() < 1e-10);
+    let group = grouped.per_module.get("api").context("api module")?;
+    assert_eq!(
+        serde_json::to_value(group)?,
+        serde_json::to_value(&grouped.overall)?
+    );
+
+    for file in &mut data.rows {
+        file.module.clone_from(&file.path);
+    }
+    let split = build_topic_clouds(&data);
+    assert_eq!(split.per_module.len(), 5);
+    assert_eq!(
+        serde_json::to_value(split.overall)?,
+        serde_json::to_value(grouped.overall)?
+    );
+    for terms in split.per_module.values() {
+        let shared = terms.iter().find(|t| t.term == "api").context("api")?;
+        assert_eq!((shared.tf, shared.df, shared.score), (10, 5, 10.0));
+    }
+    Ok(())
+}
+
+#[test]
+fn file_frequency_counts_only_parents_with_terms() -> anyhow::Result<()> {
+    let mut child = row("api/child.rs", "embedded", 99);
+    child.kind = FileKind::Child;
+    let data = export(
+        vec![
+            row("api/api.rs", "group", 7),
+            row("beta.rs", "group", 7),
+            row("src/lib.rs", "ignored", 99),
+            child,
+        ],
+        &[],
+    );
+    let topics = build_topic_clouds(&data);
+    assert_eq!(topics.per_module.len(), 1);
+    assert_eq!(topics.overall.len(), 2);
+    let api = topics.overall.first().context("expected api")?;
+    assert_eq!(api.term, "api");
+    // The repeated term contributes twice to TF and once to file frequency.
+    assert_eq!((api.tf, api.df), (14, 1));
+    assert!((api.score - 14.0 * (1.0 + 1.5_f64.ln())).abs() < 1e-10);
+    Ok(())
+}
+
+#[test]
+fn file_frequency_caps_repeated_weights_in_one_path() -> anyhow::Result<()> {
+    let topics = build_topic_clouds(&export(vec![row("api/api.rs", "one", usize::MAX)], &[]));
+    let api = topics.overall.first().context("expected api")?;
+    assert_eq!(
+        (api.tf, api.df, api.score),
+        (u32::MAX, 1, f64::from(u32::MAX))
+    );
+    Ok(())
+}
+
+#[test]
+fn file_frequency_caps_weights_across_files_in_a_module() -> anyhow::Result<()> {
+    let data = export(
+        vec![
+            row("api.rs", "one", usize::MAX),
+            row("src/api.rs", "one", 2),
+        ],
+        &[],
+    );
+    let topics = build_topic_clouds(&data);
+    let api = topics
+        .per_module
+        .get("one")
+        .and_then(|terms| terms.first())
+        .context("expected api")?;
+    assert_eq!(
+        (api.tf, api.df, api.score),
+        (u32::MAX, 2, f64::from(u32::MAX))
+    );
+    Ok(())
+}
+
+#[test]
+fn file_frequency_caps_overall_weights_across_modules() -> anyhow::Result<()> {
+    let data = export(
+        vec![
+            row("api.rs", "one", usize::MAX),
+            row("src/api.rs", "two", 2),
+        ],
+        &[],
+    );
+    let topics = build_topic_clouds(&data);
+    let api = topics.overall.first().context("expected api")?;
+    assert_eq!(
+        (api.tf, api.df, api.score),
+        (u32::MAX, 2, f64::from(u32::MAX))
+    );
+    let other = topics
+        .per_module
+        .get("two")
+        .and_then(|terms| terms.first())
+        .context("second module")?;
+    assert_eq!((other.tf, other.df, other.score), (2, 2, 2.0));
+    Ok(())
 }

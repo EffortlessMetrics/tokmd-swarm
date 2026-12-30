@@ -92,6 +92,20 @@ proptest! {
     }
 
     #[test]
+    fn overall_topics_are_invariant_to_module_grouping(mut data in arb_export()) {
+        let ranking = |data: &ExportData| {
+            build_topic_clouds(data).overall.into_iter()
+                .map(|t| (t.term, t.tf, t.df, t.score))
+                .collect::<Vec<_>>()
+        };
+        let expected = ranking(&data);
+        for file in &mut data.rows {
+            file.module = String::from("group");
+        }
+        prop_assert_eq!(ranking(&data), expected);
+    }
+
+    #[test]
     fn all_scores_are_finite(export in arb_export()) {
         let clouds = build_topic_clouds(&export);
         for term in &clouds.overall {
