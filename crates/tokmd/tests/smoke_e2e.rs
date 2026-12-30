@@ -5,14 +5,19 @@
 
 mod common;
 
+#[path = "support/lang_exclusion.rs"]
+mod lang_exclusion;
+#[path = "support/receipt_cmd.rs"]
+mod receipt_cmd;
+#[path = "support/row_totals.rs"]
+mod row_totals;
+use anyhow::Context;
 use assert_cmd::Command;
 use predicates::prelude::*;
 use tempfile::tempdir;
 
 fn tokmd_cmd() -> Command {
-    let mut cmd = Command::new(env!("CARGO_BIN_EXE_tokmd"));
-    cmd.current_dir(common::fixture_root());
-    cmd
+    Command::from_std(receipt_cmd::command(common::fixture_root()))
 }
 
 // ---------------------------------------------------------------------------
@@ -162,21 +167,23 @@ fn badge_blank_metric_svg() {
 }
 
 #[test]
-fn badge_svg_is_well_formed() {
+fn badge_svg_is_well_formed() -> anyhow::Result<()> {
     let output = tokmd_cmd()
         .args(["badge", "--metric", "lines"])
         .output()
-        .expect("Failed to run badge command");
+        .context("Failed to run badge command")?;
 
     assert!(output.status.success());
     let svg = String::from_utf8_lossy(&output.stdout);
     assert!(svg.starts_with("<svg"), "SVG must start with <svg tag");
     assert!(svg.contains("</svg>"), "SVG must have closing tag");
+
+    Ok(())
 }
 
 #[test]
-fn badge_out_file_creates_svg() {
-    let dir = tempdir().unwrap();
+fn badge_out_file_creates_svg() -> anyhow::Result<()> {
+    let dir = tempdir()?;
     let out = dir.path().join("test.svg");
 
     tokmd_cmd()
@@ -186,9 +193,11 @@ fn badge_out_file_creates_svg() {
         .success()
         .stdout("");
 
-    let content = std::fs::read_to_string(&out).unwrap();
+    let content = std::fs::read_to_string(&out)?;
     assert!(content.contains("<svg"));
     assert!(content.contains("</svg>"));
+
+    Ok(())
 }
 
 // ---------------------------------------------------------------------------
@@ -223,8 +232,8 @@ fn init_print_mono_profile() {
 }
 
 #[test]
-fn init_non_interactive_creates_file() {
-    let dir = tempdir().unwrap();
+fn init_non_interactive_creates_file() -> anyhow::Result<()> {
+    let dir = tempdir()?;
     let mut cmd = Command::new(env!("CARGO_BIN_EXE_tokmd"));
     cmd.current_dir(dir.path())
         .args(["init", "--non-interactive"])
@@ -232,18 +241,22 @@ fn init_non_interactive_creates_file() {
         .success();
 
     assert!(dir.path().join(".tokeignore").exists());
+
+    Ok(())
 }
 
 #[test]
-fn init_refuses_overwrite_without_force() {
-    let dir = tempdir().unwrap();
-    std::fs::write(dir.path().join(".tokeignore"), "# existing\n").unwrap();
+fn init_refuses_overwrite_without_force() -> anyhow::Result<()> {
+    let dir = tempdir()?;
+    std::fs::write(dir.path().join(".tokeignore"), "# existing\n")?;
 
     let mut cmd = Command::new(env!("CARGO_BIN_EXE_tokmd"));
     cmd.current_dir(dir.path())
         .args(["init", "--non-interactive"])
         .assert()
         .failure();
+
+    Ok(())
 }
 
 // ---------------------------------------------------------------------------
@@ -251,14 +264,14 @@ fn init_refuses_overwrite_without_force() {
 // ---------------------------------------------------------------------------
 
 #[test]
-fn check_ignore_gitignored_file() {
+fn check_ignore_gitignored_file() -> anyhow::Result<()> {
     // The fixture's .gitignore lists hidden_by_git.rs.
     // The hermetic copy has a .git/ marker so the ignore crate *should*
     // honour .gitignore.  However, depending on the environment the file
     // may not actually appear as ignored (e.g. git config differences).
     // Use --exclude as a reliable mechanism instead.
-    let dir = tempdir().unwrap();
-    std::fs::write(dir.path().join("hello.rs"), "fn main() {}").unwrap();
+    let dir = tempdir()?;
+    std::fs::write(dir.path().join("hello.rs"), "fn main() {}")?;
 
     let mut cmd = Command::new(env!("CARGO_BIN_EXE_tokmd"));
     cmd.current_dir(dir.path())
@@ -266,6 +279,8 @@ fn check_ignore_gitignored_file() {
         .assert()
         .code(0)
         .stdout(predicate::str::contains("ignored"));
+
+    Ok(())
 }
 
 #[test]
@@ -291,72 +306,125 @@ fn check_ignore_nonexistent_file_succeeds() {
 // lang – flag combinations
 // ---------------------------------------------------------------------------
 
+fn receipt(args: &[&str]) -> anyhow::Result<serde_json::Value> {
+    let output = tokmd_cmd().args(args).output()?;
+    anyhow::ensure!(output.status.success(), "tokmd {args:?} failed: {output:?}");
+    let result: serde_json::Value = serde_json::from_slice(&output.stdout)?;
+    assert_eq!(
+        result.get("status").and_then(serde_json::Value::as_str),
+        Some("complete")
+    );
+    assert_eq!(
+        result.get("mode").and_then(serde_json::Value::as_str),
+        args.iter()
+            .copied()
+            .find(|x| matches!(*x, "lang" | "module" | "export"))
+    );
+    Ok(result)
+}
+
 #[test]
-fn lang_json_output_is_valid() {
+fn lang_json_output_is_valid() -> anyhow::Result<()> {
     let output = tokmd_cmd()
         .args(["lang", "--format", "json"])
         .output()
-        .expect("Failed to run");
+        .context("Failed to run")?;
 
     assert!(output.status.success());
     let stdout = String::from_utf8_lossy(&output.stdout);
     let parsed: serde_json::Value =
-        serde_json::from_str(&stdout).expect("lang --format json must produce valid JSON");
+        serde_json::from_str(&stdout).context("lang --format json must produce valid JSON")?;
+    row_totals::check_total(&parsed, "files")?;
+    row_totals::check_total(&parsed, "code")?;
+    assert_eq!(
+        parsed
+            .pointer("/total/files")
+            .and_then(serde_json::Value::as_u64),
+        Some(7)
+    );
     assert!(parsed.get("rows").is_some());
     assert!(parsed.get("total").is_some());
+
+    Ok(())
 }
 
 #[test]
-fn lang_top_limits_rows() {
-    let output = tokmd_cmd()
-        .args(["lang", "--format", "json", "--top", "1"])
-        .output()
-        .expect("Failed to run");
-
-    assert!(output.status.success());
-    let stdout = String::from_utf8_lossy(&output.stdout);
-    let parsed: serde_json::Value = serde_json::from_str(&stdout).unwrap();
-    let rows = parsed["rows"].as_array().unwrap();
-    // --top 1 keeps the top language plus an "Other" rollup row
-    assert!(
-        rows.len() <= 2,
-        "with --top 1, at most 2 rows expected (top + Other)"
+fn lang_top_limits_rows() -> anyhow::Result<()> {
+    let all = receipt(&["lang", "--format", "json"])?;
+    let limited = receipt(&["lang", "--format", "json", "--top", "1"])?;
+    let rows = all
+        .get("rows")
+        .and_then(serde_json::Value::as_array)
+        .context("missing full rows")?;
+    let first = rows.first().context("missing top language")?;
+    assert_eq!(
+        first.get("lang").and_then(serde_json::Value::as_str),
+        Some("Rust")
     );
-    let names: Vec<&str> = rows.iter().filter_map(|r| r["language"].as_str()).collect();
-    if names.len() > 1 {
-        assert!(
-            names.contains(&"Other"),
-            "second row should be the 'Other' rollup"
-        );
+    let Some([top, other]) = limited
+        .get("rows")
+        .and_then(serde_json::Value::as_array)
+        .map(Vec::as_slice)
+    else {
+        anyhow::bail!("expected the leader and Other, got {limited}");
+    };
+    assert_eq!(top, first);
+    assert_eq!(
+        other.get("lang").and_then(serde_json::Value::as_str),
+        Some("Other")
+    );
+    for field in ["files", "code", "lines"] {
+        row_totals::check_total(&all, field)?;
+        row_totals::check_total(&limited, field)?;
     }
+    assert_eq!(limited.get("total"), all.get("total"));
+    assert_eq!(
+        top.get("files").and_then(serde_json::Value::as_u64),
+        Some(3)
+    );
+    assert_eq!(
+        other.get("files").and_then(serde_json::Value::as_u64),
+        Some(4)
+    );
+    Ok(())
 }
 
 #[test]
-fn lang_children_collapse_json() {
+fn lang_children_collapse_json() -> anyhow::Result<()> {
     let output = tokmd_cmd()
         .args(["lang", "--format", "json", "--children", "collapse"])
         .output()
-        .expect("Failed to run");
+        .context("Failed to run")?;
 
     assert!(output.status.success());
     let stdout = String::from_utf8_lossy(&output.stdout);
-    let parsed: serde_json::Value = serde_json::from_str(&stdout).unwrap();
-    let args = &parsed["args"];
-    assert_eq!(args["children"].as_str().unwrap(), "collapse");
+    let parsed: serde_json::Value = serde_json::from_str(&stdout)?;
+    let args = parsed.get("args").context("missing args")?;
+    assert_eq!(
+        args.get("children").and_then(serde_json::Value::as_str),
+        Some("collapse")
+    );
+
+    Ok(())
 }
 
 #[test]
-fn lang_children_separate_json() {
+fn lang_children_separate_json() -> anyhow::Result<()> {
     let output = tokmd_cmd()
         .args(["lang", "--format", "json", "--children", "separate"])
         .output()
-        .expect("Failed to run");
+        .context("Failed to run")?;
 
     assert!(output.status.success());
     let stdout = String::from_utf8_lossy(&output.stdout);
-    let parsed: serde_json::Value = serde_json::from_str(&stdout).unwrap();
-    let args = &parsed["args"];
-    assert_eq!(args["children"].as_str().unwrap(), "separate");
+    let parsed: serde_json::Value = serde_json::from_str(&stdout)?;
+    let args = parsed.get("args").context("missing args")?;
+    assert_eq!(
+        args.get("children").and_then(serde_json::Value::as_str),
+        Some("separate")
+    );
+
+    Ok(())
 }
 
 // ---------------------------------------------------------------------------
@@ -364,56 +432,86 @@ fn lang_children_separate_json() {
 // ---------------------------------------------------------------------------
 
 #[test]
-fn module_depth_zero_json() {
+fn module_depth_zero_json() -> anyhow::Result<()> {
     let output = tokmd_cmd()
         .args(["module", "--format", "json", "--module-depth", "0"])
         .output()
-        .expect("Failed to run");
+        .context("Failed to run")?;
 
     assert!(output.status.success());
     let stdout = String::from_utf8_lossy(&output.stdout);
-    let parsed: serde_json::Value = serde_json::from_str(&stdout).unwrap();
+    let parsed: serde_json::Value = serde_json::from_str(&stdout)?;
     // depth 0 is recorded in the envelope
-    assert_eq!(parsed["module_depth"].as_u64().unwrap(), 0);
-    let rows = parsed["rows"].as_array().unwrap();
-    assert!(!rows.is_empty(), "should produce at least one row");
-    // All rows at depth 0 should be top-level modules (no nested slashes)
+    assert_eq!(
+        parsed
+            .get("module_depth")
+            .and_then(serde_json::Value::as_u64),
+        Some(0)
+    );
+    let rows = parsed
+        .get("rows")
+        .context("missing rows")?
+        .as_array()
+        .context("expected an array")?;
+    let mut modules = Vec::new();
     for row in rows {
-        let module = row["module"].as_str().unwrap();
-        assert!(
-            !module.contains('/'),
-            "depth 0 should not produce nested modules, got: {module}"
-        );
+        let module = row
+            .get("module")
+            .and_then(serde_json::Value::as_str)
+            .context("missing module")?;
+        let code = row
+            .get("code")
+            .and_then(serde_json::Value::as_u64)
+            .context("missing code")?;
+        let files = row
+            .get("files")
+            .and_then(serde_json::Value::as_u64)
+            .context("missing files")?;
+        modules.push((module, code, files));
     }
+    assert_eq!(modules, [("(root)", 23, 6), ("src", 3, 1)]);
+    row_totals::check_total(&parsed, "code")?;
+    row_totals::check_total(&parsed, "files")?;
+
+    Ok(())
 }
 
 #[test]
-fn module_json_has_schema_version() {
+fn module_json_has_schema_version() -> anyhow::Result<()> {
     let output = tokmd_cmd()
         .args(["module", "--format", "json"])
         .output()
-        .expect("Failed to run");
+        .context("Failed to run")?;
 
     assert!(output.status.success());
     let stdout = String::from_utf8_lossy(&output.stdout);
-    let parsed: serde_json::Value = serde_json::from_str(&stdout).unwrap();
+    let parsed: serde_json::Value = serde_json::from_str(&stdout)?;
     assert!(
         parsed.get("schema_version").is_some(),
         "JSON output must include schema_version"
     );
+
+    Ok(())
 }
 
 #[test]
-fn module_children_separate_json() {
+fn module_children_separate_json() -> anyhow::Result<()> {
     let output = tokmd_cmd()
         .args(["module", "--format", "json", "--children", "separate"])
         .output()
-        .expect("Failed to run");
+        .context("Failed to run")?;
 
     assert!(output.status.success());
     let stdout = String::from_utf8_lossy(&output.stdout);
-    let parsed: serde_json::Value = serde_json::from_str(&stdout).unwrap();
-    assert_eq!(parsed["args"]["children"].as_str().unwrap(), "separate");
+    let parsed: serde_json::Value = serde_json::from_str(&stdout)?;
+    assert_eq!(
+        parsed
+            .pointer("/args/children")
+            .and_then(serde_json::Value::as_str),
+        Some("separate")
+    );
+
+    Ok(())
 }
 
 // ---------------------------------------------------------------------------
@@ -421,11 +519,11 @@ fn module_children_separate_json() {
 // ---------------------------------------------------------------------------
 
 #[test]
-fn export_csv_has_header() {
+fn export_csv_has_header() -> anyhow::Result<()> {
     let output = tokmd_cmd()
         .args(["export", "--format", "csv"])
         .output()
-        .expect("Failed to run");
+        .context("Failed to run")?;
 
     assert!(output.status.success());
     let stdout = String::from_utf8_lossy(&output.stdout);
@@ -434,53 +532,79 @@ fn export_csv_has_header() {
         first_line.contains("path") || first_line.contains("language"),
         "CSV header should contain column names"
     );
+
+    Ok(())
 }
 
 #[test]
-fn export_json_has_envelope() {
+fn export_json_has_envelope() -> anyhow::Result<()> {
     let output = tokmd_cmd()
         .args(["export", "--format", "json"])
         .output()
-        .expect("Failed to run");
+        .context("Failed to run")?;
 
     assert!(output.status.success());
     let stdout = String::from_utf8_lossy(&output.stdout);
-    let parsed: serde_json::Value = serde_json::from_str(&stdout).unwrap();
+    let parsed: serde_json::Value = serde_json::from_str(&stdout)?;
     assert!(parsed.get("schema_version").is_some());
     assert!(parsed.get("mode").is_some());
-    assert_eq!(parsed["mode"].as_str().unwrap(), "export");
+    assert_eq!(
+        parsed.get("mode").and_then(serde_json::Value::as_str),
+        Some("export")
+    );
+
+    Ok(())
 }
 
 #[test]
-fn export_jsonl_meta_line_first() {
+fn export_jsonl_meta_line_first() -> anyhow::Result<()> {
     let output = tokmd_cmd()
         .args(["export", "--format", "jsonl"])
         .output()
-        .expect("Failed to run");
+        .context("Failed to run")?;
 
     assert!(output.status.success());
     let stdout = String::from_utf8_lossy(&output.stdout);
     let first_line = stdout.lines().next().unwrap_or("");
-    let parsed: serde_json::Value = serde_json::from_str(first_line).unwrap();
+    let parsed: serde_json::Value = serde_json::from_str(first_line)?;
     assert_eq!(
-        parsed["type"].as_str().unwrap(),
-        "meta",
+        parsed.get("type").and_then(serde_json::Value::as_str),
+        Some("meta"),
         "first JSONL line must be the meta envelope"
     );
+
+    Ok(())
 }
 
 #[test]
-fn export_max_rows_limits_output() {
+fn export_max_rows_limits_output() -> anyhow::Result<()> {
     let output = tokmd_cmd()
         .args(["export", "--format", "json", "--max-rows", "1"])
         .output()
-        .expect("Failed to run");
+        .context("Failed to run")?;
 
     assert!(output.status.success());
     let stdout = String::from_utf8_lossy(&output.stdout);
-    let parsed: serde_json::Value = serde_json::from_str(&stdout).unwrap();
-    let rows = parsed["rows"].as_array().unwrap();
-    assert!(rows.len() <= 1, "max-rows 1 should limit to 1 row");
+    let parsed: serde_json::Value = serde_json::from_str(&stdout)?;
+    let rows = parsed
+        .get("rows")
+        .context("missing rows")?
+        .as_array()
+        .context("expected an array")?;
+    let all = receipt(&["export", "--format", "json"])?;
+    let all = all
+        .get("rows")
+        .and_then(serde_json::Value::as_array)
+        .context("missing export rows")?;
+    assert_eq!(all.len(), 9);
+    assert_eq!(
+        rows.len(),
+        1,
+        "max-rows 1 should retain the highest ranked row"
+    );
+    assert_eq!(rows.first(), all.first());
+
+    Ok(())
 }
 
 // ---------------------------------------------------------------------------
@@ -496,22 +620,31 @@ fn tools_invalid_format_fails() {
 }
 
 #[test]
-fn tools_jsonschema_has_tool_descriptions() {
+fn tools_jsonschema_has_tool_descriptions() -> anyhow::Result<()> {
     let output = tokmd_cmd()
         .args(["tools", "--format", "jsonschema", "--pretty"])
         .output()
-        .expect("Failed to run");
+        .context("Failed to run")?;
 
     assert!(output.status.success());
     let stdout = String::from_utf8_lossy(&output.stdout);
-    let parsed: serde_json::Value = serde_json::from_str(&stdout).unwrap();
-    let tools = parsed["tools"].as_array().unwrap();
+    let parsed: serde_json::Value = serde_json::from_str(&stdout)?;
+    let tools = parsed
+        .get("tools")
+        .context("missing tools")?
+        .as_array()
+        .context("expected an array")?;
+    assert!(!tools.is_empty(), "missing tool definitions");
     for tool in tools {
         assert!(
-            tool.get("description").is_some(),
+            tool.get("description")
+                .and_then(serde_json::Value::as_str)
+                .is_some_and(|s| !s.trim().is_empty()),
             "each tool should have a description"
         );
     }
+
+    Ok(())
 }
 
 // ---------------------------------------------------------------------------
@@ -519,17 +652,19 @@ fn tools_jsonschema_has_tool_descriptions() {
 // ---------------------------------------------------------------------------
 
 #[test]
-fn analyze_receipt_json_has_schema_version() {
+fn analyze_receipt_json_has_schema_version() -> anyhow::Result<()> {
     let output = tokmd_cmd()
         .args(["analyze", "--preset", "receipt", "--format", "json"])
         .output()
-        .expect("Failed to run");
+        .context("Failed to run")?;
 
     assert!(output.status.success());
     let stdout = String::from_utf8_lossy(&output.stdout);
-    let parsed: serde_json::Value = serde_json::from_str(&stdout).unwrap();
+    let parsed: serde_json::Value = serde_json::from_str(&stdout)?;
     assert!(parsed.get("schema_version").is_some());
     assert!(parsed.get("derived").is_some());
+
+    Ok(())
 }
 
 #[test]
@@ -546,32 +681,68 @@ fn analyze_markdown_contains_header() {
 // ---------------------------------------------------------------------------
 
 #[test]
-fn global_exclude_applies_to_lang() {
-    let output = tokmd_cmd()
-        .args(["--exclude", "*.rs", "lang", "--format", "json"])
-        .output()
-        .expect("Failed to run");
-
-    assert!(output.status.success());
-    let stdout = String::from_utf8_lossy(&output.stdout);
-    let parsed: serde_json::Value = serde_json::from_str(&stdout).unwrap();
-    let rows = parsed["rows"].as_array().unwrap();
-    // Excluding *.rs should remove Rust from the results
-    let has_rust = rows.iter().any(|r| r["language"].as_str() == Some("Rust"));
-    assert!(!has_rust, "excluding *.rs should remove Rust from results");
+fn global_exclude_applies_to_lang() -> anyhow::Result<()> {
+    let before = receipt(&["lang", "--format", "json"])?;
+    let after = receipt(&["--exclude", "*.rs", "lang", "--format", "json"])?;
+    lang_exclusion::check(&before, &after, "Rust")?;
+    assert_eq!(
+        before
+            .pointer("/total/files")
+            .and_then(serde_json::Value::as_u64),
+        Some(7)
+    );
+    assert_eq!(
+        after
+            .pointer("/total/files")
+            .and_then(serde_json::Value::as_u64),
+        Some(4)
+    );
+    Ok(())
 }
 
 #[test]
-fn global_exclude_applies_to_module() {
-    let output = tokmd_cmd()
-        .args(["--exclude", "*.rs", "module", "--format", "json"])
-        .output()
-        .expect("Failed to run");
-
-    assert!(output.status.success());
-    let stdout = String::from_utf8_lossy(&output.stdout);
-    let _parsed: serde_json::Value =
-        serde_json::from_str(&stdout).expect("output should still be valid JSON");
+fn global_exclude_applies_to_module() -> anyhow::Result<()> {
+    let before = receipt(&["module", "--format", "json"])?;
+    let after = receipt(&["--exclude", "*.rs", "module", "--format", "json"])?;
+    for field in ["files", "code"] {
+        row_totals::check_total(&before, field)?;
+        row_totals::check_total(&after, field)?;
+    }
+    let rows = before
+        .get("rows")
+        .and_then(serde_json::Value::as_array)
+        .context("missing module rows")?;
+    assert_eq!(rows.len(), 2);
+    assert!(
+        rows.iter()
+            .any(|r| r.get("module").and_then(serde_json::Value::as_str) == Some("src"))
+    );
+    assert_eq!(
+        before
+            .pointer("/total/files")
+            .and_then(serde_json::Value::as_u64),
+        Some(7)
+    );
+    let Some([row]) = after
+        .get("rows")
+        .and_then(serde_json::Value::as_array)
+        .map(Vec::as_slice)
+    else {
+        anyhow::bail!("only the root should remain: {after}");
+    };
+    assert_eq!(
+        row.get("module").and_then(serde_json::Value::as_str),
+        Some("(root)")
+    );
+    assert_eq!(
+        row.get("files").and_then(serde_json::Value::as_u64),
+        Some(4)
+    );
+    assert_eq!(
+        row.get("code").and_then(serde_json::Value::as_u64),
+        Some(13)
+    );
+    Ok(())
 }
 
 // ---------------------------------------------------------------------------

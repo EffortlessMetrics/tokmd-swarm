@@ -2,29 +2,65 @@
 
 mod common;
 
-use anyhow::Result;
+#[path = "support/receipt_cmd.rs"]
+mod receipt_cmd;
+use anyhow::{Context, Result};
 use assert_cmd::Command;
 use predicates::prelude::*;
 use tempfile::tempdir;
 
 fn tokmd_cmd() -> Command {
+    Command::from_std(receipt_cmd::command(common::fixture_root()))
+}
+
+// These four snapshots cover the original CLI flags with config=auto.
+// Pin the scanner's home outside the fixture so unrelated parent ignore
+// files cannot remove src/main.rs. Keep the local .gitignore active.
+fn golden_output(args: &[&str]) -> Result<String> {
+    let home = tempdir()?;
+    std::fs::write(home.path().join("tokei.toml"), "no_ignore_parent = true\n")?;
+    let output = default_scan(common::fixture_root(), home.path())
+        .args(args)
+        .output()?;
+    anyhow::ensure!(
+        output.status.success(),
+        "CLI failed: {}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    normalize_snapshot(std::str::from_utf8(&output.stdout)?)
+}
+
+fn default_scan(root: &std::path::Path, home: &std::path::Path) -> Command {
+    let config =
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/support/no-overrides.toml");
     let mut cmd = Command::new(env!("CARGO_BIN_EXE_tokmd"));
-    // Point to hermetic copy of test fixtures with .git/ marker
-    cmd.current_dir(common::fixture_root());
+    for key in [
+        "HOME",
+        "USERPROFILE",
+        "XDG_CONFIG_HOME",
+        "APPDATA",
+        "LOCALAPPDATA",
+    ] {
+        cmd.env(key, home);
+    }
+    cmd.current_dir(root)
+        .env("TOKMD_CONFIG", config)
+        .env_remove("TOKMD_PROFILE")
+        .env_remove("TOKMD_PROGRESS_EVENTS");
     cmd
 }
 
-fn normalize_snapshot(output: &str) -> String {
+fn normalize_snapshot(output: &str) -> anyhow::Result<String> {
     // Normalize timestamps
-    let re_ts = regex::Regex::new(r#""generated_at_ms":\d+"#).expect("valid regex");
+    let re_ts = regex::Regex::new(r#""generated_at_ms":\d+"#).context("valid regex")?;
     let s = re_ts
         .replace_all(output, r#""generated_at_ms":0"#)
         .to_string();
 
     // Normalize tool.version -> 0.0.0
-    let re_ver =
-        regex::Regex::new(r#"("tool":\{"name":"tokmd","version":")[^"]+"#).expect("valid regex");
-    re_ver.replace_all(&s, r#"${1}0.0.0"#).to_string()
+    let re_ver = regex::Regex::new(r#"("tool":\{"name":"tokmd","version":")[^"]+"#)
+        .context("valid regex")?;
+    Ok(re_ver.replace_all(&s, r#"${1}0.0.0"#).to_string())
 }
 
 #[test]
@@ -104,7 +140,7 @@ fn test_no_ignore_implies_vcs() {
 }
 
 #[test]
-fn test_default_ignores_vcs() {
+fn test_default_ignores_vcs() -> Result<()> {
     // Given: 'hidden_by_git.rs' is in .gitignore
     // When: We run normally
     // Then: The file SHOULD NOT appear
@@ -112,7 +148,53 @@ fn test_default_ignores_vcs() {
     cmd.arg("export")
         .assert()
         .success()
+        .stdout(predicate::str::contains("src/main.rs"))
         .stdout(predicate::str::contains("hidden_by_git.rs").not());
+
+    // A default scan honors both parent and local rules. Then use exactly
+    // the home config from the golden scans, without changing the CLI args.
+    let home = tempdir()?;
+    let root = home.path().join("project");
+    std::fs::create_dir_all(root.join(".git"))?;
+    std::fs::write(root.join(".gitignore"), "local.rs\n")?;
+    std::fs::write(home.path().join(".ignore"), "parent.rs\n!visible.rs\n")?;
+    for file in ["visible.rs", "parent.rs", "local.rs"] {
+        std::fs::write(root.join(file), "fn main() {}\n")?;
+    }
+    for isolated in [false, true] {
+        if isolated {
+            std::fs::write(home.path().join("tokei.toml"), "no_ignore_parent = true\n")?;
+        }
+        let output = default_scan(&root, home.path())
+            .args(["export", "--format", "json"])
+            .output()?;
+        anyhow::ensure!(output.status.success(), "default export failed: {output:?}");
+        let data: serde_json::Value = serde_json::from_slice(&output.stdout)?;
+        assert_eq!(
+            data.pointer("/scan/config")
+                .and_then(serde_json::Value::as_str),
+            Some("auto")
+        );
+        assert_eq!(
+            data.pointer("/scan/no_ignore_parent")
+                .and_then(serde_json::Value::as_bool),
+            Some(false)
+        );
+        let rows = data
+            .get("rows")
+            .and_then(serde_json::Value::as_array)
+            .context("missing export rows")?;
+        let paths = rows
+            .iter()
+            .map(|r| r.get("path").and_then(serde_json::Value::as_str))
+            .collect::<Vec<_>>();
+        if isolated {
+            assert_eq!(paths, [Some("parent.rs"), Some("visible.rs")]);
+        } else {
+            assert_eq!(paths, [Some("visible.rs")]);
+        }
+    }
+    Ok(())
 }
 
 #[test]
@@ -151,48 +233,28 @@ fn test_module_format_tsv() {
 
 #[test]
 fn test_golden_lang_json() -> Result<()> {
-    let mut cmd = tokmd_cmd();
-    let output = cmd.arg("--format").arg("json").output()?;
-
-    let stdout = String::from_utf8(output.stdout)?;
-    let normalized = normalize_snapshot(&stdout);
-
+    let normalized = golden_output(&["--format", "json"])?;
     insta::assert_snapshot!(normalized);
     Ok(())
 }
 
 #[test]
 fn test_golden_module_json() -> Result<()> {
-    let mut cmd = tokmd_cmd();
-    let output = cmd.arg("module").arg("--format").arg("json").output()?;
-
-    let stdout = String::from_utf8(output.stdout)?;
-    let normalized = normalize_snapshot(&stdout);
-
+    let normalized = golden_output(&["module", "--format", "json"])?;
     insta::assert_snapshot!(normalized);
     Ok(())
 }
 
 #[test]
 fn test_golden_export_jsonl() -> Result<()> {
-    let mut cmd = tokmd_cmd();
-    let output = cmd.arg("export").output()?;
-
-    let stdout = String::from_utf8(output.stdout)?;
-    let normalized = normalize_snapshot(&stdout);
-
+    let normalized = golden_output(&["export"])?;
     insta::assert_snapshot!(normalized);
     Ok(())
 }
 
 #[test]
 fn test_golden_export_redacted() -> Result<()> {
-    let mut cmd = tokmd_cmd();
-    let output = cmd.arg("export").arg("--redact").arg("all").output()?;
-
-    let stdout = String::from_utf8(output.stdout)?;
-    let normalized = normalize_snapshot(&stdout);
-
+    let normalized = golden_output(&["export", "--redact", "all"])?;
     insta::assert_snapshot!(normalized);
     Ok(())
 }
@@ -237,8 +299,8 @@ fn test_init_creates_file() -> Result<()> {
     // When: We run `tokmd init` inside it
     // Then: .tokeignore should be created
     let dir = tempdir()?;
-    let mut cmd = Command::new(env!("CARGO_BIN_EXE_tokmd"));
-    cmd.current_dir(dir.path()).arg("init").assert().success();
+    let mut cmd = Command::from_std(receipt_cmd::command(dir.path()));
+    cmd.arg("init").assert().success();
 
     let file_path = dir.path().join(".tokeignore");
     assert!(file_path.exists(), ".tokeignore was not created");
@@ -308,7 +370,7 @@ fn test_limit_max_rows() {
 }
 
 #[test]
-fn test_paths_redacted_hash() {
+fn test_paths_redacted_hash() -> anyhow::Result<()> {
     // Given: Standard files
     // When: We export with --redact paths (which means hash)
     // Then: filenames should be replaced by hashes
@@ -320,7 +382,9 @@ fn test_paths_redacted_hash() {
         .success()
         .stdout(predicate::str::contains("main.rs").not())
         // Match hash + extension (e.g. "ec412fe02b918085.rs")
-        .stdout(predicate::str::is_match(r#""path":"[0-9a-f]{16}\.[a-z0-9]+""#).expect("regex"));
+        .stdout(predicate::str::is_match(r#""path":"[0-9a-f]{16}\.[a-z0-9]+""#).context("regex")?);
+
+    Ok(())
 }
 
 #[test]
@@ -465,9 +529,8 @@ fn test_redaction_excludes_patterns() -> Result<()> {
     std::fs::write(dir.path().join("keep.rs"), "fn main() {}")?;
     std::fs::write(dir.path().join("skip.rs"), "fn skip() {}")?;
 
-    let mut cmd = Command::new(env!("CARGO_BIN_EXE_tokmd"));
-    cmd.current_dir(dir.path())
-        .arg("--exclude")
+    let mut cmd = Command::from_std(receipt_cmd::command(dir.path()));
+    cmd.arg("--exclude")
         .arg("**/skip.rs")
         .arg("export")
         .arg("--redact")
@@ -511,7 +574,7 @@ fn test_redaction_no_raw_paths_anywhere() -> Result<()> {
     std::fs::create_dir(&secret_dir)?;
     std::fs::write(secret_dir.join("confidential.rs"), "fn secret() {}")?;
 
-    let mut cmd = Command::new(env!("CARGO_BIN_EXE_tokmd"));
+    let mut cmd = Command::from_std(receipt_cmd::command(dir.path()));
     let output = cmd
         .current_dir(dir.path())
         .arg("--exclude")
@@ -714,9 +777,8 @@ fn test_csv_escaping() -> Result<()> {
 
     // When: We export as CSV
     // Then: The path should be quoted in the output
-    let mut cmd = Command::new(env!("CARGO_BIN_EXE_tokmd"));
-    cmd.current_dir(dir.path())
-        .arg("export")
+    let mut cmd = Command::from_std(receipt_cmd::command(dir.path()));
+    cmd.arg("export")
         .arg("--format")
         .arg("csv")
         .assert()
@@ -739,9 +801,8 @@ fn test_exclude_glob() -> Result<()> {
     // When: We run export with a glob exclude
     // Note: --exclude is a global arg, so it must come BEFORE the subcommand
     // unless we mark it global in clap.
-    let mut cmd = Command::new(env!("CARGO_BIN_EXE_tokmd"));
-    cmd.current_dir(dir.path())
-        .arg("--exclude")
+    let mut cmd = Command::from_std(receipt_cmd::command(dir.path()));
+    cmd.arg("--exclude")
         .arg("**/skip_me.rs")
         .arg("export")
         .assert()
@@ -754,7 +815,7 @@ fn test_exclude_glob() -> Result<()> {
 }
 
 #[test]
-fn test_redact_all() {
+fn test_redact_all() -> anyhow::Result<()> {
     // Given: Standard files
     // When: We export with --redact all
     // Then: filenames AND module names should be redacted
@@ -766,13 +827,15 @@ fn test_redact_all() {
         .success()
         // Path should be hashed
         .stdout(predicate::str::contains("src/main.rs").not())
-        .stdout(predicate::str::is_match(r#""path":"[0-9a-f]{16}\.[a-z0-9]+""#).expect("regex"))
+        .stdout(predicate::str::is_match(r#""path":"[0-9a-f]{16}\.[a-z0-9]+""#).context("regex")?)
         // Module should NOT be "src" (it should be hashed or redacted, usually same hash if it's based on path,
         // or just hidden. Wait, how is module redacted?
         // In model.rs it's just a derived key. If paths are redacted, module key derivation might change?
         // Let's check format.rs/redact_rows logic.
         // Actually, let's just check that "src" doesn't appear as a module value.
         .stdout(predicate::str::contains(r#""module":"src""#).not());
+
+    Ok(())
 }
 
 #[test]
@@ -789,7 +852,7 @@ fn test_module_top_exact() {
 }
 
 #[test]
-fn test_children_stats_integrity() {
+fn test_children_stats_integrity() -> anyhow::Result<()> {
     let mut cmd = tokmd_cmd();
     cmd.arg("lang")
         .arg("--children")
@@ -804,8 +867,10 @@ fn test_children_stats_integrity() {
             predicate::str::is_match(
                 r"\|\s*Rust \(embedded\)\s*\|\s*\d+\s*\|\s*\d+\s*\|\s*[1-9]\d*\s*\|",
             )
-            .expect("regex"),
+            .context("regex")?,
         );
+
+    Ok(())
 }
 
 #[test]
@@ -815,9 +880,11 @@ fn test_generated_timestamp_validity() -> Result<()> {
     let stdout = String::from_utf8(output.stdout)?;
     // Parse JSON and check generated_at_ms
     let v: serde_json::Value = serde_json::from_str(&stdout)?;
-    let ts = v["generated_at_ms"]
+    let ts = v
+        .get("generated_at_ms")
+        .context("missing generated_at_ms")?
         .as_u64()
-        .expect("generated_at_ms not u64");
+        .context("generated_at_ms not u64")?;
     assert!(ts > 1_700_000_000_000, "Timestamp too old or zero: {}", ts);
     Ok(())
 }
@@ -829,9 +896,8 @@ fn test_lang_stats_math() -> Result<()> {
     // 2 code lines, 1 comment, 1 blank
     std::fs::write(&file, "fn main() {\n    // comment\n\n}")?;
 
-    let mut cmd = Command::new(env!("CARGO_BIN_EXE_tokmd"));
-    cmd.current_dir(dir.path())
-        .arg("lang")
+    let mut cmd = Command::from_std(receipt_cmd::command(dir.path()));
+    cmd.arg("lang")
         .arg("--format")
         .arg("json")
         .assert()
@@ -861,9 +927,8 @@ fn test_lang_fold_math() -> Result<()> {
     // Top 1 = JavaScript.
     // Other = Python + Rust = 1 + 1 = 2 code.
 
-    let mut cmd = Command::new(env!("CARGO_BIN_EXE_tokmd"));
-    cmd.current_dir(dir.path())
-        .arg("lang")
+    let mut cmd = Command::from_std(receipt_cmd::command(dir.path()));
+    cmd.arg("lang")
         .arg("--top")
         .arg("1")
         .arg("--format")
@@ -904,9 +969,8 @@ fn test_module_fold_math() -> Result<()> {
     // If top=1: A is kept. B+C = Other.
     // Other code = 1+1=2.
 
-    let mut cmd = Command::new(env!("CARGO_BIN_EXE_tokmd"));
-    cmd.current_dir(dir.path())
-        .arg("module")
+    let mut cmd = Command::from_std(receipt_cmd::command(dir.path()));
+    cmd.arg("module")
         .arg("--module-depth")
         .arg("1")
         .arg("--top")
@@ -922,29 +986,6 @@ fn test_module_fold_math() -> Result<()> {
         .stdout(predicate::str::contains(r#""code":2"#));
     Ok(())
 }
-
-/*
-    // Given: A temp dir with a tokei.toml that ignores a file
-    let dir = tempdir().unwrap();
-    let config_path = dir.path().join("tokei.toml");
-    std::fs::write(&config_path, r#"
-    [[ignore]]
-    ignore = ["ignored_by_conf.rs"]
-    "#).unwrap();
-
-    let file_path = dir.path().join("ignored_by_conf.rs");
-    std::fs::write(&file_path, "fn main() {}").unwrap();
-
-    // When: We run export in that dir
-    let mut cmd = Command::new(env!("CARGO_BIN_EXE_tokmd"));
-    cmd.current_dir(dir.path())
-        .arg("export")
-        .assert()
-        .success()
-        // Then: The file should be ignored
-        .stdout(predicate::str::contains("ignored_by_conf.rs").not());
-}
-*/
 
 #[test]
 fn test_module_depth_overflow() {
@@ -1011,17 +1052,15 @@ fn test_no_ignore_dot() -> Result<()> {
     std::fs::write(dir.path().join("ignored.txt"), "content")?;
 
     // When: We run export (default respects .ignore)
-    let mut cmd = Command::new(env!("CARGO_BIN_EXE_tokmd"));
-    cmd.current_dir(dir.path())
-        .arg("export")
+    let mut cmd = Command::from_std(receipt_cmd::command(dir.path()));
+    cmd.arg("export")
         .assert()
         .success()
         .stdout(predicate::str::contains("ignored.txt").not());
 
     // When: We run export --no-ignore-dot
-    let mut cmd2 = Command::new(env!("CARGO_BIN_EXE_tokmd"));
-    cmd2.current_dir(dir.path())
-        .arg("--no-ignore-dot")
+    let mut cmd2 = Command::from_std(receipt_cmd::command(dir.path()));
+    cmd2.arg("--no-ignore-dot")
         .arg("export")
         .assert()
         .success()
@@ -1058,7 +1097,7 @@ x = 1
 
     // When: We run with --treat-doc-strings-as-comments
     // We output jsonl to check the counts
-    let mut cmd = Command::new(env!("CARGO_BIN_EXE_tokmd"));
+    let mut cmd = Command::from_std(receipt_cmd::command(dir.path()));
     let output = cmd
         .current_dir(dir.path())
         .arg("--treat-doc-strings-as-comments")
@@ -1072,7 +1111,7 @@ x = 1
     let row_line = stdout
         .lines()
         .find(|l| l.contains("doc.py"))
-        .expect("row for doc.py not found");
+        .context("row for doc.py not found")?;
 
     // Then: comments should be > 0 (it's 4 lines of docstring)
     // Code should be 1 (x=1)
@@ -1119,7 +1158,7 @@ fn test_redaction_meta_leak_regression_json() -> Result<()> {
     std::fs::write(secret_folder.join("app.rs"), "fn main() {}")?;
     std::fs::write(dir.path().join("other.rs"), "fn other() {}")?;
 
-    let mut cmd = Command::new(env!("CARGO_BIN_EXE_tokmd"));
+    let mut cmd = Command::from_std(receipt_cmd::command(dir.path()));
     let output = cmd
         .current_dir(dir.path())
         .arg("--exclude")
@@ -1174,7 +1213,7 @@ fn test_redaction_meta_leak_regression_jsonl() -> Result<()> {
     std::fs::create_dir(&sensitive_dir)?;
     std::fs::write(sensitive_dir.join("config.rs"), "const KEY: &str = \"\";")?;
 
-    let mut cmd = Command::new(env!("CARGO_BIN_EXE_tokmd"));
+    let mut cmd = Command::from_std(receipt_cmd::command(dir.path()));
     let output = cmd
         .current_dir(dir.path())
         .arg("--exclude")
@@ -1229,7 +1268,7 @@ fn test_redaction_all_mode_hides_modules() -> Result<()> {
     std::fs::create_dir(&proprietary_module)?;
     std::fs::write(proprietary_module.join("secret.rs"), "fn secret() {}")?;
 
-    let mut cmd = Command::new(env!("CARGO_BIN_EXE_tokmd"));
+    let mut cmd = Command::from_std(receipt_cmd::command(dir.path()));
     let output = cmd
         .current_dir(dir.path())
         .arg("export")
@@ -1256,7 +1295,7 @@ fn test_redaction_all_mode_hides_modules() -> Result<()> {
 // --- Format Smoke Tests ---
 
 #[test]
-fn test_export_cyclonedx_format() {
+fn test_export_cyclonedx_format() -> anyhow::Result<()> {
     // Given: Standard files
     // When: We export with --format cyclonedx
     // Then: Output should be valid CycloneDX 1.5 JSON with required fields
@@ -1265,14 +1304,13 @@ fn test_export_cyclonedx_format() {
         .arg("export")
         .arg("--format")
         .arg("cyclonedx")
-        .output()
-        .unwrap();
+        .output()?;
 
     assert!(output.status.success(), "cyclonedx export failed");
 
-    let stdout = String::from_utf8(output.stdout).unwrap();
+    let stdout = String::from_utf8(output.stdout)?;
     let json: serde_json::Value =
-        serde_json::from_str(&stdout).expect("CycloneDX output should be valid JSON");
+        serde_json::from_str(&stdout).context("CycloneDX output should be valid JSON")?;
 
     // Required CycloneDX fields
     assert_eq!(
@@ -1291,15 +1329,22 @@ fn test_export_cyclonedx_format() {
 
     // Metadata with timestamp
     assert!(json.get("metadata").is_some(), "metadata should exist");
-    let timestamp = json["metadata"]["timestamp"].as_str();
+    let timestamp = json
+        .get("metadata")
+        .context("missing metadata")?
+        .get("timestamp")
+        .context("missing timestamp")?
+        .as_str();
     assert!(timestamp.is_some(), "metadata.timestamp should exist");
     // RFC3339 format check (contains T and ends with Z or timezone offset)
-    let ts = timestamp.unwrap();
+    let ts = timestamp.context("missing metadata timestamp")?;
     assert!(ts.contains('T'), "timestamp should be RFC3339 format");
+
+    Ok(())
 }
 
 #[test]
-fn test_analyze_html_format() {
+fn test_analyze_html_format() -> anyhow::Result<()> {
     // Given: Standard files
     // When: We run analyze with --format html
     // Then: Output should be valid self-contained HTML
@@ -1311,12 +1356,11 @@ fn test_analyze_html_format() {
         .arg("receipt")
         .arg("--format")
         .arg("html")
-        .output()
-        .unwrap();
+        .output()?;
 
     assert!(output.status.success(), "html analyze failed");
 
-    let stdout = String::from_utf8(output.stdout).unwrap();
+    let stdout = String::from_utf8(output.stdout)?;
 
     // Basic HTML structure
     assert!(
@@ -1338,13 +1382,13 @@ fn test_analyze_html_format() {
         if line_lower.contains("src=") || line_lower.contains("href=") {
             // Allow the github link in footer and internal references
             if line_lower.contains("http://") {
-                panic!("HTML should not load external HTTP resources: {}", line);
+                anyhow::bail!("HTML should not load external HTTP resources: {}", line);
             }
             // Only https allowed for the attribution link, not for scripts/stylesheets
             if line_lower.contains("https://")
                 && (line_lower.contains(".js") || line_lower.contains(".css"))
             {
-                panic!(
+                anyhow::bail!(
                     "HTML should not load external HTTPS scripts/styles: {}",
                     line
                 );
@@ -1361,6 +1405,8 @@ fn test_analyze_html_format() {
         stdout.contains("<script>"),
         "HTML should have embedded scripts"
     );
+
+    Ok(())
 }
 
 // --- Check-ignore Tests ---
@@ -1379,16 +1425,15 @@ fn test_check_ignore_not_ignored() {
 }
 
 #[test]
-fn test_check_ignore_with_exclude_flag() {
+fn test_check_ignore_with_exclude_flag() -> anyhow::Result<()> {
     // Given: A file with an --exclude pattern that matches
     // When: We run check-ignore with --exclude
     // Then: It should report "ignored"
-    let dir = tempdir().unwrap();
-    std::fs::write(dir.path().join("test.rs"), "fn main() {}").unwrap();
+    let dir = tempdir()?;
+    std::fs::write(dir.path().join("test.rs"), "fn main() {}")?;
 
-    let mut cmd = Command::new(env!("CARGO_BIN_EXE_tokmd"));
-    cmd.current_dir(dir.path())
-        .arg("--exclude")
+    let mut cmd = Command::from_std(receipt_cmd::command(dir.path()));
+    cmd.arg("--exclude")
         .arg("*.rs")
         .arg("check-ignore")
         .arg("-v")
@@ -1397,44 +1442,35 @@ fn test_check_ignore_with_exclude_flag() {
         .code(0) // Exit 0 = ignored
         .stdout(predicate::str::contains("ignored"))
         .stdout(predicate::str::contains("--exclude"));
+
+    Ok(())
 }
 
 #[test]
-fn test_check_ignore_verbose_shows_source() {
+fn test_check_ignore_verbose_shows_source() -> anyhow::Result<()> {
     // Given: A git repo with .gitignore containing a pattern, and an untracked matching file
     // When: We run check-ignore -v on that file
     // Then: It should show the source of the ignore rule
-    let dir = tempdir().unwrap();
+    let dir = tempdir()?;
 
-    // Initialize a git repo
-    let git_init = tokmd_git::git_cmd()
-        .args(["init"])
-        .current_dir(dir.path())
-        .output();
-
-    match git_init {
-        Ok(out) if out.status.success() => {}
-        _ => {
-            // Skip test if git isn't available or init failed
-            return;
-        }
-    }
+    common::try_init_git_repo(dir.path())?;
 
     // Create .gitignore
-    std::fs::write(dir.path().join(".gitignore"), "*.log\n").unwrap();
+    std::fs::write(dir.path().join(".gitignore"), "*.log\n")?;
 
     // Create an untracked file matching the pattern
-    std::fs::write(dir.path().join("debug.log"), "log content").unwrap();
+    std::fs::write(dir.path().join("debug.log"), "log content")?;
 
-    let mut cmd = Command::new(env!("CARGO_BIN_EXE_tokmd"));
-    cmd.current_dir(dir.path())
-        .arg("check-ignore")
+    let mut cmd = Command::from_std(receipt_cmd::command(dir.path()));
+    cmd.arg("check-ignore")
         .arg("-v")
         .arg("debug.log")
         .assert()
         .code(0) // Exit 0 = ignored
         .stdout(predicate::str::contains("ignored"))
         .stdout(predicate::str::contains("gitignore"));
+
+    Ok(())
 }
 
 // --- Context Output Handling Tests ---
@@ -1447,9 +1483,8 @@ fn test_context_out_flag() -> Result<()> {
     let out_file = dir.path().join("context.txt");
 
     // When: We run context with --out
-    let mut cmd = Command::new(env!("CARGO_BIN_EXE_tokmd"));
-    cmd.current_dir(dir.path())
-        .arg("context")
+    let mut cmd = Command::from_std(receipt_cmd::command(dir.path()));
+    cmd.arg("context")
         .arg("--out")
         .arg(&out_file)
         .assert()
@@ -1476,9 +1511,8 @@ fn test_context_out_requires_force() -> Result<()> {
 
     // When: We run context with --out but without --force
     // Then: It should fail
-    let mut cmd = Command::new(env!("CARGO_BIN_EXE_tokmd"));
-    cmd.current_dir(dir.path())
-        .arg("context")
+    let mut cmd = Command::from_std(receipt_cmd::command(dir.path()));
+    cmd.arg("context")
         .arg("--out")
         .arg(&out_file)
         .assert()
@@ -1501,9 +1535,8 @@ fn test_context_force_overwrites() -> Result<()> {
     std::fs::write(&out_file, "existing content")?;
 
     // When: We run context with --out and --force
-    let mut cmd = Command::new(env!("CARGO_BIN_EXE_tokmd"));
-    cmd.current_dir(dir.path())
-        .arg("context")
+    let mut cmd = Command::from_std(receipt_cmd::command(dir.path()));
+    cmd.arg("context")
         .arg("--out")
         .arg(&out_file)
         .arg("--force")
@@ -1531,9 +1564,8 @@ fn test_context_bundle_dir() -> Result<()> {
     let bundle_dir = dir.path().join("ctx-bundle");
 
     // When: We run context with --bundle-dir
-    let mut cmd = Command::new(env!("CARGO_BIN_EXE_tokmd"));
-    cmd.current_dir(dir.path())
-        .arg("context")
+    let mut cmd = Command::from_std(receipt_cmd::command(dir.path()));
+    cmd.arg("context")
         .arg("--bundle-dir")
         .arg(&bundle_dir)
         .assert()
@@ -1599,7 +1631,7 @@ fn test_context_bundle_dir() -> Result<()> {
     let excluded_patterns = manifest
         .get("excluded_patterns")
         .and_then(serde_json::Value::as_array)
-        .expect("excluded_patterns should be an array");
+        .context("excluded_patterns should be an array")?;
     assert!(
         excluded_patterns.iter().any(|v| {
             v.as_str()
@@ -1626,7 +1658,7 @@ fn test_context_log_append() -> Result<()> {
 
     // When: We run context with --log twice
     for _ in 0..2 {
-        let mut cmd = Command::new(env!("CARGO_BIN_EXE_tokmd"));
+        let mut cmd = Command::from_std(receipt_cmd::command(dir.path()));
         cmd.current_dir(dir.path())
             .arg("context")
             .arg("--log")
@@ -1667,9 +1699,8 @@ fn test_context_size_warning() -> Result<()> {
     std::fs::write(dir.path().join("test.rs"), "fn main() {}")?;
 
     // When: We run context with a very small max-output-bytes threshold
-    let mut cmd = Command::new(env!("CARGO_BIN_EXE_tokmd"));
-    cmd.current_dir(dir.path())
-        .arg("context")
+    let mut cmd = Command::from_std(receipt_cmd::command(dir.path()));
+    cmd.arg("context")
         .arg("--max-output-bytes")
         .arg("10") // 10 bytes is very small
         .assert()
@@ -1692,9 +1723,8 @@ fn test_context_bundle_dir_non_empty_requires_force() -> Result<()> {
 
     // When: We run context with --bundle-dir but without --force
     // Then: It should fail
-    let mut cmd = Command::new(env!("CARGO_BIN_EXE_tokmd"));
-    cmd.current_dir(dir.path())
-        .arg("context")
+    let mut cmd = Command::from_std(receipt_cmd::command(dir.path()));
+    cmd.arg("context")
         .arg("--bundle-dir")
         .arg(&bundle_dir)
         .assert()
