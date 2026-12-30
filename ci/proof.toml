@@ -1659,6 +1659,55 @@ proof = [
 mutation = true
 coverage = true
 
+# Run the changed integration targets in full. The existing fun_*
+# target glob already covers the feature-gated tests.
+[[scope]]
+name = "format_table_tests"
+kind = "rust"
+paths = [
+  "crates/tokmd-format/tests/format_contract_w64.rs",
+  "crates/tokmd-format/tests/format_depth_w58.rs",
+  "crates/tokmd-format/tests/format_roundtrip_w52.rs",
+  "crates/tokmd-format/tests/format_snapshot_w58.rs",
+]
+packages = ["tokmd-format"]
+proof = [
+  "cargo test --locked -p tokmd-format --all-features --test format_contract_w64 --test format_depth_w58 --test format_roundtrip_w52 --test format_snapshot_w58 --verbose",
+]
+mutation = false
+coverage = false
+
+[[scope]]
+name = "format_record_tests"
+kind = "rust"
+paths = [
+  "crates/tokmd-format/tests/fuzz_w73.rs",
+  "crates/tokmd-format/tests/mutation_coverage_w50.rs",
+  "crates/tokmd-format/tests/schema_output_w53.rs",
+]
+packages = ["tokmd-format"]
+proof = [
+  "cargo test --locked -p tokmd-format --all-features --test fuzz_w73 --test mutation_coverage_w50 --test schema_output_w53 --verbose",
+]
+mutation = false
+coverage = false
+
+[[scope]]
+name = "format_snapshot_tests"
+kind = "rust"
+paths = [
+  "crates/tokmd-format/tests/snapshot_deep.rs",
+  "crates/tokmd-format/tests/snapshot_format_w50.rs",
+  "crates/tokmd-format/tests/snapshot_w40.rs",
+  "crates/tokmd-format/tests/snapshot_w70.rs",
+]
+packages = ["tokmd-format"]
+proof = [
+  "cargo test --locked -p tokmd-format --all-features --test snapshot_deep --test snapshot_format_w50 --test snapshot_w40 --test snapshot_w70 --verbose",
+]
+mutation = false
+coverage = false
+
 [[scope]]
 name = "format_badge_export_tree"
 kind = "rust"
@@ -1707,6 +1756,7 @@ paths = [
   "crates/tokmd-format/src/analysis/fun_outputs.rs",
   "crates/tokmd-format/src/fun/**",
   "crates/tokmd-format/tests/fun_*.rs",
+  "crates/tokmd-format/tests/common/midi_events.rs",
   "crates/tokmd-format/tests/snapshots/fun_*.snap",
 ]
 packages = ["tokmd-format"]

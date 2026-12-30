@@ -5,6 +5,7 @@
 
 mod common;
 
+use anyhow::Context as _;
 use std::path::PathBuf;
 
 use tokmd_format::{
@@ -171,7 +172,7 @@ fn multi_file_export() -> ExportData {
 // ── module TSV single row ─────────────────────────────────────────────
 
 #[test]
-fn snapshot_module_tsv_single() {
+fn snapshot_module_tsv_single() -> anyhow::Result<()> {
     let report = single_module_report();
     let args = ModuleArgs {
         paths: vec![PathBuf::from(".")],
@@ -183,14 +184,15 @@ fn snapshot_module_tsv_single() {
     };
     let mut buf = Vec::new();
     write_module_report_to(&mut buf, &report, &ScanOptions::default(), &args)
-        .expect("operation must succeed");
+        .context("write_module_report_to failed")?;
     insta::assert_snapshot!(String::from_utf8(buf).expect("output must be valid UTF-8"));
+    Ok(())
 }
 
 // ── module JSON single row ────────────────────────────────────────────
 
 #[test]
-fn snapshot_module_json_single() {
+fn snapshot_module_json_single() -> anyhow::Result<()> {
     let report = single_module_report();
     let args = ModuleArgs {
         paths: vec![PathBuf::from(".")],
@@ -202,18 +204,21 @@ fn snapshot_module_json_single() {
     };
     let mut buf = Vec::new();
     write_module_report_to(&mut buf, &report, &ScanOptions::default(), &args)
-        .expect("operation must succeed");
-    let raw = String::from_utf8(buf).expect("output must be valid UTF-8");
-    let mut v: serde_json::Value = serde_json::from_str(&raw).expect("must parse valid JSON");
-    v["generated_at_ms"] = serde_json::json!(0);
-    v["tool"]["version"] = serde_json::json!("0.0.0-test");
+        .context("write_module_report_to failed")?;
+    let raw = String::from_utf8(buf).context("output must be valid UTF-8")?;
+    let mut v: serde_json::Value = serde_json::from_str(&raw).context("must parse valid JSON")?;
+    *v.get_mut("generated_at_ms")
+        .context("missing generated_at_ms")? = serde_json::json!(0);
+    *v.pointer_mut("/tool/version")
+        .context("missing tool/version")? = serde_json::json!("0.0.0-test");
     insta::assert_json_snapshot!(v);
+    Ok(())
 }
 
 // ── export CSV single file ────────────────────────────────────────────
 
 #[test]
-fn snapshot_export_csv_single_file() {
+fn snapshot_export_csv_single_file() -> anyhow::Result<()> {
     let data = single_file_export();
     let args = ExportArgs {
         paths: vec![PathBuf::from(".")],
@@ -229,14 +234,15 @@ fn snapshot_export_csv_single_file() {
         strip_prefix: None,
     };
     let mut buf = Vec::new();
-    write_export_csv_to(&mut buf, &data, &args).expect("operation must succeed");
+    write_export_csv_to(&mut buf, &data, &args).context("write_export_csv_to failed")?;
     insta::assert_snapshot!(String::from_utf8(buf).expect("output must be valid UTF-8"));
+    Ok(())
 }
 
 // ── export CSV multi-file ─────────────────────────────────────────────
 
 #[test]
-fn snapshot_export_csv_multi_file() {
+fn snapshot_export_csv_multi_file() -> anyhow::Result<()> {
     let data = multi_file_export();
     let args = ExportArgs {
         paths: vec![PathBuf::from(".")],
@@ -252,8 +258,9 @@ fn snapshot_export_csv_multi_file() {
         strip_prefix: None,
     };
     let mut buf = Vec::new();
-    write_export_csv_to(&mut buf, &data, &args).expect("operation must succeed");
+    write_export_csv_to(&mut buf, &data, &args).context("write_export_csv_to failed")?;
     insta::assert_snapshot!(String::from_utf8(buf).expect("output must be valid UTF-8"));
+    Ok(())
 }
 
 // ── export CycloneDX single file ──────────────────────────────────────
@@ -277,7 +284,7 @@ fn snapshot_export_cyclonedx_single_file() -> Result<(), Box<dyn std::error::Err
 // ── diff JSON no changes ──────────────────────────────────────────────
 
 #[test]
-fn snapshot_diff_json_no_changes() {
+fn snapshot_diff_json_no_changes() -> anyhow::Result<()> {
     let report = LangReport {
         rows: vec![LangRow {
             lang: "Rust".into(),
@@ -303,18 +310,21 @@ fn snapshot_diff_json_no_changes() {
     let rows = compute_diff_rows(&report, &report);
     let totals = compute_diff_totals(&rows);
     let receipt = create_diff_receipt("v1.0.0", "v1.0.0", rows, totals);
-    let raw = serde_json::to_string(&receipt).expect("operation must succeed");
-    let mut v: serde_json::Value = serde_json::from_str(&raw).expect("must parse valid JSON");
-    v["generated_at_ms"] = serde_json::json!(0);
-    v["tool"]["version"] = serde_json::json!("0.0.0-test");
-    let pretty = serde_json::to_string_pretty(&v).expect("must serialize JSON");
+    let raw = serde_json::to_string(&receipt).context("serde_json::to_string failed")?;
+    let mut v: serde_json::Value = serde_json::from_str(&raw).context("must parse valid JSON")?;
+    *v.get_mut("generated_at_ms")
+        .context("missing generated_at_ms")? = serde_json::json!(0);
+    *v.pointer_mut("/tool/version")
+        .context("missing tool/version")? = serde_json::json!("0.0.0-test");
+    let pretty = serde_json::to_string_pretty(&v).context("must serialize JSON")?;
     insta::assert_snapshot!(pretty);
+    Ok(())
 }
 
 // ── lang top-N filtering ──────────────────────────────────────────────
 
 #[test]
-fn snapshot_lang_md_top2() {
+fn snapshot_lang_md_top2() -> anyhow::Result<()> {
     let report = multi_lang_report();
     let args = LangArgs {
         paths: vec![PathBuf::from(".")],
@@ -325,8 +335,9 @@ fn snapshot_lang_md_top2() {
     };
     let mut buf = Vec::new();
     write_lang_report_to(&mut buf, &report, &ScanOptions::default(), &args)
-        .expect("operation must succeed");
+        .context("write_lang_report_to failed")?;
     insta::assert_snapshot!(String::from_utf8(buf).expect("output must be valid UTF-8"));
+    Ok(())
 }
 
 // ── diff md with new language added ───────────────────────────────────

@@ -23,7 +23,12 @@ use tokmd_types::{
 // ---------------------------------------------------------------------------
 
 fn arb_unicode_string() -> impl Strategy<Value = String> {
-    prop::string::string_regex(".{0,100}").expect("operation must succeed")
+    // Preserve the former .{0,100} domain without compiling a regex for every sample.
+    prop::collection::vec(
+        any::<char>().prop_filter("single line", |ch| *ch != '\n'),
+        0..=100,
+    )
+    .prop_map(|chars| chars.into_iter().collect())
 }
 
 fn arb_lang_row_unicode() -> impl Strategy<Value = LangRow> {

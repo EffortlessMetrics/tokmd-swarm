@@ -1,3 +1,4 @@
+use anyhow::Context as _;
 use tokmd_format::{write_lang_report_to, write_module_report_to};
 use tokmd_settings::ScanOptions;
 use tokmd_types::{
@@ -99,7 +100,7 @@ fn sample_module_report() -> ModuleReport {
 // ── lang markdown ─────────────────────────────────────────────────────
 
 #[test]
-fn snapshot_lang_md_table() {
+fn snapshot_lang_md_table() -> anyhow::Result<()> {
     let report = sample_lang_report();
     let args = LangArgs {
         paths: vec![".".into()],
@@ -110,14 +111,15 @@ fn snapshot_lang_md_table() {
     };
     let mut buf = Vec::new();
     write_lang_report_to(&mut buf, &report, &ScanOptions::default(), &args)
-        .expect("operation must succeed");
+        .context("write_lang_report_to failed")?;
     insta::assert_snapshot!(String::from_utf8(buf).expect("output must be valid UTF-8"));
+    Ok(())
 }
 
 // ── lang TSV ──────────────────────────────────────────────────────────
 
 #[test]
-fn snapshot_lang_tsv() {
+fn snapshot_lang_tsv() -> anyhow::Result<()> {
     let report = sample_lang_report();
     let args = LangArgs {
         paths: vec![".".into()],
@@ -128,14 +130,15 @@ fn snapshot_lang_tsv() {
     };
     let mut buf = Vec::new();
     write_lang_report_to(&mut buf, &report, &ScanOptions::default(), &args)
-        .expect("operation must succeed");
+        .context("write_lang_report_to failed")?;
     insta::assert_snapshot!(String::from_utf8(buf).expect("output must be valid UTF-8"));
+    Ok(())
 }
 
 // ── lang JSON envelope ────────────────────────────────────────────────
 
 #[test]
-fn snapshot_lang_json_envelope() {
+fn snapshot_lang_json_envelope() -> anyhow::Result<()> {
     let report = sample_lang_report();
     let args = LangArgs {
         paths: vec![".".into()],
@@ -146,19 +149,22 @@ fn snapshot_lang_json_envelope() {
     };
     let mut buf = Vec::new();
     write_lang_report_to(&mut buf, &report, &ScanOptions::default(), &args)
-        .expect("operation must succeed");
-    let raw = String::from_utf8(buf).expect("output must be valid UTF-8");
+        .context("write_lang_report_to failed")?;
+    let raw = String::from_utf8(buf).context("output must be valid UTF-8")?;
     // Re-parse and re-serialize to normalize dynamic fields (generated_at_ms, version)
-    let mut v: serde_json::Value = serde_json::from_str(&raw).expect("must parse valid JSON");
-    v["generated_at_ms"] = serde_json::json!(0);
-    v["tool"]["version"] = serde_json::json!("0.0.0-test");
+    let mut v: serde_json::Value = serde_json::from_str(&raw).context("must parse valid JSON")?;
+    *v.get_mut("generated_at_ms")
+        .context("missing generated_at_ms")? = serde_json::json!(0);
+    *v.pointer_mut("/tool/version")
+        .context("missing tool/version")? = serde_json::json!("0.0.0-test");
     insta::assert_json_snapshot!(v);
+    Ok(())
 }
 
 // ── module breakdown ──────────────────────────────────────────────────
 
 #[test]
-fn snapshot_module_md_breakdown() {
+fn snapshot_module_md_breakdown() -> anyhow::Result<()> {
     let report = sample_module_report();
     let args = ModuleArgs {
         paths: vec![".".into()],
@@ -170,6 +176,7 @@ fn snapshot_module_md_breakdown() {
     };
     let mut buf = Vec::new();
     write_module_report_to(&mut buf, &report, &ScanOptions::default(), &args)
-        .expect("operation must succeed");
+        .context("write_module_report_to failed")?;
     insta::assert_snapshot!(String::from_utf8(buf).expect("output must be valid UTF-8"));
+    Ok(())
 }

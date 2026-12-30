@@ -5,6 +5,7 @@
 //! determinism, edge cases (zero/single/many buildings), structural
 //! invariants, and eco-label-style inputs.
 
+use anyhow::Context as _;
 use tokmd_format::fun::{MidiNote, ObjBuilding, render_midi, render_obj};
 
 // ── helpers ─────────────────────────────────────────────────────────────
@@ -77,21 +78,30 @@ fn obj_vertices_and_faces_scale_linearly() {
 }
 
 #[test]
-fn obj_face_indices_reference_valid_vertices() {
+fn obj_face_indices_reference_valid_vertices() -> anyhow::Result<()> {
     let out = render_obj(&[
         mk("v", 0.0, 0.0, 1.0, 1.0, 1.0),
         mk("w", 3.0, 0.0, 1.0, 1.0, 1.0),
     ]);
     let vcount = vertex_count(&out);
-    for line in out.lines().filter(|l| l.starts_with("f ")) {
-        for tok in line.split_whitespace().skip(1) {
-            let idx: usize = tok.parse().expect("face index must be numeric");
+    assert_eq!(vcount, 2 * 8);
+    let faces: Vec<_> = out
+        .lines()
+        .filter_map(|line| line.strip_prefix("f "))
+        .collect();
+    assert_eq!(faces.len(), 2 * 6);
+    for face in faces {
+        let indices: Vec<_> = face.split_whitespace().collect();
+        assert_eq!(indices.len(), 4, "expected a quad, got {face}");
+        for tok in indices {
+            let idx: usize = tok.parse().context("face index must be numeric")?;
             assert!(
                 idx >= 1 && idx <= vcount,
                 "face index {idx} out of range 1..{vcount}"
             );
         }
     }
+    Ok(())
 }
 
 #[test]
@@ -177,7 +187,7 @@ fn obj_single_building_eco_label_proxy() {
 // =========================================================================
 
 #[test]
-fn midi_deterministic_across_calls() {
+fn midi_deterministic_across_calls() -> anyhow::Result<()> {
     let notes = vec![
         MidiNote {
             key: 60,
@@ -194,9 +204,10 @@ fn midi_deterministic_across_calls() {
             channel: 0,
         },
     ];
-    let a = render_midi(&notes, 120).unwrap();
-    let b = render_midi(&notes, 120).unwrap();
+    let a = render_midi(&notes, 120)?;
+    let b = render_midi(&notes, 120)?;
     assert_eq!(a, b);
+    Ok(())
 }
 
 // =========================================================================
@@ -204,13 +215,14 @@ fn midi_deterministic_across_calls() {
 // =========================================================================
 
 #[test]
-fn midi_empty_notes_produces_valid_header() {
-    let bytes = render_midi(&[], 120).unwrap();
+fn midi_empty_notes_produces_valid_header() -> anyhow::Result<()> {
+    let bytes = render_midi(&[], 120)?;
     assert_eq!(&bytes[..4], b"MThd");
+    Ok(())
 }
 
 #[test]
-fn midi_zero_tempo_clamped() {
+fn midi_zero_tempo_clamped() -> anyhow::Result<()> {
     let notes = vec![MidiNote {
         key: 60,
         velocity: 100,
@@ -218,12 +230,13 @@ fn midi_zero_tempo_clamped() {
         duration: 480,
         channel: 0,
     }];
-    let bytes = render_midi(&notes, 0).unwrap();
+    let bytes = render_midi(&notes, 0)?;
     assert_eq!(&bytes[..4], b"MThd");
+    Ok(())
 }
 
 #[test]
-fn midi_max_channel_clamped() {
+fn midi_max_channel_clamped() -> anyhow::Result<()> {
     let notes = vec![MidiNote {
         key: 60,
         velocity: 100,
@@ -231,12 +244,13 @@ fn midi_max_channel_clamped() {
         duration: 480,
         channel: 255,
     }];
-    let bytes = render_midi(&notes, 120).unwrap();
+    let bytes = render_midi(&notes, 120)?;
     assert!(!bytes.is_empty());
+    Ok(())
 }
 
 #[test]
-fn midi_simultaneous_notes() {
+fn midi_simultaneous_notes() -> anyhow::Result<()> {
     let notes = vec![
         MidiNote {
             key: 60,
@@ -260,16 +274,17 @@ fn midi_simultaneous_notes() {
             channel: 0,
         },
     ];
-    let bytes = render_midi(&notes, 120).unwrap();
+    let bytes = render_midi(&notes, 120)?;
     assert_eq!(&bytes[..4], b"MThd");
     assert!(
         bytes.len() > 14,
         "chord should produce substantial MIDI data"
     );
+    Ok(())
 }
 
 #[test]
-fn midi_high_tempo() {
+fn midi_high_tempo() -> anyhow::Result<()> {
     let notes = vec![MidiNote {
         key: 72,
         velocity: 90,
@@ -277,12 +292,13 @@ fn midi_high_tempo() {
         duration: 240,
         channel: 0,
     }];
-    let bytes = render_midi(&notes, u16::MAX).unwrap();
+    let bytes = render_midi(&notes, u16::MAX)?;
     assert_eq!(&bytes[..4], b"MThd");
+    Ok(())
 }
 
 #[test]
-fn midi_overlapping_notes_sorted_correctly() {
+fn midi_overlapping_notes_sorted_correctly() -> anyhow::Result<()> {
     let notes = vec![
         MidiNote {
             key: 60,
@@ -299,7 +315,8 @@ fn midi_overlapping_notes_sorted_correctly() {
             channel: 1,
         },
     ];
-    let bytes = render_midi(&notes, 120).unwrap();
+    let bytes = render_midi(&notes, 120)?;
     assert_eq!(&bytes[..4], b"MThd");
     assert!(bytes.len() > 14);
+    Ok(())
 }
