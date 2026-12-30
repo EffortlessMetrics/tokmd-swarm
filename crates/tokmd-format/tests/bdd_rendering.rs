@@ -2,6 +2,7 @@
 //!
 //! Naming convention: given_<precondition>_when_<action>_then_<expected>
 
+use anyhow::Context as _;
 use std::path::PathBuf;
 
 use tokmd_format::{
@@ -324,13 +325,13 @@ fn sample_export_data() -> ExportData {
     }
 }
 
-fn render_to_string<F>(f: F) -> String
+fn render_to_string<F>(f: F) -> anyhow::Result<String>
 where
     F: FnOnce(&mut Vec<u8>) -> anyhow::Result<()>,
 {
     let mut buf = Vec::new();
-    f(&mut buf).expect("render should succeed");
-    String::from_utf8(buf).expect("output should be valid UTF-8")
+    f(&mut buf).context("render should succeed")?;
+    String::from_utf8(buf).context("output should be valid UTF-8")
 }
 
 // ===========================================================================
@@ -338,11 +339,11 @@ where
 // ===========================================================================
 
 #[test]
-fn given_lang_receipt_when_rendered_as_markdown_then_has_header_and_table() {
+fn given_lang_receipt_when_rendered_as_markdown_then_has_header_and_table() -> anyhow::Result<()> {
     let report = sample_lang_report();
     let args = lang_args(TableFormat::Md);
     let output =
-        render_to_string(|buf| write_lang_report_to(buf, &report, &default_scan_options(), &args));
+        render_to_string(|buf| write_lang_report_to(buf, &report, &default_scan_options(), &args))?;
 
     // Has markdown table header
     assert!(
@@ -370,14 +371,15 @@ fn given_lang_receipt_when_rendered_as_markdown_then_has_header_and_table() {
         output.contains("|**Total**|"),
         "should contain bold Total row"
     );
+    Ok(())
 }
 
 #[test]
-fn given_empty_receipt_when_rendered_then_minimal_output() {
+fn given_empty_receipt_when_rendered_then_minimal_output() -> anyhow::Result<()> {
     let report = empty_lang_report();
     let args = lang_args(TableFormat::Md);
     let output =
-        render_to_string(|buf| write_lang_report_to(buf, &report, &default_scan_options(), &args));
+        render_to_string(|buf| write_lang_report_to(buf, &report, &default_scan_options(), &args))?;
 
     // Should still have header + separator + total (3 lines minimum)
     let lines: Vec<&str> = output.lines().collect();
@@ -400,14 +402,15 @@ fn given_empty_receipt_when_rendered_then_minimal_output() {
         !output.contains("|Rust|"),
         "should not contain any language rows"
     );
+    Ok(())
 }
 
 #[test]
-fn given_receipt_with_one_language_when_rendered_then_single_row() {
+fn given_receipt_with_one_language_when_rendered_then_single_row() -> anyhow::Result<()> {
     let report = single_lang_report();
     let args = lang_args(TableFormat::Md);
     let output =
-        render_to_string(|buf| write_lang_report_to(buf, &report, &default_scan_options(), &args));
+        render_to_string(|buf| write_lang_report_to(buf, &report, &default_scan_options(), &args))?;
 
     // Header + separator + 1 data row + total = 4 lines
     let lines: Vec<&str> = output.lines().collect();
@@ -422,14 +425,15 @@ fn given_receipt_with_one_language_when_rendered_then_single_row() {
         output.contains("|Python|300|400|3|12000|750|133|"),
         "should contain Python row"
     );
+    Ok(())
 }
 
 #[test]
-fn given_receipt_with_embedded_languages_then_embedded_shown() {
+fn given_receipt_with_embedded_languages_then_embedded_shown() -> anyhow::Result<()> {
     let report = embedded_lang_report();
     let args = lang_args(TableFormat::Md);
     let output =
-        render_to_string(|buf| write_lang_report_to(buf, &report, &default_scan_options(), &args));
+        render_to_string(|buf| write_lang_report_to(buf, &report, &default_scan_options(), &args))?;
 
     // Embedded language rows visible
     assert!(
@@ -452,19 +456,21 @@ fn given_receipt_with_embedded_languages_then_embedded_shown() {
         output.contains("|**Total**|1100|"),
         "total code should sum all rows"
     );
+    Ok(())
 }
 
 #[test]
-fn given_lang_markdown_then_every_row_starts_and_ends_with_pipe() {
+fn given_lang_markdown_then_every_row_starts_and_ends_with_pipe() -> anyhow::Result<()> {
     let report = sample_lang_report();
     let args = lang_args(TableFormat::Md);
     let output =
-        render_to_string(|buf| write_lang_report_to(buf, &report, &default_scan_options(), &args));
+        render_to_string(|buf| write_lang_report_to(buf, &report, &default_scan_options(), &args))?;
 
     for line in output.lines() {
         assert!(line.starts_with('|'), "line should start with pipe: {line}");
         assert!(line.ends_with('|'), "line should end with pipe: {line}");
     }
+    Ok(())
 }
 
 // ===========================================================================
@@ -472,11 +478,11 @@ fn given_lang_markdown_then_every_row_starts_and_ends_with_pipe() {
 // ===========================================================================
 
 #[test]
-fn given_lang_receipt_when_rendered_as_tsv_then_tab_separated() {
+fn given_lang_receipt_when_rendered_as_tsv_then_tab_separated() -> anyhow::Result<()> {
     let report = sample_lang_report();
     let args = lang_args(TableFormat::Tsv);
     let output =
-        render_to_string(|buf| write_lang_report_to(buf, &report, &default_scan_options(), &args));
+        render_to_string(|buf| write_lang_report_to(buf, &report, &default_scan_options(), &args))?;
 
     // Every line uses tabs as separators
     for line in output.lines() {
@@ -491,16 +497,17 @@ fn given_lang_receipt_when_rendered_as_tsv_then_tab_separated() {
         !output.contains('|'),
         "TSV should not contain pipe characters"
     );
+    Ok(())
 }
 
 #[test]
-fn given_tsv_output_then_columns_are_correct() {
+fn given_tsv_output_then_columns_are_correct() -> anyhow::Result<()> {
     let report = sample_lang_report();
     let args = lang_args(TableFormat::Tsv);
     let output =
-        render_to_string(|buf| write_lang_report_to(buf, &report, &default_scan_options(), &args));
+        render_to_string(|buf| write_lang_report_to(buf, &report, &default_scan_options(), &args))?;
 
-    let header = output.lines().next().expect("should have header");
+    let header = output.lines().next().context("should have header")?;
     let cols: Vec<&str> = header.split('\t').collect();
 
     // with_files=true should have 7 columns
@@ -512,14 +519,15 @@ fn given_tsv_output_then_columns_are_correct() {
     assert_eq!(cols[4], "Bytes");
     assert_eq!(cols[5], "Tokens");
     assert_eq!(cols[6], "Avg");
+    Ok(())
 }
 
 #[test]
-fn given_empty_receipt_tsv_then_header_only() {
+fn given_empty_receipt_tsv_then_header_only() -> anyhow::Result<()> {
     let report = empty_lang_report();
     let args = lang_args(TableFormat::Tsv);
     let output =
-        render_to_string(|buf| write_lang_report_to(buf, &report, &default_scan_options(), &args));
+        render_to_string(|buf| write_lang_report_to(buf, &report, &default_scan_options(), &args))?;
 
     // Should have header + total
     let lines: Vec<&str> = output.lines().collect();
@@ -536,19 +544,20 @@ fn given_empty_receipt_tsv_then_header_only() {
         lines[1].starts_with("Total\t"),
         "second line should be total"
     );
+    Ok(())
 }
 
 #[test]
-fn given_tsv_then_consistent_column_count() {
+fn given_tsv_then_consistent_column_count() -> anyhow::Result<()> {
     let report = sample_lang_report();
     let args = lang_args(TableFormat::Tsv);
     let output =
-        render_to_string(|buf| write_lang_report_to(buf, &report, &default_scan_options(), &args));
+        render_to_string(|buf| write_lang_report_to(buf, &report, &default_scan_options(), &args))?;
 
     let expected_tabs = output
         .lines()
         .next()
-        .expect("output must have at least one line")
+        .context("output must have at least one line")?
         .matches('\t')
         .count();
     for line in output.lines() {
@@ -558,6 +567,7 @@ fn given_tsv_then_consistent_column_count() {
             "all lines should have same number of tabs: {line}"
         );
     }
+    Ok(())
 }
 
 // ===========================================================================
@@ -565,46 +575,48 @@ fn given_tsv_then_consistent_column_count() {
 // ===========================================================================
 
 #[test]
-fn given_lang_receipt_when_rendered_as_json_then_valid_json() {
+fn given_lang_receipt_when_rendered_as_json_then_valid_json() -> anyhow::Result<()> {
     let report = sample_lang_report();
     let args = lang_args(TableFormat::Json);
     let output =
-        render_to_string(|buf| write_lang_report_to(buf, &report, &default_scan_options(), &args));
+        render_to_string(|buf| write_lang_report_to(buf, &report, &default_scan_options(), &args))?;
 
     let parsed: serde_json::Value =
-        serde_json::from_str(output.trim()).expect("should be valid JSON");
+        serde_json::from_str(output.trim()).context("should be valid JSON")?;
     assert!(parsed.is_object(), "top-level should be a JSON object");
+    Ok(())
 }
 
 #[test]
-fn given_json_output_then_has_schema_version() {
+fn given_json_output_then_has_schema_version() -> anyhow::Result<()> {
     let report = sample_lang_report();
     let args = lang_args(TableFormat::Json);
     let output =
-        render_to_string(|buf| write_lang_report_to(buf, &report, &default_scan_options(), &args));
+        render_to_string(|buf| write_lang_report_to(buf, &report, &default_scan_options(), &args))?;
 
     let parsed: serde_json::Value =
-        serde_json::from_str(output.trim()).expect("must parse valid JSON");
+        serde_json::from_str(output.trim()).context("must parse valid JSON")?;
     let sv = parsed
         .get("schema_version")
-        .expect("should have schema_version");
+        .context("should have schema_version")?;
     assert!(sv.is_number(), "schema_version should be a number");
     assert_eq!(
         sv.as_u64().expect("must be a JSON integer"),
         u64::from(tokmd_types::SCHEMA_VERSION),
         "schema_version should match SCHEMA_VERSION constant"
     );
+    Ok(())
 }
 
 #[test]
-fn given_json_output_then_has_metadata() {
+fn given_json_output_then_has_metadata() -> anyhow::Result<()> {
     let report = sample_lang_report();
     let args = lang_args(TableFormat::Json);
     let output =
-        render_to_string(|buf| write_lang_report_to(buf, &report, &default_scan_options(), &args));
+        render_to_string(|buf| write_lang_report_to(buf, &report, &default_scan_options(), &args))?;
 
     let parsed: serde_json::Value =
-        serde_json::from_str(output.trim()).expect("must parse valid JSON");
+        serde_json::from_str(output.trim()).context("must parse valid JSON")?;
 
     // Required envelope fields
     assert!(
@@ -628,23 +640,28 @@ fn given_json_output_then_has_metadata() {
     );
 
     // generated_at_ms should be a positive number
-    let ts = parsed["generated_at_ms"]
-        .as_u64()
-        .expect("generated_at_ms should be u64");
+    let ts = parsed
+        .get("generated_at_ms")
+        .and_then(serde_json::Value::as_u64)
+        .context("generated_at_ms should be u64")?;
     assert!(ts > 0, "timestamp should be positive");
+    Ok(())
 }
 
 #[test]
-fn given_json_output_then_report_contains_rows() {
+fn given_json_output_then_report_contains_rows() -> anyhow::Result<()> {
     let report = sample_lang_report();
     let args = lang_args(TableFormat::Json);
     let output =
-        render_to_string(|buf| write_lang_report_to(buf, &report, &default_scan_options(), &args));
+        render_to_string(|buf| write_lang_report_to(buf, &report, &default_scan_options(), &args))?;
 
     let parsed: serde_json::Value =
-        serde_json::from_str(output.trim()).expect("must parse valid JSON");
+        serde_json::from_str(output.trim()).context("must parse valid JSON")?;
     // report is #[serde(flatten)]ed — rows live at top level
-    let rows = parsed["rows"].as_array().expect("rows should be an array");
+    let rows = parsed
+        .get("rows")
+        .and_then(serde_json::Value::as_array)
+        .context("rows should be an array")?;
     assert_eq!(rows.len(), 2, "should have 2 language rows");
     assert_eq!(
         rows[0]["lang"].as_str().expect("must be a JSON string"),
@@ -654,19 +671,20 @@ fn given_json_output_then_report_contains_rows() {
         rows[1]["lang"].as_str().expect("must be a JSON string"),
         "TOML"
     );
+    Ok(())
 }
 
 #[test]
-fn given_json_output_then_total_is_present() {
+fn given_json_output_then_total_is_present() -> anyhow::Result<()> {
     let report = sample_lang_report();
     let args = lang_args(TableFormat::Json);
     let output =
-        render_to_string(|buf| write_lang_report_to(buf, &report, &default_scan_options(), &args));
+        render_to_string(|buf| write_lang_report_to(buf, &report, &default_scan_options(), &args))?;
 
     let parsed: serde_json::Value =
-        serde_json::from_str(output.trim()).expect("must parse valid JSON");
+        serde_json::from_str(output.trim()).context("must parse valid JSON")?;
     // report is #[serde(flatten)]ed — total lives at top level
-    let total = &parsed["total"];
+    let total = parsed.get("total").context("missing total")?;
     assert_eq!(
         total["code"].as_u64().expect("must be a JSON integer"),
         5200
@@ -676,6 +694,7 @@ fn given_json_output_then_total_is_present() {
         6460
     );
     assert_eq!(total["files"].as_u64().expect("must be a JSON integer"), 47);
+    Ok(())
 }
 
 // ===========================================================================
@@ -683,12 +702,12 @@ fn given_json_output_then_total_is_present() {
 // ===========================================================================
 
 #[test]
-fn given_module_receipt_when_rendered_then_shows_directory_tree() {
+fn given_module_receipt_when_rendered_then_shows_directory_tree() -> anyhow::Result<()> {
     let report = sample_module_report();
     let args = module_args(TableFormat::Md);
     let output = render_to_string(|buf| {
         write_module_report_to(buf, &report, &default_scan_options(), &args)
-    });
+    })?;
 
     // Module header present
     assert!(
@@ -715,15 +734,16 @@ fn given_module_receipt_when_rendered_then_shows_directory_tree() {
         output.contains("|**Total**|5000|"),
         "total code should be 5000"
     );
+    Ok(())
 }
 
 #[test]
-fn given_nested_modules_then_proper_hierarchy() {
+fn given_nested_modules_then_proper_hierarchy() -> anyhow::Result<()> {
     let report = nested_module_report();
     let args = module_args(TableFormat::Md);
     let output = render_to_string(|buf| {
         write_module_report_to(buf, &report, &default_scan_options(), &args)
-    });
+    })?;
 
     // All hierarchy levels present
     assert!(
@@ -740,23 +760,24 @@ fn given_nested_modules_then_proper_hierarchy() {
     );
 
     // Rows appear in order (src before src/api before src/api/v2)
-    let src_pos = output.find("|src|").expect("operation must succeed");
-    let api_pos = output.find("|src/api|").expect("operation must succeed");
-    let v2_pos = output.find("|src/api/v2|").expect("operation must succeed");
+    let src_pos = output.find("|src|").context("expected match")?;
+    let api_pos = output.find("|src/api|").context("expected match")?;
+    let v2_pos = output.find("|src/api/v2|").context("expected match")?;
     assert!(src_pos < api_pos, "src should appear before src/api");
     assert!(api_pos < v2_pos, "src/api should appear before src/api/v2");
+    Ok(())
 }
 
 #[test]
-fn given_module_receipt_when_rendered_as_json_then_has_module_metadata() {
+fn given_module_receipt_when_rendered_as_json_then_has_module_metadata() -> anyhow::Result<()> {
     let report = sample_module_report();
     let args = module_args(TableFormat::Json);
     let output = render_to_string(|buf| {
         write_module_report_to(buf, &report, &default_scan_options(), &args)
-    });
+    })?;
 
     let parsed: serde_json::Value =
-        serde_json::from_str(output.trim()).expect("must parse valid JSON");
+        serde_json::from_str(output.trim()).context("must parse valid JSON")?;
     assert_eq!(
         parsed["mode"].as_str().expect("must be a JSON string"),
         "module"
@@ -767,22 +788,26 @@ fn given_module_receipt_when_rendered_as_json_then_has_module_metadata() {
         "should have rows (flattened from report)"
     );
 
-    let module_rows = parsed["rows"].as_array().expect("must be a JSON array");
+    let module_rows = parsed
+        .get("rows")
+        .and_then(serde_json::Value::as_array)
+        .context("must be a JSON array")?;
     assert_eq!(module_rows.len(), 3, "should have 3 module rows");
+    Ok(())
 }
 
 #[test]
-fn given_module_receipt_when_rendered_as_tsv_then_tab_separated() {
+fn given_module_receipt_when_rendered_as_tsv_then_tab_separated() -> anyhow::Result<()> {
     let report = sample_module_report();
     let args = module_args(TableFormat::Tsv);
     let output = render_to_string(|buf| {
         write_module_report_to(buf, &report, &default_scan_options(), &args)
-    });
+    })?;
 
     let header = output
         .lines()
         .next()
-        .expect("output must have at least one line");
+        .context("output must have at least one line")?;
     assert!(
         header.starts_with("Module\t"),
         "TSV header should start with Module"
@@ -795,6 +820,7 @@ fn given_module_receipt_when_rendered_as_tsv_then_tab_separated() {
             "each module TSV line should have 6 tabs"
         );
     }
+    Ok(())
 }
 
 // ===========================================================================
@@ -802,33 +828,34 @@ fn given_module_receipt_when_rendered_as_tsv_then_tab_separated() {
 // ===========================================================================
 
 #[test]
-fn given_export_receipt_when_rendered_as_jsonl_then_each_line_valid() {
+fn given_export_receipt_when_rendered_as_jsonl_then_each_line_valid() -> anyhow::Result<()> {
     let data = sample_export_data();
     let args = export_args(ExportFormat::Jsonl);
     let output =
-        render_to_string(|buf| write_export_jsonl_to(buf, &data, &default_scan_options(), &args));
+        render_to_string(|buf| write_export_jsonl_to(buf, &data, &default_scan_options(), &args))?;
 
     // Each line should parse as valid JSON
+    assert!(!output.trim().is_empty(), "expected JSONL records");
     for (i, line) in output.lines().enumerate() {
-        let parsed: serde_json::Value = serde_json::from_str(line)
-            .unwrap_or_else(|e| panic!("line {i} should be valid JSON: {e}"));
+        let parsed: serde_json::Value =
+            serde_json::from_str(line).with_context(|| format!("line {i} should be valid JSON"))?;
         assert!(parsed.is_object(), "line {i} should be a JSON object");
     }
+    Ok(())
 }
 
 #[test]
-fn given_export_jsonl_with_meta_then_first_line_is_meta() {
+fn given_export_jsonl_with_meta_then_first_line_is_meta() -> anyhow::Result<()> {
     let data = sample_export_data();
     let args = export_args(ExportFormat::Jsonl);
     let output =
-        render_to_string(|buf| write_export_jsonl_to(buf, &data, &default_scan_options(), &args));
+        render_to_string(|buf| write_export_jsonl_to(buf, &data, &default_scan_options(), &args))?;
 
     let first_line = output
         .lines()
         .next()
-        .expect("should have at least one line");
-    let parsed: serde_json::Value =
-        serde_json::from_str(first_line).expect("operation must succeed");
+        .context("should have at least one line")?;
+    let parsed: serde_json::Value = serde_json::from_str(first_line)?;
     assert_eq!(
         parsed["type"].as_str().expect("must be a JSON string"),
         "meta",
@@ -838,18 +865,19 @@ fn given_export_jsonl_with_meta_then_first_line_is_meta() {
         parsed.get("schema_version").is_some(),
         "meta should have schema_version"
     );
+    Ok(())
 }
 
 #[test]
-fn given_export_jsonl_then_data_rows_have_type_row() {
+fn given_export_jsonl_then_data_rows_have_type_row() -> anyhow::Result<()> {
     let data = sample_export_data();
     let args = export_args(ExportFormat::Jsonl);
     let output =
-        render_to_string(|buf| write_export_jsonl_to(buf, &data, &default_scan_options(), &args));
+        render_to_string(|buf| write_export_jsonl_to(buf, &data, &default_scan_options(), &args))?;
 
     // Skip meta line, check data rows
     for line in output.lines().skip(1) {
-        let parsed: serde_json::Value = serde_json::from_str(line).expect("operation must succeed");
+        let parsed: serde_json::Value = serde_json::from_str(line)?;
         assert_eq!(
             parsed["type"].as_str().expect("must be a JSON string"),
             "row",
@@ -859,18 +887,20 @@ fn given_export_jsonl_then_data_rows_have_type_row() {
         assert!(parsed.get("lang").is_some(), "row should have lang");
         assert!(parsed.get("code").is_some(), "row should have code");
     }
+    Ok(())
 }
 
 #[test]
-fn given_export_jsonl_then_row_count_matches_data() {
+fn given_export_jsonl_then_row_count_matches_data() -> anyhow::Result<()> {
     let data = sample_export_data();
     let args = export_args(ExportFormat::Jsonl);
     let output =
-        render_to_string(|buf| write_export_jsonl_to(buf, &data, &default_scan_options(), &args));
+        render_to_string(|buf| write_export_jsonl_to(buf, &data, &default_scan_options(), &args))?;
 
     // 1 meta + 3 data rows = 4 lines
     let line_count = output.lines().count();
     assert_eq!(line_count, 4, "should have 1 meta line + 3 data rows");
+    Ok(())
 }
 
 // ===========================================================================
@@ -878,12 +908,12 @@ fn given_export_jsonl_then_row_count_matches_data() {
 // ===========================================================================
 
 #[test]
-fn given_export_receipt_when_rendered_as_csv_then_has_header() {
+fn given_export_receipt_when_rendered_as_csv_then_has_header() -> anyhow::Result<()> {
     let data = sample_export_data();
     let args = export_args(ExportFormat::Csv);
-    let output = render_to_string(|buf| write_export_csv_to(buf, &data, &args));
+    let output = render_to_string(|buf| write_export_csv_to(buf, &data, &args))?;
 
-    let header = output.lines().next().expect("should have header line");
+    let header = output.lines().next().context("should have header line")?;
     assert!(header.contains("path"), "header should contain 'path'");
     assert!(header.contains("module"), "header should contain 'module'");
     assert!(header.contains("lang"), "header should contain 'lang'");
@@ -891,41 +921,44 @@ fn given_export_receipt_when_rendered_as_csv_then_has_header() {
     assert!(header.contains("lines"), "header should contain 'lines'");
     assert!(header.contains("bytes"), "header should contain 'bytes'");
     assert!(header.contains("tokens"), "header should contain 'tokens'");
+    Ok(())
 }
 
 #[test]
-fn given_export_csv_then_data_rows_match_count() {
+fn given_export_csv_then_data_rows_match_count() -> anyhow::Result<()> {
     let data = sample_export_data();
     let args = export_args(ExportFormat::Csv);
-    let output = render_to_string(|buf| write_export_csv_to(buf, &data, &args));
+    let output = render_to_string(|buf| write_export_csv_to(buf, &data, &args))?;
 
     // header + 3 data rows = 4 lines
     let line_count = output.lines().count();
     assert_eq!(line_count, 4, "should have 1 header + 3 data rows");
+    Ok(())
 }
 
 #[test]
-fn given_export_csv_then_columns_are_comma_separated() {
+fn given_export_csv_then_columns_are_comma_separated() -> anyhow::Result<()> {
     let data = sample_export_data();
     let args = export_args(ExportFormat::Csv);
-    let output = render_to_string(|buf| write_export_csv_to(buf, &data, &args));
+    let output = render_to_string(|buf| write_export_csv_to(buf, &data, &args))?;
 
     // Each line should contain commas (CSV separator)
     for (i, line) in output.lines().enumerate() {
         assert!(line.contains(','), "line {i} should be comma-separated");
     }
+    Ok(())
 }
 
 #[test]
-fn given_export_csv_then_consistent_column_count() {
+fn given_export_csv_then_consistent_column_count() -> anyhow::Result<()> {
     let data = sample_export_data();
     let args = export_args(ExportFormat::Csv);
-    let output = render_to_string(|buf| write_export_csv_to(buf, &data, &args));
+    let output = render_to_string(|buf| write_export_csv_to(buf, &data, &args))?;
 
     let expected = output
         .lines()
         .next()
-        .expect("output must have at least one line")
+        .context("output must have at least one line")?
         .matches(',')
         .count();
     for (i, line) in output.lines().enumerate() {
@@ -935,6 +968,7 @@ fn given_export_csv_then_consistent_column_count() {
             "line {i} should have same number of commas as header"
         );
     }
+    Ok(())
 }
 
 // ===========================================================================
@@ -942,14 +976,14 @@ fn given_export_csv_then_consistent_column_count() {
 // ===========================================================================
 
 #[test]
-fn given_export_json_with_meta_then_has_envelope() {
+fn given_export_json_with_meta_then_has_envelope() -> anyhow::Result<()> {
     let data = sample_export_data();
     let args = export_args(ExportFormat::Json);
     let output =
-        render_to_string(|buf| write_export_json_to(buf, &data, &default_scan_options(), &args));
+        render_to_string(|buf| write_export_json_to(buf, &data, &default_scan_options(), &args))?;
 
     let parsed: serde_json::Value =
-        serde_json::from_str(output.trim()).expect("must parse valid JSON");
+        serde_json::from_str(output.trim()).context("must parse valid JSON")?;
     assert!(
         parsed.get("schema_version").is_some(),
         "should have schema_version"
@@ -960,20 +994,23 @@ fn given_export_json_with_meta_then_has_envelope() {
         "should have rows (flattened from data)"
     );
     assert!(parsed.get("scan").is_some(), "should have scan metadata");
+    Ok(())
 }
 
 #[test]
-fn given_export_json_then_data_rows_are_array() {
+fn given_export_json_then_data_rows_are_array() -> anyhow::Result<()> {
     let data = sample_export_data();
     let args = export_args(ExportFormat::Json);
     let output =
-        render_to_string(|buf| write_export_json_to(buf, &data, &default_scan_options(), &args));
+        render_to_string(|buf| write_export_json_to(buf, &data, &default_scan_options(), &args))?;
 
     let parsed: serde_json::Value =
-        serde_json::from_str(output.trim()).expect("must parse valid JSON");
+        serde_json::from_str(output.trim()).context("must parse valid JSON")?;
     // data is #[serde(flatten)]ed — rows live at top level
-    let rows = parsed["rows"]
-        .as_array()
-        .expect("rows should be an array (flattened from data)");
+    let rows = parsed
+        .get("rows")
+        .and_then(serde_json::Value::as_array)
+        .context("rows should be an array (flattened from data)")?;
     assert_eq!(rows.len(), 3, "should have 3 file rows");
+    Ok(())
 }

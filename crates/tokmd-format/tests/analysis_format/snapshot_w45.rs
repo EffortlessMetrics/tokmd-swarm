@@ -236,22 +236,23 @@ fn sample_derived() -> DerivedReport {
     }
 }
 
-fn extract_text(output: RenderedOutput) -> String {
-    match output {
+fn extract_text(output: RenderedOutput) -> anyhow::Result<String> {
+    Ok(match output {
         RenderedOutput::Text(t) => t,
-        RenderedOutput::Binary(_) => panic!("expected text output"),
-    }
+        RenderedOutput::Binary(_) => anyhow::bail!("expected text output"),
+    })
 }
 
 // ── HTML minimal receipt ──────────────────────────────────────────────
 
 #[test]
-fn snapshot_html_minimal() {
+fn snapshot_html_minimal() -> anyhow::Result<()> {
     let receipt = minimal_receipt();
-    let text = extract_text(render(&receipt, AnalysisFormat::Html).unwrap());
+    let text = extract_text(render(&receipt, AnalysisFormat::Html)?)?;
     // Normalize the dynamic timestamp in HTML output
     let normalized = regex_replace_timestamp(&text);
     insta::assert_snapshot!(normalized);
+    Ok(())
 }
 
 /// Replace HTML timestamp with a fixed value for deterministic snapshots.
@@ -272,31 +273,33 @@ fn regex_replace_timestamp(text: &str) -> String {
 // ── SVG with derived data ─────────────────────────────────────────────
 
 #[test]
-fn snapshot_svg_with_derived() {
+fn snapshot_svg_with_derived() -> anyhow::Result<()> {
     let mut receipt = minimal_receipt();
     receipt.derived = Some(sample_derived());
-    let text = extract_text(render(&receipt, AnalysisFormat::Svg).unwrap());
+    let text = extract_text(render(&receipt, AnalysisFormat::Svg)?)?;
     insta::assert_snapshot!(text);
+    Ok(())
 }
 
 // ── JSON-LD with archetype ────────────────────────────────────────────
 
 #[test]
-fn snapshot_jsonld_with_archetype() {
+fn snapshot_jsonld_with_archetype() -> anyhow::Result<()> {
     let mut receipt = minimal_receipt();
     receipt.derived = Some(sample_derived());
     receipt.archetype = Some(Archetype {
         kind: "cli-tool".into(),
         evidence: vec!["clap".into(), "main.rs".into()],
     });
-    let text = extract_text(render(&receipt, AnalysisFormat::Jsonld).unwrap());
+    let text = extract_text(render(&receipt, AnalysisFormat::Jsonld)?)?;
     insta::assert_snapshot!(text);
+    Ok(())
 }
 
 // ── Mermaid with import graph ─────────────────────────────────────────
 
 #[test]
-fn snapshot_mermaid_with_imports() {
+fn snapshot_mermaid_with_imports() -> anyhow::Result<()> {
     let mut receipt = minimal_receipt();
     receipt.imports = Some(ImportReport {
         granularity: "module".to_string(),
@@ -318,40 +321,44 @@ fn snapshot_mermaid_with_imports() {
             },
         ],
     });
-    let text = extract_text(render(&receipt, AnalysisFormat::Mermaid).unwrap());
+    let text = extract_text(render(&receipt, AnalysisFormat::Mermaid)?)?;
     insta::assert_snapshot!(text);
+    Ok(())
 }
 
 // ── XML with derived data ─────────────────────────────────────────────
 
 #[test]
-fn snapshot_xml_with_derived() {
+fn snapshot_xml_with_derived() -> anyhow::Result<()> {
     let mut receipt = minimal_receipt();
     receipt.derived = Some(sample_derived());
-    let text = extract_text(render(&receipt, AnalysisFormat::Xml).unwrap());
+    let text = extract_text(render(&receipt, AnalysisFormat::Xml)?)?;
     insta::assert_snapshot!(text);
+    Ok(())
 }
 
 // ── Tree with derived data ────────────────────────────────────────────
 
 #[test]
-fn snapshot_tree_with_derived() {
+fn snapshot_tree_with_derived() -> anyhow::Result<()> {
     let mut receipt = minimal_receipt();
     receipt.derived = Some(sample_derived());
-    let text = extract_text(render(&receipt, AnalysisFormat::Tree).unwrap());
+    let text = extract_text(render(&receipt, AnalysisFormat::Tree)?)?;
     insta::assert_snapshot!(text);
+    Ok(())
 }
 
 // ── Markdown with warnings ────────────────────────────────────────────
 
 #[test]
-fn snapshot_md_with_warnings() {
+fn snapshot_md_with_warnings() -> anyhow::Result<()> {
     let mut receipt = minimal_receipt();
     receipt.derived = Some(sample_derived());
     receipt.warnings = vec![
         "Git history unavailable – skipping hotspot analysis.".into(),
         "Content scanning disabled – entropy metrics skipped.".into(),
     ];
-    let text = extract_text(render(&receipt, AnalysisFormat::Md).unwrap());
+    let text = extract_text(render(&receipt, AnalysisFormat::Md)?)?;
     insta::assert_snapshot!(text);
+    Ok(())
 }

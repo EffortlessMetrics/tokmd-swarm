@@ -801,6 +801,83 @@ fn format_receipt_changes_run_their_complete_test_targets() -> Result<()> {
 }
 
 #[test]
+fn format_unit_and_analysis_changes_cover_both_fun_configurations() -> Result<()> {
+    for path in [
+        "crates/tokmd-format/src/analysis/html/mod.rs",
+        "crates/tokmd-format/src/analysis/tests.rs",
+        "crates/tokmd-format/src/summary.rs",
+    ] {
+        require_proof_once(
+            &[path],
+            "format_unit_tests",
+            "cargo test --locked -p tokmd-format --all-features --lib --verbose",
+        )?;
+    }
+    require_proof_once(
+        &["crates/tokmd-format/src/analysis/tests.rs"],
+        "format_disabled_renderers",
+        "cargo test --locked -p tokmd-format --no-default-features --lib no_fun --verbose",
+    )?;
+    for path in [
+        "crates/tokmd-format/tests/analysis_format.rs",
+        "crates/tokmd-format/tests/analysis_format/render_fun.rs",
+    ] {
+        require_proof_once(
+            &[path],
+            "format_analysis_fun_tests",
+            "cargo test --locked -p tokmd-format --features fun --test analysis_format render_fun:: --verbose",
+        )?;
+    }
+    Ok(())
+}
+
+#[test]
+fn format_rendering_and_export_changes_run_each_integration_target() -> Result<()> {
+    for path in [
+        "crates/tokmd-format/tests/bdd.rs",
+        "crates/tokmd-format/tests/bdd_rendering.rs",
+        "crates/tokmd-format/tests/deep_w38.rs",
+        "crates/tokmd-format/tests/deep_w67.rs",
+    ] {
+        require_proof_once(
+            &[path],
+            "format_rendering_tests",
+            "cargo test --locked -p tokmd-format --all-features --test bdd --test bdd_rendering --test deep_w38 --test deep_w67 --verbose",
+        )?;
+    }
+    for path in [
+        "crates/tokmd-format/tests/determinism_w40.rs",
+        "crates/tokmd-format/tests/determinism_w42.rs",
+        "crates/tokmd-format/tests/determinism_w66.rs",
+        "crates/tokmd-format/tests/feature_stability_w53.rs",
+    ] {
+        require_proof_once(
+            &[path],
+            "format_stability_tests",
+            "cargo test --locked -p tokmd-format --all-features --test determinism_w40 --test determinism_w42 --test determinism_w66 --test feature_stability_w53 --verbose",
+        )?;
+    }
+    for path in [
+        "crates/tokmd-format/tests/diff_deep.rs",
+        "crates/tokmd-format/tests/edge_w76.rs",
+        "crates/tokmd-format/tests/error_cases.rs",
+        "crates/tokmd-format/tests/export_deep.rs",
+    ] {
+        require_proof_once(
+            &[path],
+            "format_export_tests",
+            "cargo test --locked -p tokmd-format --all-features --test diff_deep --test edge_w76 --test error_cases --test export_deep --verbose",
+        )?;
+    }
+    require_proof_once(
+        &["crates/tokmd-format/tests/feature_stability_w53.rs"],
+        "format_without_optional_features",
+        "cargo test --locked -p tokmd-format --no-default-features --test feature_stability_w53 --verbose",
+    )?;
+    Ok(())
+}
+
+#[test]
 fn format_fun_changes_keep_the_feature_enabled_glob() -> Result<()> {
     for path in [
         "crates/tokmd-format/tests/common/midi_events.rs",

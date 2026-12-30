@@ -389,98 +389,104 @@ mod tests {
     }
 
     #[test]
-    fn write_lang_report_to_md_writes_content() {
+    fn write_lang_report_to_md_writes_content() -> anyhow::Result<()> {
         let report = sample_lang_report(true);
         let global = sample_global_args();
         let args = sample_lang_args(TableFormat::Md);
         let mut buf = Vec::new();
 
-        write_lang_report_to(&mut buf, &report, &global, &args).unwrap();
-        let output = String::from_utf8(buf).unwrap();
+        write_lang_report_to(&mut buf, &report, &global, &args)?;
+        let output = String::from_utf8(buf)?;
 
         assert!(!output.is_empty(), "output must not be empty");
         assert!(output.contains("|Lang|"), "must contain markdown header");
         assert!(output.contains("|Rust|"), "must contain Rust row");
         assert!(output.contains("|**Total**|"), "must contain total row");
+        Ok(())
     }
 
     #[test]
-    fn write_lang_report_to_tsv_writes_content() {
+    fn write_lang_report_to_tsv_writes_content() -> anyhow::Result<()> {
         let report = sample_lang_report(false);
         let global = sample_global_args();
         let args = sample_lang_args(TableFormat::Tsv);
         let mut buf = Vec::new();
 
-        write_lang_report_to(&mut buf, &report, &global, &args).unwrap();
-        let output = String::from_utf8(buf).unwrap();
+        write_lang_report_to(&mut buf, &report, &global, &args)?;
+        let output = String::from_utf8(buf)?;
 
         assert!(!output.is_empty(), "output must not be empty");
         assert!(output.contains("Lang\t"), "must contain TSV header");
         assert!(output.contains("Rust\t"), "must contain Rust row");
         assert!(output.contains("Total\t"), "must contain total row");
+        Ok(())
     }
 
     #[test]
-    fn write_lang_report_to_json_writes_receipt() {
+    fn write_lang_report_to_json_writes_receipt() -> anyhow::Result<()> {
         let report = sample_lang_report(true);
         let global = sample_global_args();
         let args = sample_lang_args(TableFormat::Json);
         let mut buf = Vec::new();
 
-        write_lang_report_to(&mut buf, &report, &global, &args).unwrap();
-        let output = String::from_utf8(buf).unwrap();
+        write_lang_report_to(&mut buf, &report, &global, &args)?;
+        let output = String::from_utf8(buf)?;
 
-        let receipt: LangReceipt = serde_json::from_str(&output).unwrap();
+        let receipt: LangReceipt = serde_json::from_str(&output)?;
         assert_eq!(receipt.mode, "lang");
         assert_eq!(receipt.report.rows.len(), 2);
         assert_eq!(receipt.report.total.code, 1050);
+        Ok(())
     }
 
     #[test]
-    fn write_module_report_to_md_writes_content() {
+    fn write_module_report_to_md_writes_content() -> anyhow::Result<()> {
         let report = sample_module_report();
         let global = sample_global_args();
         let args = sample_module_args(TableFormat::Md);
         let mut buf = Vec::new();
 
-        write_module_report_to(&mut buf, &report, &global, &args).unwrap();
-        let output = String::from_utf8(buf).unwrap();
+        write_module_report_to(&mut buf, &report, &global, &args)?;
+        let output = String::from_utf8(buf)?;
 
         assert!(!output.is_empty(), "output must not be empty");
         assert!(output.contains("|Module|"), "must contain markdown header");
         assert!(output.contains("|crates/foo|"), "must contain module row");
         assert!(output.contains("|**Total**|"), "must contain total row");
+        Ok(())
     }
 
     #[test]
-    fn write_module_report_to_tsv_writes_content() {
+    fn write_module_report_to_tsv_writes_content() -> anyhow::Result<()> {
         let report = sample_module_report();
         let global = sample_global_args();
         let args = sample_module_args(TableFormat::Tsv);
         let mut buf = Vec::new();
 
-        write_module_report_to(&mut buf, &report, &global, &args).unwrap();
-        let output = String::from_utf8(buf).unwrap();
+        write_module_report_to(&mut buf, &report, &global, &args)?;
+        let output = String::from_utf8(buf)?;
 
         assert!(!output.is_empty(), "output must not be empty");
         assert!(output.contains("Module\t"), "must contain TSV header");
         assert!(output.contains("crates/foo\t"), "must contain module row");
         assert!(output.contains("Total\t"), "must contain total row");
+        Ok(())
     }
 
     #[test]
-    fn write_module_report_to_json_writes_receipt() {
+    fn write_module_report_to_json_writes_receipt() -> anyhow::Result<()> {
         let report = sample_module_report();
         let global = sample_global_args();
         let args = sample_module_args(TableFormat::Json);
         let mut buf = Vec::new();
 
-        write_module_report_to(&mut buf, &report, &global, &args).unwrap();
-        let output = String::from_utf8(buf).unwrap();
+        write_module_report_to(&mut buf, &report, &global, &args)?;
+        let output = String::from_utf8(buf)?;
 
-        let receipt: ModuleReceipt = serde_json::from_str(&output).unwrap();
+        let receipt: ModuleReceipt = serde_json::from_str(&output)?;
         assert_eq!(receipt.mode, "module");
         assert_eq!(receipt.report.rows.len(), 2);
         assert_eq!(receipt.report.total.code, 1000);
+        Ok(())
     }
 }

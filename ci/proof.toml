@@ -1708,6 +1708,111 @@ proof = [
 mutation = false
 coverage = false
 
+# The default renderer target omits feature-gated cases. Keep both feature
+# configurations and run the complete library for its embedded tests.
+[[scope]]
+name = "format_unit_tests"
+kind = "rust"
+paths = [
+  "crates/tokmd-format/src/analysis/html/mod.rs",
+  "crates/tokmd-format/src/analysis/tests.rs",
+  "crates/tokmd-format/src/summary.rs",
+]
+packages = ["tokmd-format"]
+proof = [
+  "cargo test --locked -p tokmd-format --all-features --lib --verbose",
+]
+mutation = false
+coverage = false
+
+[[scope]]
+name = "format_disabled_renderers"
+kind = "rust"
+paths = [
+  "crates/tokmd-format/src/analysis/tests.rs",
+]
+packages = ["tokmd-format"]
+proof = [
+  "cargo test --locked -p tokmd-format --no-default-features --lib no_fun --verbose",
+]
+mutation = false
+coverage = false
+
+[[scope]]
+name = "format_analysis_fun_tests"
+kind = "rust"
+paths = [
+  "crates/tokmd-format/tests/analysis_format.rs",
+  "crates/tokmd-format/tests/analysis_format/render_fun.rs",
+]
+packages = ["tokmd-format"]
+proof = [
+  "cargo test --locked -p tokmd-format --features fun --test analysis_format render_fun:: --verbose",
+]
+mutation = false
+coverage = false
+
+[[scope]]
+name = "format_rendering_tests"
+kind = "rust"
+paths = [
+  "crates/tokmd-format/tests/bdd.rs",
+  "crates/tokmd-format/tests/bdd_rendering.rs",
+  "crates/tokmd-format/tests/deep_w38.rs",
+  "crates/tokmd-format/tests/deep_w67.rs",
+]
+packages = ["tokmd-format"]
+proof = [
+  "cargo test --locked -p tokmd-format --all-features --test bdd --test bdd_rendering --test deep_w38 --test deep_w67 --verbose",
+]
+mutation = false
+coverage = false
+
+[[scope]]
+name = "format_stability_tests"
+kind = "rust"
+paths = [
+  "crates/tokmd-format/tests/determinism_w40.rs",
+  "crates/tokmd-format/tests/determinism_w42.rs",
+  "crates/tokmd-format/tests/determinism_w66.rs",
+  "crates/tokmd-format/tests/feature_stability_w53.rs",
+]
+packages = ["tokmd-format"]
+proof = [
+  "cargo test --locked -p tokmd-format --all-features --test determinism_w40 --test determinism_w42 --test determinism_w66 --test feature_stability_w53 --verbose",
+]
+mutation = false
+coverage = false
+
+[[scope]]
+name = "format_export_tests"
+kind = "rust"
+paths = [
+  "crates/tokmd-format/tests/diff_deep.rs",
+  "crates/tokmd-format/tests/edge_w76.rs",
+  "crates/tokmd-format/tests/error_cases.rs",
+  "crates/tokmd-format/tests/export_deep.rs",
+]
+packages = ["tokmd-format"]
+proof = [
+  "cargo test --locked -p tokmd-format --all-features --test diff_deep --test edge_w76 --test error_cases --test export_deep --verbose",
+]
+mutation = false
+coverage = false
+
+[[scope]]
+name = "format_without_optional_features"
+kind = "rust"
+paths = [
+  "crates/tokmd-format/tests/feature_stability_w53.rs",
+]
+packages = ["tokmd-format"]
+proof = [
+  "cargo test --locked -p tokmd-format --no-default-features --test feature_stability_w53 --verbose",
+]
+mutation = false
+coverage = false
+
 [[scope]]
 name = "format_badge_export_tree"
 kind = "rust"

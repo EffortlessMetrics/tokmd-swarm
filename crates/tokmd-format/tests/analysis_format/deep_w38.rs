@@ -4,6 +4,7 @@
 //! rendering with missing optional fields, rendering with all enrichers
 //! populated, section ordering, empty receipt rendering, and more.
 
+use anyhow::Context as _;
 use std::collections::BTreeMap;
 
 use tokmd_analysis_types::*;
@@ -206,11 +207,11 @@ fn sample_derived() -> DerivedReport {
     }
 }
 
-fn text(output: RenderedOutput) -> String {
-    match output {
+fn text(output: RenderedOutput) -> anyhow::Result<String> {
+    Ok(match output {
         RenderedOutput::Text(s) => s,
-        RenderedOutput::Binary(_) => panic!("expected text"),
-    }
+        RenderedOutput::Binary(_) => anyhow::bail!("expected text"),
+    })
 }
 
 // ── Markdown rendering ──────────────────────────────────────────
@@ -219,130 +220,144 @@ mod md_rendering {
     use super::*;
 
     #[test]
-    fn md_starts_with_header() {
+    fn md_starts_with_header() -> anyhow::Result<()> {
         let r = minimal_receipt();
-        let md = text(render(&r, AnalysisFormat::Md).unwrap());
+        let md = text(render(&r, AnalysisFormat::Md)?)?;
         assert!(md.starts_with("# tokmd analysis"));
+        Ok(())
     }
 
     #[test]
-    fn md_contains_preset() {
+    fn md_contains_preset() -> anyhow::Result<()> {
         let r = minimal_receipt();
-        let md = text(render(&r, AnalysisFormat::Md).unwrap());
+        let md = text(render(&r, AnalysisFormat::Md)?)?;
         assert!(md.contains("Preset: `receipt`"));
+        Ok(())
     }
 
     #[test]
-    fn md_contains_inputs_section() {
+    fn md_contains_inputs_section() -> anyhow::Result<()> {
         let r = minimal_receipt();
-        let md = text(render(&r, AnalysisFormat::Md).unwrap());
+        let md = text(render(&r, AnalysisFormat::Md)?)?;
         assert!(md.contains("## Inputs"));
         assert!(md.contains("- `.`"));
+        Ok(())
     }
 
     #[test]
-    fn md_with_derived_contains_totals() {
+    fn md_with_derived_contains_totals() -> anyhow::Result<()> {
         let mut r = minimal_receipt();
         r.derived = Some(sample_derived());
-        let md = text(render(&r, AnalysisFormat::Md).unwrap());
+        let md = text(render(&r, AnalysisFormat::Md)?)?;
         assert!(md.contains("## Totals"));
         assert!(md.contains("|Files|Code|Comments|Blanks|Lines|Bytes|Tokens|"));
+        Ok(())
     }
 
     #[test]
-    fn md_with_derived_contains_ratios() {
+    fn md_with_derived_contains_ratios() -> anyhow::Result<()> {
         let mut r = minimal_receipt();
         r.derived = Some(sample_derived());
-        let md = text(render(&r, AnalysisFormat::Md).unwrap());
+        let md = text(render(&r, AnalysisFormat::Md)?)?;
         assert!(md.contains("## Ratios"));
         assert!(md.contains("|Doc density|"));
         assert!(md.contains("|Whitespace ratio|"));
         assert!(md.contains("|Bytes per line|"));
+        Ok(())
     }
 
     #[test]
-    fn md_with_derived_contains_distribution() {
+    fn md_with_derived_contains_distribution() -> anyhow::Result<()> {
         let mut r = minimal_receipt();
         r.derived = Some(sample_derived());
-        let md = text(render(&r, AnalysisFormat::Md).unwrap());
+        let md = text(render(&r, AnalysisFormat::Md)?)?;
         assert!(md.contains("## Distribution"));
         assert!(md.contains("|Count|Min|Max|Mean|Median|P90|P99|Gini|"));
+        Ok(())
     }
 
     #[test]
-    fn md_with_derived_contains_histogram() {
+    fn md_with_derived_contains_histogram() -> anyhow::Result<()> {
         let mut r = minimal_receipt();
         r.derived = Some(sample_derived());
-        let md = text(render(&r, AnalysisFormat::Md).unwrap());
+        let md = text(render(&r, AnalysisFormat::Md)?)?;
         assert!(md.contains("## File size histogram"));
+        Ok(())
     }
 
     #[test]
-    fn md_with_cocomo() {
+    fn md_with_cocomo() -> anyhow::Result<()> {
         let mut r = minimal_receipt();
         r.derived = Some(sample_derived());
-        let md = text(render(&r, AnalysisFormat::Md).unwrap());
+        let md = text(render(&r, AnalysisFormat::Md)?)?;
         assert!(md.contains("## Effort estimate"));
         assert!(md.contains("### Size basis"));
         assert!(md.contains("### Headline"));
         assert!(md.contains("### Why"));
         assert!(md.contains("### Delta"));
         assert!(md.contains("Model: `COCOMO` (`organic` mode)"));
+        Ok(())
     }
 
     #[test]
-    fn md_without_cocomo_omits_section() {
+    fn md_without_cocomo_omits_section() -> anyhow::Result<()> {
         let mut r = minimal_receipt();
         let mut derived = sample_derived();
         derived.cocomo = None;
         r.derived = Some(derived);
-        let md = text(render(&r, AnalysisFormat::Md).unwrap());
+        let md = text(render(&r, AnalysisFormat::Md)?)?;
         assert!(!md.contains("## Effort estimate"));
+        Ok(())
     }
 
     #[test]
-    fn md_with_reading_time() {
+    fn md_with_reading_time() -> anyhow::Result<()> {
         let mut r = minimal_receipt();
         r.derived = Some(sample_derived());
-        let md = text(render(&r, AnalysisFormat::Md).unwrap());
+        let md = text(render(&r, AnalysisFormat::Md)?)?;
         assert!(md.contains("## Reading time"));
         assert!(md.contains("lines/min"));
+        Ok(())
     }
 
     #[test]
-    fn md_with_test_density() {
+    fn md_with_test_density() -> anyhow::Result<()> {
         let mut r = minimal_receipt();
         r.derived = Some(sample_derived());
-        let md = text(render(&r, AnalysisFormat::Md).unwrap());
+        let md = text(render(&r, AnalysisFormat::Md)?)?;
         assert!(md.contains("## Test density"));
         assert!(md.contains("Test lines: `50`"));
         assert!(md.contains("Prod lines: `250`"));
+        Ok(())
     }
 
     #[test]
-    fn md_with_boilerplate() {
+    fn md_with_boilerplate() -> anyhow::Result<()> {
         let mut r = minimal_receipt();
         r.derived = Some(sample_derived());
-        let md = text(render(&r, AnalysisFormat::Md).unwrap());
+        let md = text(render(&r, AnalysisFormat::Md)?)?;
         assert!(md.contains("## Boilerplate ratio"));
+        Ok(())
     }
 
     #[test]
-    fn md_with_polyglot() {
+    fn md_with_polyglot() -> anyhow::Result<()> {
         let mut r = minimal_receipt();
         r.derived = Some(sample_derived());
-        let md = text(render(&r, AnalysisFormat::Md).unwrap());
+        let md = text(render(&r, AnalysisFormat::Md)?)?;
         assert!(md.contains("## Polyglot"));
         assert!(md.contains("Dominant: `Rust`"));
+        Ok(())
     }
 
     #[test]
-    fn md_with_integrity() {
+    fn md_with_integrity() -> anyhow::Result<()> {
         let mut r = minimal_receipt();
         r.derived = Some(sample_derived());
-        let md = text(render(&r, AnalysisFormat::Md).unwrap());
+        let md = text(render(&r, AnalysisFormat::Md)?)?;
         assert!(md.contains("## Integrity"));
         assert!(md.contains("`blake3`"));
+        Ok(())
     }
 }
 
@@ -352,53 +367,58 @@ mod json_rendering {
     use super::*;
 
     #[test]
-    fn json_contains_schema_version() {
+    fn json_contains_schema_version() -> anyhow::Result<()> {
         let r = minimal_receipt();
-        let json = text(render(&r, AnalysisFormat::Json).unwrap());
-        let parsed: serde_json::Value = serde_json::from_str(&json).unwrap();
+        let json = text(render(&r, AnalysisFormat::Json)?)?;
+        let parsed: serde_json::Value = serde_json::from_str(&json)?;
         assert_eq!(
             parsed["schema_version"].as_u64().unwrap(),
             ANALYSIS_SCHEMA_VERSION as u64
         );
+        Ok(())
     }
 
     #[test]
-    fn json_roundtrips_minimal_receipt() {
+    fn json_roundtrips_minimal_receipt() -> anyhow::Result<()> {
         let r = minimal_receipt();
-        let json = text(render(&r, AnalysisFormat::Json).unwrap());
-        let parsed: AnalysisReceipt = serde_json::from_str(&json).unwrap();
+        let json = text(render(&r, AnalysisFormat::Json)?)?;
+        let parsed: AnalysisReceipt = serde_json::from_str(&json)?;
         assert_eq!(parsed.mode, "analyze");
         assert!(parsed.derived.is_none());
         assert!(parsed.archetype.is_none());
+        Ok(())
     }
 
     #[test]
-    fn json_roundtrips_with_derived() {
+    fn json_roundtrips_with_derived() -> anyhow::Result<()> {
         let mut r = minimal_receipt();
         r.derived = Some(sample_derived());
-        let json = text(render(&r, AnalysisFormat::Json).unwrap());
-        let parsed: AnalysisReceipt = serde_json::from_str(&json).unwrap();
-        let d = parsed.derived.unwrap();
+        let json = text(render(&r, AnalysisFormat::Json)?)?;
+        let parsed: AnalysisReceipt = serde_json::from_str(&json)?;
+        let d = parsed.derived.context("missing fixture data")?;
         assert_eq!(d.totals.files, 3);
         assert_eq!(d.totals.code, 300);
+        Ok(())
     }
 
     #[test]
-    fn json_is_pretty_printed() {
+    fn json_is_pretty_printed() -> anyhow::Result<()> {
         let r = minimal_receipt();
-        let json = text(render(&r, AnalysisFormat::Json).unwrap());
+        let json = text(render(&r, AnalysisFormat::Json)?)?;
         assert!(json.contains('\n'));
         assert!(json.contains("  "));
+        Ok(())
     }
 
     #[test]
-    fn json_null_fields_for_none_options() {
+    fn json_null_fields_for_none_options() -> anyhow::Result<()> {
         let r = minimal_receipt();
-        let json = text(render(&r, AnalysisFormat::Json).unwrap());
-        let parsed: serde_json::Value = serde_json::from_str(&json).unwrap();
+        let json = text(render(&r, AnalysisFormat::Json)?)?;
+        let parsed: serde_json::Value = serde_json::from_str(&json)?;
         assert!(parsed["derived"].is_null());
         assert!(parsed["archetype"].is_null());
         assert!(parsed["git"].is_null());
+        Ok(())
     }
 }
 
@@ -408,62 +428,70 @@ mod missing_fields {
     use super::*;
 
     #[test]
-    fn md_no_archetype_section() {
+    fn md_no_archetype_section() -> anyhow::Result<()> {
         let r = minimal_receipt();
-        let md = text(render(&r, AnalysisFormat::Md).unwrap());
+        let md = text(render(&r, AnalysisFormat::Md)?)?;
         assert!(!md.contains("## Archetype"));
+        Ok(())
     }
 
     #[test]
-    fn md_no_topics_section() {
+    fn md_no_topics_section() -> anyhow::Result<()> {
         let r = minimal_receipt();
-        let md = text(render(&r, AnalysisFormat::Md).unwrap());
+        let md = text(render(&r, AnalysisFormat::Md)?)?;
         assert!(!md.contains("## Topics"));
+        Ok(())
     }
 
     #[test]
-    fn md_no_entropy_section() {
+    fn md_no_entropy_section() -> anyhow::Result<()> {
         let r = minimal_receipt();
-        let md = text(render(&r, AnalysisFormat::Md).unwrap());
+        let md = text(render(&r, AnalysisFormat::Md)?)?;
         assert!(!md.contains("## Entropy profiling"));
+        Ok(())
     }
 
     #[test]
-    fn md_no_git_section() {
+    fn md_no_git_section() -> anyhow::Result<()> {
         let r = minimal_receipt();
-        let md = text(render(&r, AnalysisFormat::Md).unwrap());
+        let md = text(render(&r, AnalysisFormat::Md)?)?;
         assert!(!md.contains("## Git metrics"));
+        Ok(())
     }
 
     #[test]
-    fn md_no_imports_section() {
+    fn md_no_imports_section() -> anyhow::Result<()> {
         let r = minimal_receipt();
-        let md = text(render(&r, AnalysisFormat::Md).unwrap());
+        let md = text(render(&r, AnalysisFormat::Md)?)?;
         assert!(!md.contains("## Imports"));
+        Ok(())
     }
 
     #[test]
-    fn md_no_assets_section() {
+    fn md_no_assets_section() -> anyhow::Result<()> {
         let r = minimal_receipt();
-        let md = text(render(&r, AnalysisFormat::Md).unwrap());
+        let md = text(render(&r, AnalysisFormat::Md)?)?;
         assert!(!md.contains("## Assets"));
+        Ok(())
     }
 
     #[test]
-    fn md_no_deps_section() {
+    fn md_no_deps_section() -> anyhow::Result<()> {
         let r = minimal_receipt();
-        let md = text(render(&r, AnalysisFormat::Md).unwrap());
+        let md = text(render(&r, AnalysisFormat::Md)?)?;
         assert!(!md.contains("## Dependencies"));
+        Ok(())
     }
 
     #[test]
-    fn md_no_context_window_when_absent() {
+    fn md_no_context_window_when_absent() -> anyhow::Result<()> {
         let mut r = minimal_receipt();
         let mut derived = sample_derived();
         derived.context_window = None;
         r.derived = Some(derived);
-        let md = text(render(&r, AnalysisFormat::Md).unwrap());
+        let md = text(render(&r, AnalysisFormat::Md)?)?;
         assert!(!md.contains("## Context window"));
+        Ok(())
     }
 }
 
@@ -516,61 +544,67 @@ mod all_enrichers {
     }
 
     #[test]
-    fn md_contains_archetype_section() {
+    fn md_contains_archetype_section() -> anyhow::Result<()> {
         let r = fully_populated_receipt();
-        let md = text(render(&r, AnalysisFormat::Md).unwrap());
+        let md = text(render(&r, AnalysisFormat::Md)?)?;
         assert!(md.contains("## Archetype"));
         assert!(md.contains("Kind: `cli-tool`"));
         assert!(md.contains("Evidence: `main.rs`, `clap`"));
+        Ok(())
     }
 
     #[test]
-    fn md_contains_topics_section() {
+    fn md_contains_topics_section() -> anyhow::Result<()> {
         let r = fully_populated_receipt();
-        let md = text(render(&r, AnalysisFormat::Md).unwrap());
+        let md = text(render(&r, AnalysisFormat::Md)?)?;
         assert!(md.contains("## Topics"));
         assert!(md.contains("parser"));
+        Ok(())
     }
 
     #[test]
-    fn md_contains_entropy_section() {
+    fn md_contains_entropy_section() -> anyhow::Result<()> {
         let r = fully_populated_receipt();
-        let md = text(render(&r, AnalysisFormat::Md).unwrap());
+        let md = text(render(&r, AnalysisFormat::Md)?)?;
         assert!(md.contains("## Entropy profiling"));
         assert!(md.contains("No entropy outliers detected."));
+        Ok(())
     }
 
     #[test]
-    fn md_contains_license_section() {
+    fn md_contains_license_section() -> anyhow::Result<()> {
         let r = fully_populated_receipt();
-        let md = text(render(&r, AnalysisFormat::Md).unwrap());
+        let md = text(render(&r, AnalysisFormat::Md)?)?;
         assert!(md.contains("## License radar"));
         assert!(md.contains("Effective: `MIT`"));
+        Ok(())
     }
 
     #[test]
-    fn md_contains_assets_section() {
+    fn md_contains_assets_section() -> anyhow::Result<()> {
         let r = fully_populated_receipt();
-        let md = text(render(&r, AnalysisFormat::Md).unwrap());
+        let md = text(render(&r, AnalysisFormat::Md)?)?;
         assert!(md.contains("## Assets"));
         assert!(md.contains("Total files: `2`"));
         assert!(md.contains("Total bytes: `1024`"));
+        Ok(())
     }
 
     #[test]
-    fn md_contains_deps_section() {
+    fn md_contains_deps_section() -> anyhow::Result<()> {
         let r = fully_populated_receipt();
-        let md = text(render(&r, AnalysisFormat::Md).unwrap());
+        let md = text(render(&r, AnalysisFormat::Md)?)?;
         assert!(md.contains("## Dependencies"));
         assert!(md.contains("Total: `10`"));
         assert!(md.contains("Cargo.lock"));
+        Ok(())
     }
 
     #[test]
-    fn json_roundtrips_fully_populated() {
+    fn json_roundtrips_fully_populated() -> anyhow::Result<()> {
         let r = fully_populated_receipt();
-        let json = text(render(&r, AnalysisFormat::Json).unwrap());
-        let parsed: AnalysisReceipt = serde_json::from_str(&json).unwrap();
+        let json = text(render(&r, AnalysisFormat::Json)?)?;
+        let parsed: AnalysisReceipt = serde_json::from_str(&json)?;
         assert!(parsed.archetype.is_some());
         assert!(parsed.topics.is_some());
         assert!(parsed.entropy.is_some());
@@ -578,6 +612,7 @@ mod all_enrichers {
         assert!(parsed.assets.is_some());
         assert!(parsed.deps.is_some());
         assert!(parsed.derived.is_some());
+        Ok(())
     }
 }
 
@@ -587,50 +622,62 @@ mod section_ordering {
     use super::*;
 
     #[test]
-    fn md_inputs_before_archetype() {
+    fn md_inputs_before_archetype() -> anyhow::Result<()> {
         let mut r = minimal_receipt();
         r.archetype = Some(Archetype {
             kind: "library".into(),
             evidence: vec![],
         });
-        let md = text(render(&r, AnalysisFormat::Md).unwrap());
-        let inputs_pos = md.find("## Inputs").unwrap();
-        let arch_pos = md.find("## Archetype").unwrap();
+        let md = text(render(&r, AnalysisFormat::Md)?)?;
+        let inputs_pos = md.find("## Inputs").context("missing ## Inputs")?;
+        let arch_pos = md.find("## Archetype").context("missing ## Archetype")?;
         assert!(inputs_pos < arch_pos);
+        Ok(())
     }
 
     #[test]
-    fn md_totals_before_ratios() {
+    fn md_totals_before_ratios() -> anyhow::Result<()> {
         let mut r = minimal_receipt();
         r.derived = Some(sample_derived());
-        let md = text(render(&r, AnalysisFormat::Md).unwrap());
-        let totals_pos = md.find("## Totals").unwrap();
-        let ratios_pos = md.find("## Ratios").unwrap();
+        let md = text(render(&r, AnalysisFormat::Md)?)?;
+        let totals_pos = md.find("## Totals").context("missing ## Totals")?;
+        let ratios_pos = md.find("## Ratios").context("missing ## Ratios")?;
         assert!(totals_pos < ratios_pos);
+        Ok(())
     }
 
     #[test]
-    fn md_distribution_before_histogram() {
+    fn md_distribution_before_histogram() -> anyhow::Result<()> {
         let mut r = minimal_receipt();
         r.derived = Some(sample_derived());
-        let md = text(render(&r, AnalysisFormat::Md).unwrap());
-        let dist_pos = md.find("## Distribution").unwrap();
-        let hist_pos = md.find("## File size histogram").unwrap();
+        let md = text(render(&r, AnalysisFormat::Md)?)?;
+        let dist_pos = md
+            .find("## Distribution")
+            .context("missing ## Distribution")?;
+        let hist_pos = md
+            .find("## File size histogram")
+            .context("missing ## File size histogram")?;
         assert!(dist_pos < hist_pos);
+        Ok(())
     }
 
     #[test]
-    fn md_top_offenders_after_histogram() {
+    fn md_top_offenders_after_histogram() -> anyhow::Result<()> {
         let mut r = minimal_receipt();
         r.derived = Some(sample_derived());
-        let md = text(render(&r, AnalysisFormat::Md).unwrap());
-        let hist_pos = md.find("## File size histogram").unwrap();
-        let top_pos = md.find("## Top offenders").unwrap();
+        let md = text(render(&r, AnalysisFormat::Md)?)?;
+        let hist_pos = md
+            .find("## File size histogram")
+            .context("missing ## File size histogram")?;
+        let top_pos = md
+            .find("## Top offenders")
+            .context("missing ## Top offenders")?;
         assert!(hist_pos < top_pos);
+        Ok(())
     }
 
     #[test]
-    fn md_assets_after_derived_integrity() {
+    fn md_assets_after_derived_integrity() -> anyhow::Result<()> {
         let mut r = minimal_receipt();
         r.derived = Some(sample_derived());
         r.assets = Some(AssetReport {
@@ -639,10 +686,11 @@ mod section_ordering {
             categories: vec![],
             top_files: vec![],
         });
-        let md = text(render(&r, AnalysisFormat::Md).unwrap());
-        let integrity_pos = md.find("## Integrity").unwrap();
-        let assets_pos = md.find("## Assets").unwrap();
+        let md = text(render(&r, AnalysisFormat::Md)?)?;
+        let integrity_pos = md.find("## Integrity").context("missing ## Integrity")?;
+        let assets_pos = md.find("## Assets").context("missing ## Assets")?;
         assert!(integrity_pos < assets_pos);
+        Ok(())
     }
 }
 
@@ -714,7 +762,7 @@ mod context_window {
     use super::*;
 
     #[test]
-    fn md_shows_context_window_when_present() {
+    fn md_shows_context_window_when_present() -> anyhow::Result<()> {
         let mut r = minimal_receipt();
         let mut derived = sample_derived();
         derived.context_window = Some(ContextWindowReport {
@@ -724,10 +772,11 @@ mod context_window {
             fits: true,
         });
         r.derived = Some(derived);
-        let md = text(render(&r, AnalysisFormat::Md).unwrap());
+        let md = text(render(&r, AnalysisFormat::Md)?)?;
         assert!(md.contains("## Context window"));
         assert!(md.contains("Window tokens: `128000`"));
         assert!(md.contains("Fits: `true`"));
+        Ok(())
     }
 }
 
@@ -737,7 +786,7 @@ mod todo_section {
     use super::*;
 
     #[test]
-    fn md_shows_todos_when_present() {
+    fn md_shows_todos_when_present() -> anyhow::Result<()> {
         let mut r = minimal_receipt();
         let mut derived = sample_derived();
         derived.todo = Some(TodoReport {
@@ -755,19 +804,21 @@ mod todo_section {
             ],
         });
         r.derived = Some(derived);
-        let md = text(render(&r, AnalysisFormat::Md).unwrap());
+        let md = text(render(&r, AnalysisFormat::Md)?)?;
         assert!(md.contains("## TODOs"));
         assert!(md.contains("Total: `5`"));
         assert!(md.contains("|TODO|3|"));
         assert!(md.contains("|FIXME|2|"));
+        Ok(())
     }
 
     #[test]
-    fn md_omits_todos_when_absent() {
+    fn md_omits_todos_when_absent() -> anyhow::Result<()> {
         let mut r = minimal_receipt();
         r.derived = Some(sample_derived());
-        let md = text(render(&r, AnalysisFormat::Md).unwrap());
+        let md = text(render(&r, AnalysisFormat::Md)?)?;
         assert!(!md.contains("## TODOs"));
+        Ok(())
     }
 }
 
@@ -777,17 +828,18 @@ mod doc_density_rendering {
     use super::*;
 
     #[test]
-    fn md_doc_density_by_lang_table() {
+    fn md_doc_density_by_lang_table() -> anyhow::Result<()> {
         let mut r = minimal_receipt();
         r.derived = Some(sample_derived());
-        let md = text(render(&r, AnalysisFormat::Md).unwrap());
+        let md = text(render(&r, AnalysisFormat::Md)?)?;
         assert!(md.contains("### Doc density by language"));
         assert!(md.contains("|Lang|Doc%|Comments|Code|"));
         assert!(md.contains("|Rust|"));
+        Ok(())
     }
 
     #[test]
-    fn md_whitespace_by_lang_table() {
+    fn md_whitespace_by_lang_table() -> anyhow::Result<()> {
         let mut r = minimal_receipt();
         let mut derived = sample_derived();
         derived.whitespace.by_lang = vec![RatioRow {
@@ -797,8 +849,9 @@ mod doc_density_rendering {
             ratio: 0.1,
         }];
         r.derived = Some(derived);
-        let md = text(render(&r, AnalysisFormat::Md).unwrap());
+        let md = text(render(&r, AnalysisFormat::Md)?)?;
         assert!(md.contains("### Whitespace ratio by language"));
         assert!(md.contains("|Go|"));
+        Ok(())
     }
 }

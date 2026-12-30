@@ -187,11 +187,11 @@ fn receipt_with_derived() -> AnalysisReceipt {
     r
 }
 
-fn extract_text(output: RenderedOutput) -> String {
-    match output {
+fn extract_text(output: RenderedOutput) -> anyhow::Result<String> {
+    Ok(match output {
         RenderedOutput::Text(s) => s,
-        RenderedOutput::Binary(_) => panic!("Expected text output"),
-    }
+        RenderedOutput::Binary(_) => anyhow::bail!("Expected text output"),
+    })
 }
 
 // ═══════════════════════════════════════════════════════════════════════════
@@ -199,59 +199,67 @@ fn extract_text(output: RenderedOutput) -> String {
 // ═══════════════════════════════════════════════════════════════════════════
 
 #[test]
-fn render_md_produces_header() {
-    let text = extract_text(render(&minimal_receipt(), AnalysisFormat::Md).unwrap());
+fn render_md_produces_header() -> anyhow::Result<()> {
+    let text = extract_text(render(&minimal_receipt(), AnalysisFormat::Md)?)?;
     assert!(text.starts_with("# tokmd analysis"));
+    Ok(())
 }
 
 #[test]
-fn render_json_is_valid_json() {
-    let text = extract_text(render(&minimal_receipt(), AnalysisFormat::Json).unwrap());
-    let parsed: serde_json::Value = serde_json::from_str(&text).unwrap();
+fn render_json_is_valid_json() -> anyhow::Result<()> {
+    let text = extract_text(render(&minimal_receipt(), AnalysisFormat::Json)?)?;
+    let parsed: serde_json::Value = serde_json::from_str(&text)?;
     assert!(parsed.is_object());
+    Ok(())
 }
 
 #[test]
-fn render_xml_produces_xml_header() {
-    let text = extract_text(render(&minimal_receipt(), AnalysisFormat::Xml).unwrap());
+fn render_xml_produces_xml_header() -> anyhow::Result<()> {
+    let text = extract_text(render(&minimal_receipt(), AnalysisFormat::Xml)?)?;
     assert!(
         text.contains('<'),
         "XML output should contain angle brackets"
     );
+    Ok(())
 }
 
 #[test]
-fn render_svg_produces_svg_content() {
-    let text = extract_text(render(&minimal_receipt(), AnalysisFormat::Svg).unwrap());
+fn render_svg_produces_svg_content() -> anyhow::Result<()> {
+    let text = extract_text(render(&minimal_receipt(), AnalysisFormat::Svg)?)?;
     assert!(
         text.contains("svg") || text.contains("SVG") || text.contains('<'),
         "SVG output should contain svg-related content"
     );
+    Ok(())
 }
 
 #[test]
-fn render_mermaid_produces_output() {
-    let text = extract_text(render(&minimal_receipt(), AnalysisFormat::Mermaid).unwrap());
+fn render_mermaid_produces_output() -> anyhow::Result<()> {
+    let text = extract_text(render(&minimal_receipt(), AnalysisFormat::Mermaid)?)?;
     assert!(!text.is_empty(), "Mermaid output should not be empty");
+    Ok(())
 }
 
 #[test]
-fn render_tree_produces_output() {
-    let text = extract_text(render(&minimal_receipt(), AnalysisFormat::Tree).unwrap());
+fn render_tree_produces_output() -> anyhow::Result<()> {
+    let text = extract_text(render(&minimal_receipt(), AnalysisFormat::Tree)?)?;
     assert!(!text.is_empty(), "Tree output should not be empty");
+    Ok(())
 }
 
 #[test]
-fn render_html_produces_output() {
-    let text = extract_text(render(&minimal_receipt(), AnalysisFormat::Html).unwrap());
+fn render_html_produces_output() -> anyhow::Result<()> {
+    let text = extract_text(render(&minimal_receipt(), AnalysisFormat::Html)?)?;
     assert!(!text.is_empty(), "HTML output should not be empty");
+    Ok(())
 }
 
 #[test]
-fn render_jsonld_produces_valid_json() {
-    let text = extract_text(render(&minimal_receipt(), AnalysisFormat::Jsonld).unwrap());
-    let parsed: serde_json::Value = serde_json::from_str(&text).unwrap();
+fn render_jsonld_produces_valid_json() -> anyhow::Result<()> {
+    let text = extract_text(render(&minimal_receipt(), AnalysisFormat::Jsonld)?)?;
+    let parsed: serde_json::Value = serde_json::from_str(&text)?;
     assert!(parsed.is_object());
+    Ok(())
 }
 
 // ═══════════════════════════════════════════════════════════════════════════
@@ -293,35 +301,39 @@ fn empty_receipt_renders_all_text_formats() {
 // ═══════════════════════════════════════════════════════════════════════════
 
 #[test]
-fn md_rendering_is_deterministic() {
+fn md_rendering_is_deterministic() -> anyhow::Result<()> {
     let r = receipt_with_derived();
-    let a = extract_text(render(&r, AnalysisFormat::Md).unwrap());
-    let b = extract_text(render(&r, AnalysisFormat::Md).unwrap());
+    let a = extract_text(render(&r, AnalysisFormat::Md)?)?;
+    let b = extract_text(render(&r, AnalysisFormat::Md)?)?;
     assert_eq!(a, b, "Markdown rendering should be deterministic");
+    Ok(())
 }
 
 #[test]
-fn json_rendering_is_deterministic() {
+fn json_rendering_is_deterministic() -> anyhow::Result<()> {
     let r = receipt_with_derived();
-    let a = extract_text(render(&r, AnalysisFormat::Json).unwrap());
-    let b = extract_text(render(&r, AnalysisFormat::Json).unwrap());
+    let a = extract_text(render(&r, AnalysisFormat::Json)?)?;
+    let b = extract_text(render(&r, AnalysisFormat::Json)?)?;
     assert_eq!(a, b, "JSON rendering should be deterministic");
+    Ok(())
 }
 
 #[test]
-fn xml_rendering_is_deterministic() {
+fn xml_rendering_is_deterministic() -> anyhow::Result<()> {
     let r = receipt_with_derived();
-    let a = extract_text(render(&r, AnalysisFormat::Xml).unwrap());
-    let b = extract_text(render(&r, AnalysisFormat::Xml).unwrap());
+    let a = extract_text(render(&r, AnalysisFormat::Xml)?)?;
+    let b = extract_text(render(&r, AnalysisFormat::Xml)?)?;
     assert_eq!(a, b, "XML rendering should be deterministic");
+    Ok(())
 }
 
 #[test]
-fn tree_rendering_is_deterministic() {
+fn tree_rendering_is_deterministic() -> anyhow::Result<()> {
     let r = receipt_with_derived();
-    let a = extract_text(render(&r, AnalysisFormat::Tree).unwrap());
-    let b = extract_text(render(&r, AnalysisFormat::Tree).unwrap());
+    let a = extract_text(render(&r, AnalysisFormat::Tree)?)?;
+    let b = extract_text(render(&r, AnalysisFormat::Tree)?)?;
     assert_eq!(a, b, "Tree rendering should be deterministic");
+    Ok(())
 }
 
 // ═══════════════════════════════════════════════════════════════════════════
@@ -329,58 +341,64 @@ fn tree_rendering_is_deterministic() {
 // ═══════════════════════════════════════════════════════════════════════════
 
 #[test]
-fn json_contains_schema_version() {
-    let text = extract_text(render(&minimal_receipt(), AnalysisFormat::Json).unwrap());
-    let parsed: serde_json::Value = serde_json::from_str(&text).unwrap();
+fn json_contains_schema_version() -> anyhow::Result<()> {
+    let text = extract_text(render(&minimal_receipt(), AnalysisFormat::Json)?)?;
+    let parsed: serde_json::Value = serde_json::from_str(&text)?;
     assert_eq!(
         parsed["schema_version"].as_u64(),
         Some(ANALYSIS_SCHEMA_VERSION as u64)
     );
+    Ok(())
 }
 
 #[test]
-fn json_contains_mode_field() {
-    let text = extract_text(render(&minimal_receipt(), AnalysisFormat::Json).unwrap());
-    let parsed: serde_json::Value = serde_json::from_str(&text).unwrap();
+fn json_contains_mode_field() -> anyhow::Result<()> {
+    let text = extract_text(render(&minimal_receipt(), AnalysisFormat::Json)?)?;
+    let parsed: serde_json::Value = serde_json::from_str(&text)?;
     assert_eq!(parsed["mode"].as_str(), Some("analysis"));
+    Ok(())
 }
 
 #[test]
-fn json_contains_tool_info() {
-    let text = extract_text(render(&minimal_receipt(), AnalysisFormat::Json).unwrap());
-    let parsed: serde_json::Value = serde_json::from_str(&text).unwrap();
+fn json_contains_tool_info() -> anyhow::Result<()> {
+    let text = extract_text(render(&minimal_receipt(), AnalysisFormat::Json)?)?;
+    let parsed: serde_json::Value = serde_json::from_str(&text)?;
     assert_eq!(parsed["tool"]["name"].as_str(), Some("tokmd"));
+    Ok(())
 }
 
 #[test]
-fn json_roundtrip_through_render_preserves_data() {
+fn json_roundtrip_through_render_preserves_data() -> anyhow::Result<()> {
     let original = receipt_with_derived();
-    let json_text = extract_text(render(&original, AnalysisFormat::Json).unwrap());
-    let restored: AnalysisReceipt = serde_json::from_str(&json_text).unwrap();
+    let json_text = extract_text(render(&original, AnalysisFormat::Json)?)?;
+    let restored: AnalysisReceipt = serde_json::from_str(&json_text)?;
     assert_eq!(restored.schema_version, original.schema_version);
     assert_eq!(restored.args.preset, original.args.preset);
     assert_eq!(
         restored.derived.as_ref().unwrap().totals.code,
         original.derived.as_ref().unwrap().totals.code
     );
+    Ok(())
 }
 
 #[test]
-fn md_with_derived_contains_totals_section() {
-    let text = extract_text(render(&receipt_with_derived(), AnalysisFormat::Md).unwrap());
+fn md_with_derived_contains_totals_section() -> anyhow::Result<()> {
+    let text = extract_text(render(&receipt_with_derived(), AnalysisFormat::Md)?)?;
     assert!(
         text.contains("## Totals"),
         "MD should contain Totals section"
     );
     assert!(text.contains("300"), "MD should contain code count");
+    Ok(())
 }
 
 #[test]
-fn md_with_derived_contains_integrity_section() {
-    let text = extract_text(render(&receipt_with_derived(), AnalysisFormat::Md).unwrap());
+fn md_with_derived_contains_integrity_section() -> anyhow::Result<()> {
+    let text = extract_text(render(&receipt_with_derived(), AnalysisFormat::Md)?)?;
     assert!(
         text.contains("## Integrity"),
         "MD should contain Integrity section"
     );
     assert!(text.contains("abc123"), "MD should contain hash");
+    Ok(())
 }

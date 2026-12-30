@@ -1,6 +1,7 @@
 //! W55 depth tests for tokmd-format analysis HTML: rendering structure,
 //! escaping safety, numeric formatting, data attributes, and determinism.
 
+use anyhow::Context as _;
 use tokmd_analysis_types::*;
 use tokmd_format::analysis::html::render;
 
@@ -308,7 +309,7 @@ fn render_escapes_all_five_html_special_chars() {
 }
 
 #[test]
-fn render_json_section_never_contains_raw_angle_brackets() {
+fn render_json_section_never_contains_raw_angle_brackets() -> anyhow::Result<()> {
     let mut r = minimal_receipt();
     let files = vec![
         make_file_row("<script>evil</script>", ".", "JS", 10),
@@ -317,14 +318,10 @@ fn render_json_section_never_contains_raw_angle_brackets() {
     r.derived = Some(derived_with_files(files));
     let html = render(&r);
 
-    if let Some(start) = html.find("const REPORT_DATA =") {
-        let json_start = start + "const REPORT_DATA =".len();
-        if let Some(end) = html[json_start..].find(';') {
-            let json_section = &html[json_start..json_start + end];
-            assert!(!json_section.contains('<'), "JSON must not contain raw <");
-            assert!(!json_section.contains('>'), "JSON must not contain raw >");
-        }
-    }
+    let json_section = crate::report_json(&html)?;
+    assert!(!json_section.contains('<'), "JSON must not contain raw <");
+    assert!(!json_section.contains('>'), "JSON must not contain raw >");
+    Ok(())
 }
 
 #[test]
@@ -580,23 +577,24 @@ fn render_report_json_empty_when_no_derived() {
 }
 
 #[test]
-fn render_report_json_contains_file_fields() {
+fn render_report_json_contains_file_fields() -> anyhow::Result<()> {
     let mut r = minimal_receipt();
     let files = vec![make_file_row("src/lib.rs", "src", "Rust", 100)];
     r.derived = Some(derived_with_files(files));
     let html = render(&r);
 
     // Extract JSON section
-    let start = html.find("const REPORT_DATA =").unwrap() + "const REPORT_DATA =".len();
-    let end = html[start..].find(';').unwrap();
-    let json_str = html[start..start + end].trim();
-    let parsed: serde_json::Value = serde_json::from_str(json_str).unwrap();
-
-    let file = &parsed["files"][0];
+    let parsed: serde_json::Value = serde_json::from_str(crate::report_json(&html)?)?;
+    let file = parsed
+        .get("files")
+        .and_then(serde_json::Value::as_array)
+        .and_then(|files| files.first())
+        .context("missing file entry")?;
     assert_eq!(file["path"], "src/lib.rs");
     assert_eq!(file["module"], "src");
     assert_eq!(file["lang"], "Rust");
     assert_eq!(file["code"], 100);
+    Ok(())
 }
 
 // ── Determinism ─────────────────────────────────────────────────────

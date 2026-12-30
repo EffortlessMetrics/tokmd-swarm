@@ -3,6 +3,7 @@
 //! Verifies that formatting the same data always produces byte-identical output
 //! across Markdown, TSV, and JSON formats.
 
+use anyhow::Context as _;
 use proptest::prelude::*;
 use tokmd_format::{compute_diff_rows, compute_diff_totals, render_diff_md};
 use tokmd_types::*;
@@ -203,23 +204,22 @@ fn export_args_jsonl() -> ExportArgs {
 // -- 1. Markdown lang report: same data -> same string every time --
 
 #[test]
-fn lang_md_output_is_byte_stable() {
+fn lang_md_output_is_byte_stable() -> anyhow::Result<()> {
     let report = sample_lang_report();
     let global = default_scan_options();
     let args = lang_args_md();
     let mut buf1 = Vec::new();
-    tokmd_format::write_lang_report_to(&mut buf1, &report, &global, &args)
-        .expect("operation must succeed");
+    tokmd_format::write_lang_report_to(&mut buf1, &report, &global, &args)?;
     let mut buf2 = Vec::new();
-    tokmd_format::write_lang_report_to(&mut buf2, &report, &global, &args)
-        .expect("operation must succeed");
+    tokmd_format::write_lang_report_to(&mut buf2, &report, &global, &args)?;
     assert_eq!(buf1, buf2, "Markdown lang output not byte-stable");
+    Ok(())
 }
 
 // -- 2. Markdown lang without files column --
 
 #[test]
-fn lang_md_no_files_output_is_byte_stable() {
+fn lang_md_no_files_output_is_byte_stable() -> anyhow::Result<()> {
     let report = sample_lang_report_no_files();
     let global = default_scan_options();
     let args = LangArgs {
@@ -228,95 +228,91 @@ fn lang_md_no_files_output_is_byte_stable() {
         ..lang_args_md()
     };
     let mut buf1 = Vec::new();
-    tokmd_format::write_lang_report_to(&mut buf1, &report, &global, &args)
-        .expect("operation must succeed");
+    tokmd_format::write_lang_report_to(&mut buf1, &report, &global, &args)?;
     let mut buf2 = Vec::new();
-    tokmd_format::write_lang_report_to(&mut buf2, &report, &global, &args)
-        .expect("operation must succeed");
+    tokmd_format::write_lang_report_to(&mut buf2, &report, &global, &args)?;
     assert_eq!(buf1, buf2);
+    Ok(())
 }
 
 // -- 3. TSV lang report: same bytes every time --
 
 #[test]
-fn lang_tsv_output_is_byte_stable() {
+fn lang_tsv_output_is_byte_stable() -> anyhow::Result<()> {
     let report = sample_lang_report();
     let global = default_scan_options();
     let args = lang_args_tsv();
     let mut buf1 = Vec::new();
-    tokmd_format::write_lang_report_to(&mut buf1, &report, &global, &args)
-        .expect("operation must succeed");
+    tokmd_format::write_lang_report_to(&mut buf1, &report, &global, &args)?;
     let mut buf2 = Vec::new();
-    tokmd_format::write_lang_report_to(&mut buf2, &report, &global, &args)
-        .expect("operation must succeed");
+    tokmd_format::write_lang_report_to(&mut buf2, &report, &global, &args)?;
     assert_eq!(buf1, buf2, "TSV lang output not byte-stable");
+    Ok(())
 }
 
 // -- 4. Module Markdown report stability --
 
 #[test]
-fn module_md_output_is_byte_stable() {
+fn module_md_output_is_byte_stable() -> anyhow::Result<()> {
     let report = sample_module_report();
     let global = default_scan_options();
     let args = module_args_md();
     let mut buf1 = Vec::new();
-    tokmd_format::write_module_report_to(&mut buf1, &report, &global, &args)
-        .expect("operation must succeed");
+    tokmd_format::write_module_report_to(&mut buf1, &report, &global, &args)?;
     let mut buf2 = Vec::new();
-    tokmd_format::write_module_report_to(&mut buf2, &report, &global, &args)
-        .expect("operation must succeed");
+    tokmd_format::write_module_report_to(&mut buf2, &report, &global, &args)?;
     assert_eq!(buf1, buf2, "Markdown module output not byte-stable");
+    Ok(())
 }
 
 // -- 5. Module TSV report stability --
 
 #[test]
-fn module_tsv_output_is_byte_stable() {
+fn module_tsv_output_is_byte_stable() -> anyhow::Result<()> {
     let report = sample_module_report();
     let global = default_scan_options();
     let args = module_args_tsv();
     let mut buf1 = Vec::new();
-    tokmd_format::write_module_report_to(&mut buf1, &report, &global, &args)
-        .expect("operation must succeed");
+    tokmd_format::write_module_report_to(&mut buf1, &report, &global, &args)?;
     let mut buf2 = Vec::new();
-    tokmd_format::write_module_report_to(&mut buf2, &report, &global, &args)
-        .expect("operation must succeed");
+    tokmd_format::write_module_report_to(&mut buf2, &report, &global, &args)?;
     assert_eq!(buf1, buf2, "TSV module output not byte-stable");
+    Ok(())
 }
 
 // -- 6. Export CSV stability --
 
 #[test]
-fn export_csv_output_is_byte_stable() {
+fn export_csv_output_is_byte_stable() -> anyhow::Result<()> {
     let data = sample_export_data();
     let args = export_args_csv();
     let mut buf1 = Vec::new();
-    tokmd_format::write_export_csv_to(&mut buf1, &data, &args).expect("operation must succeed");
+    tokmd_format::write_export_csv_to(&mut buf1, &data, &args)?;
     let mut buf2 = Vec::new();
-    tokmd_format::write_export_csv_to(&mut buf2, &data, &args).expect("operation must succeed");
+    tokmd_format::write_export_csv_to(&mut buf2, &data, &args)?;
     assert_eq!(buf1, buf2, "CSV export not byte-stable");
+    Ok(())
 }
 
 // -- 7. Export JSONL stability (no meta) --
 
 #[test]
-fn export_jsonl_no_meta_output_is_byte_stable() {
+fn export_jsonl_no_meta_output_is_byte_stable() -> anyhow::Result<()> {
     let data = sample_export_data();
     let global = default_scan_options();
     let args = export_args_jsonl();
     let mut buf1 = Vec::new();
-    tokmd_format::write_export_jsonl_to(&mut buf1, &data, &global, &args)
-        .expect("operation must succeed");
+    tokmd_format::write_export_jsonl_to(&mut buf1, &data, &global, &args)?;
     let mut buf2 = Vec::new();
-    tokmd_format::write_export_jsonl_to(&mut buf2, &data, &global, &args)
-        .expect("operation must succeed");
+    tokmd_format::write_export_jsonl_to(&mut buf2, &data, &global, &args)?;
     assert_eq!(buf1, buf2, "JSONL export (no meta) not byte-stable");
+    Ok(())
 }
 
 // -- 8. compute_diff_rows is deterministic --
 
 #[test]
-fn diff_rows_are_deterministic() {
+fn diff_rows_are_deterministic() -> anyhow::Result<()> {
     let from = sample_lang_report();
     let to = LangReport {
         rows: vec![
@@ -338,15 +334,16 @@ fn diff_rows_are_deterministic() {
     };
     let rows1 = compute_diff_rows(&from, &to);
     let rows2 = compute_diff_rows(&from, &to);
-    let json1 = serde_json::to_string(&rows1).expect("operation must succeed");
-    let json2 = serde_json::to_string(&rows2).expect("operation must succeed");
+    let json1 = serde_json::to_string(&rows1)?;
+    let json2 = serde_json::to_string(&rows2)?;
     assert_eq!(json1, json2, "diff rows not deterministic");
+    Ok(())
 }
 
 // -- 9. compute_diff_totals is deterministic --
 
 #[test]
-fn diff_totals_are_deterministic() {
+fn diff_totals_are_deterministic() -> anyhow::Result<()> {
     let rows = vec![
         DiffRow {
             lang: "Rust".into(),
@@ -387,9 +384,10 @@ fn diff_totals_are_deterministic() {
     ];
     let t1 = compute_diff_totals(&rows);
     let t2 = compute_diff_totals(&rows);
-    let json1 = serde_json::to_string(&t1).expect("operation must succeed");
-    let json2 = serde_json::to_string(&t2).expect("operation must succeed");
+    let json1 = serde_json::to_string(&t1)?;
+    let json2 = serde_json::to_string(&t2)?;
     assert_eq!(json1, json2, "diff totals not deterministic");
+    Ok(())
 }
 
 // -- 10. render_diff_md is deterministic --
@@ -423,7 +421,7 @@ fn diff_md_rendering_is_deterministic() {
 // -- 11. Empty report rendering --
 
 #[test]
-fn empty_lang_report_md_is_byte_stable() {
+fn empty_lang_report_md_is_byte_stable() -> anyhow::Result<()> {
     let report = LangReport {
         rows: vec![],
         total: Totals {
@@ -441,18 +439,17 @@ fn empty_lang_report_md_is_byte_stable() {
     let global = default_scan_options();
     let args = lang_args_md();
     let mut buf1 = Vec::new();
-    tokmd_format::write_lang_report_to(&mut buf1, &report, &global, &args)
-        .expect("operation must succeed");
+    tokmd_format::write_lang_report_to(&mut buf1, &report, &global, &args)?;
     let mut buf2 = Vec::new();
-    tokmd_format::write_lang_report_to(&mut buf2, &report, &global, &args)
-        .expect("operation must succeed");
+    tokmd_format::write_lang_report_to(&mut buf2, &report, &global, &args)?;
     assert_eq!(buf1, buf2);
+    Ok(())
 }
 
 // -- 12. Single row report --
 
 #[test]
-fn single_row_lang_report_is_stable() {
+fn single_row_lang_report_is_stable() -> anyhow::Result<()> {
     let report = LangReport {
         rows: vec![sample_lang_row("Rust", 1000)],
         total: Totals {
@@ -470,12 +467,11 @@ fn single_row_lang_report_is_stable() {
     let global = default_scan_options();
     let args = lang_args_md();
     let mut buf1 = Vec::new();
-    tokmd_format::write_lang_report_to(&mut buf1, &report, &global, &args)
-        .expect("operation must succeed");
+    tokmd_format::write_lang_report_to(&mut buf1, &report, &global, &args)?;
     let mut buf2 = Vec::new();
-    tokmd_format::write_lang_report_to(&mut buf2, &report, &global, &args)
-        .expect("operation must succeed");
+    tokmd_format::write_lang_report_to(&mut buf2, &report, &global, &args)?;
     assert_eq!(buf1, buf2);
+    Ok(())
 }
 
 // -- 13. Diff with no changes produces no rows --
@@ -495,44 +491,45 @@ fn diff_no_changes_produces_empty_deterministic() {
 // -- 14. CSV header order is deterministic --
 
 #[test]
-fn csv_header_order_is_deterministic() {
+fn csv_header_order_is_deterministic() -> anyhow::Result<()> {
     let data = sample_export_data();
     let args = export_args_csv();
     let mut buf = Vec::new();
-    tokmd_format::write_export_csv_to(&mut buf, &data, &args).expect("operation must succeed");
-    let csv_str = String::from_utf8(buf).expect("output must be valid UTF-8");
+    tokmd_format::write_export_csv_to(&mut buf, &data, &args)?;
+    let csv_str = String::from_utf8(buf).context("output must be valid UTF-8")?;
     let header = csv_str
         .lines()
         .next()
-        .expect("output must have at least one line");
+        .context("output must have at least one line")?;
     assert_eq!(
         header,
         "path,module,lang,kind,code,comments,blanks,lines,bytes,tokens"
     );
+    Ok(())
 }
 
 // -- 15. Repeated formatting 100 times --
 
 #[test]
-fn repeated_md_formatting_100_times_is_stable() {
+fn repeated_md_formatting_100_times_is_stable() -> anyhow::Result<()> {
     let report = sample_lang_report();
     let global = default_scan_options();
     let args = lang_args_md();
     let outputs: Vec<Vec<u8>> = (0..100)
         .map(|_| {
             let mut buf = Vec::new();
-            tokmd_format::write_lang_report_to(&mut buf, &report, &global, &args)
-                .expect("operation must succeed");
-            buf
+            tokmd_format::write_lang_report_to(&mut buf, &report, &global, &args)?;
+            Ok(buf)
         })
-        .collect();
+        .collect::<anyhow::Result<_>>()?;
     assert!(outputs.windows(2).all(|w| w[0] == w[1]));
+    Ok(())
 }
 
 // -- 16. Markdown contains no HashMap-order artifacts --
 
 #[test]
-fn markdown_rows_maintain_input_order() {
+fn markdown_rows_maintain_input_order() -> anyhow::Result<()> {
     let report = LangReport {
         rows: vec![
             sample_lang_row("Rust", 500),
@@ -554,47 +551,47 @@ fn markdown_rows_maintain_input_order() {
     let global = default_scan_options();
     let args = lang_args_md();
     let mut buf = Vec::new();
-    tokmd_format::write_lang_report_to(&mut buf, &report, &global, &args)
-        .expect("operation must succeed");
-    let output = String::from_utf8(buf).expect("output must be valid UTF-8");
+    tokmd_format::write_lang_report_to(&mut buf, &report, &global, &args)?;
+    let output = String::from_utf8(buf).context("output must be valid UTF-8")?;
     let lines: Vec<&str> = output.lines().collect();
     assert!(lines.len() >= 6);
     assert!(lines[2].contains("Rust"));
     assert!(lines[3].contains("Python"));
     assert!(lines[4].contains("Go"));
+    Ok(())
 }
 
 // -- 17. TSV rows maintain input order --
 
 #[test]
-fn tsv_rows_maintain_input_order() {
+fn tsv_rows_maintain_input_order() -> anyhow::Result<()> {
     let report = sample_lang_report();
     let global = default_scan_options();
     let args = lang_args_tsv();
     let mut buf = Vec::new();
-    tokmd_format::write_lang_report_to(&mut buf, &report, &global, &args)
-        .expect("operation must succeed");
-    let output = String::from_utf8(buf).expect("output must be valid UTF-8");
+    tokmd_format::write_lang_report_to(&mut buf, &report, &global, &args)?;
+    let output = String::from_utf8(buf).context("output must be valid UTF-8")?;
     let lines: Vec<&str> = output.lines().collect();
     assert!(lines[1].starts_with("Rust"));
     assert!(lines[2].starts_with("Python"));
     assert!(lines[3].starts_with("Go"));
+    Ok(())
 }
 
 // -- 18. Module TSV row order stability --
 
 #[test]
-fn module_tsv_rows_maintain_input_order() {
+fn module_tsv_rows_maintain_input_order() -> anyhow::Result<()> {
     let report = sample_module_report();
     let global = default_scan_options();
     let args = module_args_tsv();
     let mut buf = Vec::new();
-    tokmd_format::write_module_report_to(&mut buf, &report, &global, &args)
-        .expect("operation must succeed");
-    let output = String::from_utf8(buf).expect("output must be valid UTF-8");
+    tokmd_format::write_module_report_to(&mut buf, &report, &global, &args)?;
+    let output = String::from_utf8(buf).context("output must be valid UTF-8")?;
     let lines: Vec<&str> = output.lines().collect();
     assert!(lines[1].starts_with("crates/tokmd"));
     assert!(lines[2].starts_with("src"));
+    Ok(())
 }
 
 // -- Property tests --

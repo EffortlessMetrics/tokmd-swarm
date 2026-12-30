@@ -8,6 +8,7 @@
 
 mod common;
 
+use anyhow::Context as _;
 use std::path::PathBuf;
 
 use tokmd_format::{
@@ -180,39 +181,37 @@ fn sample_file_row(path: &str, lang: &str, code: usize) -> FileRow {
     }
 }
 
-fn render_lang(report: &LangReport, format: TableFormat) -> String {
+fn render_lang(report: &LangReport, format: TableFormat) -> anyhow::Result<String> {
     let mut buf = Vec::new();
-    write_lang_report_to(&mut buf, report, &globals(), &lang_args(format))
-        .expect("operation must succeed");
-    String::from_utf8(buf).expect("output must be valid UTF-8")
+    write_lang_report_to(&mut buf, report, &globals(), &lang_args(format))?;
+    String::from_utf8(buf).context("output must be valid UTF-8")
 }
 
-fn render_module(report: &ModuleReport, format: TableFormat) -> String {
+fn render_module(report: &ModuleReport, format: TableFormat) -> anyhow::Result<String> {
     let mut buf = Vec::new();
-    write_module_report_to(&mut buf, report, &globals(), &module_args(format))
-        .expect("operation must succeed");
-    String::from_utf8(buf).expect("output must be valid UTF-8")
+    write_module_report_to(&mut buf, report, &globals(), &module_args(format))?;
+    String::from_utf8(buf).context("output must be valid UTF-8")
 }
 
-fn render_export_csv(data: &ExportData) -> String {
+fn render_export_csv(data: &ExportData) -> anyhow::Result<String> {
     let args = export_args(ExportFormat::Csv);
     let mut buf = Vec::new();
-    write_export_csv_to(&mut buf, data, &args).expect("operation must succeed");
-    String::from_utf8(buf).expect("output must be valid UTF-8")
+    write_export_csv_to(&mut buf, data, &args)?;
+    String::from_utf8(buf).context("output must be valid UTF-8")
 }
 
-fn render_export_jsonl(data: &ExportData) -> String {
+fn render_export_jsonl(data: &ExportData) -> anyhow::Result<String> {
     let args = export_args(ExportFormat::Jsonl);
     let mut buf = Vec::new();
-    write_export_jsonl_to(&mut buf, data, &globals(), &args).expect("operation must succeed");
-    String::from_utf8(buf).expect("output must be valid UTF-8")
+    write_export_jsonl_to(&mut buf, data, &globals(), &args)?;
+    String::from_utf8(buf).context("output must be valid UTF-8")
 }
 
-fn render_export_json(data: &ExportData) -> String {
+fn render_export_json(data: &ExportData) -> anyhow::Result<String> {
     let args = export_args(ExportFormat::Json);
     let mut buf = Vec::new();
-    write_export_json_to(&mut buf, data, &globals(), &args).expect("operation must succeed");
-    String::from_utf8(buf).expect("output must be valid UTF-8")
+    write_export_json_to(&mut buf, data, &globals(), &args)?;
+    String::from_utf8(buf).context("output must be valid UTF-8")
 }
 
 // ============================================================================
@@ -220,34 +219,38 @@ fn render_export_json(data: &ExportData) -> String {
 // ============================================================================
 
 #[test]
-fn snapshot_lang_md_multi_row() {
+fn snapshot_lang_md_multi_row() -> anyhow::Result<()> {
     let report = lang_report(vec![rust_row(1000), python_row(500), toml_row(100)], true);
-    insta::assert_snapshot!(render_lang(&report, TableFormat::Md));
+    insta::assert_snapshot!(render_lang(&report, TableFormat::Md)?);
+    Ok(())
 }
 
 #[test]
-fn snapshot_lang_md_single_row() {
+fn snapshot_lang_md_single_row() -> anyhow::Result<()> {
     let report = lang_report(vec![rust_row(42)], true);
-    insta::assert_snapshot!(render_lang(&report, TableFormat::Md));
+    insta::assert_snapshot!(render_lang(&report, TableFormat::Md)?);
+    Ok(())
 }
 
 #[test]
-fn snapshot_lang_md_without_files() {
+fn snapshot_lang_md_without_files() -> anyhow::Result<()> {
     let report = lang_report(vec![rust_row(300), toml_row(50)], false);
     let mut args = lang_args(TableFormat::Md);
     args.files = false;
     let mut buf = Vec::new();
-    write_lang_report_to(&mut buf, &report, &globals(), &args).expect("operation must succeed");
+    write_lang_report_to(&mut buf, &report, &globals(), &args)?;
     insta::assert_snapshot!(String::from_utf8(buf).expect("output must be valid UTF-8"));
+    Ok(())
 }
 
 #[test]
-fn lang_md_empty_rows() {
+fn lang_md_empty_rows() -> anyhow::Result<()> {
     let report = lang_report(vec![], true);
-    let output = render_lang(&report, TableFormat::Md);
+    let output = render_lang(&report, TableFormat::Md)?;
     assert!(output.contains("|Lang|"));
     assert!(output.contains("**Total**"));
     assert!(!output.is_empty());
+    Ok(())
 }
 
 // ============================================================================
@@ -255,47 +258,52 @@ fn lang_md_empty_rows() {
 // ============================================================================
 
 #[test]
-fn snapshot_lang_tsv_multi_row() {
+fn snapshot_lang_tsv_multi_row() -> anyhow::Result<()> {
     let report = lang_report(vec![rust_row(800), python_row(200)], true);
-    insta::assert_snapshot!(render_lang(&report, TableFormat::Tsv));
+    insta::assert_snapshot!(render_lang(&report, TableFormat::Tsv)?);
+    Ok(())
 }
 
 #[test]
-fn lang_tsv_has_tab_separated_header() {
+fn lang_tsv_has_tab_separated_header() -> anyhow::Result<()> {
     let report = lang_report(vec![rust_row(100)], true);
-    let output = render_lang(&report, TableFormat::Tsv);
+    let output = render_lang(&report, TableFormat::Tsv)?;
     let first_line = output
         .lines()
         .next()
-        .expect("output must have at least one line");
+        .context("output must have at least one line")?;
     assert!(first_line.contains('\t'));
     assert!(first_line.contains("Lang"));
     assert!(first_line.contains("Code"));
+    Ok(())
 }
 
 #[test]
-fn lang_tsv_empty_rows() {
+fn lang_tsv_empty_rows() -> anyhow::Result<()> {
     let report = lang_report(vec![], false);
-    let output = render_lang(&report, TableFormat::Tsv);
+    let output = render_lang(&report, TableFormat::Tsv)?;
     assert!(output.contains("Lang\tCode\t"));
     assert!(output.contains("Total\t0\t"));
+    Ok(())
 }
 
 #[test]
-fn snapshot_module_tsv_multi_row() {
+fn snapshot_module_tsv_multi_row() -> anyhow::Result<()> {
     let report = module_report(vec![
         sample_module_row("src/core", 600),
         sample_module_row("src/utils", 200),
     ]);
-    insta::assert_snapshot!(render_module(&report, TableFormat::Tsv));
+    insta::assert_snapshot!(render_module(&report, TableFormat::Tsv)?);
+    Ok(())
 }
 
 #[test]
-fn module_tsv_empty_rows() {
+fn module_tsv_empty_rows() -> anyhow::Result<()> {
     let report = module_report(vec![]);
-    let output = render_module(&report, TableFormat::Tsv);
+    let output = render_module(&report, TableFormat::Tsv)?;
     assert!(output.contains("Module\tCode\t"));
     assert!(output.contains("Total\t0\t"));
+    Ok(())
 }
 
 // ============================================================================
@@ -303,41 +311,59 @@ fn module_tsv_empty_rows() {
 // ============================================================================
 
 #[test]
-fn lang_json_valid_and_has_schema_version() {
+fn lang_json_valid_and_has_schema_version() -> anyhow::Result<()> {
     let report = lang_report(vec![rust_row(500)], true);
-    let output = render_lang(&report, TableFormat::Json);
-    let v: serde_json::Value = serde_json::from_str(output.trim()).expect("must parse valid JSON");
+    let output = render_lang(&report, TableFormat::Json)?;
+    let v: serde_json::Value =
+        serde_json::from_str(output.trim()).context("must parse valid JSON")?;
     assert!(v.get("schema_version").is_some());
     assert_eq!(v["mode"], "lang");
+    Ok(())
 }
 
 #[test]
-fn snapshot_lang_json_single_row() {
+fn snapshot_lang_json_single_row() -> anyhow::Result<()> {
     let report = lang_report(vec![rust_row(250)], true);
-    let output = render_lang(&report, TableFormat::Json);
+    let output = render_lang(&report, TableFormat::Json)?;
     let mut v: serde_json::Value =
-        serde_json::from_str(output.trim()).expect("must parse valid JSON");
-    v["generated_at_ms"] = serde_json::json!(0);
-    v["tool"]["version"] = serde_json::json!("0.0.0-test");
+        serde_json::from_str(output.trim()).context("must parse valid JSON")?;
+    let time = v
+        .get_mut("generated_at_ms")
+        .filter(|t| t.is_u64())
+        .context("missing unsigned generation time")?;
+    *time = serde_json::json!(0);
+    let version = v
+        .pointer_mut("/tool/version")
+        .filter(|v| v.is_string())
+        .context("missing tool version string")?;
+    *version = serde_json::json!("0.0.0-test");
     insta::assert_json_snapshot!(v);
+    Ok(())
 }
 
 #[test]
-fn module_json_valid_and_has_schema_version() {
+fn module_json_valid_and_has_schema_version() -> anyhow::Result<()> {
     let report = module_report(vec![sample_module_row("src", 300)]);
-    let output = render_module(&report, TableFormat::Json);
-    let v: serde_json::Value = serde_json::from_str(output.trim()).expect("must parse valid JSON");
+    let output = render_module(&report, TableFormat::Json)?;
+    let v: serde_json::Value =
+        serde_json::from_str(output.trim()).context("must parse valid JSON")?;
     assert!(v.get("schema_version").is_some());
     assert_eq!(v["mode"], "module");
+    Ok(())
 }
 
 #[test]
-fn lang_json_empty_rows() {
+fn lang_json_empty_rows() -> anyhow::Result<()> {
     let report = lang_report(vec![], true);
-    let output = render_lang(&report, TableFormat::Json);
-    let v: serde_json::Value = serde_json::from_str(output.trim()).expect("must parse valid JSON");
-    let rows = v["rows"].as_array().expect("must be a JSON array");
+    let output = render_lang(&report, TableFormat::Json)?;
+    let v: serde_json::Value =
+        serde_json::from_str(output.trim()).context("must parse valid JSON")?;
+    let rows = v
+        .get("rows")
+        .and_then(serde_json::Value::as_array)
+        .context("must be a JSON array")?;
     assert!(rows.is_empty());
+    Ok(())
 }
 
 // ============================================================================
@@ -345,28 +371,32 @@ fn lang_json_empty_rows() {
 // ============================================================================
 
 #[test]
-fn snapshot_export_jsonl_multi_file() {
+fn snapshot_export_jsonl_multi_file() -> anyhow::Result<()> {
     let data = export_data(vec![
         sample_file_row("src/lib.rs", "Rust", 400),
         sample_file_row("src/utils.rs", "Rust", 150),
     ]);
-    let output = render_export_jsonl(&data);
+    let output = render_export_jsonl(&data)?;
     // Stabilise dynamic fields
     let lines: Vec<&str> = output.lines().collect();
     assert!(lines.len() >= 3, "meta + 2 rows");
-    let meta: serde_json::Value = serde_json::from_str(lines[0]).expect("operation must succeed");
+    let meta: serde_json::Value =
+        serde_json::from_str(lines.first().copied().context("missing output line")?)?;
     assert_eq!(meta["type"], "meta");
-    let row1: serde_json::Value = serde_json::from_str(lines[1]).expect("operation must succeed");
+    let row1: serde_json::Value =
+        serde_json::from_str(lines.get(1).copied().context("missing output line")?)?;
     assert_eq!(row1["type"], "row");
+    Ok(())
 }
 
 #[test]
-fn export_jsonl_empty_rows() {
+fn export_jsonl_empty_rows() -> anyhow::Result<()> {
     let data = export_data(vec![]);
-    let output = render_export_jsonl(&data);
+    let output = render_export_jsonl(&data)?;
     let lines: Vec<&str> = output.lines().collect();
     // Only meta line when no rows
     assert_eq!(lines.len(), 1, "only meta line for empty export");
+    Ok(())
 }
 
 // ============================================================================
@@ -374,35 +404,38 @@ fn export_jsonl_empty_rows() {
 // ============================================================================
 
 #[test]
-fn snapshot_export_csv_multi_file() {
+fn snapshot_export_csv_multi_file() -> anyhow::Result<()> {
     let data = export_data(vec![
         sample_file_row("src/main.rs", "Rust", 300),
         sample_file_row("tests/test.rs", "Rust", 100),
     ]);
-    insta::assert_snapshot!(render_export_csv(&data));
+    insta::assert_snapshot!(render_export_csv(&data)?);
+    Ok(())
 }
 
 #[test]
-fn export_csv_has_correct_header() {
+fn export_csv_has_correct_header() -> anyhow::Result<()> {
     let data = export_data(vec![sample_file_row("a.rs", "Rust", 10)]);
-    let output = render_export_csv(&data);
+    let output = render_export_csv(&data)?;
     let header = output
         .lines()
         .next()
-        .expect("output must have at least one line");
+        .context("output must have at least one line")?;
     assert!(header.contains("path"));
     assert!(header.contains("module"));
     assert!(header.contains("lang"));
     assert!(header.contains("code"));
     assert!(header.contains("tokens"));
+    Ok(())
 }
 
 #[test]
-fn export_csv_empty_rows() {
+fn export_csv_empty_rows() -> anyhow::Result<()> {
     let data = export_data(vec![]);
-    let output = render_export_csv(&data);
+    let output = render_export_csv(&data)?;
     let lines: Vec<&str> = output.lines().collect();
     assert_eq!(lines.len(), 1, "only header for empty CSV");
+    Ok(())
 }
 
 // ============================================================================
@@ -410,14 +443,19 @@ fn export_csv_empty_rows() {
 // ============================================================================
 
 #[test]
-fn export_json_valid_with_meta() {
+fn export_json_valid_with_meta() -> anyhow::Result<()> {
     let data = export_data(vec![sample_file_row("src/lib.rs", "Rust", 200)]);
-    let output = render_export_json(&data);
-    let v: serde_json::Value = serde_json::from_str(output.trim()).expect("must parse valid JSON");
+    let output = render_export_json(&data)?;
+    let v: serde_json::Value =
+        serde_json::from_str(output.trim()).context("must parse valid JSON")?;
     assert!(v.get("schema_version").is_some());
     assert_eq!(v["mode"], "export");
-    let rows = v["rows"].as_array().expect("must be a JSON array");
+    let rows = v
+        .get("rows")
+        .and_then(serde_json::Value::as_array)
+        .context("must be a JSON array")?;
     assert_eq!(rows.len(), 1);
+    Ok(())
 }
 
 // ============================================================================
@@ -444,7 +482,7 @@ fn snapshot_cyclonedx_multi_file() -> Result<(), Box<dyn std::error::Error>> {
 }
 
 #[test]
-fn cyclonedx_empty_rows() {
+fn cyclonedx_empty_rows() -> anyhow::Result<()> {
     let data = export_data(vec![]);
     let mut buf = Vec::new();
     write_export_cyclonedx_with_options(
@@ -453,12 +491,16 @@ fn cyclonedx_empty_rows() {
         RedactMode::None,
         Some("urn:uuid:00000000-0000-0000-0000-000000000000".into()),
         Some("2024-01-01T00:00:00Z".into()),
-    )
-    .expect("operation must succeed");
-    let output = String::from_utf8(buf).expect("output must be valid UTF-8");
-    let v: serde_json::Value = serde_json::from_str(output.trim()).expect("must parse valid JSON");
-    let components = v["components"].as_array().expect("must be a JSON array");
+    )?;
+    let output = String::from_utf8(buf).context("output must be valid UTF-8")?;
+    let v: serde_json::Value =
+        serde_json::from_str(output.trim()).context("must parse valid JSON")?;
+    let components = v
+        .get("components")
+        .and_then(serde_json::Value::as_array)
+        .context("must be a JSON array")?;
     assert!(components.is_empty());
+    Ok(())
 }
 
 // ============================================================================
@@ -500,15 +542,16 @@ fn diff_md_empty_rows() {
 }
 
 #[test]
-fn diff_json_receipt_has_schema_version() {
+fn diff_json_receipt_has_schema_version() -> anyhow::Result<()> {
     let from = lang_report(vec![rust_row(100)], true);
     let to = lang_report(vec![rust_row(200)], true);
     let rows = compute_diff_rows(&from, &to);
     let totals = compute_diff_totals(&rows);
     let receipt = create_diff_receipt("v1", "v2", rows, totals);
-    let json = serde_json::to_string(&receipt).expect("operation must succeed");
-    let v: serde_json::Value = serde_json::from_str(&json).expect("must parse valid JSON");
+    let json = serde_json::to_string(&receipt)?;
+    let v: serde_json::Value = serde_json::from_str(&json).context("must parse valid JSON")?;
     assert!(v.get("schema_version").is_some());
+    Ok(())
 }
 
 // ============================================================================
@@ -516,49 +559,54 @@ fn diff_json_receipt_has_schema_version() {
 // ============================================================================
 
 #[test]
-fn determinism_lang_md() {
+fn determinism_lang_md() -> anyhow::Result<()> {
     let report = lang_report(vec![rust_row(500), python_row(200)], true);
-    let a = render_lang(&report, TableFormat::Md);
-    let b = render_lang(&report, TableFormat::Md);
+    let a = render_lang(&report, TableFormat::Md)?;
+    let b = render_lang(&report, TableFormat::Md)?;
     assert_eq!(a, b);
+    Ok(())
 }
 
 #[test]
-fn determinism_lang_tsv() {
+fn determinism_lang_tsv() -> anyhow::Result<()> {
     let report = lang_report(vec![rust_row(500), python_row(200)], false);
-    let a = render_lang(&report, TableFormat::Tsv);
-    let b = render_lang(&report, TableFormat::Tsv);
+    let a = render_lang(&report, TableFormat::Tsv)?;
+    let b = render_lang(&report, TableFormat::Tsv)?;
     assert_eq!(a, b);
+    Ok(())
 }
 
 #[test]
-fn determinism_module_md() {
+fn determinism_module_md() -> anyhow::Result<()> {
     let report = module_report(vec![
         sample_module_row("src/a", 300),
         sample_module_row("src/b", 100),
     ]);
-    let a = render_module(&report, TableFormat::Md);
-    let b = render_module(&report, TableFormat::Md);
+    let a = render_module(&report, TableFormat::Md)?;
+    let b = render_module(&report, TableFormat::Md)?;
     assert_eq!(a, b);
+    Ok(())
 }
 
 #[test]
-fn determinism_module_tsv() {
+fn determinism_module_tsv() -> anyhow::Result<()> {
     let report = module_report(vec![sample_module_row("src", 50)]);
-    let a = render_module(&report, TableFormat::Tsv);
-    let b = render_module(&report, TableFormat::Tsv);
+    let a = render_module(&report, TableFormat::Tsv)?;
+    let b = render_module(&report, TableFormat::Tsv)?;
     assert_eq!(a, b);
+    Ok(())
 }
 
 #[test]
-fn determinism_export_csv() {
+fn determinism_export_csv() -> anyhow::Result<()> {
     let data = export_data(vec![
         sample_file_row("a.rs", "Rust", 50),
         sample_file_row("b.py", "Python", 30),
     ]);
-    let a = render_export_csv(&data);
-    let b = render_export_csv(&data);
+    let a = render_export_csv(&data)?;
+    let b = render_export_csv(&data)?;
     assert_eq!(a, b);
+    Ok(())
 }
 
 #[test]
@@ -577,27 +625,31 @@ fn determinism_diff_md() {
 // ============================================================================
 
 #[test]
-fn nonzero_length_lang_md() {
+fn nonzero_length_lang_md() -> anyhow::Result<()> {
     let report = lang_report(vec![rust_row(1)], true);
-    assert!(!render_lang(&report, TableFormat::Md).is_empty());
+    assert!(!render_lang(&report, TableFormat::Md)?.is_empty());
+    Ok(())
 }
 
 #[test]
-fn nonzero_length_lang_tsv() {
+fn nonzero_length_lang_tsv() -> anyhow::Result<()> {
     let report = lang_report(vec![rust_row(1)], false);
-    assert!(!render_lang(&report, TableFormat::Tsv).is_empty());
+    assert!(!render_lang(&report, TableFormat::Tsv)?.is_empty());
+    Ok(())
 }
 
 #[test]
-fn nonzero_length_module_md() {
+fn nonzero_length_module_md() -> anyhow::Result<()> {
     let report = module_report(vec![sample_module_row("x", 1)]);
-    assert!(!render_module(&report, TableFormat::Md).is_empty());
+    assert!(!render_module(&report, TableFormat::Md)?.is_empty());
+    Ok(())
 }
 
 #[test]
-fn nonzero_length_export_csv() {
+fn nonzero_length_export_csv() -> anyhow::Result<()> {
     let data = export_data(vec![sample_file_row("f.rs", "Rust", 1)]);
-    assert!(!render_export_csv(&data).is_empty());
+    assert!(!render_export_csv(&data)?.is_empty());
+    Ok(())
 }
 
 // ============================================================================
@@ -605,14 +657,15 @@ fn nonzero_length_export_csv() {
 // ============================================================================
 
 #[test]
-fn lang_md_rows_descending_code_order() {
+fn lang_md_rows_descending_code_order() -> anyhow::Result<()> {
     // Input deliberately out of order
     let report = lang_report(vec![toml_row(50), rust_row(1000), python_row(300)], true);
-    let output = render_lang(&report, TableFormat::Md);
+    let output = render_lang(&report, TableFormat::Md)?;
     // Rows come in input order (pre-sorted by caller), verify data is present
     assert!(output.contains("|TOML|"));
     assert!(output.contains("|Rust|"));
     assert!(output.contains("|Python|"));
+    Ok(())
 }
 
 #[test]
@@ -629,7 +682,7 @@ fn diff_rows_alphabetical_by_language() {
 // ============================================================================
 
 #[test]
-fn special_chars_lang_name_md() {
+fn special_chars_lang_name_md() -> anyhow::Result<()> {
     let row = LangRow {
         lang: "C++".into(),
         code: 100,
@@ -640,12 +693,13 @@ fn special_chars_lang_name_md() {
         avg_lines: 24,
     };
     let report = lang_report(vec![row], true);
-    let output = render_lang(&report, TableFormat::Md);
+    let output = render_lang(&report, TableFormat::Md)?;
     assert!(output.contains("|C++|100|"));
+    Ok(())
 }
 
 #[test]
-fn special_chars_lang_name_tsv() {
+fn special_chars_lang_name_tsv() -> anyhow::Result<()> {
     let row = LangRow {
         lang: "C#".into(),
         code: 77,
@@ -656,12 +710,13 @@ fn special_chars_lang_name_tsv() {
         avg_lines: 30,
     };
     let report = lang_report(vec![row], false);
-    let output = render_lang(&report, TableFormat::Tsv);
+    let output = render_lang(&report, TableFormat::Tsv)?;
     assert!(output.contains("C#\t77\t"));
+    Ok(())
 }
 
 #[test]
-fn special_chars_path_csv() {
+fn special_chars_path_csv() -> anyhow::Result<()> {
     let row = FileRow {
         path: "src/my module (v2)/lib.rs".into(),
         module: "src/my module (v2)".into(),
@@ -675,12 +730,13 @@ fn special_chars_path_csv() {
         tokens: 20,
     };
     let data = export_data(vec![row]);
-    let output = render_export_csv(&data);
+    let output = render_export_csv(&data)?;
     assert!(output.contains("my module (v2)"));
+    Ok(())
 }
 
 #[test]
-fn special_chars_unicode_lang_json() {
+fn special_chars_unicode_lang_json() -> anyhow::Result<()> {
     let row = LangRow {
         lang: "日本語".into(),
         code: 50,
@@ -691,12 +747,18 @@ fn special_chars_unicode_lang_json() {
         avg_lines: 60,
     };
     let report = lang_report(vec![row], true);
-    let output = render_lang(&report, TableFormat::Json);
-    let v: serde_json::Value = serde_json::from_str(output.trim()).expect("must parse valid JSON");
-    let lang = v["rows"][0]["lang"]
-        .as_str()
-        .expect("must be a JSON string");
+    let output = render_lang(&report, TableFormat::Json)?;
+    let v: serde_json::Value =
+        serde_json::from_str(output.trim()).context("must parse valid JSON")?;
+    let lang = v
+        .get("rows")
+        .and_then(serde_json::Value::as_array)
+        .and_then(|rows| rows.first())
+        .and_then(|row| row.get("lang"))
+        .and_then(serde_json::Value::as_str)
+        .context("must be a JSON string")?;
     assert_eq!(lang, "日本語");
+    Ok(())
 }
 
 // ============================================================================
@@ -704,23 +766,25 @@ fn special_chars_unicode_lang_json() {
 // ============================================================================
 
 #[test]
-fn snapshot_lang_md_top1() {
+fn snapshot_lang_md_top1() -> anyhow::Result<()> {
     let mut report = lang_report(vec![rust_row(1000), python_row(500), toml_row(100)], true);
     report.top = 1;
     let mut args = lang_args(TableFormat::Md);
     args.top = 1;
     let mut buf = Vec::new();
-    write_lang_report_to(&mut buf, &report, &globals(), &args).expect("operation must succeed");
+    write_lang_report_to(&mut buf, &report, &globals(), &args)?;
     insta::assert_snapshot!(String::from_utf8(buf).expect("output must be valid UTF-8"));
+    Ok(())
 }
 
 #[test]
-fn lang_md_top0_shows_all() {
+fn lang_md_top0_shows_all() -> anyhow::Result<()> {
     let report = lang_report(vec![rust_row(1000), python_row(500), toml_row(100)], true);
-    let output = render_lang(&report, TableFormat::Md);
+    let output = render_lang(&report, TableFormat::Md)?;
     assert!(output.contains("|Rust|"));
     assert!(output.contains("|Python|"));
     assert!(output.contains("|TOML|"));
+    Ok(())
 }
 
 // ============================================================================
@@ -728,7 +792,7 @@ fn lang_md_top0_shows_all() {
 // ============================================================================
 
 #[test]
-fn children_mode_collapse_vs_separate_lang_md() {
+fn children_mode_collapse_vs_separate_lang_md() -> anyhow::Result<()> {
     let rows = vec![rust_row(500)];
     let mut report_collapse = lang_report(rows.clone(), true);
     report_collapse.children = ChildrenMode::Collapse;
@@ -736,34 +800,39 @@ fn children_mode_collapse_vs_separate_lang_md() {
     let mut report_separate = lang_report(rows, true);
     report_separate.children = ChildrenMode::Separate;
 
-    let out_c = render_lang(&report_collapse, TableFormat::Md);
-    let out_s = render_lang(&report_separate, TableFormat::Md);
+    let out_c = render_lang(&report_collapse, TableFormat::Md)?;
+    let out_s = render_lang(&report_separate, TableFormat::Md)?;
     // Both render the same rows, but the report metadata differs
     assert!(!out_c.is_empty());
     assert!(!out_s.is_empty());
+    Ok(())
 }
 
 #[test]
-fn children_mode_in_json_envelope() {
+fn children_mode_in_json_envelope() -> anyhow::Result<()> {
     let rows = vec![rust_row(100)];
     let mut report = lang_report(rows, true);
     report.children = ChildrenMode::Separate;
-    let output = render_lang(&report, TableFormat::Json);
-    let v: serde_json::Value = serde_json::from_str(output.trim()).expect("must parse valid JSON");
+    let output = render_lang(&report, TableFormat::Json)?;
+    let v: serde_json::Value =
+        serde_json::from_str(output.trim()).context("must parse valid JSON")?;
     assert_eq!(v["args"]["children"], "separate");
+    Ok(())
 }
 
 #[test]
-fn children_include_mode_in_module_json() {
+fn children_include_mode_in_module_json() -> anyhow::Result<()> {
     let mut report = module_report(vec![sample_module_row("src", 100)]);
     report.children = ChildIncludeMode::ParentsOnly;
     let mut args = module_args(TableFormat::Json);
     args.children = ChildIncludeMode::ParentsOnly;
     let mut buf = Vec::new();
-    write_module_report_to(&mut buf, &report, &globals(), &args).expect("operation must succeed");
-    let output = String::from_utf8(buf).expect("output must be valid UTF-8");
-    let v: serde_json::Value = serde_json::from_str(output.trim()).expect("must parse valid JSON");
+    write_module_report_to(&mut buf, &report, &globals(), &args)?;
+    let output = String::from_utf8(buf).context("output must be valid UTF-8")?;
+    let v: serde_json::Value =
+        serde_json::from_str(output.trim()).context("must parse valid JSON")?;
     assert_eq!(v["args"]["children"], "parents-only");
+    Ok(())
 }
 
 // ============================================================================
@@ -771,21 +840,23 @@ fn children_include_mode_in_module_json() {
 // ============================================================================
 
 #[test]
-fn snapshot_module_md_multi_row() {
+fn snapshot_module_md_multi_row() -> anyhow::Result<()> {
     let report = module_report(vec![
         sample_module_row("src/core", 800),
         sample_module_row("src/utils", 300),
         sample_module_row("tests", 100),
     ]);
-    insta::assert_snapshot!(render_module(&report, TableFormat::Md));
+    insta::assert_snapshot!(render_module(&report, TableFormat::Md)?);
+    Ok(())
 }
 
 #[test]
-fn module_md_empty_rows() {
+fn module_md_empty_rows() -> anyhow::Result<()> {
     let report = module_report(vec![]);
-    let output = render_module(&report, TableFormat::Md);
+    let output = render_module(&report, TableFormat::Md)?;
     assert!(output.contains("|Module|"));
     assert!(output.contains("**Total**"));
+    Ok(())
 }
 
 // ============================================================================
@@ -793,11 +864,12 @@ fn module_md_empty_rows() {
 // ============================================================================
 
 #[test]
-fn export_jsonl_single_file_row_count() {
+fn export_jsonl_single_file_row_count() -> anyhow::Result<()> {
     let data = export_data(vec![sample_file_row("src/lib.rs", "Rust", 100)]);
-    let output = render_export_jsonl(&data);
+    let output = render_export_jsonl(&data)?;
     let lines: Vec<&str> = output.lines().collect();
     assert_eq!(lines.len(), 2, "meta + 1 row");
+    Ok(())
 }
 
 // ============================================================================
@@ -805,16 +877,17 @@ fn export_jsonl_single_file_row_count() {
 // ============================================================================
 
 #[test]
-fn diff_language_removed() {
+fn diff_language_removed() -> anyhow::Result<()> {
     let from = lang_report(vec![rust_row(500), python_row(200)], true);
     let to = lang_report(vec![rust_row(600)], true);
     let rows = compute_diff_rows(&from, &to);
     let python_row = rows
         .iter()
         .find(|r| r.lang == "Python")
-        .expect("operation must succeed");
+        .context("expected match")?;
     assert_eq!(python_row.new_code, 0);
     assert!(python_row.delta_code < 0);
+    Ok(())
 }
 
 // ============================================================================
@@ -822,7 +895,7 @@ fn diff_language_removed() {
 // ============================================================================
 
 #[test]
-fn export_csv_child_file_kind() {
+fn export_csv_child_file_kind() -> anyhow::Result<()> {
     let row = FileRow {
         path: "src/lib.rs".into(),
         module: "src".into(),
@@ -836,8 +909,9 @@ fn export_csv_child_file_kind() {
         tokens: 40,
     };
     let data = export_data(vec![row]);
-    let output = render_export_csv(&data);
+    let output = render_export_csv(&data)?;
     assert!(output.contains(",child,"));
+    Ok(())
 }
 
 // ============================================================================
@@ -845,12 +919,13 @@ fn export_csv_child_file_kind() {
 // ============================================================================
 
 #[test]
-fn export_csv_redact_paths() {
+fn export_csv_redact_paths() -> anyhow::Result<()> {
     let data = export_data(vec![sample_file_row("src/secret.rs", "Rust", 50)]);
     let mut args = export_args(ExportFormat::Csv);
     args.redact = RedactMode::Paths;
     let mut buf = Vec::new();
-    write_export_csv_to(&mut buf, &data, &args).expect("operation must succeed");
-    let output = String::from_utf8(buf).expect("output must be valid UTF-8");
+    write_export_csv_to(&mut buf, &data, &args)?;
+    let output = String::from_utf8(buf).context("output must be valid UTF-8")?;
     assert!(!output.contains("src/secret.rs"), "path should be redacted");
+    Ok(())
 }

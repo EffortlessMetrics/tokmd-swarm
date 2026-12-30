@@ -231,21 +231,22 @@ mod html_structure_w66 {
     }
 
     #[test]
-    fn render_json_section_is_valid() {
+    fn render_json_section_is_valid() -> anyhow::Result<()> {
         let mut receipt = minimal_receipt();
         receipt.derived = Some(derived_with_files(vec![make_file_row(
             "a.rs", "src", "Rust", 100,
         )]));
         let html = render(&receipt);
-        let marker = "const REPORT_DATA = ";
-        if let Some(start) = html.find(marker) {
-            let rest = &html[start + marker.len()..];
-            if let Some(end) = rest.find(";\n") {
-                let json_str = &rest[..end];
-                let parsed: Result<serde_json::Value, _> = serde_json::from_str(json_str);
-                assert!(parsed.is_ok(), "REPORT_DATA should be valid JSON");
-            }
-        }
+        let json_str = crate::report_json(&html)?;
+        let parsed: serde_json::Value = serde_json::from_str(json_str)?;
+        assert_eq!(
+            parsed
+                .get("files")
+                .and_then(serde_json::Value::as_array)
+                .map(Vec::len),
+            Some(1)
+        );
+        Ok(())
     }
 }
 
@@ -294,17 +295,14 @@ mod escaping_w66 {
     }
 
     #[test]
-    fn json_section_no_raw_angle_brackets() {
+    fn json_section_no_raw_angle_brackets() -> anyhow::Result<()> {
         let mut receipt = minimal_receipt();
         let files = vec![make_file_row("</script>", "src", "JS", 5)];
         receipt.derived = Some(derived_with_files(files));
         let html = render(&receipt);
-        let marker = "REPORT_DATA";
-        let json_start = html.find(marker).unwrap();
-        let json_section = &html[json_start..];
-        let json_end = json_section.find(';').unwrap_or(json_section.len());
-        let json_data = &json_section[..json_end];
+        let json_data = crate::report_json(&html)?;
         assert!(!json_data.contains("</script>"));
+        Ok(())
     }
 }
 
@@ -402,7 +400,7 @@ mod determinism_w66 {
     use super::*;
 
     #[test]
-    fn render_deterministic_excluding_timestamp() {
+    fn render_deterministic_excluding_timestamp() -> anyhow::Result<()> {
         let mut receipt = minimal_receipt();
         let files = vec![
             make_file_row("a.rs", "src", "Rust", 100),
@@ -413,15 +411,30 @@ mod determinism_w66 {
         let html1 = render(&receipt);
         let html2 = render(&receipt);
 
-        let strip_ts = |s: &str| -> String {
-            if let Some(start) = s.find(" UTC") {
-                let region_start = s[..start].rfind("20").unwrap_or(start);
-                format!("{}{}", &s[..region_start], &s[start + 4..])
-            } else {
-                s.to_string()
-            }
-        };
-        assert_eq!(strip_ts(&html1), strip_ts(&html2));
+        assert_eq!(strip_ts(&html1)?, strip_ts(&html2)?);
+        Ok(())
+    }
+
+    fn strip_ts(html: &str) -> anyhow::Result<String> {
+        use anyhow::Context as _;
+        let (head, tail) = html
+            .split_once("Generated: ")
+            .context("missing timestamp")?;
+        let (_, rest) = tail
+            .split_once(" UTC</div>")
+            .context("unterminated timestamp")?;
+        Ok(format!("{head}Generated: [TIMESTAMP] UTC</div>{rest}"))
+    }
+
+    #[test]
+    fn timestamp_normalization_preserves_surrounding_content() -> anyhow::Result<()> {
+        let report = |second| format!("before Generated: 2026-12-30 04:41:{second} UTC</div>after");
+        let normalized = strip_ts(&report(20))?;
+        assert_eq!(normalized, strip_ts(&report(21))?);
+        assert_eq!(normalized, "before Generated: [TIMESTAMP] UTC</div>after");
+        assert!(strip_ts("missing").is_err());
+        assert!(strip_ts("Generated: truncated").is_err());
+        Ok(())
     }
 
     #[test]

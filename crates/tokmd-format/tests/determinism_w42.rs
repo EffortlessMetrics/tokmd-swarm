@@ -5,6 +5,7 @@
 //!
 //! Run with: `cargo test -p tokmd-format --test determinism_w42`
 
+use anyhow::Context as _;
 use std::path::PathBuf;
 
 use tokmd_format::{
@@ -100,27 +101,27 @@ fn export_args_csv() -> ExportArgs {
     }
 }
 
-fn render_lang(report: &LangReport, format: TableFormat) -> String {
+fn render_lang(report: &LangReport, format: TableFormat) -> anyhow::Result<String> {
     let global = default_global();
     let args = lang_args(format);
     let mut buf = Vec::new();
-    write_lang_report_to(&mut buf, report, &global, &args).expect("operation must succeed");
-    String::from_utf8(buf).expect("output must be valid UTF-8")
+    write_lang_report_to(&mut buf, report, &global, &args)?;
+    String::from_utf8(buf).context("output must be valid UTF-8")
 }
 
-fn render_module(report: &ModuleReport, format: TableFormat) -> String {
+fn render_module(report: &ModuleReport, format: TableFormat) -> anyhow::Result<String> {
     let global = default_global();
     let args = module_args(format);
     let mut buf = Vec::new();
-    write_module_report_to(&mut buf, report, &global, &args).expect("operation must succeed");
-    String::from_utf8(buf).expect("output must be valid UTF-8")
+    write_module_report_to(&mut buf, report, &global, &args)?;
+    String::from_utf8(buf).context("output must be valid UTF-8")
 }
 
-fn render_csv(export: &ExportData) -> String {
+fn render_csv(export: &ExportData) -> anyhow::Result<String> {
     let args = export_args_csv();
     let mut buf = Vec::new();
-    write_export_csv_to(&mut buf, export, &args).expect("operation must succeed");
-    String::from_utf8(buf).expect("output must be valid UTF-8")
+    write_export_csv_to(&mut buf, export, &args)?;
+    String::from_utf8(buf).context("output must be valid UTF-8")
 }
 
 fn two_lang_rows() -> Vec<LangRow> {
@@ -151,25 +152,27 @@ fn two_lang_rows() -> Vec<LangRow> {
 // =========================================================================
 
 #[test]
-fn lang_md_repeated_calls_identical() {
+fn lang_md_repeated_calls_identical() -> anyhow::Result<()> {
     let report = lang_report_with_rows(two_lang_rows(), true);
-    let a = render_lang(&report, TableFormat::Md);
-    let b = render_lang(&report, TableFormat::Md);
-    let c = render_lang(&report, TableFormat::Md);
+    let a = render_lang(&report, TableFormat::Md)?;
+    let b = render_lang(&report, TableFormat::Md)?;
+    let c = render_lang(&report, TableFormat::Md)?;
     assert_eq!(a, b);
     assert_eq!(b, c);
+    Ok(())
 }
 
 #[test]
-fn lang_md_without_files_repeated_calls_identical() {
+fn lang_md_without_files_repeated_calls_identical() -> anyhow::Result<()> {
     let report = lang_report_with_rows(two_lang_rows(), false);
-    let a = render_lang(&report, TableFormat::Md);
-    let b = render_lang(&report, TableFormat::Md);
+    let a = render_lang(&report, TableFormat::Md)?;
+    let b = render_lang(&report, TableFormat::Md)?;
     assert_eq!(a, b);
+    Ok(())
 }
 
 #[test]
-fn lang_md_single_row_deterministic() {
+fn lang_md_single_row_deterministic() -> anyhow::Result<()> {
     let rows = vec![LangRow {
         lang: "Go".into(),
         code: 42,
@@ -180,10 +183,11 @@ fn lang_md_single_row_deterministic() {
         avg_lines: 55,
     }];
     let report = lang_report_with_rows(rows, true);
-    let a = render_lang(&report, TableFormat::Md);
-    let b = render_lang(&report, TableFormat::Md);
+    let a = render_lang(&report, TableFormat::Md)?;
+    let b = render_lang(&report, TableFormat::Md)?;
     assert_eq!(a, b);
     assert!(a.contains("|Go|42|"));
+    Ok(())
 }
 
 // =========================================================================
@@ -191,7 +195,7 @@ fn lang_md_single_row_deterministic() {
 // =========================================================================
 
 #[test]
-fn module_tsv_repeated_calls_identical() {
+fn module_tsv_repeated_calls_identical() -> anyhow::Result<()> {
     let rows = vec![
         ModuleRow {
             module: "src/core".into(),
@@ -213,15 +217,16 @@ fn module_tsv_repeated_calls_identical() {
         },
     ];
     let report = module_report_with_rows(rows);
-    let a = render_module(&report, TableFormat::Tsv);
-    let b = render_module(&report, TableFormat::Tsv);
-    let c = render_module(&report, TableFormat::Tsv);
+    let a = render_module(&report, TableFormat::Tsv)?;
+    let b = render_module(&report, TableFormat::Tsv)?;
+    let c = render_module(&report, TableFormat::Tsv)?;
     assert_eq!(a, b);
     assert_eq!(b, c);
+    Ok(())
 }
 
 #[test]
-fn module_tsv_single_row_deterministic() {
+fn module_tsv_single_row_deterministic() -> anyhow::Result<()> {
     let rows = vec![ModuleRow {
         module: "lib".into(),
         code: 10,
@@ -232,14 +237,15 @@ fn module_tsv_single_row_deterministic() {
         avg_lines: 15,
     }];
     let report = module_report_with_rows(rows);
-    let a = render_module(&report, TableFormat::Tsv);
-    let b = render_module(&report, TableFormat::Tsv);
+    let a = render_module(&report, TableFormat::Tsv)?;
+    let b = render_module(&report, TableFormat::Tsv)?;
     assert_eq!(a, b);
     assert!(a.contains("lib\t10\t"));
+    Ok(())
 }
 
 #[test]
-fn module_md_repeated_calls_identical() {
+fn module_md_repeated_calls_identical() -> anyhow::Result<()> {
     let rows = vec![
         ModuleRow {
             module: "src/a".into(),
@@ -261,9 +267,10 @@ fn module_md_repeated_calls_identical() {
         },
     ];
     let report = module_report_with_rows(rows);
-    let a = render_module(&report, TableFormat::Md);
-    let b = render_module(&report, TableFormat::Md);
+    let a = render_module(&report, TableFormat::Md)?;
+    let b = render_module(&report, TableFormat::Md)?;
     assert_eq!(a, b);
+    Ok(())
 }
 
 // =========================================================================
@@ -271,7 +278,7 @@ fn module_md_repeated_calls_identical() {
 // =========================================================================
 
 #[test]
-fn lang_md_tie_break_preserves_input_order() {
+fn lang_md_tie_break_preserves_input_order() -> anyhow::Result<()> {
     // Both rows have identical code counts – output must preserve input order
     let rows = vec![
         LangRow {
@@ -294,14 +301,15 @@ fn lang_md_tie_break_preserves_input_order() {
         },
     ];
     let report = lang_report_with_rows(rows, true);
-    let output = render_lang(&report, TableFormat::Md);
-    let alpha_pos = output.find("Alpha").expect("operation must succeed");
-    let beta_pos = output.find("Beta").expect("operation must succeed");
+    let output = render_lang(&report, TableFormat::Md)?;
+    let alpha_pos = output.find("Alpha").context("expected match")?;
+    let beta_pos = output.find("Beta").context("expected match")?;
     assert!(alpha_pos < beta_pos, "Alpha should appear before Beta");
+    Ok(())
 }
 
 #[test]
-fn lang_tsv_tie_break_preserves_input_order() {
+fn lang_tsv_tie_break_preserves_input_order() -> anyhow::Result<()> {
     let rows = vec![
         LangRow {
             lang: "Zebra".into(),
@@ -323,14 +331,15 @@ fn lang_tsv_tie_break_preserves_input_order() {
         },
     ];
     let report = lang_report_with_rows(rows, true);
-    let output = render_lang(&report, TableFormat::Tsv);
-    let zebra_pos = output.find("Zebra").expect("operation must succeed");
-    let apple_pos = output.find("Apple").expect("operation must succeed");
+    let output = render_lang(&report, TableFormat::Tsv)?;
+    let zebra_pos = output.find("Zebra").context("expected match")?;
+    let apple_pos = output.find("Apple").context("expected match")?;
     assert!(zebra_pos < apple_pos, "Zebra should appear before Apple");
+    Ok(())
 }
 
 #[test]
-fn module_md_tie_break_preserves_input_order() {
+fn module_md_tie_break_preserves_input_order() -> anyhow::Result<()> {
     let rows = vec![
         ModuleRow {
             module: "z_mod".into(),
@@ -352,10 +361,11 @@ fn module_md_tie_break_preserves_input_order() {
         },
     ];
     let report = module_report_with_rows(rows);
-    let output = render_module(&report, TableFormat::Md);
-    let z_pos = output.find("z_mod").expect("operation must succeed");
-    let a_pos = output.find("a_mod").expect("operation must succeed");
+    let output = render_module(&report, TableFormat::Md)?;
+    let z_pos = output.find("z_mod").context("expected match")?;
+    let a_pos = output.find("a_mod").context("expected match")?;
     assert!(z_pos < a_pos, "z_mod should appear before a_mod");
+    Ok(())
 }
 
 // =========================================================================
@@ -363,24 +373,25 @@ fn module_md_tie_break_preserves_input_order() {
 // =========================================================================
 
 #[test]
-fn lang_json_top_level_keys_sorted() {
+fn lang_json_top_level_keys_sorted() -> anyhow::Result<()> {
     let report = lang_report_with_rows(two_lang_rows(), true);
     let global = default_global();
     let args = lang_args(TableFormat::Json);
     let mut buf = Vec::new();
-    write_lang_report_to(&mut buf, &report, &global, &args).expect("operation must succeed");
-    let output = String::from_utf8(buf).expect("output must be valid UTF-8");
+    write_lang_report_to(&mut buf, &report, &global, &args)?;
+    let output = String::from_utf8(buf).context("output must be valid UTF-8")?;
     let json: serde_json::Value =
-        serde_json::from_str(output.trim()).expect("must parse valid JSON");
-    let map = json.as_object().expect("must be a JSON object");
+        serde_json::from_str(output.trim()).context("must parse valid JSON")?;
+    let map = json.as_object().context("must be a JSON object")?;
     let keys: Vec<&String> = map.keys().collect();
     let mut sorted = keys.clone();
     sorted.sort();
-    assert_eq!(keys, sorted, "top-level JSON keys must be sorted");
+    assert_eq!(keys, sorted, "parsed top-level JSON keys must be sorted");
+    Ok(())
 }
 
 #[test]
-fn module_json_top_level_keys_sorted() {
+fn module_json_top_level_keys_sorted() -> anyhow::Result<()> {
     let rows = vec![ModuleRow {
         module: "src".into(),
         code: 100,
@@ -394,40 +405,55 @@ fn module_json_top_level_keys_sorted() {
     let global = default_global();
     let args = module_args(TableFormat::Json);
     let mut buf = Vec::new();
-    write_module_report_to(&mut buf, &report, &global, &args).expect("operation must succeed");
-    let output = String::from_utf8(buf).expect("output must be valid UTF-8");
+    write_module_report_to(&mut buf, &report, &global, &args)?;
+    let output = String::from_utf8(buf).context("output must be valid UTF-8")?;
     let json: serde_json::Value =
-        serde_json::from_str(output.trim()).expect("must parse valid JSON");
-    let map = json.as_object().expect("must be a JSON object");
+        serde_json::from_str(output.trim()).context("must parse valid JSON")?;
+    let map = json.as_object().context("must be a JSON object")?;
     let keys: Vec<&String> = map.keys().collect();
     let mut sorted = keys.clone();
     sorted.sort();
-    assert_eq!(keys, sorted, "module JSON top-level keys must be sorted");
+    assert_eq!(
+        keys, sorted,
+        "parsed module JSON top-level keys must be sorted"
+    );
+    Ok(())
 }
 
 #[test]
-fn lang_json_row_keys_sorted() {
+fn lang_json_row_keys_sorted() -> anyhow::Result<()> {
     let report = lang_report_with_rows(two_lang_rows(), true);
     let global = default_global();
     let args = lang_args(TableFormat::Json);
     let mut buf = Vec::new();
-    write_lang_report_to(&mut buf, &report, &global, &args).expect("operation must succeed");
-    let output = String::from_utf8(buf).expect("output must be valid UTF-8");
+    write_lang_report_to(&mut buf, &report, &global, &args)?;
+    let output = String::from_utf8(buf).context("output must be valid UTF-8")?;
     let json: serde_json::Value =
-        serde_json::from_str(output.trim()).expect("must parse valid JSON");
-    if let Some(rows) = json
-        .get("report")
-        .and_then(|r| r.get("rows"))
-        .and_then(|v| v.as_array())
-    {
-        for (i, row) in rows.iter().enumerate() {
-            let map = row.as_object().expect("must be a JSON object");
-            let keys: Vec<&String> = map.keys().collect();
-            let mut sorted = keys.clone();
-            sorted.sort();
-            assert_eq!(keys, sorted, "row[{i}] keys must be sorted");
-        }
+        serde_json::from_str(output.trim()).context("must parse valid JSON")?;
+    let rows = json
+        .get("rows")
+        .and_then(serde_json::Value::as_array)
+        .context("missing flattened rows")?;
+    assert_eq!(rows.len(), report.rows.len());
+    assert!(!rows.is_empty(), "expected sample rows");
+    assert_eq!(
+        serde_json::Value::Array(rows.clone()),
+        serde_json::to_value(&report.rows)?
+    );
+    // Parsed maps alone cannot establish emitted order. Compare the raw row array too.
+    let expected = format!("\"rows\":{}", serde_json::to_string(&report.rows)?);
+    assert!(
+        output.contains(&expected),
+        "unexpected serialized row order or content"
+    );
+    for (i, row) in rows.iter().enumerate() {
+        let map = row.as_object().context("expected a language row object")?;
+        let keys: Vec<_> = map.keys().collect();
+        let mut sorted = keys.clone();
+        sorted.sort();
+        assert_eq!(keys, sorted, "parsed row[{i}] keys must be sorted");
     }
+    Ok(())
 }
 
 // =========================================================================
@@ -435,7 +461,7 @@ fn lang_json_row_keys_sorted() {
 // =========================================================================
 
 #[test]
-fn csv_paths_use_forward_slashes() {
+fn csv_paths_use_forward_slashes() -> anyhow::Result<()> {
     let export = ExportData {
         rows: vec![FileRow {
             path: "src/core/main.rs".into(),
@@ -453,16 +479,17 @@ fn csv_paths_use_forward_slashes() {
         module_depth: 2,
         children: ChildIncludeMode::ParentsOnly,
     };
-    let output = render_csv(&export);
+    let output = render_csv(&export)?;
     assert!(
         output.contains("src/core/main.rs"),
         "paths use forward slashes"
     );
     assert!(!output.contains("src\\core\\main.rs"), "no backslashes");
+    Ok(())
 }
 
 #[test]
-fn module_md_paths_use_forward_slashes() {
+fn module_md_paths_use_forward_slashes() -> anyhow::Result<()> {
     let rows = vec![ModuleRow {
         module: "src/deep/nested".into(),
         code: 50,
@@ -473,8 +500,9 @@ fn module_md_paths_use_forward_slashes() {
         avg_lines: 35,
     }];
     let report = module_report_with_rows(rows);
-    let output = render_module(&report, TableFormat::Md);
+    let output = render_module(&report, TableFormat::Md)?;
     assert!(output.contains("src/deep/nested"));
+    Ok(())
 }
 
 // =========================================================================
@@ -482,7 +510,7 @@ fn module_md_paths_use_forward_slashes() {
 // =========================================================================
 
 #[test]
-fn csv_repeated_calls_identical() {
+fn csv_repeated_calls_identical() -> anyhow::Result<()> {
     let export = ExportData {
         rows: vec![
             FileRow {
@@ -514,11 +542,12 @@ fn csv_repeated_calls_identical() {
         module_depth: 2,
         children: ChildIncludeMode::ParentsOnly,
     };
-    let a = render_csv(&export);
-    let b = render_csv(&export);
-    let c = render_csv(&export);
+    let a = render_csv(&export)?;
+    let b = render_csv(&export)?;
+    let c = render_csv(&export)?;
     assert_eq!(a, b);
     assert_eq!(b, c);
+    Ok(())
 }
 
 // =========================================================================
