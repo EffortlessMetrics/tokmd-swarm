@@ -23,50 +23,95 @@ fn one_version<'a>(name: &str, mut values: impl Iterator<Item = &'a str>) -> Res
         .map_err(|e| format!("invalid version for {name} ({value:?}): {e}"))
 }
 
+fn section<'a>(content: &'a str, heading: &str) -> Result<impl Iterator<Item = &'a str>, String> {
+    let mut lines = content.lines().map(str::trim);
+    if !lines.any(|line| line == heading) {
+        return Err(format!("missing {heading}"));
+    }
+    if lines.clone().any(|line| line == heading) {
+        return Err(format!("duplicate {heading}"));
+    }
+    Ok(lines.take_while(|line| !line.starts_with('#')))
+}
+
 fn guide_version(content: &str, name: &str) -> Result<u32, String> {
-    let values = content.lines().filter_map(|line| {
-        let definition = line.trim().strip_prefix("- ")?.trim();
-        let definition = definition.strip_prefix('`')?.strip_suffix('`')?;
+    let values = section(content, "## Schema Version Sync")?.filter_map(|line| {
+        // A definition can have an explanation after its first inline code span.
+        let bullet = line.strip_prefix("- ")?.trim_start();
+        let (definition, _) = bullet.strip_prefix('`')?.split_once('`')?;
         let (key, value) = definition.split_once('=')?;
         (key.trim() == name).then_some(value.trim())
     });
     one_version(name, values)
 }
 
-fn table_version(content: &str, name: &str) -> Result<u32, String> {
-    // Read the version and constant cells of the schema table. Later sections
-    // also refer to constants in prose and source excerpts.
-    let values = content.lines().filter_map(|line| {
-        let mut cells = line.trim().strip_prefix('|')?.split('|').map(str::trim);
-        let _schema = cells.next()?;
-        let version = cells.next()?;
-        let key = cells.next()?;
-        let key = key.strip_prefix('`')?.strip_suffix('`')?;
-        (key == name).then_some(version)
-    });
-    one_version(name, values)
+fn table_version(content: &str, family: &str, name: &str) -> Result<u32, String> {
+    // Different receipt families can share a version number. Check the
+    // correspondence in the current table, independent of row order.
+    let mut values = Vec::new();
+    for row in section(content, "### Current Versions")?.filter_map(|line| line.strip_prefix('|')) {
+        let mut cells = row.split('|').map(str::trim);
+        let (Some(label), Some(version), Some(constant), Some(_)) =
+            (cells.next(), cells.next(), cells.next(), cells.next())
+        else {
+            continue;
+        };
+        let label = label.trim_matches('*');
+        let key = constant.strip_prefix('`').and_then(|s| s.strip_suffix('`'));
+        if label != family && key != Some(name) {
+            continue;
+        }
+        if label != family || key != Some(name) {
+            return Err(format!(
+                "expected {family} / {name}, found {label} / {constant}"
+            ));
+        }
+        values.push(version);
+    }
+    one_version(name, values.into_iter())
 }
 
 #[test]
 fn guide_requires_one_exact_version_definition() {
-    let key = "SCHEMA_VERSION";
+    let parse = |lines: &str| {
+        guide_version(
+            &format!("## Schema Version Sync\n{lines}"),
+            "SCHEMA_VERSION",
+        )
+    };
     let decoy = "- `CONTEXT_SCHEMA_VERSION = 9`";
     let core = "- `SCHEMA_VERSION = 2`";
-    assert!(guide_version(decoy, key).is_err());
-    assert_eq!(guide_version(&format!("{decoy}\n{core}"), key), Ok(2));
-    assert!(guide_version(&format!("{core}\n- `SCHEMA_VERSION = 3`"), key).is_err());
-    assert!(guide_version("- `SCHEMA_VERSION = 2x`", key).is_err());
+    assert!(parse(decoy).is_err());
+    assert_eq!(parse(&format!("{decoy}\n{core}")), Ok(2));
+    assert!(parse(&format!("{core}\n- `SCHEMA_VERSION = 3`")).is_err());
+    assert!(parse("- `SCHEMA_VERSION = 2x`").is_err());
+    assert_eq!(parse(&format!("{core} (core receipts)")), Ok(2));
+    assert!(parse(&format!("- `SCHEMA_VERSION = 3` (core receipts)\n{core}")).is_err());
+    assert!(parse(&format!("## Example\n{core}")).is_err());
 }
 
 #[test]
 fn table_requires_one_exact_version_definition() {
-    let key = "SCHEMA_VERSION";
+    let parse = |rows: &str| {
+        table_version(
+            &format!("### Current Versions\n{rows}"),
+            "Core",
+            "SCHEMA_VERSION",
+        )
+    };
     let decoy = "| Context | 9 | `CONTEXT_SCHEMA_VERSION` |";
-    let core = "| Core | 2 | `SCHEMA_VERSION` |";
-    assert!(table_version(decoy, key).is_err());
-    assert_eq!(table_version(&format!("{decoy}\n{core}"), key), Ok(2));
-    assert!(table_version(&format!("{core}\n| Core | 3 | `SCHEMA_VERSION` |"), key).is_err());
-    assert!(table_version("| Core | bad | `SCHEMA_VERSION` | 2 |", key).is_err());
+    let core = "| **Core** | 2 | `SCHEMA_VERSION` |";
+    assert!(parse(decoy).is_err());
+    assert_eq!(parse(&format!("{decoy}\n{core}")), Ok(2));
+    assert!(parse(&format!("{core}\n| Core | 3 | `SCHEMA_VERSION` |")).is_err());
+    assert!(parse("| Core | bad | `SCHEMA_VERSION` | 2 |").is_err());
+    let swapped = "| **Context Bundle** | 2 | `SCHEMA_VERSION` |\n| **Core** | 2 | `CONTEXT_BUNDLE_SCHEMA_VERSION` |";
+    assert!(parse(swapped).is_err());
+    assert!(parse(&format!("### Version Changelog\n{core}")).is_err());
+    assert_eq!(
+        parse(&format!("{core}\n### Version Changelog\n{swapped}")),
+        Ok(2)
+    );
 }
 
 // ---------------------------------------------------------------------------
@@ -117,29 +162,33 @@ fn schema_md_version_table_matches_code() -> Result<(), Box<dyn std::error::Erro
     let schema_md = std::fs::read_to_string(workspace_root()?.join("docs/SCHEMA.md"))
         .map_err(|e| format!("cannot read docs/SCHEMA.md: {e}"))?;
 
-    let cases: &[(&str, u32)] = &[
-        ("SCHEMA_VERSION", tokmd_types::SCHEMA_VERSION),
+    let cases: &[(&str, &str, u32)] = &[
+        ("Core", "SCHEMA_VERSION", tokmd_types::SCHEMA_VERSION),
         (
+            "Cockpit",
             "COCKPIT_SCHEMA_VERSION",
             tokmd_types::cockpit::COCKPIT_SCHEMA_VERSION,
         ),
         (
+            "Handoff",
             "HANDOFF_SCHEMA_VERSION",
             tokmd_types::HANDOFF_SCHEMA_VERSION,
         ),
         (
+            "Context",
             "CONTEXT_SCHEMA_VERSION",
             tokmd_types::CONTEXT_SCHEMA_VERSION,
         ),
         (
+            "Context Bundle",
             "CONTEXT_BUNDLE_SCHEMA_VERSION",
             tokmd_types::CONTEXT_BUNDLE_SCHEMA_VERSION,
         ),
     ];
 
-    for (name, expected) in cases {
+    for (family, name, expected) in cases {
         let doc_val =
-            table_version(&schema_md, name).map_err(|e| format!("docs/SCHEMA.md: {e}"))?;
+            table_version(&schema_md, family, name).map_err(|e| format!("docs/SCHEMA.md: {e}"))?;
         assert_eq!(
             doc_val, *expected,
             "docs/SCHEMA.md says {name} = {doc_val}, but code says {expected}"
