@@ -204,12 +204,13 @@ fn selected_texts(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use anyhow::Context as _;
     use std::fs;
     use tempfile::tempdir;
 
     #[test]
-    fn detects_metadata_license() {
-        let dir = tempdir().expect("Failed to create tempdir for metadata test");
+    fn detects_metadata_license() -> anyhow::Result<()> {
+        let dir = tempdir().context("Failed to create tempdir for metadata test")?;
         let cargo = dir.path().join("Cargo.toml");
         fs::write(
             &cargo,
@@ -218,37 +219,39 @@ name = "demo"
 license = "MIT"
 "#,
         )
-        .expect("Failed to write mock Cargo.toml");
+        .context("Failed to write mock Cargo.toml")?;
 
         let files = vec![PathBuf::from("Cargo.toml")];
         let report = build_license_report(dir.path(), &files, &AnalysisLimits::default())
-            .expect("Failed to build license report for metadata");
+            .context("Failed to build license report for metadata")?;
         assert!(
             report
                 .findings
                 .iter()
                 .any(|f| f.spdx == "MIT" && f.source_kind == LicenseSourceKind::Metadata)
         );
+        Ok(())
     }
 
     #[test]
-    fn detects_text_license() {
-        let dir = tempdir().expect("Failed to create tempdir for text test");
+    fn detects_text_license() -> anyhow::Result<()> {
+        let dir = tempdir().context("Failed to create tempdir for text test")?;
         let license = dir.path().join("LICENSE");
         fs::write(
             &license,
             "Permission is hereby granted, free of charge, to any person obtaining a copy of this software. The software is provided \"as is\".",
         )
-        .expect("Failed to write mock LICENSE file");
+        .context("Failed to write mock LICENSE file")?;
 
         let files = vec![PathBuf::from("LICENSE")];
         let report = build_license_report(dir.path(), &files, &AnalysisLimits::default())
-            .expect("Failed to build license report for text");
+            .context("Failed to build license report for text")?;
         assert!(
             report
                 .findings
                 .iter()
                 .any(|f| f.spdx == "MIT" && f.source_kind == LicenseSourceKind::Text)
         );
+        Ok(())
     }
 }

@@ -10,6 +10,7 @@
 //! - Cargo.toml license-file in subdirectory
 
 use crate::license::build_license_report;
+use anyhow::Context as _;
 use std::fs;
 use std::path::PathBuf;
 use tempfile::tempdir;
@@ -25,23 +26,23 @@ fn default_limits() -> AnalysisLimits {
 // ===========================================================================
 
 #[test]
-fn license_md_variant_is_recognized() {
-    let dir = tempdir().unwrap();
+fn license_md_variant_is_recognized() -> anyhow::Result<()> {
+    let dir = tempdir()?;
     fs::write(
         dir.path().join("LICENSE.md"),
         "Permission is hereby granted, free of charge, to any person.\n\
          The software is provided \"as is\".",
-    )
-    .unwrap();
+    )?;
 
     let files = vec![PathBuf::from("LICENSE.md")];
-    let report = build_license_report(dir.path(), &files, &default_limits()).unwrap();
+    let report = build_license_report(dir.path(), &files, &default_limits())?;
 
     assert!(
         report.findings.iter().any(|f| f.spdx == "MIT"),
         "LICENSE.md should be scanned for license text: {:?}",
         report.findings
     );
+    Ok(())
 }
 
 // ===========================================================================
@@ -49,35 +50,43 @@ fn license_md_variant_is_recognized() {
 // ===========================================================================
 
 #[test]
-fn spdx_compound_and_expression_round_trips() {
-    let dir = tempdir().unwrap();
+fn spdx_compound_and_expression_round_trips() -> anyhow::Result<()> {
+    let dir = tempdir()?;
     fs::write(
         dir.path().join("Cargo.toml"),
         "[package]\nname = \"x\"\nlicense = \"MIT AND Apache-2.0\"\n",
-    )
-    .unwrap();
+    )?;
 
     let files = vec![PathBuf::from("Cargo.toml")];
-    let report = build_license_report(dir.path(), &files, &default_limits()).unwrap();
+    let report = build_license_report(dir.path(), &files, &default_limits())?;
+    let first = report
+        .findings
+        .first()
+        .context("expected a license finding")?;
 
     assert_eq!(report.findings.len(), 1);
-    assert_eq!(report.findings[0].spdx, "MIT AND Apache-2.0");
+    assert_eq!(first.spdx, "MIT AND Apache-2.0");
     assert_eq!(report.effective.as_deref(), Some("MIT AND Apache-2.0"));
+    Ok(())
 }
 
 #[test]
-fn spdx_with_exception_round_trips() {
-    let dir = tempdir().unwrap();
+fn spdx_with_exception_round_trips() -> anyhow::Result<()> {
+    let dir = tempdir()?;
     fs::write(
         dir.path().join("Cargo.toml"),
         "[package]\nname = \"x\"\nlicense = \"Apache-2.0 WITH LLVM-exception\"\n",
-    )
-    .unwrap();
+    )?;
 
     let files = vec![PathBuf::from("Cargo.toml")];
-    let report = build_license_report(dir.path(), &files, &default_limits()).unwrap();
+    let report = build_license_report(dir.path(), &files, &default_limits())?;
+    let first = report
+        .findings
+        .first()
+        .context("expected a license finding")?;
 
-    assert_eq!(report.findings[0].spdx, "Apache-2.0 WITH LLVM-exception");
+    assert_eq!(first.spdx, "Apache-2.0 WITH LLVM-exception");
+    Ok(())
 }
 
 // ===========================================================================
@@ -85,21 +94,21 @@ fn spdx_with_exception_round_trips() {
 // ===========================================================================
 
 #[test]
-fn pyproject_toml_without_license_field_yields_no_metadata() {
-    let dir = tempdir().unwrap();
+fn pyproject_toml_without_license_field_yields_no_metadata() -> anyhow::Result<()> {
+    let dir = tempdir()?;
     fs::write(
         dir.path().join("pyproject.toml"),
         "[project]\nname = \"x\"\nversion = \"0.1.0\"\n",
-    )
-    .unwrap();
+    )?;
 
     let files = vec![PathBuf::from("pyproject.toml")];
-    let report = build_license_report(dir.path(), &files, &default_limits()).unwrap();
+    let report = build_license_report(dir.path(), &files, &default_limits())?;
 
     assert!(
         report.findings.is_empty(),
         "pyproject.toml without license should produce no findings"
     );
+    Ok(())
 }
 
 // ===========================================================================
@@ -107,42 +116,42 @@ fn pyproject_toml_without_license_field_yields_no_metadata() {
 // ===========================================================================
 
 #[test]
-fn apache_text_with_only_one_phrase_below_threshold() {
-    let dir = tempdir().unwrap();
+fn apache_text_with_only_one_phrase_below_threshold() -> anyhow::Result<()> {
+    let dir = tempdir()?;
     // Apache-2.0 requires min_hits=2, so a single phrase should not match
     fs::write(
         dir.path().join("LICENSE"),
         "This software is under the Apache License. That's all.",
-    )
-    .unwrap();
+    )?;
 
     let files = vec![PathBuf::from("LICENSE")];
-    let report = build_license_report(dir.path(), &files, &default_limits()).unwrap();
+    let report = build_license_report(dir.path(), &files, &default_limits())?;
 
     // Should not detect Apache-2.0 with only one of the required phrases
     assert!(
         !report.findings.iter().any(|f| f.spdx == "Apache-2.0"),
         "single Apache phrase should not meet min_hits threshold"
     );
+    Ok(())
 }
 
 #[test]
-fn gpl_text_with_only_one_phrase_below_threshold() {
-    let dir = tempdir().unwrap();
+fn gpl_text_with_only_one_phrase_below_threshold() -> anyhow::Result<()> {
+    let dir = tempdir()?;
     // GPL-3.0 requires min_hits=2
     fs::write(
         dir.path().join("LICENSE"),
         "GNU General Public License. Some unrelated text.",
-    )
-    .unwrap();
+    )?;
 
     let files = vec![PathBuf::from("LICENSE")];
-    let report = build_license_report(dir.path(), &files, &default_limits()).unwrap();
+    let report = build_license_report(dir.path(), &files, &default_limits())?;
 
     assert!(
         !report.findings.iter().any(|f| f.spdx == "GPL-3.0-or-later"),
         "single GPL phrase should not meet min_hits threshold"
     );
+    Ok(())
 }
 
 // ===========================================================================
@@ -150,18 +159,19 @@ fn gpl_text_with_only_one_phrase_below_threshold() {
 // ===========================================================================
 
 #[test]
-fn whitespace_only_license_file_no_findings() {
-    let dir = tempdir().unwrap();
-    fs::write(dir.path().join("LICENSE"), "   \n\n  \t  \n").unwrap();
+fn whitespace_only_license_file_no_findings() -> anyhow::Result<()> {
+    let dir = tempdir()?;
+    fs::write(dir.path().join("LICENSE"), "   \n\n  \t  \n")?;
 
     let files = vec![PathBuf::from("LICENSE")];
-    let report = build_license_report(dir.path(), &files, &default_limits()).unwrap();
+    let report = build_license_report(dir.path(), &files, &default_limits())?;
 
     // The text has no recognizable license phrases
     assert!(
         report.findings.is_empty(),
         "whitespace-only license file should produce no findings"
     );
+    Ok(())
 }
 
 // ===========================================================================
@@ -169,39 +179,39 @@ fn whitespace_only_license_file_no_findings() {
 // ===========================================================================
 
 #[test]
-fn package_json_array_license_yields_no_finding() {
-    let dir = tempdir().unwrap();
+fn package_json_array_license_yields_no_finding() -> anyhow::Result<()> {
+    let dir = tempdir()?;
     // Deprecated format: "licenses": [{"type": "MIT"}]
     // The code checks "license" (singular), so array under "licenses" is ignored
     fs::write(
         dir.path().join("package.json"),
         r#"{"name": "x", "licenses": [{"type": "MIT"}]}"#,
-    )
-    .unwrap();
+    )?;
 
     let files = vec![PathBuf::from("package.json")];
-    let report = build_license_report(dir.path(), &files, &default_limits()).unwrap();
+    let report = build_license_report(dir.path(), &files, &default_limits())?;
 
     // "licenses" (plural) is not recognized
     assert!(report.findings.is_empty());
+    Ok(())
 }
 
 #[test]
-fn package_json_license_as_number_yields_no_finding() {
-    let dir = tempdir().unwrap();
+fn package_json_license_as_number_yields_no_finding() -> anyhow::Result<()> {
+    let dir = tempdir()?;
     fs::write(
         dir.path().join("package.json"),
         r#"{"name": "x", "license": 42}"#,
-    )
-    .unwrap();
+    )?;
 
     let files = vec![PathBuf::from("package.json")];
-    let report = build_license_report(dir.path(), &files, &default_limits()).unwrap();
+    let report = build_license_report(dir.path(), &files, &default_limits())?;
 
     assert!(
         report.findings.is_empty(),
         "numeric license value should not produce a finding"
     );
+    Ok(())
 }
 
 // ===========================================================================
@@ -209,27 +219,25 @@ fn package_json_license_as_number_yields_no_finding() {
 // ===========================================================================
 
 #[test]
-fn cargo_toml_license_file_in_subdirectory() {
-    let dir = tempdir().unwrap();
+fn cargo_toml_license_file_in_subdirectory() -> anyhow::Result<()> {
+    let dir = tempdir()?;
     let sub = dir.path().join("licenses");
-    fs::create_dir_all(&sub).unwrap();
+    fs::create_dir_all(&sub)?;
     fs::write(
         dir.path().join("Cargo.toml"),
         "[package]\nname = \"x\"\nlicense-file = \"licenses/CUSTOM\"\n",
-    )
-    .unwrap();
+    )?;
     fs::write(
         sub.join("CUSTOM"),
         "Permission is hereby granted, free of charge.\n\
          The software is provided \"as is\".",
-    )
-    .unwrap();
+    )?;
 
     let files = vec![
         PathBuf::from("Cargo.toml"),
         PathBuf::from("licenses").join("CUSTOM"),
     ];
-    let report = build_license_report(dir.path(), &files, &default_limits()).unwrap();
+    let report = build_license_report(dir.path(), &files, &default_limits())?;
 
     assert!(
         report.findings.iter().any(|f| f.spdx == "MIT"
@@ -238,6 +246,7 @@ fn cargo_toml_license_file_in_subdirectory() {
         "license-file in subdirectory should be scanned: {:?}",
         report.findings
     );
+    Ok(())
 }
 
 // ===========================================================================
@@ -245,27 +254,25 @@ fn cargo_toml_license_file_in_subdirectory() {
 // ===========================================================================
 
 #[test]
-fn multiple_license_files_have_distinct_source_paths() {
-    let dir = tempdir().unwrap();
+fn multiple_license_files_have_distinct_source_paths() -> anyhow::Result<()> {
+    let dir = tempdir()?;
     fs::write(
         dir.path().join("LICENSE-MIT"),
         "Permission is hereby granted, free of charge.\n\
          The software is provided \"as is\".",
-    )
-    .unwrap();
+    )?;
     fs::write(
         dir.path().join("LICENSE-APACHE"),
         "Apache License\nVersion 2.0\n\
          http://www.apache.org/licenses/\n\
          limitations under the License.",
-    )
-    .unwrap();
+    )?;
 
     let files = vec![
         PathBuf::from("LICENSE-MIT"),
         PathBuf::from("LICENSE-APACHE"),
     ];
-    let report = build_license_report(dir.path(), &files, &default_limits()).unwrap();
+    let report = build_license_report(dir.path(), &files, &default_limits())?;
 
     let paths: Vec<&str> = report
         .findings
@@ -281,6 +288,7 @@ fn multiple_license_files_have_distinct_source_paths() {
         unique.len(),
         "each finding should have a distinct source_path"
     );
+    Ok(())
 }
 
 // ===========================================================================
@@ -288,21 +296,21 @@ fn multiple_license_files_have_distinct_source_paths() {
 // ===========================================================================
 
 #[test]
-fn cargo_toml_license_in_dependencies_section_ignored() {
-    let dir = tempdir().unwrap();
+fn cargo_toml_license_in_dependencies_section_ignored() -> anyhow::Result<()> {
+    let dir = tempdir()?;
     fs::write(
         dir.path().join("Cargo.toml"),
         "[package]\nname = \"x\"\nversion = \"0.1.0\"\n\n[dependencies]\nlicense = \"MIT\"\n",
-    )
-    .unwrap();
+    )?;
 
     let files = vec![PathBuf::from("Cargo.toml")];
-    let report = build_license_report(dir.path(), &files, &default_limits()).unwrap();
+    let report = build_license_report(dir.path(), &files, &default_limits())?;
 
     assert!(
         report.findings.is_empty(),
         "license field outside [package] section should be ignored"
     );
+    Ok(())
 }
 
 // ===========================================================================
@@ -310,22 +318,22 @@ fn cargo_toml_license_in_dependencies_section_ignored() {
 // ===========================================================================
 
 #[test]
-fn mpl2_with_two_phrases_still_detected() {
-    let dir = tempdir().unwrap();
+fn mpl2_with_two_phrases_still_detected() -> anyhow::Result<()> {
+    let dir = tempdir()?;
     fs::write(
         dir.path().join("LICENSE"),
         "Mozilla Public License\nVersion 2.0\n\
          This Source Code Form is subject to the terms of the Mozilla Public License.",
-    )
-    .unwrap();
+    )?;
 
     let files = vec![PathBuf::from("LICENSE")];
-    let report = build_license_report(dir.path(), &files, &default_limits()).unwrap();
+    let report = build_license_report(dir.path(), &files, &default_limits())?;
 
     assert!(
         report.findings.iter().any(|f| f.spdx == "MPL-2.0"),
         "MPL-2.0 should be detected with 2 phrase hits"
     );
+    Ok(())
 }
 
 // ===========================================================================
@@ -333,22 +341,20 @@ fn mpl2_with_two_phrases_still_detected() {
 // ===========================================================================
 
 #[test]
-fn metadata_and_text_same_license_produces_two_findings() {
-    let dir = tempdir().unwrap();
+fn metadata_and_text_same_license_produces_two_findings() -> anyhow::Result<()> {
+    let dir = tempdir()?;
     fs::write(
         dir.path().join("Cargo.toml"),
         "[package]\nname = \"x\"\nlicense = \"MIT\"\n",
-    )
-    .unwrap();
+    )?;
     fs::write(
         dir.path().join("LICENSE"),
         "Permission is hereby granted, free of charge.\n\
          The software is provided \"as is\".",
-    )
-    .unwrap();
+    )?;
 
     let files = vec![PathBuf::from("Cargo.toml"), PathBuf::from("LICENSE")];
-    let report = build_license_report(dir.path(), &files, &default_limits()).unwrap();
+    let report = build_license_report(dir.path(), &files, &default_limits())?;
 
     let metadata_count = report
         .findings
@@ -370,6 +376,7 @@ fn metadata_and_text_same_license_produces_two_findings() {
         report.findings.len() >= 2,
         "should have both metadata and text findings"
     );
+    Ok(())
 }
 
 // ===========================================================================
@@ -377,19 +384,19 @@ fn metadata_and_text_same_license_produces_two_findings() {
 // ===========================================================================
 
 #[test]
-fn empty_file_list_with_populated_root_yields_empty_report() {
-    let dir = tempdir().unwrap();
+fn empty_file_list_with_populated_root_yields_empty_report() -> anyhow::Result<()> {
+    let dir = tempdir()?;
     // Create files in the directory but pass empty file list
-    fs::write(dir.path().join("LICENSE"), "MIT License").unwrap();
+    fs::write(dir.path().join("LICENSE"), "MIT License")?;
     fs::write(
         dir.path().join("Cargo.toml"),
         "[package]\nlicense = \"MIT\"\n",
-    )
-    .unwrap();
+    )?;
 
-    let report = build_license_report(dir.path(), &[], &default_limits()).unwrap();
+    let report = build_license_report(dir.path(), &[], &default_limits())?;
     assert!(report.findings.is_empty());
     assert!(report.effective.is_none());
+    Ok(())
 }
 
 // ===========================================================================
@@ -397,20 +404,24 @@ fn empty_file_list_with_populated_root_yields_empty_report() {
 // ===========================================================================
 
 #[test]
-fn pyproject_toml_poetry_license_detected() {
-    let dir = tempdir().unwrap();
+fn pyproject_toml_poetry_license_detected() -> anyhow::Result<()> {
+    let dir = tempdir()?;
     fs::write(
         dir.path().join("pyproject.toml"),
         "[tool.poetry]\nname = \"x\"\nlicense = \"BSD-3-Clause\"\n",
-    )
-    .unwrap();
+    )?;
 
     let files = vec![PathBuf::from("pyproject.toml")];
-    let report = build_license_report(dir.path(), &files, &default_limits()).unwrap();
+    let report = build_license_report(dir.path(), &files, &default_limits())?;
+    let first = report
+        .findings
+        .first()
+        .context("expected a license finding")?;
 
     assert_eq!(report.findings.len(), 1);
-    assert_eq!(report.findings[0].spdx, "BSD-3-Clause");
-    assert_eq!(report.findings[0].source_kind, LicenseSourceKind::Metadata);
+    assert_eq!(first.spdx, "BSD-3-Clause");
+    assert_eq!(first.source_kind, LicenseSourceKind::Metadata);
+    Ok(())
 }
 
 // ===========================================================================
@@ -418,19 +429,23 @@ fn pyproject_toml_poetry_license_detected() {
 // ===========================================================================
 
 #[test]
-fn package_json_object_license_detected() {
-    let dir = tempdir().unwrap();
+fn package_json_object_license_detected() -> anyhow::Result<()> {
+    let dir = tempdir()?;
     fs::write(
         dir.path().join("package.json"),
         r#"{"name": "x", "license": {"type": "ISC"}}"#,
-    )
-    .unwrap();
+    )?;
 
     let files = vec![PathBuf::from("package.json")];
-    let report = build_license_report(dir.path(), &files, &default_limits()).unwrap();
+    let report = build_license_report(dir.path(), &files, &default_limits())?;
+    let first = report
+        .findings
+        .first()
+        .context("expected a license finding")?;
 
     assert_eq!(report.findings.len(), 1);
-    assert_eq!(report.findings[0].spdx, "ISC");
+    assert_eq!(first.spdx, "ISC");
+    Ok(())
 }
 
 // ===========================================================================
@@ -438,26 +453,37 @@ fn package_json_object_license_detected() {
 // ===========================================================================
 
 #[test]
-fn effective_license_is_highest_confidence() {
-    let dir = tempdir().unwrap();
+fn effective_license_is_highest_confidence() -> anyhow::Result<()> {
+    let dir = tempdir()?;
     // Metadata confidence is 0.95; MIT text with both phrases yields 1.0
     fs::write(
         dir.path().join("Cargo.toml"),
         "[package]\nname = \"x\"\nlicense = \"Apache-2.0\"\n",
-    )
-    .unwrap();
+    )?;
     fs::write(
         dir.path().join("LICENSE"),
         "Permission is hereby granted, free of charge.\n\
          The software is provided \"as is\".",
-    )
-    .unwrap();
+    )?;
 
     let files = vec![PathBuf::from("Cargo.toml"), PathBuf::from("LICENSE")];
-    let report = build_license_report(dir.path(), &files, &default_limits()).unwrap();
+    let report = build_license_report(dir.path(), &files, &default_limits())?;
+    assert_eq!(report.findings.len(), files.len());
+    let first = report
+        .findings
+        .first()
+        .context("expected a license finding")?;
 
     // MIT text matching both phrases gives confidence 1.0, beating metadata 0.95
     assert_eq!(report.effective.as_deref(), Some("MIT"));
     // First finding should be highest confidence
-    assert!(report.findings[0].confidence >= report.findings.last().unwrap().confidence);
+    assert!(
+        first.confidence
+            >= report
+                .findings
+                .last()
+                .context("expected a lower-ranked license finding")?
+                .confidence
+    );
+    Ok(())
 }
