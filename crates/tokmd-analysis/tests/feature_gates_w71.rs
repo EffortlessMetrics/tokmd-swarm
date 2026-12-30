@@ -104,8 +104,8 @@ fn make_req(preset: PresetKind) -> AnalysisRequest {
 /// When git feature is compiled in, risk preset should not have git=None
 /// pretending it ran. When git is absent, warnings must be emitted.
 #[test]
-fn risk_preset_git_gate_no_silent_success() {
-    let receipt = analyze(make_ctx(sample_export()), make_req(PresetKind::Risk)).unwrap();
+fn risk_preset_git_gate_no_silent_success() -> anyhow::Result<()> {
+    let receipt = analyze(make_ctx(sample_export()), make_req(PresetKind::Risk))?;
     let plan = preset_plan_for(PresetKind::Risk);
     assert!(plan.git, "risk plan must request git enricher");
 
@@ -134,6 +134,7 @@ fn risk_preset_git_gate_no_silent_success() {
             "git feature compiled in but no git report and no git warning"
         );
     }
+    Ok(())
 }
 
 /// Git preset must request git and churn.
@@ -159,22 +160,23 @@ fn identity_preset_git_dependent_fields() {
 
 /// Explicit git=false suppresses git even when plan requests it.
 #[test]
-fn git_false_override_suppresses_git_in_deep_preset() {
+fn git_false_override_suppresses_git_in_deep_preset() -> anyhow::Result<()> {
     let mut req = make_req(PresetKind::Deep);
     req.git = Some(false);
-    let receipt = analyze(make_ctx(sample_export()), req).unwrap();
+    let receipt = analyze(make_ctx(sample_export()), req)?;
     assert!(
         receipt.git.is_none(),
         "explicit git=false must suppress git report even for deep preset"
     );
+    Ok(())
 }
 
 // -- 2. content feature gate tests --
 
 /// Health preset requests content-dependent enrichers (todo, complexity).
 #[test]
-fn health_preset_content_gate_no_silent_success() {
-    let receipt = analyze(make_ctx(sample_export()), make_req(PresetKind::Health)).unwrap();
+fn health_preset_content_gate_no_silent_success() -> anyhow::Result<()> {
+    let receipt = analyze(make_ctx(sample_export()), make_req(PresetKind::Health))?;
     #[cfg(feature = "content")]
     let _ = &receipt;
     let plan = preset_plan_for(PresetKind::Health);
@@ -200,11 +202,12 @@ fn health_preset_content_gate_no_silent_success() {
             receipt.warnings
         );
     }
+    Ok(())
 }
 
 /// Architecture preset depends on content for imports and api_surface.
 #[test]
-fn architecture_preset_content_gate() {
+fn architecture_preset_content_gate() -> anyhow::Result<()> {
     let plan = preset_plan_for(PresetKind::Architecture);
     assert!(plan.imports, "architecture must request imports");
     assert!(plan.api_surface, "architecture must request api_surface");
@@ -214,8 +217,7 @@ fn architecture_preset_content_gate() {
         let receipt = analyze(
             make_ctx(sample_export()),
             make_req(PresetKind::Architecture),
-        )
-        .unwrap();
+        )?;
         assert!(
             receipt
                 .warnings
@@ -224,6 +226,7 @@ fn architecture_preset_content_gate() {
             "must warn about disabled import scan"
         );
     }
+    Ok(())
 }
 
 /// Deep preset requests all content-dependent enrichers.
@@ -242,8 +245,8 @@ fn deep_preset_requests_all_content_enrichers() {
 
 /// Supply preset depends on walk for assets.
 #[test]
-fn supply_preset_walk_gate_no_silent_success() {
-    let receipt = analyze(make_ctx(sample_export()), make_req(PresetKind::Supply)).unwrap();
+fn supply_preset_walk_gate_no_silent_success() -> anyhow::Result<()> {
+    let receipt = analyze(make_ctx(sample_export()), make_req(PresetKind::Supply))?;
     #[cfg(feature = "walk")]
     let _ = &receipt;
     let plan = preset_plan_for(PresetKind::Supply);
@@ -260,6 +263,7 @@ fn supply_preset_walk_gate_no_silent_success() {
             receipt.warnings
         );
     }
+    Ok(())
 }
 
 /// Security preset depends on walk+content for entropy and license.
@@ -274,7 +278,7 @@ fn security_preset_walk_content_gates() {
 
 /// Receipt preset must produce derived metrics; now enables dup/git/complexity/api_surface.
 #[test]
-fn receipt_preset_works_without_optional_features() {
+fn receipt_preset_works_without_optional_features() -> anyhow::Result<()> {
     let plan = preset_plan_for(PresetKind::Receipt);
     // Receipt now enables these four enrichers
     assert!(plan.dup, "receipt should request dup");
@@ -294,7 +298,7 @@ fn receipt_preset_works_without_optional_features() {
     // sources without `.git` do not make the receipt Partial for an unrelated
     // repository-history reason.
     req.git = Some(false);
-    let receipt = analyze(make_ctx(sample_export()), req).unwrap();
+    let receipt = analyze(make_ctx(sample_export()), req)?;
     assert!(
         receipt.derived.is_some(),
         "receipt must always produce derived"
@@ -306,48 +310,52 @@ fn receipt_preset_works_without_optional_features() {
             "receipt preset should be complete with features"
         );
     }
+    Ok(())
 }
 
 /// Receipt preset with empty export still produces derived (no panic).
 #[test]
-fn receipt_preset_empty_export_still_produces_derived() {
+fn receipt_preset_empty_export_still_produces_derived() -> anyhow::Result<()> {
     let empty = ExportData {
         rows: vec![],
         module_roots: vec![],
         module_depth: 1,
         children: ChildIncludeMode::Separate,
     };
-    let receipt = analyze(make_ctx(empty), make_req(PresetKind::Receipt)).unwrap();
+    let receipt = analyze(make_ctx(empty), make_req(PresetKind::Receipt))?;
     assert!(receipt.derived.is_some());
+    Ok(())
 }
 
 // -- 5. health preset with content but without git --
 
 /// Health preset should not require git at all.
 #[test]
-fn health_preset_does_not_request_git() {
+fn health_preset_does_not_request_git() -> anyhow::Result<()> {
     let plan = preset_plan_for(PresetKind::Health);
     assert!(!plan.git, "health must not request git");
 
-    let receipt = analyze(make_ctx(sample_export()), make_req(PresetKind::Health)).unwrap();
+    let receipt = analyze(make_ctx(sample_export()), make_req(PresetKind::Health))?;
     assert!(receipt.git.is_none(), "health must not produce git report");
     assert!(receipt.derived.is_some(), "health must include derived");
+    Ok(())
 }
 
 // -- 6. risk preset graceful degradation without git --
 
 /// Risk preset with git=false degrades to just complexity + derived.
 #[test]
-fn risk_preset_degrades_gracefully_without_git() {
+fn risk_preset_degrades_gracefully_without_git() -> anyhow::Result<()> {
     let mut req = make_req(PresetKind::Risk);
     req.git = Some(false);
-    let receipt = analyze(make_ctx(sample_export()), req).unwrap();
+    let receipt = analyze(make_ctx(sample_export()), req)?;
     assert!(receipt.git.is_none(), "git must be absent when git=false");
     assert!(
         receipt.derived.is_some(),
         "derived must still be present on degradation"
     );
     assert_eq!(receipt.schema_version, ANALYSIS_SCHEMA_VERSION);
+    Ok(())
 }
 
 // -- 7. capability reporting accuracy per preset --
@@ -422,31 +430,34 @@ fn needs_files_consistent_with_plan_flags() {
 
 /// Analysis receipt always includes schema_version, tool name, and mode.
 #[test]
-fn receipt_metadata_always_present() {
+fn receipt_metadata_always_present() -> anyhow::Result<()> {
     for preset in &[PresetKind::Receipt, PresetKind::Health, PresetKind::Deep] {
-        let receipt = analyze(make_ctx(sample_export()), make_req(*preset)).unwrap();
+        let receipt = analyze(make_ctx(sample_export()), make_req(*preset))?;
         assert_eq!(receipt.schema_version, ANALYSIS_SCHEMA_VERSION);
         assert_eq!(receipt.tool.name, "tokmd");
         assert_eq!(receipt.mode, "analysis");
     }
+    Ok(())
 }
 
 /// Warnings array is always present (even if empty) in every receipt.
 #[test]
-fn warnings_array_always_present() {
-    let receipt = analyze(make_ctx(sample_export()), make_req(PresetKind::Receipt)).unwrap();
+fn warnings_array_always_present() -> anyhow::Result<()> {
+    let receipt = analyze(make_ctx(sample_export()), make_req(PresetKind::Receipt))?;
     let _ = receipt.warnings.len();
+    Ok(())
 }
 
 /// Status must be one of Complete or Partial.
 #[test]
-fn status_is_complete_or_partial_for_all_presets() {
+fn status_is_complete_or_partial_for_all_presets() -> anyhow::Result<()> {
     for preset in &[PresetKind::Receipt, PresetKind::Health, PresetKind::Supply] {
-        let receipt = analyze(make_ctx(sample_export()), make_req(*preset)).unwrap();
+        let receipt = analyze(make_ctx(sample_export()), make_req(*preset))?;
         match receipt.status {
             ScanStatus::Complete | ScanStatus::Partial => {}
         }
     }
+    Ok(())
 }
 
 // -- disabled feature warning contract tests --

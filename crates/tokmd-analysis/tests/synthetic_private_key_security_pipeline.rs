@@ -1,5 +1,6 @@
 #![cfg(all(feature = "content", feature = "walk"))]
 
+use anyhow::Context as _;
 use std::path::Path;
 
 use tokmd_analysis::{
@@ -82,26 +83,25 @@ fn export_for_private_key_fixture(path: &str) -> ExportData {
 }
 
 #[test]
-fn security_preset_detects_synthetic_private_key_fixture() {
-    let dir = tempfile::tempdir().expect("tempdir should be created");
+fn security_preset_detects_synthetic_private_key_fixture() -> anyhow::Result<()> {
+    let dir = tempfile::tempdir()?;
     let relative_path = crypto::GENERATED_PRIVATE_KEY_RELATIVE_PATH;
-    crypto::write_generated_private_key(dir.path(), crypto::label::SECURITY_SUSPECT)
-        .expect("synthetic fixture bytes should be written");
+    crypto::write_generated_private_key(dir.path(), crypto::label::SECURITY_SUSPECT)?;
 
     let receipt = analyze(
         make_context(dir.path(), export_for_private_key_fixture(relative_path)),
         make_request(AnalysisPreset::Security),
-    )
-    .expect("security analysis should succeed");
+    )?;
 
     let entropy = receipt
         .entropy
-        .expect("security preset with content should produce entropy");
+        .context("security preset with content should produce entropy")?;
     assert_eq!(entropy.suspects.len(), 1);
 
-    let suspect = &entropy.suspects[0];
+    let suspect = entropy.suspects.first().context("expected a suspect")?;
     assert_eq!(suspect.path, relative_path);
     assert_eq!(suspect.module, "fixtures/generated");
     assert!(suspect.entropy_bits_per_byte > 7.0);
     assert_eq!(suspect.class, EntropyClass::High);
+    Ok(())
 }

@@ -4,9 +4,9 @@
 //! Jaccard similarity properties, edge cases (empty files, short files),
 //! and property-based verification.
 
-use std::io::Write;
-
+use super::write_file;
 use crate::near_dup::{NearDupLimits, build_near_dup_report};
+use anyhow::Context as _;
 use proptest::prelude::*;
 use tempfile::TempDir;
 use tokmd_analysis_types::NearDupScope;
@@ -36,15 +36,6 @@ fn make_export(rows: Vec<FileRow>) -> ExportData {
         module_depth: 1,
         children: ChildIncludeMode::ParentsOnly,
     }
-}
-
-fn write_file(dir: &TempDir, path: &str, content: &str) {
-    let full = dir.path().join(path);
-    if let Some(parent) = full.parent() {
-        std::fs::create_dir_all(parent).unwrap();
-    }
-    let mut f = std::fs::File::create(&full).unwrap();
-    f.write_all(content.as_bytes()).unwrap();
 }
 
 fn source_text(n: usize, seed: usize) -> String {
@@ -77,11 +68,11 @@ mod identical {
     use super::*;
 
     #[test]
-    fn identical_files_detected_as_duplicates() {
-        let dir = TempDir::new().unwrap();
+    fn identical_files_detected_as_duplicates() -> anyhow::Result<()> {
+        let dir = TempDir::new()?;
         let content = source_text(100, 0);
-        write_file(&dir, "a.rs", &content);
-        write_file(&dir, "b.rs", &content);
+        write_file(&dir, "a.rs", &content)?;
+        write_file(&dir, "b.rs", &content)?;
 
         let rows = vec![
             make_row("a.rs", "src", "Rust", 100, content.len()),
@@ -97,8 +88,7 @@ mod identical {
             None,
             &default_limits(),
             &[],
-        )
-        .unwrap();
+        )?;
 
         assert!(
             !report.pairs.is_empty(),
@@ -109,14 +99,15 @@ mod identical {
             "identical files should have high similarity, got {}",
             report.pairs[0].similarity
         );
+        Ok(())
     }
 
     #[test]
-    fn three_identical_files_form_cluster() {
-        let dir = TempDir::new().unwrap();
+    fn three_identical_files_form_cluster() -> anyhow::Result<()> {
+        let dir = TempDir::new()?;
         let content = source_text(100, 0);
         for name in &["a.rs", "b.rs", "c.rs"] {
-            write_file(&dir, name, &content);
+            write_file(&dir, name, &content)?;
         }
         let rows: Vec<FileRow> = ["a.rs", "b.rs", "c.rs"]
             .iter()
@@ -132,13 +123,13 @@ mod identical {
             None,
             &default_limits(),
             &[],
-        )
-        .unwrap();
+        )?;
 
         assert!(report.clusters.is_some());
-        let clusters = report.clusters.as_ref().unwrap();
+        let clusters = report.clusters.as_ref().context("missing clusters")?;
         assert_eq!(clusters.len(), 1, "3 identical files → 1 cluster");
         assert_eq!(clusters[0].files.len(), 3);
+        Ok(())
     }
 }
 
@@ -150,12 +141,12 @@ mod similar {
     use super::*;
 
     #[test]
-    fn partially_overlapping_files() {
-        let dir = TempDir::new().unwrap();
+    fn partially_overlapping_files() -> anyhow::Result<()> {
+        let dir = TempDir::new()?;
         let a = content_with_overlap(80, 20, 1);
         let b = content_with_overlap(80, 20, 2);
-        write_file(&dir, "a.rs", &a);
-        write_file(&dir, "b.rs", &b);
+        write_file(&dir, "a.rs", &a)?;
+        write_file(&dir, "b.rs", &b)?;
 
         let rows = vec![
             make_row("a.rs", "src", "Rust", 100, a.len()),
@@ -171,8 +162,7 @@ mod similar {
             None,
             &default_limits(),
             &[],
-        )
-        .unwrap();
+        )?;
 
         if !report.pairs.is_empty() {
             assert!(
@@ -184,21 +174,22 @@ mod similar {
                 "similarity must be >= 0.0"
             );
         }
+        Ok(())
     }
 
     #[test]
-    fn similarity_degrades_monotonically() {
-        let dir = TempDir::new().unwrap();
+    fn similarity_degrades_monotonically() -> anyhow::Result<()> {
+        let dir = TempDir::new()?;
         let base = source_text(100, 0);
-        write_file(&dir, "base.rs", &base);
+        write_file(&dir, "base.rs", &base)?;
 
         // Increasing divergence
         let high = content_with_overlap(90, 10, 1);
         let med = content_with_overlap(60, 40, 2);
         let low = content_with_overlap(30, 70, 3);
-        write_file(&dir, "high.rs", &high);
-        write_file(&dir, "med.rs", &med);
-        write_file(&dir, "low.rs", &low);
+        write_file(&dir, "high.rs", &high)?;
+        write_file(&dir, "med.rs", &med)?;
+        write_file(&dir, "low.rs", &low)?;
 
         let rows = vec![
             make_row("base.rs", "src", "Rust", 100, base.len()),
@@ -216,13 +207,13 @@ mod similar {
             None,
             &default_limits(),
             &[],
-        )
-        .unwrap();
+        )?;
 
         // All pairs should have similarity in [0, 1]
         for pair in &report.pairs {
             assert!(pair.similarity >= 0.0 && pair.similarity <= 1.0);
         }
+        Ok(())
     }
 }
 
@@ -234,12 +225,12 @@ mod different {
     use super::*;
 
     #[test]
-    fn completely_different_files_no_pairs_above_threshold() {
-        let dir = TempDir::new().unwrap();
+    fn completely_different_files_no_pairs_above_threshold() -> anyhow::Result<()> {
+        let dir = TempDir::new()?;
         let a = source_text(100, 1);
         let b = source_text(100, 2);
-        write_file(&dir, "a.rs", &a);
-        write_file(&dir, "b.rs", &b);
+        write_file(&dir, "a.rs", &a)?;
+        write_file(&dir, "b.rs", &b)?;
 
         let rows = vec![
             make_row("a.rs", "src", "Rust", 100, a.len()),
@@ -255,13 +246,13 @@ mod different {
             None,
             &default_limits(),
             &[],
-        )
-        .unwrap();
+        )?;
 
         assert!(
             report.pairs.is_empty(),
             "completely different files should not match at threshold 0.9"
         );
+        Ok(())
     }
 }
 
@@ -273,10 +264,10 @@ mod edge_cases {
     use super::*;
 
     #[test]
-    fn empty_files_no_fingerprints() {
-        let dir = TempDir::new().unwrap();
-        write_file(&dir, "a.rs", "");
-        write_file(&dir, "b.rs", "");
+    fn empty_files_no_fingerprints() -> anyhow::Result<()> {
+        let dir = TempDir::new()?;
+        write_file(&dir, "a.rs", "")?;
+        write_file(&dir, "b.rs", "")?;
 
         let rows = vec![
             make_row("a.rs", "src", "Rust", 0, 0),
@@ -292,21 +283,21 @@ mod edge_cases {
             None,
             &default_limits(),
             &[],
-        )
-        .unwrap();
+        )?;
 
         assert!(
             report.pairs.is_empty(),
             "empty files should not produce pairs"
         );
+        Ok(())
     }
 
     #[test]
-    fn very_short_files_below_kgram() {
-        let dir = TempDir::new().unwrap();
+    fn very_short_files_below_kgram() -> anyhow::Result<()> {
+        let dir = TempDir::new()?;
         // Fewer tokens than k-gram size (25)
-        write_file(&dir, "a.rs", "let x = 1;");
-        write_file(&dir, "b.rs", "let y = 2;");
+        write_file(&dir, "a.rs", "let x = 1;")?;
+        write_file(&dir, "b.rs", "let y = 2;")?;
 
         let rows = vec![
             make_row("a.rs", "src", "Rust", 1, 10),
@@ -322,18 +313,18 @@ mod edge_cases {
             None,
             &default_limits(),
             &[],
-        )
-        .unwrap();
+        )?;
 
         // Short files can't produce enough fingerprints
         assert!(report.pairs.is_empty());
+        Ok(())
     }
 
     #[test]
-    fn single_file_no_pairs() {
-        let dir = TempDir::new().unwrap();
+    fn single_file_no_pairs() -> anyhow::Result<()> {
+        let dir = TempDir::new()?;
         let content = source_text(100, 0);
-        write_file(&dir, "only.rs", &content);
+        write_file(&dir, "only.rs", &content)?;
 
         let rows = vec![make_row("only.rs", "src", "Rust", 100, content.len())];
         let export = make_export(rows);
@@ -346,15 +337,15 @@ mod edge_cases {
             None,
             &default_limits(),
             &[],
-        )
-        .unwrap();
+        )?;
 
         assert!(report.pairs.is_empty());
+        Ok(())
     }
 
     #[test]
-    fn no_files_empty_report() {
-        let dir = TempDir::new().unwrap();
+    fn no_files_empty_report() -> anyhow::Result<()> {
+        let dir = TempDir::new()?;
         let export = make_export(vec![]);
         let report = build_near_dup_report(
             dir.path(),
@@ -365,19 +356,19 @@ mod edge_cases {
             None,
             &default_limits(),
             &[],
-        )
-        .unwrap();
+        )?;
 
         assert!(report.pairs.is_empty());
         assert_eq!(report.files_analyzed, 0);
+        Ok(())
     }
 
     #[test]
-    fn max_pairs_truncation() {
-        let dir = TempDir::new().unwrap();
+    fn max_pairs_truncation() -> anyhow::Result<()> {
+        let dir = TempDir::new()?;
         let content = source_text(100, 0);
         for i in 0..5 {
-            write_file(&dir, &format!("f{i}.rs"), &content);
+            write_file(&dir, &format!("f{i}.rs"), &content)?;
         }
         let rows: Vec<FileRow> = (0..5)
             .map(|i| make_row(&format!("f{i}.rs"), "src", "Rust", 100, content.len()))
@@ -392,10 +383,10 @@ mod edge_cases {
             Some(2),
             &default_limits(),
             &[],
-        )
-        .unwrap();
+        )?;
 
         assert!(report.pairs.len() <= 2);
+        Ok(())
     }
 }
 
@@ -407,11 +398,11 @@ mod scope {
     use super::*;
 
     #[test]
-    fn module_scope_isolates_modules() {
-        let dir = TempDir::new().unwrap();
+    fn module_scope_isolates_modules() -> anyhow::Result<()> {
+        let dir = TempDir::new()?;
         let content = source_text(100, 0);
-        write_file(&dir, "src/a.rs", &content);
-        write_file(&dir, "test/b.rs", &content);
+        write_file(&dir, "src/a.rs", &content)?;
+        write_file(&dir, "test/b.rs", &content)?;
 
         let rows = vec![
             make_row("src/a.rs", "src", "Rust", 100, content.len()),
@@ -427,22 +418,22 @@ mod scope {
             None,
             &default_limits(),
             &[],
-        )
-        .unwrap();
+        )?;
 
         // Files in different modules should not pair under Module scope
         assert!(
             report.pairs.is_empty(),
             "module scope should isolate different modules"
         );
+        Ok(())
     }
 
     #[test]
-    fn global_scope_crosses_modules() {
-        let dir = TempDir::new().unwrap();
+    fn global_scope_crosses_modules() -> anyhow::Result<()> {
+        let dir = TempDir::new()?;
         let content = source_text(100, 0);
-        write_file(&dir, "src/a.rs", &content);
-        write_file(&dir, "test/b.rs", &content);
+        write_file(&dir, "src/a.rs", &content)?;
+        write_file(&dir, "test/b.rs", &content)?;
 
         let rows = vec![
             make_row("src/a.rs", "src", "Rust", 100, content.len()),
@@ -458,13 +449,13 @@ mod scope {
             None,
             &default_limits(),
             &[],
-        )
-        .unwrap();
+        )?;
 
         assert!(
             !report.pairs.is_empty(),
             "global scope should find cross-module duplicates"
         );
+        Ok(())
     }
 }
 
@@ -481,11 +472,11 @@ proptest! {
         unique_a in 0..50usize,
         unique_b in 0..50usize,
     ) {
-        let dir = TempDir::new().unwrap();
+        let dir = TempDir::new()?;
         let a = content_with_overlap(shared, unique_a, 1);
         let b = content_with_overlap(shared, unique_b, 2);
-        write_file(&dir, "a.rs", &a);
-        write_file(&dir, "b.rs", &b);
+        write_file(&dir, "a.rs", &a)?;
+        write_file(&dir, "b.rs", &b)?;
 
         let rows = vec![
             make_row("a.rs", "src", "Rust", shared + unique_a, a.len()),
@@ -502,7 +493,7 @@ proptest! {
             &default_limits(),
             &[],
         )
-        .unwrap();
+        .map_err(|e|TestCaseError::fail(format!("{e:#}")))?;
 
         for pair in &report.pairs {
             prop_assert!(
@@ -518,12 +509,12 @@ proptest! {
         n_files in 2..8usize,
         token_count in 50..150usize,
     ) {
-        let dir = TempDir::new().unwrap();
+        let dir = TempDir::new()?;
         let mut rows = Vec::new();
         for i in 0..n_files {
             let content = source_text(token_count, i);
             let name = format!("f{i}.rs");
-            write_file(&dir, &name, &content);
+            write_file(&dir, &name, &content)?;
             rows.push(make_row(&name, "src", "Rust", token_count, content.len()));
         }
         let export = make_export(rows);
@@ -537,7 +528,7 @@ proptest! {
             &default_limits(),
             &[],
         )
-        .unwrap();
+        .map_err(|e|TestCaseError::fail(format!("{e:#}")))?;
 
         prop_assert!(report.files_analyzed <= n_files);
     }
@@ -546,17 +537,17 @@ proptest! {
     fn prop_pairs_sorted_by_similarity_desc(
         n_files in 3..6usize,
     ) {
-        let dir = TempDir::new().unwrap();
+        let dir = TempDir::new()?;
         let base = source_text(100, 0);
         let mut rows = Vec::new();
         for i in 0..n_files {
             let content = content_with_overlap(80, 20 + i * 5, i);
             let name = format!("f{i}.rs");
-            write_file(&dir, &name, &content);
+            write_file(&dir, &name, &content)?;
             rows.push(make_row(&name, "src", "Rust", 100, content.len()));
         }
         // Also write a base file
-        write_file(&dir, "base.rs", &base);
+        write_file(&dir, "base.rs", &base)?;
         rows.push(make_row("base.rs", "src", "Rust", 100, base.len()));
 
         let export = make_export(rows);
@@ -570,7 +561,7 @@ proptest! {
             &default_limits(),
             &[],
         )
-        .unwrap();
+        .map_err(|e|TestCaseError::fail(format!("{e:#}")))?;
 
         for w in report.pairs.windows(2) {
             prop_assert!(

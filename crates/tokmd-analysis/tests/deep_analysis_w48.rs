@@ -7,6 +7,7 @@
 //! - Empty scan input handling
 //! - Feature capability reporting in analysis output
 
+use anyhow::Context as _;
 use std::path::PathBuf;
 
 use tokmd_analysis::{
@@ -110,8 +111,11 @@ fn empty_export() -> ExportData {
     }
 }
 
-fn run(export: ExportData, preset: AnalysisPreset) -> tokmd_analysis_types::AnalysisReceipt {
-    analyze(make_ctx(export), make_req(preset)).expect("analyze should succeed")
+fn run(
+    export: ExportData,
+    preset: AnalysisPreset,
+) -> anyhow::Result<tokmd_analysis_types::AnalysisReceipt> {
+    analyze(make_ctx(export), make_req(preset))
 }
 
 // ═══════════════════════════════════════════════════════════════════════════
@@ -119,44 +123,48 @@ fn run(export: ExportData, preset: AnalysisPreset) -> tokmd_analysis_types::Anal
 // ═══════════════════════════════════════════════════════════════════════════
 
 #[test]
-fn every_preset_produces_receipt_with_correct_schema_version() {
+fn every_preset_produces_receipt_with_correct_schema_version() -> anyhow::Result<()> {
     for preset in PresetKind::all() {
-        let receipt = run(sample_export(), *preset);
+        let receipt = run(sample_export(), *preset)?;
         assert_eq!(
             receipt.schema_version, ANALYSIS_SCHEMA_VERSION,
             "schema_version mismatch for {:?}",
             preset
         );
     }
+    Ok(())
 }
 
 #[test]
-fn every_preset_produces_mode_analysis() {
+fn every_preset_produces_mode_analysis() -> anyhow::Result<()> {
     for preset in PresetKind::all() {
-        let receipt = run(sample_export(), *preset);
+        let receipt = run(sample_export(), *preset)?;
         assert_eq!(receipt.mode, "analysis", "mode mismatch for {:?}", preset);
     }
+    Ok(())
 }
 
 #[test]
-fn receipt_preset_has_derived_section() {
-    let receipt = run(sample_export(), PresetKind::Receipt);
+fn receipt_preset_has_derived_section() -> anyhow::Result<()> {
+    let receipt = run(sample_export(), PresetKind::Receipt)?;
     assert!(
         receipt.derived.is_some(),
         "Receipt preset must include derived metrics"
     );
+    Ok(())
 }
 
 #[test]
-fn receipt_preset_omits_non_receipt_enrichers() {
+fn receipt_preset_omits_non_receipt_enrichers() -> anyhow::Result<()> {
     // Receipt now enables dup/git/complexity/api_surface, but git is suppressed
     // by the make_req helper (git: Some(false)). The fields below should remain None.
-    let receipt = run(sample_export(), PresetKind::Receipt);
+    let receipt = run(sample_export(), PresetKind::Receipt)?;
     assert!(receipt.assets.is_none());
     assert!(receipt.deps.is_none());
     assert!(receipt.git.is_none());
     assert!(receipt.imports.is_none());
     assert!(receipt.fun.is_none());
+    Ok(())
 }
 
 #[test]
@@ -205,53 +213,58 @@ fn deep_preset_plan_is_superset_of_receipt() {
 // ═══════════════════════════════════════════════════════════════════════════
 
 #[test]
-fn derived_always_populated_regardless_of_preset() {
+fn derived_always_populated_regardless_of_preset() -> anyhow::Result<()> {
     for preset in PresetKind::all() {
-        let receipt = run(sample_export(), *preset);
+        let receipt = run(sample_export(), *preset)?;
         assert!(
             receipt.derived.is_some(),
             "derived should always be populated for {:?}",
             preset
         );
     }
+    Ok(())
 }
 
 #[test]
-fn derived_totals_reflect_input_rows() {
-    let receipt = run(sample_export(), PresetKind::Receipt);
-    let derived = receipt.derived.unwrap();
+fn derived_totals_reflect_input_rows() -> anyhow::Result<()> {
+    let receipt = run(sample_export(), PresetKind::Receipt)?;
+    let derived = receipt.derived.context("missing derived")?;
     assert_eq!(derived.totals.files, 4);
     // total code = 200 + 150 + 80 + 30 = 460
     assert_eq!(derived.totals.code, 460);
+    Ok(())
 }
 
 #[test]
-fn integrity_hash_present_in_derived() {
-    let receipt = run(sample_export(), PresetKind::Receipt);
-    let derived = receipt.derived.unwrap();
+fn integrity_hash_present_in_derived() -> anyhow::Result<()> {
+    let receipt = run(sample_export(), PresetKind::Receipt)?;
+    let derived = receipt.derived.context("missing derived")?;
     assert!(!derived.integrity.hash.is_empty());
     assert_eq!(derived.integrity.algo, "blake3");
+    Ok(())
 }
 
 #[test]
-fn base_signature_backfilled_when_absent() {
-    let receipt = run(sample_export(), PresetKind::Receipt);
-    let derived = receipt.derived.as_ref().unwrap();
+fn base_signature_backfilled_when_absent() -> anyhow::Result<()> {
+    let receipt = run(sample_export(), PresetKind::Receipt)?;
+    let derived = receipt.derived.as_ref().context("missing derived")?;
     assert_eq!(
         receipt.source.base_signature.as_deref(),
         Some(derived.integrity.hash.as_str())
     );
+    Ok(())
 }
 
 #[test]
-fn base_signature_preserved_when_provided() {
+fn base_signature_preserved_when_provided() -> anyhow::Result<()> {
     let mut ctx = make_ctx(sample_export());
     ctx.source.base_signature = Some("custom-hash".to_string());
-    let receipt = analyze(ctx, make_req(PresetKind::Receipt)).unwrap();
+    let receipt = analyze(ctx, make_req(PresetKind::Receipt))?;
     assert_eq!(
         receipt.source.base_signature.as_deref(),
         Some("custom-hash")
     );
+    Ok(())
 }
 
 // ═══════════════════════════════════════════════════════════════════════════
@@ -259,31 +272,34 @@ fn base_signature_preserved_when_provided() {
 // ═══════════════════════════════════════════════════════════════════════════
 
 #[test]
-fn receipt_json_roundtrip_preserves_structure() {
-    let receipt = run(sample_export(), PresetKind::Receipt);
-    let json = serde_json::to_string(&receipt).unwrap();
-    let deserialized: tokmd_analysis_types::AnalysisReceipt = serde_json::from_str(&json).unwrap();
+fn receipt_json_roundtrip_preserves_structure() -> anyhow::Result<()> {
+    let receipt = run(sample_export(), PresetKind::Receipt)?;
+    let json = serde_json::to_string(&receipt)?;
+    let deserialized: tokmd_analysis_types::AnalysisReceipt = serde_json::from_str(&json)?;
     assert_eq!(deserialized.schema_version, receipt.schema_version);
     assert_eq!(deserialized.mode, receipt.mode);
     assert_eq!(deserialized.args.preset, receipt.args.preset);
+    Ok(())
 }
 
 #[test]
-fn receipt_tool_info_populated() {
-    let receipt = run(sample_export(), PresetKind::Receipt);
+fn receipt_tool_info_populated() -> anyhow::Result<()> {
+    let receipt = run(sample_export(), PresetKind::Receipt)?;
     assert_eq!(receipt.tool.name, "tokmd");
     assert!(!receipt.tool.version.is_empty());
+    Ok(())
 }
 
 #[test]
-fn receipt_source_inputs_preserved() {
-    let receipt = run(sample_export(), PresetKind::Receipt);
+fn receipt_source_inputs_preserved() -> anyhow::Result<()> {
+    let receipt = run(sample_export(), PresetKind::Receipt)?;
     assert_eq!(receipt.source.inputs, vec!["."]);
+    Ok(())
 }
 
 #[test]
-fn receipt_warnings_empty_for_receipt_preset() {
-    let receipt = run(sample_export(), PresetKind::Receipt);
+fn receipt_warnings_empty_for_receipt_preset() -> anyhow::Result<()> {
+    let receipt = run(sample_export(), PresetKind::Receipt)?;
     if cfg!(all(feature = "content", feature = "walk")) {
         assert!(
             receipt.warnings.is_empty(),
@@ -297,18 +313,19 @@ fn receipt_warnings_empty_for_receipt_preset() {
             "disabled-feature warnings expected"
         );
     }
+    Ok(())
 }
 
 #[test]
-fn receipt_generated_at_ms_is_recent() {
-    let receipt = run(sample_export(), PresetKind::Receipt);
+fn receipt_generated_at_ms_is_recent() -> anyhow::Result<()> {
+    let receipt = run(sample_export(), PresetKind::Receipt)?;
     let now_approx = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .unwrap()
+        .duration_since(std::time::UNIX_EPOCH)?
         .as_millis();
     // Should be within 10 seconds of now
     assert!(receipt.generated_at_ms > now_approx - 10_000);
     assert!(receipt.generated_at_ms <= now_approx + 1_000);
+    Ok(())
 }
 
 // ═══════════════════════════════════════════════════════════════════════════
@@ -316,16 +333,17 @@ fn receipt_generated_at_ms_is_recent() {
 // ═══════════════════════════════════════════════════════════════════════════
 
 #[test]
-fn empty_export_produces_valid_receipt() {
-    let receipt = run(empty_export(), PresetKind::Receipt);
+fn empty_export_produces_valid_receipt() -> anyhow::Result<()> {
+    let receipt = run(empty_export(), PresetKind::Receipt)?;
     assert_eq!(receipt.schema_version, ANALYSIS_SCHEMA_VERSION);
     assert!(receipt.derived.is_some());
+    Ok(())
 }
 
 #[test]
-fn empty_export_derived_totals_are_zero() {
-    let receipt = run(empty_export(), PresetKind::Receipt);
-    let derived = receipt.derived.unwrap();
+fn empty_export_derived_totals_are_zero() -> anyhow::Result<()> {
+    let receipt = run(empty_export(), PresetKind::Receipt)?;
+    let derived = receipt.derived.context("missing derived")?;
     assert_eq!(derived.totals.files, 0);
     assert_eq!(derived.totals.code, 0);
     assert_eq!(derived.totals.comments, 0);
@@ -333,6 +351,7 @@ fn empty_export_derived_totals_are_zero() {
     assert_eq!(derived.totals.lines, 0);
     assert_eq!(derived.totals.bytes, 0);
     assert_eq!(derived.totals.tokens, 0);
+    Ok(())
 }
 
 #[test]
@@ -349,11 +368,12 @@ fn empty_export_all_presets_succeed() {
 }
 
 #[test]
-fn empty_export_integrity_hash_still_present() {
-    let receipt = run(empty_export(), PresetKind::Receipt);
-    let derived = receipt.derived.unwrap();
+fn empty_export_integrity_hash_still_present() -> anyhow::Result<()> {
+    let receipt = run(empty_export(), PresetKind::Receipt)?;
+    let derived = receipt.derived.context("missing derived")?;
     assert!(!derived.integrity.hash.is_empty());
     assert_eq!(derived.integrity.entries, 0);
+    Ok(())
 }
 
 // ═══════════════════════════════════════════════════════════════════════════
@@ -361,19 +381,20 @@ fn empty_export_integrity_hash_still_present() {
 // ═══════════════════════════════════════════════════════════════════════════
 
 #[test]
-fn deep_preset_produces_receipt_regardless_of_features() {
+fn deep_preset_produces_receipt_regardless_of_features() -> anyhow::Result<()> {
     // Deep preset should always produce a receipt, even with reduced features
-    let receipt = run(sample_export(), PresetKind::Deep);
+    let receipt = run(sample_export(), PresetKind::Deep)?;
     // When optional features (git/content/walk) are disabled, warnings are emitted
     // and status is Partial; when all are enabled, status is Complete.
     // Either way, the receipt is valid.
     assert!(receipt.schema_version > 0);
     assert!(receipt.derived.is_some());
+    Ok(())
 }
 
 #[test]
-fn fun_preset_emits_fun_report_or_warning() {
-    let receipt = run(sample_export(), PresetKind::Fun);
+fn fun_preset_emits_fun_report_or_warning() -> anyhow::Result<()> {
+    let receipt = run(sample_export(), PresetKind::Fun)?;
     // Either fun report is populated (if fun feature enabled) or a warning is emitted
     let has_fun = receipt.fun.is_some();
     let has_warning = receipt
@@ -384,43 +405,48 @@ fn fun_preset_emits_fun_report_or_warning() {
         has_fun || has_warning,
         "Fun preset should produce fun report or warning"
     );
+    Ok(())
 }
 
 #[test]
-fn window_tokens_populates_context_window() {
+fn window_tokens_populates_context_window() -> anyhow::Result<()> {
     let mut req = make_req(PresetKind::Receipt);
     req.window_tokens = Some(100_000);
-    let receipt = analyze(make_ctx(sample_export()), req).unwrap();
-    let derived = receipt.derived.unwrap();
+    let receipt = analyze(make_ctx(sample_export()), req)?;
+    let derived = receipt.derived.context("missing derived")?;
     assert!(derived.context_window.is_some());
-    let ctx = derived.context_window.unwrap();
+    let ctx = derived.context_window.context("missing context window")?;
     assert_eq!(ctx.window_tokens, 100_000);
     assert!(ctx.fits); // 920 tokens < 100k
+    Ok(())
 }
 
 #[test]
-fn window_tokens_none_omits_context_window() {
+fn window_tokens_none_omits_context_window() -> anyhow::Result<()> {
     let mut req = make_req(PresetKind::Receipt);
     req.window_tokens = None;
-    let receipt = analyze(make_ctx(sample_export()), req).unwrap();
-    let derived = receipt.derived.unwrap();
+    let receipt = analyze(make_ctx(sample_export()), req)?;
+    let derived = receipt.derived.context("missing derived")?;
     assert!(derived.context_window.is_none());
+    Ok(())
 }
 
 #[test]
-fn tree_format_populates_tree_field() {
+fn tree_format_populates_tree_field() -> anyhow::Result<()> {
     let mut req = make_req(PresetKind::Receipt);
     req.args.format = "tree".to_string();
-    let receipt = analyze(make_ctx(sample_export()), req).unwrap();
-    let derived = receipt.derived.unwrap();
+    let receipt = analyze(make_ctx(sample_export()), req)?;
+    let derived = receipt.derived.context("missing derived")?;
     assert!(derived.tree.is_some());
+    Ok(())
 }
 
 #[test]
-fn non_tree_format_omits_tree_field() {
+fn non_tree_format_omits_tree_field() -> anyhow::Result<()> {
     let mut req = make_req(PresetKind::Receipt);
     req.args.format = "json".to_string();
-    let receipt = analyze(make_ctx(sample_export()), req).unwrap();
-    let derived = receipt.derived.unwrap();
+    let receipt = analyze(make_ctx(sample_export()), req)?;
+    let derived = receipt.derived.context("missing derived")?;
     assert!(derived.tree.is_none());
+    Ok(())
 }

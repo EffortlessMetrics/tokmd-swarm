@@ -28,3 +28,11 @@ mod neardup_w74;
 mod properties;
 #[path = "tests/unit.rs"]
 mod unit;
+
+fn write_file(dir: &tempfile::TempDir, path: &str, content: &str) -> std::io::Result<()> {
+    let file = dir.path().join(path);
+    if let Some(parent) = file.parent() {
+        std::fs::create_dir_all(parent)?;
+    }
+    std::fs::write(file, content)
+}

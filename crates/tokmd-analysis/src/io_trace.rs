@@ -262,28 +262,29 @@ mod content_wiring_tests {
     use super::*;
 
     #[test]
-    fn facade_read_head_records_head_open_within_scope() {
-        let tmp = tempfile::tempdir().expect("tempdir");
+    fn facade_read_head_records_head_open_within_scope() -> anyhow::Result<()> {
+        let tmp = tempfile::tempdir()?;
         let path = tmp.path().join("sample.rs");
-        let mut file = std::fs::File::create(&path).expect("create sample");
-        file.write_all(b"fn main() {}\n").expect("write sample");
+        let mut file = std::fs::File::create(&path)?;
+        file.write_all(b"fn main() {}\n")?;
 
         let (bytes, report) = scope(|| crate::content::io::read_head(&path, 4096));
-        assert_eq!(bytes.expect("read_head"), b"fn main() {}\n");
+        assert_eq!(bytes?, b"fn main() {}\n");
         assert_eq!(report.total_opens, 1);
         assert_eq!(report.unique_paths, 1);
         assert_eq!(report.by_mode.get("head").map(|stats| stats.opens), Some(1));
+        Ok(())
     }
 
     #[test]
-    fn facade_read_text_capped_records_single_text_capped_open() {
-        let tmp = tempfile::tempdir().expect("tempdir");
+    fn facade_read_text_capped_records_single_text_capped_open() -> anyhow::Result<()> {
+        let tmp = tempfile::tempdir()?;
         let path = tmp.path().join("LICENSE");
-        let mut file = std::fs::File::create(&path).expect("create license");
-        file.write_all(b"MIT License\n").expect("write license");
+        let mut file = std::fs::File::create(&path)?;
+        file.write_all(b"MIT License\n")?;
 
         let (text, report) = scope(|| crate::content::io::read_text_capped(&path, 4096));
-        assert_eq!(text.expect("read_text_capped"), "MIT License\n");
+        assert_eq!(text?, "MIT License\n");
         // text_capped delegates to the inner head reader, so it must count as a
         // single text_capped open, not a duplicate head+text_capped pair.
         assert_eq!(report.total_opens, 1);
@@ -292,5 +293,6 @@ mod content_wiring_tests {
             Some(1)
         );
         assert!(!report.by_mode.contains_key("head"));
+        Ok(())
     }
 }

@@ -762,6 +762,36 @@ proof = [
 mutation = false
 coverage = false
 
+# Name filters such as "receipt" or "feature" omit whole integration binaries.
+# Limit these extra commands to edits of the test inputs themselves.
+[[scope]]
+name = "analysis_report_contracts"
+kind = "rust"
+paths = [
+  "crates/tokmd-analysis/tests/capability_reporting_w53.rs",
+  "crates/tokmd-analysis/tests/determinism.rs",
+  "crates/tokmd-analysis/tests/enricher_pipeline.rs",
+  "crates/tokmd-analysis/tests/orchestration.rs",
+  "crates/tokmd-analysis/tests/synthetic_private_key_security_pipeline.rs",
+]
+packages = ["tokmd-analysis"]
+proof = [
+  "cargo test --locked -p tokmd-analysis --all-features --test capability_reporting_w53 --test determinism --test enricher_pipeline --test orchestration --test synthetic_private_key_security_pipeline --verbose",
+]
+mutation = true
+coverage = true
+
+[[scope]]
+name = "analysis_disabled_features"
+kind = "rust"
+paths = ["crates/tokmd-analysis/tests/feature_matrix.rs"]
+packages = ["tokmd-analysis"]
+proof = [
+  "cargo test --locked -p tokmd-analysis --no-default-features --test feature_matrix --verbose",
+]
+mutation = true
+coverage = true
+
 [[scope]]
 name = "analysis_orchestration"
 kind = "rust"

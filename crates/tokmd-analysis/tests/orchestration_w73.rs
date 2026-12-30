@@ -7,6 +7,7 @@
 //! - Preset composition (deep = everything except fun)
 //! - AnalysisRequest field propagation
 
+use anyhow::Context as _;
 use std::path::PathBuf;
 
 use tokmd_analysis::{
@@ -323,43 +324,46 @@ fn deep_is_superset_of_all_non_fun_presets() {
 // ═══════════════════════════════════════════════════════════════════════════
 
 #[test]
-fn analyze_receipt_deterministic_across_runs() {
+fn analyze_receipt_deterministic_across_runs() -> anyhow::Result<()> {
     let export = sample_export();
-    let r1 = analyze(make_ctx(export.clone()), make_req(AnalysisPreset::Receipt)).unwrap();
-    let r2 = analyze(make_ctx(export), make_req(AnalysisPreset::Receipt)).unwrap();
+    let r1 = analyze(make_ctx(export.clone()), make_req(AnalysisPreset::Receipt))?;
+    let r2 = analyze(make_ctx(export), make_req(AnalysisPreset::Receipt))?;
 
-    let d1 = r1.derived.as_ref().unwrap();
-    let d2 = r2.derived.as_ref().unwrap();
+    let d1 = r1.derived.as_ref().context("missing derived")?;
+    let d2 = r2.derived.as_ref().context("missing derived")?;
 
     assert_eq!(d1.totals.code, d2.totals.code);
     assert_eq!(d1.totals.lines, d2.totals.lines);
     assert_eq!(d1.totals.files, d2.totals.files);
     assert_eq!(d1.integrity.hash, d2.integrity.hash);
     assert_eq!(d1.distribution.count, d2.distribution.count);
+    Ok(())
 }
 
 #[test]
-fn analyze_deterministic_warnings_for_same_preset() {
+fn analyze_deterministic_warnings_for_same_preset() -> anyhow::Result<()> {
     let export = sample_export();
-    let r1 = analyze(make_ctx(export.clone()), make_req(AnalysisPreset::Health)).unwrap();
-    let r2 = analyze(make_ctx(export), make_req(AnalysisPreset::Health)).unwrap();
+    let r1 = analyze(make_ctx(export.clone()), make_req(AnalysisPreset::Health))?;
+    let r2 = analyze(make_ctx(export), make_req(AnalysisPreset::Health))?;
 
     assert_eq!(r1.warnings.len(), r2.warnings.len());
     for (w1, w2) in r1.warnings.iter().zip(r2.warnings.iter()) {
         assert_eq!(w1, w2, "Warnings should be identical across runs");
     }
+    Ok(())
 }
 
 #[test]
-fn analyze_all_presets_produce_valid_receipts() {
+fn analyze_all_presets_produce_valid_receipts() -> anyhow::Result<()> {
     let export = sample_export();
     for kind in PresetKind::all() {
-        let receipt = analyze(make_ctx(export.clone()), make_req(*kind)).unwrap();
+        let receipt = analyze(make_ctx(export.clone()), make_req(*kind))?;
         assert_eq!(receipt.schema_version, ANALYSIS_SCHEMA_VERSION);
         assert_eq!(receipt.mode, "analysis");
         assert!(receipt.generated_at_ms > 0);
         assert!(receipt.derived.is_some(), "{:?} should have derived", kind);
     }
+    Ok(())
 }
 
 // ═══════════════════════════════════════════════════════════════════════════
@@ -367,12 +371,12 @@ fn analyze_all_presets_produce_valid_receipts() {
 // ═══════════════════════════════════════════════════════════════════════════
 
 #[test]
-fn receipt_preset_produces_no_warnings() {
+fn receipt_preset_produces_no_warnings() -> anyhow::Result<()> {
     let mut req = make_req(AnalysisPreset::Receipt);
     // Keep this warning/status assertion independent of repository history:
     // Nix check sources intentionally do not include `.git`.
     req.git = Some(false);
-    let receipt = analyze(make_ctx(sample_export()), req).unwrap();
+    let receipt = analyze(make_ctx(sample_export()), req)?;
     if cfg!(all(feature = "content", feature = "walk")) {
         assert!(
             receipt.warnings.is_empty(),
@@ -386,15 +390,17 @@ fn receipt_preset_produces_no_warnings() {
             "disabled-feature warnings expected"
         );
     }
+    Ok(())
 }
 
 #[test]
-fn empty_export_still_produces_valid_receipt() {
-    let receipt = analyze(make_ctx(empty_export()), make_req(AnalysisPreset::Receipt)).unwrap();
+fn empty_export_still_produces_valid_receipt() -> anyhow::Result<()> {
+    let receipt = analyze(make_ctx(empty_export()), make_req(AnalysisPreset::Receipt))?;
     assert_eq!(receipt.schema_version, ANALYSIS_SCHEMA_VERSION);
-    let derived = receipt.derived.unwrap();
+    let derived = receipt.derived.context("missing derived")?;
     assert_eq!(derived.totals.code, 0);
     assert_eq!(derived.totals.files, 0);
+    Ok(())
 }
 
 // ═══════════════════════════════════════════════════════════════════════════
@@ -402,9 +408,9 @@ fn empty_export_still_produces_valid_receipt() {
 // ═══════════════════════════════════════════════════════════════════════════
 
 #[test]
-fn base_signature_backfilled_from_integrity_hash() {
-    let receipt = analyze(make_ctx(sample_export()), make_req(AnalysisPreset::Receipt)).unwrap();
-    let derived = receipt.derived.as_ref().unwrap();
+fn base_signature_backfilled_from_integrity_hash() -> anyhow::Result<()> {
+    let receipt = analyze(make_ctx(sample_export()), make_req(AnalysisPreset::Receipt))?;
+    let derived = receipt.derived.as_ref().context("missing derived")?;
     assert!(
         receipt.source.base_signature.is_some(),
         "base_signature should be backfilled"
@@ -413,10 +419,11 @@ fn base_signature_backfilled_from_integrity_hash() {
         receipt.source.base_signature.as_deref(),
         Some(derived.integrity.hash.as_str()),
     );
+    Ok(())
 }
 
 #[test]
-fn base_signature_not_overwritten_when_provided() {
+fn base_signature_not_overwritten_when_provided() -> anyhow::Result<()> {
     let mut source = make_source();
     source.base_signature = Some("custom-sig-123".to_string());
     let ctx = AnalysisContext {
@@ -424,11 +431,12 @@ fn base_signature_not_overwritten_when_provided() {
         root: PathBuf::from("."),
         source,
     };
-    let receipt = analyze(ctx, make_req(AnalysisPreset::Receipt)).unwrap();
+    let receipt = analyze(ctx, make_req(AnalysisPreset::Receipt))?;
     assert_eq!(
         receipt.source.base_signature.as_deref(),
         Some("custom-sig-123"),
     );
+    Ok(())
 }
 
 // ═══════════════════════════════════════════════════════════════════════════
@@ -436,26 +444,28 @@ fn base_signature_not_overwritten_when_provided() {
 // ═══════════════════════════════════════════════════════════════════════════
 
 #[test]
-fn git_override_false_suppresses_git_on_risk_preset() {
+fn git_override_false_suppresses_git_on_risk_preset() -> anyhow::Result<()> {
     let mut req = make_req(AnalysisPreset::Risk);
     req.git = Some(false);
-    let receipt = analyze(make_ctx(sample_export()), req).unwrap();
+    let receipt = analyze(make_ctx(sample_export()), req)?;
     // Git is disabled by override, so no git report
     assert!(
         receipt.git.is_none(),
         "git should be suppressed by override"
     );
+    Ok(())
 }
 
 #[test]
-fn git_override_true_on_receipt_preset_attempts_git() {
+fn git_override_true_on_receipt_preset_attempts_git() -> anyhow::Result<()> {
     let mut req = make_req(AnalysisPreset::Receipt);
     req.git = Some(true);
-    let receipt = analyze(make_ctx(sample_export()), req).unwrap();
+    let receipt = analyze(make_ctx(sample_export()), req)?;
     // Without the git feature compiled, this will produce a warning.
     // With git feature, it may fail (not in a git repo) producing a warning.
     // Either way the receipt is valid.
     assert_eq!(receipt.schema_version, ANALYSIS_SCHEMA_VERSION);
+    Ok(())
 }
 
 // ═══════════════════════════════════════════════════════════════════════════
@@ -463,24 +473,26 @@ fn git_override_true_on_receipt_preset_attempts_git() {
 // ═══════════════════════════════════════════════════════════════════════════
 
 #[test]
-fn tree_format_populates_tree_field() {
+fn tree_format_populates_tree_field() -> anyhow::Result<()> {
     let mut req = make_req(AnalysisPreset::Receipt);
     req.args.format = "json+tree".to_string();
-    let receipt = analyze(make_ctx(sample_export()), req).unwrap();
-    let derived = receipt.derived.unwrap();
+    let receipt = analyze(make_ctx(sample_export()), req)?;
+    let derived = receipt.derived.context("missing derived")?;
     assert!(
         derived.tree.is_some(),
         "format containing 'tree' should populate tree field"
     );
+    Ok(())
 }
 
 #[test]
-fn non_tree_format_leaves_tree_none() {
+fn non_tree_format_leaves_tree_none() -> anyhow::Result<()> {
     let req = make_req(AnalysisPreset::Receipt);
-    let receipt = analyze(make_ctx(sample_export()), req).unwrap();
-    let derived = receipt.derived.unwrap();
+    let receipt = analyze(make_ctx(sample_export()), req)?;
+    let derived = receipt.derived.context("missing derived")?;
     assert!(
         derived.tree.is_none(),
         "default format should not build tree"
     );
+    Ok(())
 }
