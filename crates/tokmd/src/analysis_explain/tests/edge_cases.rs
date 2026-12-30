@@ -1,5 +1,6 @@
 //! Edge-case tests for analysis_explain module.
 
+use super::required_lookup;
 use crate::analysis_explain::{catalog, lookup};
 
 // ── Null bytes and control characters ───────────────────────────────
@@ -212,7 +213,7 @@ fn catalog_line_format_is_consistent() {
 // ── Cross-cutting: alias uniqueness ─────────────────────────────────
 
 #[test]
-fn no_alias_resolves_to_different_canonical_keys() {
+fn no_alias_resolves_to_different_canonical_keys() -> anyhow::Result<()> {
     // All aliases for each canonical key should resolve to the same canonical key
     let alias_groups: &[(&str, &[&str])] = &[
         ("doc_density", &["documentation_density", "docs"]),
@@ -245,31 +246,37 @@ fn no_alias_resolves_to_different_canonical_keys() {
     ];
 
     for &(canonical, aliases) in alias_groups {
-        let canonical_result = lookup(canonical).unwrap();
+        let canonical_result = required_lookup(canonical)?;
         for alias in aliases {
-            let alias_result = lookup(alias).unwrap();
+            let alias_result = required_lookup(alias)?;
             assert_eq!(
                 canonical_result, alias_result,
                 "alias '{alias}' should produce same result as canonical '{canonical}'"
             );
         }
     }
+    Ok(())
 }
 
 // ── Regression: entries with empty alias lists ──────────────────────
 
 #[test]
-fn canonical_keys_without_aliases_still_resolve() {
+fn canonical_keys_without_aliases_still_resolve() -> anyhow::Result<()> {
     // max_cyclomatic has no aliases
     let result = lookup("max_cyclomatic");
     assert!(result.is_some());
-    assert!(result.unwrap().starts_with("max_cyclomatic:"));
+    assert!(
+        result
+            .ok_or_else(|| anyhow::anyhow!("metric lookup should succeed"))?
+            .starts_with("max_cyclomatic:")
+    );
+    Ok(())
 }
 
 // ── Consistent summary content ──────────────────────────────────────
 
 #[test]
-fn all_summaries_end_with_period() {
+fn all_summaries_end_with_period() -> anyhow::Result<()> {
     let all_keys = [
         "doc_density",
         "whitespace_ratio",
@@ -301,17 +308,21 @@ fn all_summaries_end_with_period() {
         "context_window_fit",
     ];
     for key in all_keys {
-        let text = lookup(key).unwrap();
-        let summary = text.split_once(": ").unwrap().1;
+        let text = required_lookup(key)?;
+        let summary = text
+            .split_once(": ")
+            .ok_or_else(|| anyhow::anyhow!("expected a canonical key and summary"))?
+            .1;
         assert!(
             summary.ends_with('.'),
             "summary for '{key}' should end with '.', got: {summary}"
         );
     }
+    Ok(())
 }
 
 #[test]
-fn all_summaries_are_single_sentence() {
+fn all_summaries_are_single_sentence() -> anyhow::Result<()> {
     // No summary should contain a newline
     let all_keys = [
         "doc_density",
@@ -344,10 +355,11 @@ fn all_summaries_are_single_sentence() {
         "context_window_fit",
     ];
     for key in all_keys {
-        let text = lookup(key).unwrap();
+        let text = required_lookup(key)?;
         assert!(
             !text.contains('\n'),
             "explanation for '{key}' should be single-line"
         );
     }
+    Ok(())
 }

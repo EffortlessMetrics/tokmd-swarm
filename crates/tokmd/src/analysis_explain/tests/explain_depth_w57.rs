@@ -7,6 +7,7 @@
 //! - Case-insensitive and separator-normalized lookup
 //! - Unknown metric names
 
+use super::required_lookup;
 use crate::analysis_explain::{catalog, lookup};
 
 // =============================================================================
@@ -27,23 +28,25 @@ fn lookup_all_canonical_keys_resolve() {
 }
 
 #[test]
-fn lookup_returns_canonical_key_as_prefix() {
-    let result = lookup("doc_density").unwrap();
+fn lookup_returns_canonical_key_as_prefix() -> anyhow::Result<()> {
+    let result = required_lookup("doc_density")?;
     assert!(
         result.starts_with("doc_density:"),
         "Result must start with canonical key"
     );
+    Ok(())
 }
 
 #[test]
-fn lookup_result_contains_nonempty_description() {
-    let result = lookup("gini").unwrap();
+fn lookup_result_contains_nonempty_description() -> anyhow::Result<()> {
+    let result = required_lookup("gini")?;
     let parts: Vec<&str> = result.splitn(2, ": ").collect();
     assert_eq!(parts.len(), 2);
     assert!(
         !parts[1].is_empty(),
         "Description after colon must not be empty"
     );
+    Ok(())
 }
 
 // =============================================================================
@@ -51,30 +54,34 @@ fn lookup_result_contains_nonempty_description() {
 // =============================================================================
 
 #[test]
-fn lookup_alias_resolves_to_canonical() {
-    let via_alias = lookup("documentation_density").unwrap();
-    let via_canonical = lookup("doc_density").unwrap();
+fn lookup_alias_resolves_to_canonical() -> anyhow::Result<()> {
+    let via_alias = required_lookup("documentation_density")?;
+    let via_canonical = required_lookup("doc_density")?;
     assert_eq!(via_alias, via_canonical);
+    Ok(())
 }
 
 #[test]
-fn lookup_multiple_aliases_for_same_key() {
+fn lookup_multiple_aliases_for_same_key() -> anyhow::Result<()> {
     // doc_density has aliases: documentation_density, docs
-    let a = lookup("documentation_density").unwrap();
-    let b = lookup("docs").unwrap();
+    let a = required_lookup("documentation_density")?;
+    let b = required_lookup("docs")?;
     assert_eq!(a, b);
+    Ok(())
 }
 
 #[test]
-fn lookup_mi_alias_resolves_to_maintainability_index() {
-    let result = lookup("mi").unwrap();
+fn lookup_mi_alias_resolves_to_maintainability_index() -> anyhow::Result<()> {
+    let result = required_lookup("mi")?;
     assert!(result.starts_with("maintainability_index:"));
+    Ok(())
 }
 
 #[test]
-fn lookup_churn_alias_resolves_to_predictive_churn() {
-    let result = lookup("churn").unwrap();
+fn lookup_churn_alias_resolves_to_predictive_churn() -> anyhow::Result<()> {
+    let result = required_lookup("churn")?;
     assert!(result.starts_with("predictive_churn:"));
+    Ok(())
 }
 
 // =============================================================================
@@ -82,39 +89,45 @@ fn lookup_churn_alias_resolves_to_predictive_churn() {
 // =============================================================================
 
 #[test]
-fn lookup_uppercase_key() {
-    let result = lookup("DOC_DENSITY").unwrap();
+fn lookup_uppercase_key() -> anyhow::Result<()> {
+    let result = required_lookup("DOC_DENSITY")?;
     assert!(result.starts_with("doc_density:"));
+    Ok(())
 }
 
 #[test]
-fn lookup_mixed_case_key() {
-    let result = lookup("Doc_Density").unwrap();
+fn lookup_mixed_case_key() -> anyhow::Result<()> {
+    let result = required_lookup("Doc_Density")?;
     assert!(result.starts_with("doc_density:"));
+    Ok(())
 }
 
 #[test]
-fn lookup_hyphen_separator() {
-    let result = lookup("doc-density").unwrap();
+fn lookup_hyphen_separator() -> anyhow::Result<()> {
+    let result = required_lookup("doc-density")?;
     assert!(result.starts_with("doc_density:"));
+    Ok(())
 }
 
 #[test]
-fn lookup_dot_separator() {
-    let result = lookup("doc.density").unwrap();
+fn lookup_dot_separator() -> anyhow::Result<()> {
+    let result = required_lookup("doc.density")?;
     assert!(result.starts_with("doc_density:"));
+    Ok(())
 }
 
 #[test]
-fn lookup_space_separator() {
-    let result = lookup("doc density").unwrap();
+fn lookup_space_separator() -> anyhow::Result<()> {
+    let result = required_lookup("doc density")?;
     assert!(result.starts_with("doc_density:"));
+    Ok(())
 }
 
 #[test]
-fn lookup_leading_trailing_whitespace_trimmed() {
-    let result = lookup("  gini  ").unwrap();
+fn lookup_leading_trailing_whitespace_trimmed() -> anyhow::Result<()> {
+    let result = required_lookup("  gini  ")?;
     assert!(result.starts_with("gini:"));
+    Ok(())
 }
 
 // =============================================================================
@@ -141,10 +154,14 @@ fn lookup_whitespace_only_returns_none() {
 // =============================================================================
 
 #[test]
-fn catalog_starts_with_header_line() {
+fn catalog_starts_with_header_line() -> anyhow::Result<()> {
     let cat = catalog();
-    let first_line = cat.lines().next().unwrap();
+    let first_line = cat
+        .lines()
+        .next()
+        .ok_or_else(|| anyhow::anyhow!("expected at least one line"))?;
     assert_eq!(first_line, "Available metric/finding keys:");
+    Ok(())
 }
 
 #[test]

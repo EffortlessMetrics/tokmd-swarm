@@ -404,7 +404,7 @@ mod tests {
         let missing = dir.path().join("missing.rs");
 
         let err = match check_path(&missing, &GlobalArgs::default(), false) {
-            Ok(_) => panic!("missing path should error"),
+            Ok(_) => anyhow::bail!("missing path should error"),
             Err(err) => err,
         };
         assert!(err.to_string().contains("does not exist"));

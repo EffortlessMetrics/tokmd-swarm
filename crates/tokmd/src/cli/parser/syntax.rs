@@ -31,7 +31,7 @@ mod tests {
     use crate::cli::parser::{Cli, Commands};
 
     #[test]
-    fn syntax_args_parse_paths_and_limits() {
+    fn syntax_args_parse_paths_and_limits() -> anyhow::Result<()> {
         let cli = Cli::try_parse_from([
             "tokmd",
             "syntax",
@@ -39,15 +39,18 @@ mod tests {
             "4096",
             "--include-generated-vendor",
             "src/runtime/api",
-        ])
-        .unwrap();
-        match cli.command.unwrap() {
+        ])?;
+        match cli
+            .command
+            .ok_or_else(|| anyhow::anyhow!("expected a parsed subcommand"))?
+        {
             Commands::Syntax(args) => {
                 assert_eq!(args.max_bytes, 4096);
                 assert!(args.include_generated_vendor);
                 assert_eq!(args.paths, vec![PathBuf::from("src/runtime/api")]);
             }
-            other => panic!("unexpected command: {other:?}"),
+            other => anyhow::bail!("unexpected command: {other:?}"),
         }
+        Ok(())
     }
 }

@@ -92,29 +92,42 @@ mod tests {
     use crate::cli::parser::Cli;
 
     #[test]
-    fn depth_visible_alias_sets_module_depth_for_module_like_commands() {
-        let cli = Cli::try_parse_from(["tokmd", "module", "--depth", "3"]).unwrap();
-        match cli.command.unwrap() {
+    fn depth_visible_alias_sets_module_depth_for_module_like_commands() -> anyhow::Result<()> {
+        let cli = Cli::try_parse_from(["tokmd", "module", "--depth", "3"])?;
+        match cli
+            .command
+            .ok_or_else(|| anyhow::anyhow!("expected a parsed subcommand"))?
+        {
             Commands::Module(args) => assert_eq!(args.module_depth, Some(3)),
-            other => panic!("unexpected command: {other:?}"),
+            other => anyhow::bail!("unexpected command: {other:?}"),
         }
 
-        let cli = Cli::try_parse_from(["tokmd", "export", "--depth", "3"]).unwrap();
-        match cli.command.unwrap() {
+        let cli = Cli::try_parse_from(["tokmd", "export", "--depth", "3"])?;
+        match cli
+            .command
+            .ok_or_else(|| anyhow::anyhow!("expected a parsed subcommand"))?
+        {
             Commands::Export(args) => assert_eq!(args.module_depth, Some(3)),
-            other => panic!("unexpected command: {other:?}"),
+            other => anyhow::bail!("unexpected command: {other:?}"),
         }
 
-        let cli = Cli::try_parse_from(["tokmd", "context", "--depth", "3"]).unwrap();
-        match cli.command.unwrap() {
+        let cli = Cli::try_parse_from(["tokmd", "context", "--depth", "3"])?;
+        match cli
+            .command
+            .ok_or_else(|| anyhow::anyhow!("expected a parsed subcommand"))?
+        {
             Commands::Context(args) => assert_eq!(args.module_depth, Some(3)),
-            other => panic!("unexpected command: {other:?}"),
+            other => anyhow::bail!("unexpected command: {other:?}"),
         }
 
-        let cli = Cli::try_parse_from(["tokmd", "handoff", "--depth", "3"]).unwrap();
-        match cli.command.unwrap() {
+        let cli = Cli::try_parse_from(["tokmd", "handoff", "--depth", "3"])?;
+        match cli
+            .command
+            .ok_or_else(|| anyhow::anyhow!("expected a parsed subcommand"))?
+        {
             Commands::Handoff(args) => assert_eq!(args.module_depth, Some(3)),
-            other => panic!("unexpected command: {other:?}"),
+            other => anyhow::bail!("unexpected command: {other:?}"),
         }
+        Ok(())
     }
 }

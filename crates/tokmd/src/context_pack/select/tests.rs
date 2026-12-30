@@ -493,7 +493,7 @@ fn test_budget_invariant_spread() {
 }
 
 #[test]
-fn test_parent_only_invariant_greedy() {
+fn test_parent_only_invariant_greedy() -> anyhow::Result<()> {
     // Kills kind filter mutants: == -> != for FileKind::Parent
     let rows = vec![
         make_test_row("parent1.rs", "mod", "Rust", 100, 50),
@@ -504,11 +504,14 @@ fn test_parent_only_invariant_greedy() {
     let result = pack_greedy(&rows, 1000, ValueMetric::Code, None, |row| row.tokens);
 
     // All selected files must be parent files
+    let mut paths: Vec<_> = result.iter().map(|row| row.path.as_str()).collect();
+    paths.sort_unstable();
+    assert_eq!(paths, ["parent1.rs", "parent2.rs"]);
     for ctx_row in &result {
         let original = rows
             .iter()
             .find(|r| r.path == ctx_row.path)
-            .expect("failed to extract value that should be present by construction");
+            .ok_or_else(|| anyhow::anyhow!("unexpected selected path {}", ctx_row.path))?;
         assert_eq!(
             original.kind,
             FileKind::Parent,
@@ -519,10 +522,11 @@ fn test_parent_only_invariant_greedy() {
 
     // And we should have selected parents
     assert_eq!(result.len(), 2, "Should select both parent files");
+    Ok(())
 }
 
 #[test]
-fn test_parent_only_invariant_spread() {
+fn test_parent_only_invariant_spread() -> anyhow::Result<()> {
     // Same invariant test for spread strategy
     let rows = vec![
         make_test_row("parent1.rs", "mod1", "Rust", 100, 50),
@@ -532,11 +536,14 @@ fn test_parent_only_invariant_spread() {
     ];
     let result = pack_spread(&rows, 1000, ValueMetric::Code, None, |row| row.tokens);
 
+    let mut paths: Vec<_> = result.iter().map(|row| row.path.as_str()).collect();
+    paths.sort_unstable();
+    assert_eq!(paths, ["parent1.rs", "parent2.py"]);
     for ctx_row in &result {
         let original = rows
             .iter()
             .find(|r| r.path == ctx_row.path)
-            .expect("failed to extract value that should be present by construction");
+            .ok_or_else(|| anyhow::anyhow!("unexpected selected path {}", ctx_row.path))?;
         assert_eq!(
             original.kind,
             FileKind::Parent,
@@ -544,6 +551,7 @@ fn test_parent_only_invariant_spread() {
             ctx_row.path
         );
     }
+    Ok(())
 }
 
 #[test]
@@ -1028,7 +1036,7 @@ fn test_select_files_with_options_no_smart_exclude() {
 }
 
 #[test]
-fn test_select_files_with_options_spine_reservation() {
+fn test_select_files_with_options_spine_reservation() -> anyhow::Result<()> {
     let rows = vec![
         make_test_row("README.md", ".", "Markdown", 50, 30),
         make_test_row("src/big.rs", "src", "Rust", 100, 100),
@@ -1057,10 +1065,11 @@ fn test_select_files_with_options_spine_reservation() {
     );
     assert_eq!(
         readme_entry
-            .expect("failed to extract value that should be present by construction")
+            .ok_or_else(|| anyhow::anyhow!("README.md must have a spine entry"))?
             .rank_reason,
         "spine"
     );
+    Ok(())
 }
 
 #[test]
@@ -1083,7 +1092,7 @@ fn test_select_files_with_options_rank_reason() {
 }
 
 #[test]
-fn test_select_files_with_options_rank_reason_hotspot_fallback() {
+fn test_select_files_with_options_rank_reason_hotspot_fallback() -> anyhow::Result<()> {
     // Without git scores, hotspot falls back to code
     let rows = vec![make_test_row("src/main.rs", "src", "Rust", 100, 50)];
     let result = select_files_with_options(
@@ -1106,9 +1115,10 @@ fn test_select_files_with_options_rank_reason_hotspot_fallback() {
         result
             .fallback_reason
             .as_ref()
-            .expect("failed to extract value that should be present by construction")
+            .ok_or_else(|| anyhow::anyhow!("a missing hotspot source should explain the fallback"))?
             .contains("hotspot")
     );
+    Ok(())
 }
 
 #[test]
@@ -1253,27 +1263,29 @@ fn test_assign_policy_under_cap_is_full() {
 }
 
 #[test]
-fn test_assign_policy_over_cap_normal_is_head_tail() {
+fn test_assign_policy_over_cap_normal_is_head_tail() -> anyhow::Result<()> {
     let (policy, reason) = assign_policy(20_000, 16_000, &[]);
     assert_eq!(policy, InclusionPolicy::HeadTail);
     assert!(reason.is_some());
     assert!(
         reason
-            .expect("failed to extract value that should be present by construction")
+            .ok_or_else(|| anyhow::anyhow!("expected a head-tail reason"))?
             .contains("head+tail")
     );
+    Ok(())
 }
 
 #[test]
-fn test_assign_policy_over_cap_generated_is_skip() {
+fn test_assign_policy_over_cap_generated_is_skip() -> anyhow::Result<()> {
     let (policy, reason) = assign_policy(20_000, 16_000, &[FileClassification::Generated]);
     assert_eq!(policy, InclusionPolicy::Skip);
     assert!(reason.is_some());
     assert!(
         reason
-            .expect("failed to extract value that should be present by construction")
+            .ok_or_else(|| anyhow::anyhow!("expected a generated-file skip reason"))?
             .contains("generated")
     );
+    Ok(())
 }
 
 #[test]
@@ -1307,29 +1319,31 @@ fn test_resolve_metric_code_no_fallback() {
 }
 
 #[test]
-fn test_resolve_metric_hotspot_falls_back() {
+fn test_resolve_metric_hotspot_falls_back() -> anyhow::Result<()> {
     let resolved = resolve_metric(ValueMetric::Hotspot, None);
     assert_eq!(resolved.effective, ValueMetric::Code);
     assert!(resolved.fallback_reason.is_some());
     assert!(
         resolved
             .fallback_reason
-            .expect("failed to extract value that should be present by construction")
+            .ok_or_else(|| anyhow::anyhow!("expected the hotspot fallback reason"))?
             .contains("hotspot")
     );
+    Ok(())
 }
 
 #[test]
-fn test_resolve_metric_churn_falls_back() {
+fn test_resolve_metric_churn_falls_back() -> anyhow::Result<()> {
     let resolved = resolve_metric(ValueMetric::Churn, None);
     assert_eq!(resolved.effective, ValueMetric::Code);
     assert!(resolved.fallback_reason.is_some());
     assert!(
         resolved
             .fallback_reason
-            .expect("failed to extract value that should be present by construction")
+            .ok_or_else(|| anyhow::anyhow!("expected the churn fallback reason"))?
             .contains("churn")
     );
+    Ok(())
 }
 
 #[test]
@@ -1346,7 +1360,7 @@ fn test_resolve_metric_hotspot_with_git_no_fallback() {
 // ==================== Budget uses effective tokens ====================
 
 #[test]
-fn test_budget_uses_effective_tokens() {
+fn test_budget_uses_effective_tokens() -> anyhow::Result<()> {
     // A 20k-token file should be capped to fit within budget
     // With default max_file_pct=0.15, budget=128k → cap=16000
     let rows = vec![
@@ -1373,12 +1387,12 @@ fn test_budget_uses_effective_tokens() {
         .selected
         .iter()
         .find(|f| f.path == "big.rs")
-        .expect("failed to extract value that should be present by construction");
+        .ok_or_else(|| anyhow::anyhow!("missing big.rs"))?;
     assert_eq!(big.policy, InclusionPolicy::HeadTail);
     assert!(big.effective_tokens.is_some());
     assert!(
         big.effective_tokens
-            .expect("failed to extract value that should be present by construction")
+            .ok_or_else(|| anyhow::anyhow!("big.rs should have an effective token count"))?
             <= 16_000
     );
 
@@ -1387,9 +1401,10 @@ fn test_budget_uses_effective_tokens() {
         .selected
         .iter()
         .find(|f| f.path == "small.rs")
-        .expect("failed to extract value that should be present by construction");
+        .ok_or_else(|| anyhow::anyhow!("missing small.rs"))?;
     assert_eq!(small.policy, InclusionPolicy::Full);
     assert!(small.effective_tokens.is_none());
+    Ok(())
 }
 
 // ==================== Policy-excluded files tracked ====================
