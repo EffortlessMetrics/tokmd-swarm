@@ -1,0 +1,3 @@
+component: CLI
+kind: fixed
+body: "Count written Rust parameters in function details across line breaks, nested types and trailing commas. Count a method receiver once and keep empty lists unset."
