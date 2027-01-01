@@ -41,13 +41,17 @@ fn count_js_functions(lines: &[&str]) -> (usize, usize) {
             continue;
         }
         if let Some(export) = exports.at(lines, i) {
-            resume = export.end + 1;
             if export.name.is_some() {
                 in_fn = false;
                 count += 1;
                 max_len = max_len.max(export.end - i + 1);
             }
-            continue;
+            // An example inside an ordinary function can share a line
+            // with its real closing brace. Preserve ordinary brace handling.
+            if !in_fn {
+                resume = export.end + 1;
+                continue;
+            }
         }
         let trimmed = line.trim();
         let is_fn_start = trimmed.starts_with("function ")

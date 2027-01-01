@@ -173,3 +173,59 @@ fn jsx_counts_the_component_and_uses_javascript_fallback_scores() {
     assert_eq!(estimate_cyclomatic("TSX", text), 2);
     assert!(!is_complexity_lang("JSON"));
 }
+
+#[test]
+fn postfix_assertions_do_not_turn_division_into_patterns() {
+    check(
+        "TypeScript",
+        "export function half(n?: number) { return n! / 2; }\nfunction keep() { return 1; }",
+        &[("half", 1, 1), ("keep", 2, 2)],
+    );
+    check(
+        "TypeScript",
+        "export function divided(n?: number) { return n! / 2; } // trailing\nexport function matchClosing(text: string) {\n  return !/[}]/.test(text);\n}",
+        &[("divided", 1, 1), ("matchClosing", 2, 4)],
+    );
+}
+
+#[test]
+fn readonly_array_literals_are_part_of_the_return_type() {
+    check(
+        "TypeScript",
+        "export function rows(x: number): readonly {id: number}[];\nexport function rows(x: number): readonly {id: number}[] {\n  return [{id:x}];\n}",
+        &[("rows", 2, 4)],
+    );
+}
+
+#[test]
+fn apostrophes_in_jsx_text_do_not_hide_exports() {
+    check(
+        "TSX",
+        "export function Banner() { return <b>Don't</b>; }\nexport function Next() { return null; }",
+        &[("Banner", 1, 1), ("Next", 2, 2)],
+    );
+    check(
+        "JSX",
+        "const message = <b>Don't</b>;\nexport function Next() {\n  return <b>You're {name}</b>;\n}",
+        &[("Next", 2, 4)],
+    );
+}
+
+#[test]
+fn examples_do_not_swallow_the_enclosing_function_end() {
+    for text in [
+        "function show() { /*\nexport function sample() {} */ }\nfunction after() {}",
+        "function show() { return \x60\nexport function sample() {}\x60; }\nfunction after() {}",
+    ] {
+        check("JavaScript", text, &[("show", 1, 2), ("after", 3, 3)]);
+    }
+}
+
+#[test]
+fn repeated_jsx_apostrophes_and_continued_strings_keep_their_boundaries() {
+    let text = "\\'".repeat(8_192);
+    let body = format!(
+        "export function Banner() {{ return <b>{text}</b>; }}\nexport function sample() {{\n  return 'line\\\n  }} still quoted';\n}}"
+    );
+    check("JSX", &body, &[("Banner", 1, 1), ("sample", 2, 5)]);
+}

@@ -154,7 +154,7 @@ impl Signature {
         }
         self.can_end = !matches!(
             token,
-            b":" | b"|" | b"&" | b"?" | b"," | b"=>" | b"is" | b"keyof" | b"extends"
+            b":" | b"|" | b"&" | b"?" | b"," | b"=>" | b"is" | b"keyof" | b"extends" | b"readonly"
         );
         false
     }
@@ -165,6 +165,9 @@ struct Lexer {
     // Block comments and quoted text can span physical lines.
     open: Option<u8>,
     pattern_allowed: bool,
+    // A failed search exhausted this line. Don't rescan the same suffix
+    // for each escaped quote in JSX text or slash in an open class.
+    unmatched: Vec<u8>,
 }
 
 impl Lexer {
@@ -202,20 +205,34 @@ impl Lexer {
             if ch == b'/' {
                 if tail.starts_with(b"/") {
                     *input = &[];
-                    return None;
+                    break;
                 }
                 if let Some(rest) = tail.strip_prefix(b"*") {
                     self.open = Some(b'*');
                     *input = rest;
                     continue;
                 }
-                if self.pattern_allowed {
-                    *input = after_pattern(tail).unwrap_or_default();
-                    self.pattern_allowed = false;
-                    return Some(b"literal");
+                if self.pattern_allowed && !self.unmatched.contains(&ch) {
+                    if let Some(rest) = after_pattern(tail) {
+                        *input = rest;
+                        self.pattern_allowed = false;
+                        return Some(b"literal");
+                    }
+                    self.unmatched.push(ch);
                 }
             }
             if matches!(ch, b'\'' | b'"' | b'\x60') {
+                // A stray apostrophe in JSX text cannot start a quoted
+                // string that crosses an unescaped line break.
+                if ch != b'\x60' {
+                    if self.unmatched.contains(&ch) {
+                        continue;
+                    }
+                    if !ends_or_continues(ch, tail) {
+                        self.unmatched.push(ch);
+                        continue;
+                    }
+                }
                 self.open = Some(ch);
                 continue;
             }
@@ -230,27 +247,41 @@ impl Lexer {
             };
             let (token, rest) = source.split_at_checked(n)?;
             *input = rest;
-            self.pattern_allowed = matches!(
-                token,
-                b"=" | b"("
-                    | b":"
-                    | b","
-                    | b"["
-                    | b"{"
-                    | b"!"
-                    | b"?"
-                    | b";"
-                    | b"&"
-                    | b"|"
-                    | b"=>"
-                    | b"return"
-                    | b"case"
-                    | b"throw"
-            );
+            // Prefix negation preserves an expression introducer. A TS
+            // postfix non-null assertion preserves the preceding value.
+            self.pattern_allowed = token == b"!" && self.pattern_allowed
+                || matches!(
+                    token,
+                    b"=" | b"("
+                        | b":"
+                        | b","
+                        | b"["
+                        | b"{"
+                        | b"?"
+                        | b";"
+                        | b"&"
+                        | b"|"
+                        | b"=>"
+                        | b"return"
+                        | b"case"
+                        | b"throw"
+                );
             return Some(token);
         }
+        self.unmatched.clear();
         None
     }
+}
+
+fn ends_or_continues(quote: u8, line: &[u8]) -> bool {
+    let mut escaped = false;
+    for &ch in line {
+        if !escaped && ch == quote {
+            return true;
+        }
+        escaped = !escaped && ch == b'\\';
+    }
+    escaped
 }
 
 /// Recognize a same-line regex after an expression introducer. Ignore
