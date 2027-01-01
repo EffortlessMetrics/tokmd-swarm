@@ -9,6 +9,8 @@
 //! Run with: `cargo test -p tokmd --test determinism_hardening_w51`
 
 mod common;
+#[path = "support/receipt_cmd.rs"]
+mod receipt_cmd;
 
 use assert_cmd::Command;
 use serde_json::Value;
@@ -230,8 +232,6 @@ fn w51_export_jsonl_output_stable() -> anyhow::Result<()> {
 
 #[test]
 fn w51_json_output_contains_no_backslashes_in_paths() -> anyhow::Result<()> {
-    #[path = "support/receipt_cmd.rs"]
-    mod receipt_cmd;
     use anyhow::Context as _;
 
     let o = receipt_cmd::command(common::fixture_root())
@@ -324,7 +324,7 @@ fn w51_export_file_paths_use_forward_slashes() -> anyhow::Result<()> {
 #[test]
 fn w51_analyze_paths_use_forward_slashes() -> anyhow::Result<()> {
     use anyhow::Context as _;
-    let o = tokmd_cmd()
+    let o = receipt_cmd::command(common::fixture_root())
         .args(["analyze", ".", "--preset", "receipt", "--format", "json"])
         .output()
         .context("run")?;
@@ -340,19 +340,19 @@ fn w51_analyze_paths_use_forward_slashes() -> anyhow::Result<()> {
     // Recursively check all string values for backslash path separators
     fn check_no_backslash_paths(v: &Value, path: &str) -> anyhow::Result<()> {
         match v {
-            // Skip version strings and hash values.
-            Value::String(s)
-                if !path.contains("version")
-                    && !path.contains("hash")
-                    && !path.contains("blake3")
-                    && !path.contains("integrity")
-                    && s.contains('\\')
-                    && s.contains(std::path::MAIN_SEPARATOR)
-                    && (s.contains(".rs") || s.contains(".js") || s.contains(".md")) =>
-            {
-                anyhow::bail!("backslash in path-like string at {path}: {s}");
+            Value::String(s) if s.contains('\\') => {
+                // Explicit path fields include extensionless files. Keep
+                // checking path-like strings outside version and hash data.
+                let metadata = ["version", "hash", "blake3", "integrity"]
+                    .iter()
+                    .any(|key| path.contains(key));
+                let looks_like_source = [".rs", ".js", ".md"]
+                    .iter()
+                    .any(|suffix| s.contains(suffix));
+                if path.ends_with(".path") || (!metadata && looks_like_source) {
+                    anyhow::bail!("backslash in path-like string at {path}: {s}");
+                }
             }
-            Value::String(_) => {}
             Value::Object(map) => {
                 for (k, val) in map {
                     check_no_backslash_paths(val, &format!("{path}.{k}"))?;
@@ -368,6 +368,32 @@ fn w51_analyze_paths_use_forward_slashes() -> anyhow::Result<()> {
         Ok(())
     }
     check_no_backslash_paths(&json, "$")?;
+
+    // The largest file is at the root. Check a nested file independently.
+    let (index, row) = derived
+        .max_file
+        .by_module
+        .iter()
+        .enumerate()
+        .find(|(_, row)| row.key == "src")
+        .context("missing src module")?;
+    assert_eq!(row.file.path, "src/main.rs");
+
+    // Corrupt just the nested path in the actual CLI receipt.
+    let mut altered = json;
+    let pointer = format!("/derived/max_file/by_module/{index}/file/path");
+    for bad in [r"src\main.rs", r"src\Dockerfile"] {
+        *altered.pointer_mut(&pointer).context("missing file path")? = Value::from(bad);
+        let Err(err) = check_no_backslash_paths(&altered, "$") else {
+            anyhow::bail!("accepted a backslash in {pointer}: {bad}");
+        };
+        assert_eq!(
+            err.to_string(),
+            format!(
+                "backslash in path-like string at $.derived.max_file.by_module[{index}].file.path: {bad}"
+            )
+        );
+    }
 
     Ok(())
 }
