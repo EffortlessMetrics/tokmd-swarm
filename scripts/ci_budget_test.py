@@ -33,6 +33,73 @@ class BudgetTests(unittest.TestCase):
         return [sys.executable, str(BUDGET), 'run', '--marker', str(self.root / marker),
                 '--grace-seconds', '0.08', '--reserve-seconds', '0.1', '--', sys.executable, '-c', code]
 
+    def test_mutation_installs_only_after_the_scope_selects_work(self):
+        from ci_workflow_admission_test import jobs
+        source = (ROOT / '.github/workflows/ci.yml').read_text()
+        job = dict(jobs(source))['mutation']
+        steps = job.split('\n      - ')
+        scope, = [i for i, step in enumerate(steps) if 'id: changed\n' in step]
+        install, = [i for i, step in enumerate(steps) if 'cargo install cargo-mutants ' in step]
+        run, = [i for i, step in enumerate(steps) if step.startswith('name: Mutation Testing\n')]
+        self.assertIn('cargo xtask mutation-scope', steps[scope])
+        self.assertLess(scope, install - 1)
+        self.assertLess(install, run)
+        # Both the fresh allowance and its action must follow the Rust count.
+        for index in (install, run):
+            allocation, action = steps[index - 1:index + 1]
+            phase, = [line.split(': ')[1] for line in allocation.splitlines()
+                      if line.strip().startswith('id: phase_budget_')]
+            for step, needed in [(allocation, 'job_budget'), (action, phase)]:
+                gate, = [line.strip() for line in step.splitlines() if line.strip().startswith('if:')]
+                self.assertEqual(gate, "if: ${{ (steps.changed.outputs.count != '0') && "
+                                 "steps." + needed + ".outcome == 'success' }}")
+            self.assertIn(f'fromJSON(steps.{phase}.outputs.minutes', action)
+
+    def test_mutation_failure_keeps_time_for_the_report_and_preserves_the_exit(self):
+        from ci_qualification_test import step_script
+        from ci_workflow_admission_test import jobs
+        source = (ROOT / '.github/workflows/ci.yml').read_text()
+        job = dict(jobs(source))['mutation']
+        step = job.split('      - name: Mutation Testing\n', 1)[1].split('\n      - ', 1)[0]
+        self.assertIn('        shell: python3 scripts/ci_budget.py run ', step)
+        shell = step.split('        shell: ', 1)[1].splitlines()[0]
+        marker = 'target/mutation/command-budget'
+        self.assertIn(f'--marker {marker} --reserve-seconds 90 -- ', shell)
+        upload = job.split('      - name: Upload mutants report\n', 1)[1].split('\n      - ', 1)[0]
+        self.assertIn('always()', upload)
+        self.assertIn(marker + '.json', upload.split('path: |', 1)[1].split())
+        # Use the production loop. A failed summary must not hide a survivor.
+        for seconds, code, reason in [(80, 124, 'budget_exhausted'), (180, 2, 'source_failed')]:
+            with self.subTest(seconds=seconds):
+                root = self.root / str(seconds)
+                (root / 'scripts').mkdir(parents=True)
+                shutil.copyfile(BUDGET, root / 'scripts/ci_budget.py')
+                script = root / 'mutation step.sh'
+                body = step_script(source, 'Mutation Testing')
+                script.write_text(body.replace('${{ steps.changed.outputs.count }}', '1'))
+                (root / 'changed_files.txt').write_text('src/lib.rs\n')
+                (root / 'src').mkdir()
+                (root / 'src/lib.rs').touch()
+                cargo = root / 'cargo'
+                cargo.write_text('#!/bin/bash\necho "$1" >> calls\n'
+                                 'if [ "$1" = mutants ]; then exit 2; fi\nexit 45\n')
+                cargo.chmod(0o755)
+                env = dict(self.env(seconds), PATH=str(root) + os.pathsep + os.environ['PATH'],
+                           GITHUB_SHA='a' * 40, MUTATION_BASE_REF='main')
+                argv = [str(script) if part == '{0}' else part for part in shlex.split(shell)]
+                run = subprocess.run(argv, env=env, cwd=root, capture_output=True, timeout=10)
+                self.assertEqual(run.returncode, code, run.stderr)
+                result = json.loads((root / (marker + '.json')).read_text())
+                self.assertEqual(result['terminal_reason'], reason)
+                self.assertEqual(result['exit'], code)
+                self.assertEqual(result['deadline_mono_ns'], env['CI_BUDGET_MONO_NS'])
+                self.assertEqual(result['child_started'], code == 2)
+                if code == 2:
+                    self.assertEqual((root / 'calls').read_text().splitlines(), ['mutants', 'xtask'])
+                    self.assertEqual((root / 'target/mutation/runs/mutants-0/exit-code.txt').read_text(), '2\n')
+                else:
+                    self.assertFalse((root / 'calls').exists())
+
     def test_self_hosted_target_setup_never_sweeps_other_runs(self):
         from ci_qualification_test import step_script
         source = (ROOT / '.github/workflows/ci.yml').read_text()
