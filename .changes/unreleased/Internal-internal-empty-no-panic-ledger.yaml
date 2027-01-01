@@ -1,0 +1,3 @@
+component: Internal
+kind: internal
+body: "Keep a tracked schema page when the no-panic ledger has no exceptions so a fresh Git checkout can validate it."

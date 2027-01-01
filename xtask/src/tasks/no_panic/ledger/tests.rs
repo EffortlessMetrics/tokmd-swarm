@@ -157,6 +157,36 @@ fn replacements_drop_old_parts_and_preserve_global_duplicate_checks() -> Result<
 }
 
 #[test]
+fn zero_entries_survive_a_files_only_checkout() -> Result<()> {
+    let (root, path) = fixture()?;
+    Baseline::new(root.path(), &path)?.write(&path)?;
+    assert!(read_allowlist_strict(&path)?.allow.is_empty());
+
+    // A Git checkout only recreates a directory when a file needs it.
+    let checkout = tempfile::tempdir()?;
+    let index = checkout.path().join(ALLOWLIST_PATH);
+    fs::create_dir_all(index.parent().context("missing policy directory")?)?;
+    fs::copy(&path, &index)?;
+    let pages = index.with_file_name(DIRECTORY);
+    for page in fs::read_dir(path.with_file_name(DIRECTORY))? {
+        let page = page?;
+        fs::create_dir_all(&pages)?;
+        fs::copy(page.path(), pages.join(page.file_name()))?;
+    }
+
+    let checked = read_allowlist_strict(&index)?;
+    assert!(checked.allow.is_empty());
+    assert_eq!(next_id(&checked)?, 1);
+    assert!(read_allowlist(&index)?.allow.is_empty());
+    let empty = pages.join("workspace.toml");
+    assert!(empty.is_file());
+    write_fixture(checkout.path(), &index, 91)?;
+    assert!(!empty.exists());
+    assert_eq!(next_id(&read_allowlist_strict(&index)?)?, 92);
+    Ok(())
+}
+
+#[test]
 fn missing_unlisted_and_misplaced_entries_are_rejected() -> Result<()> {
     let (root, path) = fixture()?;
     let directory = path.with_file_name(DIRECTORY);
