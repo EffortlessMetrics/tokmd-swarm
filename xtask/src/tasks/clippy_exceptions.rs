@@ -210,19 +210,23 @@ fn scan_source(root: &Path, ledger: &[Exception], findings: &mut Vec<String>) ->
         }
         let body = fs::read_to_string(path)
             .with_context(|| format!("read Clippy exception source {}", path.display()))?;
-        // Only native separators delimit path components. On Unix a
-        // backslash is part of a name, and must not bind a different file.
-        let rel = path
-            .strip_prefix(root)?
-            .iter()
-            .map(|part| part.to_str())
-            .collect::<Option<Vec<_>>>()
-            .with_context(|| format!("non-UTF-8 Clippy source path {path:?}"))?
-            .join("/");
+        let rel = receipt_path(root, path)?;
         scope.files += 1;
         scope.checked += scan_body(&rel, &body, ledger, findings);
     }
     Ok(scope)
+}
+
+// Only native separators delimit path components. On Unix a
+// backslash is part of a name, and must not bind a different file.
+fn receipt_path(root: &Path, path: &Path) -> Result<String> {
+    Ok(path
+        .strip_prefix(root)?
+        .iter()
+        .map(|part| part.to_str())
+        .collect::<Option<Vec<_>>>()
+        .with_context(|| format!("non-UTF-8 Clippy source path {path:?}"))?
+        .join("/"))
 }
 
 /// Walk token groups so literal attributes passed to macros such as proptest!
@@ -860,7 +864,36 @@ fn outer() {}
         Ok(())
     }
 
-    #[cfg(unix)]
+    // APFS may reject the name before a directory walk can encounter it.
+    // Exercise the same conversion without relying on filesystem support.
+    #[cfg(any(unix, windows))]
+    #[test]
+    fn receipt_path_rejects_unrepresentable_native_names() -> Result<()> {
+        use std::ffi::OsString;
+        #[cfg(unix)]
+        use std::os::unix::ffi::OsStringExt;
+        #[cfg(windows)]
+        use std::os::windows::ffi::OsStringExt;
+
+        #[cfg(unix)]
+        let name = OsString::from_vec(vec![0xff]);
+        #[cfg(windows)]
+        let name = OsString::from_wide(&[0xd800]);
+
+        let root = Path::new("root");
+        let path = root.join(name).join("lib.rs");
+        assert_eq!(
+            receipt_path(root, &root.join("\u{fffd}").join("lib.rs"))?,
+            "\u{fffd}/lib.rs"
+        );
+        let Err(error) = receipt_path(root, &path) else {
+            bail!("an unrepresentable component must not bind a replacement character");
+        };
+        assert!(error.to_string().contains("UTF-8"), "{error}");
+        Ok(())
+    }
+
+    #[cfg(all(unix, not(target_vendor = "apple")))]
     #[test]
     fn scan_source_rejects_non_utf8_names_without_aliasing() -> Result<()> {
         use std::os::unix::ffi::OsStrExt;

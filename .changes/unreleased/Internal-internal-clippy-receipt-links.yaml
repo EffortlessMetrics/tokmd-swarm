@@ -1,3 +1,3 @@
 component: Internal
 kind: internal
-body: "Check that Clippy receipts match the lint and native source path, including multiline and nested macro inputs. Require the complexity regression to observe its fixture."
+body: "Check the path and lint for each Clippy receipt, including multiline and nested macro inputs. Reject unrepresentable source paths and require the complexity regression to observe its fixture."
