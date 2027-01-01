@@ -15,24 +15,25 @@ pub(crate) struct Export<'a> {
 /// The line cursor preserves multiline comments and template strings between
 /// exports. Each caller walks forward, skipping the lines it has consumed.
 #[derive(Default)]
-pub(crate) struct Exports<'a> {
+pub(crate) struct Exports {
     next: usize,
-    lexer: Lexer<'a>,
+    lexer: Lexer,
 }
 
-impl<'a> Exports<'a> {
-    pub(crate) fn new(language: &str, lines: &[&'a str]) -> Self {
+impl Exports {
+    pub(crate) fn new(language: &str) -> Self {
         let mut exports = Self::default();
         if matches!(language, "jsx" | "tsx") {
-            exports.lexer.jsx = Some(jsx::Markup::new(lines));
+            exports.lexer.jsx = Some(jsx::Markup::default());
         }
         exports
     }
 
-    pub(crate) fn at(&mut self, lines: &[&'a str], start: usize) -> Option<Export<'a>> {
+    pub(crate) fn at<'a>(&mut self, lines: &[&'a str], start: usize) -> Option<Export<'a>> {
         let name = export_name(lines.get(start)?)?;
-        for text in lines.get(self.next..start)? {
-            self.lexer.finish(text.as_bytes());
+        for (offset, text) in lines.get(self.next..start)?.iter().enumerate() {
+            let following = lines.get(self.next + offset + 1..).unwrap_or_default();
+            self.lexer.finish(text.as_bytes(), following);
         }
         self.next = start;
         if self.lexer.outside_code() {
@@ -72,13 +73,14 @@ impl<'a> Exports<'a> {
                 });
             }
             self.next = i + 1;
+            let following = lines.get(i + 1..).unwrap_or_default();
             let mut input = text.as_bytes();
-            while let Some(token) = self.lexer.token(&mut input) {
+            while let Some(token) = self.lexer.token(&mut input, following) {
                 if depth == 0 {
                     if signature.opens_body(token) {
                         depth = 1;
                     } else if token == b";" && signature.nested.is_empty() {
-                        self.lexer.finish(input);
+                        self.lexer.finish(input, following);
                         return Some(Export { name: None, end: i });
                     }
                 } else if token == b"{" {
@@ -86,7 +88,7 @@ impl<'a> Exports<'a> {
                 } else if token == b"}" {
                     depth -= 1;
                     if depth == 0 {
-                        self.lexer.finish(input);
+                        self.lexer.finish(input, following);
                         return Some(Export {
                             name: Some(name),
                             end: i,
@@ -171,29 +173,29 @@ impl Signature {
 }
 
 #[derive(Default)]
-struct Lexer<'a> {
+struct Lexer {
     // Block comments and quoted text can span physical lines.
     open: Option<u8>,
     pattern_allowed: bool,
     after_dot: bool,
-    jsx: Option<jsx::Markup<'a>>,
+    jsx: Option<jsx::Markup>,
     // A failed search exhausted this line. Don't rescan the same suffix
     // for each escaped quote in JSX text or slash in an open class.
     unmatched: Vec<u8>,
 }
 
-impl Lexer<'_> {
+impl Lexer {
     fn outside_code(&self) -> bool {
         self.open.is_some() || self.jsx.as_ref().is_some_and(jsx::Markup::outside_code)
     }
 
-    fn finish(&mut self, mut line: &[u8]) {
-        while self.token(&mut line).is_some() {}
+    fn finish(&mut self, mut line: &[u8], following: &[&str]) {
+        while self.token(&mut line, following).is_some() {}
     }
 
     // Non-ASCII identifier bytes remain together. Only ASCII delimiters are
     // structural, so positions never require indexing a UTF-8 string.
-    fn token<'a>(&mut self, input: &mut &'a [u8]) -> Option<&'a [u8]> {
+    fn token<'a>(&mut self, input: &mut &'a [u8], following: &[&str]) -> Option<&'a [u8]> {
         while let Some((&ch, tail)) = input.split_first() {
             let source = *input;
             *input = tail;
@@ -219,7 +221,7 @@ impl Lexer<'_> {
                 continue;
             }
             if let Some(jsx) = &mut self.jsx
-                && jsx.skip(ch, tail, self.pattern_allowed)
+                && jsx.skip(ch, input, self.pattern_allowed, following)
             {
                 self.pattern_allowed = false;
                 self.after_dot = false;

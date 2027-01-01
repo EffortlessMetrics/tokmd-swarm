@@ -9,7 +9,7 @@ pub(in crate::complexity) fn detect_fn_spans_js(lines: &[&str]) -> Vec<(usize, u
 
 pub(super) fn detect_js_spans(lines: &[&str], language: &str) -> Vec<(usize, usize, String)> {
     let mut spans = Vec::new();
-    let mut exports = Exports::new(language, lines);
+    let mut exports = Exports::new(language);
     let mut i = 0;
     while let Some(line) = lines.get(i) {
         let trimmed = line.trim();

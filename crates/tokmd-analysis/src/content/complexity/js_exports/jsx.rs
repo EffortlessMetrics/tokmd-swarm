@@ -1,11 +1,9 @@
 //! Skip JSX text, including apostrophes, URLs and comment-like prose.
 //! Embedded expressions return to the normal JS token scanner.
 
-use std::collections::HashSet;
-
-pub(super) struct Markup<'a> {
+#[derive(Default)]
+pub(super) struct Markup {
     stack: Vec<Part>,
-    closings: HashSet<&'a [u8]>,
 }
 
 enum Part {
@@ -15,21 +13,7 @@ enum Part {
     Expr(usize),
 }
 
-impl<'a> Markup<'a> {
-    pub(super) fn new(lines: &[&'a str]) -> Self {
-        // In TSX even a bare <T> can introduce a generic call signature.
-        // Index possible closing names once, without copying source text.
-        let closings = lines
-            .iter()
-            .flat_map(|line| line.split("</").skip(1))
-            .map(|s| tag_name(s.as_bytes()))
-            .collect();
-        Self {
-            stack: Vec::new(),
-            closings,
-        }
-    }
-
+impl Markup {
     pub(super) fn outside_code(&self) -> bool {
         matches!(
             self.stack.last(),
@@ -39,7 +23,14 @@ impl<'a> Markup<'a> {
 
     // Consume only markup. Keep the braces around embedded JS visible
     // to the enclosing function, and let the caller process quotes in tags.
-    pub(super) fn skip(&mut self, ch: u8, tail: &[u8], expression: bool) -> bool {
+    pub(super) fn skip(
+        &mut self,
+        ch: u8,
+        input: &mut &[u8],
+        expression: bool,
+        following: &[&str],
+    ) -> bool {
+        let tail = *input;
         match self.stack.last_mut() {
             Some(Part::Closing) => {
                 if ch == b'>' {
@@ -48,6 +39,12 @@ impl<'a> Markup<'a> {
             }
             // A component can take type arguments, as in <Select<Item> />.
             Some(Part::Tag(depth)) if ch == b'<' => *depth += 1,
+            // An arrow inside a type argument does not end the argument list.
+            Some(Part::Tag(depth)) if *depth > 0 && ch == b'=' => {
+                if let Some(after) = tail.strip_prefix(b">") {
+                    *input = after;
+                }
+            }
             Some(Part::Tag(depth)) if ch == b'>' && *depth > 0 => *depth -= 1,
             Some(part @ Part::Tag(_)) => match ch {
                 b'/' if tail.starts_with(b">") => *part = Part::Closing,
@@ -73,7 +70,7 @@ impl<'a> Markup<'a> {
                 }
                 return false;
             }
-            _ if ch == b'<' && expression && starts_tag(tail, &self.closings) => {
+            _ if ch == b'<' && expression && starts_tag(tail, following) => {
                 self.stack.push(Part::Tag(0))
             }
             _ => return false,
@@ -89,13 +86,13 @@ impl<'a> Markup<'a> {
 
 fn tag_name(tail: &[u8]) -> &[u8] {
     tail.split(|ch| {
-        !ch.is_ascii_alphanumeric() && !matches!(*ch, b'_' | b'$' | b'.' | b':' | b'-' | 128..)
+        !ch.is_ascii_alphanumeric() && !matches!(ch, b'_' | b'$' | b'.' | b':' | b'-' | 128..)
     })
     .next()
     .unwrap_or_default()
 }
 
-fn starts_tag(tail: &[u8], closings: &HashSet<&[u8]>) -> bool {
+fn starts_tag(tail: &[u8], following: &[&str]) -> bool {
     if tail.starts_with(b">") {
         return true;
     }
@@ -103,13 +100,59 @@ fn starts_tag(tail: &[u8], closings: &HashSet<&[u8]>) -> bool {
     if name.is_empty() {
         return false;
     }
-    let rest = tail
-        .strip_prefix(name)
-        .unwrap_or_default()
-        .trim_ascii_start();
+    let mut chunks = std::iter::once(tail.strip_prefix(name).unwrap_or_default())
+        .chain(following.iter().map(|line| line.as_bytes()))
+        .map(<[u8]>::trim_ascii_start)
+        .filter(|chunk| !chunk.is_empty());
+    let Some(rest) = chunks.next() else {
+        return false;
+    };
     // Generic arrows can use <T,>, <T = U> or <T extends U>.
-    if rest.starts_with(b",") || rest.starts_with(b"=") || rest.starts_with(b"extends ") {
+    if rest.starts_with(b",")
+        || rest.starts_with(b"=")
+        || rest
+            .strip_prefix(b"extends")
+            .is_some_and(|s| s.is_empty() || s.first().is_some_and(u8::is_ascii_whitespace))
+    {
         return false;
     }
-    !rest.starts_with(b">") || closings.contains(name)
+    let Some(after) = rest.strip_prefix(b">") else {
+        return true;
+    };
+    // A bare <T> may introduce a call signature. Look only at its
+    // immediate argument list, never at unrelated closing tags in the file.
+    let text = std::iter::once(after)
+        .chain(chunks)
+        .flatten()
+        .copied()
+        .filter(|ch| !ch.is_ascii_whitespace());
+    !call_signature(text)
+}
+
+fn call_signature(mut text: impl Iterator<Item = u8>) -> bool {
+    if text.next() != Some(b'(') {
+        return false;
+    }
+    let mut depth = 1usize;
+    let mut typed = false;
+    for ch in text.by_ref() {
+        match ch {
+            b'(' => depth += 1,
+            b')' if depth == 1 => {
+                return match text.next() {
+                    Some(b'=') => text.next() == Some(b'>'),
+                    Some(b':') => typed,
+                    _ => false,
+                };
+            }
+            b')' => depth -= 1,
+            b':' => typed = true,
+            // Stop at the next angle delimiter, even on malformed input.
+            // A parameter type may itself be generic, as in (arg: Box<T>).
+            b'<' => return typed,
+            b'>' => return true,
+            _ => {}
+        }
+    }
+    false
 }

@@ -328,3 +328,75 @@ fn tsx_component_type_parameters_do_not_end_a_tag() {
         &[("App", 1, 1), ("keep", 2, 2)],
     );
 }
+
+#[test]
+fn closing_tag_text_in_a_later_literal_cannot_reclassify_a_signature() {
+    check(
+        "TSX",
+        "type Identity = <T>(value: T) => T;\nexport function identity(value: Identity) { return value; }\nconst sample = '</T>';",
+        &[("identity", 2, 2)],
+    );
+    check(
+        "TSX",
+        "export function wrap(fn: <T>(arg: T) => T) { return fn(1); }\nconst sample = '</T>';\nfunction keep() {}",
+        &[("wrap", 1, 1), ("keep", 3, 3)],
+    );
+    check(
+        "TSX",
+        "export function Label() { return <UI.Tag>(status) https://example.org</UI.Tag>; }\nfunction keep() {}",
+        &[("Label", 1, 1), ("keep", 2, 2)],
+    );
+}
+
+#[test]
+fn arrow_inside_a_component_type_argument_cannot_close_markup() {
+    check(
+        "TSX",
+        "export function Choice() { return <Select<() => string> value={() => 'x'} />; }\nfunction keep() { return 1; }",
+        &[("Choice", 1, 1), ("keep", 2, 2)],
+    );
+    check(
+        "TSX",
+        "export function Child() { return <Outer><Select<(n: number) => Array<number>> value={n => [n]} /> // text</Outer>; }\nfunction keep() {}",
+        &[("Child", 1, 1), ("keep", 2, 2)],
+    );
+}
+
+#[test]
+fn a_generic_signature_and_a_component_can_share_the_same_name() {
+    check(
+        "TSX",
+        "type Identity = <T>(value: T) => T;\nexport function identity(value: Identity) { return value; }\nexport function Text() { return <T>Hi</T>; }",
+        &[("identity", 2, 2), ("Text", 3, 3)],
+    );
+    check(
+        "TSX",
+        "type Handler = <T>(value: Box<T>) => T;\nexport function apply(value: Handler) { return value; }\nexport function Text() { return <T>(label) <b>https://example.org</b></T>; }",
+        &[("apply", 2, 2), ("Text", 3, 3)],
+    );
+}
+
+#[test]
+fn type_parameters_can_span_lines_in_tsx() {
+    for signature in [
+        "<T\n>(value: T) => T",
+        "<T\nextends\nobject>(value: T) => T",
+        "<T>\n(value: T) => T",
+        "<T>\n(\nvalue: T\n) => T",
+    ] {
+        let source = format!(
+            "type Identity = {signature};\nexport function identity(value: Identity) {{ return value; }}"
+        );
+        let end = source.lines().count();
+        check("TSX", &source, &[("identity", end, end)]);
+    }
+}
+
+#[test]
+fn jsx_children_can_begin_with_parentheses_before_nested_markup() {
+    check(
+        "TSX",
+        "export function Label() { return <T\n>\n(status) <B>https://example.org</B> {items.map(i => i)}</T>; }\nfunction keep() {}",
+        &[("Label", 1, 3), ("keep", 4, 4)],
+    );
+}

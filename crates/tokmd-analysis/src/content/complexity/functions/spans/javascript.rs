@@ -10,7 +10,7 @@ use crate::content::complexity::js_exports::Exports;
 /// Detect functions in JavaScript/TypeScript.
 pub(super) fn detect_js_functions(lines: &[&str], language: &str) -> Vec<FunctionSpan> {
     let mut spans = Vec::new();
-    let mut exports = Exports::new(language, lines);
+    let mut exports = Exports::new(language);
     let mut i = 0;
 
     while let Some(line) = lines.get(i) {

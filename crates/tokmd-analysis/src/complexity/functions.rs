@@ -34,7 +34,7 @@ fn count_js_functions(lines: &[&str], language: &str) -> (usize, usize) {
     let mut fn_start = 0;
     let mut brace_depth = 0usize;
     let mut resume = 0;
-    let mut exports = Exports::new(language, lines);
+    let mut exports = Exports::new(language);
 
     for (i, line) in lines.iter().enumerate() {
         if i < resume {
