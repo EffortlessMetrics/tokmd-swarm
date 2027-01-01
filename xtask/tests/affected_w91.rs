@@ -1872,6 +1872,22 @@ fn affected_packet_sources_and_dispatch_select_the_verifier_and_producer() -> Re
 // A scope match alone can still select zero of the tests in a changed
 // integration binary when the proof filters by function name.
 #[test]
+fn affected_language_aggregation_runs_scanner_and_row_contracts() -> Result<()> {
+    for path in [
+        "crates/tokmd-model/src/children.rs",
+        "crates/tokmd-model/tests/model_tests.rs",
+        "crates/tokmd-model/tests/module_conservation.rs",
+    ] {
+        require_proof_once(
+            &[path],
+            "model_scan_path_normalization",
+            "cargo test --locked -p tokmd-model --test model_tests --test module_conservation --verbose",
+        )?;
+    }
+    Ok(())
+}
+
+#[test]
 fn affected_integration_changes_select_complete_test_binaries() -> Result<()> {
     require_proof_once(
         &["crates/tokmd-model/tests/from_rows_api_w78.rs"],
