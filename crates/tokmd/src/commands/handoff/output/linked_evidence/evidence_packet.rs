@@ -100,7 +100,10 @@ pub(super) fn summarize(value: &Value) -> EvidencePacketSummary {
         review_priority: review_priority(value.get("review_priority")),
         warnings: string_array(value.get("warnings")),
         errors: string_array(value.get("errors")),
-        reproduce: string_array(value.get("reproduce")),
+        reproduce: string_array(value.get("reproduce"))
+            .into_iter()
+            .filter(|command| !command.trim().is_empty())
+            .collect(),
     }
 }
 

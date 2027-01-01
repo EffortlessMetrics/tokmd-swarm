@@ -477,7 +477,10 @@ fn push_review_evidence_section(
         out.push_str("- Evidence packet: linked but not readable.\n");
     }
 
-    let map = summary.review_map.is_some();
+    let map = summary
+        .review_map
+        .as_ref()
+        .is_some_and(|map| map.has_commands);
     let commands = summary
         .evidence_packet
         .as_ref()
@@ -719,7 +722,7 @@ fn push_agent_stop_conditions_section(
 fn push_agent_guardrails_section(out: &mut String) {
     out.push_str("\n## Agent Guardrails\n\n");
     out.push_str("- Treat missing, stale, degraded, skipped, or unavailable evidence as work to resolve, not as passing proof.\n");
-    out.push_str("- Run reproduction commands from the linked review map before claiming a repair is proven.\n");
+    out.push_str("- Check the source revision and reproduce the result before claiming a repair is proven.\n");
     out.push_str(
         "- Keep generated receipts with the work when they explain review or proof state.\n",
     );
@@ -799,13 +802,20 @@ mod tests {
     }
 
     fn render_linked_advice(bytes: Option<&[u8]>) -> Result<String> {
+        render_advice_with_map(bytes, None)
+    }
+
+    fn render_advice_with_map(bytes: Option<&[u8]>, map: Option<&[u8]>) -> Result<String> {
         let dir = tempfile::tempdir()?;
+        if let Some(data) = map {
+            fs::write(dir.path().join("review-map.json"), data)?;
+        }
         let manifest = dir.path().join("manifest.json");
         if let Some(bytes) = bytes {
             fs::write(&manifest, bytes)?;
         }
         let links = HandoffLinkInputs {
-            review_packet_dir: None,
+            review_packet_dir: map.map(|_| dir.path()),
             review_packet_check: None,
             affected: None,
             proof_plan: None,
@@ -817,7 +827,54 @@ mod tests {
         push_review_evidence_section(&mut out, &links, &linked);
         push_missing_evidence_section(&mut out, &links, &linked);
         push_agent_stop_conditions_section(&mut out, &links, &linked);
+        push_agent_guardrails_section(&mut out);
         Ok(out)
+    }
+
+    #[test]
+    fn handoff_refers_to_review_map_commands_only_when_present() -> Result<()> {
+        let bad_packet = Some(b"{}".as_slice());
+        for map in [
+            None,
+            Some(b"{".as_slice()),
+            Some(br#"{"items":[]}"#.as_slice()),
+            Some(br#"{"items":[{"path":"a.rs","reproduce":[" ",null]}]}"#.as_slice()),
+        ] {
+            let out = render_advice_with_map(bad_packet, map)?;
+            assert!(out.contains("## Agent Guardrails"));
+            assert!(!out.contains("Run reproduction commands from the linked review map"));
+            assert!(!out.contains("Reproduce review evidence"));
+            assert!(out.contains("invalid evidence packet"));
+        }
+
+        let map = br#"{"items":[{"path":"a.rs","reproduce":["tokmd cockpit"]}]}"#;
+        let out = render_advice_with_map(bad_packet, Some(map))?;
+        assert!(
+            out.contains(
+                "Reproduce review evidence with commands listed in the linked review map."
+            )
+        );
+        assert!(!out.contains("review map or evidence packet manifest"));
+        assert!(out.contains("Stop before claiming review evidence is usable"));
+
+        let mut packet = evidence_manifest("complete", &[], &[]);
+        *packet
+            .get_mut("reproduce")
+            .context("fixture is missing reproduce")? = serde_json::json!([" "]);
+        let blank = render_linked_advice(Some(&serde_json::to_vec(&packet)?))?;
+        assert!(!blank.contains("Reproduce review evidence"));
+        assert!(!blank.contains("Reproduce evidence packet with"));
+        *packet
+            .get_mut("reproduce")
+            .context("fixture is missing reproduce")? = serde_json::json!(["tokmd analyze"]);
+        let good = serde_json::to_vec(&packet)?;
+        let both = render_advice_with_map(Some(&good), Some(map))?;
+        assert!(both.contains("review map or evidence packet manifest"));
+        let packet_only = render_advice_with_map(Some(&good), Some(br#"{"items":[]}"#))?;
+        assert!(packet_only.contains(
+            "Reproduce review evidence with commands listed in the linked evidence packet manifest."
+        ));
+        Ok(())
     }
 
     #[test]
