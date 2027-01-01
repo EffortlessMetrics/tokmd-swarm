@@ -28,15 +28,30 @@ helpers that return structured errors when panic-free fixtures are needed.
 
 ## Suppression style
 
-New suppressions must be narrow and reviewed:
+Use a narrow, reviewed suppression. The receipt must match the lint and the
+repository-relative path. For example, the existing attribute on
+[`append_context_log_record`](../crates/tokmd/src/context_pack/output.rs)
+links to its entry in the [Clippy ledger](../policy/clippy-exceptions.toml).
 
 ```rust
 #[expect(
-    clippy::indexing_slicing,
-    reason = "generated parser table access is tracked in policy/clippy-debt.toml"
+    clippy::too_many_arguments,
+    reason = "policy:clippy-0001 context log record captures receipt metadata in one append call"
 )]
-fn lookup_generated_table(...) { ... }
 ```
+
+Run `cargo --locked xtask check-clippy-exceptions --strict` from the
+workspace root. A reason that mentions only a debt file or a no-panic ID
+does not link a Clippy receipt. If an attribute names multiple Clippy
+lints, include a matching ID for each. A no-panic exception still needs
+its [own review](NO_PANIC_POLICY.md#workflow).
+
+The report counts Rust files and lint expectations separately from ledger
+entries. One receipt can cover repeated uses of the same lint in its file.
+The checker reads written attributes, including multiline and inner forms,
+nested `cfg_attr` conditions and literal attributes in macro inputs. It
+does not evaluate conditions, expand macros or infer coverage from those
+counts. Run Clippy in the relevant build configurations as well.
 
 Do not add broad Clippy carveouts to `clippy.toml`, and do not enable test
 carveouts such as `allow-unwrap-in-tests`, `allow-expect-in-tests`,
@@ -51,10 +66,8 @@ carveouts such as `allow-unwrap-in-tests`, `allow-expect-in-tests`,
   must include `lint`, `path`, `owner`, `reason`, and `expires`.
 - `policy/clippy-exceptions.toml` is the AST-backed Clippy exception ledger.
   Every `#[expect(clippy::<lint>, reason = "policy:clippy-NNNN ...")]` attribute
-  in source must link to an entry here. Validated by
-  `cargo xtask check-clippy-exceptions --strict` (see
-  `policy/clippy-exceptions-baseline-receipt.json` for the current rollout
-  scope).
+  in source must link to a matching entry. The historical rollout is
+  recorded in `policy/clippy-exceptions-baseline-receipt.json`.
 - `clippy.toml` is reserved for repo-specific `disallowed-*` policy. It must not
   weaken the workspace baseline.
 

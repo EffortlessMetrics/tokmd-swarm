@@ -483,11 +483,7 @@ function add(a, b) {
 // ===========================================================================
 
 #[test]
-#[expect(
-    clippy::assertions_on_constants,
-    reason = "test failure path when build_complexity_report returns Err"
-)]
-fn given_many_functions_and_one_branchy_fn_avg_le_max_cyclomatic() {
+fn given_many_functions_and_one_branchy_fn_avg_le_max_cyclomatic() -> anyhow::Result<()> {
     let mut code = String::from(
         r#"
 fn branchy(x: i32, y: bool) -> i32 {
@@ -519,37 +515,29 @@ fn branchy(x: i32, y: bool) -> i32 {
         "Rust",
         code.lines().count(),
     )]);
-    if let Ok(report) =
-        build_complexity_report(dir.path(), &paths, &export, &default_limits(), false)
-    {
-        assert!(
-            report.total_functions > 10,
-            "fixture should detect many functions"
-        );
-        if let Some(file) = report
-            .files
-            .iter()
-            .max_by_key(|entry| entry.cyclomatic_complexity)
-        {
-            assert!(
-                file.cyclomatic_complexity > file.function_count,
-                "file total cyclomatic should exceed per-function max for this fixture"
-            );
-        }
-
-        assert!(
-            report.avg_cyclomatic <= report.max_cyclomatic as f64,
-            "avg ({}) must be <= max ({}) in shared per-function units",
-            report.avg_cyclomatic,
-            report.max_cyclomatic
-        );
-        assert!(
-            report.avg_cyclomatic < report.max_cyclomatic as f64 * 2.0,
-            "avg should stay near per-function scale, not file-total scale"
-        );
-    } else {
-        assert!(false, "build_complexity_report failed");
-    }
+    let report = build_complexity_report(dir.path(), &paths, &export, &default_limits(), false)?;
+    let [file] = report.files.as_slice() else {
+        anyhow::bail!("expected one complexity record for src/main.rs");
+    };
+    assert_eq!(file.path, "src/main.rs");
+    assert_eq!(report.total_functions, 41);
+    assert_eq!(file.function_count, report.total_functions);
+    assert!(
+        file.cyclomatic_complexity > file.function_count,
+        "the fixture must include branches in addition to the base function scores"
+    );
+    assert!(
+        report.avg_cyclomatic <= report.max_cyclomatic as f64,
+        "avg ({}) must be <= max ({}) in shared per-function units",
+        report.avg_cyclomatic,
+        report.max_cyclomatic
+    );
+    let expected = file.cyclomatic_complexity as f64 / file.function_count as f64;
+    assert!(
+        (report.avg_cyclomatic - expected).abs() <= 0.005,
+        "average must be the file total divided by its scored functions, to two decimal places"
+    );
+    Ok(())
 }
 
 #[test]
