@@ -14,7 +14,7 @@ pub(in crate::complexity) fn detect_fn_spans_rust(lines: &[&str]) -> Vec<(usize,
 /// A method receiver occupies one slot. Leave cfg and macros unexpanded.
 pub(super) fn parameter_count(source: &str, name: &str) -> Option<usize> {
     let signature = crate::source_complexity::rust_signature(source)?;
-    let tail = signature.strip_prefix(name)?.trim_start();
+    let tail = signature.strip_prefix(name)?.trim_start_matches(rust_space);
     let mut input = tail.chars();
     let mut stack = Vec::new();
 
@@ -22,10 +22,19 @@ pub(super) fn parameter_count(source: &str, name: &str) -> Option<usize> {
     if tail.starts_with('<') {
         skip_group(input.next()?, &mut input, &mut stack)?;
     }
-    if input.find(|c| !c.is_whitespace())? != '(' {
+    if input.find(|&c| !rust_space(c))? != '(' {
         return None;
     }
     count_list(input, &mut stack)
+}
+
+// Rust follows Unicode Pattern_White_Space. In particular, the two
+// directional marks are whitespace in source but not for str::trim.
+fn rust_space(ch: char) -> bool {
+    matches!(
+        ch,
+        '\t'..='\r' | ' ' | '\u{85}' | '\u{200e}' | '\u{200f}' | '\u{2028}' | '\u{2029}'
+    )
 }
 
 fn count_list(mut input: std::str::Chars<'_>, stack: &mut Vec<char>) -> Option<usize> {
@@ -36,7 +45,7 @@ fn count_list(mut input: std::str::Chars<'_>, stack: &mut Vec<char>) -> Option<u
             ')' => return (count != 0).then_some(count),
             ',' if occupied => occupied = false,
             ',' | ';' | ']' | '}' => return None,
-            _ if ch.is_whitespace() => {}
+            _ if rust_space(ch) => {}
             _ => {
                 count += usize::from(!occupied);
                 occupied = true;
@@ -86,6 +95,39 @@ mod tests {
             .into_iter()
             .map(|f| (f.name, f.param_count))
             .collect()
+    }
+
+    #[test]
+    fn rust_pattern_whitespace_does_not_supply_parameters() {
+        let source = concat!(
+            "fn two\u{200e}(a: u8, b: u8) {}\n",
+            "fn empty(\u{200f}) {}\n",
+            "fn one(x: u8,\u{200e}) {}\n",
+            "fn generic<T>\u{200f}(value: T,) {}\n",
+        );
+        assert_eq!(
+            counts(source),
+            [
+                ("two".into(), Some(2)),
+                ("empty".into(), None),
+                ("one".into(), Some(1)),
+                ("generic".into(), Some(1)),
+            ]
+        );
+    }
+
+    #[test]
+    fn incomplete_or_mismatched_parameter_lists_have_no_count() {
+        for signature in [
+            "fn f(a: u8",
+            "fn f(x: (u8, u8])",
+            "fn f(x: Pair<A, B)",
+            "fn f<T: Fn(u8) -> u8(x: T) {}",
+            "fn f(,x: u8) {}",
+            "fn f(x: u8,,) {}",
+        ] {
+            assert_eq!(super::parameter_count(signature, "f"), None, "{signature}");
+        }
     }
 
     #[test]
