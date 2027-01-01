@@ -62,17 +62,18 @@ fn write_temp_files(files: &[(&str, &str)]) -> (tempfile::TempDir, Vec<PathBuf>)
 // ===========================================================================
 
 #[test]
-fn given_no_files_report_has_zero_totals() {
-    let dir = tempfile::tempdir().unwrap();
+fn given_no_files_report_has_zero_totals() -> anyhow::Result<()> {
+    let dir = tempfile::tempdir()?;
     let export = make_export(vec![]);
-    let report =
-        build_complexity_report(dir.path(), &[], &export, &default_limits(), false).unwrap();
+    let report = build_complexity_report(dir.path(), &[], &export, &default_limits(), false)?;
 
     assert_eq!(report.total_functions, 0);
     assert_eq!(report.avg_cyclomatic, 0.0);
     assert_eq!(report.max_cyclomatic, 0);
     assert_eq!(report.high_risk_files, 0);
     assert!(report.files.is_empty());
+
+    Ok(())
 }
 
 // ===========================================================================
@@ -80,7 +81,7 @@ fn given_no_files_report_has_zero_totals() {
 // ===========================================================================
 
 #[test]
-fn given_rust_file_detects_functions_and_cyclomatic() {
+fn given_rust_file_detects_functions_and_cyclomatic() -> anyhow::Result<()> {
     let code = "\
 fn simple() {
     println!(\"hello\");
@@ -96,8 +97,7 @@ pub fn with_branch(x: i32) -> &'static str {
 ";
     let (dir, paths) = write_temp_files(&[("src/lib.rs", code)]);
     let export = make_export(vec![make_row("src/lib.rs", "src", "Rust", 12)]);
-    let report =
-        build_complexity_report(dir.path(), &paths, &export, &default_limits(), false).unwrap();
+    let report = build_complexity_report(dir.path(), &paths, &export, &default_limits(), false)?;
 
     assert_eq!(report.total_functions, 2);
     assert!(
@@ -106,6 +106,8 @@ pub fn with_branch(x: i32) -> &'static str {
     );
     assert_eq!(report.files.len(), 1);
     assert_eq!(report.files[0].function_count, 2);
+
+    Ok(())
 }
 
 // ===========================================================================
@@ -113,7 +115,8 @@ pub fn with_branch(x: i32) -> &'static str {
 // ===========================================================================
 
 #[test]
-fn given_detail_flag_then_function_details_present() {
+fn given_detail_flag_then_function_details_present() -> anyhow::Result<()> {
+    use anyhow::Context as _;
     let code = "\
 fn alpha() {
     let x = 1;
@@ -127,16 +130,23 @@ fn beta(a: i32, b: i32) {
 ";
     let (dir, paths) = write_temp_files(&[("lib.rs", code)]);
     let export = make_export(vec![make_row("lib.rs", ".", "Rust", 10)]);
-    let report =
-        build_complexity_report(dir.path(), &paths, &export, &default_limits(), true).unwrap();
+    let report = build_complexity_report(dir.path(), &paths, &export, &default_limits(), true)?;
 
     assert_eq!(report.files.len(), 1);
-    let functions = report.files[0].functions.as_ref().expect("details present");
+    let functions = report
+        .files
+        .first()
+        .context("missing complexity file")?
+        .functions
+        .as_ref()
+        .context("details present")?;
     assert_eq!(functions.len(), 2);
 
     let names: Vec<&str> = functions.iter().map(|f| f.name.as_str()).collect();
     assert!(names.contains(&"alpha"));
     assert!(names.contains(&"beta"));
+
+    Ok(())
 }
 
 // ===========================================================================
@@ -144,14 +154,15 @@ fn beta(a: i32, b: i32) {
 // ===========================================================================
 
 #[test]
-fn given_no_detail_flag_then_function_details_none() {
+fn given_no_detail_flag_then_function_details_none() -> anyhow::Result<()> {
     let code = "fn foo() { let x = 1; }\n";
     let (dir, paths) = write_temp_files(&[("lib.rs", code)]);
     let export = make_export(vec![make_row("lib.rs", ".", "Rust", 1)]);
-    let report =
-        build_complexity_report(dir.path(), &paths, &export, &default_limits(), false).unwrap();
+    let report = build_complexity_report(dir.path(), &paths, &export, &default_limits(), false)?;
 
     assert!(report.files[0].functions.is_none());
+
+    Ok(())
 }
 
 // ===========================================================================
@@ -159,15 +170,16 @@ fn given_no_detail_flag_then_function_details_none() {
 // ===========================================================================
 
 #[test]
-fn given_unsupported_lang_file_is_skipped() {
+fn given_unsupported_lang_file_is_skipped() -> anyhow::Result<()> {
     let code = "# Markdown heading\nSome text.\n";
     let (dir, paths) = write_temp_files(&[("README.md", code)]);
     let export = make_export(vec![make_row("README.md", ".", "Markdown", 2)]);
-    let report =
-        build_complexity_report(dir.path(), &paths, &export, &default_limits(), false).unwrap();
+    let report = build_complexity_report(dir.path(), &paths, &export, &default_limits(), false)?;
 
     assert_eq!(report.total_functions, 0);
     assert!(report.files.is_empty());
+
+    Ok(())
 }
 
 // ===========================================================================
@@ -175,17 +187,18 @@ fn given_unsupported_lang_file_is_skipped() {
 // ===========================================================================
 
 #[test]
-fn given_child_rows_they_are_excluded() {
+fn given_child_rows_they_are_excluded() -> anyhow::Result<()> {
     let code = "pub fn visible() {}\n";
     let (dir, paths) = write_temp_files(&[("lib.rs", code)]);
     let mut row = make_row("lib.rs", ".", "Rust", 1);
     row.kind = FileKind::Child;
     let export = make_export(vec![row]);
-    let report =
-        build_complexity_report(dir.path(), &paths, &export, &default_limits(), false).unwrap();
+    let report = build_complexity_report(dir.path(), &paths, &export, &default_limits(), false)?;
 
     assert_eq!(report.total_functions, 0);
     assert!(report.files.is_empty());
+
+    Ok(())
 }
 
 // ===========================================================================
@@ -193,7 +206,7 @@ fn given_child_rows_they_are_excluded() {
 // ===========================================================================
 
 #[test]
-fn given_multiple_files_sorted_by_complexity_desc() {
+fn given_multiple_files_sorted_by_complexity_desc() -> anyhow::Result<()> {
     let simple = "fn a() { let x = 1; }\n";
     let complex = "\
 fn branchy(x: i32) -> i32 {
@@ -218,8 +231,7 @@ fn branchy(x: i32) -> i32 {
         make_row("src/simple.rs", "src", "Rust", 1),
         make_row("src/complex.rs", "src", "Rust", 18),
     ]);
-    let report =
-        build_complexity_report(dir.path(), &paths, &export, &default_limits(), false).unwrap();
+    let report = build_complexity_report(dir.path(), &paths, &export, &default_limits(), false)?;
 
     assert_eq!(report.files.len(), 2);
     // First file should have higher complexity
@@ -227,6 +239,8 @@ fn branchy(x: i32) -> i32 {
         report.files[0].cyclomatic_complexity >= report.files[1].cyclomatic_complexity,
         "files should be sorted by cyclomatic desc"
     );
+
+    Ok(())
 }
 
 // ===========================================================================
@@ -234,16 +248,18 @@ fn branchy(x: i32) -> i32 {
 // ===========================================================================
 
 #[test]
-fn given_files_then_histogram_is_present() {
+fn given_files_then_histogram_is_present() -> anyhow::Result<()> {
+    use anyhow::Context as _;
     let code = "fn f() { let x = 1; }\n";
     let (dir, paths) = write_temp_files(&[("lib.rs", code)]);
     let export = make_export(vec![make_row("lib.rs", ".", "Rust", 1)]);
-    let report =
-        build_complexity_report(dir.path(), &paths, &export, &default_limits(), false).unwrap();
+    let report = build_complexity_report(dir.path(), &paths, &export, &default_limits(), false)?;
 
-    let hist = report.histogram.as_ref().expect("histogram present");
+    let hist = report.histogram.as_ref().context("histogram present")?;
     assert_eq!(hist.total, 1);
     assert_eq!(hist.counts.iter().sum::<u32>(), 1);
+
+    Ok(())
 }
 
 // ===========================================================================
@@ -251,7 +267,7 @@ fn given_files_then_histogram_is_present() {
 // ===========================================================================
 
 #[test]
-fn given_python_file_detects_functions() {
+fn given_python_file_detects_functions() -> anyhow::Result<()> {
     let code = "\
 def greet(name):
     if name:
@@ -264,11 +280,12 @@ def add(a, b):
 ";
     let (dir, paths) = write_temp_files(&[("main.py", code)]);
     let export = make_export(vec![make_row("main.py", ".", "Python", 8)]);
-    let report =
-        build_complexity_report(dir.path(), &paths, &export, &default_limits(), false).unwrap();
+    let report = build_complexity_report(dir.path(), &paths, &export, &default_limits(), false)?;
 
     assert_eq!(report.total_functions, 2);
     assert!(report.max_cyclomatic >= 2);
+
+    Ok(())
 }
 
 // ===========================================================================
@@ -276,7 +293,7 @@ def add(a, b):
 // ===========================================================================
 
 #[test]
-fn given_go_file_detects_functions() {
+fn given_go_file_detects_functions() -> anyhow::Result<()> {
     let code = "\
 package main
 
@@ -293,11 +310,12 @@ func decide(x int) int {
 ";
     let (dir, paths) = write_temp_files(&[("main.go", code)]);
     let export = make_export(vec![make_row("main.go", ".", "Go", 12)]);
-    let report =
-        build_complexity_report(dir.path(), &paths, &export, &default_limits(), false).unwrap();
+    let report = build_complexity_report(dir.path(), &paths, &export, &default_limits(), false)?;
 
     assert_eq!(report.total_functions, 2);
     assert!(report.max_cyclomatic >= 2);
+
+    Ok(())
 }
 
 // ===========================================================================
@@ -305,7 +323,8 @@ func decide(x int) int {
 // ===========================================================================
 
 #[test]
-fn given_max_bytes_limit_scanning_stops() {
+fn given_max_bytes_limit_scanning_stops() -> anyhow::Result<()> {
+    use anyhow::Context as _;
     let code_a = "fn a() { let x = 1; }\n";
     let code_b = "fn b() { let y = 2; }\nfn c() { let z = 3; }\n";
     let (dir, paths) = write_temp_files(&[("a.rs", code_a), ("b.rs", code_b)]);
@@ -317,14 +336,15 @@ fn given_max_bytes_limit_scanning_stops() {
         max_bytes: Some(code_a.len() as u64),
         ..Default::default()
     };
-    let report = build_complexity_report(dir.path(), &paths, &export, &limits, false).unwrap();
+    let report = build_complexity_report(dir.path(), &paths, &export, &limits, false)?;
 
-    // Only the first file should be scanned
-    assert!(
-        report.files.len() <= 1,
-        "expected at most 1 file, got {}",
-        report.files.len()
-    );
+    // The budget is exhausted exactly at the end of a.rs.
+    assert_eq!((report.files.len(), report.total_functions), (1, 1));
+    let file = report.files.first().context("missing first file")?;
+    assert_eq!((file.path.as_str(), file.function_count), ("a.rs", 1));
+    let full = build_complexity_report(dir.path(), &paths, &export, &default_limits(), false)?;
+    assert_eq!((full.files.len(), full.total_functions), (2, 3));
+    Ok(())
 }
 
 // ===========================================================================
@@ -332,7 +352,7 @@ fn given_max_bytes_limit_scanning_stops() {
 // ===========================================================================
 
 #[test]
-fn given_files_then_aggregates_are_consistent() {
+fn given_files_then_aggregates_are_consistent() -> anyhow::Result<()> {
     let code_a = "\
 fn one() {
     if true { println!(\"a\"); }
@@ -359,8 +379,7 @@ fn three() {
         make_row("a.rs", ".", "Rust", 3),
         make_row("b.rs", ".", "Rust", 16),
     ]);
-    let report =
-        build_complexity_report(dir.path(), &paths, &export, &default_limits(), false).unwrap();
+    let report = build_complexity_report(dir.path(), &paths, &export, &default_limits(), false)?;
 
     // total_functions is sum across files
     let fn_sum: usize = report.files.iter().map(|f| f.function_count).sum();
@@ -371,6 +390,8 @@ fn three() {
 
     // high_risk_files <= files.len()
     assert!(report.high_risk_files <= report.files.len());
+
+    Ok(())
 }
 
 // ===========================================================================
@@ -378,14 +399,15 @@ fn three() {
 // ===========================================================================
 
 #[test]
-fn given_simple_function_risk_is_low() {
+fn given_simple_function_risk_is_low() -> anyhow::Result<()> {
     let code = "fn simple() { let x = 1; }\n";
     let (dir, paths) = write_temp_files(&[("lib.rs", code)]);
     let export = make_export(vec![make_row("lib.rs", ".", "Rust", 1)]);
-    let report =
-        build_complexity_report(dir.path(), &paths, &export, &default_limits(), false).unwrap();
+    let report = build_complexity_report(dir.path(), &paths, &export, &default_limits(), false)?;
 
     assert_eq!(report.files[0].risk_level, ComplexityRisk::Low);
+
+    Ok(())
 }
 
 // ===========================================================================
@@ -393,7 +415,8 @@ fn given_simple_function_risk_is_low() {
 // ===========================================================================
 
 #[test]
-fn given_files_with_code_then_technical_debt_present() {
+fn given_files_with_code_then_technical_debt_present() -> anyhow::Result<()> {
+    use anyhow::Context as _;
     let code = "\
 fn complex(x: i32) -> i32 {
     if x > 0 {
@@ -410,16 +433,17 @@ fn complex(x: i32) -> i32 {
 ";
     let (dir, paths) = write_temp_files(&[("lib.rs", code)]);
     let export = make_export(vec![make_row("lib.rs", ".", "Rust", 12)]);
-    let report =
-        build_complexity_report(dir.path(), &paths, &export, &default_limits(), false).unwrap();
+    let report = build_complexity_report(dir.path(), &paths, &export, &default_limits(), false)?;
 
     let debt = report
         .technical_debt
         .as_ref()
-        .expect("debt should be present");
+        .context("debt should be present")?;
     assert!(debt.ratio > 0.0);
     assert!(debt.complexity_points > 0);
     assert!(debt.code_kloc > 0.0);
+
+    Ok(())
 }
 
 // ===========================================================================
@@ -427,7 +451,7 @@ fn complex(x: i32) -> i32 {
 // ===========================================================================
 
 #[test]
-fn given_branchy_code_cognitive_complexity_populated() {
+fn given_branchy_code_cognitive_complexity_populated() -> anyhow::Result<()> {
     let code = "\
 fn branchy(x: i32) -> i32 {
     if x > 0 {
@@ -443,13 +467,14 @@ fn branchy(x: i32) -> i32 {
 ";
     let (dir, paths) = write_temp_files(&[("lib.rs", code)]);
     let export = make_export(vec![make_row("lib.rs", ".", "Rust", 12)]);
-    let report =
-        build_complexity_report(dir.path(), &paths, &export, &default_limits(), false).unwrap();
+    let report = build_complexity_report(dir.path(), &paths, &export, &default_limits(), false)?;
 
     assert!(
         report.files[0].cognitive_complexity.is_some(),
         "cognitive complexity should be populated for branchy code"
     );
+
+    Ok(())
 }
 
 // ===========================================================================
@@ -457,7 +482,7 @@ fn branchy(x: i32) -> i32 {
 // ===========================================================================
 
 #[test]
-fn given_javascript_file_detects_functions() {
+fn given_javascript_file_detects_functions() -> anyhow::Result<()> {
     let code = "\
 function greet(name) {
     if (name) {
@@ -471,11 +496,12 @@ function add(a, b) {
 ";
     let (dir, paths) = write_temp_files(&[("index.js", code)]);
     let export = make_export(vec![make_row("index.js", ".", "JavaScript", 10)]);
-    let report =
-        build_complexity_report(dir.path(), &paths, &export, &default_limits(), false).unwrap();
+    let report = build_complexity_report(dir.path(), &paths, &export, &default_limits(), false)?;
 
     assert_eq!(report.total_functions, 2);
     assert!(report.avg_cyclomatic > 0.0);
+
+    Ok(())
 }
 
 // ===========================================================================

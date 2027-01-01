@@ -230,7 +230,8 @@ pub const fn public_const() -> u32 {
 }
 
 #[test]
-fn test_detect_fn_python_decorators() {
+fn test_detect_fn_python_decorators() -> anyhow::Result<()> {
+    use anyhow::Context as _;
     let code = r#"
 @staticmethod
 def plain_static():
@@ -249,20 +250,40 @@ def no_decorator():
     assert_eq!(spans.len(), 3);
 
     // First function: @staticmethod + def plain_static
-    let (start, _end, ref name) = spans[0];
+    let (start, _, name) = spans.first().context("missing Python function span")?;
     assert_eq!(name, "plain_static");
     // The span should start at the decorator line
-    assert!(lines[start].trim().starts_with('@'));
+    assert!(
+        lines
+            .get(*start)
+            .context("span starts outside the source")?
+            .trim()
+            .starts_with('@')
+    );
 
     // Second function: two decorators + def index
-    let (start2, _end2, ref name2) = spans[1];
+    let (start2, _, name2) = spans.get(1).context("missing Python function span")?;
     assert_eq!(name2, "index");
-    assert!(lines[start2].trim().starts_with('@'));
+    assert!(
+        lines
+            .get(*start2)
+            .context("span starts outside the source")?
+            .trim()
+            .starts_with('@')
+    );
 
     // Third function: no decorator
-    let (start3, _end3, ref name3) = spans[2];
+    let (start3, _, name3) = spans.get(2).context("missing Python function span")?;
     assert_eq!(name3, "no_decorator");
-    assert!(lines[start3].trim().starts_with("def "));
+    assert!(
+        lines
+            .get(*start3)
+            .context("span starts outside the source")?
+            .trim()
+            .starts_with("def ")
+    );
+
+    Ok(())
 }
 
 #[test]
@@ -410,7 +431,8 @@ fn bounded_complexity_warnings_report_default_file_cap() {
 }
 
 #[test]
-fn test_detect_fn_python_decorators_extended() {
+fn test_detect_fn_python_decorators_extended() -> anyhow::Result<()> {
+    use anyhow::Context as _;
     let code = r#"
 @app.route("/")
 # This is a comment between decorators
@@ -430,16 +452,30 @@ def nested():
     assert_eq!(spans.len(), 2);
 
     // First function: index
-    let (start, _end, ref name) = spans[0];
+    let (start, _, name) = spans.first().context("missing Python function span")?;
     assert_eq!(name, "index");
     // Should start at @app.route
-    assert!(lines[start].trim().starts_with("@app.route"));
+    assert!(
+        lines
+            .get(*start)
+            .context("span starts outside the source")?
+            .trim()
+            .starts_with("@app.route")
+    );
 
     // Second function: nested
-    let (start2, _end2, ref name2) = spans[1];
+    let (start2, _, name2) = spans.get(1).context("missing Python function span")?;
     assert_eq!(name2, "nested");
     // Should start at @nested_decorator
-    assert!(lines[start2].trim().starts_with("@nested_decorator"));
+    assert!(
+        lines
+            .get(*start2)
+            .context("span starts outside the source")?
+            .trim()
+            .starts_with("@nested_decorator")
+    );
+
+    Ok(())
 }
 
 #[test]

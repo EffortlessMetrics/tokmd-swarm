@@ -38,13 +38,14 @@ mod tests {
     use tokmd_analysis_types::{ComplexityRisk, FileComplexity, TechnicalDebtRatio};
 
     #[test]
-    fn attach_halstead_recomputes_maintainability() {
+    fn attach_halstead_recomputes_maintainability() -> anyhow::Result<()> {
+        use anyhow::Context as _;
         let mut complexity = sample_complexity();
         let before = complexity
             .maintainability_index
             .as_ref()
             .map(|mi| mi.score)
-            .expect("maintainability");
+            .context("maintainability")?;
 
         attach_halstead_metrics(
             &mut complexity,
@@ -66,21 +67,24 @@ mod tests {
         let mi = complexity
             .maintainability_index
             .as_ref()
-            .expect("maintainability");
+            .context("maintainability")?;
         assert!(mi.score < before);
         assert_eq!(mi.avg_halstead_volume, Some(200.0));
         assert_eq!(mi.grade, "B");
         assert_eq!(complexity.halstead.as_ref().map(|h| h.volume), Some(200.0));
+
+        Ok(())
     }
 
     #[test]
-    fn attach_halstead_keeps_existing_index_when_volume_is_zero() {
+    fn attach_halstead_keeps_existing_index_when_volume_is_zero() -> anyhow::Result<()> {
+        use anyhow::Context as _;
         let mut complexity = sample_complexity();
         let before = complexity
             .maintainability_index
             .as_ref()
             .map(|mi| (mi.score, mi.avg_halstead_volume))
-            .expect("maintainability");
+            .context("maintainability")?;
 
         attach_halstead_metrics(
             &mut complexity,
@@ -103,9 +107,11 @@ mod tests {
             .maintainability_index
             .as_ref()
             .map(|mi| (mi.score, mi.avg_halstead_volume))
-            .expect("maintainability");
+            .context("maintainability")?;
         assert_eq!(before, after);
         assert_eq!(complexity.halstead.as_ref().map(|h| h.volume), Some(0.0));
+
+        Ok(())
     }
 
     fn sample_complexity() -> ComplexityReport {

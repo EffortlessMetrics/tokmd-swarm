@@ -344,16 +344,18 @@ fn near_dup_scope_variants_distinct() {
 }
 
 #[test]
-fn near_dup_scope_serde_roundtrip() {
+fn near_dup_scope_serde_roundtrip() -> anyhow::Result<()> {
     for scope in [
         NearDupScope::Module,
         NearDupScope::Lang,
         NearDupScope::Global,
     ] {
-        let json = serde_json::to_string(&scope).unwrap();
-        let back: NearDupScope = serde_json::from_str(&json).unwrap();
+        let json = serde_json::to_string(&scope)?;
+        let back: NearDupScope = serde_json::from_str(&json)?;
         assert_eq!(scope, back);
     }
+
+    Ok(())
 }
 
 // ═══════════════════════════════════════════════════════════════════════════
@@ -430,29 +432,38 @@ fn derived_always_present_for_receipt() {
 }
 
 #[test]
-fn derived_totals_reflect_input_data() {
+fn derived_totals_reflect_input_data() -> anyhow::Result<()> {
+    use anyhow::Context as _;
     let receipt = run_analysis(sample_export(), PresetKind::Receipt);
-    let derived = receipt.derived.as_ref().unwrap();
+    let derived = receipt.derived.as_ref().context("missing derived report")?;
     // total code = 200 + 150 + 80 + 30 = 460
     assert_eq!(derived.totals.code, 460);
+
+    Ok(())
 }
 
 #[test]
-fn derived_language_breakdown_present() {
+fn derived_language_breakdown_present() -> anyhow::Result<()> {
+    use anyhow::Context as _;
     let receipt = run_analysis(sample_export(), PresetKind::Receipt);
-    let derived = receipt.derived.as_ref().unwrap();
+    let derived = receipt.derived.as_ref().context("missing derived report")?;
     assert!(
         !derived.doc_density.by_lang.is_empty(),
         "language breakdown should not be empty"
     );
+
+    Ok(())
 }
 
 #[test]
-fn derived_density_computed() {
+fn derived_density_computed() -> anyhow::Result<()> {
+    use anyhow::Context as _;
     let receipt = run_analysis(sample_export(), PresetKind::Receipt);
-    let derived = receipt.derived.as_ref().unwrap();
+    let derived = receipt.derived.as_ref().context("missing derived report")?;
     // Doc-density total ratio should be > 0 since we have comments
     assert!(derived.doc_density.total.ratio > 0.0);
+
+    Ok(())
 }
 
 // ═══════════════════════════════════════════════════════════════════════════
@@ -467,20 +478,26 @@ fn empty_export_produces_valid_receipt() {
 }
 
 #[test]
-fn empty_export_totals_are_zero() {
+fn empty_export_totals_are_zero() -> anyhow::Result<()> {
+    use anyhow::Context as _;
     let receipt = run_analysis(empty_export(), PresetKind::Receipt);
-    let derived = receipt.derived.as_ref().unwrap();
+    let derived = receipt.derived.as_ref().context("missing derived report")?;
     assert_eq!(derived.totals.code, 0);
     assert_eq!(derived.totals.comments, 0);
     assert_eq!(derived.totals.blanks, 0);
     assert_eq!(derived.totals.files, 0);
+
+    Ok(())
 }
 
 #[test]
-fn empty_export_languages_empty() {
+fn empty_export_languages_empty() -> anyhow::Result<()> {
+    use anyhow::Context as _;
     let receipt = run_analysis(empty_export(), PresetKind::Receipt);
-    let derived = receipt.derived.as_ref().unwrap();
+    let derived = receipt.derived.as_ref().context("missing derived report")?;
     assert!(derived.doc_density.by_lang.is_empty());
+
+    Ok(())
 }
 
 // ═══════════════════════════════════════════════════════════════════════════
@@ -488,18 +505,24 @@ fn empty_export_languages_empty() {
 // ═══════════════════════════════════════════════════════════════════════════
 
 #[test]
-fn single_file_produces_valid_receipt() {
+fn single_file_produces_valid_receipt() -> anyhow::Result<()> {
+    use anyhow::Context as _;
     let receipt = run_analysis(single_file_export(), PresetKind::Receipt);
-    let derived = receipt.derived.as_ref().unwrap();
+    let derived = receipt.derived.as_ref().context("missing derived report")?;
     assert_eq!(derived.totals.code, 10);
     assert_eq!(derived.totals.files, 1);
+
+    Ok(())
 }
 
 #[test]
-fn single_file_one_language() {
+fn single_file_one_language() -> anyhow::Result<()> {
+    use anyhow::Context as _;
     let receipt = run_analysis(single_file_export(), PresetKind::Receipt);
-    let derived = receipt.derived.as_ref().unwrap();
+    let derived = receipt.derived.as_ref().context("missing derived report")?;
     assert_eq!(derived.doc_density.by_lang.len(), 1);
+
+    Ok(())
 }
 
 // ═══════════════════════════════════════════════════════════════════════════
@@ -507,30 +530,37 @@ fn single_file_one_language() {
 // ═══════════════════════════════════════════════════════════════════════════
 
 #[test]
-fn deterministic_derived_totals() {
+fn deterministic_derived_totals() -> anyhow::Result<()> {
+    use anyhow::Context as _;
     let export = sample_export();
     let r1 = run_analysis(export.clone(), PresetKind::Receipt);
     let r2 = run_analysis(export, PresetKind::Receipt);
-    let d1 = r1.derived.as_ref().unwrap();
-    let d2 = r2.derived.as_ref().unwrap();
+    let d1 = r1.derived.as_ref().context("missing derived report")?;
+    let d2 = r2.derived.as_ref().context("missing derived report")?;
     assert_eq!(d1.totals.code, d2.totals.code);
     assert_eq!(d1.totals.comments, d2.totals.comments);
     assert_eq!(d1.totals.blanks, d2.totals.blanks);
     assert_eq!(d1.totals.files, d2.totals.files);
+
+    Ok(())
 }
 
 #[test]
-fn deterministic_integrity_hash() {
+fn deterministic_integrity_hash() -> anyhow::Result<()> {
+    use anyhow::Context as _;
     let export = sample_export();
     let r1 = run_analysis(export.clone(), PresetKind::Receipt);
     let r2 = run_analysis(export, PresetKind::Receipt);
-    let d1 = r1.derived.as_ref().unwrap();
-    let d2 = r2.derived.as_ref().unwrap();
+    let d1 = r1.derived.as_ref().context("missing derived report")?;
+    let d2 = r2.derived.as_ref().context("missing derived report")?;
     assert_eq!(d1.integrity.hash, d2.integrity.hash);
+
+    Ok(())
 }
 
 #[test]
-fn deterministic_language_order() {
+fn deterministic_language_order() -> anyhow::Result<()> {
+    use anyhow::Context as _;
     let export = ExportData {
         rows: vec![
             file_row("a.py", "src", "Python", 100),
@@ -546,7 +576,7 @@ fn deterministic_language_order() {
     let langs1: Vec<&str> = r1
         .derived
         .as_ref()
-        .unwrap()
+        .context("missing derived report")?
         .doc_density
         .by_lang
         .iter()
@@ -555,13 +585,16 @@ fn deterministic_language_order() {
     let langs2: Vec<&str> = r2
         .derived
         .as_ref()
-        .unwrap()
+        .context("missing derived report")?
         .doc_density
         .by_lang
         .iter()
         .map(|l| l.key.as_str())
         .collect();
+    assert_eq!(langs1, ["JavaScript", "Python", "Rust"]);
     assert_eq!(langs1, langs2);
+
+    Ok(())
 }
 
 // ═══════════════════════════════════════════════════════════════════════════
@@ -569,7 +602,7 @@ fn deterministic_language_order() {
 // ═══════════════════════════════════════════════════════════════════════════
 
 #[test]
-fn args_meta_serde_roundtrip() {
+fn args_meta_serde_roundtrip() -> anyhow::Result<()> {
     let args = AnalysisArgsMeta {
         preset: "receipt".to_string(),
         format: "json".to_string(),
@@ -582,13 +615,20 @@ fn args_meta_serde_roundtrip() {
         max_commit_files: Some(100),
         import_granularity: "file".to_string(),
     };
-    let json = serde_json::to_string(&args).unwrap();
-    let back: AnalysisArgsMeta = serde_json::from_str(&json).unwrap();
+    let json = serde_json::to_string(&args)?;
+    let back: AnalysisArgsMeta = serde_json::from_str(&json)?;
     assert_eq!(back.preset, "receipt");
     assert_eq!(back.format, "json");
     assert_eq!(back.window_tokens, Some(128_000));
     assert_eq!(back.git, Some(true));
+    assert_eq!(back.max_files, Some(10_000));
+    assert_eq!(back.max_bytes, Some(500_000_000));
+    assert_eq!(back.max_file_bytes, Some(1_000_000));
+    assert_eq!(back.max_commits, Some(1_000));
+    assert_eq!(back.max_commit_files, Some(100));
     assert_eq!(back.import_granularity, "file");
+
+    Ok(())
 }
 
 // ═══════════════════════════════════════════════════════════════════════════
@@ -630,18 +670,27 @@ fn receipt_preset_has_no_entropy() {
 // ═══════════════════════════════════════════════════════════════════════════
 
 #[test]
-fn receipt_derived_has_cocomo() {
+fn receipt_derived_has_cocomo() -> anyhow::Result<()> {
+    use anyhow::Context as _;
     let receipt = run_analysis(sample_export(), PresetKind::Receipt);
-    let derived = receipt.derived.as_ref().unwrap();
-    let cocomo = derived.cocomo.as_ref().expect("cocomo should be present");
+    let derived = receipt.derived.as_ref().context("missing derived report")?;
+    let cocomo = derived
+        .cocomo
+        .as_ref()
+        .context("cocomo should be present")?;
     assert!(cocomo.effort_pm > 0.0);
+
+    Ok(())
 }
 
 #[test]
-fn receipt_derived_has_integrity() {
+fn receipt_derived_has_integrity() -> anyhow::Result<()> {
+    use anyhow::Context as _;
     let receipt = run_analysis(sample_export(), PresetKind::Receipt);
-    let derived = receipt.derived.as_ref().unwrap();
+    let derived = receipt.derived.as_ref().context("missing derived report")?;
     assert!(!derived.integrity.hash.is_empty());
+
+    Ok(())
 }
 
 // ═══════════════════════════════════════════════════════════════════════════
@@ -649,7 +698,8 @@ fn receipt_derived_has_integrity() {
 // ═══════════════════════════════════════════════════════════════════════════
 
 #[test]
-fn multi_language_counted_correctly() {
+fn multi_language_counted_correctly() -> anyhow::Result<()> {
+    use anyhow::Context as _;
     let export = ExportData {
         rows: vec![
             file_row("a.rs", "src", "Rust", 100),
@@ -661,15 +711,18 @@ fn multi_language_counted_correctly() {
         children: ChildIncludeMode::Separate,
     };
     let receipt = run_analysis(export, PresetKind::Receipt);
-    let derived = receipt.derived.as_ref().unwrap();
+    let derived = receipt.derived.as_ref().context("missing derived report")?;
     assert_eq!(derived.totals.code, 230);
     assert_eq!(derived.totals.files, 3);
     // Should have 2 languages in the by_lang breakdown
     assert_eq!(derived.doc_density.by_lang.len(), 2);
+
+    Ok(())
 }
 
 #[test]
-fn languages_sorted_deterministically() {
+fn languages_sorted_deterministically() -> anyhow::Result<()> {
+    use anyhow::Context as _;
     let export = ExportData {
         rows: vec![
             file_row("a.py", "src", "Python", 50),
@@ -685,7 +738,7 @@ fn languages_sorted_deterministically() {
     let keys1: Vec<&str> = r1
         .derived
         .as_ref()
-        .unwrap()
+        .context("missing derived report")?
         .doc_density
         .by_lang
         .iter()
@@ -694,13 +747,16 @@ fn languages_sorted_deterministically() {
     let keys2: Vec<&str> = r2
         .derived
         .as_ref()
-        .unwrap()
+        .context("missing derived report")?
         .doc_density
         .by_lang
         .iter()
         .map(|l| l.key.as_str())
         .collect();
+    assert_eq!(keys1, ["JavaScript", "Python", "Rust"]);
     assert_eq!(keys1, keys2, "language order should be deterministic");
+
+    Ok(())
 }
 
 // ═══════════════════════════════════════════════════════════════════════════
@@ -708,24 +764,30 @@ fn languages_sorted_deterministically() {
 // ═══════════════════════════════════════════════════════════════════════════
 
 #[test]
-fn window_tokens_affects_derived() {
+fn window_tokens_affects_derived() -> anyhow::Result<()> {
+    use anyhow::Context as _;
     let mut req = make_req(PresetKind::Receipt);
     req.git = Some(false);
     req.window_tokens = Some(128_000);
-    let receipt = analyze(make_ctx(sample_export()), req).unwrap();
-    let derived = receipt.derived.as_ref().unwrap();
+    let receipt = analyze(make_ctx(sample_export()), req)?;
+    let derived = receipt.derived.as_ref().context("missing derived report")?;
     // With window_tokens set, context_window should be computed
     assert!(derived.context_window.is_some());
+
+    Ok(())
 }
 
 #[test]
-fn no_window_tokens_context_window_is_none() {
+fn no_window_tokens_context_window_is_none() -> anyhow::Result<()> {
+    use anyhow::Context as _;
     let mut req = make_req(PresetKind::Receipt);
     req.git = Some(false);
     req.window_tokens = None;
-    let receipt = analyze(make_ctx(sample_export()), req).unwrap();
-    let derived = receipt.derived.as_ref().unwrap();
+    let receipt = analyze(make_ctx(sample_export()), req)?;
+    let derived = receipt.derived.as_ref().context("missing derived report")?;
     assert!(derived.context_window.is_none());
+
+    Ok(())
 }
 
 // ═══════════════════════════════════════════════════════════════════════════
@@ -736,7 +798,8 @@ fn no_window_tokens_context_window_is_none() {
 /// When analyzing with Receipt preset
 /// Then the receipt shows exactly 4 files and 460 code lines
 #[test]
-fn bdd_receipt_counts_match_input() {
+fn bdd_receipt_counts_match_input() -> anyhow::Result<()> {
+    use anyhow::Context as _;
     // Given
     let export = sample_export(); // 4 files, 460 code
 
@@ -744,16 +807,19 @@ fn bdd_receipt_counts_match_input() {
     let receipt = run_analysis(export, PresetKind::Receipt);
 
     // Then
-    let d = receipt.derived.as_ref().unwrap();
+    let d = receipt.derived.as_ref().context("missing derived report")?;
     assert_eq!(d.totals.files, 4);
     assert_eq!(d.totals.code, 460);
+
+    Ok(())
 }
 
 /// Given an empty repository
 /// When analyzing with Receipt preset
 /// Then receipt is valid with zero totals
 #[test]
-fn bdd_empty_repo_valid_receipt() {
+fn bdd_empty_repo_valid_receipt() -> anyhow::Result<()> {
+    use anyhow::Context as _;
     // Given
     let export = empty_export();
 
@@ -762,16 +828,19 @@ fn bdd_empty_repo_valid_receipt() {
 
     // Then
     assert_eq!(receipt.status, expected_receipt_status());
-    let d = receipt.derived.as_ref().unwrap();
+    let d = receipt.derived.as_ref().context("missing derived report")?;
     assert_eq!(d.totals.files, 0);
     assert_eq!(d.totals.code, 0);
+
+    Ok(())
 }
 
 /// Given a multi-module project
 /// When analyzing with Receipt preset
 /// Then modules are represented in module breakdown
 #[test]
-fn bdd_modules_in_breakdown() {
+fn bdd_modules_in_breakdown() -> anyhow::Result<()> {
+    use anyhow::Context as _;
     // Given
     let export = ExportData {
         rows: vec![
@@ -787,9 +856,18 @@ fn bdd_modules_in_breakdown() {
     let receipt = run_analysis(export, PresetKind::Receipt);
 
     // Then
-    let d = receipt.derived.as_ref().unwrap();
+    let d = receipt.derived.as_ref().context("missing derived report")?;
     assert_eq!(d.totals.code, 300);
     assert_eq!(d.totals.files, 2);
+    let modules: Vec<_> = d
+        .doc_density
+        .by_module
+        .iter()
+        .map(|m| (m.key.as_str(), m.numerator, m.denominator))
+        .collect();
+    assert_eq!(modules, [("crates/a", 20, 120), ("crates/b", 40, 240)]);
+
+    Ok(())
 }
 
 // ═══════════════════════════════════════════════════════════════════════════
@@ -818,17 +896,18 @@ fn preset_plans_are_deterministic() {
 // ═══════════════════════════════════════════════════════════════════════════
 
 #[test]
-fn near_dup_disabled_keeps_dup_report_without_near_section() {
+fn near_dup_disabled_keeps_dup_report_without_near_section() -> anyhow::Result<()> {
     let mut req = make_req(PresetKind::Receipt);
     req.git = Some(false);
     req.near_dup = false;
-    let receipt = analyze(make_ctx(sample_export()), req).unwrap();
+    let receipt = analyze(make_ctx(sample_export()), req)?;
     #[cfg(all(feature = "content", feature = "walk"))]
     {
+        use anyhow::Context as _;
         let dup = receipt
             .dup
             .as_ref()
-            .expect("dup report present with content and walk features");
+            .context("dup report present with content and walk features")?;
         assert!(
             dup.near.is_none(),
             "near-dup absent because req.near_dup is false"
@@ -839,17 +918,21 @@ fn near_dup_disabled_keeps_dup_report_without_near_section() {
         receipt.dup.is_none(),
         "dup absent without both content and walk features"
     );
+
+    Ok(())
 }
 
 #[test]
-fn request_with_near_dup_exclude_patterns() {
+fn request_with_near_dup_exclude_patterns() -> anyhow::Result<()> {
     let mut req = make_req(PresetKind::Receipt);
     req.git = Some(false);
     req.near_dup = false;
     req.near_dup_exclude = vec!["*.lock".to_string(), "vendor/**".to_string()];
-    let receipt = analyze(make_ctx(sample_export()), req).unwrap();
+    let receipt = analyze(make_ctx(sample_export()), req)?;
     // Should succeed without error even with exclude patterns
     assert_eq!(receipt.status, expected_receipt_status());
+
+    Ok(())
 }
 
 // ═══════════════════════════════════════════════════════════════════════════
@@ -885,7 +968,8 @@ fn child_include_parents_only_accepted() {
 // ═══════════════════════════════════════════════════════════════════════════
 
 #[test]
-fn hundred_files_produces_valid_receipt() {
+fn hundred_files_produces_valid_receipt() -> anyhow::Result<()> {
+    use anyhow::Context as _;
     let rows: Vec<FileRow> = (0..100)
         .map(|i| file_row(&format!("src/f{i}.rs"), "src", "Rust", 10 + i))
         .collect();
@@ -896,10 +980,12 @@ fn hundred_files_produces_valid_receipt() {
         children: ChildIncludeMode::Separate,
     };
     let receipt = run_analysis(export, PresetKind::Receipt);
-    let d = receipt.derived.as_ref().unwrap();
+    let d = receipt.derived.as_ref().context("missing derived report")?;
     assert_eq!(d.totals.files, 100);
     // Total code: sum of (10..110) = 100*10 + sum(0..100) = 1000 + 4950 = 5950
     assert_eq!(d.totals.code, 5950);
+
+    Ok(())
 }
 
 // ═══════════════════════════════════════════════════════════════════════════
@@ -938,12 +1024,25 @@ fn all_non_feature_gated_presets_produce_receipts() {
 // ═══════════════════════════════════════════════════════════════════════════
 
 #[test]
-fn different_inputs_different_hashes() {
+fn different_inputs_different_hashes() -> anyhow::Result<()> {
+    use anyhow::Context as _;
     let r1 = run_analysis(sample_export(), PresetKind::Receipt);
     let r2 = run_analysis(single_file_export(), PresetKind::Receipt);
-    let h1 = &r1.derived.as_ref().unwrap().integrity.hash;
-    let h2 = &r2.derived.as_ref().unwrap().integrity.hash;
+    let h1 = &r1
+        .derived
+        .as_ref()
+        .context("missing derived report")?
+        .integrity
+        .hash;
+    let h2 = &r2
+        .derived
+        .as_ref()
+        .context("missing derived report")?
+        .integrity
+        .hash;
     assert_ne!(h1, h2, "different inputs should produce different hashes");
+
+    Ok(())
 }
 
 // ═══════════════════════════════════════════════════════════════════════════
@@ -962,7 +1061,8 @@ fn zero_code_file_row() {
 }
 
 #[test]
-fn zero_code_export_valid() {
+fn zero_code_export_valid() -> anyhow::Result<()> {
+    use anyhow::Context as _;
     let export = ExportData {
         rows: vec![file_row("empty.rs", "src", "Rust", 0)],
         module_roots: vec![],
@@ -970,22 +1070,24 @@ fn zero_code_export_valid() {
         children: ChildIncludeMode::Separate,
     };
     let receipt = run_analysis(export, PresetKind::Receipt);
-    let d = receipt.derived.as_ref().unwrap();
+    let d = receipt.derived.as_ref().context("missing derived report")?;
     assert_eq!(d.totals.code, 0);
     assert_eq!(d.totals.files, 1);
+
+    Ok(())
 }
 
 #[cfg(all(feature = "content", feature = "walk"))]
 #[test]
-fn health_preset_populates_todo_metrics_from_real_files() {
-    let tmp = tempfile::tempdir().unwrap();
+fn health_preset_populates_todo_metrics_from_real_files() -> anyhow::Result<()> {
+    use anyhow::Context as _;
+    let tmp = tempfile::tempdir()?;
     let root = tmp.path().to_path_buf();
-    std::fs::create_dir_all(root.join("src")).unwrap();
+    std::fs::create_dir_all(root.join("src"))?;
     std::fs::write(
         root.join("src/main.rs"),
         "// TODO: tighten parser\n// FIXME: cover edge case\nfn main() {}\n",
-    )
-    .unwrap();
+    )?;
 
     let export = ExportData {
         rows: vec![file_row("src/main.rs", "src", "Rust", 20)],
@@ -999,12 +1101,12 @@ fn health_preset_populates_todo_metrics_from_real_files() {
     let mut ctx = make_ctx(export);
     ctx.root = root;
 
-    let receipt = analyze(ctx, req).expect("analyze should not fail");
-    let derived = receipt.derived.as_ref().unwrap();
+    let receipt = analyze(ctx, req).context("analyze should not fail")?;
+    let derived = receipt.derived.as_ref().context("missing derived report")?;
     let todo = derived
         .todo
         .as_ref()
-        .expect("health preset should populate TODO metrics");
+        .context("health preset should populate TODO metrics")?;
 
     assert_eq!(todo.total, 2);
     assert_eq!(todo.density_per_kloc, 100.0);
@@ -1022,4 +1124,6 @@ fn health_preset_populates_todo_metrics_from_real_files() {
             .map(|row| row.count),
         Some(1)
     );
+
+    Ok(())
 }
