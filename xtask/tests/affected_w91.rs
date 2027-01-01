@@ -1065,6 +1065,62 @@ fn cli_diff_and_report_changes_select_their_consumers() -> Result<()> {
 }
 
 #[test]
+fn cli_determinism_and_regression_changes_select_their_test_binaries() -> Result<()> {
+    let policy = workspace_root()?.join("ci/proof.toml");
+    let targets = [
+        "determinism",
+        "determinism_hardening_w51",
+        "receipt_contracts_w72",
+        "regression_prevention_w55",
+    ];
+    let receipt_clients = ["determinism", "determinism_hardening_w51"];
+    let check = |path: &str, expected: &[&str]| -> Result<()> {
+        let report = affected_fixture(&[path], &policy)?;
+        ensure!(array_len(&report, "unknown_files")? == 0, "unmapped {path}");
+        ensure!(array_len(&report, "scopes")? > 0);
+        for target in targets {
+            let owner = format!("cli_{target}");
+            if !expected.contains(&target) {
+                ensure!(scope(&report, &owner).is_err(), "{path} selected {owner}");
+                continue;
+            }
+            let selected = scope(&report, &owner)?;
+            ensure!(selected.get("matched_files") == Some(&serde_json::json!([path])));
+            let mut commands = vec![format!(
+                "cargo test --locked -p tokmd --all-features --test {target} --verbose"
+            )];
+            // The other three test binaries require the analysis feature.
+            if target == "determinism" {
+                commands.push(
+                    "cargo test --locked -p tokmd --no-default-features --test determinism --verbose"
+                        .to_owned(),
+                );
+            }
+            ensure!(
+                selected.get("proof") == Some(&serde_json::json!(commands)),
+                "{owner}"
+            );
+        }
+        Ok(())
+    };
+
+    for target in targets {
+        check(&format!("crates/tokmd/tests/{target}.rs"), &[target])?;
+    }
+    for input in ["common/mod.rs", "data/mixed.md"] {
+        check(&format!("crates/tokmd/tests/{input}"), &targets)?;
+    }
+    for input in ["no-overrides.toml", "receipt_cmd.rs", "scoped.rs"] {
+        check(
+            &format!("crates/tokmd/tests/support/{input}"),
+            &receipt_clients,
+        )?;
+    }
+    check("crates/tokmd/tests/support/fixture_export.rs", &[])?;
+    check("crates/tokmd/tests/full_pipeline_w55.rs", &[])
+}
+
+#[test]
 fn cli_stability_and_table_changes_select_their_consumers() -> Result<()> {
     for path in [
         "crates/tokmd/tests/determinism_hardening.rs",

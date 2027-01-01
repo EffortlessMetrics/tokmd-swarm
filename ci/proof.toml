@@ -2143,6 +2143,73 @@ mutation = false
 coverage = false
 
 [[scope]]
+name = "cli_determinism"
+kind = "rust"
+paths = [
+  "crates/tokmd/tests/determinism.rs",
+  "crates/tokmd/tests/common/mod.rs",
+  "crates/tokmd/tests/data/**",
+  "crates/tokmd/tests/support/no-overrides.toml",
+  "crates/tokmd/tests/support/receipt_cmd.rs",
+  "crates/tokmd/tests/support/scoped.rs",
+]
+packages = ["tokmd"]
+proof = [
+  "cargo test --locked -p tokmd --all-features --test determinism --verbose",
+  "cargo test --locked -p tokmd --no-default-features --test determinism --verbose",
+]
+mutation = false
+coverage = false
+
+[[scope]]
+name = "cli_determinism_hardening_w51"
+kind = "rust"
+paths = [
+  "crates/tokmd/tests/determinism_hardening_w51.rs",
+  "crates/tokmd/tests/common/mod.rs",
+  "crates/tokmd/tests/data/**",
+  "crates/tokmd/tests/support/no-overrides.toml",
+  "crates/tokmd/tests/support/receipt_cmd.rs",
+  "crates/tokmd/tests/support/scoped.rs",
+]
+packages = ["tokmd"]
+proof = [
+  "cargo test --locked -p tokmd --all-features --test determinism_hardening_w51 --verbose",
+]
+mutation = false
+coverage = false
+
+[[scope]]
+name = "cli_receipt_contracts_w72"
+kind = "rust"
+paths = [
+  "crates/tokmd/tests/receipt_contracts_w72.rs",
+  "crates/tokmd/tests/common/mod.rs",
+  "crates/tokmd/tests/data/**",
+]
+packages = ["tokmd"]
+proof = [
+  "cargo test --locked -p tokmd --all-features --test receipt_contracts_w72 --verbose",
+]
+mutation = false
+coverage = false
+
+[[scope]]
+name = "cli_regression_prevention_w55"
+kind = "rust"
+paths = [
+  "crates/tokmd/tests/regression_prevention_w55.rs",
+  "crates/tokmd/tests/common/mod.rs",
+  "crates/tokmd/tests/data/**",
+]
+packages = ["tokmd"]
+proof = [
+  "cargo test --locked -p tokmd --all-features --test regression_prevention_w55 --verbose",
+]
+mutation = false
+coverage = false
+
+[[scope]]
 name = "cli_determinism_receipts"
 kind = "rust"
 paths = [
