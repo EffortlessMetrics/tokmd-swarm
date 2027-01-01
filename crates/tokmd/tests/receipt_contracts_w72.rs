@@ -86,15 +86,18 @@ fn w72_lang_json_has_schema_version() {
 }
 
 #[test]
-fn w72_lang_json_has_tool_metadata() {
+fn w72_lang_json_has_tool_metadata() -> anyhow::Result<()> {
+    use anyhow::Context as _;
     let json = run_json(&["lang", "--format", "json"]);
-    let tool = &json["tool"];
+    let tool = json.get("tool").context("missing tool")?;
     assert!(tool.is_object(), "tool should be an object");
     assert_eq!(tool["name"], "tokmd");
     assert!(
         tool["version"].is_string(),
         "tool.version should be a string"
     );
+
+    Ok(())
 }
 
 #[test]
@@ -109,9 +112,14 @@ fn w72_lang_json_has_required_envelope_fields() {
 }
 
 #[test]
-fn w72_lang_json_rows_have_required_fields() {
+fn w72_lang_json_rows_have_required_fields() -> anyhow::Result<()> {
+    use anyhow::Context as _;
     let json = run_json(&["lang", "--format", "json"]);
-    let rows = json["rows"].as_array().expect("rows must be an array");
+    let rows = json
+        .get("rows")
+        .context("missing rows")?
+        .as_array()
+        .context("rows must be an array")?;
     assert!(!rows.is_empty());
 
     for row in rows {
@@ -126,22 +134,28 @@ fn w72_lang_json_rows_have_required_fields() {
             "row.avg_lines must be a number"
         );
     }
+
+    Ok(())
 }
 
 #[test]
-fn w72_lang_json_has_total() {
+fn w72_lang_json_has_total() -> anyhow::Result<()> {
+    use anyhow::Context as _;
     let json = run_json(&["lang", "--format", "json"]);
-    let total = &json["total"];
+    let total = json.get("total").context("missing total")?;
     assert!(total.is_object(), "total must be present");
     assert!(total["code"].is_number());
     assert!(total["lines"].is_number());
     assert!(total["files"].is_number());
     assert!(total["bytes"].is_number());
     assert!(total["tokens"].is_number());
+
+    Ok(())
 }
 
 #[test]
-fn w72_lang_json_non_null_required_fields() {
+fn w72_lang_json_non_null_required_fields() -> anyhow::Result<()> {
+    use anyhow::Context as _;
     let json = run_json(&["lang", "--format", "json"]);
     for field in &[
         "schema_version",
@@ -155,8 +169,14 @@ fn w72_lang_json_non_null_required_fields() {
         "rows",
         "total",
     ] {
-        assert_not_null(&json[*field], field);
+        assert_not_null(
+            json.get(*field)
+                .with_context(|| format!("missing {field}"))?,
+            field,
+        );
     }
+
+    Ok(())
 }
 
 // ═══════════════════════════════════════════════════════════════════════════
@@ -182,9 +202,14 @@ fn w72_module_json_has_required_envelope_fields() {
 }
 
 #[test]
-fn w72_module_json_rows_have_required_fields() {
+fn w72_module_json_rows_have_required_fields() -> anyhow::Result<()> {
+    use anyhow::Context as _;
     let json = run_json(&["module", "--format", "json"]);
-    let rows = json["rows"].as_array().expect("rows must be an array");
+    let rows = json
+        .get("rows")
+        .context("missing rows")?
+        .as_array()
+        .context("rows must be an array")?;
     assert!(!rows.is_empty());
 
     for row in rows {
@@ -199,28 +224,43 @@ fn w72_module_json_rows_have_required_fields() {
             "row.avg_lines must be a number"
         );
     }
+
+    Ok(())
 }
 
 #[test]
-fn w72_module_json_has_total() {
+fn w72_module_json_has_total() -> anyhow::Result<()> {
+    use anyhow::Context as _;
     let json = run_json(&["module", "--format", "json"]);
-    let total = &json["total"];
+    let total = json.get("total").context("missing total")?;
     assert!(total.is_object(), "total must be present");
     assert!(total["code"].is_number());
     assert!(total["lines"].is_number());
     assert!(total["files"].is_number());
+
+    Ok(())
 }
 
 #[test]
-fn w72_module_json_has_root_module() {
+fn w72_module_json_has_root_module() -> anyhow::Result<()> {
+    use anyhow::Context as _;
     let json = run_json(&["module", "--format", "json"]);
-    let rows = json["rows"].as_array().unwrap();
-    let has_root = rows.iter().any(|r| r["module"] == "(root)");
+    let rows = json
+        .get("rows")
+        .context("missing rows")?
+        .as_array()
+        .context("expected array")?;
+    let has_root = rows
+        .iter()
+        .any(|r| r.get("module").and_then(serde_json::Value::as_str) == Some("(root)"));
     assert!(has_root, "fixture must produce a (root) module");
+
+    Ok(())
 }
 
 #[test]
-fn w72_module_json_non_null_required_fields() {
+fn w72_module_json_non_null_required_fields() -> anyhow::Result<()> {
+    use anyhow::Context as _;
     let json = run_json(&["module", "--format", "json"]);
     for field in &[
         "schema_version",
@@ -234,8 +274,14 @@ fn w72_module_json_non_null_required_fields() {
         "rows",
         "total",
     ] {
-        assert_not_null(&json[*field], field);
+        assert_not_null(
+            json.get(*field)
+                .with_context(|| format!("missing {field}"))?,
+            field,
+        );
     }
+
+    Ok(())
 }
 
 // ═══════════════════════════════════════════════════════════════════════════
@@ -243,34 +289,40 @@ fn w72_module_json_non_null_required_fields() {
 // ═══════════════════════════════════════════════════════════════════════════
 
 #[test]
-fn w72_export_jsonl_all_lines_valid_json() {
+fn w72_export_jsonl_all_lines_valid_json() -> anyhow::Result<()> {
+    use anyhow::Context as _;
     let raw = run_raw(&["export", "--format", "jsonl"]);
     let lines: Vec<&str> = raw.lines().filter(|l| !l.trim().is_empty()).collect();
     assert!(lines.len() >= 2, "need meta + at least one data row");
 
     for (i, line) in lines.iter().enumerate() {
         let _: Value = serde_json::from_str(line)
-            .unwrap_or_else(|e| panic!("line {} is not valid JSON: {e}", i + 1));
+            .with_context(|| format!("line {} is not valid JSON", i + 1))?;
     }
+
+    Ok(())
 }
 
 #[test]
-fn w72_export_jsonl_meta_has_schema_version() {
+fn w72_export_jsonl_meta_has_schema_version() -> anyhow::Result<()> {
+    use anyhow::Context as _;
     let raw = run_raw(&["export", "--format", "jsonl"]);
-    let first = raw.lines().next().expect("need at least one line");
-    let meta: Value = serde_json::from_str(first).expect("meta line must be valid JSON");
+    let first = raw.lines().next().context("need at least one line")?;
+    let meta: Value = serde_json::from_str(first).context("meta line must be valid JSON")?;
     assert_eq!(meta["schema_version"], CORE_SCHEMA_VERSION);
     assert_eq!(meta["mode"], "export");
     assert!(meta["tool"].is_object());
+
+    Ok(())
 }
 
 #[test]
-fn w72_export_jsonl_data_rows_have_required_fields() {
+fn w72_export_jsonl_data_rows_have_required_fields() -> anyhow::Result<()> {
     let raw = run_raw(&["export", "--format", "jsonl"]);
     let lines: Vec<&str> = raw.lines().filter(|l| !l.trim().is_empty()).collect();
 
     for line in lines.iter().skip(1) {
-        let row: Value = serde_json::from_str(line).unwrap();
+        let row: Value = serde_json::from_str(line)?;
         assert!(row["path"].is_string(), "data row must have path");
         assert!(row["lang"].is_string(), "data row must have lang");
         assert!(row["code"].is_number(), "data row must have code");
@@ -279,6 +331,8 @@ fn w72_export_jsonl_data_rows_have_required_fields() {
         assert!(row["comments"].is_number(), "data row must have comments");
         assert!(row["bytes"].is_number(), "data row must have bytes");
     }
+
+    Ok(())
 }
 
 // ═══════════════════════════════════════════════════════════════════════════
@@ -296,12 +350,17 @@ fn w72_export_json_is_valid_envelope() {
 }
 
 #[test]
-fn w72_export_json_rows_have_file_fields() {
+fn w72_export_json_rows_have_file_fields() -> anyhow::Result<()> {
+    use anyhow::Context as _;
     let json = run_json(&["export", "--format", "json"]);
-    let rows = json["rows"].as_array().expect("rows must be array");
+    let rows = json
+        .get("rows")
+        .context("missing rows")?
+        .as_array()
+        .context("rows must be array")?;
     assert!(!rows.is_empty());
 
-    let first = &rows[0];
+    let first = rows.first().context("missing rows entry")?;
     assert!(first["path"].is_string());
     assert!(first["lang"].is_string());
     assert!(first["module"].is_string());
@@ -311,10 +370,13 @@ fn w72_export_json_rows_have_file_fields() {
     assert!(first["lines"].is_number());
     assert!(first["bytes"].is_number());
     assert!(first["tokens"].is_number());
+
+    Ok(())
 }
 
 #[test]
-fn w72_export_json_non_null_required_fields() {
+fn w72_export_json_non_null_required_fields() -> anyhow::Result<()> {
+    use anyhow::Context as _;
     let json = run_json(&["export", "--format", "json"]);
     for field in &[
         "schema_version",
@@ -327,8 +389,14 @@ fn w72_export_json_non_null_required_fields() {
         "args",
         "rows",
     ] {
-        assert_not_null(&json[*field], field);
+        assert_not_null(
+            json.get(*field)
+                .with_context(|| format!("missing {field}"))?,
+            field,
+        );
     }
+
+    Ok(())
 }
 
 // ═══════════════════════════════════════════════════════════════════════════
@@ -377,7 +445,8 @@ fn w72_analyze_receipt_args_preset() {
 }
 
 #[test]
-fn w72_analyze_receipt_non_null_required_fields() {
+fn w72_analyze_receipt_non_null_required_fields() -> anyhow::Result<()> {
+    use anyhow::Context as _;
     let json = run_json(&["analyze", "--format", "json", "--preset", "receipt"]);
     for field in &[
         "schema_version",
@@ -389,8 +458,14 @@ fn w72_analyze_receipt_non_null_required_fields() {
         "source",
         "args",
     ] {
-        assert_not_null(&json[*field], field);
+        assert_not_null(
+            json.get(*field)
+                .with_context(|| format!("missing {field}"))?,
+            field,
+        );
     }
+
+    Ok(())
 }
 
 // ═══════════════════════════════════════════════════════════════════════════
@@ -417,7 +492,8 @@ fn w72_all_json_envelopes_contain_tool_name_tokmd() {
 }
 
 #[test]
-fn w72_all_json_envelopes_have_timestamp() {
+fn w72_all_json_envelopes_have_timestamp() -> anyhow::Result<()> {
+    use anyhow::Context as _;
     let commands: &[&[&str]] = &[
         &["lang", "--format", "json"],
         &["module", "--format", "json"],
@@ -426,18 +502,23 @@ fn w72_all_json_envelopes_have_timestamp() {
     ];
     for args in commands {
         let json = run_json(args);
-        let ts = json["generated_at_ms"].as_u64();
+        let ts = json
+            .get("generated_at_ms")
+            .context("missing generated_at_ms")?
+            .as_u64();
         assert!(
             ts.is_some(),
             "generated_at_ms must be a positive number for: {}",
             args.join(" ")
         );
         assert!(
-            ts.unwrap() > 0,
+            ts.context("missing timestamp")? > 0,
             "timestamp must be non-zero for: {}",
             args.join(" ")
         );
     }
+
+    Ok(())
 }
 
 // ═══════════════════════════════════════════════════════════════════════════
@@ -527,25 +608,45 @@ fn w72_analysis_receipt_schema_version_matches() {
 // ═══════════════════════════════════════════════════════════════════════════
 
 #[test]
-fn w72_lang_row_numeric_fields_non_negative() {
+fn w72_lang_row_numeric_fields_non_negative() -> anyhow::Result<()> {
+    use anyhow::Context as _;
     let json = run_json(&["lang", "--format", "json"]);
-    let rows = json["rows"].as_array().unwrap();
+    let rows = json
+        .get("rows")
+        .context("missing rows")?
+        .as_array()
+        .context("expected array")?;
     for row in rows {
         for field in &["code", "lines", "files", "bytes", "tokens", "avg_lines"] {
-            let v = row[*field].as_u64();
+            let v = row
+                .get(*field)
+                .with_context(|| format!("missing {field}"))?
+                .as_u64();
             assert!(v.is_some(), "row.{field} must be a non-negative integer");
         }
     }
+
+    Ok(())
 }
 
 #[test]
-fn w72_export_row_numeric_fields_non_negative() {
+fn w72_export_row_numeric_fields_non_negative() -> anyhow::Result<()> {
+    use anyhow::Context as _;
     let json = run_json(&["export", "--format", "json"]);
-    let rows = json["rows"].as_array().unwrap();
+    let rows = json
+        .get("rows")
+        .context("missing rows")?
+        .as_array()
+        .context("expected array")?;
     for row in rows {
         for field in &["code", "comments", "blanks", "lines", "bytes", "tokens"] {
-            let v = row[*field].as_u64();
+            let v = row
+                .get(*field)
+                .with_context(|| format!("missing {field}"))?
+                .as_u64();
             assert!(v.is_some(), "row.{field} must be a non-negative integer");
         }
     }
+
+    Ok(())
 }

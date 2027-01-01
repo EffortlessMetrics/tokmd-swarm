@@ -22,13 +22,14 @@ fn tokmd_cmd() -> Command {
 // ---------------------------------------------------------------------------
 
 #[test]
-fn given_project_when_analyze_receipt_then_derived_metrics_present() {
+fn given_project_when_analyze_receipt_then_derived_metrics_present() -> anyhow::Result<()> {
+    use anyhow::Context as _;
     // Given: a project with source files
     // When: I analyze with `receipt` preset and JSON format
     let output = tokmd_cmd()
         .args(["analyze", ".", "--preset", "receipt", "--format", "json"])
         .output()
-        .expect("failed to execute tokmd analyze --preset receipt");
+        .context("failed to execute tokmd analyze --preset receipt")?;
 
     // Then: derived metrics include density and COCOMO fields
     assert!(
@@ -36,13 +37,32 @@ fn given_project_when_analyze_receipt_then_derived_metrics_present() {
         "analyze should succeed: {:?}",
         output.status
     );
-    let stdout = String::from_utf8(output.stdout).expect("invalid UTF-8");
-    let json: Value = serde_json::from_str(&stdout).expect("output should be valid JSON");
-
-    assert_eq!(json["mode"], "analysis", "mode should be 'analysis'");
-
-    // The derived section should be present
-    assert!(json.get("source").is_some(), "should have source section");
+    let stdout = String::from_utf8(output.stdout).context("invalid UTF-8")?;
+    let receipt: tokmd_analysis_types::AnalysisReceipt =
+        serde_json::from_str(&stdout).context("expected an analysis receipt")?;
+    assert_eq!(receipt.mode, "analysis");
+    assert_eq!(receipt.source.inputs, ["."]);
+    let derived = receipt.derived.context("missing derived metrics")?;
+    // The common inventory includes mixed.md. Embedded rows must not count twice.
+    let totals = derived.totals;
+    assert_eq!(
+        (
+            totals.files,
+            totals.code,
+            totals.comments,
+            totals.blanks,
+            totals.lines
+        ),
+        (7, 26, 8, 3, 37)
+    );
+    let density = derived.doc_density.total;
+    assert_eq!(
+        (density.numerator, density.denominator, density.ratio),
+        (8, 34, 0.2353)
+    );
+    let estimate = derived.cocomo.context("missing COCOMO estimate")?;
+    assert_eq!((estimate.kloc, estimate.effort_pm), (0.026, 0.05));
+    Ok(())
 }
 
 // ---------------------------------------------------------------------------
@@ -79,22 +99,25 @@ fn given_project_when_analyze_json_then_has_schema_version() {
 // ---------------------------------------------------------------------------
 
 #[test]
-fn given_project_when_analyze_xml_then_valid_xml_structure() {
+fn given_project_when_analyze_xml_then_valid_xml_structure() -> anyhow::Result<()> {
+    use anyhow::Context as _;
     // Given: a project with source files
     // When: I analyze with `receipt` preset and XML format
     let output = tokmd_cmd()
         .args(["analyze", "--preset", "receipt", "--format", "xml"])
         .output()
-        .expect("failed to execute tokmd analyze --format xml");
+        .context("failed to execute tokmd analyze --format xml")?;
 
     // Then: output is non-empty and contains XML angle brackets
     assert!(output.status.success());
-    let stdout = String::from_utf8(output.stdout).expect("should decode stdout as UTF-8");
+    let stdout = String::from_utf8(output.stdout).context("should decode stdout as UTF-8")?;
     assert!(!stdout.trim().is_empty(), "XML output should not be empty");
     assert!(
         stdout.contains('<') && stdout.contains('>'),
         "XML output should contain angle brackets"
     );
+
+    Ok(())
 }
 
 // ---------------------------------------------------------------------------
@@ -102,9 +125,10 @@ fn given_project_when_analyze_xml_then_valid_xml_structure() {
 // ---------------------------------------------------------------------------
 
 #[test]
-fn given_project_when_analyze_with_output_dir_then_file_created() {
+fn given_project_when_analyze_with_output_dir_then_file_created() -> anyhow::Result<()> {
+    use anyhow::Context as _;
     // Given: a project and a temporary output directory
-    let dir = tempdir().expect("should create temp dir");
+    let dir = tempdir().context("should create temp dir")?;
 
     // When: I analyze with --output-dir
     let output = tokmd_cmd()
@@ -119,16 +143,19 @@ fn given_project_when_analyze_with_output_dir_then_file_created() {
         ])
         .arg(dir.path())
         .output()
-        .expect("failed to execute tokmd analyze --output-dir");
+        .context("failed to execute tokmd analyze --output-dir")?;
 
     // Then: analysis.json is created in the output directory
     assert!(output.status.success());
     let path = dir.path().join("analysis.json");
     assert!(path.exists(), "analysis.json should be created");
 
-    let content = std::fs::read_to_string(&path).expect("read analysis.json");
-    let json: Value = serde_json::from_str(&content).expect("analysis.json should be valid JSON");
+    let content = std::fs::read_to_string(&path).context("read analysis.json")?;
+    let json: Value =
+        serde_json::from_str(&content).context("analysis.json should be valid JSON")?;
     assert_eq!(json["mode"], "analysis");
+
+    Ok(())
 }
 
 // ---------------------------------------------------------------------------
@@ -136,21 +163,24 @@ fn given_project_when_analyze_with_output_dir_then_file_created() {
 // ---------------------------------------------------------------------------
 
 #[test]
-fn given_project_when_analyze_json_then_has_args_metadata() {
+fn given_project_when_analyze_json_then_has_args_metadata() -> anyhow::Result<()> {
+    use anyhow::Context as _;
     // Given: a project with source files
     // When: I analyze with JSON format
     let output = tokmd_cmd()
         .args(["analyze", ".", "--preset", "receipt", "--format", "json"])
         .output()
-        .expect("failed to execute tokmd analyze");
+        .context("failed to execute tokmd analyze")?;
 
     // Then: output has args metadata
     assert!(output.status.success());
     let json: Value = serde_json::from_str(
-        &String::from_utf8(output.stdout).expect("should decode stdout as UTF-8"),
+        &String::from_utf8(output.stdout).context("should decode stdout as UTF-8")?,
     )
-    .expect("should decode stdout as UTF-8");
+    .context("should decode stdout as UTF-8")?;
     assert!(json.get("args").is_some(), "should have args metadata");
+
+    Ok(())
 }
 
 // ---------------------------------------------------------------------------
@@ -158,21 +188,24 @@ fn given_project_when_analyze_json_then_has_args_metadata() {
 // ---------------------------------------------------------------------------
 
 #[test]
-fn given_project_when_analyze_md_then_markdown_table() {
+fn given_project_when_analyze_md_then_markdown_table() -> anyhow::Result<()> {
+    use anyhow::Context as _;
     // Given: a project with source files
     // When: I analyze with markdown format
     let output = tokmd_cmd()
         .args(["analyze", "--preset", "receipt", "."])
         .output()
-        .expect("failed to execute tokmd analyze --format md");
+        .context("failed to execute tokmd analyze --format md")?;
 
     // Then: output contains markdown table
     assert!(output.status.success());
-    let stdout = String::from_utf8(output.stdout).expect("should decode stdout as UTF-8");
+    let stdout = String::from_utf8(output.stdout).context("should decode stdout as UTF-8")?;
     let has_table = stdout
         .lines()
         .any(|line| line.contains("|---") || line.contains("|:--"));
     assert!(has_table, "analyze markdown output should contain a table");
+
+    Ok(())
 }
 
 // ---------------------------------------------------------------------------
@@ -180,23 +213,28 @@ fn given_project_when_analyze_md_then_markdown_table() {
 // ---------------------------------------------------------------------------
 
 #[test]
-fn given_project_when_analyze_fun_then_eco_label_present() {
+fn given_project_when_analyze_fun_then_eco_label_present() -> anyhow::Result<()> {
+    use anyhow::Context as _;
     // Given: a project with source files
     // When: I analyze with `fun` preset and JSON format
     let output = tokmd_cmd()
         .args(["analyze", ".", "--preset", "fun", "--format", "json"])
         .output()
-        .expect("failed to execute tokmd analyze --preset fun");
+        .context("failed to execute tokmd analyze --preset fun")?;
 
     // Then: eco_label metadata is present
     assert!(output.status.success());
     let json: Value = serde_json::from_str(
-        &String::from_utf8(output.stdout).expect("should decode stdout as UTF-8"),
+        &String::from_utf8(output.stdout).context("should decode stdout as UTF-8")?,
     )
-    .expect("should decode stdout as UTF-8");
-    let eco_label = json["fun"]["eco_label"]
+    .context("should decode stdout as UTF-8")?;
+    let eco_label = json
+        .get("fun")
+        .context("missing fun")?
+        .get("eco_label")
+        .context("missing eco_label")?
         .as_object()
-        .expect("eco_label should be object");
+        .context("eco_label should be object")?;
     assert!(
         eco_label.get("label").is_some(),
         "eco_label should have label"
@@ -205,6 +243,8 @@ fn given_project_when_analyze_fun_then_eco_label_present() {
         eco_label.get("score").is_some(),
         "eco_label should have score"
     );
+
+    Ok(())
 }
 
 // ---------------------------------------------------------------------------
@@ -212,7 +252,8 @@ fn given_project_when_analyze_fun_then_eco_label_present() {
 // ---------------------------------------------------------------------------
 
 #[test]
-fn given_project_when_analyze_estimate_then_effort_model_present() {
+fn given_project_when_analyze_estimate_then_effort_model_present() -> anyhow::Result<()> {
+    use anyhow::Context as _;
     // Given: a project with source files
     // When: I analyze with `estimate` preset and JSON format
     let output = tokmd_cmd()
@@ -220,7 +261,7 @@ fn given_project_when_analyze_estimate_then_effort_model_present() {
             "analyze", ".", "--preset", "estimate", "--format", "json", "--no-git",
         ])
         .output()
-        .expect("failed to execute tokmd analyze --preset estimate");
+        .context("failed to execute tokmd analyze --preset estimate")?;
 
     // Then: effort model and drivers are present
     assert!(
@@ -228,16 +269,22 @@ fn given_project_when_analyze_estimate_then_effort_model_present() {
         "analyze should succeed: {:?}",
         output.status
     );
-    let stdout = String::from_utf8(output.stdout).expect("invalid UTF-8");
-    let json: Value = serde_json::from_str(&stdout).expect("output should be valid JSON");
+    let stdout = String::from_utf8(output.stdout).context("invalid UTF-8")?;
+    let json: Value = serde_json::from_str(&stdout).context("output should be valid JSON")?;
 
-    let effort = json["effort"].as_object().expect("effort should be object");
+    let effort = json
+        .get("effort")
+        .context("missing effort")?
+        .as_object()
+        .context("effort should be object")?;
     assert!(effort.get("model").is_some(), "effort should have model");
     let drivers = effort
         .get("drivers")
         .and_then(Value::as_array)
-        .expect("effort drivers should be an array");
+        .context("effort drivers should be an array")?;
     assert!(!drivers.is_empty(), "effort should have drivers");
+
+    Ok(())
 }
 
 // ---------------------------------------------------------------------------
@@ -245,13 +292,14 @@ fn given_project_when_analyze_estimate_then_effort_model_present() {
 // ---------------------------------------------------------------------------
 
 #[test]
-fn given_project_when_analyze_health_then_todo_and_complexity_present() {
+fn given_project_when_analyze_health_then_todo_and_complexity_present() -> anyhow::Result<()> {
+    use anyhow::Context as _;
     // Given: a project with source files
     // When: I analyze with `health` preset and JSON format
     let output = tokmd_cmd()
         .args(["analyze", ".", "--preset", "health", "--format", "json"])
         .output()
-        .expect("failed to execute tokmd analyze --preset health");
+        .context("failed to execute tokmd analyze --preset health")?;
 
     // Then: complexity metrics and TODO density are present
     assert!(
@@ -259,8 +307,8 @@ fn given_project_when_analyze_health_then_todo_and_complexity_present() {
         "analyze should succeed: {:?}",
         output.status
     );
-    let stdout = String::from_utf8(output.stdout).expect("invalid UTF-8");
-    let json: Value = serde_json::from_str(&stdout).expect("output should be valid JSON");
+    let stdout = String::from_utf8(output.stdout).context("invalid UTF-8")?;
+    let json: Value = serde_json::from_str(&stdout).context("output should be valid JSON")?;
 
     assert_eq!(json["mode"], "analysis", "mode should be 'analysis'");
     assert!(
@@ -271,4 +319,6 @@ fn given_project_when_analyze_health_then_todo_and_complexity_present() {
         json["derived"].get("todo").is_some(),
         "should have derived.todo section"
     );
+
+    Ok(())
 }

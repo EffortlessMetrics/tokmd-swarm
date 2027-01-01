@@ -96,6 +96,12 @@ fn test_lang_receipt_validates_against_schema() -> Result<()> {
     let validator = build_validator_for_definition(&schema, "LangReceipt")?;
 
     let output = tokmd_cmd().arg("--format").arg("json").output()?;
+    assert!(
+        output.status.success(),
+        "tokmd exited {}\n{}",
+        output.status,
+        String::from_utf8_lossy(&output.stderr)
+    );
 
     let stdout = String::from_utf8(output.stdout)?;
     let json: Value = serde_json::from_str(&stdout)?;
@@ -105,12 +111,10 @@ fn test_lang_receipt_validates_against_schema() -> Result<()> {
             .iter_errors(&json)
             .map(|e| format!("{} at {}", e, e.instance_path()))
             .collect();
-        panic!(
+        anyhow::bail!(
             "LangReceipt validation failed:\n{}\n\nOutput:\n{}",
             error_messages.join("\n"),
-            serde_json::to_string_pretty(&json).expect(
-                "schema validation failed and could not serialize output to string for debug"
-            )
+            serde_json::to_string_pretty(&json).context("serialize failed schema input")?
         );
     }
     Ok(())
@@ -126,6 +130,12 @@ fn test_module_receipt_validates_against_schema() -> Result<()> {
         .arg("--format")
         .arg("json")
         .output()?;
+    assert!(
+        output.status.success(),
+        "tokmd exited {}\n{}",
+        output.status,
+        String::from_utf8_lossy(&output.stderr)
+    );
 
     let stdout = String::from_utf8(output.stdout)?;
     let json: Value = serde_json::from_str(&stdout)?;
@@ -135,12 +145,10 @@ fn test_module_receipt_validates_against_schema() -> Result<()> {
             .iter_errors(&json)
             .map(|e| format!("{} at {}", e, e.instance_path()))
             .collect();
-        panic!(
+        anyhow::bail!(
             "ModuleReceipt validation failed:\n{}\n\nOutput:\n{}",
             error_messages.join("\n"),
-            serde_json::to_string_pretty(&json).expect(
-                "schema validation failed and could not serialize output to string for debug"
-            )
+            serde_json::to_string_pretty(&json).context("serialize failed schema input")?
         );
     }
     Ok(())
@@ -156,6 +164,12 @@ fn test_export_receipt_validates_against_schema() -> Result<()> {
         .arg("--format")
         .arg("json")
         .output()?;
+    assert!(
+        output.status.success(),
+        "tokmd exited {}\n{}",
+        output.status,
+        String::from_utf8_lossy(&output.stderr)
+    );
 
     let stdout = String::from_utf8(output.stdout)?;
     let json: Value = serde_json::from_str(&stdout)?;
@@ -165,12 +179,10 @@ fn test_export_receipt_validates_against_schema() -> Result<()> {
             .iter_errors(&json)
             .map(|e| format!("{} at {}", e, e.instance_path()))
             .collect();
-        panic!(
+        anyhow::bail!(
             "ExportReceipt validation failed:\n{}\n\nOutput:\n{}",
             error_messages.join("\n"),
-            serde_json::to_string_pretty(&json).expect(
-                "schema validation failed and could not serialize output to string for debug"
-            )
+            serde_json::to_string_pretty(&json).context("serialize failed schema input")?
         );
     }
     Ok(())
@@ -186,6 +198,12 @@ fn test_export_meta_validates_against_schema() -> Result<()> {
         .arg("--format")
         .arg("jsonl")
         .output()?;
+    assert!(
+        output.status.success(),
+        "tokmd exited {}\n{}",
+        output.status,
+        String::from_utf8_lossy(&output.stderr)
+    );
 
     let stdout = String::from_utf8(output.stdout)?;
 
@@ -198,12 +216,10 @@ fn test_export_meta_validates_against_schema() -> Result<()> {
             .iter_errors(&json)
             .map(|e| format!("{} at {}", e, e.instance_path()))
             .collect();
-        panic!(
+        anyhow::bail!(
             "ExportMeta validation failed:\n{}\n\nOutput:\n{}",
             error_messages.join("\n"),
-            serde_json::to_string_pretty(&json).expect(
-                "schema validation failed and could not serialize output to string for debug"
-            )
+            serde_json::to_string_pretty(&json).context("serialize failed schema input")?
         );
     }
     Ok(())
@@ -219,31 +235,43 @@ fn test_export_row_validates_against_schema() -> Result<()> {
         .arg("--format")
         .arg("jsonl")
         .output()?;
+    assert!(
+        output.status.success(),
+        "tokmd exited {}\n{}",
+        output.status,
+        String::from_utf8_lossy(&output.stderr)
+    );
 
     let stdout = String::from_utf8(output.stdout)?;
 
-    // Skip the first line (meta) and validate data rows
-    for (i, line) in stdout.lines().skip(1).enumerate() {
-        if line.trim().is_empty() {
-            continue;
-        }
+    let mut lines = stdout.lines();
+    let meta: Value = serde_json::from_str(lines.next().context("missing export metadata")?)?;
+    let meta_schema = build_validator_for_definition(&schema, "ExportMeta")?;
+    assert!(
+        meta_schema.is_valid(&meta),
+        "invalid export metadata {meta}"
+    );
+    assert_eq!(meta.get("type").and_then(Value::as_str), Some("meta"));
+    let mut rows = 0;
+    for (i, line) in lines.enumerate() {
+        rows += 1;
         let json: Value = serde_json::from_str(line).context("Failed to parse row JSON")?;
 
+        assert_eq!(json.get("type").and_then(Value::as_str), Some("row"));
         if !validator.is_valid(&json) {
             let error_messages: Vec<String> = validator
                 .iter_errors(&json)
                 .map(|e| format!("{} at {}", e, e.instance_path()))
                 .collect();
-            panic!(
+            anyhow::bail!(
                 "ExportRow validation failed on row {}:\n{}\n\nOutput:\n{}",
                 i + 1,
                 error_messages.join("\n"),
-                serde_json::to_string_pretty(&json).expect(
-                    "schema validation failed and could not serialize output to string for debug"
-                )
+                serde_json::to_string_pretty(&json).context("serialize failed schema input")?
             );
         }
     }
+    assert!(rows > 0, "expected at least one validated export row");
     Ok(())
 }
 
@@ -260,6 +288,12 @@ fn test_analysis_receipt_validates_against_schema() -> Result<()> {
         .arg("--preset")
         .arg("receipt")
         .output()?;
+    assert!(
+        output.status.success(),
+        "tokmd exited {}\n{}",
+        output.status,
+        String::from_utf8_lossy(&output.stderr)
+    );
 
     let stdout = String::from_utf8(output.stdout)?;
     let json: Value = serde_json::from_str(&stdout)?;
@@ -269,12 +303,10 @@ fn test_analysis_receipt_validates_against_schema() -> Result<()> {
             .iter_errors(&json)
             .map(|e| format!("{} at {}", e, e.instance_path()))
             .collect();
-        panic!(
+        anyhow::bail!(
             "AnalysisReceipt validation failed (preset=receipt):\n{}\n\nOutput:\n{}",
             error_messages.join("\n"),
-            serde_json::to_string_pretty(&json).expect(
-                "schema validation failed and could not serialize output to string for debug"
-            )
+            serde_json::to_string_pretty(&json).context("serialize failed schema input")?
         );
     }
     Ok(())
@@ -293,6 +325,12 @@ fn test_analysis_receipt_health_preset_validates() -> Result<()> {
         .arg("--preset")
         .arg("health")
         .output()?;
+    assert!(
+        output.status.success(),
+        "tokmd exited {}\n{}",
+        output.status,
+        String::from_utf8_lossy(&output.stderr)
+    );
 
     let stdout = String::from_utf8(output.stdout)?;
     let json: Value = serde_json::from_str(&stdout)?;
@@ -302,12 +340,10 @@ fn test_analysis_receipt_health_preset_validates() -> Result<()> {
             .iter_errors(&json)
             .map(|e| format!("{} at {}", e, e.instance_path()))
             .collect();
-        panic!(
+        anyhow::bail!(
             "AnalysisReceipt validation failed (preset=health):\n{}\n\nOutput:\n{}",
             error_messages.join("\n"),
-            serde_json::to_string_pretty(&json).expect(
-                "schema validation failed and could not serialize output to string for debug"
-            )
+            serde_json::to_string_pretty(&json).context("serialize failed schema input")?
         );
     }
     Ok(())
@@ -326,6 +362,12 @@ fn test_analysis_receipt_supply_preset_validates() -> Result<()> {
         .arg("--preset")
         .arg("supply")
         .output()?;
+    assert!(
+        output.status.success(),
+        "tokmd exited {}\n{}",
+        output.status,
+        String::from_utf8_lossy(&output.stderr)
+    );
 
     let stdout = String::from_utf8(output.stdout)?;
     let json: Value = serde_json::from_str(&stdout)?;
@@ -335,12 +377,10 @@ fn test_analysis_receipt_supply_preset_validates() -> Result<()> {
             .iter_errors(&json)
             .map(|e| format!("{} at {}", e, e.instance_path()))
             .collect();
-        panic!(
+        anyhow::bail!(
             "AnalysisReceipt validation failed (preset=supply):\n{}\n\nOutput:\n{}",
             error_messages.join("\n"),
-            serde_json::to_string_pretty(&json).expect(
-                "schema validation failed and could not serialize output to string for debug"
-            )
+            serde_json::to_string_pretty(&json).context("serialize failed schema input")?
         );
     }
     Ok(())
@@ -361,6 +401,12 @@ fn test_analysis_receipt_with_context_window_validates() -> Result<()> {
         .arg("--window")
         .arg("128000")
         .output()?;
+    assert!(
+        output.status.success(),
+        "tokmd exited {}\n{}",
+        output.status,
+        String::from_utf8_lossy(&output.stderr)
+    );
 
     let stdout = String::from_utf8(output.stdout)?;
     let json: Value = serde_json::from_str(&stdout)?;
@@ -370,12 +416,10 @@ fn test_analysis_receipt_with_context_window_validates() -> Result<()> {
             .iter_errors(&json)
             .map(|e| format!("{} at {}", e, e.instance_path()))
             .collect();
-        panic!(
+        anyhow::bail!(
             "AnalysisReceipt validation failed (with --window):\n{}\n\nOutput:\n{}",
             error_messages.join("\n"),
-            serde_json::to_string_pretty(&json).expect(
-                "schema validation failed and could not serialize output to string for debug"
-            )
+            serde_json::to_string_pretty(&json).context("serialize failed schema input")?
         );
     }
 
@@ -388,19 +432,22 @@ fn test_analysis_receipt_with_context_window_validates() -> Result<()> {
 }
 
 #[test]
-fn test_schema_copies_in_sync() {
+fn test_schema_copies_in_sync() -> anyhow::Result<()> {
     let docs_path = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../docs/schema.json");
-    let docs_schema = std::fs::read_to_string(&docs_path).expect("docs/schema.json should exist");
+    let docs_schema =
+        std::fs::read_to_string(&docs_path).context("docs/schema.json should exist")?;
 
     // Parse both as JSON Values to ignore whitespace/CRLF differences
     let embedded: Value = serde_json::from_str(&SCHEMA_JSON.replace("\r\n", "\n"))
-        .expect("embedded schema.json should be valid JSON");
+        .context("embedded schema.json should be valid JSON")?;
     let docs: Value = serde_json::from_str(&docs_schema.replace("\r\n", "\n"))
-        .expect("docs/schema.json should be valid JSON");
+        .context("docs/schema.json should be valid JSON")?;
     assert_eq!(
         embedded, docs,
         "crates/tokmd/schemas/schema.json and docs/schema.json have diverged — update both copies"
     );
+
+    Ok(())
 }
 
 #[test]
@@ -601,7 +648,7 @@ fn test_handoff_manifest_validates_against_schema() -> Result<()> {
         .output()?;
     if !output.status.success() {
         let stderr = String::from_utf8_lossy(&output.stderr);
-        panic!("tokmd handoff failed: {}", stderr);
+        anyhow::bail!("tokmd handoff failed: {}", stderr);
     }
 
     let manifest_content =
@@ -613,12 +660,10 @@ fn test_handoff_manifest_validates_against_schema() -> Result<()> {
             .iter_errors(&json)
             .map(|e| format!("{} at {}", e, e.instance_path()))
             .collect();
-        panic!(
+        anyhow::bail!(
             "Handoff manifest validation failed:\n{}\n\nOutput:\n{}",
             error_messages.join("\n"),
-            serde_json::to_string_pretty(&json).expect(
-                "schema validation failed and could not serialize output to string for debug"
-            )
+            serde_json::to_string_pretty(&json).context("serialize failed schema input")?
         );
     }
     Ok(())
@@ -683,7 +728,7 @@ fn test_evidence_packet_example_validates() -> Result<()> {
             .iter_errors(&example)
             .map(|e| format!("{} at {}", e, e.instance_path()))
             .collect();
-        panic!(
+        anyhow::bail!(
             "Evidence packet example validation failed:\n{}",
             errors.join("\n")
         );
@@ -713,9 +758,9 @@ fn test_sensor_report_example_pass_validates() -> Result<()> {
     // Read the pass example from contracts
     let example_path = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
         .parent()
-        .unwrap()
+        .context("missing parent of manifest directory")?
         .parent()
-        .unwrap()
+        .context("missing parent of manifest directory")?
         .join("contracts")
         .join("sensor.report.v1")
         .join("examples")
@@ -730,7 +775,7 @@ fn test_sensor_report_example_pass_validates() -> Result<()> {
             .iter_errors(&json)
             .map(|e| format!("{} at {}", e, e.instance_path()))
             .collect();
-        panic!(
+        anyhow::bail!(
             "sensor.report.v1 pass example validation failed:\n{}",
             error_messages.join("\n")
         );
@@ -747,9 +792,9 @@ fn test_sensor_report_example_fail_validates() -> Result<()> {
     // Read the fail example from contracts
     let example_path = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
         .parent()
-        .unwrap()
+        .context("missing parent of manifest directory")?
         .parent()
-        .unwrap()
+        .context("missing parent of manifest directory")?
         .join("contracts")
         .join("sensor.report.v1")
         .join("examples")
@@ -764,7 +809,7 @@ fn test_sensor_report_example_fail_validates() -> Result<()> {
             .iter_errors(&json)
             .map(|e| format!("{} at {}", e, e.instance_path()))
             .collect();
-        panic!(
+        anyhow::bail!(
             "sensor.report.v1 fail example validation failed:\n{}",
             error_messages.join("\n")
         );
@@ -799,12 +844,10 @@ fn test_envelope_struct_validates_against_sensor_report_v1() -> Result<()> {
             .iter_errors(&json)
             .map(|e| format!("{} at {}", e, e.instance_path()))
             .collect();
-        panic!(
+        anyhow::bail!(
             "SensorReport struct does not validate against schema:\n{}\n\nOutput:\n{}",
             error_messages.join("\n"),
-            serde_json::to_string_pretty(&json).expect(
-                "schema validation failed and could not serialize output to string for debug"
-            )
+            serde_json::to_string_pretty(&json).context("serialize failed schema input")?
         );
     }
     Ok(())

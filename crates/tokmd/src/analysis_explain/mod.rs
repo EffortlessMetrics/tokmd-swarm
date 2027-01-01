@@ -187,16 +187,22 @@ mod tests {
     use super::*;
 
     #[test]
-    fn lookup_finds_canonical_key() {
-        let value = lookup("avg_cyclomatic").expect("canonical key should resolve");
+    fn lookup_finds_canonical_key() -> anyhow::Result<()> {
+        use anyhow::Context as _;
+        let value = lookup("avg_cyclomatic").context("canonical key should resolve")?;
         assert!(value.starts_with("avg_cyclomatic:"));
         assert!(value.contains("complexity"));
+
+        Ok(())
     }
 
     #[test]
-    fn lookup_finds_alias_with_normalization() {
-        let value = lookup("Distribution-Gini").expect("alias should resolve");
+    fn lookup_finds_alias_with_normalization() -> anyhow::Result<()> {
+        use anyhow::Context as _;
+        let value = lookup("Distribution-Gini").context("alias should resolve")?;
         assert!(value.starts_with("gini:"));
+
+        Ok(())
     }
 
     #[test]

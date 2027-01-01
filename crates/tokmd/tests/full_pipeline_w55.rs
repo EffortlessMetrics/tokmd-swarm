@@ -116,50 +116,62 @@ fn default_export_args(fmt: ExportFormat) -> ExportArgs {
 // ===========================================================================
 
 #[test]
-fn pipeline_lang_markdown_produces_table() {
-    let langs = scan(&[fixture_path()], &default_scan_options()).expect("scan");
+fn pipeline_lang_markdown_produces_table() -> anyhow::Result<()> {
+    use anyhow::Context as _;
+    let langs = scan(&[fixture_path()], &default_scan_options()).context("scan")?;
     let report = create_lang_report(&langs, 0, false, ChildrenMode::Collapse);
     let args = default_lang_args(TableFormat::Md);
     let mut buf = Vec::new();
-    write_lang_report_to(&mut buf, &report, &default_scan_options(), &args).unwrap();
-    let output = String::from_utf8(buf).unwrap();
+    write_lang_report_to(&mut buf, &report, &default_scan_options(), &args)?;
+    let output = String::from_utf8(buf)?;
     assert!(output.contains("|Lang|"), "markdown must have table header");
     assert!(
         output.contains("|**Total**|"),
         "markdown must have total row"
     );
+
+    Ok(())
 }
 
 #[test]
-fn pipeline_lang_tsv_has_correct_columns() {
-    let langs = scan(&[fixture_path()], &default_scan_options()).expect("scan");
+fn pipeline_lang_tsv_has_correct_columns() -> anyhow::Result<()> {
+    use anyhow::Context as _;
+    let langs = scan(&[fixture_path()], &default_scan_options()).context("scan")?;
     let report = create_lang_report(&langs, 0, false, ChildrenMode::Collapse);
     let args = default_lang_args(TableFormat::Tsv);
     let mut buf = Vec::new();
-    write_lang_report_to(&mut buf, &report, &default_scan_options(), &args).unwrap();
-    let output = String::from_utf8(buf).unwrap();
-    let header = output.lines().next().expect("no TSV output");
+    write_lang_report_to(&mut buf, &report, &default_scan_options(), &args)?;
+    let output = String::from_utf8(buf)?;
+    let header = output.lines().next().context("no TSV output")?;
     assert!(header.contains('\t'), "TSV header must have tabs");
+
+    Ok(())
 }
 
 #[test]
-fn pipeline_lang_json_has_schema_version() {
-    let langs = scan(&[fixture_path()], &default_scan_options()).expect("scan");
+fn pipeline_lang_json_has_schema_version() -> anyhow::Result<()> {
+    use anyhow::Context as _;
+    let langs = scan(&[fixture_path()], &default_scan_options()).context("scan")?;
     let report = create_lang_report(&langs, 0, false, ChildrenMode::Collapse);
     let args = default_lang_args(TableFormat::Json);
     let mut buf = Vec::new();
-    write_lang_report_to(&mut buf, &report, &default_scan_options(), &args).unwrap();
-    let v: Value = serde_json::from_slice(&buf).unwrap();
+    write_lang_report_to(&mut buf, &report, &default_scan_options(), &args)?;
+    let v: Value = serde_json::from_slice(&buf)?;
     assert_eq!(
-        v["schema_version"].as_u64().unwrap(),
+        v["schema_version"]
+            .as_u64()
+            .context("expected unsigned integer")?,
         u64::from(SCHEMA_VERSION)
     );
-    assert_eq!(v["mode"].as_str().unwrap(), "lang");
+    assert_eq!(v["mode"].as_str().context("expected string")?, "lang");
+
+    Ok(())
 }
 
 #[test]
-fn pipeline_lang_with_files_includes_avg() {
-    let langs = scan(&[fixture_path()], &default_scan_options()).expect("scan");
+fn pipeline_lang_with_files_includes_avg() -> anyhow::Result<()> {
+    use anyhow::Context as _;
+    let langs = scan(&[fixture_path()], &default_scan_options()).context("scan")?;
     let report = create_lang_report(&langs, 0, true, ChildrenMode::Collapse);
     assert!(
         report.with_files,
@@ -176,41 +188,64 @@ fn pipeline_lang_with_files_includes_avg() {
             );
         }
     }
+
+    Ok(())
 }
 
 #[test]
-fn pipeline_lang_separate_children_has_embedded() {
-    let langs = scan(&[fixture_path()], &default_scan_options()).expect("scan");
+fn pipeline_lang_separate_children_has_embedded() -> anyhow::Result<()> {
+    use anyhow::Context as _;
+    let langs = scan(&[fixture_path()], &default_scan_options()).context("scan")?;
     let collapse = create_lang_report(&langs, 0, false, ChildrenMode::Collapse);
     let separate = create_lang_report(&langs, 0, false, ChildrenMode::Separate);
-    assert!(
-        separate.rows.len() >= collapse.rows.len(),
-        "Separate mode should yield >= rows than Collapse"
-    );
+    assert!(separate.rows.len() > collapse.rows.len());
     assert_eq!(separate.children, ChildrenMode::Separate);
     assert_eq!(collapse.children, ChildrenMode::Collapse);
-}
-
-#[test]
-fn pipeline_lang_top_limits_rows() {
-    let langs = scan(&[fixture_path()], &default_scan_options()).expect("scan");
-    let full = create_lang_report(&langs, 0, false, ChildrenMode::Collapse);
-    if full.rows.len() > 2 {
-        let limited = create_lang_report(&langs, 1, false, ChildrenMode::Collapse);
-        // top=1 keeps the #1 language + folds rest into "Other"
-        assert_eq!(limited.rows.len(), 2, "top=1 should yield 1 lang + Other");
-        assert_eq!(limited.rows[1].lang, "Other");
+    // mixed.md embeds three lines of Rust and one of JavaScript.
+    for (lang, code) in [("Rust (embedded)", 3), ("JavaScript (embedded)", 1)] {
+        assert!(!collapse.rows.iter().any(|r| r.lang == lang));
+        let row = separate
+            .rows
+            .iter()
+            .find(|r| r.lang == lang)
+            .with_context(|| format!("missing {lang}"))?;
+        assert_eq!(row.code, code);
     }
+    Ok(())
 }
 
 #[test]
-fn pipeline_lang_total_equals_row_sum() {
-    let langs = scan(&[fixture_path()], &default_scan_options()).expect("scan");
+fn pipeline_lang_top_limits_rows() -> anyhow::Result<()> {
+    use anyhow::Context as _;
+    let langs = scan(&[fixture_path()], &default_scan_options()).context("scan")?;
+    let full = create_lang_report(&langs, 0, false, ChildrenMode::Collapse);
+    assert!(full.rows.len() > 2, "fixture must exercise folding");
+    let limited = create_lang_report(&langs, 1, false, ChildrenMode::Collapse);
+    let [top, other] = limited.rows.as_slice() else {
+        anyhow::bail!("top=1 must retain the top language and Other");
+    };
+    let first = full.rows.first().context("missing leading language")?;
+    assert_eq!((&top.lang, top.code), (&first.lang, first.code));
+    assert_eq!(other.lang, "Other");
+    assert_eq!(
+        other.code,
+        full.rows.iter().skip(1).map(|r| r.code).sum::<usize>()
+    );
+    assert_eq!(limited.total.code, full.total.code);
+    Ok(())
+}
+
+#[test]
+fn pipeline_lang_total_equals_row_sum() -> anyhow::Result<()> {
+    use anyhow::Context as _;
+    let langs = scan(&[fixture_path()], &default_scan_options()).context("scan")?;
     let report = create_lang_report(&langs, 0, false, ChildrenMode::Collapse);
     let sum_code: usize = report.rows.iter().map(|r| r.code).sum();
     let sum_files: usize = report.rows.iter().map(|r| r.files).sum();
     assert_eq!(report.total.code, sum_code, "total.code != row sum");
     assert_eq!(report.total.files, sum_files, "total.files != row sum");
+
+    Ok(())
 }
 
 // ===========================================================================
@@ -218,37 +253,46 @@ fn pipeline_lang_total_equals_row_sum() {
 // ===========================================================================
 
 #[test]
-fn pipeline_module_markdown_produces_table() {
-    let langs = scan(&[fixture_path()], &default_scan_options()).expect("scan");
+fn pipeline_module_markdown_produces_table() -> anyhow::Result<()> {
+    use anyhow::Context as _;
+    let langs = scan(&[fixture_path()], &default_scan_options()).context("scan")?;
     let report = create_module_report(&langs, &[], 2, ChildIncludeMode::Separate, 0);
     let args = default_module_args(TableFormat::Md);
     let mut buf = Vec::new();
-    write_module_report_to(&mut buf, &report, &default_scan_options(), &args).unwrap();
-    let output = String::from_utf8(buf).unwrap();
+    write_module_report_to(&mut buf, &report, &default_scan_options(), &args)?;
+    let output = String::from_utf8(buf)?;
     assert!(
         output.contains('|'),
         "module markdown must contain table pipe chars"
     );
+
+    Ok(())
 }
 
 #[test]
-fn pipeline_module_json_has_schema_version() {
-    let langs = scan(&[fixture_path()], &default_scan_options()).expect("scan");
+fn pipeline_module_json_has_schema_version() -> anyhow::Result<()> {
+    use anyhow::Context as _;
+    let langs = scan(&[fixture_path()], &default_scan_options()).context("scan")?;
     let report = create_module_report(&langs, &[], 2, ChildIncludeMode::Separate, 0);
     let args = default_module_args(TableFormat::Json);
     let mut buf = Vec::new();
-    write_module_report_to(&mut buf, &report, &default_scan_options(), &args).unwrap();
-    let v: Value = serde_json::from_slice(&buf).unwrap();
+    write_module_report_to(&mut buf, &report, &default_scan_options(), &args)?;
+    let v: Value = serde_json::from_slice(&buf)?;
     assert_eq!(
-        v["schema_version"].as_u64().unwrap(),
+        v["schema_version"]
+            .as_u64()
+            .context("expected unsigned integer")?,
         u64::from(SCHEMA_VERSION)
     );
-    assert_eq!(v["mode"].as_str().unwrap(), "module");
+    assert_eq!(v["mode"].as_str().context("expected string")?, "module");
+
+    Ok(())
 }
 
 #[test]
-fn pipeline_module_custom_depth_changes_granularity() {
-    let langs = scan(&[fixture_path()], &default_scan_options()).expect("scan");
+fn pipeline_module_custom_depth_changes_granularity() -> anyhow::Result<()> {
+    use anyhow::Context as _;
+    let langs = scan(&[fixture_path()], &default_scan_options()).context("scan")?;
     let depth1 = create_module_report(&langs, &[], 1, ChildIncludeMode::Separate, 0);
     let depth3 = create_module_report(&langs, &[], 3, ChildIncludeMode::Separate, 0);
     // Deeper depth should produce >= module rows (or equal for flat trees)
@@ -256,6 +300,8 @@ fn pipeline_module_custom_depth_changes_granularity() {
         depth3.rows.len() >= depth1.rows.len(),
         "depth=3 should yield >= rows than depth=1"
     );
+
+    Ok(())
 }
 
 // ===========================================================================
@@ -263,8 +309,9 @@ fn pipeline_module_custom_depth_changes_granularity() {
 // ===========================================================================
 
 #[test]
-fn pipeline_export_csv_has_header_and_data() {
-    let langs = scan(&[fixture_path()], &default_scan_options()).expect("scan");
+fn pipeline_export_csv_has_header_and_data() -> anyhow::Result<()> {
+    use anyhow::Context as _;
+    let langs = scan(&[fixture_path()], &default_scan_options()).context("scan")?;
     let data = create_export_data(
         &langs,
         &[],
@@ -276,16 +323,19 @@ fn pipeline_export_csv_has_header_and_data() {
     );
     let args = default_export_args(ExportFormat::Csv);
     let mut buf = Vec::new();
-    write_export_csv_to(&mut buf, &data, &args).unwrap();
-    let output = String::from_utf8(buf).unwrap();
+    write_export_csv_to(&mut buf, &data, &args)?;
+    let output = String::from_utf8(buf)?;
     let lines: Vec<&str> = output.lines().collect();
     assert!(lines.len() >= 2, "CSV must have header + data rows");
     assert!(lines[0].contains("path"), "CSV header must contain 'path'");
+
+    Ok(())
 }
 
 #[test]
-fn pipeline_export_jsonl_valid_objects() {
-    let langs = scan(&[fixture_path()], &default_scan_options()).expect("scan");
+fn pipeline_export_jsonl_valid_objects() -> anyhow::Result<()> {
+    use anyhow::Context as _;
+    let langs = scan(&[fixture_path()], &default_scan_options()).context("scan")?;
     let data = create_export_data(
         &langs,
         &[],
@@ -297,18 +347,32 @@ fn pipeline_export_jsonl_valid_objects() {
     );
     let args = default_export_args(ExportFormat::Jsonl);
     let mut buf = Vec::new();
-    write_export_jsonl_to(&mut buf, &data, &default_scan_options(), &args).unwrap();
-    let output = String::from_utf8(buf).unwrap();
-    for (i, line) in output.lines().enumerate() {
+    write_export_jsonl_to(&mut buf, &data, &default_scan_options(), &args)?;
+    let output = String::from_utf8(buf)?;
+    assert!(!args.meta);
+    assert!(!data.rows.is_empty());
+    assert_eq!(output.lines().count(), data.rows.len());
+    for (i, (line, expected)) in output.lines().zip(&data.rows).enumerate() {
         let v: Value = serde_json::from_str(line)
-            .unwrap_or_else(|e| panic!("JSONL line {i} not valid JSON: {e}"));
+            .with_context(|| format!("JSONL line {i} is not valid JSON"))?;
         assert!(v.is_object(), "JSONL line {i} must be an object");
+        assert_eq!(v.get("type").and_then(Value::as_str), Some("row"));
+        assert_eq!(
+            v.get("path").and_then(Value::as_str),
+            Some(expected.path.as_str())
+        );
+        assert_eq!(
+            v.get("code").and_then(Value::as_u64),
+            Some(expected.code as u64)
+        );
     }
+    Ok(())
 }
 
 #[test]
-fn pipeline_export_json_with_meta_is_valid_receipt() {
-    let langs = scan(&[fixture_path()], &default_scan_options()).expect("scan");
+fn pipeline_export_json_with_meta_is_valid_receipt() -> anyhow::Result<()> {
+    use anyhow::Context as _;
+    let langs = scan(&[fixture_path()], &default_scan_options()).context("scan")?;
     let data = create_export_data(
         &langs,
         &[],
@@ -321,19 +385,24 @@ fn pipeline_export_json_with_meta_is_valid_receipt() {
     let mut args = default_export_args(ExportFormat::Json);
     args.meta = true;
     let mut buf = Vec::new();
-    write_export_json_to(&mut buf, &data, &default_scan_options(), &args).unwrap();
-    let v: Value = serde_json::from_slice(&buf).unwrap();
+    write_export_json_to(&mut buf, &data, &default_scan_options(), &args)?;
+    let v: Value = serde_json::from_slice(&buf)?;
     assert_eq!(
-        v["schema_version"].as_u64().unwrap(),
+        v["schema_version"]
+            .as_u64()
+            .context("expected unsigned integer")?,
         u64::from(SCHEMA_VERSION)
     );
     assert!(v["rows"].is_array(), "export JSON must have rows array");
-    assert_eq!(v["mode"].as_str().unwrap(), "export");
+    assert_eq!(v["mode"].as_str().context("expected string")?, "export");
+
+    Ok(())
 }
 
 #[test]
-fn pipeline_export_json_bare_is_array() {
-    let langs = scan(&[fixture_path()], &default_scan_options()).expect("scan");
+fn pipeline_export_json_bare_is_array() -> anyhow::Result<()> {
+    use anyhow::Context as _;
+    let langs = scan(&[fixture_path()], &default_scan_options()).context("scan")?;
     let data = create_export_data(
         &langs,
         &[],
@@ -345,17 +414,20 @@ fn pipeline_export_json_bare_is_array() {
     );
     let args = default_export_args(ExportFormat::Json);
     let mut buf = Vec::new();
-    write_export_json_to(&mut buf, &data, &default_scan_options(), &args).unwrap();
-    let v: Value = serde_json::from_slice(&buf).unwrap();
+    write_export_json_to(&mut buf, &data, &default_scan_options(), &args)?;
+    let v: Value = serde_json::from_slice(&buf)?;
     assert!(
         v.is_array(),
         "export JSON without meta must be a bare array"
     );
+
+    Ok(())
 }
 
 #[test]
-fn pipeline_export_forward_slash_paths() {
-    let langs = scan(&[fixture_path()], &default_scan_options()).expect("scan");
+fn pipeline_export_forward_slash_paths() -> anyhow::Result<()> {
+    use anyhow::Context as _;
+    let langs = scan(&[fixture_path()], &default_scan_options()).context("scan")?;
     let data = create_export_data(
         &langs,
         &[],
@@ -372,11 +444,14 @@ fn pipeline_export_forward_slash_paths() {
             row.path
         );
     }
+
+    Ok(())
 }
 
 #[test]
-fn pipeline_export_csv_consistent_column_count() {
-    let langs = scan(&[fixture_path()], &default_scan_options()).expect("scan");
+fn pipeline_export_csv_consistent_column_count() -> anyhow::Result<()> {
+    use anyhow::Context as _;
+    let langs = scan(&[fixture_path()], &default_scan_options()).context("scan")?;
     let data = create_export_data(
         &langs,
         &[],
@@ -388,16 +463,18 @@ fn pipeline_export_csv_consistent_column_count() {
     );
     let args = default_export_args(ExportFormat::Csv);
     let mut buf = Vec::new();
-    write_export_csv_to(&mut buf, &data, &args).unwrap();
-    let output = String::from_utf8(buf).unwrap();
+    write_export_csv_to(&mut buf, &data, &args)?;
+    let output = String::from_utf8(buf)?;
     let mut col_counts = output.lines().map(|l| l.split(',').count());
-    let first = col_counts.next().unwrap();
+    let first = col_counts.next().context("missing CSV header")?;
     for (i, count) in col_counts.enumerate() {
         assert_eq!(
             count, first,
             "CSV row {i} has {count} columns, expected {first}"
         );
     }
+
+    Ok(())
 }
 
 // ===========================================================================
@@ -417,8 +494,9 @@ fn cli_lang_json_full_pipeline() {
 }
 
 #[test]
-fn pipeline_export_cyclonedx_full() {
-    let langs = scan(&[fixture_path()], &default_scan_options()).expect("scan");
+fn pipeline_export_cyclonedx_full() -> anyhow::Result<()> {
+    use anyhow::Context as _;
+    let langs = scan(&[fixture_path()], &default_scan_options()).context("scan")?;
     let data = create_export_data(
         &langs,
         &[],
@@ -429,11 +507,13 @@ fn pipeline_export_cyclonedx_full() {
         0,
     );
     let mut buf = Vec::new();
-    write_export_cyclonedx_to(&mut buf, &data, RedactMode::None).unwrap();
-    let v: Value = serde_json::from_slice(&buf).unwrap();
+    write_export_cyclonedx_to(&mut buf, &data, RedactMode::None)?;
+    let v: Value = serde_json::from_slice(&buf)?;
     assert_eq!(v["bomFormat"], "CycloneDX");
     assert_eq!(v["specVersion"], "1.6");
     assert!(v["components"].is_array());
+
+    Ok(())
 }
 
 #[test]
@@ -457,12 +537,28 @@ fn cli_export_csv_full_pipeline() {
 }
 
 #[test]
-fn cli_export_jsonl_full_pipeline() {
+fn cli_export_jsonl_full_pipeline() -> anyhow::Result<()> {
+    use anyhow::Context as _;
     let stdout = run_stdout(&["export", "--format", "jsonl"]);
-    for (i, line) in stdout.lines().enumerate() {
-        let _: Value = serde_json::from_str(line)
-            .unwrap_or_else(|e| panic!("JSONL line {i} not valid JSON: {e}"));
+    let mut lines = stdout.lines();
+    let meta: Value = serde_json::from_str(lines.next().context("missing metadata")?)?;
+    assert_eq!(meta.get("type").and_then(Value::as_str), Some("meta"));
+    assert_eq!(meta.get("mode").and_then(Value::as_str), Some("export"));
+    let expected = run_json(&["export", "--format", "json"]);
+    let rows = expected
+        .get("rows")
+        .and_then(Value::as_array)
+        .context("missing export rows")?;
+    assert!(!rows.is_empty());
+    assert_eq!(lines.clone().count(), rows.len());
+    for (i, (line, row)) in lines.zip(rows).enumerate() {
+        let mut value: Value = serde_json::from_str(line)
+            .with_context(|| format!("JSONL row {i} is not valid JSON"))?;
+        let obj = value.as_object_mut().context("expected a JSONL object")?;
+        assert_eq!(obj.remove("type"), Some(Value::String("row".into())));
+        assert_eq!(&value, row, "row {i} differs from JSON export");
     }
+    Ok(())
 }
 
 #[test]
@@ -500,39 +596,62 @@ fn cli_analyze_health_json_pipeline() {
 // ===========================================================================
 
 #[test]
-fn types_flow_scan_to_model_to_format() {
+fn types_flow_scan_to_model_to_format() -> anyhow::Result<()> {
+    use anyhow::Context as _;
     // Verify types produced by scan are consumed by model, then format
-    let langs = scan(&[fixture_path()], &default_scan_options()).expect("scan");
+    let langs = scan(&[fixture_path()], &default_scan_options()).context("scan")?;
     let report = create_lang_report(&langs, 0, false, ChildrenMode::Collapse);
     assert!(!report.rows.is_empty(), "fixture must produce rows");
     let args = default_lang_args(TableFormat::Json);
     let mut buf = Vec::new();
-    write_lang_report_to(&mut buf, &report, &default_scan_options(), &args).unwrap();
-    let v: Value = serde_json::from_slice(&buf).unwrap();
-    assert_eq!(v["rows"].as_array().unwrap().len(), report.rows.len());
+    write_lang_report_to(&mut buf, &report, &default_scan_options(), &args)?;
+    let v: Value = serde_json::from_slice(&buf)?;
+    assert_eq!(
+        v["rows"].as_array().context("expected array")?.len(),
+        report.rows.len()
+    );
+
+    Ok(())
 }
 
 #[test]
-fn lang_row_fields_preserved_through_pipeline() {
-    let langs = scan(&[fixture_path()], &default_scan_options()).expect("scan");
+fn lang_row_fields_preserved_through_pipeline() -> anyhow::Result<()> {
+    use anyhow::Context as _;
+    let langs = scan(&[fixture_path()], &default_scan_options()).context("scan")?;
     let report = create_lang_report(&langs, 0, false, ChildrenMode::Collapse);
     let args = default_lang_args(TableFormat::Json);
     let mut buf = Vec::new();
-    write_lang_report_to(&mut buf, &report, &default_scan_options(), &args).unwrap();
-    let v: Value = serde_json::from_slice(&buf).unwrap();
-    let json_rows = v["rows"].as_array().unwrap();
+    write_lang_report_to(&mut buf, &report, &default_scan_options(), &args)?;
+    let v: Value = serde_json::from_slice(&buf)?;
+    let json_rows = v
+        .get("rows")
+        .context("missing rows")?
+        .as_array()
+        .context("expected array")?;
     for (i, row) in report.rows.iter().enumerate() {
-        let jr = &json_rows[i];
-        assert_eq!(jr["lang"].as_str().unwrap(), row.lang);
-        assert_eq!(jr["code"].as_u64().unwrap(), row.code as u64);
-        assert_eq!(jr["files"].as_u64().unwrap(), row.files as u64);
-        assert_eq!(jr["lines"].as_u64().unwrap(), row.lines as u64);
+        let jr = json_rows.get(i).context("missing json_rows entry")?;
+        assert_eq!(jr["lang"].as_str().context("expected string")?, row.lang);
+        assert_eq!(
+            jr["code"].as_u64().context("expected unsigned integer")?,
+            row.code as u64
+        );
+        assert_eq!(
+            jr["files"].as_u64().context("expected unsigned integer")?,
+            row.files as u64
+        );
+        assert_eq!(
+            jr["lines"].as_u64().context("expected unsigned integer")?,
+            row.lines as u64
+        );
     }
+
+    Ok(())
 }
 
 #[test]
-fn file_row_fields_preserved_through_export() {
-    let langs = scan(&[fixture_path()], &default_scan_options()).expect("scan");
+fn file_row_fields_preserved_through_export() -> anyhow::Result<()> {
+    use anyhow::Context as _;
+    let langs = scan(&[fixture_path()], &default_scan_options()).context("scan")?;
     let data = create_export_data(
         &langs,
         &[],
@@ -545,32 +664,44 @@ fn file_row_fields_preserved_through_export() {
     // Use bare JSON (no meta) which produces a plain array
     let args = default_export_args(ExportFormat::Json);
     let mut buf = Vec::new();
-    write_export_json_to(&mut buf, &data, &default_scan_options(), &args).unwrap();
-    let v: Value = serde_json::from_slice(&buf).unwrap();
-    let json_rows = v.as_array().unwrap();
+    write_export_json_to(&mut buf, &data, &default_scan_options(), &args)?;
+    let v: Value = serde_json::from_slice(&buf)?;
+    let json_rows = v.as_array().context("expected array")?;
     for (i, row) in data.rows.iter().enumerate() {
-        let jr = &json_rows[i];
-        assert_eq!(jr["path"].as_str().unwrap(), row.path);
-        assert_eq!(jr["code"].as_u64().unwrap(), row.code as u64);
+        let jr = json_rows.get(i).context("missing json_rows entry")?;
+        assert_eq!(jr["path"].as_str().context("expected string")?, row.path);
+        assert_eq!(
+            jr["code"].as_u64().context("expected unsigned integer")?,
+            row.code as u64
+        );
     }
+
+    Ok(())
 }
 
 #[test]
-fn totals_consistent_model_to_json() {
-    let langs = scan(&[fixture_path()], &default_scan_options()).expect("scan");
+fn totals_consistent_model_to_json() -> anyhow::Result<()> {
+    use anyhow::Context as _;
+    let langs = scan(&[fixture_path()], &default_scan_options()).context("scan")?;
     let report = create_lang_report(&langs, 0, false, ChildrenMode::Collapse);
     let args = default_lang_args(TableFormat::Json);
     let mut buf = Vec::new();
-    write_lang_report_to(&mut buf, &report, &default_scan_options(), &args).unwrap();
-    let v: Value = serde_json::from_slice(&buf).unwrap();
+    write_lang_report_to(&mut buf, &report, &default_scan_options(), &args)?;
+    let v: Value = serde_json::from_slice(&buf)?;
     assert_eq!(
-        v["total"]["code"].as_u64().unwrap(),
+        v["total"]["code"]
+            .as_u64()
+            .context("expected unsigned integer")?,
         report.total.code as u64
     );
     assert_eq!(
-        v["total"]["files"].as_u64().unwrap(),
+        v["total"]["files"]
+            .as_u64()
+            .context("expected unsigned integer")?,
         report.total.files as u64
     );
+
+    Ok(())
 }
 
 // ===========================================================================
@@ -578,14 +709,17 @@ fn totals_consistent_model_to_json() {
 // ===========================================================================
 
 #[test]
-fn diff_identical_reports_produces_no_rows() {
-    let langs = scan(&[fixture_path()], &default_scan_options()).expect("scan");
+fn diff_identical_reports_produces_no_rows() -> anyhow::Result<()> {
+    use anyhow::Context as _;
+    let langs = scan(&[fixture_path()], &default_scan_options()).context("scan")?;
     let report = create_lang_report(&langs, 0, false, ChildrenMode::Collapse);
     let diff_rows = compute_diff_rows(&report, &report);
     assert!(
         diff_rows.is_empty(),
         "diff of identical reports should be empty"
     );
+
+    Ok(())
 }
 
 #[test]
@@ -628,7 +762,8 @@ fn diff_receipt_has_correct_structure() {
 }
 
 #[test]
-fn diff_receipt_serializes_to_valid_json() {
+fn diff_receipt_serializes_to_valid_json() -> anyhow::Result<()> {
+    use anyhow::Context as _;
     let rows = vec![DiffRow {
         lang: "Python".into(),
         old_code: 50,
@@ -649,13 +784,22 @@ fn diff_receipt_serializes_to_valid_json() {
     }];
     let totals = compute_diff_totals(&rows);
     let receipt = create_diff_receipt("a.json", "b.json", rows, totals);
-    let json = serde_json::to_value(&receipt).unwrap();
+    let json = serde_json::to_value(&receipt)?;
     assert_eq!(
-        json["schema_version"].as_u64().unwrap(),
+        json["schema_version"]
+            .as_u64()
+            .context("expected unsigned integer")?,
         u64::from(SCHEMA_VERSION)
     );
     assert!(json["diff_rows"].is_array());
-    assert_eq!(json["diff_rows"][0]["delta_code"].as_i64().unwrap(), -50);
+    assert_eq!(
+        json["diff_rows"][0]["delta_code"]
+            .as_i64()
+            .context("expected signed integer")?,
+        -50
+    );
+
+    Ok(())
 }
 
 // ===========================================================================
@@ -663,8 +807,9 @@ fn diff_receipt_serializes_to_valid_json() {
 // ===========================================================================
 
 #[test]
-fn analysis_derived_from_export_data() {
-    let langs = scan(&[fixture_path()], &default_scan_options()).expect("scan");
+fn analysis_derived_from_export_data() -> anyhow::Result<()> {
+    use anyhow::Context as _;
+    let langs = scan(&[fixture_path()], &default_scan_options()).context("scan")?;
     let data = create_export_data(
         &langs,
         &[],
@@ -677,11 +822,14 @@ fn analysis_derived_from_export_data() {
     let derived = derive_report(&data, None);
     assert!(derived.totals.files > 0, "derived totals must have files");
     assert!(derived.totals.code > 0, "derived totals must have code");
+
+    Ok(())
 }
 
 #[test]
-fn analysis_density_ratio_bounded() {
-    let langs = scan(&[fixture_path()], &default_scan_options()).expect("scan");
+fn analysis_density_ratio_bounded() -> anyhow::Result<()> {
+    use anyhow::Context as _;
+    let langs = scan(&[fixture_path()], &default_scan_options()).context("scan")?;
     let data = create_export_data(
         &langs,
         &[],
@@ -697,11 +845,14 @@ fn analysis_density_ratio_bounded() {
         (0.0..=1.0).contains(&ratio),
         "doc_density ratio must be in [0,1], got {ratio}"
     );
+
+    Ok(())
 }
 
 #[test]
-fn analysis_integrity_hash_present() {
-    let langs = scan(&[fixture_path()], &default_scan_options()).expect("scan");
+fn analysis_integrity_hash_present() -> anyhow::Result<()> {
+    use anyhow::Context as _;
+    let langs = scan(&[fixture_path()], &default_scan_options()).context("scan")?;
     let data = create_export_data(
         &langs,
         &[],
@@ -716,6 +867,8 @@ fn analysis_integrity_hash_present() {
         !derived.integrity.hash.is_empty(),
         "integrity hash must be present"
     );
+
+    Ok(())
 }
 
 // ===========================================================================
@@ -723,12 +876,15 @@ fn analysis_integrity_hash_present() {
 // ===========================================================================
 
 #[test]
-fn badge_from_scan_data_produces_svg() {
-    let langs = scan(&[fixture_path()], &default_scan_options()).expect("scan");
+fn badge_from_scan_data_produces_svg() -> anyhow::Result<()> {
+    use anyhow::Context as _;
+    let langs = scan(&[fixture_path()], &default_scan_options()).context("scan")?;
     let report = create_lang_report(&langs, 0, false, ChildrenMode::Collapse);
     let svg = badge_svg("lines", &report.total.lines.to_string());
     assert!(svg.contains("<svg"), "badge must be valid SVG");
     assert!(svg.contains("lines"), "badge must contain label");
+
+    Ok(())
 }
 
 #[test]
@@ -746,40 +902,46 @@ fn cli_badge_produces_svg() {
 // ===========================================================================
 
 #[test]
-fn pipeline_deterministic_json_output() {
-    let normalize = |s: &str| -> String {
-        let re_ts = regex::Regex::new(r#""generated_at_ms"\s*:\s*\d+"#).unwrap();
-        let re_ver = regex::Regex::new(r#""version"\s*:\s*"[^"]+""#).unwrap();
+fn pipeline_deterministic_json_output() -> anyhow::Result<()> {
+    use anyhow::Context as _;
+    let normalize = |s: &str| -> anyhow::Result<String> {
+        let re_ts = regex::Regex::new(r#""generated_at_ms"\s*:\s*\d+"#)?;
+        let re_ver = regex::Regex::new(r#""version"\s*:\s*"[^"]+""#)?;
         let s = re_ts.replace_all(s, r#""generated_at_ms":0"#);
         let s = re_ver.replace_all(&s, r#""version":"0.0.0""#);
-        s.to_string()
+        Ok(s.to_string())
     };
 
-    let langs = scan(&[fixture_path()], &default_scan_options()).expect("scan");
+    let langs = scan(&[fixture_path()], &default_scan_options()).context("scan")?;
     let report = create_lang_report(&langs, 0, false, ChildrenMode::Collapse);
     let args = default_lang_args(TableFormat::Json);
 
     let mut buf1 = Vec::new();
-    write_lang_report_to(&mut buf1, &report, &default_scan_options(), &args).unwrap();
+    write_lang_report_to(&mut buf1, &report, &default_scan_options(), &args)?;
     let mut buf2 = Vec::new();
-    write_lang_report_to(&mut buf2, &report, &default_scan_options(), &args).unwrap();
+    write_lang_report_to(&mut buf2, &report, &default_scan_options(), &args)?;
 
-    let out1 = normalize(&String::from_utf8(buf1).unwrap());
-    let out2 = normalize(&String::from_utf8(buf2).unwrap());
+    let out1 = normalize(&String::from_utf8(buf1)?)?;
+    let out2 = normalize(&String::from_utf8(buf2)?)?;
     assert_eq!(out1, out2, "repeated formatting must be deterministic");
+
+    Ok(())
 }
 
 #[test]
-fn pipeline_deterministic_markdown_output() {
-    let langs = scan(&[fixture_path()], &default_scan_options()).expect("scan");
+fn pipeline_deterministic_markdown_output() -> anyhow::Result<()> {
+    use anyhow::Context as _;
+    let langs = scan(&[fixture_path()], &default_scan_options()).context("scan")?;
     let report = create_lang_report(&langs, 0, false, ChildrenMode::Collapse);
     let args = default_lang_args(TableFormat::Md);
 
     let mut buf1 = Vec::new();
-    write_lang_report_to(&mut buf1, &report, &default_scan_options(), &args).unwrap();
+    write_lang_report_to(&mut buf1, &report, &default_scan_options(), &args)?;
     let mut buf2 = Vec::new();
-    write_lang_report_to(&mut buf2, &report, &default_scan_options(), &args).unwrap();
+    write_lang_report_to(&mut buf2, &report, &default_scan_options(), &args)?;
     assert_eq!(buf1, buf2, "repeated markdown must be byte-identical");
+
+    Ok(())
 }
 
 // ===========================================================================
@@ -787,30 +949,36 @@ fn pipeline_deterministic_markdown_output() {
 // ===========================================================================
 
 #[test]
-fn config_exclude_filters_languages() {
+fn config_exclude_filters_languages() -> anyhow::Result<()> {
+    use anyhow::Context as _;
     let opts = ScanOptions {
         excluded: vec!["*.js".to_string()],
         config: ConfigMode::None,
         no_ignore_vcs: true,
         ..Default::default()
     };
-    let langs = scan(&[fixture_path()], &opts).expect("scan");
+    let langs = scan(&[fixture_path()], &opts).context("scan")?;
     let report = create_lang_report(&langs, 0, false, ChildrenMode::Collapse);
     let has_js = report.rows.iter().any(|r| r.lang == "JavaScript");
     assert!(!has_js, "JavaScript should be excluded by *.js pattern");
+
+    Ok(())
 }
 
 #[test]
-fn config_toml_parse_roundtrip() {
+fn config_toml_parse_roundtrip() -> anyhow::Result<()> {
+    use anyhow::Context as _;
     let toml_str = r#"
 [scan]
 exclude = ["*.md", "vendor/**"]
 "#;
-    let config = TomlConfig::parse(toml_str).expect("valid TOML");
+    let config = TomlConfig::parse(toml_str).context("valid TOML")?;
     let excludes = config.scan.exclude.unwrap_or_default();
     assert_eq!(excludes.len(), 2);
     assert!(excludes.contains(&"*.md".to_string()));
     assert!(excludes.contains(&"vendor/**".to_string()));
+
+    Ok(())
 }
 
 // ===========================================================================
@@ -849,8 +1017,9 @@ fn cli_lang_help_succeeds() {
 // ===========================================================================
 
 #[test]
-fn export_rows_sorted_by_code_desc_then_path_asc() {
-    let langs = scan(&[fixture_path()], &default_scan_options()).expect("scan");
+fn export_rows_sorted_by_code_desc_then_path_asc() -> anyhow::Result<()> {
+    use anyhow::Context as _;
+    let langs = scan(&[fixture_path()], &default_scan_options()).context("scan")?;
     let data = create_export_data(
         &langs,
         &[],
@@ -861,8 +1030,8 @@ fn export_rows_sorted_by_code_desc_then_path_asc() {
         0,
     );
     for window in data.rows.windows(2) {
-        let a = &window[0];
-        let b = &window[1];
+        let a = window.first().context("missing window entry")?;
+        let b = window.get(1).context("missing window entry")?;
         let ok = a.code > b.code || (a.code == b.code && a.path <= b.path);
         assert!(
             ok,
@@ -870,11 +1039,14 @@ fn export_rows_sorted_by_code_desc_then_path_asc() {
             a.path, a.code, b.path, b.code
         );
     }
+
+    Ok(())
 }
 
 #[test]
-fn lang_rows_sorted_by_code_desc() {
-    let langs = scan(&[fixture_path()], &default_scan_options()).expect("scan");
+fn lang_rows_sorted_by_code_desc() -> anyhow::Result<()> {
+    use anyhow::Context as _;
+    let langs = scan(&[fixture_path()], &default_scan_options()).context("scan")?;
     let report = create_lang_report(&langs, 0, false, ChildrenMode::Collapse);
     for window in report.rows.windows(2) {
         assert!(
@@ -886,4 +1058,6 @@ fn lang_rows_sorted_by_code_desc() {
             window[1].code
         );
     }
+
+    Ok(())
 }
