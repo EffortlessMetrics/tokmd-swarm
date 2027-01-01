@@ -375,16 +375,34 @@ but the source code did not change.
 
 ### Solutions
 
-Compare scores only between reports with the same file selection, limits and
-`tokmd` version. Exclude data files from both reports:
+Compare scores from the same `tokmd` build with the same file selection
+and limits. Exclude data files from both reports:
 
 ```bash
 tokmd analyze . --preset health --exclude '**/*.json'
 ```
 
-To find an unmeasured source file, look for its path under `/complexity/files`
-in the JSON report. That list holds at most 100 files, so analyze a large tree
-in smaller parts.
+### A measured file is missing from the details
+
+The JSON list at `/complexity/files` shows up to 100 files ranked by
+cyclomatic complexity. A file outside that list can still contribute to
+`total_functions` and the scores. Increasing `--max-files` does not raise
+the 100-file display limit.
+
+To see one file's functions, run the health preset on that path. Try
+this example from the tokmd repository root. The `--config none` option
+skips tokei scan configuration files. Settings in `tokmd.toml` can still
+apply.
+
+```bash
+tokmd analyze --preset health --format json --detail-functions \
+  --config none --no-progress -- crates/tokmd-analysis/src/content/io.rs
+```
+
+For a larger selection, request details in disjoint groups of at most
+100 files. Check the status, warnings and returned paths for each group.
+Keep the original report for aggregate scores. A missing path alone
+cannot tell you whether a file was read or how many functions it contains.
 
 ---
 
