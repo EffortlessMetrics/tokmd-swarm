@@ -1,19 +1,19 @@
 //! Phrase-based matching for license text.
 
 const MPL_URL: &str = "http://mozilla.org/mpl/2.0/";
-const MPL_SECONDARY: &str = r#"1.12. "secondary license""#;
+const MPL_SECTION: &str = "1.12.";
 
 // MPL 2.0 §1.12 names GPL 2, LGPL 2.1 and AGPL 3 together. Combining those
 // references would give the GPL 3 pattern every hit, even in an MPL-only file.
 // Remove just that definition, retaining any separate grant before or after it.
 fn license_body(lower: String) -> String {
-    let Some((intro, sections)) = lower.split_once(MPL_SECONDARY) else {
+    let Some((intro, sections)) = lower.split_once(MPL_SECTION) else {
         return lower;
     };
     let mut body = String::with_capacity(lower.len());
     body.push_str(intro);
-    for section in sections.split(MPL_SECONDARY) {
-        body.push_str(MPL_SECONDARY);
+    for section in sections.split(MPL_SECTION) {
+        body.push_str(MPL_SECTION);
         body.push_str(after_mpl_definition(section).unwrap_or(section));
     }
     body
@@ -23,7 +23,13 @@ fn after_mpl_definition(mut text: &str) -> Option<&str> {
     const DEFINITION: &str = "means either the gnu general public license, version 2.0, \
         the gnu lesser general public license, version 2.1, the gnu affero general public \
         license, version 3.0, or any later versions of those licenses.";
-    for word in DEFINITION.split_whitespace() {
+    // Keep the heading and body checks equally tolerant of line wrapping.
+    let heading = if text.trim_start().starts_with('“') {
+        ["“secondary", "license”"]
+    } else {
+        ["\"secondary", "license\""]
+    };
+    for word in heading.into_iter().chain(DEFINITION.split_whitespace()) {
         text = text.trim_start();
         // A byte-limited scan can end in the middle of any word.
         if word.starts_with(text) {

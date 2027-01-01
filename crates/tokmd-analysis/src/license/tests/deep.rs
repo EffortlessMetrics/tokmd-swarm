@@ -532,6 +532,23 @@ fn mpl2_secondary_license_definition_does_not_override_the_grant() -> anyhow::Re
     )?;
     for (scheme, definition) in [
         ("http", MPL_DEFINITION.to_owned()),
+        ("http", MPL_DEFINITION.replace("1.12. ", "1.12.\t")),
+        ("https", MPL_DEFINITION.replace("1.12. ", "1.12.  ")),
+        (
+            "http",
+            MPL_DEFINITION.replace("Secondary License", "Secondary\nLicense"),
+        ),
+        (
+            "https",
+            MPL_DEFINITION.replace("\"Secondary License\"", "“Secondary License”"),
+        ),
+        (
+            "https",
+            MPL_DEFINITION.replace(
+                "1.12. \"Secondary License\"",
+                "1.12.\r\n \"Secondary\tLicense\"",
+            ),
+        ),
         ("https", MPL_DEFINITION.replace('\n', "\r\n")),
     ] {
         let text = format!(
@@ -586,6 +603,8 @@ fn mpl2_secondary_definition_preserves_separate_gnu_grants() -> anyhow::Result<(
             format!("{grant}\n{mpl}"),
             format!("{mpl}\n{grant}"),
             format!("1.12. \"Secondary License\"\n{grant}"),
+            format!("1.12. “Secondary License”\nmeans either the {grant}"),
+            format!("{mpl}\n{grant}\n{MPL_DEFINITION}"),
         ] {
             fs::write(dir.path().join("LICENSE"), text)?;
             let report = build_license_report(dir.path(), &files, &default_limits())?;
