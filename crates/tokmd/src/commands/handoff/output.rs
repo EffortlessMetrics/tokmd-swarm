@@ -477,7 +477,20 @@ fn push_review_evidence_section(
         out.push_str("- Evidence packet: linked but not readable.\n");
     }
 
-    out.push_str("- Reproduce review evidence with commands listed in the linked review map or evidence packet manifest.\n");
+    let map = summary.review_map.is_some();
+    let commands = summary
+        .evidence_packet
+        .as_ref()
+        .is_some_and(|packet| !packet.reproduce.is_empty());
+    let source = match (map, commands) {
+        (true, true) => "review map or evidence packet manifest",
+        (true, false) => "review map",
+        (false, true) => "evidence packet manifest",
+        (false, false) => return,
+    };
+    out.push_str(&format!(
+        "- Reproduce review evidence with commands listed in the linked {source}.\n"
+    ));
 }
 
 fn push_proof_expectations_section(
@@ -813,6 +826,7 @@ mod tests {
             let out = render_linked_advice(bytes)?;
             assert!(!out.contains("No missing, stale"));
             assert!(out.contains("Evidence packet manifest is missing or unreadable"));
+            assert!(!out.contains("Reproduce review evidence"));
             assert!(out.contains("Stop before claiming review evidence is usable"));
         }
         Ok(())
@@ -824,7 +838,9 @@ mod tests {
         assert!(clean.contains("No missing, stale"));
         assert!(!clean.contains("Stop before claiming review evidence is usable"));
         let mut wrong_kind = evidence_manifest("complete", &[], &[]);
-        wrong_kind["schema"] = "tokmd.doc_artifacts_check.v1".into();
+        *wrong_kind
+            .get_mut("schema")
+            .context("fixture is missing schema")? = "tokmd.doc_artifacts_check.v1".into();
         for other in [
             wrong_kind,
             serde_json::json!({}),
@@ -843,13 +859,18 @@ mod tests {
     fn handoff_preserves_diagnostics_in_a_malformed_packet() -> Result<()> {
         let warnings = (1..=6).map(unsupported_warning).collect::<Vec<_>>();
         let mut packet = evidence_manifest("complete", &warnings, &[]);
-        packet["errors"] = serde_json::json!([false, "read failed"]);
-        packet["reproduce"] = serde_json::json!(["unverified command"]);
+        *packet
+            .get_mut("errors")
+            .context("fixture is missing errors")? = serde_json::json!([false, "read failed"]);
+        *packet
+            .get_mut("reproduce")
+            .context("fixture is missing reproduce")? = serde_json::json!(["unverified command"]);
         let out = render_linked_advice(Some(&serde_json::to_vec(&packet)?))?;
         assert!(out.contains("invalid evidence packet"));
         assert!(out.contains("Evidence packet error: read failed"));
         assert!(out.contains(&unsupported_warning(6)));
         assert!(!out.contains("unverified command"));
+        assert!(!out.contains("Reproduce review evidence"));
         assert!(out.contains("Stop before claiming review evidence is usable"));
         Ok(())
     }

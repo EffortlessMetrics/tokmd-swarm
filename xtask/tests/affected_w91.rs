@@ -1869,6 +1869,21 @@ fn affected_packet_sources_and_dispatch_select_the_verifier_and_producer() -> Re
     )
 }
 
+#[test]
+fn affected_evidence_packet_schema_selects_the_handoff_reader() -> Result<()> {
+    for path in [
+        "crates/tokmd/schemas/evidence-packet.schema.json",
+        "crates/tokmd/src/commands/handoff/output/linked_evidence/evidence_packet.rs",
+    ] {
+        require_proof_once(
+            &[path],
+            "tokmd_context_handoff",
+            "cargo test --locked -p tokmd --lib commands::handoff:: --verbose",
+        )?;
+    }
+    Ok(())
+}
+
 // A scope match alone can still select zero of the tests in a changed
 // integration binary when the proof filters by function name.
 #[test]
