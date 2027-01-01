@@ -4,8 +4,12 @@ use super::find_brace_end_at;
 use crate::content::complexity::js_exports::Exports;
 
 pub(in crate::complexity) fn detect_fn_spans_js(lines: &[&str]) -> Vec<(usize, usize, String)> {
+    detect_js_spans(lines, "javascript")
+}
+
+pub(super) fn detect_js_spans(lines: &[&str], language: &str) -> Vec<(usize, usize, String)> {
     let mut spans = Vec::new();
-    let mut exports = Exports::default();
+    let mut exports = Exports::new(language, lines);
     let mut i = 0;
     while let Some(line) = lines.get(i) {
         let trimmed = line.trim();

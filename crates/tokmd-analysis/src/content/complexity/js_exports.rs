@@ -4,6 +4,8 @@
 //! destructuring, a default value, a generic constraint or a return type.
 //! File totals, function details and complexity scores share these bounds.
 
+mod jsx;
+
 /// A declaration (or an example in a comment) consumes lines but has no body.
 pub(crate) struct Export<'a> {
     pub(crate) name: Option<&'a str>,
@@ -13,19 +15,27 @@ pub(crate) struct Export<'a> {
 /// The line cursor preserves multiline comments and template strings between
 /// exports. Each caller walks forward, skipping the lines it has consumed.
 #[derive(Default)]
-pub(crate) struct Exports {
+pub(crate) struct Exports<'a> {
     next: usize,
-    lexer: Lexer,
+    lexer: Lexer<'a>,
 }
 
-impl Exports {
-    pub(crate) fn at<'a>(&mut self, lines: &[&'a str], start: usize) -> Option<Export<'a>> {
+impl<'a> Exports<'a> {
+    pub(crate) fn new(language: &str, lines: &[&'a str]) -> Self {
+        let mut exports = Self::default();
+        if matches!(language, "jsx" | "tsx") {
+            exports.lexer.jsx = Some(jsx::Markup::new(lines));
+        }
+        exports
+    }
+
+    pub(crate) fn at(&mut self, lines: &[&'a str], start: usize) -> Option<Export<'a>> {
         let name = export_name(lines.get(start)?)?;
         for text in lines.get(self.next..start)? {
             self.lexer.finish(text.as_bytes());
         }
         self.next = start;
-        if self.lexer.open.is_some() {
+        if self.lexer.outside_code() {
             return Some(Export {
                 name: None,
                 end: start,
@@ -37,7 +47,7 @@ impl Exports {
         for (i, text) in lines.iter().enumerate().skip(start) {
             // Semicolon-free overloads cannot borrow another function's body.
             if i > start
-                && self.lexer.open.is_none()
+                && !self.lexer.outside_code()
                 && (export_name(text).is_some()
                     || depth == 0
                         && signature.nested.is_empty()
@@ -161,16 +171,22 @@ impl Signature {
 }
 
 #[derive(Default)]
-struct Lexer {
+struct Lexer<'a> {
     // Block comments and quoted text can span physical lines.
     open: Option<u8>,
     pattern_allowed: bool,
+    after_dot: bool,
+    jsx: Option<jsx::Markup<'a>>,
     // A failed search exhausted this line. Don't rescan the same suffix
     // for each escaped quote in JSX text or slash in an open class.
     unmatched: Vec<u8>,
 }
 
-impl Lexer {
+impl Lexer<'_> {
+    fn outside_code(&self) -> bool {
+        self.open.is_some() || self.jsx.as_ref().is_some_and(jsx::Markup::outside_code)
+    }
+
     fn finish(&mut self, mut line: &[u8]) {
         while self.token(&mut line).is_some() {}
     }
@@ -200,6 +216,13 @@ impl Lexer {
                 continue;
             }
             if ch.is_ascii_whitespace() {
+                continue;
+            }
+            if let Some(jsx) = &mut self.jsx
+                && jsx.skip(ch, tail, self.pattern_allowed)
+            {
+                self.pattern_allowed = false;
+                self.after_dot = false;
                 continue;
             }
             if ch == b'/' {
@@ -236,7 +259,12 @@ impl Lexer {
                 self.open = Some(ch);
                 continue;
             }
-            let n = if ch == b'=' && tail.starts_with(b">") {
+            let n = if source.starts_with(b"...") {
+                3
+            } else if source.starts_with(b"=>")
+                || source.starts_with(b"++")
+                || source.starts_with(b"--")
+            {
                 2
             } else {
                 source
@@ -247,30 +275,58 @@ impl Lexer {
             };
             let (token, rest) = source.split_at_checked(n)?;
             *input = rest;
-            // Prefix negation preserves an expression introducer. A TS
-            // postfix non-null assertion preserves the preceding value.
-            self.pattern_allowed = token == b"!" && self.pattern_allowed
-                || matches!(
-                    token,
-                    b"=" | b"("
-                        | b":"
-                        | b","
-                        | b"["
-                        | b"{"
-                        | b"?"
-                        | b";"
-                        | b"&"
-                        | b"|"
-                        | b"=>"
-                        | b"return"
-                        | b"case"
-                        | b"throw"
-                );
+            // Treat "readonly" after a property access as a member name.
+            let member =
+                self.after_dot && (ch.is_ascii_alphabetic() || matches!(ch, b'_' | b'$' | 128..));
+            self.after_dot = token == b".";
+            let token = if member { b"member".as_slice() } else { token };
+            // Prefix negation and increment preserve an expression start.
+            // TS postfix assertions and postfix increments preserve a value.
+            if !matches!(token, b"!" | b"++" | b"--") {
+                self.pattern_allowed = starts_expression(token);
+            }
             return Some(token);
         }
         self.unmatched.clear();
         None
     }
+}
+
+fn starts_expression(token: &[u8]) -> bool {
+    matches!(
+        token,
+        b"=" | b"("
+            | b":"
+            | b","
+            | b"["
+            | b"{"
+            | b"?"
+            | b";"
+            | b"&"
+            | b"|"
+            | b"=>"
+            | b"..."
+            | b"+"
+            | b"-"
+            | b"*"
+            | b"/"
+            | b"%"
+            | b"^"
+            | b"~"
+            | b"<"
+            | b">"
+            | b"return"
+            | b"case"
+            | b"throw"
+            | b"yield"
+            | b"void"
+            | b"typeof"
+            | b"await"
+            | b"delete"
+            | b"instanceof"
+            | b"in"
+            | b"new"
+    )
 }
 
 fn ends_or_continues(quote: u8, line: &[u8]) -> bool {

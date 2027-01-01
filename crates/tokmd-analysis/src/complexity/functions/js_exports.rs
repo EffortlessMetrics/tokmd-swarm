@@ -229,3 +229,102 @@ fn repeated_jsx_apostrophes_and_continued_strings_keep_their_boundaries() {
     );
     check("JSX", &body, &[("Banner", 1, 1), ("sample", 2, 5)]);
 }
+
+#[test]
+fn patterns_follow_prefix_operators_and_yield() {
+    check(
+        "JavaScript",
+        "export function* flags(s) {\n  yield !/[{]/.test(s);\n}\nfunction keep() { return 1; }",
+        &[("flags", 1, 3), ("keep", 4, 4)],
+    );
+    for prefix in [
+        "+!", "-!", "~!", "void !", "typeof !", "await !", "1 * !", "1 / !", "1 % !", "1 ^ !",
+        "0 < !", "0 > !", "1 << !", "1 >> !",
+    ] {
+        let body = format!(
+            "export async function sample(s: string) {{\n  return {prefix}/[{{]/.test(s);\n}}\nfunction keep() {{ return 1; }}"
+        );
+        check("TypeScript", &body, &[("sample", 1, 3), ("keep", 4, 4)]);
+    }
+}
+
+#[test]
+fn type_keywords_can_be_property_names() {
+    for key in ["readonly", "is", "extends", "keyof"] {
+        let body = format!(
+            "const flags = {{ {key}: true }};\nexport function get(): typeof flags.{key} {{ return flags.{key}; }}\nfunction keep() {{ return 1; }}"
+        );
+        check("TypeScript", &body, &[("get", 2, 2), ("keep", 3, 3)]);
+    }
+}
+
+#[test]
+fn jsx_text_is_neither_a_comment_nor_a_literal_in_code() {
+    for child in [
+        "<b>https://example.org</b>",
+        "<b>// text</b>",
+        "<b>/* text</b>",
+        "<>Don't <b/> // text</>",
+        "<b>{name} https://example.org</b>",
+        "<b title={name}>{name ? <i>// child</i> : null}</b>",
+        "<b>{name /* } */} // text</b>",
+    ] {
+        let body = format!(
+            "export function Link(name: string) {{ return {child}; }}\nfunction keep() {{ return 1; }}"
+        );
+        check("TSX", &body, &[("Link", 1, 1), ("keep", 2, 2)]);
+    }
+    check(
+        "JSX",
+        "export function App() {\n  return <b>\n    https://example.org</b>; }\nfunction keep() {}",
+        &[("App", 1, 3), ("keep", 4, 4)],
+    );
+}
+
+#[test]
+fn postfix_division_tags_and_actual_comments_remain_distinct() {
+    for value in ["n!", "n++", "n--", "(n!)!", "n!!", "({ n }).n!", "n"] {
+        let body = format!(
+            "export function half(n: number) {{ return {value} / 2; }} // }}\nfunction keep() {{ return 1; }}"
+        );
+        check("TypeScript", &body, &[("half", 1, 1), ("keep", 2, 2)]);
+    }
+    check(
+        "TypeScript",
+        "export function cast(x: unknown) { return <string>x; }\nexport function where(n: number) {\n  switch(n) { case 1: // }\n    return 1; }\n  return 2;\n}",
+        &[("cast", 1, 1), ("where", 2, 6)],
+    );
+    check(
+        "TSX",
+        "export function map() { return <T,>(x: T) => x; }\nfunction keep() { return 1; }",
+        &[("map", 1, 1), ("keep", 2, 2)],
+    );
+}
+
+#[test]
+fn tsx_generic_signatures_do_not_open_a_tag() {
+    check(
+        "TSX",
+        "export function apply(fn: <T>(x: T) => T) { return fn(1); }\nfunction keep() {}",
+        &[("apply", 1, 1), ("keep", 2, 2)],
+    );
+    check(
+        "TSX",
+        "type Identity = <T>(value: T) => T;\nexport function identity(value: Identity) { return value; }",
+        &[("identity", 2, 2)],
+    );
+}
+
+#[test]
+fn tsx_component_type_parameters_do_not_end_a_tag() {
+    check(
+        "TSX",
+        "export function Choice() { return <Select<string> value=\"one\" />; }\nfunction keep() {}",
+        &[("Choice", 1, 1), ("keep", 2, 2)],
+    );
+    check(
+        "TSX",
+        "export function App() { return <b><Select<string> value=\"one\" /> // text</b>; }\nfunction keep() {}",
+        &[("App", 1, 1), ("keep", 2, 2)],
+    );
+}

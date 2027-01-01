@@ -17,7 +17,7 @@ pub(super) fn count_functions(lang: &str, text: &str) -> (usize, usize, usize) {
     let lines = source.lines();
     let (count, max_len) = match lang {
         "rust" => return count_rust_functions(&lines),
-        "javascript" | "typescript" => count_js_functions(&lines),
+        "javascript" | "typescript" | "jsx" | "tsx" => count_js_functions(&lines, lang),
         "python" => count_python_functions(&lines),
         "go" => count_go_functions(&lines),
         "c" | "c++" | "java" | "c#" | "php" => count_c_style_functions(&lines),
@@ -27,14 +27,14 @@ pub(super) fn count_functions(lang: &str, text: &str) -> (usize, usize, usize) {
     (count, max_len, 0)
 }
 
-fn count_js_functions(lines: &[&str]) -> (usize, usize) {
+fn count_js_functions(lines: &[&str], language: &str) -> (usize, usize) {
     let mut count = 0;
     let mut max_len = 0;
     let mut in_fn = false;
     let mut fn_start = 0;
     let mut brace_depth = 0usize;
     let mut resume = 0;
-    let mut exports = Exports::default();
+    let mut exports = Exports::new(language, lines);
 
     for (i, line) in lines.iter().enumerate() {
         if i < resume {

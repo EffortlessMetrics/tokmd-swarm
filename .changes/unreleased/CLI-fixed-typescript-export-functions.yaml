@@ -1,3 +1,3 @@
 component: CLI
 kind: fixed
-body: "Count named JavaScript and TypeScript function exports with bodies, skip overload signatures, and preserve implementation bounds through typed return values and division. Include JSX and TSX files in complexity analysis."
+body: "Count named JavaScript and TypeScript function exports with bodies, skip overload signatures and keep function boundaries through typed returns and regular expressions. Include JSX and TSX files without reading text such as URLs as code comments."

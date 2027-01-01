@@ -7,7 +7,7 @@ pub(super) fn estimate_cyclomatic(lang: &str, text: &str) -> usize {
 
     let keywords: &[&str] = match super::map_language_for_complexity(lang) {
         "rust" => return rust_file_estimate(text),
-        "javascript" | "typescript" => {
+        "javascript" | "typescript" | "jsx" | "tsx" => {
             &["if ", "case ", "while ", "for ", "?", "&&", "||", "catch "]
         }
         "python" => &["if ", "elif ", "while ", "for ", "except ", " and ", " or "],

@@ -4,8 +4,11 @@
 pub(super) fn map_language_for_complexity(lang: &str) -> &str {
     match lang.to_lowercase().as_str() {
         "rust" => "rust",
-        "javascript" | "jsx" => "javascript",
-        "typescript" | "tsx" => "typescript",
+        "javascript" => "javascript",
+        "typescript" => "typescript",
+        // Preserve the markup dialect for the JS-family span detector.
+        "jsx" => "jsx",
+        "tsx" => "tsx",
         "python" => "python",
         "go" => "go",
         "c" => "c",
