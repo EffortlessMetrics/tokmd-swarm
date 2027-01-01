@@ -484,19 +484,17 @@ mod tests {
         for expected in ["bindNative", "loadPlugin", "RuntimeBridge", "main"] {
             assert!(symbol_names.contains(&expected), "{expected}");
         }
+        let imports = value
+            .get("imports")
+            .and_then(Value::as_array)
+            .context("missing imports")?;
         assert!(
-            value
-                .get("imports")
-                .and_then(|v| v.as_array())
-                .context("missing imports")?
+            imports
                 .iter()
                 .any(|entry| entry["module"] == "bun:ffi" && entry["dynamic"] == false)
         );
         assert!(
-            value
-                .get("imports")
-                .and_then(|v| v.as_array())
-                .context("missing imports")?
+            imports
                 .iter()
                 .any(|entry| entry["kind"] == "dynamic" && entry["dynamic"] == true)
         );
@@ -516,38 +514,22 @@ mod tests {
                 .iter()
                 .any(|entry| entry["callee"] == "Bun.serve")
         );
+        let risk_seams = value
+            .get("risk_seams")
+            .and_then(Value::as_array)
+            .context("missing risk_seams")?;
+        assert!(risk_seams.iter().any(|entry| entry["kind"] == "risky_cast"));
         assert!(
-            value
-                .get("risk_seams")
-                .and_then(|v| v.as_array())
-                .context("missing risk_seams")?
-                .iter()
-                .any(|entry| entry["kind"] == "risky_cast")
-        );
-        assert!(
-            value
-                .get("risk_seams")
-                .and_then(|v| v.as_array())
-                .context("missing risk_seams")?
+            risk_seams
                 .iter()
                 .any(|entry| entry["kind"] == "dynamic_import")
         );
         assert!(
-            value
-                .get("risk_seams")
-                .and_then(|v| v.as_array())
-                .context("missing risk_seams")?
+            risk_seams
                 .iter()
                 .any(|entry| entry["kind"] == "native_boundary_hint")
         );
-        assert!(
-            value
-                .get("risk_seams")
-                .and_then(|v| v.as_array())
-                .context("missing risk_seams")?
-                .iter()
-                .any(|entry| entry["kind"] == "entrypoint")
-        );
+        assert!(risk_seams.iter().any(|entry| entry["kind"] == "entrypoint"));
         Ok(())
     }
 

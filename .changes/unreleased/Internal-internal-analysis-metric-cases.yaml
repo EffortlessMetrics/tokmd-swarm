@@ -1,3 +1,3 @@
 component: Internal
 kind: internal
-body: "Check debt fields fallibly and verify receipt types, byte limits and similarity pairs for supported inputs."
+body: "Check debt fields and syntax facts with fallible lookups, and verify receipt types, byte limits and similarity pairs."
