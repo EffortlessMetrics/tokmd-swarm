@@ -4,6 +4,7 @@
 //! regardless of specific input values.
 
 use crate::maintainability::compute_maintainability_index;
+use anyhow::Context;
 use proptest::prelude::*;
 
 // ---------------------------------------------------------------------------
@@ -11,17 +12,17 @@ use proptest::prelude::*;
 // ---------------------------------------------------------------------------
 
 #[test]
-fn cc_contribution_is_linear() {
+fn cc_contribution_is_linear() -> anyhow::Result<()> {
     // Doubling CC should double its contribution (0.23 * CC)
     // Score(CC=10) - Score(CC=20) ≈ Score(CC=20) - Score(CC=30)
     let s10 = compute_maintainability_index(10.0, 100.0, None)
-        .unwrap()
+        .context("missing maintainability index")?
         .score;
     let s20 = compute_maintainability_index(20.0, 100.0, None)
-        .unwrap()
+        .context("missing maintainability index")?
         .score;
     let s30 = compute_maintainability_index(30.0, 100.0, None)
-        .unwrap()
+        .context("missing maintainability index")?
         .score;
 
     let d1 = s10 - s20;
@@ -30,22 +31,24 @@ fn cc_contribution_is_linear() {
         (d1 - d2).abs() < 0.01,
         "CC contribution should be linear: d1={d1}, d2={d2}"
     );
+    Ok(())
 }
 
 #[test]
-fn cc_unit_step_equals_coefficient() {
+fn cc_unit_step_equals_coefficient() -> anyhow::Result<()> {
     // Each unit increase in CC reduces score by exactly 0.23
     let s1 = compute_maintainability_index(50.0, 200.0, None)
-        .unwrap()
+        .context("missing maintainability index")?
         .score;
     let s2 = compute_maintainability_index(51.0, 200.0, None)
-        .unwrap()
+        .context("missing maintainability index")?
         .score;
     let diff = s1 - s2;
     assert!(
         (diff - 0.23).abs() < 0.01,
         "expected 0.23 drop per CC unit, got {diff}"
     );
+    Ok(())
 }
 
 // ---------------------------------------------------------------------------
@@ -53,41 +56,43 @@ fn cc_unit_step_equals_coefficient() {
 // ---------------------------------------------------------------------------
 
 #[test]
-fn loc_doubling_has_constant_score_drop() {
+fn loc_doubling_has_constant_score_drop() -> anyhow::Result<()> {
     // ln(2*LOC) - ln(LOC) = ln(2) ≈ 0.693
     // So score drop for doubling LOC is 16.2 * ln(2) ≈ 11.23
     let expected_drop = 16.2 * 2.0_f64.ln();
 
     let s100 = compute_maintainability_index(10.0, 100.0, None)
-        .unwrap()
+        .context("missing maintainability index")?
         .score;
     let s200 = compute_maintainability_index(10.0, 200.0, None)
-        .unwrap()
+        .context("missing maintainability index")?
         .score;
     let diff = s100 - s200;
     assert!(
         (diff - expected_drop).abs() < 0.1,
         "expected ~{expected_drop} drop for LOC doubling, got {diff}"
     );
+    Ok(())
 }
 
 #[test]
-fn loc_10x_increase_has_constant_score_drop() {
+fn loc_10x_increase_has_constant_score_drop() -> anyhow::Result<()> {
     // ln(10*LOC) - ln(LOC) = ln(10) ≈ 2.302
     // Score drop = 16.2 * ln(10) ≈ 37.30
     let expected_drop = 16.2 * 10.0_f64.ln();
 
     let s10 = compute_maintainability_index(5.0, 10.0, None)
-        .unwrap()
+        .context("missing maintainability index")?
         .score;
     let s100 = compute_maintainability_index(5.0, 100.0, None)
-        .unwrap()
+        .context("missing maintainability index")?
         .score;
     let diff = s10 - s100;
     assert!(
         (diff - expected_drop).abs() < 0.5,
         "expected ~{expected_drop} drop for 10x LOC, got {diff}"
     );
+    Ok(())
 }
 
 // ---------------------------------------------------------------------------
@@ -95,22 +100,23 @@ fn loc_10x_increase_has_constant_score_drop() {
 // ---------------------------------------------------------------------------
 
 #[test]
-fn volume_doubling_has_constant_score_drop() {
+fn volume_doubling_has_constant_score_drop() -> anyhow::Result<()> {
     // ln(2*V) - ln(V) = ln(2) ≈ 0.693
     // Score drop = 5.2 * ln(2) ≈ 3.60
     let expected_drop = 5.2 * 2.0_f64.ln();
 
     let s1 = compute_maintainability_index(10.0, 100.0, Some(100.0))
-        .unwrap()
+        .context("missing maintainability index")?
         .score;
     let s2 = compute_maintainability_index(10.0, 100.0, Some(200.0))
-        .unwrap()
+        .context("missing maintainability index")?
         .score;
     let diff = s1 - s2;
     assert!(
         (diff - expected_drop).abs() < 0.1,
         "expected ~{expected_drop} drop for volume doubling, got {diff}"
     );
+    Ok(())
 }
 
 // ---------------------------------------------------------------------------
@@ -118,20 +124,20 @@ fn volume_doubling_has_constant_score_drop() {
 // ---------------------------------------------------------------------------
 
 #[test]
-fn terms_are_additive() {
+fn terms_are_additive() -> anyhow::Result<()> {
     // Score(CC=a, LOC=L) - Score(CC=b, LOC=L)
     // should equal Score(CC=a, LOC=M) - Score(CC=b, LOC=M) for any L, M
     let s_a_l = compute_maintainability_index(10.0, 100.0, None)
-        .unwrap()
+        .context("missing maintainability index")?
         .score;
     let s_b_l = compute_maintainability_index(20.0, 100.0, None)
-        .unwrap()
+        .context("missing maintainability index")?
         .score;
     let s_a_m = compute_maintainability_index(10.0, 500.0, None)
-        .unwrap()
+        .context("missing maintainability index")?
         .score;
     let s_b_m = compute_maintainability_index(20.0, 500.0, None)
-        .unwrap()
+        .context("missing maintainability index")?
         .score;
 
     let diff_l = s_a_l - s_b_l;
@@ -140,22 +146,23 @@ fn terms_are_additive() {
         (diff_l - diff_m).abs() < 0.01,
         "CC contribution should be independent of LOC: diff_l={diff_l}, diff_m={diff_m}"
     );
+    Ok(())
 }
 
 #[test]
-fn halstead_and_cc_terms_independent() {
+fn halstead_and_cc_terms_independent() -> anyhow::Result<()> {
     // Changing Halstead volume should produce the same delta regardless of CC
     let s1_cc10 = compute_maintainability_index(10.0, 100.0, Some(100.0))
-        .unwrap()
+        .context("missing maintainability index")?
         .score;
     let s2_cc10 = compute_maintainability_index(10.0, 100.0, Some(200.0))
-        .unwrap()
+        .context("missing maintainability index")?
         .score;
     let s1_cc30 = compute_maintainability_index(30.0, 100.0, Some(100.0))
-        .unwrap()
+        .context("missing maintainability index")?
         .score;
     let s2_cc30 = compute_maintainability_index(30.0, 100.0, Some(200.0))
-        .unwrap()
+        .context("missing maintainability index")?
         .score;
 
     let delta_cc10 = s1_cc10 - s2_cc10;
@@ -164,6 +171,7 @@ fn halstead_and_cc_terms_independent() {
         (delta_cc10 - delta_cc30).abs() < 0.01,
         "Halstead delta should be independent of CC"
     );
+    Ok(())
 }
 
 // ---------------------------------------------------------------------------
@@ -171,15 +179,15 @@ fn halstead_and_cc_terms_independent() {
 // ---------------------------------------------------------------------------
 
 #[test]
-fn strictly_monotone_decreasing_in_cc() {
+fn strictly_monotone_decreasing_in_cc() -> anyhow::Result<()> {
     let scores: Vec<f64> = (0..20)
         .map(|i| {
             let cc = i as f64 * 10.0;
-            compute_maintainability_index(cc, 100.0, None)
-                .unwrap()
-                .score
+            Ok(compute_maintainability_index(cc, 100.0, None)
+                .context("missing maintainability index")?
+                .score)
         })
-        .collect();
+        .collect::<anyhow::Result<_>>()?;
 
     for window in scores.windows(2) {
         assert!(
@@ -189,19 +197,20 @@ fn strictly_monotone_decreasing_in_cc() {
             window[1]
         );
     }
+    Ok(())
 }
 
 #[test]
-fn strictly_monotone_decreasing_in_loc() {
+fn strictly_monotone_decreasing_in_loc() -> anyhow::Result<()> {
     let locs = [1.0, 5.0, 10.0, 50.0, 100.0, 500.0, 1000.0, 5000.0];
     let scores: Vec<f64> = locs
         .iter()
         .map(|&loc| {
-            compute_maintainability_index(10.0, loc, None)
-                .unwrap()
-                .score
+            Ok(compute_maintainability_index(10.0, loc, None)
+                .context("missing maintainability index")?
+                .score)
         })
-        .collect();
+        .collect::<anyhow::Result<_>>()?;
 
     for window in scores.windows(2) {
         assert!(
@@ -211,19 +220,20 @@ fn strictly_monotone_decreasing_in_loc() {
             window[1]
         );
     }
+    Ok(())
 }
 
 #[test]
-fn strictly_monotone_decreasing_in_volume() {
+fn strictly_monotone_decreasing_in_volume() -> anyhow::Result<()> {
     let vols = [1.0, 10.0, 100.0, 500.0, 1000.0, 5000.0, 10000.0];
     let scores: Vec<f64> = vols
         .iter()
         .map(|&vol| {
-            compute_maintainability_index(10.0, 100.0, Some(vol))
-                .unwrap()
-                .score
+            Ok(compute_maintainability_index(10.0, 100.0, Some(vol))
+                .context("missing maintainability index")?
+                .score)
         })
-        .collect();
+        .collect::<anyhow::Result<_>>()?;
 
     for window in scores.windows(2) {
         assert!(
@@ -233,6 +243,7 @@ fn strictly_monotone_decreasing_in_volume() {
             window[1]
         );
     }
+    Ok(())
 }
 
 // ---------------------------------------------------------------------------
@@ -240,26 +251,24 @@ fn strictly_monotone_decreasing_in_volume() {
 // ---------------------------------------------------------------------------
 
 #[test]
-fn grade_never_improves_with_increasing_complexity() {
-    let grade_ord = |g: &str| -> u8 {
-        match g {
+fn grade_never_improves_with_increasing_complexity() -> anyhow::Result<()> {
+    let mut prev_grade_ord = u8::MAX;
+    for cc in (0..200).step_by(5) {
+        let mi = compute_maintainability_index(cc as f64, 100.0, None)
+            .context("missing maintainability index")?;
+        let g = match mi.grade.as_str() {
             "A" => 2,
             "B" => 1,
             "C" => 0,
-            _ => panic!("unexpected grade"),
-        }
-    };
-
-    let mut prev_grade_ord = u8::MAX;
-    for cc in (0..200).step_by(5) {
-        let mi = compute_maintainability_index(cc as f64, 100.0, None).unwrap();
-        let g = grade_ord(&mi.grade);
+            grade => anyhow::bail!("unexpected grade {grade}"),
+        };
         assert!(
             g <= prev_grade_ord,
             "grade should never improve as CC increases"
         );
         prev_grade_ord = g;
     }
+    Ok(())
 }
 
 // ---------------------------------------------------------------------------
@@ -273,8 +282,8 @@ proptest! {
         loc in 1.0f64..1e4,
         vol in 1.0f64..1e6,
     ) {
-        let simplified = compute_maintainability_index(cc, loc, None).unwrap();
-        let full = compute_maintainability_index(cc, loc, Some(vol)).unwrap();
+        let simplified = compute_maintainability_index(cc, loc, None).ok_or_else(|| TestCaseError::fail("missing maintainability index"))?;
+        let full = compute_maintainability_index(cc, loc, Some(vol)).ok_or_else(|| TestCaseError::fail("missing maintainability index"))?;
         // Since ln(vol) > 0 for vol > 1, full formula adds a negative term
         prop_assert!(full.score <= simplified.score,
             "full ({}) should be <= simplified ({})", full.score, simplified.score);
@@ -286,8 +295,8 @@ proptest! {
         cc2 in 0.0f64..500.0,
         loc in 1.0f64..1e4,
     ) {
-        let mi1 = compute_maintainability_index(cc1, loc, None).unwrap();
-        let mi2 = compute_maintainability_index(cc2, loc, None).unwrap();
+        let mi1 = compute_maintainability_index(cc1, loc, None).ok_or_else(|| TestCaseError::fail("missing maintainability index"))?;
+        let mi2 = compute_maintainability_index(cc2, loc, None).ok_or_else(|| TestCaseError::fail("missing maintainability index"))?;
         if cc1 < cc2 {
             prop_assert!(mi1.score >= mi2.score);
         } else if cc1 > cc2 {
@@ -304,8 +313,8 @@ proptest! {
         vol1 in 1.0f64..1e5,
         vol2 in 1.0f64..1e5,
     ) {
-        let mi1 = compute_maintainability_index(cc, loc, Some(vol1)).unwrap();
-        let mi2 = compute_maintainability_index(cc, loc, Some(vol2)).unwrap();
+        let mi1 = compute_maintainability_index(cc, loc, Some(vol1)).ok_or_else(|| TestCaseError::fail("missing maintainability index"))?;
+        let mi2 = compute_maintainability_index(cc, loc, Some(vol2)).ok_or_else(|| TestCaseError::fail("missing maintainability index"))?;
         if vol1 < vol2 {
             prop_assert!(mi1.score >= mi2.score,
                 "higher volume should yield lower score: V1={vol1} (score={}) vs V2={vol2} (score={})",
@@ -319,14 +328,12 @@ proptest! {
         loc in 1.0f64..1e5,
         vol in proptest::option::of(1.0f64..1e5),
     ) {
-        if let Some(mi) = compute_maintainability_index(cc, loc, vol) {
-            match mi.grade.as_str() {
-                "A" => prop_assert!(mi.score >= 85.0),
-                "B" => prop_assert!(mi.score >= 65.0 && mi.score < 85.0),
-                "C" => prop_assert!(mi.score < 65.0),
-                g => prop_assert!(false, "unexpected grade: {g}"),
-            }
-        }
+        let mi = compute_maintainability_index(cc, loc, vol)
+            .ok_or_else(|| TestCaseError::fail("missing index for positive LOC"))?;
+        let expected = if mi.score >= 85.0 { "A" } else if mi.score >= 65.0 { "B" } else { "C" };
+        prop_assert!(mi.score.is_finite() && mi.score >= 0.0);
+        prop_assert_eq!(mi.grade, expected);
+
     }
 
     #[test]
@@ -334,8 +341,8 @@ proptest! {
         cc in 0.0f64..499.0,
         loc in 1.0f64..1e4,
     ) {
-        let mi1 = compute_maintainability_index(cc, loc, None).unwrap();
-        let mi2 = compute_maintainability_index(cc + 1.0, loc, None).unwrap();
+        let mi1 = compute_maintainability_index(cc, loc, None).ok_or_else(|| TestCaseError::fail("missing maintainability index"))?;
+        let mi2 = compute_maintainability_index(cc + 1.0, loc, None).ok_or_else(|| TestCaseError::fail("missing maintainability index"))?;
         // Both scores are clamped to 0, so delta may be less when at floor
         if mi1.score > 0.0 && mi2.score > 0.0 {
             let delta = mi1.score - mi2.score;
@@ -349,8 +356,8 @@ proptest! {
         cc in 0.0f64..100.0,
         loc in 1.0f64..1e4,
     ) {
-        let none_vol = compute_maintainability_index(cc, loc, None).unwrap();
-        let zero_vol = compute_maintainability_index(cc, loc, Some(0.0)).unwrap();
+        let none_vol = compute_maintainability_index(cc, loc, None).ok_or_else(|| TestCaseError::fail("missing maintainability index"))?;
+        let zero_vol = compute_maintainability_index(cc, loc, Some(0.0)).ok_or_else(|| TestCaseError::fail("missing maintainability index"))?;
         prop_assert_eq!(none_vol.score, zero_vol.score,
             "None and Some(0.0) should yield same score");
     }
@@ -361,8 +368,8 @@ proptest! {
         loc in 1.0f64..1e4,
     ) {
         // ln(1) = 0, so full formula with V=1 should equal simplified
-        let simplified = compute_maintainability_index(cc, loc, None).unwrap();
-        let full = compute_maintainability_index(cc, loc, Some(1.0)).unwrap();
+        let simplified = compute_maintainability_index(cc, loc, None).ok_or_else(|| TestCaseError::fail("missing maintainability index"))?;
+        let full = compute_maintainability_index(cc, loc, Some(1.0)).ok_or_else(|| TestCaseError::fail("missing maintainability index"))?;
         prop_assert_eq!(simplified.score, full.score,
             "V=1 should give same score as simplified");
     }

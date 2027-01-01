@@ -460,6 +460,7 @@ mod tests {
         normalize_shadow_path, write_shadow_artifacts,
     };
     use crate::ast::AstLanguage;
+    use anyhow::Context;
 
     #[test]
     fn artifact_names_match_adr_contract() {
@@ -469,7 +470,7 @@ mod tests {
     }
 
     #[test]
-    fn builds_deterministic_shadow_artifacts_for_rust() {
+    fn builds_deterministic_shadow_artifacts_for_rust() -> anyhow::Result<()> {
         let heuristic = [ShadowLandmark::function("top_level", 1, 1)];
         let files = [
             ShadowFileInput {
@@ -486,7 +487,7 @@ mod tests {
             },
         ];
 
-        let artifacts = build_shadow_artifacts(&files).expect("shadow artifacts should build");
+        let artifacts = build_shadow_artifacts(&files).context("shadow artifacts should build")?;
 
         assert_eq!(artifacts.heuristic["schema"], "tokmd.ast_shadow.v1");
         assert_eq!(artifacts.heuristic["kind"], "heuristic");
@@ -511,10 +512,11 @@ mod tests {
         assert!(artifacts.heuristic.get("generated_at").is_none());
         assert!(artifacts.ast.get("generated_at").is_none());
         assert!(artifacts.diff.get("generated_at").is_none());
+        Ok(())
     }
 
     #[test]
-    fn diff_summary_counts_match_comparison_entries() {
+    fn diff_summary_counts_match_comparison_entries() -> anyhow::Result<()> {
         let heuristic = [ShadowLandmark::function("heuristic_only", 1, 1)];
         let files = [ShadowFileInput {
             path: "src/lib.rs",
@@ -523,7 +525,7 @@ mod tests {
             heuristic_landmarks: &heuristic,
         }];
 
-        let artifacts = build_shadow_artifacts(&files).expect("shadow artifacts should build");
+        let artifacts = build_shadow_artifacts(&files).context("shadow artifacts should build")?;
 
         assert_eq!(artifacts.diff["summary"]["files"], 1);
         assert_eq!(artifacts.diff["summary"]["matched"], 0);
@@ -532,25 +534,40 @@ mod tests {
         assert_eq!(artifacts.diff["summary"]["parse_degraded"], 0);
         assert_eq!(artifacts.diff["summary"]["unsupported"], 0);
         assert_eq!(
-            artifacts.diff["summary"]["heuristic_only"]
-                .as_u64()
-                .unwrap(),
-            artifacts.diff["files"][0]["heuristic_only"]
-                .as_array()
-                .unwrap()
+            artifacts
+                .diff
+                .pointer("/summary/heuristic_only")
+                .and_then(|v| v.as_u64())
+                .context("missing heuristic_only count")?,
+            artifacts
+                .diff
+                .get("files")
+                .and_then(|items| items.get(0))
+                .and_then(|item| item.get("heuristic_only"))
+                .and_then(|v| v.as_array())
+                .context("missing heuristic_only list")?
                 .len() as u64
         );
         assert_eq!(
-            artifacts.diff["summary"]["ast_only"].as_u64().unwrap(),
-            artifacts.diff["files"][0]["ast_only"]
-                .as_array()
-                .unwrap()
+            artifacts
+                .diff
+                .pointer("/summary/ast_only")
+                .and_then(|v| v.as_u64())
+                .context("missing ast_only count")?,
+            artifacts
+                .diff
+                .get("files")
+                .and_then(|items| items.get(0))
+                .and_then(|item| item.get("ast_only"))
+                .and_then(|v| v.as_array())
+                .context("missing ast_only list")?
                 .len() as u64
         );
+        Ok(())
     }
 
     #[test]
-    fn marks_parse_degraded_files_without_claiming_failure() {
+    fn marks_parse_degraded_files_without_claiming_failure() -> anyhow::Result<()> {
         let files = [ShadowFileInput {
             path: "src/lib.rs",
             language: AstLanguage::Rust,
@@ -558,12 +575,13 @@ mod tests {
             heuristic_landmarks: &[],
         }];
 
-        let artifacts = build_shadow_artifacts(&files).expect("Tree-sitter should recover");
+        let artifacts = build_shadow_artifacts(&files).context("Tree-sitter should recover")?;
 
         assert_eq!(artifacts.ast["files"][0]["has_error"], true);
         assert_eq!(artifacts.diff["files"][0]["status"], "parse_degraded");
         assert_eq!(artifacts.diff["files"][0]["parse_degraded"], true);
         assert_eq!(artifacts.diff["summary"]["parse_degraded"], 1);
+        Ok(())
     }
 
     #[test]
@@ -590,29 +608,48 @@ mod tests {
     }
 
     #[test]
-    fn writes_shadow_artifacts_to_expected_names() {
-        let temp = tempfile::tempdir().expect("tempdir should be created");
+    fn writes_shadow_artifacts_to_expected_names() -> anyhow::Result<()> {
+        let temp = tempfile::tempdir().context("tempdir should be created")?;
         let files = [ShadowFileInput {
             path: "src/lib.rs",
             language: AstLanguage::Rust,
             source: "fn top_level() {}\n",
             heuristic_landmarks: &[],
         }];
-        let artifacts = build_shadow_artifacts(&files).expect("shadow artifacts should build");
+        let artifacts = build_shadow_artifacts(&files).context("shadow artifacts should build")?;
 
         let paths =
-            write_shadow_artifacts(temp.path(), &artifacts).expect("artifacts should write");
+            write_shadow_artifacts(temp.path(), &artifacts).context("artifacts should write")?;
 
-        assert_eq!(paths.heuristic.file_name().unwrap(), HEURISTIC_ARTIFACT);
-        assert_eq!(paths.ast.file_name().unwrap(), AST_ARTIFACT);
-        assert_eq!(paths.diff.file_name().unwrap(), DIFF_ARTIFACT);
+        assert_eq!(
+            paths
+                .heuristic
+                .file_name()
+                .context("missing artifact file name")?,
+            HEURISTIC_ARTIFACT
+        );
+        assert_eq!(
+            paths
+                .ast
+                .file_name()
+                .context("missing artifact file name")?,
+            AST_ARTIFACT
+        );
+        assert_eq!(
+            paths
+                .diff
+                .file_name()
+                .context("missing artifact file name")?,
+            DIFF_ARTIFACT
+        );
         assert!(paths.heuristic.exists());
         assert!(paths.ast.exists());
         assert!(paths.diff.exists());
 
-        let ast = std::fs::read_to_string(paths.ast).expect("ast artifact should be readable");
+        let ast = std::fs::read_to_string(paths.ast).context("ast artifact should be readable")?;
         assert!(ast.contains("\"schema\": \"tokmd.ast_shadow.v1\""));
         assert!(ast.ends_with('\n'));
+        Ok(())
     }
 
     #[test]

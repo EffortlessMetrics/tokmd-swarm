@@ -5,6 +5,7 @@
 //! technical debt, and property-based invariants.
 
 use crate::complexity::{build_complexity_report, generate_complexity_histogram};
+use anyhow::Context;
 use std::io::Write;
 use tempfile::TempDir;
 use tokmd_analysis_types::AnalysisLimits;
@@ -67,13 +68,14 @@ fn default_limits() -> AnalysisLimits {
     }
 }
 
-fn write_file(dir: &TempDir, path: &str, content: &str) {
+fn write_file(dir: &TempDir, path: &str, content: &str) -> std::io::Result<()> {
     let full = dir.path().join(path);
     if let Some(parent) = full.parent() {
-        std::fs::create_dir_all(parent).unwrap();
+        std::fs::create_dir_all(parent)?;
     }
-    let mut f = std::fs::File::create(&full).unwrap();
-    f.write_all(content.as_bytes()).unwrap();
+    let mut f = std::fs::File::create(&full)?;
+    f.write_all(content.as_bytes())?;
+    Ok(())
 }
 
 // ── Histogram tests ─────────────────────────────────────────────
@@ -170,61 +172,61 @@ mod report {
     use std::path::PathBuf;
 
     #[test]
-    fn empty_export_yields_zero_aggregates() {
-        let dir = TempDir::new().unwrap();
+    fn empty_export_yields_zero_aggregates() -> anyhow::Result<()> {
+        let dir = TempDir::new()?;
         let data = export(vec![]);
         let files: Vec<PathBuf> = vec![];
-        let r =
-            build_complexity_report(dir.path(), &files, &data, &default_limits(), false).unwrap();
+        let r = build_complexity_report(dir.path(), &files, &data, &default_limits(), false)?;
         assert_eq!(r.total_functions, 0);
         assert_eq!(r.max_cyclomatic, 0);
         assert_eq!(r.high_risk_files, 0);
         assert!(r.files.is_empty());
+        Ok(())
     }
 
     #[test]
-    fn single_rust_file_detected() {
-        let dir = TempDir::new().unwrap();
+    fn single_rust_file_detected() -> anyhow::Result<()> {
+        let dir = TempDir::new()?;
         let code = "fn main() {\n    println!(\"hello\");\n}\n";
-        write_file(&dir, "src/main.rs", code);
+        write_file(&dir, "src/main.rs", code)?;
         let data = export(vec![make_row("src/main.rs", "Rust", 3, code.len())]);
         let files = vec![PathBuf::from("src/main.rs")];
-        let r =
-            build_complexity_report(dir.path(), &files, &data, &default_limits(), false).unwrap();
+        let r = build_complexity_report(dir.path(), &files, &data, &default_limits(), false)?;
         assert_eq!(r.files.len(), 1);
         assert!(r.total_functions >= 1);
+        Ok(())
     }
 
     #[test]
-    fn unsupported_language_skipped() {
-        let dir = TempDir::new().unwrap();
-        write_file(&dir, "data.json", "{\"key\": \"value\"}");
+    fn unsupported_language_skipped() -> anyhow::Result<()> {
+        let dir = TempDir::new()?;
+        write_file(&dir, "data.json", "{\"key\": \"value\"}")?;
         let data = export(vec![make_row("data.json", "JSON", 1, 18)]);
         let files = vec![PathBuf::from("data.json")];
-        let r =
-            build_complexity_report(dir.path(), &files, &data, &default_limits(), false).unwrap();
+        let r = build_complexity_report(dir.path(), &files, &data, &default_limits(), false)?;
         assert!(r.files.is_empty());
+        Ok(())
     }
 
     #[test]
-    fn multiple_functions_counted() {
-        let dir = TempDir::new().unwrap();
+    fn multiple_functions_counted() -> anyhow::Result<()> {
+        let dir = TempDir::new()?;
         let code = "fn foo() {\n    let x = 1;\n}\n\nfn bar() {\n    let y = 2;\n}\n\nfn baz() {\n    let z = 3;\n}\n";
-        write_file(&dir, "src/lib.rs", code);
+        write_file(&dir, "src/lib.rs", code)?;
         let data = export(vec![make_row("src/lib.rs", "Rust", 9, code.len())]);
         let files = vec![PathBuf::from("src/lib.rs")];
-        let r =
-            build_complexity_report(dir.path(), &files, &data, &default_limits(), false).unwrap();
+        let r = build_complexity_report(dir.path(), &files, &data, &default_limits(), false)?;
         assert!(r.total_functions >= 3);
+        Ok(())
     }
 
     #[test]
-    fn cyclomatic_increases_with_branches() {
-        let dir = TempDir::new().unwrap();
+    fn cyclomatic_increases_with_branches() -> anyhow::Result<()> {
+        let dir = TempDir::new()?;
         let simple = "fn simple() {\n    let x = 1;\n}\n";
         let complex = "fn complex() {\n    if true {\n        if false {\n            for i in 0..10 {\n                while true {\n                    match x {\n                        _ => {}\n                    }\n                }\n            }\n        }\n    }\n}\n";
-        write_file(&dir, "src/simple.rs", simple);
-        write_file(&dir, "src/complex.rs", complex);
+        write_file(&dir, "src/simple.rs", simple)?;
+        write_file(&dir, "src/complex.rs", complex)?;
 
         let data = export(vec![
             make_row("src/simple.rs", "Rust", 3, simple.len()),
@@ -234,134 +236,150 @@ mod report {
             PathBuf::from("src/simple.rs"),
             PathBuf::from("src/complex.rs"),
         ];
-        let r =
-            build_complexity_report(dir.path(), &files, &data, &default_limits(), false).unwrap();
+        let r = build_complexity_report(dir.path(), &files, &data, &default_limits(), false)?;
         assert!(r.files.len() >= 2);
 
-        let simple_fc = r.files.iter().find(|f| f.path.contains("simple")).unwrap();
-        let complex_fc = r.files.iter().find(|f| f.path.contains("complex")).unwrap();
+        let simple_fc = r
+            .files
+            .iter()
+            .find(|f| f.path.contains("simple"))
+            .context("missing simple")?;
+        let complex_fc = r
+            .files
+            .iter()
+            .find(|f| f.path.contains("complex"))
+            .context("missing complex")?;
         assert!(complex_fc.cyclomatic_complexity > simple_fc.cyclomatic_complexity);
+        Ok(())
     }
 
     #[test]
-    fn detail_functions_flag_populates_functions() {
-        let dir = TempDir::new().unwrap();
+    fn detail_functions_flag_populates_functions() -> anyhow::Result<()> {
+        let dir = TempDir::new()?;
         let code = "fn alpha() {\n    let a = 1;\n}\n\nfn beta() {\n    let b = 2;\n}\n";
-        write_file(&dir, "src/lib.rs", code);
+        write_file(&dir, "src/lib.rs", code)?;
         let data = export(vec![make_row("src/lib.rs", "Rust", 6, code.len())]);
         let files = vec![PathBuf::from("src/lib.rs")];
-        let r =
-            build_complexity_report(dir.path(), &files, &data, &default_limits(), true).unwrap();
+        let r = build_complexity_report(dir.path(), &files, &data, &default_limits(), true)?;
         assert!(r.files[0].functions.is_some());
-        let funcs = r.files[0].functions.as_ref().unwrap();
+        let funcs = r
+            .files
+            .first()
+            .context("missing file")?
+            .functions
+            .as_ref()
+            .context("missing function detail")?;
         assert!(funcs.len() >= 2);
+        Ok(())
     }
 
     #[test]
-    fn detail_functions_off_returns_none() {
-        let dir = TempDir::new().unwrap();
+    fn detail_functions_off_returns_none() -> anyhow::Result<()> {
+        let dir = TempDir::new()?;
         let code = "fn foo() {\n    let x = 1;\n}\n";
-        write_file(&dir, "src/lib.rs", code);
+        write_file(&dir, "src/lib.rs", code)?;
         let data = export(vec![make_row("src/lib.rs", "Rust", 3, code.len())]);
         let files = vec![PathBuf::from("src/lib.rs")];
-        let r =
-            build_complexity_report(dir.path(), &files, &data, &default_limits(), false).unwrap();
+        let r = build_complexity_report(dir.path(), &files, &data, &default_limits(), false)?;
         assert!(r.files[0].functions.is_none());
+        Ok(())
     }
 
     #[test]
-    fn javascript_file_analyzed() {
-        let dir = TempDir::new().unwrap();
+    fn javascript_file_analyzed() -> anyhow::Result<()> {
+        let dir = TempDir::new()?;
         let code = "function greet() {\n    console.log('hi');\n}\n";
-        write_file(&dir, "src/app.js", code);
+        write_file(&dir, "src/app.js", code)?;
         let data = export(vec![make_row("src/app.js", "JavaScript", 3, code.len())]);
         let files = vec![PathBuf::from("src/app.js")];
-        let r =
-            build_complexity_report(dir.path(), &files, &data, &default_limits(), false).unwrap();
+        let r = build_complexity_report(dir.path(), &files, &data, &default_limits(), false)?;
         assert_eq!(r.files.len(), 1);
+        Ok(())
     }
 
     #[test]
-    fn python_file_analyzed() {
-        let dir = TempDir::new().unwrap();
+    fn python_file_analyzed() -> anyhow::Result<()> {
+        let dir = TempDir::new()?;
         let code = "def hello():\n    print('hello')\n\ndef world():\n    print('world')\n";
-        write_file(&dir, "src/app.py", code);
+        write_file(&dir, "src/app.py", code)?;
         let data = export(vec![make_row("src/app.py", "Python", 4, code.len())]);
         let files = vec![PathBuf::from("src/app.py")];
-        let r =
-            build_complexity_report(dir.path(), &files, &data, &default_limits(), false).unwrap();
+        let r = build_complexity_report(dir.path(), &files, &data, &default_limits(), false)?;
         assert!(!r.files.is_empty());
         assert!(r.total_functions >= 2);
+        Ok(())
     }
 
     #[test]
-    fn go_file_analyzed() {
-        let dir = TempDir::new().unwrap();
+    fn go_file_analyzed() -> anyhow::Result<()> {
+        let dir = TempDir::new()?;
         let code = "package main\n\nfunc main() {\n    fmt.Println(\"hello\")\n}\n";
-        write_file(&dir, "main.go", code);
+        write_file(&dir, "main.go", code)?;
         let data = export(vec![make_row("main.go", "Go", 5, code.len())]);
         let files = vec![PathBuf::from("main.go")];
-        let r =
-            build_complexity_report(dir.path(), &files, &data, &default_limits(), false).unwrap();
+        let r = build_complexity_report(dir.path(), &files, &data, &default_limits(), false)?;
         assert!(!r.files.is_empty());
+        Ok(())
     }
 
     #[test]
-    fn files_sorted_by_cyclomatic_desc() {
-        let dir = TempDir::new().unwrap();
+    fn files_sorted_by_cyclomatic_desc() -> anyhow::Result<()> {
+        let dir = TempDir::new()?;
         let low = "fn low() {\n    let x = 1;\n}\n";
         let high = "fn high() {\n    if true {\n        if false {\n            for _ in 0..10 {\n                while true {}\n            }\n        }\n    }\n}\n";
-        write_file(&dir, "src/low.rs", low);
-        write_file(&dir, "src/high.rs", high);
+        write_file(&dir, "src/low.rs", low)?;
+        write_file(&dir, "src/high.rs", high)?;
         let data = export(vec![
             make_row("src/low.rs", "Rust", 3, low.len()),
             make_row("src/high.rs", "Rust", 9, high.len()),
         ]);
         let files = vec![PathBuf::from("src/low.rs"), PathBuf::from("src/high.rs")];
-        let r =
-            build_complexity_report(dir.path(), &files, &data, &default_limits(), false).unwrap();
+        let r = build_complexity_report(dir.path(), &files, &data, &default_limits(), false)?;
         if r.files.len() >= 2 {
             assert!(r.files[0].cyclomatic_complexity >= r.files[1].cyclomatic_complexity);
         }
+        Ok(())
     }
 
     #[test]
-    fn histogram_present_in_report() {
-        let dir = TempDir::new().unwrap();
+    fn histogram_present_in_report() -> anyhow::Result<()> {
+        let dir = TempDir::new()?;
         let code = "fn foo() {\n    let x = 1;\n}\n";
-        write_file(&dir, "src/lib.rs", code);
+        write_file(&dir, "src/lib.rs", code)?;
         let data = export(vec![make_row("src/lib.rs", "Rust", 3, code.len())]);
         let files = vec![PathBuf::from("src/lib.rs")];
-        let r =
-            build_complexity_report(dir.path(), &files, &data, &default_limits(), false).unwrap();
+        let r = build_complexity_report(dir.path(), &files, &data, &default_limits(), false)?;
         assert!(r.histogram.is_some());
+        Ok(())
     }
 
     #[test]
-    fn missing_file_skipped_gracefully() {
-        let dir = TempDir::new().unwrap();
+    fn missing_file_skipped_gracefully() -> anyhow::Result<()> {
+        let dir = TempDir::new()?;
         let data = export(vec![make_row("src/nonexistent.rs", "Rust", 10, 200)]);
         let files = vec![PathBuf::from("src/nonexistent.rs")];
-        let r =
-            build_complexity_report(dir.path(), &files, &data, &default_limits(), false).unwrap();
+        let r = build_complexity_report(dir.path(), &files, &data, &default_limits(), false)?;
         assert!(r.files.is_empty());
+        Ok(())
     }
 
     #[test]
-    fn file_byte_limit_respected() {
-        let dir = TempDir::new().unwrap();
-        let code = "fn f() {\n".repeat(100) + "}\n";
-        write_file(&dir, "src/big.rs", &code);
-        let data = export(vec![make_row("src/big.rs", "Rust", 101, code.len())]);
+    fn file_byte_limit_respected() -> anyhow::Result<()> {
+        let dir = TempDir::new()?;
+        let first = "fn first() {}\n";
+        let code = format!("{first}fn second() {{}}\n");
+        write_file(&dir, "src/big.rs", &code)?;
+        let data = export(vec![make_row("src/big.rs", "Rust", 2, code.len())]);
         let files = vec![PathBuf::from("src/big.rs")];
         let limits = AnalysisLimits {
-            max_file_bytes: Some(50),
+            max_file_bytes: Some(first.len() as u64),
             ..default_limits()
         };
-        // Should still process (reads up to limit)
-        let r = build_complexity_report(dir.path(), &files, &data, &limits, false).unwrap();
-        // File may or may not be analyzed depending on read_head behavior
-        assert!(r.files.len() <= 1);
+        let clipped = build_complexity_report(dir.path(), &files, &data, &limits, false)?;
+        let full = build_complexity_report(dir.path(), &files, &data, &default_limits(), false)?;
+        assert_eq!((clipped.files.len(), clipped.total_functions), (1, 1));
+        assert_eq!((full.files.len(), full.total_functions), (1, 2));
+        Ok(())
     }
 }
 
@@ -372,49 +390,49 @@ mod edge_cases {
     use std::path::PathBuf;
 
     #[test]
-    fn empty_source_file() {
-        let dir = TempDir::new().unwrap();
-        write_file(&dir, "src/empty.rs", "");
+    fn empty_source_file() -> anyhow::Result<()> {
+        let dir = TempDir::new()?;
+        write_file(&dir, "src/empty.rs", "")?;
         let data = export(vec![make_row("src/empty.rs", "Rust", 0, 0)]);
         let files = vec![PathBuf::from("src/empty.rs")];
-        let r =
-            build_complexity_report(dir.path(), &files, &data, &default_limits(), false).unwrap();
+        let r = build_complexity_report(dir.path(), &files, &data, &default_limits(), false)?;
         if !r.files.is_empty() {
             assert_eq!(r.files[0].cyclomatic_complexity, 0);
         }
+        Ok(())
     }
 
     #[test]
-    fn single_line_file() {
-        let dir = TempDir::new().unwrap();
+    fn single_line_file() -> anyhow::Result<()> {
+        let dir = TempDir::new()?;
         let code = "fn main() {}";
-        write_file(&dir, "src/one.rs", code);
+        write_file(&dir, "src/one.rs", code)?;
         let data = export(vec![make_row("src/one.rs", "Rust", 1, code.len())]);
         let files = vec![PathBuf::from("src/one.rs")];
-        let r =
-            build_complexity_report(dir.path(), &files, &data, &default_limits(), false).unwrap();
+        let r = build_complexity_report(dir.path(), &files, &data, &default_limits(), false)?;
         assert!(!r.files.is_empty());
+        Ok(())
     }
 
     #[test]
-    fn binary_file_skipped() {
-        let dir = TempDir::new().unwrap();
+    fn binary_file_skipped() -> anyhow::Result<()> {
+        let dir = TempDir::new()?;
         let content: Vec<u8> = (0..256).map(|i| i as u8).collect();
         let full = dir.path().join("src/binary.rs");
-        std::fs::create_dir_all(full.parent().unwrap()).unwrap();
-        std::fs::write(&full, &content).unwrap();
+        std::fs::create_dir_all(full.parent().context("missing fixture parent")?)?;
+        std::fs::write(&full, &content)?;
         let data = export(vec![make_row("src/binary.rs", "Rust", 10, 256)]);
         let files = vec![PathBuf::from("src/binary.rs")];
-        let r =
-            build_complexity_report(dir.path(), &files, &data, &default_limits(), false).unwrap();
+        let r = build_complexity_report(dir.path(), &files, &data, &default_limits(), false)?;
         assert!(r.files.is_empty());
+        Ok(())
     }
 
     #[test]
-    fn child_rows_excluded() {
-        let dir = TempDir::new().unwrap();
+    fn child_rows_excluded() -> anyhow::Result<()> {
+        let dir = TempDir::new()?;
         let code = "fn main() {}\n";
-        write_file(&dir, "src/main.rs", code);
+        write_file(&dir, "src/main.rs", code)?;
         let mut data = export(vec![make_row("src/main.rs", "Rust", 1, code.len())]);
         data.rows.push(FileRow {
             path: "src/main.rs/html".to_string(),
@@ -429,10 +447,10 @@ mod edge_cases {
             tokens: 250,
         });
         let files = vec![PathBuf::from("src/main.rs")];
-        let r =
-            build_complexity_report(dir.path(), &files, &data, &default_limits(), false).unwrap();
+        let r = build_complexity_report(dir.path(), &files, &data, &default_limits(), false)?;
         // Only parent row should be processed
         assert!(r.files.len() <= 1);
+        Ok(())
     }
 }
 
@@ -479,16 +497,14 @@ mod determinism {
     use std::path::PathBuf;
 
     #[test]
-    fn report_deterministic_across_runs() {
-        let dir = TempDir::new().unwrap();
+    fn report_deterministic_across_runs() -> anyhow::Result<()> {
+        let dir = TempDir::new()?;
         let code = "fn foo() {\n    if true {\n        let x = 1;\n    }\n}\n\nfn bar() {\n    let y = 2;\n}\n";
-        write_file(&dir, "src/lib.rs", code);
+        write_file(&dir, "src/lib.rs", code)?;
         let data = export(vec![make_row("src/lib.rs", "Rust", 9, code.len())]);
         let files = vec![PathBuf::from("src/lib.rs")];
-        let r1 =
-            build_complexity_report(dir.path(), &files, &data, &default_limits(), false).unwrap();
-        let r2 =
-            build_complexity_report(dir.path(), &files, &data, &default_limits(), false).unwrap();
+        let r1 = build_complexity_report(dir.path(), &files, &data, &default_limits(), false)?;
+        let r2 = build_complexity_report(dir.path(), &files, &data, &default_limits(), false)?;
         assert_eq!(r1.total_functions, r2.total_functions);
         assert_eq!(r1.max_cyclomatic, r2.max_cyclomatic);
         assert_eq!(r1.files.len(), r2.files.len());
@@ -496,6 +512,7 @@ mod determinism {
             assert_eq!(a.path, b.path);
             assert_eq!(a.cyclomatic_complexity, b.cyclomatic_complexity);
         }
+        Ok(())
     }
 }
 
@@ -506,16 +523,16 @@ mod serialization {
     use std::path::PathBuf;
 
     #[test]
-    fn report_serializes_to_json() {
-        let dir = TempDir::new().unwrap();
+    fn report_serializes_to_json() -> anyhow::Result<()> {
+        let dir = TempDir::new()?;
         let code = "fn main() {\n    let x = 1;\n}\n";
-        write_file(&dir, "src/main.rs", code);
+        write_file(&dir, "src/main.rs", code)?;
         let data = export(vec![make_row("src/main.rs", "Rust", 3, code.len())]);
         let files = vec![PathBuf::from("src/main.rs")];
-        let r =
-            build_complexity_report(dir.path(), &files, &data, &default_limits(), false).unwrap();
-        let json = serde_json::to_string(&r).unwrap();
+        let r = build_complexity_report(dir.path(), &files, &data, &default_limits(), false)?;
+        let json = serde_json::to_string(&r)?;
         assert!(json.contains("total_functions"));
         assert!(json.contains("avg_cyclomatic"));
+        Ok(())
     }
 }

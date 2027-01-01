@@ -8,6 +8,7 @@
 //! - Edge cases: self-imports, deeply nested paths, mixed languages
 //! - Cross-language normalization consistency
 
+use anyhow::Context;
 use std::collections::{BTreeMap, BTreeSet};
 
 use crate::imports::{normalize_import_target, parse_imports, supports_language};
@@ -454,16 +455,21 @@ fn parse_imports_deterministic_across_100_calls() {
 }
 
 #[test]
-fn normalized_graph_edges_in_btreeset_order() {
+fn normalized_graph_edges_in_btreeset_order() -> anyhow::Result<()> {
     let files: Vec<(&str, &str, &[&str])> = vec![(
         "app.py",
         "python",
         &["import z_lib", "import a_lib", "import m_lib"],
     )];
     let graph = build_graph(&files);
-    let deps: Vec<&String> = graph["app.py"].iter().collect();
+    let deps: Vec<&String> = graph
+        .get("app.py")
+        .context("missing app.py imports")?
+        .iter()
+        .collect();
     // BTreeSet orders alphabetically
     assert_eq!(deps, vec!["a_lib", "m_lib", "z_lib"]);
+    Ok(())
 }
 
 #[test]
