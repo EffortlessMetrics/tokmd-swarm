@@ -1,0 +1,271 @@
+//! Line-oriented JavaScript and TypeScript export heuristics.
+//!
+//! Count the implementation once. The first brace can belong to parameter
+//! destructuring, a default value, a generic constraint or a return type.
+//! File totals, function details and complexity scores share these bounds.
+
+/// A declaration (or an example in a comment) consumes lines but has no body.
+pub(crate) struct Export<'a> {
+    pub(crate) name: Option<&'a str>,
+    pub(crate) end: usize,
+}
+
+/// The line cursor preserves multiline comments and template strings between
+/// exports. Each caller walks forward, skipping the lines it has consumed.
+#[derive(Default)]
+pub(crate) struct Exports {
+    next: usize,
+    lexer: Lexer,
+}
+
+impl Exports {
+    pub(crate) fn at<'a>(&mut self, lines: &[&'a str], start: usize) -> Option<Export<'a>> {
+        let name = export_name(lines.get(start)?)?;
+        for text in lines.get(self.next..start)? {
+            self.lexer.finish(text.as_bytes());
+        }
+        self.next = start;
+        if self.lexer.open.is_some() {
+            return Some(Export {
+                name: None,
+                end: start,
+            });
+        }
+
+        let mut signature = Signature::default();
+        let mut depth = 0usize;
+        for (i, text) in lines.iter().enumerate().skip(start) {
+            // Semicolon-free overloads cannot borrow another function's body.
+            if i > start
+                && self.lexer.open.is_none()
+                && (export_name(text).is_some()
+                    || depth == 0
+                        && signature.nested.is_empty()
+                        && signature.can_end
+                        && matches!(
+                            text.split_whitespace().next(),
+                            Some(
+                                "export"
+                                    | "function"
+                                    | "class"
+                                    | "const"
+                                    | "let"
+                                    | "var"
+                                    | "interface"
+                                    | "type"
+                            )
+                        ))
+            {
+                return Some(Export {
+                    name: None,
+                    end: i - 1,
+                });
+            }
+            self.next = i + 1;
+            let mut input = text.as_bytes();
+            while let Some(token) = self.lexer.token(&mut input) {
+                if depth == 0 {
+                    if signature.opens_body(token) {
+                        depth = 1;
+                    } else if token == b";" && signature.nested.is_empty() {
+                        self.lexer.finish(input);
+                        return Some(Export { name: None, end: i });
+                    }
+                } else if token == b"{" {
+                    depth += 1;
+                } else if token == b"}" {
+                    depth -= 1;
+                    if depth == 0 {
+                        self.lexer.finish(input);
+                        return Some(Export {
+                            name: Some(name),
+                            end: i,
+                        });
+                    }
+                }
+            }
+        }
+        // An incomplete declaration is not an implementation. Consume the
+        // rest once, including pathological unterminated input.
+        Some(Export {
+            name: None,
+            end: lines.len().saturating_sub(1),
+        })
+    }
+}
+
+pub(crate) fn export_name(text: &str) -> Option<&str> {
+    let mut tokens = text.split_whitespace();
+    if tokens.next()? != "export" {
+        return None;
+    }
+    let mut word = tokens.next()?;
+    if word == "default" {
+        word = tokens.next()?;
+    }
+    if word == "async" {
+        word = tokens.next()?;
+    }
+    let ident = match word {
+        "function" | "function*" => tokens.next()?,
+        _ => word.strip_prefix("function*")?,
+    };
+    let ident = match ident {
+        "*" => tokens.next()?,
+        _ => ident.trim_start_matches('*'),
+    };
+    let first = ident.chars().next()?;
+    if !first.is_alphabetic() && !matches!(first, '_' | '$') {
+        return None;
+    }
+    ident
+        .split(|c: char| !c.is_alphanumeric() && !matches!(c, '_' | '$'))
+        .next()
+}
+
+#[derive(Default)]
+struct Signature {
+    nested: Vec<u8>,
+    parameters: bool,
+    can_end: bool,
+}
+
+impl Signature {
+    fn opens_body(&mut self, token: &[u8]) -> bool {
+        if self.nested.is_empty() {
+            if token == b"{" && self.parameters && self.can_end {
+                return true;
+            }
+            if token == b"(" {
+                self.parameters = true;
+            }
+        }
+        match token {
+            b"(" => self.nested.push(b')'),
+            b"[" => self.nested.push(b']'),
+            b"{" => self.nested.push(b'}'),
+            b"<" if self.nested.is_empty() || self.nested.last() == Some(&b'>') => {
+                self.nested.push(b'>')
+            }
+            [end] if self.nested.last() == Some(end) => {
+                self.nested.pop();
+            }
+            _ => {}
+        }
+        self.can_end = !matches!(
+            token,
+            b":" | b"|" | b"&" | b"?" | b"," | b"=>" | b"is" | b"keyof" | b"extends"
+        );
+        false
+    }
+}
+
+#[derive(Default)]
+struct Lexer {
+    // Block comments and quoted text can span physical lines.
+    open: Option<u8>,
+    pattern_allowed: bool,
+}
+
+impl Lexer {
+    fn finish(&mut self, mut line: &[u8]) {
+        while self.token(&mut line).is_some() {}
+    }
+
+    // Non-ASCII identifier bytes remain together. Only ASCII delimiters are
+    // structural, so positions never require indexing a UTF-8 string.
+    fn token<'a>(&mut self, input: &mut &'a [u8]) -> Option<&'a [u8]> {
+        while let Some((&ch, tail)) = input.split_first() {
+            let source = *input;
+            *input = tail;
+            if let Some(open) = self.open {
+                if open == b'*' {
+                    if ch == b'*'
+                        && let Some(end) = tail.strip_prefix(b"/")
+                    {
+                        *input = end;
+                        self.open = None;
+                    }
+                } else if ch == b'\\' {
+                    *input = tail.get(1..).unwrap_or_default();
+                } else if ch == open {
+                    self.open = None;
+                    self.pattern_allowed = false;
+                    // A string may itself be the complete return type.
+                    return Some(b"literal");
+                }
+                continue;
+            }
+            if ch.is_ascii_whitespace() {
+                continue;
+            }
+            if ch == b'/' {
+                if tail.starts_with(b"/") {
+                    *input = &[];
+                    return None;
+                }
+                if let Some(rest) = tail.strip_prefix(b"*") {
+                    self.open = Some(b'*');
+                    *input = rest;
+                    continue;
+                }
+                if self.pattern_allowed {
+                    *input = after_pattern(tail).unwrap_or_default();
+                    self.pattern_allowed = false;
+                    return Some(b"literal");
+                }
+            }
+            if matches!(ch, b'\'' | b'"' | b'\x60') {
+                self.open = Some(ch);
+                continue;
+            }
+            let n = if ch == b'=' && tail.starts_with(b">") {
+                2
+            } else {
+                source
+                    .iter()
+                    .take_while(|c| c.is_ascii_alphanumeric() || matches!(**c, b'_' | b'$' | 128..))
+                    .count()
+                    .max(1)
+            };
+            let (token, rest) = source.split_at_checked(n)?;
+            *input = rest;
+            self.pattern_allowed = matches!(
+                token,
+                b"=" | b"("
+                    | b":"
+                    | b","
+                    | b"["
+                    | b"{"
+                    | b"!"
+                    | b"?"
+                    | b";"
+                    | b"&"
+                    | b"|"
+                    | b"=>"
+                    | b"return"
+                    | b"case"
+                    | b"throw"
+            );
+            return Some(token);
+        }
+        None
+    }
+}
+
+/// Recognize a same-line regex after an expression introducer. Ignore
+/// escaped delimiters and slashes inside character classes.
+fn after_pattern(mut rest: &[u8]) -> Option<&[u8]> {
+    let mut class = false;
+    while let Some((&ch, tail)) = rest.split_first() {
+        rest = tail;
+        match ch {
+            b'\\' => rest = tail.get(1..)?,
+            b'[' => class = true,
+            b']' => class = false,
+            b'/' if !class => return Some(rest),
+            _ => {}
+        }
+    }
+    None
+}

@@ -1,0 +1,175 @@
+use crate::complexity::details::extract_function_details;
+use crate::content::complexity::{estimate_cognitive_complexity, estimate_cyclomatic_complexity};
+
+use super::count_functions;
+
+fn check(language: &str, source: &str, expected: &[(&str, usize, usize)]) {
+    let longest = expected
+        .iter()
+        .map(|(_, a, b)| b - a + 1)
+        .max()
+        .unwrap_or(0);
+    assert_eq!(
+        count_functions(language, source),
+        (expected.len(), longest, 0),
+        "{source}"
+    );
+    let details = extract_function_details(language, source);
+    let spans: Vec<_> = details
+        .iter()
+        .map(|row| (row.name.as_str(), row.line_start, row.line_end))
+        .collect();
+    assert_eq!(spans, expected, "{source}");
+    assert_eq!(
+        estimate_cyclomatic_complexity(source, language).function_count,
+        expected.len(),
+        "{source}"
+    );
+    assert_eq!(
+        estimate_cognitive_complexity(source, language).function_count,
+        expected.len(),
+        "{source}"
+    );
+}
+
+#[test]
+fn typed_exports_contribute_to_the_file_total() {
+    check(
+        "TypeScript",
+        "export function pick(): string {\n  return 'key';\n}\nexport async function fetchKey(\n  id: number\n): Promise<string> {\n  return String(id);\n}",
+        &[("pick", 1, 3), ("fetchKey", 4, 8)],
+    );
+}
+
+#[test]
+fn object_types_and_defaults_are_outside_the_body() {
+    check(
+        "TypeScript",
+        "export function selected(\n  n: number\n): Extract<Reply<string>, { kind: 'ok' | 'retry' }> {\n  if (n) return { kind: 'ok' };\n  return { kind: 'retry' };\n}",
+        &[("selected", 1, 6)],
+    );
+    check(
+        "TypeScript",
+        "export function pick({ key }: { key: string } = { key: 'id' }): {\n  name: string;\n} {\n  return { name: key };\n}",
+        &[("pick", 1, 5)],
+    );
+    check(
+        "TypeScript",
+        "export function pick<T extends { id: string }>(arg: T): T {\n  return arg;\n}",
+        &[("pick", 1, 3)],
+    );
+}
+
+#[test]
+fn overload_signatures_do_not_borrow_another_function_body() {
+    check(
+        "TypeScript",
+        "export function tag(x: number): number;\nexport function tag(x: string): string\nexport function tag(x: string | number): string | number {\n  return x;\n}",
+        &[("tag", 3, 5)],
+    );
+    check(
+        "TypeScript",
+        "export function next(): { id: number };\nfunction actual() { return 1; }",
+        &[("actual", 2, 2)],
+    );
+    check(
+        "TypeScript",
+        "export function pending(): { ok: true };",
+        &[],
+    );
+    check(
+        "TypeScript",
+        "export function cut(): boolean {\n  return true;",
+        &[],
+    );
+}
+
+#[test]
+fn comments_strings_and_nested_functions_do_not_close_an_export() {
+    check(
+        "JavaScript",
+        "export function wrap(value = '}') {\n  // }\n  const key = '{';\n  function inner() { return key; }\n  return inner();\n}",
+        &[("wrap", 1, 6)],
+    );
+    check(
+        "TypeScript",
+        "export function later(\n  fn: (n: number) => number /* ) { */\n): () => number {\n  return () => fn(42);\n}",
+        &[("later", 1, 5)],
+    );
+}
+
+#[test]
+fn export_examples_in_comments_and_templates_are_not_implementations() {
+    check(
+        "TypeScript",
+        "export function first(): string { return 'hello'; } /*\nexport function decoy(): never { throw Error(); }\n*/\nconst example = \x60Example:\nexport function fake(): number { return 0; }\n\x60;\nexport function last(): number { return 42; }",
+        &[("first", 1, 1), ("last", 7, 7)],
+    );
+}
+
+#[test]
+fn expression_patterns_and_division_keep_their_own_delimiters() {
+    check(
+        "JavaScript",
+        "export function clean(raw) {\n    if (/[}]/.test(raw)) return false;\n    return raw.replace(/\\{/g, '');\n}\nexport function ratio(n, d) {\n    return n / d;\n}",
+        &[("clean", 1, 4), ("ratio", 5, 7)],
+    );
+}
+
+#[test]
+fn type_predicates_generators_and_exported_defaults_have_named_bodies() {
+    check(
+        "TypeScript",
+        "export function valid(value: unknown): value is {\n  kind: 'ok';\n} {\n  return !!value;\n}\nexport default async function load(): Promise<boolean> {\n  return true;\n}\nexport function* values(): Generator<number> {\n  yield 1;\n}",
+        &[("valid", 1, 5), ("load", 6, 8), ("values", 9, 11)],
+    );
+}
+
+#[test]
+fn outliers_keep_the_export_name_and_score_the_implementation() {
+    let branches = "    if (!key) return false;\n".repeat(17);
+    let body =
+        format!("export\tfunction\t$check<T>(key: T): boolean {{\n{branches}    return true;\n}}");
+    check("TypeScript", &body, &[("$check", 1, 20)]);
+    let cc = estimate_cyclomatic_complexity(&body, "typescript");
+    let cognitive = estimate_cognitive_complexity(&body, "typescript");
+    assert_eq!(
+        cc.high_complexity_functions
+            .iter()
+            .map(|f| f.name.as_str())
+            .collect::<Vec<_>>(),
+        ["$check"]
+    );
+    assert_eq!(
+        cognitive
+            .high_complexity_functions
+            .iter()
+            .map(|f| f.name.as_str())
+            .collect::<Vec<_>>(),
+        ["$check"]
+    );
+}
+
+#[test]
+fn tsx_uses_the_typescript_export_and_signature_rules() {
+    use crate::complexity::language::is_complexity_lang;
+
+    assert!(is_complexity_lang("TSX"));
+    check(
+        "TSX",
+        "export function Card(props: { amount: number }): JSX.Element {\n  return <span>{props.amount}</span>;\n}",
+        &[("Card", 1, 3)],
+    );
+}
+
+#[test]
+fn jsx_counts_the_component_and_uses_javascript_fallback_scores() {
+    use crate::complexity::{language::is_complexity_lang, risk::estimate_cyclomatic};
+
+    let text = "export function Badge({ title }) {\n  if (!title) return null;\n  return <b>{title}</b>;\n}";
+    assert!(is_complexity_lang("JSX"));
+    check("JSX", text, &[("Badge", 1, 4)]);
+    assert_eq!(estimate_cyclomatic("JSX", text), 2);
+    assert_eq!(estimate_cyclomatic("TSX", text), 2);
+    assert!(!is_complexity_lang("JSON"));
+}

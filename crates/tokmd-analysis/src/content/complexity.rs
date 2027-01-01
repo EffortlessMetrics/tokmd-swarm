@@ -38,6 +38,7 @@ mod code_lines;
 mod cognitive;
 mod cyclomatic;
 mod functions;
+pub(crate) mod js_exports;
 mod nesting;
 mod shared;
 

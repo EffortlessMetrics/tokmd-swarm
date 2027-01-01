@@ -5,7 +5,7 @@ use tokmd_analysis_types::ComplexityRisk;
 pub(super) fn estimate_cyclomatic(lang: &str, text: &str) -> usize {
     let mut complexity = 1usize;
 
-    let keywords: &[&str] = match lang.to_lowercase().as_str() {
+    let keywords: &[&str] = match super::map_language_for_complexity(lang) {
         "rust" => return rust_file_estimate(text),
         "javascript" | "typescript" => {
             &["if ", "case ", "while ", "for ", "?", "&&", "||", "catch "]

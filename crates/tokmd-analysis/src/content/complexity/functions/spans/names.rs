@@ -20,6 +20,9 @@ pub(in crate::content::complexity) fn extract_function_name(
             }
         }
         "javascript" | "js" | "typescript" | "ts" | "jsx" | "tsx" => {
+            if let Some(name) = crate::content::complexity::js_exports::export_name(line) {
+                return name.to_owned();
+            }
             if let Some((_, after_func)) = line.split_once("function ") {
                 return extract_identifier(after_func);
             }

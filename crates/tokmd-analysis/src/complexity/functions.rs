@@ -1,6 +1,10 @@
 //! Source function counting helpers for complexity reports.
 
+#[cfg(test)]
+mod js_exports;
 mod rust;
+
+use crate::content::complexity::js_exports::Exports;
 
 #[cfg(test)]
 pub(super) use crate::source_complexity::is_rust_fn_start;
@@ -8,10 +12,10 @@ pub(super) use rust::count_rust_functions;
 
 /// Only Rust reports its declarations, the last value, apart from functions with a body.
 pub(super) fn count_functions(lang: &str, text: &str) -> (usize, usize, usize) {
-    let lang = lang.to_lowercase();
-    let source = crate::content::complexity::CodeLines::new(text, &lang);
+    let lang = super::map_language_for_complexity(lang);
+    let source = crate::content::complexity::CodeLines::new(text, lang);
     let lines = source.lines();
-    let (count, max_len) = match lang.as_str() {
+    let (count, max_len) = match lang {
         "rust" => return count_rust_functions(&lines),
         "javascript" | "typescript" => count_js_functions(&lines),
         "python" => count_python_functions(&lines),
@@ -29,10 +33,23 @@ fn count_js_functions(lines: &[&str]) -> (usize, usize) {
     let mut in_fn = false;
     let mut fn_start = 0;
     let mut brace_depth = 0usize;
+    let mut resume = 0;
+    let mut exports = Exports::default();
 
     for (i, line) in lines.iter().enumerate() {
+        if i < resume {
+            continue;
+        }
+        if let Some(export) = exports.at(lines, i) {
+            resume = export.end + 1;
+            if export.name.is_some() {
+                in_fn = false;
+                count += 1;
+                max_len = max_len.max(export.end - i + 1);
+            }
+            continue;
+        }
         let trimmed = line.trim();
-
         let is_fn_start = trimmed.starts_with("function ")
             || trimmed.starts_with("async function ")
             || trimmed.contains("=> {")

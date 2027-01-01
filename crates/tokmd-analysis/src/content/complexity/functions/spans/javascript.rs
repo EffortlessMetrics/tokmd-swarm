@@ -5,13 +5,25 @@ use super::{
     brace::find_brace_end,
     patterns::{JS_ARROW, JS_FUNCTION, JS_METHOD},
 };
+use crate::content::complexity::js_exports::Exports;
 
 /// Detect functions in JavaScript/TypeScript.
 pub(super) fn detect_js_functions(lines: &[&str]) -> Vec<FunctionSpan> {
     let mut spans = Vec::new();
+    let mut exports = Exports::default();
     let mut i = 0;
 
     while let Some(line) = lines.get(i) {
+        if let Some(export) = exports.at(lines, i) {
+            if export.name.is_some() {
+                spans.push(FunctionSpan {
+                    start_line: i,
+                    end_line: export.end,
+                });
+            }
+            i = export.end + 1;
+            continue;
+        }
         if JS_FUNCTION.is_match(line) || JS_ARROW.is_match(line) || JS_METHOD.is_match(line) {
             // Avoid matching control structures like if(...) {
             if is_likely_function_start(line) {

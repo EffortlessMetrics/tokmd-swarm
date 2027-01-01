@@ -25,6 +25,8 @@ pub(super) fn is_complexity_lang(lang: &str) -> bool {
         "rust"
             | "javascript"
             | "typescript"
+            | "jsx"
+            | "tsx"
             | "python"
             | "go"
             | "c"

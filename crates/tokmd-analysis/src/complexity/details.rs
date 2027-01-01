@@ -21,7 +21,7 @@ pub(super) fn extract_function_details(lang: &str, text: &str) -> Vec<FunctionCo
     let source = crate::content::complexity::CodeLines::new(text, mapped_lang);
     let lines = source.lines();
 
-    let fn_spans: Vec<(usize, usize, String)> = match lang.to_lowercase().as_str() {
+    let fn_spans: Vec<(usize, usize, String)> = match mapped_lang {
         "rust" => detect_fn_spans_rust(&lines),
         "javascript" | "typescript" => detect_fn_spans_js(&lines),
         "python" => detect_fn_spans_python(&lines),
