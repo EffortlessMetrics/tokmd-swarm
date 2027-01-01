@@ -4,6 +4,7 @@
 //! change surface edge cases, review plan ranking, determinism,
 //! capability reporting, and proptest invariants.
 
+use anyhow::Context;
 use proptest::prelude::*;
 use tokmd_cockpit::render;
 use tokmd_cockpit::*;
@@ -206,7 +207,7 @@ fn gate_mutation_survivors_listed() {
 }
 
 #[test]
-fn gate_diff_coverage_pass_at_80_pct() {
+fn gate_diff_coverage_pass_at_80_pct() -> anyhow::Result<()> {
     let mut ev = evidence_pass();
     ev.diff_coverage = Some(DiffCoverageGate {
         meta: gate_meta(GateStatus::Pass),
@@ -216,13 +217,18 @@ fn gate_diff_coverage_pass_at_80_pct() {
         uncovered_hunks: Vec::new(),
     });
     let r = receipt_with_evidence(ev);
-    let dc = r.evidence.diff_coverage.as_ref().unwrap();
+    let dc = r
+        .evidence
+        .diff_coverage
+        .as_ref()
+        .context("missing diff coverage evidence")?;
     assert_eq!(dc.meta.status, GateStatus::Pass);
     assert_eq!(dc.coverage_pct, 0.80);
+    Ok(())
 }
 
 #[test]
-fn gate_diff_coverage_warn_at_50_pct() {
+fn gate_diff_coverage_warn_at_50_pct() -> anyhow::Result<()> {
     let mut ev = evidence_pass();
     ev.diff_coverage = Some(DiffCoverageGate {
         meta: gate_meta(GateStatus::Warn),
@@ -236,9 +242,14 @@ fn gate_diff_coverage_warn_at_50_pct() {
         }],
     });
     let r = receipt_with_evidence(ev);
-    let dc = r.evidence.diff_coverage.as_ref().unwrap();
+    let dc = r
+        .evidence
+        .diff_coverage
+        .as_ref()
+        .context("missing diff coverage evidence")?;
     assert_eq!(dc.meta.status, GateStatus::Warn);
     assert_eq!(dc.uncovered_hunks.len(), 1);
+    Ok(())
 }
 
 #[test]
@@ -257,7 +268,7 @@ fn gate_diff_coverage_fail_below_50_pct() {
 }
 
 #[test]
-fn gate_complexity_pass_no_high_files() {
+fn gate_complexity_pass_no_high_files() -> anyhow::Result<()> {
     let mut ev = evidence_pass();
     ev.complexity = Some(ComplexityGate {
         meta: gate_meta(GateStatus::Pass),
@@ -268,13 +279,18 @@ fn gate_complexity_pass_no_high_files() {
         threshold_exceeded: false,
     });
     let r = receipt_with_evidence(ev);
-    let cx = r.evidence.complexity.as_ref().unwrap();
+    let cx = r
+        .evidence
+        .complexity
+        .as_ref()
+        .context("missing complexity evidence")?;
     assert_eq!(cx.meta.status, GateStatus::Pass);
     assert!(!cx.threshold_exceeded);
+    Ok(())
 }
 
 #[test]
-fn gate_complexity_warn_with_high_files() {
+fn gate_complexity_warn_with_high_files() -> anyhow::Result<()> {
     let mut ev = evidence_pass();
     ev.complexity = Some(ComplexityGate {
         meta: gate_meta(GateStatus::Warn),
@@ -290,14 +306,19 @@ fn gate_complexity_warn_with_high_files() {
         threshold_exceeded: true,
     });
     let r = receipt_with_evidence(ev);
-    let cx = r.evidence.complexity.as_ref().unwrap();
+    let cx = r
+        .evidence
+        .complexity
+        .as_ref()
+        .context("missing complexity evidence")?;
     assert!(cx.threshold_exceeded);
     assert_eq!(cx.high_complexity_files.len(), 1);
     assert_eq!(cx.max_cyclomatic, 20);
+    Ok(())
 }
 
 #[test]
-fn gate_supply_chain_with_vulnerabilities() {
+fn gate_supply_chain_with_vulnerabilities() -> anyhow::Result<()> {
     let mut ev = evidence_pass();
     ev.supply_chain = Some(SupplyChainGate {
         meta: gate_meta(GateStatus::Fail),
@@ -312,13 +333,18 @@ fn gate_supply_chain_with_vulnerabilities() {
     });
     ev.overall_status = GateStatus::Fail;
     let r = receipt_with_evidence(ev);
-    let sc = r.evidence.supply_chain.as_ref().unwrap();
+    let sc = r
+        .evidence
+        .supply_chain
+        .as_ref()
+        .context("missing supply chain evidence")?;
     assert_eq!(sc.vulnerabilities.len(), 1);
     assert_eq!(sc.vulnerabilities[0].severity, "high");
+    Ok(())
 }
 
 #[test]
-fn gate_contracts_with_semver_failure() {
+fn gate_contracts_with_semver_failure() -> anyhow::Result<()> {
     let mut ev = evidence_pass();
     ev.contracts = Some(ContractDiffGate {
         meta: gate_meta(GateStatus::Fail),
@@ -336,13 +362,18 @@ fn gate_contracts_with_semver_failure() {
     });
     ev.overall_status = GateStatus::Fail;
     let r = receipt_with_evidence(ev);
-    let c = r.evidence.contracts.as_ref().unwrap();
+    let c = r
+        .evidence
+        .contracts
+        .as_ref()
+        .context("missing contracts evidence")?;
     assert_eq!(c.failures, 1);
-    assert!(c.semver.as_ref().unwrap().status == GateStatus::Fail);
+    assert!(c.semver.as_ref().context("missing semver")?.status == GateStatus::Fail);
+    Ok(())
 }
 
 #[test]
-fn gate_determinism_pass_hashes_match() {
+fn gate_determinism_pass_hashes_match() -> anyhow::Result<()> {
     let mut ev = evidence_pass();
     ev.determinism = Some(DeterminismGate {
         meta: gate_meta(GateStatus::Pass),
@@ -352,13 +383,18 @@ fn gate_determinism_pass_hashes_match() {
         differences: Vec::new(),
     });
     let r = receipt_with_evidence(ev);
-    let det = r.evidence.determinism.as_ref().unwrap();
+    let det = r
+        .evidence
+        .determinism
+        .as_ref()
+        .context("missing determinism evidence")?;
     assert_eq!(det.meta.status, GateStatus::Pass);
     assert!(det.differences.is_empty());
+    Ok(())
 }
 
 #[test]
-fn gate_determinism_warn_hashes_differ() {
+fn gate_determinism_warn_hashes_differ() -> anyhow::Result<()> {
     let mut ev = evidence_pass();
     ev.determinism = Some(DeterminismGate {
         meta: gate_meta(GateStatus::Warn),
@@ -369,8 +405,13 @@ fn gate_determinism_warn_hashes_differ() {
     });
     ev.overall_status = GateStatus::Warn;
     let r = receipt_with_evidence(ev);
-    let det = r.evidence.determinism.as_ref().unwrap();
+    let det = r
+        .evidence
+        .determinism
+        .as_ref()
+        .context("missing determinism evidence")?;
     assert_eq!(det.differences.len(), 1);
+    Ok(())
 }
 
 // ═══════════════════════════════════════════════════════════════════
@@ -612,10 +653,10 @@ fn determinism_same_inputs_same_review_plan() {
 }
 
 #[test]
-fn determinism_receipt_json_roundtrip() {
+fn determinism_receipt_json_roundtrip() -> anyhow::Result<()> {
     let r = minimal_receipt();
-    let json = serde_json::to_string_pretty(&r).unwrap();
-    let r2: CockpitReceipt = serde_json::from_str(&json).unwrap();
+    let json = serde_json::to_string_pretty(&r)?;
+    let r2: CockpitReceipt = serde_json::from_str(&json)?;
     assert_eq!(r.schema_version, r2.schema_version);
     assert_eq!(r.mode, r2.mode);
     assert_eq!(r.base_ref, r2.base_ref);
@@ -626,10 +667,11 @@ fn determinism_receipt_json_roundtrip() {
     );
     assert_eq!(r.code_health.score, r2.code_health.score);
     assert_eq!(r.risk.score, r2.risk.score);
+    Ok(())
 }
 
 #[test]
-fn determinism_json_roundtrip_with_all_gates() {
+fn determinism_json_roundtrip_with_all_gates() -> anyhow::Result<()> {
     let mut r = minimal_receipt();
     r.evidence = evidence_pass();
     r.evidence.diff_coverage = Some(DiffCoverageGate {
@@ -647,12 +689,21 @@ fn determinism_json_roundtrip_with_all_gates() {
         max_cyclomatic: 8,
         threshold_exceeded: false,
     });
-    let json = serde_json::to_string(&r).unwrap();
-    let r2: CockpitReceipt = serde_json::from_str(&json).unwrap();
+    let json = serde_json::to_string(&r)?;
+    let r2: CockpitReceipt = serde_json::from_str(&json)?;
     assert_eq!(
-        r.evidence.diff_coverage.as_ref().unwrap().coverage_pct,
-        r2.evidence.diff_coverage.as_ref().unwrap().coverage_pct
+        r.evidence
+            .diff_coverage
+            .as_ref()
+            .context("missing diff coverage")?
+            .coverage_pct,
+        r2.evidence
+            .diff_coverage
+            .as_ref()
+            .context("missing diff coverage")?
+            .coverage_pct
     );
+    Ok(())
 }
 
 // ═══════════════════════════════════════════════════════════════════
@@ -983,12 +1034,13 @@ fn now_iso8601_format() {
 // ═══════════════════════════════════════════════════════════════════
 
 #[test]
-fn render_json_valid_json() {
+fn render_json_valid_json() -> anyhow::Result<()> {
     let r = minimal_receipt();
-    let json = render::render_json(&r).unwrap();
-    let parsed: serde_json::Value = serde_json::from_str(&json).unwrap();
+    let json = render::render_json(&r)?;
+    let parsed: serde_json::Value = serde_json::from_str(&json)?;
     assert_eq!(parsed["mode"], "cockpit");
     assert_eq!(parsed["schema_version"], COCKPIT_SCHEMA_VERSION);
+    Ok(())
 }
 
 #[test]
@@ -1083,20 +1135,21 @@ fn render_markdown_with_trend() {
 }
 
 #[test]
-fn write_artifacts_creates_files() {
-    let dir = tempfile::tempdir().unwrap();
+fn write_artifacts_creates_files() -> anyhow::Result<()> {
+    let dir = tempfile::tempdir()?;
     let out = dir.path().join("cockpit-out");
     let r = minimal_receipt();
-    render::write_artifacts(&out, &r).unwrap();
+    render::write_artifacts(&out, &r)?;
 
     assert!(out.join("cockpit.json").exists());
     assert!(out.join("report.json").exists());
     assert!(out.join("comment.md").exists());
 
     // Verify cockpit.json is valid
-    let content = std::fs::read_to_string(out.join("cockpit.json")).unwrap();
-    let parsed: CockpitReceipt = serde_json::from_str(&content).unwrap();
+    let content = std::fs::read_to_string(out.join("cockpit.json"))?;
+    let parsed: CockpitReceipt = serde_json::from_str(&content)?;
     assert_eq!(parsed.mode, "cockpit");
+    Ok(())
 }
 
 // ═══════════════════════════════════════════════════════════════════
@@ -1104,66 +1157,72 @@ fn write_artifacts_creates_files() {
 // ═══════════════════════════════════════════════════════════════════
 
 #[test]
-fn hash_files_deterministic_same_content() {
-    let dir = tempfile::tempdir().unwrap();
-    std::fs::write(dir.path().join("a.rs"), "fn main() {}").unwrap();
-    std::fs::write(dir.path().join("b.rs"), "fn test() {}").unwrap();
+fn hash_files_deterministic_same_content() -> anyhow::Result<()> {
+    let dir = tempfile::tempdir()?;
+    std::fs::write(dir.path().join("a.rs"), "fn main() {}")?;
+    std::fs::write(dir.path().join("b.rs"), "fn test() {}")?;
 
-    let h1 = determinism::hash_files_from_paths(dir.path(), &["a.rs", "b.rs"]).unwrap();
-    let h2 = determinism::hash_files_from_paths(dir.path(), &["a.rs", "b.rs"]).unwrap();
+    let h1 = determinism::hash_files_from_paths(dir.path(), &["a.rs", "b.rs"])?;
+    let h2 = determinism::hash_files_from_paths(dir.path(), &["a.rs", "b.rs"])?;
     assert_eq!(h1, h2);
     assert_eq!(h1.len(), 64);
+    Ok(())
 }
 
 #[test]
-fn hash_files_order_independent() {
-    let dir = tempfile::tempdir().unwrap();
-    std::fs::write(dir.path().join("x.rs"), "let x = 1;").unwrap();
-    std::fs::write(dir.path().join("y.rs"), "let y = 2;").unwrap();
+fn hash_files_order_independent() -> anyhow::Result<()> {
+    let dir = tempfile::tempdir()?;
+    std::fs::write(dir.path().join("x.rs"), "let x = 1;")?;
+    std::fs::write(dir.path().join("y.rs"), "let y = 2;")?;
 
-    let h1 = determinism::hash_files_from_paths(dir.path(), &["x.rs", "y.rs"]).unwrap();
-    let h2 = determinism::hash_files_from_paths(dir.path(), &["y.rs", "x.rs"]).unwrap();
+    let h1 = determinism::hash_files_from_paths(dir.path(), &["x.rs", "y.rs"])?;
+    let h2 = determinism::hash_files_from_paths(dir.path(), &["y.rs", "x.rs"])?;
     assert_eq!(h1, h2);
+    Ok(())
 }
 
 #[test]
-fn hash_files_content_change_changes_hash() {
-    let dir = tempfile::tempdir().unwrap();
-    std::fs::write(dir.path().join("a.rs"), "v1").unwrap();
-    let h1 = determinism::hash_files_from_paths(dir.path(), &["a.rs"]).unwrap();
+fn hash_files_content_change_changes_hash() -> anyhow::Result<()> {
+    let dir = tempfile::tempdir()?;
+    std::fs::write(dir.path().join("a.rs"), "v1")?;
+    let h1 = determinism::hash_files_from_paths(dir.path(), &["a.rs"])?;
 
-    std::fs::write(dir.path().join("a.rs"), "v2").unwrap();
-    let h2 = determinism::hash_files_from_paths(dir.path(), &["a.rs"]).unwrap();
+    std::fs::write(dir.path().join("a.rs"), "v2")?;
+    let h2 = determinism::hash_files_from_paths(dir.path(), &["a.rs"])?;
     assert_ne!(h1, h2);
+    Ok(())
 }
 
 #[test]
-fn hash_cargo_lock_present() {
-    let dir = tempfile::tempdir().unwrap();
-    std::fs::write(dir.path().join("Cargo.lock"), "[[package]]").unwrap();
-    let h = determinism::hash_cargo_lock(dir.path()).unwrap();
+fn hash_cargo_lock_present() -> anyhow::Result<()> {
+    let dir = tempfile::tempdir()?;
+    std::fs::write(dir.path().join("Cargo.lock"), "[[package]]")?;
+    let h = determinism::hash_cargo_lock(dir.path())?;
     assert!(h.is_some());
-    assert_eq!(h.unwrap().len(), 64);
+    assert_eq!(h.context("missing lockfile hash")?.len(), 64);
+    Ok(())
 }
 
 #[test]
-fn hash_cargo_lock_absent() {
-    let dir = tempfile::tempdir().unwrap();
-    let h = determinism::hash_cargo_lock(dir.path()).unwrap();
+fn hash_cargo_lock_absent() -> anyhow::Result<()> {
+    let dir = tempfile::tempdir()?;
+    let h = determinism::hash_cargo_lock(dir.path())?;
     assert!(h.is_none());
+    Ok(())
 }
 
 #[test]
-fn hash_skips_target_and_git_dirs() {
-    let dir = tempfile::tempdir().unwrap();
-    std::fs::write(dir.path().join("a.rs"), "code").unwrap();
-    std::fs::create_dir_all(dir.path().join("target")).unwrap();
-    std::fs::write(dir.path().join("target/debug.rs"), "debug").unwrap();
+fn hash_skips_target_and_git_dirs() -> anyhow::Result<()> {
+    let dir = tempfile::tempdir()?;
+    std::fs::write(dir.path().join("a.rs"), "code")?;
+    std::fs::create_dir_all(dir.path().join("target"))?;
+    std::fs::write(dir.path().join("target/debug.rs"), "debug")?;
 
     // Hashing with target path should produce same result as without it
-    let h1 = determinism::hash_files_from_paths(dir.path(), &["a.rs"]).unwrap();
-    let h2 = determinism::hash_files_from_paths(dir.path(), &["a.rs", "target/debug.rs"]).unwrap();
+    let h1 = determinism::hash_files_from_paths(dir.path(), &["a.rs"])?;
+    let h2 = determinism::hash_files_from_paths(dir.path(), &["a.rs", "target/debug.rs"])?;
     assert_eq!(h1, h2);
+    Ok(())
 }
 
 // ═══════════════════════════════════════════════════════════════════
