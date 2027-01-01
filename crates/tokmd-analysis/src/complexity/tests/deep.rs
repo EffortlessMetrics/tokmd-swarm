@@ -1281,6 +1281,8 @@ fn branchy(x: i32) -> i32 {
             .as_u64()
             .context("missing complexity points")?;
         assert!(points > 0);
+        assert!(debt["code_kloc"].is_f64());
+        assert!(debt["ratio"].is_f64());
         assert_eq!(debt["code_kloc"].as_f64(), Some(0.001));
         assert_eq!(debt["ratio"].as_f64(), Some(points as f64 * 1000.0));
         assert_eq!(debt["level"], "critical");

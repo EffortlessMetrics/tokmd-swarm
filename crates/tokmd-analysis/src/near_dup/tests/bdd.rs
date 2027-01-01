@@ -369,8 +369,9 @@ mod threshold_behaviour {
         write_file(&dir, "x.rs", &prefix)?;
         write_file(&dir, "y.rs", &longer)?;
         let input = make_export(vec![
-            make_file_row("x.rs", "root", "Rust", 25, prefix.len()),
-            make_file_row("y.rs", "root", "Rust", 26, longer.len()),
+            // Selection ranks by code lines, then path. Each fixture has one line.
+            make_file_row("x.rs", "root", "Rust", prefix.lines().count(), prefix.len()),
+            make_file_row("y.rs", "root", "Rust", longer.lines().count(), longer.len()),
         ]);
         let pairs = |threshold| {
             build_near_dup_report(
