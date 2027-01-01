@@ -4,6 +4,7 @@
 //! churn calculation, empty/single/many commit scenarios, deterministic
 //! ordering, and serde roundtrips.
 
+use anyhow::Context;
 use std::path::Path;
 
 use super::super::{build_git_report, build_predictive_churn_report};
@@ -58,21 +59,22 @@ fn commit(ts: i64, author: &str, subject: &str, files: &[&str]) -> GitCommit {
 
 // 1. Single file with many commits is a hotspot
 #[test]
-fn hotspot_single_file_many_commits() {
+fn hotspot_single_file_many_commits() -> anyhow::Result<()> {
     let exp = export(vec![row("src/hot.rs", "src", 500)]);
     let commits: Vec<GitCommit> = (0..10)
         .map(|i| commit(1000 + i * DAY, "alice", "feat: change", &["src/hot.rs"]))
         .collect();
-    let report = build_git_report(Path::new("."), &exp, &commits).unwrap();
+    let report = build_git_report(Path::new("."), &exp, &commits)?;
     assert_eq!(report.hotspots.len(), 1);
     assert_eq!(report.hotspots[0].commits, 10);
     assert_eq!(report.hotspots[0].lines, 500);
     assert_eq!(report.hotspots[0].score, 500 * 10);
+    Ok(())
 }
 
 // 2. Hotspot ordering: higher score first
 #[test]
-fn hotspot_ordering_by_score_desc() {
+fn hotspot_ordering_by_score_desc() -> anyhow::Result<()> {
     let exp = export(vec![
         row("src/big.rs", "src", 1000),
         row("src/small.rs", "src", 10),
@@ -82,45 +84,49 @@ fn hotspot_ordering_by_score_desc() {
         commit(2000, "a", "feat: y", &["src/small.rs"]),
         commit(3000, "a", "feat: z", &["src/small.rs"]),
     ];
-    let report = build_git_report(Path::new("."), &exp, &commits).unwrap();
+    let report = build_git_report(Path::new("."), &exp, &commits)?;
     assert_eq!(report.hotspots.len(), 2);
     // big.rs: 1000*1=1000, small.rs: 10*2=20
     assert_eq!(report.hotspots[0].path, "src/big.rs");
     assert!(report.hotspots[0].score > report.hotspots[1].score);
+    Ok(())
 }
 
 // 3. Hotspot score = lines * commits
 #[test]
-fn hotspot_score_formula() {
+fn hotspot_score_formula() -> anyhow::Result<()> {
     let exp = export(vec![row("lib.rs", "root", 42)]);
     let commits = vec![
         commit(1000, "a", "feat: a", &["lib.rs"]),
         commit(2000, "b", "fix: b", &["lib.rs"]),
         commit(3000, "c", "chore: c", &["lib.rs"]),
     ];
-    let report = build_git_report(Path::new("."), &exp, &commits).unwrap();
+    let report = build_git_report(Path::new("."), &exp, &commits)?;
     assert_eq!(report.hotspots[0].score, 42 * 3);
+    Ok(())
 }
 
 // 4. Files not in export are excluded from hotspots
 #[test]
-fn hotspot_excludes_unmapped_files() {
+fn hotspot_excludes_unmapped_files() -> anyhow::Result<()> {
     let exp = export(vec![row("src/a.rs", "src", 100)]);
     let commits = vec![commit(1000, "a", "feat: x", &["src/a.rs", "unknown.rs"])];
-    let report = build_git_report(Path::new("."), &exp, &commits).unwrap();
+    let report = build_git_report(Path::new("."), &exp, &commits)?;
     assert_eq!(report.hotspots.len(), 1);
     assert_eq!(report.hotspots[0].path, "src/a.rs");
+    Ok(())
 }
 
 // 5. Deterministic hotspot tie-breaking by path
 #[test]
-fn hotspot_tiebreak_by_path() {
+fn hotspot_tiebreak_by_path() -> anyhow::Result<()> {
     let exp = export(vec![row("b.rs", "root", 100), row("a.rs", "root", 100)]);
     let commits = vec![commit(1000, "x", "feat: x", &["a.rs", "b.rs"])];
-    let report = build_git_report(Path::new("."), &exp, &commits).unwrap();
+    let report = build_git_report(Path::new("."), &exp, &commits)?;
     // Same score (100*1=100), so sorted by path ascending
     assert_eq!(report.hotspots[0].path, "a.rs");
     assert_eq!(report.hotspots[1].path, "b.rs");
+    Ok(())
 }
 
 // ===========================================================================
@@ -129,21 +135,22 @@ fn hotspot_tiebreak_by_path() {
 
 // 6. All files touched recently → zero stale
 #[test]
-fn freshness_all_recent() {
+fn freshness_all_recent() -> anyhow::Result<()> {
     let now = 400 * DAY;
     let exp = export(vec![row("a.rs", "src", 10), row("b.rs", "src", 20)]);
     let commits = vec![
         commit(now - 10 * DAY, "a", "feat: a", &["a.rs"]),
         commit(now, "b", "feat: b", &["b.rs"]),
     ];
-    let report = build_git_report(Path::new("."), &exp, &commits).unwrap();
+    let report = build_git_report(Path::new("."), &exp, &commits)?;
     assert_eq!(report.freshness.stale_files, 0);
     assert_eq!(report.freshness.stale_pct, 0.0);
+    Ok(())
 }
 
 // 7. All files older than 365 days → all stale
 #[test]
-fn freshness_all_stale() {
+fn freshness_all_stale() -> anyhow::Result<()> {
     let now = 1000 * DAY;
     let exp = export(vec![row("a.rs", "src", 10), row("b.rs", "src", 20)]);
     // Push max_ts to `now` via an unrelated commit, so tracked files are stale
@@ -152,28 +159,30 @@ fn freshness_all_stale() {
         commit(100 * DAY, "a", "feat: a", &["a.rs"]),
         commit(50 * DAY, "b", "feat: b", &["b.rs"]),
     ];
-    let report = build_git_report(Path::new("."), &exp, &commits).unwrap();
+    let report = build_git_report(Path::new("."), &exp, &commits)?;
     assert_eq!(report.freshness.stale_files, 2);
     assert_eq!(report.freshness.total_files, 2);
+    Ok(())
 }
 
 // 8. Mixed freshness: one stale, one fresh
 #[test]
-fn freshness_mixed() {
+fn freshness_mixed() -> anyhow::Result<()> {
     let now = 800 * DAY;
     let exp = export(vec![row("old.rs", "src", 10), row("new.rs", "src", 20)]);
     let commits = vec![
         commit(now - 400 * DAY, "a", "feat: old", &["old.rs"]),
         commit(now, "b", "feat: new", &["new.rs"]),
     ];
-    let report = build_git_report(Path::new("."), &exp, &commits).unwrap();
+    let report = build_git_report(Path::new("."), &exp, &commits)?;
     assert_eq!(report.freshness.stale_files, 1);
     assert_eq!(report.freshness.total_files, 2);
+    Ok(())
 }
 
 // 9. Module freshness rows are sorted by module name
 #[test]
-fn freshness_modules_sorted() {
+fn freshness_modules_sorted() -> anyhow::Result<()> {
     let now = 400 * DAY;
     let exp = export(vec![
         row("z/a.rs", "z", 10),
@@ -181,7 +190,7 @@ fn freshness_modules_sorted() {
         row("m/c.rs", "m", 30),
     ]);
     let commits = vec![commit(now, "x", "feat: x", &["z/a.rs", "a/b.rs", "m/c.rs"])];
-    let report = build_git_report(Path::new("."), &exp, &commits).unwrap();
+    let report = build_git_report(Path::new("."), &exp, &commits)?;
     let modules: Vec<&str> = report
         .freshness
         .by_module
@@ -189,6 +198,7 @@ fn freshness_modules_sorted() {
         .map(|m| m.module.as_str())
         .collect();
     assert_eq!(modules, vec!["a", "m", "z"]);
+    Ok(())
 }
 
 // ===========================================================================
@@ -197,34 +207,44 @@ fn freshness_modules_sorted() {
 
 // 10. Two modules always changed together → coupling detected
 #[test]
-fn coupling_always_together() {
+fn coupling_always_together() -> anyhow::Result<()> {
     let exp = export(vec![row("a/x.rs", "a", 10), row("b/y.rs", "b", 20)]);
     let commits = vec![
         commit(1000, "x", "feat: x", &["a/x.rs", "b/y.rs"]),
         commit(2000, "x", "feat: y", &["a/x.rs", "b/y.rs"]),
         commit(3000, "x", "feat: z", &["a/x.rs", "b/y.rs"]),
     ];
-    let report = build_git_report(Path::new("."), &exp, &commits).unwrap();
+    let report = build_git_report(Path::new("."), &exp, &commits)?;
     assert_eq!(report.coupling.len(), 1);
     assert_eq!(report.coupling[0].count, 3);
-    assert!(report.coupling[0].jaccard.unwrap() > 0.0);
+    assert!(
+        report
+            .coupling
+            .first()
+            .context("missing coupling")?
+            .jaccard
+            .context("missing Jaccard index")?
+            > 0.0
+    );
+    Ok(())
 }
 
 // 11. Single-module commits → no coupling
 #[test]
-fn coupling_single_module_no_pairs() {
+fn coupling_single_module_no_pairs() -> anyhow::Result<()> {
     let exp = export(vec![row("a/x.rs", "a", 10), row("b/y.rs", "b", 20)]);
     let commits = vec![
         commit(1000, "x", "feat: a only", &["a/x.rs"]),
         commit(2000, "x", "feat: b only", &["b/y.rs"]),
     ];
-    let report = build_git_report(Path::new("."), &exp, &commits).unwrap();
+    let report = build_git_report(Path::new("."), &exp, &commits)?;
     assert!(report.coupling.is_empty());
+    Ok(())
 }
 
 // 12. Coupling rows sorted by count descending
 #[test]
-fn coupling_sorted_by_count_desc() {
+fn coupling_sorted_by_count_desc() -> anyhow::Result<()> {
     let exp = export(vec![
         row("a/x.rs", "a", 10),
         row("b/y.rs", "b", 20),
@@ -235,19 +255,21 @@ fn coupling_sorted_by_count_desc() {
         commit(2000, "x", "feat: bc", &["b/y.rs", "c/z.rs"]),
         commit(3000, "x", "feat: bc2", &["b/y.rs", "c/z.rs"]),
     ];
-    let report = build_git_report(Path::new("."), &exp, &commits).unwrap();
+    let report = build_git_report(Path::new("."), &exp, &commits)?;
     assert!(report.coupling.len() >= 2);
     assert!(report.coupling[0].count >= report.coupling[1].count);
+    Ok(())
 }
 
 // 13. Coupling pair ordering is canonical (left <= right)
 #[test]
-fn coupling_canonical_pair_order() {
+fn coupling_canonical_pair_order() -> anyhow::Result<()> {
     let exp = export(vec![row("z/a.rs", "z", 10), row("a/b.rs", "a", 20)]);
     let commits = vec![commit(1000, "x", "feat: x", &["z/a.rs", "a/b.rs"])];
-    let report = build_git_report(Path::new("."), &exp, &commits).unwrap();
+    let report = build_git_report(Path::new("."), &exp, &commits)?;
     assert_eq!(report.coupling.len(), 1);
     assert!(report.coupling[0].left <= report.coupling[0].right);
+    Ok(())
 }
 
 // ===========================================================================
@@ -264,17 +286,18 @@ fn churn_no_commits() {
 
 // 15. Single commit → flat trend (single point regression)
 #[test]
-fn churn_single_commit_flat() {
+fn churn_single_commit_flat() -> anyhow::Result<()> {
     let exp = export(vec![row("a.rs", "src", 100)]);
     let commits = vec![commit(WEEK, "a", "feat: x", &["a.rs"])];
     let report = build_predictive_churn_report(&exp, &commits, Path::new("."));
-    let trend = report.per_module.get("src").unwrap();
+    let trend = report.per_module.get("src").context("missing src module")?;
     assert!(matches!(trend.classification, TrendClass::Flat));
+    Ok(())
 }
 
 // 16. Increasing activity → rising trend
 #[test]
-fn churn_rising_activity() {
+fn churn_rising_activity() -> anyhow::Result<()> {
     let exp = export(vec![row("a.rs", "src", 100)]);
     let mut commits = Vec::new();
     // Week 1: 1 commit, Week 2: 2 commits, ..., Week 10: 10 commits
@@ -284,9 +307,10 @@ fn churn_rising_activity() {
         }
     }
     let report = build_predictive_churn_report(&exp, &commits, Path::new("."));
-    let trend = report.per_module.get("src").unwrap();
+    let trend = report.per_module.get("src").context("missing src module")?;
     assert!(trend.slope > 0.0);
     assert!(matches!(trend.classification, TrendClass::Rising));
+    Ok(())
 }
 
 // 17. Churn modules are BTreeMap-ordered (deterministic)
@@ -312,31 +336,33 @@ fn churn_module_ordering_deterministic() {
 
 // 18. Empty git history → empty report
 #[test]
-fn empty_history_empty_report() {
+fn empty_history_empty_report() -> anyhow::Result<()> {
     let exp = export(vec![row("a.rs", "src", 50)]);
-    let report = build_git_report(Path::new("."), &exp, &[]).unwrap();
+    let report = build_git_report(Path::new("."), &exp, &[])?;
     assert_eq!(report.commits_scanned, 0);
     assert_eq!(report.files_seen, 0);
     assert!(report.hotspots.is_empty());
     assert!(report.coupling.is_empty());
     assert_eq!(report.freshness.total_files, 0);
+    Ok(())
 }
 
 // 19. Single commit produces valid report
 #[test]
-fn single_commit_valid_report() {
+fn single_commit_valid_report() -> anyhow::Result<()> {
     let exp = export(vec![row("main.rs", "root", 200)]);
     let commits = vec![commit(5000, "alice", "feat: init", &["main.rs"])];
-    let report = build_git_report(Path::new("."), &exp, &commits).unwrap();
+    let report = build_git_report(Path::new("."), &exp, &commits)?;
     assert_eq!(report.commits_scanned, 1);
     assert_eq!(report.files_seen, 1);
     assert_eq!(report.hotspots.len(), 1);
     assert_eq!(report.hotspots[0].commits, 1);
+    Ok(())
 }
 
 // 20. Many commits (100+) do not panic
 #[test]
-fn many_commits_no_panic() {
+fn many_commits_no_panic() -> anyhow::Result<()> {
     let exp = export(vec![row("a.rs", "src", 100), row("b.rs", "src", 200)]);
     let commits: Vec<GitCommit> = (0..200)
         .map(|i| {
@@ -348,9 +374,10 @@ fn many_commits_no_panic() {
             commit(1000 + i * DAY, "dev", "chore: update", &files)
         })
         .collect();
-    let report = build_git_report(Path::new("."), &exp, &commits).unwrap();
+    let report = build_git_report(Path::new("."), &exp, &commits)?;
     assert_eq!(report.commits_scanned, 200);
     assert_eq!(report.files_seen, 2);
+    Ok(())
 }
 
 // ===========================================================================
@@ -359,35 +386,37 @@ fn many_commits_no_panic() {
 
 // 21. Bus factor sorted by authors ascending, then module name
 #[test]
-fn bus_factor_deterministic_sort() {
+fn bus_factor_deterministic_sort() -> anyhow::Result<()> {
     let exp = export(vec![row("z/a.rs", "z", 10), row("a/b.rs", "a", 20)]);
     let commits = vec![
         commit(1000, "alice", "feat: x", &["z/a.rs"]),
         commit(2000, "bob", "feat: y", &["a/b.rs"]),
         commit(3000, "alice", "feat: z", &["a/b.rs"]),
     ];
-    let report = build_git_report(Path::new("."), &exp, &commits).unwrap();
+    let report = build_git_report(Path::new("."), &exp, &commits)?;
     // z has 1 author, a has 2 authors
     assert_eq!(report.bus_factor[0].module, "z");
     assert_eq!(report.bus_factor[0].authors, 1);
     assert_eq!(report.bus_factor[1].module, "a");
     assert_eq!(report.bus_factor[1].authors, 2);
+    Ok(())
 }
 
 // 22. Running the same inputs twice produces identical results
 #[test]
-fn deterministic_full_report() {
+fn deterministic_full_report() -> anyhow::Result<()> {
     let exp = export(vec![row("a.rs", "src", 50), row("b.rs", "lib", 80)]);
     let commits = vec![
         commit(1000, "alice", "feat: a", &["a.rs"]),
         commit(2000, "bob", "fix: b", &["b.rs"]),
         commit(3000, "alice", "chore: both", &["a.rs", "b.rs"]),
     ];
-    let r1 = build_git_report(Path::new("."), &exp, &commits).unwrap();
-    let r2 = build_git_report(Path::new("."), &exp, &commits).unwrap();
-    let j1 = serde_json::to_string(&r1).unwrap();
-    let j2 = serde_json::to_string(&r2).unwrap();
+    let r1 = build_git_report(Path::new("."), &exp, &commits)?;
+    let r2 = build_git_report(Path::new("."), &exp, &commits)?;
+    let j1 = serde_json::to_string(&r1)?;
+    let j2 = serde_json::to_string(&r2)?;
     assert_eq!(j1, j2);
+    Ok(())
 }
 
 // ===========================================================================
@@ -396,25 +425,26 @@ fn deterministic_full_report() {
 
 // 23. GitReport roundtrip
 #[test]
-fn serde_git_report_roundtrip() {
+fn serde_git_report_roundtrip() -> anyhow::Result<()> {
     let exp = export(vec![row("a.rs", "src", 100), row("b.rs", "lib", 200)]);
     let commits = vec![
         commit(1000, "alice", "feat: a", &["a.rs"]),
         commit(2000, "bob", "fix: b", &["b.rs", "a.rs"]),
     ];
-    let report = build_git_report(Path::new("."), &exp, &commits).unwrap();
-    let json = serde_json::to_string_pretty(&report).unwrap();
-    let deser: tokmd_analysis_types::GitReport = serde_json::from_str(&json).unwrap();
+    let report = build_git_report(Path::new("."), &exp, &commits)?;
+    let json = serde_json::to_string_pretty(&report)?;
+    let deser: tokmd_analysis_types::GitReport = serde_json::from_str(&json)?;
     assert_eq!(deser.commits_scanned, report.commits_scanned);
     assert_eq!(deser.files_seen, report.files_seen);
     assert_eq!(deser.hotspots.len(), report.hotspots.len());
     assert_eq!(deser.bus_factor.len(), report.bus_factor.len());
     assert_eq!(deser.coupling.len(), report.coupling.len());
+    Ok(())
 }
 
 // 24. PredictiveChurnReport roundtrip
 #[test]
-fn serde_churn_report_roundtrip() {
+fn serde_churn_report_roundtrip() -> anyhow::Result<()> {
     let exp = export(vec![row("a.rs", "src", 100)]);
     let commits = vec![
         commit(WEEK, "a", "feat: a", &["a.rs"]),
@@ -422,25 +452,27 @@ fn serde_churn_report_roundtrip() {
         commit(3 * WEEK, "a", "feat: c", &["a.rs"]),
     ];
     let report = build_predictive_churn_report(&exp, &commits, Path::new("."));
-    let json = serde_json::to_string(&report).unwrap();
-    let deser: tokmd_analysis_types::PredictiveChurnReport = serde_json::from_str(&json).unwrap();
+    let json = serde_json::to_string(&report)?;
+    let deser: tokmd_analysis_types::PredictiveChurnReport = serde_json::from_str(&json)?;
     assert_eq!(deser.per_module.len(), report.per_module.len());
-    let trend = deser.per_module.get("src").unwrap();
+    let trend = deser.per_module.get("src").context("missing src module")?;
     assert_eq!(trend.slope, report.per_module["src"].slope);
+    Ok(())
 }
 
 // 25. FreshnessReport roundtrip via GitReport
 #[test]
-fn serde_freshness_roundtrip() {
+fn serde_freshness_roundtrip() -> anyhow::Result<()> {
     let now = 400 * DAY;
     let exp = export(vec![row("a.rs", "src", 50)]);
     let commits = vec![commit(now - 10 * DAY, "a", "feat: a", &["a.rs"])];
-    let report = build_git_report(Path::new("."), &exp, &commits).unwrap();
-    let json = serde_json::to_string(&report.freshness).unwrap();
-    let deser: tokmd_analysis_types::FreshnessReport = serde_json::from_str(&json).unwrap();
+    let report = build_git_report(Path::new("."), &exp, &commits)?;
+    let json = serde_json::to_string(&report.freshness)?;
+    let deser: tokmd_analysis_types::FreshnessReport = serde_json::from_str(&json)?;
     assert_eq!(deser.total_files, report.freshness.total_files);
     assert_eq!(deser.stale_files, report.freshness.stale_files);
     assert_eq!(deser.by_module.len(), report.freshness.by_module.len());
+    Ok(())
 }
 
 // ===========================================================================
@@ -449,7 +481,7 @@ fn serde_freshness_roundtrip() {
 
 // 26. Age buckets sum to total files
 #[test]
-fn age_buckets_sum_to_total() {
+fn age_buckets_sum_to_total() -> anyhow::Result<()> {
     let now = 800 * DAY;
     let exp = export(vec![
         row("a.rs", "src", 10),
@@ -461,25 +493,33 @@ fn age_buckets_sum_to_total() {
         commit(now - 100 * DAY, "b", "feat: b", &["b.rs"]),
         commit(now - 400 * DAY, "c", "feat: c", &["c.rs"]),
     ];
-    let report = build_git_report(Path::new("."), &exp, &commits).unwrap();
-    let dist = report.age_distribution.as_ref().unwrap();
+    let report = build_git_report(Path::new("."), &exp, &commits)?;
+    let dist = report
+        .age_distribution
+        .as_ref()
+        .context("missing age distribution")?;
     let sum: usize = dist.buckets.iter().map(|b| b.files).sum();
     assert_eq!(sum, 3);
+    Ok(())
 }
 
 // 27. Age percentages sum to ~1.0
 #[test]
-fn age_pct_sum_approximately_one() {
+fn age_pct_sum_approximately_one() -> anyhow::Result<()> {
     let now = 800 * DAY;
     let exp = export(vec![row("a.rs", "src", 10), row("b.rs", "lib", 20)]);
     let commits = vec![
         commit(now, "a", "feat: a", &["a.rs"]),
         commit(now - 200 * DAY, "b", "feat: b", &["b.rs"]),
     ];
-    let report = build_git_report(Path::new("."), &exp, &commits).unwrap();
-    let dist = report.age_distribution.as_ref().unwrap();
+    let report = build_git_report(Path::new("."), &exp, &commits)?;
+    let dist = report
+        .age_distribution
+        .as_ref()
+        .context("missing age distribution")?;
     let pct_sum: f64 = dist.buckets.iter().map(|b| b.pct).sum();
     assert!((pct_sum - 1.0).abs() < 0.01);
+    Ok(())
 }
 
 // ===========================================================================
@@ -488,24 +528,25 @@ fn age_pct_sum_approximately_one() {
 
 // 28. Intent report classifies conventional commits
 #[test]
-fn intent_conventional_commits() {
+fn intent_conventional_commits() -> anyhow::Result<()> {
     let exp = export(vec![row("a.rs", "src", 100)]);
     let commits = vec![
         commit(1000, "a", "feat: add feature", &["a.rs"]),
         commit(2000, "b", "fix: bug fix", &["a.rs"]),
         commit(3000, "c", "docs: update readme", &["a.rs"]),
     ];
-    let report = build_git_report(Path::new("."), &exp, &commits).unwrap();
-    let intent = report.intent.as_ref().unwrap();
+    let report = build_git_report(Path::new("."), &exp, &commits)?;
+    let intent = report.intent.as_ref().context("missing intent report")?;
     assert_eq!(intent.overall.feat, 1);
     assert_eq!(intent.overall.fix, 1);
     assert_eq!(intent.overall.docs, 1);
     assert_eq!(intent.overall.total, 3);
+    Ok(())
 }
 
 // 29. Corrective ratio = (fix + revert) / total
 #[test]
-fn intent_corrective_ratio() {
+fn intent_corrective_ratio() -> anyhow::Result<()> {
     let exp = export(vec![row("a.rs", "src", 100)]);
     let commits = vec![
         commit(1000, "a", "feat: feature", &["a.rs"]),
@@ -513,25 +554,29 @@ fn intent_corrective_ratio() {
         commit(3000, "c", "fix: another bug", &["a.rs"]),
         commit(4000, "d", "Revert \"feat: feature\"", &["a.rs"]),
     ];
-    let report = build_git_report(Path::new("."), &exp, &commits).unwrap();
-    let intent = report.intent.as_ref().unwrap();
+    let report = build_git_report(Path::new("."), &exp, &commits)?;
+    let intent = report.intent.as_ref().context("missing intent report")?;
     // corrective = (2 fix + 1 revert) / 4 total = 0.75
-    let ratio = intent.corrective_ratio.unwrap();
+    let ratio = intent
+        .corrective_ratio
+        .context("missing corrective ratio")?;
     assert!((ratio - 0.75).abs() < 0.001);
+    Ok(())
 }
 
 // 30. Intent by_module is sorted alphabetically
 #[test]
-fn intent_by_module_sorted() {
+fn intent_by_module_sorted() -> anyhow::Result<()> {
     let exp = export(vec![row("z/a.rs", "z", 10), row("a/b.rs", "a", 20)]);
     let commits = vec![
         commit(1000, "x", "feat: x", &["z/a.rs"]),
         commit(2000, "x", "fix: y", &["a/b.rs"]),
     ];
-    let report = build_git_report(Path::new("."), &exp, &commits).unwrap();
-    let intent = report.intent.as_ref().unwrap();
+    let report = build_git_report(Path::new("."), &exp, &commits)?;
+    let intent = report.intent.as_ref().context("missing intent report")?;
     let modules: Vec<&str> = intent.by_module.iter().map(|m| m.module.as_str()).collect();
     assert_eq!(modules, vec!["a", "z"]);
+    Ok(())
 }
 
 // ===========================================================================
@@ -551,11 +596,12 @@ fn saved_backslash_paths_normalized() -> anyhow::Result<()> {
 
 // 32. Dot-prefixed paths get stripped
 #[test]
-fn dot_prefix_stripped() {
+fn dot_prefix_stripped() -> anyhow::Result<()> {
     let exp = export(vec![row("lib.rs", "root", 50)]);
     let commits = vec![commit(1000, "a", "feat: x", &["./lib.rs"])];
-    let report = build_git_report(Path::new("."), &exp, &commits).unwrap();
+    let report = build_git_report(Path::new("."), &exp, &commits)?;
     assert_eq!(report.hotspots.len(), 1);
+    Ok(())
 }
 
 // 33. Churn with unmapped files → only tracked modules appear

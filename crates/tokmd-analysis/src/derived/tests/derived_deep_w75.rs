@@ -4,6 +4,7 @@
 //! percentages, language proportions, and edge cases.
 
 use crate::derived::derive_report;
+use anyhow::Context;
 use tokmd_types::{ChildIncludeMode, ExportData, FileKind, FileRow};
 
 // ── Helpers ─────────────────────────────────────────────────────────
@@ -101,9 +102,9 @@ fn multi_lang_export() -> ExportData {
 // ═══════════════════════════════════════════════════════════════════
 
 #[test]
-fn cocomo_1kloc_known_values() {
+fn cocomo_1kloc_known_values() -> anyhow::Result<()> {
     let report = derive_report(&single_file(1000, 0, 0), None);
-    let c = report.cocomo.expect("COCOMO present for 1 KLOC");
+    let c = report.cocomo.context("COCOMO present for 1 KLOC")?;
     assert_eq!(c.mode, "organic");
     assert_eq!(c.kloc, 1.0);
     // effort = 2.4 * 1.0^1.05 = 2.4
@@ -111,15 +112,17 @@ fn cocomo_1kloc_known_values() {
     // duration = 2.5 * 2.4^0.38
     assert!(c.duration_months > 0.0);
     assert!(c.staff > 0.0);
+    Ok(())
 }
 
 #[test]
-fn cocomo_10kloc_known_values() {
+fn cocomo_10kloc_known_values() -> anyhow::Result<()> {
     let report = derive_report(&single_file(10_000, 0, 0), None);
-    let c = report.cocomo.unwrap();
+    let c = report.cocomo.context("missing COCOMO estimate")?;
     assert_eq!(c.kloc, 10.0);
     // effort = 2.4 * 10^1.05 ≈ 26.92
     assert!((c.effort_pm - 26.92).abs() < 0.1, "effort={}", c.effort_pm);
+    Ok(())
 }
 
 #[test]
@@ -129,20 +132,21 @@ fn cocomo_none_for_zero_code() {
 }
 
 #[test]
-fn cocomo_scales_monotonically() {
+fn cocomo_scales_monotonically() -> anyhow::Result<()> {
     let sizes = [100, 500, 1000, 5000, 10000];
     let efforts: Vec<f64> = sizes
         .iter()
         .map(|&s| {
-            derive_report(&single_file(s, 0, 0), None)
+            let estimate = derive_report(&single_file(s, 0, 0), None)
                 .cocomo
-                .unwrap()
-                .effort_pm
+                .context("missing COCOMO estimate")?;
+            Ok(estimate.effort_pm)
         })
-        .collect();
+        .collect::<anyhow::Result<_>>()?;
     for w in efforts.windows(2) {
         assert!(w[1] > w[0], "effort must increase: {} vs {}", w[0], w[1]);
     }
+    Ok(())
 }
 
 // ═══════════════════════════════════════════════════════════════════

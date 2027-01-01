@@ -4,6 +4,7 @@
 //! context window, and property-based invariants.
 
 use crate::derived::derive_report;
+use anyhow::Context;
 use tokmd_types::{ChildIncludeMode, ExportData, FileKind, FileRow};
 
 // ---------------------------------------------------------------------------
@@ -176,44 +177,49 @@ fn whitespace_ratio_single_file() {
 // ---------------------------------------------------------------------------
 
 #[test]
-fn cocomo_present_for_nonzero_code() {
+fn cocomo_present_for_nonzero_code() -> anyhow::Result<()> {
     let export = single_file_export(1000, 100, 50);
     let report = derive_report(&export, None);
-    let cocomo = report.cocomo.expect("COCOMO should be present");
+    let cocomo = report.cocomo.context("COCOMO should be present")?;
     assert_eq!(cocomo.mode, "organic");
     assert_eq!(cocomo.kloc, 1.0);
     assert!(cocomo.effort_pm > 0.0);
     assert!(cocomo.duration_months > 0.0);
     assert!(cocomo.staff > 0.0);
+    Ok(())
 }
 
 #[test]
-fn cocomo_kloc_calculation() {
+fn cocomo_kloc_calculation() -> anyhow::Result<()> {
     let export = single_file_export(5000, 100, 50);
     let report = derive_report(&export, None);
-    let cocomo = report.cocomo.unwrap();
+    let cocomo = report.cocomo.context("missing COCOMO estimate")?;
     assert_eq!(cocomo.kloc, 5.0);
+    Ok(())
 }
 
 #[test]
-fn cocomo_coefficients() {
+fn cocomo_coefficients() -> anyhow::Result<()> {
     let export = single_file_export(1000, 0, 0);
     let report = derive_report(&export, None);
-    let cocomo = report.cocomo.unwrap();
+    let cocomo = report.cocomo.context("missing COCOMO estimate")?;
     assert_eq!(cocomo.a, 2.4);
     assert_eq!(cocomo.b, 1.05);
     assert_eq!(cocomo.c, 2.5);
     assert_eq!(cocomo.d, 0.38);
+    Ok(())
 }
 
 #[test]
-fn cocomo_effort_scales_with_kloc() {
+fn cocomo_effort_scales_with_kloc() -> anyhow::Result<()> {
     let small = derive_report(&single_file_export(1000, 0, 0), None);
     let large = derive_report(&single_file_export(10000, 0, 0), None);
     assert!(
-        large.cocomo.unwrap().effort_pm > small.cocomo.unwrap().effort_pm,
+        large.cocomo.context("missing COCOMO estimate")?.effort_pm
+            > small.cocomo.context("missing COCOMO estimate")?.effort_pm,
         "Larger codebase should require more effort"
     );
+    Ok(())
 }
 
 // ---------------------------------------------------------------------------
@@ -289,20 +295,22 @@ fn context_window_none_when_not_requested() {
 }
 
 #[test]
-fn context_window_fits_when_under_budget() {
+fn context_window_fits_when_under_budget() -> anyhow::Result<()> {
     let export = single_file_export(100, 10, 5);
     let report = derive_report(&export, Some(100_000));
-    let cw = report.context_window.unwrap();
+    let cw = report.context_window.context("missing context window")?;
     assert!(cw.fits);
     assert_eq!(cw.window_tokens, 100_000);
+    Ok(())
 }
 
 #[test]
-fn context_window_does_not_fit_when_over_budget() {
+fn context_window_does_not_fit_when_over_budget() -> anyhow::Result<()> {
     let export = single_file_export(100, 10, 5);
     let report = derive_report(&export, Some(1));
-    let cw = report.context_window.unwrap();
+    let cw = report.context_window.context("missing context window")?;
     assert!(!cw.fits);
+    Ok(())
 }
 
 // ---------------------------------------------------------------------------

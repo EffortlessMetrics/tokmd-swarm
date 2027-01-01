@@ -45,6 +45,7 @@ fn round_to_two(value: f64) -> f64 {
 #[cfg(test)]
 mod unit_tests {
     use super::{build_fun_report, fun_band};
+    use anyhow::Context;
     use tokmd_analysis_types::{
         BoilerplateReport, DerivedReport, DerivedTotals, DistributionReport, FileStatRow,
         IntegrityReport, LangPurityReport, MaxFileReport, NestingReport, PolyglotReport,
@@ -188,15 +189,16 @@ mod unit_tests {
     }
 
     #[test]
-    fn fun_report_contains_notes_and_bytes() {
+    fn fun_report_contains_notes_and_bytes() -> anyhow::Result<()> {
         let bytes = 1024 * 1024;
         let report = build_fun_report(&tiny_derived(bytes));
-        let eco = report.eco_label.expect("eco_label expected");
+        let eco = report.eco_label.context("eco_label expected")?;
 
         assert_eq!(eco.label, "A");
         assert_eq!(eco.score, 95.0);
         assert_eq!(eco.bytes, bytes as u64);
         assert_eq!(eco.notes, "Size-based eco label (1 MB)");
+        Ok(())
     }
 }
 

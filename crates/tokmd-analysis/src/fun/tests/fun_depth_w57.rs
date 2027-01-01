@@ -6,6 +6,7 @@
 //! monotonicity/invariant checks.
 
 use crate::fun::build_fun_report;
+use anyhow::Context;
 use tokmd_analysis_types::{
     BoilerplateReport, DerivedReport, DerivedTotals, DistributionReport, EcoLabel, FileStatRow,
     FunReport, IntegrityReport, LangPurityReport, MaxFileReport, NestingReport, PolyglotReport,
@@ -151,47 +152,55 @@ fn derived_bytes(bytes: usize) -> DerivedReport {
 // 1. Empty repo (0 bytes) produces grade A
 // ===========================================================================
 #[test]
-fn empty_repo_gives_grade_a() {
-    let eco = build_fun_report(&derived_bytes(0)).eco_label.unwrap();
+fn empty_repo_gives_grade_a() -> anyhow::Result<()> {
+    let eco = build_fun_report(&derived_bytes(0))
+        .eco_label
+        .context("missing eco label")?;
     assert_eq!(eco.label, "A");
     assert_eq!(eco.score, 95.0);
     assert_eq!(eco.bytes, 0);
+    Ok(())
 }
 
 // ===========================================================================
 // 2. Single-file tiny repo
 // ===========================================================================
 #[test]
-fn single_file_tiny_repo() {
+fn single_file_tiny_repo() -> anyhow::Result<()> {
     let eco = build_fun_report(&derived_with(256, 1, 10))
         .eco_label
-        .unwrap();
+        .context("missing eco label")?;
     assert_eq!(eco.label, "A");
     assert_eq!(eco.bytes, 256);
+    Ok(())
 }
 
 // ===========================================================================
 // 3. Large multi-file repo (50 MB range)
 // ===========================================================================
 #[test]
-fn large_multi_file_repo_grade_c() {
+fn large_multi_file_repo_grade_c() -> anyhow::Result<()> {
     let bytes = 30 * 1024 * 1024;
     let eco = build_fun_report(&derived_with(bytes, 5000, 200_000))
         .eco_label
-        .unwrap();
+        .context("missing eco label")?;
     assert_eq!(eco.label, "C");
     assert_eq!(eco.score, 65.0);
+    Ok(())
 }
 
 // ===========================================================================
 // 4. Massive repo (500 MB) produces grade E
 // ===========================================================================
 #[test]
-fn massive_repo_grade_e() {
+fn massive_repo_grade_e() -> anyhow::Result<()> {
     let bytes = 500 * 1024 * 1024;
-    let eco = build_fun_report(&derived_bytes(bytes)).eco_label.unwrap();
+    let eco = build_fun_report(&derived_bytes(bytes))
+        .eco_label
+        .context("missing eco label")?;
     assert_eq!(eco.label, "E");
     assert_eq!(eco.score, 30.0);
+    Ok(())
 }
 
 // ===========================================================================
@@ -212,7 +221,7 @@ fn eco_label_always_some() {
 // 6. Score monotonically decreases as bytes increase across all bands
 // ===========================================================================
 #[test]
-fn score_monotone_decreasing_across_bands() {
+fn score_monotone_decreasing_across_bands() -> anyhow::Result<()> {
     let sizes = [
         0,
         512 * 1024,
@@ -223,140 +232,163 @@ fn score_monotone_decreasing_across_bands() {
     ];
     let scores: Vec<f64> = sizes
         .iter()
-        .map(|&b| build_fun_report(&derived_bytes(b)).eco_label.unwrap().score)
-        .collect();
+        .map(|&b| {
+            let eco = build_fun_report(&derived_bytes(b))
+                .eco_label
+                .context("missing eco label")?;
+            Ok(eco.score)
+        })
+        .collect::<anyhow::Result<_>>()?;
     for w in scores.windows(2) {
         assert!(w[0] >= w[1], "score not monotone: {} -> {}", w[0], w[1]);
     }
+    Ok(())
 }
 
 // ===========================================================================
 // 7. FunReport serde roundtrip preserves all fields
 // ===========================================================================
 #[test]
-fn fun_report_serde_roundtrip_all_fields() {
+fn fun_report_serde_roundtrip_all_fields() -> anyhow::Result<()> {
     let report = build_fun_report(&derived_bytes(7 * 1024 * 1024));
-    let json = serde_json::to_string(&report).unwrap();
-    let rt: FunReport = serde_json::from_str(&json).unwrap();
-    let orig = report.eco_label.unwrap();
-    let back = rt.eco_label.unwrap();
+    let json = serde_json::to_string(&report)?;
+    let rt: FunReport = serde_json::from_str(&json)?;
+    let orig = report.eco_label.context("missing eco label")?;
+    let back = rt.eco_label.context("missing eco label")?;
     assert_eq!(orig.label, back.label);
     assert_eq!(orig.score, back.score);
     assert_eq!(orig.bytes, back.bytes);
     assert_eq!(orig.notes, back.notes);
+    Ok(())
 }
 
 // ===========================================================================
 // 8. EcoLabel serde roundtrip standalone
 // ===========================================================================
 #[test]
-fn eco_label_serde_roundtrip_standalone() {
+fn eco_label_serde_roundtrip_standalone() -> anyhow::Result<()> {
     let label = EcoLabel {
         score: 80.0,
         label: "B".to_string(),
         bytes: 5_000_000,
         notes: "Size-based eco label (4.77 MB)".to_string(),
     };
-    let json = serde_json::to_string(&label).unwrap();
-    let rt: EcoLabel = serde_json::from_str(&json).unwrap();
+    let json = serde_json::to_string(&label)?;
+    let rt: EcoLabel = serde_json::from_str(&json)?;
     assert_eq!(label.label, rt.label);
     assert_eq!(label.score, rt.score);
     assert_eq!(label.bytes, rt.bytes);
     assert_eq!(label.notes, rt.notes);
+    Ok(())
 }
 
 // ===========================================================================
 // 9. FunReport with None eco_label round-trips
 // ===========================================================================
 #[test]
-fn fun_report_none_eco_label_roundtrip() {
+fn fun_report_none_eco_label_roundtrip() -> anyhow::Result<()> {
     let report = FunReport { eco_label: None };
-    let json = serde_json::to_string(&report).unwrap();
-    let rt: FunReport = serde_json::from_str(&json).unwrap();
+    let json = serde_json::to_string(&report)?;
+    let rt: FunReport = serde_json::from_str(&json)?;
     assert!(rt.eco_label.is_none());
+    Ok(())
 }
 
 // ===========================================================================
 // 10. JSON pretty-print round-trips identically
 // ===========================================================================
 #[test]
-fn json_pretty_print_roundtrip() {
+fn json_pretty_print_roundtrip() -> anyhow::Result<()> {
     let report = build_fun_report(&derived_bytes(42 * 1024 * 1024));
-    let pretty = serde_json::to_string_pretty(&report).unwrap();
-    let rt: FunReport = serde_json::from_str(&pretty).unwrap();
-    let repretty = serde_json::to_string_pretty(&rt).unwrap();
+    let pretty = serde_json::to_string_pretty(&report)?;
+    let rt: FunReport = serde_json::from_str(&pretty)?;
+    let repretty = serde_json::to_string_pretty(&rt)?;
     assert_eq!(pretty, repretty);
+    Ok(())
 }
 
 // ===========================================================================
 // 11. Notes contain MB substring for every band
 // ===========================================================================
 #[test]
-fn notes_always_contain_mb() {
+fn notes_always_contain_mb() -> anyhow::Result<()> {
     let sizes = [0, 500, 1_000_000, 50_000_000, 300_000_000];
     for &b in &sizes {
-        let eco = build_fun_report(&derived_bytes(b)).eco_label.unwrap();
+        let eco = build_fun_report(&derived_bytes(b))
+            .eco_label
+            .context("missing eco label")?;
         assert!(eco.notes.contains("MB"), "no MB in notes for {b} bytes");
     }
+    Ok(())
 }
 
 // ===========================================================================
 // 12. Notes prefix is constant
 // ===========================================================================
 #[test]
-fn notes_prefix_constant() {
+fn notes_prefix_constant() -> anyhow::Result<()> {
     for &b in &[0usize, 1024, 1_000_000, 999_999_999] {
-        let eco = build_fun_report(&derived_bytes(b)).eco_label.unwrap();
+        let eco = build_fun_report(&derived_bytes(b))
+            .eco_label
+            .context("missing eco label")?;
         assert!(
             eco.notes.starts_with("Size-based eco label ("),
             "prefix wrong for {b}: {}",
             eco.notes
         );
     }
+    Ok(())
 }
 
 // ===========================================================================
 // 13. Notes suffix is constant
 // ===========================================================================
 #[test]
-fn notes_suffix_constant() {
+fn notes_suffix_constant() -> anyhow::Result<()> {
     for &b in &[0usize, 1024, 1_000_000, 999_999_999] {
-        let eco = build_fun_report(&derived_bytes(b)).eco_label.unwrap();
+        let eco = build_fun_report(&derived_bytes(b))
+            .eco_label
+            .context("missing eco label")?;
         assert!(
             eco.notes.ends_with(" MB)"),
             "suffix wrong for {b}: {}",
             eco.notes
         );
     }
+    Ok(())
 }
 
 // ===========================================================================
 // 14. Bytes field always matches input
 // ===========================================================================
 #[test]
-fn bytes_field_echoes_input() {
+fn bytes_field_echoes_input() -> anyhow::Result<()> {
     for &b in &[0usize, 1, 1024, 999_999, 1_000_000_000] {
-        let eco = build_fun_report(&derived_bytes(b)).eco_label.unwrap();
+        let eco = build_fun_report(&derived_bytes(b))
+            .eco_label
+            .context("missing eco label")?;
         assert_eq!(eco.bytes, b as u64);
     }
+    Ok(())
 }
 
 // ===========================================================================
 // 15. Deterministic: identical input always yields identical JSON
 // ===========================================================================
 #[test]
-fn deterministic_json_output() {
+fn deterministic_json_output() -> anyhow::Result<()> {
     let d = derived_bytes(12_345_678);
-    let j1 = serde_json::to_string(&build_fun_report(&d)).unwrap();
-    let j2 = serde_json::to_string(&build_fun_report(&d)).unwrap();
+    let j1 = serde_json::to_string(&build_fun_report(&d))?;
+    let j2 = serde_json::to_string(&build_fun_report(&d))?;
     assert_eq!(j1, j2);
+    Ok(())
 }
 
 // ===========================================================================
 // 16. All five bands produce distinct (label, score) pairs
 // ===========================================================================
 #[test]
-fn five_bands_distinct() {
+fn five_bands_distinct() -> anyhow::Result<()> {
     let band_bytes = [
         0usize,            // A
         5 * 1024 * 1024,   // B
@@ -367,122 +399,143 @@ fn five_bands_distinct() {
     let pairs: Vec<(String, f64)> = band_bytes
         .iter()
         .map(|&b| {
-            let e = build_fun_report(&derived_bytes(b)).eco_label.unwrap();
-            (e.label, e.score)
+            let eco = build_fun_report(&derived_bytes(b))
+                .eco_label
+                .context("missing eco label")?;
+            Ok((eco.label, eco.score))
         })
-        .collect();
+        .collect::<anyhow::Result<_>>()?;
     // All distinct
     for i in 0..pairs.len() {
         for j in (i + 1)..pairs.len() {
             assert_ne!(pairs[i], pairs[j], "bands {i} and {j} collide");
         }
     }
+    Ok(())
 }
 
 // ===========================================================================
 // 17. Grade A score is highest
 // ===========================================================================
 #[test]
-fn grade_a_has_highest_score() {
-    let a_score = build_fun_report(&derived_bytes(0)).eco_label.unwrap().score;
+fn grade_a_has_highest_score() -> anyhow::Result<()> {
+    let a_score = build_fun_report(&derived_bytes(0))
+        .eco_label
+        .context("missing eco label")?
+        .score;
     for &b in &[5_000_000usize, 25_000_000, 100_000_000, 500_000_000] {
-        let s = build_fun_report(&derived_bytes(b)).eco_label.unwrap().score;
+        let s = build_fun_report(&derived_bytes(b))
+            .eco_label
+            .context("missing eco label")?
+            .score;
         assert!(a_score > s, "A score {} not > {}", a_score, s);
     }
+    Ok(())
 }
 
 // ===========================================================================
 // 18. Grade E score is lowest
 // ===========================================================================
 #[test]
-fn grade_e_has_lowest_score() {
+fn grade_e_has_lowest_score() -> anyhow::Result<()> {
     let e_score = build_fun_report(&derived_bytes(500_000_000))
         .eco_label
-        .unwrap()
+        .context("missing eco label")?
         .score;
     for &b in &[0usize, 5_000_000, 25_000_000, 100_000_000] {
-        let s = build_fun_report(&derived_bytes(b)).eco_label.unwrap().score;
+        let s = build_fun_report(&derived_bytes(b))
+            .eco_label
+            .context("missing eco label")?
+            .score;
         assert!(e_score < s, "E score {} not < {}", e_score, s);
     }
+    Ok(())
 }
 
 // ===========================================================================
 // 19. Notes MB value matches computed rounding
 // ===========================================================================
 #[test]
-fn notes_mb_value_matches_computation() {
+fn notes_mb_value_matches_computation() -> anyhow::Result<()> {
     for &bytes in &[0usize, 1, 524_288, 1_048_576, 10_485_760, 104_857_600] {
-        let eco = build_fun_report(&derived_bytes(bytes)).eco_label.unwrap();
+        let eco = build_fun_report(&derived_bytes(bytes))
+            .eco_label
+            .context("missing eco label")?;
         let mb = bytes as f64 / (1024.0 * 1024.0);
         let rounded = (mb * 100.0).round() / 100.0;
         let expected = format!("Size-based eco label ({rounded} MB)");
         assert_eq!(eco.notes, expected, "notes mismatch for {bytes} bytes");
     }
+    Ok(())
 }
 
 // ===========================================================================
 // 20. Changing file count but same bytes produces same eco-label
 // ===========================================================================
 #[test]
-fn file_count_does_not_affect_eco_label() {
+fn file_count_does_not_affect_eco_label() -> anyhow::Result<()> {
     let bytes = 5 * 1024 * 1024;
     let e1 = build_fun_report(&derived_with(bytes, 1, 100))
         .eco_label
-        .unwrap();
+        .context("missing eco label")?;
     let e2 = build_fun_report(&derived_with(bytes, 10_000, 500_000))
         .eco_label
-        .unwrap();
+        .context("missing eco label")?;
     assert_eq!(e1.label, e2.label);
     assert_eq!(e1.score, e2.score);
     assert_eq!(e1.bytes, e2.bytes);
+    Ok(())
 }
 
 // ===========================================================================
 // 21. Changing code count but same bytes produces same eco-label
 // ===========================================================================
 #[test]
-fn code_count_does_not_affect_eco_label() {
+fn code_count_does_not_affect_eco_label() -> anyhow::Result<()> {
     let bytes = 20 * 1024 * 1024;
     let e1 = build_fun_report(&derived_with(bytes, 100, 10))
         .eco_label
-        .unwrap();
+        .context("missing eco label")?;
     let e2 = build_fun_report(&derived_with(bytes, 100, 1_000_000))
         .eco_label
-        .unwrap();
+        .context("missing eco label")?;
     assert_eq!(e1.label, e2.label);
     assert_eq!(e1.score, e2.score);
+    Ok(())
 }
 
 // ===========================================================================
 // 22. JSON contains expected keys
 // ===========================================================================
 #[test]
-fn json_contains_expected_keys() {
+fn json_contains_expected_keys() -> anyhow::Result<()> {
     let report = build_fun_report(&derived_bytes(1024));
-    let val: serde_json::Value = serde_json::to_value(&report).unwrap();
+    let val: serde_json::Value = serde_json::to_value(&report)?;
     assert!(val.get("eco_label").is_some());
-    let eco = val.get("eco_label").unwrap();
+    let eco = val.get("eco_label").context("missing eco label")?;
     assert!(eco.get("score").is_some());
     assert!(eco.get("label").is_some());
     assert!(eco.get("bytes").is_some());
     assert!(eco.get("notes").is_some());
+    Ok(())
 }
 
 // ===========================================================================
 // 23. JSON null eco_label when None
 // ===========================================================================
 #[test]
-fn json_null_eco_label() {
+fn json_null_eco_label() -> anyhow::Result<()> {
     let report = FunReport { eco_label: None };
-    let val: serde_json::Value = serde_json::to_value(&report).unwrap();
-    assert!(val.get("eco_label").unwrap().is_null());
+    let val: serde_json::Value = serde_json::to_value(&report)?;
+    assert!(val.get("eco_label").context("missing eco_label")?.is_null());
+    Ok(())
 }
 
 // ===========================================================================
 // 24. Boundary: exactly at each MB threshold
 // ===========================================================================
 #[test]
-fn boundary_exact_thresholds() {
+fn boundary_exact_thresholds() -> anyhow::Result<()> {
     let cases: Vec<(usize, &str)> = vec![
         (1_048_576, "A"),   // exactly 1 MB
         (10_485_760, "B"),  // exactly 10 MB
@@ -490,16 +543,19 @@ fn boundary_exact_thresholds() {
         (209_715_200, "D"), // exactly 200 MB
     ];
     for (bytes, expected) in cases {
-        let eco = build_fun_report(&derived_bytes(bytes)).eco_label.unwrap();
+        let eco = build_fun_report(&derived_bytes(bytes))
+            .eco_label
+            .context("missing eco label")?;
         assert_eq!(eco.label, expected, "wrong label at {} bytes", bytes);
     }
+    Ok(())
 }
 
 // ===========================================================================
 // 25. Boundary: one byte past each threshold transitions to next band
 // ===========================================================================
 #[test]
-fn boundary_one_past_threshold() {
+fn boundary_one_past_threshold() -> anyhow::Result<()> {
     let cases: Vec<(usize, &str)> = vec![
         (1_048_577, "B"),   // 1 MB + 1
         (10_485_761, "C"),  // 10 MB + 1
@@ -507,16 +563,19 @@ fn boundary_one_past_threshold() {
         (209_715_201, "E"), // 200 MB + 1
     ];
     for (bytes, expected) in cases {
-        let eco = build_fun_report(&derived_bytes(bytes)).eco_label.unwrap();
+        let eco = build_fun_report(&derived_bytes(bytes))
+            .eco_label
+            .context("missing eco label")?;
         assert_eq!(eco.label, expected, "wrong label at {} bytes", bytes);
     }
+    Ok(())
 }
 
 // ===========================================================================
 // 26. Score values are exactly the documented constants
 // ===========================================================================
 #[test]
-fn score_exact_values() {
+fn score_exact_values() -> anyhow::Result<()> {
     let map: Vec<(&str, f64)> = vec![
         ("A", 95.0),
         ("B", 80.0),
@@ -526,20 +585,26 @@ fn score_exact_values() {
     ];
     let byte_samples = [0, 5_000_000, 25_000_000, 100_000_000, 500_000_000];
     for (&bytes, (expected_label, expected_score)) in byte_samples.iter().zip(map.iter()) {
-        let eco = build_fun_report(&derived_bytes(bytes)).eco_label.unwrap();
+        let eco = build_fun_report(&derived_bytes(bytes))
+            .eco_label
+            .context("missing eco label")?;
         assert_eq!(eco.label, *expected_label);
         assert!((eco.score - expected_score).abs() < f64::EPSILON);
     }
+    Ok(())
 }
 
 // ===========================================================================
 // 27. Notes with very large repos show correct MB value
 // ===========================================================================
 #[test]
-fn notes_very_large_repo() {
+fn notes_very_large_repo() -> anyhow::Result<()> {
     let bytes = 1024 * 1024 * 1024; // 1 GB
-    let eco = build_fun_report(&derived_bytes(bytes)).eco_label.unwrap();
+    let eco = build_fun_report(&derived_bytes(bytes))
+        .eco_label
+        .context("missing eco label")?;
     assert!(eco.notes.contains("1024 MB"), "got: {}", eco.notes);
+    Ok(())
 }
 
 // ===========================================================================
@@ -555,10 +620,10 @@ mod properties {
         #[test]
         fn serde_roundtrip_arbitrary(bytes in 0usize..=(1024 * 1024 * 1024)) {
             let report = build_fun_report(&derived_bytes(bytes));
-            let json = serde_json::to_string(&report).unwrap();
-            let rt: FunReport = serde_json::from_str(&json).unwrap();
-            let o = report.eco_label.unwrap();
-            let r = rt.eco_label.unwrap();
+            let json = serde_json::to_string(&report)?;
+            let rt: FunReport = serde_json::from_str(&json)?;
+            let o = report.eco_label.ok_or_else(|| TestCaseError::fail("missing eco label"))?;
+            let r = rt.eco_label.ok_or_else(|| TestCaseError::fail("missing eco label"))?;
             prop_assert_eq!(&o.label, &r.label);
             prop_assert_eq!(o.score, r.score);
             prop_assert_eq!(o.bytes, r.bytes);
@@ -568,14 +633,14 @@ mod properties {
         /// Label is always one character long.
         #[test]
         fn label_single_char(bytes in 0usize..=(1024 * 1024 * 1024)) {
-            let eco = build_fun_report(&derived_bytes(bytes)).eco_label.unwrap();
+            let eco = build_fun_report(&derived_bytes(bytes)).eco_label.ok_or_else(|| TestCaseError::fail("missing eco label"))?;
             prop_assert_eq!(eco.label.len(), 1);
         }
 
         /// Score is finite and positive.
         #[test]
         fn score_finite_positive(bytes in 0usize..=(1024 * 1024 * 1024)) {
-            let eco = build_fun_report(&derived_bytes(bytes)).eco_label.unwrap();
+            let eco = build_fun_report(&derived_bytes(bytes)).eco_label.ok_or_else(|| TestCaseError::fail("missing eco label"))?;
             prop_assert!(eco.score.is_finite());
             prop_assert!(eco.score > 0.0);
         }

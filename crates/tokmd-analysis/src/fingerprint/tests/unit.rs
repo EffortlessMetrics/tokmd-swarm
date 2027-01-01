@@ -1,6 +1,7 @@
 //! Unit tests for corporate fingerprint detection.
 
 use crate::fingerprint::build_corporate_fingerprint;
+use anyhow::Context;
 use tokmd_git::GitCommit;
 
 fn commit(author: &str) -> GitCommit {
@@ -108,7 +109,7 @@ fn equal_commit_counts_sorted_alphabetically() {
 // ── Percentage accuracy ──────────────────────────────────────────
 
 #[test]
-fn percentages_are_correct_for_known_distribution() {
+fn percentages_are_correct_for_known_distribution() -> anyhow::Result<()> {
     // 2 acme, 1 beta, 1 public → total 4 counted commits
     let commits = vec![
         commit("a@acme.com"),
@@ -119,17 +120,26 @@ fn percentages_are_correct_for_known_distribution() {
     let fp = build_corporate_fingerprint(&commits);
     assert_eq!(fp.domains.len(), 3);
 
-    let acme = fp.domains.iter().find(|d| d.domain == "acme.com").unwrap();
-    let beta = fp.domains.iter().find(|d| d.domain == "beta.io").unwrap();
+    let acme = fp
+        .domains
+        .iter()
+        .find(|d| d.domain == "acme.com")
+        .context("missing acme.com domain")?;
+    let beta = fp
+        .domains
+        .iter()
+        .find(|d| d.domain == "beta.io")
+        .context("missing beta.io domain")?;
     let public = fp
         .domains
         .iter()
         .find(|d| d.domain == "public-email")
-        .unwrap();
+        .context("missing public-email domain")?;
 
     assert!((acme.pct - 0.5).abs() < f32::EPSILON);
     assert!((beta.pct - 0.25).abs() < f32::EPSILON);
     assert!((public.pct - 0.25).abs() < f32::EPSILON);
+    Ok(())
 }
 
 #[test]
@@ -255,22 +265,28 @@ fn domain_list_is_sorted_descending_by_commits_then_by_name() {
         commit("g@also-tiny.com"),
     ];
     let fp = build_corporate_fingerprint(&commits);
-    for pair in fp.domains.windows(2) {
-        let ok = pair[0].commits > pair[1].commits
-            || (pair[0].commits == pair[1].commits && pair[0].domain <= pair[1].domain);
-        assert!(
-            ok,
-            "sort invariant violated: {:?} before {:?}",
-            pair[0].domain, pair[1].domain
-        );
-    }
+    let ranked: Vec<_> = fp
+        .domains
+        .iter()
+        .map(|d| (d.domain.as_str(), d.commits))
+        .collect();
+    assert_eq!(
+        ranked,
+        [
+            ("big.com", 3),
+            ("mid.com", 2),
+            ("also-tiny.com", 1),
+            ("tiny.com", 1)
+        ]
+    );
 }
 
 #[test]
-fn corporate_fingerprint_serializes_to_json() {
+fn corporate_fingerprint_serializes_to_json() -> anyhow::Result<()> {
     let commits = vec![commit("dev@acme.com"), commit("ops@acme.com")];
     let fp = build_corporate_fingerprint(&commits);
-    let json = serde_json::to_string(&fp).expect("should serialize");
+    let json = serde_json::to_string(&fp).context("should serialize")?;
     assert!(json.contains("acme.com"));
     assert!(json.contains("\"commits\":2"));
+    Ok(())
 }
