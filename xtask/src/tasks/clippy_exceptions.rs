@@ -1,6 +1,6 @@
 //! AST-backed Clippy exception ledger checker.
 //!
-//! Validates `policy/clippy-exceptions.toml` and (in --strict mode) walks
+//! Validates `policy/clippy-exceptions.toml` and walks
 //! source files to verify that every `#[expect(clippy::<lint>, reason =
 //! "policy:clippy-NNNN ...")]` attribute corresponds to an entry in the
 //! ledger for the same source path and lint. Bare allow attributes are
@@ -188,8 +188,8 @@ fn validate_entries(entries: &[Exception], findings: &mut Vec<String>) {
     }
 }
 
-/// Count lint occurrences separately from ledger rows. One reviewed ID can
-/// describe multiple expectations for the same lint in the same file.
+/// Count distinct Clippy lints per attribute. One ledger row can cover
+/// the same lint in multiple attributes in its file.
 #[derive(Default)]
 struct Scope {
     files: usize,
@@ -210,10 +210,15 @@ fn scan_source(root: &Path, ledger: &[Exception], findings: &mut Vec<String>) ->
         }
         let body = fs::read_to_string(path)
             .with_context(|| format!("read Clippy exception source {}", path.display()))?;
+        // Only native separators delimit path components. On Unix a
+        // backslash is part of a name, and must not bind a different file.
         let rel = path
             .strip_prefix(root)?
-            .to_string_lossy()
-            .replace('\\', "/");
+            .iter()
+            .map(|part| part.to_str())
+            .collect::<Option<Vec<_>>>()
+            .with_context(|| format!("non-UTF-8 Clippy source path {path:?}"))?
+            .join("/");
         scope.files += 1;
         scope.checked += scan_body(&rel, &body, ledger, findings);
     }
@@ -261,9 +266,11 @@ fn expectation_attributes(tokens: TokenStream) -> Vec<(usize, TokenStream)> {
             };
             if let Some(at) = attribute_line(line.take(), &group) {
                 attributes.push((at, group.stream()));
-            } else {
-                pending.push(group.stream());
             }
+            // An opaque attribute argument can itself contain literal
+            // attributes. Bare nested cfg_attr metas have no # prefix
+            // and are handled separately by inspect_attribute.
+            pending.push(group.stream());
         }
     }
     attributes
@@ -791,5 +798,80 @@ fn sample() {}
             let findings = issues("crates/x/src/lib.rs", body);
             assert!(!findings.is_empty(), "{body:?}");
         }
+    }
+
+    #[test]
+    fn scan_body_visits_literal_attributes_inside_cfg_attr_arguments_once() {
+        let body = r#"
+#[cfg_attr(any(), cfg_attr(test, expect(clippy::indexing_slicing)),
+    wrapper(#[expect(clippy::too_many_arguments)] fn inner() {}))]
+fn outer() {}
+"#;
+        let findings = issues("a.rs", body);
+        assert_eq!(findings.len(), 2, "{findings:?}");
+        for location in ["a.rs:2:", "a.rs:3:"] {
+            assert!(
+                findings
+                    .iter()
+                    .any(|f| f.starts_with(location) && f.contains("without reason")),
+                "{findings:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn scan_source_matches_native_components_to_the_ledger() -> Result<()> {
+        let temp = tempfile::tempdir()?;
+        let ledger = [entry("clippy-0001")];
+        let src = temp.path().join("crates").join("x").join("src");
+        fs::create_dir_all(&src)?;
+        fs::write(
+            src.join("lib.rs"),
+            r#"#[expect(clippy::indexing_slicing, reason="policy:clippy-0001")] fn f() {}"#,
+        )?;
+        let mut findings = Vec::new();
+        let scope = scan_source(temp.path(), &ledger, &mut findings)?;
+        assert_eq!((scope.files, scope.checked), (1, 1));
+        assert!(findings.is_empty(), "{findings:?}");
+        Ok(())
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn scan_source_keeps_backslashes_in_unix_file_names() -> Result<()> {
+        let temp = tempfile::tempdir()?;
+        let ledger = [entry("clippy-0001")];
+        let name = r"crates\x\src\lib.rs";
+        fs::write(
+            temp.path().join(name),
+            r#"#[expect(clippy::indexing_slicing, reason="policy:clippy-0001")] fn f() {}"#,
+        )?;
+        let mut findings = Vec::new();
+        let scope = scan_source(temp.path(), &ledger, &mut findings)?;
+        assert_eq!((scope.files, scope.checked), (1, 1));
+        let [finding] = findings.as_slice() else {
+            bail!("expected one file mismatch, got {findings:?}");
+        };
+        assert!(
+            finding.starts_with(name)
+                && finding.contains("covers clippy::indexing_slicing in crates/x/src/lib.rs"),
+            "{finding}"
+        );
+        Ok(())
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn scan_source_rejects_non_utf8_names_without_aliasing() -> Result<()> {
+        use std::os::unix::ffi::OsStrExt;
+
+        let temp = tempfile::tempdir()?;
+        let name = std::ffi::OsStr::from_bytes(b"source-\xff.rs");
+        fs::write(temp.path().join(name), "fn f() {}")?;
+        let Err(error) = scan_source(temp.path(), &[], &mut Vec::new()) else {
+            bail!("non-UTF-8 names cannot be matched to a ledger path");
+        };
+        assert!(error.to_string().contains("UTF-8"), "{error}");
+        Ok(())
     }
 }

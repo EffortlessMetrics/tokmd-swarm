@@ -46,8 +46,12 @@ does not link a Clippy receipt. If an attribute names multiple Clippy
 lints, include a matching ID for each. A no-panic exception still needs
 its [own review](NO_PANIC_POLICY.md#workflow).
 
-The report counts Rust files and lint expectations separately from ledger
-entries. One receipt can cover repeated uses of the same lint in its file.
+The report counts Rust files, distinct Clippy lints in each attribute and
+ledger entries separately. One receipt can cover repeated uses of the
+same lint in its file. Paths use `/` between native components. A literal
+backslash in a Unix filename stays part of that name. A Rust source path
+that cannot be represented as UTF-8 stops the check.
+
 The checker reads written attributes, including multiline and inner forms,
 nested `cfg_attr` conditions and literal attributes in macro inputs. It
 does not evaluate conditions, expand macros or infer coverage from those

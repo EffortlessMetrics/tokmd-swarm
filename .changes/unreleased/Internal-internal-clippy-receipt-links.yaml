@@ -1,3 +1,3 @@
 component: Internal
 kind: internal
-body: "Verify Clippy expectation IDs against the source file and lint on one or more lines, including macro inputs, and require the complexity regression to observe its fixture."
+body: "Check that Clippy receipts match the lint and native source path, including multiline and nested macro inputs. Require the complexity regression to observe its fixture."
