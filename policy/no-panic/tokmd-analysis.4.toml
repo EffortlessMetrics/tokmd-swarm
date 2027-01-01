@@ -3,25 +3,6 @@
 schema_version = "0.3"
 
 [[allow]]
-id = "panic-8664"
-path = "crates/tokmd-analysis/src/grid/presets.rs"
-family = "expect"
-classification = "test_helper"
-owner = "tokmd-analysis"
-explanation = "test helper; preferred fix is fallible test utilities"
-expires = "2026-12-31"
-
-[allow.selector]
-kind = "method_call"
-container = "unit_tests::preset_name_roundtrip_is_stable"
-callee = "expect"
-receiver_fingerprint = "PresetKind :: from_str (preset . as_str ())"
-
-[allow.last_seen]
-line = 482
-column = 25
-
-[[allow]]
 id = "panic-8665"
 path = "crates/tokmd-analysis/src/grid/presets.rs"
 family = "unreachable"
@@ -39,25 +20,6 @@ receiver_fingerprint = ""
 [allow.last_seen]
 line = 460
 column = 4
-
-[[allow]]
-id = "panic-9813"
-path = "crates/tokmd-analysis/src/near_dup/clusters.rs"
-family = "unwrap"
-classification = "test_helper"
-owner = "tokmd-analysis"
-explanation = "test helper; preferred fix is fallible test utilities"
-expires = "2026-12-31"
-
-[allow.selector]
-kind = "method_call"
-container = "tests::clusters_complete_despite_truncation"
-callee = "unwrap"
-receiver_fingerprint = "clusters . iter () . find (| c | c . files . len () == 3)"
-
-[allow.last_seen]
-line = 301
-column = 28
 
 [[allow]]
 id = "panic-9814"

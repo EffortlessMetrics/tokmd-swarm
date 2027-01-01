@@ -480,8 +480,7 @@ mod unit_tests {
     #[test]
     fn preset_name_roundtrip_is_stable() {
         for preset in PresetKind::all() {
-            let parsed = PresetKind::from_str(preset.as_str()).expect("preset should parse");
-            assert_eq!(parsed, *preset);
+            assert_eq!(PresetKind::from_str(preset.as_str()), Some(*preset));
             assert_eq!(
                 preset_plan_for_name(preset.as_str()),
                 Some(preset_plan_for(*preset))
