@@ -1,3 +1,3 @@
 component: Internal
 kind: internal
-body: "Report analysis fixture errors and verify receipt field types, byte limits and similarity pairs for supported inputs."
+body: "Check debt fields fallibly and verify receipt types, byte limits and similarity pairs for supported inputs."

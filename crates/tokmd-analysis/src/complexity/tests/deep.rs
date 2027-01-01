@@ -1277,15 +1277,19 @@ fn branchy(x: i32) -> i32 {
         let debt = json
             .get("technical_debt")
             .context("missing serialized debt")?;
-        let points = debt["complexity_points"]
-            .as_u64()
+        let points = debt
+            .get("complexity_points")
+            .and_then(serde_json::Value::as_u64)
             .context("missing complexity points")?;
+        let code_kloc = debt.get("code_kloc").context("missing code_kloc")?;
+        let ratio = debt.get("ratio").context("missing debt ratio")?;
+        let level = debt.get("level").context("missing debt level")?;
         assert!(points > 0);
-        assert!(debt["code_kloc"].is_f64());
-        assert!(debt["ratio"].is_f64());
-        assert_eq!(debt["code_kloc"].as_f64(), Some(0.001));
-        assert_eq!(debt["ratio"].as_f64(), Some(points as f64 * 1000.0));
-        assert_eq!(debt["level"], "critical");
+        assert!(code_kloc.is_f64());
+        assert!(ratio.is_f64());
+        assert_eq!(code_kloc.as_f64(), Some(0.001));
+        assert_eq!(ratio.as_f64(), Some(points as f64 * 1000.0));
+        assert_eq!(level, "critical");
         Ok(())
     }
 }
