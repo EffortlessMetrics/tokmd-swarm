@@ -1,8 +1,9 @@
 //! Skip JSX text, including apostrophes, URLs and comment-like prose.
 //! Embedded expressions return to the normal JS token scanner.
 
-#[derive(Default)]
 pub(super) struct Markup {
+    typescript: bool,
+    member_start: bool,
     stack: Vec<Part>,
 }
 
@@ -14,6 +15,20 @@ enum Part {
 }
 
 impl Markup {
+    pub(super) fn new(language: &str) -> Option<Self> {
+        matches!(language, "jsx" | "tsx").then_some(Self {
+            typescript: language == "tsx",
+            member_start: false,
+            stack: Vec::new(),
+        })
+    }
+
+    pub(super) fn observe(&mut self, token: &[u8]) {
+        // A call signature with a return colon belongs to an interface or
+        // object type. In an embedded JSX expression, braces introduce a value.
+        self.member_start = self.stack.is_empty() && matches!(token, b"{" | b"," | b";");
+    }
+
     pub(super) fn outside_code(&self) -> bool {
         matches!(
             self.stack.last(),
@@ -70,7 +85,10 @@ impl Markup {
                 }
                 return false;
             }
-            _ if ch == b'<' && expression && starts_tag(tail, following) => {
+            _ if ch == b'<'
+                && expression
+                && starts_tag(tail, following, self.typescript, self.member_start) =>
+            {
                 self.stack.push(Part::Tag(0))
             }
             _ => return false,
@@ -92,13 +110,17 @@ fn tag_name(tail: &[u8]) -> &[u8] {
     .unwrap_or_default()
 }
 
-fn starts_tag(tail: &[u8], following: &[&str]) -> bool {
+fn starts_tag(tail: &[u8], following: &[&str], typescript: bool, member_start: bool) -> bool {
     if tail.starts_with(b">") {
         return true;
     }
     let name = tag_name(tail);
     if name.is_empty() {
         return false;
+    }
+    // JSX has no type parameters. Text such as (12:00): is ordinary prose.
+    if !typescript {
+        return true;
     }
     let mut chunks = std::iter::once(tail.strip_prefix(name).unwrap_or_default())
         .chain(following.iter().map(|line| line.as_bytes()))
@@ -126,10 +148,10 @@ fn starts_tag(tail: &[u8], following: &[&str]) -> bool {
         .flatten()
         .copied()
         .filter(|ch| !ch.is_ascii_whitespace());
-    !call_signature(text)
+    !call_signature(text, member_start)
 }
 
-fn call_signature(mut text: impl Iterator<Item = u8>) -> bool {
+fn call_signature(mut text: impl Iterator<Item = u8>, member_start: bool) -> bool {
     if text.next() != Some(b'(') {
         return false;
     }
@@ -141,7 +163,7 @@ fn call_signature(mut text: impl Iterator<Item = u8>) -> bool {
             b')' if depth == 1 => {
                 return match text.next() {
                     Some(b'=') => text.next() == Some(b'>'),
-                    Some(b':') => typed,
+                    Some(b':') => member_start,
                     _ => false,
                 };
             }

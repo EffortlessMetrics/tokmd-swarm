@@ -400,3 +400,52 @@ fn jsx_children_can_begin_with_parentheses_before_nested_markup() {
         &[("Label", 1, 3), ("keep", 4, 4)],
     );
 }
+
+#[test]
+fn generic_call_signatures_in_type_members_can_have_no_arguments() {
+    for declaration in [
+        "interface Factory { <T>(): T; }",
+        "type Factory = { <T>(item: T): T; <T>(): T };",
+        "interface Factory {\n  <T>\n  () : T;\n}",
+        "type Factory = <T>() => T;",
+    ] {
+        let source = format!(
+            "{declaration}\nexport function create(make: Factory) {{ return make<string>(); }}"
+        );
+        let end = source.lines().count();
+        check("TSX", &source, &[("create", end, end)]);
+    }
+}
+
+#[test]
+fn parenthesized_child_text_with_colons_is_not_a_jsx_signature() {
+    check(
+        "JSX",
+        "export function Label() { return <b>(12:00): https://example.org</b>; }\nfunction keep() {}",
+        &[("Label", 1, 1), ("keep", 2, 2)],
+    );
+    check(
+        "JSX",
+        "export function Text() { return <b>(date: time): https://example.org</b>; }\nfunction keep() {}",
+        &[("Text", 1, 1), ("keep", 2, 2)],
+    );
+}
+
+#[test]
+fn tsx_text_after_a_return_or_assignment_is_not_an_interface_member() {
+    check(
+        "TSX",
+        "export function Label() { return <b>(12:00): https://example.org</b>; }\nfunction keep() {}",
+        &[("Label", 1, 1), ("keep", 2, 2)],
+    );
+    check(
+        "TSX",
+        "const label = <T>(date: time): https://example.org</T>;\nexport function Label() { return label; }",
+        &[("Label", 2, 2)],
+    );
+    check(
+        "TSX",
+        "export function Wall() { return <Panel>{<T>(date: time): https://example.org</T>}</Panel>; }\nfunction keep() {}",
+        &[("Wall", 1, 1), ("keep", 2, 2)],
+    );
+}

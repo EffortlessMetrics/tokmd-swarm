@@ -23,9 +23,7 @@ pub(crate) struct Exports {
 impl Exports {
     pub(crate) fn new(language: &str) -> Self {
         let mut exports = Self::default();
-        if matches!(language, "jsx" | "tsx") {
-            exports.lexer.jsx = Some(jsx::Markup::default());
-        }
+        exports.lexer.jsx = jsx::Markup::new(language);
         exports
     }
 
@@ -286,6 +284,9 @@ impl Lexer {
             // TS postfix assertions and postfix increments preserve a value.
             if !matches!(token, b"!" | b"++" | b"--") {
                 self.pattern_allowed = starts_expression(token);
+            }
+            if let Some(jsx) = &mut self.jsx {
+                jsx.observe(token);
             }
             return Some(token);
         }
