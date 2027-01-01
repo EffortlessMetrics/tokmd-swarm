@@ -3,6 +3,7 @@
 //! Focuses on classification boundary values, charset entropy ranges,
 //! truncation boundaries, PRNG seed stability, and determinism.
 
+use anyhow::Context;
 use std::fs;
 use std::path::{Path, PathBuf};
 
@@ -38,25 +39,25 @@ fn export_for_paths(paths: &[&str]) -> ExportData {
     }
 }
 
-fn write_repeated(path: &Path, byte: u8, len: usize) {
-    fs::write(path, vec![byte; len]).unwrap();
+fn write_repeated(path: &Path, byte: u8, len: usize) -> std::io::Result<()> {
+    fs::write(path, vec![byte; len])
 }
 
-fn write_pseudorandom(path: &Path, seed: u32, len: usize) {
+fn write_pseudorandom(path: &Path, seed: u32, len: usize) -> std::io::Result<()> {
     let mut data = Vec::with_capacity(len);
     let mut x = seed;
     for _ in 0..len {
         x = x.wrapping_mul(1664525).wrapping_add(1013904223);
         data.push((x >> 16) as u8);
     }
-    fs::write(path, data).unwrap();
+    fs::write(path, data)
 }
 
 // ── 1. Base64-charset data falls in Normal range (not suspect) ──
 
 #[test]
-fn base64_charset_falls_in_normal_range() {
-    let dir = tempdir().unwrap();
+fn base64_charset_falls_in_normal_range() -> anyhow::Result<()> {
+    let dir = tempdir()?;
     let f = dir.path().join("secret.b64");
     // Base64 uses 64 chars → max entropy ≈ log2(64) = 6.0 bits/byte → Normal
     let base64_chars = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
@@ -64,27 +65,31 @@ fn base64_charset_falls_in_normal_range() {
     let mut x = 0xDEADBEEFu32;
     for _ in 0..2048 {
         x = x.wrapping_mul(1664525).wrapping_add(1013904223);
-        data.push(base64_chars[(x >> 16) as usize % base64_chars.len()]);
+        data.push(
+            *base64_chars
+                .get((x >> 16) as usize % base64_chars.len())
+                .context("missing alphabet byte")?,
+        );
     }
-    fs::write(&f, &data).unwrap();
+    fs::write(&f, &data)?;
 
     let export = export_for_paths(&["secret.b64"]);
     let files = vec![PathBuf::from("secret.b64")];
-    let report =
-        build_entropy_report(dir.path(), &files, &export, &AnalysisLimits::default()).unwrap();
+    let report = build_entropy_report(dir.path(), &files, &export, &AnalysisLimits::default())?;
 
     // 64-char alphabet → entropy ≈ 6.0 → Normal → filtered out of suspects
     assert!(
         report.suspects.is_empty(),
         "base64 charset data (entropy ≈ 6.0) should be Normal, not a suspect"
     );
+    Ok(())
 }
 
 // ── 2. Hex-charset data falls in Normal range (not suspect) ─────
 
 #[test]
-fn hex_charset_falls_in_normal_range() {
-    let dir = tempdir().unwrap();
+fn hex_charset_falls_in_normal_range() -> anyhow::Result<()> {
+    let dir = tempdir()?;
     let f = dir.path().join("apikey.hex");
     // Hex uses 16 chars → max entropy ≈ log2(16) = 4.0 bits/byte → Normal
     let hex_chars = b"0123456789abcdef";
@@ -92,27 +97,31 @@ fn hex_charset_falls_in_normal_range() {
     let mut x = 0xCAFEBABEu32;
     for _ in 0..2048 {
         x = x.wrapping_mul(1664525).wrapping_add(1013904223);
-        data.push(hex_chars[(x >> 16) as usize % hex_chars.len()]);
+        data.push(
+            *hex_chars
+                .get((x >> 16) as usize % hex_chars.len())
+                .context("missing alphabet byte")?,
+        );
     }
-    fs::write(&f, &data).unwrap();
+    fs::write(&f, &data)?;
 
     let export = export_for_paths(&["apikey.hex"]);
     let files = vec![PathBuf::from("apikey.hex")];
-    let report =
-        build_entropy_report(dir.path(), &files, &export, &AnalysisLimits::default()).unwrap();
+    let report = build_entropy_report(dir.path(), &files, &export, &AnalysisLimits::default())?;
 
     // 16-char alphabet → entropy ≈ 4.0 → Normal → filtered out of suspects
     assert!(
         report.suspects.is_empty(),
         "hex charset data (entropy ≈ 4.0) should be Normal, not a suspect"
     );
+    Ok(())
 }
 
 // ── 3. Sequential bytes (0,1,2,...,255) repeated ────────────────
 
 #[test]
-fn incrementing_byte_sequence_classified_high() {
-    let dir = tempdir().unwrap();
+fn incrementing_byte_sequence_classified_high() -> anyhow::Result<()> {
+    let dir = tempdir()?;
     let f = dir.path().join("seq.bin");
     let mut data = Vec::with_capacity(2048);
     for _ in 0..8 {
@@ -120,30 +129,30 @@ fn incrementing_byte_sequence_classified_high() {
             data.push(b);
         }
     }
-    fs::write(&f, &data).unwrap();
+    fs::write(&f, &data)?;
 
     let export = export_for_paths(&["seq.bin"]);
     let files = vec![PathBuf::from("seq.bin")];
-    let report =
-        build_entropy_report(dir.path(), &files, &export, &AnalysisLimits::default()).unwrap();
+    let report = build_entropy_report(dir.path(), &files, &export, &AnalysisLimits::default())?;
 
     // 256 equally-distributed byte values → entropy = 8.0 bits/byte → High
     assert_eq!(report.suspects.len(), 1);
     assert_eq!(report.suspects[0].class, EntropyClass::High);
+    Ok(())
 }
 
 // ── 4. Exactly 50 suspects: not truncated ───────────────────────
 
 #[test]
-fn exactly_fifty_suspects_not_truncated() {
-    let dir = tempdir().unwrap();
+fn exactly_fifty_suspects_not_truncated() -> anyhow::Result<()> {
+    let dir = tempdir()?;
     let mut rows = Vec::new();
     let mut files = Vec::new();
     // Create exactly 50 high-entropy files
     for i in 0..50 {
         let name = format!("f{i:03}.bin");
         let f = dir.path().join(&name);
-        write_pseudorandom(&f, i as u32 + 1000, 2048);
+        write_pseudorandom(&f, i as u32 + 1000, 2048)?;
         rows.push(FileRow {
             path: name.clone(),
             module: "(root)".to_string(),
@@ -165,8 +174,7 @@ fn exactly_fifty_suspects_not_truncated() {
         module_depth: 1,
         children: ChildIncludeMode::Separate,
     };
-    let report =
-        build_entropy_report(dir.path(), &files, &export, &AnalysisLimits::default()).unwrap();
+    let report = build_entropy_report(dir.path(), &files, &export, &AnalysisLimits::default())?;
 
     // All 50 should be present (MAX_SUSPECTS = 50, not exceeded)
     assert_eq!(
@@ -174,19 +182,20 @@ fn exactly_fifty_suspects_not_truncated() {
         50,
         "exactly 50 suspects should not be truncated"
     );
+    Ok(())
 }
 
 // ── 5. 51 suspects → truncated to 50 ───────────────────────────
 
 #[test]
-fn fifty_one_suspects_truncated_to_fifty() {
-    let dir = tempdir().unwrap();
+fn fifty_one_suspects_truncated_to_fifty() -> anyhow::Result<()> {
+    let dir = tempdir()?;
     let mut rows = Vec::new();
     let mut files = Vec::new();
     for i in 0..51 {
         let name = format!("f{i:03}.bin");
         let f = dir.path().join(&name);
-        write_pseudorandom(&f, i as u32 + 2000, 2048);
+        write_pseudorandom(&f, i as u32 + 2000, 2048)?;
         rows.push(FileRow {
             path: name.clone(),
             module: "(root)".to_string(),
@@ -208,21 +217,21 @@ fn fifty_one_suspects_truncated_to_fifty() {
         module_depth: 1,
         children: ChildIncludeMode::Separate,
     };
-    let report =
-        build_entropy_report(dir.path(), &files, &export, &AnalysisLimits::default()).unwrap();
+    let report = build_entropy_report(dir.path(), &files, &export, &AnalysisLimits::default())?;
 
     assert_eq!(
         report.suspects.len(),
         50,
         "51 suspects should be truncated to MAX_SUSPECTS=50"
     );
+    Ok(())
 }
 
 // ── 6. Multiple seeds produce consistent high-entropy classification
 
 #[test]
-fn different_prng_seeds_all_classify_high() {
-    let dir = tempdir().unwrap();
+fn different_prng_seeds_all_classify_high() -> anyhow::Result<()> {
+    let dir = tempdir()?;
     let seeds = [0xAAAAu32, 0xBBBB, 0xCCCC, 0xDDDD, 0xEEEE];
     let mut rows = Vec::new();
     let mut files = Vec::new();
@@ -230,7 +239,7 @@ fn different_prng_seeds_all_classify_high() {
     for (i, &seed) in seeds.iter().enumerate() {
         let name = format!("s{i}.bin");
         let f = dir.path().join(&name);
-        write_pseudorandom(&f, seed, 4096);
+        write_pseudorandom(&f, seed, 4096)?;
         rows.push(FileRow {
             path: name.clone(),
             module: "(root)".to_string(),
@@ -252,8 +261,7 @@ fn different_prng_seeds_all_classify_high() {
         module_depth: 1,
         children: ChildIncludeMode::Separate,
     };
-    let report =
-        build_entropy_report(dir.path(), &files, &export, &AnalysisLimits::default()).unwrap();
+    let report = build_entropy_report(dir.path(), &files, &export, &AnalysisLimits::default())?;
 
     assert_eq!(report.suspects.len(), 5);
     for suspect in &report.suspects {
@@ -265,23 +273,23 @@ fn different_prng_seeds_all_classify_high() {
             suspect.class
         );
     }
+    Ok(())
 }
 
 // ── 7. Classification boundary: all-same bytes → Low ────────────
 
 #[test]
-fn classification_boundary_all_same_bytes_is_low() {
-    let dir = tempdir().unwrap();
+fn classification_boundary_all_same_bytes_is_low() -> anyhow::Result<()> {
+    let dir = tempdir()?;
     // Test multiple single-byte values
     for byte in [0x00u8, 0x41, 0xFF, 0x7F] {
         let name = format!("byte_{byte:02x}.bin");
         let f = dir.path().join(&name);
-        write_repeated(&f, byte, 1024);
+        write_repeated(&f, byte, 1024)?;
 
         let export = export_for_paths(&[&name]);
         let files = vec![PathBuf::from(&name)];
-        let report =
-            build_entropy_report(dir.path(), &files, &export, &AnalysisLimits::default()).unwrap();
+        let report = build_entropy_report(dir.path(), &files, &export, &AnalysisLimits::default())?;
 
         assert_eq!(report.suspects.len(), 1);
         assert_eq!(
@@ -290,17 +298,18 @@ fn classification_boundary_all_same_bytes_is_low() {
             "all-same-byte file (0x{byte:02x}) should be Low"
         );
     }
+    Ok(())
 }
 
 // ── 8. Module mapping for files in subdirectories ───────────────
 
 #[test]
-fn subdirectory_file_maps_to_correct_module() {
-    let dir = tempdir().unwrap();
+fn subdirectory_file_maps_to_correct_module() -> anyhow::Result<()> {
+    let dir = tempdir()?;
     let sub = dir.path().join("sub").join("dir");
-    fs::create_dir_all(&sub).unwrap();
+    fs::create_dir_all(&sub)?;
     let f = sub.join("secret.bin");
-    write_pseudorandom(&f, 0x1234, 2048);
+    write_pseudorandom(&f, 0x1234, 2048)?;
 
     let rows = vec![FileRow {
         path: "sub/dir/secret.bin".to_string(),
@@ -321,21 +330,21 @@ fn subdirectory_file_maps_to_correct_module() {
         children: ChildIncludeMode::Separate,
     };
     let files = vec![PathBuf::from("sub/dir/secret.bin")];
-    let report =
-        build_entropy_report(dir.path(), &files, &export, &AnalysisLimits::default()).unwrap();
+    let report = build_entropy_report(dir.path(), &files, &export, &AnalysisLimits::default())?;
 
     assert_eq!(report.suspects.len(), 1);
     assert_eq!(report.suspects[0].module, "sub/dir");
     assert_eq!(report.suspects[0].path, "sub/dir/secret.bin");
+    Ok(())
 }
 
 // ── 9. max_bytes budget: zero budget scans nothing ──────────────
 
 #[test]
-fn zero_max_bytes_budget_scans_nothing() {
-    let dir = tempdir().unwrap();
+fn zero_max_bytes_budget_scans_nothing() -> anyhow::Result<()> {
+    let dir = tempdir()?;
     let f = dir.path().join("data.bin");
-    write_pseudorandom(&f, 0xABCD, 1024);
+    write_pseudorandom(&f, 0xABCD, 1024)?;
 
     let export = export_for_paths(&["data.bin"]);
     let files = vec![PathBuf::from("data.bin")];
@@ -343,37 +352,38 @@ fn zero_max_bytes_budget_scans_nothing() {
         max_bytes: Some(0),
         ..AnalysisLimits::default()
     };
-    let report = build_entropy_report(dir.path(), &files, &export, &limits).unwrap();
+    let report = build_entropy_report(dir.path(), &files, &export, &limits)?;
 
     assert!(
         report.suspects.is_empty(),
         "zero budget should scan nothing"
     );
+    Ok(())
 }
 
 // ── 10. Determinism: same file, three runs, identical output ────
 
 #[test]
-fn three_runs_produce_identical_results() {
-    let dir = tempdir().unwrap();
+fn three_runs_produce_identical_results() -> anyhow::Result<()> {
+    let dir = tempdir()?;
 
     let lo = dir.path().join("lo.bin");
     let hi = dir.path().join("hi.bin");
-    write_repeated(&lo, 0x00, 1024);
-    write_pseudorandom(&hi, 0x9999, 4096);
+    write_repeated(&lo, 0x00, 1024)?;
+    write_pseudorandom(&hi, 0x9999, 4096)?;
 
     let export = export_for_paths(&["lo.bin", "hi.bin"]);
     let files = vec![PathBuf::from("lo.bin"), PathBuf::from("hi.bin")];
 
-    let results: Vec<_> = (0..3)
-        .map(|_| {
-            build_entropy_report(dir.path(), &files, &export, &AnalysisLimits::default()).unwrap()
-        })
-        .collect();
-
-    for i in 1..3 {
-        assert_eq!(results[0].suspects.len(), results[i].suspects.len());
-        for (s0, si) in results[0].suspects.iter().zip(results[i].suspects.iter()) {
+    let results = (0..3)
+        .map(|_| build_entropy_report(dir.path(), &files, &export, &AnalysisLimits::default()))
+        .collect::<anyhow::Result<Vec<_>>>()?;
+    assert_eq!(results.len(), 3);
+    let (first, rest) = results.split_first().context("missing first run")?;
+    assert_eq!(first.suspects.len(), 2);
+    for other in rest {
+        assert_eq!(first.suspects.len(), other.suspects.len());
+        for (s0, si) in first.suspects.iter().zip(other.suspects.iter()) {
             assert_eq!(s0.path, si.path);
             assert_eq!(s0.class, si.class);
             assert!(
@@ -384,20 +394,20 @@ fn three_runs_produce_identical_results() {
             assert_eq!(s0.module, si.module);
         }
     }
+    Ok(())
 }
 
 // ── 11. Entropy value for all-zero file is exactly 0.0 ──────────
 
 #[test]
-fn all_zero_file_has_zero_entropy() {
-    let dir = tempdir().unwrap();
+fn all_zero_file_has_zero_entropy() -> anyhow::Result<()> {
+    let dir = tempdir()?;
     let f = dir.path().join("zeros.bin");
-    write_repeated(&f, 0x00, 2048);
+    write_repeated(&f, 0x00, 2048)?;
 
     let export = export_for_paths(&["zeros.bin"]);
     let files = vec![PathBuf::from("zeros.bin")];
-    let report =
-        build_entropy_report(dir.path(), &files, &export, &AnalysisLimits::default()).unwrap();
+    let report = build_entropy_report(dir.path(), &files, &export, &AnalysisLimits::default())?;
 
     assert_eq!(report.suspects.len(), 1);
     assert!(
@@ -405,15 +415,16 @@ fn all_zero_file_has_zero_entropy() {
         "all-zero file should have ~0.0 entropy, got {}",
         report.suspects[0].entropy_bits_per_byte
     );
+    Ok(())
 }
 
 // ── 12. Mixed parent and child rows: only parent used for lookup ─
 
 #[test]
-fn parent_row_preferred_over_child_for_module_lookup() {
-    let dir = tempdir().unwrap();
+fn parent_row_preferred_over_child_for_module_lookup() -> anyhow::Result<()> {
+    let dir = tempdir()?;
     let f = dir.path().join("data.bin");
-    write_pseudorandom(&f, 0xFACE, 2048);
+    write_pseudorandom(&f, 0xFACE, 2048)?;
 
     let rows = vec![
         FileRow {
@@ -448,32 +459,32 @@ fn parent_row_preferred_over_child_for_module_lookup() {
         children: ChildIncludeMode::Separate,
     };
     let files = vec![PathBuf::from("data.bin")];
-    let report =
-        build_entropy_report(dir.path(), &files, &export, &AnalysisLimits::default()).unwrap();
+    let report = build_entropy_report(dir.path(), &files, &export, &AnalysisLimits::default())?;
 
     assert_eq!(report.suspects.len(), 1);
     assert_eq!(
         report.suspects[0].module, "parent_module",
         "should use parent row's module, not child row's"
     );
+    Ok(())
 }
 
 // ── 13. Entropy values are always in [0.0, 8.0] ────────────────
 
 #[test]
-fn entropy_values_within_theoretical_bounds() {
-    let dir = tempdir().unwrap();
+fn entropy_values_within_theoretical_bounds() -> anyhow::Result<()> {
+    let dir = tempdir()?;
 
     let names = ["zeros.bin", "ones.bin", "random.bin", "text.txt"];
-    write_repeated(&dir.path().join("zeros.bin"), 0x00, 1024);
-    write_repeated(&dir.path().join("ones.bin"), 0xFF, 1024);
-    write_pseudorandom(&dir.path().join("random.bin"), 0x1234, 4096);
-    fs::write(dir.path().join("text.txt"), "hello world ".repeat(100)).unwrap();
+    write_repeated(&dir.path().join("zeros.bin"), 0x00, 1024)?;
+    write_repeated(&dir.path().join("ones.bin"), 0xFF, 1024)?;
+    write_pseudorandom(&dir.path().join("random.bin"), 0x1234, 4096)?;
+    fs::write(dir.path().join("text.txt"), "hello world ".repeat(100))?;
 
     let export = export_for_paths(&names);
     let files: Vec<PathBuf> = names.iter().map(PathBuf::from).collect();
-    let report =
-        build_entropy_report(dir.path(), &files, &export, &AnalysisLimits::default()).unwrap();
+    let report = build_entropy_report(dir.path(), &files, &export, &AnalysisLimits::default())?;
+    assert_eq!(report.suspects.len(), 3);
 
     for suspect in &report.suspects {
         assert!(
@@ -483,17 +494,18 @@ fn entropy_values_within_theoretical_bounds() {
             suspect.path
         );
     }
+    Ok(())
 }
 
 // ── 14. Suspect sort stability: deterministic for equal entropy ──
 
 #[test]
-fn suspects_with_equal_entropy_sorted_by_path() {
-    let dir = tempdir().unwrap();
+fn suspects_with_equal_entropy_sorted_by_path() -> anyhow::Result<()> {
+    let dir = tempdir()?;
     // Create multiple files with identical content (same entropy)
     for name in &["c.bin", "a.bin", "b.bin"] {
         let f = dir.path().join(name);
-        write_repeated(&f, 0x00, 512);
+        write_repeated(&f, 0x00, 512)?;
     }
 
     let export = export_for_paths(&["c.bin", "a.bin", "b.bin"]);
@@ -502,28 +514,28 @@ fn suspects_with_equal_entropy_sorted_by_path() {
         PathBuf::from("a.bin"),
         PathBuf::from("b.bin"),
     ];
-    let report =
-        build_entropy_report(dir.path(), &files, &export, &AnalysisLimits::default()).unwrap();
+    let report = build_entropy_report(dir.path(), &files, &export, &AnalysisLimits::default())?;
 
     assert_eq!(report.suspects.len(), 3);
     // All have same entropy (0.0), so should be sorted alphabetically
     assert_eq!(report.suspects[0].path, "a.bin");
     assert_eq!(report.suspects[1].path, "b.bin");
     assert_eq!(report.suspects[2].path, "c.bin");
+    Ok(())
 }
 
 // ── 15. Normal class never appears in suspects list ─────────────
 
 #[test]
-fn normal_class_never_in_suspects() {
-    let dir = tempdir().unwrap();
+fn normal_class_never_in_suspects() -> anyhow::Result<()> {
+    let dir = tempdir()?;
     // Create files across all entropy ranges
     let lo = dir.path().join("lo.bin");
     let hi = dir.path().join("hi.bin");
     let normal = dir.path().join("code.rs");
 
-    write_repeated(&lo, 0x00, 1024);
-    write_pseudorandom(&hi, 0x5555, 4096);
+    write_repeated(&lo, 0x00, 1024)?;
+    write_pseudorandom(&hi, 0x5555, 4096)?;
     let code = r#"fn main() {
     let x = 42;
     println!("Hello, world! x = {}", x);
@@ -533,7 +545,7 @@ fn normal_class_never_in_suspects() {
 }
 "#
     .repeat(10);
-    fs::write(&normal, code).unwrap();
+    fs::write(&normal, code)?;
 
     let export = export_for_paths(&["lo.bin", "hi.bin", "code.rs"]);
     let files = vec![
@@ -541,8 +553,15 @@ fn normal_class_never_in_suspects() {
         PathBuf::from("hi.bin"),
         PathBuf::from("code.rs"),
     ];
-    let report =
-        build_entropy_report(dir.path(), &files, &export, &AnalysisLimits::default()).unwrap();
+    let report = build_entropy_report(dir.path(), &files, &export, &AnalysisLimits::default())?;
+    assert_eq!(
+        report
+            .suspects
+            .iter()
+            .map(|s| s.path.as_str())
+            .collect::<Vec<_>>(),
+        ["hi.bin", "lo.bin"]
+    );
 
     for suspect in &report.suspects {
         assert_ne!(
@@ -553,4 +572,5 @@ fn normal_class_never_in_suspects() {
             suspect.class
         );
     }
+    Ok(())
 }
