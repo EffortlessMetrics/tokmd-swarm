@@ -262,13 +262,13 @@ fn expectation_attributes(tokens: TokenStream) -> Vec<(usize, TokenStream)> {
     let mut pending = vec![tokens];
     let mut attributes = Vec::new();
     while let Some(stream) = pending.pop() {
-        let mut line = None;
+        let mut prefix = None;
         for token in stream {
             let TokenTree::Group(group) = token else {
-                line = prefix_line(token, line);
+                prefix = attribute_prefix(token, prefix);
                 continue;
             };
-            if let Some(at) = attribute_line(line.take(), &group) {
+            if let Some(at) = attribute_line(prefix.take(), &group) {
                 attributes.push((at, group.stream()));
             }
             // An opaque attribute argument can itself contain literal
@@ -280,17 +280,34 @@ fn expectation_attributes(tokens: TokenStream) -> Vec<(usize, TokenStream)> {
     attributes
 }
 
-fn prefix_line(token: TokenTree, previous: Option<usize>) -> Option<usize> {
-    match token {
-        TokenTree::Punct(p) if p.as_char() == '#' => Some(p.span().start().line),
-        TokenTree::Punct(p) if p.as_char() == '!' => previous,
+struct AttributePrefix {
+    line: usize,
+    inner: bool,
+}
+
+fn attribute_prefix(
+    token: TokenTree,
+    previous: Option<AttributePrefix>,
+) -> Option<AttributePrefix> {
+    let TokenTree::Punct(p) = token else {
+        return None;
+    };
+    match (p.as_char(), previous) {
+        ('#', _) => Some(AttributePrefix {
+            line: p.span().start().line,
+            inner: false,
+        }),
+        ('!', Some(prefix)) if !prefix.inner => Some(AttributePrefix {
+            inner: true,
+            ..prefix
+        }),
         _ => None,
     }
 }
 
 // A leading # or #! distinguishes attributes from plain array expressions.
-fn attribute_line(line: Option<usize>, group: &proc_macro2::Group) -> Option<usize> {
-    let line = line?;
+fn attribute_line(prefix: Option<AttributePrefix>, group: &proc_macro2::Group) -> Option<usize> {
+    let line = prefix?.line;
     if group.delimiter() != Delimiter::Bracket {
         return None;
     }
@@ -299,6 +316,18 @@ fn attribute_line(line: Option<usize>, group: &proc_macro2::Group) -> Option<usi
     };
     let name = name.unraw();
     (name == "expect" || name == "cfg_attr").then_some(line)
+}
+
+// A cfg_attr predicate can be a boolean literal. Only the remaining
+// arguments are attributes. Inspect those regardless of the predicate.
+fn cfg_attributes(input: syn::parse::ParseStream<'_>) -> syn::Result<Punctuated<Meta, Token![,]>> {
+    if input.peek(syn::LitBool) {
+        input.parse::<syn::LitBool>()?;
+    } else {
+        input.parse::<Meta>()?;
+    }
+    input.parse::<Token![,]>()?;
+    Punctuated::parse_terminated(input)
 }
 
 fn inspect_attribute(
@@ -315,15 +344,15 @@ fn inspect_attribute(
         return Ok(0);
     }
     let list = meta.require_list()?;
-    let args = list.parse_args_with(Punctuated::<Meta, Token![,]>::parse_terminated)?;
     if name == "cfg_attr" {
         let mut count = 0;
-        for nested in args.iter().skip(1) {
-            count += inspect_attribute(nested, path, at, ledger, findings)?;
+        for nested in list.parse_args_with(cfg_attributes)? {
+            count += inspect_attribute(&nested, path, at, ledger, findings)?;
         }
         return Ok(count);
     }
 
+    let args = list.parse_args_with(Punctuated::<Meta, Token![,]>::parse_terminated)?;
     let lints: BTreeSet<_> = args.iter().filter_map(clippy_lint).collect();
     if !lints.is_empty() {
         let reason = args.iter().find_map(extract_reason);
@@ -644,6 +673,72 @@ mod tests {
                 .any(|f| f.contains("unknown policy id clippy-9999")),
             "{findings:?}"
         );
+    }
+
+    fn boolean_cfg_attr(predicate: &str) {
+        let path = "crates/x/src/lib.rs";
+        let source = format!(
+            r#"#[cfg_attr({predicate}, expect(
+                clippy::indexing_slicing, reason = "policy:clippy-0001"
+            ))] fn a() {{}}"#
+        );
+        let mut findings = Vec::new();
+        let count = scan_body(path, &source, &[entry("clippy-0001")], &mut findings);
+        assert_eq!((count, findings), (1, Vec::new()));
+    }
+
+    #[test]
+    fn scan_body_checks_true_cfg_attr() {
+        boolean_cfg_attr("true");
+    }
+
+    #[test]
+    fn scan_body_checks_false_cfg_attr() {
+        boolean_cfg_attr("false");
+    }
+
+    #[test]
+    fn scan_body_checks_inactive_nested_expectations() {
+        let body = "#[cfg_attr(test, cfg_attr(false, expect(clippy::indexing_slicing)))]";
+        let findings = issues("a.rs", body);
+        assert_eq!(findings.len(), 1, "{findings:?}");
+        assert!(
+            findings.iter().any(|f| f.contains("without reason")),
+            "{findings:?}"
+        );
+    }
+
+    #[test]
+    fn scan_body_rejects_a_missing_predicate_separator() {
+        let body = "#[cfg_attr(false expect(clippy::indexing_slicing))]";
+        let findings = issues("a.rs", body);
+        assert!(
+            findings.iter().any(|f| f.contains("invalid attribute")),
+            "{findings:?}"
+        );
+    }
+
+    #[test]
+    fn scan_body_ignores_repeated_bangs_but_keeps_the_next_attribute() {
+        let body = r#"
+macro_rules! discard { ($($t:tt)*) => {}; }
+discard! {
+    #!![expect(clippy::too_many_arguments)]
+    # ! ! ! [expect(clippy::too_many_arguments)]
+    #![expect(clippy::indexing_slicing)]
+    #[expect(clippy::indexing_slicing)]
+}
+"#;
+        let findings = issues("a.rs", body);
+        assert_eq!(findings.len(), 2, "{findings:?}");
+        for location in ["a.rs:6:", "a.rs:7:"] {
+            assert!(
+                findings
+                    .iter()
+                    .any(|f| f.starts_with(location) && f.contains("without reason")),
+                "{findings:?}"
+            );
+        }
     }
 
     #[test]
