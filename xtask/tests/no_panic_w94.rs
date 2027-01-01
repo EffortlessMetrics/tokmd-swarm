@@ -7,7 +7,46 @@ use std::fs;
 use std::path::PathBuf;
 
 fn workspace_root() -> PathBuf {
-    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("..")
+    // Cargo can reuse this test executable across worktrees. Its runtime
+    // manifest directory identifies the package being tested in this run.
+    let manifest = std::env::var_os("CARGO_MANIFEST_DIR")
+        .map_or_else(|| PathBuf::from(env!("CARGO_MANIFEST_DIR")), PathBuf::from);
+    manifest.join("..")
+}
+
+#[test]
+fn no_panic_workflow_follows_the_running_cargo_checkout() -> anyhow::Result<()> {
+    use std::process::Command;
+
+    // A shared target directory can reuse a harness built in another worktree.
+    // Only the selected checkout has this deliberately incomplete workflow.
+    let temp = tempfile::tempdir()?;
+    let manifest = temp.path().join("other checkout/xtask");
+    let workflows = temp.path().join("other checkout/.github/workflows");
+    fs::create_dir_all(&manifest)?;
+    fs::create_dir_all(&workflows)?;
+    fs::write(
+        workflows.join("no-panic-policy.yml"),
+        "run: cargo xtask no-panic-propose\n",
+    )?;
+
+    let output = Command::new(std::env::current_exe()?)
+        .args([
+            "--exact",
+            "no_panic_workflow_uses_strict_json_output_artifact",
+            "--nocapture",
+        ])
+        .current_dir(&manifest)
+        .env("CARGO_MANIFEST_DIR", &manifest)
+        .output()
+        .context("run W94 workflow assertion in the other checkout")?;
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    anyhow::ensure!(
+        !output.status.success()
+            && stderr.contains("workflow should run the no-panic checker in strict mode"),
+        "W94 did not read the selected workflow: {output:?}"
+    );
+    Ok(())
 }
 
 #[test]
