@@ -692,20 +692,27 @@ mod properties {
         #[test]
         fn read_head_never_exceeds_max(len in 1usize..500, max in 1usize..500) {
             let dir = tmp()?;
-            let data = vec![b'x'; len];
+            let data: Vec<_> = (0..len).map(|i| (i % 251) as u8).collect();
             let path = write_file(&dir, "f.txt", &data)?;
             let head = read_head(&path, max).map_err(|err| TestCaseError::fail(err.to_string()))?;
-            prop_assert!(head.len() <= max, "head {} > max {}", head.len(), max);
-            prop_assert!(head.len() <= len, "head {} > file len {}", head.len(), len);
+            prop_assert_eq!(head, data.into_iter().take(max).collect::<Vec<_>>());
         }
 
         #[test]
         fn read_head_tail_never_exceeds_max(len in 1usize..500, max in 1usize..500) {
             let dir = tmp()?;
-            let data = vec![b'y'; len];
+            let data: Vec<_> = (0..len).map(|i| (i % 251) as u8).collect();
             let path = write_file(&dir, "f.txt", &data)?;
             let result = read_head_tail(&path, max).map_err(|err| TestCaseError::fail(err.to_string()))?;
-            prop_assert!(result.len() <= max, "head_tail {} > max {}", result.len(), max);
+            let expected = if len <= max {
+                data
+            } else {
+                // For an odd sample the extra byte belongs to the tail, except at max == 1.
+                let head = (max / 2).max(1);
+                let tail = max - head;
+                data.iter().take(head).chain(data.iter().skip(len - tail)).copied().collect()
+            };
+            prop_assert_eq!(result, expected);
         }
     }
 }

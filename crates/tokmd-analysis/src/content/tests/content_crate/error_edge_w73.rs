@@ -120,7 +120,7 @@ fn read_text_capped_on_binary_file_uses_lossy_conversion() -> anyhow::Result<()>
 
     let text = read_text_capped(&path, 1024)?;
     // from_utf8_lossy replaces invalid sequences with U+FFFD
-    assert!(text.contains('\u{FFFD}') || text.contains('A'));
+    assert_eq!(text, "\u{FFFD}\u{FFFD}\0A");
     Ok(())
 }
 

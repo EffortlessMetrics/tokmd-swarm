@@ -521,8 +521,18 @@ fn dup_excludes_child_rows() -> anyhow::Result<()> {
     });
     let exp = export(rows);
     let report = build_duplicate_report(tmp.path(), &[f1, f2], &exp, &ContentLimits::default())?;
-    // b.rs is a Child, so path_to_module won't have it; duplicate still detected
-    // but module attribution uses "(unknown)" for b.rs
+    // b.rs still duplicates a.rs, but its child row cannot assign it to m.
     assert_eq!(report.groups.len(), 1);
+    assert_eq!(report.groups[0].files, ["a.rs", "b.rs"]);
+    let density = report.density.context("expected duplicate density")?;
+    let modules: Vec<_> = density
+        .by_module
+        .iter()
+        .map(|row| (row.module.as_str(), row.duplicate_files, row.wasted_bytes))
+        .collect();
+    assert_eq!(
+        modules,
+        [("(unknown)", 1, content.len() as u64), ("m", 1, 0)]
+    );
     Ok(())
 }

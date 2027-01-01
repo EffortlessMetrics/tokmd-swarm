@@ -314,8 +314,14 @@ fn given_per_file_byte_limit_when_building_import_report_then_large_file_truncat
     let temp = tempfile::tempdir().context("tempdir")?;
     let root = temp.path();
 
-    // Write a file with imports near the top, then lots of content
+    // Start a third import at byte 256, well before the line limit.
     let mut content = "import os\nimport sys\n".to_string();
+    content.push('#');
+    content.push_str(&" ".repeat(233));
+    content.push('\n');
+    assert_eq!(content.len(), 256);
+    content.push_str("import pathlib\n");
+    let end_of_import = content.len() as u64;
     content.push_str(&"x = 1\n".repeat(5000));
     std::fs::write(root.join("big.py"), &content)?;
 
@@ -327,16 +333,41 @@ fn given_per_file_byte_limit_when_building_import_report_then_large_file_truncat
         children: ChildIncludeMode::Separate,
     };
 
-    let limits = ContentLimits {
-        max_bytes: None,
-        max_file_bytes: Some(256),
-    };
-    let report = build_import_report(root, &files, &export, ImportGranularity::Module, &limits)?;
-
-    // Even with truncation, imports at the top should still be parsed
-    assert!(
-        !report.edges.is_empty(),
-        "imports near file top should still be found"
-    );
+    for max_file_bytes in [
+        Some(256),
+        Some(end_of_import - 1),
+        Some(end_of_import),
+        None,
+    ] {
+        let limits = ContentLimits {
+            max_bytes: None,
+            max_file_bytes,
+        };
+        let report =
+            build_import_report(root, &files, &export, ImportGranularity::Module, &limits)?;
+        let edges: Vec<_> = report
+            .edges
+            .iter()
+            .map(|edge| (edge.from.as_str(), edge.to.as_str(), edge.count))
+            .collect();
+        if max_file_bytes.is_some_and(|cap| cap < end_of_import) {
+            // A clipped line must not be parsed as a complete import.
+            assert_eq!(
+                edges,
+                [("root", "os", 1), ("root", "sys", 1)],
+                "cap {max_file_bytes:?}"
+            );
+        } else {
+            assert_eq!(
+                edges,
+                [
+                    ("root", "os", 1),
+                    ("root", "pathlib", 1),
+                    ("root", "sys", 1)
+                ],
+                "cap {max_file_bytes:?}"
+            );
+        }
+    }
     Ok(())
 }

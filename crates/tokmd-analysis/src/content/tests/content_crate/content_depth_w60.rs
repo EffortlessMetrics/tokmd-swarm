@@ -426,7 +426,7 @@ mod utf8_edges {
 
         let text = read_text_capped(&path, 2)?;
         // from_utf8_lossy replaces invalid sequence
-        assert!(text.contains('\u{FFFD}') || text.len() <= 6);
+        assert_eq!(text, "\u{FFFD}");
         Ok(())
     }
 
@@ -940,7 +940,8 @@ proptest! {
         drop(f);
 
         let text = read_text_capped(&path, cap).map_err(|err| TestCaseError::fail(err.to_string()))?;
-        prop_assert!(text.len() <= cap, "capped text too long: {} > {}", text.len(), cap);
+        // The generator uses only ASCII, so the first cap characters are the first cap bytes.
+        prop_assert_eq!(text, content.chars().take(cap).collect::<String>());
     }
 
     #[test]

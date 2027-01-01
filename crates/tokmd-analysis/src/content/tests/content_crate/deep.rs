@@ -456,8 +456,7 @@ fn read_text_capped_unicode_lossy() -> anyhow::Result<()> {
     File::create(&path)?.write_all("Hello 🌍 World".as_bytes())?;
 
     let text = read_text_capped(&path, 7)?;
-    assert!(!text.is_empty());
-    assert!(text.starts_with("Hello "));
+    assert_eq!(text, "Hello \u{FFFD}");
     Ok(())
 }
 

@@ -468,9 +468,8 @@ mod file_reading {
         File::create(&path)?.write_all("Hello 🌍 World".as_bytes())?;
         // When we cap at a byte boundary that splits a multi-byte char
         let text = read_text_capped(&path, 7)?;
-        // Then it uses lossy conversion (no panic, valid string)
-        assert!(!text.is_empty());
-        assert!(text.starts_with("Hello "));
+        // Then the partial code point is replaced exactly once.
+        assert_eq!(text, "Hello \u{FFFD}");
         Ok(())
     }
 }
