@@ -593,8 +593,9 @@ fn test_cockpit_receipt_validates_against_schema() -> Result<()> {
     let schema = load_schema()?;
     let validator = build_validator_for_definition(&schema, "CockpitReceipt")?;
 
-    let output = Command::new(env!("CARGO_BIN_EXE_tokmd"))
-        .current_dir(dir.path())
+    #[path = "support/receipt_cmd.rs"]
+    mod receipt_cmd;
+    let output = receipt_cmd::command(dir.path())
         .arg("cockpit")
         .arg("--base")
         .arg("main")
@@ -614,12 +615,11 @@ fn test_cockpit_receipt_validates_against_schema() -> Result<()> {
             .iter_errors(&json)
             .map(|e| format!("{} at {}", e, e.instance_path()))
             .collect();
-        panic!(
+        anyhow::bail!(
             "CockpitReceipt validation failed:\n{}\n\nOutput:\n{}",
             error_messages.join("\n"),
-            serde_json::to_string_pretty(&json).expect(
-                "schema validation failed and could not serialize output to string for debug"
-            )
+            serde_json::to_string_pretty(&json)
+                .context("could not serialize invalid cockpit receipt")?
         );
     }
 

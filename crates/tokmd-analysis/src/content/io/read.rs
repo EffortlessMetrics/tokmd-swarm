@@ -402,30 +402,32 @@ mod tests {
     }
 
     #[test]
-    fn read_lines_respects_max_bytes_limit() {
-        let tmp = tempfile::tempdir().unwrap();
+    fn read_lines_respects_max_bytes_limit() -> anyhow::Result<()> {
+        let tmp = tempfile::tempdir()?;
         let path = tmp.path().join("bytes_limited.txt");
-        let mut f = File::create(&path).unwrap();
+        let mut f = File::create(&path)?;
         for i in 0..10 {
-            writeln!(f, "line {:04}", i).unwrap();
+            writeln!(f, "line {:04}", i)?;
         }
 
-        let lines = read_lines(&path, 100, 25).unwrap();
+        let lines = read_lines(&path, 100, 25)?;
         assert_eq!(lines, ["line 0000", "line 0001"]);
+        Ok(())
     }
 
     #[test]
-    fn read_lines_bytes_accumulate_correctly() {
-        let tmp = tempfile::tempdir().unwrap();
+    fn read_lines_bytes_accumulate_correctly() -> anyhow::Result<()> {
+        let tmp = tempfile::tempdir()?;
         let path = tmp.path().join("accumulate.txt");
-        let mut f = File::create(&path).unwrap();
-        writeln!(f, "12345").unwrap();
-        writeln!(f, "67890").unwrap();
-        writeln!(f, "abcde").unwrap();
-        writeln!(f, "fghij").unwrap();
+        let mut f = File::create(&path)?;
+        writeln!(f, "12345")?;
+        writeln!(f, "67890")?;
+        writeln!(f, "abcde")?;
+        writeln!(f, "fghij")?;
 
-        let lines = read_lines(&path, 100, 10).unwrap();
+        let lines = read_lines(&path, 100, 10)?;
         assert_eq!(lines, ["12345"], "line terminators spend the budget");
+        Ok(())
     }
 
     #[test]
@@ -443,16 +445,17 @@ mod tests {
     }
 
     #[test]
-    fn read_lines_bytes_limit_stops_after_reaching_threshold() {
-        let tmp = tempfile::tempdir().unwrap();
+    fn read_lines_bytes_limit_stops_after_reaching_threshold() -> anyhow::Result<()> {
+        let tmp = tempfile::tempdir()?;
         let path = tmp.path().join("threshold.txt");
-        let mut f = File::create(&path).unwrap();
-        writeln!(f, "aaaaa").unwrap();
-        writeln!(f, "bbbbb").unwrap();
-        writeln!(f, "ccccc").unwrap();
+        let mut f = File::create(&path)?;
+        writeln!(f, "aaaaa")?;
+        writeln!(f, "bbbbb")?;
+        writeln!(f, "ccccc")?;
 
-        let lines = read_lines(&path, 100, 9).unwrap();
+        let lines = read_lines(&path, 100, 9)?;
         assert_eq!(lines, ["aaaaa"]);
+        Ok(())
     }
 
     #[test]

@@ -507,20 +507,22 @@ fn analyze_health_skips_dangling_symlink_without_partial_status() -> anyhow::Res
 }
 
 #[test]
-fn analyze_effort_bad_base_ref_fails_with_ref_name() {
-    if !common::git_available() {
-        return;
-    }
-    let dir = tempdir().expect("should create temp dir");
-    common::init_git_repo(dir.path());
-    std::fs::create_dir_all(dir.path().join("src")).expect("create src dir");
-    std::fs::write(dir.path().join("src/main.rs"), "pub const X: i32 = 1;\n")
-        .expect("write src file");
-    common::git_add_commit(dir.path(), "initial");
+fn analyze_effort_bad_base_ref_fails_with_ref_name() -> anyhow::Result<()> {
+    #[path = "support/receipt_cmd.rs"]
+    mod receipt_cmd;
+    use anyhow::Context as _;
 
-    let output = Command::new(env!("CARGO_BIN_EXE_tokmd"))
-        .current_dir(dir.path())
-        .arg("--no-progress")
+    if !common::git_available() {
+        return Ok(());
+    }
+    let dir = tempdir().context("should create temp dir")?;
+    common::try_init_git_repo(dir.path())?;
+    std::fs::create_dir_all(dir.path().join("src")).context("create src dir")?;
+    std::fs::write(dir.path().join("src/main.rs"), "pub const X: i32 = 1;\n")
+        .context("write src file")?;
+    common::try_git_add_commit(dir.path(), "initial")?;
+
+    let output = receipt_cmd::command(dir.path())
         .arg("analyze")
         .arg(".")
         .arg("--preset")
@@ -532,37 +534,40 @@ fn analyze_effort_bad_base_ref_fails_with_ref_name() {
         .arg("--effort-head-ref")
         .arg("HEAD")
         .output()
-        .expect("failed to execute tokmd analyze");
+        .context("failed to execute tokmd analyze")?;
 
     assert!(
         !output.status.success(),
         "bad effort ref should fail instead of writing a generic receipt"
     );
-    let stderr = String::from_utf8(output.stderr).expect("invalid UTF-8");
+    let stderr = String::from_utf8(output.stderr).context("invalid UTF-8")?;
     assert!(
         stderr.contains("could not resolve ref 'nope-xyz-123'"),
         "stderr should name the unresolved ref, got: {stderr}"
     );
+    Ok(())
 }
 
 #[test]
-fn analyze_effort_valid_refs_emit_delta() {
-    if !common::git_available() {
-        return;
-    }
-    let dir = tempdir().expect("should create temp dir");
-    common::init_git_repo(dir.path());
-    std::fs::create_dir_all(dir.path().join("src")).expect("create src dir");
-    let file = dir.path().join("src/main.rs");
-    std::fs::write(&file, "pub const X: i32 = 1;\n").expect("write initial file");
-    common::git_add_commit(dir.path(), "initial");
-    std::fs::write(&file, "pub const X: i32 = 1;\npub const Y: i32 = 2;\n")
-        .expect("write changed file");
-    common::git_add_commit(dir.path(), "change");
+fn analyze_effort_valid_refs_emit_delta() -> anyhow::Result<()> {
+    #[path = "support/receipt_cmd.rs"]
+    mod receipt_cmd;
+    use anyhow::Context as _;
 
-    let output = Command::new(env!("CARGO_BIN_EXE_tokmd"))
-        .current_dir(dir.path())
-        .arg("--no-progress")
+    if !common::git_available() {
+        return Ok(());
+    }
+    let dir = tempdir().context("should create temp dir")?;
+    common::try_init_git_repo(dir.path())?;
+    std::fs::create_dir_all(dir.path().join("src")).context("create src dir")?;
+    let file = dir.path().join("src/main.rs");
+    std::fs::write(&file, "pub const X: i32 = 1;\n").context("write initial file")?;
+    common::try_git_add_commit(dir.path(), "initial")?;
+    std::fs::write(&file, "pub const X: i32 = 1;\npub const Y: i32 = 2;\n")
+        .context("write changed file")?;
+    common::try_git_add_commit(dir.path(), "change")?;
+
+    let output = receipt_cmd::command(dir.path())
         .arg("analyze")
         .arg(".")
         .arg("--preset")
@@ -574,7 +579,7 @@ fn analyze_effort_valid_refs_emit_delta() {
         .arg("--effort-head-ref")
         .arg("HEAD")
         .output()
-        .expect("failed to execute tokmd analyze");
+        .context("failed to execute tokmd analyze")?;
 
     assert!(
         output.status.success(),
@@ -583,50 +588,55 @@ fn analyze_effort_valid_refs_emit_delta() {
         String::from_utf8_lossy(&output.stderr)
     );
 
-    let stdout = String::from_utf8(output.stdout).expect("invalid UTF-8");
-    let json: Value = serde_json::from_str(&stdout).expect("invalid JSON output");
-    let delta = json["effort"]["delta"]
-        .as_object()
-        .expect("effort delta should be present");
+    let stdout = String::from_utf8(output.stdout).context("invalid UTF-8")?;
+    let json: Value = serde_json::from_str(&stdout).context("invalid JSON output")?;
+    let delta = json
+        .pointer("/effort/delta")
+        .and_then(Value::as_object)
+        .context("effort delta should be present")?;
 
-    assert_eq!(delta["base"].as_str(), Some("HEAD~1"));
-    assert_eq!(delta["head"].as_str(), Some("HEAD"));
-    assert!(
-        delta["files_changed"].as_u64().unwrap_or(0) >= 1,
-        "expected changed files in delta: {delta:?}"
+    assert_eq!(delta.get("base").and_then(Value::as_str), Some("HEAD~1"));
+    assert_eq!(delta.get("head").and_then(Value::as_str), Some("HEAD"));
+    assert_eq!(
+        delta.get("files_changed").and_then(Value::as_u64),
+        Some(1),
+        "{delta:?}"
     );
+    Ok(())
 }
 
 #[test]
-fn analyze_bun_ub_valid_refs_emit_scoped_review_packet() {
+fn analyze_bun_ub_valid_refs_emit_scoped_review_packet() -> anyhow::Result<()> {
+    #[path = "support/receipt_cmd.rs"]
+    mod receipt_cmd;
+    use anyhow::Context as _;
+
     if !common::git_available() {
-        return;
+        return Ok(());
     }
-    let dir = tempdir().expect("should create temp dir");
-    common::init_git_repo(dir.path());
+    let dir = tempdir().context("should create temp dir")?;
+    common::try_init_git_repo(dir.path())?;
     let src_dir = dir.path().join("src");
     let test_dir = dir.path().join("test");
-    std::fs::create_dir_all(&src_dir).expect("create src dir");
-    std::fs::create_dir_all(&test_dir).expect("create test dir");
+    std::fs::create_dir_all(&src_dir).context("create src dir")?;
+    std::fs::create_dir_all(&test_dir).context("create test dir")?;
     let file = src_dir.join("main.rs");
     std::fs::write(
         &file,
         "use std::ffi::c_void;\npub unsafe fn native(value: *mut c_void) -> bool { !value.is_null() }\n",
     )
-    .expect("write initial file");
+    .context("write initial file")?;
     std::fs::write(test_dir.join("leak.rs"), "pub const UNRELATED: i32 = 1;\n")
-        .expect("write unrelated file");
-    common::git_add_commit(dir.path(), "initial");
+        .context("write unrelated file")?;
+    common::try_git_add_commit(dir.path(), "initial")?;
     std::fs::write(
         &file,
         "use std::ffi::c_void;\npub unsafe fn native(value: *mut c_void) -> bool { !value.is_null() }\npub fn boundary_name() -> &'static str { \"bun\" }\n",
     )
-    .expect("write changed file");
-    common::git_add_commit(dir.path(), "change");
+    .context("write changed file")?;
+    common::try_git_add_commit(dir.path(), "change")?;
 
-    let output = Command::new(env!("CARGO_BIN_EXE_tokmd"))
-        .current_dir(dir.path())
-        .arg("--no-progress")
+    let output = receipt_cmd::command(dir.path())
         .arg("analyze")
         .arg("src")
         .arg("--preset")
@@ -638,7 +648,7 @@ fn analyze_bun_ub_valid_refs_emit_scoped_review_packet() {
         .arg("--effort-head-ref")
         .arg("HEAD")
         .output()
-        .expect("failed to execute tokmd analyze");
+        .context("failed to execute tokmd analyze")?;
 
     assert!(
         output.status.success(),
@@ -647,10 +657,10 @@ fn analyze_bun_ub_valid_refs_emit_scoped_review_packet() {
         String::from_utf8_lossy(&output.stderr)
     );
 
-    let stdout = String::from_utf8(output.stdout).expect("invalid UTF-8");
-    let json: Value = serde_json::from_str(&stdout).expect("invalid JSON output");
+    let stdout = String::from_utf8(output.stdout).context("invalid UTF-8")?;
+    let json: Value = serde_json::from_str(&stdout).context("invalid JSON output")?;
     assert_eq!(json["args"]["preset"].as_str(), Some("bun-ub"));
-    assert_eq!(json["source"]["inputs"][0].as_str(), Some("src"));
+    assert_eq!(json["source"]["inputs"], serde_json::json!(["src"]));
     assert_eq!(json["derived"]["totals"]["files"].as_u64(), Some(1));
     assert!(json["effort"]["delta"].is_object(), "effort delta missing");
     assert!(json["imports"].is_object(), "imports signal missing");
@@ -660,22 +670,27 @@ fn analyze_bun_ub_valid_refs_emit_scoped_review_packet() {
         json["api_surface"].is_object(),
         "api surface signal missing"
     );
-    assert!(json["assets"].is_null(), "bun-ub should not enable assets");
-    assert!(json["deps"].is_null(), "bun-ub should not enable deps");
-    assert!(
-        json["license"].is_null(),
-        "bun-ub should not enable license"
-    );
-    assert!(json["fun"].is_null(), "bun-ub should not enable fun");
+    for key in ["assets", "deps", "license", "fun"] {
+        assert_eq!(
+            json.get(key),
+            Some(&Value::Null),
+            "bun-ub should not enable {key}"
+        );
+    }
+    Ok(())
 }
 
 #[test]
-fn analyze_bun_ub_smoke_emits_scoped_json_and_markdown_artifacts() {
+fn analyze_bun_ub_smoke_emits_scoped_json_and_markdown_artifacts() -> anyhow::Result<()> {
+    #[path = "support/receipt_cmd.rs"]
+    mod receipt_cmd;
+    use anyhow::Context as _;
+
     if !common::git_available() {
-        return;
+        return Ok(());
     }
-    let dir = tempdir().expect("should create temp dir");
-    common::init_git_repo(dir.path());
+    let dir = tempdir().context("should create temp dir")?;
+    common::try_init_git_repo(dir.path())?;
 
     let runtime_api_dir = dir.path().join("src").join("runtime").join("api");
     let bindings_dir = dir.path().join("src").join("bun.js").join("bindings");
@@ -686,43 +701,41 @@ fn analyze_bun_ub_smoke_emits_scoped_json_and_markdown_artifacts() {
         .join("cli")
         .join("install")
         .join("fixtures");
-    std::fs::create_dir_all(&runtime_api_dir).expect("create runtime api dir");
-    std::fs::create_dir_all(&bindings_dir).expect("create bindings dir");
-    std::fs::create_dir_all(&bun_api_dir).expect("create bun api dir");
-    std::fs::create_dir_all(&fixture_dir).expect("create fixture dir");
+    std::fs::create_dir_all(&runtime_api_dir).context("create runtime api dir")?;
+    std::fs::create_dir_all(&bindings_dir).context("create bindings dir")?;
+    std::fs::create_dir_all(&bun_api_dir).context("create bun api dir")?;
+    std::fs::create_dir_all(&fixture_dir).context("create fixture dir")?;
 
     let scoped_file = runtime_api_dir.join("MarkdownObject.rs");
     std::fs::write(
         &scoped_file,
         "use std::ffi::c_void;\n\npub unsafe extern \"C\" fn markdown_object(ptr: *mut c_void) -> bool {\n    !ptr.is_null()\n}\n",
     )
-    .expect("write scoped initial file");
+    .context("write scoped initial file")?;
     std::fs::write(
         bindings_dir.join("native.rs"),
         "pub unsafe extern \"C\" fn unrelated_binding() {}\n",
     )
-    .expect("write unrelated binding file");
+    .context("write unrelated binding file")?;
     std::fs::write(
         bun_api_dir.join("api.rs"),
         "pub fn unrelated_api() -> &'static str { \"outside-scope\" }\n",
     )
-    .expect("write unrelated api file");
-    common::git_add_commit(dir.path(), "initial");
+    .context("write unrelated api file")?;
+    common::try_git_add_commit(dir.path(), "initial")?;
 
     std::fs::write(
         &scoped_file,
         "use std::ffi::c_void;\nuse std::ptr::NonNull;\n\npub unsafe extern \"C\" fn markdown_object(ptr: *mut c_void) -> bool {\n    NonNull::new(ptr).is_some()\n}\n\npub fn markdown_boundary_name() -> &'static str { \"bun-runtime-api\" }\n",
     )
-    .expect("write scoped changed file");
-    common::git_add_commit(dir.path(), "runtime api change");
+    .context("write scoped changed file")?;
+    common::try_git_add_commit(dir.path(), "runtime api change")?;
 
     let missing_target = fixture_dir.join("missing-target.rs");
     let dangling_link = fixture_dir.join("broken-bun-fixture.rs");
     let dangling_link_created = create_file_symlink(&missing_target, &dangling_link).is_ok();
 
-    let json_output = Command::new(env!("CARGO_BIN_EXE_tokmd"))
-        .current_dir(dir.path())
-        .arg("--no-progress")
+    let json_output = receipt_cmd::command(dir.path())
         .arg("analyze")
         .arg("src/runtime/api")
         .arg("--preset")
@@ -734,7 +747,7 @@ fn analyze_bun_ub_smoke_emits_scoped_json_and_markdown_artifacts() {
         .arg("--effort-head-ref")
         .arg("HEAD")
         .output()
-        .expect("failed to execute tokmd analyze json");
+        .context("failed to execute tokmd analyze json")?;
 
     assert!(
         json_output.status.success(),
@@ -743,13 +756,13 @@ fn analyze_bun_ub_smoke_emits_scoped_json_and_markdown_artifacts() {
         String::from_utf8_lossy(&json_output.stderr)
     );
 
-    let json_stdout = String::from_utf8(json_output.stdout).expect("invalid UTF-8");
-    let json: Value = serde_json::from_str(&json_stdout).expect("invalid JSON output");
+    let json_stdout = String::from_utf8(json_output.stdout).context("invalid UTF-8")?;
+    let json: Value = serde_json::from_str(&json_stdout).context("invalid JSON output")?;
     assert_eq!(json["status"], "complete");
     assert_eq!(json["args"]["preset"].as_str(), Some("bun-ub"));
     assert_eq!(
-        json["source"]["inputs"][0].as_str(),
-        Some("src/runtime/api")
+        json["source"]["inputs"],
+        serde_json::json!(["src/runtime/api"])
     );
     assert_eq!(json["derived"]["totals"]["files"].as_u64(), Some(1));
     assert!(json["effort"]["delta"].is_object(), "effort delta missing");
@@ -762,12 +775,13 @@ fn analyze_bun_ub_smoke_emits_scoped_json_and_markdown_artifacts() {
         "api surface signal missing"
     );
 
-    let warnings_text = json["warnings"]
-        .as_array()
-        .expect("warnings should be an array")
+    let warnings_text = json
+        .get("warnings")
+        .and_then(Value::as_array)
+        .context("warnings should be an array")?
         .iter()
-        .filter_map(Value::as_str)
-        .collect::<Vec<_>>()
+        .map(|warning| warning.as_str().context("expected a warning string"))
+        .collect::<anyhow::Result<Vec<_>>>()?
         .join("\n");
     assert!(
         !warnings_text.contains("test/cli/install")
@@ -775,7 +789,7 @@ fn analyze_bun_ub_smoke_emits_scoped_json_and_markdown_artifacts() {
         "unrelated dangling fixture leaked into warnings: {warnings_text}"
     );
 
-    let json_text = serde_json::to_string(&json).expect("serialize JSON");
+    let json_text = serde_json::to_string(&json).context("serialize JSON")?;
     assert!(
         !json_text.contains("test/cli/install"),
         "json evidence should not mention unrelated fixture paths: {json_text}"
@@ -789,9 +803,7 @@ fn analyze_bun_ub_smoke_emits_scoped_json_and_markdown_artifacts() {
         "json evidence should name the scoped runtime API path: {json_text}"
     );
 
-    let md_output = Command::new(env!("CARGO_BIN_EXE_tokmd"))
-        .current_dir(dir.path())
-        .arg("--no-progress")
+    let md_output = receipt_cmd::command(dir.path())
         .arg("analyze")
         .arg("src/runtime/api")
         .arg("--preset")
@@ -803,7 +815,7 @@ fn analyze_bun_ub_smoke_emits_scoped_json_and_markdown_artifacts() {
         .arg("--effort-head-ref")
         .arg("HEAD")
         .output()
-        .expect("failed to execute tokmd analyze md");
+        .context("failed to execute tokmd analyze md")?;
 
     assert!(
         md_output.status.success(),
@@ -812,7 +824,7 @@ fn analyze_bun_ub_smoke_emits_scoped_json_and_markdown_artifacts() {
         String::from_utf8_lossy(&md_output.stderr)
     );
 
-    let md = String::from_utf8(md_output.stdout).expect("invalid UTF-8");
+    let md = String::from_utf8(md_output.stdout).context("invalid UTF-8")?;
     for section in [
         "Preset: `bun-ub`",
         "## Effort estimate",
@@ -834,6 +846,7 @@ fn analyze_bun_ub_smoke_emits_scoped_json_and_markdown_artifacts() {
         !md.contains("test/cli/install") && !md.contains("src/bun.js"),
         "markdown evidence should stay scoped; dangling link created: {dangling_link_created}\n{md}"
     );
+    Ok(())
 }
 
 #[test]

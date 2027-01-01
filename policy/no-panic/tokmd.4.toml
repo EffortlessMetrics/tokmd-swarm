@@ -174,25 +174,6 @@ line = 62
 column = 17
 
 [[allow]]
-id = "panic-4422"
-path = "crates/tokmd/tests/schema_validation.rs"
-family = "panic_macro"
-classification = "test_helper"
-owner = "tokmd"
-explanation = "test helper; preferred fix is fallible test utilities"
-expires = "2026-12-31"
-
-[allow.selector]
-kind = "macro_invocation"
-container = "test_cockpit_receipt_validates_against_schema"
-callee = "panic"
-receiver_fingerprint = "\"CockpitReceipt validation failed:\\n{}\\n\\nOutput:\\n{}\" , error_messages . join (\"\\n\") , serde_json :: to_string_pretty (& json) . expect (\"schema validation fai…#46d9545e2be52233"
-
-[allow.last_seen]
-line = 585
-column = 8
-
-[[allow]]
 id = "panic-4434"
 path = "crates/tokmd/tests/schema_validation.rs"
 family = "element_indexing"

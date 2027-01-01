@@ -276,7 +276,7 @@ fn build_effort_report_returns_nonzero_results_for_real_input() -> anyhow::Resul
     let export = make_export(1_050);
     let derived = make_derived(1_050, 0.08, 2);
     let root = mk_temp_dir("tokmd-effort-report");
-    fs::create_dir_all(&root).unwrap();
+    fs::create_dir_all(&root)?;
     let _guard = TempDirGuard(root.clone());
 
     let req = EffortRequest {
@@ -311,8 +311,10 @@ fn build_effort_report_returns_nonzero_results_for_real_input() -> anyhow::Resul
 /// size basis fields from file classification, not just total code lines.
 #[test]
 fn build_effort_report_reports_authored_generated_and_vendored_breakdown() -> anyhow::Result<()> {
+    use anyhow::Context as _;
+
     let root = mk_temp_dir("tokmd-effort-size-basis");
-    fs::create_dir_all(&root).unwrap();
+    fs::create_dir_all(&root)?;
     let _guard = TempDirGuard(root.clone());
 
     write_file(&root.join("src/main.rs"), "fn main() {}\n");
@@ -406,13 +408,13 @@ fn build_effort_report_reports_authored_generated_and_vendored_breakdown() -> an
         .by_tag
         .iter()
         .find(|row| row.tag == "generated")
-        .expect("generated tag row");
+        .context("generated tag row")?;
     let vendored_tag = report
         .size_basis
         .by_tag
         .iter()
         .find(|row| row.tag == "vendored")
-        .expect("vendored tag row");
+        .context("vendored tag row")?;
     assert_eq!(generated_tag.lines, 50);
     assert_eq!(vendored_tag.lines, 20);
     Ok(())
@@ -746,8 +748,10 @@ fn effort_confidence_distinguishes_signal_coverage() -> anyhow::Result<()> {
 /// git delta support is enabled.
 #[test]
 fn effort_delta_infers_changed_files_modules_and_blast_radius() -> anyhow::Result<()> {
+    use anyhow::Context as _;
+
     let repo = mk_temp_dir("tokmd-effort-delta");
-    fs::create_dir_all(repo.join("src")).unwrap();
+    fs::create_dir_all(repo.join("src"))?;
     let _guard = TempDirGuard(repo.clone());
 
     #[cfg(feature = "git")]
@@ -790,7 +794,7 @@ fn effort_delta_infers_changed_files_modules_and_blast_radius() -> anyhow::Resul
         let report = report?;
         let delta = report
             .delta
-            .expect("delta should be populated when base/head refs are provided");
+            .context("delta should be populated when base/head refs are provided")?;
 
         assert_eq!(delta.base, "HEAD~1");
         assert_eq!(delta.head, "HEAD");
@@ -805,7 +809,9 @@ fn effort_delta_infers_changed_files_modules_and_blast_radius() -> anyhow::Resul
         assert!(delta.effort_pm_low > 0.0);
         assert!(delta.effort_pm_high >= delta.effort_pm_est);
     } else {
-        let err = report.expect_err("delta refs should require the git feature");
+        let err = report
+            .err()
+            .context("delta refs should require the git feature")?;
         assert!(
             err.to_string()
                 .contains("delta estimation requires the tokmd-git feature")
@@ -821,7 +827,7 @@ fn monte_carlo_request_threads_through_report_assumptions() -> anyhow::Result<()
     let export = make_export(2_000);
     let derived = make_derived(2_000, 0.05, 1);
     let root = mk_temp_dir("tokmd-effort-mc");
-    fs::create_dir_all(&root).unwrap();
+    fs::create_dir_all(&root)?;
     let _guard = TempDirGuard(root.clone());
 
     let req = EffortRequest {
@@ -859,10 +865,13 @@ fn monte_carlo_request_threads_through_report_assumptions() -> anyhow::Result<()
         report.assumptions.notes
     );
 
-    let mc_override = report.assumptions.overrides.get("monte_carlo");
-    assert!(mc_override.is_some(), "expected monte_carlo override entry");
-    let value = mc_override.unwrap();
-    assert!(value.contains("iterations=1000"));
-    assert!(value.contains("seed=Some(7)"));
+    assert_eq!(
+        report
+            .assumptions
+            .overrides
+            .get("monte_carlo")
+            .map(String::as_str),
+        Some("iterations=1000 seed=Some(7)")
+    );
     Ok(())
 }
